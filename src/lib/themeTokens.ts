@@ -169,6 +169,10 @@ const DIVIDER_ALPHA = {
   light: { divider: 0.08, strong: 0.14 },
 } as const;
 const FOCUS_RING_ALPHA = { dark: 0.4, light: 0.55 } as const;
+// The wash behind a modal sheet, drawer or dialog. Dark dims the page toward
+// the canvas; light needs a dark wash, since a canvas-tinted one turns the page
+// near-white and the white sheet's edge disappears.
+const SCRIM = { dark: { from: 'bg', alpha: 0.6 }, light: { from: 'fg', alpha: 0.32 } } as const;
 // Controls on raised chrome hover and press with a tint of the text rather
 // than a ramp rung, so one fill reads on a floating bar, a sheet and the board.
 const RAISED_TINT_ALPHA = { hover: 0.08, pressed: 0.12 } as const;
@@ -248,6 +252,7 @@ export function deriveThemeTokens(theme: ThemeTokenSource): ThemeTokens {
     '--sidebar-solid': sidebar,
     '--divider': withAlpha(theme.fg, DIVIDER_ALPHA[scheme].divider),
     '--divider-strong': withAlpha(theme.fg, DIVIDER_ALPHA[scheme].strong),
+    '--scrim': withAlpha(theme[SCRIM[scheme].from], SCRIM[scheme].alpha),
     '--text': theme.fg,
     '--text-secondary': textTone(theme.fg, ground, scheme, 30, secondaryFloor),
     '--text-muted': textTone(theme.fg, ground, scheme, 50, AA_TEXT),

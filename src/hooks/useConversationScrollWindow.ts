@@ -42,6 +42,9 @@ import {
 export const CONVERSATION_OLDER_HISTORY_PAGE_EVENT_LIMIT = 320;
 // Keep content-resize compensation paused through slow trackpad momentum.
 const USER_SCROLL_IDLE_MS = 200;
+// A finger drifts a little during a tap; past this it is a scroll, so the
+// browser is about to move the transcript.
+const TOUCH_SCROLL_SLOP_PX = 10;
 
 interface ConversationScrollWindowOptions {
   scrollRef: RefObject<HTMLDivElement | null>;
@@ -337,19 +340,35 @@ export function useConversationScrollWindow({
       yieldPrependAnchor();
       releaseDisclosure();
     };
-    // An upward wheel is the earliest sign the reader wants to look back. Leave
-    // the tail before the scroll lands, or streamed output can snap the view
-    // back down between the gesture and its scroll event.
-    const readWheel = (event: WheelEvent) => {
-      noteUserInput();
-      if (event.deltaY >= 0 || element.scrollTop <= 0 || !isPinned.current) return;
-      if (nestedScrollerCanScrollUp(event.target, element)) return;
+    // An upward wheel, or a finger dragging the transcript down, is the
+    // earliest sign the reader wants to look back. Leave the tail before the
+    // scroll lands, or streamed output can snap the view back down between the
+    // gesture and its scroll event.
+    const leaveTailToLookBack = (target: EventTarget | null) => {
+      if (element.scrollTop <= 0 || !isPinned.current) return;
+      if (nestedScrollerCanScrollUp(target, element)) return;
       viewportAnchor.current = captureViewportAnchor(element, true, viewportLayoutRef?.current);
       setPinned(false);
     };
+    const readWheel = (event: WheelEvent) => {
+      noteUserInput();
+      if (event.deltaY < 0) leaveTailToLookBack(event.target);
+    };
+    let touchStartY: number | null = null;
+    const readTouchStart = (event: TouchEvent) => {
+      noteUserInput();
+      touchStartY = event.touches.length === 1 ? event.touches[0].clientY : null;
+    };
+    const readTouchMove = (event: TouchEvent) => {
+      if (touchStartY === null || event.touches.length !== 1) return;
+      if (event.touches[0].clientY - touchStartY < TOUCH_SCROLL_SLOP_PX) return;
+      touchStartY = null;
+      leaveTailToLookBack(event.target);
+    };
     element.addEventListener('click', captureDisclosure, true);
     element.addEventListener('wheel', readWheel, { passive: true });
-    element.addEventListener('touchstart', noteUserInput, { passive: true });
+    element.addEventListener('touchstart', readTouchStart, { passive: true });
+    element.addEventListener('touchmove', readTouchMove, { passive: true });
     element.addEventListener('keydown', noteUserInput);
     const inputWindow = element.ownerDocument.defaultView;
     inputWindow?.addEventListener('pointerdown', yieldPrependAnchorFromPointer, true);
@@ -362,7 +381,8 @@ export function useConversationScrollWindow({
     return () => {
       element.removeEventListener('click', captureDisclosure, true);
       element.removeEventListener('wheel', readWheel);
-      element.removeEventListener('touchstart', noteUserInput);
+      element.removeEventListener('touchstart', readTouchStart);
+      element.removeEventListener('touchmove', readTouchMove);
       element.removeEventListener('keydown', noteUserInput);
       inputWindow?.removeEventListener('pointerdown', yieldPrependAnchorFromPointer, true);
       inputWindow?.removeEventListener('wheel', yieldPrependAnchor, true);

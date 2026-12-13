@@ -1,6 +1,7 @@
 import { useEffect, useRef, type ReactNode } from 'react';
 import type { ModelInfo } from '@droidex/protocol';
 import { useVirtualizer } from '@tanstack/react-virtual';
+import { useViewportLayout } from '../hooks/useViewportLayout';
 
 const ROW_H = 40;
 // Five rows. The height holds whatever the list shows, so a search or another
@@ -24,12 +25,15 @@ export default function VirtualModelListbox({
   // -1 when the active model is filtered out: nothing is highlighted then.
   const selectedIndex = rows.findIndex((model) => model.id === selectedModelId);
   const { scrollRef, virtualizer } = useModelListVirtualizer(rows.length, selectedIndex);
+  const { phone } = useViewportLayout();
 
   return (
+    // A phone sheet asks for its full height and shrinks the list to what is
+    // left, so the sheet stands as tall as it may and holds still as well.
     <div
       ref={scrollRef}
-      className="-mx-1 min-h-0 overflow-y-auto overscroll-contain px-1"
-      style={{ height: MODEL_LIST_HEIGHT_PX }}
+      className="-mx-1 min-h-0 overflow-y-auto overscroll-contain px-1 phone:h-sheet"
+      style={phone ? undefined : { height: MODEL_LIST_HEIGHT_PX }}
     >
       <div
         role="listbox"

@@ -23,11 +23,27 @@
       "destination": "/icon.png"
     },
     {
+      "source": "/__droidex_remote/icon-192.png",
+      "destination": "/icon-192.png"
+    },
+    {
+      "source": "/__droidex_remote/icon-512.png",
+      "destination": "/icon-512.png"
+    },
+    {
+      "source": "/__droidex_remote/icon-maskable-512.png",
+      "destination": "/icon-maskable-512.png"
+    },
+    {
+      "source": "/__droidex_remote/apple-touch-icon.png",
+      "destination": "/apple-touch-icon.png"
+    },
+    {
       "source": "/__droidex_remote/app",
       "destination": "/index.html"
     },
     {
-      "source": "/((?!assets/|sw.js|manifest.webmanifest|icon.svg|icon.png|__droidex_remote/).*)",
+      "source": "/((?!assets/|sw.js|manifest.webmanifest|icon.svg|icon.png|icon-192.png|icon-512.png|icon-maskable-512.png|apple-touch-icon.png|__droidex_remote/).*)",
       "destination": "/index.html"
     }
   ],

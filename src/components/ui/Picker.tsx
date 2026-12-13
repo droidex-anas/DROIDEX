@@ -18,6 +18,7 @@ import {
   type Ref,
 } from 'react';
 import { Search, Spinner, type IconComponent } from '@droidex/icons';
+import { useViewportLayout } from '../../hooks/useViewportLayout';
 import { cn } from './cn';
 import { Input } from './Field';
 import { BAND, ITEM_HIGHLIGHT, ITEM_ROW, ItemContent } from './Menu';
@@ -136,6 +137,10 @@ interface PickerSearchProps extends Omit<InputHTMLAttributes<HTMLInputElement>, 
 // The search strip at the head of the picker, on the footer's band.
 function PickerSearch({ busy = false, onChange, onKeyDown, children, ...rest }: PickerSearchProps) {
   const picker = usePickerContext();
+  // On touch a layer never opens into a field (openingFocus.ts): the keyboard
+  // would rise over the list the finger came to scroll. Not focusing it at all
+  // spares the layer taking focus back.
+  const { touch } = useViewportLayout();
   return (
     <div className={cn('flex shrink-0 items-center gap-2 px-3.5 py-2', BAND)}>
       <span className="flex w-icon-md shrink-0 justify-center">
@@ -143,7 +148,7 @@ function PickerSearch({ busy = false, onChange, onKeyDown, children, ...rest }: 
       </span>
       <Input
         variant="embedded"
-        autoFocus
+        autoFocus={!touch}
         role="combobox"
         aria-expanded
         aria-controls={picker.listId}

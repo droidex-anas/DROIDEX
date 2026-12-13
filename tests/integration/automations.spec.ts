@@ -438,7 +438,9 @@ test('date editing keeps the schedule open and Escape restores focus on a narrow
 }) => {
   await automationBridge(page);
   await openConversation(page);
-  await page.setViewportSize({ width: 420, height: 820 });
+  // 640px is the narrowest width that is still the desktop layout; the
+  // scheduled strip must fit it as it fitted narrow windows before.
+  await page.setViewportSize({ width: 640, height: 820 });
   await page.emulateMedia({ reducedMotion: 'reduce' });
   const composer = page.getByRole('textbox', { name: 'Prompt', exact: true });
   await composer.fill('Continue later');
@@ -449,7 +451,7 @@ test('date editing keeps the schedule open and Escape restores focus on a narrow
   expect(bounds).not.toBeNull();
   if (!bounds) return;
   expect(bounds.x).toBeGreaterThanOrEqual(0);
-  expect(bounds.x + bounds.width).toBeLessThanOrEqual(420);
+  expect(bounds.x + bounds.width).toBeLessThanOrEqual(640);
   const date = dialog.getByRole('textbox', { name: 'Date, year month day' });
   const tomorrow = new Date();
   tomorrow.setDate(tomorrow.getDate() + 1);
@@ -511,7 +513,9 @@ test('the composer keeps scheduled prompts scoped to each chat and cancels pendi
   });
   const backend = await automationBridge(page, [...prompts, otherPrompt], [session, otherSession]);
   await openConversation(page);
-  await page.setViewportSize({ width: 420, height: 820 });
+  // 640px is the narrowest width that is still the desktop layout; the
+  // scheduled strip must fit it as it fitted narrow windows before.
+  await page.setViewportSize({ width: 640, height: 820 });
   const scheduled = page.getByRole('region', { name: 'Scheduled prompts', exact: true });
   await expect(scheduled.getByRole('button', { name: 'Cancel scheduled prompt' })).toHaveCount(3);
   await expect(scheduled).toContainText('Waiting for this conversation to be ready');
@@ -521,7 +525,7 @@ test('the composer keeps scheduled prompts scoped to each chat and cancels pendi
   expect(bounds).not.toBeNull();
   if (!bounds) throw new Error('The scheduled prompt strip is not laid out.');
   expect(bounds.x).toBeGreaterThanOrEqual(0);
-  expect(bounds.x + bounds.width).toBeLessThanOrEqual(420);
+  expect(bounds.x + bounds.width).toBeLessThanOrEqual(640);
   await scheduled.getByRole('button', { name: 'Cancel scheduled prompt' }).first().click();
   await expect.poll(() => backend.requests.length).toBe(1);
   expect(backend.requests[0]).toMatchObject({

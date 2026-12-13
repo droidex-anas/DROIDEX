@@ -6,14 +6,19 @@ import type { ReactNode } from 'react';
 // folded the panel is the whole window and keeps the window's own corners.
 export function MainPanel({
   besideSidebar,
+  inert = false,
   children,
 }: {
   besideSidebar: boolean;
+  /** True while the phone's navigation drawer covers it. */
+  inert?: boolean;
   children: ReactNode;
 }) {
   return (
     <div className="flex min-h-0 min-w-0 flex-1 bg-sidebar">
       <main
+        aria-hidden={inert || undefined}
+        inert={inert}
         className={`relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-bg ${
           besideSidebar ? 'rounded-l-lg shadow-sm' : ''
         }`}

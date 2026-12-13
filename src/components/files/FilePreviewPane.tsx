@@ -23,8 +23,9 @@ interface FilePreviewPaneProps {
   accessToken: string;
   relative: string;
   refreshGeneration?: number | string;
-  onOpenExternal: () => void;
-  onReveal: () => void;
+  /** Absent where the file lives on another machine (a Remote client): nothing to open it with. */
+  onOpenExternal?: () => void;
+  onReveal?: () => void;
 }
 
 type PreviewState =
@@ -138,9 +139,11 @@ export function FilePreviewPane({
           title={`Couldn't preview ${pathFileName(relative)}`}
           detail={current.message}
         >
-          <Button size="sm" icon={ExternalLink} className="mt-2" onClick={onOpenExternal}>
-            Open externally
-          </Button>
+          {onOpenExternal && (
+            <Button size="sm" icon={ExternalLink} className="mt-2" onClick={onOpenExternal}>
+              Open externally
+            </Button>
+          )}
         </PreviewProblem>
       </PreviewFrame>
     );
@@ -199,8 +202,8 @@ export function FilePreviewBody({
 }: {
   payload: FilePreviewPayload;
   fileName: string;
-  onOpenExternal: () => void;
-  onReveal: () => void;
+  onOpenExternal?: () => void;
+  onReveal?: () => void;
 }) {
   const canPreview = payload.previewable && !payload.oversize;
   const data = canPreview ? payload.data : undefined;
@@ -234,8 +237,8 @@ function FallbackNotice({
   onReveal,
 }: {
   payload: FilePreviewPayload;
-  onOpenExternal: () => void;
-  onReveal: () => void;
+  onOpenExternal?: () => void;
+  onReveal?: () => void;
 }) {
   const oversize = payload.oversize;
   const reason = payload.reason ?? (oversize ? 'File exceeds the inline preview size cap.' : null);
@@ -253,14 +256,20 @@ function FallbackNotice({
           </p>
         )}
       </div>
-      <div className="flex items-center gap-2">
-        <Button icon={ExternalLink} onClick={onOpenExternal}>
-          Open externally
-        </Button>
-        <Button variant="ghost" icon={FolderOpen} onClick={onReveal}>
-          Reveal
-        </Button>
-      </div>
+      {(onOpenExternal ?? onReveal) && (
+        <div className="flex items-center gap-2">
+          {onOpenExternal && (
+            <Button icon={ExternalLink} onClick={onOpenExternal}>
+              Open externally
+            </Button>
+          )}
+          {onReveal && (
+            <Button variant="ghost" icon={FolderOpen} onClick={onReveal}>
+              Reveal
+            </Button>
+          )}
+        </div>
+      )}
     </div>
   );
 }

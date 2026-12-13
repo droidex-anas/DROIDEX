@@ -1,13 +1,10 @@
 import { motion } from 'framer-motion';
 import { useId } from 'react';
-import { HANDLE_PATTERN } from '../../../packages/remote/src';
+import { HANDLE_INPUT_PATTERN } from '../../../packages/remote/src';
 import { Button } from '../../components/ui/Button';
 import { Field, Input } from '../../components/ui/Field';
 import type { ProfileIdentity } from './profileShare';
 import { TRANSITION } from '../../lib/motion';
-
-// The browser `pattern` attribute compiles with the `v` flag, which needs the hyphen escaped.
-const HANDLE_INPUT_PATTERN = HANDLE_PATTERN.source.replace('-]', '\\-]');
 
 export function ProfileIdentityForm({
   draft,

@@ -4,8 +4,10 @@ import { useStoreDispatch, useStoreSelector } from '../hooks/useStore';
 import { respondPermission, sendToSession } from '../lib/commands';
 import type { Autonomy, PermissionOutcome } from '@droidex/protocol';
 import { AUTONOMY_LABELS } from '../lib/autonomy';
+import { SHORT_LABELS } from './AutonomySelector';
 import { isAppUpdateInstalling, useAppUpdate } from '../lib/appUpdate';
 import { inlineCardMotion } from './inlineCardMotion';
+import { useViewportLayout } from '../hooks/useViewportLayout';
 import { Button } from './ui/Button';
 import { SegmentedControl } from './ui/SegmentedControl';
 
@@ -21,6 +23,12 @@ const AUTONOMY_SEGMENTS = AUTONOMY.map(({ value }) => ({
   label: `Implement with ${AUTONOMY_LABELS[value]}`,
   text: AUTONOMY_LABELS[value],
 }));
+// A phone's segments have room for a word each.
+const SHORT_AUTONOMY_SEGMENTS = AUTONOMY.map(({ value }) => ({
+  value,
+  label: `Implement with ${AUTONOMY_LABELS[value]}`,
+  text: SHORT_LABELS[value],
+}));
 
 // Bottom approval bar shown when a spec (exit_spec_mode) or mission plan
 // (propose_mission) is ready. Replaces the old full-screen popover: the plan
@@ -29,6 +37,8 @@ const AUTONOMY_SEGMENTS = AUTONOMY.map(({ value }) => ({
 export default function PlanApprovalInline({ appSessionId }: { appSessionId: string }) {
   const dispatch = useStoreDispatch();
   const reduceMotion = useReducedMotion();
+  // Thumb-first on a phone: full-width actions with the primary at the bottom.
+  const { phone } = useViewportLayout();
   const { downloading: appUpdateInstalling } = useAppUpdate();
   // Plan approvals are session-scoped: only surface the one belonging to the
   // chat given. A session waiting on more than one answers its oldest first.
@@ -123,7 +133,7 @@ export default function PlanApprovalInline({ appSessionId }: { appSessionId: str
             }}
             rows={1}
             placeholder={
-              isSpec
+              isSpec && !phone
                 ? 'Add a comment to guide implementation (optional)…'
                 : 'Add a comment (optional)…'
             }
@@ -131,17 +141,18 @@ export default function PlanApprovalInline({ appSessionId }: { appSessionId: str
           />
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 px-4 pb-3.5">
+        <div className="flex flex-wrap items-center gap-2 px-4 pb-3.5 phone:flex-col phone:items-stretch">
           {isSpec && (
             <SegmentedControl
+              fill={phone}
               size="md"
               label="Implementation autonomy"
-              options={AUTONOMY_SEGMENTS}
+              options={phone ? SHORT_AUTONOMY_SEGMENTS : AUTONOMY_SEGMENTS}
               value={autonomy}
               onChange={setAutonomy}
             />
           )}
-          <div className="flex-1" />
+          <div className="flex-1 phone:hidden" />
           <Button
             variant="ghost"
             onClick={iterate}

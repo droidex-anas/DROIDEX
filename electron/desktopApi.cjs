@@ -98,7 +98,8 @@ function createDesktopApi({ invoke, on }) {
     revokeRemoteDevice: (id) => invoke('remote-revoke', id),
     resetRemotePairing: () => invoke('remote-reset'),
     getPublishedProfile: () => invoke('profile-public-get'),
-    publishPublicProfile: (payload) => invoke('profile-public-publish', payload),
+    publishPublicProfile: (currentPayload, payload) =>
+      invoke('profile-public-publish', { currentPayload, payload }),
     revokePublicProfile: (payload) => invoke('profile-public-revoke', payload),
     remoteQr: (text) => invoke('remote-qr', text),
     onRemoteState: (handler) => on('remote-state-changed', handler),

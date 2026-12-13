@@ -1,3 +1,5 @@
+import { captureInstallPrompt } from './homeScreen';
+
 const container = document.getElementById('root');
 if (!container) throw new Error('DROIDEX Remote is missing its root element.');
 
@@ -9,6 +11,7 @@ if (path[0] === 'public') {
     entry.startPublicProfile(container, username);
   });
 } else {
+  captureInstallPrompt();
   const requested = path.length === 1 ? (path[0] ?? '') : '';
   void import('./remoteEntry').then((entry) => entry.startRemote(container, requested));
 }

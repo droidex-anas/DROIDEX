@@ -4,6 +4,9 @@ import { useLayoutEffect, useRef, type ReactNode, type RefObject } from 'react';
 // layout that places the composer over another surface (the expanded browser)
 // can keep that surface clear of it. Written straight to the style, so a
 // growing draft never re-renders the app. A null target publishes nothing.
+//
+// On a phone it clears the home indicator and rides above the on-screen
+// keyboard (`data-keyboard-motion`, src/lib/visibleViewport.ts).
 export function ComposerHeight({
   target,
   className = '',
@@ -33,7 +36,7 @@ export function ComposerHeight({
   }, [target]);
 
   return (
-    <div ref={ref} className={`shrink-0 ${className}`}>
+    <div ref={ref} data-keyboard-motion="avoid" className={`shrink-0 phone:pb-safe ${className}`}>
       {children}
     </div>
   );

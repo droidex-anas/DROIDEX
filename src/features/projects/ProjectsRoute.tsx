@@ -15,6 +15,7 @@ import { projectWorkedMs, workedLabel } from './threadGreeting';
 import { ThreadMark } from './ThreadRow';
 import { useProjectBoard, type ProjectBoardEntry } from './useProjectBoard';
 import { useRelativeTimeNow } from '../../hooks/useRelativeTimeNow';
+import { useViewportLayout } from '../../hooks/useViewportLayout';
 import { Card } from '../../components/ui/Card';
 
 /* Projects: every project on one page, each answering what a person asks of
@@ -36,6 +37,8 @@ export function ProjectsRoute() {
   const { entries, loading, error } = useProjectBoard();
   const [filter, setFilter] = useState<ProjectFilter>('active');
   const now = useRelativeTimeNow();
+  // Feature tags such as Beta stay off a phone's small screen.
+  const { phone } = useViewportLayout();
   // A new project follows the workspace a new chat would, so starting one from
   // the Projects tab lands in the folder the user is already working in. A
   // project always works in a folder, so with none at hand it takes the latest
@@ -79,7 +82,7 @@ export function ProjectsRoute() {
             <span className="text-body text-muted">Beta</span>
           </>
         }
-        description={<ProjectsBetaNote />}
+        description={phone ? undefined : <ProjectsBetaNote />}
         actions={
           !welcoming && (
             <Button
@@ -208,7 +211,7 @@ function ProjectCard({
           if (lead) onOpen(lead.appSessionId);
         }}
         title="Open this project’s chat and its threads"
-        className="flex w-full items-start gap-8 rounded-xl px-5 pb-3 pt-4 text-left transition-colors hover:bg-elevated/40"
+        className="flex w-full items-start gap-8 rounded-xl px-5 pb-3 pt-4 text-left transition-colors hover:bg-elevated/40 phone:px-4"
       >
         <span className="min-w-0 flex-1">
           <span className="flex items-center gap-1.5">
@@ -236,7 +239,7 @@ function ProjectCard({
           )}
         </span>
       </button>
-      <div className="flex items-center gap-1.5 px-5 pb-4">
+      <div className="flex items-center gap-1.5 px-5 pb-4 phone:flex-wrap phone:px-4">
         {rows.slice(0, THREADS_SHOWN).map((row) => (
           <button
             key={row.appSessionId}

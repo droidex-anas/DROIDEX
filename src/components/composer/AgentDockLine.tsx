@@ -6,6 +6,7 @@ import { inlineCardMotion } from '../inlineCardMotion';
 import { AgentSummaryLine } from '../agents/AgentSummaryLine';
 import { agentMonitorTitle } from '../agents/agentMonitorModel';
 import { useAgentWave } from '../agents/useAgentWave';
+import { useViewportLayout } from '../../hooks/useViewportLayout';
 
 /* The agent monitor: one collapsed line docked above the composer while the
    wave runs. Clicking expands the rows in place; Esc collapses it. It leaves
@@ -27,7 +28,9 @@ export function AgentDockLine({
   onOpen?: (child: ChildSessionSummary) => void;
 }) {
   const [showAllRows, setShowAllRows] = useState(false);
-  const reduceMotion = useReducedMotion() === true;
+  // A phone skips the height and layout morphs, as AgentMonitorCard does.
+  const { phone } = useViewportLayout();
+  const reduceMotion = useReducedMotion() === true || phone;
   const bodyId = useId();
   const morphId = useId();
   const wave = useAgentWave({

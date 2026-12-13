@@ -1,11 +1,11 @@
-import { useRef, useLayoutEffect, useMemo, useState, useCallback } from 'react';
+import { useRef, useLayoutEffect, useMemo, useState, useCallback, type ReactNode } from 'react';
 import { shallowEqual, useStoreDispatch, useStoreSelector } from '../hooks/useStore';
 import type { ChildAccess, ChildRuntimeState } from '../hooks/storeChildSession';
 import { useFollowLatest } from '../hooks/useFollowLatest';
 import { interruptVisibleSession } from '../lib/commands';
 import { utilityPanelForSession } from '../lib/utilityPanel';
 import { motion, AnimatePresence } from 'framer-motion';
-import { PanelLeft, Maximize, X, Check } from '@droidex/icons';
+import { PanelLeft, Maximize, X, Check, ChevronLeft } from '@droidex/icons';
 
 import type {
   TranscriptEvent,
@@ -38,6 +38,8 @@ import { createChatFeedProjector } from './chatFeedProjector';
 import type { FeedItem } from './chatFeed';
 import { Dialog, DialogTitle } from './ui/Dialog';
 import { Button } from './ui/Button';
+import { Tabs, type Segment } from './ui/SegmentedControl';
+import { useViewportLayout } from '../hooks/useViewportLayout';
 
 const ACCENT = 'var(--accent)';
 const accentMix = (pct: number) => `color-mix(in srgb, var(--accent) ${String(pct)}%, transparent)`;
@@ -46,6 +48,11 @@ const EMPTY_PROGRESS: ProgressEntry[] = [];
 const EMPTY_CHILD_SESSIONS: Record<string, ChildSessionSummary> = {};
 const EMPTY_CHILD_ACCESS: Record<string, ChildAccess> = {};
 const EMPTY_CHILD_RUNTIME: Record<string, ChildRuntimeState> = {};
+
+// A phone shows one of the three panes at a time.
+type PhonePane = 'chat' | 'features' | 'context';
+const PHONE_PANEL_ID = 'mission-control-phone-pane';
+const phoneTabId = (pane: PhonePane) => `mission-control-phone-tab-${pane}`;
 
 /* ════════════════════════ chat ════════════════════════ */
 
@@ -87,7 +94,7 @@ function ChatArea({
   return (
     <div
       ref={scrollRef}
-      className="flex-1 min-h-0 min-w-0 overflow-y-auto overflow-x-hidden px-8 py-7"
+      className="flex-1 min-h-0 min-w-0 overflow-y-auto overflow-x-hidden px-8 py-7 phone:px-4 phone:py-4"
     >
       <div className={`mx-auto min-w-0 ${big ? 'max-w-3xl' : 'max-w-2xl'}`}>
         {hidden > 0 && (
@@ -156,7 +163,7 @@ function FeaturesColumn({
 
   return (
     <div
-      className={`flex-1 min-h-0 overflow-y-auto pb-4 space-y-4 ${big ? '-mx-6 -mb-6 px-4' : 'px-2.5 pt-2'}`}
+      className={`flex-1 min-h-0 overflow-y-auto pb-4 space-y-4 ${big ? '-mx-6 -mb-6 px-4' : 'px-2.5 pt-2 phone:px-2'}`}
     >
       {milestones.map(([milestone, feats]) => (
         <div key={milestone}>
@@ -174,7 +181,7 @@ function FeaturesColumn({
                   onClick={() => {
                     onSelect(f);
                   }}
-                  className="group relative w-full flex items-center gap-2 text-left pl-3 pr-2 py-1.5 rounded-sm transition-colors"
+                  className="group relative w-full flex items-center gap-2 text-left pl-3 pr-2 py-1.5 rounded-sm transition-colors phone:pl-2"
                   style={active ? { background: accentMix(7) } : undefined}
                 >
                   <span
@@ -328,6 +335,8 @@ export default function MissionControl() {
   const [railCollapsed, setRailCollapsed] = useState(false);
   const [expanded, setExpanded] = useState<'features' | 'context' | null>(null);
   const [openDiff, setOpenDiff] = useState<FileChange | null>(null);
+  const { phone } = useViewportLayout();
+  const [phonePane, setPhonePane] = useState<PhonePane>('chat');
   const closeExpanded = () => {
     setExpanded(null);
   };
@@ -460,6 +469,211 @@ export default function MissionControl() {
     : [];
   const done = features.filter((f) => f.status === 'completed').length;
 
+  const status = (
+    <div className="flex items-center gap-2 shrink-0">
+      {visibleIsLive ? (
+        <>
+          <span className="shimmer-text text-label leading-none">{visibleAgentLabel} working</span>
+          <button
+            onClick={() => {
+              interruptVisibleSession(mission.appSessionId, visibleChildSessionId);
+            }}
+            className="px-2 py-1 rounded-sm text-mission-meta text-muted hover:text-primary border border-divider hover:border-divider-strong transition-colors"
+          >
+            Stop
+          </button>
+        </>
+      ) : (
+        <span className="text-caption text-muted capitalize">{phaseLabel}</span>
+      )}
+    </div>
+  );
+  // The orchestrator's chat, or one worker's or validator's in its place.
+  const chatContent = (
+    <>
+      {focusOpen && selectedFeature ? (
+        <FeatureFocus
+          feature={selectedFeature}
+          events={selectedFeatureEvents}
+          cwd={mission.cwd}
+          onBack={() => {
+            setFocusOpen(false);
+          }}
+          onOpenDiff={setOpenDiff}
+        />
+      ) : (
+        <ChatArea
+          key={`${mission.appSessionId}:${visibleChildSessionId ?? 'primary'}`}
+          events={events}
+          items={projection.feedItems}
+          live={visibleIsLive}
+          pending={visiblePending}
+          cwd={mission.cwd}
+          onOpenDiff={setOpenDiff}
+          onOpenChildSession={onOrchestrator ? openChildSession : undefined}
+          childSessionActivity={onOrchestrator ? childSessionActivity : undefined}
+          streamingTextEvent={streamingTextEvent}
+        />
+      )}
+      <PromptInput appSessionId={mission.appSessionId} />
+    </>
+  );
+  const overlays = (
+    <>
+      {/* ─── Expand overlays ─── */}
+      <AnimatePresence>
+        {expanded === 'features' && (
+          <Dialog key="features" size="expanded" onClose={closeExpanded}>
+            <ExpansionHeader title="Features" onClose={closeExpanded} />
+            <FeaturesColumn
+              features={features}
+              selectedId={selectedFeatureId}
+              onSelect={(f) => {
+                selectFeature(f);
+                setExpanded(null);
+              }}
+              big
+              paused={mission.phase === 'paused'}
+            />
+          </Dialog>
+        )}
+        {expanded === 'context' && (
+          <Dialog key="context" size="expanded" onClose={closeExpanded}>
+            <ExpansionHeader title="Context" onClose={closeExpanded} />
+            <ContextColumn
+              mission={mission}
+              childSessions={childSessions}
+              progress={progress}
+              selectedChildSessionId={visibleChildSessionId}
+              primaryIsLive={isLive}
+              models={models}
+              pendingAutonomy={pendingAutonomy}
+              childRuntime={childRuntime}
+              onSelectChild={(childSessionId) => {
+                selectChild(childSessionId);
+                setExpanded(null);
+              }}
+              big
+            />
+          </Dialog>
+        )}
+        {openDiff && (
+          <Dialog key="diff" size="expanded" onClose={closeDiff}>
+            <ExpansionHeader title={displayPath(openDiff.path, mission.cwd)} onClose={closeDiff} />
+            <DiffFull change={openDiff} cwd={mission.cwd} />
+          </Dialog>
+        )}
+      </AnimatePresence>
+    </>
+  );
+
+  if (phone) {
+    const panes: Segment<PhonePane>[] = [
+      { value: 'chat', label: 'Chat' },
+      {
+        value: 'features',
+        label: 'Features',
+        ...(features.length > 0
+          ? {
+              trailing: (
+                <span className="tabular-nums text-muted">
+                  {done}/{features.length}
+                </span>
+              ),
+            }
+          : {}),
+      },
+      { value: 'context', label: 'Context' },
+    ];
+    // Picking a feature or an agent opens its conversation in the chat pane.
+    const openInChat = () => {
+      setPhonePane('chat');
+    };
+    let pane: ReactNode;
+    if (phonePane === 'features') {
+      pane = (
+        <FeaturesColumn
+          features={features}
+          selectedId={selectedFeatureId}
+          onSelect={(f) => {
+            selectFeature(f);
+            openInChat();
+          }}
+          paused={mission.phase === 'paused'}
+        />
+      );
+    } else if (phonePane === 'context') {
+      pane = (
+        <ContextColumn
+          mission={mission}
+          childSessions={childSessions}
+          progress={progress}
+          selectedChildSessionId={visibleChildSessionId}
+          primaryIsLive={isLive}
+          models={models}
+          pendingAutonomy={pendingAutonomy}
+          childRuntime={childRuntime}
+          onSelectChild={(childSessionId) => {
+            selectChild(childSessionId);
+            openInChat();
+          }}
+        />
+      );
+    } else {
+      pane = (
+        <>
+          {/* Text sits on the chat's 16px edge; a leading back button sits on the top bar's. */}
+          <div
+            className={`flex h-11 shrink-0 items-center gap-2 ${selectedChildSession ? 'px-2' : 'px-4'}`}
+          >
+            {selectedChildSession && (
+              <Button
+                variant="ghost"
+                size="md"
+                icon={ChevronLeft}
+                aria-label="Back to the orchestrator"
+                onClick={() => {
+                  selectChild(null);
+                }}
+                className="relative before:absolute before:-inset-1.5"
+              />
+            )}
+            <span className="min-w-0 flex-1 truncate text-label text-secondary">
+              {visibleAgentLabel}
+            </span>
+            {status}
+          </div>
+          {chatContent}
+        </>
+      );
+    }
+    return (
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+        <div className="shrink-0 px-4 pb-1">
+          <Tabs
+            label="Mission view"
+            options={panes}
+            value={phonePane}
+            onChange={setPhonePane}
+            size="md"
+            fill
+            tabId={phoneTabId}
+            panelId={PHONE_PANEL_ID}
+          />
+        </div>
+        <div
+          id={PHONE_PANEL_ID}
+          role="tabpanel"
+          aria-labelledby={phoneTabId(phonePane)}
+          className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
+        >
+          {pane}
+        </div>
+        {overlays}
+      </div>
+    );
+  }
+
   return (
     <div className="flex flex-col flex-1 min-h-0 min-w-0 overflow-hidden">
       {/* Mission Control starts with its own drag row instead of leading its
@@ -513,51 +727,9 @@ export default function MissionControl() {
             <h1 className="text-mission-title font-medium text-primary truncate">
               {mission.title}
             </h1>
-            <div className="flex items-center gap-2 shrink-0">
-              {visibleIsLive ? (
-                <>
-                  <span className="shimmer-text text-label leading-none">
-                    {visibleAgentLabel} working
-                  </span>
-                  <button
-                    onClick={() => {
-                      interruptVisibleSession(mission.appSessionId, visibleChildSessionId);
-                    }}
-                    className="px-2 py-1 rounded-sm text-mission-meta text-muted hover:text-primary border border-divider hover:border-divider-strong transition-colors"
-                  >
-                    Stop
-                  </button>
-                </>
-              ) : (
-                <span className="text-caption text-muted capitalize">{phaseLabel}</span>
-              )}
-            </div>
+            {status}
           </div>
-          {focusOpen && selectedFeature ? (
-            <FeatureFocus
-              feature={selectedFeature}
-              events={selectedFeatureEvents}
-              cwd={mission.cwd}
-              onBack={() => {
-                setFocusOpen(false);
-              }}
-              onOpenDiff={setOpenDiff}
-            />
-          ) : (
-            <ChatArea
-              key={`${mission.appSessionId}:${visibleChildSessionId ?? 'primary'}`}
-              events={events}
-              items={projection.feedItems}
-              live={visibleIsLive}
-              pending={visiblePending}
-              cwd={mission.cwd}
-              onOpenDiff={setOpenDiff}
-              onOpenChildSession={onOrchestrator ? openChildSession : undefined}
-              childSessionActivity={onOrchestrator ? childSessionActivity : undefined}
-              streamingTextEvent={streamingTextEvent}
-            />
-          )}
-          <PromptInput appSessionId={mission.appSessionId} />
+          {chatContent}
         </section>
 
         {/* ─── Context panel (collapsible via the top-bar context button) ─── */}
@@ -595,50 +767,7 @@ export default function MissionControl() {
         </AnimatePresence>
       </div>
 
-      {/* ─── Expand overlays ─── */}
-      <AnimatePresence>
-        {expanded === 'features' && (
-          <Dialog key="features" size="expanded" onClose={closeExpanded}>
-            <ExpansionHeader title="Features" onClose={closeExpanded} />
-            <FeaturesColumn
-              features={features}
-              selectedId={selectedFeatureId}
-              onSelect={(f) => {
-                selectFeature(f);
-                setExpanded(null);
-              }}
-              big
-              paused={mission.phase === 'paused'}
-            />
-          </Dialog>
-        )}
-        {expanded === 'context' && (
-          <Dialog key="context" size="expanded" onClose={closeExpanded}>
-            <ExpansionHeader title="Context" onClose={closeExpanded} />
-            <ContextColumn
-              mission={mission}
-              childSessions={childSessions}
-              progress={progress}
-              selectedChildSessionId={visibleChildSessionId}
-              primaryIsLive={isLive}
-              models={models}
-              pendingAutonomy={pendingAutonomy}
-              childRuntime={childRuntime}
-              onSelectChild={(childSessionId) => {
-                selectChild(childSessionId);
-                setExpanded(null);
-              }}
-              big
-            />
-          </Dialog>
-        )}
-        {openDiff && (
-          <Dialog key="diff" size="expanded" onClose={closeDiff}>
-            <ExpansionHeader title={displayPath(openDiff.path, mission.cwd)} onClose={closeDiff} />
-            <DiffFull change={openDiff} cwd={mission.cwd} />
-          </Dialog>
-        )}
-      </AnimatePresence>
+      {overlays}
     </div>
   );
 }

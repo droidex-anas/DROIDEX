@@ -257,9 +257,21 @@ import { join } from 'node:path';
 // changes row and link preview card (~2.2KB over main's 117_117). The GitHub
 // mark reuses its favicon as a mask instead of an inlined SVG. The build
 // measures 119_279 bytes, leaving ~0.7KB of headroom.
+//
+// initialCssBytes raised from 120_000 to 130_000 for the phone layout: its
+// `phone:` media variants (~3.2KB), keyboard, safe-area and top toast rules in
+// src/index.css (~2.1KB), and touch pressed/reveal states (~3.3KB) land in the
+// one Tailwind stylesheet, so they cannot load lazily with the phone surfaces.
+// The production build measures 128_853 bytes, leaving ~1.1KB of headroom.
+// initialRendererJsBytes raised from 1_528_000 to 1_543_000 for the same phone
+// layout: Sheet, the drawer, the top bar and keyboard tracking load lazily, but
+// the composer, queue, send button, tools picker, toasts and transcript actions
+// render phone variants inline, and long press, opening focus and exit fades
+// are shared with desktop popovers. That costs ~14.8KB over main across ~35
+// entry modules; the production build measures 1_541_899 bytes.
 const BUDGETS = {
-  initialRendererJsBytes: 1_528_000,
-  initialCssBytes: 120_000,
+  initialRendererJsBytes: 1_543_000,
+  initialCssBytes: 130_000,
   largestLazyChunkBytes: 700_000,
   duplicatePackageMaxBytes: 120_000,
 };

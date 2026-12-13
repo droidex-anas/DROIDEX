@@ -2,6 +2,8 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { DitherArt, type DitherSource } from './DitherArt';
 import { ART_PRESETS, useNewChatLook, type NewChatLook } from './newChatLook';
 import { useDraftHarness } from './useDraftHarness';
+import { useViewportLayout } from '../../hooks/useViewportLayout';
+import { isRemoteClient } from '../../lib/desktop';
 import { EASE_SMOOTH_OUT } from '../../lib/motion';
 
 const FADE = { duration: 0.8, ease: EASE_SMOOTH_OUT } as const;
@@ -27,10 +29,13 @@ function backdropLayer(look: NewChatLook, harness: string): Layer | null {
 // Artwork behind the home of a chat that has not started. Each harness gets
 // its own layer, so switching harness cross-fades the old light into the new
 // one; the first send fades it all away. Needs an isolated, positioned parent.
+// Phones and paired browsers show the plain theme instead of artwork.
 export function NewChatBackdrop({ visible }: { visible: boolean }) {
   const look = useNewChatLook();
   const harness = useDraftHarness();
-  const layer = visible ? backdropLayer(look, harness) : null;
+  const { phone } = useViewportLayout();
+  const plain = phone || isRemoteClient();
+  const layer = visible && !plain ? backdropLayer(look, harness) : null;
   return (
     <div aria-hidden className="pointer-events-none absolute inset-0 -z-10 overflow-hidden">
       <AnimatePresence>

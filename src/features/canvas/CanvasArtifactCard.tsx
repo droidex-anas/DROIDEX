@@ -2,7 +2,8 @@
 // its turn wrote, with that version's picture, its name, the stage the board
 // shows for it, and Open, which brings the board up docked on that frame
 // showing that version. It reads only the canvas's own snapshot and version
-// list, never the design's source.
+// list, never the design's source. A phone has no canvas, so there the card is
+// a picture of the design with nothing to open.
 
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import './canvasAnimations.css';
@@ -11,6 +12,7 @@ import './canvasArtifactCard.css';
 import type { CanvasArtifact } from '../../components/chatFeedArtifacts';
 import { useSessionLive } from '../../hooks/useSessionLive';
 import { useStoreSelector } from '../../hooks/useStore';
+import { useViewportLayout } from '../../hooks/useViewportLayout';
 import { toast } from '../../lib/toast';
 import { Button } from '../../components/ui/Button';
 import { useBoardOnScreen } from './boardOnScreen';
@@ -44,6 +46,7 @@ export default function CanvasArtifactCard({
   );
   const board = useBoardOnScreen(canvasId);
   const openPane = useOpenCanvasPane();
+  const { phone } = useViewportLayout();
   const status = frame ? frameStatus(frame, agentWorking) : null;
   const title = frame?.name ?? activity.title ?? 'Design';
   const more = designIds.length - 1;
@@ -67,46 +70,58 @@ export default function CanvasArtifactCard({
     if (board?.appSessionId === appSessionId) board.focusFrame(frame.designId);
   };
 
-  return (
+  const face = (
     <>
-      <button
-        type="button"
-        className="canvas-artifact"
-        disabled={loading}
-        aria-busy={loading}
-        onClick={() => {
-          open(pinned);
-        }}
-        aria-label={`Open ${title}${label ? ` ${label}` : ''} on the canvas`}
-      >
-        <span className="canvas-artifact-sheet">
-          <Sheet
-            canvasId={canvasId}
-            frame={frame}
-            status={status}
-            pictured={pictured}
-            earlier={earlier}
-          />
-        </span>
-        <span className="canvas-artifact-footer">
-          <span className="canvas-artifact-text">
-            <span className="canvas-artifact-title">{title}</span>
-            <span className="canvas-artifact-meta tabular-nums">
-              <FrameMeta
-                frame={frame}
-                stage={status?.stage ?? null}
-                label={label}
-                earlier={earlier !== null}
-              />
-              {more > 0 && ` · ${String(more)} more ${more === 1 ? 'frame' : 'frames'}`}
-            </span>
+      <span className="canvas-artifact-sheet">
+        <Sheet
+          canvasId={canvasId}
+          frame={frame}
+          status={status}
+          pictured={pictured}
+          earlier={earlier}
+        />
+      </span>
+      <span className="canvas-artifact-footer">
+        <span className="canvas-artifact-text">
+          <span className="canvas-artifact-title">{title}</span>
+          <span className="canvas-artifact-meta tabular-nums">
+            <FrameMeta
+              frame={frame}
+              stage={status?.stage ?? null}
+              label={label}
+              earlier={earlier !== null}
+            />
+            {more > 0 && ` · ${String(more)} more ${more === 1 ? 'frame' : 'frames'}`}
           </span>
+        </span>
+        {!phone && (
           <span className="canvas-artifact-open" aria-hidden>
             Open
           </span>
-        </span>
-      </button>
-      {newer && (
+        )}
+      </span>
+    </>
+  );
+
+  return (
+    <>
+      {phone ? (
+        <div className="canvas-artifact">{face}</div>
+      ) : (
+        <button
+          type="button"
+          className="canvas-artifact"
+          disabled={loading}
+          aria-busy={loading}
+          onClick={() => {
+            open(pinned);
+          }}
+          aria-label={`Open ${title}${label ? ` ${label}` : ''} on the canvas`}
+        >
+          {face}
+        </button>
+      )}
+      {newer && !phone && (
         <Button
           variant="ghost"
           size="sm"

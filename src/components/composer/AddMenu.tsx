@@ -118,7 +118,7 @@ export default function AddMenu({
           }
           onOpenChange(!open);
         }}
-        className={`flex size-control-sm shrink-0 items-center justify-center rounded-md transition-colors ${
+        className={`touch-target flex size-control-sm shrink-0 items-center justify-center rounded-md transition-colors ${
           open ? 'bg-active text-primary' : 'text-muted hover:bg-active/60 hover:text-primary'
         }`}
         title="Add files or a plugin"
@@ -236,7 +236,11 @@ function AddPicker({
           setQuery(event.target.value);
         }}
       />
-      <Picker.List label="Add to this prompt" className="max-h-80 overscroll-contain">
+      <Picker.List
+        label="Add to this prompt"
+        // In a phone's sheet the list takes the sheet's height instead.
+        className="max-h-80 overscroll-contain phone:max-h-none"
+      >
         {groups.map((group) => (
           <div key={group.label} role="group" aria-label={group.label}>
             <Menu.Label>{group.label}</Menu.Label>

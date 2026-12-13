@@ -10,14 +10,23 @@ import { Popover } from './ui/Popover';
 export function SettingRow({
   label,
   description,
+  switchControl = false,
   children,
 }: {
   label: React.ReactNode;
   description?: React.ReactNode;
+  /** The control is a `Switch`: it stays beside the text on a phone. */
+  switchControl?: boolean;
   children: React.ReactNode;
 }) {
+  // On a phone only a switch is narrow enough to sit beside the text; every
+  // wider control drops under it, whatever the description's length.
   return (
-    <div className="flex items-center justify-between gap-4 px-4 py-3.5">
+    <div
+      className={`flex items-center justify-between gap-4 px-4 py-3.5 ${
+        switchControl ? '' : 'phone:flex-col phone:items-start phone:gap-2'
+      }`}
+    >
       <div className="min-w-0">
         <div className="text-body text-primary">{label}</div>
         {description && (

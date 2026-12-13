@@ -4,6 +4,8 @@ import type { UtilityTool } from '../../lib/utilityPanel';
 import { preloadLazySurface } from '../../lib/chunkPreloader';
 import type { LazySurface } from '../../lib/lazySurfaces';
 import { Menu } from '../ui/Menu';
+import { Row } from '../ui/Row';
+import { useViewportLayout } from '../../hooks/useViewportLayout';
 import { utilityToolOption } from './utilityToolOptions';
 import { TRANSITION } from '../../lib/motion';
 
@@ -66,6 +68,46 @@ export function UtilityToolGrid({
   );
 }
 
+// On a phone the empty tools sheet lists the tools as rows with a line each,
+// top-aligned, so the sheet is only as tall as the list.
+export function UtilityToolList({
+  tools,
+  onSelect,
+}: {
+  tools: UtilityTool[];
+  onSelect: (tool: UtilityTool) => void;
+}) {
+  return (
+    <div role="menu" aria-label="Utility tools" className="flex flex-col px-2 pb-3">
+      {tools.map((tool) => {
+        const option = utilityToolOption(tool);
+        const Icon = option.icon;
+        return (
+          <Row
+            key={tool}
+            role="menuitem"
+            icon={Icon ? <Icon className="size-icon-md" /> : null}
+            label={
+              <>
+                <span className="block truncate">{option.label}</span>
+                {option.description && (
+                  <span className="block truncate text-caption text-muted">
+                    {option.description}
+                  </span>
+                )}
+              </>
+            }
+            {...preloadHandlers(tool)}
+            onClick={() => {
+              onSelect(tool);
+            }}
+          />
+        );
+      })}
+    </div>
+  );
+}
+
 // The header's add menu: the tools as a compact list with their shortcuts.
 export function UtilityToolMenu({
   open,
@@ -80,6 +122,8 @@ export function UtilityToolMenu({
   tools: UtilityTool[];
   onSelect: (tool: UtilityTool) => void;
 }) {
+  // A touch device has no keyboard to press the chords with.
+  const { touch } = useViewportLayout();
   return (
     <Menu
       open={open}
@@ -100,7 +144,7 @@ export function UtilityToolMenu({
             }}
           >
             <span className="min-w-0 flex-1 truncate">{option.label}</span>
-            {option.shortcut && <Menu.Shortcut>{option.shortcut}</Menu.Shortcut>}
+            {option.shortcut && !touch && <Menu.Shortcut>{option.shortcut}</Menu.Shortcut>}
           </Menu.Item>
         );
       })}

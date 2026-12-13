@@ -18,6 +18,8 @@ import { isEmbedded } from '../lib/embed';
 import { endPlaceDrag, startPlaceDrag } from '../features/tabs/tileDrag';
 import { reasoningEffortLabel } from '../lib/reasoningEffort';
 import type { RowMenuAnchor } from '../hooks/useSidebarRowActions';
+import { useLongPress } from '../hooks/useLongPress';
+import { useViewportLayout } from '../hooks/useViewportLayout';
 import type { SessionSummary, SessionActivityStatus, ReasoningEffort } from '@droidex/protocol';
 import type { SessionAttentionKind } from '../lib/sessionAttention';
 import { ActivityStatusGlyph, ActivityToggleGlyph } from './ActivityStatusGlyph';
@@ -41,14 +43,21 @@ const AutomationSessionBadge = lazy(async () => {
 
 // Row controls are bare icons: hover brightens the glyph instead of adding a
 // filled square on top of the row's own hover tint.
-const HOVER_ACTION =
-  'absolute top-1/2 -translate-y-1/2 flex size-6 cursor-pointer items-center justify-center rounded-sm text-muted opacity-0 pointer-events-none transition hover:text-primary group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100 focus-visible:pointer-events-auto focus-visible:opacity-100';
+const ROW_ACTION =
+  'absolute top-1/2 -translate-y-1/2 flex size-6 cursor-pointer items-center justify-center rounded-sm text-muted transition hover:text-primary group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100 focus-visible:pointer-events-auto focus-visible:opacity-100';
+// Shown on hover or focus only.
+const HOVER_ACTION = `${ROW_ACTION} opacity-0 pointer-events-none`;
+// The "..." trigger also rests visible where nothing can hover, with a 44px
+// hit area on a phone around its 24px glyph.
+const MENU_ACTION = `${ROW_ACTION} can-hover:opacity-0 can-hover:pointer-events-none phone:before:absolute phone:before:-inset-2.5`;
 
 // A blocked chat cannot move until the user acts, so list rows still mark it.
 const WAITING_ON_USER: ReadonlySet<SessionActivityStatus> = new Set(['approval', 'input', 'plan']);
 
-// Hover-swapped slots hide while the row's own hover controls take their place.
-const HIDE_ON_HOVER = 'group-hover:invisible group-focus-within:invisible';
+// Hover-swapped slots hide while the row's own hover controls take their
+// place, and for good where nothing hovers and the "..." trigger rests there.
+const HIDE_ON_HOVER =
+  'invisible can-hover:visible group-hover:invisible group-focus-within:invisible';
 
 // Sits in the row's trailing slot, where the "..." menu trigger takes its
 // place on hover.
@@ -178,6 +187,13 @@ export const SessionRow = memo(function SessionRow({
   const rowButtonRef = useRef<HTMLButtonElement>(null);
   const actionsButtonRef = useRef<HTMLButtonElement>(null);
   const wasRenaming = useRef(false);
+  const { touch } = useViewportLayout();
+  const longPress = useLongPress((point) => {
+    onMenu(session.appSessionId, {
+      anchorRef: rowButtonRef,
+      anchorPoint: { x: point.clientX, y: point.clientY },
+    });
+  });
   // One callback keeps the object ref (hover checks) and the offscreen
   // observer registration in step with the row element's lifetime.
   const setRowRef = useCallback((row: HTMLDivElement | null) => {
@@ -348,21 +364,26 @@ export const SessionRow = memo(function SessionRow({
             : undefined
         }
       >
-        {/* Follows the chat header's sweep a beat later. */}
-        <Suspense fallback={<span className="block min-w-0">{titleSweep}</span>}>
-          <SidebarSessionHoverCard
-            provider={session.provider}
-            title={title}
-            timeLabel={timeLabel}
-            modelLabel={modelLabel}
-            reasoningEffort={modelReasoningEffort}
-            fastMode={session.fastMode ?? false}
-            activityStatus={activityStatus}
-            workspace={workspace}
-          >
-            {titleSweep}
-          </SidebarSessionHoverCard>
-        </Suspense>
+        {/* Follows the chat header's sweep a beat later. A tap would raise
+            the hover card after the drawer it sits in has closed. */}
+        {touch ? (
+          <span className="block min-w-0">{titleSweep}</span>
+        ) : (
+          <Suspense fallback={<span className="block min-w-0">{titleSweep}</span>}>
+            <SidebarSessionHoverCard
+              provider={session.provider}
+              title={title}
+              timeLabel={timeLabel}
+              modelLabel={modelLabel}
+              reasoningEffort={modelReasoningEffort}
+              fastMode={session.fastMode ?? false}
+              activityStatus={activityStatus}
+              workspace={workspace}
+            >
+              {titleSweep}
+            </SidebarSessionHoverCard>
+          </Suspense>
+        )}
       </span>
       {forkNumber !== undefined && (
         <span className="shrink-0 text-caption tabular-nums text-muted">fork {forkNumber}</span>
@@ -385,8 +406,9 @@ export const SessionRow = memo(function SessionRow({
         data-app-session-id={session.appSessionId}
         aria-current={active ? 'true' : undefined}
         // Dropped on the chat area, a chat splits a tile or takes its place.
-        // Mission Control fills the whole area, so a mission never tiles.
-        draggable={!isEmbedded() && session.sessionPurpose !== 'mission-control'}
+        // Mission Control fills the whole area, so a mission never tiles. A
+        // finger's hold opens the row's menu instead.
+        draggable={!touch && !isEmbedded() && session.sessionPurpose !== 'mission-control'}
         onDragStart={(e) => {
           startPlaceDrag(e, { kind: 'chat', appSessionId: session.appSessionId, design });
         }}
@@ -402,15 +424,9 @@ export const SessionRow = memo(function SessionRow({
         onAuxClick={(e) => {
           if (opensInNewTab(e)) onOpenInTab(session.appSessionId);
         }}
-        onContextMenu={(e) => {
-          e.preventDefault();
-          onMenu(session.appSessionId, {
-            anchorRef: rowButtonRef,
-            anchorPoint: { x: e.clientX, y: e.clientY },
-          });
-        }}
+        {...longPress}
         className={`flex w-full cursor-pointer ${inbox ? 'items-start py-2.5' : 'items-center py-2'} gap-2.5 rounded-md px-3 text-left transition-colors ${
-          active ? 'bg-active' : 'hover:bg-elevated'
+          active ? 'bg-active' : 'hover:bg-elevated active:bg-elevated'
         }`}
       >
         {/* On two-line rows the mark sits in a box the height of the title
@@ -497,7 +513,7 @@ export const SessionRow = memo(function SessionRow({
           onMenu(session.appSessionId, { anchorRef: actionsButtonRef });
         }}
         style={inbox ? { top: 'calc(10px + var(--line-height-body) / 2)' } : undefined}
-        className={`${HOVER_ACTION} right-1.5`}
+        className={`${MENU_ACTION} right-1.5`}
       >
         <Ellipsis className="size-icon-md" />
       </button>

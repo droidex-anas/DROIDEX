@@ -53,7 +53,7 @@ function RowQuickActions({
   onToggleBacklog: (pr: InboxPullRequest) => void;
 }) {
   return (
-    <div className="pointer-events-none absolute right-2 flex items-center gap-0.5 opacity-0 transition-opacity duration-quick group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100">
+    <div className="absolute right-2 flex items-center gap-0.5 transition-opacity can-hover:pointer-events-none can-hover:opacity-0 duration-quick group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100">
       {pr.url ? (
         <button
           type="button"

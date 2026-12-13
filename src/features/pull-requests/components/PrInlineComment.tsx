@@ -45,7 +45,7 @@ export function PrInlineComment({ comment }: { comment: PrComment }) {
               size="sm"
               icon={ExternalLink}
               aria-label="Open comment on GitHub"
-              className="-mr-1.5 opacity-0 transition-opacity duration-quick group-hover:opacity-100 group-focus-within:opacity-100"
+              className="-mr-1.5 transition-opacity can-hover:opacity-0 duration-quick group-hover:opacity-100 group-focus-within:opacity-100"
               onClick={() => {
                 if (comment.url) void openExternal(comment.url);
               }}

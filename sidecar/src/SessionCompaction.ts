@@ -36,6 +36,9 @@ const PRIMARY_RAW_NOTIFICATIONS = new Set([
   'child_session_available',
   'session_title_updated',
 ]);
+// The usage tally reaches the event flow through the stream while a turn runs;
+// one that lands after the stream ended arrives only here.
+const PRIMARY_IDLE_RAW_NOTIFICATIONS = new Set(['session_token_usage_changed']);
 
 export interface CompactionLimitRequest {
   modelId?: string;
@@ -227,7 +230,11 @@ export class SessionCompaction {
       if (!this.isCurrent(target, epoch)) return;
       if (!liveSession.compacting) this.handleAutomaticNotification(target, note);
       const type = notificationType(note);
-      if (type && PRIMARY_RAW_NOTIFICATIONS.has(type))
+      if (
+        type &&
+        (PRIMARY_RAW_NOTIFICATIONS.has(type) ||
+          (!liveSession.turn.streaming && PRIMARY_IDLE_RAW_NOTIFICATIONS.has(type)))
+      )
         this.dependencies.onPrimaryNotification(target, note);
     });
   }

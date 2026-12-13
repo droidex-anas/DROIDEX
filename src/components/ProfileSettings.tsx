@@ -175,7 +175,11 @@ export function ProfileSettings({
     ) || snapshotResult.error;
   const publicationUnverified =
     publishingReady && HANDLE_PATTERN.test(profile.username) && !publication.known;
-  const shareSnapshot = published?.profile ?? (publication.known ? currentSnapshot : null);
+  // Current totals once they are ready: a published profile is kept current in the background.
+  const shareSnapshot =
+    published !== null || publication.known
+      ? (currentSnapshot ?? published?.profile ?? null)
+      : null;
   const readyUsage = syncStatus === 'ready' ? usage : null;
   const hasActivity =
     readyUsage !== null && (readyUsage.totals.events > 0 || readyUsage.sessions > 0);
@@ -196,8 +200,9 @@ export function ProfileSettings({
               color={color}
               height={112}
             />
-            <div className="px-6 pb-6">
-              <div className="-mt-11 flex items-end justify-between gap-3">
+            <div className="px-6 pb-6 phone:px-4 phone:pb-4">
+              {/* The actions wrap under the avatar where a phone has no room beside it. */}
+              <div className="-mt-11 flex items-end justify-between gap-3 phone:flex-wrap">
                 <div
                   className="relative bg-surface"
                   style={{

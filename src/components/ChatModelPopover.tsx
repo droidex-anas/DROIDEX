@@ -5,6 +5,7 @@ import ChatModelList from './ChatModelList';
 import ModelCategoryFilter from './ModelCategoryFilter';
 import { stepModel } from './ModelCatalogList';
 import useModelPicker from './useModelPicker';
+import { useViewportLayout } from '../hooks/useViewportLayout';
 import { Input } from './ui/Field';
 
 const WIDTH_PX = 320;
@@ -32,6 +33,9 @@ export default function ChatModelPopover({ appSessionId }: { appSessionId: strin
     selectedRowId,
     updateModel,
   } = useModelPicker({ appSessionId, singleAgent: true });
+  // A sheet on a phone sets the width; on touch the keyboard waits for a tap
+  // on the search instead of covering the list.
+  const { phone, touch } = useViewportLayout();
 
   // ↑/↓ walk the filtered list from the search field. A closed picker stays
   // in the document, inert, while it fades, and must not take the keys then.
@@ -55,7 +59,7 @@ export default function ChatModelPopover({ appSessionId }: { appSessionId: strin
   return (
     <div
       ref={rootRef}
-      style={{ width: WIDTH_PX }}
+      style={phone ? undefined : { width: WIDTH_PX }}
       className="flex min-h-0 max-w-full flex-1 flex-col gap-1.5 p-1.5"
     >
       {showHarness && (
@@ -66,7 +70,7 @@ export default function ChatModelPopover({ appSessionId }: { appSessionId: strin
           <Search className="size-icon-sm shrink-0 text-muted" />
           <Input
             variant="embedded"
-            autoFocus
+            autoFocus={!touch}
             value={query}
             onChange={(e) => {
               setQuery(e.target.value);
@@ -75,7 +79,7 @@ export default function ChatModelPopover({ appSessionId }: { appSessionId: strin
             aria-label="Search models"
           />
         </div>
-        {catOptions.length > 0 && (
+        {catOptions.length > 0 && !phone && (
           <ModelCategoryFilter
             options={catOptions}
             selected={cat}

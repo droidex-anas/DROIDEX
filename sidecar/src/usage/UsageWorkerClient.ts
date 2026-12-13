@@ -58,6 +58,20 @@ export class UsageWorkerClient {
     });
   }
 
+  /** Boots the worker so its watchers ingest live, without waiting for a request. */
+  start(): void {
+    if (this.worker || this.closed || this.closing || this.failure) return;
+    try {
+      this.ensureWorker();
+    } catch (error) {
+      this.fail(asError(error));
+    }
+  }
+
+  get started(): boolean {
+    return this.worker !== null;
+  }
+
   get hasFailed(): boolean {
     return this.failure !== null;
   }

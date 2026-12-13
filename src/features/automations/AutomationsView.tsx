@@ -2,6 +2,7 @@ import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { Automation as AutomationMark, ChatText, Plus, Spinner, Search } from '@droidex/icons';
 import { useEffect, useMemo, useState } from 'react';
 import type { WorkspaceScope } from '../../lib/workspaces';
+import { useViewportLayout } from '../../hooks/useViewportLayout';
 import { toast } from '../../lib/toast';
 import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
@@ -83,6 +84,7 @@ export function AutomationsView({
   const [followManualRunId, setFollowManualRunId] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const reduceMotion = useReducedMotion();
+  const { phone } = useViewportLayout();
 
   useEffect(() => {
     requestAutomationSnapshot();
@@ -259,6 +261,12 @@ export function AutomationsView({
               Schedule tasks and automations to run through DROIDEX on the model, workspace, and
               timezone you choose.
               <div className="mt-2 flex items-center gap-1.5 text-caption text-muted/75">
+                {/* The title, and the badge beside it, hide on a phone; the summary stays here. */}
+                {statusSummary && (
+                  <span className="hidden tabular-nums text-secondary phone:inline">
+                    {statusSummary} ·
+                  </span>
+                )}
                 <span
                   className={`h-1.5 w-1.5 rounded-full ${
                     snapshot.scheduler.ready ? 'bg-accent/70' : 'bg-muted/35'
@@ -336,7 +344,15 @@ export function AutomationsView({
               />
             </div>
 
-            <div className="mt-5 flex flex-wrap items-center gap-1" aria-label="Filter automations">
+            {/* One scrolling row on a phone rather than a lone chip on a second line. */}
+            <div
+              className={`flex items-center gap-1 ${
+                phone
+                  ? 'scroll-fade-x -mx-4 mt-4 overflow-x-auto overscroll-x-contain px-4 py-1'
+                  : 'mt-5 flex-wrap'
+              }`}
+              aria-label="Filter automations"
+            >
               {FILTERS.map(({ value, label }) => (
                 <button
                   key={value}
@@ -345,7 +361,7 @@ export function AutomationsView({
                   onClick={() => {
                     setFilter(value);
                   }}
-                  className={`rounded-md px-3 py-1.5 text-label transition-colors ${
+                  className={`shrink-0 whitespace-nowrap rounded-md px-3 py-1.5 text-label transition-colors ${
                     filter === value
                       ? 'bg-elevated text-primary'
                       : 'text-muted hover:bg-elevated/50 hover:text-primary'

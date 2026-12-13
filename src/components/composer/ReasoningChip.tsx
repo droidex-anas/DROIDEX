@@ -25,6 +25,7 @@ export function ReasoningChip({
   effort,
   provider,
   placement,
+  compact = false,
 }: {
   appSessionId: string | null;
   model: ModelInfo | undefined;
@@ -32,6 +33,9 @@ export function ReasoningChip({
   effort: ReasoningEffort | undefined;
   provider: ProviderKind;
   placement: Placement;
+  /** The phone composer's chip: only when there is a level to pick, named by
+   * the level alone, with a touch-sized hit area. */
+  compact?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const chipRef = useRef<HTMLButtonElement>(null);
@@ -40,12 +44,14 @@ export function ReasoningChip({
   const level = canPick ? (effort ?? model?.defaultReasoningEffort) : undefined;
   const levelLabel = level ? reasoningEffortLabel(level, provider) : undefined;
   const label = levelLabel ? `Reasoning: ${levelLabel}` : 'Reasoning';
+  if (compact && !canPick) return null;
 
   return (
     <>
       <Chip
         ref={chipRef}
-        icon={Brain}
+        icon={compact ? undefined : Brain}
+        className={compact ? 'touch-target min-w-0' : undefined}
         aria-disabled={!canPick || undefined}
         aria-haspopup="dialog"
         aria-expanded={open}
@@ -64,7 +70,9 @@ export function ReasoningChip({
         }}
       >
         {levelLabel && (
-          <span className={`capitalize ${level === 'ultra' ? 'text-ultra' : ''}`}>
+          <span
+            className={`capitalize ${compact ? 'truncate' : ''} ${level === 'ultra' ? 'text-ultra' : ''}`}
+          >
             {levelLabel}
           </span>
         )}

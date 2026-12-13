@@ -17,11 +17,12 @@ const ROW_TONE: Record<DiffOp['type'], string> = {
   ctx: 'review-diff-row',
 };
 
+// A phone wraps long lines instead of scrolling, as the narrow Review pane does.
 export function DiffLines({ ops }: { ops: DiffOp[] }) {
   return (
-    <div className="overflow-x-auto font-mono text-code">
+    <div className="overflow-x-auto font-mono text-code phone:overflow-x-hidden">
       {/* Sized to the widest line so row tones cover the whole scroll range. */}
-      <div className="review-diff-content">
+      <div className="review-diff-content phone:w-auto">
         {ops.map((o, i) => (
           <div key={`${o.type}-${String(i)}`} className={`flex ${ROW_TONE[o.type]}`}>
             <span
@@ -32,7 +33,9 @@ export function DiffLines({ ops }: { ops: DiffOp[] }) {
             >
               {o.type === 'add' ? '+' : o.type === 'del' ? '−' : ''}
             </span>
-            <span className="whitespace-pre flex-1 px-1 text-secondary">{o.text || ' '}</span>
+            <span className="whitespace-pre flex-1 px-1 text-secondary phone:min-w-0 phone:whitespace-pre-wrap phone:break-words">
+              {o.text || ' '}
+            </span>
           </div>
         ))}
       </div>
@@ -135,7 +138,7 @@ export function DiffCard({
           type="button"
           aria-expanded={onOpen ? undefined : open}
           onClick={onOpen ?? toggle}
-          className="flex min-w-0 items-center gap-1.5 text-left"
+          className="touch-target flex min-w-0 items-center gap-1.5 text-left"
         >
           <ChangeVerb verb={change.verb} running={running} />
           <RowObject title={change.path}>{label}</RowObject>
@@ -145,7 +148,7 @@ export function DiffCard({
           aria-label={`Preview ${label}`}
           aria-expanded={open}
           onClick={toggle}
-          className="flex shrink-0 items-center justify-center"
+          className="touch-target flex shrink-0 items-center justify-center"
         >
           <Caret open={open} />
         </button>

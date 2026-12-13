@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } 
 import { Check, ChevronDown, Copy, WrapText } from '@droidex/icons';
 import { Button } from './ui/Button';
 import { Tooltip } from './ui/Tooltip';
+import { useViewportLayout } from '../hooks/useViewportLayout';
 
 const LANGUAGE_LABELS: Record<string, string> = {
   sh: 'Bash',
@@ -66,6 +67,7 @@ export function CodeCopyButton({ text }: { text: string }) {
       size="sm"
       icon={copied ? Check : Copy}
       aria-live="polite"
+      className="touch-target"
       onClick={() => {
         void copyMarkdownCode(navigator.clipboard, text).then((didCopy) => {
           if (!didCopy) return;
@@ -203,12 +205,19 @@ function CodeCardControls({
   return (
     <>
       {collapsible && (
-        <Button variant="ghost" size="sm" onClick={onToggleCollapse} aria-expanded={!collapsed}>
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={onToggleCollapse}
+          aria-expanded={!collapsed}
+          className="touch-target"
+        >
           {collapsed ? 'Show all' : 'Collapse'}
         </Button>
       )}
-      {/* Wrap and copy wait for the pointer or the keyboard to reach the block. */}
-      <span className="flex items-center gap-0.5 opacity-0 transition-opacity duration-quick focus-within:opacity-100 group-hover/code:opacity-100">
+      {/* Wrap and copy wait for the pointer or the keyboard to reach the block;
+          a touch screen has no hover, so it shows them at rest. */}
+      <span className="flex items-center gap-0.5 transition-opacity duration-quick can-hover:opacity-0 can-hover:focus-within:opacity-100 can-hover:group-hover/code:opacity-100">
         <Tooltip label={wrapped ? 'Disable soft wrap' : 'Soft wrap long lines'}>
           <Button
             variant="ghost"
@@ -217,6 +226,7 @@ function CodeCardControls({
             onClick={onToggleWrap}
             aria-label="Soft wrap long lines"
             aria-pressed={wrapped}
+            className="touch-target"
           />
         </Tooltip>
         <CodeCopyButton text={code} />
@@ -236,7 +246,9 @@ export function CodeCard({
   specMode?: boolean;
   highlighted?: ReactNode;
 }) {
-  const [wrapped, setWrapped] = useState(false);
+  // A phone column is too narrow to scroll code sideways, so it starts wrapped.
+  const { phone } = useViewportLayout();
+  const [wrapped, setWrapped] = useState(phone);
   const lines = useMemo(() => code.split('\n'), [code]);
   const collapsible = lines.length > COLLAPSE_LINE_THRESHOLD;
   // Decided at mount only: a fence that streams past the threshold keeps the
@@ -294,6 +306,7 @@ export function CodeCard({
                 setCollapsed(false);
               }}
               aria-expanded={false}
+              className="touch-target"
               labelClassName="tabular-nums"
             >
               Show all {String(lines.length)} lines

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode, type SVGProps } from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
+import { AnimatePresence, motion, type PanInfo } from 'framer-motion';
 import { CircleCheckFilled, X } from '@droidex/icons';
 import {
   dismissToast,
@@ -12,8 +12,14 @@ import {
 import { cn } from './cn';
 import { pushEscapeLayer } from './escapeStack';
 import { SPRING } from '../../lib/motion';
+import { useViewportLayout } from '../../hooks/useViewportLayout';
 
 export const TOAST_WIDTH_PX = 356;
+// A window narrower than a toast keeps the stack's 16px inset on both sides.
+const TOAST_WIDTH = `min(${String(TOAST_WIDTH_PX)}px, 100vw - 32px)`;
+// On a phone, a swipe up past this distance, or flicked faster, dismisses.
+const DISMISS_DISTANCE_PX = 24;
+const DISMISS_VELOCITY_PX_S = 300;
 
 // The filled circle-alert the icon set does not have yet: CircleCheckFilled's
 // grammar (9.25 radius, even-odd knockout).
@@ -46,7 +52,8 @@ function resumeAll(toasts: ToastItem[]) {
 
 // Bottom-right, above the status bar or a pending Remote approval, or in a
 // design board's own corner while one is on screen (.toast-stack), newest
-// closest to the corner. Hovering or focusing the stack, or leaving the
+// closest to the corner. On a phone, full width under the top bar, newest on
+// top, and a swipe up dismisses. Hovering or focusing the stack, or leaving the
 // window, pauses every countdown. Each toast is its own live region:
 // role="status" on the container would imply aria-atomic and re-announce the
 // whole stack whenever one arrives.
@@ -54,6 +61,7 @@ export default function Toaster() {
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const [focusedId, setFocusedId] = useState<number | null>(null);
   const regionRef = useRef<HTMLElement>(null);
+  const { phone } = useViewportLayout();
 
   useEffect(() => subscribeToasts(setToasts), []);
 
@@ -105,7 +113,7 @@ export default function Toaster() {
     <section
       ref={regionRef}
       aria-label="Notifications"
-      className="toast-stack pointer-events-none fixed z-toast flex flex-col items-end gap-2"
+      className="toast-stack pointer-events-none fixed z-toast flex flex-col items-end gap-2 phone:flex-col-reverse phone:items-stretch"
       onMouseEnter={() => {
         pauseAll(toasts);
       }}
@@ -127,17 +135,28 @@ export default function Toaster() {
             data-toast
             tabIndex={-1}
             role={t.variant === 'error' ? 'alert' : 'status'}
-            initial={{ opacity: 0, y: 16 }}
+            initial={{ opacity: 0, y: phone ? -8 : 16 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.96, transition: { duration: 0.12, ease: 'easeIn' } }}
             transition={SPRING.press}
+            drag={phone ? 'y' : false}
+            dragConstraints={{ top: 0, bottom: 0 }}
+            dragElastic={{ top: 0.6, bottom: 0 }}
+            onDragEnd={(_event: PointerEvent, info: PanInfo) => {
+              if (
+                info.offset.y < -DISMISS_DISTANCE_PX ||
+                info.velocity.y < -DISMISS_VELOCITY_PX_S
+              ) {
+                dismissToast(t.id);
+              }
+            }}
             onFocus={() => {
               setFocusedId(t.id);
             }}
             onBlur={(event) => {
               if (!event.currentTarget.contains(event.relatedTarget)) setFocusedId(null);
             }}
-            style={{ width: TOAST_WIDTH_PX }}
+            style={phone ? undefined : { width: TOAST_WIDTH }}
             className="group pointer-events-auto flex select-none items-start gap-2.5 rounded-lg bg-raised py-3 pl-3.5 pr-2.5 shadow-lg"
           >
             {GLYPH[t.variant] && (
@@ -164,8 +183,9 @@ export default function Toaster() {
               }}
               className={cn(
                 '-my-0.5 grid size-6 shrink-0 place-items-center rounded-md text-muted transition duration-150 ease-out hover:bg-text/5 hover:text-primary focus-visible:opacity-100',
-                // Timed toasts stay clean until hovered; persistent ones always offer the X.
-                t.ttl > 0 && 'opacity-0 group-hover:opacity-100',
+                // Timed toasts stay clean until hovered, where hovering exists;
+                // persistent ones, and every toast on touch, always offer the X.
+                t.ttl > 0 && 'can-hover:opacity-0 group-hover:opacity-100',
               )}
             >
               <X className="size-icon-sm" aria-hidden="true" />

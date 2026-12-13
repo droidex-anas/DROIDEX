@@ -6,6 +6,7 @@ import { Button } from '../../src/components/ui/Button';
 import { loadWorkspaceCwds } from '../../src/hooks/persistedUiPreferences';
 import type { DirectoryListing } from '../../src/lib/desktopContract';
 import { wrapTabFocus } from '../../src/lib/focusTrap';
+import { PHONE_QUERY } from '../../src/hooks/useViewportLayout';
 import { baseName, breadcrumb, describeListingError, joinPath } from './folderPaths';
 import {
   Breadcrumbs,
@@ -92,7 +93,7 @@ function FolderPicker({
   const [activeIndex, setActiveIndex] = useState(0);
   const [workspaces] = useState(() => [...new Set(loadWorkspaceCwds())].slice(0, MAX_WORKSPACES));
   const [layout] = useState(() => ({
-    sheet: window.matchMedia('(max-width: 639px)').matches,
+    sheet: window.matchMedia(PHONE_QUERY).matches,
     touch: window.matchMedia('(pointer: coarse)').matches,
     mac: /Mac|iPhone|iPad/.test(navigator.userAgent),
   }));
@@ -264,7 +265,7 @@ function FolderPicker({
               </motion.span>
             )}
           </div>
-          <label className="folder-picker-filter relative mt-3 block">
+          <label className="relative mt-3 block">
             <Search
               aria-hidden="true"
               className="pointer-events-none absolute left-3 top-1/2 size-icon-sm -translate-y-1/2 text-muted"

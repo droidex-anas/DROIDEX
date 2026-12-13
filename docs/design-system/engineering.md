@@ -32,7 +32,7 @@ In code this is `usePopoverPosition` (`src/components/ui/usePopoverPosition.ts`)
 ## Dialogs and sheets
 
 - Centre dialogs. Cap their height at the window height minus `space-8` above and below, and scroll the body while the title and actions stay put.
-- Sheets slide in from the side they belong to and take the full height.
+- Side sheets slide in from the side they belong to and take the full height. On a phone, dialogs and floating layers open as a bottom [Sheet](components/Sheet.md) instead.
 - Use `radius-2xl`, `shadow-lg` and `space-6` padding. Put the title in `heading`, with actions bottom-right: the primary action last, a danger action on the left.
 - Darken the backdrop (`bg` at 60%). Don't blur it.
 - **Blur on its own layer.** Wherever blur is used (the frosted sidebar, a translucent toolbar), put `backdrop-filter` on a `::before` pseudo-layer behind the content, not on the element itself. The content then repaints without re-running the blur, which keeps animations smooth.

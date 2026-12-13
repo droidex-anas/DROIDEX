@@ -2,6 +2,7 @@ import { ChevronDown, Check, X, Plus } from '@droidex/icons';
 import { memo, useCallback, useRef, useState } from 'react';
 import type { ModelInfo } from '@droidex/protocol';
 import { shallowEqual, useStoreDispatch, useStoreSelector } from '../hooks/useStore';
+import { useViewportLayout } from '../hooks/useViewportLayout';
 import type { DiffStyle } from '../hooks/persistedThemePreferences';
 import { diffPaletteForTheme } from '../lib/diffTheme';
 import { searchModels } from '../lib/modelSearch';
@@ -337,6 +338,7 @@ export function GeneralSettingsSection() {
     shallowEqual,
   );
   const selected = state.compactionModel || 'current-model';
+  const { touch } = useViewportLayout();
 
   const setCompaction = (value: string) => {
     dispatch({ type: 'SET_COMPACTION_MODEL_GLOBAL', compactionModel: value });
@@ -371,7 +373,9 @@ export function GeneralSettingsSection() {
       <Card className="mb-8">
         <SettingRow
           label="Enter while working"
-          description="What Enter does while the agent works. Steer hands the message to the agent at its next step; Queue sends it after the turn. Cmd/Ctrl+Enter does the other."
+          description={`What Enter does while the agent works. Steer hands the message to the agent at its next step; Queue sends it after the turn. ${
+            touch ? 'Press and hold Send for the other.' : 'Cmd/Ctrl+Enter does the other.'
+          }`}
         >
           <Select
             label="Enter while working"

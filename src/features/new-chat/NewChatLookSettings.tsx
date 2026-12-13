@@ -114,7 +114,7 @@ function SavedBackgroundTile({
           )}
         </div>
       </PreviewCard>
-      <span className="absolute right-3 top-3 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100">
+      <span className="absolute right-3 top-3 transition-opacity can-hover:opacity-0 focus-within:opacity-100 group-hover:opacity-100">
         <Button
           variant="secondary"
           size="sm"
@@ -229,6 +229,7 @@ export function NewChatLookSettings() {
 
         {look.savedBackgrounds.length > 0 && (
           <SettingRow
+            switchControl
             label="Dither your images"
             description="Redraw them as halftone dots in the harness color"
           >

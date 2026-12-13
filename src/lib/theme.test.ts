@@ -200,6 +200,21 @@ describe('deriveThemeTokens', () => {
     }
   });
 
+  it('dims a light page behind a sheet so the sheet stands off it', () => {
+    for (const { name, tokens } of EVERY_VARIANT.filter((v) => v.name.endsWith('light'))) {
+      const match = /^rgba\((\d+), (\d+), (\d+), ([\d.]+)\)$/.exec(tokens['--scrim']);
+      assert.ok(match, `${name} scrim should be an rgba colour, got ${tokens['--scrim']}`);
+      const [r, g, b, alpha] = match.slice(1).map(Number);
+      const ground = [1, 3, 5].map((i) => parseInt(tokens['--bg'].slice(i, i + 2), 16));
+      const washed = [r, g, b].map((channel, i) =>
+        Math.round(ground[i] * (1 - alpha) + channel * alpha),
+      );
+      const washedHex = `#${washed.map((c) => c.toString(16).padStart(2, '0')).join('')}`;
+      const ratio = contrastRatio(tokens['--surface'], washedHex);
+      assert.ok(ratio >= 1.5, `${name} sheet on its scrim is ${ratio.toFixed(2)}:1`);
+    }
+  });
+
   it('keeps the focus ring visible when the accent is close to the surfaces', () => {
     const tokens = tokensFor({ ...DEFAULT_THEME.light, accent: '#fcfcfc' });
     const match = /^rgba\((\d+), (\d+), (\d+), ([\d.]+)\)$/.exec(tokens['--focus-ring']);
@@ -529,6 +544,8 @@ describe('UI font scaling helpers', () => {
     }
     for (const token of spec.size.tokens) {
       if (!token.name.startsWith('icon-') && !token.name.startsWith('control-')) continue;
+      // A finger does not scale with the UI size: index.css fixes it at 44px.
+      if (token.name === 'control-touch') continue;
       assert.equal(tokens[`--size-${token.name}`], token.value, token.name);
     }
   });

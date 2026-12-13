@@ -89,7 +89,7 @@ function PrAnnotationCard({
         {annotation.body}
       </p>
       {/* Hover-revealed, but the space is reserved so the note never reflows. */}
-      <span className="flex shrink-0 items-center gap-1 opacity-0 transition-opacity duration-quick pointer-events-none group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100">
+      <span className="flex shrink-0 items-center gap-1 transition-opacity can-hover:opacity-0 duration-quick can-hover:pointer-events-none group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100">
         <Tooltip label="Edit note">
           <Button
             variant="ghost"

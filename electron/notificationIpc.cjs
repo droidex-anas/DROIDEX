@@ -20,8 +20,9 @@ function registerNotificationIpc({ desktopIpc, remoteAccess, notificationActivat
       typeof payload.appSessionId === 'string' && payload.appSessionId.trim()
         ? payload.appSessionId.trim().slice(0, 200)
         : null;
-    // Whatever needs the user at the laptop also needs them on a paired phone.
-    if (!isRemoteSender(sender)) remoteAccess.notifyDevices();
+    // Whatever needs the user at the laptop also needs them on a paired phone,
+    // which opens the same session when it comes to the foreground.
+    if (!isRemoteSender(sender)) remoteAccess.notifyDevices(appSessionId);
     // Dock icon is applied on launch / icon settings; reuse that path for the banner.
     const iconPath = path.join(__dirname, 'assets', resolveAppIconFile(getAppIconMode()));
     return showDesktopNotification(Notification, {

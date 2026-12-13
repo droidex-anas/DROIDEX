@@ -16,6 +16,7 @@ import {
 import { Menu } from './ui/Menu';
 import type { AnchorPoint } from './ui/usePopoverPosition';
 import { toast } from '../lib/toast';
+import { useViewportLayout } from '../hooks/useViewportLayout';
 import { PROVIDER_LABELS, sessionResumeCommand } from '../features/providers/providerIdentity';
 import type { ProviderKind } from '@droidex/protocol';
 
@@ -53,7 +54,7 @@ export interface SessionContextMenuProps {
   pinned: boolean;
   settled?: boolean;
   onToggleSettled?: () => void;
-  // Absent for workspace-less sessions; the Copy Working Directory row hides.
+  // Absent for workspace-less sessions; the Copy working directory row hides.
   cwd?: string;
   // The harness the chat runs on, and the id that harness's own CLI resumes by
   // (vs our appSessionId). Absent until the harness assigns one; the session-id
@@ -96,6 +97,8 @@ export function SessionContextMenu({
   onCopyMarkdown,
   onClose,
 }: SessionContextMenuProps) {
+  // A phone shows one tab, so a chat cannot open beside the current one.
+  const { phone } = useViewportLayout();
   return (
     <Menu
       open={open}
@@ -113,9 +116,11 @@ export function SessionContextMenu({
         event.preventDefault();
       }}
     >
-      <Menu.Item icon={AppWindow} onSelect={onOpenInTab}>
-        Open in new tab
-      </Menu.Item>
+      {!phone && (
+        <Menu.Item icon={AppWindow} onSelect={onOpenInTab}>
+          Open in new tab
+        </Menu.Item>
+      )}
       <Menu.Item icon={pinned ? PinOff : Pin} onSelect={onTogglePin}>
         {pinned ? 'Unpin chat' : 'Pin chat'}
       </Menu.Item>
@@ -136,6 +141,7 @@ export function SessionContextMenu({
         Archive chat
       </Menu.Item>
       <Menu.Divider />
+      {phone && <Menu.Label>Copy</Menu.Label>}
       {cwd && (
         <Menu.Item
           icon={Folder}
@@ -143,7 +149,7 @@ export function SessionContextMenu({
             copyText(cwd, 'Working directory copied.');
           }}
         >
-          Copy Working Directory
+          Copy working directory
         </Menu.Item>
       )}
       {resumeSessionId && (
@@ -161,7 +167,7 @@ export function SessionContextMenu({
             );
           }}
         >
-          Copy Session ID
+          Copy session ID
         </Menu.Item>
       )}
       {provider === 'droid' && providerSessionId && (
@@ -171,7 +177,7 @@ export function SessionContextMenu({
             copySessionLink(providerSessionId);
           }}
         >
-          Copy Session Link
+          Copy session link
         </Menu.Item>
       )}
       <Menu.Item icon={FileText} onSelect={onCopyMarkdown}>

@@ -31,6 +31,7 @@ import { DESIGN_PLACEHOLDER } from '../canvas/designStarters';
 import { NewChatBackdrop } from '../new-chat/NewChatBackdrop';
 import { activeGrid, activeProduct } from './tabStrip';
 import { CloseTileButton, type TileChrome } from './TileChrome';
+import { useViewportLayout } from '../../hooks/useViewportLayout';
 import { TileDivider } from './TileDivider';
 import { endPlaceDrag, usePlaceDrag } from './tileDrag';
 import { TileDropTarget } from './TileDropTarget';
@@ -259,7 +260,10 @@ export function ChatTiles({
   const drag = usePlaceDrag();
   const areaRef = useRef<HTMLDivElement>(null);
   const [resize, setResize] = useState<Resize | null>(null);
-  const live = liveGrid(source.grid, source.activeAppSessionId);
+  // A phone shows one tile: the tab's active chat, never its splits.
+  const { phone } = useViewportLayout();
+  const tabGrid = phone ? null : source.grid;
+  const live = liveGrid(tabGrid, source.activeAppSessionId);
   // A drag belongs to one layout: a tile closing or a tab switch mid-drag
   // drops the preview and remounts the dividers, so the release commits nothing.
   const layout = layoutKey(source.tabId, live);
@@ -269,7 +273,7 @@ export function ChatTiles({
     setResize(null);
   }
   const grid = resized(live, resize);
-  const isSplit = source.grid !== null;
+  const isSplit = tabGrid !== null;
   const boxes = tileBoxes(grid);
 
   const committedPanes = useRef<PaneSlot[]>([]);

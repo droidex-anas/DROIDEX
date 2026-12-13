@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import {
   ackNotificationActivate,
   isDesktop,
+  isRemoteClient,
   notify,
   onNotificationActivate,
   readPendingNotificationSession,
@@ -67,12 +68,18 @@ export function useFinishNotifications(enabled: boolean): void {
     const readPending = () => {
       const readGeneration = ++generation;
       readInFlight = true;
-      void readPendingNotificationSession().then((pending) => {
-        if (readGeneration !== generation) return;
-        readInFlight = false;
-        if (pending) openSession(pending.appSessionId);
-        else heldAppSessionId = null;
-      });
+      void readPendingNotificationSession().then(
+        (pending) => {
+          if (readGeneration !== generation) return;
+          readInFlight = false;
+          if (pending) openSession(pending.appSessionId);
+          else heldAppSessionId = null;
+        },
+        () => {
+          // Keep any held click; the next push, focus or loaded chat asks again.
+          if (readGeneration === generation) readInFlight = false;
+        },
+      );
     };
 
     const onVisibility = () => {
@@ -84,16 +91,25 @@ export function useFinishNotifications(enabled: boolean): void {
       if (readInFlight || heldAppSessionId === null) return;
       if (heldAppSessionId in store.getState().sessions) readPending();
     });
-    window.addEventListener('focus', readPending);
-    const unsubVisibility = subscribeVisibilityChange(onVisibility);
-    readPending();
+    // The laptop owns one pending click per window, so its renderer may ask
+    // again on focus and mount. A remote browser shares the laptop's target
+    // with every other paired browser, so it may only read on an explicit
+    // notification click (remoteDesktopApi's activation marker); anything
+    // passive would consume a click meant for another device.
+    const passive = !isRemoteClient();
+    let unsubVisibility: (() => void) | undefined;
+    if (passive) {
+      window.addEventListener('focus', readPending);
+      unsubVisibility = subscribeVisibilityChange(onVisibility);
+      readPending();
+    }
 
     return () => {
       generation += 1;
       unsubActivate();
       unsubStore();
       window.removeEventListener('focus', readPending);
-      unsubVisibility();
+      unsubVisibility?.();
     };
   }, [enabled, dispatch, store]);
 

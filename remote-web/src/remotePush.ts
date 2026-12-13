@@ -1,14 +1,12 @@
 import { decodeBase64 } from '../../packages/remote/src/index';
 import type { RemoteNotificationState } from '../../src/lib/desktopContract';
+import { isAppleMobile, isStandalone } from './homeScreen';
 import type { RemoteConnection } from './remoteConnection';
 
 const supported = () =>
   'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
 
-const needsHomeScreen = () =>
-  /iPhone|iPad/.test(navigator.userAgent) &&
-  !window.matchMedia('(display-mode: standalone)').matches &&
-  !('standalone' in navigator && navigator.standalone === true);
+const needsHomeScreen = () => isAppleMobile() && !isStandalone();
 
 // The laptop only hands its push key to a browser it remembers between visits.
 function pushPublicKey(connection: RemoteConnection): string | null {

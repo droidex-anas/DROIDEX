@@ -95,7 +95,7 @@ export default function FeatureFocus({
 
   return (
     <div className="flex-1 min-h-0 overflow-y-auto">
-      <div className="max-w-3xl mx-auto px-8 py-6">
+      <div className="max-w-3xl mx-auto px-8 py-6 phone:px-4 phone:py-4">
         <button
           onClick={onBack}
           className="flex items-center gap-1.5 text-mission-label text-muted hover:text-primary transition-colors mb-4"

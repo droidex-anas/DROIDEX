@@ -11,6 +11,7 @@ import { Button } from './ui/Button';
 import { Row } from './ui/Row';
 import { Tooltip } from './ui/Tooltip';
 import { useScrolling } from './ui/useScrolling';
+import { useViewportLayout } from '../hooks/useViewportLayout';
 import { UnreadFilterButton } from './UnreadFilterButton';
 import { buildWorkspaceSections, resolveNewChatCwd, type WorkspaceScope } from '../lib/workspaces';
 import { SidebarCustomize } from './SidebarCustomize';
@@ -97,14 +98,20 @@ function equalSidebarState(previous: SidebarState, next: SidebarState): boolean 
 export default function Sidebar({
   workspaceScopes,
   onShowEarlierSessions,
+  onNavigate,
 }: {
   workspaceScopes: WorkspaceScope[];
   onShowEarlierSessions: (executionCwds: readonly string[]) => void;
+  /** Called after the sidebar takes the user somewhere: the phone drawer closes. */
+  onNavigate?: () => void;
 }) {
   const dispatch = useStoreDispatch();
   const state = useStoreSelector(selectSidebarState, equalSidebarState);
   const activeSession = state.activeAppSessionId ? state.sessions[state.activeAppSessionId] : null;
   const searchShortcut = useStoreSelector((current) => current.shortcutBindings.openSearch);
+  // A touch device has no keyboard to press the chord with; a phone shows no
+  // feature announcements such as the Remote launch card.
+  const { touch, phone } = useViewportLayout();
   // The unread-only filter (Codex-style bell toggle) belongs to the sidebar,
   // not the root store.
   const [unreadOnly, setUnreadOnly] = useState(false);
@@ -161,6 +168,7 @@ export default function Sidebar({
 
   const startChat = (cwd: string) => {
     dispatch({ type: 'START_CHAT', cwd, executionMode: cwd ? 'worktree' : 'local' });
+    onNavigate?.();
   };
 
   const pickAndChat = async () => {
@@ -263,15 +271,17 @@ export default function Sidebar({
       // opened session is no longer unread, so keeping it would make the row
       // vanish from under the user.
       if (unreadOnly) setUnreadOnly(false);
+      onNavigate?.();
     },
-    [dispatch, unreadOnly],
+    [dispatch, unreadOnly, onNavigate],
   );
   const handleOpenInTab = useCallback(
     (appSessionId: string) => {
       dispatch({ type: 'OPEN_TAB', page: { kind: 'chat', appSessionId } });
       if (unreadOnly) setUnreadOnly(false);
+      onNavigate?.();
     },
-    [dispatch, unreadOnly],
+    [dispatch, unreadOnly, onNavigate],
   );
 
   const rowActions = useSidebarRowActions(state.sessions, chatMetadata);
@@ -397,13 +407,17 @@ export default function Sidebar({
         <Row
           icon={<Search className="size-icon-md" />}
           label="Search"
-          meta={formatChord(searchShortcut)}
+          meta={touch ? undefined : formatChord(searchShortcut)}
           aria-label="Search chats, messages, and PRs"
           onClick={() => {
             dispatch({ type: 'OPEN_SIDEBAR_SEARCH' });
+            onNavigate?.();
           }}
         />
-        <SidebarNavigation announcementShown={welcomeVisible || remoteLaunch.visible} />
+        <SidebarNavigation
+          announcementShown={welcomeVisible || remoteLaunch.visible}
+          onNavigate={onNavigate}
+        />
       </div>
 
       <SidebarCustomize
@@ -474,8 +488,9 @@ export default function Sidebar({
         welcomeVisible={welcomeVisible}
         onStartChat={newChat}
         onDismissWelcome={dismissWelcome}
-        remoteLaunchVisible={remoteLaunch.visible}
+        remoteLaunchVisible={remoteLaunch.visible && !phone}
         onRetireRemoteLaunch={remoteLaunch.retire}
+        onNavigate={onNavigate}
       />
 
       {menuTarget && (
