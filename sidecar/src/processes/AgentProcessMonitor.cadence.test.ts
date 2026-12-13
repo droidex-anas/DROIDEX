@@ -509,3 +509,62 @@ test('stale Stop after next scan never terminates a same-command replacement dae
     monitor.dispose();
   }
 });
+
+test('a Stop queued before a sidecar restart cannot terminate a replacement job on a fresh monitor instance', async () => {
+  const terminated: string[] = [];
+  const table: ProcessRecord[] = [{ pid: 100, ppid: 1, startedAt: 0, command: 'node worker.js' }];
+  const makeMonitor = () =>
+    new AgentProcessMonitor({
+      listProcesses: () => Promise.resolve(table),
+      listWorkingDirectories: () => Promise.resolve(new Map()),
+      listListeningPorts: () => Promise.resolve(new Map()),
+      kill: () => {
+        throw new Error('unexpected raw OS kill');
+      },
+      emit: () => undefined,
+      schedule: () => ({ cancel: () => undefined }),
+      scheduleKillPoll: (cb) => {
+        queueMicrotask(cb);
+        return { cancel: () => undefined };
+      },
+      now: () => 10_000,
+    });
+
+  const beforeRestart = makeMonitor();
+  const afterRestart = makeMonitor();
+  try {
+    beforeRestart.track('s1', 100, () => true, {
+      kind: 'work',
+      startedAt: 0,
+      terminate: () => {
+        terminated.push('bg-before-restart');
+        return Promise.resolve(true);
+      },
+    });
+    await beforeRestart.scan();
+    const queuedManagedId = beforeRestart.processesFor('s1')[0]?.managedId;
+    assert.ok(queuedManagedId);
+
+    // Sidecar restarts with a fresh monitor and a replacement job reuses PID 100 in the same chat.
+    afterRestart.track('s1', 100, () => true, {
+      kind: 'work',
+      startedAt: 0,
+      terminate: () => {
+        terminated.push('bg-after-restart');
+        return Promise.resolve(true);
+      },
+    });
+    await afterRestart.scan();
+    const liveManagedId = afterRestart.processesFor('s1')[0]?.managedId;
+    assert.ok(liveManagedId);
+    assert.notEqual(liveManagedId, queuedManagedId);
+
+    assert.equal(await afterRestart.stop('s1', 100, queuedManagedId), false);
+    assert.deepEqual(terminated, []);
+    assert.equal(await afterRestart.stop('s1', 100, liveManagedId), true);
+    assert.deepEqual(terminated, ['bg-after-restart']);
+  } finally {
+    beforeRestart.dispose();
+    afterRestart.dispose();
+  }
+});

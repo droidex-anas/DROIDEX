@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { ProcessCheckoutClaims } from './processCheckoutClaims.js';
 import type { AgentProcess } from '@droidex/protocol';
 import { descendantsOf, sameProcess, type ProcessRecord } from './processTree.js';
@@ -118,7 +119,6 @@ export class AgentProcessMonitor {
   private disposed = false;
   private persistedSnapshot = '';
   private snapshotDirty = true;
-  private nextManagedId = 1;
 
   constructor(private readonly d: AgentProcessMonitorDependencies) {}
 
@@ -175,7 +175,7 @@ export class AgentProcessMonitor {
             appSessionId,
             kind,
             isAlive,
-            managedId: `managed-${String(this.nextManagedId++)}`,
+            managedId: randomUUID(),
             displayCommand: options.displayCommand,
             ...(options.startedAt !== undefined ? { startedAt: options.startedAt } : {}),
             terminate: options.terminate,
