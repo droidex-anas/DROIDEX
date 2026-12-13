@@ -10,7 +10,7 @@ import {
   revealNextDiffCards,
   type FileChange,
 } from '../../lib/diff';
-import { pathFileName } from '../../lib/pathDisplay';
+import { compactPath } from '../../lib/pathDisplay';
 import type { OpenReviewFileHandler } from '../../lib/reviewFocus';
 import { formatDuration } from '../../lib/tools';
 import type { FeedChange, FeedItem } from '../chatFeed';
@@ -152,6 +152,18 @@ function WorkingLabel({ startTs, step = 'Working' }: { startTs: number; step?: s
   );
 }
 
+// "Created src/lib/tools.ts", "Edited 3 files · 5 edits": one file names its
+// path, so a new file always says where it went.
+function diffGroupLabel(changes: FeedChange[], fileCount: number, writing: boolean): string {
+  const created = changes.every((c) => c.change.verb === 'create');
+  const [done, live] = created ? ['Created', 'Creating'] : ['Edited', 'Editing'];
+  const verb = writing ? live : done;
+  const edits = `${String(changes.length)} ${changes.length === 1 ? 'edit' : 'edits'}`;
+  if (fileCount > 1) return `${verb} ${String(fileCount)} files · ${edits}`;
+  const path = compactPath(changes[0].change.path);
+  return changes.length > 1 ? `${verb} ${path} · ${edits}` : `${verb} ${path}`;
+}
+
 /* ── Folded run of file edits: one collapsible header over individual diffs.
    `inlineDiffs` (the "Show inline code diffs" setting) is the default open
    state; a manual toggle wins over the setting for that row. ── */
@@ -177,13 +189,8 @@ export function DiffGroup({
   const added = changes.reduce((s, c) => s + c.change.added, 0);
   const removed = changes.reduce((s, c) => s + c.change.removed, 0);
   const files = new Set(changes.map((c) => c.change.path));
-  const edits = `${String(changes.length)} ${changes.length === 1 ? 'edit' : 'edits'}`;
   const writing = live && changes.some((c) => c.pending);
-  const verb = writing ? 'Editing' : 'Edited';
-  const label =
-    files.size <= 1
-      ? `${verb} ${pathFileName(changes[0].change.path)} · ${edits}`
-      : `${verb} ${String(files.size)} files · ${edits}`;
+  const label = diffGroupLabel(changes, files.size, writing);
   // Mount bounded chunks so neither opening nor disclosing a genuinely huge
   // edit run creates one long renderer commit. No diff content is discarded.
   const shown = changes.slice(0, disclosure.mountedCount);
