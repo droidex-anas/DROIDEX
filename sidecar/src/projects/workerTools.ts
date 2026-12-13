@@ -81,8 +81,9 @@ export function workerTools(
     return { task, harness: attempt.harness };
   }
 
-  async function edit({ task, harness }: ReturnType<typeof current>) {
+  async function edit({ task, harness }: ReturnType<typeof current>, checkGate?: () => void) {
     function checkCurrent() {
+      checkGate?.();
       if (current().task !== task)
         throw new Error(`${taskId} changed. Read the plan and try again.`);
     }
@@ -168,10 +169,13 @@ export function workerTools(
       'request_gate',
       'Ask the user to approve a gated step. Give the exact command if applicable, then stop.',
       gateInput,
-      async (input, worker) => ({
-        waiting_id: await projects.requestGate(projectId, await edit(worker), input),
-        next: "Stop here; the user's decision arrives as your next message.",
-      }),
+      async (input, worker) => {
+        const context = await edit(worker, projects.gateRequestGuard(worker.task));
+        return {
+          waiting_id: await projects.requestGate(projectId, context, input),
+          next: "Stop here; the user's decision arrives as your next message.",
+        };
+      },
     ),
     define(
       'read_team',

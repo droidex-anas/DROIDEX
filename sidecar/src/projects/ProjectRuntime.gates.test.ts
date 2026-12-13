@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { symlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import test from 'node:test';
 
@@ -64,13 +65,12 @@ async function gateWorker(t: test.TestContext) {
     runtime.answerGate(id, record().waiting[0].id, decision);
   const worktree = h.manager.sessionSummary(appSessionId)?.cwd;
   assert.ok(worktree);
-  const openGate = (command = 'vercel --prod') =>
-    toolCaller(server)('request_gate', {
-      kind: 'deploy',
-      what: 'release v2',
-      why: 'Ready',
-      command,
-    });
+  const openGate = (command = 'vercel --prod', refusal?: RegExp) =>
+    toolCaller(server)(
+      'request_gate',
+      { kind: 'deploy', what: 'release v2', why: 'Ready', command },
+      refusal,
+    );
   const requestGate = async (decision: 'Approve' | 'Deny', command?: string) => {
     await openGate(command);
     const count = worker.prompts.length;
@@ -288,9 +288,13 @@ test('only shells bound to the session worktree can spend a grant without a cwd'
 test('implicit pushes use the checkout selected by the prompt or git -C', async (t) => {
   const { h, ask, flush, record, answer, worktree } = await gateWorker(t);
   await git(h.home, ['symbolic-ref', 'HEAD', 'refs/heads/main']);
+  const linked = join(worktree, 'linked');
+  await symlink(join(h.home, 'projects'), linked, 'dir');
   for (const [id, command, cwd] of [
     ['cwd', 'git push', h.home],
     ['git-C', `git -C "${h.home}" push`, worktree],
+    ['linked-cwd', 'git push', linked],
+    ['linked-git-C', `git -C "${linked}" push`, worktree],
   ]) {
     const pending = ask(id, command, { command, cwd });
     await flush();
@@ -408,6 +412,28 @@ test('user Stop cancels explicit decisions and grants even without closing the w
   assert.equal(record().tasks[0].commandGrants, undefined);
   await assert.rejects(runtime.answerGate(id, gateId, 'Approve'), /already answered/);
   assert.equal(worker.prompts.length, messages);
+});
+
+test('Stop while request_gate reads the plan prevents a late gate without blocking a new one', async (t) => {
+  const { h, appSessionId, projects, id, openGate, record } = await gateWorker(t);
+  const reading = deferred();
+  const resume = deferred();
+  const readPlan = projects.readPlan.bind(projects);
+  t.mock.method(projects, 'readPlan', async () => {
+    reading.resolve();
+    await resume.promise;
+    return readPlan(id);
+  });
+  const pending = openGate('npm publish', /stopped/);
+  await reading.promise;
+  await h.handle({ type: 'session.interrupt', appSessionId });
+  resume.resolve();
+  await pending;
+  assert.deepEqual(record().waiting, []);
+  const reopened = await ProjectService.open(join(h.home, 'projects'), () => undefined);
+  assert.deepEqual(reopened.leadRecord(id).waiting, []);
+  await openGate();
+  assert.equal(record().waiting[0]?.kind, 'gate');
 });
 
 test('approving, spending or denying another command preserves an unspent grant', async (t) => {

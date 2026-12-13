@@ -1,4 +1,4 @@
-import { readFileSync, statSync } from 'node:fs';
+import { readFileSync, realpathSync, statSync } from 'node:fs';
 import { lstat } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -70,8 +70,14 @@ interface Workspace {
 }
 
 function checkedOutBranch(dir: string): string | undefined {
+  let root: string;
   try {
-    for (let root = resolve(dir); ; root = dirname(root)) {
+    root = realpathSync(dir);
+  } catch {
+    root = resolve(dir);
+  }
+  try {
+    for (; ; root = dirname(root)) {
       const git = join(root, '.git');
       const entry = statSync(git, { throwIfNoEntry: false });
       if (!entry) {
@@ -1024,6 +1030,7 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
     isCurrent: () => boolean,
   ): Promise<void> {
     if (!isCurrent()) throw new Error('This lead was replaced. Nothing was stopped.');
+    this.projects.interruptGateRequests(appSessionId);
     try {
       await this.manager.interruptProjectTurn(appSessionId);
     } catch (error) {

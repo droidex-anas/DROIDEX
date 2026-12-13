@@ -185,6 +185,27 @@ test('a failed answer never replaces a newer gate or revokes an unrelated approv
   );
 });
 
+test('failed delivery of a ninth approval restores all eight grants in order', async (t) => {
+  const { first, service, id, open } = await workers(t);
+  const answer = (delivered: boolean) =>
+    service.answerGate(
+      id,
+      service.leadRecord(id).waiting[0].id,
+      'Approve',
+      async () => delivered,
+      () => '/work',
+    );
+  for (let i = 0; i < 8; i++) {
+    await first('request_gate', { ...step, command: `vercel deploy ${i}` });
+    await answer(true);
+  }
+  const grants = service.leadRecord(id).tasks[0].commandGrants;
+  assert.equal(grants?.length, 8);
+  await first('request_gate', step);
+  await assert.rejects(answer(false), /cancelled/);
+  assert.deepEqual((await open()).leadRecord(id).tasks[0].commandGrants, grants);
+});
+
 test('only the eight newest unexpired grants survive a restart', async (t) => {
   const { first, service, id, open } = await workers(t);
   const commands = Array.from({ length: 9 }, (_, i) => 'vercel deploy ' + i);

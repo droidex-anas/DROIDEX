@@ -116,6 +116,7 @@ export class ProjectService {
   private readonly sentWakes = new Set<string>();
   private readonly claimedWakeIds = new Map<string, Map<string, 'live' | 'retired'>>();
   private readonly deliveredAnswers = new Set<string>();
+  private readonly gateStops = new WeakMap<ProjectTask, symbol>();
   private readonly gateDeliveries = new Map<Gate, AbortController>();
 
   private constructor(
@@ -806,6 +807,20 @@ export class ProjectService {
     });
   }
 
+  gateRequestGuard(task: ProjectTask) {
+    const generation = this.gateStops.get(task);
+    return () => {
+      if (this.gateStops.get(task) !== generation)
+        throw new Error('The worker was stopped. No step was requested.');
+    };
+  }
+
+  interruptGateRequests(appSessionId: string) {
+    for (const record of this.records)
+      for (const task of record.tasks)
+        if (task.workerAppSessionId === appSessionId) this.gateStops.set(task, Symbol());
+  }
+
   requestGate(projectId: string, edit: WorkerEdit, step: WorkerStep) {
     return this.change(async () => {
       const record = this.leadRecord(projectId);
@@ -889,7 +904,7 @@ export class ProjectService {
     const delivery = new AbortController();
     this.gateDeliveries.set(gate, delivery);
     try {
-      const grant = await this.change(async () => {
+      const { grant, evicted } = await this.change(async () => {
         const record = this.leadRecord(projectId);
         if (delivery.signal.aborted || !record.waiting.includes(gate))
           throw new Error('That step was already answered or cancelled.');
@@ -908,9 +923,11 @@ export class ProjectService {
             expiresAt: this.now() + 30 * 60_000,
           };
         }
+        let oldest: ProjectCommandGrant | undefined;
         const tasks = record.tasks.map((task) => {
           if (!command || task.id !== gate.taskId) return task;
           const grants = task.commandGrants ?? [];
+          if (approved && grants.length === COMMAND_GRANT_LIMIT) oldest = grants[0];
           return {
             ...task,
             commandGrants: approved
@@ -918,8 +935,10 @@ export class ProjectService {
               : grants.filter((entry) => entry.command !== command),
           };
         });
-        await this.writeLead(await this.replace({ ...record, tasks, waiting }));
-        return approved;
+        const saved = await this.replace({ ...record, tasks, waiting });
+        await this.writeLead(saved);
+        const kept = saved.tasks.find((task) => task.id === gate.taskId)?.commandGrants;
+        return { grant: approved, evicted: oldest && !kept?.includes(oldest) ? oldest : undefined };
       });
       // Delivery can itself request permission and need the Project writer to consume the grant.
       try {
@@ -931,11 +950,13 @@ export class ProjectService {
           const record = this.find(projectId);
           if (!record || delivery.signal.aborted || !ownsGate(record, gate)) return;
           if ('requestId' in gate.step && deliveryWorktree && !deliveryWorktree(gate)) return;
-          const tasks = record.tasks.map((task) =>
-            grant && task.commandGrants?.includes(grant)
-              ? { ...task, commandGrants: task.commandGrants.filter((entry) => entry !== grant) }
-              : task,
-          );
+          const tasks = record.tasks.map((task) => {
+            if (!grant || task.id !== gate.taskId) return task;
+            const commandGrants = (task.commandGrants ?? []).filter((entry) => entry !== grant);
+            // Reconciliation drops expired grants and keeps the newest eight.
+            if (evicted) commandGrants.unshift(evicted);
+            return { ...task, commandGrants };
+          });
           const replaced = record.waiting.some(
             (item) => item.kind === 'gate' && item.taskId === gate.taskId,
           );
@@ -966,6 +987,7 @@ export class ProjectService {
 
   clearWorkerGates(appSessionId: string, scope: 'stop' | { requestId?: string }) {
     if (scope === 'stop') {
+      this.interruptGateRequests(appSessionId);
       for (const [gate, delivery] of this.gateDeliveries)
         if (gate.appSessionId === appSessionId) delivery.abort();
     }
