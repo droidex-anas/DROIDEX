@@ -1,5 +1,5 @@
 // Who hears that a kit changed. Kits are global, and both the pane's commands
-// and the agent's canvas_theme save them, so their owner announces every
+// and the agent's design_system_save save them, so their owner announces every
 // successful write here and the bridge forwards each one to the renderer.
 
 type DesignSystemChangeListener = (id: string) => void;

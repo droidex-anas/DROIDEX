@@ -39,6 +39,7 @@ function frame(designId: string, name: string, rect: FrameRect): CanvasFrame {
 function panel(props: Partial<LayersPanelProps>): string {
   return renderToStaticMarkup(
     createElement(LayersPanel, {
+      board: { current: null },
       frames: [],
       selectedFrameIds: [],
       agentWorking: false,

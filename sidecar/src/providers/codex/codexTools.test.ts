@@ -13,7 +13,7 @@ import type { AppServerClient } from './appServer.js';
 import { OpenPrompts } from './codexApprovals.js';
 import { CodexEventMapper } from './codexEvents.js';
 import { CodexSession } from './codexSession.js';
-import { CodexToolBridge } from './codexTools.js';
+import { CodexToolBridge, withoutTupleItems } from './codexTools.js';
 
 const kitBuildsUnavailable = () => Promise.reject(new Error('Kit builds unavailable'));
 
@@ -150,6 +150,32 @@ test('declares valid deferred namespaces and JSON Schemas once per bridge', () =
   );
 });
 
+test('every declared schema gives items as one schema, as Codex requires', () => {
+  const { bridge } = harness();
+  const tupleItems: string[] = [];
+  const walk = (node: unknown, path: string): void => {
+    if (!node || typeof node !== 'object') return;
+    if (Array.isArray((node as { items?: unknown }).items)) tupleItems.push(path);
+    for (const [key, value] of Object.entries(node)) walk(value, `${path}/${key}`);
+  };
+  for (const namespace of bridge.declarations)
+    for (const declared of namespace.tools) walk(declared.inputSchema, declared.name);
+  assert.deepEqual(tupleItems, []);
+});
+
+test('a tuple keeps its length and its entries become one item schema', () => {
+  const size = { type: 'number', minimum: 0 };
+  const flag = { type: 'boolean' };
+  assert.deepEqual(
+    withoutTupleItems({ type: 'array', minItems: 4, maxItems: 4, items: [size, size, size, size] }),
+    { type: 'array', minItems: 4, maxItems: 4, items: size },
+  );
+  assert.deepEqual(withoutTupleItems({ type: 'array', items: [size, flag] }), {
+    type: 'array',
+    items: { anyOf: [size, flag] },
+  });
+});
+
 test('a Canvas call from a settled Codex turn is refused before approval or dispatch', async () => {
   const h = harness();
   const invalid = await h.bridge.call({
@@ -266,7 +292,7 @@ test('a new Codex thread declares its tools and a resumed thread keeps its store
       { name: 'droidex_canvas', deferred: true },
     ],
   );
-  assert.equal(fresh.canvasTools, 'at_start');
+  assert.equal(fresh.canvasTools, 'v2');
   // The folder's own developer instructions stay, ahead of the note naming the tools.
   const instructions = (start?.params as { developerInstructions: string }).developerInstructions;
   assert.ok(instructions.startsWith('Workspace guidance.\n\n'));

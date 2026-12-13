@@ -8,8 +8,11 @@ import { imageMediaType } from './canvasAssets.js';
 import { canvasError, type CanvasCommandError, EXPIRED_TURN } from './canvasError.js';
 import type { CanvasCommand, CanvasEvent, CaptureImage, RevisionRef } from '@droidex/protocol';
 
-/** The renderer's six-second capture deadline plus the bridge round trip. */
-const CAPTURE_WAIT_MS = 7_000;
+/**
+ * The renderer's eight seconds to mount a frame it was not showing, its
+ * six-second capture deadline, and the bridge round trip.
+ */
+const CAPTURE_WAIT_MS = 15_000;
 /** Main refuses a PNG above 8 MiB, so a longer relay is not one of its captures. */
 export const MAX_CAPTURE_BASE64_LENGTH = Math.ceil((8 * 1024 * 1024) / 3) * 4;
 /** The preview reporter's cap on a vector design's markup. */

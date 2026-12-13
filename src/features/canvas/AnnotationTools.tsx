@@ -1,13 +1,13 @@
-// The rail's annotation group: Draw, Shapes, Text and Note, each with its key,
-// and beside the rail while a tool is armed or a mark is selected, the shape
-// to draw and the colour to draw it in. The colours are the canvas's token
-// names, painted from the theme.
+// The toolbar's annotation group: Draw, Shapes, Text and Note, each with its
+// key, and above the toolbar while a tool is armed or a mark is selected, the
+// shape to draw and the colour to draw it in. The colours are the canvas's
+// token names, painted from the theme.
 
 import { memo, useState } from 'react';
 import { PenLine } from '@droidex/icons';
 import type { AnnotationColor } from '@droidex/protocol';
 import { isShapeTool, type AnnotationTool, type ShapeTool } from './annotationGeometry';
-import { Tool } from './BoardTool';
+import { Tool, ToolDivider } from './BoardTool';
 
 const COLORS: { color: AnnotationColor; label: string }[] = [
   { color: 'ink', label: 'Ink' },
@@ -64,7 +64,7 @@ export const AnnotationTools = memo(function AnnotationTools({
   };
   return (
     <>
-      <div role="group" aria-label="Annotate" className="canvas-rail-group">
+      <div role="group" aria-label="Annotate" className="canvas-toolbar-group">
         <Tool
           label="Draw"
           tip="Draw  P"
@@ -113,33 +113,29 @@ export const AnnotationTools = memo(function AnnotationTools({
             <>
               <div role="group" aria-label="Shape" className="canvas-tool-options-group">
                 {SHAPES.map((entry) => (
-                  <button
+                  <Tool
                     key={entry.tool}
-                    type="button"
-                    title={`${entry.label}  ${entry.key}`}
-                    aria-label={entry.label}
-                    aria-pressed={tool === entry.tool}
-                    className="canvas-tool"
+                    label={entry.label}
+                    tip={`${entry.label}  ${entry.key}`}
+                    pressed={tool === entry.tool}
                     onClick={() => {
                       onTool(entry.tool);
                     }}
                   >
                     <Glyph path={entry.glyph} />
-                  </button>
+                  </Tool>
                 ))}
               </div>
-              <span aria-hidden className="canvas-rail-divider" />
+              <ToolDivider />
             </>
           )}
           <div role="group" aria-label="Colour" className="canvas-tool-options-group">
             {COLORS.map((entry) => (
-              <button
+              <Tool
                 key={entry.color}
-                type="button"
-                title={entry.label}
-                aria-label={entry.label}
-                aria-pressed={color === entry.color}
-                className="canvas-tool"
+                label={entry.label}
+                tip={entry.label}
+                pressed={color === entry.color}
                 onClick={() => {
                   onColor(entry.color);
                 }}
@@ -149,7 +145,7 @@ export const AnnotationTools = memo(function AnnotationTools({
                   className="canvas-swatch"
                   style={{ background: `var(--annotation-${entry.color})` }}
                 />
-              </button>
+              </Tool>
             ))}
           </div>
         </div>

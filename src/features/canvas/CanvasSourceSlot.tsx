@@ -38,7 +38,8 @@ export function CanvasSourceSlot({
   );
   if (!frame || canvasId === null || history === null) return null;
   return (
-    <div className="flex min-h-0 w-2/5 min-w-80 max-w-2xl shrink-0 py-2 pr-2">
+    // Beside the board, or over it where the pane has no room for both (canvasBoard.css).
+    <div className="canvas-source-slot flex min-h-0 w-2/5 min-w-80 max-w-2xl bg-bg py-2 pr-2">
       <Suspense fallback={<div aria-hidden className="h-full w-full rounded-xl bg-surface" />}>
         <LazySourcePanel
           canvasId={canvasId}

@@ -12,6 +12,7 @@ import { stageSeed } from './canvasSeeds.js';
 import { designEntryDiagnostic } from './designEntry.js';
 import { FRAME_GAP_PX, placeVariants } from './canvasVariantPlacement.js';
 import type {
+  CanvasSeed,
   CreateFramesInput,
   SvgImageReason,
   WriteFilesInput,
@@ -150,7 +151,7 @@ export function placeFrames(
       revisionId,
       lastWorkingRevisionId: null,
       designSystem: frame.designSystem,
-      ...(frame.seed ? { seed: structuredClone(frame.seed) } : {}),
+      ...(frame.seed ? { seed: provenance(frame.seed) } : {}),
       ...(frame.seed && revisionId ? { seededRevisionId: revisionId } : {}),
       ...(frame.variantOf ? { variantOf: frame.variantOf } : {}),
     });
@@ -180,4 +181,9 @@ function mergeSource(current: Map<string, string>, input: WriteFilesInput): Map<
   for (const path of input.deletedPaths) current.delete(path);
   for (const [path, content] of Object.entries(input.files)) current.set(path, content);
   return current;
+}
+
+/** What a frame records of its seed: all of it, except a Figma frame's layer tree. */
+function provenance(seed: CanvasSeed): PersistedDesign['seed'] {
+  return seed.kind === 'figma' ? { kind: 'figma', link: seed.link } : structuredClone(seed);
 }

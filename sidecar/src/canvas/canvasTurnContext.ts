@@ -98,8 +98,10 @@ export class CanvasTurns {
   /**
    * The lease a tool call binds to when it names none: the newest live one,
    * which is a steer's while the running turn holds a steer the model took in.
-   * Every earlier lease stays valid and may still be presented by ID, so a call
-   * already in flight is answered rather than retargeted (spec §6).
+   * The call binds when it arrives, not when the model made it, so the Canvas
+   * tools let such a call change the canvas only under a lease canvas_read has
+   * answered. Every earlier lease stays valid by ID, which is how Claude's hook
+   * keeps each call on the lease live when the model made it (spec §6).
    */
   activeScope(appSessionId: string): CanvasScope | undefined {
     const lease = this.chats.get(appSessionId)?.live.at(-1);

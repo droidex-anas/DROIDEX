@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import type { FrameRect } from '@droidex/protocol';
 import {
   box,
@@ -46,7 +46,11 @@ test('window blur ends a held Space, so the next ordinary header drag still arra
   // Space is released in whichever app took the keyboard, so the board never
   // receives a keyup and never loses DOM focus.
   await page.keyboard.down(' ');
-  expect(await board.evaluate((root) => getComputedStyle(root).cursor)).toBe('grab');
+  // The board's open hand, over the frames on it as well as its background.
+  const cursor = (target: Locator) => target.evaluate((node) => getComputedStyle(node).cursor);
+  const overlay = frame(page, 'A').locator('[data-canvas-input-overlay]');
+  expect(await cursor(board)).toBe('grab');
+  expect(await cursor(overlay)).toBe(await cursor(board));
   const acknowledged = await renderedRect(page, 'A');
   await drag(page, 'A', 60, 40, false);
   expect(await renderedRect(page, 'A')).toEqual(acknowledged);
@@ -56,7 +60,9 @@ test('window blur ends a held Space, so the next ordinary header drag still arra
   await drag(page, 'A');
   await expect.poll(() => page.evaluate(() => window.boardHarness.calls.length)).toBe(1);
   expect((await renderedRect(page, 'A')).x).toBeGreaterThan(acknowledged.x);
-  expect(await board.evaluate((root) => getComputedStyle(root).cursor)).toBe('default');
+  // At rest the board shows its arrow, and a frame the arrow through it.
+  expect(await cursor(board)).toBe('default');
+  expect(await cursor(overlay)).toBe(await cursor(board));
   await page.keyboard.up(' ');
 });
 
@@ -814,9 +820,9 @@ test('the marks share one tab stop: the arrows walk them, ⌥ nudges, Delete han
   await openBoard(page, 14, 'reduce', '&marks=1');
   const mark = (id: string) => page.locator(`[data-annotation="${id}"]`);
   const board = page.getByTestId('canvas-board');
-  // The marks' one stop sits after the frames and before the rail, on the
-  // first mark in reading order.
-  await page.getByRole('button', { name: 'Select', exact: true }).focus();
+  // The marks' one stop sits after the frames and before the board's own
+  // bars, the zoom bar first, on the first mark in reading order.
+  await page.getByRole('button', { name: 'Zoom out', exact: true }).focus();
   await page.keyboard.press('Shift+Tab');
   await expect(mark('agent-box')).toBeFocused();
   await expect(mark('agent-box')).toHaveAccessibleName('Rectangle by the agent, on Design A');

@@ -1,5 +1,5 @@
 // One frame on the board: the sheet the design is laid out on, the label that
-// names it and drags it, and, while it is selected, its size, its resize
+// names it and drags it, its size, and, while it is selected, its resize
 // handles and its actions.
 //
 // The sheet is exactly the frame's rect in world units, so the guest inside it
@@ -26,6 +26,7 @@ import {
   LayoutTemplate,
   type IconComponent,
 } from '@droidex/icons';
+import { Button } from '../../components/ui/Button';
 import type { FrameHandle, Point } from './canvasGeometry';
 import type { CanvasMotion } from './canvasMotion';
 import type { PresenceAgent } from './canvasPresence';
@@ -34,7 +35,7 @@ import { FrameInputOverlay } from './FrameInputOverlay';
 import { FrameLabel } from './FrameLabel';
 import { FrameNameField } from './FrameNameField';
 import type { FrameSize } from './FrameSizeMenu';
-import { FrameSizing } from './FrameSizing';
+import { FrameSizing, HoverFrameSize } from './FrameSizing';
 import { FrameThumbnail } from './FrameThumbnail';
 import { FrameToolbar, type FrameActions } from './FrameToolbar';
 import { FrameWorkingState } from './FrameWorkingState';
@@ -236,6 +237,7 @@ export const DesignFrame = memo(function DesignFrame(props: DesignFrameProps) {
         {capturePointer && <FrameInputOverlay {...props} held={held} press={press} click={click} />}
       </div>
 
+      {!selected && <HoverFrameSize rect={rect} />}
       {selected && !props.multiSelect && (
         <FrameSizing
           frame={frame}
@@ -436,16 +438,18 @@ function FailedNote({
       )}
       {!compact && more > 0 && <p className="canvas-sheet-detail tabular-nums">and {more} more</p>}
       {!compact && onOpenSource && (
-        <button
-          type="button"
-          className="canvas-sheet-action"
+        <Button
+          variant="raised"
+          size="sm"
+          // The message lets presses through to the overlay; this takes its own.
+          className="pointer-events-auto mt-2"
           onPointerDown={(event) => {
             event.stopPropagation();
           }}
           onClick={onOpenSource}
         >
           View source
-        </button>
+        </Button>
       )}
     </>
   );

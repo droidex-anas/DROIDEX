@@ -8,18 +8,21 @@ import {
 import { Spinner, type IconComponent } from '@droidex/icons';
 import { cn } from './cn';
 
-type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'success';
+type ButtonVariant = 'primary' | 'secondary' | 'raised' | 'ghost' | 'danger' | 'success';
 type ButtonSize = 'sm' | 'md' | 'lg';
 
 // Hover states only apply while enabled, so a disabled button stays still.
 // A ghost toggle that is on (pressed, its menu open, or `data-selected`)
 // brightens its icon instead of taking a fill, and a selected ghost tab takes
 // the `elevated` fill; a pressed secondary toggle (one chip of a choice group)
-// takes the `active` fill.
+// takes the `active` fill. A raised button is the secondary one on raised
+// chrome, such as a board sheet, whose surface on dark is the `elevated` rung.
 const VARIANT: Record<ButtonVariant, string> = {
   primary: 'bg-text text-bg enabled:hover:opacity-90',
   secondary:
     'bg-elevated text-secondary enabled:hover:bg-active enabled:hover:text-primary aria-pressed:bg-active aria-pressed:text-primary',
+  raised:
+    'bg-raised-hover text-secondary enabled:hover:bg-raised-pressed enabled:hover:text-primary',
   ghost:
     'text-muted enabled:hover:bg-elevated enabled:hover:text-secondary enabled:aria-pressed:text-primary enabled:aria-expanded:text-primary enabled:data-[selected]:text-primary enabled:aria-selected:bg-elevated enabled:aria-selected:text-primary',
   danger: 'bg-danger-soft text-danger enabled:hover:bg-danger enabled:hover:text-bg',

@@ -281,6 +281,9 @@ const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     'credentials',
     'keychain',
     'github tokens',
+    'figma',
+    'figma token',
+    'personal access token',
   ]),
   e('DroidProxy', 'DroidProxy', ['droidproxy', 'proxy', 'localhost:8317']),
   e('DroidProxy', 'Subscriptions', [

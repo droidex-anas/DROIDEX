@@ -17,6 +17,7 @@ const ACTIONS: CanvasToolBinding['action'][] = [
   'write',
   'inspect',
   'arrange',
+  'remove',
   'annotate',
   'theme',
   'image',

@@ -240,9 +240,9 @@ export function canvasContextOf(
   };
 }
 
-// Mirrored by sidecar/src/canvas/canvasPinsPrompt.ts, which strips the blocks
-// back out of a stored prompt so the bubble shows the components and frames as
-// chips.
+// sidecar/src/canvas/canvasPinsPrompt.ts finds each block by its tag and
+// strips it back out of a stored prompt, so the bubble shows the components and
+// frames as chips; the sentence after a tag is free to change.
 const FRAMES_OPEN =
   '<canvas_frames>\nThe user pinned these canvas frames to this request; "this" and "it" mean them.';
 const FRAMES_CLOSE = '</canvas_frames>';
@@ -250,7 +250,7 @@ const ELEMENTS_OPEN =
   '<canvas_elements>\nThe user picked these elements for this request; change them, not the rest of their designs.';
 const ELEMENTS_CLOSE = '</canvas_elements>';
 const COMPONENTS_OPEN =
-  '<canvas_components>\nThe user tagged these kit components for this request; read each with canvas_theme catalog, its ref-id, ref-version and ref-mode as ref, and write its jsx and imports as given, with each prop in its props set to the option named.';
+  '<canvas_components>\nThe user tagged these kit components for this request; read each with design_system_read view catalog, its ref-id, ref-version and ref-mode as ref, and write its jsx and imports as given, with each prop in its props set to the option named.';
 const COMPONENTS_CLOSE = '</canvas_components>';
 
 /**
@@ -285,7 +285,7 @@ function frameLine(pin: FramePin): string {
   return `<frame id="${pin.designId}">${escapeText(oneLine(pin.name))}</frame>`;
 }
 
-/** A pick by the IDs canvas_read resolves it with, where it is written, and any words it spans. */
+/** A pick by the IDs canvas_source and canvas_edit take, where it is written, and any words it spans. */
 function elementLine({ element }: ElementPin): string {
   const { elementId, designId, revisionId, source, tagName, component, text } = element;
   const named = component ? ` component="${escapeAttribute(component)}"` : '';

@@ -1,6 +1,6 @@
 // A frame an agent is at work on: an edge in the agent's colour and, while the
-// frame has no design to show yet, a blank sheet with a faint dot lattice for
-// the agent to draw on. When the agent leaves, the state fades out over
+// frame has no design to show yet, a plain blank sheet for the agent to draw
+// on. When the agent leaves, the state fades out over
 // whatever the frame shows by then, so the design arrives as a cross-fade.
 
 import { useState, type CSSProperties, type ReactNode } from 'react';

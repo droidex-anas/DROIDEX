@@ -91,6 +91,7 @@ import type {
   ContextStatsSnapshot,
   BrowserState,
   VoiceNarration,
+  OutsideSecretCard,
 } from '@droidex/protocol';
 import {
   addWorkspaceCwd,
@@ -165,6 +166,7 @@ import {
   type PendingSecret,
   type SessionInteractionsAction,
 } from './storeSessionInteractions';
+import { reduceOutsideSecrets, type OutsideSecretsAction } from './storeOutsideSecrets';
 import { reduceSideChats, type SideChatAction } from './storeSideChats';
 import { reduceQueue, type QueueAction } from './storeQueue';
 import { reduceUtilityPanels, type UtilityPanelsAction } from './storeUtilityPanels';
@@ -311,6 +313,9 @@ export interface AppState {
   // Secret requests and runs, keyed by the asking session. Display only: the
   // answers go to the desktop app, never through this store.
   pendingSecrets: Partial<Record<string, PendingSecret[]>>;
+  // Cards from agents outside DROIDEX, and whether their sheet is open.
+  outsideSecrets: OutsideSecretCard[];
+  outsideSecretsShown: boolean;
   contextStats: {
     primary: Record<string, ContextStatsSnapshot>;
     child: Record<string, Record<string, ContextStatsSnapshot>>;
@@ -591,6 +596,7 @@ export type Action =
     }
   | QueueAction
   | SessionInteractionsAction
+  | OutsideSecretsAction
   | {
       type: 'SESSION_ERROR';
       appSessionId?: string;
@@ -768,6 +774,8 @@ export const initialState: AppState = {
   pendingPermissions: {},
   pendingQuestions: {},
   pendingSecrets: {},
+  outsideSecrets: [],
+  outsideSecretsShown: false,
   contextStats: { primary: {}, child: {} },
   specPlans: {},
   sessionSpecs: {},
@@ -1240,6 +1248,11 @@ function reduceAction(state: AppState, action: Action): AppState {
     case 'SESSION_SET_INTERACTION_MODE':
       return reduceSessionInteractions(state, action);
 
+    case 'OUTSIDE_SECRET_OPENED':
+    case 'OUTSIDE_SECRET_CLOSED':
+    case 'SHOW_OUTSIDE_SECRETS':
+      return reduceOutsideSecrets(state, action);
+
     case 'SESSION_CREATE_FAILED':
       return {
         ...state,
@@ -1585,7 +1598,6 @@ function reduceAction(state: AppState, action: Action): AppState {
     case 'PROVIDER_STATUSES':
     case 'SET_DRAFT_PROVIDER':
     case 'USAGE_UPDATED':
-    case 'BRIDGE_SNAPSHOT':
     case 'SKILLS_LIST':
     case 'FACTORY_DEFAULTS':
     case 'SET_HARNESS_MODEL':
@@ -1604,6 +1616,14 @@ function reduceAction(state: AppState, action: Action): AppState {
     case 'SETTINGS_UPDATES_UNANSWERED':
     case 'MODEL_UPDATE_SETTLED':
       return reduceAgentSettings(state, action);
+
+    // A snapshot may come from a new sidecar, which holds none of the old
+    // outside cards. One still open is shown again at the agent's next call.
+    case 'BRIDGE_SNAPSHOT':
+      return reduceAgentSettings(
+        { ...state, outsideSecrets: [], outsideSecretsShown: false },
+        action,
+      );
 
     case 'SET_LIVE_ENTER_BEHAVIOR':
       return { ...state, liveEnterBehavior: action.behavior };

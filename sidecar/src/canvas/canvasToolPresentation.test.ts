@@ -103,6 +103,23 @@ test('only the reserved server and correlated call are projected', () => {
   assert.equal(annotate.canvasActivity?.message, 'Annotating canvas');
   assert.ok(!JSON.stringify(annotate).includes(CANARY));
 
+  for (const [tool, toolArgs, action, message] of [
+    ['canvas_edit', { designId: 'design-1', text: CANARY }, 'write', 'Updating design'],
+    ['canvas_remove', { designIds: ['design-1'] }, 'remove', 'Removing designs'],
+  ] as const) {
+    const name = `mcp__droidex-canvas__${tool}`;
+    const projected = projector.project(
+      event('tool_call', { toolName: name, toolUseId: `${tool}-1`, toolArgs }),
+      canvasToolProvenance(name, `${tool}-1`),
+    );
+    const { canvasActivity } = projected;
+    assert.deepEqual(
+      [canvasActivity?.action, canvasActivity?.message, canvasActivity?.designIds],
+      [action, message, ['design-1']],
+    );
+    assert.ok(!JSON.stringify(projected).includes(CANARY));
+  }
+
   const createName = 'mcp__droidex-canvas__canvas_create';
   projector.project(
     event('tool_call', {
@@ -145,13 +162,18 @@ test('a theme save, proposal or apply keeps only its kit reference, live and on 
   const projector = new CanvasToolPresentation([], (binding) => {
     appendCanvasToolBinding('app', binding);
   });
-  const name = 'mcp__droidex-canvas__canvas_theme';
   const changes = [
     { set: 'note', label: 'voice.md', body: CANARY },
     { set: 'token', name: '--ds-accent', value: CANARY, section: 'colors', group: 'Brand' },
   ];
   const results: TranscriptEvent[] = [];
-  const theme = (toolUseId: string, toolArgs: Record<string, unknown>, answer: unknown) => {
+  const theme = (
+    tool: string,
+    toolUseId: string,
+    toolArgs: Record<string, unknown>,
+    answer: unknown,
+  ) => {
+    const name = `mcp__droidex-canvas__${tool}`;
     const call = projector.project(
       event('tool_call', { toolName: name, toolUseId, toolArgs }),
       canvasToolProvenance(name, toolUseId),
@@ -162,23 +184,27 @@ test('a theme save, proposal or apply keeps only its kit reference, live and on 
     return [call, projector.project(result)];
   };
   const saved = theme(
+    'design_system_save',
     'save-1',
-    { operation: 'save', kit: { id: 'acme', from: 'blank' }, name: CANARY, changes },
+    { kit: { id: 'acme', from: 'blank' }, name: CANARY, changes },
     { ok: true, status: 'saved', ref: { id: 'acme', version: 1 }, diagnostics: [] },
   );
   const proposed = theme(
+    'design_system_save',
     'save-2',
-    { operation: 'save', kit: { id: 'acme', baseVersion: 1 }, changes },
+    { kit: { id: 'acme', baseVersion: 1 }, changes },
     { ok: true, status: 'proposed', id: 'acme', baseVersion: 1, message: CANARY },
   );
   const applied = theme(
+    'design_system_apply',
     'apply-1',
-    { operation: 'apply', designId: 'design-1', ref: { id: 'acme', version: 2, mode: 'dark' } },
+    { designId: 'design-1', ref: { id: 'acme', version: 2, mode: 'dark' } },
     { ok: true, status: 'applied', ref: { id: 'acme', version: 2 }, receipt: { revisionId: 'r1' } },
   );
   const refused = theme(
+    'design_system_save',
     'save-3',
-    { operation: 'save', kit: { id: 'acme', baseVersion: 1 }, changes },
+    { kit: { id: 'acme', baseVersion: 1 }, changes },
     { ok: false, error: { code: 'revision_conflict', message: CANARY } },
   );
   assert.deepEqual(
@@ -217,7 +243,7 @@ test('a theme save, proposal or apply keeps only its kit reference, live and on 
   assert.ok(!persisted.includes(CANARY));
 });
 
-test('an image call says whether it renders or imports, live and on replay', (t) => {
+test('an export or image import says which it was, live and on replay', (t) => {
   const directory = mkdtempSync(join(tmpdir(), 'canvas-image-bindings-'));
   const previous = process.env.DROIDEX_USER_DATA_DIR;
   process.env.DROIDEX_USER_DATA_DIR = directory;
@@ -229,8 +255,8 @@ test('an image call says whether it renders or imports, live and on replay', (t)
   const projector = new CanvasToolPresentation([], (binding) => {
     appendCanvasToolBinding('app', binding);
   });
-  const name = 'mcp__droidex-canvas__canvas_image';
-  const image = (toolUseId: string, toolArgs: Record<string, unknown>) => {
+  const image = (tool: string, toolUseId: string, toolArgs: Record<string, unknown>) => {
+    const name = `mcp__droidex-canvas__${tool}`;
     const call = projector.project(
       event('tool_call', { toolName: name, toolUseId, toolArgs }),
       canvasToolProvenance(name, toolUseId),
@@ -238,8 +264,8 @@ test('an image call says whether it renders or imports, live and on replay', (t)
     const result = event('tool_result', { toolUseId, text: '{"ok":true}' });
     return { call, result, done: projector.project(result) };
   };
-  const rendered = image('render-1', { kind: 'render', designId: 'design-1', to: 'poster.png' });
-  const imported = image('import-1', { kind: 'import', from: 'logo.svg' });
+  const rendered = image('canvas_export', 'render-1', { designId: 'design-1', to: 'poster.png' });
+  const imported = image('canvas_import_image', 'import-1', { from: 'logo.svg' });
   assert.deepEqual(
     [rendered, imported].map(({ call, done }) => [
       call.canvasActivity?.message,

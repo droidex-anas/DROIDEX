@@ -169,6 +169,9 @@ const DIVIDER_ALPHA = {
   light: { divider: 0.08, strong: 0.14 },
 } as const;
 const FOCUS_RING_ALPHA = { dark: 0.4, light: 0.55 } as const;
+// Controls on raised chrome hover and press with a tint of the text rather
+// than a ramp rung, so one fill reads on a floating bar, a sheet and the board.
+const RAISED_TINT_ALPHA = { hover: 0.08, pressed: 0.12 } as const;
 
 // Each shadow carries a faint 1px ring (white on dark, ink on light) that
 // gives floating layers their edge in place of a border. Dark drops are deep
@@ -238,6 +241,8 @@ export function deriveThemeTokens(theme: ThemeTokenSource): ThemeTokens {
     '--field-raised': scheme === 'dark' ? mixHex(raised, theme.bg, 0.5) : elevated,
     '--active': active,
     '--raised': raised,
+    '--raised-hover': withAlpha(theme.fg, RAISED_TINT_ALPHA.hover),
+    '--raised-pressed': withAlpha(theme.fg, RAISED_TINT_ALPHA.pressed),
     ...sidebarTokens(sidebar, scheme, theme.translucentSidebar),
     // The sidebar tone without vibrancy, for side panels drawn over app content.
     '--sidebar-solid': sidebar,

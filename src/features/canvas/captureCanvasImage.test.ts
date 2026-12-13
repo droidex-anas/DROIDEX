@@ -10,6 +10,7 @@ import {
   answerCaptureRequest,
   CanvasImageError,
   captureCanvasImage,
+  DEMAND_WAIT_MS,
   exportCanvasImage,
   exportCanvasSvg,
   onCanvasImageCaptured,
@@ -17,6 +18,7 @@ import {
   readCanvasVector,
   registerCanvasPreview,
 } from './captureCanvasImage';
+import { demandedPreviews } from './previewDemand';
 
 const ref = { designId: 'dsg_01', revisionId: 'rev_01' };
 
@@ -214,7 +216,8 @@ test('an SVG export saves the live root svg, and refuses a design that is not on
   }
 });
 
-test('an agent screenshot is answered only from a live preview of that exact revision', async () => {
+test('an agent screenshot is answered only from a live preview of that exact revision', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
   const desktop = desktopCapture();
   const request = {
     type: 'canvas.captureRequest',
@@ -224,7 +227,11 @@ test('an agent screenshot is answered only from a live preview of that exact rev
     image: { format: 'png', scale: null },
   } as const;
   try {
-    const unshown = await answerCaptureRequest(request);
+    const waiting = answerCaptureRequest(request);
+    assert.deepEqual(demandedPreviews('cv_01'), [ref.designId]);
+    t.mock.timers.tick(DEMAND_WAIT_MS);
+    const unshown = await waiting;
+    assert.deepEqual(demandedPreviews('cv_01'), []);
     assert.equal(unshown.captureId, 'capture-1');
     assert.equal(unshown.capture.ok, false);
     assert.equal(desktop.pending.length, 0);
@@ -244,6 +251,31 @@ test('an agent screenshot is answered only from a live preview of that exact rev
       release();
     }
   } finally {
+    desktop.close();
+  }
+});
+
+test('a frame the board was not showing is mounted for the capture and released after it', async () => {
+  const desktop = desktopCapture();
+  const request = {
+    type: 'canvas.captureRequest',
+    captureId: 'capture-3',
+    canvasId: 'cv_01',
+    ...ref,
+    image: { format: 'png', scale: null },
+  } as const;
+  let release = () => {};
+  try {
+    const answering = answerCaptureRequest(request);
+    assert.deepEqual(demandedPreviews('cv_01'), [ref.designId]);
+    // The board answers the demand by mounting the frame's preview.
+    release = mount(41);
+    await new Promise((resolve) => setImmediate(resolve));
+    desktop.pending[0].answer({ ok: true, mediaType: 'image/png', bytes: new Uint8Array([1]) });
+    assert.equal((await answering).capture.ok, true);
+    assert.deepEqual(demandedPreviews('cv_01'), []);
+  } finally {
+    release();
     desktop.close();
   }
 });
@@ -269,6 +301,37 @@ test('a render asks the live preview for its scale, or for its root svg', async 
     release = mount(42, { svg: '<svg/>' });
     const vector = await answerCaptureRequest({ ...request, image: { format: 'svg' } });
     assert.deepEqual(vector.capture, { ok: true, svg: '<svg/>' });
+  } finally {
+    release();
+    desktop.close();
+  }
+});
+
+test('two captures of a frame the board was not showing each hold it until they settle', async () => {
+  const desktop = desktopCapture();
+  const request = (captureId: string) =>
+    ({
+      type: 'canvas.captureRequest',
+      captureId,
+      canvasId: 'cv_01',
+      ...ref,
+      image: { format: 'png', scale: null },
+    }) as const;
+  let release = () => {};
+  try {
+    const first = answerCaptureRequest(request('capture-a'));
+    release = mount(41);
+    await new Promise((resolve) => setImmediate(resolve));
+    const second = answerCaptureRequest(request('capture-b'));
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(demandedPreviews('cv_01'), [ref.designId, ref.designId]);
+    desktop.pending[0].answer({ ok: true, mediaType: 'image/png', bytes: new Uint8Array([1]) });
+    assert.equal((await first).capture.ok, true);
+    // The first capture's release leaves the second's hold in place.
+    assert.deepEqual(demandedPreviews('cv_01'), [ref.designId]);
+    desktop.pending[1].answer({ ok: true, mediaType: 'image/png', bytes: new Uint8Array([2]) });
+    assert.equal((await second).capture.ok, true);
+    assert.deepEqual(demandedPreviews('cv_01'), []);
   } finally {
     release();
     desktop.close();

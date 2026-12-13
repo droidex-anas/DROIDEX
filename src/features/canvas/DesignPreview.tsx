@@ -21,6 +21,7 @@ import type {
   CanvasDiagnostic,
   CanvasFrame,
   PreviewArtifact,
+  PreviewLayout,
   PreviewReport,
 } from '@droidex/protocol';
 
@@ -61,6 +62,8 @@ let previewMounts = 0;
 
 /** How many reported diagnostics one preview keeps on screen, and reports. */
 const SHOWN_PREVIEW_DIAGNOSTICS = 8;
+/** How long a frame's layout must hold still before the agent hears it again. */
+const LAYOUT_SETTLE_MS = 300;
 
 /** The diagnostics a design throws itself, as opposed to the host's own notes. */
 const THROWN_CODES = new Set(['preview_error', 'render_failed']);
@@ -257,12 +260,24 @@ export function PreviewGuestFrame({
     let painted = false;
     let sent: PreviewReport['outcome'] | null = null;
     const errors: string[] = [];
+    let layout: PreviewLayout | undefined;
+    let layoutTimer: ReturnType<typeof setTimeout> | null = null;
+    const send = () => {
+      if (sent === null) return;
+      reported.current(canvasId, {
+        designId,
+        revisionId,
+        outcome: sent,
+        errors: [...errors],
+        ...(layout ? { layout } : {}),
+      });
+    };
     const report = (outcome: PreviewReport['outcome'], thrown: string[] = []) => {
       const fresh = thrown.slice(0, SHOWN_PREVIEW_DIAGNOSTICS - errors.length);
       if (outcome === sent && fresh.length === 0) return;
       errors.push(...fresh);
       sent = outcome;
-      reported.current(canvasId, { designId, revisionId, outcome, errors: [...errors] });
+      send();
     };
 
     // Main binds the guest to this canvas before a design runs in it, so the
@@ -299,6 +314,15 @@ export function PreviewGuestFrame({
             if (run) detachSelections = selected.current?.attach(designId, revisionId, run) ?? null;
           },
           onResize: (size) => resized.current?.(designId, size),
+          onLayout: (measured) => {
+            // A frame being dragged to a new size measures on every tick; report where it settles.
+            layout = measured;
+            if (layoutTimer) clearTimeout(layoutTimer);
+            layoutTimer = setTimeout(() => {
+              layoutTimer = null;
+              send();
+            }, LAYOUT_SETTLE_MS);
+          },
           onDiagnostics: (entries) => {
             const fresh = entries.filter((entry) => THROWN_CODES.has(entry.code));
             if (fresh.length === 0) return;
@@ -320,6 +344,7 @@ export function PreviewGuestFrame({
             detachSelections = null;
             thumbnailCapture.abort();
             if (thumbnailTimer) clearTimeout(thumbnailTimer);
+            if (layoutTimer) clearTimeout(layoutTimer);
             releaseCapture?.();
             releaseCapture = null;
             sizeObserver.disconnect();
@@ -342,6 +367,7 @@ export function PreviewGuestFrame({
       mounted = false;
       thumbnailCapture.abort();
       if (thumbnailTimer) clearTimeout(thumbnailTimer);
+      if (layoutTimer) clearTimeout(layoutTimer);
       releaseCapture?.();
       detachSelections?.();
       sizeObserver.disconnect();

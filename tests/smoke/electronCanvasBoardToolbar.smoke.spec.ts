@@ -238,17 +238,21 @@ test('the toolbar is one tab stop the arrows walk, and Escape returns to the lab
   const menu = page.getByRole('menu', { name: 'More for Design B' });
   await expect(menu.getByRole('menuitem', { name: 'Save to library…' })).toBeFocused();
   await page.keyboard.press('Enter');
+  // The clock is paused, and a menu choice lands after its two-step blink.
+  await page.clock.runFor(200);
   await expect.poll(() => page.evaluate(() => window.boardHarness.dialogs)).toEqual(['save:b']);
   await expect(menu).toHaveCount(0);
   await expect(more).toBeFocused();
   await page.keyboard.press('Enter');
   await menu.getByRole('menuitem', { name: 'Export image…' }).click();
+  await page.clock.runFor(200);
   await expect
     .poll(() => page.evaluate(() => window.boardHarness.dialogs))
     .toEqual(['save:b', 'export:b']);
   await expect(more).toBeFocused();
   await page.keyboard.press('Enter');
   await menu.getByRole('menuitem', { name: 'Export to project…' }).click();
+  await page.clock.runFor(200);
   await expect
     .poll(() => page.evaluate(() => window.boardHarness.dialogs))
     .toEqual(['save:b', 'export:b', 'project:b']);
@@ -303,6 +307,8 @@ test('closing Export to project cancels its export, and a late answer shows noth
   const openDialog = async () => {
     await more.click();
     await page.getByRole('menuitem', { name: 'Export to project…' }).click();
+    // The clock is paused, and a menu choice lands after its two-step blink.
+    await page.clock.runFor(200);
     await expect(folder).toHaveValue('design/design-b');
   };
   const exports = () =>

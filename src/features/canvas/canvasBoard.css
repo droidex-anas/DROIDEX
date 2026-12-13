@@ -8,13 +8,39 @@
    so a frame's edge, label, handles and badges keep their screen size at any
    zoom while the design itself scales. */
 
+/* ── Cursors ────────────────────────────────────────────────────────────── */
+
+/* The system's own cursors (Board.md, Cursors): the arrow, open and closed
+   hands at the size and density the OS draws them. Everything on the board
+   inherits the arrow; a live frame in Interact shows its guest's own. */
+.canvas-board {
+  cursor: default;
+}
+
+/* A held Space or a running gesture has the pointer, so its cursor shows over
+   the frames and chrome under it too, ahead of the cursors they set inline. */
+.canvas-board[data-cursor] * {
+  cursor: inherit !important;
+}
+
+.canvas-board[data-cursor='grab'] {
+  cursor: grab;
+}
+
+.canvas-board[data-cursor='grabbing'] {
+  cursor: grabbing;
+}
+
+.canvas-board[data-cursor='crosshair'] {
+  cursor: crosshair;
+}
+
 /* ── Frames ─────────────────────────────────────────────────────────────── */
 
 .canvas-frame {
   /* Not --divider: dark themes blend that into the board until it reads
      1.04:1, which loses the sheet's edge against the board it sits on. */
   --canvas-sheet-edge: color-mix(in srgb, var(--text) 9%, transparent);
-  --canvas-chrome-font: var(--ui-font-family, system-ui, sans-serif);
 }
 
 /* A frame is a sheet: the design's viewport on a raised surface with a soft
@@ -25,7 +51,7 @@
   width: 100%;
   height: 100%;
   overflow: hidden;
-  border-radius: calc(4px / var(--board-scale));
+  border-radius: calc(theme('borderRadius.xs') / var(--board-scale));
   background: var(--raised);
   box-shadow:
     0 0 0 calc(1px / var(--board-scale)) var(--canvas-sheet-edge),
@@ -33,26 +59,19 @@
   transition: box-shadow var(--duration-quick) var(--ease-smooth-out);
 }
 
-/* Hover and selection draw the line the element Edit picks is drawn with,
-   1px on hover and 1.5px once selected. A layers row under the pointer
-   lights its frame the same way. */
-.canvas-frame:hover > .canvas-sheet,
-.canvas-frame[data-layer-hover] > .canvas-sheet {
+/* Hover and selection draw the same 1px selection line; a selected frame
+   adds its handles and its size. A layers row under the pointer lights its
+   frame the same way. */
+.canvas-frame:is(:hover, [data-layer-hover], [data-selected]) > .canvas-sheet {
   box-shadow:
     0 0 0 calc(1px / var(--board-scale)) var(--selection),
-    var(--shadow-sm);
-}
-
-.canvas-frame[data-selected] > .canvas-sheet {
-  box-shadow:
-    0 0 0 calc(1.5px / var(--board-scale)) var(--selection),
     var(--shadow-sm);
 }
 
 /* Anything drawn at screen size inside a frame: labels, notes, handles. */
 .canvas-chrome {
   transform: scale(calc(1 / var(--board-scale)));
-  font-family: var(--canvas-chrome-font);
+  font-family: var(--ui-font-family, system-ui, sans-serif);
 }
 
 /* The row above the sheet, which drags the frame: the name, then its kit notes
@@ -66,8 +85,8 @@
   width: calc(100% * var(--board-scale));
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding-bottom: 4px;
+  gap: theme('spacing[1.5]');
+  padding-bottom: theme('spacing.1');
   transform-origin: 0 100%;
   touch-action: none;
   user-select: none;
@@ -78,19 +97,19 @@
   display: flex;
   min-width: 0;
   align-items: center;
-  gap: 6px;
+  gap: theme('spacing[1.5]');
   outline: none;
 }
 
 .canvas-frame-name {
+  @apply text-label;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  margin-left: -4px;
-  padding: 1px 4px;
-  border-radius: 5px;
-  font: 500 12px / 18px var(--canvas-chrome-font);
+  margin-left: calc(-1 * theme('spacing.1'));
+  padding: theme('spacing[0.5]') theme('spacing.1');
+  border-radius: theme('borderRadius.xs');
   color: var(--text-muted);
   transition:
     color var(--duration-quick) var(--ease-smooth-out),
@@ -128,8 +147,8 @@
 }
 
 .canvas-frame-note {
+  @apply text-label;
   flex-shrink: 0;
-  font: 500 12px / 18px var(--canvas-chrome-font);
   color: var(--selection-label);
 }
 
@@ -142,9 +161,9 @@
   flex-shrink: 0;
   align-items: center;
   justify-content: center;
-  width: 20px;
-  height: 20px;
-  border-radius: 5px;
+  width: theme('spacing.5');
+  height: theme('spacing.5');
+  border-radius: theme('borderRadius.xs');
   color: var(--text-muted);
   cursor: pointer;
   opacity: 0;
@@ -158,7 +177,7 @@
 .canvas-frame-tag::before {
   content: '';
   position: absolute;
-  inset: -4px;
+  inset: calc(-1 * theme('spacing.1'));
 }
 
 @media (hover: hover) {
@@ -168,7 +187,7 @@
   }
 
   .canvas-frame-tag:hover {
-    background: color-mix(in srgb, var(--text) 8%, transparent);
+    background: var(--raised-hover);
     color: var(--text);
   }
 }
@@ -198,7 +217,7 @@
 .canvas-frame-kit-notes::before {
   content: '';
   position: absolute;
-  inset: -4px 0;
+  inset: calc(-1 * theme('spacing.1')) 0;
 }
 
 .canvas-frame-kit-notes[data-opens] {
@@ -237,8 +256,8 @@
   max-width: min(280px, calc(100% * var(--board-scale)));
   flex-direction: column;
   align-items: center;
-  gap: 2px;
-  padding: 16px;
+  gap: theme('spacing.1');
+  padding: theme('spacing.4');
   text-align: center;
   transform-origin: 50% 50%;
 }
@@ -248,10 +267,10 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 32px;
-  height: 32px;
-  margin-bottom: 8px;
-  border-radius: 8px;
+  width: theme('spacing.8');
+  height: theme('spacing.8');
+  margin-bottom: theme('spacing.2');
+  border-radius: theme('borderRadius.md');
   background: color-mix(in srgb, var(--text) 6%, transparent);
   color: var(--text-muted);
 }
@@ -262,12 +281,12 @@
 }
 
 .canvas-sheet-title {
-  font: 500 13px / 20px var(--canvas-chrome-font);
+  @apply text-body-strong;
   color: var(--text);
 }
 
 .canvas-sheet-detail {
-  font: 400 12px / 18px var(--canvas-chrome-font);
+  @apply text-label;
   color: var(--text-muted);
 }
 
@@ -292,25 +311,7 @@
 
 .canvas-sheet-detail strong {
   font-weight: 500;
-  color: var(--text-secondary);
-}
-
-.canvas-sheet-action {
-  pointer-events: auto;
-  margin-top: 10px;
-  height: 26px;
-  padding: 0 10px;
-  border-radius: 7px;
-  font: 500 12px / 18px var(--canvas-chrome-font);
   color: var(--text);
-  background: color-mix(in srgb, var(--text) 7%, transparent);
-  transition: background 120ms;
-}
-
-.canvas-sheet-action:hover,
-.canvas-sheet-action:focus-visible {
-  outline: none;
-  background: color-mix(in srgb, var(--text) 12%, transparent);
 }
 
 /* A preview's notice across the sheet's bottom edge: full width, screen-size
@@ -323,11 +324,11 @@
   display: flex;
   width: calc(100% * var(--board-scale));
   flex-direction: column;
-  gap: 2px;
-  padding: 8px 12px;
+  gap: theme('spacing[0.5]');
+  padding: theme('spacing.2') theme('spacing.3');
   background: color-mix(in srgb, var(--raised) 94%, transparent);
   box-shadow: 0 -1px 0 var(--canvas-sheet-edge);
-  font-family: var(--canvas-chrome-font);
+  font-family: var(--ui-font-family, system-ui, sans-serif);
   text-align: left;
   transform: scale(calc(1 / var(--board-scale)));
   transform-origin: 0 100%;
@@ -337,11 +338,11 @@
 /* A newer revision's stage, in the sheet's corner over the design still shown. */
 .canvas-sheet-badge {
   position: absolute;
-  top: calc(8px / var(--board-scale));
-  right: calc(8px / var(--board-scale));
+  top: calc(theme('spacing.2') / var(--board-scale));
+  right: calc(theme('spacing.2') / var(--board-scale));
   z-index: 1;
-  padding: 2px 10px;
-  border-radius: 6px;
+  padding: theme('spacing[0.5]') theme('spacing[2.5]');
+  border-radius: theme('borderRadius.sm');
   background: var(--raised);
   box-shadow: var(--shadow-sm);
   transform-origin: 100% 0;
@@ -372,7 +373,7 @@
   width: 100%;
   height: 100%;
   overflow: hidden;
-  font-family: var(--canvas-chrome-font, var(--ui-font-family, system-ui, sans-serif));
+  font-family: var(--ui-font-family, system-ui, sans-serif);
   line-height: 1.3;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -423,10 +424,47 @@
 
 /* ── Pane ───────────────────────────────────────────────────────────────── */
 
-/* The element panel docks inside the board's column, full height, so the side
-   pane's corner controls step left of it instead of covering its header. */
-.canvas-pane-column:has(.canvas-element-panel) > .canvas-pane-corner {
-  right: calc(theme('width.sidebar') + theme('spacing.2'));
+/* Edit's element panel floats over the board's right edge, so nothing on the
+   board moves as it opens. Its right edge lines up with the docked pane's
+   corner controls, it hangs below them, and it stands clear of the bars along
+   the board's bottom, as high as they reach once the row wraps on a narrow
+   board (measured by useBoardToastPlacement). Its fields take the fill tuned
+   for a raised layer, as a popover's do. */
+.canvas-element-panel {
+  position: absolute;
+  top: theme('spacing.2');
+  right: theme('spacing.2');
+  bottom: calc(var(--board-bottom-row-top) + theme('spacing.2'));
+  max-width: calc(100% - 2 * theme('spacing.2'));
+  --field: var(--field-raised);
+}
+
+/* The board keeps room for its wrapped toolbar. Where the pane cannot hold
+   that and the Source drawer's 20rem side by side, the drawer covers the
+   board instead, so its Copy, Save and Close stay in reach. */
+.canvas-pane-column {
+  min-width: min(theme('spacing.56'), 100%);
+}
+
+.canvas-workspace {
+  position: relative;
+  container-type: inline-size;
+}
+
+@container (max-width: 34rem) {
+  .canvas-source-slot {
+    position: absolute;
+    z-index: 40; /* above the board's own popovers and column tabs */
+    inset: 0;
+    width: auto;
+    min-width: 0;
+    max-width: none;
+    padding-left: theme('spacing.2');
+  }
+}
+
+.canvas-pane-column:has(> .canvas-pane-corner) .canvas-element-panel {
+  top: calc(2 * theme('spacing.2') + theme('height.control-sm'));
 }
 
 /* The layers tree keeps the keyboard while its rows take it in turn through

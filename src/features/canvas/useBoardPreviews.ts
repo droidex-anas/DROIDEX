@@ -20,7 +20,14 @@ export function useBoardPreviews(
     revisionId: string,
     selections: PreviewSelections,
   ) => ReactNode,
-  selections: PreviewSelections,
+  {
+    selections,
+    demanded,
+  }: {
+    selections: PreviewSelections;
+    /** Frames an agent is waiting to capture (previewDemand.ts). */
+    demanded: readonly string[];
+  },
 ) {
   const [retainedSlots, setRetainedSlots] = useState(NO_PREVIEW_SLOTS);
   const [retainedShown, setRetainedShown] = useState(NO_SHOWN_REVISIONS);
@@ -40,6 +47,7 @@ export function useBoardPreviews(
         visible,
         interacted: interaction.interactedFrameId,
         selected: interaction.selectedFrameIds,
+        demanded,
       });
   if (slots !== retainedSlots) setRetainedSlots(slots);
 

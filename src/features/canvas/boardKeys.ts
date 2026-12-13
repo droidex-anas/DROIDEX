@@ -1,5 +1,6 @@
-// What a key means on the board: the zoom, mode, tag, side panel and annotation tool shortcuts, Edit's element keys, which elements
-// keep their own keys, and how focus moves between frames and between marks.
+// What a key means on the board: the zoom, mode, tag, column tab and annotation tool shortcuts, Edit's element keys, which elements
+// keep their own keys, and how focus moves between frames, between marks and
+// along a floating bar.
 // The board reads these; nothing here touches React state.
 
 import type { KeyboardEvent } from 'react';
@@ -44,7 +45,7 @@ function digitZoom(event: KeyboardEvent): ZoomCommand | null {
   return null;
 }
 
-/** V for Select, I for Interact, E for Edit element and D for Design, as the rail's tips say. */
+/** V for Select, I for Interact, E for Edit element and D for Design, as the toolbar's tips say. */
 export function modeShortcut(event: KeyboardEvent): BoardMode | null {
   if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return null;
   if (event.key === 'v' || event.key === 'V') return 'select';
@@ -64,7 +65,7 @@ const ANNOTATION_KEYS = new Map<string, AnnotationTool>([
   ['n', 'note'],
 ]);
 
-/** A letter per annotation tool, as the rail's tips say. */
+/** A letter per annotation tool, as the toolbar's tips say. */
 export function annotationShortcut(event: KeyboardEvent): AnnotationTool | null {
   if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return null;
   return ANNOTATION_KEYS.get(event.key.toLowerCase()) ?? null;
@@ -101,24 +102,39 @@ export function isAddKey(event: KeyboardEvent): boolean {
   return matchesChord(event, ADD_CHORD);
 }
 
-/** The tabs of the panel beside the board. */
-export type SidePanelTab = 'layers' | 'components';
+/** The chat column's tabs beside the board: the chat, or the board's Layers or Components over it. */
+export type ColumnTab = 'chat' | 'layers' | 'components';
 
-/** ⌥1 shows the layers beside the board and ⌥2 the components, or hides the tab showing, as in a design tool. */
-const LAYERS_CHORD = 'Alt+1';
-const COMPONENTS_CHORD = 'Alt+2';
-export const LAYERS_KEY_LABEL = formatChord(LAYERS_CHORD);
-export const COMPONENTS_KEY_LABEL = formatChord(COMPONENTS_CHORD);
+/**
+ * ⌥1 shows Layers in the chat column and ⌥2 Components, or the chat again from
+ * the tab showing, as a design tool's panel keys do; ⌥0 shows the chat.
+ */
+const COLUMN_CHORDS: Record<ColumnTab, string> = {
+  chat: 'Alt+0',
+  layers: 'Alt+1',
+  components: 'Alt+2',
+};
+export const COLUMN_KEY_LABELS: Record<ColumnTab, string> = {
+  chat: formatChord(COLUMN_CHORDS.chat),
+  layers: formatChord(COLUMN_CHORDS.layers),
+  components: formatChord(COLUMN_CHORDS.components),
+};
 
 export function isLayersKey(event: KeyboardEvent): boolean {
-  return matchesChord(event, LAYERS_CHORD);
+  return matchesChord(event, COLUMN_CHORDS.layers);
 }
 
-/** The side panel tab a key goes to, or null for any other key. */
-export function sidePanelKey(event: KeyboardEvent): SidePanelTab | null {
+/** The column tab a key goes to, or null for any other key. */
+export function columnTabKey(event: KeyboardEvent): ColumnTab | null {
   if (isLayersKey(event)) return 'layers';
-  if (matchesChord(event, COMPONENTS_CHORD)) return 'components';
+  if (matchesChord(event, COLUMN_CHORDS.components)) return 'components';
+  if (matchesChord(event, COLUMN_CHORDS.chat)) return 'chat';
   return null;
+}
+
+/** Where a tab's key or tool takes the column: to that tab, or from it back to the chat. */
+export function toggledColumnTab(shown: ColumnTab, chosen: ColumnTab): ColumnTab {
+  return chosen === shown ? 'chat' : chosen;
 }
 
 /** ⌘A, or Ctrl+A off the Mac. */
@@ -200,6 +216,23 @@ export function focusStep(
       return order[0];
     case 'End':
       return order[order.length - 1];
+    default:
+      return null;
+  }
+}
+
+/** Where the arrows, Home and End take the keyboard in a floating bar of `tools`; null for any other key. */
+export function nextTool<Id>(tools: readonly Id[], current: Id, key: string): Id | null {
+  const at = tools.indexOf(current);
+  switch (key) {
+    case 'ArrowRight':
+      return tools[(at + 1) % tools.length];
+    case 'ArrowLeft':
+      return tools[(at - 1 + tools.length) % tools.length];
+    case 'Home':
+      return tools[0];
+    case 'End':
+      return tools[tools.length - 1];
     default:
       return null;
   }

@@ -2,11 +2,12 @@
 // chooses as a PNG at 1x, 2x or 3x, or as an SVG when the design is a single
 // root `<svg>`. Main captures and writes the bytes; this only asks for them.
 
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Button } from '../../components/ui/Button';
+import { cn } from '../../components/ui/cn';
+import { Dialog, DialogActions, DialogBody, DialogTitle } from '../../components/ui/Dialog';
 import { SegmentedControl, type Segment } from '../../components/ui/SegmentedControl';
 import { toast } from '../../lib/toast';
-import { CanvasDialog } from './CanvasDialog';
 import {
   CanvasImageError,
   exportCanvasImage,
@@ -52,7 +53,6 @@ export function ExportImageDialog({
   const [pending, setPending] = useState(false);
   const exportRef = useRef<HTMLButtonElement>(null);
   const ended = useRef(new AbortController());
-  const titleId = useId();
 
   // The dialog can open before the preview is ready, or outlive a reload of it.
   useEffect(() => {
@@ -103,72 +103,62 @@ export function ExportImageDialog({
   };
 
   return (
-    <CanvasDialog
-      labelledBy={titleId}
-      onClose={pending ? null : onClose}
-      initialFocus={exportRef}
-      className="w-full max-w-sm"
-    >
+    <Dialog onClose={onClose} dismissible={!pending} initialFocusRef={exportRef}>
       <form
         onSubmit={(event) => {
           event.preventDefault();
           void run();
         }}
         aria-busy={pending}
-        className="flex flex-col gap-3 p-5"
+        className="flex min-h-0 flex-col"
       >
-        <div>
-          <h2 id={titleId} className="text-heading text-primary">
-            Export image
-          </h2>
-          <p
-            className={`mt-1 text-label font-normal leading-5 text-muted${asSvg ? '' : ' tabular-nums'}`}
-          >
-            {asSvg
-              ? 'Saves the design as an SVG that keeps its shapes sharp at any size.'
-              : `Saves the design as a ${String(width * scale)} × ${String(height * scale)} px PNG.`}
-          </p>
-        </div>
-        {isVector && (
-          <Labelled label="Format">
-            <SegmentedControl
-              fill
-              label="Format"
-              options={FORMATS}
-              value={format}
-              disabled={pending}
-              onChange={setFormat}
-            />
-          </Labelled>
-        )}
-        {!asSvg && (
-          <Labelled label="Scale">
-            <SegmentedControl
-              fill
-              label="Scale"
-              options={SCALES}
-              value={scale}
-              disabled={pending}
-              onChange={setScale}
-            />
-          </Labelled>
-        )}
-        <div className="flex items-center justify-end gap-2">
-          <Button variant="ghost" size="sm" disabled={pending} onClick={onClose}>
+        <DialogTitle>Export image</DialogTitle>
+        <p className={cn('mt-1 text-body text-secondary', !asSvg && 'tabular-nums')}>
+          {asSvg
+            ? 'Saves the design as an SVG that keeps its shapes sharp at any size.'
+            : `Saves the design as a ${String(width * scale)} × ${String(height * scale)} px PNG.`}
+        </p>
+        <DialogBody className="flex flex-col gap-3">
+          {isVector && (
+            <Labelled label="Format">
+              <SegmentedControl
+                fill
+                label="Format"
+                options={FORMATS}
+                value={format}
+                disabled={pending}
+                onChange={setFormat}
+              />
+            </Labelled>
+          )}
+          {!asSvg && (
+            <Labelled label="Scale">
+              <SegmentedControl
+                fill
+                label="Scale"
+                options={SCALES}
+                value={scale}
+                disabled={pending}
+                onChange={setScale}
+              />
+            </Labelled>
+          )}
+        </DialogBody>
+        <DialogActions>
+          <Button variant="ghost" disabled={pending} onClick={onClose}>
             Cancel
           </Button>
           <Button
             ref={exportRef}
             type="submit"
             variant="primary"
-            size="sm"
             loading={pending}
             disabled={pending}
           >
             Export…
           </Button>
-        </div>
+        </DialogActions>
       </form>
-    </CanvasDialog>
+    </Dialog>
   );
 }

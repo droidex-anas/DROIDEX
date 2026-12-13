@@ -108,7 +108,6 @@ function warmDesign() {
     'canvas',
     'canvasChatBootstrap',
     'designColumnHeader',
-    'canvasColumnTabs',
   ] as const) {
     preloadLazySurface(surface);
   }

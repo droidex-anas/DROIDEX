@@ -76,10 +76,6 @@ export const LAZY_SURFACE_LOADERS = {
     const module = await import('../features/canvas/DesignColumnHeader');
     return { default: module.DesignColumnHeader };
   },
-  canvasColumnTabs: async () => {
-    const module = await import('../features/canvas/CanvasColumnTabs');
-    return { default: module.CanvasColumnTabs };
-  },
   canvasTabName: async () => {
     const module = await import('../features/canvas/CanvasTabName');
     return { default: module.CanvasTabName };
@@ -142,7 +138,6 @@ export const LazyLibrarySeedChip = lazy(LAZY_SURFACE_LOADERS.librarySeedChip);
 export const LazyCanvasHeader = lazy(LAZY_SURFACE_LOADERS.canvasHeader);
 export const LazyAttachedChatsMenu = lazy(LAZY_SURFACE_LOADERS.attachedChatsMenu);
 export const LazyDesignColumnHeader = lazy(LAZY_SURFACE_LOADERS.designColumnHeader);
-export const LazyCanvasColumnTabs = lazy(LAZY_SURFACE_LOADERS.canvasColumnTabs);
 export const LazyCanvasChatBootstrap = lazy(LAZY_SURFACE_LOADERS.canvasChatBootstrap);
 export const LazyCanvasTabName = lazy(LAZY_SURFACE_LOADERS.canvasTabName);
 export const LazyProjectChatBar = lazy(LAZY_SURFACE_LOADERS.projectChatBar);

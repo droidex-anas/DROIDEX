@@ -7,7 +7,7 @@ import {
 
 import { objectValue } from '../values.js';
 
-const THEME_OPERATIONS = ['list', 'read', 'save', 'apply'] as const;
+const THEME_OPERATIONS = ['read', 'save', 'apply', 'check'] as const;
 type ThemeOperation = (typeof THEME_OPERATIONS)[number];
 const IMAGE_KINDS = ['render', 'import'] as const;
 type ImageKind = (typeof IMAGE_KINDS)[number];
@@ -41,43 +41,76 @@ type ResultReferences = Pick<
 >;
 
 const IDENTIFIER = /^[A-Za-z0-9_-]{1,128}$/;
-const ACTIONS: Record<CanvasToolName, CanvasActivity['action']> = {
+/**
+ * Tools the server offered before it split them into single-purpose ones.
+ * Stored transcripts still name them, so a replay or an export presents them
+ * as it did: canvas_image's kind and canvas_theme's operation are arguments.
+ */
+const RETIRED_TOOL_NAMES = ['canvas_inspect', 'canvas_image', 'canvas_theme'] as const;
+type PresentedToolName = CanvasToolName | (typeof RETIRED_TOOL_NAMES)[number];
+const PRESENTED_TOOL_NAMES: readonly PresentedToolName[] = [
+  ...CANVAS_TOOL_NAMES,
+  ...RETIRED_TOOL_NAMES,
+];
+const ACTIONS: Record<PresentedToolName, CanvasActivity['action']> = {
   canvas_read: 'inspect',
+  canvas_source: 'inspect',
+  canvas_view: 'inspect',
   canvas_create: 'create',
   canvas_write: 'write',
-  canvas_inspect: 'inspect',
+  canvas_edit: 'write',
   canvas_arrange: 'arrange',
+  canvas_remove: 'remove',
   canvas_annotate: 'annotate',
-  canvas_theme: 'theme',
+  canvas_export: 'image',
+  canvas_import_image: 'image',
+  design_system_read: 'theme',
+  design_system_save: 'theme',
+  design_system_apply: 'theme',
+  design_system_check: 'theme',
+  canvas_inspect: 'inspect',
   canvas_image: 'image',
+  canvas_theme: 'theme',
+};
+/** What a design system or image call was asked to do, which its messages name. */
+const THEME_OPERATION: Partial<Record<PresentedToolName, ThemeOperation>> = {
+  design_system_read: 'read',
+  design_system_save: 'save',
+  design_system_apply: 'apply',
+  design_system_check: 'check',
+};
+const IMAGE_KIND: Partial<Record<PresentedToolName, ImageKind>> = {
+  canvas_export: 'render',
+  canvas_import_image: 'import',
 };
 const VERBS = {
   create: ['Creating designs', 'Created designs', 'Could not create designs'],
   write: ['Updating design', 'Updated design', 'Could not update design'],
   inspect: ['Inspecting canvas', 'Inspected canvas', 'Could not inspect canvas'],
   arrange: ['Arranging designs', 'Arranged designs', 'Could not arrange designs'],
+  remove: ['Removing designs', 'Removed designs', 'Could not remove designs'],
   annotate: ['Annotating canvas', 'Annotated canvas', 'Could not annotate canvas'],
   theme: ['Reading design system', 'Read design system', 'Could not read design system'],
   image: ['Rendering image', 'Rendered image', 'Could not render image'],
 } as const;
 const THEME_VERBS: Record<ThemeOperation, readonly [string, string, string]> = {
-  list: VERBS.theme,
   read: VERBS.theme,
   save: ['Saving design system', 'Saved design system', 'Could not save design system'],
   apply: ['Applying design system', 'Applied design system', 'Could not apply design system'],
+  check: ['Checking design system', 'Checked design system', 'Could not check design system'],
 };
 const IMAGE_VERBS: Record<ImageKind, readonly [string, string, string]> = {
   render: VERBS.image,
   import: ['Importing image', 'Imported image', 'Could not import image'],
 };
 
-function canvasToolName(name: string | undefined): CanvasToolName | undefined {
+function canvasToolName(name: string | undefined): PresentedToolName | undefined {
   if (!name) return undefined;
   let prefix = `mcp__${CANVAS_MCP_SERVER_NAME}__`;
   if (!name.startsWith(prefix)) prefix = `${CANVAS_MCP_SERVER_NAME}___`;
   if (!name.startsWith(prefix)) return undefined;
   const toolName = name.slice(prefix.length);
-  return CANVAS_TOOL_NAMES.find((candidate) => candidate === toolName);
+  return PRESENTED_TOOL_NAMES.find((candidate) => candidate === toolName);
 }
 
 export function canvasToolProvenance(
@@ -111,6 +144,8 @@ function designIds(value: unknown): string[] {
   add(input.designId);
   const frames = Array.isArray(input.frames) ? input.frames : [];
   for (const frame of frames.slice(0, 50)) add(objectValue(frame)?.designId);
+  const named = Array.isArray(input.designIds) ? input.designIds : [];
+  for (const designId of named.slice(0, 50)) add(designId);
   return [...ids];
 }
 
@@ -211,11 +246,12 @@ function bindingFrom(
   event: TranscriptEvent,
 ): CanvasToolBinding | undefined {
   if (provenance.serverName !== CANVAS_MCP_SERVER_NAME || !provenance.toolUseId) return undefined;
-  const toolName = CANVAS_TOOL_NAMES.find((name) => name === provenance.toolName);
+  const toolName = PRESENTED_TOOL_NAMES.find((name) => name === provenance.toolName);
   if (!toolName) return undefined;
   const args = objectValue(event.toolArgs);
-  const operation = toolName === 'canvas_theme' ? themeOperation(args?.operation) : undefined;
-  const kind = toolName === 'canvas_image' ? imageKind(args?.kind) : undefined;
+  const operation =
+    toolName === 'canvas_theme' ? themeOperation(args?.operation) : THEME_OPERATION[toolName];
+  const kind = toolName === 'canvas_image' ? imageKind(args?.kind) : IMAGE_KIND[toolName];
   return {
     occurrenceId: event.id,
     toolUseId: provenance.toolUseId,

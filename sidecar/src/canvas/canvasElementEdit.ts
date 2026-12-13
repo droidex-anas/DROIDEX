@@ -1,7 +1,7 @@
-// Direct pane edits resolve their selection against the current build, then
-// commit through the workspace's normal revision CAS and scope gate.
+// Direct element edits, the pane's and canvas_edit's, resolve their selection
+// against the current build, then commit through the workspace's normal
+// revision CAS and scope gate.
 
-import type { CanvasBuilds } from './CanvasBuilds.js';
 import type { CanvasWorkspace } from './CanvasWorkspace.js';
 import { canvasError, CanvasCommandError } from './canvasError.js';
 import { CompileCancelledError, CompilerWorker, type EditedSource } from './compiler.js';
@@ -12,8 +12,7 @@ import { CANVAS_LIMITS } from './schema.js';
 /** The edit's revision, and the nodeId of the row a layer edit lands on in it; null for other edits and replays. */
 export async function editCanvasElement(
   workspace: CanvasWorkspace,
-  builds: CanvasBuilds,
-  scope: Extract<CanvasScope, { origin: 'user' }>,
+  scope: CanvasScope,
   input: EditElementInput,
 ): Promise<{ receipt: WriteReceipt; landed: string | null }> {
   const { edit } = input;
@@ -21,12 +20,15 @@ export async function editCanvasElement(
   // A successful edit advanced this revision, so its retry must be answered first.
   const recorded = workspace.recordedEdit(scope, edited.designId, input);
   if (recorded) return { receipt: recorded, landed: null };
-  const target = workspace.buildTarget(scope.canvasId, edited.designId);
-  if (!target) throw canvasError('invalid_input', 'That design is not on this canvas.');
+  // The lease check above has refused a turn whose chat has no canvas yet.
+  const { canvasId } = scope;
+  const target = canvasId === null ? null : workspace.buildTarget(canvasId, edited.designId);
+  if (canvasId === null || !target)
+    throw canvasError('invalid_input', 'That design is not on this canvas.');
   const { frame } = target;
   if (frame.revisionId !== edited.revisionId)
     throw canvasError('stale_revision', 'This design changed. Reselect the element and try again.');
-  const build = builds.stateOf(scope.canvasId, edited.designId);
+  const { build } = frame;
   if (build.status !== 'ready' || build.revisionId !== edited.revisionId)
     throw canvasError('stale_reference', 'Rebuild the design and reselect the element.');
 
@@ -35,7 +37,7 @@ export async function editCanvasElement(
       'unsupported_edit',
       'Image replacement is unavailable until Canvas assets can verify ownership.',
     );
-  const source = await workspace.readFiles(scope.canvasId, edited);
+  const source = await workspace.readFiles(canvasId, edited);
   const worker = new CompilerWorker();
   const controller = new AbortController();
   const timer = setTimeout(() => {

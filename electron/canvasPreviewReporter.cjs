@@ -59,7 +59,87 @@ const GENERATED_FRAME_REPORTER = `(() => {
   let lastHeight = -1;
   let ready = false;
   let reportedError = false;
+  // What an agent cannot see without a picture: how far the design's boxes
+  // reach across the frame from each side, what spills past its edges, and how
+  // many boxes cut their own text off. Past 2000 elements the extent is taken
+  // as the page's whole scroll size, so a long design never reads as empty.
+  let lastLayout = '';
+  const clipsOwnText = (node, box) => {
+    const range = document.createRange();
+    for (const child of node.childNodes) {
+      if (child.nodeType !== Node.TEXT_NODE || !child.data.trim()) continue;
+      range.selectNodeContents(child);
+      const text = range.getBoundingClientRect();
+      if (text.right > box.right + 1 || text.bottom > box.bottom + 1 || text.left < box.left - 1) return true;
+    }
+    return false;
+  };
+  // A box in the flow past the frame's right or bottom edge is cut off. One that is placed
+  // (a parked drawer, a decorative blob) or held by a region that scrolls that way is meant to be.
+  const leavesOnPurpose = (node, axis, edge) => {
+    for (let box = node; box && box !== root; box = box.parentElement) {
+      const style = getComputedStyle(box);
+      // A placed wrapper that fills the frame still holds its content in it.
+      const placed = style.position === 'absolute' || style.position === 'fixed';
+      const far = axis === 'x' ? box.getBoundingClientRect().right : box.getBoundingClientRect().bottom;
+      if (placed && (box === node || far > edge + 1)) return true;
+      const overflow = axis === 'x' ? style.overflowX : style.overflowY;
+      if (box !== node && (overflow === 'auto' || overflow === 'scroll')) return true;
+    }
+    return false;
+  };
+  const measureLayout = () => {
+    const viewportWidth = innerWidth;
+    const viewportHeight = innerHeight;
+    const scroller = document.scrollingElement || document.documentElement;
+    let contentLeft = Infinity;
+    let contentWidth = 0;
+    let contentHeight = 0;
+    let clippedText = 0;
+    let spillRight = 0;
+    let spillBottom = 0;
+    // Past the page's own scroll height, a box below the frame can never be scrolled to.
+    const pageBottom = Math.max(viewportHeight, scroller.scrollHeight);
+    const elements = root.getElementsByTagName('*');
+    for (let index = 0; index < elements.length && index < 2000; index += 1) {
+      const node = elements[index];
+      const box = node.getBoundingClientRect();
+      if (box.width === 0 || box.height === 0) continue;
+      contentLeft = Math.min(contentLeft, box.left + scrollX);
+      contentWidth = Math.max(contentWidth, box.right + scrollX);
+      contentHeight = Math.max(contentHeight, box.bottom + scrollY);
+      if (box.right + scrollX > viewportWidth + spillRight + 1 && !leavesOnPurpose(node, 'x', viewportWidth))
+        spillRight = box.right + scrollX - viewportWidth;
+      if (box.bottom + scrollY > pageBottom + spillBottom + 1 && !leavesOnPurpose(node, 'y', pageBottom - scrollY))
+        spillBottom = box.bottom + scrollY - pageBottom;
+      if (node.scrollWidth <= node.clientWidth + 1 && node.scrollHeight <= node.clientHeight + 1) continue;
+      const style = getComputedStyle(node);
+      if ((style.overflowX !== 'visible' || style.overflowY !== 'visible') && clipsOwnText(node, box)) clippedText += 1;
+    }
+    if (elements.length > 2000) {
+      contentLeft = 0;
+      contentWidth = Math.max(contentWidth, scroller.scrollWidth);
+      contentHeight = Math.max(contentHeight, scroller.scrollHeight);
+    }
+    const layout = {
+      viewportWidth: viewportWidth,
+      viewportHeight: viewportHeight,
+      contentLeft: contentLeft === Infinity ? 0 : Math.max(0, Math.floor(contentLeft)),
+      contentWidth: Math.ceil(contentWidth),
+      contentHeight: Math.ceil(contentHeight),
+      // Content an overflow-hidden box cuts off spills as much as content the page scrolls to.
+      overflowX: Math.max(0, scroller.scrollWidth - viewportWidth, Math.ceil(spillRight)),
+      overflowY: Math.max(0, scroller.scrollHeight - viewportHeight),
+      clippedBottom: Math.ceil(spillBottom),
+      clippedText: clippedText,
+    };
+    const key = JSON.stringify(layout);
+    if (key === lastLayout) return;
+    lastLayout = key;
+    post('layout', layout);
+  };
   const measure = () => {
+    measureLayout();
     const width = Math.ceil(root.scrollWidth);
     const height = Math.ceil(root.scrollHeight);
     if (width === lastWidth && height === lastHeight) return;
@@ -78,9 +158,24 @@ const GENERATED_FRAME_REPORTER = `(() => {
     ready = true;
     requestAnimationFrame(() => {
       if (globalThis.__droidexCanvasRenderState?.state !== 'committed') return;
-      new ResizeObserver(measure).observe(root);
+      // The root fills the frame, so its own box changes only when the frame
+      // does; its children's boxes change when the content grows or shrinks,
+      // and a re-render can swap those children for new ones.
+      const observer = new ResizeObserver(measure);
+      const observeChildren = () => {
+        for (const child of root.children) observer.observe(child);
+      };
+      observer.observe(root);
+      observeChildren();
+      new MutationObserver(() => {
+        observeChildren();
+        measure();
+      }).observe(root, { childList: true });
       measure();
       post('ready', {});
+      // Fonts and images settle after the first paint without resizing the root.
+      addEventListener('load', measure, true);
+      document.fonts?.ready.then(measure);
     });
   };
   addEventListener('droidex-canvas-render-state', renderState);

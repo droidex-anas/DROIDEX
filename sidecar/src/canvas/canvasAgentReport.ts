@@ -4,14 +4,15 @@
 // model thousands of tokens and answer nothing it can act on; an element the
 // user picked is told one at a time, when the agent asks for it.
 //
-// canvas_write waits a bounded time for the build it started and then for an
-// open preview to say whether it rendered, so an agent that broke its design
-// hears why inside the same call and fixes it in the same turn. The call always
-// ends: a slow build is reported as still building, an unconfirmed render as
-// built.
+// A source change (canvas_write, canvas_edit, design_system_apply) waits a
+// bounded time for the build it started and then for an open preview to say
+// whether it rendered, so an agent that broke its design hears why inside the
+// same call and fixes it in the same turn. The call always ends: a slow build
+// is reported as still building, an unconfirmed render as built.
 
 import type { CanvasChangeFeed } from './canvasChangeFeed.js';
 import type { CanvasPreviewReports } from './canvasPreviewReports.js';
+import type { CanvasWorkspace } from './CanvasWorkspace.js';
 import {
   ADHERENCE_CODES,
   isAdherenceDiagnostic,
@@ -21,8 +22,10 @@ import type {
   CanvasBuildOutcome,
   CanvasDiagnostic,
   CanvasFrame,
+  PreviewLayout,
   PreviewReport,
   SourceFiles,
+  WriteReceipt,
 } from '@droidex/protocol';
 import { CANVAS_LIMITS } from './schema.js';
 
@@ -55,6 +58,8 @@ export type BuildReport =
       designSystem?: { diagnostics: AgentDiagnostic[]; next: string };
       /** What a reviewer would change in the frame's code; advice, never a build failure. */
       codeQuality?: { diagnostics: AgentDiagnostic[]; next: string };
+      /** How the rendered design sits in its frame, as its preview measured it. */
+      layout?: LayoutReport;
       next: string;
     }
   | { status: 'render_failed'; revisionId: string; errors: string[]; next: string }
@@ -66,6 +71,60 @@ export type BuildReport =
       next: string;
     }
   | { status: 'cancelled'; revisionId: string; next: string };
+
+/**
+ * The preview's measurements in the frame's CSS pixels, and a note for each
+ * thing a screenshot would show is wrong: empty space the design leaves,
+ * content spilling past the frame's sides, and text cut off.
+ */
+interface LayoutReport {
+  frame: { width: number; height: number };
+  content: { left: number; width: number; height: number };
+  scrolls: { x: number; y: number };
+  clippedBottom: number;
+  clippedText: number;
+  notes?: string[];
+}
+
+/** Gaps smaller than this are margins, not empty space. */
+const EMPTY_SPACE_PX = 48;
+
+function layoutReport(layout: PreviewLayout): LayoutReport {
+  const { viewportWidth: width, viewportHeight: height, contentWidth, contentHeight } = layout;
+  const notes: string[] = [];
+  const emptyRight = width - contentWidth;
+  // Centred content leaves a margin on both sides on purpose; a pinned width leaves it on one.
+  const pinnedLeft = layout.contentLeft < emptyRight / 2;
+  if (emptyRight >= EMPTY_SPACE_PX && contentWidth < width * 0.9 && pinnedLeft)
+    notes.push(
+      `Content reaches ${String(contentWidth)}px of the ${String(width)}px frame, leaving ${String(emptyRight)}px empty on the right. Let the root fill the width (w-full) instead of a fixed width.`,
+    );
+  if (layout.overflowX > 0)
+    notes.push(
+      `Content is ${String(layout.overflowX)}px wider than the frame, so it scrolls sideways or is cut off. Remove fixed widths and column minimums, let rows wrap or stack, and step grids up by breakpoint (grid-cols-1 md:grid-cols-3).`,
+    );
+  if (layout.clippedBottom > 0)
+    notes.push(
+      `Content is cut off ${String(layout.clippedBottom)}px below where the page ends, so no scroll reaches it. Let the page grow (min-h-screen, not h-screen with overflow-hidden) and scroll only inner panels (overflow-y-auto).`,
+    );
+  const emptyBottom = height - contentHeight;
+  if (emptyBottom >= EMPTY_SPACE_PX && contentHeight < height * 0.75)
+    notes.push(
+      `Content ends ${String(emptyBottom)}px above the frame's bottom edge. Fill the height (min-h-screen, with flex-1 on the main area) unless the space is intended.`,
+    );
+  if (layout.clippedText > 0)
+    notes.push(
+      `${String(layout.clippedText)} text ${layout.clippedText === 1 ? 'box cuts' : 'boxes cut'} off its text. Let it wrap or grow, unless it is truncated on purpose.`,
+    );
+  return {
+    frame: { width, height },
+    content: { left: layout.contentLeft, width: contentWidth, height: contentHeight },
+    scrolls: { x: layout.overflowX, y: layout.overflowY },
+    clippedBottom: layout.clippedBottom,
+    clippedText: layout.clippedText,
+    ...(notes.length > 0 ? { notes } : {}),
+  };
+}
 
 /** A diagnostic without esbuild's byte column, which no editor position matches. */
 type AgentDiagnostic = Pick<CanvasDiagnostic, 'code' | 'message' | 'file' | 'line'>;
@@ -128,7 +187,7 @@ export function buildReport(frame: CanvasFrame, preview: PreviewReport | null): 
   return {
     status: 'building',
     revisionId,
-    next: 'Still building. Call canvas_inspect for the outcome before revising it.',
+    next: 'Still building. Call canvas_read in a moment for the outcome before revising it.',
   };
 }
 
@@ -155,11 +214,8 @@ function readyReport(
   const codeQuality = codeQualityReport(diagnostics.filter(isCodeQualityDiagnostic));
   const rendered = preview?.outcome === 'rendered';
   const errors = rendered ? preview.errors : [];
-  let next = `Built; no open preview has confirmed it renders. To change it, ${again}.`;
-  if (preview?.outcome === 'loading')
-    next = `Built; its preview is still loading. Call canvas_inspect in a moment to read whether it rendered.`;
-  if (rendered) next = `Built and rendered. To change it, ${again}.`;
-  if (errors.length > 0) next = `It rendered, then threw. Fix the error and ${again}.`;
+  const layout = rendered && preview.layout ? layoutReport(preview.layout) : undefined;
+  const next = readyNext(preview, again, errors.length > 0, layout);
   return {
     status: 'ready',
     revisionId,
@@ -168,8 +224,24 @@ function readyReport(
     ...(warnings.length > 0 ? { warnings } : {}),
     ...(designSystem ? { designSystem } : {}),
     ...(codeQuality ? { codeQuality } : {}),
+    ...(layout ? { layout } : {}),
     next,
   };
+}
+
+function readyNext(
+  preview: PreviewReport | null,
+  again: string,
+  threw: boolean,
+  layout: LayoutReport | undefined,
+): string {
+  if (threw) return `It rendered, then threw. Fix the error and ${again}.`;
+  if (layout?.notes)
+    return `Built and rendered, but its layout may not fit the frame: fix each layout note that is not intended and ${again}.`;
+  if (preview?.outcome === 'rendered') return `Built and rendered. To change it, ${again}.`;
+  if (preview?.outcome === 'loading')
+    return `Built; its preview is still loading. Call canvas_read in a moment to read whether it rendered.`;
+  return `Built; no open preview has confirmed it renders. To change it, ${again}.`;
 }
 
 function failedNext(diagnostics: AgentDiagnostic[], revisionId: string): string {
@@ -202,13 +274,35 @@ function designSystemReport(
   };
 }
 
+/** What a source change answers: its receipt, and the build its revision settled on. */
+export async function writeReport(
+  workspace: Pick<CanvasWorkspace, 'changes' | 'previews' | 'snapshot'>,
+  canvasId: string | null,
+  receipt: WriteReceipt,
+): Promise<{ canvasId?: string; receipt: WriteReceipt; build?: BuildReport }> {
+  // The workspace refuses a write under a lease with no canvas; this narrows the type.
+  if (canvasId === null) return { receipt };
+  const frame = await settledFrame(
+    workspace.changes,
+    () => workspace.snapshot(canvasId).frames.find((entry) => entry.designId === receipt.designId),
+    receipt.revisionId,
+  );
+  if (!frame) return { canvasId, receipt };
+  // A newer write moved the frame on; report the build it is on now.
+  const preview =
+    frame.revisionId === receipt.revisionId && frame.build.status === 'ready'
+      ? await renderedPreview(workspace.previews, canvasId, frame)
+      : workspace.previews.reportFor(canvasId, frame);
+  return { canvasId, receipt, build: buildReport(frame, preview) };
+}
+
 /**
  * The open pane's latest word on a frame that just built, once its preview
  * rendered or failed or the wait ran out: null when no pane started a preview
  * soon, `loading` when one never settled. The first `loading` fixes the one
  * deadline, so remounts cannot stretch the call.
  */
-export function renderedPreview(
+function renderedPreview(
   previews: CanvasPreviewReports,
   canvasId: string,
   frame: CanvasFrame,
@@ -253,7 +347,7 @@ export function renderedPreview(
  * in one tick, so an outcome that landed before the call is read and one that
  * lands after it is heard.
  */
-export function settledFrame(
+function settledFrame(
   changes: CanvasChangeFeed,
   readFrame: () => CanvasFrame | undefined,
   revisionId: string,

@@ -26,7 +26,8 @@ Lines are rare. These are the only places one belongs:
 - A dashed drop-target outline is an interaction cue, only while dragging.
 - A colour swatch keeps a hairline edge, because an arbitrary user colour must read on any surface.
 - Diff lines, gutter markers and the split between a diff's old and new sides encode data.
-- `divider-strong` is only for a split that must survive a busy area, such as a docked panel beside the transcript.
+- `divider-strong` is only for a split that must survive a busy area, such as a docked panel beside the transcript, and for the toolbar separator below.
+- A floating toolbar may set its groups apart with one separator: 1px thick, 16px long, in `divider-strong`, centred across the bar. It is the only toolbar line, with one size and one strength; menus, panels and docked toolbars separate their groups by space ([Board](components/Board.md#floating-bars)).
 - The keyboard focus ring belongs to individual controls, only on `:focus-visible`.
 
 Everything else separates by space and tone:
@@ -164,7 +165,7 @@ panel edge
 - **The hover shape is the hit shape.** What lights up on hover is exactly what's clickable, edge to edge. There are no dead pixels inside a highlighted row and no clickable area outside it.
 - **Minimum 28×28px** (`control-sm`) for anything clickable, even a 14px icon. WCAG's minimum is 24px.
 - **No dead zones in lists and menus.** Items touch (0 gap) and get their spacing from padding, so moving the pointer down a menu never crosses a gap where nothing is highlighted.
-- **Toolbars.** Icon buttons sit `space-1` apart. Keep destructive actions at least `space-3` away from frequent ones, or behind a menu.
+- **Toolbars.** Icon buttons sit `space-1` apart, or `space-0.5` inside a floating bar padded `space-1`. Keep destructive actions at least `space-3` away from frequent ones, or behind a menu.
 - **Short travel.** Put an action next to what it acts on:
   - row actions inside the row, at its trailing edge;
   - a menu 4–6px from its trigger;

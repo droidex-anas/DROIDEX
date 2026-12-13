@@ -2,7 +2,9 @@
 // shown in its place (spec §4). The document swaps in below the workspace, so
 // the canvas projection and its subscription stay; the board's live previews
 // go with the board and its viewport waits in the pane state for Back. Kits
-// belong to no canvas, so a chat without one shows a kit's document too.
+// belong to no canvas, so a chat without one shows a kit's document too. The
+// board's Layers and Components are tabs of the chat column beside it, which
+// the board renders into the slot the column offers, so they keep its state.
 
 import {
   lazy,
@@ -14,11 +16,13 @@ import {
   useState,
   type RefObject,
 } from 'react';
+import { createPortal } from 'react-dom';
 import { useSessionLive } from '../../hooks/useSessionLive';
 import { useStoreDispatch, useStoreSelector } from '../../hooks/useStore';
 import { toast } from '../../lib/toast';
-import { isBoardEditor, sidePanelKey, type SidePanelTab } from './boardKeys';
-import { showBoard } from './boardOnScreen';
+import { columnTabKey, isBoardEditor, toggledColumnTab, type ColumnTab } from './boardKeys';
+import { showBoard, useColumnSlot } from './boardOnScreen';
+import { CanvasColumnTabs } from './CanvasColumnTabs';
 import { CanvasBoard, type CanvasBoardHandle } from './CanvasBoard';
 import { recordPlacements, revisionEntry, type HistoryStep } from './boardHistory';
 import { boardHistory, canvasClient as canvas, frameRemovals, reportPreview } from './canvasClient';
@@ -26,7 +30,7 @@ import { useCoverCapture } from './canvasCovers';
 import type { Viewport } from './canvasGeometry';
 import { canvasMessage } from './client';
 import { TaggingChat } from './componentTagging';
-import { CanvasInvitation, CanvasToolsMissing } from './CanvasPaneStates';
+import { CanvasInvitation, CanvasToolsMissing, FigmaInvitation } from './CanvasPaneStates';
 import {
   lacksCanvasTools,
   picksElements,
@@ -49,13 +53,13 @@ import { pickElement, syncElementPins, unpinElements, useElementPins } from './e
 import { syncFramePins, toggleFramePins, useFramePins } from './framePins';
 import { layerElements } from './layers/layerElements';
 import { LayersPanel } from './layers/LayersPanel';
-import { SidePanel } from './layers/SidePanel';
 import { ComponentsPanel } from './palette/ComponentsPanel';
 import { useAddToBoard } from './palette/useAddToBoard';
 import { PreviewRuns } from './previewRuns';
 
 import { useCanvasPresence, useLandedWrites } from './useCanvasPresence';
 import { useBoardPaste } from './useBoardPaste';
+import { useFigmaImport } from './useFigmaImport';
 import type { DesignPins } from './useDesignPicker';
 import { useElementEditor } from './useElementEditor';
 import { useFrameActions } from './useFrameActions';
@@ -98,8 +102,6 @@ export function CanvasBoardMount({
   onInteractionChange,
   boardRef,
   onOpenSource,
-  layersOpen,
-  onShowLayers,
 }: {
   appSessionId: string;
   snapshot: CanvasSnapshot;
@@ -112,9 +114,6 @@ export function CanvasBoardMount({
   onInteractionChange: (next: BoardInteraction) => void;
   boardRef: RefObject<CanvasBoardHandle | null>;
   onOpenSource: (designId: string) => void;
-  /** The side panel, on Layers or Components, stands at the board's left. */
-  layersOpen: boolean;
-  onShowLayers: (shown: boolean) => void;
 }) {
   const { canvasId, frames } = snapshot;
   const dispatch = useStoreDispatch();
@@ -258,11 +257,10 @@ export function CanvasBoardMount({
   };
   const { selectedFrameIds } = interaction;
   const layerEdits = frameActions.actions.canEdit ? editLayer : undefined;
-  const [sideTab, setSideTab] = useState<SidePanelTab>('layers');
+  const columnSlot = useColumnSlot(appSessionId);
+  const [columnTab, setColumnTab] = useState<ColumnTab>('chat');
   const elements =
-    layersOpen && sideTab === 'layers'
-      ? layerElements(runs, editor, interaction, onInteractionChange)
-      : null;
+    columnTab === 'layers' ? layerElements(runs, editor, interaction, onInteractionChange) : null;
   const paletteKit = paletteKitOf(shownFrames, selectedFrameIds);
   const palette = useAddToBoard({
     appSessionId,
@@ -273,21 +271,13 @@ export function CanvasBoardMount({
     besideOf: () => selectedFrameIds.at(0) ?? boardRef.current?.frameNearView(),
     onAdded: (designId) => boardRef.current?.showFrame(designId),
   });
-  /** Opens the side panel on `tab`, or closes it when it already shows that tab. */
-  const showSide = useCallback(
-    (tab: SidePanelTab) => {
-      if (layersOpen && sideTab === tab) {
-        onShowLayers(false);
-        return;
-      }
-      setSideTab(tab);
-      onShowLayers(true);
-    },
-    [layersOpen, sideTab, onShowLayers],
-  );
-  const side = useMemo(
-    () => ({ shown: layersOpen ? sideTab : null, onToggle: showSide }),
-    [layersOpen, sideTab, showSide],
+  /** Shows `tab` in the chat column, or the chat again when it already shows `tab`. */
+  const toggleColumnTab = useCallback((tab: ColumnTab) => {
+    setColumnTab((shown) => toggledColumnTab(shown, tab));
+  }, []);
+  const column = useMemo(
+    () => (columnSlot ? { shown: columnTab, onToggle: toggleColumnTab } : undefined),
+    [columnSlot, columnTab, toggleColumnTab],
   );
   const tagFrames = useCallback(
     (designIds: readonly string[]) => {
@@ -308,29 +298,29 @@ export function CanvasBoardMount({
     const board = boardArea.current?.querySelector<HTMLElement>('[data-board-mode]');
     (board ?? boardArea.current?.querySelector('button'))?.focus();
   };
-  useBoardPaste(boardArea, {
+  // Only the chat's own canvas takes new frames, as a paste does.
+  const figma = useFigmaImport(boardArea, pinnable, {
     appSessionId,
     canvasId,
-    attached: pinnable,
     beside: frames.find((frame) => frame.designId === selectedFrameIds.at(0)),
-    focusFrame: (designId) => boardRef.current?.focusFrame(designId),
+    focusFrame: (designId: string) => boardRef.current?.focusFrame(designId),
+  });
+  useBoardPaste(boardArea, {
+    ...figma.target,
+    attached: pinnable,
+    onFigmaLink: (link) => void figma.paste(link),
   });
   const showingDocument = shownDocument !== null;
-  // Layers stands beside the board or its invitation; Edit's element panel only beside a board.
-  const elementPanelOpen = frames.length > 0 && interaction.mode === 'edit';
-  const sideColumns = showingDocument ? 0 : [layersOpen, elementPanelOpen].filter(Boolean).length;
   useEffect(() => {
     const byId = new Map(frames.map((frame) => [frame.designId, frame]));
     return showBoard({
       appSessionId,
       canvasId,
       attached: pinnable,
-      agentWorking,
       frames,
       selected: selectedFrameIds
         .map((designId) => byId.get(designId))
         .filter((frame): frame is CanvasFrame => frame !== undefined),
-      sideColumns,
       focusFrame: (designId) => {
         // A frame asked for over the document brings the board back, focused on it.
         if (showingDocument)
@@ -339,7 +329,6 @@ export function CanvasBoardMount({
       },
     });
   }, [
-    agentWorking,
     appSessionId,
     boardRef,
     canvasId,
@@ -348,7 +337,6 @@ export function CanvasBoardMount({
     pinnable,
     selectedFrameIds,
     showingDocument,
-    sideColumns,
   ]);
 
   if (shownDocument)
@@ -366,75 +354,76 @@ export function CanvasBoardMount({
       data-canvas-board
       className="flex min-h-0 flex-1"
       onKeyDown={(event) => {
-        // A field takes ⌥1 and ⌥2 as the characters they type.
-        const tab = sidePanelKey(event);
-        if (!tab || isBoardEditor(event.target)) return;
+        // A field takes ⌥0, ⌥1 and ⌥2 as the characters they type.
+        const tab = columnTabKey(event);
+        if (!tab || !column || isBoardEditor(event.target)) return;
         event.preventDefault();
-        showSide(tab);
+        column.onToggle(tab);
       }}
     >
-      {layersOpen && (
-        <SidePanel
-          tab={sideTab}
-          onTab={setSideTab}
-          onClose={() => {
-            focusBoard(selectedFrameIds.at(0));
-            onShowLayers(false);
-          }}
-        >
-          {sideTab === 'layers' && elements !== null ? (
-            <LayersPanel
-              frames={frames}
-              selectedFrameIds={selectedFrameIds}
-              agentWorking={agentWorking}
-              elements={elements}
-              onRename={frameActions.actions.canEdit ? frameActions.actions.rename : undefined}
-              onSetHidden={frameActions.actions.canEdit ? setFrameHidden : undefined}
-              onReorder={frameActions.actions.canEdit ? reorderFrames : undefined}
-              onEditLayer={layerEdits}
-              onHistory={stepHistory}
-              onPick={(designId, additive) => {
-                // A hidden frame is off the board, so it cannot be picked or gone to.
-                if (!isShown(designId)) return;
-                const next = reduceBoardInteraction(interaction, {
-                  type: 'pick',
-                  designId,
-                  additive,
-                });
-                if (next !== interaction) onInteractionChange(next);
-              }}
-              onFocusFrame={(designId) => {
-                if (isShown(designId)) boardRef.current?.focusFrame(designId);
-              }}
-              onLeave={focusBoard}
-              onClose={() => {
-                // The panel hands the keyboard to its row's frame; an empty canvas has none.
-                if (frames.length === 0) focusBoard(undefined);
-                onShowLayers(false);
-              }}
-            />
-          ) : (
-            <ComponentsPanel
-              kit={paletteKit}
-              chatId={pinnable ? appSessionId : null}
-              add={palette.state}
-              onAdd={(entry, picks) => {
-                void palette.add(entry, picks);
-              }}
-              onLeave={() => {
-                focusBoard(selectedFrameIds.at(0) ?? editor.selection?.draft.element.designId);
-              }}
-            />
-          )}
-        </SidePanel>
-      )}
+      {columnSlot &&
+        createPortal(
+          <CanvasColumnTabs appSessionId={appSessionId} tab={columnTab} onTab={setColumnTab}>
+            {elements !== null ? (
+              <LayersPanel
+                board={boardArea}
+                frames={frames}
+                selectedFrameIds={selectedFrameIds}
+                agentWorking={agentWorking}
+                elements={elements}
+                onRename={frameActions.actions.canEdit ? frameActions.actions.rename : undefined}
+                onSetHidden={frameActions.actions.canEdit ? setFrameHidden : undefined}
+                onReorder={frameActions.actions.canEdit ? reorderFrames : undefined}
+                onEditLayer={layerEdits}
+                onHistory={stepHistory}
+                onPick={(designId, additive) => {
+                  // A hidden frame is off the board, so it cannot be picked or gone to.
+                  if (!isShown(designId)) return;
+                  const next = reduceBoardInteraction(interaction, {
+                    type: 'pick',
+                    designId,
+                    additive,
+                  });
+                  if (next !== interaction) onInteractionChange(next);
+                }}
+                onFocusFrame={(designId) => {
+                  if (isShown(designId)) boardRef.current?.focusFrame(designId);
+                }}
+                onLeave={focusBoard}
+                onClose={() => {
+                  // The panel hands the keyboard to its row's frame; an empty canvas has none.
+                  if (frames.length === 0) focusBoard(undefined);
+                  setColumnTab('chat');
+                }}
+              />
+            ) : (
+              <ComponentsPanel
+                kit={paletteKit}
+                chatId={pinnable ? appSessionId : null}
+                add={palette.state}
+                onAdd={(entry, picks) => {
+                  void palette.add(entry, picks);
+                }}
+                onLeave={() => {
+                  focusBoard(selectedFrameIds.at(0) ?? editor.selection?.draft.element.designId);
+                }}
+              />
+            )}
+          </CanvasColumnTabs>,
+          columnSlot,
+        )}
       <div ref={boardArea} className="min-h-0 min-w-0 flex-1">
         {snapshot.frames.length === 0 ? (
-          <EmptyCanvasView canvasId={canvasId} toolsMissing={toolsMissing} />
+          <EmptyCanvasView
+            canvasId={canvasId}
+            toolsMissing={toolsMissing}
+            onImportFigma={figma.start}
+          />
         ) : (
           <CanvasBoard
             ref={boardRef}
-            side={side}
+            column={column}
+            onImportFigma={figma.start}
             snapshot={snapshot}
             restoredViewport={restoredViewport}
             onLeave={onLeaveBoard}
@@ -459,12 +448,22 @@ export function CanvasBoardMount({
         )}
       </div>
       {frameActions.dialog}
+      {figma.popover}
     </div>
   );
 }
 
-function EmptyCanvasView({ canvasId, toolsMissing }: { canvasId: string; toolsMissing: boolean }) {
-  return toolsMissing ? <CanvasToolsMissing canvasId={canvasId} /> : <CanvasInvitation />;
+function EmptyCanvasView({
+  canvasId,
+  toolsMissing,
+  onImportFigma,
+}: {
+  canvasId: string;
+  toolsMissing: boolean;
+  onImportFigma: (() => void) | undefined;
+}) {
+  if (toolsMissing) return <CanvasToolsMissing canvasId={canvasId} />;
+  return <CanvasInvitation more={onImportFigma && <FigmaInvitation onImport={onImportFigma} />} />;
 }
 
 /** The kit the Components tab lists and adds from: the selected frame's, else the board's first frame's. */

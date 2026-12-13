@@ -16,10 +16,15 @@ import type { NativeBrowserChord } from './shortcuts';
 import type {
   BrowserViewportMode,
   CanvasErrorCode,
+  DesignSystemRef,
   DesignSystemVersionRef,
+  FigmaImport,
   OwnedAsset,
   RevisionRef,
+  SecretRequest,
   SecretSummary,
+  OutsideAgentHarness,
+  OutsideAgentSummary,
 } from '@droidex/protocol';
 import type { EditorId, EditorTarget } from './editorOpen';
 import type { RepoStatus } from './repoEnvironment';
@@ -65,6 +70,13 @@ import type {
 /** Errors are sentences to show the user. */
 export type SecretResult = { ok: true } | { ok: false; error: string };
 
+/** The agents outside DROIDEX that may use saved secrets. */
+export interface OutsideAgentsListing {
+  agents: OutsideAgentSummary[];
+  /** Why the endpoint is not listening, when it should be. */
+  listenError: string | null;
+}
+
 export interface BridgeInfo {
   port: number;
   token: string;
@@ -107,11 +119,17 @@ export type CanvasPreviewCaptureResult =
   | { ok: true; mediaType: 'image/png'; bytes: Uint8Array }
   | { ok: false; error: { code: 'capture_unavailable'; message: string } };
 
-/** Both host exports answer this way, so a refusal reaches the renderer as its own message. */
+/** A host export answers this way, so a refusal reaches the renderer as its own message. */
 export type CanvasExportResult =
-  | { ok: true; filesWritten: number }
+  /** `directory` is the folder main's chooser picked; an export to project has none. */
+  | { ok: true; filesWritten: number; directory?: string }
   | { ok: false; cancelled: true }
   | { ok: false; code: CanvasErrorCode; message: string };
+
+/** A new app's answer also names the folder the user chose for it. */
+export type DesignSystemAppResult =
+  | { ok: true; filesWritten: number; directory: string }
+  | Extract<CanvasExportResult, { ok: false }>;
 
 /** A folder inside a chat's project, named relative to the project folder. */
 export interface ProjectExportTarget {
@@ -302,6 +320,8 @@ export interface DroidexApi {
   canvasPickImage: (canvasId: string) => Promise<OwnedAsset | null>;
   canvasDropImage: (canvasId: string, file: File) => Promise<OwnedAsset>;
   canvasPasteSvg: (canvasId: string, svg: string) => Promise<OwnedAsset>;
+  /** Reads the Figma frame a link names; its pictures become the canvas's images. */
+  canvasImportFigma: (canvasId: string, link: string) => Promise<FigmaImport>;
   canvasPickKitImage: () => Promise<OwnedAsset | null>;
   canvasDropKitImage: (file: File) => Promise<OwnedAsset>;
   /** A kit image's bytes, or null when the store does not hold that image intact. */
@@ -356,6 +376,7 @@ export interface DroidexApi {
   ) => Promise<CanvasExportResult>;
   canvasExportSourceCancel: (requestId: string) => Promise<void>;
   canvasExportDesignSystem: (ref: DesignSystemVersionRef) => Promise<CanvasExportResult>;
+  canvasCreateDesignSystemApp: (ref: DesignSystemRef) => Promise<DesignSystemAppResult>;
   systemIdleTime: () => Promise<number>;
   powerTier: () => Promise<DesktopPowerTierSnapshot>;
   onPowerTier: (handler: (snapshot: DesktopPowerTierSnapshot) => void) => () => void;
@@ -457,6 +478,8 @@ export interface DroidexApi {
     useSaved: (args: { requestId: string; secretId: string }) => Promise<SecretResult>;
     decline: (args: { requestId: string }) => Promise<SecretResult>;
     approveRun: (args: { requestId: string }) => Promise<SecretResult>;
+    /** Opens the paste card for the Figma token the canvas imports with. */
+    askFigma: () => Promise<Omit<SecretRequest, 'appSessionId'>>;
     list: () => Promise<SecretSummary[]>;
     replace: (args: { id: string; value: string }) => Promise<SecretResult>;
     rename: (args: { id: string; label: string }) => Promise<SecretResult>;
@@ -464,6 +487,12 @@ export interface DroidexApi {
     remove: (args: { id: string }) => Promise<SecretResult>;
     onChanged: (listener: () => void) => () => void;
     available: () => Promise<SecretResult>;
+    clients: {
+      list: () => Promise<OutsideAgentsListing>;
+      connect: (args: { harness: OutsideAgentHarness }) => Promise<SecretResult>;
+      disconnect: (args: { harness: OutsideAgentHarness }) => Promise<SecretResult>;
+      movePort: () => Promise<SecretResult>;
+    };
   };
   terminalUnsubscribe: (id: string) => Promise<void>;
   filesAuthorizeRoot: (root: string) => Promise<string>;

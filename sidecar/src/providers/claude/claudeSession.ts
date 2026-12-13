@@ -15,6 +15,7 @@ import type { NormalizedEvent } from '../../normalize.js';
 import type {
   Autonomy,
   ContextWindowTokens,
+  DesignSystemRef,
   ProviderMention,
   ReasoningEffort,
   SessionInteractionMode,
@@ -56,6 +57,7 @@ export interface ClaudeSessionInput {
   interactionMode: SessionInteractionMode;
   sessionPurpose?: SessionPurpose;
   leadsProject?: boolean;
+  appDesignSystem?: DesignSystemRef;
   modelId?: string;
   reasoningEffort?: ReasoningEffort;
   fastMode?: boolean;
@@ -65,7 +67,7 @@ export interface ClaudeSessionInput {
   defaultModel?: ClaudeDefaultModel;
   models: ModelInfo[];
   mcpServers: Record<string, McpServerConfig>;
-  canvasScopeForRead?: () => string | undefined;
+  canvasActiveScope?: () => string | undefined;
   interactions: ProviderInteractions;
   // Set when reopening a stored session instead of starting a new one.
   resumeId?: string;
@@ -180,7 +182,7 @@ export class ClaudeSession implements ProviderSession {
           process.once('exit', onExit);
           process.once('close', onExit);
         },
-        () => this.permissions.selection(),
+        () => this.permissions.approvalAutonomy(),
       ),
     }) as SteeringQuery;
     this.initialized = this.query.initializationResult().then(

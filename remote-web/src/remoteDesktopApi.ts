@@ -175,6 +175,7 @@ export function createRemoteDesktopApi(
     canvasPickImage: laptopOnly('Adding Canvas images'),
     canvasDropImage: laptopOnly('Adding Canvas images'),
     canvasPasteSvg: laptopOnly('Pasting SVGs'),
+    canvasImportFigma: laptopOnly('Importing from Figma'),
     canvasPickKitImage: laptopOnly('Adding design system images'),
     canvasDropKitImage: laptopOnly('Adding design system images'),
     canvasReadKitImage: laptopOnly('Showing design system images'),
@@ -190,6 +191,12 @@ export function createRemoteDesktopApi(
         ok: false,
         code: 'storage_failed',
         message: 'Exporting a design system is only available on your laptop.',
+      }),
+    canvasCreateDesignSystemApp: () =>
+      Promise.resolve({
+        ok: false,
+        code: 'storage_failed',
+        message: 'Making an app from a design system is only available on your laptop.',
       }),
   };
   // The forwarded methods return whatever the laptop's handlers return, which

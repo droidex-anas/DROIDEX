@@ -4,8 +4,9 @@
 
 import { useId, useRef, useState } from 'react';
 import { Upload } from '@droidex/icons';
-import { DialogTitle } from '../../components/ui/Dialog';
-import { FIELD_CLASS, PRIMARY_BUTTON_CLASS, QUIET_BUTTON_CLASS } from './CanvasDialog';
+import { Button } from '../../components/ui/Button';
+import { DialogActions, DialogBody, DialogTitle } from '../../components/ui/Dialog';
+import { Field, Input } from '../../components/ui/Field';
 import { canvasMessage, CanvasRequestError } from './client';
 import type { DesignSystemSource } from '@droidex/protocol';
 import { MAX_KIT_NAME_LENGTH } from './designSystemDocumentValidation';
@@ -51,12 +52,11 @@ export function NewDesignSystemForm({
     mutationId.current = crypto.randomUUID();
   };
   const fileRef = useRef<HTMLInputElement>(null);
-  const nameId = useId();
   const textId = useId();
-  const canSubmit = !pending && name.trim() !== '' && text.trim() !== '';
+  const filled = name.trim() !== '' && text.trim() !== '';
 
   const submit = async () => {
-    if (!canSubmit) return;
+    if (pending || !filled) return;
     setPending(true);
     setError(null);
     try {
@@ -91,47 +91,46 @@ export function NewDesignSystemForm({
         event.preventDefault();
         void submit();
       }}
-      className="flex min-h-0 flex-1 flex-col gap-3"
+      className="flex min-h-0 flex-1 flex-col"
     >
-      <div>
-        <DialogTitle>{copy.title}</DialogTitle>
-        <p className="mt-1 text-label font-normal leading-5 text-muted">{copy.hint}</p>
-      </div>
-      <label htmlFor={nameId} className="text-label text-primary">
-        Name
-      </label>
-      <input
-        id={nameId}
-        value={name}
-        maxLength={MAX_KIT_NAME_LENGTH}
-        autoFocus
-        placeholder="My design system"
-        onChange={(event) => {
-          setName(event.target.value);
-          edited();
-        }}
-        className={`h-8 ${FIELD_CLASS}`}
-      />
-      <label htmlFor={textId} className="text-label text-primary">
-        {copy.field}
-      </label>
-      <textarea
-        id={textId}
-        value={text}
-        spellCheck={false}
-        placeholder={copy.placeholder}
-        onChange={(event) => {
-          setText(event.target.value);
-          edited();
-        }}
-        className={`min-h-0 flex-1 resize-none py-2 leading-5 ${FIELD_CLASS}`}
-      />
-      {error && (
-        <p role="alert" className="text-label font-normal text-danger">
-          {error}
-        </p>
-      )}
-      <div className="flex items-center gap-2">
+      <DialogTitle>{copy.title}</DialogTitle>
+      <p className="mt-1 text-body text-secondary">{copy.hint}</p>
+      <DialogBody className="flex flex-1 flex-col gap-4">
+        <Field label="Name">
+          <Input
+            value={name}
+            maxLength={MAX_KIT_NAME_LENGTH}
+            autoFocus
+            placeholder="My design system"
+            onChange={(event) => {
+              setName(event.target.value);
+              edited();
+            }}
+          />
+        </Field>
+        <div className="flex min-h-0 flex-1 flex-col gap-1.5">
+          <label htmlFor={textId} className="select-none text-label text-secondary">
+            {copy.field}
+          </label>
+          <textarea
+            id={textId}
+            value={text}
+            spellCheck={false}
+            placeholder={copy.placeholder}
+            onChange={(event) => {
+              setText(event.target.value);
+              edited();
+            }}
+            className="min-h-0 flex-1 resize-none rounded-md bg-field px-3 py-2 text-body-lg text-primary transition-colors duration-150 ease-out placeholder:text-muted hover:bg-active"
+          />
+        </div>
+        {error && (
+          <p role="alert" className="text-body text-danger">
+            {error}
+          </p>
+        )}
+      </DialogBody>
+      <DialogActions>
         {kind === 'designMd' && (
           <>
             <input
@@ -144,24 +143,19 @@ export function NewDesignSystemForm({
                 event.target.value = '';
               }}
             />
-            <button
-              type="button"
-              onClick={() => fileRef.current?.click()}
-              className={QUIET_BUTTON_CLASS}
-            >
-              <Upload aria-hidden className="size-icon-sm" />
+            <Button variant="ghost" icon={Upload} onClick={() => fileRef.current?.click()}>
               Upload .md
-            </button>
+            </Button>
           </>
         )}
         <span className="flex-1" />
-        <button type="button" onClick={onCancel} className={QUIET_BUTTON_CLASS}>
+        <Button variant="ghost" onClick={onCancel}>
           Cancel
-        </button>
-        <button type="submit" disabled={!canSubmit} className={PRIMARY_BUTTON_CLASS}>
+        </Button>
+        <Button type="submit" variant="primary" busy={pending} disabled={!filled}>
           {pending ? 'Creating…' : 'Create design system'}
-        </button>
-      </div>
+        </Button>
+      </DialogActions>
     </form>
   );
 }

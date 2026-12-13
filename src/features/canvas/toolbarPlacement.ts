@@ -1,10 +1,11 @@
-// Where the selected frame's toolbar stands. Above the frame's label is its
-// place; when that would leave the board or cover another frame, it ends where
-// the frame ends, then drops below the frame's size. It is never over the
-// frame's own sheet, so it never hides the design it acts on.
+// Where a context bar stands: the selected frame's toolbar, or the selection
+// toolbar over several frames. Above the label row is its place; when that would leave
+// the board or cover another frame, it ends where the frames end, then drops
+// below their size. It is never over the sheets it acts on, so it never hides
+// the design.
 
 import { canvasToScreen, type PlacedFrame, type Point, type Viewport } from './canvasGeometry';
-import type { FrameRect } from '@droidex/protocol';
+import { boundsOf, type FrameRect } from '@droidex/protocol';
 
 /**
  * Screen pixels between the frame's edge and the bar: the label's row above,
@@ -16,7 +17,7 @@ const TOOLBAR_GAP_PX = 38;
 const LABEL_PX = 24;
 
 export interface ToolbarRoom {
-  /** The frame's box, in screen pixels on the board. */
+  /** The box of the frames the bar acts on, in screen pixels on the board. */
   frame: FrameRect;
   /** Every other frame's box, in screen pixels on the board. */
   others: FrameRect[];
@@ -36,11 +37,11 @@ const PREFERENCE: readonly ToolbarPlacement[] = [
   { side: 'below', align: 'end' },
 ];
 
-/** What `placeToolbar` weighs for one frame, from where the board draws every frame. */
+/** What `placeToolbar` weighs for a bar over `designIds`, from where the board draws every frame. */
 export function toolbarRoom(
   viewport: Viewport,
   drawn: readonly PlacedFrame[],
-  designId: string,
+  designIds: readonly string[],
   board: Point,
 ): ToolbarRoom {
   const onScreen = (rect: FrameRect): FrameRect => {
@@ -52,11 +53,13 @@ export function toolbarRoom(
       height: rect.height * viewport.scale,
     };
   };
-  const frame = drawn.find((placed) => placed.designId === designId);
+  const actedOn = drawn.filter((placed) => designIds.includes(placed.designId));
   return {
-    frame: onScreen(frame?.rect ?? { x: 0, y: 0, width: 0, height: 0 }),
+    frame: onScreen(
+      boundsOf(actedOn.map(({ rect }) => rect)) ?? { x: 0, y: 0, width: 0, height: 0 },
+    ),
     others: drawn
-      .filter((placed) => placed.designId !== designId)
+      .filter((placed) => !designIds.includes(placed.designId))
       .map(({ rect }) => onScreen(rect)),
     board,
   };

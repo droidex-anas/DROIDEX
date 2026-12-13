@@ -5,6 +5,7 @@ import type { PersistedChildSpawnLink } from '../history.js';
 import type {
   Autonomy,
   ContextWindowTokens,
+  DesignSystemRef,
   ChildRole,
   ChildStatus,
   ProviderUsage,
@@ -33,6 +34,8 @@ export interface ProviderOpenInput {
   sessionPurpose?: SessionPurpose;
   /** The conversation leads a project, which its system prompt says. */
   leadsProject?: boolean;
+  /** The kit version the working folder's design-system.json names, which its system prompt says to build from. */
+  appDesignSystem?: DesignSystemRef;
   /** A project starts it as a thread, which Droid records on the session. */
   projectThread?: boolean;
   interactionMode: SessionInteractionMode;
@@ -44,8 +47,8 @@ export interface ProviderOpenInput {
   mcpServers: McpServerConfig[];
   ownedMcpServerNames?: readonly string[];
   inAppMcpServers?: SdkMcpServer[];
-  /** Claude's session-local PreToolUse binds a read to this turn's Canvas lease. */
-  canvasScopeForRead?: () => string | undefined;
+  /** Claude's session-local PreToolUse binds each Canvas call to this turn's lease. */
+  canvasActiveScope?: () => string | undefined;
   interactions: ProviderInteractions;
   // Set only when the session opens on Droid.
   droidLaunch?: DroidLaunchSettings;
@@ -58,6 +61,7 @@ export interface ProviderResumeInput {
   appSessionId: string;
   sessionPurpose?: SessionPurpose;
   leadsProject?: boolean;
+  appDesignSystem?: DesignSystemRef;
   // The provider's own resume handle when it differs from providerSessionId
   // (a Codex thread id); absent for providers that resume by session id.
   resumeId?: string;
@@ -65,7 +69,7 @@ export interface ProviderResumeInput {
   mcpServers?: McpServerConfig[];
   ownedMcpServerNames?: readonly string[];
   inAppMcpServers?: SdkMcpServer[];
-  canvasScopeForRead?: () => string | undefined;
+  canvasActiveScope?: () => string | undefined;
   // The stored launch settings, for a provider that keeps no session file of
   // its own and therefore cannot read them back. Droid reads its own.
   modelId?: string;

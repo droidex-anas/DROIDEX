@@ -46,7 +46,7 @@ test('the interacted frame keeps its slot even after it scrolls out of view', ()
 });
 
 test('a mounted preview outranks a nearer frame that has never been live', () => {
-  const held: PreviewSlots = { live: ['c', 'd'], released: [] };
+  const held: PreviewSlots = { live: ['c', 'd'], released: [], borrowed: [] };
 
   const slots = reducePreviewSlots(held, request({ visible: ['a', 'b', 'c', 'd', 'e'] }));
 
@@ -67,7 +67,7 @@ test('selection claims a slot ahead of a frame that merely sits nearer', () => {
 });
 
 test("a document's nearest tiles take slots from farther live ones, past a small margin", () => {
-  const held: PreviewSlots = { live: ['a', 'b', 'c', 'd'], released: [] };
+  const held: PreviewSlots = { live: ['a', 'b', 'c', 'd'], released: [], borrowed: [] };
   const claim = (distancesPx: Record<string, number>) => {
     const order = documentSlotOrder(new Map(Object.entries(distancesPx)), held.live);
     return reducePreviewSlots(held, request({ visible: order, selected: order }));
@@ -97,7 +97,7 @@ test('a released frame says so until it is live again', () => {
 });
 
 test('slots for a deleted design are forgotten', () => {
-  const held: PreviewSlots = { live: ['a', 'b'], released: ['c'] };
+  const held: PreviewSlots = { live: ['a', 'b'], released: ['c'], borrowed: [] };
 
   const slots = reducePreviewSlots(held, request({ designIds: ['a'], visible: ['a', 'b', 'c'] }));
 
@@ -109,4 +109,19 @@ test('an unchanged request keeps the same slots, so nothing remounts', () => {
   const live = reducePreviewSlots(NO_PREVIEW_SLOTS, request({ visible: ['a', 'b'] }));
 
   assert.equal(reducePreviewSlots(live, request({ visible: ['a', 'b'] })), live);
+});
+
+test('a frame an agent is waiting to capture goes live past the four, wherever it is', () => {
+  const slots = reducePreviewSlots(
+    NO_PREVIEW_SLOTS,
+    request({ visible: ['a', 'b', 'c', 'd', 'e'], demanded: ['f', 'b', 'f', 'gone'] }),
+  );
+
+  // The four visible frames keep their slots; 'b' is already live, and a deleted frame is ignored.
+  assert.deepEqual(slots.live, ['a', 'b', 'c', 'd', 'f']);
+
+  // Once the capture is done the frame leaves quietly: it had no state of the user's to lose.
+  const after = reducePreviewSlots(slots, request({ visible: ['a', 'b', 'c', 'd', 'e'] }));
+  assert.deepEqual(after.live, ['a', 'b', 'c', 'd']);
+  assert.deepEqual(after.released, []);
 });

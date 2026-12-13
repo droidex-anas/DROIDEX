@@ -224,7 +224,7 @@ const BoardFrames = memo(function BoardFrames({
           multiSelect={multiSelect}
           toolbarRoom={
             showsFrameTools(interaction, frame.designId)
-              ? toolbarRoom(viewport, drawn, frame.designId, size)
+              ? toolbarRoom(viewport, drawn, [frame.designId], size)
               : null
           }
           interacted={interaction.interactedFrameId === frame.designId}

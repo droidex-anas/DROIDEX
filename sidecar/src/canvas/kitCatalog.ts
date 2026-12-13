@@ -3,7 +3,7 @@ import type { CatalogListing, CanvasDiagnostic, SourceFiles } from '@droidex/pro
 // A kit's catalog: catalog.json in the kit's files, read as data and never run,
 // like its project theme. Each entry is one JSX element the Components tab
 // adds to the board as a frame of its own, or an agent writes after
-// canvas_theme catalog reads it, with the kit exports and lucide-react icons it
+// design_system_read catalog reads it, with the kit exports and lucide-react icons it
 // names and the props the tab lets the user pick before it adds. The compiler checks
 // that each stands alone and builds (catalogCheck.ts).
 
