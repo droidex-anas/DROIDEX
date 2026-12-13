@@ -503,6 +503,42 @@ test('a capacity notification during a refused promotion is not lost', async (t)
   await worker.waitForPrompts(1);
 });
 
+test('a failing queued worker launch does not spin on its own capacity notification', async (t) => {
+  const { h, runtime, projects, id, problems } = await queuedWorker(t, false);
+  const chats = h.manager.chatLaunches;
+  let attempts = 0;
+  t.mock.method(chats, 'open', () => {
+    attempts += 1;
+    runtime.capacityChanged();
+    return Promise.reject(new Error('Harness unavailable'));
+  });
+  await projects.releaseWorker(id, 'T1', 'done');
+  await t.waitFor(() => assert.equal(problems.length, 1), { timeout: 1500 });
+  await t.waitFor(() => assert.equal(runtime['promoting'].has(id), false), { timeout: 1500 });
+  await projects.readFile(id, 'TEAM.md');
+  assert.equal(attempts, 1);
+  assert.match(problems[0] ?? '', /Harness unavailable/);
+});
+
+test('an occupied saved port range after restart allocates a fresh range instead of stalling the queue', async (t) => {
+  const { h, runtime, projects, id, task, worker } = await queuedWorker(t, false);
+  const saved = task('T5')?.ports;
+  assert.ok(saved);
+  const [startText, endText] = saved.split('-');
+  const savedRange = { start: Number(startText), end: Number(endText) };
+  // Simulate restart: this runtime releases its in-memory lease while another owner takes the range.
+  runtime['portRanges'].release(`${id}/T5`);
+  const contender = new PortRanges(join(h.home, 'port-leases'));
+  t.after(() => contender.release('other'));
+  assert.equal(await contender.reserve('other', savedRange), true);
+
+  await projects.releaseWorker(id, 'T1', 'done');
+  await t.waitFor(() => assert.equal(task('T5')?.state, 'working'), { timeout: 1500 });
+  await worker.waitForPrompts(1);
+  assert.notEqual(task('T5')?.ports, saved);
+  assert.equal(h.runtime.createCalls.at(-1)?.extraEnv?.DROIDEX_PORT_RANGE, task('T5')?.ports);
+});
+
 test('native worker interactions wake the lead once and retire unanswered deliveries when the request ends', async (t) => {
   const { h, runtime, projects, id } = await projectRuntime([
     { id: 'T1', state: 'working', workerAppSessionId: 'worker' },

@@ -296,14 +296,16 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
     }
     if (!this.projects.readyQueuedWorkers(projectId).length) return;
     const promotion = { again: false };
+    let failed = false;
     this.promoting.set(projectId, promotion);
     void this.drainQueuedWorkers(projectId)
       .catch((error: unknown) => {
+        failed = true;
         this.failed(projectId, `Could not start a queued worker: ${String(error)}`);
       })
       .finally(() => {
         this.promoting.delete(projectId);
-        if (promotion.again) this.promoteQueuedWorkers(projectId);
+        if (promotion.again && !failed) this.promoteQueuedWorkers(projectId);
       });
   }
 
@@ -622,8 +624,6 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
       if (!isCurrent()) throw new Error('This lead was replaced. Nothing was started.');
       const task = this.projects.find(projectId)?.tasks.find(({ id }) => id === input.taskId);
       const saved = parsePortRange(task?.ports);
-      if (task?.queuedLaunch && saved && !(await this.portRanges.reserve(key, saved)))
-        throw new Error(`${input.taskId}'s saved port range is still leased by another worker.`);
       const ports = await this.portRanges.allocate(key, saved);
       if (!isCurrent()) throw new Error('This lead was replaced. Nothing was started.');
       const assignment = {
