@@ -78,7 +78,7 @@ export type ProjectWaiting = {
   text: string;
   createdAt: number;
 } & (
-  | { kind: 'question' | 'failure'; taskId?: string; options: string[] }
+  | { kind: 'question' | 'failure' | 'wake-cap'; taskId?: string; options: string[] }
   | {
       kind: 'gate';
       taskId: string;

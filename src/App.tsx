@@ -107,6 +107,7 @@ import {
 } from './components/skeletons/WorkspaceSkeletons';
 import {
   LazyAutomationsRoute,
+  LazyProjectRoute,
   LazyBrowserFocusWorkspace,
   LazyCanvasChatBootstrap,
   LazyCanvasHeader,
@@ -198,6 +199,7 @@ function selectShellState(current: AppState) {
       activeSession && (current.transcripts[activeSession.appSessionId] ?? []).length > 0,
     ),
     mainView: current.mainView,
+    activeProjectId: current.activeProjectId,
     rightPanelOpen: current.rightPanelOpen,
     selectedChild: current.selectedChild,
     settingsOpen: current.settingsOpen,
@@ -259,8 +261,10 @@ export default function App() {
       dispatch({ type: 'CLOSE_AUTOMATIONS' });
     } else if (state.mainView === 'pull-requests') {
       dispatch({ type: 'CLOSE_PULL_REQUESTS' });
+    } else if (state.mainView === 'project') {
+      dispatch({ type: 'SET_ACTIVE_SESSION', id: state.activeSession?.appSessionId ?? null });
     }
-  }, [dispatch, embedded, state.mainView]);
+  }, [dispatch, embedded, state.mainView, state.activeSession?.appSessionId]);
   const onboard = useOnboarding();
   useDiagnosticsContext();
   useHistoryIndexingIdle();
@@ -336,13 +340,16 @@ export default function App() {
     [activeSession?.appSessionId, activeUtilityTab?.tool, activeUtilityTab?.designSystemId],
   );
   useCanvasDocumentExpansion(shownDocument, state.productMode, setExpandedPaneAppSessionId);
-  // The pull request and Automations workspaces own the whole content area and
+  // The pull request, Automations and Project workspaces own the whole content area and
   // the top-right corner of their own toolbar, so the session-scoped panes and
   // overlays (utility pane, Context panel) and floating window buttons stay out
   // of them instead of covering their header. The pane's open state survives
   // the visit and it comes back with the chat.
   const fullContentRoute =
-    !embedded && (state.mainView === 'pull-requests' || state.mainView === 'automations');
+    !embedded &&
+    (state.mainView === 'pull-requests' ||
+      state.mainView === 'automations' ||
+      state.mainView === 'project');
   const showUtilityPane =
     !embedded && !!activeSession && utilityPanel.open && !showWizard && !fullContentRoute;
   // An expanded browser or agent covers the full content row; the utility pane
@@ -849,6 +856,13 @@ export default function App() {
                     <LazyAutomationsRoute
                       workspaceScopes={workspaceScopes}
                       workspaceScopesReady={workspaceScopesReady}
+                    />
+                  </Suspense>
+                ) : !embedded && state.mainView === 'project' && state.activeProjectId ? (
+                  <Suspense fallback={<PanelSkeleton title="project" />}>
+                    <LazyProjectRoute
+                      key={state.activeProjectId}
+                      projectId={state.activeProjectId}
                     />
                   </Suspense>
                 ) : isMissionControlView ? (

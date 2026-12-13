@@ -18,7 +18,7 @@ import {
 import { parseBrief, parseTeam } from './formats.js';
 import type { LeadToolPort } from './leadTools.js';
 import { readPullRequest } from './pullRequests.js';
-import { WAKE_CAP, WAKE_CAP_ITEM_ID } from './ProjectService.js';
+import { WAKE_CAP } from './ProjectService.js';
 import { ProjectFolder } from './projectFolder.js';
 import { ProjectStore } from './projectStore.js';
 import type { routeTask } from './routing.js';
@@ -477,7 +477,7 @@ test('pr_status retains the URL across restart, counts all checks and names only
   assert.match(result, /"review":"changes requested","mergeable":"yes"/);
   const restarted = await open();
   assert.equal(restarted.leadRecord(id).tasks[0].pullRequestUrl, pr);
-  assert.ok(!('pullRequestUrl' in restarted.read(id).tasks[0]));
+  assert.equal(restarted.read(id).tasks[0].pullRequestUrl, pr);
   assert.ok((await call('list_agents', {})).includes(pr));
 });
 
@@ -546,15 +546,15 @@ test('the cap and five lead questions coexist, even when the lead repeats the ca
   await service.queueWake(id, { kind: 'report', text: 'Held' });
   const ask = (question: string) => call('ask_user', { question, options: ['Yes', 'No'] });
   await Promise.all([ask('Ship?'), service.claimLeadWake(id)]);
-  const cap = service.leadRecord(id).waiting.find((item) => item.id === WAKE_CAP_ITEM_ID);
+  const cap = service.leadRecord(id).waiting.find((item) => item.kind === 'wake-cap');
   assert.ok(cap);
   await ask(cap.text);
   for (const text of ['When?', 'Where?', 'Why?']) await ask(text);
-  assert.equal(await service.answerQuestion(id, cap.id), undefined);
+  await assert.rejects(service.answer(id, cap.id, 'Yes'), /Continue or Stop/);
   const saved = (await open()).leadRecord(id).waiting;
   assert.equal(saved.length, 6);
   assert.equal(saved.filter((item) => item.text === cap.text).length, 2);
-  await service.continueGoal(id);
+  await service.answer(id, cap.id, 'Continue');
   assert.deepEqual(
     (await open()).leadRecord(id).waiting,
     saved.filter((item) => item.id !== cap.id),
@@ -684,18 +684,6 @@ test('lead replacement between the plan and record writes restores the old plan'
   assert.equal((await open()).read(id).tasks.length, 4);
 });
 
-test('a question committed just before lead replacement is not displayed by the old lead', async (t) => {
-  const { published, port, call, id, open } = await project(t);
-  await call('update_plan', plan);
-  const display = t.mock.method(port, 'showQuestion');
-  published.mock.mockImplementation(() => {
-    port.isCurrent = () => false;
-  });
-  await call('ask_user', question);
-  assert.equal((await open()).leadRecord(id).waiting.length, 1);
-  assert.equal(display.mock.callCount(), 0);
-});
-
 for (const state of ['working', 'waiting']) {
   test(`the file editor cannot remove a ${state} task`, async (t) => {
     const { service, id, call, read } = await project(t);
@@ -719,9 +707,9 @@ test('overlapping questions restore the latest worker state only after the last 
   const saved = (await open()).leadRecord(id);
   await call('interrupt_agent', end);
   const restarted = await open();
-  await restarted.answerQuestion(id, saved.waiting[1].id);
+  await restarted.answer(id, saved.waiting[1].id, 'Yes');
   assert.equal(restarted.read(id).tasks[0].state, 'waiting on you');
-  await restarted.answerQuestion(id, saved.waiting[0].id);
+  await restarted.answer(id, saved.waiting[0].id, 'Yes');
   const final = (await open()).leadRecord(id);
   assert.equal(final.tasks[0].state, 'paused');
   assert.deepEqual(final.waiting, []);

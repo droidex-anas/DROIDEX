@@ -1,12 +1,15 @@
 import { z } from 'zod';
 import { PROVIDER_KINDS, type ProjectEvent, type ServerEvent } from '@droidex/protocol';
 
+import type { ProjectRuntime } from './ProjectRuntime.js';
 import type { ProjectService } from './ProjectService.js';
 
 const id = z.string().min(1).max(200);
 const requestId = { requestId: id };
 const project = { ...requestId, projectId: id };
 const path = z.string().min(1).max(200);
+const message = z.string().trim().min(1).max(20_000);
+const lead = z.object({ provider: z.enum(PROVIDER_KINDS), modelId: id.optional() }).strict();
 const commandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('projects.list') }).strict(),
   z
@@ -16,14 +19,20 @@ const commandSchema = z.discriminatedUnion('type', [
       name: z.string().max(200),
       goal: z.string().max(20_000),
       cwd: z.string().min(1).max(4_096),
-      lead: z.object({ provider: z.enum(PROVIDER_KINDS), modelId: id.optional() }).strict(),
+      lead,
     })
     .strict(),
   z.object({ type: z.literal('project.read'), ...project }).strict(),
   z.object({ type: z.literal('project.rename'), ...project, name: z.string().max(200) }).strict(),
+  z.object({ type: z.literal('project.lead.set'), ...project, lead }).strict(),
   z.object({ type: z.literal('project.archive'), ...project, archived: z.boolean() }).strict(),
   z.object({ type: z.literal('project.delete'), ...project }).strict(),
   z.object({ type: z.literal('project.files.list'), ...project }).strict(),
+  z.object({ type: z.literal('project.message'), ...project, text: message }).strict(),
+  z
+    .object({ type: z.literal('project.answer'), ...project, waitingId: id, answer: message })
+    .strict(),
+  z.object({ type: z.literal('project.plan.read'), ...project }).strict(),
   z.object({ type: z.literal('project.file.read'), ...project, path }).strict(),
   z
     .object({
@@ -38,6 +47,10 @@ const commandSchema = z.discriminatedUnion('type', [
 
 type Command = Exclude<z.infer<typeof commandSchema>, { type: 'projects.list' }>;
 type Reply = Exclude<ProjectEvent, { type: 'projects.snapshot' }>;
+interface Projects {
+  projects: ProjectService;
+  runtime: Pick<ProjectRuntime, 'answerGate'>;
+}
 
 /**
  * Answers Projects commands from the window and Remote browsers. A request id
@@ -46,7 +59,7 @@ type Reply = Exclude<ProjectEvent, { type: 'projects.snapshot' }>;
  * requests are remembered.
  */
 export function createProjectCommandHandler(
-  ready: () => Promise<ProjectService>,
+  ready: () => Promise<Projects>,
   emit: (event: ServerEvent) => void,
 ): (command: unknown) => Promise<boolean> {
   const requests = new Map<string, { input: string; reply: Promise<Reply>; settled: boolean }>();
@@ -68,7 +81,7 @@ export function createProjectCommandHandler(
     const command = parsed.data;
     if (command.type === 'projects.list') {
       try {
-        emit({ type: 'projects.snapshot', projects: (await ready()).list() });
+        emit({ type: 'projects.snapshot', projects: (await ready()).projects.list() });
       } catch (error) {
         emit({ type: 'error', code: 'project.load_failed', message: errorMessage(error) });
       }
@@ -108,10 +121,10 @@ export function createProjectCommandHandler(
   };
 }
 
-async function runCommand(ready: () => Promise<ProjectService>, command: Command): Promise<Reply> {
+async function runCommand(ready: () => Promise<Projects>, command: Command): Promise<Reply> {
   const { requestId } = command;
   try {
-    const projects = await ready();
+    const { projects, runtime } = await ready();
     switch (command.type) {
       case 'project.create': {
         const { name, goal, cwd, lead } = command;
@@ -137,6 +150,14 @@ async function runCommand(ready: () => Promise<ProjectService>, command: Command
         const project = await projects.rename(command.projectId, command.name);
         return { type: 'project.result', requestId, ok: true, project };
       }
+      case 'project.lead.set': {
+        const { provider, modelId } = command.lead;
+        const project = await projects.setLead(
+          command.projectId,
+          modelId === undefined ? { provider } : { provider, modelId },
+        );
+        return { type: 'project.result', requestId, ok: true, project };
+      }
       case 'project.archive': {
         const project = await projects.archive(command.projectId, command.archived);
         return { type: 'project.result', requestId, ok: true, project };
@@ -147,6 +168,23 @@ async function runCommand(ready: () => Promise<ProjectService>, command: Command
       case 'project.files.list': {
         const files = await projects.files(command.projectId);
         return { type: 'project.files.result', requestId, ok: true, files };
+      }
+      case 'project.message':
+        await projects.queueWake(command.projectId, { kind: 'message', text: command.text });
+        return { type: 'project.result', requestId, ok: true };
+      case 'project.answer': {
+        const { projectId, waitingId, answer } = command;
+        const item = projects.read(projectId).waiting.find(({ id }) => id === waitingId);
+        // A gate goes back to the worker that asked, never to the lead.
+        if (item?.kind !== 'gate') await projects.answer(projectId, waitingId, answer);
+        else if (answer === 'Approve' || answer === 'Deny')
+          await runtime.answerGate(projectId, waitingId, answer);
+        else throw new Error('Answer Approve or Deny.');
+        return { type: 'project.result', requestId, ok: true };
+      }
+      case 'project.plan.read': {
+        const plan = await projects.plan(command.projectId);
+        return { type: 'project.plan.result', requestId, ok: true, plan };
       }
       case 'project.file.read': {
         const file = await projects.readFile(command.projectId, command.path);
@@ -164,13 +202,21 @@ async function runCommand(ready: () => Promise<ProjectService>, command: Command
 }
 
 function failure(commandType: string, requestId: string, error: string): Reply {
-  const type =
-    commandType === 'project.files.list'
-      ? 'project.files.result'
-      : commandType === 'project.file.read' || commandType === 'project.file.write'
-        ? 'project.file.result'
-        : 'project.result';
-  return { type, requestId, ok: false, error };
+  return { type: resultType(commandType), requestId, ok: false, error };
+}
+
+function resultType(commandType: string): Reply['type'] {
+  switch (commandType) {
+    case 'project.files.list':
+      return 'project.files.result';
+    case 'project.file.read':
+    case 'project.file.write':
+      return 'project.file.result';
+    case 'project.plan.read':
+      return 'project.plan.result';
+    default:
+      return 'project.result';
+  }
 }
 
 function errorMessage(error: unknown): string {

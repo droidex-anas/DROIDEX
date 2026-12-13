@@ -89,6 +89,28 @@ test('Devin switch-mode approvals carry inline plan text without requiring a spe
   }
 });
 
+test('a Devin request with nothing to show sends no detail rather than an empty JSON value', async () => {
+  const h = createInteractionsHarness();
+  h.addLiveSession('thread');
+  const interactions = h.interactions.interactionsFor({ id: 'thread' });
+  for (const toolCall of [
+    { toolCallId: 'empty-title', title: '', kind: 'execute' as const },
+    { toolCallId: 'empty-input', kind: 'execute' as const, rawInput: {} },
+    { toolCallId: 'empty-list', kind: 'execute' as const, rawInput: [] },
+  ]) {
+    const pending = devinPermission(
+      'thread',
+      request(toolCall),
+      interactions,
+      new AbortController().signal,
+    );
+    const approval = latestApprovalRequest(h.emitted);
+    assert.equal(approval.detail, '', toolCall.toolCallId);
+    await h.interactions.respondToApproval('thread', approval.requestId, 'cancel');
+    await pending;
+  }
+});
+
 test('Devin always-allow grants match the same action, not a new command or path', async () => {
   const h = createInteractionsHarness();
   h.addLiveSession('thread');

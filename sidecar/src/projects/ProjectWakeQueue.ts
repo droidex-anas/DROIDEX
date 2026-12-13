@@ -41,6 +41,8 @@ interface Watch {
   /** Steps run one at a time, so a claimed wake is delivered or released before the next claim. */
   steps: Promise<void>;
   coalescing?: NodeJS.Timeout;
+  /** The lead chat the turn and the stall belong to. */
+  lead?: string;
   /** The lead's running turn; no wake is delivered until it settles. */
   turn?: Promise<void>;
   /** Delivery stopped (the lead was busy, or unavailable) until `kick`. */
@@ -103,6 +105,12 @@ export class ProjectWakeQueue {
       return;
     }
     const watch = this.watch(projectId);
+    if (watch.lead !== record.lead.appSessionId) {
+      // A replaced lead's turn, or its refusal, does not hold its replacement's wakes.
+      watch.lead = record.lead.appSessionId;
+      watch.turn = undefined;
+      watch.stalled = false;
+    }
     this.armTimer(projectId, watch, record.wakes);
     this.armPoll(projectId, watch, record.wakes);
     if (record.inbox.length && !watch.turn && !watch.stalled && !watch.coalescing)
@@ -195,6 +203,7 @@ export class ProjectWakeQueue {
     const claimed = await this.projects.claimLeadWake(projectId);
     const record = this.projects.find(projectId);
     if (!claimed.length) return;
+    const lead = record?.lead.appSessionId;
     const current = (wake: { id: string }) => this.projects.isLeadWakeCurrent(projectId, wake.id);
     const wakes = claimed.filter(current);
     const isCurrent = () =>
@@ -213,12 +222,22 @@ export class ProjectWakeQueue {
         if (receipt.status === 'unavailable') this.failed(projectId, receipt.error);
         this.stall(projectId, watch, kicks);
       }
-    } else if (receipt.status === 'accepted') {
-      const release = () => {
+    } else if (
+      receipt.status === 'accepted' &&
+      // A lead replaced while this awaited its receipt keeps its turn to itself.
+      (lead === undefined || this.projects.find(projectId)?.lead.appSessionId === lead)
+    ) {
+      const turn = receipt.settled.then(
+        () => undefined,
+        () => undefined,
+      );
+      watch.turn = turn;
+      void turn.then(() => {
+        // The turn of a lead replaced meanwhile releases nothing.
+        if (watch.turn !== turn) return;
         watch.turn = undefined;
         this.react(projectId);
-      };
-      watch.turn = receipt.settled.then(release, release);
+      });
     } else if (receipt.status === 'unknown' && currentBatch) {
       // The lead may have taken these wakes, so they are settled and never sent again.
       this.failed(projectId, receipt.error);

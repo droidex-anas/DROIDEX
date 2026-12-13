@@ -6,7 +6,7 @@ import test, { type TestContext } from 'node:test';
 
 import type { AutomationDeliveryReceipt } from '../automations/types.js';
 import { deferred } from '../testing/deferred.js';
-import { ProjectService, WAKE_CAP, WAKE_CAP_ITEM_ID } from './ProjectService.js';
+import { ProjectService, WAKE_CAP } from './ProjectService.js';
 import { ProjectWakeQueue } from './ProjectWakeQueue.js';
 import { ProjectStore } from './projectStore.js';
 import type { PullRequestReading } from './pullRequests.js';
@@ -166,6 +166,49 @@ test('nothing is delivered into a running lead turn; what arrived meanwhile goes
   assert.match(p.prompts[1] ?? '', /second[\s\S]*third/);
 });
 
+test("a new lead takes the next wake without waiting for the replaced lead's turn", async (t) => {
+  const p = await wakeQueue(t);
+  await p.service.bindLead(p.id, 'lead-a', { provider: 'droid' });
+  const oldTurn = deferred();
+  p.lead.receipt = () => Promise.resolve({ status: 'accepted', settled: oldTurn.promise });
+  await p.report('first');
+  p.advance(COALESCE_MS);
+  await p.until(() => p.prompts.length === 1);
+
+  await p.service.setLead(p.id, { provider: 'droid', modelId: 'other-model' });
+  const newTurn = deferred();
+  p.lead.receipt = () => Promise.resolve({ status: 'accepted', settled: newTurn.promise });
+  await p.report('second');
+  p.advance(COALESCE_MS);
+  await p.until(() => p.prompts.length === 2);
+  assert.match(p.prompts[1] ?? '', /second/);
+
+  // The old turn ending does not free the new lead mid-turn.
+  oldTurn.resolve();
+  await p.report('third');
+  p.advance(10 * COALESCE_MS);
+  await p.until(() => p.service.find(p.id)?.inbox.length === 1);
+  assert.equal(p.prompts.length, 2);
+});
+test("a replaced lead's late receipt does not hold its replacement's wakes", async (t) => {
+  const p = await wakeQueue(t);
+  await p.service.bindLead(p.id, 'lead-a', { provider: 'droid' });
+  const receipt = deferred<AutomationDeliveryReceipt>();
+  p.lead.receipt = () => receipt.promise;
+  await p.report('first');
+  p.advance(COALESCE_MS);
+  await p.until(() => p.prompts.length === 1);
+
+  await p.service.setLead(p.id, { provider: 'droid', modelId: 'other-model' });
+  receipt.resolve({ status: 'accepted', settled: new Promise<void>(() => undefined) });
+  await p.until(() => p.service.find(p.id)?.inbox.length === 0);
+  p.lead.receipt = () => Promise.resolve({ status: 'accepted', settled: Promise.resolve() });
+  await p.report('second');
+  p.advance(COALESCE_MS);
+  await p.until(() => p.prompts.length === 2);
+  assert.match(p.prompts[1] ?? '', /second/);
+});
+
 test('a busy lead keeps its wakes until it is kicked, and a refused delivery does not count', async (t) => {
   const p = await wakeQueue(t);
   p.lead.receipt = () => Promise.resolve({ status: 'busy', retryOn: 'target' });
@@ -310,8 +353,8 @@ test('at the cap the lead is held, one item asks the user, and Continue sends wh
   await p.until(() => p.service.find(p.id)?.inbox.length === 2);
   assert.equal(p.prompts.length, WAKE_CAP);
   assert.deepEqual(
-    p.service.find(p.id)?.waiting.map((item) => item.id),
-    [WAKE_CAP_ITEM_ID],
+    p.service.find(p.id)?.waiting.map((item) => item.kind),
+    ['wake-cap'],
   );
 
   await p.service.continueGoal(p.id);

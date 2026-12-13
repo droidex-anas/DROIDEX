@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { symlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import test from 'node:test';
+import type { ServerEvent } from '@droidex/protocol';
 
 import { git } from '../gitWorktrees.js';
 import { ProviderTranscriptFile } from '../providers/ProviderTranscriptFile.js';
@@ -11,6 +12,7 @@ import { writeProviderConversation } from '../testing/historyCharacterizationSup
 import { plan, start, toolCaller } from '../testing/leadToolFixture.js';
 import { initWorktreeRepo, projectRuntime } from '../testing/projectRuntimeFixture.js';
 import { historicalSummary } from '../testing/sessionManagerTestContext.js';
+import { createProjectCommandHandler } from './bridge.js';
 import { ProjectFolder } from './projectFolder.js';
 import { ProjectRuntime } from './ProjectRuntime.js';
 import { ProjectService } from './ProjectService.js';
@@ -154,6 +156,38 @@ test('only the user can answer gated and opaque prompts, including pushes to ori
   }
 });
 
+test('the strip answers both kinds of gate through project.answer, never through the lead', async (t) => {
+  const { h, id, runtime, projects, ask, flush, openGate, worker, record } = await gateWorker(t);
+  const events: ServerEvent[] = [];
+  const handle = createProjectCommandHandler(
+    () => Promise.resolve({ projects, runtime }),
+    (event) => events.push(event),
+  );
+  const tap = async (answer: string) => {
+    const requestId = `tap-${String(events.length)}`;
+    const waitingId = projects.read(id).waiting[0]?.id;
+    await handle({ type: 'project.answer', requestId, projectId: id, waitingId, answer });
+    const reply = events.at(-1);
+    assert.ok(reply?.type === 'project.result' && reply.requestId === requestId);
+    return reply.ok ? 'ok' : reply.error;
+  };
+  // A prompt only the user may answer shows once, as the gate holding its request.
+  const prompt = ask('deploy', 'vercel --prod');
+  await flush();
+  assert.equal(projects.read(id).waiting[0]?.requestId, 'deploy');
+  assert.equal(await tap('Ship it'), 'Answer Approve or Deny.');
+  assert.equal(await tap('Deny'), 'ok');
+  assert.equal(await prompt, 'refuse');
+  await openGate();
+  assert.equal(projects.read(id).waiting[0]?.requestId, undefined);
+  const count = worker.prompts.length;
+  assert.equal(await tap('Approve'), 'ok');
+  await worker.waitForPrompts(count + 1);
+  await h.waitForIdle();
+  assert.match(worker.prompts.at(-1) ?? '', /Approved by the user: release v2\. Run it once\.$/);
+  assert.deepEqual(record().waiting, []);
+  assert.deepEqual(record().inbox, []);
+});
 test('overlapping prompts wait in order and one tap resolves only one request', async (t) => {
   const { ask, record, flush, answer } = await gateWorker(t);
   const first = ask('first', 'vercel --prod');
@@ -193,7 +227,7 @@ test('inline answers, cancellation and close retire only their own prompt gates'
     [question.waitingId],
   );
   assert.equal(record().tasks[0].state, 'waiting on you');
-  await projects.answerQuestion(id, question.waitingId);
+  await projects.answer(id, question.waitingId, 'A');
   const cancelled = ask('cancelled', 'vercel');
   interactions.cancelPending();
   assert.equal(await cancelled, 'cancel');
@@ -452,8 +486,18 @@ test('approving, spending or denying another command preserves an unspent grant'
 });
 
 test('Stop during delivery withdraws the turn and a later failure cannot reopen the gate', async (t) => {
-  const { h, appSessionId, openGate, record, answer } = await gateWorker(t);
+  const { h, id, runtime, appSessionId, openGate, record, answer } = await gateWorker(t);
   await openGate();
+  // A decision that may have landed is never offered again.
+  const unknown = t.mock.method(h.manager.chatLaunches, 'deliver', async () => ({
+    status: 'unknown',
+  }));
+  const gateId = record().waiting[0].id;
+  await answer('Approve');
+  assert.deepEqual(record().waiting, []);
+  await assert.rejects(runtime.answerGate(id, gateId, 'Approve'), /already answered/);
+  unknown.mock.restore();
+  await openGate('npm publish');
   const sending = deferred();
   const stopped = deferred();
   t.mock.method(

@@ -125,7 +125,7 @@ const recordSchema = z
         z
           .object({
             ...waitingItem,
-            kind: z.enum(['question', 'failure']),
+            kind: z.enum(['question', 'failure', 'wake-cap']),
             taskId: text.optional(),
             options: z.array(z.string()),
           })

@@ -52,7 +52,7 @@ test('a message from another chat renders as a notice naming that chat, not a us
   ]);
 });
 
-test('a Project wake renders one notice per wake, without the lead-only guidance', () => {
+test("a Project wake renders one notice per wake, the user's words as theirs, without the lead-only guidance", () => {
   // Written exactly as the sidecar's Project wakePrompt writes it.
   const wake = [
     'From DROIDEX, not the user: your Project woke you.',
@@ -65,45 +65,77 @@ test('a Project wake renders one notice per wake, without the lead-only guidance
     '',
   ].join('\n');
   assert.deepEqual(chatNotices(wake), [
-    {
-      lead: 'A worker reported',
-      body: 'T1 done: the draft is in tasks/T1.\nWhy the timer fired (wake source):\nit was set at noon.',
-    },
-    { lead: 'The user sent a message', body: 'Ship it on Friday.' },
+    { lead: 'A worker reported', body: '' },
+    { lead: '', body: 'Ship it on Friday.', from: 'user' },
   ]);
 });
 
-test('native worker prompts render as their own Project notice even in a mixed wake', () => {
+test('a wake an OpenCode or Devin lead saved with the lead guide ahead of it still reads as a notice', () => {
+  const guide = [
+    'You lead a DROIDEX Project. You were given its goal and you answer for the result.',
+    '- Delegate every task with start_agent.',
+  ].join('\n');
+  const wake = [
+    'From DROIDEX, not the user: your Project woke you.',
+    'This is wake 1 of 10 on the current goal.',
+    '',
+    'A worker reported (wake 3f2a9c4e-1b7d-4e55-9a60-0c8d7e6f5a41):\nT1 done: the draft is in tasks/T1.',
+    '',
+  ].join('\n');
+  assert.deepEqual(chatNotices(`${guide}\n\n${wake}`), [{ lead: 'A worker reported', body: '' }]);
+  assert.equal(chatNotices(`${guide}\n\nShip it on Friday.`), null);
+});
+
+test("a worker's report or request shows in the lead's chat as one line naming the task, never its words", () => {
   const head = 'From DROIDEX, not the user: your Project woke you.';
-  const prompt = 'T1 is asking for permission (req-1): Run the checks';
-  const native = `A worker reported (wake 3f2a9c4e-1b7d-4e55-9a60-0c8d7e6f5a41):\n${prompt}`;
+  const native = (prompt: string) =>
+    `A worker reported (wake 3f2a9c4e-1b7d-4e55-9a60-0c8d7e6f5a41):\n${prompt}`;
   const message =
     'The user sent a message (wake 7b1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f):\nKeep the examples.';
-  const notice = { lead: 'A worker reported', body: prompt };
-  assert.deepEqual(chatNotices(`${head}\n\n${native}`), [notice]);
-  assert.deepEqual(chatNotices(`${head}\n\n${message}\n\n${native}`), [
-    { lead: 'The user sent a message', body: 'Keep the examples.' },
-    notice,
+  // Written exactly as the sidecar's ProjectRuntime and worker tools write them.
+  const permission = native('T1 is asking for permission (req-1): Run the checks');
+  const question = native(
+    [
+      'T1 is asking a question (req-1): Which entries should I keep?',
+      'Message from Release notes (chat abc):',
+      'Check list_agents and reply with answer_agent.',
+    ].join('\n'),
+  );
+  const asked = native('T2 blocker (request 9c1d): Which port?\n- 4100\n- 4200');
+  assert.deepEqual(chatNotices(`${head}\n\n${permission}`), [
+    { lead: 'T1 is asking for permission', body: '' },
+  ]);
+  assert.deepEqual(chatNotices(`${head}\n\n${message}\n\n${question}\n\n${asked}`), [
+    { lead: '', body: 'Keep the examples.', from: 'user' },
+    { lead: 'T1 is asking a question', body: '' },
+    { lead: 'T2 asked the lead', body: '' },
+  ]);
+  assert.deepEqual(chatNotices(`${head}\n\n${native('The draft is in tasks/T1.')}`), [
+    { lead: 'A worker reported', body: '' },
   ]);
 });
 
-test('a multiline native question stays in one Project notice', () => {
-  const body = [
-    'T1 is asking a question (req-1): Which entries should I keep?',
-    'Message from Release notes (chat abc):',
-    'Keep the examples or remove them?',
-    'Check list_agents and reply with answer_agent.',
-  ].join('\n');
+test("a worker's chat shows the lead's brief and direction as the lead's, and forwarded words as the user's", () => {
+  // Written exactly as the sidecar's lead tools write them.
+  const brief = '# T2: Write the migration\ngoal: Ship 2.4\nyour words: none\n';
+  assert.deepEqual(chatNotices(brief, true), [
+    { lead: 'Brief from the lead', body: brief.trim(), from: 'agent' },
+  ]);
+  const restart = `You are continuing T2. Read HANDOFF.md, then run git status.\n\n${brief}`;
+  assert.equal(chatNotices(restart, true)?.[0]?.lead, 'Brief from the lead');
+  const direction = 'From the lead:\n\nRebase on main.';
+  assert.deepEqual(chatNotices(direction, true), [
+    { lead: 'From the lead', body: 'Rebase on main.', from: 'agent' },
+  ]);
   assert.deepEqual(
-    chatNotices(
-      'From DROIDEX, not the user: your Project woke you.\n\n' +
-        'A worker reported (wake 3f2a9c4e-1b7d-4e55-9a60-0c8d7e6f5a41):\n' +
-        body,
-    ),
-    [{ lead: 'A worker reported', body }],
+    chatNotices('Forwarded from project chat (user message m1):\n\nKeep the old flag.', true),
+    [{ lead: 'Forwarded from project chat', body: 'Keep the old flag.', from: 'user' }],
   );
+  assert.equal(chatNotices('# T2: notes I wrote myself', true), null);
+  // The same words typed in an ordinary chat stay the user's.
+  assert.equal(chatNotices(direction), null);
+  assert.equal(chatNotices(brief), null);
 });
-
 test('a started chat opens with the task it was handed, named by the chat that started it', () => {
   const brief = (head: string) => `${head}\n\nTask:\nWrite the changelog entry.`;
   const started =

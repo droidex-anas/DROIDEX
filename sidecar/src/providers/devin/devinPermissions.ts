@@ -89,6 +89,13 @@ function permissionSignature(
   return `devin::${title}::${createHash('sha256').update(action).digest('hex')}`;
 }
 
+/** What the request acts on, or nothing when Devin sent nothing to show, so it is never allowed unread. */
+function shownDetail(value: unknown): string {
+  if (value === undefined || value === null || value === '') return '';
+  if (Array.isArray(value) && value.length === 0) return '';
+  return JSON.stringify(value);
+}
+
 export async function devinPermission(
   appSessionId: string,
   request: RequestPermissionRequest,
@@ -131,7 +138,7 @@ export async function devinPermission(
       requestId: nextInteractionRequestId(),
       kind,
       title,
-      detail: plan ?? JSON.stringify(input ?? rule ?? toolCall.title ?? ''),
+      detail: plan ?? shownDetail(input ?? rule ?? toolCall.title),
       ...(plan ? { plan } : {}),
       canAlwaysAllow,
       raw: toolCall,

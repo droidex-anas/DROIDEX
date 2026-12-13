@@ -40,6 +40,7 @@ const UI_STATE_FIELDS = [
   'missionControlMode',
   'browsers',
   'mainView',
+  'activeProjectId',
   'prWorkspaceCwd',
   'prWorkspaceNumber',
   'prBacklogIds',
@@ -104,6 +105,7 @@ function saveTabsOnChange(previous: AppState, next: AppState) {
   if (
     next.tabStrip !== previous.tabStrip ||
     next.mainView !== previous.mainView ||
+    next.activeProjectId !== previous.activeProjectId ||
     next.activeAppSessionId !== previous.activeAppSessionId ||
     next.draftChat !== previous.draftChat
   ) {

@@ -140,15 +140,26 @@ task that still has a worker.
 ## Bridge commands
 
 `projects.list` answers with a `projects.snapshot`. `project.create`,
-`project.read`, `project.rename`, `project.archive` and `project.delete` answer
-with `project.result`; `project.files.list` with `project.files.result`; and
-`project.file.read` and `project.file.write` with `project.file.result`. Every
+`project.read`, `project.rename`, `project.lead.set`, `project.archive` and
+`project.delete` answer
+with `project.result`; `project.files.list` with `project.files.result`;
+`project.plan.read` with `project.plan.result`, PLAN.md parsed or null before
+the first plan; and `project.file.read` and `project.file.write` with
+`project.file.result`. `project.message` queues the user's message for the
+lead's next wake. `project.answer` answers a "Waiting on you" item: Continue or
+Stop at the wake cap; Approve or Deny at a gate, which goes straight to the
+worker that asked; for a question or a failure, the answer goes to the lead in
+the user's words, and a question leaves the list. A gate that holds a worker's
+own permission prompt carries that prompt's `requestId`, so the app shows the
+prompt once, as the gate. Both answer with
+`project.result`. Every
 command but the list carries a `requestId`: the same request sent again gets its
 first reply rather than running twice, and a reused id with other arguments is
 refused. Each change to a record publishes a new `projects.snapshot`.
 
 Creating a Project needs a name, a goal and an absolute path to a folder that
-exists. Deleting one removes its record and folder; chats are never deleted.
+exists. Changing the lead's harness or model starts the lead in a new chat on
+its next wake; the earlier chat is kept. Deleting one removes its record and folder; chats are never deleted.
 
 ## The Projects beta
 

@@ -67,7 +67,6 @@ function loadProjectRuntime(): Promise<{ projects: ProjectService; runtime: Proj
     const projects = await ProjectService.open(join(droidexUserDataDir(), 'projects'), (views) => {
       server.broadcast({ type: 'projects.snapshot', projects: views });
     });
-    // The Project view that shows these is step 5's.
     const runtime = new ProjectRuntime(
       projects,
       manager,
@@ -219,6 +218,11 @@ manager = new SessionManager(
       mayContinue: async (appSessionId) =>
         (await loadProjectRuntime().catch(() => undefined))?.runtime.mayContinue(appSessionId) ??
         false,
+      heardUser: (appSessionId, text) => {
+        whenProjectsOpen((runtime) => {
+          runtime.heardUser(appSessionId, text);
+        });
+      },
     },
     onScheduledCapacityChanged: () => {
       whenProjectsOpen((runtime) => {
@@ -274,7 +278,7 @@ void loadProjectRuntime().catch((error: unknown) => {
 });
 void usageSessions.queue(manager.appSessionIds());
 
-const handleProjectCommand = createProjectCommandHandler(loadProjects, (event) => {
+const handleProjectCommand = createProjectCommandHandler(loadProjectRuntime, (event) => {
   server.broadcast(event);
 });
 

@@ -5,6 +5,7 @@ import {
   Columns,
   GitPullRequest,
   Plus,
+  Project,
   Sketch,
   Spinner,
   SquarePen,
@@ -20,6 +21,7 @@ import { Button } from '../../components/ui/Button';
 import { Tooltip } from '../../components/ui/Tooltip';
 import { ModelIcon } from '../../components/ModelIcon';
 import { PROVIDER_MARKS } from '../providers/providerIdentity';
+import { ProjectName } from '../projects/ProjectName';
 import type { ProviderKind, SessionSummary } from '@droidex/protocol';
 import {
   activeProduct,
@@ -42,6 +44,8 @@ interface TabItem {
   design: boolean;
   // The canvas a design tab is named after, once it is known.
   canvasId: string | null;
+  // The Project a Project tab is named after.
+  projectId: string | null;
   // A split tab names every tile in its tooltip and shows its tile count.
   title: string;
   tileCount: number;
@@ -84,7 +88,15 @@ const VIEW_LABELS = {
 } as const;
 
 function pageItem(state: AppState, id: string, page: FocusedPage): TabItem {
-  const item = { id, provider: null, live: false, design: false, canvasId: null, tileCount: 1 };
+  const item = {
+    id,
+    provider: null,
+    live: false,
+    design: false,
+    canvasId: null,
+    projectId: null,
+    tileCount: 1,
+  };
   if (page.kind === 'new-chat') {
     const canvas = page.draft?.canvas;
     const label = canvas ? 'New design' : 'New chat';
@@ -95,6 +107,15 @@ function pageItem(state: AppState, id: string, page: FocusedPage): TabItem {
       title: label,
       design: canvas !== undefined,
       canvasId: canvas?.canvasId ?? null,
+    };
+  }
+  if (page.kind === 'project') {
+    return {
+      ...item,
+      kind: 'project',
+      label: 'Project',
+      title: 'Project',
+      projectId: page.projectId,
     };
   }
   if (page.kind !== 'chat') {
@@ -152,6 +173,7 @@ function equalTabItems(previous: TabItem[], next: TabItem[]): boolean {
         item.live === other.live &&
         item.design === other.design &&
         item.canvasId === other.canvasId &&
+        item.projectId === other.projectId &&
         item.title === other.title &&
         item.tileCount === other.tileCount
       );
@@ -177,6 +199,8 @@ function TabGlyph({ item }: { item: TabItem }) {
       return <GitPullRequest className="size-icon-sm" />;
     case 'automations':
       return <Automation className="size-icon-sm" />;
+    case 'project':
+      return <Project className="size-icon-sm" />;
   }
 }
 
@@ -325,7 +349,9 @@ const TabList = memo(function TabList() {
                     <TabGlyph item={item} />
                   </span>
                   <span className={`truncate ${active ? 'text-body-strong' : 'text-body'}`}>
-                    {item.canvasId === null ? (
+                    {item.projectId !== null ? (
+                      <ProjectName projectId={item.projectId} />
+                    ) : item.canvasId === null ? (
                       item.label
                     ) : (
                       <Suspense fallback={item.label}>

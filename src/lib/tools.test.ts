@@ -250,3 +250,140 @@ test('the sidebar chat tools say what they did to which chat, under any harness 
     "Didn't start a chat Listing",
   );
 });
+
+test('a Project tool says what it did to the Project, under any harness prefix', () => {
+  const tool = (name: string, args: Record<string, unknown>, output?: string, failed = false) => {
+    const label = describeToolCall(name, args, { output, failed });
+    return `${label.verb} ${label.object}`.trim();
+  };
+  for (const name of [
+    'droidex-project___update_plan',
+    'mcp__droidex-project__update_plan',
+    'droidex-project-cc00cc00cc00_update_plan',
+  ]) {
+    assert.equal(tool(name, { tasks: [] }), 'Updated the plan');
+    assert.equal(toolMeta(name, {}).cat, 'other');
+  }
+  const project = (name: string) => `mcp__droidex-project__${name}`;
+  const running = (name: string, args: Record<string, unknown>) => {
+    const label = describeToolCall(project(name), args);
+    return `${label.liveVerb} ${label.object}`.trim();
+  };
+
+  // The lead's tools.
+  assert.equal(
+    tool(project('start_agent'), { task: 'T1' }, '{"task":"T1","state":"working"}'),
+    'Started a worker on T1',
+  );
+  assert.equal(
+    tool(project('start_agent'), { task: 'T4' }, '{"task":"T4","state":"queued"}'),
+    'Queued a worker for T4',
+  );
+  assert.equal(
+    tool(project('start_agent'), { task: 'T1' }, 'T1 is not in PLAN.md.', true),
+    "Didn't start a worker on T1",
+  );
+  assert.equal(tool(project('route'), { task: 'T2' }), 'Ranked harnesses for T2');
+  assert.equal(running('route', { task: 'T2' }), 'Ranking harnesses for T2');
+  assert.equal(tool(project('check_limits'), {}), 'Checked usage limits');
+  assert.equal(
+    tool(project('check_limits'), {}, 'Usage is unavailable.', true),
+    "Didn't check usage limits",
+  );
+  assert.equal(
+    tool(project('message_agent'), { task: 'T2', sender: 'user', text: 'Go' }),
+    'Forwarded your message to T2',
+  );
+  assert.equal(
+    tool(project('message_agent'), { task: 'T2', sender: 'lead', text: 'Go' }),
+    'Messaged the T2 worker',
+  );
+  assert.equal(
+    tool(project('answer_agent'), { task: 'T1', request_id: 'r', decision: 'allow' }),
+    "Answered T1's permission request",
+  );
+  assert.equal(
+    tool(project('answer_agent'), { task: 'T1', request_id: 'r', option: 'A' }, 'Gone.', true),
+    "Didn't answer T1's question",
+  );
+  assert.equal(
+    tool(project('interrupt_agent'), { task: 'T3', mode: 'turn', reason: 'x' }),
+    'Interrupted the T3 worker',
+  );
+  assert.equal(
+    tool(project('interrupt_agent'), { task: 'T3', mode: 'end', reason: 'x' }),
+    'Ended the T3 worker',
+  );
+  assert.equal(tool(project('list_agents'), {}), 'Checked on the workers');
+  assert.equal(tool(project('read_handoff'), { task: 'T1' }), "Read T1's handoff");
+  assert.equal(
+    tool(project('remember'), { section: 'rules', text: 'x' }),
+    'Updated project memory',
+  );
+  assert.equal(running('pr_status', { task: 'T1' }), "Checking T1's PR");
+  assert.equal(
+    tool(project('pr_status'), { task: 'T1' }, '{"task":"T1","number":42}'),
+    'Checked PR #42',
+  );
+  const at = '2026-12-13T15:40:00.000Z';
+  assert.equal(
+    tool(project('set_wake'), { kind: 'time', in_minutes: 30, note: 'x' }, JSON.stringify({ at })),
+    `Set a wake for ${new Date(at).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}`,
+  );
+  assert.equal(
+    tool(
+      project('set_wake'),
+      { kind: 'pull-request', task: 'T1', note: 'x' },
+      JSON.stringify({ url: 'https://github.com/o/r/pull/7' }),
+    ),
+    'Set a wake on PR #7',
+  );
+  assert.equal(
+    tool(project('set_wake'), { kind: 'limit-reset', harness: 'claude', note: 'x' }),
+    "Set a wake at Claude Code's reset",
+  );
+  assert.equal(
+    tool(project('ask_user'), { question: 'Ship?', options: ['Yes', 'No'], task: 'T2' }),
+    'Asked you about T2',
+  );
+  assert.equal(
+    tool(project('ask_user'), { question: 'Ship?', options: ['Yes', 'No'] }),
+    'Asked you a question',
+  );
+  assert.equal(tool(project('notify_user'), { kind: 'result', text: 'x' }), 'Posted a result');
+  assert.equal(
+    tool(project('notify_user'), { kind: 'blocker', text: 'x', task: 'T2' }),
+    'Flagged a blocker on T2',
+  );
+  assert.equal(tool(project('notify_user'), { kind: 'summary', text: 'x' }), 'Posted the summary');
+
+  // A worker's tools.
+  assert.equal(
+    tool(project('report'), { status: 'working' }, '{"handoff_path":"tasks/T1/HANDOFF.md"}'),
+    "Updated T1's handoff",
+  );
+  assert.equal(
+    tool(project('report'), { status: 'done', message: 'T1 done: shipped' }),
+    'Reported T1 done',
+  );
+  assert.equal(
+    tool(project('report'), { status: 'done', message: 'T1 done' }, 'Bad handoff.', true),
+    "Didn't report T1 done",
+  );
+  assert.equal(
+    tool(project('ask'), { kind: 'choice', question: 'A or B?', options: [] }),
+    'Asked the lead a question',
+  );
+  assert.equal(tool(project('ask_user'), {}, 'x', true), "Didn't ask you a question");
+  assert.equal(tool(project('read_team'), { file: 'team' }), 'Read TEAM.md');
+  assert.equal(tool(project('read_team'), { file: 'all' }), 'Read the team files');
+  // A lead's arguments are model output: odd ones name the team files, never throw.
+  for (const file of ['__proto__', 'toString', { toString: 1 }, 7])
+    assert.equal(tool(project('read_team'), { file }), 'Read the team files');
+  assert.equal(
+    tool(project('write_note'), { title: 'Why the cache lives in the sidecar', text: 'x' }),
+    'Added a note: Why the cache lives in\u2026',
+  );
+  // Another server's tool with the same name keeps its own label.
+  assert.notEqual(tool('mcp__other__update_plan', {}), 'Updated the plan');
+});

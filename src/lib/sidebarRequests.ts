@@ -32,6 +32,7 @@ type SidebarState = Pick<
   | 'pendingSecrets'
   | 'activeAppSessionId'
   | 'mainView'
+  | 'projectFeeds'
   | 'sessionLastSeen'
   | 'tabStrip'
 >;

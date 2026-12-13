@@ -1597,6 +1597,7 @@ export class SessionManager {
           cmd.mentions,
           cmd.steerId,
           cmd.canvasContext,
+          (appSessionId) => this.projectTools?.heardUser(appSessionId, cmd.text),
         );
         return;
       case 'session.repairApp':

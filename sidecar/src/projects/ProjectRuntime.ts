@@ -1,9 +1,11 @@
+import { randomUUID } from 'node:crypto';
 import { readFileSync, realpathSync, statSync } from 'node:fs';
 import { lstat } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import type {
   DroidProfile,
+  ProjectLead,
   ProviderKind,
   ProviderStatus,
   ServerEvent,
@@ -103,13 +105,6 @@ interface Wake {
   posted: number;
 }
 
-interface Update {
-  kind: 'result' | 'blocker' | 'summary';
-  text: string;
-  taskId?: string;
-  at: number;
-}
-
 /**
  * Runs every Project's chats: it starts and wakes the lead, gives each Project
  * chat its tools, and starts and steers workers for the lead.
@@ -124,10 +119,10 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
   private unsubscribeProjects?: () => void;
   private closed = false;
   private readonly wakes = new Map<string, Wake>();
-  /** Shown in the Project view in step 5; kept for this run only until then. */
-  private readonly updates = new Map<string, Update[]>();
   private readonly questions = new Map<string, Map<string, SessionQuestion>>();
   private readonly answered = new Map<string, { by: 'user' | 'lead'; at: number }>();
+  /** Each Project's lead chat as last seen, so a replaced one can be stopped. */
+  private readonly leads = new Map<string, string | undefined>();
 
   constructor(
     private readonly projects: ProjectService,
@@ -153,8 +148,10 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
     for (const { id } of this.projects.list()) {
       for (const task of this.projects.find(id)?.tasks ?? []) await this.pauseStaleWorker(id, task);
       await this.findWorkspaces(id);
+      this.leads.set(id, this.projects.find(id)?.lead.appSessionId);
     }
     this.unsubscribeProjects = this.projects.onChange((projectId) => {
+      this.stopReplacedLead(projectId);
       this.releaseUnusedPorts(projectId);
       this.promoteQueuedWorkers(projectId);
     });
@@ -170,6 +167,30 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
     this.unsubscribeProjects?.();
     this.queue.close();
     for (const key of this.portRanges.keys()) this.releaseUnusedRange(key, false);
+  }
+
+  /**
+   * A replaced lead's tools stop working, so its turn ends too, and with it
+   * any request it waits on that the Project view no longer shows.
+   */
+  private stopReplacedLead(projectId: string): void {
+    const previous = this.leads.get(projectId);
+    const record = this.projects.find(projectId);
+    if (!record) {
+      this.leads.delete(projectId);
+      return;
+    }
+    const current = record.lead.appSessionId;
+    this.leads.set(projectId, current);
+    if (previous === undefined || previous === current) return;
+    this.manager
+      .handle({ type: 'session.interrupt', appSessionId: previous })
+      .catch((error: unknown) => {
+        this.failed(
+          projectId,
+          `The previous lead could not be stopped: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      });
   }
 
   private releaseUnusedRange(key: string, assigned: boolean): void {
@@ -198,10 +219,8 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
       case 'session.updated': {
         const { appSessionId, streaming } = event.session;
         if (streaming) return;
-        const project = this.projects
-          .list()
-          .find(({ id }) => this.projects.find(id)?.lead.appSessionId === appSessionId);
-        if (project) this.queue.kick(project.id);
+        const projectId = this.ledBy(appSessionId);
+        if (projectId) this.queue.kick(projectId);
         return;
       }
       case 'question.requested': {
@@ -616,6 +635,23 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
     };
   }
 
+  /** What the user types to the lead are their words too, as a wake's messages are. */
+  heardUser(appSessionId: string, text: string): void {
+    const projectId = this.ledBy(appSessionId);
+    if (!projectId || this.projects.find(projectId)?.archivedAt !== undefined) return;
+    const wake = this.wakes.get(projectId) ?? { messages: [], posted: 0 };
+    this.wakes.set(projectId, {
+      ...wake,
+      messages: [...wake.messages, { id: randomUUID(), text }],
+    });
+  }
+
+  private ledBy(appSessionId: string): string | undefined {
+    return this.projects
+      .list()
+      .find(({ id }) => this.projects.find(id)?.lead.appSessionId === appSessionId)?.id;
+  }
+
   /** A worker whose start was never settled waits for the user, not for its turn to resume. */
   mayContinue(appSessionId: string): Promise<boolean> {
     const unsettled = this.projects
@@ -632,12 +668,14 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
   ): Promise<AutomationDeliveryReceipt> {
     const record = this.projects.leadRecord(projectId);
     const messages = record.inbox.filter((wake) => wake.kind === 'message');
-    const previous = record.lead.appSessionId;
-    const receipt = await this.wakeLead(projectId, previous, prompt, isCurrent);
-    // A lead that may have taken the wake may quote its messages.
+    const receipt = await this.wakeLead(projectId, record.lead, prompt, isCurrent);
+    // A lead that may have taken the wake may quote its messages. A wake of
+    // reports alone keeps the user's last words, typed in its chat or queued.
     if (receipt.status === 'accepted' || receipt.status === 'unknown')
       this.wakes.set(projectId, {
-        messages: messages.map(({ id, text: words }) => ({ id, text: words })),
+        messages: messages.length
+          ? messages.map(({ id, text: words }) => ({ id, text: words }))
+          : (this.wakes.get(projectId)?.messages ?? []),
         posted: 0,
       });
     return receipt;
@@ -646,28 +684,33 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
   /** Opens the lead with the wake as its first prompt when it has no chat yet. */
   private async wakeLead(
     projectId: string,
-    previous: string | undefined,
+    lead: ProjectLead,
     text: string,
     isCurrent: () => boolean,
   ): Promise<AutomationDeliveryReceipt> {
-    if (previous && this.sessions.get(previous))
-      return this.sessions.deliver(previous, text, isCurrent, true);
+    // The wake belongs to the lead chosen now: a lead replaced meanwhile must not take it.
+    let owner = lead.appSessionId;
+    const ownsWake = () =>
+      isCurrent() && this.projects.find(projectId)?.lead.appSessionId === owner;
+    if (owner && this.sessions.get(owner))
+      return this.sessions.deliver(owner, text, ownsWake, true);
     const record = this.projects.leadRecord(projectId);
     const opened = await this.sessions.open(
       {
         title: record.name,
-        provider: record.lead.provider,
-        ...(record.lead.modelId ? { modelId: record.lead.modelId } : {}),
+        provider: lead.provider,
+        ...(lead.modelId ? { modelId: lead.modelId } : {}),
         autonomy: 'high',
         cwd: record.cwd,
         project: { projectId, role: 'lead' },
       },
       async (session) => {
-        if (!isCurrent()) throw new Error('This wake was withdrawn before the lead started.');
-        await this.projects.bindLead(projectId, session.appSessionId, previous);
+        if (!ownsWake()) throw new Error('This wake was withdrawn before the lead started.');
+        await this.projects.bindLead(projectId, session.appSessionId, lead);
+        owner = session.appSessionId;
         return text;
       },
-      isCurrent,
+      ownsWake,
     );
     if (opened === null) return { status: 'busy', retryOn: 'capacity' };
     return opened?.receipt ?? { status: 'cancelled' };
@@ -700,17 +743,12 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
       answerWorker: (appSessionId, requestId, answer) =>
         this.answerWorker(session.id, appSessionId, requestId, answer, isCurrent),
       interruptWorker: (appSessionId, mode) => this.interruptWorker(appSessionId, mode, isCurrent),
-      // The waiting item is already saved on the record; the Project view shows it in step 5.
-      showQuestion: () => undefined,
       updatesThisWake: () => this.wakes.get(projectId)?.posted ?? 0,
-      postUpdate: (kind, text, taskId) => {
-        const at = Date.now();
+      // The lead's chat shows the update as the tool call that posted it.
+      postUpdate: () => {
         const wake = this.wakes.get(projectId);
         if (wake) wake.posted += 1;
-        const posted = this.updates.get(projectId) ?? [];
-        posted.push({ kind, text, at, ...(taskId ? { taskId } : {}) });
-        this.updates.set(projectId, posted);
-        return at;
+        return Date.now();
       },
     };
   }
@@ -928,12 +966,14 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
     appSessionId: string,
     message: string,
     isCurrent: () => boolean,
-  ): Promise<'now' | 'next-turn'> {
+  ): Promise<'now' | 'next-turn' | 'unknown'> {
     const worker = this.sessions.get(appSessionId);
     if (worker?.streaming && (await this.sessions.steer(appSessionId, message, isCurrent, false)))
       return 'now';
     const receipt = await this.sessions.deliver(appSessionId, message, isCurrent);
     if (receipt.status === 'accepted') return 'next-turn';
+    // It may have landed, so it counts as sent: sending it again could repeat it.
+    if (receipt.status === 'unknown') return 'unknown';
     throw new Error(
       'error' in receipt
         ? receipt.error

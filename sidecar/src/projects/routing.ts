@@ -1,8 +1,8 @@
-import type { DroidProfile, ProviderKind, ProviderReadiness } from '@droidex/protocol';
+import type { DroidProfile, ProjectPlan, ProviderKind, ProviderReadiness } from '@droidex/protocol';
 import type { HarnessLimits } from '../providers/harnessLimits.js';
 import { harnessNames } from '../providers/providerKind.js';
 import { latestModelPrice } from '../usage/UsagePricing.js';
-import type { Plan, Team } from './formats.js';
+import type { Team } from './formats.js';
 
 type Limit = Awaited<ReturnType<HarnessLimits['read']>>['harnesses'][number];
 type Cost = 'free' | 'low' | 'medium' | 'high' | 'unknown';
@@ -14,7 +14,7 @@ interface ModelChoice {
 
 interface RouteInput {
   taskId: string;
-  plan: Plan;
+  plan: ProjectPlan;
   team: Pick<Team, 'routing'>;
   limits: readonly Limit[];
   availability: Record<
@@ -56,7 +56,7 @@ function words(text: string) {
   return text.toLowerCase().match(/[\p{L}\p{M}\p{N}][\p{L}\p{M}\p{N}+#]*/gu) ?? [];
 }
 
-function preferences(task: Plan['tasks'][number], routing: Team['routing']) {
+function preferences(task: ProjectPlan['tasks'][number], routing: Team['routing']) {
   const title = new Set(words(task.title));
   return routing.flatMap(({ kind, harnesses }) => {
     const terms = words(kind);

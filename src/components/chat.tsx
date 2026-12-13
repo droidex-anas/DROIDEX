@@ -1,6 +1,8 @@
 import { lazy, memo, Suspense } from 'react';
 import { hasAppBlock } from './appBlockRuntime';
 import { isAutomationProposalCall } from '../features/automations/toolNames';
+import { ProjectUpdate } from '../features/projects/ProjectUpdate';
+import { isProjectUpdateCall } from '../lib/tools';
 import type { FileChange } from '../lib/diff';
 import type { OpenReviewFileHandler } from '../lib/reviewFocus';
 import { copyTextForMessage } from '../features/transcript-reach/transcriptMessageCopy';
@@ -101,7 +103,8 @@ function ToolGroupWithCards({
   density: ToolActivityDensity;
   onOpenReviewFile?: OpenReviewFileHandler;
 }) {
-  const { proposals, remaining } = splitAutomationProposals(events);
+  const { proposals, remaining: unproposed } = splitAutomationProposals(events);
+  const { pairs: updates, remaining } = splitCalls(unproposed, isProjectUpdateCall);
   const group = (groupEvents: TranscriptEvent[]) => (
     <ToolGroupItem
       events={groupEvents}
@@ -111,7 +114,7 @@ function ToolGroupWithCards({
       onOpenReviewFile={onOpenReviewFile}
     />
   );
-  if (proposals.length === 0) return group(events);
+  if (proposals.length === 0 && updates.length === 0) return group(events);
   return (
     <div className="space-y-2.5">
       {proposals.map(({ call, result }) => (
@@ -130,6 +133,10 @@ function ToolGroupWithCards({
         </Suspense>
       ))}
       {remaining.length > 0 ? group(remaining) : null}
+      {/* A lead acts, then tells the user what came of it. */}
+      {updates.map(({ call, result }) => (
+        <ProjectUpdate key={call.id} call={call} result={result} />
+      ))}
     </div>
   );
 }
@@ -175,6 +182,8 @@ export interface FeedItemViewProps {
   density?: ToolActivityDensity;
   // Whether folded diff runs render expanded by default.
   inlineDiffs?: boolean;
+  // A Project's lead or worker chat, where the lead's words to a worker read as notices.
+  inProject?: boolean;
 }
 
 function densityOf(props: FeedItemViewProps): ToolActivityDensity {
@@ -365,6 +374,7 @@ export function feedItemPropsEqual(prev: FeedItemViewProps, next: FeedItemViewPr
     prev.forking === next.forking &&
     densityOf(prev) === densityOf(next) &&
     inlineDiffsOf(prev) === inlineDiffsOf(next) &&
+    prev.inProject === next.inProject &&
     prev.onOpenDiff === next.onOpenDiff &&
     prev.onOpenReviewFile === next.onOpenReviewFile &&
     prev.onOpenChildSession === next.onOpenChildSession &&
@@ -395,13 +405,14 @@ export const FeedItemView = memo(function FeedItemView({
   forking,
   density = DEFAULT_TOOL_ACTIVITY.density,
   inlineDiffs = DEFAULT_TOOL_ACTIVITY.inlineDiffs,
+  inProject,
 }: FeedItemViewProps) {
   switch (item.type) {
     case 'message': {
       if (item.event.author === 'user') {
         // A started chat's brief and a message from another chat are DROIDEX
         // speaking, not the user.
-        const notices = chatNotices(item.event.text);
+        const notices = chatNotices(item.event.text, inProject);
         if (notices) return <ChatNotices notices={notices} />;
         return (
           <UserBubble

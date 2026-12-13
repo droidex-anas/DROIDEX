@@ -2,13 +2,14 @@ import {
   DROID_PROFILES,
   PROVIDER_KINDS,
   type DroidProfile,
+  type ProjectPlan,
   type ProviderKind,
 } from '@droidex/protocol';
 import { z } from 'zod';
 
 import { droidProfileLabel, enabledDroidProfiles } from '../droidProfiles.js';
 import type { HarnessLimits } from '../providers/harnessLimits.js';
-import { parsePlan, parseTeamRouting, type Brief, type Plan } from './formats.js';
+import { parsePlan, parseTeamRouting, type Brief } from './formats.js';
 import type { ApprovalGate } from './gateApproval.js';
 import type { PullRequestPort } from './pullRequests.js';
 import { routeTask } from './routing.js';
@@ -23,13 +24,7 @@ import {
 import type { LEAD_TOOL_NAMES } from './projectMcpPolicy.js';
 import { bounded, text } from './projectInputs.js';
 import { cut, errorMessage, localTime, minutesAgo, projectTool, tooSoon } from './projectTools.js';
-import type {
-  ProjectRecord,
-  ProjectTask,
-  ProjectWaiting,
-  QueuedWorkerLaunch,
-  WakeRequest,
-} from './types.js';
+import type { ProjectRecord, ProjectTask, QueuedWorkerLaunch, WakeRequest } from './types.js';
 
 type Pending = { requestId: string; summary: string } & (
   | { kind: 'permission'; gate: ApprovalGate }
@@ -91,14 +86,13 @@ export interface LeadToolPort {
     input: QueuedWorkerLaunch & { taskId: string; queue: boolean },
     bind: (assignment: Assignment) => Promise<string>,
   ) => Promise<Assignment | null | undefined | 'unknown'>;
-  messageWorker(appSessionId: string, message: string): Promise<'now' | 'next-turn'>;
+  messageWorker(appSessionId: string, message: string): Promise<'now' | 'next-turn' | 'unknown'>;
   answeredRequest(
     appSessionId: string,
     requestId: string,
   ): { by: 'user' | 'lead'; at: number } | undefined;
   answerWorker(appSessionId: string, requestId: string, answer: Answer): Promise<void>;
   interruptWorker(appSessionId: string, mode: 'turn' | 'end', reason: string): Promise<void>;
-  showQuestion(item: ProjectWaiting): void;
   updatesThisWake(): number;
   postUpdate(kind: 'result' | 'blocker' | 'summary', text: string, taskId?: string): number;
 }
@@ -256,7 +250,11 @@ export function leadTools(
       );
   }
 
-  function checkReview(record: RecordSnapshot, plan: Plan, spec: Plan['tasks'][number]) {
+  function checkReview(
+    record: RecordSnapshot,
+    plan: ProjectPlan,
+    spec: ProjectPlan['tasks'][number],
+  ) {
     for (const other of plan.tasks) {
       if (other.id !== spec.reviews && other.reviews !== spec.id) continue;
       const previous = record.tasks.find((t) => t.id === other.id);
@@ -666,14 +664,7 @@ export function leadTools(
           throw new Error(
             'Do not ask for a secret in Project chat. Ask the user to configure it outside the chat.',
           );
-        const { item, waitingId } = await projects.askQuestion(
-          projectId,
-          question,
-          options,
-          id,
-          current,
-        );
-        if (item && port.isCurrent()) port.showQuestion(item);
+        const { waitingId } = await projects.askQuestion(projectId, question, options, id, current);
         return { waiting_id: waitingId };
       },
     ),

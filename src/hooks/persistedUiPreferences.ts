@@ -136,7 +136,7 @@ const SESSION_LAST_SEEN_STORAGE_KEY = 'droid-session-last-seen-v1';
 const SHORTCUTS_STORAGE_KEY = 'droid-shortcuts-v1';
 const UI_STATE_STORAGE_KEY = 'droid-ui-state-v2';
 
-export type MainView = 'session' | 'pull-requests' | 'automations';
+export type MainView = 'session' | 'pull-requests' | 'automations' | 'project';
 
 // The product the sidebar is showing: chats, or canvases and the Design home.
 interface PersistedUiState {
@@ -149,6 +149,8 @@ interface PersistedUiState {
   missionControlMode: boolean;
   browsers: Record<string, BrowserState>;
   mainView?: MainView;
+  // The Project the 'project' view shows.
+  activeProjectId?: string | null;
   prWorkspaceCwd?: string | null;
   prWorkspaceNumber?: number | null;
   prBacklogIds?: string[];
@@ -338,9 +340,13 @@ export function loadPersistedUiState(): Partial<PersistedUiState> {
       mainView:
         parsed.mainView === 'session' ||
         parsed.mainView === 'pull-requests' ||
-        parsed.mainView === 'automations'
+        parsed.mainView === 'automations' ||
+        (parsed.mainView === 'project' && typeof parsed.activeProjectId === 'string')
           ? parsed.mainView
           : undefined,
+      ...(typeof parsed.activeProjectId === 'string'
+        ? { activeProjectId: parsed.activeProjectId }
+        : {}),
     };
   } catch {
     return {};
@@ -357,6 +363,7 @@ export interface PersistedUiStateSource {
   missionControlMode: boolean;
   browsers: Record<string, BrowserState>;
   mainView: MainView;
+  activeProjectId: string | null;
   prWorkspaceCwd: string | null;
   prWorkspaceNumber: number | null;
   prBacklogIds: string[];
@@ -374,6 +381,7 @@ export function savePersistedUiState(state: PersistedUiStateSource): void {
     missionControlMode: state.missionControlMode,
     browsers: state.browsers,
     mainView: state.mainView,
+    activeProjectId: state.activeProjectId,
     prWorkspaceCwd: state.prWorkspaceCwd,
     prWorkspaceNumber: state.prWorkspaceNumber,
     prBacklogIds: state.prBacklogIds,

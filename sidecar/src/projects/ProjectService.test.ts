@@ -8,7 +8,7 @@ import test, { type TestContext } from 'node:test';
 import type { ProjectEvent, ProjectView, ServerEvent } from '@droidex/protocol';
 
 import { createProjectCommandHandler } from './bridge.js';
-import { ProjectService } from './ProjectService.js';
+import { ProjectService, WAKE_CAP } from './ProjectService.js';
 import { ProjectStore } from './projectStore.js';
 
 /** The bridge over a ProjectService in a temporary profile, as the window reaches it. */
@@ -19,8 +19,10 @@ async function projects(t: TestContext) {
   const snapshots: ProjectView[][] = [];
   const open = () => ProjectService.open(join(root, 'projects'), (list) => snapshots.push(list));
   let service = open();
+  // These Projects have no workers, so nothing here opens a gate.
+  const runtime = { answerGate: () => Promise.reject(new Error('No gates in these tests.')) };
   const handle = createProjectCommandHandler(
-    () => service,
+    () => service.then((projects) => ({ projects, runtime })),
     (event) => events.push(event),
   );
   let next = 0;
@@ -55,7 +57,18 @@ async function projects(t: TestContext) {
   const restart = () => {
     service = open();
   };
-  return { root, handle, events, snapshots, send, ok, create, read, restart };
+  return {
+    root,
+    handle,
+    events,
+    snapshots,
+    send,
+    ok,
+    create,
+    read,
+    restart,
+    service: () => service,
+  };
 }
 
 const PLAN = [
@@ -95,6 +108,121 @@ test('a new Project gets a folder with TEAM.md and LEAD.md and is published', as
   assert.match((await p.read(project.id, 'LEAD.md')).content, /^# LEAD: Release\nstatus: planning/);
 });
 
+test('the window reads the plan, messages the lead and answers what waits on the user', async (t) => {
+  const p = await projects(t);
+  const project = await p.create();
+  const none = await p.ok({ type: 'project.plan.read', projectId: project.id });
+  assert.ok(none.type === 'project.plan.result');
+  assert.equal(none.plan, null);
+  await p.ok({ type: 'project.file.write', projectId: project.id, path: 'PLAN.md', content: PLAN });
+  const read = await p.ok({ type: 'project.plan.read', projectId: project.id });
+  assert.ok(read.type === 'project.plan.result');
+  assert.deepEqual(
+    read.plan?.tasks.map((task) => [task.id, task.title, task.harness, task.reviews]),
+    [
+      ['T1', 'Draft', 'claude', undefined],
+      ['T2', 'Review', 'codex', 'T1'],
+    ],
+  );
+
+  const service = await p.service();
+  const { waitingId } = await service.askQuestion(
+    project.id,
+    'Ship today?',
+    ['Yes', 'No'],
+    'T1',
+    () => undefined,
+  );
+  assert.deepEqual(
+    p.snapshots.at(-1)?.[0]?.waiting.map((item) => [item.text, item.options]),
+    [['Ship today?', ['Yes', 'No']]],
+  );
+  await p.ok({ type: 'project.answer', projectId: project.id, waitingId, answer: 'Yes' });
+  assert.deepEqual(p.snapshots.at(-1)?.[0]?.waiting, []);
+  const again = await p.send({
+    type: 'project.answer',
+    projectId: project.id,
+    waitingId,
+    answer: 'No',
+  });
+  assert.ok(again.type === 'project.result' && !again.ok);
+  await p.ok({ type: 'project.message', projectId: project.id, text: 'Add a changelog too.' });
+  assert.deepEqual(
+    service.find(project.id)?.inbox.map((wake) => wake.text),
+    [
+      'Ship the release notes',
+      'You asked: Ship today?\nThe user answered: Yes',
+      'Add a changelog too.',
+    ],
+  );
+});
+
+test('an answer is never lost with its question, whichever save fails', async (t) => {
+  for (const savesBeforeFailure of [0, 1]) {
+    const p = await projects(t);
+    const { id } = await p.create();
+    await p.ok({ type: 'project.file.write', projectId: id, path: 'PLAN.md', content: PLAN });
+    const service = await p.service();
+    const { waitingId } = await service.askQuestion(id, 'Ship today?', ['Yes'], 'T1', () => {});
+    const save = ProjectStore.prototype.save;
+    let saves = 0;
+    const failure = t.mock.method(
+      ProjectStore.prototype,
+      'save',
+      function (this: ProjectStore, ...args: Parameters<typeof save>) {
+        if (saves++ === savesBeforeFailure) return Promise.reject(new Error('Disk full'));
+        return save.apply(this, args);
+      },
+    );
+    await p.send({ type: 'project.answer', projectId: id, waitingId, answer: 'Yes' });
+    failure.mock.restore();
+    p.restart();
+    const saved = (await p.service()).find(id);
+    const waiting = saved?.waiting.some((item) => item.id === waitingId);
+    const answered = saved?.inbox.some((wake) => wake.text.endsWith('The user answered: Yes'));
+    assert.equal(waiting, !answered);
+    if (waiting) {
+      assert.equal(saved?.tasks[0].state, 'waiting on you');
+      await p.ok({ type: 'project.answer', projectId: id, waitingId, answer: 'Yes' });
+      assert.deepEqual((await p.service()).find(id)?.waiting, []);
+    }
+  }
+});
+test('a Stop meant for an earlier wake cap cannot settle the next one', async (t) => {
+  const p = await projects(t);
+  const { id } = await p.create();
+  const service = await p.service();
+  const reachCap = async (label: string) => {
+    for (let i = 0; i < WAKE_CAP; i++) {
+      const wakes = await service.claimLeadWake(id);
+      await service.settleLeadWake(
+        id,
+        wakes.map((wake) => wake.id),
+      );
+      await service.queueWake(id, { kind: 'report', text: `${label} ${String(i)}` });
+    }
+    assert.deepEqual(await service.claimLeadWake(id), []);
+    const cap = service.find(id)?.waiting.find((item) => item.kind === 'wake-cap');
+    assert.ok(cap);
+    return cap.id;
+  };
+  const answer = (waitingId: string, words: string) =>
+    p.send({ type: 'project.answer', projectId: id, waitingId, answer: words });
+
+  const first = await reachCap('first');
+  await p.ok({ type: 'project.answer', projectId: id, waitingId: first, answer: 'Continue' });
+  const second = await reachCap('second');
+  const stale = await answer(first, 'Stop');
+  assert.ok('error' in stale && /no longer waiting/.test(stale.error));
+  assert.deepEqual(
+    service.find(id)?.waiting.map((item) => item.id),
+    [second],
+  );
+  assert.deepEqual(
+    service.find(id)?.inbox.map((wake) => wake.text),
+    [`second ${String(WAKE_CAP - 1)}`],
+  );
+});
 test('a Project needs a name, a goal and a folder that exists', async (t) => {
   const p = await projects(t);
   const base = {
@@ -247,7 +375,7 @@ test('reopening recovers a first or changed plan and keeps the worker through an
     { id: 'T3', state: 'planned' },
   ]);
   assert.match((await changed.readFile(id, 'LEAD.md')).content, /T3 Review, codex, planned/);
-  assert.equal((await changed.answerQuestion(id, waitingId))?.text, 'Ship?');
+  await changed.answer(id, waitingId, 'Yes');
   assert.equal(changed.read(id).tasks[0].state, 'working');
 });
 
@@ -292,6 +420,32 @@ test('rename retitles LEAD.md; archive sets and clears archivedAt', async (t) =>
   const restored = await p.ok({ type: 'project.archive', projectId: id, archived: false });
   assert.ok(restored.type === 'project.result' && restored.project);
   assert.equal('archivedAt' in restored.project, false);
+});
+
+test('a changed lead harness leads from a new chat, and a start opened for the old one does not bind', async (t) => {
+  const p = await projects(t);
+  const { id } = await p.create();
+  const service = await p.service();
+  await service.bindLead(id, 'lead-1', { provider: 'droid' });
+
+  const same = await p.ok({ type: 'project.lead.set', projectId: id, lead: { provider: 'droid' } });
+  assert.ok(same.type === 'project.result');
+  assert.equal(same.project?.lead.appSessionId, 'lead-1');
+
+  const changed = await p.ok({
+    type: 'project.lead.set',
+    projectId: id,
+    lead: { provider: 'claude', modelId: 'opus' },
+  });
+  assert.ok(changed.type === 'project.result');
+  assert.deepEqual(changed.project?.lead, { provider: 'claude', modelId: 'opus' });
+
+  await assert.rejects(
+    service.bindLead(id, 'stale', { provider: 'droid' }),
+    /lead changed while its chat was starting/,
+  );
+  await service.bindLead(id, 'lead-2', { provider: 'claude', modelId: 'opus' });
+  assert.equal(service.find(id)?.lead.appSessionId, 'lead-2');
 });
 
 test('delete removes the record and its folder, and later commands say it is gone', async (t) => {
