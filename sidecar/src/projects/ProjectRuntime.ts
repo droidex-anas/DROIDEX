@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { readFileSync, realpathSync, statSync } from 'node:fs';
 import { lstat } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
@@ -218,10 +219,8 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
       case 'session.updated': {
         const { appSessionId, streaming } = event.session;
         if (streaming) return;
-        const project = this.projects
-          .list()
-          .find(({ id }) => this.projects.find(id)?.lead.appSessionId === appSessionId);
-        if (project) this.queue.kick(project.id);
+        const projectId = this.ledBy(appSessionId);
+        if (projectId) this.queue.kick(projectId);
         return;
       }
       case 'question.requested': {
@@ -634,6 +633,23 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
         return attempt;
       },
     };
+  }
+
+  /** What the user types to the lead are their words too, as a wake's messages are. */
+  heardUser(appSessionId: string, text: string): void {
+    const projectId = this.ledBy(appSessionId);
+    if (!projectId || this.projects.find(projectId)?.archivedAt !== undefined) return;
+    const wake = this.wakes.get(projectId) ?? { messages: [], posted: 0 };
+    this.wakes.set(projectId, {
+      ...wake,
+      messages: [...wake.messages, { id: randomUUID(), text }],
+    });
+  }
+
+  private ledBy(appSessionId: string): string | undefined {
+    return this.projects
+      .list()
+      .find(({ id }) => this.projects.find(id)?.lead.appSessionId === appSessionId)?.id;
   }
 
   /** A worker whose start was never settled waits for the user, not for its turn to resume. */

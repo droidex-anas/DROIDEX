@@ -76,19 +76,27 @@ function WorkerRow({
 }) {
   const provider = session?.provider ?? harness;
   const opens = task.workerAppSessionId !== undefined;
+  // The status and the chevron's slot centre on the row's two lines, so every
+  // badge ends on one edge whether or not its row opens.
   const content = (
     <>
-      <span className="flex min-w-0 items-center gap-2">
-        <span className="shrink-0 text-body-strong tabular-nums text-muted">{task.id}</span>
-        <span className="min-w-0 flex-1 truncate text-body text-primary">{title ?? task.id}</span>
-        <TaskStateBadge state={task.state} />
+      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <span className="flex min-w-0 items-center gap-2">
+          <span className="shrink-0 text-body-strong tabular-nums text-muted">{task.id}</span>
+          <span className="min-w-0 truncate text-body text-primary">{title ?? task.id}</span>
+        </span>
+        <span className="flex min-w-0 items-center gap-3">
+          {provider && <WorkerHarness provider={provider} modelId={session?.modelId} />}
+          {task.pullRequestUrl && <PullRequestMark url={task.pullRequestUrl} />}
+        </span>
       </span>
-      <span className="flex min-w-0 items-center gap-3">
-        {provider && <WorkerHarness provider={provider} modelId={session?.modelId} />}
-        {task.pullRequestUrl && <PullRequestMark url={task.pullRequestUrl} />}
+      <TaskStateBadge state={task.state} />
+      <span aria-hidden="true" className="flex w-4 shrink-0 justify-center">
+        {opens && <ChevronRight className="size-icon-sm text-muted/60" />}
       </span>
     </>
   );
+  const row = 'flex w-full min-w-0 items-center gap-2 rounded-md px-3 py-2 text-left';
   return (
     <li>
       {opens ? (
@@ -98,17 +106,12 @@ function WorkerRow({
           onClick={() => {
             onOpen(task.id);
           }}
-          className="group flex w-full min-w-0 items-center gap-2 rounded-md px-3 py-2 text-left transition-colors duration-150 ease-out hover:bg-elevated"
+          className={`group ${row} transition-colors duration-150 ease-out hover:bg-elevated`}
         >
-          <span className="flex min-w-0 flex-1 flex-col gap-0.5">{content}</span>
-          <ChevronRight aria-hidden="true" className="size-icon-sm shrink-0 text-muted/60" />
+          {content}
         </button>
       ) : (
-        <div className="flex items-center gap-2 px-3 py-2">
-          <span className="flex min-w-0 flex-1 flex-col gap-0.5">{content}</span>
-          {/* Keeps the badge in line with the rows that open. */}
-          <span aria-hidden="true" className="size-icon-sm shrink-0" />
-        </div>
+        <div className={row}>{content}</div>
       )}
     </li>
   );

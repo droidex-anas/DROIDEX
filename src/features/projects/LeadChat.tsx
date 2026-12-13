@@ -3,11 +3,8 @@ import { Project } from '@droidex/icons';
 import type { ProjectView, SessionSummary } from '@droidex/protocol';
 import { useStoreSelector, type AppState } from '../../hooks/useStore';
 import { useFollowLatest } from '../../hooks/useFollowLatest';
-import { sessionIsLive } from '../../lib/sessions';
-import AskUserInline from '../../components/AskUserInline';
 import { CompactComposer } from '../../components/composer/CompactComposer';
-import PermissionInline from '../../components/PermissionInline';
-import PlanApprovalInline from '../../components/PlanApprovalInline';
+import PromptInput from '../../components/PromptInput';
 import { EmptyState } from '../../components/ui/EmptyState';
 import { messageProject } from './client';
 import { SessionFeed } from './SessionFeed';
@@ -16,7 +13,8 @@ import { WaitingStrip } from './WaitingStrip';
 const COLUMN = 'mx-auto w-full max-w-4xl px-10';
 
 /* The Project's main pane: the lead's chat, what waits on the user, and the
-   composer. The user's messages reach the lead on its next turn. */
+   composer. The user writes in the lead's chat as in any other; before the
+   lead has a chat, a message wakes it. */
 export function LeadChat({
   project,
   onOpenWorker,
@@ -54,56 +52,48 @@ export function LeadChat({
           />
         </div>
       )}
-      <div className={`${COLUMN} shrink-0 pb-5`}>
-        {leadId && (
-          <div className="empty:hidden">
-            <PlanApprovalInline appSessionId={leadId} />
-            <PermissionInline appSessionId={leadId} />
-            <AskUserInline appSessionId={leadId} className="mb-2.5" />
-          </div>
-        )}
+      <div className={`${COLUMN} shrink-0`}>
         <WaitingStrip project={project} onOpenWorker={onOpenWorker} />
-        <LeadComposer
-          projectId={project.id}
-          archived={archived}
-          leadBusy={lead !== undefined && sessionIsLive(lead)}
-          onSent={follow.pinToLatest}
-        />
       </div>
+      {archived ? (
+        lead && (
+          <p className={`${COLUMN} shrink-0 pb-5 text-center text-caption text-muted`}>
+            Unarchive the project to message the lead.
+          </p>
+        )
+      ) : lead ? (
+        // The composer pads its own 12px, so the column keeps the rest of the feed's inset.
+        <div className="mx-auto w-full max-w-4xl shrink-0 px-7 pb-2">
+          <PromptInput appSessionId={lead.appSessionId} compact placeholder="Message the lead" />
+        </div>
+      ) : (
+        <div className={`${COLUMN} shrink-0 pb-5`}>
+          <WakeComposer projectId={project.id} onSent={follow.pinToLatest} />
+        </div>
+      )}
     </section>
   );
 }
 
-function LeadComposer({
-  projectId,
-  archived,
-  leadBusy,
-  onSent,
-}: {
-  projectId: string;
-  archived: boolean;
-  leadBusy: boolean;
-  onSent: () => void;
-}) {
+/* Before the lead has a chat, the user's message goes to its inbox and wakes it. */
+function WakeComposer({ projectId, onSent }: { projectId: string; onSent: () => void }) {
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
-  const [note, setNote] = useState<{ text: string; failed: boolean } | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
   const send = async () => {
     const sent = text;
     const message = sent.trim();
     if (!message || sending) return;
     setSending(true);
-    setNote(null);
+    setError(null);
     try {
       await messageProject(projectId, message);
       // Words typed while the message was on its way have not been sent.
       setText((current) => (current === sent ? '' : current));
       onSent();
-      if (leadBusy)
-        setNote({ text: 'The lead reads this when its current turn ends.', failed: false });
-    } catch (error) {
-      setNote({ text: error instanceof Error ? error.message : String(error), failed: true });
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : String(failure));
     } finally {
       setSending(false);
     }
@@ -113,23 +103,17 @@ function LeadComposer({
     <>
       <CompactComposer
         value={text}
-        onChange={(value) => {
-          setText(value);
-          if (note && !note.failed) setNote(null);
-        }}
+        onChange={setText}
         onSend={() => void send()}
-        canSend={!archived && !sending && text.trim() !== ''}
-        placeholder={archived ? 'Unarchive the project to message the lead' : 'Message the lead'}
+        canSend={!sending && text.trim() !== ''}
+        placeholder="Message the lead"
         label="Message the lead"
         sendLabel="Send to the lead"
         maxHeight={240}
       />
-      {note && (
-        <p
-          role={note.failed ? 'alert' : 'status'}
-          className={`px-3.5 pt-1.5 text-caption ${note.failed ? 'text-danger' : 'text-muted'}`}
-        >
-          {note.text}
+      {error && (
+        <p role="alert" className="px-3.5 pt-1.5 text-caption text-danger">
+          {error}
         </p>
       )}
     </>

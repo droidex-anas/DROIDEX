@@ -3,17 +3,14 @@ import { ArrowLeft, CircleCheck } from '@droidex/icons';
 import type { ProjectPlanTask, ProjectTaskView, SessionSummary } from '@droidex/protocol';
 import { useStoreSelector, type AppState } from '../../hooks/useStore';
 import { useFollowLatest } from '../../hooks/useFollowLatest';
-import AskUserInline from '../../components/AskUserInline';
-import PermissionInline from '../../components/PermissionInline';
-import PlanApprovalInline from '../../components/PlanApprovalInline';
+import PromptInput from '../../components/PromptInput';
 import { Button } from '../../components/ui/Button';
 import { PanelHeader } from '../../components/ui/PanelHeader';
 import { SessionFeed } from './SessionFeed';
 import { PullRequestChip, TaskStateBadge, WorkerHarness } from './TaskBadges';
 
-/* One worker's conversation, read in the panel. The user talks to workers
-   through the lead, so there is no composer; a worker's own requests can
-   still be answered here. */
+/* One worker's conversation in the panel, with its own composer: the user can
+   write to the worker, change its model or answer its requests here. */
 export function WorkerDetail({
   task,
   planTask,
@@ -75,7 +72,7 @@ export function WorkerDetail({
           {appSessionId ? 'Loading worker…' : 'No worker has started on this task yet.'}
         </p>
       )}
-      {task.state === 'done' ? (
+      {task.state === 'done' && (
         <div className="flex shrink-0 items-center gap-2 bg-surface px-4 py-3">
           <CircleCheck aria-hidden="true" className="size-icon-md shrink-0 text-success" />
           <p className="min-w-0 flex-1 text-body text-secondary">
@@ -92,14 +89,13 @@ export function WorkerDetail({
             .
           </p>
         </div>
-      ) : (
-        appSessionId && (
-          <div className="shrink-0 px-3 empty:hidden">
-            <PlanApprovalInline appSessionId={appSessionId} />
-            <PermissionInline appSessionId={appSessionId} />
-            <AskUserInline appSessionId={appSessionId} className="mb-2.5" />
-          </div>
-        )
+      )}
+      {session && (
+        <PromptInput
+          appSessionId={session.appSessionId}
+          compact
+          placeholder={`Message the ${task.id} worker`}
+        />
       )}
     </div>
   );

@@ -218,6 +218,11 @@ manager = new SessionManager(
       mayContinue: async (appSessionId) =>
         (await loadProjectRuntime().catch(() => undefined))?.runtime.mayContinue(appSessionId) ??
         false,
+      heardUser: (appSessionId, text) => {
+        whenProjectsOpen((runtime) => {
+          runtime.heardUser(appSessionId, text);
+        });
+      },
     },
     onScheduledCapacityChanged: () => {
       whenProjectsOpen((runtime) => {

@@ -1591,6 +1591,7 @@ export class SessionManager {
         });
         return;
       case 'session.send':
+        this.projectTools?.heardUser(cmd.appSessionId, cmd.text);
         await this.lifecycle.send(
           cmd.appSessionId,
           this.sessionPrompt(cmd.appSessionId, cmd.text, cmd.responseFormat),

@@ -58,6 +58,8 @@ export interface ProjectSessionTools {
   >;
   /** Whether a turn the chat was running when DROIDEX stopped may continue on its own. */
   mayContinue(appSessionId: string): Promise<boolean>;
+  /** The user typed into a chat; a lead may pass these words on as the user's. */
+  heardUser(appSessionId: string, text: string): void;
 }
 
 /** An archived Project gives no role: its sessions open as ordinary chats. */

@@ -25,6 +25,7 @@ export function projectWorkerRecovery() {
             : undefined,
         ),
       mayContinue: () => Promise.resolve(true),
+      heardUser: () => undefined,
     },
     onEvent: (event) => {
       if (event.type !== 'session.updated' || event.session.appSessionId !== appSessionId) return;

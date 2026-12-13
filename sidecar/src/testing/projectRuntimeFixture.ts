@@ -39,6 +39,9 @@ export async function projectRuntime(tasks: ProjectTask[] = [], harnessLimits = 
       async mayContinue(appSessionId) {
         return (await observer.runtime?.mayContinue(appSessionId)) ?? false;
       },
+      heardUser(appSessionId, text) {
+        observer.runtime?.heardUser(appSessionId, text);
+      },
     },
     onEvent: (event) => {
       h.manager.chatLaunches.observe(event);
