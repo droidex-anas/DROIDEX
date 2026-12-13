@@ -1,6 +1,7 @@
 import type { TranscriptEvent } from '@droidex/protocol';
 import { browserToolOf, describeBrowserCall } from './browserTools';
 import { isChildSessionTool } from './childSessionEvents';
+import { pathFileName } from './pathDisplay';
 export { childSessionInfo, isChildSessionTool } from './childSessionEvents';
 
 export type ToolCat =
@@ -307,6 +308,8 @@ function describeLookup(
   const pattern = text('pattern') ?? text('query');
   if (cat !== 'search' || !pattern) return null;
   const where = text('path');
+  // A search inside one file keeps that file as its clickable target.
+  if (where && /\.[a-z\d]+$/i.test(pathFileName(where))) return null;
   const [verb, liveVerb] = CAT_VERBS.search;
   return { verb, liveVerb, object: where ? `${pattern} in ${where}` : pattern };
 }

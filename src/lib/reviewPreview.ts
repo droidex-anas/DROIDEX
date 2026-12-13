@@ -89,6 +89,7 @@ export function createReviewPreviewRequest({
           if (found) {
             try {
               const accessToken = await authorizeRoot(found.root);
+              if (request !== generation) return;
               const preview = await readPreview(accessToken, found.relative);
               if (request === generation) onResult({ preview, root: found.root });
               return;

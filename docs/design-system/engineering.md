@@ -68,7 +68,7 @@ Change a value in both places at once. `src/main.tsx` wraps the app in `<MotionC
 | Tooltips | max 240px wide, `label` text |
 | Dialogs | 440px (confirm), 560px (form), 720px (content), 768px wide × 82vh tall (expanded) |
 | Command palette | 576px |
-| Reading column | `max-w-transcript` (736px) transcript rows and the composer; replies fill the row |
+| Reading column | `max-w-transcript` (736px) transcript rows; replies fill the row. The composer uses `max-w-composer`: the same column plus its 44px of text insets |
 
 Truncate single-line labels with an ellipsis and show the full text in a tooltip. Never let a label wrap inside a control.
 
