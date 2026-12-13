@@ -1,4 +1,6 @@
 import './utilityParent.js';
+import { PrAutoFixService } from './pullRequests/PrAutoFixService.js';
+import { PrAutoFixStore } from './pullRequests/prAutoFixStore.js';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { CanvasStorageLoader, type CanvasStorage } from './canvas/canvasStorage.js';
@@ -79,6 +81,9 @@ function loadProjectRuntime(): Promise<{ projects: ProjectService; runtime: Proj
     const projects = await ProjectService.open(join(droidexUserDataDir(), 'projects'), (views) => {
       server.broadcast({ type: 'projects.snapshot', projects: views });
     });
+    projects.onGoalStop = async (appSessionId) => {
+      await prAutoFix.set({ type: 'pr_autofix.set', appSessionId, enabled: false });
+    };
     const runtime = new ProjectRuntime(
       projects,
       manager,
@@ -88,11 +93,14 @@ function loadProjectRuntime(): Promise<{ projects: ProjectService; runtime: Proj
       },
       undefined,
       library,
+      prAutoFix,
     );
     try {
       await runtime.start();
       openProjects = projects;
       openProjectRuntime = runtime;
+      projects.onChange(reconcileWatches);
+      reconcileWatches();
       return { projects, runtime };
     } catch (error) {
       runtime.close();
@@ -158,9 +166,13 @@ const server = startBridgeServer({
       return;
     await manager.handle(command);
   },
-  getSnapshot: () => manager.runtimeSnapshot(),
+  getSnapshot: async () => ({
+    ...(await manager.runtimeSnapshot()),
+    prAutoFixWatches: prAutoFix.snapshot(),
+  }),
   onWindowConnected: () => {
     manager.windowConnected();
+    server.broadcast({ type: 'pr_autofix.snapshot', prAutoFixWatches: prAutoFix.snapshot() });
   },
   workingSessionCount: () => manager.workingSessionCount(),
   getProfileUsage: async () => {
@@ -185,6 +197,41 @@ const canvasTurns = new CanvasTurns(
   (appSessionId) => canvasStorage.workspace?.attachedCanvasId(appSessionId) ?? null,
 );
 
+function watchFolder(id: string) {
+  const summary = manager.sessionSummary(id);
+  if (summary?.appSessionId !== id) return null;
+  if (openProjects) {
+    const membership = openProjects.projectForSession(id);
+    if (membership) {
+      const project = openProjects.find(membership.id);
+      if (!project || project.archivedAt !== undefined || openProjectRuntime?.refusedTurn(id))
+        return null;
+    } else if (summary.projectTools) return null;
+  }
+  return manager.projectFolder(id);
+}
+function reconcileWatches() {
+  for (const w of prAutoFix.snapshot())
+    if (w.enabled && watchFolder(w.appSessionId) !== w.repoCwd)
+      void prAutoFix.remove(w.appSessionId).catch((error: unknown) => {
+        console.error('Could not remove Auto-fix PR watch', error);
+      });
+}
+const prAutoFix = new PrAutoFixService(new PrAutoFixStore(droidexUserDataDir()), {
+  cwd: watchFolder,
+  emit: (event) => {
+    server.broadcast(event);
+  },
+  async deliver(id, prompt, current) {
+    const { projects, runtime } = await loadProjectRuntime();
+    const summary = manager.sessionSummary(id);
+    if (!current() || shuttingDown) return { status: 'cancelled' };
+    if (summary?.appSessionId !== id) return { status: 'unavailable', error: 'Chat unavailable.' };
+    if (projects.hasSession(id) || summary.projectTools)
+      return runtime.autoFix(id, prompt, current);
+    return manager.deliverScheduledMessage(id, prompt, () => current() && !projects.hasSession(id));
+  },
+});
 const secretsChannel = createSecretsChannel();
 manager = new SessionManager(
   (event) => {
@@ -202,6 +249,7 @@ manager = new SessionManager(
   },
   {
     loadProjects,
+    prAutoFix,
     initialFactoryApiKey: initialFactoryApiKey ?? undefined,
     canvasTurns,
     canvasWorkspace: () => loadCanvasWorkspace(),
@@ -226,6 +274,7 @@ manager = new SessionManager(
     library,
     projectForSession: (id) => openProjects?.projectForSession(id),
     onSessionAvailable: (appSessionId) => {
+      prAutoFix.available(appSessionId);
       void automationManager?.observeSessionAvailability(appSessionId).catch((error: unknown) => {
         console.error('Automation availability observer failed', error);
       });
@@ -246,6 +295,7 @@ manager = new SessionManager(
       },
     },
     onScheduledCapacityChanged: () => {
+      prAutoFix.available();
       whenProjectsOpen((runtime) => {
         runtime.capacityChanged();
       });
@@ -524,6 +574,17 @@ server.ready
     setImmediate(() => {
       if (shuttingDown) return;
       manager.startSessionFileServing();
+      void manager
+        .whenSessionsKnown()
+        .then(() => {
+          if (!shuttingDown) {
+            reconcileWatches();
+            prAutoFix.start();
+          }
+        })
+        .catch((error: unknown) => {
+          console.error('Auto-fix PR could not load chats:', errMsg(error));
+        });
       void syncLibrary().catch((error: unknown) => {
         if (!shuttingDown) server.broadcast({ type: 'library.error', message: errMsg(error) });
       });
@@ -548,6 +609,7 @@ const outsideSecrets = startOutsideEndpoint(
 async function shutdown(): Promise<void> {
   if (shuttingDown) return;
   shuttingDown = true;
+  const savedWatches = prAutoFix.close();
   stopReconciliationTimer();
   void outsideSecrets.close();
   whenProjectsOpen((runtime) => {
@@ -565,7 +627,9 @@ async function shutdown(): Promise<void> {
       closeCanvasAdmission: () => {
         canvasAdmission.abort();
       },
-      shutdownSessions: () => manager.shutdown(),
+      shutdownSessions: async () => {
+        await Promise.all([manager.shutdown(), savedWatches]);
+      },
       shutdownAutomations: async () => {
         const running = automationReady;
         if (running) await (await running).shutdown();

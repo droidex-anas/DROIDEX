@@ -1,3 +1,4 @@
+import { permissionTarget } from '../../automations/permissionPolicy.js';
 import { createHash } from 'node:crypto';
 import type {
   CreateElicitationRequest,
@@ -103,7 +104,7 @@ export async function openCodePermission(
         },
         confirmationType: kind,
         ...(toolSignature ? { signature: toolSignature } : {}),
-        ...(mcpTool ? { mcpTools: [mcpTool] } : {}),
+        ...(mcpTool ? { mcpTools: [permissionTarget(mcpTool, input)] } : {}),
         signal,
         canApproveFor: (actor) => isOpenCodeProvider(actor.provider) && allows(actor.autonomy),
       });

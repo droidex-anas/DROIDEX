@@ -5,7 +5,12 @@ import type {
   ToolCallUpdate,
 } from '@agentclientprotocol/sdk/unstable';
 import type { PermissionKind } from '@droidex/protocol';
-import { normalizeMcpServerName, splitNamespacedTool } from '../../automations/permissionPolicy.js';
+import {
+  permissionTarget,
+  normalizeMcpServerName,
+  splitNamespacedTool,
+} from '../../automations/permissionPolicy.js';
+import { sessionsToolDisplay } from '../../sessionsMcpPolicy.js';
 import { objectValue, stringValue, trimmedString } from '../../values.js';
 import { nextInteractionRequestId, type ProviderInteractions } from '../interactions.js';
 import { devinToolName } from './devinEvents.js';
@@ -119,6 +124,17 @@ export async function devinPermission(
     kind === 'other' && context?.ownedServerNames?.length
       ? ownedMcpTool(toolCall, rule, context.ownedServerNames)
       : undefined;
+  const mcpInput = rawObject?.serverName ? rawObject.arguments : input;
+  const mcpInputObject = mcpTool && objectValue(mcpInput);
+  const display =
+    mcpTool && mcpInputObject
+      ? sessionsToolDisplay(
+          mcpTool.serverName,
+          mcpTool.toolName,
+          mcpInputObject,
+          interactions.sessionFolder?.(),
+        )
+      : undefined;
   const plan =
     kind === 'spec'
       ? (trimmedString(objectValue(toolCall.rawInput)?.plan) ??
@@ -137,15 +153,15 @@ export async function devinPermission(
       appSessionId,
       requestId: nextInteractionRequestId(),
       kind,
-      title,
-      detail: plan ?? shownDetail(input ?? rule ?? toolCall.title),
+      title: display?.title ?? title,
+      detail: plan ?? display?.detail ?? shownDetail(input ?? rule ?? toolCall.title),
       ...(plan ? { plan } : {}),
       canAlwaysAllow,
       raw: toolCall,
     },
     confirmationType: kind === 'spec' ? 'exit_spec_mode' : kind,
     ...(canAlwaysAllow && signature ? { signature } : {}),
-    ...(mcpTool ? { mcpTools: [mcpTool] } : {}),
+    ...(mcpTool ? { mcpTools: [permissionTarget(mcpTool, mcpInput)] } : {}),
     signal,
     canApproveFor: (actor) =>
       actor.provider === 'devin' &&

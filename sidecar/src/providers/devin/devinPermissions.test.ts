@@ -200,6 +200,38 @@ test('Devin permissions without a tool update fall back to the permission rule',
   }
 });
 
+test('Devin shows direct and wrapped PR watch changes without disabled settings', async () => {
+  const h = createInteractionsHarness();
+  h.addLiveSession('thread').summary.autonomy = 'off';
+  const interactions = h.interactions.interactionsFor({ id: 'thread' });
+  for (const enabled of [true, false]) {
+    const args = { sessionId: 'thread', enabled, pr: 42, max_wakes: 3, reset_cap: true };
+    for (const tool of [
+      { name: 'mcp__droidex_sessions__pr_watch_set', rawInput: args },
+      {
+        name: 'mcp_call_tool',
+        rawInput: { serverName: 'droidex_sessions', toolName: 'pr_watch_set', arguments: args },
+      },
+    ]) {
+      const pending = devinPermission(
+        'thread',
+        request({ toolCallId: 'watch', ...tool }),
+        interactions,
+        new AbortController().signal,
+        { ownedServerNames: ['droidex-sessions'] },
+      );
+      const approval = latestApprovalRequest(h.emitted);
+      assert.equal(approval.title, enabled ? 'Enable Auto-fix PR' : 'Disable Auto-fix PR');
+      assert.equal(
+        approval.detail,
+        enabled ? 'thread\nPR: #42\nMax wakes: 3\nReset cap: yes' : 'thread',
+      );
+      await h.interactions.respondToApproval('thread', approval.requestId, 'cancel');
+      await pending;
+    }
+  }
+});
+
 test('Devin permission policy only receives unambiguous MCP targets owned by the session', async () => {
   const h = createInteractionsHarness();
   h.addLiveSession('thread');

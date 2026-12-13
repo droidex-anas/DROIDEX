@@ -4,6 +4,7 @@ import { isAbsolute, resolve, sep } from 'node:path';
 import type { ProviderKind } from '@droidex/protocol';
 import { z } from 'zod';
 import type { LibraryService } from '../library/LibraryService.js';
+import { prWatchTools, type PrWatchPort } from '../pullRequests/prWatchTools.js';
 import { resolveAndReadAllowedArtifactPath } from '../library/libraryMcpServer.js';
 
 import {
@@ -22,6 +23,7 @@ import type { ProjectWorker } from './types.js';
 
 /** Fixed to this launch, even if a later assignment reuses the session. */
 export interface WorkerToolPort {
+  prAutoFix?: PrWatchPort;
   library?: Pick<LibraryService, 'saveArtifact'>;
   currentAttempt():
     | { appSessionId: string; assignmentId: string; harness: ProviderKind; modelId?: string | null }
@@ -138,6 +140,7 @@ export function workerTools(
     () => current().worker,
   );
   return [
+    ...prWatchTools(() => current().attempt.appSessionId, undefined, port.prAutoFix),
     define(
       'library_add',
       'Save a deliverable to the Project Library. Give content or a worktree-relative file path.',

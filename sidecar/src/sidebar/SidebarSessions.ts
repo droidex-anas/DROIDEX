@@ -2,7 +2,12 @@ import type { AutomationDeliveryReceipt } from '../automations/types.js';
 import { AUTONOMY_ORDER } from './chatSettings.js';
 import { transcriptEnding } from './transcriptEnding.js';
 import { ReportBack } from './reportBack.js';
-import { noChatAccess, outsideName, type SessionCaller } from './sessionCaller.js';
+import {
+  noChatAccess,
+  outsideName,
+  type OutsideCaller,
+  type SessionCaller,
+} from './sessionCaller.js';
 import type {
   SessionSummary,
   TranscriptEvent,
@@ -267,6 +272,16 @@ export class SidebarSessions {
     return { sessionId: target, title };
   }
 
+  async watchTarget(caller: OutsideCaller, target: string) {
+    const current = this.capture(caller, target);
+    const { chat } = await this.target(caller, target);
+    await this.requireManageable(chat);
+    if (!current()) throw new Error(NOT_IN_SIDEBAR);
+    const starter = chat.summary.startedBy;
+    if (starter?.by !== 'outside' || starter.clientId !== caller.clientId)
+      throw new Error('Auto-fix PR tools can only control chats you started.');
+    this.requireWithinAutonomy(caller, target, chat.row.title);
+  }
   private capture(caller: SessionCaller, target: string) {
     const source = typeof caller === 'string' ? this.host.generation(caller) : undefined;
     const recipient = this.host.generation(target);

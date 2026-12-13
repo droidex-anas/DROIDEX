@@ -198,6 +198,7 @@ export default function RightPanel() {
                 onCloseGithubAuthPrompt={githubSetup.closeAuthPrompt}
                 onCancelGithubAuthentication={githubSetup.cancelAuthentication}
                 pr={pr.pr}
+                appSessionId={activeAppSessionId}
                 onOpenPr={() => {
                   dispatch({
                     type: 'OPEN_PULL_REQUESTS',

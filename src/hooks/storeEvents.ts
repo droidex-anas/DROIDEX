@@ -26,6 +26,9 @@ export function toastMessageForEvent(ev: ServerEvent): string | undefined {
 
 export function adaptEvent(ev: ServerEvent): Action | null {
   switch (ev.type) {
+    case 'pr_autofix.snapshot':
+    case 'pr_autofix.updated':
+      return ev;
     case 'connection':
       return {
         type: 'SET_CONNECTION',

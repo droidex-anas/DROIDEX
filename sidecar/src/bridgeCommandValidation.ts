@@ -1,4 +1,5 @@
-import { DROID_PROFILES } from '@droidex/protocol';
+import { z } from 'zod';
+import { githubPrUrl, DROID_PROFILES } from '@droidex/protocol';
 import { assertValidInteractionResponse } from './interactionResponses.js';
 import { assertValidResponseFormat } from './appPrompt.js';
 import { assertValidMentions } from './providers/catalog.js';
@@ -8,6 +9,29 @@ export async function assertValidBridgeCommand(command: unknown): Promise<void> 
   if (typeof command !== 'object' || command === null) throw new Error('Invalid bridge command.');
   if ('responseFormat' in command) assertValidResponseFormat(command.responseFormat);
   if ('mentions' in command) assertValidMentions(command);
+  if (
+    'type' in command &&
+    (command.type === 'pr_autofix.set' || command.type === 'pr_autofix.check')
+  ) {
+    const appSessionId = z.string().min(1);
+    if (command.type === 'pr_autofix.check')
+      z.object({ type: z.literal('pr_autofix.check'), appSessionId })
+        .strict()
+        .parse(command);
+    else
+      z.object({
+        type: z.literal('pr_autofix.set'),
+        appSessionId,
+        enabled: z.boolean(),
+        prUrl: z.string().regex(githubPrUrl).optional(),
+        prNumber: z.number().int().positive().safe().optional(),
+        cwd: z.string().min(1).optional(),
+        resetCap: z.boolean().optional(),
+        maxWakes: z.number().int().min(1).max(10).optional(),
+      })
+        .strict()
+        .parse(command);
+  }
   assertValidSteerId(command);
   assertValidInteractionResponse(command);
   assertValidChatPreferences(command);

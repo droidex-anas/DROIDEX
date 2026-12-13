@@ -1,3 +1,5 @@
+import type { PrAutoFixWatch, PrAutoFixEvent } from '@droidex/protocol';
+import { isChatHidden } from '../lib/chatMetadata';
 import type { ReactNode } from 'react';
 import {
   createContext,
@@ -230,6 +232,7 @@ export interface UnreadMark {
 }
 
 export interface AppState {
+  prAutoFixWatches: Partial<Record<string, PrAutoFixWatch>>;
   // Connection
   connection: 'idle' | 'connecting' | 'connected' | 'error';
   connectionError?: string;
@@ -522,6 +525,7 @@ interface PendingFork {
 }
 
 export type Action =
+  | PrAutoFixEvent
   | { type: 'BATCH'; actions: Action[] }
   // Connection
   | {
@@ -738,6 +742,7 @@ function createAutomationEditorRequest(automationId: string): AutomationEditorRe
 }
 
 export const initialState: AppState = {
+  prAutoFixWatches: {},
   connection: 'idle',
   sessions: sessionSnapshot?.sessions ?? {},
   sessionOrder: sessionSnapshot?.sessionOrder ?? [],
@@ -934,6 +939,19 @@ export function reducer(state: AppState, action: Action): AppState {
 function reduceAction(state: AppState, action: Action): AppState {
   const sessionsById: Partial<AppState['sessions']> = state.sessions;
   switch (action.type) {
+    case 'pr_autofix.snapshot':
+      return {
+        ...state,
+        prAutoFixWatches: Object.fromEntries(
+          action.prAutoFixWatches.map((w) => [w.appSessionId, w]),
+        ),
+      };
+    case 'pr_autofix.updated': {
+      const prAutoFixWatches = { ...state.prAutoFixWatches };
+      if (action.watch) prAutoFixWatches[action.appSessionId] = action.watch;
+      else Reflect.deleteProperty(prAutoFixWatches, action.appSessionId);
+      return { ...state, prAutoFixWatches };
+    }
     case 'SESSION_CREATED':
     case 'SESSION_FORKED':
     case 'SESSION_UPDATED':
@@ -1719,6 +1737,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const listenersRef = useRef(new Set<() => void>());
   const bridgeActionBatcherRef = useRef<StreamingPublicationBatcher<Action> | null>(null);
   const dispatch = useCallback<React.Dispatch<Action>>((action) => {
+    if (action.type === 'ARCHIVE_CHAT' || action.type === 'DELETE_CHAT')
+      bridge.send({ type: 'pr_autofix.set', appSessionId: action.appSessionId, enabled: false });
     // A bridge event received before this local action must reduce first even
     // when it is waiting in the current frame's follower batch.
     const batcher = bridgeActionBatcherRef.current;
@@ -1736,6 +1756,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     dispatch,
   }));
 
+  useEffect(() => {
+    for (const watch of Object.values(state.prAutoFixWatches)) {
+      if (watch?.enabled && isChatHidden(state.chatMetadata[watch.appSessionId]))
+        bridge.send({ type: 'pr_autofix.set', appSessionId: watch.appSessionId, enabled: false });
+    }
+  }, [state.prAutoFixWatches, state.chatMetadata]);
   const lifecycleStateRef = useRef(state);
   useLayoutEffect(() => {
     stateRef.current = state;

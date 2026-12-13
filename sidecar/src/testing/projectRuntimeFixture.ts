@@ -152,7 +152,7 @@ export function mockWorkerChats(t: TestContext, chats: ProjectSessions) {
   t.mock.method(chats, 'open', async (...[input, bind]: Parameters<typeof chats.open>) => {
     const session = sessionSummary({
       appSessionId: `worker-${input.provider}`,
-      projectTools: 'worker-4',
+      projectTools: 'worker-5',
       provider: input.provider,
       modelId: input.modelId,
     });

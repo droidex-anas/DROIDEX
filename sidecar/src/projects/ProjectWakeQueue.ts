@@ -33,6 +33,8 @@ type Projects = Pick<
   | 'fireDueWakes'
   | 'firePullRequestWake'
   | 'notePullRequest'
+  | 'admitAutoFix'
+  | 'countAutoFix'
   | 'claimLeadWake'
   | 'isLeadWakeCurrent'
   | 'settleLeadWake'
@@ -230,17 +232,7 @@ export class ProjectWakeQueue {
       // A lead replaced while this awaited its receipt keeps its turn to itself.
       (lead === undefined || this.projects.find(projectId)?.lead.appSessionId === lead)
     ) {
-      const turn = receipt.settled.then(
-        () => undefined,
-        () => undefined,
-      );
-      watch.turn = turn;
-      void turn.then(() => {
-        // The turn of a lead replaced meanwhile releases nothing.
-        if (watch.turn !== turn) return;
-        watch.turn = undefined;
-        this.react(projectId);
-      });
+      this.trackTurn(projectId, watch, receipt.settled);
     } else if (receipt.status === 'unknown' && currentBatch) {
       // The lead may have taken these wakes, so they are settled and never sent again.
       this.failed(projectId, receipt.error);
@@ -253,6 +245,57 @@ export class ProjectWakeQueue {
     if (!wakes.length || !currentBatch) this.react(projectId);
   }
 
+  // The PR watch owns retry and persistence. Serialize with inbox claims but never
+  // leave a prompt in the inbox that could outlive the watch or reach a new lead.
+  autoFix(
+    projectId: string,
+    id: string,
+    prompt: string,
+    current: () => boolean,
+  ): Promise<AutomationDeliveryReceipt> {
+    const watch = this.watches.get(projectId);
+    if (!watch) return Promise.resolve({ status: 'cancelled' });
+    const attempt = watch.steps.then(async (): Promise<AutomationDeliveryReceipt> => {
+      const valid = () =>
+        !this.closed && this.watches.get(projectId) === watch && watch.lead === id && current();
+      if (!valid()) return { status: 'cancelled' };
+      if (
+        watch.turn ||
+        watch.stalled ||
+        this.projects.find(projectId)?.inbox.length ||
+        !(await this.projects.admitAutoFix(projectId, id, valid))
+      )
+        return { status: 'busy', retryOn: 'target' };
+      if (!valid()) return { status: 'cancelled' };
+      const receipt = await this.lead.deliver(projectId, prompt, valid);
+      if (receipt.status === 'accepted' && watch.lead === id)
+        this.trackTurn(projectId, watch, receipt.settled);
+      if (receipt.status === 'accepted' || receipt.status === 'unknown') {
+        await this.projects.countAutoFix(projectId, id).catch((error: unknown) => {
+          this.failed(projectId, describe(error));
+        });
+      }
+      return receipt;
+    });
+    watch.steps = attempt.then(
+      () => undefined,
+      () => undefined,
+    );
+    return attempt;
+  }
+
+  private trackTurn(projectId: string, watch: Watch, settled: Promise<void>) {
+    const turn = settled.then(
+      () => undefined,
+      () => undefined,
+    );
+    watch.turn = turn;
+    void turn.then(() => {
+      if (watch.turn !== turn) return;
+      watch.turn = undefined;
+      this.react(projectId);
+    });
+  }
   private stall(projectId: string, watch: Watch, kicks: number): void {
     // A kick that arrived during the delivery already says the lead can take it.
     if (watch.kicks === kicks) watch.stalled = true;

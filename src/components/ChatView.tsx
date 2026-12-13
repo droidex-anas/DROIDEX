@@ -29,7 +29,7 @@ import { PendingSteers } from './transcript/PendingSteers';
 import { JumpToLatest } from './transcript/JumpToLatest';
 import TurnSteps from './transcript/TurnSteps';
 import { interruptChild, loadChildHistory, loadSessionHistory } from '../lib/commands';
-import { chatDisplayTitle } from '../lib/chatMetadata';
+import { chatDisplayTitle, linkedPr } from '../lib/chatMetadata';
 import {
   childSessionActivityForTarget,
   childSessionLabel,
@@ -809,6 +809,8 @@ export default function ChatView({
   } else if (activeSession && (!namedByTab || chatHeaderSub || boardCanvasId !== null)) {
     header = (
       <ChatHeader
+        appSessionId={activeSession.appSessionId}
+        pr={linkedPr(state.chatMetadata[activeSession.appSessionId])}
         // Keyed by chat, so switching chats swaps the title instead of sweeping it.
         key={activeSession.appSessionId}
         title={displayTitle}

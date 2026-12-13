@@ -1,3 +1,5 @@
+import type { PrAutoFixService } from './pullRequests/PrAutoFixService.js';
+import { prWatchTools } from './pullRequests/prWatchTools.js';
 import type { DroidTool } from '@factory/droid-sdk/node';
 import { PROVIDER_KINDS } from '@droidex/protocol';
 import { z } from 'zod';
@@ -26,11 +28,13 @@ export function outsideSessionTools(
   sidebar: SidebarSessions,
   chats: SpawnedChats,
   limits: HarnessLimits,
+  watches?: PrAutoFixService,
 ): DroidTool[] {
   return [
     outsideSessionStartTool(caller, chats),
     checkLimitsTool(limits),
     ...sidebarTools(() => caller, sidebar),
+    ...(watches ? prWatchTools(() => caller, sidebar, watches) : []),
   ];
 }
 
@@ -43,6 +47,7 @@ export function createSessionsMcpServer(
   chats: SpawnedChats,
   limits: HarnessLimits,
   secrets: SecretToolsHost,
+  watches?: PrAutoFixService,
 ) {
   const appSessionId = () => {
     const id = appSessionIdForTool();
@@ -58,6 +63,7 @@ export function createSessionsMcpServer(
         sessionStartTool(appSessionId, chats),
         checkLimitsTool(limits),
         ...sidebarTools(appSessionId, sidebar),
+        ...(watches ? prWatchTools(appSessionId, sidebar, watches) : []),
         ...secretTools(appSessionId, secrets),
       ],
     },

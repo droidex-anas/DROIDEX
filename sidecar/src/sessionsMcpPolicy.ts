@@ -4,6 +4,8 @@ import { normalizeMcpServerName, splitNamespacedTool } from './automations/permi
 export const SESSIONS_MCP_SERVER_NAME = 'droidex-sessions';
 
 const TOOL_TITLES = new Map([
+  ['pr_watch_status', 'Check Auto-fix PR'],
+  ['pr_watch_set', 'Change Auto-fix PR'],
   ['session_start', 'Start a DROIDEX chat'],
   ['check_limits', 'Check usage limits'],
   ['session_list', 'List DROIDEX chats'],
@@ -42,6 +44,31 @@ export function sessionsToolDisplay(
   if (!title) return null;
   const firstLine = (key: string) =>
     typeof input[key] === 'string' ? input[key].trim().split(/\r?\n/, 1)[0].slice(0, 200) : '';
+  if (name === 'pr_watch_set') {
+    const disabling = input.enabled === false;
+    const pr = disabling
+      ? ''
+      : typeof input.pr === 'number'
+        ? `#${String(input.pr)}`
+        : firstLine('pr');
+    const detail = [
+      firstLine('sessionId'),
+      pr && `PR: ${pr}`,
+      !disabling && typeof input.max_wakes === 'number' && `Max wakes: ${String(input.max_wakes)}`,
+      !disabling &&
+        typeof input.reset_cap === 'boolean' &&
+        `Reset cap: ${input.reset_cap ? 'yes' : 'no'}`,
+    ]
+      .filter(Boolean)
+      .join('\n');
+    return {
+      title:
+        typeof input.enabled === 'boolean'
+          ? `${input.enabled ? 'Enable' : 'Disable'} Auto-fix PR`
+          : title,
+      detail,
+    };
+  }
   if (name === 'session_start') {
     const task = firstLine('title');
     const branch = firstLine('worktree');
@@ -64,12 +91,26 @@ export function shouldAutoApproveSessionsTool(
   toolName: string,
   autonomy: string | undefined,
   unattended = false,
+  input?: unknown,
+  sessionId?: string,
 ): boolean {
   const tool = sessionsTool(serverName, toolName);
   if (!tool) return false;
   if (ALWAYS_ALLOWED.has(tool)) return true;
-  if (unattended) return false;
-  return autonomy === 'high';
+  if (tool === 'pr_watch_set' || tool === 'pr_watch_status') {
+    if (!input || typeof input !== 'object') return false;
+    const proto = Reflect.getPrototypeOf(input);
+    if (proto !== Object.prototype && proto !== null) return false;
+    if ('sessionId' in input && (!sessionId || input.sessionId !== sessionId)) return false;
+    if (tool === 'pr_watch_status' && !('check_now' in input && input.check_now === true))
+      return true;
+    return (
+      !unattended &&
+      !!sessionId &&
+      (autonomy === 'low' || autonomy === 'medium' || autonomy === 'high')
+    );
+  }
+  return !unattended && autonomy === 'high';
 }
 
 /**
@@ -84,6 +125,8 @@ export function sessionsGrantScope(
   input: Record<string, unknown>,
 ): string | undefined {
   switch (sessionsTool(serverName, toolName)) {
+    case 'pr_watch_status':
+    case 'pr_watch_set':
     case 'session_send':
     case 'session_stop':
       return typeof input.sessionId === 'string' ? input.sessionId : '';

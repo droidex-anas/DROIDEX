@@ -1,3 +1,4 @@
+import type { PrAutoFixService } from './pullRequests/PrAutoFixService.js';
 import { TemporaryWorktreeCleanup } from './TemporaryWorktreeCleanup.js';
 import {
   clearRemovalIntent,
@@ -291,6 +292,7 @@ export interface SessionManagerOptions {
   secretsChannel?: SecretsChannel;
   /** Finds a session's Project role; without it every session opens as an ordinary chat. */
   projectTools?: ProjectSessionTools;
+  prAutoFix?: PrAutoFixService;
   /** Whether a window is connected to answer the sidebar's questions; without it each question waits for an answer. */
   windowOpen?: () => boolean;
 }
@@ -567,6 +569,7 @@ export class SessionManager {
   private readonly canvasWorkspace: () => Promise<CanvasWorkspace>;
   private readonly canvasCapture: CanvasCapture;
   private readonly importProjectImage: ImportProjectImage;
+  private readonly prAutoFix?: PrAutoFixService;
   private readonly projectTools: ProjectSessionTools | undefined;
   private readonly kitPreviews: Pick<KitPreviews, 'check'>;
   private readonly browsers: SessionBrowsers;
@@ -759,6 +762,7 @@ export class SessionManager {
           canvasError('storage_failed', 'Importing project images needs the DROIDEX desktop app.'),
         ));
     this.projectTools = options.projectTools;
+    this.prAutoFix = options.prAutoFix;
     const limits = runtimeLimits(options.dependencies);
     let startWatcher: (
       options: SessionFileWatcherOptions,
@@ -1787,11 +1791,18 @@ export class SessionManager {
       case 'session.resume':
         await this.lifecycle.resume(cmd.appSessionId);
         return;
+      case 'pr_autofix.set':
+        await this.prAutoFix?.set(cmd);
+        return;
+      case 'pr_autofix.check':
+        await this.prAutoFix?.check(cmd.appSessionId);
+        return;
       case 'session.close':
         this.spawnedChats.userStopped(cmd.appSessionId);
         this.childHistoryWatch.clearParent(cmd.appSessionId);
         await Promise.all([
           this.chatLaunches.onWorkerStop?.(cmd.appSessionId),
+          this.prAutoFix?.remove(cmd.appSessionId),
           this.lifecycle.close(cmd.appSessionId),
         ]);
         return;
@@ -2321,7 +2332,13 @@ export class SessionManager {
     const { outsideSessionTools } = await import('./sessionsMcpServer.js');
     if (!(await this.projectsKnown()))
       throw new Error('DROIDEX could not load Projects, so its chats cannot be told apart.');
-    return outsideSessionTools(caller, this.sidebarSessions, this.spawnedChats, this.harnessLimits);
+    return outsideSessionTools(
+      caller,
+      this.sidebarSessions,
+      this.spawnedChats,
+      this.harnessLimits,
+      this.prAutoFix,
+    );
   }
 
   private sessionsMcpResource(
@@ -2331,6 +2348,7 @@ export class SessionManager {
       chats: SpawnedChats,
       limits: HarnessLimits,
       secrets: SecretToolsHost,
+      watches?: PrAutoFixService,
     ) => StartableLocalMcpResource,
     appSessionId: () => string,
   ): StartableLocalMcpResource {
@@ -2341,6 +2359,7 @@ export class SessionManager {
       this.spawnedChats,
       this.harnessLimits,
       this.secretTools,
+      this.prAutoFix,
     );
   }
 
@@ -2412,6 +2431,7 @@ export class SessionManager {
                 this.spawnedChats,
                 this.harnessLimits,
                 this.secretTools,
+                this.prAutoFix,
               ),
             ]
           : []),

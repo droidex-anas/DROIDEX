@@ -54,7 +54,7 @@ export function projectWorkerRecovery() {
         updatedAt: lastActiveAt,
         cwd,
         provider,
-        projectTools: 'worker-4' as const,
+        projectTools: 'worker-5' as const,
       };
       const transcript = new ProviderTranscriptFile(appSessionId, () => summary);
       await transcript.appendPrompt('Original assignment');

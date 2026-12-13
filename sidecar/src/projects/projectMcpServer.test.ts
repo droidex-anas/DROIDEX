@@ -5,7 +5,10 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import { shouldAutoApproveProjectTool } from './projectMcpPolicy.js';
 import { createProjectMcpServer } from './projectMcpServer.js';
 import { projectToolSet } from './projectSessionTools.js';
-import { project, start } from '../testing/leadToolFixture.js';
+import type { PrWatchPort } from '../pullRequests/prWatchTools.js';
+import { plan, project, start, toolCaller } from '../testing/leadToolFixture.js';
+
+const watchTools = ['pr_watch_set', 'pr_watch_status'];
 
 test('the Project server exposes and auto-approves only the tools of its role', async (t) => {
   const { server, id, service } = await project(t);
@@ -20,6 +23,7 @@ test('the Project server exposes and auto-approves only the tools of its role', 
     'move_task',
     'notify_user',
     'pr_status',
+    ...watchTools,
     'read_handoff',
     'remember',
     'rescue',
@@ -32,7 +36,11 @@ test('the Project server exposes and auto-approves only the tools of its role', 
   for (const { name } of server.tools) {
     assert.ok(shouldAutoApproveProjectTool('droidex-project', name, 'lead'));
     assert.ok(shouldAutoApproveProjectTool('', `mcp__droidex_project__${name}`, 'lead'));
-    for (const role of ['worker', 'rescue', undefined] as const)
+    assert.equal(
+      shouldAutoApproveProjectTool(server.name, name, 'worker'),
+      watchTools.includes(name),
+    );
+    for (const role of ['rescue', undefined] as const)
       assert.ok(!shouldAutoApproveProjectTool(server.name, name, role));
   }
   assert.ok(!shouldAutoApproveProjectTool(server.name, 'mcp__other__start_agent', 'lead'));
@@ -50,6 +58,7 @@ test('the Project server exposes and auto-approves only the tools of its role', 
   assert.deepEqual(tools.map(({ name }) => name).sort(), [
     'ask',
     'library_add',
+    ...watchTools,
     'read_team',
     'report',
     'request_gate',
@@ -58,8 +67,11 @@ test('the Project server exposes and auto-approves only the tools of its role', 
   for (const { name, inputSchema } of tools) {
     assert.ok(shouldAutoApproveProjectTool(worker.name, name, 'worker'));
     assert.ok(shouldAutoApproveProjectTool('', `mcp__droidex_project__${name}`, 'worker'));
-    for (const role of ['lead', undefined] as const)
-      assert.ok(!shouldAutoApproveProjectTool(worker.name, name, role));
+    assert.equal(
+      shouldAutoApproveProjectTool(worker.name, name, 'lead'),
+      watchTools.includes(name),
+    );
+    assert.ok(!shouldAutoApproveProjectTool(worker.name, name, undefined));
     // The rescue agent has its own report, served only on its own server.
     assert.equal(shouldAutoApproveProjectTool(worker.name, name, 'rescue'), name === 'report');
     assert.doesNotMatch(
@@ -91,6 +103,68 @@ test('the Project server exposes and auto-approves only the tools of its role', 
     assert.ok(!shouldAutoApproveProjectTool(rescue.name, name, 'lead'));
   }
   assert.ok(!shouldAutoApproveProjectTool(rescue.name, 'write_note', 'rescue'));
+  const rescueClient = await connect(t, rescue);
+  for (const name of watchTools) {
+    assert.ok(!shouldAutoApproveProjectTool(rescue.name, name, 'rescue'));
+    const reply = await rescueClient.callTool({
+      name,
+      arguments: name === 'pr_watch_set' ? { enabled: true } : {},
+    });
+    assert.equal(reply.isError, true);
+    assert.match(JSON.stringify(reply.content), /this session is the rescue/);
+  }
+});
+
+test('Project PR watches target only the active lead or worker session', async (t) => {
+  const { id, service, port, pullRequests, call } = await project(t);
+  await service.bindLead(id, 'lead', service.leadRecord(id).lead);
+  await call('update_plan', plan);
+  await call('start_agent', start);
+  const worker = service.leadRecord(id).tasks[0].workers[0];
+  const { appSessionId, assignmentId, harness } = worker;
+  assert.ok(appSessionId && assignmentId);
+  const writes: string[] = [];
+  const reads: string[] = [];
+  const prAutoFix: PrWatchPort = {
+    async set(input) {
+      writes.push(input.appSessionId);
+      return null;
+    },
+    status(id) {
+      reads.push(id);
+      return null;
+    },
+    async check(id) {
+      reads.push(id);
+      return null;
+    },
+  };
+  const leadServer = createProjectMcpServer(
+    { projectId: id, role: 'lead' },
+    service,
+    { ...port, prAutoFix },
+    pullRequests,
+  );
+  const workerServer = createProjectMcpServer(
+    { projectId: id, role: 'worker', taskId: 'T1', workerId: worker.id },
+    service,
+    { prAutoFix, currentAttempt: () => ({ appSessionId, assignmentId, harness }) },
+  );
+  for (const [server, own, other] of [
+    [leadServer, 'lead', appSessionId],
+    [workerServer, appSessionId, 'lead'],
+  ] as const) {
+    const invoke = toolCaller(server);
+    for (const pr of ['not a PR', 0, 1.5, Number.MAX_SAFE_INTEGER + 1]) {
+      await invoke('pr_watch_set', { enabled: true, pr }, /pr:/);
+    }
+    await invoke('pr_watch_set', { enabled: true, pr: 42 });
+    await invoke('pr_watch_status', { sessionId: own });
+    await invoke('pr_watch_set', { enabled: false, sessionId: other }, /own watch/);
+    await invoke('pr_watch_status', { sessionId: other, check_now: true }, /own watch/);
+  }
+  assert.deepEqual(writes, ['lead', appSessionId]);
+  assert.deepEqual(reads, ['lead', appSessionId]);
 });
 
 async function connect(t: TestContext, server: ReturnType<typeof createProjectMcpServer>) {
@@ -111,8 +185,8 @@ test('HTTP exposes flat Codex-safe schemas and refuses bad inputs in one plain t
   const { server } = await project(t);
   const client = await connect(t, server);
   const { tools } = await client.listTools();
-  assert.equal(projectToolSet('lead'), 'lead-4');
-  assert.equal(tools.length, 18);
+  assert.equal(projectToolSet('lead'), 'lead-5');
+  assert.equal(tools.length, 20);
   for (const { inputSchema } of tools) {
     assert.doesNotMatch(
       JSON.stringify(inputSchema),
