@@ -7,8 +7,10 @@ import {
 import { z } from 'zod';
 
 import { enabledDroidProfiles } from '../droidProfiles.js';
-import { parsePlan, type Brief, type Plan } from './formats.js';
+import type { HarnessLimits } from '../providers/harnessLimits.js';
+import { parsePlan, parseTeam, type Brief, type Plan } from './formats.js';
 import type { PullRequestPort } from './pullRequests.js';
+import { routeTask } from './routing.js';
 import {
   checkTaskOrder,
   MAX_WAKE_MINUTES,
@@ -73,6 +75,8 @@ type Answer =
 export interface LeadToolPort {
   isCurrent(): boolean;
   userMessages(): readonly { id: string; text: string }[];
+  limits: HarnessLimits['read'];
+  availability(): Promise<Parameters<typeof routeTask>[0]['availability']>;
   harness(
     provider: ProviderKind,
     profile?: DroidProfile,
@@ -423,6 +427,36 @@ export function leadTools(
       'Start one task on its PLAN.md harness, or queue it when three workers are running.',
       startInput,
       start,
+    ),
+    define(
+      'route',
+      'Rank harnesses for a PLAN.md task using TEAM.md preferences, usage and model cost.',
+      z.object({ task }),
+      async ({ task: taskId }, record) => {
+        const { plan } = await taskFor(record, taskId);
+        current(record);
+        const [files, { harnesses }, availability] = await Promise.all([
+          projects.readTeam(projectId, taskId, 'team'),
+          port.limits(),
+          port.availability(),
+        ]);
+        current(record);
+        const content = files.at(0)?.content;
+        const parsed = content?.trim() ? parseTeam(content) : undefined;
+        if (parsed && !parsed.ok) throw new Error(parsed.problems.join('\n'));
+        const team = parsed?.value ?? { rules: [], decisions: [], routing: [] };
+        return routeTask({ taskId, plan, team, limits: harnesses, availability });
+      },
+    ),
+    define(
+      'check_limits',
+      'Check sign-in, usage windows and reset times for one or all harnesses, including each enabled Droid login.',
+      z.object({ harness: harness.optional() }),
+      async ({ harness }) => {
+        const result = await port.limits(harness);
+        current();
+        return result;
+      },
     ),
     define(
       'message_agent',

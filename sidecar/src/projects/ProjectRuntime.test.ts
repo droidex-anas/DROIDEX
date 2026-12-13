@@ -1,18 +1,19 @@
 import assert from 'node:assert/strict';
-import { utimes, writeFile } from 'node:fs/promises';
+import { mkdir, utimes, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import test from 'node:test';
-import type { PermissionRequest, SessionSummary } from '@droidex/protocol';
+import test, { type TestContext } from 'node:test';
+import type { PermissionRequest, ProviderStatus, SessionSummary } from '@droidex/protocol';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 
 import { git } from '../gitWorktrees.js';
+import type { HarnessLimits } from '../providers/harnessLimits.js';
 import { PROJECT_WORKER_GUIDE } from '../sessionGuidance.js';
 import { openChildForParent } from '../testing/childSettingsTestSupport.js';
 import { deferred } from '../testing/deferred.js';
 import { FakeFactorySession } from '../testing/fakeFactoryRuntime.js';
 import { writeProviderConversation } from '../testing/historyCharacterizationSupport.js';
-import { end, plan, start, toolCaller } from '../testing/leadToolFixture.js';
+import { end, plan, start, testLimits, toolCaller } from '../testing/leadToolFixture.js';
 import { createSessionManagerTestContext } from '../testing/sessionManagerTestContext.js';
 import { sessionSummary } from '../testing/sessionSummaryFixture.js';
 import { ProjectFolder } from './projectFolder.js';
@@ -21,13 +22,14 @@ import { ProjectRuntime } from './ProjectRuntime.js';
 import { ProjectService } from './ProjectService.js';
 import { PROJECT_MCP_SERVER_NAME } from './projectMcpPolicy.js';
 import { ProjectStore } from './projectStore.js';
+import type { routeTask } from './routing.js';
 import type { ProjectTask } from './types.js';
 
 /**
  * A Project runtime over a real SessionManager, whose history loads when
  * `historyLoaded` resolves. `tasks` is what an earlier run left in the record.
  */
-async function projectRuntime(tasks: ProjectTask[] = []) {
+async function projectRuntime(tasks: ProjectTask[] = [], harnessLimits = testLimits()) {
   const observer: { runtime?: ProjectRuntime } = {};
   type Served = NonNullable<Awaited<ReturnType<ProjectRuntime['serve']>>>;
   const served = new Map<Served['caller']['role'], Served>();
@@ -68,6 +70,7 @@ async function projectRuntime(tasks: ProjectTask[] = []) {
     projects,
     {
       chatLaunches: h.manager.chatLaunches,
+      harnessLimits,
       handle: (command) => h.handle(command),
       approveFor: (...args) => h.manager.approveFor(...args),
       answerQuestion: (...args) => h.manager.answerQuestion(...args),
@@ -139,6 +142,122 @@ test('the first wake starts the lead with it as its first prompt, and later wake
   assert.match(lead.prompts[1] ?? '', /Also the changelog/);
   assert.equal(h.runtime.createCalls.length, 1);
   assert.deepEqual(problems, []);
+});
+
+async function leadWithLimits(t: TestContext, limits?: HarnessLimits) {
+  const { h, runtime, projects, id, served } = await projectRuntime([], limits);
+  t.after(async () => {
+    runtime.close();
+    await h.dispose();
+  });
+  const lead = new FakeFactorySession('lead', {}, h.calls);
+  h.runtime.createQueue.push(lead);
+  await runtime.deliver(id, 'Ship it', () => true);
+  const server = served.get('lead')?.server;
+  assert.ok(server);
+  const call = toolCaller(server);
+  await call('update_plan', {
+    ...plan,
+    tasks: [{ ...plan.tasks[0], harness: 'droid' }, plan.tasks[1]],
+  });
+  return { call, h, projects, id };
+}
+
+test('start_agent and limit-reset use the exhausted window, not an earlier reset', async (t) => {
+  const reset = Date.now() + 3_600_000;
+  const { call, projects, id } = await leadWithLimits(
+    t,
+    testLimits(() => ({
+      meters: [
+        { id: 'five', window: 'five_hour', usedPercent: 12, resetsAt: reset - 600_000 },
+        { id: 'week', window: 'weekly', usedPercent: 100, resetsAt: reset },
+      ],
+    })),
+  );
+  const refusal = await call('start_agent', start, /Droid is past its usage limit until/);
+  const time = new Date(reset).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+  assert.ok(refusal.includes(time), refusal);
+  const wake: { wake_id: string } = JSON.parse(
+    await call('set_wake', { kind: 'limit-reset', harness: 'droid', note: 'Retry' }),
+  );
+  assert.deepEqual(projects.leadRecord(id).wakes, [
+    { id: wake.wake_id, kind: 'time', at: reset + 60_000, note: 'Droid limit reset: Retry' },
+  ]);
+});
+
+test('limit-reset uses the soonest known reset when neither window is over', async (t) => {
+  const reset = Date.now() + 3_600_000;
+  const { call } = await leadWithLimits(
+    t,
+    testLimits(() => ({
+      meters: [
+        { id: 'five', window: 'five_hour', usedPercent: 60, resetsAt: reset + 600_000 },
+        { id: 'week', window: 'weekly', usedPercent: 20, resetsAt: reset },
+      ],
+    })),
+  );
+  const wake: { at: string } = JSON.parse(
+    await call('set_wake', { kind: 'limit-reset', harness: 'droid', note: 'Retry' }),
+  );
+  assert.equal(wake.at, new Date(reset + 60_000).toISOString());
+  await call('set_wake', { kind: 'limit-reset', harness: 'devin', note: 'Retry' }, /no reset time/);
+});
+
+test('start_agent refuses an enabled but signed-out Droid Alt even when Main is ready', async (t) => {
+  const { call, h } = await leadWithLimits(t);
+  const dir = join(h.home, '.droid-alt-home', '.factory');
+  await mkdir(dir, { recursive: true });
+  await writeFile(join(dir, 'auth.v2.key'), '');
+  const result: Awaited<ReturnType<HarnessLimits['read']>> = JSON.parse(
+    await call('check_limits', { harness: 'droid' }),
+  );
+  assert.deepEqual(
+    result.harnesses.map(({ profile, signed_in }) => [profile, signed_in]),
+    [
+      ['main', true],
+      ['alt', false],
+    ],
+  );
+  await call(
+    'start_agent',
+    { ...start, profile: 'alt' },
+    /Droid is not installed or not signed in/,
+  );
+});
+
+test('route distinguishes missing and signed-out harnesses and prices the selected default', async (t) => {
+  const first = { id: 'first', displayName: 'First', isCustom: false };
+  const preferred = { ...first, id: 'preferred', isDefault: true };
+  const catalog: ProviderStatus[] = [
+    { provider: 'claude', readiness: 'unauthenticated', models: [] },
+    { provider: 'opencode', readiness: 'missing', models: [] },
+    { provider: 'codex', readiness: 'ready', defaultModelId: 'gone', models: [first, preferred] },
+    { provider: 'droid', readiness: 'ready', models: [first] },
+    {
+      provider: 'devin',
+      readiness: 'ready',
+      defaultModelId: 'included',
+      models: [preferred, { ...first, id: 'included', costTier: 'Free' }],
+    },
+  ];
+  const limits = testLimits(undefined, (provider) =>
+    catalog.some((entry) => entry.provider === provider && entry.readiness === 'ready'),
+  );
+  const { call, h } = await leadWithLimits(t, limits);
+  t.mock.method(h.manager.chatLaunches, 'catalog', async () => catalog);
+  const result: ReturnType<typeof routeTask> = JSON.parse(await call('route', { task: 'T1' }));
+  assert.deepEqual(
+    result.options.map(({ harness, model, cost }) => [harness, model, cost]),
+    [
+      ['devin', 'included', 'free'],
+      ['droid', 'first', 'unknown'],
+      ['codex', 'preferred', 'unknown'],
+    ],
+  );
+  assert.deepEqual(result.skipped, [
+    { harness: 'claude', reason: 'Claude Code (not signed in)' },
+    { harness: 'opencode', reason: 'OpenCode (not installed)' },
+  ]);
 });
 
 test("a closed lead's tools stop working, even once the chat reopens", async (t) => {
@@ -624,7 +743,10 @@ test('native worker interactions wake the lead once and retire unanswered delive
   await flush();
   assert.deepEqual(inbox(), []);
   assert.equal(
-    runtime['leadToolPort'](id, { id: 'lead' }).answeredRequest('worker', permission.requestId)?.by,
+    runtime['leadToolPort'](id, { id: 'lead', isCurrent: () => true }).answeredRequest(
+      'worker',
+      permission.requestId,
+    )?.by,
     'user',
   );
 

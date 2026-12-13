@@ -65,6 +65,8 @@ function row(harness: ProviderKind, fields: Partial<Limit> = {}): Limit {
     five_hour_resets_at: null,
     weekly_used_pct: null,
     weekly_resets_at: null,
+    windows: [],
+    extra: null,
     note: null,
     ...fields,
   };

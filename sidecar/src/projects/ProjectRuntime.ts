@@ -1,6 +1,12 @@
 import { lstat } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import type { ProviderKind, ServerEvent, SessionQuestion } from '@droidex/protocol';
+import type {
+  DroidProfile,
+  ProviderKind,
+  ProviderStatus,
+  ServerEvent,
+  SessionQuestion,
+} from '@droidex/protocol';
 
 import type { AutomationDeliveryReceipt } from '../automations/types.js';
 import { git, sanitizeSegment } from '../gitWorktrees.js';
@@ -30,7 +36,7 @@ import type { WorkerToolPort } from './workerTools.js';
 
 type Manager = Pick<
   SessionManager,
-  'handle' | 'approveFor' | 'answerQuestion' | 'whenSessionsKnown'
+  'handle' | 'approveFor' | 'answerQuestion' | 'whenSessionsKnown' | 'harnessLimits'
 > & {
   readonly chatLaunches: ProjectSessions;
 };
@@ -483,22 +489,23 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
     return opened?.receipt ?? { status: 'cancelled' };
   }
 
-  private leadToolPort(projectId: string, session: { readonly id: string }): LeadToolPort {
-    // These tools serve one runtime of the lead. Its first call runs on that
-    // runtime, so a later call that finds another (closed, or reopened) is stale.
-    let runtime: object | undefined;
+  private leadToolPort(projectId: string, session: ProjectSessionRef): LeadToolPort {
     const isCurrent = () => {
       const record = this.projects.find(projectId);
-      if (!record || record.archivedAt !== undefined || record.lead.appSessionId !== session.id)
-        return false;
-      const live = this.sessions.liveRuntime(session.id);
-      runtime ??= live;
-      return live !== undefined && live === runtime;
+      return (
+        !this.closed &&
+        record !== undefined &&
+        record.archivedAt === undefined &&
+        record.lead.appSessionId === session.id &&
+        session.isCurrent()
+      );
     };
     return {
       isCurrent,
       userMessages: () => this.wakes.get(projectId)?.messages ?? [],
-      harness: (provider) => this.harness(provider),
+      limits: (provider) => this.manager.harnessLimits.read(provider),
+      availability: () => this.availability(),
+      harness: (provider, profile) => this.harness(provider, profile),
       worker: (taskId, appSessionId) => this.worker(projectId, taskId, appSessionId),
       workerChanges: readWorktreeChanges,
       startWorker: (input, bind) => this.startWorker(projectId, input, bind, isCurrent),
@@ -524,19 +531,44 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
     };
   }
 
-  private async harness(provider: ProviderKind) {
-    const status = (await this.sessions.catalog()).find((entry) => entry.provider === provider);
-    // No usage reader is wired yet, so no harness reads as over its limit.
-    const unavailable = { available: false as const, overLimit: false };
-    if (status?.readiness !== 'ready') return unavailable;
-    const models = status.models.map(({ id }) => id);
-    const configured = status.defaultModelId;
-    const defaultModel =
-      configured && models.includes(configured)
-        ? configured
-        : (status.models.find((model) => model.isDefault)?.id ?? models.at(0));
-    if (defaultModel === undefined) return unavailable;
-    return { available: true as const, overLimit: false, models, defaultModel };
+  private async availability() {
+    const catalog = await this.sessions.catalog();
+    function availabilityFor(provider: ProviderKind) {
+      const status = catalog.find((entry) => entry.provider === provider);
+      const model = defaultModel(status);
+      return {
+        installed: status !== undefined && status.readiness !== 'missing',
+        defaultModel: model?.id ?? '',
+        freeModel: model?.costTier?.trim().toLowerCase() === 'free',
+      };
+    }
+    return {
+      droid: availabilityFor('droid'),
+      claude: availabilityFor('claude'),
+      codex: availabilityFor('codex'),
+      devin: availabilityFor('devin'),
+      opencode: availabilityFor('opencode'),
+    };
+  }
+
+  private async harness(provider: ProviderKind, profile?: DroidProfile) {
+    const [catalog, { harnesses }] = await Promise.all([
+      this.sessions.catalog(),
+      this.manager.harnessLimits.read(provider),
+    ]);
+    const status = catalog.find((entry) => entry.provider === provider);
+    const login = provider === 'droid' ? (profile ?? 'main') : null;
+    const row = harnesses.find((entry) => entry.profile === login);
+    const limit = { overLimit: row?.state === 'over', resetAt: row && limitReset(row) };
+    const model = defaultModel(status);
+    if (status?.readiness !== 'ready' || !row?.signed_in || !model)
+      return { available: false as const, ...limit };
+    return {
+      available: true as const,
+      ...limit,
+      models: status.models.map(({ id }) => id),
+      defaultModel: model.id,
+    };
   }
 
   private worker(projectId: string, taskId: string, appSessionId?: string): Worker | undefined {
@@ -813,6 +845,25 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
   private isClosed(): boolean {
     return this.closed;
   }
+}
+
+function defaultModel(status: ProviderStatus | undefined) {
+  if (!status) return undefined;
+  return (
+    status.models.find(({ id }) => id === status.defaultModelId) ??
+    status.models.find(({ isDefault }) => isDefault) ??
+    status.models.at(0)
+  );
+}
+
+function limitReset(row: Awaited<ReturnType<LeadToolPort['limits']>>['harnesses'][number]) {
+  const five = row.five_hour_resets_at ? Date.parse(row.five_hour_resets_at) : undefined;
+  const week = row.weekly_resets_at ? Date.parse(row.weekly_resets_at) : undefined;
+  if (five === undefined || week === undefined) return five ?? week;
+  const fiveOver = (row.five_hour_used_pct ?? 0) >= 100;
+  const weekOver = (row.weekly_used_pct ?? 0) >= 100;
+  if (fiveOver !== weekOver) return fiveOver ? five : week;
+  return Math.min(five, week);
 }
 
 const readWorktreeChanges: LeadToolPort['workerChanges'] = async (worktree) => {
