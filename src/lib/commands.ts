@@ -310,8 +310,13 @@ export const openChild = (
   bridge.send({ type: 'child.open', parentAppSessionId, childSessionId, requestId });
 };
 
-export const stopAgentProcess = (appSessionId: string, pid: number) => {
-  bridge.send({ type: 'session.processes.stop', appSessionId, pid });
+export const stopAgentProcess = (appSessionId: string, pid: number, managedId?: string) => {
+  bridge.send({
+    type: 'session.processes.stop',
+    appSessionId,
+    pid,
+    ...(managedId !== undefined ? { managedId } : {}),
+  });
 };
 
 // Best-effort sync of a chat rename to the harness's own session title. The

@@ -130,7 +130,9 @@ process.on('message', (raw) => {
     });
     await reused.monitor.scan();
     assert.deepEqual(reused.monitor.snapshotPids(), []);
-    assert.equal(await reused.monitor.stop('app-reuse', 41001), false);
+    const staleManagedId = reused.monitor.processesFor('app-reuse')[0]?.managedId;
+    assert.ok(staleManagedId);
+    assert.equal(await reused.monitor.stop('app-reuse', 41001, staleManagedId), false);
     assert.deepEqual(reused.killed, []);
     await assert.rejects(reused.monitor.killSession('app-reuse'), /did not terminate/);
     assert.deepEqual(reused.killed, []);

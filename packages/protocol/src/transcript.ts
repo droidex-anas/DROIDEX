@@ -2,6 +2,9 @@ import type { ModelSwitch, SessionRole } from './sessions.js';
 
 export interface AgentProcess {
   pid: number;
+  // Opaque sidecar identity for provider-managed rows, echoed on stop so a
+  // stale row cannot terminate a replacement job reusing the same PID.
+  managedId?: string;
   name: string;
   command: string;
   originCommand?: string;

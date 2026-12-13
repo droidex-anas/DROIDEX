@@ -38,22 +38,27 @@ interface ManagedRoot {
   displayCommand?: string | undefined;
   kind: 'provider' | 'provisional' | 'work';
   isAlive: () => boolean;
+  managedId: string;
   startedAt?: number;
   terminate: () => Promise<boolean>;
 }
 
-type TrackedRoot = {
-  appSessionId: string;
-  displayCommand?: string | undefined;
-} & (
+type TrackedRoot =
+  | ManagedRoot
   | {
+      appSessionId: string;
+      displayCommand?: string | undefined;
       kind: 'provider' | 'provisional' | 'work';
       isAlive: () => boolean;
       startedAt?: number;
-      terminate?: () => Promise<boolean>;
+      terminate?: undefined;
     }
-  | { kind: 'adopted'; startedAt: number }
-);
+  | {
+      appSessionId: string;
+      displayCommand?: string | undefined;
+      kind: 'adopted';
+      startedAt: number;
+    };
 
 interface TrackRootOptions {
   kind?: 'provider' | 'provisional' | 'work';
@@ -113,6 +118,7 @@ export class AgentProcessMonitor {
   private disposed = false;
   private persistedSnapshot = '';
   private snapshotDirty = true;
+  private nextManagedId = 1;
 
   constructor(private readonly d: AgentProcessMonitorDependencies) {}
 
@@ -145,27 +151,43 @@ export class AgentProcessMonitor {
       previous?.appSessionId === appSessionId &&
       previous.kind !== 'adopted' &&
       previous.isAlive() &&
+      isManagedRoot(previous) === (options.terminate !== undefined) &&
       sameIdentity
     ) {
       if (previous.kind === 'provisional') previous.kind = kind;
       if (previous.startedAt === undefined && options.startedAt !== undefined) {
         previous.startedAt = options.startedAt;
       }
-      if (options.terminate !== undefined) previous.terminate = options.terminate;
+      if (isManagedRoot(previous) && options.terminate !== undefined) {
+        previous.terminate = options.terminate;
+      }
       if (options.displayCommand !== undefined) previous.displayCommand = options.displayCommand;
       return;
     }
-    if (previous && isManagedRoot(previous)) {
-      this.pruneManagedRoot(previous.appSessionId, previous);
+    if (previous) {
+      if (isManagedRoot(previous)) this.pruneManagedRoot(previous.appSessionId, previous);
+      this.startTimeByPid.delete(rootPid);
     }
-    this.roots.set(rootPid, {
-      appSessionId,
-      kind,
-      isAlive,
-      displayCommand: options.displayCommand,
-      ...(options.startedAt !== undefined ? { startedAt: options.startedAt } : {}),
-      ...(options.terminate !== undefined ? { terminate: options.terminate } : {}),
-    });
+    this.roots.set(
+      rootPid,
+      options.terminate !== undefined
+        ? {
+            appSessionId,
+            kind,
+            isAlive,
+            managedId: `managed-${String(this.nextManagedId++)}`,
+            displayCommand: options.displayCommand,
+            ...(options.startedAt !== undefined ? { startedAt: options.startedAt } : {}),
+            terminate: options.terminate,
+          }
+        : {
+            appSessionId,
+            kind,
+            isAlive,
+            displayCommand: options.displayCommand,
+            ...(options.startedAt !== undefined ? { startedAt: options.startedAt } : {}),
+          },
+    );
     this.noteActivity();
     this.arm();
   }
@@ -222,6 +244,7 @@ export class AgentProcessMonitor {
     if (removed?.appSessionId !== appSessionId) return;
     this.roots.delete(rootPid);
     if (isManagedRoot(removed)) this.pruneManagedRoot(appSessionId, removed);
+    this.startTimeByPid.delete(rootPid);
     this.dropIfRootless(appSessionId);
     this.persistSnapshot();
     if (!this.hasWork()) this.disarm();
@@ -231,7 +254,10 @@ export class AgentProcessMonitor {
     const managed = this.managedDescendants.get(appSessionId);
     if (!managed) return;
     for (const [pid, owner] of managed.rootByPid) {
-      if (owner.root === root) managed.rootByPid.delete(pid);
+      if (owner.root === root) {
+        managed.rootByPid.delete(pid);
+        this.startTimeByPid.delete(pid);
+      }
     }
     managed.rows = managed.rows.filter((row) => managed.rootByPid.has(row.pid));
     if (managed.rows.length === 0) this.managedDescendants.delete(appSessionId);
@@ -348,10 +374,11 @@ export class AgentProcessMonitor {
     return this.scanning;
   }
 
-  async stop(appSessionId: string, pid: number): Promise<boolean> {
+  async stop(appSessionId: string, pid: number, managedId?: string): Promise<boolean> {
     const managedOwner = this.managedDescendants.get(appSessionId)?.rootByPid.get(pid);
     if (managedOwner) {
       if (
+        managedId !== managedOwner.root.managedId ||
         this.roots.get(managedOwner.pid) !== managedOwner.root ||
         managedOwner.root.appSessionId !== appSessionId ||
         !managedOwner.root.isAlive()
@@ -362,6 +389,7 @@ export class AgentProcessMonitor {
       await this.scan();
       return stopped;
     }
+    if (managedId !== undefined) return false;
     const rows = this.descendants.get(appSessionId) ?? [];
     const target = rows.find((row) => row.pid === pid);
     if (!target) return false;
@@ -724,7 +752,8 @@ export class AgentProcessMonitor {
     // Populated only once everything below has succeeded and been committed;
     // the publish loop runs after this try/catch (see below) so a throwing
     // `emit` can never be mistaken for a scan failure.
-    let toPublish: Map<string, ProcessRecord[]> | null = null;
+    let toPublish: Map<string, { rows: ProcessRecord[]; managedIds: Map<number, string> }> | null =
+      null;
     let now = 0;
     try {
       const observedRoots = new Map(this.roots);
@@ -761,10 +790,16 @@ export class AgentProcessMonitor {
       for (const [id, entry] of finalComputation.managed) this.managedDescendants.set(id, entry);
       this.lastScanFailed = false;
       toPublish = new Map(
-        [...finalComputation.os].map(([id, rows]) => [
-          id,
-          [...rows, ...(finalComputation.managed.get(id)?.rows ?? [])],
-        ]),
+        [...finalComputation.os].map(([id, rows]) => {
+          const managed = finalComputation.managed.get(id);
+          const managedIds = new Map<number, string>();
+          if (managed) {
+            for (const [pid, owner] of managed.rootByPid) {
+              managedIds.set(pid, owner.root.managedId);
+            }
+          }
+          return [id, { rows: [...rows, ...(managed?.rows ?? [])], managedIds }];
+        }),
       );
     } catch (error) {
       // Keep the previous snapshot untouched; warn once per outage instead
@@ -776,8 +811,11 @@ export class AgentProcessMonitor {
     }
     if (!toPublish) return;
     this.persistSnapshot();
-    for (const [appSessionId, rows] of toPublish) {
-      this.publish(appSessionId, visibleProcesses(this.rowsForPresentation(rows), now, this.ports));
+    for (const [appSessionId, { rows, managedIds }] of toPublish) {
+      this.publish(
+        appSessionId,
+        visibleProcesses(this.rowsForPresentation(rows), now, this.ports, managedIds),
+      );
     }
   }
 
@@ -837,6 +875,8 @@ export class AgentProcessMonitor {
         continue;
       }
       this.roots.delete(pid);
+      if (isManagedRoot(root)) this.pruneManagedRoot(root.appSessionId, root);
+      this.startTimeByPid.delete(pid);
       orphaned.add(root.appSessionId);
     }
     // Same cleanup `untrack` does: a session whose last root just died must

@@ -107,6 +107,8 @@ function processList(value: unknown): boolean {
       (p: unknown) =>
         isRecord(p) &&
         positiveSafeInteger(p.pid) &&
+        (p.managedId === undefined ||
+          (typeof p.managedId === 'string' && p.managedId.length > 0)) &&
         typeof p.name === 'string' &&
         typeof p.command === 'string' &&
         (p.originCommand === undefined || typeof p.originCommand === 'string') &&

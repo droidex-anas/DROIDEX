@@ -8,6 +8,7 @@ import {
   TICK_MS,
 } from './AgentProcessMonitor.js';
 import { killDroidBackgroundProcess } from '../providers/droid/droidBackgroundProcesses.js';
+import type { AgentProcess } from '@droidex/protocol';
 import type { ProcessRecord } from './processTree.js';
 
 const providerRow: ProcessRecord = {
@@ -266,10 +267,13 @@ test('managed descendants stop via daemon callback and untracking one managed ro
     });
     await monitor.scan();
     // Shell wrapper 100 is hidden in presentation; displayed row is descendant 101.
+    const displayed = monitor.processesFor('s1');
     assert.deepEqual(
-      monitor.processesFor('s1').map((p) => p.pid),
+      displayed.map((p) => p.pid),
       [101, 200],
     );
+    const managedId101 = displayed[0]?.managedId;
+    assert.ok(managedId101);
 
     // Mock PID 101 reused by an unrelated process within the start-time window, then Stop it.
     table = [
@@ -277,7 +281,7 @@ test('managed descendants stop via daemon callback and untracking one managed ro
       { pid: 101, ppid: 1, startedAt: 500, command: 'unrelated-reused-descendant' },
       table[2],
     ];
-    assert.equal(await monitor.stop('s1', 101), true);
+    assert.equal(await monitor.stop('s1', 101, managedId101), true);
     assert.deepEqual(terminated, ['bg-1']);
     assert.deepEqual(killed, []);
 
@@ -290,7 +294,7 @@ test('managed descendants stop via daemon callback and untracking one managed ro
       { pid: 200, ppid: 1, startedAt: 0, command: 'node other-bg.js' },
     ];
     assert.deepEqual(monitor.snapshotPids(), []);
-    assert.equal(await monitor.stop('s1', 101), false);
+    assert.equal(await monitor.stop('s1', 101, managedId101), false);
     await monitor.killSession('s1');
     assert.deepEqual(terminated, ['bg-1', 'bg-2']);
     assert.deepEqual(killed, []);
@@ -381,10 +385,9 @@ test('stop on cached managed descendant or root never terminates a replacement d
       },
     });
     await monitor.scan();
-    assert.deepEqual(
-      monitor.processesFor('s1').map((p) => p.pid),
-      [101],
-    );
+    const job1Row = monitor.processesFor('s1')[0];
+    assert.equal(job1Row?.pid, 101);
+    assert.ok(job1Row?.managedId);
 
     // Job 1 exits and replacement job 2 reuses PID 100 before the next scan.
     job1Alive = false;
@@ -396,16 +399,111 @@ test('stop on cached managed descendant or root never terminates a replacement d
         return Promise.resolve(true);
       },
     });
-    assert.equal(await monitor.stop('s1', 101), false);
+    assert.equal(await monitor.stop('s1', 101, job1Row.managedId), false);
+    assert.equal(await monitor.stop('s1', 100, job1Row.managedId), false);
+    assert.deepEqual(terminated, []);
+    assert.deepEqual(killed, []);
+
+    // Once the next scan observes job 2, stopping with its fresh managedId terminates job 2.
+    table = [{ pid: 100, ppid: 1, startedAt: 500, command: 'node replacement.js' }];
+    await monitor.scan();
+    const job2Row = monitor.processesFor('s1')[0];
+    assert.equal(job2Row?.pid, 100);
+    assert.ok(job2Row?.managedId);
+    assert.notEqual(job2Row.managedId, job1Row.managedId);
+    assert.equal(await monitor.stop('s1', 100, job1Row.managedId), false);
+    assert.equal(await monitor.stop('s1', 100), false);
+    assert.equal(await monitor.stop('s1', 100, job2Row.managedId), true);
+    assert.deepEqual(terminated, ['bg-replacement']);
+    assert.deepEqual(killed, []);
+  } finally {
+    monitor.dispose();
+  }
+});
+
+test('stale Stop after next scan never terminates a same-command replacement daemon job reusing the same PID', async () => {
+  const terminated: string[] = [];
+  const killed: Array<[number, 'SIGTERM' | 'SIGKILL']> = [];
+  const published: AgentProcess[][] = [];
+  let table: ProcessRecord[] = [{ pid: 100, ppid: 1, startedAt: 0, command: 'node worker.js' }];
+  const monitor = new AgentProcessMonitor({
+    listProcesses: () => Promise.resolve(table),
+    listWorkingDirectories: () => Promise.resolve(new Map()),
+    listListeningPorts: () => Promise.resolve(new Map()),
+    kill: (pid, signal) => {
+      killed.push([pid, signal]);
+    },
+    emit: (_appSessionId, processes) => {
+      published.push(processes);
+    },
+    schedule: () => ({ cancel: () => undefined }),
+    scheduleKillPoll: (cb) => {
+      queueMicrotask(cb);
+      return { cancel: () => undefined };
+    },
+    now: () => 10_000,
+  });
+  try {
+    let job1Alive = true;
+    monitor.track('s1', 100, () => job1Alive, {
+      kind: 'work',
+      startedAt: 0,
+      terminate: () => {
+        terminated.push('bg-old');
+        return Promise.resolve(true);
+      },
+    });
+    await monitor.scan();
+    assert.equal(published.length, 1);
+    const staleRow = published[0]?.[0];
+    assert.equal(staleRow?.pid, 100);
+    assert.equal(staleRow?.startedAt, 0);
+    assert.ok(staleRow?.managedId);
+
+    // Same-command replacement job reuses PID 100 within the ps rounding window (500ms).
+    job1Alive = false;
+    let job2Alive = true;
+    monitor.track('s1', 100, () => job2Alive, {
+      kind: 'work',
+      startedAt: 500,
+      terminate: () => {
+        terminated.push('bg-replacement');
+        job2Alive = false;
+        return Promise.resolve(true);
+      },
+    });
+    table = [{ pid: 100, ppid: 1, startedAt: 500, command: 'node worker.js' }];
+    await monitor.scan();
+
+    // Scan must publish the replacement row with a new managedId and updated startedAt.
+    assert.equal(published.length, 2);
+    const currentRow = published[1]?.[0];
+    assert.equal(currentRow?.pid, 100);
+    assert.equal(currentRow?.startedAt, 500);
+    assert.ok(currentRow?.managedId);
+    assert.notEqual(currentRow.managedId, staleRow.managedId);
+
+    // Stale Stop (old managedId or missing managedId) must be rejected without calling terminate.
+    assert.equal(await monitor.stop('s1', 100, staleRow.managedId), false);
     assert.equal(await monitor.stop('s1', 100), false);
     assert.deepEqual(terminated, []);
     assert.deepEqual(killed, []);
 
-    // Once the next scan observes job 2, stopping its scanned row terminates job 2.
-    table = [{ pid: 100, ppid: 1, startedAt: 500, command: 'node replacement.js' }];
-    await monitor.scan();
-    assert.equal(await monitor.stop('s1', 100), true);
+    // Stop carrying the replacement row's managedId terminates the replacement job.
+    assert.equal(await monitor.stop('s1', 100, currentRow.managedId), true);
     assert.deepEqual(terminated, ['bg-replacement']);
+    assert.deepEqual(killed, []);
+
+    // If an OS-owned descendant later reuses PID 100, a stale managedId never kills it either.
+    monitor.untrack(100, 's1');
+    monitor.track('s1', 90, () => true);
+    table = [
+      { pid: 90, ppid: 1, startedAt: 0, command: 'claude' },
+      { pid: 100, ppid: 90, startedAt: 500, command: 'node worker.js' },
+    ];
+    await monitor.scan();
+    assert.equal(monitor.processesFor('s1')[0]?.managedId, undefined);
+    assert.equal(await monitor.stop('s1', 100, currentRow.managedId), false);
     assert.deepEqual(killed, []);
   } finally {
     monitor.dispose();

@@ -1583,7 +1583,7 @@ export class SessionManager {
         await this.lifecycle.close(cmd.appSessionId);
         return;
       case 'session.processes.stop':
-        await this.agentProcesses.stop(cmd.appSessionId, cmd.pid);
+        await this.agentProcesses.stop(cmd.appSessionId, cmd.pid, cmd.managedId);
         // Stopping the last process a session was holding can make it retirable.
         this.runtimeRetirement.arm();
         return;
