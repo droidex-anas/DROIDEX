@@ -65,6 +65,13 @@ browser asks you to update DROIDEX on the laptop, or to reload the page, instead
 of connecting. Desktop features the laptop does not know yet fail with the same
 advice.
 
+A protocol version bump (REMOTE_PROTOCOL_VERSION in
+`packages/remote/src/application.ts`) therefore ships in a fixed order: release
+the laptop app first and give it time to reach users, then deploy the web
+client. Deploying the client first would show every paired browser the "update
+DROIDEX on your laptop" diagnostic before that update exists. Laptops on the
+older version keep working with the older client until either side updates.
+
 A trusted browser has the same control as the laptop window, so approve only
 browsers you own and keep trust durations short on shared machines. A few
 features drive the laptop's own screen and stay there: built-in browser panes,

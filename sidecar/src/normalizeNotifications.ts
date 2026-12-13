@@ -84,6 +84,17 @@ export function classifyNotification(
   if (sessionTitle) return { kind: 'sessionTitle', sessionTitle };
   const skillActivation = skillActivationFromNotification(raw);
   if (skillActivation) return { kind: 'text', text: skillActivation.message };
+  // The SDK conversion retypes this tally as `token_usage_update` and drops
+  // `lastCallTokenUsage`, which would make normalize read the cumulative
+  // lifetime totals as the current context window. Forward the raw shape so
+  // the meter only ever counts the last call.
+  if (
+    raw &&
+    typeof raw === 'object' &&
+    !Array.isArray(raw) &&
+    (raw as Record<string, unknown>).type === 'session_token_usage_changed'
+  )
+    return { kind: 'stream', messages: [raw] };
   const converted = convertNotificationToStreamMessage(raw);
   return { kind: 'stream', messages: notificationMessages(converted) };
 }

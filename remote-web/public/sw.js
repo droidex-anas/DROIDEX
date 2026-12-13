@@ -50,14 +50,21 @@ self.addEventListener('push', (event) => {
     data: { url },
   }));
 });
+// The click is the one signal that the user asked for the pending session:
+// the page reads it only through this marker, never on a plain focus or
+// reconnect, so a browser that happens to be open never consumes a click
+// meant for another device. Same-tab focus only changes the hash, which the
+// page hears as a hashchange; a fresh navigation carries it at load.
+const ACTIVATE_HASH = '#droidex-activate';
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
+  const target = event.notification.data.url + ACTIVATE_HASH;
   event.waitUntil(self.clients.matchAll({ type: 'window' }).then(async (windows) => {
     const client = windows[0];
     if (client) {
-      await client.navigate(event.notification.data.url);
+      await client.navigate(target);
       return client.focus();
     }
-    return self.clients.openWindow(event.notification.data.url);
+    return self.clients.openWindow(target);
   }));
 });

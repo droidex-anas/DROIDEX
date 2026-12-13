@@ -94,14 +94,43 @@ export function createRemoteDesktopApi(
 
     // The laptop pushes agent alerts to this browser, so the renderer's own alerts would double them.
     notify: () => Promise.resolve({ shown: false, reason: 'unsupported' }),
-    // A tapped notification usually opens this page while it reconnects, so the
-    // renderer asks the laptop again as soon as it is reachable.
-    onNotificationActivate: (handler) =>
-      connection.onStatus((status) => {
-        if (status.kind === 'ready') handler();
-      }),
-    // A disconnected or older laptop has nothing to open yet; the renderer asks
-    // again on reconnect and whenever this page returns to the foreground.
+    // Only a notification click may read the pending session: the service
+    // worker marks it in the URL hash (sw.js), and a plain focus, load or
+    // reconnect carries no marker, so a browser that merely happens to be open
+    // never consumes a click meant for another device. The chat the click
+    // means is only known to the laptop, so the read waits for a ready
+    // connection however early the marker arrives.
+    onNotificationActivate: (handler) => {
+      let armed = false;
+      let ready = false;
+      const stripMarker = () => {
+        if (window.location.hash !== '#droidex-activate') return false;
+        history.replaceState(null, '', window.location.pathname + window.location.search);
+        return true;
+      };
+      const maybeFire = () => {
+        if (!armed || !ready) return;
+        armed = false;
+        handler();
+      };
+      const mark = () => {
+        if (!stripMarker()) return;
+        armed = true;
+        maybeFire();
+      };
+      mark();
+      window.addEventListener('hashchange', mark);
+      const offStatus = connection.onStatus((status) => {
+        ready = status.kind === 'ready';
+        maybeFire();
+      });
+      return () => {
+        window.removeEventListener('hashchange', mark);
+        offStatus();
+      };
+    },
+    // A disconnected or older laptop has nothing to open yet; a failed read
+    // simply leaves the click for the next activation.
     readPendingNotificationSession: () =>
       connection.call('readPendingNotificationSession', []).then(
         (pending) => pending as { appSessionId: string } | null,

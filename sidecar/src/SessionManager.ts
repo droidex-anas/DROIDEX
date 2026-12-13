@@ -792,9 +792,13 @@ export class SessionManager {
         this.settleAutomaticCompaction(settlement);
       },
       onPrimaryNotification: (target, notification) => {
+        // The stable source id, like the stream path's: after a compaction or
+        // fork replaces the provider session, target.providerSessionId no
+        // longer matches the session the totals belong to and the usage would
+        // drop at SessionContext's stable-id check.
         this.eventFlow.applyNotification(
           target.appSessionId,
-          target.providerSessionId,
+          target.sourceSessionId,
           'primary',
           notification,
         );

@@ -262,6 +262,7 @@ void usageSessions.queue(manager.appSessionIds());
 // Indexing runs in the background from shortly after launch so the ledger
 // keeps up live, without slowing startup or waiting for Profile to open.
 const usageStartTimer = setTimeout(() => {
+  if (shuttingDown) return;
   usage.start();
   void usageSessions.queue([], true);
 }, USAGE_WORKER_START_DELAY_MS);
@@ -428,6 +429,9 @@ const outsideSecrets = startOutsideEndpoint(secretsChannel, (event) => {
 async function shutdown(): Promise<void> {
   if (shuttingDown) return;
   shuttingDown = true;
+  // The usage worker's delayed start must never fire into a settling shutdown;
+  // its own stage only runs after sessions drain, which is far too late.
+  clearTimeout(usageStartTimer);
   stopReconciliationTimer();
   void outsideSecrets.close();
   lazyProjects.current?.close();

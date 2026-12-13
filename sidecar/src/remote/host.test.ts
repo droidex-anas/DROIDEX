@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createECDH, randomBytes } from 'node:crypto';
 import { once } from 'node:events';
 import test, { type TestContext } from 'node:test';
 import { WebSocketServer, type RawData, type WebSocket } from 'ws';
@@ -19,7 +20,8 @@ import {
 } from '../../../packages/remote/src/index.js';
 import { remoteMessage, type RemoteMessage } from '../../../packages/remote/src/application.js';
 import { createRemoteHost } from './host.js';
-import { loadHostState } from './hostState.js';
+import { createPushIdentity } from './push.js';
+import { loadHostState, privateKeySchema } from './hostState.js';
 
 const UNLIMITED = { bytesPerSecond: Number.MAX_SAFE_INTEGER, framesPerSecond: 1_000_000 };
 
@@ -236,9 +238,17 @@ test(
     host.resume();
     await relay.until(() => relay.received.includes('authorized'));
 
-    // Four unacknowledged pongs fill the laptop's send window.
+    // Four unacknowledged pongs fill the laptop's send window. Authorize now
+    // also sends a state snapshot, so first wait for it and finish one ping
+    // round trip: the socket is ordered, so once that pong is sent the laptop
+    // has processed every acknowledgement the browser wrote before the ping
+    // and the window is empty again.
+    await relay.until(() => relay.received.includes('event'));
+    relay.send({ type: 'ping' });
+    await relay.until(() => relay.received.includes('pong'));
     relay.stopAcknowledging();
-    for (let pongs = 1; pongs <= 4; pongs++) {
+    const ackedPongs = relay.received.filter((type) => type === 'pong').length;
+    for (let pongs = ackedPongs + 1; pongs <= ackedPongs + 4; pongs++) {
       relay.send({ type: 'ping' });
       await relay.until(() => relay.received.filter((type) => type === 'pong').length === pongs);
     }
@@ -351,7 +361,7 @@ test(
 );
 
 /** A running host whose relay's first browser is a device the laptop remembers. */
-async function hostWithRememberedBrowser(t: TestContext) {
+async function hostWithRememberedBrowser(t: TestContext, options?: { subscribable?: boolean }) {
   const keys = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, [
     'sign',
     'verify',
@@ -373,13 +383,27 @@ async function hostWithRememberedBrowser(t: TestContext) {
   state.privateKey = await crypto.subtle.exportKey('jwk', keys.privateKey);
   state.secret = secret;
   state.authenticatorReady = true;
+  const deviceId = await fingerprint(remembered.publicKey);
   state.devices.push({
-    id: await fingerprint(remembered.publicKey),
+    id: deviceId,
     name: 'Phone',
     publicKey: remembered.publicKey,
     expiresAt: Date.now() + 86_400_000,
     lastSeenAt: 0,
   });
+  if (options?.subscribable) {
+    const receiver = createECDH('prime256v1');
+    const point = receiver.generateKeys();
+    const identity = await createPushIdentity();
+    state.pushIdentity = {
+      publicKey: identity.publicKey,
+      privateKey: privateKeySchema.parse(identity.privateKey),
+    };
+    state.subscriptions[deviceId] = {
+      endpoint: 'https://fcm.googleapis.com/fcm/send/test-subscription',
+      keys: { p256dh: point.toString('base64url'), auth: randomBytes(16).toString('base64url') },
+    };
+  }
   const host = await createRemoteHost({
     load: async () => JSON.stringify(state),
     save: async () => undefined,
@@ -479,26 +503,47 @@ test(
 );
 
 test(
-  'a remembered browser opens the session the laptop last notified about, once',
+  'a remembered browser opens the session a delivered push pointed at, once',
   { timeout: 10_000 },
   async (t) => {
     t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
-    const { host, relay, call } = await hostWithRememberedBrowser(t);
+    t.mock.method(globalThis, 'fetch', () => Promise.resolve(new Response(null, { status: 201 })));
+    const { host, relay, call } = await hostWithRememberedBrowser(t, { subscribable: true });
     const read = async () => {
       const result = await call(relay, 'readPendingNotificationSession');
       assert.ok(result.ok);
       return result.value;
     };
+    const settle = async () => {
+      for (let round = 0; round < 20; round++) await new Promise((r) => setImmediate(r));
+    };
 
     assert.equal(await read(), null);
     host.notifyDevices('session-1');
+    await settle();
     assert.deepEqual(await read(), { appSessionId: 'session-1' });
+    // An activation naming another session does not consume the target.
     await call(relay, 'ackNotificationActivate', ['session-2']);
     assert.deepEqual(await read(), { appSessionId: 'session-1' });
+
+    // Within the throttle window no push goes out, so nothing can be clicked
+    // and the live target must survive rather than point nowhere.
+    host.notifyDevices('session-2');
+    await settle();
+    assert.deepEqual(await read(), { appSessionId: 'session-1' });
+
+    // The activation that matches consumes it: the deep link opens once.
     await call(relay, 'ackNotificationActivate', ['session-1']);
     assert.equal(await read(), null);
 
-    host.notifyDevices('session-3');
+    // Past the throttle window a fresh notification is delivered again and
+    // repoints the target.
+    t.mock.timers.setTime(Date.now() + 31_000);
+    host.notifyDevices('session-2');
+    await settle();
+    assert.deepEqual(await read(), { appSessionId: 'session-2' });
+
+    // The target expires with the notification's relevance.
     t.mock.timers.setTime(Date.now() + 10 * 60_000);
     assert.equal(await read(), null);
   },

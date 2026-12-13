@@ -101,7 +101,7 @@ export type RemoteHostEvent = (typeof REMOTE_HOST_EVENTS)[number];
 
 // The web client deploys at once while laptops update later; both sides must
 // speak the same tunnel protocol, so a browser stops at a mismatch.
-export const REMOTE_PROTOCOL_VERSION = 1;
+export const REMOTE_PROTOCOL_VERSION = 2;
 
 export interface RemoteAuth {
   type: 'auth';

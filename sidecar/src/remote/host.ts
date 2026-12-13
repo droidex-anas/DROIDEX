@@ -372,6 +372,10 @@ export async function createRemoteHost(options: {
       case 'getRemoteState':
         return browserState(peer);
       case 'decideRemoteRequest':
+        // Cheapest check first: a browser that is not remembered can never
+        // decide, so it must not even join the shared mutation queue.
+        if (!remembered(peer))
+          throw new Error('Approve new devices from a trusted device or your laptop.');
         await decide(args[0], args[1], peer);
         return browserState(peer);
       case 'readPendingNotificationSession':
@@ -407,8 +411,18 @@ export async function createRemoteHost(options: {
       if (item.rememberDevice && others.length >= 20)
         throw new Error('Revoke a device before pairing another');
       pending.delete(id);
+      const previousDevices = state.devices;
       state.devices = item.rememberDevice ? [...others, approvedDevice] : others;
-      if (item.rememberDevice) await persist();
+      try {
+        if (item.rememberDevice) await persist();
+      } catch (error) {
+        // A failed write must not leave the browser trusted in memory: the
+        // next successful persist would save a device the laptop never
+        // approved durably, so restore both halves and let the caller retry.
+        state.devices = previousDevices;
+        pending.set(id, item);
+        throw error;
+      }
       if (active(item.peer) && !item.peer.dismissed) authorize(item.peer, approvedDevice);
       changed();
       return snapshot();
@@ -455,7 +469,7 @@ export async function createRemoteHost(options: {
       rememberDevice: state.settings.trustDays > 0,
     });
     changed();
-    push.notify('pairing');
+    void push.notify('pairing');
     send(peer, { type: 'pairing', deviceId: id });
   }
   function authorize(peer: Peer, device: RemoteDevice): void {
@@ -484,6 +498,11 @@ export async function createRemoteHost(options: {
       expiresAt: device.expiresAt,
       pushPublicKey: remembered ? (state.pushIdentity?.publicKey ?? null) : null,
     });
+    // A remembered browser reconnects with whatever it last saw; its mounted
+    // hook only re-reads on this event, so approvals made while it was away
+    // (a device revoked on the laptop, a pairing approved elsewhere) reach it
+    // now rather than on the next laptop-side change.
+    send(peer, { type: 'event', event: 'onRemoteState', payload: browserState(peer) });
   }
   function mutate<T>(action: () => Promise<T>): Promise<T> {
     const run = mutations.then(action);
@@ -507,9 +526,14 @@ export async function createRemoteHost(options: {
   return {
     snapshot,
     notifyDevices(appSessionId: string | null) {
-      // A notice about no particular chat supersedes the last one's deep link.
-      attention = appSessionId ? { appSessionId, expiresAt: Date.now() + ATTENTION_MS } : null;
-      push.notify('attention');
+      // The target belongs to the click, so it is only remembered when a push
+      // service actually accepted one: a throttled or undeliverable burst must
+      // not overwrite what an earlier, delivered notification still points at.
+      void push.notify('attention').then((sent) => {
+        if (!sent) return;
+        // A notice about no particular chat supersedes the last one's deep link.
+        attention = appSessionId ? { appSessionId, expiresAt: Date.now() + ATTENTION_MS } : null;
+      });
     },
     getPublishedProfile() {
       const credentials = profileCredentials();

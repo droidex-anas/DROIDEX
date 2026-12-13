@@ -172,34 +172,47 @@ export function createPushNotifications(
   getState: () => Stored,
   save: () => Promise<void>,
   failed: (message: string) => void,
-): { notify(kind: PushKind): void } {
+): { notify(kind: PushKind): Promise<boolean> } {
   // Separate throttles, so a burst of agent alerts never holds back a pairing request.
   const lastPushAt: Record<PushKind, number> = { attention: 0, pairing: 0 };
   return {
-    notify(kind) {
+    // Resolves whether at least one push service accepted a notification, so
+    // the host only deep-links clicks that can actually happen: a throttled or
+    // undeliverable kind produces nothing to click.
+    async notify(kind) {
       const state = getState();
       const now = Date.now();
-      if (!state.settings.enabled || !state.pushIdentity || now - lastPushAt[kind] < 30_000) return;
+      if (!state.settings.enabled || !state.pushIdentity || now - lastPushAt[kind] < 30_000)
+        return false;
       lastPushAt[kind] = now;
       const url = `${state.settings.clientUrl.replace(/\/$/, '')}/${state.settings.profile.username}`;
+      const attempts: Promise<boolean>[] = [];
       for (const device of state.devices) {
         if (device.expiresAt <= now || !Object.hasOwn(state.subscriptions, device.id)) continue;
         const subscription = state.subscriptions[device.id];
-        void sendRemotePush(subscription, state.pushIdentity, url)
-          .then(async (result) => {
-            const current = getState();
-            if (result !== 'expired' || current.subscriptions[device.id] !== subscription) return;
-            Reflect.deleteProperty(current.subscriptions, device.id);
-            try {
-              await save();
-            } catch {
-              failed('Could not save notification settings');
-            }
-          })
-          .catch(() => {
-            failed('Push delivery failed. Open the web app to reconnect.');
-          });
+        attempts.push(
+          sendRemotePush(subscription, state.pushIdentity, url)
+            .then(async (result) => {
+              const current = getState();
+              if (result === 'expired' && current.subscriptions[device.id] === subscription) {
+                Reflect.deleteProperty(current.subscriptions, device.id);
+                try {
+                  await save();
+                } catch {
+                  failed('Could not save notification settings');
+                }
+              }
+              return result === 'sent';
+            })
+            .catch(() => {
+              failed('Push delivery failed. Open the web app to reconnect.');
+              return false;
+            }),
+        );
       }
+      if (attempts.length === 0) return false;
+      const results = await Promise.all(attempts);
+      return results.some(Boolean);
     },
   };
 }
