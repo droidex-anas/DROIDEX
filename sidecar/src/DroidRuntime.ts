@@ -893,6 +893,7 @@ export class DroidRuntime implements FactoryRuntime {
           }
           mustCloseRemote = false;
         }
+        if (host.scopedEnvironment) await this.closeHostIfEmpty(host);
       },
       () => {
         this.retireHostIfEmpty(host);
@@ -912,10 +913,15 @@ export class DroidRuntime implements FactoryRuntime {
     return closing;
   }
 
-  private retireHostIfEmpty(host: DaemonHost): void {
-    if (host.closed || !host.isEmpty || (!host.retired && !host.scopedEnvironment)) return;
+  private closeHostIfEmpty(host: DaemonHost): Promise<void> {
+    if (host.closed || !host.isEmpty || (!host.retired && !host.scopedEnvironment))
+      return Promise.resolve();
     if (!host.retired) this.daemons.delete(host.key);
-    void this.closeHost(host);
+    return this.closeHost(host);
+  }
+
+  private retireHostIfEmpty(host: DaemonHost): void {
+    void this.closeHostIfEmpty(host);
   }
 
   private async acquireHostForSession({

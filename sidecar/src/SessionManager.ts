@@ -2623,7 +2623,13 @@ export class SessionManager {
     );
     if (!liveSession.summary.droidProfile)
       this.accountUsage.afterTurn(liveSession.summary.provider);
-    if (this.library && this.isCurrentPrimarySession(liveSession)) {
+    const liveForId = this.registry.getLive(liveSession.summary.appSessionId);
+    if (
+      this.library &&
+      !this.shutdownPromise &&
+      !this.library.closed &&
+      (liveForId === undefined || liveForId === liveSession)
+    ) {
       try {
         const { summary } = liveSession;
         const project = this.projectForSession?.(summary.appSessionId);

@@ -597,7 +597,7 @@ export default function ChatView({
   // The title's menu acts on the chat itself, so a crumb or a tile's handle
   // (which the title already is) gets none.
   const titleActions: ChatTitleActions | undefined =
-    activeSession && !viewingChildSession && !origin && !tile
+    activeSession && !viewingChildSession && !tile
       ? {
           onRename: (title) => {
             renameChat(activeSession.appSessionId, title);

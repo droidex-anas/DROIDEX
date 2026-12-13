@@ -392,7 +392,7 @@ export function* profileFiles(
   const projects = join(root, 'projects');
   for (const [projectId, projectTitle] of projectTitles) {
     if (basename(projectId) !== projectId || ignored(projectId)) continue;
-    for (const path of filesUnder(join(projects, projectId)))
+    for (const path of filesUnder(join(projects, projectId), 4))
       yield [
         { root, path, from: 'project', since },
         { projectId, projectTitle },

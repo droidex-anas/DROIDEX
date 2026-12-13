@@ -339,15 +339,21 @@ function librarySyncStopped(): boolean {
 }
 
 async function backfillLibrary() {
-  const [, projects] = await Promise.all([manager.whenSessionHistoryReady(), loadProjects()]);
+  const [, projects] = await Promise.all([
+    manager.whenSessionHistoryReady(),
+    loadProjects().catch((error: unknown) => {
+      console.warn('Library backfill could not load projects:', errMsg(error));
+      return undefined;
+    }),
+  ]);
   if (librarySyncStopped()) return { artifactsAdded: 0, memoriesAdded: 0 };
-  const titles = new Map(projects.list().map(({ id, name }) => [id, name]));
+  const titles = new Map(projects ? projects.list().map(({ id, name }) => [id, name]) : []);
   const outcome = await library.runBackfill(titles);
   if (librarySyncStopped()) return outcome;
   const historyCount = await captureRecentHistory(
     library,
     manager,
-    (id) => projects.projectForSession(id),
+    (id) => projects?.projectForSession(id),
     librarySyncStopped,
   );
   return { ...outcome, artifactsAdded: outcome.artifactsAdded + historyCount };
