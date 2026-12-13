@@ -18,6 +18,9 @@ const dns = require('node:dns/promises');
 const { MAX_PAGE_BYTES, attributeOf, fetchFollowing } = require('./favicons.cjs');
 
 const CACHE_LIMIT = 256;
+// A pull request moves (merged, more commits) while the app stays open, so its
+// answer is asked again after a minute; a page's is kept for the session.
+const PULL_REQUEST_FRESH_MS = 60_000;
 const NAMED_ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
 
 function decodeEntities(text) {
@@ -154,7 +157,8 @@ function createLinkPreviews({ userAgent, runGh, fetchImpl = fetch, lookup = dns.
 
   // Newest in, oldest out.
   function remember(key, preview) {
-    settled.set(key, preview);
+    settled.delete(key);
+    settled.set(key, { preview, at: Date.now() });
     if (settled.size > CACHE_LIMIT) settled.delete(settled.keys().next().value);
   }
 
@@ -164,7 +168,10 @@ function createLinkPreviews({ userAgent, runGh, fetchImpl = fetch, lookup = dns.
     const url = new URL(href);
     url.hash = '';
     const key = url.href;
-    if (settled.has(key)) return Promise.resolve(settled.get(key));
+    const known = settled.get(key);
+    if (known && (!pullRequestOf(url) || Date.now() - known.at < PULL_REQUEST_FRESH_MS)) {
+      return Promise.resolve(known.preview);
+    }
     let pending = inFlight.get(key);
     if (!pending) {
       // A refused host, a private page, a 404 or no network all leave the link
