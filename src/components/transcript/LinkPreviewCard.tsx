@@ -4,28 +4,17 @@ import type { LinkPreview } from '../../lib/desktopContract';
 import { faviconUrl, type LinkPresentation } from '../../lib/linkPresentation';
 import { LinkBadge } from './LinkBadge';
 
-// Answers already given this session, a page with nothing to show included, so
-// hovering a link again shows its card at once instead of asking again.
-const answered = new Map<string, LinkPreview | null>();
-const ANSWERS_KEPT = 256;
-
-function remember(href: string, preview: LinkPreview | null) {
-  answered.set(href, preview);
-  if (answered.size > ANSWERS_KEPT) answered.delete(answered.keys().next().value ?? '');
-}
-
 // Asked only once the card shows, so a link the pointer merely crosses is never
-// fetched. Without the desktop app there is nowhere to ask, and the card stays
-// compact.
+// fetched; the main process keeps the answers for the session. Without the
+// desktop app there is nowhere to ask, and the card stays compact.
 function useLinkPreview(href: string): LinkPreview | null {
-  const [preview, setPreview] = useState(() => answered.get(href) ?? null);
+  const [preview, setPreview] = useState<LinkPreview | null>(null);
   useEffect(() => {
     const api = desktopApi();
-    if (!api || answered.has(href)) return;
+    if (!api) return;
     let current = true;
     api.linkPreview(href).then(
       (found) => {
-        remember(href, found);
         if (current) setPreview(found);
       },
       (error: unknown) => {
