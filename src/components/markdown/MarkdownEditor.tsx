@@ -200,7 +200,9 @@ function createVariantTheme(
     return EditorView.theme({
       '&': {
         fontSize: 'calc(var(--font-size-prose) * var(--doc-scale, 1))',
-        color: 'var(--text)',
+        // The same tone as rendered markdown, so editing a document and reading
+        // it look like one page.
+        color: 'color-mix(in srgb, var(--text) 90%, transparent)',
         minHeight: `${String(minHeightPx ?? 360)}px`,
         ...(maxHeightPx ? { maxHeight: `${String(maxHeightPx)}px` } : {}),
       },

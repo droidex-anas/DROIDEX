@@ -250,9 +250,16 @@ import { join } from 'node:path';
 // layout, typography, spreadsheet, and gallery utilities into the one entry
 // stylesheet. The production build measures 117_117 bytes, leaving ~1.4KB of
 // headroom, in line with past CSS raises.
+//
+// initialCssBytes raised from 118_500 to 120_000 for the chat reading pass:
+// the inline-code chip, path-first list items, file chips, the composer's site
+// marks, the plan step marks and the layout utilities of the inset panel,
+// changes row and link preview card (~2.2KB over main's 117_117). The GitHub
+// mark reuses its favicon as a mask instead of an inlined SVG. The build
+// measures 119_279 bytes, leaving ~0.7KB of headroom.
 const BUDGETS = {
   initialRendererJsBytes: 1_528_000,
-  initialCssBytes: 118_500,
+  initialCssBytes: 120_000,
   largestLazyChunkBytes: 700_000,
   duplicatePackageMaxBytes: 120_000,
 };
