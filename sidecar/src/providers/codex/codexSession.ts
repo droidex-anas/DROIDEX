@@ -132,6 +132,7 @@ export class CodexSession implements ProviderSession {
   private effortCleared = false;
   private readonly prompts: OpenPrompts;
   private readonly tools: CodexToolBridge;
+  private readonly projectRole?: ProjectRole['role'];
   private readonly backgroundListeners = new Set<(event: NormalizedEvent) => void>();
   private readonly heldBackgroundEvents: NormalizedEvent[] = [];
   private readonly delegatedListeners = new Set<
@@ -164,6 +165,7 @@ export class CodexSession implements ProviderSession {
     this.client = input.client;
     this.usage = new CodexRateLimits(this.client, input.onUsage);
     this.cwd = input.cwd;
+    this.projectRole = input.projectRole;
     this.guidance = sessionGuidance(input.sessionPurpose, input.appDesignSystem, input.projectRole);
     this.declaresCanvasTools = (input.inAppMcpServers ?? []).some(
       (server) => server.name === CANVAS_MCP_SERVER_NAME,
@@ -272,13 +274,13 @@ export class CodexSession implements ProviderSession {
   async open(resumeId?: string): Promise<void> {
     const config = await effectiveConfig(this.client, this.cwd);
     const developerInstructions = this.developerInstructions(config, resumeId !== undefined);
-    const { approvalPolicy, sandbox } = codexAutonomy(this.autonomy);
+    const { approvalPolicy, sandbox } = codexAutonomy(this.autonomy, this.projectRole);
     const settings = {
       cwd: this.cwd,
       approvalPolicy,
       sandbox,
       // Given again on resume too: Codex applies config overrides per load.
-      ...outsideServersOff(config),
+      ...outsideServersOff(config, this.projectRole === 'rescue'),
       // Given again on resume: Codex keeps the tools with the thread but not
       // this override, so a resumed chat would lose it at compaction.
       ...(developerInstructions ? { developerInstructions } : {}),
@@ -411,6 +413,7 @@ export class CodexSession implements ProviderSession {
             'turn/start',
             turnStartParams(threadId, prompt, mentions, {
               autonomy: this.autonomy,
+              projectRole: this.projectRole,
               model: this.model,
               ...(this.threadModel ? { threadModel: this.threadModel } : {}),
             }),
@@ -545,7 +548,7 @@ export class CodexSession implements ProviderSession {
     // leaving the field out keeps whatever it had.
     const effort = reasoningEffort ?? (this.effortCleared ? null : undefined);
     this.permissions.requireOpen();
-    const { approvalPolicy, sandbox } = codexAutonomy(autonomy);
+    const { approvalPolicy, sandbox } = codexAutonomy(autonomy, this.projectRole);
     // A failed hang-up leaves Codex holding the conversation, so once voice has
     // started, every escalation can still reach a handoff.
     if (this.voice.isLive() || this.delegatedAutonomyCeiling !== undefined) {

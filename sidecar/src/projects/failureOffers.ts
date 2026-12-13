@@ -1,9 +1,13 @@
-import type { ProviderKind } from '@droidex/protocol';
+import type { ProjectPlan, ProviderKind } from '@droidex/protocol';
 
-import { MAX_WAKE_MINUTES, projectHarnessNames as names } from './ProjectService.js';
+import {
+  MAX_WAKE_MINUTES,
+  projectHarnessNames as names,
+  reviewConflict,
+} from './ProjectService.js';
 import { localTime } from './projectTools.js';
 import type { rankHarnesses } from './routing.js';
-import type { FailureChoice } from './types.js';
+import type { FailureChoice, ProjectTask } from './types.js';
 
 type Ranked = ReturnType<typeof rankHarnesses>['options'][number];
 
@@ -32,10 +36,22 @@ export function failureOffer(
   };
 }
 
-/** Ranked harnesses a paused task can move to, leaving out the one it is on. */
-export function moveChoices(ranked: readonly Ranked[], from: ProviderKind) {
+/** Ranked harnesses a paused worker can move to: not the one it is on, nor one that would review its own build. */
+export function moveChoices(
+  ranked: readonly Ranked[],
+  from: ProviderKind,
+  review: {
+    tasks: readonly ProjectTask[];
+    plan: ProjectPlan;
+    spec: ProjectPlan['tasks'][number];
+    label: string;
+  },
+) {
+  const { tasks, plan, spec, label } = review;
   return ranked
-    .filter(({ harness }) => harness !== from)
+    .filter(
+      ({ harness }) => harness !== from && !reviewConflict(tasks, plan, spec, { label, harness }),
+    )
     .map(({ harness, model, profile, reason }) => ({
       label: reason,
       choice: {

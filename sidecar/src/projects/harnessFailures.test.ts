@@ -309,6 +309,8 @@ test('process exits, signals and IPC failures identify a crashed harness', () =>
     { message: 'Unexpected EOF' },
     { message: 'Process exited' },
     { message: 'Process exited with code 2' },
+    { message: 'Codex exited with code 1.' },
+    { message: 'OpenCode exited (1). panic: out of range' },
     { message: 'Daemon disconnected' },
     { message: 'Server crashed' },
     { message: 'Killed' },
@@ -325,6 +327,8 @@ test('a successful process exit does not count as a crash', () => {
     { exitCode: 0, message: 'Process exited with code 0' },
     { message: 'Process exited with code 0' },
     { exitCode: 0, message: 'Process exited' },
+    { message: 'Codex exited with code 0.' },
+    { message: 'OpenCode exited (0).' },
   ]) {
     assert.equal(classifyHarnessFailure({ harness: 'opencode', ...input })?.kind, 'unknown');
   }

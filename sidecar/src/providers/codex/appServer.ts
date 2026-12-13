@@ -305,14 +305,18 @@ export async function effectiveConfig(
 
 // A chat has its own secret and chat tools. The servers the user connected
 // Codex in the terminal to come with the user's config, and through them a
-// chat could pass as that terminal agent. Each is turned off only where Codex
-// defines it: turning off a server it does not know leaves an entry with no
-// transport, which fails the thread.
+// chat could pass as that terminal agent. A read-only chat loses every server
+// the user configured, since DROIDEX's own tools reach it as dynamic tools.
+// Each is turned off only where Codex defines it: turning off a server it does
+// not know leaves an entry with no transport, which fails the thread.
 export function outsideServersOff(
   config: CodexConfig | undefined,
+  everyServer = false,
 ): { config: Record<string, boolean> } | Record<string, never> {
   const defined = config?.mcp_servers ?? {};
-  const off = [OUTSIDE_SECRETS_SERVER, OUTSIDE_CHATS_SERVER].filter((name) => name in defined);
+  const off = everyServer
+    ? Object.keys(defined)
+    : [OUTSIDE_SECRETS_SERVER, OUTSIDE_CHATS_SERVER].filter((name) => name in defined);
   if (!off.length) return {};
   return { config: Object.fromEntries(off.map((name) => [`mcp_servers.${name}.enabled`, false])) };
 }

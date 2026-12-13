@@ -1,17 +1,24 @@
 import assert from 'node:assert/strict';
-import { utimes, writeFile } from 'node:fs/promises';
+import { execFile } from 'node:child_process';
+import { mkdir, utimes, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
+import { promisify } from 'node:util';
 import type { ServerEvent } from '@droidex/protocol';
 
 import { git } from '../gitWorktrees.js';
-import { ProviderTranscriptFile } from '../providers/ProviderTranscriptFile.js';
 import { deferred } from '../testing/deferred.js';
-import { FakeFactorySession, fakeProviderSession } from '../testing/fakeFactoryRuntime.js';
+import {
+  assistantTextDelta,
+  FakeFactorySession,
+  fakeProviderSession,
+} from '../testing/fakeFactoryRuntime.js';
 import { toolCaller } from '../testing/leadToolFixture.js';
 import { initWorktreeRepo, projectRuntime } from '../testing/projectRuntimeFixture.js';
 import { createProjectCommandHandler } from './bridge.js';
 import { parsePlan } from './formats.js';
+
+const execFileAsync = promisify(execFile);
 
 const goal = 'Add a CHANGELOG entry and a test for it';
 const task = {
@@ -126,6 +133,7 @@ async function twoHarnessProject(t: TestContext) {
   return {
     ...fixture,
     call,
+    codex,
     lead,
     first,
     record,
@@ -136,46 +144,50 @@ async function twoHarnessProject(t: TestContext) {
   };
 }
 
-test('a worker that fails mid-task is rescued, moved by one tap, and the Project still finishes', async (t) => {
+test('a worker that crashes twice is rescued, moved by one tap, and the Project still finishes', async (t) => {
   const p = await twoHarnessProject(t);
   const { h, call, lead, first, record, worker, workerTools, tap } = p;
   const t1 = worker('T1');
   assert.ok(t1.worktree && t1.appSessionId);
-  // The worker wrote a handoff, then kept changing its worktree before Codex stopped it.
   await (
     await workerTools(t1.appSessionId)
   )('report', {
     status: 'working',
     summary: 'Drafting the Unreleased entry.',
   });
+  // The first crash restarts T1 once on Codex, in the same worktree.
+  const retry = new FakeFactorySession('worker-retry', {}, h.calls);
+  p.codex.push(retry);
+  const retryTurn = retry.deferNextStream();
+  first.nextStreamError = new Error('Codex exited with code 1');
+  await call('message_agent', { task: 'T1', sender: 'lead', text: 'Mention the export button.' });
+  await retry.waitForPrompts(1);
+  const retried = worker('T1');
+  assert.equal(retried.id, 'W1');
+  assert.equal(retried.harness, 'codex');
+  assert.equal(retried.worktree, t1.worktree);
+  assert.ok(retried.appSessionId && retried.appSessionId !== t1.appSessionId);
+  assert.equal(h.manager.isSessionLive(t1.appSessionId), false);
+  // The restarted worker changes its worktree after the handoff, then crashes again.
   const changelog = join(t1.worktree, 'CHANGELOG.md');
   await writeFile(changelog, '## Unreleased\n\n- Added the export button.\n');
   const later = new Date(Date.now() + 60_000);
   await utimes(changelog, later, later);
-  const summary = h.manager.sessionSummary(t1.appSessionId);
-  assert.ok(summary);
-  const transcript = new ProviderTranscriptFile(t1.appSessionId, () => summary);
-  await transcript.appendPrompt('Add the entry under Unreleased.');
-  await transcript.append({
-    id: 'reply-1',
-    appSessionId: t1.appSessionId,
-    sourceSessionId: t1.appSessionId,
-    role: 'primary',
-    ts: Date.now(),
-    kind: 'text',
-    text: 'Drafted the export button entry in CHANGELOG.md; committing it next.',
-  });
-  await transcript.flush();
   const rescuer = new FakeFactorySession('rescue', {}, h.calls);
   h.runtime.createQueue.push(rescuer);
-  first.nextStreamError = new Error('429 Too Many Requests: usage limit reached');
-  await call('message_agent', { task: 'T1', sender: 'lead', text: 'Mention the export button.' });
+  const rescueTurn = rescuer.deferNextStream();
+  retry.queueStreamEvents([
+    assistantTextDelta('Drafted the export button entry in CHANGELOG.md; committing it next.'),
+  ]);
+  retry.nextStreamError = new Error('Codex exited with code 1');
+  retryTurn.resolve();
   await rescuer.waitForPrompts(1);
   const rescue = record().tasks[0].rescue;
   assert.ok(rescue);
+  assert.equal(rescue.workerAppSessionId, retried.appSessionId);
   assert.equal(record().tasks[0].state, 'paused');
   assert.equal(worker('T1').state, 'paused');
-  assert.equal(h.manager.isSessionLive(t1.appSessionId), false);
+  assert.equal(h.manager.isSessionLive(retried.appSessionId), false);
   const rescueSession = h.manager.sessionSummary(rescue.appSessionId);
   assert.equal(rescueSession?.cwd, t1.worktree);
   assert.equal(rescueSession?.autonomy, 'off');
@@ -185,28 +197,27 @@ test('a worker that fails mid-task is rescued, moved by one tap, and the Project
   assert.ok(rescueServer);
   const rescueTools = toolCaller(rescueServer);
   const page = JSON.parse(await rescueTools('read_transcript', { offset: 0 }));
-  assert.match(page.entries_text, /Add the entry under Unreleased\./);
+  assert.match(page.entries_text, /You are continuing T1\/W1\./);
   assert.match(page.entries_text, /committing it next/);
   const reported = JSON.parse(
     await rescueTools('report', {
       status: 'stopped',
       changed: 'CHANGELOG.md has the export button entry, not yet committed.',
       left: 'Commit the entry.',
-      message: 'T1 stopped\nCodex hit its usage limit. The entry is drafted, not committed.',
+      message: 'T1 stopped\nCodex crashed twice. The entry is drafted, not committed.',
     }),
   );
   assert.equal(reported.rescued, true);
-  assert.equal(await p.failureItem(), 'failure-T1');
+  rescueTurn.resolve();
+  const offeredId = await p.failureItem();
   await h.waitForIdle();
   assert.equal(record().tasks[0].rescue, undefined);
   const handoff = await p.projects.readHandoff(p.id, 'T1', 'W1');
   assert.match(handoff?.content ?? '', /by the rescue agent \(Droid\), from the transcript/);
   const [item] = record().waiting;
   assert.ok(item.kind === 'failure');
-  assert.match(
-    item.text,
-    /^T1 stopped on Codex: Codex hit its usage limit.* HANDOFF\.md is current\.$/,
-  );
+  assert.equal(item.id, offeredId);
+  assert.match(item.text, /^T1 stopped on Codex: Codex crashed.* HANDOFF\.md is current\.$/);
   assert.equal(item.options.at(-1), 'Keep it paused');
   assert.ok(!item.options.some((option) => /Codex/.test(option)), item.options.join(' | '));
   const moveTo = item.options.find((option) => /Droid/.test(option));
@@ -241,19 +252,46 @@ test('a worker that fails mid-task is rescued, moved by one tap, and the Project
     ],
   );
   assert.deepEqual(record().waiting, []);
-  // Both workers finish; the lead resolves both and tells the user.
+  // Both workers do the work in their worktrees, run their checks, and report the output.
+  await git(t1.worktree, ['add', 'CHANGELOG.md']);
+  const entry = await execFileAsync('git', ['grep', '--cached', '-n', 'export button'], {
+    cwd: t1.worktree,
+  });
   await (
     await workerTools(resumed.appSessionId)
   )('report', {
     status: 'done',
-    message: 'T1 done\nCHANGELOG.md has the entry.',
+    message: `T1 done\n${entry.stdout.trim()}`,
   });
+  const t2 = worker('T2');
+  assert.ok(t2.worktree);
+  await mkdir(join(t2.worktree, 'test'), { recursive: true });
+  await writeFile(
+    join(t2.worktree, 'test', 'changelog.test.mjs'),
+    [
+      "import assert from 'node:assert/strict';",
+      "import test from 'node:test';",
+      "test('the entry is a sentence', () => assert.match('- Added the export button.', /^- [A-Z].*\\.$/));",
+      '',
+    ].join('\n'),
+  );
+  const check = await execFileAsync(process.execPath, ['--test', 'test/changelog.test.mjs'], {
+    cwd: t2.worktree,
+    env: { ...process.env, NODE_TEST_CONTEXT: undefined },
+  });
+  const counts = check.stdout.match(/^# (?:pass|fail) \d+$/gm);
+  assert.deepEqual(counts, ['# pass 1', '# fail 0']);
   await (
-    await workerTools(worker('T2').appSessionId)
+    await workerTools(t2.appSessionId)
   )('report', {
     status: 'done',
-    message: 'T2 done\nThe test for the entry passes.',
+    message: `T2 done\nnode --test test/changelog.test.mjs: ${counts.join(', ')}`,
   });
+  await h.waitForIdle();
+  // The lead hears the reports, with the check's output, in its next turn.
+  const checked = /node --test test\/changelog\.test\.mjs: # pass 1, # fail 0/;
+  while (!lead.prompts.some((prompt) => checked.test(prompt)))
+    await lead.waitForPrompts(lead.prompts.length + 1);
   await h.waitForIdle();
   await call('resolve_task', { task: 'T1', summary: 'The entry is in CHANGELOG.md.' });
   await call('resolve_task', { task: 'T2', summary: 'The test passes.' });
@@ -267,13 +305,59 @@ test('a worker that fails mid-task is rescued, moved by one tap, and the Project
   );
 });
 
+test('a rescue that ends its turn without a report is closed, and a move that cannot start leaves PLAN.md as it was', async (t) => {
+  const p = await twoHarnessProject(t);
+  const { h, call, first, record, worker, workerTools } = p;
+  const t1 = worker('T1');
+  assert.ok(t1.worktree && t1.appSessionId);
+  await (
+    await workerTools(t1.appSessionId)
+  )('report', {
+    status: 'working',
+    summary: 'Drafting the Unreleased entry.',
+  });
+  const changelog = join(t1.worktree, 'CHANGELOG.md');
+  await writeFile(changelog, '## Unreleased\n');
+  const later = new Date(Date.now() + 60_000);
+  await utimes(changelog, later, later);
+  const rescuer = new FakeFactorySession('rescue', {}, h.calls);
+  h.runtime.createQueue.push(rescuer);
+  first.nextStreamError = new Error('429 Too Many Requests: usage limit reached');
+  await call('message_agent', { task: 'T1', sender: 'lead', text: 'Mention the export button.' });
+  const offeredId = await p.failureItem();
+  await h.waitForIdle();
+  assert.equal(rescuer.prompts.length, 1);
+  assert.equal(record().tasks[0].rescue, undefined);
+  const [item] = record().waiting;
+  assert.ok(item.kind === 'failure');
+  assert.equal(item.id, offeredId);
+  assert.match(
+    item.text,
+    /HANDOFF\.md may be behind its worktree, and no rescue could rewrite it\.$/,
+  );
+  // A move whose new chat cannot start leaves T1 paused on Codex in PLAN.md, still offered.
+  const moveTo = item.options.find((option) => /Droid/.test(option));
+  assert.ok(moveTo);
+  h.runtime.createQueue.push(new Error('Droid could not start.'));
+  assert.match(await p.tap(item.id, moveTo), /could not start/);
+  assert.deepEqual(
+    record().waiting.map(({ id }) => id),
+    [item.id],
+  );
+  const written = parsePlan((await p.projects.readPlan(p.id))?.content ?? '');
+  assert.ok(written.ok);
+  assert.equal(written.value.tasks[0].harness, 'codex');
+  assert.equal(worker('T1').state, 'paused');
+  assert.equal(worker('T1').harness, 'codex');
+});
 test('a failed lead leaves its workers running, queues their reports, and one tap restarts it from the files', async (t) => {
   const { h, id, projects, runtime, lead, record, worker, workerTools, tap, failureItem } =
     await twoHarnessProject(t);
   lead.nextStreamError = new Error('401 Unauthorized: sign in again');
   await runtime.deliver(id, 'How is it going?', () => true);
-  assert.equal(await failureItem(), 'failure-lead');
+  const offeredId = await failureItem();
   const [item] = record().waiting;
+  assert.equal(item.id, offeredId);
   assert.ok(item.kind === 'failure' && item.taskId === undefined);
   assert.match(
     item.text,

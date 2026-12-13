@@ -676,7 +676,7 @@ export function leadTools(
       'Offer the user a one-tap move of a paused task to another harness. Nothing moves until they tap.',
       z.object({ task, note: text(300) }),
       async ({ task: id, note }, record) => {
-        const { task, plan } = await taskFor(record, id);
+        const { task, plan, spec } = await taskFor(record, id);
         const running = task.workers.find((w) => canMessage(w) || w.state === 'queued');
         if (running)
           throw new Error(
@@ -697,7 +697,14 @@ export function leadTools(
         current(record);
         const team = { routing: parseTeamRouting(files.at(0)?.content ?? '') };
         const routed = routeTask({ taskId: id, plan, team, limits: harnesses, availability });
-        const offer = failureOffer(moveChoices(routed.options, worker.harness));
+        const offer = failureOffer(
+          moveChoices(routed.options, worker.harness, {
+            tasks: record.tasks,
+            plan,
+            spec,
+            label: worker.label,
+          }),
+        );
         const waitingId = await projects.offerFailure(
           projectId,
           { taskId: id, workerId: worker.id, text: `${id}: ${note.trim()}`, ...offer },

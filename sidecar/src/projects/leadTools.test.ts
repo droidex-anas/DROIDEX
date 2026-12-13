@@ -730,8 +730,11 @@ test('ordinary prose starting with Forwarded is not a forwarded caption', async 
 
 test('rescue and move_task refuse until the task is paused and its handoff fits the step', async (t) => {
   const { call, port, root, id, service } = await project(t);
-  await call('update_plan', plan);
+  const [t1, t2] = plan.tasks;
+  await call('update_plan', { ...plan, tasks: [t1, { ...t2, reviews: 'T1', harness: 'claude' }] });
   await call('start_agent', start);
+  // T2's reviewer runs on Droid, though PLAN.md names Claude.
+  await call('start_agent', { ...start, task: 'T2', harness: 'droid' });
   await call(
     'rescue',
     { task: 'T1' },
@@ -760,7 +763,11 @@ test('rescue and move_task refuse until the task is paused and its handoff fits 
     rescue.mock.calls.map(({ arguments: [task, worker] }) => [task, worker?.id]),
     [['T1', 'W1']],
   );
-  await service.beginRescue(id, 'T1', { appSessionId: 'rescue-T1', workerId: 'W1' });
+  await service.beginRescue(id, 'T1', {
+    appSessionId: 'rescue-T1',
+    workerId: 'W1',
+    workerAppSessionId: 'worker-W1',
+  });
   await call('rescue', { task: 'T1' }, /^A rescue for T1 is already running\.$/);
   await call('move_task', move, stale);
   await service.endRescue(id, 'T1', 'rescue-T1');
@@ -771,11 +778,15 @@ test('rescue and move_task refuse until the task is paused and its handoff fits 
     /^T1's HANDOFF\.md is current \(updated .+, after the last commit\)\. Read it with read_handoff\.$/,
   );
   const offered = JSON.parse(await call('move_task', move));
-  assert.equal(offered.waiting_id, 'failure-T1');
   assert.equal(offered.options.at(-1), 'Keep it paused');
   assert.ok(offered.options.length > 1);
-  assert.ok(!offered.options.some((option: string) => option.startsWith('Codex')), offered.options);
+  // Not its own harness, nor one its reviewer is planned or running on.
+  assert.ok(
+    !offered.options.some((option: string) => /^(Codex|Claude|Droid)/.test(option)),
+    offered.options,
+  );
   const [item] = service.leadRecord(id).waiting;
+  assert.equal(offered.waiting_id, item.id);
   assert.ok(item.kind === 'failure');
   assert.equal(item.text, 'T1: Codex is out until Friday.');
   assert.deepEqual(item.choices?.at(-1), { kind: 'keep-paused' });

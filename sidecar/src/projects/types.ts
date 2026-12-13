@@ -42,6 +42,8 @@ export interface ProjectTask {
 export interface ProjectRescue {
   appSessionId: string;
   workerId: string;
+  /** The stopped run it rescues; a later run of the same worker is not its to read. */
+  workerAppSessionId: string;
   /** The failure DROIDEX started it for; its report then offers the user a move. */
   failure?: WorkerFailure;
 }
@@ -100,7 +102,13 @@ export interface PullRequestSeen {
 }
 
 export type WakeRequest =
-  | { kind: 'time'; at: number; note: string }
+  | {
+      kind: 'time';
+      at: number;
+      note: string;
+      /** A failure's reset wake continues this chat; the lead did not set it. */
+      resumes?: string;
+    }
   | { kind: 'pull-request'; url: string; note: string; seen?: PullRequestSeen };
 
 export type ProjectWake = WakeRequest & { id: string };
@@ -160,6 +168,8 @@ export interface ProjectRecord {
   wakes: ProjectWake[];
   /** Wakes waiting for a lead turn, oldest first. */
   inbox: LeadWake[];
+  /** The failed lead chat, which takes no wake until it is restarted, answers a turn, or its reset wake fires. */
+  heldLead?: string;
   waiting: ProjectWaiting[];
   createdAt: number;
   updatedAt: number;

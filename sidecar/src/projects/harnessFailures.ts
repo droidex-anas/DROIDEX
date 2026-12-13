@@ -71,6 +71,8 @@ function classifyText(message: string, cleanExit: boolean): HarnessFailureKind {
   }
   if (
     /\b(ENOENT|EPIPE|ECONNRESET|unexpected EOF|daemon disconnected|crashed|killed)\b/i.test(text) ||
+    // The harnesses' own words: "Codex exited with code 1", "OpenCode exited (1)".
+    /\bexited (?:with (?:exit )?code[: ]+0*[1-9]\d*|\((?!0\))[^)]+\))/i.test(text) ||
     (!cleanExit && /\bprocess exited\b(?! with (?:exit )?code[: ]+0+\b)/i.test(text))
   ) {
     return 'crash';

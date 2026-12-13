@@ -23,7 +23,11 @@ test('read_transcript pages the stopped worker in order, with long outputs cut, 
   await call('update_plan', plan);
   await call('start_agent', start);
   await call('interrupt_agent', end);
-  await service.beginRescue(id, 'T1', { appSessionId: 'rescue-1', workerId: 'W1' });
+  await service.beginRescue(id, 'T1', {
+    appSessionId: 'rescue-1',
+    workerId: 'W1',
+    workerAppSessionId: 'worker-W1',
+  });
   const transcript = [
     event('tool_result', 'o'.repeat(5_000), 0),
     ...Array.from({ length: 30 }, (_, i) => event('text', 'x'.repeat(3_000), i + 1)),

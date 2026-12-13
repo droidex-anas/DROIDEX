@@ -29,10 +29,11 @@ export function rescueTools(
   function current() {
     const task = projects.leadRecord(projectId).tasks.find((t) => t.id === taskId);
     const rescuer = port.current();
-    const worker = task?.workers.find((w) => w.id === task.rescue?.workerId);
-    if (!worker || !rescuer || task?.rescue?.appSessionId !== rescuer.appSessionId)
+    const rescue = task?.rescue;
+    const worker = task?.workers.find((w) => w.id === rescue?.workerId);
+    if (!worker || !rescue || rescue.appSessionId !== rescuer?.appSessionId)
       throw new Error(`You are no longer the rescue agent on ${taskId}. Nothing was changed.`);
-    return { worker, rescuer };
+    return { worker, rescuer, rescue };
   }
 
   const define = projectTool<(typeof RESCUE_TOOL_NAMES)[number], ReturnType<typeof current>>(
@@ -46,9 +47,8 @@ export function rescueTools(
         offset: z.number().int().min(0).max(1_000_000),
         limit: z.number().int().min(1).max(200).optional(),
       }),
-      async ({ offset, limit = 100 }, { worker }) => {
-        if (!worker.appSessionId) throw new Error(`${worker.id} has no transcript.`);
-        const events = await port.transcript(worker.appSessionId);
+      async ({ offset, limit = 100 }, { rescue }) => {
+        const events = await port.transcript(rescue.workerAppSessionId);
         current();
         return transcriptPage(taskId, events, offset, limit);
       },

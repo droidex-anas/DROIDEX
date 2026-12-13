@@ -134,6 +134,7 @@ const recordSchema = z
             .object({
               appSessionId: text,
               workerId,
+              workerAppSessionId: text,
               failure: z
                 .object({
                   harness: z.enum(PROVIDER_KINDS),
@@ -151,7 +152,15 @@ const recordSchema = z
     goalWakes: z.number().int().nonnegative(),
     wakes: z.array(
       z.discriminatedUnion('kind', [
-        z.object({ id: text, kind: z.literal('time'), at: time, note: z.string() }).strict(),
+        z
+          .object({
+            id: text,
+            kind: z.literal('time'),
+            at: time,
+            note: z.string(),
+            resumes: text.optional(),
+          })
+          .strict(),
         z
           .object({
             id: text,
@@ -177,6 +186,7 @@ const recordSchema = z
         })
         .strict(),
     ),
+    heldLead: text.optional(),
     waiting: z.array(
       z.union([
         gate,
