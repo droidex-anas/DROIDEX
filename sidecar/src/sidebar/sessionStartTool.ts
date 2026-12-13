@@ -1,83 +1,78 @@
-import { tool } from '@factory/droid-sdk/node';
+import { PROVIDER_KINDS } from '@droidex/protocol';
 import { z } from 'zod';
-import { DROID_PROFILES, PROVIDER_KINDS } from '@droidex/protocol';
-import { enabledDroidProfiles } from '../droidProfiles.js';
-import { autonomySchema, jsonResult, reasoningSchema, safeTool } from '../mcpToolUtils.js';
-
-import type { ChatStartInput } from './chatSettings.js';
+import { reasoningSchema, sessionTool } from '../mcpToolUtils.js';
+import type { OutsideCaller } from './sessionCaller.js';
 import type { SpawnedChats } from './spawnedChats.js';
 
 const startInput = z.object({
-  title: z.string().trim().min(1).max(120).describe("Short task name in the user's words."),
+  title: z.string().min(1).max(120).trim().min(1),
   prompt: z
     .string()
-    .trim()
     .min(1)
     .max(8_192)
-    .describe('The whole task, with everything it needs to start.'),
-  provider: z.enum(PROVIDER_KINDS).optional().describe("Harness. Omit for this chat's."),
-  profile: z.enum(['main', ...DROID_PROFILES]).optional(),
-  modelId: z
-    .string()
-    .min(1)
-    .max(200)
-    .optional()
-    .describe(
-      "Model id or display name. Omit to inherit this chat's model. Unknown models are refused.",
-    ),
-  reasoningEffort: reasoningSchema.optional(),
-  autonomy: autonomySchema.optional().describe("At most this chat's. Omit to inherit it."),
-  workspace: z
-    .enum(['inherit', 'worktree'])
-    .optional()
-    .describe("inherit (default): this chat's folder. worktree: its own checkout on a new branch."),
-  branch: z
+    .regex(/\S/)
+    .describe('The whole task, including its context.'),
+  harness: z.enum(PROVIDER_KINDS).optional().describe("Default: this chat's harness."),
+  profile: z
     .string()
     .min(1)
     .max(80)
     .optional()
-    .describe('Worktree branch. Named after the task when omitted.'),
-  base: z
+    .describe('Droid only: main or an enabled Alt login from check_limits.'),
+  model: z
     .string()
     .min(1)
     .max(200)
     .optional()
-    .describe('Commit, branch or tag the worktree starts from. HEAD when omitted.'),
+    .describe("Model id or display name. Inherits this chat's model on the same harness."),
+  effort: reasoningSchema.optional(),
+  folder: z
+    .string()
+    .min(1)
+    .max(1_000)
+    .optional()
+    .describe("Absolute folder path. Default: this chat's folder."),
+  worktree: z
+    .string()
+    .max(80)
+    .trim()
+    .min(1)
+    .optional()
+    .describe('Create a branch with this name from HEAD and work in its own checkout.'),
+  report_back: z
+    .boolean()
+    .optional()
+    .describe('Send completed replies and failures back here. Default: false.'),
+});
+
+export type ChatStartInput = z.infer<typeof startInput>;
+
+// The same input, described for an agent outside DROIDEX. harness and folder
+// stay optional here so that leaving one out gets its own refusal.
+const outsideStartInput = startInput.extend({
+  harness: startInput.shape.harness.describe('Required: the harness the chat runs on.'),
+  folder: startInput.shape.folder.describe(
+    'Required: absolute path of the folder the chat works in.',
+  ),
+  report_back: startInput.shape.report_back.describe(
+    'Not for agents outside DROIDEX: use session_read with wait_seconds.',
+  ),
 });
 
 export function sessionStartTool(appSessionId: () => string, chats: SpawnedChats) {
-  const profiles = enabledDroidProfiles();
-  // A disabled profile must be rejected, not discarded by MCP validation.
-  return tool(
+  return sessionTool(
     'session_start',
-    'Start a separate DROIDEX chat for a decided task; include all task context in prompt. It appears in the sidebar, talks to the user there, and does not report back: read it with session_read and message it with session_send. Settings inherit from this chat unless specified.',
-    {
-      ...startInput.shape,
-      profile: profiles.length
-        ? z
-            .enum(['main', ...profiles])
-            .optional()
-            .describe(
-              `Local Factory login for a Droid chat. Omit to inherit. ${profiles.join(', ')}: the user's isolated extra subscriptions, each with its own quota. Use the one the user names, or check factory_usage and pick one with room to spread work across subscriptions.`,
-            )
-        : z.literal('main').optional().describe('Droid login profile. Omit for the current login.'),
-      modelId: profiles.length
-        ? startInput.shape.modelId.describe(
-            'Model id or display name for Main. An extra profile requires an exact model id available to its own Factory account; omit to inherit this chat model id.',
-          )
-        : startInput.shape.modelId,
-    },
-    safeTool(async (input: ChatStartInput) => {
-      const chat = await chats.start(appSessionId(), input);
-      return jsonResult({
-        ok: true,
-        sessionId: chat.appSessionId,
-        title: chat.title,
-        ...(chat.droidProfile ? { droidProfile: chat.droidProfile } : {}),
-        ...(chat.cwd ? { cwd: chat.cwd } : {}),
-        ...(chat.branch ? { branch: chat.branch } : {}),
-        note: 'Started a sidebar chat. It will not report here; read it with session_read.',
-      });
-    }),
+    "Start a separate sidebar chat for a decided task at this chat's autonomy. Ask it to report_back or use session_read. Pending reports may be lost on restart; use session_read to catch up.",
+    startInput,
+    (input) => chats.start(appSessionId(), input),
+  );
+}
+
+export function outsideSessionStartTool(caller: OutsideCaller, chats: SpawnedChats) {
+  return sessionTool(
+    'session_start',
+    'Start a chat in the DROIDEX sidebar for a decided task, at the autonomy the user allows you. Use session_read with wait_seconds to hear back.',
+    outsideStartInput,
+    (input) => chats.start(caller, input),
   );
 }

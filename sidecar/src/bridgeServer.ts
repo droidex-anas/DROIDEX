@@ -51,6 +51,8 @@ export interface BridgeServer {
    * is never reported, because nothing could have been held for it.
    */
   onPageGone(listener: (pageId: string) => void): () => void;
+  /** Whether a window is connected, so the sidebar's questions can be answered. */
+  windowOpen(): boolean;
   close(): Promise<void>;
 }
 
@@ -64,6 +66,7 @@ export function startBridgeServer(options: {
   // `pageId` identifies the renderer page the command came from, when it sent
   // one, so an owner can scope per-page state to it.
   onCommand: (command: ClientCommand, pageId: string | null) => Promise<void>;
+  onWindowConnected?: () => void;
   getSnapshot?: () => Promise<BridgeRuntimeSnapshot> | BridgeRuntimeSnapshot;
   // Electron reads it from /health to warn before a quit stops working agents.
   workingSessionCount?: () => number;
@@ -240,6 +243,7 @@ export function startBridgeServer(options: {
       return;
     }
     clients.add(ws);
+    options.onWindowConnected?.();
     const waiting = early;
     early = null;
     inside = true;
@@ -469,6 +473,7 @@ export function startBridgeServer(options: {
     ready,
     broadcast,
     onPageGone,
+    windowOpen: () => clients.size > 0,
     close,
   };
 }

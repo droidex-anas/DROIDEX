@@ -1,5 +1,5 @@
-// Puts DROIDEX's secret tools into Claude Code's or Codex's own MCP settings,
-// and takes them out again. Claude Code is set up through its own CLI, since
+// Puts DROIDEX's secret tools and chat tools into Claude Code's or Codex's own
+// MCP settings, and takes them out again. Claude Code is set up through its own CLI, since
 // running sessions rewrite ~/.claude.json; Codex reads its server list from
 // config.toml, which is edited here. Either way the token ends up in plain
 // text in the user's own config, readable by anything that runs as them.
@@ -10,7 +10,12 @@ const path = require('node:path');
 const { resolveExecutable, runFile } = require('./executable.cjs');
 const { SecretsRefusal } = require('./secretsFile.cjs');
 
-const SERVER = 'droidex-secrets';
+// Server name and endpoint path. The names are OUTSIDE_SECRETS_SERVER and
+// OUTSIDE_CHATS_SERVER in packages/protocol/src/secrets.ts.
+const SERVERS = [
+  { name: 'droidex-secrets', path: '/mcp' },
+  { name: 'droidex-chats', path: '/sessions' },
+];
 
 const CLAUDE_PATHS = [
   path.join(os.homedir(), '.local/bin/claude'),
@@ -30,15 +35,17 @@ function codexConfig() {
   return path.join(home, 'config.toml');
 }
 
-// Every line of the droidex-secrets table and its subtables, up to the next table.
+// Every line of DROIDEX's tables and their subtables, up to the next table.
 // The same header match is in sidecar/src/providers/codex/appServer.ts.
-function withoutServer(toml) {
-  const ours = new RegExp(String.raw`^\s*\[\s*mcp_servers\s*\.\s*["']?${SERVER}["']?\s*[.\]]`);
+function withoutServers(toml) {
+  const ours = SERVERS.map(
+    ({ name }) => new RegExp(String.raw`^\s*\[\s*mcp_servers\s*\.\s*["']?${name}["']?\s*[.\]]`),
+  );
   let skipping = false;
   return toml
     .split('\n')
     .filter((line) => {
-      if (/^\s*\[/.test(line)) skipping = ours.test(line);
+      if (/^\s*\[/.test(line)) skipping = ours.some((header) => header.test(line));
       return !skipping;
     })
     .join('\n')
@@ -66,7 +73,7 @@ async function editCodexConfig(change) {
   } catch (error) {
     if (error.code !== 'ENOENT') throw error;
   }
-  const next = change(withoutServer(current));
+  const next = change(withoutServers(current));
   if (next === current) return;
   await fs.mkdir(path.dirname(file), { recursive: true });
   const temporary = `${file}.droidex-tmp`;
@@ -75,51 +82,60 @@ async function editCodexConfig(change) {
   await fs.rename(temporary, file);
 }
 
-async function install(harness, { url, token }) {
+async function install(harness, { origin, token }) {
   if (harness === 'claude') {
-    await claude(['mcp', 'remove', '--scope', 'user', SERVER]);
-    const added = await claude([
-      'mcp',
-      'add',
-      '--scope',
-      'user',
-      '--transport',
-      'http',
-      SERVER,
-      url,
-      '--header',
-      `Authorization: Bearer ${token}`,
-    ]);
-    if (added.code !== 0) {
-      throw new SecretsRefusal(
-        'Claude Code did not take the setting. Check that claude runs in your terminal.',
-      );
+    for (const { name, path: endpoint } of SERVERS) {
+      await claude(['mcp', 'remove', '--scope', 'user', name]);
+      const added = await claude([
+        'mcp',
+        'add',
+        '--scope',
+        'user',
+        '--transport',
+        'http',
+        name,
+        `${origin}${endpoint}`,
+        '--header',
+        `Authorization: Bearer ${token}`,
+      ]);
+      if (added.code !== 0) {
+        throw new SecretsRefusal(
+          'Claude Code did not take the setting. Check that claude runs in your terminal.',
+        );
+      }
     }
     return;
   }
-  await editCodexConfig((rest) =>
-    [
-      rest,
-      '',
-      `[mcp_servers.${SERVER}]`,
-      `url = ${JSON.stringify(url)}`,
-      `http_headers = { Authorization = ${JSON.stringify(`Bearer ${token}`)} }`,
-      '',
-    ]
-      .join('\n')
-      .trimStart(),
-  );
+  const tables = SERVERS.flatMap(({ name, path: endpoint }) => [
+    '',
+    `[mcp_servers.${name}]`,
+    `url = ${JSON.stringify(`${origin}${endpoint}`)}`,
+    `http_headers = { Authorization = ${JSON.stringify(`Bearer ${token}`)} }`,
+  ]);
+  await editCodexConfig((rest) => [rest, ...tables, ''].join('\n').trimStart());
 }
 
-/** Best effort: the token is void in DROIDEX already, so a leftover entry only fails to connect. */
+/**
+ * Resolves with the servers still in the harness's settings. The token is void
+ * in DROIDEX already, so a leftover entry only fails to connect.
+ */
 async function uninstall(harness) {
+  if (harness === 'claude') {
+    const left = [];
+    for (const { name } of SERVERS) {
+      const removed = await claude(['mcp', 'remove', '--scope', 'user', name]).catch(() => null);
+      const absent = /No MCP server named/.test(`${removed?.stderr}${removed?.stdout}`);
+      if (removed?.code !== 0 && !absent) left.push(name);
+    }
+    return left;
+  }
   try {
-    if (harness === 'claude') await claude(['mcp', 'remove', '--scope', 'user', SERVER]);
-    else await editCodexConfig((rest) => (rest ? `${rest}\n` : ''));
+    await editCodexConfig((rest) => (rest ? `${rest}\n` : ''));
+    return [];
   } catch (error) {
-    // Left for the user to remove; nothing it holds still works.
-    console.error(`The ${harness} setting was not removed:`, error.message);
+    console.error('The Codex setting was not removed:', error.message);
+    return SERVERS.map(({ name }) => name);
   }
 }
 
-module.exports = { install, uninstall, withoutServer };
+module.exports = { install, uninstall };

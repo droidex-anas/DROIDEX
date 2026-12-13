@@ -127,10 +127,6 @@ const server = startBridgeServer({
   canvasExportToken: CANVAS_EXPORT_TOKEN,
   admitProjectExport: (appSessionId) => manager.admitProjectExport(appSessionId),
   onCommand: async (command, pageId) => {
-    if (command.type === 'session.interrupt' || command.type === 'session.close') {
-      // A chat start still in flight from this chat is withdrawn by the user's Stop.
-      manager.spawnedChats.userStopped(command.appSessionId);
-    }
     if (await handleProjectCommand(command)) return;
     if (await handleCanvasCommand(command, pageId)) return;
     if (
@@ -141,6 +137,9 @@ const server = startBridgeServer({
     await manager.handle(command);
   },
   getSnapshot: () => manager.runtimeSnapshot(),
+  onWindowConnected: () => {
+    manager.windowConnected();
+  },
   workingSessionCount: () => manager.workingSessionCount(),
   getProfileUsage: async () => {
     await usageSessions.queue([], true);
@@ -180,6 +179,7 @@ manager = new SessionManager(
     server.broadcast(event);
   },
   {
+    loadProjects,
     initialFactoryApiKey: initialFactoryApiKey ?? undefined,
     canvasTurns,
     canvasWorkspace: () => loadCanvasWorkspace(),
@@ -189,6 +189,7 @@ manager = new SessionManager(
     importProjectImage: projectImages.importImage,
     requestBrowser: createDesktopBrowserChannel(),
     secretsChannel,
+    windowOpen: () => server.windowOpen(),
     beforeFirstTurn: (session, clientRef, canvas, admission): Promise<void> =>
       prepareSessionFirstTurn(
         session,
@@ -403,10 +404,14 @@ server.ready
     process.exit(1);
   });
 
-// Agents outside DROIDEX reach the secret tools here, once main says one is connected.
-const outsideSecrets = startOutsideEndpoint(secretsChannel, (event) => {
-  server.broadcast(event);
-});
+// Agents outside DROIDEX reach the secret and session tools here, once main says one is connected.
+const outsideSecrets = startOutsideEndpoint(
+  secretsChannel,
+  (event) => {
+    server.broadcast(event);
+  },
+  (caller) => manager.outsideSessionTools(caller),
+);
 
 async function shutdown(): Promise<void> {
   if (shuttingDown) return;

@@ -6,7 +6,8 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 
-import type { ServerEvent } from '@droidex/protocol';
+import type { OutsideChatAccess, ServerEvent } from '@droidex/protocol';
+import type { OutsideCaller } from '../sidebar/sessionCaller.js';
 import { startOutsideEndpoint } from './outsideEndpoint.js';
 import type { DesktopSecretsChannel, OutsideChange, SecretsOp } from './secretsChannel.js';
 
@@ -37,6 +38,21 @@ async function setup(t: test.TestContext) {
   const listening = new Promise<void>((resolve) => (reportListening = resolve));
   let reportWaiting = (): void => undefined;
   const waiting = new Promise<void>((resolve) => (reportWaiting = resolve));
+  const access: { chats: OutsideChatAccess } = { chats: 'none' };
+  // The session tools as SessionManager builds them, reduced to one that says who called.
+  const callers: OutsideCaller[] = [];
+  const sessionTools = (caller: OutsideCaller) =>
+    Promise.resolve([
+      {
+        name: 'session_list',
+        description: 'List chats.',
+        inputSchema: {},
+        handler: () => {
+          callers.push(caller);
+          return Promise.resolve({ content: [{ type: 'text' as const, text: 'listed' }] });
+        },
+      },
+    ]);
   const channel: DesktopSecretsChannel = {
     request: (op) => {
       const sent: SecretsOp = op;
@@ -47,7 +63,9 @@ async function setup(t: test.TestContext) {
           push({ type: 'listen', port });
         });
       if (sent.kind === 'identify-client')
-        result = { client: sent.token === TOKEN ? { id: 'c1', name: 'CLI' } : null };
+        result = {
+          client: sent.token === TOKEN ? { id: 'c1', name: 'CLI', chatAccess: access.chats } : null,
+        };
       if (sent.kind === 'outside-status') reportListening();
       return Promise.resolve(result as never);
     },
@@ -58,12 +76,12 @@ async function setup(t: test.TestContext) {
       }),
     onOutsideChange: (listener) => listeners.push(listener),
   };
-  const endpoint = startOutsideEndpoint(channel, (event) => emitted.push(event));
+  const endpoint = startOutsideEndpoint(channel, (event) => emitted.push(event), sessionTools);
   t.after(() => endpoint.close());
   await listening;
 
-  const call = (body: unknown, headers: Record<string, string> = {}) =>
-    fetch(`http://127.0.0.1:${String(port)}/mcp`, {
+  const call = (body: unknown, headers: Record<string, string> = {}, endpointPath = '/mcp') =>
+    fetch(`http://127.0.0.1:${String(port)}${endpointPath}`, {
       method: 'POST',
       headers: {
         'content-type': 'application/json',
@@ -86,7 +104,7 @@ async function setup(t: test.TestContext) {
       sent.on('error', reject);
       sent.end(JSON.stringify(listTools));
     });
-  return { call, statusWithHost, push, ops, emitted, waiting };
+  return { call, statusWithHost, push, ops, emitted, waiting, access, callers };
 }
 
 test('only a connected client, from outside a browser, reaches the tools', async (t) => {
@@ -108,6 +126,54 @@ test('only a connected client, from outside a browser, reaches the tools', async
     'secret_request',
     'secret_run',
   ]);
+});
+
+test('/sessions serves the session tools as the client, only as far as its chat access allows', async (t) => {
+  const { call, access, callers, push } = await setup(t);
+  const chats = (body: unknown, headers: Record<string, string> = {}) =>
+    call(body, headers, '/sessions');
+  const listChats = {
+    jsonrpc: '2.0',
+    id: 3,
+    method: 'tools/call',
+    params: { name: 'session_list' },
+  };
+  const text = async (response: Response) =>
+    ((await response.json()) as { result: { content: { text: string }[] } }).result.content[0].text;
+
+  assert.equal((await chats(listTools, { authorization: '' })).status, 401);
+  assert.equal((await chats(listTools, { origin: 'https://example.com' })).status, 403);
+  assert.equal((await call(listTools, {}, '/other')).status, 404);
+  const listed = (await (await chats(listTools)).json()) as {
+    result: { tools: { name: string }[] };
+  };
+  assert.deepEqual(
+    listed.result.tools.map((entry) => entry.name),
+    ['session_list'],
+  );
+
+  assert.equal(
+    await text(await chats(listChats)),
+    "The user hasn't let CLI use DROIDEX chats. They can allow it in Settings → Secrets → Agents outside DROIDEX.",
+  );
+  assert.equal(callers.length, 0);
+
+  // Read again on the next call, with no reconnect.
+  access.chats = 'medium';
+  assert.equal(await text(await chats(listChats)), 'listed');
+  const [caller] = callers;
+  assert.deepEqual([caller?.clientId, caller?.name, caller?.cap()], ['c1', 'CLI', 'medium']);
+
+  // Work the call left waiting reads what the user changed since, down to a disconnect.
+  push({ type: 'chat-access', clientId: 'c1', chatAccess: 'low' });
+  assert.equal(caller?.cap(), 'low');
+  push({ type: 'chat-access', clientId: 'c1', chatAccess: 'none' });
+  assert.equal(caller?.cap(), undefined);
+  push({ type: 'chat-access', clientId: 'c1', chatAccess: 'high' });
+  push({ type: 'revoked', clientId: 'c1' });
+  assert.equal(caller?.cap(), undefined);
+  push({ type: 'chat-access', clientId: 'c1', chatAccess: 'high' });
+  assert.equal(caller?.cap(), undefined);
 });
 
 test('disconnecting a client ends its waiting run before anything ran', async (t) => {

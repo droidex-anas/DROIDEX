@@ -23,6 +23,9 @@ export interface SessionVoiceDependencies {
   // A conversation started or ended, which changes whether its chat counts as
   // idle. Commands say so themselves; this is for the provider's own hang-ups.
   liveChanged: () => void;
+  // The user said something new, as a typed prompt would; not called when a
+  // line they already said is only revised.
+  userSpoke: (appSessionId: string) => void;
 }
 
 // The provider session a subscription speaks for, so a session swapped under
@@ -196,16 +199,12 @@ export class SessionVoice {
     const finalText = text || open;
     if (!finalText) return;
 
-    let line: SpokenLine;
     const previous = conversation.lastFinal.get(role);
-    if (open === undefined && previous) {
-      if (finalText === previous.text) return;
-      line = finalText.startsWith(previous.text)
+    if (open === undefined && finalText === previous?.text) return;
+    const line: SpokenLine =
+      open === undefined && previous && finalText.startsWith(previous.text)
         ? { ...previous, text: finalText }
         : { id: `voice-${randomUUID()}`, role, text: finalText };
-    } else {
-      line = { id: `voice-${randomUUID()}`, role, text: finalText };
-    }
     this.d.appendTranscript({
       id: line.id,
       appSessionId,
@@ -218,6 +217,7 @@ export class SessionVoice {
       spoken: true,
     });
     conversation.lastFinal.set(role, line);
+    if (role === 'user' && line.id !== previous?.id) this.d.userSpoke(appSessionId);
   }
 
   // What is being said, per chat. `voice.start` replaces it so a new

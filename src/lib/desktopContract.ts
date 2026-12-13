@@ -25,6 +25,7 @@ import type {
   SecretSummary,
   OutsideAgentHarness,
   OutsideAgentSummary,
+  OutsideChatAccess,
 } from '@droidex/protocol';
 import type { EditorId, EditorTarget } from './editorOpen';
 import type { RepoStatus } from './repoEnvironment';
@@ -491,6 +492,10 @@ export interface DroidexApi {
       list: () => Promise<OutsideAgentsListing>;
       connect: (args: { harness: OutsideAgentHarness }) => Promise<SecretResult>;
       disconnect: (args: { harness: OutsideAgentHarness }) => Promise<SecretResult>;
+      setChatAccess: (args: {
+        harness: OutsideAgentHarness;
+        chatAccess: OutsideChatAccess;
+      }) => Promise<SecretResult>;
       movePort: () => Promise<SecretResult>;
     };
   };

@@ -180,7 +180,19 @@ export interface ModelSwitch {
   cause?: 'harness' | 'usage_limit';
 }
 
+// How many reports may wake a starter before the next one waits for the user.
+export const REPORT_WAKE_LIMIT = 10;
+
 export interface SessionSummary {
+  startedBy?:
+    | { by: 'chat'; appSessionId: string; reportBack: boolean }
+    | { by: 'outside'; clientId: string };
+  // Report wakes this starter has received since the user last messaged it.
+  // Persisted with the summary so the hold survives a restart; a user message
+  // resets it to zero.
+  reportWakes?: number;
+  // True while reportWakes has reached REPORT_WAKE_LIMIT and a report waits.
+  reportsHeld?: true;
   droidProfile?: DroidProfile;
   appSessionId: string;
   providerSessionId?: string;

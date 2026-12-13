@@ -303,12 +303,27 @@ test('a new Codex thread declares its tools and a resumed thread keeps its store
   assert.equal('dynamicTools' in (resume?.params as object), false);
   // Only the stored summary knows what the resumed thread started with.
   assert.equal(resumed.canvasTools, undefined);
-  assert.equal(
-    (resume?.params as { developerInstructions: string }).developerInstructions,
-    instructions,
-  );
+  // A resumed thread may hold an earlier DROIDEX's tools, which Codex cannot replace.
+  const resumedInstructions = (resume?.params as { developerInstructions: string })
+    .developerInstructions;
+  assert.ok(resumedInstructions.startsWith(instructions));
+  assert.match(resumedInstructions, /earlier DROIDEX.*new chat/);
+  assert.doesNotMatch(instructions, /earlier DROIDEX/);
   await fresh.close();
   await resumed.close();
+});
+
+test('Codex refuses extra chat fields before approval instead of stripping them', async () => {
+  const state = harness();
+  assert.deepEqual(
+    await state.bridge.call({ ...send, arguments: { ...send.arguments, autonomy: 'high' } }),
+    {
+      success: false,
+      contentItems: [{ type: 'inputText', text: 'autonomy: omit this field.' }],
+    },
+  );
+  assert.deepEqual(state.approvals, []);
+  assert.equal(state.calls(), 0);
 });
 
 test('a known tool runs through approval; unknown tools, other threads, and denials never reach the handler', async () => {

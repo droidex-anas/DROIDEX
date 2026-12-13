@@ -90,7 +90,7 @@ export function ToolLine({
   expandable?: boolean;
   label?: ToolCallLabel;
 }) {
-  const call = label ?? describeToolCall(event.toolName, event.toolArgs);
+  const call = label ?? describeToolCall(event.toolName, event.toolArgs, { output, failed: error });
   // A call made with no arguments shows none, not an empty "{}".
   const argsText = safeJson(event.toolArgs);
   const args = argsText === '{}' ? '' : argsText;

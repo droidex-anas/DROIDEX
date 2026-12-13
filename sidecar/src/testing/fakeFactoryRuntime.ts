@@ -534,8 +534,15 @@ export class FakeFactoryRuntime implements FactoryRuntime {
     return this.processIdOf(session) !== undefined;
   }
 
-  onProcessExit(): void {
-    // Scripted sessions have no process to lose.
+  private readonly exitListeners = new Map<string, (error: Error) => void>();
+
+  onProcessExit(session: FactorySession, listener: (error: Error) => void): void {
+    this.exitListeners.set(session.sessionId, listener);
+  }
+
+  /** Ends a scripted session's process as if it died on its own. */
+  exitProcess(sessionId: string, error: Error): void {
+    this.exitListeners.get(sessionId)?.(error);
   }
 
   createSession(options: CreateRuntimeSessionOptions): Promise<FakeFactorySession> {

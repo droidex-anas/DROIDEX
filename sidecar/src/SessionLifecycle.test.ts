@@ -2418,7 +2418,8 @@ function harnessResumeProvider(
 
 test('a context switch waits for the turn and resumes the same chat before queued work', async () => {
   const stored: SessionSummary[] = [];
-  const h = createHarness(stored);
+  const userMessages: string[] = [];
+  const h = createHarness(stored, undefined, { onUserPrompt: (id) => userMessages.push(id) });
   const original = queueCreate(h, 'context-switch');
   const gate = original.deferNextStream();
   await h.lifecycle.create(createCommand());
@@ -2502,6 +2503,7 @@ test('a context switch waits for the turn and resumes the same chat before queue
   while (h.registry.getLive('context-switch'))
     await new Promise((resolve) => setImmediate(resolve));
   await h.lifecycle.interrupt('context-switch');
+  userMessages.length = 0;
   // Sent after the Stop, while the chat still has no runtime: these wait for
   // it in the order they were sent.
   const later = [
@@ -2512,6 +2514,7 @@ test('a context switch waits for the turn and resumes the same chat before queue
   await Promise.all([sending, ...later]);
   await relaunched.waitForPrompts(2);
   assert.deepEqual(relaunched.prompts, ['second', 'third']);
+  assert.deepEqual(userMessages, ['context-switch', 'context-switch']);
   await requireLive(h, 'context-switch').turn.turnPromise;
 
   // A send still being prepared when the relaunch begins joins its queue.
@@ -2627,6 +2630,29 @@ test('an ordinary chat can create its first canvas during its initial turn', asy
   gate.resolve();
   await requireLive(h, 'ordinary').turn.turnPromise;
   assert.throws(() => h.canvasTurns.requireScope(scope.scopeId), { code: 'scope_expired' });
+});
+
+test("a started chat's first prompt keeps its starter's guard until the provider takes it", async () => {
+  let allowed = true;
+  const handed: (() => boolean)[] = [];
+  const h = createHarness([], undefined, {
+    runPrimaryTurn: (_live, { stillAllowed }) => {
+      if (stillAllowed) handed.push(stillAllowed);
+      return Promise.resolve();
+    },
+  });
+  queueCreate(h, 'started');
+  await h.lifecycle.create(createCommand(), undefined, undefined, undefined, {
+    startedBy: { by: 'outside', clientId: 'c1' },
+    checkStarter: () => {
+      if (!allowed) throw new Error('The user took the access away.');
+    },
+  });
+  assert.equal(handed.length, 1);
+  assert.equal(handed[0](), true);
+  // Revoked after the chat was admitted, before the provider took the prompt.
+  allowed = false;
+  assert.equal(handed[0](), false);
 });
 
 test('a first prompt runs under the kit its create pinned', async () => {

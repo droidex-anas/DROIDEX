@@ -302,6 +302,10 @@ export function buildResumedSession(input: BuildResumedSessionInput): {
       provider: input.historical?.provider ?? DEFAULT_PROVIDER,
       ...resumeHandle(input.historical),
       ...(input.historical?.droidProfile ? { droidProfile: input.historical.droidProfile } : {}),
+      ...(input.historical?.startedBy ? { startedBy: input.historical.startedBy } : {}),
+      ...(input.historical?.reportWakes !== undefined
+        ? { reportWakes: input.historical.reportWakes }
+        : {}),
       ...classification,
       ...resumedLocation(input),
       ...resumedModelSettings(input),

@@ -3,7 +3,7 @@
 // browser can never reach these handlers; only the main window's top frame can.
 
 const { SecretsRefusal, failureMessage } = require('./agentSecrets.cjs');
-const { HARNESS_NAMES } = require('./agentSecretClients.cjs');
+const { HARNESS_NAMES, CHAT_ACCESS } = require('./agentSecretClients.cjs');
 
 const MIN_VALUE_LENGTH = 8;
 const MAX_VALUE_LENGTH = 16_384;
@@ -70,6 +70,15 @@ function registerAgentSecretsIpc({ ipcMain, assertRenderer, agentSecrets }) {
   };
   handleAction('secrets-clients-connect', harness, clients.connect);
   handleAction('secrets-clients-disconnect', harness, clients.disconnect);
+  handleAction(
+    'secrets-clients-set-chat-access',
+    (payload) => {
+      if (!CHAT_ACCESS.includes(payload.chatAccess))
+        throw new SecretsRefusal('Invalid chat access.');
+      return { ...harness(payload), chatAccess: payload.chatAccess };
+    },
+    clients.setChatAccess,
+  );
   handleAction('secrets-clients-move-port', () => ({}), clients.movePort);
   ipcMain.handle('secrets-clients-list', async (event) => {
     assertRenderer(event);

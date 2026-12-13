@@ -14,7 +14,7 @@ import type {
   UsageMetersListener,
   UsageReading,
 } from '../session.js';
-import { AppServerClient } from './appServer.js';
+import { AppServerClient, effectiveConfig, outsideServersOff } from './appServer.js';
 import { CodexCatalog } from './codexCatalog.js';
 import { codexHome } from './codexHarnessProcesses.js';
 import { CodexRateLimits } from './codexRateLimits.js';
@@ -146,9 +146,11 @@ export class CodexProvider implements Provider {
     const client = new AppServerClient(executable, cwd ?? tmpdir());
     try {
       await initialize(client);
+      const config = await effectiveConfig(client, cwd ?? tmpdir());
       const response = await client.request<{ thread: { id: string } }>('thread/fork', {
         threadId: resumeId,
         excludeTurns: true,
+        ...outsideServersOff(config),
         ...(forkPointId ? { lastTurnId: forkPointId } : {}),
       });
       const providerSessionId = randomUUID();

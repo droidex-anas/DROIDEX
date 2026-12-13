@@ -1,4 +1,11 @@
-import type { OutsideAgent, SecretDecision, SecretService, SecretSummary } from '@droidex/protocol';
+import {
+  OUTSIDE_CHAT_ACCESS,
+  type OutsideChatAccess,
+  type OutsideClient,
+  type SecretDecision,
+  type SecretService,
+  type SecretSummary,
+} from '@droidex/protocol';
 
 // The desktop app's main process owns the secret vault and every decision the
 // user makes about it. This is the sidecar's end of their private process
@@ -45,7 +52,7 @@ interface SecretsResults {
   'take-values': { values: Record<string, string> };
   cancel: Record<string, never>;
   list: { secrets: SecretSummary[] };
-  'identify-client': { client: OutsideAgent | null };
+  'identify-client': { client: OutsideClient | null };
   'outside-watch': Record<string, never>;
   'outside-status': Record<string, never>;
 }
@@ -53,7 +60,8 @@ interface SecretsResults {
 /** What main tells the sidecar about agents outside DROIDEX, unasked. */
 export type OutsideChange =
   | { type: 'listen'; port: number | null }
-  | { type: 'revoked'; clientId: string };
+  | { type: 'revoked'; clientId: string }
+  | { type: 'chat-access'; clientId: string; chatAccess: OutsideChatAccess };
 
 type OpKind = SecretsOp['kind'];
 
@@ -214,6 +222,10 @@ function parseOutsideChange(record: Record<string, unknown>): OutsideChange | un
     return { type: 'listen', port: record.port };
   if (record.type === 'secrets.client-revoked' && typeof record.clientId === 'string')
     return { type: 'revoked', clientId: record.clientId };
+  if (record.type === 'secrets.client-chat-access' && typeof record.clientId === 'string') {
+    const chatAccess = OUTSIDE_CHAT_ACCESS.find((access) => access === record.chatAccess);
+    if (chatAccess) return { type: 'chat-access', clientId: record.clientId, chatAccess };
+  }
   return undefined;
 }
 

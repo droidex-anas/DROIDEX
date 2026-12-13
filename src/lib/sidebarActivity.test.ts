@@ -108,6 +108,15 @@ test('name ordering uses displayed titles and a stable identity tie-break', () =
   );
 });
 
+test('held reports put a chat in Needs you until the user messages it, settled or not', () => {
+  const held = { ...session, reportsHeld: true as const };
+  const signals = { attention: null, unread: false, settledAt: held.updatedAt };
+  assert.equal(sessionActivityStatus(held, signals), 'reports');
+  assert.equal(sessionActivityStatus({ ...held, streaming: true }, signals), 'working');
+  assert.equal(matchesActivityFilter('reports', 'attention'), true);
+  assert.equal(canSettleSession('reports'), false);
+});
+
 test('Ready is a valid filter and settlement excludes work awaiting a response', () => {
   assert.equal(isSidebarFilter('ready'), true);
   assert.equal(matchesActivityFilter('ready', 'ready'), true);

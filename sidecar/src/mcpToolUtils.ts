@@ -1,4 +1,12 @@
+import { randomBytes } from 'node:crypto';
+import { once } from 'node:events';
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import { SdkMcpServer, type DroidTool } from '@factory/droid-sdk/node';
+import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
+import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
+import { zodToJsonSchema } from 'zod-to-json-schema';
 
 type ToolContent =
   | { type: 'text'; text: string }
@@ -41,4 +49,164 @@ export function jsonResult(value: unknown): string {
 
 function errMsg(value: unknown): string {
   return value instanceof Error ? value.message : String(value);
+}
+
+export function toolInputFailure(error: z.ZodError, input: unknown): string {
+  const issue = error.issues[0];
+  const field = issue.path.join('.') || 'input';
+  if (issue.code === 'unrecognized_keys') return `${issue.keys[0]}: omit this field.`;
+  if (issue.code === 'too_big' && issue.type === 'string') {
+    const max = Number(issue.maximum).toLocaleString('en-US');
+    let value = input;
+    for (const key of issue.path) {
+      if (!value || typeof value !== 'object') break;
+      value = Object.getOwnPropertyDescriptor(value, key)?.value;
+    }
+    if (typeof value === 'string')
+      return `${field}: ${value.length.toLocaleString('en-US')} characters; the limit is ${max}.`;
+  }
+  return `${field}: ${issue.message}`;
+}
+
+export function sessionTool<S extends z.ZodRawShape>(
+  name: string,
+  description: string,
+  schema: z.ZodObject<S>,
+  run: (input: z.infer<z.ZodObject<S>>) => Promise<object>,
+): DroidTool {
+  // SDK tool() strips unknown inputs instead of refusing them.
+  return {
+    name,
+    description,
+    inputSchema: schema.shape,
+    async handler(raw) {
+      try {
+        const result = await run(schema.strict().parse(raw));
+        return { content: [{ type: 'text', text: JSON.stringify(result) }] };
+      } catch (error) {
+        const text = error instanceof z.ZodError ? toolInputFailure(error, raw) : errMsg(error);
+        return { isError: true, content: [{ type: 'text', text }] };
+      }
+    },
+  };
+}
+/**
+ * An MCP server for one request that lists these tools and hands each call's
+ * raw arguments to its handler, which owns their validation.
+ */
+export function rawArgsServer(
+  info: { name: string; version: string },
+  tools: readonly DroidTool[],
+  refuseUnknown: (toolName: string) => string,
+): McpServer {
+  const server = new McpServer(info, { capabilities: { tools: {} } });
+  server.server.setRequestHandler(ListToolsRequestSchema, () => ({
+    tools: tools.map(({ name, description, inputSchema }) => ({
+      name,
+      description,
+      inputSchema: zodToJsonSchema(z.object(inputSchema ?? {}).strict(), {
+        $refStrategy: 'none',
+      }),
+    })),
+  }));
+  server.server.setRequestHandler(CallToolRequestSchema, async ({ params }) => {
+    const entry = tools.find((tool) => tool.name === params.name);
+    if (!entry)
+      return {
+        isError: true,
+        content: [{ type: 'text', text: refuseUnknown(params.name) }],
+      };
+    const result = await entry.handler(params.arguments ?? {});
+    return typeof result === 'string' ? { content: [{ type: 'text', text: result }] } : result;
+  });
+  return server;
+}
+
+/**
+ * The SDK server's dispatch parses each call with z.object(shape), which strips
+ * unknown fields instead of refusing them, so a strict-parsing handler never
+ * sees what the caller sent. This server keeps the same tool definitions and
+ * listener shape, but serves the calls itself: the advertised schema stays a
+ * bound, and the handler owns validation of the raw arguments.
+ */
+export class RawArgsMcpServer extends SdkMcpServer {
+  private readonly path = `/mcp/${randomBytes(16).toString('hex')}`;
+  private readonly authorization = `Bearer ${randomBytes(32).toString('hex')}`;
+  private readonly refuseUnknown: (toolName: string) => string;
+  private listener?: ReturnType<typeof createServer>;
+  private endpoint: SdkMcpServer['config'] = null;
+
+  constructor(
+    options: { name: string; version?: string; tools: DroidTool[] },
+    refuseUnknown: (toolName: string) => string,
+  ) {
+    super(options);
+    this.refuseUnknown = refuseUnknown;
+  }
+
+  override get config() {
+    return this.endpoint;
+  }
+
+  override async start() {
+    if (this.endpoint) return this.endpoint;
+    if (this.listener) throw new Error('MCP listener is already starting.');
+    const listener = createServer((request, response) => {
+      void this.serve(request, response);
+    });
+    this.listener = listener;
+    listener.listen(0, '127.0.0.1');
+    const closed = new AbortController();
+    listener.once('close', () => {
+      closed.abort();
+    });
+    await once(listener, 'listening', { signal: closed.signal });
+    const address = listener.address();
+    if (this.listener !== listener || !address || typeof address === 'string')
+      throw new Error('MCP listener is unavailable.');
+    this.endpoint = {
+      type: 'http',
+      name: this.name,
+      url: `http://127.0.0.1:${String(address.port)}${this.path}`,
+      headers: [{ name: 'Authorization', value: this.authorization }],
+      oauth: false,
+    };
+    return this.endpoint;
+  }
+
+  override async close() {
+    const listener = this.listener;
+    this.listener = undefined;
+    this.endpoint = null;
+    if (!listener) return;
+    listener.close();
+    listener.closeAllConnections();
+    await once(listener, 'close');
+  }
+
+  private async serve(request: IncomingMessage, response: ServerResponse) {
+    if (
+      request.headers.origin !== undefined ||
+      request.headers.host !== `127.0.0.1:${String(request.socket.localPort)}`
+    )
+      return response.writeHead(403).end();
+    if (request.url !== this.path) return response.writeHead(404).end();
+    if (request.method !== 'POST') return response.writeHead(405).end();
+    if (request.headers.authorization !== this.authorization)
+      return response.writeHead(401, { 'WWW-Authenticate': 'Bearer' }).end();
+    const server = rawArgsServer(
+      { name: this.name, version: this.version },
+      this.tools,
+      this.refuseUnknown,
+    );
+    const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
+    response.once('close', () => void server.close());
+    try {
+      await server.connect(transport);
+      await transport.handleRequest(request, response);
+    } catch {
+      if (!response.headersSent) response.writeHead(400);
+      response.end();
+    }
+  }
 }

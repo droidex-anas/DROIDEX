@@ -83,7 +83,12 @@ async function requestApproval(
 ): Promise<PermissionOutcome> {
   const signature = permissionSignature(params);
   return await interactions.requestApproval({
-    request: classifyPermission(appSessionId, nextInteractionRequestId(), params),
+    request: classifyPermission(
+      appSessionId,
+      nextInteractionRequestId(),
+      params,
+      interactions.sessionFolder?.(),
+    ),
     confirmationType: confirmationType(params),
     canApproveFor: (actor) =>
       toolUses.length > 0 && toolUses.every((toolUse) => canActorApproveToolUse(actor, toolUse)),

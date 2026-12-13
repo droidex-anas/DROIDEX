@@ -2,10 +2,10 @@ import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
-
 import {
   AutonomyLevel,
   DecompSessionType,
+  McpServerConfigSchema,
   McpServerStatus,
   McpServerType,
   SettingsLevel,
@@ -75,6 +75,23 @@ test('bridge commands are validated before any provider session starts', async (
   }
 });
 
+test('an unreadable Project store leaves chats usable without session tools and reports the failure once', async (t) => {
+  const h = createSessionManagerTestContext({
+    loadProjects: () => Promise.reject(new Error('Cannot read records.json')),
+  });
+  t.after(() => h.dispose());
+  await h.create(chatCommand('one'));
+  await h.create(chatCommand('two'));
+  assert.equal(h.events.filter((event) => event.type === 'session.created').length, 2);
+  for (const options of h.runtime.createCalls)
+    assert.ok(!options.mcpServers?.some((server) => server.name === 'droidex-sessions'));
+  assert.equal(
+    errorEvents(h.events).filter((error) => error.message.includes('Cannot read records.json'))
+      .length,
+    1,
+  );
+});
+
 test('ordinary create initializes CLI and DROIDEX MCP servers without persisting them', async () => {
   const h = createSessionManagerTestContext();
   try {
@@ -97,6 +114,18 @@ test('ordinary create initializes CLI and DROIDEX MCP servers without persisting
   } finally {
     await h.dispose();
   }
+});
+
+test('a chat never inherits the servers agents outside DROIDEX reach it through', async (t) => {
+  const configured = ['test-cli', 'droidex-chats', 'DROIDEX_SECRETS'].map((name) =>
+    McpServerConfigSchema.parse({ type: 'http', name, url: 'https://mcp.example.test/mcp' }),
+  );
+  const h = createSessionManagerTestContext({ configuredMcpServers: configured });
+  t.after(() => h.dispose());
+  await h.create(chatCommand('ordinary'));
+  const names = h.runtime.createCalls[0]?.mcpServers?.map((server) => server.name) ?? [];
+  assert.ok(names.includes('test-cli') && names.includes('droidex-sessions'));
+  assert.ok(!names.some((name) => /chats|secrets/i.test(name)), names.join(', '));
 });
 
 test('create maps purpose and interaction mode independently onto provider options', async () => {

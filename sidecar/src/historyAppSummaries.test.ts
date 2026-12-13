@@ -6,6 +6,12 @@ import { join } from 'node:path';
 import type { SessionSummary } from '@droidex/protocol';
 import { persistTestEvent, persistTestSummaries } from './testing/historyPersistenceFixture.js';
 import { sessionSummary } from './testing/sessionSummaryFixture.js';
+import { assistantTextDelta } from './testing/fakeFactoryRuntime.js';
+import {
+  createSessionManagerTestContext,
+  sessionUpdates,
+  writeStartedDroidConversation,
+} from './testing/sessionManagerTestContext.js';
 
 const originalHome = process.env.HOME;
 const home = mkdtempSync(join(tmpdir(), 'droid-history-home-'));
@@ -85,6 +91,96 @@ test('chat preferences survive canonical history writes and explicit-off overwri
     assert.equal(second?.contextWindowTokens, 200000);
   } finally {
     index.close();
+  }
+});
+
+test('a resumed Droid starter holds only pending reports after ten wakes until a user sends', async (t) => {
+  const h = createSessionManagerTestContext({
+    onEvent(event) {
+      if (event.type !== 'sidebar.request') return;
+      void h.handle({
+        type: 'sidebar.result',
+        result: {
+          requestId: event.request.requestId,
+          kind: 'rows',
+          rows: ['starter', 'child'].map((appSessionId) => ({
+            appSessionId,
+            title: appSessionId,
+            status: 'ready',
+            label: 'Recent',
+            unread: false,
+          })),
+        },
+      });
+    },
+  });
+  let index = new HistoryIndex();
+  t.after(async () => {
+    await h.dispose();
+    index.close();
+  });
+  t.mock.method(h.history, 'syncSummaries', persistTestSummaries);
+  t.mock.method(h.history, 'summaryPatchesAndHidden', () => index.summaryPatchesAndHidden());
+  for (const id of ['starter', 'child']) writeStartedDroidConversation(h.home, id);
+  persistTestSummaries([
+    {
+      ...summary('child', ''),
+      startedBy: { by: 'chat', appSessionId: 'starter', reportBack: true },
+    },
+  ]);
+  const resume = () => h.handle({ type: 'session.resume', appSessionId: 'starter' });
+  await resume();
+  await h.handle({ type: 'session.resume', appSessionId: 'child' });
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() });
+  const report = async () => {
+    h.provider.session('child').queueStreamEvents([assistantTextDelta('Done')]);
+    const receipt = await h.deliverScheduledMessage('child', 'Continue', () => true);
+    assert.equal(receipt.status, 'accepted');
+    await receipt.settled;
+    t.mock.timers.tick(3000);
+    await h.waitForIdle();
+  };
+  for (let i = 0; i < 10; i++) await report();
+  assert.equal(h.provider.session('starter').prompts.length, 10);
+  await h.handle({ type: 'session.close', appSessionId: 'starter' });
+  index.close();
+  index = new HistoryIndex();
+  const stored = () => index.summaryPatchesAndHidden().patches.get('starter');
+  assert.equal(stored()?.reportWakes, 10);
+  await resume();
+  const latest = () => sessionUpdates(h.events, 'starter').at(-1);
+  assert.equal(latest()?.reportWakes, 10);
+  assert.equal(stored()?.reportsHeld, undefined);
+  assert.equal(latest()?.reportsHeld, undefined);
+  await report();
+  const starter = h.provider.session('starter');
+  assert.equal(latest()?.reportsHeld, true);
+  assert.deepEqual(starter.prompts, []);
+  await h.handle({ type: 'session.send', appSessionId: 'starter', text: 'Review' });
+  assert.equal(stored()?.reportWakes, 0);
+  assert.equal(latest()?.reportsHeld, undefined);
+  t.mock.timers.tick(1);
+  await h.waitForIdle();
+  assert.equal(starter.prompts[0], 'Review');
+  assert.match(starter.prompts[1], /finished, 1 line:\nDone$/);
+  assert.equal(stored()?.reportWakes, 1);
+});
+
+test('a chat keeps its starter across restart and takeover only turns off reports', () => {
+  const startedBy = { by: 'chat' as const, appSessionId: 'starter', reportBack: true };
+  const chat = { ...summary('started', ''), startedBy };
+  const first = new HistoryIndex();
+  persistTestSummaries([chat]);
+  first.close();
+  const reopened = new HistoryIndex();
+  try {
+    const read = () => reopened.summaryPatchesAndHidden().patches.get('started')?.startedBy;
+    assert.deepEqual(read(), startedBy);
+    const takenOver = { ...startedBy, reportBack: false };
+    persistTestSummaries([{ ...chat, startedBy: takenOver }]);
+    assert.deepEqual(read(), takenOver);
+  } finally {
+    reopened.close();
   }
 });
 

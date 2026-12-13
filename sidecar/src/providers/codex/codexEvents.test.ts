@@ -647,7 +647,8 @@ test('thread start, resume and every turn carry the requested service tier inclu
     if (
       method === 'app/list' ||
       method === 'account/rateLimits/read' ||
-      method === 'thread/settings/update'
+      method === 'thread/settings/update' ||
+      method === 'config/read'
     )
       return undefined;
     requests.push({ method, params });

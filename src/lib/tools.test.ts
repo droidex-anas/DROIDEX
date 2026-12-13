@@ -179,3 +179,74 @@ test('describeToolCall categorises a namespaced tool by its bare name and keeps 
   assert.equal(issue.verb, 'Created');
   assert.equal(issue.source, 'github');
 });
+
+test('the sidebar chat tools say what they did to which chat, under any harness prefix', () => {
+  const read = JSON.stringify({ sessionId: 'a', title: 'Release notes', status: 'Recent' });
+  for (const name of [
+    'droidex-sessions___session_read',
+    'mcp__droidex-sessions__session_read',
+    'droidex-sessions-cc00cc00cc00_session_read',
+  ]) {
+    const label = describeToolCall(name, { sessionId: 'a' }, { output: read });
+    assert.deepEqual(
+      [label.verb, label.object, label.source],
+      ['Read', 'Release notes', undefined],
+    );
+    assert.equal(toolMeta(name, { sessionId: 'a' }).cat, 'other');
+  }
+  const tool = (name: string, args: Record<string, unknown>, output?: string, failed = false) => {
+    const label = describeToolCall(`droidex-sessions___${name}`, args, { output, failed });
+    return `${label.verb} ${label.object}`.trim();
+  };
+  assert.equal(
+    tool('session_start', { title: 'Write the changelog entry for 1.8', report_back: true }),
+    'Started a chat Write the changelog ent\u2026 · reports here',
+  );
+  assert.equal(tool('session_list', {}), 'Listed chats');
+  assert.equal(
+    tool('session_read', { sessionId: 'a', wait_seconds: 30 }, read),
+    'Waited on Release notes',
+  );
+  assert.equal(
+    tool('session_send', { sessionId: 'a', text: 'Go' }, read),
+    'Messaged Release notes',
+  );
+  assert.equal(
+    tool('session_send', { sessionId: 'a', text: '', answers: ['JSON'] }, read),
+    "Answered Release notes's question",
+  );
+  // A finished call is labelled by what it did, not by what it asked for.
+  const sent = (delivery: string) =>
+    JSON.stringify({ sessionId: 'a', title: 'Release notes', delivery });
+  assert.equal(
+    tool('session_send', { sessionId: 'a', text: '', answers: ['JSON'] }, sent('already-answered')),
+    "Didn't answer Release notes's question",
+  );
+  assert.equal(
+    tool('session_send', { sessionId: 'a', text: 'Go' }, sent('steered')),
+    'Messaged Release notes',
+  );
+  assert.equal(
+    tool('session_start', { title: 'Listing' }, sent('waiting')),
+    'Queued a chat Listing',
+  );
+  assert.equal(
+    describeToolCall('droidex-sessions___session_send', {
+      sessionId: 'a',
+      text: '',
+      answers: ['JSON'],
+    }).liveVerb,
+    'Answering',
+  );
+  assert.equal(tool('session_stop', { sessionId: 'a' }, read), 'Stopped Release notes');
+  assert.equal(tool('check_limits', {}), 'Checked usage limits');
+  // A refusal answers in words, so the row cannot name the chat.
+  assert.equal(
+    tool('session_send', { sessionId: 'a', text: 'Go' }, 'Chat a is waiting on the user.', true),
+    "Didn't message a chat",
+  );
+  assert.equal(
+    tool('session_start', { title: 'Listing' }, 'harness is required', true),
+    "Didn't start a chat Listing",
+  );
+});

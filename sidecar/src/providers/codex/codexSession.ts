@@ -22,7 +22,12 @@ import type {
   SteerOutcome,
   UsageMetersListener,
 } from '../session.js';
-import type { AppServerClient } from './appServer.js';
+import {
+  effectiveConfig,
+  outsideServersOff,
+  type AppServerClient,
+  type CodexConfig,
+} from './appServer.js';
 import { codexAutonomy, codexSandboxPolicy, OpenPrompts } from './codexApprovals.js';
 import { CodexCatalog } from './codexCatalog.js';
 import { isCodexHarnessProcess } from './codexHarnessProcesses.js';
@@ -76,6 +81,8 @@ interface ThreadResponse {
 }
 
 const AUTONOMY_LEVELS: readonly Autonomy[] = ['off', 'low', 'medium', 'high'];
+const STALE_TOOLS_NOTE =
+  'This thread may have been started by an earlier DROIDEX. If a DROIDEX tool named above cannot be found, or answers that it is unknown, tell the user a new chat has the current DROIDEX tools.';
 
 export class CodexSession implements ProviderSession {
   readonly provider = 'codex' as const;
@@ -263,12 +270,15 @@ export class CodexSession implements ProviderSession {
   // Typed turns carry settings on turn/start; voice applies them before
   // connecting, so opening needs no extra settings acknowledgement.
   async open(resumeId?: string): Promise<void> {
-    const developerInstructions = await this.developerInstructions();
+    const config = await effectiveConfig(this.client, this.cwd);
+    const developerInstructions = this.developerInstructions(config, resumeId !== undefined);
     const { approvalPolicy, sandbox } = codexAutonomy(this.autonomy);
     const settings = {
       cwd: this.cwd,
       approvalPolicy,
       sandbox,
+      // Given again on resume too: Codex applies config overrides per load.
+      ...outsideServersOff(config),
       // Given again on resume: Codex keeps the tools with the thread but not
       // this override, so a resumed chat would lose it at compaction.
       ...(developerInstructions ? { developerInstructions } : {}),
@@ -299,19 +309,16 @@ export class CodexSession implements ProviderSession {
 
   // Codex takes developerInstructions in place of the configured ones, so the
   // user's own developer_instructions for this folder go first.
-  private async developerInstructions(): Promise<string | undefined> {
-    const note = [this.tools.instructions, this.guidance].filter(Boolean).join('\n\n');
+  private developerInstructions(
+    config: CodexConfig | undefined,
+    resuming: boolean,
+  ): string | undefined {
+    // Codex keeps the tools a thread started with, so a thread an earlier
+    // DROIDEX started can lack tools named here or list ones it no longer answers.
+    const staleTools = resuming && this.tools.instructions ? STALE_TOOLS_NOTE : undefined;
+    const note = [this.tools.instructions, this.guidance, staleTools].filter(Boolean).join('\n\n');
     if (!note) return undefined;
-    try {
-      const { config } = await this.client.request<{
-        config: { developer_instructions?: string | null };
-      }>('config/read', { cwd: this.cwd });
-      return [config.developer_instructions, note].filter(Boolean).join('\n\n');
-    } catch {
-      // A server that cannot parse the whole config refuses this request and
-      // still runs chats, so the note goes alone rather than stopping one.
-      return note;
-    }
+    return [config?.developer_instructions, note].filter(Boolean).join('\n\n');
   }
 
   catalogItems(): Promise<SkillInfo[]> {

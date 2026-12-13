@@ -3,7 +3,17 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 
-import { OUTSIDE_SECRETS_SERVER, type OutsideAgent, type ServerEvent } from '@droidex/protocol';
+import type { DroidTool } from '@factory/droid-sdk/node';
+import {
+  OUTSIDE_CHATS_SERVER,
+  OUTSIDE_SECRETS_SERVER,
+  type OutsideAgent,
+  type OutsideChatAccess,
+  type OutsideClient,
+  type ServerEvent,
+} from '@droidex/protocol';
+import { rawArgsServer } from '../mcpToolUtils.js';
+import { noChatAccess, type OutsideCaller } from '../sidebar/sessionCaller.js';
 import { OutsideCards } from './outsideCards.js';
 import { outsideRunInput } from './secretRunner.js';
 import type { DesktopSecretsChannel } from './secretsChannel.js';
@@ -11,8 +21,9 @@ import { secretToolsFor, type SecretScope } from './secretTools.js';
 
 // The secret tools for agents outside DROIDEX: a Claude Code or Codex CLI in
 // the user's own terminal, connected in Settings → Secrets. It listens on
-// loopback, on the port main saved, only while main says a client exists, and
-// serves nothing but secret_request, secret_run and secret_list.
+// loopback, on the port main saved, only while main says a client exists.
+// /mcp serves secret_request, secret_run and secret_list; /sessions serves the
+// ordinary session tools, acting as that agent, and nothing else.
 //
 // Every request must carry a client's token, which main checks. A web page
 // cannot call it: any request with an Origin header is refused, and so is a
@@ -23,8 +34,12 @@ const MAX_BODY_BYTES = 64 * 1024;
 export function startOutsideEndpoint(
   channel: DesktopSecretsChannel,
   emit: (event: ServerEvent) => void,
+  sessionTools: (caller: OutsideCaller) => Promise<DroidTool[]>,
 ) {
   const cards = new OutsideCards(emit);
+  // Each client's chat access as main last told it: with every /sessions
+  // request, and whenever the user changes it. A disconnected client has none.
+  const chatAccess = new Map<string, OutsideChatAccess>();
   let server: Server | null = null;
   let port: number | null = null;
   // Changes apply one at a time, so a close never races the next listen.
@@ -86,7 +101,7 @@ export function startOutsideEndpoint(
       refuse(response, 403);
       return;
     }
-    if (request.url !== '/mcp') {
+    if (request.url !== '/mcp' && request.url !== '/sessions') {
       refuse(response, 404);
       return;
     }
@@ -103,7 +118,7 @@ export function startOutsideEndpoint(
       call.abort(new Error('The agent stopped waiting.'));
     });
 
-    let agent: OutsideAgent | null;
+    let agent: OutsideClient | null;
     try {
       const token = bearer(request.headers.authorization);
       agent = token ? (await channel.request({ kind: 'identify-client', token })).client : null;
@@ -115,6 +130,8 @@ export function startOutsideEndpoint(
       refuse(response, 401, { 'www-authenticate': 'Bearer' });
       return;
     }
+    // Kept before anything else is awaited, so a revocation main sends next lands after it.
+    chatAccess.set(agent.id, agent.chatAccess);
 
     let body: unknown;
     try {
@@ -124,8 +141,17 @@ export function startOutsideEndpoint(
       return;
     }
 
+    let mcp: McpServer;
+    try {
+      mcp =
+        request.url === '/sessions'
+          ? await chatServer(agent)
+          : toolServer({ id: agent.id, name: agent.name }, call.signal);
+    } catch {
+      refuse(response, 503);
+      return;
+    }
     if (call.signal.aborted) return;
-    const mcp = toolServer(agent, call.signal);
     const transport = new StreamableHTTPServerTransport({
       sessionIdGenerator: undefined,
       enableJsonResponse: true,
@@ -140,6 +166,37 @@ export function startOutsideEndpoint(
     } catch {
       refuse(response, 500);
     }
+  }
+
+  // Without chat access every tool is listed, so the agent can learn why, and
+  // every call is refused. Work a call left waiting reads the access again
+  // before it reaches a chat.
+  async function chatServer(client: OutsideClient) {
+    const caller: OutsideCaller = {
+      clientId: client.id,
+      name: client.name,
+      cap: () => {
+        const access = chatAccess.get(client.id);
+        return access === 'none' ? undefined : access;
+      },
+    };
+    const tools = (await sessionTools(caller)).map(
+      (tool): DroidTool => ({
+        ...tool,
+        handler: (input) =>
+          caller.cap()
+            ? tool.handler(input)
+            : Promise.resolve({
+                isError: true,
+                content: [{ type: 'text', text: noChatAccess(caller) }],
+              }),
+      }),
+    );
+    return rawArgsServer(
+      { name: OUTSIDE_CHATS_SERVER, version: '1.0.0' },
+      tools,
+      (toolName) => `No DROIDEX chat tool is named ${toolName}.`,
+    );
   }
 
   function toolServer(agent: OutsideAgent, callSignal: AbortSignal) {
@@ -174,8 +231,12 @@ export function startOutsideEndpoint(
 
   let closed = false;
   channel.onOutsideChange((change) => {
-    if (change.type === 'revoked') cards.revoke(change.clientId);
-    else if (!closed) listen(change.port);
+    if (change.type === 'revoked') {
+      chatAccess.delete(change.clientId);
+      cards.revoke(change.clientId);
+    } else if (change.type === 'chat-access') {
+      if (chatAccess.has(change.clientId)) chatAccess.set(change.clientId, change.chatAccess);
+    } else if (!closed) listen(change.port);
   });
   // Main answers with a push of the port to listen on.
   channel.request({ kind: 'outside-watch' }).catch(() => undefined);

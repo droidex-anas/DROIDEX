@@ -8,8 +8,8 @@ import {
 } from './sessionsMcpPolicy.js';
 
 const LEVELS = ['off', 'low', 'medium', 'high'] as const;
-const FREE = ['factory_usage', 'session_list', 'session_read'];
-const ASKS_BELOW_HIGH = ['session_start', 'session_send', 'session_stop', 'session_mark'];
+const FREE = ['check_limits', 'session_list', 'session_read'];
+const ASKS_BELOW_HIGH = ['session_start', 'session_send', 'session_stop'];
 
 test('reading the sidebar never asks; acting on another chat asks below High', () => {
   for (const autonomy of LEVELS) {
@@ -59,7 +59,7 @@ test('only the named session tools on the sessions server are ever approved', ()
   }
 });
 
-test('one Always allow covers only the one chat, or the exact mark it was given for', () => {
+test('one Always allow covers only the target of a send or stop', () => {
   const scope = (tool: string, input: Record<string, unknown>) =>
     sessionsGrantScope(SESSIONS_MCP_SERVER_NAME, tool, input);
   assert.equal(scope('session_start', { title: 'Writer', prompt: 'Write.' }), undefined);
@@ -71,16 +71,6 @@ test('one Always allow covers only the one chat, or the exact mark it was given 
   assert.equal(scope('session_send', { sessionId: 'chat-b', text: 'hi' }), 'chat-b');
   assert.equal(scope('session_stop', { sessionId: 'chat-a' }), 'chat-a');
   assert.equal(scope('session_send', { text: 'no target' }), '');
-  assert.equal(
-    scope('session_mark', { mark: 'archived', sessionIds: ['chat-b', 'chat-a', 'chat-b'] }),
-    'archived:chat-a,chat-b',
-  );
-  assert.equal(
-    scope('session_mark', { mark: 'settled', sessionIds: ['chat-a', 'chat-b'] }),
-    'settled:chat-a,chat-b',
-  );
-  assert.equal(scope('session_mark', { mark: 'archived', sessionIds: [] }), '');
-  assert.equal(scope('session_mark', { mark: 'archived', sessionIds: [7] }), '');
   // Reading changes nothing, so its grant is the whole tool, as it always was.
   assert.equal(scope('session_read', { sessionId: 'chat-a' }), undefined);
 });
@@ -101,4 +91,24 @@ test('session-tool approval cards show the task first line instead of the raw br
     });
   }
   assert.equal(sessionsToolDisplay('external', 'session_start', input), null);
+  assert.equal(
+    sessionsToolDisplay(
+      SESSIONS_MCP_SERVER_NAME,
+      'session_start',
+      { ...input, worktree: 'draft' },
+      '/work/inherited',
+    )?.detail,
+    'Folder: /work/inherited\nWorktree branch: draft\nWrite the report.',
+  );
+  assert.deepEqual(
+    sessionsToolDisplay(SESSIONS_MCP_SERVER_NAME, 'session_start', {
+      ...input,
+      folder: '/work/release',
+      worktree: 'draft',
+    }),
+    {
+      title: 'Start chat "Writer"',
+      detail: 'Folder: /work/release\nWorktree branch: draft\nWrite the report.',
+    },
+  );
 });

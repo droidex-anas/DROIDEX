@@ -217,6 +217,8 @@ contextBridge.exposeInMainWorld('droidex', {
       list: () => ipcRenderer.invoke('secrets-clients-list'),
       connect: ({ harness }) => ipcRenderer.invoke('secrets-clients-connect', { harness }),
       disconnect: ({ harness }) => ipcRenderer.invoke('secrets-clients-disconnect', { harness }),
+      setChatAccess: ({ harness, chatAccess }) =>
+        ipcRenderer.invoke('secrets-clients-set-chat-access', { harness, chatAccess }),
       movePort: () => ipcRenderer.invoke('secrets-clients-move-port', {}),
     },
   },

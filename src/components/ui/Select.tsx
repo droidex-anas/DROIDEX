@@ -24,6 +24,7 @@ export function Select<T extends string>({
   onChange,
   placeholder = 'Select…',
   placement = 'bottom-end',
+  disabled = false,
   className,
 }: {
   /** Names the field and its menu. */
@@ -33,6 +34,8 @@ export function Select<T extends string>({
   onChange: (value: T) => void;
   placeholder?: string;
   placement?: Placement;
+  /** Shows the value but takes no click or key. */
+  disabled?: boolean;
   /** Sets the field's width, such as `w-44`. */
   className?: string;
 }) {
@@ -56,6 +59,7 @@ export function Select<T extends string>({
         aria-haspopup="menu"
         aria-expanded={open}
         aria-label={`${label}: ${text}`}
+        disabled={disabled}
         onClick={() => {
           if (open) setOpen(false);
           else show();
@@ -67,7 +71,8 @@ export function Select<T extends string>({
         }}
         className={cn(
           'flex h-control-md min-w-0 shrink-0 select-none items-center justify-between gap-2 rounded-md px-3 text-body tabular-nums text-primary transition-colors duration-quick ease-smooth-out',
-          open ? 'bg-active' : 'bg-elevated hover:bg-active',
+          open ? 'bg-active' : 'bg-elevated enabled:hover:bg-active',
+          'disabled:cursor-not-allowed disabled:opacity-40',
           className,
         )}
       >

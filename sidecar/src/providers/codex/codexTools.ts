@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { zodToJsonSchema } from 'zod-to-json-schema';
 import { automationToolDisplayTitle } from '../../automations/permissionPolicy.js';
 import { mcpGrantSignature } from '../../mcpGrant.js';
+import { toolInputFailure } from '../../mcpToolUtils.js';
 import { nextInteractionRequestId, type ProviderInteractions } from '../interactions.js';
 import { SESSIONS_MCP_SERVER_NAME, sessionsToolDisplay } from '../../sessionsMcpPolicy.js';
 import { objectValue } from '../../values.js';
@@ -49,7 +50,7 @@ const AUTOMATIONS_DESCRIPTION =
 const NAMESPACE_DESCRIPTIONS = new Map([
   [
     SESSIONS_MCP_SERVER_NAME,
-    "DROIDEX app tools: start chats and threads, record the project brief, and list, read, message, stop or settle the chats in the user's sidebar, including what needs the user.",
+    'DROIDEX app tools: start, list, read, message or stop ordinary sidebar chats, request reports and check harness usage limits.',
   ],
   [
     CANVAS_MCP_SERVER_NAME,
@@ -60,6 +61,10 @@ const NAMESPACE_DESCRIPTIONS = new Map([
     'DROIDEX Project: plan the goal, start and steer workers, check pull requests, set wakes, and ask or tell the user.',
   ],
 ]);
+
+function isChatTool(server: string, name: string) {
+  return server === SESSIONS_MCP_SERVER_NAME && !name.startsWith('secret_');
+}
 
 export class CodexToolBridge {
   readonly declarations: CodexNamespace[];
@@ -85,7 +90,10 @@ export class CodexToolBridge {
       const tools = server.tools.map((tool) => {
         if (!TOOL_NAME.test(tool.name)) throw new Error(`Invalid Codex tool name: ${tool.name}`);
         const shape = z.object(tool.inputSchema ?? {});
-        const input = server.name === CANVAS_MCP_SERVER_NAME ? shape.strict() : shape;
+        const input =
+          server.name === CANVAS_MCP_SERVER_NAME || isChatTool(server.name, tool.name)
+            ? shape.strict()
+            : shape;
         this.tools.set(`${namespace}/${tool.name}`, { serverName: server.name, tool, input });
         return {
           type: 'function' as const,
@@ -123,7 +131,12 @@ export class CodexToolBridge {
       return reply('This DROIDEX turn is no longer active.', false);
     const { serverName, tool, input } = found;
     const signature = mcpGrantSignature(serverName, tool.name, input);
-    const display = sessionsToolDisplay(serverName, tool.name, input);
+    const display = sessionsToolDisplay(
+      serverName,
+      tool.name,
+      input,
+      this.session.interactions.sessionFolder?.(),
+    );
     const outcome = await this.session.prompts.ask(() =>
       this.session.interactions.requestApproval({
         request: {
@@ -162,7 +175,11 @@ export class CodexToolBridge {
       typeof call.namespace === 'string' && typeof call.tool === 'string'
         ? this.tools.get(`${call.namespace}/${call.tool}`)
         : undefined;
-    if (!entry) return reply('Unknown DROIDEX tool.', false);
+    if (!entry)
+      return reply(
+        'Unknown DROIDEX tool. This thread may have been started by an earlier DROIDEX; a new chat has the current DROIDEX tools.',
+        false,
+      );
     // Project handlers check their fields and answer in the Project's own words;
     // a zero-argument call may leave arguments out, but never send a non-object.
     if (entry.serverName === PROJECT_MCP_SERVER_NAME) {
@@ -177,6 +194,8 @@ export class CodexToolBridge {
         input: entry.input.parse(call.arguments),
       };
     } catch (error) {
+      if (isChatTool(entry.serverName, entry.tool.name) && error instanceof z.ZodError)
+        return reply(toolInputFailure(error, call.arguments), false);
       if (entry.serverName === CANVAS_MCP_SERVER_NAME && error instanceof z.ZodError)
         return reply(canvasToolFailure(error), false);
       return reply(`Invalid tool arguments: ${message(error)}`, false);

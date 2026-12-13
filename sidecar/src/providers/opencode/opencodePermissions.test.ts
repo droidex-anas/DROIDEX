@@ -114,3 +114,38 @@ test('openCodePermission exposes only session-aliased owned MCP tools to the sha
     assert.deepEqual(result.response, once);
   }
 });
+
+test('a branch-only session start asks for approval with the inherited folder', async () => {
+  const outcome = await openCodePermission(
+    'app',
+    {
+      sessionId: 'session',
+      toolCall: {
+        toolCallId: 'start',
+        name: 'droidex-sessions-cc00cc00cc00_session_start',
+        kind: 'other',
+        status: 'pending',
+        rawInput: { title: 'Review', prompt: 'Read the draft', worktree: 'review' },
+      },
+      options: [{ optionId: 'once', kind: 'allow_once', name: 'Allow once' }],
+    },
+    interactions({
+      sessionFolder: () => '/workspace/draft',
+      requestApproval: ({ request }) => {
+        assert.equal(request.title, 'Start chat "Review"');
+        assert.equal(
+          request.detail,
+          'Folder: /workspace/draft\nWorktree branch: review\nRead the draft',
+        );
+        return Promise.resolve('proceed_once');
+      },
+    }),
+    new AbortController().signal,
+    {
+      autonomy: 'off',
+      interactionMode: 'auto',
+      ownedServerAliases: new Map([['droidex-sessions-cc00cc00cc00', 'droidex-sessions']]),
+    },
+  );
+  assert.deepEqual(outcome, { outcome: { outcome: 'selected', optionId: 'once' } });
+});

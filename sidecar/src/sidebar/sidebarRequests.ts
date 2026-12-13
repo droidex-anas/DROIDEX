@@ -1,19 +1,14 @@
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { SESSION_ACTIVITY_STATUSES, SIDEBAR_ROW_LIMITS } from '@droidex/protocol';
-import type {
-  ServerEvent,
-  SidebarMark,
-  SidebarMarkOutcome,
-  SidebarRequest,
-  SidebarResult,
-  SidebarRow,
-} from '@droidex/protocol';
+import type { ServerEvent, SidebarRequest, SidebarResult, SidebarRow } from '@droidex/protocol';
 
 export const SIDEBAR_REQUEST_TIMEOUT_MS = 3_000;
 const MAX_WAITING = 16;
 
 const UNREADABLE = 'The DROIDEX window sent an answer this build cannot read.';
+const WINDOW_CLOSED =
+  "DROIDEX's window is closed, so its chats can't be listed or reached. Ask the user to open it.";
 
 const appSessionId = z.string().min(1).max(200);
 const epochMs = z.number().finite().nonnegative();
@@ -52,20 +47,12 @@ const rowSchema = z.object({
     .optional(),
 }) satisfies z.ZodType<SidebarRow>;
 
-const resultSchema = z.discriminatedUnion('kind', [
-  z.object({
-    requestId: z.string(),
-    kind: z.literal('rows'),
-    rows: z.array(rowSchema).max(SIDEBAR_ROW_LIMITS.rows),
-  }),
-  z.object({
-    requestId: z.string(),
-    kind: z.literal('mark'),
-    outcomes: z
-      .array(z.object({ appSessionId, done: z.boolean(), reason: z.string().max(200).optional() }))
-      .max(SIDEBAR_ROW_LIMITS.rows),
-  }),
-]) satisfies z.ZodType<SidebarResult>;
+const resultSchema = z.object({
+  requestId: z.string(),
+  kind: z.literal('rows'),
+  rows: z.array(rowSchema).max(SIDEBAR_ROW_LIMITS.rows),
+  hidden: z.array(appSessionId).max(SIDEBAR_ROW_LIMITS.rows).optional(),
+}) satisfies z.ZodType<SidebarResult>;
 
 interface WaitingRequest {
   resolve: (result: SidebarResult) => void;
@@ -79,29 +66,19 @@ export class SidebarRequests {
   private readonly waiting = new Map<string, WaitingRequest>();
   private closed = false;
 
-  constructor(private readonly emit: (event: ServerEvent) => void) {}
+  constructor(
+    private readonly emit: (event: ServerEvent) => void,
+    private readonly windowOpen: () => boolean,
+  ) {}
 
-  /** The chats the sidebar shows, or those of these ids that it shows. */
-  async rows(appSessionIds?: string[]): Promise<SidebarRow[]> {
+  /** The chats the sidebar shows, or those of these ids that it shows, and
+      those of these ids it knows but hides. */
+  async rows(appSessionIds?: string[]): Promise<{ rows: SidebarRow[]; hidden: string[] }> {
     const result = await this.ask(
       { kind: 'rows', ...(appSessionIds ? { appSessionIds } : {}) },
       'The DROIDEX window did not answer, so archived and deleted chats could not be left out. Try again in a moment.',
     );
-    if (result.kind !== 'rows') throw new Error(UNREADABLE);
-    return result.rows;
-  }
-
-  /** Has the window mark these chats, each as of the activity time the caller saw. */
-  async mark(
-    mark: SidebarMark,
-    targets: { appSessionId: string; updatedAt: number }[],
-  ): Promise<SidebarMarkOutcome[]> {
-    const result = await this.ask(
-      { kind: 'mark', mark, targets },
-      'The DROIDEX window did not confirm the change. Check the sidebar before trying again.',
-    );
-    if (result.kind !== 'mark') throw new Error(UNREADABLE);
-    return result.outcomes;
+    return { rows: result.rows, hidden: result.hidden ?? [] };
   }
 
   /** A window's answer. One for a request that is no longer waiting (late,
@@ -127,6 +104,7 @@ export class SidebarRequests {
 
   private ask(query: SidebarRequest['query'], silence: string): Promise<SidebarResult> {
     if (this.closed) return Promise.reject(new Error('DROIDEX is shutting down.'));
+    if (!this.windowOpen()) return Promise.reject(new Error(WINDOW_CLOSED));
     if (this.waiting.size >= MAX_WAITING)
       return Promise.reject(
         new Error('Too many sidebar requests are waiting; try again in a moment.'),

@@ -6,7 +6,7 @@ import { withLocalStorageMap } from '../test/localStorage';
 import { initialTabStrip } from '../features/tabs/tabStrip';
 import { DEFAULT_SIDEBAR_PREFERENCES } from './sidebarActivity';
 import { answerSidebarRequest } from './sidebarRequests';
-import { sidebarPreferences, updateSidebarPreferences } from './sidebarPreferences';
+import { updateSidebarPreferences } from './sidebarPreferences';
 import { sessionSummary } from '../test/sessionSummary';
 
 type SidebarState = Parameters<typeof answerSidebarRequest>[1];
@@ -48,22 +48,12 @@ function withCleanPreferences(run: () => void): void {
   });
 }
 
-test('a request too close to expiring is neither answered nor acted on', () => {
-  const archived: string[] = [];
+test('a request too close to expiring is not answered', () => {
   const result = answerSidebarRequest(
-    {
-      ...request({
-        kind: 'mark',
-        mark: 'archived',
-        targets: [{ appSessionId: 'a', updatedAt: 100 }],
-      }),
-      expiresAt: Date.now() + 500,
-    },
+    { ...request({ kind: 'rows' }), expiresAt: Date.now() + 500 },
     sidebarState([chat('a')]),
-    (id) => archived.push(id),
   );
   assert.equal(result, null);
-  assert.deepEqual(archived, []);
 });
 
 test('rows are the chats the sidebar shows, with what each waits on', () => {
@@ -111,7 +101,7 @@ test('rows are the chats the sidebar shows, with what each waits on', () => {
       ],
     };
 
-    const result = answerSidebarRequest(request({ kind: 'rows' }), state, () => undefined);
+    const result = answerSidebarRequest(request({ kind: 'rows' }), state);
 
     assert.ok(result?.kind === 'rows');
     assert.deepEqual(result.rows, [
@@ -143,67 +133,18 @@ test('rows are the chats the sidebar shows, with what each waits on', () => {
         },
       },
     ]);
-  });
-});
+    assert.deepEqual(result.hidden, []);
 
-test('archive acts only on chats the sidebar shows and never on the chat on screen', () => {
-  withCleanPreferences(() => {
-    const state = sidebarState([chat('open'), chat('done'), chat('gone')]);
-    state.activeAppSessionId = 'open';
-    state.chatMetadata = { gone: { archivedAt: 5 } };
-    const targets = ['open', 'done', 'gone', 'unknown', '__proto__'].map((appSessionId) => ({
-      appSessionId,
-      updatedAt: 100,
-    }));
-    const archived: string[] = [];
-
-    const result = answerSidebarRequest(
-      request({ kind: 'mark', mark: 'archived', targets }),
+    // Asked about by id, the chats it knows but hides are named; one it has not
+    // loaded is in neither list.
+    const scoped = answerSidebarRequest(
+      request({ kind: 'rows', appSessionIds: ['archived', 'worker', 'unloaded', 'asking'] }),
       state,
-      (id) => archived.push(id),
     );
-
-    assert.ok(result?.kind === 'mark');
-    assert.deepEqual(result.outcomes, [
-      { appSessionId: 'open', done: false, reason: 'It is open on screen.' },
-      { appSessionId: 'done', done: true },
-      { appSessionId: 'gone', done: false, reason: 'Not in the sidebar.' },
-      { appSessionId: 'unknown', done: false, reason: 'Not in the sidebar.' },
-      { appSessionId: '__proto__', done: false, reason: 'Not in the sidebar.' },
-    ]);
-    assert.deepEqual(archived, ['done']);
-  });
-});
-
-test('settle is refused after new activity and otherwise saved where the Sidebar reads it', () => {
-  withCleanPreferences(() => {
-    const state = sidebarState([chat('moved', 200), chat('quiet', 100)]);
-
-    const result = answerSidebarRequest(
-      request({
-        kind: 'mark',
-        mark: 'settled',
-        targets: [
-          { appSessionId: 'moved', updatedAt: 150 },
-          { appSessionId: 'quiet', updatedAt: 100 },
-        ],
-      }),
-      state,
-      () => undefined,
+    assert.deepEqual(
+      scoped?.rows.map((row) => row.appSessionId),
+      ['asking'],
     );
-
-    assert.ok(result?.kind === 'mark');
-    assert.deepEqual(result.outcomes, [
-      { appSessionId: 'moved', done: false, reason: 'It has new activity.' },
-      { appSessionId: 'quiet', done: true },
-    ]);
-    assert.deepEqual(sidebarPreferences().settled, { quiet: 100 });
-    const rows = answerSidebarRequest(
-      request({ kind: 'rows', appSessionIds: ['quiet'] }),
-      state,
-      () => undefined,
-    );
-    assert.ok(rows?.kind === 'rows');
-    assert.equal(rows.rows[0].status, 'settled');
+    assert.deepEqual(scoped?.hidden, ['archived', 'worker']);
   });
 });

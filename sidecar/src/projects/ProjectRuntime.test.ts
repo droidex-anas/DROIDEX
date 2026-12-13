@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import test from 'node:test';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 
 import { deferred } from '../testing/deferred.js';
 import { FakeFactorySession } from '../testing/fakeFactoryRuntime.js';
@@ -8,6 +10,7 @@ import { writeProviderConversation } from '../testing/historyCharacterizationSup
 import { createSessionManagerTestContext } from '../testing/sessionManagerTestContext.js';
 import { ProjectRuntime } from './ProjectRuntime.js';
 import { ProjectService } from './ProjectService.js';
+import { PROJECT_MCP_SERVER_NAME } from './projectMcpPolicy.js';
 import { ProjectStore } from './projectStore.js';
 import type { ProjectTask } from './types.js';
 
@@ -18,6 +21,10 @@ import type { ProjectTask } from './types.js';
 async function projectRuntime(tasks: ProjectTask[] = []) {
   const observer: { runtime?: ProjectRuntime } = {};
   const h = createSessionManagerTestContext({
+    projectTools: {
+      serve: async (session) => observer.runtime?.serve(session),
+      mayContinue: async (id) => (await observer.runtime?.mayContinue(id)) ?? false,
+    },
     beforeFirstTurn: (session, clientRef) =>
       h.manager.chatLaunches.beforeFirstTurn(session, clientRef),
     onEvent: (event) => {
@@ -80,7 +87,23 @@ test('the first wake starts the lead with it as its first prompt, and later wake
   const leadId = projects.find(id)?.lead.appSessionId;
   assert.ok(leadId);
   assert.equal(h.manager.sessionSummary(leadId)?.autonomy, 'high');
+  assert.equal(h.manager.sessionSummary(leadId)?.projectTools, 'lead-1');
   assert.deepEqual((await runtime.serve({ id: leadId }))?.caller, { projectId: id, role: 'lead' });
+
+  const [project] = h.runtime.createCalls[0]?.mcpServers ?? [];
+  assert.ok(project && 'type' in project && project.type === 'http');
+  assert.equal(project.name, PROJECT_MCP_SERVER_NAME);
+  assert.equal((await fetch(project.url, { method: 'POST' })).status, 401);
+  const headers = Object.fromEntries(project.headers.map(({ name, value }) => [name, value]));
+  const client = new Client({ name: 'project-runtime-test', version: '1' });
+  try {
+    await client.connect(
+      new StreamableHTTPClientTransport(new URL(project.url), { requestInit: { headers } }),
+    );
+    assert.ok((await client.listTools()).tools.some(({ name }) => name === 'list_agents'));
+  } finally {
+    await client.close();
+  }
 
   await projects.queueWake(id, { kind: 'message', text: 'Also the changelog' });
   await lead.waitForPrompts(2);

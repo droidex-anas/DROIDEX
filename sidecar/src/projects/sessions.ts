@@ -1,5 +1,5 @@
 import type { AutomationDeliveryReceipt } from '../automations/types.js';
-import type { FirstTurn, SteeredReportDelivery } from '../SessionLifecycle.js';
+import type { AutomaticSessionLaunch, SteeredReportDelivery } from '../SessionLifecycle.js';
 import { randomUUID } from 'node:crypto';
 import type { SessionManager } from '../SessionManager.js';
 import type { ProjectRole } from './projectMcpPolicy.js';
@@ -17,6 +17,7 @@ import type {
 
 /** Everything a chat DROIDEX starts on its own is opened with. */
 export interface ChatLaunch {
+  startedBy?: SessionSummary['startedBy'];
   droidProfile?: DroidProfile;
   title: string;
   prompt: string;
@@ -33,7 +34,7 @@ export interface ChatLaunch {
  * A chat with the Project tools for its role. Its first prompt is what its
  * bind returns, once the chat has an id.
  */
-export type ProjectLaunch = Omit<ChatLaunch, 'prompt'> & { project: ProjectRole };
+export type ProjectLaunch = Omit<ChatLaunch, 'prompt' | 'startedBy'> & { project: ProjectRole };
 
 export interface ProjectPort {
   get(appSessionId: string): SessionSummary | undefined;
@@ -43,6 +44,7 @@ export interface ProjectPort {
   create(
     input: ChatLaunch,
     bind: (session: SessionSummary) => Promise<void>,
+    appSessionId?: string,
   ): Promise<SessionSummary | null | undefined>;
   /** As `create`, and the first turn's receipt says whether the runtime took the bind's prompt. */
   open(
@@ -75,7 +77,7 @@ export interface ProjectPort {
 }
 
 interface Launch {
-  bind: (session: SessionSummary) => Promise<void>;
+  bind?: (session: SessionSummary) => Promise<void>;
   project?: ProjectRole;
   session?: SessionSummary;
   error?: string;
@@ -111,10 +113,18 @@ export class ProjectSessions implements ProjectPort {
   async create(
     input: ChatLaunch,
     bind: Launch['bind'],
+    appSessionId?: string,
+    checkStarter?: () => void,
   ): Promise<SessionSummary | null | undefined> {
-    const { prompt, ...settings } = input;
+    const { prompt, startedBy, ...settings } = input;
     const launch: Launch = { bind };
-    const created = await this.launch(settings, prompt, launch);
+    const created = await this.launch(
+      settings,
+      prompt,
+      launch,
+      appSessionId,
+      startedBy ? { startedBy, checkStarter } : undefined,
+    );
     if (!created) return created;
     // Admission can close after the bind (a shutdown, a cancelled resume),
     // and that path reports no error at all. Its cleanup can leave a
@@ -138,11 +148,13 @@ export class ProjectSessions implements ProjectPort {
       },
       project,
     };
-    const created = await this.launch(settings, '', launch, {
-      prompt: () => prompt,
-      isCurrent,
-      dispatched: (dispatched) => {
-        receipt = dispatched;
+    const created = await this.launch(settings, '', launch, undefined, {
+      firstTurn: {
+        prompt: () => prompt,
+        isCurrent,
+        dispatched: (dispatched) => {
+          receipt = dispatched;
+        },
       },
     });
     if (!created) return created;
@@ -153,10 +165,11 @@ export class ProjectSessions implements ProjectPort {
 
   /** Null when capacity refused the start. */
   private async launch(
-    settings: Omit<ChatLaunch, 'prompt'>,
+    settings: Omit<ChatLaunch, 'prompt' | 'startedBy'>,
     goal: string,
     launch: Launch,
-    firstTurn?: FirstTurn,
+    appSessionId?: string,
+    automaticLaunch?: AutomaticSessionLaunch,
   ): Promise<true | null> {
     // A launch is found again by its clientRef, so each one gets its own.
     const clientRef = `project:${randomUUID()}`;
@@ -170,7 +183,8 @@ export class ProjectSessions implements ProjectPort {
         sessionPurpose: 'chat' as const,
         interactionMode: 'auto' as const,
       };
-      if (!(await this.host.createAutomaticSession(command, undefined, firstTurn))) return null;
+      if (!(await this.host.createAutomaticSession(command, appSessionId, automaticLaunch)))
+        return null;
       if (launch.error) throw new Error(launch.error);
       return true;
     } finally {
@@ -186,7 +200,7 @@ export class ProjectSessions implements ProjectPort {
   async beforeFirstTurn(session: SessionSummary, clientRef: string): Promise<void> {
     const launch = this.launching.get(clientRef);
     if (!launch) return;
-    await launch.bind(session);
+    await launch.bind?.(session);
     launch.session = session;
   }
 

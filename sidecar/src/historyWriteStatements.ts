@@ -5,8 +5,41 @@ import type { PersistedEventMetadata } from './historyPersistenceProtocol.js';
 import type { SessionSummary } from '@droidex/protocol';
 import { DROID_PROFILE_SCOPE_PREFIX } from './droidProfiles.js';
 
-// A Droid chat has no app transcript to record its first Project tool set.
-export const PROJECT_TOOLS_SCOPE_PREFIX = 'session.project-tools:';
+export const SESSION_SETTINGS = {
+  droidProfile: DROID_PROFILE_SCOPE_PREFIX,
+  projectTools: 'session.project-tools:',
+  startedBy: 'session.started-by:',
+  reportWakes: 'session.report-wakes:',
+};
+
+const summaryColumns = [
+  'provider_session_id',
+  'compacted_from_provider_session_ids',
+  'session_purpose',
+  'interaction_mode',
+  'title',
+  'cwd',
+  'workspace_kind',
+  'updated_at',
+  'model_id',
+  'reasoning_effort',
+  'fast_mode',
+  'context_window_tokens',
+  'compaction_model',
+  'worker_model_id',
+  'worker_reasoning_effort',
+  'validator_model_id',
+  'validator_reasoning_effort',
+  'autonomy',
+  'tokens_in',
+  'tokens_out',
+  'context_tokens',
+  'context_remaining_tokens',
+  'context_accuracy',
+  'context_updated_at',
+  'max_context_tokens',
+  'auto_compactions',
+];
 
 export class HistoryWriteStatements {
   private readonly insertEvent: StatementSync;
@@ -14,7 +47,7 @@ export class HistoryWriteStatements {
   private readonly upsertSummary: StatementSync;
   private readonly upsertChild: StatementSync;
   private readonly advanceSearchIdentityRevision: StatementSync;
-  private readonly insertSessionSetting: StatementSync;
+  private readonly saveSetting: StatementSync;
 
   constructor(db: DatabaseSync) {
     this.insertEvent = db.prepare(`
@@ -28,68 +61,17 @@ export class HistoryWriteStatements {
       LEFT JOIN settings ON settings.scope = ? || app_sessions.app_session_id
       WHERE app_session_id = ?
     `);
-    this.insertSessionSetting = db.prepare(`
-      INSERT OR IGNORE INTO settings (scope, value_json, updated_at)
+    this.saveSetting = db.prepare(`
+      INSERT INTO settings (scope, value_json, updated_at)
       VALUES (?, ?, ?)
+      ON CONFLICT(scope) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at
+      WHERE ? AND settings.value_json <> excluded.value_json
     `);
     this.upsertSummary = db.prepare(`
-      INSERT INTO app_sessions (
-        app_session_id,
-        provider_session_id,
-        compacted_from_provider_session_ids,
-        session_purpose,
-        interaction_mode,
-        title,
-        cwd,
-        workspace_kind,
-        updated_at,
-        model_id,
-        reasoning_effort,
-        fast_mode,
-        context_window_tokens,
-        compaction_model,
-        worker_model_id,
-        worker_reasoning_effort,
-        validator_model_id,
-        validator_reasoning_effort,
-        autonomy,
-        tokens_in,
-        tokens_out,
-        context_tokens,
-        context_remaining_tokens,
-        context_accuracy,
-        context_updated_at,
-        max_context_tokens,
-        auto_compactions
-      )
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO app_sessions (app_session_id, ${summaryColumns.join(', ')})
+      VALUES (${['?', ...summaryColumns.map(() => '?')].join(', ')})
       ON CONFLICT(app_session_id) DO UPDATE SET
-        provider_session_id = excluded.provider_session_id,
-        compacted_from_provider_session_ids = excluded.compacted_from_provider_session_ids,
-        session_purpose = excluded.session_purpose,
-        interaction_mode = excluded.interaction_mode,
-        title = excluded.title,
-        cwd = excluded.cwd,
-        workspace_kind = excluded.workspace_kind,
-        updated_at = excluded.updated_at,
-        model_id = excluded.model_id,
-        reasoning_effort = excluded.reasoning_effort,
-        fast_mode = excluded.fast_mode,
-        context_window_tokens = excluded.context_window_tokens,
-        compaction_model = excluded.compaction_model,
-        worker_model_id = excluded.worker_model_id,
-        worker_reasoning_effort = excluded.worker_reasoning_effort,
-        validator_model_id = excluded.validator_model_id,
-        validator_reasoning_effort = excluded.validator_reasoning_effort,
-        autonomy = excluded.autonomy,
-        tokens_in = excluded.tokens_in,
-        tokens_out = excluded.tokens_out,
-        context_tokens = excluded.context_tokens,
-        context_remaining_tokens = excluded.context_remaining_tokens,
-        context_accuracy = excluded.context_accuracy,
-        context_updated_at = excluded.context_updated_at,
-        max_context_tokens = excluded.max_context_tokens,
-        auto_compactions = excluded.auto_compactions
+        (${summaryColumns.join(', ')}) = (${summaryColumns.map((column) => `excluded.${column}`).join(', ')})
     `);
     this.upsertChild = db.prepare(`
       INSERT INTO child_sessions (
@@ -153,12 +135,11 @@ export class HistoryWriteStatements {
   }
 
   writeSummary(summary: SessionSummary): boolean {
-    const providerSessionId = summary.providerSessionId ?? summary.appSessionId;
+    const { appSessionId, updatedAt, droidProfile, projectTools, startedBy, reportWakes } = summary;
+    const profileJson = droidProfile ? JSON.stringify(droidProfile) : null;
+    const providerSessionId = summary.providerSessionId ?? appSessionId;
     const providerAliases = JSON.stringify(summary.compactedFromProviderSessionIds ?? []);
-    const current = this.readSearchIdentity.get(
-      DROID_PROFILE_SCOPE_PREFIX,
-      summary.appSessionId,
-    ) as
+    const current = this.readSearchIdentity.get(DROID_PROFILE_SCOPE_PREFIX, appSessionId) as
       | {
           provider_session_id: unknown;
           compacted_from_provider_session_ids: unknown;
@@ -166,19 +147,15 @@ export class HistoryWriteStatements {
           droid_profile_json: unknown;
         }
       | undefined;
-    if (
-      current &&
-      current.droid_profile_json !==
-        (summary.droidProfile ? JSON.stringify(summary.droidProfile) : null)
-    ) {
-      throw new Error(`Droid profile for session ${summary.appSessionId} cannot change.`);
+    if (current && current.droid_profile_json !== profileJson) {
+      throw new Error(`Droid profile for session ${appSessionId} cannot change.`);
     }
     const searchIdentityChanged =
       current?.provider_session_id !== providerSessionId ||
       current.compacted_from_provider_session_ids !== providerAliases ||
-      current.updated_at !== summary.updatedAt;
+      current.updated_at !== updatedAt;
     this.upsertSummary.run(
-      summary.appSessionId,
+      appSessionId,
       providerSessionId,
       providerAliases,
       summary.sessionPurpose,
@@ -186,7 +163,7 @@ export class HistoryWriteStatements {
       summary.title,
       sqlValue(summary.cwd),
       sqlValue(summary.workspaceKind),
-      summary.updatedAt,
+      updatedAt,
       sqlValue(summary.modelId),
       sqlValue(summary.reasoningEffort),
       summary.fastMode === undefined ? null : Number(summary.fastMode),
@@ -206,18 +183,19 @@ export class HistoryWriteStatements {
       sqlValue(summary.maxContextTokens),
       sqlValue(summary.autoCompactions),
     );
-    if (summary.droidProfile)
-      this.insertSessionSetting.run(
-        `${DROID_PROFILE_SCOPE_PREFIX}${summary.appSessionId}`,
-        JSON.stringify(summary.droidProfile),
-        summary.updatedAt,
-      );
-    if (summary.projectTools)
-      this.insertSessionSetting.run(
-        `${PROJECT_TOOLS_SCOPE_PREFIX}${summary.appSessionId}`,
-        JSON.stringify(summary.projectTools),
-        summary.updatedAt,
-      );
+    const {
+      droidProfile: profileScope,
+      projectTools: toolsScope,
+      startedBy: starterScope,
+      reportWakes: wakesScope,
+    } = SESSION_SETTINGS;
+    if (profileJson) this.saveSetting.run(profileScope + appSessionId, profileJson, updatedAt, 0);
+    if (projectTools)
+      this.saveSetting.run(toolsScope + appSessionId, JSON.stringify(projectTools), updatedAt, 0);
+    if (startedBy)
+      this.saveSetting.run(starterScope + appSessionId, JSON.stringify(startedBy), updatedAt, 1);
+    if (reportWakes !== undefined)
+      this.saveSetting.run(wakesScope + appSessionId, JSON.stringify(reportWakes), updatedAt, 1);
     return searchIdentityChanged;
   }
 
