@@ -120,7 +120,8 @@ export function ArtifactWorkspaceView({
     };
   }, [artifact.id, artifact.currentVersion]);
 
-  const waiting = (needsContent && !detail) || (!!canvasId && !snapshot && !showFallback);
+  const currentDetail = detail?.artifact.id === artifact.id ? detail : null;
+  const waiting = (needsContent && !currentDetail) || (!!canvasId && !snapshot && !showFallback);
 
   useEffect(() => {
     if (error && !waiting) toast.error(error);
@@ -156,11 +157,12 @@ export function ArtifactWorkspaceView({
       ? objectUrl(artifact.id, { version: artifact.currentVersion })
       : null;
 
-  if (artifact.kind === 'doc' && detail && !detail.truncated) {
+  if (artifact.kind === 'doc' && currentDetail && !currentDetail.truncated) {
     return (
       <DocStudioView
+        key={artifact.id}
         artifact={artifact}
-        detail={detail}
+        detail={currentDetail}
         onBack={onBack}
         onSave={onUpdate}
         onDelete={onDelete}
@@ -170,11 +172,17 @@ export function ArtifactWorkspaceView({
     );
   }
 
-  if (artifact.kind === 'table' && detail && !detail.truncated && !isWorkbook(artifact.ext)) {
+  if (
+    artifact.kind === 'table' &&
+    currentDetail &&
+    !currentDetail.truncated &&
+    !isWorkbook(artifact.ext)
+  ) {
     return (
       <SheetStudioView
+        key={artifact.id}
         artifact={artifact}
-        detail={detail}
+        detail={currentDetail}
         onBack={onBack}
         onSave={onUpdate}
         onDelete={onDelete}
@@ -186,8 +194,9 @@ export function ArtifactWorkspaceView({
 
   return (
     <MediaArtifactView
+      key={artifact.id}
       artifact={artifact}
-      detail={detail}
+      detail={currentDetail}
       snapshot={snapshot}
       previewUrl={previewUrl}
       downloadUrl={downloadUrl}

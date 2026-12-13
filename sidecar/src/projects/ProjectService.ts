@@ -11,6 +11,7 @@ import {
   type ThreadState,
 } from './projectTurns.js';
 import { randomUUID } from 'node:crypto';
+import { factListSourceHash } from '../library/libraryImport.js';
 import type { LibraryService } from '../library/LibraryService.js';
 import type { ServerEvent, SessionSummary, ProjectView, ThreadInput } from '@droidex/protocol';
 import { SpawnedChats, type StartedChat } from './spawnedChats.js';
@@ -751,17 +752,20 @@ export class ProjectService {
     this.requireOpen();
     const project = this.requireProjectFor(source);
     const thread = requireThread(project, source);
-    const fact = this.files.notes(project).add(text, thread.title);
+    const notes = this.files.notes(project);
+    const fact = notes.add(text, thread.title);
+    const statement = factStatement(fact.text);
     try {
       this.library?.memory.remember({
         scope: 'team',
         kind: 'fact',
-        text,
+        text: statement,
         projectId: project.id,
         projectTitle: project.title,
         sourceKind: 'agent',
-        sourceLabel: `Agent in "${thread.title}"`,
+        sourceLabel: `Team notes · ${thread.title}`,
         sourceSessionId: source,
+        sourceHash: factListSourceHash(notes.path, statement),
       });
     } catch {
       // Keep note_add resilient.
@@ -771,12 +775,14 @@ export class ProjectService {
 
   removeNote(source: string, id: string): void {
     const project = this.requireLeadProject(source);
-    const removed = this.files.notes(project).remove(id);
+    const notes = this.files.notes(project);
+    const removed = notes.remove(id);
     try {
       const thread = requireThread(project, source);
       this.library?.memory.retireMatching({
         scope: 'team',
         text: factStatement(removed.text),
+        sourcePath: notes.path,
         projectId: project.id,
         label: `Agent in "${thread.title}"`,
         reason: 'Removed from project notes',
@@ -788,19 +794,22 @@ export class ProjectService {
 
   /** What the lead keeps about its workspace for the projects that come after this one. */
   remember(source: string, text: string, evidence: string): Fact {
-    const fact = this.leadMemory(source).add(text, evidence);
+    const memory = this.leadMemory(source);
+    const fact = memory.add(text, evidence);
+    const statement = factStatement(fact.text);
     try {
       const session = this.requireSession(source);
       if (session.cwd.trim()) {
         this.library?.memory.remember({
           scope: 'workspace',
           kind: 'fact',
-          text,
+          text: statement,
           workspaceKey: session.cwd,
           sourceKind: 'agent',
-          sourceLabel: `Agent in "${session.title}"`,
+          sourceLabel: `Workspace memory · ${session.title}`,
           sourceSessionId: source,
           sourceQuote: evidence,
+          sourceHash: factListSourceHash(memory.path, statement),
         });
       }
     } catch {
@@ -810,13 +819,15 @@ export class ProjectService {
   }
 
   forget(source: string, id: string): void {
-    const removed = this.leadMemory(source).remove(id);
+    const memory = this.leadMemory(source);
+    const removed = memory.remove(id);
     try {
       const session = this.requireSession(source);
       if (session.cwd.trim()) {
         this.library?.memory.retireMatching({
           scope: 'workspace',
           text: factStatement(removed.text),
+          sourcePath: memory.path,
           workspaceKey: session.cwd,
           label: `Agent in "${session.title}"`,
           reason: 'Removed from workspace memory',

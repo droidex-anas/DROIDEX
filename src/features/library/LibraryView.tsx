@@ -540,6 +540,7 @@ export function LibraryView({
             changesOnly={tab === 'changes'}
             artifacts={tab === 'changes' ? changes : files}
             totalCount={tab === 'changes' ? totalChangesCount : totalFilesCount}
+            totalActiveCount={tab === 'changes' ? activeChangesCount : activeFilesCount}
             totalArchivedCount={tab === 'changes' ? archivedChangesCount : archivedFilesCount}
             projects={projects}
             objectUrl={objectUrl}

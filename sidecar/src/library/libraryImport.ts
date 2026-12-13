@@ -62,6 +62,26 @@ function sourceLineHash(filePath: string, text: string): string {
   return createHash('sha256').update(normalized).digest('hex');
 }
 
+export function factListSourceHash(filePath: string, text: string): string {
+  return sourceLineHash(filePath, factStatement(text));
+}
+
+/**
+ * All source hashes a DROIDEX FactList entry may carry in SQLite: the exact
+ * current statement plus pre-fix cleaned or 280-char-clipped import variants.
+ */
+export function factListCandidateHashes(filePath: string, text: string): string[] {
+  const statement = factStatement(text);
+  const legacyCleaned = factStatement(cleanCandidateLine(text));
+  const variants = new Set<string>([statement, legacyCleaned]);
+  for (const candidate of [...variants]) {
+    if (candidate.length > MAX_ITEM_CHARS) {
+      variants.add(`${candidate.slice(0, MAX_ITEM_CHARS - 3).trimEnd()}...`);
+    }
+  }
+  return [...variants].filter(Boolean).map((variant) => sourceLineHash(filePath, variant));
+}
+
 export function readProjectTitles(userDataDir: string): Map<string, string> {
   const titles = new Map<string, string>();
   const projectsPath = join(userDataDir, 'projects.json');
@@ -95,7 +115,7 @@ export function readProjectTitles(userDataDir: string): Map<string, string> {
   return titles;
 }
 
-function cleanCandidateLine(raw: string): string {
+export function cleanCandidateLine(raw: string): string {
   let cleaned = raw
     // Strip DROIDEX fact-list id markers like `[a1b2c3] ...`
     .replace(/^\[[a-z0-9_-]{4,16}\]\s*/i, '')
@@ -519,6 +539,7 @@ export function extractMemoryItemsFromSource(
   source: MemoryImportSource,
   content: string,
 ): ExtractedImportItem[] {
+  const isFactList = source.category === 'droidex-notes' || source.category === 'droidex-memory';
   const includeParagraphs =
     source.category === 'harness-instructions' || source.category === 'droidex-notes';
   const blocks = parseLogicalBlocks(content, includeParagraphs);
@@ -526,10 +547,15 @@ export function extractMemoryItemsFromSource(
   const scored: { score: number; item: ExtractedImportItem }[] = [];
 
   for (const block of blocks) {
-    const isFactList = source.category === 'droidex-notes' || source.category === 'droidex-memory';
-    const rawCleaned = cleanCandidateLine(block.text);
-    const cleaned = isFactList ? factStatement(rawCleaned) : rawCleaned;
-    if (isLowSignalLine(cleaned)) continue;
+    const cleaned = isFactList
+      ? factStatement(
+          block.text
+            .replace(/^\[[a-z0-9_-]{4,16}\]\s*/i, '')
+            .replace(/\s+/g, ' ')
+            .trim(),
+        )
+      : cleanCandidateLine(block.text);
+    if (!cleaned || (!isFactList && isLowSignalLine(cleaned))) continue;
 
     const maxChars = isFactList ? FACT_CHARS : MAX_ITEM_CHARS;
     const clipped =
@@ -542,19 +568,21 @@ export function extractMemoryItemsFromSource(
     if (seenNormalized.has(normKey)) continue;
     seenNormalized.add(normKey);
 
-    const personal = PERSONAL_RE.test(clipped);
+    const personal = !isFactList && PERSONAL_RE.test(clipped);
     const isRule = source.category === 'harness-instructions' || RULE_VERB_RE.test(clipped);
-    const scope: MemoryScope = personal
-      ? 'profile'
-      : source.category === 'harness-instructions'
-        ? 'preference'
-        : source.category === 'droidex-notes'
-          ? 'team'
+    const scope: MemoryScope = isFactList
+      ? source.category === 'droidex-notes'
+        ? 'team'
+        : 'workspace'
+      : personal
+        ? 'profile'
+        : source.category === 'harness-instructions'
+          ? 'preference'
           : source.workspaceLabel
             ? 'workspace'
             : 'preference';
 
-    const kind: MemoryKind = personal ? 'profile' : !isFactList && isRule ? 'rule' : 'fact';
+    const kind: MemoryKind = isFactList ? 'fact' : personal ? 'profile' : isRule ? 'rule' : 'fact';
 
     const topics: string[] = [];
     if (block.topic && block.topic.length >= 2) topics.push(block.topic);
@@ -590,7 +618,7 @@ export function extractMemoryItemsFromSource(
     });
   }
 
-  if (scored.length <= MAX_ITEMS_PER_SOURCE) {
+  if (isFactList || scored.length <= MAX_ITEMS_PER_SOURCE) {
     return scored.map((entry) => entry.item);
   }
 

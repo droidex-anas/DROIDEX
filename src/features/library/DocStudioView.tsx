@@ -112,6 +112,17 @@ export function DocStudioView({
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [confirmLeave, setConfirmLeave] = useState(false);
 
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  const activeArtifactIdRef = useRef(artifact.id);
+  activeArtifactIdRef.current = artifact.id;
+  const artifactGenerationRef = useRef(0);
   const hydratedArtifactId = useRef(artifact.id);
   const hydratedVersion = useRef(detail.version);
   const contentEditSeqRef = useRef(0);
@@ -140,6 +151,7 @@ export function DocStudioView({
 
   useEffect(() => {
     if (hydratedArtifactId.current !== artifact.id) {
+      artifactGenerationRef.current += 1;
       hydratedArtifactId.current = artifact.id;
       hydratedVersion.current = detail.version;
       pendingRestoreRef.current = null;
@@ -151,6 +163,10 @@ export function DocStudioView({
       setBaseline(nextBaseline);
       setTitle(artifact.title);
       setContent(loaded);
+      setSaving(false);
+      setConfirmLeave(false);
+      setConfirmDelete(false);
+      setLastSavedAt(null);
       return;
     }
     const titleWasClean = latestTitleRef.current.trim() === baselineRef.current.title.trim();
@@ -191,7 +207,14 @@ export function DocStudioView({
 
   const dirty = title.trim() !== baseline.title.trim() || content !== baseline.content;
 
+  const isSameArtifactSession = (saveArtifactId: string, saveGen: number) =>
+    mountedRef.current &&
+    activeArtifactIdRef.current === saveArtifactId &&
+    artifactGenerationRef.current === saveGen;
+
   const commitSave = async (nextTitle = title, nextContent = content): Promise<boolean> => {
+    const saveArtifactId = artifact.id;
+    const saveGen = artifactGenerationRef.current;
     const cleanTitle = nextTitle.trim() || 'Untitled';
     if (
       cleanTitle === baselineRef.current.title.trim() &&
@@ -202,28 +225,35 @@ export function DocStudioView({
     setSaving(true);
     try {
       await onSave({
-        id: artifact.id,
+        id: saveArtifactId,
         title: cleanTitle,
         content: nextContent,
       });
+      if (!isSameArtifactSession(saveArtifactId, saveGen)) return false;
       const nextBaseline = { title: cleanTitle, content: nextContent };
       baselineRef.current = nextBaseline;
       setBaseline(nextBaseline);
       setLastSavedAt(Date.now());
       return true;
     } catch (cause) {
-      toast.error(cause instanceof Error ? cause.message : 'Could not save document.');
+      if (isSameArtifactSession(saveArtifactId, saveGen)) {
+        toast.error(cause instanceof Error ? cause.message : 'Could not save document.');
+      }
       return false;
     } finally {
-      setSaving(false);
+      if (isSameArtifactSession(saveArtifactId, saveGen)) {
+        setSaving(false);
+      }
     }
   };
 
   const handleSaveAndLeave = async () => {
+    const saveArtifactId = artifact.id;
+    const saveGen = artifactGenerationRef.current;
     const startContentSeq = contentEditSeqRef.current;
     const startTitleSeq = titleEditSeqRef.current;
     const saved = await commitSave(title, content);
-    if (!saved) return;
+    if (!saved || !isSameArtifactSession(saveArtifactId, saveGen)) return;
     const hasNewEdits =
       contentEditSeqRef.current !== startContentSeq ||
       titleEditSeqRef.current !== startTitleSeq ||

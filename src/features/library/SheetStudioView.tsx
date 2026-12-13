@@ -83,6 +83,17 @@ export function SheetStudioView({
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [confirmLeave, setConfirmLeave] = useState(false);
 
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  const activeArtifactIdRef = useRef(artifact.id);
+  activeArtifactIdRef.current = artifact.id;
+  const artifactGenerationRef = useRef(0);
   const hydratedArtifactId = useRef(artifact.id);
   const hydratedVersion = useRef(detail.version);
   const [baseline, setBaseline] = useState(() => ({
@@ -111,6 +122,7 @@ export function SheetStudioView({
 
   useEffect(() => {
     if (hydratedArtifactId.current !== artifact.id) {
+      artifactGenerationRef.current += 1;
       hydratedArtifactId.current = artifact.id;
       hydratedVersion.current = detail.version;
       const loaded = detail.artifact.id === artifact.id ? (detail.content ?? '') : '';
@@ -124,6 +136,10 @@ export function SheetStudioView({
       savedGridEditVersionRef.current = 0;
       setGridEditVersion(0);
       setSavedGridEditVersion(0);
+      setSaving(false);
+      setConfirmLeave(false);
+      setConfirmDelete(false);
+      setLastSavedAt(null);
       return;
     }
     const titleWasClean = latestTitleRef.current.trim() === baselineRef.current.title.trim();
@@ -135,7 +151,7 @@ export function SheetStudioView({
       baselineRef.current = nextBaseline;
       setBaseline(nextBaseline);
     }
-  }, [artifact.id, artifact.title, detail]);
+  }, [artifact.id, artifact.title, delimiter, detail]);
 
   useEffect(() => {
     if (detail.artifact.id !== artifact.id || hydratedVersion.current === detail.version) return;
@@ -153,7 +169,17 @@ export function SheetStudioView({
   const gridDirty = gridEditVersion !== savedGridEditVersion;
   const dirty = gridDirty || title.trim() !== baseline.title.trim();
 
+  const isSameArtifactSession = useCallback(
+    (saveArtifactId: string, saveGen: number) =>
+      mountedRef.current &&
+      activeArtifactIdRef.current === saveArtifactId &&
+      artifactGenerationRef.current === saveGen,
+    [],
+  );
+
   const commitSave = useCallback(async (): Promise<boolean> => {
+    const saveArtifactId = artifact.id;
+    const saveGen = artifactGenerationRef.current;
     const cleanTitle = title.trim() || 'Untitled sheet';
     const editVersionAtStart = gridEditVersionRef.current;
     const gridChanged = editVersionAtStart !== savedGridEditVersionRef.current;
@@ -172,10 +198,11 @@ export function SheetStudioView({
     setSaving(true);
     try {
       await onSave({
-        id: artifact.id,
+        id: saveArtifactId,
         title: cleanTitle,
         ...(contentChanged ? { content: nextSerialized } : {}),
       });
+      if (!isSameArtifactSession(saveArtifactId, saveGen)) return false;
       const nextBaseline = {
         title: cleanTitle,
         serialized: contentChanged ? nextSerialized : baselineRef.current.serialized,
@@ -187,18 +214,24 @@ export function SheetStudioView({
       setLastSavedAt(Date.now());
       return true;
     } catch (cause) {
-      toast.error(cause instanceof Error ? cause.message : 'Could not save sheet.');
+      if (isSameArtifactSession(saveArtifactId, saveGen)) {
+        toast.error(cause instanceof Error ? cause.message : 'Could not save sheet.');
+      }
       return false;
     } finally {
-      setSaving(false);
+      if (isSameArtifactSession(saveArtifactId, saveGen)) {
+        setSaving(false);
+      }
     }
-  }, [artifact.id, delimiter, grid, onSave, title]);
+  }, [artifact.id, delimiter, grid, isSameArtifactSession, onSave, title]);
 
   const handleSaveAndLeave = async () => {
+    const saveArtifactId = artifact.id;
+    const saveGen = artifactGenerationRef.current;
     const startGridVersion = gridEditVersionRef.current;
     const startTitleSeq = titleEditSeqRef.current;
     const saved = await commitSave();
-    if (!saved) return;
+    if (!saved || !isSameArtifactSession(saveArtifactId, saveGen)) return;
     const hasNewEdits =
       gridEditVersionRef.current !== startGridVersion ||
       titleEditSeqRef.current !== startTitleSeq ||
@@ -270,7 +303,10 @@ export function SheetStudioView({
     const file = event.target.files?.[0];
     event.target.value = '';
     if (!file) return;
+    const importArtifactId = artifact.id;
+    const importGen = artifactGenerationRef.current;
     const text = await file.text();
+    if (!isSameArtifactSession(importArtifactId, importGen)) return;
     const importDelimiter: ',' | '\t' | undefined = /\.tsv$/i.test(file.name)
       ? '\t'
       : /\.csv$/i.test(file.name)

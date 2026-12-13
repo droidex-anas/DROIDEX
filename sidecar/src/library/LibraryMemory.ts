@@ -4,6 +4,7 @@ import type {
   LibraryHarnessKey,
   MemoryBulkAction,
   MemoryEntry,
+  MemoryGroupTarget,
   MemoryKind,
   MemoryScope,
   MemorySourceKind,
@@ -14,8 +15,19 @@ import type {
 import { factStatement } from '../projects/factList.js';
 import { repositoryHome } from '../repositoryHome.js';
 import { buildFtsQuery, parseJson, type LibraryDatabase } from './libraryDatabase.js';
+import { cleanCandidateLine, factListCandidateHashes } from './libraryImport.js';
 
 const MAX_MEMORY_TEXT_CHARS = 300;
+const FACT_LIST_IMPORT_PREFIXES = [
+  'Team notes · ',
+  'DROIDEX team notes · ',
+  'DROIDEX project notes · ',
+  'DROIDEX workspace memory · ',
+] as const;
+
+function isFactListImportLabel(label: string | null): boolean {
+  return label !== null && FACT_LIST_IMPORT_PREFIXES.some((prefix) => label.startsWith(prefix));
+}
 const MAX_MEMORY_SEARCH_RESULTS = 8;
 
 const STOP_WORDS = new Set([
@@ -280,7 +292,14 @@ export class LibraryMemory {
     const isPersonal = input.personal === true || input.scope === 'profile';
     const superseded = input.replacesId ? this.requireRow(input.replacesId) : undefined;
     const place = { scope: input.scope, workspace: workspaceKey ?? workspaceLabel, projectId };
-    const duplicate = this.findDuplicate(text, place, isPersonal, input.sourceHash, superseded?.id);
+    const duplicate = this.findDuplicate(
+      text,
+      place,
+      isPersonal,
+      input.sourceKind,
+      input.sourceHash,
+      superseded?.id,
+    );
     if (duplicate) return { entry: rowToMemory(duplicate), duplicate: true };
 
     const replaced =
@@ -379,10 +398,15 @@ export class LibraryMemory {
     return retired;
   }
 
-  /** Retires active mirrored or backfilled facts matching scope, place, and statement text. */
+  /**
+   * Retires active memories originating from a DROIDEX FactList (mirrored via
+   * ProjectService or imported/backfilled from NOTES.md / workspace memory).
+   * Never retires independent agent facts, user memories, or external imports.
+   */
   retireMatching(input: {
     scope: MemoryScope;
     text: string;
+    sourcePath?: string;
     projectId?: string;
     workspaceKey?: string;
     label: string;
@@ -392,36 +416,64 @@ export class LibraryMemory {
     if (!text) return 0;
     const workspaceKey = workspaceKeyOf(input.workspaceKey) ?? '';
     const projectId = trimOrNull(input.projectId) ?? '';
-    const targetKey = cleanMemoryText(factStatement(text)).toLowerCase();
+    const statement = cleanMemoryText(factStatement(text));
+    const targetKey = statement.toLowerCase();
+    const legacyCleanedKey = cleanMemoryText(factStatement(cleanCandidateLine(text))).toLowerCase();
     // Pre-fix FactList backfills clipped statements longer than 280 chars with "...".
-    const legacyClippedKey =
-      targetKey.length > 280 ? `${targetKey.slice(0, 277).trimEnd()}...` : null;
-    const candidates = this.store.db
+    const legacyClippedKeys = new Set<string>();
+    for (const candidate of [targetKey, legacyCleanedKey]) {
+      if (candidate.length > 280) {
+        legacyClippedKeys.add(`${candidate.slice(0, 277).trimEnd()}...`);
+      }
+    }
+
+    const matchedById = new Map<string, MemoryRow>();
+
+    // 1. Exact FactList file + statement hash match (covers mirrored notes and imports,
+    //    including pre-fix imports that were misclassified as personal/profile or cleaned).
+    if (input.sourcePath) {
+      const hashes = factListCandidateHashes(input.sourcePath, text);
+      if (hashes.length > 0) {
+        const placeholders = hashes.map(() => '?').join(', ');
+        const hashedRows = this.store.db
+          .prepare(
+            `SELECT * FROM memories
+             WHERE status = 'active' AND source_hash IN (${placeholders})`,
+          )
+          .all(...hashes) as unknown as MemoryRow[];
+        for (const row of hashedRows) matchedById.set(row.id, row);
+      }
+    }
+
+    // 2. Fallback for legacy FactList import rows whose stored source_hash is absent or
+    //    used a synthetic path; never matches independent agent facts or external imports.
+    const importCandidates = this.store.db
       .prepare(
         `SELECT * FROM memories
-         WHERE status = 'active' AND personal = 0 AND scope = ?
-           AND source_kind IN ('agent', 'import')
+         WHERE status = 'active' AND scope = ?
+           AND source_kind = 'import'
            AND COALESCE(project_id, '') = ?
            AND COALESCE(workspace_key, '') = ?`,
       )
       .all(input.scope, projectId, workspaceKey) as unknown as MemoryRow[];
-    const rows = candidates.filter((row) => {
+    for (const row of importCandidates) {
+      if (matchedById.has(row.id)) continue;
       const normalized = cleanMemoryText(row.text).toLowerCase();
       const statementKey = cleanMemoryText(factStatement(row.text)).toLowerCase();
-      const isLegacyClipped =
-        row.source_kind === 'import' &&
-        legacyClippedKey !== null &&
-        normalized === legacyClippedKey;
-      if (row.kind === 'fact') {
-        return normalized === targetKey || statementKey === targetKey || isLegacyClipped;
+      const isLegacyClipped = legacyClippedKeys.has(normalized);
+      const isFactListImport = isFactListImportLabel(row.source_label);
+      const hasFactAttribution = statementKey !== normalized && statementKey === targetKey;
+      const textMatches =
+        normalized === targetKey ||
+        statementKey === targetKey ||
+        normalized === legacyCleanedKey ||
+        isLegacyClipped;
+      if ((isFactListImport && textMatches) || hasFactAttribution) {
+        matchedById.set(row.id, row);
       }
-      // Only retire a legacy backfilled rule row if it came from FactList (carried the
-      // trailing attribution suffix or legacy 280-char clip), never independent rules.
-      if (row.kind === 'rule' && row.source_kind === 'import') {
-        return (statementKey !== normalized && statementKey === targetKey) || isLegacyClipped;
-      }
-      return false;
-    });
+    }
+
+    const rows = [...matchedById.values()];
     if (rows.length === 0) return 0;
     const now = Date.now();
     const label = input.label.trim();
@@ -523,6 +575,61 @@ export class LibraryMemory {
 
   delete(id: string): boolean {
     return this.bulk('delete_selected', [id]) > 0;
+  }
+
+  /** Deletes every memory belonging to a UI topic or workspace/team area directly in SQLite. */
+  deleteGroup(target: MemoryGroupTarget): number {
+    const deleted = this.store.transaction(() => {
+      const idsToDelete: string[] = [];
+      if (target.kind === 'topic') {
+        const topicKey = target.topicKey.trim().toLowerCase();
+        if (!topicKey) return 0;
+        const rows = this.store.db
+          .prepare("SELECT id, topics_json FROM memories WHERE scope = 'preference'")
+          .all() as unknown as { id: string; topics_json: string }[];
+        for (const row of rows) {
+          const primary = parseJson<string[]>(row.topics_json, [])[0]?.trim().toLowerCase();
+          if (primary === topicKey) idsToDelete.push(row.id);
+        }
+      } else if (target.scope === 'team') {
+        const expected =
+          trimOrNull(target.projectId) ?? trimOrNull(target.projectTitle) ?? 'general';
+        const rows = this.store.db
+          .prepare("SELECT id, project_id, project_title FROM memories WHERE scope = 'team'")
+          .all() as unknown as {
+          id: string;
+          project_id: string | null;
+          project_title: string | null;
+        }[];
+        for (const row of rows) {
+          const key = row.project_id ?? row.project_title ?? 'general';
+          if (key === expected) idsToDelete.push(row.id);
+        }
+      } else {
+        const rawKey = trimOrNull(target.workspaceKey);
+        const resolvedKey = rawKey ? workspaceKeyOf(rawKey) : null;
+        const expected = resolvedKey ?? rawKey ?? trimOrNull(target.workspaceLabel) ?? 'general';
+        const rows = this.store.db
+          .prepare(
+            "SELECT id, workspace_key, workspace_label FROM memories WHERE scope = 'workspace'",
+          )
+          .all() as unknown as {
+          id: string;
+          workspace_key: string | null;
+          workspace_label: string | null;
+        }[];
+        for (const row of rows) {
+          const key = row.workspace_key ?? row.workspace_label ?? 'general';
+          if ((rawKey && row.workspace_key === rawKey) || key === expected) {
+            idsToDelete.push(row.id);
+          }
+        }
+      }
+      for (const id of idsToDelete) this.removeRow(id);
+      return idsToDelete.length;
+    });
+    if (deleted > 0) this.changed();
+    return deleted;
   }
 
   bulk(action: MemoryBulkAction, ids: readonly string[]): number {
@@ -816,13 +923,19 @@ export class LibraryMemory {
     text: string,
     place: { scope: MemoryScope; workspace: string | null; projectId: string | null },
     personal: boolean,
+    sourceKind: MemorySourceKind,
     sourceHash: string | undefined,
     supersededId: string | undefined,
   ): MemoryRow | undefined {
     if (sourceHash) {
-      const imported = this.store.db
-        .prepare('SELECT * FROM memories WHERE source_hash = ? LIMIT 1')
-        .get(sourceHash) as MemoryRow | undefined;
+      // Re-importing a file must not resurrect a retired line; explicit live agent writes may re-add it.
+      const imported = (
+        sourceKind === 'import'
+          ? this.store.db.prepare('SELECT * FROM memories WHERE source_hash = ? LIMIT 1')
+          : this.store.db.prepare(
+              "SELECT * FROM memories WHERE source_hash = ? AND status = 'active' LIMIT 1",
+            )
+      ).get(sourceHash) as MemoryRow | undefined;
       if (imported) return imported;
     }
     return this.store.db

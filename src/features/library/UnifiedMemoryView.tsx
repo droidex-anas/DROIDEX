@@ -11,6 +11,7 @@ import type {
   LibrarySnapshot,
   LibraryUserProfile,
   MemoryEntry,
+  MemoryGroupTarget,
   MemoryKind,
   MemoryScope,
 } from '@droidex/protocol';
@@ -79,7 +80,7 @@ interface UnifiedMemoryViewProps {
   onToggleRetire: (entry: MemoryEntry) => Promise<void>;
   onUndoAgentChange: (id: string) => Promise<void>;
   onDeleteMemory: (id: string) => Promise<void>;
-  onDeleteGroup: (ids: string[], label: string) => Promise<void>;
+  onDeleteGroup: (target: MemoryGroupTarget, label: string) => Promise<void>;
   onOpenImport?: () => void;
 }
 
@@ -316,10 +317,10 @@ export function UnifiedMemoryView({
     }
   };
 
-  const handleInlineDeleteGroup = async (key: string, ids: string[], title: string) => {
+  const handleInlineDeleteGroup = async (key: string, target: MemoryGroupTarget, title: string) => {
     setDeletingGroupKey(key);
     try {
-      await onDeleteGroup(ids, title);
+      await onDeleteGroup(target, title);
     } finally {
       setDeletingGroupKey(null);
     }
@@ -480,7 +481,7 @@ export function UnifiedMemoryView({
                       onDelete={() => {
                         void handleInlineDeleteGroup(
                           topic.key,
-                          topic.entries.map((e) => e.id),
+                          { kind: 'topic', topicKey: topic.key },
                           topic.title,
                         );
                       }}
@@ -516,7 +517,14 @@ export function UnifiedMemoryView({
                       onDelete={() => {
                         void handleInlineDeleteGroup(
                           area.key,
-                          area.entries.map((e) => e.id),
+                          {
+                            kind: 'area',
+                            scope: area.kind,
+                            workspaceKey: area.workspaceKey,
+                            workspaceLabel: area.workspaceLabel,
+                            projectId: area.projectId,
+                            projectTitle: area.projectTitle,
+                          },
                           area.title,
                         );
                       }}

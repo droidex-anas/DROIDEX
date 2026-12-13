@@ -53,6 +53,7 @@ export function ArtifactViewerDialog({
     >
       <div className="flex h-full max-h-screen w-full max-w-6xl flex-col overflow-hidden rounded-2xl bg-bg shadow-xl">
         <ArtifactWorkspaceView
+          key={artifact.id}
           artifact={artifact}
           objectUrl={objectUrl}
           onBack={onClose}

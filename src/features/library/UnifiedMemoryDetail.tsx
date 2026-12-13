@@ -10,7 +10,7 @@ import {
   Plus,
   Trash,
 } from '@droidex/icons';
-import type { LibraryUserProfile, MemoryEntry } from '@droidex/protocol';
+import type { LibraryUserProfile, MemoryEntry, MemoryGroupTarget } from '@droidex/protocol';
 import { MarkdownEditor } from '../../components/markdown/MarkdownEditor';
 import { Dropdown } from '../../components/settingsKit';
 import { Badge } from '../../components/ui/Badge';
@@ -54,7 +54,7 @@ interface UnifiedMemoryDetailProps {
   onEditMemory: (entry: MemoryEntry) => void;
   onToggleRetire: (entry: MemoryEntry) => Promise<void>;
   onDeleteMemory: (id: string) => Promise<void>;
-  onDeleteGroup: (ids: string[], label: string) => Promise<void>;
+  onDeleteGroup: (target: MemoryGroupTarget, label: string) => Promise<void>;
 }
 
 export function UnifiedMemoryDetail({
@@ -113,16 +113,27 @@ export function UnifiedMemoryDetail({
         ? area?.summary
         : undefined;
 
-  const canDeleteGroup =
-    (selection.kind === 'topic' || selection.kind === 'area') && entries.length > 0;
+  const groupTarget: MemoryGroupTarget | null =
+    selection.kind === 'topic' && topic
+      ? { kind: 'topic', topicKey: topic.key }
+      : selection.kind === 'area' && area
+        ? {
+            kind: 'area',
+            scope: area.kind,
+            workspaceKey: area.workspaceKey,
+            workspaceLabel: area.workspaceLabel,
+            projectId: area.projectId,
+            projectTitle: area.projectTitle,
+          }
+        : null;
+
+  const canDeleteGroup = groupTarget !== null && entries.length > 0;
 
   const handleConfirmDeleteGroup = async () => {
+    if (!groupTarget) return;
     setDeletingGroup(true);
     try {
-      await onDeleteGroup(
-        entries.map((item) => item.id),
-        title,
-      );
+      await onDeleteGroup(groupTarget, title);
       setConfirmDeleteGroup(false);
       onBack();
     } finally {
@@ -177,9 +188,7 @@ export function UnifiedMemoryDetail({
           )}
           {canDeleteGroup && confirmDeleteGroup && (
             <div className="flex items-center gap-1.5 rounded-lg bg-danger-soft px-2.5 py-1">
-              <span className="text-caption text-danger">
-                Delete {entries.length} {entries.length === 1 ? 'item' : 'items'}?
-              </span>
+              <span className="text-caption text-danger">Delete all memories?</span>
               <Button
                 variant="ghost"
                 size="sm"

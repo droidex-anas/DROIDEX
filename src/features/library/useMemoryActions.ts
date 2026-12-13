@@ -3,14 +3,15 @@ import type {
   LibraryHarnessKey,
   LibrarySnapshot,
   MemoryEntry,
+  MemoryGroupTarget,
   MemoryKind,
   MemoryScope,
 } from '@droidex/protocol';
 import { toast } from '../../lib/toast';
 import {
-  bulkLibraryMemoryAction,
   createLibraryMemory,
   deleteLibraryMemory,
+  deleteLibraryMemoryGroup,
   undoAgentMemoryChange,
   updateLibraryMemory,
   updateLibraryProfile,
@@ -119,10 +120,9 @@ export function useMemoryActions(
     }
   };
 
-  const handleDeleteGroup = async (ids: string[], label: string) => {
-    if (ids.length === 0) return;
+  const handleDeleteGroup = async (target: MemoryGroupTarget, label: string) => {
     try {
-      const next = await bulkLibraryMemoryAction('delete_selected', ids);
+      const next = await deleteLibraryMemoryGroup(target);
       setSnapshot(next);
       toast.success(`Deleted ${label}`);
     } catch (cause) {

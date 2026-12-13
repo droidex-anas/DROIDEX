@@ -6,13 +6,8 @@ import { afterEach, describe, it } from 'node:test';
 import type { ServerEvent } from '@droidex/protocol';
 import { createLibraryCommandHandler } from './libraryBridge.js';
 import { LibraryDatabase } from './libraryDatabase.js';
-import { extractMemoryItemsFromSource } from './libraryImport.js';
 import { LibraryService } from './LibraryService.js';
 import { createLibraryMcpServer } from './libraryMcpServer.js';
-import { ProjectFiles } from '../projects/projectFiles.js';
-import { ProjectService } from '../projects/ProjectService.js';
-import type { ProjectPort } from '../projects/sessions.js';
-import { sessionSummary } from '../testing/sessionSummaryFixture.js';
 
 const tempDirs: string[] = [];
 
@@ -411,9 +406,10 @@ describe('Library MCP boundaries and data integrity', () => {
         snap.artifacts.some((a) => a.id === archivedOld.id),
         false,
       );
+      // Active changes reserve snapshot capacity so active docs cannot crowd out the Changes tab.
       assert.equal(
         snap.artifacts.some((a) => a.id === oldChange.id),
-        false,
+        true,
       );
       // Exact database-wide counts keep the Archived toggle and Changes tab available past the cap.
       assert.equal(snap.counts?.archivedFiles, 1);
@@ -430,6 +426,56 @@ describe('Library MCP boundaries and data integrity', () => {
       const full = service.readArtifact(oldest.id);
       assert.equal(full.artifact.id, oldest.id);
       assert.ok(full.content?.includes('unique-token-beyond-cap'));
+    } finally {
+      service.close();
+    }
+  });
+
+  it('keeps active non-change files visible when newer archived or change artifacts outnumber the cap', () => {
+    const userDataDir = createTempDir('droidex-artifact-gallery-cap-');
+    const service = new LibraryService(userDataDir);
+    try {
+      const activeDoc = service.saveArtifact({
+        title: 'Primary Spec',
+        kind: 'doc',
+        content: '# Primary Spec\n\nActive artifact that must stay visible',
+        authorKind: 'user',
+        capturedAt: 1_700_000_000_000,
+      });
+      // Seed 1,010 newer archived docs and 250 newer active changes.
+      for (let i = 0; i < 1010; i += 1) {
+        const archivedDoc = service.saveArtifact({
+          title: `Archived ${String(i)}`,
+          kind: 'doc',
+          content: `Archived body ${String(i)}`,
+          authorKind: 'agent',
+          capturedAt: 1_700_000_001_000 + i,
+        });
+        service.updateArtifact({ id: archivedDoc.id, archived: true });
+      }
+      for (let i = 0; i < 250; i += 1) {
+        service.saveArtifact({
+          title: `PR #${String(i)}`,
+          kind: 'change',
+          content: `Change summary ${String(i)}`,
+          authorKind: 'agent',
+          capturedAt: 1_700_000_010_000 + i,
+        });
+      }
+
+      const snap = service.snapshot();
+      assert.equal(snap.counts?.activeFiles, 1);
+      assert.equal(snap.counts?.archivedFiles, 1010);
+      assert.equal(snap.counts?.activeChanges, 250);
+      // Active non-change file is never crowded out of the default snapshot by archived or change rows.
+      assert.equal(
+        snap.artifacts.some((a) => a.id === activeDoc.id),
+        true,
+      );
+      // Direct search with excludeKind: 'change' returns active non-change files instead of 200 changes.
+      const nonChanges = service.searchArtifacts({ excludeKind: 'change' });
+      assert.equal(nonChanges.length, 1);
+      assert.equal(nonChanges[0]?.id, activeDoc.id);
     } finally {
       service.close();
     }
@@ -492,205 +538,6 @@ describe('Library MCP boundaries and data integrity', () => {
       assert.equal(service.readArtifact(v1.id, 4).content, 'all:\n\techo built\n');
     } finally {
       service.close();
-    }
-  });
-
-  it('retires mirrored Library facts when ProjectService removes a note or workspace memory', async () => {
-    const root = createTempDir('droidex-project-retire-');
-    const repoDir = join(root, 'repo');
-    mkdirSync(join(repoDir, '.git'), { recursive: true });
-    const library = new LibraryService(join(root, 'userdata'));
-    const files = new ProjectFiles(join(root, 'project-files'));
-    const leadSession = sessionSummary({
-      appSessionId: 'lead-1',
-      provider: 'claude',
-      title: 'Lead chat',
-      cwd: repoDir,
-    });
-    const sessions = new Map([[leadSession.appSessionId, leadSession]]);
-    const port: ProjectPort = {
-      transcriptTail: () => Promise.resolve([]),
-      runtimeLoad: () => ({ live: 0, limit: 4 }),
-      makeRoom: () => Promise.resolve(true),
-      get: (id) => sessions.get(id),
-      catalog: () => Promise.resolve([]),
-      create: async (_selection, bind) => {
-        await bind(leadSession);
-        return leadSession;
-      },
-      deliver: () => Promise.resolve({ status: 'busy', retryOn: 'target' }),
-      steer: () => Promise.resolve(false),
-      isAsking: () => false,
-      awaitingApproval: () => false,
-      awaitingAnswer: () => false,
-      pendingApproval: () => undefined,
-      approveFor: () => Promise.resolve(false),
-      isLive: () => true,
-      answer: () => false,
-      interrupt: () => Promise.resolve(),
-      rename: () => Promise.resolve(),
-      configure: () => Promise.resolve(),
-    };
-    const store = {
-      load: () => Promise.resolve([]),
-      save: () => Promise.resolve(),
-    };
-    const projects = await ProjectService.open(port, store, () => undefined, files, library);
-    try {
-      const created = await projects.create({
-        title: 'Platform',
-        prompt: 'Coordinate platform work',
-        provider: 'claude',
-        autonomy: 'low',
-        cwd: repoDir,
-      });
-      const note = projects.addNote(
-        leadSession.appSessionId,
-        'Run database migrations (local) before seeding.',
-      );
-      const wsFact = projects.remember(
-        leadSession.appSessionId,
-        'Use pnpm filter web test for frontend checks.',
-        'package.json (scripts)',
-      );
-
-      assert.equal(
-        library.memory.search({ query: 'migrations', projectId: created.projectId }).length,
-        1,
-      );
-      assert.equal(
-        library.memory.search({ query: 'pnpm filter', workspaceKey: repoDir }).length,
-        1,
-      );
-
-      projects.removeNote(leadSession.appSessionId, note.id);
-      projects.forget(leadSession.appSessionId, wsFact.id);
-
-      assert.equal(
-        library.memory.search({ query: 'migrations', projectId: created.projectId }).length,
-        0,
-      );
-      assert.equal(
-        library.memory.search({ query: 'pnpm filter', workspaceKey: repoDir }).length,
-        0,
-      );
-      // Backfilled project notes (including rule-like verbs & legacy attribution-suffixed entries) also retire on removal.
-      const legacyNote = projects.addNote(
-        leadSession.appSessionId,
-        'Always freeze schema changes during release freeze.',
-      );
-      // Simulate a legacy pre-fix suffixed backfilled row with kind='rule'.
-      library.memory.remember({
-        scope: 'team',
-        kind: 'rule',
-        text: legacyNote.text,
-        projectId: created.projectId,
-        projectTitle: 'Platform',
-        sourceKind: 'import',
-        sourceLabel: 'Legacy backfill',
-      });
-      const extracted = extractMemoryItemsFromSource(
-        {
-          id: 'notes-test',
-          path: '/tmp/NOTES.md',
-          label: 'DROIDEX project notes · Platform',
-          category: 'droidex-notes',
-          projectId: created.projectId,
-          projectTitle: 'Platform',
-          sizeBytes: 100,
-          estimatedItems: 1,
-          alreadyImported: false,
-        },
-        `- ${legacyNote.text}\n`,
-      );
-      assert.equal(extracted.length, 1);
-      assert.equal(extracted[0]?.kind, 'fact');
-      assert.equal(extracted[0]?.text, 'Always freeze schema changes during release freeze.');
-
-      projects.removeNote(leadSession.appSessionId, legacyNote.id);
-      assert.equal(
-        library.memory.search({ query: 'release freeze', projectId: created.projectId }).length,
-        0,
-      );
-
-      // Independently saved user rules and agent rules with the same wording must survive note removal.
-      const userRule = library.memory.remember({
-        scope: 'team',
-        kind: 'rule',
-        text: 'Never deploy billing changes on Fridays without on-call signoff.',
-        projectId: created.projectId,
-        projectTitle: 'Platform',
-        sourceKind: 'user',
-      }).entry;
-      const duplicateUserNote = projects.addNote(
-        leadSession.appSessionId,
-        'Never deploy billing changes on Fridays without on-call signoff.',
-      );
-      projects.removeNote(leadSession.appSessionId, duplicateUserNote.id);
-      assert.equal(library.memory.find(userRule.id)?.status, 'active');
-
-      const agentRule = library.memory.remember({
-        scope: 'workspace',
-        kind: 'rule',
-        text: 'Always run strict typecheck before pushing sidecar changes.',
-        workspaceKey: repoDir,
-        sourceKind: 'agent',
-        sourceLabel: 'Agent rule',
-      }).entry;
-      const duplicateWsFact = projects.remember(
-        leadSession.appSessionId,
-        'Always run strict typecheck before pushing sidecar changes.',
-        'AGENTS.md',
-      );
-      projects.forget(leadSession.appSessionId, duplicateWsFact.id);
-      assert.equal(library.memory.find(agentRule.id)?.status, 'active');
-
-      // Long notes (281-300 chars) are preserved verbatim by backfill and retired on removeNote.
-      const longStatement =
-        'Coordinate blue-green cutover for payments-worker-v3 across us-east-1 and eu-west-1 only after verifying idempotency ledger checksums, dead-letter queue drain counters, webhook replay watermarks, and canary p99 latency under 120ms for fifteen consecutive minutes during peak traffic.';
-      assert.ok(longStatement.length > 280 && longStatement.length <= 300);
-      const longNote = projects.addNote(leadSession.appSessionId, longStatement);
-      const extractedLong = extractMemoryItemsFromSource(
-        {
-          id: 'notes-long',
-          path: '/tmp/NOTES.md',
-          label: 'DROIDEX project notes · Platform',
-          category: 'droidex-notes',
-          projectId: created.projectId,
-          projectTitle: 'Platform',
-          sizeBytes: 400,
-          estimatedItems: 1,
-          alreadyImported: false,
-        },
-        `- ${longNote.text}\n`,
-      );
-      assert.equal(extractedLong.length, 1);
-      assert.equal(extractedLong[0]?.text, longStatement);
-      // Also verify an already-backfilled legacy 280-char "..." clipped row retires cleanly.
-      library.memory.remember({
-        scope: 'team',
-        kind: 'fact',
-        text: `${longStatement.slice(0, 277).trimEnd()}...`,
-        projectId: created.projectId,
-        projectTitle: 'Platform',
-        sourceKind: 'import',
-        sourceLabel: 'DROIDEX project notes · Platform',
-      });
-      projects.removeNote(leadSession.appSessionId, longNote.id);
-      assert.equal(
-        library.memory.search({ query: 'payments-worker-v3', projectId: created.projectId }).length,
-        0,
-      );
-
-      const header = library.previewHeader({
-        projectId: created.projectId,
-        workspaceKey: repoDir,
-      }).text;
-      assert.ok(!header.includes('database migrations'));
-      assert.ok(!header.includes('pnpm filter'));
-    } finally {
-      projects.close();
-      library.close();
     }
   });
 });

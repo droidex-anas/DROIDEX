@@ -71,6 +71,7 @@ export function createLibraryCommandHandler(deps: LibraryBridgeDeps) {
           const artifacts = library.searchArtifacts({
             query: command.query,
             kind: command.kind,
+            excludeKind: command.excludeKind,
             projectId: command.projectId,
             provider: command.provider,
             dateRange: command.dateRange,
@@ -208,6 +209,11 @@ export function createLibraryCommandHandler(deps: LibraryBridgeDeps) {
         }
         case 'library.memory.delete': {
           library.memory.delete(command.id);
+          emitSnapshot(requestId);
+          return true;
+        }
+        case 'library.memory.deleteGroup': {
+          library.memory.deleteGroup(command.target);
           emitSnapshot(requestId);
           return true;
         }

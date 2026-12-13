@@ -95,6 +95,7 @@ export interface SaveArtifactInput {
 interface SearchArtifactsInput {
   query?: string;
   kind?: ArtifactKind;
+  excludeKind?: ArtifactKind;
   projectId?: string;
   provider?: ProviderKind;
   dateRange?: ArtifactDateFilter;
@@ -1083,6 +1084,10 @@ export class LibraryService {
       baseClauses.push('a.kind = ?');
       baseParams.push(input.kind);
     }
+    if (input.excludeKind) {
+      baseClauses.push('a.kind != ?');
+      baseParams.push(input.excludeKind);
+    }
     if (input.projectId) {
       baseClauses.push('a.project_id = ?');
       baseParams.push(input.projectId);
@@ -1363,20 +1368,66 @@ export class LibraryService {
       SNAPSHOT_ARTIFACT_BUDGET_BYTES,
       Math.max(128 * 1024, remainingBudget - memoryBytes),
     );
-    const rows = this.store.db
-      .prepare('SELECT * FROM artifacts ORDER BY pinned DESC, updated_at DESC, id LIMIT ?')
+    const activeFileRows = this.store.db
+      .prepare(
+        "SELECT * FROM artifacts WHERE archived = 0 AND kind != 'change' ORDER BY pinned DESC, updated_at DESC, id LIMIT ?",
+      )
+      .all(SNAPSHOT_ARTIFACT_LIMIT) as unknown as ArtifactRow[];
+    const activeChangeRows = this.store.db
+      .prepare(
+        "SELECT * FROM artifacts WHERE archived = 0 AND kind = 'change' ORDER BY pinned DESC, updated_at DESC, id LIMIT ?",
+      )
       .all(SNAPSHOT_ARTIFACT_LIMIT) as unknown as ArtifactRow[];
     const artifacts: ArtifactRecord[] = [];
     let artifactBytes = 0;
-    for (const row of rows) {
+    const appendRow = (row: ArtifactRow, byteCeiling: number): boolean => {
+      if (artifacts.length >= SNAPSHOT_ARTIFACT_LIMIT) return false;
       const record = rowToArtifact(row);
       if (record.previewText.length > SNAPSHOT_PREVIEW_MAX_CHARS) {
         record.previewText = record.previewText.slice(0, SNAPSHOT_PREVIEW_MAX_CHARS);
       }
       const entryBytes = Buffer.byteLength(JSON.stringify(record), 'utf8') + 1;
-      if (artifacts.length > 0 && artifactBytes + entryBytes > artifactBudget) break;
+      if (artifacts.length > 0 && artifactBytes + entryBytes > byteCeiling) return false;
       artifacts.push(record);
       artifactBytes += entryBytes;
+      return true;
+    };
+
+    // Reserve capacity so active files (default Artifacts tab) and active changes
+    // cannot crowd each other out; archived items only fill leftover capacity.
+    const reserveForChanges =
+      activeChangeRows.length > 0
+        ? Math.min(activeChangeRows.length, Math.floor(SNAPSHOT_ARTIFACT_LIMIT / 4))
+        : 0;
+    const fileLimit = SNAPSHOT_ARTIFACT_LIMIT - reserveForChanges;
+    const fileByteCeiling =
+      reserveForChanges > 0
+        ? Math.max(128 * 1024, Math.floor(artifactBudget * 0.75))
+        : artifactBudget;
+
+    let fileIdx = 0;
+    while (fileIdx < activeFileRows.length && artifacts.length < fileLimit) {
+      if (!appendRow(activeFileRows[fileIdx], fileByteCeiling)) break;
+      fileIdx += 1;
+    }
+    let changeIdx = 0;
+    while (changeIdx < activeChangeRows.length && artifacts.length < SNAPSHOT_ARTIFACT_LIMIT) {
+      if (!appendRow(activeChangeRows[changeIdx], artifactBudget)) break;
+      changeIdx += 1;
+    }
+    while (fileIdx < activeFileRows.length && artifacts.length < SNAPSHOT_ARTIFACT_LIMIT) {
+      if (!appendRow(activeFileRows[fileIdx], artifactBudget)) break;
+      fileIdx += 1;
+    }
+    if (artifacts.length < SNAPSHOT_ARTIFACT_LIMIT && artifactBytes < artifactBudget) {
+      const archivedRows = this.store.db
+        .prepare(
+          'SELECT * FROM artifacts WHERE archived = 1 ORDER BY pinned DESC, updated_at DESC, id LIMIT ?',
+        )
+        .all(SNAPSHOT_ARTIFACT_LIMIT - artifacts.length) as unknown as ArtifactRow[];
+      for (const row of archivedRows) {
+        if (!appendRow(row, artifactBudget)) break;
+      }
     }
 
     const artifactCountRows = this.store.db

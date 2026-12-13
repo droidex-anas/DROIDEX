@@ -200,6 +200,17 @@ export type ArtifactDateFilter = 'all' | 'today' | 'week' | 'month';
 
 export type MemoryBulkAction = 'delete_selected' | 'retire_selected';
 
+export type MemoryGroupTarget =
+  | { kind: 'topic'; topicKey: string }
+  | {
+      kind: 'area';
+      scope: 'workspace' | 'team';
+      workspaceKey?: string;
+      workspaceLabel?: string;
+      projectId?: string;
+      projectTitle?: string;
+    };
+
 export type LibraryCommand =
   | {
       type: 'library.snapshot';
@@ -213,6 +224,7 @@ export type LibraryCommand =
       requestId: string;
       query?: string;
       kind?: ArtifactKind;
+      excludeKind?: ArtifactKind;
       projectId?: string;
       provider?: ProviderKind;
       dateRange?: ArtifactDateFilter;
@@ -306,6 +318,11 @@ export type LibraryCommand =
       type: 'library.memory.delete';
       requestId?: string;
       id: string;
+    }
+  | {
+      type: 'library.memory.deleteGroup';
+      requestId?: string;
+      target: MemoryGroupTarget;
     }
   | {
       type: 'library.memory.bulkAction';

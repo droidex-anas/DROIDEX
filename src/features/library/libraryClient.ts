@@ -9,8 +9,8 @@ import type {
   LibraryEvent,
   LibrarySnapshot,
   LibraryUserProfile,
-  MemoryBulkAction,
   MemoryEntry,
+  MemoryGroupTarget,
   MemoryHeaderPreview,
   MemoryImportSource,
   MemoryKind,
@@ -128,6 +128,7 @@ export function fetchLibrarySnapshot(options?: {
 export function searchLibraryArtifacts(input: {
   query?: string;
   kind?: ArtifactKind;
+  excludeKind?: ArtifactKind;
   projectId?: string;
   provider?: ProviderKind;
   dateRange?: ArtifactDateFilter;
@@ -317,17 +318,14 @@ export function runMemoryTidy(): Promise<LibrarySnapshot> {
     30_000,
   );
 }
-export function bulkLibraryMemoryAction(
-  action: MemoryBulkAction,
-  ids: string[],
-): Promise<LibrarySnapshot> {
+export function deleteLibraryMemoryGroup(target: MemoryGroupTarget): Promise<LibrarySnapshot> {
   return requestLibrary(
-    (requestId) => ({ type: 'library.memory.bulkAction', requestId, action, ids }),
+    (requestId) => ({ type: 'library.memory.deleteGroup', requestId, target }),
     (event, requestId) =>
       event.type === 'library.snapshot' && event.requestId === requestId
         ? { matched: true, value: event.snapshot }
         : null,
-    'Timed out updating memory.',
+    'Timed out deleting memory section.',
   );
 }
 

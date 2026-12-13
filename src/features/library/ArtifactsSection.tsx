@@ -25,6 +25,7 @@ interface ArtifactsSectionProps {
   scrollRef: RefObject<HTMLDivElement | null>;
   artifacts: readonly ArtifactRecord[];
   totalCount?: number;
+  totalActiveCount?: number;
   totalArchivedCount?: number;
   projects: readonly ProjectView[];
   objectUrl: (id: string, options?: { version?: number; download?: boolean }) => string | null;
@@ -56,6 +57,7 @@ export function ArtifactsSection({
   scrollRef,
   artifacts,
   totalCount,
+  totalActiveCount,
   totalArchivedCount,
   projects,
   objectUrl,
@@ -71,12 +73,20 @@ export function ArtifactsSection({
   const [dateFilter, setDateFilter] = useState<ArtifactDateFilter>('all');
   const [showArchived, setShowArchived] = useState(false);
 
-  const localArchivedCount = useMemo(
-    () => artifacts.filter((item) => item.archived).length,
-    [artifacts],
-  );
+  const { localActiveCount, localArchivedCount } = useMemo(() => {
+    let active = 0;
+    let archived = 0;
+    for (const item of artifacts) {
+      if (item.archived) archived += 1;
+      else active += 1;
+    }
+    return { localActiveCount: active, localArchivedCount: archived };
+  }, [artifacts]);
+  const activeCount = Math.max(localActiveCount, totalActiveCount ?? 0);
   const archivedCount = Math.max(localArchivedCount, totalArchivedCount ?? 0);
-  const hasUncappedItems = artifacts.length === 0 && (totalCount ?? 0) > 0;
+  const hasUncappedItems =
+    (!showArchived && localActiveCount === 0 && activeCount > 0) ||
+    (artifacts.length === 0 && (totalCount ?? 0) > 0);
 
   const projectNames = useMemo(() => {
     const names = new Map(projects.map((project) => [project.id, project.title]));
@@ -137,11 +147,14 @@ export function ArtifactsSection({
         : kindFilter === 'all'
           ? undefined
           : kindFilter;
+      const excludeKind: ArtifactKind | undefined =
+        !changesOnly && !targetKind ? 'change' : undefined;
       const targetProvider =
         harnessFilter && harnessFilter !== 'user' ? (harnessFilter as ProviderKind) : undefined;
       void searchLibraryArtifacts({
         ...(query.trim() ? { query: query.trim() } : {}),
         ...(targetKind ? { kind: targetKind } : {}),
+        ...(excludeKind ? { excludeKind } : {}),
         ...(projectFilter ? { projectId: projectFilter } : {}),
         ...(targetProvider ? { provider: targetProvider } : {}),
         ...(dateFilter !== 'all' ? { dateRange: dateFilter } : {}),
@@ -373,7 +386,13 @@ export function ArtifactsSection({
         )}
       </div>
 
-      {!hasFilters && filtered.length === 0 ? (
+      {!hasFilters && filtered.length === 0 && hasUncappedItems && remoteResults === null ? (
+        <div role="status" aria-label="Loading artifacts" className="space-y-3">
+          {[0, 1, 2].map((idx) => (
+            <div key={idx} className="h-12 animate-pulse rounded-lg bg-surface" />
+          ))}
+        </div>
+      ) : !hasFilters && filtered.length === 0 ? (
         <EmptyState
           icon={Books}
           title={changesOnly ? 'No active changes' : 'No active artifacts'}
