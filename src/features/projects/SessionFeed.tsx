@@ -7,6 +7,7 @@ import { loadSessionHistory } from '../../lib/commands';
 import { sessionIsLive } from '../../lib/sessions';
 import { primaryStreamingTextEvent } from '../../lib/transcriptMutation';
 import { MessageFeed } from '../../components/MessageFeed';
+import TurnSteps from '../../components/transcript/TurnSteps';
 import { Button } from '../../components/ui/Button';
 
 const EMPTY_TRANSCRIPT: TranscriptEvent[] = [];
@@ -80,6 +81,7 @@ export function SessionFeed({
         onListResize={follow.followLatest}
         density={state.toolActivity.density}
         inlineDiffs={state.toolActivity.inlineDiffs}
+        turnSteps={<TurnSteps key={appSessionId} appSessionId={appSessionId} plan />}
         inProject
       />
     );

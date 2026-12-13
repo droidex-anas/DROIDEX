@@ -7,9 +7,9 @@ import { AgentSummaryLine } from '../agents/AgentSummaryLine';
 import { agentMonitorTitle } from '../agents/agentMonitorModel';
 import { useAgentWave } from '../agents/useAgentWave';
 
-/* The monitor's collapsed line, docked under the plan steps while the wave
-   runs. Clicking expands the same rows in place; Esc collapses it. It leaves
-   with the wave — the transcript card keeps the final state. */
+/* The agent monitor: one collapsed line docked above the composer while the
+   wave runs. Clicking expands the rows in place; Esc collapses it. It leaves
+   with the wave. */
 
 export function AgentDockLine({
   sessions,

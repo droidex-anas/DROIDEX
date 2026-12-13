@@ -1,6 +1,7 @@
 import type { CanvasCommand } from './canvas.js';
 import type { ProjectCommand } from './projects.js';
 import type { AutomationBridgeCommand } from './automations.js';
+import type { LibraryCommand } from './library.js';
 import type { McpClientCommand } from './mcp.js';
 import type { DroidProxyProviderKey, HarnessCliProvider, InstallChannel } from './environment.js';
 import type { DroidProfile, ProviderKind } from './providers.js';
@@ -30,6 +31,7 @@ export type ClientCommand =
   | CanvasCommand
   | ProjectCommand
   | AutomationBridgeCommand
+  | LibraryCommand
   | McpClientCommand
   | { type: 'connect'; apiKey?: string }
   | { type: 'runtime.status' }
@@ -181,7 +183,7 @@ export type ClientCommand =
     }
   | { type: 'sessions.worktreeRemoval.cancel'; requestId: string }
   | { type: 'session.close'; appSessionId: string }
-  | { type: 'session.processes.stop'; appSessionId: string; pid: number }
+  | { type: 'session.processes.stop'; appSessionId: string; pid: number; managedId?: string }
   | {
       type: 'sessions.list';
       workspaceCwds?: string[];

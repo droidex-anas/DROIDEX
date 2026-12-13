@@ -1,30 +1,34 @@
 import { useState } from 'react';
-import { ChevronDown, Worktree } from '@droidex/icons';
+import { ChevronRight } from '@droidex/icons';
+import { Expand } from './transcript/primitives';
 import { ToolPanel } from './transcript/row';
 
+// Where the chat is working, as one small quiet line above the reply; the
+// worktree's path is one click away.
 export function WorktreeCreatedCard({ path }: { path: string }) {
-  const [open, setOpen] = useState(true);
+  const [open, setOpen] = useState(false);
 
   return (
-    <div className="text-muted">
+    <div>
       <button
         type="button"
         onClick={() => {
           setOpen((value) => !value);
         }}
         aria-expanded={open}
-        className="group flex items-center gap-2 text-left transition-colors hover:text-secondary"
+        className="flex items-center gap-1 text-label text-muted transition-colors hover:text-secondary"
       >
-        <Worktree className="size-icon-md shrink-0" />
-        <span className="text-body-strong">Worktree created</span>
-        <ChevronDown className={`size-icon-sm transition-transform ${open ? '' : '-rotate-90'}`} />
+        Worktree created
+        <ChevronRight
+          className={`size-icon-sm shrink-0 opacity-60 transition-transform duration-quick ${open ? 'rotate-90' : ''}`}
+        />
       </button>
-      {open && (
+      <Expand open={open}>
         <ToolPanel className="mt-2 text-body text-secondary">
           <div>Preparing worktree (detached HEAD)</div>
           <div className="break-all">Worktree created at {path}</div>
         </ToolPanel>
-      )}
+      </Expand>
     </div>
   );
 }

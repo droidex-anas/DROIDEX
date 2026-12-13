@@ -164,7 +164,7 @@ test('live markdown styles link text and resolves clickable link hrefs', () => {
   const scan = scanDecorations(state);
 
   assert.deepEqual(scan.hiddenTexts, ['[', '](https://example.com)']);
-  assert.deepEqual(scan.styledTexts('cm-md-url'), ['https://example.com']);
+  assert.deepEqual(scan.styledTexts('cm-md-url cm-md-url-site'), ['https://example.com']);
   assert.equal(linkHrefAt(state, doc.indexOf('label') + 2), 'https://example.com');
   assert.equal(linkHrefAt(state, doc.lastIndexOf('https://') + 4), 'https://example.com');
   assert.equal(linkHrefAt(state, doc.indexOf('and') + 1), null);

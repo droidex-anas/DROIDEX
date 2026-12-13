@@ -66,6 +66,7 @@ import {
   retirableChildRuntimes,
 } from './childRuntimeRetirement.js';
 import {
+  cancelOpenAttempt,
   cancelOpenAttempts,
   installChildRuntime,
   openChildHistory,
@@ -643,7 +644,12 @@ export class ChildSessions {
     const child = parent?.children.get(identity.childSessionId);
     if (parent && child) {
       dequeueQueuedChild(parent, child);
+      child.turn.pendingSends = [];
+      child.closeGeneration += 1;
+      if (!child.runtime) child.runtimeGeneration += 1;
+      const cancellingOpen = cancelOpenAttempt(parent, identity.childSessionId);
       await this.closeRuntime(parent, child, true);
+      await cancellingOpen;
     }
   }
 
@@ -665,6 +671,7 @@ export class ChildSessions {
     const parent = this.parents.get(parentAppSessionId);
     if (!parent) return;
     parent.closing = true;
+    for (const child of parent.children.values()) child.closeGeneration += 1;
     await cancelOpenAttempts(parent);
     for (const child of parent.children.values()) await this.closeRuntime(parent, child, false);
     parent.pendingSpawns.clear();
@@ -764,16 +771,32 @@ export class ChildSessions {
       addChild(parent, child);
     }
     if (!this.isCurrentParent(parent)) return;
+    const expectedCloseGeneration = child.closeGeneration;
     // Mutations chain by replacing the tail, so one await can finish behind:
     // drain until no newer mutation has been queued.
     while (child.mutationTail) {
       await child.mutationTail;
-      if (!this.isCurrentParent(parent)) return;
+      if (
+        !this.isCurrentChild(parent, child) ||
+        child.closeGeneration !== expectedCloseGeneration
+      ) {
+        return;
+      }
     }
     if (child.runtime) {
-      child.runtime.lastUsedAt = this.d.now();
-      if (requestId) this.emitReady(child.runtime, child, requestId);
-      return;
+      if (child.runtime.exited) {
+        await this.closeRuntime(parent, child, false, { preservePendingSends: true });
+        if (
+          !this.isCurrentChild(parent, child) ||
+          child.closeGeneration !== expectedCloseGeneration
+        ) {
+          return;
+        }
+      } else {
+        child.runtime.lastUsedAt = this.d.now();
+        if (requestId) this.emitReady(child.runtime, child, requestId);
+        return;
+      }
     }
     if (child.queued) {
       if (requestId) child.queuedRequestId = requestId;
@@ -783,7 +806,13 @@ export class ChildSessions {
     const existing = parent.openAttempts.get(childSessionId);
     if (existing) {
       await existing.settled;
-      if (!this.isCurrentParent(parent)) return;
+      if (
+        !this.isCurrentChild(parent, child) ||
+        existing.isCancelled ||
+        child.closeGeneration !== expectedCloseGeneration
+      ) {
+        return;
+      }
       const opened = parent.children.get(childSessionId)?.runtime;
       if (opened && requestId) this.emitReady(opened, child, requestId);
       else if (!opened)
@@ -823,8 +852,8 @@ export class ChildSessions {
       isCurrentParent: (parent) => this.isCurrentParent(parent),
       isCurrentChild: (parent, child) => this.isCurrentChild(parent, child),
       isCurrentRuntime: (parent, child, runtime) => this.isCurrentRuntime(parent, child, runtime),
-      reserveCapacity: (parent, child, operation, requestId) =>
-        this.reserveCapacity(parent, child, operation, requestId),
+      reserveCapacity: (parent, child, operation, requestId, isCurrentAttempt) =>
+        this.reserveCapacity(parent, child, operation, requestId, isCurrentAttempt),
       emitReady: (runtime, child, requestId) => {
         this.emitReady(runtime, child, requestId);
       },
@@ -837,6 +866,7 @@ export class ChildSessions {
       },
       drive: (parent, child, text) => this.drive(parent, child, text),
       closeRuntime: (parent, child, publish) => this.closeRuntime(parent, child, publish),
+      recoverExitedRuntime: (parent, child) => this.recoverExitedRuntime(parent, child),
       admitNextQueued: (parent) => {
         this.admitNextQueued(parent);
       },
@@ -864,8 +894,25 @@ export class ChildSessions {
       );
       return undefined;
     }
-    if (!child.runtime)
+    const expectedCloseGeneration = child.closeGeneration;
+    if (child.runtime?.exited) {
+      await this.closeRuntime(parent, child, false, { preservePendingSends: true });
+      if (
+        !this.isCurrentChild(parent, child) ||
+        child.closeGeneration !== expectedCloseGeneration
+      ) {
+        return undefined;
+      }
+    }
+    if (!child.runtime) {
       await this.openFor(identity.parentAppSessionId, identity.childSessionId, null, operation);
+      if (
+        !this.isCurrentChild(parent, child) ||
+        child.closeGeneration !== expectedCloseGeneration
+      ) {
+        return undefined;
+      }
+    }
     const runtime = child.runtime;
     if (!childAcceptsWork(child)) return undefined;
     return this.isCurrentChild(parent, child) && runtime ? { parent, child, runtime } : undefined;
@@ -933,6 +980,15 @@ export class ChildSessions {
     if (!this.isCurrentTurn(parent, child, runtime, turnGeneration)) return;
     this.d.context.stopPolling(this.contextTarget(parent, child, runtime));
     child.turn.interrupting = false;
+    if (runtime.exited) {
+      child.turn.phase = 'idle';
+      if (child.status === 'running') {
+        setChildStatus(child, 'paused', this.d.now());
+        this.commit(child);
+      }
+      await this.recoverExitedRuntime(parent, child);
+      return;
+    }
     if (child.closeWhenIdle && !child.turn.autoCompacting) {
       child.turn.phase = 'idle';
       await this.closeRuntime(parent, child, true);
@@ -1079,9 +1135,10 @@ export class ChildSessions {
     requested: ChildSessionState,
     operation: Exclude<ChildOperation, 'settings'>,
     requestId: string | null,
+    isCurrentAttempt: () => boolean,
   ): Promise<boolean | 'queued'> {
     const limits = childRuntimeLimits(this.d);
-    while (this.isCurrentChild(parent, requested)) {
+    while (isCurrentAttempt()) {
       const decision = decideChildRuntimeCapacity(parent, requested, {
         ...limits,
         maxLive: limits.maxLive - this.providerCleanup.count(parent.parentAppSessionId),
@@ -1092,9 +1149,16 @@ export class ChildSessions {
       }
       if (decision.action === 'evict') {
         parent.reservedOpenSlots.add(requested.identity.childSessionId);
-        await this.closeRuntime(parent, decision.victim, true);
-        parent.reservedOpenSlots.delete(requested.identity.childSessionId);
-        if (!this.isCurrentChild(parent, requested)) return false;
+        try {
+          await this.closeRuntime(parent, decision.victim, true);
+        } finally {
+          if (isCurrentAttempt())
+            parent.reservedOpenSlots.delete(requested.identity.childSessionId);
+        }
+        if (!isCurrentAttempt()) {
+          this.admitNextQueued(parent);
+          return false;
+        }
         continue;
       }
       if (decision.action === 'queue') {
@@ -1104,6 +1168,7 @@ export class ChildSessions {
       }
       break;
     }
+    if (!isCurrentAttempt()) return false;
     this.emitError(
       requested.identity,
       operation,
@@ -1130,12 +1195,42 @@ export class ChildSessions {
     );
   }
 
+  private async recoverExitedRuntime(
+    parent: ParentChildSessions,
+    child: ChildSessionState,
+  ): Promise<void> {
+    const expectedCloseGeneration = child.closeGeneration;
+    await this.closeRuntime(parent, child, true, { preservePendingSends: true });
+    if (
+      child.turn.pendingSends.length === 0 ||
+      child.closeGeneration !== expectedCloseGeneration ||
+      !this.isCurrentChild(parent, child) ||
+      parent.closing ||
+      child.closeWhenIdle ||
+      !childAcceptsWork(child)
+    ) {
+      return;
+    }
+    if (child.runtime) {
+      if (!child.runtime.exited && child.turn.phase === 'idle' && !child.turn.autoCompacting) {
+        const next = child.turn.pendingSends.shift();
+        if (next !== undefined) void this.drive(parent, child, next);
+      }
+      return;
+    }
+    if (child.queued || parent.openAttempts.has(child.identity.childSessionId)) return;
+    void this.openFor(parent.parentAppSessionId, child.identity.childSessionId, null, 'send');
+  }
+
   private async closeRuntime(
     parent: ParentChildSessions,
     child: ChildSessionState,
     publish: boolean,
+    options?: { preservePendingSends?: boolean },
   ): Promise<void> {
     const runtime = child.runtime;
+    const preservePendingSends = options?.preservePendingSends === true && !child.closeWhenIdle;
+    if (!preservePendingSends) child.turn.pendingSends = [];
     if (!runtime) return child.mutationTail;
     try {
       this.d.compaction.cancel(this.automaticTarget(parent, child));
@@ -1153,7 +1248,7 @@ export class ChildSessions {
     child.turn.generation += 1;
     child.turn.phase = 'idle';
     child.turn.autoCompacting = false;
-    child.turn.pendingSends = [];
+    if (!preservePendingSends) child.turn.pendingSends = [];
     child.turn.interrupting = false;
     const cleanupTarget = this.contextTarget(parent, child, runtime);
     void runCleanup(this.d.context.forgetChild.bind(this.d.context, child.identity));
@@ -1173,7 +1268,12 @@ export class ChildSessions {
       await previousTail.catch(ignoreError);
       await runCleanup(runtime.unsubscribe ?? ignoreError);
     })();
-    const cleanup = this.providerCleanup.release(parent, runtime.session, detached);
+    const cleanup = this.providerCleanup.release(
+      parent,
+      runtime.session,
+      detached,
+      runtime.releaseProcesses,
+    );
     child.mutationTail = cleanup;
     await cleanup;
     this.clearMutation(child, cleanup);

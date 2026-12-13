@@ -1,4 +1,4 @@
-import { useState, type MouseEvent } from 'react';
+import { lazy, Suspense, useState, type MouseEvent } from 'react';
 import { Archive, Plus, Project, Spinner } from '@droidex/icons';
 import type { ProjectView, SessionSummary } from '@droidex/protocol';
 import {
@@ -16,8 +16,11 @@ import { Row, RowCaret } from '../../components/ui/Row';
 import { SectionHeader } from '../../components/ui/SectionHeader';
 import { Tooltip } from '../../components/ui/Tooltip';
 import { useProjects } from './client';
-import { NewProjectDialog } from './NewProjectDialog';
 import { gatedRequests, workerPermissions } from './workerPermissions';
+
+const NewProjectDialog = lazy(async () => ({
+  default: (await import('./NewProjectDialog')).NewProjectDialog,
+}));
 
 type Sessions = Partial<Record<string, SessionSummary>>;
 
@@ -159,11 +162,19 @@ export function SidebarProjects() {
         </>
       )}
       {creating && (
-        <NewProjectDialog
-          onClose={() => {
-            setCreating(false);
-          }}
-        />
+        <Suspense
+          fallback={
+            <span role="status" className="sr-only">
+              Loading new project dialog
+            </span>
+          }
+        >
+          <NewProjectDialog
+            onClose={() => {
+              setCreating(false);
+            }}
+          />
+        </Suspense>
       )}
     </section>
   );

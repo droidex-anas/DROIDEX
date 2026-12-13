@@ -409,7 +409,9 @@ test('a chat whose provider dies under its turn still reports to its starter', a
   await provider.waitForPrompts(1);
   // The SDK fails the open stream as the process goes.
   const exited = new Error('Droid process exited');
-  h.runtime.exitProcess('chat', exited);
+  const session = h.runtime.sessions.get('chat');
+  assert.ok(session);
+  h.runtime.emitProcessExit(session, exited);
   provider.nextStreamError = exited;
   turn.resolve();
   await drain();

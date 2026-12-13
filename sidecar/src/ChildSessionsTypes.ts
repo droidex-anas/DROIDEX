@@ -28,7 +28,7 @@ export type ChildSettingsTarget = ChildRuntimeTarget & {
 };
 
 export interface ChildSessionsDependencies {
-  runtime: Pick<FactoryRuntime, 'loadSession' | 'processIdOf' | 'isProcessAlive'>;
+  runtime: Pick<FactoryRuntime, 'loadSession' | 'processIdOf' | 'isProcessAlive' | 'onProcessExit'>;
   // Child runtimes are tracked under their parent session, so the parent's
   // close takes their processes with it.
   agentProcesses: Pick<

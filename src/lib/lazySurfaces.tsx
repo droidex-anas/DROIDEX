@@ -32,6 +32,9 @@ export const LAZY_SURFACE_LOADERS = {
     const module = await import('../features/projects/ProjectRoute');
     return { default: module.ProjectRoute };
   },
+  library: async () => ({
+    default: (await import('../features/library/LibraryRoute')).LibraryRoute,
+  }),
   review: async () => {
     const module = await import('../components/environment/ReviewPanel');
     return { default: module.ReviewPanel };
@@ -109,6 +112,7 @@ export const LazyPullRequestsView = lazy(LAZY_SURFACE_LOADERS.pullRequests);
 export const LazyPullRequestPane = lazy(LAZY_SURFACE_LOADERS.pullRequestPane);
 export const LazyAutomationsRoute = lazy(LAZY_SURFACE_LOADERS.automations);
 export const LazyProjectRoute = lazy(LAZY_SURFACE_LOADERS.project);
+export const LazyLibraryRoute = lazy(LAZY_SURFACE_LOADERS.library);
 export const LazyReviewPanel = lazy(LAZY_SURFACE_LOADERS.review);
 const LazyRightPanel = lazy(LAZY_SURFACE_LOADERS.rightPanel);
 

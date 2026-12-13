@@ -28,6 +28,15 @@ import { hotPathMetrics } from './telemetry/hotPathMetrics.js';
 import { UsageWorkerClient } from './usage/UsageWorkerClient.js';
 import { UsageSessionQueue } from './usage/usageSessionQueue.js';
 import { requestFactoryApiKey } from './factoryApiKeyHandoff.js';
+import { errMsg } from './errors.js';
+import { LibraryService } from './library/LibraryService.js';
+import { captureRecentHistory } from './library/libraryHistory.js';
+import { buildAgentImportPrompt, createLibraryCommandHandler } from './library/libraryBridge.js';
+import {
+  TIDY_CLIENT_REF_PREFIX,
+  TIDY_SESSION_TITLE,
+  type TidyModel,
+} from './library/memoryTidy.js';
 
 const initialFactoryApiKey = await requestFactoryApiKey();
 const REQUESTED_PORT = bridgePort(process.env.BRIDGE_PORT ?? '0');
@@ -38,6 +47,7 @@ const EXIT_ON_STDIN_CLOSE = process.env.BRIDGE_EXIT_ON_STDIN_CLOSE !== '0';
 
 let shuttingDown = false;
 const canvasScopes = new CanvasScopes();
+const library = new LibraryService(droidexUserDataDir());
 // eslint-disable-next-line prefer-const -- assigned once after the canvas boot closure exists.
 let manager: SessionManager;
 let automationManager: AutomationManager | null = null;
@@ -57,6 +67,7 @@ const usageSessions = new UsageSessionQueue(usage, (error) => {
 
 // Projects open at startup, so due wakes run; a failed open is tried again on the next use.
 let projectRuntime: Promise<{ projects: ProjectService; runtime: ProjectRuntime }> | undefined;
+let openProjects: ProjectService | undefined;
 let openProjectRuntime: ProjectRuntime | undefined;
 function loadProjectRuntime(): Promise<{ projects: ProjectService; runtime: ProjectRuntime }> {
   projectRuntime ??= (async () => {
@@ -78,6 +89,7 @@ function loadProjectRuntime(): Promise<{ projects: ProjectService; runtime: Proj
     );
     try {
       await runtime.start();
+      openProjects = projects;
       openProjectRuntime = runtime;
       return { projects, runtime };
     } catch (error) {
@@ -131,8 +143,10 @@ const server = startBridgeServer({
     },
   },
   canvasExportToken: CANVAS_EXPORT_TOKEN,
+  library,
   admitProjectExport: (appSessionId) => manager.admitProjectExport(appSessionId),
-  onCommand: async (command, pageId) => {
+  onCommand: async (command, pageId, reply) => {
+    if (await handleLibraryCommand(command, reply)) return;
     if (await handleProjectCommand(command)) return;
     if (await handleCanvasCommand(command, pageId)) return;
     if (
@@ -207,6 +221,8 @@ manager = new SessionManager(
         },
         admission,
       ),
+    library,
+    projectForSession: (id) => openProjects?.projectForSession(id),
     onSessionAvailable: (appSessionId) => {
       void automationManager?.observeSessionAvailability(appSessionId).catch((error: unknown) => {
         console.error('Automation availability observer failed', error);
@@ -284,6 +300,90 @@ void usageSessions.queue(manager.appSessionIds());
 const handleProjectCommand = createProjectCommandHandler(loadProjectRuntime, (event) => {
   server.broadcast(event);
 });
+async function startTidySession(prompt: string, model: TidyModel): Promise<void> {
+  await manager.handle({
+    type: 'session.create',
+    clientRef: `${TIDY_CLIENT_REF_PREFIX}${Date.now().toString(36)}`,
+    title: TIDY_SESSION_TITLE,
+    goal: prompt,
+    cwd: '',
+    sessionPurpose: 'chat',
+    interactionMode: 'auto',
+    autonomy: 'off',
+    ...(model.provider ? { provider: model.provider } : {}),
+    ...(model.modelId ? { modelId: model.modelId } : {}),
+  });
+}
+let libraryRefresh: NodeJS.Timeout | undefined;
+library.onChange(() => {
+  // A backfill can discover hundreds of files. Each notification requests a full snapshot.
+  libraryRefresh ??= setTimeout(() => {
+    libraryRefresh = undefined;
+    if (!shuttingDown) server.broadcast({ type: 'library.changed' });
+  }, 150);
+  if (!library.tidy.due()) return;
+  library.tidy.run(startTidySession).catch((error: unknown) => {
+    server.broadcast({ type: 'library.error', message: errMsg(error) });
+  });
+});
+let syncingLibrary: Promise<{ artifactsAdded: number; memoriesAdded: number }> | undefined;
+function syncLibrary() {
+  syncingLibrary ??= backfillLibrary().finally(() => {
+    syncingLibrary = undefined;
+  });
+  return syncingLibrary;
+}
+
+function librarySyncStopped(): boolean {
+  return shuttingDown || library.closed;
+}
+
+async function backfillLibrary() {
+  const [, projects] = await Promise.all([
+    manager.whenSessionHistoryReady(),
+    loadProjects().catch((error: unknown) => {
+      console.warn('Library backfill could not load projects:', errMsg(error));
+      return undefined;
+    }),
+  ]);
+  if (librarySyncStopped()) return { artifactsAdded: 0, memoriesAdded: 0 };
+  const titles = new Map(projects ? projects.list().map(({ id, name }) => [id, name]) : []);
+  const outcome = await library.runBackfill(titles);
+  if (librarySyncStopped()) return outcome;
+  const historyCount = await captureRecentHistory(
+    library,
+    manager,
+    (id) => projects?.projectForSession(id),
+    librarySyncStopped,
+  );
+  return { ...outcome, artifactsAdded: outcome.artifactsAdded + historyCount };
+}
+
+const handleLibraryCommand = createLibraryCommandHandler({
+  library,
+  syncLibrary,
+  emit: (event) => {
+    server.broadcast(event);
+  },
+  startTidySession,
+  startImportAgentSession: async ({ sourcePaths, provider, modelId, cwd }) => {
+    const clientRef = `library-import:${Date.now().toString(36)}`;
+    const prompt = buildAgentImportPrompt(sourcePaths);
+    await manager.handle({
+      type: 'session.create',
+      clientRef,
+      title: 'Import memory to Library',
+      goal: prompt,
+      cwd: cwd ?? '',
+      sessionPurpose: 'chat',
+      interactionMode: 'auto',
+      autonomy: 'off',
+      ...(provider ? { provider } : {}),
+      ...(modelId ? { modelId } : {}),
+    });
+    return undefined;
+  },
+});
 
 type CanvasBridge = ReturnType<typeof createCanvasCommandHandler>;
 
@@ -314,6 +414,21 @@ function loadCanvasSubsystem(): Promise<CanvasSubsystem> {
           list: (canvasId) => assetsModule.listCanvasAssets(canvasDir(), canvasId),
         },
         (event) => {
+          if (event.type === 'canvas.change') {
+            for (const frame of event.change.frames) {
+              if (frame.hidden || !frame.revisionId) continue;
+              try {
+                library.captureFrame({
+                  canvasId: event.change.canvasId,
+                  frameId: frame.designId,
+                  frameName: frame.name,
+                  revision: frame.revisionId,
+                });
+              } catch {
+                // Canvas design linking never blocks canvas broadcasts.
+              }
+            }
+          }
           server.broadcast(event);
         },
         (listener) => server.onPageGone(listener),
@@ -407,6 +522,9 @@ server.ready
     setImmediate(() => {
       if (shuttingDown) return;
       manager.startSessionFileServing();
+      void syncLibrary().catch((error: unknown) => {
+        if (!shuttingDown) server.broadcast({ type: 'library.error', message: errMsg(error) });
+      });
     });
   })
   .catch((error: unknown) => {
@@ -468,6 +586,11 @@ async function shutdown(): Promise<void> {
         try {
           await usageSessions.queue([], true);
         } finally {
+          try {
+            library.close();
+          } catch {
+            // Ignore shutdown DB close errors.
+          }
           await usage.close();
         }
       },

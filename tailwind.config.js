@@ -220,10 +220,15 @@ export default {
         'mission-context': '272px',
       },
       // Dialog and palette widths (rules.md "Sizes"), for ui/Dialog and
-      // PaletteShell, the share of the transcript a prompt bubble may take, and
-      // the two page measures ui/Page centres its column at (rules.md "Frame").
+      // PaletteShell, the transcript's reading column and the composer that
+      // aligns its text to it (the column plus the composer's own 22px text
+      // inset on each side), the share of the column a prompt bubble may take,
+      // and the two page measures ui/Page centres its column at (rules.md
+      // "Frame").
       maxWidth: {
-        bubble: '80%',
+        transcript: '46rem',
+        composer: 'calc(46rem + 44px)',
+        bubble: '70%',
         'page-reading': '672px',
         'page-wide': '960px',
         'dialog-confirm': '440px',

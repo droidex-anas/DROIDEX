@@ -1,9 +1,9 @@
 import {
+  AgentTurnCompletionReason,
   convertNotificationToStreamMessage,
   DroidWorkingState,
   StreamStateTracker,
   TokenUsageSchema,
-  type DroidClient,
   type DroidStreamEvent,
 } from '@factory/droid-sdk/node';
 import { z } from 'zod';
@@ -12,30 +12,76 @@ import type { SteerOutcome } from './providers/session.js';
 import { STEER_MESSAGE_PREFIX } from './sessionTranscriptParser.js';
 
 type TrackerMessage = Parameters<StreamStateTracker['processMessage']>[0];
-type TurnCompletionReason = Parameters<StreamStateTracker['completeTurn']>[0]['reason'];
 type TrackerToolInput = Extract<TrackerMessage, { type: 'tool_use' }>['toolInput'];
 
-const completionReasons = new Set<string>([
-  'completed',
-  'cancelled',
-  'permission_rejected',
-  'error',
-  'process_exit',
-  'spec_handoff',
-  'structured_output_missing',
-  'structured_output_invalid',
-  'structured_output_schema_invalid',
-  'model_usage_exhausted',
-]);
 const turnCompletedSchema = z.object({
   type: z.literal('agent_turn_completed'),
-  reason: z.custom<TurnCompletionReason>(
-    (value): value is TurnCompletionReason =>
-      typeof value === 'string' && completionReasons.has(value),
-  ),
-  tokenUsage: TokenUsageSchema,
+  turnId: z.string().optional(),
+  unstarted: z.boolean().optional(),
+  reason: z.nativeEnum(AgentTurnCompletionReason),
+  tokenUsage: TokenUsageSchema.optional(),
   durationMs: z.number().nonnegative().optional(),
+  turnCount: z.number().int().nonnegative().optional(),
+  turnAssistantMessageCount: z.number().int().nonnegative().optional(),
 });
+
+export type ParsedTurnCompleted = z.infer<typeof turnCompletedSchema>;
+
+export function parseTurnCompleted(raw: unknown): ParsedTurnCompleted | undefined {
+  const parsed = turnCompletedSchema.safeParse(raw);
+  return parsed.success ? parsed.data : undefined;
+}
+
+export function completeTurnFromParsed(
+  tracker: StreamStateTracker,
+  completed: ParsedTurnCompleted,
+): Extract<DroidStreamEvent, { type: 'result' }> {
+  const turnCount = completed.turnAssistantMessageCount ?? completed.turnCount;
+  return tracker.completeTurn({
+    reason: completed.reason,
+    ...(completed.tokenUsage === undefined ? {} : { tokenUsage: completed.tokenUsage }),
+    ...(completed.durationMs === undefined ? {} : { durationMs: completed.durationMs }),
+    ...(turnCount === undefined ? {} : { turnCount }),
+  });
+}
+
+export function completeTurnFromNotification(
+  tracker: StreamStateTracker,
+  raw: unknown,
+  expectedTurnId?: string,
+): Extract<DroidStreamEvent, { type: 'result' }> | undefined {
+  const completed = parseTurnCompleted(raw);
+  if (!completed) return undefined;
+  if (
+    expectedTurnId !== undefined &&
+    completed.turnId !== undefined &&
+    completed.turnId !== expectedTurnId
+  )
+    return undefined;
+  return completeTurnFromParsed(tracker, completed);
+}
+
+// Returns the request IDs named by a queued_messages_discarded frame, or
+// undefined when an older daemon sent an unscoped drain. An empty
+// drainedRequestIds list marks the legacy duplicate of
+// queued_message_handed_back and returns [].
+export function discardedRequestIds(raw: Record<string, unknown>): string[] | undefined {
+  if (Array.isArray(raw.drainedRequestIds)) {
+    return raw.drainedRequestIds.filter((id): id is string => typeof id === 'string');
+  }
+  if (Array.isArray(raw.messages)) {
+    const ids: string[] = [];
+    for (const item of raw.messages as unknown[]) {
+      if (item && typeof item === 'object' && 'requestId' in item) {
+        const requestId = (item as { requestId?: unknown }).requestId;
+        if (typeof requestId === 'string') ids.push(requestId);
+      }
+    }
+    if (ids.length > 0) return ids;
+  }
+  if (typeof raw.requestId === 'string') return [raw.requestId];
+  return undefined;
+}
 
 // Notices of Droid working on its loop. A busy working state counts too; an
 // error does not, since a loop can fail before it takes up a steer.
@@ -47,18 +93,23 @@ const LOOP_OUTPUT: ReadonlySet<unknown> = new Set([
   'tool_progress_update',
 ]);
 
+interface PendingSteerDelivery {
+  resolve: (delivered: SteerOutcome) => void;
+  received: boolean;
+  withdrawalRequested?: boolean;
+  cancellation?: Promise<boolean>;
+  outcome?: SteerOutcome;
+}
+
 // One app turn may span several Droid loops. Only its final result settles it.
 export class DroidTurn {
-  private readonly deliveries = new Map<
-    string,
-    { resolve: (delivered: SteerOutcome) => void; received: boolean }
-  >();
+  private readonly deliveries = new Map<string, PendingSteerDelivery>();
   private readonly tracker: StreamStateTracker;
   private readonly tail: unknown[] = [];
   private wake: (() => void) | undefined;
   private mainEnded = false;
   private busy = false;
-  // 0.10 completes every real turn explicitly and does not emit idle between
+  // Droid completes every real turn explicitly and does not emit idle between
   // loops. An idle that arrives without that completion is therefore only the
   // fallback end of a stream Droid left open; the numbered idle lets the SDK
   // event stream reach the same boundary before the tail takes over.
@@ -80,7 +131,7 @@ export class DroidTurn {
   }
 
   steer(
-    client: Pick<DroidClient, 'addUserMessage'>,
+    sendSteer: (params: { text: string; messageId: string }) => Promise<unknown>,
     text: string,
     steerId: string,
   ): Promise<SteerOutcome> {
@@ -91,10 +142,35 @@ export class DroidTurn {
     const delivered = new Promise<SteerOutcome>((resolve) =>
       this.deliveries.set(messageId, { resolve, received: false }),
     );
-    void client.addUserMessage({ text, messageId }).catch(() => {
+    void sendSteer({ text, messageId }).catch(() => {
       this.settle(messageId, false);
     });
     return delivered;
+  }
+
+  async withdrawSteer(
+    steerId: string,
+    deleteQueued: (messageId: string) => Promise<boolean>,
+  ): Promise<boolean> {
+    const messageId = `${STEER_MESSAGE_PREFIX}${steerId}`;
+    const delivery = this.deliveries.get(messageId);
+    if (!delivery || delivery.received || this.stopped) return false;
+    delivery.withdrawalRequested = true;
+    // Concurrent retries share the same daemon delete request.
+    delivery.cancellation ??= deleteQueued(messageId).catch(() => false);
+    const removed = await delivery.cancellation;
+    delete delivery.cancellation;
+    // A failed withdrawal must not claim a later deletion or discard.
+    if (!removed) delete delivery.withdrawalRequested;
+    // Only an explicit delete confirmation settles as 'withdrawn'. If Stop
+    // already cleared the local delivery while the delete was in flight, the
+    // daemon's removed: true confirmation still proves the prompt was deleted
+    // before delivery so the composer can restore the draft.
+    if (removed && !this.isReceived(delivery)) {
+      this.settle(messageId, 'withdrawn');
+      return true;
+    }
+    return delivery.outcome === 'withdrawn';
   }
 
   interrupt(sendInterrupt: () => Promise<void>): Promise<void> {
@@ -114,11 +190,14 @@ export class DroidTurn {
     if (this.stopped) return;
     const raw = extractNotification(notification);
     if (!raw || typeof raw !== 'object' || !('type' in raw)) return;
-    if (raw.type === 'queued_messages_discarded') {
-      this.dropSteers();
-      return;
-    }
+    if (this.observeSteerRemoval(raw)) return;
     if (raw.type === 'agent_turn_completed') {
+      // An unstarted completion only settles a rejected/aborted queued
+      // submission and must never end an unrelated foreground turn.
+      if ('unstarted' in raw && raw.unstarted === true) {
+        if ('turnId' in raw && typeof raw.turnId === 'string') this.settle(raw.turnId, false);
+        return;
+      }
       this.mainEnded = true;
       this.busy = false;
       if (this.outputSinceDelivery) this.loopOwed = false;
@@ -189,6 +268,10 @@ export class DroidTurn {
 
   observeMainEvent(event: DroidStreamEvent): void {
     if (event.type === 'user') this.settle(event.message.id, true);
+    if (event.type === 'result' && this.deliveries.size === 0 && !this.loopOwed) {
+      this.mainEnded = true;
+      this.busy = false;
+    }
     if (event.type === 'tool_call') {
       this.tracker.processMessage({
         type: 'tool_use',
@@ -230,15 +313,9 @@ export class DroidTurn {
   }
 
   private *trackTailNotification(raw: unknown): Generator<DroidStreamEvent> {
-    const completed = turnCompletedSchema.safeParse(raw);
-    if (completed.success) {
-      this.result = this.tracker.completeTurn({
-        reason: completed.data.reason,
-        tokenUsage: completed.data.tokenUsage,
-        ...(completed.data.durationMs === undefined
-          ? {}
-          : { durationMs: completed.data.durationMs }),
-      });
+    const completed = completeTurnFromNotification(this.tracker, raw);
+    if (completed) {
+      this.result = completed;
       return;
     }
     const converted = convertNotificationToStreamMessage(raw);
@@ -266,7 +343,7 @@ export class DroidTurn {
     if (this.result && mainResult?.type === 'result')
       return {
         ...this.result,
-        turnCount: mainResult.turnCount + this.result.turnCount,
+        turnCount: (mainResult.turnCount ?? 0) + (this.result.turnCount ?? 0),
       };
     return this.result ?? mainResult;
   }
@@ -280,6 +357,33 @@ export class DroidTurn {
     this.dropSteers();
   }
 
+  private observeSteerRemoval(raw: Record<string, unknown>): boolean {
+    if (raw.type === 'queued_messages_discarded') {
+      const ids = discardedRequestIds(raw);
+      if (ids) {
+        for (const id of ids) this.settle(id, false);
+      } else {
+        this.dropSteers();
+      }
+      return true;
+    }
+    if (raw.type === 'queued_message_handed_back' && typeof raw.requestId === 'string') {
+      this.settle(raw.requestId, false);
+      return true;
+    }
+    if (raw.type === 'user_message_settled' && typeof raw.requestId === 'string') {
+      if (raw.cause === 'deleted') {
+        const delivery = this.deliveries.get(raw.requestId);
+        if (delivery)
+          this.settle(raw.requestId, delivery.withdrawalRequested ? 'withdrawn' : false);
+      } else if (typeof raw.cause === 'string' && raw.cause !== 'taken_in') {
+        this.settle(raw.requestId, false);
+      }
+      return true;
+    }
+    return false;
+  }
+
   // Wakes the tail even with no waiter left to settle: an owed loop may have
   // been all it was waiting for.
   private dropSteers(): void {
@@ -289,11 +393,19 @@ export class DroidTurn {
     this.wake?.();
   }
 
-  private settle(messageId: string, delivered: boolean): void {
+  private isReceived(delivery: { readonly received: boolean }): boolean {
+    return delivery.received;
+  }
+
+  private settle(messageId: string, outcome: SteerOutcome): void {
     const delivery = this.deliveries.get(messageId);
+    if (!delivery) return;
     // A rejection or interrupt cannot undo an echo still waiting behind output.
-    if (!delivered && delivery?.received && !this.stopped) return;
-    delivery?.resolve(!delivered && delivery.received ? 'unconfirmed' : delivered);
+    if (outcome !== true && delivery.received && !this.stopped) return;
+    const finalOutcome: SteerOutcome =
+      outcome !== true && delivery.received ? 'unconfirmed' : outcome;
+    delivery.outcome = finalOutcome;
+    delivery.resolve(finalOutcome);
     this.deliveries.delete(messageId);
     this.wake?.();
   }

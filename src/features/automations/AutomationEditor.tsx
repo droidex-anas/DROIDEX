@@ -1,6 +1,7 @@
 import { X, ChatText } from '@droidex/icons';
 import { useMemo } from 'react';
 import { FileChip } from '../../components/composer/FileChip';
+import { MarkdownEditor } from '../../components/markdown/MarkdownEditor';
 import { Button } from '../../components/ui/Button';
 import type { WorkspaceScope } from '../../lib/workspaces';
 import type { ModelInfo, AutomationSchedule } from '@droidex/protocol';
@@ -36,9 +37,6 @@ interface AutomationEditorProps {
   onSave: () => void;
   onClose: () => void;
 }
-
-const CONTROL =
-  'w-full resize-none rounded-lg bg-field px-3 py-2.5 text-body-lg text-primary outline-none transition-colors placeholder:text-muted';
 
 export function AutomationEditor({
   editor,
@@ -132,19 +130,22 @@ export function AutomationEditor({
             className="mb-4 w-full bg-transparent text-title text-primary outline-none placeholder:text-muted"
             autoFocus
           />
-          <textarea
-            aria-label="Automation prompt"
+          <MarkdownEditor
+            label="Automation prompt"
             value={draft.prompt}
-            onChange={(event) => {
-              update('prompt', event.target.value);
+            onChange={(next) => {
+              update('prompt', next);
             }}
             placeholder={
               isDelivery
                 ? 'What should DROIDEX do next?'
                 : 'Describe the task DROIDEX should complete each time'
             }
-            rows={6}
-            className={CONTROL}
+            variant="field"
+            toolbar="compact"
+            minHeightPx={152}
+            maxHeightPx={320}
+            disabled={saving}
           />
           {draft.files.length > 0 && (
             <div className="mt-2 flex flex-wrap gap-1.5" aria-label="Scheduled attachments">

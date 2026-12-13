@@ -20,6 +20,7 @@ export async function assertValidBridgeCommand(command: unknown): Promise<void> 
   assertValidUsageRefresh(command);
   assertValidChildHistoryWatch(command);
   assertValidWorktreeCleanup(command);
+  assertValidProcessStop(command);
 }
 
 // Optional on a send; queue actions name the steer they are for.
@@ -128,4 +129,12 @@ function assertValidWorktreeCleanup(command: object): void {
     command.budgetMs <= 0
   )
     throw new Error('Worktree cleanup needs checkout, repository, and a positive time budget.');
+}
+
+function assertValidProcessStop(command: object): void {
+  if (!('type' in command) || command.type !== 'session.processes.stop') return;
+  if (!('managedId' in command) || command.managedId === undefined) return;
+  if (typeof command.managedId !== 'string' || !command.managedId) {
+    throw new Error('Invalid managed process id.');
+  }
 }

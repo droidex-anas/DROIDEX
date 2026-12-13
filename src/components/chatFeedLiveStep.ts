@@ -3,8 +3,11 @@ import { browserToolOf } from '../lib/browserTools';
 import {
   describeToolCall,
   isImageGenerationTool,
+  isScriptTool,
   isTodoTool,
+  isWaitForScriptTool,
   isWebSearchTool,
+  toolArgString,
   toolMeta,
   type ToolCat,
 } from '../lib/tools';
@@ -33,6 +36,7 @@ function lastCall(item: FeedItem): TranscriptEvent | undefined {
     );
     return item.events.findLast((e) => e.kind === 'tool_call' && !answered.has(e.toolUseId));
   }
+  if (item.type === 'generated_image') return item.result ? undefined : item.event;
   if (item.type === 'diffs') return item.changes.at(-1)?.event;
   return item.type === 'diff' ? item.event : undefined;
 }
@@ -47,6 +51,13 @@ export function liveStep(item: FeedItem): string | undefined {
   if (isTodoTool(name)) return 'Updating the plan';
   if (isWebSearchTool(name)) return 'Searching the web';
   if (isImageGenerationTool(name)) return 'Making an image';
+  if (isScriptTool(name)) return 'Running a script';
+  if (isWaitForScriptTool(name)) {
+    const action = toolArgString(event.toolArgs, 'action');
+    if (action === 'kill') return 'Stopping a script';
+    if (action === 'status') return 'Checking a script';
+    return 'Waiting for a script';
+  }
   if (browserToolOf(name)) return 'Using the browser';
   const { cat } = toolMeta(name, event.toolArgs);
   // A connector's "create comment" writes no file: without a path, it is a tool.

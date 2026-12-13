@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import { Check } from '@droidex/icons';
 import type { TranscriptEvent } from '@droidex/protocol';
 import {
   toolMeta,
@@ -8,10 +7,10 @@ import {
   formatDuration,
   parseTodos,
   isListingTool,
+  isScriptTool,
   isWebSearchTool,
   isWebFetchTool,
   shellCommandOf,
-  type TodoStatus,
 } from '../../lib/tools';
 import type { OpenReviewFileHandler } from '../../lib/reviewFocus';
 import { classifyEvent } from '../../lib/transcript';
@@ -84,11 +83,13 @@ interface ActivityCounts {
   file: number;
   search: number;
   command: number;
+  script: number;
   page: number;
   task: number;
   step: number;
   plan: number;
   onlyExec: boolean;
+  onlyScript: boolean;
   onlyWeb: boolean;
   onlyPlan: boolean;
   sawCall: boolean;
@@ -100,11 +101,13 @@ function emptyCounts(): ActivityCounts {
     file: 0,
     search: 0,
     command: 0,
+    script: 0,
     page: 0,
     task: 0,
     step: 0,
     plan: 0,
     onlyExec: true,
+    onlyScript: true,
     onlyWeb: true,
     onlyPlan: true,
     sawCall: false,
@@ -118,10 +121,18 @@ function countToolCall(counts: ActivityCounts, e: TranscriptEvent): void {
   if (classifyEvent(e) === 'plan_update') {
     counts.plan++;
     counts.onlyExec = false;
+    counts.onlyScript = false;
     counts.onlyWeb = false;
     return;
   }
   counts.onlyPlan = false;
+  if (isScriptTool(e.toolName)) {
+    counts.script++;
+    counts.onlyExec = false;
+    counts.onlyWeb = false;
+    return;
+  }
+  counts.onlyScript = false;
   const { cat, detail } = toolMeta(e.toolName, e.toolArgs);
   if (cat !== 'exec') counts.onlyExec = false;
   if (cat !== 'web') counts.onlyWeb = false;
@@ -147,21 +158,23 @@ function formatCounts(counts: ActivityCounts, live: boolean): string {
   else add(counts.file, 'file', 'files');
   add(counts.search, 'search', 'searches');
   add(counts.command, 'command', 'commands');
+  add(counts.script, 'script', 'scripts');
   add(counts.page, 'page', 'pages');
   add(counts.task, 'task', 'tasks');
   add(counts.step, 'step', 'steps');
   add(counts.plan, 'plan update', 'plan updates');
-  const verb = counts.onlyExec
-    ? live
-      ? 'Running'
-      : 'Ran'
-    : counts.onlyWeb
+  const verb =
+    counts.onlyExec || counts.onlyScript
       ? live
-        ? 'Fetching'
-        : 'Fetched'
-      : live
-        ? 'Exploring'
-        : 'Explored';
+        ? 'Running'
+        : 'Ran'
+      : counts.onlyWeb
+        ? live
+          ? 'Fetching'
+          : 'Fetched'
+        : live
+          ? 'Exploring'
+          : 'Explored';
   return `${verb} ${parts.join(', ')}`;
 }
 
@@ -231,45 +244,20 @@ export function ErrorLine({ text, attempts }: { text: string; attempts?: number 
   );
 }
 
-// Same ring language as the composer's plan strip: filled when done, a ring
-// otherwise, with the running step's ring in the text colour.
-function TodoMark({ status }: { status: TodoStatus }) {
-  if (status === 'completed') {
-    return (
-      <span className="mt-0.5 flex size-icon-sm shrink-0 items-center justify-center rounded-full bg-muted">
-        <Check className="size-2.5 text-bg" strokeWidth={3} />
-      </span>
-    );
-  }
-  return (
-    <svg
-      viewBox="0 0 14 14"
-      aria-hidden="true"
-      className={`mt-0.5 size-icon-sm shrink-0 ${
-        status === 'in_progress' ? 'text-primary' : 'text-muted/40'
-      }`}
-    >
-      <circle cx="7" cy="7" r="6.25" fill="none" stroke="currentColor" strokeWidth="1.5" />
-    </svg>
-  );
-}
-
+// The steps card at the transcript's tail shows the plan itself, so a plan
+// update in the transcript is one quiet line saying how far it got.
 function TodoChecklist({ event }: { event: TranscriptEvent }) {
   const todos = parseTodos(event.toolArgs);
-  if (todos.length === 0) return <div className="text-body text-secondary">Updated plan</div>;
+  const done = todos.filter((todo) => todo.status === 'completed').length;
   return (
-    <div className="space-y-1">
-      {todos.map((t, i) => (
-        <div
-          key={i}
-          className={`flex items-start gap-2 text-body break-words ${
-            t.status === 'completed' ? 'text-muted line-through' : 'text-secondary'
-          }`}
-        >
-          <TodoMark status={t.status} />
-          <span>{t.text}</span>
-        </div>
-      ))}
+    <div className="text-body text-secondary">
+      Updated plan
+      {todos.length > 0 ? (
+        <span className="text-muted">
+          {' '}
+          · {done} of {todos.length} done
+        </span>
+      ) : null}
     </div>
   );
 }

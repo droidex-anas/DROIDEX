@@ -35,18 +35,25 @@ test('pace projects the average rate since the window opened to its reset', () =
   assert.equal(usagePace({ ...fiveHour(100, 2), resetsAt: NOW - 1 }, NOW), undefined);
 });
 
-test('the warning names the window that runs out first, however little of it is used', () => {
+test('the warning waits for a window to pass 90%, then names the one that runs out first', () => {
   const weekly: UsageMeter = {
     id: 'seven_day',
     window: 'weekly',
-    usedPercent: 90,
+    usedPercent: 95,
     durationMs: 168 * HOUR,
     resetsAt: NOW + 84 * HOUR,
     updatedAt: NOW,
   };
-  // The weekly runs out in about 9h; the 5-hour one in 80 minutes.
-  assert.equal(paceWarning([weekly, fiveHour(60, 2)], NOW)?.meter.id, 'five_hour');
-  // 45% in the first hour runs out in about 73 minutes, four hours before the reset.
-  const early = paceWarning([fiveHour(45, 1)], NOW);
-  assert.equal(early?.pace.kind === 'runs_out' && Math.round(early.pace.inMs / 60_000), 73);
+  // The weekly runs out in about 4h; the 5-hour one in about 10 minutes.
+  const warning = paceWarning([weekly, fiveHour(92, 2)], NOW);
+  assert.equal(warning?.meter.id, 'five_hour');
+  assert.equal(warning?.pace?.kind === 'runs_out' && Math.round(warning.pace.inMs / 60_000), 10);
+  // A fast pace alone says nothing: 60% in 2h runs out early, and stays quiet.
+  assert.equal(paceWarning([fiveHour(60, 2)], NOW), undefined);
+  // Past 90% the line shows even where the pace is unknown or lasts to the reset.
+  const unknown = paceWarning([{ ...fiveHour(95, 2), resetsAt: undefined }], NOW);
+  assert.equal(unknown?.meter.id, 'five_hour');
+  assert.equal(unknown?.pace, undefined);
+  assert.equal(paceWarning([fiveHour(95, 4.9)], NOW)?.pace?.kind, 'lasts');
+  assert.equal(paceWarning([{ ...fiveHour(100, 2), resetsAt: NOW - 1 }], NOW), undefined);
 });

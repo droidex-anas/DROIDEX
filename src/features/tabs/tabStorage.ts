@@ -126,6 +126,7 @@ function viewKey(page: TabPage): string | null {
   switch (page.kind) {
     case 'pull-requests':
     case 'automations':
+    case 'library':
       return page.kind;
     case 'project':
       return `project:${page.projectId}`;
@@ -143,6 +144,7 @@ function sanitizePage(value: unknown): TabPage | null {
     }
     case 'pull-requests':
     case 'automations':
+    case 'library':
       return { kind: value.kind };
     case 'project':
       return typeof value.projectId === 'string' && value.projectId

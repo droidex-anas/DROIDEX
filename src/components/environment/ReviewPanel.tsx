@@ -245,10 +245,11 @@ export function ReviewPanel({ cwd, onClose }: { cwd: string; onClose?: () => voi
           setDetachedFocus(null);
           toast.error(result.error);
         } else {
+          // The file found may sit elsewhere than the path asked for.
           setDetachedFocus({
             kind: 'preview',
-            path,
-            root: detachedFocus.root ?? result.root,
+            path: result.preview.path.relative,
+            root: result.root,
             content: result.preview,
           });
         }

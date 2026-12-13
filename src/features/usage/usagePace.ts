@@ -29,23 +29,30 @@ export function usagePace(meter: UsageMeter, now: number): UsagePace | undefined
   return inMs < resetsAt - now ? { kind: 'runs_out', inMs } : { kind: 'lasts' };
 }
 
+// The composer stays quiet about a window until this much of it is used.
+const WARN_ABOVE_PERCENT = 90;
+
 export interface PaceWarning {
   meter: UsageMeter;
-  pace: Exclude<UsagePace, { kind: 'lasts' }>;
+  // Unknown without a reset time and a length.
+  pace: UsagePace | undefined;
 }
 
-// The window that runs out soonest at its pace, for the warning above the
-// composer. A spent window has run out already.
+// The nearly spent window that runs out soonest at its pace, for the line above
+// the composer. A spent window has run out already.
 export function paceWarning(meters: readonly UsageMeter[], now: number): PaceWarning | undefined {
   let soonest: PaceWarning | undefined;
   for (const meter of meters) {
+    if (meter.usedPercent <= WARN_ABOVE_PERCENT) continue;
+    // A window past its reset has emptied; its figure waits for the next read.
+    if (meter.resetsAt !== undefined && meter.resetsAt <= now) continue;
     const pace = usagePace(meter, now);
-    if (!pace || pace.kind === 'lasts') continue;
     if (!soonest || runsOutIn(pace) < runsOutIn(soonest.pace)) soonest = { meter, pace };
   }
   return soonest;
 }
 
-function runsOutIn(pace: PaceWarning['pace']): number {
-  return pace.kind === 'reached' ? 0 : pace.inMs;
+function runsOutIn(pace: UsagePace | undefined): number {
+  if (pace?.kind === 'reached') return 0;
+  return pace?.kind === 'runs_out' ? pace.inMs : Infinity;
 }

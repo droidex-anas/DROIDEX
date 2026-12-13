@@ -62,6 +62,7 @@ import { checkForAppUpdateAutomatically, startAutomaticAppUpdateChecks } from '.
 import { toast } from './lib/toast';
 import { PaneResizeHandle } from './components/utility/PaneResizeHandle';
 import { ResizableSidebar } from './components/ResizableSidebar';
+import { MainPanel } from './components/MainPanel';
 import { UtilityPane } from './components/utility/UtilityPane';
 import { terminalInstances, releaseTerminalInstancesExcept } from './lib/terminalInstanceRegistry';
 import {
@@ -108,6 +109,7 @@ import {
 import {
   LazyAutomationsRoute,
   LazyProjectRoute,
+  LazyLibraryRoute,
   LazyBrowserFocusWorkspace,
   LazyCanvasChatBootstrap,
   LazyCanvasHeader,
@@ -263,6 +265,8 @@ export default function App() {
       dispatch({ type: 'CLOSE_PULL_REQUESTS' });
     } else if (state.mainView === 'project') {
       dispatch({ type: 'SET_ACTIVE_SESSION', id: state.activeSession?.appSessionId ?? null });
+    } else if (state.mainView === 'library') {
+      dispatch({ type: 'CLOSE_LIBRARY' });
     }
   }, [dispatch, embedded, state.mainView, state.activeSession?.appSessionId]);
   const onboard = useOnboarding();
@@ -349,7 +353,8 @@ export default function App() {
     !embedded &&
     (state.mainView === 'pull-requests' ||
       state.mainView === 'automations' ||
-      state.mainView === 'project');
+      state.mainView === 'project' ||
+      state.mainView === 'library');
   const showUtilityPane =
     !embedded && !!activeSession && utilityPanel.open && !showWizard && !fullContentRoute;
   // An expanded browser or agent covers the full content row; the utility pane
@@ -825,7 +830,7 @@ export default function App() {
             window controls and the floating sidebar toggle into that row; the
             chat header reads the collapsed state and leaves them room. With a
             second tab open, the tab strip stacks above and takes that role. */}
-          <main className="relative flex-1 min-w-0 flex flex-col min-h-0 overflow-hidden bg-bg">
+          <MainPanel besideSidebar={!state.sidebarCollapsed}>
             {state.tabStripShown && (
               <HeaderTabs leadPx={mainRowLeadPx(state) ?? 16} controls={sessionControls} />
             )}
@@ -864,6 +869,10 @@ export default function App() {
                       key={state.activeProjectId}
                       projectId={state.activeProjectId}
                     />
+                  </Suspense>
+                ) : !embedded && state.mainView === 'library' ? (
+                  <Suspense fallback={<PanelSkeleton title="library" />}>
+                    <LazyLibraryRoute workspaceScopes={workspaceScopes} />
                   </Suspense>
                 ) : isMissionControlView ? (
                   <motion.div
@@ -1188,7 +1197,7 @@ export default function App() {
               </AnimatePresence>
               {state.productMode === 'design' && !embedded && <DesignDropTarget />}
             </div>
-          </main>
+          </MainPanel>
 
           {/* Floating overlay — does not take flex space, so `main` keeps full
             width and its scrollbar stays at the window's right edge. */}
