@@ -109,6 +109,7 @@ import {
 } from './components/skeletons/WorkspaceSkeletons';
 import {
   LazyAutomationsRoute,
+  LazyLibraryRoute,
   LazyProjectsRoute,
   LazyBrowserFocusWorkspace,
   LazyCanvasChatBootstrap,
@@ -266,6 +267,8 @@ export default function App() {
       dispatch({ type: 'CLOSE_AUTOMATIONS' });
     } else if (state.mainView === 'pull-requests') {
       dispatch({ type: 'CLOSE_PULL_REQUESTS' });
+    } else if (state.mainView === 'library') {
+      dispatch({ type: 'CLOSE_LIBRARY' });
     }
   }, [dispatch, embedded, state.mainView]);
   const onboard = useOnboarding();
@@ -354,7 +357,8 @@ export default function App() {
     !embedded &&
     (state.mainView === 'pull-requests' ||
       state.mainView === 'automations' ||
-      state.mainView === 'projects');
+      state.mainView === 'projects' ||
+      state.mainView === 'library');
   const showUtilityPane =
     !embedded && !!activeSession && utilityPanel.open && !showWizard && !fullContentRoute;
   // An expanded browser or agent covers the full content row; the utility pane
@@ -869,6 +873,10 @@ export default function App() {
                       workspaceScopes={workspaceScopes}
                       workspaceScopesReady={workspaceScopesReady}
                     />
+                  </Suspense>
+                ) : !embedded && state.mainView === 'library' ? (
+                  <Suspense fallback={<PanelSkeleton title="library" />}>
+                    <LazyLibraryRoute workspaceScopes={workspaceScopes} />
                   </Suspense>
                 ) : isMissionControlView ? (
                   <motion.div

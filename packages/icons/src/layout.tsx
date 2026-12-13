@@ -385,6 +385,16 @@ export const Palette = createIcon(
   </>,
 );
 
+export const PaletteFilled = createIcon(
+  'palette-filled',
+  <path
+    fill="currentColor"
+    stroke="none"
+    fillRule="evenodd"
+    d="M12 2.5c-5.4 0-9.5 4.1-9.5 9.5s4.2 9.5 9.5 9.5c1.9 0 3-1.2 3-2.6 0-1.2-1.2-1.8-1.2-2.7 0-.6.5-1 1.2-1h1.6c3 0 5-2 5-4.8 0-4.5-4.4-7.9-9.6-7.9ZM5.2 12a1.6 1.6 0 1 0 3.2 0 1.6 1.6 0 1 0-3.2 0ZM8 7.6a1.6 1.6 0 1 0 3.2 0 1.6 1.6 0 1 0-3.2 0Zm5.3-.2a1.6 1.6 0 1 0 3.2 0 1.6 1.6 0 1 0-3.2 0Z"
+  />,
+);
+
 export const MoveHorizontal = createIcon(
   'move-horizontal',
   <path d="M3.5 12h17M7 8.5 3.5 12 7 15.5m10-7 3.5 3.5-3.5 3.5" />,

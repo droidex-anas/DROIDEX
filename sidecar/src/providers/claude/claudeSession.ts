@@ -58,6 +58,8 @@ export interface ClaudeSessionInput {
   sessionPurpose?: SessionPurpose;
   leadsProject?: boolean;
   appDesignSystem?: DesignSystemRef;
+  systemPromptAppend?: string;
+  extraEnv?: Record<string, string>;
   modelId?: string;
   reasoningEffort?: ReasoningEffort;
   fastMode?: boolean;

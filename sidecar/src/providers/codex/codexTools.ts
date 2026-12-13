@@ -8,6 +8,7 @@ import { SESSIONS_MCP_SERVER_NAME, sessionsToolDisplay } from '../../sessionsMcp
 import { objectValue } from '../../values.js';
 import { canvasToolFailure } from '../../canvas/canvasMcpValidation.js';
 import { CANVAS_MCP_SERVER_NAME } from '../../canvas/canvasMcpNames.js';
+import { LIBRARY_MCP_SERVER_NAME, libraryToolDisplay } from '../../library/libraryMcpPolicy.js';
 import type { OpenPrompts } from './codexApprovals.js';
 
 interface CodexTool {
@@ -89,13 +90,15 @@ export class CodexToolBridge {
             ? "DROIDEX app tools: start chats and threads, record the project brief, and list, read, message, stop or settle the chats in the user's sidebar, including what needs the user."
             : server.name === CANVAS_MCP_SERVER_NAME
               ? 'DROIDEX Canvas: make exploration, comparison, and visualization interactive. Read the attached canvas and frame source, create, write, edit, view, arrange and remove frames, annotate the board, export and import images, read, save or apply design systems, and check the app’s code against its design system.'
-              : 'DROIDEX automations: schedule a prompt or a recurring task, and list, change, pause, run now or remove scheduled ones.',
+              : server.name === LIBRARY_MCP_SERVER_NAME
+                ? 'DROIDEX Library: search and read shared memory across harnesses, record verified facts, propose standing rules, and save, search, or read versioned artifacts.'
+                : 'DROIDEX automations: schedule a prompt or a recurring task, and list, change, pause, run now or remove scheduled ones.',
         tools,
       };
     });
     this.instructions = this.declarations.length
       ? [
-          "This chat runs inside DROIDEX, the user's desktop app for coding agents, and DROIDEX has given it these tools. They are available now; only their full definitions load when you look them up. Use them whenever the user asks about DROIDEX, its chats, threads, projects, sidebar or automations:",
+          "This chat runs inside DROIDEX, the user's desktop app for coding agents, and DROIDEX has given it these tools. They are available now; only their full definitions load when you look them up. Use them whenever the user asks about DROIDEX, its Library (memory & artifacts), chats, threads, projects, sidebar or automations:",
           ...this.declarations.map(({ name, description }) => `- ${name}: ${description}`),
         ].join('\n')
       : undefined;
@@ -111,7 +114,9 @@ export class CodexToolBridge {
       return reply('This DROIDEX turn is no longer active.', false);
     const { serverName, tool, input } = found;
     const signature = mcpGrantSignature(serverName, tool.name, input);
-    const display = sessionsToolDisplay(serverName, tool.name, input);
+    const display =
+      sessionsToolDisplay(serverName, tool.name, input) ??
+      libraryToolDisplay(serverName, tool.name);
     const outcome = await this.session.prompts.ask(() =>
       this.session.interactions.requestApproval({
         request: {

@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   describeToolCall,
+  isImageGenerationTool,
   isWebSearchTool,
   isWebFetchTool,
   toolArgString,
@@ -224,4 +225,13 @@ test('describeToolCall formats Droid code-mode Script and WaitForScript calls cl
   const mcpScript = describeToolCall('mcp__figma__script', { name: 'run' });
   assert.equal(mcpScript.verb, 'Script');
   assert.equal(mcpScript.source, 'figma');
+});
+
+test('isImageGenerationTool matches Codex and Droid image generation calls only', () => {
+  assert.equal(isImageGenerationTool('image_generation'), true);
+  assert.equal(isImageGenerationTool('GenerateImage'), true);
+  assert.equal(isImageGenerationTool('droidex-canvas___canvas_image'), false);
+  assert.equal(isImageGenerationTool('describe_image'), false);
+  assert.equal(isImageGenerationTool('Read'), false);
+  assert.equal(isImageGenerationTool(undefined), false);
 });

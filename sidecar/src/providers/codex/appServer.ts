@@ -58,15 +58,16 @@ export class AppServerClient {
   // The user's environment is inherited whole apart from the app's own private
   // variables: Codex reads its home, login and config from it, and a relocated
   // home would report the user as signed out.
-  constructor(executable: string, cwd: string) {
+  constructor(executable: string, cwd: string, extraEnv?: Record<string, string>) {
     const invocation = wrapCodexInvocation(executable, [...outsideSecretsOff(), 'app-server']);
+    const env = extraEnv ? { ...invocation.env, ...extraEnv } : invocation.env;
     const launch = backgroundInvocation(invocation.execPath, invocation.execArgs, {
       cwd,
-      env: invocation.env,
+      env,
     });
     this.child = spawn(launch.command, launch.args, {
       cwd,
-      env: invocation.env,
+      env,
       stdio: ['pipe', 'pipe', 'pipe'],
     });
     applyBackgroundPriority(this.child);

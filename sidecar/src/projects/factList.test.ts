@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { FactList } from './factList.js';
+import { FactList, factStatement } from './factList.js';
 
 test('a fact list keeps one line per fact, refuses a repeat and stops at its limit', (t) => {
   const folder = mkdtempSync(join(tmpdir(), 'droidex-facts-'));
@@ -20,7 +20,12 @@ test('a fact list keeps one line per fact, refuses a repeat and stops at its lim
   assert.throws(() => list.add('x'.repeat(60), 'Build'), /full \(120 characters\)/);
   assert.deepEqual(list.read(), [first, second]);
 
-  list.remove(first.id);
+  const removed = list.remove(first.id);
+  assert.deepEqual(removed, first);
+  assert.equal(
+    factStatement('Run unit tests (fast) (Lead (v2), 2026-04-16)'),
+    'Run unit tests (fast)',
+  );
   assert.throws(() => {
     list.remove(first.id);
   }, /No entry has the id/);

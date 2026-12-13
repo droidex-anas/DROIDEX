@@ -202,6 +202,8 @@ export interface SessionSummary {
   // session's own tags record. Droid keeps every DROIDEX profile's sessions in
   // one place, so history lists a thread only in the profile that started it.
   projectThread?: true;
+  // Structured provenance when another chat or project thread started this session.
+  startedBy?: { appSessionId?: string; title: string; kind: 'thread' | 'chat' };
   sessionPurpose: SessionPurpose;
   interactionMode: SessionInteractionMode;
   role: 'primary' | 'user';

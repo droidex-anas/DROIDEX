@@ -193,6 +193,28 @@ export interface SessionLifecycleDependencies {
   leadsProject?: (ref: { appSessionId?: string; clientRef?: string }) => boolean;
   // A thread is known by its launch; once created, its session says so itself.
   startsProjectThread?: (clientRef: string | undefined) => boolean;
+  prepareSessionLaunch?: (input: {
+    appSessionId?: string;
+    clientRef?: string;
+    provider: ProviderKind;
+    cwd?: string;
+  }) => {
+    bindSession?: (appSessionId: string) => void;
+    systemPromptAppend?: string;
+    extraEnv?: Record<string, string>;
+    disableNativeMemory?: boolean;
+    startedBy?: SessionSummary['startedBy'];
+  };
+  restoreSessionLaunch?: (input: {
+    appSessionId: string;
+    provider: ProviderKind;
+    cwd?: string;
+  }) => {
+    systemPromptAppend?: string;
+    extraEnv?: Record<string, string>;
+    disableNativeMemory?: boolean;
+    startedBy?: SessionSummary['startedBy'];
+  };
   registry: SessionRegistry<LiveSession>;
   ensureConnected: () => void;
   whenSessionHistoryReady: () => Promise<void>;
@@ -467,14 +489,26 @@ export class SessionLifecycle {
       const mcp = await d.startLocalMcpServers(ref, kind, appCwd);
       pendingMcpServers = mcp.servers;
       this.requireOpenAdmission();
+      const launchContext = d.prepareSessionLaunch?.({
+        appSessionId: requestedAppSessionId,
+        clientRef: command.clientRef,
+        provider: kind,
+        cwd: appCwd || runtimeCwd,
+      });
       const providerSession = await provider.create({
         appSessionId: requestedAppSessionId,
         ...(command.droidProfile ? { droidProfile: command.droidProfile } : {}),
         cwd: runtimeCwd,
+        ...(command.title.trim() ? { title: command.title.trim() } : {}),
         sessionPurpose: command.sessionPurpose,
         leadsProject: d.leadsProject?.({ clientRef: command.clientRef }),
         appDesignSystem,
         projectThread: d.startsProjectThread?.(command.clientRef),
+        ...(launchContext?.systemPromptAppend
+          ? { systemPromptAppend: launchContext.systemPromptAppend }
+          : {}),
+        ...(launchContext?.extraEnv ? { extraEnv: launchContext.extraEnv } : {}),
+        ...(launchContext?.disableNativeMemory ? { disableNativeMemory: true } : {}),
         interactionMode,
         autonomy,
         ...primary,
@@ -520,6 +554,7 @@ export class SessionLifecycle {
       this.requireOpenAdmission();
 
       const appSessionId = requestedAppSessionId ?? providerSession.providerSessionId;
+      launchContext?.bindSession?.(appSessionId);
       const maxContextTokens =
         kind === 'droid' ? d.maxContextTokensForModel(primary.modelId) : undefined;
       const created = buildCreatedSessionSummary({
@@ -538,6 +573,7 @@ export class SessionLifecycle {
         now: Date.now(),
       });
       created.providerSessionId = providerSession.providerSessionId;
+      if (launchContext?.startedBy) created.startedBy = launchContext.startedBy;
       const summary = branch ? { ...created, lineage: branch.lineage } : created;
       if (branch) d.recordLineage(appSessionId, branch.lineage);
       ref.id = appSessionId;
@@ -794,11 +830,21 @@ export class SessionLifecycle {
         ? await readDesignSystemManifest(historical.cwd)
         : undefined;
       requireCurrentResume();
+      const restoredContext = d.restoreSessionLaunch?.({
+        appSessionId,
+        provider: kind,
+        cwd: historical?.cwd && historical.cwd.length > 0 ? historical.cwd : runtimeCwd,
+      });
       const providerSession = await provider.resume(providerSessionId, {
         appSessionId,
         sessionPurpose: historical?.sessionPurpose,
         leadsProject: d.leadsProject?.({ appSessionId }),
         appDesignSystem,
+        ...(restoredContext?.systemPromptAppend
+          ? { systemPromptAppend: restoredContext.systemPromptAppend }
+          : {}),
+        ...(restoredContext?.extraEnv ? { extraEnv: restoredContext.extraEnv } : {}),
+        ...(restoredContext?.disableNativeMemory ? { disableNativeMemory: true } : {}),
         ...resumeHandle(historical),
         ...(historical?.droidProfile ? { droidProfile: historical.droidProfile } : {}),
         interactions: d.interactionsFor(ref),
@@ -837,6 +883,9 @@ export class SessionLifecycle {
       const projectedSummary = d.applyPendingSettingsToSummary({
         ...summary,
         ...(usageLimit ? { usageLimit } : {}),
+        ...(restoredContext?.startedBy && !summary.startedBy
+          ? { startedBy: restoredContext.startedBy }
+          : {}),
       });
       const liveSession = createLiveSession(projectedSummary, providerSession, session, mcp);
       if (projectedSummary.contextWindowTokens !== historical?.contextWindowTokens)
