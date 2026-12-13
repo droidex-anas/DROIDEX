@@ -129,17 +129,25 @@ export function ArtifactsSection({
 
   // Query SQLite directly whenever filters or search are active so artifacts beyond
   // the bounded snapshot window remain discoverable.
-  const [remoteResults, setRemoteResults] = useState<ArtifactRecord[] | null>(null);
+  const [remoteState, setRemoteState] = useState<
+    | { status: 'idle' }
+    | { status: 'loading' }
+    | { status: 'ready'; rows: ArtifactRecord[] }
+    | { status: 'error'; message: string }
+  >({ status: 'idle' });
+  const [retryNonce, setRetryNonce] = useState(0);
   const searchSeqRef = useRef(0);
   const needsRemote = hasFilters || showArchived || hasUncappedItems;
+  const remoteResults = remoteState.status === 'ready' ? remoteState.rows : null;
 
   useEffect(() => {
     if (!needsRemote) {
       searchSeqRef.current += 1;
-      setRemoteResults(null);
+      setRemoteState({ status: 'idle' });
       return;
     }
     const seq = ++searchSeqRef.current;
+    setRemoteState((prev) => (prev.status === 'ready' ? prev : { status: 'loading' }));
     const delayMs = query.trim() ? 150 : 0;
     const timer = window.setTimeout(() => {
       const targetKind: ArtifactKind | undefined = changesOnly
@@ -161,10 +169,15 @@ export function ArtifactsSection({
         ...(showArchived ? { includeArchived: true } : {}),
       })
         .then((rows) => {
-          if (searchSeqRef.current === seq) setRemoteResults(rows);
+          if (searchSeqRef.current === seq) setRemoteState({ status: 'ready', rows });
         })
-        .catch(() => {
-          if (searchSeqRef.current === seq) setRemoteResults(null);
+        .catch((cause: unknown) => {
+          if (searchSeqRef.current === seq) {
+            setRemoteState({
+              status: 'error',
+              message: cause instanceof Error ? cause.message : 'Could not load artifacts.',
+            });
+          }
         });
     }, delayMs);
     return () => {
@@ -179,6 +192,7 @@ export function ArtifactsSection({
     needsRemote,
     projectFilter,
     query,
+    retryNonce,
     showArchived,
   ]);
 
@@ -386,7 +400,25 @@ export function ArtifactsSection({
         )}
       </div>
 
-      {!hasFilters && filtered.length === 0 && hasUncappedItems && remoteResults === null ? (
+      {filtered.length === 0 && needsRemote && remoteState.status === 'error' ? (
+        <EmptyState
+          icon={Books}
+          title={changesOnly ? 'Could not load changes' : 'Could not load artifacts'}
+          description={remoteState.message}
+        >
+          <Button
+            variant="secondary"
+            onClick={() => {
+              setRetryNonce((n) => n + 1);
+            }}
+          >
+            Retry
+          </Button>
+        </EmptyState>
+      ) : !hasFilters &&
+        filtered.length === 0 &&
+        hasUncappedItems &&
+        remoteState.status !== 'ready' ? (
         <div role="status" aria-label="Loading artifacts" className="space-y-3">
           {[0, 1, 2].map((idx) => (
             <div key={idx} className="h-12 animate-pulse rounded-lg bg-surface" />

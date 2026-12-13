@@ -84,7 +84,12 @@ export class ProjectFiles {
 
   /** What this project's agents worked out and left for each other. */
   notes(project: Project): FactList {
-    return new FactList(join(this.folderPath(project.id), 'NOTES.md'), 'Team notes', NOTES_CHARS);
+    return this.notesForProjectId(project.id);
+  }
+
+  /** Team notes file addressed directly by project id. */
+  notesForProjectId(projectId: string): FactList {
+    return new FactList(join(this.folderPath(projectId), 'NOTES.md'), 'Team notes', NOTES_CHARS);
   }
 
   /** What leads have kept about a workspace across projects; none without a folder. */

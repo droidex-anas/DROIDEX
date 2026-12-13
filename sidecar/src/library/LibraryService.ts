@@ -16,6 +16,7 @@ import type {
   MemoryHeaderPreview,
   ProviderKind,
 } from '@droidex/protocol';
+import { ProjectFiles } from '../projects/projectFiles.js';
 import { buildFtsQuery, LibraryDatabase, parseJson } from './libraryDatabase.js';
 import { LibraryMemory, workspaceKeyOf } from './LibraryMemory.js';
 import {
@@ -274,9 +275,13 @@ export class LibraryService {
     this.outputsRootDir = join(this.rootDir, 'outputs');
     mkdirSync(this.outputsRootDir, { recursive: true, mode: 0o700 });
     this.store = new LibraryDatabase(join(this.rootDir, 'library.db'));
-    this.memory = new LibraryMemory(this.store, () => {
-      this.notifyChanged();
-    });
+    this.memory = new LibraryMemory(
+      this.store,
+      () => {
+        this.notifyChanged();
+      },
+      new ProjectFiles(join(this.userDataDir, 'project-files')),
+    );
     this.tidy = new MemoryTidy(this.store, this.memory, () => {
       this.notifyChanged();
     });

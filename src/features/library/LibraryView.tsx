@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
 import {
   ArrowLeft,
   ChevronDown,
@@ -107,6 +107,22 @@ export function LibraryView({
     handleToggleHarnessOnly,
   } = useMemoryActions(snapshot, setSnapshot);
 
+  // Retain the active ArtifactRecord across snapshot refreshes so an open Studio
+  // never unmounts (and discards unsaved edits) if its artifact rolls past the cap.
+  const [fallbackArtifact, setFallbackArtifact] = useState<ArtifactRecord | null>(null);
+  const openArtifactIdRef = useRef<string | null>(openArtifactId);
+  const openArtifactSessionRef = useRef(0);
+
+  const selectOpenArtifact = useCallback((id: string | null, record?: ArtifactRecord | null) => {
+    if (openArtifactIdRef.current !== id) {
+      openArtifactIdRef.current = id;
+      openArtifactSessionRef.current += 1;
+    }
+    setOpenArtifactId(id);
+    if (record !== undefined) setFallbackArtifact(record);
+    else if (id === null) setFallbackArtifact(null);
+  }, []);
+
   useEffect(() => {
     if (initialTab || initialArtifactId || resetOpenArtifact || openImportOnMount) {
       setMemoryPanel(null);
@@ -115,10 +131,10 @@ export function LibraryView({
     if (initialTab) setTab(initialTab);
     if (initialArtifactId) {
       setTab('artifacts');
-      setOpenArtifactId(initialArtifactId);
+      selectOpenArtifact(initialArtifactId);
     } else if (resetOpenArtifact || initialTab || openImportOnMount) {
       if (resetOpenArtifact) setTab('artifacts');
-      setOpenArtifactId(null);
+      selectOpenArtifact(null);
     }
     if (openImportOnMount) {
       setTab('memory');
@@ -133,11 +149,9 @@ export function LibraryView({
     openImportOnMount,
     resetOpenArtifact,
     onInitialRequestHandled,
+    selectOpenArtifact,
   ]);
 
-  // Retain the active ArtifactRecord across snapshot refreshes so an open Studio
-  // never unmounts (and discards unsaved edits) if its artifact rolls past the cap.
-  const [fallbackArtifact, setFallbackArtifact] = useState<ArtifactRecord | null>(null);
   const snapshotArtifact = useMemo(
     () => snapshot?.artifacts.find((item) => item.id === openArtifactId) ?? null,
     [snapshot?.artifacts, openArtifactId],
@@ -153,9 +167,17 @@ export function LibraryView({
       return;
     }
     let cancelled = false;
-    void readLibraryArtifact(openArtifactId)
+    const targetId = openArtifactId;
+    const targetSession = openArtifactSessionRef.current;
+    void readLibraryArtifact(targetId)
       .then((res) => {
-        if (!cancelled) setFallbackArtifact(res.artifact);
+        if (
+          !cancelled &&
+          openArtifactIdRef.current === targetId &&
+          openArtifactSessionRef.current === targetSession
+        ) {
+          setFallbackArtifact(res.artifact);
+        }
       })
       .catch(() => {
         // Keep any already-retained artifact mounted so a transient read failure
@@ -238,8 +260,7 @@ export function LibraryView({
         content: '',
       });
       await refresh();
-      setFallbackArtifact(created);
-      setOpenArtifactId(created.id);
+      selectOpenArtifact(created.id, created);
     } catch (cause) {
       toast.error(cause instanceof Error ? cause.message : 'Could not create artifact.');
     } finally {
@@ -263,8 +284,7 @@ export function LibraryView({
         mimeType: file.type || undefined,
       });
       await refresh();
-      setFallbackArtifact(created);
-      setOpenArtifactId(created.id);
+      selectOpenArtifact(created.id, created);
       toast.success(`Added “${created.title}” to Library`);
     } catch (cause) {
       toast.error(cause instanceof Error ? cause.message : 'Could not upload file.');
@@ -283,20 +303,32 @@ export function LibraryView({
     note?: string;
     restoreVersion?: number;
   }) => {
+    const startedId = openArtifactIdRef.current;
+    const startedSession = openArtifactSessionRef.current;
     const next = await updateLibraryArtifact(patch);
     setSnapshot(next);
-    if (patch.id === openArtifactId && !next.artifacts.some((item) => item.id === patch.id)) {
+    if (
+      patch.id === startedId &&
+      openArtifactIdRef.current === patch.id &&
+      openArtifactSessionRef.current === startedSession &&
+      !next.artifacts.some((item) => item.id === patch.id)
+    ) {
       const refreshed = await readLibraryArtifact(patch.id).catch(() => null);
-      if (refreshed) setFallbackArtifact(refreshed.artifact);
+      if (
+        refreshed &&
+        openArtifactIdRef.current === patch.id &&
+        openArtifactSessionRef.current === startedSession
+      ) {
+        setFallbackArtifact(refreshed.artifact);
+      }
     }
   };
 
   const handleDeleteArtifact = async (id: string) => {
     const next = await deleteLibraryArtifact(id);
     setSnapshot(next);
-    if (openArtifactId === id) {
-      setOpenArtifactId(null);
-      setFallbackArtifact(null);
+    if (openArtifactIdRef.current === id) {
+      selectOpenArtifact(null);
     }
     toast.success('Artifact deleted');
   };
@@ -545,8 +577,7 @@ export function LibraryView({
             projects={projects}
             objectUrl={objectUrl}
             onOpenArtifact={(artifact) => {
-              setFallbackArtifact(artifact);
-              setOpenArtifactId(artifact.id);
+              selectOpenArtifact(artifact.id, artifact);
             }}
             onTogglePin={(artifact) => {
               void handleUpdateArtifact({ id: artifact.id, pinned: !artifact.pinned });
@@ -655,7 +686,7 @@ export function LibraryView({
             objectUrl={objectUrl}
             onBack={() => {
               setTab(openArtifact.kind === 'change' ? 'changes' : 'artifacts');
-              setOpenArtifactId(null);
+              selectOpenArtifact(null);
             }}
             onUpdate={handleUpdateArtifact}
             onDelete={handleDeleteArtifact}

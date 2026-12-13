@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 
 export interface Fact {
@@ -55,6 +55,10 @@ export class FactList {
     if (!removed) throw new Error(`No entry has the id "${id}".`);
     this.write(facts.filter((known) => known.id !== id).map((known) => known.text));
     return removed;
+  }
+
+  clear(): void {
+    rmSync(this.path, { force: true });
   }
 
   private write(facts: readonly string[]): void {

@@ -12,21 +12,23 @@ import type {
   PersonalAccessEntry,
   ProviderKind,
 } from '@droidex/protocol';
-import { factStatement } from '../projects/factList.js';
+import { factStatement, type FactList } from '../projects/factList.js';
+import type { ProjectFiles } from '../projects/projectFiles.js';
 import { repositoryHome } from '../repositoryHome.js';
 import { buildFtsQuery, parseJson, type LibraryDatabase } from './libraryDatabase.js';
 import { cleanCandidateLine, factListCandidateHashes } from './libraryImport.js';
 
 const MAX_MEMORY_TEXT_CHARS = 300;
-const FACT_LIST_IMPORT_PREFIXES = [
+const FACT_LIST_LABEL_PREFIXES = [
   'Team notes · ',
+  'Workspace memory · ',
   'DROIDEX team notes · ',
   'DROIDEX project notes · ',
   'DROIDEX workspace memory · ',
 ] as const;
 
-function isFactListImportLabel(label: string | null): boolean {
-  return label !== null && FACT_LIST_IMPORT_PREFIXES.some((prefix) => label.startsWith(prefix));
+function isFactListLabel(label: string | null): boolean {
+  return label !== null && FACT_LIST_LABEL_PREFIXES.some((prefix) => label.startsWith(prefix));
 }
 const MAX_MEMORY_SEARCH_RESULTS = 8;
 
@@ -250,11 +252,12 @@ export class LibraryMemory {
   constructor(
     private readonly store: LibraryDatabase,
     private readonly changed: () => void,
+    private readonly projectFiles?: ProjectFiles,
   ) {}
 
   remember(input: RememberInput): RememberResult {
-    const result = this.store.transaction(() => this.rememberInTx(input));
-    if (!result.duplicate) this.changed();
+    const { mutated, ...result } = this.store.transaction(() => this.rememberInTx(input));
+    if (!result.duplicate || mutated) this.changed();
     return result;
   }
 
@@ -264,23 +267,28 @@ export class LibraryMemory {
     skippedDuplicateCount: number;
     replacedCount: number;
   } {
-    let importedCount = 0;
-    let skippedDuplicateCount = 0;
-    let replacedCount = 0;
-    if (items.length === 0) return { importedCount, skippedDuplicateCount, replacedCount };
-    this.store.transaction(() => {
+    if (items.length === 0) {
+      return { importedCount: 0, skippedDuplicateCount: 0, replacedCount: 0 };
+    }
+    const { mutated, ...summary } = this.store.transaction(() => {
+      let importedCount = 0;
+      let skippedDuplicateCount = 0;
+      let replacedCount = 0;
+      let anyMutated = false;
       for (const item of items) {
         const result = this.rememberInTx(item);
         if (result.duplicate) skippedDuplicateCount += 1;
         else importedCount += 1;
         if (result.replaced) replacedCount += 1;
+        if (result.mutated) anyMutated = true;
       }
+      return { importedCount, skippedDuplicateCount, replacedCount, mutated: anyMutated };
     });
-    if (importedCount > 0) this.changed();
-    return { importedCount, skippedDuplicateCount, replacedCount };
+    if (summary.importedCount > 0 || mutated) this.changed();
+    return summary;
   }
 
-  private rememberInTx(input: RememberInput): RememberResult {
+  private rememberInTx(input: RememberInput): RememberResult & { mutated?: boolean } {
     const text = cleanMemoryText(input.text);
     if (!text) throw new Error('Memory text cannot be empty.');
     const workspaceKey = workspaceKeyOf(input.workspaceKey);
@@ -300,7 +308,43 @@ export class LibraryMemory {
       input.sourceHash,
       superseded?.id,
     );
-    if (duplicate) return { entry: rowToMemory(duplicate), duplicate: true };
+    if (duplicate) {
+      // Promote a FactList-owned row to independent ownership when recorded directly
+      // (user, MCP, or external import) so removing the note cannot retire it later.
+      if (
+        duplicate.status === 'active' &&
+        isFactListLabel(duplicate.source_label) &&
+        !isFactListLabel(trimOrNull(input.sourceLabel))
+      ) {
+        const mergedTopics =
+          topics.length > 0 ? topics : parseJson<string[]>(duplicate.topics_json, []);
+        this.store.db
+          .prepare(
+            `UPDATE memories SET
+              kind = ?, when_condition = COALESCE(?, when_condition), topics_json = ?,
+              source_kind = ?, source_label = ?, source_session_id = ?, source_quote = ?,
+              source_harness = ?, source_hash = ?, updated_at = ?
+             WHERE id = ?`,
+          )
+          .run(
+            input.kind === 'rule' ? 'rule' : duplicate.kind,
+            trimOrNull(input.whenCondition),
+            JSON.stringify(mergedTopics),
+            input.sourceKind,
+            trimOrNull(input.sourceLabel),
+            trimOrNull(input.sourceSessionId),
+            trimOrNull(input.sourceQuote),
+            input.sourceHarness ?? null,
+            input.sourceHash ?? null,
+            Date.now(),
+            duplicate.id,
+          );
+        const updated = this.rowById(duplicate.id);
+        this.syncFts(updated);
+        return { entry: rowToMemory(updated), duplicate: true, mutated: true };
+      }
+      return { entry: rowToMemory(duplicate), duplicate: true };
+    }
 
     const replaced =
       superseded ?? (input.kind === 'rule' ? this.findOpposingRule(text, place) : undefined);
@@ -461,7 +505,7 @@ export class LibraryMemory {
       const normalized = cleanMemoryText(row.text).toLowerCase();
       const statementKey = cleanMemoryText(factStatement(row.text)).toLowerCase();
       const isLegacyClipped = legacyClippedKeys.has(normalized);
-      const isFactListImport = isFactListImportLabel(row.source_label);
+      const isFactListImport = isFactListLabel(row.source_label);
       const hasFactAttribution = statementKey !== normalized && statementKey === targetKey;
       const textMatches =
         normalized === targetKey ||
@@ -579,6 +623,8 @@ export class LibraryMemory {
 
   /** Deletes every memory belonging to a UI topic or workspace/team area directly in SQLite. */
   deleteGroup(target: MemoryGroupTarget): number {
+    const projectIds = new Set<string>();
+    const workspaceKeys = new Set<string>();
     const deleted = this.store.transaction(() => {
       const idsToDelete: string[] = [];
       if (target.kind === 'topic') {
@@ -592,8 +638,9 @@ export class LibraryMemory {
           if (primary === topicKey) idsToDelete.push(row.id);
         }
       } else if (target.scope === 'team') {
-        const expected =
-          trimOrNull(target.projectId) ?? trimOrNull(target.projectTitle) ?? 'general';
+        const explicitProjectId = trimOrNull(target.projectId);
+        if (explicitProjectId) projectIds.add(explicitProjectId);
+        const expected = explicitProjectId ?? trimOrNull(target.projectTitle) ?? 'general';
         const rows = this.store.db
           .prepare("SELECT id, project_id, project_title FROM memories WHERE scope = 'team'")
           .all() as unknown as {
@@ -603,11 +650,15 @@ export class LibraryMemory {
         }[];
         for (const row of rows) {
           const key = row.project_id ?? row.project_title ?? 'general';
-          if (key === expected) idsToDelete.push(row.id);
+          if (key === expected) {
+            idsToDelete.push(row.id);
+            if (row.project_id) projectIds.add(row.project_id);
+          }
         }
       } else {
         const rawKey = trimOrNull(target.workspaceKey);
         const resolvedKey = rawKey ? workspaceKeyOf(rawKey) : null;
+        if (resolvedKey ?? rawKey) workspaceKeys.add(resolvedKey ?? rawKey ?? '');
         const expected = resolvedKey ?? rawKey ?? trimOrNull(target.workspaceLabel) ?? 'general';
         const rows = this.store.db
           .prepare(
@@ -622,32 +673,76 @@ export class LibraryMemory {
           const key = row.workspace_key ?? row.workspace_label ?? 'general';
           if ((rawKey && row.workspace_key === rawKey) || key === expected) {
             idsToDelete.push(row.id);
+            if (row.workspace_key) workspaceKeys.add(row.workspace_key);
           }
         }
       }
       for (const id of idsToDelete) this.removeRow(id);
       return idsToDelete.length;
     });
+    if (this.projectFiles && target.kind === 'area') {
+      if (target.scope === 'team') {
+        for (const projectId of projectIds) {
+          try {
+            this.projectFiles.notesForProjectId(projectId).clear();
+          } catch {
+            // Skip malformed legacy project ids that cannot resolve to a notes file.
+          }
+        }
+      } else {
+        for (const workspaceKey of workspaceKeys) {
+          this.projectFiles.memory(workspaceKey)?.clear();
+        }
+      }
+    }
     if (deleted > 0) this.changed();
     return deleted;
   }
 
   bulk(action: MemoryBulkAction, ids: readonly string[]): number {
     const now = Date.now();
+    const deletedRows: MemoryRow[] = [];
     const affected = this.store.transaction(() => {
       let count = 0;
       for (const id of ids) {
         const row = this.findRow(id);
         if (!row) continue;
-        if (action === 'delete_selected') this.removeRow(row.id);
-        else if (row.status === 'active') this.setStatus(row.id, 'retired', now);
-        else continue;
+        if (action === 'delete_selected') {
+          this.removeRow(row.id);
+          deletedRows.push(row);
+        } else if (row.status === 'active') {
+          this.setStatus(row.id, 'retired', now);
+        } else {
+          continue;
+        }
         count += 1;
       }
       return count;
     });
+    for (const row of deletedRows) this.removeFromFactList(row);
     if (affected > 0) this.changed();
     return affected;
+  }
+
+  private removeFromFactList(row: MemoryRow): void {
+    if (!this.projectFiles) return;
+    let list: FactList | undefined;
+    if (row.scope === 'team' && row.project_id) {
+      try {
+        list = this.projectFiles.notesForProjectId(row.project_id);
+      } catch {
+        return;
+      }
+    } else if (row.scope === 'workspace' && row.workspace_key) {
+      list = this.projectFiles.memory(row.workspace_key);
+    }
+    if (!list) return;
+    const targetKey = cleanMemoryText(row.text).toLowerCase();
+    for (const fact of list.read()) {
+      if (cleanMemoryText(factStatement(fact.text)).toLowerCase() === targetKey) {
+        list.remove(fact.id);
+      }
+    }
   }
 
   /**
