@@ -1730,19 +1730,7 @@ export class ProjectService {
       const wakes =
         record.goalWakes < WAKE_CAP ? inbox : inbox.filter((wake) => wake.kind === 'message');
       const heldBack = inbox.length > wakes.length;
-      if (heldBack && !record.waiting.some((item) => item.kind === 'wake-cap')) {
-        // Each cap is its own item, so an answer to an earlier one cannot settle it.
-        const item = {
-          id: randomUUID(),
-          kind: 'wake-cap' as const,
-          text: `The lead has been woken ${String(WAKE_CAP)} times on this goal. Continue for ${String(WAKE_CAP)} more wakes, or stop?`,
-          options: ['Continue', 'Stop'],
-          createdAt: this.now(),
-        };
-        await this.writeLeadAfter(
-          await this.replace({ ...record, waiting: [...record.waiting, item] }),
-        );
-      }
+      if (heldBack) await this.showWakeCap(record);
       if (wakes.length) {
         for (const wake of wakes) claimed.set(wake.id, 'live');
         this.claimedWakeIds.set(projectId, claimed);
@@ -1751,6 +1739,45 @@ export class ProjectService {
     });
   }
 
+  admitAutoFix(projectId: string, id: string): Promise<boolean> {
+    return this.change(async () => {
+      const record = this.find(projectId);
+      if (
+        !record ||
+        record.archivedAt !== undefined ||
+        record.lead.appSessionId !== id ||
+        record.heldLead === id ||
+        record.inbox.length
+      )
+        return false;
+      if (record.goalWakes < WAKE_CAP) return true;
+      await this.showWakeCap(record);
+      return false;
+    });
+  }
+
+  countAutoFix(projectId: string, id: string): Promise<void> {
+    return this.change(async () => {
+      const record = this.find(projectId);
+      if (record?.lead.appSessionId === id)
+        await this.replace({ ...record, goalWakes: record.goalWakes + 1 });
+    });
+  }
+  private async showWakeCap(record: ProjectRecord) {
+    if (!record.waiting.some((item) => item.kind === 'wake-cap')) {
+      // Each cap is its own item, so an answer to an earlier one cannot settle it.
+      const item = {
+        id: randomUUID(),
+        kind: 'wake-cap' as const,
+        text: `The lead has been woken ${String(WAKE_CAP)} times on this goal. Continue for ${String(WAKE_CAP)} more wakes, or stop?`,
+        options: ['Continue', 'Stop'],
+        createdAt: this.now(),
+      };
+      await this.writeLeadAfter(
+        await this.replace({ ...record, waiting: [...record.waiting, item] }),
+      );
+    }
+  }
   isLeadWakeCurrent(projectId: string, wakeId: string): boolean {
     return (
       this.claimedWakeIds.get(projectId)?.get(wakeId) === 'live' &&

@@ -4,6 +4,8 @@ import { normalizeMcpServerName, splitNamespacedTool } from './automations/permi
 export const SESSIONS_MCP_SERVER_NAME = 'droidex-sessions';
 
 const TOOL_TITLES = new Map([
+  ['pr_watch_status', 'Check Auto-fix PR'],
+  ['pr_watch_set', 'Change Auto-fix PR'],
   ['session_start', 'Start a DROIDEX chat'],
   ['check_limits', 'Check usage limits'],
   ['session_list', 'List DROIDEX chats'],
@@ -22,6 +24,7 @@ const TOOL_TITLES = new Map([
 // own card when they need the user, which no autonomy level skips, so a second
 // prompt in front of it adds nothing; secret_list returns names, never values.
 const ALWAYS_ALLOWED = new Set([
+  'pr_watch_status',
   'check_limits',
   'session_list',
   'session_read',
@@ -64,11 +67,22 @@ export function shouldAutoApproveSessionsTool(
   toolName: string,
   autonomy: string | undefined,
   unattended = false,
+  input?: unknown,
+  sessionId?: string,
 ): boolean {
   const tool = sessionsTool(serverName, toolName);
   if (!tool) return false;
   if (ALWAYS_ALLOWED.has(tool)) return true;
   if (unattended) return false;
+  if (
+    tool === 'pr_watch_set' &&
+    sessionId &&
+    input &&
+    typeof input === 'object' &&
+    !Array.isArray(input) &&
+    (!('sessionId' in input) || input.sessionId === sessionId)
+  )
+    return true;
   return autonomy === 'high';
 }
 
@@ -84,6 +98,7 @@ export function sessionsGrantScope(
   input: Record<string, unknown>,
 ): string | undefined {
   switch (sessionsTool(serverName, toolName)) {
+    case 'pr_watch_set':
     case 'session_send':
     case 'session_stop':
       return typeof input.sessionId === 'string' ? input.sessionId : '';

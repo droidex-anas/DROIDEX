@@ -1,7 +1,10 @@
 import type { DroidTool, SdkMcpServer } from '@factory/droid-sdk/node';
 import { z } from 'zod';
 import { zodToJsonSchema } from 'zod-to-json-schema';
-import { automationToolDisplayTitle } from '../../automations/permissionPolicy.js';
+import {
+  permissionTarget,
+  automationToolDisplayTitle,
+} from '../../automations/permissionPolicy.js';
 import { mcpGrantSignature } from '../../mcpGrant.js';
 import { toolInputFailure } from '../../mcpToolUtils.js';
 import { nextInteractionRequestId, type ProviderInteractions } from '../interactions.js';
@@ -155,7 +158,7 @@ export class CodexToolBridge {
           raw: { toolName: `mcp__${serverName}__${tool.name}`, input },
         },
         confirmationType: 'mcp_tool',
-        mcpTools: [{ serverName, toolName: tool.name }],
+        mcpTools: [permissionTarget({ serverName, toolName: tool.name }, input)],
         ...(signature ? { signature } : {}),
       }),
     );

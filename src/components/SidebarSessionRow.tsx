@@ -85,7 +85,7 @@ export interface SessionRowProps {
   detail?: string;
   // Linked pull request state, with its check rollup as the icon's dot. List
   // rows lead with it; inbox rows show it beside the title.
-  pr?: { kind: PrKind; checks?: PrChecksRollup | null };
+  pr?: { watching?: boolean; kind: PrKind; checks?: PrChecksRollup | null };
   // A chat a design send created, which opens as a design.
   design: boolean;
   // A fork still carrying its source's name: its place among that chat's forks.
@@ -122,6 +122,7 @@ export function areSessionRowPropsEqual(prev: SessionRowProps, next: SessionRowP
     prev.session.reasoningEffort === next.session.reasoningEffort &&
     (prev.session.fastMode ?? false) === (next.session.fastMode ?? false) &&
     prev.pr?.kind === next.pr?.kind &&
+    prev.pr?.watching === next.pr?.watching &&
     prev.pr?.checks === next.pr?.checks &&
     prev.design === next.design &&
     prev.forkNumber === next.forkNumber &&
@@ -271,7 +272,9 @@ export const SessionRow = memo(function SessionRow({
     );
   }
 
-  const prIcon = pr && <PrStateIcon kind={pr.kind} size={14} checks={pr.checks} />;
+  const prIcon = pr && (
+    <PrStateIcon kind={pr.kind} size={14} checks={pr.checks} watching={pr.watching} />
+  );
   const spinner = (
     <Spinner
       // The stroke takes its colour from the text token, so the purple eases in

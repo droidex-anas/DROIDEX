@@ -267,6 +267,13 @@ export class SidebarSessions {
     return { sessionId: target, title };
   }
 
+  async watchTarget(caller: SessionCaller, target: string) {
+    const current = this.capture(caller, target);
+    const { chat } = await this.target(caller, target);
+    await this.requireManageable(chat);
+    if (!current()) throw new Error(NOT_IN_SIDEBAR);
+    this.requireWithinAutonomy(caller, target, chat.row.title);
+  }
   private capture(caller: SessionCaller, target: string) {
     const source = typeof caller === 'string' ? this.host.generation(caller) : undefined;
     const recipient = this.host.generation(target);

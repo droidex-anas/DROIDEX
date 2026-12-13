@@ -1,3 +1,4 @@
+import { isPrAutoFixWatch } from '@droidex/protocol';
 import { SECRET_SERVICES, SECRET_STATUSES, isProjectToolSet } from '@droidex/protocol';
 import { isCanvasEvent } from '../features/canvas/wireValidation';
 import type {
@@ -95,6 +96,11 @@ function runtimeSnapshot(value: unknown): BridgeRuntimeSnapshot | null {
   if (!isRecord(value) || !isRuntimeStatus(value.runtime)) return null;
   if (!Array.isArray(value.sessions) || !value.sessions.every(isSessionSummary)) return null;
   if (!Array.isArray(value.children) || !value.children.every(isChildSessionSummary)) return null;
+  if (
+    value.prAutoFixWatches !== undefined &&
+    (!Array.isArray(value.prAutoFixWatches) || !value.prAutoFixWatches.every(isPrAutoFixWatch))
+  )
+    return null;
   if (!processSnapshot(value.processes)) return null;
   if (!persistenceRecovery(value.persistence)) return null;
   if (!Array.isArray(value.interrupted) || !value.interrupted.every(interruptedRecord)) return null;
@@ -149,6 +155,17 @@ export function isServerEvent(value: unknown): value is ServerEvent {
   // Runtime `type` is a string; narrowing to the union makes a missing variant fail this switch.
   const type = value.type as ServerEvent['type'];
   switch (type) {
+    case 'pr_autofix.snapshot':
+      return (
+        Array.isArray(value.prAutoFixWatches) && value.prAutoFixWatches.every(isPrAutoFixWatch)
+      );
+    case 'pr_autofix.updated':
+      return (
+        typeof value.appSessionId === 'string' &&
+        !!value.appSessionId &&
+        (value.watch === null ||
+          (isPrAutoFixWatch(value.watch) && value.watch.appSessionId === value.appSessionId))
+      );
     case 'projects.snapshot':
     case 'project.result':
     case 'project.files.result':

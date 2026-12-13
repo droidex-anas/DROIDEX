@@ -1,3 +1,4 @@
+import { permissionTarget } from '../../automations/permissionPolicy.js';
 // How DROIDEX's autonomy levels and approval cards meet Claude Code's
 // permission callback. Nothing here may resolve to null or undefined: the SDK
 // treats that as "the host answered out of band" and parks the tool call for
@@ -175,7 +176,7 @@ async function approveTool(
       ((actor.autonomy !== 'off' && ['edit', 'create'].includes(kind)) ||
         (actor.autonomy === 'high' && kind === 'exec')),
     ...(signature ? { signature } : {}),
-    ...(mcp ? { mcpTools: [mcp] } : {}),
+    ...(mcp ? { mcpTools: [permissionTarget(mcp, input)] } : {}),
   });
   if (outcome === 'cancel')
     return { behavior: 'deny', message: 'The user stopped this tool.', interrupt: true };

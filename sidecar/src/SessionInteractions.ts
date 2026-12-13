@@ -238,7 +238,14 @@ export class SessionInteractions {
         tools.every(
           (tool) =>
             shouldAutoApproveAutomationTool(tool.serverName, tool.toolName, autonomy, unattended) ||
-            shouldAutoApproveSessionsTool(tool.serverName, tool.toolName, autonomy, unattended) ||
+            shouldAutoApproveSessionsTool(
+              tool.serverName,
+              tool.toolName,
+              autonomy,
+              unattended,
+              tool.input,
+              sessionId,
+            ) ||
             shouldAutoApproveCanvasTool(tool.serverName, tool.toolName) ||
             (projectRole
               ? shouldAutoApproveProjectTool(tool.serverName, tool.toolName, projectRole)

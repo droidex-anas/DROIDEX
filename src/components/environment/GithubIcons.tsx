@@ -49,11 +49,13 @@ const CHECK_DOTS: Record<PrChecksRollup, { fill: string; label: string }> = {
 };
 
 export function PrStateIcon({
+  watching,
   kind,
   size = 16,
   checks,
 }: {
   kind: PrKind;
+  watching?: boolean;
   size?: number;
   checks?: PrChecksRollup | null;
 }) {
@@ -62,10 +64,11 @@ export function PrStateIcon({
   // the dot.
   const live = kind === 'open' || kind === 'draft';
   const dot = live && checks ? CHECK_DOTS[checks] : null;
-  const name = dot ? `${label}, ${dot.label}` : label;
+  const detail = live && watching ? ' · Auto-fix PR is watching CI & comments' : '';
+  const name = (dot ? `${label}, ${dot.label}` : label) + detail;
   return (
     <span
-      title={dot ? `${label} · ${dot.label}` : label}
+      title={(dot ? `${label} · ${dot.label}` : label) + detail}
       className={cn('relative inline-flex', tone)}
     >
       <Icon

@@ -19,7 +19,7 @@ export interface ProviderApprovalRequest {
   // The MCP server and tool of every tool the request covers, when each is one.
   // The policies for DROIDEX's own servers approve their tools by the chat's
   // autonomy, and a request only when they approve every tool in it.
-  mcpTools?: { serverName: string; toolName: string }[];
+  mcpTools?: { serverName: string; toolName: string; input?: unknown }[];
   /** Provider-verified action the owner could perform without a permission prompt. */
   canApproveFor?: (actor: SessionSummary) => boolean;
 }

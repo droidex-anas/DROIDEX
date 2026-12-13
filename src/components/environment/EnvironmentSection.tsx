@@ -44,6 +44,7 @@ export function EnvironmentSection({
   onCloseGithubAuthPrompt,
   onCancelGithubAuthentication,
   pr,
+  appSessionId,
   onOpenPr,
   onOpenReview,
   onPrCreated,
@@ -69,6 +70,7 @@ export function EnvironmentSection({
   onCloseGithubAuthPrompt: () => void;
   onCancelGithubAuthentication: () => void;
   pr: PullRequest | null;
+  appSessionId?: string;
   onOpenPr: () => void;
   onOpenReview: () => void;
   onPrCreated?: () => void;
@@ -131,6 +133,7 @@ export function EnvironmentSection({
             githubReady={githubReady}
             hasPr={githubReady && !!pr && (prKind(pr) === 'open' || prKind(pr) === 'draft')}
             pr={pr}
+            appSessionId={appSessionId}
             onOpenPr={onOpenPr}
             onChanged={refresh}
             onPrCreated={onPrCreated}

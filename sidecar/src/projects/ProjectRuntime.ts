@@ -777,6 +777,28 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
     });
   }
 
+  async autoFix(
+    appSessionId: string,
+    prompt: string,
+    current: () => boolean,
+  ): Promise<AutomationDeliveryReceipt> {
+    const project = this.projects.projectForSession(appSessionId);
+    const record = project && this.projects.find(project.id);
+    const role = record && roleByMembership([record], appSessionId);
+    if (!role || role.role === 'rescue') return { status: 'cancelled' };
+    if (role.role === 'lead') {
+      const prior = this.sessions.get(appSessionId);
+      if (!prior || (prior.provider === 'codex' && prior.projectTools !== projectToolSet('lead')))
+        return { status: 'unavailable', error: 'Open the Project lead to refresh its tools.' };
+      return this.queue.autoFix(role.projectId, appSessionId, prompt, current);
+    }
+    if (!(await this.mayContinue(appSessionId)) || !current()) return { status: 'cancelled' };
+    return this.sessions.deliver(
+      appSessionId,
+      prompt,
+      () => current() && !this.refusedTurn(appSessionId),
+    );
+  }
   private ledBy(appSessionId: string): string | undefined {
     return this.projects
       .list()

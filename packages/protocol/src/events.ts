@@ -1,3 +1,4 @@
+import type { PrAutoFixEvent, PrAutoFixWatch } from './pullRequests.js';
 import type {
   BridgeFeature,
   ChildSessionSummary,
@@ -83,6 +84,7 @@ export interface WorktreeCleanupResult {
 export type ServerEvent =
   | CanvasEvent
   | ProjectEvent
+  | PrAutoFixEvent
   | { type: 'voice.answer'; appSessionId: string; sdp: string; attempt: string }
   | { type: 'voice.state'; appSessionId: string; status: 'live' | 'closed' }
   | {
@@ -356,6 +358,7 @@ export interface InterruptedSessionRecord {
 }
 
 export interface BridgeRuntimeSnapshot {
+  prAutoFixWatches?: PrAutoFixWatch[];
   runtime: { mode: 'cli_auth'; droidPath: string; apiKeyConfigured: boolean };
   sessions: SessionSummary[];
   children: ChildSessionSummary[];

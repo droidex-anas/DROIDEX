@@ -841,6 +841,8 @@ export function leadTools(
           url: pr.url,
           state: pr.state.toLowerCase(),
           draft: pr.isDraft,
+          headRefOid: pr.headRefOid,
+          author: pr.author,
           checks: pr.counts,
           review: pr.review.toLowerCase().replace('_', ' ') || 'none',
           mergeable: { MERGEABLE: 'yes', CONFLICTING: 'no', UNKNOWN: 'unknown' }[pr.mergeable],

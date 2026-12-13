@@ -5,7 +5,11 @@ import type {
   ToolCallUpdate,
 } from '@agentclientprotocol/sdk/unstable';
 import type { PermissionKind } from '@droidex/protocol';
-import { normalizeMcpServerName, splitNamespacedTool } from '../../automations/permissionPolicy.js';
+import {
+  permissionTarget,
+  normalizeMcpServerName,
+  splitNamespacedTool,
+} from '../../automations/permissionPolicy.js';
 import { objectValue, stringValue, trimmedString } from '../../values.js';
 import { nextInteractionRequestId, type ProviderInteractions } from '../interactions.js';
 import { devinToolName } from './devinEvents.js';
@@ -145,7 +149,16 @@ export async function devinPermission(
     },
     confirmationType: kind === 'spec' ? 'exit_spec_mode' : kind,
     ...(canAlwaysAllow && signature ? { signature } : {}),
-    ...(mcpTool ? { mcpTools: [mcpTool] } : {}),
+    ...(mcpTool
+      ? {
+          mcpTools: [
+            permissionTarget(
+              mcpTool,
+              objectValue(input)?.serverName ? objectValue(input)?.arguments : input,
+            ),
+          ],
+        }
+      : {}),
     signal,
     canApproveFor: (actor) =>
       actor.provider === 'devin' &&

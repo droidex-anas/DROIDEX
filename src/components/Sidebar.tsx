@@ -54,6 +54,7 @@ function selectSidebarState(current: AppState) {
     // this one is rewritten only when an agent starts or stops.
     agentsWorkingByParent: current.agentsWorkingByParent,
     chatMetadata: current.chatMetadata,
+    prAutoFixWatches: current.prAutoFixWatches,
     draftChat: current.draftChat,
     earlierSessionsByCwd: current.earlierSessionsByCwd,
     mainView: current.mainView,
@@ -80,6 +81,7 @@ function equalSidebarState(previous: SidebarState, next: SidebarState): boolean 
     previous.activeAppSessionId === next.activeAppSessionId &&
     Object.is(previous.agentsWorkingByParent, next.agentsWorkingByParent) &&
     Object.is(previous.chatMetadata, next.chatMetadata) &&
+    previous.prAutoFixWatches === next.prAutoFixWatches &&
     Object.is(previous.draftChat, next.draftChat) &&
     Object.is(previous.earlierSessionsByCwd, next.earlierSessionsByCwd) &&
     previous.mainView === next.mainView &&
@@ -291,8 +293,15 @@ export default function Sidebar({
     () => forkNumbers(state.sessions, chatMetadata),
     [state.sessions, chatMetadata],
   );
-  const rowPr = (link: ChatPullRequest | undefined) =>
-    link ? { kind: prKind(link), checks: link.checks ?? null } : undefined;
+  const rowPr = (link: ChatPullRequest | undefined, id: string) => {
+    if (!link) return undefined;
+    const w = state.prAutoFixWatches[id];
+    return {
+      watching: w?.prUrl === link.url && (w.status === 'watching' || w.status === 'fixing'),
+      kind: prKind(link),
+      checks: link.checks ?? null,
+    };
+  };
   const workspaceContextForCwd = useSessionWorkspaceContexts(workspaceScopes);
   const renderRow = (m: SessionSummary) => {
     const status = statusFor(m);
@@ -316,7 +325,11 @@ export default function Sidebar({
         workspace={workspaceContextForCwd(m.cwd)}
         detail={inbox ? reasonFor(m, status) || ACTIVITY_LABELS[status] : undefined}
         // The PR view already names the PR in its group header.
-        pr={view === 'pull-requests' ? undefined : rowPr(linkedPr(chatMetadata[m.appSessionId]))}
+        pr={
+          view === 'pull-requests'
+            ? undefined
+            : rowPr(linkedPr(chatMetadata[m.appSessionId]), m.appSessionId)
+        }
         design={isDesignChat(chatMetadata[m.appSessionId])}
         forkNumber={forkNumberById.get(m.appSessionId)}
         attention={sessionAttention(

@@ -568,3 +568,14 @@ test('a second pull request is read as soon as it is watched, not at the next po
       true,
   );
 });
+
+test('Auto-fix targets only the bound lead and consumes Project goal wakes', async (t) => {
+  const p = await wakeQueue(t);
+  await p.service.bindLead(p.id, 'lead-a', { provider: 'droid' });
+  const send = (id: string) => p.queue.autoFix(p.id, id, 'Fix CI', () => true);
+  assert.equal((await send('old-lead')).status, 'cancelled');
+  for (let i = 0; i < WAKE_CAP; i++) assert.equal((await send('lead-a')).status, 'accepted');
+  assert.equal((await send('lead-a')).status, 'busy');
+  assert.equal(p.prompts.length, WAKE_CAP);
+  assert.ok(p.service.find(p.id)?.waiting.some((w) => w.kind === 'wake-cap'));
+});
