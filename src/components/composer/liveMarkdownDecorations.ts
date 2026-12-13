@@ -86,14 +86,17 @@ class DecorationBuilder {
   // the link gets in the transcript once it is sent.
   url(from: number, to: number) {
     const link = describeLink(this.doc.sliceString(from, to));
-    if (!link) this.mark(from, to, 'cm-md-url');
-    // GitHub wears the app's own drawing of its mark, as it does in a reply.
-    else if (link.isGitHub) this.mark(from, to, 'cm-md-url cm-md-url-site cm-md-url-github');
-    else {
-      this.mark(from, to, 'cm-md-url cm-md-url-site', {
-        style: `--site-icon: url("${faviconUrl(link.host)}")`,
-      });
+    if (!link) {
+      this.mark(from, to, 'cm-md-url');
+      return;
     }
+    // GitHub's own mark is dark, so it is drawn in the text's tone instead.
+    this.mark(
+      from,
+      to,
+      link.isGitHub ? 'cm-md-url cm-md-url-site cm-md-url-github' : 'cm-md-url cm-md-url-site',
+      { style: `--site-icon: url("${faviconUrl(link.host)}")` },
+    );
   }
 
   line(at: number, className: string) {
