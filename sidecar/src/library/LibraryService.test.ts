@@ -335,6 +335,15 @@ describe('LibraryService', () => {
       assert.equal(capturedSecond.length, 1);
       assert.equal(capturedSecond[0]?.id, capturedFirst[0]?.id);
       assert.equal(capturedSecond[0]?.versionCount, 1);
+
+      const file = { title: 'Benchmark', sourcePath: join(ctx.outputsDir, 'benchmark.csv') };
+      const project = service.saveArtifact({ ...file, projectId: 'release' });
+      assert.notEqual(project.id, capturedFirst[0].id);
+      assert.equal(project.projectId, 'release');
+      const other = service.saveArtifact({ ...file, projectId: 'other', content: 'Other' });
+      assert.notEqual(other.id, project.id);
+      assert.equal(service.saveArtifact({ ...file, content: 'New' }).id, capturedFirst[0].id);
+      assert.equal(service.saveArtifact({ ...file, projectId: 'release' }).id, project.id);
     } finally {
       service.close();
     }

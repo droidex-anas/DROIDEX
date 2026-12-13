@@ -747,10 +747,11 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
     let attempt = opening ? undefined : readAttempt();
     return {
       library: this.library,
-      currentAttempt() {
+      currentAttempt: () => {
         if (!session.isCurrent()) return undefined;
         if (opening) attempt ??= readAttempt();
-        return attempt;
+        if (!attempt) return undefined;
+        return { ...attempt, modelId: this.sessions.get(attempt.appSessionId)?.modelId };
       },
       finished: ({ appSessionId, assignmentId }) => {
         // Let the report handler return before closing its own MCP server.

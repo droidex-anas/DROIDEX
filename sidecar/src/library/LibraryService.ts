@@ -602,9 +602,9 @@ export class LibraryService {
     if (!existing && normalizedSourcePath) {
       existing = this.store.db
         .prepare(
-          'SELECT * FROM artifacts WHERE source_path = ? AND archived = 0 ORDER BY updated_at DESC LIMIT 1',
+          'SELECT * FROM artifacts WHERE source_path = ? AND project_id IS ? AND archived = 0 ORDER BY updated_at DESC LIMIT 1',
         )
-        .get(normalizedSourcePath) as ArtifactRow | undefined;
+        .get(normalizedSourcePath, input.projectId ?? null) as ArtifactRow | undefined;
     }
 
     const title = (

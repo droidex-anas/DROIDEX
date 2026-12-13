@@ -1,9 +1,9 @@
 import { randomUUID } from 'node:crypto';
-import { realpathSync } from 'node:fs';
-import { isAbsolute, relative, resolve, sep } from 'node:path';
+import { isAbsolute, resolve, sep } from 'node:path';
 import type { ProviderKind } from '@droidex/protocol';
 import { z } from 'zod';
 import type { LibraryService } from '../library/LibraryService.js';
+import { resolveAndReadAllowedArtifactPath } from '../library/libraryMcpServer.js';
 
 import {
   HANDOFF_STATUSES,
@@ -15,33 +15,34 @@ import {
 import { fileVersion, workerFolder } from './projectFolder.js';
 import type { WORKER_TOOL_NAMES } from './projectMcpPolicy.js';
 import { projectHarnessNames as names, type ProjectService } from './ProjectService.js';
-import { artifactKind, bounded, gateInput, text } from './projectInputs.js';
+import { bounded, gateInput, savableArtifactKind, text } from './projectInputs.js';
 import { cut, localTime, minutesAgo, projectTool } from './projectTools.js';
+import type { ProjectWorker } from './types.js';
 
 /** Fixed to this launch, even if a later assignment reuses the session. */
 export interface WorkerToolPort {
   library?: Pick<LibraryService, 'saveArtifact'>;
   currentAttempt():
-    | { appSessionId: string; assignmentId: string; harness: ProviderKind }
+    | { appSessionId: string; assignmentId: string; harness: ProviderKind; modelId?: string }
     | undefined;
   finished?(attempt: { appSessionId: string; assignmentId: string }): void;
 }
 
-function artifactPath(worktree: string | undefined, path: string) {
+function readArtifactFile(worktree: string | undefined, path: string) {
   const refusal = 'path must be inside your worktree.';
   if (!worktree || isAbsolute(path) || path.split(sep).includes('..')) throw new Error(refusal);
-  const root = realpathSync.native(worktree);
-  const source = realpathSync.native(resolve(root, path));
-  const local = relative(root, source);
-  // LibraryService trims sourcePath before reading it. Verify the exact path it will open.
-  if (
-    local === '..' ||
-    local.startsWith(`..${sep}`) ||
-    isAbsolute(local) ||
-    source !== source.trim()
-  )
-    throw new Error(refusal);
-  return source;
+  try {
+    const { sourcePath, bytes } = resolveAndReadAllowedArtifactPath(
+      resolve(worktree, path),
+      [worktree],
+      true,
+    );
+    return { sourcePath, content: bytes };
+  } catch (error) {
+    if (error instanceof Error && error.message.startsWith('Access denied:'))
+      throw new Error(refusal);
+    throw error;
+  }
 }
 
 export const reportInput = z.object({
@@ -104,13 +105,16 @@ export function workerTools(
     )
       throw new Error(`You are no longer the worker on ${taskId}. Nothing was changed.`);
     projects.assertWorkerSettled(worker);
-    return worker;
+    return { worker, attempt };
   }
 
-  async function edit(worker: ReturnType<typeof current>, checkGate?: () => void) {
+  async function edit(worker: ProjectWorker, checkGate?: () => void) {
     function checkCurrent() {
       checkGate?.();
-      if (current() !== worker) throw new Error(`${taskId} changed. Read the plan and try again.`);
+      const active = current();
+      if (active.worker !== worker)
+        throw new Error(`${taskId} changed. Read the plan and try again.`);
+      return active.attempt;
     }
     const plan = await projects.readPlan(projectId);
     checkCurrent();
@@ -121,8 +125,8 @@ export function workerTools(
     return { worker, taskId, task, planVersion: plan.version, checkCurrent };
   }
 
-  const define = projectTool<(typeof WORKER_TOOL_NAMES)[number], ReturnType<typeof current>>(
-    current,
+  const define = projectTool<(typeof WORKER_TOOL_NAMES)[number], ProjectWorker>(
+    () => current().worker,
   );
   return [
     define(
@@ -130,7 +134,7 @@ export function workerTools(
       'Save a deliverable to the Project Library. Give content or a worktree-relative file path.',
       z.object({
         title: z.string().trim().min(1).max(120),
-        kind: artifactKind,
+        kind: savableArtifactKind,
         content: z.string().max(200_000).optional(),
         path: z.string().max(500).optional(),
         note: z.string().max(300).optional(),
@@ -142,18 +146,16 @@ export function workerTools(
         const { library } = port;
         if (!library) throw new Error('The Library is unavailable.');
         const { task, checkCurrent } = await edit(worker);
-        checkCurrent();
+        const attempt = checkCurrent();
         const record = projects.leadRecord(projectId);
         const saved = library.saveArtifact({
           title,
           kind,
-          ...(path === undefined
-            ? { content }
-            : { sourcePath: artifactPath(worker.worktree, path) }),
+          ...(path === undefined ? { content } : readArtifactFile(worker.worktree, path)),
           authorKind: 'agent',
           appSessionId: worker.appSessionId,
           provider: worker.harness,
-          modelId: worker.modelId,
+          modelId: attempt.modelId ?? worker.modelId,
           projectId: record.id,
           projectTitle: record.name,
           threadTitle: `${task.id}: ${task.title}`,
