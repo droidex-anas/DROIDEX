@@ -42,6 +42,7 @@ export class DevinTerminals {
     private readonly cwd: string,
     private readonly isCurrent: (sessionId: string) => boolean,
     private readonly update: (notification: SessionNotification) => void,
+    private readonly extraEnv?: Readonly<Record<string, string>>,
   ) {}
 
   async create(request: CreateTerminalRequest): Promise<{ terminalId: string }> {
@@ -71,6 +72,7 @@ export class DevinTerminals {
     const id = randomUUID();
     const env = {
       ...childEnv(),
+      ...this.extraEnv,
       ...Object.fromEntries((request.env ?? []).map(({ name, value }) => [name, value])),
     };
     const process = new DevinTerminalProcess(

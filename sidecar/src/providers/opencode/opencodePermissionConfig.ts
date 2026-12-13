@@ -109,10 +109,12 @@ export type OpenCodePolicy = 'session' | 'projectLead';
 export function openCodeEnvironment(
   base: NodeJS.ProcessEnv = process.env,
   policy: OpenCodePolicy = 'session',
+  extraEnv?: Readonly<Record<string, string>>,
 ): Record<string, string> {
-  const env = childEnv(base);
-  const existingContent = parseJsonObject(env.OPENCODE_CONFIG_CONTENT);
-  const existingPermission = parsePermission(env.OPENCODE_PERMISSION);
+  const inherited = childEnv(base);
+  const existingContent = parseJsonObject(inherited.OPENCODE_CONFIG_CONTENT);
+  const existingPermission = parsePermission(inherited.OPENCODE_PERMISSION);
+  const env = { ...inherited, ...extraEnv };
   delete env.OPENCODE_PERMISSION;
 
   const config = mergeJson(existingContent ?? {}, {

@@ -28,7 +28,11 @@ import type {
 import type { CanvasTurnLeases, CanvasTurns } from './canvas/canvasTurnContext.js';
 import { readDesignSystemManifest } from './canvas/designSystemManifest.js';
 import type { ProjectRole } from './projects/projectMcpPolicy.js';
-import { projectToolSet } from './projects/projectSessionTools.js';
+import {
+  projectToolSet,
+  type ProjectSessionRef,
+  type WorkerPortUse,
+} from './projects/projectSessionTools.js';
 import type { ProjectExports } from './canvas/projectExports.js';
 import type { FactorySession } from './DroidRuntime.js';
 import { droidexUserDataDir } from './droidexPaths.js';
@@ -127,6 +131,7 @@ export interface StartedLocalMcpResources {
   ownedMcpServerNames?: readonly string[];
   /** Set for a Project session: the role its servers were chosen for. */
   projectRole?: ProjectRole['role'];
+  retainWorkerPorts?: () => Promise<WorkerPortUse | undefined>;
 }
 /**
  * The prompt the app opens a chat with, when only the launch's own
@@ -181,6 +186,8 @@ export interface LiveSession {
   autoCompacting: boolean;
   summary: SessionSummary;
   session: ProviderSession;
+  readonly extraEnv?: Readonly<Record<string, string>>;
+  readonly releaseWorkerPorts?: () => void;
   // The SDK session behind the provider session, for the subsystems only Droid
   // has: context stats, compaction, spec mode, rewind and child sessions.
   // Absent on every other provider, and each of those subsystems is skipped.
@@ -228,7 +235,7 @@ export interface SessionLifecycleDependencies {
   getFactoryDefaults: () => Promise<FactoryDefaultSettings>;
   maxContextTokensForModel: (modelId?: string) => number | undefined;
   startLocalMcpServers: (
-    ref: { id: string; clientRef?: string; purpose?: SessionPurpose },
+    ref: ProjectSessionRef & { purpose?: SessionPurpose },
     kind: ProviderKind,
     cwd?: string,
   ) => Promise<StartedLocalMcpResources>;
@@ -444,14 +451,16 @@ export class SessionLifecycle {
     const d = this.dependencies;
     d.ensureConnected();
     const appCwd = command.cwd ?? '';
+    let pendingLiveSession: LiveSession | undefined;
     const ref = {
       id: requestedAppSessionId ?? '',
       clientRef: command.clientRef,
       purpose: command.sessionPurpose,
+      isCurrent: () => this.isCurrentToolSession(ref.id, pendingLiveSession),
     };
     let pendingMcpServers: LocalMcpResource[] = [];
     let pendingSession: ProviderSession | undefined;
-    let pendingLiveSession: LiveSession | undefined;
+    let workerPorts: WorkerPortUse | undefined;
 
     try {
       // Validate the required autonomy snapshot and the provider binding before
@@ -504,8 +513,12 @@ export class SessionLifecycle {
       const mcp = await d.startLocalMcpServers(ref, kind, appCwd);
       pendingMcpServers = mcp.servers;
       this.requireOpenAdmission();
+      workerPorts = await mcp.retainWorkerPorts?.();
+      this.requireOpenAdmission();
+      const extraEnv = workerPorts?.extraEnv;
       const providerSession = await provider.create({
         appSessionId: requestedAppSessionId,
+        ...(extraEnv ? { extraEnv } : {}),
         ...(command.droidProfile ? { droidProfile: command.droidProfile } : {}),
         cwd: runtimeCwd,
         sessionPurpose: command.sessionPurpose,
@@ -579,7 +592,7 @@ export class SessionLifecycle {
       const summary = branch ? { ...created, lineage: branch.lineage } : created;
       if (branch) d.recordLineage(appSessionId, branch.lineage);
       ref.id = appSessionId;
-      const liveSession = createLiveSession(summary, providerSession, droid, mcp);
+      const liveSession = createLiveSession(summary, providerSession, droid, mcp, workerPorts);
       pendingLiveSession = liveSession;
       const admission = new SessionCreateAdmission(
         () =>
@@ -661,7 +674,12 @@ export class SessionLifecycle {
           void this.driveInBackground(appSessionId, prompt);
       }
     } catch (error) {
-      await this.cleanupFailedOpen(pendingMcpServers, pendingSession, pendingLiveSession);
+      await this.cleanupFailedOpen(
+        pendingMcpServers,
+        pendingSession,
+        pendingLiveSession,
+        workerPorts,
+      );
       if (!isOpenAdmissionClosed(error)) {
         d.emitError({
           code: 'session.create_failed',
@@ -670,6 +688,17 @@ export class SessionLifecycle {
         });
       }
     }
+  }
+
+  private isCurrentToolSession(appSessionId: string, live: LiveSession | undefined): boolean {
+    const d = this.dependencies;
+    return (
+      live !== undefined &&
+      !d.isShutdownStarted() &&
+      d.registry.getLive(appSessionId) === live &&
+      !live.turn.closeMode &&
+      !live.session.isClosed
+    );
   }
 
   // Checking cleanup yields to user intent. Only the Git removal itself owns
@@ -840,10 +869,15 @@ export class SessionLifecycle {
         throw new Error('The target session changed while it was being resumed.');
       }
     };
-    const ref = { id: appSessionId, purpose: historical?.sessionPurpose };
     let pendingMcpServers: LocalMcpResource[] = [];
     let pendingSession: ProviderSession | undefined;
     let pendingLiveSession: LiveSession | undefined;
+    let workerPorts: WorkerPortUse | undefined;
+    const ref = {
+      id: appSessionId,
+      purpose: historical?.sessionPurpose,
+      isCurrent: () => this.isCurrentToolSession(appSessionId, pendingLiveSession),
+    };
     try {
       if (!historical && d.registry.hasPersistedSession(requestedAppSessionId)) {
         throw new Error(
@@ -883,8 +917,12 @@ export class SessionLifecycle {
         ? await readDesignSystemManifest(historical.cwd)
         : undefined;
       requireCurrentResume();
+      workerPorts = await mcp.retainWorkerPorts?.();
+      requireCurrentResume();
+      const extraEnv = workerPorts?.extraEnv;
       const providerSession = await provider.resume(providerSessionId, {
         appSessionId,
+        ...(extraEnv ? { extraEnv } : {}),
         sessionPurpose: historical?.sessionPurpose,
         appDesignSystem,
         ...resumeHandle(historical),
@@ -931,7 +969,13 @@ export class SessionLifecycle {
         ...(projectTools ? { projectTools } : {}),
         ...(usageLimit ? { usageLimit } : {}),
       });
-      const liveSession = createLiveSession(projectedSummary, providerSession, session, mcp);
+      const liveSession = createLiveSession(
+        projectedSummary,
+        providerSession,
+        session,
+        mcp,
+        workerPorts,
+      );
       if (projectedSummary.contextWindowTokens !== historical?.contextWindowTokens)
         liveSession.restartBeforeNextTurn = true;
       pendingLiveSession = liveSession;
@@ -972,7 +1016,12 @@ export class SessionLifecycle {
       this.refreshContext(liveSession);
       return liveSession;
     } catch (error) {
-      await this.cleanupFailedOpen(pendingMcpServers, pendingSession, pendingLiveSession);
+      await this.cleanupFailedOpen(
+        pendingMcpServers,
+        pendingSession,
+        pendingLiveSession,
+        workerPorts,
+      );
       if (!isOpenAdmissionClosed(error))
         d.emitError({ appSessionId, providerSessionId, message: errMsg(error) });
       return undefined;
@@ -1643,6 +1692,7 @@ export class SessionLifecycle {
     deferred: DeferredClose,
   ): Promise<void> {
     const d = this.dependencies;
+    const { appSessionId } = liveSession.summary;
     const closedProviderSessionId = liveSession.session.providerSessionId;
     let firstError: unknown;
     const run = async (action: () => void | Promise<void>): Promise<void> => {
@@ -1684,42 +1734,41 @@ export class SessionLifecycle {
         throw error;
       }
     }
-    await run(() => d.childSessions.closeParent(liveSession.summary.appSessionId));
-    await run(() => {
-      d.context.stopSession(liveSession);
-    });
-    await run(() => {
-      const compactionTarget = this.primaryAutomaticCompactionTarget(liveSession);
-      if (compactionTarget) d.compaction.cancel(compactionTarget);
-    });
-    await run(() => {
-      d.compaction.forgetSession(liveSession.summary.appSessionId);
-    });
-    await run(() => {
-      liveSession.unsubscribe?.();
-      liveSession.catalogUnsubscribe?.();
-    });
-    for (const server of liveSession.mcpServers) {
-      await run(() => server.close());
-    }
-    const untrack = this.untrackProviderProcess(
-      liveSession.summary.appSessionId,
-      liveSession.session,
-    );
-    await run(() => liveSession.session.close());
-    untrack?.();
-    await run(() => d.closeBrowserSession(liveSession.summary.appSessionId));
-    await run(() => {
-      d.context.forgetSession(liveSession);
-    });
     let unregistered: LiveSession | undefined;
     try {
-      await d.forgetProviderTranscript(liveSession.summary.appSessionId);
-      if (d.registry.getLive(liveSession.summary.appSessionId) === liveSession) {
-        unregistered = await d.registry.unregister(liveSession.summary.appSessionId);
+      await run(() => d.childSessions.closeParent(appSessionId));
+      await run(() => {
+        d.context.stopSession(liveSession);
+      });
+      await run(() => {
+        const compactionTarget = this.primaryAutomaticCompactionTarget(liveSession);
+        if (compactionTarget) d.compaction.cancel(compactionTarget);
+      });
+      await run(() => {
+        d.compaction.forgetSession(appSessionId);
+      });
+      await run(() => {
+        liveSession.unsubscribe?.();
+        liveSession.catalogUnsubscribe?.();
+      });
+      for (const server of liveSession.mcpServers) {
+        await run(() => server.close());
       }
-    } catch (error) {
-      firstError ??= error;
+      const untrack = this.untrackProviderProcess(appSessionId, liveSession.session);
+      await run(() => liveSession.session.close());
+      if (untrack) await run(untrack);
+      await run(() => d.closeBrowserSession(appSessionId));
+      await run(() => {
+        d.context.forgetSession(liveSession);
+      });
+      await run(() => d.forgetProviderTranscript(appSessionId));
+      await run(async () => {
+        if (d.registry.getLive(appSessionId) === liveSession)
+          unregistered = await d.registry.unregister(appSessionId);
+      });
+    } finally {
+      if (liveSession.releaseWorkerPorts && d.registry.getLive(appSessionId) !== liveSession)
+        await run(liveSession.releaseWorkerPorts);
     }
     if (unregistered) {
       await run(() => {
@@ -2175,6 +2224,7 @@ export class SessionLifecycle {
     mcpServers: LocalMcpResource[],
     session: ProviderSession | undefined,
     liveSession: LiveSession | undefined,
+    workerPorts: WorkerPortUse | undefined,
   ): Promise<void> {
     const admission = liveSession?.createAdmission;
     admission?.cancel();
@@ -2209,33 +2259,43 @@ export class SessionLifecycle {
         return;
       }
     }
-    liveSession?.unsubscribe?.();
-    liveSession?.catalogUnsubscribe?.();
-    if (liveSession)
-      await runBestEffortAsync(() =>
-        this.dependencies.childSessions.closeParent(liveSession.summary.appSessionId),
-      );
-    if (liveSession) this.dependencies.compaction.forgetSession(liveSession.summary.appSessionId);
-    await Promise.all(mcpServers.map((server) => runBestEffortAsync(() => server.close())));
-    if (session) {
-      const untrack = liveSession
-        ? this.untrackProviderProcess(liveSession.summary.appSessionId, session)
-        : undefined;
-      await runBestEffortAsync(() => session.close());
-      untrack?.();
-    }
-    if (
-      liveSession &&
-      this.dependencies.registry.getLive(liveSession.summary.appSessionId) === liveSession
-    ) {
-      this.dependencies.context.forgetSession(liveSession);
-      if (await this.dependencies.registry.unregister(liveSession.summary.appSessionId)) {
-        this.dependencies.forgetInteractions(liveSession.summary.appSessionId);
-        this.dependencies.forgetEventFlow(liveSession.summary.appSessionId);
-        await this.dependencies.forgetProviderTranscript(liveSession.summary.appSessionId);
-        this.dependencies.forgetMissionControl(liveSession.summary.appSessionId);
-        this.dependencies.forgetPendingSettings(liveSession.summary.appSessionId);
+    try {
+      liveSession?.unsubscribe?.();
+      liveSession?.catalogUnsubscribe?.();
+      if (liveSession) {
+        const { appSessionId } = liveSession.summary;
+        await runBestEffortAsync(() => this.dependencies.childSessions.closeParent(appSessionId));
+        this.dependencies.compaction.forgetSession(appSessionId);
       }
+      await Promise.all(mcpServers.map((server) => runBestEffortAsync(() => server.close())));
+      if (session) {
+        const untrack = liveSession
+          ? this.untrackProviderProcess(liveSession.summary.appSessionId, session)
+          : undefined;
+        await runBestEffortAsync(() => session.close());
+        untrack?.();
+      }
+      if (
+        liveSession &&
+        this.dependencies.registry.getLive(liveSession.summary.appSessionId) === liveSession
+      ) {
+        const { appSessionId } = liveSession.summary;
+        this.dependencies.context.forgetSession(liveSession);
+        if (await this.dependencies.registry.unregister(appSessionId)) {
+          this.dependencies.forgetInteractions(appSessionId);
+          this.dependencies.forgetEventFlow(appSessionId);
+          await this.dependencies.forgetProviderTranscript(appSessionId);
+          this.dependencies.forgetMissionControl(appSessionId);
+          this.dependencies.forgetPendingSettings(appSessionId);
+        }
+      }
+    } finally {
+      if (
+        workerPorts &&
+        (!liveSession ||
+          this.dependencies.registry.getLive(liveSession.summary.appSessionId) !== liveSession)
+      )
+        await runBestEffortAsync(workerPorts.release);
     }
   }
 
@@ -2628,10 +2688,14 @@ function createLiveSession(
   session: ProviderSession,
   droid: FactorySession | undefined,
   mcp: StartedLocalMcpResources,
+  workerPorts?: WorkerPortUse,
 ): LiveSession {
   return {
     summary,
     session,
+    ...(workerPorts
+      ? { extraEnv: workerPorts.extraEnv, releaseWorkerPorts: workerPorts.release }
+      : {}),
     ...(droid ? { droid } : {}),
     turn: new PrimaryTurnState(),
     mcpServers: mcp.servers,
@@ -2648,7 +2712,7 @@ function stdioMcpCommandLines(configs: readonly McpServerConfig[]): string[] {
   );
 }
 
-async function runBestEffortAsync(action: () => Promise<void>): Promise<void> {
+async function runBestEffortAsync(action: () => Promise<void> | void): Promise<void> {
   try {
     await action();
   } catch {

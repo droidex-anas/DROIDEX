@@ -32,6 +32,7 @@ type Projects = Pick<
   | 'firePullRequestWake'
   | 'notePullRequest'
   | 'claimLeadWake'
+  | 'isLeadWakeCurrent'
   | 'settleLeadWake'
 >;
 
@@ -191,42 +192,43 @@ export class ProjectWakeQueue {
   private async deliver(projectId: string, watch: Watch): Promise<void> {
     if (this.closed || this.watches.get(projectId) !== watch || watch.turn || watch.stalled) return;
     const kicks = watch.kicks;
-    const wakes = await this.projects.claimLeadWake(projectId);
+    const claimed = await this.projects.claimLeadWake(projectId);
     const record = this.projects.find(projectId);
-    if (!wakes.length || !record) return;
-    // A stop or an archive empties the inbox while the delivery waits.
+    if (!claimed.length) return;
+    const current = (wake: { id: string }) => this.projects.isLeadWakeCurrent(projectId, wake.id);
+    const wakes = claimed.filter(current);
     const isCurrent = () =>
-      !this.closed &&
-      this.watches.get(projectId) === watch &&
-      wakes.every((wake) =>
-        this.projects.find(projectId)?.inbox.some((held) => held.id === wake.id),
-      );
-    let receipt: AutomationDeliveryReceipt;
-    try {
-      receipt = await this.lead.deliver(projectId, wakePrompt(record, wakes), isCurrent);
-    } catch (error) {
-      receipt = { status: 'unavailable', error: describe(error) };
+      !this.closed && this.watches.get(projectId) === watch && wakes.every(current);
+    let receipt: AutomationDeliveryReceipt = { status: 'cancelled' };
+    if (record && wakes.length && isCurrent()) {
+      try {
+        receipt = await this.lead.deliver(projectId, wakePrompt(record, wakes), isCurrent);
+      } catch (error) {
+        receipt = { status: 'unavailable', error: describe(error) };
+      }
     }
+    const currentBatch = isCurrent();
     if (receipt.status === 'busy' || receipt.status === 'unavailable') {
-      if (receipt.status === 'unavailable' && isCurrent()) this.failed(projectId, receipt.error);
-      this.stall(projectId, watch, kicks);
-      return;
-    }
-    if (receipt.status === 'cancelled') return;
-    if (receipt.status === 'accepted') {
+      if (currentBatch) {
+        if (receipt.status === 'unavailable') this.failed(projectId, receipt.error);
+        this.stall(projectId, watch, kicks);
+      }
+    } else if (receipt.status === 'accepted') {
       const release = () => {
         watch.turn = undefined;
         this.react(projectId);
       };
       watch.turn = receipt.settled.then(release, release);
-    } else if (isCurrent()) {
+    } else if (receipt.status === 'unknown' && currentBatch) {
       // The lead may have taken these wakes, so they are settled and never sent again.
       this.failed(projectId, receipt.error);
     }
     await this.projects.settleLeadWake(
       projectId,
-      wakes.map((wake) => wake.id),
+      claimed.map((wake) => wake.id),
+      receipt.status === 'accepted' || receipt.status === 'unknown',
     );
+    if (!wakes.length || !currentBatch) this.react(projectId);
   }
 
   private stall(projectId: string, watch: Watch, kicks: number): void {

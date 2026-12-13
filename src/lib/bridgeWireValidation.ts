@@ -311,6 +311,10 @@ export function isServerEvent(value: unknown): value is ServerEvent {
     case 'secret.outside_closed':
       return hasStrings(value, ['requestId']);
     case 'interaction.cancelled':
+      return (
+        hasStrings(value, ['appSessionId', 'requestId']) &&
+        (value.answeredByUser === undefined || value.answeredByUser === true)
+      );
     case 'question.answered':
       return hasStrings(value, ['appSessionId', 'requestId']);
     case 'context.updated':

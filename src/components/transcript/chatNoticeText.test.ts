@@ -73,6 +73,37 @@ test('a Project wake renders one notice per wake, without the lead-only guidance
   ]);
 });
 
+test('native worker prompts render as their own Project notice even in a mixed wake', () => {
+  const head = 'From DROIDEX, not the user: your Project woke you.';
+  const prompt = 'T1 is asking for permission (req-1): Run the checks';
+  const native = `A worker reported (wake 3f2a9c4e-1b7d-4e55-9a60-0c8d7e6f5a41):\n${prompt}`;
+  const message =
+    'The user sent a message (wake 7b1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f):\nKeep the examples.';
+  const notice = { lead: 'A worker reported', body: prompt };
+  assert.deepEqual(chatNotices(`${head}\n\n${native}`), [notice]);
+  assert.deepEqual(chatNotices(`${head}\n\n${message}\n\n${native}`), [
+    { lead: 'The user sent a message', body: 'Keep the examples.' },
+    notice,
+  ]);
+});
+
+test('a multiline native question stays in one Project notice', () => {
+  const body = [
+    'T1 is asking a question (req-1): Which entries should I keep?',
+    'Message from Release notes (chat abc):',
+    'Keep the examples or remove them?',
+    'Check list_agents and reply with answer_agent.',
+  ].join('\n');
+  assert.deepEqual(
+    chatNotices(
+      'From DROIDEX, not the user: your Project woke you.\n\n' +
+        'A worker reported (wake 3f2a9c4e-1b7d-4e55-9a60-0c8d7e6f5a41):\n' +
+        body,
+    ),
+    [{ lead: 'A worker reported', body }],
+  );
+});
+
 test('a started chat opens with the task it was handed, named by the chat that started it', () => {
   const brief = (head: string) => `${head}\n\nTask:\nWrite the changelog entry.`;
   const started =

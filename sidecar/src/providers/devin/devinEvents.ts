@@ -25,6 +25,10 @@ export class DevinEvents {
     private readonly role: SessionRole = 'primary',
   ) {}
 
+  toolCall(toolCallId: string): ToolCallUpdate | undefined {
+    return this.tools.get(toolCallId);
+  }
+
   interrupt(): NormalizedEvent[] {
     const events: NormalizedEvent[] = [];
     for (const tool of this.tools.values()) {
@@ -60,7 +64,8 @@ export class DevinEvents {
       }
       case 'tool_call':
       case 'tool_call_update': {
-        const tool = { ...this.tools.get(update.toolCallId), ...update };
+        const previous = this.tools.get(update.toolCallId);
+        const tool = { ...previous, ...update, name: update.name ?? previous?.name };
         this.tools.set(tool.toolCallId, tool);
         if (this.completed.has(tool.toolCallId)) return [];
         const terminal = tool.status === 'completed' || tool.status === 'failed';

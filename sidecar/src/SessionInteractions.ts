@@ -99,10 +99,10 @@ export class SessionInteractions {
   async handle(cmd: InteractionCommand): Promise<void> {
     switch (cmd.type) {
       case 'approval.respond':
-        await this.respondToApproval(cmd.appSessionId, cmd.requestId, cmd.outcome);
+        await this.respondToApproval(cmd.appSessionId, cmd.requestId, cmd.outcome, true);
         return;
       case 'question.respond':
-        this.respondToQuestion(cmd.appSessionId, cmd.requestId, cmd.cancelled, cmd.answers);
+        this.respondToQuestion(cmd.appSessionId, cmd.requestId, cmd.cancelled, cmd.answers, true);
         return;
     }
     cmd satisfies never;
@@ -304,7 +304,12 @@ export class SessionInteractions {
     });
   }
 
-  async respondToApproval(appSessionId: string, requestId: string, outcome: string): Promise<void> {
+  async respondToApproval(
+    appSessionId: string,
+    requestId: string,
+    outcome: string,
+    answeredByUser = false,
+  ): Promise<void> {
     const liveSession = this.dependencies.getLiveSession(appSessionId);
     if (!liveSession) return;
     const scope = this.scopes.get(liveSession.summary.appSessionId);
@@ -334,7 +339,12 @@ export class SessionInteractions {
       )
         return;
       pending.resolve(result);
-      this.dependencies.emit({ type: 'interaction.cancelled', appSessionId, requestId });
+      this.dependencies.emit({
+        type: 'interaction.cancelled',
+        appSessionId,
+        requestId,
+        ...(answeredByUser ? { answeredByUser: true } : {}),
+      });
       if (!this.hasPending(liveSession.summary.appSessionId))
         this.dependencies.onSessionAvailable?.(liveSession.summary.appSessionId);
     };
@@ -380,6 +390,7 @@ export class SessionInteractions {
     requestId: string,
     cancelled: boolean,
     answers: ProviderQuestionAnswers['answers'],
+    fromUser = false,
   ): boolean {
     const liveSession = this.dependencies.getLiveSession(appSessionId);
     if (!liveSession) return false;
@@ -390,6 +401,14 @@ export class SessionInteractions {
     resolve({ cancelled, answers });
     if (!this.hasPending(liveSession.summary.appSessionId))
       this.dependencies.onSessionAvailable?.(liveSession.summary.appSessionId);
+    // The window clears its own reply; Project workers also need to retire the lead's wake.
+    if (fromUser && projectToolRole(liveSession.summary) === 'worker')
+      this.dependencies.emit({
+        type: 'interaction.cancelled',
+        appSessionId: liveSession.summary.appSessionId,
+        requestId,
+        ...(cancelled ? {} : { answeredByUser: true }),
+      });
     return true;
   }
 
@@ -435,13 +454,19 @@ export class SessionInteractions {
     target: string,
     requestId: string,
     decision: 'allow' | 'deny',
+    options?: { projectLead?: boolean },
   ): Promise<boolean> {
     const actor = this.dependencies.getLiveSession(source);
     const live = this.dependencies.getLiveSession(target);
     const scope = live ? this.scopes.get(live.summary.appSessionId) : undefined;
     const pending = scope?.pendingPermissions.get(requestId);
     if (!actor || actor.closePromise || !pending || pending.responding) return false;
-    if (decision === 'allow' && !pending.approval.canApproveFor?.(actor.summary))
+    if (
+      decision === 'allow' &&
+      (options?.projectLead
+        ? pending.approval.confirmationType === 'exit_spec_mode' || pending.kind === 'spec'
+        : !pending.approval.canApproveFor?.(actor.summary))
+    )
       throw new Error(
         'DROIDEX cannot approve this request within your autonomy. Ask the user one question to approve it in the thread.',
       );
@@ -450,9 +475,7 @@ export class SessionInteractions {
       requestId,
       decision === 'allow' ? 'proceed_once' : 'refuse',
     );
-    if (this.dependencies.getLiveSession(target) !== live) return false;
-    this.dependencies.emit({ type: 'interaction.cancelled', appSessionId: target, requestId });
-    return true;
+    return this.dependencies.getLiveSession(target) === live;
   }
 
   hasPending(appSessionId: string): boolean {

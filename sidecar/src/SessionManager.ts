@@ -86,6 +86,7 @@ import type { ProjectRole } from './projects/projectMcpPolicy.js';
 import {
   projectToolRole,
   type ProjectMcpServerResource,
+  type ProjectSessionRef,
   type ProjectSessionTools,
 } from './projects/projectSessionTools.js';
 import type { ProjectService } from './projects/ProjectService.js';
@@ -1929,8 +1930,14 @@ export class SessionManager {
     return this.interactions.pendingApproval(appSessionId, requestId);
   }
 
-  approveFor(source: string, target: string, requestId: string, decision: 'allow' | 'deny') {
-    return this.interactions.approveFor(source, target, requestId, decision);
+  approveFor(
+    source: string,
+    target: string,
+    requestId: string,
+    decision: 'allow' | 'deny',
+    options?: { projectLead?: boolean },
+  ) {
+    return this.interactions.approveFor(source, target, requestId, decision, options);
   }
 
   /** Whether this conversation is open right now, rather than merely known. */
@@ -2275,13 +2282,21 @@ export class SessionManager {
   }
 
   private async startLocalMcpServers(
-    ref: { id: string; clientRef?: string; purpose?: SessionPurpose },
+    ref: ProjectSessionRef & { purpose?: SessionPurpose },
     kind: ProviderKind,
     cwd?: string,
   ): Promise<StartedLocalMcpResources> {
     const project = await this.projectTools?.serve(ref);
-    if (project)
-      return this.startProjectMcpServers(project.server, project.caller.role, kind, ref, cwd);
+    if (project) {
+      const mcp = await this.startProjectMcpServers(
+        project.server,
+        project.caller.role,
+        kind,
+        ref,
+        cwd,
+      );
+      return { ...mcp, retainWorkerPorts: project.retainWorkerPorts };
+    }
     // In-app MCP server modules pull in the provider SDKs and the canvas kit
     // chain; they load with the first session that needs them, not at boot.
     const [{ createAutomationMcpServer }, { createSessionsMcpServer }, { createBrowserMcpServer }] =

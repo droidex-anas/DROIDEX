@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { readdir, readFile, rm, stat } from 'node:fs/promises';
+import { lstat, readdir, readFile, rm, stat } from 'node:fs/promises';
 import { join, sep } from 'node:path';
 import type { ProjectFileEntry } from '@droidex/protocol';
 
@@ -19,6 +19,32 @@ export function fileVersion(content: string): string {
 /** The Project folders under `<root>/<projectId>/`. Only ProjectService calls this. */
 export class ProjectFolder {
   constructor(private readonly root: string) {}
+
+  async notes(projectId: string) {
+    const directory = join(this.folder(projectId), 'notes');
+    const entries = await readdir(directory, { withFileTypes: true }).catch((error: unknown) => {
+      if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return [];
+      throw error;
+    });
+    return Promise.all(
+      entries
+        .filter((entry) => entry.isFile() && NOTE_FILE.test(`notes/${entry.name}`))
+        .map(async ({ name }) => {
+          const path = `notes/${name}`;
+          const updatedAt = (await stat(join(directory, name))).mtimeMs;
+          return { path, updatedAt };
+        }),
+    );
+  }
+
+  async modifiedAt(projectId: string, path: string) {
+    try {
+      return Math.trunc((await stat(join(this.folder(projectId), checkedPath(path)))).mtimeMs);
+    } catch (error) {
+      if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return undefined;
+      throw error;
+    }
+  }
 
   async list(projectId: string): Promise<ProjectFileEntry[]> {
     const folder = this.folder(projectId);
@@ -76,10 +102,16 @@ export class ProjectFolder {
   }
 
   /** A failed record save must be able to put back even an unfinished hand edit. */
-  async restore(projectId: string, path: string, previous: string | undefined): Promise<void> {
+  async restore(
+    projectId: string,
+    path: string,
+    previous: string | undefined,
+    modifiedAt?: number,
+  ): Promise<void> {
     const file = join(this.folder(projectId), checkedPath(path));
     if (previous === undefined) await rm(file, { force: true });
-    else await writeFileAtomically(file, previous);
+    // Rolling back a report must not make an old handoff look fresh.
+    else await writeFileAtomically(file, previous, undefined, modifiedAt);
   }
 
   /** Writes a file DROIDEX renders itself, such as LEAD.md. */
@@ -97,7 +129,13 @@ export class ProjectFolder {
 
   private async current(projectId: string, path: string): Promise<string | undefined> {
     try {
-      return await readFile(join(this.folder(projectId), path), 'utf8');
+      let file = this.folder(projectId);
+      for (const part of path.split('/')) {
+        file = join(file, part);
+        if ((await lstat(file)).isSymbolicLink())
+          throw new Error(`${path} must not link to another Project file or folder.`);
+      }
+      return await readFile(file, 'utf8');
     } catch (error) {
       if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return undefined;
       throw error;

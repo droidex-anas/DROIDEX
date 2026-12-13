@@ -32,6 +32,7 @@ import { DevinTerminals } from './devinTerminals.js';
 import { consumeDevinForkSeed, readDevinForkSeed } from './devinForkSeed.js';
 import { selectValues } from './devinModels.js';
 import { devinPromptContent } from './devinPrompt.js';
+import { sessionGuidance } from '../../sessionGuidance.js';
 
 const MODES: Record<Autonomy, string> = {
   off: 'accept-edits',
@@ -96,6 +97,7 @@ export class DevinSession implements ProviderSession {
       (notification) => {
         this.update(notification);
       },
+      input.extraEnv,
     );
     this.client = new DevinClient(executable, input.cwd ?? homedir(), {
       terminals: this.terminals,
@@ -109,11 +111,16 @@ export class DevinSession implements ProviderSession {
         else if (this.queue) signal = this.permissionAbort.signal;
         if (this.isClosed || !signal || request.sessionId !== this.sessionId)
           return Promise.resolve({ outcome: { outcome: 'cancelled' } });
+        const { toolCallId } = request.toolCall;
+        const storedToolCall = childId
+          ? this.subagents?.toolCall(childId, toolCallId)
+          : this.mapper?.toolCall(toolCallId);
         return devinPermission(
           input.appSessionId ?? this.providerSessionId,
           request,
           input.interactions,
           signal,
+          { storedToolCall, ownedServerNames: input.ownedMcpServerNames },
         );
       },
     });
@@ -256,6 +263,13 @@ export class DevinSession implements ProviderSession {
             : { sessionId: this.providerSessionId, seed: this.pendingSeed },
           this.capabilities?.promptCapabilities,
         );
+        const guidance = sessionGuidance(undefined, undefined, this.input.projectRole);
+        if (guidance)
+          content.unshift({
+            type: 'text',
+            text: guidance,
+            annotations: { audience: ['assistant'] },
+          });
         if (this.pendingSeed !== undefined) {
           consumeDevinForkSeed(this.providerSessionId);
           this.pendingSeed = undefined;

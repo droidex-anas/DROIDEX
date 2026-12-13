@@ -403,7 +403,7 @@ export function renderBrief(brief: Brief): string {
 
 // tasks/T<n>/HANDOFF.md
 
-const HANDOFF_STATUSES = ['working', 'done', 'blocked', 'needs input', 'stopped'] as const;
+export const HANDOFF_STATUSES = ['working', 'done', 'blocked', 'needs input', 'stopped'] as const;
 
 type HandoffStatus = (typeof HANDOFF_STATUSES)[number];
 
@@ -420,11 +420,20 @@ const HANDOFF_KEYS = [
   'question',
 ] as const;
 
-export interface Handoff {
+export type Handoff = Partial<Record<(typeof HANDOFF_KEYS)[number], string>> & {
   status: HandoffStatus;
   updated: string;
-  /** What the worker needs answered; set when the status is needs input. */
-  question?: string;
+};
+
+export function renderHandoff(taskId: string, handoff: Handoff): string {
+  return [
+    `# ${taskId} handoff`,
+    ...HANDOFF_KEYS.flatMap((key) => {
+      const value = handoff[key];
+      return value === undefined ? [] : [field(key, value)];
+    }),
+    '',
+  ].join('\n');
 }
 
 export function parseHandoff(text: string, taskId: string): Parsed<Handoff> {
@@ -441,9 +450,9 @@ export function parseHandoff(text: string, taskId: string): Parsed<Handoff> {
   if (status === 'needs input' && !question)
     problems.push('A handoff that needs input says what in a "question:" line.');
   return result(problems, {
+    ...Object.fromEntries(values),
     status: status ?? 'working',
     updated: updated ?? '',
-    ...(question ? { question } : {}),
   });
 }
 

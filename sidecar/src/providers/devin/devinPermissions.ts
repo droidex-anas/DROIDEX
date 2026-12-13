@@ -2,21 +2,91 @@ import { createHash } from 'node:crypto';
 import type {
   RequestPermissionRequest,
   RequestPermissionResponse,
+  ToolCallUpdate,
 } from '@agentclientprotocol/sdk/unstable';
 import type { PermissionKind } from '@droidex/protocol';
-import { objectValue, trimmedString } from '../../values.js';
+import { normalizeMcpServerName, splitNamespacedTool } from '../../automations/permissionPolicy.js';
+import { objectValue, stringValue, trimmedString } from '../../values.js';
 import { nextInteractionRequestId, type ProviderInteractions } from '../interactions.js';
 import { devinToolName } from './devinEvents.js';
 
-function permissionSignature(toolCall: RequestPermissionRequest['toolCall']): string | undefined {
-  if (toolCall.kind === 'switch_mode' || toolCall.rawInput == null) return undefined;
+function mergeToolCall(toolCall: ToolCallUpdate, stored?: ToolCallUpdate): ToolCallUpdate {
+  if (!stored) return toolCall;
+  return {
+    ...toolCall,
+    kind: toolCall.kind ?? stored.kind,
+    title: toolCall.title ?? stored.title,
+    name: toolCall.name ?? stored.name,
+    rawInput: toolCall.rawInput ?? stored.rawInput,
+    locations: toolCall.locations ?? stored.locations,
+    content: toolCall.content ?? stored.content,
+    ...(stored._meta || toolCall._meta ? { _meta: { ...stored._meta, ...toolCall._meta } } : {}),
+  };
+}
+
+function permissionKind(kind: ToolCallUpdate['kind'], rule?: string): PermissionKind {
+  if (kind === 'edit' || kind === 'delete' || kind === 'move') return 'edit';
+  if (kind === 'execute') return 'exec';
+  if (kind === 'switch_mode') return 'spec';
+  if (rule && /^Exec(?:\(|$)/.test(rule)) return 'exec';
+  if (rule && /^(?:Edit|Write|NotebookEdit)(?:\(|$)/.test(rule)) return 'edit';
+  return 'other';
+}
+
+function ownedMcpTool(
+  toolCall: ToolCallUpdate,
+  rule: string | undefined,
+  ownedServerNames: readonly string[],
+): { serverName: string; toolName: string } | undefined {
+  const names = [
+    toolCall.name,
+    stringValue(toolCall._meta?.['cognition.ai/inferenceToolName']),
+    rule,
+  ];
+  const targets = names.flatMap((name) =>
+    name && /^mcp__/i.test(name) ? [splitNamespacedTool(name)] : [],
+  );
+  if (names.includes('mcp_call_tool')) {
+    const input = objectValue(toolCall.rawInput);
+    const serverName = trimmedString(input?.serverName);
+    const toolName = trimmedString(input?.toolName);
+    if (serverName && toolName) {
+      const split = splitNamespacedTool(toolName, serverName);
+      if (
+        split.serverName &&
+        normalizeMcpServerName(split.serverName) !== normalizeMcpServerName(serverName)
+      )
+        return undefined;
+      targets.push({ serverName, toolName: split.toolName });
+    }
+  }
+  const target = targets.at(0);
+  if (!target?.serverName || !target.toolName) return undefined;
+  const normalized = normalizeMcpServerName(target.serverName);
+  if (
+    targets.some(
+      ({ serverName, toolName }) =>
+        normalizeMcpServerName(serverName) !== normalized || toolName !== target.toolName,
+    )
+  )
+    return undefined;
+  const serverName = ownedServerNames.find((name) => normalizeMcpServerName(name) === normalized);
+  return serverName ? { serverName, toolName: target.toolName } : undefined;
+}
+
+function permissionSignature(
+  toolCall: ToolCallUpdate,
+  title: string,
+  input: unknown,
+): string | undefined {
+  if (toolCall.kind === 'switch_mode' || input == null) return undefined;
   const action = JSON.stringify({
     kind: toolCall.kind,
-    input: toolCall.rawInput,
+    input,
     locations: toolCall.locations,
     content: toolCall.content,
   });
-  return `devin::${devinToolName(toolCall)}::${createHash('sha256').update(action).digest('hex')}`;
+  return `devin::${title}::${createHash('sha256').update(action).digest('hex')}`;
 }
 
 export async function devinPermission(
@@ -24,49 +94,51 @@ export async function devinPermission(
   request: RequestPermissionRequest,
   interactions: ProviderInteractions,
   signal: AbortSignal,
+  context?: { storedToolCall?: ToolCallUpdate; ownedServerNames?: readonly string[] },
 ): Promise<RequestPermissionResponse> {
   const cancelled: RequestPermissionResponse = { outcome: { outcome: 'cancelled' } };
   const isCancelled = () => signal.aborted || !interactions.isActive();
   if (isCancelled()) return cancelled;
   const options = request.options.filter((option) => option.optionId.trim() !== 'plan_bypass');
-  const signature = permissionSignature(request.toolCall);
-  let kind: PermissionKind = 'other';
-  switch (request.toolCall.kind) {
-    case 'edit':
-      kind = 'edit';
-      break;
-    case 'execute':
-      kind = 'exec';
-      break;
-    case 'switch_mode':
-      kind = 'spec';
-      break;
-  }
+  const toolCall = mergeToolCall(request.toolCall, context?.storedToolCall);
+  const rule = stringValue(toolCall._meta?.['cognition.ai/permissionRule']);
+  const kind = permissionKind(toolCall.kind, rule);
+  const name = devinToolName(toolCall);
+  const title = name === 'Tool' ? (rule ?? name) : name;
+  const rawObject = objectValue(toolCall.rawInput);
+  const input = rawObject && Object.keys(rawObject).length === 0 ? undefined : toolCall.rawInput;
+  const signature = permissionSignature(toolCall, title, input);
+  const mcpTool =
+    kind === 'other' && context?.ownedServerNames?.length
+      ? ownedMcpTool(toolCall, rule, context.ownedServerNames)
+      : undefined;
   const plan =
     kind === 'spec'
-      ? (trimmedString(objectValue(request.toolCall.rawInput)?.plan) ??
+      ? (trimmedString(objectValue(toolCall.rawInput)?.plan) ??
         trimmedString(
-          (request.toolCall.content ?? [])
+          (toolCall.content ?? [])
             .flatMap((item) =>
               item.type === 'content' && item.content.type === 'text' ? [item.content.text] : [],
             )
             .join('\n'),
         ))
       : undefined;
+  const canAlwaysAllow =
+    Boolean(signature) && options.some((option) => option.kind === 'allow_always');
   const outcome = await interactions.requestApproval({
     request: {
       appSessionId,
       requestId: nextInteractionRequestId(),
       kind,
-      title: devinToolName(request.toolCall),
-      detail: plan ?? JSON.stringify(request.toolCall.rawInput ?? request.toolCall.title ?? ''),
+      title,
+      detail: plan ?? JSON.stringify(input ?? rule ?? toolCall.title ?? ''),
       ...(plan ? { plan } : {}),
-      canAlwaysAllow:
-        Boolean(signature) && options.some((option) => option.kind === 'allow_always'),
-      raw: request.toolCall,
+      canAlwaysAllow,
+      raw: toolCall,
     },
     confirmationType: kind === 'spec' ? 'exit_spec_mode' : kind,
-    ...(signature ? { signature } : {}),
+    ...(canAlwaysAllow && signature ? { signature } : {}),
+    ...(mcpTool ? { mcpTools: [mcpTool] } : {}),
     signal,
     canApproveFor: (actor) =>
       actor.provider === 'devin' &&
@@ -75,7 +147,7 @@ export async function devinPermission(
   });
   if (isCancelled() || outcome === 'cancel') return cancelled;
   let preferred = 'reject_once';
-  if (outcome === 'proceed_always') preferred = 'allow_always';
+  if (outcome === 'proceed_always' && canAlwaysAllow) preferred = 'allow_always';
   else if (outcome.startsWith('proceed')) preferred = 'allow_once';
   const option =
     options.find((value) => value.kind === preferred) ??

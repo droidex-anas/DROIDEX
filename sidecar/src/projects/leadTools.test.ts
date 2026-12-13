@@ -25,8 +25,8 @@ const pull = {
   statusCheckRollup: [],
 };
 
-test('only the lead gets the eleven tools and automatic approval on the Project server', async (t) => {
-  const { server, id, service, port, pullRequests } = await project(t);
+test('the Project server exposes and auto-approves only the tools of its role', async (t) => {
+  const { server, id, service } = await project(t);
   assert.deepEqual(server.tools.map((tool) => tool.name).sort(), [
     'answer_agent',
     'ask_user',
@@ -35,6 +35,7 @@ test('only the lead gets the eleven tools and automatic approval on the Project 
     'message_agent',
     'notify_user',
     'pr_status',
+    'read_handoff',
     'remember',
     'set_wake',
     'start_agent',
@@ -49,14 +50,27 @@ test('only the lead gets the eleven tools and automatic approval on the Project 
   assert.ok(!shouldAutoApproveProjectTool(server.name, 'mcp__other__start_agent', 'lead'));
   assert.ok(!shouldAutoApproveProjectTool('other', 'start_agent', 'lead'));
   assert.ok(!shouldAutoApproveProjectTool(server.name, 'unknown', 'lead'));
-  const worker = createProjectMcpServer(
-    { projectId: id, role: 'worker', taskId: 'T2' },
-    service,
-    port,
-    pullRequests,
-  );
-  assert.equal(worker.tools.length, 0);
+  const worker = createProjectMcpServer({ projectId: id, role: 'worker', taskId: 'T2' }, service, {
+    currentAttempt: () => undefined,
+  });
   const client = await connect(t, worker);
+  const { tools } = await client.listTools();
+  assert.deepEqual(tools.map(({ name }) => name).sort(), [
+    'ask',
+    'read_team',
+    'report',
+    'write_note',
+  ]);
+  for (const { name, inputSchema } of tools) {
+    assert.ok(shouldAutoApproveProjectTool(worker.name, name, 'worker'));
+    assert.ok(shouldAutoApproveProjectTool('', `mcp__droidex_project__${name}`, 'worker'));
+    for (const role of ['lead', 'rescue', undefined] as const)
+      assert.ok(!shouldAutoApproveProjectTool(worker.name, name, role));
+    assert.doesNotMatch(
+      JSON.stringify(inputSchema),
+      /"(?:oneOf|anyOf|allOf|\$ref)":|"items":\[|"type":"null"/,
+    );
+  }
   const reply = await client.callTool({ name: 'start_agent', arguments: start });
   assert.equal(reply.isError, true);
   assert.deepEqual(reply.content, [
@@ -82,7 +96,7 @@ test('HTTP exposes flat Codex-safe schemas and refuses bad inputs in one plain t
   const { server } = await project(t);
   const client = await connect(t, server);
   const { tools } = await client.listTools();
-  assert.equal(tools.length, 11);
+  assert.equal(tools.length, 12);
   for (const { inputSchema } of tools) {
     assert.doesNotMatch(
       JSON.stringify(inputSchema),
@@ -276,11 +290,13 @@ test('a queued reservation becomes launchable only when its bind settles', async
     }
     const expectedTask = service.leadRecord(id).tasks[3];
     const brief = await read('tasks/T4/BRIEF.md');
+    const parsed = parseBrief(brief.content, 'T4');
+    assert.ok(parsed.ok);
     const promote = () =>
       service.admitWorker(id, 'T4', {
         expectedTask,
         appSessionId: 'worker-T4',
-        content: brief.content,
+        brief: parsed.value,
         baseVersion: brief.version,
         planVersion: file.version,
         checkCurrent: () => {},
@@ -308,10 +324,12 @@ test('a refused promotion keeps its FIFO place ahead of a same-clock arrival', a
   const expectedTask = service.leadRecord(id).tasks.find((task) => task.id === 'T5');
   assert.ok(expectedTask);
   const brief = await read('tasks/T5/BRIEF.md');
+  const parsed = parseBrief(brief.content, 'T5');
+  assert.ok(parsed.ok);
   const promoted = await service.admitWorker(id, 'T5', {
     expectedTask,
     appSessionId: 'worker-T5',
-    content: brief.content,
+    brief: parsed.value,
     baseVersion: brief.version,
     planVersion: (await read('PLAN.md')).version,
     checkCurrent: () => {},

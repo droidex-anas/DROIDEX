@@ -34,7 +34,9 @@ export interface ChatLaunch {
  * A chat with the Project tools for its role. Its first prompt is what its
  * bind returns, once the chat has an id.
  */
-export type ProjectLaunch = Omit<ChatLaunch, 'prompt' | 'startedBy'> & { project: ProjectRole };
+export type ProjectLaunch = Omit<ChatLaunch, 'prompt' | 'startedBy'> & {
+  project: ProjectRole;
+};
 
 export interface ProjectPort {
   get(appSessionId: string): SessionSummary | undefined;

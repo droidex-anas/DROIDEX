@@ -33,6 +33,7 @@ export interface ProviderOpenInput {
   // A queued thread already owns its application identity before the provider opens.
   appSessionId?: string;
   cwd: string;
+  extraEnv?: Readonly<Record<string, string>>;
   sessionPurpose?: SessionPurpose;
   /** The kit version the working folder's design-system.json names, which its system prompt says to build from. */
   appDesignSystem?: DesignSystemRef;
@@ -65,6 +66,7 @@ export interface ProviderResumeInput {
   // (a Codex thread id); absent for providers that resume by session id.
   resumeId?: string;
   cwd?: string;
+  extraEnv?: Readonly<Record<string, string>>;
   mcpServers?: McpServerConfig[];
   ownedMcpServerNames?: readonly string[];
   inAppMcpServers?: SdkMcpServer[];

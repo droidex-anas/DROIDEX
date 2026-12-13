@@ -1,9 +1,10 @@
-import { readFile } from 'node:fs/promises';
+import { readFile, rm } from 'node:fs/promises';
 import { z } from 'zod';
-import { PROJECT_TASK_STATES, PROVIDER_KINDS } from '@droidex/protocol';
+import { DROID_PROFILES, PROJECT_TASK_STATES, PROVIDER_KINDS } from '@droidex/protocol';
 
 import { writeFileAtomically } from './atomicWrite.js';
 import type { ProjectRecord } from './types.js';
+import { parsePortRange } from './portRanges.js';
 
 const text = z.string().min(1);
 const time = z.number().int().nonnegative();
@@ -11,6 +12,17 @@ const assignment = {
   workerAppSessionId: text.optional(),
   queuedAt: time.optional(),
   assignmentId: text.optional(),
+  ports: text.refine((value) => parsePortRange(value) !== undefined).optional(),
+  queuedLaunch: z
+    .object({
+      harness: z.enum(PROVIDER_KINDS),
+      model: text,
+      profile: z.enum(DROID_PROFILES).optional(),
+      effort: z.enum(['low', 'medium', 'high']).optional(),
+      restart: z.boolean(),
+    })
+    .strict()
+    .optional(),
 };
 
 const recordSchema = z
@@ -38,6 +50,17 @@ const recordSchema = z
                 .strict(),
               previousBrief: z.string().optional(),
               briefVersion: text,
+            })
+            .strict()
+            .optional(),
+          handoffUpdatedAt: time.optional(),
+          lastReport: text.optional(),
+          pendingQuestion: z
+            .object({
+              requestId: text,
+              summary: text,
+              options: z.array(text).max(4),
+              createdAt: time,
             })
             .strict()
             .optional(),
@@ -72,6 +95,7 @@ const recordSchema = z
           kind: z.enum(['message', 'report', 'time', 'pull-request']),
           text,
           at: time,
+          nativeRequest: z.object({ appSessionId: text, requestId: text }).strict().optional(),
         })
         .strict(),
     ),
@@ -95,6 +119,14 @@ const recordSchema = z
 
 const recordsSchema = z.array(recordSchema);
 
+const handoffUndo = z.object({
+  projectId: z.string().uuid(),
+  taskId: z.string().regex(/^T[1-9]\d*$/),
+  priorReportAt: time.optional(),
+  version: text,
+  previous: z.object({ content: z.string(), updatedAt: time }).optional(),
+});
+
 /** `records.json`: every Project record in one file, replaced whole on each save. */
 export class ProjectStore {
   constructor(private readonly path: string) {}
@@ -114,5 +146,23 @@ export class ProjectStore {
 
   async save(records: ProjectRecord[], checkCurrent?: () => void): Promise<void> {
     await writeFileAtomically(this.path, JSON.stringify(records), checkCurrent);
+  }
+
+  // ProjectService serializes all writes, so at most one handoff can be between renames.
+  saveHandoffUndo(undo: z.infer<typeof handoffUndo>) {
+    return writeFileAtomically(`${this.path}.handoff`, JSON.stringify(undo));
+  }
+
+  async loadHandoffUndo() {
+    try {
+      return handoffUndo.parse(JSON.parse(await readFile(`${this.path}.handoff`, 'utf8')));
+    } catch (error) {
+      if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return undefined;
+      throw error;
+    }
+  }
+
+  clearHandoffUndo() {
+    return rm(`${this.path}.handoff`, { force: true });
   }
 }

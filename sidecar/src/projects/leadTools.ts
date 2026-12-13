@@ -1,4 +1,3 @@
-import type { DroidTool } from '@factory/droid-sdk/node';
 import {
   DROID_PROFILES,
   PROVIDER_KINDS,
@@ -8,19 +7,34 @@ import {
 import { z } from 'zod';
 
 import { enabledDroidProfiles } from '../droidProfiles.js';
-import { parsePlan, renderBrief, type Plan } from './formats.js';
+import { parsePlan, type Brief, type Plan } from './formats.js';
 import type { PullRequestPort } from './pullRequests.js';
 import {
   checkTaskOrder,
   MAX_WAKE_MINUTES,
   projectHarnessNames as names,
-  WAKE_TOO_LATE,
   workerSlots,
   unsettledStartText,
   type ProjectService,
 } from './ProjectService.js';
 import type { LEAD_TOOL_NAMES } from './projectMcpPolicy.js';
-import type { ProjectRecord, ProjectTask, ProjectWaiting, WakeRequest } from './types.js';
+import {
+  bounded,
+  cut,
+  errorMessage,
+  localTime,
+  minutesAgo,
+  projectTool,
+  text,
+  tooSoon,
+} from './projectTools.js';
+import type {
+  ProjectRecord,
+  ProjectTask,
+  ProjectWaiting,
+  QueuedWorkerLaunch,
+  WakeRequest,
+} from './types.js';
 
 type Pending = { requestId: string; summary: string } & (
   | { kind: 'permission'; gate: 'none' | 'unreadable' | { kind: string; detail: string } }
@@ -35,9 +49,11 @@ interface Worker {
   ports?: string;
   activity: 'busy' | 'idle' | 'stopped';
   pending: readonly Pending[];
-  lastReport?: string;
-  handoffUpdatedAt?: number;
-  handoffStale: boolean;
+}
+
+interface WorktreeChanges {
+  lastCommitAt?: number;
+  lastUncommittedChangeAt?: number;
 }
 
 interface Assignment {
@@ -70,21 +86,14 @@ export interface LeadToolPort {
     )
   >;
   worker(taskId: string, appSessionId?: string): Worker | undefined;
+  workerChanges(worktree: string): Promise<WorktreeChanges | undefined>;
   /** Bind before the first turn, without a session id for a queued workspace.
    * Reuse the task's workspace on restart. A refusal or throw must not leave
    * a worker able to start or run; 'unknown' means one may be running. */
-  startWorker(
-    input: {
-      taskId: string;
-      harness: ProviderKind;
-      profile?: DroidProfile;
-      model: string;
-      effort?: 'low' | 'medium' | 'high';
-      restart: boolean;
-      queue: boolean;
-    },
+  startWorker: (
+    input: QueuedWorkerLaunch & { taskId: string; queue: boolean },
     bind: (assignment: Assignment) => Promise<string>,
-  ): Promise<Assignment | null | undefined | 'unknown'>;
+  ) => Promise<Assignment | null | undefined | 'unknown'>;
   messageWorker(appSessionId: string, message: string): Promise<'now' | 'next-turn'>;
   answeredRequest(
     appSessionId: string,
@@ -101,18 +110,6 @@ const task = z
   .string()
   .max(3)
   .regex(/^T[1-9][0-9]?$/, 'Use a task id from T1 to T99.');
-// Unlike Zod's max (UTF-16 units), a Unicode pattern counts JSON Schema characters.
-const bounded = (max: number) =>
-  z
-    .string()
-    .regex(
-      new RegExp(`^[\\s\\S]{0,${String(max)}}$`, 'u'),
-      `the limit is ${max.toLocaleString('en-US')}.`,
-    );
-const text = (max: number) =>
-  bounded(max)
-    .min(1)
-    .refine((value) => /\S/.test(value), 'Give non-blank text.');
 const line = (max: number) =>
   bounded(max)
     .min(1)
@@ -172,32 +169,6 @@ const wakeInput = z.object({
   note: text(200),
 });
 
-const tooSoon = 'Pick a time at least 5 minutes from now.';
-
-function projectToolFailure(error: z.ZodError, input: unknown): string {
-  const issue = error.issues[0];
-  const field = issue.path.join('.') || 'input';
-  if (issue.code === 'unrecognized_keys') return `${issue.keys[0]}: omit this field.`;
-  if (issue.path[0] === 'in_minutes') {
-    if (issue.code === 'too_small') return tooSoon;
-    if (issue.code === 'too_big') return WAKE_TOO_LATE;
-  }
-  if (
-    issue.code === 'invalid_string' &&
-    issue.validation === 'regex' &&
-    issue.message.startsWith('the limit is ')
-  ) {
-    let value = input;
-    for (const key of issue.path) {
-      if (!value || typeof value !== 'object') break;
-      value = Object.getOwnPropertyDescriptor(value, key)?.value;
-    }
-    if (typeof value === 'string')
-      return `${field}: ${Array.from(value).length.toLocaleString('en-US')} characters; ${issue.message}`;
-  }
-  return `${field}: ${issue.message}`;
-}
-
 type RecordSnapshot = Readonly<ProjectRecord>;
 type LeadToolName = (typeof LEAD_TOOL_NAMES)[number];
 
@@ -207,43 +178,13 @@ export function leadTools(
   port: LeadToolPort,
   pullRequests: PullRequestPort,
 ) {
-  let pending = Promise.resolve();
+  const define = projectTool<LeadToolName, RecordSnapshot>(current);
   function current(expected?: RecordSnapshot) {
     const record = projects.leadRecord(projectId);
     if (!port.isCurrent()) throw new Error('This lead session is no longer active.');
     if (expected && record !== expected)
       throw new Error('This Project changed. Check list_agents and try again.');
     return record;
-  }
-
-  function define<S extends z.ZodRawShape>(
-    name: LeadToolName,
-    description: string,
-    schema: z.ZodObject<S>,
-    run: (input: z.infer<z.ZodObject<S>>, record: RecordSnapshot) => Promise<object>,
-  ): DroidTool {
-    // SDK tool() parses and strips fields before the handler can return a refusal.
-    return {
-      name,
-      description,
-      inputSchema: schema.shape,
-      handler(raw) {
-        const call = pending.then(async () => {
-          try {
-            const record = current();
-            const input = schema.strict().parse(raw);
-            const result = await run(input, record);
-            return { content: [{ type: 'text' as const, text: JSON.stringify(result) }] };
-          } catch (error) {
-            const message =
-              error instanceof z.ZodError ? projectToolFailure(error, raw) : errorMessage(error);
-            return { isError: true, content: [{ type: 'text' as const, text: message }] };
-          }
-        });
-        pending = call.then(() => undefined);
-        return call;
-      },
-    };
   }
 
   async function planFor(record: RecordSnapshot) {
@@ -267,6 +208,25 @@ export function leadTools(
     return { plan, spec, task, worker: port.worker(id, task.workerAppSessionId) };
   }
 
+  async function handoffStaleness(
+    record: RecordSnapshot,
+    worker: Worker | undefined,
+    updatedAt: number | undefined,
+  ) {
+    if (updatedAt === undefined) return 'HANDOFF.md is missing.';
+    const changes = worker && (await port.workerChanges(worker.worktree));
+    current(record);
+    if (!changes) return 'Worktree could not be checked against HANDOFF.md.';
+    if (changes.lastCommitAt !== undefined && changes.lastCommitAt > updatedAt)
+      return 'The last commit is newer than HANDOFF.md.';
+    if (
+      changes.lastUncommittedChangeAt !== undefined &&
+      changes.lastUncommittedChangeAt > updatedAt
+    )
+      return 'An uncommitted change is newer than HANDOFF.md.';
+    return null;
+  }
+
   function checkAdmission(record: RecordSnapshot, target: Awaited<ReturnType<typeof taskFor>>) {
     const { plan, task, worker, spec } = target;
     const { id, harness } = spec;
@@ -277,7 +237,7 @@ export function leadTools(
       record.waiting.some((item) => item.taskId === id && item.kind === 'question')
     )
       throw new Error(`${id} is waiting on your question to the user. Start it after the answer.`);
-    if (task.state === 'working' || task.state === 'queued') {
+    if (task.state === 'working' || (task.state === 'queued' && task.queuedLaunch)) {
       throw new Error(
         `${id} already has a worker (${names[worker?.harness ?? harness]}, ${task.state}). Steer it with message_agent.`,
       );
@@ -321,78 +281,41 @@ export function leadTools(
     const path = `tasks/${id}/BRIEF.md`;
     const baseVersion = await projects.briefVersion(projectId, id);
     const queue = workerSlots(current().tasks).admission(id).state === 'queued';
-    let queuePosition: number | undefined;
-    const restart = task.state === 'paused';
-    let settle: ((outcome: 'accepted' | 'refused' | 'unknown') => Promise<void>) | undefined;
-    let result: Assignment | null | undefined | 'unknown';
-    let startFailure: { error: unknown } | undefined;
-    try {
-      result = await port.startWorker(
-        {
-          taskId: id,
-          harness: provider,
-          model,
-          profile,
-          queue,
-          restart,
-          effort: provider === 'droid' || provider === 'opencode' ? undefined : effort,
+    const started = await launchWorker(projects, projectId, port.startWorker, {
+      settings: {
+        taskId: id,
+        harness: provider,
+        model,
+        profile,
+        queue,
+        restart: task.state === 'paused',
+        effort: provider === 'droid' || provider === 'opencode' ? undefined : effort,
+      },
+      task,
+      planVersion: plan.version,
+      baseVersion,
+      checkCurrent: current,
+      checkWorkspace: (assignment) => {
+        checkWorkspace(current(), port, task, assignment);
+      },
+      brief: {
+        taskId: id,
+        title: spec.title,
+        fields: {
+          goal: record.goal,
+          'your words': words,
+          task: input.task_text,
+          'done when': spec.doneWhen,
+          context: input.context?.trim() ? input.context : 'none',
+          'already decided': input.already_decided?.trim() ? input.already_decided : 'none',
+          'may touch': input.may_touch.map((glob) => `- ${glob}`).join('\n') || 'none',
+          'needs a yes': 'merge to main, deploy, delete, spend, send outside, change goal',
+          'when done': 'Write HANDOFF.md and report to the lead.',
         },
-        async (assignment) => {
-          const latest = current();
-          checkWorkspace(latest, port, task, assignment);
-          const brief = renderBrief({
-            taskId: id,
-            title: spec.title,
-            fields: {
-              goal: record.goal,
-              'your words': words,
-              task: input.task_text,
-              'done when': spec.doneWhen,
-              context: input.context?.trim() ? input.context : 'none',
-              'already decided': input.already_decided?.trim() ? input.already_decided : 'none',
-              'may touch': input.may_touch.map((glob) => `- ${glob}`).join('\n') || 'none',
-              ports: assignment.ports ?? undefined,
-              'needs a yes': 'merge to main, deploy, delete, spend, send outside, change goal',
-              'when done': 'Write HANDOFF.md and report to the lead.',
-            },
-          });
-          const admission = await projects.admitWorker(projectId, id, {
-            appSessionId: assignment.appSessionId,
-            content: brief,
-            baseVersion,
-            planVersion: plan.version,
-            expectedTask: task,
-            checkCurrent: current,
-          });
-          if (!('settle' in admission)) throw new Error(`${id} was not admitted.`);
-          settle = admission.settle;
-          if (admission.state === 'queued') queuePosition = admission.position;
-          current();
-          return restart
-            ? `You are continuing ${id}. Read HANDOFF.md, then run git status and the done-when check before you change anything.\n\n${brief}`
-            : brief;
-        },
-      );
-    } catch (error) {
-      startFailure = { error };
-    }
-    let outcome: 'accepted' | 'refused' | 'unknown' = result ? 'accepted' : 'refused';
-    if (result === 'unknown') outcome = 'unknown';
-    try {
-      await settle?.(outcome);
-    } catch (error) {
-      const problem = {
-        accepted: `The start of ${id} was accepted, but its confirmation could not be saved.`,
-        refused: `The start of ${id} was refused, but its reservation could not be withdrawn.`,
-        unknown: `The worker for ${id} could not be stopped, and that could not be saved.`,
-      }[outcome];
-      throw new Error(`${problem} ${errorMessage(error)} Retry after storage recovers.`, {
-        cause: error,
-      });
-    }
-    if (startFailure) throw startFailure.error;
-    if (result === 'unknown') throw new Error(unsettledStartText(id));
-    if (!result || !settle) throw new Error(`${id} was not admitted. Try starting it again.`);
+      },
+    });
+    if (!started) throw new Error(`${id} was not admitted. Try starting it again.`);
+    const { result, queuePosition } = started;
     return {
       task: id,
       state: queuePosition === undefined ? 'working' : 'queued',
@@ -412,13 +335,11 @@ export function leadTools(
     const { task: id, request_id: requestId } = input;
     const { task, worker } = await taskFor(record, id);
     const session = task.workerAppSessionId;
-    const request = worker?.pending.find((item) => item.requestId === requestId);
+    const request = pendingRequests(task, worker).find((item) => item.requestId === requestId);
     if (!session || !request || !isRunning(task, worker)) {
       const prior = session && port.answeredRequest(session, requestId);
       if (prior) {
-        const minutes = Math.floor((Date.now() - prior.at) / 60_000);
-        const ago =
-          minutes < 1 ? 'just now' : `${String(minutes)} minute${minutes === 1 ? '' : 's'} ago`;
+        const ago = minutesAgo(prior.at);
         throw new Error(`That request was already answered by the ${prior.by} ${ago}.`);
       }
       throw new Error(`${id} has no request ${requestId}.`);
@@ -426,7 +347,13 @@ export function leadTools(
     const reply = workerAnswer(input, request);
     if (record.waiting.some((item) => item.id === requestId))
       throw new Error(`${id} has no request ${requestId}.`);
-    await port.answerWorker(session, requestId, reply);
+    if (task.pendingQuestion?.requestId === requestId && !('decision' in reply)) {
+      const answer = 'option' in reply ? reply.option : reply.text;
+      await projects.answerWorkerQuestion(projectId, task, () => {
+        current();
+        return port.messageWorker(session, `From the lead:\n\n${answer}`);
+      });
+    } else await port.answerWorker(session, requestId, reply);
     return { task: id, request_id: requestId, kind: request.kind, answered_by: 'lead' };
   }
 
@@ -581,25 +508,53 @@ export function leadTools(
         const plan = await planFor(record);
         const tasks = plan?.parsed.ok ? plan.parsed.value.tasks : [];
         const { running, limit, queued } = workerSlots(record.tasks);
-        const workers = tasks.map(({ id, title, harness }) => {
-          const task = record.tasks.find((t) => t.id === id);
-          const worker = port.worker(id, task?.workerAppSessionId);
-          return {
-            task: id,
-            title,
-            harness,
-            ...workerDetails(worker),
-            state: task?.state ?? 'planned',
-            queue_position: queued.indexOf(id) + 1 || null,
-            app_session_id: task?.workerAppSessionId ?? null,
-            pull_request: task?.pullRequestUrl ?? null,
-          };
-        });
+        const workers = await Promise.all(
+          tasks.map(async ({ id, title, harness }) => {
+            const task = record.tasks.find((t) => t.id === id);
+            const updatedAt = await projects.handoffTime(projectId, id);
+            current(record);
+            const worker = port.worker(id, task?.workerAppSessionId);
+            const stale = (await handoffStaleness(record, worker, updatedAt)) !== null;
+            current(record);
+            return {
+              task: id,
+              title,
+              harness,
+              ...workerDetails(worker, task, updatedAt, stale),
+              state: task?.state ?? 'planned',
+              queue_position: queued.indexOf(id) + 1 || null,
+              app_session_id: task?.workerAppSessionId ?? null,
+              pull_request: task?.pullRequestUrl ?? null,
+            };
+          }),
+        );
         return {
           plan_version: plan?.version ?? null,
           running,
           limit,
           workers,
+        };
+      },
+    ),
+    define(
+      'read_handoff',
+      'Read a task’s HANDOFF.md and check for newer work in its worktree.',
+      z.object({ task }),
+      async ({ task: id }, record) => {
+        const { worker } = await taskFor(record, id);
+        const file = await projects.readHandoff(projectId, id);
+        current(record);
+        if (!file)
+          throw new Error(`${id} has no HANDOFF.md yet. Its worker writes it with report.`);
+        const reason = await handoffStaleness(record, worker, file.updatedAt);
+        current(record);
+        return {
+          task: id,
+          path: file.path,
+          updated_at: isoTime(file.updatedAt),
+          stale: reason !== null,
+          stale_reason: reason,
+          content: cut(file.content, 16_000),
         };
       },
     ),
@@ -703,6 +658,77 @@ export function leadTools(
       },
     ),
   ];
+}
+
+export async function launchWorker(
+  projects: ProjectService,
+  projectId: string,
+  start: LeadToolPort['startWorker'],
+  {
+    settings,
+    task,
+    planVersion,
+    baseVersion,
+    checkCurrent,
+    checkWorkspace,
+    brief,
+  }: {
+    settings: Parameters<LeadToolPort['startWorker']>[0];
+    task: ProjectTask;
+    planVersion: string;
+    baseVersion?: string;
+    checkCurrent: () => void;
+    checkWorkspace?: (assignment: Assignment) => void;
+    brief: Brief;
+  },
+) {
+  const { taskId, queue, ...queuedLaunch } = settings;
+  let queuePosition: number | undefined;
+  let settle: ((outcome: 'accepted' | 'refused' | 'unknown') => Promise<void>) | undefined;
+  let result: Awaited<ReturnType<LeadToolPort['startWorker']>>;
+  let startFailure: { error: unknown } | undefined;
+  try {
+    result = await start(settings, async (assignment) => {
+      checkCurrent();
+      checkWorkspace?.(assignment);
+      const admission = await projects.admitWorker(projectId, taskId, {
+        appSessionId: assignment.appSessionId,
+        ports: assignment.ports ?? undefined,
+        queuedLaunch: queue ? queuedLaunch : undefined,
+        brief,
+        baseVersion,
+        planVersion,
+        expectedTask: task,
+        checkCurrent,
+      });
+      settle = admission.settle;
+      if (admission.state === 'queued') queuePosition = admission.position;
+      checkCurrent();
+      return settings.restart
+        ? `You are continuing ${taskId}. Read HANDOFF.md, then run git status and the done-when check before you change anything.\n\n${admission.brief}`
+        : admission.brief;
+    });
+  } catch (error) {
+    startFailure = { error };
+  }
+  let outcome: 'accepted' | 'refused' | 'unknown' = 'refused';
+  if (result === 'unknown') outcome = 'unknown';
+  else if (result) outcome = 'accepted';
+  try {
+    await settle?.(outcome);
+  } catch (error) {
+    const problem = {
+      accepted: `The start of ${taskId} was accepted, but its confirmation could not be saved.`,
+      refused: `The start of ${taskId} was refused, but its reservation could not be withdrawn.`,
+      unknown: `The worker for ${taskId} could not be stopped, and that could not be saved.`,
+    }[outcome];
+    throw new Error(`${problem} ${errorMessage(error)} Retry after storage recovers.`, {
+      cause: error,
+    });
+  }
+  if (startFailure) throw startFailure.error;
+  if (result === 'unknown') throw new Error(unsettledStartText(taskId));
+  return result && settle ? { result, queuePosition } : undefined;
 }
 
 function checkWorkspace(
@@ -813,19 +839,35 @@ function questionAnswer(
   return { text };
 }
 
-function workerDetails(worker: Worker | undefined) {
+function pendingRequests(
+  task: ProjectTask | undefined,
+  worker: Worker | undefined,
+): readonly Pending[] {
+  const pending = worker?.pending ?? [];
+  return task?.pendingQuestion
+    ? [{ kind: 'question', ...task.pendingQuestion }, ...pending]
+    : pending;
+}
+
+function workerDetails(
+  worker: Worker | undefined,
+  task: ProjectTask | undefined,
+  updatedAt: number | undefined,
+  stale: boolean,
+) {
   return {
     model: worker?.model ?? null,
-    pending:
-      worker?.pending.slice(0, 5).map((request) => ({
+    pending: pendingRequests(task, worker)
+      .slice(0, 5)
+      .map((request) => ({
         request_id: request.requestId,
         kind: request.kind,
         summary: Array.from(request.summary).slice(0, 200).join(''),
         gated: request.kind === 'permission' && request.gate !== 'none',
-      })) ?? [],
-    last_report: worker?.lastReport?.split(/\r?\n/, 1)[0] ?? null,
-    handoff_updated_at: isoTime(worker?.handoffUpdatedAt),
-    handoff_stale: worker?.handoffStale ?? true,
+      })),
+    last_report: task?.lastReport ?? null,
+    handoff_updated_at: isoTime(updatedAt),
+    handoff_stale: stale,
     ports: worker?.ports ?? null,
   };
 }
@@ -846,10 +888,6 @@ function timeWake(
   return { kind: 'time', at, note };
 }
 
-function errorMessage(error: unknown) {
-  return error instanceof Error ? error.message : String(error);
-}
-
 function isRunning(task: ProjectTask, worker: Worker | undefined) {
   return (
     (task.resumeState ?? task.state) === 'working' &&
@@ -868,14 +906,4 @@ function wakeTime(value: string) {
   )
     throw new Error('at: use ISO 8601 or local YYYY-MM-DD HH:MM.');
   return time;
-}
-
-function localTime(at: number) {
-  const date = new Date(at);
-  const today = date.toDateString() === new Date().toDateString();
-  return date.toLocaleString('en-US', {
-    ...(!today && { month: 'short', day: 'numeric' }),
-    hour: 'numeric',
-    minute: '2-digit',
-  });
 }

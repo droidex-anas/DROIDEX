@@ -75,6 +75,7 @@ export class CodexProvider implements Provider {
     appDesignSystem,
     inAppMcpServers,
     projectRole,
+    extraEnv,
   }: ProviderOpenInput): Promise<ProviderSession> {
     // Codex's thread id is the separate resume handle, never the application identity.
     return this.openSession({
@@ -91,6 +92,7 @@ export class CodexProvider implements Provider {
       },
       interactions,
       inAppMcpServers,
+      extraEnv,
     });
   }
 
@@ -109,6 +111,7 @@ export class CodexProvider implements Provider {
       resumeId,
       inAppMcpServers,
       projectRole,
+      extraEnv,
     }: ProviderResumeInput,
   ): Promise<ProviderSession> {
     if (!resumeId)
@@ -131,6 +134,7 @@ export class CodexProvider implements Provider {
         },
         interactions,
         inAppMcpServers,
+        extraEnv,
       },
       resumeId,
       forkClient,
@@ -250,7 +254,10 @@ export class CodexProvider implements Provider {
   }
 
   private async openSession(
-    input: Omit<CodexSessionInput, 'client' | 'onUsage'>,
+    {
+      extraEnv,
+      ...input
+    }: Omit<CodexSessionInput, 'client' | 'onUsage'> & Pick<ProviderOpenInput, 'extraEnv'>,
     resumeId?: string,
     forkClient?: AppServerClient,
   ): Promise<ProviderSession> {
@@ -258,7 +265,7 @@ export class CodexProvider implements Provider {
     if (!client) {
       const executable = resolveCodexPath();
       if (!executable) throw new Error(INSTALL_HINT);
-      client = new AppServerClient(executable, input.cwd);
+      client = new AppServerClient(executable, input.cwd, extraEnv);
     }
     // New clients need handlers before initialize; a fork client has already
     // initialized and keeps its process for the copy's resume.

@@ -53,6 +53,7 @@ export interface ChildParentLease {
   // Opening a child runtime is supported only through the parent's SDK session.
   droid?: FactorySession;
   mcpConfigs: McpServerConfig[];
+  readonly extraEnv?: Readonly<Record<string, string>>;
   readonly turn: Pick<PrimaryTurnState, 'closeMode'>;
 }
 

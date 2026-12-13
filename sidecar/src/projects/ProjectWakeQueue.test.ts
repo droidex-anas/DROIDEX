@@ -10,6 +10,7 @@ import { ProjectService, WAKE_CAP, WAKE_CAP_ITEM_ID } from './ProjectService.js'
 import { ProjectWakeQueue } from './ProjectWakeQueue.js';
 import { ProjectStore } from './projectStore.js';
 import type { PullRequestReading } from './pullRequests.js';
+import type { ProjectTask } from './types.js';
 
 const realSetTimeout = globalThis.setTimeout;
 const COALESCE_MS = 500;
@@ -37,7 +38,7 @@ const reading = (
  * A ProjectService on a temporary profile under mocked time, a queue over it,
  * and a lead and `gh` the test controls. `restart` is an app restart.
  */
-async function wakeQueue(t: TestContext) {
+async function wakeQueue(t: TestContext, tasks: ProjectTask[] = []) {
   t.mock.timers.enable({
     apis: ['setTimeout', 'setInterval', 'Date'],
     now: Date.UTC(2026, 11, 12, 9),
@@ -45,9 +46,12 @@ async function wakeQueue(t: TestContext) {
   const root = await mkdtemp(join(tmpdir(), 'droidex-queue-'));
   const prompts: string[] = [];
   const problems: string[] = [];
-  const lead = {
-    receipt: (): Promise<AutomationDeliveryReceipt> =>
-      Promise.resolve({ status: 'accepted', settled: Promise.resolve() }),
+  const lead: {
+    ready: (isCurrent: () => boolean) => Promise<boolean>;
+    receipt: () => Promise<AutomationDeliveryReceipt>;
+  } = {
+    ready: () => Promise.resolve(true),
+    receipt: () => Promise.resolve({ status: 'accepted', settled: Promise.resolve() }),
   };
   const gh = { calls: 0, next: reading('pending') };
   let service: ProjectService;
@@ -57,7 +61,8 @@ async function wakeQueue(t: TestContext) {
     queue = new ProjectWakeQueue(
       service,
       {
-        deliver: (_id, prompt) => {
+        deliver: async (_id, prompt, isCurrent) => {
+          if (!(await lead.ready(isCurrent))) return { status: 'cancelled' };
           prompts.push(prompt);
           return lead.receipt();
         },
@@ -79,6 +84,13 @@ async function wakeQueue(t: TestContext) {
     cwd: root,
     lead: { provider: 'droid' },
   });
+  if (tasks.length) {
+    const store = new ProjectStore(join(root, 'projects', 'records.json'));
+    const [record] = await store.load();
+    await store.save([{ ...record, tasks }]);
+    queue!.close();
+    await open();
+  }
   t.after(async () => {
     queue.close();
     t.mock.timers.reset();
@@ -171,6 +183,62 @@ test('a busy lead keeps its wakes until it is kicked, and a refused delivery doe
   p.advance(COALESCE_MS);
   await p.until(() => p.service.find(p.id)?.goalWakes === 1);
   assert.match(p.prompts[1] ?? '', /T1 done[\s\S]*T2 done/);
+});
+
+test('a native request answered after claim is not dispatched or counted', async (t) => {
+  const p = await wakeQueue(t, [{ id: 'T1', state: 'working', workerAppSessionId: 'worker' }]);
+  const claim = p.service.claimLeadWake.bind(p.service);
+  t.mock.method(p.service, 'claimLeadWake', async (id: string) => {
+    const wakes = await claim(id);
+    await p.service.clearWorkerPromptWake('worker', 'question');
+    return wakes;
+  });
+  await p.service.notifyWorkerPrompt(p.id, 'T1', 'worker', {
+    requestId: 'question',
+    text: 'Which format?',
+    at: Date.now(),
+  });
+  p.advance(COALESCE_MS);
+  await p.until(() => p.service.find(p.id)?.inbox.length === 0);
+  assert.deepEqual(p.prompts, []);
+  assert.equal(p.service.find(p.id)?.goalWakes, 0);
+
+  await p.report('Unrelated report');
+  p.advance(COALESCE_MS);
+  await p.until(() => p.service.find(p.id)?.goalWakes === 1);
+  assert.equal(p.prompts.length, 1);
+  assert.match(p.prompts[0], /Unrelated report/);
+});
+
+test('a native request retired during dispatch preparation is dropped and the remaining report is retried', async (t) => {
+  const p = await wakeQueue(t, [{ id: 'T1', state: 'working', workerAppSessionId: 'worker' }]);
+  const entered = deferred();
+  const proceed = deferred();
+  p.lead.ready = async (isCurrent) => {
+    entered.resolve();
+    await proceed.promise;
+    return isCurrent();
+  };
+  await p.service.notifyWorkerPrompt(p.id, 'T1', 'worker', {
+    requestId: 'question',
+    text: 'Which format?',
+    at: Date.now(),
+  });
+  await p.report('Keep this report');
+  p.advance(COALESCE_MS);
+  await entered.promise;
+  try {
+    await p.service.clearWorkerPromptWake('worker', 'question');
+    assert.equal(p.service.find(p.id)?.goalWakes, 0);
+  } finally {
+    proceed.resolve();
+  }
+  p.advance(COALESCE_MS);
+  await p.until(() => p.service.find(p.id)?.inbox.length === 0);
+  assert.equal(p.service.find(p.id)?.goalWakes, 1);
+  assert.equal(p.prompts.length, 1);
+  assert.match(p.prompts[0], /Keep this report/);
+  assert.doesNotMatch(p.prompts[0], /Which format/);
 });
 
 test('a lead that cannot be reached is reported once and not retried until kicked', async (t) => {
