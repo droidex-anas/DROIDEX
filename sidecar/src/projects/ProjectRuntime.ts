@@ -643,8 +643,10 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
   ): Promise<AutomationDeliveryReceipt> {
     // The wake belongs to the lead chosen now: a lead replaced meanwhile must not take it.
     let owner = lead.appSessionId;
-    const ownsWake = () => isCurrent() && this.projects.find(projectId)?.lead.appSessionId === owner;
-    if (owner && this.sessions.get(owner)) return this.sessions.deliver(owner, text, ownsWake, true);
+    const ownsWake = () =>
+      isCurrent() && this.projects.find(projectId)?.lead.appSessionId === owner;
+    if (owner && this.sessions.get(owner))
+      return this.sessions.deliver(owner, text, ownsWake, true);
     const record = this.projects.leadRecord(projectId);
     const opened = await this.sessions.open(
       {

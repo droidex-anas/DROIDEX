@@ -90,13 +90,15 @@ function LeadComposer({
   const [note, setNote] = useState<{ text: string; failed: boolean } | null>(null);
 
   const send = async () => {
-    const message = text.trim();
+    const sent = text;
+    const message = sent.trim();
     if (!message || sending) return;
     setSending(true);
     setNote(null);
     try {
       await messageProject(projectId, message);
-      setText('');
+      // Words typed while the message was on its way have not been sent.
+      setText((current) => (current === sent ? '' : current));
       onSent();
       if (leadBusy)
         setNote({ text: 'The lead reads this when its current turn ends.', failed: false });

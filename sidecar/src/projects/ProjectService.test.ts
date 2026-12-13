@@ -5,10 +5,11 @@ import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
+import { PROJECT_WAKE_CAP_ID } from '@droidex/protocol';
 import type { ProjectEvent, ProjectView, ServerEvent } from '@droidex/protocol';
 
 import { createProjectCommandHandler } from './bridge.js';
-import { ProjectService } from './ProjectService.js';
+import { ProjectService, WAKE_CAP } from './ProjectService.js';
 import { ProjectStore } from './projectStore.js';
 
 /** The bridge over a ProjectService in a temporary profile, as the window reaches it. */
@@ -155,6 +156,60 @@ test('the window reads the plan, messages the lead and answers what waits on the
   );
 });
 
+test('an answer is never lost with its question, whichever save fails', async (t) => {
+  for (const savesBeforeFailure of [0, 1]) {
+    const p = await projects(t);
+    const { id } = await p.create();
+    await p.ok({ type: 'project.file.write', projectId: id, path: 'PLAN.md', content: PLAN });
+    const service = await p.service();
+    const { waitingId } = await service.askQuestion(id, 'Ship today?', ['Yes'], 'T1', () => {});
+    const save = ProjectStore.prototype.save;
+    let saves = 0;
+    const failure = t.mock.method(
+      ProjectStore.prototype,
+      'save',
+      function (this: ProjectStore, ...args: Parameters<typeof save>) {
+        if (saves++ === savesBeforeFailure) return Promise.reject(new Error('Disk full'));
+        return save.apply(this, args);
+      },
+    );
+    await p.send({ type: 'project.answer', projectId: id, waitingId, answer: 'Yes' });
+    failure.mock.restore();
+    p.restart();
+    const saved = (await p.service()).find(id);
+    const waiting = saved?.waiting.some((item) => item.id === waitingId);
+    const answered = saved?.inbox.some((wake) => wake.text.endsWith('The user answered: Yes'));
+    assert.equal(waiting, !answered);
+    if (waiting) {
+      assert.equal(saved?.tasks[0].state, 'waiting on you');
+      await p.ok({ type: 'project.answer', projectId: id, waitingId, answer: 'Yes' });
+      assert.deepEqual((await p.service()).find(id)?.waiting, []);
+    }
+  }
+});
+test('a second window cannot Stop a wake cap the first already continued', async (t) => {
+  const p = await projects(t);
+  const { id } = await p.create();
+  const service = await p.service();
+  for (let i = 0; i < WAKE_CAP; i++) {
+    const wakes = await service.claimLeadWake(id);
+    await service.settleLeadWake(
+      id,
+      wakes.map((wake) => wake.id),
+    );
+    await service.queueWake(id, { kind: 'report', text: `report ${String(i)}` });
+  }
+  assert.deepEqual(await service.claimLeadWake(id), []);
+  const answer = { type: 'project.answer', projectId: id, waitingId: PROJECT_WAKE_CAP_ID };
+  await p.ok({ ...answer, answer: 'Continue' });
+  const stale = await p.send({ ...answer, answer: 'Stop' });
+  assert.ok('error' in stale && /no longer waiting/.test(stale.error));
+  assert.equal(service.find(id)?.goalWakes, 0);
+  assert.deepEqual(
+    service.find(id)?.inbox.map((wake) => wake.text),
+    [`report ${String(WAKE_CAP - 1)}`],
+  );
+});
 test('a Project needs a name, a goal and a folder that exists', async (t) => {
   const p = await projects(t);
   const base = {
@@ -307,7 +362,7 @@ test('reopening recovers a first or changed plan and keeps the worker through an
     { id: 'T3', state: 'planned' },
   ]);
   assert.match((await changed.readFile(id, 'LEAD.md')).content, /T3 Review, codex, planned/);
-  assert.equal((await changed.answerQuestion(id, waitingId))?.text, 'Ship?');
+  await changed.answer(id, waitingId, 'Yes');
   assert.equal(changed.read(id).tasks[0].state, 'working');
 });
 

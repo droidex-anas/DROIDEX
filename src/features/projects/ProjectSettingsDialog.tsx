@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { ProjectView } from '@droidex/protocol';
 import { Button } from '../../components/ui/Button';
 import { Dialog, DialogActions, DialogBody, DialogTitle } from '../../components/ui/Dialog';
@@ -32,6 +32,8 @@ export function ProjectSettingsDialog({
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const nameRef = useRef<HTMLInputElement>(null);
   const cancelDeleteRef = useRef<HTMLButtonElement>(null);
+  const deleteRef = useRef<HTMLButtonElement>(null);
+  const confirmed = useRef(false);
   const archived = project.archivedAt !== undefined;
   const renamed = name.trim() !== project.name;
   const leadChanged =
@@ -48,6 +50,13 @@ export function ProjectSettingsDialog({
       setBusy(null);
     }
   };
+
+  // Both steps share one mounted Dialog, which places focus only when it opens.
+  useEffect(() => {
+    if (confirmingDelete) cancelDeleteRef.current?.focus({ preventScroll: true });
+    else if (confirmed.current) deleteRef.current?.focus({ preventScroll: true });
+    confirmed.current = confirmingDelete;
+  }, [confirmingDelete]);
 
   const save = () =>
     run('save', async () => {
@@ -141,6 +150,7 @@ export function ProjectSettingsDialog({
         </DialogBody>
         <DialogActions>
           <Button
+            ref={deleteRef}
             variant="danger"
             disabled={busy !== null}
             onClick={() => {

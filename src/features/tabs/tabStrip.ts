@@ -242,14 +242,16 @@ export function selectedChats(state: Pick<AppState, 'activeAppSessionId' | 'tabS
   return state.activeAppSessionId ? [state.activeAppSessionId, ...beside] : beside;
 }
 
-/** The chats the session view shows; a full-content view shows none. */
-export function chatsOnScreen(
-  state: Omit<LivePageSource, 'draftChat' | 'activeProjectId'>,
-): string[] {
-  return state.mainView === 'session' ? selectedChats(state) : [];
+type ChatsOnScreenSource = Omit<LivePageSource, 'draftChat' | 'activeProjectId'> &
+  Pick<AppState, 'projectFeeds'>;
+
+/** The chats the session or Project view shows; any other full-content view shows none. */
+export function chatsOnScreen(state: ChatsOnScreenSource): string[] {
+  if (state.mainView === 'session') return selectedChats(state);
+  return state.mainView === 'project' ? state.projectFeeds : [];
 }
 
-type ChatVisibilitySource = Omit<LivePageSource, 'draftChat' | 'activeProjectId'> &
+type ChatVisibilitySource = ChatsOnScreenSource &
   Partial<
     Pick<
       AppState,

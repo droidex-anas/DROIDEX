@@ -33,11 +33,16 @@ const pending = new Map<
   string,
   { resolve: (reply: Reply) => void; reject: (error: Error) => void; timeout: number }
 >();
-let requestCounter = 0;
 
 export function useProjects(): ProjectsSnapshot {
   initialize();
   return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+}
+
+/** The Projects as last published, for code outside React. */
+export function readProjects(): ProjectsSnapshot {
+  initialize();
+  return snapshot;
 }
 
 export function useProject(projectId: string): ProjectView | undefined {
@@ -212,7 +217,8 @@ function request<Type extends Reply['type']>(
   build: (requestId: string) => Request,
 ): Promise<Success<Type>> {
   initialize();
-  const requestId = `project-${Date.now().toString(36)}-${String(requestCounter++)}`;
+  // Replies are broadcast to every window, so an id must not repeat in another one.
+  const requestId = `project-${crypto.randomUUID()}`;
   const command = build(requestId);
   return new Promise((resolve, reject) => {
     const timeout = window.setTimeout(() => {

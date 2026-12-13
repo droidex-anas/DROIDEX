@@ -18,10 +18,12 @@ export function WorkerDetail({
   task,
   planTask,
   onBack,
+  onOpenFile,
 }: {
   task: ProjectTaskView;
   planTask: ProjectPlanTask | undefined;
   onBack: () => void;
+  onOpenFile: (path: string) => void;
 }) {
   const backRef = useRef<HTMLButtonElement>(null);
   const follow = useFollowLatest();
@@ -36,6 +38,7 @@ export function WorkerDetail({
   }, []);
 
   const provider = session?.provider ?? planTask?.harness;
+  const handoff = `tasks/${task.id}/HANDOFF.md`;
   return (
     <div data-testid="project-worker-detail" className="flex min-h-0 flex-1 flex-col">
       <PanelHeader
@@ -76,7 +79,17 @@ export function WorkerDetail({
         <div className="flex shrink-0 items-center gap-2 bg-surface px-4 py-3">
           <CircleCheck aria-hidden="true" className="size-icon-md shrink-0 text-success" />
           <p className="min-w-0 flex-1 text-body text-secondary">
-            {task.id} is done. Its handoff is in tasks/{task.id}/HANDOFF.md.
+            {task.id} is done. Its handoff is in{' '}
+            <button
+              type="button"
+              className="inline-link rounded-xs text-link focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              onClick={() => {
+                onOpenFile(handoff);
+              }}
+            >
+              {handoff}
+            </button>
+            .
           </p>
         </div>
       ) : (

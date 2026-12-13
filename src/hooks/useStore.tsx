@@ -147,7 +147,10 @@ import { settleSideChatStart, type SideChatPanel } from '../lib/sideChats';
 import type { FileChange } from '../lib/diff';
 import type { ImagePasteQuality } from '../lib/images';
 import { estimateTranscriptCost, VIEWPORT_TRANSCRIPT_POLICY } from '../lib/transcriptWindow';
-import { enforceInactiveTranscriptCache } from '../lib/inactiveTranscriptCache';
+import {
+  enforceInactiveTranscriptCache,
+  withInactiveTranscriptVisit,
+} from '../lib/inactiveTranscriptCache';
 import {
   appendTranscriptEvent,
   applyMemoryPressureRelease,
@@ -368,6 +371,8 @@ export interface AppState {
   mainView: MainView;
   // The Project the 'project' view shows; kept while another view is in front.
   activeProjectId: string | null;
+  // The Project chats on screen: its lead's, and the worker opened beside it.
+  projectFeeds: string[];
   // Header tabs. The active tab's page, or its focused tile, is the live one
   // above (mainView, activeAppSessionId, draftChat); see features/tabs/tabStrip.
   tabStrip: TabStrip;
@@ -643,6 +648,7 @@ export type Action =
   | { type: 'OPEN_AUTOMATIONS'; automationId?: string }
   | { type: 'CLOSE_AUTOMATIONS' }
   | { type: 'OPEN_PROJECT'; projectId: string }
+  | { type: 'PROJECT_FEED_SHOWN'; appSessionId: string; shown: boolean }
   | { type: 'AUTOMATION_EDITOR_REQUEST_HANDLED'; requestId: number }
   | PrInboxAction
   | PrReviewAction
@@ -775,6 +781,7 @@ export const initialState: AppState = {
   sidebarWidth: persistedUiState.sidebarWidth ?? SIDEBAR_DEFAULT_WIDTH_PX,
   mainView: persistedUiState.mainView ?? 'session',
   activeProjectId: persistedUiState.activeProjectId ?? null,
+  projectFeeds: [],
   tabStrip: restoredTabStrip,
   automationEditorRequest: null,
   prWorkspaceCwd: persistedUiState.prWorkspaceCwd ?? null,
@@ -1435,6 +1442,32 @@ function reduceAction(state: AppState, action: Action): AppState {
         tabStrip: showView(state, { kind: 'project', projectId: action.projectId }),
       };
 
+    case 'PROJECT_FEED_SHOWN': {
+      const others = state.projectFeeds.filter((id) => id !== action.appSessionId);
+      const shown = {
+        ...state,
+        projectFeeds: action.shown ? [...others, action.appSessionId] : others,
+        // Showing a chat reads it, and so does leaving it.
+        sessionLastSeen: {
+          ...state.sessionLastSeen,
+          [action.appSessionId]: Math.max(
+            Date.now(),
+            sessionsById[action.appSessionId]?.updatedAt ?? 0,
+          ),
+        },
+      };
+      if (action.shown) return shown;
+      const left = withInactiveTranscriptVisit(
+        shown,
+        action.appSessionId,
+        null,
+        isChatInView(shown, action.appSessionId),
+      );
+      return enforceInactiveTranscriptCache(left, (appSessionId) =>
+        isChatInView(left, appSessionId),
+      );
+    }
+
     case 'OPEN_TAB':
     case 'OPEN_NEW_TAB':
     case 'ACTIVATE_TAB':
@@ -1467,11 +1500,7 @@ function reduceAction(state: AppState, action: Action): AppState {
           ? withInactiveTranscriptTileVisits(
               entered,
               state,
-              {
-                mainView: 'session',
-                activeAppSessionId: navigationSessionId,
-                tabStrip,
-              },
+              { activeAppSessionId: navigationSessionId, tabStrip },
               navigationSessionId,
             )
           : entered;

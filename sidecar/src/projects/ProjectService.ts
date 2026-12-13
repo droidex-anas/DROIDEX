@@ -823,19 +823,6 @@ export class ProjectService {
     });
   }
 
-  answerQuestion(projectId: string, waitingId: string) {
-    return this.change(async () => {
-      const record = this.leadRecord(projectId);
-      const question = withoutCapItem(record).find(
-        (item) => item.id === waitingId && item.kind === 'question',
-      );
-      if (!question) return;
-      const waiting = record.waiting.filter((item) => item !== question);
-      await this.writeLead(await this.replace({ ...record, waiting }));
-      return question;
-    });
-  }
-
   gateRequestGuard(task: ProjectTask) {
     const generation = this.gateStops.get(task);
     return () => {
@@ -1484,61 +1471,70 @@ export class ProjectService {
 
   /** The user's "Continue" at the cap: ten more wakes, and what was held goes out. */
   continueGoal(projectId: string): Promise<void> {
-    return this.change(async () => {
-      const record = this.leadRecord(projectId);
-      await this.writeLeadAfter(
-        await this.replace({ ...record, goalWakes: 0, waiting: withoutCapItem(record) }),
-      );
-    });
+    return this.change(() => this.continued(this.leadRecord(projectId)));
+  }
+
+  /** The user's "Stop" at the cap: held reports and every stored wake are dropped; the user's messages stay. */
+  stopGoal(projectId: string): Promise<void> {
+    return this.change(() => this.stopped(this.leadRecord(projectId)));
   }
 
   /**
    * The user's answer to a "Waiting on you" item. The wake cap takes Continue
    * or Stop; a question goes back to the lead in the user's words. A failure
    * stays until the lead settles it, so the answer only reaches the lead.
+   * Closing the item and queueing the answer are one save, so neither is lost
+   * without the other.
    */
-  async answer(projectId: string, waitingId: string, answer: string): Promise<void> {
-    if (waitingId === PROJECT_WAKE_CAP_ID) {
-      if (answer === 'Continue') return this.continueGoal(projectId);
-      if (answer === 'Stop') return this.stopGoal(projectId);
-      throw new Error('Answer Continue or Stop.');
-    }
-    const item = this.leadRecord(projectId).waiting.find(({ id }) => id === waitingId);
-    if (!item) throw new Error('That is no longer waiting on you.');
-    if (item.kind === 'question' && !(await this.answerQuestion(projectId, waitingId)))
-      throw new Error('That question was already answered.');
-    const text =
-      item.kind === 'question'
-        ? `You asked: ${item.text}\nThe user answered: ${answer}`
-        : `About: ${item.text}\nThe user said: ${answer}`;
-    await this.queueWake(projectId, { kind: 'message', text });
-  }
-  /** The user's "Stop" at the cap: held reports and every stored wake are dropped; the user's messages stay. */
-  stopGoal(projectId: string): Promise<void> {
+  answer(projectId: string, waitingId: string, answer: string): Promise<void> {
+    const cap = waitingId === PROJECT_WAKE_CAP_ID;
+    if (cap && answer !== 'Continue' && answer !== 'Stop')
+      return Promise.reject(new Error('Answer Continue or Stop.'));
     return this.change(async () => {
       const record = this.leadRecord(projectId);
-      const claimed = this.claimedWakeIds.get(projectId);
-      const dropped = new Set(
-        record.inbox
-          .filter((wake) => wake.kind === 'report' && !claimed?.has(wake.id))
-          .map((wake) => wake.id),
-      );
-      const tasks = record.tasks.map((task) => {
-        const { pendingQuestion, ...rest } = task;
-        return pendingQuestion && dropped.has(pendingQuestion.requestId) ? rest : task;
-      });
-      await this.writeLeadAfter(
-        await this.replace({
-          ...record,
-          tasks,
-          inbox: record.inbox.filter((wake) => wake.kind === 'message'),
-          wakes: [],
-          waiting: withoutCapItem(record),
-        }),
-      );
+      // Another window may have answered first; its answer stands.
+      const item = record.waiting.find(({ id }) => id === waitingId);
+      if (!item) throw new Error('That is no longer waiting on you.');
+      if (cap) return answer === 'Continue' ? this.continued(record) : this.stopped(record);
+      const text =
+        item.kind === 'question'
+          ? `You asked: ${item.text}\nThe user answered: ${answer}`
+          : `About: ${item.text}\nThe user said: ${answer}`;
+      // Saving reconciles the task, which resumes once nothing else holds it.
+      const waiting =
+        item.kind === 'question' ? record.waiting.filter((entry) => entry !== item) : record.waiting;
+      const inbox = this.appendWake(record, this.leadWake('message', text));
+      await this.writeLeadAfter(await this.replace({ ...record, waiting, inbox }));
     });
   }
 
+  private async continued(record: ProjectRecord): Promise<void> {
+    await this.writeLeadAfter(
+      await this.replace({ ...record, goalWakes: 0, waiting: withoutCapItem(record) }),
+    );
+  }
+
+  private async stopped(record: ProjectRecord): Promise<void> {
+    const claimed = this.claimedWakeIds.get(record.id);
+    const dropped = new Set(
+      record.inbox
+        .filter((wake) => wake.kind === 'report' && !claimed?.has(wake.id))
+        .map((wake) => wake.id),
+    );
+    const tasks = record.tasks.map((task) => {
+      const { pendingQuestion, ...rest } = task;
+      return pendingQuestion && dropped.has(pendingQuestion.requestId) ? rest : task;
+    });
+    await this.writeLeadAfter(
+      await this.replace({
+        ...record,
+        tasks,
+        inbox: record.inbox.filter((wake) => wake.kind === 'message'),
+        wakes: [],
+        waiting: withoutCapItem(record),
+      }),
+    );
+  }
   private leadWake(kind: LeadWake['kind'], text: string): LeadWake {
     return { id: randomUUID(), kind, text, at: this.now() };
   }

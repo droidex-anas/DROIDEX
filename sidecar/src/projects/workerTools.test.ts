@@ -78,7 +78,15 @@ test('request_gate validates the step and waits for the user alone, once per wor
   assert.equal(tasks[0].state, 'waiting on you');
   assert.equal(tasks[0].resumeState, 'working');
   assert.deepEqual(inbox, []);
-  assert.ok(!('waiting' in service.read(id)));
+  // The renderer sees the item, never the approver's identity or the step behind it.
+  assert.deepEqual(Object.keys(service.read(id).waiting[0]).sort(), [
+    'createdAt',
+    'id',
+    'kind',
+    'options',
+    'taskId',
+    'text',
+  ]);
 });
 
 test('restart drops live permission gates but keeps an explicit request for the same assignment', async (t) => {
@@ -114,7 +122,7 @@ test('only the final gate or question releases the task, in either order', async
     );
     const gateId = record().waiting[0].id;
     const answerGate = () => service.answerGate(id, gateId, 'Deny', () => Promise.resolve(true));
-    const answerQuestion = () => service.answerQuestion(id, question.waitingId);
+    const answerQuestion = () => service.answer(id, question.waitingId, 'A');
     await (gateFirst ? answerGate() : answerQuestion());
     assert.equal(record().tasks[0].state, 'waiting on you');
     await (gateFirst ? answerQuestion() : answerGate());
@@ -242,7 +250,7 @@ test('a terminal report or release drops gates but preserves outstanding lead qu
     [q.waitingId],
   );
   assert.equal(service.leadRecord(id).tasks[0].state, 'waiting on you');
-  await service.answerQuestion(id, q.waitingId);
+  await service.answer(id, q.waitingId, 'A');
   assert.deepEqual(
     service.leadRecord(id).tasks.map((task) => task.state),
     ['done', 'paused'],

@@ -126,8 +126,10 @@ function PermissionEntry({
 }) {
   const dispatch = useStoreDispatch();
   const detail = request.detail.trim();
-  // Only what reads in full on one line can be allowed from here.
+  // Only what reads in full on one line can be allowed from here; a request
+  // with no details is reviewed in the worker's chat.
   const quick =
+    detail !== '' &&
     !detail.includes('\n') &&
     !request.diff &&
     request.kind !== 'spec' &&
@@ -146,7 +148,7 @@ function PermissionEntry({
       iconClassName="text-warning"
       kind="Approval"
       taskId={taskId}
-      text={detail.split('\n')[0] || request.title}
+      text={detail.split('\n')[0] || request.title || 'This request has no details.'}
     >
       <Button variant="ghost" size="sm" onClick={onReview}>
         Review

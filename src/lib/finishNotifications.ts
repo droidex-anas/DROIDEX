@@ -162,8 +162,10 @@ export function collectFinishedSessions(input: {
   const stillWorking = new Set<string>();
   const finished: SessionSummary[] = [];
   for (const session of Object.values(input.sessions)) {
-    // A banner opens its chat as a tab, so it is only for chats the sidebar lists.
-    if (!session.appSessionId || !isListedChat(session)) continue;
+    // A banner opens its chat as a tab, or a lead's Project, so it is only for
+    // chats the sidebar lists and Project leads; workers report to their lead.
+    if (!session.appSessionId) continue;
+    if (!isListedChat(session) && session.projectTools !== 'lead-1') continue;
     // Same generating rule as the rest of the app (streaming + phase).
     if (sessionIsLive(session)) {
       stillWorking.add(session.appSessionId);

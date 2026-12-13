@@ -193,7 +193,7 @@ test('inline answers, cancellation and close retire only their own prompt gates'
     [question.waitingId],
   );
   assert.equal(record().tasks[0].state, 'waiting on you');
-  await projects.answerQuestion(id, question.waitingId);
+  await projects.answer(id, question.waitingId, 'A');
   const cancelled = ask('cancelled', 'vercel');
   interactions.cancelPending();
   assert.equal(await cancelled, 'cancel');

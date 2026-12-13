@@ -1,9 +1,4 @@
-import type {
-  DroidProfile,
-  ProjectPlan,
-  ProviderKind,
-  ProviderReadiness,
-} from '@droidex/protocol';
+import type { DroidProfile, ProjectPlan, ProviderKind, ProviderReadiness } from '@droidex/protocol';
 import type { HarnessLimits } from '../providers/harnessLimits.js';
 import { harnessNames } from '../providers/providerKind.js';
 import { latestModelPrice } from '../usage/UsagePricing.js';

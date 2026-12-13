@@ -1,9 +1,7 @@
 import assert from 'node:assert/strict';
 import { unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import test, { type TestContext } from 'node:test';
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import test from 'node:test';
 import { PROJECT_WAKE_CAP_ID } from '@droidex/protocol';
 
 import { deferred } from '../testing/deferred.js';
@@ -553,11 +551,11 @@ test('the cap and five lead questions coexist, even when the lead repeats the ca
   assert.ok(cap);
   await ask(cap.text);
   for (const text of ['When?', 'Where?', 'Why?']) await ask(text);
-  assert.equal(await service.answerQuestion(id, cap.id), undefined);
+  await assert.rejects(service.answer(id, cap.id, 'Yes'), /Continue or Stop/);
   const saved = (await open()).leadRecord(id).waiting;
   assert.equal(saved.length, 6);
   assert.equal(saved.filter((item) => item.text === cap.text).length, 2);
-  await service.continueGoal(id);
+  await service.answer(id, cap.id, 'Continue');
   assert.deepEqual(
     (await open()).leadRecord(id).waiting,
     saved.filter((item) => item.id !== cap.id),
@@ -710,9 +708,9 @@ test('overlapping questions restore the latest worker state only after the last 
   const saved = (await open()).leadRecord(id);
   await call('interrupt_agent', end);
   const restarted = await open();
-  await restarted.answerQuestion(id, saved.waiting[1].id);
+  await restarted.answer(id, saved.waiting[1].id, 'Yes');
   assert.equal(restarted.read(id).tasks[0].state, 'waiting on you');
-  await restarted.answerQuestion(id, saved.waiting[0].id);
+  await restarted.answer(id, saved.waiting[0].id, 'Yes');
   const final = (await open()).leadRecord(id);
   assert.equal(final.tasks[0].state, 'paused');
   assert.deepEqual(final.waiting, []);

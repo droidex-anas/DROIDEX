@@ -16,17 +16,27 @@ const TOP_FILES = ['TEAM.md', 'PLAN.md', 'LEAD.md'];
 
 /* The Project folder's files: the team's memory, the plan, each task's brief
    and handoff, and notes. Any of them but LEAD.md can be edited. */
-export function FilesTab({ projectId, version }: { projectId: string; version: number }) {
-  const [openPath, setOpenPath] = useState<string | null>(null);
+export function FilesTab({
+  projectId,
+  version,
+  openPath,
+  onOpenPath,
+}: {
+  projectId: string;
+  version: number;
+  openPath: string | null;
+  onOpenPath: (path: string | null) => void;
+}) {
   const files = useProjectRead(projectId, version, listProjectFiles);
 
   if (openPath)
     return (
       <FileView
+        key={openPath}
         projectId={projectId}
         path={openPath}
         onBack={() => {
-          setOpenPath(null);
+          onOpenPath(null);
           files.retry();
         }}
       />
@@ -71,7 +81,7 @@ export function FilesTab({ projectId, version }: { projectId: string; version: n
                 icon={<FileText className="size-icon-md" />}
                 label={<FilePath path={file.path} />}
                 onClick={() => {
-                  setOpenPath(file.path);
+                  onOpenPath(file.path);
                 }}
               />
             </li>
@@ -98,6 +108,12 @@ interface Loaded {
   version: string;
 }
 
+/** The text being edited and the version it started from, which a save must still match. */
+interface Draft {
+  text: string;
+  baseVersion: string;
+}
+
 function FileView({
   projectId,
   path,
@@ -110,7 +126,7 @@ function FileView({
   const [file, setFile] = useState<Loaded | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
-  const [draft, setDraft] = useState<string | null>(null);
+  const [draft, setDraft] = useState<Draft | null>(null);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const backRef = useRef<HTMLButtonElement>(null);
@@ -140,11 +156,11 @@ function FileView({
   }, [editing]);
 
   const save = async () => {
-    if (draft === null || !file || saving) return;
+    if (draft === null || saving) return;
     setSaving(true);
     setSaveError(null);
     try {
-      const reply = await writeProjectFile(projectId, path, draft, file.version);
+      const reply = await writeProjectFile(projectId, path, draft.text, draft.baseVersion);
       setFile({ content: reply.content, version: reply.version });
       setDraft(null);
     } catch (error) {
@@ -154,8 +170,10 @@ function FileView({
     }
   };
 
+  // Until the read returns there is nothing current to edit.
   const reload = () => {
     setDraft(null);
+    setFile(null);
     setSaveError(null);
     setAttempt((count) => count + 1);
   };
@@ -185,7 +203,7 @@ function FileView({
               size="sm"
               icon={Pencil}
               onClick={() => {
-                setDraft(file.content);
+                setDraft({ text: file.content, baseVersion: file.version });
               }}
             >
               Edit
@@ -208,7 +226,7 @@ function FileView({
               variant="primary"
               size="sm"
               loading={saving}
-              disabled={saving || draft === file?.content}
+              disabled={saving || draft.text === file?.content}
               onClick={() => {
                 void save();
               }}
@@ -257,11 +275,11 @@ function FileView({
           <textarea
             id={editorId}
             ref={editorRef}
-            value={draft}
+            value={draft.text}
             spellCheck={false}
             disabled={saving}
             onChange={(event) => {
-              setDraft(event.target.value);
+              setDraft({ ...draft, text: event.target.value });
             }}
             onKeyDown={(event) => {
               if (event.key === 's' && (event.metaKey || event.ctrlKey)) {

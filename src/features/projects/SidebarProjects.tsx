@@ -8,7 +8,7 @@ import {
   type AppState,
 } from '../../hooks/useStore';
 import { isEmbedded } from '../../lib/embed';
-import { sessionIsLive } from '../../lib/sessions';
+import { sessionIsLive, sessionIsUnread } from '../../lib/sessions';
 import { opensInNewTab } from '../../lib/shortcuts';
 import { CountBadge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
@@ -33,6 +33,8 @@ function selectSidebarState(state: AppState) {
   return {
     sessions: state.sessions,
     pendingPermissions: state.pendingPermissions,
+    sessionLastSeen: state.sessionLastSeen,
+    projectFeeds: state.projectFeeds,
     activeProjectId: state.mainView === 'project' ? state.activeProjectId : null,
   };
 }
@@ -66,6 +68,13 @@ export function SidebarProjects() {
           Boolean(state.pendingPermissions[task.workerAppSessionId]?.length),
       ).length;
     const busy = projectIsBusy(project, state.sessions);
+    const leadId = project.lead.appSessionId;
+    const lead = leadId ? state.sessions[leadId] : undefined;
+    // The lead posted since the user last looked at it.
+    const unread =
+      lead !== undefined &&
+      !state.projectFeeds.includes(lead.appSessionId) &&
+      sessionIsUnread(lead, null, state.sessionLastSeen[lead.appSessionId]);
     const click = (event: MouseEvent) => {
       open(event, project.id);
     };
@@ -85,7 +94,13 @@ export function SidebarProjects() {
             <Project className="size-icon-md" />
           )
         }
-        label={project.name}
+        label={
+          <>
+            {unread && <span className="sr-only">Unread: </span>}
+            {project.name}
+          </>
+        }
+        labelClassName={unread ? 'font-semibold' : undefined}
         active={state.activeProjectId === project.id}
         onClick={click}
         onAuxClick={click}

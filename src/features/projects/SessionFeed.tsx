@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useLayoutEffect, type ReactNode } from 'react';
 import type { SessionSummary, TranscriptEvent } from '@droidex/protocol';
 import { shallowEqual, useStoreDispatch, useStoreSelector } from '../../hooks/useStore';
 import { useSessionHistory } from '../../hooks/useSessionHistory';
@@ -29,6 +29,13 @@ export function SessionFeed({
 }) {
   const { appSessionId } = session;
   const dispatch = useStoreDispatch();
+  // On screen, so its history is not released as an inactive chat's.
+  useLayoutEffect(() => {
+    dispatch({ type: 'PROJECT_FEED_SHOWN', appSessionId, shown: true });
+    return () => {
+      dispatch({ type: 'PROJECT_FEED_SHOWN', appSessionId, shown: false });
+    };
+  }, [appSessionId, dispatch]);
   useSessionHistory(appSessionId);
   const state = useStoreSelector(
     (current) => ({

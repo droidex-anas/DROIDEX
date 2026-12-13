@@ -1,6 +1,7 @@
-import type { TranscriptEvent } from '@droidex/protocol';
+import { PROVIDER_KINDS, type TranscriptEvent } from '@droidex/protocol';
 import { browserToolOf, describeBrowserCall } from './browserTools';
 import { isChildSessionTool } from './childSessionEvents';
+import { PROVIDER_LABELS } from '../features/providers/providerIdentity';
 export { childSessionInfo, isChildSessionTool } from './childSessionEvents';
 
 export type ToolCat =
@@ -206,7 +207,7 @@ export function describeToolCall(
 const CHAT_TOOL = /droidex-sessions.*?(session_(?:start|list|read|send|stop)|check_limits)$/;
 // A Project lead's tools, under any prefix the harness gives droidex-project.
 const PROJECT_TOOL =
-  /droidex-project.*?(start_agent|message_agent|answer_agent|interrupt_agent|list_agents|update_plan|remember|pr_status|set_wake|ask_user|notify_user)$/;
+  /droidex-project.*?_(start_agent|route|check_limits|message_agent|answer_agent|interrupt_agent|list_agents|read_handoff|update_plan|remember|pr_status|set_wake|ask_user|notify_user|report|ask|read_team|write_note)$/;
 const STARTED_TITLE_CHARS = 24;
 
 function chatTool(name?: string): string | undefined {
@@ -237,20 +238,30 @@ function said(
   };
 }
 
-/* A lead's row says what it did to the Project, past tense and quiet; the
-   task it acted on is the object. */
+const TEAM_FILES: Partial<Record<string, string>> = {
+  team: 'TEAM.md',
+  plan: 'PLAN.md',
+  brief: 'the brief',
+  notes: 'the notes',
+  all: 'the team files',
+};
+
+/* A Project tool's row says what it did, past tense and quiet; the task it
+   acted on is the object. A finished call's result names what the request
+   could not know, such as a queued start or a pull request's number. */
 function projectToolLabel(
   tool: string,
   args: Record<string, unknown>,
   { output, failed }: ToolCallOutcome,
 ): ToolCallLabel {
   const task = typeof args.task === 'string' ? args.task : '';
+  const result = toolResult(output);
   switch (tool) {
     case 'start_agent':
-      return /"state":\s*"queued"/.test(output ?? '')
+      return result.state === 'queued'
         ? said(
             failed,
-            'Queued a worker on',
+            'Queued a worker for',
             'Starting a worker on',
             task,
             "Didn't start a worker on",
@@ -262,6 +273,22 @@ function projectToolLabel(
             task,
             "Didn't start a worker on",
           );
+    case 'route':
+      return said(
+        failed,
+        'Ranked harnesses for',
+        'Ranking harnesses for',
+        task,
+        "Didn't rank harnesses for",
+      );
+    case 'check_limits':
+      return said(
+        failed,
+        'Checked usage limits',
+        'Checking usage limits',
+        '',
+        "Didn't check usage limits",
+      );
     case 'message_agent':
       return args.sender === 'user'
         ? said(
@@ -271,40 +298,151 @@ function projectToolLabel(
             task,
             "Didn't forward your message to",
           )
-        : said(failed, 'Messaged', 'Messaging', task, "Didn't message");
-    case 'answer_agent':
-      return said(failed, 'Answered', 'Answering', task, "Didn't answer");
+        : said(failed, 'Messaged', 'Messaging', `the ${task} worker`, "Didn't message");
+    case 'answer_agent': {
+      const asked = args.decision === undefined ? 'question' : 'permission request';
+      return said(failed, 'Answered', 'Answering', `${task}'s ${asked}`, "Didn't answer");
+    }
     case 'interrupt_agent':
       return args.mode === 'end'
-        ? said(failed, 'Stopped', 'Stopping', task, "Didn't stop")
-        : said(failed, 'Interrupted', 'Interrupting', task, "Didn't interrupt");
+        ? said(failed, 'Ended', 'Ending', `the ${task} worker`, "Didn't end")
+        : said(failed, 'Interrupted', 'Interrupting', `the ${task} worker`, "Didn't interrupt");
     case 'list_agents':
-      return said(failed, 'Checked workers', 'Checking workers', '', "Didn't check workers");
-    case 'update_plan':
       return said(
         failed,
-        'Updated project plan',
-        'Updating project plan',
+        'Checked on the workers',
+        'Checking on the workers',
         '',
-        "Didn't update project plan",
+        "Didn't check on the workers",
       );
+    case 'read_handoff':
+      return said(failed, 'Read', 'Reading', `${task}'s handoff`, "Didn't read");
+    case 'update_plan':
+      return said(failed, 'Updated the plan', 'Updating the plan', '', "Didn't update the plan");
     case 'remember':
-      return said(failed, 'Saved to TEAM.md', 'Saving to TEAM.md', '', "Didn't save to TEAM.md");
-    case 'pr_status':
       return said(
         failed,
-        'Checked pull request status',
-        'Checking pull request status',
-        task,
-        "Didn't check pull request status",
+        'Updated project memory',
+        'Updating project memory',
+        '',
+        "Didn't update project memory",
       );
+    case 'pr_status': {
+      const pr =
+        typeof result.number === 'number' ? `PR #${String(result.number)}` : `${task}'s PR`;
+      return said(failed, 'Checked', 'Checking', pr, "Didn't check");
+    }
     case 'set_wake':
-      return said(failed, 'Set a wake', 'Setting a wake', '', "Didn't set a wake");
+      return said(
+        failed,
+        'Set a wake',
+        'Setting a wake',
+        wakeObject(args, result),
+        "Didn't set a wake",
+      );
     case 'ask_user':
-      return said(failed, 'Asked you', 'Asking you', '', "Didn't ask you");
+      return task
+        ? said(failed, 'Asked you about', 'Asking you about', task, "Didn't ask you about")
+        : said(
+            failed,
+            'Asked you a question',
+            'Asking you a question',
+            '',
+            "Didn't ask you a question",
+          );
+    case 'notify_user':
+      if (args.kind === 'blocker')
+        return said(
+          failed,
+          'Flagged a blocker on',
+          'Flagging a blocker on',
+          task,
+          "Didn't flag a blocker on",
+        );
+      return args.kind === 'summary'
+        ? said(failed, 'Posted the summary', 'Posting the summary', '', "Didn't post the summary")
+        : said(failed, 'Posted a result', 'Posting a result', '', "Didn't post a result");
+    case 'report':
+      return reportLabel(args, result, failed);
+    case 'ask':
+      return said(
+        failed,
+        'Asked the lead a question',
+        'Asking the lead a question',
+        '',
+        "Didn't ask the lead a question",
+      );
+    case 'read_team':
+      return said(
+        failed,
+        'Read',
+        'Reading',
+        TEAM_FILES[String(args.file)] ?? 'the team files',
+        "Didn't read",
+      );
     default:
-      return said(failed, 'Posted an update', 'Posting an update', task, "Didn't post an update");
+      return said(
+        failed,
+        'Added a note:',
+        'Adding a note:',
+        cutTitle(args.title),
+        "Didn't add a note:",
+      );
   }
+}
+
+function wakeObject(args: Record<string, unknown>, result: Record<string, unknown>): string {
+  if (args.kind === 'pull-request') {
+    const pr = typeof result.url === 'string' ? /\/pull\/(\d+)/.exec(result.url)?.[1] : undefined;
+    if (pr) return `on PR #${pr}`;
+    return typeof args.task === 'string' ? `on ${args.task}'s PR` : 'on a PR';
+  }
+  if (args.kind === 'limit-reset') {
+    const harness = PROVIDER_KINDS.find((kind) => kind === args.harness);
+    return harness ? `at ${PROVIDER_LABELS[harness]}'s reset` : 'at a reset';
+  }
+  if (typeof result.at === 'string') {
+    const at = new Date(result.at);
+    if (!Number.isNaN(at.getTime()))
+      return `for ${at.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}`;
+  }
+  if (typeof args.in_minutes === 'number') return `in ${String(args.in_minutes)} minutes`;
+  return typeof args.at === 'string' ? `for ${args.at}` : '';
+}
+
+/* A worker's report names its task by the handoff it wrote, or by the message
+   that starts with it while the call is in flight. */
+function reportLabel(
+  args: Record<string, unknown>,
+  result: Record<string, unknown>,
+  failed: boolean | undefined,
+): ToolCallLabel {
+  const path = typeof result.handoff_path === 'string' ? result.handoff_path : '';
+  const message = typeof args.message === 'string' ? args.message : undefined;
+  const task = /^tasks\/(T\d+)\//.exec(path)?.[1] ?? /^(T\d+)\b/.exec(message ?? '')?.[1];
+  if (message === undefined)
+    return said(
+      failed,
+      'Updated',
+      'Updating',
+      task ? `${task}'s handoff` : 'the handoff',
+      "Didn't update",
+    );
+  const status = typeof args.status === 'string' ? args.status : '';
+  return said(
+    failed,
+    'Reported',
+    'Reporting',
+    [task, status].filter(Boolean).join(' '),
+    "Didn't report",
+  );
+}
+
+function cutTitle(value: unknown): string {
+  const named = typeof value === 'string' ? value.trim() : '';
+  return named.length > STARTED_TITLE_CHARS
+    ? `${named.slice(0, STARTED_TITLE_CHARS - 1).trimEnd()}\u2026`
+    : named;
 }
 
 /* A row says which chat a call acted on, and what came of it, by what the
@@ -372,13 +510,17 @@ function sendLabel(
 }
 
 function startedChat(args: Record<string, unknown>): string {
-  const named = typeof args.title === 'string' ? args.title.trim() : '';
-  const cut =
-    named.length > STARTED_TITLE_CHARS ? `${named.slice(0, STARTED_TITLE_CHARS - 1)}\u2026` : named;
+  const cut = cutTitle(args.title);
   return args.report_back === true && cut ? `${cut} · reports here` : cut;
 }
 
 function toolAnswer(output?: string): { title?: string; delivery?: string } {
+  const result = toolResult(output);
+  const text = (value: unknown) => (typeof value === 'string' && value ? value : undefined);
+  return { title: text(result.title), delivery: text(result.delivery) };
+}
+
+function toolResult(output?: string): Record<string, unknown> {
   if (!output) return {};
   let parsed: unknown;
   try {
@@ -387,12 +529,7 @@ function toolAnswer(output?: string): { title?: string; delivery?: string } {
     // A refusal answers in words, not JSON.
     return {};
   }
-  if (!parsed || typeof parsed !== 'object') return {};
-  const text = (value: unknown) => (typeof value === 'string' && value ? value : undefined);
-  return {
-    title: text('title' in parsed ? parsed.title : undefined),
-    delivery: text('delivery' in parsed ? parsed.delivery : undefined),
-  };
+  return parsed && typeof parsed === 'object' ? { ...parsed } : {};
 }
 
 export type TodoStatus = 'completed' | 'in_progress' | 'pending';

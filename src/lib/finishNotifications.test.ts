@@ -151,7 +151,7 @@ test('collectFinishedSessions only emits working→idle edges', () => {
   assert.equal(cold.finished.length, 0);
 });
 
-test('side chats and Project chats raise no banner', () => {
+test('side chats and Project workers raise no banner; a Project lead does', () => {
   const finished = (over: Partial<SessionSummary>) => ({
     ...over,
     phase: 'completed' as const,
@@ -172,7 +172,7 @@ test('side chats and Project chats raise no banner', () => {
   });
   assert.deepEqual(
     result.finished.map((s) => s.appSessionId),
-    [],
+    ['lead'],
   );
 });
 test('isAppInForeground uses visibility and hasFocus', () => {

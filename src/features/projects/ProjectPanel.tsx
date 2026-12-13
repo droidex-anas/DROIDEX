@@ -1,4 +1,4 @@
-import { useId } from 'react';
+import { useId, useState } from 'react';
 import type { ProjectPlan, ProjectView } from '@droidex/protocol';
 import { Tabs } from '../../components/ui/SegmentedControl';
 import { FilesTab } from './FilesTab';
@@ -33,6 +33,7 @@ export function ProjectPanel({
   onOpenWorker: (taskId: string | null) => void;
 }) {
   const id = useId();
+  const [filePath, setFilePath] = useState<string | null>(null);
   const worker = workerTaskId ? project.tasks.find((task) => task.id === workerTaskId) : undefined;
 
   return (
@@ -47,6 +48,11 @@ export function ProjectPanel({
           task={worker}
           planTask={plan.value?.tasks.find((task) => task.id === worker.id)}
           onBack={() => {
+            onOpenWorker(null);
+          }}
+          onOpenFile={(path) => {
+            setFilePath(path);
+            onTab('files');
             onOpenWorker(null);
           }}
         />
@@ -74,7 +80,12 @@ export function ProjectPanel({
             ) : tab === 'workers' ? (
               <WorkersTab project={project} plan={plan.value} onOpen={onOpenWorker} />
             ) : (
-              <FilesTab projectId={project.id} version={project.updatedAt} />
+              <FilesTab
+                projectId={project.id}
+                version={project.updatedAt}
+                openPath={filePath}
+                onOpenPath={setFilePath}
+              />
             )}
           </div>
         </>
