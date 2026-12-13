@@ -10,7 +10,7 @@ export const X = createIcon(
 );
 
 // Two short strokes read as a hairline at 14px, so the check carries 2 like the spinner.
-export const Check = createIcon('check', <path d="M6 12.5 10 16.5 18 7.75" />, 2);
+export const Check = createIcon('check', <path d="M5 12.25 9.75 17 19 7" />, 2);
 
 export const Plus = createIcon(
   'plus',
@@ -47,29 +47,23 @@ export const GripVertical = createIcon(
 export const Copy = createIcon(
   'copy',
   <>
-    <rect x="8.5" y="8.5" width="12" height="12" rx="3" />
-    <path d="M15.5 8.5V6A2.5 2.5 0 0 0 13 3.5H6A2.5 2.5 0 0 0 3.5 6v7A2.5 2.5 0 0 0 6 15.5h2.5" />
+    <rect x="8" y="8" width="12.5" height="12.5" rx="3.5" />
+    <path d="M15.75 5.25C15.2 4 14.1 3.5 12 3.5H8C4.75 3.5 3.5 4.75 3.5 8v4c0 2.1.5 3.2 1.75 3.75" />
   </>,
 );
 
 export const Trash = createIcon(
   'trash',
-  <>
-    <path d="M4.5 6.5h15" />
-    <path d="M9.5 6V5A1.5 1.5 0 0 1 11 3.5h2A1.5 1.5 0 0 1 14.5 5v1" />
-    <path d="m6.5 6.5.7 11.7a2.3 2.3 0 0 0 2.3 2.3h5a2.3 2.3 0 0 0 2.3-2.3l.7-11.7" />
-    <path d="M10 11v5" />
-    <path d="M14 11v5" />
-  </>,
+  <path d="M4 6.5h16M9 6.5v-1q0-2 2-2h2q2 0 2 2v1M6 6.5l.7 10.25q.2 3.75 4 3.75h2.6q3.8 0 4-3.75L18 6.5M10 11l.25 5m3.75-5-.25 5" />,
 );
 
-const TRAY = <path d="M5 14.5v.5a4.5 4.5 0 0 0 4.5 4.5h5a4.5 4.5 0 0 0 4.5-4.5v-.5" />;
+const TRAY = <path d="M4 14.5V16q0 4 4 4h8q4 0 4-4v-1.5" />;
 
 export const Download = createIcon(
   'download',
   <>
-    <path d="M12 4.75v9" />
-    <path d="m8.75 10.5 3.25 3.25 3.25-3.25" />
+    <path d="M12 4v10" />
+    <path d="m7.75 9.75 4.25 4.25 4.25-4.25" />
     {TRAY}
   </>,
 );
@@ -77,8 +71,8 @@ export const Download = createIcon(
 export const Upload = createIcon(
   'upload',
   <>
-    <path d="M12 13.75v-9" />
-    <path d="m8.75 8 3.25-3.25L15.25 8" />
+    <path d="M12 14V4" />
+    <path d="m7.75 8.25 4.25-4.25 4.25 4.25" />
     {TRAY}
   </>,
 );
@@ -86,17 +80,14 @@ export const Upload = createIcon(
 export const Search = createIcon(
   'search',
   <>
-    <circle cx="11" cy="11" r="6.3" />
-    <path d="m15.6 15.6 4.4 4.4" />
+    <circle cx="10.5" cy="10.5" r="7" />
+    <path d="m15.5 15.5 5 5" />
   </>,
 );
 
 export const Pencil = createIcon(
   'pencil',
-  <>
-    <path d="m16.05 4.55-9.1 9.1c-.5.5-.8 1-.95 1.65l-.75 3.2c-.15.6.15.9.75.75l3.2-.75c.65-.15 1.15-.45 1.65-.95l9.1-9.1a2.76 2.76 0 0 0-3.9-3.9Z" />
-    <path d="m14.5 6.1 3.9 3.9" />
-  </>,
+  <path d="M15.75 4.5a2.75 2.75 0 0 1 3.9 3.9L9.5 18.55q-.7.7-1.75.95l-3 .65q-1 .2-.8-.8l.65-3q.25-1.05.95-1.75ZM14 6.25l3.9 3.9" />,
 );
 
 export const PenLine = createIcon(
@@ -122,7 +113,7 @@ export const Pin = createIcon(
   'pin',
   <>
     <path d={PIN_HEAD} />
-    <path d="m9.5 14-5 5" />
+    <path d="m10 14-6 6" />
   </>,
 );
 
@@ -130,7 +121,7 @@ export const PinOff = createIcon(
   'pin-off',
   <>
     <path d={PIN_HEAD} />
-    <path d="m9.5 14-5 5" />
+    <path d="m10 14-6 6" />
     <path d="m4 4 16 16" />
   </>,
 );
@@ -138,7 +129,7 @@ export const PinOff = createIcon(
 const ARCHIVE_BOX = (
   <>
     <rect x="3.5" y="4" width="17" height="4.5" rx="2" />
-    <path d="M5 8.5v9A2.5 2.5 0 0 0 7.5 20h9a2.5 2.5 0 0 0 2.5-2.5v-9" />
+    <path d="M4.75 8.5v7.25q0 4.25 4.25 4.25h6q4.25 0 4.25-4.25V8.5" />
   </>
 );
 
@@ -146,7 +137,7 @@ export const Archive = createIcon(
   'archive',
   <>
     {ARCHIVE_BOX}
-    <path d="M10 13h4" />
+    <path d="M9.5 13h5" />
   </>,
 );
 
@@ -179,110 +170,70 @@ export const Pipette = createIcon(
 
 export const Play = createIcon(
   'play',
-  <path d="M7 6.5v11c0 1.65 1.1 2.3 2.5 1.45l8.85-5.5c1.35-.85 1.35-2.05 0-2.9L9.5 5.05C8.1 4.2 7 4.85 7 6.5Z" />,
+  <path d="M6.5 6.5q0-3 2.65-1.45l9.5 5.5q2.5 1.45 0 2.9l-9.5 5.5Q6.5 20.5 6.5 17.5Z" />,
 );
 
-export const Square = createIcon('square', <rect x="3.5" y="3.5" width="17" height="17" rx="3" />);
+export const Square = createIcon('square', <rect x="4" y="4" width="16" height="16" rx="4" />);
 
 export const Link = createIcon(
   'link',
-  <>
-    <path d="M10 14a4 4 0 0 0 5.7 0l3.3-3.3a4 4 0 0 0-5.7-5.7l-1 1" />
-    <path d="M14 10a4 4 0 0 0-5.7 0L5 13.3a4 4 0 0 0 5.7 5.7l1-1" />
-  </>,
+  <path d="M9.5 7.25 11.75 5a5.13 5.13 0 0 1 7.25 7.25l-2.25 2.25M14.5 16.75 12.25 19A5.13 5.13 0 0 1 5 11.75L7.25 9.5M9 15l6-6" />,
 );
 
 export const ExternalLink = createIcon(
   'external-link',
-  <>
-    <path d="M14 4h6v6" />
-    <path d="m20 4-9 9" />
-    <path d="M18 13.5v4a2.5 2.5 0 0 1-2.5 2.5h-9A2.5 2.5 0 0 1 4 17.5v-9A2.5 2.5 0 0 1 6.5 6h4" />
-  </>,
+  <path d="M5.5 18.5 18.5 5.5M8 5.5h9q1.5 0 1.5 1.5v9" />,
 );
 
 export const Eye = createIcon(
   'eye',
   <>
-    <path d="M2.5 12s3.5-6.5 9.5-6.5 9.5 6.5 9.5 6.5-3.5 6.5-9.5 6.5S2.5 12 2.5 12Z" />
-    <circle cx="12" cy="12" r="2.8" />
+    <path d="M3.2 10.5Q6.8 5.75 12 5.75t8.8 4.75q1 1.5 0 3-3.6 4.75-8.8 4.75T3.2 13.5q-1-1.5 0-3Z" />
+    <circle cx="12" cy="12" r="3" />
   </>,
 );
 
 export const EyeOff = createIcon(
   'eye-off',
-  <>
-    <path d="M9.9 5.7A9 9 0 0 1 12 5.5c6 0 9.5 6.5 9.5 6.5a17 17 0 0 1-2.4 3.2" />
-    <path d="M14.1 14.2a2.8 2.8 0 0 1-4.2-4.1" />
-    <path d="M17 17.1A9.5 9.5 0 0 1 12 18.5c-6 0-9.5-6.5-9.5-6.5a17 17 0 0 1 4-4.6" />
-    <path d="m4 4 16 16" />
-  </>,
+  <path d="M10 6q6.5-1.3 10.8 4.5 1 1.5 0 3l-1 1.2M6.35 7.85Q4.5 8.8 3.2 10.5q-1 1.5 0 3Q6.8 18.25 12 18.25q3 0 5-1.25M10 10a3 3 0 0 0 4 4M4 4l16 16" />,
 );
 
-export const ListFilter = createIcon(
-  'list-filter',
-  <>
-    <path d="M4 6h16" />
-    <path d="M7 12h10" />
-    <path d="M10 18h4" />
-  </>,
-);
+export const ListFilter = createIcon('list-filter', <path d="M3.5 6.5h17M7 12h10M10 17.5h4" />);
 
 export const ListPlus = createIcon(
   'list-plus',
-  <>
-    <path d="M4 6h12" />
-    <path d="M4 12h12" />
-    <path d="M4 18h8" />
-    <path d="M18 14v6" />
-    <path d="M15 17h6" />
-  </>,
+  <path d="M3.5 6h17m-17 6h8m-8 6h6M17 12v7m-3.5-3.5h7" />,
 );
 
 export const ListTodo = createIcon(
   'list-todo',
   <>
-    <rect x="3.5" y="4.5" width="5" height="5" rx="1.8" />
-    <path d="m4.5 16.5 1.5 1.5 3-3" />
-    <path d="M12.5 7h8" />
-    <path d="M12.5 17h8" />
+    <path d="m3.5 7 2 2 3.75-4M12.5 7h8M12.5 17h8" />
+    <rect x="3.75" y="14.5" width="5" height="5" rx="1.75" />
   </>,
 );
 
 export const WrapText = createIcon(
   'wrap-text',
-  <>
-    <path d="M4 6h16" />
-    <path d="M4 12h11a3 3 0 0 1 0 6h-4" />
-    <path d="M13.5 15.5 11 18l2.5 2.5" />
-    <path d="M4 18h4" />
-  </>,
+  <path d="M4 5.5h16M4 11.5h13a3.25 3.25 0 0 1 0 6.5h-6m2.75-2.75L11 18l2.75 2.75M4 18h2.5" />,
 );
 
-export const AlignLeft = createIcon(
-  'align-left',
-  <>
-    <path d="M4 6h16" />
-    <path d="M4 12h11" />
-    <path d="M4 18h13" />
-  </>,
-);
+export const AlignLeft = createIcon('align-left', <path d="M4 5.75h16M4 12h10M4 18.25h13" />);
 
 export const SlidersHorizontal = createIcon(
   'sliders-horizontal',
   <>
-    <circle cx="6" cy="7" r="2.75" />
-    <path d="M13 7h7" />
-    <circle cx="6" cy="17" r="2.75" />
-    <path d="M13 17h7" />
+    <path d="M3.5 7.5H12m6 0h2.5M3.5 16.5H6m6 0h8.5" />
+    <circle cx="15" cy="7.5" r="3" />
+    <circle cx="9" cy="16.5" r="3" />
   </>,
 );
 
 export const Settings = createIcon(
   'settings',
   <>
-    <path d="M10.45 5.6c.6-1.15 2.5-1.15 3.1 0L14.1 6.65c.3.55.9.9 1.55.85l1.2-.05c1.3-.05 2.25 1.55 1.55 2.65l-.65 1c-.35.55-.35 1.25 0 1.8l.65 1c.7 1.1-.25 2.7-1.55 2.65l-1.2-.05c-.65-.05-1.25.3-1.55.85l-.55 1.05c-.6 1.15-2.5 1.15-3.1 0l-.55-1.05c-.3-.55-.9-.9-1.55-.85l-1.2.05c-1.3.05-2.25-1.55-1.55-2.65l.65-1c.35-.55.35-1.25 0-1.8l-.65-1c-.7-1.1.25-2.7 1.55-2.65l1.2.05c.65.05 1.25-.3 1.55-.85Z" />
-    <circle cx="12" cy="12" r="2.75" />
+    <path d="M9.7 4.8c.8-2.4 3.8-2.4 4.6 0 .4 1.2 1.6 1.9 2.85 1.65 2.45-.5 3.95 2.1 2.3 4a2.35 2.35 0 0 0 0 3.1c1.65 1.9.15 4.5-2.3 4-1.25-.25-2.45.45-2.85 1.65-.8 2.4-3.8 2.4-4.6 0-.4-1.2-1.6-1.9-2.85-1.65-2.45.5-3.95-2.1-2.3-4a2.35 2.35 0 0 0 0-3.1c-1.65-1.9-.15-4.5 2.3-4 1.25.25 2.45-.45 2.85-1.65Z" />
+    <circle cx="12" cy="12" r="3" />
   </>,
 );
 
@@ -295,10 +246,8 @@ export const Wrench = createIcon(
 export const ImageDown = createIcon(
   'image-down',
   <>
-    <path d="M20.5 11V7.5c0-2-1-3-3-3h-11c-2 0-3 1-3 3v9c0 2 1 3 3 3H12" />
-    <circle cx="9" cy="9.5" r="1.5" />
-    <path d="m3.5 17 4.5-4.5a1 1 0 0 1 1.4 0l2.6 2.6" />
-    <path d="M17.5 13.5v7m-2.75-2.75 2.75 2.75 2.75-2.75" />
+    <path d="M21 9v-.5Q21 4 16.5 4h-9Q3 4 3 8.5v7Q3 20 7.5 20H11M4.5 18.5 12 11.5q1-1 2-1M18 12v8m-3.5-3.5L18 20l3.5-3.5" />
+    <circle cx="8.5" cy="9.5" r="1.55" fill="currentColor" stroke="none" />
   </>,
 );
 
@@ -312,4 +261,53 @@ export const Figma = createIcon(
     <circle cx="15" cy="12" r="3" />
     <path d="M12 15H9a3 3 0 1 0 3 3Z" />
   </>,
+);
+
+export const Task = createIcon(
+  'task',
+  <>
+    <rect x="4" y="4" width="16" height="16" rx="4.5" />
+    <path d="m8 12 2.75 2.75L16 9" />
+  </>,
+);
+
+export const Plan = createIcon(
+  'plan',
+  <>
+    <rect x="4.5" y="4.5" width="15" height="16" rx="3.5" />
+    <path d="M9 3v3m6-3v3M8.5 11h7m-7 4h4" />
+  </>,
+);
+
+export const Backlog = createIcon(
+  'backlog',
+  <path d="M4 5h16M4 10h16M4 15h7m2 1 3.5 4 3.5-4m-3.5-4v8" />,
+);
+
+export const Specification = createIcon(
+  'specification',
+  <>
+    <path d="M11 3.5H8q-4 0-4 4v9q0 4 4 4h8q4 0 4-4V13M8 11h3m-3 5h8" />
+    <path d="M17.5 3q.5 3 3.5 3.5-3 .5-3.5 3.5Q17 7 14 6.5 17 6 17.5 3Z" />
+  </>,
+);
+
+export const SortRecent = createIcon(
+  'sort-recent',
+  <path d="M4 5h10M4 10h7m-7 5h4M17 19V6m-3.5 3.5L17 6l3.5 3.5" />,
+);
+
+export const SortOldest = createIcon(
+  'sort-oldest',
+  <path d="M4 5h10M4 10h7m-7 5h4M17 6v13m-3.5-3.5L17 19l3.5-3.5" />,
+);
+
+export const SortName = createIcon(
+  'sort-name',
+  <path d="M3 17 7.5 6 12 17m-7.5-3.5h6M17.5 6v12M14 14.5l3.5 3.5 3.5-3.5" />,
+);
+
+export const Paperclip = createIcon(
+  'paperclip',
+  <path d="M19.75 10 11 18.75a5 5 0 0 1-7-7L12 3.8a3.5 3.5 0 0 1 5 5l-8 8a2 2 0 0 1-2.8-2.8l7-7" />,
 );

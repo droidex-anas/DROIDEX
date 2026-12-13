@@ -4,7 +4,16 @@
 // token names, painted from the theme.
 
 import { memo, useState } from 'react';
-import { PenLine } from '@droidex/icons';
+import {
+  Rectangle,
+  Ellipse,
+  Line,
+  DrawArrow,
+  StickyNote,
+  Freehand,
+  Type,
+  type IconComponent,
+} from '@droidex/icons';
 import type { AnnotationColor } from '@droidex/protocol';
 import { isShapeTool, type AnnotationTool, type ShapeTool } from './annotationGeometry';
 import { Tool, ToolDivider } from './BoardTool';
@@ -19,25 +28,12 @@ const COLORS: { color: AnnotationColor; label: string }[] = [
   { color: 'violet', label: 'Violet' },
 ];
 
-const SHAPES: { tool: ShapeTool; label: string; key: string; glyph: string }[] = [
-  {
-    tool: 'rect',
-    label: 'Rectangle',
-    key: 'R',
-    glyph: 'M6.5 6h11a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-11a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2Z',
-  },
-  {
-    tool: 'ellipse',
-    label: 'Ellipse',
-    key: 'O',
-    glyph: 'M20 12a8 6.5 0 1 1-16 0a8 6.5 0 1 1 16 0Z',
-  },
-  { tool: 'line', label: 'Line', key: 'L', glyph: 'M5 19 19 5' },
-  { tool: 'arrow', label: 'Arrow', key: 'A', glyph: 'M5 19 19 5M10.5 5H19v8.5' },
+const SHAPES: { tool: ShapeTool; label: string; key: string; icon: IconComponent }[] = [
+  { tool: 'rect', label: 'Rectangle', key: 'R', icon: Rectangle },
+  { tool: 'ellipse', label: 'Ellipse', key: 'O', icon: Ellipse },
+  { tool: 'line', label: 'Line', key: 'L', icon: Line },
+  { tool: 'arrow', label: 'Arrow', key: 'A', icon: DrawArrow },
 ];
-
-const TEXT_GLYPH = 'M6 6.5h12M12 6.5v12M9.5 18.5h5';
-const NOTE_GLYPH = 'M5.5 5.5h13v8l-5 5h-8ZM13.5 18.5v-5h5';
 
 export interface AnnotationToolsProps {
   tool: AnnotationTool | null;
@@ -73,7 +69,7 @@ export const AnnotationTools = memo(function AnnotationTools({
             toggle('draw');
           }}
         >
-          <PenLine className="size-icon-md" aria-hidden />
+          <Freehand className="size-icon-md" aria-hidden />
         </Tool>
         <Tool
           label="Shapes"
@@ -83,7 +79,7 @@ export const AnnotationTools = memo(function AnnotationTools({
             onTool(isShapeTool(tool) ? null : shape.tool);
           }}
         >
-          <Glyph path={shape.glyph} />
+          <shape.icon className="size-icon-md" />
         </Tool>
         <Tool
           label="Text"
@@ -93,7 +89,7 @@ export const AnnotationTools = memo(function AnnotationTools({
             toggle('text');
           }}
         >
-          <Glyph path={TEXT_GLYPH} />
+          <Type className="size-icon-md" />
         </Tool>
         <Tool
           label="Note"
@@ -103,7 +99,7 @@ export const AnnotationTools = memo(function AnnotationTools({
             toggle('note');
           }}
         >
-          <Glyph path={NOTE_GLYPH} />
+          <StickyNote className="size-icon-md" />
         </Tool>
       </div>
 
@@ -122,7 +118,7 @@ export const AnnotationTools = memo(function AnnotationTools({
                       onTool(entry.tool);
                     }}
                   >
-                    <Glyph path={entry.glyph} />
+                    <entry.icon className="size-icon-md" />
                   </Tool>
                 ))}
               </div>
@@ -153,17 +149,3 @@ export const AnnotationTools = memo(function AnnotationTools({
     </>
   );
 });
-
-function Glyph({ path }: { path: string }) {
-  return (
-    <svg viewBox="0 0 24 24" className="size-icon-md" fill="none" aria-hidden>
-      <path
-        d={path}
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
-}

@@ -4,7 +4,7 @@ import {
   ChevronDown,
   Download,
   FileText,
-  Palette,
+  DesignCanvas,
   Plus,
   RefreshCw,
   Table,
@@ -435,7 +435,7 @@ export function LibraryView({
                     Sheet
                   </Menu.Item>
                   <Menu.Item
-                    icon={Palette}
+                    icon={DesignCanvas}
                     onSelect={() => {
                       startCanvasChat(null);
                     }}

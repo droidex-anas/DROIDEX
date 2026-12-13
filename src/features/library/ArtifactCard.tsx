@@ -1,11 +1,11 @@
 import { useState } from 'react';
 import {
   ChatPlus,
-  FileText,
+  StickyNote,
   GitBranch,
   GitPullRequest,
   ImageOff,
-  PaletteFilled,
+  DesignCanvasFilled,
   Pin,
   PinOff,
   Trash,
@@ -225,7 +225,14 @@ function ArtifactThumbnailStage({
 }) {
   switch (artifact.kind) {
     case 'image':
-      return <ImageThumbnail imageUrl={objectUrl} title={artifact.title} ext={artifact.ext} />;
+      return (
+        <ImageThumbnail
+          key={objectUrl}
+          imageUrl={objectUrl}
+          title={artifact.title}
+          ext={artifact.ext}
+        />
+      );
     case 'table': {
       if (artifact.ext === '.xlsx')
         return <WorkbookPreview key={artifact.currentVersion} url={objectUrl} compact />;
@@ -273,7 +280,7 @@ function DocThumbnail({ artifact }: { artifact: ArtifactRecord }) {
         </div>
       ) : (
         <div className="flex size-full items-center justify-center text-muted">
-          <FileText className="size-icon-lg" aria-hidden="true" />
+          <StickyNote className="size-icon-lg" aria-hidden="true" />
         </div>
       )}
       <div
@@ -300,7 +307,7 @@ function DesignThumbnail({ artifact }: { artifact: ArtifactRecord }) {
   return (
     <div className="flex size-full flex-col items-center justify-center gap-2 bg-elevated/45 p-5 text-center">
       <div className="flex size-10 items-center justify-center rounded-xl bg-surface shadow-sm">
-        <PaletteFilled className="size-5 text-presence-violet" aria-hidden="true" />
+        <DesignCanvasFilled className="size-5 text-presence-violet" aria-hidden="true" />
       </div>
     </div>
   );
@@ -319,7 +326,7 @@ function ImageThumbnail({
   if (!imageUrl || failed) {
     return (
       <div className="flex size-full flex-col items-center justify-center gap-1.5 bg-elevated/45 text-muted">
-        <ImageOff className="size-icon-lg" aria-hidden="true" />
+        {failed ? <ImageOff className="size-icon-lg" /> : <StickyNote className="size-icon-lg" />}
         <span className="text-caption">{ext.replace(/^\./, '') || 'image'}</span>
       </div>
     );
@@ -360,7 +367,6 @@ function ChangeThumbnail({ artifact }: { artifact: ArtifactRecord }) {
 
 function FileThumbnail({ artifact }: { artifact: ArtifactRecord }) {
   const snippet = artifact.previewText.trim();
-  const extLabel = artifact.ext.replace(/^\./, '') || 'file';
   return (
     <div className="relative size-full bg-surface p-4">
       {snippet ? (
@@ -368,10 +374,8 @@ function FileThumbnail({ artifact }: { artifact: ArtifactRecord }) {
           {snippet}
         </pre>
       ) : (
-        <div className="flex size-full items-center justify-center">
-          <span className="rounded-md bg-elevated px-2.5 py-1 font-mono text-label text-secondary">
-            .{extLabel}
-          </span>
+        <div className="flex size-full items-center justify-center text-muted">
+          <StickyNote className="size-icon-lg" />
         </div>
       )}
       <div

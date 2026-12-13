@@ -1,7 +1,7 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
-  AlignLeft,
+  UnifiedDiff,
   Check,
   ChevronDown,
   ChevronsDownUp,
@@ -98,7 +98,7 @@ function ScopeSelector() {
 }
 
 const VIEW_SEGMENTS = [
-  { value: 'unified' as const, icon: AlignLeft, label: 'Unified' },
+  { value: 'unified' as const, icon: UnifiedDiff, label: 'Unified' },
   { value: 'split' as const, icon: Columns, label: 'Split' },
 ];
 

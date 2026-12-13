@@ -1,6 +1,6 @@
 import { useRef, type KeyboardEvent } from 'react';
 import { motion, useReducedMotion } from 'framer-motion';
-import { Chat, Sketch } from '@droidex/icons';
+import { Chat, ChatFilled, DesignCanvas, DesignCanvasFilled } from '@droidex/icons';
 import { useStoreSelector } from '../../hooks/useStore';
 import type { ProductMode } from '../../features/tabs/tabStrip';
 import { formatChord } from '../../lib/shortcuts';
@@ -8,8 +8,8 @@ import { Tooltip } from '../ui/Tooltip';
 import { SPRING } from '../../lib/motion';
 
 const PRODUCTS = [
-  { mode: 'chat', label: 'Chat', Icon: Chat },
-  { mode: 'design', label: 'Design', Icon: Sketch },
+  { mode: 'chat', label: 'Chat', outline: Chat, filled: ChatFilled },
+  { mode: 'design', label: 'Design', outline: DesignCanvas, filled: DesignCanvasFilled },
 ] as const;
 
 const ARROW_KEYS = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown']);
@@ -109,8 +109,9 @@ export function ProductSwitch({
       >
         <span className="block size-full rounded-md bg-raised shadow-sm dark:bg-active" />
       </motion.span>
-      {PRODUCTS.map(({ mode, label, Icon }) => {
+      {PRODUCTS.map(({ mode, label, outline, filled }) => {
         const selected = mode === product;
+        const Icon = selected ? filled : outline;
         const radio = (
           <button
             key={mode}

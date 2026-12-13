@@ -1,5 +1,6 @@
 import { lazy, Suspense, useState } from 'react';
-import { File } from '@droidex/icons';
+import { isImagePath } from '../../lib/localImage';
+import { File, Picture, Pictures } from '@droidex/icons';
 import type { TranscriptEvent } from '@droidex/protocol';
 import {
   describeToolCall,
@@ -163,6 +164,13 @@ export interface ExplorationCall {
   result?: TranscriptEvent;
 }
 
+export function imageRead(count: number) {
+  return {
+    icon: count === 1 ? Picture : Pictures,
+    target: count === 1 ? '1 image' : `${String(count)} images`,
+  };
+}
+
 function describeFilesCall({ event, result }: ExplorationCall) {
   const { cat } = toolMeta(event.toolName, event.toolArgs);
   const call = describeToolCall(event.toolName, event.toolArgs);
@@ -232,15 +240,38 @@ export function ToolFilesCard({
     metas.flatMap((m) => (live && !m.result && m.targetFile ? [m.targetFile] : [])),
   );
   const single = metas.length === 1 ? metas[0] : null;
+  const imagesRead =
+    files.length > 0 &&
+    metas.every(
+      (m) =>
+        !m.result?.isError &&
+        !m.result?.interrupted &&
+        m.cat === 'read' &&
+        m.targetFile &&
+        isImagePath(m.targetFile),
+    )
+      ? imageRead(files.length)
+      : null;
   const failed = metas.filter((m) => m.result?.isError);
   const errorOutput = failed
     .map((m) => stripAnsi(m.result?.text ?? '').trimEnd())
     .filter(Boolean)
     .join('\n\n');
+  let label = single ? undefined : burstLabel(metas, files.length);
+  if (imagesRead) {
+    label = {
+      verb: 'Viewed',
+      liveVerb: 'Viewing',
+      object: imagesRead.target,
+      objectKind: 'text',
+      source: single?.call.source,
+    };
+  }
   return (
     <ToolLine
       event={calls[0].event}
-      label={single ? undefined : burstLabel(metas, files.length)}
+      icon={imagesRead?.icon}
+      label={label}
       output={errorOutput}
       images={[...new Set(metas.flatMap((m) => m.result?.images ?? []))]}
       error={failed.length > 0}
@@ -248,7 +279,7 @@ export function ToolFilesCard({
       running={live && metas.some((m) => !m.result)}
       expandable={false}
       onOpenReviewFile={onOpenReviewFile}
-      hideTarget={single?.targetFile != null}
+      hideTarget={single?.targetFile != null && !imagesRead}
       summaryRow={
         <Expand open={files.length > 0}>
           <ToolFileChipRail

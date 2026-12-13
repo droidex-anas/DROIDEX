@@ -16,7 +16,7 @@ import {
   GitBranch,
   GitPullRequest,
   ImageOff,
-  PaletteFilled,
+  DesignCanvasFilled,
   Pin,
   PinOff,
   Trash,
@@ -616,7 +616,7 @@ function DesignFullStage({
           </div>
         ) : (
           <div className="flex h-80 flex-col items-center justify-center gap-3 bg-elevated/40 text-muted">
-            <PaletteFilled className="size-10 text-presence-violet" aria-hidden="true" />
+            <DesignCanvasFilled className="size-10 text-presence-violet" aria-hidden="true" />
             <p className="text-body-strong text-primary">{displayTitle}</p>
             <p className="text-caption text-muted">
               Open this board in Canvas to view and edit live frames.

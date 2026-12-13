@@ -4,18 +4,17 @@ import { createIcon, SOFT_FILL } from './Icon.js';
 export const Project = createIcon(
   'project',
   <>
-    <path d="M6 20.5v-16" />
-    <path d="M6 5h9.9c1.1 0 1.6 1.2.9 2L14.6 9.5l2.2 2.5c.7.8.2 2-.9 2H6" {...SOFT_FILL} />
+    <path d="M5 20.5v-16" />
+    <path d="M5 5c5-3 8.5 2 14 0v9c-5.5 2-9-3-14 0Z" {...SOFT_FILL} />
   </>,
 );
 
-// A clock that comes round again: work that runs on a schedule without being asked.
+// A recurring action. The clock with a back arrow belongs to History.
 export const Automation = createIcon(
   'automation',
   <>
-    <path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3l2.2 2.2" />
-    <path d="M19.5 4.5v4.4h-4.4" />
-    <path d="M12 8v4l2.5 1.5" />
+    <path d="M17.5 5.5A8.5 8.5 0 0 0 3.5 12v2m3 4.5a8.5 8.5 0 0 0 14-6.5v-2M3.5 14l-2-3m2 3 3-2m14-2 2 3m-2-3-3 2" />
+    <path d="M13.25 6.75 8.5 13H12l-1 4.25 4.75-6.5H12Z" stroke="none" fill="currentColor" />
   </>,
 );
 
@@ -31,7 +30,7 @@ export const ChatText = createIcon(
   'chat-text',
   <>
     <path d={CHAT} />
-    <path d="M8.5 9.25h7m-7 3.5h4" />
+    <path d="M7.75 9h8.5m-8.5 4h5" />
   </>,
 );
 
@@ -41,7 +40,7 @@ export const ChatPlus = createIcon(
   'chat-plus',
   <>
     <path d="M12 3.5c-5 0-8.5 3.45-8.5 8.25 0 1.6.4 3.05 1.15 4.3l-.9 3.1c-.15.5.3.9.8.75l3.1-.85c1.3.65 2.75.95 4.35.95 5 0 8.5-3.45 8.5-8.25S17 3.5 12 3.5Z" />
-    <path d="M12 8.25v7m-3.5-3.5h7" />
+    <path d="M12 8v7.5m-3.75-3.75h7.5" />
   </>,
 );
 

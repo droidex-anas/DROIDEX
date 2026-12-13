@@ -1,6 +1,6 @@
 import type { FunctionComponent, ReactNode, SVGProps } from 'react';
 
-// A 24px grid with optical padding and curved silhouettes for 14–24px UI use.
+// A 24px grid with optical padding and curved silhouettes for 13–24px UI use.
 export interface IconProps extends Omit<SVGProps<SVGSVGElement>, 'ref' | 'children'> {
   /** Width and height, defaulting to 24px. CSS dimensions take precedence. */
   size?: number | string;

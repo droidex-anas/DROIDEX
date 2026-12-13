@@ -5,7 +5,7 @@
 // an emptied note is removed.
 
 import { useRef, useState, type RefObject } from 'react';
-import { Notebook, PenLine, Trash, X } from '@droidex/icons';
+import { StickyNote, PenLine, Trash, X } from '@droidex/icons';
 import { Markdown } from '../../../components/Markdown';
 import { Button } from '../../../components/ui/Button';
 import { Popover } from '../../../components/ui/Popover';
@@ -78,7 +78,7 @@ export function NotePopover({
       placement="bottom-end"
     >
       <header className="flex h-10 items-center gap-0.5 pl-4 pr-2">
-        <Notebook aria-hidden="true" className="size-icon-md shrink-0 text-muted" />
+        <StickyNote aria-hidden="true" className="size-icon-md shrink-0 text-muted" />
         <h2 className="ml-1.5 min-w-0 flex-1 truncate text-label text-secondary">{title}</h2>
         {onChange && mode.kind === 'reading' && (
           <Tooltip label="Edit">

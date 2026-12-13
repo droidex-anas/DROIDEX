@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Check, Copy, KeyRound } from '@droidex/icons';
+import { Check, Copy, PairingCode } from '@droidex/icons';
 import type { RemoteSetup, RemoteState } from '../../packages/remote/src/desktop';
 import { Button } from './ui/Button';
 import { Field, Input } from './ui/Field';
@@ -73,7 +73,7 @@ export function RemoteAuthenticatorSetup({
         <Button
           variant="primary"
           size="lg"
-          icon={KeyRound}
+          icon={PairingCode}
           loading={starting}
           disabled={busy || starting}
           onClick={() => {

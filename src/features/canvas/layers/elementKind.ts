@@ -4,12 +4,12 @@
 
 import {
   Component,
-  GitBranch,
-  LayoutTemplate,
-  Minus,
+  Condition,
+  Container,
+  LineBreak,
   Picture,
   Repeat,
-  SlidersHorizontal,
+  FormControl,
   Type,
   Vector,
   type IconComponent,
@@ -28,15 +28,15 @@ type LayerKind =
   | 'condition';
 
 const KINDS: Record<LayerKind, { icon: IconComponent; label: string }> = {
-  container: { icon: LayoutTemplate, label: 'Container' },
+  container: { icon: Container, label: 'Container' },
   text: { icon: Type, label: 'Text' },
   image: { icon: Picture, label: 'Image' },
   vector: { icon: Vector, label: 'Vector' },
-  control: { icon: SlidersHorizontal, label: 'Control' },
-  break: { icon: Minus, label: 'Break' },
+  control: { icon: FormControl, label: 'Control' },
+  break: { icon: LineBreak, label: 'Break' },
   instance: { icon: Component, label: 'Instance' },
   repeat: { icon: Repeat, label: 'Repeat' },
-  condition: { icon: GitBranch, label: 'Condition' },
+  condition: { icon: Condition, label: 'Condition' },
 };
 
 const IMAGE_TAGS = new Set(['img', 'picture', 'video']);

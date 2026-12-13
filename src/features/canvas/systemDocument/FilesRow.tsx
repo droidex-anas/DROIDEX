@@ -2,14 +2,14 @@
 // the document shows it.
 
 import { useRef, useState } from 'react';
-import { File, FileText, type IconComponent, Folder, Picture } from '@droidex/icons';
+import { File, StickyNote, type IconComponent, Folder, Pictures } from '@droidex/icons';
 import { Menu } from '../../../components/ui/Menu';
 import type { KitFile } from './kitFiles';
 
 const GROUPS: { kind: KitFile['kind']; label: string; icon: IconComponent }[] = [
-  { kind: 'note', label: 'Notes', icon: FileText },
+  { kind: 'note', label: 'Notes', icon: StickyNote },
   { kind: 'example', label: 'Examples', icon: File },
-  { kind: 'asset', label: 'Assets', icon: Picture },
+  { kind: 'asset', label: 'Assets', icon: Pictures },
 ];
 
 export function FilesRow({ files, onOpen }: { files: KitFile[]; onOpen: (file: KitFile) => void }) {

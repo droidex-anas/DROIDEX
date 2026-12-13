@@ -73,7 +73,27 @@
   }
 }
 
+@keyframes droid-icon-glint {
+  0%,
+  100% {
+    opacity: 0.1;
+  }
+  50% {
+    opacity: 0.42;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  svg[data-icon='spinner'] {
+    animation: none;
+  }
+}
+
 @media (prefers-reduced-motion: no-preference) {
+  svg[data-icon='spinner']:is(.droid-icon-spin, [class*='animate-spin']) > path:last-child {
+    animation: droid-icon-glint 1.8s ease-in-out infinite;
+  }
+
   .droid-icon-spin {
     animation: droid-icon-spin 1.8s linear infinite;
     transform-origin: center;

@@ -1,27 +1,14 @@
 import { createIcon } from './Icon.js';
 
-// Stroked node circles joined by rails with one soft elbow, Codex style.
-export const GitBranch = createIcon(
-  'git-branch',
-  <>
-    <circle cx="6.5" cy="5.5" r="2.5" />
-    <circle cx="6.5" cy="17" r="2.5" />
-    <circle cx="17.5" cy="6.5" r="2.5" />
-    <path d="M6.5 8v6.5" />
-    <path d="M17.5 9v3a5 5 0 0 1-5 5H9" />
-  </>,
-);
-
 export const GitCommit = createIcon(
   'git-commit',
   <>
-    <circle cx="12" cy="12" r="3.2" />
-    <path d="M3.5 12h5.3" />
-    <path d="M15.2 12h5.3" />
+    <circle cx="12" cy="12" r="4.5" />
+    <path d="M2.5 12h5m9 0h5" />
   </>,
 );
 
-// Pull request family: a shared source rail on the left, state on the right.
+// Branch and pull request family: a shared source rail on the left, state on the right.
 // Status glyphs tint their state node; navigation and action glyphs stay outline.
 const SOURCE_RAIL = (
   <>
@@ -29,6 +16,14 @@ const SOURCE_RAIL = (
     <circle cx="6.5" cy="18.5" r="2.5" />
     <path d="M6.5 8v8" />
   </>
+);
+export const GitBranch = createIcon(
+  'git-branch',
+  <>
+    {SOURCE_RAIL}
+    <circle cx="17.5" cy="5.5" r="2.5" />
+    <path d="M6.5 15q0-3 3.5-3h3q4.5 0 4.5-4" />
+  </>,
 );
 const TINT = { fill: 'currentColor', fillOpacity: 0.3 };
 const BODY_TINT = { fill: 'currentColor', fillOpacity: 0.12 };
@@ -105,7 +100,7 @@ export const IssueClosed = createIcon(
   'issue-closed',
   <>
     <circle cx="12" cy="12" r="8.5" {...BODY_TINT} />
-    <path d="m8.75 12.25 2.25 2.25 4.25-4.5" />
+    <path d="M7.75 12.1 10.65 15 16.25 9" />
   </>,
 );
 
@@ -120,9 +115,8 @@ export const CodeReview = createIcon(
 export const Repository = createIcon(
   'repository',
   <>
-    <path d="M5 18.5V6.5a3 3 0 0 1 3-3h10.5v13" />
-    <path d="M18.5 16.5H7.25a2.25 2.25 0 0 0 0 4.5H18.5" />
-    <path d="M9.5 8h4.5" />
+    <path d="M5 17.5V7q0-3.5 3.5-3.5H17q2 0 2 2v10H7.5a2.5 2.5 0 0 0 0 5H19M16.5 15.5v5" />
+    <path d="M9 3.5v7l2.5-1.75L14 10.5v-7" />
   </>,
 );
 
@@ -142,20 +136,13 @@ export const GitCompareArrows = createIcon(
 export const Changes = createIcon(
   'changes',
   <>
-    <rect x="4.5" y="4.5" width="15" height="15" rx="4.5" />
-    <path d="M12 8.4v4.2" />
-    <path d="M9.9 10.5h4.2" />
-    <path d="M9.9 15.4h4.2" />
+    <rect x="4" y="3.5" width="16" height="17" rx="4.5" />
+    <path d="M9 9h6m-3-3v6m-3 4h6" />
   </>,
 );
 
 // A worktree forks the checkout in two: a trunk that splits into two arrows.
 export const Worktree = createIcon(
   'worktree',
-  <>
-    <path d="M4 12h3l9-9" />
-    <path d="M11 3h5v5" />
-    <path d="m7 12 9 9" />
-    <path d="M11 21h5v-5" />
-  </>,
+  <path d="M3 12h6q2 0 3.5-1.5L20 3m-5 0h5v5m-6 7 6 6m-5 0h5v-5" />,
 );

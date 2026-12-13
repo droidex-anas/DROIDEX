@@ -1,3 +1,5 @@
+import { Activity, Globe, Plan, SquareTerminal, type IconComponent } from '@droidex/icons';
+import { isImagePath } from '../../lib/localImage';
 import { useState } from 'react';
 import type { TranscriptEvent } from '@droidex/protocol';
 import {
@@ -23,7 +25,7 @@ import { TranscriptImage } from '../media/TranscriptImage';
 import { ToolLine } from './toolLine';
 import { ProjectToolLine } from '../../features/projects/ProjectToolLine';
 import { sessionToolName } from '../../features/projects/threadToolNames';
-import { ToolFilesCard, type ExplorationCall } from './toolFilesCard';
+import { imageRead, ToolFilesCard, type ExplorationCall } from './toolFilesCard';
 import { SkillCard } from './skillCard';
 import { isQuestionTool, QuestionLine } from './questionLine';
 import { WebFetchCard, WebSearchCard } from './webCards';
@@ -79,7 +81,7 @@ export function ThinkingItem({
 /* ── Activity summaries ── */
 
 interface ActivityCounts {
-  editedPaths: Set<string>;
+  imagePaths: Set<string>;
   // The one file read when exactly one was, so the fold can name it.
   readFile?: string;
   file: number;
@@ -90,16 +92,13 @@ interface ActivityCounts {
   task: number;
   step: number;
   plan: number;
-  onlyExec: boolean;
-  onlyScript: boolean;
-  onlyWeb: boolean;
-  onlyPlan: boolean;
-  sawCall: boolean;
+  calls: number;
+  images: number;
 }
 
 function emptyCounts(): ActivityCounts {
   return {
-    editedPaths: new Set(),
+    imagePaths: new Set(),
     file: 0,
     search: 0,
     command: 0,
@@ -108,50 +107,43 @@ function emptyCounts(): ActivityCounts {
     task: 0,
     step: 0,
     plan: 0,
-    onlyExec: true,
-    onlyScript: true,
-    onlyWeb: true,
-    onlyPlan: true,
-    sawCall: false,
+    calls: 0,
+    images: 0,
   };
 }
 
 function countToolCall(counts: ActivityCounts, e: TranscriptEvent): void {
-  counts.sawCall = true;
+  counts.calls++;
   // A TodoWrite is internal plan bookkeeping, not a file/command, so it must
   // not inflate the "Explored N files" summary (#20).
   if (classifyEvent(e) === 'plan_update') {
     counts.plan++;
-    counts.onlyExec = false;
-    counts.onlyScript = false;
-    counts.onlyWeb = false;
     return;
   }
-  counts.onlyPlan = false;
   if (isScriptTool(e.toolName)) {
     counts.script++;
-    counts.onlyExec = false;
-    counts.onlyWeb = false;
     return;
   }
-  counts.onlyScript = false;
   const { cat, detail } = toolMeta(e.toolName, e.toolArgs);
-  if (cat !== 'exec') counts.onlyExec = false;
-  if (cat !== 'web') counts.onlyWeb = false;
   if (cat === 'read') {
     counts.file++;
     // A lone read is named only when it read a file; a directory listing
     // (LS, list_directory) is still "1 file", never "Explored src".
-    if (!isListingTool(e.toolName) && !detail.endsWith('/')) counts.readFile = detail;
+    if (!isListingTool(e.toolName) && !detail.endsWith('/')) {
+      counts.readFile = detail;
+      if (isImagePath(detail)) {
+        counts.images++;
+        counts.imagePaths.add(detail);
+      }
+    }
   } else if (cat === 'search') counts.search++;
   else if (cat === 'exec') counts.command++;
   else if (cat === 'web') counts.page++;
   else if (cat === 'task') counts.task++;
-  else if (cat === 'skill') counts.step++;
   else counts.step++;
 }
 
-function formatCounts(counts: ActivityCounts, live: boolean): string {
+function formatCounts(counts: ActivityCounts): string {
   const parts: string[] = [];
   const add = (n: number, s: string, p: string) => {
     if (n > 0) parts.push(`${String(n)} ${n === 1 ? s : p}`);
@@ -165,19 +157,7 @@ function formatCounts(counts: ActivityCounts, live: boolean): string {
   add(counts.task, 'task', 'tasks');
   add(counts.step, 'step', 'steps');
   add(counts.plan, 'plan update', 'plan updates');
-  const verb =
-    counts.onlyExec || counts.onlyScript
-      ? live
-        ? 'Running'
-        : 'Ran'
-      : counts.onlyWeb
-        ? live
-          ? 'Fetching'
-          : 'Fetched'
-        : live
-          ? 'Exploring'
-          : 'Explored';
-  return `${verb} ${parts.join(', ')}`;
+  return parts.join(', ');
 }
 
 /* ── Condensed tool group: "Explored 4 files, 1 search" ── */
@@ -203,14 +183,30 @@ export function hasPendingCall(events: TranscriptEvent[], sessionLive: boolean):
 
 // `live` while the group's work is in flight: the summary then speaks in the
 // same progressive voice as the rows it folds ("Running 2 commands").
-export function summarizeTools(events: TranscriptEvent[], live = false): string {
+export function summarizeTools(
+  events: TranscriptEvent[],
+  live = false,
+): { label: string; icon: IconComponent } {
   const counts = emptyCounts();
   for (const e of events) {
     if (e.kind === 'tool_call') countToolCall(counts, e);
   }
-  if (!counts.sawCall) return 'Tool result';
-  if (counts.onlyPlan) return live ? 'Updating plan' : 'Updated plan';
-  return formatCounts(counts, live);
+  if (!counts.calls) return { label: 'Tool result', icon: Activity };
+  if (
+    counts.images === counts.calls &&
+    !events.some((e) => e.isError === true || e.interrupted === true)
+  ) {
+    const { icon, target } = imageRead(counts.imagePaths.size);
+    return { label: `${live ? 'Viewing' : 'Viewed'} ${target}`, icon };
+  }
+  if (counts.plan === counts.calls)
+    return { label: live ? 'Updating plan' : 'Updated plan', icon: Plan };
+  const target = formatCounts(counts);
+  if (counts.command === counts.calls || counts.script === counts.calls)
+    return { label: `${live ? 'Running' : 'Ran'} ${target}`, icon: SquareTerminal };
+  if (counts.page === counts.calls)
+    return { label: `${live ? 'Fetching' : 'Fetched'} ${target}`, icon: Globe };
+  return { label: `${live ? 'Exploring' : 'Explored'} ${target}`, icon: Activity };
 }
 
 // A standalone failed result (or a pure error event) rendered as a collapsible

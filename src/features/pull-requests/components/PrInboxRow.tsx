@@ -1,4 +1,4 @@
-import { ExternalLink, ListTodo, Undo } from '@droidex/icons';
+import { ExternalLink, Backlog, Undo } from '@droidex/icons';
 import { motion, useReducedMotion } from 'framer-motion';
 
 import { CheckStatusIcon, PrStateIcon } from '../../../components/environment/GithubIcons';
@@ -81,7 +81,7 @@ function RowQuickActions({
         {backlogged ? (
           <Undo className="size-icon-sm" aria-hidden="true" />
         ) : (
-          <ListTodo className="size-icon-sm" aria-hidden="true" />
+          <Backlog className="size-icon-sm" aria-hidden="true" />
         )}
       </button>
     </div>

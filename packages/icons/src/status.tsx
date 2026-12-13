@@ -3,7 +3,14 @@ import { Dot } from './Dot.js';
 
 const RING = <circle cx="12" cy="12" r="8.5" />;
 
-export const Spinner = createIcon('spinner', <path d="M21 12a9 9 0 1 1-9-9" />, 2);
+export const Spinner = createIcon(
+  'spinner',
+  <>
+    <path d="M21 12a9 9 0 1 1-9-9" />
+    <path d="M15 3.51a9 9 0 0 1 5.49 5.49" opacity=".22" />
+  </>,
+  2,
+);
 
 export const AlertTriangle = createIcon(
   'alert-triangle',
@@ -29,8 +36,8 @@ export const CircleInfo = createIcon(
   'circle-info',
   <>
     {RING}
-    <path d="M12 11.5V16" />
-    <Dot cx={12} cy={8} />
+    <path d="M11 11.5h1v5m-1.5 0h3" />
+    <Dot cx={12} cy={7.75} />
   </>,
 );
 
@@ -38,7 +45,7 @@ export const CircleCheck = createIcon(
   'circle-check',
   <>
     {RING}
-    <path d="m8.5 12.2 2.4 2.4L15.5 10" />
+    <path d="M7.75 12.1 10.65 15 16.25 9" strokeWidth="2" />
   </>,
 );
 
@@ -46,8 +53,7 @@ export const CirclePause = createIcon(
   'circle-pause',
   <>
     {RING}
-    <path d="M10 9.5v5" />
-    <path d="M14 9.5v5" />
+    <path d="M9.75 9v6m4.5-6v6" strokeWidth="2.25" />
   </>,
 );
 
@@ -55,8 +61,8 @@ export const CircleUser = createIcon(
   'circle-user',
   <>
     {RING}
-    <circle cx="12" cy="10" r="3" />
-    <path d="M6.2 18.2a6.5 6.5 0 0 1 11.6 0" />
+    <circle cx="12" cy="9.75" r="2.75" />
+    <path d="M6.25 18.25c1.5-4.75 10-4.75 11.5 0" />
   </>,
 );
 
@@ -77,21 +83,20 @@ export const Bell = createIcon(
 export const Clock = createIcon(
   'clock',
   <>
-    {RING}
-    <path d="M12 7.5V12l3 2.5" />
+    <circle cx="12" cy="12" r="8.5" />
+    <path d="M12 7v5l3.75 2.25" />
   </>,
 );
 
 export const History = createIcon(
   'history',
-  <>
-    <path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3L4.5 8.9" />
-    <path d="M4.5 4.5v4.4h4.4" />
-    <path d="M12 8v4l2.5 1.5" />
-  </>,
+  <path d="M4 9a8.5 8.5 0 1 1-.25 5M4 4.5V9h4.5M12 7.5V12l3 2" />,
 );
 
-export const Activity = createIcon('activity', <path d="M3 12h3.5L9.5 5.5l5 13 2-6.5H21" />);
+export const Activity = createIcon(
+  'activity',
+  <path d="M3 19v-5m6 5V7m6 12v-8m6 8V5" strokeWidth="2.25" />,
+);
 
 // A plump bolt: the same zigzag silhouette, but every tip is a soft arc.
 export const Zap = createIcon(
@@ -103,16 +108,8 @@ export const Zap = createIcon(
 export const Bug = createIcon(
   'bug',
   <>
-    <rect x="8" y="8.5" width="8" height="11" rx="4" />
-    <path d="M12 11v8.5" />
-    <path d="M8 11.5H5" />
-    <path d="M16 11.5h3" />
-    <path d="m8.4 15-2.6 1.6" />
-    <path d="m15.6 15 2.6 1.6" />
-    <path d="m9 18.3-1.7 2.2" />
-    <path d="m15 18.3 1.7 2.2" />
-    <path d="m9.8 8.3-1.5-2.8" />
-    <path d="m14.2 8.3 1.5-2.8" />
+    <rect x="7" y="7" width="10" height="13" rx="5" />
+    <path d="M9 7.5 7.25 4m7.75 3.5L16.75 4M7 11 4 9m3 5H3.5m4.5 3-3 2M17 11l3-2m-3 5h3.5M16 17l3 2m-7-7v7.5" />
   </>,
 );
 
@@ -137,21 +134,12 @@ export const ThumbsDown = createIcon(
 export const KeyRound = createIcon(
   'key-round',
   <>
-    <circle cx="8.5" cy="15.5" r="4.5" />
-    <path d="M11.7 12.3 20.5 3.5" />
-    <path d="m16.5 7.5 2.5 2.5" />
+    <path d="M10.5 10.5a5.25 5.25 0 1 1 3 3l-2.25 2.25H9v2.5H6.5v2.25H3.75v-3.25Z" />
+    <circle cx="16.5" cy="7.5" r="1.25" stroke="none" fill="currentColor" />
   </>,
 );
 
-export const Hash = createIcon(
-  'hash',
-  <>
-    <path d="M9.5 4 8 20" />
-    <path d="M16 4l-1.5 16" />
-    <path d="M4.5 9h16" />
-    <path d="M3.5 15h16" />
-  </>,
-);
+export const Hash = createIcon('hash', <path d="M10 4 7 20M17 4l-3 16M4.5 9H21M3 15h16.5" />);
 
 export const Sun = createIcon(
   'sun',
@@ -170,14 +158,14 @@ export const Sun = createIcon(
 
 export const Moon = createIcon(
   'moon',
-  <path d="M12 3.5a6.5 6.5 0 0 0 8.5 8.5A8.5 8.5 0 1 1 12 3.5Z" />,
+  <path d="M10.25 3.75A8.5 8.5 0 1 0 20.25 13.75 7 7 0 0 1 10.25 3.75Z" />,
 );
 
 export const Globe = createIcon(
   'globe',
   <>
     {RING}
-    <ellipse cx="12" cy="12" rx="4.2" ry="8.5" />
+    <ellipse cx="12" cy="12" rx="3.5" ry="8.5" />
     <path d="M3.5 12h17" />
   </>,
 );
@@ -185,24 +173,22 @@ export const Globe = createIcon(
 export const Lock = createIcon(
   'lock',
   <>
-    <rect x="5" y="10.5" width="14" height="10" rx="3" />
-    <path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5" />
+    <rect x="4.75" y="10" width="14.5" height="10.5" rx="3.25" />
+    <path d="M8 10V7.5a4 4 0 0 1 8 0V10m-4 4v2.5" />
   </>,
 );
 
 export const ImageOff = createIcon(
   'image-off',
   <>
-    <rect x="3.5" y="4.5" width="17" height="15" rx="3" />
-    <circle cx="9" cy="9.5" r="1.5" />
-    <path d="m3.5 17 4.5-4.5a1 1 0 0 1 1.4 0l2.1 2.1" />
-    <path d="m4 4 16 16" />
+    <path d="M9 4h7.5Q21 4 21 8.5V15M3 8.5v7Q3 20 7.5 20H15M5 18.75l6.25-6M3.5 3.5l17 17" />
+    <circle cx="15.75" cy="9" r="1.5" fill="currentColor" stroke="none" />
   </>,
 );
 
 export const MousePointer = createIcon(
   'mouse-pointer',
-  <path d="M5.2 4.6a.5.5 0 0 1 .6-.6L19 10.2a.5.5 0 0 1-.1.9l-5.5 1.5a1 1 0 0 0-.7.7L11.1 18.9a.5.5 0 0 1-.9.1Z" />,
+  <path d="M6 4.4c-1.3-.5-2.1.3-1.6 1.6l5 13.2c.45 1.2 1.8 1.2 2.25 0l1.55-4.6a2.2 2.2 0 0 1 1.4-1.4l4.6-1.55c1.2-.45 1.2-1.8 0-2.25Z" />,
 );
 
 export const MousePointerSquareDashed = createIcon(
@@ -211,7 +197,7 @@ export const MousePointerSquareDashed = createIcon(
     <path d="M8.5 4h-2A2.5 2.5 0 0 0 4 6.5v2" />
     <path d="M4 12.5v2A2.5 2.5 0 0 0 6.5 17h2" />
     <path d="M12.5 4h2A2.5 2.5 0 0 1 17 6.5v2" />
-    <path d="M11.8 11.8a.4.4 0 0 1 .5-.5l8 3.2a.4.4 0 0 1 0 .8l-3.3 1.1-1.1 3.3a.4.4 0 0 1-.8 0Z" />
+    <path d="M12.7 11.4c-1-.35-1.65.3-1.3 1.3l2.7 7.2c.35.9 1.3.9 1.65 0l1.1-3.05 3.05-1.1c.9-.35.9-1.3 0-1.65Z" />
   </>,
 );
 
@@ -226,7 +212,7 @@ export const CircleCheckFilled = createIcon(
     fill="currentColor"
     stroke="none"
     fillRule="evenodd"
-    d="M12 2.75a9.25 9.25 0 1 1 0 18.5 9.25 9.25 0 0 1 0-18.5Zm4.04 6.71a.75.75 0 0 0-1.08 0l-4.06 4.06-1.87-1.85a.75.75 0 0 0-1.06 1.06l2.4 2.37a.75.75 0 0 0 1.06 0l4.6-4.58a.75.75 0 0 0 .01-1.06Z"
+    d="M12 2.625a9.375 9.375 0 1 1 0 18.75 9.375 9.375 0 1 1 0-18.75ZM7.04 12.81l2.9 2.9a1 1 0 0 0 1.44-.03l5.6-6a1 1 0 0 0-1.46-1.36l-4.9 5.24-2.16-2.17a1 1 0 0 0-1.42 1.42Z"
   />,
 );
 
@@ -234,7 +220,11 @@ export const CirclePlay = createIcon(
   'circle-play',
   <>
     {RING}
-    <path d="m10.25 8.5 5 3.05c.35.2.35.7 0 .9l-5 3.05c-.35.2-.75-.05-.75-.45v-6.1c0-.4.4-.65.75-.45Z" />
+    <path
+      d="M9.75 9.4q0-1.5 1.3-.75l4.6 2.65q1.2.7 0 1.4l-4.6 2.65q-1.3.75-1.3-.75Z"
+      fill="currentColor"
+      stroke="none"
+    />
   </>,
 );
 
@@ -277,4 +267,55 @@ export const AlertTriangleFilled = createIcon(
 export const Flame = createIcon(
   'flame',
   <path d="M12 3.5c.5 2.75 2 4.25 3.75 6C17.5 11.25 18.5 13 18.5 15a6.5 6.5 0 0 1-13 0c0-1.75.75-3.25 2-4.5.25 1.5 1 2.5 2.25 3-.5-3.5.25-7 2.25-10Z" />,
+);
+
+export const CircleAlertFilled = createIcon(
+  'circle-alert-filled',
+  <path
+    fill="currentColor"
+    stroke="none"
+    fillRule="evenodd"
+    d="M12 2.625a9.375 9.375 0 1 1 0 18.75 9.375 9.375 0 1 1 0-18.75ZM11 7.75v4.75a1 1 0 0 0 2 0V7.75a1 1 0 0 0-2 0ZM12 15a1.15 1.15 0 1 0 0 2.3 1.15 1.15 0 1 0 0-2.3Z"
+  />,
+);
+
+export const CircleHalf = createIcon(
+  'circle-half',
+  <>
+    {RING}
+    <path d="M12 3.5a8.5 8.5 0 0 1 0 17Z" fill="currentColor" stroke="none" />
+  </>,
+);
+
+export const CircleDot = createIcon(
+  'circle-dot',
+  <>
+    {RING}
+    <circle cx="12" cy="12" r="3" fill="currentColor" stroke="none" />
+  </>,
+);
+
+export const SetupRequired = createIcon(
+  'setup-required',
+  <>
+    <circle cx="12" cy="12" r="8.5" pathLength="48" strokeDasharray="3 3" />
+    <circle cx="12" cy="12" r="2" fill="currentColor" stroke="none" />
+  </>,
+);
+
+export const Queued = createIcon('queued', <path d="M4 5h16M4 12h8M4 19h8M16 10.5l4.5 5L16 20" />);
+
+export const Sleep = createIcon('sleep', <path d="M3 12h7l-7 8h7m3.5-16H21l-7.5 8H21" />);
+
+export const Privacy = createIcon(
+  'privacy',
+  <path d="M10.5 3.5 6 5.25q-1.5.6-1.5 2.25v4q0 5.75 6.25 9a2.7 2.7 0 0 0 2.5 0q6.25-3.25 6.25-9v-4q0-1.65-1.5-2.25L13.5 3.5a4.5 4.5 0 0 0-3 0Z" />,
+);
+
+export const Background = createIcon(
+  'background',
+  <>
+    <rect x="3.5" y="4" width="17" height="16" rx="4" />
+    <path d="m7.5 10 2.5 2.5-2.5 2.5m5 0h4M4 8h16" />
+  </>,
 );

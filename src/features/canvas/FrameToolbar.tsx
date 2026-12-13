@@ -15,7 +15,7 @@ import {
   type KeyboardEvent,
   type ReactNode,
 } from 'react';
-import { Chat, Check, Ellipsis, Pencil, Play } from '@droidex/icons';
+import { Chat, Check, Code, Ellipsis, Pencil, Play } from '@droidex/icons';
 import { Menu } from '../../components/ui/Menu';
 import { Tooltip } from '../../components/ui/Tooltip';
 import { nextTool, TAG_KEY_LABEL } from './boardKeys';
@@ -215,7 +215,7 @@ function SelectToolbar({
               onOpenSource(frame.designId);
             }}
           >
-            <CodeGlyph />
+            <Code className="size-icon-md" />
           </button>
         </Tooltip>
       )}
@@ -443,18 +443,4 @@ function toolsShown({
   if (source) tools.push('use-variant');
   tools.push('more');
   return tools;
-}
-
-function CodeGlyph() {
-  return (
-    <svg viewBox="0 0 24 24" className="size-icon-md" fill="none" aria-hidden>
-      <path
-        d="M9 7 4 12l5 5M15 7l5 5-5 5"
-        stroke="currentColor"
-        strokeWidth="1.75"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
 }

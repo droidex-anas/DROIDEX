@@ -4,7 +4,18 @@
 // at screen size, and steps aside while a drag holds the frames. Like the
 // frame's toolbar it is one tab stop whose tools the arrows walk.
 
-import { useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from 'react';
+import { createElement, useState, useSyncExternalStore, type KeyboardEvent } from 'react';
+import {
+  AlignEdgeLeft,
+  AlignMiddleX,
+  AlignEdgeRight,
+  AlignEdgeTop,
+  AlignMiddleY,
+  AlignEdgeBottom,
+  DistributeHorizontal,
+  DistributeVertical,
+  type IconComponent,
+} from '@droidex/icons';
 import { boundsOf, type AlignEdge, type DistributeAxis } from '@droidex/protocol';
 import { Tool, ToolDivider } from './BoardTool';
 import type { PlacedFrame, Point, Viewport } from './canvasGeometry';
@@ -14,73 +25,49 @@ import { ToolbarShell } from './FrameToolbar';
 import type { HeldFrames } from './heldFrames';
 import { toolbarRoom } from './toolbarPlacement';
 
-/** A guide line with two bars sitting against it: every align glyph in one shape. */
-function guided(guide: string, bars: ReactNode[]): ReactNode {
-  return (
-    <>
-      <path d={guide} stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-      {bars}
-    </>
-  );
-}
-
-function bar(x: number, y: number, width: number, height: number): ReactNode {
-  return (
-    <rect
-      key={`${String(x)}-${String(y)}`}
-      x={x}
-      y={y}
-      width={width}
-      height={height}
-      rx="1.5"
-      fill="currentColor"
-    />
-  );
-}
-
-const ALIGN_ACTIONS: { edge: AlignEdge; label: string; glyph: ReactNode }[] = [
+const ALIGN_ACTIONS: { edge: AlignEdge; label: string; icon: IconComponent }[] = [
   {
     edge: 'left',
     label: 'Align left edges',
-    glyph: guided('M4 3V21', [bar(5, 6, 12, 4), bar(5, 14, 7, 4)]),
+    icon: AlignEdgeLeft,
   },
   {
     edge: 'centerX',
     label: 'Align horizontal centres',
-    glyph: guided('M12 3V21', [bar(6, 6, 12, 4), bar(8.5, 14, 7, 4)]),
+    icon: AlignMiddleX,
   },
   {
     edge: 'right',
     label: 'Align right edges',
-    glyph: guided('M20 3V21', [bar(7, 6, 12, 4), bar(12, 14, 7, 4)]),
+    icon: AlignEdgeRight,
   },
   {
     edge: 'top',
     label: 'Align top edges',
-    glyph: guided('M3 4H21', [bar(6, 5, 4, 12), bar(14, 5, 4, 7)]),
+    icon: AlignEdgeTop,
   },
   {
     edge: 'centerY',
     label: 'Align vertical centres',
-    glyph: guided('M3 12H21', [bar(6, 6, 4, 12), bar(14, 8.5, 4, 7)]),
+    icon: AlignMiddleY,
   },
   {
     edge: 'bottom',
     label: 'Align bottom edges',
-    glyph: guided('M3 20H21', [bar(6, 7, 4, 12), bar(14, 12, 4, 7)]),
+    icon: AlignEdgeBottom,
   },
 ];
 
-const DISTRIBUTE_ACTIONS: { axis: DistributeAxis; label: string; glyph: ReactNode }[] = [
+const DISTRIBUTE_ACTIONS: { axis: DistributeAxis; label: string; icon: IconComponent }[] = [
   {
     axis: 'horizontal',
     label: 'Space evenly across',
-    glyph: [bar(4, 5, 3, 14), bar(10.5, 5, 3, 14), bar(17, 5, 3, 14)],
+    icon: DistributeHorizontal,
   },
   {
     axis: 'vertical',
     label: 'Space evenly down',
-    glyph: [bar(5, 4, 14, 3), bar(5, 10.5, 14, 3), bar(5, 17, 14, 3)],
+    icon: DistributeVertical,
   },
 ];
 
@@ -153,7 +140,7 @@ export function SelectionToolbar({
       >
         <span className="canvas-bar-label">{count} frames</span>
         <ToolDivider />
-        {ALIGN_ACTIONS.map(({ edge, label, glyph }) => (
+        {ALIGN_ACTIONS.map(({ edge, label, icon }) => (
           <Tool
             key={edge}
             label={label}
@@ -163,11 +150,11 @@ export function SelectionToolbar({
               onAlign(edge);
             }}
           >
-            <Glyph>{glyph}</Glyph>
+            {createElement(icon, { className: 'size-icon-md' })}
           </Tool>
         ))}
         <ToolDivider />
-        {DISTRIBUTE_ACTIONS.map(({ axis, label, glyph }) => (
+        {DISTRIBUTE_ACTIONS.map(({ axis, label, icon }) => (
           <Tool
             key={axis}
             label={label}
@@ -178,18 +165,10 @@ export function SelectionToolbar({
               onDistribute(axis);
             }}
           >
-            <Glyph>{glyph}</Glyph>
+            {createElement(icon, { className: 'size-icon-md' })}
           </Tool>
         ))}
       </ToolbarShell>
     </div>
-  );
-}
-
-function Glyph({ children }: { children: ReactNode }) {
-  return (
-    <svg viewBox="0 0 24 24" className="size-icon-md" fill="none" aria-hidden>
-      {children}
-    </svg>
   );
 }

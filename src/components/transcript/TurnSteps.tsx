@@ -1,3 +1,4 @@
+import { CircleCheckFilled, CircleDashed, Spinner } from '@droidex/icons';
 import { memo, useMemo } from 'react';
 import type { TranscriptEvent } from '@droidex/protocol';
 import { shallowEqual, useStoreSelector, type AppState } from '../../hooks/useStore';
@@ -140,7 +141,10 @@ function PlanList({ steps }: { steps: readonly TodoItem[] }) {
           key={`${String(index)}-${step.text}`}
           className="flex min-w-0 items-start gap-3 px-4 py-1.5"
         >
-          <span className="flex h-5 shrink-0 items-center">
+          <span
+            className="flex shrink-0 items-center"
+            style={{ height: 'var(--line-height-body)' }}
+          >
             <StepMark done={step.status === 'completed'} active={index === activeIndex} />
           </span>
           <span className={`min-w-0 flex-1 text-body ${stepTone(step, index === activeIndex)}`}>
@@ -157,60 +161,9 @@ function stepTone(step: TodoItem, active: boolean): string {
   return step.status === 'completed' ? 'text-secondary' : 'text-muted';
 }
 
-// Every mark is one 16px disc, so the column reads as a quiet rail: done is a
-// soft filled disc with the tick cut out of it, the step in hand turns an arc
-// over a faint ring, and
-// what is still to come waits as a dashed ring.
 function StepMark({ done, active }: { done: boolean; active: boolean }) {
-  if (active) {
-    return (
-      <svg viewBox="0 0 16 16" className="size-icon-sm text-primary" aria-hidden>
-        <circle
-          cx="8"
-          cy="8"
-          r="6.25"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.5"
-          opacity="0.2"
-        />
-        <path
-          className="step-spin"
-          d="M8 1.75a6.25 6.25 0 0 1 3.125 11.663"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.5"
-          strokeLinecap="round"
-        />
-      </svg>
-    );
-  }
-  return (
-    <svg viewBox="0 0 16 16" className="size-icon-sm text-muted" aria-hidden>
-      {done ? (
-        <>
-          <circle cx="8" cy="8" r="7" fill="currentColor" opacity="0.7" />
-          <path
-            d="M5 8.2l2 2 4-4.2"
-            fill="none"
-            stroke="var(--bg)"
-            strokeWidth="1.6"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-        </>
-      ) : (
-        <circle
-          cx="8"
-          cy="8"
-          r="6.25"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.25"
-          strokeDasharray="2.2 2.2"
-          opacity="0.7"
-        />
-      )}
-    </svg>
-  );
+  if (active)
+    return <Spinner className="size-icon-sm text-primary motion-safe:animate-spin-slow" />;
+  const Icon = done ? CircleCheckFilled : CircleDashed;
+  return <Icon className="size-icon-sm text-muted opacity-70" />;
 }

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Upload, ChevronRight, GitCommit } from '@droidex/icons';
-import { GitHubMarkIcon, PrStateIcon } from './GithubIcons';
+import { ArrowUp, GitPullRequestCreate, ChevronRight, GitCommit } from '@droidex/icons';
+import { PrStateIcon } from './GithubIcons';
 import { Button } from '../ui/Button';
 import { Row } from '../ui/Row';
 import { CommitSheet } from './CommitSheet';
@@ -109,7 +109,7 @@ export function GitActionsBar({
             size="sm"
             shape="round"
             className="mr-1.5"
-            icon={Upload}
+            icon={ArrowUp}
             loading={pushing}
             disabled={pushing || !!env.detached}
             title={pushLabel}
@@ -117,7 +117,7 @@ export function GitActionsBar({
             labelClassName="tabular-nums"
             onClick={() => void doPush()}
           >
-            {aheadCount > 0 ? `↑${String(aheadCount)}` : 'Push'}
+            {aheadCount > 0 ? String(aheadCount) : 'Push'}
           </Button>
         )}
       </div>
@@ -154,7 +154,7 @@ export function GitActionsBar({
         githubReady &&
         !env?.detached && (
           <Row
-            icon={<GitHubMarkIcon size={16} />}
+            icon={<GitPullRequestCreate className="size-icon-md" />}
             label="Create pull request"
             active={sheet === 'pr'}
             aria-expanded={sheet === 'pr'}
