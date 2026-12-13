@@ -20,6 +20,7 @@ import {
   type Plan,
 } from './formats.js';
 import { fileVersion, ProjectFolder } from './projectFolder.js';
+import type { ApprovalGate } from './gateApproval.js';
 import { ProjectStore } from './projectStore.js';
 import type {
   LeadWake,
@@ -43,6 +44,17 @@ const INBOX_LIMIT = 100;
 const WORKER_LIMIT = 3;
 
 type WorkerAdmission = ReturnType<ReturnType<typeof workerSlots>['admission']>;
+type Gate = Extract<ProjectWaiting, { kind: 'gate' }>;
+type WorkerStep = Exclude<Gate['step'], { requestId: string }>;
+
+const gateActions = {
+  'merge-to-main': 'merge to main',
+  deploy: 'deploy',
+  delete: 'delete',
+  spend: 'spend money',
+  'send-outside': 'send a message outside the team',
+  'change-goal': 'change the goal',
+};
 
 type BoundWorkerAdmission = WorkerAdmission & {
   brief: string;
@@ -101,7 +113,7 @@ export class ProjectService {
   /** Wakes the lead was sent. One whose removal failed to save stays here, so it is never sent again. */
   private readonly sentWakes = new Set<string>();
   private readonly claimedWakeIds = new Map<string, Map<string, 'live' | 'retired'>>();
-  private readonly deliveredQuestions = new Set<string>();
+  private readonly deliveredAnswers = new Set<string>();
 
   private constructor(
     private readonly store: ProjectStore,
@@ -126,6 +138,15 @@ export class ProjectService {
       const inbox = record.inbox.filter((wake) => !wake.nativeRequest);
       changed ||= inbox.length !== record.inbox.length;
       record.inbox = inbox;
+      // Provider callbacks, like their wakes, do not survive a process restart.
+      const waiting = record.waiting.filter(
+        (item) => item.kind !== 'gate' || !('requestId' in item.step),
+      );
+      if (waiting.length !== record.waiting.length) {
+        changed = true;
+        record.waiting = waiting;
+        record.tasks = reconcileWaiting(record).tasks;
+      }
       // PLAN.md may have committed just before a crash, ahead of records.json.
       try {
         const plan = await service.savedPlan(record.id);
@@ -748,16 +769,8 @@ export class ProjectService {
       let tasks = record.tasks;
       if (taskId) {
         tasks = await this.tasksAt(record);
-        const task = tasks.find((entry) => entry.id === taskId);
-        if (!task) throw new Error(`${taskId} is not in PLAN.md. Add it with update_plan first.`);
-        if (task.state !== 'waiting on you') {
-          const waiting: ProjectTask = {
-            ...task,
-            state: 'waiting on you',
-            resumeState: task.state,
-          };
-          tasks = tasks.map((entry) => (entry === task ? waiting : entry));
-        }
+        if (!tasks.some((entry) => entry.id === taskId))
+          throw new Error(`${taskId} is not in PLAN.md. Add it with update_plan first.`);
       }
       const item: ProjectWaiting = {
         id: randomUUID(),
@@ -784,18 +797,116 @@ export class ProjectService {
       );
       if (!question) return;
       const waiting = record.waiting.filter((item) => item !== question);
-      const tasks = record.tasks.map((task) => {
-        if (
-          task.id !== question.taskId ||
-          !task.resumeState ||
-          waiting.some((item) => item.kind === 'question' && item.taskId === task.id)
-        )
-          return task;
-        const { resumeState, ...rest } = task;
-        return { ...rest, state: resumeState };
-      });
-      await this.writeLead(await this.replace({ ...record, tasks, waiting }));
+      await this.writeLead(await this.replace({ ...record, waiting }));
       return question;
+    });
+  }
+
+  requestGate(projectId: string, edit: WorkerEdit, step: WorkerStep) {
+    return this.change(async () => {
+      const record = this.leadRecord(projectId);
+      await this.checkWorkerEdit(projectId, edit);
+      const { id: taskId, workerAppSessionId, assignmentId } = edit.task;
+      if (!workerAppSessionId || !assignmentId) throw new Error('This worker is no longer active.');
+      if (record.waiting.some((item) => item.kind === 'gate' && item.taskId === taskId))
+        throw new Error('You already have a step waiting on the user.');
+      const text = [
+        `${taskId} wants to ${gateActions[step.kind]}: ${step.what}`,
+        ...(step.command ? [`Command: ${step.command}`] : []),
+        `Why: ${step.why}`,
+      ].join('\n');
+      return this.addGate(
+        record,
+        { taskId, appSessionId: workerAppSessionId, assignmentId, step, text },
+        edit.checkCurrent,
+      );
+    });
+  }
+
+  openPromptGate(
+    projectId: string,
+    task: ProjectTask,
+    requestId: string,
+    gate: Exclude<ApprovalGate, 'none'>,
+    summary: string,
+  ) {
+    return this.change(async () => {
+      const record = this.find(projectId);
+      const { id: taskId, workerAppSessionId: appSessionId, assignmentId } = task;
+      const current = record?.tasks.find((entry) => entry.id === taskId);
+      if (
+        !record ||
+        record.archivedAt !== undefined ||
+        !appSessionId ||
+        !assignmentId ||
+        current?.workerAppSessionId !== appSessionId ||
+        current.assignmentId !== assignmentId ||
+        !holdsSlot(current)
+      )
+        return;
+      if (record.waiting.some((item) => item.kind === 'gate' && item.taskId === taskId)) return;
+      const text =
+        gate === 'unreadable'
+          ? `${taskId} needs your approval. Review the harness request: ${summary}`
+          : `${taskId} wants to ${gateActions[gate.kind]}: ${summary.includes(gate.detail) ? summary : gate.detail}`;
+      await this.addGate(record, { taskId, appSessionId, assignmentId, step: { requestId }, text });
+    });
+  }
+
+  private async addGate(
+    record: ProjectRecord,
+    gate: Pick<Gate, 'taskId' | 'appSessionId' | 'assignmentId' | 'step' | 'text'>,
+    checkCurrent?: () => void,
+  ) {
+    const item: Gate = {
+      ...gate,
+      id: randomUUID(),
+      kind: 'gate',
+      options: ['Approve', 'Deny'],
+      createdAt: this.now(),
+    };
+    await this.writeLead(
+      await this.replace({ ...record, waiting: [...record.waiting, item] }, checkCurrent),
+    );
+    return item.id;
+  }
+
+  answerGate(
+    projectId: string,
+    waitingId: string,
+    decision: 'Approve' | 'Deny',
+    deliver: (gate: Gate, decision: 'Approve' | 'Deny') => Promise<boolean>,
+  ) {
+    return this.change(async () => {
+      const record = this.leadRecord(projectId);
+      const gate = record.waiting.find((item) => item.id === waitingId);
+      if (gate?.kind !== 'gate') throw new Error('That step was already answered or cancelled.');
+      const waiting = record.waiting.filter((item) => item !== gate);
+      let landed = true;
+      if (!this.deliveredAnswers.has(waitingId)) {
+        landed = await deliver(gate, decision);
+        if (landed) this.deliveredAnswers.add(waitingId);
+      }
+      await this.writeLead(await this.replace({ ...record, waiting }));
+      this.deliveredAnswers.delete(waitingId);
+      if (!landed) throw new Error('That request was already answered or cancelled.');
+      return gate;
+    });
+  }
+
+  clearPromptGate(appSessionId: string, requestId?: string) {
+    return this.change(async () => {
+      for (const record of this.records) {
+        const waiting = record.waiting.filter(
+          (item) =>
+            item.kind !== 'gate' ||
+            item.appSessionId !== appSessionId ||
+            !('requestId' in item.step) ||
+            (requestId !== undefined && item.step.requestId !== requestId),
+        );
+        if (waiting.length !== record.waiting.length)
+          await this.writeLead(await this.replace({ ...record, waiting }));
+      }
     });
   }
 
@@ -879,9 +990,9 @@ export class ProjectService {
         throw new Error(`${task.id}'s question changed. Check list_agents and try again.`);
       const { requestId } = task.pendingQuestion;
       const key = `${projectId}:${task.id}:${requestId}`;
-      if (!this.deliveredQuestions.has(key)) {
+      if (!this.deliveredAnswers.has(key)) {
         await deliver();
-        this.deliveredQuestions.add(key);
+        this.deliveredAnswers.add(key);
       }
       const answered = { ...task };
       delete answered.pendingQuestion;
@@ -892,7 +1003,7 @@ export class ProjectService {
           ? record.inbox
           : record.inbox.filter((wake) => wake.id !== requestId),
       });
-      this.deliveredQuestions.delete(key);
+      this.deliveredAnswers.delete(key);
     });
   }
 
@@ -1307,7 +1418,7 @@ export class ProjectService {
   }
 
   private async replace(record: ProjectRecord, checkCurrent?: () => void): Promise<ProjectRecord> {
-    const next = { ...record, updatedAt: this.now() };
+    const next = reconcileWaiting({ ...record, updatedAt: this.now() });
     await this.save(
       this.records.map((known) => (known.id === next.id ? next : known)),
       next.id,
@@ -1351,6 +1462,34 @@ export class ProjectService {
       console.warn('Project saved but LEAD.md could not be refreshed:', error);
     }
   }
+}
+
+const waitingOrder = { gate: 0, failure: 1, question: 2 };
+
+function reconcileWaiting(record: ProjectRecord): ProjectRecord {
+  const waiting = record.waiting
+    .filter((item) => {
+      if (item.kind !== 'gate') return true;
+      const task = record.tasks.find((entry) => entry.id === item.taskId);
+      return (
+        record.archivedAt === undefined &&
+        task?.workerAppSessionId === item.appSessionId &&
+        task.assignmentId === item.assignmentId &&
+        holdsSlot(task)
+      );
+    })
+    .sort((a, b) => waitingOrder[a.kind] - waitingOrder[b.kind] || a.createdAt - b.createdAt);
+  const tasks = record.tasks.map((task): ProjectTask => {
+    const blocked = waiting.some((item) => item.taskId === task.id && item.kind !== 'failure');
+    if (blocked && task.state !== 'waiting on you')
+      return { ...task, state: 'waiting on you', resumeState: task.state };
+    if (!blocked && task.resumeState) {
+      const { resumeState, ...rest } = task;
+      return { ...rest, state: resumeState };
+    }
+    return task;
+  });
+  return { ...record, tasks, waiting };
 }
 
 function interruptedStartText(taskId: string): string {

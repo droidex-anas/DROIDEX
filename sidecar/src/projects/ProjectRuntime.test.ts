@@ -780,7 +780,6 @@ test('native worker interactions wake the lead once and retire unanswered delive
     request: { ...permission, requestId: 'lead-approval' },
     confirmationType: 'exec',
   });
-  // Step 4 intentionally blocks the public tool until the request can be classified.
   await runtime['answerWorker'](
     'lead',
     'worker',
@@ -795,7 +794,10 @@ test('native worker interactions wake the lead once and retire unanswered delive
   // A provider that closes without individual cancellation events still
   // invalidates every request tied to that worker chat.
   for (const requestId of ['closing-approval-1', 'closing-approval-2'])
-    runtime.observe({ type: 'approval.requested', request: { ...permission, requestId } });
+    void interactions.requestApproval({
+      request: { ...permission, requestId },
+      confirmationType: 'exec',
+    });
   await flush();
   assert.equal(inbox().length, 2);
   await h.handle({ type: 'session.close', appSessionId: 'worker' });

@@ -40,6 +40,108 @@ async function workers(t: TestContext, taskCount = 2) {
   return { ...p, first: first.call, workerPort: first.port, second: bind('T2').call, bind };
 }
 
+const step = {
+  kind: 'deploy',
+  what: 'ship version 2',
+  command: 'vercel --prod',
+  why: 'Release day',
+};
+
+test('request_gate validates the step and waits for the user alone, once per worker', async (t) => {
+  const { first, service, id, open } = await workers(t);
+  await first('request_gate', { ...step, kind: 'open-pr' }, /^kind:/);
+  for (const [field, limit] of [
+    ['what', 300],
+    ['why', 300],
+    ['command', 500],
+  ] as const) {
+    await first('request_gate', { ...step, [field]: ' \t' }, /^.+: Give non-blank text/);
+    await first('request_gate', { ...step, [field]: 'x'.repeat(limit + 1) }, /the limit is/);
+  }
+  assert.deepEqual(service.leadRecord(id).waiting, []);
+  const result = await first('request_gate', step);
+  await first('request_gate', step, /^You already have a step waiting on the user\.$/);
+  const { tasks, waiting, inbox } = (await open()).leadRecord(id);
+  assert.equal(waiting.length, 1);
+  const [item] = waiting;
+  assert.deepEqual(JSON.parse(result), {
+    waiting_id: item.id,
+    next: "Stop here; the user's decision arrives as your next message.",
+  });
+  assert.equal(item.kind, 'gate');
+  assert.equal(item.taskId, 'T1');
+  assert.equal(
+    item.text,
+    'T1 wants to deploy: ship version 2\nCommand: vercel --prod\nWhy: Release day',
+  );
+  assert.deepEqual(item.options, ['Approve', 'Deny']);
+  assert.equal(tasks[0].state, 'waiting on you');
+  assert.equal(tasks[0].resumeState, 'working');
+  assert.deepEqual(inbox, []);
+  assert.ok(!('waiting' in service.read(id)));
+});
+
+test('restart drops live permission gates but keeps an explicit request for the same assignment', async (t) => {
+  const { second, service, id, open } = await workers(t);
+  const [task] = service.leadRecord(id).tasks;
+  await service.openPromptGate(id, task, 'request', 'unreadable', 'Tool');
+  await second('request_gate', step);
+  assert.equal(service.leadRecord(id).waiting.length, 2);
+  const restarted = (await open()).leadRecord(id);
+  assert.deepEqual(
+    restarted.tasks.map((item) => item.state),
+    ['working', 'waiting on you'],
+  );
+  assert.deepEqual(
+    restarted.waiting.map((item) => item.taskId),
+    ['T2'],
+  );
+});
+
+test('only the final gate or question releases the task, in either order', async (t) => {
+  const { first, service, id } = await workers(t);
+  const record = () => service.leadRecord(id);
+  for (const gateFirst of [true, false]) {
+    const question = await service.askQuestion(id, 'Which?', ['A', 'B'], 'T1', () => undefined);
+    await first('request_gate', {
+      kind: 'change-goal',
+      what: 'change scope',
+      why: 'New requirements',
+    });
+    assert.deepEqual(
+      record().waiting.map((item) => item.kind),
+      ['gate', 'question'],
+    );
+    const gateId = record().waiting[0].id;
+    const answerGate = () => service.answerGate(id, gateId, 'Deny', () => Promise.resolve(true));
+    const answerQuestion = () => service.answerQuestion(id, question.waitingId);
+    await (gateFirst ? answerGate() : answerQuestion());
+    assert.equal(record().tasks[0].state, 'waiting on you');
+    await (gateFirst ? answerQuestion() : answerGate());
+    assert.equal(record().tasks[0].state, 'working');
+    assert.equal(record().tasks[0].resumeState, undefined);
+  }
+});
+
+test('a terminal report or release drops gates but preserves outstanding lead questions', async (t) => {
+  const { first, second, service, id } = await workers(t);
+  await first('request_gate', step);
+  await second('request_gate', step);
+  const q = await service.askQuestion(id, 'Which?', ['A', 'B'], 'T1', () => undefined);
+  await first('report', done);
+  await service.releaseWorker(id, 'T2', 'paused');
+  assert.deepEqual(
+    service.leadRecord(id).waiting.map((item) => item.id),
+    [q.waitingId],
+  );
+  assert.equal(service.leadRecord(id).tasks[0].state, 'waiting on you');
+  await service.answerQuestion(id, q.waitingId);
+  assert.deepEqual(
+    service.leadRecord(id).tasks.map((task) => task.state),
+    ['done', 'paused'],
+  );
+});
+
 test('a quiet handoff preserves omitted fields and cannot change the heading, status or another task', async (t) => {
   const { first, second, call, id, service, read } = await workers(t);
   await first('report', { ...done, task: 'T2' }, /^task: omit this field/);

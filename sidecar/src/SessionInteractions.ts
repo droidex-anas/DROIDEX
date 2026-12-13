@@ -93,6 +93,7 @@ type InteractionCommand = Extract<ClientCommand, { type: 'approval.respond' | 'q
 
 export class SessionInteractions {
   private readonly scopes = new Map<string, InteractionScope>();
+  consumeProjectGrant?: (appSessionId: string, approval: ProviderApprovalRequest) => boolean;
 
   constructor(private readonly dependencies: SessionInteractionsDependencies) {}
 
@@ -257,6 +258,12 @@ export class SessionInteractions {
       liveSession.session !== providerSession
     )
       return 'cancel';
+    if (
+      !liveSession.closePromise &&
+      projectToolRole(liveSession.summary) === 'worker' &&
+      this.consumeProjectGrant?.(liveSession.summary.appSessionId, approval)
+    )
+      return 'proceed_once';
     return await new Promise<PermissionOutcome>((resolve) => {
       const { request, signature } = approval;
       const canAlwaysAllow = request.canAlwaysAllow && Boolean(signature);
@@ -309,14 +316,14 @@ export class SessionInteractions {
     requestId: string,
     outcome: string,
     answeredByUser = false,
-  ): Promise<void> {
+  ): Promise<boolean> {
     const liveSession = this.dependencies.getLiveSession(appSessionId);
-    if (!liveSession) return;
+    if (!liveSession) return false;
     const scope = this.scopes.get(liveSession.summary.appSessionId);
     const pending = scope?.pendingPermissions.get(requestId);
     // Answering is asynchronous: a second click must not resolve the same
     // request twice, nor resolve it into a session that has since been replaced.
-    if (!scope || !pending || pending.responding) return;
+    if (!scope || !pending || pending.responding) return false;
     pending.responding = true;
     const providerSession = liveSession.session;
     const isPending = () =>
@@ -328,8 +335,8 @@ export class SessionInteractions {
       liveSession.session === providerSession &&
       !liveSession.closePromise &&
       !pending.approval.signal?.aborted;
-    const settle = (result: PermissionOutcome): void => {
-      if (!isPending()) return;
+    const settle = (result: PermissionOutcome): boolean => {
+      if (!isPending()) return false;
       scope.pendingPermissions.delete(requestId);
       // A session replaced while the spec exit was in flight gets a new live
       // object, so identity alone tells us this answer no longer applies.
@@ -337,7 +344,7 @@ export class SessionInteractions {
         this.dependencies.getLiveSession(appSessionId) !== liveSession ||
         liveSession.session !== providerSession
       )
-        return;
+        return false;
       pending.resolve(result);
       this.dependencies.emit({
         type: 'interaction.cancelled',
@@ -347,6 +354,7 @@ export class SessionInteractions {
       });
       if (!this.hasPending(liveSession.summary.appSessionId))
         this.dependencies.onSessionAvailable?.(liveSession.summary.appSessionId);
+      return true;
     };
     let normalized: PermissionOutcome;
     try {
@@ -378,10 +386,10 @@ export class SessionInteractions {
         ))
       ) {
         settle('cancel');
-        return;
+        return false;
       }
     }
-    settle(normalized);
+    return settle(normalized);
   }
 
   /** False when nothing was waiting on this request, so no answer was taken. */
@@ -449,6 +457,15 @@ export class SessionInteractions {
     return pending && !pending.responding ? pending.approval.request : undefined;
   }
 
+  pendingApprovals(appSessionId: string): ProviderApprovalRequest[] {
+    const live = this.dependencies.getLiveSession(appSessionId);
+    if (!live || live.closePromise) return [];
+    const scope = this.scopes.get(live.summary.appSessionId);
+    return [...(scope?.pendingPermissions.values() ?? [])]
+      .filter((pending) => !pending.responding && !pending.approval.signal?.aborted)
+      .map((pending) => pending.approval);
+  }
+
   async approveFor(
     source: string,
     target: string,
@@ -464,18 +481,19 @@ export class SessionInteractions {
     if (
       decision === 'allow' &&
       (options?.projectLead
-        ? pending.approval.confirmationType === 'exit_spec_mode' || pending.kind === 'spec'
+        ? pending.approval.confirmationType === 'exit_spec_mode' ||
+          ['spec', 'mission_plan'].includes(pending.kind)
         : !pending.approval.canApproveFor?.(actor.summary))
     )
       throw new Error(
         'DROIDEX cannot approve this request within your autonomy. Ask the user one question to approve it in the thread.',
       );
-    await this.respondToApproval(
+    const landed = await this.respondToApproval(
       target,
       requestId,
       decision === 'allow' ? 'proceed_once' : 'refuse',
     );
-    return this.dependencies.getLiveSession(target) === live;
+    return landed && this.dependencies.getLiveSession(target) === live;
   }
 
   hasPending(appSessionId: string): boolean {

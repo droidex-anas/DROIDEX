@@ -25,7 +25,13 @@ export const LEAD_TOOL_NAMES = [
   'notify_user',
 ] as const;
 
-export const WORKER_TOOL_NAMES = ['report', 'ask', 'read_team', 'write_note'] as const;
+export const WORKER_TOOL_NAMES = [
+  'report',
+  'ask',
+  'read_team',
+  'write_note',
+  'request_gate',
+] as const;
 
 export function shouldAutoApproveProjectTool(
   serverName: string,

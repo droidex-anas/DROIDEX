@@ -1,4 +1,5 @@
 import type { DroidProfile, ProjectLead, ProjectTaskState, ProviderKind } from '@droidex/protocol';
+import type { GateKind } from './gateNet.js';
 
 /** Launch settings kept while a worker is waiting for admission. */
 export interface QueuedWorkerLaunch {
@@ -64,14 +65,21 @@ export interface LeadWake {
 }
 
 /** Something the Project cannot move past without the user. */
-export interface ProjectWaiting {
+export type ProjectWaiting = {
   id: string;
-  kind: 'question' | 'gate' | 'failure';
-  taskId?: string;
   text: string;
-  options: string[];
   createdAt: number;
-}
+} & (
+  | { kind: 'question' | 'failure'; taskId?: string; options: string[] }
+  | {
+      kind: 'gate';
+      taskId: string;
+      options: ['Approve', 'Deny'];
+      appSessionId: string;
+      assignmentId: string;
+      step: { requestId: string } | { kind: GateKind; what: string; command?: string; why: string };
+    }
+);
 
 export interface ProjectRecord {
   /** A UUID, which also names the Project folder. */

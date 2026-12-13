@@ -12,8 +12,10 @@ import type { AutomationDeliveryReceipt } from '../automations/types.js';
 import { droidHome, enabledDroidProfiles } from '../droidProfiles.js';
 import { git, sanitizeSegment } from '../gitWorktrees.js';
 import { hasDroidLogin } from '../providers/droid/droidLogin.js';
+import type { ProviderApprovalRequest } from '../providers/interactions.js';
 import type { SessionManager } from '../SessionManager.js';
 import { parseBrief, parsePlan } from './formats.js';
+import { classifyApproval, singleShellCommand } from './gateApproval.js';
 import { launchWorker, workerModel, type LeadToolPort } from './leadTools.js';
 import { parsePortRange, portRangeEnv, PortRanges, type PortRange } from './portRanges.js';
 import type { ProjectRole } from './projectMcpPolicy.js';
@@ -38,7 +40,13 @@ import type { WorkerToolPort } from './workerTools.js';
 
 type Manager = Pick<
   SessionManager,
-  'handle' | 'approveFor' | 'answerQuestion' | 'whenSessionsKnown' | 'harnessLimits' | 'altCatalog'
+  | 'handle'
+  | 'approveFor'
+  | 'answerQuestion'
+  | 'whenSessionsKnown'
+  | 'harnessLimits'
+  | 'altCatalog'
+  | 'projectInteractions'
 > & {
   readonly chatLaunches: ProjectSessions;
 };
@@ -55,6 +63,17 @@ interface Workspace {
   /** Known for a start made by this run; a session's summary says it otherwise. */
   harness?: ProviderKind;
   model?: string;
+}
+
+interface CommandGrant {
+  projectId: string;
+  assignmentId: string;
+  command: string;
+  expires: number;
+}
+
+function normalizedCommand(command: string) {
+  return command.trim().replace(/\s+/g, ' ');
 }
 
 /** What one lead turn was woken with, and what it posted. */
@@ -77,6 +96,8 @@ interface Update {
 export class ProjectRuntime implements LeadPort, ProjectSessionTools {
   private readonly queue: ProjectWakeQueue;
   private readonly workspaces = new Map<string, Workspace>();
+  private readonly defaultBranches = new Map<string, string | undefined>();
+  private readonly commandGrants = new Map<string, CommandGrant>();
   private readonly startingWorkers = new Set<string>();
   private readonly portUsers = new Map<string, number>();
   private readonly promoting = new Map<string, { again: boolean }>();
@@ -96,6 +117,7 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
     private readonly portRanges = new PortRanges(),
   ) {
     this.queue = new ProjectWakeQueue(projects, this, pullRequests, failed);
+    manager.projectInteractions.consumeProjectGrant = this.consumeGrant;
   }
 
   private get sessions(): ProjectSessions {
@@ -109,6 +131,10 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
     await this.projects.reconcileStarts((task) => this.startEvidence(task));
     for (const { id } of this.projects.list()) await this.findWorkspaces(id);
     this.unsubscribeProjects = this.projects.onChange((projectId) => {
+      for (const [session, grant] of this.commandGrants) {
+        if (grant.projectId === projectId && !this.currentAssignment(session, grant.assignmentId))
+          this.commandGrants.delete(session);
+      }
       this.releaseUnusedPorts(projectId);
       this.promoteQueuedWorkers(projectId);
     });
@@ -118,6 +144,9 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
 
   close(): void {
     this.closed = true;
+    if (this.manager.projectInteractions.consumeProjectGrant === this.consumeGrant)
+      delete this.manager.projectInteractions.consumeProjectGrant;
+    this.commandGrants.clear();
     this.unsubscribeProjects?.();
     this.queue.close();
     for (const key of this.portRanges.keys()) this.releaseUnusedRange(key, false);
@@ -142,6 +171,7 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
     switch (event.type) {
       case 'session.closed':
         this.questions.delete(event.appSessionId);
+        this.commandGrants.delete(event.appSessionId);
         this.retireWorkerPrompts(event.appSessionId);
         this.capacityChanged();
         return;
@@ -172,17 +202,12 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
         return;
       }
       case 'approval.requested': {
-        const { appSessionId, requestId, title, detail } = event.request;
-        const summary = detail.trim() ? `${title}: ${detail.trim()}` : title;
-        this.wakeForWorkerPrompt(
-          appSessionId,
-          requestId,
-          `is asking for permission (${requestId}): ${summary}\nCheck list_agents and reply with answer_agent, or ask the user if gated.`,
-        );
+        this.routePermission(event.request.appSessionId, event.request.requestId);
         return;
       }
       case 'question.answered':
       case 'interaction.cancelled':
+        if (event.type === 'interaction.cancelled') this.commandGrants.delete(event.appSessionId);
         this.settleWorkerPrompt(
           event.appSessionId,
           event.requestId,
@@ -199,9 +224,77 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
       const record = this.projects.find(projectId);
       if (!record || record.archivedAt !== undefined) continue;
       const task = record.tasks.find((task) => task.workerAppSessionId === appSessionId);
-      if (task) return { projectId, task };
+      if (task) return { projectId, task, cwd: record.cwd };
     }
     return undefined;
+  }
+
+  private currentAssignment(appSessionId: string, assignmentId: string): boolean {
+    const task = this.findWorker(appSessionId)?.task;
+    return (
+      !this.closed &&
+      task?.assignmentId === assignmentId &&
+      (task.resumeState ?? task.state) === 'working'
+    );
+  }
+
+  private readonly consumeGrant = (appSessionId: string, approval: ProviderApprovalRequest) => {
+    const grant = this.commandGrants.get(appSessionId);
+    if (!grant) return false;
+    if (Date.now() > grant.expires || !this.currentAssignment(appSessionId, grant.assignmentId)) {
+      this.commandGrants.delete(appSessionId);
+      return false;
+    }
+    const command = singleShellCommand(approval);
+    if (!command || normalizedCommand(command) !== grant.command) return false;
+    this.commandGrants.delete(appSessionId);
+    return true;
+  };
+
+  private permissions(appSessionId: string) {
+    const worker = this.findWorker(appSessionId);
+    if (!worker || (worker.task.resumeState ?? worker.task.state) !== 'working') return [];
+    const { projectId, task, cwd } = worker;
+    const workspace = this.workspaces.get(workspaceKey(projectId, task.id));
+    const context = {
+      worktree: workspace?.worktree ?? this.sessions.get(appSessionId)?.cwd ?? cwd,
+      currentBranch: workspace?.branch,
+      defaultBranch: this.defaultBranches.get(cwd),
+    };
+    return this.manager.projectInteractions.pendingApprovals(appSessionId).map((approval) => {
+      const { requestId, title, detail } = approval.request;
+      return {
+        kind: 'permission' as const,
+        requestId,
+        summary: detail.trim() ? `${title}: ${detail.trim()}` : title,
+        gate: classifyApproval(approval, context),
+      };
+    });
+  }
+
+  private routePermission(appSessionId: string, requested?: string): void {
+    // A worker has one strip item. When it closes, surface the next live gate, not another lead wake.
+    const permission = this.permissions(appSessionId).find((item) =>
+      requested === undefined ? item.gate !== 'none' : item.requestId === requested,
+    );
+    if (!permission) return;
+    const { gate, summary, requestId } = permission;
+    if (gate === 'none') {
+      this.wakeForWorkerPrompt(
+        appSessionId,
+        requestId,
+        `is asking for permission (${requestId}): ${summary}\nCheck list_agents and reply with answer_agent.`,
+      );
+      return;
+    }
+    const worker = this.findWorker(appSessionId);
+    if (!worker) return;
+    const { projectId, task } = worker;
+    void this.projects
+      .openPromptGate(projectId, task, requestId, gate, summary)
+      .catch((error: unknown) => {
+        this.failed(projectId, `Could not open ${task.id}'s gate: ${String(error)}`);
+      });
   }
 
   private wakeForWorkerPrompt(appSessionId: string, requestId: string, text: string): void {
@@ -233,10 +326,14 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
     if (answered && (worker || wasQuestion) && !this.answered.has(`${appSessionId}/${requestId}`))
       this.noteAnswer(appSessionId, requestId, 'user');
     this.retireWorkerPrompts(appSessionId, requestId);
+    if (worker && !wasQuestion) this.routePermission(appSessionId);
   }
 
   private retireWorkerPrompts(appSessionId: string, requestId?: string): void {
-    void this.projects.clearWorkerPromptWake(appSessionId, requestId).catch((error: unknown) => {
+    void Promise.all([
+      this.projects.clearWorkerPromptWake(appSessionId, requestId),
+      this.projects.clearPromptGate(appSessionId, requestId),
+    ]).catch((error: unknown) => {
       console.error(`Could not clear Project requests for ${appSessionId}:`, error);
     });
   }
@@ -628,18 +725,7 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
   }
 
   private pending(appSessionId: string): Pending[] {
-    const pending: Pending[] = [];
-    const permission = this.sessions.pendingApproval(appSessionId);
-    if (permission) {
-      const detail = permission.detail.trim();
-      pending.push({
-        kind: 'permission',
-        requestId: permission.requestId,
-        summary: detail ? `${permission.title}: ${detail}` : permission.title,
-        // Until the gate net (7.2) classifies requests, every readable one waits for the user.
-        gate: detail ? { kind: 'unchecked', detail } : 'unreadable',
-      });
-    }
+    const pending: Pending[] = this.permissions(appSessionId);
     for (const question of this.questions.get(appSessionId)?.values() ?? []) {
       // A form of several questions is the user's to fill in.
       if (question.questions.length !== 1) continue;
@@ -686,7 +772,10 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
       if (!isCurrent()) throw new Error('This lead was replaced. Nothing was started.');
       const task = this.projects.find(projectId)?.tasks.find(({ id }) => id === input.taskId);
       const saved = parsePortRange(task?.ports);
-      const ports = await this.portRanges.allocate(key, saved);
+      const [ports] = await Promise.all([
+        this.portRanges.allocate(key, saved),
+        this.loadDefaultBranch(record.cwd),
+      ]);
       if (!isCurrent()) throw new Error('This lead was replaced. Nothing was started.');
       const assignment = {
         worktree: workspace.worktree,
@@ -787,6 +876,11 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
     if (!isCurrent()) throw new Error('This lead was replaced. Nothing was answered.');
     let landed: boolean;
     if ('decision' in answer) {
+      const permission = this.permissions(appSessionId).find(
+        (item) => item.requestId === requestId,
+      );
+      if (!permission) throw new Error('That request was already answered.');
+      if (permission.gate !== 'none') throw new Error('That step waits for the user.');
       landed = await this.manager.approveFor(lead, appSessionId, requestId, answer.decision, {
         projectLead: true,
       });
@@ -803,6 +897,62 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
     this.noteAnswer(appSessionId, requestId, 'lead');
     if ('decision' in answer && answer.decision === 'deny' && answer.text)
       await this.messageWorker(appSessionId, `From the lead:\n\n${answer.text}`, isCurrent);
+  }
+
+  async answerGate(
+    projectId: string,
+    waitingId: string,
+    decision: 'Approve' | 'Deny',
+  ): Promise<void> {
+    const answered = await this.projects.answerGate(
+      projectId,
+      waitingId,
+      decision,
+      async (gate, answer) => {
+        const { appSessionId, assignmentId, step } = gate;
+        const isCurrent = () => this.currentAssignment(appSessionId, assignmentId);
+        if (!isCurrent()) throw new Error('This Project worker is no longer active.');
+        const approved = answer === 'Approve';
+        if ('requestId' in step) {
+          if (
+            !this.manager.projectInteractions
+              .pendingApprovals(appSessionId)
+              .some(({ request }) => request.requestId === step.requestId)
+          )
+            return false;
+          return this.manager.projectInteractions.respondToApproval(
+            appSessionId,
+            step.requestId,
+            approved ? 'proceed_once' : 'refuse',
+            true,
+          );
+        }
+        const message = approved
+          ? `Approved by the user: ${step.what}. Run it once.`
+          : 'Denied by the user.';
+        this.commandGrants.delete(appSessionId);
+        // A steered worker can ask for permission before delivery returns.
+        if (approved && step.command)
+          this.commandGrants.set(appSessionId, {
+            projectId,
+            assignmentId,
+            command: normalizedCommand(step.command),
+            expires: Date.now() + 30 * 60_000,
+          });
+        try {
+          await this.messageWorker(
+            appSessionId,
+            `From DROIDEX, not the user:\n\n${message}`,
+            isCurrent,
+          );
+        } catch (error) {
+          this.commandGrants.delete(appSessionId);
+          throw error;
+        }
+        return true;
+      },
+    );
+    if (!('requestId' in answered.step)) this.routePermission(answered.appSessionId);
   }
 
   private async interruptWorker(
@@ -839,13 +989,24 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
     return summary && (summary.tokensIn > 0 || summary.tokensOut > 0) ? 'accepted' : 'unknown';
   }
 
+  private async loadDefaultBranch(cwd: string): Promise<void> {
+    if (this.defaultBranches.has(cwd)) return;
+    const ref = await git(cwd, ['symbolic-ref', 'refs/remotes/origin/HEAD'], 5_000).catch(
+      () => undefined,
+    );
+    this.defaultBranches.set(cwd, ref?.replace(/^refs\/remotes\/origin\//, ''));
+  }
+
   /** Reads back the worktrees this Project's workers were given, from git, after a restart. */
   private async findWorkspaces(projectId: string): Promise<void> {
     const cwd = this.projects.find(projectId)?.cwd;
     if (!cwd) return;
     let listing = '';
     try {
-      listing = await git(cwd, ['worktree', 'list', '--porcelain']);
+      [listing] = await Promise.all([
+        git(cwd, ['worktree', 'list', '--porcelain']),
+        this.loadDefaultBranch(cwd),
+      ]);
     } catch {
       // A Project folder that is not a repository has no worker worktrees.
     }

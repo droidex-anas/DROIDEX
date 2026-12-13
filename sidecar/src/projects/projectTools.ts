@@ -3,19 +3,6 @@ import { z } from 'zod';
 
 import { WAKE_TOO_LATE } from './ProjectService.js';
 
-// Unlike Zod's max (UTF-16 units), a Unicode pattern counts JSON Schema characters.
-export const bounded = (max: number) =>
-  z
-    .string()
-    .regex(
-      new RegExp(`^[\\s\\S]{0,${String(max)}}$`, 'u'),
-      `the limit is ${max.toLocaleString('en-US')}.`,
-    );
-export const text = (max: number) =>
-  bounded(max)
-    .min(1)
-    .refine((value) => /\S/.test(value), 'Give non-blank text.');
-
 export const tooSoon = 'Pick a time at least 5 minutes from now.';
 
 function projectToolFailure(error: z.ZodError, input: unknown, name: string): string {

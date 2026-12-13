@@ -64,6 +64,7 @@ export async function projectRuntime(tasks: ProjectTask[] = [], harnessLimits = 
     projects,
     {
       chatLaunches: h.manager.chatLaunches,
+      projectInteractions: h.manager.projectInteractions,
       altCatalog: (profile) => h.manager.altCatalog(profile),
       harnessLimits,
       handle: (command) => h.handle(command),

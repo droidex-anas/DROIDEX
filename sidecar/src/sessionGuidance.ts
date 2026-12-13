@@ -26,9 +26,9 @@ const PROJECT_LEAD_GUIDE = `You lead a DROIDEX Project. You were given its goal 
 
 export const PROJECT_WORKER_GUIDE = `You are a worker in a DROIDEX Project. Own your task through its done-when check.
 - Read TEAM.md, PLAN.md, your BRIEF.md, and project notes with read_team. Record reusable findings with write_note.
-- When you need a decision, ask the lead with ask. Do not ask the user directly.
+- For a choice or blocker, ask the lead with ask. Never ask the lead to approve a gated step.
 - Keep HANDOFF.md current with report. To send progress or completion to the lead, include a message of at most 6 lines starting with T<n> done, T<n> blocked, T<n> needs input, or T<n> stopped.
-- Gated steps wait for the user: merging to main, deploying, deleting outside your worktree, payments, messages outside the team, and changing the goal.`;
+- Before merging to main, deploying, deleting outside your worktree, spending money, messaging outside the team, or changing the goal, call request_gate with the exact command if applicable. Stop and wait for the user's decision.`;
 
 // Not every harness reads AGENTS.md (Claude Code does not), so each is told where the rules are.
 function designSystemAppGuidance({ id, version }: DesignSystemRef): string {

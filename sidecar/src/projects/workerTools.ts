@@ -12,7 +12,8 @@ import {
 import { fileVersion } from './projectFolder.js';
 import type { WORKER_TOOL_NAMES } from './projectMcpPolicy.js';
 import { projectHarnessNames as names, type ProjectService } from './ProjectService.js';
-import { bounded, cut, localTime, minutesAgo, projectTool, text } from './projectTools.js';
+import { bounded, gateInput, text } from './projectInputs.js';
+import { cut, localTime, minutesAgo, projectTool } from './projectTools.js';
 
 /** Fixed to this launch, even if a later assignment reuses the session. */
 export interface WorkerToolPort {
@@ -162,6 +163,15 @@ export function workerTools(
           next: "Stop here; the lead's answer arrives as your next message.",
         };
       },
+    ),
+    define(
+      'request_gate',
+      'Ask the user to approve a gated step. Give the exact command if applicable, then stop.',
+      gateInput,
+      async (input, worker) => ({
+        waiting_id: await projects.requestGate(projectId, await edit(worker), input),
+        next: "Stop here; the user's decision arrives as your next message.",
+      }),
     ),
     define(
       'read_team',

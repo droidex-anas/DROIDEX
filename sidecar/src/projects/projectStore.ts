@@ -5,9 +5,22 @@ import { DROID_PROFILES, PROJECT_TASK_STATES, PROVIDER_KINDS } from '@droidex/pr
 import { writeFileAtomically } from './atomicWrite.js';
 import type { ProjectRecord } from './types.js';
 import { parsePortRange } from './portRanges.js';
+import { gateInput } from './projectInputs.js';
 
 const text = z.string().min(1);
 const time = z.number().int().nonnegative();
+const waitingItem = { id: text, text, createdAt: time };
+const gate = z
+  .object({
+    ...waitingItem,
+    kind: z.literal('gate'),
+    taskId: text.regex(/^T[1-9]\d?$/),
+    options: z.tuple([z.literal('Approve'), z.literal('Deny')]),
+    appSessionId: text,
+    assignmentId: text,
+    step: z.union([z.object({ requestId: text }).strict(), gateInput]),
+  })
+  .strict();
 const assignment = {
   workerAppSessionId: text.optional(),
   queuedAt: time.optional(),
@@ -100,16 +113,17 @@ const recordSchema = z
         .strict(),
     ),
     waiting: z.array(
-      z
-        .object({
-          id: text,
-          kind: z.enum(['question', 'gate', 'failure']),
-          taskId: text.optional(),
-          text,
-          options: z.array(z.string()),
-          createdAt: time,
-        })
-        .strict(),
+      z.union([
+        gate,
+        z
+          .object({
+            ...waitingItem,
+            kind: z.enum(['question', 'failure']),
+            taskId: text.optional(),
+            options: z.array(z.string()),
+          })
+          .strict(),
+      ]),
     ),
     createdAt: time,
     updatedAt: time,

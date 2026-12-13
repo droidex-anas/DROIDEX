@@ -1942,6 +1942,13 @@ export class SessionManager {
     return this.interactions.pendingApproval(appSessionId, requestId);
   }
 
+  get projectInteractions(): Pick<
+    SessionInteractions,
+    'pendingApprovals' | 'respondToApproval' | 'consumeProjectGrant'
+  > {
+    return this.interactions;
+  }
+
   approveFor(
     source: string,
     target: string,
