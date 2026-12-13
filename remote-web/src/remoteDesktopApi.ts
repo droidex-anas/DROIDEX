@@ -104,7 +104,9 @@ export function createRemoteDesktopApi(
     // connection however early the marker arrives.
     onNotificationActivate: (handler) => {
       let armed = false;
-      let ready = false;
+      // onStatus does not replay the current state, so a tap that lands on an
+      // already-connected page must start from the connection's own status.
+      let ready = connection.status.kind === 'ready';
       const stripMarker = () => {
         if (window.location.hash !== '#droidex-activate') return false;
         history.replaceState(null, '', window.location.pathname + window.location.search);

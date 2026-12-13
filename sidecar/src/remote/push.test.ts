@@ -146,6 +146,8 @@ test('a subscription recipient decrypts the notification and verifies its VAPID 
     title: 'DROIDEX needs your attention',
     body: 'Open Remote to review a pending request.',
     url: 'https://droidex.vercel.app/anas',
+    // The kind is generic: it says what the tap may open, nothing about the session.
+    kind: 'attention',
   });
   const authorization = headers.get('Authorization');
   assert.ok(authorization);

@@ -84,6 +84,10 @@ export async function createRemoteHost(options: {
   // The session the laptop's latest notification was about. Push only reaches
   // remembered devices, so only they read it and follow it to that session.
   let attention: { appSessionId: string; expiresAt: number } | null = null;
+  // Push delivery resolves whenever the service answers, so a late resolution
+  // must not overwrite the target of a newer, already-applied notification.
+  let attentionSeq = 0;
+  let attentionAppliedSeq = 0;
   // One relay socket carries every browser, so they share its send rate.
   const budget = new SendBudget(HOST_SEND_LIMITS);
   const relay = new RelayConnection(
@@ -410,19 +414,18 @@ export async function createRemoteHost(options: {
       // A refusal here leaves the request waiting, so it can be approved after a revoke.
       if (item.rememberDevice && others.length >= 20)
         throw new Error('Revoke a device before pairing another');
-      pending.delete(id);
-      const previousDevices = state.devices;
-      state.devices = item.rememberDevice ? [...others, approvedDevice] : others;
-      try {
-        if (item.rememberDevice) await persist();
-      } catch (error) {
-        // A failed write must not leave the browser trusted in memory: the
-        // next successful persist would save a device the laptop never
-        // approved durably, so restore both halves and let the caller retry.
-        state.devices = previousDevices;
-        pending.set(id, item);
-        throw error;
+      // Remembered approvals commit to disk before they commit to memory:
+      // persist() serializes the live state, so writing after the mutation
+      // would let a write that lands between them save an approval its own
+      // write then fails. Nothing is rolled back because nothing was applied.
+      if (item.rememberDevice) {
+        const nextDevices = [...others, approvedDevice];
+        await options.save(JSON.stringify({ ...state, devices: nextDevices }));
+        state.devices = nextDevices;
+      } else {
+        state.devices = others;
       }
+      pending.delete(id);
       if (active(item.peer) && !item.peer.dismissed) authorize(item.peer, approvedDevice);
       changed();
       return snapshot();
@@ -529,8 +532,10 @@ export async function createRemoteHost(options: {
       // The target belongs to the click, so it is only remembered when a push
       // service actually accepted one: a throttled or undeliverable burst must
       // not overwrite what an earlier, delivered notification still points at.
+      const seq = ++attentionSeq;
       void push.notify('attention').then((sent) => {
-        if (!sent) return;
+        if (!sent || seq <= attentionAppliedSeq) return;
+        attentionAppliedSeq = seq;
         // A notice about no particular chat supersedes the last one's deep link.
         attention = appSessionId ? { appSessionId, expiresAt: Date.now() + ATTENTION_MS } : null;
       });

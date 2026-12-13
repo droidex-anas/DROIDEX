@@ -82,7 +82,11 @@ export function createPushIdentity(): Promise<PushIdentity> {
   return Promise.resolve({ privateKey, publicKey: point.toString('base64url') });
 }
 
-function encryptedNotification(subscription: PushSubscriptionData, clientUrl: string): Buffer {
+function encryptedNotification(
+  subscription: PushSubscriptionData,
+  clientUrl: string,
+  kind: PushKind,
+): Buffer {
   const recipient = decodeKey(subscription.keys.p256dh, 65);
   const auth = decodeKey(subscription.keys.auth, 16);
   const sender = createECDH('prime256v1');
@@ -98,6 +102,7 @@ function encryptedNotification(subscription: PushSubscriptionData, clientUrl: st
       title: 'DROIDEX needs your attention',
       body: 'Open Remote to review a pending request.',
       url: clientUrl,
+      kind,
     }),
   );
   if (plaintext.length > 3993) throw new Error('Push notification too large');
@@ -118,6 +123,7 @@ async function sendRemotePush(
   subscription: PushSubscriptionData,
   identity: PushIdentity,
   clientUrl: string,
+  kind: PushKind,
 ): Promise<'sent' | 'expired'> {
   const validated = validatePushSubscription(subscription);
   const client = new URL(clientUrl);
@@ -144,7 +150,7 @@ async function sendRemotePush(
     key: privateKey,
     dsaEncoding: 'ieee-p1363',
   }).toString('base64url');
-  const encrypted = encryptedNotification(validated, client.href);
+  const encrypted = encryptedNotification(validated, client.href, kind);
   const response = await fetch(validated.endpoint, {
     method: 'POST',
     headers: {
@@ -191,7 +197,7 @@ export function createPushNotifications(
         if (device.expiresAt <= now || !Object.hasOwn(state.subscriptions, device.id)) continue;
         const subscription = state.subscriptions[device.id];
         attempts.push(
-          sendRemotePush(subscription, state.pushIdentity, url)
+          sendRemotePush(subscription, state.pushIdentity, url, kind)
             .then(async (result) => {
               const current = getState();
               if (result === 'expired' && current.subscriptions[device.id] === subscription) {
@@ -211,8 +217,19 @@ export function createPushNotifications(
         );
       }
       if (attempts.length === 0) return false;
-      const results = await Promise.all(attempts);
-      return results.some(Boolean);
+      // The target belongs to the first accepted push, so resolve as soon as
+      // one lands; only an all-settled washout (throttled or undeliverable)
+      // means nothing can be clicked. Expired-subscription saves finish in
+      // their own time.
+      let remaining = attempts.length;
+      return new Promise<boolean>((resolve) => {
+        for (const attempt of attempts)
+          void attempt.then((sent) => {
+            if (sent) resolve(true);
+            remaining -= 1;
+            if (remaining === 0) resolve(false);
+          });
+      });
     },
   };
 }

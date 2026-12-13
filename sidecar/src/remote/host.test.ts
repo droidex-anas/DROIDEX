@@ -361,7 +361,10 @@ test(
 );
 
 /** A running host whose relay's first browser is a device the laptop remembers. */
-async function hostWithRememberedBrowser(t: TestContext, options?: { subscribable?: boolean }) {
+async function hostWithRememberedBrowser(
+  t: TestContext,
+  options?: { subscribable?: boolean; trustDays?: 0 | 1 | 7 | 30; save?: () => Promise<void> },
+) {
   const keys = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, [
     'sign',
     'verify',
@@ -379,7 +382,7 @@ async function hostWithRememberedBrowser(t: TestContext, options?: { subscribabl
   });
   state.settings.profile.username = 'anas';
   state.settings.enabled = true;
-  state.settings.trustDays = 0;
+  state.settings.trustDays = options?.trustDays ?? 0;
   state.privateKey = await crypto.subtle.exportKey('jwk', keys.privateKey);
   state.secret = secret;
   state.authenticatorReady = true;
@@ -406,7 +409,7 @@ async function hostWithRememberedBrowser(t: TestContext, options?: { subscribabl
   }
   const host = await createRemoteHost({
     load: async () => JSON.stringify(state),
-    save: async () => undefined,
+    save: options?.save ?? (async () => undefined),
     bridgeInfo: async () => ({ port: 1, token: 'unused' }),
     desktop: {
       open() {},
@@ -499,6 +502,35 @@ test(
     await relay.until(() => waiting.browser.disconnected);
     assert.equal(waiting.browser.received.includes('authorized'), false);
     assert.deepEqual(host.snapshot().pending, []);
+  },
+);
+
+test(
+  'a failed write applies nothing, so the approval can be retried',
+  { timeout: 10_000 },
+  async (t) => {
+    t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+    let failWrites = false;
+    const { host, relay, pair } = await hostWithRememberedBrowser(t, {
+      trustDays: 7,
+      save: async () => {
+        if (failWrites) throw new Error('disk full');
+      },
+    });
+    const newcomer = await pair('newcomer');
+    const devicesBefore = host.snapshot().devices.length;
+    failWrites = true;
+    await assert.rejects(host.decide(newcomer.requestId, true), /disk full/);
+    // Nothing committed in memory: the device is not trusted, the request
+    // still waits and the browser is not authorized, so the owner can approve
+    // it once writing works again.
+    assert.equal(host.snapshot().devices.length, devicesBefore);
+    assert.equal(host.snapshot().pending.length, 1);
+    assert.equal(newcomer.browser.received.includes('authorized'), false);
+    failWrites = false;
+    await host.decide(newcomer.requestId, true);
+    await relay.until(() => newcomer.browser.received.includes('authorized'));
+    assert.equal(host.snapshot().devices.length, devicesBefore + 1);
   },
 );
 
