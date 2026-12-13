@@ -2,9 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { prerenderToNodeStream } from 'react-dom/static';
+import { text as streamText } from 'node:stream/consumers';
 import { feedItemPropsEqual, FeedItemView, type FeedItemViewProps } from './chat';
 import { childSessionLineIsRunning } from './transcript/ChildSessionLine';
-import { fetchSizeBadge, WebFetchBody } from './transcript/webCards';
+import { fetchSizeBadge, WebFetchCard } from './transcript/webCards';
+import { WebFetchBody } from './transcript/webCardBodies';
 import { UserBubble } from './transcript/UserBubble';
 import { MessageFeed } from './MessageFeed';
 import { DiffCard } from './DiffView';
@@ -362,11 +365,9 @@ test('a short fetched page body renders its URLs as links outside the source row
   const html = renderToStaticMarkup(
     createElement(WebFetchBody, {
       error: false,
-      hasBody: true,
       body,
       url: 'https://example.com',
       title: 'Example',
-      snippet: body,
     }),
   );
   const rowClose = html.indexOf('</a>');
@@ -376,25 +377,22 @@ test('a short fetched page body renders its URLs as links outside the source row
 });
 
 test('an untrusted fetched page never loads remote images or renders an svg fence as markup', () => {
-  const fetched = (body: string, snippet: string) =>
+  const fetched = (body: string) =>
     renderToStaticMarkup(
       createElement(WebFetchBody, {
         error: false,
-        hasBody: true,
         body,
         url: 'https://example.com/private-topic',
         title: 'Page',
-        snippet,
       }),
     );
   // The source row draws a local icon, never a remote favicon request.
-  assert.doesNotMatch(fetched('A useful page body', 'Useful page'), /<img|google\.com/);
+  assert.doesNotMatch(fetched('A useful page body'), /<img|google\.com/);
 
   // Regression: ```svg blocks must render as plain code, never through
   // SvgCodeBlock's unsanitized dangerouslySetInnerHTML.
   const svg = fetched(
     `${'Intro text. '.repeat(30)}\n\n\`\`\`svg\n<svg onload="alert(1)"><rect width="10" height="10"/></svg>\n\`\`\`\n`,
-    'Intro text.',
   );
   assert.equal(svg.includes('<svg onload'), false);
   // The fence survives only as escaped text inside a plain code card.
@@ -402,12 +400,31 @@ test('an untrusted fetched page never loads remote images or renders an svg fenc
 
   const images = fetched(
     `${'Intro text. '.repeat(30)}\n\n![tracking](https://tracker.example/pixel.png)\n![local](/tmp/private.png)`,
-    'Intro text.',
   );
   assert.equal(images.includes('<img'), false);
   assert.equal(images.includes('rel="preload"'), false);
 });
 
+test('a failed fetch shows its one-line error and its pictures, never a page', async () => {
+  const { prelude } = await prerenderToNodeStream(
+    createElement(WebFetchCard, {
+      event: ev({
+        kind: 'tool_call',
+        toolName: 'FetchUrl',
+        toolArgs: { url: 'https://example.com/private' },
+      }),
+      output: 'Request failed with status 403',
+      error: true,
+      images: ['/tmp/droidex-shot.png'],
+      forceOpen: true,
+    }),
+  );
+  const html = await streamText(prelude);
+  assert.match(html, /text-danger[^>]*>Request failed with status 403</);
+  assert.match(html, /droidex-shot\.png/);
+  // No source row: the error is not a page title linking to the host.
+  assert.doesNotMatch(html, /href="https:\/\/example\.com/);
+});
 test('sameFeedEvents skips stable items and flags the streaming tail', () => {
   const prior = userMsg('hi');
   const tail = asst('Answer so far');

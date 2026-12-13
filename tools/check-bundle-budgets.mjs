@@ -257,8 +257,16 @@ import { join } from 'node:path';
 // changes row and link preview card (~2.2KB over main's 117_117). The GitHub
 // mark reuses its favicon as a mask instead of an inlined SVG. The build
 // measures 119_279 bytes, leaving ~0.7KB of headroom.
+//
+// Raised from 1_528_000 to 1_536_000 for the tool-call rows pass. The universal
+// PR watcher (#854) moved the entry from 1_522_180 to 1_527_142, leaving ~0.9KB.
+// This pass adds ~3.8KB that the collapsed rows paint at first frame: labels
+// for the Library, secret, Auto-fix PR and approval tools, the folding of
+// routine lookup runs, and folding a failed call into its retry. What a row
+// shows once opened stays lazy (the toolDetail and webCardBodies chunks). The
+// build measures 1_530_936, leaving ~5KB of headroom.
 const BUDGETS = {
-  initialRendererJsBytes: 1_528_000,
+  initialRendererJsBytes: 1_536_000,
   initialCssBytes: 120_000,
   largestLazyChunkBytes: 700_000,
   duplicatePackageMaxBytes: 120_000,

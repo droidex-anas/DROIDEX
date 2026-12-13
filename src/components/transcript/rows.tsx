@@ -1,6 +1,9 @@
-import { useState } from 'react';
+import { useState, type ReactElement, type ReactNode } from 'react';
 import type { TranscriptEvent } from '@droidex/protocol';
 import {
+  droidexTool,
+  routineKind,
+  summarizeRoutine,
   toolMeta,
   safeJson,
   stripAnsi,
@@ -16,7 +19,7 @@ import type { OpenReviewFileHandler } from '../../lib/reviewFocus';
 import { classifyEvent } from '../../lib/transcript';
 import { compactPath } from '../../lib/pathDisplay';
 import { StreamingCaret } from '../StreamingCaret';
-import { Caret, ErrorTag, firstLine, linkify, useElapsed } from './primitives';
+import { Caret, ErrorTag, Expand, firstLine, linkify, useElapsed } from './primitives';
 import { RowBody, RowEnd, RowToggle, ToolOutput, ToolPanel } from './row';
 import { CommandCard, CommandLine } from './commandCard';
 import { TranscriptImage } from '../media/TranscriptImage';
@@ -318,6 +321,7 @@ function gatherExplorationRun(
   start: number,
   resultByCall: Map<TranscriptEvent, TranscriptEvent>,
   consumed: Set<TranscriptEvent>,
+  recovered: Set<TranscriptEvent>,
 ): { run: ExplorationCall[]; end: number } {
   const run: ExplorationCall[] = [
     { event: events[start], result: resultByCall.get(events[start]) },
@@ -325,7 +329,7 @@ function gatherExplorationRun(
   let end = start + 1;
   while (end < events.length) {
     const next = events[end];
-    if (next.kind === 'tool_result' && consumed.has(next)) {
+    if ((next.kind === 'tool_result' && consumed.has(next)) || recovered.has(next)) {
       end++;
       continue;
     }
@@ -338,24 +342,141 @@ function gatherExplorationRun(
   return { run, end };
 }
 
+// Keys in any order serialize the same, so equal inputs give equal text.
+function canonicalJson(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(',')}]`;
+  if (value && typeof value === 'object') {
+    const entries = Object.entries(value).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+    return `{${entries.map(([key, item]) => `${JSON.stringify(key)}:${canonicalJson(item)}`).join(',')}}`;
+  }
+  return value === undefined ? 'null' : JSON.stringify(value);
+}
+
+// Two calls retry each other only when they are the same tool, by family and
+// name, given exactly the same input: turning a watch off is never a retry of
+// turning it on, and reading one worker's handoff never stands in for another's.
+function actionKey(call: TranscriptEvent): string {
+  const droidex = droidexTool(call.toolName);
+  const tool = droidex ? `${droidex.family}:${droidex.tool}` : (call.toolName ?? '');
+  return `${tool} ${canonicalJson(call.toolArgs ?? null)}`;
+}
+
+// A failed call that the next call retried, after seeing the failure, and got
+// through is not the outcome, so the retry's row speaks for both; while the
+// retry is still in flight the failure is not final either. Only a failure
+// nothing recovered from stays on screen.
+function recoveredFailures(
+  events: TranscriptEvent[],
+  resultByCall: Map<TranscriptEvent, TranscriptEvent>,
+  live: boolean,
+): Set<TranscriptEvent> {
+  const order = new Map(events.map((e, index) => [e, index]));
+  const calls = events.filter((e) => e.kind === 'tool_call' && classifyEvent(e) !== 'plan_update');
+  const recovered = new Set<TranscriptEvent>();
+  for (let i = calls.length - 2; i >= 0; i--) {
+    const failure = resultByCall.get(calls[i]);
+    if (!failure?.isError || actionKey(calls[i]) !== actionKey(calls[i + 1])) continue;
+    // A call sent beside the failure, before it answered, is not a retry.
+    if ((order.get(failure) ?? Infinity) > (order.get(calls[i + 1]) ?? -1)) continue;
+    const retry = resultByCall.get(calls[i + 1]);
+    const retryHeld = retry
+      ? (!retry.isError && !retry.interrupted) || recovered.has(calls[i + 1])
+      : live;
+    if (retryHeld) recovered.add(calls[i]);
+  }
+  return recovered;
+}
+
+// More lookups than this in a row fold behind one line.
+const ROUTINE_ROWS_SHOWN = 3;
+
+interface ToolRow {
+  key: string;
+  node: ReactNode;
+  // Set on a read-only lookup; runs of them fold together. Only one that got
+  // through can hide behind the fold: a running, failed or interrupted lookup
+  // stays in view, still inside its run so settling never remounts it.
+  routine?: { kind: string; foldable: boolean };
+}
+
+// Every run of lookups renders through here, folded or not, and each row keeps
+// its place in the tree: a lookup settling, or the run folding, never remounts
+// a row. Folding hides only lookups that got through.
+// Using a row (opening it, focusing a control in it) keeps the run open, so
+// nothing folds away from under the reader.
+function RoutineRun({ rows }: { rows: ToolRow[] }) {
+  const [open, setOpen] = useState(false);
+  const kinds = rows.flatMap((row) => (row.routine?.foldable ? [row.routine.kind] : []));
+  const folds = kinds.length > ROUTINE_ROWS_SHOWN;
+  const keepOpen = () => {
+    setOpen(true);
+  };
+  return (
+    <div>
+      {folds && (
+        <RowToggle
+          open={open}
+          onToggle={() => {
+            setOpen((o) => !o);
+          }}
+        >
+          <span className="min-w-0 truncate text-muted transition-colors group-hover:text-secondary">
+            {summarizeRoutine(kinds)}
+          </span>
+          <Caret open={open} />
+        </RowToggle>
+      )}
+      <div onClickCapture={keepOpen} onFocusCapture={keepOpen} className={folds ? 'pl-5' : ''}>
+        {rows.map((row, index) => (
+          <Expand key={row.key} open={open || !folds || row.routine?.foldable !== true}>
+            <div className={index > 0 ? 'pt-2.5' : folds ? 'pt-1.5' : ''}>{row.node}</div>
+          </Expand>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function foldRoutineRuns(rows: ToolRow[]): ReactNode[] {
+  const nodes: ReactNode[] = [];
+  let i = 0;
+  while (i < rows.length) {
+    let end = i;
+    while (end < rows.length && rows[end].routine) end++;
+    if (end === i) {
+      nodes.push(rows[i].node);
+      i++;
+      continue;
+    }
+    const run = rows.slice(i, end);
+    nodes.push(<RoutineRun key={`run-${run[0].key}`} rows={run} />);
+    i = end;
+  }
+  return nodes;
+}
 // Render one tool group's calls as readable rows. `detailed` shows bodies
 // inline (the detailed density); otherwise rows are lines that expand to their
-// bodies on click. Reads and searches are the exception: they render
-// visual-only rows (file chips, no raw body), and a consecutive burst of them
-// merges into a single row.
+// bodies on click, and more than three lookups in a row fold into one line.
+// Reads and searches render visual-only rows (file chips, no raw body), and a
+// consecutive burst of them merges into a single row.
 export function renderToolEvents(
   events: TranscriptEvent[],
   live = false,
   detailed = false,
   onOpenReviewFile?: OpenReviewFileHandler,
-): React.ReactNode[] {
-  const nodes: React.ReactNode[] = [];
+): ReactNode[] {
+  const rows: ToolRow[] = [];
+  const pushRow = (node: ReactElement, routine?: ToolRow['routine']) => {
+    rows.push({ key: node.key ?? String(rows.length), node, routine });
+  };
   const { resultByCall, consumed } = correlateResults(events);
+  const recovered = recoveredFailures(events, resultByCall, live);
   for (let i = 0; i < events.length; i++) {
     const e = events[i];
     if (e.kind === 'tool_call') {
+      if (recovered.has(e)) continue;
       if (classifyEvent(e) === 'plan_update') {
-        nodes.push(<TodoChecklist key={e.id} event={e} />);
+        pushRow(<TodoChecklist key={e.id} event={e} />);
         continue;
       }
       const result = resultByCall.get(e);
@@ -370,7 +491,7 @@ export function renderToolEvents(
       // WebSearch's name matches the generic /search/ category, so route it by
       // name (not cat) to the readable result-card renderer.
       if (isQuestionTool(e.toolName)) {
-        nodes.push(
+        pushRow(
           <QuestionLine
             key={e.id}
             event={e}
@@ -381,7 +502,7 @@ export function renderToolEvents(
           />,
         );
       } else if (isWebSearchTool(e.toolName)) {
-        nodes.push(
+        pushRow(
           <WebSearchCard
             key={e.id}
             event={e}
@@ -395,7 +516,7 @@ export function renderToolEvents(
         );
       } else if (isWebFetchTool(e.toolName) || cat === 'web') {
         // FetchUrl / page fetches get the same source-card treatment as search.
-        nodes.push(
+        pushRow(
           <WebFetchCard
             key={e.id}
             event={e}
@@ -409,7 +530,7 @@ export function renderToolEvents(
         );
       } else if (cat === 'skill') {
         // A skill invocation reads as the skill, not as its raw payload.
-        nodes.push(
+        pushRow(
           <SkillCard
             key={e.id}
             event={e}
@@ -425,7 +546,7 @@ export function renderToolEvents(
         const command = shellCommandOf(e.toolArgs) ?? detail;
         // Detailed density shows the terminal body inline; other densities keep
         // a one-line row that expands to it (a live call shimmers until done).
-        nodes.push(
+        pushRow(
           detailed ? (
             <CommandCard
               key={e.id}
@@ -454,15 +575,17 @@ export function renderToolEvents(
         // renders as a single row with every file pooled into one chip rail.
         // Keyed by the run's first call, so a live row growing into a burst
         // keeps its chips instead of remounting.
-        const { run, end } = gatherExplorationRun(events, i, resultByCall, consumed);
-        nodes.push(
+        const { run, end } = gatherExplorationRun(events, i, resultByCall, consumed, recovered);
+        pushRow(
           <ToolFilesCard key={e.id} calls={run} live={live} onOpenReviewFile={onOpenReviewFile} />,
         );
         // The run's results are consumed, so the tail skip renders nothing for
         // them; landing the loop past them keeps the walk linear.
         i = end - 1;
       } else {
-        nodes.push(
+        const settled = Boolean(result) && !isError && !interrupted;
+        const kind = detailed ? undefined : routineKind(e.toolName, e.toolArgs);
+        pushRow(
           <ToolLine
             key={e.id}
             event={e}
@@ -474,6 +597,7 @@ export function renderToolEvents(
             forceOpen={detailed}
             onOpenReviewFile={onOpenReviewFile}
           />,
+          kind ? { kind, foldable: settled } : undefined,
         );
       }
       continue;
@@ -483,20 +607,20 @@ export function renderToolEvents(
     if (e.kind === 'tool_result' && consumed.has(e)) continue;
     // A result whose call is out of view still shows the pictures it carried.
     for (const [index, image] of (e.images ?? []).entries())
-      nodes.push(<TranscriptImage key={`${e.id}-${String(index)}-${image}`} reference={image} />);
+      pushRow(<TranscriptImage key={`${e.id}-${String(index)}-${image}`} reference={image} />);
     const body = stripAnsi(e.text ?? safeJson(e.toolArgs)).trimEnd();
     if (!body) continue;
     // A failed result with no call to fold into (e.g. a failed edit that broke
     // its diff run) renders as a compact, expandable error rather than a dump.
     if (e.kind === 'tool_result' && e.isError) {
-      nodes.push(<ErrorLine key={e.id} text={body} />);
+      pushRow(<ErrorLine key={e.id} text={body} />);
       continue;
     }
-    nodes.push(
+    pushRow(
       <ToolPanel key={e.id} tone="recessed">
         <ToolOutput tone="faint">{linkify(body)}</ToolOutput>
       </ToolPanel>,
     );
   }
-  return nodes;
+  return foldRoutineRuns(rows);
 }

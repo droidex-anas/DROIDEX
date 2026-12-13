@@ -12,6 +12,8 @@ import {
   isChildSessionTool,
   toolMeta,
   CAT_LABEL,
+  routineKind,
+  summarizeRoutine,
   type TodoItem,
 } from './tools';
 import type { TranscriptEvent } from '@droidex/protocol';
@@ -417,7 +419,7 @@ test('a Project tool says what it did to the Project, under any harness prefix',
     'Asked the lead a question',
   );
   assert.equal(tool(project('ask_user'), {}, 'x', true), "Didn't ask you a question");
-  assert.equal(tool(project('read_team'), { file: 'team' }), 'Read TEAM.md');
+  assert.equal(tool(project('read_team'), { file: 'team' }), 'Read the team notes');
   assert.equal(tool(project('read_team'), { file: 'all' }), 'Read the team files');
   // A lead's arguments are model output: odd ones name the team files, never throw.
   for (const file of ['__proto__', 'toString', { toString: 1 }, 7])
@@ -428,6 +430,69 @@ test('a Project tool says what it did to the Project, under any harness prefix',
   );
   // Another server's tool with the same name keeps its own label.
   assert.notEqual(tool('mcp__other__update_plan', {}), 'Updated the plan');
+});
+
+test('secrets, Auto-fix PR, gates and the Library read as what they did', () => {
+  const tool = (name: string, args: Record<string, unknown>, output?: string, failed = false) => {
+    const label = describeToolCall(name, args, { output, failed });
+    return `${label.verb} ${label.object}`.trim();
+  };
+  const chat = (name: string) => `mcp__droidex-sessions__${name}`;
+  assert.equal(
+    tool(chat('secret_request'), { name: 'GH_TOKEN', label: 'GitHub token', reason: 'push' }),
+    'Asked you for GitHub token',
+  );
+  assert.equal(
+    tool(chat('pr_watch_set'), { enabled: true, pr: 'https://github.com/o/r/pull/42' }),
+    'Enabled Auto-fix PR on PR #42',
+  );
+  assert.equal(
+    tool(
+      'droidex-project___pr_watch_set',
+      { enabled: false },
+      '{"watch":{"prNumber":7,"enabled":false}}',
+    ),
+    'Turned off Auto-fix PR on PR #7',
+  );
+  assert.equal(
+    tool('droidex-project___request_gate', { kind: 'merge-to-main', what: 'Merge', why: 'ok' }),
+    'Asked you to approve a merge to main',
+  );
+  assert.equal(
+    tool('droidex-library___memory_search', { query: 'release steps' }),
+    'Searched Library memory for "release steps"',
+  );
+  // No DROIDEX tool row ever shows its raw MCP name.
+  for (const name of [
+    chat('secret_run'),
+    chat('secret_list'),
+    chat('pr_watch_status'),
+    'droidex-library___artifact_save',
+    'droidex-library___memory_retire',
+  ])
+    assert.doesNotMatch(tool(name, {}), /_|droidex/);
+});
+
+test('routine lookups fold under one sentence that counts them', () => {
+  assert.equal(routineKind('droidex-project___list_agents'), 'list_agents');
+  assert.equal(routineKind('droidex-library___memory_search'), 'library_search');
+  assert.equal(routineKind('droidex-project___start_agent'), undefined);
+  assert.equal(routineKind('Read'), undefined);
+  assert.equal(routineKind('WaitForScript', { toolCallId: 'x' }), 'WaitForScript');
+  assert.equal(routineKind('WaitForScript', { action: 'status' }), 'WaitForScript');
+  assert.equal(routineKind('WaitForScript', { action: 'kill' }), undefined);
+  assert.equal(
+    summarizeRoutine(['list_agents', 'read_handoff', 'list_agents', 'read_handoff']),
+    'Checked on the workers twice, read 2 handoffs',
+  );
+  assert.equal(
+    summarizeRoutine(['list_agents', 'read_handoff', 'check_limits']),
+    'Checked on the workers, read 1 handoff, checked usage limits',
+  );
+  assert.equal(
+    summarizeRoutine(['list_agents', 'read_handoff', 'check_limits', 'pr_status', 'pr_status']),
+    'Checked on the workers, read 1 handoff, 3 more lookups',
+  );
 });
 
 test('describeToolCall formats Droid code-mode Script and WaitForScript calls cleanly', () => {
