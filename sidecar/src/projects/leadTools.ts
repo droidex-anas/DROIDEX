@@ -86,7 +86,7 @@ export interface LeadToolPort {
     input: QueuedWorkerLaunch & { taskId: string; queue: boolean },
     bind: (assignment: Assignment) => Promise<string>,
   ) => Promise<Assignment | null | undefined | 'unknown'>;
-  messageWorker(appSessionId: string, message: string): Promise<'now' | 'next-turn'>;
+  messageWorker(appSessionId: string, message: string): Promise<'now' | 'next-turn' | 'unknown'>;
   answeredRequest(
     appSessionId: string,
     requestId: string,

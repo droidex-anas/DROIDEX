@@ -12,12 +12,7 @@ import type {
   ProjectView,
   ProjectWaiting,
 } from '@droidex/protocol';
-import {
-  shallowEqual,
-  useStoreDispatch,
-  useStoreSelector,
-  type AppState,
-} from '../../hooks/useStore';
+import { shallowEqual, useStoreDispatch, useStoreSelector } from '../../hooks/useStore';
 import { respondPermission } from '../../lib/commands';
 import { CountBadge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
@@ -25,6 +20,7 @@ import { Input } from '../../components/ui/Field';
 import { RowCaret } from '../../components/ui/Row';
 import { answerProject } from './client';
 import { ProjectTaskTitles } from './projectTaskTitles';
+import { gatedRequests, workerPermissions } from './workerPermissions';
 
 const LOOKS = {
   gate: { icon: ShieldCheck, iconClassName: 'text-warning', kind: 'Approval' },
@@ -42,8 +38,13 @@ const PAIRS: Partial<Record<ProjectWaiting['kind'], readonly [string, string]>> 
   'wake-cap': ['Stop', 'Continue'],
 };
 
+interface WorkerPermission {
+  taskId: string;
+  request: PermissionRequest;
+}
+
 type StripItem =
-  | { kind: 'permission'; key: string; taskId: string; request: PermissionRequest }
+  | ({ kind: 'permission'; key: string } & WorkerPermission)
   | { kind: 'waiting'; key: string; item: ProjectWaiting };
 
 /* Everything the Project waits on the user for, most blocking first: a
@@ -58,21 +59,18 @@ export function WaitingStrip({
 }) {
   const [expanded, setExpanded] = useState(false);
   const permissions = useStoreSelector((state) => workerPermissions(state, project), shallowEqual);
-  // A prompt only the user may answer shows once, as its gate.
-  const gated = new Set(project.waiting.map((item) => item.requestId));
-  const items: StripItem[] = [
-    ...Object.entries(permissions)
-      .filter(([, request]) => !gated.has(request.requestId))
-      .map(([taskId, request]) => ({
-        kind: 'permission' as const,
-        key: request.requestId,
-        taskId,
-        request,
-      })),
+  const gated = gatedRequests(project);
+  const held = new Map<string, WorkerPermission>();
+  const items: StripItem[] = [];
+  for (const [taskId, request] of Object.entries(permissions)) {
+    if (gated.has(request.requestId)) held.set(request.requestId, { taskId, request });
+    else items.push({ kind: 'permission', key: request.requestId, taskId, request });
+  }
+  items.push(
     ...[...project.waiting]
       .sort((a, b) => rank(a) - rank(b))
       .map((item) => ({ kind: 'waiting' as const, key: item.id, item })),
-  ];
+  );
   if (items.length === 0) return null;
   const shown = expanded ? items : items.slice(0, 1);
   const more = items.length - 1;
@@ -115,7 +113,12 @@ export function WaitingStrip({
                 }}
               />
             ) : (
-              <WaitingEntry projectId={project.id} item={entry.item} />
+              <WaitingEntry
+                projectId={project.id}
+                item={entry.item}
+                permission={entry.item.requestId ? held.get(entry.item.requestId) : undefined}
+                onOpenWorker={onOpenWorker}
+              />
             )}
           </li>
         ))}
@@ -135,14 +138,6 @@ function PermissionEntry({
 }) {
   const dispatch = useStoreDispatch();
   const detail = request.detail.trim();
-  // Only what reads in full on one line can be allowed from here; a request
-  // with no details is reviewed in the worker's chat.
-  const quick =
-    detail !== '' &&
-    !detail.includes('\n') &&
-    !request.diff &&
-    request.kind !== 'spec' &&
-    request.kind !== 'mission_plan';
   const respond = (outcome: PermissionOutcome) => {
     respondPermission(request.appSessionId, request.requestId, outcome);
     dispatch({
@@ -162,7 +157,7 @@ function PermissionEntry({
       <Button variant="ghost" size="sm" onClick={onReview}>
         Review
       </Button>
-      {quick && (
+      {readsInFull(request) && (
         <>
           <Button
             variant="ghost"
@@ -188,7 +183,18 @@ function PermissionEntry({
   );
 }
 
-function WaitingEntry({ projectId, item }: { projectId: string; item: ProjectWaiting }) {
+function WaitingEntry({
+  projectId,
+  item,
+  permission,
+  onOpenWorker,
+}: {
+  projectId: string;
+  item: ProjectWaiting;
+  /** The worker's own request this gate holds, while the worker still waits on it. */
+  permission: WorkerPermission | undefined;
+  onOpenWorker: (taskId: string) => void;
+}) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [replying, setReplying] = useState(item.options.length === 0);
@@ -213,12 +219,31 @@ function WaitingEntry({ projectId, item }: { projectId: string; item: ProjectWai
     <Entry {...LOOKS[item.kind]} taskId={item.taskId} text={item.text} error={error}>
       {pair ? (
         <>
+          {permission && (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                onOpenWorker(permission.taskId);
+              }}
+            >
+              Review
+            </Button>
+          )}
           <Button variant="ghost" size="sm" disabled={busy} onClick={() => void answer(pair[0])}>
             {pair[0]}
           </Button>
-          <Button variant="primary" size="sm" disabled={busy} onClick={() => void answer(pair[1])}>
-            {pair[1]}
-          </Button>
+          {/* A request that doesn't read in full here is approved after a look in the worker's chat. */}
+          {(!permission || readsInFull(permission.request)) && (
+            <Button
+              variant="primary"
+              size="sm"
+              disabled={busy}
+              onClick={() => void answer(pair[1])}
+            >
+              {pair[1]}
+            </Button>
+          )}
         </>
       ) : (
         <>
@@ -323,15 +348,15 @@ function rank(item: ProjectWaiting): number {
   return 3;
 }
 
-function workerPermissions(state: AppState, project: ProjectView) {
-  const found: Record<string, PermissionRequest> = {};
-  for (const task of project.tasks) {
-    const id = task.workerAppSessionId;
-    const request =
-      id && Object.hasOwn(state.pendingPermissions, id)
-        ? state.pendingPermissions[id]?.[0]
-        : undefined;
-    if (request) found[task.id] = request;
-  }
-  return found;
+// Only what reads in full on one line can be allowed from the strip; a request
+// with no details is reviewed in the worker's chat.
+function readsInFull(request: PermissionRequest): boolean {
+  const detail = request.detail.trim();
+  return (
+    detail !== '' &&
+    !detail.includes('\n') &&
+    !request.diff &&
+    request.kind !== 'spec' &&
+    request.kind !== 'mission_plan'
+  );
 }

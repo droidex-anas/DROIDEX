@@ -190,6 +190,24 @@ test("a new lead takes the next wake without waiting for the replaced lead's tur
   await p.until(() => p.service.find(p.id)?.inbox.length === 1);
   assert.equal(p.prompts.length, 2);
 });
+test("a replaced lead's late receipt does not hold its replacement's wakes", async (t) => {
+  const p = await wakeQueue(t);
+  await p.service.bindLead(p.id, 'lead-a', { provider: 'droid' });
+  const receipt = deferred<AutomationDeliveryReceipt>();
+  p.lead.receipt = () => receipt.promise;
+  await p.report('first');
+  p.advance(COALESCE_MS);
+  await p.until(() => p.prompts.length === 1);
+
+  await p.service.setLead(p.id, { provider: 'droid', modelId: 'other-model' });
+  receipt.resolve({ status: 'accepted', settled: new Promise<void>(() => undefined) });
+  await p.until(() => p.service.find(p.id)?.inbox.length === 0);
+  p.lead.receipt = () => Promise.resolve({ status: 'accepted', settled: Promise.resolve() });
+  await p.report('second');
+  p.advance(COALESCE_MS);
+  await p.until(() => p.prompts.length === 2);
+  assert.match(p.prompts[1] ?? '', /second/);
+});
 
 test('a busy lead keeps its wakes until it is kicked, and a refused delivery does not count', async (t) => {
   const p = await wakeQueue(t);

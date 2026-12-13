@@ -1101,11 +1101,7 @@ export class ProjectService {
     });
   }
 
-  answerWorkerQuestion(
-    projectId: string,
-    task: ProjectTask,
-    deliver: () => Promise<'now' | 'next-turn'>,
-  ) {
+  answerWorkerQuestion(projectId: string, task: ProjectTask, deliver: () => Promise<unknown>) {
     return this.change(async () => {
       const record = this.leadRecord(projectId);
       if (!task.pendingQuestion || !record.tasks.includes(task))

@@ -118,19 +118,23 @@ test("a worker's report or request shows in the lead's chat as one line naming t
 test("a worker's chat shows the lead's brief and direction as the lead's, and forwarded words as the user's", () => {
   // Written exactly as the sidecar's lead tools write them.
   const brief = '# T2: Write the migration\ngoal: Ship 2.4\nyour words: none\n';
-  assert.deepEqual(chatNotices(brief), [
+  assert.deepEqual(chatNotices(brief, true), [
     { lead: 'Brief from the lead', body: brief.trim(), from: 'agent' },
   ]);
   const restart = `You are continuing T2. Read HANDOFF.md, then run git status.\n\n${brief}`;
-  assert.equal(chatNotices(restart)?.[0]?.lead, 'Brief from the lead');
-  assert.deepEqual(chatNotices('From the lead:\n\nRebase on main.'), [
+  assert.equal(chatNotices(restart, true)?.[0]?.lead, 'Brief from the lead');
+  const direction = 'From the lead:\n\nRebase on main.';
+  assert.deepEqual(chatNotices(direction, true), [
     { lead: 'From the lead', body: 'Rebase on main.', from: 'agent' },
   ]);
   assert.deepEqual(
-    chatNotices('Forwarded from project chat (user message m1):\n\nKeep the old flag.'),
+    chatNotices('Forwarded from project chat (user message m1):\n\nKeep the old flag.', true),
     [{ lead: 'Forwarded from project chat', body: 'Keep the old flag.', from: 'user' }],
   );
-  assert.equal(chatNotices('# T2: notes I wrote myself'), null);
+  assert.equal(chatNotices('# T2: notes I wrote myself', true), null);
+  // The same words typed in an ordinary chat stay the user's.
+  assert.equal(chatNotices(direction), null);
+  assert.equal(chatNotices(brief), null);
 });
 test('a started chat opens with the task it was handed, named by the chat that started it', () => {
   const brief = (head: string) => `${head}\n\nTask:\nWrite the changelog entry.`;

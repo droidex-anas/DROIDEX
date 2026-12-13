@@ -299,4 +299,6 @@ test('a gated worker prompt shows once, as Deny and Approve with no reply', asyn
   await expect(strip.getByRole('button', { name: 'Deny' })).toBeVisible();
   await strip.getByRole('button', { name: 'Approve' }).click();
   await expect.poll(() => bridge.answers).toEqual([{ waitingId: 'gate-1', answer: 'Approve' }]);
+  await strip.getByRole('button', { name: 'Review' }).click();
+  await expect(page.getByTestId('project-worker-detail')).toBeVisible();
 });

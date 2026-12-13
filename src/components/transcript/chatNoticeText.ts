@@ -56,8 +56,12 @@ export interface ChatNotice {
   from?: 'user' | 'agent';
 }
 
-/** What a prompt DROIDEX wrote says, one notice per message; null for the user's own words. */
-export function chatNotices(saved: string | undefined): ChatNotice[] | null {
+/**
+ * What a prompt DROIDEX wrote says, one notice per message; null for the
+ * user's own words. What the lead writes a worker carries no DROIDEX prefix,
+ * so it reads as a notice only in a Project's chats.
+ */
+export function chatNotices(saved: string | undefined, inProject = false): ChatNotice[] | null {
   if (!saved) return null;
   const text = saved.replace(LEGACY_LEAD_GUIDE, '');
   const started = STARTED.exec(text);
@@ -66,14 +70,15 @@ export function chatNotices(saved: string | undefined): ChatNotice[] | null {
     return body ? [{ lead: `Started by ${started[1].replace(CHAT_ID, '')}`, body }] : null;
   }
   if (text.startsWith(REPORT_PREFIX)) return reports(text);
-  const forwarded = FORWARDED.exec(text);
+  const forwarded = inProject && FORWARDED.exec(text);
   if (forwarded)
     return shown([
       { lead: 'Forwarded from project chat', body: text.slice(forwarded[0].length), from: 'user' },
     ]);
-  if (text.startsWith(FROM_LEAD))
+  if (inProject && text.startsWith(FROM_LEAD))
     return shown([{ lead: 'From the lead', body: text.slice(FROM_LEAD.length), from: 'agent' }]);
-  if (BRIEF.test(text)) return [{ lead: 'Brief from the lead', body: text.trim(), from: 'agent' }];
+  if (inProject && BRIEF.test(text))
+    return [{ lead: 'Brief from the lead', body: text.trim(), from: 'agent' }];
   // One message: its head is the second line, and everything after it is the
   // message, however much of it looks like another head.
   if (MESSAGE_PREFIXES.some((prefix) => text.startsWith(prefix))) {

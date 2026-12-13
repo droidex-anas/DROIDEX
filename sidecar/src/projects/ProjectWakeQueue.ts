@@ -203,6 +203,7 @@ export class ProjectWakeQueue {
     const claimed = await this.projects.claimLeadWake(projectId);
     const record = this.projects.find(projectId);
     if (!claimed.length) return;
+    const lead = record?.lead.appSessionId;
     const current = (wake: { id: string }) => this.projects.isLeadWakeCurrent(projectId, wake.id);
     const wakes = claimed.filter(current);
     const isCurrent = () =>
@@ -221,7 +222,11 @@ export class ProjectWakeQueue {
         if (receipt.status === 'unavailable') this.failed(projectId, receipt.error);
         this.stall(projectId, watch, kicks);
       }
-    } else if (receipt.status === 'accepted') {
+    } else if (
+      receipt.status === 'accepted' &&
+      // A lead replaced while this awaited its receipt keeps its turn to itself.
+      (lead === undefined || this.projects.find(projectId)?.lead.appSessionId === lead)
+    ) {
       const turn = receipt.settled.then(
         () => undefined,
         () => undefined,

@@ -2,7 +2,6 @@ import { useState } from 'react';
 import { Project } from '@droidex/icons';
 import type { ProjectView, SessionSummary } from '@droidex/protocol';
 import { useStoreSelector, type AppState } from '../../hooks/useStore';
-import { useFollowLatest } from '../../hooks/useFollowLatest';
 import { CompactComposer } from '../../components/composer/CompactComposer';
 import PromptInput from '../../components/PromptInput';
 import { EmptyState } from '../../components/ui/EmptyState';
@@ -22,7 +21,6 @@ export function LeadChat({
   project: ProjectView;
   onOpenWorker: (taskId: string) => void;
 }) {
-  const follow = useFollowLatest();
   const leadId = project.lead.appSessionId;
   const lead = useStoreSelector((state): SessionSummary | undefined => {
     const sessions: Partial<AppState['sessions']> = state.sessions;
@@ -35,7 +33,6 @@ export function LeadChat({
       {lead ? (
         <SessionFeed
           session={lead}
-          follow={follow}
           className={`${COLUMN} min-w-0 py-6`}
           empty="The lead hasn't said anything yet."
         />
@@ -52,9 +49,12 @@ export function LeadChat({
           />
         </div>
       )}
-      <div className={`${COLUMN} shrink-0`}>
-        <WaitingStrip project={project} onOpenWorker={onOpenWorker} />
-      </div>
+      {/* An archived Project's lead can't take an answer. */}
+      {!archived && (
+        <div className={`${COLUMN} shrink-0`}>
+          <WaitingStrip project={project} onOpenWorker={onOpenWorker} />
+        </div>
+      )}
       {archived ? (
         lead && (
           <p className={`${COLUMN} shrink-0 pb-5 text-center text-caption text-muted`}>
@@ -68,7 +68,7 @@ export function LeadChat({
         </div>
       ) : (
         <div className={`${COLUMN} shrink-0 pb-5`}>
-          <WakeComposer projectId={project.id} onSent={follow.pinToLatest} />
+          <WakeComposer projectId={project.id} />
         </div>
       )}
     </section>
@@ -76,7 +76,7 @@ export function LeadChat({
 }
 
 /* Before the lead has a chat, the user's message goes to its inbox and wakes it. */
-function WakeComposer({ projectId, onSent }: { projectId: string; onSent: () => void }) {
+function WakeComposer({ projectId }: { projectId: string }) {
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -91,7 +91,6 @@ function WakeComposer({ projectId, onSent }: { projectId: string; onSent: () => 
       await messageProject(projectId, message);
       // Words typed while the message was on its way have not been sent.
       setText((current) => (current === sent ? '' : current));
-      onSent();
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : String(failure));
     } finally {

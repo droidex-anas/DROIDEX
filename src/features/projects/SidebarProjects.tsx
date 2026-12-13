@@ -17,6 +17,7 @@ import { SectionHeader } from '../../components/ui/SectionHeader';
 import { Tooltip } from '../../components/ui/Tooltip';
 import { useProjects } from './client';
 import { NewProjectDialog } from './NewProjectDialog';
+import { gatedRequests, workerPermissions } from './workerPermissions';
 
 type Sessions = Partial<Record<string, SessionSummary>>;
 
@@ -60,12 +61,11 @@ export function SidebarProjects() {
   };
 
   const row = (project: ProjectView) => {
+    const gated = gatedRequests(project);
     const waiting =
       project.waiting.length +
-      project.tasks.filter(
-        (task) =>
-          task.workerAppSessionId !== undefined &&
-          Boolean(state.pendingPermissions[task.workerAppSessionId]?.length),
+      Object.values(workerPermissions(state, project)).filter(
+        (request) => !gated.has(request.requestId),
       ).length;
     const busy = projectIsBusy(project, state.sessions);
     const leadId = project.lead.appSessionId;

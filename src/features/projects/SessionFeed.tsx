@@ -2,7 +2,7 @@ import { useLayoutEffect, type ReactNode } from 'react';
 import type { SessionSummary, TranscriptEvent } from '@droidex/protocol';
 import { shallowEqual, useStoreDispatch, useStoreSelector } from '../../hooks/useStore';
 import { useSessionHistory } from '../../hooks/useSessionHistory';
-import type { useFollowLatest } from '../../hooks/useFollowLatest';
+import { useFollowLatest } from '../../hooks/useFollowLatest';
 import { loadSessionHistory } from '../../lib/commands';
 import { sessionIsLive } from '../../lib/sessions';
 import { primaryStreamingTextEvent } from '../../lib/transcriptMutation';
@@ -13,21 +13,21 @@ const EMPTY_TRANSCRIPT: TranscriptEvent[] = [];
 const HISTORY_PAGE_EVENTS = 240;
 
 /* A Project chat's conversation: the lead's in the main pane, a worker's in
-   the panel. Whoever shows it owns the scroll position and what sits below. */
+   the panel. Whoever shows it owns what sits below. */
 export function SessionFeed({
   session,
-  follow,
   className,
   empty,
 }: {
   session: SessionSummary;
-  follow: ReturnType<typeof useFollowLatest>;
   /** The column the conversation reads in. */
   className: string;
   /** Shown before the chat has said anything. */
   empty: ReactNode;
 }) {
   const { appSessionId } = session;
+  // Owned here, so the scroll is followed from the moment the chat appears.
+  const follow = useFollowLatest();
   const dispatch = useStoreDispatch();
   // On screen, so its history is not released as an inactive chat's.
   useLayoutEffect(() => {
@@ -80,6 +80,7 @@ export function SessionFeed({
         onListResize={follow.followLatest}
         density={state.toolActivity.density}
         inlineDiffs={state.toolActivity.inlineDiffs}
+        inProject
       />
     );
   else if (state.restore?.status === 'failed')

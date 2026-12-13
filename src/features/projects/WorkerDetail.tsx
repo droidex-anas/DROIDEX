@@ -2,7 +2,6 @@ import { useEffect, useRef } from 'react';
 import { ArrowLeft, CircleCheck } from '@droidex/icons';
 import type { ProjectPlanTask, ProjectTaskView, SessionSummary } from '@droidex/protocol';
 import { useStoreSelector, type AppState } from '../../hooks/useStore';
-import { useFollowLatest } from '../../hooks/useFollowLatest';
 import PromptInput from '../../components/PromptInput';
 import { Button } from '../../components/ui/Button';
 import { PanelHeader } from '../../components/ui/PanelHeader';
@@ -23,7 +22,6 @@ export function WorkerDetail({
   onOpenFile: (path: string) => void;
 }) {
   const backRef = useRef<HTMLButtonElement>(null);
-  const follow = useFollowLatest();
   const appSessionId = task.workerAppSessionId;
   const session = useStoreSelector((state): SessionSummary | undefined => {
     const sessions: Partial<AppState['sessions']> = state.sessions;
@@ -63,7 +61,6 @@ export function WorkerDetail({
       {session ? (
         <SessionFeed
           session={session}
-          follow={follow}
           className="min-w-0 px-4 py-3"
           empty="This worker hasn't started yet."
         />

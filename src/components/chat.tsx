@@ -182,6 +182,8 @@ export interface FeedItemViewProps {
   density?: ToolActivityDensity;
   // Whether folded diff runs render expanded by default.
   inlineDiffs?: boolean;
+  // A Project's lead or worker chat, where the lead's words to a worker read as notices.
+  inProject?: boolean;
 }
 
 function densityOf(props: FeedItemViewProps): ToolActivityDensity {
@@ -372,6 +374,7 @@ export function feedItemPropsEqual(prev: FeedItemViewProps, next: FeedItemViewPr
     prev.forking === next.forking &&
     densityOf(prev) === densityOf(next) &&
     inlineDiffsOf(prev) === inlineDiffsOf(next) &&
+    prev.inProject === next.inProject &&
     prev.onOpenDiff === next.onOpenDiff &&
     prev.onOpenReviewFile === next.onOpenReviewFile &&
     prev.onOpenChildSession === next.onOpenChildSession &&
@@ -402,13 +405,14 @@ export const FeedItemView = memo(function FeedItemView({
   forking,
   density = DEFAULT_TOOL_ACTIVITY.density,
   inlineDiffs = DEFAULT_TOOL_ACTIVITY.inlineDiffs,
+  inProject,
 }: FeedItemViewProps) {
   switch (item.type) {
     case 'message': {
       if (item.event.author === 'user') {
         // A started chat's brief and a message from another chat are DROIDEX
         // speaking, not the user.
-        const notices = chatNotices(item.event.text);
+        const notices = chatNotices(item.event.text, inProject);
         if (notices) return <ChatNotices notices={notices} />;
         return (
           <UserBubble

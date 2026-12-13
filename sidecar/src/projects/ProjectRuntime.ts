@@ -669,10 +669,13 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
     const record = this.projects.leadRecord(projectId);
     const messages = record.inbox.filter((wake) => wake.kind === 'message');
     const receipt = await this.wakeLead(projectId, record.lead, prompt, isCurrent);
-    // A lead that may have taken the wake may quote its messages.
+    // A lead that may have taken the wake may quote its messages. A wake of
+    // reports alone keeps the user's last words, typed in its chat or queued.
     if (receipt.status === 'accepted' || receipt.status === 'unknown')
       this.wakes.set(projectId, {
-        messages: messages.map(({ id, text: words }) => ({ id, text: words })),
+        messages: messages.length
+          ? messages.map(({ id, text: words }) => ({ id, text: words }))
+          : (this.wakes.get(projectId)?.messages ?? []),
         posted: 0,
       });
     return receipt;
@@ -963,12 +966,14 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
     appSessionId: string,
     message: string,
     isCurrent: () => boolean,
-  ): Promise<'now' | 'next-turn'> {
+  ): Promise<'now' | 'next-turn' | 'unknown'> {
     const worker = this.sessions.get(appSessionId);
     if (worker?.streaming && (await this.sessions.steer(appSessionId, message, isCurrent, false)))
       return 'now';
     const receipt = await this.sessions.deliver(appSessionId, message, isCurrent);
     if (receipt.status === 'accepted') return 'next-turn';
+    // It may have landed, so it counts as sent: sending it again could repeat it.
+    if (receipt.status === 'unknown') return 'unknown';
     throw new Error(
       'error' in receipt
         ? receipt.error

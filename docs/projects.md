@@ -147,8 +147,11 @@ with `project.result`; `project.files.list` with `project.files.result`;
 the first plan; and `project.file.read` and `project.file.write` with
 `project.file.result`. `project.message` queues the user's message for the
 lead's next wake. `project.answer` answers a "Waiting on you" item: Continue or
-Stop at the wake cap; for a question or a failure, the answer goes to the lead
-in the user's words, and a question leaves the list. Both answer with
+Stop at the wake cap; Approve or Deny at a gate, which goes straight to the
+worker that asked; for a question or a failure, the answer goes to the lead in
+the user's words, and a question leaves the list. A gate that holds a worker's
+own permission prompt carries that prompt's `requestId`, so the app shows the
+prompt once, as the gate. Both answer with
 `project.result`. Every
 command but the list carries a `requestId`: the same request sent again gets its
 first reply rather than running twice, and a reused id with other arguments is

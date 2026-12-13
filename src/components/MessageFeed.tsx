@@ -138,6 +138,7 @@ export function MessageFeed({
   rebuiltFromItemIndex = 0,
   density = DEFAULT_TOOL_ACTIVITY.density,
   inlineDiffs = DEFAULT_TOOL_ACTIVITY.inlineDiffs,
+  inProject,
   pendingSteers,
 }: {
   events: TranscriptEvent[];
@@ -181,6 +182,7 @@ export function MessageFeed({
   density?: ToolActivityDensity;
   // Whether folded diff runs render expanded by default.
   inlineDiffs?: boolean;
+  inProject?: boolean;
   // Steers the model has not taken in yet; they follow the transcript.
   pendingSteers?: ReactNode;
 }) {
@@ -421,6 +423,7 @@ export function MessageFeed({
                   specContent={specContent}
                   density={density}
                   inlineDiffs={inlineDiffs}
+                  inProject={inProject}
                   isFinalResponse={isCopyableFinalResponse(item.key, finalResponseState, pending)}
                   isLatestReply={!pending && index === lastReplyIdx}
                   onFork={fork ? callbacks.onFork : undefined}

@@ -486,8 +486,18 @@ test('approving, spending or denying another command preserves an unspent grant'
 });
 
 test('Stop during delivery withdraws the turn and a later failure cannot reopen the gate', async (t) => {
-  const { h, appSessionId, openGate, record, answer } = await gateWorker(t);
+  const { h, id, runtime, appSessionId, openGate, record, answer } = await gateWorker(t);
   await openGate();
+  // A decision that may have landed is never offered again.
+  const unknown = t.mock.method(h.manager.chatLaunches, 'deliver', async () => ({
+    status: 'unknown',
+  }));
+  const gateId = record().waiting[0].id;
+  await answer('Approve');
+  assert.deepEqual(record().waiting, []);
+  await assert.rejects(runtime.answerGate(id, gateId, 'Approve'), /already answered/);
+  unknown.mock.restore();
+  await openGate('npm publish');
   const sending = deferred();
   const stopped = deferred();
   t.mock.method(

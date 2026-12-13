@@ -1186,10 +1186,14 @@ export class SessionLifecycle {
     mentions?: ProviderMention[],
     steerId?: string,
     canvasContext?: CanvasTurnContext,
+    admitted?: (appSessionId: string) => void,
   ): Promise<void> {
     await this.sendPrompt(requestedAppSessionId, {
       ...sessionPrompt(text, mentions, steerId, canvasContext),
-      onUserAdmission: this.dependencies.onUserPrompt,
+      onUserAdmission: (appSessionId) => {
+        this.dependencies.onUserPrompt?.(appSessionId);
+        admitted?.(appSessionId);
+      },
     });
   }
 
