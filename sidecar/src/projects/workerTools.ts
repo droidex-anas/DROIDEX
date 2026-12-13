@@ -23,7 +23,7 @@ export interface WorkerToolPort {
   finished?(attempt: { appSessionId: string; assignmentId: string }): void;
 }
 
-const reportInput = z.object({
+export const reportInput = z.object({
   status: z.enum(HANDOFF_STATUSES),
   check: bounded(600).optional(),
   summary: bounded(400).optional().describe('At most three lines.'),
@@ -38,7 +38,7 @@ const reportInput = z.object({
     .describe('Up to six lines, starting with your task id and status.'),
 });
 
-function checkReport(
+export function checkReport(
   taskId: string,
   { status, message, summary, question }: z.infer<typeof reportInput>,
 ) {

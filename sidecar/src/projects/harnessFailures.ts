@@ -2,12 +2,7 @@ import type { ProviderKind } from '@droidex/protocol';
 
 import { usageLimitDetails } from '../providers/usageLimit.js';
 
-export type HarnessFailureKind =
-  | 'usage-limit'
-  | 'auth-error'
-  | 'expired-plan'
-  | 'crash'
-  | 'unknown';
+type HarnessFailureKind = 'usage-limit' | 'auth-error' | 'expired-plan' | 'crash' | 'unknown';
 
 export interface HarnessFailureInput {
   harness: ProviderKind;

@@ -92,6 +92,31 @@ const LEAD_PERMISSION_CONFIG = {
   },
 };
 
+// A rescue agent reads the worktree and writes only through its Project tools.
+const RESCUE_PERMISSION = {
+  '*': 'deny',
+  ...READ_ONLY_PERMISSIONS,
+  edit: 'deny',
+  bash: 'deny',
+  [`${PROJECT_MCP_SERVER_NAME}-*`]: 'allow',
+};
+
+const RESCUE_PERMISSION_CONFIG = {
+  default_agent: 'build',
+  permission: RESCUE_PERMISSION,
+  agent: {
+    build: { disable: false, hidden: false, permission: RESCUE_PERMISSION },
+    plan: { permission: RESCUE_PERMISSION },
+    general: { permission: RESCUE_PERMISSION },
+  },
+};
+
+const POLICY_CONFIG = {
+  session: PERMISSION_CONFIG,
+  projectLead: LEAD_PERMISSION_CONFIG,
+  projectRescue: RESCUE_PERMISSION_CONFIG,
+};
+
 // The servers agents outside DROIDEX reach it through stay off in its own
 // chats, wherever the user's OpenCode config defines them.
 const OUTSIDE_SERVERS_OFF = {
@@ -103,7 +128,7 @@ const OUTSIDE_SERVERS_OFF = {
 
 type JsonObject = Record<string, unknown>;
 
-export type OpenCodePolicy = 'session' | 'projectLead';
+export type OpenCodePolicy = keyof typeof POLICY_CONFIG;
 
 /** The environment to hand an OpenCode ACP process. */
 export function openCodeEnvironment(
@@ -118,7 +143,7 @@ export function openCodeEnvironment(
   delete env.OPENCODE_PERMISSION;
 
   const config = mergeJson(existingContent ?? {}, {
-    ...(policy === 'projectLead' ? LEAD_PERMISSION_CONFIG : PERMISSION_CONFIG),
+    ...POLICY_CONFIG[policy],
     ...OUTSIDE_SERVERS_OFF,
   });
   if (existingPermission)

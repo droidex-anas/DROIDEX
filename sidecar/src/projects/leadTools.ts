@@ -12,6 +12,7 @@ import { workerFolder } from './projectFolder.js';
 import { parsePlan, parseTeamRouting, type Brief } from './formats.js';
 import type { ApprovalGate } from './gateApproval.js';
 import type { PullRequestPort } from './pullRequests.js';
+import { failureOffer, moveChoices } from './failureOffers.js';
 import { routeTask } from './routing.js';
 import {
   checkTaskOrder,
@@ -114,6 +115,12 @@ export interface LeadToolPort {
   ): { by: 'user' | 'lead'; at: number } | undefined;
   answerWorker(appSessionId: string, requestId: string, answer: Answer): Promise<void>;
   interruptWorker(appSessionId: string, mode: 'turn' | 'end', reason: string): Promise<void>;
+  hasTranscript(appSessionId: string): Promise<boolean>;
+  /** Starts a read-only rescue agent on the worker's transcript and worktree. */
+  rescue(
+    taskId: string,
+    worker: ProjectWorker,
+  ): Promise<{ harness: ProviderKind; model: string; appSessionId: string }>;
   updatesThisWake(): number;
   postUpdate(kind: 'result' | 'blocker' | 'summary', text: string, taskId?: string): number;
 }
@@ -243,18 +250,15 @@ export function leadTools(
     worker: ProjectWorker,
     updatedAt: number | undefined,
   ) {
-    if (updatedAt === undefined) return 'HANDOFF.md is missing.';
-    const changes = worker.worktree && (await port.workerChanges(worker.worktree));
+    if (updatedAt === undefined) return staleReason(updatedAt, undefined);
+    const changes = worker.worktree ? await port.workerChanges(worker.worktree) : undefined;
     current(record);
-    if (!changes) return 'Worktree could not be checked against HANDOFF.md.';
-    if (changes.lastCommitAt !== undefined && changes.lastCommitAt > updatedAt)
-      return 'The last commit is newer than HANDOFF.md.';
-    if (
-      changes.lastUncommittedChangeAt !== undefined &&
-      changes.lastUncommittedChangeAt > updatedAt
-    )
-      return 'An uncommitted change is newer than HANDOFF.md.';
-    return null;
+    return staleReason(updatedAt, changes);
+  }
+
+  /** The worker whose transcript and HANDOFF.md speak for a stopped task: its latest. */
+  function lastWorker(task: ProjectTask) {
+    return task.workers.findLast((w) => w.appSessionId !== undefined);
   }
 
   function workerCandidates(task: ProjectTask, id: string | undefined) {
@@ -639,6 +643,70 @@ export function leadTools(
       },
     ),
     define(
+      'rescue',
+      "Start a read-only rescue agent that rewrites a stopped worker's stale HANDOFF.md from its transcript.",
+      z.object({ task }),
+      async ({ task: id }, record) => {
+        const { task } = await taskFor(record, id);
+        if (task.workers.some(canMessage))
+          throw new Error(
+            `${id}'s worker is still running. End it with interrupt_agent mode "end" first.`,
+          );
+        const worker = lastWorker(task);
+        if (worker) {
+          const updatedAt = await projects.handoffTime(projectId, id, worker.id);
+          if (
+            updatedAt !== undefined &&
+            (await handoffStaleness(record, worker, updatedAt)) === null
+          )
+            throw new Error(
+              `${id}'s HANDOFF.md is current (updated ${minutesAgo(updatedAt)}, after the last commit). Read it with read_handoff.`,
+            );
+        }
+        if (task.rescue) throw new Error(`A rescue for ${id} is already running.`);
+        if (!worker?.appSessionId || !(await port.hasTranscript(worker.appSessionId)))
+          throw new Error(`${id} has no transcript, so there is nothing to rescue.`);
+        current(record);
+        const { harness, model, appSessionId } = await port.rescue(id, worker);
+        return { task: id, harness, model, app_session_id: appSessionId };
+      },
+    ),
+    define(
+      'move_task',
+      'Offer the user a one-tap move of a paused task to another harness. Nothing moves until they tap.',
+      z.object({ task, note: text(300) }),
+      async ({ task: id, note }, record) => {
+        const { task, plan } = await taskFor(record, id);
+        const running = task.workers.find((w) => canMessage(w) || w.state === 'queued');
+        if (running)
+          throw new Error(
+            `${id} is still working on ${names[running.harness]}. A move needs it paused: interrupt_agent with mode "end" first.`,
+          );
+        const worker = task.workers.findLast((w) => w.state === 'paused');
+        if (!worker) throw new Error(`${id} has no paused worker to move.`);
+        const updatedAt = await projects.handoffTime(projectId, id, worker.id);
+        if (task.rescue || (await handoffStaleness(record, worker, updatedAt)) !== null)
+          throw new Error(
+            `${id}'s HANDOFF.md is stale. Run rescue first; offer the move once it is fresh.`,
+          );
+        const [files, { harnesses }, availability] = await Promise.all([
+          projects.readTeam(projectId, id, 'team'),
+          port.limits(),
+          port.availability(),
+        ]);
+        current(record);
+        const team = { routing: parseTeamRouting(files.at(0)?.content ?? '') };
+        const routed = routeTask({ taskId: id, plan, team, limits: harnesses, availability });
+        const offer = failureOffer(moveChoices(routed.options, worker.harness));
+        const waitingId = await projects.offerFailure(
+          projectId,
+          { taskId: id, workerId: worker.id, text: `${id}: ${note.trim()}`, ...offer },
+          current,
+        );
+        return { task: id, waiting_id: waitingId, options: offer.options };
+      },
+    ),
+    define(
       'list_agents',
       'Read the plan version, worker states, pending requests and latest report lines.',
       z.object({}),
@@ -838,6 +906,7 @@ export async function launchWorker(
   },
 ) {
   const { taskId, queue, workerId, label, sharedWorktreeFrom, ...queuedLaunch } = settings;
+  const handoff = settings.moved && (await projects.readHandoff(projectId, taskId, workerId));
   let queuePosition: number | undefined;
   let settle: ((outcome: 'accepted' | 'refused' | 'unknown') => Promise<void>) | undefined;
   let result: Awaited<ReturnType<LeadToolPort['startWorker']>>;
@@ -862,11 +931,20 @@ export async function launchWorker(
         removeUnstartedWorktree: assignment.removeUnstartedWorktree,
         harness: settings.harness,
         model: settings.model,
+        moved: settings.moved,
         checkCurrent,
       });
       settle = admission.settle;
       if (admission.state === 'queued') queuePosition = admission.position;
       checkCurrent();
+      if (settings.moved)
+        return [
+          `You are continuing ${taskId} from another agent. Read HANDOFF.md, then run git status and the done-when check before you change anything.`,
+          admission.brief,
+          handoff && `HANDOFF.md:\n\n${handoff.content}`,
+        ]
+          .filter(Boolean)
+          .join('\n\n');
       return settings.restart
         ? `You are continuing ${taskId}/${workerId}. Use read_team with file "handoff" to read any prior handoff, then run git status and the done-when check before you change anything.\n\n${admission.brief}`
         : admission.brief;
@@ -980,6 +1058,20 @@ function pendingRequests(
   return task?.pendingQuestion
     ? [{ kind: 'question', ...task.pendingQuestion }, ...pending]
     : pending;
+}
+
+/** Why HANDOFF.md is behind the worktree, or null when it is current. */
+export function staleReason(
+  updatedAt: number | undefined,
+  changes: WorktreeChanges | undefined,
+): string | null {
+  if (updatedAt === undefined) return 'HANDOFF.md is missing.';
+  if (!changes) return 'Worktree could not be checked against HANDOFF.md.';
+  if (changes.lastCommitAt !== undefined && changes.lastCommitAt > updatedAt)
+    return 'The last commit is newer than HANDOFF.md.';
+  if (changes.lastUncommittedChangeAt !== undefined && changes.lastUncommittedChangeAt > updatedAt)
+    return 'An uncommitted change is newer than HANDOFF.md.';
+  return null;
 }
 
 function isoTime(time?: number) {

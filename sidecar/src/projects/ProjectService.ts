@@ -27,6 +27,7 @@ import type {
   LeadWake,
   ProjectCommandGrant,
   ProjectRecord,
+  ProjectRescue,
   ProjectTask,
   ProjectWorker,
   ProjectWaiting,
@@ -80,6 +81,8 @@ interface WorkerLaunch {
   baseVersion?: string;
   planVersion: string;
   expectedWorker?: ProjectWorker;
+  /** The user's move tap restarts the worker on another harness. */
+  moved?: boolean;
   checkCurrent: () => void;
 }
 
@@ -204,6 +207,7 @@ export class ProjectService {
     return this.records.some(
       (record) =>
         record.lead.appSessionId === appSessionId ||
+        record.tasks.some((task) => task.rescue?.appSessionId === appSessionId) ||
         workersOf(record.tasks).some((task) => task.appSessionId === appSessionId),
     );
   }
@@ -438,11 +442,12 @@ export class ProjectService {
     previous: string | undefined,
     baseVersion?: string,
     checkCurrent?: () => void,
+    moving?: string,
   ) {
     const plan = parsePlan(content);
     if (!plan.ok) throw new Error(plan.problems.join('\n'));
     const oldPlan = previous === undefined ? undefined : parsePlan(previous);
-    checkPlanEdits(record, plan.value, oldPlan?.ok ? oldPlan.value : undefined);
+    checkPlanEdits(record, plan.value, oldPlan?.ok ? oldPlan.value : undefined, moving);
     const tasks = reconcileTasks(record, plan.value);
     const version = await this.folder.write(
       record.id,
@@ -571,7 +576,7 @@ export class ProjectService {
         if (previous.state !== 'paused' && previous.state !== 'queued')
           throw new Error(`${workerId} is not ready to start.`);
         if (
-          previous.harness !== harness ||
+          (previous.harness !== harness && !launch.moved) ||
           previous.worktree !== worktree ||
           previous.branch !== branch
         )
@@ -1483,6 +1488,96 @@ export class ProjectService {
     await this.store.clearHandoffUndo();
   }
 
+  /** The user's move tap: PLAN.md takes the task's new harness, which the lead cannot change itself. */
+  setTaskHarness(
+    projectId: string,
+    taskId: string,
+    harness: ProviderKind,
+    checkCurrent: () => void,
+  ): Promise<string> {
+    return this.change(async () => {
+      checkCurrent();
+      const record = this.leadRecord(projectId);
+      const file = await this.readPlan(projectId);
+      const parsed = file && parsePlan(file.content);
+      if (!file || !parsed?.ok)
+        throw new Error(`PLAN.md could not be read, so ${taskId} was not moved.`);
+      if (!parsed.value.tasks.some((t) => t.id === taskId))
+        throw new Error(`${taskId} is no longer in PLAN.md.`);
+      const tasks = parsed.value.tasks.map((t) => (t.id === taskId ? { ...t, harness } : t));
+      const content = renderPlan({ ...parsed.value, tasks });
+      if (content === file.content) return file.version;
+      const written = await this.writePlan(
+        record,
+        content,
+        file.content,
+        file.version,
+        checkCurrent,
+        taskId,
+      );
+      return written.version;
+    });
+  }
+
+  beginRescue(projectId: string, taskId: string, rescue: ProjectRescue): Promise<void> {
+    return this.change(async () => {
+      const record = this.leadRecord(projectId);
+      const task = record.tasks.find((t) => t.id === taskId);
+      if (!task?.workers.some((w) => w.id === rescue.workerId))
+        throw new Error(`${rescue.workerId} is no longer on ${taskId}.`);
+      if (task.rescue) throw new Error(`A rescue for ${taskId} is already running.`);
+      const tasks = record.tasks.map((t) => (t === task ? { ...t, rescue } : t));
+      await this.replace({ ...record, tasks });
+    });
+  }
+
+  /** Clears a rescue that ended without its report; returns it when it was still the task's. */
+  endRescue(
+    projectId: string,
+    taskId: string,
+    appSessionId: string,
+  ): Promise<ProjectRescue | undefined> {
+    return this.change(async () => {
+      const record = this.find(projectId);
+      const task = record?.tasks.find((t) => t.id === taskId);
+      if (!record || task?.rescue?.appSessionId !== appSessionId) return undefined;
+      const ended: ProjectTask = { ...task };
+      delete ended.rescue;
+      await this.replace({ ...record, tasks: record.tasks.map((t) => (t === task ? ended : t)) });
+      return task.rescue;
+    });
+  }
+
+  /** The rescue agent's HANDOFF.md replaces the stopped worker's and wakes the lead. */
+  rescueReport(
+    projectId: string,
+    edit: HandoffEdit,
+    rescuer: { appSessionId: string; harness: ProviderKind },
+    message: string,
+  ): Promise<ProjectRescue> {
+    return this.change(async () => {
+      const record = this.leadRecord(projectId);
+      await this.checkWorkerEdit(projectId, edit);
+      const { taskId } = edit;
+      const task = record.tasks.find((t) => t.id === taskId);
+      const rescue = task?.rescue;
+      if (!task || rescue?.appSessionId !== rescuer.appSessionId)
+        throw new Error(`You are no longer the rescue agent on ${taskId}. Nothing was changed.`);
+      const worker = { ...edit.worker };
+      const rescued: ProjectTask = {
+        ...task,
+        handoffFrom: worker.id,
+        workers: task.workers.map((w) => (w === edit.worker ? worker : w)),
+      };
+      delete rescued.rescue;
+      const next = { ...record, tasks: record.tasks.map((t) => (t === task ? rescued : t)) };
+      const wake = `${taskId}: the rescue agent (${projectHarnessNames[rescuer.harness]}) rewrote ${worker.id}'s HANDOFF.md from its transcript. ${message}`;
+      next.inbox = this.appendWake(next, this.leadWake('report', wake));
+      await this.writeLeadAfter(await this.saveHandoff(next, worker, edit));
+      return rescue;
+    });
+  }
+
   /** Stores a wake the lead set, replacing the one with its id or, for a pull request, its URL. */
   setWake(
     projectId: string,
@@ -1599,6 +1694,8 @@ export class ProjectService {
       const inbox = record.inbox.filter(
         (wake) => !this.sentWakes.has(wake.id) && claimed.get(wake.id) !== 'retired',
       );
+      // A failed lead takes nothing until the user restarts it or keeps it as it is.
+      if (record.waiting.some((item) => item.id === failureItemId())) return [];
       const wakes =
         record.goalWakes < WAKE_CAP ? inbox : inbox.filter((wake) => wake.kind === 'message');
       const heldBack = inbox.length > wakes.length;
@@ -1703,6 +1800,62 @@ export class ProjectService {
           : record.waiting;
       const inbox = this.appendWake(record, this.leadWake('message', text));
       await this.writeLeadAfter(await this.replace({ ...record, waiting, inbox }));
+    });
+  }
+
+  /** Raises the task's failure item, or the lead's without a task, or refreshes the one already there. */
+  offerFailure(
+    projectId: string,
+    offer: Omit<Extract<ProjectWaiting, { kind: 'failure' }>, 'id' | 'kind' | 'createdAt'>,
+    checkCurrent?: () => void,
+  ): Promise<string> {
+    return this.change(async () => {
+      checkCurrent?.();
+      const record = this.leadRecord(projectId);
+      const id = failureItemId(offer.taskId);
+      const prior = record.waiting.find((item) => item.id === id);
+      const item: ProjectWaiting = {
+        ...offer,
+        id,
+        kind: 'failure',
+        createdAt: prior?.createdAt ?? this.now(),
+      };
+      const waiting = [...record.waiting.filter((entry) => entry !== prior), item];
+      await this.writeLeadAfter(await this.replace({ ...record, waiting }, checkCurrent));
+      return id;
+    });
+  }
+
+  /** Clears an item the user settled with a tap; false when another tap settled it first. */
+  settleWaiting(projectId: string, waitingId: string): Promise<boolean> {
+    return this.change(async () => {
+      const record = this.leadRecord(projectId);
+      if (!record.waiting.some((item) => item.id === waitingId)) return false;
+      const waiting = record.waiting.filter((item) => item.id !== waitingId);
+      await this.writeLeadAfter(await this.replace({ ...record, waiting }));
+      return true;
+    });
+  }
+
+  /**
+   * The user's restart tap: a new lead chat takes over, with the inbox the
+   * failed one left and a wake that tells it why, so it starts even when no
+   * report is waiting.
+   */
+  restartLead(
+    projectId: string,
+    waitingId: string,
+    lead: NewProject['lead'],
+    reason: string,
+  ): Promise<void> {
+    return this.change(async () => {
+      const record = this.leadRecord(projectId);
+      if (!record.waiting.some((item) => item.id === waitingId))
+        throw new Error('That is no longer waiting on you.');
+      const waiting = record.waiting.filter((item) => item.id !== waitingId);
+      // Past the inbox limit too: the new lead must hear why it was started.
+      const inbox = [...record.inbox, this.leadWake('report', reason)];
+      await this.writeLeadAfter(await this.replace({ ...record, lead, waiting, inbox }));
     });
   }
 
@@ -1822,7 +1975,7 @@ const waitingOrder: Record<ProjectWaiting['kind'], number> = {
   gate: 0,
   failure: 1,
   question: 2,
-  'wake-cap': 2,
+  'wake-cap': 3,
 };
 
 export function workersOf(tasks: readonly ProjectTask[]) {
@@ -1902,6 +2055,11 @@ function reconcileWaiting(record: ProjectRecord, now: number): ProjectRecord {
     return next;
   });
   return { ...record, tasks, waiting };
+}
+
+/** One failure item per task, and one for the lead. */
+export function failureItemId(taskId?: string): string {
+  return `failure-${taskId ?? 'lead'}`;
 }
 
 function interruptedStartText(taskId: string, workerId: string): string {
@@ -2025,10 +2183,12 @@ export function checkReview(
   }
 }
 
+/** `moving` is the task whose harness the user's move tap changes. */
 function checkPlanEdits(
   record: ProjectRecord,
   plan: ProjectPlan,
   previous: ProjectPlan | undefined,
+  moving?: string,
 ) {
   for (const task of record.tasks) {
     if (!protectsTask(task)) continue;
@@ -2037,7 +2197,7 @@ function checkPlanEdits(
     const old = previous?.tasks.find((entry) => entry.id === task.id);
     for (const worker of task.workers) checkReview(record.tasks, plan, next, worker);
     const state = task.state;
-    if (old && next.harness !== old.harness)
+    if (old && next.harness !== old.harness && task.id !== moving)
       throw new Error(
         `${task.id} has run on ${projectHarnessNames[old.harness]}. Changing its harness needs the user's tap: use move_task.`,
       );

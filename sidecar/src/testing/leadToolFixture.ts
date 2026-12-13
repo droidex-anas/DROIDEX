@@ -136,6 +136,8 @@ export async function project(t: TestContext, initialTasks: ProjectTask[] = []) 
       }
       return Promise.resolve();
     },
+    hasTranscript: () => Promise.resolve(false),
+    rescue: () => Promise.reject(new Error('This fixture runs no rescue.')),
     updatesThisWake: () => updates.length,
     postUpdate: (_, text) => {
       updates.push(text);

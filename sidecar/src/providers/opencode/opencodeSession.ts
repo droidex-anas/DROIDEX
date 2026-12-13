@@ -97,7 +97,11 @@ export class OpenCodeSession implements ProviderSession {
           return openCodeElicitation(request, input.interactions);
         },
       },
-      input.projectRole === 'lead' ? 'projectLead' : 'session',
+      input.projectRole === 'lead'
+        ? 'projectLead'
+        : input.projectRole === 'rescue'
+          ? 'projectRescue'
+          : 'session',
       input.extraEnv,
     );
     this.closed = this.client.closed.then(async (error) => {

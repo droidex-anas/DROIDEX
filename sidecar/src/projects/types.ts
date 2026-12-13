@@ -14,6 +14,8 @@ export interface QueuedWorkerLaunch {
   profile?: DroidProfile;
   effort?: 'low' | 'medium' | 'high';
   restart: boolean;
+  /** A restart on another harness, after the user's move tap. */
+  moved?: true;
 }
 
 export interface ProjectCommandGrant {
@@ -33,7 +35,29 @@ export interface ProjectTask {
   resolvedSummary?: string;
   resolvedAt?: number;
   pendingQuestion?: string;
+  rescue?: ProjectRescue;
 }
+
+/** A read-only agent rewriting one stopped worker's HANDOFF.md from its transcript. */
+export interface ProjectRescue {
+  appSessionId: string;
+  workerId: string;
+  /** The failure DROIDEX started it for; its report then offers the user a move. */
+  failure?: WorkerFailure;
+}
+
+export interface WorkerFailure {
+  harness: ProviderKind;
+  summary: string;
+  resetsAt?: number;
+}
+
+/** What tapping one option of a failure item does. */
+export type FailureChoice =
+  | { kind: 'move'; harness: ProviderKind; model: string; profile?: DroidProfile }
+  | { kind: 'restart-lead'; harness: ProviderKind; model: string }
+  | { kind: 'wait'; at: number }
+  | { kind: 'keep-paused' };
 
 export interface ProjectWorker extends ProjectWorkerView {
   /** At least one launch of this worker took its first turn. */
@@ -97,10 +121,18 @@ export type ProjectWaiting = {
   createdAt: number;
 } & (
   | {
-      kind: 'question' | 'failure' | 'wake-cap';
+      kind: 'question' | 'wake-cap';
       taskId?: string;
       workerId?: string;
       options: string[];
+    }
+  | {
+      kind: 'failure';
+      taskId?: string;
+      workerId?: string;
+      options: string[];
+      /** What each option does, by index; an item without them takes a reply in the user's words. */
+      choices?: FailureChoice[];
     }
   | {
       kind: 'gate';

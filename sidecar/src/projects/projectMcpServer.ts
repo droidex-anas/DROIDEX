@@ -9,6 +9,7 @@ import {
   type ProjectRole,
 } from './projectMcpPolicy.js';
 import type { PullRequestPort } from './pullRequests.js';
+import { rescueTools, type RescueToolPort } from './rescueTools.js';
 import { workerTools, type WorkerToolPort } from './workerTools.js';
 
 export function createProjectMcpServer(
@@ -25,14 +26,19 @@ export function createProjectMcpServer(
 export function createProjectMcpServer(
   caller: ProjectRole & { role: 'rescue' },
   projects: ProjectService,
+  port: RescueToolPort,
 ): ProjectMcpServer;
 export function createProjectMcpServer(
   caller: ProjectRole,
   projects: ProjectService,
-  port?: LeadToolPort | WorkerToolPort,
+  port?: LeadToolPort | WorkerToolPort | RescueToolPort,
   pullRequests?: PullRequestPort,
 ) {
-  if (caller.role === 'rescue') return new ProjectMcpServer(caller, []);
+  if (caller.role === 'rescue' && port && 'transcript' in port)
+    return new ProjectMcpServer(
+      caller,
+      rescueTools(caller.projectId, caller.taskId, projects, port),
+    );
   if (caller.role === 'worker' && port && 'currentAttempt' in port)
     return new ProjectMcpServer(
       caller,

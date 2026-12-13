@@ -12,10 +12,7 @@ interface ModelChoice {
   freeModel?: boolean;
 }
 
-interface RouteInput {
-  taskId: string;
-  plan: ProjectPlan;
-  team: Pick<Team, 'routing'>;
+interface RankInput {
   limits: readonly Limit[];
   availability: Record<
     ProviderKind,
@@ -25,6 +22,16 @@ interface RouteInput {
       renewableLogins?: ReadonlySet<'main' | DroidProfile>;
     }
   >;
+  /** TEAM.md's harnesses for the work, best first. */
+  preferred?: readonly ProviderKind[];
+  /** Why a harness may not take the work, when it may not. */
+  conflict?: (harness: ProviderKind) => string | undefined;
+}
+
+interface RouteInput extends Omit<RankInput, 'preferred' | 'conflict'> {
+  taskId: string;
+  plan: ProjectPlan;
+  team: Pick<Team, 'routing'>;
 }
 
 function classifyModelCost(
@@ -105,7 +112,26 @@ function choiceText(name: string, left: number | null, preferred: boolean, free:
 export function routeTask({ taskId, plan, team, limits, availability }: RouteInput) {
   const task = plan.tasks.find(({ id }) => id === taskId);
   if (!task) throw new Error(`${taskId} is not in PLAN.md.`);
-  const preferred = preferences(task, team.routing);
+  const { options, skipped } = rankHarnesses({
+    limits,
+    availability,
+    preferred: preferences(task, team.routing),
+    conflict: (harness) => {
+      const other = plan.tasks.find(
+        (entry) =>
+          entry.harness === harness && (entry.id === task.reviews || entry.reviews === taskId),
+      );
+      if (!other) return undefined;
+      return other.id === task.reviews
+        ? `builds ${other.id}, which this reviews`
+        : `reviews this task in ${other.id}`;
+    },
+  });
+  return { task: taskId, kind: task.owner, options: options.slice(0, 5), skipped };
+}
+
+/** Every harness login that can take work now, best first, and why the others cannot. */
+export function rankHarnesses({ limits, availability, preferred = [], conflict }: RankInput) {
   const multipleProfiles = limits.filter((row) => row.harness === 'droid').length > 1;
   const skipped: { harness: ProviderKind; reason: string }[] = [];
   const candidates = [];
@@ -120,10 +146,7 @@ export function routeTask({ taskId, plan, team, limits, availability }: RouteInp
     const { defaultModel: model, freeModel } = alt ?? provider;
     const windows = usageWindows(row);
     const binding = windows.at(0);
-    const conflict = plan.tasks.find(
-      (other) =>
-        other.harness === harness && (other.id === task.reviews || other.reviews === taskId),
-    );
+    const conflicting = conflict?.(harness);
     let skip;
     if (!provider.readiness) skip = 'status still loading';
     else if (provider.readiness === 'missing') skip = 'not installed';
@@ -131,11 +154,7 @@ export function routeTask({ taskId, plan, team, limits, availability }: RouteInp
     else if (provider.readiness !== 'ready') skip = 'unavailable';
     else if (!row.signed_in && !(profile && provider.renewableLogins?.has(profile)))
       skip = 'not signed in';
-    else if (conflict)
-      skip =
-        conflict.id === task.reviews
-          ? `builds ${conflict.id}, which this reviews`
-          : `reviews this task in ${conflict.id}`;
+    else if (conflicting) skip = conflicting;
     else if (binding?.blocked) {
       const reset = binding.reset ? `, resets ${localTime(binding.reset)}` : '';
       skip = `${String(binding.used)}% used${reset}`;
@@ -183,6 +202,6 @@ export function routeTask({ taskId, plan, team, limits, availability }: RouteInp
       a.outputRate - b.outputRate ||
       (b.option.left_pct ?? 0) - (a.option.left_pct ?? 0),
   );
-  const options = candidates.slice(0, 5).map(({ option }, i) => ({ rank: i + 1, ...option }));
-  return { task: taskId, kind: task.owner, options, skipped };
+  const options = candidates.map(({ option }, i) => ({ rank: i + 1, ...option }));
+  return { options, skipped };
 }

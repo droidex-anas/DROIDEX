@@ -207,7 +207,7 @@ export function describeToolCall(
 const CHAT_TOOL = /droidex-sessions.*?(session_(?:start|list|read|send|stop)|check_limits)$/;
 // A Project lead's tools, under any prefix the harness gives droidex-project.
 const PROJECT_TOOL =
-  /droidex-project.*?_(start_agent|route|check_limits|message_agent|answer_agent|interrupt_agent|list_agents|read_handoff|resolve_task|update_plan|remember|pr_status|set_wake|ask_user|notify_user|report|ask|read_team|write_note)$/;
+  /droidex-project.*?_(start_agent|route|check_limits|message_agent|answer_agent|interrupt_agent|list_agents|read_handoff|resolve_task|update_plan|remember|pr_status|set_wake|ask_user|notify_user|rescue|move_task|report|ask|read_team|write_note|read_transcript)$/;
 const STARTED_TITLE_CHARS = 24;
 
 function chatTool(name?: string): string | undefined {
@@ -363,8 +363,30 @@ function projectToolLabel(
       return args.kind === 'summary'
         ? said(failed, 'Posted the summary', 'Posting the summary', '', "Didn't post the summary")
         : said(failed, 'Posted a result', 'Posting a result', '', "Didn't post a result");
+    case 'rescue':
+      return said(
+        failed,
+        'Started a rescue for',
+        'Starting a rescue for',
+        task,
+        "Didn't start a rescue for",
+      );
+    case 'move_task':
+      return said(failed, 'Offered to move', 'Offering to move', task, "Didn't offer to move");
+    case 'read_transcript': {
+      const of = typeof result.task === 'string' ? `${result.task}'s transcript` : 'the transcript';
+      return said(failed, 'Read', 'Reading', of, "Didn't read");
+    }
     case 'report':
-      return reportLabel(args, result, failed);
+      return result.rescued === true
+        ? said(
+            failed,
+            'Wrote a fresh handoff for',
+            'Writing a fresh handoff for',
+            typeof result.task === 'string' ? result.task : '',
+            "Didn't write a fresh handoff for",
+          )
+        : reportLabel(args, result, failed);
     case 'ask':
       return said(
         failed,

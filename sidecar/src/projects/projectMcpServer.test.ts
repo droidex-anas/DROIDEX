@@ -16,10 +16,12 @@ test('the Project server exposes and auto-approves only the tools of its role', 
     'interrupt_agent',
     'list_agents',
     'message_agent',
+    'move_task',
     'notify_user',
     'pr_status',
     'read_handoff',
     'remember',
+    'rescue',
     'resolve_task',
     'route',
     'set_wake',
@@ -54,8 +56,10 @@ test('the Project server exposes and auto-approves only the tools of its role', 
   for (const { name, inputSchema } of tools) {
     assert.ok(shouldAutoApproveProjectTool(worker.name, name, 'worker'));
     assert.ok(shouldAutoApproveProjectTool('', `mcp__droidex_project__${name}`, 'worker'));
-    for (const role of ['lead', 'rescue', undefined] as const)
+    for (const role of ['lead', undefined] as const)
       assert.ok(!shouldAutoApproveProjectTool(worker.name, name, role));
+    // The rescue agent has its own report, served only on its own server.
+    assert.equal(shouldAutoApproveProjectTool(worker.name, name, 'rescue'), name === 'report');
     assert.doesNotMatch(
       JSON.stringify(inputSchema),
       /"(?:oneOf|anyOf|allOf|\$ref)":|"items":\[|"type":"null"/,
@@ -74,6 +78,17 @@ test('the Project server exposes and auto-approves only the tools of its role', 
   assert.deepEqual(reply.content, [
     { type: 'text', text: 'start_agent is a lead tool; this session is the worker on T2.' },
   ]);
+  const rescue = createProjectMcpServer({ projectId: id, role: 'rescue', taskId: 'T2' }, service, {
+    current: () => undefined,
+    transcript: () => Promise.resolve([]),
+    finished: () => undefined,
+  });
+  assert.deepEqual(rescue.tools.map((tool) => tool.name).sort(), ['read_transcript', 'report']);
+  for (const { name } of rescue.tools) {
+    assert.ok(shouldAutoApproveProjectTool(rescue.name, name, 'rescue'));
+    assert.ok(!shouldAutoApproveProjectTool(rescue.name, name, 'lead'));
+  }
+  assert.ok(!shouldAutoApproveProjectTool(rescue.name, 'write_note', 'rescue'));
 });
 
 async function connect(t: TestContext, server: ReturnType<typeof createProjectMcpServer>) {
@@ -94,8 +109,8 @@ test('HTTP exposes flat Codex-safe schemas and refuses bad inputs in one plain t
   const { server } = await project(t);
   const client = await connect(t, server);
   const { tools } = await client.listTools();
-  assert.equal(projectToolSet('lead'), 'lead-2');
-  assert.equal(tools.length, 15);
+  assert.equal(projectToolSet('lead'), 'lead-3');
+  assert.equal(tools.length, 17);
   for (const { inputSchema } of tools) {
     assert.doesNotMatch(
       JSON.stringify(inputSchema),

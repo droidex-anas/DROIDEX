@@ -27,6 +27,21 @@ const gate = z
     step: z.union([z.object({ requestId: text }).strict(), gateInput]),
   })
   .strict();
+const failureChoice = z.discriminatedUnion('kind', [
+  z
+    .object({
+      kind: z.literal('move'),
+      harness: z.enum(PROVIDER_KINDS),
+      model: text,
+      profile: z.enum(DROID_PROFILES).optional(),
+    })
+    .strict(),
+  z
+    .object({ kind: z.literal('restart-lead'), harness: z.enum(PROVIDER_KINDS), model: text })
+    .strict(),
+  z.object({ kind: z.literal('wait'), at: time }).strict(),
+  z.object({ kind: z.literal('keep-paused') }).strict(),
+]);
 const assignment = {
   appSessionId: text.optional(),
   modelId: text.optional(),
@@ -40,6 +55,7 @@ const assignment = {
       profile: z.enum(DROID_PROFILES).optional(),
       effort: z.enum(['low', 'medium', 'high']).optional(),
       restart: z.boolean(),
+      moved: z.literal(true).optional(),
     })
     .strict()
     .optional(),
@@ -114,6 +130,21 @@ const recordSchema = z
           resolvedSummary: boundedText(400).optional(),
           resolvedAt: time.optional(),
           pendingQuestion: text.optional(),
+          rescue: z
+            .object({
+              appSessionId: text,
+              workerId,
+              failure: z
+                .object({
+                  harness: z.enum(PROVIDER_KINDS),
+                  summary: text,
+                  resetsAt: time.optional(),
+                })
+                .strict()
+                .optional(),
+            })
+            .strict()
+            .optional(),
         })
         .strict(),
     ),
@@ -152,10 +183,20 @@ const recordSchema = z
         z
           .object({
             ...waitingItem,
-            kind: z.enum(['question', 'failure', 'wake-cap']),
+            kind: z.enum(['question', 'wake-cap']),
             taskId: text.optional(),
             workerId: workerId.optional(),
             options: z.array(z.string()),
+          })
+          .strict(),
+        z
+          .object({
+            ...waitingItem,
+            kind: z.literal('failure'),
+            taskId: text.optional(),
+            workerId: workerId.optional(),
+            options: z.array(z.string()),
+            choices: z.array(failureChoice).optional(),
           })
           .strict(),
       ]),
