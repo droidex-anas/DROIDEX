@@ -1,6 +1,7 @@
 import { RemoteSettings } from './RemoteSettings';
 import { RemoteBrowserSettings } from './RemoteBrowserSettings';
 import { ProfileSettings } from './ProfileSettings';
+import { PersonalisationSettings } from '../features/library/PersonalisationSettings';
 import { useRemoteAccess } from '../features/remote/useRemoteAccess';
 import { shallowEqual, useStoreDispatch, useStoreSelector } from '../hooks/useStore';
 import { ChevronLeft, Search, X } from '@droidex/icons';
@@ -47,6 +48,7 @@ const NAV: { group: string; items: NavItem[] }[] = [
       { label: 'General' },
       { label: 'Setup & updates' },
       { label: 'Profile' },
+      { label: 'Personalisation' },
       { label: 'Remote' },
       { label: 'Appearance' },
       { label: 'Notifications' },
@@ -234,6 +236,9 @@ export default function SettingsPanel() {
     case 'Profile':
       content = <ProfileSection />;
       break;
+    case 'Personalisation':
+      content = <PersonalisationSettings />;
+      break;
     case 'Remote':
       content = remote ? (
         <RemoteBrowserSettings />
@@ -368,7 +373,9 @@ export default function SettingsPanel() {
 
 function ProfileSection() {
   const { state, error } = useRemoteAccess();
-  if (!state) return <p className="text-body text-muted">{error || 'Loading profile…'}</p>;
+  if (!state) {
+    return <p className="text-body text-muted">{error || 'Loading profile…'}</p>;
+  }
   return (
     <ProfileSettings
       publishingReady={Boolean(state.pairingUrl)}

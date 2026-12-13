@@ -525,7 +525,6 @@ export async function measureFeedRenders(
   // Stable handler identities: MessageFeed ref-stabilizes these, so they are
   // constant across commits in production and constant here.
   const stableHandler = () => undefined;
-  const models = Object.freeze({ 'probe-model': { label: 'Probe model' } });
 
   // Store-shaped mutable state, replaced immutably per commit.
   let transcript: TranscriptEvent[] = [];
@@ -586,19 +585,6 @@ export async function measureFeedRenders(
     pendingSnapshots = projectedSnapshots;
   };
 
-  // agentMonitor identity: useMemo over [childSessions, models, snapshots].
-  let monitorDeps: readonly unknown[] = [];
-  let agentMonitor: { sessions: unknown; models: unknown; snapshots: unknown } | undefined;
-  const currentAgentMonitor = () => {
-    if (!options.dock) return undefined;
-    const deps = [childSessions, models, shownSnapshots] as const;
-    if (agentMonitor === undefined || deps.some((dep, index) => dep !== monitorDeps[index])) {
-      monitorDeps = deps;
-      agentMonitor = { sessions: childSessions, models, snapshots: shownSnapshots };
-    }
-    return agentMonitor;
-  };
-
   // The commit's activity callback: closes over the transcript and child
   // sessions values as of this commit, the way the production useCallback
   // closes over its render-scope bindings — a fresh identity per commit that
@@ -628,9 +614,7 @@ export async function measureFeedRenders(
     onOpenDiff: stableHandler,
     onOpenReviewFile: stableHandler,
     onOpenChildSession: stableHandler,
-    onOpenAgent: stableHandler,
     childSessionActivity: activity,
-    agentMonitor: currentAgentMonitor(),
     liveTiming: true,
     specContent: undefined,
     isFinalResponse: false,

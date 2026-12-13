@@ -231,6 +231,27 @@ export interface SessionLifecycleDependencies {
   onScheduledCapacityChanged?: (() => void) | undefined;
   provider: (kind: ProviderKind) => Provider;
   providerDefaultModelId?: (kind: ProviderKind) => string | undefined;
+  // The Library's context for a chat outside any Project: its memory header,
+  // outputs folder and the harness's own memory switch.
+  prepareSessionLaunch?: (input: {
+    appSessionId?: string;
+    provider: ProviderKind;
+    cwd?: string;
+  }) => {
+    bindSession?: (appSessionId: string) => void;
+    systemPromptAppend?: string;
+    extraEnv?: Record<string, string>;
+    disableNativeMemory?: boolean;
+  };
+  restoreSessionLaunch?: (input: {
+    appSessionId: string;
+    provider: ProviderKind;
+    cwd?: string;
+  }) => {
+    systemPromptAppend?: string;
+    extraEnv?: Record<string, string>;
+    disableNativeMemory?: boolean;
+  };
   registry: SessionRegistry<LiveSession>;
   ensureConnected: () => void;
   whenSessionHistoryReady: () => Promise<void>;
@@ -517,14 +538,27 @@ export class SessionLifecycle {
       this.requireOpenAdmission();
       workerPorts = await mcp.retainWorkerPorts?.();
       this.requireOpenAdmission();
-      const extraEnv = workerPorts?.extraEnv;
+      // Its memory header names Library tools that no Project role is given.
+      const launchContext = mcp.projectRole
+        ? undefined
+        : d.prepareSessionLaunch?.({
+            appSessionId: requestedAppSessionId,
+            provider: kind,
+            cwd: appCwd || runtimeCwd,
+          });
+      const extraEnv = workerPorts?.extraEnv ?? launchContext?.extraEnv;
       const providerSession = await provider.create({
         appSessionId: requestedAppSessionId,
         ...(extraEnv ? { extraEnv } : {}),
         ...(command.droidProfile ? { droidProfile: command.droidProfile } : {}),
         cwd: runtimeCwd,
+        ...(command.title.trim() ? { title: command.title.trim() } : {}),
         sessionPurpose: command.sessionPurpose,
         appDesignSystem,
+        ...(launchContext?.systemPromptAppend
+          ? { systemPromptAppend: launchContext.systemPromptAppend }
+          : {}),
+        ...(launchContext?.disableNativeMemory ? { disableNativeMemory: true } : {}),
         interactionMode,
         autonomy,
         ...primary,
@@ -571,6 +605,7 @@ export class SessionLifecycle {
       this.requireOpenAdmission();
 
       const appSessionId = requestedAppSessionId ?? providerSession.providerSessionId;
+      launchContext?.bindSession?.(appSessionId);
       const maxContextTokens =
         kind === 'droid' ? d.maxContextTokensForModel(primary.modelId) : undefined;
       const created = buildCreatedSessionSummary({
@@ -921,12 +956,23 @@ export class SessionLifecycle {
       requireCurrentResume();
       workerPorts = await mcp.retainWorkerPorts?.();
       requireCurrentResume();
-      const extraEnv = workerPorts?.extraEnv;
+      const restoredContext = mcp.projectRole
+        ? undefined
+        : d.restoreSessionLaunch?.({
+            appSessionId,
+            provider: kind,
+            cwd: historical?.cwd && historical.cwd.length > 0 ? historical.cwd : runtimeCwd,
+          });
+      const extraEnv = workerPorts?.extraEnv ?? restoredContext?.extraEnv;
       const providerSession = await provider.resume(providerSessionId, {
         appSessionId,
         ...(extraEnv ? { extraEnv } : {}),
         sessionPurpose: historical?.sessionPurpose,
         appDesignSystem,
+        ...(restoredContext?.systemPromptAppend
+          ? { systemPromptAppend: restoredContext.systemPromptAppend }
+          : {}),
+        ...(restoredContext?.disableNativeMemory ? { disableNativeMemory: true } : {}),
         ...resumeHandle(historical),
         ...(historical?.droidProfile ? { droidProfile: historical.droidProfile } : {}),
         interactions: d.interactionsFor(ref),
@@ -1858,6 +1904,19 @@ export class SessionLifecycle {
     );
     const process = session.process;
     if (process) d.agentProcesses.track(appSessionId, process.pid, () => process.isAlive());
+    this.subscribeProcessRoots(appSessionId, session);
+  }
+
+  rebindProviderProcesses(liveSession: LiveSession, previous: ProviderSession): void {
+    const appSessionId = liveSession.summary.appSessionId;
+    const previousSub = this.processSubscriptions.get(previous);
+    this.processSubscriptions.delete(previous);
+    previousSub?.release();
+    this.subscribeProcessRoots(appSessionId, liveSession.session);
+  }
+
+  private subscribeProcessRoots(appSessionId: string, session: ProviderSession): void {
+    const d = this.dependencies;
     if (!session.onProcessRootsChanged) return;
     let active = true;
     let unsubscribe: () => void = () => undefined;
@@ -1889,6 +1948,8 @@ export class SessionLifecycle {
         d.agentProcesses.track(appSessionId, root.pid, () => root.isAlive(), {
           kind: 'work',
           displayCommand: root.displayCommand,
+          startedAt: root.startedAt,
+          terminate: root.terminate,
         });
       }
     });

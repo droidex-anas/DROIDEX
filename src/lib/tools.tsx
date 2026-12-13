@@ -2,6 +2,7 @@ import { PROVIDER_KINDS, type TranscriptEvent } from '@droidex/protocol';
 import { browserToolOf, describeBrowserCall } from './browserTools';
 import { isChildSessionTool } from './childSessionEvents';
 import { PROVIDER_LABELS } from '../features/providers/providerIdentity';
+import { pathFileName } from './pathDisplay';
 export { childSessionInfo, isChildSessionTool } from './childSessionEvents';
 
 export type ToolCat =
@@ -156,6 +157,91 @@ function loadedTools(args: Record<string, unknown>): ToolCallLabel | null {
   };
 }
 
+const SCRIPT_INPUT_OPENER = /^\/\/\s*@input:\s*\S+\s*<<\s*['"]?([^'"\s]+)['"]?\s*$/;
+
+// Droid's code-mode runner (`Script`) and its background observer (`WaitForScript`).
+// Matched only as unnamespaced first-party tools so an MCP server's own script
+// tool keeps its server mark and name.
+export function isScriptTool(name?: string): boolean {
+  const { server, tool } = splitToolName((name ?? '').trim());
+  return !server && tool.toLowerCase() === 'script';
+}
+
+export function isWaitForScriptTool(name?: string): boolean {
+  const { server, tool } = splitToolName((name ?? '').trim());
+  return !server && tool.toLowerCase() === 'waitforscript';
+}
+
+// One-line label for a Script call: the first step comment (`// Read configs`)
+// outside directive/input headers, or the first code line if none was written.
+function scriptSummary(script: string): string {
+  let heredocTag: string | null = null;
+  let firstCodeLine = '';
+  for (const rawLine of script.split(/\r?\n/)) {
+    if (heredocTag !== null) {
+      if (rawLine === heredocTag) heredocTag = null;
+      continue;
+    }
+    const line = rawLine.trim();
+    if (!line) continue;
+    const inputMatch = SCRIPT_INPUT_OPENER.exec(line);
+    if (inputMatch) {
+      heredocTag = inputMatch[1];
+      continue;
+    }
+    if (/^\/\/\s*@/.test(line)) continue;
+    if (line.startsWith('//')) {
+      const comment = line.slice(2).trim();
+      if (comment) return comment;
+      continue;
+    }
+    if (!firstCodeLine) firstCodeLine = line;
+  }
+  return firstCodeLine;
+}
+
+function describeScriptCall(
+  name: string | undefined,
+  args: Record<string, unknown>,
+): ToolCallLabel | null {
+  if (isScriptTool(name)) {
+    const raw = typeof args.script === 'string' ? args.script : '';
+    const object = scriptSummary(raw);
+    return {
+      verb: 'Ran script',
+      liveVerb: 'Running script',
+      object,
+      objectKind: object ? 'text' : 'none',
+    };
+  }
+  if (isWaitForScriptTool(name)) {
+    const action = typeof args.action === 'string' ? args.action : 'wait';
+    if (action === 'kill') {
+      return {
+        verb: 'Stopped script',
+        liveVerb: 'Stopping script',
+        object: '',
+        objectKind: 'none',
+      };
+    }
+    if (action === 'status') {
+      return {
+        verb: 'Checked script',
+        liveVerb: 'Checking script',
+        object: '',
+        objectKind: 'none',
+      };
+    }
+    return {
+      verb: 'Waited for script',
+      liveVerb: 'Waiting for script',
+      object: '',
+      objectKind: 'none',
+    };
+  }
+  return null;
+}
+
 /** What a finished call came back with, for the labels that name what it acted on. */
 interface ToolCallOutcome {
   output?: string;
@@ -175,6 +261,8 @@ export function describeToolCall(
   if (project) return projectToolLabel(project, a, outcome);
   const loaded = loadedTools(a);
   if (loaded) return loaded;
+  const scriptCall = describeScriptCall(name, a);
+  if (scriptCall) return scriptCall;
   const objectKind = toolObjectKind(detail, a);
   const { server, tool } = splitToolName(name ?? '');
   // Every namespaced tool names its server, categorised or not, so a GitHub
@@ -197,6 +285,8 @@ export function describeToolCall(
       source,
     };
   }
+  const said = describeLookup(name, cat, a);
+  if (said) return { ...said, objectKind: 'text', source };
   const [verb, liveVerb] = CAT_VERBS[cat];
   return { verb, liveVerb, object: detail, objectKind, source };
 }
@@ -556,6 +646,45 @@ function toolResult(output?: string): Record<string, unknown> {
   return parsed && typeof parsed === 'object' ? { ...parsed } : {};
 }
 
+// A page's address without its scheme, "www." or query: "openai.com/security".
+function readableAddress(url: string): string {
+  if (!URL.canParse(url)) return url;
+  const { hostname, pathname } = new URL(url);
+  return `${hostname.replace(/^www\./, '')}${pathname === '/' ? '' : pathname}`;
+}
+
+// Searches and fetches say what they look for, not just where: "Searching the
+// web for daybreak access · openai.com", "Fetching openai.com/security",
+// "Searching onOpenAgent in src".
+function describeLookup(
+  name: string | undefined,
+  cat: ToolCat,
+  args: Record<string, unknown>,
+): Pick<ToolCallLabel, 'verb' | 'liveVerb' | 'object'> | null {
+  const text = (key: string) => (typeof args[key] === 'string' ? args[key] : undefined);
+  if (isWebSearchTool(name)) {
+    const query = text('query');
+    if (!query) return null;
+    const domains = args.allowed_domains ?? args.domains;
+    const site = Array.isArray(domains) && typeof domains[0] === 'string' ? domains[0] : undefined;
+    return {
+      verb: 'Searched the web for',
+      liveVerb: 'Searching the web for',
+      object: site ? `${query} · ${site}` : query,
+    };
+  }
+  const url = text('url');
+  if (cat === 'web' && url)
+    return { verb: 'Fetched', liveVerb: 'Fetching', object: readableAddress(url) };
+  const pattern = text('pattern') ?? text('query');
+  if (cat !== 'search' || !pattern) return null;
+  const where = text('path');
+  // A search inside one file keeps that file as its clickable target.
+  if (where && /\.[a-z\d]+$/i.test(pathFileName(where))) return null;
+  const [verb, liveVerb] = CAT_VERBS.search;
+  return { verb, liveVerb, object: where ? `${pattern} in ${where}` : pattern };
+}
+
 export type TodoStatus = 'completed' | 'in_progress' | 'pending';
 export interface TodoItem {
   text: string;
@@ -745,12 +874,12 @@ export function isWebSearchTool(name?: string): boolean {
   return hasSearch && tokens.some((t) => WEB_WORDS.has(t));
 }
 
-// The image card renders exactly the call the Codex adapter emits. Matching a
-// family of names would capture a caption or description tool too and hide the
-// text it answered with; an MCP image tool can opt in explicitly when one needs
-// the card.
+// The image card renders exactly the image generation calls providers emit.
+// Matching a family of names would capture a caption or description tool too
+// and hide the text it answered with; an MCP image tool can opt in explicitly
+// when one needs the card.
 export function isImageGenerationTool(name?: string): boolean {
-  return name === 'image_generation';
+  return name === 'image_generation' || name === 'GenerateImage';
 }
 
 const FETCH_WORDS = ['fetch', 'scrape', 'crawl', 'browse'];

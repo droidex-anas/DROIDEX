@@ -477,6 +477,7 @@ export class FakeFactoryRuntime implements FactoryRuntime {
   readonly processIds = new Map<string, number>();
   private readonly loadGates: DeferredStream[] = [];
   private readonly loadWaiters: { sessionId: string; resolve(): void }[] = [];
+  private readonly exitListeners = new Map<FactorySession, ((error: Error) => void)[]>();
   private apiKey = '';
 
   constructor(private readonly calls: RecordedCall[]) {}
@@ -497,6 +498,10 @@ export class FakeFactoryRuntime implements FactoryRuntime {
 
   steer(session: FactorySession, text: string): Promise<boolean> {
     this.calls.push({ target: 'runtime', method: 'steer', args: [session.sessionId, text] });
+    return Promise.resolve(false);
+  }
+
+  withdrawSteer(): Promise<boolean> {
     return Promise.resolve(false);
   }
 
@@ -534,15 +539,16 @@ export class FakeFactoryRuntime implements FactoryRuntime {
     return this.processIdOf(session) !== undefined;
   }
 
-  private readonly exitListeners = new Map<string, (error: Error) => void>();
-
   onProcessExit(session: FactorySession, listener: (error: Error) => void): void {
-    this.exitListeners.set(session.sessionId, listener);
+    const list = this.exitListeners.get(session) ?? [];
+    list.push(listener);
+    this.exitListeners.set(session, list);
   }
 
-  /** Ends a scripted session's process as if it died on its own. */
-  exitProcess(sessionId: string, error: Error): void {
-    this.exitListeners.get(sessionId)?.(error);
+  emitProcessExit(session: FactorySession, error = new Error('process exited')): void {
+    const list = this.exitListeners.get(session) ?? [];
+    this.exitListeners.delete(session);
+    for (const listener of list) listener(error);
   }
 
   createSession(options: CreateRuntimeSessionOptions): Promise<FakeFactorySession> {
@@ -684,6 +690,7 @@ export function fakeProviderSession(
     onProcessExit: () => undefined,
     factoryApiKey: () => undefined,
     steer: () => Promise.resolve(false),
+    withdrawSteer: () => Promise.resolve(false),
     streamTurn: (droid, prompt, options) => droid.stream(prompt, options),
     observeNotification: () => undefined,
     interruptTurn: (droid) => droid.interrupt(),

@@ -49,6 +49,7 @@ export class DevinSession implements ProviderSession {
   private readonly terminals: DevinTerminals;
   private sessionId?: string;
   private pendingSeed?: string;
+  private pendingGuidance?: string;
   private mapper?: DevinEvents;
   private subagents?: DevinSubagents;
   private readonly backgroundListeners = new Set<(event: NormalizedEvent) => void>();
@@ -90,6 +91,9 @@ export class DevinSession implements ProviderSession {
       },
     });
     this.interactionMode = input.interactionMode ?? 'auto';
+    const trimmedGuidance = input.systemPromptAppend?.trim();
+    this.pendingGuidance =
+      trimmedGuidance && trimmedGuidance.length > 0 ? trimmedGuidance : undefined;
     this.terminals = new DevinTerminals(
       input.cwd ?? homedir(),
       (sessionId) =>
@@ -99,31 +103,36 @@ export class DevinSession implements ProviderSession {
       },
       input.extraEnv,
     );
-    this.client = new DevinClient(executable, input.cwd ?? homedir(), {
-      terminals: this.terminals,
-      update: (notification) => {
-        this.update(notification);
+    this.client = new DevinClient(
+      executable,
+      input.cwd ?? homedir(),
+      {
+        terminals: this.terminals,
+        update: (notification) => {
+          this.update(notification);
+        },
+        permission: (request) => {
+          const childId = devinChildId(request.toolCall);
+          let signal: AbortSignal | undefined;
+          if (childId) signal = this.subagents?.permissionSignal(childId);
+          else if (this.queue) signal = this.permissionAbort.signal;
+          if (this.isClosed || !signal || request.sessionId !== this.sessionId)
+            return Promise.resolve({ outcome: { outcome: 'cancelled' } });
+          const { toolCallId } = request.toolCall;
+          const storedToolCall = childId
+            ? this.subagents?.toolCall(childId, toolCallId)
+            : this.mapper?.toolCall(toolCallId);
+          return devinPermission(
+            input.appSessionId ?? this.providerSessionId,
+            request,
+            input.interactions,
+            signal,
+            { storedToolCall, ownedServerNames: input.ownedMcpServerNames },
+          );
+        },
       },
-      permission: (request) => {
-        const childId = devinChildId(request.toolCall);
-        let signal: AbortSignal | undefined;
-        if (childId) signal = this.subagents?.permissionSignal(childId);
-        else if (this.queue) signal = this.permissionAbort.signal;
-        if (this.isClosed || !signal || request.sessionId !== this.sessionId)
-          return Promise.resolve({ outcome: { outcome: 'cancelled' } });
-        const { toolCallId } = request.toolCall;
-        const storedToolCall = childId
-          ? this.subagents?.toolCall(childId, toolCallId)
-          : this.mapper?.toolCall(toolCallId);
-        return devinPermission(
-          input.appSessionId ?? this.providerSessionId,
-          request,
-          input.interactions,
-          signal,
-          { storedToolCall, ownedServerNames: input.ownedMcpServerNames },
-        );
-      },
-    });
+      input.extraEnv,
+    );
     this.closed = this.client.closed.then(async (error) => {
       this.permissionAbort.abort();
       this.subagents?.close();
@@ -255,8 +264,11 @@ export class DevinSession implements ProviderSession {
           queue.close();
           return;
         }
+        const effectivePrompt = this.pendingGuidance
+          ? `${this.pendingGuidance}\n\n${prompt}`
+          : prompt;
         const content = devinPromptContent(
-          prompt,
+          effectivePrompt,
           mentions,
           this.pendingSeed === undefined
             ? undefined
@@ -270,6 +282,7 @@ export class DevinSession implements ProviderSession {
             text: guidance,
             annotations: { audience: ['assistant'] },
           });
+        this.pendingGuidance = undefined;
         if (this.pendingSeed !== undefined) {
           consumeDevinForkSeed(this.providerSessionId);
           this.pendingSeed = undefined;

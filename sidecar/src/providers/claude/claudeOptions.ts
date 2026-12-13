@@ -30,7 +30,12 @@ export function sessionOptions(
   getAutonomy: () => Autonomy,
 ): Options {
   const effort = claudeEffort(input.reasoningEffort);
-  const guidance = sessionGuidance(input.sessionPurpose, input.appDesignSystem, input.projectRole);
+  const guidance = sessionGuidance(
+    input.sessionPurpose,
+    input.appDesignSystem,
+    input.projectRole,
+    input.systemPromptAppend,
+  );
   return {
     abortController,
     cwd: input.cwd,

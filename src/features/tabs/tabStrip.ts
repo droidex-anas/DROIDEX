@@ -43,11 +43,15 @@ export type TabPage =
   | { kind: 'tiles'; grid: TileGrid }
   | { kind: 'pull-requests' }
   | { kind: 'automations' }
-  | { kind: 'project'; projectId: string };
+  | { kind: 'project'; projectId: string }
+  | { kind: 'library' };
 
 // What a tab puts in front: its page, or its focused tile's when it is split.
 export type FocusedPage = Exclude<TabPage, { kind: 'tiles' }>;
-export type ViewPage = Extract<TabPage, { kind: 'pull-requests' | 'automations' | 'project' }>;
+export type ViewPage = Extract<
+  TabPage,
+  { kind: 'pull-requests' | 'automations' | 'project' | 'library' }
+>;
 
 export interface Tab {
   id: string;
@@ -112,6 +116,7 @@ function liveFocusedPage(state: LivePageSource): FocusedPage {
   switch (state.mainView) {
     case 'pull-requests':
     case 'automations':
+    case 'library':
       return { kind: state.mainView };
     case 'project':
       if (state.activeProjectId) return { kind: 'project', projectId: state.activeProjectId };

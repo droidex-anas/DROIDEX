@@ -113,6 +113,7 @@ function createDesktopApi({ invoke, on }) {
     relaunchApp: () => invoke('app-relaunch'),
     setAppIcon: (mode) => invoke('app-set-icon', { mode }),
     openExternal: (url) => invoke('open-external', { url }),
+    linkPreview: (url) => invoke('link-preview', { url }),
 
     terminalCreate: (options) => invoke('terminal-create', options),
     terminalResize: (id, cols, rows) => invoke('terminal-resize', { id, cols, rows }),

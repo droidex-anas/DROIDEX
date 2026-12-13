@@ -116,6 +116,7 @@ export function deferred<T = void>() {
 
 export function createSessionManagerTestContext(
   options: {
+    library?: NonNullable<ConstructorParameters<typeof SessionManager>[1]>['library'];
     defaults?: Protocol.FactoryDefaultSettings;
     getFactoryDefaults?: () => Promise<Protocol.FactoryDefaultSettings>;
     startSessionFileWatcher?: SessionManagerDependencies['startSessionFileWatcher'];
@@ -221,6 +222,7 @@ export function createSessionManagerTestContext(
   try {
     manager = new SessionManager(recordEvent, {
       dependencies,
+      library: options.library,
       initialModels: options.initialModels ?? INITIAL_MODELS,
       providerProbes: NO_PROVIDER_PROBES,
       loadProjects: options.loadProjects,

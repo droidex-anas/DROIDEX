@@ -1,11 +1,27 @@
-import { defineConfig } from 'vite';
+import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import { visualizer } from 'rollup-plugin-visualizer';
 import { fileURLToPath } from 'node:url';
 
+// Backport read-excel-file #124 until the lockfile reaches 9.3.9. Without
+// shared strings, inline-only workbooks otherwise return a non-Promise.
+function inlineWorkbookStrings(): Plugin {
+  return {
+    name: 'read-excel-file-inline-strings',
+    transform(code, id) {
+      if (id.split('?')[0].endsWith('/read-excel-file/modules/xlsx/parseSpreadsheetContents.js')) {
+        return code.replace('fallback: []', 'fallback: Promise.resolve([])');
+      }
+    },
+  };
+}
+
 export default defineConfig(async () => ({
+  optimizeDeps: { exclude: ['read-excel-file'] },
+  worker: { plugins: () => [inlineWorkbookStrings()] },
   plugins: [
     react(),
+    inlineWorkbookStrings(),
     process.env.ANALYZE_BUNDLE === 'true' &&
       visualizer({
         filename: 'reports/bundle-stats.html',

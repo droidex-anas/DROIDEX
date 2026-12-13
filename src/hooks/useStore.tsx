@@ -377,6 +377,12 @@ export interface AppState {
   // above (mainView, activeAppSessionId, draftChat); see features/tabs/tabStrip.
   tabStrip: TabStrip;
   automationEditorRequest: AutomationEditorRequest | null;
+  libraryRequest: {
+    tab?: 'artifacts' | 'memory';
+    openImport?: boolean;
+    artifactId?: string;
+    reset?: boolean;
+  } | null;
   prWorkspaceCwd: string | null;
   prWorkspaceNumber: number | null;
   prBacklogIds: string[];
@@ -650,6 +656,14 @@ export type Action =
   | { type: 'OPEN_PROJECT'; projectId: string }
   | { type: 'PROJECT_FEED_SHOWN'; appSessionId: string; shown: boolean }
   | { type: 'AUTOMATION_EDITOR_REQUEST_HANDLED'; requestId: number }
+  | {
+      type: 'OPEN_LIBRARY';
+      tab?: 'artifacts' | 'memory';
+      openImport?: boolean;
+      artifactId?: string;
+    }
+  | { type: 'CLOSE_LIBRARY' }
+  | { type: 'LIBRARY_REQUEST_HANDLED' }
   | PrInboxAction
   | PrReviewAction
   | TabAction
@@ -784,6 +798,7 @@ export const initialState: AppState = {
   projectFeeds: [],
   tabStrip: restoredTabStrip,
   automationEditorRequest: null,
+  libraryRequest: null,
   prWorkspaceCwd: persistedUiState.prWorkspaceCwd ?? null,
   prWorkspaceNumber: persistedUiState.prWorkspaceNumber ?? null,
   prBacklogIds: persistedUiState.prBacklogIds ?? [],
@@ -1525,6 +1540,28 @@ function reduceAction(state: AppState, action: Action): AppState {
       return state.mainView !== 'automations' && !state.automationEditorRequest
         ? state
         : { ...state, mainView: 'session', automationEditorRequest: null };
+    case 'OPEN_LIBRARY':
+      return {
+        ...state,
+        mainView: 'library',
+        automationEditorRequest: null,
+        libraryRequest:
+          action.tab !== undefined ||
+          action.openImport !== undefined ||
+          action.artifactId !== undefined
+            ? { tab: action.tab, openImport: action.openImport, artifactId: action.artifactId }
+            : state.mainView === 'library'
+              ? { reset: true }
+              : state.libraryRequest,
+        rightPanelOpen: false,
+        tabStrip: showView(state, { kind: 'library' }),
+      };
+    case 'CLOSE_LIBRARY':
+      return state.mainView === 'library'
+        ? { ...state, mainView: 'session', libraryRequest: null }
+        : state;
+    case 'LIBRARY_REQUEST_HANDLED':
+      return state.libraryRequest ? { ...state, libraryRequest: null } : state;
 
     case 'AUTOMATION_EDITOR_REQUEST_HANDLED':
       return state.automationEditorRequest?.requestId === action.requestId

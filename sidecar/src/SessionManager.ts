@@ -25,6 +25,7 @@ import { OUTSIDE_CHATS_SERVER, OUTSIDE_SECRETS_SERVER } from '@droidex/protocol'
 import type {
   AutomationBridgeCommand,
   CanvasCommand,
+  LibraryCommand,
   ProjectCommand,
   Autonomy,
   BridgeRuntimeSnapshot,
@@ -93,6 +94,13 @@ import {
   type ProjectSessionTools,
 } from './projects/projectSessionTools.js';
 import type { ProjectService } from './projects/ProjectService.js';
+import type { LibraryService } from './library/LibraryService.js';
+import {
+  captureFile,
+  profileFiles,
+  SessionFiles,
+  sessionOrigin,
+} from './library/libraryCapture.js';
 import { SessionHistoryQueries } from './SessionHistoryQueries.js';
 import {
   startSessionFileWatcher,
@@ -269,6 +277,8 @@ export interface SessionManagerOptions {
   onUserPrompt?: (appSessionId: string) => void;
   onSessionAvailable?: (appSessionId: string) => void;
   onScheduledCapacityChanged?: () => void;
+  library?: LibraryService;
+  projectForSession?: ProjectService['projectForSession'];
   dependencies?: SessionManagerDependencies;
   initialModels?: ModelInfo[];
   // Injectable because a real probe starts the provider's CLI, which keeps
@@ -549,6 +559,9 @@ export class SessionManager {
   // delivery and retirement cannot outlive them.
   private readonly autonomyMutationTails = new Map<string, Promise<boolean>>();
   private readonly onSessionAvailable: SessionManagerOptions['onSessionAvailable'];
+  private readonly library?: LibraryService;
+  private readonly projectForSession: SessionManagerOptions['projectForSession'];
+  private readonly turnFiles = new WeakMap<LiveSession, SessionFiles>();
   private readonly canvasTurns: CanvasTurns;
   private readonly projectExports = new ProjectExports();
   private readonly canvasWorkspace: () => Promise<CanvasWorkspace>;
@@ -724,6 +737,8 @@ export class SessionManager {
       options.onSessionAvailable?.(id);
       this.sidebarSessions.reports.available(id);
     };
+    this.library = options.library;
+    this.projectForSession = options.projectForSession;
     this.canvasTurns = options.canvasTurns ?? new CanvasTurns(new CanvasScopes(), () => null);
     this.canvasWorkspace =
       options.canvasWorkspace ??
@@ -882,6 +897,16 @@ export class SessionManager {
       history: this.history,
       getChildSessions: (appSessionId) => this.childSessions.list(appSessionId),
       emit: (event) => {
+        if (
+          this.library &&
+          event.type === 'event.appended' &&
+          (event.event.kind === 'tool_call' ||
+            event.event.kind === 'tool_result' ||
+            event.event.kind === 'text')
+        ) {
+          const live = this.registry.getLive(event.event.appSessionId);
+          if (live) this.turnFiles.get(live)?.observe(event.event);
+        }
         this.emit(event);
       },
       emitError: (error) => {
@@ -924,6 +949,9 @@ export class SessionManager {
       },
       observeProviderClosure: (liveSession) => {
         this.lifecycle.observeProviderClosure(liveSession);
+      },
+      rebindProviderProcesses: (liveSession, previous) => {
+        this.lifecycle.rebindProviderProcesses(liveSession, previous);
       },
       isShutdownStarted: () => this.shutdownPromise !== undefined,
       getFactoryDefaults: () => this.getFactoryDefaults(),
@@ -1120,6 +1148,10 @@ export class SessionManager {
       beforeFirstTurn: options.beforeFirstTurn,
       provider: (kind) => this.providerFor(kind),
       providerDefaultModelId: (kind) => this.providerProbes.status(kind)?.defaultModelId,
+      prepareSessionLaunch: ({ appSessionId, provider, cwd }) =>
+        this.prepareSessionLaunch(appSessionId, provider, cwd),
+      restoreSessionLaunch: ({ appSessionId, provider, cwd }) =>
+        this.restoreSessionLaunch(appSessionId, provider, cwd),
       registry: this.registry,
       ensureConnected: () => {
         if (!this.ready) this.connect();
@@ -1764,7 +1796,7 @@ export class SessionManager {
         ]);
         return;
       case 'session.processes.stop':
-        await this.agentProcesses.stop(cmd.appSessionId, cmd.pid);
+        await this.agentProcesses.stop(cmd.appSessionId, cmd.pid, cmd.managedId);
         // Stopping the last process a session was holding can make it retirable.
         this.runtimeRetirement.arm();
         return;
@@ -1827,6 +1859,7 @@ export class SessionManager {
         // These command families are dispatched upstream of the session manager.
         cmd satisfies
           | CanvasCommand
+          | LibraryCommand
           | ProjectCommand
           | AutomationBridgeCommand
           | Extract<ClientCommand, { type: 'child.watchHistory' }>;
@@ -2329,12 +2362,35 @@ export class SessionManager {
     }
     // In-app MCP server modules pull in the provider SDKs and the canvas kit
     // chain; they load with the first session that needs them, not at boot.
-    const [{ createAutomationMcpServer }, { createSessionsMcpServer }, { createBrowserMcpServer }] =
-      await Promise.all([
-        import('./automations/automationMcpServer.js'),
-        import('./sessionsMcpServer.js'),
-        import('./browser/browserMcpServer.js'),
-      ]);
+    const [
+      { createAutomationMcpServer },
+      { createSessionsMcpServer },
+      { createBrowserMcpServer },
+      { createLibraryMcpServer },
+    ] = await Promise.all([
+      import('./automations/automationMcpServer.js'),
+      import('./sessionsMcpServer.js'),
+      import('./browser/browserMcpServer.js'),
+      import('./library/libraryMcpServer.js'),
+    ]);
+    const libraryServer = this.library
+      ? createLibraryMcpServer(
+          this.library,
+          () => ref.id,
+          (appSessionId) => {
+            const summary = this.sessionSummary(appSessionId);
+            return summary
+              ? {
+                  cwd: this.projectFolder(appSessionId) ?? undefined,
+                  title: summary.title,
+                  provider: summary.provider,
+                  modelId: summary.modelId,
+                }
+              : undefined;
+          },
+          ref.clientRef,
+        )
+      : undefined;
     const attended = shouldAttachAutomationMcp(
       ref.clientRef,
       await isUnattendedAutomationSession(ref.id),
@@ -2360,12 +2416,17 @@ export class SessionManager {
             ]
           : []),
         ...(attended ? [createAutomationMcpServer(() => ref.id)] : []),
+        ...(libraryServer ? [libraryServer] : []),
         canvas,
       ];
       requireUniqueMcpNames(inAppServers.map((server) => server.name));
       return { servers: [], configs: [], inAppServers };
     }
-    const servers = [this.browserMcpResource(createBrowserMcpServer, () => ref.id), canvas];
+    const servers = [
+      this.browserMcpResource(createBrowserMcpServer, () => ref.id),
+      canvas,
+      ...(libraryServer ? [libraryServer] : []),
+    ];
     if (attended) servers.push(this.automationMcpResource(createAutomationMcpServer, () => ref.id));
     if (managesChats) servers.push(this.sessionsMcpResource(createSessionsMcpServer, () => ref.id));
     return this.startListeners(servers, this.configuredMcpServers(cwd));
@@ -2540,6 +2601,8 @@ export class SessionManager {
     liveSession: LiveSession,
     request: PrimaryTurnRequest,
   ): Promise<void> {
+    const turnStarted = Date.now();
+    if (this.library) this.turnFiles.set(liveSession, new SessionFiles());
     await runPrimaryTurn(
       {
         eventFlow: this.eventFlow,
@@ -2560,6 +2623,84 @@ export class SessionManager {
     );
     if (!liveSession.summary.droidProfile)
       this.accountUsage.afterTurn(liveSession.summary.provider);
+    if (this.library && this.isCurrentPrimarySession(liveSession)) {
+      try {
+        const { summary } = liveSession;
+        const project = this.projectForSession?.(summary.appSessionId);
+        const files = this.turnFiles.get(liveSession);
+        files?.capture(this.library, summary, project);
+        this.library.captureOutputsDir(sessionOrigin(summary, project), files);
+        const projects = new Map<string, string>();
+        if (project) projects.set(project.id, project.title);
+        for (const [file, origin] of profileFiles(
+          this.library,
+          turnStarted - 60_000,
+          projects,
+          summary,
+        ))
+          captureFile(this.library, file, origin);
+      } catch (error) {
+        console.warn('Library could not capture all turn files:', errMsg(error));
+      } finally {
+        this.turnFiles.delete(liveSession);
+      }
+    }
+  }
+
+  private prepareSessionLaunch(
+    appSessionId: string | undefined,
+    provider: ProviderKind,
+    cwd: string | undefined,
+  ) {
+    if (!this.library) return {};
+    const contextId = appSessionId ?? randomUUID();
+    const trimmedCwd = cwd?.trim();
+    const ctx = this.library.prepareSessionContext({
+      appSessionId: contextId,
+      provider,
+      workspaceKey: trimmedCwd && trimmedCwd.length > 0 ? trimmedCwd : undefined,
+    });
+    // "No slot, no header": Devin/ACP has no native system prompt slot and must never receive memory headers in user messages.
+    const systemPromptAppend = provider === 'devin' ? '' : ctx.memoryHeader;
+    const extraEnv: Record<string, string> = { DROIDEX_OUTPUTS: ctx.outputsDir };
+    if (provider === 'claude' && this.library.isLibraryOnlyHarness('claude')) {
+      extraEnv.CLAUDE_CODE_DISABLE_AUTO_MEMORY = '1';
+    }
+    const disableNativeMemory = provider === 'codex' && this.library.isLibraryOnlyHarness('codex');
+    return {
+      bindSession: (id: string) => this.library?.bindSessionContext(contextId, id),
+      ...(systemPromptAppend ? { systemPromptAppend } : {}),
+      extraEnv,
+      ...(disableNativeMemory ? { disableNativeMemory: true } : {}),
+    };
+  }
+
+  private restoreSessionLaunch(
+    appSessionId: string,
+    provider: ProviderKind,
+    cwd: string | undefined,
+  ) {
+    if (!this.library) return {};
+    const trimmedCwd = cwd?.trim();
+    const ctx =
+      this.library.getSessionContext(appSessionId) ??
+      this.library.prepareSessionContext({
+        appSessionId,
+        provider,
+        workspaceKey: trimmedCwd && trimmedCwd.length > 0 ? trimmedCwd : undefined,
+      });
+    // "No slot, no header": Devin/ACP has no native system prompt slot and must never receive memory headers in user messages.
+    const systemPromptAppend = provider === 'devin' ? '' : ctx.memoryHeader;
+    const extraEnv: Record<string, string> = { DROIDEX_OUTPUTS: ctx.outputsDir };
+    if (provider === 'claude' && this.library.isLibraryOnlyHarness('claude')) {
+      extraEnv.CLAUDE_CODE_DISABLE_AUTO_MEMORY = '1';
+    }
+    const disableNativeMemory = provider === 'codex' && this.library.isLibraryOnlyHarness('codex');
+    return {
+      ...(systemPromptAppend ? { systemPromptAppend } : {}),
+      extraEnv,
+      ...(disableNativeMemory ? { disableNativeMemory: true } : {}),
+    };
   }
 
   private isCurrentPrimarySession(liveSession: LiveSession): boolean {
@@ -2977,10 +3118,17 @@ export class SessionManager {
     // Droid keeps the title in its own session file and has to be told; every
     // other provider's title is DROIDEX's alone, so only the daemon call is
     // skipped and the chat is still renamed.
-    if (this.sessionProvider(requestedAppSessionId) === DEFAULT_PROVIDER)
+    const provider = this.sessionProvider(requestedAppSessionId);
+    if (provider === DEFAULT_PROVIDER) {
       await this.withSession(requestedAppSessionId, (session) =>
         session.renameSession({ title: safeTitle }),
       );
+    } else {
+      const live = this.registry.getLive(requestedAppSessionId);
+      if (live?.session.rename) {
+        await live.session.rename(safeTitle).catch(() => undefined);
+      }
+    }
     const appSessionId =
       this.registry.getLive(requestedAppSessionId)?.summary.appSessionId ??
       this.registry.resolveSummary(requestedAppSessionId)?.appSessionId;
@@ -3158,6 +3306,7 @@ export class SessionManager {
     await run(() => this.sessionFiles.close());
     await closingSessions;
     await run(() => this.childSessions.shutdown());
+    await run(() => this.runtime.shutdown?.());
     // After closeAll: every session's close is what kills its processes.
     await run(() => {
       this.agentProcesses.dispose();

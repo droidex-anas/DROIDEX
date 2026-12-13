@@ -7,7 +7,7 @@ import { correlateResults } from './transcript/rows';
 import { UserBubble } from './transcript/UserBubble';
 import { buildFeed, isResultFor, sameFeedEvents, type FeedItem } from './chatFeed';
 import { buildGroupedFeed, groupTurns, promptAnchorsFromItems } from './chatFeedTurns';
-import TurnChangesPanel from './TurnChangesPanel';
+import TurnChangesRow from './TurnChangesRow';
 import { feedRowId } from '../hooks/conversationViewportAnchor';
 import {
   browserPageOf,
@@ -832,9 +832,10 @@ test('#27 a completed turn that edited files gets a top-level changes summary', 
     changes.files.map((file) => file.added),
     [3, 4],
   );
-  // The panel totals the captured counts where it renders them.
-  const html = renderToStaticMarkup(createElement(TurnChangesPanel, { item: changes }));
-  assert.ok(html.includes('+7'), 'header totals the latest captured additions');
+  // The row totals the captured counts where it renders them.
+  const html = renderToStaticMarkup(createElement(TurnChangesRow, { item: changes }));
+  assert.match(html, /2 files changed/);
+  assert.ok(html.includes('+7'), 'the row totals the latest captured additions');
   // The summary is top-level, never nested inside the Worked group.
   assert.ok(!workedChildren(grouped).some((c) => c.type === 'turnChanges'));
 });

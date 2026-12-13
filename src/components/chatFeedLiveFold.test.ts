@@ -5,6 +5,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { MessageFeed } from './MessageFeed';
 import { buildFeed, sameFeedEvents, type FeedItem } from './chatFeed';
 import { buildGroupedFeed, liveExecutionTurnStart, liveTurnStart } from './chatFeedTurns';
+import { summarizeTools } from './transcript/rows';
 import type { TranscriptEvent } from '@droidex/protocol';
 
 let seq = 0;
@@ -53,13 +54,20 @@ test('compact folds a running turn into one counting fold above its latest note'
   assert.equal(sameFeedEvents(fold, settledFold), false);
 });
 
-test('compact stops counting the part of a running turn the user steered past', () => {
+test('a steer stays inside the running turn: one fold keeps counting from its start', () => {
   const steer = ev({ kind: 'text', author: 'user', text: 'also check tests', steered: true });
   const events = [userMsg('fix it'), grep(), asst('found it'), steer, grep(), asst('ok')];
+  const live = compactFeed(events, true);
   assert.deepEqual(
-    folds(compactFeed(events, true)).map((it) => it.runningSince !== undefined),
-    [false, true],
+    folds(live).map((it) => it.runningSince !== undefined),
+    [true],
   );
+  // The steer and the note after it stay in the conversation, below the fold.
+  assert.deepEqual(
+    live.flatMap((it) => (it.type === 'message' ? [it.event.text] : [])),
+    ['fix it', 'also check tests', 'ok'],
+  );
+  assert.equal(folds(compactFeed(events, false)).length, 1);
 });
 
 test('compact shows a running turn as one Working fold and no second cue', () => {
@@ -108,7 +116,7 @@ test('compact lets the running fold speak for a subagent poll', () => {
         pending: true,
         density,
         onOpenChildSession: () => {},
-        agentMonitor: { sessions: [], models: [] },
+        groupChildSessions: true,
       }),
     );
   assert.match(render('balanced'), /Checking subagents/);
@@ -185,4 +193,58 @@ test('a running fold names the step it ends on until a note follows it', () => {
     toolArgs: { query: 'x' },
   });
   assert.equal(step([userMsg('go'), comment]), 'Using a tool');
+  const scriptCall = ev({
+    kind: 'tool_call',
+    toolName: 'Script',
+    toolArgs: { script: '// Read configs\nawait tools.Read({ file_path: "/a" });' },
+  });
+  assert.equal(step([userMsg('go'), scriptCall]), 'Running a script');
+  const waitCall = ev({
+    kind: 'tool_call',
+    toolName: 'WaitForScript',
+    toolArgs: { toolCallId: 'c1', action: 'wait' },
+  });
+  assert.equal(step([userMsg('go'), waitCall]), 'Waiting for a script');
+  const statusCall = ev({
+    kind: 'tool_call',
+    toolName: 'WaitForScript',
+    toolArgs: { toolCallId: 'c1', action: 'status' },
+  });
+  assert.equal(step([userMsg('go'), statusCall]), 'Checking a script');
+  const killCall = ev({
+    kind: 'tool_call',
+    toolName: 'WaitForScript',
+    toolArgs: { toolCallId: 'c1', action: 'kill' },
+  });
+  assert.equal(step([userMsg('go'), killCall]), 'Stopping a script');
+});
+
+test('Script tool lines render raw JavaScript instead of escaped JSON and summarize cleanly', () => {
+  const scriptCall = ev({
+    kind: 'tool_call',
+    toolUseId: 's1',
+    toolName: 'Script',
+    toolArgs: { script: '// Check package versions\nconst x = "ok";' },
+  });
+  const scriptResult = ev({
+    kind: 'tool_result',
+    toolUseId: 's1',
+    text: 'done',
+  });
+  const events = [userMsg('check configs'), scriptCall, scriptResult];
+  const detailed = renderToStaticMarkup(
+    createElement(MessageFeed, {
+      events,
+      items: buildFeed(events),
+      pending: false,
+      density: 'detailed',
+    }),
+  );
+  assert.match(detailed, /Ran script/);
+  assert.match(detailed, /Check package versions/);
+  assert.match(detailed, /const x = &quot;ok&quot;;/);
+  assert.doesNotMatch(detailed, /\{&quot;script&quot;/);
+  assert.equal(summarizeTools([scriptCall], false), 'Ran 1 script');
+  assert.equal(summarizeTools([scriptCall], true), 'Running 1 script');
+  assert.equal(summarizeTools([read(), scriptCall], false), 'Explored tmp/live.ts, 1 script');
 });

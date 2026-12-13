@@ -62,12 +62,20 @@ export class OpenCodeSession implements ProviderSession {
     executable: string,
     private readonly input: SessionInput,
   ) {
-    // Design guidance reaches OpenCode through the Canvas server's MCP instructions.
+    // Design guidance reaches OpenCode through the Canvas server's MCP instructions,
+    // and a Project role's guide tops every wake message instead.
     this.projectGuidance = sessionGuidance(undefined, undefined, input.projectRole);
-    this.pendingGuidance =
-      input.sessionPurpose === 'design' || this.projectGuidance
-        ? undefined
-        : sessionGuidance(input.sessionPurpose, input.appDesignSystem);
+    const libraryAppend = input.systemPromptAppend?.trim();
+    this.pendingGuidance = this.projectGuidance
+      ? undefined
+      : input.sessionPurpose === 'design'
+        ? libraryAppend
+        : sessionGuidance(
+            input.sessionPurpose,
+            input.appDesignSystem,
+            undefined,
+            input.systemPromptAppend,
+          );
     this.currentAutonomy = input.autonomy ?? 'low';
     this.interactionMode = input.interactionMode ?? 'auto';
     this.client = new OpenCodeClient(

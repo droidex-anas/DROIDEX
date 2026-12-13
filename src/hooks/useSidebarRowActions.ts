@@ -51,12 +51,27 @@ export interface RowMenuAnchor {
   anchorPoint?: AnchorPoint;
 }
 
+// The stored displayTitle is the UI source of truth; the native harness rename
+// is a best-effort sync so other clients see the new title too. A blank title
+// means "revert to the generated title" and stays local-only.
+export function useRenameChat(): (appSessionId: string, title: string) => void {
+  const dispatch = useStoreDispatch();
+  return useCallback(
+    (appSessionId, title) => {
+      dispatch({ type: 'RENAME_CHAT', appSessionId, title });
+      const trimmed = title.trim();
+      if (trimmed) renameSession(appSessionId, trimmed);
+    },
+    [dispatch],
+  );
+}
+
 // Owns chat action targeting, inline rename settlement, and stale-target cleanup.
 export function useSidebarRowActions(
   sessions: Record<string, SessionSummary>,
   chatMetadata: ChatMetadataMap,
 ) {
-  const dispatch = useStoreDispatch();
+  const renameChat = useRenameChat();
   // Target of the chat row action menu (opened by right-click or the hover
   // "..." button) and the row currently being renamed inline.
   const [rowMenu, setRowMenu] = useState<({ appSessionId: string } & RowMenuAnchor) | null>(null);
@@ -92,17 +107,12 @@ export function useSidebarRowActions(
     }
   }, [rowMenu, renamingId, sessions, chatMetadata]);
 
-  // The stored displayTitle is the UI source of truth; the native harness
-  // rename is a best-effort sync so other clients see the new title too. A
-  // blank title means "revert to the generated title" and stays local-only.
   const handleRenameCommit = useCallback(
     (appSessionId: string, title: string) => {
       setRenamingId(null);
-      dispatch({ type: 'RENAME_CHAT', appSessionId, title });
-      const trimmed = title.trim();
-      if (trimmed) renameSession(appSessionId, trimmed);
+      renameChat(appSessionId, title);
     },
-    [dispatch],
+    [renameChat],
   );
 
   const handleRenameCancel = useCallback(() => {

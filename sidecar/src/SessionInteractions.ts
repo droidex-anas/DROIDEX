@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { isUnattendedAutomationSession } from './automations/automationSessionLookup.js';
 import { shouldAutoApproveAutomationTool } from './automations/permissionPolicy.js';
 import { shouldAutoApproveCanvasTool } from './canvas/canvasMcpNames.js';
+import { shouldAutoApproveLibraryTool } from './library/libraryMcpPolicy.js';
 import { shouldAutoApproveSessionsTool } from './sessionsMcpPolicy.js';
 import { shouldAutoApproveProjectTool } from './projects/projectMcpPolicy.js';
 import { projectToolRole } from './projects/projectSessionTools.js';
@@ -239,7 +240,9 @@ export class SessionInteractions {
             shouldAutoApproveAutomationTool(tool.serverName, tool.toolName, autonomy, unattended) ||
             shouldAutoApproveSessionsTool(tool.serverName, tool.toolName, autonomy, unattended) ||
             shouldAutoApproveCanvasTool(tool.serverName, tool.toolName) ||
-            shouldAutoApproveProjectTool(tool.serverName, tool.toolName, projectRole),
+            (projectRole
+              ? shouldAutoApproveProjectTool(tool.serverName, tool.toolName, projectRole)
+              : shouldAutoApproveLibraryTool(tool.serverName, tool.toolName)),
         )
       );
     };

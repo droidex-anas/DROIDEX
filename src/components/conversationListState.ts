@@ -186,6 +186,7 @@ function estimateMessageHeight(author: string | undefined, text: string): number
 
 const FIXED_ITEM_HEIGHT: Partial<Record<FeedItem['type'], number>> = {
   worked: 36,
+  turnChanges: 28,
   thinking: 36,
   status: 36,
   error: 36,
@@ -206,9 +207,6 @@ export function estimateConversationItemHeight(item: FeedItem): number {
       return Math.min(220, 12 + item.events.length * 30);
     case 'diffs':
       return Math.min(240, 16 + item.changes.length * 36);
-    case 'turnChanges':
-      // TurnChangesPanel opens expanded by default: 38px header + 30px per file row.
-      return Math.min(1_200, 38 + item.files.length * 30);
     case 'child_sessions':
       return Math.min(220, 48 + item.events.length * 34);
     case 'turn_skeleton':

@@ -207,17 +207,20 @@ function CodeCardControls({
           {collapsed ? 'Show all' : 'Collapse'}
         </Button>
       )}
-      <Tooltip label={wrapped ? 'Disable soft wrap' : 'Soft wrap long lines'}>
-        <Button
-          variant="ghost"
-          size="sm"
-          icon={WrapText}
-          onClick={onToggleWrap}
-          aria-label="Soft wrap long lines"
-          aria-pressed={wrapped}
-        />
-      </Tooltip>
-      <CodeCopyButton text={code} />
+      {/* Wrap and copy wait for the pointer or the keyboard to reach the block. */}
+      <span className="flex items-center gap-0.5 opacity-0 transition-opacity duration-quick focus-within:opacity-100 group-hover/code:opacity-100">
+        <Tooltip label={wrapped ? 'Disable soft wrap' : 'Soft wrap long lines'}>
+          <Button
+            variant="ghost"
+            size="sm"
+            icon={WrapText}
+            onClick={onToggleWrap}
+            aria-label="Soft wrap long lines"
+            aria-pressed={wrapped}
+          />
+        </Tooltip>
+        <CodeCopyButton text={code} />
+      </span>
     </>
   );
 }
@@ -244,7 +247,9 @@ export function CodeCard({
   const collapsedMaxHeight = `calc(var(--code-font-size) * ${String(CODE_LINE_HEIGHT * COLLAPSED_LINES)} + 0.25rem)`;
 
   return (
-    <div className={`overflow-hidden rounded-lg bg-elevated/50 ${specMode ? 'my-4' : 'my-2.5'}`}>
+    <div
+      className={`group/code overflow-hidden rounded-md bg-elevated/50 ${specMode ? 'my-4' : 'my-2.5'}`}
+    >
       <CardHeader label={languageLabel(className)}>
         <CodeCardControls
           collapsible={collapsible}

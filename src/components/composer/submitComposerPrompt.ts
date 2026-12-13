@@ -46,6 +46,10 @@ import {
   setDesignMarks,
   withDesignShots,
 } from '../browser/designMarks';
+import {
+  formatLibraryArtifactsForPrompt,
+  type StagedLibraryArtifact,
+} from '../../features/library/stagedLibraryArtifacts';
 import { catalogRowKey, mentionsForRows } from './composerCatalog';
 import {
   submitDraftPrompt,
@@ -100,6 +104,10 @@ interface ComposerPromptSubmission {
       clearReady: (cutoff: number) => void;
     };
     canvasImages: Pick<ReturnType<typeof useCanvasImageReferences>, 'assetIdsFor' | 'remove'>;
+    libraryArtifacts?: {
+      items: readonly StagedLibraryArtifact[];
+      clear: () => void;
+    };
     closeViewers: () => void;
   };
   references: Pick<
@@ -200,12 +208,14 @@ export async function submitComposerPrompt({
   const imageAssetIds = await canvasImages.assetIdsFor(sentImageSequences);
   if (updateInterruptedSubmit()) return;
   const ownedAttachmentPaths = pathsInSequence([...readyFiles, ...readyImages]);
+  const stagedArtifacts = attachments.libraryArtifacts?.items ?? [];
   const allFiles = pathsInSequence([...attachments.stagedFiles(), ...readyFiles, ...readyImages]);
   const hasPayload =
     text ||
     visualizeSelected ||
     activeSkills.length > 0 ||
     allFiles.length > 0 ||
+    stagedArtifacts.length > 0 ||
     sideChatReplies.length > 0;
   if (!hasPayload) return;
   draft.resetHistory();
@@ -218,6 +228,7 @@ export async function submitComposerPrompt({
         imageAttachments.clearReady(intakeCutoff);
         fileAttachments.clearReady(intakeCutoff);
         canvasImages.remove(sentImageSequences);
+        attachments.libraryArtifacts?.clear();
         // Image chips always clear on submit, so a viewer open over one of them
         // would be showing an attachment the composer no longer holds.
         attachments.closeViewers();
@@ -266,7 +277,10 @@ export async function submitComposerPrompt({
     !isHarnessCommandPrompt(promptText, harnessCommands)
       ? parseSlashSkillInvocation(promptText, invocableSkills)
       : undefined;
-  const displayText = slashSkill?.prompt ?? promptText;
+  const displayText = formatLibraryArtifactsForPrompt(
+    stagedArtifacts,
+    slashSkill?.prompt ?? promptText,
+  );
   const responseFormat = responseFormatForPrompt(displayText, hasAppContext, harnessCommands);
   const skillNames = slashSkill ? [slashSkill.skillName] : activeSkills.map((skill) => skill.name);
   // What the harness takes as structured items travels beside the prompt, so

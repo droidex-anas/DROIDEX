@@ -9,7 +9,9 @@ import { UserBubble } from './transcript/UserBubble';
 import { MessageFeed } from './MessageFeed';
 import { DiffCard } from './DiffView';
 import { buildFeed, sameFeedEvents, type FeedItem } from './chatFeed';
+import { liveStep } from './chatFeedLiveStep';
 import { groupTurns } from './chatFeedTurns';
+import { GeneratedImageCard } from './media/GeneratedImageCard';
 import { EarlierHistoryControl } from './ChatView';
 import {
   createDiffDisclosure,
@@ -19,7 +21,7 @@ import {
   revealNextDiffCards,
 } from '../lib/diff';
 import { parseTruncatedTail } from '../lib/tools';
-import type { ChildSessionSummary, TranscriptEvent } from '@droidex/protocol';
+import type { TranscriptEvent } from '@droidex/protocol';
 
 let seq = 0;
 function ev(extra: Partial<TranscriptEvent>): TranscriptEvent {
@@ -500,7 +502,7 @@ test('settled compaction history does not show a live shimmer', () => {
   assert.equal(html.includes('shimmer-text'), false);
 });
 
-test('feedItemPropsEqual re-renders agent rows, and folds holding them, only when agent data changes', () => {
+test('feedItemPropsEqual re-renders agent lines, and folds holding them, only when agent data changes', () => {
   const props = (
     item: FeedItem,
     overrides: Partial<FeedItemViewProps> = {},
@@ -519,23 +521,10 @@ test('feedItemPropsEqual re-renders agent rows, and folds holding them, only whe
   const wave: FeedItem = { type: 'child_sessions', key: 'wave', events: [spawn] };
   const worked: FeedItem = { type: 'worked', key: 'worked', durationMs: 10, items: [wave] };
   const prose: FeedItem = { type: 'message', key: 'prompt', event: userMsg('prompt') };
-  const dock = { sessions: [] as ChildSessionSummary[], models: [] };
-  const nextDock = { sessions: [] as ChildSessionSummary[], models: [] };
   const running = () => ({ status: 'running' as const });
   const completed = () => ({ status: 'completed' as const });
 
   for (const item of [wave, worked]) {
-    assert.equal(
-      feedItemPropsEqual(props(item, { agentMonitor: dock }), props(item, { agentMonitor: dock })),
-      true,
-    );
-    assert.equal(
-      feedItemPropsEqual(
-        props(item, { agentMonitor: dock }),
-        props(item, { agentMonitor: nextDock }),
-      ),
-      false,
-    );
     assert.equal(
       feedItemPropsEqual(
         props(item, { childSessionActivity: running }),
@@ -549,13 +538,6 @@ test('feedItemPropsEqual re-renders agent rows, and folds holding them, only whe
     false,
   );
   // Prose ignores agent data entirely.
-  assert.equal(
-    feedItemPropsEqual(
-      props(prose, { agentMonitor: dock }),
-      props(prose, { agentMonitor: nextDock }),
-    ),
-    true,
-  );
   assert.equal(
     feedItemPropsEqual(
       props(prose, { childSessionActivity: running }),
@@ -585,4 +567,70 @@ test('live commands show an activity cue at every density until their result lan
     assert.match(render([call], true), density === 'compact' ? /shimmer-text/ : /Running/, density);
     assert.equal(render([call, result], false).includes('Running'), false, density);
   }
+});
+
+test('Droid GenerateImage stays top-level outside Worked and renders its generating grid and saved image card', () => {
+  const saved = '/Users/me/.factory/generated-images/hi.png';
+  const preview = '/tmp/provider-sessions/images/tool-1234.jpg';
+  const load = ev({
+    kind: 'tool_call',
+    toolName: 'ToolSearch',
+    toolUseId: 'load-1',
+    toolArgs: { query: 'select:GenerateImage' },
+  });
+  const loadResult = ev({
+    kind: 'tool_result',
+    toolUseId: 'load-1',
+    text: 'Loaded 1 tool(s): GenerateImage',
+  });
+  const genCall = ev({
+    kind: 'tool_call',
+    toolName: 'GenerateImage',
+    toolUseId: 'gen-1',
+    toolArgs: { prompt: 'HI in yellow on blue' },
+  });
+  const genResult = ev({
+    kind: 'tool_result',
+    toolUseId: 'gen-1',
+    text: `Generated image for: "HI in yellow on blue"\nSaved to: ${saved}`,
+    images: [preview],
+  });
+
+  const liveGrouped = groupTurns(
+    buildFeed([userMsg('generate HI'), load, loadResult, genCall]),
+    true,
+  );
+  const liveImage = liveGrouped.find((item) => item.type === 'generated_image');
+  assert.ok(liveImage && liveImage.type === 'generated_image');
+  assert.equal(liveImage.result, undefined);
+  assert.equal(liveStep(liveImage), 'Making an image');
+  const generatingHtml = renderToStaticMarkup(
+    createElement(GeneratedImageCard, {
+      event: liveImage.event,
+      result: liveImage.result,
+      running: true,
+    }),
+  );
+  assert.match(generatingHtml, /image-grid-dots/);
+  assert.match(generatingHtml, /role="status"/);
+
+  const settled = groupTurns(
+    buildFeed([userMsg('generate HI'), load, loadResult, genCall, genResult, asst('Here you go.')]),
+    false,
+  );
+  assert.deepEqual(
+    settled.map((item) => item.type),
+    ['message', 'worked', 'generated_image', 'message'],
+  );
+  const settledImage = settled[2];
+  assert.ok(settledImage && settledImage.type === 'generated_image');
+  const renderedHtml = renderToStaticMarkup(
+    createElement(GeneratedImageCard, {
+      event: settledImage.event,
+      result: settledImage.result,
+      running: false,
+    }),
+  );
+  assert.match(renderedHtml, /<img /);
+  assert.ok(renderedHtml.includes(encodeURIComponent(saved)));
 });

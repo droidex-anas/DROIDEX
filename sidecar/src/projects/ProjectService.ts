@@ -206,12 +206,18 @@ export class ProjectService {
   }
 
   hasSession(appSessionId: string): boolean {
-    return this.records.some(
-      (record) =>
-        record.lead.appSessionId === appSessionId ||
-        record.tasks.some((task) => task.rescue?.appSessionId === appSessionId) ||
-        workersOf(record.tasks).some((task) => task.appSessionId === appSessionId),
+    return this.projectForSession(appSessionId) !== undefined;
+  }
+
+  /** The Project whose lead, worker or rescue this session is; the Library files its work under it. */
+  projectForSession(appSessionId: string): { id: string; title: string } | undefined {
+    const record = this.records.find(
+      (candidate) =>
+        candidate.lead.appSessionId === appSessionId ||
+        candidate.tasks.some((task) => task.rescue?.appSessionId === appSessionId) ||
+        workersOf(candidate.tasks).some((task) => task.appSessionId === appSessionId),
     );
+    return record && { id: record.id, title: record.name };
   }
 
   read(projectId: string): ProjectView {

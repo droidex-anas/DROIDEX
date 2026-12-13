@@ -7,6 +7,16 @@ export function sessionGuidance(
   sessionPurpose: SessionPurpose | undefined,
   appDesignSystem: DesignSystemRef | undefined,
   projectRole?: ProjectRole['role'],
+  extraAppend?: string,
+): string | undefined {
+  const parts = [baseGuidance(sessionPurpose, appDesignSystem, projectRole), extraAppend?.trim()];
+  return parts.filter(Boolean).join('\n\n') || undefined;
+}
+
+function baseGuidance(
+  sessionPurpose: SessionPurpose | undefined,
+  appDesignSystem: DesignSystemRef | undefined,
+  projectRole: ProjectRole['role'] | undefined,
 ): string | undefined {
   if (projectRole === 'lead') return PROJECT_LEAD_GUIDE;
   if (projectRole === 'worker') return PROJECT_WORKER_GUIDE;
