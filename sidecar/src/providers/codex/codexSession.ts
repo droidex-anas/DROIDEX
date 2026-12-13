@@ -144,9 +144,6 @@ export class CodexSession implements ProviderSession {
     SteerOutcome | undefined
   >();
   private steerTail: Promise<void> = Promise.resolve();
-  // A thread's MCP servers start before its first turn, so a notice about one
-  // has no transcript to land in yet and waits for the turn that follows.
-  private readonly heldNotices: NormalizedEvent[] = [];
   private catalog?: CodexCatalog;
   readonly usage: CodexRateLimits;
 
@@ -387,9 +384,6 @@ export class CodexSession implements ProviderSession {
       // A fast turn can settle on its notifications before its start answers;
       // re-adopting its id here would resurrect it as a stale turn.
       if (startedTurnId && this.turn === turn) this.adoptTurn(startedTurnId);
-      // Only a turn that started can carry them; one that Codex refused would
-      // have dropped them with it.
-      if (this.heldNotices.length > 0) turn.push(this.heldNotices.splice(0));
       yield* turn.drain();
     } finally {
       turn.discard();
@@ -787,14 +781,6 @@ export class CodexSession implements ProviderSession {
     }
   }
 
-  // Something the chat should keep that no turn asked for: it joins the turn
-  // that is running, or waits for the next one.
-  private notice(events: NormalizedEvent[]): void {
-    if (events.length === 0) return;
-    if (this.turn && this.turnId) this.turn.push(events);
-    else this.heldNotices.push(...events);
-  }
-
   private registerHandlers(): void {
     this.client.onRequest('item/tool/call', (params) => this.tools.call(params));
     this.client.onNotification('thread/started', (params) => {
@@ -826,7 +812,7 @@ export class CodexSession implements ProviderSession {
     });
     this.onThreadNotification('mcpServer/startupStatus/updated', (params) => {
       const update = mcpServerStatus(params);
-      if (update) this.notice(this.mapper.mcpStatusEvents(update));
+      if (update) this.deliver(this.mapper.mcpStatusEvents(update));
     });
     this.onThreadNotification('turn/started', (params) => {
       const turn = turnOf(params, this.usage);

@@ -2544,6 +2544,12 @@ export class SessionManager {
         { title: n.sessionTitle.slice(0, MAX_SESSION_TITLE_LENGTH) },
         { touchActivity: false },
       );
+    if (n.failedMcpServers)
+      this.registry.updateSummary(
+        appSessionId,
+        { failedMcpServers: n.failedMcpServers.length > 0 ? n.failedMcpServers : undefined },
+        { touchActivity: false },
+      );
     if (n.childSession) {
       const { toolUseId, ...childSession } = n.childSession;
       this.childSessions.admitChildObservation({
