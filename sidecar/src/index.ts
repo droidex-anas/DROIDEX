@@ -91,6 +91,8 @@ function loadProjectRuntime(): Promise<{ projects: ProjectService; runtime: Proj
       (projectId, message) => {
         console.error(`Project ${projectId}: ${message}`);
       },
+      undefined,
+      library,
     );
     try {
       await runtime.start();

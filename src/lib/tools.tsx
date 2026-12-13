@@ -295,9 +295,9 @@ export function describeToolCall(
 // droidex-sessions server (`droidex-sessions___`, `mcp__droidex-sessions__`,
 // OpenCode's `droidex-sessions-<id>_`).
 const CHAT_TOOL = /droidex-sessions.*?(session_(?:start|list|read|send|stop)|check_limits)$/;
-// A Project lead's tools, under any prefix the harness gives droidex-project.
+// Project tools, under any prefix the harness gives droidex-project.
 const PROJECT_TOOL =
-  /droidex-project.*?_(start_agent|route|check_limits|message_agent|answer_agent|interrupt_agent|list_agents|read_handoff|resolve_task|update_plan|remember|pr_status|set_wake|ask_user|notify_user|rescue|move_task|report|ask|read_team|write_note|read_transcript)$/;
+  /droidex-project.*?_(library_search|library_add|start_agent|route|check_limits|message_agent|answer_agent|interrupt_agent|list_agents|read_handoff|resolve_task|update_plan|remember|pr_status|set_wake|ask_user|notify_user|rescue|move_task|report|ask|read_team|write_note|read_transcript)$/;
 const STARTED_TITLE_CHARS = 24;
 
 function chatTool(name?: string): string | undefined {
@@ -346,6 +346,22 @@ function projectToolLabel(
   const task = typeof args.task === 'string' ? args.task : '';
   const result = toolResult(output);
   switch (tool) {
+    case 'library_search':
+      return said(
+        failed,
+        'Searched the Library for',
+        'Searching the Library for',
+        `"${cutTitle(args.query)}"`,
+        "Didn't search the Library for",
+      );
+    case 'library_add':
+      return said(
+        failed,
+        'Saved',
+        'Saving',
+        `"${typeof args.title === 'string' ? args.title.trim() : ''}" to the Library`,
+        "Didn't save",
+      );
     case 'start_agent':
       return result.state === 'queued'
         ? said(

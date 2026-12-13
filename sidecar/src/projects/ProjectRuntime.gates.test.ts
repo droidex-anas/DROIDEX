@@ -613,7 +613,7 @@ test('a stale Codex worker pauses at startup and start_agent reuses its checkout
   ]);
   const result = JSON.parse(await call('start_agent', { ...start, worker: 'W1' }));
   assert.equal(result.app_session_id, 'worker-codex');
-  assert.equal(h.manager.sessionSummary('worker-codex')?.projectTools, 'worker-3');
+  assert.equal(h.manager.sessionSummary('worker-codex')?.projectTools, 'worker-4');
   assert.equal(h.manager.sessionSummary('worker-codex')?.provider, 'codex');
   assert.equal(result.worktree, workspace.worktree);
   assert.equal(result.branch, workspace.branch);

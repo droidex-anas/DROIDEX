@@ -9,6 +9,7 @@ import {
   goal,
   plan,
   project,
+  projectLibrary,
   start,
   tasks,
   testLimits,
@@ -21,6 +22,49 @@ import { WAKE_CAP } from './ProjectService.js';
 import { ProjectFolder } from './projectFolder.js';
 import { ProjectStore } from './projectStore.js';
 import type { routeTask } from './routing.js';
+
+test('library_search returns only active Project artifacts and applicable non-personal memory without counting reads', async (t) => {
+  const { call, id, root, port } = await project(t);
+  const library = projectLibrary(t, root, port);
+  const doc = { title: 'Launch', projectId: id, content: 'x'.repeat(350), kind: 'doc' } as const;
+  const saved = library.saveArtifact({ ...doc, provider: 'codex', threadTitle: 'T1: Draft' });
+  library.saveArtifact({ ...doc, projectId: 'another' });
+  library.updateArtifact({ id: library.saveArtifact(doc).id, archived: true });
+  const fact = {
+    scope: 'team',
+    projectId: id,
+    text: 'Launch on Friday',
+    kind: 'fact',
+    sourceKind: 'agent',
+  } as const;
+  const { entry } = library.memory.remember(fact);
+  library.memory.remember({ ...fact, projectId: 'another' });
+  library.memory.remember({ ...fact, text: 'Private launch', personal: true });
+  library.memory.remember({
+    ...fact,
+    scope: 'workspace',
+    workspaceKey: join(root, 'elsewhere'),
+    text: 'Other launch',
+  });
+  const artifacts = [
+    {
+      id: saved.id,
+      title: doc.title,
+      kind: doc.kind,
+      created_at: saved.createdAt,
+      source: 'Codex · T1: Draft',
+      snippet: 'x'.repeat(300),
+    },
+  ];
+  const memory = [{ id: entry.id, scope: fact.scope, kind: fact.kind, text: fact.text }];
+  const search = async (args = {}) =>
+    JSON.parse(await call('library_search', { query: ' Launch ', ...args }));
+  assert.deepEqual(await search(), { artifacts, memory });
+  assert.deepEqual(await search({ scope: 'memory' }), { artifacts: [], memory });
+  assert.deepEqual(await search({ scope: 'artifacts' }), { artifacts, memory: [] });
+  assert.deepEqual(await search({ kind: 'image' }), { artifacts: [], memory });
+  assert.equal(library.memory.find(entry.id)?.readCount, 0);
+});
 
 const pr = 'https://example.org/repo/pull/42';
 const pull = {

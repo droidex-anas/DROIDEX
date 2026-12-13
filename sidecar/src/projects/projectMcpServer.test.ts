@@ -14,6 +14,7 @@ test('the Project server exposes and auto-approves only the tools of its role', 
     'ask_user',
     'check_limits',
     'interrupt_agent',
+    'library_search',
     'list_agents',
     'message_agent',
     'move_task',
@@ -48,6 +49,7 @@ test('the Project server exposes and auto-approves only the tools of its role', 
   const { tools } = await client.listTools();
   assert.deepEqual(tools.map(({ name }) => name).sort(), [
     'ask',
+    'library_add',
     'read_team',
     'report',
     'request_gate',
@@ -109,13 +111,22 @@ test('HTTP exposes flat Codex-safe schemas and refuses bad inputs in one plain t
   const { server } = await project(t);
   const client = await connect(t, server);
   const { tools } = await client.listTools();
-  assert.equal(projectToolSet('lead'), 'lead-3');
-  assert.equal(tools.length, 17);
+  assert.equal(projectToolSet('lead'), 'lead-4');
+  assert.equal(tools.length, 18);
   for (const { inputSchema } of tools) {
     assert.doesNotMatch(
       JSON.stringify(inputSchema),
       /"(?:oneOf|anyOf|allOf|\$ref)":|"items":\[|"type":"null"/,
     );
+  }
+  for (const args of [
+    { query: 'Launch', personal: true },
+    { query: 'Launch', limit: 9 },
+    { query: '  ' },
+  ]) {
+    const refusal = await client.callTool({ name: 'library_search', arguments: args });
+    assert.equal(refusal.isError, true);
+    assert.match(JSON.stringify(refusal.content), /personal: omit this field|limit:|query:/);
   }
   const reply = await client.callTool({
     name: 'message_agent',

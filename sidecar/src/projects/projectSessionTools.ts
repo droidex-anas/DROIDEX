@@ -6,8 +6,8 @@ import type { ProjectRecord } from './types.js';
 
 const ROLES = ['lead', 'worker', 'rescue'] as const;
 const TOOL_SETS: Record<ProjectRole['role'], ProjectToolSet> = {
-  lead: 'lead-3',
-  worker: 'worker-3',
+  lead: 'lead-4',
+  worker: 'worker-4',
   rescue: 'rescue-1',
 };
 
