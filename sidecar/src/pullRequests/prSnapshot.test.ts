@@ -22,7 +22,7 @@ test('combines status contexts and runs, omitting outdated, resolved and author-
   };
   const view = {
     number: 1,
-    url,
+    url: url + '/?tab=checks#top',
     state: 'OPEN',
     headRefOid: 'a',
     mergeable: 'UNKNOWN',
@@ -47,6 +47,20 @@ test('combines status contexts and runs, omitting outdated, resolved and author-
       },
       { status: 'IN_PROGRESS', conclusion: null },
       { context: 'ci', state: 'ERROR', targetUrl: 'https://ci.example' },
+      {
+        workflowName: 'ci',
+        name: 'ci',
+        status: 'COMPLETED',
+        conclusion: 'SUCCESS',
+        startedAt: '2',
+      },
+      {
+        workflowName: 'test',
+        name: 'lint',
+        status: 'IN_PROGRESS',
+        conclusion: null,
+        startedAt: '1',
+      },
     ],
   };
   const pr = await readPrSnapshot(async (args) => {
@@ -60,7 +74,8 @@ test('combines status contexts and runs, omitting outdated, resolved and author-
         };
     return JSON.stringify({ data: { repository: { pullRequest: page } } });
   }, '/repo');
-  assert.deepEqual(pr.counts, { passed: 2, pending: 1, failed: 1, failing: ['ci'] });
+  assert.equal(pr.url, url);
+  assert.deepEqual(pr.counts, { passed: 3, pending: 1, failed: 1, failing: ['ci'] });
   assert.deepEqual(pr.failures, [
     { name: 'ci', conclusion: 'ERROR', detailsUrl: 'https://ci.example' },
   ]);

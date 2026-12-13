@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { assertValidBridgeCommand } from '../bridgeCommandValidation.js';
-import { shouldAutoApproveSessionsTool } from '../sessionsMcpPolicy.js';
+import { sessionsToolDisplay, shouldAutoApproveSessionsTool } from '../sessionsMcpPolicy.js';
 import { deferred } from '../testing/deferred.js';
 import { PrAutoFixService } from './PrAutoFixService.js';
 import { PrAutoFixStore } from './prAutoFixStore.js';
@@ -54,6 +54,7 @@ async function fixture(t: TestContext) {
   const prompts: string[] = [];
   const state = {
     busy: false,
+    unknown: false,
     offline: false,
     settled: Promise.resolve(),
     beforeRead: Promise.resolve(),
@@ -75,6 +76,7 @@ async function fixture(t: TestContext) {
           prompts.push(prompt);
           state.delivered.resolve();
           await state.beforeReceipt;
+          if (state.unknown) return { status: 'unknown', error: 'Delivery uncertain' };
           return { status: 'accepted', settled: state.settled };
         },
       },
@@ -170,9 +172,15 @@ test('pending delivery resumes on availability, shows fixing until settlement an
   p.state.busy = false;
   p.service.available(id);
   assert.equal((await p.service.check(id))?.status, 'fixing');
+  p.pullRequest.comments.nodes.push(comment('during'));
+  await p.service.check(id);
+  assert.equal(p.prompts.length, 1);
+  p.pullRequest.comments.nodes = [];
   turn.resolve();
   await turn.promise;
   assert.equal(p.service.status(id)?.status, 'watching');
+  await p.service.check(id);
+  assert.match(p.prompts[1], /issue-during/);
   const waiting = deferred();
   p.state.beforeRead = waiting.promise;
   p.view.headRefOid = 'b';
@@ -183,7 +191,7 @@ test('pending delivery resumes on availability, shows fixing until settlement an
   await poll;
   assert.equal(p.state.apiCalls, calls);
   assert.equal(p.service.status(id), null);
-  assert.equal(p.prompts.length, 1);
+  assert.equal(p.prompts.length, 2);
 });
 test('a late acceptance counts once after disable, re-enable and a cap change', async (t) => {
   const p = await fixture(t);
@@ -193,13 +201,16 @@ test('a late acceptance counts once after disable, re-enable and a cap change', 
   const first = p.service.set(enable);
   await p.state.delivered.promise;
   await p.service.set({ ...enable, enabled: false });
-  const next = p.service.set({ ...enable, maxWakes: 2 });
+  const next = p.service.set({ ...enable, maxWakes: 2, prUrl: p.view.url + '/' });
   const check = p.service.check(id);
   receipt.resolve();
   await Promise.all([first, next, check]);
   await p.restart();
   assert.equal(p.prompts.length, 1);
   assert.equal(p.service.status(id)?.wakesUsed, 1);
+  await p.service.set({ ...enable, prUrl: p.view.url + '/?tab=checks#top' });
+  assert.equal(p.prompts.length, 1);
+  assert.equal(p.service.status(id)?.maxWakes, 2);
   p.view.statusCheckRollup = [{ ...failure, detailsUrl: failure.detailsUrl + '2' }];
   assert.equal((await p.service.check(id))?.status, 'paused');
   assert.equal(p.prompts.length, 2);
@@ -208,6 +219,22 @@ test('a late acceptance counts once after disable, re-enable and a cap change', 
   p.view.number = 2;
   assert.equal((await p.service.set(enable))?.wakesUsed, 1);
   assert.match(p.prompts[2], /pull\/2/);
+});
+
+test('a late unknown receipt pauses the replacement watch across restart', async (t) => {
+  const p = await fixture(t);
+  const receipt = deferred();
+  p.state.beforeReceipt = receipt.promise;
+  p.state.unknown = true;
+  p.view.statusCheckRollup = [failure];
+  const first = p.service.set(enable);
+  await p.state.delivered.promise;
+  const next = p.service.set({ ...enable, maxWakes: 2, prUrl: p.view.url + '/' });
+  receipt.resolve();
+  await Promise.all([first, next]);
+  await p.restart();
+  assert.equal(p.service.status(id)?.pausedReason, 'Delivery uncertain');
+  assert.equal(p.prompts.length, 1);
 });
 
 test('five distinct conflicting heads pause until explicit resume', async (t) => {
@@ -280,7 +307,24 @@ test('ordinary and outside MCP watch commands respect target scope and wake limi
       id,
     ),
   );
-  assert.ok(shouldAutoApproveSessionsTool('droidex-sessions', status.name, 'off'));
+  for (const input of [undefined, null, [], { sessionId: 'other' }])
+    assert.ok(
+      !shouldAutoApproveSessionsTool('droidex-sessions', status.name, 'off', false, input, id),
+    );
+  assert.ok(shouldAutoApproveSessionsTool('droidex-sessions', status.name, 'off', false, {}, id));
+  assert.deepEqual(
+    sessionsToolDisplay('droidex-sessions', set.name, {
+      enabled: true,
+      pr: 12,
+      max_wakes: 3,
+      reset_cap: true,
+    }),
+    { title: 'Enable Auto-fix PR', detail: 'PR: #12\nMax wakes: 3\nReset cap: yes' },
+  );
+  assert.equal(
+    sessionsToolDisplay('droidex-sessions', set.name, { enabled: false })?.title,
+    'Disable Auto-fix PR',
+  );
   for (const tool of [set, status]) {
     const approve = (level?: string, unattended = false) =>
       shouldAutoApproveSessionsTool(

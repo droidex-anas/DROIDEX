@@ -19,6 +19,7 @@ export default function AutoFixPopover({
   const checking =
     !!pending &&
     watch?.enabled &&
+    watch.status !== 'paused' &&
     pending.lastCheckedAt === watch.lastCheckedAt &&
     pending.lastError === watch.lastError;
   return (

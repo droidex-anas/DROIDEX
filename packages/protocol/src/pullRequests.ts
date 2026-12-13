@@ -32,7 +32,11 @@ export type PrAutoFixEvent =
   | { type: 'pr_autofix.snapshot'; prAutoFixWatches: PrAutoFixWatch[] }
   | { type: 'pr_autofix.updated'; appSessionId: string; watch: PrAutoFixWatch | null };
 
-export const githubPrUrl = /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/([1-9]\d*)\/?$/i;
+export const githubPrUrl =
+  /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/([1-9]\d*)\/?(?:[?#]\S*)?$/i;
+export function canonicalPrUrl(url: string) {
+  return url.replace(/[?#].*$/, '').replace(/\/$/, '');
+}
 function count(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
 }

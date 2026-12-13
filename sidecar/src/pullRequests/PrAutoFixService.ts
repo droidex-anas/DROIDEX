@@ -1,4 +1,9 @@
-import type { PrAutoFixEvent, PrAutoFixSet, PrAutoFixWatch } from '@droidex/protocol';
+import {
+  canonicalPrUrl,
+  type PrAutoFixEvent,
+  type PrAutoFixSet,
+  type PrAutoFixWatch,
+} from '@droidex/protocol';
 import type { AutomationDeliveryReceipt } from '../automations/types.js';
 import type { PrAutoFixStore, StoredWatch } from './prAutoFixStore.js';
 import {
@@ -102,6 +107,8 @@ export class PrAutoFixService {
     private run: GhRunner = ghRunner(),
   ) {
     for (const record of store.load()) {
+      if (record.watch.prUrl) record.watch.prUrl = canonicalPrUrl(record.watch.prUrl);
+      if (record.previousPrUrl) record.previousPrUrl = canonicalPrUrl(record.previousPrUrl);
       if (record.watch.status === 'fixing') record.watch.status = 'watching';
       this.records.set(record.watch.appSessionId, record);
     }
@@ -189,7 +196,8 @@ export class PrAutoFixService {
     }
   }
   async set(input: PrAutoFixSet) {
-    const { appSessionId: id, enabled, prUrl, prNumber, resetCap } = input;
+    const { appSessionId: id, enabled, prNumber, resetCap } = input;
+    const prUrl = input.prUrl && canonicalPrUrl(input.prUrl);
     while (this.stopping.has(id)) await this.stopping.get(id);
     if (this.closed) throw new Error('Auto-fix PR is shutting down.');
     const old = this.records.get(id);
@@ -297,6 +305,8 @@ export class PrAutoFixService {
       if (record.previousPrUrl && record.previousPrUrl !== pr.url) {
         Object.assign(record, newRecord(w), { pendingConflictSha: undefined });
         w.wakesUsed = 0;
+        w.status = 'watching';
+        w.pausedReason = undefined;
       }
       delete record.previousPrUrl;
       w.lastError = undefined;
@@ -311,8 +321,8 @@ export class PrAutoFixService {
         w.status = 'stopped';
         w.enabled = false;
         w.pausedReason = undefined;
-      } else if (w.status !== 'paused' && w.status !== 'fixing') {
-        w.status = 'watching';
+      } else if (w.status !== 'paused') {
+        if (w.status !== 'fixing') w.status = 'watching';
         // The first successful poll baselines conversation only, never active inline feedback.
         if (!record.baseline) {
           record.seenCommentIds = [
@@ -350,6 +360,10 @@ export class PrAutoFixService {
     }
     const w = record.watch;
     const id = w.appSessionId;
+    if (w.status === 'fixing') {
+      this.deferred.set(id, batch.feedback);
+      return;
+    }
     await attachFailureLogs(this.run, w.repoCwd, pr.url, batch.failures, signal);
     const current = () =>
       this.current(record, signal) &&
@@ -366,7 +380,7 @@ export class PrAutoFixService {
         error: 'Could not deliver the Auto-fix PR prompt. Retrying later.',
       };
     }
-    if (receipt.status === 'accepted') {
+    if (receipt.status === 'accepted' || receipt.status === 'unknown') {
       while (this.stopping.has(id)) await this.stopping.get(id)?.catch(() => undefined);
       const target = this.records.get(id);
       if (
@@ -374,12 +388,19 @@ export class PrAutoFixService {
         (target.watch.prUrl ?? target.previousPrUrl) !== pr.url ||
         target.watch.repoCwd !== w.repoCwd
       ) {
-        void receipt.settled.catch(() => undefined);
+        if (receipt.status === 'accepted') void receipt.settled.catch(() => undefined);
+        return;
+      }
+      const watch = target.watch;
+      if (receipt.status === 'unknown') {
+        if (watch.enabled) {
+          pause(watch, receipt.error);
+          if (signal.aborted || target !== record) await this.save(id);
+        }
         return;
       }
       this.deferred.delete(id);
       batch.accept(target);
-      const watch = target.watch;
       watch.lastWokeAt = Date.now();
       watch.lastTriggerSummary = batch.summary;
       watch.wakesUsed++;
@@ -391,13 +412,13 @@ export class PrAutoFixService {
         if (this.current(target) && watch.status === 'fixing') {
           watch.status = 'watching';
           void this.save(id);
+          if (this.deferred.has(id)) void this.check(id);
         }
       };
       void receipt.settled.then(finish, finish);
       if (signal.aborted || target !== record) await this.save(id);
     } else if (current()) {
-      if (receipt.status === 'unknown') pause(w, receipt.error);
-      else if (receipt.status === 'unavailable') {
+      if (receipt.status === 'unavailable') {
         w.status = 'error';
         w.lastError = receipt.error;
       } else this.deferred.set(id, batch.feedback);

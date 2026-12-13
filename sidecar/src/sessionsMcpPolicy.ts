@@ -44,6 +44,24 @@ export function sessionsToolDisplay(
   if (!title) return null;
   const firstLine = (key: string) =>
     typeof input[key] === 'string' ? input[key].trim().split(/\r?\n/, 1)[0].slice(0, 200) : '';
+  if (name === 'pr_watch_set') {
+    const pr = typeof input.pr === 'number' ? `#${String(input.pr)}` : firstLine('pr');
+    const detail = [
+      firstLine('sessionId'),
+      pr && `PR: ${pr}`,
+      typeof input.max_wakes === 'number' && `Max wakes: ${String(input.max_wakes)}`,
+      typeof input.reset_cap === 'boolean' && `Reset cap: ${input.reset_cap ? 'yes' : 'no'}`,
+    ]
+      .filter(Boolean)
+      .join('\n');
+    return {
+      title:
+        typeof input.enabled === 'boolean'
+          ? `${input.enabled ? 'Enable' : 'Disable'} Auto-fix PR`
+          : title,
+      detail,
+    };
+  }
   if (name === 'session_start') {
     const task = firstLine('title');
     const branch = firstLine('worktree');
@@ -72,22 +90,20 @@ export function shouldAutoApproveSessionsTool(
   const tool = sessionsTool(serverName, toolName);
   if (!tool) return false;
   if (ALWAYS_ALLOWED.has(tool)) return true;
-  if (
-    tool === 'pr_watch_status' &&
-    !(input && typeof input === 'object' && 'check_now' in input && input.check_now === true)
-  )
-    return true;
-  if (unattended) return false;
-  if (tool === 'pr_watch_set' || tool === 'pr_watch_status')
+  if (tool === 'pr_watch_set' || tool === 'pr_watch_status') {
+    if (!input || typeof input !== 'object') return false;
+    const proto = Reflect.getPrototypeOf(input);
+    if (proto !== Object.prototype && proto !== null) return false;
+    if ('sessionId' in input && (!sessionId || input.sessionId !== sessionId)) return false;
+    if (tool === 'pr_watch_status' && !('check_now' in input && input.check_now === true))
+      return true;
     return (
-      (autonomy === 'low' || autonomy === 'medium' || autonomy === 'high') &&
+      !unattended &&
       !!sessionId &&
-      !!input &&
-      typeof input === 'object' &&
-      !Array.isArray(input) &&
-      (!('sessionId' in input) || input.sessionId === sessionId)
+      (autonomy === 'low' || autonomy === 'medium' || autonomy === 'high')
     );
-  return autonomy === 'high';
+  }
+  return !unattended && autonomy === 'high';
 }
 
 /**

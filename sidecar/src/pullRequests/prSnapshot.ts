@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { z } from 'zod';
 
-import { githubPrUrl } from '@droidex/protocol';
+import { canonicalPrUrl, githubPrUrl } from '@droidex/protocol';
 
 const execFileAsync = promisify(execFile);
 
@@ -63,7 +63,7 @@ export function readPullRequest(json: string) {
   return {
     ...summary,
     number,
-    url,
+    url: githubPrUrl.test(url) ? canonicalPrUrl(url) : url,
     isDraft,
     mergeable,
     counts,
@@ -75,22 +75,20 @@ function rollup(statusCheckRollup: z.infer<typeof reading>['statusCheckRollup'])
   const counts = { passed: 0, failed: 0, pending: 0, failing: new Array<string>() };
   type Check = (typeof statusCheckRollup)[number];
   const latest = new Map<string, Check>();
-  const running = (c: Check) => 'status' in c && c.status !== 'COMPLETED';
   const started = (c: Check) => ('status' in c ? (c.startedAt ?? '') : '');
+  const undatedRun = (c: Check) => 'status' in c && c.status !== 'COMPLETED' && !c.startedAt;
   for (const check of statusCheckRollup) {
-    const key =
-      'state' in check ? [check.context, check.context] : [check.workflowName, check.name];
-    if (!key[1]) {
+    if (!('state' in check ? check.context : check.name)) {
       latest.set(String(latest.size), check);
       continue;
     }
-    const identity = JSON.stringify(key);
+    const identity = JSON.stringify(
+      'state' in check
+        ? ['status', check.context]
+        : ['check', check.workflowName ?? '', check.name],
+    );
     const prior = latest.get(identity);
-    if (
-      !prior ||
-      running(check) ||
-      (!(running(prior) && !started(prior)) && started(check) >= started(prior))
-    )
+    if (!prior || undatedRun(check) || (!undatedRun(prior) && started(check) >= started(prior)))
       latest.set(identity, check);
   }
   for (const check of latest.values()) {
@@ -166,7 +164,7 @@ const author = z
   .transform((a) => a?.login ?? '');
 const fullReading = reading.extend({
   number: z.number().int().positive(),
-  url: z.string().regex(githubPrUrl),
+  url: z.string().regex(githubPrUrl).transform(canonicalPrUrl),
   headRefOid: z.string().min(1),
   isDraft: z.boolean(),
   mergeable: z.enum(['MERGEABLE', 'CONFLICTING', 'UNKNOWN']),
