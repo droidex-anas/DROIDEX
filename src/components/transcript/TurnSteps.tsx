@@ -1,5 +1,4 @@
 import { memo, useMemo } from 'react';
-import { Check, Circle, Spinner } from '@droidex/icons';
 import type { TranscriptEvent } from '@droidex/protocol';
 import { shallowEqual, useStoreSelector, type AppState } from '../../hooks/useStore';
 import { useSessionLive } from '../../hooks/useSessionLive';
@@ -68,6 +67,18 @@ export function createPlanStepsSelector(
   };
 }
 
+// True when the person has written into the turn since the plan last changed:
+// the steps shown may no longer be what the agent will do next. Read from the
+// tail, so it stops at whichever of the two came last.
+function planPredatesSteer(transcript: readonly TranscriptEvent[]): boolean {
+  for (let index = transcript.length - 1; index >= 0; index -= 1) {
+    const event = transcript[index];
+    if (event.author === 'user') return event.steered === true;
+    if (event.kind === 'tool_call' && isTodoTool(event.toolName)) return false;
+  }
+  return false;
+}
+
 export default memo(function TurnSteps({
   appSessionId,
   plan = true,
@@ -96,12 +107,18 @@ export default memo(function TurnSteps({
     [appSessionId, showPlan, selectedAgent],
   );
   const steps = useStoreSelector(selectSteps);
+  const stale = useStoreSelector((state) =>
+    planPredatesSteer(state.transcripts[appSessionId] ?? EMPTY_TRANSCRIPT),
+  );
   if (!live || steps.every((step) => step.status === 'completed')) return null;
   return (
     <section
       data-testid="turn-steps"
       className="cue-enter mx-auto min-w-0 max-w-transcript rounded-xl bg-surface px-1.5 py-3"
     >
+      {stale && (
+        <p className="px-4 pb-1.5 text-label text-muted">Plan from before your last message</p>
+      )}
       <PlanList steps={steps} />
     </section>
   );
@@ -133,18 +150,60 @@ function stepTone(step: TodoItem, active: boolean): string {
   return step.status === 'completed' ? 'text-secondary' : 'text-muted';
 }
 
-// A finished step is filled, the one in hand turns, and the rest wait as an
-// empty ring.
+// Every mark is one 16px disc, so the column reads as a quiet rail: done is a
+// soft filled disc with the tick cut out of it, the step in hand turns an arc
+// over a faint ring, and
+// what is still to come waits as a dashed ring.
 function StepMark({ done, active }: { done: boolean; active: boolean }) {
-  if (done) {
+  if (active) {
     return (
-      <span className="flex h-3.5 w-3.5 items-center justify-center rounded-full bg-accent">
-        <Check className="h-2 w-2 text-bg" strokeWidth={3} />
-      </span>
+      <svg viewBox="0 0 16 16" className="size-icon-sm text-primary" aria-hidden>
+        <circle
+          cx="8"
+          cy="8"
+          r="6.25"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.5"
+          opacity="0.2"
+        />
+        <path
+          className="step-spin"
+          d="M8 1.75a6.25 6.25 0 0 1 3.125 11.663"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.5"
+          strokeLinecap="round"
+        />
+      </svg>
     );
   }
-  if (active) {
-    return <Spinner className="step-spin size-icon-sm text-primary" />;
-  }
-  return <Circle className="size-icon-sm text-muted/30" strokeWidth={2.5} />;
+  return (
+    <svg viewBox="0 0 16 16" className="size-icon-sm text-muted" aria-hidden>
+      {done ? (
+        <>
+          <circle cx="8" cy="8" r="7" fill="currentColor" opacity="0.7" />
+          <path
+            d="M5 8.2l2 2 4-4.2"
+            fill="none"
+            stroke="var(--bg)"
+            strokeWidth="1.6"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </>
+      ) : (
+        <circle
+          cx="8"
+          cy="8"
+          r="6.25"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.25"
+          strokeDasharray="2.2 2.2"
+          opacity="0.7"
+        />
+      )}
+    </svg>
+  );
 }

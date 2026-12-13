@@ -1204,9 +1204,11 @@
       center / contain no-repeat;
   }
 
-  /* The step in hand turns in slow, eased sweeps that settle before the next. */
+  /* The step in hand turns at a slow, even pace around its ring. */
   .step-spin {
-    animation: spin 1.6s cubic-bezier(0.65, 0, 0.35, 1) infinite;
+    transform-box: view-box;
+    transform-origin: center;
+    animation: spin 1.6s linear infinite;
   }
 
   @media (prefers-reduced-motion: reduce) {
