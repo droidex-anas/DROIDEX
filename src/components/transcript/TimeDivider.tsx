@@ -1,3 +1,4 @@
+import { useRelativeTimeNow } from '../../hooks/useRelativeTimeNow';
 import { startsTurn, type FeedItem } from '../chatFeed';
 import { tailTimestamp } from '../chatFeedTurns';
 import { formatTurnBreakTime, isTurnBreak } from './messageTime';
@@ -20,8 +21,10 @@ export function turnBreakTime(items: ArrayLike<FeedItem>, index: number): number
   return undefined;
 }
 
-// A centred, quiet time between two turns.
+// A centred, quiet time between two turns. It keeps reading right while the
+// window stays open, so "Today" turns into "Yesterday" after midnight.
 export function TimeDivider({ ts }: { ts: number }) {
+  const now = useRelativeTimeNow();
   return (
     <div role="separator" className="flex justify-center py-3">
       <time
@@ -29,7 +32,7 @@ export function TimeDivider({ ts }: { ts: number }) {
         title={detailFormat.format(ts)}
         className="select-none text-caption tabular-nums text-muted"
       >
-        {formatTurnBreakTime(ts, Date.now())}
+        {formatTurnBreakTime(ts, now)}
       </time>
     </div>
   );
