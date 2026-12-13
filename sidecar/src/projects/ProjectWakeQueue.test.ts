@@ -577,5 +577,13 @@ test('Auto-fix targets only the bound lead and consumes Project goal wakes', asy
   for (let i = 0; i < WAKE_CAP; i++) assert.equal((await send('lead-a')).status, 'accepted');
   assert.equal((await send('lead-a')).status, 'busy');
   assert.equal(p.prompts.length, WAKE_CAP);
-  assert.ok(p.service.find(p.id)?.waiting.some((w) => w.kind === 'wake-cap'));
+  const cap = p.service.find(p.id)?.waiting.find((w) => w.kind === 'wake-cap');
+  assert.ok(cap);
+  let watching = 'lead-a';
+  p.service.onGoalStop = async (id) => {
+    if (watching === id) watching = '';
+  };
+  await p.service.answer(p.id, cap.id, 'Stop');
+  assert.equal(watching, '');
+  assert.equal(p.service.find(p.id)?.waiting.length, 0);
 });

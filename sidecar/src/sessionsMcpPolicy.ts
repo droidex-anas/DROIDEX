@@ -24,7 +24,6 @@ const TOOL_TITLES = new Map([
 // own card when they need the user, which no autonomy level skips, so a second
 // prompt in front of it adds nothing; secret_list returns names, never values.
 const ALWAYS_ALLOWED = new Set([
-  'pr_watch_status',
   'check_limits',
   'session_list',
   'session_read',
@@ -73,16 +72,21 @@ export function shouldAutoApproveSessionsTool(
   const tool = sessionsTool(serverName, toolName);
   if (!tool) return false;
   if (ALWAYS_ALLOWED.has(tool)) return true;
-  if (unattended) return false;
   if (
-    tool === 'pr_watch_set' &&
-    sessionId &&
-    input &&
-    typeof input === 'object' &&
-    !Array.isArray(input) &&
-    (!('sessionId' in input) || input.sessionId === sessionId)
+    tool === 'pr_watch_status' &&
+    !(input && typeof input === 'object' && 'check_now' in input && input.check_now === true)
   )
     return true;
+  if (unattended) return false;
+  if (tool === 'pr_watch_set' || tool === 'pr_watch_status')
+    return (
+      (autonomy === 'low' || autonomy === 'medium' || autonomy === 'high') &&
+      !!sessionId &&
+      !!input &&
+      typeof input === 'object' &&
+      !Array.isArray(input) &&
+      (!('sessionId' in input) || input.sessionId === sessionId)
+    );
   return autonomy === 'high';
 }
 
@@ -98,6 +102,7 @@ export function sessionsGrantScope(
   input: Record<string, unknown>,
 ): string | undefined {
   switch (sessionsTool(serverName, toolName)) {
+    case 'pr_watch_status':
     case 'pr_watch_set':
     case 'session_send':
     case 'session_stop':

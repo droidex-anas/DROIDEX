@@ -263,7 +263,7 @@ export class ProjectWakeQueue {
         watch.turn ||
         watch.stalled ||
         this.projects.find(projectId)?.inbox.length ||
-        !(await this.projects.admitAutoFix(projectId, id))
+        !(await this.projects.admitAutoFix(projectId, id, valid))
       )
         return { status: 'busy', retryOn: 'target' };
       if (!valid()) return { status: 'cancelled' };

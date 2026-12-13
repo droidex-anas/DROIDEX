@@ -1739,13 +1739,14 @@ export class ProjectService {
     });
   }
 
-  admitAutoFix(projectId: string, id: string): Promise<boolean> {
+  admitAutoFix(projectId: string, id: string, current: () => boolean): Promise<boolean> {
     return this.change(async () => {
       const record = this.find(projectId);
       if (
         !record ||
         record.archivedAt !== undefined ||
         record.lead.appSessionId !== id ||
+        !current() ||
         record.heldLead === id ||
         record.inbox.length
       )
@@ -1967,7 +1968,10 @@ export class ProjectService {
     );
   }
 
+  onGoalStop?: (id: string) => Promise<void>;
+
   private async stopped(record: ProjectRecord): Promise<void> {
+    if (record.lead.appSessionId) await this.onGoalStop?.(record.lead.appSessionId);
     const claimed = this.claimedWakeIds.get(record.id);
     const dropped = new Set(
       record.inbox

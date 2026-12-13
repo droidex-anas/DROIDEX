@@ -57,6 +57,9 @@ async function fixture(t: TestContext) {
     offline: false,
     settled: Promise.resolve(),
     beforeRead: Promise.resolve(),
+    beforeReceipt: Promise.resolve(),
+    delivered: deferred(),
+    apiCalls: 0,
     reads: 0,
   };
   const create = () =>
@@ -70,6 +73,8 @@ async function fixture(t: TestContext) {
           assert.ok(current());
           if (state.busy) return { status: 'busy', retryOn: 'target' };
           prompts.push(prompt);
+          state.delivered.resolve();
+          await state.beforeReceipt;
           return { status: 'accepted', settled: state.settled };
         },
       },
@@ -79,6 +84,7 @@ async function fixture(t: TestContext) {
           assert.ok(args.includes('--log-failed'));
           return 'missing semicolon';
         }
+        if (args[0] === 'api') state.apiCalls++;
         if (args[0] === 'api') return JSON.stringify({ data: { repository: { pullRequest } } });
         state.reads++;
         await state.beforeRead;
@@ -140,6 +146,7 @@ test('busy and failed polls retain new bot, human and review feedback until one 
   p.pullRequest.comments.nodes.push(comment('human', 'reviewer'), comment('self', 'owner'));
   await p.service.check(id);
   assert.equal(p.service.status(id)?.wakesUsed, 0);
+  p.pullRequest.comments.nodes = [];
   p.state.offline = true;
   assert.match((await p.service.check(id))?.lastError ?? '', /GitHub CLI/);
   p.state.offline = false;
@@ -169,13 +176,40 @@ test('pending delivery resumes on availability, shows fixing until settlement an
   const waiting = deferred();
   p.state.beforeRead = waiting.promise;
   p.view.headRefOid = 'b';
+  const calls = p.state.apiCalls;
   const poll = p.service.check(id);
   await p.service.remove(id);
   waiting.resolve();
   await poll;
+  assert.equal(p.state.apiCalls, calls);
   assert.equal(p.service.status(id), null);
   assert.equal(p.prompts.length, 1);
 });
+test('a late acceptance counts once after disable, re-enable and a cap change', async (t) => {
+  const p = await fixture(t);
+  const receipt = deferred();
+  p.state.beforeReceipt = receipt.promise;
+  p.view.statusCheckRollup = [failure];
+  const first = p.service.set(enable);
+  await p.state.delivered.promise;
+  await p.service.set({ ...enable, enabled: false });
+  const next = p.service.set({ ...enable, maxWakes: 2 });
+  const check = p.service.check(id);
+  receipt.resolve();
+  await Promise.all([first, next, check]);
+  await p.restart();
+  assert.equal(p.prompts.length, 1);
+  assert.equal(p.service.status(id)?.wakesUsed, 1);
+  p.view.statusCheckRollup = [{ ...failure, detailsUrl: failure.detailsUrl + '2' }];
+  assert.equal((await p.service.check(id))?.status, 'paused');
+  assert.equal(p.prompts.length, 2);
+  await p.service.set({ ...enable, enabled: false });
+  p.view.url = 'https://github.com/o/r/pull/2';
+  p.view.number = 2;
+  assert.equal((await p.service.set(enable))?.wakesUsed, 1);
+  assert.match(p.prompts[2], /pull\/2/);
+});
+
 test('five distinct conflicting heads pause until explicit resume', async (t) => {
   const p = await fixture(t);
   p.view.mergeable = 'CONFLICTING';
@@ -210,6 +244,13 @@ test('ordinary and outside MCP watch commands respect target scope and wake limi
     },
   };
   const [set, status] = prWatchTools(() => id, sidebar, p.service);
+  for (const tool of [set, status]) {
+    const result = await tool.handler({
+      sessionId: 'another',
+      ...(tool === set ? { enabled: true } : {}),
+    });
+    assert.match(JSON.stringify(result), /can only control this chat's own watch/);
+  }
   assert.equal(set.name, 'pr_watch_set');
   assert.equal(status.name, 'pr_watch_status');
   await set.handler({ enabled: true, max_wakes: 2 });
@@ -240,6 +281,19 @@ test('ordinary and outside MCP watch commands respect target scope and wake limi
     ),
   );
   assert.ok(shouldAutoApproveSessionsTool('droidex-sessions', status.name, 'off'));
+  for (const tool of [set, status]) {
+    const approve = (level?: string, unattended = false) =>
+      shouldAutoApproveSessionsTool(
+        'droidex-sessions',
+        tool.name,
+        level,
+        unattended,
+        { check_now: true },
+        id,
+      );
+    assert.ok(!approve('off') && !approve() && !approve('high', true));
+    assert.ok(approve('low') && approve('medium') && approve('high'));
+  }
 });
 
 test('settled watches poll every three minutes, pending checks every minute, disabled watches never poll', async (t) => {
@@ -277,6 +331,9 @@ test('unreadable watch data cannot crash startup or get overwritten by a new wat
   service.start();
   const result = await service.set(enable);
   assert.equal(result?.status, 'paused');
+  await assert.rejects(service.remove(id), /unreadable/);
+  await assert.rejects(service.set({ ...enable, enabled: false }), /unreadable/);
+  assert.deepEqual(service.status(id), result);
   assert.equal(await readFile(file, 'utf8'), '{');
   await service.close();
 });

@@ -76,7 +76,9 @@ interface McpToolTarget {
 }
 
 export function permissionTarget(target: McpToolTarget, input: unknown): McpToolTarget {
-  return target.toolName === 'pr_watch_set' ? { ...target, input } : target;
+  return target.toolName === 'pr_watch_set' || target.toolName === 'pr_watch_status'
+    ? { ...target, input }
+    : target;
 }
 
 /**

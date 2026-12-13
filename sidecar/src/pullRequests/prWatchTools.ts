@@ -13,7 +13,11 @@ export function prWatchTools(
   const sessionId = z.string().min(1).optional();
   const target = async (id?: string) => {
     const from = caller();
-    if (typeof from === 'string' && (!id || id === from)) return from;
+    if (typeof from === 'string') {
+      if (id && id !== from)
+        throw new Error("Auto-fix PR tools can only control this chat's own watch.");
+      return from;
+    }
     if (!id) throw new Error('Specify the DROIDEX sessionId.');
     await sidebar.watchTarget(from, id);
     return id;
@@ -21,7 +25,7 @@ export function prWatchTools(
   return [
     sessionTool(
       'pr_watch_set',
-      'Enable or disable Auto-fix PR in this chat or a specified chat. Omit pr for the current branch, or supply a GitHub PR URL or number. Resume a paused watch with reset_cap.',
+      'Enable or disable Auto-fix PR in this chat or a chat you started outside DROIDEX. Omit pr for the current branch, or supply a GitHub PR URL or number. Resume a paused watch with reset_cap.',
       z.object({
         sessionId,
         enabled: z.boolean(),

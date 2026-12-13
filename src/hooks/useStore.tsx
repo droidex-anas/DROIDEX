@@ -1737,6 +1737,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const listenersRef = useRef(new Set<() => void>());
   const bridgeActionBatcherRef = useRef<StreamingPublicationBatcher<Action> | null>(null);
   const dispatch = useCallback<React.Dispatch<Action>>((action) => {
+    if (action.type === 'ARCHIVE_CHAT' || action.type === 'DELETE_CHAT')
+      bridge.send({ type: 'pr_autofix.set', appSessionId: action.appSessionId, enabled: false });
     // A bridge event received before this local action must reduce first even
     // when it is waiting in the current frame's follower batch.
     const batcher = bridgeActionBatcherRef.current;

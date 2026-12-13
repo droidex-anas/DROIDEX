@@ -11,6 +11,7 @@ const stored = z.object({
   seenCommentIds: ids,
   seenReviewIds: ids,
   seenThreadIds: ids,
+  previousPrUrl: z.string().optional(),
   pendingConflictSha: z.string().optional(),
   baseline: z.boolean(),
 });
@@ -33,10 +34,9 @@ export class PrAutoFixStore {
       return [];
     }
   }
-  save(watches: Iterable<StoredWatch>) {
+  save(watches: () => Iterable<StoredWatch>) {
     if (this.unreadable) return Promise.reject(new Error('Watch storage is unreadable.'));
-    const content = JSON.stringify([...watches]);
-    const write = () => writeFileAtomically(this.file, content);
+    const write = () => writeFileAtomically(this.file, JSON.stringify([...watches()]));
     this.writing = this.writing.then(write, write);
     return this.writing;
   }

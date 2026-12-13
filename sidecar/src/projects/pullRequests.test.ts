@@ -31,7 +31,10 @@ test('checks are pending until every one finished, and neutral or skipped ones c
   assert.equal(checks([run('COMPLETED', 'SUCCESS'), run('IN_PROGRESS')]), 'pending');
   assert.equal(checks([{ context: 'ci', state: 'PENDING' }]), 'pending');
   // One failure is enough to wake the lead; the others need not have finished.
-  assert.equal(checks([run('IN_PROGRESS'), run('COMPLETED', 'FAILURE')]), 'failed');
+  assert.equal(
+    checks([{ ...run('IN_PROGRESS'), name: 'lint' }, run('COMPLETED', 'FAILURE')]),
+    'failed',
+  );
   assert.equal(checks([{ context: 'ci', state: 'ERROR' }]), 'failed');
   assert.equal(checks([run('COMPLETED', 'TIMED_OUT')]), 'failed');
 });

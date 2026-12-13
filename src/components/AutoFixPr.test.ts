@@ -79,8 +79,12 @@ test('open PR chip and switch reflect live state, pause, reset affordance and cl
   assert.match(paused, /Paused \(5\/5\)/);
   assert.match(paused, /Resume/);
   assert.doesNotMatch(
-    render({ ...watch, prState: 'MERGED', enabled: false, status: 'stopped' }),
+    render({ ...watch, prState: 'MERGED', enabled: false, status: 'stopped' }, 'MERGED'),
     /Auto-fix PR/,
+  );
+  assert.match(
+    render({ ...watch, prState: 'CLOSED', enabled: false, status: 'stopped' }),
+    /Auto-fix PR: Off/,
   );
   assert.doesNotMatch(render(watch, 'CLOSED'), /Auto-fix PR/);
 });

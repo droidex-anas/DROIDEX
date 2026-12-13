@@ -81,6 +81,9 @@ function loadProjectRuntime(): Promise<{ projects: ProjectService; runtime: Proj
     const projects = await ProjectService.open(join(droidexUserDataDir(), 'projects'), (views) => {
       server.broadcast({ type: 'projects.snapshot', projects: views });
     });
+    projects.onGoalStop = async (appSessionId) => {
+      await prAutoFix.set({ type: 'pr_autofix.set', appSessionId, enabled: false });
+    };
     const runtime = new ProjectRuntime(
       projects,
       manager,
@@ -207,7 +210,9 @@ function watchFolder(id: string) {
 function reconcileWatches() {
   for (const w of prAutoFix.snapshot())
     if (w.enabled && watchFolder(w.appSessionId) !== w.repoCwd)
-      void prAutoFix.remove(w.appSessionId);
+      void prAutoFix.remove(w.appSessionId).catch((error: unknown) => {
+        console.error('Could not remove Auto-fix PR watch', error);
+      });
 }
 const prAutoFix = new PrAutoFixService(new PrAutoFixStore(droidexUserDataDir()), {
   cwd: watchFolder,

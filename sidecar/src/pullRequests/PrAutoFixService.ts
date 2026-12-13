@@ -1,7 +1,6 @@
 import type { PrAutoFixEvent, PrAutoFixSet, PrAutoFixWatch } from '@droidex/protocol';
 import type { AutomationDeliveryReceipt } from '../automations/types.js';
-import type { PrAutoFixStore} from './prAutoFixStore.js';
-import { type StoredWatch } from './prAutoFixStore.js';
+import type { PrAutoFixStore, StoredWatch } from './prAutoFixStore.js';
 import {
   attachFailureLogs,
   ghRunner,
@@ -22,7 +21,8 @@ interface Host {
 }
 
 function triggers(record: StoredWatch, pr: PrSnapshot) {
-  const key = (c: PrSnapshot['failures'][number]) => `${pr.headRefOid}:${c.name}:${c.conclusion}`;
+  const key = (c: PrSnapshot['failures'][number]) =>
+    JSON.stringify([pr.headRefOid, c.workflowName, c.name, c.detailsUrl, c.conclusion]);
   const failures = pr.failures.filter((c) => !record.seenFailedChecks.includes(key(c)));
   const comments = pr.comments.filter((c) => !record.seenCommentIds.includes(c.id));
   const reviews = pr.reviews.filter((c) => !record.seenReviewIds.includes(c.id));
@@ -44,6 +44,7 @@ function triggers(record: StoredWatch, pr: PrSnapshot) {
   return {
     summary,
     failures,
+    feedback: { comments, reviews, threads },
     prompt() {
       const details = {
         conflict,
@@ -60,7 +61,7 @@ Inspect the current PR and verify each issue, including any omitted from these e
 ${summary}
 ${data}`;
     },
-    accept() {
+    accept(record: StoredWatch) {
       record.seenFailedChecks.push(...new Set(failures.map(key)));
       record.seenCommentIds.push(...comments.map((c) => c.id), ...threads.map((c) => c.commentId));
       record.seenReviewIds.push(...reviews.map((c) => c.id));
@@ -72,6 +73,17 @@ ${data}`;
   };
 }
 
+function newRecord(watch: PrAutoFixWatch): StoredWatch {
+  return {
+    watch,
+    baseline: false,
+    seenFailedChecks: [],
+    seenCommentIds: [],
+    seenThreadIds: [],
+    seenReviewIds: [],
+  };
+}
+
 function pause(w: PrAutoFixWatch, reason = `Reached ${String(w.maxWakes)} auto-fix wakes`) {
   w.status = 'paused';
   w.pausedReason = reason;
@@ -80,8 +92,9 @@ function pause(w: PrAutoFixWatch, reason = `Reached ${String(w.maxWakes)} auto-f
 export class PrAutoFixService {
   private records = new Map<string, StoredWatch>();
   private timers = new Map<string, NodeJS.Timeout>();
-  private polling = new Map<StoredWatch, Promise<void>>();
-  private deferred = new Set<string>();
+  private polling = new Map<string, { controller: AbortController; done: Promise<void> }>();
+  private stopping = new Map<string, Promise<void>>();
+  private deferred = new Map<string, Pick<PrSnapshot, 'comments' | 'reviews' | 'threads'>>();
   private closed = false;
   constructor(
     private store: PrAutoFixStore,
@@ -97,11 +110,13 @@ export class PrAutoFixService {
     for (const { watch } of this.records.values())
       if (watch.enabled) void this.check(watch.appSessionId);
   }
-  close() {
+  async close() {
     this.closed = true;
+    for (const poll of this.polling.values()) poll.controller.abort();
     for (const timer of this.timers.values()) clearTimeout(timer);
     this.timers.clear();
-    return this.store.flush();
+    await Promise.all(Array.from(this.polling.values(), (poll) => poll.done));
+    await this.store.flush();
   }
   status(id: string) {
     const w = this.records.get(id)?.watch;
@@ -110,14 +125,16 @@ export class PrAutoFixService {
   snapshot() {
     return Array.from(this.records.values(), (r) => ({ ...r.watch }));
   }
-  private current(record: StoredWatch) {
-    return !this.closed && this.records.get(record.watch.appSessionId) === record;
+  private current(record: StoredWatch, signal?: AbortSignal) {
+    return (
+      !signal?.aborted && !this.closed && this.records.get(record.watch.appSessionId) === record
+    );
   }
   private async save(id: string) {
     const saved = this.records.get(id);
     this.host.emit({ type: 'pr_autofix.updated', appSessionId: id, watch: this.status(id) });
     try {
-      await this.store.save(this.records.values());
+      await this.store.save(() => this.records.values());
     } catch {
       const watch = this.records.get(id)?.watch;
       if (watch && saved && this.current(saved)) {
@@ -129,31 +146,55 @@ export class PrAutoFixService {
   private clear(id: string) {
     clearTimeout(this.timers.get(id));
     this.timers.delete(id);
-    this.deferred.delete(id);
+    this.polling.get(id)?.controller.abort();
   }
-  async remove(id: string) {
-    if (this.closed || !this.records.delete(id)) return;
+  remove(id: string) {
+    return this.stop(id, true);
+  }
+  private async stop(id: string, remove: boolean) {
+    while (this.stopping.has(id)) await this.stopping.get(id);
+    const old = this.records.get(id);
+    if (this.closed || !old || (!remove && !old.watch.enabled)) return;
     this.clear(id);
-    await this.save(id);
+    const stopped: StoredWatch = {
+      ...old,
+      watch: {
+        ...old.watch,
+        enabled: false,
+        status: 'stopped',
+        pausedReason: undefined,
+        lastError: undefined,
+      },
+    };
+    // Build each snapshot in the store's write queue so concurrent saves cannot resurrect a removal.
+    const write = this.store.save(() => {
+      const next = new Map(this.records);
+      if (remove) next.delete(id);
+      else next.set(id, stopped);
+      return next.values();
+    });
+    this.stopping.set(id, write);
+    try {
+      await write;
+      if (remove) this.records.delete(id);
+      else this.records.set(id, stopped);
+      this.deferred.delete(id);
+      this.host.emit({ type: 'pr_autofix.updated', appSessionId: id, watch: this.status(id) });
+    } catch (error) {
+      if (old.watch.enabled && this.current(old))
+        this.timers.set(id, setTimeout(() => void this.check(id), 60000).unref());
+      throw error;
+    } finally {
+      this.stopping.delete(id);
+    }
   }
   async set(input: PrAutoFixSet) {
     const { appSessionId: id, enabled, prUrl, prNumber, resetCap } = input;
+    while (this.stopping.has(id)) await this.stopping.get(id);
     if (this.closed) throw new Error('Auto-fix PR is shutting down.');
     const old = this.records.get(id);
     if (!enabled) {
-      if (!old) return null;
-      this.clear(id);
-      this.records.set(id, {
-        ...old,
-        watch: {
-          ...old.watch,
-          enabled: false,
-          status: 'stopped',
-          pausedReason: undefined,
-          lastError: undefined,
-        },
-      });
-      await this.save(id);
+      await this.stop(id, false);
       return this.status(id);
     }
     const repoCwd = this.host.cwd(id);
@@ -161,21 +202,21 @@ export class PrAutoFixService {
       throw new Error('Open the chat in its repository before enabling Auto-fix PR.');
     const same =
       old?.watch.repoCwd === repoCwd &&
-      (old.watch.enabled || !!prUrl || !!prNumber) &&
       (!prUrl || old.watch.prUrl === prUrl) &&
       (!prNumber || old.watch.prNumber === prNumber);
     const prior = same ? old : undefined;
+    const discover = !prior?.watch.enabled && !prUrl && !prNumber;
     const maxWakes = input.maxWakes ?? prior?.watch.maxWakes ?? 5;
     if (!Number.isInteger(maxWakes) || maxWakes < 1 || maxWakes > 10)
       throw new Error('Choose 1 to 10 wakes.');
     if (prior?.watch.enabled && !resetCap && maxWakes === prior.watch.maxWakes)
       return this.check(id);
     const watch: PrAutoFixWatch = {
-      ...prior?.watch,
+      ...(!discover && prior?.watch),
       appSessionId: id,
       repoCwd,
-      prUrl: prUrl ?? prior?.watch.prUrl,
-      prNumber: prNumber ?? prior?.watch.prNumber,
+      prUrl: discover ? undefined : (prUrl ?? prior?.watch.prUrl),
+      prNumber: discover ? undefined : (prNumber ?? prior?.watch.prNumber),
       enabled: true,
       status: 'watching',
       maxWakes,
@@ -186,34 +227,39 @@ export class PrAutoFixService {
     if (watch.wakesUsed >= maxWakes) pause(watch);
     else if (!resetCap && prior?.watch.status === 'paused') pause(watch, prior.watch.pausedReason);
     const record: StoredWatch = prior
-      ? { ...prior, watch, baseline: prior.baseline && prior.watch.enabled }
-      : {
+      ? {
+          ...prior,
           watch,
-          baseline: false,
-          seenFailedChecks: [],
-          seenCommentIds: [],
-          seenThreadIds: [],
-          seenReviewIds: [],
-        };
+          baseline: prior.baseline && prior.watch.enabled,
+          previousPrUrl: discover
+            ? (prior.watch.prUrl ?? prior.previousPrUrl)
+            : prior.previousPrUrl,
+        }
+      : newRecord(watch);
     this.clear(id);
+    if (!prior) this.deferred.delete(id);
     this.records.set(id, record);
     await this.save(id);
     if (this.current(record) && record.watch.status !== 'paused') await this.check(id);
     return this.status(id);
   }
   available(id?: string) {
-    for (const target of this.deferred) if (!id || target === id) void this.check(target);
+    for (const target of this.deferred.keys()) if (!id || target === id) void this.check(target);
   }
-  async check(id: string) {
+  async check(id: string): Promise<PrAutoFixWatch | null> {
     const record = this.records.get(id);
-    if (!record?.watch.enabled || this.closed) return this.status(id);
-    let poll = this.polling.get(record);
-    if (!poll) {
+    if (!record?.watch.enabled || this.closed || this.stopping.has(id)) return this.status(id);
+    const active = this.polling.get(id);
+    if (active) {
+      await active.done;
+      if (active.controller.signal.aborted && this.current(record)) return this.check(id);
+    } else {
       this.clear(id);
-      poll = this.poll(record).finally(() => {
-        this.polling.delete(record);
+      const controller = new AbortController();
+      const done = this.poll(record, controller.signal).finally(() => {
+        this.polling.delete(id);
         const w = record.watch;
-        if (!this.current(record) || !w.enabled) return;
+        if (!this.current(record) || !w.enabled || controller.signal.aborted) return;
         const fast =
           this.deferred.has(id) ||
           (w.checks?.pending ?? 0) > 0 ||
@@ -221,21 +267,38 @@ export class PrAutoFixService {
         const timer = setTimeout(() => void this.check(id), fast ? 60000 : 180000);
         this.timers.set(id, timer.unref());
       });
-      this.polling.set(record, poll);
+      this.polling.set(id, { controller, done });
+      await done;
     }
-    await poll;
     return this.status(id);
   }
-  private async poll(record: StoredWatch) {
+  private async poll(record: StoredWatch, signal: AbortSignal) {
     const w = record.watch;
     const id = w.appSessionId;
     try {
       if (this.host.cwd(id) !== w.repoCwd) {
-        await this.remove(id);
+        await this.remove(id).catch((error: unknown) => {
+          if (this.current(record)) {
+            pause(w, 'Could not remove Auto-fix PR. Check profile storage.');
+            this.host.emit({ type: 'pr_autofix.updated', appSessionId: id, watch: { ...w } });
+          }
+          console.error('Could not remove Auto-fix PR watch', error);
+        });
         return;
       }
-      const pr = await readPrSnapshot(this.run, w.repoCwd, w.prUrl ?? w.prNumber?.toString());
-      if (!this.current(record)) return;
+      const pr = await readPrSnapshot(
+        this.run,
+        w.repoCwd,
+        w.prUrl ?? w.prNumber?.toString(),
+        signal,
+      );
+      if (!this.current(record, signal)) return;
+      // An unqualified re-enable follows the current branch, which may now have a different PR.
+      if (record.previousPrUrl && record.previousPrUrl !== pr.url) {
+        Object.assign(record, newRecord(w), { pendingConflictSha: undefined });
+        w.wakesUsed = 0;
+      }
+      delete record.previousPrUrl;
       w.lastError = undefined;
       w.prUrl = pr.url;
       w.prNumber = pr.number;
@@ -244,6 +307,7 @@ export class PrAutoFixService {
       w.checks = pr.counts;
       w.unresolvedThreads = new Set(pr.threads.map((t) => t.threadId)).size;
       if (pr.state !== 'OPEN') {
+        this.deferred.delete(id);
         w.status = 'stopped';
         w.enabled = false;
         w.pausedReason = undefined;
@@ -258,25 +322,37 @@ export class PrAutoFixService {
           record.baseline = true;
         }
         if (w.wakesUsed >= w.maxWakes) pause(w);
-        else await this.wake(record, pr);
+        else await this.wake(record, pr, signal);
       }
     } catch (error) {
-      if (!this.current(record)) return;
+      if (!this.current(record, signal)) return;
       w.lastError = pollError(error);
       if (w.status !== 'paused' && w.status !== 'fixing') w.status = 'error';
     }
-    if (!this.current(record)) return;
-    w.lastCheckedAt = Date.now();
+    if (!this.current(record, signal)) return;
+    w.lastCheckedAt = Math.max(Date.now(), (w.lastCheckedAt ?? 0) + 1);
     await this.save(id);
   }
-  private async wake(record: StoredWatch, pr: PrSnapshot) {
+  private async wake(record: StoredWatch, pr: PrSnapshot, signal: AbortSignal) {
+    const pending = this.deferred.get(record.watch.appSessionId);
+    if (pending) {
+      const merge = <T>(older: T[], latest: T[], key: (item: T) => string) => [
+        ...new Map([...older, ...latest].map((item) => [key(item), item])).values(),
+      ];
+      pr.comments = merge(pending.comments, pr.comments, (c) => c.id);
+      pr.reviews = merge(pending.reviews, pr.reviews, (c) => c.id);
+      pr.threads = merge(pending.threads, pr.threads, (c) => c.commentId);
+    }
     const batch = triggers(record, pr);
-    if (!batch.summary) return;
+    if (!batch.summary) {
+      this.deferred.delete(record.watch.appSessionId);
+      return;
+    }
     const w = record.watch;
     const id = w.appSessionId;
-    await attachFailureLogs(this.run, w.repoCwd, pr.url, batch.failures);
+    await attachFailureLogs(this.run, w.repoCwd, pr.url, batch.failures, signal);
     const current = () =>
-      this.current(record) &&
+      this.current(record, signal) &&
       w.enabled &&
       w.status === 'watching' &&
       this.host.cwd(id) === w.repoCwd;
@@ -291,26 +367,40 @@ export class PrAutoFixService {
       };
     }
     if (receipt.status === 'accepted') {
+      while (this.stopping.has(id)) await this.stopping.get(id)?.catch(() => undefined);
+      const target = this.records.get(id);
+      if (
+        !target ||
+        (target.watch.prUrl ?? target.previousPrUrl) !== pr.url ||
+        target.watch.repoCwd !== w.repoCwd
+      ) {
+        void receipt.settled.catch(() => undefined);
+        return;
+      }
+      this.deferred.delete(id);
+      batch.accept(target);
+      const watch = target.watch;
+      watch.lastWokeAt = Date.now();
+      watch.lastTriggerSummary = batch.summary;
+      watch.wakesUsed++;
+      if (watch.enabled && !target.previousPrUrl && watch.status !== 'paused') {
+        if (watch.wakesUsed >= watch.maxWakes) pause(watch);
+        else watch.status = 'fixing';
+      }
       const finish = () => {
-        if (this.current(record) && w.status === 'fixing') {
-          w.status = 'watching';
+        if (this.current(target) && watch.status === 'fixing') {
+          watch.status = 'watching';
           void this.save(id);
         }
       };
       void receipt.settled.then(finish, finish);
-      if (!current()) return;
-      batch.accept();
-      w.lastWokeAt = Date.now();
-      w.lastTriggerSummary = batch.summary;
-      w.wakesUsed++;
-      if (w.wakesUsed >= w.maxWakes) pause(w);
-      else w.status = 'fixing';
+      if (signal.aborted || target !== record) await this.save(id);
     } else if (current()) {
       if (receipt.status === 'unknown') pause(w, receipt.error);
       else if (receipt.status === 'unavailable') {
         w.status = 'error';
         w.lastError = receipt.error;
-      } else this.deferred.add(id);
+      } else this.deferred.set(id, batch.feedback);
     }
   }
 }

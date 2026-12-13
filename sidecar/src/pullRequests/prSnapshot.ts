@@ -19,6 +19,8 @@ const reading = z.object({
     z.union([
       z.object({
         name: z.string().optional(),
+        workflowName: z.string().nullish(),
+        startedAt: z.string().nullish(),
         detailsUrl: z.string().nullish(),
         status: z.string(),
         conclusion: z.string().nullable(),
@@ -71,13 +73,34 @@ export function readPullRequest(json: string) {
 function rollup(statusCheckRollup: z.infer<typeof reading>['statusCheckRollup']) {
   const failures: FailedCheck[] = [];
   const counts = { passed: 0, failed: 0, pending: 0, failing: new Array<string>() };
+  type Check = (typeof statusCheckRollup)[number];
+  const latest = new Map<string, Check>();
+  const running = (c: Check) => 'status' in c && c.status !== 'COMPLETED';
+  const started = (c: Check) => ('status' in c ? (c.startedAt ?? '') : '');
   for (const check of statusCheckRollup) {
+    const key =
+      'state' in check ? [check.context, check.context] : [check.workflowName, check.name];
+    if (!key[1]) {
+      latest.set(String(latest.size), check);
+      continue;
+    }
+    const identity = JSON.stringify(key);
+    const prior = latest.get(identity);
+    if (
+      !prior ||
+      running(check) ||
+      (!(running(prior) && !started(prior)) && started(check) >= started(prior))
+    )
+      latest.set(identity, check);
+  }
+  for (const check of latest.values()) {
     const result = outcome(check);
     if (FAILED.has(result)) {
       counts.failed++;
       const name = 'state' in check ? check.context : check.name;
       failures.push({
         name: name ?? 'Unnamed check',
+        ...('status' in check && check.workflowName ? { workflowName: check.workflowName } : {}),
         conclusion: result,
         detailsUrl: ('state' in check ? check.targetUrl : check.detailsUrl) ?? undefined,
       });
@@ -110,19 +133,21 @@ export function ghFailure(error: unknown): 'no-gh' | 'signed-out' | 'no-pr' | un
     return 'no-pr';
   return undefined;
 }
-export type GhRunner = (args: string[], cwd?: string) => Promise<string>;
+export type GhRunner = (args: string[], cwd?: string, signal?: AbortSignal) => Promise<string>;
 export function ghRunner(binary = 'gh'): GhRunner {
-  return async (args, cwd) =>
+  return async (args, cwd, signal) =>
     (
       await execFileAsync(binary, args, {
         cwd,
+        signal,
         timeout: 30000,
         maxBuffer: 8 * 1024 * 1024,
         env: { ...process.env, GH_PROMPT_DISABLED: '1' },
       })
     ).stdout;
 }
-export function viewPr(run: GhRunner, target?: string, cwd?: string) {
+export function viewPr(run: GhRunner, target?: string, cwd?: string, signal?: AbortSignal) {
+  signal?.throwIfAborted();
   return run(
     [
       'pr',
@@ -132,6 +157,7 @@ export function viewPr(run: GhRunner, target?: string, cwd?: string) {
       'number,url,state,isDraft,mergeable,reviewDecision,statusCheckRollup,author,headRefOid',
     ],
     cwd,
+    signal,
   );
 }
 const author = z
@@ -147,13 +173,17 @@ const fullReading = reading.extend({
   author,
 });
 const comment = z.object({ id: z.string(), author, body: z.string(), updatedAt: z.string() });
+const pageInfo = z
+  .object({ hasPreviousPage: z.boolean(), startCursor: z.string().nullable() })
+  .optional();
 const conversation = z.object({
   data: z.object({
     repository: z.object({
       pullRequest: z.object({
-        comments: z.object({ nodes: z.array(comment) }),
-        reviews: z.object({ nodes: z.array(comment.extend({ state: z.string() })) }),
+        comments: z.object({ pageInfo, nodes: z.array(comment) }),
+        reviews: z.object({ pageInfo, nodes: z.array(comment.extend({ state: z.string() })) }),
         reviewThreads: z.object({
+          pageInfo,
           nodes: z.array(
             z.object({
               id: z.string(),
@@ -169,46 +199,74 @@ const conversation = z.object({
     }),
   }),
 });
-const query = `query($owner:String!,$repo:String!,$number:Int!){
+const query = `query($owner:String!,$repo:String!,$number:Int!,$comments:String,$reviews:String,$reviewThreads:String){
  repository(owner:$owner,name:$repo){pullRequest(number:$number){
- comments(last:100){nodes{id author{login} body updatedAt}}
- reviews(last:100){nodes{id author{login} state body updatedAt}}
- reviewThreads(last:100){nodes{id isResolved isOutdated path line comments(last:20){nodes{id author{login} body updatedAt}}}}
+ comments(last:100,before:$comments){pageInfo{hasPreviousPage startCursor} nodes{id author{login} body updatedAt}}
+ reviews(last:100,before:$reviews){pageInfo{hasPreviousPage startCursor} nodes{id author{login} state body updatedAt}}
+ reviewThreads(last:100,before:$reviewThreads){pageInfo{hasPreviousPage startCursor} nodes{id isResolved isOutdated path line comments(last:20){nodes{id author{login} body updatedAt}}}}
  }}}`;
 
 export interface FailedCheck {
+  workflowName?: string;
   name: string;
   conclusion: string;
   detailsUrl?: string;
   log?: string;
 }
-export async function readPrSnapshot(run: GhRunner, cwd: string, target?: string) {
-  const raw = fullReading.parse(JSON.parse(await viewPr(run, target, cwd)));
+export async function readPrSnapshot(
+  run: GhRunner,
+  cwd: string,
+  target?: string,
+  signal?: AbortSignal,
+) {
+  const raw = fullReading.parse(JSON.parse(await viewPr(run, target, cwd, signal)));
   const { statusCheckRollup, ...metadata } = raw;
   const { counts, failures } = rollup(statusCheckRollup);
   const snapshot = { ...metadata, counts, failures };
   if (raw.state !== 'OPEN') return { ...snapshot, comments: [], reviews: [], threads: [] };
-  const [, owner, repo] = new URL(raw.url).pathname.split('/');
-  const json = await run(
-    [
-      'api',
-      'graphql',
-      '-f',
-      `query=${query}`,
-      '-f',
-      `owner=${owner}`,
-      '-f',
-      `repo=${repo}`,
-      '-F',
-      `number=${String(raw.number)}`,
-    ],
-    cwd,
-  );
-  const { comments, reviews, reviewThreads } = conversation.parse(JSON.parse(json)).data.repository
-    .pullRequest;
+  const { hostname, pathname } = new URL(raw.url);
+  const [, owner, repo] = pathname.split('/');
+  type Page = z.infer<typeof conversation>['data']['repository']['pullRequest'];
+  const comments: Page['comments']['nodes'] = [];
+  const reviews: Page['reviews']['nodes'] = [];
+  const reviewThreads: Page['reviewThreads']['nodes'] = [];
+  const cursors = new Map<keyof Page, string>();
+  for (let page = 0; page < 5; page++) {
+    signal?.throwIfAborted();
+    const json = await run(
+      [
+        'api',
+        'graphql',
+        '--hostname',
+        hostname,
+        '-f',
+        `query=${query}`,
+        '-f',
+        `owner=${owner}`,
+        '-f',
+        `repo=${repo}`,
+        '-F',
+        `number=${String(raw.number)}`,
+        ...Array.from(cursors, ([key, cursor]) => ['-f', `${key}=${cursor}`]).flat(),
+      ],
+      cwd,
+      signal,
+    );
+    const data = conversation.parse(JSON.parse(json)).data.repository.pullRequest;
+    for (const key of ['comments', 'reviews', 'reviewThreads'] as const) {
+      if (page && !cursors.has(key)) continue;
+      if (key === 'comments') comments.push(...data.comments.nodes);
+      else if (key === 'reviews') reviews.push(...data.reviews.nodes);
+      else reviewThreads.push(...data.reviewThreads.nodes);
+      const info = data[key].pageInfo;
+      if (info?.hasPreviousPage && info.startCursor) cursors.set(key, info.startCursor);
+      else cursors.delete(key);
+    }
+    if (!cursors.size) break;
+  }
   const other = (c: z.infer<typeof comment>) =>
     c.author.toLowerCase() !== raw.author.toLowerCase() && !!c.body.trim();
-  const threads = reviewThreads.nodes
+  const threads = reviewThreads
     .filter((t) => !t.isResolved && !t.isOutdated)
     .flatMap((t) =>
       t.comments.nodes.filter(other).map(({ id, ...c }) => ({
@@ -221,8 +279,8 @@ export async function readPrSnapshot(run: GhRunner, cwd: string, target?: string
     );
   return {
     ...snapshot,
-    comments: comments.nodes.filter(other),
-    reviews: reviews.nodes.filter(
+    comments: comments.filter(other),
+    reviews: reviews.filter(
       (c) => other(c) && (c.state === 'CHANGES_REQUESTED' || c.state === 'COMMENTED'),
     ),
     threads,
@@ -235,6 +293,7 @@ export async function attachFailureLogs(
   cwd: string,
   url: string,
   checks: FailedCheck[],
+  signal?: AbortSignal,
 ) {
   const repo = new URL(url).pathname.split('/').slice(1, 3).join('/');
   const seen = new Set<string>();
@@ -246,8 +305,9 @@ export async function attachFailureLogs(
     if (id?.[1].toLowerCase() !== repo.toLowerCase() || seen.has(id[2])) continue;
     if (!remaining || seen.size >= 3) break;
     seen.add(id[2]);
+    signal?.throwIfAborted();
     try {
-      const log = await run(['run', 'view', id[2], '--log-failed', '--repo', repo], cwd);
+      const log = await run(['run', 'view', id[2], '--log-failed', '--repo', repo], cwd, signal);
       const excerpt = Buffer.from(log.trim())
         .subarray(-remaining)
         .toString()

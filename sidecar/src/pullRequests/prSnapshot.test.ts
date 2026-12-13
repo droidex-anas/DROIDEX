@@ -31,16 +31,36 @@ test('combines status contexts and runs, omitting outdated, resolved and author-
     reviewDecision: null,
     statusCheckRollup: [
       { state: 'SUCCESS' },
+      {
+        workflowName: 'test',
+        name: 'lint',
+        status: 'COMPLETED',
+        conclusion: 'SUCCESS',
+        startedAt: '2',
+      },
+      {
+        workflowName: 'test',
+        name: 'lint',
+        status: 'COMPLETED',
+        conclusion: 'FAILURE',
+        startedAt: '1',
+      },
       { status: 'IN_PROGRESS', conclusion: null },
       { context: 'ci', state: 'ERROR', targetUrl: 'https://ci.example' },
     ],
   };
-  const pr = await readPrSnapshot(
-    async (args) =>
-      JSON.stringify(args[0] === 'pr' ? view : { data: { repository: { pullRequest } } }),
-    '/repo',
-  );
-  assert.deepEqual(pr.counts, { passed: 1, pending: 1, failed: 1, failing: ['ci'] });
+  const pr = await readPrSnapshot(async (args) => {
+    if (args[0] === 'pr') return JSON.stringify(view);
+    assert.equal(args[args.indexOf('--hostname') + 1], 'github.com');
+    const page = args.includes('reviewThreads=older')
+      ? pullRequest
+      : {
+          ...pullRequest,
+          reviewThreads: { nodes: [], pageInfo: { hasPreviousPage: true, startCursor: 'older' } },
+        };
+    return JSON.stringify({ data: { repository: { pullRequest: page } } });
+  }, '/repo');
+  assert.deepEqual(pr.counts, { passed: 2, pending: 1, failed: 1, failing: ['ci'] });
   assert.deepEqual(pr.failures, [
     { name: 'ci', conclusion: 'ERROR', detailsUrl: 'https://ci.example' },
   ]);

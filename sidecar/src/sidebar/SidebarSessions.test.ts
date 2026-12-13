@@ -298,13 +298,23 @@ test('an agent outside DROIDEX sees no automation runs and sends at or below its
   const outside = { clientId: 'c1', name: 'Claude Code', cap: () => 'medium' as const };
   const { sidebar, calls } = harness({
     rows: [row('target'), row('high'), row('run')],
-    sessions: [summary('target'), summary('high', { autonomy: 'high' }), summary('run')],
+    sessions: [
+      summary('target', { startedBy: { by: 'outside', clientId: 'c1' } }),
+      summary('high', { autonomy: 'high' }),
+      summary('run'),
+    ],
     automations: ['run'],
   });
   assert.deepEqual(
     (await sidebar.list(outside)).sessions.map((chat) => chat.sessionId),
     ['target', 'high'],
   );
+  await sidebar.watchTarget(outside, 'target');
+  await assert.rejects(
+    sidebar.watchTarget({ ...outside, clientId: 'c2' }, 'target'),
+    /you started/,
+  );
+  await assert.rejects(sidebar.watchTarget(outside, 'high'), /you started/);
   await assert.rejects(sidebar.read(outside, 'run'), {
     message: 'No sidebar chat has that id. Use session_list.',
   });
