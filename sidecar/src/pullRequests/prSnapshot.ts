@@ -75,8 +75,11 @@ function rollup(statusCheckRollup: z.infer<typeof reading>['statusCheckRollup'])
   const counts = { passed: 0, failed: 0, pending: 0, failing: new Array<string>() };
   type Check = (typeof statusCheckRollup)[number];
   const latest = new Map<string, Check>();
-  const started = (c: Check) => ('status' in c ? (c.startedAt ?? '') : '');
-  const undatedRun = (c: Check) => 'status' in c && c.status !== 'COMPLETED' && !c.startedAt;
+  const started = (c: Check) => {
+    const raw = 'status' in c ? (c.startedAt ?? '') : '';
+    return raw.startsWith('0001-01-01') ? '' : raw;
+  };
+  const undatedRun = (c: Check) => 'status' in c && c.status !== 'COMPLETED' && !started(c);
   for (const check of statusCheckRollup) {
     if (!('state' in check ? check.context : check.name)) {
       latest.set(String(latest.size), check);

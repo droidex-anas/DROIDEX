@@ -35,7 +35,10 @@ export type PrAutoFixEvent =
 export const githubPrUrl =
   /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/([1-9]\d*)\/?(?:[?#]\S*)?$/i;
 export function canonicalPrUrl(url: string) {
-  return url.replace(/[?#].*$/, '').replace(/\/$/, '');
+  return url
+    .replace(/[?#].*$/, '')
+    .replace(/\/$/, '')
+    .toLowerCase();
 }
 function count(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;

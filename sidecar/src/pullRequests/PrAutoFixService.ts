@@ -351,7 +351,6 @@ export class PrAutoFixService {
       ];
       pr.comments = merge(pending.comments, pr.comments, (c) => c.id);
       pr.reviews = merge(pending.reviews, pr.reviews, (c) => c.id);
-      pr.threads = merge(pending.threads, pr.threads, (c) => c.commentId);
     }
     const batch = triggers(record, pr);
     if (!batch.summary) {
@@ -393,10 +392,10 @@ export class PrAutoFixService {
       }
       const watch = target.watch;
       if (receipt.status === 'unknown') {
-        if (watch.enabled) {
-          pause(watch, receipt.error);
-          if (signal.aborted || target !== record) await this.save(id);
-        }
+        this.deferred.delete(id);
+        batch.accept(target);
+        if (watch.enabled) pause(watch, receipt.error);
+        if (signal.aborted || target !== record || !watch.enabled) await this.save(id);
         return;
       }
       this.deferred.delete(id);

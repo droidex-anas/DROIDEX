@@ -45,12 +45,19 @@ export function sessionsToolDisplay(
   const firstLine = (key: string) =>
     typeof input[key] === 'string' ? input[key].trim().split(/\r?\n/, 1)[0].slice(0, 200) : '';
   if (name === 'pr_watch_set') {
-    const pr = typeof input.pr === 'number' ? `#${String(input.pr)}` : firstLine('pr');
+    const disabling = input.enabled === false;
+    const pr = disabling
+      ? ''
+      : typeof input.pr === 'number'
+        ? `#${String(input.pr)}`
+        : firstLine('pr');
     const detail = [
       firstLine('sessionId'),
       pr && `PR: ${pr}`,
-      typeof input.max_wakes === 'number' && `Max wakes: ${String(input.max_wakes)}`,
-      typeof input.reset_cap === 'boolean' && `Reset cap: ${input.reset_cap ? 'yes' : 'no'}`,
+      !disabling && typeof input.max_wakes === 'number' && `Max wakes: ${String(input.max_wakes)}`,
+      !disabling &&
+        typeof input.reset_cap === 'boolean' &&
+        `Reset cap: ${input.reset_cap ? 'yes' : 'no'}`,
     ]
       .filter(Boolean)
       .join('\n');
