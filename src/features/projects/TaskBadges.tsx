@@ -1,5 +1,5 @@
-import { GitPullRequest } from '@droidex/icons';
-import type { ProjectTaskState, ProviderKind } from '@droidex/protocol';
+import { GitPullRequest, Worktree } from '@droidex/icons';
+import type { ProjectTaskState, ProjectWorkerState, ProviderKind } from '@droidex/protocol';
 import { shallowEqual, useStoreSelector } from '../../hooks/useStore';
 import { openExternal } from '../../lib/onboarding';
 import { ModelIcon } from '../../components/ModelIcon';
@@ -11,6 +11,8 @@ import {
   providerModelCatalog,
 } from '../providers/providerIdentity';
 
+type State = ProjectTaskState | ProjectWorkerState;
+
 const STATE_TONE = {
   planned: 'neutral',
   queued: 'neutral',
@@ -18,18 +20,21 @@ const STATE_TONE = {
   'waiting on you': 'warning',
   paused: 'warning',
   done: 'success',
-} as const satisfies Record<ProjectTaskState, string>;
+  stopped: 'neutral',
+} as const satisfies Record<State, string>;
 
-const STATE_LABEL: Record<ProjectTaskState, string> = {
+const STATE_LABEL: Record<State, string> = {
   planned: 'Planned',
   queued: 'Queued',
   working: 'Working',
   'waiting on you': 'Waiting on you',
   paused: 'Paused',
   done: 'Done',
+  stopped: 'Stopped',
 };
 
-export function TaskStateBadge({ state }: { state: ProjectTaskState }) {
+/** Where a task or one of its workers stands. */
+export function StateBadge({ state }: { state: State }) {
   return <Badge tone={STATE_TONE[state]}>{STATE_LABEL[state]}</Badge>;
 }
 
@@ -37,7 +42,7 @@ function pullRequestNumber(url: string): string | undefined {
   return /\/pull\/(\d+)/.exec(url)?.[1];
 }
 
-/** Opens a task's pull request on GitHub. */
+/** Opens a worker's pull request on GitHub. */
 export function PullRequestChip({ url }: { url: string }) {
   const number = pullRequestNumber(url);
   return (
@@ -55,7 +60,7 @@ export function PullRequestChip({ url }: { url: string }) {
   );
 }
 
-/** A task's pull request named inside a row that opens something else. */
+/** A worker's pull request named inside a row that opens something else. */
 export function PullRequestMark({ url }: { url: string }) {
   const number = pullRequestNumber(url);
   return (
@@ -66,7 +71,17 @@ export function PullRequestMark({ url }: { url: string }) {
   );
 }
 
-/** The harness mark and model a task runs on, such as "Codex · GPT-5". */
+/** A worker that works in another worker's checkout, such as a reviewer on the builder's. */
+export function SharedWorktreeMark({ from }: { from: string }) {
+  return (
+    <span className="flex shrink-0 items-center gap-1 text-caption text-muted">
+      <Worktree aria-hidden="true" className="size-icon-sm" />
+      Shared with {from}
+    </span>
+  );
+}
+
+/** The harness mark and model a worker runs on, such as "Codex · GPT-5". */
 export function WorkerHarness({
   provider,
   modelId,

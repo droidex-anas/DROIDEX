@@ -22,19 +22,22 @@ export function ProjectPanel({
   plan,
   tab,
   onTab,
-  workerTaskId,
+  workerId,
   onOpenWorker,
 }: {
   project: ProjectView;
   plan: ProjectRead<ProjectPlan | null>;
   tab: ProjectPanelTab;
   onTab: (tab: ProjectPanelTab) => void;
-  workerTaskId: string | null;
-  onOpenWorker: (taskId: string | null) => void;
+  workerId: string | null;
+  onOpenWorker: (workerId: string | null) => void;
 }) {
   const id = useId();
   const [filePath, setFilePath] = useState<string | null>(null);
-  const worker = workerTaskId ? project.tasks.find((task) => task.id === workerTaskId) : undefined;
+  const task = project.tasks.find((entry) =>
+    entry.workers.some((candidate) => candidate.id === workerId),
+  );
+  const worker = task?.workers.find((entry) => entry.id === workerId);
 
   return (
     <aside
@@ -43,10 +46,12 @@ export function ProjectPanel({
       // eslint-disable-next-line design-policy/design-tokens -- a docked panel beside the transcript keeps a divider-strong split (rules.md)
       className="flex w-project-panel shrink-0 flex-col border-l border-divider-strong"
     >
-      {worker ? (
+      {task && worker ? (
         <WorkerDetail
-          task={worker}
-          planTask={plan.value?.tasks.find((task) => task.id === worker.id)}
+          key={worker.id}
+          task={task}
+          worker={worker}
+          planTask={plan.value?.tasks.find((entry) => entry.id === task.id)}
           onBack={() => {
             onOpenWorker(null);
           }}

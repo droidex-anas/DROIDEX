@@ -1,19 +1,19 @@
 import type { PermissionRequest, ProjectView } from '@droidex/protocol';
 import type { AppState } from '../../hooks/useStore';
 
-/** Each worker's first permission request, by task. */
+/** Each worker's first permission request, by worker id. */
 export function workerPermissions(
   state: Pick<AppState, 'pendingPermissions'>,
   project: ProjectView,
 ): Record<string, PermissionRequest> {
   const found: Record<string, PermissionRequest> = {};
-  for (const task of project.tasks) {
-    const id = task.workerAppSessionId;
+  for (const worker of project.tasks.flatMap((task) => task.workers)) {
+    const id = worker.appSessionId;
     const request =
       id && Object.hasOwn(state.pendingPermissions, id)
         ? state.pendingPermissions[id]?.[0]
         : undefined;
-    if (request) found[task.id] = request;
+    if (request) found[worker.id] = request;
   }
   return found;
 }

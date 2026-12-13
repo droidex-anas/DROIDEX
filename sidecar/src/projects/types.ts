@@ -1,4 +1,10 @@
-import type { DroidProfile, ProjectLead, ProjectTaskState, ProviderKind } from '@droidex/protocol';
+import type {
+  DroidProfile,
+  ProjectLead,
+  ProjectTaskState,
+  ProjectWorkerView,
+  ProviderKind,
+} from '@droidex/protocol';
 import type { GateKind } from './gateNet.js';
 
 /** Launch settings kept while a worker is waiting for admission. */
@@ -17,11 +23,23 @@ export interface ProjectCommandGrant {
   expiresAt: number;
 }
 
-/** A PLAN.md task's runtime state. PLAN.md owns its title, harness and order. */
 export interface ProjectTask {
   id: string;
-  workerAppSessionId?: string;
-  /** When the task began waiting for one of the three worker slots; set while its state is `queued`. */
+  state: ProjectTaskState;
+  workers: ProjectWorker[];
+  /** The workers whose BRIEF.md and HANDOFF.md the task folder's copies mirror. */
+  briefFrom?: string;
+  handoffFrom?: string;
+  resolvedSummary?: string;
+  resolvedAt?: number;
+  pendingQuestion?: string;
+}
+
+export interface ProjectWorker extends ProjectWorkerView {
+  /** At least one launch of this worker took its first turn. */
+  started?: true;
+  worktree?: string;
+  branch?: string;
   queuedAt?: number;
   /** A restart may reuse the same session. */
   assignmentId?: string;
@@ -29,13 +47,15 @@ export interface ProjectTask {
   ports?: string;
   queuedLaunch?: QueuedWorkerLaunch;
   pendingStart?: {
-    previous: Pick<
-      ProjectTask,
-      'assignmentId' | 'workerAppSessionId' | 'queuedAt' | 'ports' | 'queuedLaunch'
+    previous?: Pick<
+      ProjectWorker,
+      'assignmentId' | 'appSessionId' | 'modelId' | 'queuedAt' | 'ports' | 'queuedLaunch'
     > & {
-      state: 'planned' | 'paused' | 'queued';
+      state: 'paused' | 'queued';
     };
     previousBrief?: string;
+    previousCanonical?: string;
+    previousBriefFrom?: string;
     briefVersion: string;
   };
   handoffUpdatedAt?: number;
@@ -46,9 +66,7 @@ export interface ProjectTask {
     options: string[];
     createdAt: number;
   };
-  pullRequestUrl?: string;
-  state: ProjectTaskState;
-  resumeState?: Exclude<ProjectTaskState, 'waiting on you'>;
+  resumeState?: 'queued' | 'working' | 'paused';
 }
 
 /** What a polled pull request showed last, so a change while the app was closed still wakes the lead. */
@@ -78,9 +96,15 @@ export type ProjectWaiting = {
   text: string;
   createdAt: number;
 } & (
-  | { kind: 'question' | 'failure' | 'wake-cap'; taskId?: string; options: string[] }
+  | {
+      kind: 'question' | 'failure' | 'wake-cap';
+      taskId?: string;
+      workerId?: string;
+      options: string[];
+    }
   | {
       kind: 'gate';
+      workerId: string;
       taskId: string;
       options: ['Approve', 'Deny'];
       appSessionId: string;

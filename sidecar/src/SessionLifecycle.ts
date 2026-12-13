@@ -211,6 +211,8 @@ type LifecycleError = Omit<Extract<ServerEvent, { type: 'error' }>, 'type'>;
 
 export interface SessionLifecycleDependencies {
   onUserPrompt?: (appSessionId: string) => void;
+  // Why a chat may take no new turn, such as a Project worker that has finished.
+  refusedTurn?: (appSessionId: string) => string | undefined;
   onTurnEnded?: (
     session: LiveSession,
     turn: TypedTurn | DelegatedTurn | undefined,
@@ -2187,6 +2189,11 @@ export class SessionLifecycle {
   }
 
   async prepareTurn(appSessionId: string): Promise<LiveSession | undefined> {
+    const refusal = this.dependencies.refusedTurn?.(appSessionId);
+    if (refusal) {
+      this.dependencies.emitError({ appSessionId, message: refusal });
+      return undefined;
+    }
     let liveSession = this.dependencies.registry.getLive(appSessionId);
     // A send that lands while the runtime is being released must wait for that
     // close and reopen, not vanish. Retirement makes this window reachable.
@@ -2489,6 +2496,12 @@ export class SessionLifecycle {
       this.publishTurnSettled(liveSession);
       if (!stopped && !liveSession.turn.pendingSends.length) d.onTurnEnded?.(liveSession, turn);
     } else {
+      // A prompt queued just before a worker finished must not run in the checkout it handed off.
+      const refusal = d.refusedTurn?.(stableAppSessionId);
+      if (refusal) {
+        liveSession.turn.clearPending();
+        d.emitError({ appSessionId: stableAppSessionId, message: refusal });
+      }
       const next = liveSession.turn.takeNext();
       this.publishTurnSettled(liveSession);
       if (next !== undefined) void this.driveInBackground(stableAppSessionId, next);

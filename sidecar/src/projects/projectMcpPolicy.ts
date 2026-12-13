@@ -4,12 +4,13 @@ export const PROJECT_MCP_SERVER_NAME = 'droidex-project';
 
 export type ProjectRole = { projectId: string } & (
   | { role: 'lead'; taskId?: never }
-  | { role: 'worker'; taskId: string }
+  | { role: 'worker'; taskId: string; workerId: string }
   | { role: 'rescue'; taskId: string }
 );
 
 export const LEAD_TOOL_NAMES = [
   'start_agent',
+  'resolve_task',
   'route',
   'check_limits',
   'message_agent',

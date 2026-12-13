@@ -7,3 +7,8 @@ import { isSideChat } from './sideChats';
 export function isListedChat(session: SessionSummary): boolean {
   return !isSideChat(session) && !session.projectTools;
 }
+
+/** A Project's lead, whichever version of the lead's tools it started with. */
+export function isProjectLead(session: SessionSummary): boolean {
+  return session.projectTools?.startsWith('lead-') === true;
+}

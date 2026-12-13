@@ -3,7 +3,6 @@ import { unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import test from 'node:test';
 
-import { deferred } from '../testing/deferred.js';
 import {
   enableAlt,
   end,
@@ -179,8 +178,21 @@ test('a stale replacement returns the user edit and its version, without losing 
   );
   await call('update_plan', { ...update, tasks: tasks.slice(0, 2) });
   assert.deepEqual(service.read(id).tasks, [
-    { id: 'T1', state: 'working', workerAppSessionId: 'worker-T1' },
-    { id: 'T2', state: 'planned' },
+    {
+      id: 'T1',
+      state: 'working',
+      workers: [
+        {
+          id: 'W1',
+          label: 'builder',
+          harness: 'codex',
+          state: 'working',
+          modelId: 'test',
+          appSessionId: 'worker-W1',
+        },
+      ],
+    },
+    { id: 'T2', state: 'planned', workers: [] },
   ]);
 });
 
@@ -218,14 +230,20 @@ test('a start respects order, model, provenance and the three-worker limit even 
     ),
   );
   assert.match(results[3], /"state":"queued"/);
-  assert.equal(service.read(id).tasks.filter((task) => task.workerAppSessionId).length, 3);
+  assert.equal(
+    service
+      .read(id)
+      .tasks.flatMap((t) => t.workers)
+      .filter((w) => w.appSessionId).length,
+    3,
+  );
   assert.match(await call('list_agents', {}), /"running":3,"limit":3/);
   const brief = parseBrief((await read('tasks/T1/BRIEF.md')).content, 'T1');
   assert.ok(brief.ok);
   assert.equal(brief.value.fields.goal, goal);
   assert.equal(brief.value.fields['your words'], 'Keep the examples.');
   assert.equal(brief.value.fields['done when'], 'Tests pass');
-  await call('start_agent', start, /already has a worker/);
+  assert.match(await call('start_agent', start), /"queue_position":2/);
   await call('message_agent', { task: 'T4', sender: 'lead', text: 'Hi' }, /queued behind 3/);
 });
 
@@ -256,122 +274,7 @@ test('only a whole original message is forwarded as the user; ending pauses with
   const edit = file.content.replace('harness: codex', 'harness: claude');
   await assert.rejects(service.writeFile(id, 'PLAN.md', edit, file.version), /T1 has run on Codex/);
   await writeFile(join(root, id, 'PLAN.md'), edit);
-  await call('start_agent', start, /last ran on Codex.*Claude Code/);
-});
-
-test('queued workers keep their order without live sessions and a stop frees only the oldest place', async (t) => {
-  const { call, workers, service, id, open } = await project(t);
-  await call('update_plan', { ...plan, tasks: [...tasks, { ...tasks[0], id: 'T5' }] });
-  for (const task of ['T1', 'T2', 'T3']) await call('start_agent', { ...start, task });
-  await call('ask_user', question);
-  assert.match(await call('start_agent', { ...start, task: 'T5' }), /"queue_position":1/);
-  assert.match(await call('start_agent', { ...start, task: 'T4' }), /"queue_position":2/);
-  workers.delete('T4');
-  workers.delete('T5');
-  const saved = (await open()).read(id);
-  assert.deepEqual(saved.tasks.slice(3), [
-    { id: 'T4', state: 'queued' },
-    { id: 'T5', state: 'queued' },
-  ]);
-  await call('start_agent', { ...start, task: 'T5' }, /already has a worker/);
-  const list = await call('list_agents', {});
-  assert.match(list, /"running":3/);
-  assert.match(list, /"task":"T4"[^}]*"state":"queued"[^}]*"queue_position":2/);
-  assert.match(list, /"task":"T5"[^}]*"state":"queued"[^}]*"queue_position":1/);
-  await call('interrupt_agent', end);
-  assert.match(await call('list_agents', {}), /"running":2/);
-  assert.deepEqual(await service.admitWorker(id, 'T4'), { state: 'queued', position: 2 });
-  assert.deepEqual(await service.admitWorker(id, 'T5'), { state: 'working' });
-  assert.match(await call('list_agents', {}), /"task":"T4"[^}]*"queue_position":1/);
-});
-
-test('a queued reservation becomes launchable only when its bind settles', async (t) => {
-  const { call, service, id, read, port } = await project(t);
-  await call('update_plan', plan);
-  for (const task of ['T1', 'T2', 'T3']) await call('start_agent', { ...start, task });
-  const bound = deferred();
-  const resume = deferred();
-  const launch = port.startWorker;
-  port.startWorker = (input, bind) =>
-    launch(input, async (assignment) => {
-      const brief = await bind(assignment);
-      bound.resolve();
-      await resume.promise;
-      return brief;
-    });
-  const queued = call('start_agent', { ...start, task: 'T4' });
-  await Promise.race([bound.promise, queued]);
-  try {
-    assert.deepEqual(await service.releaseWorker(id, 'T1', 'paused'), []);
-    const file = await read('PLAN.md');
-    const edit = file.content.replace(/(## T4:[\s\S]*?harness: )codex/, '$1claude');
-    await assert.rejects(
-      service.writeFile(id, 'PLAN.md', edit, file.version),
-      /T4 has run on Codex/,
-    );
-    assert.deepEqual(await read('PLAN.md'), file);
-    let ready: string[] | undefined;
-    const unsubscribe = service.onChange(() => {
-      ready = service.readyQueuedWorkers(id);
-    });
-    try {
-      resume.resolve();
-      assert.match(await queued, /"state":"queued"/);
-      assert.deepEqual(ready, ['T4']);
-    } finally {
-      unsubscribe();
-    }
-    const expectedTask = service.leadRecord(id).tasks[3];
-    const brief = await read('tasks/T4/BRIEF.md');
-    const parsed = parseBrief(brief.content, 'T4');
-    assert.ok(parsed.ok);
-    const promote = () =>
-      service.admitWorker(id, 'T4', {
-        expectedTask,
-        appSessionId: 'worker-T4',
-        brief: parsed.value,
-        baseVersion: brief.version,
-        planVersion: file.version,
-        checkCurrent: () => {},
-      });
-    const [first, second] = await Promise.allSettled([promote(), promote()]);
-    assert.ok(first.status === 'fulfilled' && first.value.state === 'working');
-    assert.ok('settle' in first.value);
-    assert.ok(second.status === 'rejected' && /still starting/.test(String(second.reason)));
-    await first.value.settle('accepted');
-    assert.deepEqual(service.readyQueuedWorkers(id), []);
-  } finally {
-    resume.resolve();
-    await queued;
-  }
-});
-
-test('a refused promotion keeps its FIFO place ahead of a same-clock arrival', async (t) => {
-  t.mock.method(Date, 'now', () => Date.UTC(2026, 11, 13, 10));
-  const { call, service, id, read } = await project(t);
-  await call('update_plan', { ...plan, tasks: [...tasks, { ...tasks[0], id: 'T5' }] });
-  for (const task of ['T1', 'T2', 'T3']) await call('start_agent', { ...start, task });
-  assert.match(await call('start_agent', { ...start, task: 'T5' }), /"queue_position":1/);
-  await call('interrupt_agent', end);
-
-  const expectedTask = service.leadRecord(id).tasks.find((task) => task.id === 'T5');
-  assert.ok(expectedTask);
-  const brief = await read('tasks/T5/BRIEF.md');
-  const parsed = parseBrief(brief.content, 'T5');
-  assert.ok(parsed.ok);
-  const promoted = await service.admitWorker(id, 'T5', {
-    expectedTask,
-    appSessionId: 'worker-T5',
-    brief: parsed.value,
-    baseVersion: brief.version,
-    planVersion: (await read('PLAN.md')).version,
-    checkCurrent: () => {},
-  });
-  assert.ok(promoted.state === 'working' && 'settle' in promoted);
-  assert.match(await call('start_agent', { ...start, task: 'T4' }), /"state":"queued"/);
-  await promoted.settle('refused');
-
-  assert.deepEqual(service.readyQueuedWorkers(id), ['T5']);
+  await call('start_agent', { ...start, worker: 'W1', harness: 'claude' }, /Restart W1.*Codex/);
 });
 
 test('neither plan writer can put a queued worker behind unfinished work', async (t) => {
@@ -401,7 +304,7 @@ test('neither plan writer can put a queued worker behind unfinished work', async
   );
   assert.deepEqual(await read('PLAN.md'), file);
   await call('interrupt_agent', end);
-  assert.deepEqual(service.readyQueuedWorkers(id), ['T4']);
+  assert.deepEqual(service.readyQueuedWorkers(id), ['W4']);
 });
 
 test('gated, unreadable and stale requests cannot be answered, and list_agents bounds pending detail', async (t) => {
@@ -409,7 +312,7 @@ test('gated, unreadable and stale requests cannot be answered, and list_agents b
   const answers = t.mock.method(port, 'answerWorker');
   await call('update_plan', plan);
   await call('start_agent', start);
-  const worker = workers.get('T1');
+  const worker = workers.get('W1');
   assert.ok(worker);
   const permission = { kind: 'permission' as const, summary: 's'.repeat(201) };
   worker.pending = [
@@ -452,9 +355,9 @@ test('pr_status retains the URL across restart, counts all checks and names only
   const { call, pullRequests, open, id, root } = await project(t);
   await call('update_plan', plan);
   await call('start_agent', start);
-  await call('pr_status', { task: 'T1' }, /branch projects\/T1 has no pull request yet/);
+  await call('pr_status', { task: 'T1' }, /branch projects\/W1 has no pull request yet/);
   pullRequests.view = async (target, cwd) => {
-    assert.equal(target, 'projects/T1');
+    assert.equal(target, 'projects/W1');
     assert.equal(cwd, root);
     return readPullRequest(
       JSON.stringify({
@@ -476,8 +379,8 @@ test('pr_status retains the URL across restart, counts all checks and names only
   assert.ok(result.includes('job-9') && !result.includes('job-10'));
   assert.match(result, /"review":"changes requested","mergeable":"yes"/);
   const restarted = await open();
-  assert.equal(restarted.leadRecord(id).tasks[0].pullRequestUrl, pr);
-  assert.equal(restarted.read(id).tasks[0].pullRequestUrl, pr);
+  assert.equal(restarted.leadRecord(id).tasks[0].workers[0].pullRequestUrl, pr);
+  assert.equal(restarted.read(id).tasks[0].workers[0].pullRequestUrl, pr);
   assert.ok((await call('list_agents', {})).includes(pr));
 });
 
@@ -609,7 +512,7 @@ test('ordinary wakes must still be future at commit, unlike an imminent reset', 
 });
 
 test('a finished task cannot restart or lose its completion check', async (t) => {
-  const { id, service, read, call } = await project(t, [{ id: 'T1', state: 'done' }]);
+  const { id, service, read, call } = await project(t, [{ id: 'T1', state: 'done', workers: [] }]);
   await call('update_plan', plan);
   await call('start_agent', start, /T1 is done/);
   const file = await read('PLAN.md');

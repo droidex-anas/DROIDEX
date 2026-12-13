@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import type { ClientCommand, ProjectView, ServerEvent } from '@droidex/protocol';
+import { session } from '../fixtures/automationFixtures';
 
 const PROJECT: ProjectView = {
   id: 'parser',
@@ -8,8 +9,36 @@ const PROJECT: ProjectView = {
   cwd: '/repo',
   lead: { provider: 'droid' },
   tasks: [
-    { id: 'T1', workerAppSessionId: 'worker-1', state: 'done' },
-    { id: 'T2', workerAppSessionId: 'worker-2', state: 'working' },
+    {
+      id: 'T1',
+      state: 'done',
+      resolvedSummary: 'Nested blocks parse',
+      workers: [
+        { id: 'W1', label: 'builder', harness: 'droid', appSessionId: 'worker-1', state: 'done' },
+      ],
+    },
+    {
+      id: 'T2',
+      state: 'working',
+      workers: [
+        {
+          id: 'W2',
+          label: 'builder',
+          harness: 'droid',
+          appSessionId: 'worker-2',
+          state: 'working',
+          pullRequestUrl: 'https://github.com/o/r/pull/7',
+        },
+        {
+          id: 'W3',
+          label: 'reviewer',
+          harness: 'claude',
+          appSessionId: 'worker-3',
+          state: 'working',
+          sharedWorktreeFrom: 'W2',
+        },
+      ],
+    },
   ],
   waiting: [],
   createdAt: 1,
@@ -22,7 +51,10 @@ const PROJECT: ProjectView = {
 async function openProject(page: Page) {
   const files = new Map([
     ['TEAM.md', { content: 'Ours', version: 'v1' }],
-    ['tasks/T1/HANDOFF.md', { content: 'The parser handles nested blocks.', version: 'h1' }],
+    [
+      'tasks/T1/workers/W1/HANDOFF.md',
+      { content: 'The parser handles nested blocks.', version: 'h1' },
+    ],
   ]);
   const writes: { content: string; baseVersion?: string }[] = [];
   const messages: string[] = [];
@@ -60,7 +92,19 @@ async function openProject(page: Page) {
             send({ type: 'connection', status: 'connected' });
             return;
           case 'sessions.list':
-            send({ type: 'sessions.list', sessions: [], earlierSessionsByCwd: {} });
+            send({
+              type: 'sessions.list',
+              sessions: [
+                {
+                  ...session,
+                  appSessionId: 'worker-3',
+                  provider: 'claude',
+                  projectTools: 'worker-3',
+                  title: 'Review the parser',
+                },
+              ],
+              earlierSessionsByCwd: {},
+            });
             return;
           case 'projects.list':
             send({ type: 'projects.snapshot', projects: [PROJECT] });
@@ -212,10 +256,42 @@ test("a finished worker's handoff opens in the Files tab", async ({ page }) => {
   const panel = page.getByTestId('project-panel');
   await panel.getByRole('tab', { name: 'Workers' }).click();
   await panel.getByTestId('project-worker').filter({ hasText: 'T1' }).click();
-  await panel.getByRole('button', { name: 'tasks/T1/HANDOFF.md' }).click();
+  const detail = panel.getByTestId('project-worker-detail');
+  await expect(detail).toContainText('W1 is done');
+  await expect(detail.getByRole('textbox', { name: 'Prompt' })).toHaveCount(0);
+  await panel.getByRole('button', { name: 'tasks/T1/workers/W1/HANDOFF.md' }).click();
   await expect(panel.getByText('The parser handles nested blocks.')).toBeVisible();
   await panel.getByRole('button', { name: 'Back to files' }).click();
   await expect(panel.getByRole('tab', { name: 'Files' })).toHaveAttribute('aria-selected', 'true');
+});
+
+test('a task with several workers lists each under it and opens the one picked', async ({
+  page,
+}) => {
+  await openProject(page);
+  const panel = page.getByTestId('project-panel');
+  await expect(panel).toContainText('Verified: Nested blocks parse');
+  await expect(panel).toContainText('2 workers, 2 active');
+
+  await panel.getByRole('tab', { name: 'Workers' }).click();
+  const task = panel.getByTestId('project-task-workers');
+  await expect(task).toContainText('T2');
+  const workers = task.getByTestId('project-worker');
+  await expect(workers).toHaveCount(2);
+  const builder = workers.filter({ hasText: 'builder' });
+  const reviewer = workers.filter({ hasText: 'reviewer' });
+  await expect(builder).toContainText('W2');
+  await expect(builder).toContainText('#7');
+  await expect(reviewer).toContainText('W3');
+  await expect(reviewer).toContainText('Shared with W2');
+
+  await reviewer.click();
+  const detail = panel.getByTestId('project-worker-detail');
+  await expect(detail).toContainText('W3 · reviewer');
+  await expect(detail).toContainText('Shared with W2');
+  await expect(detail.getByRole('textbox', { name: 'Prompt' })).toContainText(
+    'Message W3, the T2 reviewer',
+  );
 });
 
 test('the delete confirmation takes focus and gives it back to Delete', async ({ page }) => {
@@ -281,6 +357,7 @@ test('a gated worker prompt shows once, as Deny and Approve with no reply', asyn
             id: 'gate-1',
             kind: 'gate',
             taskId: 'T2',
+            workerId: 'W2',
             text: 'deploy: vercel --prod',
             options: ['Approve', 'Deny'],
             requestId: 'deploy-1',
@@ -292,6 +369,7 @@ test('a gated worker prompt shows once, as Deny and Approve with no reply', asyn
   });
   const strip = page.getByTestId('project-waiting');
   await expect(strip.getByText('deploy: vercel --prod', { exact: true })).toBeVisible();
+  await expect(strip).toContainText('Approval · T2 · W2');
   await expect(strip.getByText('vercel --prod', { exact: true })).toHaveCount(0);
   await expect(strip.getByRole('button', { name: 'Allow once' })).toHaveCount(0);
   await expect(strip.getByRole('button', { name: /Reply/ })).toHaveCount(0);
@@ -300,5 +378,5 @@ test('a gated worker prompt shows once, as Deny and Approve with no reply', asyn
   await strip.getByRole('button', { name: 'Approve' }).click();
   await expect.poll(() => bridge.answers).toEqual([{ waitingId: 'gate-1', answer: 'Approve' }]);
   await strip.getByRole('button', { name: 'Review' }).click();
-  await expect(page.getByTestId('project-worker-detail')).toBeVisible();
+  await expect(page.getByTestId('project-worker-detail')).toContainText('W2 · builder');
 });

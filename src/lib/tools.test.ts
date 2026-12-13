@@ -180,6 +180,14 @@ test('describeToolCall categorises a namespaced tool by its bare name and keeps 
   assert.equal(issue.source, 'github');
 });
 
+test('resolve_task labels the target task on success and refusal', () => {
+  const args = { task: 'T2', summary: 'Tests pass' };
+  const resolved = describeToolCall('mcp__droidex-project__resolve_task', args);
+  assert.equal(`${resolved.verb} ${resolved.object}`, 'Resolved T2');
+  const refused = describeToolCall('droidex-project___resolve_task', args, { failed: true });
+  assert.equal(`${refused.verb} ${refused.object}`, "Didn't resolve T2");
+});
+
 test('the sidebar chat tools say what they did to which chat, under any harness prefix', () => {
   const read = JSON.stringify({ sessionId: 'a', title: 'Release notes', status: 'Recent' });
   for (const name of [
@@ -365,6 +373,14 @@ test('a Project tool says what it did to the Project, under any harness prefix',
   assert.equal(
     tool(project('report'), { status: 'done', message: 'T1 done: shipped' }),
     'Reported T1 done',
+  );
+  assert.equal(
+    tool(
+      project('report'),
+      { status: 'stopped' },
+      '{"handoff_path":"tasks/T1/workers/W1/HANDOFF.md"}',
+    ),
+    'Reported T1 stopped',
   );
   assert.equal(
     tool(project('report'), { status: 'done', message: 'T1 done' }, 'Bad handoff.', true),

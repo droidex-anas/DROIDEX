@@ -39,7 +39,8 @@ const PAIRS: Partial<Record<ProjectWaiting['kind'], readonly [string, string]>> 
 };
 
 interface WorkerPermission {
-  taskId: string;
+  taskId: string | undefined;
+  workerId: string;
   request: PermissionRequest;
 }
 
@@ -55,16 +56,18 @@ export function WaitingStrip({
   onOpenWorker,
 }: {
   project: ProjectView;
-  onOpenWorker: (taskId: string) => void;
+  onOpenWorker: (workerId: string) => void;
 }) {
   const [expanded, setExpanded] = useState(false);
   const permissions = useStoreSelector((state) => workerPermissions(state, project), shallowEqual);
   const gated = gatedRequests(project);
   const held = new Map<string, WorkerPermission>();
   const items: StripItem[] = [];
-  for (const [taskId, request] of Object.entries(permissions)) {
-    if (gated.has(request.requestId)) held.set(request.requestId, { taskId, request });
-    else items.push({ kind: 'permission', key: request.requestId, taskId, request });
+  for (const [workerId, request] of Object.entries(permissions)) {
+    const taskId = project.tasks.find((task) => task.workers.some(({ id }) => id === workerId))?.id;
+    const permission = { taskId, workerId, request };
+    if (gated.has(request.requestId)) held.set(request.requestId, permission);
+    else items.push({ kind: 'permission', key: request.requestId, ...permission });
   }
   items.push(
     ...[...project.waiting]
@@ -107,9 +110,10 @@ export function WaitingStrip({
             {entry.kind === 'permission' ? (
               <PermissionEntry
                 taskId={entry.taskId}
+                workerId={entry.workerId}
                 request={entry.request}
                 onReview={() => {
-                  onOpenWorker(entry.taskId);
+                  onOpenWorker(entry.workerId);
                 }}
               />
             ) : (
@@ -129,10 +133,12 @@ export function WaitingStrip({
 
 function PermissionEntry({
   taskId,
+  workerId,
   request,
   onReview,
 }: {
-  taskId: string;
+  taskId: string | undefined;
+  workerId: string;
   request: PermissionRequest;
   onReview: () => void;
 }) {
@@ -152,6 +158,7 @@ function PermissionEntry({
       iconClassName="text-warning"
       kind="Approval"
       taskId={taskId}
+      workerId={workerId}
       text={detail.split('\n')[0] || request.title || 'This request has no details.'}
     >
       <Button variant="ghost" size="sm" onClick={onReview}>
@@ -193,7 +200,7 @@ function WaitingEntry({
   item: ProjectWaiting;
   /** The worker's own request this gate holds, while the worker still waits on it. */
   permission: WorkerPermission | undefined;
-  onOpenWorker: (taskId: string) => void;
+  onOpenWorker: (workerId: string) => void;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -216,7 +223,13 @@ function WaitingEntry({
   };
 
   return (
-    <Entry {...LOOKS[item.kind]} taskId={item.taskId} text={item.text} error={error}>
+    <Entry
+      {...LOOKS[item.kind]}
+      taskId={item.taskId}
+      workerId={item.workerId}
+      text={item.text}
+      error={error}
+    >
       {pair ? (
         <>
           {permission && (
@@ -224,7 +237,7 @@ function WaitingEntry({
               variant="ghost"
               size="sm"
               onClick={() => {
-                onOpenWorker(permission.taskId);
+                onOpenWorker(permission.workerId);
               }}
             >
               Review
@@ -306,6 +319,7 @@ function Entry({
   iconClassName,
   kind,
   taskId,
+  workerId,
   text,
   error,
   children,
@@ -314,6 +328,7 @@ function Entry({
   iconClassName: string;
   kind: string;
   taskId: string | undefined;
+  workerId: string | undefined;
   text: string;
   error?: string | null;
   children: ReactNode;
@@ -327,6 +342,7 @@ function Entry({
         <span className="truncate">
           {kind}
           {taskId && ` · ${taskId}`}
+          {workerId && ` · ${workerId}`}
           {title && ` · ${title}`}
         </span>
       </span>

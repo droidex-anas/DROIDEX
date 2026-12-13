@@ -46,7 +46,7 @@ export function ProjectRoute({ projectId }: { projectId: string }) {
 function ProjectWorkspace({ project, leadPx }: { project: ProjectView; leadPx: number }) {
   const [panelOpen, setPanelOpen] = useState(true);
   const [tab, setTab] = useState<ProjectPanelTab>('plan');
-  const [workerTaskId, setWorkerTaskId] = useState<string | null>(null);
+  const [workerId, setWorkerId] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const plan = useProjectRead(project.id, project.updatedAt, readProjectPlan);
   const titles = useMemo(
@@ -54,9 +54,9 @@ function ProjectWorkspace({ project, leadPx }: { project: ProjectView; leadPx: n
     [plan.value],
   );
 
-  const openWorker = (taskId: string | null) => {
-    setWorkerTaskId(taskId);
-    if (taskId === null) return;
+  const openWorker = (id: string | null) => {
+    setWorkerId(id);
+    if (id === null) return;
     setTab('workers');
     setPanelOpen(true);
   };
@@ -107,7 +107,7 @@ function ProjectWorkspace({ project, leadPx }: { project: ProjectView; leadPx: n
               plan={plan}
               tab={tab}
               onTab={setTab}
-              workerTaskId={workerTaskId}
+              workerId={workerId}
               onOpenWorker={openWorker}
             />
           )}

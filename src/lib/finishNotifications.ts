@@ -6,7 +6,7 @@ import { classifyEvent } from './transcript';
 import { sessionIsLive } from './sessions';
 import { resetLabel } from './usageLimit';
 import { getLocalStorage } from './localStorage';
-import { isListedChat } from './listedChats';
+import { isListedChat, isProjectLead } from './listedChats';
 
 export interface FinishNotificationSettings {
   enabled: boolean;
@@ -165,7 +165,7 @@ export function collectFinishedSessions(input: {
     // A banner opens its chat as a tab, or a lead's Project, so it is only for
     // chats the sidebar lists and Project leads; workers report to their lead.
     if (!session.appSessionId) continue;
-    if (!isListedChat(session) && session.projectTools !== 'lead-1') continue;
+    if (!isListedChat(session) && !isProjectLead(session)) continue;
     // Same generating rule as the rest of the app (streaming + phase).
     if (sessionIsLive(session)) {
       stillWorking.add(session.appSessionId);

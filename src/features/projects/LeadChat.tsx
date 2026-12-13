@@ -19,7 +19,7 @@ export function LeadChat({
   onOpenWorker,
 }: {
   project: ProjectView;
-  onOpenWorker: (taskId: string) => void;
+  onOpenWorker: (workerId: string) => void;
 }) {
   const leadId = project.lead.appSessionId;
   const lead = useStoreSelector((state): SessionSummary | undefined => {

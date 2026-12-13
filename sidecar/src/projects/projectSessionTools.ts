@@ -6,8 +6,8 @@ import type { ProjectRecord } from './types.js';
 
 const ROLES = ['lead', 'worker', 'rescue'] as const;
 const TOOL_SETS: Record<ProjectRole['role'], ProjectToolSet> = {
-  lead: 'lead-1',
-  worker: 'worker-2',
+  lead: 'lead-2',
+  worker: 'worker-3',
   rescue: 'rescue-1',
 };
 
@@ -58,6 +58,8 @@ export interface ProjectSessionTools {
   >;
   /** Whether a turn the chat was running when DROIDEX stopped may continue on its own. */
   mayContinue(appSessionId: string): Promise<boolean>;
+  /** Why the chat may take no new turn: its Project worker has finished. */
+  refusedTurn(appSessionId: string): string | undefined;
   /** The user typed into a chat; a lead may pass these words on as the user's. */
   heardUser(appSessionId: string, text: string): void;
 }
@@ -71,8 +73,11 @@ export function roleByMembership(
   for (const record of records) {
     if (record.archivedAt !== undefined) continue;
     if (record.lead.appSessionId === appSessionId) return { projectId: record.id, role: 'lead' };
-    const task = record.tasks.find((candidate) => candidate.workerAppSessionId === appSessionId);
-    if (task) return { projectId: record.id, role: 'worker', taskId: task.id };
+    for (const task of record.tasks) {
+      const worker = task.workers.find((entry) => entry.appSessionId === appSessionId);
+      if (worker)
+        return { projectId: record.id, role: 'worker', taskId: task.id, workerId: worker.id };
+    }
   }
   return undefined;
 }

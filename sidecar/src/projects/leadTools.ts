@@ -2,19 +2,21 @@ import {
   DROID_PROFILES,
   PROVIDER_KINDS,
   type DroidProfile,
-  type ProjectPlan,
   type ProviderKind,
 } from '@droidex/protocol';
 import { z } from 'zod';
 
 import { droidProfileLabel, enabledDroidProfiles } from '../droidProfiles.js';
 import type { HarnessLimits } from '../providers/harnessLimits.js';
+import { workerFolder } from './projectFolder.js';
 import { parsePlan, parseTeamRouting, type Brief } from './formats.js';
 import type { ApprovalGate } from './gateApproval.js';
 import type { PullRequestPort } from './pullRequests.js';
 import { routeTask } from './routing.js';
 import {
   checkTaskOrder,
+  checkReview,
+  nextWorkerId,
   MAX_WAKE_MINUTES,
   projectHarnessNames as names,
   workerSlots,
@@ -22,9 +24,21 @@ import {
   type ProjectService,
 } from './ProjectService.js';
 import type { LEAD_TOOL_NAMES } from './projectMcpPolicy.js';
-import { bounded, text } from './projectInputs.js';
+import {
+  bounded,
+  defaultWorkerLabel,
+  text,
+  WORKER_LABEL_LIMIT,
+  workerId,
+} from './projectInputs.js';
 import { cut, errorMessage, localTime, minutesAgo, projectTool, tooSoon } from './projectTools.js';
-import type { ProjectRecord, ProjectTask, QueuedWorkerLaunch, WakeRequest } from './types.js';
+import type {
+  ProjectRecord,
+  ProjectTask,
+  ProjectWorker,
+  QueuedWorkerLaunch,
+  WakeRequest,
+} from './types.js';
 
 type Pending = { requestId: string; summary: string } & (
   | { kind: 'permission'; gate: ApprovalGate }
@@ -51,6 +65,7 @@ interface Assignment {
   branch: string;
   ports: string | null;
   appSessionId?: string;
+  removeUnstartedWorktree?: () => Promise<void>;
 }
 
 type Answer =
@@ -77,13 +92,19 @@ export interface LeadToolPort {
       | { available: true; models: readonly string[]; defaultModel: string }
     )
   >;
-  worker(taskId: string, appSessionId?: string): Worker | undefined;
+  worker(workerId: string, appSessionId?: string): Worker | undefined;
   workerChanges(worktree: string): Promise<WorktreeChanges | undefined>;
   /** Bind before the first turn, without a session id for a queued workspace.
    * Reuse the task's workspace on restart. A refusal or throw must not leave
    * a worker able to start or run; 'unknown' means one may be running. */
   startWorker: (
-    input: QueuedWorkerLaunch & { taskId: string; queue: boolean },
+    input: QueuedWorkerLaunch & {
+      taskId: string;
+      workerId: string;
+      label: string;
+      sharedWorktreeFrom?: string;
+      queue: boolean;
+    },
     bind: (assignment: Assignment) => Promise<string>,
   ) => Promise<Assignment | null | undefined | 'unknown'>;
   messageWorker(appSessionId: string, message: string): Promise<'now' | 'next-turn' | 'unknown'>;
@@ -107,8 +128,13 @@ const line = (max: number) =>
     .refine((value) => /^(?=.*\S)[^\r\n]+$/.test(value), 'Write one line.');
 const harness = z.enum(PROVIDER_KINDS);
 const profileInput = z.enum(['main', ...DROID_PROFILES]).optional();
+const worker = workerId.optional();
 const startInput = z.object({
   task,
+  worker: worker.describe('Restart a paused worker in place. Omit for a new worker.'),
+  role: line(WORKER_LABEL_LIMIT).optional(),
+  harness: harness.optional(),
+  share_worktree_with: worker,
   model: bounded(80).optional(),
   effort: z.enum(['low', 'medium', 'high']).optional(),
   profile: profileInput,
@@ -122,6 +148,7 @@ const startInput = z.object({
 });
 const answerInput = z.object({
   task,
+  worker,
   request_id: bounded(64),
   decision: z.enum(['allow', 'deny']).optional(),
   option: bounded(200).optional(),
@@ -140,7 +167,7 @@ const planInput = z.object({
         .object({
           id: task,
           title: line(80),
-          owner: text(40),
+          owner: text(WORKER_LABEL_LIMIT),
           harness,
           order: z.number().int().min(1).max(6),
           reviews: task.optional(),
@@ -157,6 +184,7 @@ const wakeInput = z.object({
   at: bounded(64).optional().describe('ISO 8601 or local YYYY-MM-DD HH:MM.'),
   in_minutes: z.number().int().min(5).max(MAX_WAKE_MINUTES).optional(),
   task: task.optional(),
+  worker,
   harness: harness.optional(),
   profile: profileInput,
   note: text(200),
@@ -205,17 +233,18 @@ export function leadTools(
     const task: ProjectTask = record.tasks.find((entry) => entry.id === id) ?? {
       id,
       state: 'planned',
+      workers: [],
     };
-    return { plan, spec, task, worker: port.worker(id, task.workerAppSessionId) };
+    return { plan, spec, task };
   }
 
   async function handoffStaleness(
     record: RecordSnapshot,
-    worker: Worker | undefined,
+    worker: ProjectWorker,
     updatedAt: number | undefined,
   ) {
     if (updatedAt === undefined) return 'HANDOFF.md is missing.';
-    const changes = worker && (await port.workerChanges(worker.worktree));
+    const changes = worker.worktree && (await port.workerChanges(worker.worktree));
     current(record);
     if (!changes) return 'Worktree could not be checked against HANDOFF.md.';
     if (changes.lastCommitAt !== undefined && changes.lastCommitAt > updatedAt)
@@ -228,78 +257,97 @@ export function leadTools(
     return null;
   }
 
-  function checkAdmission(record: RecordSnapshot, target: Awaited<ReturnType<typeof taskFor>>) {
-    const { plan, task, worker, spec } = target;
-    const { id, harness } = spec;
-    if (task.state === 'done')
-      throw new Error(`${id} is done. Add a new task with update_plan to do more.`);
-    if (
-      task.state === 'waiting on you' ||
-      record.waiting.some((item) => item.taskId === id && item.kind === 'question')
-    )
-      throw new Error(`${id} is waiting on your question to the user. Start it after the answer.`);
-    if (task.state === 'working' || (task.state === 'queued' && task.queuedLaunch)) {
-      throw new Error(
-        `${id} already has a worker (${names[worker?.harness ?? harness]}, ${task.state}). Steer it with message_agent.`,
-      );
-    }
-    checkTaskOrder(record.tasks, plan, spec);
-    if (worker && worker.harness !== harness)
-      throw new Error(
-        `${id} last ran on ${names[worker.harness]}. Moving it to ${names[harness]} needs the user's tap: use move_task.`,
-      );
+  function workerCandidates(task: ProjectTask, id: string | undefined) {
+    const candidates = task.workers.filter((worker) => !id || worker.id === id);
+    if (id && !candidates.length)
+      throw new Error(`${id} is not on ${task.id}. Check list_agents for its worker ids.`);
+    return candidates;
   }
 
-  function checkReview(
-    record: RecordSnapshot,
-    plan: ProjectPlan,
-    spec: ProjectPlan['tasks'][number],
-  ) {
-    for (const other of plan.tasks) {
-      if (other.id !== spec.reviews && other.reviews !== spec.id) continue;
-      const previous = record.tasks.find((t) => t.id === other.id);
-      if (port.worker(other.id, previous?.workerAppSessionId)?.harness === spec.harness)
-        throw new Error(
-          `${spec.id} and ${other.id} need different harnesses for review. Use update_plan.`,
-        );
+  function oneWorker<T extends { worker: ProjectWorker }>(task: ProjectTask, eligible: T[]) {
+    if (eligible.length > 1) {
+      const choices = eligible
+        .map(({ worker }) => `${worker.id} (${names[worker.harness]})`)
+        .join(', ');
+      throw new Error(`${task.id} has multiple matching workers: ${choices}. Specify worker.`);
     }
+    return eligible.at(0);
+  }
+
+  function select(
+    task: ProjectTask,
+    id: string | undefined,
+    matches: (worker: ProjectWorker, live: Worker | undefined) => boolean = () => true,
+  ) {
+    const candidates = workerCandidates(task, id)
+      .map((worker) => ({ worker, live: port.worker(worker.id, worker.appSessionId) }))
+      .filter(({ worker, live }) => matches(worker, live));
+    return oneWorker(task, candidates);
   }
 
   async function start(input: z.infer<typeof startInput>, initial: RecordSnapshot) {
     const { task: id, effort } = input;
-    if (initial.tasks.some((task) => task.id === id && task.pendingStart))
-      await projects.retryWorkerStartSettlement(projectId, id, current);
+    const known = initial.tasks.find((t) => t.id === id);
+    for (const worker of known?.workers ?? []) {
+      if (
+        worker.pendingStart &&
+        (input.worker === worker.id || (!input.worker && !projects.isInterruptedStart(worker)))
+      )
+        await projects.retryWorkerStartSettlement(projectId, id, worker.id, current);
+    }
     const record = current();
-    const target = await taskFor(record, id);
-    const { plan, task, spec } = target;
-    const provider = spec.harness;
-    checkAdmission(record, target);
-    checkReview(record, plan, spec);
+    const { plan, task, spec } = await taskFor(record, id);
+    if (task.state === 'done')
+      throw new Error(`${id} is done. Add a new task with update_plan to do more.`);
+    if (task.pendingQuestion)
+      throw new Error(`${id} is waiting on your question to the user. Start it after the answer.`);
+    if (!task.workers.some((w) => w.started)) checkTaskOrder(record.tasks, plan, spec);
+    const previous = input.worker ? select(task, input.worker)?.worker : undefined;
+    const provider = input.harness ?? previous?.harness ?? spec.harness;
+    const label = input.role?.trim() ?? previous?.label ?? defaultWorkerLabel(spec.owner);
+    if (previous) {
+      if (previous.state !== 'paused')
+        throw new Error(`${previous.id} is ${previous.state}. Only a paused worker can restart.`);
+      if (provider !== previous.harness || label !== previous.label || input.share_worktree_with)
+        throw new Error(
+          `Restart ${previous.id} in its own worktree as ${previous.label} on ${names[previous.harness]}. Omit role, harness and share_worktree_with.`,
+        );
+    }
+    const workerId = previous?.id ?? nextWorkerId(record.tasks);
+    const sharedWorktreeFrom = previous?.sharedWorktreeFrom ?? input.share_worktree_with;
+    if (sharedWorktreeFrom) {
+      const source = task.workers.find((w) => w.id === sharedWorktreeFrom);
+      if (!source?.worktree || !source.branch || source.pendingStart)
+        throw new Error(
+          `${sharedWorktreeFrom} has no available worktree on ${id}. Choose another worker.`,
+        );
+    }
+    checkReview(record.tasks, plan, spec, { label, harness: provider });
     const words = briefWords(input, record, port);
     const profile = launchProfile(provider, input.profile);
     const info = await port.harness(provider, profile);
     current();
     const model = workerModel(provider, info, input.model);
-    const path = `tasks/${id}/BRIEF.md`;
-    const baseVersion = await projects.briefVersion(projectId, id);
-    const queue = workerSlots(current().tasks).admission(id).state === 'queued';
+    const path = `${workerFolder(id, workerId)}/BRIEF.md`;
+    const baseVersion = await projects.briefVersion(projectId, id, workerId);
+    const queue = workerSlots(current().tasks).admission(workerId).state === 'queued';
     const started = await launchWorker(projects, projectId, port.startWorker, {
       settings: {
         taskId: id,
+        workerId,
+        label,
+        sharedWorktreeFrom,
         harness: provider,
         model,
         profile,
         queue,
-        restart: task.state === 'paused',
+        restart: !!previous,
         effort: provider === 'droid' || provider === 'opencode' ? undefined : effort,
       },
-      task,
+      previous,
       planVersion: plan.version,
       baseVersion,
       checkCurrent: current,
-      checkWorkspace: (assignment) => {
-        checkWorkspace(current(), port, task, assignment);
-      },
       brief: {
         taskId: id,
         title: spec.title,
@@ -308,7 +356,15 @@ export function leadTools(
           'your words': words,
           task: input.task_text,
           'done when': spec.doneWhen,
-          context: input.context?.trim() ? input.context : 'none',
+          context:
+            [
+              sharedWorktreeFrom
+                ? `Shared checkout with ${sharedWorktreeFrom}. Coordinate edits and preserve their changes.`
+                : undefined,
+              input.context?.trim(),
+            ]
+              .filter(Boolean)
+              .join('\n') || 'none',
           'already decided': input.already_decided?.trim() ? input.already_decided : 'none',
           'may touch': input.may_touch.map((glob) => `- ${glob}`).join('\n') || 'none',
           'needs a yes': 'merge to main, deploy, delete, spend, send outside, change goal',
@@ -320,6 +376,8 @@ export function leadTools(
     const { result, queuePosition } = started;
     return {
       task: id,
+      worker: workerId,
+      shared_worktree_with: sharedWorktreeFrom ?? null,
       state: queuePosition === undefined ? 'working' : 'queued',
       harness: provider,
       model,
@@ -335,11 +393,20 @@ export function leadTools(
 
   async function answer(input: z.infer<typeof answerInput>, record: RecordSnapshot) {
     const { task: id, request_id: requestId } = input;
-    const { task, worker } = await taskFor(record, id);
-    const session = task.workerAppSessionId;
-    const request = pendingRequests(task, worker).find((item) => item.requestId === requestId);
-    if (!session || !request || !isRunning(task, worker)) {
-      const prior = session && port.answeredRequest(session, requestId);
+    const { task } = await taskFor(record, id);
+    const target = select(
+      task,
+      input.worker,
+      (w, live) => canMessage(w) && pendingRequests(w, live).some((p) => p.requestId === requestId),
+    );
+    const session = target?.worker.appSessionId;
+    const request =
+      target && pendingRequests(target.worker, target.live).find((p) => p.requestId === requestId);
+    if (!target || !session || !request) {
+      const prior = task.workers
+        .filter((w) => !input.worker || w.id === input.worker)
+        .map((w) => (w.appSessionId ? port.answeredRequest(w.appSessionId, requestId) : undefined))
+        .find(Boolean);
       if (prior) {
         const ago = minutesAgo(prior.at);
         throw new Error(`That request was already answered by the ${prior.by} ${ago}.`);
@@ -349,9 +416,9 @@ export function leadTools(
     const reply = workerAnswer(input, request);
     if (record.waiting.some((item) => item.id === requestId))
       throw new Error(`${id} has no request ${requestId}.`);
-    if (task.pendingQuestion?.requestId === requestId && !('decision' in reply)) {
+    if (target.worker.pendingQuestion?.requestId === requestId && !('decision' in reply)) {
       const answer = 'option' in reply ? reply.option : reply.text;
-      await projects.answerWorkerQuestion(projectId, task, () => {
+      await projects.answerWorkerQuestion(projectId, target.worker, () => {
         current();
         return port.messageWorker(session, `From the lead:\n\n${answer}`);
       });
@@ -359,8 +426,12 @@ export function leadTools(
     return { task: id, request_id: requestId, kind: request.kind, answered_by: 'lead' };
   }
 
-  async function pullRequest(record: RecordSnapshot, id: string, worker: Worker | undefined) {
-    if (!worker) throw new Error(`${id} has no branch yet. Start it with start_agent.`);
+  async function pullRequest(
+    record: RecordSnapshot,
+    id: string,
+    worker: ProjectWorker | undefined,
+  ) {
+    if (!worker?.branch) throw new Error(`${id} has no branch yet. Start it with start_agent.`);
     const pr = await pullRequests.view(worker.branch, record.cwd);
     current();
     if (pr.status === 'ok') {
@@ -379,7 +450,7 @@ export function leadTools(
   async function timedWake(input: z.infer<typeof wakeInput>): Promise<WakeRequest> {
     const { kind, harness, at, in_minutes: minutes, note } = input;
     if (kind === 'limit-reset') {
-      if (!harness || input.task || at !== undefined || minutes !== undefined)
+      if (!harness || input.task || input.worker || at !== undefined || minutes !== undefined)
         throw new Error(
           'harness: give a harness, note and optional Droid profile for a limit-reset wake.',
         );
@@ -391,7 +462,7 @@ export function leadTools(
         throw new Error(`${name} reports no reset time. Set a time wake instead.`);
       return timeWake(resetAt + 60_000, `${name} limit reset: ${note}`, 'limit-reset');
     }
-    if (input.task || harness || (at === undefined) === (minutes === undefined))
+    if (input.task || input.worker || harness || (at === undefined) === (minutes === undefined))
       throw new Error('at: give either at or in_minutes and a note for a time wake.');
     const now = Date.now();
     return timeWake(
@@ -403,14 +474,20 @@ export function leadTools(
   }
 
   async function setWake(input: z.infer<typeof wakeInput>, record: RecordSnapshot) {
-    const { kind, at, in_minutes: minutes, harness, task: id, note } = input;
+    const { kind, at, in_minutes: minutes, harness, task: id, worker: workerId, note } = input;
     if (input.profile && kind !== 'limit-reset')
       throw new Error('profile: only a Droid limit-reset wake takes a profile.');
     let request: WakeRequest;
     if (kind === 'pull-request') {
       if (!id || at !== undefined || minutes !== undefined || harness)
-        throw new Error('task: give just the task and note for a pull-request wake.');
-      const { worker } = await taskFor(record, id);
+        throw new Error('task: give a task, note and optional worker for a pull-request wake.');
+      const { task } = await taskFor(record, id);
+      const branches = new Set<string>();
+      const worker = select(task, workerId, (w) => {
+        if (!w.branch || branches.has(w.branch)) return false;
+        branches.add(w.branch);
+        return true;
+      })?.worker;
       const { url } = await pullRequest(record, id, worker);
       request = { kind, url, note };
     } else request = await timedWake(input);
@@ -426,9 +503,18 @@ export function leadTools(
   return [
     define(
       'start_agent',
-      'Start one task on its PLAN.md harness, or queue it when three workers are running.',
+      'Start a worker with a fresh checkout, share another worker’s checkout, or restart a paused worker. Queues after three running workers.',
       startInput,
       start,
+    ),
+    define(
+      'resolve_task',
+      'Finish a task after verifying its done-when check and ending all active workers.',
+      z.object({ task, summary: line(400) }),
+      async ({ task: id, summary }, record) => {
+        const { plan } = await taskFor(record, id);
+        return projects.resolveTask(projectId, id, summary.trim(), plan.version, current);
+      },
     ),
     define(
       'route',
@@ -460,14 +546,18 @@ export function leadTools(
     define(
       'message_agent',
       'Send direction as lead, or forward one whole user message unchanged.',
-      z.object({ task, sender: z.enum(['lead', 'user']), text: text(4_000) }),
-      async ({ task: id, sender, text }, record) => {
-        const { task, worker } = await taskFor(record, id);
-        if (task.state === 'queued')
+      z.object({ task, worker, sender: z.enum(['lead', 'user']), text: text(4_000) }),
+      async ({ task: id, worker: workerId, sender, text }, record) => {
+        const { task } = await taskFor(record, id);
+        const target = select(task, workerId, canMessage);
+        if (
+          !target &&
+          task.workers.some((w) => (!workerId || workerId === w.id) && w.state === 'queued')
+        )
           throw new Error(
             `${id} is queued behind 3 running workers. Change its brief by starting it later.`,
           );
-        if (!task.workerAppSessionId || !isRunning(task, worker))
+        if (!target?.worker.appSessionId)
           throw new Error(`${id} has no running worker. Start it with start_agent.`);
         let message: string;
         if (sender === 'user') {
@@ -488,7 +578,7 @@ export function leadTools(
             );
           message = `From the lead:\n\n${text}`;
         }
-        const delivered = await port.messageWorker(task.workerAppSessionId, message);
+        const delivered = await port.messageWorker(target.worker.appSessionId, message);
         return { task: id, sender, delivered };
       },
     ),
@@ -500,35 +590,50 @@ export function leadTools(
     ),
     define(
       'interrupt_agent',
-      'Stop the current turn, or end the worker and keep its worktree for a restart.',
-      z.object({ task, mode: z.enum(['turn', 'end']), reason: text(300) }),
-      async ({ task: id, mode, reason }, record) => {
-        const { task, worker } = await taskFor(record, id);
+      'Stop the current turn, end a running worker, or cancel a queued worker with mode end.',
+      z.object({ task, worker, mode: z.enum(['turn', 'end']), reason: text(300) }),
+      async ({ task: id, worker: workerId, mode, reason }, record) => {
+        const { task } = await taskFor(record, id);
         current(record);
-        if (mode === 'end') projects.assertWorkerMayEnd(task);
+        const target = select(task, workerId, (w, live) =>
+          mode === 'end' ? w.state === 'queued' || canMessage(w) : isRunning(w, live),
+        );
+        if (mode === 'end' && target?.worker.state === 'queued') {
+          if (target.worker.appSessionId) {
+            projects.assertWorkerMayEnd(target.worker);
+            await port.interruptWorker(target.worker.appSessionId, mode, reason);
+          }
+          await projects.releaseWorker(
+            projectId,
+            target.worker.id,
+            'stopped',
+            target.worker,
+            () => {
+              current();
+            },
+          );
+          return { task: id, worker: target.worker.id, mode, state: 'stopped' };
+        }
+        if (!target?.worker.appSessionId) throw new Error(`${id} has no running worker.`);
+        const worker = target.live;
         const stopped = !worker || worker.activity === 'stopped';
-        if (
-          !task.workerAppSessionId ||
-          (task.resumeState ?? task.state) !== 'working' ||
-          (stopped && mode === 'turn')
-        )
-          throw new Error(`${id} has no running worker.`);
+        if (mode === 'end') projects.assertWorkerMayEnd(target.worker);
         if (mode === 'turn' && worker?.activity === 'idle')
           throw new Error(
             `${id} is idle; there is no turn to stop. Send it a message, or use mode "end".`,
           );
-        if (!stopped) {
-          await port.interruptWorker(task.workerAppSessionId, mode, reason);
+        if (mode === 'end' || !stopped) {
+          await port.interruptWorker(target.worker.appSessionId, mode, reason);
           current();
         }
         if (mode === 'end')
-          await projects.releaseWorker(projectId, id, 'paused', task, () => {
+          await projects.releaseWorker(projectId, target.worker.id, 'paused', target.worker, () => {
             current();
           });
         return {
           task: id,
           mode,
-          state: mode === 'end' ? 'paused' : task.state,
+          state: mode === 'end' ? 'paused' : target.worker.state,
           ...(stopped && { message: `${id}'s worker was already stopped.` }),
         };
       },
@@ -539,46 +644,69 @@ export function leadTools(
       z.object({}),
       async (_, record) => {
         const plan = await planFor(record);
-        const tasks = plan?.parsed.ok ? plan.parsed.value.tasks : [];
         const { running, limit, queued } = workerSlots(record.tasks);
-        const workers = await Promise.all(
-          tasks.map(async ({ id, title, harness }) => {
+        const tasks = await Promise.all(
+          (plan?.parsed.ok ? plan.parsed.value.tasks : []).map(async ({ id, title }) => {
             const task = record.tasks.find((t) => t.id === id);
-            const updatedAt = await projects.handoffTime(projectId, id);
-            current(record);
-            const worker = port.worker(id, task?.workerAppSessionId);
-            const stale = (await handoffStaleness(record, worker, updatedAt)) !== null;
-            current(record);
-            return {
-              task: id,
-              title,
-              harness,
-              ...workerDetails(worker, task, updatedAt, stale),
-              state: task?.state ?? 'planned',
-              queue_position: queued.indexOf(id) + 1 || null,
-              app_session_id: task?.workerAppSessionId ?? null,
-              pull_request: task?.pullRequestUrl ?? null,
-            };
+            const workers = await Promise.all(
+              (task?.workers ?? []).map(async (worker) => {
+                const updatedAt = await projects.handoffTime(projectId, id, worker.id);
+                current(record);
+                const stale = (await handoffStaleness(record, worker, updatedAt)) !== null;
+                current(record);
+                const live = port.worker(worker.id, worker.appSessionId);
+                return {
+                  worker: worker.id,
+                  role: worker.label,
+                  harness: worker.harness,
+                  model: worker.modelId ?? null,
+                  state: worker.state,
+                  app_session_id: worker.appSessionId ?? null,
+                  queue_position: queued.indexOf(worker.id) + 1 || null,
+                  worktree: worker.worktree ?? null,
+                  shared_worktree_with: worker.sharedWorktreeFrom ?? null,
+                  pending: pendingRequests(worker, live)
+                    .slice(0, 5)
+                    .map((request) => ({
+                      request_id: request.requestId,
+                      kind: request.kind,
+                      summary: Array.from(request.summary).slice(0, 200).join(''),
+                      gated: request.kind === 'permission' && request.gate !== 'none',
+                    })),
+                  last_report: worker.lastReport ?? null,
+                  handoff_updated_at: isoTime(updatedAt),
+                  handoff_stale: stale,
+                  pull_request: worker.pullRequestUrl ?? null,
+                  ports: worker.ports ?? null,
+                };
+              }),
+            );
+            return { task: id, title, state: task?.state ?? 'planned', workers };
           }),
         );
-        return {
-          plan_version: plan?.version ?? null,
-          running,
-          limit,
-          workers,
-        };
+        return { plan_version: plan?.version ?? null, running, limit, tasks };
       },
     ),
     define(
       'read_handoff',
       'Read a task’s HANDOFF.md and check for newer work in its worktree.',
-      z.object({ task }),
-      async ({ task: id }, record) => {
-        const { worker } = await taskFor(record, id);
-        const file = await projects.readHandoff(projectId, id);
+      z.object({ task, worker }),
+      async ({ task: id, worker: workerId }, record) => {
+        const { task } = await taskFor(record, id);
+        const handoffs = await Promise.all(
+          workerCandidates(task, workerId).map(async (worker) => {
+            const file = await projects.readHandoff(projectId, id, worker.id);
+            return file && { worker, file };
+          }),
+        );
         current(record);
-        if (!file)
+        const selected = oneWorker(
+          task,
+          handoffs.filter((handoff) => handoff !== undefined),
+        );
+        if (!selected)
           throw new Error(`${id} has no HANDOFF.md yet. Its worker writes it with report.`);
+        const { worker, file } = selected;
         const reason = await handoffStaleness(record, worker, file.updatedAt);
         current(record);
         return {
@@ -625,12 +753,13 @@ export function leadTools(
     define(
       'pr_status',
       'Check the pull request on this task’s branch, its checks and review decision.',
-      z.object({ task }),
-      async ({ task: id }, record) => {
-        const { task, worker, plan } = await taskFor(record, id);
+      z.object({ task, worker }),
+      async ({ task: id, worker: workerId }, record) => {
+        const { task, plan } = await taskFor(record, id);
+        const worker = select(task, workerId, (w) => !!w.branch)?.worker;
         const pr = await pullRequest(record, id, worker);
-        if (task.pullRequestUrl !== pr.url)
-          await projects.recordPullRequest(projectId, id, plan.version, pr.url, current);
+        if (worker && worker.pullRequestUrl !== pr.url)
+          await projects.recordPullRequest(projectId, worker, plan.version, pr.url, current);
         return {
           task: id,
           number: pr.number,
@@ -692,25 +821,23 @@ export async function launchWorker(
   start: LeadToolPort['startWorker'],
   {
     settings,
-    task,
+    previous,
     skipped,
     planVersion,
     baseVersion,
     checkCurrent,
-    checkWorkspace,
     brief,
   }: {
     settings: Parameters<LeadToolPort['startWorker']>[0];
-    task: ProjectTask;
+    previous?: ProjectWorker;
     skipped?: ReadonlySet<string>;
     planVersion: string;
     baseVersion?: string;
     checkCurrent: () => void;
-    checkWorkspace?: (assignment: Assignment) => void;
     brief: Brief;
   },
 ) {
-  const { taskId, queue, ...queuedLaunch } = settings;
+  const { taskId, queue, workerId, label, sharedWorktreeFrom, ...queuedLaunch } = settings;
   let queuePosition: number | undefined;
   let settle: ((outcome: 'accepted' | 'refused' | 'unknown') => Promise<void>) | undefined;
   let result: Awaited<ReturnType<LeadToolPort['startWorker']>>;
@@ -718,7 +845,6 @@ export async function launchWorker(
   try {
     result = await start(settings, async (assignment) => {
       checkCurrent();
-      checkWorkspace?.(assignment);
       const admission = await projects.admitWorker(projectId, taskId, {
         appSessionId: assignment.appSessionId,
         skipped,
@@ -727,14 +853,22 @@ export async function launchWorker(
         brief,
         baseVersion,
         planVersion,
-        expectedTask: task,
+        expectedWorker: previous,
+        workerId,
+        label,
+        sharedWorktreeFrom,
+        worktree: assignment.worktree,
+        branch: assignment.branch,
+        removeUnstartedWorktree: assignment.removeUnstartedWorktree,
+        harness: settings.harness,
+        model: settings.model,
         checkCurrent,
       });
       settle = admission.settle;
       if (admission.state === 'queued') queuePosition = admission.position;
       checkCurrent();
       return settings.restart
-        ? `You are continuing ${taskId}. Read HANDOFF.md, then run git status and the done-when check before you change anything.\n\n${admission.brief}`
+        ? `You are continuing ${taskId}/${workerId}. Use read_team with file "handoff" to read any prior handoff, then run git status and the done-when check before you change anything.\n\n${admission.brief}`
         : admission.brief;
     });
   } catch (error) {
@@ -756,38 +890,8 @@ export async function launchWorker(
     });
   }
   if (startFailure) throw startFailure.error;
-  if (result === 'unknown') throw new Error(unsettledStartText(taskId));
+  if (result === 'unknown') throw new Error(unsettledStartText(taskId, workerId));
   return result && settle ? { result, queuePosition } : undefined;
-}
-
-function checkWorkspace(
-  record: RecordSnapshot,
-  port: LeadToolPort,
-  task: ProjectTask,
-  assignment: Assignment,
-) {
-  if (
-    assignment.appSessionId !== undefined &&
-    (assignment.appSessionId === record.lead.appSessionId ||
-      record.tasks.some(
-        (other) => other.id !== task.id && other.workerAppSessionId === assignment.appSessionId,
-      ))
-  )
-    throw new Error(`${task.id} needs a worker session of its own.`);
-  for (const other of record.tasks) {
-    const worker = port.worker(other.id, other.workerAppSessionId);
-    if (!worker) continue;
-    if (other.id !== task.id && worker.worktree === assignment.worktree)
-      throw new Error(
-        `${other.id} already uses this worktree. Start ${task.id} in its own worktree.`,
-      );
-    if (
-      other.id === task.id &&
-      task.state === 'paused' &&
-      (worker.worktree !== assignment.worktree || worker.branch !== assignment.branch)
-    )
-      throw new Error(`${task.id} must restart in its own worktree on ${worker.branch}.`);
-  }
 }
 
 function briefWords(input: z.infer<typeof startInput>, record: RecordSnapshot, port: LeadToolPort) {
@@ -869,36 +973,13 @@ function questionAnswer(
 }
 
 function pendingRequests(
-  task: ProjectTask | undefined,
+  task: ProjectWorker | undefined,
   worker: Worker | undefined,
 ): readonly Pending[] {
   const pending = worker?.pending ?? [];
   return task?.pendingQuestion
     ? [{ kind: 'question', ...task.pendingQuestion }, ...pending]
     : pending;
-}
-
-function workerDetails(
-  worker: Worker | undefined,
-  task: ProjectTask | undefined,
-  updatedAt: number | undefined,
-  stale: boolean,
-) {
-  return {
-    model: worker?.model ?? null,
-    pending: pendingRequests(task, worker)
-      .slice(0, 5)
-      .map((request) => ({
-        request_id: request.requestId,
-        kind: request.kind,
-        summary: Array.from(request.summary).slice(0, 200).join(''),
-        gated: request.kind === 'permission' && request.gate !== 'none',
-      })),
-    last_report: task?.lastReport ?? null,
-    handoff_updated_at: isoTime(updatedAt),
-    handoff_stale: stale,
-    ports: worker?.ports ?? null,
-  };
 }
 
 function isoTime(time?: number) {
@@ -917,12 +998,16 @@ function timeWake(
   return { kind: 'time', at, note };
 }
 
-function isRunning(task: ProjectTask, worker: Worker | undefined) {
+function isRunning(task: ProjectWorker, worker: Worker | undefined) {
   return (
     (task.resumeState ?? task.state) === 'working' &&
     worker !== undefined &&
     worker.activity !== 'stopped'
   );
+}
+
+function canMessage(worker: ProjectWorker) {
+  return worker.appSessionId !== undefined && (worker.resumeState ?? worker.state) === 'working';
 }
 
 function wakeTime(value: string) {

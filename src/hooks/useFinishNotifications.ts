@@ -16,6 +16,7 @@ import {
 } from '../lib/finishNotifications';
 import { useStoreApi, useStoreDispatch, type AppState } from './useStore';
 import { isChatInView } from '../features/tabs/tabStrip';
+import { isProjectLead } from '../lib/listedChats';
 import { OUTSIDE_SECRETS_NOTIFICATION } from '../lib/secrets';
 import { readProjects, subscribeProjects } from '../features/projects/client';
 
@@ -27,7 +28,7 @@ import { readProjects, subscribeProjects } from '../features/projects/client';
 // A lead's banner opens its Project, which needs the Projects list.
 function canOpen(state: AppState, appSessionId: string): boolean {
   if (!Object.hasOwn(state.sessions, appSessionId)) return false;
-  return state.sessions[appSessionId].projectTools !== 'lead-1' || readProjects().loaded;
+  return !isProjectLead(state.sessions[appSessionId]) || readProjects().loaded;
 }
 
 export function useFinishNotifications(enabled: boolean): void {
@@ -65,7 +66,7 @@ export function useFinishNotifications(enabled: boolean): void {
         return;
       }
       lastOpenedRef.current = { id: appSessionId, at: now };
-      if (state.sessions[appSessionId].projectTools === 'lead-1') {
+      if (isProjectLead(state.sessions[appSessionId])) {
         // A lead replaced or deleted since the banner has no Project to open.
         const project = readProjects().projects.find(
           (entry) => entry.lead.appSessionId === appSessionId,

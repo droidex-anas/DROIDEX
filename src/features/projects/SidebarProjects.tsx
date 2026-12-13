@@ -23,7 +23,10 @@ type Sessions = Partial<Record<string, SessionSummary>>;
 
 /** Whether the lead or any worker is taking a turn. */
 function projectIsBusy(project: ProjectView, sessions: Sessions): boolean {
-  const ids = [project.lead.appSessionId, ...project.tasks.map((task) => task.workerAppSessionId)];
+  const ids = [
+    project.lead.appSessionId,
+    ...project.tasks.flatMap((task) => task.workers.map((worker) => worker.appSessionId)),
+  ];
   return ids.some((id) => {
     const session = id ? sessions[id] : undefined;
     return session !== undefined && sessionIsLive(session);

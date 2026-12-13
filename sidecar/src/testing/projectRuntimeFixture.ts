@@ -23,7 +23,10 @@ import { sessionSummary } from './sessionSummaryFixture.js';
  * A Project runtime over a real SessionManager, whose history loads when
  * `historyLoaded` resolves. `tasks` is what an earlier run left in the record.
  */
-export async function projectRuntime(tasks: ProjectTask[] = [], harnessLimits = testLimits()) {
+export async function projectRuntime(
+  tasks: ProjectTask[] | ((cwd: string) => Promise<ProjectTask[]>) = [],
+  harnessLimits = testLimits(),
+) {
   const observer: { runtime?: ProjectRuntime } = {};
   type Served = NonNullable<Awaited<ReturnType<ProjectRuntime['serve']>>>;
   const served = new Map<Served['caller']['role'], Served>();
@@ -38,6 +41,9 @@ export async function projectRuntime(tasks: ProjectTask[] = [], harnessLimits = 
       },
       async mayContinue(appSessionId) {
         return (await observer.runtime?.mayContinue(appSessionId)) ?? false;
+      },
+      refusedTurn(appSessionId) {
+        return observer.runtime?.refusedTurn(appSessionId);
       },
       heardUser(appSessionId, text) {
         observer.runtime?.heardUser(appSessionId, text);
@@ -61,7 +67,9 @@ export async function projectRuntime(tasks: ProjectTask[] = [], harnessLimits = 
   const store = new ProjectStore(join(root, 'records.json'));
   const [record] = await store.load();
   assert.ok(record);
-  await store.save([{ ...record, tasks }]);
+  await store.save([
+    { ...record, tasks: typeof tasks === 'function' ? await tasks(h.home) : tasks },
+  ]);
   const projects = await ProjectService.open(root, () => undefined);
   const runtime = new ProjectRuntime(
     projects,
@@ -144,6 +152,7 @@ export function mockWorkerChats(t: TestContext, chats: ProjectSessions) {
   t.mock.method(chats, 'open', async (...[input, bind]: Parameters<typeof chats.open>) => {
     const session = sessionSummary({
       appSessionId: `worker-${input.provider}`,
+      projectTools: 'worker-3',
       provider: input.provider,
       modelId: input.modelId,
     });
@@ -160,7 +169,14 @@ export function mockWorkerChats(t: TestContext, chats: ProjectSessions) {
 
 export async function queuedWorker(t: TestContext, missingLaunch: boolean, limits?: HarnessLimits) {
   const fixture = await projectRuntime(
-    ['T1', 'T2', 'T3'].map((id) => ({ id, state: 'working' })),
+    Array.from({ length: missingLaunch ? 4 : 3 }, (_, i) => {
+      const state = i === 3 ? 'queued' : 'working';
+      return {
+        id: `T${String(i + 1)}`,
+        state,
+        workers: [{ id: `W${String(i + 1)}`, label: 'builder', harness: 'droid', state }],
+      };
+    }),
     limits,
   );
   const { h, runtime, projects, id, historyLoaded, served } = fixture;
@@ -184,10 +200,10 @@ export async function queuedWorker(t: TestContext, missingLaunch: boolean, limit
       (task) => ({ ...task, harness: task.id === 'T6' ? 'devin' : 'droid' }),
     ),
   });
-  if (missingLaunch) await projects.admitWorker(id, 'T4');
   const worker = new FakeFactorySession('worker', {}, h.calls);
   h.runtime.createQueue.push(worker);
   assert.match(await call('start_agent', { ...start, task: 'T5' }), /"state":"queued"/);
-  const task = (taskId: string) => projects.find(id)?.tasks.find(({ id }) => id === taskId);
+  const task = (taskId: string) =>
+    projects.find(id)?.tasks.find(({ id }) => id === taskId)?.workers[0];
   return { ...fixture, call, task, worker };
 }

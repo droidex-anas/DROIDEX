@@ -36,7 +36,7 @@ export function createProjectMcpServer(
   if (caller.role === 'worker' && port && 'currentAttempt' in port)
     return new ProjectMcpServer(
       caller,
-      workerTools(caller.projectId, caller.taskId, projects, port),
+      workerTools(caller.projectId, caller.taskId, caller.workerId, projects, port),
     );
   if (caller.role === 'lead' && port && 'worker' in port && pullRequests)
     return new ProjectMcpServer(caller, leadTools(caller.projectId, projects, port, pullRequests));

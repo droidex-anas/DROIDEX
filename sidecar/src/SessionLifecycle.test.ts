@@ -3121,6 +3121,7 @@ test('a Codex thread resumes only with the Project tools it was started with', a
       role: undefined,
       refusal: /holds Project tools its Project no longer gives/,
     },
+    { stored: 'lead-1', role: 'lead', refusal: /holds Project tools its Project no longer gives/ },
     { stored: undefined, role: 'lead', refusal: /has no Project tools/ },
     {
       stored: 'worker-1',

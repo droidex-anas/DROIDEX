@@ -207,7 +207,7 @@ export function describeToolCall(
 const CHAT_TOOL = /droidex-sessions.*?(session_(?:start|list|read|send|stop)|check_limits)$/;
 // A Project lead's tools, under any prefix the harness gives droidex-project.
 const PROJECT_TOOL =
-  /droidex-project.*?_(start_agent|route|check_limits|message_agent|answer_agent|interrupt_agent|list_agents|read_handoff|update_plan|remember|pr_status|set_wake|ask_user|notify_user|report|ask|read_team|write_note)$/;
+  /droidex-project.*?_(start_agent|route|check_limits|message_agent|answer_agent|interrupt_agent|list_agents|read_handoff|resolve_task|update_plan|remember|pr_status|set_wake|ask_user|notify_user|report|ask|read_team|write_note)$/;
 const STARTED_TITLE_CHARS = 24;
 
 function chatTool(name?: string): string | undefined {
@@ -316,6 +316,8 @@ function projectToolLabel(
       );
     case 'read_handoff':
       return said(failed, 'Read', 'Reading', `${task}'s handoff`, "Didn't read");
+    case 'resolve_task':
+      return said(failed, 'Resolved', 'Resolving', task, "Didn't resolve");
     case 'update_plan':
       return said(failed, 'Updated the plan', 'Updating the plan', '', "Didn't update the plan");
     case 'remember':
@@ -419,7 +421,9 @@ function reportLabel(
   const path = typeof result.handoff_path === 'string' ? result.handoff_path : '';
   const message = typeof args.message === 'string' ? args.message : undefined;
   const task = /^tasks\/(T\d+)\//.exec(path)?.[1] ?? /^(T\d+)\b/.exec(message ?? '')?.[1];
-  if (message === undefined)
+  const status = typeof args.status === 'string' ? args.status : '';
+  // Done and stopped report to the lead even without a message.
+  if (message === undefined && status !== 'done' && status !== 'stopped')
     return said(
       failed,
       'Updated',
@@ -427,7 +431,6 @@ function reportLabel(
       task ? `${task}'s handoff` : 'the handoff',
       "Didn't update",
     );
-  const status = typeof args.status === 'string' ? args.status : '';
   return said(
     failed,
     'Reported',

@@ -1,9 +1,9 @@
 import { ListTodo } from '@droidex/icons';
-import type { ProjectPlan, ProjectPlanTask, ProjectView } from '@droidex/protocol';
+import type { ProjectPlan, ProjectPlanTask, ProjectTaskView, ProjectView } from '@droidex/protocol';
 import { Button } from '../../components/ui/Button';
 import { EmptyState } from '../../components/ui/EmptyState';
 import { PROVIDER_LABELS } from '../providers/providerIdentity';
-import { TaskStateBadge } from './TaskBadges';
+import { StateBadge } from './TaskBadges';
 import type { ProjectRead } from './useProjectRead';
 
 /* PLAN.md as the user reads it: the goal, then the tasks step by step. Tasks
@@ -52,7 +52,7 @@ export function PlanTab({
                 <PlanTaskCard
                   key={task.id}
                   task={task}
-                  state={project.tasks.find((entry) => entry.id === task.id)?.state ?? 'planned'}
+                  view={project.tasks.find((entry) => entry.id === task.id)}
                 />
               ))}
             </ol>
@@ -65,11 +65,12 @@ export function PlanTab({
 
 function PlanTaskCard({
   task,
-  state,
+  view,
 }: {
   task: ProjectPlanTask;
-  state: ProjectView['tasks'][number]['state'];
+  view: ProjectTaskView | undefined;
 }) {
+  const workers = view?.workers ?? [];
   return (
     <li className="flex flex-col gap-1.5 rounded-lg bg-surface px-3 py-2.5">
       <div className="flex items-start gap-2">
@@ -77,16 +78,23 @@ function PlanTaskCard({
         <span className="min-w-0 flex-1 break-words text-body-strong text-primary">
           {task.title}
         </span>
-        <TaskStateBadge state={state} />
+        <StateBadge state={view?.state ?? 'planned'} />
       </div>
       <p className="text-caption text-muted">
         {task.owner} · {PROVIDER_LABELS[task.harness]}
         {task.reviews && ` · reviews ${task.reviews}`}
+        {workers.length > 0 && ` · ${workerCount(workers)}`}
       </p>
       <p className="break-words text-body text-secondary">
         <span className="text-muted">Done when: </span>
         {task.doneWhen}
       </p>
+      {view?.resolvedSummary && (
+        <p className="break-words text-body text-secondary">
+          <span className="text-muted">Verified: </span>
+          {view.resolvedSummary}
+        </p>
+      )}
       {task.assumptions.length > 0 && (
         <ul aria-label="Assumptions" className="flex flex-col gap-0.5">
           {task.assumptions.map((assumption) => (
@@ -98,6 +106,15 @@ function PlanTaskCard({
       )}
     </li>
   );
+}
+
+// Active workers are the ones the lead still waits on before it can resolve the task.
+function workerCount(workers: ProjectTaskView['workers']): string {
+  const active = workers.filter(
+    ({ state }) => state === 'working' || state === 'queued' || state === 'waiting on you',
+  ).length;
+  const total = `${String(workers.length)} ${workers.length === 1 ? 'worker' : 'workers'}`;
+  return active > 0 ? `${total}, ${String(active)} active` : total;
 }
 
 function groupSteps(tasks: readonly ProjectPlanTask[]): [number, ProjectPlanTask[]][] {

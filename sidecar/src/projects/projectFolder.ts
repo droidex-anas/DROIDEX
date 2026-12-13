@@ -9,8 +9,12 @@ import { parseBrief, parseHandoff, parsePlan, parseTeam, type Parsed } from './f
 /* Every file a Project folder may hold. Anything else is refused, which also
    keeps a request path from leaving the folder. */
 const TOP_FILE = /^(TEAM|PLAN|LEAD)\.md$/;
-const TASK_FILE = /^tasks\/(T[1-9]\d*)\/(BRIEF|HANDOFF)\.md$/;
+const TASK_FILE = /^tasks\/(T[1-9]\d*)\/(?:workers\/W[1-9]\d*\/)?(BRIEF|HANDOFF)\.md$/;
 const NOTE_FILE = /^notes\/[a-z0-9-]{1,64}\.md$/;
+
+export function workerFolder(taskId: string, workerId: string) {
+  return `tasks/${taskId}/workers/${workerId}`;
+}
 
 export function fileVersion(content: string): string {
   return createHash('sha256').update(content).digest('hex').slice(0, 16);
@@ -150,7 +154,7 @@ function isProjectFile(path: string): boolean {
 function checkedPath(path: string): string {
   if (!isProjectFile(path))
     throw new Error(
-      `${path} is not a Project file. Project files are TEAM.md, PLAN.md, LEAD.md, tasks/T<n>/BRIEF.md, tasks/T<n>/HANDOFF.md and notes/<name>.md, with a name of lowercase letters, digits and dashes.`,
+      `${path} is not a Project file. Project files are TEAM.md, PLAN.md, LEAD.md, tasks/T<n>/BRIEF.md, tasks/T<n>/HANDOFF.md, their workers/W<n>/ copies, and notes/<name>.md, with a name of lowercase letters, digits and dashes.`,
     );
   return path;
 }
