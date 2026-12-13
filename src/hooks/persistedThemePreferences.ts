@@ -3,7 +3,7 @@ import {
   CODE_FONT_SIZE_BASE_PX,
   DEFAULT_THEME,
   DEFAULT_THEME_ID,
-  UI_FONT_SIZE_BASE_PX,
+  UI_FONT_SIZE_DEFAULT_PX,
   detectPresetId,
   findPreset,
   isHexColor,
@@ -43,7 +43,7 @@ const defaultTheme: ThemeConfig = {
   presetId: DEFAULT_THEME_ID,
   ...DEFAULT_THEME.dark,
   uiFont: 'system',
-  uiFontSize: UI_FONT_SIZE_BASE_PX,
+  uiFontSize: UI_FONT_SIZE_DEFAULT_PX,
   codeFontSize: CODE_FONT_SIZE_BASE_PX,
   translucentSidebar: false,
   diffStyle: 'soft',
@@ -51,6 +51,7 @@ const defaultTheme: ThemeConfig = {
 };
 
 const THEME_STORAGE_KEY = 'droid-theme';
+const FONT_DEFAULT_MOVED_KEY = 'droid-ui-font-default-13';
 const CUSTOM_THEMES_STORAGE_KEY = 'droid-theme-presets';
 
 export function normalizeDiffStyle(value: unknown): DiffStyle {
@@ -105,7 +106,7 @@ export function loadTheme(customThemes: ThemePreset[]): ThemeConfig {
         : detectPresetId(colors, customThemes),
     ...colors,
     uiFont: typeof saved.uiFont === 'string' ? saved.uiFont : defaultTheme.uiFont,
-    uiFontSize: normalizeUiFontSize(saved.uiFontSize),
+    uiFontSize: savedUiFontSize(saved.uiFontSize),
     codeFontSize: normalizeCodeFontSize(saved.codeFontSize),
     translucentSidebar:
       typeof saved.translucentSidebar === 'boolean'
@@ -118,6 +119,23 @@ export function loadTheme(customThemes: ThemePreset[]): ThemeConfig {
   // it means a retuned preset reaches themes saved before the change.
   const preset = findPreset(theme.presetId, customThemes);
   return preset ? { ...theme, ...resolveVariant(preset, theme.mode) } : theme;
+}
+
+// v1.7.15 moved the default from 14px to 13px. Every saved theme carries its
+// size, so a 14 is almost always the old default written back: it moves to 13
+// once, and the flag leaves a later choice of 14 alone. Remove after v1.9.
+function savedUiFontSize(value: unknown): number {
+  const storage = getLocalStorage();
+  if (value !== 14 || !storage || storage.getItem(FONT_DEFAULT_MOVED_KEY)) {
+    return normalizeUiFontSize(value);
+  }
+  try {
+    storage.setItem(FONT_DEFAULT_MOVED_KEY, '1');
+  } catch {
+    // Without the flag the move would repeat on every launch.
+    return normalizeUiFontSize(value);
+  }
+  return UI_FONT_SIZE_DEFAULT_PX;
 }
 
 function savedColor(saved: Record<string, unknown>, key: keyof ThemeColors): string {

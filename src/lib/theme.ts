@@ -376,7 +376,9 @@ function uiFontStack(id: string): string {
   return UI_FONTS.find((f) => f.id === id)?.stack ?? SYSTEM_FONT_STACK;
 }
 
+// The size the type scale below is drawn at; every other size scales from it.
 export const UI_FONT_SIZE_BASE_PX = 14;
+export const UI_FONT_SIZE_DEFAULT_PX = 13;
 export const UI_FONT_SIZE_MIN_PX = 12;
 export const UI_FONT_SIZE_MAX_PX = 18;
 export const CODE_FONT_SIZE_BASE_PX = 12;
@@ -401,7 +403,12 @@ function normalizeFontSize(value: unknown, base: number, min: number, max: numbe
 }
 
 export function normalizeUiFontSize(value: unknown): number {
-  return normalizeFontSize(value, UI_FONT_SIZE_BASE_PX, UI_FONT_SIZE_MIN_PX, UI_FONT_SIZE_MAX_PX);
+  return normalizeFontSize(
+    value,
+    UI_FONT_SIZE_DEFAULT_PX,
+    UI_FONT_SIZE_MIN_PX,
+    UI_FONT_SIZE_MAX_PX,
+  );
 }
 
 export function normalizeCodeFontSize(value: unknown): number {
