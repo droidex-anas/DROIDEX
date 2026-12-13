@@ -5,20 +5,22 @@ import { formatTurnBreakTime, isTurnBreak } from './messageTime';
 
 const detailFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'full', timeStyle: 'short' });
 
-// How far back to look for the previous timestamp: a turn's fold and its
-// changes row carry none, so the answer before them is a few rows up.
+// How far back to look for the previous turn's last activity: its rows are not
+// in time order (a browser card can follow the answer), so take the latest.
 const LOOK_BACK_ROWS = 6;
 
 // When the prompt at `index` opens a turn worth dating, its time.
 export function turnBreakTime(items: ArrayLike<FeedItem>, index: number): number | undefined {
   const item = items[index];
   if (index === 0 || item.type !== 'message' || !startsTurn(item.event)) return undefined;
+  let latest: number | undefined;
   for (let back = index - 1; back >= Math.max(0, index - LOOK_BACK_ROWS); back -= 1) {
-    const previousTs = tailTimestamp(items[back]);
-    if (previousTs === undefined) continue;
-    return isTurnBreak(item.event.ts, previousTs) ? item.event.ts : undefined;
+    const row = items[back];
+    const ts = tailTimestamp(row);
+    if (ts !== undefined && (latest === undefined || ts > latest)) latest = ts;
+    if (row.type === 'message' && startsTurn(row.event)) break;
   }
-  return undefined;
+  return latest !== undefined && isTurnBreak(item.event.ts, latest) ? item.event.ts : undefined;
 }
 
 // A centred, quiet time between two turns. It keeps reading right while the
