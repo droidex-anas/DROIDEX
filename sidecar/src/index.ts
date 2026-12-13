@@ -93,6 +93,7 @@ function loadProjectRuntime(): Promise<{ projects: ProjectService; runtime: Proj
       },
       undefined,
       library,
+      prAutoFix,
     );
     try {
       await runtime.start();

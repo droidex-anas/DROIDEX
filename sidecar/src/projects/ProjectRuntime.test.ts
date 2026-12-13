@@ -50,7 +50,7 @@ test('the first wake starts the lead with it as its first prompt, and later wake
   const leadId = projects.find(id)?.lead.appSessionId;
   assert.ok(leadId);
   assert.equal(h.manager.sessionSummary(leadId)?.autonomy, 'high');
-  assert.equal(h.manager.sessionSummary(leadId)?.projectTools, 'lead-4');
+  assert.equal(h.manager.sessionSummary(leadId)?.projectTools, 'lead-5');
   assert.deepEqual(served.get('lead')?.caller, { projectId: id, role: 'lead' });
 
   const [project] = h.runtime.createCalls[0]?.mcpServers ?? [];
@@ -350,7 +350,7 @@ test(
     assert.equal(h.runtime.createCalls.at(-1)?.systemPrompt, PROJECT_WORKER_GUIDE);
     await worker.waitForPrompts(1);
     assert.equal(worker.prompts[0], brief);
-    assert.equal(h.manager.sessionSummary(workerId)?.projectTools, 'worker-4');
+    assert.equal(h.manager.sessionSummary(workerId)?.projectTools, 'worker-5');
     const workerServer = served.get('worker')?.server;
     assert.ok(workerServer);
     const callWorker = toolCaller(workerServer);
@@ -700,7 +700,7 @@ test('native worker interactions wake the lead once and retire unanswered delive
   h.runtime.loadQueue.set(worker.sessionId, [worker]);
   await h.handle({ type: 'session.resume', appSessionId: 'worker' });
   assert.ok(h.manager.isSessionLive('worker'));
-  assert.equal(h.manager.sessionSummary('worker')?.projectTools, 'worker-4');
+  assert.equal(h.manager.sessionSummary('worker')?.projectTools, 'worker-5');
   const interactions = h.manager['interactions'].interactionsFor({ id: 'worker' });
   const multi = interactions.requestQuestion([question, { ...question, index: 1 }]);
   await flush();

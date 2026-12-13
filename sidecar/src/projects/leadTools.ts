@@ -9,6 +9,7 @@ import { z } from 'zod';
 import { droidProfileLabel, enabledDroidProfiles } from '../droidProfiles.js';
 import type { HarnessLimits } from '../providers/harnessLimits.js';
 import type { LibraryService } from '../library/LibraryService.js';
+import { prWatchTools, type PrWatchPort } from '../pullRequests/prWatchTools.js';
 import { workerFolder } from './projectFolder.js';
 import { parsePlan, parseTeamRouting, type Brief } from './formats.js';
 import type { ApprovalGate } from './gateApproval.js';
@@ -79,6 +80,7 @@ type Answer =
 
 /** Bound to the launching Project and lead generation, never to a model-supplied session. */
 export interface LeadToolPort {
+  prAutoFix?: PrWatchPort;
   library?: Pick<LibraryService, 'searchArtifacts'> & {
     memory: Pick<LibraryService['memory'], 'search'>;
   };
@@ -510,6 +512,15 @@ export function leadTools(
   }
 
   return [
+    ...prWatchTools(
+      () => {
+        const id = current().lead.appSessionId;
+        if (!id) throw new Error('This lead session is no longer active.');
+        return id;
+      },
+      undefined,
+      port.prAutoFix,
+    ),
     define(
       'library_search',
       'Search this Project’s Library artifacts and non-personal memory. Kind filters artifacts only.',

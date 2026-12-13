@@ -18,6 +18,7 @@ import type { AutomationDeliveryReceipt } from '../automations/types.js';
 import { droidHome, enabledDroidProfiles } from '../droidProfiles.js';
 import { git } from '../gitWorktrees.js';
 import type { LibraryService } from '../library/LibraryService.js';
+import type { PrWatchPort } from '../pullRequests/prWatchTools.js';
 import { sessionFilePath } from '../history.js';
 import { hasDroidLogin } from '../providers/droid/droidLogin.js';
 import type { ProviderApprovalRequest } from '../providers/interactions.js';
@@ -164,6 +165,7 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
     private readonly failed: (projectId: string, message: string) => void,
     private readonly portRanges = new PortRanges(),
     private readonly library?: LibraryService,
+    private readonly prAutoFix?: PrWatchPort,
   ) {
     this.queue = new ProjectWakeQueue(projects, this, pullRequests, failed);
     manager.projectInteractions.consumeProjectGrant = this.consumeGrant;
@@ -747,6 +749,7 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
     let attempt = opening ? undefined : readAttempt();
     return {
       library: this.library,
+      prAutoFix: this.prAutoFix,
       currentAttempt: () => {
         if (!session.isCurrent()) return undefined;
         if (opening) attempt ??= readAttempt();
@@ -981,6 +984,7 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
     return {
       isCurrent,
       library: this.library,
+      prAutoFix: this.prAutoFix,
       userMessages: () => this.wakes.get(projectId)?.messages ?? [],
       limits: (provider) => this.manager.harnessLimits.read(provider),
       availability: () => this.availability(),

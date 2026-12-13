@@ -22,6 +22,8 @@ export const LEAD_TOOL_NAMES = [
   'update_plan',
   'remember',
   'pr_status',
+  'pr_watch_set',
+  'pr_watch_status',
   'set_wake',
   'ask_user',
   'notify_user',
@@ -31,6 +33,8 @@ export const LEAD_TOOL_NAMES = [
 
 export const WORKER_TOOL_NAMES = [
   'library_add',
+  'pr_watch_set',
+  'pr_watch_status',
   'report',
   'ask',
   'read_team',

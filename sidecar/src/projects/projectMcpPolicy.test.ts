@@ -20,13 +20,15 @@ test('only the worker can request a user gate', () => {
 });
 
 test('only current Project tool sets grant their role', () => {
-  assert.equal(projectToolSet('lead'), 'lead-4');
-  assert.equal(projectToolSet('worker'), 'worker-4');
+  assert.equal(projectToolSet('lead'), 'lead-5');
+  assert.equal(projectToolSet('worker'), 'worker-5');
   assert.equal(projectToolRole({ projectTools: 'worker-3' }), undefined);
   assert.equal(projectToolRole({ projectTools: 'lead-3' }), undefined);
-  assert.equal(projectToolRole({ projectTools: 'worker-4' }), 'worker');
+  assert.equal(projectToolRole({ projectTools: 'worker-4' }), undefined);
+  assert.equal(projectToolRole({ projectTools: 'lead-4' }), undefined);
+  assert.equal(projectToolRole({ projectTools: 'worker-5' }), 'worker');
   assert.equal(projectToolRole({ projectTools: 'lead-2' }), undefined);
-  assert.equal(projectToolRole({ projectTools: 'lead-4' }), 'lead');
+  assert.equal(projectToolRole({ projectTools: 'lead-5' }), 'lead');
 });
 
 for (const tool of ['route', 'check_limits', 'resolve_task', 'library_search']) {
