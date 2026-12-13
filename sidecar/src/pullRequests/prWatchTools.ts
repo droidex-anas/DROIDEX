@@ -13,9 +13,8 @@ export function prWatchTools(
   service: PrWatchPort | undefined,
 ) {
   const sessionId = z.string().min(1).optional();
-  const resolveTarget = (id?: string) => {
+  const resolveTarget = (from: SessionCaller, id?: string) => {
     if (!service) throw new Error('Auto-fix PR is unavailable.');
-    const from = caller();
     if (typeof from === 'string') {
       if (id && id !== from)
         throw new Error("Auto-fix PR tools can only control this chat's own watch.");
@@ -45,31 +44,40 @@ export function prWatchTools(
         max_wakes: z.number().int().min(1).max(10).optional(),
         reset_cap: z.boolean().optional(),
       }),
-      async (input) => {
-        const { appSessionId, service, authorization } = resolveTarget(input.sessionId);
-        if (authorization) await authorization;
-        return {
-          watch: await service.set({
-            type: 'pr_autofix.set',
-            appSessionId,
-            enabled: input.enabled,
-            prUrl: typeof input.pr === 'string' ? input.pr : undefined,
-            prNumber: typeof input.pr === 'number' ? input.pr : undefined,
-            maxWakes: input.max_wakes,
-            resetCap: input.reset_cap,
-          }),
-        };
+      {
+        caller,
+        async run(from, input) {
+          const { appSessionId, service, authorization } = resolveTarget(from, input.sessionId);
+          if (authorization) await authorization;
+          return {
+            watch: await service.set({
+              type: 'pr_autofix.set',
+              appSessionId,
+              enabled: input.enabled,
+              prUrl: typeof input.pr === 'string' ? input.pr : undefined,
+              prNumber: typeof input.pr === 'number' ? input.pr : undefined,
+              maxWakes: input.max_wakes,
+              resetCap: input.reset_cap,
+            }),
+          };
+        },
       },
     ),
     sessionTool(
       'pr_watch_status',
       'Inspect Auto-fix PR, checks, unresolved threads and remaining wakes. Check now polls an enabled watch.',
       z.object({ sessionId, check_now: z.boolean().optional() }),
-      async (input) => {
-        const { appSessionId: id, service, authorization } = resolveTarget(input.sessionId);
-        if (authorization) await authorization;
-        const watch = input.check_now ? await service.check(id) : service.status(id);
-        return { watch, wakesRemaining: watch ? Math.max(0, watch.maxWakes - watch.wakesUsed) : 0 };
+      {
+        caller,
+        async run(from, input) {
+          const { appSessionId: id, service, authorization } = resolveTarget(from, input.sessionId);
+          if (authorization) await authorization;
+          const watch = input.check_now ? await service.check(id) : service.status(id);
+          return {
+            watch,
+            wakesRemaining: watch ? Math.max(0, watch.maxWakes - watch.wakesUsed) : 0,
+          };
+        },
       },
     ),
   ];

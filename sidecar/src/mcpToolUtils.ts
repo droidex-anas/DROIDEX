@@ -68,11 +68,13 @@ export function toolInputFailure(error: z.ZodError, input: unknown): string {
   return `${field}: ${issue.message}`;
 }
 
-export function sessionTool<S extends z.ZodRawShape>(
+export function sessionTool<S extends z.ZodRawShape, C>(
   name: string,
   description: string,
   schema: z.ZodObject<S>,
-  run: (input: z.infer<z.ZodObject<S>>) => Promise<object>,
+  handler:
+    | ((input: z.infer<z.ZodObject<S>>) => Promise<object>)
+    | { caller: () => C; run: (caller: C, input: z.infer<z.ZodObject<S>>) => Promise<object> },
 ): DroidTool {
   // SDK tool() strips unknown inputs instead of refusing them.
   return {
@@ -81,7 +83,11 @@ export function sessionTool<S extends z.ZodRawShape>(
     inputSchema: schema.shape,
     async handler(raw) {
       try {
-        const result = await run(schema.strict().parse(raw));
+        const parse = () => schema.strict().parse(raw);
+        const result =
+          typeof handler === 'function'
+            ? await handler(parse())
+            : await handler.run(handler.caller(), parse());
         return { content: [{ type: 'text', text: JSON.stringify(result) }] };
       } catch (error) {
         const text = error instanceof z.ZodError ? toolInputFailure(error, raw) : errMsg(error);
