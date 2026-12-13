@@ -18,7 +18,7 @@ import { sessionAttention } from '../lib/sessionAttention';
 import { MessageFeed } from './MessageFeed';
 import { AppBlockRepairSessionContext } from './appBlockRepairContext';
 import { LiveProcessesContext } from './transcript/liveProcessesContext';
-import type { AgentProcess, ChildSessionSummary } from '@droidex/protocol';
+import type { AgentProcess } from '@droidex/protocol';
 import {
   ChatSkeleton,
   EarlierHistorySkeleton,
@@ -40,7 +40,6 @@ import {
   shouldRequestReleasedChildHistory,
   visibleSessionTarget,
 } from '../lib/childSessions';
-import { useOpenAgent } from './agents/useOpenAgent';
 import { useForkChat, useForkPending, useOpenForkSource } from '../hooks/useForkChat';
 import { useScrolling } from './ui/useScrolling';
 import { ConversationTimeline } from './ConversationTimeline';
@@ -207,7 +206,6 @@ export default function ChatView({
   tile?: TileChrome;
 }) {
   const dispatch = useStoreDispatch();
-  const openAgent = useOpenAgent();
   const tileId = tile?.id ?? null;
   const selectState = useCallback(
     (current: AppState) => selectChatViewState(current, appSessionId, tileId),
@@ -315,14 +313,6 @@ export default function ChatView({
         });
     },
     [childSessions, dispatch],
-  );
-
-  // A monitor row opens the agent beside the chat instead of navigating to it.
-  const openAgentTab = useCallback(
-    (child: ChildSessionSummary) => {
-      openAgent(child.childSessionId);
-    },
-    [openAgent],
   );
 
   const cwd = activeSession?.cwd;
@@ -751,7 +741,6 @@ export default function ChatView({
             onOpenReviewFile={openReviewFile}
             onOpenChildSession={openChildSession}
             childSessionActivity={childSessionActivity}
-            onOpenAgent={openAgentTab}
             groupChildSessions={!viewingChildSession}
             {...(forkActiveChat !== undefined ? { onFork: forkActiveChat, forking } : {})}
             {...(forkedFrom !== undefined ? { forkedFrom } : {})}

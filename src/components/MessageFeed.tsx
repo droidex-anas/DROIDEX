@@ -11,7 +11,7 @@ import {
 } from 'react';
 import { Button } from './ui/Button';
 import { Card } from './ui/Card';
-import type { ChildSessionSummary, TranscriptEvent } from '@droidex/protocol';
+import type { TranscriptEvent } from '@droidex/protocol';
 import { SpecRenderer } from './SpecRenderer';
 import type { FileChange } from '../lib/diff';
 import type { OpenReviewFileHandler } from '../lib/reviewFocus';
@@ -116,7 +116,6 @@ export function MessageFeed({
   onOpenDiff,
   onOpenReviewFile,
   onOpenChildSession,
-  onOpenAgent,
   childSessionActivity,
   groupChildSessions: dockEnabled = false,
   onFork,
@@ -152,7 +151,6 @@ export function MessageFeed({
   onOpenDiff?: (c: FileChange) => void;
   onOpenReviewFile?: OpenReviewFileHandler;
   onOpenChildSession?: (target: ChildSessionTarget) => void;
-  onOpenAgent?: (child: ChildSessionSummary) => void;
   childSessionActivity?: (target: ChildSessionTarget) => ChildSessionActivity | undefined;
   // When set (normal chat sessions only), the per-spawn child session lines are
   // replaced by one agent monitor card at the first spawn's position.
@@ -202,10 +200,10 @@ export function MessageFeed({
   // unchanged items instead of re-rendering the whole feed on every token. Keep
   // them undefined when the parent supplies no handler, so absent affordances
   // (e.g. non-clickable diffs in the chat feed) stay absent.
-  const cbRef = useRef({ onOpenDiff, onOpenReviewFile, onOpenChildSession, onOpenAgent, onFork });
+  const cbRef = useRef({ onOpenDiff, onOpenReviewFile, onOpenChildSession, onFork });
   useLayoutEffect(() => {
-    cbRef.current = { onOpenDiff, onOpenReviewFile, onOpenChildSession, onOpenAgent, onFork };
-  }, [onOpenDiff, onOpenReviewFile, onOpenChildSession, onOpenAgent, onFork]);
+    cbRef.current = { onOpenDiff, onOpenReviewFile, onOpenChildSession, onFork };
+  }, [onOpenDiff, onOpenReviewFile, onOpenChildSession, onFork]);
   const callbacks = useMemo(
     () => ({
       onOpenDiff: (change: FileChange) => cbRef.current.onOpenDiff?.(change),
@@ -213,7 +211,6 @@ export function MessageFeed({
         cbRef.current.onOpenReviewFile?.(path, change),
       onOpenChildSession: (target: ChildSessionTarget) =>
         cbRef.current.onOpenChildSession?.(target),
-      onOpenAgent: (child: ChildSessionSummary) => cbRef.current.onOpenAgent?.(child),
       onFork: (forkPointId?: string) => cbRef.current.onFork?.(forkPointId),
     }),
     [],
@@ -419,7 +416,6 @@ export function MessageFeed({
                   onOpenDiff={onOpenDiff ? callbacks.onOpenDiff : undefined}
                   onOpenReviewFile={stableOnOpenReviewFile}
                   onOpenChildSession={rich ? callbacks.onOpenChildSession : undefined}
-                  onOpenAgent={onOpenAgent ? callbacks.onOpenAgent : undefined}
                   childSessionActivity={childSessionActivity}
                   liveTiming={rich}
                   specContent={specContent}

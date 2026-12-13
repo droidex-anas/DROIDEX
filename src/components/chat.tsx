@@ -13,7 +13,7 @@ import {
   type ChildSessionTarget,
 } from '../lib/childSessions';
 import { DEFAULT_TOOL_ACTIVITY, type ToolActivityDensity } from '../lib/toolActivity';
-import type { ChildSessionSummary, TranscriptEvent } from '@droidex/protocol';
+import type { TranscriptEvent } from '@droidex/protocol';
 import { MessageBody } from './MessageBody';
 import { DiffCard } from './DiffView';
 import TurnChangesRow from './TurnChangesRow';
@@ -189,13 +189,6 @@ export interface FeedItemViewProps {
   onOpenReviewFile?: OpenReviewFileHandler;
   onOpenChildSession?: (target: ChildSessionTarget) => void;
   childSessionActivity?: (target: ChildSessionTarget) => ChildSessionActivity | undefined;
-  // Store child sessions + models for the agent monitor. Every child_sessions
-  // wave item resolves its own subset from this list and renders one card per
-  // wave. Wave items only exist when this is set; views without it (Mission
-  // Control, child-session views) get per-spawn child_session lines instead.
-  // Opens one agent in the context pane. Distinct from onOpenChildSession,
-  // which navigates the whole view to that child.
-  onOpenAgent?: (child: ChildSessionSummary) => void;
   liveTiming?: boolean;
   specContent?: string;
   isFinalResponse?: boolean;
@@ -418,7 +411,6 @@ export const FeedItemView = memo(function FeedItemView({
   onOpenDiff,
   onOpenReviewFile,
   onOpenChildSession,
-  onOpenAgent,
   childSessionActivity,
   liveTiming,
   specContent,
@@ -605,7 +597,6 @@ export const FeedItemView = memo(function FeedItemView({
               onOpenDiff={onOpenDiff}
               onOpenReviewFile={onOpenReviewFile}
               onOpenChildSession={onOpenChildSession}
-              onOpenAgent={onOpenAgent}
               childSessionActivity={childSessionActivity}
               specContent={specContent}
               density={density}
