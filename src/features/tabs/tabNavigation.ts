@@ -50,6 +50,8 @@ function pageNavigation(page: FocusedPage): Action {
       return { type: 'OPEN_PULL_REQUESTS' };
     case 'automations':
       return { type: 'OPEN_AUTOMATIONS' };
+    case 'project':
+      return { type: 'OPEN_PROJECT', projectId: page.projectId };
   }
 }
 
@@ -59,6 +61,9 @@ function isSamePage(a: FocusedPage, b: FocusedPage): boolean {
   }
   if (a.kind === 'new-chat' || b.kind === 'new-chat') {
     return a.kind === 'new-chat' && b.kind === 'new-chat' && a.draft === b.draft;
+  }
+  if (a.kind === 'project' || b.kind === 'project') {
+    return a.kind === 'project' && b.kind === 'project' && a.projectId === b.projectId;
   }
   return a.kind === b.kind;
 }

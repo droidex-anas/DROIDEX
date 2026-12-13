@@ -366,6 +366,8 @@ export interface AppState {
   sidebarCollapsed: boolean;
   sidebarWidth: number;
   mainView: MainView;
+  // The Project the 'project' view shows; kept while another view is in front.
+  activeProjectId: string | null;
   // Header tabs. The active tab's page, or its focused tile, is the live one
   // above (mainView, activeAppSessionId, draftChat); see features/tabs/tabStrip.
   tabStrip: TabStrip;
@@ -640,6 +642,7 @@ export type Action =
   | { type: 'OPEN_SETTINGS'; request: SettingsRequest }
   | { type: 'OPEN_AUTOMATIONS'; automationId?: string }
   | { type: 'CLOSE_AUTOMATIONS' }
+  | { type: 'OPEN_PROJECT'; projectId: string }
   | { type: 'AUTOMATION_EDITOR_REQUEST_HANDLED'; requestId: number }
   | PrInboxAction
   | PrReviewAction
@@ -771,6 +774,7 @@ export const initialState: AppState = {
   sidebarCollapsed: persistedUiState.sidebarCollapsed ?? false,
   sidebarWidth: persistedUiState.sidebarWidth ?? SIDEBAR_DEFAULT_WIDTH_PX,
   mainView: persistedUiState.mainView ?? 'session',
+  activeProjectId: persistedUiState.activeProjectId ?? null,
   tabStrip: restoredTabStrip,
   automationEditorRequest: null,
   prWorkspaceCwd: persistedUiState.prWorkspaceCwd ?? null,
@@ -1419,6 +1423,16 @@ function reduceAction(state: AppState, action: Action): AppState {
           : null,
         rightPanelOpen: false,
         tabStrip: showView(state, { kind: 'automations' }),
+      };
+
+    case 'OPEN_PROJECT':
+      return {
+        ...state,
+        mainView: 'project',
+        activeProjectId: action.projectId,
+        automationEditorRequest: null,
+        rightPanelOpen: false,
+        tabStrip: showView(state, { kind: 'project', projectId: action.projectId }),
       };
 
     case 'OPEN_TAB':

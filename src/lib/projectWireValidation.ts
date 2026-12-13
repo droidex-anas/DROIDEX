@@ -1,8 +1,9 @@
-import { PROJECT_TASK_STATES } from '@droidex/protocol';
-import type { ProjectFileEntry, ProjectView } from '@droidex/protocol';
+import { PROJECT_TASK_STATES, PROJECT_WAITING_KINDS } from '@droidex/protocol';
+import type { ProjectFileEntry, ProjectPlan, ProjectView } from '@droidex/protocol';
 import { isProviderKind } from '../features/providers/wireValidation';
 
 const TASK_STATES: ReadonlySet<string> = new Set(PROJECT_TASK_STATES);
+const WAITING_KINDS: ReadonlySet<string> = new Set(PROJECT_WAITING_KINDS);
 
 export function isProjectEvent(value: Record<string, unknown>): boolean {
   switch (value.type) {
@@ -15,6 +16,8 @@ export function isProjectEvent(value: Record<string, unknown>): boolean {
         value,
         () => Array.isArray(value.files) && value.files.every(isProjectFileEntry),
       );
+    case 'project.plan.result':
+      return isSettled(value, () => value.plan === null || isProjectPlan(value.plan));
     case 'project.file.result':
       return isSettled(
         value,
@@ -47,6 +50,8 @@ function isProjectView(value: unknown): value is ProjectView {
     optional(value.lead.appSessionId, nonEmptyString) &&
     Array.isArray(value.tasks) &&
     value.tasks.every(isProjectTask) &&
+    Array.isArray(value.waiting) &&
+    value.waiting.every(isWaitingItem) &&
     finiteNumber(value.createdAt) &&
     finiteNumber(value.updatedAt) &&
     optional(value.archivedAt, finiteNumber)
@@ -58,8 +63,44 @@ function isProjectTask(value: unknown): boolean {
     isRecord(value) &&
     nonEmptyString(value.id) &&
     optional(value.workerAppSessionId, nonEmptyString) &&
+    optional(value.pullRequestUrl, nonEmptyString) &&
     typeof value.state === 'string' &&
     TASK_STATES.has(value.state)
+  );
+}
+
+function isWaitingItem(value: unknown): boolean {
+  return (
+    isRecord(value) &&
+    nonEmptyString(value.id) &&
+    typeof value.kind === 'string' &&
+    WAITING_KINDS.has(value.kind) &&
+    optional(value.taskId, nonEmptyString) &&
+    typeof value.text === 'string' &&
+    Array.isArray(value.options) &&
+    value.options.every((option) => typeof option === 'string') &&
+    finiteNumber(value.createdAt)
+  );
+}
+
+function isProjectPlan(value: unknown): value is ProjectPlan {
+  return (
+    isRecord(value) &&
+    typeof value.goal === 'string' &&
+    Array.isArray(value.tasks) &&
+    value.tasks.every(
+      (task) =>
+        isRecord(task) &&
+        nonEmptyString(task.id) &&
+        typeof task.title === 'string' &&
+        typeof task.owner === 'string' &&
+        isProviderKind(task.harness) &&
+        finiteNumber(task.order) &&
+        optional(task.reviews, nonEmptyString) &&
+        typeof task.doneWhen === 'string' &&
+        Array.isArray(task.assumptions) &&
+        task.assumptions.every((line) => typeof line === 'string'),
+    )
   );
 }
 

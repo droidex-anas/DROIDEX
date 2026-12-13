@@ -15,6 +15,7 @@ import {
 } from './chatFeed';
 import { liveStep } from './chatFeedLiveStep';
 import { isAutomationProposalCall } from '../features/automations/toolNames';
+import { isProjectUpdateCall } from '../lib/tools';
 import { chatNotices } from './transcript/chatNoticeText';
 
 function isTurnBoundary(item: FeedItem): boolean {
@@ -361,8 +362,10 @@ function staysTopLevel(it: FeedItem, turnIsLive: boolean): boolean {
   // A failed tool/result must stay visible after the turn completes instead of
   // being buried in a collapsed "Worked for …" group (classifier intent).
   if (it.type === 'error') return true;
-  // Proposals are review surfaces, not hidden execution detail.
-  if (it.type === 'tools') return it.events.some(isAutomationProposalCall);
+  // Proposals are review surfaces, and a Project lead's updates are its words
+  // to the user, not hidden execution detail.
+  if (it.type === 'tools')
+    return it.events.some((event) => isAutomationProposalCall(event) || isProjectUpdateCall(event));
   // The user heard this. Folding it into "Worked for …" would hide half of the
   // conversation they just had.
   if (isSpokenLine(it)) return true;

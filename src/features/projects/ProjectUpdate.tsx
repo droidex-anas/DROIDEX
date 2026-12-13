@@ -1,0 +1,41 @@
+import { useContext } from 'react';
+import { ListTodo } from '@droidex/icons';
+import type { TranscriptEvent } from '@droidex/protocol';
+import { MessageBody } from '../../components/MessageBody';
+import { ProjectTaskTitles } from './projectTaskTitles';
+
+/* What a Project lead posted to the user with notify_user: the lead's own
+   words, read like a reply. One about a single task names it above. */
+export function ProjectUpdate({
+  call,
+  result,
+}: {
+  call: TranscriptEvent;
+  result: TranscriptEvent | undefined;
+}) {
+  const titles = useContext(ProjectTaskTitles);
+  const args: Record<string, unknown> =
+    call.toolArgs && typeof call.toolArgs === 'object' ? { ...call.toolArgs } : {};
+  const text = typeof args.text === 'string' ? args.text : '';
+  const task = typeof args.task === 'string' ? args.task : undefined;
+  if (result?.isError)
+    return (
+      <p className="text-body text-muted">
+        Didn&apos;t post an update{result.text ? `: ${result.text}` : ''}
+      </p>
+    );
+  const title = task ? titles.get(task) : undefined;
+  return (
+    <div data-testid="project-update" className="flex flex-col gap-1">
+      {task && (
+        <span className="flex min-w-0 items-center gap-1.5 text-caption text-muted">
+          <ListTodo aria-hidden="true" className="size-icon-sm shrink-0" />
+          <span className="truncate">{title ? `${task} · ${title}` : task}</span>
+        </span>
+      )}
+      <div className="text-prose text-primary">
+        <MessageBody text={text} live={false} />
+      </div>
+    </div>
+  );
+}

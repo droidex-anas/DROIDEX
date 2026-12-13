@@ -147,6 +147,7 @@ export function isServerEvent(value: unknown): value is ServerEvent {
     case 'projects.snapshot':
     case 'project.result':
     case 'project.files.result':
+    case 'project.plan.result':
     case 'project.file.result':
       return isProjectEvent(value);
     case 'canvas.summaries':

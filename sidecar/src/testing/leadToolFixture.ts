@@ -129,7 +129,6 @@ export async function project(t: TestContext, initialTasks: ProjectTask[] = []) 
       }
       return Promise.resolve();
     },
-    showQuestion: () => undefined,
     updatesThisWake: () => updates.length,
     postUpdate: (_, text) => {
       updates.push(text);

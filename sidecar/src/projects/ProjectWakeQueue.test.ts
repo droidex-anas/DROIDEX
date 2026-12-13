@@ -3,10 +3,11 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
+import { PROJECT_WAKE_CAP_ID } from '@droidex/protocol';
 
 import type { AutomationDeliveryReceipt } from '../automations/types.js';
 import { deferred } from '../testing/deferred.js';
-import { ProjectService, WAKE_CAP, WAKE_CAP_ITEM_ID } from './ProjectService.js';
+import { ProjectService, WAKE_CAP } from './ProjectService.js';
 import { ProjectWakeQueue } from './ProjectWakeQueue.js';
 import { ProjectStore } from './projectStore.js';
 import type { PullRequestReading } from './pullRequests.js';
@@ -311,7 +312,7 @@ test('at the cap the lead is held, one item asks the user, and Continue sends wh
   assert.equal(p.prompts.length, WAKE_CAP);
   assert.deepEqual(
     p.service.find(p.id)?.waiting.map((item) => item.id),
-    [WAKE_CAP_ITEM_ID],
+    [PROJECT_WAKE_CAP_ID],
   );
 
   await p.service.continueGoal(p.id);

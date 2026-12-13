@@ -369,7 +369,17 @@ test('project events accept the shapes the runtime sends and reject malformed on
     goal: 'Make search fast',
     cwd: '/repo',
     lead: { provider: 'droid', appSessionId: 'app-1' },
-    tasks: [{ id: 'T1', workerAppSessionId: 'app-2', state: 'working' }],
+    tasks: [
+      {
+        id: 'T1',
+        workerAppSessionId: 'app-2',
+        pullRequestUrl: 'https://github.com/o/r/pull/1',
+        state: 'working',
+      },
+    ],
+    waiting: [
+      { id: 'w1', kind: 'question', taskId: 'T1', text: 'Ship?', options: [], createdAt: 1 },
+    ],
     createdAt: 1,
     updatedAt: 2,
   };
@@ -381,6 +391,10 @@ test('project events accept the shapes the runtime sends and reject malformed on
   assertRejected({
     type: 'projects.snapshot',
     projects: [{ ...project, tasks: [{ id: 'T1', state: 'stuck' }] }],
+  });
+  assertRejected({
+    type: 'projects.snapshot',
+    projects: [{ ...project, waiting: [{ ...project.waiting[0], kind: 'gossip' }] }],
   });
 
   const result = { type: 'project.result', requestId: 'request-1' };
@@ -397,6 +411,20 @@ test('project events accept the shapes the runtime sends and reject malformed on
   const file = { type: 'project.file.result', requestId: 'request-3', ok: true, path: 'PLAN.md' };
   assertAccepted({ ...file, content: '', version: 'v1' });
   assertRejected({ ...file, content: null, version: 'v1' });
+
+  const plan = { type: 'project.plan.result', requestId: 'request-4', ok: true };
+  const task = {
+    id: 'T1',
+    title: 'Index',
+    owner: 'builder',
+    harness: 'codex',
+    order: 1,
+    doneWhen: 'Tests pass',
+    assumptions: [],
+  };
+  assertAccepted({ ...plan, plan: null });
+  assertAccepted({ ...plan, plan: { goal: 'Fast search', tasks: [task] } });
+  assertRejected({ ...plan, plan: { goal: 'Fast search', tasks: [{ ...task, harness: 'x' }] } });
 });
 test('validates session.processes events and rejects malformed process entries', () => {
   const process = {

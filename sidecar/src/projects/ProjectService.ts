@@ -3,10 +3,13 @@ import { stat } from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
 import type {
   ProjectFileEntry,
+  ProjectLead,
+  ProjectPlan,
   ProjectTaskState,
   ProjectView,
   ProviderKind,
 } from '@droidex/protocol';
+import { PROJECT_WAKE_CAP_ID } from '@droidex/protocol';
 
 import {
   editTeamLine,
@@ -17,7 +20,6 @@ import {
   renderPlan,
   renderTeam,
   type Handoff,
-  type Plan,
 } from './formats.js';
 import { fileVersion, ProjectFolder } from './projectFolder.js';
 import type { ApprovalGate } from './gateApproval.js';
@@ -35,8 +37,6 @@ import type {
 
 /** Lead wakes per goal before the lead waits for the user. */
 export const WAKE_CAP = 10;
-/** Id of the one "Waiting on you" item the cap raises. */
-export const WAKE_CAP_ITEM_ID = 'wake-cap';
 const STORED_WAKE_LIMIT = 5;
 export const MAX_WAKE_MINUTES = 24 * 60;
 export const WAKE_TOO_LATE =
@@ -208,11 +208,20 @@ export class ProjectService {
     return record;
   }
 
-  /** Records the lead's session. `previous` is the lead it replaces, so two starts cannot both bind. */
-  bindLead(projectId: string, appSessionId: string, previous: string | undefined): Promise<void> {
+  /**
+   * Records the lead's session. `opened` is the lead the session was opened
+   * for, so two starts cannot both bind and a harness the user changed in the
+   * meantime is not bound.
+   */
+  bindLead(projectId: string, appSessionId: string, opened: ProjectLead): Promise<void> {
     return this.change(async () => {
       const record = this.leadRecord(projectId);
-      if (record.lead.appSessionId !== previous)
+      const { lead } = record;
+      if (
+        lead.appSessionId !== opened.appSessionId ||
+        lead.provider !== opened.provider ||
+        lead.modelId !== opened.modelId
+      )
         throw new Error("This Project's lead changed while its chat was starting.");
       await this.writeLeadAfter(
         await this.replace({ ...record, lead: { ...record.lead, appSessionId } }),
@@ -223,6 +232,16 @@ export class ProjectService {
   readPlan(projectId: string) {
     this.leadRecord(projectId);
     return this.folder.readIfPresent(projectId, 'PLAN.md');
+  }
+
+  /** PLAN.md as the Project view shows it: null before the lead's first plan. */
+  async plan(projectId: string): Promise<ProjectPlan | null> {
+    this.record(projectId);
+    const file = await this.folder.readIfPresent(projectId, 'PLAN.md');
+    if (!file) return null;
+    const parsed = parsePlan(file.content);
+    if (!parsed.ok) throw new Error(parsed.problems.join('\n'));
+    return parsed.value;
   }
 
   create(input: NewProject): Promise<ProjectView> {
@@ -270,6 +289,16 @@ export class ProjectService {
       const record = await this.replace({ ...this.record(projectId), name: trimmed });
       await this.writeLead(record);
       return view(record);
+    });
+  }
+
+  /** A different harness or model leads from a new chat, opened on the lead's next wake. */
+  setLead(projectId: string, lead: NewProject['lead']): Promise<ProjectView> {
+    return this.change(async () => {
+      const record = this.record(projectId);
+      if (record.lead.provider === lead.provider && record.lead.modelId === lead.modelId)
+        return view(record);
+      return view(await this.writeLeadAfter(await this.replace({ ...record, lead })));
     });
   }
 
@@ -338,7 +367,7 @@ export class ProjectService {
     projectId: string,
     baseVersion: string | undefined,
     checkCurrent: () => void,
-    tasks: Plan['tasks'],
+    tasks: ProjectPlan['tasks'],
   ) {
     return this.change(async () => {
       checkCurrent();
@@ -1394,9 +1423,9 @@ export class ProjectService {
       const wakes =
         record.goalWakes < WAKE_CAP ? inbox : inbox.filter((wake) => wake.kind === 'message');
       const heldBack = inbox.length > wakes.length;
-      if (heldBack && !record.waiting.some((item) => item.id === WAKE_CAP_ITEM_ID)) {
+      if (heldBack && !record.waiting.some((item) => item.id === PROJECT_WAKE_CAP_ID)) {
         const item = {
-          id: WAKE_CAP_ITEM_ID,
+          id: PROJECT_WAKE_CAP_ID,
           kind: 'question' as const,
           text: `The lead has been woken ${String(WAKE_CAP)} times on this goal. Continue for ${String(WAKE_CAP)} more wakes, or stop?`,
           options: ['Continue', 'Stop'],
@@ -1463,6 +1492,27 @@ export class ProjectService {
     });
   }
 
+  /**
+   * The user's answer to a "Waiting on you" item. The wake cap takes Continue
+   * or Stop; a question goes back to the lead in the user's words. A failure
+   * stays until the lead settles it, so the answer only reaches the lead.
+   */
+  async answer(projectId: string, waitingId: string, answer: string): Promise<void> {
+    if (waitingId === PROJECT_WAKE_CAP_ID) {
+      if (answer === 'Continue') return this.continueGoal(projectId);
+      if (answer === 'Stop') return this.stopGoal(projectId);
+      throw new Error('Answer Continue or Stop.');
+    }
+    const item = this.leadRecord(projectId).waiting.find(({ id }) => id === waitingId);
+    if (!item) throw new Error('That is no longer waiting on you.');
+    if (item.kind === 'question' && !(await this.answerQuestion(projectId, waitingId)))
+      throw new Error('That question was already answered.');
+    const text =
+      item.kind === 'question'
+        ? `You asked: ${item.text}\nThe user answered: ${answer}`
+        : `About: ${item.text}\nThe user said: ${answer}`;
+    await this.queueWake(projectId, { kind: 'message', text });
+  }
   /** The user's "Stop" at the cap: held reports and every stored wake are dropped; the user's messages stay. */
   stopGoal(projectId: string): Promise<void> {
     return this.change(async () => {
@@ -1564,7 +1614,7 @@ export class ProjectService {
     return plan?.ok ? plan.value : undefined;
   }
 
-  private async writeLead(record: ProjectRecord, plan?: Plan): Promise<void> {
+  private async writeLead(record: ProjectRecord, plan?: ProjectPlan): Promise<void> {
     try {
       const content = renderLead(record, plan ?? (await this.savedPlan(record.id)));
       await this.folder.put(record.id, 'LEAD.md', content);
@@ -1629,7 +1679,7 @@ function startItemId(task: ProjectTask): string {
 }
 
 function withoutCapItem(record: Readonly<ProjectRecord>): ProjectRecord['waiting'] {
-  return record.waiting.filter((item) => item.id !== WAKE_CAP_ITEM_ID);
+  return record.waiting.filter((item) => item.id !== PROJECT_WAKE_CAP_ID);
 }
 
 function holdsSlot(task: ProjectTask): boolean {
@@ -1658,7 +1708,7 @@ export function workerSlots(tasks: readonly ProjectTask[], skipped?: ReadonlySet
   };
 }
 
-function reconcileTasks(record: ProjectRecord, plan: Plan): ProjectTask[] {
+function reconcileTasks(record: ProjectRecord, plan: ProjectPlan): ProjectTask[] {
   for (const task of record.tasks) {
     if (plan.tasks.some((entry) => entry.id === task.id)) continue;
     if (task.state === 'waiting on you' || record.waiting.some((item) => item.taskId === task.id))
@@ -1685,8 +1735,8 @@ function protectsTask(task: ProjectTask): boolean {
 
 export function checkTaskOrder(
   tasks: readonly ProjectTask[],
-  plan: Plan,
-  spec: Plan['tasks'][number],
+  plan: ProjectPlan,
+  spec: ProjectPlan['tasks'][number],
 ): void {
   const earlier = plan.tasks.find(
     (other) =>
@@ -1699,7 +1749,11 @@ export function checkTaskOrder(
     );
 }
 
-function checkPlanEdits(record: ProjectRecord, plan: Plan, previous: Plan | undefined) {
+function checkPlanEdits(
+  record: ProjectRecord,
+  plan: ProjectPlan,
+  previous: ProjectPlan | undefined,
+) {
   for (const task of record.tasks) {
     if (!protectsTask(task)) continue;
     const next = plan.tasks.find((entry) => entry.id === task.id);
@@ -1724,9 +1778,21 @@ function view(record: ProjectRecord): ProjectView {
     goal: record.goal,
     cwd: record.cwd,
     lead: record.lead,
-    tasks: record.tasks.map(({ id, state, workerAppSessionId }) =>
-      workerAppSessionId ? { id, state, workerAppSessionId } : { id, state },
-    ),
+    tasks: record.tasks.map(({ id, state, workerAppSessionId, pullRequestUrl }) => ({
+      id,
+      state,
+      ...(workerAppSessionId ? { workerAppSessionId } : {}),
+      ...(pullRequestUrl ? { pullRequestUrl } : {}),
+    })),
+    // A gate's approver identity and step stay in the sidecar.
+    waiting: record.waiting.map(({ id, kind, taskId, text, options, createdAt }) => ({
+      id,
+      kind,
+      ...(taskId ? { taskId } : {}),
+      text,
+      options,
+      createdAt,
+    })),
     createdAt: record.createdAt,
     updatedAt: record.updatedAt,
     ...(record.archivedAt === undefined ? {} : { archivedAt: record.archivedAt }),

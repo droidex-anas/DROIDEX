@@ -2,13 +2,14 @@ import {
   DROID_PROFILES,
   PROVIDER_KINDS,
   type DroidProfile,
+  type ProjectPlan,
   type ProviderKind,
 } from '@droidex/protocol';
 import { z } from 'zod';
 
 import { droidProfileLabel, enabledDroidProfiles } from '../droidProfiles.js';
 import type { HarnessLimits } from '../providers/harnessLimits.js';
-import { parsePlan, parseTeamRouting, type Brief, type Plan } from './formats.js';
+import { parsePlan, parseTeamRouting, type Brief } from './formats.js';
 import type { ApprovalGate } from './gateApproval.js';
 import type { PullRequestPort } from './pullRequests.js';
 import { routeTask } from './routing.js';
@@ -98,7 +99,6 @@ export interface LeadToolPort {
   ): { by: 'user' | 'lead'; at: number } | undefined;
   answerWorker(appSessionId: string, requestId: string, answer: Answer): Promise<void>;
   interruptWorker(appSessionId: string, mode: 'turn' | 'end', reason: string): Promise<void>;
-  showQuestion(item: ProjectWaiting): void;
   updatesThisWake(): number;
   postUpdate(kind: 'result' | 'blocker' | 'summary', text: string, taskId?: string): number;
 }
@@ -256,7 +256,11 @@ export function leadTools(
       );
   }
 
-  function checkReview(record: RecordSnapshot, plan: Plan, spec: Plan['tasks'][number]) {
+  function checkReview(
+    record: RecordSnapshot,
+    plan: ProjectPlan,
+    spec: ProjectPlan['tasks'][number],
+  ) {
     for (const other of plan.tasks) {
       if (other.id !== spec.reviews && other.reviews !== spec.id) continue;
       const previous = record.tasks.find((t) => t.id === other.id);
@@ -666,14 +670,7 @@ export function leadTools(
           throw new Error(
             'Do not ask for a secret in Project chat. Ask the user to configure it outside the chat.',
           );
-        const { item, waitingId } = await projects.askQuestion(
-          projectId,
-          question,
-          options,
-          id,
-          current,
-        );
-        if (item && port.isCurrent()) port.showQuestion(item);
+        const { waitingId } = await projects.askQuestion(projectId, question, options, id, current);
         return { waiting_id: waitingId };
       },
     ),

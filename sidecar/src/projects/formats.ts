@@ -1,4 +1,10 @@
-import { PROVIDER_KINDS, type ProjectTaskState, type ProviderKind } from '@droidex/protocol';
+import {
+  PROVIDER_KINDS,
+  type ProjectPlan,
+  type ProjectPlanTask,
+  type ProjectTaskState,
+  type ProviderKind,
+} from '@droidex/protocol';
 
 import type { ProjectRecord, ProjectWake } from './types.js';
 
@@ -99,29 +105,11 @@ function field(key: string, value: string): string {
 
 // PLAN.md
 
-interface PlanTask {
-  id: string;
-  title: string;
-  owner: string;
-  harness: ProviderKind;
-  /** Tasks with the same order may run at once. */
-  order: number;
-  /** The task this one reviews, which must run on another harness. */
-  reviews?: string;
-  doneWhen: string;
-  assumptions: string[];
-}
-
-export interface Plan {
-  goal: string;
-  tasks: PlanTask[];
-}
-
 const PLAN_KEYS = ['owner', 'harness', 'order', 'reviews', 'done when', 'assumptions'] as const;
 const MIN_TASKS = 2;
 const MAX_TASKS = 6;
 
-export function renderPlan(plan: Plan): string {
+export function renderPlan(plan: ProjectPlan): string {
   return [
     '# PLAN',
     field('goal', plan.goal),
@@ -141,7 +129,7 @@ export function renderPlan(plan: Plan): string {
   ].join('\n');
 }
 
-export function parsePlan(text: string): Parsed<Plan> {
+export function parsePlan(text: string): Parsed<ProjectPlan> {
   const problems: string[] = [];
   const { rest } = body(text, /^# PLAN$/, '# PLAN', problems);
   const { before, found } = sections(rest);
@@ -151,7 +139,7 @@ export function parsePlan(text: string): Parsed<Plan> {
     problems.push(
       `PLAN.md has ${String(found.length)} tasks; a plan has ${String(MIN_TASKS)} to ${String(MAX_TASKS)}. Split or merge tasks.`,
     );
-  const tasks: PlanTask[] = [];
+  const tasks: ProjectPlanTask[] = [];
   for (const section of found) {
     const heading = /^## (T[1-9]\d*): (.+)$/.exec(section.heading.text);
     if (!heading) {
@@ -518,7 +506,7 @@ export function parseReport(text: string, taskId: string): Parsed<Report> {
 
 // LEAD.md, which DROIDEX writes from the record and never reads back
 
-export function renderLead(record: ProjectRecord, plan: Plan | undefined): string {
+export function renderLead(record: ProjectRecord, plan: ProjectPlan | undefined): string {
   const states = new Map(record.tasks.map((task) => [task.id, task.state]));
   const tasks =
     plan?.tasks.map((task) => ({ ...task, state: states.get(task.id) ?? 'planned' })) ?? [];

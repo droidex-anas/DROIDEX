@@ -250,3 +250,43 @@ test('the sidebar chat tools say what they did to which chat, under any harness 
     "Didn't start a chat Listing",
   );
 });
+
+test('a Project lead tool says what it did to the Project, under any harness prefix', () => {
+  const tool = (name: string, args: Record<string, unknown>, output?: string, failed = false) => {
+    const label = describeToolCall(name, args, { output, failed });
+    return `${label.verb} ${label.object}`.trim();
+  };
+  for (const name of ['droidex-project___update_plan', 'mcp__droidex-project__update_plan']) {
+    assert.equal(tool(name, { tasks: [] }), 'Updated project plan');
+    assert.equal(toolMeta(name, {}).cat, 'other');
+  }
+  const lead = (name: string) => `mcp__droidex-project__${name}`;
+  assert.equal(
+    tool(lead('start_agent'), { task: 'T1' }, '{"task":"T1","state":"working"}'),
+    'Started a worker on T1',
+  );
+  assert.equal(
+    tool(lead('start_agent'), { task: 'T4' }, '{"task":"T4","state":"queued"}'),
+    'Queued a worker on T4',
+  );
+  assert.equal(
+    tool(lead('start_agent'), { task: 'T1' }, 'T1 is not in PLAN.md.', true),
+    "Didn't start a worker on T1",
+  );
+  assert.equal(
+    tool(lead('message_agent'), { task: 'T2', sender: 'user', text: 'Go' }),
+    'Forwarded your message to T2',
+  );
+  assert.equal(
+    tool(lead('message_agent'), { task: 'T2', sender: 'lead', text: 'Go' }),
+    'Messaged T2',
+  );
+  assert.equal(tool(lead('remember'), { section: 'rules', text: 'x' }), 'Saved to TEAM.md');
+  assert.equal(tool(lead('pr_status'), { task: 'T1' }), 'Checked pull request status T1');
+  assert.equal(
+    tool(lead('interrupt_agent'), { task: 'T3', mode: 'end', reason: 'x' }),
+    'Stopped T3',
+  );
+  // Another server's tool with the same name keeps its own label.
+  assert.notEqual(tool('mcp__other__update_plan', {}), 'Updated project plan');
+});

@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
 import { unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import { PROJECT_WAKE_CAP_ID } from '@droidex/protocol';
 
 import { deferred } from '../testing/deferred.js';
 import {
@@ -18,7 +21,7 @@ import {
 import { parseBrief, parseTeam } from './formats.js';
 import type { LeadToolPort } from './leadTools.js';
 import { readPullRequest } from './pullRequests.js';
-import { WAKE_CAP, WAKE_CAP_ITEM_ID } from './ProjectService.js';
+import { WAKE_CAP } from './ProjectService.js';
 import { ProjectFolder } from './projectFolder.js';
 import { ProjectStore } from './projectStore.js';
 import type { routeTask } from './routing.js';
@@ -477,7 +480,7 @@ test('pr_status retains the URL across restart, counts all checks and names only
   assert.match(result, /"review":"changes requested","mergeable":"yes"/);
   const restarted = await open();
   assert.equal(restarted.leadRecord(id).tasks[0].pullRequestUrl, pr);
-  assert.ok(!('pullRequestUrl' in restarted.read(id).tasks[0]));
+  assert.equal(restarted.read(id).tasks[0].pullRequestUrl, pr);
   assert.ok((await call('list_agents', {})).includes(pr));
 });
 
@@ -546,7 +549,7 @@ test('the cap and five lead questions coexist, even when the lead repeats the ca
   await service.queueWake(id, { kind: 'report', text: 'Held' });
   const ask = (question: string) => call('ask_user', { question, options: ['Yes', 'No'] });
   await Promise.all([ask('Ship?'), service.claimLeadWake(id)]);
-  const cap = service.leadRecord(id).waiting.find((item) => item.id === WAKE_CAP_ITEM_ID);
+  const cap = service.leadRecord(id).waiting.find((item) => item.id === PROJECT_WAKE_CAP_ID);
   assert.ok(cap);
   await ask(cap.text);
   for (const text of ['When?', 'Where?', 'Why?']) await ask(text);
@@ -682,18 +685,6 @@ test('lead replacement between the plan and record writes restores the old plan'
   );
   assert.deepEqual(await read('PLAN.md'), previous);
   assert.equal((await open()).read(id).tasks.length, 4);
-});
-
-test('a question committed just before lead replacement is not displayed by the old lead', async (t) => {
-  const { published, port, call, id, open } = await project(t);
-  await call('update_plan', plan);
-  const display = t.mock.method(port, 'showQuestion');
-  published.mock.mockImplementation(() => {
-    port.isCurrent = () => false;
-  });
-  await call('ask_user', question);
-  assert.equal((await open()).leadRecord(id).waiting.length, 1);
-  assert.equal(display.mock.callCount(), 0);
 });
 
 for (const state of ['working', 'waiting']) {

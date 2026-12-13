@@ -1,0 +1,152 @@
+import { useState, type MouseEvent } from 'react';
+import { Archive, Plus, Project, Spinner } from '@droidex/icons';
+import type { ProjectView, SessionSummary } from '@droidex/protocol';
+import {
+  shallowEqual,
+  useStoreDispatch,
+  useStoreSelector,
+  type AppState,
+} from '../../hooks/useStore';
+import { isEmbedded } from '../../lib/embed';
+import { sessionIsLive } from '../../lib/sessions';
+import { opensInNewTab } from '../../lib/shortcuts';
+import { CountBadge } from '../../components/ui/Badge';
+import { Button } from '../../components/ui/Button';
+import { Row, RowCaret } from '../../components/ui/Row';
+import { SectionHeader } from '../../components/ui/SectionHeader';
+import { Tooltip } from '../../components/ui/Tooltip';
+import { useProjects } from './client';
+import { NewProjectDialog } from './NewProjectDialog';
+
+type Sessions = Partial<Record<string, SessionSummary>>;
+
+/** Whether the lead or any worker is taking a turn. */
+function projectIsBusy(project: ProjectView, sessions: Sessions): boolean {
+  const ids = [project.lead.appSessionId, ...project.tasks.map((task) => task.workerAppSessionId)];
+  return ids.some((id) => {
+    const session = id ? sessions[id] : undefined;
+    return session !== undefined && sessionIsLive(session);
+  });
+}
+
+function selectSidebarState(state: AppState) {
+  return {
+    sessions: state.sessions,
+    pendingPermissions: state.pendingPermissions,
+    activeProjectId: state.mainView === 'project' ? state.activeProjectId : null,
+  };
+}
+
+// The sidebar's Projects: the live ones, then the archived ones folded away.
+export function SidebarProjects() {
+  const dispatch = useStoreDispatch();
+  const { projects, error } = useProjects();
+  const state = useStoreSelector(selectSidebarState, shallowEqual);
+  const [creating, setCreating] = useState(false);
+  const [showArchived, setShowArchived] = useState(false);
+
+  if (isEmbedded()) return null;
+
+  const live = projects.filter((project) => project.archivedAt === undefined);
+  const archived = projects.filter((project) => project.archivedAt !== undefined);
+
+  const open = (event: MouseEvent, projectId: string) => {
+    const newTab = opensInNewTab(event);
+    if (event.button !== 0 && !newTab) return;
+    if (newTab) dispatch({ type: 'OPEN_TAB', page: { kind: 'project', projectId } });
+    dispatch({ type: 'OPEN_PROJECT', projectId });
+  };
+
+  const row = (project: ProjectView) => {
+    const waiting =
+      project.waiting.length +
+      project.tasks.filter(
+        (task) =>
+          task.workerAppSessionId !== undefined &&
+          Boolean(state.pendingPermissions[task.workerAppSessionId]?.length),
+      ).length;
+    const busy = projectIsBusy(project, state.sessions);
+    const click = (event: MouseEvent) => {
+      open(event, project.id);
+    };
+    return (
+      <Row
+        key={project.id}
+        data-testid="sidebar-project"
+        aria-current={state.activeProjectId === project.id ? 'page' : undefined}
+        icon={
+          busy ? (
+            <Spinner
+              size={14}
+              aria-label="Working"
+              className="text-muted motion-safe:animate-spin-slow"
+            />
+          ) : (
+            <Project className="size-icon-md" />
+          )
+        }
+        label={project.name}
+        active={state.activeProjectId === project.id}
+        onClick={click}
+        onAuxClick={click}
+        meta={
+          waiting > 0 ? (
+            <CountBadge tone="active" size="sm" aria-label={`${String(waiting)} waiting on you`}>
+              {waiting}
+            </CountBadge>
+          ) : undefined
+        }
+      />
+    );
+  };
+
+  return (
+    <section aria-label="Projects">
+      <SectionHeader
+        inset
+        title="Projects"
+        action={
+          <Tooltip label="New project">
+            <Button
+              variant="ghost"
+              size="sm"
+              icon={Plus}
+              aria-label="New project"
+              className="-my-1 -mr-1.5"
+              onClick={() => {
+                setCreating(true);
+              }}
+            />
+          </Tooltip>
+        }
+      />
+      {/* With no Projects yet the heading and its button are the whole
+          section, so the chats below keep their place on short windows. */}
+      {error && <p className="px-3 py-1 text-caption text-danger">{error}</p>}
+      {live.map(row)}
+      {archived.length > 0 && (
+        <>
+          <Row
+            icon={<Archive className="size-icon-md" />}
+            label="Archived"
+            labelClassName="text-muted"
+            aria-expanded={showArchived}
+            meta={archived.length}
+            trailing={<RowCaret open={showArchived} />}
+            onClick={() => {
+              setShowArchived((shown) => !shown);
+            }}
+          />
+          {showArchived && archived.map(row)}
+        </>
+      )}
+      {creating && (
+        <NewProjectDialog
+          onClose={() => {
+            setCreating(false);
+          }}
+        />
+      )}
+    </section>
+  );
+}

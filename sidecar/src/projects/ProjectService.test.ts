@@ -55,7 +55,18 @@ async function projects(t: TestContext) {
   const restart = () => {
     service = open();
   };
-  return { root, handle, events, snapshots, send, ok, create, read, restart };
+  return {
+    root,
+    handle,
+    events,
+    snapshots,
+    send,
+    ok,
+    create,
+    read,
+    restart,
+    service: () => service,
+  };
 }
 
 const PLAN = [
@@ -93,6 +104,55 @@ test('a new Project gets a folder with TEAM.md and LEAD.md and is published', as
     ['LEAD.md', 'TEAM.md'],
   );
   assert.match((await p.read(project.id, 'LEAD.md')).content, /^# LEAD: Release\nstatus: planning/);
+});
+
+test('the window reads the plan, messages the lead and answers what waits on the user', async (t) => {
+  const p = await projects(t);
+  const project = await p.create();
+  const none = await p.ok({ type: 'project.plan.read', projectId: project.id });
+  assert.ok(none.type === 'project.plan.result');
+  assert.equal(none.plan, null);
+  await p.ok({ type: 'project.file.write', projectId: project.id, path: 'PLAN.md', content: PLAN });
+  const read = await p.ok({ type: 'project.plan.read', projectId: project.id });
+  assert.ok(read.type === 'project.plan.result');
+  assert.deepEqual(
+    read.plan?.tasks.map((task) => [task.id, task.title, task.harness, task.reviews]),
+    [
+      ['T1', 'Draft', 'claude', undefined],
+      ['T2', 'Review', 'codex', 'T1'],
+    ],
+  );
+
+  const service = await p.service();
+  const { waitingId } = await service.askQuestion(
+    project.id,
+    'Ship today?',
+    ['Yes', 'No'],
+    'T1',
+    () => undefined,
+  );
+  assert.deepEqual(
+    p.snapshots.at(-1)?.[0]?.waiting.map((item) => [item.text, item.options]),
+    [['Ship today?', ['Yes', 'No']]],
+  );
+  await p.ok({ type: 'project.answer', projectId: project.id, waitingId, answer: 'Yes' });
+  assert.deepEqual(p.snapshots.at(-1)?.[0]?.waiting, []);
+  const again = await p.send({
+    type: 'project.answer',
+    projectId: project.id,
+    waitingId,
+    answer: 'No',
+  });
+  assert.ok(again.type === 'project.result' && !again.ok);
+  await p.ok({ type: 'project.message', projectId: project.id, text: 'Add a changelog too.' });
+  assert.deepEqual(
+    service.find(project.id)?.inbox.map((wake) => wake.text),
+    [
+      'Ship the release notes',
+      'You asked: Ship today?\nThe user answered: Yes',
+      'Add a changelog too.',
+    ],
+  );
 });
 
 test('a Project needs a name, a goal and a folder that exists', async (t) => {
@@ -292,6 +352,32 @@ test('rename retitles LEAD.md; archive sets and clears archivedAt', async (t) =>
   const restored = await p.ok({ type: 'project.archive', projectId: id, archived: false });
   assert.ok(restored.type === 'project.result' && restored.project);
   assert.equal('archivedAt' in restored.project, false);
+});
+
+test('a changed lead harness leads from a new chat, and a start opened for the old one does not bind', async (t) => {
+  const p = await projects(t);
+  const { id } = await p.create();
+  const service = await p.service();
+  await service.bindLead(id, 'lead-1', { provider: 'droid' });
+
+  const same = await p.ok({ type: 'project.lead.set', projectId: id, lead: { provider: 'droid' } });
+  assert.ok(same.type === 'project.result');
+  assert.equal(same.project?.lead.appSessionId, 'lead-1');
+
+  const changed = await p.ok({
+    type: 'project.lead.set',
+    projectId: id,
+    lead: { provider: 'claude', modelId: 'opus' },
+  });
+  assert.ok(changed.type === 'project.result');
+  assert.deepEqual(changed.project?.lead, { provider: 'claude', modelId: 'opus' });
+
+  await assert.rejects(
+    service.bindLead(id, 'stale', { provider: 'droid' }),
+    /lead changed while its chat was starting/,
+  );
+  await service.bindLead(id, 'lead-2', { provider: 'claude', modelId: 'opus' });
+  assert.equal(service.find(id)?.lead.appSessionId, 'lead-2');
 });
 
 test('delete removes the record and its folder, and later commands say it is gone', async (t) => {

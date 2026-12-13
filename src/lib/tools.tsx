@@ -36,7 +36,7 @@ function toolCategory(
   args: unknown,
   { file, pattern, query }: { file?: string; pattern?: string; query?: string },
 ): ToolCat {
-  if (chatTool(name)) return 'other';
+  if (chatTool(name) || projectTool(name)) return 'other';
   const { server, tool } = splitToolName(name ?? '');
   const n = tool.toLowerCase();
   if (/create|write|new/.test(n)) return 'create';
@@ -170,6 +170,8 @@ export function describeToolCall(
   const a = args && typeof args === 'object' ? (args as Record<string, unknown>) : {};
   const chat = chatTool(name);
   if (chat) return chatToolLabel(chat, a, outcome);
+  const project = projectTool(name);
+  if (project) return projectToolLabel(project, a, outcome);
   const loaded = loadedTools(a);
   if (loaded) return loaded;
   const objectKind = toolObjectKind(detail, a);
@@ -202,10 +204,107 @@ export function describeToolCall(
 // droidex-sessions server (`droidex-sessions___`, `mcp__droidex-sessions__`,
 // OpenCode's `droidex-sessions-<id>_`).
 const CHAT_TOOL = /droidex-sessions.*?(session_(?:start|list|read|send|stop)|check_limits)$/;
+// A Project lead's tools, under any prefix the harness gives droidex-project.
+const PROJECT_TOOL =
+  /droidex-project.*?(start_agent|message_agent|answer_agent|interrupt_agent|list_agents|update_plan|remember|pr_status|set_wake|ask_user|notify_user)$/;
 const STARTED_TITLE_CHARS = 24;
 
 function chatTool(name?: string): string | undefined {
   return CHAT_TOOL.exec(name ?? '')?.[1];
+}
+
+function projectTool(name?: string): string | undefined {
+  return PROJECT_TOOL.exec(name ?? '')?.[1];
+}
+
+/** A lead's notify_user call: words for the user, shown as the lead's own. */
+export function isProjectUpdateCall(event: { kind?: string; toolName?: string }): boolean {
+  return event.kind === 'tool_call' && projectTool(event.toolName) === 'notify_user';
+}
+
+function said(
+  failed: boolean | undefined,
+  verb: string,
+  liveVerb: string,
+  object: string,
+  refused: string,
+): ToolCallLabel {
+  return {
+    verb: failed ? refused : verb,
+    liveVerb,
+    object,
+    objectKind: object ? 'text' : 'none',
+  };
+}
+
+/* A lead's row says what it did to the Project, past tense and quiet; the
+   task it acted on is the object. */
+function projectToolLabel(
+  tool: string,
+  args: Record<string, unknown>,
+  { output, failed }: ToolCallOutcome,
+): ToolCallLabel {
+  const task = typeof args.task === 'string' ? args.task : '';
+  switch (tool) {
+    case 'start_agent':
+      return /"state":\s*"queued"/.test(output ?? '')
+        ? said(
+            failed,
+            'Queued a worker on',
+            'Starting a worker on',
+            task,
+            "Didn't start a worker on",
+          )
+        : said(
+            failed,
+            'Started a worker on',
+            'Starting a worker on',
+            task,
+            "Didn't start a worker on",
+          );
+    case 'message_agent':
+      return args.sender === 'user'
+        ? said(
+            failed,
+            'Forwarded your message to',
+            'Forwarding your message to',
+            task,
+            "Didn't forward your message to",
+          )
+        : said(failed, 'Messaged', 'Messaging', task, "Didn't message");
+    case 'answer_agent':
+      return said(failed, 'Answered', 'Answering', task, "Didn't answer");
+    case 'interrupt_agent':
+      return args.mode === 'end'
+        ? said(failed, 'Stopped', 'Stopping', task, "Didn't stop")
+        : said(failed, 'Interrupted', 'Interrupting', task, "Didn't interrupt");
+    case 'list_agents':
+      return said(failed, 'Checked workers', 'Checking workers', '', "Didn't check workers");
+    case 'update_plan':
+      return said(
+        failed,
+        'Updated project plan',
+        'Updating project plan',
+        '',
+        "Didn't update project plan",
+      );
+    case 'remember':
+      return said(failed, 'Saved to TEAM.md', 'Saving to TEAM.md', '', "Didn't save to TEAM.md");
+    case 'pr_status':
+      return said(
+        failed,
+        'Checked pull request status',
+        'Checking pull request status',
+        task,
+        "Didn't check pull request status",
+      );
+    case 'set_wake':
+      return said(failed, 'Set a wake', 'Setting a wake', '', "Didn't set a wake");
+    case 'ask_user':
+      return said(failed, 'Asked you', 'Asking you', '', "Didn't ask you");
+    default:
+      return said(failed, 'Posted an update', 'Posting an update', task, "Didn't post an update");
+  }
 }
 
 /* A row says which chat a call acted on, and what came of it, by what the
@@ -218,40 +317,35 @@ function chatToolLabel(
 ): ToolCallLabel {
   const answer = toolAnswer(output);
   const title = answer.title ?? 'a chat';
-  const said = (
-    verb: string,
-    liveVerb: string,
-    object: string,
-    refused: string,
-  ): ToolCallLabel => ({
-    verb: failed ? refused : verb,
-    liveVerb,
-    object,
-    objectKind: object ? 'text' : 'none',
-  });
   switch (tool) {
     case 'session_start':
       return said(
+        failed,
         answer.delivery === 'waiting' ? 'Queued a chat' : 'Started a chat',
         'Starting a chat',
         startedChat(args),
         "Didn't start a chat",
       );
     case 'session_list':
-      return said('Listed chats', 'Listing chats', '', "Didn't list chats");
+      return said(failed, 'Listed chats', 'Listing chats', '', "Didn't list chats");
     case 'session_read':
       return typeof args.wait_seconds === 'number' && args.wait_seconds > 0
-        ? said('Waited on', 'Waiting on', title, "Didn't wait on")
-        : said('Read', 'Reading', title, "Didn't read");
+        ? said(failed, 'Waited on', 'Waiting on', title, "Didn't wait on")
+        : said(failed, 'Read', 'Reading', title, "Didn't read");
     case 'session_send':
       return sendLabel(args, answer.delivery, title, failed);
     case 'session_stop':
-      return said('Stopped', 'Stopping', title, "Didn't stop");
+      return said(failed, 'Stopped', 'Stopping', title, "Didn't stop");
     default:
-      return said('Checked usage limits', 'Checking usage limits', '', "Didn't check usage limits");
+      return said(
+        failed,
+        'Checked usage limits',
+        'Checking usage limits',
+        '',
+        "Didn't check usage limits",
+      );
   }
 }
-
 function sendLabel(
   args: Record<string, unknown>,
   delivery: string | undefined,

@@ -67,7 +67,6 @@ function loadProjectRuntime(): Promise<{ projects: ProjectService; runtime: Proj
     const projects = await ProjectService.open(join(droidexUserDataDir(), 'projects'), (views) => {
       server.broadcast({ type: 'projects.snapshot', projects: views });
     });
-    // The Project view that shows these is step 5's.
     const runtime = new ProjectRuntime(
       projects,
       manager,

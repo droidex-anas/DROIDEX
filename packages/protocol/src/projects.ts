@@ -25,7 +25,44 @@ export interface ProjectTaskView {
   /** `T1`, `T2`, ... as PLAN.md names it. */
   id: string;
   workerAppSessionId?: string;
+  /** The pull request on the task's branch, once the lead has checked it. */
+  pullRequestUrl?: string;
   state: ProjectTaskState;
+}
+
+export const PROJECT_WAITING_KINDS = ['question', 'gate', 'failure'] as const;
+
+/** Id of the one "Waiting on you" item the lead's wake cap raises; it takes Continue or Stop. */
+export const PROJECT_WAKE_CAP_ID = 'wake-cap';
+
+/** Something the Project cannot move past without the user. */
+export interface ProjectWaiting {
+  id: string;
+  kind: (typeof PROJECT_WAITING_KINDS)[number];
+  taskId?: string;
+  text: string;
+  /** The answers the user can pick; empty when only a reply in their own words fits. */
+  options: string[];
+  createdAt: number;
+}
+
+/** One PLAN.md task. The Project record owns its state. */
+export interface ProjectPlanTask {
+  id: string;
+  title: string;
+  owner: string;
+  harness: ProviderKind;
+  /** Tasks with the same order may run at once. */
+  order: number;
+  /** The task this one reviews, which must run on another harness. */
+  reviews?: string;
+  doneWhen: string;
+  assumptions: string[];
+}
+
+export interface ProjectPlan {
+  goal: string;
+  tasks: ProjectPlanTask[];
 }
 
 export interface ProjectLead {
@@ -44,6 +81,8 @@ export interface ProjectView {
   cwd: string;
   lead: ProjectLead;
   tasks: ProjectTaskView[];
+  /** Oldest first. */
+  waiting: ProjectWaiting[];
   createdAt: number;
   updatedAt: number;
   archivedAt?: number;
@@ -68,9 +107,27 @@ export type ProjectCommand =
     }
   | { type: 'project.read'; requestId: string; projectId: string }
   | { type: 'project.rename'; requestId: string; projectId: string; name: string }
+  /** A different harness or model leads from a new chat on the lead's next wake. */
+  | {
+      type: 'project.lead.set';
+      requestId: string;
+      projectId: string;
+      lead: { provider: ProviderKind; modelId?: string };
+    }
   | { type: 'project.archive'; requestId: string; projectId: string; archived: boolean }
   | { type: 'project.delete'; requestId: string; projectId: string }
   | { type: 'project.files.list'; requestId: string; projectId: string }
+  /** The user's message to the lead, delivered on its next wake. */
+  | { type: 'project.message'; requestId: string; projectId: string; text: string }
+  /** Answers a "Waiting on you" item with one of its options, or the user's own words. */
+  | {
+      type: 'project.answer';
+      requestId: string;
+      projectId: string;
+      waitingId: string;
+      answer: string;
+    }
+  | { type: 'project.plan.read'; requestId: string; projectId: string }
   | { type: 'project.file.read'; requestId: string; projectId: string; path: string }
   | {
       type: 'project.file.write';
@@ -95,6 +152,9 @@ export type ProjectEvent =
   | ProjectFailure<'project.result'>
   | { type: 'project.files.result'; requestId: string; ok: true; files: ProjectFileEntry[] }
   | ProjectFailure<'project.files.result'>
+  /** `plan` is null until the lead first writes PLAN.md. */
+  | { type: 'project.plan.result'; requestId: string; ok: true; plan: ProjectPlan | null }
+  | ProjectFailure<'project.plan.result'>
   | {
       type: 'project.file.result';
       requestId: string;

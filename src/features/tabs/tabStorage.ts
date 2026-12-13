@@ -13,7 +13,6 @@ import {
   type Tab,
   type TabPage,
   type TabStrip,
-  type ViewPage,
 } from './tabStrip';
 import {
   MAX_COLUMNS,
@@ -122,8 +121,17 @@ function pageChatIds(page: TabPage): string[] {
   return page.kind === 'tiles' ? gridChatIds(page.grid) : [];
 }
 
-function isViewPage(page: TabPage): page is ViewPage {
-  return page.kind === 'pull-requests' || page.kind === 'automations';
+// A view is open in at most one tab; each Project is a view of its own.
+function viewKey(page: TabPage): string | null {
+  switch (page.kind) {
+    case 'pull-requests':
+    case 'automations':
+      return page.kind;
+    case 'project':
+      return `project:${page.projectId}`;
+    default:
+      return null;
+  }
 }
 
 function sanitizePage(value: unknown): TabPage | null {
@@ -136,6 +144,10 @@ function sanitizePage(value: unknown): TabPage | null {
     case 'pull-requests':
     case 'automations':
       return { kind: value.kind };
+    case 'project':
+      return typeof value.projectId === 'string' && value.projectId
+        ? { kind: 'project', projectId: value.projectId }
+        : null;
     default:
       return sanitizeTilePage(value);
   }
@@ -151,7 +163,7 @@ export function loadTabStrip(): TabStrip {
     const tabs: Tab[] = [];
     const tabIds = new Set<string>();
     const openChatIds = new Set<string>();
-    const openViews = new Set<TabPage['kind']>();
+    const openViews = new Set<string>();
     for (const entry of stored) {
       if (!isRecord(entry) || typeof entry.id !== 'string' || tabIds.has(entry.id)) continue;
       const sanitized = sanitizePage(entry.page);
@@ -168,11 +180,12 @@ export function loadTabStrip(): TabStrip {
         (chatId) => openChatIds.has(chatId),
         false,
       );
-      if (!tab || openViews.has(tab.page.kind)) continue;
+      const view = tab && viewKey(tab.page);
+      if (!tab || (view && openViews.has(view))) continue;
       tabs.push(tab);
       tabIds.add(entry.id);
       for (const chatId of pageChatIds(tab.page)) openChatIds.add(chatId);
-      if (isViewPage(tab.page)) openViews.add(tab.page.kind);
+      if (view) openViews.add(view);
     }
     if (tabs.length === 0) return initialTabStrip();
     const active = tabs.find((tab) => tab.id === parsed.activeTabId) ?? tabs[0];
