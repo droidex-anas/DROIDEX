@@ -98,8 +98,13 @@ function ProjectWorkspace({ project, leadPx }: { project: ProjectView; leadPx: n
 
   return (
     <ProjectTaskTitles.Provider value={titles}>
-      <div ref={viewRef} data-testid="project-view" className="flex h-full min-h-0">
-        <div className="flex min-w-0 flex-1 flex-col">
+      <div
+        ref={viewRef}
+        data-testid="project-view"
+        className="flex h-full min-h-0 flex-1 overflow-hidden"
+      >
+        {/* Each column holds its height, so the chat and the panel scroll inside it. */}
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
           <header
             data-electron-drag-region
             className="flex h-9 shrink-0 items-center gap-1.5 pr-2"

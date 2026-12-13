@@ -140,7 +140,7 @@ export function ProjectPanel({
     <aside
       aria-label="Tasks"
       data-testid="project-panel"
-      className="sidebar-frost relative flex min-h-0 shrink-0 flex-col"
+      className="sidebar-frost relative flex min-h-0 shrink-0 flex-col overflow-hidden"
       style={{ width }}
     >
       <PaneResizeHandle

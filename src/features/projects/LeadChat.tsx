@@ -1,15 +1,22 @@
 import { useMemo, useRef, useState } from 'react';
 import { Project } from '@droidex/icons';
 import type { ProjectLead, ProjectView, SessionSummary } from '@droidex/protocol';
-import { useStoreSelector, type AppState } from '../../hooks/useStore';
+import { shallowEqual, useStoreSelector, type AppState } from '../../hooks/useStore';
 import { sessionIsLive } from '../../lib/sessions';
 import { CompactComposer } from '../../components/composer/CompactComposer';
 import { ModelIcon } from '../../components/ModelIcon';
 import PromptInput from '../../components/PromptInput';
 import { Chip } from '../../components/ui/Chip';
 import { EmptyState } from '../../components/ui/EmptyState';
+import { BAND } from '../../components/ui/Menu';
 import { Popover } from '../../components/ui/Popover';
-import { PROVIDER_LABELS, PROVIDER_MARKS } from '../providers/providerIdentity';
+import {
+  PROVIDER_LABELS,
+  PROVIDER_MARKS,
+  providerDefaultModel,
+  providerModelCatalog,
+} from '../providers/providerIdentity';
+import { sessionModelDisplay } from '../providers/sessionModelDisplay';
 import { messageProject, setProjectLead, type ProjectLeadChoice } from './client';
 import { LeadPicker } from './LeadPicker';
 import { SessionFeed, type FeedPart } from './SessionFeed';
@@ -60,7 +67,7 @@ export function LeadChat({
   const previous = project.earlierLeads?.at(-1);
 
   return (
-    <section aria-label="Project chat" className="flex min-w-0 flex-1 flex-col">
+    <section aria-label="Project chat" className="flex min-h-0 min-w-0 flex-1 flex-col">
       {parts.length > 0 ? (
         <SessionFeed
           parts={parts}
@@ -106,7 +113,7 @@ export function LeadChat({
             appSessionId={lead.appSessionId}
             compact
             placeholder="Message the lead"
-            modelControl={<LeadModelChip project={project} />}
+            modelControl={<LeadModelChip project={project} session={lead} />}
           />
         </div>
       ) : (
@@ -155,13 +162,20 @@ function useLeadLabel(lead: ProjectLead): string {
 
 /* The composer's harness and model chip, for the lead: picking another makes
    it the Project's lead, which takes over from a new chat. */
-function LeadModelChip({ project }: { project: ProjectView }) {
+function LeadModelChip({
+  project,
+  session,
+}: {
+  project: ProjectView;
+  /** The lead's chat, once it has one. */
+  session?: SessionSummary;
+}) {
   const anchor = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   const [choice, setChoice] = useState<ProjectLeadChoice | null>(null);
   const [error, setError] = useState<string | null>(null);
   const { lead } = project;
-  const model = useModelName(lead.provider, lead.modelId);
+  const model = useLeadModel(lead, session);
   const current = lead.modelId
     ? { provider: lead.provider, modelId: lead.modelId }
     : { provider: lead.provider };
@@ -205,13 +219,15 @@ function LeadModelChip({ project }: { project: ProjectView }) {
         placement="top-end"
         width={300}
       >
-        <div className="flex flex-col gap-2 p-3" aria-busy={choice !== null}>
+        <div className="p-3" aria-busy={choice !== null}>
           <LeadPicker value={choice ?? current} onChange={(next) => void choose(next)} />
-          <p className="text-caption text-muted">
+        </div>
+        <div className={`${BAND} flex flex-col gap-1 px-3 py-2 text-caption`}>
+          <p className="text-muted">
             The new lead picks up from the plan on its next turn. Your chat stays.
           </p>
           {error && (
-            <p role="alert" className="text-caption text-danger">
+            <p role="alert" className="text-danger">
               {error}
             </p>
           )}
@@ -219,6 +235,26 @@ function LeadModelChip({ project }: { project: ProjectView }) {
       </Popover>
     </>
   );
+}
+
+/* The lead's model by name: its own pick, else what its chat runs on, else
+   its harness's default. The chip only falls back to the harness's name when
+   none of these is known yet. */
+function useLeadModel(lead: ProjectLead, session: SessionSummary | undefined): string | undefined {
+  const catalogs = useStoreSelector(
+    (state) => ({ models: state.models, providerStatuses: state.providerStatuses }),
+    shallowEqual,
+  );
+  const picked = useModelName(lead.provider, lead.modelId);
+  if (picked) return picked;
+  // A chat left on its harness's default names that model too.
+  if (session?.provider === lead.provider) {
+    const { modelInfo } = sessionModelDisplay(session, catalogs);
+    if (modelInfo) return modelInfo.displayName;
+    if (session.modelId) return session.modelId;
+  }
+  const catalog = providerModelCatalog(lead.provider, catalogs.models, catalogs.providerStatuses);
+  return providerDefaultModel(lead.provider, catalog, catalogs.providerStatuses)?.displayName;
 }
 
 /* Before the lead has a chat, the user's message goes to its inbox and wakes it. */

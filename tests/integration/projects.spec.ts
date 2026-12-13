@@ -1,5 +1,11 @@
 import { expect, test, type Page } from '@playwright/test';
-import type { ClientCommand, ProjectView, ServerEvent } from '@droidex/protocol';
+import type {
+  ClientCommand,
+  ProjectView,
+  ServerEvent,
+  SessionSummary,
+  TranscriptEvent,
+} from '@droidex/protocol';
 import { session } from '../fixtures/automationFixtures';
 
 const PROJECT: ProjectView = {
@@ -49,7 +55,16 @@ const PROJECT: ProjectView = {
 
 /* A bridge that answers the Project commands from an in-memory folder.
    Replies to the held command types wait until the test releases them. */
-async function openProject(page: Page) {
+async function openProject(
+  page: Page,
+  {
+    project = PROJECT,
+    lead,
+  }: {
+    project?: ProjectView;
+    lead?: { session: SessionSummary; transcript: TranscriptEvent[] };
+  } = {},
+) {
   const files = new Map([
     [
       'tasks/T1/workers/W1/HANDOFF.md',
@@ -101,12 +116,13 @@ async function openProject(page: Page) {
                   projectTools: 'worker-3',
                   title: 'Review the parser',
                 },
+                ...(lead ? [lead.session] : []),
               ],
               earlierSessionsByCwd: {},
             });
             return;
           case 'projects.list':
-            send({ type: 'projects.snapshot', projects: [PROJECT] });
+            send({ type: 'projects.snapshot', projects: [project] });
             return;
           case 'project.plan.read':
             send({
@@ -139,6 +155,15 @@ async function openProject(page: Page) {
             });
             return;
           }
+          case 'session.loadHistory':
+            if (lead && command.appSessionId === lead.session.appSessionId)
+              send({
+                type: 'session.history',
+                appSessionId: command.appSessionId,
+                progress: [],
+                transcripts: lead.transcript,
+              });
+            return;
           case 'project.message':
             messages.push(command.text);
             reply({ type: 'project.result', requestId: command.requestId, ok: true });
@@ -154,7 +179,7 @@ async function openProject(page: Page) {
     },
   );
   await page.goto(process.env.DROIDEX_TEST_URL || '/');
-  await page.getByTestId('sidebar-project').filter({ hasText: PROJECT.name }).click();
+  await page.getByTestId('sidebar-project').filter({ hasText: project.name }).click();
   await expect(page.getByTestId('project-view')).toBeVisible();
   return {
     messages,
@@ -439,4 +464,53 @@ test('on a narrow window the panel resizes within the room it is shown in', asyn
   await page.keyboard.press('End');
   await expect(handle).toHaveAttribute('aria-valuenow', String(max));
   expect(Math.round((await panel.boundingBox())?.width ?? 0)).toBe(max);
+});
+
+const LEAD = { ...session, appSessionId: 'lead-1', projectTools: 'lead-2' as const, cwd: '/repo' };
+const GLM = {
+  id: 'glm-5.3',
+  displayName: 'GLM-5.3 [Z.AI Coding Plan]',
+  isCustom: false,
+  isDefault: true,
+};
+
+test('a long lead chat scrolls inside the view and keeps the composer on screen', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1200, height: 700 });
+  const transcript = Array.from({ length: 80 }, (_, index) => ({
+    id: `line-${String(index)}`,
+    appSessionId: LEAD.appSessionId,
+    sourceSessionId: LEAD.appSessionId,
+    role: 'primary' as const,
+    kind: 'text' as const,
+    ...(index % 2 ? {} : { author: 'user' as const }),
+    text: `Lead line ${String(index)}\n\nwith a second paragraph`,
+    ts: 1_000 + index,
+  }));
+  await openProject(page, {
+    project: { ...PROJECT, lead: { provider: 'droid', appSessionId: LEAD.appSessionId } },
+    lead: { session: LEAD, transcript },
+  });
+  const chat = page.getByRole('region', { name: 'Project chat' });
+  await expect(chat.getByText('Lead line 79', { exact: true })).toBeVisible();
+  const feed = chat.locator('.overflow-y-auto').first();
+  const sizes = await feed.evaluate((el) => ({ scroll: el.scrollHeight, client: el.clientHeight }));
+  expect(sizes.scroll).toBeGreaterThan(sizes.client);
+  await feed.evaluate((el) => {
+    el.scrollTop = 0;
+  });
+  await expect(chat.getByText('Lead line 79', { exact: true })).not.toBeInViewport();
+  const composer = await chat.getByRole('textbox', { name: 'Prompt' }).boundingBox();
+  expect(composer).not.toBeNull();
+  expect((composer?.y ?? 0) + (composer?.height ?? 0)).toBeLessThanOrEqual(700);
+  await expect(page.getByTestId('project-panel')).toBeInViewport();
+});
+
+test("the lead's chip names the model its harness defaults to", async ({ page }) => {
+  const bridge = await openProject(page);
+  bridge.emit({ type: 'catalog.updated', catalog: 'models', items: [GLM] });
+  const chip = page.getByRole('button', { name: /GLM-5\.3/ });
+  await expect(chip).toHaveText('GLM-5.3');
+  await expect(chip).toHaveAttribute('title', 'Lead: Droid · GLM-5.3 [Z.AI Coding Plan]');
 });
