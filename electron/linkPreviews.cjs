@@ -15,8 +15,6 @@ const dns = require('node:dns/promises');
 const { MAX_PAGE_BYTES, attributeOf, fetchFollowing } = require('./favicons.cjs');
 
 const CACHE_LIMIT = 256;
-const META_TAG = /<meta\b[^>]*>/gi;
-const TITLE_TAG = /<title\b[^>]*>([\s\S]*?)<\/title\s*>/i;
 const NAMED_ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
 
 function decodeEntities(text) {
@@ -32,21 +30,49 @@ function cleanText(text) {
   return decodeEntities(text).replace(/\s+/g, ' ').trim();
 }
 
+// The page's <head>, where its preview is declared. Cutting at the body keeps
+// tag-like text in the page's scripts out of the card.
+function headOf(html) {
+  const end = html.search(/<\/head\b|<body\b/i);
+  return end === -1 ? html : html.slice(0, end);
+}
+
+// Each `<name ...>` tag, found with plain index scans: a regex over a page of
+// unclosed tags backtracks quadratically, and this runs on the main process.
+function tagsNamed(html, name) {
+  const lower = html.toLowerCase();
+  const open = `<${name}`;
+  const tags = [];
+  for (let at = lower.indexOf(open); at !== -1; at = lower.indexOf(open, at + 1)) {
+    const end = lower.indexOf('>', at);
+    if (end === -1) break;
+    if (/[\s/>]/.test(lower[at + open.length])) tags.push({ tag: html.slice(at, end + 1), end });
+  }
+  return tags;
+}
+
+function titleOf(html) {
+  const [open] = tagsNamed(html, 'title');
+  if (!open) return '';
+  const close = html.toLowerCase().indexOf('</title', open.end);
+  return close === -1 ? '' : cleanText(html.slice(open.end + 1, close));
+}
+
 /**
  * The preview a page declares in its <head>: Open Graph first, then Twitter
  * cards, then the plain <title> and description. Null when it names no title,
  * since a card without one says nothing the link does not.
  */
-function pagePreview(html, pageUrl) {
+function pagePreview(page, pageUrl) {
+  const html = headOf(page);
   const meta = new Map();
-  for (const tag of html.match(META_TAG) ?? []) {
+  for (const { tag } of tagsNamed(html, 'meta')) {
     const key = (attributeOf(tag, 'property') || attributeOf(tag, 'name')).toLowerCase();
     const content = cleanText(attributeOf(tag, 'content'));
     if (key && content && !meta.has(key)) meta.set(key, content);
   }
   const first = (...keys) => keys.map((key) => meta.get(key)).find(Boolean) ?? null;
-  const title =
-    first('og:title', 'twitter:title') || cleanText(TITLE_TAG.exec(html)?.[1] ?? '') || null;
+  const title = first('og:title', 'twitter:title') || titleOf(html) || null;
   if (!title) return null;
   const imageHref = first('og:image', 'og:image:secure_url', 'twitter:image', 'twitter:image:src');
   // The renderer loads the image through `droidex-favicon://`, which serves
