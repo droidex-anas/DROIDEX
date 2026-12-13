@@ -1,4 +1,4 @@
-import { useContext, type ReactNode } from 'react';
+import { useContext, useState, type ReactNode } from 'react';
 import { PROVIDER_KINDS, type TranscriptEvent } from '@droidex/protocol';
 import { PROVIDER_LABELS } from '../../features/providers/providerIdentity';
 import { droidexTool, humanizeToolName, type DroidexTool } from '../../lib/tools';
@@ -7,6 +7,7 @@ import { TranscriptImage } from '../media/TranscriptImage';
 import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
 import { httpHref, linkify, openLink } from './primitives';
+import { ProseFileLinks } from './ProseFileLink';
 import { ToolOutput, ToolPanel } from './row';
 import { ToolActionsContext } from './toolActions';
 
@@ -110,30 +111,66 @@ function FieldValue({ value, depth }: { value: unknown; depth: number }) {
     const scalars = items.map(scalarText);
     if (scalars.every((item) => item !== undefined))
       return <span className="break-words">{scalars.join(', ')}</span>;
-    const rest = items.length - LIST_ITEMS_SHOWN;
-    return (
-      <ol className="space-y-2">
-        {items.slice(0, LIST_ITEMS_SHOWN).map((item, index) => (
-          <li key={String(index)}>
-            <FieldValue value={item} depth={depth} />
-          </li>
-        ))}
-        {rest > 0 && <li className="text-muted tabular-nums">{rest} more</li>}
-      </ol>
-    );
+    return <FieldItems items={items} depth={depth} />;
   }
   if (value && typeof value === 'object') {
-    if (depth >= NESTING_SHOWN) {
-      const count = Object.keys(value).length;
-      return (
-        <span className="text-muted tabular-nums">
-          {count === 1 ? '1 field' : `${String(count)} fields`}
-        </span>
-      );
-    }
+    if (depth >= NESTING_SHOWN) return <NestedFields value={fieldsOf(value)} depth={depth} />;
     return <FieldList value={fieldsOf(value)} depth={depth + 1} />;
   }
   return null;
+}
+
+function ShowMore({ label, onShow }: { label: string; onShow: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onShow}
+      className="text-muted tabular-nums transition-colors hover:text-secondary"
+    >
+      {label}
+    </button>
+  );
+}
+
+// A long list shows its first items; the rest are a click away, never cut off.
+function FieldItems({ items, depth }: { items: unknown[]; depth: number }) {
+  const [all, setAll] = useState(false);
+  const shown = all ? items : items.slice(0, LIST_ITEMS_SHOWN);
+  const rest = items.length - shown.length;
+  return (
+    <ol className="space-y-2">
+      {shown.map((item, index) => (
+        <li key={String(index)}>
+          <FieldValue value={item} depth={depth} />
+        </li>
+      ))}
+      {rest > 0 && (
+        <li>
+          <ShowMore
+            label={`Show ${String(rest)} more`}
+            onShow={() => {
+              setAll(true);
+            }}
+          />
+        </li>
+      )}
+    </ol>
+  );
+}
+
+// Deep nesting folds to a count that opens in place.
+function NestedFields({ value, depth }: { value: Fields; depth: number }) {
+  const [open, setOpen] = useState(false);
+  if (open) return <FieldList value={value} depth={depth + 1} />;
+  const count = Object.keys(value).length;
+  return (
+    <ShowMore
+      label={count === 1 ? '1 field' : `${String(count)} fields`}
+      onShow={() => {
+        setOpen(true);
+      }}
+    />
+  );
 }
 
 function FieldList({ value, depth = 0 }: { value: Fields; depth?: number }) {
@@ -172,10 +209,17 @@ function Section({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
+// Tool text comes from models and files, not from the user: like a fetched
+// page, it never loads remote images, runs app fences, or turns paths into
+// controls.
 function Prose({ text }: { text: string }) {
   return (
     <div className="max-h-60 overflow-auto">
-      <Markdown>{text}</Markdown>
+      <ProseFileLinks>
+        <Markdown allowGeneratedContent={false} allowImages={false}>
+          {text}
+        </Markdown>
+      </ProseFileLinks>
     </div>
   );
 }
@@ -515,7 +559,25 @@ function PullRequestPreview({ result }: { result: Fields }) {
   );
 }
 
-function WatchPreview({ result }: { result: Fields }) {
+const WATCH_ASKS = new Map<unknown, string>([
+  [true, 'Turning on'],
+  [false, 'Turning off'],
+]);
+
+function WatchPreview({ args, answer }: { args: Fields; answer: Answer }) {
+  // Until the call answers, show what it asked for.
+  if (answer.kind === 'none') {
+    const pr = textOf(args.pr) ?? scalarText(args.pr);
+    return (
+      <FieldRows
+        rows={[
+          ['Status', WATCH_ASKS.get(args.enabled) ?? 'Checking'],
+          ['Pull request', pr],
+        ]}
+      />
+    );
+  }
+  const result = answer.kind === 'value' ? fieldsOf(answer.value) : {};
   const watch = fieldsOf(result.watch);
   if (Object.keys(watch).length === 0) return <Empty>Auto-fix PR is off for this chat.</Empty>;
   const url = textOf(watch.prUrl);
@@ -620,13 +682,26 @@ function TeamFiles({ result }: { result: Fields }) {
   ));
 }
 
+const DELIVERY = new Map([
+  ['now', 'Delivered now'],
+  ['next-turn', 'Queued for its next turn'],
+]);
+
 function projectPreview(
   tool: string,
   args: Fields,
-  result: Fields,
+  answer: Answer,
   appSessionId: string,
 ): ReactNode {
+  const result = answer.kind === 'value' ? fieldsOf(answer.value) : {};
   switch (tool) {
+    case 'message_agent':
+      return (
+        <div className="space-y-1.5">
+          <MetaLine parts={[DELIVERY.get(textOf(result.delivered) ?? '')]} />
+          {textOf(args.text) && <Prose text={textOf(args.text) ?? ''} />}
+        </div>
+      );
     case 'read_handoff':
       return <HandoffPreview appSessionId={appSessionId} result={result} />;
     case 'update_plan':
@@ -652,7 +727,7 @@ function projectPreview(
       return <PullRequestPreview result={result} />;
     case 'pr_watch_set':
     case 'pr_watch_status':
-      return <WatchPreview result={result} />;
+      return <WatchPreview args={args} answer={answer} />;
     case 'library_search':
       return <LibraryResults result={result} />;
     case 'read_team':
@@ -697,7 +772,8 @@ function projectPreview(
   }
 }
 
-function chatPreview(tool: string, args: Fields, result: Fields): ReactNode {
+function chatPreview(tool: string, args: Fields, answer: Answer): ReactNode {
+  const result = answer.kind === 'value' ? fieldsOf(answer.value) : {};
   switch (tool) {
     case 'session_start':
       return (
@@ -721,7 +797,7 @@ function chatPreview(tool: string, args: Fields, result: Fields): ReactNode {
       return <LimitsPreview result={result} />;
     case 'pr_watch_set':
     case 'pr_watch_status':
-      return <WatchPreview result={result} />;
+      return <WatchPreview args={args} answer={answer} />;
     case 'secret_request':
       return (
         <FieldRows
@@ -803,10 +879,9 @@ function droidexPreview(
   answer: Answer,
   appSessionId: string,
 ): ReactNode {
-  const result = answer.kind === 'value' ? fieldsOf(answer.value) : {};
-  if (droidex.family === 'project') return projectPreview(droidex.tool, args, result, appSessionId);
-  if (droidex.family === 'chat') return chatPreview(droidex.tool, args, result);
-  return libraryPreview(droidex.tool, args, result);
+  if (droidex.family === 'project') return projectPreview(droidex.tool, args, answer, appSessionId);
+  if (droidex.family === 'chat') return chatPreview(droidex.tool, args, answer);
+  return libraryPreview(droidex.tool, args, answer.kind === 'value' ? fieldsOf(answer.value) : {});
 }
 
 /* ── The detail ── */

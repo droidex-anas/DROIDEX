@@ -89,3 +89,47 @@ test('a refusal shows its words, not the error object', () => {
   assert.match(html, /T1 is already running/);
   assert.doesNotMatch(html, RAW_JSON);
 });
+
+test('tool prose never loads remote images or renders app and svg fences', () => {
+  const html = render(
+    call('droidex-project___read_handoff', { task: 'T1' }),
+    JSON.stringify({
+      task: 'T1',
+      path: 'tasks/T1/HANDOFF.md',
+      content:
+        '![pixel](https://tracker.example/p.png)\n\n```svg\n<svg onload="alert(1)"></svg>\n```\n\n```app\n{"title":"x"}\n```',
+    }),
+  );
+  assert.doesNotMatch(html, /<img|tracker\.example\/p\.png"|<svg onload/);
+  assert.match(html, /&lt;svg/);
+});
+
+test('a running Auto-fix PR change shows what it asked for, not "off"', () => {
+  const html = render(
+    call('mcp__droidex-sessions__pr_watch_set', {
+      enabled: true,
+      pr: 'https://github.com/o/r/pull/9',
+    }),
+  );
+  assert.match(html, /Turning on/);
+  assert.doesNotMatch(html, /is off/);
+});
+
+test('a long list keeps its other items one click away', () => {
+  const chats = Array.from({ length: 30 }, (_, index) => ({
+    id: `s${String(index)}`,
+    title: `Chat ${String(index)}`,
+  }));
+  const html = render(call('mcp__other__list_things', {}), JSON.stringify({ chats }));
+  assert.match(html, /<button[^>]*>Show 22 more<\/button>/);
+});
+
+test('a message to a worker says whether it arrived now or waits for its next turn', () => {
+  const event = call('droidex-project___message_agent', {
+    task: 'T1',
+    sender: 'lead',
+    text: 'Rebase first',
+  });
+  assert.match(render(event, '{"task":"T1","delivered":"next-turn"}'), /Queued for its next turn/);
+  assert.match(render(event, '{"task":"T1","delivered":"now"}'), /Delivered now/);
+});

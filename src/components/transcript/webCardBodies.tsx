@@ -121,9 +121,12 @@ export function WebFetchBody({
   const hasBody = body.length > 0;
   if (error && hasBody) {
     return (
-      <ToolPanel tone="danger">
-        <ToolOutput tone="danger">{body}</ToolOutput>
-      </ToolPanel>
+      <>
+        <ToolPanel tone="danger">
+          <ToolOutput tone="danger">{body}</ToolOutput>
+        </ToolPanel>
+        <WebResultImages images={images} />
+      </>
     );
   }
   if (!hasBody && url.length === 0) return <WebResultImages images={images} />;

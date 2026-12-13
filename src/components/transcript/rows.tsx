@@ -1,7 +1,7 @@
 import { useState, type ReactElement, type ReactNode } from 'react';
 import type { TranscriptEvent } from '@droidex/protocol';
 import {
-  describeToolCall,
+  droidexTool,
   routineKind,
   summarizeRoutine,
   toolMeta,
@@ -19,7 +19,7 @@ import type { OpenReviewFileHandler } from '../../lib/reviewFocus';
 import { classifyEvent } from '../../lib/transcript';
 import { compactPath } from '../../lib/pathDisplay';
 import { StreamingCaret } from '../StreamingCaret';
-import { Caret, ErrorTag, firstLine, linkify, useElapsed } from './primitives';
+import { Caret, ErrorTag, Expand, firstLine, linkify, useElapsed } from './primitives';
 import { RowBody, RowEnd, RowToggle, ToolOutput, ToolPanel } from './row';
 import { CommandCard, CommandLine } from './commandCard';
 import { TranscriptImage } from '../media/TranscriptImage';
@@ -342,28 +342,48 @@ function gatherExplorationRun(
   return { run, end };
 }
 
-function sameAction(a: TranscriptEvent, b: TranscriptEvent): boolean {
-  return (
-    a.toolName === b.toolName &&
-    describeToolCall(a.toolName, a.toolArgs).object ===
-      describeToolCall(b.toolName, b.toolArgs).object
-  );
+// The arguments that name what a call acted on. Two calls retry each other
+// only when every one of them matches, so reading one worker's handoff never
+// stands in for another's.
+const TARGET_ARGS = [
+  'task',
+  'worker',
+  'sessionId',
+  'path',
+  'file_path',
+  'file',
+  'pr',
+  'url',
+  'id',
+  'name',
+  'query',
+  'command',
+];
+
+function actionKey(call: TranscriptEvent): string {
+  const args: Partial<Record<string, unknown>> =
+    call.toolArgs && typeof call.toolArgs === 'object' ? call.toolArgs : {};
+  const tool = droidexTool(call.toolName)?.tool ?? call.toolName;
+  return JSON.stringify([tool, ...TARGET_ARGS.map((key) => args[key] ?? null)]);
 }
 
-// A failed call that the very next call retried and got through is not the
-// outcome, so the retry's row speaks for both; while the retry is still in
-// flight the failure is not final either. Only a failure nothing recovered
-// from stays on screen.
-export function recoveredFailures(
+// A failed call that the next call retried, after seeing the failure, and got
+// through is not the outcome, so the retry's row speaks for both; while the
+// retry is still in flight the failure is not final either. Only a failure
+// nothing recovered from stays on screen.
+function recoveredFailures(
   events: TranscriptEvent[],
   resultByCall: Map<TranscriptEvent, TranscriptEvent>,
   live: boolean,
 ): Set<TranscriptEvent> {
+  const order = new Map(events.map((e, index) => [e, index]));
   const calls = events.filter((e) => e.kind === 'tool_call' && classifyEvent(e) !== 'plan_update');
   const recovered = new Set<TranscriptEvent>();
   for (let i = calls.length - 2; i >= 0; i--) {
     const failure = resultByCall.get(calls[i]);
-    if (!failure?.isError || !sameAction(calls[i], calls[i + 1])) continue;
+    if (!failure?.isError || actionKey(calls[i]) !== actionKey(calls[i + 1])) continue;
+    // A call sent beside the failure, before it answered, is not a retry.
+    if ((order.get(failure) ?? Infinity) > (order.get(calls[i + 1]) ?? -1)) continue;
     const retry = resultByCall.get(calls[i + 1]);
     const retryHeld = retry
       ? (!retry.isError && !retry.interrupted) || recovered.has(calls[i + 1])
@@ -383,24 +403,35 @@ interface ToolRow {
   routine?: string;
 }
 
+// Every run of lookups renders through here, folded or not, so its rows keep
+// their place in the tree: a fourth lookup settling folds the run without
+// remounting the rows already on screen. A run someone was using while it was
+// still unfolded (a row opened, a control focused) stays open when it folds.
 function RoutineRun({ kinds, children }: { kinds: string[]; children: ReactNode }) {
   const [open, setOpen] = useState(false);
+  const folds = kinds.length > ROUTINE_ROWS_SHOWN;
+  const used = () => {
+    if (!folds) setOpen(true);
+  };
+  const shown = open || !folds;
   return (
-    <div>
-      <RowToggle
-        open={open}
-        onToggle={() => {
-          setOpen((o) => !o);
-        }}
-      >
-        <span className="min-w-0 truncate text-muted transition-colors group-hover:text-secondary">
-          {summarizeRoutine(kinds)}
-        </span>
-        <Caret open={open} />
-      </RowToggle>
-      <RowBody open={open}>
-        <div className="space-y-2.5">{children}</div>
-      </RowBody>
+    <div onClickCapture={used} onFocusCapture={used}>
+      {folds && (
+        <RowToggle
+          open={open}
+          onToggle={() => {
+            setOpen((o) => !o);
+          }}
+        >
+          <span className="min-w-0 truncate text-muted transition-colors group-hover:text-secondary">
+            {summarizeRoutine(kinds)}
+          </span>
+          <Caret open={open} />
+        </RowToggle>
+      )}
+      <Expand open={shown}>
+        <div className={folds ? 'mt-1.5 space-y-2.5 pl-5' : 'space-y-2.5'}>{children}</div>
+      </Expand>
     </div>
   );
 }
@@ -417,13 +448,11 @@ function foldRoutineRuns(rows: ToolRow[]): ReactNode[] {
       continue;
     }
     const run = rows.slice(i, end);
-    if (run.length > ROUTINE_ROWS_SHOWN) {
-      nodes.push(
-        <RoutineRun key={`run-${run[0].key}`} kinds={run.flatMap((row) => row.routine ?? [])}>
-          {run.map((row) => row.node)}
-        </RoutineRun>,
-      );
-    } else nodes.push(...run.map((row) => row.node));
+    nodes.push(
+      <RoutineRun key={`run-${run[0].key}`} kinds={run.flatMap((row) => row.routine ?? [])}>
+        {run.map((row) => row.node)}
+      </RoutineRun>,
+    );
     i = end;
   }
   return nodes;

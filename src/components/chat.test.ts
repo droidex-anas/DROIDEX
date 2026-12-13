@@ -403,6 +403,20 @@ test('an untrusted fetched page never loads remote images or renders an svg fenc
   assert.equal(images.includes('rel="preload"'), false);
 });
 
+test('a failed fetch still shows the pictures it carried beside its error', () => {
+  const html = renderToStaticMarkup(
+    createElement(WebFetchBody, {
+      error: true,
+      body: 'Request failed with 403',
+      url: 'https://example.com',
+      title: 'Example',
+      images: ['/tmp/droidex-shot.png'],
+    }),
+  );
+  assert.match(html, /Request failed with 403/);
+  assert.match(html, /droidex-shot\.png/);
+});
+
 test('sameFeedEvents skips stable items and flags the streaming tail', () => {
   const prior = userMsg('hi');
   const tail = asst('Answer so far');

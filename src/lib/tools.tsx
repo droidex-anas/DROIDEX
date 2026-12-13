@@ -366,6 +366,14 @@ const GATE_KINDS = new Map([
   ['change-goal', 'a goal change'],
 ]);
 
+// Verb triples several labels share.
+const READ: Verbs = ['Read', 'Reading', 'read'];
+const CHECKED: Verbs = ['Checked', 'Checking', 'check'];
+const STARTED: Verbs = ['Started', 'Starting', 'start'];
+const ASKED: Verbs = ['Asked', 'Asking', 'ask'];
+const UPDATED: Verbs = ['Updated', 'Updating', 'update'];
+const POSTED: Verbs = ['Posted', 'Posting', 'post'];
+
 /* A Project tool's row says what it did, past tense and quiet; the task it
    acted on is the object. A finished call's result names what the request
    could not know, such as a queued start or a pull request's number. */
@@ -375,193 +383,110 @@ function projectToolLabel(
   { output, failed }: ToolCallOutcome,
 ): ToolCallLabel {
   const task = typeof args.task === 'string' ? args.task : '';
+  const worker = `the ${task} worker`;
   const result = toolResult(output);
   switch (tool) {
     case 'library_search':
-      return said(
+      return phrase(
         failed,
-        'Searched the Library for',
-        'Searching the Library for',
+        ['Searched', 'Searching', 'search'],
+        'the Library for',
         `"${cutTitle(args.query)}"`,
-        "Didn't search the Library for",
       );
     case 'library_add':
-      return said(
+      return phrase(
         failed,
-        'Saved',
-        'Saving',
-        `"${typeof args.title === 'string' ? args.title.trim() : ''}" to the Library`,
-        "Didn't save",
-      );
-    case 'start_agent':
-      return result.state === 'queued'
-        ? said(
-            failed,
-            'Queued a worker for',
-            'Starting a worker on',
-            task,
-            "Didn't start a worker on",
-          )
-        : said(
-            failed,
-            'Started a worker on',
-            'Starting a worker on',
-            task,
-            "Didn't start a worker on",
-          );
-    case 'route':
-      return said(
-        failed,
-        'Ranked harnesses for',
-        'Ranking harnesses for',
-        task,
-        "Didn't rank harnesses for",
-      );
-    case 'check_limits':
-      return said(
-        failed,
-        'Checked usage limits',
-        'Checking usage limits',
+        ['Saved', 'Saving', 'save'],
         '',
-        "Didn't check usage limits",
+        `"${typeof args.title === 'string' ? args.title.trim() : ''}" to the Library`,
       );
+    case 'start_agent': {
+      const started = phrase(failed, STARTED, 'a worker on', task);
+      return result.state === 'queued' && !failed
+        ? { ...started, verb: 'Queued a worker for' }
+        : started;
+    }
+    case 'route':
+      return phrase(failed, ['Ranked', 'Ranking', 'rank'], 'harnesses for', task);
+    case 'check_limits':
+      return phrase(failed, CHECKED, 'usage limits');
     case 'message_agent':
       return args.sender === 'user'
-        ? said(
-            failed,
-            'Forwarded your message to',
-            'Forwarding your message to',
-            task,
-            "Didn't forward your message to",
-          )
-        : said(failed, 'Messaged', 'Messaging', `the ${task} worker`, "Didn't message");
+        ? phrase(failed, ['Forwarded', 'Forwarding', 'forward'], 'your message to', task)
+        : phrase(failed, ['Messaged', 'Messaging', 'message'], '', worker);
     case 'answer_agent': {
       const asked = args.decision === undefined ? 'question' : 'permission request';
-      return said(failed, 'Answered', 'Answering', `${task}'s ${asked}`, "Didn't answer");
+      return phrase(failed, ['Answered', 'Answering', 'answer'], '', `${task}'s ${asked}`);
     }
     case 'interrupt_agent':
       return args.mode === 'end'
-        ? said(failed, 'Ended', 'Ending', `the ${task} worker`, "Didn't end")
-        : said(failed, 'Interrupted', 'Interrupting', `the ${task} worker`, "Didn't interrupt");
+        ? phrase(failed, ['Ended', 'Ending', 'end'], '', worker)
+        : phrase(failed, ['Interrupted', 'Interrupting', 'interrupt'], '', worker);
     case 'list_agents':
-      return said(
-        failed,
-        'Checked on the workers',
-        'Checking on the workers',
-        '',
-        "Didn't check on the workers",
-      );
+      return phrase(failed, CHECKED, 'on the workers');
     case 'read_handoff':
-      return said(failed, 'Read', 'Reading', `${task}'s handoff`, "Didn't read");
+      return phrase(failed, READ, '', `${task}'s handoff`);
     case 'resolve_task':
-      return said(failed, 'Resolved', 'Resolving', task, "Didn't resolve");
+      return phrase(failed, ['Resolved', 'Resolving', 'resolve'], '', task);
     case 'update_plan':
-      return said(failed, 'Updated the plan', 'Updating the plan', '', "Didn't update the plan");
+      return phrase(failed, UPDATED, 'the plan');
     case 'remember':
-      return said(
-        failed,
-        'Updated project memory',
-        'Updating project memory',
-        '',
-        "Didn't update project memory",
-      );
+      return phrase(failed, UPDATED, 'project memory');
     case 'pr_status': {
       const pr =
         typeof result.number === 'number' ? `PR #${String(result.number)}` : `${task}'s PR`;
-      return said(failed, 'Checked', 'Checking', pr, "Didn't check");
+      return phrase(failed, CHECKED, '', pr);
     }
     case 'set_wake':
-      return said(
-        failed,
-        'Set a wake',
-        'Setting a wake',
-        wakeObject(args, result),
-        "Didn't set a wake",
-      );
+      return phrase(failed, ['Set', 'Setting', 'set'], 'a wake', wakeObject(args, result));
     case 'ask_user':
       return task
-        ? said(failed, 'Asked you about', 'Asking you about', task, "Didn't ask you about")
-        : said(
-            failed,
-            'Asked you a question',
-            'Asking you a question',
-            '',
-            "Didn't ask you a question",
-          );
+        ? phrase(failed, ASKED, 'you about', task)
+        : phrase(failed, ASKED, 'you a question');
     case 'notify_user':
       if (args.kind === 'blocker')
-        return said(
-          failed,
-          'Flagged a blocker on',
-          'Flagging a blocker on',
-          task,
-          "Didn't flag a blocker on",
-        );
-      return args.kind === 'summary'
-        ? said(failed, 'Posted the summary', 'Posting the summary', '', "Didn't post the summary")
-        : said(failed, 'Posted a result', 'Posting a result', '', "Didn't post a result");
+        return phrase(failed, ['Flagged', 'Flagging', 'flag'], 'a blocker on', task);
+      return phrase(failed, POSTED, args.kind === 'summary' ? 'the summary' : 'a result');
     case 'rescue':
-      return said(
-        failed,
-        'Started a rescue for',
-        'Starting a rescue for',
-        task,
-        "Didn't start a rescue for",
-      );
+      return phrase(failed, STARTED, 'a rescue for', task);
     case 'move_task':
-      return said(failed, 'Offered to move', 'Offering to move', task, "Didn't offer to move");
+      return phrase(failed, ['Offered', 'Offering', 'offer'], 'to move', task);
     case 'read_transcript': {
       const of = typeof result.task === 'string' ? `${result.task}'s transcript` : 'the transcript';
-      return said(failed, 'Read', 'Reading', of, "Didn't read");
+      return phrase(failed, READ, '', of);
     }
     case 'report':
       return result.rescued === true
-        ? said(
+        ? phrase(
             failed,
-            'Wrote a fresh handoff for',
-            'Writing a fresh handoff for',
+            ['Wrote', 'Writing', 'write'],
+            'a fresh handoff for',
             typeof result.task === 'string' ? result.task : '',
-            "Didn't write a fresh handoff for",
           )
         : reportLabel(args, result, failed);
     case 'ask':
-      return said(
-        failed,
-        'Asked the lead a question',
-        'Asking the lead a question',
-        '',
-        "Didn't ask the lead a question",
-      );
+      return phrase(failed, ASKED, 'the lead a question');
     case 'read_team':
-      return said(
+      return phrase(
         failed,
-        'Read',
-        'Reading',
+        READ,
+        '',
         (typeof args.file === 'string' ? TEAM_FILES.get(args.file) : undefined) ?? 'the team files',
-        "Didn't read",
       );
     case 'request_gate':
-      return said(
+      return phrase(
         failed,
-        'Asked you to approve',
-        'Asking you to approve',
+        ASKED,
+        'you to approve',
         (typeof args.kind === 'string' ? GATE_KINDS.get(args.kind) : undefined) ?? 'a step',
-        "Didn't ask you to approve",
       );
     case 'pr_watch_set':
     case 'pr_watch_status':
       return prWatchLabel(tool, args, result, failed);
     default:
-      return said(
-        failed,
-        'Added a note:',
-        'Adding a note:',
-        cutTitle(args.title),
-        "Didn't add a note:",
-      );
+      return phrase(failed, ['Added', 'Adding', 'add'], 'a note:', cutTitle(args.title));
   }
 }
-
 // A pull request's number, given as one or read from its URL.
 function pullNumber(value: unknown): string | undefined {
   if (typeof value === 'number') return String(value);
@@ -577,7 +502,7 @@ function prWatchLabel(
   const watch = recordOf(result.watch);
   const pr = pullNumber(watch.prNumber) ?? pullNumber(watch.prUrl) ?? pullNumber(args.pr);
   let verbs: Verbs = ['Enabled', 'Enabling', 'enable'];
-  if (tool === 'pr_watch_status') verbs = ['Checked', 'Checking', 'check'];
+  if (tool === 'pr_watch_status') verbs = CHECKED;
   else if (args.enabled === false) verbs = ['Turned off', 'Turning off', 'turn off'];
   return phrase(failed, verbs, 'Auto-fix PR', pr ? `on PR #${pr}` : '');
 }
@@ -614,19 +539,12 @@ function reportLabel(
   const status = typeof args.status === 'string' ? args.status : '';
   // Done and stopped report to the lead even without a message.
   if (message === undefined && status !== 'done' && status !== 'stopped')
-    return said(
-      failed,
-      'Updated',
-      'Updating',
-      task ? `${task}'s handoff` : 'the handoff',
-      "Didn't update",
-    );
-  return said(
+    return phrase(failed, UPDATED, '', task ? `${task}'s handoff` : 'the handoff');
+  return phrase(
     failed,
-    'Reported',
-    'Reporting',
+    ['Reported', 'Reporting', 'report'],
+    '',
     [task, status].filter(Boolean).join(' '),
-    "Didn't report",
   );
 }
 
@@ -657,15 +575,15 @@ function chatToolLabel(
         "Didn't start a chat",
       );
     case 'session_list':
-      return said(failed, 'Listed chats', 'Listing chats', '', "Didn't list chats");
+      return phrase(failed, ['Listed', 'Listing', 'list'], 'chats');
     case 'session_read':
       return typeof args.wait_seconds === 'number' && args.wait_seconds > 0
-        ? said(failed, 'Waited on', 'Waiting on', title, "Didn't wait on")
-        : said(failed, 'Read', 'Reading', title, "Didn't read");
+        ? phrase(failed, ['Waited', 'Waiting', 'wait'], 'on', title)
+        : phrase(failed, READ, '', title);
     case 'session_send':
       return sendLabel(args, answer.delivery, title, failed);
     case 'session_stop':
-      return said(failed, 'Stopped', 'Stopping', title, "Didn't stop");
+      return phrase(failed, ['Stopped', 'Stopping', 'stop'], '', title);
     case 'secret_request':
       return said(
         failed,
@@ -691,13 +609,7 @@ function chatToolLabel(
     case 'pr_watch_status':
       return prWatchLabel(tool, args, toolResult(output), failed);
     default:
-      return said(
-        failed,
-        'Checked usage limits',
-        'Checking usage limits',
-        '',
-        "Didn't check usage limits",
-      );
+      return phrase(failed, CHECKED, 'usage limits');
   }
 }
 function sendLabel(
@@ -767,14 +679,9 @@ function libraryToolLabel(
       );
     }
     case 'memory_get':
-      return phrase(failed, ['Read', 'Reading', 'read'], 'a Library memory');
+      return phrase(failed, READ, 'a Library memory');
     case 'artifact_read':
-      return phrase(
-        failed,
-        ['Read', 'Reading', 'read'],
-        '',
-        quoted(toolResult(output).title) || 'a Library artifact',
-      );
+      return phrase(failed, READ, '', quoted(toolResult(output).title) || 'a Library artifact');
     case 'memory_note':
       return phrase(failed, ['Noted', 'Noting', 'note'], '', quoted(args.text));
     case 'memory_remember':

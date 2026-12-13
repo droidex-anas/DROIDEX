@@ -85,3 +85,26 @@ test('a failed call that its retry recovered shows only the retry', () => {
   ];
   assert.equal(html(twice).match(/Didn/g)?.length, 2);
 });
+
+test('a retry must name the same target and come after the failure answered', () => {
+  // Another worker's handoff is not a retry of this one.
+  const otherWorker = [
+    ...pair('droidex-project___read_handoff', { task: 'T1', worker: 'W1' }, 'busy', true),
+    ...pair(
+      'droidex-project___read_handoff',
+      { task: 'T1', worker: 'W2' },
+      JSON.stringify({ task: 'T1', content: 'ok' }),
+    ),
+  ];
+  assert.match(html(otherWorker), /Didn/);
+
+  // Two calls sent side by side: the second did not see the first fail.
+  const [failedCall, failedResult] = pair(
+    'droidex-project___read_handoff',
+    { task: 'T1' },
+    'busy',
+    true,
+  );
+  const [okCall, okResult] = handoff('T1');
+  assert.match(html([failedCall, okCall, failedResult, okResult]), /Didn/);
+});
