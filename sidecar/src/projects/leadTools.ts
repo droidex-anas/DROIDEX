@@ -24,13 +24,7 @@ import {
 import type { LEAD_TOOL_NAMES } from './projectMcpPolicy.js';
 import { bounded, text } from './projectInputs.js';
 import { cut, errorMessage, localTime, minutesAgo, projectTool, tooSoon } from './projectTools.js';
-import type {
-  ProjectRecord,
-  ProjectTask,
-  ProjectWaiting,
-  QueuedWorkerLaunch,
-  WakeRequest,
-} from './types.js';
+import type { ProjectRecord, ProjectTask, QueuedWorkerLaunch, WakeRequest } from './types.js';
 
 type Pending = { requestId: string; summary: string } & (
   | { kind: 'permission'; gate: ApprovalGate }

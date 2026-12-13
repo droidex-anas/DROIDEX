@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { PROVIDER_KINDS, type ProjectEvent, type ServerEvent } from '@droidex/protocol';
 
+import type { ProjectRuntime } from './ProjectRuntime.js';
 import type { ProjectService } from './ProjectService.js';
 
 const id = z.string().min(1).max(200);
@@ -46,6 +47,10 @@ const commandSchema = z.discriminatedUnion('type', [
 
 type Command = Exclude<z.infer<typeof commandSchema>, { type: 'projects.list' }>;
 type Reply = Exclude<ProjectEvent, { type: 'projects.snapshot' }>;
+interface Projects {
+  projects: ProjectService;
+  runtime: Pick<ProjectRuntime, 'answerGate'>;
+}
 
 /**
  * Answers Projects commands from the window and Remote browsers. A request id
@@ -54,7 +59,7 @@ type Reply = Exclude<ProjectEvent, { type: 'projects.snapshot' }>;
  * requests are remembered.
  */
 export function createProjectCommandHandler(
-  ready: () => Promise<ProjectService>,
+  ready: () => Promise<Projects>,
   emit: (event: ServerEvent) => void,
 ): (command: unknown) => Promise<boolean> {
   const requests = new Map<string, { input: string; reply: Promise<Reply>; settled: boolean }>();
@@ -76,7 +81,7 @@ export function createProjectCommandHandler(
     const command = parsed.data;
     if (command.type === 'projects.list') {
       try {
-        emit({ type: 'projects.snapshot', projects: (await ready()).list() });
+        emit({ type: 'projects.snapshot', projects: (await ready()).projects.list() });
       } catch (error) {
         emit({ type: 'error', code: 'project.load_failed', message: errorMessage(error) });
       }
@@ -116,10 +121,10 @@ export function createProjectCommandHandler(
   };
 }
 
-async function runCommand(ready: () => Promise<ProjectService>, command: Command): Promise<Reply> {
+async function runCommand(ready: () => Promise<Projects>, command: Command): Promise<Reply> {
   const { requestId } = command;
   try {
-    const projects = await ready();
+    const { projects, runtime } = await ready();
     switch (command.type) {
       case 'project.create': {
         const { name, goal, cwd, lead } = command;
@@ -167,9 +172,16 @@ async function runCommand(ready: () => Promise<ProjectService>, command: Command
       case 'project.message':
         await projects.queueWake(command.projectId, { kind: 'message', text: command.text });
         return { type: 'project.result', requestId, ok: true };
-      case 'project.answer':
-        await projects.answer(command.projectId, command.waitingId, command.answer);
+      case 'project.answer': {
+        const { projectId, waitingId, answer } = command;
+        const item = projects.read(projectId).waiting.find(({ id }) => id === waitingId);
+        // A gate goes back to the worker that asked, never to the lead.
+        if (item?.kind !== 'gate') await projects.answer(projectId, waitingId, answer);
+        else if (answer === 'Approve' || answer === 'Deny')
+          await runtime.answerGate(projectId, waitingId, answer);
+        else throw new Error('Answer Approve or Deny.');
         return { type: 'project.result', requestId, ok: true };
+      }
       case 'project.plan.read': {
         const plan = await projects.plan(command.projectId);
         return { type: 'project.plan.result', requestId, ok: true, plan };

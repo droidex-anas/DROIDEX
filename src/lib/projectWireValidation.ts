@@ -79,6 +79,7 @@ function isWaitingItem(value: unknown): boolean {
     typeof value.text === 'string' &&
     Array.isArray(value.options) &&
     value.options.every((option) => typeof option === 'string') &&
+    optional(value.requestId, nonEmptyString) &&
     finiteNumber(value.createdAt)
   );
 }

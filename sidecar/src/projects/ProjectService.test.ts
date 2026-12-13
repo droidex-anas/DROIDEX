@@ -19,8 +19,10 @@ async function projects(t: TestContext) {
   const snapshots: ProjectView[][] = [];
   const open = () => ProjectService.open(join(root, 'projects'), (list) => snapshots.push(list));
   let service = open();
+  // These Projects have no workers, so nothing here opens a gate.
+  const runtime = { answerGate: () => Promise.reject(new Error('No gates in these tests.')) };
   const handle = createProjectCommandHandler(
-    () => service,
+    () => service.then((projects) => ({ projects, runtime })),
     (event) => events.push(event),
   );
   let next = 0;

@@ -26,6 +26,7 @@ async function openProject(page: Page) {
   ]);
   const writes: { content: string; baseVersion?: string }[] = [];
   const messages: string[] = [];
+  const answers: { waitingId: string; answer: string }[] = [];
   const holding = new Set<ClientCommand['type']>();
   const held: (() => void)[] = [];
   let emit: ((event: ServerEvent) => void) | undefined;
@@ -126,6 +127,10 @@ async function openProject(page: Page) {
             messages.push(command.text);
             reply({ type: 'project.result', requestId: command.requestId, ok: true });
             return;
+          case 'project.answer':
+            answers.push({ waitingId: command.waitingId, answer: command.answer });
+            reply({ type: 'project.result', requestId: command.requestId, ok: true });
+            return;
           default:
             return;
         }
@@ -139,6 +144,7 @@ async function openProject(page: Page) {
     files,
     writes,
     messages,
+    answers,
     hold: (type: ClientCommand['type']) => {
       holding.add(type);
     },
@@ -250,3 +256,47 @@ for (const scenario of [
     );
   });
 }
+
+test('a gated worker prompt shows once, as Deny and Approve with no reply', async ({ page }) => {
+  const bridge = await openProject(page);
+  bridge.emit({
+    type: 'approval.requested',
+    request: {
+      appSessionId: 'worker-2',
+      requestId: 'deploy-1',
+      kind: 'exec',
+      title: 'Run a shell command',
+      detail: 'vercel --prod',
+      canAlwaysAllow: false,
+      raw: null,
+    },
+  });
+  bridge.emit({
+    type: 'projects.snapshot',
+    projects: [
+      {
+        ...PROJECT,
+        waiting: [
+          {
+            id: 'gate-1',
+            kind: 'gate',
+            taskId: 'T2',
+            text: 'deploy: vercel --prod',
+            options: ['Approve', 'Deny'],
+            requestId: 'deploy-1',
+            createdAt: 2,
+          },
+        ],
+      },
+    ],
+  });
+  const strip = page.getByTestId('project-waiting');
+  await expect(strip.getByText('deploy: vercel --prod', { exact: true })).toBeVisible();
+  await expect(strip.getByText('vercel --prod', { exact: true })).toHaveCount(0);
+  await expect(strip.getByRole('button', { name: 'Allow once' })).toHaveCount(0);
+  await expect(strip.getByRole('button', { name: /Reply/ })).toHaveCount(0);
+  await expect(strip.getByRole('textbox')).toHaveCount(0);
+  await expect(strip.getByRole('button', { name: 'Deny' })).toBeVisible();
+  await strip.getByRole('button', { name: 'Approve' }).click();
+  await expect.poll(() => bridge.answers).toEqual([{ waitingId: 'gate-1', answer: 'Approve' }]);
+});

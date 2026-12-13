@@ -36,6 +36,12 @@ const LOOKS = {
   { icon: IconComponent; iconClassName: string; kind: string }
 >;
 
+// A gate or the wake cap takes one of two answers and never the user's own words.
+const PAIRS: Partial<Record<ProjectWaiting['kind'], readonly [string, string]>> = {
+  gate: ['Deny', 'Approve'],
+  'wake-cap': ['Stop', 'Continue'],
+};
+
 type StripItem =
   | { kind: 'permission'; key: string; taskId: string; request: PermissionRequest }
   | { kind: 'waiting'; key: string; item: ProjectWaiting };
@@ -52,13 +58,17 @@ export function WaitingStrip({
 }) {
   const [expanded, setExpanded] = useState(false);
   const permissions = useStoreSelector((state) => workerPermissions(state, project), shallowEqual);
+  // A prompt only the user may answer shows once, as its gate.
+  const gated = new Set(project.waiting.map((item) => item.requestId));
   const items: StripItem[] = [
-    ...Object.entries(permissions).map(([taskId, request]) => ({
-      kind: 'permission' as const,
-      key: request.requestId,
-      taskId,
-      request,
-    })),
+    ...Object.entries(permissions)
+      .filter(([, request]) => !gated.has(request.requestId))
+      .map(([taskId, request]) => ({
+        kind: 'permission' as const,
+        key: request.requestId,
+        taskId,
+        request,
+      })),
     ...[...project.waiting]
       .sort((a, b) => rank(a) - rank(b))
       .map((item) => ({ kind: 'waiting' as const, key: item.id, item })),
@@ -183,7 +193,7 @@ function WaitingEntry({ projectId, item }: { projectId: string; item: ProjectWai
   const [error, setError] = useState<string | null>(null);
   const [replying, setReplying] = useState(item.options.length === 0);
   const [reply, setReply] = useState('');
-  const cap = item.kind === 'wake-cap';
+  const pair = PAIRS[item.kind];
 
   const answer = async (text: string) => {
     if (busy || !text.trim()) return;
@@ -201,18 +211,13 @@ function WaitingEntry({ projectId, item }: { projectId: string; item: ProjectWai
 
   return (
     <Entry {...LOOKS[item.kind]} taskId={item.taskId} text={item.text} error={error}>
-      {cap ? (
+      {pair ? (
         <>
-          <Button variant="ghost" size="sm" disabled={busy} onClick={() => void answer('Stop')}>
-            Stop
+          <Button variant="ghost" size="sm" disabled={busy} onClick={() => void answer(pair[0])}>
+            {pair[0]}
           </Button>
-          <Button
-            variant="primary"
-            size="sm"
-            disabled={busy}
-            onClick={() => void answer('Continue')}
-          >
-            Continue
+          <Button variant="primary" size="sm" disabled={busy} onClick={() => void answer(pair[1])}>
+            {pair[1]}
           </Button>
         </>
       ) : (

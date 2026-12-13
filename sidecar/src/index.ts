@@ -278,7 +278,7 @@ void loadProjectRuntime().catch((error: unknown) => {
 });
 void usageSessions.queue(manager.appSessionIds());
 
-const handleProjectCommand = createProjectCommandHandler(loadProjects, (event) => {
+const handleProjectCommand = createProjectCommandHandler(loadProjectRuntime, (event) => {
   server.broadcast(event);
 });
 

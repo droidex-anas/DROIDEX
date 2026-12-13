@@ -1482,9 +1482,10 @@ export class ProjectService {
   /**
    * The user's answer to a "Waiting on you" item. The wake cap takes Continue
    * or Stop; a question goes back to the lead in the user's words. A failure
-   * stays until the lead settles it, so the answer only reaches the lead.
-   * Closing the item and queueing the answer are one save, so neither is lost
-   * without the other.
+   * stays until the lead settles it, so the answer only reaches the lead. A
+   * gate is not answered here: ProjectRuntime.answerGate delivers it to the
+   * worker that asked. Closing the item and queueing the answer are one save,
+   * so neither is lost without the other.
    */
   answer(projectId: string, waitingId: string, answer: string): Promise<void> {
     return this.change(async () => {
@@ -1492,6 +1493,7 @@ export class ProjectService {
       // Another window may have answered first; its answer stands.
       const item = record.waiting.find(({ id }) => id === waitingId);
       if (!item) throw new Error('That is no longer waiting on you.');
+      if (item.kind === 'gate') throw new Error('A gate goes back to its worker, not the lead.');
       if (item.kind === 'wake-cap') {
         if (answer === 'Continue') return this.continued(record);
         if (answer === 'Stop') return this.stopped(record);
@@ -1789,13 +1791,16 @@ function view(record: ProjectRecord): ProjectView {
       ...(pullRequestUrl ? { pullRequestUrl } : {}),
     })),
     // A gate's approver identity and step stay in the sidecar.
-    waiting: record.waiting.map(({ id, kind, taskId, text, options, createdAt }) => ({
-      id,
-      kind,
-      ...(taskId ? { taskId } : {}),
-      text,
-      options,
-      createdAt,
+    waiting: record.waiting.map((item) => ({
+      id: item.id,
+      kind: item.kind,
+      ...(item.taskId ? { taskId: item.taskId } : {}),
+      text: item.text,
+      options: item.options,
+      ...(item.kind === 'gate' && 'requestId' in item.step
+        ? { requestId: item.step.requestId }
+        : {}),
+      createdAt: item.createdAt,
     })),
     createdAt: record.createdAt,
     updatedAt: record.updatedAt,

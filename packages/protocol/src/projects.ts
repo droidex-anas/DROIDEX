@@ -41,6 +41,8 @@ export interface ProjectWaiting {
   text: string;
   /** The answers the user can pick; empty when only a reply in their own words fits. */
   options: string[];
+  /** The worker's own permission request a gate holds, when it holds one. */
+  requestId?: string;
   createdAt: number;
 }
 
