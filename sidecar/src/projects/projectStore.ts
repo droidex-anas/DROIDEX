@@ -81,7 +81,11 @@ const worker = z
     pendingStart: z
       .object({
         previous: z
-          .object({ ...assignment, state: z.enum(['paused', 'queued']) })
+          .object({
+            ...assignment,
+            harness: z.enum(PROVIDER_KINDS),
+            state: z.enum(['paused', 'queued']),
+          })
           .strict()
           .optional(),
         previousCanonical: z.string().optional(),
@@ -205,6 +209,7 @@ const recordSchema = z
             kind: z.literal('failure'),
             taskId: text.optional(),
             workerId: workerId.optional(),
+            workerAppSessionId: text.optional(),
             options: z.array(z.string()),
             choices: z.array(failureChoice).optional(),
           })

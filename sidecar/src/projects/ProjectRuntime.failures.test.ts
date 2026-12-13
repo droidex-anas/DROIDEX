@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { promisify } from 'node:util';
 import type { ServerEvent } from '@droidex/protocol';
+import { DroidErrorType } from '@factory/droid-sdk';
 
 import { git } from '../gitWorktrees.js';
 import { deferred } from '../testing/deferred.js';
@@ -159,6 +160,15 @@ test('a worker that crashes twice is rescued, moved by one tap, and the Project 
   const retry = new FakeFactorySession('worker-retry', {}, h.calls);
   p.codex.push(retry);
   const retryTurn = retry.deferNextStream();
+  // An error the harness retried past comes first; the crash, not it, decides what happens.
+  first.queueStreamEvents([
+    {
+      type: 'error',
+      message: '401 Unauthorized: refreshing the token and retrying',
+      errorType: DroidErrorType.CONNECTION_ERROR,
+      timestamp: new Date().toISOString(),
+    },
+  ]);
   first.nextStreamError = new Error('Codex exited with code 1');
   await call('message_agent', { task: 'T1', sender: 'lead', text: 'Mention the export button.' });
   await retry.waitForPrompts(1);
@@ -222,7 +232,9 @@ test('a worker that crashes twice is rescued, moved by one tap, and the Project 
   assert.ok(!item.options.some((option) => /Codex/.test(option)), item.options.join(' | '));
   const moveTo = item.options.find((option) => /Droid/.test(option));
   assert.ok(moveTo, item.options.join(' | '));
-  // One tap moves T1; the lead is not woken for it.
+  // The rescue's report reaches the lead; one tap then moves T1 without waking it again.
+  await lead.waitForPrompts(2);
+  assert.match(lead.prompts[1], /the rescue agent \(Droid\) rewrote W1's HANDOFF\.md/);
   const leadPrompts = lead.prompts.length;
   const moved = new FakeFactorySession('worker-moved', {}, h.calls);
   h.runtime.createQueue.push(moved);
@@ -263,15 +275,22 @@ test('a worker that crashes twice is rescued, moved by one tap, and the Project 
     status: 'done',
     message: `T1 done\n${entry.stdout.trim()}`,
   });
+  // T2 takes T1's staged entry and tests the file itself.
   const t2 = worker('T2');
   assert.ok(t2.worktree);
+  const staged = await execFileAsync('git', ['show', ':CHANGELOG.md'], { cwd: t1.worktree });
+  await writeFile(join(t2.worktree, 'CHANGELOG.md'), staged.stdout);
   await mkdir(join(t2.worktree, 'test'), { recursive: true });
   await writeFile(
     join(t2.worktree, 'test', 'changelog.test.mjs'),
     [
       "import assert from 'node:assert/strict';",
+      "import { readFileSync } from 'node:fs';",
       "import test from 'node:test';",
-      "test('the entry is a sentence', () => assert.match('- Added the export button.', /^- [A-Z].*\\.$/));",
+      "test('Unreleased has the export button entry', () => {",
+      "  const changelog = readFileSync(new URL('../CHANGELOG.md', import.meta.url), 'utf8');",
+      '  assert.match(changelog, /^## Unreleased\\n\\n- Added the export button\\.$/m);',
+      '});',
       '',
     ].join('\n'),
   );

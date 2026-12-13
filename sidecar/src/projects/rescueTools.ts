@@ -31,7 +31,13 @@ export function rescueTools(
     const rescuer = port.current();
     const rescue = task?.rescue;
     const worker = task?.workers.find((w) => w.id === rescue?.workerId);
-    if (!worker || !rescue || rescue.appSessionId !== rescuer?.appSessionId)
+    if (
+      !worker ||
+      !rescue ||
+      rescue.appSessionId !== rescuer?.appSessionId ||
+      worker.appSessionId !== rescue.workerAppSessionId ||
+      worker.state !== 'paused'
+    )
       throw new Error(`You are no longer the rescue agent on ${taskId}. Nothing was changed.`);
     return { worker, rescuer, rescue };
   }

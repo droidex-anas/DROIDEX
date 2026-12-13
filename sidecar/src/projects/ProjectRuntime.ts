@@ -81,6 +81,8 @@ type Manager = Pick<
   readonly chatLaunches: ProjectSessions;
 };
 
+const RESUME_RETRY_MS = 60_000;
+
 type Worker = NonNullable<ReturnType<LeadToolPort['worker']>>;
 type Pending = Worker['pending'][number];
 type StartInput = Parameters<LeadToolPort['startWorker']>[0];
@@ -141,7 +143,10 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
   /** Each Project's lead chat as last seen, so a replaced one can be stopped. */
   private readonly leads = new Map<string, string | undefined>();
   /** Each chat's last error in its own turn, read once that turn has failed. */
-  private readonly turnErrors = new Map<string, TranscriptEvent>();
+  private readonly turnErrors = new Map<
+    string,
+    Pick<TranscriptEvent, 'text' | 'errorKind' | 'resetsAt'>
+  >();
   /** Chats whose failure is being handled, so a second failure meanwhile is not handled twice. */
   private readonly failing = new Set<string>();
   /** Workers restarted after a crash, which pause on the next one until the user moves them. */
@@ -260,6 +265,13 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
         this.closedRescue(event.appSessionId);
         this.capacityChanged();
         return;
+      case 'error': {
+        // The turn's own failure: an earlier error row its harness retried past must not stand for it.
+        const { appSessionId, message } = event;
+        if (appSessionId && this.turnErrors.get(appSessionId)?.text !== message)
+          this.turnErrors.set(appSessionId, { text: message });
+        return;
+      }
       case 'event.appended': {
         const row = event.event;
         // A child's error, or one its harness retries past, ends nothing.
@@ -277,7 +289,7 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
         const error = phase === 'failed' ? this.turnErrors.get(appSessionId) : undefined;
         if (error) {
           this.turnErrors.delete(appSessionId);
-          this.sessionFailed(error);
+          this.sessionFailed(appSessionId, error);
         }
         // A rescue's run is one turn: ended without its report, it closes and the task waits for the user.
         if (phase !== 'intake' && this.rescueOf(appSessionId))
@@ -288,7 +300,7 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
         if (!projectId) return;
         // A turn sets 'running'; ended still running, it answered.
         if (phase === 'running')
-          this.projects.leadAnswered(projectId, appSessionId)?.catch((error: unknown) => {
+          this.projects.leadAnswered(projectId, appSessionId).catch((error: unknown) => {
             this.failed(projectId, `Could not release the lead: ${errorMessage(error)}`);
           });
         this.queue.kick(projectId);
@@ -800,9 +812,10 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
     if (found?.projectId !== projectId) return;
     const { taskId, worker } = found;
     const { assignmentId, modelId } = worker;
+    const paused = worker.state === 'paused';
     let resumed: Promise<unknown>;
-    if (worker.state === 'paused' && modelId)
-      resumed = this.relaunchWorker(projectId, taskId, worker.id, {
+    if (paused && modelId)
+      resumed = this.relaunchWorker(projectId, taskId, worker, {
         harness: worker.harness,
         model: modelId,
         profile: this.sessions.get(appSessionId)?.droidProfile,
@@ -814,12 +827,44 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
         () => this.currentAssignment(appSessionId, assignmentId),
       );
     else return;
-    resumed.catch((error: unknown) => {
+    const notContinued = (error: unknown) => {
       this.failed(
         projectId,
         `Could not continue ${taskId} after its reset: ${errorMessage(error)}`,
       );
-    });
+    };
+    void resumed
+      .catch((error: unknown) => {
+        notContinued(error);
+        return undefined;
+      })
+      .then(async (continued) => {
+        if (continued) return;
+        // The reset is not lost: a paused worker waits for the user's tap, a busy one is tried again shortly.
+        if (paused) {
+          const current = !(await this.handoffStale(projectId, taskId, worker));
+          const summary = `${names[worker.harness]}'s limit reset, but ${taskId} could not continue on it.`;
+          await this.offerMove(
+            projectId,
+            taskId,
+            worker,
+            { harness: worker.harness, summary },
+            current,
+          );
+        } else
+          await this.projects.setWake(
+            projectId,
+            {
+              kind: 'time',
+              at: Date.now() + RESUME_RETRY_MS,
+              note: `${taskId}: DROIDEX tries again to continue ${worker.id} after its reset.`,
+              resumes: appSessionId,
+            },
+            undefined,
+            true,
+          );
+      })
+      .catch(notContinued);
   }
 
   async deliver(
@@ -1268,7 +1313,10 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
    * within the hour sets a wake and keeps the harness; anything else pauses
    * the work for the user's tap. Nothing here ever moves work to another harness.
    */
-  private sessionFailed({ appSessionId, text, errorKind, resetsAt }: TranscriptEvent): void {
+  private sessionFailed(
+    appSessionId: string,
+    { text, errorKind, resetsAt }: Pick<TranscriptEvent, 'text' | 'errorKind' | 'resetsAt'>,
+  ): void {
     const harness = this.sessions.get(appSessionId)?.provider;
     if (!harness) return;
     const failure = classifyHarnessFailure({ harness, message: text, errorKind, resetsAt });
@@ -1323,7 +1371,7 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
     if (retry && modelId) {
       this.retried.add(key);
       try {
-        const restarted = await this.relaunchWorker(projectId, taskId, worker.id, {
+        const restarted = await this.relaunchWorker(projectId, taskId, worker, {
           harness: worker.harness,
           model: modelId,
           profile: this.sessions.get(appSessionId)?.droidProfile,
@@ -1409,9 +1457,10 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
   private async relaunchWorker(
     projectId: string,
     taskId: string,
-    workerId: string,
+    run: Pick<ProjectWorker, 'id' | 'appSessionId'>,
     launch: { harness: ProviderKind; model: string; profile?: DroidProfile; moved?: true },
   ): Promise<string | undefined> {
+    const workerId = run.id;
     const isCurrent = () => this.isActive(projectId);
     const checkCurrent = () => {
       if (!isCurrent()) throw new Error('This Project is no longer active.');
@@ -1423,13 +1472,9 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
     checkCurrent();
     const parsed = brief && parseBrief(brief.content, taskId);
     if (!plan || !brief || !parsed?.ok) throw new Error(`${taskId}'s brief is missing or invalid.`);
-    const worker = this.pausedWorker(projectId, taskId, workerId);
+    const worker = this.stoppedRun(projectId, taskId, run);
     if (!worker) throw new Error(`${taskId} is no longer paused.`);
     const { tasks } = this.projects.leadRecord(projectId);
-    const parsedPlan = parsePlan(plan.content);
-    const spec = parsedPlan.ok ? parsedPlan.value.tasks.find((t) => t.id === taskId) : undefined;
-    if (!parsedPlan.ok || !spec) throw new Error(`${taskId} is no longer in PLAN.md.`);
-    checkReview(tasks, parsedPlan.value, spec, { label: worker.label, harness: launch.harness });
     const launched = await launchWorker(
       this.projects,
       projectId,
@@ -1508,7 +1553,7 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
       : (prior?.text ?? '');
     await this.projects.offerFailure(
       projectId,
-      { taskId, workerId: worker.id, text, ...offer },
+      { taskId, workerId: worker.id, workerAppSessionId: run.appSessionId, text, ...offer },
       () => {
         if (!this.isActive(projectId) || !this.stoppedRun(projectId, taskId, run))
           throw new Error(`${taskId} is no longer paused.`);
@@ -1607,11 +1652,11 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
         await this.projects.settleWaiting(projectId, item.id);
         return;
       case 'wait': {
-        const { taskId, workerId } = item;
-        const resumes =
-          taskId && workerId
-            ? this.pausedWorker(projectId, taskId, workerId)?.appSessionId
-            : this.projects.leadRecord(projectId).heldLead;
+        const { taskId, workerId, workerAppSessionId } = item;
+        const run = workerId && { id: workerId, appSessionId: workerAppSessionId };
+        if (taskId && !(run && this.stoppedRun(projectId, taskId, run)))
+          throw new Error(`${taskId} is no longer paused.`);
+        const resumes = run ? workerAppSessionId : this.projects.leadRecord(projectId).heldLead;
         await this.projects.setWake(
           projectId,
           {
@@ -1645,13 +1690,22 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
   /** The user's move: PLAN.md takes the new harness and the worker restarts on it in its worktree. */
   private async moveTask(
     projectId: string,
-    { id: waitingId, taskId, workerId }: Extract<ProjectWaiting, { kind: 'failure' }>,
+    {
+      id: waitingId,
+      taskId,
+      workerId,
+      workerAppSessionId,
+    }: Extract<ProjectWaiting, { kind: 'failure' }>,
     { harness, model, profile }: Extract<FailureChoice, { kind: 'move' }>,
   ): Promise<void> {
     if (!taskId || !workerId) throw new Error('This item has no task to move.');
     const name = names[harness];
-    if (!this.pausedWorker(projectId, taskId, workerId))
-      throw new Error(`${taskId} is no longer paused.`);
+    const run = { id: workerId, appSessionId: workerAppSessionId };
+    const checkStopped = () => {
+      if (!this.stoppedRun(projectId, taskId, run))
+        throw new Error(`${taskId} is no longer paused.`);
+    };
+    checkStopped();
     if (this.projects.leadRecord(projectId).tasks.find((t) => t.id === taskId)?.rescue)
       throw new Error(`A rescue for ${taskId} is still running. Try again once it reports.`);
     const info = await this.harness(harness, profile);
@@ -1662,16 +1716,13 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
       profile,
       moved: true as const,
     };
-    const previous = await this.projects.setTaskHarness(projectId, taskId, harness, () => {
-      if (!this.pausedWorker(projectId, taskId, workerId))
-        throw new Error(`${taskId} is no longer paused.`);
-    });
+    const previous = await this.projects.setTaskHarness(projectId, taskId, harness, checkStopped);
     let started: string | undefined;
     try {
-      started = await this.relaunchWorker(projectId, taskId, workerId, launch);
+      started = await this.relaunchWorker(projectId, taskId, run, launch);
     } finally {
-      // A start that was refused left the worker on its old harness, and PLAN.md goes back with it.
-      if (!started && this.pausedWorker(projectId, taskId, workerId)?.harness === previous)
+      // The worker did not start on the new harness, so PLAN.md goes back with it.
+      if (!started)
         await this.projects.setTaskHarness(projectId, taskId, previous, () => undefined);
     }
     if (!started) throw new Error(`${taskId} could not start on ${name} now. Try again.`);

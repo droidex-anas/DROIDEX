@@ -493,12 +493,16 @@ export class ProjectService {
   }
 
   private async tasksAt(record: ProjectRecord, planVersion?: string) {
+    return (await this.planAt(record, planVersion)).tasks;
+  }
+
+  private async planAt(record: ProjectRecord, planVersion?: string) {
     const plan = await this.folder.read(record.id, 'PLAN.md');
     if (planVersion !== undefined && plan.version !== planVersion)
       throw new Error('PLAN.md changed. Check list_agents and try again.');
     const parsed = parsePlan(plan.content);
     if (!parsed.ok) throw new Error(parsed.problems.join('\n'));
-    return reconcileTasks(record, parsed.value);
+    return { plan: parsed.value, tasks: reconcileTasks(record, parsed.value) };
   }
 
   resolveTask(
@@ -555,9 +559,10 @@ export class ProjectService {
     return this.change(async () => {
       launch.checkCurrent();
       const record = this.leadRecord(projectId);
-      const tasks = await this.tasksAt(record, launch.planVersion);
+      const { plan, tasks } = await this.planAt(record, launch.planVersion);
       const task = tasks.find((t) => t.id === taskId);
-      if (!task || task.state === 'done' || task.pendingQuestion)
+      const spec = plan.tasks.find((t) => t.id === taskId);
+      if (!task || !spec || task.state === 'done' || task.pendingQuestion)
         throw new Error(`${taskId} is not ready to start.`);
       const {
         workerId,
@@ -572,6 +577,11 @@ export class ProjectService {
       } = launch;
       const previous = task.workers.find((w) => w.id === workerId);
       if (previous) this.assertWorkerSettled(previous);
+      // Here, in the same change as the binding, so a concurrent move or start cannot slip past it.
+      const others = tasks.map((t) =>
+        t === task ? { ...t, workers: t.workers.filter((w) => w !== previous) } : t,
+      );
+      checkReview(others, plan, spec, { label, harness });
       if (previous !== launch.expectedWorker || (!previous && nextWorkerId(tasks) !== workerId))
         throw new Error('Worker availability changed. Try starting the task again.');
       if (previous) {
@@ -675,6 +685,7 @@ export class ProjectService {
         previous && (previous.state === 'paused' || previous.state === 'queued')
           ? {
               state: previous.state,
+              harness: previous.harness,
               assignmentId: previous.assignmentId,
               appSessionId: previous.appSessionId,
               modelId: previous.modelId,
@@ -1562,7 +1573,12 @@ export class ProjectService {
       const { taskId } = edit;
       const task = record.tasks.find((t) => t.id === taskId);
       const rescue = task?.rescue;
-      if (!task || rescue?.appSessionId !== rescuer.appSessionId)
+      if (
+        !task ||
+        rescue?.appSessionId !== rescuer.appSessionId ||
+        edit.worker.appSessionId !== rescue.workerAppSessionId ||
+        edit.worker.state !== 'paused'
+      )
         throw new Error(`You are no longer the rescue agent on ${taskId}. Nothing was changed.`);
       const worker = { ...edit.worker };
       const rescued: ProjectTask = {
@@ -1836,10 +1852,11 @@ export class ProjectService {
   }
 
   /** The lead's turn ended without failing: what it took was read, and a hold on it is over. */
-  leadAnswered(projectId: string, appSessionId: string): Promise<void> | undefined {
-    if (this.leadBatches.get(projectId)?.lead === appSessionId) this.leadBatches.delete(projectId);
-    if (this.find(projectId)?.heldLead !== appSessionId) return;
+  leadAnswered(projectId: string, appSessionId: string): Promise<void> {
+    // Queued behind any settlement of this turn's wakes, so that batch cannot outlive the turn.
     return this.change(async () => {
+      if (this.leadBatches.get(projectId)?.lead === appSessionId)
+        this.leadBatches.delete(projectId);
       const record = this.find(projectId);
       if (record?.heldLead === appSessionId) await this.replace(withoutHeldLead(record));
     });

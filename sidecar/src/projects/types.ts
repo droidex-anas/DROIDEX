@@ -75,7 +75,13 @@ export interface ProjectWorker extends ProjectWorkerView {
   pendingStart?: {
     previous?: Pick<
       ProjectWorker,
-      'assignmentId' | 'appSessionId' | 'modelId' | 'queuedAt' | 'ports' | 'queuedLaunch'
+      | 'assignmentId'
+      | 'appSessionId'
+      | 'harness'
+      | 'modelId'
+      | 'queuedAt'
+      | 'ports'
+      | 'queuedLaunch'
     > & {
       state: 'paused' | 'queued';
     };
@@ -138,6 +144,8 @@ export type ProjectWaiting = {
       kind: 'failure';
       taskId?: string;
       workerId?: string;
+      /** The stopped run a worker's item acts on; a tap does nothing once the worker ran again. */
+      workerAppSessionId?: string;
       options: string[];
       /** What each option does, by index; an item without them takes a reply in the user's words. */
       choices?: FailureChoice[];

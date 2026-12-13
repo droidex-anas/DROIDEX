@@ -273,6 +273,9 @@ export class CodexSession implements ProviderSession {
   // connecting, so opening needs no extra settings acknowledgement.
   async open(resumeId?: string): Promise<void> {
     const config = await effectiveConfig(this.client, this.cwd);
+    // A rescue must not open with servers it could not see to turn off.
+    if (!config && this.projectRole === 'rescue')
+      throw new Error('Codex could not read its config here, so the rescue was not started.');
     const developerInstructions = this.developerInstructions(config, resumeId !== undefined);
     const { approvalPolicy, sandbox } = codexAutonomy(this.autonomy, this.projectRole);
     const settings = {
