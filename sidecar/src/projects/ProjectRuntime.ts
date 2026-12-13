@@ -23,6 +23,7 @@ import { parsePortRange, portRangeEnv, PortRanges, type PortRange } from './port
 import type { ProjectRole } from './projectMcpPolicy.js';
 import { createProjectMcpServer } from './projectMcpServer.js';
 import {
+  projectToolSet,
   roleByMembership,
   type ProjectSessionRef,
   type ProjectSessionTools,
@@ -43,6 +44,7 @@ import type { WorkerToolPort } from './workerTools.js';
 type Manager = Pick<
   SessionManager,
   | 'handle'
+  | 'interruptProjectTurn'
   | 'approveFor'
   | 'answerQuestion'
   | 'whenSessionsKnown'
@@ -67,16 +69,22 @@ interface Workspace {
   model?: string;
 }
 
-function checkedOutBranch(worktree: string): string | undefined {
+function checkedOutBranch(dir: string): string | undefined {
   try {
-    const git = join(worktree, '.git');
-    const gitDir = statSync(git).isDirectory()
-      ? git
-      : /^gitdir: (.+)$/m.exec(readFileSync(git, 'utf8'))?.[1];
-    if (gitDir)
-      return /^ref: refs\/heads\/(.+)$/m.exec(
-        readFileSync(resolve(worktree, gitDir, 'HEAD'), 'utf8'),
-      )?.[1];
+    for (let root = resolve(dir); ; root = dirname(root)) {
+      const git = join(root, '.git');
+      const entry = statSync(git, { throwIfNoEntry: false });
+      if (!entry) {
+        if (root === dirname(root)) return;
+        continue;
+      }
+      const gitDir = entry.isDirectory()
+        ? git
+        : /^gitdir: (.+)$/m.exec(readFileSync(git, 'utf8'))?.[1];
+      if (!gitDir) return;
+      const head = readFileSync(resolve(root, gitDir, 'HEAD'), 'utf8');
+      return /^ref: refs\/heads\/(.+)$/m.exec(head)?.[1];
+    }
   } catch {
     // A checkout in the middle of removal may only have its launch branch available.
     return undefined;
@@ -124,6 +132,7 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
   ) {
     this.queue = new ProjectWakeQueue(projects, this, pullRequests, failed);
     manager.projectInteractions.consumeProjectGrant = this.consumeGrant;
+    this.sessions.onWorkerStop = this.stopWorkerGates;
   }
 
   private get sessions(): ProjectSessions {
@@ -135,7 +144,10 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
     // Until history has loaded, a chat that ran looks like one that never existed.
     await this.manager.whenSessionsKnown();
     await this.projects.reconcileStarts((task) => this.startEvidence(task));
-    for (const { id } of this.projects.list()) await this.findWorkspaces(id);
+    for (const { id } of this.projects.list()) {
+      for (const task of this.projects.find(id)?.tasks ?? []) await this.pauseStaleWorker(id, task);
+      await this.findWorkspaces(id);
+    }
     this.unsubscribeProjects = this.projects.onChange((projectId) => {
       this.releaseUnusedPorts(projectId);
       this.promoteQueuedWorkers(projectId);
@@ -148,6 +160,7 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
     this.closed = true;
     if (this.manager.projectInteractions.consumeProjectGrant === this.consumeGrant)
       delete this.manager.projectInteractions.consumeProjectGrant;
+    if (this.sessions.onWorkerStop === this.stopWorkerGates) delete this.sessions.onWorkerStop;
     this.unsubscribeProjects?.();
     this.queue.close();
     for (const key of this.portRanges.keys()) this.releaseUnusedRange(key, false);
@@ -242,15 +255,25 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
     );
   }
 
+  private readonly stopWorkerGates = async (appSessionId: string) => {
+    if (this.findWorker(appSessionId)) await this.projects.clearWorkerGates(appSessionId, 'stop');
+  };
+
   private readonly consumeGrant = (appSessionId: string, approval: ProviderApprovalRequest) => {
     const worker = this.findWorker(appSessionId);
-    const grant = worker?.task.commandGrant;
-    if (!worker || !grant || grant.expiresAt <= Date.now()) return;
-    if (resolve(worker.worktree) !== resolve(grant.worktree)) return;
-    const command = singleShellCommand(approval, grant.worktree);
-    if (command?.trim() !== grant.command.trim()) return;
+    if (!worker?.task.commandGrants) return;
+    const provider = this.sessions.get(appSessionId)?.provider;
+    if (!provider) return;
+    const command = singleShellCommand(approval, { worktree: worker.worktree, provider });
+    const grant = worker.task.commandGrants.find(
+      (entry) =>
+        command === entry.command &&
+        entry.expiresAt > Date.now() &&
+        resolve(worker.worktree) === resolve(entry.worktree),
+    );
+    if (!grant) return;
     return this.projects
-      .consumeCommandGrant(worker.projectId, worker.task)
+      .consumeCommandGrant(worker.projectId, worker.task.id, grant)
       .then((spent) => spent && this.currentAssignment(appSessionId, grant.assignmentId));
   };
 
@@ -262,7 +285,8 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
     const { worktree, branch, cwd } = worker;
     const context = {
       worktree,
-      currentBranch: checkedOutBranch(worktree) ?? branch,
+      currentBranch: branch,
+      branchForDir: checkedOutBranch,
       defaultBranch: this.defaultBranches.get(cwd),
     };
     return approvals.map((approval) => {
@@ -365,7 +389,7 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
   private retireWorkerPrompts(appSessionId: string, requestId?: string): void {
     void Promise.all([
       this.projects.clearWorkerPromptWake(appSessionId, requestId),
-      this.projects.clearPromptGate(appSessionId, requestId),
+      this.projects.clearWorkerGates(appSessionId, { requestId }),
     ]).catch((error: unknown) => {
       console.error(`Could not clear Project requests for ${appSessionId}:`, error);
     });
@@ -512,14 +536,22 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
     }
   }
 
-  serve(session: ProjectSessionRef) {
+  private async pauseStaleWorker(projectId: string, task: ProjectTask) {
+    if (this.closed || !task.workerAppSessionId || (task.resumeState ?? task.state) !== 'working')
+      return;
+    const summary = this.sessions.get(task.workerAppSessionId);
+    if (summary?.provider === 'codex' && summary.projectTools !== projectToolSet('worker'))
+      await this.projects.releaseWorker(projectId, task.id, 'paused', task);
+  }
+
+  async serve(session: ProjectSessionRef) {
     const caller =
       (session.clientRef ? this.sessions.launchRole(session.clientRef) : undefined) ??
       roleByMembership(
         this.projects.list().flatMap(({ id }) => this.projects.find(id) ?? []),
         session.id,
       );
-    if (!caller) return Promise.resolve(undefined);
+    if (!caller) return;
     let server;
     switch (caller.role) {
       case 'lead':
@@ -531,6 +563,10 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
         );
         break;
       case 'worker':
+        if (!session.clientRef) {
+          const worker = this.findWorker(session.id);
+          if (worker) await this.pauseStaleWorker(worker.projectId, worker.task);
+        }
         server = createProjectMcpServer(
           caller,
           this.projects,
@@ -541,13 +577,13 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
         server = createProjectMcpServer(caller, this.projects);
         break;
     }
-    return Promise.resolve({
+    return {
       caller,
       server,
       ...(caller.role === 'worker'
         ? { retainWorkerPorts: () => this.retainWorkerPorts(caller, session) }
         : {}),
-    });
+    };
   }
 
   private workerToolPort(
@@ -941,10 +977,10 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
       projectId,
       waitingId,
       decision,
-      async (gate, answer) => {
+      async (gate, answer, signal) => {
         const { appSessionId, assignmentId, step } = gate;
         const isCurrent = () =>
-          this.currentAssignment(appSessionId, assignmentId) && this.sessions.isLive(appSessionId);
+          !signal.aborted && this.currentAssignment(appSessionId, assignmentId);
         if (!isCurrent()) throw new Error('This Project worker is no longer active.');
         const approved = answer === 'Approve';
         if ('requestId' in step) {
@@ -971,15 +1007,12 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
         );
         return true;
       },
-      ({ appSessionId, assignmentId }) => {
-        const worker = this.findWorker(appSessionId);
-        if (
-          !worker ||
-          !this.currentAssignment(appSessionId, assignmentId) ||
-          !this.sessions.isLive(appSessionId)
-        )
-          throw new Error('This Project worker is no longer active.');
-        return worker.worktree;
+      ({ appSessionId, assignmentId, step }) => {
+        if (!this.currentAssignment(appSessionId, assignmentId) || !this.sessions.get(appSessionId))
+          return;
+        if ('requestId' in step && !this.sessions.pendingApproval(appSessionId, step.requestId))
+          return;
+        return this.findWorker(appSessionId)?.worktree;
       },
     );
     if (!('requestId' in answered.step)) this.routePermission(answered.appSessionId);
@@ -992,7 +1025,7 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
   ): Promise<void> {
     if (!isCurrent()) throw new Error('This lead was replaced. Nothing was stopped.');
     try {
-      await this.manager.handle({ type: 'session.interrupt', appSessionId });
+      await this.manager.interruptProjectTurn(appSessionId);
     } catch (error) {
       // Closing ends the turn as well, so a refused Stop must not keep the worker open.
       if (mode === 'turn') throw error;

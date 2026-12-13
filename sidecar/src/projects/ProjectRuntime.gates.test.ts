@@ -3,12 +3,18 @@ import { join } from 'node:path';
 import test from 'node:test';
 
 import { git } from '../gitWorktrees.js';
-import { FakeFactorySession } from '../testing/fakeFactoryRuntime.js';
+import { ProviderTranscriptFile } from '../providers/ProviderTranscriptFile.js';
+import { deferred } from '../testing/deferred.js';
+import { FakeFactorySession, fakeProviderSession } from '../testing/fakeFactoryRuntime.js';
+import { writeProviderConversation } from '../testing/historyCharacterizationSupport.js';
 import { plan, start, toolCaller } from '../testing/leadToolFixture.js';
 import { initWorktreeRepo, projectRuntime } from '../testing/projectRuntimeFixture.js';
+import { historicalSummary } from '../testing/sessionManagerTestContext.js';
+import { ProjectFolder } from './projectFolder.js';
 import { ProjectRuntime } from './ProjectRuntime.js';
 import { ProjectService } from './ProjectService.js';
 import { ProjectStore } from './projectStore.js';
+import { createThreadWorkspace } from './threadWorkspace.js';
 
 async function gateWorker(t: test.TestContext) {
   const { h, runtime, projects, id, historyLoaded, served, problems } = await projectRuntime();
@@ -202,14 +208,14 @@ test('inline answers, cancellation and close retire only their own prompt gates'
   assert.equal(record().tasks[0].state, 'working');
 });
 
-test('a gate approves one trimmed command before any card or wake and never an entire bundle', async (t) => {
+test('a gate approves one exact command before any card or wake and never an entire bundle', async (t) => {
   const { h, requestGate, ask, flush, record, answer, interactions } = await gateWorker(t);
   assert.equal(
     await requestGate('Approve'),
     'From DROIDEX, not the user:\n\nApproved by the user: release v2. Run it once.',
   );
   const cards = () => h.events.filter((event) => event.type === 'approval.requested');
-  assert.equal(await ask('first', '  vercel --prod  '), 'proceed_once');
+  assert.equal(await ask('first', 'vercel --prod'), 'proceed_once');
   assert.deepEqual(cards(), []);
   assert.deepEqual(record().inbox, []);
   const second = ask('second', 'vercel --prod');
@@ -231,12 +237,15 @@ test('a gate approves one trimmed command before any card or wake and never an e
   assert.equal(await ask('after-cancel', 'vercel --prod'), 'proceed_once');
 });
 
-for (const mismatch of ['quoted spaces', 'cwd'] as const) {
+for (const [mismatch, approved, command] of [
+  ['quoted spaces', 'vercel "two  spaces"', 'vercel "two spaces"'],
+  ['cwd', 'vercel --prod', 'vercel --prod'],
+  ['trailing space', 'vercel --prod ', 'vercel --prod'],
+  ['leading space', 'vercel --prod', ' vercel --prod'],
+]) {
   test(`changing ${mismatch} cannot spend the approved command`, async (t) => {
     const { requestGate, ask, flush, record, answer, worktree } = await gateWorker(t);
-    const approved = 'vercel "two  spaces"';
     await requestGate('Approve', approved);
-    const command = mismatch === 'cwd' ? approved : 'vercel "two spaces"';
     const cwd = mismatch === 'cwd' ? join(worktree, 'sub') : worktree;
     const pending = ask('different', command, { command, cwd });
     await flush();
@@ -249,6 +258,47 @@ for (const mismatch of ['quoted spaces', 'cwd'] as const) {
     );
   });
 }
+
+test('only shells bound to the session worktree can spend a grant without a cwd', async (t) => {
+  const { h, requestGate, ask, record, appSessionId, flush, answer, worktree } =
+    await gateWorker(t);
+  const summary = h.manager.sessionSummary(appSessionId);
+  assert.ok(summary);
+  const command = 'npm publish';
+  for (const provider of ['opencode', 'codex', 'claude', 'droid', 'devin'] as const) {
+    await requestGate('Approve', command);
+    const get = t.mock.method(h.manager.chatLaunches, 'get', () => ({ ...summary, provider }));
+    const pending = ask(provider, command, { kind: 'execute', rawInput: { command } });
+    if (provider === 'opencode' || provider === 'codex') {
+      await flush();
+      assert.equal(record().waiting[0]?.kind, 'gate');
+      await answer('Deny');
+      assert.equal(await pending, 'refuse');
+      assert.equal(
+        await ask(`${provider}-cwd`, command, { command, workdir: worktree }),
+        'proceed_once',
+      );
+    } else {
+      assert.equal(await pending, 'proceed_once');
+    }
+    get.mock.restore();
+  }
+});
+
+test('implicit pushes use the checkout selected by the prompt or git -C', async (t) => {
+  const { h, ask, flush, record, answer, worktree } = await gateWorker(t);
+  await git(h.home, ['symbolic-ref', 'HEAD', 'refs/heads/main']);
+  for (const [id, command, cwd] of [
+    ['cwd', 'git push', h.home],
+    ['git-C', `git -C "${h.home}" push`, worktree],
+  ]) {
+    const pending = ask(id, command, { command, cwd });
+    await flush();
+    assert.match(record().waiting[0]?.text ?? '', /merge to main/);
+    await answer('Deny');
+    assert.equal(await pending, 'refuse');
+  }
+});
 
 test('an implicit push uses the branch now checked out in the worker worktree', async (t) => {
   const { ask, flush, record, answer, worktree } = await gateWorker(t);
@@ -296,7 +346,7 @@ test('closing a worker retires its explicit gate without resuming the chat', asy
   await h.handle({ type: 'session.close', appSessionId });
   await flush();
   assert.deepEqual(record().waiting, []);
-  assert.equal(record().tasks[0].commandGrant, undefined);
+  assert.equal(record().tasks[0].commandGrants, undefined);
   await assert.rejects(runtime.answerGate(id, gateId, 'Approve'), /already answered/);
   assert.equal(h.manager.isSessionLive(appSessionId), false);
 });
@@ -308,17 +358,149 @@ test('ending a worker clears its gate and any unspent grant', async (t) => {
   await call('interrupt_agent', { task: 'T1', mode: 'end', reason: 'Stop' });
   assert.deepEqual(record().waiting, []);
   assert.equal(record().tasks[0].state, 'paused');
-  assert.equal(record().tasks[0].commandGrant, undefined);
+  assert.equal(record().tasks[0].commandGrants, undefined);
 });
 
-test('an unloaded worker cannot receive an explicit decision through scheduled delivery', async (t) => {
+test('a missing worker cannot receive an explicit decision through scheduled delivery', async (t) => {
   const { h, openGate, answer, record } = await gateWorker(t);
   await openGate();
-  t.mock.method(h.manager.chatLaunches, 'isLive', () => false);
+  t.mock.method(h.manager.chatLaunches, 'get', () => undefined);
   const deliver = t.mock.method(h.manager.chatLaunches, 'deliver');
   await assert.rejects(answer('Approve'), /no longer active/);
   assert.equal(deliver.mock.callCount(), 0);
   assert.equal(record().waiting.length, 1);
+});
+
+test('idle eviction preserves explicit gates and grants and a decision wakes the worker', async (t) => {
+  const { h, appSessionId, requestGate, openGate, record, flush, answer, worker } =
+    await gateWorker(t);
+  await requestGate('Approve');
+  await openGate('npm publish');
+  await h.handle({
+    type: 'app.backgroundWork',
+    tier: 'interactive',
+    focusedAppSessionId: 'lead',
+    visibleAppSessionIds: ['lead'],
+  });
+  assert.ok(await h.manager['runtimeRetirement'].releaseIfRetirable(appSessionId));
+  await flush();
+  assert.equal(h.manager.isSessionLive(appSessionId), false);
+  assert.equal(record().waiting[0]?.kind, 'gate');
+  assert.equal(record().tasks[0].commandGrants?.[0].command, 'vercel --prod');
+  writeProviderConversation(h.home, worker.sessionId, 'Ship it');
+  const resumed = new FakeFactorySession(worker.sessionId, {}, h.calls);
+  h.runtime.loadQueue.set(worker.sessionId, [resumed]);
+  await answer('Deny');
+  assert.match(resumed.prompts[0], /Denied by the user/);
+  assert.deepEqual(record().waiting, []);
+  assert.equal(record().tasks[0].commandGrants?.[0].command, 'vercel --prod');
+});
+
+test('user Stop cancels explicit decisions and grants even without closing the worker', async (t) => {
+  const { h, appSessionId, requestGate, openGate, record, runtime, id, worker } =
+    await gateWorker(t);
+  await requestGate('Approve');
+  await openGate('npm publish');
+  const gateId = record().waiting[0].id;
+  const messages = worker.prompts.length;
+  await h.handle({ type: 'session.interrupt', appSessionId });
+  assert.deepEqual(record().waiting, []);
+  assert.equal(record().tasks[0].commandGrants, undefined);
+  await assert.rejects(runtime.answerGate(id, gateId, 'Approve'), /already answered/);
+  assert.equal(worker.prompts.length, messages);
+});
+
+test('approving, spending or denying another command preserves an unspent grant', async (t) => {
+  const { requestGate, ask, record } = await gateWorker(t);
+  await requestGate('Approve');
+  await requestGate('Approve', 'npm publish');
+  assert.equal(await ask('publish', 'npm publish'), 'proceed_once');
+  await requestGate('Approve', 'git push origin main');
+  await requestGate('Deny', 'git push origin main');
+  assert.deepEqual(
+    record().tasks[0].commandGrants?.map(({ command }) => command),
+    ['vercel --prod'],
+  );
+  assert.equal(await ask('deploy', 'vercel --prod'), 'proceed_once');
+  assert.equal(record().tasks[0].commandGrants, undefined);
+});
+
+test('Stop during delivery withdraws the turn and a later failure cannot reopen the gate', async (t) => {
+  const { h, appSessionId, openGate, record, answer } = await gateWorker(t);
+  await openGate();
+  const sending = deferred();
+  const stopped = deferred();
+  t.mock.method(
+    h.manager.chatLaunches,
+    'deliver',
+    async (_id: string, _text: string, current: () => boolean) => {
+      sending.resolve();
+      await stopped.promise;
+      assert.equal(current(), false);
+      return { status: 'cancelled' };
+    },
+  );
+  const pending = answer('Approve');
+  await sending.promise;
+  await h.handle({ type: 'session.interrupt', appSessionId });
+  stopped.resolve();
+  await assert.rejects(pending, /could not take the message/);
+  assert.deepEqual(record().waiting, []);
+  assert.equal(record().tasks[0].commandGrants, undefined);
+});
+
+test('a stale Codex worker pauses at startup and start_agent reuses its checkout with a new session', async (t) => {
+  const { h, runtime, projects, id, historyLoaded, served } = await projectRuntime([
+    { id: 'T1', state: 'working', workerAppSessionId: 'old', assignmentId: 'first' },
+  ]);
+  t.after(async () => {
+    runtime.close();
+    await h.dispose();
+  });
+  await initWorktreeRepo(h.home);
+  const workspace = await createThreadWorkspace({
+    cwd: h.home,
+    title: 'T1',
+    branch: `project-${id.slice(0, 8)}-T1`,
+  });
+  const old = {
+    ...historicalSummary('old', 'thread-1'),
+    cwd: workspace.cwd,
+    provider: 'codex' as const,
+    projectTools: 'worker-1' as const,
+  };
+  const transcript = new ProviderTranscriptFile(old.appSessionId, () => old);
+  await transcript.appendPrompt('First attempt');
+  await transcript.flush();
+  h.fixture.seedHistorySummaries([old]);
+  const handoff = 'tasks/T1/HANDOFF.md';
+  await new ProjectFolder(join(h.home, 'projects')).restore(id, handoff, 'First attempt');
+  historyLoaded.resolve();
+  await runtime.start();
+  assert.equal(h.manager.sessionSummary('old')?.projectTools, 'worker-1');
+  assert.equal(projects.leadRecord(id).tasks[0].state, 'paused');
+  h.runtime.createQueue.push(new FakeFactorySession('lead', {}, h.calls));
+  await runtime.deliver(id, 'Ship it', () => true);
+  const lead = served.get('lead')?.server;
+  assert.ok(lead);
+  const call = toolCaller(lead);
+  await call('update_plan', plan);
+  const chats = h.manager.chatLaunches;
+  const worker = new FakeFactorySession('worker-codex', {}, h.calls);
+  t.mock.method(h.manager['codexProvider'], 'create', async () =>
+    fakeProviderSession(worker.sessionId, worker),
+  );
+  t.mock.method(chats, 'catalog', async () => [
+    { provider: 'codex', readiness: 'ready', defaultModelId: 'test-model', models: [] },
+  ]);
+  const result = JSON.parse(await call('start_agent', start));
+  assert.equal(result.app_session_id, 'worker-codex');
+  assert.equal(h.manager.sessionSummary('worker-codex')?.projectTools, 'worker-2');
+  assert.equal(h.manager.sessionSummary('worker-codex')?.provider, 'codex');
+  assert.equal(result.worktree, workspace.cwd);
+  assert.equal(result.branch, workspace.branch);
+  assert.equal(projects.leadRecord(id).tasks[0].state, 'working');
+  assert.equal((await projects.readFile(id, handoff)).content, 'First attempt');
 });
 
 test('a native gate recovers from a transient save failure', async (t) => {
@@ -354,8 +536,8 @@ test('an unused grant survives unrelated settlement and restart, but not consump
   const reopen = () => ProjectService.open(join(h.home, 'projects'), () => undefined);
   const projects = await reopen();
   const [task] = projects.leadRecord(id).tasks;
-  assert.equal(task.commandGrant?.worktree, worktree);
-  assert.equal(task.commandGrant?.assignmentId, task.assignmentId);
+  assert.equal(task.commandGrants?.[0].worktree, worktree);
+  assert.equal(task.commandGrants?.[0].assignmentId, task.assignmentId);
   const restarted = new ProjectRuntime(
     projects,
     h.manager,
@@ -366,7 +548,7 @@ test('an unused grant survives unrelated settlement and restart, but not consump
   t.after(() => restarted.close());
   await restarted.start();
   assert.equal(await ask('match', 'vercel --prod'), 'proceed_once');
-  assert.equal((await reopen()).leadRecord(id).tasks[0].commandGrant, undefined);
+  assert.equal((await reopen()).leadRecord(id).tasks[0].commandGrants, undefined);
 });
 
 test('a grant authorizes nothing until saved as spent and only one concurrent request', async (t) => {
@@ -376,14 +558,14 @@ test('a grant authorizes nothing until saved as spent and only one concurrent re
     times: 1,
   });
   assert.equal(await ask('failed', 'vercel --prod'), 'cancel');
-  assert.ok(record().tasks[0].commandGrant);
+  assert.ok(record().tasks[0].commandGrants?.length);
   const first = ask('first', 'vercel --prod');
   const second = ask('second', 'vercel --prod');
   assert.equal(await first, 'proceed_once');
   await t.waitFor(() => assert.equal(record().waiting[0]?.kind, 'gate'));
   await answer('Deny');
   assert.equal(await second, 'refuse');
-  assert.equal(record().tasks[0].commandGrant, undefined);
+  assert.equal(record().tasks[0].commandGrants, undefined);
 });
 
 test('denial, different commands, expiry and archive never authorize a worker command', async (t) => {
@@ -406,7 +588,7 @@ test('denial, different commands, expiry and archive never authorize a worker co
   const now = Date.now();
   const clock = t.mock.method(Date, 'now', () => now + 30 * 60_000 + 1);
   await check('expired');
-  assert.equal(record().tasks[0].commandGrant, undefined);
+  assert.equal(record().tasks[0].commandGrants, undefined);
   clock.mock.restore();
   await requestGate('Approve');
   await projects.archive(id, true);

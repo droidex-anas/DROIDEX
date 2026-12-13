@@ -1,7 +1,8 @@
 import { resolve } from 'node:path';
+import type { ProviderKind } from '@droidex/protocol';
 import { effectivePermissionToolUses } from '../automations/permissionPolicy.js';
 import type { ProviderApprovalRequest } from '../providers/interactions.js';
-import { objectValue, trimmedString, uniqueStrings } from '../values.js';
+import { objectValue, stringValue, trimmedString, uniqueStrings } from '../values.js';
 import { classifyGatePrompt, type GateContext, type GateKind, type GatePrompt } from './gateNet.js';
 
 export type ApprovalGate = 'none' | 'unreadable' | { kind: GateKind; detail: string };
@@ -14,7 +15,7 @@ const userOnly = new Set([
   'start_mission_run',
   'switch_mode',
 ]);
-const shells = new Set(['exec', 'bash', 'execute', 'commandexecution']);
+const shells = new Set(['exec', 'bash', 'execute', 'commandexecution', 'shell']);
 
 function filePrompt(value: unknown): GatePrompt {
   const file = objectValue(value);
@@ -79,7 +80,7 @@ function shellPrompts(
   if (!command && Array.isArray(raw.commandActions) && raw.commandActions.length)
     return raw.commandActions.map((action: unknown) => ({
       toolKind: 'shell',
-      command: trimmedString(objectValue(action)?.command),
+      command: stringValue(objectValue(action)?.command),
     }));
   return [{ toolKind: 'shell', command: command ?? detail }];
 }
@@ -89,14 +90,20 @@ function toolFields(raw: Record<string, unknown>, kind: string) {
   const details = objectValue(raw.details) ?? raw;
   const type = (trimmedString(details.type) ?? trimmedString(raw.kind) ?? kind).toLowerCase();
   const command =
-    trimmedString(details.fullCommand) ??
-    trimmedString(details.command) ??
-    trimmedString(input.command) ??
-    trimmedString(input.cmd);
+    stringValue(details.fullCommand) ??
+    stringValue(details.command) ??
+    stringValue(input.command) ??
+    stringValue(input.cmd);
   return { input, details, type, command, name: toolName(raw, details) };
 }
 
 type ApprovalPrompt = GatePrompt & { cwd?: string };
+
+function executionDir(fields: Record<string, unknown>) {
+  return (
+    stringValue(fields.workdir) ?? stringValue(fields.workingDirectory) ?? stringValue(fields.cwd)
+  );
+}
 
 function toolPrompts(
   raw: Record<string, unknown>,
@@ -119,9 +126,7 @@ function toolPrompts(
         mcpTool: name === 'mcp_call_tool' ? trimmedString(input.toolName) : name,
       },
     ];
-  const cwd = [details.cwd, input.cwd, input.workdir, raw.cwd].find(
-    (value) => typeof value === 'string',
-  );
+  const cwd = executionDir(input) ?? executionDir(details) ?? executionDir(raw);
   const shell = shells.has(type) || shells.has(kind) || shells.has(name?.toLowerCase() ?? '');
   const prompts = shell
     ? shellPrompts(raw, tool.command, detail)
@@ -154,7 +159,7 @@ function gatePrompts(approval: ProviderApprovalRequest): ApprovalPrompt[] {
   const raw = objectValue(request.raw) ?? {};
   if (Array.isArray(raw.toolUses)) {
     const prompts = effectivePermissionToolUses(raw).flatMap((use) =>
-      toolPrompts({ cwd: raw.cwd, ...use }, 'other'),
+      toolPrompts({ cwd: executionDir(raw), ...use }, 'other'),
     );
     return prompts.length ? prompts : [{}];
   }
@@ -169,13 +174,13 @@ function gatePrompts(approval: ProviderApprovalRequest): ApprovalPrompt[] {
   return toolPrompts(
     raw,
     request.kind === 'other' ? confirmationType.toLowerCase() : request.kind,
-    acp ? undefined : trimmedString(request.detail),
+    acp ? undefined : request.detail,
   );
 }
 
 export function singleShellCommand(
   approval: ProviderApprovalRequest,
-  worktree?: string,
+  worker?: { worktree: string; provider: ProviderKind },
 ): string | undefined {
   const prompts = gatePrompts(approval);
   if (prompts.length !== 1 || prompts[0].toolKind !== 'shell') return;
@@ -183,7 +188,11 @@ export function singleShellCommand(
   if (Array.isArray(raw?.toolUses) && raw.toolUses.length !== 1) return;
   if (Array.isArray(raw?.commandActions) && raw.commandActions.length > 1) return;
   const { command, cwd } = prompts[0];
-  if (worktree && resolve(cwd ?? worktree) !== resolve(worktree)) return;
+  if (worker) {
+    if (cwd === undefined) {
+      if (worker.provider === 'opencode' || worker.provider === 'codex') return;
+    } else if (!cwd || resolve(cwd) !== resolve(worker.worktree)) return;
+  }
   return command;
 }
 

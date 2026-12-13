@@ -10,6 +10,13 @@ export interface QueuedWorkerLaunch {
   restart: boolean;
 }
 
+export interface ProjectCommandGrant {
+  command: string;
+  worktree: string;
+  assignmentId: string;
+  expiresAt: number;
+}
+
 /** A PLAN.md task's runtime state. PLAN.md owns its title, harness and order. */
 export interface ProjectTask {
   id: string;
@@ -18,12 +25,7 @@ export interface ProjectTask {
   queuedAt?: number;
   /** A restart may reuse the same session. */
   assignmentId?: string;
-  commandGrant?: {
-    command: string;
-    worktree: string;
-    assignmentId: string;
-    expiresAt: number;
-  };
+  commandGrants?: ProjectCommandGrant[];
   ports?: string;
   queuedLaunch?: QueuedWorkerLaunch;
   pendingStart?: {

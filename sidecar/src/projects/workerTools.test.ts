@@ -123,7 +123,7 @@ test('only the final gate or question releases the task, in either order', async
   }
 });
 
-test('a command grant is durable before delivery and disappears on completion', async (t) => {
+test('a failed delivery restores the gate and revokes only the new grant before retry', async (t) => {
   const { first, service, id, open } = await workers(t);
   await first('request_gate', step);
   const [{ id: waitingId }] = service.leadRecord(id).waiting;
@@ -136,19 +136,77 @@ test('a command grant is durable before delivery and disappears on completion', 
         const { tasks, waiting } = (await open()).leadRecord(id);
         assert.deepEqual(waiting, []);
         assert.equal(tasks[0].state, 'working');
-        assert.equal(tasks[0].commandGrant?.command, step.command);
+        assert.equal(tasks[0].commandGrants?.[0].command, step.command);
         throw new Error('delivery failed');
       },
       () => '/work',
     ),
     /delivery failed/,
   );
+  const restored = (await open()).leadRecord(id);
+  assert.equal(restored.waiting[0]?.id, waitingId);
+  assert.equal(restored.tasks[0].commandGrants, undefined);
   await assert.rejects(
-    service.answerGate(id, waitingId, 'Deny', () => Promise.resolve(true)),
-    /already answered/,
+    service.answerGate(id, waitingId, 'Deny', async () => false),
+    /cancelled/,
+  );
+  assert.equal(service.leadRecord(id).waiting[0]?.id, waitingId);
+  await service.answerGate(
+    id,
+    waitingId,
+    'Approve',
+    async () => true,
+    () => '/work',
   );
   await first('report', done);
-  assert.equal((await open()).leadRecord(id).tasks[0].commandGrant, undefined);
+  assert.equal((await open()).leadRecord(id).tasks[0].commandGrants, undefined);
+});
+
+test('a failed answer never replaces a newer gate or revokes an unrelated approval', async (t) => {
+  const { first, service, id, open } = await workers(t);
+  const answer = (deliver: () => Promise<boolean>) =>
+    service.answerGate(id, service.leadRecord(id).waiting[0].id, 'Approve', deliver, () => '/work');
+  await first('request_gate', step);
+  await answer(async () => true);
+  await first('request_gate', { ...step, command: 'npm publish' });
+  await assert.rejects(
+    answer(async () => {
+      await first('request_gate', { ...step, command: 'git push' });
+      return false;
+    }),
+    /cancelled/,
+  );
+  const { waiting, tasks } = (await open()).leadRecord(id);
+  assert.equal(waiting.length, 1);
+  assert.match(waiting[0].text, /git push/);
+  assert.deepEqual(
+    tasks[0].commandGrants?.map(({ command }) => command),
+    [step.command],
+  );
+});
+
+test('only the eight newest unexpired grants survive a restart', async (t) => {
+  const { first, service, id, open } = await workers(t);
+  const commands = Array.from({ length: 9 }, (_, i) => 'vercel deploy ' + i);
+  for (const command of commands) {
+    await first('request_gate', { ...step, command });
+    const [gate] = service.leadRecord(id).waiting;
+    await service.answerGate(
+      id,
+      gate.id,
+      'Approve',
+      async () => true,
+      () => '/work',
+    );
+  }
+  const [task] = (await open()).leadRecord(id).tasks;
+  assert.deepEqual(
+    task.commandGrants?.map(({ command }) => command),
+    commands.slice(1),
+  );
+  const now = Date.now();
+  t.mock.method(Date, 'now', () => now + 30 * 60_000);
+  assert.equal((await open()).leadRecord(id).tasks[0].commandGrants, undefined);
 });
 
 test('a terminal report or release drops gates but preserves outstanding lead questions', async (t) => {

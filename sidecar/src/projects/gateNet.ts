@@ -27,6 +27,7 @@ export interface GateContext {
   cwd?: string;
   defaultBranch?: string;
   currentBranch?: string;
+  branchForDir?: (dir: string) => string | undefined;
   homeDir?: string;
 }
 
@@ -300,7 +301,9 @@ function git(args: string[], context: GateContext, cwd: string): PromptGate | un
   let i = 0;
   while (args[i]?.startsWith('-')) {
     const flag = args[i++];
-    if (flag === '-C' && args[i]) cwd = resolvePath(args[i++], context, cwd);
+    if (flag === '-C' && i < args.length) cwd = resolvePath(args[i++], context, cwd);
+    else if (flag.startsWith('-C') && flag.length > 2)
+      cwd = resolvePath(flag.slice(2), context, cwd);
     else if (flag === '-c' || flag === '--git-dir' || flag === '--work-tree') i++;
   }
   const action = args[i++];
@@ -309,10 +312,16 @@ function git(args: string[], context: GateContext, cwd: string): PromptGate | un
     const paths = operands(flags, ['-e', '--exclude']);
     if ((paths.length ? paths : ['.']).some((path) => outside(path, context, cwd))) return 'delete';
   }
-  if (action === 'push') return pushGate(flags, context);
+  if (action === 'push') return pushGate(flags, context, cwd);
 }
 
-function pushGate(args: string[], context: GateContext): PromptGate | undefined {
+function branchAt(context: GateContext, cwd: string) {
+  const branch = context.branchForDir?.(cwd);
+  if (branch || resolve(cwd) !== resolve(context.worktree)) return branch;
+  return context.currentBranch;
+}
+
+function pushGate(args: string[], context: GateContext, cwd: string): PromptGate | undefined {
   const flags = new Set<string>();
   const refs: string[] = [];
   for (const arg of cliArguments(args, ['-o', '--push-option', '--receive-pack', '--exec'])) {
@@ -336,7 +345,7 @@ function pushGate(args: string[], context: GateContext): PromptGate | undefined 
   for (const ref of refs.length ? refs : ['HEAD']) {
     const target = ref.slice(ref.lastIndexOf(':') + 1).replace(/^\+?(?:refs\/heads\/)?/, '');
     const branch =
-      target === 'HEAD' ? context.currentBranch?.replace(/^refs\/heads\//, '') : target;
+      target === 'HEAD' ? branchAt(context, cwd)?.replace(/^refs\/heads\//, '') : target;
     if (branch && defaults.includes(branch)) return 'merge-to-main';
   }
 }

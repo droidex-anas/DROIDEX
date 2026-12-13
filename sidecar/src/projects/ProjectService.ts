@@ -24,6 +24,7 @@ import type { ApprovalGate } from './gateApproval.js';
 import { ProjectStore } from './projectStore.js';
 import type {
   LeadWake,
+  ProjectCommandGrant,
   ProjectRecord,
   ProjectTask,
   ProjectWaiting,
@@ -42,6 +43,7 @@ export const WAKE_TOO_LATE =
   "Wakes can be at most 24 hours ahead. Set a later one when you're next woken.";
 const INBOX_LIMIT = 100;
 const WORKER_LIMIT = 3;
+const COMMAND_GRANT_LIMIT = 8;
 
 type WorkerAdmission = ReturnType<ReturnType<typeof workerSlots>['admission']>;
 type Gate = Extract<ProjectWaiting, { kind: 'gate' }>;
@@ -114,6 +116,7 @@ export class ProjectService {
   private readonly sentWakes = new Set<string>();
   private readonly claimedWakeIds = new Map<string, Map<string, 'live' | 'retired'>>();
   private readonly deliveredAnswers = new Set<string>();
+  private readonly gateDeliveries = new Map<Gate, AbortController>();
 
   private constructor(
     private readonly store: ProjectStore,
@@ -876,77 +879,111 @@ export class ProjectService {
     projectId: string,
     waitingId: string,
     decision: 'Approve' | 'Deny',
-    deliver: (gate: Gate, decision: 'Approve' | 'Deny') => Promise<boolean>,
-    workerWorktree?: (gate: Gate) => string,
+    deliver: (gate: Gate, decision: 'Approve' | 'Deny', signal: AbortSignal) => Promise<boolean>,
+    deliveryWorktree?: (gate: Gate) => string | undefined,
   ) {
-    const answered = await this.change(async () => {
-      const record = this.leadRecord(projectId);
-      const gate = record.waiting.find((item) => item.id === waitingId);
-      if (gate?.kind !== 'gate') throw new Error('That step was already answered or cancelled.');
-      const waiting = record.waiting.filter((item) => item !== gate);
-      let tasks = record.tasks;
-      if (!('requestId' in gate.step)) {
-        const worktree = workerWorktree?.(gate);
-        const { command } = gate.step;
-        if (decision === 'Approve' && command) {
+    const gate = this.leadRecord(projectId).waiting.find((item) => item.id === waitingId);
+    if (gate?.kind !== 'gate' || this.gateDeliveries.has(gate))
+      throw new Error('That step was already answered or cancelled.');
+    // Stop must also withdraw an answer still queued behind another Project write.
+    const delivery = new AbortController();
+    this.gateDeliveries.set(gate, delivery);
+    try {
+      const grant = await this.change(async () => {
+        const record = this.leadRecord(projectId);
+        if (delivery.signal.aborted || !record.waiting.includes(gate))
+          throw new Error('That step was already answered or cancelled.');
+        const worktree = deliveryWorktree?.(gate);
+        if (deliveryWorktree && !worktree)
+          throw new Error('This Project worker is no longer active.');
+        const waiting = record.waiting.filter((item) => item !== gate);
+        const command = 'command' in gate.step ? gate.step.command : undefined;
+        let approved: ProjectCommandGrant | undefined;
+        if (command && decision === 'Approve') {
           if (!worktree) throw new Error('This Project worker has no worktree.');
-          const commandGrant = {
+          approved = {
             command,
             assignmentId: gate.assignmentId,
             worktree,
             expiresAt: this.now() + 30 * 60_000,
           };
-          tasks = tasks.map((task) => (task.id === gate.taskId ? { ...task, commandGrant } : task));
-        } else if (command) {
-          tasks = tasks.map((task) =>
-            task.id === gate.taskId && task.commandGrant?.command.trim() === command.trim()
-              ? { ...task, commandGrant: undefined }
+        }
+        const tasks = record.tasks.map((task) => {
+          if (!command || task.id !== gate.taskId) return task;
+          const grants = task.commandGrants ?? [];
+          return {
+            ...task,
+            commandGrants: approved
+              ? [...grants, approved]
+              : grants.filter((entry) => entry.command !== command),
+          };
+        });
+        await this.writeLead(await this.replace({ ...record, tasks, waiting }));
+        return approved;
+      });
+      // Delivery can itself request permission and need the Project writer to consume the grant.
+      try {
+        if (delivery.signal.aborted || !(await deliver(gate, decision, delivery.signal)))
+          throw new Error('That request was already answered or cancelled.');
+        return gate;
+      } catch (error) {
+        await this.change(async () => {
+          const record = this.find(projectId);
+          if (!record || delivery.signal.aborted || !ownsGate(record, gate)) return;
+          if ('requestId' in gate.step && deliveryWorktree && !deliveryWorktree(gate)) return;
+          const tasks = record.tasks.map((task) =>
+            grant && task.commandGrants?.includes(grant)
+              ? { ...task, commandGrants: task.commandGrants.filter((entry) => entry !== grant) }
               : task,
           );
-        }
+          const replaced = record.waiting.some(
+            (item) => item.kind === 'gate' && item.taskId === gate.taskId,
+          );
+          const waiting = replaced ? record.waiting : [...record.waiting, gate];
+          await this.writeLead(await this.replace({ ...record, tasks, waiting }));
+        });
+        throw error;
       }
-      await this.writeLead(await this.replace({ ...record, tasks, waiting }));
-      return gate;
-    });
-    // Delivery can itself request permission and need the Project writer to consume the grant.
-    if (!(await deliver(answered, decision)))
-      throw new Error('That request was already answered or cancelled.');
-    return answered;
+    } finally {
+      this.gateDeliveries.delete(gate);
+    }
   }
 
-  consumeCommandGrant(projectId: string, task: ProjectTask) {
+  consumeCommandGrant(projectId: string, taskId: string, grant: ProjectCommandGrant) {
     return this.change(async () => {
       const record = this.find(projectId);
-      const current = record?.tasks.find((entry) => entry.id === task.id);
+      const current = record?.tasks.find((entry) => entry.id === taskId);
       // Concurrent requests can both have seen the same grant before the first save.
-      if (!record || !current?.commandGrant || current.commandGrant !== task.commandGrant)
-        return false;
-      const { commandGrant, ...spent } = current;
-      const tasks = record.tasks.map((entry) => (entry === current ? spent : entry));
+      if (!record || !current?.commandGrants?.includes(grant)) return false;
+      const commandGrants = current.commandGrants.filter((entry) => entry !== grant);
+      const tasks = record.tasks.map((entry) =>
+        entry === current ? { ...entry, commandGrants } : entry,
+      );
       await this.replace({ ...record, tasks });
-      return this.now() < commandGrant.expiresAt;
+      return this.now() < grant.expiresAt;
     });
   }
 
-  clearPromptGate(appSessionId: string, requestId?: string) {
+  clearWorkerGates(appSessionId: string, scope: 'stop' | { requestId?: string }) {
+    if (scope === 'stop') {
+      for (const [gate, delivery] of this.gateDeliveries)
+        if (gate.appSessionId === appSessionId) delivery.abort();
+    }
     return this.change(async () => {
       for (const record of this.records) {
         const waiting = record.waiting.filter(
           (item) =>
             item.kind !== 'gate' ||
             item.appSessionId !== appSessionId ||
-            (requestId !== undefined &&
-              (!('requestId' in item.step) || item.step.requestId !== requestId)),
+            (scope !== 'stop' &&
+              (!('requestId' in item.step) ||
+                (scope.requestId !== undefined && item.step.requestId !== scope.requestId))),
         );
         const tasks = record.tasks.map((task) => {
-          if (
-            requestId !== undefined ||
-            task.workerAppSessionId !== appSessionId ||
-            !task.commandGrant
-          )
+          if (scope !== 'stop' || task.workerAppSessionId !== appSessionId || !task.commandGrants)
             return task;
           const stopped = { ...task };
-          delete stopped.commandGrant;
+          delete stopped.commandGrants;
           return stopped;
         });
         if (
@@ -1483,6 +1520,8 @@ export class ProjectService {
   ): Promise<void> {
     await this.store.save(records, checkCurrent);
     this.records = records;
+    for (const [gate, delivery] of this.gateDeliveries)
+      if (!records.some((record) => ownsGate(record, gate))) delivery.abort();
     try {
       this.published(this.list());
     } catch (error) {
@@ -1515,31 +1554,33 @@ export class ProjectService {
 
 const waitingOrder = { gate: 0, failure: 1, question: 2 };
 
+function ownsGate(record: ProjectRecord, gate: Gate): boolean {
+  const task = record.tasks.find((entry) => entry.id === gate.taskId);
+  return (
+    record.archivedAt === undefined &&
+    task?.workerAppSessionId === gate.appSessionId &&
+    task.assignmentId === gate.assignmentId &&
+    holdsSlot(task)
+  );
+}
+
 function reconcileWaiting(record: ProjectRecord, now: number): ProjectRecord {
   const waiting = record.waiting
-    .filter((item) => {
-      if (item.kind !== 'gate') return true;
-      const task = record.tasks.find((entry) => entry.id === item.taskId);
-      return (
-        record.archivedAt === undefined &&
-        task?.workerAppSessionId === item.appSessionId &&
-        task.assignmentId === item.assignmentId &&
-        holdsSlot(task)
-      );
-    })
+    .filter((item) => item.kind !== 'gate' || ownsGate(record, item))
     .sort((a, b) => waitingOrder[a.kind] - waitingOrder[b.kind] || a.createdAt - b.createdAt);
   const tasks = record.tasks.map((task): ProjectTask => {
-    const grant = task.commandGrant;
-    if (
-      grant &&
-      (record.archivedAt !== undefined ||
-        !holdsSlot(task) ||
-        !task.workerAppSessionId ||
-        grant.assignmentId !== task.assignmentId ||
-        grant.expiresAt <= now)
-    ) {
-      task = { ...task };
-      delete task.commandGrant;
+    if (task.commandGrants) {
+      const grants =
+        record.archivedAt === undefined && holdsSlot(task) && task.workerAppSessionId
+          ? task.commandGrants
+              .filter((grant) => grant.assignmentId === task.assignmentId && grant.expiresAt > now)
+              .slice(-COMMAND_GRANT_LIMIT)
+          : [];
+      if (!grants.length || grants.length !== task.commandGrants.length) {
+        task = { ...task };
+        if (grants.length) task.commandGrants = grants;
+        else delete task.commandGrants;
+      }
     }
     const blocked = waiting.some((item) => item.taskId === task.id && item.kind !== 'failure');
     if (blocked && task.state !== 'waiting on you')

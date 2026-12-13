@@ -56,9 +56,12 @@ const recordSchema = z
         .object({
           id: z.string().regex(/^T[1-9]\d*$/),
           ...assignment,
-          commandGrant: z
-            .object({ command: text, worktree: text, assignmentId: text, expiresAt: time })
-            .strict()
+          commandGrants: z
+            .array(
+              z
+                .object({ command: text, worktree: text, assignmentId: text, expiresAt: time })
+                .strict(),
+            )
             .optional(),
           pendingStart: z
             .object({

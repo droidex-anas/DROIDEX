@@ -44,6 +44,37 @@ test('Claude and Codex shell approvals use the command, not a display title', ()
   );
 });
 
+test('grants use the verbatim command and the tool execution directory, not a session default', () => {
+  const command = ' npm publish ';
+  const worker = { provider: 'droid' as const, worktree: '/work' };
+  for (const value of [
+    approval('exec', null, command),
+    approval('exec', { commandActions: [{ command }] }),
+    approval('exec', { toolUses: [{ details: { type: 'exec', fullCommand: command } }] }),
+  ])
+    assert.equal(singleShellCommand(value, worker), command);
+  for (const key of ['cwd', 'workdir', 'workingDirectory']) {
+    const rawInput = { command, [key]: '/other' };
+    assert.equal(
+      singleShellCommand(approval('exec', { rawInput, cwd: '/work' }), worker),
+      undefined,
+    );
+    assert.equal(singleShellCommand(approval('exec', rawInput), worker), undefined);
+  }
+});
+
+test('each implicit push resolves git -C relative to its own tool directory', () => {
+  const toolUses = ['/first', '/second'].map((cwd) => ({
+    details: { type: 'exec', cwd, command: 'git -C child push origin HEAD' },
+  }));
+  const result = classifyApproval(approval('other', { toolUses }), {
+    worktree: '/work',
+    currentBranch: 'task',
+    branchForDir: (dir) => (dir === '/second/child' ? 'main' : 'feature'),
+  });
+  assert.equal(typeof result === 'object' && result.kind, 'merge-to-main');
+});
+
 test('only deleted paths in Codex changes and Droid patches need to be inside the worktree', () => {
   const change = (path: string) =>
     approval('edit', {
