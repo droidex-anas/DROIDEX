@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Archive, ChevronDown, GitFork, Link, Pencil } from '@droidex/icons';
 import { MAX_CHAT_TITLE_LENGTH } from '../lib/chatMetadata';
 import { Menu } from './ui/Menu';
@@ -29,6 +29,13 @@ export function ChatTitleMenu({
   const [renaming, setRenaming] = useState(false);
   // Enter and Escape settle the edit before the blur they cause can commit it.
   const settled = useRef(false);
+  // Settled from the keyboard, focus goes back to the title it was opened from.
+  const refocus = useRef(false);
+  useEffect(() => {
+    if (renaming || !refocus.current) return;
+    refocus.current = false;
+    triggerRef.current?.focus();
+  }, [renaming]);
 
   if (renaming) {
     const finish = (value?: string) => {
@@ -47,8 +54,11 @@ export function ChatTitleMenu({
           event.currentTarget.select();
         }}
         onKeyDown={(event) => {
-          if (event.key === 'Enter') finish(event.currentTarget.value);
-          else if (event.key === 'Escape') finish();
+          // Enter that picks an input-method candidate is not the end of the title.
+          if (event.nativeEvent.isComposing) return;
+          if (event.key !== 'Enter' && event.key !== 'Escape') return;
+          refocus.current = true;
+          finish(event.key === 'Enter' ? event.currentTarget.value : undefined);
         }}
         onBlur={(event) => {
           if (!settled.current) finish(event.currentTarget.value);
