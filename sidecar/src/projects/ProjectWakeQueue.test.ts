@@ -229,7 +229,15 @@ test('a busy lead keeps its wakes until it is kicked, and a refused delivery doe
 });
 
 test('a native request answered after claim is not dispatched or counted', async (t) => {
-  const p = await wakeQueue(t, [{ id: 'T1', state: 'working', workerAppSessionId: 'worker' }]);
+  const p = await wakeQueue(t, [
+    {
+      id: 'T1',
+      state: 'working',
+      workers: [
+        { id: 'W1', label: 'builder', harness: 'codex', state: 'working', appSessionId: 'worker' },
+      ],
+    },
+  ]);
   const claim = p.service.claimLeadWake.bind(p.service);
   t.mock.method(p.service, 'claimLeadWake', async (id: string) => {
     const wakes = await claim(id);
@@ -254,7 +262,15 @@ test('a native request answered after claim is not dispatched or counted', async
 });
 
 test('a native request retired during dispatch preparation is dropped and the remaining report is retried', async (t) => {
-  const p = await wakeQueue(t, [{ id: 'T1', state: 'working', workerAppSessionId: 'worker' }]);
+  const p = await wakeQueue(t, [
+    {
+      id: 'T1',
+      state: 'working',
+      workers: [
+        { id: 'W1', label: 'builder', harness: 'codex', state: 'working', appSessionId: 'worker' },
+      ],
+    },
+  ]);
   const entered = deferred();
   const proceed = deferred();
   p.lead.ready = async (isCurrent) => {

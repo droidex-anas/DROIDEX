@@ -96,15 +96,22 @@ export async function project(t: TestContext, initialTasks: ProjectTask[] = []) 
         models: ['test'],
         defaultModel: 'test',
       }),
-    worker: (taskId) => workers.get(taskId),
+    worker: (workerId) => workers.get(workerId),
     workerChanges: (worktree) =>
       Promise.resolve([...workers.values()].find((worker) => worker.worktree === worktree)),
-    async startWorker({ taskId, harness, model, queue }, bind) {
-      const branch = `projects/${taskId}`;
-      const workspace = { worktree: join(root, taskId), branch, ports: '5010-5019' };
-      const assignment = queue ? workspace : { ...workspace, appSessionId: `worker-${taskId}` };
+    async startWorker({ workerId, sharedWorktreeFrom, harness, model, queue }, bind) {
+      const from = sharedWorktreeFrom ?? workerId;
+      const branch = `projects/${from}`;
+      const first = 5000 + Number(workerId.slice(1)) * 10;
+      const workspace = {
+        worktree: join(root, from),
+        branch,
+        ports: `${String(first)}-${String(first + 9)}`,
+      };
+      if (!sharedWorktreeFrom) await mkdir(workspace.worktree, { recursive: true });
+      const assignment = queue ? workspace : { ...workspace, appSessionId: `worker-${workerId}` };
       await bind(assignment);
-      workers.set(taskId, {
+      workers.set(workerId, {
         harness,
         model,
         branch,
@@ -123,8 +130,8 @@ export async function project(t: TestContext, initialTasks: ProjectTask[] = []) 
     answerWorker: () => Promise.resolve(),
     interruptWorker(appSessionId, mode) {
       if (mode === 'end') {
-        for (const [taskId, worker] of workers) {
-          if (appSessionId === `worker-${taskId}`) worker.activity = 'stopped';
+        for (const [workerId, worker] of workers) {
+          if (appSessionId === `worker-${workerId}`) worker.activity = 'stopped';
         }
       }
       return Promise.resolve();

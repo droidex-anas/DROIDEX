@@ -166,7 +166,7 @@ test('side chats and Project workers raise no banner; a Project lead does', () =
         }),
       ),
       worker: session(finished({ appSessionId: 'worker', projectTools: 'worker-1' })),
-      lead: session(finished({ appSessionId: 'lead', projectTools: 'lead-1' })),
+      lead: session(finished({ appSessionId: 'lead', projectTools: 'lead-2' })),
     },
     previouslyWorking: new Set(['side', 'worker', 'lead']),
   });

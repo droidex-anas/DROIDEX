@@ -1,8 +1,16 @@
+import type { ReactNode } from 'react';
 import { Activity, ChevronRight } from '@droidex/icons';
-import type { ProjectPlan, ProjectTaskView, ProjectView, SessionSummary } from '@droidex/protocol';
+import type {
+  ProjectPlan,
+  ProjectPlanTask,
+  ProjectTaskView,
+  ProjectView,
+  ProjectWorkerView,
+  SessionSummary,
+} from '@droidex/protocol';
 import { shallowEqual, useStoreSelector, type AppState } from '../../hooks/useStore';
 import { EmptyState } from '../../components/ui/EmptyState';
-import { PullRequestMark, TaskStateBadge, WorkerHarness } from './TaskBadges';
+import { PullRequestMark, SharedWorktreeMark, StateBadge, WorkerHarness } from './TaskBadges';
 
 const GROUPS = [
   { label: 'Active', states: ['working', 'waiting on you', 'paused'] },
@@ -10,8 +18,13 @@ const GROUPS = [
   { label: 'Finished', states: ['done'] },
 ] as const satisfies readonly { label: string; states: readonly ProjectTaskView['state'][] }[];
 
-/* The tasks that have a worker or wait for one. Opening one shows its
-   conversation in the panel. */
+const ROW = 'flex w-full min-w-0 items-center gap-2 rounded-md px-3 py-2 text-left';
+
+type Sessions = Record<string, SessionSummary>;
+
+/* The tasks that have workers or wait for one. A task with several workers
+   lists them under its own line. Opening a worker shows its conversation in
+   the panel. */
 export function WorkersTab({
   project,
   plan,
@@ -19,7 +32,7 @@ export function WorkersTab({
 }: {
   project: ProjectView;
   plan: ProjectPlan | null | undefined;
-  onOpen: (taskId: string) => void;
+  onOpen: (workerId: string) => void;
 }) {
   const sessions = useStoreSelector((state) => workerSessions(state, project), shallowEqual);
   const groups = GROUPS.map((group) => ({
@@ -45,12 +58,11 @@ export function WorkersTab({
           <h2 className="px-3 pb-1 text-label text-secondary">{group.label}</h2>
           <ul className="flex flex-col">
             {group.tasks.map((task) => (
-              <WorkerRow
+              <TaskWorkers
                 key={task.id}
                 task={task}
-                title={plan?.tasks.find((entry) => entry.id === task.id)?.title}
-                harness={plan?.tasks.find((entry) => entry.id === task.id)?.harness}
-                session={task.workerAppSessionId ? sessions[task.workerAppSessionId] : undefined}
+                spec={plan?.tasks.find((entry) => entry.id === task.id)}
+                sessions={sessions}
                 onOpen={onOpen}
               />
             ))}
@@ -61,67 +73,140 @@ export function WorkersTab({
   );
 }
 
-function WorkerRow({
+function TaskWorkers({
   task,
-  title,
-  harness,
-  session,
+  spec,
+  sessions,
   onOpen,
 }: {
   task: ProjectTaskView;
-  title: string | undefined;
-  harness: SessionSummary['provider'] | undefined;
-  session: SessionSummary | undefined;
-  onOpen: (taskId: string) => void;
+  spec: ProjectPlanTask | undefined;
+  sessions: Sessions;
+  onOpen: (workerId: string) => void;
 }) {
-  const provider = session?.provider ?? harness;
-  const opens = task.workerAppSessionId !== undefined;
+  const heading = (
+    <>
+      <span className="shrink-0 text-body-strong tabular-nums text-muted">{task.id}</span>
+      <span className="min-w-0 truncate text-body text-primary">{spec?.title ?? task.id}</span>
+    </>
+  );
+  if (task.workers.length < 2) {
+    const worker = task.workers.at(0);
+    return (
+      <li>
+        <WorkerRow
+          heading={heading}
+          role={worker?.label}
+          state={worker?.state ?? task.state}
+          provider={worker?.harness ?? spec?.harness}
+          worker={worker}
+          session={worker?.appSessionId ? sessions[worker.appSessionId] : undefined}
+          onOpen={onOpen}
+        />
+      </li>
+    );
+  }
+  return (
+    <li aria-label={`${task.id} workers`} data-testid="project-task-workers">
+      <div className={ROW}>
+        <span className="flex min-w-0 flex-1 items-center gap-2">{heading}</span>
+        <StateBadge state={task.state} />
+        <span aria-hidden="true" className="w-4 shrink-0" />
+      </div>
+      <ul className="flex flex-col pl-4">
+        {task.workers.map((worker) => (
+          <li key={worker.id}>
+            <WorkerRow
+              heading={
+                <>
+                  <span className="shrink-0 text-body-strong tabular-nums text-muted">
+                    {worker.id}
+                  </span>
+                  <span className="min-w-0 truncate text-body text-primary">{worker.label}</span>
+                </>
+              }
+              state={worker.state}
+              provider={worker.harness}
+              worker={worker}
+              session={worker.appSessionId ? sessions[worker.appSessionId] : undefined}
+              onOpen={onOpen}
+            />
+          </li>
+        ))}
+      </ul>
+    </li>
+  );
+}
+
+function WorkerRow({
+  heading,
+  role,
+  state,
+  provider,
+  worker,
+  session,
+  onOpen,
+}: {
+  heading: ReactNode;
+  /** Shown beside the harness when the heading names the task, not the worker. */
+  role?: string;
+  state: ProjectTaskView['state'] | ProjectWorkerView['state'];
+  provider: SessionSummary['provider'] | undefined;
+  worker: ProjectWorkerView | undefined;
+  session: SessionSummary | undefined;
+  onOpen: (workerId: string) => void;
+}) {
+  const harness = session?.provider ?? provider;
   // The status and the chevron's slot centre on the row's two lines, so every
   // badge ends on one edge whether or not its row opens.
   const content = (
     <>
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <span className="flex min-w-0 items-center gap-2">
-          <span className="shrink-0 text-body-strong tabular-nums text-muted">{task.id}</span>
-          <span className="min-w-0 truncate text-body text-primary">{title ?? task.id}</span>
-        </span>
+        <span className="flex min-w-0 items-center gap-2">{heading}</span>
         <span className="flex min-w-0 items-center gap-3">
-          {provider && <WorkerHarness provider={provider} modelId={session?.modelId} />}
-          {task.pullRequestUrl && <PullRequestMark url={task.pullRequestUrl} />}
+          {role && <span className="shrink-0 text-caption text-muted">{role}</span>}
+          {harness && (
+            <WorkerHarness provider={harness} modelId={session?.modelId ?? worker?.modelId} />
+          )}
+          {worker && <WorkerMarks worker={worker} />}
         </span>
       </span>
-      <TaskStateBadge state={task.state} />
+      <StateBadge state={state} />
       <span aria-hidden="true" className="flex w-4 shrink-0 justify-center">
-        {opens && <ChevronRight className="size-icon-sm text-muted/60" />}
+        {worker?.appSessionId && <ChevronRight className="size-icon-sm text-muted/60" />}
       </span>
     </>
   );
-  const row = 'flex w-full min-w-0 items-center gap-2 rounded-md px-3 py-2 text-left';
+  if (!worker?.appSessionId) return <div className={ROW}>{content}</div>;
+  const { id } = worker;
   return (
-    <li>
-      {opens ? (
-        <button
-          type="button"
-          data-testid="project-worker"
-          onClick={() => {
-            onOpen(task.id);
-          }}
-          className={`group ${row} transition-colors duration-150 ease-out hover:bg-elevated`}
-        >
-          {content}
-        </button>
-      ) : (
-        <div className={row}>{content}</div>
-      )}
-    </li>
+    <button
+      type="button"
+      data-testid="project-worker"
+      onClick={() => {
+        onOpen(id);
+      }}
+      className={`group ${ROW} transition-colors duration-150 ease-out hover:bg-elevated`}
+    >
+      {content}
+    </button>
   );
 }
 
-function workerSessions(state: AppState, project: ProjectView): Record<string, SessionSummary> {
+function WorkerMarks({ worker }: { worker: ProjectWorkerView }) {
+  return (
+    <>
+      {worker.sharedWorktreeFrom && <SharedWorktreeMark from={worker.sharedWorktreeFrom} />}
+      {worker.pullRequestUrl && <PullRequestMark url={worker.pullRequestUrl} />}
+    </>
+  );
+}
+
+function workerSessions(state: AppState, project: ProjectView): Sessions {
   const sessions: Partial<AppState['sessions']> = state.sessions;
-  const found: Record<string, SessionSummary> = {};
-  for (const task of project.tasks) {
-    const session = task.workerAppSessionId ? sessions[task.workerAppSessionId] : undefined;
+  const found: Sessions = {};
+  for (const worker of project.tasks.flatMap((task) => task.workers)) {
+    const session = worker.appSessionId ? sessions[worker.appSessionId] : undefined;
     if (session) found[session.appSessionId] = session;
   }
   return found;

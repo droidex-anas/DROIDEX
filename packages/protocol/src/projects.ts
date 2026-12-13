@@ -13,7 +13,14 @@ export const PROJECT_TASK_STATES = [
 export type ProjectTaskState = (typeof PROJECT_TASK_STATES)[number];
 
 /** A Project role's tool set and its version; the number goes up when a role's tools or schemas change. */
-export const PROJECT_TOOL_SETS = ['lead-1', 'worker-1', 'worker-2', 'rescue-1'] as const;
+export const PROJECT_TOOL_SETS = [
+  'lead-1',
+  'lead-2',
+  'worker-1',
+  'worker-2',
+  'worker-3',
+  'rescue-1',
+] as const;
 
 export type ProjectToolSet = (typeof PROJECT_TOOL_SETS)[number];
 
@@ -21,12 +28,34 @@ export function isProjectToolSet(value: unknown): value is ProjectToolSet {
   return PROJECT_TOOL_SETS.some((set) => set === value);
 }
 
+export const PROJECT_WORKER_STATES = [
+  'queued',
+  'working',
+  'waiting on you',
+  'paused',
+  'done',
+  'stopped',
+] as const;
+export type ProjectWorkerState = (typeof PROJECT_WORKER_STATES)[number];
+
+export interface ProjectWorkerView {
+  id: string;
+  label: string;
+  harness: ProviderKind;
+  modelId?: string;
+  appSessionId?: string;
+  state: ProjectWorkerState;
+  pullRequestUrl?: string;
+  sharedWorktreeFrom?: string;
+}
+
 export interface ProjectTaskView {
   /** `T1`, `T2`, ... as PLAN.md names it. */
   id: string;
-  workerAppSessionId?: string;
-  /** The pull request on the task's branch, once the lead has checked it. */
-  pullRequestUrl?: string;
+  /** Oldest first. */
+  workers: ProjectWorkerView[];
+  /** The lead's verification summary, set when it resolves the task. */
+  resolvedSummary?: string;
   state: ProjectTaskState;
 }
 

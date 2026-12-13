@@ -4,6 +4,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { shouldAutoApproveProjectTool } from './projectMcpPolicy.js';
 import { createProjectMcpServer } from './projectMcpServer.js';
+import { projectToolSet } from './projectSessionTools.js';
 import { project, start } from '../testing/leadToolFixture.js';
 
 test('the Project server exposes and auto-approves only the tools of its role', async (t) => {
@@ -19,6 +20,7 @@ test('the Project server exposes and auto-approves only the tools of its role', 
     'pr_status',
     'read_handoff',
     'remember',
+    'resolve_task',
     'route',
     'set_wake',
     'start_agent',
@@ -33,9 +35,13 @@ test('the Project server exposes and auto-approves only the tools of its role', 
   assert.ok(!shouldAutoApproveProjectTool(server.name, 'mcp__other__start_agent', 'lead'));
   assert.ok(!shouldAutoApproveProjectTool('other', 'start_agent', 'lead'));
   assert.ok(!shouldAutoApproveProjectTool(server.name, 'unknown', 'lead'));
-  const worker = createProjectMcpServer({ projectId: id, role: 'worker', taskId: 'T2' }, service, {
-    currentAttempt: () => undefined,
-  });
+  const worker = createProjectMcpServer(
+    { projectId: id, role: 'worker', taskId: 'T2', workerId: 'W1' },
+    service,
+    {
+      currentAttempt: () => undefined,
+    },
+  );
   const client = await connect(t, worker);
   const { tools } = await client.listTools();
   assert.deepEqual(tools.map(({ name }) => name).sort(), [
@@ -55,6 +61,14 @@ test('the Project server exposes and auto-approves only the tools of its role', 
       /"(?:oneOf|anyOf|allOf|\$ref)":|"items":\[|"type":"null"/,
     );
   }
+  const resolution = await client.callTool({
+    name: 'resolve_task',
+    arguments: { task: 'T2', summary: 'Verified' },
+  });
+  assert.equal(resolution.isError, true);
+  assert.deepEqual(resolution.content, [
+    { type: 'text', text: 'resolve_task is a lead tool; this session is the worker on T2.' },
+  ]);
   const reply = await client.callTool({ name: 'start_agent', arguments: start });
   assert.equal(reply.isError, true);
   assert.deepEqual(reply.content, [
@@ -80,7 +94,8 @@ test('HTTP exposes flat Codex-safe schemas and refuses bad inputs in one plain t
   const { server } = await project(t);
   const client = await connect(t, server);
   const { tools } = await client.listTools();
-  assert.equal(tools.length, 14);
+  assert.equal(projectToolSet('lead'), 'lead-2');
+  assert.equal(tools.length, 15);
   for (const { inputSchema } of tools) {
     assert.doesNotMatch(
       JSON.stringify(inputSchema),

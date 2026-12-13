@@ -217,7 +217,7 @@ test('LEAD.md shows the plan with each task state and what waits on the user', (
     goal: 'Ship the release notes',
     cwd: '/work',
     lead: { provider: 'droid' },
-    tasks: [{ id: 'T1', state: 'done' }],
+    tasks: [{ id: 'T1', state: 'done', workers: [] }],
     goalWakes: 0,
     wakes: [{ id: 'w1', kind: 'time', at: Date.UTC(2026, 11, 13, 9), note: 'check CI' }],
     inbox: [],

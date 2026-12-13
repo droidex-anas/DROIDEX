@@ -507,9 +507,13 @@ export function parseReport(text: string, taskId: string): Parsed<Report> {
 // LEAD.md, which DROIDEX writes from the record and never reads back
 
 export function renderLead(record: ProjectRecord, plan: ProjectPlan | undefined): string {
-  const states = new Map(record.tasks.map((task) => [task.id, task.state]));
+  const states = new Map(record.tasks.map((task) => [task.id, task]));
   const tasks =
-    plan?.tasks.map((task) => ({ ...task, state: states.get(task.id) ?? 'planned' })) ?? [];
+    plan?.tasks.map((task) => ({
+      ...task,
+      resolved: states.get(task.id)?.resolvedSummary,
+      state: states.get(task.id)?.state ?? 'planned',
+    })) ?? [];
   return [
     `# LEAD: ${record.name}`,
     `status: ${leadStatus(
@@ -522,11 +526,15 @@ export function renderLead(record: ProjectRecord, plan: ProjectPlan | undefined)
     ...(tasks.length
       ? tasks.map(
           (task) =>
-            `  ${task.id} ${task.title}, ${task.harness}, ${task.state}, tasks/${task.id}/HANDOFF.md`,
+            `  ${task.id} ${task.title}, ${task.harness}, ${task.state}, tasks/${task.id}/HANDOFF.md${task.resolved ? `, verified: ${task.resolved}` : ''}`,
         )
       : ['  none']),
     `waiting on you: ${record.waiting.length ? '' : 'none'}`.trimEnd(),
-    ...record.waiting.map((item) => `  - ${item.taskId ? `${item.taskId}: ` : ''}${item.text}`),
+    ...record.waiting.map((item) => {
+      if (item.kind === 'gate' || !item.taskId) return `  - ${item.text}`;
+      const target = item.workerId ? `${item.taskId}/${item.workerId}` : item.taskId;
+      return `  - ${target}: ${item.text}`;
+    }),
     `next wake: ${nextWake(record.wakes)}`,
     '',
   ].join('\n');

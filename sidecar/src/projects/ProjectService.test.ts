@@ -250,8 +250,8 @@ test('PLAN.md sets the tasks of the record and LEAD.md, and both survive a resta
   const { id } = await p.create();
   await p.ok({ type: 'project.file.write', projectId: id, path: 'PLAN.md', content: PLAN });
   assert.deepEqual(p.snapshots.at(-1)?.[0]?.tasks, [
-    { id: 'T1', state: 'planned' },
-    { id: 'T2', state: 'planned' },
+    { id: 'T1', state: 'planned', workers: [] },
+    { id: 'T2', state: 'planned', workers: [] },
   ]);
   assert.match((await p.read(id, 'LEAD.md')).content, /T2 Review, codex, planned/);
 
@@ -327,6 +327,16 @@ test('a replacement lead never sees a question appear after taking over', async 
 test('saving a pull request keeps a rename and question queued ahead of it', async (t) => {
   const p = await projects(t);
   const { id } = await p.create();
+  const store = new ProjectStore(join(p.root, 'projects', 'records.json'));
+  const [record] = await store.load();
+  record.tasks = [
+    {
+      id: 'T1',
+      state: 'working',
+      workers: [{ id: 'W1', label: 'builder', harness: 'claude', state: 'working' }],
+    },
+  ];
+  await store.save([record]);
   const service = await ProjectService.open(join(p.root, 'projects'), () => {});
   const version = await service.writeFile(id, 'PLAN.md', PLAN);
   const url = 'https://example.org/repo/pull/42';
@@ -334,13 +344,19 @@ test('saving a pull request keeps a rename and question queued ahead of it', asy
   await Promise.all([
     service.rename(id, 'Launch'),
     service.askQuestion(id, 'Ship?', ['Yes', 'No'], 'T1', current),
-    service.recordPullRequest(id, 'T1', version, url, current),
+    service.recordPullRequest(
+      id,
+      service.leadRecord(id).tasks[0].workers[0],
+      version,
+      url,
+      current,
+    ),
   ]);
   const saved = service.leadRecord(id);
   assert.equal(saved.name, 'Launch');
   assert.equal(saved.waiting[0].text, 'Ship?');
   assert.equal(saved.tasks[0].state, 'waiting on you');
-  assert.equal(saved.tasks[0].pullRequestUrl, url);
+  assert.equal(saved.tasks[0].workers[0].pullRequestUrl, url);
 });
 
 test('reopening recovers a first or changed plan and keeps the worker through an answer', async (t) => {
@@ -362,8 +378,16 @@ test('reopening recovers a first or changed plan and keeps the worker through an
   record.tasks[0] = {
     id: 'T1',
     state: 'working',
-    workerAppSessionId: 'writer',
-    assignmentId: 'draft',
+    workers: [
+      {
+        id: 'W1',
+        label: 'builder',
+        harness: 'claude',
+        state: 'working',
+        appSessionId: 'writer',
+        assignmentId: 'draft',
+      },
+    ],
   };
   await store.save([record]);
   const working = await open();
@@ -371,8 +395,14 @@ test('reopening recovers a first or changed plan and keeps the worker through an
   await writeFile(path, PLAN.replace('T2', 'T3'));
   const changed = await open();
   assert.deepEqual(changed.read(id).tasks, [
-    { id: 'T1', state: 'waiting on you', workerAppSessionId: 'writer' },
-    { id: 'T3', state: 'planned' },
+    {
+      id: 'T1',
+      state: 'waiting on you',
+      workers: [
+        { id: 'W1', label: 'builder', harness: 'claude', state: 'working', appSessionId: 'writer' },
+      ],
+    },
+    { id: 'T3', state: 'planned', workers: [] },
   ]);
   assert.match((await changed.readFile(id, 'LEAD.md')).content, /T3 Review, codex, planned/);
   await changed.answer(id, waitingId, 'Yes');

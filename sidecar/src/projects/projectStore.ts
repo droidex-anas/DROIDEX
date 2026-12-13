@@ -1,11 +1,16 @@
 import { readFile, rm } from 'node:fs/promises';
 import { z } from 'zod';
-import { DROID_PROFILES, PROJECT_TASK_STATES, PROVIDER_KINDS } from '@droidex/protocol';
+import {
+  DROID_PROFILES,
+  PROJECT_TASK_STATES,
+  PROJECT_WORKER_STATES,
+  PROVIDER_KINDS,
+} from '@droidex/protocol';
 
 import { writeFileAtomically } from './atomicWrite.js';
 import type { ProjectRecord } from './types.js';
 import { parsePortRange } from './portRanges.js';
-import { gateInput } from './projectInputs.js';
+import { gateInput, WORKER_LABEL_LIMIT, workerId, text as boundedText } from './projectInputs.js';
 
 const text = z.string().min(1);
 const time = z.number().int().nonnegative();
@@ -15,6 +20,7 @@ const gate = z
     ...waitingItem,
     kind: z.literal('gate'),
     taskId: text.regex(/^T[1-9]\d?$/),
+    workerId,
     options: z.tuple([z.literal('Approve'), z.literal('Deny')]),
     appSessionId: text,
     assignmentId: text,
@@ -22,7 +28,8 @@ const gate = z
   })
   .strict();
 const assignment = {
-  workerAppSessionId: text.optional(),
+  appSessionId: text.optional(),
+  modelId: text.optional(),
   queuedAt: time.optional(),
   assignmentId: text.optional(),
   ports: text.refine((value) => parsePortRange(value) !== undefined).optional(),
@@ -37,6 +44,50 @@ const assignment = {
     .strict()
     .optional(),
 };
+
+const worker = z
+  .object({
+    id: workerId,
+    label: boundedText(WORKER_LABEL_LIMIT),
+    started: z.literal(true).optional(),
+    harness: z.enum(PROVIDER_KINDS),
+    state: z.enum(PROJECT_WORKER_STATES),
+    resumeState: z.enum(['working', 'queued', 'paused']).optional(),
+    worktree: text.optional(),
+    branch: text.optional(),
+    sharedWorktreeFrom: workerId.optional(),
+    ...assignment,
+    commandGrants: z
+      .array(
+        z.object({ command: text, worktree: text, assignmentId: text, expiresAt: time }).strict(),
+      )
+      .optional(),
+    pendingStart: z
+      .object({
+        previous: z
+          .object({ ...assignment, state: z.enum(['paused', 'queued']) })
+          .strict()
+          .optional(),
+        previousCanonical: z.string().optional(),
+        previousBrief: z.string().optional(),
+        briefVersion: text,
+      })
+      .strict()
+      .optional(),
+    handoffUpdatedAt: time.optional(),
+    lastReport: text.optional(),
+    pendingQuestion: z
+      .object({
+        requestId: text,
+        summary: text,
+        options: z.array(text).max(4),
+        createdAt: time,
+      })
+      .strict()
+      .optional(),
+    pullRequestUrl: text.optional(),
+  })
+  .strict();
 
 const recordSchema = z
   .object({
@@ -55,38 +106,11 @@ const recordSchema = z
       z
         .object({
           id: z.string().regex(/^T[1-9]\d*$/),
-          ...assignment,
-          commandGrants: z
-            .array(
-              z
-                .object({ command: text, worktree: text, assignmentId: text, expiresAt: time })
-                .strict(),
-            )
-            .optional(),
-          pendingStart: z
-            .object({
-              previous: z
-                .object({ ...assignment, state: z.enum(['planned', 'paused', 'queued']) })
-                .strict(),
-              previousBrief: z.string().optional(),
-              briefVersion: text,
-            })
-            .strict()
-            .optional(),
-          handoffUpdatedAt: time.optional(),
-          lastReport: text.optional(),
-          pendingQuestion: z
-            .object({
-              requestId: text,
-              summary: text,
-              options: z.array(text).max(4),
-              createdAt: time,
-            })
-            .strict()
-            .optional(),
-          pullRequestUrl: text.optional(),
           state: z.enum(PROJECT_TASK_STATES),
-          resumeState: z.enum(PROJECT_TASK_STATES).exclude(['waiting on you']).optional(),
+          workers: z.array(worker),
+          resolvedSummary: boundedText(400).optional(),
+          resolvedAt: time.optional(),
+          pendingQuestion: text.optional(),
         })
         .strict(),
     ),
@@ -127,6 +151,7 @@ const recordSchema = z
             ...waitingItem,
             kind: z.enum(['question', 'failure', 'wake-cap']),
             taskId: text.optional(),
+            workerId: workerId.optional(),
             options: z.array(z.string()),
           })
           .strict(),
@@ -138,11 +163,18 @@ const recordSchema = z
   })
   .strict();
 
-const recordsSchema = z.array(recordSchema);
+const recordsSchema = z.array(
+  recordSchema.refine((record) => {
+    const ids = record.tasks.flatMap((task) => task.workers.map((worker) => worker.id));
+    return new Set(ids).size === ids.length;
+  }, 'Worker ids must be unique within a Project.'),
+);
 
 const handoffUndo = z.object({
   projectId: z.string().uuid(),
   taskId: z.string().regex(/^T[1-9]\d*$/),
+  workerId,
+  previousCanonical: z.object({ content: z.string(), updatedAt: time }).optional(),
   priorReportAt: time.optional(),
   version: text,
   previous: z.object({ content: z.string(), updatedAt: time }).optional(),

@@ -1,4 +1,8 @@
-import { PROJECT_TASK_STATES, PROJECT_WAITING_KINDS } from '@droidex/protocol';
+import {
+  PROJECT_TASK_STATES,
+  PROJECT_WAITING_KINDS,
+  PROJECT_WORKER_STATES,
+} from '@droidex/protocol';
 import type { ProjectFileEntry, ProjectPlan, ProjectView } from '@droidex/protocol';
 import { isProviderKind } from '../features/providers/wireValidation';
 
@@ -62,8 +66,9 @@ function isProjectTask(value: unknown): boolean {
   return (
     isRecord(value) &&
     nonEmptyString(value.id) &&
-    optional(value.workerAppSessionId, nonEmptyString) &&
-    optional(value.pullRequestUrl, nonEmptyString) &&
+    Array.isArray(value.workers) &&
+    value.workers.every(isProjectWorker) &&
+    optional(value.resolvedSummary, nonEmptyString) &&
     typeof value.state === 'string' &&
     TASK_STATES.has(value.state)
   );
@@ -102,6 +107,24 @@ function isProjectPlan(value: unknown): value is ProjectPlan {
         Array.isArray(task.assumptions) &&
         task.assumptions.every((line) => typeof line === 'string'),
     )
+  );
+}
+
+function isWorkerId(value: unknown) {
+  return typeof value === 'string' && /^W[1-9]\d*$/.test(value);
+}
+
+function isProjectWorker(value: unknown): boolean {
+  return (
+    isRecord(value) &&
+    isWorkerId(value.id) &&
+    nonEmptyString(value.label) &&
+    isProviderKind(value.harness) &&
+    PROJECT_WORKER_STATES.some((state) => state === value.state) &&
+    optional(value.modelId, nonEmptyString) &&
+    optional(value.appSessionId, nonEmptyString) &&
+    optional(value.pullRequestUrl, nonEmptyString) &&
+    optional(value.sharedWorktreeFrom, isWorkerId)
   );
 }
 

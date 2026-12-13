@@ -7,14 +7,24 @@ import test, { type TestContext } from 'node:test';
 import { ProjectService, WAKE_CAP } from './ProjectService.js';
 import { ProjectStore } from './projectStore.js';
 
+function settings(workerId: string) {
+  return {
+    workerId,
+    label: 'builder',
+    harness: 'claude' as const,
+    model: 'default',
+    worktree: `/repo/${workerId}`,
+    branch: workerId,
+  };
+}
+
 test('boot drops native prompt wakes and keeps ordinary reports and user messages', async (t) => {
   const p = await projects(t);
   await p.service.writeFile(p.id, 'PLAN.md', plan(2));
   const planVersion = (await p.service.readFile(p.id, 'PLAN.md')).version;
-  const task = p.service.leadRecord(p.id).tasks[0];
   const { settle } = await p.service.admitWorker(p.id, 'T1', {
     appSessionId: 'worker',
-    expectedTask: task,
+    ...settings('W1'),
     planVersion,
     checkCurrent: () => {},
     brief: brief('T1'),
@@ -275,42 +285,47 @@ test('time wakes that came due, even while the app was closed, reach the inbox t
 test('a fourth worker waits its turn, and a freed slot goes to the one that waited longest', async (t) => {
   const p = await projects(t);
   const planVersion = await p.service.writeFile(p.id, 'PLAN.md', plan(6));
-  const admit = (task: string) => p.service.admitWorker(p.id, task);
-  const enqueue = async (id: string) => {
-    const task = p.service.leadRecord(p.id).tasks.find((entry) => entry.id === id);
-    assert.ok(task);
-    const admission = await p.service.admitWorker(p.id, id, {
-      expectedTask: task,
+  const admit = async (taskId: string, workerId: string, queue = false) => {
+    const result = await p.service.admitWorker(p.id, taskId, {
+      ...settings(workerId),
+      appSessionId: queue ? undefined : workerId,
       planVersion,
       checkCurrent: () => {},
-      queuedLaunch: { harness: 'claude', model: 'default', restart: false },
-      brief: brief(id),
+      queuedLaunch: queue ? { harness: 'claude', model: 'default', restart: false } : undefined,
+      brief: brief(taskId),
     });
-    assert.equal(admission.state, 'queued');
-    await admission.settle('accepted');
-    return admission.position;
+    await result.settle('accepted');
+    return result.state === 'queued' ? result.position : result.state;
   };
-  assert.deepEqual(await admit('T1'), { state: 'working' });
-  assert.deepEqual(await admit('T2'), { state: 'working' });
-  assert.deepEqual(await admit('T3'), { state: 'working' });
+  assert.equal(await admit('T1', 'W1'), 'working');
+  assert.equal(await admit('T2', 'W2'), 'working');
+  assert.equal(await admit('T3', 'W3'), 'working');
   // The clock does not move, so only the order of asking separates the two.
-  assert.equal(await enqueue('T5'), 1);
-  assert.equal(await enqueue('T4'), 2);
-  // Asking again keeps the place in line.
-  assert.deepEqual(await admit('T5'), { state: 'queued', position: 1 });
-
-  assert.deepEqual(await p.service.releaseWorker(p.id, 'T2', 'done'), ['T5']);
-  // T6 cannot take the free slot ahead of T5 and T4.
-  assert.equal(await enqueue('T6'), 3);
-  assert.deepEqual(await Promise.all([admit('T5'), admit('T5')]), [
-    { state: 'working' },
-    { state: 'already-working' },
-  ]);
+  assert.equal(await admit('T5', 'W4', true), 1);
+  assert.equal(await admit('T4', 'W5', true), 2);
+  assert.deepEqual(await p.service.releaseWorker(p.id, 'W2', 'done'), ['W4']);
+  assert.equal(await admit('T6', 'W6', true), 3);
+  const expectedWorker = p.service.leadRecord(p.id).tasks[4].workers[0];
+  const file = await p.service.readBrief(p.id, 'T5', 'W4');
+  const promote = () =>
+    p.service.admitWorker(p.id, 'T5', {
+      ...settings('W4'),
+      appSessionId: 'W4',
+      expectedWorker,
+      planVersion,
+      checkCurrent: () => {},
+      brief: brief('T5'),
+      baseVersion: file?.version,
+    });
+  const [first, second] = await Promise.allSettled([promote(), promote()]);
+  assert.ok(first.status === 'fulfilled' && first.value.state === 'working');
+  assert.equal(second.status, 'rejected');
+  await first.value.settle('accepted');
   assert.deepEqual(
     p.service.find(p.id)?.tasks.map((task) => [task.id, task.state]),
     [
       ['T1', 'working'],
-      ['T2', 'done'],
+      ['T2', 'working'],
       ['T3', 'working'],
       ['T4', 'queued'],
       ['T5', 'working'],
@@ -343,18 +358,27 @@ test('a pull request wake replaced while a poll was reading it is not fired or n
 test('a plan edit cannot take out a task that has a worker or is done', async (t) => {
   const p = await projects(t);
   const version = await p.service.writeFile(p.id, 'PLAN.md', plan(3));
-  await p.service.admitWorker(p.id, 'T3');
+  const admission = await p.service.admitWorker(p.id, 'T3', {
+    ...settings('W1'),
+    appSessionId: 'worker',
+    planVersion: version,
+    brief: brief('T3'),
+    checkCurrent: () => {},
+  });
+  await admission.settle('accepted');
   await assert.rejects(
     p.service.writeFile(p.id, 'PLAN.md', plan(2), version),
     /T3 still has a worker/,
   );
   assert.equal(p.service.find(p.id)?.tasks.length, 3);
-  await p.service.releaseWorker(p.id, 'T3', 'done');
+  await p.service.releaseWorker(p.id, 'W1', 'done');
+  await p.service.resolveTask(p.id, 'T3', 'Verified', version, () => {});
   await assert.rejects(
     p.service.writeFile(p.id, 'PLAN.md', plan(2), version),
     /T3 has a worker or is done/,
   );
-  assert.deepEqual(p.service.read(p.id).tasks[2], { id: 'T3', state: 'done' });
+  assert.equal(p.service.read(p.id).tasks[2].state, 'done');
+  assert.equal(p.service.read(p.id).tasks[2].id, 'T3');
 });
 
 test('wakes that Stop cleared while the lead was taking them do not count against the goal', async (t) => {

@@ -19,7 +19,7 @@ export function projectWorkerRecovery() {
         Promise.resolve(
           id === appSessionId
             ? {
-                caller: { role: 'worker', projectId: 'project', taskId: 'T1' },
+                caller: { role: 'worker', projectId: 'project', taskId: 'T1', workerId: 'W1' },
                 server: createSdkMcpServer({ name: 'droidex-project', tools: [] }),
               }
             : undefined,
@@ -53,7 +53,7 @@ export function projectWorkerRecovery() {
         updatedAt: lastActiveAt,
         cwd,
         provider,
-        projectTools: 'worker-2' as const,
+        projectTools: 'worker-3' as const,
       };
       const transcript = new ProviderTranscriptFile(appSessionId, () => summary);
       await transcript.appendPrompt('Original assignment');

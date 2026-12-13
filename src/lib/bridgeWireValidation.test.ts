@@ -372,8 +372,16 @@ test('project events accept the shapes the runtime sends and reject malformed on
     tasks: [
       {
         id: 'T1',
-        workerAppSessionId: 'app-2',
-        pullRequestUrl: 'https://github.com/o/r/pull/1',
+        workers: [
+          {
+            id: 'W1',
+            label: 'builder',
+            harness: 'droid',
+            appSessionId: 'app-2',
+            pullRequestUrl: 'https://github.com/o/r/pull/1',
+            state: 'working',
+          },
+        ],
         state: 'working',
       },
     ],
@@ -390,12 +398,16 @@ test('project events accept the shapes the runtime sends and reject malformed on
   });
   assertRejected({
     type: 'projects.snapshot',
-    projects: [{ ...project, tasks: [{ id: 'T1', state: 'stuck' }] }],
+    projects: [{ ...project, tasks: [{ ...project.tasks[0], state: 'stuck' }] }],
   });
   assertRejected({
     type: 'projects.snapshot',
     projects: [{ ...project, waiting: [{ ...project.waiting[0], kind: 'gossip' }] }],
   });
+
+  const [working] = project.tasks;
+  const plannedWorker = { ...working, workers: [{ ...working.workers[0], state: 'planned' }] };
+  assertRejected({ type: 'projects.snapshot', projects: [{ ...project, tasks: [plannedWorker] }] });
 
   const result = { type: 'project.result', requestId: 'request-1' };
   assertAccepted({ ...result, ok: true });

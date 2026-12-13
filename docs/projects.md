@@ -1,11 +1,9 @@
 # Projects
 
 A Project is a goal the user gives DROIDEX, worked by a small team of agents:
-a lead that plans and several workers that each carry one task. This release
-holds the part every later step builds on: the Project record, its folder and
-the grammar of each file in it. Nothing runs a lead or a worker yet, and there
-is no Projects screen until a later release adds one. Today a Project is
-created, read and edited only through the sidecar bridge.
+a lead that plans and workers that carry out its tasks. One task can have
+several worker runs, such as a builder, a tester and a reviewer. The lead
+coordinates their work and verifies when the task is finished.
 
 ## Where a Project lives
 
@@ -16,17 +14,19 @@ Projects command rather than at startup.
 
 The record holds what DROIDEX tracks at run time: the name, the goal in the
 user's words, the working folder, the lead's harness and model, each task's
-state and worker chat, timed and pull-request wakes, and what waits on the
-user. The folder holds what the agents read and write:
+state, its workers and their chats, timed and pull-request wakes, and what
+waits on the user. The folder holds what the agents read and write:
 
-| File | Written by | Holds |
-| --- | --- | --- |
-| `TEAM.md` | the user and the lead | Rules, decisions and routing that carry across tasks |
-| `PLAN.md` | the lead | The goal and two to six tasks |
-| `LEAD.md` | DROIDEX only | The lead's view of the record, rewritten whenever what it shows changes |
-| `tasks/T<n>/BRIEF.md` | the lead | Everything a worker needs to start its task |
-| `tasks/T<n>/HANDOFF.md` | the worker | Where the task stands, for whoever picks it up |
-| `notes/<name>.md` | anyone | Free text; names use lowercase letters, digits and dashes |
+| File                                       | Written by            | Holds                                                                   |
+| ------------------------------------------ | --------------------- | ----------------------------------------------------------------------- |
+| `TEAM.md`                                  | the user and the lead | Rules, decisions and routing that carry across tasks                    |
+| `PLAN.md`                                  | the lead              | The goal and two to six tasks                                           |
+| `LEAD.md`                                  | DROIDEX only          | The lead's view of the record, rewritten whenever what it shows changes |
+| `tasks/T<n>/BRIEF.md`                      | the lead              | The latest worker brief for the task                                    |
+| `tasks/T<n>/HANDOFF.md`                    | the worker            | The latest worker handoff for the task                                  |
+| `tasks/T<n>/workers/<workerId>/BRIEF.md`   | the lead              | The assignment for a specific worker, such as `W2`                      |
+| `tasks/T<n>/workers/<workerId>/HANDOFF.md` | the worker            | What that worker did and where to pick up                               |
+| `notes/<name>.md`                          | anyone                | Free text; names use lowercase letters, digits and dashes               |
 
 Any other path is refused, which also keeps a request from leaving the folder.
 
@@ -43,6 +43,8 @@ refusal lists every problem with the line and what to write instead, because
 the agent that wrote the file reads the refusal and fixes the file itself.
 `LEAD.md` cannot be written at all. Writing `PLAN.md` also sets the record's
 task list (a task already known keeps its state) and rewrites `LEAD.md`.
+Editing a task brief or handoff through `project.file.write` also updates the
+matching copy when it mirrors a worker's file.
 
 ## The file formats
 
@@ -58,17 +60,21 @@ on a different harness:
 
 ```markdown
 # PLAN
+
 goal: Ship the release notes for 1.8
 
 ## T1: Draft the notes
+
 owner: writer
 harness: claude
 order: 1
 done when: docs/releases/v1.8.0.md lists every merged PR
 assumptions:
+
 - the changelog is current
 
 ## T2: Review the draft
+
 owner: reviewer
 harness: codex
 order: 2
@@ -95,13 +101,33 @@ has a `question`. It may also carry `check`, `summary`, `changed`, `decisions`,
 planned task with its harness, state and handoff path, what waits on the user
 and the next wake.
 
-## Worker reports
+## Running and resolving tasks
 
-A worker ends its task with a report of at most six lines. The first reads its
+The lead uses `start_agent` to give each run a worker ID and a fresh Git
+worktree and branch. To run in another worker's checkout on the same task,
+pass `share_worktree_with`, for example `W1`. Workers sharing a checkout still
+have independent port blocks while running. Use `list_agents` to find a
+task's workers. Pass `worker` to tools such as `message_agent`, `read_handoff`
+or `set_wake` when more than one worker or branch matches.
+
+At most three workers run at once across the Project. Further workers queue
+in the order requested. Task order applies until a worker has started the task. Use
+`interrupt_agent` with `mode: "end"` to end a running worker or cancel a queued
+worker.
+
+A worker sends a report of at most six lines. The first reads its
 task id and one of `done`, `blocked`, `needs input` or `stopped`, such as
 `T2 done`. A `needs input` report carries a `needs: <question>` line. A report
 naming another task, or longer than six lines, is refused with what to change,
-and detail belongs in the task's `HANDOFF.md`.
+and detail belongs in the worker's `HANDOFF.md`. A `done` or `stopped` report
+finishes the worker's run, releases its slot and ports, and wakes the lead.
+A restarted worker can read its prior handoff with `read_team` and
+`file: "handoff"`.
+
+Only the lead can mark a task done with `resolve_task`. After at least one
+worker has run, all active workers have finished or ended, and any open
+decisions are cleared, the lead verifies the plan's done-when check and
+records a one-line summary. That resolution can unblock later tasks.
 
 ## Waking the lead
 
@@ -132,10 +158,6 @@ more wakes and sends what was held; Stop drops held reports and every stored
 wake, and keeps the user's messages. A wake is delivered at least once: if
 DROIDEX stops after the lead took a wake and before that was recorded, the wake
 is delivered again.
-
-At most three tasks have a worker at once. A fourth is `queued`, in the order
-it asked, and takes the first slot that frees. A plan edit cannot take out a
-task that still has a worker.
 
 ## Bridge commands
 

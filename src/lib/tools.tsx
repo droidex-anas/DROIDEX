@@ -177,6 +177,15 @@ export function describeToolCall(
   if (loaded) return loaded;
   const objectKind = toolObjectKind(detail, a);
   const { server, tool } = splitToolName(name ?? '');
+  if (tool === 'resolve_task' || /^droidex-project.*_resolve_task$/.test(tool)) {
+    const task = typeof a.task === 'string' ? a.task : '';
+    return {
+      verb: outcome.failed ? "Didn't resolve" : 'Resolved',
+      liveVerb: 'Resolving',
+      object: task,
+      objectKind: task ? 'text' : 'none',
+    };
+  }
   // Every namespaced tool names its server, categorised or not, so a GitHub
   // server's create call can wear the octocat like its uncategorised siblings.
   const source = server ? server.replace(/[_-]+/g, ' ') : undefined;

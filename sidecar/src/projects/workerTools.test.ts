@@ -12,7 +12,7 @@ import { createProjectMcpServer } from './projectMcpServer.js';
 import { ProjectStore } from './projectStore.js';
 import type { WorkerToolPort } from './workerTools.js';
 
-const handoff = 'tasks/T1/HANDOFF.md';
+const handoff = 'tasks/T1/workers/W1/HANDOFF.md';
 const done = { status: 'done', message: 'T1 done\nAll tests pass.' };
 const ask = { kind: 'choice', question: 'Which database?', options: ['Postgres', 'MySQL'] };
 const start = { task: 'T1', task_text: 'First brief', may_touch: [] };
@@ -23,14 +23,14 @@ async function workers(t: TestContext, taskCount = 2) {
   await p.call('start_agent', start);
   await p.call('start_agent', { ...start, task: 'T2', task_text: 'Private second brief' });
   function bind(taskId: string, service = p.service) {
-    const task = service.leadRecord(p.id).tasks.find((task) => task.id === taskId);
-    assert.ok(task?.workerAppSessionId && task.assignmentId);
-    const { workerAppSessionId: appSessionId, assignmentId } = task;
+    const task = service.leadRecord(p.id).tasks.find((task) => task.id === taskId)?.workers[0];
+    assert.ok(task?.appSessionId && task.assignmentId);
+    const { appSessionId: appSessionId, assignmentId } = task;
     const port: WorkerToolPort = {
       currentAttempt: () => ({ appSessionId, assignmentId, harness: 'codex' }),
     };
     const server = createProjectMcpServer(
-      { projectId: p.id, role: 'worker', taskId },
+      { projectId: p.id, role: 'worker', taskId, workerId: task.id },
       service,
       port,
     );
@@ -72,11 +72,11 @@ test('request_gate validates the step and waits for the user alone, once per wor
   assert.equal(item.taskId, 'T1');
   assert.equal(
     item.text,
-    'T1 wants to deploy: ship version 2\nCommand: vercel --prod\nWhy: Release day',
+    'T1/W1 wants to deploy: ship version 2\nCommand: vercel --prod\nWhy: Release day',
   );
   assert.deepEqual(item.options, ['Approve', 'Deny']);
   assert.equal(tasks[0].state, 'waiting on you');
-  assert.equal(tasks[0].resumeState, 'working');
+  assert.equal(tasks[0].workers[0].resumeState, 'working');
   assert.deepEqual(inbox, []);
   // The renderer sees the item, never the approver's identity or the step behind it.
   assert.deepEqual(Object.keys(service.read(id).waiting[0]).sort(), [
@@ -92,7 +92,7 @@ test('request_gate validates the step and waits for the user alone, once per wor
 test('restart drops live permission gates but keeps an explicit request for the same assignment', async (t) => {
   const { second, service, id, open } = await workers(t);
   const [task] = service.leadRecord(id).tasks;
-  await service.openPromptGate(id, task, 'request', 'unreadable', 'Tool');
+  await service.openPromptGate(id, task.id, task.workers[0], 'request', 'unreadable', 'Tool');
   await second('request_gate', step);
   assert.equal(service.leadRecord(id).waiting.length, 2);
   const restarted = (await open()).leadRecord(id);
@@ -127,7 +127,7 @@ test('only the final gate or question releases the task, in either order', async
     assert.equal(record().tasks[0].state, 'waiting on you');
     await (gateFirst ? answerQuestion() : answerGate());
     assert.equal(record().tasks[0].state, 'working');
-    assert.equal(record().tasks[0].resumeState, undefined);
+    assert.equal(record().tasks[0].workers[0].resumeState, undefined);
   }
 });
 
@@ -144,7 +144,7 @@ test('a failed delivery restores the gate and revokes only the new grant before 
         const { tasks, waiting } = (await open()).leadRecord(id);
         assert.deepEqual(waiting, []);
         assert.equal(tasks[0].state, 'working');
-        assert.equal(tasks[0].commandGrants?.[0].command, step.command);
+        assert.equal(tasks[0].workers[0].commandGrants?.[0].command, step.command);
         throw new Error('delivery failed');
       },
       () => '/work',
@@ -153,7 +153,7 @@ test('a failed delivery restores the gate and revokes only the new grant before 
   );
   const restored = (await open()).leadRecord(id);
   assert.equal(restored.waiting[0]?.id, waitingId);
-  assert.equal(restored.tasks[0].commandGrants, undefined);
+  assert.equal(restored.tasks[0].workers[0].commandGrants, undefined);
   await assert.rejects(
     service.answerGate(id, waitingId, 'Deny', async () => false),
     /cancelled/,
@@ -167,7 +167,7 @@ test('a failed delivery restores the gate and revokes only the new grant before 
     () => '/work',
   );
   await first('report', done);
-  assert.equal((await open()).leadRecord(id).tasks[0].commandGrants, undefined);
+  assert.equal((await open()).leadRecord(id).tasks[0].workers[0].commandGrants, undefined);
 });
 
 test('a failed answer never replaces a newer gate or revokes an unrelated approval', async (t) => {
@@ -188,7 +188,7 @@ test('a failed answer never replaces a newer gate or revokes an unrelated approv
   assert.equal(waiting.length, 1);
   assert.match(waiting[0].text, /git push/);
   assert.deepEqual(
-    tasks[0].commandGrants?.map(({ command }) => command),
+    tasks[0].workers[0].commandGrants?.map(({ command }) => command),
     [step.command],
   );
 });
@@ -207,11 +207,11 @@ test('failed delivery of a ninth approval restores all eight grants in order', a
     await first('request_gate', { ...step, command: `vercel deploy ${i}` });
     await answer(true);
   }
-  const grants = service.leadRecord(id).tasks[0].commandGrants;
+  const grants = service.leadRecord(id).tasks[0].workers[0].commandGrants;
   assert.equal(grants?.length, 8);
   await first('request_gate', step);
   await assert.rejects(answer(false), /cancelled/);
-  assert.deepEqual((await open()).leadRecord(id).tasks[0].commandGrants, grants);
+  assert.deepEqual((await open()).leadRecord(id).tasks[0].workers[0].commandGrants, grants);
 });
 
 test('only the eight newest unexpired grants survive a restart', async (t) => {
@@ -230,12 +230,12 @@ test('only the eight newest unexpired grants survive a restart', async (t) => {
   }
   const [task] = (await open()).leadRecord(id).tasks;
   assert.deepEqual(
-    task.commandGrants?.map(({ command }) => command),
+    task.workers[0].commandGrants?.map(({ command }) => command),
     commands.slice(1),
   );
   const now = Date.now();
   t.mock.method(Date, 'now', () => now + 30 * 60_000);
-  assert.equal((await open()).leadRecord(id).tasks[0].commandGrants, undefined);
+  assert.equal((await open()).leadRecord(id).tasks[0].workers[0].commandGrants, undefined);
 });
 
 test('a terminal report or release drops gates but preserves outstanding lead questions', async (t) => {
@@ -244,7 +244,7 @@ test('a terminal report or release drops gates but preserves outstanding lead qu
   await second('request_gate', step);
   const q = await service.askQuestion(id, 'Which?', ['A', 'B'], 'T1', () => undefined);
   await first('report', done);
-  await service.releaseWorker(id, 'T2', 'paused');
+  await service.releaseWorker(id, 'W2', 'paused');
   assert.deepEqual(
     service.leadRecord(id).waiting.map((item) => item.id),
     [q.waitingId],
@@ -253,7 +253,7 @@ test('a terminal report or release drops gates but preserves outstanding lead qu
   await service.answer(id, q.waitingId, 'A');
   assert.deepEqual(
     service.leadRecord(id).tasks.map((task) => task.state),
-    ['done', 'paused'],
+    ['working', 'paused'],
   );
 });
 
@@ -270,7 +270,7 @@ test('a quiet handoff preserves omitted fields and cannot change the heading, st
     changed: 'commands',
     gotchas: 'Watch CRLF',
   });
-  const result = await first('report', { status: 'done', left: 'Review', changed: '' });
+  const result = await first('report', { status: 'working', left: 'Review', changed: '' });
   const file = await read(handoff);
   assert.deepEqual(JSON.parse(result), {
     handoff_path: handoff,
@@ -280,12 +280,12 @@ test('a quiet handoff preserves omitted fields and cannot change the heading, st
   });
   assert.match(
     file.content,
-    /^# T1 handoff\nstatus: done\nupdated: .+, by the builder \(Codex\)\n/,
+    /^# T1 handoff\nstatus: working\nupdated: .+, by the builder \(Codex\)\n/,
   );
   const parsed = parseHandoff(file.content, 'T1');
   assert.ok(parsed.ok);
   assert.deepEqual(parsed.value, {
-    status: 'done',
+    status: 'working',
     updated: parsed.value.updated,
     check: 'Unit tests',
     summary: 'Started\nstatus: done',
@@ -297,7 +297,7 @@ test('a quiet handoff preserves omitted fields and cannot change the heading, st
   });
   const record = service.leadRecord(id);
   assert.equal(record.tasks[0].state, 'working');
-  assert.ok(record.tasks[0].handoffUpdatedAt);
+  assert.ok(record.tasks[0].workers[0].handoffUpdatedAt);
   assert.deepEqual(record.inbox, []);
   await call(
     'read_handoff',
@@ -379,15 +379,15 @@ test('only sent reports update state, with one wake each and no slot for done or
   const saved = (await open()).leadRecord(id);
   assert.deepEqual(
     saved.tasks.map((task) => task.state),
-    ['done', 'paused'],
+    ['working', 'paused'],
   );
   assert.deepEqual(
     saved.inbox.map(({ kind, text }) => [kind, text]),
     [
-      ['report', 'T1 blocked'],
-      ['report', 'T2 needs input\nneeds: What now?'],
-      ['report', done.message],
-      ['report', 'T2 stopped'],
+      ['report', 'T1 (W1, builder, Codex) reported blocked: T1 blocked'],
+      ['report', 'T2 (W2, builder, Codex) reported needs input: T2 needs input\nneeds: What now?'],
+      ['report', `T1 (W1, builder, Codex) reported done: ${done.message}`],
+      ['report', 'T2 (W2, builder, Codex) reported stopped: T2 stopped'],
     ],
   );
   const list = await call('list_agents', {});
@@ -404,8 +404,8 @@ test('a terminal report refreshes LEAD.md and signals the next queued worker', a
   const ready: string[] = [];
   service.onChange((projectId) => ready.push(...service.readyQueuedWorkers(projectId)));
   await first('report', done);
-  assert.deepEqual(ready, ['T4']);
-  assert.match((await read('LEAD.md')).content, /T1 Build T1, codex, done,/);
+  assert.deepEqual(ready, ['W4']);
+  assert.match((await read('LEAD.md')).content, /T1 Build T1, codex, working,/);
 });
 
 test('a provisional worker cannot use tools before its launch is confirmed', async (t) => {
@@ -422,15 +422,15 @@ test('a provisional worker cannot use tools before its launch is confirmed', asy
   };
   await call('start_agent', { ...start, task: 'T3' }, /Launch cancelled/);
   assert.deepEqual(service.leadRecord(id).inbox, []);
-  assert.equal(await service.readHandoff(id, 'T3'), undefined);
-  assert.deepEqual(service.leadRecord(id).tasks[2], { id: 'T3', state: 'planned' });
+  assert.equal(await service.readHandoff(id, 'T3', 'W3'), undefined);
+  assert.deepEqual(service.leadRecord(id).tasks[2], { id: 'T3', state: 'planned', workers: [] });
 });
 
-test('an end, a same-session restart, a moved plan or a removed task invalidates the old tools', async (t) => {
+test('an end, a same-session restart, or a removed task invalidates the old tools', async (t) => {
   const { id, service, read, first, call, bind, root } = await workers(t);
   await call('interrupt_agent', { task: 'T1', mode: 'end', reason: 'Reassign' });
   await first('report', done, /no longer the worker/);
-  await call('start_agent', start);
+  await call('start_agent', { ...start, worker: 'W1' });
   await first('report', done, /no longer the worker/);
   await first('ask', ask, /no longer the worker/);
   const next = bind('T1').call;
@@ -441,7 +441,7 @@ test('an end, a same-session restart, a moved plan or a removed task invalidates
     /Changing its harness needs the user's tap/,
   );
   await writeFile(join(root, id, 'PLAN.md'), moved);
-  await next('report', done, /no longer assigns/);
+  await next('read_team', { file: 'plan' });
   await writeFile(join(root, id, 'PLAN.md'), plan.content.replaceAll('T1', 'T3'));
   await next('report', done, /no longer assigns/);
   await assert.rejects(read(handoff), /does not exist/);
@@ -494,7 +494,7 @@ test('reopening finishes an interrupted rollback without making an old handoff l
   restore.mock.restore();
   const reopened = await open();
   assert.deepEqual(await reopened.readFile(id, handoff), before);
-  assert.equal(await reopened.handoffTime(id, 'T1'), 10000);
+  assert.equal(await reopened.handoffTime(id, 'T1', 'W1'), 10000);
   assert.deepEqual(reopened.leadRecord(id).inbox, []);
   assert.equal(reopened.read(id).tasks[0].state, 'working');
 });
@@ -521,7 +521,7 @@ test('a failed rollback timestamp leaves the failed handoff in place for recover
   }
   const reopened = await open();
   assert.deepEqual(await reopened.readFile(id, handoff), before);
-  assert.equal(await reopened.handoffTime(id, 'T1'), 10000);
+  assert.equal(await reopened.handoffTime(id, 'T1', 'W1'), 10000);
 });
 
 test('the first report retry uses the restored handoff as its base', async (t) => {
@@ -553,7 +553,7 @@ test('a second report cannot replace an unresolved handoff rollback', async (t) 
   save.mock.restore();
   const report = { status: 'done', message: 'T2 done' };
   await second('report', report, /Rollback interrupted/);
-  await assert.rejects(service.readHandoff(id, 'T2'), /Rollback interrupted/);
+  await assert.rejects(service.readHandoff(id, 'T2', 'W2'), /Rollback interrupted/);
   await assert.rejects(read('tasks/T2/HANDOFF.md'), /does not exist/);
   assert.deepEqual(service.leadRecord(id).inbox, []);
   restore.mock.restore();
@@ -562,7 +562,7 @@ test('a second report cannot replace an unresolved handoff rollback', async (t) 
   const { inbox } = service.leadRecord(id);
   assert.deepEqual(
     inbox.map((wake) => wake.text),
-    ['T2 done'],
+    ['T2 (W2, builder, Codex) reported done: T2 done'],
   );
 });
 
@@ -571,10 +571,10 @@ test('a full inbox refuses reports and questions without committing either edit'
   for (let i = 0; i < 100; i++) await service.queueWake(id, { kind: 'report', text: 'Update' });
   await first('report', done, /100 wakes waiting/);
   await first('ask', ask, /100 wakes waiting/);
-  assert.equal(await service.readHandoff(id, 'T1'), undefined);
+  assert.equal(await service.readHandoff(id, 'T1', 'W1'), undefined);
   const { tasks } = service.leadRecord(id);
   assert.equal(tasks[0].state, 'working');
-  assert.equal(tasks[0].pendingQuestion, undefined);
+  assert.equal(tasks[0].workers[0].pendingQuestion, undefined);
   await first('report', { status: 'working' });
   await service.queueWake(id, { kind: 'message', text: 'From the user' });
   assert.equal(service.leadRecord(id).inbox.length, 101);
@@ -585,23 +585,23 @@ test('a terminal report withdraws the worker question from the lead inbox', asyn
   await first('ask', ask);
   await second('ask', ask);
   const [firstTask, secondTask] = service.leadRecord(id).tasks;
-  assert.ok(firstTask.pendingQuestion && secondTask.pendingQuestion);
+  assert.ok(firstTask.workers[0].pendingQuestion && secondTask.workers[0].pendingQuestion);
   const queued = await service.claimLeadWake(id);
   assert.equal(queued.length, 2);
   await first('report', done);
   const { inbox, tasks } = service.leadRecord(id);
-  assert.equal(tasks[0].pendingQuestion, undefined);
-  assert.deepEqual(tasks[1].pendingQuestion, secondTask.pendingQuestion);
+  assert.equal(tasks[0].workers[0].pendingQuestion, undefined);
+  assert.deepEqual(tasks[1].workers[0].pendingQuestion, secondTask.workers[0].pendingQuestion);
   assert.deepEqual(
     inbox.map(({ text }) => text),
-    [queued[1].text, done.message],
+    [queued[1].text, `T1 (W1, builder, Codex) reported done: ${done.message}`],
   );
 });
 
 test('Stop cancels only worker questions whose wakes were still held', async (t) => {
   const { first, second, service, id, open, bind } = await workers(t);
   await first('ask', ask);
-  const delivered = service.leadRecord(id).tasks[0].pendingQuestion;
+  const delivered = service.leadRecord(id).tasks[0].workers[0].pendingQuestion;
   assert.ok(delivered);
   for (let i = 0; i < WAKE_CAP; i++) {
     if (i > 0) await service.queueWake(id, { kind: 'report', text: 'Update' });
@@ -617,15 +617,15 @@ test('Stop cancels only worker questions whose wakes were still held', async (t)
   const resumed = await open();
   const record = resumed.leadRecord(id);
   assert.deepEqual(record.inbox, []);
-  assert.deepEqual(record.tasks[0].pendingQuestion, delivered);
-  assert.equal(record.tasks[1].pendingQuestion, undefined);
+  assert.deepEqual(record.tasks[0].workers[0].pendingQuestion, delivered);
+  assert.equal(record.tasks[1].workers[0].pendingQuestion, undefined);
   await bind('T2', resumed).call('ask', ask);
 });
 
 test('Stop keeps a claimed worker question answerable before wake settlement', async (t) => {
   const { first, call, service, id, messages } = await workers(t);
   await first('ask', ask);
-  const request = service.leadRecord(id).tasks[0].pendingQuestion;
+  const request = service.leadRecord(id).tasks[0].workers[0].pendingQuestion;
   assert.ok(request);
   const claimed = await service.claimLeadWake(id);
   assert.deepEqual(
@@ -643,7 +643,7 @@ test('Stop keeps a claimed worker question answerable before wake settlement', a
   assert.equal(declined.length, 1);
   await service.settleLeadWake(id, [declined[0].id], false);
   await service.stopGoal(id);
-  assert.equal(service.leadRecord(id).tasks[0].pendingQuestion, undefined);
+  assert.equal(service.leadRecord(id).tasks[0].workers[0].pendingQuestion, undefined);
 });
 
 test('archiving drops queued questions so workers can ask again after unarchiving', async (t) => {
@@ -661,26 +661,28 @@ test('archiving drops queued questions so workers can ask again after unarchivin
 test('retrying an answer after a record save failure does not send it twice', async (t) => {
   const { first, call, service, id, open, messages } = await workers(t);
   await first('ask', ask);
-  const request = service.leadRecord(id).tasks[0].pendingQuestion;
+  const request = service.leadRecord(id).tasks[0].workers[0].pendingQuestion;
   assert.ok(request);
   const answer = { task: 'T1', request_id: request.requestId, option: 'MySQL' };
   const save = t.mock.method(ProjectStore.prototype, 'save', async () => {
     throw new Error('Disk full');
   });
   await call('answer_agent', answer, /Disk full/);
-  assert.deepEqual(service.leadRecord(id).tasks[0].pendingQuestion, request);
+  assert.deepEqual(service.leadRecord(id).tasks[0].workers[0].pendingQuestion, request);
   assert.deepEqual(messages, ['From the lead:\n\nMySQL']);
   save.mock.restore();
   await call('answer_agent', answer);
   assert.deepEqual(messages, ['From the lead:\n\nMySQL']);
-  assert.equal((await open()).leadRecord(id).tasks[0].pendingQuestion, undefined);
+  assert.equal((await open()).leadRecord(id).tasks[0].workers[0].pendingQuestion, undefined);
 });
 
 test('answering through list_agents removes only the matching unclaimed wake', async (t) => {
   const { first, second, call, service, id } = await workers(t);
   await first('ask', ask);
   await second('ask', ask);
-  const [early, claimed] = service.leadRecord(id).tasks.map((task) => task.pendingQuestion);
+  const [early, claimed] = service
+    .leadRecord(id)
+    .tasks.map((task) => task.workers[0].pendingQuestion);
   assert.ok(early && claimed);
   assert.match(await call('list_agents', {}), new RegExp(early.requestId));
   await call('answer_agent', { task: 'T1', request_id: early.requestId, option: 'MySQL' });
@@ -700,7 +702,7 @@ test('a worker question survives restart, stays off the user strip and takes one
   const result = await first('ask', ask);
   const service = await open();
   const { inbox, waiting, tasks } = service.leadRecord(id);
-  const request = tasks[0].pendingQuestion;
+  const request = tasks[0].workers[0].pendingQuestion;
   assert.ok(request && result.includes(request.requestId));
   assert.deepEqual(waiting, []);
   assert.equal(inbox.length, 1);
@@ -728,13 +730,13 @@ test('a worker question survives restart, stays off the user strip and takes one
   assert.match(await lead('answer_agent', answer), /"kind":"question","answered_by":"lead"/);
   await lead('answer_agent', answer, /has no request/);
   assert.deepEqual(messages, ['From the lead:\n\nMySQL']);
-  assert.equal((await open()).leadRecord(id).tasks[0].pendingQuestion, undefined);
+  assert.equal((await open()).leadRecord(id).tasks[0].workers[0].pendingQuestion, undefined);
   await resumed('ask', { ...ask, kind: 'blocker', options: [] });
 });
 
 test('read_handoff reports newer commits and dirty work, clips content, and treats missing as stale', async (t) => {
   const { first, call, workers: active, service, id, read } = await workers(t);
-  const worker = active.get('T1');
+  const worker = active.get('W1');
   assert.ok(worker);
   assert.match(await call('list_agents', {}), /"handoff_stale":true/);
   await first('report', { status: 'working', summary: 'Current' });
@@ -742,7 +744,7 @@ test('read_handoff reports newer commits and dirty work, clips content, and trea
   const inspect = () => call('read_handoff', { task: 'T1' });
   const current = await inspect();
   assert.match(current, /"stale":false,"stale_reason":null/);
-  const updated = await service.handoffTime(id, 'T1');
+  const updated = await service.handoffTime(id, 'T1', 'W1');
   assert.ok(updated);
   assert.ok(current.includes(new Date(updated).toISOString()));
   worker.lastCommitAt = updated + 1;
@@ -759,13 +761,13 @@ test('read_handoff reports newer commits and dirty work, clips content, and trea
   const result: { content: string } = JSON.parse(await inspect());
   assert.equal(result.content.length, 16000);
   assert.match(result.content, /\n\[Content cut to fit the limit\.\]$/);
-  active.delete('T1');
+  active.delete('W1');
   const unchecked: { stale: boolean; stale_reason: string } = JSON.parse(await inspect());
   assert.equal(unchecked.stale, true);
   assert.equal(unchecked.stale_reason, 'Worktree could not be checked against HANDOFF.md.');
   const agents = await call('list_agents', {});
-  const list: { workers: { handoff_stale: boolean }[] } = JSON.parse(agents);
-  assert.equal(list.workers[0].handoff_stale, true);
+  const list: { tasks: { workers: { handoff_stale: boolean }[] }[] } = JSON.parse(agents);
+  assert.equal(list.tasks[0].workers[0].handoff_stale, true);
 });
 
 test('notes stay under notes/, suffix collisions, count per task and return the newest twenty within both limits', async (t) => {

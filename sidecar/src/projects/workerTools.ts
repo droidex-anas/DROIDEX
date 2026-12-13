@@ -9,7 +9,7 @@ import {
   parseReport,
   renderHandoff,
 } from './formats.js';
-import { fileVersion } from './projectFolder.js';
+import { fileVersion, workerFolder } from './projectFolder.js';
 import type { WORKER_TOOL_NAMES } from './projectMcpPolicy.js';
 import { projectHarnessNames as names, type ProjectService } from './ProjectService.js';
 import { bounded, gateInput, text } from './projectInputs.js';
@@ -20,6 +20,7 @@ export interface WorkerToolPort {
   currentAttempt():
     | { appSessionId: string; assignmentId: string; harness: ProviderKind }
     | undefined;
+  finished?(attempt: { appSessionId: string; assignmentId: string }): void;
 }
 
 const reportInput = z.object({
@@ -62,38 +63,40 @@ function checkReport(
 export function workerTools(
   projectId: string,
   taskId: string,
+  workerId: string,
   projects: ProjectService,
   port: WorkerToolPort,
 ) {
   function current() {
     const record = projects.leadRecord(projectId);
-    const task = record.tasks.find((entry) => entry.id === taskId);
+    const worker = record.tasks
+      .find((t) => t.id === taskId)
+      ?.workers.find((w) => w.id === workerId);
     const attempt = port.currentAttempt();
     if (
-      !task ||
+      !worker ||
       !attempt ||
-      (task.resumeState ?? task.state) !== 'working' ||
-      task.assignmentId !== attempt.assignmentId ||
-      task.workerAppSessionId !== attempt.appSessionId
+      (worker.resumeState ?? worker.state) !== 'working' ||
+      worker.assignmentId !== attempt.assignmentId ||
+      worker.appSessionId !== attempt.appSessionId ||
+      worker.harness !== attempt.harness
     )
       throw new Error(`You are no longer the worker on ${taskId}. Nothing was changed.`);
-    projects.assertWorkerSettled(task);
-    return { task, harness: attempt.harness };
+    projects.assertWorkerSettled(worker);
+    return worker;
   }
 
-  async function edit({ task, harness }: ReturnType<typeof current>, checkGate?: () => void) {
+  async function edit(worker: ReturnType<typeof current>, checkGate?: () => void) {
     function checkCurrent() {
       checkGate?.();
-      if (current().task !== task)
-        throw new Error(`${taskId} changed. Read the plan and try again.`);
+      if (current() !== worker) throw new Error(`${taskId} changed. Read the plan and try again.`);
     }
     const plan = await projects.readPlan(projectId);
     checkCurrent();
     const parsed = plan && parsePlan(plan.content);
-    const spec = parsed?.ok && parsed.value.tasks.find((entry) => entry.id === taskId);
-    if (!plan || !spec || spec.harness !== harness)
+    if (!plan || !parsed?.ok || !parsed.value.tasks.some((t) => t.id === taskId))
       throw new Error(`PLAN.md no longer assigns ${taskId} to you. Nothing was changed.`);
-    return { task, planVersion: plan.version, checkCurrent, spec };
+    return { worker, taskId, planVersion: plan.version, checkCurrent };
   }
 
   const define = projectTool<(typeof WORKER_TOOL_NAMES)[number], ReturnType<typeof current>>(
@@ -102,17 +105,17 @@ export function workerTools(
   return [
     define(
       'report',
-      'Update HANDOFF.md. Include a message only to report to the lead.',
+      'Update HANDOFF.md. Include a message to report to the lead. Done and stopped always report and finish your run.',
       reportInput,
       async (input, worker) => {
         checkReport(taskId, input);
         const context = await edit(worker);
-        const previous = await projects.readHandoff(projectId, taskId);
+        const previous = await projects.readHandoff(projectId, taskId, workerId);
         context.checkCurrent();
         const parsed = previous && parseHandoff(previous.content, taskId);
         if (parsed && !parsed.ok) throw new Error(parsed.problems.join('\n'));
         const { message, tried_and_dropped: dropped, ...fields } = input;
-        const { owner, harness } = context.spec;
+        const { label: owner, harness } = worker;
         const content = renderHandoff(taskId, {
           ...parsed?.value,
           ...fields,
@@ -121,8 +124,10 @@ export function workerTools(
         });
         const update = { ...context, previous, content, status: input.status };
         const { sent, terminal } = await projects.report(projectId, update, message);
+        if (terminal && worker.appSessionId && worker.assignmentId)
+          port.finished?.({ appSessionId: worker.appSessionId, assignmentId: worker.assignmentId });
         return {
-          handoff_path: `tasks/${taskId}/HANDOFF.md`,
+          handoff_path: `${workerFolder(taskId, workerId)}/HANDOFF.md`,
           handoff_version: fileVersion(content),
           sent,
           next: !sent
@@ -143,14 +148,14 @@ export function workerTools(
       }),
       async ({ kind, question, options }, worker) => {
         const context = await edit(worker);
-        const pending = worker.task.pendingQuestion;
+        const pending = worker.pendingQuestion;
         if (pending)
           throw new Error(
             `You already have a question waiting on the lead (asked ${minutesAgo(pending.createdAt)}).`,
           );
         const requestId = randomUUID();
         const message = [
-          `${taskId} ${kind} (request ${requestId}): ${question}`,
+          `${taskId} (${workerId}, ${worker.label}, ${names[worker.harness]}) ${kind} (request ${requestId}): ${question}`,
           ...options.map((option) => `- ${option}`),
         ].join('\n');
         await projects.askLead(
@@ -170,7 +175,7 @@ export function workerTools(
       'Ask the user to approve a gated step. Give the exact command if applicable, then stop.',
       gateInput,
       async (input, worker) => {
-        const context = await edit(worker, projects.gateRequestGuard(worker.task));
+        const context = await edit(worker, projects.gateRequestGuard(worker));
         return {
           waiting_id: await projects.requestGate(projectId, context, input),
           next: "Stop here; the user's decision arrives as your next message.",
@@ -179,11 +184,11 @@ export function workerTools(
     ),
     define(
       'read_team',
-      'Read TEAM.md, PLAN.md, your brief or the newest twenty notes.',
-      z.object({ file: z.enum(['team', 'plan', 'brief', 'notes', 'all']) }),
+      'Read TEAM.md, PLAN.md, your brief, your prior handoff or the newest twenty notes.',
+      z.object({ file: z.enum(['team', 'plan', 'brief', 'handoff', 'notes', 'all']) }),
       async ({ file }, worker) => {
         const context = await edit(worker);
-        const files = await projects.readTeam(projectId, taskId, file);
+        const files = await projects.readTeam(projectId, taskId, file, workerId);
         context.checkCurrent();
         return teamResult(files);
       },
