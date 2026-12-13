@@ -610,6 +610,19 @@ test('Codex approvals retain file diffs and questions retain answer arrays', asy
   assert.equal(approvals[0].request.detail, '/workspace/a.ts');
   assert.equal(approvals[0].request.title, 'Update the file');
   assert.equal(approvals[0].request.diff, '-old\n+updated');
+  mapper.map('item/started', {
+    item: {
+      type: 'fileChange',
+      id: 'delete',
+      changes: [{ path: '/outside', kind: { type: 'delete' }, diff: 'old' }],
+      status: 'inProgress',
+    },
+  });
+  await approve({ itemId: 'delete' });
+  assert.deepEqual(approvals[1].request.raw, {
+    itemId: 'delete',
+    changes: [{ path: '/outside', kind: { type: 'delete' } }],
+  });
   // A file Codex adds arrives as bare content; the card is given diff lines.
   mapper.map('item/started', {
     item: {

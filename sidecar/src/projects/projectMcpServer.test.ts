@@ -42,6 +42,7 @@ test('the Project server exposes and auto-approves only the tools of its role', 
     'ask',
     'read_team',
     'report',
+    'request_gate',
     'write_note',
   ]);
   for (const { name, inputSchema } of tools) {

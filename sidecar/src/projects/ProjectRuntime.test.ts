@@ -350,7 +350,7 @@ test(
     assert.equal(h.runtime.createCalls.at(-1)?.systemPrompt, PROJECT_WORKER_GUIDE);
     await worker.waitForPrompts(1);
     assert.equal(worker.prompts[0], brief);
-    assert.equal(h.manager.sessionSummary(workerId)?.projectTools, 'worker-1');
+    assert.equal(h.manager.sessionSummary(workerId)?.projectTools, 'worker-2');
     const workerServer = served.get('worker')?.server;
     assert.ok(workerServer);
     const callWorker = toolCaller(workerServer);
@@ -684,7 +684,7 @@ test('native worker interactions wake the lead once and retire unanswered delive
   h.runtime.loadQueue.set(worker.sessionId, [worker]);
   await h.handle({ type: 'session.resume', appSessionId: 'worker' });
   assert.ok(h.manager.isSessionLive('worker'));
-  assert.equal(h.manager.sessionSummary('worker')?.projectTools, 'worker-1');
+  assert.equal(h.manager.sessionSummary('worker')?.projectTools, 'worker-2');
   const interactions = h.manager['interactions'].interactionsFor({ id: 'worker' });
   const multi = interactions.requestQuestion([question, { ...question, index: 1 }]);
   await flush();
@@ -780,7 +780,6 @@ test('native worker interactions wake the lead once and retire unanswered delive
     request: { ...permission, requestId: 'lead-approval' },
     confirmationType: 'exec',
   });
-  // Step 4 intentionally blocks the public tool until the request can be classified.
   await runtime['answerWorker'](
     'lead',
     'worker',
@@ -795,7 +794,10 @@ test('native worker interactions wake the lead once and retire unanswered delive
   // A provider that closes without individual cancellation events still
   // invalidates every request tied to that worker chat.
   for (const requestId of ['closing-approval-1', 'closing-approval-2'])
-    runtime.observe({ type: 'approval.requested', request: { ...permission, requestId } });
+    void interactions.requestApproval({
+      request: { ...permission, requestId },
+      confirmationType: 'exec',
+    });
   await flush();
   assert.equal(inbox().length, 2);
   await h.handle({ type: 'session.close', appSessionId: 'worker' });

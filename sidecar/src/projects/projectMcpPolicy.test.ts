@@ -3,9 +3,20 @@ import test from 'node:test';
 
 import {
   PROJECT_MCP_SERVER_NAME,
+  WORKER_TOOL_NAMES,
   projectToolRefusal,
   shouldAutoApproveProjectTool,
 } from './projectMcpPolicy.js';
+
+test('only the worker can request a user gate', () => {
+  assert.ok(WORKER_TOOL_NAMES.includes('request_gate'));
+  assert.ok(shouldAutoApproveProjectTool(PROJECT_MCP_SERVER_NAME, 'request_gate', 'worker'));
+  assert.ok(!shouldAutoApproveProjectTool(PROJECT_MCP_SERVER_NAME, 'request_gate', 'lead'));
+  assert.equal(
+    projectToolRefusal({ role: 'lead', projectId: 'project' }, 'request_gate'),
+    'request_gate is a worker tool; this session is the lead.',
+  );
+});
 
 for (const tool of ['route', 'check_limits']) {
   test(`${tool} belongs only to the Project lead`, () => {

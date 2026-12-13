@@ -98,6 +98,7 @@ type Host = Pick<
 /** Correlates session creation and runs the launcher's bind before the first provider turn. */
 export class ProjectSessions implements ProjectPort {
   private readonly launching = new Map<string, Launch>();
+  onWorkerStop?: (appSessionId: string) => Promise<void>;
 
   constructor(private readonly host: Host) {}
 

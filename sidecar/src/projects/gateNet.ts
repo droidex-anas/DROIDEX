@@ -1,0 +1,621 @@
+import { homedir } from 'node:os';
+import { basename, isAbsolute, relative, resolve, sep } from 'node:path';
+
+export type GateKind =
+  | 'merge-to-main'
+  | 'deploy'
+  | 'delete'
+  | 'spend'
+  | 'send-outside'
+  | 'change-goal';
+type PromptGate = Exclude<GateKind, 'change-goal'>;
+export type GateClassification =
+  | { kind: GateKind | 'unreadable'; reason: string }
+  | { kind: 'none'; reason: null };
+
+export interface GatePrompt {
+  command?: string;
+  filePaths?: readonly string[];
+  toolKind?: 'shell' | 'delete' | 'edit' | 'read' | 'mcp' | 'other';
+  mcpServer?: string;
+  mcpTool?: string;
+  toolName?: string;
+}
+
+export interface GateContext {
+  worktree: string;
+  cwd?: string;
+  defaultBranch?: string;
+  currentBranch?: string;
+  branchForDir?: (dir: string) => string | undefined;
+  homeDir?: string;
+}
+
+const reasons = {
+  'merge-to-main': 'May merge or push to a default branch.',
+  deploy: 'May deploy, publish or start a release.',
+  delete: 'May delete data outside the task worktree.',
+  spend: 'May incur a charge or provision resources.',
+  'send-outside': 'May send data outside the local environment.',
+};
+
+export function classifyGatePrompt(request: GatePrompt, context: GateContext): GateClassification {
+  const command = request.command?.trim();
+  const paths = request.filePaths?.filter((path) => path.trim()) ?? [];
+  const name = [request.mcpTool, request.toolName].find((value) => value?.trim())?.trim();
+  if (!command && !paths.length && !name) {
+    return { kind: 'unreadable', reason: 'No readable command, file path or tool name.' };
+  }
+  if (request.toolKind === 'delete' && paths.some((path) => outside(path, context))) {
+    return { kind: 'delete', reason: reasons.delete };
+  }
+  const kind = mcpGate(request, name) ?? shellGate(command, context);
+  return kind ? { kind, reason: reasons[kind] } : { kind: 'none', reason: null };
+}
+
+function mcpGate(request: GatePrompt, name?: string): PromptGate | undefined {
+  if (!name) return;
+  if (
+    !request.mcpTool &&
+    !request.mcpServer &&
+    request.toolKind !== 'mcp' &&
+    !name.startsWith('mcp__')
+  ) {
+    return;
+  }
+  const tokens =
+    name
+      .replace(/^(?:mcp__)?.+?__/, '')
+      .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+      .toLowerCase()
+      .match(/[a-z0-9]+/g) ?? [];
+  const read = /^(get|read|list|fetch|search|view|show|find|check|describe|count)$/;
+  if (tokens[0] && read.test(tokens[0])) return;
+  const spend = ['purchase', 'pay', 'checkout', 'order', 'subscribe'];
+  const send = ['send', 'post', 'reply', 'publish', 'message', 'email', 'tweet'];
+  if (tokens.some((token) => spend.includes(token))) return 'spend';
+  if (
+    tokens.some((token) => send.includes(token)) ||
+    ['create_issue', 'issue_comment', 'pr_comment'].includes(tokens.join('_'))
+  ) {
+    return 'send-outside';
+  }
+}
+
+function shellGate(command: string | undefined, context: GateContext): PromptGate | undefined {
+  if (command)
+    return shellSequenceGate(shellCommands(command), context, context.cwd ?? context.worktree);
+}
+
+function shellSequenceGate(
+  commands: ShellCommand[],
+  context: GateContext,
+  cwd: string,
+): PromptGate | undefined {
+  let pipedFromPrevious = false;
+  for (const { words, nested, fork } of commands) {
+    const sharesCwd = !pipedFromPrevious && !fork;
+    pipedFromPrevious = fork === 'pipe';
+    for (const sequence of nested) {
+      const kind = shellSequenceGate(sequence, context, cwd);
+      if (kind) return kind;
+    }
+    const command = unwrap(words, context, cwd);
+    if (!command) continue;
+    const { tool, args, cwd: commandCwd } = command;
+    if (tool === 'cd') {
+      if (!sharesCwd) continue;
+      const target = operands(args).at(0);
+      cwd =
+        target === undefined
+          ? (context.homeDir ?? homedir())
+          : resolvePath(target, context, commandCwd);
+      continue;
+    }
+    let kind: PromptGate | undefined;
+    if (['sh', 'bash', 'zsh'].includes(tool)) {
+      const index = args.findIndex((arg) => /^-[a-z]*c[a-z]*$/i.test(arg));
+      if (index < 0) continue;
+      const script = args[index + 1] === '--' ? args[index + 2] : args[index + 1];
+      if (script) kind = shellSequenceGate(shellCommands(script), context, commandCwd);
+    } else {
+      kind = classifyCommand(tool, args, context, commandCwd);
+    }
+    if (kind) return kind;
+  }
+}
+
+function resolvePath(path: string, context: GateContext, cwd: string): string {
+  return resolve(
+    cwd,
+    path.replace(/^~(?=\/|$)/, () => context.homeDir ?? homedir()),
+  );
+}
+
+function outside(
+  path: string,
+  context: GateContext,
+  cwd = context.cwd ?? context.worktree,
+): boolean {
+  const fromRoot = relative(context.worktree, resolvePath(path, context, cwd));
+  return fromRoot === '..' || fromRoot.startsWith(`..${sep}`) || isAbsolute(fromRoot);
+}
+
+interface ShellCommand {
+  words: string[];
+  nested: ShellCommand[][];
+  fork?: 'pipe' | 'background';
+}
+
+// A substitution or parenthesized group has its own quotes and working directory.
+function shellCommands(source: string): ShellCommand[] {
+  let i = 0;
+  function sequence(end?: ')' | '`'): ShellCommand[] {
+    const commands: ShellCommand[] = [];
+    let words: string[] = [];
+    let nested: ShellCommand[][] = [];
+    let word: string | undefined;
+    let quote = '';
+    const append = (text: string) => {
+      word = (word ?? '') + text;
+    };
+    const finishWord = () => {
+      if (word !== undefined) words.push(word);
+      word = undefined;
+    };
+    const finishCommand = (fork?: ShellCommand['fork']) => {
+      finishWord();
+      if (words.length || nested.length) commands.push({ words, nested, fork });
+      words = [];
+      nested = [];
+    };
+    while (i < source.length) {
+      const c = source[i++];
+      const substitution = c === '`' || (c === '$' && source[i] === '(');
+      if (c === quote) {
+        quote = '';
+      } else if (quote === "'") {
+        append(c);
+      } else if (c === '\\' && i < source.length) {
+        const next = source[i++];
+        if (next !== '\n') append(quote && !'\\$"`'.includes(next) ? '\\' + next : next);
+      } else if (quote && !substitution) {
+        append(c);
+      } else if (c === end && !quote) {
+        break;
+      } else if (substitution) {
+        // Preserve the argument slot without evaluating the substitution.
+        append('$()');
+        if (c === '$') i++;
+        nested.push(sequence(c === '$' ? ')' : '`'));
+      } else if (c === '(') {
+        nested.push(sequence(')'));
+      } else if (c === '"' || c === "'") {
+        append('');
+        quote = c;
+      } else if (c === '#' && word === undefined) {
+        while (i < source.length && source[i] !== '\n') i++;
+      } else if (';&|\n)'.includes(c)) {
+        const pair = c + source[i];
+        if (['&&', '||', '|&'].includes(pair)) i++;
+        if (c === '|' && pair !== '||') finishCommand('pipe');
+        else if (c === '&' && pair !== '&&') finishCommand('background');
+        else finishCommand();
+      } else if (/\s/.test(c)) {
+        finishWord();
+      } else {
+        append(c);
+      }
+    }
+    finishCommand();
+    return commands;
+  }
+  return sequence();
+}
+
+const wrapperOptions = new Set([
+  '-u',
+  '--user',
+  '--unset',
+  '-g',
+  '--group',
+  '-C',
+  '--chdir',
+  '-p',
+  '--package',
+  '--from',
+]);
+
+function unwrap(words: string[], context: GateContext, cwd: string) {
+  let i = 0;
+  let packageRunner = false;
+  while (i < words.length) {
+    const word = words[i++];
+    if (['if', 'then', 'elif', 'else', 'do', '{', '!'].includes(word)) continue;
+    if (/^[a-z_]\w*=/i.test(word)) continue;
+    const executable = basename(word);
+    const tool: string = packageRunner ? executable.replace(/(?<=.)@[^@]+$/, '') : executable;
+    const packageSubcommand =
+      (tool === 'pnpm' && words[i] === 'dlx') || (tool === 'npm' && words[i] === 'exec');
+    packageRunner = packageSubcommand || ['npx', 'bunx', 'uvx'].includes(tool);
+    if (packageSubcommand) i++;
+    if (!packageRunner && !['sudo', 'env', 'command', 'exec'].includes(tool)) {
+      return { tool, args: words.slice(i), cwd };
+    }
+    while (words[i]?.startsWith('-')) {
+      const flag = words[i++];
+      if (flag === '--') break;
+      if (tool === 'command' && /^-[a-z]*[vV]/.test(flag)) return;
+      if (tool === 'env' && (flag === '-C' || flag === '--chdir')) {
+        if (words[i]) cwd = resolvePath(words[i++], context, cwd);
+      } else if (tool === 'env' && flag.startsWith('--chdir=')) {
+        cwd = resolvePath(flag.slice('--chdir='.length), context, cwd);
+      } else if (wrapperOptions.has(flag) || (tool === 'exec' && flag === '-a')) {
+        i++;
+      }
+    }
+  }
+}
+
+type CliArgument = { operand: string } | { flag: string; value?: string };
+
+function* cliArguments(
+  args: string[],
+  valueFlags: readonly string[],
+  groupedShort = false,
+): Generator<CliArgument> {
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
+    if (arg === '--') {
+      for (const operand of args.slice(i + 1)) yield { operand };
+      return;
+    }
+    if (!arg.startsWith('-') || arg === '-') {
+      yield { operand: arg };
+    } else if (arg.startsWith('--')) {
+      const equals = arg.indexOf('=');
+      if (equals >= 0) yield { flag: arg.slice(0, equals), value: arg.slice(equals + 1) };
+      else yield { flag: arg, value: valueFlags.includes(arg) ? args[++i] : undefined };
+    } else {
+      for (let j = 1; j < arg.length; j++) {
+        const flag = '-' + arg[j];
+        if (valueFlags.includes(flag)) {
+          const value = j + 1 < arg.length ? arg.slice(j + 1).replace(/^=/, '') : args[++i];
+          yield { flag, value };
+          break;
+        }
+        yield { flag: groupedShort ? flag : arg };
+        if (!groupedShort) break;
+      }
+    }
+  }
+}
+
+function operands(args: string[], valueFlags: readonly string[] = [], groupedShort = false) {
+  return [...cliArguments(args, valueFlags, groupedShort)].flatMap((arg) =>
+    'operand' in arg ? [arg.operand] : [],
+  );
+}
+
+function git(args: string[], context: GateContext, cwd: string): PromptGate | undefined {
+  let i = 0;
+  while (args[i]?.startsWith('-')) {
+    const flag = args[i++];
+    if (flag === '-C' && i < args.length) cwd = resolvePath(args[i++], context, cwd);
+    else if (flag.startsWith('-C') && flag.length > 2)
+      cwd = resolvePath(flag.slice(2), context, cwd);
+    else if (flag === '-c' || flag === '--git-dir' || flag === '--work-tree') i++;
+  }
+  const action = args[i++];
+  const flags = args.slice(i);
+  if (action === 'clean') {
+    const paths = operands(flags, ['-e', '--exclude']);
+    if ((paths.length ? paths : ['.']).some((path) => outside(path, context, cwd))) return 'delete';
+  }
+  if (action === 'push') return pushGate(flags, context, cwd);
+}
+
+function branchAt(context: GateContext, cwd: string) {
+  const branch = context.branchForDir?.(cwd);
+  if (branch || resolve(cwd) !== resolve(context.worktree)) return branch;
+  return context.currentBranch;
+}
+
+function pushGate(args: string[], context: GateContext, cwd: string): PromptGate | undefined {
+  const flags = new Set<string>();
+  const refs: string[] = [];
+  for (const arg of cliArguments(args, ['-o', '--push-option', '--receive-pack', '--exec'])) {
+    if ('operand' in arg) refs.push(arg.operand);
+    else flags.add(arg.flag);
+  }
+  const remote = refs.shift();
+  if (
+    flags.has('--all') ||
+    flags.has('--branches') ||
+    flags.has('--mirror') ||
+    refs.includes(':')
+  ) {
+    return 'merge-to-main';
+  }
+  if (flags.has('--delete') || flags.has('-d') || refs.some((ref) => /^\+?:\S/.test(ref))) {
+    return 'delete';
+  }
+  if (remote === 'heroku') return 'deploy';
+  const defaults = ['main', 'master', context.defaultBranch?.replace(/^refs\/heads\//, '')];
+  for (const ref of refs.length ? refs : ['HEAD']) {
+    const target = ref.slice(ref.lastIndexOf(':') + 1).replace(/^\+?(?:refs\/heads\/)?/, '');
+    const branch =
+      target === 'HEAD' ? branchAt(context, cwd)?.replace(/^refs\/heads\//, '') : target;
+    if (branch && defaults.includes(branch)) return 'merge-to-main';
+  }
+}
+
+const methodOptions = ['-X', '--method', '--request'];
+
+function githubGate(args: string[]): PromptGate | undefined {
+  const [action, sub] = operands(args, ['-R', '--repo']);
+  if (action === 'api') return githubApi(args.slice(args.indexOf(action) + 1));
+  const operation = `${action} ${sub}`;
+  if (operation === 'pr merge') return 'merge-to-main';
+  if (['release create', 'workflow run'].includes(operation)) return 'deploy';
+  if (['repo delete', 'release delete'].includes(operation)) return 'delete';
+  if (['issue create', 'issue comment', 'pr comment', 'pr review'].includes(operation)) {
+    return 'send-outside';
+  }
+}
+
+function githubApi(args: string[]): PromptGate | undefined {
+  const fields = ['-f', '-F', '--field', '--raw-field', '--input'];
+  let endpoint: string | undefined;
+  let explicitMethod: string | undefined;
+  let hasFields = false;
+  for (const arg of cliArguments(args, [
+    ...methodOptions,
+    ...fields,
+    '-H',
+    '--header',
+    '--hostname',
+    '-q',
+    '--jq',
+    '-t',
+    '--template',
+    '--cache',
+  ])) {
+    if ('operand' in arg) endpoint ??= arg.operand;
+    else if (methodOptions.includes(arg.flag)) explicitMethod = arg.value?.toUpperCase();
+    else if (fields.includes(arg.flag)) hasFields = true;
+  }
+  const method = explicitMethod ?? (hasFields ? 'POST' : 'GET');
+  if (method === 'GET' || method === 'HEAD') return;
+  const path = endpoint?.split('?')[0].replace(/\/$/, '') ?? '';
+  if (/\/(merges|pulls\/\d+\/merge)$/.test(path)) return 'merge-to-main';
+  if (method === 'POST' && path.endsWith('/pulls')) return;
+  if (hasFields || ['POST', 'PUT', 'PATCH', 'DELETE'].includes(method)) return 'send-outside';
+}
+
+const curlBody = [
+  '-d',
+  '-F',
+  '-T',
+  '--data',
+  '--data-raw',
+  '--data-binary',
+  '--data-urlencode',
+  '--data-ascii',
+  '--form',
+  '--form-string',
+  '--json',
+  '--upload-file',
+];
+const wgetBody = ['--post-data', '--post-file', '--body-data', '--body-file'];
+const httpieBody = ['--raw'];
+
+function sendsHttp(tool: string, args: string[]): boolean {
+  const httpie = tool === 'http' || tool === 'xh';
+  const body = tool === 'curl' ? curlBody : httpie ? httpieBody : wgetBody;
+  const common = '-o --output --proxy --timeout --connect-timeout --max-time --url';
+  const values =
+    tool === 'curl'
+      ? `-A --user-agent -b --cookie -c --cookie-jar -e --referer -H --header -m -u --user -x
+         --resolve --connect-to -w --write-out -K --config --request-target
+         --cacert -E --cert --key --interface --retry --retry-delay --limit-rate --max-redirs
+         --proxy-user --proxy-header --output-dir -D --dump-header -r --range -U`
+      : httpie
+        ? `-a --auth -A --auth-type --session --session-read-only --verify --cert --cert-key
+           --max-redirects --print -p --pretty --style`
+        : `-A --accept -U --user-agent -e --execute --referer --header -O --output-document
+           --output-file -a --append-output --user --password --http-user --http-password
+           --read-timeout --dns-timeout -T -t --tries -P --directory-prefix -i --input-file
+           --load-cookies --save-cookies --limit-rate --wait`;
+  let targets: string[] = [];
+  let method: string | undefined;
+  let data = false;
+  const sendsTransfer = () => {
+    const positionalMethod = httpie ? httpieMethod(targets) : undefined;
+    const requestMethod = method ?? positionalMethod;
+    if (!data && (!requestMethod || requestMethod === 'GET' || requestMethod === 'HEAD')) {
+      return false;
+    }
+    // HTTPie accepts one URL followed by request fields; curl and wget can target multiple hosts.
+    return (httpie ? targets.slice(0, 1) : targets).some((target) => {
+      if (/^(?:https?:\/\/)?::1(?::\d+)?(?:[/?#]|$)/i.test(target)) return false;
+      const url = URL.parse(target.includes('://') ? target : `http://${target}`);
+      return !url || !['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
+    });
+  };
+  for (const arg of cliArguments(
+    args,
+    [...methodOptions, ...body, ...common.split(' '), ...values.split(/\s+/)],
+    !httpie,
+  )) {
+    if ('operand' in arg) targets.push(arg.operand);
+    else if (tool === 'curl' && (arg.flag === '--next' || arg.flag === '-:')) {
+      if (sendsTransfer()) return true;
+      targets = [];
+      method = undefined;
+      data = false;
+    } else if (methodOptions.includes(arg.flag)) method = arg.value?.toUpperCase();
+    else if (body.includes(arg.flag)) data = true;
+    else if (arg.flag === '--url' && arg.value) targets.push(arg.value);
+  }
+  return sendsTransfer();
+}
+
+function httpieMethod(targets: string[]) {
+  if (targets.length < 2) return;
+  if (/^[a-z]+$/i.test(targets[0]) && targets[0].toLowerCase() !== 'localhost') {
+    return targets.shift()?.toUpperCase();
+  }
+  if (targets.slice(1).some((arg) => /^[^=]+=[^=]/.test(arg))) return 'POST';
+}
+
+const deployments = new Set([
+  'netlify deploy',
+  'fly deploy',
+  'flyctl deploy',
+  'firebase deploy',
+  'wrangler deploy',
+  'wrangler publish',
+  'railway up',
+  'heroku releases:rollback',
+  'heroku releases:retry',
+  'heroku rollback',
+  'heroku container:release',
+  'kubectl apply',
+  'kubectl create',
+  'kubectl rollout',
+  'helm install',
+  'helm upgrade',
+  'terraform apply',
+  'pulumi up',
+  'serverless deploy',
+  'sam deploy',
+  'eas submit',
+  'eas update',
+  'docker push',
+  'npm publish',
+  'pnpm publish',
+  'yarn publish',
+  'cargo publish',
+  'twine upload',
+]);
+
+const vercelSubcommands = new Set(
+  'alias bisect blob buy cache certs completion crons dns domains env git help init inspect integration link list login logout logs ls mcp microfrontends open project pull rm switch teams telemetry update upgrade whoami'.split(
+    ' ',
+  ),
+);
+const kubectlOptions = [
+  '--as',
+  '--as-group',
+  '--as-uid',
+  '--context',
+  '-n',
+  '--namespace',
+  '--kubeconfig',
+  '--cluster',
+  '--user',
+  '--server',
+  '-s',
+  '--request-timeout',
+];
+
+function classifyCommand(
+  tool: string,
+  args: string[],
+  context: GateContext,
+  cwd: string,
+): PromptGate | undefined {
+  if (tool === 'git') return git(args, context, cwd);
+  if (tool === 'gh') return githubGate(args);
+  if (tool === 'vercel') {
+    let action: string | undefined;
+    for (const arg of cliArguments(args, ['--token', '-t', '--scope', '-S', '--cwd'])) {
+      if ('operand' in arg) action ??= arg.operand;
+      else if (['--version', '-v', '--help', '-h'].includes(arg.flag)) return;
+    }
+    return action && vercelSubcommands.has(action) ? undefined : 'deploy';
+  }
+  const [action, sub] = operands(args, tool === 'kubectl' ? kubectlOptions : []);
+  const verb = `${tool} ${action}`;
+  if (deployments.has(verb) || (verb === 'kubectl set' && sub === 'image')) return 'deploy';
+  if (deletesData(tool, args, context, cwd)) return 'delete';
+  if (spends(tool, args)) return 'spend';
+  if (sendsOutside(tool, args)) return 'send-outside';
+}
+
+const cloudGlobalValues =
+  '--region --profile --endpoint-url --output -o --query --ca-bundle --cli-connect-timeout --cli-read-timeout --project --account --configuration --billing-project --impersonate-service-account --flags-file --format --verbosity --zone --subscription'.split(
+    ' ',
+  );
+const cloudGlobalSwitches = new Set(
+  '--quiet -q --debug --verbose --no-user-output-enabled --no-cli-pager --no-cli-auto-prompt --cli-auto-prompt --no-paginate --no-sign-request --no-verify-ssl --only-show-errors'.split(
+    ' ',
+  ),
+);
+
+function cloudSpends(tool: string, args: string[]): boolean {
+  let service: string | undefined;
+  for (const arg of cliArguments(args, cloudGlobalValues)) {
+    if (!('operand' in arg)) {
+      if (arg.value === undefined && !cloudGlobalSwitches.has(arg.flag)) break;
+      continue;
+    }
+    const word = arg.operand;
+    if (!service) {
+      if (tool !== 'gcloud' || !['alpha', 'beta'].includes(word)) service = word;
+      continue;
+    }
+    if (tool === 'aws') return word.startsWith('create-') || word === 'run-instances';
+    if (word === 'create' || (tool === 'gcloud' && word === 'deploy')) return true;
+    if (
+      /^(describe|list|show|get|update|delete|remove|add|set|start|stop|wait|ssh|scp)(-|$)/.test(
+        word,
+      )
+    ) {
+      return false;
+    }
+  }
+  return false;
+}
+
+function spends(tool: string, args: string[]): boolean {
+  if (['aws', 'gcloud', 'az'].includes(tool)) return cloudSpends(tool, args);
+  if (tool === 'stripe') {
+    const [resource, action] = operands(args, ['--project-name', '--api-key', '--stripe-account']);
+    const resources = ['charges', 'payment_intents', 'payment-intents', 'subscriptions'];
+    return resources.includes(resource) && action === 'create';
+  }
+  return false;
+}
+
+function sendsOutside(tool: string, args: string[]): boolean {
+  if (['curl', 'wget', 'http', 'xh'].includes(tool)) return sendsHttp(tool, args);
+  if (tool === 'scp' || tool === 'rsync') {
+    const values =
+      tool === 'scp'
+        ? '-c -D -F -i -J -l -o -P -S -X'
+        : '-B -e -f -M -T --rsh --exclude --exclude-from --include --include-from --filter --files-from --rsync-path --bwlimit --timeout --port --log-file --backup-dir --partial-dir --out-format --usermap --groupmap --chown --password-file';
+    // Both clients put the destination after all sources, even when options follow it.
+    const destination = operands(args, values.split(' '), true).at(-1);
+    return /^(?:[^/:\s]+|\[[^\]]+\]):/.test(destination ?? '');
+  }
+  return tool === 'mail' || tool === 'sendmail';
+}
+
+function deletesData(tool: string, args: string[], context: GateContext, cwd: string): boolean {
+  if (['rm', 'rmdir', 'unlink', 'shred', 'trash'].includes(tool)) {
+    return operands(args).some((path) => outside(path, context, cwd));
+  }
+  if (tool === 'find' && args.includes('-delete')) {
+    for (const path of args) {
+      if (['-H', '-L', '-P', '--'].includes(path)) continue;
+      if (path.startsWith('-')) break;
+      if (outside(path, context, cwd)) return true;
+    }
+  }
+  if (!['psql', 'mysql', 'sqlite3'].includes(tool)) return false;
+  const literals =
+    tool === 'mysql' ? /'(?:''|\\[\s\S]|[^'\\])*'|"(?:""|\\[\s\S]|[^"\\])*"/g : /'(?:''|[^'])*'/g;
+  return args.some((arg) => /\b(DROP|TRUNCATE)\b/i.test(arg.replace(literals, ' ')));
+}

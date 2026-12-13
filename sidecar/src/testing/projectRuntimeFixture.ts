@@ -64,9 +64,11 @@ export async function projectRuntime(tasks: ProjectTask[] = [], harnessLimits = 
     projects,
     {
       chatLaunches: h.manager.chatLaunches,
+      projectInteractions: h.manager.projectInteractions,
       altCatalog: (profile) => h.manager.altCatalog(profile),
       harnessLimits,
       handle: (command) => h.handle(command),
+      interruptProjectTurn: (id) => h.manager.interruptProjectTurn(id),
       approveFor: (...args) => h.manager.approveFor(...args),
       answerQuestion: (...args) => h.manager.answerQuestion(...args),
       whenSessionsKnown: () => historyLoaded.promise.then(() => h.manager.whenSessionsKnown()),

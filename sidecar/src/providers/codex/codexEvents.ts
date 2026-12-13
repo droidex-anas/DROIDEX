@@ -284,6 +284,7 @@ export class CodexEventMapper {
     return {
       detail: tool.detail,
       diff: changesDiff(tool.changes),
+      changes: tool.changes.map(({ path, kind }) => ({ path, kind })),
       creates: tool.changes.every((change) => change.kind.type === 'add'),
     };
   }

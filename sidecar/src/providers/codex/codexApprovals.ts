@@ -9,6 +9,7 @@ import type {
 } from '@droidex/protocol';
 import { nextInteractionRequestId, type ProviderInteractions } from '../interactions.js';
 import type { AppServerClient } from './appServer.js';
+import type { FileUpdateChange } from './codexItems.js';
 
 export type AskForApproval = 'untrusted' | 'on-request' | 'never';
 export type SandboxMode = 'read-only' | 'workspace-write' | 'danger-full-access';
@@ -79,6 +80,7 @@ interface CommandApproval {
 }
 
 interface FileChangeApproval {
+  changes?: Pick<FileUpdateChange, 'path' | 'kind'>[];
   itemId: string;
   threadId: string;
   turnId: string;
@@ -107,6 +109,7 @@ function commandApproval(params: CommandApproval): CodexApproval {
 // What a pending file change is about, read off the item Codex is tracking.
 export interface FileChangeDetail {
   detail: string;
+  changes?: Pick<FileUpdateChange, 'path' | 'kind'>[];
   diff?: string;
   // Every file in the change is a new one.
   creates?: boolean;
@@ -123,7 +126,7 @@ function fileChangeApproval(
     detail: files ?? '',
     ...(change?.diff !== undefined ? { diff: change.diff } : {}),
     ...(files ? { signature: `edit::${files}` } : {}),
-    raw: params,
+    raw: change?.changes ? { ...params, changes: change.changes } : params,
   };
 }
 

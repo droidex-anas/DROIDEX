@@ -1624,7 +1624,10 @@ export class SessionManager {
         return;
       case 'session.interrupt':
         this.spawnedChats.userStopped(cmd.appSessionId);
-        await this.lifecycle.interrupt(cmd.appSessionId);
+        await Promise.all([
+          this.chatLaunches.onWorkerStop?.(cmd.appSessionId),
+          this.lifecycle.interrupt(cmd.appSessionId),
+        ]);
         return;
       case 'voice.start':
         await this.sessionVoice.handle(cmd);
@@ -1748,7 +1751,10 @@ export class SessionManager {
       case 'session.close':
         this.spawnedChats.userStopped(cmd.appSessionId);
         this.childHistoryWatch.clearParent(cmd.appSessionId);
-        await this.lifecycle.close(cmd.appSessionId);
+        await Promise.all([
+          this.chatLaunches.onWorkerStop?.(cmd.appSessionId),
+          this.lifecycle.close(cmd.appSessionId),
+        ]);
         return;
       case 'session.processes.stop':
         await this.agentProcesses.stop(cmd.appSessionId, cmd.pid);
@@ -1940,6 +1946,17 @@ export class SessionManager {
 
   pendingApproval(appSessionId: string, requestId?: string) {
     return this.interactions.pendingApproval(appSessionId, requestId);
+  }
+
+  interruptProjectTurn(appSessionId: string): Promise<void> {
+    return this.lifecycle.interrupt(appSessionId);
+  }
+
+  get projectInteractions(): Pick<
+    SessionInteractions,
+    'pendingApprovals' | 'respondToApproval' | 'consumeProjectGrant'
+  > {
+    return this.interactions;
   }
 
   approveFor(

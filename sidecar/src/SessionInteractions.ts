@@ -63,6 +63,7 @@ export interface SecretCard {
 }
 
 interface InteractionScope {
+  generation: number;
   pendingPermissions: Map<string, PendingPermission>;
   pendingQuestions: Map<string, (answers: ProviderQuestionAnswers) => void>;
   pendingSecrets: Map<string, PendingSecret>;
@@ -93,6 +94,10 @@ type InteractionCommand = Extract<ClientCommand, { type: 'approval.respond' | 'q
 
 export class SessionInteractions {
   private readonly scopes = new Map<string, InteractionScope>();
+  consumeProjectGrant?: (
+    appSessionId: string,
+    approval: ProviderApprovalRequest,
+  ) => Promise<boolean> | undefined;
 
   constructor(private readonly dependencies: SessionInteractionsDependencies) {}
 
@@ -133,6 +138,7 @@ export class SessionInteractions {
     const liveSession = this.dependencies.getLiveSession(sessionId);
     const scope = liveSession ? this.scopes.get(liveSession.summary.appSessionId) : undefined;
     if (!scope) return;
+    scope.generation++;
     const appSessionId = liveSession?.summary.appSessionId ?? sessionId;
     for (const [requestId, pending] of [...scope.pendingPermissions]) {
       scope.pendingPermissions.delete(requestId);
@@ -218,18 +224,14 @@ export class SessionInteractions {
     if (!liveSession) return 'cancel';
     const providerSession = liveSession.session;
     const tools = approval.mcpTools ?? [];
+    const isCurrent = () =>
+      !approval.signal?.aborted &&
+      this.dependencies.getLiveSession(sessionId) === liveSession &&
+      liveSession.session === providerSession;
     const autoApproved = (unattended: boolean) => {
-      const current = this.dependencies.getLiveSession(sessionId);
-      if (
-        approval.signal?.aborted ||
-        !current ||
-        current !== liveSession ||
-        current.session !== providerSession ||
-        current.closePromise
-      )
-        return false;
-      const autonomy = current.session.autonomy;
-      const projectRole = projectToolRole(current.summary);
+      if (!isCurrent() || liveSession.closePromise) return false;
+      const autonomy = liveSession.session.autonomy;
+      const projectRole = projectToolRole(liveSession.summary);
       return (
         tools.length > 0 &&
         tools.every(
@@ -251,16 +253,38 @@ export class SessionInteractions {
     ) {
       return 'proceed_once';
     }
-    if (
-      approval.signal?.aborted ||
-      this.dependencies.getLiveSession(sessionId) !== liveSession ||
-      liveSession.session !== providerSession
-    )
-      return 'cancel';
+    if (!isCurrent()) return 'cancel';
+    const { appSessionId } = liveSession.summary;
+    const scope = this.scope(appSessionId);
+    const generation = scope.generation;
+    const grantCurrent = () =>
+      isCurrent() &&
+      !liveSession.closePromise &&
+      projectToolRole(liveSession.summary) === 'worker' &&
+      scope.generation === generation &&
+      this.scopes.get(appSessionId) === scope;
+    if (grantCurrent()) {
+      const consuming = this.consumeProjectGrant?.(appSessionId, approval);
+      if (consuming) {
+        let spent: boolean;
+        try {
+          spent = await consuming;
+        } catch (error) {
+          if (!grantCurrent()) return 'cancel';
+          this.dependencies.emitError({
+            code: 'permission.grant_failed',
+            appSessionId,
+            message: errMsg(error),
+          });
+          return 'cancel';
+        }
+        if (!grantCurrent()) return 'cancel';
+        if (spent) return 'proceed_once';
+      }
+    }
     return await new Promise<PermissionOutcome>((resolve) => {
       const { request, signature } = approval;
       const canAlwaysAllow = request.canAlwaysAllow && Boolean(signature);
-      const scope = this.scope(liveSession.summary.appSessionId);
       if (canAlwaysAllow && signature && scope.permissionGrants.has(signature)) {
         resolve('proceed_always');
         return;
@@ -309,14 +333,14 @@ export class SessionInteractions {
     requestId: string,
     outcome: string,
     answeredByUser = false,
-  ): Promise<void> {
+  ): Promise<boolean> {
     const liveSession = this.dependencies.getLiveSession(appSessionId);
-    if (!liveSession) return;
+    if (!liveSession) return false;
     const scope = this.scopes.get(liveSession.summary.appSessionId);
     const pending = scope?.pendingPermissions.get(requestId);
     // Answering is asynchronous: a second click must not resolve the same
     // request twice, nor resolve it into a session that has since been replaced.
-    if (!scope || !pending || pending.responding) return;
+    if (!scope || !pending || pending.responding) return false;
     pending.responding = true;
     const providerSession = liveSession.session;
     const isPending = () =>
@@ -328,8 +352,8 @@ export class SessionInteractions {
       liveSession.session === providerSession &&
       !liveSession.closePromise &&
       !pending.approval.signal?.aborted;
-    const settle = (result: PermissionOutcome): void => {
-      if (!isPending()) return;
+    const settle = (result: PermissionOutcome): boolean => {
+      if (!isPending()) return false;
       scope.pendingPermissions.delete(requestId);
       // A session replaced while the spec exit was in flight gets a new live
       // object, so identity alone tells us this answer no longer applies.
@@ -337,7 +361,7 @@ export class SessionInteractions {
         this.dependencies.getLiveSession(appSessionId) !== liveSession ||
         liveSession.session !== providerSession
       )
-        return;
+        return false;
       pending.resolve(result);
       this.dependencies.emit({
         type: 'interaction.cancelled',
@@ -347,6 +371,7 @@ export class SessionInteractions {
       });
       if (!this.hasPending(liveSession.summary.appSessionId))
         this.dependencies.onSessionAvailable?.(liveSession.summary.appSessionId);
+      return true;
     };
     let normalized: PermissionOutcome;
     try {
@@ -378,10 +403,10 @@ export class SessionInteractions {
         ))
       ) {
         settle('cancel');
-        return;
+        return false;
       }
     }
-    settle(normalized);
+    return settle(normalized);
   }
 
   /** False when nothing was waiting on this request, so no answer was taken. */
@@ -449,6 +474,15 @@ export class SessionInteractions {
     return pending && !pending.responding ? pending.approval.request : undefined;
   }
 
+  pendingApprovals(appSessionId: string): ProviderApprovalRequest[] {
+    const live = this.dependencies.getLiveSession(appSessionId);
+    if (!live || live.closePromise) return [];
+    const scope = this.scopes.get(live.summary.appSessionId);
+    return [...(scope?.pendingPermissions.values() ?? [])]
+      .filter((pending) => !pending.responding && !pending.approval.signal?.aborted)
+      .map((pending) => pending.approval);
+  }
+
   async approveFor(
     source: string,
     target: string,
@@ -464,18 +498,19 @@ export class SessionInteractions {
     if (
       decision === 'allow' &&
       (options?.projectLead
-        ? pending.approval.confirmationType === 'exit_spec_mode' || pending.kind === 'spec'
+        ? pending.approval.confirmationType === 'exit_spec_mode' ||
+          ['spec', 'mission_plan'].includes(pending.kind)
         : !pending.approval.canApproveFor?.(actor.summary))
     )
       throw new Error(
         'DROIDEX cannot approve this request within your autonomy. Ask the user one question to approve it in the thread.',
       );
-    await this.respondToApproval(
+    const landed = await this.respondToApproval(
       target,
       requestId,
       decision === 'allow' ? 'proceed_once' : 'refuse',
     );
-    return this.dependencies.getLiveSession(target) === live;
+    return landed && this.dependencies.getLiveSession(target) === live;
   }
 
   hasPending(appSessionId: string): boolean {
@@ -498,6 +533,7 @@ export class SessionInteractions {
     const existing = this.scopes.get(appSessionId);
     if (existing) return existing;
     const created: InteractionScope = {
+      generation: 0,
       pendingPermissions: new Map(),
       pendingQuestions: new Map(),
       pendingSecrets: new Map(),

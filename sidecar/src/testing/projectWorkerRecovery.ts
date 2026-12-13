@@ -52,7 +52,7 @@ export function projectWorkerRecovery() {
         updatedAt: lastActiveAt,
         cwd,
         provider,
-        projectTools: 'worker-1' as const,
+        projectTools: 'worker-2' as const,
       };
       const transcript = new ProviderTranscriptFile(appSessionId, () => summary);
       await transcript.appendPrompt('Original assignment');

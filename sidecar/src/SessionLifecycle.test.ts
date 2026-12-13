@@ -3122,6 +3122,11 @@ test('a Codex thread resumes only with the Project tools it was started with', a
       refusal: /holds Project tools its Project no longer gives/,
     },
     { stored: undefined, role: 'lead', refusal: /has no Project tools/ },
+    {
+      stored: 'worker-1',
+      role: 'worker',
+      refusal: /holds Project tools its Project no longer gives/,
+    },
   ] as const;
   for (const { stored, role, refusal } of cases) {
     const h = createHarness(

@@ -9,6 +9,7 @@ import { z } from 'zod';
 import { droidProfileLabel, enabledDroidProfiles } from '../droidProfiles.js';
 import type { HarnessLimits } from '../providers/harnessLimits.js';
 import { parsePlan, parseTeamRouting, type Brief, type Plan } from './formats.js';
+import type { ApprovalGate } from './gateApproval.js';
 import type { PullRequestPort } from './pullRequests.js';
 import { routeTask } from './routing.js';
 import {
@@ -20,16 +21,8 @@ import {
   type ProjectService,
 } from './ProjectService.js';
 import type { LEAD_TOOL_NAMES } from './projectMcpPolicy.js';
-import {
-  bounded,
-  cut,
-  errorMessage,
-  localTime,
-  minutesAgo,
-  projectTool,
-  text,
-  tooSoon,
-} from './projectTools.js';
+import { bounded, text } from './projectInputs.js';
+import { cut, errorMessage, localTime, minutesAgo, projectTool, tooSoon } from './projectTools.js';
 import type {
   ProjectRecord,
   ProjectTask,
@@ -39,7 +32,7 @@ import type {
 } from './types.js';
 
 type Pending = { requestId: string; summary: string } & (
-  | { kind: 'permission'; gate: 'none' | 'unreadable' | { kind: string; detail: string } }
+  | { kind: 'permission'; gate: ApprovalGate }
   | { kind: 'question'; options: string[] }
 );
 
