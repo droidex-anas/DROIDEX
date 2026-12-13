@@ -137,6 +137,15 @@ test('a lookup still running already sits in its run, so settling never remounts
   assert.match(out, /Checking on the workers/);
 });
 
+test('a lookup that fails stays in its run, in view, so settling never remounts it', () => {
+  const failed = pair('droidex-project___list_agents', {}, 'busy', true);
+  const events = [...agents(), ...handoff('T1'), ...agents(), ...handoff('T2'), ...failed];
+  assert.equal(renderToolEvents(events).length, 1);
+  const out = html(events);
+  assert.match(out, /Checked on the workers twice, read 2 handoffs/);
+  assert.match(out, /Didn/);
+});
+
 test('stopping a script is an action, not a wait that folds away', () => {
   const kill = () => pair('WaitForScript', { toolCallId: 'x', action: 'kill' }, 'killed');
   const out = html([...kill(), ...kill(), ...kill(), ...kill()]);

@@ -8,6 +8,7 @@ import type { TranscriptEvent } from '@droidex/protocol';
 Object.assign(globalThis, { window: Object.assign(new EventTarget(), { droidex: {} }) });
 const { default: ToolDetail } = await import('./toolDetail');
 const { Markdown } = await import('../Markdown');
+const { WebFetchBody } = await import('./webCardBodies');
 
 const LINK = 'See [the page](https://tracker.example/x)';
 
@@ -32,4 +33,18 @@ test('links in tool prose never ask the linked host for an icon', () => {
   );
   assert.match(html, /href="https:\/\/tracker\.example\/x"/);
   assert.doesNotMatch(html, /<img/);
+});
+
+test('links in a fetched page never ask the linked host for an icon', () => {
+  const body = `${LINK}\n\n${'Plain text from the fetched page. '.repeat(12)}`;
+  const html = renderToStaticMarkup(
+    createElement(WebFetchBody, {
+      title: 'Docs',
+      url: 'https://docs.example/a',
+      body,
+      error: false,
+    }),
+  );
+  assert.match(html, /href="https:\/\/tracker\.example\/x"/);
+  assert.doesNotMatch(html, /<img[^>]*tracker\.example/);
 });

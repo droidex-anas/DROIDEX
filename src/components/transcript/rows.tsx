@@ -346,7 +346,7 @@ function gatherExplorationRun(
 function canonicalJson(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(canonicalJson).join(',')}]`;
   if (value && typeof value === 'object') {
-    const entries = Object.entries(value).sort(([a], [b]) => a.localeCompare(b));
+    const entries = Object.entries(value).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
     return `{${entries.map(([key, item]) => `${JSON.stringify(key)}:${canonicalJson(item)}`).join(',')}}`;
   }
   return value === undefined ? 'null' : JSON.stringify(value);
@@ -393,18 +393,20 @@ const ROUTINE_ROWS_SHOWN = 3;
 interface ToolRow {
   key: string;
   node: ReactNode;
-  // Set on a read-only lookup that is running or got through; runs of them fold together.
-  routine?: { kind: string; settled: boolean };
+  // Set on a read-only lookup; runs of them fold together. Only one that got
+  // through can hide behind the fold: a running, failed or interrupted lookup
+  // stays in view, still inside its run so settling never remounts it.
+  routine?: { kind: string; foldable: boolean };
 }
 
 // Every run of lookups renders through here, folded or not, and each row keeps
 // its place in the tree: a lookup settling, or the run folding, never remounts
-// a row. Folding hides only settled rows; one still running stays in view.
+// a row. Folding hides only lookups that got through.
 // Using a row (opening it, focusing a control in it) keeps the run open, so
 // nothing folds away from under the reader.
 function RoutineRun({ rows }: { rows: ToolRow[] }) {
   const [open, setOpen] = useState(false);
-  const kinds = rows.flatMap((row) => (row.routine?.settled ? [row.routine.kind] : []));
+  const kinds = rows.flatMap((row) => (row.routine?.foldable ? [row.routine.kind] : []));
   const folds = kinds.length > ROUTINE_ROWS_SHOWN;
   const keepOpen = () => {
     setOpen(true);
@@ -426,7 +428,7 @@ function RoutineRun({ rows }: { rows: ToolRow[] }) {
       )}
       <div onClickCapture={keepOpen} onFocusCapture={keepOpen} className={folds ? 'pl-5' : ''}>
         {rows.map((row, index) => (
-          <Expand key={row.key} open={open || !folds || row.routine?.settled !== true}>
+          <Expand key={row.key} open={open || !folds || row.routine?.foldable !== true}>
             <div className={index > 0 ? 'pt-2.5' : folds ? 'pt-1.5' : ''}>{row.node}</div>
           </Expand>
         ))}
@@ -582,8 +584,7 @@ export function renderToolEvents(
         i = end - 1;
       } else {
         const settled = Boolean(result) && !isError && !interrupted;
-        const kind =
-          !detailed && (settled || running) ? routineKind(e.toolName, e.toolArgs) : undefined;
+        const kind = detailed ? undefined : routineKind(e.toolName, e.toolArgs);
         pushRow(
           <ToolLine
             key={e.id}
@@ -596,7 +597,7 @@ export function renderToolEvents(
             forceOpen={detailed}
             onOpenReviewFile={onOpenReviewFile}
           />,
-          kind ? { kind, settled } : undefined,
+          kind ? { kind, foldable: settled } : undefined,
         );
       }
       continue;

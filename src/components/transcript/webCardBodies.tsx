@@ -3,7 +3,7 @@ import { Markdown } from '../Markdown';
 import { describeLink } from '../../lib/linkPresentation';
 import { looksLikeHtml, webSourceName, type WebSearchResult } from '../../lib/webToolResults';
 import { ProseFileLinks } from './ProseFileLink';
-import { LinkBadge } from './LinkBadge';
+import { LinkBadge, RemoteLinkIconsContext } from './LinkBadge';
 import { httpHref, linkify, openLink } from './primitives';
 import { ToolOutput, ToolPanel } from './row';
 
@@ -168,12 +168,15 @@ function FetchBodyContent({ body }: { body: string }) {
       <div className="max-h-96 overflow-auto">
         {/* Fetched pages are untrusted: diagrams must stay off so an ```svg fence
             in the body can never reach SvgCodeBlock's dangerouslySetInnerHTML, and
-            a `src/app.ts` in the page must not become a control for a local file. */}
-        <ProseFileLinks>
-          <Markdown allowGeneratedContent={false} allowImages={false}>
-            {body}
-          </Markdown>
-        </ProseFileLinks>
+            a `src/app.ts` in the page must not become a control for a local file, and
+            a link in it never asks the host it names for an icon or a preview. */}
+        <RemoteLinkIconsContext.Provider value={false}>
+          <ProseFileLinks>
+            <Markdown allowGeneratedContent={false} allowImages={false}>
+              {body}
+            </Markdown>
+          </ProseFileLinks>
+        </RemoteLinkIconsContext.Provider>
       </div>
     </ToolPanel>
   );
