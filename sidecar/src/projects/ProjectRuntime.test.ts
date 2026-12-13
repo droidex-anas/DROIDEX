@@ -2,8 +2,7 @@ import assert from 'node:assert/strict';
 import { utimes, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import test from 'node:test';
-import type { PermissionRequest, ProviderStatus, SessionSummary } from '@droidex/protocol';
-import { InitializeSessionResultSchema } from '@factory/droid-sdk';
+import type { PermissionRequest, ProviderStatus } from '@droidex/protocol';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 
@@ -15,12 +14,13 @@ import { FakeFactorySession } from '../testing/fakeFactoryRuntime.js';
 import { writeProviderConversation } from '../testing/historyCharacterizationSupport.js';
 import { enableAlt, end, plan, start, testLimits, toolCaller } from '../testing/leadToolFixture.js';
 import {
+  altWorker,
   initWorktreeRepo,
   leadWithLimits,
+  mockWorkerChats,
   projectRuntime,
   queuedWorker,
 } from '../testing/projectRuntimeFixture.js';
-import { sessionSummary } from '../testing/sessionSummaryFixture.js';
 import { ProjectFolder } from './projectFolder.js';
 import { PortRanges } from './portRanges.js';
 import { PROJECT_MCP_SERVER_NAME } from './projectMcpPolicy.js';
@@ -179,47 +179,61 @@ test('a ready Droid can renew an enabled Alt login even when usage is unknown', 
   await call('start_agent', altStart, /not installed or not signed in/);
   notReady.mock.restore();
 
-  const worker = new FakeFactorySession('alt-worker', {}, h.calls);
-  worker.initResult = InitializeSessionResultSchema.parse({
-    ...worker.initResult,
-    availableModels: ['model-default', 'alt-only'].map((id) => ({
-      id,
-      displayName: id,
-      shortDisplayName: id,
-      modelProvider: 'factory',
-      supportedReasoningEfforts: [],
-      defaultReasoningEffort: 'medium',
-    })),
-  });
-  h.runtime.createQueue.push(worker);
+  h.runtime.createQueue.push(altWorker('alt-worker', h.calls));
   assert.match(await call('start_agent', altStart), /"state":"working"/);
   assert.equal(h.runtime.createCalls.at(-1)?.droidProfile, 'alt');
   assert.equal(h.runtime.createCalls.at(-1)?.modelId, 'model-default');
 
-  const rows = await limits.read('droid');
-  t.mock.method(limits, 'read', async () => ({
-    harnesses: rows.harnesses.map((row) => ({ ...row, signed_in: true })),
-  }));
+  const before: ReturnType<typeof routeTask> = JSON.parse(await call('route', { task: 'T2' }));
+  assert.ok(before.skipped.some(({ reason }) => reason === 'Droid Alt (not signed in)'));
+  await writeFile(join(h.home, '.droid-alt-home', '.factory', 'auth.v2.file'), '');
   const route: ReturnType<typeof routeTask> = JSON.parse(await call('route', { task: 'T2' }));
   assert.deepEqual(
-    route.options.map(({ profile, model }) => [profile, model]),
+    route.options.map(({ profile, model, usage }) => [profile, model, usage]),
     [
-      ['main', 'model-default'],
-      ['alt', 'alt-only'],
+      ['main', 'model-default', 'unknown'],
+      ['alt', 'alt-only', 'unknown'],
     ],
   );
   await call('start_agent', { ...start, task: 'T2', model: 'alt-only' }, /not a Droid model/);
-  const next = new FakeFactorySession('next-alt-worker', {}, h.calls);
-  next.initResult = { ...next.initResult, availableModels: worker.initResult.availableModels };
-  h.runtime.createQueue.push(next);
+  h.runtime.createQueue.push(altWorker('next-alt-worker', h.calls));
   await call('start_agent', { ...altStart, task: 'T2', model: 'alt-only' });
   assert.equal(h.runtime.createCalls.at(-1)?.modelId, 'alt-only');
 });
 
-test('route distinguishes missing and signed-out harnesses and prices the selected default', async (t) => {
+test('route and start_agent prefer the configured Alt model over the first live model', async (t) => {
+  const { call, h } = await leadWithLimits(t);
+  await initWorktreeRepo(h.home);
+  await enableAlt(t, h.home);
+  const factory = join(h.home, '.droid-alt-home', '.factory');
+  const settings = { sessionDefaultSettings: { model: 'z-configured' } };
+  await writeFile(join(factory, 'settings.json'), JSON.stringify(settings));
+  h.runtime.createQueue.push(altWorker('first-alt', h.calls), altWorker('next-alt', h.calls));
+  await call('start_agent', { ...start, profile: 'alt', model: 'model-default' });
+  await writeFile(join(factory, 'auth.v2.file'), '');
+  const route: ReturnType<typeof routeTask> = JSON.parse(await call('route', { task: 'T2' }));
+  assert.equal(route.options.find(({ profile }) => profile === 'alt')?.model, 'z-configured');
+  await call('start_agent', { ...start, task: 'T2', profile: 'alt' });
+  assert.equal(h.runtime.createCalls.at(-1)?.modelId, 'z-configured');
+});
+
+test('route keeps a sealed Main login eligible when its usage probe cannot sign in', async (t) => {
+  const limits = testLimits();
+  const { call, h } = await leadWithLimits(t, limits);
+  const { harnesses } = await limits.read('droid');
+  t.mock.method(limits, 'read', async () => ({
+    harnesses: harnesses.map((row) => ({ ...row, signed_in: false })),
+  }));
+  await writeFile(join(h.home, '.factory', 'auth.v2.loginkeychain'), '');
+  const route: ReturnType<typeof routeTask> = JSON.parse(await call('route', { task: 'T1' }));
+  assert.equal(route.options[0]?.profile, 'main');
+  assert.equal(route.options[0]?.usage, 'unknown');
+});
+
+test('route distinguishes loading, missing and signed-out harnesses and prices the default', async (t) => {
   const first = { id: 'first', displayName: 'First', isCustom: false };
   const preferred = { ...first, id: 'preferred', isDefault: true };
-  const catalog: ProviderStatus[] = [
+  let catalog: ProviderStatus[] = [
     { provider: 'claude', readiness: 'unauthenticated', models: [] },
     { provider: 'opencode', readiness: 'missing', models: [] },
     { provider: 'codex', readiness: 'ready', defaultModelId: 'gone', models: [first, preferred] },
@@ -249,6 +263,9 @@ test('route distinguishes missing and signed-out harnesses and prices the select
     { harness: 'claude', reason: 'Claude Code (not signed in)' },
     { harness: 'opencode', reason: 'OpenCode (not installed)' },
   ]);
+  catalog = catalog.filter(({ provider }) => provider !== 'claude');
+  const pending: ReturnType<typeof routeTask> = JSON.parse(await call('route', { task: 'T1' }));
+  assert.equal(pending.skipped[0]?.reason, 'Claude Code (status still loading)');
 });
 
 test("a closed lead's tools stop working, even once the chat reopens", async (t) => {
@@ -398,10 +415,7 @@ test('OpenCode and Devin briefs, lead messages and forwarded user captions stay 
   const callLead = toolCaller(server);
   const providers = ['opencode', 'devin'] as const;
   const chats = h.manager.chatLaunches;
-  const summaries = new Map<string, SessionSummary>();
-  const firstPrompts = new Map<string, string>();
-  const followUps = new Map<string, string>();
-  const get = chats.get.bind(chats);
+  const { summaries, firstPrompts, followUps } = mockWorkerChats(t, chats);
   t.mock.method(chats, 'catalog', async () =>
     providers.map((provider) => ({
       provider,
@@ -411,26 +425,6 @@ test('OpenCode and Devin briefs, lead messages and forwarded user captions stay 
         provider === 'devin' ? [] : [{ id: 'test-model', displayName: 'Test', isCustom: false }],
     })),
   );
-  t.mock.method(
-    chats,
-    'get',
-    (appSessionId: string) => summaries.get(appSessionId) ?? get(appSessionId),
-  );
-  t.mock.method(chats, 'isLive', (appSessionId: string) => summaries.has(appSessionId));
-  t.mock.method(chats, 'open', async (...[input, bind]: Parameters<typeof chats.open>) => {
-    const session = sessionSummary({
-      appSessionId: `worker-${input.provider}`,
-      provider: input.provider,
-      modelId: input.modelId,
-    });
-    firstPrompts.set(session.appSessionId, await bind(session));
-    summaries.set(session.appSessionId, session);
-    return { session, receipt: { status: 'accepted', settled: Promise.resolve() } };
-  });
-  t.mock.method(chats, 'deliver', async (appSessionId: string, prompt: string) => {
-    followUps.set(appSessionId, prompt);
-    return { status: 'accepted', settled: Promise.resolve() };
-  });
   await callLead('update_plan', {
     ...plan,
     tasks: providers.map((harness, index) => ({ ...plan.tasks[index], harness })),
@@ -442,7 +436,7 @@ test('OpenCode and Devin briefs, lead messages and forwarded user captions stay 
     assert.equal(route.options.find((option) => option.harness === provider)?.model, 'test-model');
     assert.match(
       route.skipped.find((row) => row.harness === 'codex')?.reason ?? '',
-      /no models available/,
+      /status still loading/,
     );
     await callLead('start_agent', { ...start, task });
     assert.equal(summaries.get(appSessionId)?.modelId, 'test-model');
@@ -599,9 +593,31 @@ test('promotion refuses a newly exhausted harness once without opening a worker'
   await projects.releaseWorker(id, 'T1', 'done');
   await t.waitFor(() => assert.equal(runtime['promoting'].has(id), false), { timeout: 1500 });
   assert.equal(problems.length, 1);
-  assert.match(problems[0], /Could not start a queued worker: .*Droid is past its usage limit/);
+  assert.match(problems[0], /Could not start queued worker T5: .*Droid is past its usage limit/);
   assert.equal(h.runtime.createCalls.length, opened);
   assert.equal(task('T5')?.state, 'queued');
+});
+
+test('one free slot promotes T6 past an exhausted T5 without retrying T5', async (t) => {
+  let usedPercent = 50;
+  const limits = testLimits(() => ({ meters: [{ id: 'five', window: 'five_hour', usedPercent }] }));
+  const { h, runtime, projects, id, problems, task, call } = await queuedWorker(t, false, limits);
+  const chats = h.manager.chatLaunches;
+  const catalog = await chats.catalog();
+  t.mock.method(chats, 'catalog', async () => [
+    { provider: 'devin', readiness: 'ready', defaultModelId: 'auto', models: [] },
+    ...catalog,
+  ]);
+  assert.match(await call('start_agent', { ...start, task: 'T6' }), /"queue_position":2/);
+  mockWorkerChats(t, chats);
+  usedPercent = 100;
+  await projects.releaseWorker(id, 'T1', 'done');
+  await t.waitFor(() => assert.equal(runtime['promoting'].has(id), false), { timeout: 1500 });
+  assert.equal(task('T6')?.state, 'working');
+  assert.equal(task('T6')?.workerAppSessionId, 'worker-devin');
+  assert.equal(task('T5')?.state, 'queued');
+  assert.equal(problems.length, 1);
+  assert.match(problems[0], /Could not start queued worker T5: .*Droid is past its usage limit/);
 });
 
 test('a failing queued worker launch does not spin on its own capacity notification', async (t) => {

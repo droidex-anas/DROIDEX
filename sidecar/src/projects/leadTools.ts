@@ -709,6 +709,7 @@ export async function launchWorker(
   {
     settings,
     task,
+    skipped,
     planVersion,
     baseVersion,
     checkCurrent,
@@ -717,6 +718,7 @@ export async function launchWorker(
   }: {
     settings: Parameters<LeadToolPort['startWorker']>[0];
     task: ProjectTask;
+    skipped?: ReadonlySet<string>;
     planVersion: string;
     baseVersion?: string;
     checkCurrent: () => void;
@@ -735,6 +737,7 @@ export async function launchWorker(
       checkWorkspace?.(assignment);
       const admission = await projects.admitWorker(projectId, taskId, {
         appSessionId: assignment.appSessionId,
+        skipped,
         ports: assignment.ports ?? undefined,
         queuedLaunch: queue ? queuedLaunch : undefined,
         brief,

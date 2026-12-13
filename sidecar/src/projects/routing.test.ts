@@ -45,12 +45,12 @@ function team(lines = '') {
   return parsed(parseTeam(`# TEAM\n## Rules\n## Decisions\n## Routing\n${lines}`));
 }
 
-const availability = {
-  claude: { installed: true, defaultModel: 'claude-opus-5-5' },
-  codex: { installed: true, defaultModel: 'gpt-6.1-sol' },
-  droid: { installed: true, defaultModel: 'gpt-6-luna' },
-  opencode: { installed: true, defaultModel: 'unlisted' },
-  devin: { installed: true, defaultModel: 'auto', freeModel: true },
+const availability: Input['availability'] = {
+  claude: { readiness: 'ready', defaultModel: 'claude-opus-5-5' },
+  codex: { readiness: 'ready', defaultModel: 'gpt-6.1-sol' },
+  droid: { readiness: 'ready', defaultModel: 'gpt-6-luna' },
+  opencode: { readiness: 'ready', defaultModel: 'unlisted' },
+  devin: { readiness: 'ready', defaultModel: 'auto', freeModel: true },
 };
 
 function row(harness: ProviderKind, fields: Partial<Limit> = {}): Limit {
@@ -224,8 +224,8 @@ test('on reset and input rate ties, prefers cheaper output before considering ro
   const result = route([room('codex', 10, early), room('claude', 20, early)], {
     availability: {
       ...availability,
-      codex: { installed: true, defaultModel: 'gpt-5.6-terra' },
-      claude: { installed: true, defaultModel: 'claude-sonnet-5' },
+      codex: { readiness: 'ready', defaultModel: 'gpt-5.6-terra' },
+      claude: { readiness: 'ready', defaultModel: 'claude-sonnet-5' },
     },
   });
   assert.deepEqual(
@@ -238,9 +238,9 @@ test('prices provider prefixes and bracket suffixes without changing launch IDs'
   const result = route([row('opencode'), row('claude'), row('codex')], {
     availability: {
       ...availability,
-      opencode: { installed: true, defaultModel: 'openai/gpt-6.1-sol' },
-      claude: { installed: true, defaultModel: 'claude-sonnet-5[1m]' },
-      codex: { installed: true, defaultModel: 'openai/gpt-6.1-sol[preview]' },
+      opencode: { readiness: 'ready', defaultModel: 'openai/gpt-6.1-sol' },
+      claude: { readiness: 'ready', defaultModel: 'claude-sonnet-5[1m]' },
+      codex: { readiness: 'ready', defaultModel: 'openai/gpt-6.1-sol[preview]' },
     },
   });
   assert.deepEqual(
@@ -265,8 +265,8 @@ test('uses the latest catalog rate inside a cost bucket and ranks explicit free 
     {
       availability: {
         ...availability,
-        codex: { installed: true, defaultModel: 'gpt-5.6-luna' },
-        devin: { installed: true, defaultModel: 'gpt-6-astra', freeModel: true },
+        codex: { readiness: 'ready', defaultModel: 'gpt-5.6-luna' },
+        devin: { readiness: 'ready', defaultModel: 'gpt-6-astra', freeModel: true },
       },
     },
   );
@@ -300,7 +300,12 @@ test('distinguishes missing installations from missing sign-ins and labels skipp
       row('droid', { signed_in: false }),
       row('droid', { profile: 'alt', label: 'Alt', signed_in: false }),
     ],
-    { availability: { ...availability, opencode: { ...availability.opencode, installed: false } } },
+    {
+      availability: {
+        ...availability,
+        opencode: { ...availability.opencode, readiness: 'missing' },
+      },
+    },
   );
   assert.deepEqual(result.skipped, [
     { harness: 'opencode', reason: 'OpenCode (not installed)' },
@@ -308,6 +313,35 @@ test('distinguishes missing installations from missing sign-ins and labels skipp
     { harness: 'droid', reason: 'Droid Main (not signed in)' },
     { harness: 'droid', reason: 'Droid Alt (not signed in)' },
   ]);
+});
+
+test('a pending probe is not a failed sign-in, and renewal is specific to the Droid login', () => {
+  const result = route(
+    [
+      row('codex', { signed_in: false }),
+      row('droid', { signed_in: false }),
+      row('droid', { profile: 'alt', label: 'Alt', signed_in: false }),
+      room('claude', 30),
+    ],
+    {
+      availability: {
+        ...availability,
+        codex: { readiness: undefined },
+        droid: { ...availability.droid, renewableLogins: new Set(['alt']) },
+      },
+    },
+  );
+  assert.deepEqual(result.skipped, [
+    { harness: 'codex', reason: 'Codex (status still loading)' },
+    { harness: 'droid', reason: 'Droid Main (not signed in)' },
+  ]);
+  assert.deepEqual(
+    result.options.map(({ profile, usage, left_pct }) => [profile, usage, left_pct]),
+    [
+      [null, 'known', 70],
+      ['alt', 'unknown', null],
+    ],
+  );
 });
 
 test('uses each profile’s own model and cost, and never ranks a missing model', () => {
@@ -320,7 +354,7 @@ test('uses each profile’s own model and cost, and never ranks a missing model'
           ...availability.droid,
           profileModels: new Map([['alt', { defaultModel: 'alt-only', freeModel: true }]]),
         },
-        codex: { installed: true, defaultModel: '' },
+        codex: { readiness: 'ready', defaultModel: '' },
       },
     },
   );

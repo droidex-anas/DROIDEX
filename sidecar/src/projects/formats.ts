@@ -225,6 +225,18 @@ export interface Team {
 
 const TEAM_SECTIONS = ['Rules', 'Decisions', 'Routing'] as const;
 
+function teamBullets(lines: Line[], problems?: string[]) {
+  const entries: Line[] = [];
+  for (const { number, text: line } of lines) {
+    if (!line.trim()) continue;
+    if (line.startsWith('- ')) entries.push({ number, text: line.slice(2).trim() });
+    else if (line.startsWith('  ') && entries.length)
+      entries[entries.length - 1].text += `\n${line.slice(2)}`;
+    else problems?.push(`TEAM.md, line ${String(number)}: each entry is a "- " line.`);
+  }
+  return entries;
+}
+
 function teamEntries(text: string, problems: string[]) {
   const { rest } = body(text, /^# TEAM$/, '# TEAM', problems);
   const { before, found } = sections(rest);
@@ -240,16 +252,9 @@ function teamEntries(text: string, problems: string[]) {
       continue;
     }
     if (items.has(name)) problems.push(`TEAM.md has the section ${name} twice.`);
-    const entries: Line[] = [];
-    let last = section.heading.number;
-    for (const { number, text: line } of section.lines) {
-      if (!line.trim()) continue;
-      last = number;
-      if (line.startsWith('- ')) entries.push({ number, text: line.slice(2).trim() });
-      else if (line.startsWith('  ') && entries.length)
-        entries[entries.length - 1].text += `\n${line.slice(2)}`;
-      else problems.push(`TEAM.md, line ${String(number)}: each entry is a "- " line.`);
-    }
+    const entries = teamBullets(section.lines, problems);
+    const last =
+      section.lines.findLast((line) => line.text.trim())?.number ?? section.heading.number;
     items.set(name, { heading: section.heading, entries, last });
   }
   for (const name of TEAM_SECTIONS)
@@ -258,7 +263,7 @@ function teamEntries(text: string, problems: string[]) {
 }
 
 function teamRoute(entry: string): TeamRoute | undefined {
-  const route = /^([^:\n]+):\s*(.+)$/.exec(entry);
+  const route = /^([^:\n]+):\s*(.+)$/s.exec(entry);
   if (!route) return undefined;
   const harnesses = route[2].split(',').map((name) => harness(name.trim()));
   if (!harnesses.every((kind) => kind !== undefined) || new Set(harnesses).size < harnesses.length)
@@ -271,9 +276,8 @@ export function parseTeamRouting(text: string): TeamRoute[] {
   const routing: TeamRoute[] = [];
   for (const section of sections(lines(text)).found) {
     if (section.heading.text.slice(3).trim() !== 'Routing') continue;
-    for (const { text } of section.lines) {
-      if (!text.startsWith('- ')) continue;
-      const route = teamRoute(text.slice(2).trim());
+    for (const { text } of teamBullets(section.lines)) {
+      const route = teamRoute(text);
       if (route) routing.push(route);
     }
   }

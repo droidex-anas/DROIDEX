@@ -14,6 +14,14 @@ export interface DroidLogin {
   organizationId: string;
 }
 
+export function hasDroidLogin(home: string): boolean {
+  const factory = join(home, '.factory');
+  return (
+    existsSync(join(factory, 'auth.v2.loginkeychain')) ||
+    (existsSync(join(factory, 'auth.v2.file')) && existsSync(join(factory, 'auth.v2.key')))
+  );
+}
+
 /**
  * The token a Droid login under `home` holds now. Droid seals its login with
  * AES-256-GCM and keeps the key in a file beside it, or in the macOS login

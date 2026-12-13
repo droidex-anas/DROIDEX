@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { TestContext } from 'node:test';
+import type { SessionSummary } from '@droidex/protocol';
+import { InitializeSessionResultSchema } from '@factory/droid-sdk';
 
 import { git } from '../gitWorktrees.js';
 import type { HarnessLimits } from '../providers/harnessLimits.js';
@@ -9,11 +11,13 @@ import { PortRanges } from '../projects/portRanges.js';
 import { ProjectRuntime } from '../projects/ProjectRuntime.js';
 import { ProjectService } from '../projects/ProjectService.js';
 import { ProjectStore } from '../projects/projectStore.js';
+import type { ProjectSessions } from '../projects/sessions.js';
 import type { ProjectTask } from '../projects/types.js';
 import { deferred } from './deferred.js';
-import { FakeFactorySession } from './fakeFactoryRuntime.js';
+import { FakeFactorySession, type RecordedCall } from './fakeFactoryRuntime.js';
 import { plan, start, testLimits, toolCaller } from './leadToolFixture.js';
 import { createSessionManagerTestContext } from './sessionManagerTestContext.js';
+import { sessionSummary } from './sessionSummaryFixture.js';
 
 /**
  * A Project runtime over a real SessionManager, whose history loads when
@@ -60,7 +64,7 @@ export async function projectRuntime(tasks: ProjectTask[] = [], harnessLimits = 
     projects,
     {
       chatLaunches: h.manager.chatLaunches,
-      altModels: (profile) => h.manager.altModels(profile),
+      altCatalog: (profile) => h.manager.altCatalog(profile),
       harnessLimits,
       handle: (command) => h.handle(command),
       approveFor: (...args) => h.manager.approveFor(...args),
@@ -105,6 +109,50 @@ export async function leadWithLimits(t: TestContext, limits?: HarnessLimits) {
   return { call, h, projects, id };
 }
 
+export function altWorker(name: string, calls: RecordedCall[]) {
+  const worker = new FakeFactorySession(name, {}, calls);
+  worker.initResult = InitializeSessionResultSchema.parse({
+    ...worker.initResult,
+    availableModels: ['model-default', 'alt-only', 'z-configured'].map((id) => ({
+      id,
+      displayName: id,
+      shortDisplayName: id,
+      modelProvider: 'factory',
+      supportedReasoningEfforts: [],
+      defaultReasoningEffort: 'medium',
+    })),
+  });
+  return worker;
+}
+
+export function mockWorkerChats(t: TestContext, chats: ProjectSessions) {
+  const summaries = new Map<string, SessionSummary>();
+  const firstPrompts = new Map<string, string>();
+  const followUps = new Map<string, string>();
+  const get = chats.get.bind(chats);
+  t.mock.method(
+    chats,
+    'get',
+    (appSessionId: string) => summaries.get(appSessionId) ?? get(appSessionId),
+  );
+  t.mock.method(chats, 'isLive', (appSessionId: string) => summaries.has(appSessionId));
+  t.mock.method(chats, 'open', async (...[input, bind]: Parameters<typeof chats.open>) => {
+    const session = sessionSummary({
+      appSessionId: `worker-${input.provider}`,
+      provider: input.provider,
+      modelId: input.modelId,
+    });
+    firstPrompts.set(session.appSessionId, await bind(session));
+    summaries.set(session.appSessionId, session);
+    return { session, receipt: { status: 'accepted', settled: Promise.resolve() } };
+  });
+  t.mock.method(chats, 'deliver', (appSessionId: string, prompt: string) => {
+    followUps.set(appSessionId, prompt);
+    return Promise.resolve({ status: 'accepted', settled: Promise.resolve() });
+  });
+  return { summaries, firstPrompts, followUps };
+}
+
 export async function queuedWorker(t: TestContext, missingLaunch: boolean, limits?: HarnessLimits) {
   const fixture = await projectRuntime(
     ['T1', 'T2', 'T3'].map((id) => ({ id, state: 'working' })),
@@ -127,10 +175,9 @@ export async function queuedWorker(t: TestContext, missingLaunch: boolean, limit
   const call = toolCaller(server);
   await call('update_plan', {
     ...plan,
-    tasks: [...plan.tasks, { ...plan.tasks[0], id: 'T5' }].map((task) => ({
-      ...task,
-      harness: 'droid',
-    })),
+    tasks: [...plan.tasks, { ...plan.tasks[0], id: 'T5' }, { ...plan.tasks[0], id: 'T6' }].map(
+      (task) => ({ ...task, harness: task.id === 'T6' ? 'devin' : 'droid' }),
+    ),
   });
   if (missingLaunch) await projects.admitWorker(id, 'T4');
   const worker = new FakeFactorySession('worker', {}, h.calls);

@@ -76,7 +76,7 @@ export async function project(t: TestContext, initialTasks: ProjectTask[] = []) 
   const updates: string[] = [];
   const pullRequests: PullRequestPort = { view: () => Promise.resolve({ status: 'no-pr' }) };
   const limits = testLimits();
-  const available = { installed: true, defaultModel: 'test' };
+  const available = { readiness: 'ready' as const, defaultModel: 'test' };
   const port: LeadToolPort = {
     isCurrent: () => true,
     userMessages: () => [{ id: 'm1', text: user }],

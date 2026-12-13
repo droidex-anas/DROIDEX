@@ -59,6 +59,8 @@ import {
   type SessionInitResult,
 } from './DroidRuntime.js';
 import { detectEnvironment, hasCliLogin } from './Environment.js';
+import { droidHome } from './droidProfiles.js';
+import { hasDroidLogin } from './providers/droid/droidLogin.js';
 import { buildInstallCommand, buildUpdateCommand, runStreaming } from './CliInstaller.js';
 import { type HistoryIndex, type PersistedChildSession, readFactoryDefaults } from './history.js';
 import { loadMissionControlSessions } from './historyMissions.js';
@@ -462,6 +464,15 @@ export class SessionManager {
     if (this.projects?.hasSession(id)) return true;
     const live = this.registry.getLive(id);
     return !!live?.createAdmission && live.summary.projectTools !== undefined;
+  }
+
+  altCatalog(profile: DroidProfile) {
+    const home = droidHome(profile);
+    return {
+      models: this.altModels(profile),
+      defaultModelId: readFactoryDefaults(home).modelId,
+      renewableLogin: hasDroidLogin(home),
+    };
   }
 
   altModels(profile: DroidProfile): ModelInfo[] {

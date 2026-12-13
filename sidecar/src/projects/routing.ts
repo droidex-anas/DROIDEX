@@ -1,4 +1,4 @@
-import type { DroidProfile, ProviderKind } from '@droidex/protocol';
+import type { DroidProfile, ProviderKind, ProviderReadiness } from '@droidex/protocol';
 import type { HarnessLimits } from '../providers/harnessLimits.js';
 import { harnessNames } from '../providers/providerKind.js';
 import { latestModelPrice } from '../usage/UsagePricing.js';
@@ -19,7 +19,11 @@ interface RouteInput {
   limits: readonly Limit[];
   availability: Record<
     ProviderKind,
-    ModelChoice & { installed: boolean; profileModels?: ReadonlyMap<DroidProfile, ModelChoice> }
+    ModelChoice & {
+      readiness: ProviderReadiness | undefined;
+      profileModels?: ReadonlyMap<DroidProfile, ModelChoice>;
+      renewableLogins?: ReadonlySet<'main' | DroidProfile>;
+    }
   >;
 }
 
@@ -121,8 +125,12 @@ export function routeTask({ taskId, plan, team, limits, availability }: RouteInp
         other.harness === harness && (other.id === task.reviews || other.reviews === taskId),
     );
     let skip;
-    if (!provider.installed) skip = 'not installed';
-    else if (!row.signed_in) skip = 'not signed in';
+    if (!provider.readiness) skip = 'status still loading';
+    else if (provider.readiness === 'missing') skip = 'not installed';
+    else if (provider.readiness === 'unauthenticated') skip = 'not signed in';
+    else if (provider.readiness !== 'ready') skip = 'unavailable';
+    else if (!row.signed_in && !(profile && provider.renewableLogins?.has(profile)))
+      skip = 'not signed in';
     else if (conflict)
       skip =
         conflict.id === task.reviews

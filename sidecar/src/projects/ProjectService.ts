@@ -51,6 +51,7 @@ type BoundWorkerAdmission = WorkerAdmission & {
 
 interface WorkerLaunch {
   appSessionId?: string;
+  skipped?: ReadonlySet<string>;
   ports?: string;
   queuedLaunch?: ProjectTask['queuedLaunch'];
   brief: Brief;
@@ -438,7 +439,7 @@ export class ProjectService {
       )
         throw new Error(`${taskId} is not ready to start.`);
 
-      const admission = workerSlots(tasks).admission(taskId);
+      const admission = workerSlots(tasks, launch?.skipped).admission(taskId);
       const bound = { ...previous, state: admission.state };
       if (admission.state === 'working') delete bound.queuedAt;
       else {
@@ -658,10 +659,10 @@ export class ProjectService {
   }
 
   /** A readiness hint, not permission to start; admission rechecks the reservation. */
-  readyQueuedWorkers(projectId: string): string[] {
+  readyQueuedWorkers(projectId: string, skipped?: ReadonlySet<string>): string[] {
     const record = this.find(projectId);
     if (!record || record.archivedAt !== undefined) return [];
-    const { queued, free } = workerSlots(record.tasks);
+    const { queued, free } = workerSlots(record.tasks, skipped);
     return queued
       .slice(0, free)
       .filter((id) => !record.tasks.some((task) => task.id === id && task.pendingStart));
@@ -1372,11 +1373,11 @@ function holdsSlot(task: ProjectTask): boolean {
   return (task.resumeState ?? task.state) === 'working';
 }
 
-export function workerSlots(tasks: readonly ProjectTask[]) {
+export function workerSlots(tasks: readonly ProjectTask[], skipped?: ReadonlySet<string>) {
   const running = tasks.filter(holdsSlot).length;
   const free = Math.max(0, WORKER_LIMIT - running);
   const queued = tasks
-    .filter((task) => task.state === 'queued' && task.queuedLaunch)
+    .filter((task) => task.state === 'queued' && task.queuedLaunch && !skipped?.has(task.id))
     .sort((a, b) => (a.queuedAt ?? 0) - (b.queuedAt ?? 0))
     .map((task) => task.id);
   return {
