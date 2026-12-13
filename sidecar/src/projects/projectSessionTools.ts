@@ -59,7 +59,7 @@ export interface ProjectSessionTools {
   /** Whether a turn the chat was running when DROIDEX stopped may continue on its own. */
   mayContinue(appSessionId: string): Promise<boolean>;
   /** Why the chat may take no new turn: its Project worker has finished. */
-  refusedTurn(appSessionId: string): Promise<string | undefined>;
+  refusedTurn(appSessionId: string): string | undefined;
   /** The user typed into a chat; a lead may pass these words on as the user's. */
   heardUser(appSessionId: string, text: string): void;
 }

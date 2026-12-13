@@ -717,12 +717,10 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
   }
 
   /** A finished worker's checkout is the lead's to verify, so its chat takes no new turn. */
-  refusedTurn(appSessionId: string): Promise<string | undefined> {
+  refusedTurn(appSessionId: string): string | undefined {
     const worker = this.findWorker(appSessionId)?.worker;
     const finished = worker?.state === 'done' || worker?.state === 'stopped';
-    return Promise.resolve(
-      finished ? `${worker.id} has finished. Ask the lead to start a new worker.` : undefined,
-    );
+    return finished ? `${worker.id} has finished. Ask the lead to start a new worker.` : undefined;
   }
 
   async deliver(

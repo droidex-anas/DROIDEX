@@ -57,6 +57,7 @@ const usageSessions = new UsageSessionQueue(usage, (error) => {
 
 // Projects open at startup, so due wakes run; a failed open is tried again on the next use.
 let projectRuntime: Promise<{ projects: ProjectService; runtime: ProjectRuntime }> | undefined;
+let openProjectRuntime: ProjectRuntime | undefined;
 function loadProjectRuntime(): Promise<{ projects: ProjectService; runtime: ProjectRuntime }> {
   projectRuntime ??= (async () => {
     const [{ ProjectService }, { ProjectRuntime }, { ghPullRequests }] = await Promise.all([
@@ -77,6 +78,7 @@ function loadProjectRuntime(): Promise<{ projects: ProjectService; runtime: Proj
     );
     try {
       await runtime.start();
+      openProjectRuntime = runtime;
       return { projects, runtime };
     } catch (error) {
       runtime.close();
@@ -218,8 +220,7 @@ manager = new SessionManager(
       mayContinue: async (appSessionId) =>
         (await loadProjectRuntime().catch(() => undefined))?.runtime.mayContinue(appSessionId) ??
         false,
-      refusedTurn: async (appSessionId) =>
-        (await loadProjectRuntime().catch(() => undefined))?.runtime.refusedTurn(appSessionId),
+      refusedTurn: (appSessionId) => openProjectRuntime?.refusedTurn(appSessionId),
       heardUser: (appSessionId, text) => {
         whenProjectsOpen((runtime) => {
           runtime.heardUser(appSessionId, text);

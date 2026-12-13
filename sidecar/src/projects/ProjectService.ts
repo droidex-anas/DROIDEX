@@ -849,16 +849,17 @@ export class ProjectService {
         Object.assign(settled, previous);
       }
     }
+    const removed = !admitted && !previous;
     const tasks = record.tasks.map((t) => {
       if (t.id !== taskId) return t;
       const { briefFrom, ...rest } = t;
-      const owner = briefFromRestored && briefFrom === worker.id ? previousBriefFrom : briefFrom;
+      const workers = t.workers.flatMap((w) => (w === worker ? (removed ? [] : [settled]) : [w]));
+      const rolledBack = briefFrom === worker.id && (briefFromRestored || removed);
+      const owner = rolledBack ? previousBriefFrom : briefFrom;
       return {
         ...rest,
-        ...(owner && { briefFrom: owner }),
-        workers: t.workers.flatMap((w) =>
-          w === worker ? (admitted || previous ? [settled] : []) : [w],
-        ),
+        ...(owner && workers.some((w) => w.id === owner) && { briefFrom: owner }),
+        workers,
       };
     });
     await this.writeLeadAfter(await this.replace({ ...record, tasks }));
