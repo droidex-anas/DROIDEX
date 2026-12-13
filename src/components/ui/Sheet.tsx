@@ -123,10 +123,13 @@ function SheetLayer({
     });
   }, [present]);
 
+  // The opener is who focus returns to, so it is captured at first render:
+  // read in the effect, a child that focuses itself on mount (an autoFocus
+  // input) would already sit inside the panel and be mistaken for it.
+  const [opener] = useState(() => document.activeElement);
   useEffect(() => {
     const panel = panelRef.current;
     if (!present || !panel) return;
-    const opener = document.activeElement;
     focusOpenedLayer(panel, initialFocus.current?.current);
     // Unless the content already handed focus back (a Popover to its anchor).
     return () => {

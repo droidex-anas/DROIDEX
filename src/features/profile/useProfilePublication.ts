@@ -24,6 +24,9 @@ const manualMutations = { inFlight: 0, revision: 0 };
 const sharedPublication = {
   username: '',
   publication: null as DecodedPublishedProfile | null,
+  // Every write bumps the revision, so a read that started before a newer
+  // write (the keeper's republish, a manual publish) never overwrites it.
+  revision: 0,
   listeners: new Set<() => void>(),
 };
 
@@ -34,7 +37,13 @@ export function writeSharedPublication(
 ): void {
   sharedPublication.username = username;
   sharedPublication.publication = publication;
+  sharedPublication.revision += 1;
   for (const listener of sharedPublication.listeners) listener();
+}
+
+/** The store's write revision; a lookup captures it and writes only if it still stands. */
+export function sharedPublicationRevision(): number {
+  return sharedPublication.revision;
 }
 
 function subscribeSharedPublication(listener: () => void): () => void {
@@ -94,10 +103,11 @@ export function useProfilePublication(username: string, publishingReady: boolean
       };
     }
     setLookup({ username, state: 'checking' });
+    const revision = sharedPublicationRevision();
     void readPublishedProfile(username)
       .then((value) => {
         if (!active) return;
-        setPublication(value);
+        if (sharedPublicationRevision() === revision) setPublication(value);
         setLookup({ username, state: 'known' });
       })
       .catch((cause: unknown) => {
@@ -116,8 +126,10 @@ export function useProfilePublication(username: string, publishingReady: boolean
 
   const refetch = async () => {
     setLookup({ username, state: 'checking' });
+    const revision = sharedPublicationRevision();
     try {
-      setPublication(await readPublishedProfile(username));
+      const value = await readPublishedProfile(username);
+      if (sharedPublicationRevision() === revision) setPublication(value);
       setLookup({ username, state: 'known' });
     } catch {
       // Keep the last verified publication visible if the conflict refresh fails.

@@ -40,6 +40,7 @@ import EditorOpenMenu from './components/EditorOpenMenu';
 import { ContextListIcon } from './components/ContextListIcon';
 
 import { LazySheet, loadSheet } from './components/ui/LazySheet';
+import { LazyBoundary } from './components/ui/LazyBoundary';
 import { PHONE_QUERY, useViewportLayout } from './hooks/useViewportLayout';
 import Toaster from './components/ui/Toaster';
 import { OutsideSecrets } from './components/secrets/OutsideSecrets';
@@ -1092,12 +1093,20 @@ export default function App() {
             second tab open, the tab strip stacks above and takes that role. */}
           <MainPanel besideSidebar={!phone && !state.sidebarCollapsed} inert={navShown}>
             {phone ? (
-              <Suspense
-                fallback={
+              <LazyBoundary
+                error={
                   <header className="flex shrink-0 items-center pt-safe">
                     <div className="h-9" />
                   </header>
                 }
+                loading={
+                  <header className="flex shrink-0 items-center pt-safe">
+                    <div className="h-9" />
+                  </header>
+                }
+                onError={() => {
+                  toast.error('The top bar could not be loaded. Reload the window to retry.');
+                }}
               >
                 <LazyPhoneTopBar
                   navOpen={navShown}
@@ -1123,7 +1132,7 @@ export default function App() {
                       }
                     : {})}
                 />
-              </Suspense>
+              </LazyBoundary>
             ) : (
               tabStripShown && (
                 <HeaderTabs leadPx={mainRowLeadPx(state) ?? 16} controls={sessionControls} />
@@ -1348,7 +1357,13 @@ export default function App() {
         )}
 
         {phone && (
-          <Suspense fallback={null}>
+          <LazyBoundary
+            error={null}
+            loading={null}
+            onError={() => {
+              toast.error('The navigation drawer could not be loaded. Reload the window to retry.');
+            }}
+          >
             <LazyPhoneNavDrawer
               open={navShown}
               onOpen={() => {
@@ -1382,7 +1397,7 @@ export default function App() {
             <LazySheet open={rightPanelVisible} onClose={closePhoneContext} title="Context">
               <RightPanelLazySurface onError={recoverRightPanel} inSheet />
             </LazySheet>
-          </Suspense>
+          </LazyBoundary>
         )}
 
         {state.commandPaletteOpen && (

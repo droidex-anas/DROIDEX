@@ -78,7 +78,11 @@ export function Popover({
     anchorPoint ? undefined : anchorRef,
     insidePressRef,
   );
-  const mergedRef = useMergeRefs([panelRef, ref]);
+  // On a phone the panel mounts when the lazy Sheet chunk arrives, possibly
+  // openings later; the focus effect below keys on the element, not the
+  // opening, so it runs when the panel actually exists.
+  const [panelElement, setPanelElement] = useState<HTMLElement | null>(null);
+  const mergedRef = useMergeRefs([panelRef, ref, setPanelElement]);
   const presence = useLayerPresence(open, panelRef, { children, anchorPoint }, !phone);
   // Reopened while the last opening still fades, the content starts afresh,
   // as it does from closed: no search, highlight or pending choice carries over.
@@ -108,7 +112,7 @@ export function Popover({
   // replaying the effect), so its content keeps focus.
   const focusInsideRef = useRef(false);
   useEffect(() => {
-    const panel = panelRef.current;
+    const panel = panelElement;
     if (!open || !panel) return;
     const track = () => {
       focusInsideRef.current = panel.contains(document.activeElement);
@@ -127,7 +131,7 @@ export function Popover({
       if (focusInsideRef.current && closed) anchor?.focus();
       focusInsideRef.current = false;
     };
-  }, [open, anchorRef, panelRef]);
+  }, [open, anchorRef, panelElement]);
 
   // The portal escapes the trigger's DOM order, so Tab would otherwise walk
   // out of the open panel into whatever follows <body>; wrap focus instead.

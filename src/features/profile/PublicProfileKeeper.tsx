@@ -66,9 +66,12 @@ async function republishIfStale(api: DroidexApi, isActive: () => boolean): Promi
     encodeProfilePayload(createPublicProfileSnapshot(profile, usage)),
   );
   // The republish replaced the payload on the relay; an open Profile panel
-  // still holding the previous one would fail unpublish's exact match.
+  // still holding the previous one would fail unpublish's exact match. A
+  // manual publish or revoke during the write is the owner's choice though,
+  // and its own write is the newer one.
   const verified = await verifyPublishedProfile(next, profile.username);
-  if (verified) writeSharedPublication(profile.username, verified);
+  if (verified && manualPublicationRevision() === revision)
+    writeSharedPublication(profile.username, verified);
 }
 
 /** Mount once in the laptop window; renders nothing. */

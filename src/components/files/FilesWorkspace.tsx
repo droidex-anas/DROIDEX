@@ -76,6 +76,7 @@ export function FilesWorkspace({
   const [focusedPath, setFocusedPath] = useState<string>();
   const treeRef = useRef<HTMLDivElement>(null);
   const treeScrollTop = useRef(0);
+  const treeFocusAfterPreview = useRef<string | undefined>(undefined);
   const treeToggleRef = useRef<HTMLButtonElement>(null);
   const focusedRowRef = useRef<HTMLElement | null>(null);
   const rootVersionRef = useRef(0);
@@ -259,10 +260,18 @@ export function FilesWorkspace({
   // scroll offset is reapplied before paint, so the tree returns exactly
   // where the user left it.
   useLayoutEffect(() => {
-    if (!phonePreview && treeRef.current) treeRef.current.scrollTop = treeScrollTop.current;
+    if (phonePreview || !treeRef.current) return;
+    treeRef.current.scrollTop = treeScrollTop.current;
+    // Back from the phone preview: the rows remount in this same commit, so
+    // the focus closePreview asked for lands here, once they exist.
+    const wanted = treeFocusAfterPreview.current;
+    if (wanted === undefined) return;
+    treeFocusAfterPreview.current = undefined;
+    if (!focusNearestVisibleRow(wanted)) treeRef.current.focus();
   }, [phonePreview]);
   const closePreview = () => {
-    focusTreeAfterPreviewClose();
+    if (phone) treeFocusAfterPreview.current = relative;
+    else focusTreeAfterPreviewClose();
     onSelectPath('');
   };
 
