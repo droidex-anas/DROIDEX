@@ -105,6 +105,7 @@ export const MAPPED_NOTIFICATIONS = [
   'item/commandExecution/outputDelta',
   'item/fileChange/patchUpdated',
   'thread/tokenUsage/updated',
+  'turn/plan/updated',
 ] as const;
 
 interface DeltaParams {
@@ -219,6 +220,8 @@ export class CodexEventMapper {
         const usage = tokenUsageOf(params);
         return usage ? [tokens(usage)] : [];
       }
+      case 'turn/plan/updated':
+        return Array.isArray(params.plan) ? this.planUpdate(params.plan) : [];
       default:
         return [];
     }
@@ -339,6 +342,27 @@ export class CodexEventMapper {
           textUpdate: { messageId: params.itemId, kind: 'delta' },
           ...(forkPointId ? { forkPointId } : {}),
         }),
+      },
+    ];
+  }
+
+  // Codex keeps its plan off the item stream. It joins the transcript as the
+  // plan call every harness shares, answered at once because nothing runs.
+  private planUpdate(plan: unknown[]): NormalizedEvent[] {
+    const todos = plan.flatMap((step) =>
+      isObject(step) ? [{ content: step.step, status: step.status }] : [],
+    );
+    const toolUseId = nextId();
+    return [
+      {
+        transcript: this.transcript('tool_call', {
+          toolName: 'TodoWrite',
+          toolArgs: { todos },
+          toolUseId,
+        }),
+      },
+      {
+        transcript: this.transcript('tool_result', { toolName: 'TodoWrite', text: '', toolUseId }),
       },
     ];
   }
