@@ -168,7 +168,28 @@ test('preview failures surface and external paths never request Files access', a
   assert.equal(authorizations, 0);
   await request.load('/repo', 'file.ts', (result) => results.push(result));
   assert.deepEqual(results, [
-    { error: 'File preview path is outside the workspace.' },
+    { error: 'file.ts is outside this workspace, so Files cannot open it.' },
     { error: 'symlink escapes root' },
   ]);
+});
+
+test('a bare file name opens the workspace file that ends with it', async () => {
+  const reads: string[] = [];
+  const results: unknown[] = [];
+  const request = createReviewPreviewRequest({
+    authorizeRoot: async () => 'workspace-token',
+    readPreview: async (_token, relative) => {
+      reads.push(relative);
+      if (!relative.includes('/')) throw new Error('ENOENT: no such file');
+      return { category: 'text', totalSize: 1, content: 'x' } as unknown as FilePreviewPayload;
+    },
+    listWorkspaceFiles: async () => ['src/Composer.tsx', 'src/composer/Composer.test.tsx'],
+  });
+  await request.load('/repo', 'Composer.test.tsx', (result) => results.push(result));
+  assert.deepEqual(reads, ['Composer.test.tsx', 'src/composer/Composer.test.tsx']);
+  assert.equal(results.length, 1);
+  assert.ok(!('error' in (results[0] as object)));
+
+  await request.load('/repo', 'Missing.tsx', (result) => results.push(result));
+  assert.deepEqual(results[1], { error: 'Could not find Missing.tsx in this workspace.' });
 });

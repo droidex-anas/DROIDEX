@@ -35,7 +35,7 @@ function currentTurnStart(events: TranscriptEvent[], childSessionId: string | nu
   for (let index = events.length - 1; index >= 0; index -= 1) {
     const event = events[index];
     if (!transcriptEventIsVisible(event, childSessionId)) continue;
-    if (startsTurn(event) && !event.steered) return index;
+    if (startsTurn(event)) return index;
     start = 0;
   }
   return start;

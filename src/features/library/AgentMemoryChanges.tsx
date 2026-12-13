@@ -47,7 +47,7 @@ function ChangeRow({
         <span className="pointer-events-none truncate text-caption tabular-nums text-muted transition-opacity duration-150 ease-out group-focus-within:opacity-0 group-hover:opacity-0">
           {formatRelativeTime(change.at)}
         </span>
-        <div className="pointer-events-none absolute inset-y-0 right-0 flex items-center opacity-0 transition-opacity duration-150 ease-out group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100">
+        <div className="can-hover:pointer-events-none absolute inset-y-0 right-0 flex items-center can-hover:opacity-0 transition-opacity duration-150 ease-out group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100">
           <Tooltip label="Undo this change" placement="top">
             <Button
               variant="ghost"

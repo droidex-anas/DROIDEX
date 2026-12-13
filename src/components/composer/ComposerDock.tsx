@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { AnimatePresence } from 'framer-motion';
 import { shallowEqual, useStoreSelector, type AppState } from '../../hooks/useStore';
 import { sessionIsLive } from '../../lib/sessions';
@@ -6,16 +6,12 @@ import { isWorkingAgent } from '../../lib/childSessions';
 import { currentAgentRun } from '../agents/agentMonitorModel';
 import { useOpenAgent } from '../agents/useOpenAgent';
 import { AgentDockLine } from './AgentDockLine';
-import PlanSteps from './PlanSteps';
 
-/* What sits between the transcript and the composer: the pinned plan, and the
-   agent monitor's collapsed line while a run is in flight. Only ever these two,
-   and only one of them is expanded — expanding either collapses the other. */
-
-type OpenDock = 'plan' | 'agents' | null;
+/* What sits between the transcript and the composer: the agent monitor's
+   collapsed line, while a wave is in flight. */
 
 export default function ComposerDock({ appSessionId }: { appSessionId: string | null }) {
-  const [open, setOpen] = useState<OpenDock>(null);
+  const [expanded, setExpanded] = useState(false);
   const agents = useDockedAgents(appSessionId);
   const openAgent = useOpenAgent();
   // Between two waves of one turn the line leaves and returns. It must come back
@@ -23,50 +19,26 @@ export default function ComposerDock({ appSessionId }: { appSessionId: string | 
   // previous wave was given.
   const docked = agents !== null;
   useEffect(() => {
-    if (!docked) setOpen((current) => (current === 'agents' ? null : current));
+    if (!docked) setExpanded(false);
   }, [docked]);
-  // Collapsing only ever closes the line that asked: the plan resets itself on a
-  // session switch, and that must not also fold an expanded agents line.
-  const showPlan = useCallback((expanded: boolean) => {
-    setOpen((current) => nextOpenDock(current, 'plan', expanded));
-  }, []);
-  const showAgents = useCallback((expanded: boolean) => {
-    setOpen((current) => nextOpenDock(current, 'agents', expanded));
-  }, []);
 
   return (
-    <>
-      <PlanSteps
-        appSessionId={appSessionId}
-        expanded={open === 'plan'}
-        onExpandedChange={showPlan}
-      />
-      <AnimatePresence initial={false}>
-        {agents && (
-          <AgentDockLine
-            key="agents"
-            sessions={agents.sessions}
-            models={agents.models}
-            expanded={open === 'agents'}
-            onExpandedChange={showAgents}
-            onOpen={(child) => {
-              openAgent(child.childSessionId);
-            }}
-            {...(agents.provider !== undefined ? { provider: agents.provider } : {})}
-          />
-        )}
-      </AnimatePresence>
-    </>
+    <AnimatePresence initial={false}>
+      {agents && (
+        <AgentDockLine
+          key="agents"
+          sessions={agents.sessions}
+          models={agents.models}
+          expanded={expanded}
+          onExpandedChange={setExpanded}
+          onOpen={(child) => {
+            openAgent(child.childSessionId);
+          }}
+          {...(agents.provider !== undefined ? { provider: agents.provider } : {})}
+        />
+      )}
+    </AnimatePresence>
   );
-}
-
-function nextOpenDock(
-  current: OpenDock,
-  line: Exclude<OpenDock, null>,
-  expanded: boolean,
-): OpenDock {
-  if (expanded) return line;
-  return current === line ? null : current;
 }
 
 /** The docked line is derived from the session's registered children alone: the

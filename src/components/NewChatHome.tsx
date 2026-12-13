@@ -229,8 +229,8 @@ export function NewChatStarters({
       style={{ flex: '1.25 1 0%' }}
     >
       <div
-        className="droid-rise mx-auto flex w-full flex-col items-center gap-6 pb-10 pt-2"
-        style={{ maxWidth: 'calc(42rem + 44px)', animationDelay: '160ms' }}
+        className="droid-rise mx-auto flex w-full max-w-composer flex-col items-center gap-6 pb-10 pt-2"
+        style={{ animationDelay: '160ms' }}
       >
         {switchable && !phone && (
           // Reaching for the switch starts Design's load before the press.

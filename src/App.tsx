@@ -66,6 +66,7 @@ import { checkForAppUpdateAutomatically, startAutomaticAppUpdateChecks } from '.
 import { toast } from './lib/toast';
 import { PaneResizeHandle } from './components/utility/PaneResizeHandle';
 import { ResizableSidebar } from './components/ResizableSidebar';
+import { MainPanel } from './components/MainPanel';
 import { UtilityPane } from './components/utility/UtilityPane';
 import { toolAvailable } from './components/utility/utilityToolOptions';
 import { terminalInstances, releaseTerminalInstancesExcept } from './lib/terminalInstanceRegistry';
@@ -1089,11 +1090,7 @@ export default function App() {
             window controls and the floating sidebar toggle into that row; the
             chat header reads the collapsed state and leaves them room. With a
             second tab open, the tab strip stacks above and takes that role. */}
-          <main
-            aria-hidden={navShown || undefined}
-            inert={navShown}
-            className="relative flex-1 min-w-0 flex flex-col min-h-0 overflow-hidden bg-bg"
-          >
+          <MainPanel besideSidebar={!phone && !state.sidebarCollapsed} inert={navShown}>
             {phone ? (
               <Suspense
                 fallback={
@@ -1289,7 +1286,7 @@ export default function App() {
               </AnimatePresence>
               {state.productMode === 'design' && !embedded && !phone && <DesignDropTarget />}
             </div>
-          </main>
+          </MainPanel>
 
           {/* Floating overlay — does not take flex space, so `main` keeps full
             width and its scrollbar stays at the window's right edge. */}

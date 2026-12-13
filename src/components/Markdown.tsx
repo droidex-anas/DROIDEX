@@ -1,3 +1,4 @@
+import { File as FileIcon } from '@droidex/icons';
 import ReactMarkdown, {
   defaultUrlTransform,
   type Components,
@@ -22,6 +23,8 @@ import { appFencesInMarkdown, type MarkdownAppFence } from '../lib/appBlocks';
 import { CodeCard, highlightFence } from './MarkdownCode';
 import { markdownTableComponents } from './MarkdownTable';
 import { LinkBadge } from './transcript/LinkBadge';
+import { LinkPreviewCard } from './transcript/LinkPreviewCard';
+import { Tooltip } from './ui/Tooltip';
 import { interceptLinkClick, LinkActionsContext } from './linkActions';
 import { useLongPress } from '../hooks/useLongPress';
 import { describeLink, linkTextIsUrl } from '../lib/linkPresentation';
@@ -69,6 +72,40 @@ const isAppLang = (className?: string) => hasLanguage(className, 'app');
 
 // remark-gfm marks task-list nodes with these classes; reading them off the
 // hast element keeps the presentation driven by the parsed markdown.
+// "lines 42-46" for a citation that carries `:42-46` or `#L42-L46`.
+function fileLinkLines(href: string): string | null {
+  const match = /(?::|#L)(\d+)(?:-L?(\d+))?(?::\d+)?$/.exec(href);
+  if (!match) return null;
+  return match[2] ? `lines ${match[1]}-${match[2]}` : `line ${match[1]}`;
+}
+
+interface HastChild {
+  type: string;
+  tagName?: string;
+  value?: string;
+  properties?: { href?: unknown };
+}
+
+// A tight list item whose first thing is a path in code, or a file citation,
+// with an explanation after it.
+function leadsWithFile(node: { children?: HastChild[] } | undefined): boolean {
+  const children = node?.children ?? [];
+  const first = children.at(0);
+  if (first?.type !== 'element' || children.length < 2) return false;
+  if (first.tagName === 'code') return true;
+  // A web link is prose; only a link to a file is a citation.
+  const href = typeof first.properties?.href === 'string' ? first.properties.href : '';
+  return first.tagName === 'a' && Boolean(href) && !/^[a-z][a-z\d+.-]*:/i.test(href);
+}
+
+// The dash or colon that joined the path to its explanation on one line. A
+// dash counts only with space after it, so "-5 °C" keeps its sign.
+function withoutLeadingSeparator(children: ReactNode): ReactNode {
+  if (!Array.isArray(children) || typeof children[1] !== 'string') return children;
+  const [first, second, ...rest] = children as ReactNode[];
+  return [first, (second as string).replace(/^\s*(?::|[–—-](?=\s))\s*/, ''), ...rest];
+}
+
 function hastClassNames(node: { properties?: { className?: unknown } } | undefined): string[] {
   const names = node?.properties?.className;
   if (Array.isArray(names)) return names.map(String);
@@ -207,27 +244,41 @@ function MarkdownAnchor({
   if (linkedImage) return <>{children}</>;
   // The site's mark leads the link so a list of sources can be scanned by
   // where they point. A bare URL that names its own page — a pull request,
-  // an issue — shows that name instead, with the full address on hover; a
+  // an issue — shows that name instead, with its page in the hover card; a
   // link the author titled keeps their title. Links read by colour and
   // underline on hover; a bare URL may break anywhere, so it starts beside
   // its mark instead of leaving the mark alone on the line above.
+  if (localFilePath && onOpenReviewFile && href !== undefined) {
+    const lines = fileLinkLines(href);
+    return (
+      <a
+        href={href}
+        title={localFilePath}
+        className="file-chip inline-flex max-w-full items-center gap-1 rounded-xs bg-elevated px-1.5 align-baseline text-body text-primary transition-colors hover:bg-active"
+        onClick={(event) => {
+          event.preventDefault();
+          onOpenReviewFile(localFilePath);
+        }}
+      >
+        <FileIcon aria-hidden className="size-icon-sm shrink-0 text-muted" />
+        <span className="truncate">{localFilePath.split('/').at(-1)}</span>
+        {lines ? <span className="shrink-0 text-muted">({lines})</span> : null}
+      </a>
+    );
+  }
   const link = href === undefined ? null : describeLink(href);
   const textIsUrl = href !== undefined && linkTextIsUrl(reactText(children), href);
   const named = textIsUrl && link?.label != null;
-  return (
+  const anchor = (
     <a
       ref={anchorRef}
       href={href}
       target="_blank"
       rel="noreferrer"
-      title={href}
+      // A web link's hover card names its page; a native title would cover it.
+      title={link ? undefined : href}
       className="group/link text-link"
       onClick={(event) => {
-        if (localFilePath && onOpenReviewFile) {
-          event.preventDefault();
-          onOpenReviewFile(localFilePath);
-          return;
-        }
         if (href !== undefined) interceptLinkClick(event, href, linkActions);
       }}
       {...(href !== undefined && linkActions ? linkMenuPress : {})}
@@ -241,6 +292,16 @@ function MarkdownAnchor({
         {named ? link.label : <ProseWorkspaceOnly>{children}</ProseWorkspaceOnly>}
       </span>
     </a>
+  );
+  if (!link || href === undefined) return anchor;
+  return (
+    <Tooltip
+      variant="card"
+      placement="bottom"
+      label={<LinkPreviewCard key={href} href={href} link={link} />}
+    >
+      {anchor}
+    </Tooltip>
   );
 }
 
@@ -299,14 +360,14 @@ function createMarkdownComponents(specMode: boolean): Components {
     p: ({ children }) => <p>{children}</p>,
     ul: ({ children }) => (
       <ul
-        className={`marker:text-muted ${specMode ? 'list-disc pl-6 space-y-2' : 'list-disc pl-5 space-y-1'}`}
+        className={`marker:text-muted ${specMode ? 'list-disc pl-6 space-y-2' : 'list-disc pl-5 space-y-2'}`}
       >
         {children}
       </ul>
     ),
     ol: ({ children }) => (
       <ol
-        className={`marker:text-muted ${specMode ? 'list-decimal pl-6 space-y-2' : 'list-decimal pl-5 space-y-1'}`}
+        className={`marker:text-muted ${specMode ? 'list-decimal pl-6 space-y-2' : 'list-decimal pl-5 space-y-2'}`}
       >
         {children}
       </ol>
@@ -315,10 +376,15 @@ function createMarkdownComponents(specMode: boolean): Components {
     // and lets the checkbox lead the line instead.
     li: ({ children, node }) => {
       const taskItem = hastClassNames(node).includes('task-list-item');
+      const fileFirst = leadsWithFile(node);
       return taskItem ? (
         <li className="list-none pl-0">{children}</li>
       ) : (
-        <li className={specMode ? 'pl-1' : 'pl-0.5 [&>ol]:mt-1 [&>ul]:mt-1'}>{children}</li>
+        <li
+          className={`${specMode ? 'pl-1' : 'pl-0.5 [&>ol]:mt-1 [&>ul]:mt-1'} ${fileFirst ? 'md-path-first' : ''}`}
+        >
+          {fileFirst ? withoutLeadingSeparator(children) : children}
+        </li>
       );
     },
     input: ({ checked }) => (
@@ -387,10 +453,9 @@ const REMARK_BREAKS_PLUGINS = [remarkGfm, remarkBreaks, remarkInlineCodeRuns];
 const CHAT_COMPONENTS = createMarkdownComponents(false);
 const SPEC_COMPONENTS = createMarkdownComponents(true);
 
-// Chat and spec text both read in `prose`, the composer's size, so a draft and
-// the message it becomes match; a spec only gives its blocks more air.
+// Chat and spec text both read in `prose`; a spec only gives its blocks more air.
 export function markdownShellClass(specMode: boolean): string {
-  return `md-shell min-w-0 max-w-full text-prose text-primary break-words ${specMode ? 'md-shell-spec' : ''}`;
+  return `md-shell min-w-0 max-w-full text-prose break-words ${specMode ? 'md-shell-spec' : ''}`;
 }
 
 export type MarkdownFenceFlags = Omit<FenceRenderOptions, 'appFences'>;

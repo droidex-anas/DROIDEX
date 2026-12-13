@@ -249,24 +249,3 @@ export function agentWaveTimeMs(input: {
   if (input.lastSettledAt == null) return undefined;
   return Math.max(0, input.lastSettledAt - input.firstStartedAt);
 }
-
-// The wave's state on the right of the header strip: starting, working, then
-// finished, so the card alone tells the lifecycle.
-export function agentMonitorMeta(input: {
-  counts: AgentStatusCounts;
-  total: number;
-  inFlight: boolean;
-}): string {
-  const { counts, total } = input;
-  const plural = total === 1 ? 'agent' : 'agents';
-  if (counts.failed > 0 && counts.completed + counts.failed === total) {
-    return `${String(counts.failed)} of ${String(total)} ${plural} failed`;
-  }
-  if (counts.completed === total) return 'Finished';
-  const progress = `${String(counts.completed)} of ${String(total)} ${plural} finished`;
-  if (!input.inFlight) return progress;
-  if (counts.running === 0 && counts.pending > 0) return 'Starting';
-  if (counts.running === 0 && counts.queued > 0) return 'Queued';
-  if (counts.running === 0 && counts.paused > 0) return 'Awaiting approval';
-  return counts.completed > 0 ? `Working · ${progress}` : 'Working';
-}

@@ -11,6 +11,7 @@ import { syntaxTree } from '@codemirror/language';
 import { Decoration, WidgetType } from '@codemirror/view';
 import type { DecorationSet } from '@codemirror/view';
 import type { EditorState, Range, Text } from '@codemirror/state';
+import { describeLink, faviconUrl } from '../../lib/linkPresentation';
 import { SkillChip, skillNamedAt } from './inlineSkills';
 import { TableWidget, parseTableRows } from './liveMarkdownTable';
 
@@ -74,9 +75,28 @@ class DecorationBuilder {
     return this.doc.lineAt(pos).number === this.doc.lineAt(this.caret).number;
   }
 
-  mark(from: number, to: number, className: string) {
+  mark(from: number, to: number, className: string, attributes?: Record<string, string>) {
     if (to <= from) return;
-    this.styled.push(Decoration.mark({ class: className }).range(from, to));
+    this.styled.push(
+      Decoration.mark({ class: className, ...(attributes ? { attributes } : {}) }).range(from, to),
+    );
+  }
+
+  // A pasted address wears its site's mark the moment it lands, the same mark
+  // the link gets in the transcript once it is sent.
+  url(from: number, to: number) {
+    const link = describeLink(this.doc.sliceString(from, to));
+    if (!link) {
+      this.mark(from, to, 'cm-md-url');
+      return;
+    }
+    // GitHub's own mark is dark, so it is drawn in the text's tone instead.
+    this.mark(
+      from,
+      to,
+      link.isGitHub ? 'cm-md-url cm-md-url-site cm-md-url-github' : 'cm-md-url cm-md-url-site',
+      { style: `--site-icon: url("${faviconUrl(link.host)}")` },
+    );
   }
 
   line(at: number, className: string) {
@@ -280,7 +300,7 @@ export function buildMarkdownDecorations(state: EditorState): MarkdownDecoration
         // Bare URLs autolinked by the GFM extension.
         case 'URL':
           if (syntax.parent?.name !== 'Link') {
-            builder.mark(syntax.from, syntax.to, 'cm-md-url');
+            builder.url(syntax.from, syntax.to);
           }
           return;
         // Away from the caret a table is drawn as a table; inside it the source

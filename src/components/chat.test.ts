@@ -21,7 +21,7 @@ import {
   revealNextDiffCards,
 } from '../lib/diff';
 import { parseTruncatedTail } from '../lib/tools';
-import type { ChildSessionSummary, TranscriptEvent } from '@droidex/protocol';
+import type { TranscriptEvent } from '@droidex/protocol';
 
 let seq = 0;
 function ev(extra: Partial<TranscriptEvent>): TranscriptEvent {
@@ -502,7 +502,7 @@ test('settled compaction history does not show a live shimmer', () => {
   assert.equal(html.includes('shimmer-text'), false);
 });
 
-test('feedItemPropsEqual re-renders agent rows, and folds holding them, only when agent data changes', () => {
+test('feedItemPropsEqual re-renders agent lines, and folds holding them, only when agent data changes', () => {
   const props = (
     item: FeedItem,
     overrides: Partial<FeedItemViewProps> = {},
@@ -521,23 +521,10 @@ test('feedItemPropsEqual re-renders agent rows, and folds holding them, only whe
   const wave: FeedItem = { type: 'child_sessions', key: 'wave', events: [spawn] };
   const worked: FeedItem = { type: 'worked', key: 'worked', durationMs: 10, items: [wave] };
   const prose: FeedItem = { type: 'message', key: 'prompt', event: userMsg('prompt') };
-  const dock = { sessions: [] as ChildSessionSummary[], models: [] };
-  const nextDock = { sessions: [] as ChildSessionSummary[], models: [] };
   const running = () => ({ status: 'running' as const });
   const completed = () => ({ status: 'completed' as const });
 
   for (const item of [wave, worked]) {
-    assert.equal(
-      feedItemPropsEqual(props(item, { agentMonitor: dock }), props(item, { agentMonitor: dock })),
-      true,
-    );
-    assert.equal(
-      feedItemPropsEqual(
-        props(item, { agentMonitor: dock }),
-        props(item, { agentMonitor: nextDock }),
-      ),
-      false,
-    );
     assert.equal(
       feedItemPropsEqual(
         props(item, { childSessionActivity: running }),
@@ -551,13 +538,6 @@ test('feedItemPropsEqual re-renders agent rows, and folds holding them, only whe
     false,
   );
   // Prose ignores agent data entirely.
-  assert.equal(
-    feedItemPropsEqual(
-      props(prose, { agentMonitor: dock }),
-      props(prose, { agentMonitor: nextDock }),
-    ),
-    true,
-  );
   assert.equal(
     feedItemPropsEqual(
       props(prose, { childSessionActivity: running }),

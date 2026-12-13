@@ -54,13 +54,20 @@ test('compact folds a running turn into one counting fold above its latest note'
   assert.equal(sameFeedEvents(fold, settledFold), false);
 });
 
-test('compact stops counting the part of a running turn the user steered past', () => {
+test('a steer stays inside the running turn: one fold keeps counting from its start', () => {
   const steer = ev({ kind: 'text', author: 'user', text: 'also check tests', steered: true });
   const events = [userMsg('fix it'), grep(), asst('found it'), steer, grep(), asst('ok')];
+  const live = compactFeed(events, true);
   assert.deepEqual(
-    folds(compactFeed(events, true)).map((it) => it.runningSince !== undefined),
-    [false, true],
+    folds(live).map((it) => it.runningSince !== undefined),
+    [true],
   );
+  // The steer and the note after it stay in the conversation, below the fold.
+  assert.deepEqual(
+    live.flatMap((it) => (it.type === 'message' ? [it.event.text] : [])),
+    ['fix it', 'also check tests', 'ok'],
+  );
+  assert.equal(folds(compactFeed(events, false)).length, 1);
 });
 
 test('compact shows a running turn as one Working fold and no second cue', () => {
@@ -109,7 +116,7 @@ test('compact lets the running fold speak for a subagent poll', () => {
         pending: true,
         density,
         onOpenChildSession: () => {},
-        agentMonitor: { sessions: [], models: [] },
+        groupChildSessions: true,
       }),
     );
   assert.match(render('balanced'), /Checking subagents/);

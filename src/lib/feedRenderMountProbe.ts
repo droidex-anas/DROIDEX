@@ -13,7 +13,7 @@
 // The domShim import must stay first: it installs the window/document globals
 // before react-dom's module scope reads them.
 import './domShim';
-import { createElement, useCallback, useMemo, useRef, useState } from 'react';
+import { createElement, useCallback, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 
@@ -117,9 +117,6 @@ export async function measureFeedRendersMounted(
   let root: ReturnType<typeof createRoot> | undefined;
   try {
     const stableHandler = () => undefined;
-    const models = Object.freeze([
-      { id: 'probe-model', displayName: 'Probe model', label: 'Probe model' },
-    ]) as never;
 
     // The harness replicates ChatView + MessageFeed narrowed to the row list:
     // same useCallback/useMemo dependency semantics, same inline projector call,
@@ -133,13 +130,7 @@ export async function measureFeedRendersMounted(
           tree.childSessionActivityForTarget(pass.childSessions, pass.transcript, target),
         [pass.childSessions, pass.transcript],
       );
-      const agentMonitor = useMemo(
-        () =>
-          options.dock
-            ? { sessions: pass.childSessions, models, snapshots: pass.shownSnapshots }
-            : undefined,
-        [pass.childSessions, pass.shownSnapshots, models],
-      );
+
       const projection = projectorRef.current({
         conversationKey: `${PARENT}:primary`,
         allTranscript: pass.transcript,
@@ -173,9 +164,7 @@ export async function measureFeedRendersMounted(
               onOpenDiff: stableHandler,
               onOpenReviewFile: stableHandler,
               onOpenChildSession: stableHandler,
-              onOpenAgent: stableHandler,
               childSessionActivity: activity,
-              agentMonitor,
               liveTiming: true,
               isFinalResponse: false,
               isLatestReply: false,

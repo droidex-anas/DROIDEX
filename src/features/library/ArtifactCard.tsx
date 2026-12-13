@@ -103,7 +103,7 @@ export function ArtifactCard({
         )}
 
         {!confirmDelete && (
-          <div className="absolute right-2 top-2 flex items-center gap-1 rounded-full bg-raised/90 p-1 opacity-0 shadow-sm backdrop-blur-sm transition-opacity duration-150 group-focus-within:opacity-100 group-hover:opacity-100">
+          <div className="absolute right-2 top-2 flex items-center gap-1 rounded-full bg-raised/90 p-1 can-hover:opacity-0 shadow-sm backdrop-blur-sm transition-opacity duration-150 group-focus-within:opacity-100 group-hover:opacity-100">
             <Tooltip label={artifact.pinned ? 'Unpin' : 'Pin to top'} placement="bottom">
               <Button
                 variant="ghost"

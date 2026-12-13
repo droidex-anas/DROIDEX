@@ -49,6 +49,7 @@ const { createPowerTier } = require('./powerTier.cjs');
 const { createRootAccessRegistry } = require('./filesPathSecurity.cjs');
 const localImages = require('./localImages.cjs');
 const favicons = require('./favicons.cjs');
+const { createLinkPreviews } = require('./linkPreviews.cjs');
 const canvasPreview = require('./canvasPreview.cjs');
 const { createCanvasPreviewHosts } = require('./canvasPreviewHosts.cjs');
 const {
@@ -389,6 +390,8 @@ app.whenReady().then(async () => {
   desktopIpc.handle('power-tier', () => {
     return powerTier.snapshot();
   });
+  const linkPreviews = createLinkPreviews({ userAgent: session.defaultSession.getUserAgent() });
+  desktopIpc.handle('link-preview', ({ url }) => linkPreviews.load(url));
   registerRendererStorageIpc({ desktopIpc, remoteDesktop });
   appUpdater.registerIpc(desktopIpc);
   registerDiagnosticsIpc({ desktopIpc, diagnostics });

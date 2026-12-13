@@ -64,8 +64,8 @@ export function UsageLimitTab({
   );
 }
 
-// The quieter line before a limit: the window that runs out soonest at its
-// pace, one step dimmer than the reached tab throughout.
+// The quieter line before a limit, once a window is nearly spent: the one that
+// runs out soonest at its pace, one step dimmer than the reached tab throughout.
 export function UsageWarningTab({
   warning: { meter, pace },
   provider,
@@ -78,7 +78,8 @@ export function UsageWarningTab({
   const headline = `${String(Math.round(meter.usedPercent))}% of your ${limitName(meter)} limit used`;
   const details = [
     meter.resetsAt === undefined ? undefined : `Resets ${formatResetTime(meter.resetsAt, now)}`,
-    pace.kind === 'reached' ? 'limit reached' : `runs out in ${formatDuration(pace.inMs)}`,
+    pace?.kind === 'reached' ? 'limit reached' : undefined,
+    pace?.kind === 'runs_out' ? `runs out in ${formatDuration(pace.inMs)}` : undefined,
   ].filter((part) => part !== undefined);
 
   return (

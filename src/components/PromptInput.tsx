@@ -1,3 +1,4 @@
+import ComposerDock from './composer/ComposerDock';
 import { canvasIntentForDraft } from '../features/canvas/canvasChatIntent';
 import {
   Suspense,
@@ -43,7 +44,6 @@ import { ComposerAttachments } from './composer/ComposerAttachments';
 import { ImageLightbox } from './media/ImageLightbox';
 import { imageSrc, partitionImagePaths } from '../lib/localImage';
 import { isDurableAttachmentPath } from '../lib/fileKind';
-import ComposerDock from './composer/ComposerDock';
 import { QueuedPrompts } from './composer/QueuedPrompts';
 import { useAppUpdate } from '../lib/appUpdate';
 import { activeDraftTileId } from '../features/tabs/tabNavigation';
@@ -2146,11 +2146,10 @@ export default function PromptInput({
       style={{ paddingRight: rightInset ? 312 + 24 : undefined }}
     >
       <div
-        // The composer is the transcript column (42rem) plus its own text inset
-        // on each side (16px content padding, 6px editor line padding = 22px),
-        // so the text you type starts on the same edge as the messages above it.
-        className={`relative mx-auto min-w-0 ${compact ? 'max-w-4xl' : ''}`}
-        style={compact ? undefined : { maxWidth: 'calc(42rem + 44px)' }}
+        // The composer is the transcript column plus its own text inset on each
+        // side (16px content padding, 6px editor line padding = 22px), so the
+        // text you type starts on the same edge as the messages above it.
+        className={`relative mx-auto min-w-0 ${compact ? 'max-w-4xl' : 'max-w-composer'}`}
         onDragOver={fileDrop.onDragOver}
         onDrop={fileDrop.onDrop}
       >
@@ -2248,11 +2247,10 @@ export default function PromptInput({
           </div>
         )}
 
-        {/* Design reads the plan from the status line instead. Dock lines are
-            composer attachments, so they leave while a question owns the field.
-            Keyed by chat so switching sessions swaps dock height on frame 1
-            instead of holding the old session's exit animation over the new chat. */}
-        {!designComposer && !questionCoversField && (
+        {/* The dock line is a composer attachment, so it leaves while a question
+            owns the field. Keyed by chat so switching sessions swaps dock height
+            on frame 1 instead of holding the old session's exit animation. */}
+        {!questionCoversField && (
           <ComposerDock key={appSessionId ?? 'none'} appSessionId={appSessionId} />
         )}
 

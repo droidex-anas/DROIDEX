@@ -64,7 +64,7 @@ export function WorkspaceShellSkeleton() {
           <SkeletonLine width="9rem" height="h-3.5" />
         </div>
         <div className="flex min-h-0 flex-1 flex-col justify-center px-6 py-3">
-          <div className="mx-auto w-full min-w-0" style={{ maxWidth: 'calc(42rem + 44px)' }}>
+          <div className="mx-auto w-full min-w-0 max-w-composer">
             <div className="rounded-xl bg-elevated p-3 shadow-sm">
               <SkeletonLine width="46%" height="h-4" />
               <div className="mt-4 flex items-center justify-between">

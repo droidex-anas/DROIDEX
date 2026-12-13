@@ -77,6 +77,13 @@ export interface OutsideAgentsListing {
   listenError: string | null;
 }
 
+/** The card a hovered link shows; `image` is a public HTTPS URL. */
+export interface LinkPreview {
+  title: string;
+  description: string | null;
+  image: string | null;
+}
+
 export interface BridgeInfo {
   port: number;
   token: string;
@@ -469,6 +476,8 @@ export interface DroidexApi {
   relaunchApp: () => Promise<void>;
   setAppIcon: (mode: AppIconMode) => Promise<AppIconMode>;
   openExternal: (url: string) => Promise<void>;
+  /** What a public HTTPS page says about itself, or null; never rejects. */
+  linkPreview: (url: string) => Promise<LinkPreview | null>;
   terminalCreate: (options: {
     appSessionId: string;
     cwd: string;
