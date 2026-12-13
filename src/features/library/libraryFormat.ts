@@ -9,6 +9,7 @@ import {
 } from '@droidex/icons';
 import type {
   ArtifactKind,
+  ArtifactRecord,
   LibraryHarnessKey,
   MemoryImportCategory,
   MemoryScope,
@@ -215,13 +216,19 @@ export function triggerDownload(url: string, filename: string): void {
 }
 
 /** Strips basic markdown syntax to produce a clean readable excerpt line for cards. */
+// Prose lines only: a fence's body (a diagram, a script) says nothing at
+// thumbnail size, so it is skipped along with its markers.
 export function cleanMarkdownExcerpt(raw: string, maxLines = 6): string[] {
-  return raw
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter((line) => line.length > 0 && !/^[-*_]{3,}$/.test(line) && !line.startsWith('```'))
-    .slice(0, maxLines)
-    .map((line) =>
+  const lines: string[] = [];
+  let inFence = false;
+  for (const rawLine of raw.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (/^(?:```|~~~)/.test(line)) {
+      inFence = !inFence;
+      continue;
+    }
+    if (inFence || !line || /^[-*_]{3,}$/.test(line)) continue;
+    lines.push(
       line
         .replace(/^#{1,6}\s+/, '')
         .replace(/^>\s+/, '')
@@ -230,6 +237,19 @@ export function cleanMarkdownExcerpt(raw: string, maxLines = 6): string[] {
         .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
         .replace(/[*_`~]/g, ''),
     );
+    if (lines.length === maxLines) break;
+  }
+  return lines;
+}
+
+/** A file the user attached to a chat. The Library keeps these under Files. */
+export function isUpload(artifact: ArtifactRecord): boolean {
+  return artifact.authorKind === 'user' && artifact.tags.includes('attachment');
+}
+
+/** The type an artifact is listed under: uploads are files, whatever they hold. */
+export function listedKind(artifact: ArtifactRecord): ArtifactKind {
+  return isUpload(artifact) ? 'file' : artifact.kind;
 }
 
 export function detectSystemTimeZone(): string {

@@ -2,7 +2,7 @@ import { bridge } from '../../lib/bridge';
 import { getBridgeInfo } from '../../lib/desktop';
 import type {
   ArtifactContentResponse,
-  ArtifactDateFilter,
+  ArtifactUploads,
   ArtifactKind,
   ArtifactRecord,
   LibraryCommand,
@@ -129,9 +129,8 @@ export function searchLibraryArtifacts(input: {
   query?: string;
   kind?: ArtifactKind;
   excludeKind?: ArtifactKind;
+  uploads?: ArtifactUploads;
   projectId?: string;
-  provider?: ProviderKind;
-  dateRange?: ArtifactDateFilter;
   includeArchived?: boolean;
 }): Promise<ArtifactRecord[]> {
   return requestLibrary(

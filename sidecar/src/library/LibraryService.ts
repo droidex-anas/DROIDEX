@@ -5,9 +5,9 @@ import type {
   ArtifactAuthorKind,
   ArtifactChangeLink,
   ArtifactContentResponse,
-  ArtifactDateFilter,
   ArtifactDesignLink,
   ArtifactKind,
+  ArtifactUploads,
   ArtifactRecord,
   ArtifactVersionRecord,
   LibraryHarnessKey,
@@ -93,13 +93,18 @@ export interface SaveArtifactInput {
   note?: string;
 }
 
+// A file the user attached to a chat, as captured from the attachments manifest.
+const UPLOAD_SQL = `(a.author_kind = 'user' AND a.tags_json LIKE '%"attachment"%')`;
+// A file captured from a project's folder.
+const PROJECT_FILE_SQL = `tags_json LIKE '%"project"%'`;
+
 interface SearchArtifactsInput {
   query?: string;
   kind?: ArtifactKind;
   excludeKind?: ArtifactKind;
+  uploads?: ArtifactUploads;
   projectId?: string;
   provider?: ProviderKind;
-  dateRange?: ArtifactDateFilter;
   includeArchived?: boolean;
   limit?: number;
 }
@@ -288,9 +293,76 @@ export class LibraryService {
     this.objects = new LibraryObjectStore(join(this.rootDir, 'objects'));
     try {
       this.deduplicateDesignArtifacts();
+      this.foldProjectRepeats();
     } catch {
       // Best-effort upgrade backfill must never block Library startup.
     }
+  }
+
+  /**
+   * One-time upgrade: project files captured before repeats were folded, one
+   * card per run, become the versions of the newest card of their title.
+   */
+  private foldProjectRepeats(): void {
+    const key = 'fold_project_repeats_v1';
+    if (this.hasMetaKey(key)) return;
+    this.store.transaction(() => {
+      const rows = this.store.db
+        .prepare(
+          `SELECT * FROM artifacts
+           WHERE archived = 0 AND project_id IS NOT NULL AND source_path IS NOT NULL
+             AND ${PROJECT_FILE_SQL}
+           ORDER BY updated_at DESC`,
+        )
+        .all() as unknown as ArtifactRow[];
+      const groups = new Map<string, ArtifactRow[]>();
+      for (const row of rows) {
+        const group = `${row.project_id ?? ''}\0${row.title}`;
+        groups.set(group, [...(groups.get(group) ?? []), row]);
+      }
+      const versionsOf = this.store.db.prepare(
+        'SELECT id, content_hash FROM artifact_versions WHERE artifact_id IN (SELECT value FROM json_each(?)) ORDER BY created_at, version',
+      );
+      const moveVersion = this.store.db.prepare(
+        'UPDATE artifact_versions SET artifact_id = ?, version = ? WHERE id = ?',
+      );
+      const settleVersions = this.store.db.prepare(
+        'UPDATE artifact_versions SET version = -version WHERE artifact_id = ?',
+      );
+      const updateKeeper = this.store.db.prepare(
+        'UPDATE artifacts SET version_count = ?, current_version = ?, pinned = ? WHERE id = ?',
+      );
+      const deleteRow = this.store.db.prepare('DELETE FROM artifacts WHERE id = ?');
+      const deleteFts = this.store.hasFts5
+        ? this.store.db.prepare('DELETE FROM artifacts_fts WHERE artifact_id = ?')
+        : null;
+      for (const [keeper, ...repeats] of groups.values()) {
+        if (!repeats.length) continue;
+        const ids = [keeper.id, ...repeats.map((row) => row.id)];
+        const versions = versionsOf.all(JSON.stringify(ids)) as unknown as {
+          id: string;
+          content_hash: string | null;
+        }[];
+        // Negative first, so renumbering never collides with a version in place.
+        versions.forEach((version, index) => {
+          moveVersion.run(keeper.id, -(index + 1), version.id);
+        });
+        settleVersions.run(keeper.id);
+        const current =
+          versions.findLastIndex((version) => version.content_hash === keeper.content_hash) + 1;
+        updateKeeper.run(
+          versions.length,
+          current || versions.length,
+          Number([keeper, ...repeats].some((row) => row.pinned)),
+          keeper.id,
+        );
+        for (const repeat of repeats) {
+          deleteRow.run(repeat.id);
+          deleteFts?.run(repeat.id);
+        }
+      }
+      this.setMetaKey(key, String(Date.now()));
+    });
   }
 
   /**
@@ -702,7 +774,8 @@ export class LibraryService {
               tags_json = ?, preview_text = ?,
               design_link_json = ?, change_link_json = ?,
               version_count = ?, current_version = ?, updated_at = ?,
-              app_session_id = ?, provider = ?, model_id = ?, thread_title = ?, project_id = ?, project_title = ?
+              app_session_id = ?, provider = ?, model_id = ?, thread_title = ?, project_id = ?, project_title = ?,
+              source_path = ?
              WHERE id = ?`,
           )
           .run(
@@ -724,6 +797,8 @@ export class LibraryService {
             input.threadTitle ?? existing.thread_title,
             input.projectId ?? existing.project_id,
             input.projectTitle ?? existing.project_title,
+            // A folded project file follows its latest path, so a delete stops that one.
+            normalizedSourcePath ?? existing.source_path,
             existing.id,
           );
 
@@ -808,18 +883,29 @@ export class LibraryService {
     const key = `capture:file:${path}`;
     const previous = this.metaValue(key);
     if (previous === 'deleted') return;
-    const row = this.store.db
+    let content: Buffer | undefined;
+    let row = this.store.db
       .prepare(
         'SELECT * FROM artifacts WHERE source_path = ? ORDER BY archived, updated_at DESC LIMIT 1',
       )
       .get(path) as ArtifactRow | undefined;
+    if (!row && input.projectId && input.tags?.includes('project')) {
+      // Already folded into an earlier file's artifact, and unchanged since.
+      if (previous?.startsWith(`${signature}:`)) return;
+      content = readFileSync(path);
+      row = this.projectRepeat(input.projectId, capturedTitle(path, content, input));
+    }
     if (row?.archived) return;
     const titleKey = `capture:title:${path}`;
     const automatic = !row || row.title === this.metaValue(titleKey);
+    const upload = input.tags?.includes('attachment') === true;
     if (row && previous?.startsWith(`${signature}:`)) {
       // Profile discovery can precede the matching transcript at startup.
-      if (!row.app_session_id && input.appSessionId && row.author_kind === 'agent') {
-        if (automatic && (input.title !== basename(path) || input.tags?.includes('image'))) {
+      if (!row.app_session_id && input.appSessionId && (row.author_kind === 'agent' || upload)) {
+        if (
+          automatic &&
+          (upload || input.title !== basename(path) || input.tags?.includes('image'))
+        ) {
           row.title = capturedTitle(path, Buffer.alloc(0), input).slice(0, 160);
           this.setMetaKey(titleKey, row.title);
         }
@@ -848,14 +934,21 @@ export class LibraryService {
             .prepare(
               'UPDATE artifact_versions SET app_session_id=?,provider=?,model_id=? WHERE artifact_id=? AND content_hash=? AND app_session_id IS NULL AND author_kind=?',
             )
-            .run(row.app_session_id, row.provider, row.model_id, row.id, row.content_hash, 'agent');
+            .run(
+              row.app_session_id,
+              row.provider,
+              row.model_id,
+              row.id,
+              row.content_hash,
+              row.author_kind,
+            );
           this.syncArtifactFts(row);
         });
         this.notifyChanged();
       }
       return { artifact: rowToArtifact(row), changed: false };
     }
-    const content = readFileSync(path);
+    content ??= readFileSync(path);
     // Compare with the last external bytes, not an edit or restore in Library.
     const hash = createHash('sha256').update(content).digest('hex');
     if (row && (row.content_hash === hash || previous?.endsWith(`:${hash}`))) {
@@ -876,6 +969,22 @@ export class LibraryService {
     this.setMetaKey(key, `${signature}:${hash}`);
     if (automatic) this.setMetaKey(titleKey, artifact.title);
     return { artifact, changed: true };
+  }
+
+  /**
+   * The artifact an earlier file of the same title in the same project became.
+   * A tool that writes each run into a new folder (ui-qa/run-…/dark-shell.png)
+   * or each reply into a new file then adds versions to one artifact instead
+   * of a new card per run.
+   */
+  private projectRepeat(projectId: string, title: string): ArtifactRow | undefined {
+    return this.store.db
+      .prepare(
+        `SELECT * FROM artifacts
+         WHERE project_id = ? AND title = ? AND archived = 0 AND ${PROJECT_FILE_SQL}
+         ORDER BY updated_at DESC LIMIT 1`,
+      )
+      .get(projectId, title.trim().slice(0, 160)) as ArtifactRow | undefined;
   }
 
   captureOutputsDir(
@@ -1085,14 +1194,16 @@ export class LibraryService {
     const baseClauses: string[] = [];
     const baseParams: (string | number)[] = [];
 
+    const kind = input.uploads ? `CASE WHEN ${UPLOAD_SQL} THEN 'file' ELSE a.kind END` : 'a.kind';
     if (input.kind) {
-      baseClauses.push('a.kind = ?');
+      baseClauses.push(`${kind} = ?`);
       baseParams.push(input.kind);
     }
     if (input.excludeKind) {
-      baseClauses.push('a.kind != ?');
+      baseClauses.push(`${kind} != ?`);
       baseParams.push(input.excludeKind);
     }
+    if (input.uploads === 'exclude') baseClauses.push(`NOT ${UPLOAD_SQL}`);
     if (input.projectId) {
       baseClauses.push('a.project_id = ?');
       baseParams.push(input.projectId);
@@ -1101,18 +1212,6 @@ export class LibraryService {
       baseClauses.push('a.provider = ?');
       baseParams.push(input.provider);
     }
-    if (input.dateRange && input.dateRange !== 'all') {
-      const now = Date.now();
-      const cutoff =
-        input.dateRange === 'today'
-          ? now - 24 * 60 * 60 * 1000
-          : input.dateRange === 'week'
-            ? now - 7 * 24 * 60 * 60 * 1000
-            : now - 30 * 24 * 60 * 60 * 1000;
-      baseClauses.push('a.updated_at >= ?');
-      baseParams.push(cutoff);
-    }
-
     const queryText = input.query?.trim() ?? '';
     const ftsExpr = queryText && this.store.hasFts5 ? buildFtsQuery(queryText) : null;
 
