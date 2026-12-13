@@ -1,6 +1,6 @@
 import { authorizeFilesRoot, listFiles, readFilePreview } from './desktop';
 import type { FilePreviewPayload } from './desktopContract';
-import { normalizePath } from './pathComparison';
+import { comparablePath, normalizePath } from './pathComparison';
 import { pathFileName, relativeWorkspaceFilePath } from './pathDisplay';
 
 type PreviewResult = { preview: FilePreviewPayload; root: string } | { error: string };
@@ -30,8 +30,14 @@ async function findInWorkspace(
 ) {
   const tail = path.replace(/^\.\//, '');
   if (tail.startsWith('/')) return null;
+  const wanted = comparablePath(tail);
   const files = await list(root);
-  return files.find((file) => file === tail || file.endsWith(`/${tail}`)) ?? null;
+  return (
+    files.find((file) => {
+      const listed = comparablePath(file);
+      return listed === wanted || listed.endsWith(`/${wanted}`);
+    }) ?? null
+  );
 }
 
 // One detached preview owns the in-flight authorization/read. Cancellation is
