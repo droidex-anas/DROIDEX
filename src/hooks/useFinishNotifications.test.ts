@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test, { type TestContext } from 'node:test';
 import { act, createElement } from 'react';
 import { createRoot } from 'react-dom/client';
+import type { ServerEvent } from '@droidex/protocol';
 import { bridge } from '../lib/bridge';
 import { sessionSummary } from '../test/sessionSummary';
 import { useFinishNotifications } from './useFinishNotifications';
@@ -64,6 +65,11 @@ async function mountWithNotifications(t: TestContext, main: { pending: PendingOp
   t.mock.method(bridge, 'subscribeBatch', () => () => {});
   t.mock.method(bridge, 'subscribeRuntimeReplaced', () => () => {});
   t.mock.method(bridge, 'send', () => true);
+  let serve: (event: ServerEvent) => void = () => {};
+  t.mock.method(bridge, 'subscribe', (listener: typeof serve) => {
+    serve = listener;
+    return () => {};
+  });
   let getState!: () => AppState;
   let dispatch!: (action: Action) => void;
   function Harness() {
@@ -87,7 +93,13 @@ async function mountWithNotifications(t: TestContext, main: { pending: PendingOp
     for (const restore of restoreGlobals) restore();
   });
   await act(async () => root.render(createElement(StoreProvider, null, createElement(Harness))));
-  return { acks, getState: () => getState(), dispatch: (action: Action) => dispatch(action), push };
+  return {
+    acks,
+    getState: () => getState(),
+    dispatch: (action: Action) => dispatch(action),
+    push,
+    serve: (event: ServerEvent) => serve(event),
+  };
 }
 
 test('a notification click for a chat that has not loaded opens it once the chat arrives', async (t) => {
@@ -118,4 +130,38 @@ test('a late push for an older click does not replace the chat main opened', asy
   await act(async () => app.push({ appSessionId: 'older' }));
   assert.equal(app.getState().activeAppSessionId, 'newer');
   assert.deepEqual(app.acks, ['newer']);
+});
+
+test("a lead's banner clicked before the Projects list arrives opens its Project once it does", async (t) => {
+  const main = { pending: { appSessionId: 'lead' } as PendingOpen };
+  const app = await mountWithNotifications(t, main);
+  await act(async () => {
+    app.dispatch({
+      type: 'SESSION_LIST',
+      sessions: [sessionSummary('lead', { projectTools: 'lead-1' })],
+    });
+  });
+  assert.deepEqual(app.acks, []);
+
+  await act(async () => {
+    app.serve({
+      type: 'projects.snapshot',
+      projects: [
+        {
+          id: 'project-1',
+          name: 'Ship search',
+          goal: 'Make search fast',
+          cwd: '/repo',
+          lead: { provider: 'droid', appSessionId: 'lead' },
+          tasks: [],
+          waiting: [],
+          createdAt: 1,
+          updatedAt: 1,
+        },
+      ],
+    });
+  });
+  assert.equal(app.getState().activeProjectId, 'project-1');
+  assert.deepEqual(app.acks, ['lead']);
+  assert.equal(main.pending, null);
 });

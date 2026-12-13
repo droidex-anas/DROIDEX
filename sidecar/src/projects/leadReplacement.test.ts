@@ -36,4 +36,6 @@ test('a wake meant for a lead replaced mid-delivery goes to its replacement, not
   assert.match(second.prompts[0] ?? '', /Also the changelog/);
   assert.equal(first.prompts.length, 1);
   assert.notEqual(projects.find(id)?.lead.appSessionId, replaced);
+  // The replaced lead's tools no longer work, so its turn is stopped.
+  assert.ok(h.calls.some((call) => call.method === 'interrupt' && call.args[0] === 'lead'));
 });

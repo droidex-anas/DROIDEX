@@ -5,7 +5,6 @@ import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
-import { PROJECT_WAKE_CAP_ID } from '@droidex/protocol';
 import type { ProjectEvent, ProjectView, ServerEvent } from '@droidex/protocol';
 
 import { createProjectCommandHandler } from './bridge.js';
@@ -187,27 +186,39 @@ test('an answer is never lost with its question, whichever save fails', async (t
     }
   }
 });
-test('a second window cannot Stop a wake cap the first already continued', async (t) => {
+test('a Stop meant for an earlier wake cap cannot settle the next one', async (t) => {
   const p = await projects(t);
   const { id } = await p.create();
   const service = await p.service();
-  for (let i = 0; i < WAKE_CAP; i++) {
-    const wakes = await service.claimLeadWake(id);
-    await service.settleLeadWake(
-      id,
-      wakes.map((wake) => wake.id),
-    );
-    await service.queueWake(id, { kind: 'report', text: `report ${String(i)}` });
-  }
-  assert.deepEqual(await service.claimLeadWake(id), []);
-  const answer = { type: 'project.answer', projectId: id, waitingId: PROJECT_WAKE_CAP_ID };
-  await p.ok({ ...answer, answer: 'Continue' });
-  const stale = await p.send({ ...answer, answer: 'Stop' });
+  const reachCap = async (label: string) => {
+    for (let i = 0; i < WAKE_CAP; i++) {
+      const wakes = await service.claimLeadWake(id);
+      await service.settleLeadWake(
+        id,
+        wakes.map((wake) => wake.id),
+      );
+      await service.queueWake(id, { kind: 'report', text: `${label} ${String(i)}` });
+    }
+    assert.deepEqual(await service.claimLeadWake(id), []);
+    const cap = service.find(id)?.waiting.find((item) => item.kind === 'wake-cap');
+    assert.ok(cap);
+    return cap.id;
+  };
+  const answer = (waitingId: string, words: string) =>
+    p.send({ type: 'project.answer', projectId: id, waitingId, answer: words });
+
+  const first = await reachCap('first');
+  await p.ok({ type: 'project.answer', projectId: id, waitingId: first, answer: 'Continue' });
+  const second = await reachCap('second');
+  const stale = await answer(first, 'Stop');
   assert.ok('error' in stale && /no longer waiting/.test(stale.error));
-  assert.equal(service.find(id)?.goalWakes, 0);
+  assert.deepEqual(
+    service.find(id)?.waiting.map((item) => item.id),
+    [second],
+  );
   assert.deepEqual(
     service.find(id)?.inbox.map((wake) => wake.text),
-    [`report ${String(WAKE_CAP - 1)}`],
+    [`second ${String(WAKE_CAP - 1)}`],
   );
 });
 test('a Project needs a name, a goal and a folder that exists', async (t) => {

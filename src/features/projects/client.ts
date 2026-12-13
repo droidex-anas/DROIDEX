@@ -36,7 +36,7 @@ const pending = new Map<
 
 export function useProjects(): ProjectsSnapshot {
   initialize();
-  return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+  return useSyncExternalStore(subscribeProjects, getSnapshot, getSnapshot);
 }
 
 /** The Projects as last published, for code outside React. */
@@ -244,7 +244,8 @@ function isSuccess<Type extends Reply['type']>(reply: Reply, type: Type): reply 
   return reply.type === type && reply.ok;
 }
 
-function subscribe(listener: () => void): () => void {
+/** Calls `listener` after each change to what `readProjects` returns. */
+export function subscribeProjects(listener: () => void): () => void {
   listeners.add(listener);
   return () => listeners.delete(listener);
 }

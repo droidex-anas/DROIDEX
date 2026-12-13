@@ -36,6 +36,10 @@ const LEGACY_CHAT_BRIEF_PREFIX = 'Another DROIDEX chat started this conversation
 const LEGACY_THREAD_BRIEF_PREFIX = 'You are an independent DROIDEX thread:';
 const LEGACY_STARTED_BY = /^Started by: (.+)$/m;
 const LEGACY_BRIEF_TASK = '\nTask:\n';
+// OpenCode and Devin leads once took the lead guide at the head of every wake.
+// Remove with the archive migration too.
+const LEGACY_LEAD_GUIDE =
+  /^You lead a DROIDEX Project\.[\s\S]*?\n\n(?=From DROIDEX, not the user: )/;
 
 const MESSAGE_HEAD = /^(.+?)\s*\((?:thread|chat) [^)]+\):\s*$/;
 const PROJECT_WAKE_HEAD = /^(.+?) \(wake [0-9a-f]{8}-[0-9a-f-]{27}\):$/;
@@ -53,8 +57,9 @@ export interface ChatNotice {
 }
 
 /** What a prompt DROIDEX wrote says, one notice per message; null for the user's own words. */
-export function chatNotices(text: string | undefined): ChatNotice[] | null {
-  if (!text) return null;
+export function chatNotices(saved: string | undefined): ChatNotice[] | null {
+  if (!saved) return null;
+  const text = saved.replace(LEGACY_LEAD_GUIDE, '');
   const started = STARTED.exec(text);
   if (started) {
     const body = text.slice(started[0].length).trim();

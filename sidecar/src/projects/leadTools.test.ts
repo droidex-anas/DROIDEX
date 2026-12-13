@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import { unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import test from 'node:test';
-import { PROJECT_WAKE_CAP_ID } from '@droidex/protocol';
 
 import { deferred } from '../testing/deferred.js';
 import {
@@ -547,7 +546,7 @@ test('the cap and five lead questions coexist, even when the lead repeats the ca
   await service.queueWake(id, { kind: 'report', text: 'Held' });
   const ask = (question: string) => call('ask_user', { question, options: ['Yes', 'No'] });
   await Promise.all([ask('Ship?'), service.claimLeadWake(id)]);
-  const cap = service.leadRecord(id).waiting.find((item) => item.id === PROJECT_WAKE_CAP_ID);
+  const cap = service.leadRecord(id).waiting.find((item) => item.kind === 'wake-cap');
   assert.ok(cap);
   await ask(cap.text);
   for (const text of ['When?', 'Where?', 'Why?']) await ask(text);

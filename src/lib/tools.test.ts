@@ -377,6 +377,9 @@ test('a Project tool says what it did to the Project, under any harness prefix',
   assert.equal(tool(project('ask_user'), {}, 'x', true), "Didn't ask you a question");
   assert.equal(tool(project('read_team'), { file: 'team' }), 'Read TEAM.md');
   assert.equal(tool(project('read_team'), { file: 'all' }), 'Read the team files');
+  // A lead's arguments are model output: odd ones name the team files, never throw.
+  for (const file of ['__proto__', 'toString', { toString: 1 }, 7])
+    assert.equal(tool(project('read_team'), { file }), 'Read the team files');
   assert.equal(
     tool(project('write_note'), { title: 'Why the cache lives in the sidecar', text: 'x' }),
     'Added a note: Why the cache lives in\u2026',

@@ -17,7 +17,7 @@ import {
 import { useStoreApi, useStoreDispatch, type AppState } from './useStore';
 import { isChatInView } from '../features/tabs/tabStrip';
 import { OUTSIDE_SECRETS_NOTIFICATION } from '../lib/secrets';
-import { readProjects } from '../features/projects/client';
+import { readProjects, subscribeProjects } from '../features/projects/client';
 
 // Desktop finish banners: working→idle sessions raise a short OS notification.
 // Clicks open that chat via a main-process pending queue (push + focus pull);
@@ -94,11 +94,13 @@ export function useFinishNotifications(enabled: boolean): void {
       if (isDocumentVisible()) readPending();
     };
 
-    const unsubActivate = onNotificationActivate(readPending);
-    const unsubStore = store.subscribe(() => {
+    const retryHeld = () => {
       if (readInFlight || heldAppSessionId === null) return;
       if (canOpen(store.getState(), heldAppSessionId)) readPending();
-    });
+    };
+    const unsubActivate = onNotificationActivate(readPending);
+    const unsubStore = store.subscribe(retryHeld);
+    const unsubProjects = subscribeProjects(retryHeld);
     window.addEventListener('focus', readPending);
     const unsubVisibility = subscribeVisibilityChange(onVisibility);
     readPending();
@@ -107,6 +109,7 @@ export function useFinishNotifications(enabled: boolean): void {
       generation += 1;
       unsubActivate();
       unsubStore();
+      unsubProjects();
       window.removeEventListener('focus', readPending);
       unsubVisibility();
     };

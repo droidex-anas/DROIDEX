@@ -70,6 +70,22 @@ test("a Project wake renders one notice per wake, the user's words as theirs, wi
   ]);
 });
 
+test('a wake an OpenCode or Devin lead saved with the lead guide ahead of it still reads as a notice', () => {
+  const guide = [
+    'You lead a DROIDEX Project. You were given its goal and you answer for the result.',
+    '- Delegate every task with start_agent.',
+  ].join('\n');
+  const wake = [
+    'From DROIDEX, not the user: your Project woke you.',
+    'This is wake 1 of 10 on the current goal.',
+    '',
+    'A worker reported (wake 3f2a9c4e-1b7d-4e55-9a60-0c8d7e6f5a41):\nT1 done: the draft is in tasks/T1.',
+    '',
+  ].join('\n');
+  assert.deepEqual(chatNotices(`${guide}\n\n${wake}`), [{ lead: 'A worker reported', body: '' }]);
+  assert.equal(chatNotices(`${guide}\n\nShip it on Friday.`), null);
+});
+
 test("a worker's report or request shows in the lead's chat as one line naming the task, never its words", () => {
   const head = 'From DROIDEX, not the user: your Project woke you.';
   const native = (prompt: string) =>

@@ -6,12 +6,11 @@ import {
   ShieldCheck,
   type IconComponent,
 } from '@droidex/icons';
-import {
-  PROJECT_WAKE_CAP_ID,
-  type PermissionOutcome,
-  type PermissionRequest,
-  type ProjectView,
-  type ProjectWaiting,
+import type {
+  PermissionOutcome,
+  PermissionRequest,
+  ProjectView,
+  ProjectWaiting,
 } from '@droidex/protocol';
 import {
   shallowEqual,
@@ -31,11 +30,11 @@ const LOOKS = {
   gate: { icon: ShieldCheck, iconClassName: 'text-warning', kind: 'Approval' },
   question: { icon: CircleInfo, iconClassName: 'text-muted', kind: 'Question' },
   failure: { icon: CircleAlert, iconClassName: 'text-danger', kind: 'Failed' },
+  'wake-cap': { icon: CirclePause, iconClassName: 'text-muted', kind: 'Lead paused' },
 } satisfies Record<
   ProjectWaiting['kind'],
   { icon: IconComponent; iconClassName: string; kind: string }
 >;
-const CAP_LOOK = { icon: CirclePause, iconClassName: 'text-muted', kind: 'Lead paused' };
 
 type StripItem =
   | { kind: 'permission'; key: string; taskId: string; request: PermissionRequest }
@@ -184,7 +183,7 @@ function WaitingEntry({ projectId, item }: { projectId: string; item: ProjectWai
   const [error, setError] = useState<string | null>(null);
   const [replying, setReplying] = useState(item.options.length === 0);
   const [reply, setReply] = useState('');
-  const cap = item.id === PROJECT_WAKE_CAP_ID;
+  const cap = item.kind === 'wake-cap';
 
   const answer = async (text: string) => {
     if (busy || !text.trim()) return;
@@ -201,12 +200,7 @@ function WaitingEntry({ projectId, item }: { projectId: string; item: ProjectWai
   };
 
   return (
-    <Entry
-      {...(cap ? CAP_LOOK : LOOKS[item.kind])}
-      taskId={item.taskId}
-      text={item.text}
-      error={error}
-    >
+    <Entry {...LOOKS[item.kind]} taskId={item.taskId} text={item.text} error={error}>
       {cap ? (
         <>
           <Button variant="ghost" size="sm" disabled={busy} onClick={() => void answer('Stop')}>
@@ -319,7 +313,8 @@ function Entry({
 
 function rank(item: ProjectWaiting): number {
   if (item.kind === 'gate') return 0;
-  if (item.kind === 'question') return item.id === PROJECT_WAKE_CAP_ID ? 2 : 1;
+  if (item.kind === 'question') return 1;
+  if (item.kind === 'wake-cap') return 2;
   return 3;
 }
 

@@ -120,6 +120,8 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
   private readonly wakes = new Map<string, Wake>();
   private readonly questions = new Map<string, Map<string, SessionQuestion>>();
   private readonly answered = new Map<string, { by: 'user' | 'lead'; at: number }>();
+  /** Each Project's lead chat as last seen, so a replaced one can be stopped. */
+  private readonly leads = new Map<string, string | undefined>();
 
   constructor(
     private readonly projects: ProjectService,
@@ -145,8 +147,10 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
     for (const { id } of this.projects.list()) {
       for (const task of this.projects.find(id)?.tasks ?? []) await this.pauseStaleWorker(id, task);
       await this.findWorkspaces(id);
+      this.leads.set(id, this.projects.find(id)?.lead.appSessionId);
     }
     this.unsubscribeProjects = this.projects.onChange((projectId) => {
+      this.stopReplacedLead(projectId);
       this.releaseUnusedPorts(projectId);
       this.promoteQueuedWorkers(projectId);
     });
@@ -162,6 +166,30 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
     this.unsubscribeProjects?.();
     this.queue.close();
     for (const key of this.portRanges.keys()) this.releaseUnusedRange(key, false);
+  }
+
+  /**
+   * A replaced lead's tools stop working, so its turn ends too, and with it
+   * any request it waits on that the Project view no longer shows.
+   */
+  private stopReplacedLead(projectId: string): void {
+    const previous = this.leads.get(projectId);
+    const record = this.projects.find(projectId);
+    if (!record) {
+      this.leads.delete(projectId);
+      return;
+    }
+    const current = record.lead.appSessionId;
+    this.leads.set(projectId, current);
+    if (previous === undefined || previous === current) return;
+    this.manager
+      .handle({ type: 'session.interrupt', appSessionId: previous })
+      .catch((error: unknown) => {
+        this.failed(
+          projectId,
+          `The previous lead could not be stopped: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      });
   }
 
   private releaseUnusedRange(key: string, assigned: boolean): void {

@@ -9,7 +9,6 @@ import type {
   ProjectView,
   ProviderKind,
 } from '@droidex/protocol';
-import { PROJECT_WAKE_CAP_ID } from '@droidex/protocol';
 
 import {
   editTeamLine,
@@ -793,7 +792,7 @@ export class ProjectService {
     return this.change(async () => {
       checkCurrent();
       const record = this.leadRecord(projectId);
-      const open = withoutCapItem(record).filter((item) => item.kind === 'question');
+      const open = record.waiting.filter((item) => item.kind === 'question');
       const same = open.find((item) => item.taskId === taskId && item.text === text);
       if (same) return { waitingId: same.id };
       if (open.length >= 5)
@@ -1410,10 +1409,11 @@ export class ProjectService {
       const wakes =
         record.goalWakes < WAKE_CAP ? inbox : inbox.filter((wake) => wake.kind === 'message');
       const heldBack = inbox.length > wakes.length;
-      if (heldBack && !record.waiting.some((item) => item.id === PROJECT_WAKE_CAP_ID)) {
+      if (heldBack && !record.waiting.some((item) => item.kind === 'wake-cap')) {
+        // Each cap is its own item, so an answer to an earlier one cannot settle it.
         const item = {
-          id: PROJECT_WAKE_CAP_ID,
-          kind: 'question' as const,
+          id: randomUUID(),
+          kind: 'wake-cap' as const,
           text: `The lead has been woken ${String(WAKE_CAP)} times on this goal. Continue for ${String(WAKE_CAP)} more wakes, or stop?`,
           options: ['Continue', 'Stop'],
           createdAt: this.now(),
@@ -1487,22 +1487,25 @@ export class ProjectService {
    * without the other.
    */
   answer(projectId: string, waitingId: string, answer: string): Promise<void> {
-    const cap = waitingId === PROJECT_WAKE_CAP_ID;
-    if (cap && answer !== 'Continue' && answer !== 'Stop')
-      return Promise.reject(new Error('Answer Continue or Stop.'));
     return this.change(async () => {
       const record = this.leadRecord(projectId);
       // Another window may have answered first; its answer stands.
       const item = record.waiting.find(({ id }) => id === waitingId);
       if (!item) throw new Error('That is no longer waiting on you.');
-      if (cap) return answer === 'Continue' ? this.continued(record) : this.stopped(record);
+      if (item.kind === 'wake-cap') {
+        if (answer === 'Continue') return this.continued(record);
+        if (answer === 'Stop') return this.stopped(record);
+        throw new Error('Answer Continue or Stop.');
+      }
       const text =
         item.kind === 'question'
           ? `You asked: ${item.text}\nThe user answered: ${answer}`
           : `About: ${item.text}\nThe user said: ${answer}`;
       // Saving reconciles the task, which resumes once nothing else holds it.
       const waiting =
-        item.kind === 'question' ? record.waiting.filter((entry) => entry !== item) : record.waiting;
+        item.kind === 'question'
+          ? record.waiting.filter((entry) => entry !== item)
+          : record.waiting;
       const inbox = this.appendWake(record, this.leadWake('message', text));
       await this.writeLeadAfter(await this.replace({ ...record, waiting, inbox }));
     });
@@ -1620,7 +1623,12 @@ export class ProjectService {
   }
 }
 
-const waitingOrder = { gate: 0, failure: 1, question: 2 };
+const waitingOrder: Record<ProjectWaiting['kind'], number> = {
+  gate: 0,
+  failure: 1,
+  question: 2,
+  'wake-cap': 2,
+};
 
 function ownsGate(record: ProjectRecord, gate: Gate): boolean {
   const task = record.tasks.find((entry) => entry.id === gate.taskId);
@@ -1675,7 +1683,7 @@ function startItemId(task: ProjectTask): string {
 }
 
 function withoutCapItem(record: Readonly<ProjectRecord>): ProjectRecord['waiting'] {
-  return record.waiting.filter((item) => item.id !== PROJECT_WAKE_CAP_ID);
+  return record.waiting.filter((item) => item.kind !== 'wake-cap');
 }
 
 function holdsSlot(task: ProjectTask): boolean {

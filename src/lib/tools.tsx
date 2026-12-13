@@ -238,13 +238,12 @@ function said(
   };
 }
 
-const TEAM_FILES: Partial<Record<string, string>> = {
-  team: 'TEAM.md',
-  plan: 'PLAN.md',
-  brief: 'the brief',
-  notes: 'the notes',
-  all: 'the team files',
-};
+const TEAM_FILES = new Map([
+  ['team', 'TEAM.md'],
+  ['plan', 'PLAN.md'],
+  ['brief', 'the brief'],
+  ['notes', 'the notes'],
+]);
 
 /* A Project tool's row says what it did, past tense and quiet; the task it
    acted on is the object. A finished call's result names what the request
@@ -377,7 +376,7 @@ function projectToolLabel(
         failed,
         'Read',
         'Reading',
-        TEAM_FILES[String(args.file)] ?? 'the team files',
+        (typeof args.file === 'string' ? TEAM_FILES.get(args.file) : undefined) ?? 'the team files',
         "Didn't read",
       );
     default:

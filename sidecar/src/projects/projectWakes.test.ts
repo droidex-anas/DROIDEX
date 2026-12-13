@@ -145,7 +145,7 @@ test('after ten wakes on a goal the lead is held, and the count survives a resta
   const record = p.service.find(p.id);
   assert.equal(record?.inbox.length, 2);
   assert.deepEqual(
-    record?.waiting.map((item) => [item.id, item.options]),
+    record?.waiting.map((item) => [item.kind, item.options]),
     [['wake-cap', ['Continue', 'Stop']]],
   );
 });

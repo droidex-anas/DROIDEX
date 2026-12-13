@@ -1,10 +1,6 @@
 import { readFile, rm } from 'node:fs/promises';
 import { z } from 'zod';
-import {
-  DROID_PROFILES,
-  PROJECT_TASK_STATES,
-  PROVIDER_KINDS,
-} from '@droidex/protocol';
+import { DROID_PROFILES, PROJECT_TASK_STATES, PROVIDER_KINDS } from '@droidex/protocol';
 
 import { writeFileAtomically } from './atomicWrite.js';
 import type { ProjectRecord } from './types.js';
@@ -129,7 +125,7 @@ const recordSchema = z
         z
           .object({
             ...waitingItem,
-            kind: z.enum(['question', 'failure']),
+            kind: z.enum(['question', 'failure', 'wake-cap']),
             taskId: text.optional(),
             options: z.array(z.string()),
           })

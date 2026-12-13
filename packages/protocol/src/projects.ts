@@ -30,10 +30,8 @@ export interface ProjectTaskView {
   state: ProjectTaskState;
 }
 
-export const PROJECT_WAITING_KINDS = ['question', 'gate', 'failure'] as const;
-
-/** Id of the one "Waiting on you" item the lead's wake cap raises; it takes Continue or Stop. */
-export const PROJECT_WAKE_CAP_ID = 'wake-cap';
+/** `wake-cap` is the one item the lead's wake cap raises; it takes Continue or Stop. */
+export const PROJECT_WAITING_KINDS = ['question', 'gate', 'failure', 'wake-cap'] as const;
 
 /** Something the Project cannot move past without the user. */
 export interface ProjectWaiting {
