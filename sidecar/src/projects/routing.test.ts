@@ -3,7 +3,7 @@ import test from 'node:test';
 import type { ProviderKind } from '@droidex/protocol';
 import { harnessNames } from '../providers/providerKind.js';
 import { parsePlan, parseTeam, type Parsed } from './formats.js';
-import { classifyModelCost, routeTask } from './routing.js';
+import { routeTask } from './routing.js';
 
 type Input = Parameters<typeof routeTask>[0];
 type Limit = Input['limits'][number];
@@ -168,12 +168,12 @@ test('skips above 80% over five hours or at 90% weekly even when preferred, citi
     ],
     {
       team: team('- writer: codex, claude'),
-      formatResetTime: (iso) => (iso === early ? '5:10 AM' : '9:00 AM'),
     },
   );
   assert.deepEqual(result.options, []);
+  const reset = new Date(early).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
   assert.deepEqual(result.skipped, [
-    { harness: 'codex', reason: 'Codex (81% used, resets 5:10 AM)' },
+    { harness: 'codex', reason: `Codex (81% used, resets ${reset})` },
     { harness: 'claude', reason: 'Claude Code (90% used)' },
     { harness: 'droid', reason: 'Droid (100% used)' },
   ]);
@@ -254,11 +254,6 @@ test('prices provider prefixes and bracket suffixes without changing launch IDs'
 });
 
 test('uses the latest catalog rate inside a cost bucket and ranks explicit free before paid and unpriced', () => {
-  assert.deepEqual(classifyModelCost('gpt-5.6-luna'), {
-    cost: 'low',
-    inputMicrousdPerMtok: 200_000,
-    outputMicrousdPerMtok: 1_200_000,
-  });
   const result = route(
     [
       room('opencode', 10),
@@ -313,6 +308,30 @@ test('distinguishes missing installations from missing sign-ins and labels skipp
     { harness: 'droid', reason: 'Droid Main (not signed in)' },
     { harness: 'droid', reason: 'Droid Alt (not signed in)' },
   ]);
+});
+
+test('uses each profile’s own model and cost, and never ranks a missing model', () => {
+  const result = route(
+    [row('droid'), row('droid', { profile: 'alt', label: 'Alt' }), row('codex')],
+    {
+      availability: {
+        ...availability,
+        droid: {
+          ...availability.droid,
+          profileModels: new Map([['alt', { defaultModel: 'alt-only', freeModel: true }]]),
+        },
+        codex: { installed: true, defaultModel: '' },
+      },
+    },
+  );
+  assert.deepEqual(
+    result.options.map(({ profile, model, cost }) => [profile, model, cost]),
+    [
+      ['alt', 'alt-only', 'free'],
+      ['main', 'gpt-6-luna', 'low'],
+    ],
+  );
+  assert.deepEqual(result.skipped, [{ harness: 'codex', reason: 'Codex (no models available)' }]);
 });
 
 test('ranks Droid profiles separately and caps the ranked list after considering every row', () => {

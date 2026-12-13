@@ -9,10 +9,11 @@ import type {
 } from '@droidex/protocol';
 
 import type { AutomationDeliveryReceipt } from '../automations/types.js';
+import { enabledDroidProfiles } from '../droidProfiles.js';
 import { git, sanitizeSegment } from '../gitWorktrees.js';
 import type { SessionManager } from '../SessionManager.js';
 import { parseBrief, parsePlan } from './formats.js';
-import { launchWorker, type LeadToolPort } from './leadTools.js';
+import { launchWorker, workerModel, type LeadToolPort } from './leadTools.js';
 import { parsePortRange, portRangeEnv, PortRanges, type PortRange } from './portRanges.js';
 import type { ProjectRole } from './projectMcpPolicy.js';
 import { createProjectMcpServer } from './projectMcpServer.js';
@@ -36,7 +37,7 @@ import type { WorkerToolPort } from './workerTools.js';
 
 type Manager = Pick<
   SessionManager,
-  'handle' | 'approveFor' | 'answerQuestion' | 'whenSessionsKnown' | 'harnessLimits'
+  'handle' | 'approveFor' | 'answerQuestion' | 'whenSessionsKnown' | 'harnessLimits' | 'altModels'
 > & {
   readonly chatLaunches: ProjectSessions;
 };
@@ -331,9 +332,11 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
       const checkCurrent = () => {
         if (!isCurrent()) throw new Error('This Project is no longer active.');
       };
-      const [plan, brief] = await Promise.all([
+      const { harness, profile, model } = task.queuedLaunch;
+      const [plan, brief, info] = await Promise.all([
         this.projects.readPlan(projectId),
         this.projects.readBrief(projectId, id),
+        this.harness(harness, profile),
       ]);
       if (!isCurrent()) return;
       const latest = this.projects.find(projectId)?.tasks.find((entry) => entry.id === id);
@@ -341,15 +344,10 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
       const parsedPlan = plan && parsePlan(plan.content);
       const spec = parsedPlan?.ok && parsedPlan.value.tasks.find((entry) => entry.id === id);
       const parsedBrief = brief && parseBrief(brief.content, id);
-      if (
-        !plan ||
-        !spec ||
-        spec.harness !== task.queuedLaunch.harness ||
-        !brief ||
-        !parsedBrief?.ok
-      )
+      if (!plan || !spec || spec.harness !== harness || !brief || !parsedBrief?.ok)
         throw new Error(`${id}'s queued brief or plan is missing or invalid.`);
 
+      workerModel(harness, info, model);
       const launched = await launchWorker(
         this.projects,
         projectId,
@@ -535,15 +533,18 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
     const catalog = await this.sessions.catalog();
     function availabilityFor(provider: ProviderKind) {
       const status = catalog.find((entry) => entry.provider === provider);
-      const model = defaultModel(status);
       return {
-        installed: status !== undefined && status.readiness !== 'missing',
-        defaultModel: model?.id ?? '',
-        freeModel: model?.costTier?.trim().toLowerCase() === 'free',
+        installed: status?.readiness !== 'missing',
+        ...modelChoice(status),
       };
     }
+    const profileModels = new Map<DroidProfile, ReturnType<typeof modelChoice>>();
+    for (const profile of enabledDroidProfiles()) {
+      const models = this.manager.altModels(profile);
+      if (models.length) profileModels.set(profile, modelChoice({ models }));
+    }
     return {
-      droid: availabilityFor('droid'),
+      droid: { ...availabilityFor('droid'), profileModels },
       claude: availabilityFor('claude'),
       codex: availabilityFor('codex'),
       devin: availabilityFor('devin'),
@@ -560,14 +561,18 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
     const login = provider === 'droid' ? (profile ?? 'main') : null;
     const row = harnesses.find((entry) => entry.profile === login);
     const limit = { overLimit: row?.state === 'over', resetAt: row && limitReset(row) };
-    const model = defaultModel(status);
-    if (status?.readiness !== 'ready' || !row?.signed_in || !model)
+    // A CLI login can renew an expired token on launch even when usage is unreadable.
+    if (status?.readiness !== 'ready' || (profile && !enabledDroidProfiles().includes(profile)))
       return { available: false as const, ...limit };
+    const alt = provider === 'droid' && profile ? this.manager.altModels(profile) : undefined;
+    const selection = alt?.length ? { models: alt } : status;
+    const { defaultModel } = modelChoice(selection);
+    if (!defaultModel) return { available: false as const, ...limit };
     return {
       available: true as const,
       ...limit,
-      models: status.models.map(({ id }) => id),
-      defaultModel: model.id,
+      models: selection.models.length ? selection.models.map(({ id }) => id) : [defaultModel],
+      defaultModel,
     };
   }
 
@@ -847,23 +852,28 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
   }
 }
 
-function defaultModel(status: ProviderStatus | undefined) {
-  if (!status) return undefined;
-  return (
-    status.models.find(({ id }) => id === status.defaultModelId) ??
-    status.models.find(({ isDefault }) => isDefault) ??
-    status.models.at(0)
-  );
+function modelChoice(status?: Pick<ProviderStatus, 'models' | 'defaultModelId'>) {
+  const model =
+    status?.models.find(({ id }) => id === status.defaultModelId) ??
+    status?.models.find(({ isDefault }) => isDefault) ??
+    status?.models.at(0);
+  return {
+    defaultModel: model?.id ?? status?.defaultModelId,
+    freeModel: model?.costTier?.trim().toLowerCase() === 'free',
+  };
 }
 
 function limitReset(row: Awaited<ReturnType<LeadToolPort['limits']>>['harnesses'][number]) {
-  const five = row.five_hour_resets_at ? Date.parse(row.five_hour_resets_at) : undefined;
-  const week = row.weekly_resets_at ? Date.parse(row.weekly_resets_at) : undefined;
-  if (five === undefined || week === undefined) return five ?? week;
-  const fiveOver = (row.five_hour_used_pct ?? 0) >= 100;
-  const weekOver = (row.weekly_used_pct ?? 0) >= 100;
-  if (fiveOver !== weekOver) return fiveOver ? five : week;
-  return Math.min(five, week);
+  const windows = [
+    { used: row.five_hour_used_pct, reset: row.five_hour_resets_at },
+    { used: row.weekly_used_pct, reset: row.weekly_resets_at },
+  ];
+  const exhausted = windows.filter(({ used }) => used !== null && used >= 100);
+  const resets = (exhausted.length ? exhausted : windows)
+    .map(({ reset }) => Date.parse(reset ?? ''))
+    .filter(Number.isFinite);
+  if (exhausted.length) return resets.length === exhausted.length ? Math.max(...resets) : undefined;
+  return resets.length ? Math.min(...resets) : undefined;
 }
 
 const readWorktreeChanges: LeadToolPort['workerChanges'] = async (worktree) => {

@@ -257,24 +257,40 @@ function teamEntries(text: string, problems: string[]) {
   return items;
 }
 
+function teamRoute(entry: string): TeamRoute | undefined {
+  const route = /^([^:\n]+):\s*(.+)$/.exec(entry);
+  if (!route) return undefined;
+  const harnesses = route[2].split(',').map((name) => harness(name.trim()));
+  if (!harnesses.every((kind) => kind !== undefined) || new Set(harnesses).size < harnesses.length)
+    return undefined;
+  return { kind: route[1].trim(), harnesses };
+}
+
+/** Ranking can use complete preferences while the rest of TEAM.md is still a draft. */
+export function parseTeamRouting(text: string): TeamRoute[] {
+  const routing: TeamRoute[] = [];
+  for (const section of sections(lines(text)).found) {
+    if (section.heading.text.slice(3).trim() !== 'Routing') continue;
+    for (const { text } of section.lines) {
+      if (!text.startsWith('- ')) continue;
+      const route = teamRoute(text.slice(2).trim());
+      if (route) routing.push(route);
+    }
+  }
+  return routing;
+}
+
 export function parseTeam(text: string): Parsed<Team> {
   const problems: string[] = [];
   const items = teamEntries(text, problems);
   const routing: TeamRoute[] = [];
   for (const { text: entry } of items.get('Routing')?.entries ?? []) {
-    const route = /^([^:\n]+):\s*(.+)$/.exec(entry);
-    const [, kind = '', named = ''] = route ?? [];
-    const names = named.split(',').map((name) => name.trim());
-    const harnesses = names.map(harness);
-    if (
-      !route ||
-      !harnesses.every((kind) => kind !== undefined) ||
-      new Set(names).size < names.length
-    )
+    const route = teamRoute(entry);
+    if (!route)
       problems.push(
         `TEAM.md routing "${entry}" reads "- <kind of task>: <harness>, <harness>", with harnesses from ${PROVIDER_KINDS.join(', ')}, each once.`,
       );
-    else routing.push({ kind: kind.trim(), harnesses });
+    else routing.push(route);
   }
   return result(problems, {
     rules: items.get('Rules')?.entries.map((entry) => entry.text) ?? [],

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { TestContext } from 'node:test';
@@ -29,6 +29,16 @@ export const tasks = ['T1', 'T2', 'T3', 'T4'].map((id) => ({
 export const plan = { tasks, reason: 'Split the work' };
 export const start = { task: 'T1', task_text: 'Implement the change', may_touch: ['docs/**'] };
 export const end = { task: 'T1', mode: 'end', reason: 'Review' };
+
+export async function enableAlt(t: TestContext, root: string) {
+  const home = join(root, '.droid-alt-home');
+  process.env.DROIDEX_ALT_HOME = home;
+  t.after(() => {
+    delete process.env.DROIDEX_ALT_HOME;
+  });
+  await mkdir(join(home, '.factory'), { recursive: true });
+  await writeFile(join(home, '.factory', 'auth.v2.key'), '');
+}
 
 export function testLimits(
   usage: (provider: ProviderKind) => UsageReading | undefined = () => undefined,

@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
-import { mkdir, unlink, writeFile } from 'node:fs/promises';
+import { unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import test from 'node:test';
 
 import { deferred } from '../testing/deferred.js';
 import {
+  enableAlt,
   end,
   goal,
   plan,
@@ -15,6 +16,7 @@ import {
   user,
 } from '../testing/leadToolFixture.js';
 import { parseBrief, parseTeam } from './formats.js';
+import type { LeadToolPort } from './leadTools.js';
 import { readPullRequest } from './pullRequests.js';
 import { WAKE_CAP, WAKE_CAP_ITEM_ID } from './ProjectService.js';
 import { ProjectFolder } from './projectFolder.js';
@@ -79,14 +81,30 @@ test('route treats missing or blank TEAM.md as no preferences', async (t) => {
   assert.equal(await call('route', { task: 'T1' }), expected);
 });
 
+test('route uses valid preferences alongside draft rules and malformed routing lines', async (t) => {
+  const { call, root, id } = await project(t);
+  await call('update_plan', plan);
+  const draft = `# TEAM
+## Rules
+Still drafting this rule
+## Decisions
+- builder: claude
+## Routing
+- builder: codex, unknown
+- builder: opencode, devin
+`;
+  assert.equal(parseTeam(draft).ok, false);
+  await writeFile(join(root, id, 'TEAM.md'), draft);
+  const result: ReturnType<typeof routeTask> = JSON.parse(await call('route', { task: 'T1' }));
+  assert.deepEqual(
+    result.options.slice(0, 2).map(({ harness }) => harness),
+    ['opencode', 'devin'],
+  );
+});
+
 test('check_limits preserves all usage fields and filters by harness, not Droid login', async (t) => {
   const { call, root, port } = await project(t);
-  process.env.DROIDEX_ALT_HOME = root;
-  t.after(() => {
-    delete process.env.DROIDEX_ALT_HOME;
-  });
-  await mkdir(join(root, '.factory'));
-  await writeFile(join(root, '.factory', 'auth.v2.key'), '');
+  await enableAlt(t, root);
   const all = await port.limits();
   assert.equal(await call('check_limits', {}), JSON.stringify(all));
   assert.deepEqual(
@@ -543,8 +561,7 @@ test('the cap and five lead questions coexist, even when the lead repeats the ca
   );
 });
 
-test('a wake set by a replaced lead never reaches the stored queue', async (t) => {
-  const { id, call, port, open } = await project(t);
+function replaceLeadOnSave(t: test.TestContext, port: LeadToolPort) {
   const save = ProjectStore.prototype.save;
   t.mock.method(
     ProjectStore.prototype,
@@ -554,6 +571,11 @@ test('a wake set by a replaced lead never reaches the stored queue', async (t) =
       return save.apply(this, args);
     },
   );
+}
+
+test('a wake set by a replaced lead never reaches the stored queue', async (t) => {
+  const { id, call, port, open } = await project(t);
+  replaceLeadOnSave(t, port);
   await call('set_wake', { kind: 'time', in_minutes: 5, note: 'Check' }, /no longer active/);
   assert.deepEqual((await open()).leadRecord(id).wakes, []);
 });
@@ -642,15 +664,7 @@ test('a replacement lead invalidates a TEAM edit queued behind another write', a
 test('a lead replaced during record save cannot commit its question', async (t) => {
   const { service, port, id, call, open } = await project(t);
   await call('update_plan', plan);
-  const save = ProjectStore.prototype.save;
-  t.mock.method(
-    ProjectStore.prototype,
-    'save',
-    function (this: ProjectStore, ...args: Parameters<typeof save>) {
-      port.isCurrent = () => false;
-      return save.apply(this, args);
-    },
-  );
+  replaceLeadOnSave(t, port);
   await call('ask_user', question, /no longer active/);
   assert.deepEqual((await open()).leadRecord(id).waiting, []);
   assert.deepEqual(service.leadRecord(id).waiting, []);
@@ -660,15 +674,7 @@ test('lead replacement between the plan and record writes restores the old plan'
   const { port, call, read, open, id } = await project(t);
   await call('update_plan', plan);
   const previous = await read('PLAN.md');
-  const save = ProjectStore.prototype.save;
-  t.mock.method(
-    ProjectStore.prototype,
-    'save',
-    function (this: ProjectStore, ...args: Parameters<typeof save>) {
-      port.isCurrent = () => false;
-      return save.apply(this, args);
-    },
-  );
+  replaceLeadOnSave(t, port);
   await call(
     'update_plan',
     { ...plan, base_version: previous.version, tasks: tasks.slice(1) },
@@ -766,6 +772,34 @@ test('arming a PR wake resolves the current branch even after pr_status cached a
   assert.equal(service.leadRecord(id).wakes.length, 1);
   pullRequests.view = async () => ({ status: 'no-pr' });
   await call('set_wake', input, /no pull request/);
+});
+
+test('limit-reset wakes use the selected Droid login and reject misplaced or disabled profiles', async (t) => {
+  const { call, root, port, service, id } = await project(t);
+  const input = { kind: 'limit-reset', harness: 'droid', profile: 'alt', note: 'Resume' };
+  await call('set_wake', input, /enabled Droid profile/);
+  await enableAlt(t, root);
+  await call('set_wake', { ...input, harness: 'codex' }, /only Droid/);
+  const timed = { kind: 'time', in_minutes: 10, profile: 'main', note: 'Resume' };
+  const watch = { kind: 'pull-request', task: 'T1', profile: 'alt', note: 'Resume' };
+  await call('set_wake', timed, /profile:/);
+  await call('set_wake', watch, /profile:/);
+  const main = Date.now() + 600_000;
+  const alt = main + 600_000;
+  port.harness = async (_, profile) => ({
+    available: false,
+    overLimit: true,
+    resetAt: profile === 'alt' ? alt : main,
+  });
+  await call('set_wake', input);
+  await call('set_wake', { ...input, profile: 'main' });
+  assert.deepEqual(
+    service.leadRecord(id).wakes.map((wake) => [wake.note, wake.kind === 'time' && wake.at]),
+    [
+      ['Droid Alt limit reset: Resume', alt + 60_000],
+      ['Droid limit reset: Resume', main + 60_000],
+    ],
+  );
 });
 
 test('a reset wake can be imminent but not elapsed or beyond 24 hours', async (t) => {

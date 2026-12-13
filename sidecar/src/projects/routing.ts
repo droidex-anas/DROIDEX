@@ -1,4 +1,4 @@
-import type { ProviderKind } from '@droidex/protocol';
+import type { DroidProfile, ProviderKind } from '@droidex/protocol';
 import type { HarnessLimits } from '../providers/harnessLimits.js';
 import { harnessNames } from '../providers/providerKind.js';
 import { latestModelPrice } from '../usage/UsagePricing.js';
@@ -7,19 +7,23 @@ import type { Plan, Team } from './formats.js';
 type Limit = Awaited<ReturnType<HarnessLimits['read']>>['harnesses'][number];
 type Cost = 'free' | 'low' | 'medium' | 'high' | 'unknown';
 
+interface ModelChoice {
+  defaultModel?: string;
+  freeModel?: boolean;
+}
+
 interface RouteInput {
   taskId: string;
   plan: Plan;
-  team: Team;
+  team: Pick<Team, 'routing'>;
   limits: readonly Limit[];
   availability: Record<
     ProviderKind,
-    { installed: boolean; defaultModel: string; freeModel?: boolean }
+    ModelChoice & { installed: boolean; profileModels?: ReadonlyMap<DroidProfile, ModelChoice> }
   >;
-  formatResetTime?: (iso: string) => string;
 }
 
-export function classifyModelCost(
+function classifyModelCost(
   model: string,
   freeModel = false,
 ): {
@@ -48,9 +52,9 @@ function words(text: string) {
   return text.toLowerCase().match(/[\p{L}\p{M}\p{N}][\p{L}\p{M}\p{N}+#]*/gu) ?? [];
 }
 
-function preferences(task: Plan['tasks'][number], team: Team) {
+function preferences(task: Plan['tasks'][number], routing: Team['routing']) {
   const title = new Set(words(task.title));
-  return team.routing.flatMap(({ kind, harnesses }) => {
+  return routing.flatMap(({ kind, harnesses }) => {
     const terms = words(kind);
     const matches =
       kind.toLowerCase() === task.owner.toLowerCase() ||
@@ -94,17 +98,10 @@ function choiceText(name: string, left: number | null, preferred: boolean, free:
   return `${label.length > space ? label.slice(0, space - 1).join('') + '…' : name} (${usage})`;
 }
 
-export function routeTask({
-  taskId,
-  plan,
-  team,
-  limits,
-  availability,
-  formatResetTime = localTime,
-}: RouteInput) {
+export function routeTask({ taskId, plan, team, limits, availability }: RouteInput) {
   const task = plan.tasks.find(({ id }) => id === taskId);
   if (!task) throw new Error(`${taskId} is not in PLAN.md.`);
-  const preferred = preferences(task, team);
+  const preferred = preferences(task, team.routing);
   const multipleProfiles = limits.filter((row) => row.harness === 'droid').length > 1;
   const skipped: { harness: ProviderKind; reason: string }[] = [];
   const candidates = [];
@@ -114,7 +111,9 @@ export function routeTask({
       profile && (profile !== 'main' || multipleProfiles)
         ? `Droid ${row.label}`
         : harnessNames[harness];
-    const { installed, defaultModel: model, freeModel } = availability[harness];
+    const provider = availability[harness];
+    const alt = profile && profile !== 'main' ? provider.profileModels?.get(profile) : undefined;
+    const { defaultModel: model, freeModel } = alt ?? provider;
     const windows = usageWindows(row);
     const binding = windows.at(0);
     const conflict = plan.tasks.find(
@@ -122,7 +121,7 @@ export function routeTask({
         other.harness === harness && (other.id === task.reviews || other.reviews === taskId),
     );
     let skip;
-    if (!installed) skip = 'not installed';
+    if (!provider.installed) skip = 'not installed';
     else if (!row.signed_in) skip = 'not signed in';
     else if (conflict)
       skip =
@@ -130,11 +129,11 @@ export function routeTask({
           ? `builds ${conflict.id}, which this reviews`
           : `reviews this task in ${conflict.id}`;
     else if (binding?.blocked) {
-      const reset = binding.reset ? `, resets ${formatResetTime(binding.reset)}` : '';
+      const reset = binding.reset ? `, resets ${localTime(binding.reset)}` : '';
       skip = `${String(binding.used)}% used${reset}`;
     }
-    if (skip) {
-      skipped.push({ harness, reason: `${name} (${skip})` });
+    if (skip || !model) {
+      skipped.push({ harness, reason: `${name} (${skip ?? 'no models available'})` });
       continue;
     }
 
