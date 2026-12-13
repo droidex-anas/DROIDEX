@@ -51,7 +51,9 @@ test('the warning waits for a window to pass 90%, then names the one that runs o
   // A fast pace alone says nothing: 60% in 2h runs out early, and stays quiet.
   assert.equal(paceWarning([fiveHour(60, 2)], NOW), undefined);
   // Past 90% the line shows even where the pace is unknown or lasts to the reset.
-  assert.equal(paceWarning([{ ...fiveHour(95, 2), resetsAt: undefined }], NOW)?.pace, undefined);
+  const unknown = paceWarning([{ ...fiveHour(95, 2), resetsAt: undefined }], NOW);
+  assert.equal(unknown?.meter.id, 'five_hour');
+  assert.equal(unknown?.pace, undefined);
   assert.equal(paceWarning([fiveHour(95, 4.9)], NOW)?.pace?.kind, 'lasts');
   assert.equal(paceWarning([{ ...fiveHour(100, 2), resetsAt: NOW - 1 }], NOW), undefined);
 });
