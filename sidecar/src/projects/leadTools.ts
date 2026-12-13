@@ -8,6 +8,7 @@ import { z } from 'zod';
 
 import { droidProfileLabel, enabledDroidProfiles } from '../droidProfiles.js';
 import type { HarnessLimits } from '../providers/harnessLimits.js';
+import type { LibraryService } from '../library/LibraryService.js';
 import { workerFolder } from './projectFolder.js';
 import { parsePlan, parseTeamRouting, type Brief } from './formats.js';
 import type { ApprovalGate } from './gateApproval.js';
@@ -27,6 +28,7 @@ import {
 import type { LEAD_TOOL_NAMES } from './projectMcpPolicy.js';
 import {
   bounded,
+  artifactKind,
   defaultWorkerLabel,
   text,
   WORKER_LABEL_LIMIT,
@@ -77,6 +79,9 @@ type Answer =
 
 /** Bound to the launching Project and lead generation, never to a model-supplied session. */
 export interface LeadToolPort {
+  library?: Pick<LibraryService, 'searchArtifacts'> & {
+    memory: Pick<LibraryService['memory'], 'search'>;
+  };
   isCurrent(): boolean;
   userMessages(): readonly { id: string; text: string }[];
   limits: HarnessLimits['read'];
@@ -505,6 +510,55 @@ export function leadTools(
   }
 
   return [
+    define(
+      'library_search',
+      'Search this Project’s Library artifacts and non-personal memory. Kind filters artifacts only.',
+      z.object({
+        query: z.string().trim().min(1).max(200),
+        scope: z.enum(['artifacts', 'memory', 'both']).default('both'),
+        kind: artifactKind.optional(),
+        limit: z.number().int().min(1).max(8).default(5),
+      }),
+      ({ query, scope, kind, limit }, record) => {
+        const { library } = port;
+        if (!library) throw new Error('The Library is unavailable.');
+        const search = { query, projectId: record.id, limit };
+        const artifacts =
+          scope === 'memory'
+            ? []
+            : library
+                .searchArtifacts({
+                  ...search,
+                  ...(kind ? { kind } : {}),
+                  includeArchived: false,
+                })
+                .map(({ id, title, kind, createdAt, provider, threadTitle, previewText }) => ({
+                  id,
+                  title,
+                  kind,
+                  created_at: createdAt,
+                  source: [provider && names[provider], threadTitle].filter(Boolean).join(' · '),
+                  snippet: previewText.slice(0, 300),
+                }));
+        const memory =
+          scope === 'artifacts'
+            ? []
+            : library.memory
+                .search(
+                  {
+                    ...search,
+                    personal: false,
+                    workspaceKey: record.cwd,
+                    appSessionId: record.lead.appSessionId,
+                    sessionTitle: record.name,
+                    provider: record.lead.provider,
+                  },
+                  { recordReads: false },
+                )
+                .map(({ id, scope, kind, text }) => ({ id, scope, kind, text }));
+        return Promise.resolve({ artifacts, memory });
+      },
+    ),
     define(
       'start_agent',
       'Start a worker with a fresh checkout, share another worker’s checkout, or restart a paused worker. Queues after three running workers.',

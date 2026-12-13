@@ -1,6 +1,9 @@
 import { randomUUID } from 'node:crypto';
+import { realpathSync } from 'node:fs';
+import { isAbsolute, relative, resolve, sep } from 'node:path';
 import type { ProviderKind } from '@droidex/protocol';
 import { z } from 'zod';
+import type { LibraryService } from '../library/LibraryService.js';
 
 import {
   HANDOFF_STATUSES,
@@ -12,15 +15,33 @@ import {
 import { fileVersion, workerFolder } from './projectFolder.js';
 import type { WORKER_TOOL_NAMES } from './projectMcpPolicy.js';
 import { projectHarnessNames as names, type ProjectService } from './ProjectService.js';
-import { bounded, gateInput, text } from './projectInputs.js';
+import { artifactKind, bounded, gateInput, text } from './projectInputs.js';
 import { cut, localTime, minutesAgo, projectTool } from './projectTools.js';
 
 /** Fixed to this launch, even if a later assignment reuses the session. */
 export interface WorkerToolPort {
+  library?: Pick<LibraryService, 'saveArtifact'>;
   currentAttempt():
     | { appSessionId: string; assignmentId: string; harness: ProviderKind }
     | undefined;
   finished?(attempt: { appSessionId: string; assignmentId: string }): void;
+}
+
+function artifactPath(worktree: string | undefined, path: string) {
+  const refusal = 'path must be inside your worktree.';
+  if (!worktree || isAbsolute(path) || path.split(sep).includes('..')) throw new Error(refusal);
+  const root = realpathSync.native(worktree);
+  const source = realpathSync.native(resolve(root, path));
+  const local = relative(root, source);
+  // LibraryService trims sourcePath before reading it. Verify the exact path it will open.
+  if (
+    local === '..' ||
+    local.startsWith(`..${sep}`) ||
+    isAbsolute(local) ||
+    source !== source.trim()
+  )
+    throw new Error(refusal);
+  return source;
 }
 
 export const reportInput = z.object({
@@ -94,15 +115,54 @@ export function workerTools(
     const plan = await projects.readPlan(projectId);
     checkCurrent();
     const parsed = plan && parsePlan(plan.content);
-    if (!plan || !parsed?.ok || !parsed.value.tasks.some((t) => t.id === taskId))
+    const task = parsed?.ok && parsed.value.tasks.find((t) => t.id === taskId);
+    if (!plan || !task)
       throw new Error(`PLAN.md no longer assigns ${taskId} to you. Nothing was changed.`);
-    return { worker, taskId, planVersion: plan.version, checkCurrent };
+    return { worker, taskId, task, planVersion: plan.version, checkCurrent };
   }
 
   const define = projectTool<(typeof WORKER_TOOL_NAMES)[number], ReturnType<typeof current>>(
     current,
   );
   return [
+    define(
+      'library_add',
+      'Save a deliverable to the Project Library. Give content or a worktree-relative file path.',
+      z.object({
+        title: z.string().trim().min(1).max(120),
+        kind: artifactKind,
+        content: z.string().max(200_000).optional(),
+        path: z.string().max(500).optional(),
+        note: z.string().max(300).optional(),
+        tags: z.array(z.string().max(32)).max(8).optional(),
+      }),
+      async ({ title, kind, content, path, note, tags }, worker) => {
+        if ((content === undefined) === (path === undefined))
+          throw new Error('Give content or path, not both.');
+        const { library } = port;
+        if (!library) throw new Error('The Library is unavailable.');
+        const { task, checkCurrent } = await edit(worker);
+        checkCurrent();
+        const record = projects.leadRecord(projectId);
+        const saved = library.saveArtifact({
+          title,
+          kind,
+          ...(path === undefined
+            ? { content }
+            : { sourcePath: artifactPath(worker.worktree, path) }),
+          authorKind: 'agent',
+          appSessionId: worker.appSessionId,
+          provider: worker.harness,
+          modelId: worker.modelId,
+          projectId: record.id,
+          projectTitle: record.name,
+          threadTitle: `${task.id}: ${task.title}`,
+          ...(tags ? { tags } : {}),
+          ...(note ? { note } : {}),
+        });
+        return { id: saved.id, title: saved.title };
+      },
+    ),
     define(
       'report',
       'Update HANDOFF.md. Include a message to report to the lead. Done and stopped always report and finish your run.',

@@ -281,6 +281,15 @@ test('a Project tool says what it did to the Project, under any harness prefix',
 
   // The lead's tools.
   assert.equal(
+    tool(project('library_search'), { query: 'abcdefghijklmnopqrstuvwxyz' }),
+    'Searched the Library for "abcdefghijklmnopqrstuvw…"',
+  );
+  assert.equal(
+    tool(project('library_add'), { title: 'Release notes' }),
+    'Saved "Release notes" to the Library',
+  );
+  assert.equal(running('library_add', { title: 'Draft' }), 'Saving "Draft" to the Library');
+  assert.equal(
     tool(project('start_agent'), { task: 'T1' }, '{"task":"T1","state":"working"}'),
     'Started a worker on T1',
   );

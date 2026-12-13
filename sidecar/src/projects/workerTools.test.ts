@@ -4,7 +4,7 @@ import { syncBuiltinESMExports } from 'node:module';
 import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
 
-import { project, tasks, toolCaller } from '../testing/leadToolFixture.js';
+import { project, projectLibrary, tasks, toolCaller } from '../testing/leadToolFixture.js';
 import { parseHandoff } from './formats.js';
 import { WAKE_CAP } from './ProjectService.js';
 import { ProjectFolder } from './projectFolder.js';
@@ -39,6 +39,46 @@ async function workers(t: TestContext, taskCount = 2) {
   const first = bind('T1');
   return { ...p, first: first.call, workerPort: first.port, second: bind('T2').call, bind };
 }
+
+test('library_add saves inline and worktree deliverables with the assigned worker and task provenance', async (t) => {
+  const { first, workerPort, id, root } = await workers(t);
+  const library = projectLibrary(t, root, workerPort);
+  const input = { title: ' Notes ', kind: 'doc', tags: ['release'], note: 'Reviewed' };
+  const result = JSON.parse(await first('library_add', { ...input, content: 'First draft' }));
+  const { artifact, versions, content } = library.readArtifact(result.id);
+  assert.deepEqual(result, { id: artifact.id, title: 'Notes' });
+  assert.equal(content, 'First draft');
+  assert.equal(artifact.projectId, id);
+  assert.equal(artifact.projectTitle, 'Release');
+  assert.equal(artifact.threadTitle, 'T1: Build T1');
+  assert.equal(artifact.authorKind, 'agent');
+  assert.equal(artifact.appSessionId, 'worker-W1');
+  assert.equal(artifact.provider, 'codex');
+  assert.equal(artifact.modelId, 'test');
+  assert.deepEqual(artifact.tags, input.tags);
+  assert.equal(versions[0].note, input.note);
+  await writeFile(join(root, 'W1', 'notes.md'), 'Final draft');
+  const file = JSON.parse(await first('library_add', { ...input, path: 'notes.md' }));
+  assert.equal(library.readArtifact(file.id).content, 'Final draft');
+});
+
+test('library_add refuses ambiguous sources and paths outside the worker checkout', async (t) => {
+  const { first, workerPort, root } = await workers(t);
+  const library = projectLibrary(t, root, workerPort);
+  const input = { title: 'Notes', kind: 'doc' };
+  const oneSource = /^Give content or path, not both\.$/;
+  await first('library_add', input, oneSource);
+  await first('library_add', { ...input, content: '', path: 'notes.md' }, oneSource);
+  await first('library_add', { ...input, content: '', projectId: 'other' }, /omit this field/);
+  const outside = join(root, 'outside.md');
+  await writeFile(outside, 'Other notes');
+  await symlink(outside, join(root, 'W1', 'link.md'));
+  for (const path of ['../outside.md', outside, 'link.md'])
+    await first('library_add', { ...input, path }, /^path must be inside your worktree\.$/);
+  await first('library_add', { ...input, path: 'missing.md' }, /ENOENT/);
+  await first('library_add', { ...input, path: '.' }, /must be a regular file/);
+  assert.deepEqual(library.searchArtifacts(), []);
+});
 
 const step = {
   kind: 'deploy',

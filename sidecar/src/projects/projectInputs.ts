@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 export const WORKER_LABEL_LIMIT = 40;
+export const artifactKind = z.enum(['doc', 'table', 'image', 'file', 'change', 'design']);
 
 export function defaultWorkerLabel(owner: string) {
   return Array.from(owner).slice(0, WORKER_LABEL_LIMIT).join('').trimEnd();

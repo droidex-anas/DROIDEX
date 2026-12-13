@@ -5,6 +5,8 @@ import { join } from 'node:path';
 import type { TestContext } from 'node:test';
 import type { ProviderKind } from '@droidex/protocol';
 
+import type { WorkerToolPort } from '../projects/workerTools.js';
+import { LibraryService } from '../library/LibraryService.js';
 import { HarnessLimits } from '../providers/harnessLimits.js';
 import type { UsageReading } from '../providers/session.js';
 import type { LeadToolPort } from '../projects/leadTools.js';
@@ -49,6 +51,15 @@ export function testLimits(
     ready,
     () => true,
   );
+}
+
+export function projectLibrary(t: TestContext, root: string, port: LeadToolPort | WorkerToolPort) {
+  const library = new LibraryService(root);
+  t.after(() => {
+    library.close();
+  });
+  port.library = library;
+  return library;
 }
 
 export async function project(t: TestContext, initialTasks: ProjectTask[] = []) {

@@ -17,9 +17,11 @@ export const PROJECT_TOOL_SETS = [
   'lead-1',
   'lead-2',
   'lead-3',
+  'lead-4',
   'worker-1',
   'worker-2',
   'worker-3',
+  'worker-4',
   'rescue-1',
 ] as const;
 
