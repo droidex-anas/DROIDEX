@@ -7,6 +7,7 @@ const PROJECT: ProjectView = {
   name: 'Parser rewrite',
   goal: 'Rewrite the parser',
   cwd: '/repo',
+  folder: '/projects/parser',
   lead: { provider: 'droid' },
   tasks: [
     {
@@ -45,18 +46,15 @@ const PROJECT: ProjectView = {
   updatedAt: 1,
 };
 
-/* A bridge that answers the Project commands from an in-memory folder. A
-   write must start from the file's current version, as the sidecar's does.
+/* A bridge that answers the Project commands from an in-memory folder.
    Replies to the held command types wait until the test releases them. */
 async function openProject(page: Page) {
   const files = new Map([
-    ['TEAM.md', { content: 'Ours', version: 'v1' }],
     [
       'tasks/T1/workers/W1/HANDOFF.md',
       { content: 'The parser handles nested blocks.', version: 'h1' },
     ],
   ]);
-  const writes: { content: string; baseVersion?: string }[] = [];
   const messages: string[] = [];
   const answers: { waitingId: string; answer: string }[] = [];
   const holding = new Set<ClientCommand['type']>();
@@ -128,36 +126,9 @@ async function openProject(page: Page) {
               },
             });
             return;
-          case 'project.files.list':
-            send({
-              type: 'project.files.result',
-              requestId: command.requestId,
-              ok: true,
-              files: [...files].map(([path, file]) => ({
-                path,
-                version: file.version,
-                updatedAt: 1,
-              })),
-            });
-            return;
-          case 'project.file.read':
-          case 'project.file.write': {
+          case 'project.file.read': {
             const file = files.get(command.path);
             if (!file) throw new Error(`No ${command.path} in the test folder`);
-            if (command.type === 'project.file.write') {
-              writes.push({ content: command.content, baseVersion: command.baseVersion });
-              if (command.baseVersion !== file.version) {
-                send({
-                  type: 'project.file.result',
-                  requestId: command.requestId,
-                  ok: false,
-                  error: `${command.path} changed since you opened it.`,
-                });
-                return;
-              }
-              file.content = command.content;
-              file.version = `${file.version}+`;
-            }
             reply({
               type: 'project.file.result',
               requestId: command.requestId,
@@ -185,8 +156,6 @@ async function openProject(page: Page) {
   await page.getByTestId('sidebar-project').filter({ hasText: PROJECT.name }).click();
   await expect(page.getByTestId('project-view')).toBeVisible();
   return {
-    files,
-    writes,
     messages,
     answers,
     hold: (type: ClientCommand['type']) => {
@@ -205,136 +174,7 @@ async function openProject(page: Page) {
   };
 }
 
-test('an edit refused for a newer file starts again from the reloaded version', async ({
-  page,
-}) => {
-  const bridge = await openProject(page);
-  const panel = page.getByTestId('project-panel');
-  await panel.getByRole('tab', { name: 'Files' }).click();
-  await panel.getByRole('button', { name: 'TEAM.md' }).click();
-  await panel.getByRole('button', { name: 'Edit' }).click();
-  await panel.getByRole('textbox').fill('Mine');
-  bridge.files.set('TEAM.md', { content: 'Theirs', version: 'v2' });
-  await panel.getByRole('button', { name: 'Save' }).click();
-  await expect(panel.getByRole('alert')).toContainText('TEAM.md changed since you opened it.');
-
-  bridge.hold('project.file.read');
-  await panel.getByRole('button', { name: 'Reload' }).click();
-  await expect(panel.getByText('Opening TEAM.md…')).toBeVisible();
-  await expect(panel.getByRole('button', { name: 'Edit' })).toHaveCount(0);
-  bridge.release();
-  await expect(panel.getByText('Theirs')).toBeVisible();
-  await expect(panel.getByRole('textbox')).toHaveCount(0);
-  await panel.getByRole('button', { name: 'Edit' }).click();
-  await expect(panel.getByRole('textbox')).toHaveValue('Theirs');
-  await panel.getByRole('textbox').fill('Theirs and mine');
-  await panel.getByRole('button', { name: 'Save' }).click();
-  await expect(panel.getByText('Theirs and mine')).toBeVisible();
-  expect(bridge.writes).toEqual([
-    { content: 'Mine', baseVersion: 'v1' },
-    { content: 'Theirs and mine', baseVersion: 'v2' },
-  ]);
-});
-
-test('words typed while a message is on its way to the lead stay in the composer', async ({
-  page,
-}) => {
-  const bridge = await openProject(page);
-  bridge.hold('project.message');
-  const composer = page.getByRole('textbox', { name: 'Message the lead' });
-  await composer.fill('Use the new tokenizer');
-  await page.getByRole('button', { name: 'Send to the lead' }).click();
-  await expect.poll(() => bridge.messages).toEqual(['Use the new tokenizer']);
-  await composer.fill('Use the new tokenizer, and keep the old tests');
-  bridge.release();
-  await expect(page.getByRole('button', { name: 'Send to the lead' })).toBeEnabled();
-  await expect(composer).toHaveText('Use the new tokenizer, and keep the old tests');
-});
-
-test("a finished worker's handoff opens in the Files tab", async ({ page }) => {
-  await openProject(page);
-  const panel = page.getByTestId('project-panel');
-  await panel.getByRole('tab', { name: 'Workers' }).click();
-  await panel.getByTestId('project-worker').filter({ hasText: 'T1' }).click();
-  const detail = panel.getByTestId('project-worker-detail');
-  await expect(detail).toContainText('W1 is done');
-  await expect(detail.getByRole('textbox', { name: 'Prompt' })).toHaveCount(0);
-  await panel.getByRole('button', { name: 'tasks/T1/workers/W1/HANDOFF.md' }).click();
-  await expect(panel.getByText('The parser handles nested blocks.')).toBeVisible();
-  await panel.getByRole('button', { name: 'Back to files' }).click();
-  await expect(panel.getByRole('tab', { name: 'Files' })).toHaveAttribute('aria-selected', 'true');
-});
-
-test('a task with several workers lists each under it and opens the one picked', async ({
-  page,
-}) => {
-  await openProject(page);
-  const panel = page.getByTestId('project-panel');
-  await expect(panel).toContainText('Verified: Nested blocks parse');
-  await expect(panel).toContainText('2 workers, 2 active');
-
-  await panel.getByRole('tab', { name: 'Workers' }).click();
-  const task = panel.getByTestId('project-task-workers');
-  await expect(task).toContainText('T2');
-  const workers = task.getByTestId('project-worker');
-  await expect(workers).toHaveCount(2);
-  const builder = workers.filter({ hasText: 'builder' });
-  const reviewer = workers.filter({ hasText: 'reviewer' });
-  await expect(builder).toContainText('W2');
-  await expect(builder).toContainText('#7');
-  await expect(reviewer).toContainText('W3');
-  await expect(reviewer).toContainText('Shared with W2');
-
-  await reviewer.click();
-  const detail = panel.getByTestId('project-worker-detail');
-  await expect(detail).toContainText('W3 · reviewer');
-  await expect(detail).toContainText('Shared with W2');
-  await expect(detail.getByRole('textbox', { name: 'Prompt' })).toContainText(
-    'Message W3, the T2 reviewer',
-  );
-});
-
-test('the delete confirmation takes focus and gives it back to Delete', async ({ page }) => {
-  await openProject(page);
-  await page.getByRole('button', { name: 'Project settings' }).click();
-  const deleteButton = page.getByRole('button', { name: 'Delete', exact: true });
-  await deleteButton.click();
-  await expect(page.getByRole('button', { name: 'Cancel', exact: true })).toBeFocused();
-  await page.keyboard.press('Enter');
-  await expect(deleteButton).toBeFocused();
-});
-
-for (const scenario of [
-  { detail: '', text: 'Run a shell command', allows: false },
-  { detail: 'npm test', text: 'npm test', allows: true },
-]) {
-  test(`a worker's request ${scenario.allows ? 'with' : 'without'} details ${
-    scenario.allows ? 'can' : 'cannot'
-  } be allowed from the strip`, async ({ page }) => {
-    const bridge = await openProject(page);
-    bridge.emit({
-      type: 'approval.requested',
-      request: {
-        appSessionId: 'worker-2',
-        requestId: 'run-1',
-        kind: 'exec',
-        title: 'Run a shell command',
-        detail: scenario.detail,
-        canAlwaysAllow: false,
-        raw: null,
-      },
-    });
-    const strip = page.getByTestId('project-waiting');
-    await expect(strip.getByText(scenario.text, { exact: true })).toBeVisible();
-    await expect(strip.getByRole('button', { name: 'Review' })).toBeVisible();
-    await expect(strip.getByRole('button', { name: 'Allow once' })).toHaveCount(
-      scenario.allows ? 1 : 0,
-    );
-  });
-}
-
-test('a gated worker prompt shows once, as Deny and Approve with no reply', async ({ page }) => {
-  const bridge = await openProject(page);
+function gateWaiting(bridge: Awaited<ReturnType<typeof openProject>>) {
   bridge.emit({
     type: 'approval.requested',
     request: {
@@ -367,16 +207,141 @@ test('a gated worker prompt shows once, as Deny and Approve with no reply', asyn
       },
     ],
   });
+}
+
+test('words typed while a message is on its way to the lead stay in the composer', async ({
+  page,
+}) => {
+  const bridge = await openProject(page);
+  bridge.hold('project.message');
+  const composer = page.getByRole('textbox', { name: 'Message the lead' });
+  await composer.fill('Use the new tokenizer');
+  await page.getByRole('button', { name: 'Send to the lead' }).click();
+  await expect.poll(() => bridge.messages).toEqual(['Use the new tokenizer']);
+  await composer.fill('Use the new tokenizer, and keep the old tests');
+  bridge.release();
+  await expect(page.getByRole('button', { name: 'Send to the lead' })).toBeEnabled();
+  await expect(composer).toHaveText('Use the new tokenizer, and keep the old tests');
+});
+
+test("a finished worker's handoff opens in the panel, and Back leads home", async ({ page }) => {
+  await openProject(page);
+  const panel = page.getByTestId('project-panel');
+  await panel.getByRole('button', { name: /^Done · 1/ }).click();
+  await panel.getByRole('button', { name: 'Open T1, Parser step 1' }).click();
+  await expect(panel.getByRole('heading', { name: 'T1 · Parser step 1' })).toBeVisible();
+  const detail = panel.getByTestId('project-worker-detail');
+  await expect(detail).toContainText('W1 · builder');
+  await expect(detail.getByRole('textbox', { name: 'Prompt' })).toHaveCount(0);
+  await detail.getByRole('button', { name: 'Handoff' }).click();
+  await expect(panel.getByRole('heading', { name: 'T1 handoff' })).toBeVisible();
+  await expect(panel.getByTestId('project-handoff')).toContainText(
+    'The parser handles nested blocks.',
+  );
+  await panel.getByRole('button', { name: 'Back' }).click();
+  await expect(detail).toBeVisible();
+  await panel.getByRole('button', { name: 'Back' }).click();
+  await expect(panel.getByRole('heading', { name: 'Tasks' })).toBeVisible();
+});
+
+test('a task with several workers lists each under it and opens the one picked', async ({
+  page,
+}) => {
+  await openProject(page);
+  await expect(page.getByRole('heading', { level: 1 })).toContainText('1 of 2 done');
+  await expect(page.getByTestId('sidebar-project-waiting')).toHaveCount(0);
+  const panel = page.getByTestId('project-panel');
+  await expect(panel.getByRole('tab')).toHaveCount(0);
+  await expect(panel.getByRole('button', { name: /^Done · 1/ })).toBeVisible();
+  await expect(panel.getByRole('button', { name: 'Open pull request #7' })).toBeVisible();
+
+  const task = panel.getByRole('list', { name: 'T2 workers' });
+  const workers = task.getByTestId('project-worker');
+  await expect(workers).toHaveCount(2);
+  await expect(workers.filter({ hasText: 'builder' })).toContainText('W2');
+  const reviewer = workers.filter({ hasText: 'reviewer' });
+  await expect(reviewer).toContainText('W3');
+
+  await reviewer.click();
+  const detail = panel.getByTestId('project-worker-detail');
+  await expect(detail).toContainText('W3 · reviewer');
+  await expect(detail).toContainText('Shared with W2');
+  await expect(detail.getByRole('textbox', { name: 'Prompt' })).toContainText(
+    'Message W3, the T2 reviewer',
+  );
+});
+
+test('deleting asks first, and Cancel gives focus back to the project menu', async ({ page }) => {
+  await openProject(page);
+  const options = page.getByRole('button', { name: 'Project options' });
+  await options.click();
+  await page.getByRole('menuitem', { name: 'Delete project…' }).click();
+  const dialog = page.getByRole('alertdialog');
+  await expect(dialog).toContainText('Delete Parser rewrite?');
+  await expect(dialog.getByRole('button', { name: 'Cancel', exact: true })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(dialog).toHaveCount(0);
+  await expect(options).toBeFocused();
+});
+
+for (const scenario of [
+  { detail: '', text: 'Run a shell command', allows: false },
+  { detail: 'npm test', text: 'npm test', allows: true },
+]) {
+  test(`a worker's request ${scenario.allows ? 'with' : 'without'} details ${
+    scenario.allows ? 'can' : 'cannot'
+  } be allowed from its row`, async ({ page }) => {
+    const bridge = await openProject(page);
+    bridge.emit({
+      type: 'approval.requested',
+      request: {
+        appSessionId: 'worker-2',
+        requestId: 'run-1',
+        kind: 'exec',
+        title: 'Run a shell command',
+        detail: scenario.detail,
+        canAlwaysAllow: false,
+        raw: null,
+      },
+    });
+    const needsYou = page.getByTestId('project-needs-you');
+    await expect(needsYou).toContainText(`Approve: ${scenario.text}`);
+    await expect(needsYou.getByRole('button', { name: 'Review' })).toBeVisible();
+    await expect(needsYou.getByRole('button', { name: 'Allow once' })).toHaveCount(
+      scenario.allows ? 1 : 0,
+    );
+  });
+}
+
+test('a gated worker prompt shows once, as Deny and Approve with no reply', async ({ page }) => {
+  const bridge = await openProject(page);
+  gateWaiting(bridge);
+  await expect(page.getByTestId('sidebar-project-waiting')).toBeVisible();
+  const row = page.getByTestId('project-needs-you-row');
+  await expect(row).toHaveCount(1);
+  await expect(row).toContainText('Approve: deploy: vercel --prod');
+  await expect(row).toContainText('Parser step 2');
+  await expect(row.getByText('vercel --prod', { exact: true })).toHaveCount(0);
+  await expect(row.getByRole('button', { name: 'Allow once' })).toHaveCount(0);
+  await expect(row.getByRole('button', { name: /Answer|Reply/ })).toHaveCount(0);
+  await expect(row.getByRole('textbox')).toHaveCount(0);
+  await expect(row.getByRole('button', { name: 'Deny' })).toBeVisible();
+  await row.getByRole('button', { name: 'Approve' }).click();
+  await expect.poll(() => bridge.answers).toEqual([{ waitingId: 'gate-1', answer: 'Approve' }]);
+  await row.getByRole('button', { name: 'Review' }).click();
+  await expect(page.getByTestId('project-worker-detail')).toContainText('W2 · builder');
+});
+
+test('with the panel hidden, what waits shows above the composer and the bell brings it back', async ({
+  page,
+}) => {
+  const bridge = await openProject(page);
+  gateWaiting(bridge);
+  await page.getByRole('button', { name: 'Hide tasks' }).click();
+  await expect(page.getByTestId('project-panel')).toHaveCount(0);
   const strip = page.getByTestId('project-waiting');
   await expect(strip.getByText('deploy: vercel --prod', { exact: true })).toBeVisible();
-  await expect(strip).toContainText('Approval · T2 · W2');
-  await expect(strip.getByText('vercel --prod', { exact: true })).toHaveCount(0);
-  await expect(strip.getByRole('button', { name: 'Allow once' })).toHaveCount(0);
-  await expect(strip.getByRole('button', { name: /Reply/ })).toHaveCount(0);
-  await expect(strip.getByRole('textbox')).toHaveCount(0);
-  await expect(strip.getByRole('button', { name: 'Deny' })).toBeVisible();
-  await strip.getByRole('button', { name: 'Approve' }).click();
-  await expect.poll(() => bridge.answers).toEqual([{ waitingId: 'gate-1', answer: 'Approve' }]);
-  await strip.getByRole('button', { name: 'Review' }).click();
-  await expect(page.getByTestId('project-worker-detail')).toContainText('W2 · builder');
+  await page.getByRole('button', { name: '1 waiting on you', exact: true }).click();
+  await expect(page.getByTestId('project-needs-you-row')).toBeVisible();
+  await expect(strip).toHaveCount(0);
 });

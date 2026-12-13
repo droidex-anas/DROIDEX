@@ -472,6 +472,7 @@ test('a changed lead harness leads from a new chat, and a start opened for the o
   });
   assert.ok(changed.type === 'project.result');
   assert.deepEqual(changed.project?.lead, { provider: 'claude', modelId: 'opus' });
+  assert.deepEqual(changed.project?.earlierLeads, [{ provider: 'droid', appSessionId: 'lead-1' }]);
 
   await assert.rejects(
     service.bindLead(id, 'stale', { provider: 'droid' }),
@@ -479,6 +480,7 @@ test('a changed lead harness leads from a new chat, and a start opened for the o
   );
   await service.bindLead(id, 'lead-2', { provider: 'claude', modelId: 'opus' });
   assert.equal(service.find(id)?.lead.appSessionId, 'lead-2');
+  assert.equal(service.find(id)?.earlierLeads?.length, 1);
 });
 
 test('delete removes the record and its folder, and later commands say it is gone', async (t) => {

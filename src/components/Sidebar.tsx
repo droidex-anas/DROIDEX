@@ -407,6 +407,14 @@ export default function Sidebar({
         <SidebarNavigation />
       </div>
 
+      {/* Projects are a destination of their own, outside what the view
+          options below filter; on a short window they scroll in their share. */}
+      <div
+        className="scrollbar-while-scrolling shrink-0 overflow-y-auto pb-4 pl-2 pr-0.5 [scrollbar-gutter:stable] empty:hidden short:pb-2"
+        style={{ maxHeight: '40%' }}
+      >
+        <SidebarProjects />
+      </div>
       <SidebarCustomize
         preferences={preferences}
         unreadOnly={unreadOnly}
@@ -421,7 +429,6 @@ export default function Sidebar({
         className="scrollbar-while-scrolling scroll-fade-y-end min-h-0 flex-1 overflow-y-auto pl-2 pr-0.5 [scrollbar-gutter:stable]"
       >
         <div className="space-y-4 short:space-y-2">
-          <SidebarProjects />
           {unreadOnly && unreadCount === 0 && (
             <div className="px-3 pt-2 pb-1 text-caption text-muted">No unread sessions.</div>
           )}
@@ -453,6 +460,7 @@ export default function Sidebar({
               chatSessions={chatSessions}
               pinnedSessions={pinnedSessions}
               isFiltered={unreadOnly || preferences.filter !== 'all'}
+              hideEmptyChats={state.mainView === 'project'}
               activeAppSessionId={state.activeAppSessionId}
               renderRow={renderRow}
               isWorking={(m) =>

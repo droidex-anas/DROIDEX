@@ -2,9 +2,9 @@ import { GitPullRequest, Worktree } from '@droidex/icons';
 import type { ProjectTaskState, ProjectWorkerState, ProviderKind } from '@droidex/protocol';
 import { shallowEqual, useStoreSelector } from '../../hooks/useStore';
 import { openExternal } from '../../lib/onboarding';
-import { ModelIcon } from '../../components/ModelIcon';
-import { Badge } from '../../components/ui/Badge';
+import { ModelIcon, shortModelName } from '../../components/ModelIcon';
 import { Chip } from '../../components/ui/Chip';
+import { Tooltip } from '../../components/ui/Tooltip';
 import {
   PROVIDER_LABELS,
   PROVIDER_MARKS,
@@ -13,32 +13,24 @@ import {
 
 type State = ProjectTaskState | ProjectWorkerState;
 
-const STATE_TONE = {
-  planned: 'neutral',
-  queued: 'neutral',
-  working: 'accent',
-  'waiting on you': 'warning',
-  paused: 'warning',
-  done: 'success',
-  stopped: 'neutral',
-} as const satisfies Record<State, string>;
-
-const STATE_LABEL: Record<State, string> = {
-  planned: 'Planned',
-  queued: 'Queued',
-  working: 'Working',
-  'waiting on you': 'Waiting on you',
-  paused: 'Paused',
-  done: 'Done',
-  stopped: 'Stopped',
+// Colour is kept for what moves (running) and what waits on the user.
+const STATE_WORD: Record<State, { label: string; className: string }> = {
+  planned: { label: 'Up next', className: 'text-muted' },
+  queued: { label: 'Queued', className: 'text-muted' },
+  working: { label: 'Running', className: 'text-accent' },
+  'waiting on you': { label: 'Needs you', className: 'text-warning' },
+  paused: { label: 'Paused', className: 'text-muted' },
+  done: { label: 'Done', className: 'text-muted' },
+  stopped: { label: 'Stopped', className: 'text-muted' },
 };
 
-/** Where a task or one of its workers stands. */
-export function StateBadge({ state }: { state: State }) {
-  return <Badge tone={STATE_TONE[state]}>{STATE_LABEL[state]}</Badge>;
+/** Where a task or worker stands, as one inline word. */
+export function StateWord({ state }: { state: State }) {
+  const word = STATE_WORD[state];
+  return <span className={`shrink-0 ${word.className}`}>{word.label}</span>;
 }
 
-function pullRequestNumber(url: string): string | undefined {
+export function pullRequestNumber(url: string): string | undefined {
   return /\/pull\/(\d+)/.exec(url)?.[1];
 }
 
@@ -60,17 +52,6 @@ export function PullRequestChip({ url }: { url: string }) {
   );
 }
 
-/** A worker's pull request named inside a row that opens something else. */
-export function PullRequestMark({ url }: { url: string }) {
-  const number = pullRequestNumber(url);
-  return (
-    <span className="flex shrink-0 items-center gap-1 text-caption text-muted">
-      <GitPullRequest aria-hidden="true" className="size-icon-sm" />
-      {number ? `#${number}` : 'Pull request'}
-    </span>
-  );
-}
-
 /** A worker that works in another worker's checkout, such as a reviewer on the builder's. */
 export function SharedWorktreeMark({ from }: { from: string }) {
   return (
@@ -81,7 +62,31 @@ export function SharedWorktreeMark({ from }: { from: string }) {
   );
 }
 
-/** The harness mark and model a worker runs on, such as "Codex · GPT-5". */
+/**
+ * A model's name short enough for a row: DroidProxy's prefix, a trailing
+ * bracketed or parenthesised qualifier, and a raw id's namespace come off.
+ */
+export function shortModel(name: string): string {
+  const short = shortModelName(name);
+  const qualifier = short.search(/\s[[(]/);
+  const trimmed = qualifier > 0 ? short.slice(0, qualifier) : short;
+  return trimmed.includes(' ') ? trimmed : (trimmed.split(':').at(-1) ?? trimmed);
+}
+
+/** The model's catalog name, or its id when the catalog no longer lists it. */
+export function useModelName(provider: ProviderKind, modelId: string | undefined) {
+  const { models, statuses } = useStoreSelector(
+    (state) => ({ models: state.models, statuses: state.providerStatuses }),
+    shallowEqual,
+  );
+  if (!modelId) return undefined;
+  return (
+    providerModelCatalog(provider, models, statuses).find((entry) => entry.id === modelId)
+      ?.displayName ?? modelId
+  );
+}
+
+/** The harness mark and a short model name, such as "Codex · GPT-5"; the full name shows on hover. */
 export function WorkerHarness({
   provider,
   modelId,
@@ -89,20 +94,18 @@ export function WorkerHarness({
   provider: ProviderKind;
   modelId: string | undefined;
 }) {
-  const { models, statuses } = useStoreSelector(
-    (state) => ({ models: state.models, statuses: state.providerStatuses }),
-    shallowEqual,
-  );
-  const model = modelId
-    ? (providerModelCatalog(provider, models, statuses).find((entry) => entry.id === modelId)
-        ?.displayName ?? modelId)
-    : undefined;
+  const model = useModelName(provider, modelId);
+  const harness = PROVIDER_LABELS[provider];
   return (
-    <span className="flex min-w-0 items-center gap-1.5 text-caption text-muted">
-      <ModelIcon provider={PROVIDER_MARKS[provider]} size={12} />
-      <span className="truncate">
-        {model ? `${PROVIDER_LABELS[provider]} · ${model}` : PROVIDER_LABELS[provider]}
+    // Positioned and hit-testable, so the name shows even on a row that opens something else.
+    <Tooltip
+      label={model ? `${harness} · ${model}` : harness}
+      className="pointer-events-auto relative flex min-w-0"
+    >
+      <span className="flex min-w-0 items-center gap-1.5 text-caption text-muted">
+        <ModelIcon provider={PROVIDER_MARKS[provider]} size={12} />
+        <span className="truncate">{model ? `${harness} · ${shortModel(model)}` : harness}</span>
       </span>
-    </span>
+    </Tooltip>
   );
 }

@@ -127,7 +127,7 @@ export class ProjectFolder {
     await rm(this.folder(projectId), { recursive: true, force: true });
   }
 
-  private folder(projectId: string): string {
+  folder(projectId: string): string {
     return join(this.root, projectId);
   }
 

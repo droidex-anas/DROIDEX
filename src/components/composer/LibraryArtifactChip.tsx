@@ -21,18 +21,20 @@ const KIND_ICON: Record<ArtifactKind, IconComponent> = {
 };
 
 /**
- * Blue navigable chip representing a Library artifact staged in the composer.
- * Clicking the chip opens the artifact directly in Library; hovering reveals
- * the remove button without shifting layout.
+ * Blue navigable chip representing a Library artifact, such as one staged in
+ * the composer. Clicking the chip opens the artifact; with `onRemove`,
+ * hovering reveals the remove button without shifting layout.
  */
 export function LibraryArtifactChip({
   item,
   onOpen,
   onRemove,
+  openLabel = `Open ${item.artifact.title} in Library`,
 }: {
   item: StagedLibraryArtifact;
   onOpen: () => void;
-  onRemove: () => void;
+  onRemove?: () => void;
+  openLabel?: string;
 }) {
   const { artifact } = item;
   const KindIcon = KIND_ICON[artifact.kind];
@@ -42,7 +44,7 @@ export function LibraryArtifactChip({
       <button
         type="button"
         onClick={onOpen}
-        title={`Open ${artifact.title} in Library`}
+        title={openLabel}
         className="flex min-w-0 cursor-pointer items-center gap-1.5 rounded-lg py-1.5 pl-2.5 pr-3 text-left text-accent focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-focus-ring"
       >
         <KindIcon className="size-3.5 shrink-0" aria-hidden="true" />
@@ -53,7 +55,7 @@ export function LibraryArtifactChip({
           </span>
         )}
       </button>
-      <ChipRemoveButton title={`Remove ${artifact.title}`} onRemove={onRemove} />
+      {onRemove && <ChipRemoveButton title={`Remove ${artifact.title}`} onRemove={onRemove} />}
     </span>
   );
 }

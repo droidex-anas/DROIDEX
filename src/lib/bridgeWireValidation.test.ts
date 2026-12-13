@@ -368,7 +368,9 @@ test('project events accept the shapes the runtime sends and reject malformed on
     name: 'Ship search',
     goal: 'Make search fast',
     cwd: '/repo',
+    folder: '/projects/project-1',
     lead: { provider: 'droid', appSessionId: 'app-1' },
+    earlierLeads: [{ provider: 'claude', appSessionId: 'app-0' }],
     tasks: [
       {
         id: 'T1',
@@ -380,6 +382,7 @@ test('project events accept the shapes the runtime sends and reject malformed on
             appSessionId: 'app-2',
             pullRequestUrl: 'https://github.com/o/r/pull/1',
             state: 'working',
+            lastReport: 'Indexed the catalogue.',
           },
         ],
         state: 'working',
@@ -392,18 +395,15 @@ test('project events accept the shapes the runtime sends and reject malformed on
     updatedAt: 2,
   };
   assertAccepted({ type: 'projects.snapshot', projects: [project] });
-  assertRejected({
-    type: 'projects.snapshot',
-    projects: [{ ...project, lead: { provider: 'x' } }],
-  });
-  assertRejected({
-    type: 'projects.snapshot',
-    projects: [{ ...project, tasks: [{ ...project.tasks[0], state: 'stuck' }] }],
-  });
-  assertRejected({
-    type: 'projects.snapshot',
-    projects: [{ ...project, waiting: [{ ...project.waiting[0], kind: 'gossip' }] }],
-  });
+  for (const change of [
+    { lead: { provider: 'x' } },
+    { earlierLeads: [{ provider: 'x' }] },
+    { folder: '' },
+    { tasks: [{ ...project.tasks[0], state: 'stuck' }] },
+    { waiting: [{ ...project.waiting[0], kind: 'gossip' }] },
+  ]) {
+    assertRejected({ type: 'projects.snapshot', projects: [{ ...project, ...change }] });
+  }
 
   const [working] = project.tasks;
   const plannedWorker = { ...working, workers: [{ ...working.workers[0], state: 'planned' }] };

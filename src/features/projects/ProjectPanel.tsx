@@ -1,100 +1,181 @@
-import { useId, useState } from 'react';
-import type { ProjectPlan, ProjectView } from '@droidex/protocol';
-import { Tabs } from '../../components/ui/SegmentedControl';
-import { FilesTab } from './FilesTab';
-import { PlanTab } from './PlanTab';
+import { useContext, useEffect, useRef, type ReactNode } from 'react';
+import { ArrowLeft, ExternalLink, PanelRight } from '@droidex/icons';
+import type { ArtifactRecord, ProjectPlan, ProjectView } from '@droidex/protocol';
+import { useStoreDispatch } from '../../hooks/useStore';
+import { Button } from '../../components/ui/Button';
+import { Tooltip } from '../../components/ui/Tooltip';
+import { PaneResizeHandle } from '../../components/utility/PaneResizeHandle';
+import { ArtifactView, HandoffView } from './PanelPreviews';
+import { ProjectTaskTitles } from './projectTaskTitles';
+import { TasksHome } from './TasksHome';
 import type { ProjectRead } from './useProjectRead';
 import { WorkerDetail } from './WorkerDetail';
-import { WorkersTab } from './WorkersTab';
 
-export type ProjectPanelTab = 'plan' | 'workers' | 'files';
+/** What the panel shows over its Tasks home; each leads back to the one under it. */
+export type PanelView =
+  | { kind: 'worker'; workerId: string }
+  | { kind: 'handoff'; taskId: string; workerId: string }
+  | { kind: 'artifact'; artifact: ArtifactRecord };
 
-const TABS = [
-  { value: 'plan', label: 'Plan' },
-  { value: 'workers', label: 'Workers' },
-  { value: 'files', label: 'Files' },
-] as const;
+export const PANEL_WIDTH = { initial: 340, min: 280, max: 560 };
 
-/* The docked panel beside the lead's chat: the plan, the workers, and the
-   Project's files. A worker opens in place of the tabs. */
+/* The panel beside the lead's chat: the Project's tasks, and one thing opened
+   from them at a time, such as a worker's chat, a handoff or an output. */
 export function ProjectPanel({
   project,
   plan,
-  tab,
-  onTab,
-  workerId,
-  onOpenWorker,
+  views,
+  width,
+  onOpen,
+  onBack,
+  onClose,
+  onResize,
+  onResizeEnd,
 }: {
   project: ProjectView;
   plan: ProjectRead<ProjectPlan | null>;
-  tab: ProjectPanelTab;
-  onTab: (tab: ProjectPanelTab) => void;
-  workerId: string | null;
-  onOpenWorker: (workerId: string | null) => void;
+  views: readonly PanelView[];
+  width: number;
+  onOpen: (view: PanelView) => void;
+  onBack: () => void;
+  onClose: () => void;
+  onResize: (width: number) => void;
+  onResizeEnd: (width: number) => void;
 }) {
-  const id = useId();
-  const [filePath, setFilePath] = useState<string | null>(null);
-  const task = project.tasks.find((entry) =>
-    entry.workers.some((candidate) => candidate.id === workerId),
-  );
-  const worker = task?.workers.find((entry) => entry.id === workerId);
+  const titles = useContext(ProjectTaskTitles);
+  const dispatch = useStoreDispatch();
+  const backRef = useRef<HTMLButtonElement>(null);
+  const view = views.at(-1);
+  const openWorker = (workerId: string) => {
+    onOpen({ kind: 'worker', workerId });
+  };
+  const task = (workerId: string) =>
+    project.tasks.find((entry) => entry.workers.some(({ id }) => id === workerId));
+  const depth = views.length;
 
-  return (
-    <aside
-      aria-label="Project details"
-      data-testid="project-panel"
-      // eslint-disable-next-line design-policy/design-tokens -- a docked panel beside the transcript keeps a divider-strong split (rules.md)
-      className="flex w-project-panel shrink-0 flex-col border-l border-divider-strong"
-    >
-      {task && worker ? (
+  // Opening or leaving a view puts focus on the way back.
+  useEffect(() => {
+    if (depth > 0) backRef.current?.focus({ preventScroll: true });
+  }, [depth]);
+
+  let title: string;
+  let body: ReactNode;
+  let action: ReactNode = null;
+  if (!view) {
+    title = 'Tasks';
+    body = (
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        <TasksHome
+          project={project}
+          plan={plan}
+          onOpenWorker={openWorker}
+          onOpenArtifact={(artifact) => {
+            onOpen({ kind: 'artifact', artifact });
+          }}
+        />
+      </div>
+    );
+  } else if (view.kind === 'worker') {
+    const owner = task(view.workerId);
+    const worker = owner?.workers.find(({ id }) => id === view.workerId);
+    title = owner ? taskTitle(owner.id, titles) : view.workerId;
+    body =
+      owner && worker ? (
         <WorkerDetail
           key={worker.id}
-          task={task}
+          task={owner}
           worker={worker}
-          planTask={plan.value?.tasks.find((entry) => entry.id === task.id)}
-          onBack={() => {
-            onOpenWorker(null);
-          }}
-          onOpenFile={(path) => {
-            setFilePath(path);
-            onTab('files');
-            onOpenWorker(null);
+          onOpenHandoff={() => {
+            onOpen({ kind: 'handoff', taskId: owner.id, workerId: worker.id });
           }}
         />
       ) : (
-        <>
-          <div className="shrink-0 px-3 pb-1">
-            <Tabs
-              label="Project details"
-              options={TABS}
-              value={tab}
-              onChange={onTab}
-              tabId={(value) => `${id}-${value}`}
-              panelId={`${id}-panel`}
-              fill
-            />
-          </div>
-          <div
-            id={`${id}-panel`}
-            role="tabpanel"
-            aria-labelledby={`${id}-${tab}`}
-            className="min-h-0 flex-1 overflow-y-auto"
-          >
-            {tab === 'plan' ? (
-              <PlanTab project={project} plan={plan} />
-            ) : tab === 'workers' ? (
-              <WorkersTab project={project} plan={plan.value} onOpen={onOpenWorker} />
-            ) : (
-              <FilesTab
-                projectId={project.id}
-                version={project.updatedAt}
-                openPath={filePath}
-                onOpenPath={setFilePath}
-              />
-            )}
-          </div>
-        </>
-      )}
+        <Gone />
+      );
+  } else if (view.kind === 'handoff') {
+    title = `${view.taskId} handoff`;
+    body = (
+      <HandoffView
+        key={`${view.taskId}/${view.workerId}`}
+        projectId={project.id}
+        version={project.updatedAt}
+        taskId={view.taskId}
+        workerId={view.workerId}
+      />
+    );
+  } else {
+    const { artifact } = view;
+    title = artifact.title;
+    body = <ArtifactView key={artifact.id} artifact={artifact} />;
+    action = (
+      <Tooltip label="Open in Library">
+        <Button
+          variant="ghost"
+          size="sm"
+          icon={ExternalLink}
+          aria-label="Open in Library"
+          onClick={() => {
+            dispatch({ type: 'OPEN_LIBRARY', tab: 'artifacts', artifactId: artifact.id });
+          }}
+        />
+      </Tooltip>
+    );
+  }
+
+  return (
+    <aside
+      aria-label="Tasks"
+      data-testid="project-panel"
+      className="sidebar-frost relative flex min-h-0 shrink-0 flex-col"
+      // Never wider than a share of the window, so the chat keeps room on a small screen.
+      style={{ width: `min(${String(width)}px, 45%)` }}
+    >
+      <PaneResizeHandle
+        label="Resize tasks panel"
+        quiet
+        width={width}
+        min={PANEL_WIDTH.min}
+        max={PANEL_WIDTH.max}
+        onResize={onResize}
+        onResizeEnd={onResizeEnd}
+      />
+      <header
+        data-electron-drag-region
+        className={`flex h-9 shrink-0 items-center gap-1 pr-1.5 ${view ? 'pl-2' : 'pl-4'}`}
+      >
+        {view && (
+          <Button
+            ref={backRef}
+            variant="ghost"
+            size="sm"
+            icon={ArrowLeft}
+            aria-label="Back"
+            onClick={onBack}
+          />
+        )}
+        <h2 className="min-w-0 flex-1 truncate text-body-strong text-primary">{title}</h2>
+        {action}
+        <Tooltip label="Hide tasks">
+          <Button
+            variant="ghost"
+            size="sm"
+            icon={PanelRight}
+            aria-label="Hide tasks"
+            aria-pressed
+            onClick={onClose}
+          />
+        </Tooltip>
+      </header>
+      {body}
     </aside>
   );
+}
+
+function Gone() {
+  return <p className="px-4 pt-3 text-body text-muted">This worker is no longer in the plan.</p>;
+}
+
+function taskTitle(taskId: string, titles: ReadonlyMap<string, string>): string {
+  const title = titles.get(taskId);
+  return title ? `${taskId} · ${title}` : taskId;
 }

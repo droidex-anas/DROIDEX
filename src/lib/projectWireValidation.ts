@@ -54,10 +54,9 @@ function isProjectView(value: unknown): value is ProjectView {
     nonEmptyString(value.name) &&
     typeof value.goal === 'string' &&
     nonEmptyString(value.cwd) &&
-    isRecord(value.lead) &&
-    isProviderKind(value.lead.provider) &&
-    optional(value.lead.modelId, nonEmptyString) &&
-    optional(value.lead.appSessionId, nonEmptyString) &&
+    nonEmptyString(value.folder) &&
+    isProjectLead(value.lead) &&
+    optional(value.earlierLeads, (leads) => Array.isArray(leads) && leads.every(isProjectLead)) &&
     Array.isArray(value.tasks) &&
     value.tasks.every(isProjectTask) &&
     uniqueWorkerIds(value.tasks) &&
@@ -66,6 +65,15 @@ function isProjectView(value: unknown): value is ProjectView {
     finiteNumber(value.createdAt) &&
     finiteNumber(value.updatedAt) &&
     optional(value.archivedAt, finiteNumber)
+  );
+}
+
+function isProjectLead(value: unknown): boolean {
+  return (
+    isRecord(value) &&
+    isProviderKind(value.provider) &&
+    optional(value.modelId, nonEmptyString) &&
+    optional(value.appSessionId, nonEmptyString)
   );
 }
 
@@ -138,7 +146,8 @@ function isProjectWorker(value: unknown): value is ProjectWorkerView {
     optional(value.modelId, nonEmptyString) &&
     optional(value.appSessionId, nonEmptyString) &&
     optional(value.pullRequestUrl, nonEmptyString) &&
-    optional(value.sharedWorktreeFrom, isWorkerId)
+    optional(value.sharedWorktreeFrom, isWorkerId) &&
+    optional(value.lastReport, (report) => typeof report === 'string')
   );
 }
 

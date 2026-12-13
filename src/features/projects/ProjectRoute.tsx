@@ -1,7 +1,10 @@
 import { useMemo, useState } from 'react';
-import { PanelRight, Project, Settings } from '@droidex/icons';
+import { Bell, PanelRight, Project } from '@droidex/icons';
 import type { ProjectView } from '@droidex/protocol';
 import { useStoreSelector } from '../../hooks/useStore';
+import { linkedPr } from '../../lib/chatMetadata';
+import { getLocalStorage } from '../../lib/localStorage';
+import { AutoFixPr } from '../../components/AutoFixPr';
 import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
 import { EmptyState } from '../../components/ui/EmptyState';
@@ -9,14 +12,16 @@ import { Tooltip } from '../../components/ui/Tooltip';
 import { viewRowLeadPx } from '../tabs/tabStrip';
 import { readProjectPlan, useProjects } from './client';
 import { LeadChat } from './LeadChat';
-import { ProjectPanel, type ProjectPanelTab } from './ProjectPanel';
-import { ProjectSettingsDialog } from './ProjectSettingsDialog';
+import { PANEL_WIDTH, ProjectPanel, type PanelView } from './ProjectPanel';
+import { ProjectMenu } from './ProjectMenu';
 import { ProjectTaskTitles } from './projectTaskTitles';
 import { useProjectRead } from './useProjectRead';
+import { useWaitingEntries } from './WaitingStrip';
 
 const CONTENT_EDGE_PX = 16;
+const PANEL_WIDTH_KEY = 'droid-project-panel-width';
 
-/** The Project view: the lead's chat, with the plan, workers and files docked beside it. */
+/** The Project view: the lead's conversation, with the Project's tasks docked beside it. */
 export function ProjectRoute({ projectId }: { projectId: string }) {
   const { projects, loaded, error } = useProjects();
   const project = projects.find((entry) => entry.id === projectId);
@@ -45,82 +50,108 @@ export function ProjectRoute({ projectId }: { projectId: string }) {
 
 function ProjectWorkspace({ project, leadPx }: { project: ProjectView; leadPx: number }) {
   const [panelOpen, setPanelOpen] = useState(true);
-  const [tab, setTab] = useState<ProjectPanelTab>('plan');
-  const [workerId, setWorkerId] = useState<string | null>(null);
-  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [views, setViews] = useState<PanelView[]>([]);
+  const [panelWidth, setPanelWidth] = useState(storedPanelWidth);
   const plan = useProjectRead(project.id, project.updatedAt, readProjectPlan);
   const titles = useMemo(
     () => new Map(plan.value?.tasks.map((task) => [task.id, task.title]) ?? []),
     [plan.value],
   );
+  const waiting = useWaitingEntries(project).length;
+  const leadId = project.lead.appSessionId;
+  const pr = useStoreSelector((state) =>
+    leadId ? linkedPr(state.chatMetadata[leadId]) : undefined,
+  );
+  const done = project.tasks.filter((task) => task.state === 'done').length;
 
-  const openWorker = (id: string | null) => {
-    setWorkerId(id);
-    if (id === null) return;
-    setTab('workers');
+  const open = (view: PanelView) => {
+    setViews((stack) => [...stack, view]);
     setPanelOpen(true);
+  };
+  const openWorker = (workerId: string) => {
+    open({ kind: 'worker', workerId });
   };
 
   return (
     <ProjectTaskTitles.Provider value={titles}>
-      <div data-testid="project-view" className="flex h-full min-h-0 flex-col">
-        <header
-          data-electron-drag-region
-          className="flex h-9 shrink-0 items-center gap-2 pr-2"
-          style={{ paddingLeft: leadPx }}
-        >
-          <Project aria-hidden="true" className="size-icon-sm shrink-0 text-muted" />
-          <h1 className="min-w-0 truncate text-body-strong text-primary">{project.name}</h1>
-          {project.archivedAt !== undefined && <Badge>Archived</Badge>}
-          <span className="flex-1" />
-          <Tooltip label="Project settings">
-            <Button
-              variant="ghost"
-              size="sm"
-              icon={Settings}
-              aria-label="Project settings"
-              onClick={() => {
-                setSettingsOpen(true);
-              }}
-            />
-          </Tooltip>
-          <Tooltip
-            label={panelOpen ? 'Hide plan, workers and files' : 'Show plan, workers and files'}
+      <div data-testid="project-view" className="flex h-full min-h-0">
+        <div className="flex min-w-0 flex-1 flex-col">
+          <header
+            data-electron-drag-region
+            className="flex h-9 shrink-0 items-center gap-1.5 pr-2"
+            style={{ paddingLeft: leadPx }}
           >
-            <Button
-              variant="ghost"
-              size="sm"
-              icon={PanelRight}
-              aria-label="Plan, workers and files"
-              aria-pressed={panelOpen}
-              onClick={() => {
-                setPanelOpen((open) => !open);
-              }}
-            />
-          </Tooltip>
-        </header>
-        <div className="flex min-h-0 flex-1">
-          <LeadChat project={project} onOpenWorker={openWorker} />
-          {panelOpen && (
-            <ProjectPanel
-              project={project}
-              plan={plan}
-              tab={tab}
-              onTab={setTab}
-              workerId={workerId}
-              onOpenWorker={openWorker}
-            />
-          )}
+            <h1 className="flex min-w-0 items-baseline gap-1.5 text-body-strong text-primary">
+              <span className="truncate">{project.name}</span>
+              {project.tasks.length > 0 && (
+                <span className="shrink-0 font-normal tabular-nums text-muted">
+                  · {done} of {project.tasks.length} done
+                </span>
+              )}
+            </h1>
+            {project.archivedAt !== undefined && <Badge>Archived</Badge>}
+            <span className="flex-1" />
+            {leadId && <AutoFixPr surface="header" appSessionId={leadId} pr={pr} />}
+            {!panelOpen && waiting > 0 && (
+              <Tooltip label="Show what waits on you">
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  icon={Bell}
+                  className="text-warning"
+                  aria-label={`${String(waiting)} waiting on you`}
+                  onClick={() => {
+                    setViews([]);
+                    setPanelOpen(true);
+                  }}
+                >
+                  {waiting}
+                </Button>
+              </Tooltip>
+            )}
+            <ProjectMenu project={project} />
+            {!panelOpen && (
+              <Tooltip label="Show tasks">
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  icon={PanelRight}
+                  aria-label="Show tasks"
+                  aria-pressed={false}
+                  onClick={() => {
+                    setPanelOpen(true);
+                  }}
+                />
+              </Tooltip>
+            )}
+          </header>
+          <LeadChat project={project} waitingShown={!panelOpen} onOpenWorker={openWorker} />
         </div>
-        {settingsOpen && (
-          <ProjectSettingsDialog
+        {panelOpen && (
+          <ProjectPanel
             project={project}
+            plan={plan}
+            views={views}
+            width={panelWidth}
+            onOpen={open}
+            onBack={() => {
+              setViews((stack) => stack.slice(0, -1));
+            }}
             onClose={() => {
-              setSettingsOpen(false);
+              setPanelOpen(false);
+            }}
+            onResize={setPanelWidth}
+            onResizeEnd={(width) => {
+              getLocalStorage()?.setItem(PANEL_WIDTH_KEY, String(width));
             }}
           />
         )}
       </div>
     </ProjectTaskTitles.Provider>
   );
+}
+
+function storedPanelWidth(): number {
+  const stored = Number(getLocalStorage()?.getItem(PANEL_WIDTH_KEY));
+  return stored >= PANEL_WIDTH.min && stored <= PANEL_WIDTH.max ? stored : PANEL_WIDTH.initial;
 }

@@ -1,10 +1,14 @@
-import { useLayoutEffect, type ReactNode } from 'react';
-import type { SessionSummary, TranscriptEvent } from '@droidex/protocol';
-import { shallowEqual, useStoreDispatch, useStoreSelector } from '../../hooks/useStore';
+import { useLayoutEffect, useMemo, type ReactNode } from 'react';
+import type { TranscriptEvent } from '@droidex/protocol';
+import {
+  shallowEqual,
+  useStoreDispatch,
+  useStoreSelector,
+  type AppState,
+} from '../../hooks/useStore';
 import { useSessionHistory } from '../../hooks/useSessionHistory';
 import { useFollowLatest } from '../../hooks/useFollowLatest';
 import { loadSessionHistory } from '../../lib/commands';
-import { sessionIsLive } from '../../lib/sessions';
 import { primaryStreamingTextEvent } from '../../lib/transcriptMutation';
 import { MessageFeed } from '../../components/MessageFeed';
 import TurnSteps from '../../components/transcript/TurnSteps';
@@ -12,85 +16,116 @@ import { Button } from '../../components/ui/Button';
 
 const EMPTY_TRANSCRIPT: TranscriptEvent[] = [];
 const HISTORY_PAGE_EVENTS = 240;
+// How the sidecar's Project wake prompt opens (projectMessages.ts). A lead
+// that takes over gets the Project's files ahead of it, which the user never
+// wrote and never needs to read again.
+const PROJECT_WAKE_PREFIX = 'From DROIDEX, not the user: your Project woke you.';
+// The worker's column is narrower than the lead's, so its replies read a size down.
+const COMPACT_PROSE =
+  '[--font-size-prose:var(--font-size-body-lg)] [--line-height-prose:var(--line-height-body-lg)]';
 
-/* A Project chat's conversation: the lead's in the main pane, a worker's in
-   the panel. Whoever shows it owns what sits below. */
+/** One chat of a Project conversation, oldest first. */
+export interface FeedPart {
+  appSessionId: string;
+  /** Drawn where this chat takes over from the one before it. */
+  divider?: ReactNode;
+  /** The chat opened on the Project's files, ahead of its first wake. */
+  takesOver?: boolean;
+}
+
+/* A Project chat's conversation: the lead's in the main pane, across every
+   lead it has had, and a worker's in the panel. Whoever shows it owns what
+   sits below. */
 export function SessionFeed({
-  session,
+  parts,
+  live,
+  cwd,
   className,
   empty,
+  compact = false,
+  tail,
 }: {
-  session: SessionSummary;
+  parts: readonly FeedPart[];
+  /** The latest chat is taking a turn. */
+  live: boolean;
+  cwd: string | undefined;
   /** The column the conversation reads in. */
   className: string;
   /** Shown before the chat has said anything. */
   empty: ReactNode;
+  compact?: boolean;
+  /** Drawn after the conversation, such as a lead that takes over on its next turn. */
+  tail?: ReactNode;
 }) {
-  const { appSessionId } = session;
   // Owned here, so the scroll is followed from the moment the chat appears.
   const follow = useFollowLatest();
   const dispatch = useStoreDispatch();
-  // On screen, so its history is not released as an inactive chat's.
-  useLayoutEffect(() => {
-    dispatch({ type: 'PROJECT_FEED_SHOWN', appSessionId, shown: true });
-    return () => {
-      dispatch({ type: 'PROJECT_FEED_SHOWN', appSessionId, shown: false });
-    };
-  }, [appSessionId, dispatch]);
-  useSessionHistory(appSessionId);
-  const state = useStoreSelector(
-    (current) => ({
-      transcript: Object.hasOwn(current.transcripts, appSessionId)
-        ? current.transcripts[appSessionId]
-        : EMPTY_TRANSCRIPT,
-      transcriptMutation: current.transcriptMutations[appSessionId],
-      restore: current.sessionRestore[appSessionId],
-      olderCursor: current.historyCursor[appSessionId],
-      loadingOlder: current.historyLoadingOlder[appSessionId] ?? false,
-      toolActivity: current.toolActivity,
-    }),
-    shallowEqual,
-  );
-  const live = sessionIsLive(session);
-  const streamingTextEvent = primaryStreamingTextEvent(
-    state.transcript,
-    state.transcriptMutation,
-    live,
-  );
+  const latest = parts.at(-1)?.appSessionId;
+  const ids = parts.map((part) => part.appSessionId).join(' ');
+  const state = useStoreSelector((current) => feedState(current, ids), sameFeed);
+
+  // Newest first, each earlier chat shows once the one after it is read to its start.
+  let first = parts.length - 1;
+  while (first > 0 && state.chats[first].olderCursor === undefined) first -= 1;
+  const oldest = parts.at(first);
+  const oldestChat = state.chats.at(first);
+
+  const { events, dividers } = useMemo(() => {
+    const shown: TranscriptEvent[][] = [];
+    const marks = new Map<string, ReactNode>();
+    parts.slice(first).forEach((part, index) => {
+      const transcript = state.chats[first + index].transcript;
+      const opening = transcript.findIndex((event) => event.kind === 'text');
+      const chat = part.takesOver ? withoutHandover(transcript, opening) : transcript;
+      const anchor = opening >= 0 ? chat[opening] : undefined;
+      if (part.divider && anchor && (index > 0 || state.chats[first].olderCursor === undefined))
+        marks.set(anchor.id, part.divider);
+      shown.push(chat);
+    });
+    // One chat keeps its transcript's identity, so the feed's own memos hold.
+    return { events: shown.length === 1 ? shown[0] : shown.flat(), dividers: marks };
+  }, [parts, first, state.chats]);
+
+  const last = state.chats.at(-1);
+  const streamingTextEvent = last
+    ? primaryStreamingTextEvent(last.transcript, last.mutation, live)
+    : undefined;
 
   const loadEarlier = () => {
-    if (!state.olderCursor || state.loadingOlder) return;
-    dispatch({ type: 'SESSION_HISTORY_LOADING_OLDER', appSessionId });
-    loadSessionHistory(appSessionId, state.olderCursor, HISTORY_PAGE_EVENTS);
+    if (!oldest || !oldestChat?.olderCursor || oldestChat.loadingOlder) return;
+    dispatch({ type: 'SESSION_HISTORY_LOADING_OLDER', appSessionId: oldest.appSessionId });
+    loadSessionHistory(oldest.appSessionId, oldestChat.olderCursor, HISTORY_PAGE_EVENTS);
   };
 
   const retryRestore = () => {
-    dispatch({ type: 'SESSION_RESTORE_START', appSessionId });
-    loadSessionHistory(appSessionId);
+    if (!latest) return;
+    dispatch({ type: 'SESSION_RESTORE_START', appSessionId: latest });
+    loadSessionHistory(latest);
   };
 
   let body: ReactNode;
-  if (state.transcript.length > 0)
+  if (events.length > 0)
     body = (
       <MessageFeed
-        events={state.transcript}
+        events={events}
         pending={live}
         streamingTextEvent={streamingTextEvent}
-        cwd={session.cwd}
+        cwd={cwd}
         scrollElementRef={follow.scrollRef}
         onListResize={follow.followLatest}
         density={state.toolActivity.density}
         inlineDiffs={state.toolActivity.inlineDiffs}
-        turnSteps={<TurnSteps key={appSessionId} appSessionId={appSessionId} plan />}
+        turnSteps={latest && <TurnSteps key={latest} appSessionId={latest} plan />}
         inProject
+        dividers={dividers}
       />
     );
-  else if (state.restore?.status === 'failed')
+  else if (last?.restore?.status === 'failed')
     body = (
       <div role="alert" className="flex flex-col items-center gap-2 pt-6 text-center">
         <span className="text-body text-primary">Couldn&apos;t load this conversation</span>
-        {state.restore.error && (
-          <span className="text-caption text-pretty text-muted">{state.restore.error}</span>
+        {last.restore.error && (
+          <span className="text-caption text-pretty text-muted">{last.restore.error}</span>
         )}
         <Button size="sm" onClick={retryRestore}>
           Retry
@@ -100,22 +135,78 @@ export function SessionFeed({
   else
     body = (
       <p className="pt-6 text-center text-body text-muted">
-        {state.restore?.status === 'loading' ? 'Loading conversation…' : empty}
+        {last?.restore?.status === 'loading' ? 'Loading conversation…' : empty}
       </p>
     );
 
   return (
     <div ref={follow.scrollRef} className="min-h-0 flex-1 overflow-y-auto">
-      <div className={className}>
-        {state.olderCursor && (
+      {parts.map((part) => (
+        <ShownChat key={part.appSessionId} appSessionId={part.appSessionId} />
+      ))}
+      <div className={compact ? `${className} ${COMPACT_PROSE}` : className}>
+        {oldestChat?.olderCursor && (
           <div className="pb-2 text-center">
-            <Button variant="ghost" size="sm" disabled={state.loadingOlder} onClick={loadEarlier}>
-              {state.loadingOlder ? 'Loading earlier messages…' : 'Show earlier messages'}
+            <Button
+              variant="ghost"
+              size="sm"
+              disabled={oldestChat.loadingOlder}
+              onClick={loadEarlier}
+            >
+              {oldestChat.loadingOlder ? 'Loading earlier messages…' : 'Show earlier messages'}
             </Button>
           </div>
         )}
         {body}
+        {tail}
       </div>
     </div>
   );
+}
+
+/* Keeps one chat's history loaded while the feed shows it, so it is not
+   released as an inactive chat's. */
+function ShownChat({ appSessionId }: { appSessionId: string }) {
+  const dispatch = useStoreDispatch();
+  useLayoutEffect(() => {
+    dispatch({ type: 'PROJECT_FEED_SHOWN', appSessionId, shown: true });
+    return () => {
+      dispatch({ type: 'PROJECT_FEED_SHOWN', appSessionId, shown: false });
+    };
+  }, [appSessionId, dispatch]);
+  useSessionHistory(appSessionId);
+  return null;
+}
+
+function feedState(current: AppState, ids: string) {
+  const chats = ids.split(' ').map((appSessionId) => ({
+    transcript: Object.hasOwn(current.transcripts, appSessionId)
+      ? current.transcripts[appSessionId]
+      : EMPTY_TRANSCRIPT,
+    mutation: current.transcriptMutations[appSessionId],
+    restore: current.sessionRestore[appSessionId],
+    olderCursor: current.historyCursor[appSessionId],
+    loadingOlder: current.historyLoadingOlder[appSessionId] ?? false,
+  }));
+  return { chats, toolActivity: current.toolActivity };
+}
+
+// Compared chat by chat, so a store change elsewhere does not rebuild the joined conversation.
+function sameFeed(a: ReturnType<typeof feedState>, b: ReturnType<typeof feedState>): boolean {
+  return (
+    a.toolActivity === b.toolActivity &&
+    a.chats.length === b.chats.length &&
+    a.chats.every((chat, index) => shallowEqual(chat, b.chats[index]))
+  );
+}
+
+// The lead that takes over reads the Project's files in its first prompt; the
+// conversation shows only the wake that came with them.
+function withoutHandover(transcript: TranscriptEvent[], opening: number): TranscriptEvent[] {
+  const event = opening >= 0 ? transcript[opening] : undefined;
+  const start = event?.text?.indexOf(PROJECT_WAKE_PREFIX) ?? -1;
+  if (!event?.text || event.author !== 'user' || start <= 0) return transcript;
+  const shown = [...transcript];
+  shown[opening] = { ...event, text: event.text.slice(start) };
+  return shown;
 }
