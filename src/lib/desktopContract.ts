@@ -77,12 +77,23 @@ export interface OutsideAgentsListing {
   listenError: string | null;
 }
 
-/** The card a hovered link shows; `image` is a public HTTPS URL. */
-export interface LinkPreview {
-  title: string;
-  description: string | null;
-  image: string | null;
-}
+/**
+ * The card a hovered link shows: what a page declares about itself (`image` is
+ * a public HTTPS URL), or a GitHub pull request read from the GitHub API.
+ */
+export type LinkPreview =
+  | { kind: 'page'; title: string; description: string | null; image: string | null }
+  | {
+      kind: 'pull-request';
+      /** `owner/repo` as GitHub spells it. */
+      repo: string;
+      number: number;
+      title: string;
+      state: 'open' | 'draft' | 'merged' | 'closed';
+      additions: number;
+      deletions: number;
+      changedFiles: number;
+    };
 
 export interface BridgeInfo {
   port: number;

@@ -6,6 +6,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { prerenderToNodeStream } from 'react-dom/static';
 import { Markdown, MarkdownTree, markdownFenceOptions } from './Markdown';
 import { SpecRenderer } from './SpecRenderer';
+import { ChatGitHubRepoContext } from './linkActions';
 import { resetMarkdownOutputCacheForTest } from '../lib/markdownOutputCache';
 
 test('disabled generated content renders svg and app fences as escaped code', () => {
@@ -339,4 +340,31 @@ test('a bare non-GitHub URL still shows its full address', () => {
   );
 
   assert.match(html, /techcrunch\.com\/2026\/09\/08\/muse<\/span>/);
+});
+
+// The same cached reply links its numbers only in a chat with a GitHub remote.
+test('pull request numbers link to the chat repository and stay text without one', () => {
+  const source =
+    'Merged `#826` and #837 after [#838](https://github.com/owner/repo/pull/838); not `#12 x`, issue#5 or a/#6.\n\n```\n#9\n```';
+  const render = (repo: string | null) =>
+    renderToStaticMarkup(
+      createElement(
+        ChatGitHubRepoContext.Provider,
+        { value: repo },
+        createElement(Markdown, null, source),
+      ),
+    );
+  const hrefs = (html: string) => [...html.matchAll(/href="([^"]+)"/g)].map((match) => match[1]);
+
+  const linked = render('owner/repo');
+  assert.deepEqual(hrefs(linked), [
+    'https://github.com/owner/repo/pull/826',
+    'https://github.com/owner/repo/pull/837',
+    'https://github.com/owner/repo/pull/838',
+  ]);
+  assert.match(linked, />#826<\/span><\/a>/);
+
+  const plain = render(null);
+  assert.deepEqual(hrefs(plain), ['https://github.com/owner/repo/pull/838']);
+  assert.match(plain, /<code class="inline-code">#826<\/code> and #837 after/);
 });

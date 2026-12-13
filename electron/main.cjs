@@ -390,7 +390,10 @@ app.whenReady().then(async () => {
   desktopIpc.handle('power-tier', () => {
     return powerTier.snapshot();
   });
-  const linkPreviews = createLinkPreviews({ userAgent: session.defaultSession.getUserAgent() });
+  const linkPreviews = createLinkPreviews({
+    userAgent: session.defaultSession.getUserAgent(),
+    runGh: githubVcs.gh,
+  });
   desktopIpc.handle('link-preview', ({ url }) => linkPreviews.load(url));
   registerRendererStorageIpc({ desktopIpc, remoteDesktop });
   appUpdater.registerIpc(desktopIpc);
