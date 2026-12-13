@@ -42,7 +42,7 @@ export function writeSharedPublication(
 }
 
 /** The store's write revision; a lookup captures it and writes only if it still stands. */
-export function sharedPublicationRevision(): number {
+function sharedPublicationRevision(): number {
   return sharedPublication.revision;
 }
 

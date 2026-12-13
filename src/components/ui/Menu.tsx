@@ -80,13 +80,14 @@ function MenuRoot({
   // highlighted yet; the select blink also parks focus on the list. Touch has
   // no arrows to start, so nothing is highlighted before the finger lands.
   const { touch } = useViewportLayout();
-  useEffect(() => {
+  const focusOpeningItem = () => {
     const list = listRef.current;
     if (!open || touch || !list || document.activeElement !== list || blinkingRef.current) return;
     const items = enabledItems(list);
     const checked = items.find((item) => item.getAttribute('aria-checked') === 'true');
     (checked ?? items.at(0))?.focus({ preventScroll: true });
-  }, [open, touch, children]);
+  };
+  useEffect(focusOpeningItem, [open, touch, children]);
 
   const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     onKeyDown?.(event);
@@ -124,6 +125,13 @@ function MenuRoot({
         width={width}
         onClose={onClose}
         onKeyDown={handleKeyDown}
+        // The opening focus lands on the list itself whenever the panel mounts
+        // — in the commit the layer opens, or later in a lazy phone sheet —
+        // and a render after it is not guaranteed, so the move onto the
+        // opening item answers the focus itself rather than an effect's timing.
+        onFocus={(event) => {
+          if (event.target === listRef.current) focusOpeningItem();
+        }}
         className={cn('overflow-y-auto p-1.5', className)}
       >
         {children}
