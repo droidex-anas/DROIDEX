@@ -375,6 +375,14 @@ test('a Project tool says what it did to the Project, under any harness prefix',
     'Reported T1 done',
   );
   assert.equal(
+    tool(
+      project('report'),
+      { status: 'stopped' },
+      '{"handoff_path":"tasks/T1/workers/W1/HANDOFF.md"}',
+    ),
+    'Reported T1 stopped',
+  );
+  assert.equal(
     tool(project('report'), { status: 'done', message: 'T1 done' }, 'Bad handoff.', true),
     "Didn't report T1 done",
   );

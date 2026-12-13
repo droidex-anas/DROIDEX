@@ -27,6 +27,9 @@ export interface ProjectTask {
   id: string;
   state: ProjectTaskState;
   workers: ProjectWorker[];
+  /** The workers whose BRIEF.md and HANDOFF.md the task folder's copies mirror. */
+  briefFrom?: string;
+  handoffFrom?: string;
   resolvedSummary?: string;
   resolvedAt?: number;
   pendingQuestion?: string;
@@ -52,6 +55,7 @@ export interface ProjectWorker extends ProjectWorkerView {
     };
     previousBrief?: string;
     previousCanonical?: string;
+    previousBriefFrom?: string;
     briefVersion: string;
   };
   handoffUpdatedAt?: number;

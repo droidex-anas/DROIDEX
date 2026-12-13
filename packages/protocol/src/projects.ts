@@ -67,6 +67,8 @@ export interface ProjectWaiting {
   id: string;
   kind: (typeof PROJECT_WAITING_KINDS)[number];
   taskId?: string;
+  /** The worker it concerns, when one does. */
+  workerId?: string;
   text: string;
   /** The answers the user can pick; empty when only a reply in their own words fits. */
   options: string[];

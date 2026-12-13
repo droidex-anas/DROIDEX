@@ -25,6 +25,7 @@ export function projectWorkerRecovery() {
             : undefined,
         ),
       mayContinue: () => Promise.resolve(true),
+      refusedTurn: () => Promise.resolve(undefined),
       heardUser: () => undefined,
     },
     onEvent: (event) => {

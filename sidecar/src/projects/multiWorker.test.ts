@@ -392,11 +392,12 @@ test('direct brief and handoff edits sync only the matching task and worker file
   assert.deepEqual(await read(secondBrief), await read(brief));
   assert.match((await read(firstBrief)).content, /Build it/);
 
-  await worker(1)('report', { status: 'working', summary: 'Review started' });
+  // The same words from both workers: the task's copy still follows the last to report.
+  await worker(1)('report', { status: 'working', summary: 'Builder is current' });
   await worker(0)('report', { status: 'working', summary: 'Builder is current' });
   await edit(handoff, 'Builder is current', 'Tests pass');
   assert.deepEqual(await read(firstHandoff), await read(handoff));
-  await edit(secondHandoff, 'Review started', 'Reviewed');
+  await edit(secondHandoff, 'Builder is current', 'Reviewed');
   assert.match((await read(handoff)).content, /Tests pass/);
   assert.match((await read(secondHandoff)).content, /Reviewed/);
 });

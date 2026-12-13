@@ -218,6 +218,8 @@ manager = new SessionManager(
       mayContinue: async (appSessionId) =>
         (await loadProjectRuntime().catch(() => undefined))?.runtime.mayContinue(appSessionId) ??
         false,
+      refusedTurn: async (appSessionId) =>
+        (await loadProjectRuntime().catch(() => undefined))?.runtime.refusedTurn(appSessionId),
       heardUser: (appSessionId, text) => {
         whenProjectsOpen((runtime) => {
           runtime.heardUser(appSessionId, text);

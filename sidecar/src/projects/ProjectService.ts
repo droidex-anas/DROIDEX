@@ -395,20 +395,12 @@ export class ProjectService {
     if (!match) return;
     const [, taskId, workerId, name] = match;
     const task = record.tasks.find((t) => t.id === taskId);
-    if (!task?.workers.length) return;
+    const owner = name === 'BRIEF.md' ? task?.briefFrom : task?.handoffFrom;
+    if (!owner || !task?.workers.some((w) => w.id === owner)) return;
+    if (workerId && workerId !== owner) return;
     if (name === 'HANDOFF.md') await this.recoverHandoff();
-    const canonical = `tasks/${taskId}/${name}`;
-    const latest = await this.folder.readIfPresent(record.id, canonical);
-    if (!latest && workerId && task.workers.some((worker) => worker.id === workerId))
-      return { path: canonical, version: undefined };
-    for (const worker of task.workers.toReversed()) {
-      const workerPath = `${workerFolder(taskId, worker.id)}/${name}`;
-      const file = await this.folder.readIfPresent(record.id, workerPath);
-      if (latest && file?.version !== latest.version) continue;
-      if (!workerId) return { path: workerPath, version: file?.version };
-      if (worker.id === workerId) return { path: canonical, version: latest?.version };
-      return;
-    }
+    const mirror = workerId ? `tasks/${taskId}/${name}` : `${workerFolder(taskId, owner)}/${name}`;
+    return { path: mirror, version: (await this.folder.readIfPresent(record.id, mirror))?.version };
   }
 
   updatePlan(
@@ -686,12 +678,19 @@ export class ProjectService {
           : undefined,
       previousBrief: oldBrief?.content,
       previousCanonical: latest?.content,
+      previousBriefFrom: record.tasks.find((t) => t.id === taskId)?.briefFrom,
       briefVersion: fileVersion(brief),
     };
     const cleanup = { removeUnstartedWorktree: launch.removeUnstartedWorktree };
     this.starting.set(assignmentId, { ...cleanup, status: 'starting' });
     try {
-      await this.replace(record, launch.checkCurrent);
+      await this.replace(
+        {
+          ...record,
+          tasks: record.tasks.map((t) => (t.id === taskId ? { ...t, briefFrom: workerId } : t)),
+        },
+        launch.checkCurrent,
+      );
     } catch (error) {
       this.starting.delete(assignmentId);
       throw error;
@@ -715,7 +714,12 @@ export class ProjectService {
         }
         if (outcome === 'unknown') {
           this.starting.delete(assignmentId);
-          await this.holdUnsettledStart(latest, taskId, worker, unsettledStartText(taskId));
+          await this.holdUnsettledStart(
+            latest,
+            taskId,
+            worker,
+            unsettledStartText(taskId, worker.id),
+          );
           return;
         }
         const accepted = outcome === 'accepted';
@@ -749,7 +753,7 @@ export class ProjectService {
       if (!status)
         throw new Error(
           record.waiting.find((item) => item.id === startItemId(worker))?.text ??
-            interruptedStartText(taskId),
+            interruptedStartText(taskId, workerId),
         );
       await this.finishWorkerStart(record, taskId, worker, status === 'accepted');
     });
@@ -771,7 +775,12 @@ export class ProjectService {
                 ? 'refused'
                 : evidence(worker);
             if (found === 'unknown') {
-              await this.holdUnsettledStart(record, task.id, worker, interruptedStartText(task.id));
+              await this.holdUnsettledStart(
+                record,
+                task.id,
+                worker,
+                interruptedStartText(task.id, worker.id),
+              );
               continue;
             }
             const waiting = record.waiting.filter((item) => item.id !== startItemId(worker));
@@ -816,15 +825,19 @@ export class ProjectService {
   ) {
     const { pendingStart, ...settled } = worker;
     if (!pendingStart) return;
-    const { previous, previousBrief, previousCanonical, briefVersion } = pendingStart;
+    const { previous, previousBrief, previousCanonical, previousBriefFrom, briefVersion } =
+      pendingStart;
     if (admitted && holdsSlot(worker)) settled.started = true;
+    let briefFromRestored = false;
     if (!admitted) {
       const restore = async (path: string, content?: string) => {
-        if ((await this.folder.readIfPresent(record.id, path))?.version === briefVersion)
-          await this.folder.restore(record.id, path, content);
+        if ((await this.folder.readIfPresent(record.id, path))?.version !== briefVersion)
+          return false;
+        await this.folder.restore(record.id, path, content);
+        return true;
       };
       await restore(`${workerFolder(taskId, worker.id)}/BRIEF.md`, previousBrief);
-      await restore(`tasks/${taskId}/BRIEF.md`, previousCanonical);
+      briefFromRestored = await restore(`tasks/${taskId}/BRIEF.md`, previousCanonical);
       if (previous) {
         delete settled.resumeState;
         delete settled.appSessionId;
@@ -836,16 +849,18 @@ export class ProjectService {
         Object.assign(settled, previous);
       }
     }
-    const tasks = record.tasks.map((t) =>
-      t.id === taskId
-        ? {
-            ...t,
-            workers: t.workers.flatMap((w) =>
-              w === worker ? (admitted || previous ? [settled] : []) : [w],
-            ),
-          }
-        : t,
-    );
+    const tasks = record.tasks.map((t) => {
+      if (t.id !== taskId) return t;
+      const { briefFrom, ...rest } = t;
+      const owner = briefFromRestored && briefFrom === worker.id ? previousBriefFrom : briefFrom;
+      return {
+        ...rest,
+        ...(owner && { briefFrom: owner }),
+        workers: t.workers.flatMap((w) =>
+          w === worker ? (admitted || previous ? [settled] : []) : [w],
+        ),
+      };
+    });
     await this.writeLeadAfter(await this.replace({ ...record, tasks }));
     if (worker.assignmentId) {
       const attempt = this.starting.get(worker.assignmentId);
@@ -1381,7 +1396,9 @@ export class ProjectService {
       const worker = { ...edit.worker };
       const next = {
         ...record,
-        tasks: mapWorkers(record.tasks, (w) => (w === edit.worker ? worker : w)),
+        tasks: mapWorkers(record.tasks, (w) => (w === edit.worker ? worker : w)).map((t) =>
+          t.id === edit.taskId ? { ...t, handoffFrom: worker.id } : t,
+        ),
       };
       const terminal = edit.status === 'done' || edit.status === 'stopped';
       const report = message ?? (terminal ? `${edit.taskId} ${edit.status}` : undefined);
@@ -1886,12 +1903,12 @@ function reconcileWaiting(record: ProjectRecord, now: number): ProjectRecord {
   return { ...record, tasks, waiting };
 }
 
-function interruptedStartText(taskId: string): string {
-  return `DROIDEX stopped while ${taskId}'s worker was starting, so it cannot tell whether the worker began. Its worktree, brief and slot are kept, and it will not be resumed or started again until you check it.`;
+function interruptedStartText(taskId: string, workerId: string): string {
+  return `DROIDEX stopped while ${taskId}'s worker ${workerId} was starting, so it cannot tell whether ${workerId} began. Its worktree, brief and slot are kept, and it will not be resumed or started again until you check it.`;
 }
 
-export function unsettledStartText(taskId: string): string {
-  return `${taskId}'s worker did not confirm its start, or could not be stopped after its start failed, so DROIDEX cannot tell whether it is running. Its worktree, brief and slot are kept, and it will not be resumed or started again until you check it.`;
+export function unsettledStartText(taskId: string, workerId: string): string {
+  return `${taskId}'s worker ${workerId} did not confirm its start, or could not be stopped after its start failed, so DROIDEX cannot tell whether it is running. Its worktree, brief and slot are kept, and it will not be resumed or started again until you check it.`;
 }
 
 function startItemId(task: ProjectWorker): string {
@@ -2071,6 +2088,7 @@ function view(record: ProjectRecord): ProjectView {
       id: item.id,
       kind: item.kind,
       ...(item.taskId ? { taskId: item.taskId } : {}),
+      ...(item.workerId ? { workerId: item.workerId } : {}),
       text: item.text,
       options: item.options,
       ...(item.kind === 'gate' && 'requestId' in item.step

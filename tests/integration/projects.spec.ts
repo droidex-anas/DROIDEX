@@ -256,6 +256,9 @@ test("a finished worker's handoff opens in the Files tab", async ({ page }) => {
   const panel = page.getByTestId('project-panel');
   await panel.getByRole('tab', { name: 'Workers' }).click();
   await panel.getByTestId('project-worker').filter({ hasText: 'T1' }).click();
+  const detail = panel.getByTestId('project-worker-detail');
+  await expect(detail).toContainText('W1 is done');
+  await expect(detail.getByRole('textbox', { name: 'Prompt' })).toHaveCount(0);
   await panel.getByRole('button', { name: 'tasks/T1/workers/W1/HANDOFF.md' }).click();
   await expect(panel.getByText('The parser handles nested blocks.')).toBeVisible();
   await panel.getByRole('button', { name: 'Back to files' }).click();
@@ -354,6 +357,7 @@ test('a gated worker prompt shows once, as Deny and Approve with no reply', asyn
             id: 'gate-1',
             kind: 'gate',
             taskId: 'T2',
+            workerId: 'W2',
             text: 'deploy: vercel --prod',
             options: ['Approve', 'Deny'],
             requestId: 'deploy-1',
@@ -365,6 +369,7 @@ test('a gated worker prompt shows once, as Deny and Approve with no reply', asyn
   });
   const strip = page.getByTestId('project-waiting');
   await expect(strip.getByText('deploy: vercel --prod', { exact: true })).toBeVisible();
+  await expect(strip).toContainText('Approval · T2 · W2');
   await expect(strip.getByText('vercel --prod', { exact: true })).toHaveCount(0);
   await expect(strip.getByRole('button', { name: 'Allow once' })).toHaveCount(0);
   await expect(strip.getByRole('button', { name: /Reply/ })).toHaveCount(0);

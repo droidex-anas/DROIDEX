@@ -21,6 +21,7 @@ import {
   projectRuntime,
   queuedWorker,
 } from '../testing/projectRuntimeFixture.js';
+import { errorEvents } from '../testing/sessionManagerTestContext.js';
 import { PortRanges } from './portRanges.js';
 import { PROJECT_MCP_SERVER_NAME } from './projectMcpPolicy.js';
 import type { routeTask } from './routing.js';
@@ -518,6 +519,9 @@ test(
     try {
       assert.equal(await contender.reserve('first', firstRange), false);
       assert.equal(h.runtime.createCalls.length, 4);
+      await h.handle({ type: 'session.send', appSessionId: 'T1', text: 'One more thing' });
+      assert.match(errorEvents(h.events).at(-1)?.message ?? '', /W1 has finished/);
+      assert.equal(workers[0].prompts.length, 1);
     } finally {
       stop.resolve();
     }
@@ -529,10 +533,19 @@ test(
     const fifth = waitForWorker('T5');
     const secondServer = await runtime.serve({ id: 'T2', isCurrent: () => true });
     assert.ok(secondServer);
+    // A worker whose processes survive its close keeps its range but must not hold the queue.
+    const processes = h.manager['agentProcesses'];
+    const killSession = processes.killSession.bind(processes);
+    const survives = t.mock.method(processes, 'killSession', (appSessionId: string) =>
+      appSessionId === 'T2'
+        ? Promise.reject(new Error('Processes survived'))
+        : killSession(appSessionId),
+    );
     await toolCaller(secondServer.server)('report', { status: 'stopped' });
     await fifth;
-    assert.equal(h.runtime.createCalls.at(-1)?.extraEnv?.DROIDEX_PORT_RANGE, '4110-4119');
-    assert.equal(h.manager.isSessionLive('T2'), false);
+    survives.mock.restore();
+    assert.equal(h.runtime.createCalls.at(-1)?.extraEnv?.DROIDEX_PORT_RANGE, '4130-4139');
+    assert.equal(h.manager.isSessionLive('T2'), true);
     await projects.delete(id);
     assert.equal(await contender.reserve('third', thirdRange), false);
     workers[2].nextCloseError = new Error('Provider close failed');
@@ -542,7 +555,7 @@ test(
     );
     assert.equal(h.manager.isSessionLive('T3'), false);
     assert.equal(await contender.reserve('third', thirdRange), true);
-    assert.deepEqual(problems, []);
+    assert.deepEqual(problems, ['Could not close W2: Error: Processes survived']);
   },
 );
 

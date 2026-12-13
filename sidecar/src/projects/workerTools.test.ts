@@ -86,6 +86,7 @@ test('request_gate validates the step and waits for the user alone, once per wor
     'options',
     'taskId',
     'text',
+    'workerId',
   ]);
 });
 

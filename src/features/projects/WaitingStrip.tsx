@@ -110,6 +110,7 @@ export function WaitingStrip({
             {entry.kind === 'permission' ? (
               <PermissionEntry
                 taskId={entry.taskId}
+                workerId={entry.workerId}
                 request={entry.request}
                 onReview={() => {
                   onOpenWorker(entry.workerId);
@@ -132,10 +133,12 @@ export function WaitingStrip({
 
 function PermissionEntry({
   taskId,
+  workerId,
   request,
   onReview,
 }: {
   taskId: string | undefined;
+  workerId: string;
   request: PermissionRequest;
   onReview: () => void;
 }) {
@@ -155,6 +158,7 @@ function PermissionEntry({
       iconClassName="text-warning"
       kind="Approval"
       taskId={taskId}
+      workerId={workerId}
       text={detail.split('\n')[0] || request.title || 'This request has no details.'}
     >
       <Button variant="ghost" size="sm" onClick={onReview}>
@@ -219,7 +223,13 @@ function WaitingEntry({
   };
 
   return (
-    <Entry {...LOOKS[item.kind]} taskId={item.taskId} text={item.text} error={error}>
+    <Entry
+      {...LOOKS[item.kind]}
+      taskId={item.taskId}
+      workerId={item.workerId}
+      text={item.text}
+      error={error}
+    >
       {pair ? (
         <>
           {permission && (
@@ -309,6 +319,7 @@ function Entry({
   iconClassName,
   kind,
   taskId,
+  workerId,
   text,
   error,
   children,
@@ -317,6 +328,7 @@ function Entry({
   iconClassName: string;
   kind: string;
   taskId: string | undefined;
+  workerId: string | undefined;
   text: string;
   error?: string | null;
   children: ReactNode;
@@ -330,6 +342,7 @@ function Entry({
         <span className="truncate">
           {kind}
           {taskId && ` · ${taskId}`}
+          {workerId && ` · ${workerId}`}
           {title && ` · ${title}`}
         </span>
       </span>

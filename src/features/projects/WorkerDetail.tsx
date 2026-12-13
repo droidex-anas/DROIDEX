@@ -98,7 +98,8 @@ export function WorkerDetail({
           </p>
         </div>
       )}
-      {session && (
+      {/* A finished worker's checkout is the lead's to verify; the sidecar refuses new turns too. */}
+      {session && worker.state !== 'done' && worker.state !== 'stopped' && (
         <PromptInput
           appSessionId={session.appSessionId}
           compact

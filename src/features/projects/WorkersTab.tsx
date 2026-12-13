@@ -97,7 +97,8 @@ function TaskWorkers({
         <WorkerRow
           heading={heading}
           role={worker?.label}
-          state={worker?.state ?? task.state}
+          note={worker && worker.state !== task.state ? `${worker.id} ${worker.state}` : undefined}
+          state={task.state}
           provider={worker?.harness ?? spec?.harness}
           worker={worker}
           session={worker?.appSessionId ? sessions[worker.appSessionId] : undefined}
@@ -141,6 +142,7 @@ function TaskWorkers({
 function WorkerRow({
   heading,
   role,
+  note,
   state,
   provider,
   worker,
@@ -150,6 +152,8 @@ function WorkerRow({
   heading: ReactNode;
   /** Shown beside the harness when the heading names the task, not the worker. */
   role?: string;
+  /** The worker's own state, when the row's badge shows its task's. */
+  note?: string;
   state: ProjectTaskView['state'] | ProjectWorkerView['state'];
   provider: SessionSummary['provider'] | undefined;
   worker: ProjectWorkerView | undefined;
@@ -165,6 +169,7 @@ function WorkerRow({
         <span className="flex min-w-0 items-center gap-2">{heading}</span>
         <span className="flex min-w-0 items-center gap-3">
           {role && <span className="shrink-0 text-caption text-muted">{role}</span>}
+          {note && <span className="shrink-0 text-caption text-muted">{note}</span>}
           {harness && (
             <WorkerHarness provider={harness} modelId={session?.modelId ?? worker?.modelId} />
           )}

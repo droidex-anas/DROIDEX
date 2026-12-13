@@ -408,6 +408,8 @@ test('project events accept the shapes the runtime sends and reject malformed on
   const [working] = project.tasks;
   const plannedWorker = { ...working, workers: [{ ...working.workers[0], state: 'planned' }] };
   assertRejected({ type: 'projects.snapshot', projects: [{ ...project, tasks: [plannedWorker] }] });
+  const twice = { ...project, tasks: [working, { ...working, id: 'T2' }] };
+  assertRejected({ type: 'projects.snapshot', projects: [twice] });
 
   const result = { type: 'project.result', requestId: 'request-1' };
   assertAccepted({ ...result, ok: true });

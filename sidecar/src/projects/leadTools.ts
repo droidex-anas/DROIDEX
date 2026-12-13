@@ -890,7 +890,7 @@ export async function launchWorker(
     });
   }
   if (startFailure) throw startFailure.error;
-  if (result === 'unknown') throw new Error(unsettledStartText(taskId));
+  if (result === 'unknown') throw new Error(unsettledStartText(taskId, workerId));
   return result && settle ? { result, queuePosition } : undefined;
 }
 

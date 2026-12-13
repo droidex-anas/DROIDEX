@@ -106,6 +106,8 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
   private readonly defaultBranches = new Map<string, string | undefined>();
   private readonly startingWorkers = new Set<string>();
   private readonly portUsers = new Map<string, number>();
+  /** Finished workers whose chat failed to close; promotion stops waiting for their ranges. */
+  private readonly unclosedWorkers = new Set<string>();
   private readonly promoting = new Map<string, { again: boolean }>();
   private unsubscribeProjects?: () => void;
   private closed = false;
@@ -204,7 +206,8 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
     return workersOf(this.projects.find(projectId)?.tasks ?? []).some(
       ({ id, state }) =>
         (state === 'done' || state === 'stopped') &&
-        this.portUsers.has(workspaceKey(projectId, id)),
+        this.portUsers.has(workspaceKey(projectId, id)) &&
+        !this.unclosedWorkers.has(workspaceKey(projectId, id)),
     );
   }
 
@@ -470,7 +473,10 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
         released = true;
         const count = this.portUsers.get(key);
         if (count && count > 1) this.portUsers.set(key, count - 1);
-        else this.portUsers.delete(key);
+        else {
+          this.portUsers.delete(key);
+          this.unclosedWorkers.delete(key);
+        }
         this.releaseUnusedPorts(projectId);
         this.promoteQueuedWorkers(projectId);
       },
@@ -669,6 +675,8 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
             .handle({ type: 'session.close', appSessionId })
             .catch((error: unknown) => {
               this.failed(projectId, `Could not close ${workerId}: ${String(error)}`);
+              this.unclosedWorkers.add(workspaceKey(projectId, workerId));
+              this.promoteQueuedWorkers(projectId);
             });
         });
       },
@@ -706,6 +714,15 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
             worker.state === 'stopped'),
       );
     return Promise.resolve(!blocked);
+  }
+
+  /** A finished worker's checkout is the lead's to verify, so its chat takes no new turn. */
+  refusedTurn(appSessionId: string): Promise<string | undefined> {
+    const worker = this.findWorker(appSessionId)?.worker;
+    const finished = worker?.state === 'done' || worker?.state === 'stopped';
+    return Promise.resolve(
+      finished ? `${worker.id} has finished. Ask the lead to start a new worker.` : undefined,
+    );
   }
 
   async deliver(

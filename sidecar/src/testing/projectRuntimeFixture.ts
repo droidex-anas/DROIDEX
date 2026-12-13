@@ -42,6 +42,9 @@ export async function projectRuntime(
       async mayContinue(appSessionId) {
         return (await observer.runtime?.mayContinue(appSessionId)) ?? false;
       },
+      async refusedTurn(appSessionId) {
+        return observer.runtime?.refusedTurn(appSessionId);
+      },
       heardUser(appSessionId, text) {
         observer.runtime?.heardUser(appSessionId, text);
       },

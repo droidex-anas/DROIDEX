@@ -3,7 +3,13 @@ import {
   PROJECT_WAITING_KINDS,
   PROJECT_WORKER_STATES,
 } from '@droidex/protocol';
-import type { ProjectFileEntry, ProjectPlan, ProjectView } from '@droidex/protocol';
+import type {
+  ProjectFileEntry,
+  ProjectPlan,
+  ProjectTaskView,
+  ProjectView,
+  ProjectWorkerView,
+} from '@droidex/protocol';
 import { isProviderKind } from '../features/providers/wireValidation';
 
 const TASK_STATES: ReadonlySet<string> = new Set(PROJECT_TASK_STATES);
@@ -54,6 +60,7 @@ function isProjectView(value: unknown): value is ProjectView {
     optional(value.lead.appSessionId, nonEmptyString) &&
     Array.isArray(value.tasks) &&
     value.tasks.every(isProjectTask) &&
+    uniqueWorkerIds(value.tasks) &&
     Array.isArray(value.waiting) &&
     value.waiting.every(isWaitingItem) &&
     finiteNumber(value.createdAt) &&
@@ -62,7 +69,7 @@ function isProjectView(value: unknown): value is ProjectView {
   );
 }
 
-function isProjectTask(value: unknown): boolean {
+function isProjectTask(value: unknown): value is ProjectTaskView {
   return (
     isRecord(value) &&
     nonEmptyString(value.id) &&
@@ -74,6 +81,12 @@ function isProjectTask(value: unknown): boolean {
   );
 }
 
+// A worker id names one worker across the whole Project, not only within its task.
+function uniqueWorkerIds(tasks: ProjectTaskView[]): boolean {
+  const ids = tasks.flatMap((task) => task.workers.map(({ id }) => id));
+  return new Set(ids).size === ids.length;
+}
+
 function isWaitingItem(value: unknown): boolean {
   return (
     isRecord(value) &&
@@ -81,6 +94,7 @@ function isWaitingItem(value: unknown): boolean {
     typeof value.kind === 'string' &&
     WAITING_KINDS.has(value.kind) &&
     optional(value.taskId, nonEmptyString) &&
+    optional(value.workerId, isWorkerId) &&
     typeof value.text === 'string' &&
     Array.isArray(value.options) &&
     value.options.every((option) => typeof option === 'string') &&
@@ -114,7 +128,7 @@ function isWorkerId(value: unknown) {
   return typeof value === 'string' && /^W[1-9]\d*$/.test(value);
 }
 
-function isProjectWorker(value: unknown): boolean {
+function isProjectWorker(value: unknown): value is ProjectWorkerView {
   return (
     isRecord(value) &&
     isWorkerId(value.id) &&

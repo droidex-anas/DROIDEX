@@ -69,6 +69,7 @@ const worker = z
           .strict()
           .optional(),
         previousCanonical: z.string().optional(),
+        previousBriefFrom: workerId.optional(),
         previousBrief: z.string().optional(),
         briefVersion: text,
       })
@@ -108,6 +109,8 @@ const recordSchema = z
           id: z.string().regex(/^T[1-9]\d*$/),
           state: z.enum(PROJECT_TASK_STATES),
           workers: z.array(worker),
+          briefFrom: workerId.optional(),
+          handoffFrom: workerId.optional(),
           resolvedSummary: boundedText(400).optional(),
           resolvedAt: time.optional(),
           pendingQuestion: text.optional(),

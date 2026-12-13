@@ -1104,6 +1104,10 @@ export class SessionManager {
     this.lifecycle = new SessionLifecycle({
       whenSessionHistoryReady: () => this.sessionFiles.whenBootReconciled(),
       onUserPrompt: userPrompted,
+      refusedTurn: async (appSessionId) =>
+        this.registry.getCanonicalSummary(appSessionId)?.projectTools
+          ? this.projectTools?.refusedTurn(appSessionId)
+          : undefined,
       onTurnEnded: ({ summary }, turn, error) => {
         this.sidebarSessions.reports.turnEnded(
           summary,
