@@ -17,6 +17,7 @@ import type {
 import type { AutomationDeliveryReceipt } from '../automations/types.js';
 import { droidHome, enabledDroidProfiles } from '../droidProfiles.js';
 import { git } from '../gitWorktrees.js';
+import type { LibraryService } from '../library/LibraryService.js';
 import { sessionFilePath } from '../history.js';
 import { hasDroidLogin } from '../providers/droid/droidLogin.js';
 import type { ProviderApprovalRequest } from '../providers/interactions.js';
@@ -162,6 +163,7 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
     private readonly pullRequests: PullRequestPort,
     private readonly failed: (projectId: string, message: string) => void,
     private readonly portRanges = new PortRanges(),
+    private readonly library?: LibraryService,
   ) {
     this.queue = new ProjectWakeQueue(projects, this, pullRequests, failed);
     manager.projectInteractions.consumeProjectGrant = this.consumeGrant;
@@ -744,10 +746,13 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
     const opening = !session.id;
     let attempt = opening ? undefined : readAttempt();
     return {
-      currentAttempt() {
+      library: this.library,
+      currentAttempt: () => {
         if (!session.isCurrent()) return undefined;
         if (opening) attempt ??= readAttempt();
-        return attempt;
+        if (!attempt) return undefined;
+        const live = this.sessions.get(attempt.appSessionId);
+        return { ...attempt, ...(live ? { modelId: live.modelId ?? null } : {}) };
       },
       finished: ({ appSessionId, assignmentId }) => {
         // Let the report handler return before closing its own MCP server.
@@ -953,6 +958,7 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
     };
     return {
       isCurrent,
+      library: this.library,
       userMessages: () => this.wakes.get(projectId)?.messages ?? [],
       limits: (provider) => this.manager.harnessLimits.read(provider),
       availability: () => this.availability(),

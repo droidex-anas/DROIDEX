@@ -112,7 +112,7 @@ function readBoundedFd(fd: number, expectedSize: number): Buffer {
  * (O_NOFOLLOW_ANY on macOS, /proc/self/fd kernel path verification on Linux,
  * plus inode/segment checks) so parent-directory races cannot escape the root.
  */
-function resolveAndReadAllowedArtifactPath(
+export function resolveAndReadAllowedArtifactPath(
   rawPath: string,
   allowedRoots: readonly string[],
   readFileBytes: boolean,

@@ -560,7 +560,7 @@ export class LibraryMemory {
    * What an agent finds: active entries that apply where it is working, at
    * most eight. Personal entries need a reason, and every one read is logged.
    */
-  search(input: SearchMemoriesInput): MemoryEntry[] {
+  search(input: SearchMemoriesInput, { recordReads = true } = {}): MemoryEntry[] {
     if (input.personal && !input.reason?.trim()) {
       throw new Error('Reading personal memory requires a clear non-empty reason.');
     }
@@ -620,8 +620,10 @@ export class LibraryMemory {
     }
 
     if (rows.length === 0) return [];
-    const loggedPersonal = this.store.transaction(() => this.recordReads(rows, input));
-    if (loggedPersonal) this.changed();
+    if (recordReads || input.personal) {
+      const loggedPersonal = this.store.transaction(() => this.recordReads(rows, input));
+      if (loggedPersonal) this.changed();
+    }
     return rows.map(rowToMemory);
   }
 

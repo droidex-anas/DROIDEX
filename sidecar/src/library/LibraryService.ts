@@ -602,9 +602,9 @@ export class LibraryService {
     if (!existing && normalizedSourcePath) {
       existing = this.store.db
         .prepare(
-          'SELECT * FROM artifacts WHERE source_path = ? AND archived = 0 ORDER BY updated_at DESC LIMIT 1',
+          'SELECT * FROM artifacts WHERE source_path = ? AND project_id IS ? AND archived = 0 ORDER BY updated_at DESC LIMIT 1',
         )
-        .get(normalizedSourcePath) as ArtifactRow | undefined;
+        .get(normalizedSourcePath, input.projectId ?? null) as ArtifactRow | undefined;
     }
 
     const title = (
@@ -785,16 +785,32 @@ export class LibraryService {
   }
 
   captureSource(path: string, signature: string, input: SaveArtifactInput) {
-    const key = `capture:file:${path}`;
-    const previous = this.metaValue(key);
+    const scopePrefix = input.projectId ? `project:${input.projectId}:` : '';
+    const key = `capture:file:${scopePrefix}${path}`;
+    const previous =
+      this.metaValue(key) ?? (scopePrefix ? this.metaValue(`capture:file:${path}`) : undefined);
     if (previous === 'deleted') return;
-    const row = this.store.db
-      .prepare(
-        'SELECT * FROM artifacts WHERE source_path = ? ORDER BY archived, updated_at DESC LIMIT 1',
-      )
-      .get(path) as ArtifactRow | undefined;
+    const row = (
+      input.projectId
+        ? this.store.db
+            .prepare(
+              'SELECT * FROM artifacts WHERE source_path = ? AND (project_id = ? OR (project_id IS NULL AND app_session_id IS NULL)) ORDER BY archived, (project_id IS NULL), updated_at DESC LIMIT 1',
+            )
+            .get(path, input.projectId)
+        : input.appSessionId
+          ? this.store.db
+              .prepare(
+                'SELECT * FROM artifacts WHERE source_path = ? AND project_id IS NULL ORDER BY archived, updated_at DESC LIMIT 1',
+              )
+              .get(path)
+          : this.store.db
+              .prepare(
+                'SELECT * FROM artifacts WHERE source_path = ? ORDER BY archived, updated_at DESC LIMIT 1',
+              )
+              .get(path)
+    ) as ArtifactRow | undefined;
     if (row?.archived) return;
-    const titleKey = `capture:title:${path}`;
+    const titleKey = `capture:title:${scopePrefix}${path}`;
     const automatic = !row || row.title === this.metaValue(titleKey);
     if (row && previous?.startsWith(`${signature}:`)) {
       // Profile discovery can precede the matching transcript at startup.

@@ -19,13 +19,17 @@ test('only the worker can request a user gate', () => {
   );
 });
 
-test('lead-3 is the current lead tool set', () => {
-  assert.equal(projectToolSet('lead'), 'lead-3');
+test('only current Project tool sets grant their role', () => {
+  assert.equal(projectToolSet('lead'), 'lead-4');
+  assert.equal(projectToolSet('worker'), 'worker-4');
+  assert.equal(projectToolRole({ projectTools: 'worker-3' }), undefined);
+  assert.equal(projectToolRole({ projectTools: 'lead-3' }), undefined);
+  assert.equal(projectToolRole({ projectTools: 'worker-4' }), 'worker');
   assert.equal(projectToolRole({ projectTools: 'lead-2' }), undefined);
-  assert.equal(projectToolRole({ projectTools: 'lead-3' }), 'lead');
+  assert.equal(projectToolRole({ projectTools: 'lead-4' }), 'lead');
 });
 
-for (const tool of ['route', 'check_limits', 'resolve_task']) {
+for (const tool of ['route', 'check_limits', 'resolve_task', 'library_search']) {
   test(`${tool} belongs only to the Project lead`, () => {
     assert.ok(shouldAutoApproveProjectTool(PROJECT_MCP_SERVER_NAME, tool, 'lead'));
     for (const role of ['worker', 'rescue'] as const) {

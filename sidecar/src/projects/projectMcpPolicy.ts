@@ -9,6 +9,7 @@ export type ProjectRole = { projectId: string } & (
 );
 
 export const LEAD_TOOL_NAMES = [
+  'library_search',
   'start_agent',
   'resolve_task',
   'route',
@@ -29,6 +30,7 @@ export const LEAD_TOOL_NAMES = [
 ] as const;
 
 export const WORKER_TOOL_NAMES = [
+  'library_add',
   'report',
   'ask',
   'read_team',
