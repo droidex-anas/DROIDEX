@@ -242,15 +242,22 @@ export function parseJson<T>(raw: string | null | undefined, fallback: T): T {
   }
 }
 
-/** Formats user/agent text into a safe prefix-matching FTS5 MATCH expression. */
-export function buildFtsQuery(raw: string): string | null {
-  const tokens = raw
+/** Splits user/agent text into lowercase search words of two or more characters. */
+export function searchWords(raw: string): string[] {
+  return raw
     .trim()
     .toLowerCase()
     .split(/[\s/\\.,:;!?()[\]{}"'`~@#$%^&*+=|<>-]+/)
-    .map((t) => t.trim())
-    .filter((t) => t.length >= 2)
-    .slice(0, 8);
-  if (!tokens.length) return null;
-  return tokens.map((token) => `"${token.replaceAll('"', '""')}"*`).join(' AND ');
+    .filter((word) => word.length >= 2);
+}
+
+/** One word as a safe prefix-matching FTS5 term. */
+export function ftsPrefixTerm(word: string): string {
+  return `"${word.replaceAll('"', '""')}"*`;
+}
+
+/** Formats user/agent text into an FTS5 MATCH expression that needs every word. */
+export function buildFtsQuery(raw: string): string | null {
+  const words = searchWords(raw).slice(0, 8);
+  return words.length ? words.map(ftsPrefixTerm).join(' AND ') : null;
 }

@@ -467,6 +467,32 @@ describe('LibraryService', () => {
     }
   });
 
+  it('finds memories for a natural question, not only for every word of it', () => {
+    const { service } = createTempService();
+    try {
+      const { entry: liked } = service.memory.remember({
+        scope: 'preference',
+        kind: 'rule',
+        text: 'I like short, plain commit messages.',
+        sourceKind: 'user',
+      });
+      service.memory.remember({
+        scope: 'preference',
+        kind: 'rule',
+        text: 'Run the focused tests before a full suite.',
+        sourceKind: 'user',
+      });
+
+      const found = service.memory.search({ query: 'What do I like?' });
+      assert.deepEqual(
+        found.map((entry) => entry.id),
+        [liked.id],
+      );
+    } finally {
+      service.close();
+    }
+  });
+
   it('lets agents save, correct, and retire memories, each reversible by the user', () => {
     const { service } = createTempService();
     const memory = service.memory;
