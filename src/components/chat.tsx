@@ -584,7 +584,7 @@ export const FeedItemView = memo(function FeedItemView({
         />
       );
     case 'turnChanges':
-      return <TurnChangesRow item={item} onOpenFile={onOpenReviewFile} />;
+      return <TurnChangesRow item={item} cwd={cwd} onOpenFile={onOpenReviewFile} />;
     case 'turn_skeleton':
       return <TurnSkeleton outline={item.outline} />;
     case 'worked':
