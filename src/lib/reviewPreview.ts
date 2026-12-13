@@ -22,22 +22,27 @@ function previewError(path: string, message: string) {
 
 // A reply often names a file by its name or a partial path alone. When it is
 // not where that path points, the workspace file it most likely means is the
-// one whose path ends with it.
+// one whose path ends with it, in the first root that has one.
 async function findInWorkspace(
-  root: string,
+  roots: string[],
   path: string,
   list: (dir: string) => Promise<string[]>,
 ) {
-  const tail = path.replace(/^\.\//, '');
-  if (tail.startsWith('/')) return null;
-  const wanted = comparablePath(tail);
-  const files = await list(root);
-  return (
-    files.find((file) => {
+  for (const root of roots) {
+    let wanted: string;
+    try {
+      wanted = comparablePath(relativeWorkspaceFilePath(path, root));
+    } catch {
+      continue;
+    }
+    const files = await list(root);
+    const relative = files.find((file) => {
       const listed = comparablePath(file);
       return listed === wanted || listed.endsWith(`/${wanted}`);
-    }) ?? null
-  );
+    });
+    if (relative) return { root, relative };
+  }
+  return null;
 }
 
 // One detached preview owns the in-flight authorization/read. Cancellation is
@@ -77,20 +82,21 @@ export function createReviewPreviewRequest({
           const missing = isMissing(message) || message.includes('outside the workspace');
           if (missing && index < uniqueRoots.length - 1) continue;
           const found = isMissing(message)
-            ? await findInWorkspace(uniqueRoots[0], path, listWorkspaceFiles)
+            ? await findInWorkspace(uniqueRoots, path, listWorkspaceFiles)
             : null;
           if (request !== generation) return;
+          let failure = message;
           if (found) {
             try {
-              const accessToken = await authorizeRoot(uniqueRoots[0]);
-              const preview = await readPreview(accessToken, found);
-              if (request === generation) onResult({ preview, root: uniqueRoots[0] });
+              const accessToken = await authorizeRoot(found.root);
+              const preview = await readPreview(accessToken, found.relative);
+              if (request === generation) onResult({ preview, root: found.root });
               return;
-            } catch {
-              // Falls through to the plain message below.
+            } catch (retryError) {
+              failure = retryError instanceof Error ? retryError.message : failure;
             }
           }
-          if (request === generation) onResult({ error: previewError(path, message) });
+          if (request === generation) onResult({ error: previewError(path, failure) });
           return;
         }
       }
