@@ -31,6 +31,10 @@ const shellQuote = (value: string) => `'${value.replace(/'/g, `'\\''`)}'`;
 const sessionWebLink = (providerSessionId: string) =>
   `https://app.factory.ai/sessions/${providerSessionId}`;
 
+export function copySessionLink(providerSessionId: string): void {
+  copyText(sessionWebLink(providerSessionId), 'Session link copied.');
+}
+
 function copyText(text: string, message: string): void {
   // The Electron renderer always exposes the clipboard API; a rejected write
   // (e.g. window unfocused) surfaces as an error toast.
@@ -164,7 +168,7 @@ export function SessionContextMenu({
         <Menu.Item
           icon={Link}
           onSelect={() => {
-            copyText(sessionWebLink(providerSessionId), 'Session link copied.');
+            copySessionLink(providerSessionId);
           }}
         >
           Copy Session Link

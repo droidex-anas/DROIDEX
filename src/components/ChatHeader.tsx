@@ -2,6 +2,7 @@ import { Suspense } from 'react';
 import { Square, ChevronRight } from '@droidex/icons';
 import { Button } from './ui/Button';
 import { TitleSweep } from './ui/TitleSweep';
+import { ChatTitleMenu, type ChatTitleActions } from './ChatTitleMenu';
 import { LazyAttachedChatsMenu } from '../lib/lazySurfaces';
 import { CloseTileButton, type TileChrome } from '../features/tabs/TileChrome';
 import { tileHandleProps } from '../features/tabs/tileDrag';
@@ -26,19 +27,21 @@ function ChatTitleText({ title, live }: { title: string; live: boolean }) {
 
 /**
  * The chat's name in its header: a crumb back to the chat that owns a child
- * session, the attached-chats menu once this chat has a canvas on screen, or
- * plain text.
+ * session, the attached-chats menu once this chat has a canvas on screen, the
+ * chat's own actions menu, or plain text.
  */
 function HeaderTitle({
   title,
   live,
   sub,
   canvas,
+  actions,
 }: {
   title: string;
   live: boolean;
   sub: ChatHeaderSub | undefined;
   canvas: { appSessionId: string; canvasId: string } | undefined;
+  actions: ChatTitleActions | undefined;
 }) {
   if (sub)
     return (
@@ -62,6 +65,7 @@ function HeaderTitle({
         />
       </Suspense>
     );
+  if (actions) return <ChatTitleMenu title={title} live={live} actions={actions} />;
   return <ChatTitleText title={title} live={live} />;
 }
 
@@ -72,6 +76,7 @@ export function ChatHeader({
   leadPx,
   trailPx,
   canvas,
+  actions,
   tile,
 }: {
   title: string;
@@ -84,6 +89,8 @@ export function ChatHeader({
   trailPx: number;
   // The chat's own canvas, which turns the title into its attached-chats menu.
   canvas?: { appSessionId: string; canvasId: string };
+  // What the title's menu can do to this chat; without it the title is text.
+  actions?: ChatTitleActions;
   // In a split tab the title is the tile's drag handle and close button.
   tile: TileChrome | undefined;
 }) {
@@ -104,7 +111,7 @@ export function ChatHeader({
             : ''
         } ${tile && !tile.focused ? 'opacity-60' : ''}`}
       >
-        <HeaderTitle title={title} live={live} sub={sub} canvas={canvas} />
+        <HeaderTitle title={title} live={live} sub={sub} canvas={canvas} actions={actions} />
         {sub && (
           <>
             <ChevronRight className="size-icon-sm shrink-0 text-muted/50" />

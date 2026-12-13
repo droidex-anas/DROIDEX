@@ -227,7 +227,7 @@ function currentTurn(transcript: TranscriptEvent[]): Turn {
   for (let index = transcript.length - 1; index >= 0; index -= 1) {
     const event = transcript[index];
     if (!transcriptEventIsVisible(event, null)) continue;
-    if (startsTurn(event) && !event.steered) return { start: event, events: since.reverse() };
+    if (startsTurn(event)) return { start: event, events: since.reverse() };
     since.push(event);
   }
   return { events: since.reverse() };

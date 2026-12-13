@@ -310,7 +310,7 @@ type ChildSessionSpawnRef = Pick<
 // The store children a spawn row resolves to, in array order. Identity of the
 // entries is meaningful: the store replaces child objects immutably, so an
 // unchanged child is the same object.
-export function spawnRegisteredChildren(
+function spawnRegisteredChildren(
   childSessions: readonly ChildSessionInfo[],
   toolUseId: string,
 ): ChildSessionInfo[] {

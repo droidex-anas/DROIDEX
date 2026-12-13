@@ -1,6 +1,9 @@
 import { useRef, useEffect, useMemo, useCallback, useState, Suspense, type ReactNode } from 'react';
 import { Button } from './ui/Button';
 import { ChatHeader } from './ChatHeader';
+import type { ChatTitleActions } from './ChatTitleMenu';
+import { copySessionLink } from './SessionContextMenu';
+import { useRenameChat } from '../hooks/useSidebarRowActions';
 import { useStoreDispatch, useStoreSelector, type AppState } from '../hooks/useStore';
 import { projectForSession, threadOrigin, type ThreadOrigin } from '../lib/projectThreads';
 import { LazyDesignColumnHeader, LazyProjectChatBar } from '../lib/lazySurfaces';
@@ -15,7 +18,7 @@ import { sessionAttention } from '../lib/sessionAttention';
 import { MessageFeed } from './MessageFeed';
 import { AppBlockRepairSessionContext } from './appBlockRepairContext';
 import { LiveProcessesContext } from './transcript/liveProcessesContext';
-import type { AgentProcess, ChildSessionSummary } from '@droidex/protocol';
+import type { AgentProcess } from '@droidex/protocol';
 import {
   ChatSkeleton,
   EarlierHistorySkeleton,
@@ -25,6 +28,7 @@ import {
 import { UserBubble } from './transcript/UserBubble';
 import { PendingSteers } from './transcript/PendingSteers';
 import { JumpToLatest } from './transcript/JumpToLatest';
+import TurnSteps from './transcript/TurnSteps';
 import { interruptChild, loadChildHistory, loadSessionHistory } from '../lib/commands';
 import { chatDisplayTitle } from '../lib/chatMetadata';
 import {
@@ -36,7 +40,6 @@ import {
   shouldRequestReleasedChildHistory,
   visibleSessionTarget,
 } from '../lib/childSessions';
-import { useOpenAgent } from './agents/useOpenAgent';
 import { useForkChat, useForkPending, useOpenForkSource } from '../hooks/useForkChat';
 import { useScrolling } from './ui/useScrolling';
 import { ConversationTimeline } from './ConversationTimeline';
@@ -46,7 +49,6 @@ import {
   CONVERSATION_OLDER_HISTORY_PAGE_EVENT_LIMIT,
   useConversationScrollWindow,
 } from '../hooks/useConversationScrollWindow';
-import { useChildStreamSnapshots } from '../hooks/useChildStreamSnapshots';
 import type { ConversationViewportLayout } from '../hooks/conversationViewportAnchor';
 import { useConversationTimeline } from '../hooks/useConversationTimeline';
 import { useTurnSliceLoader } from '../hooks/useTurnSliceLoader';
@@ -81,12 +83,12 @@ function equalOrigin(left: ThreadOrigin | undefined, right: ThreadOrigin | undef
   );
 }
 
-// The loaded feed's two boxes: a padded max-w-4xl frame holding max-w-2xl
+// The loaded feed's two boxes: a padded max-w-4xl frame holding max-w-transcript
 // rows. Placeholders sit in the same boxes so content lands where they were.
 function TranscriptColumn({ children }: { children: ReactNode }) {
   return (
     <div className="mx-auto min-w-0 max-w-4xl px-10 py-6">
-      <div className="mx-auto min-w-0 max-w-2xl">{children}</div>
+      <div className="mx-auto min-w-0 max-w-transcript">{children}</div>
     </div>
   );
 }
@@ -204,7 +206,6 @@ export default function ChatView({
   tile?: TileChrome;
 }) {
   const dispatch = useStoreDispatch();
-  const openAgent = useOpenAgent();
   const tileId = tile?.id ?? null;
   const selectState = useCallback(
     (current: AppState) => selectChatViewState(current, appSessionId, tileId),
@@ -314,14 +315,6 @@ export default function ChatView({
     [childSessions, dispatch],
   );
 
-  // A monitor row opens the agent beside the chat instead of navigating to it.
-  const openAgentTab = useCallback(
-    (child: ChildSessionSummary) => {
-      openAgent(child.childSessionId);
-    },
-    [openAgent],
-  );
-
   const cwd = activeSession?.cwd;
   const openReviewFile = useCallback<OpenReviewFileHandler>(
     (path, change) => {
@@ -347,23 +340,6 @@ export default function ChatView({
     },
     [childSessions, allTranscript],
   );
-
-  // Sessions may legitimately be empty right as a wave spawns; the feed renders
-  // pending placeholders from the spawn events until they register.
-  const streamSnapshots = useChildStreamSnapshots(
-    childSessions,
-    allTranscript,
-    activeSession?.interruptReason,
-  );
-  const agentMonitor = useMemo(() => {
-    if (viewingChildSession) return undefined;
-    return {
-      sessions: childSessions,
-      models: state.models,
-      snapshots: streamSnapshots,
-      ...(activeSession ? { provider: activeSession.provider } : {}),
-    };
-  }, [viewingChildSession, childSessions, state.models, streamSnapshots, activeSession]);
 
   // Primary and logical-child transcripts each own their persisted cursor even
   // though live child events share the parent's in-memory event array.
@@ -655,6 +631,36 @@ export default function ChatView({
         forkChat(activeSession.appSessionId, displayTitle, forkPointId);
       }
     : undefined;
+  const renameChat = useRenameChat();
+  const providerSessionId =
+    activeSession?.provider === 'droid' ? activeSession.providerSessionId : undefined;
+  // The title's menu acts on the chat itself, so a crumb or a tile's handle
+  // (which the title already is) gets none.
+  const titleActions: ChatTitleActions | undefined =
+    activeSession && !viewingChildSession && !origin && !tile
+      ? {
+          onRename: (title) => {
+            renameChat(activeSession.appSessionId, title);
+          },
+          ...(forkActiveChat && !live
+            ? {
+                onFork: () => {
+                  forkActiveChat();
+                },
+              }
+            : {}),
+          ...(providerSessionId
+            ? {
+                onCopyLink: () => {
+                  copySessionLink(providerSessionId);
+                },
+              }
+            : {}),
+          onArchive: () => {
+            dispatch({ type: 'ARCHIVE_CHAT', appSessionId: activeSession.appSessionId });
+          },
+        }
+      : undefined;
   const openForkSource = useOpenForkSource();
   const forkLineage =
     activeSession?.lineage?.kind === 'fork' && !viewingChildSession
@@ -701,7 +707,6 @@ export default function ChatView({
     useStoreSelector((current) =>
       appSessionId ? current.agentProcesses[appSessionId] : undefined,
     ) ?? NO_LIVE_PROCESSES;
-  const messageFeedAgentMonitor = agentMonitor;
   let conversationContent: ReactNode;
   if (activeSession && (transcript.length > 0 || feedItems.length > 0)) {
     conversationContent = (
@@ -736,10 +741,7 @@ export default function ChatView({
             onOpenReviewFile={openReviewFile}
             onOpenChildSession={openChildSession}
             childSessionActivity={childSessionActivity}
-            onOpenAgent={openAgentTab}
-            {...(messageFeedAgentMonitor !== undefined
-              ? { agentMonitor: messageFeedAgentMonitor }
-              : {})}
+            groupChildSessions={!viewingChildSession}
             {...(forkActiveChat !== undefined ? { onFork: forkActiveChat, forking } : {})}
             {...(forkedFrom !== undefined ? { forkedFrom } : {})}
             {...(unreadMark && !viewingChildSession ? { unreadMark } : {})}
@@ -753,6 +755,13 @@ export default function ChatView({
             {...(!viewingChildSession
               ? { pendingSteers: <PendingSteers appSessionId={activeSession.appSessionId} /> }
               : {})}
+            turnSteps={
+              <TurnSteps
+                key={activeSession.appSessionId}
+                appSessionId={activeSession.appSessionId}
+                plan={!inDesign}
+              />
+            }
             onMountedRowsChange={setMountedFeedRows}
             onListResize={onListResize}
             onRowsMeasure={refreshTimelineMeasurements}
@@ -778,7 +787,7 @@ export default function ChatView({
     conversationContent = <RestoringState />;
   } else if (activeSession && viewingChildSession) {
     conversationContent = (
-      <div className="mx-auto flex h-full max-w-2xl flex-col items-center justify-center gap-4 px-8 text-center">
+      <div className="mx-auto flex h-full max-w-transcript flex-col items-center justify-center gap-4 px-8 text-center">
         {selectedChildSession?.prompt && (
           <div className="max-w-lg rounded-lg bg-surface px-4 py-3 text-left">
             <div className="mb-1 text-label text-muted">Task</div>
@@ -863,6 +872,7 @@ export default function ChatView({
         leadPx={leadPx}
         trailPx={trailPx}
         tile={tile}
+        {...(titleActions !== undefined ? { actions: titleActions } : {})}
         {...(chatHeaderSub !== undefined ? { sub: chatHeaderSub } : {})}
         {...(boardCanvasId !== null
           ? { canvas: { appSessionId: activeSession.appSessionId, canvasId: boardCanvasId } }
@@ -919,7 +929,9 @@ export default function ChatView({
             <div
               ref={scrollRef}
               onScroll={onScroll}
-              className={`scrollbar-gutter-both flex-1 min-h-0 min-w-0 overflow-y-auto overflow-x-hidden ${
+              // The transcript fades out under the header and above the
+              // composer while there is more to scroll to, instead of a hard cut.
+              className={`scrollbar-gutter-both scroll-fade-y flex-1 min-h-0 min-w-0 overflow-y-auto overflow-x-hidden ${
                 besidePane ? 'scrollbar-while-scrolling' : ''
               }`}
               style={{

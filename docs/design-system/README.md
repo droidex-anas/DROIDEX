@@ -64,14 +64,14 @@ Muted and status text are tuned in code against `active`, the surface they read 
 
 The UI uses the platform system face (`sans`: SF Pro on macOS), code uses bundled JetBrains Mono (`mono`), and the wordmark uses bundled Silkscreen (`pixel`, falling back to JetBrains Mono). Users can switch the UI face (Inter, SF Pro, Geist, Helvetica, Georgia, Mono) and UI size in Appearance; the UI base is 14px, and UI typography, line heights, icons, and control heights scale from it in crisp integer steps. Code uses a separate code-size setting, with `code-sm` tracking it.
 
-- Messages and markdown paragraphs: `prose` (14/22).
+- Messages and markdown paragraphs: `prose` (15/24).
 - Rows, menu items and most labels: `body` (13/18). Button labels, row titles and selected items: `body-strong`.
 - Section headers, meta pills, tooltips: `label` (12/16, medium).
 - Timestamps, counts, hints: `caption` (11/16).
 - Badges: `overline` (10/12, medium, uppercase, 0.08em).
 - Titles: `display` 24/30, `title` 22/28, `heading` 18/22, `subheading` 16/20, all semibold with negative tracking. The first-run setup alone sets larger, lighter titles: `hero` 48/52 at 400 for its welcome and closing screens, and `headline` 30/36 at 500 for each step.
 - Code, terminal, diffs: `code` (12/18) and `code-sm` (11/16) in `mono`, tabular figures.
-- Inline code in running text: the face and size of the text around it at weight 500, with no box. Mono is for code surfaces, not names in a sentence.
+- Inline code in running text: a faint chip in mono at 0.9em and weight 400, radius 4px, never bold.
 - Weights are 400, 500 and 600 only. Medium (500) is the working weight for interactive labels; semibold (600) is for headings. Never bold (700).
 
 ### Text by surface

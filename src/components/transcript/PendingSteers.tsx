@@ -149,7 +149,7 @@ export function PendingSteers({ appSessionId }: { appSessionId: string }) {
       : undefined;
     const reports = threadReports(steer.text);
     return (
-      <div key={steer.id} className="prompt-enter mx-auto min-w-0 max-w-2xl pb-2 pt-2">
+      <div key={steer.id} className="prompt-enter mx-auto min-w-0 max-w-transcript pb-2 pt-2">
         {reports ? (
           <div className="group/msg relative">
             <Suspense fallback={null}>

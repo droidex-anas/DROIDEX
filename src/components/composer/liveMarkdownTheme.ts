@@ -79,7 +79,8 @@ export const markdownStyles = EditorView.theme({
   // A block marker showing on the caret's own line: visible enough to see and
   // delete, quiet enough that the content still reads as the message.
   '.cm-md-marker': { color: 'var(--text-muted)', fontWeight: '400' },
-  '.cm-md-listmark': { color: 'var(--accent)', fontWeight: '600' },
+  // Bullets and numbers sit back in the muted tone, as rendered lists draw them.
+  '.cm-md-listmark': { color: 'var(--text-muted)' },
   '.cm-md-task': { color: 'var(--text-muted)' },
   '.cm-md-task-done': { color: 'var(--accent)', fontWeight: '600' },
   // Monospace keeps a table's pipes in a column while it is being edited; away

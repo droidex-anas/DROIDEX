@@ -147,8 +147,8 @@
     --line-height-heading: 22px;
     --font-size-subheading: 16px;
     --line-height-subheading: 20px;
-    --font-size-prose: 14px;
-    --line-height-prose: 22px;
+    --font-size-prose: 15px;
+    --line-height-prose: 24px;
     --font-size-body-lg: 14px;
     --line-height-body-lg: 20px;
     --font-size-body: 13px;
@@ -1134,6 +1134,8 @@
      utility would override both. */
   .md-shell {
     --md-block-gap: theme('spacing.3');
+    /* Long reading sits a step under full contrast; headings and bold keep it. */
+    color: color-mix(in srgb, var(--text) 90%, transparent);
   }
 
   .md-shell-spec {
@@ -1167,22 +1169,68 @@
     padding-inline-start: 3ch;
   }
 
-  /* Inline code in running text is a name, not a code surface, so it stays in
-     the text's own face and size and reads by weight alone. No box and no
-     padding: a selection highlights glyphs, never an inline box's padding, so
-     padding would open a gap in the band and push the following punctuation away. */
+  /* Inline code in running text is a faint chip in the code face, a touch
+     smaller than the words around it and never bold, even inside a heading or
+     a bold run. The chip repeats on each line it wraps across. */
   .inline-code {
-    font-family: inherit;
-    font-size: inherit;
-    font-weight: theme('fontWeight.medium');
-    font-variant-numeric: inherit;
+    font-family: theme('fontFamily.mono');
+    font-size: 0.9em;
+    font-weight: theme('fontWeight.normal');
+    padding: 0 theme('spacing.1');
+    border-radius: theme('borderRadius.xs');
+    background-color: color-mix(in srgb, var(--text) 8%, transparent);
+    box-decoration-break: clone;
+    -webkit-box-decoration-break: clone;
     color: var(--text);
     overflow-wrap: break-word;
   }
 
-  /* In a heading or bold run the text is already heavier than 500. */
-  :where(h1, h2, h3, h4, h5, h6, strong, b, th) .inline-code {
-    font-weight: inherit;
+  /* A web address in the draft leads with its site's mark. */
+  .cm-md-url-site::before {
+    content: '';
+    display: inline-block;
+    width: var(--size-icon-sm);
+    height: var(--size-icon-sm);
+    margin-right: theme('spacing[1.5]');
+    vertical-align: -2px;
+    border-radius: theme('borderRadius.xs');
+    background: var(--site-icon) center / contain no-repeat;
+  }
+
+  /* GitHub's mark is drawn in the text's tone, so it shows on dark themes. */
+  .cm-md-url-github::before {
+    background: var(--text-muted);
+    mask: var(--site-icon) center / contain no-repeat;
+  }
+
+  /* The step in hand turns at a slow, even pace around its ring. */
+  .step-spin {
+    transform-box: view-box;
+    transform-origin: center;
+    animation: spin 1.6s linear infinite;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .step-spin {
+      animation: none;
+    }
+  }
+
+  /* A list item that leads with a file: the path takes its own line, quieter
+     than the explanation that follows on the next. */
+  .md-path-first > :is(.inline-code, .file-chip):first-child {
+    display: block;
+    width: fit-content;
+    max-width: 100%;
+    margin-bottom: theme('spacing[0.5]');
+  }
+
+  .md-path-first > .file-chip:first-child {
+    display: flex;
+  }
+
+  .md-path-first > .inline-code:first-child {
+    color: var(--text-muted);
   }
 
   /* Without a box, a link's colour is what marks code inside it as a link. */

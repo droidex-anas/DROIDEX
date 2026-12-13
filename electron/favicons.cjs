@@ -14,6 +14,8 @@
  * usable icon" — is cached on disk; a network failure is not, so being offline
  * once does not blank every icon for a day.
  *
+ * linkPreviews.cjs reads the pages behind links through the same guarded fetch.
+ *
  * Kept free of `require('electron')` so it runs under plain Node.
  */
 
@@ -397,4 +399,11 @@ function createFaviconStore({
   return { load };
 }
 
-module.exports = { FAVICON_SCHEME, createFaviconStore, faviconRequestTarget };
+module.exports = {
+  FAVICON_SCHEME,
+  MAX_PAGE_BYTES,
+  attributeOf,
+  createFaviconStore,
+  faviconRequestTarget,
+  fetchFollowing,
+};

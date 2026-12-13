@@ -1,6 +1,7 @@
 import type { TranscriptEvent } from '@droidex/protocol';
 import { browserToolOf, describeBrowserCall } from './browserTools';
 import { isChildSessionTool } from './childSessionEvents';
+import { pathFileName } from './pathDisplay';
 export { childSessionInfo, isChildSessionTool } from './childSessionEvents';
 
 export type ToolCat =
@@ -268,8 +269,49 @@ export function describeToolCall(name?: string, args?: unknown): ToolCallLabel {
       source,
     };
   }
+  const said = describeLookup(name, cat, a);
+  if (said) return { ...said, objectKind: 'text', source };
   const [verb, liveVerb] = CAT_VERBS[cat];
   return { verb, liveVerb, object: detail, objectKind, source };
+}
+
+// A page's address without its scheme, "www." or query: "openai.com/security".
+function readableAddress(url: string): string {
+  if (!URL.canParse(url)) return url;
+  const { hostname, pathname } = new URL(url);
+  return `${hostname.replace(/^www\./, '')}${pathname === '/' ? '' : pathname}`;
+}
+
+// Searches and fetches say what they look for, not just where: "Searching the
+// web for daybreak access · openai.com", "Fetching openai.com/security",
+// "Searching onOpenAgent in src".
+function describeLookup(
+  name: string | undefined,
+  cat: ToolCat,
+  args: Record<string, unknown>,
+): Pick<ToolCallLabel, 'verb' | 'liveVerb' | 'object'> | null {
+  const text = (key: string) => (typeof args[key] === 'string' ? args[key] : undefined);
+  if (isWebSearchTool(name)) {
+    const query = text('query');
+    if (!query) return null;
+    const domains = args.allowed_domains ?? args.domains;
+    const site = Array.isArray(domains) && typeof domains[0] === 'string' ? domains[0] : undefined;
+    return {
+      verb: 'Searched the web for',
+      liveVerb: 'Searching the web for',
+      object: site ? `${query} · ${site}` : query,
+    };
+  }
+  const url = text('url');
+  if (cat === 'web' && url)
+    return { verb: 'Fetched', liveVerb: 'Fetching', object: readableAddress(url) };
+  const pattern = text('pattern') ?? text('query');
+  if (cat !== 'search' || !pattern) return null;
+  const where = text('path');
+  // A search inside one file keeps that file as its clickable target.
+  if (where && /\.[a-z\d]+$/i.test(pathFileName(where))) return null;
+  const [verb, liveVerb] = CAT_VERBS.search;
+  return { verb, liveVerb, object: where ? `${pattern} in ${where}` : pattern };
 }
 
 export type TodoStatus = 'completed' | 'in_progress' | 'pending';

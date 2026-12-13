@@ -4,41 +4,11 @@ import { useRelativeTimeNow } from '../../hooks/useRelativeTimeNow';
 import { Button } from '../ui/Button';
 import { Tooltip } from '../ui/Tooltip';
 import { useCopiedFlash } from './primitives';
+import { formatResponseTime } from './messageTime';
 
 const HOUR_MS = 60 * 60 * 1000;
-const DAY_MS = 24 * HOUR_MS;
 
-const timeFormat = new Intl.DateTimeFormat(undefined, {
-  hour: '2-digit',
-  minute: '2-digit',
-  hourCycle: 'h23',
-});
-const weekdayFormat = new Intl.DateTimeFormat(undefined, { weekday: 'long' });
-const monthDayFormat = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' });
-const fullDateFormat = new Intl.DateTimeFormat(undefined, {
-  month: 'short',
-  day: 'numeric',
-  year: 'numeric',
-});
 const detailFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'full', timeStyle: 'short' });
-
-function startOfDay(ts: number): number {
-  const day = new Date(ts);
-  day.setHours(0, 0, 0, 0);
-  return day.getTime();
-}
-
-// "Thursday 17:23" within the last week (today included), then "Mar 3, 17:23",
-// and the year once it differs from the current one.
-function formatResponseTime(ts: number, now: number): string {
-  const time = timeFormat.format(ts);
-  // Rounded because a day across a DST change is not exactly DAY_MS long.
-  const daysAgo = Math.round((startOfDay(now) - startOfDay(ts)) / DAY_MS);
-  if (daysAgo < 7) return `${weekdayFormat.format(ts)} ${time}`;
-  const sameYear = new Date(ts).getFullYear() === new Date(now).getFullYear();
-  const date = sameYear ? monthDayFormat.format(ts) : fullDateFormat.format(ts);
-  return `${date}, ${time}`;
-}
 
 function MessageTime({ ts, label }: { ts: number; label?: string }) {
   return (

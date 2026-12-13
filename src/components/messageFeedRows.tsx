@@ -13,14 +13,22 @@ import { Button } from './ui/Button';
 interface FeedRowProps extends FeedItemViewProps {
   animateOnMount: boolean;
   onEnter?: (key: string) => void;
+  // The row opens a turn right under the one before it, so it keeps the wide
+  // gap that sets one exchange apart from the next. The chat's first prompt
+  // and a prompt under a time divider have their air already.
+  followsTurn?: boolean;
 }
 
 export function areFeedRowPropsEqual(previous: FeedRowProps, next: FeedRowProps): boolean {
-  return previous.onEnter === next.onEnter && feedItemPropsEqual(previous, next);
+  return (
+    previous.onEnter === next.onEnter &&
+    previous.followsTurn === next.followsTurn &&
+    feedItemPropsEqual(previous, next)
+  );
 }
 
 export const FeedRow = memo(function FeedRow(props: FeedRowProps) {
-  const { animateOnMount, onEnter, ...itemProps } = props;
+  const { animateOnMount, onEnter, followsTurn = false, ...itemProps } = props;
   const { item } = itemProps;
   const animate = useRef(animateOnMount).current;
   useEffect(() => {
@@ -59,12 +67,12 @@ export const FeedRow = memo(function FeedRow(props: FeedRowProps) {
           : undefined
       }
       data-transcript-find-hit={hit}
-      // A prompt opens a turn, so it carries a little extra air above the
-      // shared row gap and the transcript reads as turns, not as a flat list.
-      // A message also keeps air below: a prompt's copy control sits in the
-      // gap and needs clearance from whatever follows.
-      className={`mx-auto min-w-0 ${isWideAppResponse ? 'max-w-4xl' : 'max-w-2xl'} ${
-        isPrompt ? 'pt-2' : ''
+      // A prompt opens a turn, so it carries air above the shared row gap and
+      // the transcript reads as exchanges, not as a flat list. A message also
+      // keeps air below: a prompt's copy control sits in the gap and needs
+      // clearance from whatever follows.
+      className={`mx-auto min-w-0 ${isWideAppResponse ? 'max-w-4xl' : 'max-w-transcript'} ${
+        isPrompt ? (followsTurn ? 'pt-10' : 'pt-2') : ''
       } ${isMessage ? 'pb-2' : ''} ${animate ? entranceClass : ''} ${reachClass}`}
     >
       {reach.rangeSelecting && (

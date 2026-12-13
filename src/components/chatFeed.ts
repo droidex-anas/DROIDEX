@@ -5,7 +5,7 @@ import { classifyEvent } from '../lib/transcript';
 import { hasTodoPayload, isChildSessionTool, isImageGenerationTool } from '../lib/tools';
 import type { TranscriptEvent, TranscriptTurnOutline } from '@droidex/protocol';
 import { canvasArtifactRows, type CanvasArtifactItem } from './chatFeedArtifacts';
-import type { TurnChangesItem } from './TurnChangesPanel';
+import type { TurnChangesItem } from './TurnChangesRow';
 
 // A status line that signals compaction is in progress (not the completion
 // line). Match the active gerund ("Compacting conversation...") specifically so
@@ -32,19 +32,18 @@ export function isSettingsStatus(event: TranscriptEvent): boolean {
   return event.modelSwitch !== undefined;
 }
 
-// A prompt or a settings change opens a new turn of the chat. A switch the
-// harness made by itself can land mid-reply, so only the user's own switch
-// opens a turn.
-export function startsTurn(event: TranscriptEvent): boolean {
-  return (
-    event.author === 'user' || (isSettingsStatus(event) && event.modelSwitch?.cause === undefined)
-  );
+// A steer is the user's bubble inside a running turn, not the start of a new
+// one: the work around it is the same turn.
+function isSteeredPrompt(event: TranscriptEvent): boolean {
+  return event.author === 'user' && event.steered === true;
 }
 
-// A steer is the user's bubble inside a running turn, not the start of a new
-// one: the work around it is the same live turn.
-export function isSteeredPrompt(event: TranscriptEvent): boolean {
-  return event.author === 'user' && event.steered === true;
+// A prompt or a settings change opens a new turn of the chat. A switch the
+// harness made by itself can land mid-reply, so only the user's own switch
+// opens a turn, and a steer joins the turn it was sent into.
+export function startsTurn(event: TranscriptEvent): boolean {
+  if (event.author === 'user') return !isSteeredPrompt(event);
+  return isSettingsStatus(event) && event.modelSwitch?.cause === undefined;
 }
 
 // Whether `next` is the tool_result produced by the `call` event. Result events

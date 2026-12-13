@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import { Check } from '@droidex/icons';
 import type { TranscriptEvent } from '@droidex/protocol';
 import {
   toolMeta,
@@ -12,7 +11,6 @@ import {
   isWebSearchTool,
   isWebFetchTool,
   shellCommandOf,
-  type TodoStatus,
 } from '../../lib/tools';
 import type { OpenReviewFileHandler } from '../../lib/reviewFocus';
 import { classifyEvent } from '../../lib/transcript';
@@ -248,45 +246,20 @@ export function ErrorLine({ text, attempts }: { text: string; attempts?: number 
   );
 }
 
-// Same ring language as the composer's plan strip: filled when done, a ring
-// otherwise, with the running step's ring in the text colour.
-function TodoMark({ status }: { status: TodoStatus }) {
-  if (status === 'completed') {
-    return (
-      <span className="mt-0.5 flex size-icon-sm shrink-0 items-center justify-center rounded-full bg-muted">
-        <Check className="size-2.5 text-bg" strokeWidth={3} />
-      </span>
-    );
-  }
-  return (
-    <svg
-      viewBox="0 0 14 14"
-      aria-hidden="true"
-      className={`mt-0.5 size-icon-sm shrink-0 ${
-        status === 'in_progress' ? 'text-primary' : 'text-muted/40'
-      }`}
-    >
-      <circle cx="7" cy="7" r="6.25" fill="none" stroke="currentColor" strokeWidth="1.5" />
-    </svg>
-  );
-}
-
+// The steps card at the transcript's tail shows the plan itself, so a plan
+// update in the transcript is one quiet line saying how far it got.
 function TodoChecklist({ event }: { event: TranscriptEvent }) {
   const todos = parseTodos(event.toolArgs);
-  if (todos.length === 0) return <div className="text-body text-secondary">Updated plan</div>;
+  const done = todos.filter((todo) => todo.status === 'completed').length;
   return (
-    <div className="space-y-1">
-      {todos.map((t, i) => (
-        <div
-          key={i}
-          className={`flex items-start gap-2 text-body break-words ${
-            t.status === 'completed' ? 'text-muted line-through' : 'text-secondary'
-          }`}
-        >
-          <TodoMark status={t.status} />
-          <span>{t.text}</span>
-        </div>
-      ))}
+    <div className="text-body text-secondary">
+      Updated plan
+      {todos.length > 0 ? (
+        <span className="text-muted">
+          {' '}
+          · {done} of {todos.length} done
+        </span>
+      ) : null}
     </div>
   );
 }
