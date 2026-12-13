@@ -65,8 +65,6 @@ export interface ProjectPort {
   pendingApproval(appSessionId: string, requestId?: string): PermissionRequest | undefined;
   /** Whether its runtime is open; an idle one is released to save memory. */
   isLive(appSessionId: string): boolean;
-  /** Its open runtime, compared by identity: another one means the chat closed or reopened. */
-  liveRuntime(appSessionId: string): object | undefined;
   /** Hands a prompt to the turn a chat is running, as the user's Steer does, or,
       when `now`, stops that turn so the prompt runs next. False when no turn took it. */
   steer(
@@ -90,7 +88,6 @@ type Host = Pick<
   | 'createAutomaticSession'
   | 'sessionSummary'
   | 'isSessionLive'
-  | 'liveRuntime'
   | 'isApprovalPending'
   | 'pendingApproval'
   | 'deliverScheduledMessage'
@@ -223,10 +220,6 @@ export class ProjectSessions implements ProjectPort {
 
   isLive(appSessionId: string): boolean {
     return this.host.isSessionLive(appSessionId);
-  }
-
-  liveRuntime(appSessionId: string): object | undefined {
-    return this.host.liveRuntime(appSessionId);
   }
 
   awaitingApproval(appSessionId: string): boolean {

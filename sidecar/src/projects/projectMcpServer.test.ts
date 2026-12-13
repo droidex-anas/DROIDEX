@@ -1,0 +1,97 @@
+import assert from 'node:assert/strict';
+import test, { type TestContext } from 'node:test';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import { shouldAutoApproveProjectTool } from './projectMcpPolicy.js';
+import { createProjectMcpServer } from './projectMcpServer.js';
+import { project, start } from '../testing/leadToolFixture.js';
+
+test('the Project server exposes and auto-approves only the tools of its role', async (t) => {
+  const { server, id, service } = await project(t);
+  assert.deepEqual(server.tools.map((tool) => tool.name).sort(), [
+    'answer_agent',
+    'ask_user',
+    'check_limits',
+    'interrupt_agent',
+    'list_agents',
+    'message_agent',
+    'notify_user',
+    'pr_status',
+    'read_handoff',
+    'remember',
+    'route',
+    'set_wake',
+    'start_agent',
+    'update_plan',
+  ]);
+  for (const { name } of server.tools) {
+    assert.ok(shouldAutoApproveProjectTool('droidex-project', name, 'lead'));
+    assert.ok(shouldAutoApproveProjectTool('', `mcp__droidex_project__${name}`, 'lead'));
+    for (const role of ['worker', 'rescue', undefined] as const)
+      assert.ok(!shouldAutoApproveProjectTool(server.name, name, role));
+  }
+  assert.ok(!shouldAutoApproveProjectTool(server.name, 'mcp__other__start_agent', 'lead'));
+  assert.ok(!shouldAutoApproveProjectTool('other', 'start_agent', 'lead'));
+  assert.ok(!shouldAutoApproveProjectTool(server.name, 'unknown', 'lead'));
+  const worker = createProjectMcpServer({ projectId: id, role: 'worker', taskId: 'T2' }, service, {
+    currentAttempt: () => undefined,
+  });
+  const client = await connect(t, worker);
+  const { tools } = await client.listTools();
+  assert.deepEqual(tools.map(({ name }) => name).sort(), [
+    'ask',
+    'read_team',
+    'report',
+    'write_note',
+  ]);
+  for (const { name, inputSchema } of tools) {
+    assert.ok(shouldAutoApproveProjectTool(worker.name, name, 'worker'));
+    assert.ok(shouldAutoApproveProjectTool('', `mcp__droidex_project__${name}`, 'worker'));
+    for (const role of ['lead', 'rescue', undefined] as const)
+      assert.ok(!shouldAutoApproveProjectTool(worker.name, name, role));
+    assert.doesNotMatch(
+      JSON.stringify(inputSchema),
+      /"(?:oneOf|anyOf|allOf|\$ref)":|"items":\[|"type":"null"/,
+    );
+  }
+  const reply = await client.callTool({ name: 'start_agent', arguments: start });
+  assert.equal(reply.isError, true);
+  assert.deepEqual(reply.content, [
+    { type: 'text', text: 'start_agent is a lead tool; this session is the worker on T2.' },
+  ]);
+});
+
+async function connect(t: TestContext, server: ReturnType<typeof createProjectMcpServer>) {
+  const { url, headers: bearerHeaders } = await server.start();
+  const headers = Object.fromEntries(bearerHeaders.map(({ name, value }) => [name, value]));
+  t.after(() => server.close());
+  assert.match(new URL(url).pathname, /^\/mcp\/[a-f0-9]{32}$/);
+  assert.equal((await fetch(new URL('/mcp', url), { method: 'POST', headers })).status, 404);
+  const client = new Client({ name: 'project-test', version: '1' });
+  await client.connect(
+    new StreamableHTTPClientTransport(new URL(url), { requestInit: { headers } }),
+  );
+  t.after(() => client.close());
+  return client;
+}
+
+test('HTTP exposes flat Codex-safe schemas and refuses bad inputs in one plain text block', async (t) => {
+  const { server } = await project(t);
+  const client = await connect(t, server);
+  const { tools } = await client.listTools();
+  assert.equal(tools.length, 14);
+  for (const { inputSchema } of tools) {
+    assert.doesNotMatch(
+      JSON.stringify(inputSchema),
+      /"(?:oneOf|anyOf|allOf|\$ref)":|"items":\[|"type":"null"/,
+    );
+  }
+  const reply = await client.callTool({
+    name: 'message_agent',
+    arguments: { task: 'T1', sender: 'lead', text: 'x'.repeat(4812) },
+  });
+  assert.equal(reply.isError, true);
+  assert.deepEqual(reply.content, [
+    { type: 'text', text: 'text: 4,812 characters; the limit is 4,000.' },
+  ]);
+});

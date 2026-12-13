@@ -8,6 +8,7 @@ import {
   parsePlan,
   parseReport,
   parseTeam,
+  parseTeamRouting,
   renderBrief,
   renderLead,
   renderTeam,
@@ -107,6 +108,20 @@ test('replacing a rule with an existing one removes only the superseded line', (
     editTeamLine(content, 'rules', 'Extra'),
     content.replace('## Routing', '- Extra\r\n## Routing'),
   );
+});
+
+test('routing reads wrapped preferences in both complete and draft teams', () => {
+  const routes = `## Routing
+- builder:
+  opencode, devin
+- reviews: codex,
+  claude`;
+  const expected = [
+    { kind: 'builder', harnesses: ['opencode', 'devin'] },
+    { kind: 'reviews', harnesses: ['codex', 'claude'] },
+  ];
+  assert.deepEqual(parseTeamRouting(routes), expected);
+  assert.deepEqual(value(parseTeam(`# TEAM\n## Rules\n## Decisions\n${routes}`)).routing, expected);
 });
 
 test('a team route names known harnesses, each once', () => {

@@ -6,9 +6,11 @@ import {
 } from '@droidex/protocol';
 import { z } from 'zod';
 
-import { enabledDroidProfiles } from '../droidProfiles.js';
-import { parsePlan, type Brief, type Plan } from './formats.js';
+import { droidProfileLabel, enabledDroidProfiles } from '../droidProfiles.js';
+import type { HarnessLimits } from '../providers/harnessLimits.js';
+import { parsePlan, parseTeamRouting, type Brief, type Plan } from './formats.js';
 import type { PullRequestPort } from './pullRequests.js';
+import { routeTask } from './routing.js';
 import {
   checkTaskOrder,
   MAX_WAKE_MINUTES,
@@ -73,6 +75,8 @@ type Answer =
 export interface LeadToolPort {
   isCurrent(): boolean;
   userMessages(): readonly { id: string; text: string }[];
+  limits: HarnessLimits['read'];
+  availability(): Promise<Parameters<typeof routeTask>[0]['availability']>;
   harness(
     provider: ProviderKind,
     profile?: DroidProfile,
@@ -115,11 +119,12 @@ const line = (max: number) =>
     .min(1)
     .refine((value) => /^(?=.*\S)[^\r\n]+$/.test(value), 'Write one line.');
 const harness = z.enum(PROVIDER_KINDS);
+const profileInput = z.enum(['main', ...DROID_PROFILES]).optional();
 const startInput = z.object({
   task,
   model: bounded(80).optional(),
   effort: z.enum(['low', 'medium', 'high']).optional(),
-  profile: z.enum(['main', ...DROID_PROFILES]).optional(),
+  profile: profileInput,
   task_text: text(600),
   context: bounded(800).optional(),
   already_decided: bounded(800).optional(),
@@ -166,8 +171,17 @@ const wakeInput = z.object({
   in_minutes: z.number().int().min(5).max(MAX_WAKE_MINUTES).optional(),
   task: task.optional(),
   harness: harness.optional(),
+  profile: profileInput,
   note: text(200),
 });
+
+function launchProfile(provider: ProviderKind, profile: z.infer<typeof profileInput>) {
+  if (profile && provider !== 'droid') throw new Error('profile: only Droid has profiles.');
+  if (profile === 'main') return undefined;
+  if (profile && !enabledDroidProfiles().includes(profile))
+    throw new Error('profile: choose main or an enabled Droid profile.');
+  return profile;
+}
 
 type RecordSnapshot = Readonly<ProjectRecord>;
 type LeadToolName = (typeof LEAD_TOOL_NAMES)[number];
@@ -271,10 +285,7 @@ export function leadTools(
     checkAdmission(record, target);
     checkReview(record, plan, spec);
     const words = briefWords(input, record, port);
-    if (input.profile && provider !== 'droid') throw new Error('profile: only Droid has profiles.');
-    const profile = input.profile === 'main' ? undefined : input.profile;
-    if (profile && !enabledDroidProfiles().includes(profile))
-      throw new Error('profile: choose main or an enabled Droid profile.');
+    const profile = launchProfile(provider, input.profile);
     const info = await port.harness(provider, profile);
     current();
     const model = workerModel(provider, info, input.model);
@@ -378,14 +389,16 @@ export function leadTools(
     const { kind, harness, at, in_minutes: minutes, note } = input;
     if (kind === 'limit-reset') {
       if (!harness || input.task || at !== undefined || minutes !== undefined)
-        throw new Error('harness: give just the harness and note for a limit-reset wake.');
-      const { resetAt } = await port.harness(harness);
-      current();
-      if (!resetAt)
         throw new Error(
-          `${names[harness]} reports no usage, so there is no reset time. Set a time wake instead.`,
+          'harness: give a harness, note and optional Droid profile for a limit-reset wake.',
         );
-      return timeWake(resetAt + 60_000, `${names[harness]} limit reset: ${note}`, 'limit-reset');
+      const profile = launchProfile(harness, input.profile);
+      const name = profile ? `Droid ${droidProfileLabel(profile)}` : names[harness];
+      const { resetAt } = await port.harness(harness, profile);
+      current();
+      if (resetAt === undefined)
+        throw new Error(`${name} reports no reset time. Set a time wake instead.`);
+      return timeWake(resetAt + 60_000, `${name} limit reset: ${note}`, 'limit-reset');
     }
     if (input.task || harness || (at === undefined) === (minutes === undefined))
       throw new Error('at: give either at or in_minutes and a note for a time wake.');
@@ -400,6 +413,8 @@ export function leadTools(
 
   async function setWake(input: z.infer<typeof wakeInput>, record: RecordSnapshot) {
     const { kind, at, in_minutes: minutes, harness, task: id, note } = input;
+    if (input.profile && kind !== 'limit-reset')
+      throw new Error('profile: only a Droid limit-reset wake takes a profile.');
     let request: WakeRequest;
     if (kind === 'pull-request') {
       if (!id || at !== undefined || minutes !== undefined || harness)
@@ -423,6 +438,33 @@ export function leadTools(
       'Start one task on its PLAN.md harness, or queue it when three workers are running.',
       startInput,
       start,
+    ),
+    define(
+      'route',
+      'Rank harnesses for a PLAN.md task using TEAM.md preferences, usage and model cost.',
+      z.object({ task }),
+      async ({ task: taskId }, record) => {
+        const { plan } = await taskFor(record, taskId);
+        current(record);
+        const [files, { harnesses }, availability] = await Promise.all([
+          projects.readTeam(projectId, taskId, 'team'),
+          port.limits(),
+          port.availability(),
+        ]);
+        current(record);
+        const team = { routing: parseTeamRouting(files.at(0)?.content ?? '') };
+        return routeTask({ taskId, plan, team, limits: harnesses, availability });
+      },
+    ),
+    define(
+      'check_limits',
+      'Check sign-in, usage windows and reset times for one or all harnesses, including each enabled Droid login.',
+      z.object({ harness: harness.optional() }),
+      async ({ harness }) => {
+        const result = await port.limits(harness);
+        current();
+        return result;
+      },
     ),
     define(
       'message_agent',
@@ -667,6 +709,7 @@ export async function launchWorker(
   {
     settings,
     task,
+    skipped,
     planVersion,
     baseVersion,
     checkCurrent,
@@ -675,6 +718,7 @@ export async function launchWorker(
   }: {
     settings: Parameters<LeadToolPort['startWorker']>[0];
     task: ProjectTask;
+    skipped?: ReadonlySet<string>;
     planVersion: string;
     baseVersion?: string;
     checkCurrent: () => void;
@@ -693,6 +737,7 @@ export async function launchWorker(
       checkWorkspace?.(assignment);
       const admission = await projects.admitWorker(projectId, taskId, {
         appSessionId: assignment.appSessionId,
+        skipped,
         ports: assignment.ports ?? undefined,
         queuedLaunch: queue ? queuedLaunch : undefined,
         brief,
@@ -779,7 +824,7 @@ function briefWords(input: z.infer<typeof startInput>, record: RecordSnapshot, p
   return words ?? record.goal;
 }
 
-function workerModel(
+export function workerModel(
   provider: ProviderKind,
   info: Awaited<ReturnType<LeadToolPort['harness']>>,
   requested?: string,
@@ -790,7 +835,7 @@ function workerModel(
       `${name} is not installed or not signed in here. Ask route for another harness.`,
     );
   if (info.overLimit) {
-    const until = info.resetAt ? ` until ${localTime(info.resetAt)}` : '';
+    const until = info.resetAt === undefined ? '' : ` until ${localTime(info.resetAt)}`;
     throw new Error(
       `${name} is past its usage limit${until}. Ask route for another harness, or set_wake for the reset.`,
     );

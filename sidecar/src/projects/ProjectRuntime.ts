@@ -1,12 +1,20 @@
 import { lstat } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import type { ProviderKind, ServerEvent, SessionQuestion } from '@droidex/protocol';
+import type {
+  DroidProfile,
+  ProviderKind,
+  ProviderStatus,
+  ServerEvent,
+  SessionQuestion,
+} from '@droidex/protocol';
 
 import type { AutomationDeliveryReceipt } from '../automations/types.js';
+import { droidHome, enabledDroidProfiles } from '../droidProfiles.js';
 import { git, sanitizeSegment } from '../gitWorktrees.js';
+import { hasDroidLogin } from '../providers/droid/droidLogin.js';
 import type { SessionManager } from '../SessionManager.js';
 import { parseBrief, parsePlan } from './formats.js';
-import { launchWorker, type LeadToolPort } from './leadTools.js';
+import { launchWorker, workerModel, type LeadToolPort } from './leadTools.js';
 import { parsePortRange, portRangeEnv, PortRanges, type PortRange } from './portRanges.js';
 import type { ProjectRole } from './projectMcpPolicy.js';
 import { createProjectMcpServer } from './projectMcpServer.js';
@@ -30,7 +38,7 @@ import type { WorkerToolPort } from './workerTools.js';
 
 type Manager = Pick<
   SessionManager,
-  'handle' | 'approveFor' | 'answerQuestion' | 'whenSessionsKnown'
+  'handle' | 'approveFor' | 'answerQuestion' | 'whenSessionsKnown' | 'harnessLimits' | 'altCatalog'
 > & {
   readonly chatLaunches: ProjectSessions;
 };
@@ -298,7 +306,7 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
     const promotion = { again: false };
     let failed = false;
     this.promoting.set(projectId, promotion);
-    void this.drainQueuedWorkers(projectId)
+    void this.drainQueuedWorkers(projectId, promotion)
       .catch((error: unknown) => {
         failed = true;
         this.failed(projectId, `Could not start a queued worker: ${String(error)}`);
@@ -309,10 +317,16 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
       });
   }
 
-  private async drainQueuedWorkers(projectId: string): Promise<void> {
+  private async drainQueuedWorkers(
+    projectId: string,
+    promotion: { again: boolean },
+  ): Promise<void> {
+    const skipped = new Set<string>();
     let retryRefused = true;
     while (!this.closed) {
-      const [id] = this.projects.readyQueuedWorkers(projectId);
+      // This check consumes earlier notifications, including a failed launch freeing its own slot.
+      promotion.again = false;
+      const [id] = this.projects.readyQueuedWorkers(projectId, skipped);
       if (!id) return;
       const record = this.projects.leadRecord(projectId);
       const task = record.tasks.find((entry) => entry.id === id);
@@ -325,42 +339,46 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
       const checkCurrent = () => {
         if (!isCurrent()) throw new Error('This Project is no longer active.');
       };
-      const [plan, brief] = await Promise.all([
-        this.projects.readPlan(projectId),
-        this.projects.readBrief(projectId, id),
-      ]);
-      if (!isCurrent()) return;
-      const latest = this.projects.find(projectId)?.tasks.find((entry) => entry.id === id);
-      if (latest?.state !== 'queued' || latest.assignmentId !== assignmentId) continue;
-      const parsedPlan = plan && parsePlan(plan.content);
-      const spec = parsedPlan?.ok && parsedPlan.value.tasks.find((entry) => entry.id === id);
-      const parsedBrief = brief && parseBrief(brief.content, id);
-      if (
-        !plan ||
-        !spec ||
-        spec.harness !== task.queuedLaunch.harness ||
-        !brief ||
-        !parsedBrief?.ok
-      )
-        throw new Error(`${id}'s queued brief or plan is missing or invalid.`);
+      const { harness, profile, model } = task.queuedLaunch;
+      try {
+        const [plan, brief, info] = await Promise.all([
+          this.projects.readPlan(projectId),
+          this.projects.readBrief(projectId, id),
+          this.harness(harness, profile),
+        ]);
+        if (!isCurrent()) return;
+        const latest = this.projects.find(projectId)?.tasks.find((entry) => entry.id === id);
+        if (latest?.state !== 'queued' || latest.assignmentId !== assignmentId) continue;
+        const parsedPlan = plan && parsePlan(plan.content);
+        const spec = parsedPlan?.ok && parsedPlan.value.tasks.find((entry) => entry.id === id);
+        const parsedBrief = brief && parseBrief(brief.content, id);
+        if (!plan || !spec || spec.harness !== harness || !brief || !parsedBrief?.ok)
+          throw new Error(`${id}'s queued brief or plan is missing or invalid.`);
 
-      const launched = await launchWorker(
-        this.projects,
-        projectId,
-        (settings, bind) => this.startWorker(projectId, settings, bind, isCurrent),
-        {
-          settings: { ...task.queuedLaunch, taskId: id, queue: false },
-          task,
-          planVersion: plan.version,
-          baseVersion: brief.version,
-          brief: parsedBrief.value,
-          checkCurrent,
-        },
-      );
-      if (!launched && !retryRefused) return;
-      // A slot may have opened as the chat declined admission. Retry once
-      // without a new signal, then wait for capacity rather than spinning.
-      retryRefused = Boolean(launched);
+        workerModel(harness, info, model);
+        const launched = await launchWorker(
+          this.projects,
+          projectId,
+          (settings, bind) => this.startWorker(projectId, settings, bind, isCurrent),
+          {
+            settings: { ...task.queuedLaunch, taskId: id, queue: false },
+            task,
+            skipped,
+            planVersion: plan.version,
+            baseVersion: brief.version,
+            brief: parsedBrief.value,
+            checkCurrent,
+          },
+        );
+        if (!launched && !retryRefused) return;
+        // A slot may have opened as the chat declined admission. Retry once
+        // without a new signal, then wait for capacity rather than spinning.
+        retryRefused = Boolean(launched);
+      } catch (error) {
+        if (!isCurrent()) return;
+        skipped.add(id);
+        this.failed(projectId, `Could not start queued worker ${id}: ${String(error)}`);
+      }
     }
   }
 
@@ -483,22 +501,23 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
     return opened?.receipt ?? { status: 'cancelled' };
   }
 
-  private leadToolPort(projectId: string, session: { readonly id: string }): LeadToolPort {
-    // These tools serve one runtime of the lead. Its first call runs on that
-    // runtime, so a later call that finds another (closed, or reopened) is stale.
-    let runtime: object | undefined;
+  private leadToolPort(projectId: string, session: ProjectSessionRef): LeadToolPort {
     const isCurrent = () => {
       const record = this.projects.find(projectId);
-      if (!record || record.archivedAt !== undefined || record.lead.appSessionId !== session.id)
-        return false;
-      const live = this.sessions.liveRuntime(session.id);
-      runtime ??= live;
-      return live !== undefined && live === runtime;
+      return (
+        !this.closed &&
+        record !== undefined &&
+        record.archivedAt === undefined &&
+        record.lead.appSessionId === session.id &&
+        session.isCurrent()
+      );
     };
     return {
       isCurrent,
       userMessages: () => this.wakes.get(projectId)?.messages ?? [],
-      harness: (provider) => this.harness(provider),
+      limits: (provider) => this.manager.harnessLimits.read(provider),
+      availability: () => this.availability(),
+      harness: (provider, profile) => this.harness(provider, profile),
       worker: (taskId, appSessionId) => this.worker(projectId, taskId, appSessionId),
       workerChanges: readWorktreeChanges,
       startWorker: (input, bind) => this.startWorker(projectId, input, bind, isCurrent),
@@ -524,19 +543,62 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
     };
   }
 
-  private async harness(provider: ProviderKind) {
-    const status = (await this.sessions.catalog()).find((entry) => entry.provider === provider);
-    // No usage reader is wired yet, so no harness reads as over its limit.
-    const unavailable = { available: false as const, overLimit: false };
-    if (status?.readiness !== 'ready') return unavailable;
-    const models = status.models.map(({ id }) => id);
-    const configured = status.defaultModelId;
-    const defaultModel =
-      configured && models.includes(configured)
-        ? configured
-        : (status.models.find((model) => model.isDefault)?.id ?? models.at(0));
-    if (defaultModel === undefined) return unavailable;
-    return { available: true as const, overLimit: false, models, defaultModel };
+  private async availability() {
+    const catalog = await this.sessions.catalog();
+    function availabilityFor(provider: ProviderKind) {
+      const status = catalog.find((entry) => entry.provider === provider);
+      return {
+        readiness: status?.readiness,
+        ...modelChoice(status),
+      };
+    }
+    const profileModels = new Map<DroidProfile, ReturnType<typeof modelChoice>>();
+    const renewableLogins = new Set<'main' | DroidProfile>();
+    if (hasDroidLogin(droidHome())) renewableLogins.add('main');
+    const droid = catalog.find((entry) => entry.provider === 'droid');
+    for (const profile of enabledDroidProfiles()) {
+      try {
+        const alt = this.manager.altCatalog(profile);
+        if (alt.renewableLogin) renewableLogins.add(profile);
+        if (droid) profileModels.set(profile, modelChoice(altSelection(alt, droid)));
+      } catch {
+        // An invalid or shared profile home must not hide the other logins.
+        continue;
+      }
+    }
+    return {
+      droid: { ...availabilityFor('droid'), profileModels, renewableLogins },
+      claude: availabilityFor('claude'),
+      codex: availabilityFor('codex'),
+      devin: availabilityFor('devin'),
+      opencode: availabilityFor('opencode'),
+    };
+  }
+
+  private async harness(provider: ProviderKind, profile?: DroidProfile) {
+    const [catalog, { harnesses }] = await Promise.all([
+      this.sessions.catalog(),
+      this.manager.harnessLimits.read(provider),
+    ]);
+    const status = catalog.find((entry) => entry.provider === provider);
+    const login = provider === 'droid' ? (profile ?? 'main') : null;
+    const row = harnesses.find((entry) => entry.profile === login);
+    const limit = { overLimit: row?.state === 'over', resetAt: row && limitReset(row) };
+    // A CLI login can renew an expired token on launch even when usage is unreadable.
+    if (status?.readiness !== 'ready' || (profile && !enabledDroidProfiles().includes(profile)))
+      return { available: false as const, ...limit };
+    const selection =
+      provider === 'droid' && profile
+        ? altSelection(this.manager.altCatalog(profile), status)
+        : status;
+    const { defaultModel } = modelChoice(selection);
+    if (!defaultModel) return { available: false as const, ...limit };
+    return {
+      available: true as const,
+      ...limit,
+      models: selection.models.length ? selection.models.map(({ id }) => id) : [defaultModel],
+      defaultModel,
+    };
   }
 
   private worker(projectId: string, taskId: string, appSessionId?: string): Worker | undefined {
@@ -813,6 +875,38 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
   private isClosed(): boolean {
     return this.closed;
   }
+}
+
+function altSelection(alt: ReturnType<Manager['altCatalog']>, main: ProviderStatus) {
+  if (alt.models.length) return alt;
+  // Before the first Alt session, only the shared catalog is available.
+  return main.models.some(({ id }) => id === alt.defaultModelId)
+    ? { models: main.models, defaultModelId: alt.defaultModelId }
+    : main;
+}
+
+function modelChoice(status?: Pick<ProviderStatus, 'models' | 'defaultModelId'>) {
+  const model =
+    status?.models.find(({ id }) => id === status.defaultModelId) ??
+    status?.models.find(({ isDefault }) => isDefault) ??
+    status?.models.at(0);
+  return {
+    defaultModel: model?.id ?? status?.defaultModelId,
+    freeModel: model?.costTier?.trim().toLowerCase() === 'free',
+  };
+}
+
+function limitReset(row: Awaited<ReturnType<LeadToolPort['limits']>>['harnesses'][number]) {
+  const windows = [
+    { used: row.five_hour_used_pct, reset: row.five_hour_resets_at },
+    { used: row.weekly_used_pct, reset: row.weekly_resets_at },
+  ];
+  const exhausted = windows.filter(({ used }) => used !== null && used >= 100);
+  const resets = (exhausted.length ? exhausted : windows)
+    .map(({ reset }) => Date.parse(reset ?? ''))
+    .filter(Number.isFinite);
+  if (exhausted.length) return resets.length === exhausted.length ? Math.max(...resets) : undefined;
+  return resets.length ? Math.min(...resets) : undefined;
 }
 
 const readWorktreeChanges: LeadToolPort['workerChanges'] = async (worktree) => {

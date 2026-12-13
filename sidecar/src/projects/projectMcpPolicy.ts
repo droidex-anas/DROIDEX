@@ -10,6 +10,8 @@ export type ProjectRole = { projectId: string } & (
 
 export const LEAD_TOOL_NAMES = [
   'start_agent',
+  'route',
+  'check_limits',
   'message_agent',
   'answer_agent',
   'interrupt_agent',

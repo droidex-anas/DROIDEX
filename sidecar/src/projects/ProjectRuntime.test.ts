@@ -2,95 +2,29 @@ import assert from 'node:assert/strict';
 import { utimes, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import test from 'node:test';
-import type { PermissionRequest, SessionSummary } from '@droidex/protocol';
+import type { PermissionRequest, ProviderStatus } from '@droidex/protocol';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 
-import { git } from '../gitWorktrees.js';
+import type { HarnessLimits } from '../providers/harnessLimits.js';
 import { PROJECT_WORKER_GUIDE } from '../sessionGuidance.js';
 import { openChildForParent } from '../testing/childSettingsTestSupport.js';
 import { deferred } from '../testing/deferred.js';
 import { FakeFactorySession } from '../testing/fakeFactoryRuntime.js';
 import { writeProviderConversation } from '../testing/historyCharacterizationSupport.js';
-import { end, plan, start, toolCaller } from '../testing/leadToolFixture.js';
-import { createSessionManagerTestContext } from '../testing/sessionManagerTestContext.js';
-import { sessionSummary } from '../testing/sessionSummaryFixture.js';
+import { enableAlt, end, plan, start, testLimits, toolCaller } from '../testing/leadToolFixture.js';
+import {
+  altWorker,
+  initWorktreeRepo,
+  leadWithLimits,
+  mockWorkerChats,
+  projectRuntime,
+  queuedWorker,
+} from '../testing/projectRuntimeFixture.js';
 import { ProjectFolder } from './projectFolder.js';
 import { PortRanges } from './portRanges.js';
-import { ProjectRuntime } from './ProjectRuntime.js';
-import { ProjectService } from './ProjectService.js';
 import { PROJECT_MCP_SERVER_NAME } from './projectMcpPolicy.js';
-import { ProjectStore } from './projectStore.js';
-import type { ProjectTask } from './types.js';
-
-/**
- * A Project runtime over a real SessionManager, whose history loads when
- * `historyLoaded` resolves. `tasks` is what an earlier run left in the record.
- */
-async function projectRuntime(tasks: ProjectTask[] = []) {
-  const observer: { runtime?: ProjectRuntime } = {};
-  type Served = NonNullable<Awaited<ReturnType<ProjectRuntime['serve']>>>;
-  const served = new Map<Served['caller']['role'], Served>();
-  const h = createSessionManagerTestContext({
-    beforeFirstTurn: (session, clientRef) =>
-      h.manager.chatLaunches.beforeFirstTurn(session, clientRef),
-    projectTools: {
-      async serve(session) {
-        const entry = await observer.runtime?.serve(session);
-        if (entry) served.set(entry.caller.role, entry);
-        return entry;
-      },
-      async mayContinue(appSessionId) {
-        return (await observer.runtime?.mayContinue(appSessionId)) ?? false;
-      },
-    },
-    onEvent: (event) => {
-      h.manager.chatLaunches.observe(event);
-      observer.runtime?.observe(event);
-    },
-  });
-  const historyLoaded = deferred();
-  const problems: string[] = [];
-  const root = join(h.home, 'projects');
-  const created = await ProjectService.open(root, () => undefined);
-  const { id } = await created.create({
-    name: 'Release',
-    goal: 'Ship it',
-    cwd: h.home,
-    lead: { provider: 'droid' },
-  });
-  const store = new ProjectStore(join(root, 'records.json'));
-  const [record] = await store.load();
-  assert.ok(record);
-  await store.save([{ ...record, tasks }]);
-  const projects = await ProjectService.open(root, () => undefined);
-  const runtime = new ProjectRuntime(
-    projects,
-    {
-      chatLaunches: h.manager.chatLaunches,
-      handle: (command) => h.handle(command),
-      approveFor: (...args) => h.manager.approveFor(...args),
-      answerQuestion: (...args) => h.manager.answerQuestion(...args),
-      whenSessionsKnown: () => historyLoaded.promise.then(() => h.manager.whenSessionsKnown()),
-    },
-    { view: () => Promise.reject(new Error('no pull requests here')) },
-    (_projectId, message) => problems.push(message),
-    new PortRanges(join(h.home, 'port-leases')),
-  );
-  observer.runtime = runtime;
-  return { h, runtime, projects, id, historyLoaded, problems, served };
-}
-
-async function initWorktreeRepo(cwd: string) {
-  await git(cwd, ['init', '-q']);
-  const source = join(cwd, '.git', 'project-test-object');
-  await writeFile(source, '');
-  const tree = await git(cwd, ['hash-object', '-w', '-t', 'tree', source]);
-  const author = 'Project Fixture <test@example.invalid> 1600000000 +0000';
-  await writeFile(source, `tree ${tree}\nauthor ${author}\ncommitter ${author}\n\nInitial tree\n`);
-  const commit = await git(cwd, ['hash-object', '-w', '-t', 'commit', source]);
-  await git(cwd, ['update-ref', 'HEAD', commit]);
-}
+import type { routeTask } from './routing.js';
 
 test('the first wake starts the lead with it as its first prompt, and later wakes reuse the chat', async (t) => {
   const { h, runtime, projects, id, historyLoaded, problems, served } = await projectRuntime();
@@ -141,6 +75,199 @@ test('the first wake starts the lead with it as its first prompt, and later wake
   assert.deepEqual(problems, []);
 });
 
+test('start_agent and limit-reset use the exhausted window, not an earlier reset', async (t) => {
+  const reset = Date.now() + 3_600_000;
+  const { call, projects, id } = await leadWithLimits(
+    t,
+    testLimits(() => ({
+      meters: [
+        { id: 'five', window: 'five_hour', usedPercent: 12, resetsAt: reset - 600_000 },
+        { id: 'week', window: 'weekly', usedPercent: 100, resetsAt: reset },
+      ],
+    })),
+  );
+  const refusal = await call('start_agent', start, /Droid is past its usage limit until/);
+  const time = new Date(reset).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+  assert.ok(refusal.includes(time), refusal);
+  const wake: { wake_id: string } = JSON.parse(
+    await call('set_wake', { kind: 'limit-reset', harness: 'droid', note: 'Retry' }),
+  );
+  assert.deepEqual(projects.leadRecord(id).wakes, [
+    { id: wake.wake_id, kind: 'time', at: reset + 60_000, note: 'Droid limit reset: Retry' },
+  ]);
+});
+
+test('limit-reset waits for both exhausted windows to clear', async (t) => {
+  const later = Date.now() + 7_200_000;
+  const { call } = await leadWithLimits(
+    t,
+    testLimits(() => ({
+      meters: [
+        { id: 'five', window: 'five_hour', usedPercent: 100, resetsAt: later - 600_000 },
+        { id: 'week', window: 'weekly', usedPercent: 100, resetsAt: later },
+      ],
+    })),
+  );
+  const wake: { at: string } = JSON.parse(
+    await call('set_wake', { kind: 'limit-reset', harness: 'droid', note: 'Retry' }),
+  );
+  assert.equal(wake.at, new Date(later + 60_000).toISOString());
+});
+
+test('an exhausted window without a reset cannot borrow another window’s reset', async (t) => {
+  const reset = Date.now() + 3_600_000;
+  let weekly = 50;
+  const { call, projects, id } = await leadWithLimits(
+    t,
+    testLimits(() => ({
+      meters: [
+        { id: 'five', window: 'five_hour', usedPercent: 100 },
+        { id: 'week', window: 'weekly', usedPercent: weekly, resetsAt: reset },
+      ],
+    })),
+  );
+  for (weekly of [50, 100]) {
+    await call('start_agent', start, /past its usage limit\. Ask route/);
+    await call(
+      'set_wake',
+      { kind: 'limit-reset', harness: 'droid', note: 'Retry' },
+      /no reset time/,
+    );
+  }
+  assert.deepEqual(projects.leadRecord(id).wakes, []);
+});
+
+test('limit-reset uses the soonest known reset when neither window is over', async (t) => {
+  const reset = Date.now() + 3_600_000;
+  const { call } = await leadWithLimits(
+    t,
+    testLimits(() => ({
+      meters: [
+        { id: 'five', window: 'five_hour', usedPercent: 60, resetsAt: reset + 600_000 },
+        { id: 'week', window: 'weekly', usedPercent: 20, resetsAt: reset },
+      ],
+    })),
+  );
+  const wake: { at: string } = JSON.parse(
+    await call('set_wake', { kind: 'limit-reset', harness: 'droid', note: 'Retry' }),
+  );
+  assert.equal(wake.at, new Date(reset + 60_000).toISOString());
+  await call('set_wake', { kind: 'limit-reset', harness: 'devin', note: 'Retry' }, /no reset time/);
+});
+
+test('a ready Droid can renew an enabled Alt login even when usage is unknown', async (t) => {
+  const limits = testLimits();
+  const { call, h } = await leadWithLimits(t, limits);
+  await initWorktreeRepo(h.home);
+  const altStart = { ...start, profile: 'alt' };
+  await call('start_agent', altStart, /enabled Droid profile/);
+  await enableAlt(t, h.home);
+  const result: Awaited<ReturnType<HarnessLimits['read']>> = JSON.parse(
+    await call('check_limits', { harness: 'droid' }),
+  );
+  assert.deepEqual(
+    result.harnesses.map(({ profile, signed_in, state }) => [profile, signed_in, state]),
+    [
+      ['main', true, 'unknown'],
+      ['alt', false, 'unknown'],
+    ],
+  );
+  const catalog = await h.manager.chatLaunches.catalog();
+  const notReady = t.mock.method(h.manager.chatLaunches, 'catalog', async () =>
+    catalog.map((status) => ({ ...status, readiness: 'unauthenticated' })),
+  );
+  await call('start_agent', altStart, /not installed or not signed in/);
+  notReady.mock.restore();
+
+  h.runtime.createQueue.push(altWorker('alt-worker', h.calls));
+  assert.match(await call('start_agent', altStart), /"state":"working"/);
+  assert.equal(h.runtime.createCalls.at(-1)?.droidProfile, 'alt');
+  assert.equal(h.runtime.createCalls.at(-1)?.modelId, 'model-default');
+
+  const before: ReturnType<typeof routeTask> = JSON.parse(await call('route', { task: 'T2' }));
+  assert.ok(before.skipped.some(({ reason }) => reason === 'Droid Alt (not signed in)'));
+  await writeFile(join(h.home, '.droid-alt-home', '.factory', 'auth.v2.file'), '');
+  const route: ReturnType<typeof routeTask> = JSON.parse(await call('route', { task: 'T2' }));
+  assert.deepEqual(
+    route.options.map(({ profile, model, usage }) => [profile, model, usage]),
+    [
+      ['main', 'model-default', 'unknown'],
+      ['alt', 'alt-only', 'unknown'],
+    ],
+  );
+  await call('start_agent', { ...start, task: 'T2', model: 'alt-only' }, /not a Droid model/);
+  h.runtime.createQueue.push(altWorker('next-alt-worker', h.calls));
+  await call('start_agent', { ...altStart, task: 'T2', model: 'alt-only' });
+  assert.equal(h.runtime.createCalls.at(-1)?.modelId, 'alt-only');
+});
+
+test('route and start_agent prefer the configured Alt model over the first live model', async (t) => {
+  const { call, h } = await leadWithLimits(t);
+  await initWorktreeRepo(h.home);
+  await enableAlt(t, h.home);
+  const factory = join(h.home, '.droid-alt-home', '.factory');
+  const settings = { sessionDefaultSettings: { model: 'z-configured' } };
+  await writeFile(join(factory, 'settings.json'), JSON.stringify(settings));
+  h.runtime.createQueue.push(altWorker('first-alt', h.calls), altWorker('next-alt', h.calls));
+  await call('start_agent', { ...start, profile: 'alt', model: 'model-default' });
+  await writeFile(join(factory, 'auth.v2.file'), '');
+  const route: ReturnType<typeof routeTask> = JSON.parse(await call('route', { task: 'T2' }));
+  assert.equal(route.options.find(({ profile }) => profile === 'alt')?.model, 'z-configured');
+  await call('start_agent', { ...start, task: 'T2', profile: 'alt' });
+  assert.equal(h.runtime.createCalls.at(-1)?.modelId, 'z-configured');
+});
+
+test('route keeps a sealed Main login eligible when its usage probe cannot sign in', async (t) => {
+  const limits = testLimits();
+  const { call, h } = await leadWithLimits(t, limits);
+  const { harnesses } = await limits.read('droid');
+  t.mock.method(limits, 'read', async () => ({
+    harnesses: harnesses.map((row) => ({ ...row, signed_in: false })),
+  }));
+  await writeFile(join(h.home, '.factory', 'auth.v2.loginkeychain'), '');
+  const route: ReturnType<typeof routeTask> = JSON.parse(await call('route', { task: 'T1' }));
+  assert.equal(route.options[0]?.profile, 'main');
+  assert.equal(route.options[0]?.usage, 'unknown');
+});
+
+test('route distinguishes loading, missing and signed-out harnesses and prices the default', async (t) => {
+  const first = { id: 'first', displayName: 'First', isCustom: false };
+  const preferred = { ...first, id: 'preferred', isDefault: true };
+  let catalog: ProviderStatus[] = [
+    { provider: 'claude', readiness: 'unauthenticated', models: [] },
+    { provider: 'opencode', readiness: 'missing', models: [] },
+    { provider: 'codex', readiness: 'ready', defaultModelId: 'gone', models: [first, preferred] },
+    { provider: 'droid', readiness: 'ready', models: [first] },
+    {
+      provider: 'devin',
+      readiness: 'ready',
+      defaultModelId: 'included',
+      models: [preferred, { ...first, id: 'included', costTier: 'Free' }],
+    },
+  ];
+  const limits = testLimits(undefined, (provider) =>
+    catalog.some((entry) => entry.provider === provider && entry.readiness === 'ready'),
+  );
+  const { call, h } = await leadWithLimits(t, limits);
+  t.mock.method(h.manager.chatLaunches, 'catalog', async () => catalog);
+  const result: ReturnType<typeof routeTask> = JSON.parse(await call('route', { task: 'T1' }));
+  assert.deepEqual(
+    result.options.map(({ harness, model, cost }) => [harness, model, cost]),
+    [
+      ['devin', 'included', 'free'],
+      ['droid', 'first', 'unknown'],
+      ['codex', 'preferred', 'unknown'],
+    ],
+  );
+  assert.deepEqual(result.skipped, [
+    { harness: 'claude', reason: 'Claude Code (not signed in)' },
+    { harness: 'opencode', reason: 'OpenCode (not installed)' },
+  ]);
+  catalog = catalog.filter(({ provider }) => provider !== 'claude');
+  const pending: ReturnType<typeof routeTask> = JSON.parse(await call('route', { task: 'T1' }));
+  assert.equal(pending.skipped[0]?.reason, 'Claude Code (status still loading)');
+});
+
 test("a closed lead's tools stop working, even once the chat reopens", async (t) => {
   const { h, runtime, projects, id, historyLoaded, served } = await projectRuntime();
   t.after(async () => {
@@ -172,7 +299,7 @@ test("a closed lead's tools stop working, even once the chat reopens", async (t)
   writeProviderConversation(h.home, lead.sessionId, 'Ship it');
   h.runtime.loadQueue.set(lead.sessionId, [new FakeFactorySession(lead.sessionId, {}, h.calls)]);
   await h.handle({ type: 'session.resume', appSessionId: leadId });
-  assert.ok(h.manager.liveRuntime(leadId));
+  assert.ok(h.manager.isSessionLive(leadId));
   assert.match(await listed(), /no longer active/);
 });
 
@@ -288,37 +415,16 @@ test('OpenCode and Devin briefs, lead messages and forwarded user captions stay 
   const callLead = toolCaller(server);
   const providers = ['opencode', 'devin'] as const;
   const chats = h.manager.chatLaunches;
-  const summaries = new Map<string, SessionSummary>();
-  const firstPrompts = new Map<string, string>();
-  const followUps = new Map<string, string>();
-  const get = chats.get.bind(chats);
+  const { summaries, firstPrompts, followUps } = mockWorkerChats(t, chats);
   t.mock.method(chats, 'catalog', async () =>
     providers.map((provider) => ({
       provider,
       readiness: 'ready',
-      models: [{ id: 'test-model', displayName: 'Test', isCustom: false }],
+      defaultModelId: 'test-model',
+      models:
+        provider === 'devin' ? [] : [{ id: 'test-model', displayName: 'Test', isCustom: false }],
     })),
   );
-  t.mock.method(
-    chats,
-    'get',
-    (appSessionId: string) => summaries.get(appSessionId) ?? get(appSessionId),
-  );
-  t.mock.method(chats, 'isLive', (appSessionId: string) => summaries.has(appSessionId));
-  t.mock.method(chats, 'open', async (...[input, bind]: Parameters<typeof chats.open>) => {
-    const session = sessionSummary({
-      appSessionId: `worker-${input.provider}`,
-      provider: input.provider,
-      modelId: input.modelId,
-    });
-    firstPrompts.set(session.appSessionId, await bind(session));
-    summaries.set(session.appSessionId, session);
-    return { session, receipt: { status: 'accepted', settled: Promise.resolve() } };
-  });
-  t.mock.method(chats, 'deliver', async (appSessionId: string, prompt: string) => {
-    followUps.set(appSessionId, prompt);
-    return { status: 'accepted', settled: Promise.resolve() };
-  });
   await callLead('update_plan', {
     ...plan,
     tasks: providers.map((harness, index) => ({ ...plan.tasks[index], harness })),
@@ -326,7 +432,14 @@ test('OpenCode and Devin briefs, lead messages and forwarded user captions stay 
   for (const [index, provider] of providers.entries()) {
     const task = `T${index + 1}`;
     const appSessionId = `worker-${provider}`;
+    const route: ReturnType<typeof routeTask> = JSON.parse(await callLead('route', { task }));
+    assert.equal(route.options.find((option) => option.harness === provider)?.model, 'test-model');
+    assert.match(
+      route.skipped.find((row) => row.harness === 'codex')?.reason ?? '',
+      /status still loading/,
+    );
     await callLead('start_agent', { ...start, task });
+    assert.equal(summaries.get(appSessionId)?.modelId, 'test-model');
     const brief = (await projects.readFile(id, `tasks/${task}/BRIEF.md`)).content;
     assert.equal(firstPrompts.get(appSessionId), brief);
     await callLead('message_agent', { task, sender: 'lead', text: 'Run the check.' });
@@ -435,38 +548,6 @@ test(
   },
 );
 
-async function queuedWorker(t: test.TestContext, missingLaunch: boolean) {
-  const fixture = await projectRuntime(['T1', 'T2', 'T3'].map((id) => ({ id, state: 'working' })));
-  const { h, runtime, projects, id, historyLoaded, served } = fixture;
-  t.after(async () => {
-    runtime.close();
-    await h.dispose();
-  });
-  await initWorktreeRepo(h.home);
-  const lead = new FakeFactorySession('lead', {}, h.calls);
-  h.runtime.createQueue.push(lead);
-  historyLoaded.resolve();
-  await runtime.start();
-  await projects.queueWake(id, { kind: 'message', text: 'Ship it' });
-  await lead.waitForPrompts(1);
-  const server = served.get('lead')?.server;
-  assert.ok(server);
-  const call = toolCaller(server);
-  await call('update_plan', {
-    ...plan,
-    tasks: [...plan.tasks, { ...plan.tasks[0], id: 'T5' }].map((task) => ({
-      ...task,
-      harness: 'droid',
-    })),
-  });
-  if (missingLaunch) await projects.admitWorker(id, 'T4');
-  const worker = new FakeFactorySession('worker', {}, h.calls);
-  h.runtime.createQueue.push(worker);
-  assert.match(await call('start_agent', { ...start, task: 'T5' }), /"state":"queued"/);
-  const task = (taskId: string) => projects.find(id)?.tasks.find(({ id }) => id === taskId);
-  return { ...fixture, call, task, worker };
-}
-
 test('a queued task without launch settings does not reserve a slot or prevent a fresh start', async (t) => {
   const { h, projects, id, task, call, worker } = await queuedWorker(t, true);
   await projects.releaseWorker(id, 'T1', 'done');
@@ -501,6 +582,42 @@ test('a capacity notification during a refused promotion is not lost', async (t)
   refusal.resolve(null);
   await t.waitFor(() => assert.equal(task('T5')?.state, 'working'), { timeout: 1500 });
   await worker.waitForPrompts(1);
+});
+
+test('promotion refuses a newly exhausted harness once without opening a worker', async (t) => {
+  let usedPercent = 50;
+  const limits = testLimits(() => ({ meters: [{ id: 'five', window: 'five_hour', usedPercent }] }));
+  const { h, runtime, projects, id, problems, task } = await queuedWorker(t, false, limits);
+  const opened = h.runtime.createCalls.length;
+  usedPercent = 100;
+  await projects.releaseWorker(id, 'T1', 'done');
+  await t.waitFor(() => assert.equal(runtime['promoting'].has(id), false), { timeout: 1500 });
+  assert.equal(problems.length, 1);
+  assert.match(problems[0], /Could not start queued worker T5: .*Droid is past its usage limit/);
+  assert.equal(h.runtime.createCalls.length, opened);
+  assert.equal(task('T5')?.state, 'queued');
+});
+
+test('one free slot promotes T6 past an exhausted T5 without retrying T5', async (t) => {
+  let usedPercent = 50;
+  const limits = testLimits(() => ({ meters: [{ id: 'five', window: 'five_hour', usedPercent }] }));
+  const { h, runtime, projects, id, problems, task, call } = await queuedWorker(t, false, limits);
+  const chats = h.manager.chatLaunches;
+  const catalog = await chats.catalog();
+  t.mock.method(chats, 'catalog', async () => [
+    { provider: 'devin', readiness: 'ready', defaultModelId: 'auto', models: [] },
+    ...catalog,
+  ]);
+  assert.match(await call('start_agent', { ...start, task: 'T6' }), /"queue_position":2/);
+  mockWorkerChats(t, chats);
+  usedPercent = 100;
+  await projects.releaseWorker(id, 'T1', 'done');
+  await t.waitFor(() => assert.equal(runtime['promoting'].has(id), false), { timeout: 1500 });
+  assert.equal(task('T6')?.state, 'working');
+  assert.equal(task('T6')?.workerAppSessionId, 'worker-devin');
+  assert.equal(task('T5')?.state, 'queued');
+  assert.equal(problems.length, 1);
+  assert.match(problems[0], /Could not start queued worker T5: .*Droid is past its usage limit/);
 });
 
 test('a failing queued worker launch does not spin on its own capacity notification', async (t) => {
@@ -566,7 +683,7 @@ test('native worker interactions wake the lead once and retire unanswered delive
   } as const;
   h.runtime.loadQueue.set(worker.sessionId, [worker]);
   await h.handle({ type: 'session.resume', appSessionId: 'worker' });
-  assert.ok(h.manager.liveRuntime('worker'));
+  assert.ok(h.manager.isSessionLive('worker'));
   assert.equal(h.manager.sessionSummary('worker')?.projectTools, 'worker-1');
   const interactions = h.manager['interactions'].interactionsFor({ id: 'worker' });
   const multi = interactions.requestQuestion([question, { ...question, index: 1 }]);
@@ -624,7 +741,10 @@ test('native worker interactions wake the lead once and retire unanswered delive
   await flush();
   assert.deepEqual(inbox(), []);
   assert.equal(
-    runtime['leadToolPort'](id, { id: 'lead' }).answeredRequest('worker', permission.requestId)?.by,
+    runtime['leadToolPort'](id, { id: 'lead', isCurrent: () => true }).answeredRequest(
+      'worker',
+      permission.requestId,
+    )?.by,
     'user',
   );
 

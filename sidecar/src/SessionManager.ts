@@ -29,6 +29,7 @@ import type {
   Autonomy,
   BridgeRuntimeSnapshot,
   ClientCommand,
+  DroidProfile,
   FactoryDefaultSettings,
   InstallChannel,
   HistorySearchReply,
@@ -58,6 +59,8 @@ import {
   type SessionInitResult,
 } from './DroidRuntime.js';
 import { detectEnvironment, hasCliLogin } from './Environment.js';
+import { droidHome } from './droidProfiles.js';
+import { hasDroidLogin } from './providers/droid/droidLogin.js';
 import { buildInstallCommand, buildUpdateCommand, runStreaming } from './CliInstaller.js';
 import { type HistoryIndex, type PersistedChildSession, readFactoryDefaults } from './history.js';
 import { loadMissionControlSessions } from './historyMissions.js';
@@ -463,20 +466,29 @@ export class SessionManager {
     return !!live?.createAdmission && live.summary.projectTools !== undefined;
   }
 
+  altCatalog(profile: DroidProfile) {
+    const home = droidHome(profile);
+    return {
+      models: this.altModels(profile),
+      defaultModelId: readFactoryDefaults(home).modelId,
+      renewableLogin: hasDroidLogin(home),
+    };
+  }
+
+  altModels(profile: DroidProfile): ModelInfo[] {
+    const live = this.registry
+      .liveSessionsSnapshot()
+      .findLast(
+        (chat) =>
+          chat.summary.droidProfile === profile && chat.droid?.initResult.availableModels?.length,
+      );
+    return mergeModelCatalog(live?.droid?.initResult.availableModels ?? []);
+  }
+
   private readonly spawnedChats = new SpawnedChats({
     get: (id) => (this.isProjectSession(id) ? undefined : this.sessionSummary(id)),
     live: () => this.registry.liveSessionsSnapshot().map((live) => live.summary),
-    altModels: (profile) => {
-      const live = this.registry
-        .liveSessionsSnapshot()
-        .findLast(
-          (chat) =>
-            chat.summary.droidProfile === profile && chat.droid?.initResult.availableModels?.length,
-        );
-      return mergeModelCatalog(live?.droid?.initResult.availableModels ?? []).map(
-        (model) => model.id,
-      );
-    },
+    altModels: (profile) => this.altModels(profile).map((model) => model.id),
     generation: (id) => this.chatGeneration(id),
     catalog: () => this.chatProviderCatalog(),
     create: (input, checkOwner, id) => this.chatLaunches.create(input, undefined, id, checkOwner),
@@ -1943,12 +1955,6 @@ export class SessionManager {
   /** Whether this conversation is open right now, rather than merely known. */
   isSessionLive(appSessionId: string): boolean {
     return this.registry.getLive(appSessionId) !== undefined;
-  }
-
-  /** The conversation's open runtime, compared by identity: it changes when the chat closes or reopens. */
-  liveRuntime(appSessionId: string): object | undefined {
-    const live = this.registry.getLive(appSessionId);
-    return live?.turn.closeMode === undefined ? live : undefined;
   }
 
   /**
