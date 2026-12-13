@@ -15,6 +15,7 @@ import type {
 } from '@droidex/protocol';
 import { nextInteractionRequestId, type ProviderInteractions } from '../interactions.js';
 import { sessionsToolDisplay } from '../../sessionsMcpPolicy.js';
+import { objectValue } from '../../values.js';
 import { openCodeToolName } from './opencodeEvents.js';
 import { isOpenCodeProvider } from './opencodeKind.js';
 
@@ -59,6 +60,16 @@ export async function openCodePermission(
   const isCancelled = () => signal.aborted || !interactions.isActive();
   if (isCancelled()) return cancelled;
   const kind = permissionKind(request.toolCall.kind);
+  const files = objectValue(request.toolCall.rawInput)?.files;
+  const patchDeletes =
+    kind === 'edit' &&
+    Array.isArray(files) &&
+    files.some((entry: unknown) => {
+      const file = objectValue(entry);
+      return file?.type === 'delete' || file?.action === 'delete';
+    });
+  const allows = (autonomy: Autonomy) =>
+    autonomyAllows(kind, autonomy) && (!patchDeletes || autonomy === 'high');
   if (
     isTaskPermission(request.toolCall) ||
     (control.interactionMode === 'spec' && isMutatingPermission(kind))
@@ -76,7 +87,7 @@ export async function openCodePermission(
           interactions.sessionFolder?.(),
         )
       : null;
-  const outcome = autonomyAllows(kind, control.autonomy)
+  const outcome = allows(control.autonomy)
     ? 'proceed_once'
     : await interactions.requestApproval({
         request: {
@@ -94,8 +105,7 @@ export async function openCodePermission(
         ...(toolSignature ? { signature: toolSignature } : {}),
         ...(mcpTool ? { mcpTools: [mcpTool] } : {}),
         signal,
-        canApproveFor: (actor) =>
-          isOpenCodeProvider(actor.provider) && autonomyAllows(kind, actor.autonomy),
+        canApproveFor: (actor) => isOpenCodeProvider(actor.provider) && allows(actor.autonomy),
       });
   if (outcome === 'cancel' || isCancelled()) return cancelled;
   const option = permissionOption(request.options, outcome);

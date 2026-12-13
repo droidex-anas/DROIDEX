@@ -24,6 +24,7 @@ export interface GatePrompt {
 
 export interface GateContext {
   worktree: string;
+  cwd?: string;
   defaultBranch?: string;
   currentBranch?: string;
   homeDir?: string;
@@ -81,7 +82,8 @@ function mcpGate(request: GatePrompt, name?: string): PromptGate | undefined {
 }
 
 function shellGate(command: string | undefined, context: GateContext): PromptGate | undefined {
-  if (command) return shellSequenceGate(shellCommands(command), context, context.worktree);
+  if (command)
+    return shellSequenceGate(shellCommands(command), context, context.cwd ?? context.worktree);
 }
 
 function shellSequenceGate(
@@ -129,7 +131,11 @@ function resolvePath(path: string, context: GateContext, cwd: string): string {
   );
 }
 
-function outside(path: string, context: GateContext, cwd = context.worktree): boolean {
+function outside(
+  path: string,
+  context: GateContext,
+  cwd = context.cwd ?? context.worktree,
+): boolean {
   const fromRoot = relative(context.worktree, resolvePath(path, context, cwd));
   return fromRoot === '..' || fromRoot.startsWith(`..${sep}`) || isAbsolute(fromRoot);
 }

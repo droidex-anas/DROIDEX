@@ -63,6 +63,7 @@ export interface SecretCard {
 }
 
 interface InteractionScope {
+  generation: number;
   pendingPermissions: Map<string, PendingPermission>;
   pendingQuestions: Map<string, (answers: ProviderQuestionAnswers) => void>;
   pendingSecrets: Map<string, PendingSecret>;
@@ -93,7 +94,10 @@ type InteractionCommand = Extract<ClientCommand, { type: 'approval.respond' | 'q
 
 export class SessionInteractions {
   private readonly scopes = new Map<string, InteractionScope>();
-  consumeProjectGrant?: (appSessionId: string, approval: ProviderApprovalRequest) => boolean;
+  consumeProjectGrant?: (
+    appSessionId: string,
+    approval: ProviderApprovalRequest,
+  ) => Promise<boolean> | undefined;
 
   constructor(private readonly dependencies: SessionInteractionsDependencies) {}
 
@@ -134,6 +138,7 @@ export class SessionInteractions {
     const liveSession = this.dependencies.getLiveSession(sessionId);
     const scope = liveSession ? this.scopes.get(liveSession.summary.appSessionId) : undefined;
     if (!scope) return;
+    scope.generation++;
     const appSessionId = liveSession?.summary.appSessionId ?? sessionId;
     for (const [requestId, pending] of [...scope.pendingPermissions]) {
       scope.pendingPermissions.delete(requestId);
@@ -219,18 +224,14 @@ export class SessionInteractions {
     if (!liveSession) return 'cancel';
     const providerSession = liveSession.session;
     const tools = approval.mcpTools ?? [];
+    const isCurrent = () =>
+      !approval.signal?.aborted &&
+      this.dependencies.getLiveSession(sessionId) === liveSession &&
+      liveSession.session === providerSession;
     const autoApproved = (unattended: boolean) => {
-      const current = this.dependencies.getLiveSession(sessionId);
-      if (
-        approval.signal?.aborted ||
-        !current ||
-        current !== liveSession ||
-        current.session !== providerSession ||
-        current.closePromise
-      )
-        return false;
-      const autonomy = current.session.autonomy;
-      const projectRole = projectToolRole(current.summary);
+      if (!isCurrent() || liveSession.closePromise) return false;
+      const autonomy = liveSession.session.autonomy;
+      const projectRole = projectToolRole(liveSession.summary);
       return (
         tools.length > 0 &&
         tools.every(
@@ -252,22 +253,38 @@ export class SessionInteractions {
     ) {
       return 'proceed_once';
     }
-    if (
-      approval.signal?.aborted ||
-      this.dependencies.getLiveSession(sessionId) !== liveSession ||
-      liveSession.session !== providerSession
-    )
-      return 'cancel';
-    if (
+    if (!isCurrent()) return 'cancel';
+    const { appSessionId } = liveSession.summary;
+    const scope = this.scope(appSessionId);
+    const generation = scope.generation;
+    const grantCurrent = () =>
+      isCurrent() &&
       !liveSession.closePromise &&
       projectToolRole(liveSession.summary) === 'worker' &&
-      this.consumeProjectGrant?.(liveSession.summary.appSessionId, approval)
-    )
-      return 'proceed_once';
+      scope.generation === generation &&
+      this.scopes.get(appSessionId) === scope;
+    if (grantCurrent()) {
+      const consuming = this.consumeProjectGrant?.(appSessionId, approval);
+      if (consuming) {
+        let spent: boolean;
+        try {
+          spent = await consuming;
+        } catch (error) {
+          if (!grantCurrent()) return 'cancel';
+          this.dependencies.emitError({
+            code: 'permission.grant_failed',
+            appSessionId,
+            message: errMsg(error),
+          });
+          return 'cancel';
+        }
+        if (!grantCurrent()) return 'cancel';
+        if (spent) return 'proceed_once';
+      }
+    }
     return await new Promise<PermissionOutcome>((resolve) => {
       const { request, signature } = approval;
       const canAlwaysAllow = request.canAlwaysAllow && Boolean(signature);
-      const scope = this.scope(liveSession.summary.appSessionId);
       if (canAlwaysAllow && signature && scope.permissionGrants.has(signature)) {
         resolve('proceed_always');
         return;
@@ -516,6 +533,7 @@ export class SessionInteractions {
     const existing = this.scopes.get(appSessionId);
     if (existing) return existing;
     const created: InteractionScope = {
+      generation: 0,
       pendingPermissions: new Map(),
       pendingQuestions: new Map(),
       pendingSecrets: new Map(),

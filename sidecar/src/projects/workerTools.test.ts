@@ -123,6 +123,34 @@ test('only the final gate or question releases the task, in either order', async
   }
 });
 
+test('a command grant is durable before delivery and disappears on completion', async (t) => {
+  const { first, service, id, open } = await workers(t);
+  await first('request_gate', step);
+  const [{ id: waitingId }] = service.leadRecord(id).waiting;
+  await assert.rejects(
+    service.answerGate(
+      id,
+      waitingId,
+      'Approve',
+      async () => {
+        const { tasks, waiting } = (await open()).leadRecord(id);
+        assert.deepEqual(waiting, []);
+        assert.equal(tasks[0].state, 'working');
+        assert.equal(tasks[0].commandGrant?.command, step.command);
+        throw new Error('delivery failed');
+      },
+      () => '/work',
+    ),
+    /delivery failed/,
+  );
+  await assert.rejects(
+    service.answerGate(id, waitingId, 'Deny', () => Promise.resolve(true)),
+    /already answered/,
+  );
+  await first('report', done);
+  assert.equal((await open()).leadRecord(id).tasks[0].commandGrant, undefined);
+});
+
 test('a terminal report or release drops gates but preserves outstanding lead questions', async (t) => {
   const { first, second, service, id } = await workers(t);
   await first('request_gate', step);

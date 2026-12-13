@@ -64,6 +64,30 @@ test('only deleted paths in Codex changes and Droid patches need to be inside th
   assert.equal(gate(approval('apply_patch', { toolUses: [{ details }] })), 'delete');
 });
 
+test('relative deletes use the execution directory but stay bounded by the worktree', () => {
+  assert.equal(gate(approval('exec', { command: 'rm foo', cwd: '/outside' })), 'delete');
+  assert.equal(gate(approval('exec', { command: 'rm ../foo', cwd: '/work/build' })), 'none');
+  const changes = [{ path: 'file', kind: { type: 'delete' } }];
+  assert.equal(gate(approval('edit', { cwd: '/outside', changes })), 'delete');
+  assert.equal(gate(approval('edit', { changes })), 'none');
+  const toolUses = [
+    { details: { type: 'exec', command: 'pwd' } },
+    { details: { type: 'exec', command: 'rm foo', cwd: '/outside' } },
+  ];
+  assert.equal(gate(approval('other', { toolUses })), 'delete');
+});
+
+test('OpenCode patch deletions check each affected path, not ordinary edits', () => {
+  const patch = (file: object) =>
+    gate(approval('edit', { kind: 'edit', rawInput: { files: [file] } }));
+  for (const key of ['filePath', 'path', 'relativePath', 'movePath']) {
+    assert.equal(patch({ type: 'delete', [key]: '../outside' }), 'delete');
+    assert.equal(patch({ action: 'delete', [key]: 'inside' }), 'none');
+    assert.equal(patch({ type: 'update', [key]: '../outside' }), 'none');
+  }
+  assert.equal(patch({ action: 'delete', path: 'inside', movePath: '/outside' }), 'delete');
+});
+
 test('MCP permissions use each tool name, never a command argument as a shell grant', () => {
   const mcp = approval('mcp', { toolName: 'mcp__chat__send_message', input: { command: 'pwd' } });
   assert.equal(gate(mcp), 'send-outside');

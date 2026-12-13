@@ -13,7 +13,7 @@ export const PROJECT_TASK_STATES = [
 export type ProjectTaskState = (typeof PROJECT_TASK_STATES)[number];
 
 /** A Project role's tool set and its version; the number goes up when a role's tools or schemas change. */
-export const PROJECT_TOOL_SETS = ['lead-1', 'worker-1', 'rescue-1'] as const;
+export const PROJECT_TOOL_SETS = ['lead-1', 'worker-1', 'worker-2', 'rescue-1'] as const;
 
 export type ProjectToolSet = (typeof PROJECT_TOOL_SETS)[number];
 

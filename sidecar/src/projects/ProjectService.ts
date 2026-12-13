@@ -127,7 +127,7 @@ export class ProjectService {
   static async open(
     root: string,
     published: (projects: ProjectView[]) => void,
-    now: () => number = Date.now,
+    now: () => number = () => Date.now(),
   ): Promise<ProjectService> {
     const store = new ProjectStore(join(root, 'records.json'));
     const records = await store.load();
@@ -142,11 +142,12 @@ export class ProjectService {
       const waiting = record.waiting.filter(
         (item) => item.kind !== 'gate' || !('requestId' in item.step),
       );
-      if (waiting.length !== record.waiting.length) {
-        changed = true;
-        record.waiting = waiting;
-        record.tasks = reconcileWaiting(record).tasks;
-      }
+      const restored = reconcileWaiting({ ...record, waiting }, now());
+      changed ||=
+        restored.waiting.length !== record.waiting.length ||
+        restored.tasks.some((task, i) => task !== record.tasks[i]);
+      record.waiting = restored.waiting;
+      record.tasks = restored.tasks;
       // PLAN.md may have committed just before a crash, ahead of records.json.
       try {
         const plan = await service.savedPlan(record.id);
@@ -871,26 +872,59 @@ export class ProjectService {
     return item.id;
   }
 
-  answerGate(
+  async answerGate(
     projectId: string,
     waitingId: string,
     decision: 'Approve' | 'Deny',
     deliver: (gate: Gate, decision: 'Approve' | 'Deny') => Promise<boolean>,
+    workerWorktree?: (gate: Gate) => string,
   ) {
-    return this.change(async () => {
+    const answered = await this.change(async () => {
       const record = this.leadRecord(projectId);
       const gate = record.waiting.find((item) => item.id === waitingId);
       if (gate?.kind !== 'gate') throw new Error('That step was already answered or cancelled.');
       const waiting = record.waiting.filter((item) => item !== gate);
-      let landed = true;
-      if (!this.deliveredAnswers.has(waitingId)) {
-        landed = await deliver(gate, decision);
-        if (landed) this.deliveredAnswers.add(waitingId);
+      let tasks = record.tasks;
+      if (!('requestId' in gate.step)) {
+        const worktree = workerWorktree?.(gate);
+        const { command } = gate.step;
+        if (decision === 'Approve' && command) {
+          if (!worktree) throw new Error('This Project worker has no worktree.');
+          const commandGrant = {
+            command,
+            assignmentId: gate.assignmentId,
+            worktree,
+            expiresAt: this.now() + 30 * 60_000,
+          };
+          tasks = tasks.map((task) => (task.id === gate.taskId ? { ...task, commandGrant } : task));
+        } else if (command) {
+          tasks = tasks.map((task) =>
+            task.id === gate.taskId && task.commandGrant?.command.trim() === command.trim()
+              ? { ...task, commandGrant: undefined }
+              : task,
+          );
+        }
       }
-      await this.writeLead(await this.replace({ ...record, waiting }));
-      this.deliveredAnswers.delete(waitingId);
-      if (!landed) throw new Error('That request was already answered or cancelled.');
+      await this.writeLead(await this.replace({ ...record, tasks, waiting }));
       return gate;
+    });
+    // Delivery can itself request permission and need the Project writer to consume the grant.
+    if (!(await deliver(answered, decision)))
+      throw new Error('That request was already answered or cancelled.');
+    return answered;
+  }
+
+  consumeCommandGrant(projectId: string, task: ProjectTask) {
+    return this.change(async () => {
+      const record = this.find(projectId);
+      const current = record?.tasks.find((entry) => entry.id === task.id);
+      // Concurrent requests can both have seen the same grant before the first save.
+      if (!record || !current?.commandGrant || current.commandGrant !== task.commandGrant)
+        return false;
+      const { commandGrant, ...spent } = current;
+      const tasks = record.tasks.map((entry) => (entry === current ? spent : entry));
+      await this.replace({ ...record, tasks });
+      return this.now() < commandGrant.expiresAt;
     });
   }
 
@@ -901,11 +935,25 @@ export class ProjectService {
           (item) =>
             item.kind !== 'gate' ||
             item.appSessionId !== appSessionId ||
-            !('requestId' in item.step) ||
-            (requestId !== undefined && item.step.requestId !== requestId),
+            (requestId !== undefined &&
+              (!('requestId' in item.step) || item.step.requestId !== requestId)),
         );
-        if (waiting.length !== record.waiting.length)
-          await this.writeLead(await this.replace({ ...record, waiting }));
+        const tasks = record.tasks.map((task) => {
+          if (
+            requestId !== undefined ||
+            task.workerAppSessionId !== appSessionId ||
+            !task.commandGrant
+          )
+            return task;
+          const stopped = { ...task };
+          delete stopped.commandGrant;
+          return stopped;
+        });
+        if (
+          waiting.length !== record.waiting.length ||
+          tasks.some((task, i) => task !== record.tasks[i])
+        )
+          await this.writeLead(await this.replace({ ...record, tasks, waiting }));
       }
     });
   }
@@ -1418,7 +1466,8 @@ export class ProjectService {
   }
 
   private async replace(record: ProjectRecord, checkCurrent?: () => void): Promise<ProjectRecord> {
-    const next = reconcileWaiting({ ...record, updatedAt: this.now() });
+    const updatedAt = this.now();
+    const next = reconcileWaiting({ ...record, updatedAt }, updatedAt);
     await this.save(
       this.records.map((known) => (known.id === next.id ? next : known)),
       next.id,
@@ -1466,7 +1515,7 @@ export class ProjectService {
 
 const waitingOrder = { gate: 0, failure: 1, question: 2 };
 
-function reconcileWaiting(record: ProjectRecord): ProjectRecord {
+function reconcileWaiting(record: ProjectRecord, now: number): ProjectRecord {
   const waiting = record.waiting
     .filter((item) => {
       if (item.kind !== 'gate') return true;
@@ -1480,6 +1529,18 @@ function reconcileWaiting(record: ProjectRecord): ProjectRecord {
     })
     .sort((a, b) => waitingOrder[a.kind] - waitingOrder[b.kind] || a.createdAt - b.createdAt);
   const tasks = record.tasks.map((task): ProjectTask => {
+    const grant = task.commandGrant;
+    if (
+      grant &&
+      (record.archivedAt !== undefined ||
+        !holdsSlot(task) ||
+        !task.workerAppSessionId ||
+        grant.assignmentId !== task.assignmentId ||
+        grant.expiresAt <= now)
+    ) {
+      task = { ...task };
+      delete task.commandGrant;
+    }
     const blocked = waiting.some((item) => item.taskId === task.id && item.kind !== 'failure');
     if (blocked && task.state !== 'waiting on you')
       return { ...task, state: 'waiting on you', resumeState: task.state };

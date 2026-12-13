@@ -1,5 +1,7 @@
+import { readFileSync, statSync } from 'node:fs';
 import { lstat } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import type {
   DroidProfile,
   ProviderKind,
@@ -15,7 +17,7 @@ import { hasDroidLogin } from '../providers/droid/droidLogin.js';
 import type { ProviderApprovalRequest } from '../providers/interactions.js';
 import type { SessionManager } from '../SessionManager.js';
 import { parseBrief, parsePlan } from './formats.js';
-import { classifyApproval, singleShellCommand } from './gateApproval.js';
+import { classifyApproval, singleShellCommand, type ApprovalGate } from './gateApproval.js';
 import { launchWorker, workerModel, type LeadToolPort } from './leadTools.js';
 import { parsePortRange, portRangeEnv, PortRanges, type PortRange } from './portRanges.js';
 import type { ProjectRole } from './projectMcpPolicy.js';
@@ -65,15 +67,20 @@ interface Workspace {
   model?: string;
 }
 
-interface CommandGrant {
-  projectId: string;
-  assignmentId: string;
-  command: string;
-  expires: number;
-}
-
-function normalizedCommand(command: string) {
-  return command.trim().replace(/\s+/g, ' ');
+function checkedOutBranch(worktree: string): string | undefined {
+  try {
+    const git = join(worktree, '.git');
+    const gitDir = statSync(git).isDirectory()
+      ? git
+      : /^gitdir: (.+)$/m.exec(readFileSync(git, 'utf8'))?.[1];
+    if (gitDir)
+      return /^ref: refs\/heads\/(.+)$/m.exec(
+        readFileSync(resolve(worktree, gitDir, 'HEAD'), 'utf8'),
+      )?.[1];
+  } catch {
+    // A checkout in the middle of removal may only have its launch branch available.
+    return undefined;
+  }
 }
 
 /** What one lead turn was woken with, and what it posted. */
@@ -97,7 +104,6 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
   private readonly queue: ProjectWakeQueue;
   private readonly workspaces = new Map<string, Workspace>();
   private readonly defaultBranches = new Map<string, string | undefined>();
-  private readonly commandGrants = new Map<string, CommandGrant>();
   private readonly startingWorkers = new Set<string>();
   private readonly portUsers = new Map<string, number>();
   private readonly promoting = new Map<string, { again: boolean }>();
@@ -131,10 +137,6 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
     await this.projects.reconcileStarts((task) => this.startEvidence(task));
     for (const { id } of this.projects.list()) await this.findWorkspaces(id);
     this.unsubscribeProjects = this.projects.onChange((projectId) => {
-      for (const [session, grant] of this.commandGrants) {
-        if (grant.projectId === projectId && !this.currentAssignment(session, grant.assignmentId))
-          this.commandGrants.delete(session);
-      }
       this.releaseUnusedPorts(projectId);
       this.promoteQueuedWorkers(projectId);
     });
@@ -146,7 +148,6 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
     this.closed = true;
     if (this.manager.projectInteractions.consumeProjectGrant === this.consumeGrant)
       delete this.manager.projectInteractions.consumeProjectGrant;
-    this.commandGrants.clear();
     this.unsubscribeProjects?.();
     this.queue.close();
     for (const key of this.portRanges.keys()) this.releaseUnusedRange(key, false);
@@ -168,10 +169,10 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
 
   /** Session events that free a lead for its next wake or change what a worker is asking. */
   observe(event: ServerEvent): void {
+    if (this.closed) return;
     switch (event.type) {
       case 'session.closed':
         this.questions.delete(event.appSessionId);
-        this.commandGrants.delete(event.appSessionId);
         this.retireWorkerPrompts(event.appSessionId);
         this.capacityChanged();
         return;
@@ -207,7 +208,6 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
       }
       case 'question.answered':
       case 'interaction.cancelled':
-        if (event.type === 'interaction.cancelled') this.commandGrants.delete(event.appSessionId);
         this.settleWorkerPrompt(
           event.appSessionId,
           event.requestId,
@@ -224,7 +224,11 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
       const record = this.projects.find(projectId);
       if (!record || record.archivedAt !== undefined) continue;
       const task = record.tasks.find((task) => task.workerAppSessionId === appSessionId);
-      if (task) return { projectId, task, cwd: record.cwd };
+      if (task) {
+        const workspace = this.workspaces.get(workspaceKey(projectId, task.id));
+        const worktree = workspace?.worktree ?? this.sessions.get(appSessionId)?.cwd ?? record.cwd;
+        return { projectId, task, cwd: record.cwd, worktree, branch: workspace?.branch };
+      }
     }
     return undefined;
   }
@@ -239,29 +243,29 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
   }
 
   private readonly consumeGrant = (appSessionId: string, approval: ProviderApprovalRequest) => {
-    const grant = this.commandGrants.get(appSessionId);
-    if (!grant) return false;
-    if (Date.now() > grant.expires || !this.currentAssignment(appSessionId, grant.assignmentId)) {
-      this.commandGrants.delete(appSessionId);
-      return false;
-    }
-    const command = singleShellCommand(approval);
-    if (!command || normalizedCommand(command) !== grant.command) return false;
-    this.commandGrants.delete(appSessionId);
-    return true;
+    const worker = this.findWorker(appSessionId);
+    const grant = worker?.task.commandGrant;
+    if (!worker || !grant || grant.expiresAt <= Date.now()) return;
+    if (resolve(worker.worktree) !== resolve(grant.worktree)) return;
+    const command = singleShellCommand(approval, grant.worktree);
+    if (command?.trim() !== grant.command.trim()) return;
+    return this.projects
+      .consumeCommandGrant(worker.projectId, worker.task)
+      .then((spent) => spent && this.currentAssignment(appSessionId, grant.assignmentId));
   };
 
   private permissions(appSessionId: string) {
     const worker = this.findWorker(appSessionId);
     if (!worker || (worker.task.resumeState ?? worker.task.state) !== 'working') return [];
-    const { projectId, task, cwd } = worker;
-    const workspace = this.workspaces.get(workspaceKey(projectId, task.id));
+    const approvals = this.manager.projectInteractions.pendingApprovals(appSessionId);
+    if (!approvals.length) return [];
+    const { worktree, branch, cwd } = worker;
     const context = {
-      worktree: workspace?.worktree ?? this.sessions.get(appSessionId)?.cwd ?? cwd,
-      currentBranch: workspace?.branch,
+      worktree,
+      currentBranch: checkedOutBranch(worktree) ?? branch,
       defaultBranch: this.defaultBranches.get(cwd),
     };
-    return this.manager.projectInteractions.pendingApprovals(appSessionId).map((approval) => {
+    return approvals.map((approval) => {
       const { requestId, title, detail } = approval.request;
       return {
         kind: 'permission' as const,
@@ -290,11 +294,40 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
     const worker = this.findWorker(appSessionId);
     if (!worker) return;
     const { projectId, task } = worker;
-    void this.projects
-      .openPromptGate(projectId, task, requestId, gate, summary)
-      .catch((error: unknown) => {
-        this.failed(projectId, `Could not open ${task.id}'s gate: ${String(error)}`);
-      });
+    void this.openPromptGate(projectId, task, requestId, gate, summary);
+  }
+
+  private async openPromptGate(
+    projectId: string,
+    task: ProjectTask,
+    requestId: string,
+    gate: Exclude<ApprovalGate, 'none'>,
+    summary: string,
+  ): Promise<void> {
+    const { workerAppSessionId: appSessionId, assignmentId } = task;
+    if (!appSessionId || !assignmentId) return;
+    const interactions = this.manager.projectInteractions;
+    const approval = interactions
+      .pendingApprovals(appSessionId)
+      .find(({ request }) => request.requestId === requestId);
+    if (!approval) return;
+    const pending = () =>
+      this.currentAssignment(appSessionId, assignmentId) &&
+      interactions.pendingApprovals(appSessionId).includes(approval);
+    for (let attempt = 0; pending(); attempt++) {
+      try {
+        await this.projects.openPromptGate(projectId, task, requestId, gate, summary);
+        return;
+      } catch (error) {
+        if (!pending()) return;
+        if (attempt === 2) {
+          await interactions.respondToApproval(appSessionId, requestId, 'cancel');
+          this.failed(projectId, `Could not open ${task.id}'s gate: ${String(error)}`);
+          return;
+        }
+        await delay(25 * (attempt + 1));
+      }
+    }
   }
 
   private wakeForWorkerPrompt(appSessionId: string, requestId: string, text: string): void {
@@ -910,7 +943,8 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
       decision,
       async (gate, answer) => {
         const { appSessionId, assignmentId, step } = gate;
-        const isCurrent = () => this.currentAssignment(appSessionId, assignmentId);
+        const isCurrent = () =>
+          this.currentAssignment(appSessionId, assignmentId) && this.sessions.isLive(appSessionId);
         if (!isCurrent()) throw new Error('This Project worker is no longer active.');
         const approved = answer === 'Approve';
         if ('requestId' in step) {
@@ -930,26 +964,22 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
         const message = approved
           ? `Approved by the user: ${step.what}. Run it once.`
           : 'Denied by the user.';
-        this.commandGrants.delete(appSessionId);
-        // A steered worker can ask for permission before delivery returns.
-        if (approved && step.command)
-          this.commandGrants.set(appSessionId, {
-            projectId,
-            assignmentId,
-            command: normalizedCommand(step.command),
-            expires: Date.now() + 30 * 60_000,
-          });
-        try {
-          await this.messageWorker(
-            appSessionId,
-            `From DROIDEX, not the user:\n\n${message}`,
-            isCurrent,
-          );
-        } catch (error) {
-          this.commandGrants.delete(appSessionId);
-          throw error;
-        }
+        await this.messageWorker(
+          appSessionId,
+          `From DROIDEX, not the user:\n\n${message}`,
+          isCurrent,
+        );
         return true;
+      },
+      ({ appSessionId, assignmentId }) => {
+        const worker = this.findWorker(appSessionId);
+        if (
+          !worker ||
+          !this.currentAssignment(appSessionId, assignmentId) ||
+          !this.sessions.isLive(appSessionId)
+        )
+          throw new Error('This Project worker is no longer active.');
+        return worker.worktree;
       },
     );
     if (!('requestId' in answered.step)) this.routePermission(answered.appSessionId);

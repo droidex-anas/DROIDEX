@@ -18,6 +18,12 @@ export interface ProjectTask {
   queuedAt?: number;
   /** A restart may reuse the same session. */
   assignmentId?: string;
+  commandGrant?: {
+    command: string;
+    worktree: string;
+    assignmentId: string;
+    expiresAt: number;
+  };
   ports?: string;
   queuedLaunch?: QueuedWorkerLaunch;
   pendingStart?: {

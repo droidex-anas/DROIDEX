@@ -52,6 +52,37 @@ test('openCodePermission rejects task and spec-mutating requests directly', asyn
   assert.equal(asked, 0);
 });
 
+test('patch deletions require a decision at medium and off, unlike ordinary medium edits', async () => {
+  const ask = (autonomy: 'medium' | 'off', file: object) =>
+    openCodePermission(
+      'app',
+      {
+        sessionId: 'session',
+        toolCall: {
+          toolCallId: 'patch',
+          name: 'apply_patch',
+          kind: 'edit',
+          rawInput: { files: [{ type: 'update', path: 'README' }, file] },
+        },
+        options: [
+          { optionId: 'once', kind: 'allow_once', name: 'Allow once' },
+          { optionId: 'reject', kind: 'reject_once', name: 'Reject' },
+        ],
+      },
+      interactions({ requestApproval: () => Promise.resolve('refuse') }),
+      new AbortController().signal,
+      { autonomy, interactionMode: 'auto' },
+    );
+  const rejected = { outcome: { outcome: 'selected', optionId: 'reject' } };
+  for (const autonomy of ['off', 'medium'] as const) {
+    assert.deepEqual(await ask(autonomy, { type: 'delete', filePath: '../data' }), rejected);
+    assert.deepEqual(await ask(autonomy, { action: 'delete', path: '../data' }), rejected);
+  }
+  assert.deepEqual(await ask('medium', { type: 'add', path: 'file' }), {
+    outcome: { outcome: 'selected', optionId: 'once' },
+  });
+});
+
 test('openCodePermission exposes only session-aliased owned MCP tools to the shared policy', async () => {
   const aliases = new Map([
     ['droidex-canvas-aa00aa00aa00', 'droidex-canvas'],

@@ -1,3 +1,4 @@
+import { resolve } from 'node:path';
 import { effectivePermissionToolUses } from '../automations/permissionPolicy.js';
 import type { ProviderApprovalRequest } from '../providers/interactions.js';
 import { objectValue, trimmedString, uniqueStrings } from '../values.js';
@@ -17,10 +18,17 @@ const shells = new Set(['exec', 'bash', 'execute', 'commandexecution']);
 
 function filePrompt(value: unknown): GatePrompt {
   const file = objectValue(value);
-  const path =
-    trimmedString(file?.path) ?? trimmedString(file?.filePath) ?? trimmedString(file?.fileName);
-  const operation = file?.operation ?? objectValue(file?.kind)?.type;
-  return { toolKind: operation === 'delete' ? 'delete' : 'edit', filePaths: path ? [path] : [] };
+  const deleting = [
+    file?.operation,
+    objectValue(file?.kind)?.type,
+    file?.type,
+    file?.action,
+  ].includes('delete');
+  const paths = [file?.path, file?.filePath, file?.fileName, file?.relativePath, file?.movePath];
+  return {
+    toolKind: deleting ? 'delete' : 'edit',
+    filePaths: uniqueStrings(paths.map(trimmedString)),
+  };
 }
 
 function toolName(raw: Record<string, unknown>, details: Record<string, unknown>) {
@@ -88,7 +96,13 @@ function toolFields(raw: Record<string, unknown>, kind: string) {
   return { input, details, type, command, name: toolName(raw, details) };
 }
 
-function toolPrompts(raw: Record<string, unknown>, kind: string, detail?: string): GatePrompt[] {
+type ApprovalPrompt = GatePrompt & { cwd?: string };
+
+function toolPrompts(
+  raw: Record<string, unknown>,
+  kind: string,
+  detail?: string,
+): ApprovalPrompt[] {
   const tool = toolFields(raw, kind);
   const { type, name, details, input } = tool;
   if (userOnly.has(type)) return [{}];
@@ -105,9 +119,14 @@ function toolPrompts(raw: Record<string, unknown>, kind: string, detail?: string
         mcpTool: name === 'mcp_call_tool' ? trimmedString(input.toolName) : name,
       },
     ];
-  if (shells.has(type) || shells.has(kind) || shells.has(name?.toLowerCase() ?? ''))
-    return shellPrompts(raw, tool.command, detail);
-  return fileOrOtherPrompts(tool, raw.locations, detail);
+  const cwd = [details.cwd, input.cwd, input.workdir, raw.cwd].find(
+    (value) => typeof value === 'string',
+  );
+  const shell = shells.has(type) || shells.has(kind) || shells.has(name?.toLowerCase() ?? '');
+  const prompts = shell
+    ? shellPrompts(raw, tool.command, detail)
+    : fileOrOtherPrompts(tool, raw.locations, detail);
+  return prompts.map((prompt) => ({ ...prompt, cwd }));
 }
 
 function fileOrOtherPrompts(
@@ -115,7 +134,7 @@ function fileOrOtherPrompts(
   locations: unknown,
   detail?: string,
 ): GatePrompt[] {
-  const changes = details.changes ?? details.files;
+  const changes = details.changes ?? details.files ?? input.files;
   if (Array.isArray(changes) && changes.length) return changes.map(filePrompt);
   const patch = trimmedString(details.patchContent) ?? trimmedString(input.patch);
   const files = patch ? patchPrompts(patch) : [];
@@ -129,12 +148,14 @@ function fileOrOtherPrompts(
   return [{ command, toolName: name }];
 }
 
-function gatePrompts(approval: ProviderApprovalRequest): GatePrompt[] {
+function gatePrompts(approval: ProviderApprovalRequest): ApprovalPrompt[] {
   const { request, confirmationType, mcpTools } = approval;
   if (userOnly.has(request.kind) || userOnly.has(confirmationType)) return [{}];
   const raw = objectValue(request.raw) ?? {};
   if (Array.isArray(raw.toolUses)) {
-    const prompts = effectivePermissionToolUses(raw).flatMap((use) => toolPrompts(use, 'other'));
+    const prompts = effectivePermissionToolUses(raw).flatMap((use) =>
+      toolPrompts({ cwd: raw.cwd, ...use }, 'other'),
+    );
     return prompts.length ? prompts : [{}];
   }
   if (mcpTools?.length)
@@ -152,13 +173,18 @@ function gatePrompts(approval: ProviderApprovalRequest): GatePrompt[] {
   );
 }
 
-export function singleShellCommand(approval: ProviderApprovalRequest): string | undefined {
+export function singleShellCommand(
+  approval: ProviderApprovalRequest,
+  worktree?: string,
+): string | undefined {
   const prompts = gatePrompts(approval);
   if (prompts.length !== 1 || prompts[0].toolKind !== 'shell') return;
   const raw = objectValue(approval.request.raw);
   if (Array.isArray(raw?.toolUses) && raw.toolUses.length !== 1) return;
   if (Array.isArray(raw?.commandActions) && raw.commandActions.length > 1) return;
-  return prompts[0].command;
+  const { command, cwd } = prompts[0];
+  if (worktree && resolve(cwd ?? worktree) !== resolve(worktree)) return;
+  return command;
 }
 
 export function classifyApproval(
@@ -167,7 +193,10 @@ export function classifyApproval(
 ): ApprovalGate {
   let result: ApprovalGate = 'none';
   for (const prompt of gatePrompts(approval)) {
-    const { kind, reason } = classifyGatePrompt(prompt, context);
+    const { kind, reason } = classifyGatePrompt(prompt, {
+      ...context,
+      cwd: prompt.cwd ?? context.cwd,
+    });
     if (kind === 'none') continue;
     if (kind === 'unreadable') {
       result = 'unreadable';
