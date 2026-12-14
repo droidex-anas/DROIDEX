@@ -1,4 +1,4 @@
-import { SquareTerminal } from '@droidex/icons';
+import { Terminal } from '@droidex/icons';
 import { useContext, useState } from 'react';
 import { isCommandStillRunning, LiveProcessesContext } from './liveProcessesContext';
 import { stripAnsi } from '../../lib/tools';
@@ -114,7 +114,7 @@ export function CommandLine({
   const live = running || alive;
   const label = (
     <>
-      <SquareTerminal className="size-icon-sm shrink-0 text-muted" />
+      <Terminal className="size-icon-sm shrink-0 text-muted" />
       <RowVerb live={live}>{live ? 'Running' : 'Ran'}</RowVerb>
       <RowObject>{command}</RowObject>
     </>

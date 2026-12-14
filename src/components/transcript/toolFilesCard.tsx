@@ -244,6 +244,7 @@ export function ToolFilesCard({
     files.length > 0 &&
     metas.every(
       (m) =>
+        (live || m.result) &&
         !m.result?.isError &&
         !m.result?.interrupted &&
         m.cat === 'read' &&

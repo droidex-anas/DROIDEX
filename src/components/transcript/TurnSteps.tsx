@@ -148,12 +148,19 @@ function PlanList({ steps }: { steps: readonly TodoItem[] }) {
             <StepMark done={step.status === 'completed'} active={index === activeIndex} />
           </span>
           <span className={`min-w-0 flex-1 text-body ${stepTone(step, index === activeIndex)}`}>
+            <span className="sr-only">{stepStatus(step, index === activeIndex)}</span>
             {step.text}
           </span>
         </li>
       ))}
     </ol>
   );
+}
+
+// The marks only show the state, so screen readers hear it in words.
+function stepStatus(step: TodoItem, active: boolean): string {
+  if (active) return 'In progress: ';
+  return step.status === 'completed' ? 'Done: ' : 'To do: ';
 }
 
 function stepTone(step: TodoItem, active: boolean): string {

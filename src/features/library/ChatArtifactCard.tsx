@@ -230,7 +230,7 @@ function ChatArtifactThumb({
   return (
     <div className="flex size-full items-center justify-center text-muted transition-colors group-hover/card:text-secondary">
       {item.kind === 'design' ? (
-        <DesignCanvasFilled className="size-6 text-presence-violet" aria-hidden="true" />
+        <DesignCanvasFilled className="size-6 text-muted" aria-hidden="true" />
       ) : (
         <Placeholder className="size-6" aria-hidden="true" />
       )}
@@ -251,7 +251,7 @@ function DesignCoverThumb({ canvasId, title }: { canvasId: string; title: string
   }
   return (
     <div className="flex size-full items-center justify-center text-muted transition-colors group-hover/card:text-secondary">
-      <DesignCanvasFilled className="size-6 text-presence-violet" aria-hidden="true" />
+      <DesignCanvasFilled className="size-6 text-muted" aria-hidden="true" />
     </div>
   );
 }

@@ -192,8 +192,11 @@ export function summarizeTools(
     if (e.kind === 'tool_call') countToolCall(counts, e);
   }
   if (!counts.calls) return { label: 'Tool result', icon: Activity };
+  // A stopped read loses its result, so a settled read counts as seen only once answered.
+  const answered = new Set(events.map((e) => (e.kind === 'tool_result' ? e.toolUseId : null)));
   if (
     counts.images === counts.calls &&
+    (live || events.every((e) => e.kind !== 'tool_call' || answered.has(e.toolUseId))) &&
     !events.some((e) => e.isError === true || e.interrupted === true)
   ) {
     const { icon, target } = imageRead(counts.imagePaths.size);

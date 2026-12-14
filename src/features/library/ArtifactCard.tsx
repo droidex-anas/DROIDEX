@@ -168,13 +168,7 @@ export function ArtifactCard({
           className="min-w-0 flex-1 cursor-pointer rounded-sm px-0.5 text-left focus-visible:bg-elevated"
         >
           <span className="flex min-w-0 items-center gap-2">
-            <KindIcon
-              className={cn(
-                'size-icon-sm shrink-0',
-                artifact.kind === 'design' ? 'text-presence-violet' : 'text-muted',
-              )}
-              aria-label={kindMeta.label}
-            />
+            <KindIcon className="size-icon-sm shrink-0 text-muted" aria-label={kindMeta.label} />
             <span className="truncate text-body-strong text-primary group-hover:text-accent">
               {artifact.title}
             </span>
@@ -279,7 +273,7 @@ function DesignThumbnail({ artifact }: { artifact: ArtifactRecord }) {
   return (
     <div className="flex size-full flex-col items-center justify-center gap-2 bg-elevated/45 p-5 text-center">
       <div className="flex size-10 items-center justify-center rounded-xl bg-surface shadow-sm">
-        <DesignCanvasFilled className="size-5 text-presence-violet" aria-hidden="true" />
+        <DesignCanvasFilled className="size-5 text-muted" aria-hidden="true" />
       </div>
     </div>
   );
