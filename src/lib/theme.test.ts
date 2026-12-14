@@ -9,6 +9,7 @@ import {
   CUSTOM_THEME_ID,
   DEFAULT_THEME,
   UI_FONT_SIZE_BASE_PX,
+  UI_FONT_SIZE_DEFAULT_PX,
   UI_FONT_SIZE_MAX_PX,
   UI_FONT_SIZE_MIN_PX,
   deriveUiScaleTokens,
@@ -495,15 +496,15 @@ describe('newCustomThemeId', () => {
 describe('UI font scaling helpers', () => {
   it('normalizes font sizes to the single-source slider ranges and rejects malformed values', () => {
     assert.equal(normalizeUiFontSize(13), 13);
-    assert.equal(normalizeUiFontSize(14), UI_FONT_SIZE_BASE_PX);
+    assert.equal(normalizeUiFontSize(14), 14);
     assert.equal(normalizeUiFontSize(18), UI_FONT_SIZE_MAX_PX);
     assert.equal(normalizeUiFontSize(10), UI_FONT_SIZE_MIN_PX);
     assert.equal(normalizeUiFontSize(80), UI_FONT_SIZE_MAX_PX);
-    assert.equal(normalizeUiFontSize(0), UI_FONT_SIZE_BASE_PX);
-    assert.equal(normalizeUiFontSize(-12), UI_FONT_SIZE_BASE_PX);
-    assert.equal(normalizeUiFontSize(Number.NaN), UI_FONT_SIZE_BASE_PX);
-    assert.equal(normalizeUiFontSize(Number.POSITIVE_INFINITY), UI_FONT_SIZE_BASE_PX);
-    assert.equal(normalizeUiFontSize('13'), UI_FONT_SIZE_BASE_PX);
+    assert.equal(normalizeUiFontSize(0), UI_FONT_SIZE_DEFAULT_PX);
+    assert.equal(normalizeUiFontSize(-12), UI_FONT_SIZE_DEFAULT_PX);
+    assert.equal(normalizeUiFontSize(Number.NaN), UI_FONT_SIZE_DEFAULT_PX);
+    assert.equal(normalizeUiFontSize(Number.POSITIVE_INFINITY), UI_FONT_SIZE_DEFAULT_PX);
+    assert.equal(normalizeUiFontSize('13'), UI_FONT_SIZE_DEFAULT_PX);
 
     assert.equal(normalizeCodeFontSize(12), CODE_FONT_SIZE_BASE_PX);
     assert.equal(normalizeCodeFontSize(6), CODE_FONT_SIZE_MIN_PX);

@@ -3,7 +3,7 @@ import {
   CODE_FONT_SIZE_BASE_PX,
   DEFAULT_THEME,
   DEFAULT_THEME_ID,
-  UI_FONT_SIZE_BASE_PX,
+  UI_FONT_SIZE_DEFAULT_PX,
   detectPresetId,
   findPreset,
   isHexColor,
@@ -43,7 +43,7 @@ const defaultTheme: ThemeConfig = {
   presetId: DEFAULT_THEME_ID,
   ...DEFAULT_THEME.dark,
   uiFont: 'system',
-  uiFontSize: UI_FONT_SIZE_BASE_PX,
+  uiFontSize: UI_FONT_SIZE_DEFAULT_PX,
   codeFontSize: CODE_FONT_SIZE_BASE_PX,
   translucentSidebar: false,
   diffStyle: 'soft',
@@ -51,6 +51,7 @@ const defaultTheme: ThemeConfig = {
 };
 
 const THEME_STORAGE_KEY = 'droid-theme';
+const FONT_DEFAULT_MOVED_KEY = 'droid-ui-font-default-13';
 const CUSTOM_THEMES_STORAGE_KEY = 'droid-theme-presets';
 
 export function normalizeDiffStyle(value: unknown): DiffStyle {
@@ -87,6 +88,7 @@ function readSavedTheme(): Record<string, unknown> | null {
 // not an object at all falls back to the default theme.
 export function loadTheme(customThemes: ThemePreset[]): ThemeConfig {
   const saved = readSavedTheme();
+  moveOldDefaultFontSize(saved);
   if (!saved) return defaultTheme;
   const colors: ThemeColors = {
     bg: savedColor(saved, 'bg'),
@@ -118,6 +120,24 @@ export function loadTheme(customThemes: ThemePreset[]): ThemeConfig {
   // it means a retuned preset reaches themes saved before the change.
   const preset = findPreset(theme.presetId, customThemes);
   return preset ? { ...theme, ...resolveVariant(preset, theme.mode) } : theme;
+}
+
+// v1.7.15 moved the default UI size from 14px to 13px. A 14 saved before then
+// is almost always the old default written back, so the first load moves it to
+// 13 and saves that. The flag is set on that first load whatever the size, so a
+// 14 chosen afterwards stays. Remove after v1.9.
+function moveOldDefaultFontSize(saved: Record<string, unknown> | null): void {
+  const storage = getLocalStorage();
+  if (!storage || storage.getItem(FONT_DEFAULT_MOVED_KEY)) return;
+  try {
+    if (saved?.uiFontSize === 14) {
+      saved.uiFontSize = UI_FONT_SIZE_DEFAULT_PX;
+      storage.setItem(THEME_STORAGE_KEY, JSON.stringify(saved));
+    }
+    storage.setItem(FONT_DEFAULT_MOVED_KEY, '1');
+  } catch {
+    // Storage refused the write; the next load tries again.
+  }
 }
 
 function savedColor(saved: Record<string, unknown>, key: keyof ThemeColors): string {
