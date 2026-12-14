@@ -88,6 +88,7 @@ function readSavedTheme(): Record<string, unknown> | null {
 // not an object at all falls back to the default theme.
 export function loadTheme(customThemes: ThemePreset[]): ThemeConfig {
   const saved = readSavedTheme();
+  moveOldDefaultFontSize(saved);
   if (!saved) return defaultTheme;
   const colors: ThemeColors = {
     bg: savedColor(saved, 'bg'),
@@ -106,7 +107,7 @@ export function loadTheme(customThemes: ThemePreset[]): ThemeConfig {
         : detectPresetId(colors, customThemes),
     ...colors,
     uiFont: typeof saved.uiFont === 'string' ? saved.uiFont : defaultTheme.uiFont,
-    uiFontSize: savedUiFontSize(saved.uiFontSize),
+    uiFontSize: normalizeUiFontSize(saved.uiFontSize),
     codeFontSize: normalizeCodeFontSize(saved.codeFontSize),
     translucentSidebar:
       typeof saved.translucentSidebar === 'boolean'
@@ -121,21 +122,22 @@ export function loadTheme(customThemes: ThemePreset[]): ThemeConfig {
   return preset ? { ...theme, ...resolveVariant(preset, theme.mode) } : theme;
 }
 
-// v1.7.15 moved the default from 14px to 13px. Every saved theme carries its
-// size, so a 14 is almost always the old default written back: it moves to 13
-// once, and the flag leaves a later choice of 14 alone. Remove after v1.9.
-function savedUiFontSize(value: unknown): number {
+// v1.7.15 moved the default UI size from 14px to 13px. A 14 saved before then
+// is almost always the old default written back, so the first load moves it to
+// 13 and saves that. The flag is set on that first load whatever the size, so a
+// 14 chosen afterwards stays. Remove after v1.9.
+function moveOldDefaultFontSize(saved: Record<string, unknown> | null): void {
   const storage = getLocalStorage();
-  if (value !== 14 || !storage || storage.getItem(FONT_DEFAULT_MOVED_KEY)) {
-    return normalizeUiFontSize(value);
-  }
+  if (!storage || storage.getItem(FONT_DEFAULT_MOVED_KEY)) return;
   try {
+    if (saved?.uiFontSize === 14) {
+      saved.uiFontSize = UI_FONT_SIZE_DEFAULT_PX;
+      storage.setItem(THEME_STORAGE_KEY, JSON.stringify(saved));
+    }
     storage.setItem(FONT_DEFAULT_MOVED_KEY, '1');
   } catch {
-    // Without the flag the move would repeat on every launch.
-    return normalizeUiFontSize(value);
+    // Storage refused the write; the next load tries again.
   }
-  return UI_FONT_SIZE_DEFAULT_PX;
 }
 
 function savedColor(saved: Record<string, unknown>, key: keyof ThemeColors): string {
