@@ -164,6 +164,7 @@ function permissionOption(
 export function openCodeElicitation(
   request: CreateElicitationRequest,
   interactions: ProviderInteractions,
+  signal?: AbortSignal,
 ): Promise<CreateElicitationResponse> {
-  return mcpElicitation(request, interactions);
+  return mcpElicitation(request, interactions, signal);
 }

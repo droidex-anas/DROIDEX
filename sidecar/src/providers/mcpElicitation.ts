@@ -8,22 +8,22 @@ type Content = Record<string, string | number | boolean | string[]>;
 export async function mcpElicitation(
   params: unknown,
   interactions: ProviderInteractions,
+  signal?: AbortSignal,
 ): Promise<{ action: 'accept' | 'decline' | 'cancel'; content?: Content }> {
   const request = objectValue(params);
   if (!interactions.isActive() || typeof request?.message !== 'string') return { action: 'cancel' };
-  if (request.mode === 'url') {
-    if (typeof request.url !== 'string' || !request.url) return { action: 'cancel' };
-    return confirmElicitation(`${request.message}\n${request.url}\nContinue?`, interactions);
-  }
+  // A text reply or Project lead cannot give consent for a browser flow we don't open.
+  if (request.mode === 'url') return { action: 'cancel' };
   if (request.mode !== 'form' && request.mode !== 'openai/form' && request.mode !== 'openaiForm')
     return { action: 'cancel' };
   const requested = objectValue(request.requestedSchema);
   const properties = objectValue(requested?.properties);
   if (!properties) return { action: 'cancel' };
-  const required = new Set(Array.isArray(requested?.required) ? requested.required : []);
+  const required = new Set<unknown>(Array.isArray(requested?.required) ? requested.required : []);
   const entries = Object.entries(properties);
   if (!entries.length) {
-    const result = await confirmElicitation(request.message, interactions);
+    if (required.size) return { action: 'cancel' };
+    const result = await confirmElicitation(request.message, interactions, signal);
     return result.action === 'accept' ? { action: 'accept', content: {} } : result;
   }
   const fields: { key: string; schema: Field; customKey?: string }[] = [];
@@ -61,56 +61,76 @@ export async function mcpElicitation(
       options,
     });
   }
-  const result = await interactions.requestQuestion(questions, (index, answer) => {
-    const { question, options } = questions[index];
-    const { key, schema, customKey } = fields[index];
-    if (!required.has(key) && !answer.trim()) return;
-    if (customKey && answer.trim()) return;
-    const value = Number(answer);
-    const invalidNumber =
-      (schema.type === 'integer' || schema.type === 'number') &&
-      (!answer.trim() ||
-        !Number.isFinite(value) ||
-        (schema.type === 'integer' && !Number.isInteger(value)) ||
-        (typeof schema.minimum === 'number' && value < schema.minimum) ||
-        (typeof schema.maximum === 'number' && value > schema.maximum));
-    if (
-      invalidNumber ||
-      (schema.type === 'boolean' && !['true', 'false'].includes(answer)) ||
-      (options.length && !options.some(({ label }) => label === answer))
-    ) {
-      const expected = options.length
-        ? options.map(({ label }) => label).join(', ')
-        : String(schema.type);
-      throw new Error(`Invalid answer "${answer}" for "${question}". Expected ${expected}.`);
+  function validAnswer(index: number, value: string) {
+    const { schema } = fields[index];
+    const { options } = questions[index];
+    if (!value.trim()) return false;
+    if (options.length && !options.some(({ label }) => label === value)) return false;
+    if (schema.type === 'boolean') return value === 'true' || value === 'false';
+    if (schema.type === 'number' || schema.type === 'integer') {
+      const number = Number(value);
+      return (
+        Number.isFinite(number) &&
+        (schema.type !== 'integer' || Number.isInteger(number)) &&
+        (typeof schema.minimum !== 'number' || number >= schema.minimum) &&
+        (typeof schema.maximum !== 'number' || number <= schema.maximum)
+      );
     }
-  });
+    return schema.type === 'string' || schema.type === 'array';
+  }
+  const result = await interactions.requestQuestion(
+    questions,
+    (index, answer) => {
+      const { question, options } = questions[index];
+      if (!required.has(fields[index].key) && !answer.trim()) return;
+      if (fields[index].customKey && answer.trim()) return;
+      if (!validAnswer(index, answer)) {
+        const expected = options.length
+          ? options.map(({ label }) => label).join(', ')
+          : String(fields[index].schema.type);
+        throw new Error(`Invalid answer "${answer}" for "${question}". Expected ${expected}.`);
+      }
+    },
+    signal,
+  );
   if (result.cancelled || !interactions.isActive()) return { action: 'cancel' };
   const content: Content = {};
-  for (const answer of result.answers) {
-    const { key, schema, customKey } = fields[answer.index];
-    const values = [...answer.selected];
-    const custom = answer.custom;
+  const answered = new Set<string>();
+  for (const { index, selected, custom } of result.answers) {
+    const field = fields.at(index);
+    if (!field || index < 0 || !Number.isInteger(index) || answered.has(field.key))
+      return { action: 'cancel' };
+    const { key, schema, customKey } = field;
+    const values = [...selected];
     if (custom?.trim() && !values.includes(custom)) {
       // Leads send even stock choices as typed answers.
-      if (customKey && !questions[answer.index].options.some(({ label }) => label === custom)) {
+      if (customKey && !questions[index].options.some(({ label }) => label === custom)) {
         content[customKey] = custom;
-        if (schema.type !== 'array' || !values.length) continue;
+        answered.add(key);
       } else values.push(custom);
     }
-    if (!required.has(key) && !values.some((value) => value.trim())) continue;
+    if (!values.some((value) => value.trim())) continue;
+    if (!values.every((value) => validAnswer(index, value))) return { action: 'cancel' };
     if (schema.type === 'array') content[key] = values;
-    else if (values.length > 0) {
+    else {
+      if (values.length !== 1 || answered.has(key)) return { action: 'cancel' };
       const value = values[0];
       if (schema.type === 'number' || schema.type === 'integer') content[key] = Number(value);
       else if (schema.type === 'boolean') content[key] = value === 'true';
       else content[key] = value;
     }
+    answered.add(key);
   }
+  for (const key of required)
+    if (typeof key !== 'string' || !answered.has(key)) return { action: 'cancel' };
   return { action: 'accept', content };
 }
 
-async function confirmElicitation(question: string, interactions: ProviderInteractions) {
+async function confirmElicitation(
+  question: string,
+  interactions: ProviderInteractions,
+  signal?: AbortSignal,
+) {
   const options = [{ label: 'Continue' }, { label: 'Decline' }];
   const result = await interactions.requestQuestion(
     [{ index: 0, question, options }],
@@ -118,6 +138,7 @@ async function confirmElicitation(question: string, interactions: ProviderIntera
       if (!options.some(({ label }) => label === answer))
         throw new Error('Choose Continue or Decline.');
     },
+    signal,
   );
   if (result.cancelled || !interactions.isActive()) return { action: 'cancel' as const };
   const answer = result.answers.at(0);

@@ -9,6 +9,28 @@ import { writeProviderConversation } from '../testing/historyCharacterizationSup
 import { testLimits, toolCaller } from '../testing/leadToolFixture.js';
 import { projectRuntime, runningWorker } from '../testing/projectRuntimeFixture.js';
 import { errorEvents } from '../testing/sessionManagerTestContext.js';
+import { sessionGuidance } from '../sessionGuidance.js';
+import { classifyModelCost } from './routing.js';
+
+test('worker instructions distinguish a silent commit handoff from a report to the lead', async (t) => {
+  const { projects, id, server } = await runningWorker(t);
+  const call = toolCaller(server);
+  for (const guide of [
+    sessionGuidance(undefined, undefined, 'worker'),
+    (await projects.readFile(id, 'tasks/T1/BRIEF.md')).content,
+  ]) {
+    assert.match(guide ?? '', /each commit.*status: "working" without a message/);
+    assert.match(guide ?? '', /"blocked", "needs input", or "done".*short plain-English message/);
+  }
+  const progress = await call('report', { status: 'working', summary: 'Committed the change' });
+  assert.match(progress, /"sent":false/);
+  assert.match(
+    (await projects.readFile(id, 'tasks/T1/HANDOFF.md')).content,
+    /Committed the change/,
+  );
+  const blocked = await call('report', { status: 'blocked', message: 'Waiting for review.' });
+  assert.match(blocked, /"sent":true/);
+});
 
 test('an open PR can wake a done worker, but stops on archive or worker stop', async (t) => {
   const { h, id, runtime, projects, worker, server, appSessionId } = await runningWorker(t);
@@ -39,6 +61,7 @@ test('an open PR can wake a done worker, but stops on archive or worker stop', a
     async ([command]) =>
       JSON.stringify(command === 'api' ? { data: { repository: { pullRequest } } } : view),
   );
+  Object.assign(h.manager, { prAutoFix: watches });
   t.after(() => watches.close());
   const enable = () =>
     watches.set({ type: 'pr_autofix.set', enabled: true, appSessionId, prUrl: view.url });
@@ -65,11 +88,14 @@ test('an open PR can wake a done worker, but stops on archive or worker stop', a
   await h.handle({ type: 'session.send', appSessionId, text: 'One more change' });
   assert.match(errorEvents(h.events).at(-1)?.message ?? '', /W1 has finished/);
   assert.equal(resumed.prompts.length, 1);
+  await h.handle({ type: 'session.close', appSessionId });
+  assert.equal(watches.status(appSessionId), null);
+  view.mergeable = 'UNKNOWN';
+  assert.equal((await enable())?.enabled, true);
   await projects.archive(id, true);
   await watches.reconcile();
   assert.equal(watches.status(appSessionId), null);
   await projects.archive(id, false);
-  view.mergeable = 'UNKNOWN';
   assert.equal((await enable())?.enabled, true);
   await projects.releaseWorker(id, 'W1', 'stopped');
   await watches.reconcile();
@@ -87,7 +113,7 @@ test('Codex worker escalations reach a gate and MCP questions reach the lead', a
   prompts.register(
     client,
     () => undefined,
-    () => false,
+    () => true,
     () => false,
   );
   const approve = requests.get('item/permissions/requestApproval');
@@ -127,16 +153,12 @@ test('Codex worker escalations reach a gate and MCP questions reach the lead', a
     url: 'https://example.org/link',
     elicitationId: 'link',
   };
-  const link = elicit(url);
+  assert.deepEqual(await elicit(url), { action: 'cancel', content: null, _meta: null });
   await flush();
-  assert.match(await call('list_agents', {}), /example\.org\/link/);
-  const linkRequest = record().inbox[0]?.nativeRequest;
-  assert.ok(linkRequest);
-  await call('answer_agent', { task: 'T1', request_id: linkRequest.requestId, text: 'Continue' });
-  assert.deepEqual(await link, { action: 'accept', content: null, _meta: null });
-  const cancelled = elicit(url);
-  prompts.cancel();
-  assert.deepEqual(await cancelled, { action: 'cancel', content: null, _meta: null });
+  assert.equal(
+    record().inbox.some((wake) => wake.nativeRequest),
+    false,
+  );
   const denied = approve(request);
   prompts.cancel();
   assert.deepEqual(await denied, { permissions: {}, scope: 'turn' });
@@ -159,9 +181,11 @@ test('rescue prefers Haiku over a pricier low-cost Mini with an earlier reset', 
     runtime.close();
     await h.dispose();
   });
+  let model = 'claude-haiku-5-5';
+  let rival = 'gpt-5.4-mini';
   t.mock.method(h.manager.chatLaunches, 'catalog', async () => [
-    { provider: 'codex', readiness: 'ready', defaultModelId: 'gpt-5.4-mini', models: [] },
-    { provider: 'claude', readiness: 'ready', defaultModelId: 'claude-haiku-5-5', models: [] },
+    { provider: 'codex', readiness: 'ready', defaultModelId: rival, models: [] },
+    { provider: 'claude', readiness: 'ready', defaultModelId: model, models: [] },
     {
       provider: 'devin',
       readiness: 'ready',
@@ -172,4 +196,17 @@ test('rescue prefers Haiku over a pricier low-cost Mini with an earlier reset', 
   const choice = await runtime['rescueHarness']();
   assert.equal(choice?.model, 'claude-haiku-5-5');
   assert.equal(choice.cost, 'low');
+  rival = 'gpt-5.4';
+  for (const [alias, rate] of [
+    ['haiku', 100_000],
+    ['claude-haiku-4-5', 1_000_000],
+  ] as const) {
+    model = alias;
+    const price = classifyModelCost(alias);
+    assert.equal(price.cost, 'low');
+    assert.equal(price.inputMicrousdPerMtok, rate);
+    assert.equal((await runtime['rescueHarness']())?.model, alias);
+  }
+  assert.equal(classifyModelCost('sonnet').cost, 'medium');
+  assert.equal(classifyModelCost('opus').cost, 'high');
 });

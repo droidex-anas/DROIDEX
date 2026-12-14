@@ -191,6 +191,21 @@ test('an answer is never lost with its question, whichever save fails', async (t
     }
   }
 });
+test('LEAD.md reflects queued wakes and direct lead turns before delivery', async (t) => {
+  const p = await projects(t);
+  const { id } = await p.create();
+  const service = await p.service();
+  await service.bindLead(id, 'lead', { provider: 'droid' });
+  await service.queueWake(id, { kind: 'report', text: 'Ready' });
+  assert.deepEqual(
+    service.leadRecord(id).inbox.map((wake) => wake.kind),
+    ['message', 'report'],
+  );
+  assert.match((await p.read(id, 'LEAD.md')).content, /goal wakes: 0\ninbox: 2\n/);
+  await service.recordLeadTurn(id, 'lead');
+  assert.match((await p.read(id, 'LEAD.md')).content, /goal wakes: 1\ninbox: 2\n/);
+});
+
 test('settling a delivered batch publishes the wake count and remaining inbox in LEAD.md', async (t) => {
   const p = await projects(t);
   const { id } = await p.create();

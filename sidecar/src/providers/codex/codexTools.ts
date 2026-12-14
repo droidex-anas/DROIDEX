@@ -15,6 +15,7 @@ import { CANVAS_MCP_SERVER_NAME } from '../../canvas/canvasMcpNames.js';
 import { PROJECT_MCP_SERVER_NAME } from '../../projects/projectMcpPolicy.js';
 import { LIBRARY_MCP_SERVER_NAME, libraryToolDisplay } from '../../library/libraryMcpPolicy.js';
 import type { OpenPrompts } from './codexApprovals.js';
+import type { JsonRpcId } from './appServer.js';
 
 interface CodexTool {
   type: 'function';
@@ -129,7 +130,7 @@ export class CodexToolBridge {
       : undefined;
   }
 
-  async call(params: unknown): Promise<ToolReply> {
+  async call(id: JsonRpcId, params: unknown): Promise<ToolReply> {
     const threadId = this.session.threadId();
     const turnId = this.session.turnId();
     const found = this.resolve(params, threadId);
@@ -146,8 +147,9 @@ export class CodexToolBridge {
         input,
         this.session.interactions.sessionFolder?.(),
       ) ?? libraryToolDisplay(serverName, tool.name);
-    const outcome = await this.session.prompts.ask(() =>
+    const outcome = await this.session.prompts.ask(id, (signal) =>
       this.session.interactions.requestApproval({
+        signal,
         request: {
           appSessionId: this.session.appSessionId,
           requestId: nextInteractionRequestId(),

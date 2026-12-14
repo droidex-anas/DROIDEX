@@ -51,7 +51,10 @@ export class OpenCodeClient {
     handlers: {
       update: (notification: SessionNotification) => void;
       permission: (request: RequestPermissionRequest) => Promise<RequestPermissionResponse>;
-      elicitation: (request: CreateElicitationRequest) => Promise<CreateElicitationResponse>;
+      elicitation: (
+        request: CreateElicitationRequest,
+        signal: AbortSignal,
+      ) => Promise<CreateElicitationResponse>;
     },
     version?: string,
     policy: OpenCodePolicy = 'session',
@@ -78,7 +81,7 @@ export class OpenCodeClient {
         handlers.update(params);
       })
       .onRequest('session/request_permission', ({ params }) => handlers.permission(params))
-      .onRequest('elicitation/create', ({ params }) => handlers.elicitation(params))
+      .onRequest('elicitation/create', ({ params, signal }) => handlers.elicitation(params, signal))
       .connect(ndJsonStream(Writable.toWeb(this.child.stdin), jsonRpcLines(this.child.stdout)));
     this.child.on('error', (error) => {
       this.finish(error);
@@ -123,7 +126,7 @@ export class OpenCodeClient {
           clientCapabilities: {
             terminal: false,
             session: { compaction: {} },
-            elicitation: { form: {}, url: {} },
+            elicitation: { form: {} },
           },
         },
         signal ? { cancellationSignal: signal, stopWaitingOnCancel: true } : undefined,

@@ -1799,12 +1799,9 @@ export class SessionManager {
         await this.prAutoFix?.check(cmd.appSessionId);
         return;
       case 'session.close':
-        this.spawnedChats.userStopped(cmd.appSessionId);
-        this.childHistoryWatch.clearParent(cmd.appSessionId);
         await Promise.all([
-          this.chatLaunches.onWorkerStop?.(cmd.appSessionId),
           this.prAutoFix?.remove(cmd.appSessionId),
-          this.lifecycle.close(cmd.appSessionId),
+          this.retireSession(cmd.appSessionId),
         ]);
         return;
       case 'session.processes.stop':
@@ -1998,6 +1995,15 @@ export class SessionManager {
 
   pendingApproval(appSessionId: string, requestId?: string) {
     return this.interactions.pendingApproval(appSessionId, requestId);
+  }
+
+  async retireSession(appSessionId: string): Promise<void> {
+    this.spawnedChats.userStopped(appSessionId);
+    this.childHistoryWatch.clearParent(appSessionId);
+    await Promise.all([
+      this.chatLaunches.onWorkerStop?.(appSessionId),
+      this.lifecycle.close(appSessionId),
+    ]);
   }
 
   interruptProjectTurn(appSessionId: string): Promise<void> {

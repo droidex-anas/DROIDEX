@@ -1335,13 +1335,15 @@ export class ProjectService {
       }
       const answered = { ...worker };
       delete answered.pendingQuestion;
-      await this.replace({
-        ...record,
-        tasks: mapWorkers(record.tasks, (t) => (t === worker ? answered : t)),
-        inbox: this.claimedWakeIds.get(projectId)?.has(requestId)
-          ? record.inbox
-          : record.inbox.filter((wake) => wake.id !== requestId),
-      });
+      await this.writeLeadAfter(
+        await this.replace({
+          ...record,
+          tasks: mapWorkers(record.tasks, (t) => (t === worker ? answered : t)),
+          inbox: this.claimedWakeIds.get(projectId)?.has(requestId)
+            ? record.inbox
+            : record.inbox.filter((wake) => wake.id !== requestId),
+        }),
+      );
       this.deliveredAnswers.delete(key);
     });
   }
@@ -1370,7 +1372,7 @@ export class ProjectService {
       const tasks = mapWorkers(record.tasks, (worker) =>
         worker === edit.worker ? { ...worker, pendingQuestion: question } : worker,
       );
-      await this.replace({ ...record, tasks, inbox }, edit.checkCurrent);
+      await this.writeLeadAfter(await this.replace({ ...record, tasks, inbox }, edit.checkCurrent));
     });
   }
 
@@ -1403,7 +1405,7 @@ export class ProjectService {
         at,
         nativeRequest: { appSessionId, requestId },
       });
-      await this.replace({ ...record, inbox });
+      await this.writeLeadAfter(await this.replace({ ...record, inbox }));
     });
   }
 
@@ -1423,7 +1425,8 @@ export class ProjectService {
       for (const record of this.records) {
         retireClaims(record);
         const inbox = record.inbox.filter((wake) => !matches(wake) || this.sentWakes.has(wake.id));
-        if (inbox.length !== record.inbox.length) await this.replace({ ...record, inbox });
+        if (inbox.length !== record.inbox.length)
+          await this.writeLeadAfter(await this.replace({ ...record, inbox }));
       }
     });
   }
@@ -1459,7 +1462,7 @@ export class ProjectService {
         delete worker.ports;
       }
       const saved = await this.saveHandoff(next, worker, edit);
-      if (terminal) await this.writeLeadAfter(saved);
+      if (report) await this.writeLeadAfter(saved);
       return { sent: report !== undefined, terminal };
     });
   }
@@ -1681,7 +1684,7 @@ export class ProjectService {
       )
         return;
       const inbox = this.appendWake(record, this.leadWake('report', text));
-      await this.replace({ ...record, inbox }, checkCurrent);
+      await this.writeLeadAfter(await this.replace({ ...record, inbox }, checkCurrent));
     });
   }
 
@@ -1690,7 +1693,7 @@ export class ProjectService {
     return this.change(async () => {
       const record = this.leadRecord(projectId);
       const inbox = this.appendWake(record, this.leadWake(wake.kind, wake.text));
-      await this.replace({ ...record, inbox });
+      await this.writeLeadAfter(await this.replace({ ...record, inbox }));
     });
   }
 
@@ -1805,7 +1808,9 @@ export class ProjectService {
     return this.change(async () => {
       const record = this.find(projectId);
       if (record?.lead.appSessionId !== id || record.archivedAt !== undefined) return;
-      const next = await this.replace({ ...record, goalWakes: record.goalWakes + 1 });
+      const next = await this.writeLeadAfter(
+        await this.replace({ ...record, goalWakes: record.goalWakes + 1 }),
+      );
       if (
         next.goalWakes >= WAKE_CAP &&
         next.inbox.some((wake) => wake.kind !== 'message' && !this.sentWakes.has(wake.id))
@@ -1864,7 +1869,7 @@ export class ProjectService {
             inbox,
             goalWakes: record.goalWakes + Number(delivered),
           });
-          if (delivered) await this.writeLeadAfter(saved);
+          await this.writeLeadAfter(saved);
         }
         for (const { id } of record.inbox)
           if (wasSent(id) && this.sentWakes.delete(id)) claimed?.delete(id);
@@ -1936,7 +1941,13 @@ export class ProjectService {
         batch?.lead === appSessionId
           ? batch.wakes.filter((wake) => !record.inbox.some(({ id }) => id === wake.id))
           : [];
-      await this.replace({ ...record, heldLead: appSessionId, inbox: [...lost, ...record.inbox] });
+      await this.writeLeadAfter(
+        await this.replace({
+          ...record,
+          heldLead: appSessionId,
+          inbox: [...lost, ...record.inbox],
+        }),
+      );
     });
   }
 

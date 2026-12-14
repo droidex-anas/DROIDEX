@@ -813,7 +813,7 @@ export class CodexSession implements ProviderSession {
   }
 
   private registerHandlers(): void {
-    this.client.onRequest('item/tool/call', (params) => this.tools.call(params));
+    this.client.onRequest('item/tool/call', (params, id) => this.tools.call(id, params));
     this.client.onNotification('thread/started', (params) => {
       if (this.hasClosed) return;
       this.deliver([
@@ -909,6 +909,7 @@ export class CodexSession implements ProviderSession {
         const turnId = this.turnId ?? this.delegatedTurnId;
         if (
           this.hasClosed ||
+          approval.kind === 'other' ||
           turnId === undefined ||
           this.interruption?.turnId === turnId ||
           request.threadId !== this.threadId ||

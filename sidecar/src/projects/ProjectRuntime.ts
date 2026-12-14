@@ -76,6 +76,7 @@ import type { WorkerToolPort } from './workerTools.js';
 type Manager = Pick<
   SessionManager,
   | 'handle'
+  | 'retireSession'
   | 'interruptProjectTurn'
   | 'chatGeneration'
   | 'approveFor'
@@ -881,13 +882,15 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
         setImmediate(() => {
           const worker = this.findWorker(appSessionId)?.worker;
           if (this.closed || worker?.assignmentId !== assignmentId) return;
-          void this.manager
-            .handle({ type: 'session.close', appSessionId })
-            .catch((error: unknown) => {
-              this.failed(projectId, `Could not close ${workerId}: ${String(error)}`);
-              this.unclosedWorkers.add(workspaceKey(projectId, workerId));
-              this.promoteQueuedWorkers(projectId);
-            });
+          const close =
+            worker.state === 'done'
+              ? this.manager.retireSession(appSessionId)
+              : this.manager.handle({ type: 'session.close', appSessionId });
+          void close.catch((error: unknown) => {
+            this.failed(projectId, `Could not close ${workerId}: ${String(error)}`);
+            this.unclosedWorkers.add(workspaceKey(projectId, workerId));
+            this.promoteQueuedWorkers(projectId);
+          });
         });
       },
       beginLeadContact: ({ appSessionId, assignmentId }) => {

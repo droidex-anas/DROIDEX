@@ -8,13 +8,14 @@ import { CodexSession } from './codexSession.js';
  */
 export function fakeClient(request: (method: string, params: Record<string, unknown>) => unknown) {
   const notifications = new Map<string, (params: unknown) => void>();
-  const requests = new Map<string, (params: unknown) => Promise<unknown>>();
+  const requests = new Map<string, (params: unknown, id?: string | number) => Promise<unknown>>();
+  let nextId = 0;
   let onClose: (error: Error, cleanExit: boolean) => void = () => undefined;
   const client = {
     onNotification: (method: string, handler: (params: unknown) => void) =>
       notifications.set(method, handler),
-    onRequest: (method: string, handler: (params: unknown) => Promise<unknown>) =>
-      requests.set(method, handler),
+    onRequest: (method: string, handler: Parameters<AppServerClient['onRequest']>[1]) =>
+      requests.set(method, (params, id = ++nextId) => handler(params, id)),
     onUnsupportedRequest: () => undefined,
     onClose: (listener: typeof onClose) => {
       onClose = listener;

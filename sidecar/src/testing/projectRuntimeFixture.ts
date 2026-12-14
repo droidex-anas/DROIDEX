@@ -80,6 +80,7 @@ export async function projectRuntime(
       altCatalog: (profile) => h.manager.altCatalog(profile),
       harnessLimits,
       handle: (command) => h.handle(command),
+      retireSession: (id) => h.manager.retireSession(id),
       interruptProjectTurn: (id) => h.manager.interruptProjectTurn(id),
       approveFor: (...args) => h.manager.approveFor(...args),
       answerQuestion: (...args) => h.manager.answerQuestion(...args),

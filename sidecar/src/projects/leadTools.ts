@@ -7,6 +7,7 @@ import {
 import { z } from 'zod';
 
 import { droidProfileLabel, enabledDroidProfiles } from '../droidProfiles.js';
+import { WORKER_REPORT_GUIDE } from '../sessionGuidance.js';
 import type { HarnessLimits } from '../providers/harnessLimits.js';
 import type { LibraryService } from '../library/LibraryService.js';
 import { prWatchTools, type PrWatchPort } from '../pullRequests/prWatchTools.js';
@@ -397,8 +398,7 @@ export function leadTools(
           'already decided': input.already_decided?.trim() ? input.already_decided : 'none',
           'may touch': input.may_touch.map((glob) => `- ${glob}`).join('\n') || 'none',
           'needs a yes': 'merge to main, deploy, delete, spend, send outside, change goal',
-          'when done':
-            'Use report to update HANDOFF.md at each commit, when blocked, and when you finish.',
+          'when done': WORKER_REPORT_GUIDE,
         },
       },
     });

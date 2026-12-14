@@ -1,3 +1,4 @@
+import { createInteractionsHarness } from '../../testing/sessionInteractionsSupport.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { ProviderInteractions } from '../interactions.js';
@@ -13,7 +14,7 @@ function interactions(overrides: Partial<ProviderInteractions> = {}): ProviderIn
   };
 }
 
-test('URL elicitation presents the destination and requires an explicit choice', async () => {
+test('URL elicitation cancels without prompting', async () => {
   const request = {
     mode: 'url',
     sessionId: 'chat',
@@ -21,31 +22,48 @@ test('URL elicitation presents the destination and requires an explicit choice',
     url: 'https://example.org/link',
     elicitationId: 'link',
   } as const;
-  for (const [choice, action] of [
-    ['Continue', 'accept'],
-    ['Decline', 'decline'],
-    ['', 'cancel'],
-  ]) {
-    const result = await openCodeElicitation(
-      request,
-      interactions({
-        requestQuestion: async ([question]) => {
-          assert.ok(
-            question.question.includes(request.message) && question.question.includes(request.url),
-          );
-          assert.deepEqual(
-            question.options.map(({ label }) => label),
-            ['Continue', 'Decline'],
-          );
-          return {
-            cancelled: !choice,
-            answers: [{ index: 0, question: question.question, selected: [choice] }],
-          };
-        },
-      }),
-    );
-    assert.deepEqual(result, { action });
-  }
+  const result = await openCodeElicitation(
+    request,
+    interactions({ requestQuestion: () => assert.fail('URL consent cannot be delegated') }),
+  );
+  assert.deepEqual(result, { action: 'cancel' });
+});
+
+test('OpenCode cancellation dismisses just its form and invalid renderer answers fail closed', async () => {
+  const h = createInteractionsHarness();
+  h.addLiveSession('chat');
+  const port = h.interactions.interactionsFor({ id: 'chat' });
+  const form = {
+    mode: 'form',
+    sessionId: 'chat',
+    message: 'Count',
+    requestedSchema: {
+      type: 'object',
+      properties: { count: { type: 'integer', minimum: 1, maximum: 5 } },
+      required: ['count'],
+    },
+  } satisfies Parameters<typeof openCodeElicitation>[0];
+  const controller = new AbortController();
+  const first = openCodeElicitation(form, port, controller.signal);
+  const second = openCodeElicitation(form, port);
+  const questions = h.emitted.filter((e) => e.type === 'question.requested');
+  controller.abort();
+  assert.deepEqual(await first, { action: 'cancel' });
+  assert.deepEqual(h.emitted.at(-1), {
+    type: 'interaction.cancelled',
+    appSessionId: 'chat',
+    requestId: questions[0].question.requestId,
+  });
+  assert.ok(h.interactions.isQuestionPending('chat', questions[1].question.requestId));
+  await h.interactions.handle({
+    type: 'question.respond',
+    appSessionId: 'chat',
+    requestId: questions[1].question.requestId,
+    cancelled: false,
+    answers: [{ index: 0, question: 'Count', selected: [], custom: 'not-a-number' }],
+  });
+  assert.deepEqual(await second, { action: 'cancel' });
+  assert.equal(h.interactions.hasPending('chat'), false);
 });
 
 test('v2 choices keep their full question and only send the selected or custom field', async () => {

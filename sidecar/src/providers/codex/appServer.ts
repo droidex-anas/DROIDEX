@@ -23,7 +23,8 @@ const EXIT_GRACE_MS = 500;
 // Enough of the CLI's own diagnostics to explain why it exited.
 const STDERR_TAIL_CHARS = 2_000;
 
-type JsonRpcId = number | string;
+export type JsonRpcId = number | string;
+type RequestHandler = (params: unknown, id: JsonRpcId) => Promise<unknown>;
 
 interface WireMessage {
   id?: JsonRpcId;
@@ -42,7 +43,7 @@ export class AppServerClient {
   private readonly child: ChildProcessWithoutNullStreams;
   private readonly pending = new Map<number, PendingRequest>();
   private readonly notificationHandlers = new Map<string, (params: unknown) => void>();
-  private readonly requestHandlers = new Map<string, (params: unknown) => Promise<unknown>>();
+  private readonly requestHandlers = new Map<string, RequestHandler>();
   private closed?: (error: Error, cleanExit: boolean) => void;
   // Whether the process ended on its own terms rather than dying.
   private cleanExit = false;
@@ -109,7 +110,7 @@ export class AppServerClient {
     this.notificationHandlers.set(method, handler);
   }
 
-  onRequest(method: string, handler: (params: unknown) => Promise<unknown>): void {
+  onRequest(method: string, handler: RequestHandler): void {
     this.requestHandlers.set(method, handler);
   }
 
@@ -213,7 +214,7 @@ export class AppServerClient {
       return;
     }
     try {
-      this.write({ id, result: await handler(params) });
+      this.write({ id, result: await handler(params, id) });
     } catch (error) {
       this.write({ id, error: { code: HANDLER_FAILED, message: errMsg(error) } });
     }
