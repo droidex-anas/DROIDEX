@@ -31,6 +31,7 @@ import type {
   DelegatedTurnEnd,
   ProviderChildSession,
   ProviderModelSettings,
+  CanSend,
   ProviderSession,
   SteerOutcome,
   UsageMetersListener,
@@ -257,7 +258,12 @@ export class ClaudeSession implements ProviderSession {
     return this.catalog.onUpdated(listener);
   }
 
-  async *stream(prompt: string): AsyncGenerator<NormalizedEvent, void, undefined> {
+  async *stream(
+    prompt: string,
+    _mentions?: ProviderMention[],
+    _autoFix?: boolean,
+    canSend?: CanSend,
+  ): AsyncGenerator<NormalizedEvent, void, undefined> {
     this.requireTurnCanStart();
     const turnId = randomUUID();
     this.activeTurnId = turnId;
@@ -275,9 +281,8 @@ export class ClaudeSession implements ProviderSession {
     let resultTaken = false;
     try {
       await this.waitUntilInitialized();
-      const notice = this.permissions.takeNotice();
-      if (notice) yield this.mapper.statusEvent(notice);
-      await this.permissions.startTurn(() => {
+      const sent = await this.permissions.startTurn(() => {
+        if (canSend && !canSend()) return false;
         this.prompts.push({
           type: 'user',
           uuid: turnId,
@@ -287,7 +292,14 @@ export class ClaudeSession implements ProviderSession {
         });
         this.steerable = !isSlashCommand(prompt);
         this.discardUntilResult = false;
+        return true;
       });
+      if (!sent) {
+        ended = true;
+        return;
+      }
+      const notice = this.permissions.takeNotice();
+      if (notice) yield this.mapper.statusEvent(notice);
       for (;;) {
         const next = await turnQueue.next();
         // An exhausted stream is a failure, unless Stop closed it on a turn

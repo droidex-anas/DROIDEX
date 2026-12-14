@@ -15,6 +15,7 @@ import type {
   ProviderModelSettings,
   ProviderOpenInput,
   ProviderResumeInput,
+  CanSend,
   ProviderSession,
 } from '../session.js';
 import { MessageQueue } from '../claude/claudeMessages.js';
@@ -223,6 +224,8 @@ export class OpenCodeSession implements ProviderSession {
   async *stream(
     prompt: string,
     mentions?: ProviderMention[],
+    _autoFix?: boolean,
+    canSend?: CanSend,
   ): AsyncGenerator<NormalizedEvent, void, undefined> {
     this.requireOpen();
     if (this.queue) throw new Error('This OpenCode session is already running a turn.');
@@ -234,6 +237,10 @@ export class OpenCodeSession implements ProviderSession {
       try {
         await this.changes;
         this.requireOpen();
+        if (canSend && !canSend()) {
+          queue.close();
+          return;
+        }
         if (signal.aborted) {
           for (const event of this.mapper?.interrupt() ?? []) queue.push(event);
           queue.push({ done: true });

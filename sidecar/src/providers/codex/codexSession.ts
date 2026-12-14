@@ -18,6 +18,7 @@ import type {
   DelegatedTurnEnd,
   ProviderModelSettings,
   ProviderChildSession,
+  CanSend,
   ProviderSession,
   SteerOutcome,
   UsageMetersListener,
@@ -370,6 +371,7 @@ export class CodexSession implements ProviderSession {
     prompt: string,
     mentions?: ProviderMention[],
     autoFix = false,
+    canSend?: CanSend,
   ): AsyncGenerator<NormalizedEvent, void, undefined> {
     if (this.turn) throw new Error('This Codex session is already running a turn.');
     // Codex runs one turn per thread, and a spoken request is a turn like any
@@ -389,6 +391,7 @@ export class CodexSession implements ProviderSession {
       await this.settingsChanges;
       while (!this.permissions.isApplied) await this.permissions.synchronize();
       if (this.hasClosed) throw new Error('This Codex session is closed.');
+      if (canSend && !canSend()) return;
       // Ask for non-trusted commands even under Full access. Ordinary approvals
       // still use the live autonomy; the next turn sends its own settings.
       this.turnAutonomy = autoFix && this.autonomy !== 'off' ? 'low' : this.autonomy;

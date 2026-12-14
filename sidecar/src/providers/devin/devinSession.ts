@@ -17,6 +17,7 @@ import type {
   ProviderChildSession,
   ProviderOpenInput,
   ProviderResumeInput,
+  CanSend,
   ProviderSession,
   ProviderProcess,
 } from '../session.js';
@@ -246,7 +247,7 @@ export class DevinSession implements ProviderSession {
     prompt: string,
     mentions?: ProviderMention[],
     autoFix = false,
-    canSend?: (signal: AbortSignal) => boolean,
+    canSend?: CanSend,
   ): AsyncGenerator<NormalizedEvent, void, undefined> {
     this.requireOpen();
     if (this.queue) throw new Error('This Devin session is already running a turn.');

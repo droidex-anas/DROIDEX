@@ -26,6 +26,7 @@ import { hotPathMetrics } from '../../telemetry/hotPathMetrics.js';
 import type {
   ProviderModelSettings,
   ProviderProcess,
+  CanSend,
   ProviderSession,
   SteerOutcome,
 } from '../session.js';
@@ -184,12 +185,14 @@ export class DroidProviderSession implements ProviderSession {
     prompt: string,
     _mentions?: ProviderMention[],
     autoFix = false,
+    canSend?: CanSend,
   ): AsyncGenerator<NormalizedEvent, void, undefined> {
     // Full access skips the daemon callback. Clamp the native target, not the chat selection.
     this.autoFix = autoFix;
     try {
       while (!this.permissions.isApplied) await this.permissions.synchronize();
       this.permissions.requireOpen();
+      if (canSend && !canSend()) return;
       // The raw listener hears each notification before the stream yields it, so
       // by the event after a settings echo the notice explaining the switch, if
       // any, has been read. The chat follows the switch from there, or as the

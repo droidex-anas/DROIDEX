@@ -68,7 +68,14 @@ export async function runPrimaryTurn(
   const stoppedBeforeStart = () => liveSession.turn.interrupting;
   let delegatedTurn = liveSession.turn.delegatedTurn;
   const context = turnContext(d, d.contextTarget(liveSession));
-  if (!isCurrent()) return;
+  const decline = (reason: 'failed' | 'stale') => {
+    if (ownership) ownership.refused = true;
+    delivery?.declined(reason);
+  };
+  if (!isCurrent()) {
+    decline('stale');
+    return;
+  }
   // A scheduled delivery that cannot go ahead must leave no trace, and
   // recordPrompt below writes to the durable transcript. So its preflight runs
   // before the turn is opened; an interactive turn keeps its existing order.
@@ -76,19 +83,15 @@ export async function runPrimaryTurn(
     ? await d.applyDesignToolPolicy(liveSession, isDesignPrompt(prompt))
     : undefined;
   if (delivery && (!isCurrent() || !preflight || !delivery.isCurrent())) {
-    delivery.declined(isCurrent() && delivery.isCurrent() ? 'failed' : 'stale');
+    decline(isCurrent() && delivery.isCurrent() ? 'failed' : 'stale');
     return;
   }
   if (delivery && request.refuseTurn()) return;
   // A provider-started turn is running: the delivery goes back to its project
   // and comes again, rather than holding the project's claim while it waits.
-  if (delivery && liveSession.turn.delegatedTurnSettled) {
-    delivery.declined('stale');
-    return;
-  }
   // Checked before the prompt row is written, so a retry never writes it twice.
-  if (delivery && stoppedBeforeStart()) {
-    delivery.declined('stale');
+  if (delivery && (liveSession.turn.delegatedTurnSettled || stoppedBeforeStart())) {
+    decline('stale');
     return;
   }
   d.eventFlow.beginTurn(appSessionId, appSessionId);
@@ -125,7 +128,7 @@ export async function runPrimaryTurn(
     // provider just started may need the project's answer. It comes again
     // instead; its row, written as that turn began, may then show twice.
     if (delivery && liveSession.turn.delegatedTurnSettled) {
-      delivery.declined('stale');
+      decline('stale');
       context.stopPolling();
       return;
     }
