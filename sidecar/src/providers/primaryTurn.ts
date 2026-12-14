@@ -164,6 +164,7 @@ export async function runPrimaryTurn(
           if (!canDispatch(signal)) return false;
           if (!liveSession.turn.delegatedTurnSettled) {
             delegatedTurn = liveSession.turn.delegatedTurn;
+            if (ownership) ownership.autoFix = request.autoFix;
             return true;
           }
           if (delivery) decline('stale');

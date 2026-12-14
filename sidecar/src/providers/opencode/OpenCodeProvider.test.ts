@@ -506,6 +506,7 @@ test('a closed connection preserves a fork seed instead of consuming it', async 
   const client = Reflect.get(session, 'client') as OpenCodeClient;
   await writeFile(join(cwd, 'close-stdout-now'), '');
   await client.connection.closed;
+  assert.equal(session.isClosed, true);
   await assert.rejects(collect(session.stream('First request')));
   assert.equal(await readOpenCodeForkSeed(copy.providerSessionId), 'Earlier conversation');
 });

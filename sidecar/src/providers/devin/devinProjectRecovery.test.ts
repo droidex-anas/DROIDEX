@@ -31,28 +31,40 @@ test('Devin routes delayed titles outside a prompt refused during setup', async 
   );
 });
 
-test('Devin repairs a failed Auto-fix restore before the next ordinary prompt', async (t) => {
-  const h = await fixture(t);
-  const session = await h.create();
-  await session.setAutonomy('high');
-  const configure = session['configure'].bind(session);
-  let allowed = true;
-  session['configure'] = async (id, value) => {
-    if (value === 'bypass') throw new Error('restore failed');
-    await configure(id, value);
-    if (value === 'accept-edits') allowed = false;
-  };
-  assert.deepEqual(await collect(session.stream('unsent', undefined, true, () => allowed)), []);
-  session['configure'] = configure;
-  await collect(session.stream('empty'));
-  const modes = [];
-  let mode;
-  for (const request of await h.requests()) {
-    if (request.method === 'session/set_config_option') mode = request.params?.value;
-    if (request.method === 'session/prompt') modes.push(mode);
-  }
-  assert.deepEqual(modes, ['bypass']);
-});
+for (const revoke of [false, true]) {
+  test(
+    revoke
+      ? 'Devin honors Off selected during Auto-fix repair'
+      : 'Devin repairs a failed Auto-fix restore before the next ordinary prompt',
+    async (t) => {
+      const h = await fixture(t);
+      const session = await h.create();
+      await session.setAutonomy('high');
+      const configure = session['configure'].bind(session);
+      let allowed = true;
+      session['configure'] = async (id, value) => {
+        if (value === 'bypass') throw new Error('restore failed');
+        await configure(id, value);
+        if (value === 'accept-edits') allowed = false;
+      };
+      assert.deepEqual(await collect(session.stream('unsent', undefined, true, () => allowed)), []);
+      let revocation: Promise<void> | undefined;
+      session['configure'] = async (id, value) => {
+        if (revoke && value === 'bypass') revocation = session.setAutonomy('off');
+        await configure(id, value);
+      };
+      await collect(session.stream('empty'));
+      await revocation;
+      const modes = [];
+      let mode;
+      for (const request of await h.requests()) {
+        if (request.method === 'session/set_config_option') mode = request.params?.value;
+        if (request.method === 'session/prompt') modes.push(mode);
+      }
+      assert.deepEqual(modes, [revoke ? 'accept-edits' : 'bypass']);
+    },
+  );
+}
 
 test('archiving during Devin Auto-fix setup cancels a done worker before dispatch', async (t) => {
   const appSessionId = 'finished';

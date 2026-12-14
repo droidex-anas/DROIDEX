@@ -2233,13 +2233,13 @@ export class SessionLifecycle {
       !liveSession.turn.closeMode;
     const closeAfterTurn = async (error: Error | undefined): Promise<void> => {
       const turn = liveSession.turn.turnPromise;
+      const typed = liveSession.turn.typedTurn;
       // The turn owns its diagnostic and transcript settlement. Wait for it
       // without taking over its error handling before releasing the runtime.
       if (turn) await turn.catch(() => undefined);
       if (!isCurrent()) return;
-      // No turn owned this failure, so the chat would otherwise keep no record
-      // of the runtime dying: leave the same row a failed turn leaves.
-      if (error && !turn) {
+      // A turn refused before dispatch never reports the provider failure.
+      if (error && (!turn || typed?.refused)) {
         d.appendError(appSessionId, error.message);
         d.emitError({ appSessionId, message: error.message });
       }

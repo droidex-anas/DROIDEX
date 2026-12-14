@@ -172,7 +172,7 @@ export class DevinSession implements ProviderSession {
     return this.terminals.onProcessRootsChanged(listener);
   }
   get isClosed(): boolean {
-    return this.closing || this.client.isClosed;
+    return this.closing || this.client.isClosed || this.client.connection.signal.aborted;
   }
 
   async open(resumeId?: string, signal?: AbortSignal): Promise<void> {
@@ -263,9 +263,10 @@ export class DevinSession implements ProviderSession {
     const run = async () => {
       try {
         await this.changes;
-        // A revocation Devin has not confirmed must not reach the next prompt.
-        while (!this.permissions.isApplied) await this.permissions.synchronize();
-        if ((autoFix || this.autoFix) && !signal.aborted) {
+        // A revocation can queue while a failed Auto-fix restore is being repaired.
+        for (;;) {
+          while (!this.permissions.isApplied) await this.permissions.synchronize();
+          if (this.autoFix === autoFix || signal.aborted || this.isClosed) break;
           if (canSend && !canSend(signal)) {
             queue.close();
             return;
@@ -475,6 +476,7 @@ export class DevinSession implements ProviderSession {
         if (
           this.sessionId &&
           !this.client.isClosed &&
+          !this.client.connection.signal.aborted &&
           this.capabilities?.sessionCapabilities?.close
         )
           await this.client.connection.agent.request(

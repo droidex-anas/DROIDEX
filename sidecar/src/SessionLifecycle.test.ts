@@ -1929,6 +1929,42 @@ test('an old typed turn cannot close the replacement runtime event source', asyn
   await h.lifecycle.closeAll();
 });
 
+test('Droid reports a crash once when an interactive turn refuses dispatch during setup', async () => {
+  const errors: string[] = [];
+  const setup = turnGate();
+  const entered = turnGate();
+  const h = createHarness([summary('chat', 'chat')], undefined, {
+    appendError: (_id, message) => errors.push(message),
+    runPrimaryTurn: async (live, { prompt }) => {
+      const typed = live.turn.typedTurn;
+      assert.ok(typed);
+      entered.resolve();
+      await setup.promise;
+      for await (const event of live.session.stream(prompt, undefined, false, () => {
+        typed.refused = live.session.isClosed;
+        return !typed.refused;
+      }))
+        assert.fail(JSON.stringify(event));
+    },
+  });
+  const session = queueLoad(h, 'chat');
+  await h.lifecycle.resume('chat');
+  const live = requireLive(h, 'chat');
+  const sending = h.lifecycle.send('chat', 'interactive');
+  await entered.promise;
+  h.runtime.emitProcessExit(session, new Error('Droid crashed'));
+  await live.session.closed;
+  setup.resolve();
+  await Promise.all([sending, live.providerClosePromise]);
+  const message = 'Droid crashed. The chat reopens with your next message.';
+  assert.deepEqual(session.prompts, []);
+  assert.deepEqual(errors, [message]);
+  assert.deepEqual(
+    h.events.filter((e) => e.type === 'error'),
+    [{ type: 'error', appSessionId: 'chat', message }],
+  );
+});
+
 test('a refused typed reservation leaves completion to the delegated reply that flushed first', async () => {
   const ended: unknown[] = [];
   const setup = turnGate();

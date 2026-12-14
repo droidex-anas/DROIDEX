@@ -150,7 +150,7 @@ export class OpenCodeSession implements ProviderSession {
   }
 
   get isClosed(): boolean {
-    return this.closing || this.client.isClosed;
+    return this.closing || this.client.isClosed || this.client.connection.signal.aborted;
   }
 
   async open(resumeId?: string, signal?: AbortSignal): Promise<void> {
@@ -428,6 +428,7 @@ export class OpenCodeSession implements ProviderSession {
         if (
           this.sessionId &&
           !this.client.isClosed &&
+          !this.client.connection.signal.aborted &&
           this.capabilities?.sessionCapabilities?.close
         )
           await this.client.connection.agent.request(
