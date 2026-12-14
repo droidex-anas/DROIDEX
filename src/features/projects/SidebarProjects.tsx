@@ -61,9 +61,8 @@ export function SidebarProjects() {
       Object.values(workerPermissions(state, project)).filter(
         (request) => !gated.has(request.requestId),
       ).length;
-    const ids = projectSessionIds(project);
-    const busy = projectIsBusy(ids, state.sessions);
-    const watching = projectIsWatching(ids, state.prAutoFixWatches);
+    const busy = projectIsBusy(projectSessionIds(project), state.sessions);
+    const watching = projectIsWatching(project, state.prAutoFixWatches);
     const leadId = project.lead.appSessionId;
     const lead = leadId ? state.sessions[leadId] : undefined;
     // The lead posted since the user last looked at it.

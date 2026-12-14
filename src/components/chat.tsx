@@ -1,7 +1,7 @@
 import { lazy, memo, Suspense } from 'react';
 import { hasAppBlock } from './appBlockRuntime';
 import { isAutomationProposalCall } from '../features/automations/toolNames';
-import { ProjectUpdate } from '../features/projects/ProjectUpdate';
+import { ProjectUpdate, ReplyOutputs } from '../features/projects/ProjectUpdate';
 import { isProjectUpdateCall } from '../lib/tools';
 import type { FileChange } from '../lib/diff';
 import type { OpenReviewFileHandler } from '../lib/reviewFocus';
@@ -221,6 +221,7 @@ const AssistantMessage = memo(function AssistantMessage({
   specContent,
   spoken,
   isLatestReply,
+  projectReplyId,
 }: {
   text: string;
   ts: number;
@@ -238,6 +239,8 @@ const AssistantMessage = memo(function AssistantMessage({
   spoken?: boolean;
   /** The chat's latest settled reply: it says what the chat still has going. */
   isLatestReply?: boolean;
+  /** In a Project chat, the event this reply shows on, under which its Library outputs sit. */
+  projectReplyId?: string;
 }) {
   const appOwnsLiveStatus = live && hasAppBlock(text);
   // A live echo of the pinned spec shows no caret of its own: the feed's
@@ -263,6 +266,7 @@ const AssistantMessage = memo(function AssistantMessage({
         </div>
       )}
       <MessageBody text={text} live={textStreaming} />
+      {projectReplyId !== undefined && <ReplyOutputs id={projectReplyId} />}
       {hasActions ? (
         <ResponseActions
           text={copyTextForMessage(text)}
@@ -421,6 +425,7 @@ export const FeedItemView = memo(function FeedItemView({
           {...(forking !== undefined ? { forking } : {})}
           specContent={specContent}
           spoken={item.event.spoken}
+          {...(inProject ? { projectReplyId: item.event.id } : {})}
         />
       );
     }

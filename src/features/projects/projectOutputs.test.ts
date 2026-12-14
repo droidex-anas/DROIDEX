@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { ArtifactRecord, ProjectView, TranscriptEvent } from '@droidex/protocol';
-import { outputsByUpdate } from './projectOutputs';
+import { outputsByReply } from './projectOutputs';
 
 const project: ProjectView = {
   id: 'p',
@@ -116,7 +116,7 @@ test('each output shows once, under the shown update that announces it', () => {
     artifact('too-late', 'w2', 80),
   ];
   for (const live of [true, false]) {
-    const found = outputsByUpdate([chat], project, artifacts, live);
+    const found = outputsByReply([chat], project, artifacts, live);
     const shown = Object.fromEntries(
       [...found].map(([id, list]) => [id, list.map((entry) => entry.title)]),
     );
@@ -126,4 +126,38 @@ test('each output shows once, under the shown update that announces it', () => {
       u6: ['lead-made'],
     });
   }
+});
+
+const prose = (id: string, ts: number, text: string): TranscriptEvent => ({
+  ...lead,
+  id,
+  kind: 'text',
+  text,
+  ts,
+});
+
+test("a lead's prose reply announces outputs as its updates do, but a greeting claims none", () => {
+  const chat = [
+    ask('a', 1),
+    prose('p1', 10, 'Hi! What should we build?'),
+    ask('b', 20),
+    ...update('u1', 30, { kind: 'result', text: 'Starting T1.', task: 'T1' }),
+    // Written after the update, so it is the turn's reply and the update folds.
+    prose('p2', 40, 'T1 is done.'),
+    ask('c', 50),
+    prose('p3', 60, 'The parser report'),
+    { ...lead, id: 'r', kind: 'thinking', text: 'Anything else?', ts: 61 },
+    // The chat joins both fragments into one reply, shown on the last one.
+    prose('p4', 62, 'is ready.'),
+  ];
+  const artifacts = [
+    artifact('t1-log', 'w1', 5),
+    artifact('Parser report', 'w1', 55),
+    artifact('lead-made', 'lead', 5),
+  ];
+  const found = outputsByReply([chat], project, artifacts, false);
+  const shown = Object.fromEntries(
+    [...found].map(([id, list]) => [id, list.map((entry) => entry.title)]),
+  );
+  assert.deepEqual(shown, { p2: ['t1-log'], p4: ['Parser report'] });
 });

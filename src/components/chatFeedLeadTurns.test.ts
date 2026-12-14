@@ -45,12 +45,12 @@ test('a settled lead turn reads as one reply, its last update, with the rest in 
     userMsg('How is it going?'),
     notify('n1', 'Starting T1.'),
     result('n1', 'Posted.'),
+    asst('Checking T1.'),
     grep(),
     notify('n2', 'T1 is done.'),
     result('n2', 'Posted.'),
     notify('n3', 'T1 is done, again.'),
     failure('n3', 'Refused.'),
-    asst('I told the user that T1 is done.'),
   ]);
 
   const settled = groupTurns(turn, false);
@@ -62,9 +62,7 @@ test('a settled lead turn reads as one reply, its last update, with the rest in 
   const folded = workedChildren(settled);
   assert.deepEqual(calls(folded).filter(Boolean), ['n1', 'n3']);
   assert.equal(
-    folded.some(
-      (it) => it.type === 'message' && it.event.text === 'I told the user that T1 is done.',
-    ),
+    folded.some((it) => it.type === 'message' && it.event.text === 'Checking T1.'),
     true,
   );
 
@@ -100,4 +98,28 @@ test('an update that was interrupted or never answered is not the reply, and the
   const fold = (items: FeedItem[]) => items.find((it) => it.type === 'worked')?.key;
   assert.notEqual(fold(live), undefined);
   assert.equal(fold(settled), fold(live));
+});
+
+test("a lead's closing prose after its update is the turn's reply, and the update folds", () => {
+  const turn = buildFeed([
+    userMsg('How is it going?'),
+    call('mcp__droidex-project__notify_user', 'n1', { kind: 'result', text: 'T1 is underway.' }),
+    result('n1', 'Posted.'),
+    grep(),
+    asst('T1 is done: the parser reads every fixture.'),
+  ]);
+  const settled = groupTurns(turn, false);
+  assert.deepEqual(
+    settled.map((it) => it.type),
+    ['message', 'worked', 'message'],
+  );
+  const reply = settled.at(-1);
+  assert.equal(
+    reply?.type === 'message' && reply.event.text,
+    'T1 is done: the parser reads every fixture.',
+  );
+  assert.equal(
+    toolGroups(workedChildren(settled)).some((it) => it.events.some((e) => e.toolUseId === 'n1')),
+    true,
+  );
 });

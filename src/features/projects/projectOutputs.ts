@@ -3,6 +3,7 @@ import type { ArtifactRecord, ProjectView, TranscriptEvent } from '@droidex/prot
 import { bridge } from '../../lib/bridge';
 import { postedProjectUpdates } from '../../lib/tools';
 import { startsTurn } from '../../components/chatFeed';
+import { classifyEvent } from '../../lib/transcript';
 import { searchLibraryArtifacts } from '../library/libraryClient';
 
 const LIBRARY_CHANGE_COALESCE_MS = 180;
@@ -70,13 +71,14 @@ export function outputsByTask(
 }
 
 /**
- * The Library outputs each of the lead's updates announces, by the update's
- * call id. Only updates the chat shows qualify: each settled turn's reply, and
- * every update of the turn still running. An output goes to the first of them
- * posted once it was saved that names it, else that is about its task, else
- * that sums up the Project or points to the Library, so each shows once.
+ * The Library outputs each of the lead's replies announces, by the event the
+ * chat shows the reply on. Only replies the chat shows qualify: each settled
+ * turn's reply, and every update and the latest note of the turn still
+ * running. An output goes to the first of them written once it was saved that
+ * names it, else that is about its task, else that sums up the Project or
+ * points to the Library, so each shows once.
  */
-export function outputsByUpdate(
+export function outputsByReply(
   chats: readonly (readonly TranscriptEvent[] | undefined)[],
   project: ProjectView,
   artifacts: readonly ArtifactRecord[],
@@ -86,7 +88,7 @@ export function outputsByUpdate(
   if (artifacts.length === 0) return found;
   // Only the newest lead chat can still be taking a turn.
   const shown = chats.flatMap((chat, index) =>
-    shownUpdates(chat ?? [], live && index === chats.length - 1),
+    shownReplies(chat ?? [], live && index === chats.length - 1),
   );
   const taskOf = tasksBySession(project);
   for (const artifact of artifacts) {
@@ -94,47 +96,107 @@ export function outputsByUpdate(
     const names = [artifact.title, artifact.sourcePath?.split('/').at(-1)].flatMap((name) =>
       name ? [name.toLowerCase()] : [],
     );
-    const after = shown
-      .filter((update) => update.call.ts >= artifact.createdAt)
-      .map(({ call, args }) => ({ call, args, text: args.text.toLowerCase() }));
-    const update =
-      after.find(({ text }) => names.some((name) => text.includes(name))) ??
-      after.find(({ args }) => taskId !== undefined && args.task === taskId) ??
-      after.find(
-        ({ args, text }) => !args.task && (args.kind === 'summary' || text.includes('library')),
-      );
-    if (update) found.set(update.call.id, [...(found.get(update.call.id) ?? []), artifact]);
+    const after = shown.filter((reply) => reply.ts >= artifact.createdAt);
+    const reply =
+      after.find(({ text }) => names.some((name) => text.toLowerCase().includes(name))) ??
+      after.find((entry) => taskId !== undefined && entry.about(taskId)) ??
+      after.find((entry) => entry.sumsUp);
+    if (reply) found.set(reply.id, [...(found.get(reply.id) ?? []), artifact]);
   }
   return found;
 }
 
-interface ShownUpdate {
-  call: TranscriptEvent;
-  args: { kind?: string; text: string; task?: string };
+interface ShownReply {
+  /** The event the chat shows the reply on. */
+  id: string;
+  ts: number;
+  text: string;
+  about: (task: string) => boolean;
+  /** It sums up the Project or points to the Library. */
+  sumsUp: boolean;
 }
 
-// The updates a chat shows once its turns fold: each settled turn's reply,
-// and all of the running turn's.
-function shownUpdates(events: readonly TranscriptEvent[], live: boolean): ShownUpdate[] {
+// The replies a chat shows once its turns fold, as chatFeedTurns folds them: a
+// settled turn's last update, unless the lead wrote on after it; all of the
+// running turn's updates and its latest note.
+function shownReplies(events: readonly TranscriptEvent[], live: boolean): ShownReply[] {
   const turns: TranscriptEvent[][] = [[]];
   for (const event of events) {
     if (startsTurn(event)) turns.push([]);
     turns[turns.length - 1].push(event);
   }
-  return turns
-    .flatMap((turn, index) => {
-      const posted = postedProjectUpdates(turn);
-      return live && index === turns.length - 1 ? posted : posted.slice(-1);
-    })
-    .map((call) => ({ call, args: updateArgs(call) }));
+  return turns.flatMap((turn, index) => {
+    const running = live && index === turns.length - 1;
+    const updates = postedProjectUpdates(turn);
+    const prose = closingProse(turn, running);
+    if (running)
+      return turn.flatMap((event) => {
+        if (updates.includes(event)) return [updateReply(event)];
+        return event === prose?.event ? [proseReply(prose)] : [];
+      });
+    const update = updates.at(-1);
+    if (prose && (!update || turn.indexOf(prose.event) > turn.indexOf(update)))
+      return [proseReply(prose)];
+    return update ? [updateReply(update)] : [];
+  });
 }
 
-function updateArgs(call: TranscriptEvent): ShownUpdate['args'] {
+function updateReply(call: TranscriptEvent): ShownReply {
   const args: Record<string, unknown> =
     call.toolArgs && typeof call.toolArgs === 'object' ? { ...call.toolArgs } : {};
+  const text = typeof args.text === 'string' ? args.text : '';
+  const task = typeof args.task === 'string' ? args.task : undefined;
   return {
-    kind: typeof args.kind === 'string' ? args.kind : undefined,
-    text: typeof args.text === 'string' ? args.text : '',
-    task: typeof args.task === 'string' ? args.task : undefined,
+    id: call.id,
+    ts: call.ts,
+    text,
+    about: (taskId) => task === taskId,
+    sumsUp: !task && (args.kind === 'summary' || text.toLowerCase().includes('library')),
   };
+}
+
+function proseReply({ event, text }: { event: TranscriptEvent; text: string }): ShownReply {
+  const words = text.split(/[^\w-]+/);
+  return {
+    id: event.id,
+    ts: event.ts,
+    text,
+    about: (taskId) => words.includes(taskId),
+    sumsUp: text.toLowerCase().includes('library'),
+  };
+}
+
+function isProse(event: TranscriptEvent): boolean {
+  return (
+    event.kind === 'text' &&
+    event.author !== 'user' &&
+    event.spoken !== true &&
+    (event.text ?? '').trim() !== ''
+  );
+}
+
+// The lead's last written words in the turn. Once the turn settles, the chat
+// joins fragments split only by reasoning, blank replies or plan bookkeeping
+// into one message, shown on its last fragment's event.
+function closingProse(
+  turn: readonly TranscriptEvent[],
+  running: boolean,
+): { event: TranscriptEvent; text: string } | undefined {
+  const last = turn.findLastIndex(isProse);
+  if (last < 0) return undefined;
+  const fragments = [turn[last].text ?? ''];
+  for (let index = last - 1; !running && index >= 0; index--) {
+    const event = turn[index];
+    if (isProse(event)) fragments.unshift(event.text ?? '');
+    else if (!(event.kind === 'thinking' || isBlankReply(event) || isPlanBookkeeping(event))) break;
+  }
+  return { event: turn[last], text: fragments.join('\n\n') };
+}
+
+function isBlankReply(event: TranscriptEvent): boolean {
+  return event.kind === 'text' && event.author !== 'user' && (event.text ?? '').trim() === '';
+}
+
+function isPlanBookkeeping(event: TranscriptEvent): boolean {
+  return classifyEvent(event) === 'plan_update' || (event.kind === 'tool_result' && !event.isError);
 }

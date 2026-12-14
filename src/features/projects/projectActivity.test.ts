@@ -71,13 +71,19 @@ test("a paused worker's chat still counts: it can take a turn or be watched", ()
   const ids = projectSessionIds(paused);
   assert.deepEqual(ids, ['lead', 'w3']);
   assert.equal(projectIsBusy(ids, { w3: running('w3') }), true);
-  assert.equal(projectIsWatching(ids, { w3: watch('w3', 'watching') }), true);
+  assert.equal(projectIsWatching(paused, { w3: watch('w3', 'watching') }), true);
 });
 
-test('a Project is watching while Auto-fix PR watches its lead or a worker at work', () => {
-  const ids = projectSessionIds(project);
-  assert.equal(projectIsWatching(ids, { w2: watch('w2', 'fixing') }), true);
-  assert.equal(projectIsWatching(ids, { lead: watch('lead', 'watching') }), true);
-  assert.equal(projectIsWatching(ids, { w1: watch('w1', 'watching') }), false);
-  assert.equal(projectIsWatching(ids, { lead: watch('lead', 'paused') }), false);
+test('a Project is watching while Auto-fix PR watches its lead or a worker not stopped', () => {
+  assert.equal(projectIsWatching(project, { w2: watch('w2', 'fixing') }), true);
+  assert.equal(projectIsWatching(project, { lead: watch('lead', 'watching') }), true);
+  assert.equal(projectIsWatching(project, { lead: watch('lead', 'paused') }), false);
+  // A done worker's open PR keeps its watch; a stopped worker's does not count.
+  assert.equal(projectIsWatching(project, { w1: watch('w1', 'watching') }), true);
+  const [done] = project.tasks;
+  const stopped: ProjectView = {
+    ...project,
+    tasks: [{ ...done, workers: done.workers.map((worker) => ({ ...worker, state: 'stopped' })) }],
+  };
+  assert.equal(projectIsWatching(stopped, { w1: watch('w1', 'fixing') }), false);
 });

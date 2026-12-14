@@ -15,10 +15,13 @@ import { workerPullRequest } from './workerPullRequest';
 export function WorkerDetail({
   task,
   worker,
+  archived,
   onOpenHandoff,
 }: {
   task: ProjectTaskView;
   worker: ProjectWorkerView;
+  /** The Project is archived, which drops its Auto-fix PR watches. */
+  archived: boolean;
   onOpenHandoff: () => void;
 }) {
   const { appSessionId } = worker;
@@ -27,6 +30,8 @@ export function WorkerDetail({
     return appSessionId ? sessions[appSessionId] : undefined;
   });
   const finished = worker.state === 'done' || worker.state === 'stopped';
+  // A done worker's open PR can still take Auto-fix PR; a stopped one's only links out.
+  const watchable = !archived && worker.state !== 'stopped';
   const parts = useMemo(() => (appSessionId ? [{ appSessionId }] : []), [appSessionId]);
 
   return (
@@ -47,8 +52,7 @@ export function WorkerDetail({
             Handoff
           </Button>
         )}
-        {/* A working worker's open PR takes Auto-fix PR, as any chat's does; a finished one's only links out. */}
-        {session && !finished ? (
+        {session && watchable ? (
           <WorkerPullRequest appSessionId={session.appSessionId} url={worker.pullRequestUrl} />
         ) : (
           worker.pullRequestUrl && <PullRequestChip url={worker.pullRequestUrl} />

@@ -10,6 +10,7 @@ import { fetchSizeBadge, WebFetchCard } from './transcript/webCards';
 import { WebFetchBody } from './transcript/webCardBodies';
 import { UserBubble } from './transcript/UserBubble';
 import { MessageFeed } from './MessageFeed';
+import { ProjectUpdateOutputs } from '../features/projects/projectUpdateOutputs';
 import { DiffCard } from './DiffView';
 import { buildFeed, sameFeedEvents, type FeedItem } from './chatFeed';
 import { liveStep } from './chatFeedLiveStep';
@@ -24,7 +25,7 @@ import {
   revealNextDiffCards,
 } from '../lib/diff';
 import { parseTruncatedTail } from '../lib/tools';
-import type { TranscriptEvent } from '@droidex/protocol';
+import type { ArtifactRecord, TranscriptEvent } from '@droidex/protocol';
 
 let seq = 0;
 function ev(extra: Partial<TranscriptEvent>): TranscriptEvent {
@@ -650,4 +651,39 @@ test('Droid GenerateImage stays top-level outside Worked and renders its generat
   );
   assert.match(renderedHtml, /<img /);
   assert.ok(renderedHtml.includes(encodeURIComponent(saved)));
+});
+
+test("a Project lead's prose reply shows the Library outputs it announces", () => {
+  const event = asst('The parser report is ready.');
+  const artifact: ArtifactRecord = {
+    id: 'a1',
+    kind: 'doc',
+    title: 'Parser report',
+    mimeType: 'text/markdown',
+    ext: 'md',
+    sizeBytes: 1,
+    authorKind: 'agent',
+    tags: [],
+    previewText: '',
+    versionCount: 1,
+    currentVersion: 1,
+    pinned: false,
+    archived: false,
+    createdAt: 1,
+    updatedAt: 1,
+  };
+  const render = (inProject: boolean) =>
+    renderToStaticMarkup(
+      createElement(
+        ProjectUpdateOutputs.Provider,
+        { value: { byReply: new Map([[event.id, [artifact]]]), open: () => {} } },
+        createElement(FeedItemView, {
+          item: { type: 'message', key: event.id, event },
+          live: false,
+          inProject,
+        }),
+      ),
+    );
+  assert.match(render(true), /Open Parser report/);
+  assert.doesNotMatch(render(false), /Parser report/);
 });
