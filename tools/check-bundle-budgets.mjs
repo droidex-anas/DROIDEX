@@ -257,9 +257,14 @@ import { join } from 'node:path';
 // changes row and link preview card (~2.2KB over main's 117_117). The GitHub
 // mark reuses its favicon as a mask instead of an inlined SVG. The build
 // measures 119_279 bytes, leaving ~0.7KB of headroom.
+//
+// Raised to 1_536_000 and 122_000 for the icon refresh (#855) landing with the
+// dense Library, PR link cards and plan card: the redrawn icons and the
+// spinner's highlight paint at first frame. The build measures 1_531_708 and
+// 121_044 bytes, leaving ~4KB and ~1KB of headroom.
 const BUDGETS = {
-  initialRendererJsBytes: 1_528_000,
-  initialCssBytes: 120_000,
+  initialRendererJsBytes: 1_536_000,
+  initialCssBytes: 122_000,
   largestLazyChunkBytes: 700_000,
   duplicatePackageMaxBytes: 120_000,
 };

@@ -17,17 +17,17 @@ and `sketch.svg` with `design-canvas.svg`. Use `DesignCanvasFilled` for selectio
 The gallery opens on 14px outlines. Try 13px for compact rows and search by
 meaning, including “API key” and “pairing code”.
 
-| Surface | Glyphs |
-| --- | --- |
-| Task and plan | `Task`, `ListTodo`, `Plan`, `Specification` |
-| Progress | `Queued`, `CircleDashed`, `Spinner`, `CircleCheckFilled`, `CircleAlertFilled` |
-| Repository | `Worktree`, `GitBranch`, `GitCommit`, `GitPullRequestCreate`, `Laptop`, `Environment` |
-| Add workspace | `FolderPlus` |
-| Activity and scheduling | `Activity`, `Background`, `History`, `Automation` |
-| Images | `Picture`, `Pictures`, `ImageDown`, `ImageOff` |
-| Notes and files without thumbnails | `StickyNote` |
-| Links and clipboard | `Link`, `ExternalLink`, `Copy`, `Check` |
-| Canvas | `Layers`, `Frame`, `Container`, `FormControl`, `Condition`, `LineBreak` |
+| Surface                            | Glyphs                                                                                |
+| ---------------------------------- | ------------------------------------------------------------------------------------- |
+| Task and plan                      | `Task`, `ListTodo`, `Plan`, `Specification`                                           |
+| Progress                           | `Queued`, `CircleDashed`, `Spinner`, `CircleCheckFilled`, `CircleAlertFilled`         |
+| Repository                         | `Worktree`, `GitBranch`, `GitCommit`, `GitPullRequestCreate`, `Laptop`, `Environment` |
+| Add workspace                      | `FolderPlus`                                                                          |
+| Activity and scheduling            | `Activity`, `Background`, `History`, `Automation`                                     |
+| Images                             | `Picture`, `Pictures`, `ImageDown`, `ImageOff`                                        |
+| Notes and files without thumbnails | `StickyNote`                                                                          |
+| Links and clipboard                | `Link`, `ExternalLink`, `Copy`, `Check`                                               |
+| Canvas                             | `Layers`, `Frame`, `Container`, `FormControl`, `Condition`, `LineBreak`               |
 
 ## Preview and build
 
