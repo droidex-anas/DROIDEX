@@ -288,14 +288,16 @@ manager = new SessionManager(
       });
     },
     projectTools: {
-      // Projects that cannot open have no members, so every chat opens as an ordinary one.
       serve: async (session) =>
         (await loadProjectRuntime().catch(() => undefined))?.runtime.serve(session),
       // A Project chat waits when Projects cannot open to say whether it may run.
-      mayContinue: async (appSessionId) =>
-        (await loadProjectRuntime().catch(() => undefined))?.runtime.mayContinue(appSessionId) ??
-        false,
-      refusedTurn: (appSessionId) => openProjectRuntime?.refusedTurn(appSessionId),
+      mayContinue: async (appSessionId, projectTools) =>
+        (await loadProjectRuntime().catch(() => undefined))?.runtime.mayContinue(
+          appSessionId,
+          projectTools,
+        ) ?? false,
+      refusedTurn: (appSessionId, projectTools) =>
+        openProjectRuntime?.refusedTurn(appSessionId, projectTools),
       heardUser: (appSessionId, text, kind) => {
         whenProjectsOpen((runtime) => {
           runtime.heardUser(appSessionId, text, kind);

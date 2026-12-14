@@ -5,6 +5,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import type {
   DroidProfile,
   ProjectLead,
+  ProjectToolSet,
   ProviderKind,
   ProviderStatus,
   ServerEvent,
@@ -44,6 +45,7 @@ import { parsePortRange, portRangeEnv, PortRanges, type PortRange } from './port
 import type { ProjectRole } from './projectMcpPolicy.js';
 import { createProjectMcpServer } from './projectMcpServer.js';
 import {
+  projectToolRole,
   projectToolSet,
   roleByMembership,
   type ProjectSessionRef,
@@ -1076,27 +1078,27 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
   }
 
   /** A worker whose start was never settled, or whose run ended, waits for the user, not for its turn to resume. */
-  mayContinue(appSessionId: string): Promise<boolean> {
-    const blocked = this.projects
-      .list()
-      .flatMap(({ id }) => this.projects.find(id)?.tasks ?? [])
-      .flatMap((t) => t.workers)
-      .some(
-        (worker) =>
-          worker.appSessionId === appSessionId &&
-          (worker.pendingStart !== undefined || worker.state !== 'working'),
-      );
-    return Promise.resolve(!blocked);
+  mayContinue(appSessionId: string, projectTools?: ProjectToolSet): Promise<boolean> {
+    const worker = this.findWorker(appSessionId)?.worker;
+    return Promise.resolve(
+      worker
+        ? worker.state === 'working' && worker.pendingStart === undefined
+        : projectToolRole({ projectTools }) !== 'worker',
+    );
   }
 
-  refusedTurn(appSessionId: string): string | undefined {
+  refusedTurn(appSessionId: string, projectTools: ProjectToolSet): string | undefined {
     const worker = this.findWorker(appSessionId)?.worker;
-    if (!worker || worker.state === 'working') return undefined;
+    if (!worker)
+      return projectToolRole({ projectTools }) === 'worker'
+        ? 'This Project worker is no longer active.'
+        : undefined;
+    if (worker.pendingStart !== undefined)
+      return `${worker.id} is still starting. Wait for its start check to settle.`;
+    if ((worker.resumeState ?? worker.state) === 'working') return undefined;
     if (worker.state === 'paused')
       return `${worker.id} is paused. Use the failure card to resume or move it, or ask the lead to restart it.`;
     if (worker.state === 'queued') return `${worker.id} is queued for a worker slot.`;
-    if (worker.state === 'waiting on you')
-      return `${worker.id} is waiting on you. Answer its request first.`;
     return `${worker.id} has finished. Ask the lead to start a new worker.`;
   }
 
@@ -1594,7 +1596,14 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
       landed = this.manager.answerQuestion(
         appSessionId,
         requestId,
-        asked.map(({ index, question }, i) => ({ index, question, answer: replies[i] ?? '' })),
+        replies.map((reply, i) => {
+          const { index, question, options } = asked[i];
+          return {
+            index,
+            question,
+            answer: options.length || asked.length === 1 ? reply : reply.trim(),
+          };
+        }),
       );
       this.questions.get(appSessionId)?.delete(requestId);
     }

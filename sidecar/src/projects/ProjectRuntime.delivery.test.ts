@@ -155,6 +155,76 @@ test('done Auto-fix and start_agent share three slots and release ports to the q
   assert.equal(resumed.prompts.length, 1);
 });
 
+test('a worker finishing during manual resume cannot take the turn even with retained ports', async (t) => {
+  const { h, worker, projects, id, appSessionId } = await runningWorker(t);
+  writeProviderConversation(h.home, worker.sessionId, 'Ship it');
+  await h.manager.retireSession(appSessionId);
+  const resumed = new FakeFactorySession(worker.sessionId, {}, h.calls);
+  h.runtime.loadQueue.set(worker.sessionId, [resumed]);
+  const loading = h.runtime.deferNextLoad();
+  const send = h.handle({ type: 'session.send', appSessionId, text: 'Too late' });
+  await h.runtime.waitForLoad(worker.sessionId);
+  try {
+    assert.ok(h.runtime.loadCalls.at(-1)?.handlers.extraEnv?.DROIDEX_PORT_RANGE);
+    await projects.releaseWorker(id, 'W1', 'done');
+  } finally {
+    loading.resolve();
+  }
+  await send;
+  assert.deepEqual(resumed.prompts, []);
+  assert.match(errorEvents(h.events).at(-1)?.message ?? '', /W1 has finished/);
+});
+
+test('a worker finishing during context relaunch cannot receive waiting sends without ports', async (t) => {
+  const { h, worker, projects, id, appSessionId } = await runningWorker(t);
+  writeProviderConversation(h.home, worker.sessionId, 'Ship it');
+  const live = h.manager['registry'].getLive(appSessionId);
+  assert.ok(live);
+  live.restartBeforeNextTurn = true;
+  const resumed = new FakeFactorySession(worker.sessionId, {}, h.calls);
+  h.runtime.loadQueue.set(worker.sessionId, [resumed]);
+  const closing = worker.deferNextClose();
+  const send = h.handle({ type: 'session.send', appSessionId, text: 'Too late' });
+  await closing.entered;
+  try {
+    await h.handle({ type: 'session.send', appSessionId, text: 'Also too late' });
+    await projects.releaseWorker(id, 'W1', 'done');
+  } finally {
+    closing.resolve();
+  }
+  await send;
+  assert.equal(h.runtime.loadCalls.at(-1)?.handlers.extraEnv?.DROIDEX_PORT_RANGE, undefined);
+  assert.deepEqual(resumed.prompts, []);
+  assert.match(errorEvents(h.events).at(-1)?.message ?? '', /W1 has finished/);
+});
+
+test('a replacement worker leaves the old chat readable but unable to reopen', async (t) => {
+  const { h, runtime, worker, call, record, appSessionId, flush } = await runningWorker(t);
+  await call('interrupt_agent', end);
+  writeProviderConversation(h.home, worker.sessionId, 'Ship it');
+  const old = new FakeFactorySession(worker.sessionId, {}, h.calls);
+  h.runtime.loadQueue.set(worker.sessionId, [old]);
+  const replacement = new FakeFactorySession('replacement', {}, h.calls);
+  h.runtime.createQueue.push(replacement);
+  await call('start_agent', { ...start, worker: 'W1' });
+  await replacement.waitForPrompts(1);
+  await h.waitForIdle();
+  assert.equal(record().tasks[0].workers[0].appSessionId, replacement.sessionId);
+  const summary = h.manager.sessionSummary(appSessionId);
+  assert.equal(summary?.projectTools, 'worker-5');
+  await h.handle({ type: 'session.send', appSessionId, text: 'Run again' });
+  assert.deepEqual(old.prompts, []);
+  assert.match(errorEvents(h.events).at(-1)?.message ?? '', /Project worker is no longer active/);
+  assert.equal(await runtime.mayContinue(appSessionId, summary.projectTools), false);
+  await h.handle({ type: 'session.resume', appSessionId });
+  assert.equal(h.manager.isSessionLive(appSessionId), false);
+  await h.handle({ type: 'session.loadHistory', appSessionId });
+  assert.ok(h.events.some((e) => e.type === 'session.history' && e.appSessionId === appSessionId));
+  assert.equal(h.runtime.loadCalls.length, 0);
+  assert.equal(replacement.prompts.length, 1);
+  await flush();
+});
+
 test('paused and queued workers cannot bypass three occupied slots with a manual turn', async (t) => {
   const { h, runtime, call, projects, id, appSessionId } = await runningWorker(t);
   await call('interrupt_agent', end);

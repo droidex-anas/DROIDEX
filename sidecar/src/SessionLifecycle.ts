@@ -957,6 +957,8 @@ export class SessionLifecycle {
             ? "This Codex thread holds Project tools its Project no longer gives it, so it can't be resumed."
             : "This chat's Codex thread has no Project tools, so it can't be resumed as a Project chat.",
         );
+      if (historical && projectToolRole(historical) === 'worker' && !projectTools)
+        throw new Error('This Project worker is no longer active.');
       const runtimeCwd = await sessionRuntimeCwd(historical?.cwd ?? '');
       const appDesignSystem = historical?.cwd
         ? await readDesignSystemManifest(historical.cwd)
@@ -2257,24 +2259,43 @@ export class SessionLifecycle {
     if (target) void this.dependencies.context.refresh(target);
   }
 
-  async prepareTurn(appSessionId: string): Promise<LiveSession | undefined> {
-    const refusal = this.dependencies.refusedTurn?.(appSessionId);
-    if (refusal) {
-      this.dependencies.emitError({ appSessionId, message: refusal });
-      return undefined;
+  private refuseTurn(
+    appSessionId: string,
+    live?: LiveSession,
+    delivery?: ScheduledTurnDelivery,
+  ): boolean {
+    const d = this.dependencies;
+    const unleased = live && projectToolRole(live.summary) === 'worker' && !live.releaseWorkerPorts;
+    if (delivery) {
+      if (unleased) delivery.declined('stale');
+      return !!unleased;
     }
+    const message =
+      d.refusedTurn?.(appSessionId) ??
+      (unleased ? 'This worker has no reserved port range.' : undefined);
+    if (!message) return false;
+    if (live?.turn.pendingSends.length) {
+      live.turn.clearPending();
+      this.updateQueuedSends(live);
+    }
+    d.emitError({ appSessionId, message });
+    return true;
+  }
+
+  async prepareTurn(appSessionId: string): Promise<LiveSession | undefined> {
+    if (this.refuseTurn(appSessionId)) return undefined;
     let liveSession = this.dependencies.registry.getLive(appSessionId);
     // A send that lands while the runtime is being released must wait for that
     // close and reopen, not vanish. Retirement makes this window reachable.
     const closing = this.waitForPendingClose(appSessionId);
     if (closing) {
       await closing;
-      if (this.dependencies.isShutdownStarted()) return undefined;
+      if (this.dependencies.isShutdownStarted() || this.refuseTurn(appSessionId)) return undefined;
       liveSession = this.dependencies.registry.getLive(appSessionId);
     }
     if (!liveSession) {
       const resumed = await this.resume(appSessionId);
-      if (!resumed) return undefined;
+      if (!resumed || this.refuseTurn(appSessionId)) return undefined;
       liveSession = this.dependencies.registry.getLive(appSessionId);
     }
     if (liveSession?.turn.closeMode) return undefined;
@@ -2285,7 +2306,8 @@ export class SessionLifecycle {
     }
     const admission = liveSession.createAdmission;
     if (admission && (!(await admission.ready) || !admission.isCurrent())) return undefined;
-    if (liveSession.turn.streaming && liveSession.summary.provider === 'claude') return liveSession;
+    if (liveSession.turn.streaming && liveSession.summary.provider === 'claude')
+      return this.refuseTurn(appSessionId, liveSession) ? undefined : liveSession;
     const provider = liveSession.session;
     const settingsApplied = await this.dependencies.applyPendingSessionSettings(
       liveSession.summary.appSessionId,
@@ -2295,7 +2317,8 @@ export class SessionLifecycle {
       this.dependencies.registry.getLive(appSessionId) === liveSession &&
       liveSession.session === provider &&
       !provider.isClosed &&
-      !this.dependencies.isShutdownStarted()
+      !this.dependencies.isShutdownStarted() &&
+      !this.refuseTurn(appSessionId, liveSession)
       ? liveSession
       : undefined;
   }
@@ -2427,12 +2450,7 @@ export class SessionLifecycle {
         await this.sendPrompt(appSessionId, prompt);
       return;
     }
-    if (projectToolRole(liveSession.summary) === 'worker' && !liveSession.releaseWorkerPorts) {
-      delivery?.declined('stale');
-      if (!delivery)
-        d.emitError({ appSessionId, message: 'This worker has no reserved port range.' });
-      return;
-    }
+    if (this.refuseTurn(appSessionId, liveSession, delivery)) return;
     publishFirstTurn?.();
     if (publishFirstTurn && (liveSession.turn.streaming || liveSession.restartBeforeNextTurn))
       return;
@@ -2574,11 +2592,7 @@ export class SessionLifecycle {
       if (!stopped && !liveSession.turn.pendingSends.length) d.onTurnEnded?.(liveSession, turn);
     } else {
       // A prompt queued just before a worker finished must not run in the checkout it handed off.
-      const refusal = liveSession.turn.pendingSends.length && d.refusedTurn?.(stableAppSessionId);
-      if (refusal) {
-        liveSession.turn.clearPending();
-        d.emitError({ appSessionId: stableAppSessionId, message: refusal });
-      }
+      if (liveSession.turn.pendingSends.length) this.refuseTurn(stableAppSessionId, liveSession);
       const next = liveSession.turn.takeNext();
       this.publishTurnSettled(liveSession);
       if (next !== undefined) void this.driveInBackground(stableAppSessionId, next);
@@ -2684,7 +2698,7 @@ export class SessionLifecycle {
     }
     // A prompt its sender withdrew while the chat restarted is not sent.
     const wanted = waiting.filter((queued) => !isWithdrawn(queued));
-    if (wanted.length === 0) return;
+    if (wanted.length === 0 || this.refuseTurn(appSessionId, liveSession)) return;
     for (const queued of wanted) {
       queued.onUserAdmission?.(appSessionId);
       delete queued.onUserAdmission;
