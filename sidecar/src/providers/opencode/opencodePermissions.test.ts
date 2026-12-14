@@ -66,8 +66,43 @@ test('OpenCode cancellation dismisses just its form and invalid renderer answers
   assert.equal(h.interactions.hasPending('chat'), false);
 });
 
+test('OpenCode rejects renderer text outside string bounds', async () => {
+  const h = createInteractionsHarness();
+  h.addLiveSession('chat');
+  for (const custom of ['x', 'long', 'red']) {
+    const pending = openCodeElicitation(
+      {
+        mode: 'form',
+        sessionId: 'chat',
+        message: 'Color',
+        requestedSchema: {
+          type: 'object',
+          properties: {
+            color: { type: 'string', minLength: 3, maxLength: 3 },
+          },
+          required: ['color'],
+        },
+      },
+      h.interactions.interactionsFor({ id: 'chat' }),
+    );
+    const event = h.emitted.at(-1);
+    assert.ok(event?.type === 'question.requested');
+    await h.interactions.handle({
+      type: 'question.respond',
+      appSessionId: 'chat',
+      requestId: event.question.requestId,
+      cancelled: false,
+      answers: [{ index: 0, question: 'color', selected: [], custom }],
+    });
+    assert.deepEqual(
+      await pending,
+      custom === 'red' ? { action: 'accept', content: { color: 'red' } } : { action: 'cancel' },
+    );
+  }
+});
+
 test('v2 choices keep their full question and only send the selected or custom field', async () => {
-  for (const custom of [undefined, 'green']) {
+  for (const custom of [undefined, 'green', 'x']) {
     const result = await openCodeElicitation(
       {
         mode: 'form',
@@ -82,7 +117,7 @@ test('v2 choices keep their full question and only send the selected or custom f
               description: 'Which color should we use?',
               enum: ['red', 'blue'],
             },
-            color_custom: { type: 'string' },
+            color_custom: { type: 'string', minLength: 3, maxLength: 5 },
             count: { type: 'integer' },
           },
           required: ['color'],
@@ -94,6 +129,8 @@ test('v2 choices keep their full question and only send the selected or custom f
           assert.equal(questions[0].question, 'Which color should we use?');
           assert.match(questions[0].header ?? '', /Color/);
           validate?.(1, '');
+          assert.throws(() => validate?.(0, 'x'), /Invalid answer/);
+          validate?.(0, 'green');
           return {
             cancelled: false,
             answers: [
@@ -109,10 +146,15 @@ test('v2 choices keep their full question and only send the selected or custom f
         },
       }),
     );
-    assert.deepEqual(result, {
-      action: 'accept',
-      content: custom ? { color_custom: custom } : { color: 'red' },
-    });
+    assert.deepEqual(
+      result,
+      custom === 'x'
+        ? { action: 'cancel' }
+        : {
+            action: 'accept',
+            content: custom ? { color_custom: custom } : { color: 'red' },
+          },
+    );
   }
 });
 

@@ -596,7 +596,9 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
 
   private wakeForWorkerPrompt(appSessionId: string, requestId: string, text: string): void {
     const worker = this.findWorker(appSessionId);
-    if (!worker || (worker.worker.resumeState ?? worker.worker.state) !== 'working') return;
+    if (!worker) return;
+    const state = worker.worker.resumeState ?? worker.worker.state;
+    if (state !== 'working' && state !== 'done') return;
     const { projectId, taskId } = worker;
     void this.projects
       .notifyWorkerPrompt(projectId, taskId, appSessionId, {

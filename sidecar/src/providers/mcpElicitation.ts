@@ -5,6 +5,13 @@ import type { ProviderInteractions } from './interactions.js';
 type Field = Record<string, unknown>;
 type Content = Record<string, string | number | boolean | string[]>;
 
+function validLength(schema: Field | undefined, value: string) {
+  return (
+    (typeof schema?.minLength !== 'number' || value.length >= schema.minLength) &&
+    (typeof schema?.maxLength !== 'number' || value.length <= schema.maxLength)
+  );
+}
+
 export async function mcpElicitation(
   params: unknown,
   interactions: ProviderInteractions,
@@ -26,7 +33,11 @@ export async function mcpElicitation(
     const result = await confirmElicitation(request.message, interactions, signal);
     return result.action === 'accept' ? { action: 'accept', content: {} } : result;
   }
-  const fields: { key: string; schema: Field; customKey?: string }[] = [];
+  interface FormField {
+    key: string;
+    schema: Field;
+  }
+  const fields: (FormField & { customField?: FormField })[] = [];
   const questions: SessionQuestion['questions'] = [];
   for (let i = 0; i < entries.length; i++) {
     const [key, value] = entries[i];
@@ -35,7 +46,7 @@ export async function mcpElicitation(
     const options = schemaOptions(schema);
     const next = entries.at(i + 1);
     const companion = objectValue(next?.[1]);
-    let customKey: string | undefined;
+    let customField: FormField | undefined;
     if (
       options.length &&
       next?.[0] === `${key}_custom` &&
@@ -43,10 +54,10 @@ export async function mcpElicitation(
       companion?.type === 'string' &&
       !schemaOptions(companion).length
     ) {
-      customKey = next[0];
+      customField = { key: next[0], schema: companion };
       i++;
     }
-    fields.push({ key, schema, customKey });
+    fields.push({ key, schema, customField });
     const title = typeof schema.title === 'string' ? schema.title : '';
     const question = (typeof schema.description === 'string' && schema.description) || title || key;
     const header = [...new Set([request.message, title])]
@@ -61,11 +72,14 @@ export async function mcpElicitation(
       options,
     });
   }
+  function isChoice(index: number, value: string) {
+    return questions[index].options.some(({ label }) => label === value);
+  }
   function validAnswer(index: number, value: string) {
     const { schema } = fields[index];
     const { options } = questions[index];
     if (!value.trim()) return false;
-    if (options.length && !options.some(({ label }) => label === value)) return false;
+    if (options.length && !isChoice(index, value)) return false;
     if (schema.type === 'boolean') return value === 'true' || value === 'false';
     if (schema.type === 'number' || schema.type === 'integer') {
       const number = Number(value);
@@ -76,15 +90,20 @@ export async function mcpElicitation(
         (typeof schema.maximum !== 'number' || number <= schema.maximum)
       );
     }
-    return schema.type === 'string' || schema.type === 'array';
+    if (schema.type === 'array') return validLength(objectValue(schema.items), value);
+    return schema.type === 'string' && validLength(schema, value);
   }
   const result = await interactions.requestQuestion(
     questions,
     (index, answer) => {
       const { question, options } = questions[index];
       if (!required.has(fields[index].key) && !answer.trim()) return;
-      if (fields[index].customKey && answer.trim()) return;
-      if (!validAnswer(index, answer)) {
+      const { customField } = fields[index];
+      const valid =
+        customField && !isChoice(index, answer)
+          ? answer.trim().length > 0 && validLength(customField.schema, answer)
+          : validAnswer(index, answer);
+      if (!valid) {
         const expected = options.length
           ? options.map(({ label }) => label).join(', ')
           : String(fields[index].schema.type);
@@ -100,19 +119,26 @@ export async function mcpElicitation(
     const field = fields.at(index);
     if (!field || index < 0 || !Number.isInteger(index) || answered.has(field.key))
       return { action: 'cancel' };
-    const { key, schema, customKey } = field;
+    const { key, schema, customField } = field;
     const values = [...selected];
     if (custom?.trim() && !values.includes(custom)) {
       // Leads send even stock choices as typed answers.
-      if (customKey && !questions[index].options.some(({ label }) => label === custom)) {
-        content[customKey] = custom;
+      if (customField && !isChoice(index, custom)) {
+        if (!validLength(customField.schema, custom)) return { action: 'cancel' };
+        content[customField.key] = custom;
         answered.add(key);
       } else values.push(custom);
     }
     if (!values.some((value) => value.trim())) continue;
     if (!values.every((value) => validAnswer(index, value))) return { action: 'cancel' };
-    if (schema.type === 'array') content[key] = values;
-    else {
+    if (schema.type === 'array') {
+      if (
+        (typeof schema.minItems === 'number' && values.length < schema.minItems) ||
+        (typeof schema.maxItems === 'number' && values.length > schema.maxItems)
+      )
+        return { action: 'cancel' };
+      content[key] = values;
+    } else {
       if (values.length !== 1 || answered.has(key)) return { action: 'cancel' };
       const value = values[0];
       if (schema.type === 'number' || schema.type === 'integer') content[key] = Number(value);

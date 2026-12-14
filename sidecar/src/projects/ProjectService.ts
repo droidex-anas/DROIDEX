@@ -1391,7 +1391,7 @@ export class ProjectService {
         !record ||
         record.archivedAt !== undefined ||
         !task ||
-        !holdsSlot(task) ||
+        !(holdsSlot(task) || task.state === 'done') ||
         record.inbox.some(
           ({ nativeRequest }) =>
             nativeRequest?.appSessionId === appSessionId && nativeRequest.requestId === requestId,

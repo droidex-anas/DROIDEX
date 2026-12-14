@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { OpenPrompts } from '../providers/codex/codexApprovals.js';
 import { fakeClient } from '../providers/codex/codexTestSupport.js';
+import { mcpElicitation } from '../providers/mcpElicitation.js';
 import { PrAutoFixService } from '../pullRequests/PrAutoFixService.js';
 import { PrAutoFixStore } from '../pullRequests/prAutoFixStore.js';
 import { FakeFactorySession } from '../testing/fakeFactoryRuntime.js';
@@ -33,7 +34,8 @@ test('worker instructions distinguish a silent commit handoff from a report to t
 });
 
 test('an open PR can wake a done worker, but stops on archive or worker stop', async (t) => {
-  const { h, id, runtime, projects, worker, server, appSessionId } = await runningWorker(t);
+  const { h, id, runtime, projects, worker, server, appSessionId, call, record, flush } =
+    await runningWorker(t);
   const view = {
     url: 'https://github.com/o/r/pull/1',
     number: 1,
@@ -80,7 +82,36 @@ test('an open PR can wake a done worker, but stops on archive or worker stop', a
   const resumed = new FakeFactorySession(worker.sessionId, {}, h.calls);
   h.runtime.loadQueue.set(worker.sessionId, [resumed]);
   view.mergeable = 'CONFLICTING';
-  const updated = await watches.check(appSessionId);
+  const turn = resumed.deferNextStream();
+  const check = watches.check(appSessionId);
+  await resumed.waitForPrompts(1);
+  await t.test(
+    'a done worker’s Auto-fix form wakes the lead and accepts answer_agent',
+    async () => {
+      const form = mcpElicitation(
+        {
+          mode: 'form',
+          message: 'Resolve conflict',
+          requestedSchema: { properties: { branch: { type: 'string' } }, required: ['branch'] },
+        },
+        h.manager['interactions'].interactionsFor({ id: appSessionId }),
+      );
+      await flush();
+      const request = record().inbox.find((wake) => wake.nativeRequest)?.nativeRequest;
+      assert.equal(record().tasks[0].workers[0].state, 'done');
+      assert.ok(request);
+      assert.ok((await call('list_agents', {})).includes(JSON.stringify(request.requestId)));
+      await call(
+        'message_agent',
+        { task: 'T1', sender: 'lead', text: 'Continue' },
+        /no running worker/,
+      );
+      await call('answer_agent', { task: 'T1', request_id: request.requestId, text: 'main' });
+      assert.deepEqual(await form, { action: 'accept', content: { branch: 'main' } });
+    },
+  );
+  turn.resolve();
+  const updated = await check;
   assert.equal(updated?.wakesUsed, 1, JSON.stringify(updated));
   await h.waitForIdle();
   assert.match(resumed.prompts[0], /Merge conflict/);

@@ -593,7 +593,7 @@ test('High Auto-fix denies additional Codex permissions even during Stop', async
   await events.return(undefined);
 });
 
-test('Codex resolves only the named prompt and ignores echoes after an answer', async () => {
+function promptHarness() {
   const h = createInteractionsHarness();
   h.addLiveSession('app');
   const { client, requests, notifications } = fakeClient(() => undefined);
@@ -605,9 +605,48 @@ test('Codex resolves only the named prompt and ignores echoes after an answer', 
     () => false,
   );
   const elicit = requests.get('mcpServer/elicitation/request');
+  assert.ok(elicit);
+  return { h, elicit, requests, notifications };
+}
+
+test('Codex checks renderer selection count and item lengths before accepting a form', async () => {
+  const { h, elicit } = promptHarness();
+  const tags = {
+    type: 'array',
+    minItems: 2,
+    maxItems: 2,
+    items: { type: 'string', minLength: 2, maxLength: 3 },
+  };
+  const valid = ['ab', 'abc'];
+  for (const selected of [['ab'], ['ab', 'abc', 'cd'], ['a', 'ab'], ['ab', 'abcd'], valid]) {
+    const pending = elicit({
+      mode: 'form',
+      message: 'Tags',
+      requestedSchema: { type: 'object', properties: { tags }, required: ['tags'] },
+    });
+    const event = h.emitted.at(-1);
+    assert.ok(event?.type === 'question.requested');
+    await h.interactions.handle({
+      type: 'question.respond',
+      appSessionId: 'app',
+      requestId: event.question.requestId,
+      cancelled: false,
+      answers: [{ index: 0, question: 'tags', selected }],
+    });
+    assert.deepEqual(
+      await pending,
+      selected === valid
+        ? { action: 'accept', content: { tags: selected }, _meta: null }
+        : { action: 'cancel', content: null, _meta: null },
+    );
+  }
+});
+
+test('Codex resolves only the named prompt and ignores echoes after an answer', async () => {
+  const { h, elicit, requests, notifications } = promptHarness();
   const approve = requests.get('item/permissions/requestApproval');
   const resolved = notifications.get('serverRequest/resolved');
-  assert.ok(elicit && approve && resolved);
+  assert.ok(approve && resolved);
   const form = {
     mode: 'form',
     message: 'Continue?',
