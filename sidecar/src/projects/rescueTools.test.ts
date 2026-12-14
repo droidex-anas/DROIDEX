@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
 import type { TranscriptEvent } from '@droidex/protocol';
 
 import { end, plan, project, start, toolCaller } from '../testing/leadToolFixture.js';
@@ -18,7 +18,7 @@ function event(kind: TranscriptEvent['kind'], text: string, i: number): Transcri
   };
 }
 
-test('read_transcript pages the stopped worker in order, with long outputs cut, for the current rescue only', async (t) => {
+async function rescuing(t: TestContext) {
   const { call, id, service } = await project(t);
   await call('update_plan', plan);
   await call('start_agent', start);
@@ -28,6 +28,26 @@ test('read_transcript pages the stopped worker in order, with long outputs cut, 
     workerId: 'W1',
     workerAppSessionId: 'worker-W1',
   });
+  return { id, service };
+}
+
+test('rescue needs input rejects prose alone and sends an explicit question', async (t) => {
+  const { id, service } = await rescuing(t);
+  const rescue = toolCaller(
+    createProjectMcpServer({ projectId: id, role: 'rescue', taskId: 'T1' }, service, {
+      current: () => ({ appSessionId: 'rescue-1', harness: 'droid' }),
+      transcript: async () => [],
+      finished: () => undefined,
+    }),
+  );
+  const input = { status: 'needs input', message: 'I finished the build.' };
+  await rescue('report', input, /needs a question/);
+  await rescue('report', { ...input, question: 'Deploy now?' });
+  assert.match(service.leadRecord(id).inbox.at(-1)?.text ?? '', /needs: Deploy now\?$/);
+});
+
+test('read_transcript pages the stopped worker in order, with long outputs cut, for the current rescue only', async (t) => {
+  const { id, service } = await rescuing(t);
   const transcript = [
     event('tool_result', 'o'.repeat(5_000), 0),
     ...Array.from({ length: 30 }, (_, i) => event('text', 'x'.repeat(3_000), i + 1)),

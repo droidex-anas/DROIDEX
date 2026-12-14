@@ -63,10 +63,12 @@ export function rescueTools(
       'report',
       'Write HANDOFF.md from the transcript and report it to the lead. This ends your run.',
       reportInput.extend({
-        message: bounded(1_200).describe('Up to six lines, starting with the task id and status.'),
+        message: bounded(1_200).describe(
+          'A short plain-English report for the lead: what is verified and what is only claimed.',
+        ),
       }),
-      async (input, { worker, rescuer }) => {
-        checkReport(taskId, input);
+      async (raw, { worker, rescuer }) => {
+        const input = checkReport(taskId, raw);
         const checkCurrent = () => {
           if (current().worker !== worker)
             throw new Error(`${taskId} changed. Read the transcript again and report.`);
