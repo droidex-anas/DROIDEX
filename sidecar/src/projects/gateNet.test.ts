@@ -64,6 +64,12 @@ test('each command in a chain can stop an otherwise allowed prompt', () => {
 
 test('pushes use destination refs, including multiple refs, not the source or a branch name prefix', () => {
   commands('merge-to-main', [
+    'gh pr merge',
+    'git push --force',
+    'git push -f origin feature',
+    'git push --force-with-lease',
+    'git push --force-with-lease=topic origin topic',
+    'git push origin +HEAD:topic',
     'gh pr merge 12 --squash',
     'git push origin main',
     'git push -f origin HEAD:master',
@@ -73,6 +79,7 @@ test('pushes use destination refs, including multiple refs, not the source or a 
     'gh api repos/o/r/merges -f head=topic',
     'gh api --method PUT /repos/o/r/pulls/123/merge',
   ]);
+  commands('delete', ['git reset --hard', 'git -C . reset --hard HEAD']);
   for (const branch of ['main', 'master', 'trunk']) {
     for (const command of [
       'git push',

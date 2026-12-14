@@ -272,6 +272,18 @@ export class SidebarSessions {
     return { sessionId: target, title };
   }
 
+  canRunWatch(target: string, clientId: string, cap: ReturnType<OutsideCaller['cap']>) {
+    const chat = this.host.summary(target);
+    return (
+      chat?.appSessionId === target &&
+      !this.host.isProjectSession(target) &&
+      chat.startedBy?.by === 'outside' &&
+      chat.startedBy.clientId === clientId &&
+      cap !== undefined &&
+      AUTONOMY_ORDER.indexOf(chat.autonomy) <= AUTONOMY_ORDER.indexOf(cap)
+    );
+  }
+
   async watchTarget(caller: OutsideCaller, target: string) {
     const current = this.capture(caller, target);
     const { chat } = await this.target(caller, target);

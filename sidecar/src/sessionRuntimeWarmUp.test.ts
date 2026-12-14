@@ -131,6 +131,7 @@ test('selecting a discovered Droid chat never opens it, even after sending to it
     await h.handle({ type: 'app.backgroundWork', tier: 'interactive', ...focus });
     await h.warmSelectedSessionRuntime();
     assert.equal(h.runtime.loadCalls.length, 0, 'selection must not load a foreign chat');
+    assert.equal(h.manager.canOpenInBackground(appSessionId), false);
 
     // Past warm-ups and closed-chat settings edits could write this row without sending.
     h.fixture.seedHistorySummaries([
@@ -156,10 +157,12 @@ test('selecting a discovered Droid chat never opens it, even after sending to it
       [appSessionId],
     );
     assert.deepEqual(h.provider.session(appSessionId).prompts, ['Continue this conversation']);
+    assert.equal(h.manager.canOpenInBackground(appSessionId), true);
 
     await h.handle({ type: 'app.backgroundWork', tier: 'hidden', ...focus });
     await h.retireIdleSessionRuntimes();
     assert.deepEqual(providerCloses(h), [appSessionId]);
+    assert.equal(h.manager.canOpenInBackground(appSessionId), false);
     await h.handle({ type: 'app.backgroundWork', tier: 'interactive', ...focus });
     await h.warmSelectedSessionRuntime();
     assert.deepEqual(

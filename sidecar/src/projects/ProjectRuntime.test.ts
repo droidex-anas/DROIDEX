@@ -3,8 +3,6 @@ import { utimes, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import test from 'node:test';
 import type { PermissionRequest, ProviderStatus } from '@droidex/protocol';
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 
 import type { HarnessLimits } from '../providers/harnessLimits.js';
 import { PROJECT_WORKER_GUIDE } from '../sessionGuidance.js';
@@ -22,57 +20,7 @@ import {
 } from '../testing/projectRuntimeFixture.js';
 import { errorEvents } from '../testing/sessionManagerTestContext.js';
 import { PortRanges } from './portRanges.js';
-import { PROJECT_MCP_SERVER_NAME } from './projectMcpPolicy.js';
 import type { routeTask } from './routing.js';
-
-test('the first wake starts the lead with it as its first prompt, and later wakes reuse the chat', async (t) => {
-  const { h, runtime, projects, id, historyLoaded, problems, served } = await projectRuntime();
-  t.after(async () => {
-    runtime.close();
-    // Changes run in order, so this lands after any save the queue began.
-    await projects.rename(id, 'Release');
-    await h.dispose();
-  });
-  const lead = new FakeFactorySession('lead', {}, h.calls);
-  h.runtime.createQueue.push(lead);
-
-  await projects.queueWake(id, { kind: 'message', text: 'Ship it' });
-  const starting = runtime.start();
-  // A due wake waits for history: before it loads, a lead that exists looks missing.
-  await h.waitForIdle();
-  assert.equal(h.runtime.createCalls.length, 0);
-  historyLoaded.resolve();
-  await starting;
-
-  await lead.waitForPrompts(1);
-  assert.match(lead.prompts[0] ?? '', /Ship it/);
-  const leadId = projects.find(id)?.lead.appSessionId;
-  assert.ok(leadId);
-  assert.equal(h.manager.sessionSummary(leadId)?.autonomy, 'high');
-  assert.equal(h.manager.sessionSummary(leadId)?.projectTools, 'lead-5');
-  assert.deepEqual(served.get('lead')?.caller, { projectId: id, role: 'lead' });
-
-  const [project] = h.runtime.createCalls[0]?.mcpServers ?? [];
-  assert.ok(project && 'type' in project && project.type === 'http');
-  assert.equal(project.name, PROJECT_MCP_SERVER_NAME);
-  assert.equal((await fetch(project.url, { method: 'POST' })).status, 401);
-  const headers = Object.fromEntries(project.headers.map(({ name, value }) => [name, value]));
-  const client = new Client({ name: 'project-runtime-test', version: '1' });
-  try {
-    await client.connect(
-      new StreamableHTTPClientTransport(new URL(project.url), { requestInit: { headers } }),
-    );
-    assert.ok((await client.listTools()).tools.some(({ name }) => name === 'list_agents'));
-  } finally {
-    await client.close();
-  }
-
-  await projects.queueWake(id, { kind: 'message', text: 'Also the changelog' });
-  await lead.waitForPrompts(2);
-  assert.match(lead.prompts[1] ?? '', /Also the changelog/);
-  assert.equal(h.runtime.createCalls.length, 1);
-  assert.deepEqual(problems, []);
-});
 
 test('a worker finishing silently after a rejected interrupt still wakes the lead', async (t) => {
   const { call, h, projects, id } = await leadWithLimits(t);
@@ -389,6 +337,27 @@ test(
       /T1 \(W1, builder, Droid\) ended its turn without calling report/,
     );
     assert.equal(h.manager.sessionSummary(workerId)?.projectTools, 'worker-5');
+    const questions = [
+      { index: 2, question: 'Which example?', options: [{ label: 'First' }] },
+      { index: 5, question: 'Which color?', options: [] },
+    ];
+    const pending = h.manager['interactions']
+      .interactionsFor({ id: workerId })
+      .requestQuestion(questions);
+    await lead.waitForPrompts(3);
+    assert.match(lead.prompts[2], /1\. Which example.*First.*\n2\. Which color/);
+    const requested = h.events.findLast((event) => event.type === 'question.requested');
+    assert.ok(requested?.type === 'question.requested');
+    const input = { task: 'T1', request_id: requested.question.requestId };
+    const listed = await callLead('list_agents', {});
+    assert.ok(listed.includes(input.request_id));
+    assert.match(listed, /1\. Which example.*First.*2\. Which color/);
+    await callLead('answer_agent', { ...input, text: 'First' }, /one non-empty line/);
+    await callLead('answer_agent', { ...input, text: 'First\nBlue' });
+    assert.deepEqual((await pending).answers, [
+      { index: 2, question: 'Which example?', selected: [], custom: 'First' },
+      { index: 5, question: 'Which color?', selected: [], custom: 'Blue' },
+    ]);
     const workerServer = served.get('worker')?.server;
     assert.ok(workerServer);
     const callWorker = toolCaller(workerServer);
@@ -715,10 +684,13 @@ test('native worker interactions wake the lead once and retire unanswered delive
       session: { ...summary, phase: 'running', streaming },
     });
   update(true);
-  const multi = interactions.requestQuestion([question, { ...question, index: 1 }]);
+  const multi = interactions.requestQuestion([
+    question,
+    { ...question, index: 1, question: 'Which color?' },
+  ]);
   update(false);
   await flush();
-  assert.deepEqual(inbox(), []);
+  assert.match(inbox()[0].text, /1\. Which example.*\(First\)\n2\. Which color/);
   interactions.cancelPending();
   await multi;
   const pending = interactions.requestQuestion([question]);

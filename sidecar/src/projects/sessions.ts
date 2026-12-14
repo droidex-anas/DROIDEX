@@ -2,6 +2,7 @@ import type { AutomationDeliveryReceipt } from '../automations/types.js';
 import type { AutomaticSessionLaunch, SteeredReportDelivery } from '../SessionLifecycle.js';
 import { randomUUID } from 'node:crypto';
 import type { SessionManager } from '../SessionManager.js';
+import type { ScheduledTurnOptions } from '../SessionLifecycle.js';
 import type { ProjectRole } from './projectMcpPolicy.js';
 import type {
   Autonomy,
@@ -58,7 +59,7 @@ export interface ProjectPort {
     appSessionId: string,
     prompt: string,
     isCurrent: () => boolean,
-    wakingProjectLead?: boolean,
+    options?: ScheduledTurnOptions,
   ): Promise<AutomationDeliveryReceipt>;
   /** Whether the conversation is waiting on a permission request. */
   awaitingApproval(appSessionId: string): boolean;
@@ -214,9 +215,9 @@ export class ProjectSessions implements ProjectPort {
     appSessionId: string,
     prompt: string,
     isCurrent: () => boolean,
-    wakingProjectLead = false,
+    options?: ScheduledTurnOptions,
   ) {
-    return this.host.deliverScheduledMessage(appSessionId, prompt, isCurrent, wakingProjectLead);
+    return this.host.deliverScheduledMessage(appSessionId, prompt, isCurrent, options);
   }
 
   isLive(appSessionId: string): boolean {

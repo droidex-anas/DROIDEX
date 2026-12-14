@@ -34,7 +34,7 @@ interface RouteInput extends Omit<RankInput, 'preferred' | 'conflict'> {
   team: Pick<Team, 'routing'>;
 }
 
-function classifyModelCost(
+export function classifyModelCost(
   model: string,
   freeModel = false,
 ): {

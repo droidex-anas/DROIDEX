@@ -9,6 +9,7 @@ interface TurnReport {
   reportError?: string;
 }
 export interface TypedTurn extends TurnReport {
+  readonly autoFix?: boolean;
   readonly identity: symbol;
 }
 export interface DelegatedTurn extends TurnReport {
@@ -110,10 +111,10 @@ export class PrimaryTurnState {
     else this.runtime.activity = { kind: 'settling' };
   }
 
-  beginTypedTurn(): TypedTurn {
+  beginTypedTurn(autoFix = false): TypedTurn {
     if (this.closeMode || this.typed || this.interrupt)
       throw new Error('Primary typed turn already owned, interrupting or closing');
-    const turn = { identity: Symbol('typed turn'), reportReply: '' };
+    const turn = { identity: Symbol('typed turn'), autoFix, reportReply: '' };
     this.setOwners({ kind: 'preparing', turn }, this.delegated);
     return turn;
   }

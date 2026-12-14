@@ -14,6 +14,7 @@ const stored = z.object({
   previousPrUrl: z.string().optional(),
   pendingConflictSha: z.string().optional(),
   baseline: z.boolean(),
+  outsideClientId: z.string().min(1).optional(),
 });
 export type StoredWatch = z.infer<typeof stored>;
 

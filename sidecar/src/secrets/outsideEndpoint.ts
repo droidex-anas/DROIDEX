@@ -171,14 +171,15 @@ export function startOutsideEndpoint(
   // Without chat access every tool is listed, so the agent can learn why, and
   // every call is refused. Work a call left waiting reads the access again
   // before it reaches a chat.
+  function chatCap(clientId: string) {
+    const access = chatAccess.get(clientId);
+    return access === 'none' ? undefined : access;
+  }
   async function chatServer(client: OutsideClient) {
     const caller: OutsideCaller = {
       clientId: client.id,
       name: client.name,
-      cap: () => {
-        const access = chatAccess.get(client.id);
-        return access === 'none' ? undefined : access;
-      },
+      cap: () => chatCap(client.id),
     };
     const tools = (await sessionTools(caller)).map(
       (tool): DroidTool => ({
@@ -242,6 +243,7 @@ export function startOutsideEndpoint(
   channel.request({ kind: 'outside-watch' }).catch(() => undefined);
 
   return {
+    chatCap,
     close: () => {
       closed = true;
       listen(null);

@@ -54,7 +54,12 @@ export function droidInteractionHandlers(
     permissionHandler: async (params) => {
       const toolUses = effectivePermissionToolUses(params);
       // A single callback may cover several tools; every one must be an edit.
-      if (ref.autonomy === 'low' && toolUses.length > 0 && toolUses.every(isEditToolUse))
+      if (
+        ref.autonomy === 'low' &&
+        toolUses.length > 0 &&
+        toolUses.every(isEditToolUse) &&
+        !interactions.requiresApprovalReview?.('edit', params)
+      )
         return ToolConfirmationOutcome.ProceedOnce;
       return permissionResult(
         DROID_OUTCOMES[await requestApproval(ref.id, params, interactions, toolUses)],

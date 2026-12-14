@@ -150,6 +150,11 @@ export type AutomaticSessionLaunch =
       startedBy: NonNullable<SessionSummary['startedBy']>;
       checkStarter?: () => void;
     };
+export interface ScheduledTurnOptions {
+  wakingProjectLead?: boolean;
+  autoFix?: boolean;
+}
+
 export interface SessionPrompt {
   text: string;
   onUserAdmission?: (id: string) => void;
@@ -164,6 +169,7 @@ export interface SessionPrompt {
   // Nobody typed it (a scheduled delivery, a message from another chat), so
   // the chat has not shown it and the turn draws it.
   announce?: true;
+  autoFix?: boolean;
   // The sender's guard on a message from another chat. Once it turns false the
   // prompt is dropped wherever it waits, as a Stop drops it.
   isCurrent?: () => boolean;
@@ -1150,7 +1156,7 @@ export class SessionLifecycle {
     appSessionId: string,
     prompt: string,
     isCurrent: () => boolean,
-    wakingProjectLead = false,
+    { wakingProjectLead, autoFix }: ScheduledTurnOptions = {},
   ): Promise<AutomationDeliveryReceipt> {
     // Lead wakes bypass the soft cap so workers waiting on the lead cannot deadlock.
     const automatic = !wakingProjectLead;
@@ -1161,7 +1167,7 @@ export class SessionLifecycle {
         makeRoom: (id) => this.dependencies.releaseRuntimeForCapacity(id),
         resume: (id) => this.resume(id, automatic),
         start: (id, text, delivery) =>
-          this.driveInBackground(id, { ...sessionPrompt(text), announce: true }, delivery),
+          this.driveInBackground(id, { ...sessionPrompt(text), announce: true, autoFix }, delivery),
       },
       appSessionId,
       prompt,
@@ -2461,7 +2467,7 @@ export class SessionLifecycle {
       liveSession.summary.appSessionId,
       prompt.canvasContext,
     );
-    const ownership = liveSession.turn.beginTypedTurn();
+    const ownership = liveSession.turn.beginTypedTurn(prompt.autoFix);
     return this.runReservedTurn(liveSession, prompt, delivery, canvasTurn, ownership);
   }
 

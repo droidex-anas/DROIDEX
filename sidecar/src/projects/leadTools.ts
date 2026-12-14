@@ -459,9 +459,10 @@ export function leadTools(
     record: RecordSnapshot,
     id: string,
     worker: ProjectWorker | undefined,
+    details = false,
   ) {
     if (!worker?.branch) throw new Error(`${id} has no branch yet. Start it with start_agent.`);
-    const pr = await pullRequests.view(worker.branch, record.cwd);
+    const pr = await pullRequests.view(worker.branch, record.cwd, details);
     current();
     if (pr.status === 'ok') {
       if (!('number' in pr)) throw new Error('gh did not return the pull request details.');
@@ -671,7 +672,7 @@ export function leadTools(
     ),
     define(
       'answer_agent',
-      'Answer one pending worker question or allow once or deny a readable, ungated permission.',
+      'Answer a pending worker question (for a numbered form, give one non-empty line per question in text, in order) or allow once or deny a readable, ungated permission.',
       answerInput,
       answer,
     ),
@@ -828,7 +829,10 @@ export function leadTools(
                     .map((request) => ({
                       request_id: request.requestId,
                       kind: request.kind,
-                      summary: Array.from(request.summary).slice(0, 200).join(''),
+                      summary:
+                        request.kind === 'question'
+                          ? request.summary
+                          : Array.from(request.summary).slice(0, 200).join(''),
                       gated: request.kind === 'permission' && request.gate !== 'none',
                     })),
                   last_report: worker.lastReport ?? null,
@@ -915,7 +919,7 @@ export function leadTools(
       async ({ task: id, worker: workerId }, record) => {
         const { task, plan } = await taskFor(record, id);
         const worker = select(task, workerId, (w) => !!w.branch)?.worker;
-        const pr = await pullRequest(record, id, worker);
+        const pr = await pullRequest(record, id, worker, true);
         if (worker && worker.pullRequestUrl !== pr.url)
           await projects.recordPullRequest(projectId, worker, plan.version, pr.url, current);
         return {
@@ -927,6 +931,12 @@ export function leadTools(
           headRefOid: pr.headRefOid,
           author: pr.author,
           checks: pr.counts,
+          ...('failures' in pr && {
+            failures: pr.failures,
+            comments: pr.comments,
+            reviews: pr.reviews,
+            threads: pr.threads,
+          }),
           review: pr.review.toLowerCase().replace('_', ' ') || 'none',
           mergeable: { MERGEABLE: 'yes', CONFLICTING: 'no', UNKNOWN: 'unknown' }[pr.mergeable],
         };

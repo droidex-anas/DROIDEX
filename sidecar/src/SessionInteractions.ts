@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
 
 import { isUnattendedAutomationSession } from './automations/automationSessionLookup.js';
+import { classifyApproval } from './projects/gateApproval.js';
+import type { PrimaryTurnState } from './PrimaryTurnState.js';
 import { shouldAutoApproveAutomationTool } from './automations/permissionPolicy.js';
 import { shouldAutoApproveCanvasTool } from './canvas/canvasMcpNames.js';
 import { shouldAutoApproveLibraryTool } from './library/libraryMcpPolicy.js';
@@ -72,6 +74,7 @@ interface InteractionScope {
 }
 
 export interface InteractionLiveSession {
+  turn?: Pick<PrimaryTurnState, 'typedTurn'>;
   summary: SessionSummary;
   session: Pick<ProviderSession, 'autonomy'>;
   closePromise?: Promise<void>;
@@ -116,6 +119,16 @@ export class SessionInteractions {
 
   interactionsFor(ref: { id: string }): ProviderInteractions {
     return {
+      requiresApprovalReview: (kind, raw) => {
+        const live = this.dependencies.getLiveSession(ref.id);
+        return (
+          !!live?.turn?.typedTurn?.autoFix &&
+          classifyApproval(
+            { request: { kind, raw }, confirmationType: kind },
+            { worktree: live.summary.cwd },
+          ) !== 'none'
+        );
+      },
       sessionFolder: () => {
         const session = this.dependencies.getLiveSession(ref.id)?.summary;
         return session?.workspaceKind === 'none' ? undefined : session?.cwd;
@@ -224,6 +237,16 @@ export class SessionInteractions {
     const liveSession = this.dependencies.getLiveSession(sessionId);
     if (!liveSession) return 'cancel';
     const providerSession = liveSession.session;
+    if (
+      liveSession.turn?.typedTurn?.autoFix &&
+      classifyApproval(approval, { worktree: liveSession.summary.cwd }) !== 'none'
+    ) {
+      this.dependencies.emitError({
+        appSessionId: liveSession.summary.appSessionId,
+        message: 'Auto-fix PR cannot merge PRs, force-push, or run destructive resets.',
+      });
+      return 'refuse';
+    }
     const tools = approval.mcpTools ?? [];
     const isCurrent = () =>
       !approval.signal?.aborted &&

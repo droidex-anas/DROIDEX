@@ -1791,11 +1791,16 @@ export class ProjectService {
     });
   }
 
-  countAutoFix(projectId: string, id: string): Promise<void> {
+  recordLeadTurn(projectId: string, id: string): Promise<void> {
     return this.change(async () => {
       const record = this.find(projectId);
-      if (record?.lead.appSessionId === id)
-        await this.replace({ ...record, goalWakes: record.goalWakes + 1 });
+      if (record?.lead.appSessionId !== id || record.archivedAt !== undefined) return;
+      const next = await this.replace({ ...record, goalWakes: record.goalWakes + 1 });
+      if (
+        next.goalWakes >= WAKE_CAP &&
+        next.inbox.some((wake) => wake.kind !== 'message' && !this.sentWakes.has(wake.id))
+      )
+        await this.showWakeCap(next);
     });
   }
   private async showWakeCap(record: ProjectRecord) {

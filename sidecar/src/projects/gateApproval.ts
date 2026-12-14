@@ -153,7 +153,11 @@ function fileOrOtherPrompts(
   return [{ command, toolName: name }];
 }
 
-function gatePrompts(approval: ProviderApprovalRequest): ApprovalPrompt[] {
+type GateApproval = Pick<ProviderApprovalRequest, 'confirmationType' | 'mcpTools'> & {
+  request: Pick<ProviderApprovalRequest['request'], 'kind' | 'raw'> & { detail?: string };
+};
+
+function gatePrompts(approval: GateApproval): ApprovalPrompt[] {
   const { request, confirmationType, mcpTools } = approval;
   if (userOnly.has(request.kind) || userOnly.has(confirmationType)) return [{}];
   const raw = objectValue(request.raw) ?? {};
@@ -196,10 +200,7 @@ export function singleShellCommand(
   return command;
 }
 
-export function classifyApproval(
-  approval: ProviderApprovalRequest,
-  context: GateContext,
-): ApprovalGate {
+export function classifyApproval(approval: GateApproval, context: GateContext): ApprovalGate {
   let result: ApprovalGate = 'none';
   for (const prompt of gatePrompts(approval)) {
     const { kind, reason } = classifyGatePrompt(prompt, {

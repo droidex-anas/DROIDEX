@@ -6,6 +6,12 @@ import test, { type TestContext } from 'node:test';
 import { assertValidBridgeCommand } from '../bridgeCommandValidation.js';
 import { sessionsToolDisplay, shouldAutoApproveSessionsTool } from '../sessionsMcpPolicy.js';
 import { deferred } from '../testing/deferred.js';
+import {
+  chatCommand,
+  createSessionManagerTestContext,
+} from '../testing/sessionManagerTestContext.js';
+import { sessionSummary } from '../testing/sessionSummaryFixture.js';
+import { openCodePermission } from '../providers/opencode/opencodePermissions.js';
 import { PrAutoFixService } from './PrAutoFixService.js';
 import { PrAutoFixStore } from './prAutoFixStore.js';
 import { prWatchTools } from './prWatchTools.js';
@@ -25,7 +31,10 @@ const failure = {
   detailsUrl: 'https://github.com/o/r/actions/runs/32/job/1',
 };
 
-async function fixture(t: TestContext) {
+async function fixture(
+  t: TestContext,
+  canRunOutsideWatch: (id: string, clientId: string) => boolean = () => true,
+) {
   const dir = await mkdtemp(join(tmpdir(), 'pr-watch-'));
   const view = {
     url: 'https://github.com/o/r/pull/1',
@@ -68,6 +77,7 @@ async function fixture(t: TestContext) {
       new PrAutoFixStore(dir),
       {
         cwd: () => dir,
+        canRunOutsideWatch,
         emit: () => {},
         async deliver(target, prompt, current) {
           assert.equal(target, id);
@@ -115,6 +125,126 @@ async function fixture(t: TestContext) {
     },
   };
 }
+test(
+  'Auto-fix refuses gated permissions only while the scheduled turn owns the chat',
+  { timeout: 10000 },
+  async (t) => {
+    const h = createSessionManagerTestContext();
+    t.after(() => h.dispose());
+    await h.create(chatCommand('watch', { autonomy: 'high', cwd: h.home }));
+    const appSessionId = 'provider-1';
+    const chat = h.provider.session(appSessionId);
+    await chat.waitForPrompts(1);
+    await h.waitForIdle();
+    const gate = chat.deferNextStream();
+    const delivery = h.deliverScheduledMessage(appSessionId, 'Watch', () => true, {
+      autoFix: true,
+    });
+    await chat.waitForPrompts(2);
+    const interactions = h.manager['interactions'].interactionsFor({ id: appSessionId });
+    const ask = (command: string) =>
+      interactions.requestApproval({
+        confirmationType: 'exec',
+        request: {
+          appSessionId,
+          requestId: command,
+          kind: 'exec',
+          title: 'Run',
+          detail: command,
+          raw: { command },
+          canAlwaysAllow: true,
+        },
+      });
+    try {
+      for (const command of [
+        'gh pr merge',
+        'git push --force',
+        'git push -f',
+        'git push --force-with-lease',
+        'git reset --hard',
+      ])
+        assert.equal(await ask(command), 'refuse');
+      assert.equal(
+        h.events.filter(
+          (event) => event.type === 'error' && event.message.startsWith('Auto-fix PR cannot'),
+        ).length,
+        5,
+      );
+      assert.equal(h.manager.isApprovalPending(appSessionId), false);
+      for (const [command, optionId] of [
+        ['git push --force', 'no'],
+        ['git status', 'yes'],
+      ]) {
+        const result = await openCodePermission(
+          appSessionId,
+          {
+            sessionId: appSessionId,
+            toolCall: { toolCallId: 'test', kind: 'execute', rawInput: { command } },
+            options: [
+              { kind: 'allow_once', optionId: 'yes', name: 'Allow' },
+              { kind: 'reject_once', optionId: 'no', name: 'Deny' },
+            ],
+          },
+          interactions,
+          new AbortController().signal,
+          { autonomy: 'high', interactionMode: 'auto' },
+        );
+        assert.deepEqual(result.outcome, { outcome: 'selected', optionId });
+      }
+    } finally {
+      gate.resolve();
+    }
+    const receipt = await delivery;
+    assert.equal(receipt.status, 'accepted');
+    await receipt.settled;
+    const ordinary = ask('gh pr merge');
+    assert.equal(h.manager.isApprovalPending(appSessionId), true);
+    interactions.cancelPending();
+    assert.equal(await ordinary, 'cancel');
+  },
+);
+
+test('outside watches recheck revocation and lowered autonomy after restart', async (t) => {
+  const h = createSessionManagerTestContext();
+  t.after(() => h.dispose());
+  const summary = sessionSummary({
+    appSessionId: id,
+    autonomy: 'medium',
+    startedBy: { by: 'outside', clientId: 'test' },
+  });
+  t.mock.method(h.manager['registry'], 'resolveSummary', (target: string) =>
+    target === id ? summary : undefined,
+  );
+  let cap: 'medium' | 'low' | undefined = 'medium';
+  const p = await fixture(t, (target, clientId) =>
+    h.manager.canRunOutsideWatch(target, clientId, cap),
+  );
+  const enableOutside = () =>
+    prWatchTools(
+      () => ({ clientId: 'test', name: 'agent', cap: () => cap }),
+      { watchTarget: async () => {} },
+      p.service,
+    )[0].handler({ sessionId: id, enabled: true });
+  p.view.statusCheckRollup = [failure];
+  await enableOutside();
+  assert.equal(p.prompts.length, 1);
+  for (const lowered of ['low', undefined] as const) {
+    cap = lowered;
+    p.view.headRefOid = String(lowered);
+    await p.restart();
+    assert.equal(p.service.status(id)?.enabled, false);
+    const count: number = p.prompts.length;
+    cap = 'medium';
+    await enableOutside();
+    assert.equal(p.prompts.length, count + 1);
+  }
+  await p.service.set(enable);
+  cap = undefined;
+  p.view.headRefOid = 'user';
+  await p.service.check(id);
+  assert.equal(p.prompts.length, 4);
+});
+
 test('red CI, conflict and current inline feedback coalesce and deduplicate across restart', async (t) => {
   const p = await fixture(t);
   p.view.statusCheckRollup = [failure];
@@ -212,6 +342,9 @@ test('a late acceptance counts once after disable, re-enable and a cap change', 
   assert.equal(p.prompts.length, 1);
   assert.equal(p.service.status(id)?.maxWakes, 2);
   p.view.statusCheckRollup = [{ ...failure, detailsUrl: failure.detailsUrl + '2' }];
+  assert.equal((await p.service.check(id))?.wakesUsed, 1);
+  assert.equal(p.prompts.length, 1);
+  p.view.headRefOid = 'next';
   assert.equal((await p.service.check(id))?.status, 'paused');
   assert.equal(p.prompts.length, 2);
   await p.service.set({ ...enable, enabled: false });
@@ -368,6 +501,7 @@ test('unreadable watch data cannot crash startup or get overwritten by a new wat
     {
       cwd: () => dir,
       emit: () => {},
+      canRunOutsideWatch: () => assert.fail('No outside watch'),
       deliver: async () => assert.fail('No delivery'),
     },
     async () => assert.fail('No polling'),

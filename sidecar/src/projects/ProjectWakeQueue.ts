@@ -20,6 +20,7 @@ export interface LeadPort {
     projectId: string,
     prompt: string,
     isCurrent: () => boolean,
+    autoFix?: boolean,
   ): Promise<AutomationDeliveryReceipt>;
   /** A failure's reset wake came due: the chat it names carries on. */
   resume(projectId: string, appSessionId: string): void;
@@ -34,7 +35,7 @@ type Projects = Pick<
   | 'firePullRequestWake'
   | 'notePullRequest'
   | 'admitAutoFix'
-  | 'countAutoFix'
+  | 'recordLeadTurn'
   | 'claimLeadWake'
   | 'isLeadWakeCurrent'
   | 'settleLeadWake'
@@ -267,11 +268,11 @@ export class ProjectWakeQueue {
       )
         return { status: 'busy', retryOn: 'target' };
       if (!valid()) return { status: 'cancelled' };
-      const receipt = await this.lead.deliver(projectId, prompt, valid);
+      const receipt = await this.lead.deliver(projectId, prompt, valid, true);
       if (receipt.status === 'accepted' && watch.lead === id)
         this.trackTurn(projectId, watch, receipt.settled);
       if (receipt.status === 'accepted' || receipt.status === 'unknown') {
-        await this.projects.countAutoFix(projectId, id).catch((error: unknown) => {
+        await this.projects.recordLeadTurn(projectId, id).catch((error: unknown) => {
           this.failed(projectId, describe(error));
         });
       }

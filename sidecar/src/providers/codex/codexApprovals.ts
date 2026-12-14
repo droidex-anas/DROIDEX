@@ -220,7 +220,11 @@ export class OpenPrompts {
   ): void {
     client.onRequest('item/commandExecution/requestApproval', (params) => {
       const approval = commandApproval(params as CommandApproval);
-      if (canAutoApprove(approval)) return Promise.resolve({ decision: 'accept' });
+      if (
+        canAutoApprove(approval) &&
+        !this.interactions.requiresApprovalReview?.(approval.kind, approval.raw)
+      )
+        return Promise.resolve({ decision: 'accept' });
       return this.decide(approval);
     });
     client.onRequest('item/fileChange/requestApproval', async (params) => {
@@ -229,7 +233,11 @@ export class OpenPrompts {
         ...fileChangeApproval(request, fileDetail(request.itemId)),
         canApproveFor: (actor) => request.grantRoot == null && ownerCanApproveEdits(request, actor),
       };
-      if (canAutoApprove(approval)) return { decision: 'accept' };
+      if (
+        canAutoApprove(approval) &&
+        !this.interactions.requiresApprovalReview?.(approval.kind, approval.raw)
+      )
+        return { decision: 'accept' };
       return this.decide(approval);
     });
     client.onRequest('item/tool/requestUserInput', async (params) => {

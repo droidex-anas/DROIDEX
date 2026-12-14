@@ -181,6 +181,24 @@ test('a message from the user still wakes the lead at the cap, and counts', asyn
   );
 });
 
+test('a direct lead turn at the cap holds pending reports but not user messages', async (t) => {
+  const { service, id } = await projects(t);
+  await service.bindLead(id, 'lead', { provider: 'droid' });
+  for (let i = 1; i < WAKE_CAP; i++) await service.recordLeadTurn(id, 'lead');
+  await service.queueWake(id, { kind: 'report', text: 'Hold this report' });
+  await service.recordLeadTurn(id, 'lead');
+  assert.equal(service.leadRecord(id).goalWakes, WAKE_CAP);
+  assert.deepEqual(
+    service.leadRecord(id).waiting.map((item) => item.kind),
+    ['wake-cap'],
+  );
+  await service.queueWake(id, { kind: 'message', text: 'Progress?' });
+  assert.deepEqual(
+    (await service.claimLeadWake(id)).map((wake) => wake.text),
+    ['Progress?'],
+  );
+});
+
 test('Continue grants ten more wakes and releases what was held', async (t) => {
   const p = await projects(t);
   await reachCap(p);

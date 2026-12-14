@@ -382,49 +382,17 @@ test('passes spec mode to the permission boundary', async (t) => {
   assert.equal(asked(), 0);
 });
 
-test('scalar policy survives remeda-style project key ordering', () => {
-  const config = JSON.parse(openCodeEnvironment({ PATH: '/bin' }).OPENCODE_CONFIG_CONTENT ?? '{}');
-  const merged = mergeJsonInPlace(
-    {
-      agent: {
-        build: { permission: { task: 'allow', '*': 'ask' } },
-        plan: { permission: { edit: { 'plan-bypass.txt': 'allow' }, '*': 'ask' } },
-      },
-    },
-    config,
-  ) as {
-    agent: {
-      build: { permission: Record<string, unknown> };
-      plan: { permission: Record<string, unknown> };
-    };
-  };
-  assert.equal(merged.agent.build.permission.task, 'deny');
-  assert.equal(merged.agent.plan.permission.edit, 'deny');
-});
-
-function mergeJsonInPlace(base: unknown, override: unknown): unknown {
-  if (!isPlainJsonObject(base) || !isPlainJsonObject(override)) return override;
-  const merged: Record<string, unknown> = { ...base };
-  for (const [key, value] of Object.entries(override))
-    merged[key] = mergeJsonInPlace(merged[key], value);
-  return merged;
-}
-
-function isPlainJsonObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
 test('forces a visible build policy and fails closed without build mode', async (t) => {
   const config = JSON.parse(
     openCodeEnvironment({ PATH: '/bin' }).OPENCODE_CONFIG_CONTENT ?? '{}',
   ) as {
     default_agent?: string;
-    permission?: Record<string, unknown>;
+    permissions: { action: string; effect: string }[];
     agent?: Record<string, Record<string, unknown> | undefined>;
   };
   assert.equal(config.default_agent, 'build');
-  assert.equal(config.permission?.edit, 'ask');
-  assert.equal(config.permission?.bash, 'ask');
+  assert.equal(config.permissions[0]?.action, '*');
+  assert.equal(config.permissions[0]?.effect, 'ask');
   assert.equal(config.agent?.build?.disable, false);
   assert.equal(config.agent?.build?.hidden, false);
   assert.equal(config.agent?.plan?.disable, false);

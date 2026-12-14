@@ -308,6 +308,7 @@ function git(args: string[], context: GateContext, cwd: string): PromptGate | un
   }
   const action = args[i++];
   const flags = args.slice(i);
+  if (action === 'reset' && flags.includes('--hard')) return 'delete';
   if (action === 'clean') {
     const paths = operands(flags, ['-e', '--exclude']);
     if ((paths.length ? paths : ['.']).some((path) => outside(path, context, cwd))) return 'delete';
@@ -324,12 +325,16 @@ function branchAt(context: GateContext, cwd: string) {
 function pushGate(args: string[], context: GateContext, cwd: string): PromptGate | undefined {
   const flags = new Set<string>();
   const refs: string[] = [];
-  for (const arg of cliArguments(args, ['-o', '--push-option', '--receive-pack', '--exec'])) {
+  for (const arg of cliArguments(args, ['-o', '--push-option', '--receive-pack', '--exec'], true)) {
     if ('operand' in arg) refs.push(arg.operand);
     else flags.add(arg.flag);
   }
   const remote = refs.shift();
   if (
+    flags.has('--force') ||
+    flags.has('-f') ||
+    flags.has('--force-with-lease') ||
+    refs.some((ref) => ref.startsWith('+')) ||
     flags.has('--all') ||
     flags.has('--branches') ||
     flags.has('--mirror') ||

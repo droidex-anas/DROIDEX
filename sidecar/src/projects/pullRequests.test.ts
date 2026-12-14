@@ -104,6 +104,51 @@ test('gh is asked for the pull request by URL and its answer is read', async (t)
   });
 });
 
+test('detailed PR status includes failed logs, conversation and unresolved threads', async (t) => {
+  const pr = {
+    ...details,
+    state: 'OPEN',
+    reviewDecision: 'CHANGES_REQUESTED',
+    headRefOid: 'a',
+    author: { login: 'owner' },
+    statusCheckRollup: [
+      { ...run('COMPLETED', 'FAILURE'), detailsUrl: 'https://github.com/o/r/actions/runs/7' },
+    ],
+  };
+  const comment = { id: 'c', body: 'fix', author: { login: 'bot' }, updatedAt: 'today' };
+  const thread = {
+    id: 't',
+    isOutdated: false,
+    isResolved: false,
+    path: 'file',
+    line: 3,
+    comments: { nodes: [comment] },
+  };
+  const pullRequest = {
+    comments: { nodes: [comment] },
+    reviews: { nodes: [{ ...comment, state: 'COMMENTED' }] },
+    reviewThreads: { nodes: [thread, { ...thread, id: 'resolved', isResolved: true }] },
+  };
+  const gh = await fakeGh(
+    t,
+    `case "$1" in
+    pr) echo '${JSON.stringify(pr)}';;
+    api) echo '${JSON.stringify({ data: { repository: { pullRequest } } })}';;
+    run) echo 'compile failed';;
+    esac`,
+  );
+  const result = await ghPullRequests(gh).view(URL, tmpdir(), true);
+  assert.ok('failures' in result);
+  assert.equal(result.failures[0].log, 'compile failed');
+  assert.equal(result.review, 'CHANGES_REQUESTED');
+  assert.equal(result.comments[0].body, 'fix');
+  assert.equal(result.reviews[0].state, 'COMMENTED');
+  assert.deepEqual(
+    result.threads.map((thread) => thread.threadId),
+    ['t'],
+  );
+});
+
 test('a missing gh, a signed-out gh and an unknown pull request are told apart', async (t) => {
   assert.deepEqual(await ghPullRequests('/nonexistent/gh').view(URL), { status: 'no-gh' });
   const signedOut = await fakeGh(

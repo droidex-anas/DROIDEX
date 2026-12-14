@@ -10,7 +10,7 @@ test("DROIDEX's OpenCode chats never connect to the servers outside agents reach
       tracker: { type: 'local', command: ['tracker-mcp'] },
     },
   };
-  for (const policy of ['session', 'projectLead'] as const) {
+  for (const policy of ['session', 'projectLead', 'projectRescue'] as const) {
     const env = openCodeEnvironment(
       { PATH: '/bin', OPENCODE_CONFIG_CONTENT: JSON.stringify(userConfig) },
       policy,
@@ -24,5 +24,41 @@ test("DROIDEX's OpenCode chats never connect to the servers outside agents reach
       // OpenCode takes a lone enabled flag for a server another config file defines.
       'droidex-secrets': { enabled: false },
     });
+  }
+});
+
+test('v2 rules follow inherited grants and preserve nested environment permissions', () => {
+  const grant = { action: '*', resource: '*', effect: 'allow' };
+  for (const policy of ['session', 'projectLead', 'projectRescue'] as const) {
+    const env = openCodeEnvironment(
+      {
+        OPENCODE_CONFIG_CONTENT: JSON.stringify({
+          permissions: [grant],
+          agent: { build: { permissions: [grant] } },
+        }),
+        OPENCODE_PERMISSION: JSON.stringify({ read: { 'private/*': 'deny' } }),
+      },
+      policy,
+    );
+    const config = JSON.parse(env.OPENCODE_CONFIG_CONTENT);
+    assert.deepEqual(config.permissions.slice(0, 2), [
+      grant,
+      { action: 'read', resource: 'private/*', effect: 'deny' },
+    ]);
+    const permissions = config.permissions.slice(2);
+    assert.deepEqual(config.agent.build.permissions, [grant, ...permissions]);
+    assert.deepEqual(permissions[0], {
+      action: '*',
+      resource: '*',
+      effect: policy === 'session' ? 'ask' : 'deny',
+    });
+    if (policy !== 'session')
+      assert.deepEqual(
+        permissions.slice(1),
+        [
+          ...(policy === 'projectRescue' ? ['read', 'glob', 'grep', 'list'] : []),
+          'droidex-project-*',
+        ].map((action) => ({ action, resource: '*', effect: 'allow' })),
+      );
   }
 });

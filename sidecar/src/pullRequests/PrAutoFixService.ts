@@ -17,6 +17,7 @@ import {
 
 interface Host {
   cwd: (id: string) => string | null;
+  canRunOutsideWatch: (id: string, clientId: string) => boolean;
   deliver: (
     id: string,
     prompt: string,
@@ -27,7 +28,7 @@ interface Host {
 
 function triggers(record: StoredWatch, pr: PrSnapshot) {
   const key = (c: PrSnapshot['failures'][number]) =>
-    JSON.stringify([pr.headRefOid, c.workflowName, c.name, c.detailsUrl, c.conclusion]);
+    JSON.stringify([pr.headRefOid, c.workflowName, c.name, c.conclusion]);
   const failures = pr.failures.filter((c) => !record.seenFailedChecks.includes(key(c)));
   const comments = pr.comments.filter((c) => !record.seenCommentIds.includes(c.id));
   const reviews = pr.reviews.filter((c) => !record.seenReviewIds.includes(c.id));
@@ -195,7 +196,7 @@ export class PrAutoFixService {
       this.stopping.delete(id);
     }
   }
-  async set(input: PrAutoFixSet) {
+  async set(input: PrAutoFixSet, outsideClientId?: string) {
     const { appSessionId: id, enabled, prNumber, resetCap } = input;
     const prUrl = input.prUrl && canonicalPrUrl(input.prUrl);
     while (this.stopping.has(id)) await this.stopping.get(id);
@@ -217,7 +218,12 @@ export class PrAutoFixService {
     const maxWakes = input.maxWakes ?? prior?.watch.maxWakes ?? 5;
     if (!Number.isInteger(maxWakes) || maxWakes < 1 || maxWakes > 10)
       throw new Error('Choose 1 to 10 wakes.');
-    if (prior?.watch.enabled && !resetCap && maxWakes === prior.watch.maxWakes)
+    if (
+      prior?.watch.enabled &&
+      prior.outsideClientId === outsideClientId &&
+      !resetCap &&
+      maxWakes === prior.watch.maxWakes
+    )
       return this.check(id);
     const watch: PrAutoFixWatch = {
       ...(!discover && prior?.watch),
@@ -244,6 +250,7 @@ export class PrAutoFixService {
             : prior.previousPrUrl,
         }
       : newRecord(watch);
+    record.outsideClientId = outsideClientId;
     this.clear(id);
     if (!prior) this.deferred.delete(id);
     this.records.set(id, record);
@@ -364,12 +371,18 @@ export class PrAutoFixService {
       return;
     }
     await attachFailureLogs(this.run, w.repoCwd, pr.url, batch.failures, signal);
+    const authorized = () =>
+      !record.outsideClientId || this.host.canRunOutsideWatch(id, record.outsideClientId);
     const current = () =>
       this.current(record, signal) &&
+      authorized() &&
       w.enabled &&
       w.status === 'watching' &&
       this.host.cwd(id) === w.repoCwd;
-    if (!current()) return;
+    if (!current()) {
+      if (this.current(record, signal) && !authorized()) await this.stop(id, false);
+      return;
+    }
     let receipt: AutomationDeliveryReceipt;
     try {
       receipt = await this.host.deliver(id, batch.prompt(), current);

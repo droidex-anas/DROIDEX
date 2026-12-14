@@ -62,11 +62,16 @@ export function claudeCanUseTool(
   isPlanning: () => boolean,
   getAutonomy: () => Autonomy,
 ): CanUseTool {
-  const allowsAutomatically = (toolName: string, options: CanUseToolOptions): boolean => {
+  const allowsAutomatically = (
+    toolName: string,
+    input: Record<string, unknown>,
+    options: CanUseToolOptions,
+  ): boolean => {
     const level = getAutonomy();
     const kind = permissionKind(toolName);
     return (
       !isPlanning() &&
+      !interactions.requiresApprovalReview?.(kind, { toolName, input }) &&
       (level === 'high' ||
         (level === 'low' && !options.matchedAskRule && (kind === 'edit' || kind === 'create')))
     );
@@ -81,7 +86,7 @@ export function claudeCanUseTool(
     if (toolName === 'AskUserQuestion') return askUserQuestion(input, interactions);
     // A callback can arrive while the live mode control request is in flight.
     // Auto classifier refusals and Spec still need their existing review path.
-    if (allowsAutomatically(toolName, options)) return Promise.resolve(AUTOMATIC_ALLOW);
+    if (allowsAutomatically(toolName, input, options)) return Promise.resolve(AUTOMATIC_ALLOW);
     return approveTool(appSessionId, toolName, input, options, interactions);
   };
   return async (toolName, input, options): Promise<PermissionResult> => {
@@ -91,7 +96,7 @@ export function claudeCanUseTool(
     if (decision === AUTOMATIC_ALLOW) {
       // Revocation can cross the await even when no approval card was needed.
       if (options.signal.aborted) decision = INTERRUPTED;
-      else if (allowsAutomatically(toolName, options)) return { behavior: 'allow' };
+      else if (allowsAutomatically(toolName, input, options)) return { behavior: 'allow' };
       else
         decision = await Promise.race([
           approveTool(appSessionId, toolName, input, options, interactions),

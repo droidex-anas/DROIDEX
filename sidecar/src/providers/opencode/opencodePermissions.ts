@@ -88,26 +88,27 @@ export async function openCodePermission(
           interactions.sessionFolder?.(),
         )
       : null;
-  const outcome = allows(control.autonomy)
-    ? 'proceed_once'
-    : await interactions.requestApproval({
-        request: {
-          appSessionId,
-          requestId: nextInteractionRequestId(),
-          kind,
-          title: display?.title ?? request.toolCall.title ?? openCodeToolName(request.toolCall),
-          detail: display?.detail ?? JSON.stringify(input ?? request.toolCall.title ?? ''),
-          canAlwaysAllow:
-            Boolean(toolSignature) &&
-            request.options.some((option) => option.kind === 'allow_always'),
-          raw: request.toolCall,
-        },
-        confirmationType: kind,
-        ...(toolSignature ? { signature: toolSignature } : {}),
-        ...(mcpTool ? { mcpTools: [permissionTarget(mcpTool, input)] } : {}),
-        signal,
-        canApproveFor: (actor) => isOpenCodeProvider(actor.provider) && allows(actor.autonomy),
-      });
+  const outcome =
+    allows(control.autonomy) && !interactions.requiresApprovalReview?.(kind, request.toolCall)
+      ? 'proceed_once'
+      : await interactions.requestApproval({
+          request: {
+            appSessionId,
+            requestId: nextInteractionRequestId(),
+            kind,
+            title: display?.title ?? request.toolCall.title ?? openCodeToolName(request.toolCall),
+            detail: display?.detail ?? JSON.stringify(input ?? request.toolCall.title ?? ''),
+            canAlwaysAllow:
+              Boolean(toolSignature) &&
+              request.options.some((option) => option.kind === 'allow_always'),
+            raw: request.toolCall,
+          },
+          confirmationType: kind,
+          ...(toolSignature ? { signature: toolSignature } : {}),
+          ...(mcpTool ? { mcpTools: [permissionTarget(mcpTool, input)] } : {}),
+          signal,
+          canApproveFor: (actor) => isOpenCodeProvider(actor.provider) && allows(actor.autonomy),
+        });
   if (outcome === 'cancel' || isCancelled()) return cancelled;
   const option = permissionOption(request.options, outcome);
   return option ? { outcome: { outcome: 'selected', optionId: option.optionId } } : cancelled;

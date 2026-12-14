@@ -141,6 +141,7 @@ import {
   SessionLifecycle,
   type AutomaticSessionLaunch,
   type SessionLifecycleDependencies,
+  type ScheduledTurnOptions,
   type LiveSession,
   type StartedLocalMcpResources,
 } from './SessionLifecycle.js';
@@ -1918,9 +1919,9 @@ export class SessionManager {
     appSessionId: string,
     prompt: string,
     isCurrent: () => boolean,
-    wakingProjectLead = false,
+    options?: ScheduledTurnOptions,
   ): Promise<AutomationDeliveryReceipt> {
-    return this.lifecycle.deliverScheduled(appSessionId, prompt, isCurrent, wakingProjectLead);
+    return this.lifecycle.deliverScheduled(appSessionId, prompt, isCurrent, options);
   }
 
   steerRunningTurn(
@@ -2018,6 +2019,18 @@ export class SessionManager {
     options?: { projectLead?: boolean },
   ) {
     return this.interactions.approveFor(source, target, requestId, decision, options);
+  }
+
+  canOpenInBackground(appSessionId: string): boolean {
+    const summary = this.registry.getCanonicalSummary(appSessionId);
+    return (
+      this.isSessionLive(appSessionId) ||
+      (summary !== undefined && canOpenSessionInBackground(summary, this.registry, this.lineage))
+    );
+  }
+
+  canRunOutsideWatch(id: string, clientId: string, cap: Autonomy | undefined) {
+    return this.sidebarSessions.canRunWatch(id, clientId, cap);
   }
 
   /** Whether this conversation is open right now, rather than merely known. */
