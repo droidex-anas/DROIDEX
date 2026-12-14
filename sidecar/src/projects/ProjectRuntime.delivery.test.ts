@@ -8,7 +8,7 @@ import { PrAutoFixService } from '../pullRequests/PrAutoFixService.js';
 import { PrAutoFixStore } from '../pullRequests/prAutoFixStore.js';
 import { FakeFactorySession } from '../testing/fakeFactoryRuntime.js';
 import { writeProviderConversation } from '../testing/historyCharacterizationSupport.js';
-import { start, testLimits, toolCaller } from '../testing/leadToolFixture.js';
+import { end, plan, start, testLimits, toolCaller } from '../testing/leadToolFixture.js';
 import { projectRuntime, runningWorker } from '../testing/projectRuntimeFixture.js';
 import { errorEvents } from '../testing/sessionManagerTestContext.js';
 import { sessionGuidance } from '../sessionGuidance.js';
@@ -153,6 +153,51 @@ test('done Auto-fix and start_agent share three slots and release ports to the q
   assert.deepEqual(await wake(), { status: 'busy', retryOn: 'capacity' });
   assert.equal(h.runtime.loadCalls.length, loads);
   assert.equal(resumed.prompts.length, 1);
+});
+
+test('paused and queued workers cannot bypass three occupied slots with a manual turn', async (t) => {
+  const { h, runtime, call, projects, id, appSessionId } = await runningWorker(t);
+  await call('interrupt_agent', end);
+  writeProviderConversation(h.home, appSessionId, 'Implement the change');
+  const resumed = new FakeFactorySession(appSessionId, {}, h.calls);
+  h.runtime.loadQueue.set(appSessionId, [resumed]);
+  await call('update_plan', {
+    ...plan,
+    base_version: (await projects.readPlan(id))?.version,
+    tasks: plan.tasks.map((task) => ({ ...task, harness: 'droid' })),
+  });
+  const workers = ['T2', 'T3', 'T4'].map((task) => new FakeFactorySession(task, {}, h.calls));
+  h.runtime.createQueue.push(...workers);
+  for (const worker of workers) {
+    await call('start_agent', { ...start, task: worker.sessionId });
+    await worker.waitForPrompts(1);
+    assert.ok(h.runtime.createCalls.at(-1)?.extraEnv?.DROIDEX_PORT_RANGE);
+  }
+  const streams = workers.map((worker) => worker.deferNextStream());
+  const turns = workers.map(({ sessionId }) =>
+    h.handle({ type: 'session.send', appSessionId: sessionId, text: 'Keep working' }),
+  );
+  try {
+    await Promise.all(workers.map((worker) => worker.waitForPrompts(2)));
+    for (const state of ['paused', 'queued']) {
+      if (state === 'queued') await call('start_agent', { ...start, worker: 'W1' });
+      await h.handle({ type: 'session.send', appSessionId, text: 'Run again' });
+      assert.deepEqual(resumed.prompts, []);
+      assert.match(errorEvents(h.events).at(-1)?.message ?? '', new RegExp(`W1 is ${state}`));
+      assert.equal(h.runtime.loadCalls.length, 0);
+      assert.equal(h.manager.isSessionLive(appSessionId), false);
+      assert.ok(workers.every((worker) => h.manager.sessionSummary(worker.sessionId)?.streaming));
+      assert.match(await call('list_agents', {}), /"running":3/);
+      assert.equal(await runtime.mayContinue(appSessionId), false);
+      const entry = await runtime.serve({ id: appSessionId, isCurrent: () => true });
+      assert.ok(entry?.retainWorkerPorts);
+      await assert.rejects(entry.retainWorkerPorts(), /no longer active/);
+    }
+  } finally {
+    for (const stream of streams) stream.resolve();
+    await Promise.all(turns);
+    await h.waitForIdle();
+  }
 });
 
 test('Auto-fix cannot wake an unported paused worker alongside three running workers', async (t) => {

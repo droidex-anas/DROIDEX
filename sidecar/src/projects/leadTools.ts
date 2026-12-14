@@ -461,6 +461,8 @@ export function leadTools(
       !('decision' in reply)
     ) {
       const answer = 'option' in reply ? reply.option : reply.text;
+      if ('text' in reply && !answer.trim())
+        throw new Error('This is a question; give option or text.');
       await projects.answerWorkerQuestion(projectId, target.worker, () => {
         current();
         return port.messageWorker(session, `From the lead:\n\n${answer}`);
@@ -1178,7 +1180,7 @@ function questionAnswer(
       );
     return { option };
   }
-  if (!text?.trim()) throw new Error('This is a question; give option or text.');
+  if (text === undefined) throw new Error('This is a question; give option or text.');
   return { text };
 }
 

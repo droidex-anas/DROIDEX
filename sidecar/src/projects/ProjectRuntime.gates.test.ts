@@ -110,6 +110,37 @@ test('a lead answers a v2 choice and custom companion with one reply', async (t)
   }
 });
 
+test('answer_agent preserves exact choices and rejects unmatched blank form lines', async (t) => {
+  const { call, elicit, flush } = await gateWorker(t);
+  const { form, formId } = await elicit({
+    type: 'object',
+    properties: {
+      color: { type: 'string', enum: [' red ', 'red'] },
+      spacing: { type: 'string', enum: ['   ', 'none'] },
+      name: { type: 'string' },
+    },
+    required: ['color', 'spacing', 'name'],
+  });
+  const answer = (text: string, refusal?: RegExp) =>
+    call('answer_agent', { task: 'T1', request_id: formId, text }, refusal);
+  await answer(' red \n  \nSample', /one non-empty line/);
+  await answer(' red \n   \n   ', /one non-empty line/);
+  await answer(' red \r\n   \r\nSample');
+  assert.deepEqual(await form, {
+    action: 'accept',
+    content: { color: ' red ', spacing: '   ', name: 'Sample' },
+  });
+  await flush();
+  const blank = await elicit({
+    type: 'object',
+    properties: { spacing: { type: 'string', enum: ['   ', 'none'] }, note: { type: 'string' } },
+    required: ['spacing'],
+  });
+  await call('answer_agent', { task: 'T1', request_id: blank.formId, text: '   \n' });
+  assert.deepEqual(await blank.form, { action: 'accept', content: { spacing: '   ' } });
+  await flush();
+});
+
 test('invalid typed answers leave the native question pending for a lead retry', async (t) => {
   const { h, call, flush, appSessionId, elicit } = await gateWorker(t);
   const { form, formId } = await elicit({

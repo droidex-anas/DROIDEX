@@ -672,8 +672,12 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
       const task = record.tasks
         .find((entry) => entry.id === taskId)
         ?.workers.find((w) => w.id === workerId);
-      if (task?.appSessionId !== session.id || (task.resumeState ?? task.state) !== 'working')
-        return undefined;
+      if (task?.appSessionId !== session.id)
+        throw new Error('This Project worker is no longer active.');
+      // Finished chats can open for history. Only a leased Auto-fix can take a turn.
+      if (task.state === 'done' || task.state === 'stopped') return undefined;
+      if ((task.resumeState ?? task.state) !== 'working')
+        throw new Error('This Project worker is no longer active.');
       const saved = parsePortRange(task.ports);
       if (!saved) return undefined;
       if (!(await this.portRanges.reserve(key, saved)))
@@ -1080,18 +1084,20 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
       .some(
         (worker) =>
           worker.appSessionId === appSessionId &&
-          (worker.pendingStart !== undefined ||
-            worker.state === 'done' ||
-            worker.state === 'stopped'),
+          (worker.pendingStart !== undefined || worker.state !== 'working'),
       );
     return Promise.resolve(!blocked);
   }
 
-  /** A finished worker's checkout is the lead's to verify, so its chat takes no manual turn. */
   refusedTurn(appSessionId: string): string | undefined {
     const worker = this.findWorker(appSessionId)?.worker;
-    const finished = worker?.state === 'done' || worker?.state === 'stopped';
-    return finished ? `${worker.id} has finished. Ask the lead to start a new worker.` : undefined;
+    if (!worker || worker.state === 'working') return undefined;
+    if (worker.state === 'paused')
+      return `${worker.id} is paused. Use the failure card to resume or move it, or ask the lead to restart it.`;
+    if (worker.state === 'queued') return `${worker.id} is queued for a worker slot.`;
+    if (worker.state === 'waiting on you')
+      return `${worker.id} is waiting on you. Answer its request first.`;
+    return `${worker.id} has finished. Ask the lead to start a new worker.`;
   }
 
   /** A failure's reset came: the worker it stopped carries on, on the same harness. A held lead was released with the wake. */
@@ -1572,11 +1578,17 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
       const asked = this.questions.get(appSessionId)?.get(requestId)?.questions;
       if (!asked?.length) throw new Error('That question is no longer waiting.');
       const words = 'option' in answer ? answer.option : answer.text;
-      const replies =
-        asked.length === 1 ? [words] : words.split(/\r?\n/).map((line) => line.trim());
+      const replies = asked.length === 1 ? [words] : words.split(/\r?\n/);
       if (
         replies.length > asked.length ||
-        asked.some((field, i) => !replies[i] && !('optional' in field && field.optional))
+        asked.some((field, i) => {
+          if ('optional' in field && field.optional) return false;
+          const reply = replies.at(i);
+          return (
+            reply === undefined ||
+            (!reply.trim() && !field.options.some((opt) => opt.label === reply))
+          );
+        })
       )
         throw new Error('Give one non-empty line per required question in text, in order.');
       landed = this.manager.answerQuestion(

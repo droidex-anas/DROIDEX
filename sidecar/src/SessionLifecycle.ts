@@ -29,6 +29,7 @@ import type { CanvasTurnLeases, CanvasTurns } from './canvas/canvasTurnContext.j
 import { readDesignSystemManifest } from './canvas/designSystemManifest.js';
 import type { ProjectRole } from './projects/projectMcpPolicy.js';
 import {
+  projectToolRole,
   projectToolSet,
   type ProjectSessionRef,
   type WorkerPortUse,
@@ -2424,6 +2425,12 @@ export class SessionLifecycle {
       // reopens the chat, as a send to any released chat does.
       if (liveSession.turn.closeMode === 'preserve-pending' && !delivery && !prompt.appStarted)
         await this.sendPrompt(appSessionId, prompt);
+      return;
+    }
+    if (projectToolRole(liveSession.summary) === 'worker' && !liveSession.releaseWorkerPorts) {
+      delivery?.declined('stale');
+      if (!delivery)
+        d.emitError({ appSessionId, message: 'This worker has no reserved port range.' });
       return;
     }
     publishFirstTurn?.();

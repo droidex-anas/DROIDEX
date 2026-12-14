@@ -58,7 +58,7 @@ export interface ProjectSessionTools {
   >;
   /** Whether a turn the chat was running when DROIDEX stopped may continue on its own. */
   mayContinue(appSessionId: string): Promise<boolean>;
-  /** Why the chat may take no new turn: its Project worker has finished. */
+  /** Why the Project worker cannot take a manual turn. */
   refusedTurn(appSessionId: string): string | undefined;
   /** The user typed into a chat; a lead may pass these words on as the user's. */
   heardUser(appSessionId: string, text: string, kind: 'turn' | 'steer'): void;
