@@ -1140,7 +1140,7 @@ export class SessionManager {
       refusedTurn: (requestedAppSessionId) => {
         const summary = this.registry.resolveSummary(requestedAppSessionId);
         return summary?.projectTools
-          ? this.projectTools?.refusedTurn(summary.appSessionId)
+          ? this.projectTools?.refusedTurn(summary.appSessionId, summary.projectTools)
           : undefined;
       },
       onTurnEnded: ({ summary }, turn, error) => {
@@ -1299,7 +1299,8 @@ export class SessionManager {
       canOpenInBackground,
       mayContinue: async (summary) =>
         !summary.projectTools ||
-        (await this.projectTools?.mayContinue(summary.appSessionId)) !== false,
+        (await this.projectTools?.mayContinue(summary.appSessionId, summary.projectTools)) !==
+          false,
       lifecycle: {
         resume: (id) => this.lifecycle.resume(id, true),
         continueTurn: (id, prompt) => {

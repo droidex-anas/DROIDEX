@@ -5,6 +5,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import type {
   DroidProfile,
   ProjectLead,
+  ProjectToolSet,
   ProviderKind,
   ProviderStatus,
   ServerEvent,
@@ -44,6 +45,7 @@ import { parsePortRange, portRangeEnv, PortRanges, type PortRange } from './port
 import type { ProjectRole } from './projectMcpPolicy.js';
 import { createProjectMcpServer } from './projectMcpServer.js';
 import {
+  projectToolRole,
   projectToolSet,
   roleByMembership,
   type ProjectSessionRef,
@@ -672,8 +674,12 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
       const task = record.tasks
         .find((entry) => entry.id === taskId)
         ?.workers.find((w) => w.id === workerId);
-      if (task?.appSessionId !== session.id || (task.resumeState ?? task.state) !== 'working')
-        return undefined;
+      if (task?.appSessionId !== session.id)
+        throw new Error('This Project worker is no longer active.');
+      // Finished chats can open for history. Only a leased Auto-fix can take a turn.
+      if (task.state === 'done' || task.state === 'stopped') return undefined;
+      if ((task.resumeState ?? task.state) !== 'working')
+        throw new Error('This Project worker is no longer active.');
       const saved = parsePortRange(task.ports);
       if (!saved) return undefined;
       if (!(await this.portRanges.reserve(key, saved)))
@@ -1072,26 +1078,28 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
   }
 
   /** A worker whose start was never settled, or whose run ended, waits for the user, not for its turn to resume. */
-  mayContinue(appSessionId: string): Promise<boolean> {
-    const blocked = this.projects
-      .list()
-      .flatMap(({ id }) => this.projects.find(id)?.tasks ?? [])
-      .flatMap((t) => t.workers)
-      .some(
-        (worker) =>
-          worker.appSessionId === appSessionId &&
-          (worker.pendingStart !== undefined ||
-            worker.state === 'done' ||
-            worker.state === 'stopped'),
-      );
-    return Promise.resolve(!blocked);
+  mayContinue(appSessionId: string, projectTools?: ProjectToolSet): Promise<boolean> {
+    const worker = this.findWorker(appSessionId)?.worker;
+    return Promise.resolve(
+      worker
+        ? worker.state === 'working' && worker.pendingStart === undefined
+        : projectToolRole({ projectTools }) !== 'worker',
+    );
   }
 
-  /** A finished worker's checkout is the lead's to verify, so its chat takes no manual turn. */
-  refusedTurn(appSessionId: string): string | undefined {
+  refusedTurn(appSessionId: string, projectTools: ProjectToolSet): string | undefined {
     const worker = this.findWorker(appSessionId)?.worker;
-    const finished = worker?.state === 'done' || worker?.state === 'stopped';
-    return finished ? `${worker.id} has finished. Ask the lead to start a new worker.` : undefined;
+    if (!worker)
+      return projectToolRole({ projectTools }) === 'worker'
+        ? 'This Project worker is no longer active.'
+        : undefined;
+    if (worker.pendingStart !== undefined)
+      return `${worker.id} is still starting. Wait for its start check to settle.`;
+    if ((worker.resumeState ?? worker.state) === 'working') return undefined;
+    if (worker.state === 'paused')
+      return `${worker.id} is paused. Use the failure card to resume or move it, or ask the lead to restart it.`;
+    if (worker.state === 'queued') return `${worker.id} is queued for a worker slot.`;
+    return `${worker.id} has finished. Ask the lead to start a new worker.`;
   }
 
   /** A failure's reset came: the worker it stopped carries on, on the same harness. A held lead was released with the wake. */
@@ -1572,17 +1580,30 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
       const asked = this.questions.get(appSessionId)?.get(requestId)?.questions;
       if (!asked?.length) throw new Error('That question is no longer waiting.');
       const words = 'option' in answer ? answer.option : answer.text;
-      const replies =
-        asked.length === 1 ? [words] : words.split(/\r?\n/).map((line) => line.trim());
+      const replies = asked.length === 1 ? [words] : words.split(/\r?\n/);
       if (
         replies.length > asked.length ||
-        asked.some((field, i) => !replies[i] && !('optional' in field && field.optional))
+        asked.some((field, i) => {
+          if ('optional' in field && field.optional) return false;
+          const reply = replies.at(i);
+          return (
+            reply === undefined ||
+            (!reply.trim() && !field.options.some((opt) => opt.label === reply))
+          );
+        })
       )
         throw new Error('Give one non-empty line per required question in text, in order.');
       landed = this.manager.answerQuestion(
         appSessionId,
         requestId,
-        asked.map(({ index, question }, i) => ({ index, question, answer: replies[i] ?? '' })),
+        replies.map((reply, i) => {
+          const { index, question, options } = asked[i];
+          return {
+            index,
+            question,
+            answer: options.length || asked.length === 1 ? reply : reply.trim(),
+          };
+        }),
       );
       this.questions.get(appSessionId)?.delete(requestId);
     }

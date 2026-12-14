@@ -57,14 +57,14 @@ export interface ProjectSessionTools {
     | undefined
   >;
   /** Whether a turn the chat was running when DROIDEX stopped may continue on its own. */
-  mayContinue(appSessionId: string): Promise<boolean>;
-  /** Why the chat may take no new turn: its Project worker has finished. */
-  refusedTurn(appSessionId: string): string | undefined;
+  mayContinue(appSessionId: string, projectTools: ProjectToolSet): Promise<boolean>;
+  /** Why the Project worker cannot take a manual turn. */
+  refusedTurn(appSessionId: string, projectTools: ProjectToolSet): string | undefined;
   /** The user typed into a chat; a lead may pass these words on as the user's. */
   heardUser(appSessionId: string, text: string, kind: 'turn' | 'steer'): void;
 }
 
-/** An archived Project gives no role: its sessions open as ordinary chats. */
+/** Archived Projects grant no tools. Their worker chats remain history-only. */
 export function roleByMembership(
   records: readonly Readonly<ProjectRecord>[],
   appSessionId: string,

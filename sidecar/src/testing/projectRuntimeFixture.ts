@@ -39,11 +39,11 @@ export async function projectRuntime(
         if (entry) served.set(entry.caller.role, entry);
         return entry;
       },
-      async mayContinue(appSessionId) {
-        return (await observer.runtime?.mayContinue(appSessionId)) ?? false;
+      async mayContinue(appSessionId, projectTools) {
+        return (await observer.runtime?.mayContinue(appSessionId, projectTools)) ?? false;
       },
-      refusedTurn(appSessionId) {
-        return observer.runtime?.refusedTurn(appSessionId);
+      refusedTurn(appSessionId, projectTools) {
+        return observer.runtime?.refusedTurn(appSessionId, projectTools);
       },
       heardUser(appSessionId, text, kind) {
         observer.runtime?.heardUser(appSessionId, text, kind);

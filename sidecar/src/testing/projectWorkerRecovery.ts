@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { createSdkMcpServer } from '@factory/droid-sdk/node';
 import { droidexUserDataDir } from '../droidexPaths.js';
 import { LiveRuntimeJournal, liveRuntimeJournalPath } from '../liveRuntimeJournal.js';
+import { portRangeEnv } from '../projects/portRanges.js';
 import { ProviderTranscriptFile } from '../providers/ProviderTranscriptFile.js';
 import { readFullTranscript } from './sessionTranscriptSupport.js';
 import { PROJECT_WORKER_GUIDE } from '../sessionGuidance.js';
@@ -21,6 +22,11 @@ export function projectWorkerRecovery() {
             ? {
                 caller: { role: 'worker', projectId: 'project', taskId: 'T1', workerId: 'W1' },
                 server: createSdkMcpServer({ name: 'droidex-project', tools: [] }),
+                retainWorkerPorts: () =>
+                  Promise.resolve({
+                    extraEnv: portRangeEnv({ start: 4100, end: 4109 }),
+                    release: () => undefined,
+                  }),
               }
             : undefined,
         ),

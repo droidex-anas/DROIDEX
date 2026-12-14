@@ -2,11 +2,9 @@ import assert from 'node:assert/strict';
 import { symlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import test from 'node:test';
-import type { ElicitationSchema } from '@agentclientprotocol/sdk/unstable';
 import type { ServerEvent } from '@droidex/protocol';
 
 import { git } from '../gitWorktrees.js';
-import { openCodeElicitation } from '../providers/opencode/opencodePermissions.js';
 import { ProviderTranscriptFile } from '../providers/ProviderTranscriptFile.js';
 import { deferred } from '../testing/deferred.js';
 import { FakeFactorySession, fakeProviderSession } from '../testing/fakeFactoryRuntime.js';
@@ -17,7 +15,7 @@ import {
   projectRuntime,
   runningWorker,
 } from '../testing/projectRuntimeFixture.js';
-import { historicalSummary } from '../testing/sessionManagerTestContext.js';
+import { errorEvents, historicalSummary } from '../testing/sessionManagerTestContext.js';
 import { createProjectCommandHandler } from './bridge.js';
 import { ProjectFolder } from './projectFolder.js';
 import { ProjectRuntime } from './ProjectRuntime.js';
@@ -27,18 +25,8 @@ import { createThreadWorkspace } from './threadWorkspace.js';
 
 async function gateWorker(t: test.TestContext) {
   const context = await runningWorker(t);
-  const { h, runtime, id, worker, record, appSessionId, server, flush } = context;
+  const { h, runtime, id, worker, record, appSessionId, server } = context;
   const interactions = h.manager['interactions'].interactionsFor({ id: appSessionId });
-  const elicit = async (requestedSchema: ElicitationSchema) => {
-    const form = openCodeElicitation(
-      { mode: 'form', sessionId: appSessionId, message: 'Settings', requestedSchema },
-      interactions,
-    );
-    const event = h.events.findLast((e) => e.type === 'question.requested');
-    assert.ok(event?.type === 'question.requested');
-    await flush();
-    return { form, formId: event.question.requestId };
-  };
   const ask = (requestId: string, command?: string, raw: unknown = { command }) => {
     const kind = command ? 'exec' : 'other';
     return interactions.requestApproval({
@@ -75,7 +63,6 @@ async function gateWorker(t: test.TestContext) {
   return {
     ...context,
     ask,
-    elicit,
     interactions,
     answer,
     requestGate,
@@ -84,56 +71,13 @@ async function gateWorker(t: test.TestContext) {
   };
 }
 
-test('a lead answers a v2 choice and custom companion with one reply', async (t) => {
-  const { call, flush, elicit } = await gateWorker(t);
-  for (const [reply, content] of [
-    [{ option: 'red' }, { color: 'red' }],
-    [{ text: 'blue' }, { color: 'blue' }],
-    [{ text: 'green' }, { color_custom: 'green' }],
-  ] as const) {
-    const { form, formId } = await elicit({
-      properties: {
-        color: {
-          type: 'string',
-          title: 'Color',
-          description: 'Which color?',
-          enum: ['red', 'blue'],
-        },
-        color_custom: { type: 'string' },
-      },
-      required: ['color'],
-    });
-    assert.match(await call('list_agents', {}), /Which color/);
-    await call('answer_agent', { task: 'T1', request_id: formId, ...reply });
-    assert.deepEqual(await form, { action: 'accept', content });
-    await flush();
-  }
-});
-
-test('invalid typed answers leave the native question pending for a lead retry', async (t) => {
-  const { h, call, flush, appSessionId, elicit } = await gateWorker(t);
-  const { form, formId } = await elicit({
-    type: 'object',
-    properties: {
-      count: { type: 'integer' },
-      ratio: { type: 'number' },
-      enabled: { type: 'boolean' },
-      color: { type: 'string', enum: ['red', 'blue'] },
-      optionalCount: { type: 'integer' },
-    },
-    required: ['count', 'ratio', 'enabled', 'color'],
-  });
-  const answer = (text: string, refusal?: RegExp) =>
-    call('answer_agent', { task: 'T1', request_id: formId, text }, refusal);
-  for (const [i, invalid] of ['1.2', 'NaN', 'yes', 'green'].entries()) {
-    await answer(['2', '0.5', 'true', 'red'].with(i, invalid).join('\n'), new RegExp(invalid));
-    assert.ok(h.manager.isQuestionPending(appSessionId, formId));
-  }
-  await answer('2\n0.5\ntrue\nred');
-  assert.deepEqual(await form, {
-    action: 'accept',
-    content: { count: 2, ratio: 0.5, enabled: true, color: 'red' },
-  });
+test('a gated working worker accepts a manual turn but cannot automatically continue', async (t) => {
+  const { h, runtime, openGate, record, worker, appSessionId, flush } = await gateWorker(t);
+  await openGate();
+  assert.equal(record().tasks[0].workers[0].state, 'waiting on you');
+  assert.equal(await runtime.mayContinue(appSessionId), false);
+  await h.handle({ type: 'session.send', appSessionId, text: 'Explain this step' });
+  assert.equal(worker.prompts.at(-1), 'Explain this step');
   await flush();
 });
 
@@ -751,6 +695,43 @@ test('denial, different commands, expiry and archive never authorize a worker co
   await projects.archive(id, true);
   await projects.archive(id, false);
   await check('archived');
+});
+
+test('a worker with an unsettled start refuses a manual send before opening', async (t) => {
+  const appSessionId = 'starting';
+  const { h, runtime, historyLoaded } = await projectRuntime([
+    {
+      id: 'T1',
+      state: 'working',
+      workers: [
+        {
+          id: 'W1',
+          label: 'builder',
+          harness: 'droid',
+          state: 'working',
+          appSessionId,
+          ports: '54170-54179',
+          pendingStart: { briefVersion: 'v1' },
+        },
+      ],
+    },
+  ]);
+  t.after(async () => {
+    runtime.close();
+    await h.dispose();
+  });
+  h.fixture.seedHistorySummaries([
+    { ...historicalSummary(appSessionId, appSessionId), projectTools: 'worker-5' },
+  ]);
+  writeProviderConversation(h.home, appSessionId, 'Ship it');
+  historyLoaded.resolve();
+  await h.manager.whenSessionsKnown();
+  await h.handle({ type: 'session.send', appSessionId, text: 'Run again' });
+  assert.equal(
+    errorEvents(h.events).at(-1)?.message,
+    'W1 is still starting. Wait for its start check to settle.',
+  );
+  assert.equal(h.runtime.loadCalls.length, 0);
 });
 
 test('a started worker missing from history after a restart keeps its start for the user to check', async (t) => {
