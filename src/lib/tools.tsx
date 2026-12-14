@@ -333,6 +333,21 @@ export function isProjectUpdateCall(event: { kind?: string; toolName?: string })
   return droidex?.family === 'project' && droidex.tool === 'notify_user';
 }
 
+/** The lead's updates that reached the user: notify_user calls whose own result came back clean. */
+export function postedProjectUpdates(events: readonly TranscriptEvent[]): TranscriptEvent[] {
+  const posted = new Set(
+    events.flatMap((event) =>
+      event.kind === 'tool_result' && event.toolUseId && !event.isError && !event.interrupted
+        ? [event.toolUseId]
+        : [],
+    ),
+  );
+  return events.filter(
+    (event) =>
+      isProjectUpdateCall(event) && event.toolUseId !== undefined && posted.has(event.toolUseId),
+  );
+}
+
 function said(
   failed: boolean | undefined,
   verb: string,

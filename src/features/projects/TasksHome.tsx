@@ -1,4 +1,4 @@
-import { useContext, useEffect, useState, type ReactNode } from 'react';
+import { useContext, useState, type ReactNode } from 'react';
 import { Check } from '@droidex/icons';
 import type {
   ArtifactRecord,
@@ -19,11 +19,11 @@ import { LibraryArtifactChip } from '../../components/composer/LibraryArtifactCh
 import { Button } from '../../components/ui/Button';
 import { RowCaret } from '../../components/ui/Row';
 import { Tooltip } from '../../components/ui/Tooltip';
-import { bridge } from '../../lib/bridge';
-import { searchLibraryArtifacts } from '../library/libraryClient';
 import { PROVIDER_LABELS } from '../providers/providerIdentity';
+import { outputsByTask } from './projectOutputs';
 import { ProjectTaskTitles } from './projectTaskTitles';
 import { PullRequestChip, StateWord, WorkerHarness } from './TaskBadges';
+import { groupTasks, shownTaskState, type ShownTaskState } from './taskGroups';
 import type { ProjectRead } from './useProjectRead';
 import {
   AnswerError,
@@ -39,14 +39,7 @@ import {
   type WaitingEntry,
 } from './WaitingStrip';
 
-const RUNNING: readonly ProjectTaskView['state'][] = [
-  'working',
-  'queued',
-  'paused',
-  'waiting on you',
-];
 const OUTPUTS_SHOWN = 6;
-const LIBRARY_CHANGE_COALESCE_MS = 180;
 
 type Sessions = Partial<Record<string, SessionSummary>>;
 
@@ -55,6 +48,7 @@ type Sessions = Partial<Record<string, SessionSummary>>;
 export function TasksHome({
   project,
   plan,
+  artifacts,
   doneOpen,
   onDoneOpen,
   onOpenWorker,
@@ -62,6 +56,8 @@ export function TasksHome({
 }: {
   project: ProjectView;
   plan: ProjectRead<ProjectPlan | null>;
+  /** What the Project saved to the Library for the user. */
+  artifacts: readonly ArtifactRecord[];
   /** Kept by the Project view, so it survives opening a task and coming back. */
   doneOpen: boolean;
   onDoneOpen: (open: boolean) => void;
@@ -70,16 +66,32 @@ export function TasksHome({
 }) {
   const entries = useWaitingEntries(project);
   const sessions = useStoreSelector((state) => workerSessions(state, project), shallowEqual);
-  const artifacts = useProjectOutputs(project);
   const specs = new Map(plan.value?.tasks.map((task) => [task.id, task]) ?? []);
   const tasks = [...project.tasks].sort(
     (a, b) => (specs.get(a.id)?.order ?? 0) - (specs.get(b.id)?.order ?? 0),
   );
-  // A task stays here while it also waits on the user, so each of its workers is one click away.
-  const running = tasks.filter((task) => RUNNING.includes(task.state));
-  const upNext = tasks.filter((task) => task.state === 'planned');
-  const done = tasks.filter((task) => task.state === 'done');
+  const { running, checking, paused, upNext, done, held } = groupTasks(
+    tasks,
+    new Set(entries.flatMap((entry) => entryTask(entry) ?? [])),
+  );
   const byTask = outputsByTask(project, artifacts);
+  // Workers a request opens. A task listed only in Needs you keeps its other
+  // workers and its outputs in reach under its first request.
+  const opened = new Set(
+    entries.flatMap((entry) => {
+      const worker = workerOf(project, entry);
+      return worker?.appSessionId ? worker.id : [];
+    }),
+  );
+  const heldUnder = (entry: WaitingEntry) => {
+    const task = held.find((candidate) => candidate.id === entryTask(entry));
+    if (!task || entries.find((other) => entryTask(other) === task.id) !== entry) return undefined;
+    return {
+      taskId: task.id,
+      workers: task.workers.filter((worker) => !opened.has(worker.id)),
+      outputs: byTask.get(task.id) ?? [],
+    };
+  };
   const pullRequests = [...new Set(project.tasks.flatMap(pullRequestUrls))];
 
   const row = (task: ProjectTaskView) => (
@@ -117,7 +129,10 @@ export function TasksHome({
               archived={project.archivedAt !== undefined}
               entry={entry}
               worker={workerOf(project, entry)}
+              heldTask={heldUnder(entry)}
+              sessions={sessions}
               onOpenWorker={onOpenWorker}
+              onOpenArtifact={onOpenArtifact}
             />
           ))}
         </Group>
@@ -125,6 +140,16 @@ export function TasksHome({
       {running.length > 0 && (
         <Group title="Running" count={running.length}>
           {running.map(row)}
+        </Group>
+      )}
+      {checking.length > 0 && (
+        <Group title="Lead checking" count={checking.length}>
+          {checking.map(row)}
+        </Group>
+      )}
+      {paused.length > 0 && (
+        <Group title="Paused" count={paused.length}>
+          {paused.map(row)}
         </Group>
       )}
       {upNext.length > 0 && (
@@ -286,20 +311,27 @@ function NeedsYouRow({
   archived,
   entry,
   worker,
+  heldTask,
+  sessions,
   onOpenWorker,
+  onOpenArtifact,
 }: {
   projectId: string;
   archived: boolean;
   entry: WaitingEntry;
   worker: ProjectWorkerView | undefined;
+  /** For a task listed only in Needs you: its workers no request opens, and its outputs. */
+  heldTask: { taskId: string; workers: ProjectWorkerView[]; outputs: ArtifactRecord[] } | undefined;
+  sessions: Sessions;
   onOpenWorker: (workerId: string) => void;
+  onOpenArtifact: (artifact: ArtifactRecord) => void;
 }) {
   const titles = useContext(ProjectTaskTitles);
   const answer = useAnswer(projectId, entry.key);
   const reply = takesReply(entry);
   const [answering, setAnswering] = useState(false);
   const [expanded, setExpanded] = useState(false);
-  const taskId = entry.kind === 'permission' ? entry.taskId : entry.item.taskId;
+  const taskId = entryTask(entry);
   const word = waitingKind(entry);
   const text = waitingText(entry);
   const long = text.length > SHORT_TEXT || text.includes('\n');
@@ -379,6 +411,29 @@ function NeedsYouRow({
         )}
         <AnswerError error={answer.error} />
       </RowFrame>
+      {heldTask && heldTask.workers.length > 0 && (
+        <ul aria-label={`${heldTask.taskId} workers`} className="flex flex-col pl-4">
+          {heldTask.workers.map((entry) => (
+            <WorkerRow
+              key={entry.id}
+              worker={entry}
+              session={entry.appSessionId ? sessions[entry.appSessionId] : undefined}
+              onOpenWorker={onOpenWorker}
+            />
+          ))}
+        </ul>
+      )}
+      {heldTask && heldTask.outputs.length > 0 && (
+        <div
+          aria-label={`${heldTask.taskId} outputs`}
+          role="group"
+          className="flex flex-wrap gap-1.5 pb-1 pl-9 pt-0.5"
+        >
+          {heldTask.outputs.slice(0, 3).map((artifact) => (
+            <OutputChip key={artifact.id} artifact={artifact} onOpen={onOpenArtifact} />
+          ))}
+        </div>
+      )}
     </li>
   );
 }
@@ -417,6 +472,7 @@ function TaskRow({
   const session = worker?.appSessionId ? sessions[worker.appSessionId] : undefined;
   const provider = session?.provider ?? worker?.harness ?? spec?.harness;
   const pullRequests = new Set(pullRequestUrls(task)).size;
+  const state = shownTaskState(task);
 
   const card = (
     <RowFrame
@@ -435,9 +491,9 @@ function TaskRow({
           {/* A planned task's group already says it is up next. */}
           {task.state !== 'planned' && (
             <span className="pointer-events-none flex min-w-0 gap-1 text-caption text-muted">
-              <StateWord state={task.state} />
-              {statusDetail(task) && (
-                <span className="min-w-0 truncate">· {statusDetail(task)}</span>
+              <StateWord state={state} />
+              {statusDetail(task, state) && (
+                <span className="min-w-0 truncate">· {statusDetail(task, state)}</span>
               )}
             </span>
           )}
@@ -558,12 +614,12 @@ function TaskDetails({ task, spec }: { task: ProjectTaskView; spec: ProjectPlanT
 }
 
 // The latest thing a worker said about the task, else what its state means.
-function statusDetail(task: ProjectTaskView): string | undefined {
+function statusDetail(task: ProjectTaskView, state: ShownTaskState): string | undefined {
   let latest: ProjectWorkerView | undefined;
   for (const worker of task.workers)
     if (worker.lastReport && (worker.reportedAt ?? 0) >= (latest?.reportedAt ?? 0)) latest = worker;
   if (latest?.lastReport) return latest.lastReport;
-  if (task.state === 'queued') return 'waiting for a free slot';
+  if (state === 'queued') return 'waiting for a free slot';
   return undefined;
 }
 
@@ -573,6 +629,10 @@ function pullRequestUrls(task: ProjectTaskView): string[] {
 
 function countLabel(count: number, noun: string): string {
   return `${String(count)} ${noun}${count === 1 ? '' : 's'}`;
+}
+
+function entryTask(entry: WaitingEntry): string | undefined {
+  return entry.kind === 'permission' ? entry.taskId : entry.item.taskId;
 }
 
 function workerOf(project: ProjectView, entry: WaitingEntry): ProjectWorkerView | undefined {
@@ -589,60 +649,4 @@ function workerSessions(state: AppState, project: ProjectView): Sessions {
     if (session) found[session.appSessionId] = session;
   }
   return found;
-}
-
-// The artifacts each task's workers made, by the chat that made them.
-function outputsByTask(
-  project: ProjectView,
-  artifacts: readonly ArtifactRecord[],
-): Map<string, ArtifactRecord[]> {
-  const taskOf = new Map<string, string>();
-  for (const task of project.tasks)
-    for (const worker of task.workers)
-      if (worker.appSessionId) taskOf.set(worker.appSessionId, task.id);
-  const found = new Map<string, ArtifactRecord[]>();
-  for (const artifact of artifacts) {
-    const taskId = artifact.appSessionId ? taskOf.get(artifact.appSessionId) : undefined;
-    if (taskId) found.set(taskId, [...(found.get(taskId) ?? []), artifact]);
-  }
-  return found;
-}
-
-/* What the Project made for the user, as the Library saved it. The team's own
-   files (the plan, briefs and handoffs) live in the Project folder and are
-   left out. */
-function useProjectOutputs(project: ProjectView): ArtifactRecord[] {
-  const [artifacts, setArtifacts] = useState<ArtifactRecord[]>([]);
-  const [libraryRevision, setLibraryRevision] = useState(0);
-  const { id, folder, updatedAt } = project;
-  // A worker can save an output without the project itself changing.
-  useEffect(() => {
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const unsubscribe = bridge.subscribe((event) => {
-      if (event.type !== 'library.changed') return;
-      clearTimeout(timer);
-      timer = setTimeout(() => {
-        setLibraryRevision((revision) => revision + 1);
-      }, LIBRARY_CHANGE_COALESCE_MS);
-    });
-    return () => {
-      clearTimeout(timer);
-      unsubscribe();
-    };
-  }, []);
-  useEffect(() => {
-    let current = true;
-    searchLibraryArtifacts({ projectId: id }).then(
-      (found) => {
-        if (!current) return;
-        setArtifacts(found.filter((artifact) => !artifact.sourcePath?.startsWith(folder)));
-      },
-      // Outputs are extras: the Library being unreachable leaves the section out.
-      () => undefined,
-    );
-    return () => {
-      current = false;
-    };
-  }, [id, folder, updatedAt, libraryRevision]);
-  return artifacts;
 }

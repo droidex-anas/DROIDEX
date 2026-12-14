@@ -24,6 +24,7 @@ export const PANEL_WIDTH = { initial: 340, min: 280, max: 560 };
 export function ProjectPanel({
   project,
   plan,
+  artifacts,
   views,
   width,
   minWidth,
@@ -39,6 +40,7 @@ export function ProjectPanel({
 }: {
   project: ProjectView;
   plan: ProjectRead<ProjectPlan | null>;
+  artifacts: readonly ArtifactRecord[];
   views: readonly PanelView[];
   /** As shown, within the room the window leaves. */
   width: number;
@@ -82,6 +84,7 @@ export function ProjectPanel({
         <TasksHome
           project={project}
           plan={plan}
+          artifacts={artifacts}
           doneOpen={doneOpen}
           onDoneOpen={onDoneOpen}
           onOpenWorker={openWorker}

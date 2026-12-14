@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { firstShownChat, readToStart, type ChatHistory } from './projectFeed';
+import type { TranscriptEvent } from '@droidex/protocol';
+import { firstShownChat, readToStart, shownTranscripts, type ChatHistory } from './projectFeed';
 
 const loaded: ChatHistory = { loaded: true, olderCursor: undefined };
 const paged: ChatHistory = { loaded: true, olderCursor: 'c1' };
@@ -16,6 +17,17 @@ test('an earlier lead joins the feed only once the newer chat is read to its fir
 test('a newer chat whose first page has not arrived keeps the earlier lead out', () => {
   assert.equal(readToStart(notYet), false);
   assert.equal(firstShownChat([loaded, notYet]), 1);
+});
+
+test("an earlier lead's transcript counts only once the feed shows it", () => {
+  const said = (appSessionId: string): TranscriptEvent[] => [
+    { id: appSessionId, appSessionId, role: 'primary', kind: 'text', text: 'Hi', ts: 1 },
+  ];
+  const transcripts = { old: said('old'), new: said('new') };
+  const paging = { transcripts, historyLoaded: { new: true }, historyCursor: { new: 'c1' } };
+  assert.deepEqual(Object.keys(shownTranscripts(paging, ['old', 'new'])), ['new']);
+  const read = { transcripts, historyLoaded: { new: true }, historyCursor: {} };
+  assert.deepEqual(Object.keys(shownTranscripts(read, ['old', 'new'])), ['old', 'new']);
 });
 
 test('a single chat is always shown', () => {

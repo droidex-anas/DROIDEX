@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from 'react';
 import { Project } from '@droidex/icons';
-import type { ProjectLead, ProjectView, SessionSummary } from '@droidex/protocol';
+import type { ArtifactRecord, ProjectLead, ProjectView, SessionSummary } from '@droidex/protocol';
 import { shallowEqual, useStoreSelector, type AppState } from '../../hooks/useStore';
 import { sessionIsLive } from '../../lib/sessions';
 import { CompactComposer } from '../../components/composer/CompactComposer';
@@ -19,6 +19,9 @@ import {
 import { sessionModelDisplay } from '../providers/sessionModelDisplay';
 import { messageProject, setProjectLead, type ProjectLeadChoice } from './client';
 import { LeadPicker } from './LeadPicker';
+import { shownTranscripts } from './projectFeed';
+import { outputsByUpdate } from './projectOutputs';
+import { ProjectUpdateOutputs } from './projectUpdateOutputs';
 import { SessionFeed, type FeedPart } from './SessionFeed';
 import { shortModel, useModelName } from './TaskBadges';
 import { WaitingStrip } from './WaitingStrip';
@@ -31,13 +34,18 @@ const COLUMN = 'mx-auto w-full max-w-4xl px-10';
    lead has a chat, a message wakes it. */
 export function LeadChat({
   project,
+  artifacts,
   waitingShown,
   onOpenWorker,
+  onOpenArtifact,
 }: {
   project: ProjectView;
+  /** What the Project saved to the Library, shown under the updates that announce it. */
+  artifacts: readonly ArtifactRecord[];
   /** The Tasks panel is closed, so what waits on the user shows here. */
   waitingShown: boolean;
   onOpenWorker: (workerId: string) => void;
+  onOpenArtifact: (artifact: ArtifactRecord) => void;
 }) {
   const leadId = project.lead.appSessionId;
   const lead = useStoreSelector((state): SessionSummary | undefined => {
@@ -65,22 +73,38 @@ export function LeadChat({
     [leads],
   );
   const previous = project.earlierLeads?.at(-1);
+  const leadIds = parts.map((part) => part.appSessionId).join(' ');
+  // Only what the feed shows, so an earlier lead's hidden update claims no output.
+  const transcripts = useStoreSelector(
+    (state) => shownTranscripts(state, leadIds.split(' ')),
+    shallowEqual,
+  );
+  const live = lead !== undefined && sessionIsLive(lead);
+  const outputs = useMemo(
+    () => ({
+      byUpdate: outputsByUpdate(Object.values(transcripts), project, artifacts, live),
+      open: onOpenArtifact,
+    }),
+    [transcripts, project, artifacts, live, onOpenArtifact],
+  );
 
   return (
     <section aria-label="Project chat" className="flex min-h-0 min-w-0 flex-1 flex-col">
       {parts.length > 0 ? (
-        <SessionFeed
-          parts={parts}
-          live={lead !== undefined && sessionIsLive(lead)}
-          cwd={lead?.cwd ?? project.cwd}
-          className={`${COLUMN} min-w-0 py-6`}
-          empty="The lead hasn't said anything yet."
-          tail={
-            !leadId &&
-            previous &&
-            !archived && <LeadSwitch lead={project.lead} previous={previous} pending />
-          }
-        />
+        <ProjectUpdateOutputs.Provider value={outputs}>
+          <SessionFeed
+            parts={parts}
+            live={live}
+            cwd={lead?.cwd ?? project.cwd}
+            className={`${COLUMN} min-w-0 py-6`}
+            empty="The lead hasn't said anything yet."
+            tail={
+              !leadId &&
+              previous &&
+              !archived && <LeadSwitch lead={project.lead} previous={previous} pending />
+            }
+          />
+        </ProjectUpdateOutputs.Provider>
       ) : (
         <div className="flex min-h-0 flex-1 items-center justify-center px-10">
           <EmptyState

@@ -1074,6 +1074,7 @@ function reduceAction(state: AppState, action: Action): AppState {
         ids,
         action.pr,
         state.activeAppSessionId,
+        state.prAutoFixWatches,
       );
       return chatMetadata ? { ...state, chatMetadata } : state;
     }

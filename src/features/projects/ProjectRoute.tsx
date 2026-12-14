@@ -1,6 +1,14 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type RefObject,
+} from 'react';
 import { Bell, PanelRight, Project } from '@droidex/icons';
-import type { ProjectView } from '@droidex/protocol';
+import type { ArtifactRecord, ProjectView } from '@droidex/protocol';
 import { useStoreSelector } from '../../hooks/useStore';
 import { linkedPr } from '../../lib/chatMetadata';
 import { getLocalStorage } from '../../lib/localStorage';
@@ -15,6 +23,7 @@ import { readProjectPlan, useProjects } from './client';
 import { LeadChat } from './LeadChat';
 import { PANEL_WIDTH, ProjectPanel, type PanelView } from './ProjectPanel';
 import { ProjectMenu } from './ProjectMenu';
+import { useProjectOutputs } from './projectOutputs';
 import { ProjectTaskTitles } from './projectTaskTitles';
 import { useProjectRead } from './useProjectRead';
 import { useWaitingEntries } from './WaitingStrip';
@@ -72,6 +81,7 @@ function ProjectWorkspace({ project, leadPx }: { project: ProjectView; leadPx: n
     focusNext.current = null;
   }, [panelOpen]);
   const plan = useProjectRead(project.id, project.updatedAt, readProjectPlan);
+  const artifacts = useProjectOutputs(project);
   const titles = useMemo(
     () => new Map(plan.value?.tasks.map((task) => [task.id, task.title]) ?? []),
     [plan.value],
@@ -95,6 +105,11 @@ function ProjectWorkspace({ project, leadPx }: { project: ProjectView; leadPx: n
   const openWorker = (workerId: string) => {
     open({ kind: 'worker', workerId });
   };
+  // Stable, so the lead's updates keep their rows while the chat streams.
+  const openArtifact = useCallback((artifact: ArtifactRecord) => {
+    setViews((stack) => pushView(stack, { kind: 'artifact', artifact }));
+    setPanelOpen(true);
+  }, []);
   // A handoff the lead read opens beside its chat, as one opened from its task does.
   const toolActions = useMemo<ToolActions>(
     () => ({
@@ -164,13 +179,20 @@ function ProjectWorkspace({ project, leadPx }: { project: ProjectView; leadPx: n
             )}
           </header>
           <ToolActionsContext.Provider value={toolActions}>
-            <LeadChat project={project} waitingShown={!panelOpen} onOpenWorker={openWorker} />
+            <LeadChat
+              project={project}
+              artifacts={artifacts}
+              waitingShown={!panelOpen}
+              onOpenWorker={openWorker}
+              onOpenArtifact={openArtifact}
+            />
           </ToolActionsContext.Provider>
         </div>
         {panelOpen && (
           <ProjectPanel
             project={project}
             plan={plan}
+            artifacts={artifacts}
             views={views}
             width={shownWidth}
             minWidth={minWidth}

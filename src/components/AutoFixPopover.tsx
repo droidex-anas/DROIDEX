@@ -1,6 +1,7 @@
 import { useState, type ReactNode, type RefObject } from 'react';
 import type { PrAutoFixWatch } from '@droidex/protocol';
 import { bridge } from '../lib/bridge';
+import { openExternal } from '../lib/onboarding';
 import { Button } from './ui/Button';
 import { Popover } from './ui/Popover';
 
@@ -8,11 +9,13 @@ export default function AutoFixPopover({
   anchorRef,
   onClose,
   watch,
+  prUrl,
   children,
 }: {
   anchorRef: RefObject<HTMLButtonElement | null>;
   onClose: () => void;
   watch?: PrAutoFixWatch;
+  prUrl: string;
   children: ReactNode;
 }) {
   const [pending, setPending] = useState<PrAutoFixWatch>();
@@ -52,6 +55,17 @@ export default function AutoFixPopover({
             </Button>
           </div>
         )}
+        <Button
+          size="sm"
+          variant="ghost"
+          className="self-start"
+          title={prUrl}
+          onClick={() => {
+            void openExternal(prUrl);
+          }}
+        >
+          Open PR
+        </Button>
       </div>
     </Popover>
   );

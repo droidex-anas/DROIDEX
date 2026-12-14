@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import type {
+  ArtifactRecord,
   ClientCommand,
   ProjectView,
   ServerEvent,
@@ -60,9 +61,11 @@ async function openProject(
   {
     project = PROJECT,
     lead,
+    artifacts = [],
   }: {
     project?: ProjectView;
     lead?: { session: SessionSummary; transcript: TranscriptEvent[] };
+    artifacts?: ArtifactRecord[];
   } = {},
 ) {
   const files = new Map([
@@ -163,6 +166,13 @@ async function openProject(
                 progress: [],
                 transcripts: lead.transcript,
               });
+            return;
+          case 'library.artifact.search':
+            send({
+              type: 'library.artifact.search.result',
+              requestId: command.requestId,
+              artifacts,
+            });
             return;
           case 'project.message':
             messages.push(command.text);
@@ -277,7 +287,7 @@ test("a finished worker's handoff opens in the panel, and Back leads home", asyn
 test('a task with several workers lists each under it and opens the one picked', async ({
   page,
 }) => {
-  await openProject(page);
+  const bridge = await openProject(page);
   await expect(page.getByRole('heading', { level: 1 })).toContainText('1 of 2 done');
   await expect(page.getByTestId('sidebar-project-waiting')).toHaveCount(0);
   const panel = page.getByTestId('project-panel');
@@ -299,6 +309,169 @@ test('a task with several workers lists each under it and opens the one picked',
   await expect(detail.getByRole('textbox', { name: 'Prompt' })).toContainText(
     'Message W3, the T2 reviewer',
   );
+  // A working worker's open PR takes Auto-fix PR in place of the plain link.
+  await expect(detail.getByRole('button', { name: 'PR #7, Auto-fix PR: Off' })).toBeVisible();
+  await expect(detail.getByRole('button', { name: 'Open pull request #7' })).toHaveCount(0);
+  // The PR itself stays one step away, inside Auto-fix PR's popover.
+  await detail.getByRole('button', { name: 'PR #7, Auto-fix PR: Off' }).click();
+  const openPr = page
+    .getByRole('dialog', { name: 'Auto-fix PR' })
+    .getByRole('button', { name: 'Open PR' });
+  await expect(openPr).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(openPr).toHaveCount(0);
+
+  await expect(page.getByTestId('sidebar-project-watching')).toHaveCount(0);
+  bridge.emit({
+    type: 'pr_autofix.updated',
+    appSessionId: 'worker-3',
+    watch: {
+      appSessionId: 'worker-3',
+      repoCwd: '/repo',
+      prUrl: 'https://github.com/o/r/pull/7',
+      prNumber: 7,
+      enabled: true,
+      status: 'watching',
+      maxWakes: 10,
+      wakesUsed: 0,
+    },
+  });
+  await expect(page.getByTestId('sidebar-project-watching')).toBeVisible();
+
+  // Once the watch reads the PR merged, the header only links out.
+  bridge.emit({
+    type: 'pr_autofix.updated',
+    appSessionId: 'worker-3',
+    watch: {
+      appSessionId: 'worker-3',
+      repoCwd: '/repo',
+      prUrl: 'https://github.com/o/r/pull/7',
+      prNumber: 7,
+      prState: 'MERGED',
+      enabled: false,
+      status: 'stopped',
+      maxWakes: 10,
+      wakesUsed: 0,
+    },
+  });
+  await expect(detail.getByRole('button', { name: 'Open pull request #7' })).toBeVisible();
+  await expect(detail.getByRole('button', { name: /Auto-fix PR/ })).toHaveCount(0);
+  await expect(page.getByTestId('sidebar-project-watching')).toHaveCount(0);
+});
+
+test("a lead question about a paused task keeps that task's workers openable from Needs you", async ({
+  page,
+}) => {
+  const project: ProjectView = {
+    ...PROJECT,
+    tasks: [
+      ...PROJECT.tasks,
+      {
+        id: 'T3',
+        state: 'paused',
+        workers: [
+          {
+            id: 'W4',
+            label: 'builder',
+            harness: 'droid',
+            appSessionId: 'worker-4',
+            state: 'paused',
+          },
+        ],
+      },
+    ],
+  };
+  const bridge = await openProject(page, { project });
+  bridge.emit({
+    type: 'projects.snapshot',
+    projects: [
+      {
+        ...project,
+        waiting: [
+          {
+            id: 'q-1',
+            kind: 'question',
+            taskId: 'T3',
+            text: 'Should the old tokenizer stay behind a flag?',
+            options: [],
+            createdAt: 2,
+          },
+        ],
+      },
+    ],
+  });
+  const panel = page.getByTestId('project-panel');
+  const needsYou = panel.getByTestId('project-needs-you');
+  await expect(needsYou).toContainText('Should the old tokenizer stay behind a flag?');
+  // Listed once: under Needs you, not again under Paused.
+  await expect(panel.getByRole('region', { name: 'Paused' })).toHaveCount(0);
+  const workers = needsYou.getByRole('list', { name: 'T3 workers' });
+  await expect(workers.getByRole('button', { name: 'Open W4, builder' })).toBeVisible();
+  await workers.getByTestId('project-worker').click();
+  await expect(panel.getByTestId('project-worker-detail')).toContainText('W4 · builder');
+});
+
+test("a worker's request on a held task lists its finished sibling and outputs once", async ({
+  page,
+}) => {
+  const worker = (id: string, state: 'waiting on you' | 'done') =>
+    ({ id, label: 'builder', harness: 'droid', appSessionId: `session-${id}`, state }) as const;
+  const project: ProjectView = {
+    ...PROJECT,
+    tasks: [
+      ...PROJECT.tasks,
+      {
+        id: 'T3',
+        state: 'waiting on you',
+        workers: [worker('W4', 'waiting on you'), worker('W5', 'done')],
+      },
+    ],
+  };
+  const report: ArtifactRecord = {
+    id: 'report',
+    kind: 'doc',
+    title: 'Tokenizer report',
+    mimeType: 'text/markdown',
+    ext: 'md',
+    sizeBytes: 1,
+    authorKind: 'agent',
+    appSessionId: 'session-W5',
+    projectId: project.id,
+    tags: [],
+    previewText: '',
+    versionCount: 1,
+    currentVersion: 1,
+    pinned: false,
+    archived: false,
+    createdAt: 1,
+    updatedAt: 1,
+  };
+  const bridge = await openProject(page, { project, artifacts: [report] });
+  const ask = { kind: 'gate' as const, taskId: 'T3', workerId: 'W4', options: [], createdAt: 2 };
+  bridge.emit({
+    type: 'projects.snapshot',
+    projects: [
+      {
+        ...project,
+        waiting: [
+          { ...ask, id: 'gate-1', text: 'deploy: vercel --prod' },
+          { ...ask, id: 'gate-2', text: 'npm publish' },
+        ],
+      },
+    ],
+  });
+  const panel = page.getByTestId('project-panel');
+  const needsYou = panel.getByTestId('project-needs-you');
+  await expect(needsYou).toContainText('npm publish');
+  const workers = needsYou.getByRole('list', { name: 'T3 workers' });
+  await expect(workers).toHaveCount(1);
+  await expect(workers.getByTestId('project-worker')).toHaveCount(1);
+  // The task's outputs stay in reach while Needs you holds it.
+  const outputs = needsYou.getByRole('group', { name: 'T3 outputs' });
+  await expect(outputs).toHaveCount(1);
+  await expect(outputs.getByRole('button', { name: 'Tokenizer report' })).toBeVisible();
+  await workers.getByTestId('project-worker').click();
+  await expect(panel.getByTestId('project-worker-detail')).toContainText('W5 · builder');
 });
 
 test('deleting asks first, and Cancel gives focus back to the project menu', async ({ page }) => {

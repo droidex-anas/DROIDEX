@@ -2,10 +2,12 @@ import { useMemo } from 'react';
 import type { ProjectTaskView, ProjectWorkerView, SessionSummary } from '@droidex/protocol';
 import { useStoreSelector, type AppState } from '../../hooks/useStore';
 import { sessionIsLive } from '../../lib/sessions';
+import { AutoFixPr } from '../../components/AutoFixPr';
 import PromptInput from '../../components/PromptInput';
 import { Button } from '../../components/ui/Button';
 import { SessionFeed } from './SessionFeed';
 import { PullRequestChip, SharedWorktreeMark, StateWord, WorkerHarness } from './TaskBadges';
+import { workerPullRequest } from './workerPullRequest';
 
 /* One worker's conversation in the panel, with its own composer: the user can
    write to the worker, change its model or answer its requests here. The
@@ -45,7 +47,12 @@ export function WorkerDetail({
             Handoff
           </Button>
         )}
-        {worker.pullRequestUrl && <PullRequestChip url={worker.pullRequestUrl} />}
+        {/* A working worker's open PR takes Auto-fix PR, as any chat's does; a finished one's only links out. */}
+        {session && !finished ? (
+          <WorkerPullRequest appSessionId={session.appSessionId} url={worker.pullRequestUrl} />
+        ) : (
+          worker.pullRequestUrl && <PullRequestChip url={worker.pullRequestUrl} />
+        )}
       </div>
       {session ? (
         <SessionFeed
@@ -72,4 +79,20 @@ export function WorkerDetail({
       )}
     </div>
   );
+}
+
+function WorkerPullRequest({ appSessionId, url }: { appSessionId: string; url?: string }) {
+  const metadata = useStoreSelector((state) => {
+    const chats: Partial<AppState['chatMetadata']> = state.chatMetadata;
+    return chats[appSessionId];
+  });
+  const watch = useStoreSelector((state) => {
+    const watches: Partial<AppState['prAutoFixWatches']> = state.prAutoFixWatches;
+    return watches[appSessionId];
+  });
+  const shown = workerPullRequest(url, metadata, watch);
+  if (!shown) return null;
+  if (shown.watchable)
+    return <AutoFixPr surface="header" keepPr appSessionId={appSessionId} pr={shown.pr} />;
+  return <PullRequestChip url={shown.pr.url} />;
 }
