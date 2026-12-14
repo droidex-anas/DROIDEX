@@ -76,19 +76,22 @@ export function ArtifactsSection({
   const [showArchived, setShowArchived] = useState(false);
   const [view, setView] = useState<LibraryView>(loadLibraryView);
 
-  const { localActiveCount, localArchivedCount } = useMemo(() => {
+  const { localActiveCount, localArchivedCount, localListedCount } = useMemo(() => {
     let active = 0;
     let archived = 0;
+    // What the unfiltered view shows: uploads live under Files only.
+    let listed = 0;
     for (const item of artifacts) {
       if (item.archived) archived += 1;
       else active += 1;
+      if (!item.archived && (changesOnly || matchesType(item, 'all'))) listed += 1;
     }
-    return { localActiveCount: active, localArchivedCount: archived };
-  }, [artifacts]);
+    return { localActiveCount: active, localArchivedCount: archived, localListedCount: listed };
+  }, [artifacts, changesOnly]);
   const activeCount = Math.max(localActiveCount, totalActiveCount ?? 0);
   const archivedCount = Math.max(localArchivedCount, totalArchivedCount ?? 0);
   const hasUncappedItems =
-    (!showArchived && localActiveCount === 0 && activeCount > 0) ||
+    (!showArchived && localListedCount === 0 && activeCount > 0) ||
     (artifacts.length === 0 && (totalCount ?? 0) > 0);
 
   const projectNames = useMemo(() => {
@@ -131,13 +134,23 @@ export function ArtifactsSection({
   const [remoteState, setRemoteState] = useState<
     | { status: 'idle' }
     | { status: 'loading' }
-    | { status: 'ready'; rows: ArtifactRecord[] }
+    | { status: 'ready'; key: string; rows: ArtifactRecord[] }
     | { status: 'error'; message: string }
   >({ status: 'idle' });
   const [retryNonce, setRetryNonce] = useState(0);
   const searchSeqRef = useRef(0);
   const needsRemote = hasFilters || showArchived || hasUncappedItems;
-  const remoteResults = remoteState.status === 'ready' ? remoteState.rows : null;
+  // Rows answer the filters that asked for them; older rows wait out the next answer unused.
+  const remoteKey = JSON.stringify([
+    changesOnly,
+    query.trim(),
+    typeFilter,
+    projectFilter,
+    showArchived,
+  ]);
+  const remoteResults =
+    remoteState.status === 'ready' && remoteState.key === remoteKey ? remoteState.rows : null;
+  const remotePending = needsRemote && !remoteResults && remoteState.status !== 'error';
 
   useEffect(() => {
     if (!needsRemote) {
@@ -163,7 +176,8 @@ export function ArtifactsSection({
         ...(showArchived ? { includeArchived: true } : {}),
       })
         .then((rows) => {
-          if (searchSeqRef.current === seq) setRemoteState({ status: 'ready', rows });
+          if (searchSeqRef.current === seq)
+            setRemoteState({ status: 'ready', key: remoteKey, rows });
         })
         .catch((cause: unknown) => {
           if (searchSeqRef.current === seq) {
@@ -183,6 +197,7 @@ export function ArtifactsSection({
     needsRemote,
     projectFilter,
     query,
+    remoteKey,
     retryNonce,
     showArchived,
     typeFilter,
@@ -354,10 +369,7 @@ export function ArtifactsSection({
             Retry
           </Button>
         </EmptyState>
-      ) : !hasFilters &&
-        filtered.length === 0 &&
-        hasUncappedItems &&
-        remoteState.status !== 'ready' ? (
+      ) : filtered.length === 0 && remotePending ? (
         <div role="status" aria-label="Loading artifacts" className="space-y-3">
           {[0, 1, 2].map((idx) => (
             <div key={idx} className="h-12 animate-pulse rounded-lg bg-surface" />

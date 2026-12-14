@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { ChatPlus, Pin, PinOff, Trash } from '@droidex/icons';
 import type { ArtifactRecord } from '@droidex/protocol';
 import { ModelIcon } from '../../components/ModelIcon';
@@ -31,6 +32,15 @@ export function ArtifactListRow({
   onDelete,
 }: ArtifactListRowProps) {
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const deleteRef = useRef<HTMLButtonElement>(null);
+  const cancelRef = useRef<HTMLButtonElement>(null);
+  // The confirm replaces the row, so focus moves with it and comes back to the trash button.
+  const askToDelete = (asking: boolean) => {
+    flushSync(() => {
+      setConfirmDelete(asking);
+    });
+    (asking ? cancelRef : deleteRef).current?.focus();
+  };
   const { author, provider, context, details } = artifactByline(artifact, projectTitle);
 
   if (confirmDelete) {
@@ -38,16 +48,22 @@ export function ArtifactListRow({
       <div
         role="alertdialog"
         aria-label={`Delete ${artifact.title}`}
+        onKeyDown={(event) => {
+          if (event.key !== 'Escape') return;
+          event.stopPropagation();
+          askToDelete(false);
+        }}
         className="flex h-control-lg items-center gap-2 rounded-lg bg-elevated px-3"
       >
         <span className="min-w-0 flex-1 truncate text-body-strong text-primary">
           Delete “{artifact.title}”?
         </span>
         <Button
+          ref={cancelRef}
           variant="secondary"
           size="sm"
           onClick={() => {
-            setConfirmDelete(false);
+            askToDelete(false);
           }}
         >
           Cancel
@@ -73,13 +89,13 @@ export function ArtifactListRow({
         artifact.archived && 'opacity-65',
       )}
     >
-      <Tooltip label={details} className="min-w-0 flex-1">
+      <Tooltip label={details} className="min-w-0 flex-1 self-stretch">
         <button
           type="button"
           onClick={() => {
             onOpen(artifact);
           }}
-          className="flex w-full min-w-0 cursor-pointer items-center gap-2.5 text-left"
+          className="flex h-full w-full min-w-0 cursor-pointer items-center gap-2.5 text-left"
         >
           <ArtifactGlyph artifact={artifact} objectUrl={objectUrl} />
           <span className="min-w-0 shrink truncate text-body-strong text-primary">
@@ -116,12 +132,13 @@ export function ArtifactListRow({
             }}
           />
           <Button
+            ref={deleteRef}
             variant="ghost"
             size="sm"
             icon={Trash}
             aria-label={`Delete ${artifact.title}`}
             onClick={() => {
-              setConfirmDelete(true);
+              askToDelete(true);
             }}
           />
         </div>
@@ -152,13 +169,5 @@ function ArtifactGlyph({
     );
   }
   const Icon = ARTIFACT_KIND_META[listedKind(artifact)].icon;
-  return (
-    <Icon
-      className={cn(
-        'size-icon-md shrink-0',
-        artifact.kind === 'design' ? 'text-presence-violet' : 'text-muted',
-      )}
-      aria-hidden="true"
-    />
-  );
+  return <Icon className="size-icon-md shrink-0 text-muted" aria-hidden="true" />;
 }
