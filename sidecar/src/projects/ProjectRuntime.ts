@@ -889,6 +889,10 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
     return {
       library: this.library,
       prAutoFix: this.prAutoFix,
+      hasActiveAutoFix: () => {
+        const run = this.doneAutoFixes.get(workspaceKey(projectId, workerId));
+        return run?.session === session && run.appSessionId === session.id && session.isCurrent();
+      },
       currentAttempt: () => {
         if (!session.isCurrent()) return undefined;
         if (opening) attempt ??= readAttempt();
@@ -944,7 +948,13 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
     if (record.lead.appSessionId === appSessionId)
       return { role: 'lead', projectId: record.id } as const;
     const worker = workersOf(record.tasks).find((w) => w.appSessionId === appSessionId);
-    if (!worker || worker.pendingStart !== undefined || worker.state === 'stopped') return;
+    if (
+      !worker ||
+      worker.pendingStart !== undefined ||
+      (worker.state !== 'working' && worker.state !== 'done') ||
+      (worker.resumeState ?? worker.state) !== worker.state
+    )
+      return;
     return {
       role: 'worker',
       projectId: record.id,
@@ -1538,7 +1548,7 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
     requestId: string,
     answer: Answer,
     isCurrent: () => boolean,
-  ): Promise<void> {
+  ): Promise<{ noteDelivered: boolean } | undefined> {
     if (!isCurrent()) throw new Error('This lead was replaced. Nothing was answered.');
     const generation = this.manager.chatGeneration(appSessionId);
     let landed: boolean;
@@ -1574,18 +1584,26 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
     if ('decision' in answer && answer.decision === 'deny' && answer.text) {
       const message = `From the lead:\n\n${answer.text}`;
       if (this.findWorker(appSessionId)?.worker.state === 'done') {
-        // Report delivery is turn-only: a refused note must never start another turn.
+        // Admission precedes the provider response. Only an acknowledgement confirms delivery.
+        let noteDelivered = false;
         await this.sessions.steer(
           appSessionId,
           message,
           () => isCurrent() && this.manager.chatGeneration(appSessionId) === generation,
           false,
-          { accepted: () => undefined, declined: () => undefined },
+          {
+            accepted: () => undefined,
+            declined: () => undefined,
+            acknowledged: () => {
+              noteDelivered = true;
+            },
+          },
         );
-      } else {
-        await this.messageWorker(appSessionId, message, isCurrent);
+        return { noteDelivered };
       }
+      await this.messageWorker(appSessionId, message, isCurrent);
     }
+    return undefined;
   }
 
   async answerGate(

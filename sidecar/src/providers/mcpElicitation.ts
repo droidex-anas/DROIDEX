@@ -1,3 +1,4 @@
+import { isIPv6 } from 'node:net';
 import { runInNewContext } from 'node:vm';
 import type { SessionQuestion } from '@droidex/protocol';
 import { z } from 'zod';
@@ -10,6 +11,34 @@ type Content = Record<string, string | number | boolean | string[]>;
 const email = z.string().email();
 const date = z.string().date();
 const dateTime = z.string().datetime({ offset: true });
+
+function isRfc3986Uri(value: string): boolean {
+  // Validate escapes before treating '%' as a component character. URL parsers
+  // normalize invalid input and impose scheme-specific rules on the authority.
+  if (/[^\x21-\x7e]|%(?![\da-f]{2})/i.test(value)) return false;
+  const parts = /^[a-z][a-z\d+.-]*:(?:\/\/([^/?#]*))?([^?#]*)(?:\?([^#]*))?(?:#(.*))?$/i.exec(
+    value,
+  );
+  if (!parts) return false;
+  const [, authority, path, query = '', fragment = ''] = parts;
+  const pathChars = /^[a-z\d._~!$&'()*+,;=:%@/-]*$/i;
+  const queryChars = /^[a-z\d._~!$&'()*+,;=:%@/?-]*$/i;
+  if (!pathChars.test(path) || !queryChars.test(query) || !queryChars.test(fragment)) return false;
+  if (!authority) return true;
+
+  const hostPort =
+    /^(?:[a-z\d._~!$&'()*+,;=:%-]*@)?(\[[^\]]*\]|[a-z\d._~!$&'()*+,;=%-]*)(?::\d*)?$/i.exec(
+      authority,
+    );
+  if (!hostPort) return false;
+  const host = hostPort[1];
+  if (!host.startsWith('[')) return true;
+  const literal = host.slice(1, -1);
+  return (
+    (!literal.includes('%') && isIPv6(literal)) ||
+    /^v[\da-f]+\.[a-z\d._~!$&'()*+,;=:-]+$/i.test(literal)
+  );
+}
 
 function validString(schema: Field | undefined, value: string) {
   if (typeof schema?.minLength === 'number' && value.length < schema.minLength) return false;
@@ -32,7 +61,7 @@ function validString(schema: Field | undefined, value: string) {
     case 'email':
       return email.safeParse(value).success;
     case 'uri':
-      return !/[\s\\<>"{}|^`]|%(?![\da-f]{2})/iu.test(value) && URL.canParse(value);
+      return isRfc3986Uri(value);
     case 'date':
       return date.safeParse(value).success;
     case 'date-time':
@@ -43,21 +72,20 @@ function validString(schema: Field | undefined, value: string) {
 }
 
 function typedSelections(text: string, exactChoice: boolean): string[] {
+  if (exactChoice) return [text];
   if (text.trimStart().startsWith('[')) {
     try {
       const items: unknown = JSON.parse(text.trim());
       if (Array.isArray(items) && items.length && items.every((item) => typeof item === 'string'))
-        return items.map((item) => item.trim()).filter(Boolean);
+        return items.filter(Boolean);
     } catch {
       // An ordinary choice label can also start with a bracket.
     }
   }
-  return exactChoice
-    ? [text]
-    : text
-        .split(',')
-        .map((item) => item.trim())
-        .filter(Boolean);
+  return text
+    .split(',')
+    .map((item) => item.trim())
+    .filter(Boolean);
 }
 
 export async function mcpElicitation(

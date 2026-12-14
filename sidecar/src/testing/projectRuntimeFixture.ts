@@ -144,6 +144,7 @@ export async function runningWorker(t: TestContext) {
     record,
     appSessionId,
     server,
+    served,
     flush,
   };
 }

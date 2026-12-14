@@ -1185,7 +1185,7 @@ export class SessionLifecycle {
    * `isCurrent` turning false withdraws it: this resolves false while the chat
    * has not taken it, and one that went on behind the turn is dropped there.
    * `now` sends it as Send now does: the turn stops and the prompt runs next.
-   * A delivery report settles at the provider call and never joins that queue.
+   * With a delivery report, wait for the provider outcome and never join that queue.
    */
   async steerRunningTurn(
     appSessionId: string,
@@ -1228,10 +1228,11 @@ export class SessionLifecycle {
       });
       return true;
     }
-    void this.handOver(appSessionId, admitted, prompt).catch((error: unknown) => {
+    const handoff = this.handOver(appSessionId, admitted, prompt).catch((error: unknown) => {
       if (!this.dependencies.isShutdownStarted())
         this.dependencies.emitError({ appSessionId, message: errMsg(error) });
     });
+    if (delivery) await handoff;
     return true;
   }
 

@@ -253,7 +253,11 @@ export class SessionInteractions {
       });
       return 'refuse';
     }
-    if (liveSession.turn?.typedTurn?.autoFix && providerSession.autonomy === 'high')
+    if (
+      liveSession.turn?.typedTurn?.autoFix &&
+      providerSession.autonomy === 'high' &&
+      projectToolRole(liveSession.summary) !== 'worker'
+    )
       return liveSession.closePromise || approval.signal?.aborted ? 'cancel' : 'proceed_once';
     const tools = approval.mcpTools ?? [];
     const isCurrent = () =>

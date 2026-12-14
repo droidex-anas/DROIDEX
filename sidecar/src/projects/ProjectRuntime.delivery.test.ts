@@ -154,8 +154,31 @@ test('done Auto-fix and start_agent share three slots and release ports to the q
   assert.equal(resumed.prompts.length, 1);
 });
 
+test('Auto-fix cannot wake an unported paused worker alongside three running workers', async (t) => {
+  const { h, runtime, projects, id, call, appSessionId, worker } = await runningWorker(t);
+  writeProviderConversation(h.home, worker.sessionId, 'Ship it');
+  const resumed = new FakeFactorySession(worker.sessionId, {}, h.calls);
+  h.runtime.loadQueue.set(worker.sessionId, [resumed]);
+  await h.manager.retireSession(appSessionId);
+  await projects.releaseWorker(id, 'W1', 'paused');
+  for (const name of ['second', 'third', 'fourth']) {
+    const other = new FakeFactorySession(name, {}, h.calls);
+    h.runtime.createQueue.push(other);
+    await call('start_agent', start);
+    await other.waitForPrompts(1);
+  }
+  assert.match(await call('list_agents', {}), /"running":3/);
+  const loads = h.runtime.loadCalls.length;
+  assert.deepEqual(await runtime.autoFix(appSessionId, 'Fix CI', () => true), {
+    status: 'cancelled',
+  });
+  assert.equal(h.runtime.loadCalls.length, loads);
+  assert.deepEqual(resumed.prompts, []);
+  assert.equal(h.manager.isSessionLive(appSessionId), false);
+});
+
 test('an open PR can wake a done worker, but stops on archive or worker stop', async (t) => {
-  const { h, id, runtime, projects, worker, server, appSessionId, call, record, flush } =
+  const { h, id, runtime, projects, worker, server, served, appSessionId, call, record, flush } =
     await runningWorker(t);
   const view = {
     url: 'https://github.com/o/r/pull/1',
@@ -185,6 +208,7 @@ test('an open PR can wake a done worker, but stops on archive or worker stop', a
       JSON.stringify(command === 'api' ? { data: { repository: { pullRequest } } } : view),
   );
   Object.assign(h.manager, { prAutoFix: watches });
+  Object.assign(runtime, { prAutoFix: watches });
   t.after(() => watches.close());
   const enable = () =>
     watches.set({ type: 'pr_autofix.set', enabled: true, appSessionId, prUrl: view.url });
@@ -206,52 +230,81 @@ test('an open PR can wake a done worker, but stops on archive or worker stop', a
   const turn = resumed.deferNextStream();
   const check = watches.check(appSessionId);
   await resumed.waitForPrompts(1);
-  await t.test(
-    'a done worker asks the lead for permission but only the user can answer a gate',
-    async () => {
-      const interactions = h.manager['interactions'].interactionsFor({ id: appSessionId });
-      const ask = (requestId: string, command: string) =>
-        interactions.requestApproval({
-          request: {
-            appSessionId,
-            requestId,
-            kind: 'exec',
-            title: 'Run',
-            detail: command,
-            raw: { command },
-            canAlwaysAllow: false,
-          },
-          confirmationType: 'exec',
-        });
-      const pending = ask('inspect', 'git status');
-      await flush();
-      assert.ok(record().inbox.some((wake) => wake.nativeRequest?.requestId === 'inspect'));
-      assert.match(await call('list_agents', {}), /"request_id":"inspect".*"gated":false/);
-      await call('answer_agent', { task: 'T1', request_id: 'inspect', decision: 'allow' });
-      assert.equal(await pending, 'proceed_once');
-      const denied = ask('revise', 'git diff');
-      await flush();
-      const steer = t.mock.method(h.runtime, 'steer', async () => true);
-      await call('answer_agent', {
-        task: 'T1',
-        request_id: 'revise',
-        decision: 'deny',
-        text: 'Use a smaller fix.',
-      });
-      assert.equal(await denied, 'refuse');
-      await flush();
-      assert.equal(steer.mock.calls.at(-1)?.arguments[0], resumed);
-      assert.equal(steer.mock.calls.at(-1)?.arguments[1], 'From the lead:\n\nUse a smaller fix.');
-      steer.mock.restore();
-      const gated = ask('release', 'gh pr comment 2');
-      await flush();
-      assert.equal(record().waiting[0]?.kind, 'gate');
-      await call('answer_agent', { task: 'T1', request_id: 'release', decision: 'allow' }, /user/);
-      await runtime.answerGate(id, record().waiting[0].id, 'Deny');
-      assert.equal(await gated, 'refuse');
-      await flush();
-    },
-  );
+  const resumedServer = served.get('worker')?.server;
+  assert.ok(resumedServer);
+  const workerCall = toolCaller(resumedServer);
+  await t.test('the leased done worker can inspect its watch but cannot report again', async () => {
+    assert.ok((await workerCall('pr_watch_status', {})).includes(view.url));
+    await workerCall('report', { status: 'working' }, /no longer the worker/);
+  });
+  const live = h.manager['registry'].getLive(appSessionId);
+  assert.ok(live);
+  const interactions = h.manager['interactions'].interactionsFor({ id: appSessionId });
+  const ask = (requestId: string, command: string) =>
+    interactions.requestApproval({
+      request: {
+        appSessionId,
+        requestId,
+        kind: 'exec',
+        title: 'Run',
+        detail: command,
+        raw: { command },
+        canAlwaysAllow: false,
+      },
+      confirmationType: 'exec',
+    });
+  await t.test('Full access still requires user approval for gh pr comment', async () => {
+    await live.session.setAutonomy('high');
+    assert.equal(live.session.autonomy, 'high');
+    const gated = ask('release', 'gh pr comment 2');
+    await flush();
+    assert.equal(record().waiting[0]?.kind, 'gate');
+    await call('answer_agent', { task: 'T1', request_id: 'release', decision: 'allow' }, /user/);
+    await runtime.answerGate(id, record().waiting[0].id, 'Deny');
+    assert.equal(await gated, 'refuse');
+    await flush();
+  });
+  await t.test('a full-access worker asks the lead for ungated permissions', async () => {
+    const pending = ask('inspect', 'git status');
+    await flush();
+    assert.ok(record().inbox.some((wake) => wake.nativeRequest?.requestId === 'inspect'));
+    assert.match(await call('list_agents', {}), /"request_id":"inspect".*"gated":false/);
+    await call('answer_agent', { task: 'T1', request_id: 'inspect', decision: 'allow' });
+    assert.equal(await pending, 'proceed_once');
+  });
+  await t.test('answer_agent reports whether a denial note reached the live turn', async () => {
+    const denied = ask('revise', 'git diff');
+    await flush();
+    const steer = t.mock.method(h.runtime, 'steer', async () => {
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      return true;
+    });
+    const accepted = await call('answer_agent', {
+      task: 'T1',
+      request_id: 'revise',
+      decision: 'deny',
+      text: 'Use a smaller fix.',
+    });
+    assert.equal(await denied, 'refuse');
+    await flush();
+    assert.equal(steer.mock.calls.at(-1)?.arguments[0], resumed);
+    assert.equal(steer.mock.calls.at(-1)?.arguments[1], 'From the lead:\n\nUse a smaller fix.');
+    steer.mock.mockImplementation(async () => false);
+    const declined = ask('retry', 'git diff');
+    await flush();
+    const result = await call('answer_agent', {
+      task: 'T1',
+      request_id: 'retry',
+      decision: 'deny',
+      text: 'Try another approach.',
+    });
+    assert.equal(await declined, 'refuse');
+    assert.match(result, /"note_delivered":false/);
+    assert.match(result, /"note_warning":".*not delivered/);
+    assert.match(accepted, /"note_delivered":true/);
+    assert.equal(live.turn.pendingSends.length, 0);
+    steer.mock.restore();
+  });
   await t.test(
     'a done worker’s Auto-fix form wakes the lead and accepts answer_agent',
     async () => {
@@ -297,6 +350,8 @@ test('an open PR can wake a done worker, but stops on archive or worker stop', a
   const updated = await check;
   assert.equal(updated?.wakesUsed, 1, JSON.stringify(updated));
   await h.waitForIdle();
+  await workerCall('pr_watch_status', {}, /no longer the worker/);
+  assert.equal(resumed.prompts.length, 1);
   assert.match(resumed.prompts[0], /Merge conflict/);
   assert.equal(watches.status(appSessionId)?.enabled, true);
   assert.deepEqual(errorEvents(h.events), []);
