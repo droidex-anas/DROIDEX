@@ -158,6 +158,7 @@ export interface ScheduledTurnOptions {
 export interface SessionPrompt {
   text: string;
   onUserAdmission?: (id: string) => void;
+  onUserDelivery?: (id: string, kind: 'turn' | 'steer') => void;
   mentions?: ProviderMention[];
   // See PrimaryTurnRequest.appStarted: set for a turn the app owes the chat.
   appStarted?: { notice?: string };
@@ -1240,14 +1241,12 @@ export class SessionLifecycle {
     mentions?: ProviderMention[],
     steerId?: string,
     canvasContext?: CanvasTurnContext,
-    admitted?: (appSessionId: string) => void,
+    onUserDelivery?: SessionPrompt['onUserDelivery'],
   ): Promise<void> {
     await this.sendPrompt(requestedAppSessionId, {
       ...sessionPrompt(text, mentions, steerId, canvasContext),
-      onUserAdmission: (appSessionId) => {
-        this.dependencies.onUserPrompt?.(appSessionId);
-        admitted?.(appSessionId);
-      },
+      onUserAdmission: this.dependencies.onUserPrompt,
+      onUserDelivery,
     });
   }
 
@@ -1359,6 +1358,7 @@ export class SessionLifecycle {
       outcome === 'withdrawn' ? 'withdrawn' : 'delivered',
     );
     if (outcome === true) prompt.delivery?.acknowledged?.();
+    if (outcome === true) prompt.onUserDelivery?.(appSessionId, 'steer');
     // The original turn may have settled or its provider been replaced while
     // steer delivery awaited. Only that turn's handle can mint this lease.
     if (
@@ -2467,7 +2467,7 @@ export class SessionLifecycle {
       liveSession.summary.appSessionId,
       prompt.canvasContext,
     );
-    const ownership = liveSession.turn.beginTypedTurn(prompt.autoFix);
+    const ownership = liveSession.turn.beginTypedTurn();
     return this.runReservedTurn(liveSession, prompt, delivery, canvasTurn, ownership);
   }
 
@@ -2495,6 +2495,8 @@ export class SessionLifecycle {
       });
       turn = d.runPrimaryTurn(liveSession, {
         prompt: prompt.text,
+        onTurnStart: prompt.onUserDelivery,
+        autoFix: prompt.autoFix,
         ...(prompt.mentions ? { mentions: prompt.mentions } : {}),
         ...(delivery ? { delivery } : {}),
         ...(prompt.appStarted ? { appStarted: prompt.appStarted } : {}),

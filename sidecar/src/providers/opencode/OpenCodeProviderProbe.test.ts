@@ -41,16 +41,17 @@ test('merges worker ports without replacing the OpenCode permission inputs', () 
     theme: string;
     default_agent: string;
     permissions: Rule[];
-    agent: Record<string, { disable: boolean; hidden: boolean; permissions: Rule[] }>;
+    agents: Record<string, { disable: boolean; hidden: boolean; permissions: Rule[] }>;
   };
   assert.equal(config.theme, 'project-theme');
   assert.equal(config.default_agent, 'build');
   assert.deepEqual(config.permissions[0], { action: '*', resource: '*', effect: 'allow' });
-  const { build, plan, general } = config.agent;
+  const { build, plan, general } = config.agents;
   for (const agent of [build, plan]) {
     assert.equal(agent.disable, false);
     assert.equal(agent.hidden, false);
     assert.equal(last(agent.permissions, 'task'), 'deny');
+    assert.equal(last(agent.permissions, 'subagent'), 'deny');
   }
   for (const action of ['edit', 'bash']) {
     assert.equal(last(config.permissions, action), 'ask');
@@ -84,11 +85,11 @@ test('a Project lead keeps only its Project tools over a permissive user config'
     'projectLead',
   );
   const config = JSON.parse(env.OPENCODE_CONFIG_CONTENT ?? '{}') as {
-    agent: Record<string, { permissions: Rule[] }>;
+    agents: Record<string, { permissions: Rule[] }>;
   };
   for (const agent of ['build', 'plan', 'general']) {
     // OpenCode applies the last matching rule, so the lead's rules must close the list.
-    const rules = config.agent[agent].permissions;
+    const rules = config.agents[agent].permissions;
     assert.deepEqual(rules.slice(-2), [
       { action: '*', resource: '*', effect: 'deny' },
       { action: 'droidex-project-*', resource: '*', effect: 'allow' },

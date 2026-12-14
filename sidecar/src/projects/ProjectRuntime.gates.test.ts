@@ -5,6 +5,7 @@ import test from 'node:test';
 import type { ServerEvent } from '@droidex/protocol';
 
 import { git } from '../gitWorktrees.js';
+import { openCodeElicitation } from '../providers/opencode/opencodePermissions.js';
 import { ProviderTranscriptFile } from '../providers/ProviderTranscriptFile.js';
 import { deferred } from '../testing/deferred.js';
 import { FakeFactorySession, fakeProviderSession } from '../testing/fakeFactoryRuntime.js';
@@ -100,6 +101,44 @@ async function gateWorker(t: test.TestContext) {
     problems,
   };
 }
+
+test('invalid typed answers leave the native question pending for a lead retry', async (t) => {
+  const { h, call, flush, appSessionId, interactions } = await gateWorker(t);
+  const form = openCodeElicitation(
+    {
+      mode: 'form',
+      sessionId: appSessionId,
+      message: 'Settings',
+      requestedSchema: {
+        type: 'object',
+        properties: {
+          count: { type: 'integer' },
+          ratio: { type: 'number' },
+          enabled: { type: 'boolean' },
+          color: { type: 'string', enum: ['red', 'blue'] },
+        },
+        required: ['count', 'ratio', 'enabled', 'color'],
+      },
+    },
+    interactions,
+  );
+  const event = h.events.findLast((e) => e.type === 'question.requested');
+  assert.ok(event?.type === 'question.requested');
+  const formId = event.question.requestId;
+  await flush();
+  const answer = (text: string, refusal?: RegExp) =>
+    call('answer_agent', { task: 'T1', request_id: formId, text }, refusal);
+  for (const [i, invalid] of ['1.2', 'NaN', 'yes', 'green'].entries()) {
+    await answer(['2', '0.5', 'true', 'red'].with(i, invalid).join('\n'), new RegExp(invalid));
+    assert.ok(h.manager.isQuestionPending(appSessionId, formId));
+  }
+  await answer('2\n0.5\ntrue\nred');
+  assert.deepEqual(await form, {
+    action: 'accept',
+    content: { count: 2, ratio: 0.5, enabled: true, color: 'red' },
+  });
+  await flush();
+});
 
 test('a readable worker permission wakes the lead, which can allow once or deny', async (t) => {
   const { call, record, ask, flush } = await gateWorker(t);

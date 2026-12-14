@@ -371,6 +371,13 @@ test("an agent's chat access starts at none, is the user's to set, and survives 
   });
   const [listed] = (await env.renderer('secrets-clients-list')).agents;
   assert.equal(listed.chatToolsInstalled, true);
+  const beforeRestart = env.toSidecar.length;
+  await env.sidecar({ kind: 'outside-watch' });
+  assert.deepEqual(env.toSidecar[beforeRestart], {
+    type: 'secrets.client-chat-access',
+    clientId: client.id,
+    chatAccess: 'medium',
+  });
 
   const second = await connect();
   assert.equal(await identify(first), null);

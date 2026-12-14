@@ -2,7 +2,7 @@ import {
   attachFailureLogs,
   ghFailure,
   ghRunner,
-  readPrSnapshot,
+  enrichPr,
   readPullRequest,
   viewPr,
   type PrSnapshot,
@@ -20,12 +20,15 @@ export function ghPullRequests(gh = 'gh'): PullRequestPort {
   return {
     async view(target, cwd, details) {
       try {
-        if (details && cwd) {
-          const snapshot = await readPrSnapshot(run, cwd, target);
+        const json = await viewPr(run, target, cwd);
+        if (!details || !cwd) return readPullRequest(json);
+        try {
+          const snapshot = await enrichPr(run, cwd, json);
           await attachFailureLogs(run, cwd, snapshot.url, snapshot.failures);
           return { ...snapshot, status: 'ok', review: snapshot.reviewDecision ?? '' };
+        } catch {
+          return readPullRequest(json);
         }
-        return readPullRequest(await viewPr(run, target, cwd));
       } catch (error) {
         const status = ghFailure(error);
         if (status) return { status };

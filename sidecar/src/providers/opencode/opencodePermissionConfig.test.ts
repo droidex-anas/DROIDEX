@@ -34,7 +34,8 @@ test('v2 rules follow inherited grants and preserve nested environment permissio
       {
         OPENCODE_CONFIG_CONTENT: JSON.stringify({
           permissions: [grant],
-          agent: { build: { permissions: [grant] } },
+          agent: { build: { description: 'legacy' }, custom: {} },
+          agents: { build: { permissions: [grant] } },
         }),
         OPENCODE_PERMISSION: JSON.stringify({ read: { 'private/*': 'deny' } }),
       },
@@ -45,8 +46,11 @@ test('v2 rules follow inherited grants and preserve nested environment permissio
       grant,
       { action: 'read', resource: 'private/*', effect: 'deny' },
     ]);
+    assert.equal(config.agent, undefined);
+    assert.equal(config.agents.build.description, 'legacy');
+    assert.deepEqual(config.agents.custom, {});
     const permissions = config.permissions.slice(2);
-    assert.deepEqual(config.agent.build.permissions, [grant, ...permissions]);
+    assert.deepEqual(config.agents.build.permissions, [grant, ...permissions]);
     assert.deepEqual(permissions[0], {
       action: '*',
       resource: '*',

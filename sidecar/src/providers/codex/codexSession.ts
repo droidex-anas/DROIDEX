@@ -370,6 +370,7 @@ export class CodexSession implements ProviderSession {
   async *stream(
     prompt: string,
     mentions?: ProviderMention[],
+    autoFix = false,
   ): AsyncGenerator<NormalizedEvent, void, undefined> {
     if (this.turn) throw new Error('This Codex session is already running a turn.');
     // Codex runs one turn per thread, and a spoken request is a turn like any
@@ -389,11 +390,13 @@ export class CodexSession implements ProviderSession {
       await this.settingsChanges;
       while (!this.permissions.isApplied) await this.permissions.synchronize();
       if (this.hasClosed) throw new Error('This Codex session is closed.');
-      this.turnAutonomy = this.autonomy;
+      // Ask for non-trusted commands even under Full access. Ordinary approvals
+      // still use the live autonomy; the next turn sends its own settings.
+      this.turnAutonomy = autoFix && this.autonomy !== 'off' ? 'low' : this.autonomy;
       this.turnStarted = new Promise<void>((resolve) => {
         this.resolveTurnStarted = resolve;
       });
-      const startedTurnId = await this.startTurn(threadId, prompt, mentions);
+      const startedTurnId = await this.startTurn(threadId, prompt, mentions, this.turnAutonomy);
       // Process death retains the stream's original failure and echoed deliveries.
       if (this.isClosed) yield* turn.drain();
       this.permissions.requireOpen();
@@ -428,6 +431,7 @@ export class CodexSession implements ProviderSession {
     threadId: string,
     prompt: string,
     mentions: ProviderMention[] | undefined,
+    autonomy: Autonomy,
   ): Promise<string | undefined> {
     const command = harnessCommand(prompt);
     if (command?.kind === 'compact') {
@@ -443,7 +447,7 @@ export class CodexSession implements ProviderSession {
         : await this.client.request<{ turn: CodexTurn }>(
             'turn/start',
             turnStartParams(threadId, prompt, mentions, {
-              autonomy: this.autonomy,
+              autonomy,
               projectRole: this.projectRole,
               model: this.model,
               ...(this.threadModel ? { threadModel: this.threadModel } : {}),

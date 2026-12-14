@@ -80,6 +80,13 @@ function createAgentSecretClients({ app, safeStorage, notifyChanged, onRevoked }
       case 'outside-watch':
         watcher = { reply, runEnded };
         listenError = null;
+        for (const client of await liveClients()) {
+          push({
+            type: 'secrets.client-chat-access',
+            clientId: client.id,
+            chatAccess: client.chatAccess ?? 'none',
+          });
+        }
         await pushPort();
         return {};
       default: // 'outside-status'

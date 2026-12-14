@@ -115,7 +115,7 @@ export async function openCodePermission(
 }
 
 function isTaskPermission(toolCall: RequestPermissionRequest['toolCall']): boolean {
-  if (openCodeToolName(toolCall).trim().toLowerCase() === 'task') return true;
+  if (['task', 'subagent'].includes(openCodeToolName(toolCall).trim().toLowerCase())) return true;
   const input = toolCall.rawInput;
   return (
     typeof input === 'object' &&
@@ -183,7 +183,26 @@ export async function openCodeElicitation(
     };
   });
   if (questions.length === 0) return { action: 'cancel' };
-  const result = await interactions.requestQuestion(questions);
+  const result = await interactions.requestQuestion(questions, (index, answer) => {
+    const { question, options } = questions[index];
+    const schema = entries[index][1];
+    const value = Number(answer);
+    const invalidNumber =
+      (schema.type === 'integer' || schema.type === 'number') &&
+      (!answer.trim() ||
+        !Number.isFinite(value) ||
+        (schema.type === 'integer' && !Number.isInteger(value)) ||
+        (typeof schema.minimum === 'number' && value < schema.minimum) ||
+        (typeof schema.maximum === 'number' && value > schema.maximum));
+    if (
+      invalidNumber ||
+      (schema.type === 'boolean' && !['true', 'false'].includes(answer)) ||
+      (options.length && !options.some(({ label }) => label === answer))
+    ) {
+      const expected = options.length ? options.map(({ label }) => label).join(', ') : schema.type;
+      throw new Error(`Invalid answer "${answer}" for "${question}". Expected ${expected}.`);
+    }
+  });
   if (result.cancelled || !interactions.isActive()) return { action: 'cancel' };
   const content: Record<string, string | number | boolean | string[]> = {};
   for (const answer of result.answers) {

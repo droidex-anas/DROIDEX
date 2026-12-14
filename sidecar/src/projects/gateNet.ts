@@ -93,12 +93,14 @@ function shellSequenceGate(
   cwd: string,
 ): PromptGate | undefined {
   let pipedFromPrevious = false;
+  let sending = false;
   for (const { words, nested, fork } of commands) {
     const sharesCwd = !pipedFromPrevious && !fork;
     pipedFromPrevious = fork === 'pipe';
     for (const sequence of nested) {
       const kind = shellSequenceGate(sequence, context, cwd);
-      if (kind) return kind;
+      if (kind === 'send-outside') sending = true;
+      else if (kind) return kind;
     }
     const command = unwrap(words, context, cwd);
     if (!command) continue;
@@ -121,8 +123,10 @@ function shellSequenceGate(
     } else {
       kind = classifyCommand(tool, args, context, commandCwd);
     }
-    if (kind) return kind;
+    if (kind === 'send-outside') sending = true;
+    else if (kind) return kind;
   }
+  if (sending) return 'send-outside';
 }
 
 function resolvePath(path: string, context: GateContext, cwd: string): string {
@@ -309,6 +313,11 @@ function git(args: string[], context: GateContext, cwd: string): PromptGate | un
   const action = args[i++];
   const flags = args.slice(i);
   if (action === 'reset' && flags.includes('--hard')) return 'delete';
+  if (action === 'merge' && !flags.includes('--abort')) {
+    const branch = branchAt(context, cwd);
+    if (branch && ['main', 'master', context.defaultBranch].includes(branch))
+      return 'merge-to-main';
+  }
   if (action === 'clean') {
     const paths = operands(flags, ['-e', '--exclude']);
     if ((paths.length ? paths : ['.']).some((path) => outside(path, context, cwd))) return 'delete';

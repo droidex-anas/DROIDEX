@@ -12,6 +12,10 @@ import {
 } from '../testing/sessionManagerTestContext.js';
 import { sessionSummary } from '../testing/sessionSummaryFixture.js';
 import { openCodePermission } from '../providers/opencode/opencodePermissions.js';
+import { claudeAutoFixHook } from '../providers/claude/claudePermissions.js';
+import { startOutsideEndpoint } from '../secrets/outsideEndpoint.js';
+import { createSecretsChannel } from '../secrets/secretsChannel.js';
+import { EventEmitter } from 'node:events';
 import { PrAutoFixService } from './PrAutoFixService.js';
 import { PrAutoFixStore } from './prAutoFixStore.js';
 import { prWatchTools } from './prWatchTools.js';
@@ -33,7 +37,7 @@ const failure = {
 
 async function fixture(
   t: TestContext,
-  canRunOutsideWatch: (id: string, clientId: string) => boolean = () => true,
+  canRunOutsideWatch: (id: string, clientId: string) => boolean | undefined = () => true,
 ) {
   const dir = await mkdtemp(join(tmpdir(), 'pr-watch-'));
   const view = {
@@ -109,6 +113,7 @@ async function fixture(
     await rm(dir, { recursive: true, force: true });
   });
   return {
+    dir,
     view,
     pullRequest,
     thread,
@@ -156,6 +161,27 @@ test(
         },
       });
     try {
+      const hook = claudeAutoFixHook(interactions).hooks[0];
+      const bash = (command: string) =>
+        hook(
+          {
+            hook_event_name: 'PreToolUse',
+            permission_mode: 'bypassPermissions',
+            tool_name: 'Bash',
+            tool_input: { command },
+            tool_use_id: 'tool',
+            session_id: appSessionId,
+            cwd: h.home,
+            transcript_path: '/unused',
+          },
+          'tool',
+          { signal: new AbortController().signal },
+        );
+      assert.deepEqual(await bash('gh pr comment --body fixed'), {});
+      assert.match(
+        JSON.stringify(await bash('gh pr comment --body fixed && git reset --hard')),
+        /deny/,
+      );
       for (const command of [
         'gh pr merge',
         'git push --force',
@@ -173,6 +199,7 @@ test(
       assert.equal(h.manager.isApprovalPending(appSessionId), false);
       for (const [command, optionId] of [
         ['git push --force', 'no'],
+        ['gh pr comment --body fixed', 'yes'],
         ['git status', 'yes'],
       ]) {
         const result = await openCodePermission(
@@ -191,6 +218,15 @@ test(
         );
         assert.deepEqual(result.outcome, { outcome: 'selected', optionId });
       }
+      const turn = h.manager['registry'].getLive(appSessionId)?.turn;
+      assert.ok(turn);
+      const voice = turn.beginDelegatedTurn(Promise.resolve());
+      assert.equal(
+        interactions.requiresApprovalReview?.('exec', { command: 'gh pr merge' }),
+        false,
+      );
+      turn.endDelegatedTurn();
+      turn.releaseDelegatedTurn(voice);
     } finally {
       gate.resolve();
     }
@@ -203,6 +239,67 @@ test(
     assert.equal(await ordinary, 'cancel');
   },
 );
+
+test('a restarted outside watch waits for main, and a chat edit cannot detach it from revocation', async (t) => {
+  const ipc = new EventEmitter();
+  let subscription = '';
+  const endpoint = startOutsideEndpoint(
+    createSecretsChannel({
+      connected: true,
+      on: ipc.on.bind(ipc),
+      send(message) {
+        if (typeof message === 'object' && message && 'id' in message)
+          subscription = String(message.id);
+        return true;
+      },
+    }),
+    () => {},
+    async () => [],
+  );
+  t.after(() => endpoint.close());
+  let restarted = false;
+  const p = await fixture(t, (_, client) => {
+    if (!restarted) return true;
+    const cap = endpoint.chatCap(client);
+    return cap === 'pending' ? undefined : cap === 'medium';
+  });
+  await p.service.set(enable, { clientId: 'test', name: 'CLI', cap: () => 'medium' });
+  await prWatchTools(() => id, undefined, p.service)[0].handler({ enabled: true, max_wakes: 7 });
+  assert.equal(new PrAutoFixStore(p.dir).load()[0].outsideClientId, 'test');
+  p.view.statusCheckRollup = [failure];
+  restarted = true;
+  await p.restart();
+  assert.equal(p.service.status(id)?.enabled, true);
+  assert.equal(p.prompts.length, 0);
+  ipc.emit('message', {
+    type: 'secrets.client-chat-access',
+    clientId: 'test',
+    chatAccess: 'medium',
+  });
+  ipc.emit('message', { type: 'secrets.result', id: subscription, ok: true, result: {} });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(endpoint.chatCap('test'), 'medium');
+  await p.service.check(id);
+  assert.equal(p.prompts.length, 1);
+  ipc.emit('message', { type: 'secrets.client-revoked', clientId: 'test' });
+  p.view.headRefOid = 'next';
+  await p.service.check(id);
+  assert.equal(p.service.status(id)?.enabled, false);
+  assert.equal(p.prompts.length, 1);
+});
+
+test('an upgraded watch recognizes a previously seen failed check even after a rerun', async (t) => {
+  const p = await fixture(t);
+  await p.service.set(enable);
+  const store = new PrAutoFixStore(p.dir);
+  const [record] = store.load();
+  record.seenFailedChecks = [JSON.stringify(['a', null, 'lint', 'old-url', 'FAILURE'])];
+  await store.save(() => [record]);
+  p.view.statusCheckRollup = [failure];
+  await p.restart();
+  assert.equal(p.prompts.length, 0);
+  assert.equal(p.service.status(id)?.wakesUsed, 0);
+});
 
 test('outside watches recheck revocation and lowered autonomy after restart', async (t) => {
   const h = createSessionManagerTestContext();

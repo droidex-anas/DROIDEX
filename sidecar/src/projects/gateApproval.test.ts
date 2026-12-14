@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import test from 'node:test';
 import type { PermissionKind } from '@droidex/protocol';
 import type { ProviderApprovalRequest } from '../providers/interactions.js';
-import { classifyApproval, singleShellCommand } from './gateApproval.js';
+import { blockedDuringAutoFix, classifyApproval, singleShellCommand } from './gateApproval.js';
 
 function approval(kind: PermissionKind, raw: unknown, detail = ''): ProviderApprovalRequest {
   return {
@@ -23,6 +26,22 @@ function gate(value: ProviderApprovalRequest) {
   const result = classifyApproval(value, { worktree: '/work', currentBranch: 'task' });
   return typeof result === 'string' ? result : result.kind;
 }
+
+test('Auto-fix protects the checkout default branch without blocking a merge into the PR branch', async (t) => {
+  const cwd = await mkdtemp(join(tmpdir(), 'watch-branch-'));
+  t.after(() => rm(cwd, { recursive: true, force: true }));
+  await mkdir(join(cwd, '.git/refs/remotes/origin'), { recursive: true });
+  await writeFile(join(cwd, '.git/refs/remotes/origin/HEAD'), 'ref: refs/remotes/origin/trunk\n');
+  const blocked = (command: string) => blockedDuringAutoFix(approval('exec', { command }), cwd);
+  await writeFile(join(cwd, '.git/HEAD'), 'ref: refs/heads/feature\n');
+  assert.equal(blocked('git merge origin/trunk'), false);
+  assert.equal(blocked('git push origin HEAD:trunk'), true);
+  assert.equal(blocked('git push origin HEAD:main'), true);
+  assert.equal(blocked('git push origin HEAD'), false);
+  await writeFile(join(cwd, '.git/HEAD'), 'ref: refs/heads/trunk\n');
+  assert.equal(blocked('git merge feature'), true);
+  assert.equal(blocked('git push'), true);
+});
 
 test('Claude and Codex shell approvals use the command, not a display title', () => {
   for (const value of [

@@ -84,7 +84,8 @@ export interface DesktopSecretsChannel extends SecretsChannel {
   onOutsideChange(listener: (change: OutsideChange) => void): void;
 }
 
-export type SecretsChannelProcess = Pick<NodeJS.Process, 'on' | 'send' | 'connected'>;
+export type SecretsChannelProcess = Pick<NodeJS.Process, 'send' | 'connected'> &
+  Pick<NodeJS.EventEmitter, 'on'>;
 
 interface PendingRequest {
   resolve: (result: unknown) => void;

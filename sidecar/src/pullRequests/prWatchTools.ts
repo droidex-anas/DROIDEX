@@ -60,7 +60,7 @@ export function prWatchTools(
                 maxWakes: input.max_wakes,
                 resetCap: input.reset_cap,
               },
-              typeof from === 'string' ? undefined : from.clientId,
+              from,
             ),
           };
         },

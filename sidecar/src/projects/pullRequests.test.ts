@@ -89,6 +89,13 @@ async function fakeGh(t: TestContext, script: string): Promise<string> {
   return path;
 }
 
+test('Enterprise PR status survives unavailable conversation details', async (t) => {
+  const url = 'https://github.example.com/o/r/pull/1';
+  const json = view([run('COMPLETED', 'FAILURE')], 'APPROVED').replace(URL, url);
+  const gh = await fakeGh(t, `echo '${json}'`);
+  assert.deepEqual(await ghPullRequests(gh).view(url, tmpdir(), true), readPullRequest(json));
+});
+
 test('gh is asked for the pull request by URL and its answer is read', async (t) => {
   const gh = await fakeGh(
     t,

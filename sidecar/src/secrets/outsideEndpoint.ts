@@ -37,9 +37,8 @@ export function startOutsideEndpoint(
   sessionTools: (caller: OutsideCaller) => Promise<DroidTool[]>,
 ) {
   const cards = new OutsideCards(emit);
-  // Each client's chat access as main last told it: with every /sessions
-  // request, and whenever the user changes it. A disconnected client has none.
-  const chatAccess = new Map<string, OutsideChatAccess>();
+  // A revoked id stays revoked even if an earlier access update arrives late.
+  const chatAccess = new Map<string, OutsideChatAccess | 'revoked'>();
   let server: Server | null = null;
   let port: number | null = null;
   // Changes apply one at a time, so a close never races the next listen.
@@ -126,7 +125,7 @@ export function startOutsideEndpoint(
       refuse(response, 503);
       return;
     }
-    if (!agent) {
+    if (!agent || chatAccess.get(agent.id) === 'revoked') {
       refuse(response, 401, { 'www-authenticate': 'Bearer' });
       return;
     }
@@ -173,7 +172,7 @@ export function startOutsideEndpoint(
   // before it reaches a chat.
   function chatCap(clientId: string) {
     const access = chatAccess.get(clientId);
-    return access === 'none' ? undefined : access;
+    return access === 'none' || access === 'revoked' ? undefined : access;
   }
   async function chatServer(client: OutsideClient) {
     const caller: OutsideCaller = {
@@ -233,17 +232,26 @@ export function startOutsideEndpoint(
   let closed = false;
   channel.onOutsideChange((change) => {
     if (change.type === 'revoked') {
-      chatAccess.delete(change.clientId);
+      chatAccess.set(change.clientId, 'revoked');
       cards.revoke(change.clientId);
     } else if (change.type === 'chat-access') {
-      if (chatAccess.has(change.clientId)) chatAccess.set(change.clientId, change.chatAccess);
+      if (chatAccess.get(change.clientId) !== 'revoked')
+        chatAccess.set(change.clientId, change.chatAccess);
     } else if (!closed) listen(change.port);
   });
-  // Main answers with a push of the port to listen on.
-  channel.request({ kind: 'outside-watch' }).catch(() => undefined);
+  // Main pushes persisted access before acknowledging the subscription.
+  let ready = false;
+  channel.request({ kind: 'outside-watch' }).then(
+    () => {
+      ready = true;
+    },
+    () => {
+      // Without main, persisted watches must stay dormant, not lose their owner.
+    },
+  );
 
   return {
-    chatCap,
+    chatCap: (clientId: string) => (ready ? chatCap(clientId) : ('pending' as const)),
     close: () => {
       closed = true;
       listen(null);

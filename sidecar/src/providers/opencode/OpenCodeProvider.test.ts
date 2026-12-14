@@ -388,15 +388,15 @@ test('forces a visible build policy and fails closed without build mode', async 
   ) as {
     default_agent?: string;
     permissions: { action: string; effect: string }[];
-    agent?: Record<string, Record<string, unknown> | undefined>;
+    agents?: Record<string, Record<string, unknown> | undefined>;
   };
   assert.equal(config.default_agent, 'build');
   assert.equal(config.permissions[0]?.action, '*');
   assert.equal(config.permissions[0]?.effect, 'ask');
-  assert.equal(config.agent?.build?.disable, false);
-  assert.equal(config.agent?.build?.hidden, false);
-  assert.equal(config.agent?.plan?.disable, false);
-  assert.equal(config.agent?.plan?.hidden, false);
+  assert.equal(config.agents?.build?.disable, false);
+  assert.equal(config.agents?.build?.hidden, false);
+  assert.equal(config.agents?.plan?.disable, false);
+  assert.equal(config.agents?.plan?.hidden, false);
 
   const cwd = await fixture(t);
   await writeFile(join(cwd, 'custom-mode-only'), '');

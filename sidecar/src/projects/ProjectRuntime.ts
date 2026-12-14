@@ -1,5 +1,4 @@
 import { randomUUID } from 'node:crypto';
-import { readFileSync, realpathSync, statSync } from 'node:fs';
 import { lstat, readFile, stat } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -27,7 +26,12 @@ import type { SessionManager } from '../SessionManager.js';
 import { parseTranscriptLines } from '../sessionTranscript.js';
 import { failureOffer, moveChoices } from './failureOffers.js';
 import { parseBrief, parsePlan, parseTeamRouting } from './formats.js';
-import { classifyApproval, singleShellCommand, type ApprovalGate } from './gateApproval.js';
+import {
+  checkedOutBranch,
+  classifyApproval,
+  singleShellCommand,
+  type ApprovalGate,
+} from './gateApproval.js';
 import { classifyHarnessFailure, type HarnessFailure } from './harnessFailures.js';
 import { launchWorker, staleReason, workerModel, type LeadToolPort } from './leadTools.js';
 import { parsePortRange, portRangeEnv, PortRanges, type PortRange } from './portRanges.js';
@@ -91,34 +95,6 @@ type Pending = Worker['pending'][number];
 type StartInput = Parameters<LeadToolPort['startWorker']>[0];
 type Bind = Parameters<LeadToolPort['startWorker']>[1];
 type Answer = Parameters<LeadToolPort['answerWorker']>[2];
-
-function checkedOutBranch(dir: string): string | undefined {
-  let root: string;
-  try {
-    root = realpathSync(dir);
-  } catch {
-    root = resolve(dir);
-  }
-  try {
-    for (; ; root = dirname(root)) {
-      const git = join(root, '.git');
-      const entry = statSync(git, { throwIfNoEntry: false });
-      if (!entry) {
-        if (root === dirname(root)) return;
-        continue;
-      }
-      const gitDir = entry.isDirectory()
-        ? git
-        : /^gitdir: (.+)$/m.exec(readFileSync(git, 'utf8'))?.[1];
-      if (!gitDir) return;
-      const head = readFileSync(resolve(root, gitDir, 'HEAD'), 'utf8');
-      return /^ref: refs\/heads\/(.+)$/m.exec(head)?.[1];
-    }
-  } catch {
-    // A checkout in the middle of removal may only have its launch branch available.
-    return undefined;
-  }
-}
 
 /** What one lead turn was woken with, and what it posted. */
 interface Wake {
@@ -912,12 +888,13 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
   }
 
   /** What the user types to the lead are their words too, as a wake's messages are. */
-  heardUser(appSessionId: string, text: string): void {
+  heardUser(appSessionId: string, text: string, kind: 'turn' | 'steer'): void {
     const projectId = this.ledBy(appSessionId);
     if (!projectId || this.projects.find(projectId)?.archivedAt !== undefined) return;
-    void this.projects.recordLeadTurn(projectId, appSessionId).catch((error: unknown) => {
-      this.failed(projectId, `Could not count the lead turn: ${errorMessage(error)}`);
-    });
+    if (kind === 'turn')
+      void this.projects.recordLeadTurn(projectId, appSessionId).catch((error: unknown) => {
+        this.failed(projectId, `Could not count the lead turn: ${errorMessage(error)}`);
+      });
     const wake = this.wakes.get(projectId) ?? { messages: [], posted: 0 };
     this.wakes.set(projectId, {
       ...wake,
@@ -1069,8 +1046,15 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
   ): Promise<AutomationDeliveryReceipt> {
     // The wake belongs to the lead chosen now: a lead replaced meanwhile must not take it.
     let owner = lead.appSessionId;
-    const ownsWake = () =>
-      isCurrent() && this.projects.find(projectId)?.lead.appSessionId === owner;
+    const ownsWake = () => {
+      const selected = this.projects.find(projectId)?.lead;
+      return (
+        isCurrent() &&
+        selected?.provider === lead.provider &&
+        selected.modelId === lead.modelId &&
+        selected.appSessionId === owner
+      );
+    };
     const prior = owner ? this.sessions.get(owner) : undefined;
     if (
       owner &&
@@ -1104,25 +1088,31 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
       ).defaultModel;
     if (!ownsWake()) return { status: 'cancelled' };
     const record = this.projects.leadRecord(projectId);
-    const opened = await this.sessions.open(
-      {
-        title: record.name,
-        provider: lead.provider,
-        ...(modelId ? { modelId } : {}),
-        autonomy: 'high',
-        cwd: record.cwd,
-        project: { projectId, role: 'lead' },
-      },
-      async (session) => {
-        if (!ownsWake()) throw new Error('This wake was withdrawn before the lead started.');
-        await this.projects.bindLead(projectId, session.appSessionId, lead);
-        owner = session.appSessionId;
-        if (restarting) this.restartedLeads.delete(projectId);
-        return text;
-      },
-      ownsWake,
-    );
-    if (opened === null) return { status: 'busy', retryOn: 'capacity' };
+    const opened = await this.sessions
+      .open(
+        {
+          title: record.name,
+          provider: lead.provider,
+          ...(modelId ? { modelId } : {}),
+          autonomy: 'high',
+          cwd: record.cwd,
+          project: { projectId, role: 'lead' },
+        },
+        async (session) => {
+          if (!ownsWake()) throw new Error('This wake was withdrawn before the lead started.');
+          await this.projects.bindLead(projectId, session.appSessionId, lead);
+          owner = session.appSessionId;
+          if (restarting) this.restartedLeads.delete(projectId);
+          return text;
+        },
+        ownsWake,
+      )
+      .catch((error: unknown) => {
+        if (ownsWake()) throw error;
+        return undefined;
+      });
+    if (opened === null)
+      return ownsWake() ? { status: 'busy', retryOn: 'capacity' } : { status: 'cancelled' };
     return opened?.receipt ?? { status: 'cancelled' };
   }
 
@@ -2185,8 +2175,17 @@ function modelChoice(status?: Pick<ProviderStatus, 'models' | 'defaultModelId'>,
     status?.models.find(({ isDefault }) => isDefault) ??
     status?.models.at(0);
   if (cheapest && status && model) {
-    for (const candidate of status.models)
-      if (modelRank(candidate) < modelRank(model)) model = candidate;
+    let bestTier = Infinity;
+    let bestPrice = Infinity;
+    for (const candidate of status.models) {
+      const tier = modelRank(candidate);
+      if (tier > bestTier) continue;
+      const price = classifyModelCost(candidate.id).inputMicrousdPerMtok ?? Infinity;
+      if (tier === bestTier && price >= bestPrice) continue;
+      model = candidate;
+      bestTier = tier;
+      bestPrice = price;
+    }
   }
   return {
     defaultModel: model?.id ?? status?.defaultModelId,

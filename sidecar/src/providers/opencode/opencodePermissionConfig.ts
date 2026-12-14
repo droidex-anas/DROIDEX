@@ -23,7 +23,13 @@ const sessionReads = [
   rule('todowrite', 'allow'),
 ];
 // ACP child sessions cannot ask DROIDEX for approval.
-const session = [rule('*', 'ask'), ...sessionReads, rule('task', 'deny'), rule('execute', 'deny')];
+const session = [
+  rule('*', 'ask'),
+  ...sessionReads,
+  rule('task', 'deny'),
+  rule('subagent', 'deny'),
+  rule('execute', 'deny'),
+];
 const projectTools = rule(`${PROJECT_MCP_SERVER_NAME}-*`, 'allow');
 const policies = {
   session,
@@ -91,7 +97,11 @@ export function openCodeEnvironment(
     ...rules,
   ];
   delete config.permission;
-  const agents = isJsonObject(config.agent) ? config.agent : {};
+  const agents = mergeJson(
+    isJsonObject(config.agent) ? config.agent : {},
+    isJsonObject(config.agents) ? config.agents : {},
+  );
+  delete config.agent;
   for (const name of ['build', 'plan', 'general']) {
     const agent = isJsonObject(agents[name]) ? agents[name] : {};
     let permissions = rules;
@@ -105,7 +115,7 @@ export function openCodeEnvironment(
       permissions: [...inheritedRules(agent.permissions), ...permissions],
     };
   }
-  config.agent = agents;
+  config.agents = agents;
   env.OPENCODE_CONFIG_CONTENT = JSON.stringify(config);
   return env;
 }

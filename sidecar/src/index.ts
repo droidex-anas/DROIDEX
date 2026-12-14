@@ -219,8 +219,10 @@ function reconcileWatches() {
 }
 const prAutoFix = new PrAutoFixService(new PrAutoFixStore(droidexUserDataDir()), {
   cwd: watchFolder,
-  canRunOutsideWatch: (id, clientId) =>
-    manager.canRunOutsideWatch(id, clientId, outsideSecrets.chatCap(clientId)),
+  canRunOutsideWatch: (id, clientId) => {
+    const cap = outsideSecrets.chatCap(clientId);
+    return cap === 'pending' ? undefined : manager.canRunOutsideWatch(id, clientId, cap);
+  },
   emit: (event) => {
     server.broadcast(event);
   },
@@ -300,9 +302,9 @@ manager = new SessionManager(
         (await loadProjectRuntime().catch(() => undefined))?.runtime.mayContinue(appSessionId) ??
         false,
       refusedTurn: (appSessionId) => openProjectRuntime?.refusedTurn(appSessionId),
-      heardUser: (appSessionId, text) => {
+      heardUser: (appSessionId, text, kind) => {
         whenProjectsOpen((runtime) => {
-          runtime.heardUser(appSessionId, text);
+          runtime.heardUser(appSessionId, text, kind);
         });
       },
     },

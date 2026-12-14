@@ -1,9 +1,46 @@
-import { resolve } from 'node:path';
+import { readFileSync, realpathSync, statSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
 import type { ProviderKind } from '@droidex/protocol';
 import { effectivePermissionToolUses } from '../automations/permissionPolicy.js';
 import type { ProviderApprovalRequest } from '../providers/interactions.js';
 import { objectValue, stringValue, trimmedString, uniqueStrings } from '../values.js';
 import { classifyGatePrompt, type GateContext, type GateKind, type GatePrompt } from './gateNet.js';
+
+function gitBranch(dir: string, ref: 'HEAD' | 'refs/remotes/origin/HEAD'): string | undefined {
+  let root: string;
+  try {
+    root = realpathSync(dir);
+  } catch {
+    root = resolve(dir);
+  }
+  try {
+    for (; ; root = dirname(root)) {
+      const git = join(root, '.git');
+      const entry = statSync(git, { throwIfNoEntry: false });
+      if (!entry) {
+        if (root === dirname(root)) return;
+        continue;
+      }
+      const gitDir = entry.isDirectory()
+        ? git
+        : /^gitdir: (.+)$/m.exec(readFileSync(git, 'utf8'))?.[1];
+      if (!gitDir) return;
+      let folder = resolve(root, gitDir);
+      if (ref !== 'HEAD' && !entry.isDirectory()) {
+        folder = resolve(folder, readFileSync(join(folder, 'commondir'), 'utf8').trim());
+      }
+      const head = readFileSync(join(folder, ref), 'utf8');
+      return /^ref: refs\/(?:heads|remotes\/origin)\/(.+)$/m.exec(head)?.[1];
+    }
+  } catch {
+    // A checkout in the middle of removal may only have its launch branch available.
+    return undefined;
+  }
+}
+
+export function checkedOutBranch(dir: string) {
+  return gitBranch(dir, 'HEAD');
+}
 
 export type ApprovalGate = 'none' | 'unreadable' | { kind: GateKind; detail: string };
 
@@ -198,6 +235,19 @@ export function singleShellCommand(
     } else if (!cwd || resolve(cwd) !== resolve(worker.worktree)) return;
   }
   return command;
+}
+
+export function blockedDuringAutoFix(approval: GateApproval, worktree: string): boolean {
+  return gatePrompts(approval).some((prompt) => {
+    const { kind } = classifyGatePrompt(prompt, {
+      worktree,
+      cwd: prompt.cwd,
+      branchForDir: checkedOutBranch,
+      defaultBranch: prompt.command ? gitBranch(worktree, 'refs/remotes/origin/HEAD') : undefined,
+    });
+    if (kind === 'unreadable') return prompt.toolKind === 'shell' || prompt.toolKind === 'delete';
+    return kind === 'merge-to-main' || kind === 'deploy' || kind === 'spend' || kind === 'delete';
+  });
 }
 
 export function classifyApproval(approval: GateApproval, context: GateContext): ApprovalGate {

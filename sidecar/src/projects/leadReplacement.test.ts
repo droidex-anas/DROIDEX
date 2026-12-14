@@ -96,12 +96,43 @@ test('the first wake starts the lead with it as its first prompt, and later wake
   await lead.waitForPrompts(2);
   assert.match(lead.prompts[1] ?? '', /Also the changelog/);
   await h.waitForIdle();
-  await h.handle({ type: 'session.send', appSessionId: leadId, text: 'And the documentation' });
+  const running = lead.deferNextStream();
+  const sent = h.handle({
+    type: 'session.send',
+    appSessionId: leadId,
+    text: 'And the documentation',
+  });
   await lead.waitForPrompts(3);
+  await h.handle({ type: 'session.send', appSessionId: leadId, text: 'Discard this' });
+  await h.handle({ type: 'session.interrupt', appSessionId: leadId });
+  running.resolve();
+  await sent;
+  await h.waitForIdle();
+  assert.equal(lead.prompts.length, 3);
   await projects.readFile(id, 'TEAM.md');
   assert.equal(projects.leadRecord(id).goalWakes, 3);
   assert.equal(h.runtime.createCalls.length, 1);
   assert.deepEqual(problems, []);
+});
+
+test('a second unbound lead selection withdraws a wake awaiting its model catalog', async (t) => {
+  const { h, runtime, projects, id } = await projectRuntime();
+  t.after(async () => {
+    runtime.close();
+    await h.dispose();
+  });
+  await projects.setLead(id, { provider: 'claude' });
+  t.mock.method(h.manager.chatLaunches, 'catalog', async () => {
+    await projects.setLead(id, { provider: 'claude', modelId: 'claude-haiku-5-5' });
+    return [];
+  });
+  assert.deepEqual(await runtime.deliver(id, 'Start', () => true), { status: 'cancelled' });
+  assert.equal(h.runtime.createCalls.length, 0);
+  t.mock.method(h.manager.chatLaunches, 'open', async () => {
+    await projects.setLead(id, { provider: 'droid', modelId: 'claude-haiku-5-5' });
+    throw new Error('Launch withdrawn before binding');
+  });
+  assert.deepEqual(await runtime.deliver(id, 'Retry', () => true), { status: 'cancelled' });
 });
 
 test('rescue and an unspecified lead use the cheapest model instead of the catalog default', async (t) => {
@@ -130,4 +161,15 @@ test('rescue and an unspecified lead use the cheapest model instead of the catal
   );
   await runtime.deliver(id, 'Start', () => true);
   assert.equal(open.mock.callCount(), 1);
+  models.splice(
+    0,
+    models.length,
+    ...['claude-haiku-4-5', 'claude-haiku-5-5'].map((id) => ({
+      id,
+      displayName: id,
+      costTier: 'low',
+      isCustom: false,
+    })),
+  );
+  assert.equal((await runtime['rescueHarness']())?.model, 'claude-haiku-5-5');
 });

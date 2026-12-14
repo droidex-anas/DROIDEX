@@ -61,7 +61,7 @@ export interface ProjectSessionTools {
   /** Why the chat may take no new turn: its Project worker has finished. */
   refusedTurn(appSessionId: string): string | undefined;
   /** The user typed into a chat; a lead may pass these words on as the user's. */
-  heardUser(appSessionId: string, text: string): void;
+  heardUser(appSessionId: string, text: string, kind: 'turn' | 'steer'): void;
 }
 
 /** An archived Project gives no role: its sessions open as ordinary chats. */

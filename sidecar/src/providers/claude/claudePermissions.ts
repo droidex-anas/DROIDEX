@@ -49,6 +49,28 @@ const TOOL_KINDS: Record<string, PermissionKind> = {
   Write: 'create',
 };
 
+export function claudeAutoFixHook(
+  interactions: ProviderInteractions,
+): NonNullable<NonNullable<Options['hooks']>['PreToolUse']>[number] {
+  return {
+    hooks: [
+      (event) => {
+        if (event.hook_event_name !== 'PreToolUse') return Promise.resolve({});
+        const { tool_name: toolName, tool_input: input } = event;
+        if (!interactions.requiresApprovalReview?.(permissionKind(toolName), { toolName, input }))
+          return Promise.resolve({});
+        return Promise.resolve({
+          hookSpecificOutput: {
+            hookEventName: 'PreToolUse',
+            permissionDecision: 'deny',
+            permissionDecisionReason: 'This action is not allowed during Auto-fix PR.',
+          },
+        });
+      },
+    ],
+  };
+}
+
 const INTERRUPTED = Symbol('interrupted');
 const AUTOMATIC_ALLOW = Symbol('automatic allow');
 
