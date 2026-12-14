@@ -167,18 +167,11 @@ function formatCounts(counts: ActivityCounts): string {
 export function hasPendingCall(events: TranscriptEvent[], sessionLive: boolean): boolean {
   if (!sessionLive) return false;
   const { resultByCall } = correlateResults(events);
-  // A plan update's result is consumed by its checklist rather than mapped to
-  // the call, so it is looked up by id; one without an id cannot be paired
-  // and counts as settled rather than pending forever.
-  const resultIds = new Set(
-    events.flatMap((e) => (e.kind === 'tool_result' && e.toolUseId ? [e.toolUseId] : [])),
+  // A plan update settles at once: the feed drops its result, and its checklist
+  // already shows where the plan stands.
+  return events.some(
+    (e) => e.kind === 'tool_call' && classifyEvent(e) !== 'plan_update' && !resultByCall.has(e),
   );
-  return events.some((e) => {
-    if (e.kind !== 'tool_call') return false;
-    if (classifyEvent(e) === 'plan_update')
-      return Boolean(e.toolUseId) && !resultIds.has(e.toolUseId ?? '');
-    return !resultByCall.has(e);
-  });
 }
 
 // `live` while the group's work is in flight: the summary then speaks in the
@@ -193,10 +186,14 @@ export function summarizeTools(
   }
   if (!counts.calls) return { label: 'Tool result', icon: Activity };
   // A stopped read loses its result, so a settled read counts as seen only once answered.
-  const answered = new Set(events.map((e) => (e.kind === 'tool_result' ? e.toolUseId : null)));
+  const results = events.filter((e) => e.kind === 'tool_result');
+  const answered = new Set(results.map((e) => e.toolUseId));
+  const allAnswered =
+    results.length >= counts.calls &&
+    events.every((e) => e.kind !== 'tool_call' || !e.toolUseId || answered.has(e.toolUseId));
   if (
     counts.images === counts.calls &&
-    (live || events.every((e) => e.kind !== 'tool_call' || answered.has(e.toolUseId))) &&
+    (live || allAnswered) &&
     !events.some((e) => e.isError === true || e.interrupted === true)
   ) {
     const { icon, target } = imageRead(counts.imagePaths.size);

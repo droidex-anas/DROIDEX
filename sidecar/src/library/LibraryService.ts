@@ -98,6 +98,8 @@ const UPLOAD_SQL = `(a.author_kind = 'user' AND a.tags_json LIKE '%"attachment"%
 // A file captured from a project's folder.
 const PROJECT_FILE_SQL = `tags_json LIKE '%"project"%'`;
 const PROJECT_SOURCE_PREFIX = 'capture:artifact:';
+// A folded repeat's id points at the card it joined, so chat cards saved with it still open.
+const FOLDED_PREFIX = 'folded:artifact:';
 
 interface SearchArtifactsInput {
   query?: string;
@@ -373,6 +375,7 @@ export class LibraryService {
           if (repeat.source_path) {
             this.setMetaKey(`${PROJECT_SOURCE_PREFIX}${repeat.source_path}`, keeper.id);
           }
+          this.setMetaKey(`${FOLDED_PREFIX}${repeat.id}`, keeper.id);
           deleteRow.run(repeat.id);
           deleteFts?.run(repeat.id);
         }
@@ -1318,7 +1321,8 @@ export class LibraryService {
     );
   }
 
-  readArtifact(id: string, version?: number): ArtifactContentResponse {
+  readArtifact(requestedId: string, version?: number): ArtifactContentResponse {
+    const id = this.metaValue(`${FOLDED_PREFIX}${requestedId}`) ?? requestedId;
     const row = this.store.db.prepare('SELECT * FROM artifacts WHERE id = ?').get(id) as
       | ArtifactRow
       | undefined;
@@ -1371,9 +1375,10 @@ export class LibraryService {
   }
 
   resolveObjectFile(
-    id: string,
+    requestedId: string,
     version?: number,
   ): { path: string; mimeType: string; filename: string } | null {
+    const id = this.metaValue(`${FOLDED_PREFIX}${requestedId}`) ?? requestedId;
     const row = this.store.db.prepare('SELECT * FROM artifacts WHERE id = ?').get(id) as
       | ArtifactRow
       | undefined;

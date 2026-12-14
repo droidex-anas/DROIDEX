@@ -59,7 +59,7 @@ it('folds pre-upgrade project runs by format and preserves the keeper version, t
   const service = new LibraryService(dir);
   const imagePaths = [join(dir, 'first', 'dark-shell.png'), join(dir, 'second', 'dark-shell.png')];
   const projectFile = { title: 'Dark shell', projectId: 'p1' };
-  const { keeper, keeperVersionId, doc } = (() => {
+  const { keeper, repeat, keeperVersionId, doc } = (() => {
     try {
       const keeper = service.saveArtifact({
         ...projectFile,
@@ -68,7 +68,7 @@ it('folds pre-upgrade project runs by format and preserves the keeper version, t
         tags: ['project', 'keeper'],
         capturedAt: 100,
       });
-      service.saveArtifact({
+      const repeat = service.saveArtifact({
         ...projectFile,
         sourcePath: imagePaths[1],
         content: 'identical image bytes',
@@ -82,7 +82,12 @@ it('folds pre-upgrade project runs by format and preserves the keeper version, t
         content: '# Dark shell',
         tags: ['project', 'document'],
       });
-      return { keeper, keeperVersionId: service.readArtifact(keeper.id).versions[0].id, doc };
+      return {
+        keeper,
+        repeat,
+        keeperVersionId: service.readArtifact(keeper.id).versions[0].id,
+        doc,
+      };
     } finally {
       service.close();
     }
@@ -104,6 +109,8 @@ it('folds pre-upgrade project runs by format and preserves the keeper version, t
     assert.equal(image.versionCount, 2);
     const { versions, version } = upgraded.readArtifact(image.id);
     assert.equal(versions.find((entry) => entry.version === version)?.id, keeperVersionId);
+    // A chat card saved with the folded repeat still opens the card it joined.
+    assert.equal(upgraded.readArtifact(repeat.id).artifact.id, keeper.id);
     assert.deepEqual(
       items.find((item) => item.kind === 'doc'),
       doc,

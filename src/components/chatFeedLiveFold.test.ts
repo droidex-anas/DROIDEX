@@ -262,7 +262,12 @@ test('image reads count distinct pictures and keep mixed or failed reads out of 
     /Viewed/,
   );
   const done = ev({ kind: 'tool_result' });
-  assert.equal(summarizeTools([first, second, first, done]).label, 'Viewed 2 images');
+  assert.equal(summarizeTools([first, second, first, done, done, done]).label, 'Viewed 2 images');
+  assert.doesNotMatch(
+    summarizeTools([first, second, done]).label,
+    /Viewed/,
+    'one answer is not two',
+  );
   assert.doesNotMatch(summarizeTools([first]).label, /Viewed/, 'a stopped read is not seen');
   assert.equal(summarizeTools([first, read()]).label, 'Explored 2 files');
   assert.doesNotMatch(
