@@ -126,6 +126,26 @@ test('a failure that says more than its words shows every detail as a field', ()
   const plain = render(event, JSON.stringify({ ok: false, error: 'Permission denied' }), true);
   assert.match(plain, />Permission denied</);
   assert.doesNotMatch(plain, /<dt/);
+
+  // Fields holding only blanks say nothing, so the words still read alone.
+  const hollow = render(
+    event,
+    JSON.stringify({ error: 'Permission denied', detail: { note: ' ' }, items: [null, ' '] }),
+    true,
+  );
+  assert.match(hollow, />Permission denied</);
+  assert.doesNotMatch(hollow, /<dt/);
+
+  const wide = render(
+    event,
+    JSON.stringify({
+      error: 'Request failed',
+      ...Object.fromEntries(Array.from({ length: 40 }, (_, index) => [`f${String(index)}`, index])),
+    }),
+    true,
+  );
+  assert.match(wide, />Request failed</);
+  assert.match(wide, /Show 25 more · 33 left/);
 });
 
 test('a successful result keeps text that only looks like JSON as it was written', () => {

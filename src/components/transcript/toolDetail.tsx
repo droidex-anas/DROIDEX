@@ -107,11 +107,11 @@ const LIST_ITEMS_SHOWN = 8;
 const LIST_ITEMS_PER_REVEAL = 25;
 const NESTING_SHOWN = 2;
 
+// A list or object holding only blanks says nothing either.
 function isBlank(value: unknown): boolean {
   if (value === null || value === undefined) return true;
   if (typeof value === 'string') return !value.trim();
-  if (Array.isArray(value)) return value.length === 0;
-  return typeof value === 'object' && Object.keys(value).length === 0;
+  return typeof value === 'object' && Object.values(value).every(isBlank);
 }
 
 function scalarText(value: unknown): string | undefined {
@@ -1031,7 +1031,7 @@ function FailurePanel({ answer }: { answer: Answer }) {
       {words !== undefined || details.length === 0 ? (
         <ToolOutput tone="danger">{linkify(words ?? 'The call failed.')}</ToolOutput>
       ) : (
-        <FieldValue value={Array.isArray(value) ? value : Object.fromEntries(details)} depth={0} />
+        <ResultEntries value={Array.isArray(value) ? value : Object.fromEntries(details)} />
       )}
     </ToolPanel>
   );
