@@ -814,7 +814,8 @@ export class CodexSession implements ProviderSession {
           threadItem(params).type === 'userMessage'
         )
           return;
-        this.deliver(this.mapper.map(method, params));
+        const activeTurnId = this.turn ? this.turnId : this.delegatedTurnId;
+        this.deliver(this.mapper.map(method, params, activeTurnId));
       });
     }
     this.client.onNotification('skills/changed', () => {

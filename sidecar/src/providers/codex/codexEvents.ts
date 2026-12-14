@@ -194,7 +194,7 @@ export class CodexEventMapper {
   // Every payload is read through a reader that answers undefined for a shape
   // this build does not recognize: a notification is not worth throwing out of
   // the transport's synchronous stdout listener.
-  map(method: string, params: unknown): NormalizedEvent[] {
+  map(method: string, params: unknown, activeTurnId?: string): NormalizedEvent[] {
     if (!isObject(params)) return [];
     // The turn an item belongs to is where a fork of its answer cuts.
     const forkPointId = typeof params.turnId === 'string' ? params.turnId : undefined;
@@ -221,7 +221,11 @@ export class CodexEventMapper {
         return usage ? [tokens(usage)] : [];
       }
       case 'turn/plan/updated':
-        return Array.isArray(params.plan) ? this.planUpdate(params.plan) : [];
+        return activeTurnId !== undefined &&
+          params.turnId === activeTurnId &&
+          Array.isArray(params.plan)
+          ? this.planUpdate(params.plan)
+          : [];
       default:
         return [];
     }

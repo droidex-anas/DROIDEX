@@ -30,7 +30,7 @@ const TOOL_BLOCK_TYPES = new Set(['tool_use', 'server_tool_use', 'mcp_tool_use']
 // The CLI repeats each completed block, not the whole message. Native message
 // ids correlate additive blocks, and each source owns its own stream state.
 export class ClaudeMessageContent {
-  private readonly sources = new Map<string, MessageState>();
+  private readonly sources = new Map<string | null, MessageState>();
 
   modelId(parentToolUseId: string | null): string | undefined {
     return this.state(parentToolUseId).modelId;
@@ -139,24 +139,26 @@ export class ClaudeMessageContent {
     return { streamed: state.streamedKinds.size > 0 || state.blocks.size > 0, content };
   }
 
-  // Main-thread calls announced at their start whose blocks never stopped: the
-  // turn was stopped or its request failed while their input streamed.
-  unfinishedCalls(): string[] {
-    const ids: string[] = [];
-    for (const tool of this.state(null).blocks.values()) {
-      if (!tool || tool.reported) continue;
-      tool.reported = true;
-      ids.push(tool.id);
+  unfinishedCalls(
+    onlyParentToolUseId?: string,
+  ): { toolUseId: string; parentToolUseId: string | null }[] {
+    const calls: { toolUseId: string; parentToolUseId: string | null }[] = [];
+    for (const [parentToolUseId, state] of this.sources) {
+      if (onlyParentToolUseId !== undefined && onlyParentToolUseId !== parentToolUseId) continue;
+      for (const tool of state.blocks.values()) {
+        if (!tool || tool.reported) continue;
+        tool.reported = true;
+        calls.push({ toolUseId: tool.id, parentToolUseId });
+      }
     }
-    return ids;
+    return calls;
   }
 
   private state(parentToolUseId: string | null): MessageState {
-    const key = parentToolUseId ?? '';
-    let state = this.sources.get(key);
+    let state = this.sources.get(parentToolUseId);
     if (!state) {
       state = { streamedKinds: new Set(), blocks: new Map() };
-      this.sources.set(key, state);
+      this.sources.set(parentToolUseId, state);
     }
     return state;
   }

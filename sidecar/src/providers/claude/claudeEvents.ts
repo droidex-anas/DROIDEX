@@ -131,7 +131,10 @@ export class ClaudeEventMapper {
   private system(message: Extract<SDKMessage, { type: 'system' }>): NormalizedEvent[] {
     // A local slash command answers through this frame instead of the model loop.
     if (message.subtype === 'local_command_output')
-      return message.content ? [{ transcript: this.answerText(message.content, null) }] : [];
+      return [
+        ...this.settleUnfinishedCalls(),
+        ...(message.content ? [{ transcript: this.answerText(message.content, null) }] : []),
+      ];
     const fallback = sessionModelFallback(message);
     if (fallback) {
       const to = claudeCatalogModelId(fallback.to, this.models);
@@ -139,7 +142,12 @@ export class ClaudeEventMapper {
       const from = claudeCatalogModelId(fallback.from, this.models);
       return [{ harnessModelSwitch: { from, to, cause: fallback.cause } }];
     }
-    return this.subagents.map(message);
+    const events = this.subagents.map(message);
+    if (message.subtype !== 'task_notification') return events;
+    const interruptions = events.flatMap(({ childSession }) =>
+      childSession?.toolUseId ? this.settleUnfinishedCalls(childSession.toolUseId) : [],
+    );
+    return [...interruptions, ...events];
   }
 
   private streamEvent(
@@ -344,10 +352,6 @@ export class ClaudeEventMapper {
           ],
     );
     this.reportedResults.clear();
-    // Their live snapshots end with the turn, as never run; none was stored.
-    const unfinished = this.content.unfinishedCalls().map((toolUseId) => ({
-      transcript: this.transcript('tool_result', { toolUseId, interrupted: true, transient: true }),
-    }));
     const mainModel = this.observedModelId ?? this.modelId?.replace(/\[1m\]$/i, '');
     // The SDK types modelUsage as a plain record, so a model it never called
     // still reads as present; `in` is what actually says whether it is there.
@@ -358,7 +362,21 @@ export class ClaudeEventMapper {
     const usageEvent = this.usage();
     if (limit !== undefined && Number.isFinite(limit) && limit > 0 && usageEvent.tokens)
       usageEvent.tokens.maxContextTokens = limit;
-    return [...unfinished, ...missed, usageEvent];
+    return [...this.settleUnfinishedCalls(), ...missed, usageEvent];
+  }
+
+  settleUnfinishedCalls(onlyParentToolUseId?: string): NormalizedEvent[] {
+    // These calls were only announced live, so their interruption stays live too.
+    return this.content
+      .unfinishedCalls(onlyParentToolUseId)
+      .map(({ toolUseId, parentToolUseId }) => ({
+        ...this.childOwner(parentToolUseId),
+        transcript: this.transcript('tool_result', {
+          toolUseId,
+          interrupted: true,
+          transient: true,
+        }),
+      }));
   }
 
   errorEvent(message: string): NormalizedEvent {

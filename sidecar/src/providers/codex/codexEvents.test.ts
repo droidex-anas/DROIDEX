@@ -306,6 +306,17 @@ test('a delegated turn completing preserves the active typed turn steer queue', 
     turn: { id: 'delegated-turn' },
   });
   completeTurn(notifications, 'delegated-turn');
+  for (const turnId of ['delegated-turn', 'typed-turn']) {
+    notifications.get('turn/plan/updated')?.({
+      threadId: 'thread-1',
+      turnId,
+      plan: [{ step: turnId, status: 'inProgress' }],
+    });
+  }
+  assert.deepEqual((await events.next()).value?.transcript?.toolArgs, {
+    todos: [{ content: 'typed-turn', status: 'inProgress' }],
+  });
+  assert.equal((await events.next()).value?.transcript?.kind, 'tool_result');
   const second = session.steer('second', undefined, 'second');
   await tick();
   assert.equal(steers.length, 1, 'delegated completion must not release the typed queue');
