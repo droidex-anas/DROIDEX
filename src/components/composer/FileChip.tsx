@@ -11,7 +11,7 @@ import { ChipRemoveButton } from './ChipRemoveButton';
 
 const metadataCache = new Map<string, string | null>();
 
-function useAttachmentDisplayName(path: string, explicit?: string): string {
+export function useAttachmentDisplayName(path: string, explicit?: string): string {
   const fallback = attachmentDisplayName(path);
   const objectBacked = isDurableAttachmentPath(path);
   const [stored, setStored] = useState<string | null | undefined>(undefined);

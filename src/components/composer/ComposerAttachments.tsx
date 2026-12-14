@@ -8,7 +8,7 @@ import type { StagedLibraryArtifact } from '../../features/library/stagedLibrary
 import { DesignMarkChip } from './DesignMarkChip';
 import { CanvasImageChip } from './CanvasImageChip';
 import { ImageChip } from './ImageChip';
-import { FileChip } from './FileChip';
+import { FileCard } from './FileCard';
 import { LibraryArtifactChip } from './LibraryArtifactChip';
 import type { CanvasImageReference } from './useCanvasImageReferences';
 
@@ -57,7 +57,7 @@ export function ComposerAttachments({
   onRemovePath,
 }: ComposerAttachmentsProps) {
   return (
-    <div className="flex flex-wrap items-center gap-1.5 px-3 pt-3">
+    <div className="flex flex-wrap items-center gap-2 px-3 pt-3">
       {libraryArtifacts.map((item) => (
         <LibraryArtifactChip
           key={item.artifact.id}
@@ -113,7 +113,7 @@ export function ComposerAttachments({
         );
       })}
       {files.map((file) => (
-        <FileChip
+        <FileCard
           key={file.id}
           path={file.path}
           name={file.name}
@@ -128,7 +128,7 @@ export function ComposerAttachments({
           onRemovePath(path);
         };
         return src === null ? (
-          <FileChip key={path} path={path} onRemove={remove} />
+          <FileCard key={path} path={path} onRemove={remove} />
         ) : (
           <ImageChip
             key={path}
@@ -142,7 +142,7 @@ export function ComposerAttachments({
         );
       })}
       {attachedDocumentPaths.map((path) => (
-        <FileChip
+        <FileCard
           key={path}
           path={path}
           onRemove={() => {

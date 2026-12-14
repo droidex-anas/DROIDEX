@@ -155,6 +155,13 @@ export function imageThumbSrc(
     : imageSrcWithWidth(reference, workspaceRoot, width);
 }
 
+/** The first page of a local PDF as an image, drawn by the desktop's OS previewer. */
+export function pdfThumbSrc(reference: string): string | null {
+  const filePath = localImageFilePath(reference.trim());
+  if (filePath === null || !/\.pdf$/i.test(filePath)) return null;
+  return loadableLocalImage(`${localImageUrl(filePath)}&w=512`);
+}
+
 function imageSrcWithWidth(
   reference: string,
   workspaceRoot?: string | null,

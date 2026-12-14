@@ -15,7 +15,26 @@ function kitStoreRoot(app) {
   return path.join(app.getPath('userData'), 'canvases', 'design-systems');
 }
 
-function createAppProtocols({ app, session, sidecarSupervisor, canvasPreviewHosts }) {
+// A PDF attachment card shows its first page. The OS previewer draws it (Quick
+// Look on macOS, the shell on Windows); elsewhere this throws and the card
+// keeps its file icon.
+async function pdfThumbnail(nativeImage, requestUrl, immutableHashForPath) {
+  const filePath = localImages.localImageRequestPath(requestUrl);
+  const width = localImages.localImageRequestWidth(requestUrl);
+  if (path.extname(filePath).toLowerCase() !== '.pdf' || width === null) return null;
+  const image = await nativeImage.createThumbnailFromPath(filePath, {
+    width,
+    height: Math.round(width * 1.3),
+  });
+  if (image.isEmpty()) throw new Error('No PDF thumbnail');
+  return {
+    mime: 'image/png',
+    data: image.toPNG(),
+    immutable: immutableHashForPath(filePath) !== null,
+  };
+}
+
+function createAppProtocols({ app, session, nativeImage, sidecarSupervisor, canvasPreviewHosts }) {
   function registerLocalImageProtocol() {
     const attachmentStore = attachments.attachmentStoreDirectory(app.getPath('userData'));
     const thumbnailCache = path.join(attachmentStore, 'thumbs');
@@ -25,12 +44,14 @@ function createAppProtocols({ app, session, sidecarSupervisor, canvasPreviewHost
     };
     session.defaultSession.protocol.handle(localImages.LOCAL_IMAGE_SCHEME, async (request) => {
       try {
-        const { mime, data, immutable } = await imageThumbnails.readImageForRequest(request.url, {
-          cacheDir: thumbnailCache,
-          immutableHashForPath,
-          maxBytes: localImages.MAX_IMAGE_BYTES,
-          sourceMaxBytes: localImages.MAX_IMAGE_BYTES,
-        });
+        const { mime, data, immutable } =
+          (await pdfThumbnail(nativeImage, request.url, immutableHashForPath)) ??
+          (await imageThumbnails.readImageForRequest(request.url, {
+            cacheDir: thumbnailCache,
+            immutableHashForPath,
+            maxBytes: localImages.MAX_IMAGE_BYTES,
+            sourceMaxBytes: localImages.MAX_IMAGE_BYTES,
+          }));
         // Mutable workspace files stay no-store because their URL does not change
         // when their bytes do. Content-addressed attachments are immutable.
         // The scheme is fetchable and serves image/svg+xml, so the response denies

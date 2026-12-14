@@ -2,7 +2,7 @@ import { lazy, type ComponentType, type ReactNode } from 'react';
 import { Component, SideChat, Frame, MousePointer, PenLine } from '@droidex/icons';
 import type { BrowserTranscriptReference, TranscriptEvent } from '@droidex/protocol';
 import type { OpenReviewFileHandler } from '../../lib/reviewFocus';
-import { FileChip } from '../composer/FileChip';
+import { FileCard } from '../composer/FileCard';
 import { extractLibraryArtifactTags } from '../../features/library/libraryArtifactTags';
 import { isImagePath } from '../../lib/localImage';
 import { isTempStoreAttachment } from '../../lib/fileKind';
@@ -181,7 +181,7 @@ export function UserBubble({
         </div>
       )}
       {(message.files.length > 0 || browserRefs.length > 0) && (
-        <div className="flex max-w-bubble flex-wrap justify-end gap-1.5">
+        <div className="flex max-w-bubble flex-wrap items-center justify-end gap-2">
           {browserRefs.map((reference) => (
             <BrowserReferenceChip key={`${reference.kind}:${reference.id}`} reference={reference} />
           ))}
@@ -194,7 +194,7 @@ export function UserBubble({
                 <ImageAttachmentChip path={f} />
               </LazyBoundary>
             ) : (
-              <FileChip
+              <FileCard
                 key={f}
                 path={f}
                 {...(onOpenReviewFile && !isTempStoreAttachment(f)

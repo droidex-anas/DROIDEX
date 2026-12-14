@@ -324,7 +324,7 @@ const profileUsage = createProfileUsage({ bridgeInfo: () => sidecarSupervisor.ge
 usageAnalytics.notePriorInstall();
 const diagnosticsInitialization = diagnostics.initialize();
 const { registerLocalImageProtocol, registerFaviconProtocol, registerCanvasPreviewProtocol } =
-  createAppProtocols({ app, session, sidecarSupervisor, canvasPreviewHosts });
+  createAppProtocols({ app, session, nativeImage, sidecarSupervisor, canvasPreviewHosts });
 const notificationActivation = createNotificationActivation({ openMainWindow });
 const { deliverPendingNotificationOpen } = notificationActivation;
 const { createMainWindow, reloadFromMenu } = createMainWindowController({
