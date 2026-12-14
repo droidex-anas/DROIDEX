@@ -9,7 +9,7 @@ import { Button } from '../ui/Button';
 import { RemoteLinkIconsContext } from './LinkBadge';
 import { Caret, httpHref, linkify, openLink } from './primitives';
 import { ProseFileLinks } from './ProseFileLink';
-import { ToolOutput, ToolPanel } from './row';
+import { ErrorLine, ToolOutput, ToolPanel } from './row';
 import { ToolActionsContext } from './toolActions';
 
 /* What an expanded tool row shows: what the call was asked and what came of
@@ -248,9 +248,43 @@ function ResultEntries({ value }: { value: object }) {
   );
 }
 
+const ERROR_KEYS = ['error', 'message', 'detail', 'reason', 'summary', 'title'];
+
+// The words a structured failure leads with, looking into a nested error or a list.
+function errorWords(value: unknown): string | undefined {
+  if (typeof value === 'string') return textOf(value);
+  if (!value || typeof value !== 'object') return undefined;
+  const fields = fieldsOf(value);
+  const items: unknown[] = Array.isArray(value) ? value : ERROR_KEYS.map((key) => fields[key]);
+  for (const item of items) {
+    const words = errorWords(item);
+    if (words) return words;
+  }
+  return undefined;
+}
+
+// A failure whose call is out of view, named by its words rather than its syntax.
+function FailedResult({ answer }: { answer: Answer }) {
+  if (answer.kind === 'text') return <ErrorLine text={answer.text} />;
+  if (answer.kind !== 'value')
+    return (
+      <ErrorLine text="Tool error">
+        <Empty>No details</Empty>
+      </ErrorLine>
+    );
+  return (
+    <ErrorLine text={errorWords(answer.value) ?? 'Tool error'}>
+      <div className="max-h-60 overflow-y-auto">
+        <ResultEntries value={answer.value} />
+      </div>
+    </ErrorLine>
+  );
+}
+
 /** A result whose call is out of view: its answer in words, never raw JSON. */
-export function ResultFields({ output }: { output: string }) {
+export function ResultFields({ output, isError = false }: { output: string; isError?: boolean }) {
   const answer = readAnswer(output);
+  if (isError) return <FailedResult answer={answer} />;
   if (answer.kind !== 'value' && answer.kind !== 'text') return null;
   return (
     <ToolPanel tone="recessed" className="text-body">

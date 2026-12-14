@@ -29,9 +29,13 @@ export function WorkerDetail({
     const sessions: Partial<AppState['sessions']> = state.sessions;
     return appSessionId ? sessions[appSessionId] : undefined;
   });
-  const finished = worker.state === 'done' || worker.state === 'stopped';
-  // A done worker's open PR can still take Auto-fix PR; a stopped one's only links out.
-  const watchable = !archived && worker.state !== 'stopped';
+  // Only a running worker takes turns, a gated one included so its requests can
+  // be answered here: a paused or queued one waits for a slot under the worker
+  // cap, a finished one's checkout is the lead's to verify, and an archived
+  // Project's chats no longer carry its tools.
+  const running = !archived && (worker.state === 'working' || worker.state === 'waiting on you');
+  // Auto-fix PR follows the sidecar's own targets: a running or done worker's PR.
+  const watchable = running || (!archived && worker.state === 'done');
   const parts = useMemo(() => (appSessionId ? [{ appSessionId }] : []), [appSessionId]);
 
   return (
@@ -52,8 +56,12 @@ export function WorkerDetail({
             Handoff
           </Button>
         )}
-        {session && watchable ? (
-          <WorkerPullRequest appSessionId={session.appSessionId} url={worker.pullRequestUrl} />
+        {session ? (
+          <WorkerPullRequest
+            appSessionId={session.appSessionId}
+            url={worker.pullRequestUrl}
+            watchable={watchable}
+          />
         ) : (
           worker.pullRequestUrl && <PullRequestChip url={worker.pullRequestUrl} />
         )}
@@ -61,8 +69,8 @@ export function WorkerDetail({
       {session ? (
         <SessionFeed
           parts={parts}
-          // A finished worker shows no live cue, even while its last turn winds down.
-          live={!finished && sessionIsLive(session)}
+          // Only a running worker shows a live cue, even while a last turn winds down.
+          live={running && sessionIsLive(session)}
           cwd={session.cwd}
           compact
           className="min-w-0 px-4 pb-3"
@@ -73,8 +81,7 @@ export function WorkerDetail({
           {appSessionId ? 'Loading worker…' : "This worker hasn't started yet."}
         </p>
       )}
-      {/* A finished worker's checkout is the lead's to verify; the sidecar refuses new turns too. */}
-      {session && !finished && (
+      {session && running && (
         <PromptInput
           appSessionId={session.appSessionId}
           compact
@@ -85,7 +92,15 @@ export function WorkerDetail({
   );
 }
 
-function WorkerPullRequest({ appSessionId, url }: { appSessionId: string; url?: string }) {
+function WorkerPullRequest({
+  appSessionId,
+  url,
+  watchable,
+}: {
+  appSessionId: string;
+  url?: string;
+  watchable: boolean;
+}) {
   const metadata = useStoreSelector((state) => {
     const chats: Partial<AppState['chatMetadata']> = state.chatMetadata;
     return chats[appSessionId];
@@ -96,7 +111,7 @@ function WorkerPullRequest({ appSessionId, url }: { appSessionId: string; url?: 
   });
   const shown = workerPullRequest(url, metadata, watch);
   if (!shown) return null;
-  if (shown.watchable)
+  if (watchable && shown.watchable)
     return <AutoFixPr surface="header" keepPr appSessionId={appSessionId} pr={shown.pr} />;
   return <PullRequestChip url={shown.pr.url} />;
 }

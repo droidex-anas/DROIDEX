@@ -20,16 +20,8 @@ import type { OpenReviewFileHandler } from '../../lib/reviewFocus';
 import { classifyEvent } from '../../lib/transcript';
 import { compactPath } from '../../lib/pathDisplay';
 import { StreamingCaret } from '../StreamingCaret';
-import {
-  Caret,
-  ChatSkeleton,
-  ErrorTag,
-  Expand,
-  firstLine,
-  linkify,
-  useElapsed,
-} from './primitives';
-import { RowBody, RowEnd, RowToggle, ToolOutput, ToolPanel } from './row';
+import { Caret, ChatSkeleton, Expand, linkify, useElapsed } from './primitives';
+import { ErrorLine, RowBody, RowToggle, ToolOutput, ToolPanel } from './row';
 import { CommandCard, CommandLine } from './commandCard';
 import { TranscriptImage } from '../media/TranscriptImage';
 import { ToolLine } from './toolLine';
@@ -227,39 +219,6 @@ export function summarizeTools(events: TranscriptEvent[], live = false): string 
   if (!counts.sawCall) return 'Tool result';
   if (counts.onlyPlan) return live ? 'Updating plan' : 'Updated plan';
   return formatCounts(counts, live);
-}
-
-// A standalone failed result (or a pure error event) rendered as a collapsible
-// row: a red "error" tag with the first line, expanding to the full message.
-// An error reads like the other turn rows ("Worked for 12s"): a disclosure
-// whose label names the error, with the tag at the row's right edge.
-export function ErrorLine({ text, attempts }: { text: string; attempts?: number }) {
-  const [open, setOpen] = useState(false);
-  const body = stripAnsi(text).trim();
-  const head = firstLine(body);
-  const label = /^error\b/i.test(head) ? head : `Error: ${head}`;
-  return (
-    <div>
-      <RowToggle
-        open={open}
-        onToggle={() => {
-          setOpen((o) => !o);
-        }}
-      >
-        <span className="min-w-0 truncate text-secondary">{label}</span>
-        {attempts ? <span className="shrink-0 text-muted">· {attempts} attempts</span> : null}
-        <Caret open={open} />
-        <RowEnd>
-          <ErrorTag />
-        </RowEnd>
-      </RowToggle>
-      <RowBody open={open}>
-        <ToolPanel tone="danger">
-          <ToolOutput tone="danger">{linkify(body)}</ToolOutput>
-        </ToolPanel>
-      </RowBody>
-    </div>
-  );
 }
 
 // The steps card at the transcript's tail shows the plan itself, so a plan
@@ -672,11 +631,10 @@ export function renderToolEvents(
     if (!body) continue;
     // A failed result with no call to fold into (e.g. a failed edit that broke
     // its diff run) renders as a compact, expandable error rather than a dump.
-    if (e.kind === 'tool_result' && e.isError) {
-      pushRow(<ErrorLine key={e.id} text={body} />);
-      continue;
-    }
-    const plain = (
+    const failed = e.kind === 'tool_result' && e.isError;
+    const plain = failed ? (
+      <ErrorLine key={e.id} text={body} />
+    ) : (
       <ToolPanel key={e.id} tone="recessed">
         <ToolOutput tone="faint">{linkify(body)}</ToolOutput>
       </ToolPanel>
@@ -686,7 +644,7 @@ export function renderToolEvents(
     pushRow(
       /^\s*(?:\{\s*["}]|\[\s*(?:[[{"\d\]-]|true|false|null)|")/.test(body) ? (
         <LazyBoundary key={e.id} loading={<ChatSkeleton />} error={plain}>
-          <ResultFields output={body} />
+          <ResultFields output={body} isError={failed} />
         </LazyBoundary>
       ) : (
         plain

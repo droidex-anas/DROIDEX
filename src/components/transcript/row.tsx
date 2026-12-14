@@ -1,6 +1,7 @@
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
+import { stripAnsi } from '../../lib/tools';
 import { cn } from '../ui/cn';
-import { Expand } from './primitives';
+import { Caret, ErrorTag, Expand, firstLine, linkify } from './primitives';
 
 // One anatomy for the transcript's tool and step rows
 // (docs/design-system/components/TranscriptRow.md): a single `body` line that
@@ -148,5 +149,47 @@ export function ToolOutput({
     >
       {children}
     </pre>
+  );
+}
+
+// A standalone failed result (or a pure error event) rendered as a collapsible
+// row: a red "error" tag with the first line, expanding to the full message,
+// or to `children` when the failure came as fields. An error reads like the
+// other turn rows ("Worked for 12s"): a disclosure whose label names the error,
+// with the tag at the row's right edge.
+export function ErrorLine({
+  text,
+  attempts,
+  children,
+}: {
+  text: string;
+  attempts?: number;
+  children?: ReactNode;
+}) {
+  const [open, setOpen] = useState(false);
+  const body = stripAnsi(text).trim();
+  const head = firstLine(body);
+  const label = /^error\b/i.test(head) ? head : `Error: ${head}`;
+  return (
+    <div>
+      <RowToggle
+        open={open}
+        onToggle={() => {
+          setOpen((o) => !o);
+        }}
+      >
+        <span className="min-w-0 truncate text-secondary">{label}</span>
+        {attempts ? <span className="shrink-0 text-muted">· {attempts} attempts</span> : null}
+        <Caret open={open} />
+        <RowEnd>
+          <ErrorTag />
+        </RowEnd>
+      </RowToggle>
+      <RowBody open={open}>
+        <ToolPanel tone="danger" className="text-body">
+          {children ?? <ToolOutput tone="danger">{linkify(body)}</ToolOutput>}
+        </ToolPanel>
+      </RowBody>
+    </div>
   );
 }

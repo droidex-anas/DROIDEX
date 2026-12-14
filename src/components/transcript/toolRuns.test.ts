@@ -8,6 +8,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { prerender } from 'react-dom/static';
 import type { TranscriptEvent } from '@droidex/protocol';
 import { renderToolEvents } from './rows';
+import { ResultFields } from './toolDetail';
 
 let seq = 0;
 function pair(toolName: string, toolArgs: unknown, text: string, isError = false) {
@@ -129,7 +130,7 @@ test('a run folds as its last call settles without remounting a row, and opens o
   });
 });
 
-function orphanResult(text: string): TranscriptEvent {
+function orphanResult(text: string, isError = false): TranscriptEvent {
   return {
     id: 'r-orphan',
     appSessionId: 'lead',
@@ -139,6 +140,7 @@ function orphanResult(text: string): TranscriptEvent {
     kind: 'tool_result',
     toolUseId: 'gone',
     text,
+    isError,
   } as TranscriptEvent;
 }
 
@@ -225,4 +227,61 @@ test('only text that looks like JSON waits on the detail chunk', async () => {
   assert.match(out, />Next cursor</);
   assert.equal(out.match(/>None</g)?.length, 2);
   assert.doesNotMatch(out, /[{}[\]]|&quot;/);
+});
+
+async function failedOrphan(text: string): Promise<string> {
+  const { prelude } = await prerender(tree([orphanResult(text, true)]));
+  return new Response(prelude).text();
+}
+
+// The row's text once its disclosure is opened.
+function openedFailure(output: string): string {
+  const container = createProbeContainer() as unknown as ShimNode;
+  const root = createRoot(container as never);
+  flushSync(() => {
+    root.render(createElement(ResultFields, { output, isError: true }));
+  });
+  const [toggle] = findAll(container, (n) => attr(n, 'aria-expanded') === 'false');
+  const propsKey = Object.keys(toggle).find((key) => key.startsWith('__reactProps$')) ?? '';
+  flushSync(() => {
+    (toggle[propsKey] as { onClick: () => void }).onClick();
+  });
+  const text = container.textContent;
+  flushSync(() => {
+    root.unmount();
+  });
+  return text;
+}
+
+test('a failure that came as JSON, with its call out of view, is named by its words', async () => {
+  const out = await failedOrphan('{"error":"No access","retryable":false}');
+  assert.match(out, /Error: No access/);
+  assert.match(out, />Error</);
+  assert.doesNotMatch(out, /[{}]|&quot;/);
+  const opened = openedFailure('{"error":"No access","retryable":false}');
+  assert.match(opened, /Error: No access/);
+  assert.match(opened, /RetryableNo/);
+  assert.doesNotMatch(opened, /[{}"]/);
+});
+
+test('a JSON failure with no words of its own still reads as an error, with its fields', async () => {
+  const out = await failedOrphan('{"code":403,"retryable":false}');
+  assert.match(out, /Error: Tool error/);
+  assert.doesNotMatch(out, /[{}]|&quot;/);
+  assert.match(openedFailure('{"code":403,"retryable":false}'), /Code403RetryableNo/);
+  assert.match(
+    openedFailure('{"error":{"code":403,"message":"Token expired"}}'),
+    /^Error: Token expired/,
+  );
+});
+
+test('a failure sent as a JSON string reads without its quotes', async () => {
+  const out = await failedOrphan('"Permission denied"');
+  assert.match(out, /Error: Permission denied/);
+  assert.doesNotMatch(out, /&quot;/);
+});
+
+test('a plain or broken failure with its call out of view shows at once', () => {
+  assert.match(html([orphanResult('Permission denied', true)]), /Error: Permission denied/);
+  assert.match(html([orphanResult('{broken', true)]), /Error: \{broken/);
 });

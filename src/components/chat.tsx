@@ -31,7 +31,8 @@ import {
   TurnSkeleton,
 } from './transcript/primitives';
 import { ResponseActions } from './transcript/ResponseActions';
-import { correlateResults, ErrorLine, ThinkingItem } from './transcript/rows';
+import { correlateResults, ThinkingItem } from './transcript/rows';
+import { ErrorLine } from './transcript/row';
 import { DiffGroup, ToolGroupItem, WorkedGroup } from './transcript/groups';
 import { UserBubble } from './transcript/UserBubble';
 import { chatNotices } from './transcript/chatNoticeText';
