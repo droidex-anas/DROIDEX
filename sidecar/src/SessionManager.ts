@@ -464,7 +464,7 @@ export class SessionManager {
   private projects?: ProjectService;
   private projectLoadFailed = false;
 
-  private chatGeneration(id: string) {
+  chatGeneration(id: string): object | undefined {
     const live = this.registry.getLive(id);
     return live && !hasSessionCloseStarted(live) && !this.shutdownPromise
       ? live.session

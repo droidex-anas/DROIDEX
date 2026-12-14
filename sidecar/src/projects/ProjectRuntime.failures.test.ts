@@ -153,7 +153,7 @@ async function twoHarnessProject(t: TestContext) {
   };
 }
 
-test('silent turns wake once, while sent reports, questions and closed sessions do not', async (t) => {
+async function reportingWorker(t: TestContext) {
   const { h, runtime, projects, id, served, problems } = await projectRuntime();
   t.after(async () => {
     runtime.close();
@@ -197,6 +197,51 @@ test('silent turns wake once, while sent reports, questions and closed sessions 
     assert.deepEqual(problems, []);
     return projects.leadRecord(id).inbox.map(({ text }) => text);
   };
+  return { runtime, projects, h, callLead, call, worker, appSessionId, update, inbox };
+}
+
+test('late streaming updates during Stop cannot wake the lead again after a blocked report', async (t) => {
+  const { h, callLead, call, appSessionId, update, inbox } = await reportingWorker(t);
+  const chats = h.manager.chatLaunches;
+  const get = chats.get.bind(chats);
+  t.mock.method(chats, 'get', (id: string) => {
+    const summary = get(id);
+    return summary && id === appSessionId ? { ...summary, streaming: true } : summary;
+  });
+  update(true);
+  await call('report', { status: 'blocked', message: 'Waiting for CI.' });
+  const reported = await inbox();
+  assert.match(reported.at(-1) ?? '', /reported blocked/);
+  t.mock.method(h.manager, 'interruptProjectTurn', async () => {
+    update(true);
+    update(false);
+    await inbox();
+  });
+  await callLead('interrupt_agent', { task: 'T2', mode: 'turn', reason: 'Wait' });
+  assert.deepEqual(await inbox(), reported);
+});
+
+test('a silent wake cannot commit while provider close is pending', async (t) => {
+  const { h, worker, appSessionId, update, inbox } = await reportingWorker(t);
+  const initial = await inbox();
+  const gate = worker.deferNextClose();
+  update(true);
+  update(false);
+  const closing = h.handle({ type: 'session.close', appSessionId });
+  try {
+    await gate.entered;
+    update(true);
+    update(false);
+    assert.deepEqual(await inbox(), initial);
+  } finally {
+    gate.resolve();
+    await closing;
+  }
+  assert.deepEqual(await inbox(), initial);
+});
+
+test('silent turns wake once, while sent reports, questions and closed sessions do not', async (t) => {
+  const { call, update, inbox, runtime, projects, appSessionId } = await reportingWorker(t);
   update(false);
   update(false);
   const initial = await inbox();

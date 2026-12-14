@@ -479,6 +479,15 @@ interface Report {
 const REPORT_LINES = 6;
 const SEPARATORS = /^[\s:.,;!\u2013\u2014-]+/;
 
+function reportOpening(line: string): string {
+  let opening = line.trim().replace(/^#{1,6}\s+/, '');
+  for (;;) {
+    const wrapped = /^(\*{1,3}|_{1,3}|`{1,3})(.+?)\1(.*)$/.exec(opening);
+    if (!wrapped) return opening;
+    opening = wrapped[2].trim() + wrapped[3];
+  }
+}
+
 /** A status the line opens with, and the text after it. */
 function leadingStatus(line: string, hasTaskId: boolean) {
   for (const status of HANDOFF_STATUSES) {
@@ -499,18 +508,19 @@ function leadingStatus(line: string, hasTaskId: boolean) {
 export function parseReport(text: string, taskId: string, status: ReportStatus): Parsed<Report> {
   const refuse = (problem: string): Parsed<Report> => ({ ok: false, problems: [problem] });
   const [first = '', ...rest] = text.replace(/\r\n?/g, '\n').trim().split('\n');
-  let opening = first.trim();
+  let opening = reportOpening(first);
   const head = /^(T[1-9]\d*)(?![\p{L}\p{N}])(.*)$/iu.exec(opening);
   if (head) {
     const [, named = '', after = ''] = head;
     if (named.toUpperCase() !== taskId)
       return refuse(`This report names ${named}, but your task is ${taskId}.`);
-    opening = after.replace(SEPARATORS, '');
+    opening = reportOpening(after.replace(SEPARATORS, ''));
   }
   const heading = leadingStatus(opening, head !== null);
   if (heading && heading.status !== status)
     return refuse(`Your report says ${heading.status} but status is ${status}. Make them match.`);
   if (heading) opening = heading.rest;
+  else if (!head) opening = first.trim();
   const lines: string[] = [];
   let needs: string | undefined;
   for (const line of [opening, ...rest].map((entry) => entry.trimEnd())) {

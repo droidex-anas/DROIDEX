@@ -193,10 +193,19 @@ test('reports accept prose and matching headings but reject conflicting headers'
     const report = value(parseReport(`${opening}Tests pass.\nPR #12`, 'T1', 'done'));
     assert.equal(renderReport('T1', 'done', report), 'T1 done\nTests pass.\nPR #12');
   }
-  assert.deepEqual(problems(parseReport('T2 done', 'T1', 'done')), [
-    'This report names T2, but your task is T1.',
-  ]);
-  for (const message of ['T1 blocked', 'Blocked: missing credentials', 'T1: blocked.']) {
+  for (const message of ['T2 done', '**T2 done**', '# T2 done', '`T2 done`'])
+    assert.deepEqual(problems(parseReport(message, 'T1', 'done')), [
+      'This report names T2, but your task is T1.',
+    ]);
+  for (const message of [
+    'T1 blocked',
+    'Blocked: missing credentials',
+    'T1: blocked.',
+    '**T1 blocked**',
+    '__T1 blocked__',
+    '## **Blocked**',
+    '**T1** **blocked**',
+  ]) {
     assert.deepEqual(problems(parseReport(message, 'T1', 'done')), [
       'Your report says blocked but status is done. Make them match.',
     ]);

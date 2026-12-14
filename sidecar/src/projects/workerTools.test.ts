@@ -370,23 +370,18 @@ test('report validates task, status, required question and field limits before w
   const refuse = (input: Record<string, unknown>, reason: RegExp) => first('report', input, reason);
   await refuse({ ...done, message: 'T2 done' }, /^This report names T2, but your task is T1\.$/);
   await refuse({ ...done, message: 'T1 blocked' }, /says blocked but status is done/);
-  await refuse(
-    { ...done, status: 'blocked' },
-    /^Your report says done but status is blocked. Make them match.$/,
-  );
-  await refuse(
-    { ...done, status: 'working' },
-    /^A report message needs done, blocked, needs input or stopped/,
-  );
-  for (const fields of [{}, { question: ' ' }, { message: 'T1 needs input' }])
-    await refuse(
-      { status: 'needs input', ...fields },
-      /^status needs input needs a question, with its options\.$/,
-    );
-  await refuse(
-    { ...done, decisions: '𠮷'.repeat(2300) },
-    /^decisions is 2,300 characters; keep it under 1,500\.$/,
-  );
+  const mismatch = /^Your report says done but status is blocked. Make them match.$/;
+  await refuse({ ...done, status: 'blocked' }, mismatch);
+  const invalid = /^A report message needs done, blocked, needs input or stopped/;
+  await refuse({ ...done, status: 'working' }, invalid);
+  const missing = /^status needs input needs a question, with its options\.$/;
+  const input = { status: 'needs input' };
+  await refuse(input, missing);
+  await refuse({ ...input, question: ' ' }, missing);
+  for (const message of ['T1 needs input', 'I finished the build.', 'Ready.\nneeds:   '])
+    await refuse({ ...input, message }, missing);
+  const tooLong = /^decisions is 2,300 characters; keep it under 1,500\.$/;
+  await refuse({ ...done, decisions: '𠮷'.repeat(2300) }, tooLong);
   await refuse({ ...done, message: 'x'.repeat(1201) }, /^message is 1,201/);
   await first('ask', { ...ask, options: ['a', 'b', 'c', 'd', 'e'] }, /^options:/);
   await first('ask', { ...ask, options: ['x'.repeat(61)] }, /^options\.0:/);
@@ -400,6 +395,8 @@ test('only sent reports update state, with one wake each and no slot for done or
   const blocked = await first('report', { status: 'blocked', message: 'T1 blocked' });
   assert.match(blocked, /the lead's reply arrives as your next message/);
   await second('report', { status: 'needs input', question: 'What now?', message: 'Ready.' });
+  await first('report', { status: 'needs input', question: 'Which branch?' });
+  await second('report', { status: 'needs input', message: 'Ready.\nneeds: Deploy now?' });
   assert.match(await call('list_agents', {}), /"running":2/);
   const message = 'Fixed the build.\n2\n3\n4\n5\n6\nTests pass.';
   const completion = { status: 'done', message, summary: '1\r\n2\n3\r4' };
@@ -416,21 +413,23 @@ test('only sent reports update state, with one wake each and no slot for done or
   assert.match(stopped, /"next":"Stop here; the lead has your report\."/);
   assert.match((await read('LEAD.md')).content, /T2 Build T2, codex, paused,/);
   const reopened = await open();
-  const saved = reopened.leadRecord(id);
-  assert.equal(saved.tasks[0].workers[0].state, 'done');
-  assert.equal(saved.tasks[0].workers[0].lastReport, 'T1 done');
+  const { tasks: saved, inbox } = reopened.leadRecord(id);
+  assert.equal(saved[0].workers[0].state, 'done');
+  assert.equal(saved[0].workers[0].lastReport, 'T1 done');
   assert.deepEqual(
-    saved.tasks.map((task) => task.state),
+    saved.map((task) => task.state),
     ['working', 'paused'],
   );
   // The renderer orders sibling workers' reports by when each was sent.
   assert.ok(reopened.read(id).tasks[0].workers[0].reportedAt);
-  assert.ok(saved.inbox.every(({ kind }) => kind === 'report'));
+  assert.ok(inbox.every(({ kind }) => kind === 'report'));
   assert.deepEqual(
-    saved.inbox.map(({ text }) => text),
+    inbox.map(({ text }) => text),
     [
       'T1 (W1, builder, Codex) reported blocked: T1 blocked',
       'T2 (W2, builder, Codex) reported needs input: T2 needs input\nReady.\nneeds: What now?',
+      'T1 (W1, builder, Codex) reported needs input: T1 needs input\nneeds: Which branch?',
+      'T2 (W2, builder, Codex) reported needs input: T2 needs input\nReady.\nneeds: Deploy now?',
       'T1 (W1, builder, Codex) reported done: T1 done\nFixed the build.\n2\n3\n4\n5 6 Tests pass.',
       'T2 (W2, builder, Codex) reported stopped: T2 stopped',
     ],

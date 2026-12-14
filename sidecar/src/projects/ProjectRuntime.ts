@@ -73,6 +73,7 @@ type Manager = Pick<
   SessionManager,
   | 'handle'
   | 'interruptProjectTurn'
+  | 'chatGeneration'
   | 'approveFor'
   | 'answerQuestion'
   | 'whenSessionsKnown'
@@ -126,10 +127,11 @@ interface Wake {
 }
 
 interface WorkerTurn {
+  generation: object;
   assignmentId: string;
   ended: boolean;
   pendingContacts: number;
-  toldLead: boolean;
+  reportedOrInterrupted: boolean;
   lastText: string;
   messageId?: string;
 }
@@ -361,15 +363,18 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
   }
 
   private workerTurnStarted(appSessionId: string): void {
+    const generation = this.manager.chatGeneration(appSessionId);
+    if (!generation) return;
     const previous = this.workerTurns.get(appSessionId);
-    if (previous && !previous.ended) return;
+    if (previous?.generation === generation && !previous.ended) return;
     const worker = this.findWorker(appSessionId)?.worker;
     if (worker?.assignmentId && (worker.resumeState ?? worker.state) === 'working')
       this.workerTurns.set(appSessionId, {
+        generation,
         assignmentId: worker.assignmentId,
         ended: false,
         pendingContacts: 0,
-        toldLead: false,
+        reportedOrInterrupted: false,
         lastText: '',
       });
   }
@@ -412,7 +417,8 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
     if (turn.pendingContacts || this.workerTurns.get(appSessionId) !== turn) return;
     const found = this.findWorker(appSessionId);
     if (
-      turn.toldLead ||
+      turn.reportedOrInterrupted ||
+      this.manager.chatGeneration(appSessionId) !== turn.generation ||
       found?.worker.assignmentId !== turn.assignmentId ||
       found.worker.state !== 'working' ||
       found.worker.pendingQuestion
@@ -430,7 +436,12 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
     ].join('\n');
     const stale = new Error('The worker is no longer idle.');
     const checkCurrent = () => {
-      if (this.workerTurns.get(appSessionId) !== turn || this.hasPendingPrompt(appSessionId))
+      if (
+        this.workerTurns.get(appSessionId) !== turn ||
+        turn.reportedOrInterrupted ||
+        this.manager.chatGeneration(appSessionId) !== turn.generation ||
+        this.hasPendingPrompt(appSessionId)
+      )
         throw stale;
     };
     this.projects
@@ -478,8 +489,15 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
   }
 
   private readonly stopWorkerGates = async (appSessionId: string) => {
+    this.markWorkerInterrupted(appSessionId);
     if (this.findWorker(appSessionId)) await this.projects.clearWorkerGates(appSessionId, 'stop');
   };
+
+  private markWorkerInterrupted(appSessionId: string): void {
+    // Stop can publish more streaming summaries before the provider settles this turn.
+    const turn = this.workerTurns.get(appSessionId);
+    if (turn) turn.reportedOrInterrupted = true;
+  }
 
   private readonly consumeGrant = (appSessionId: string, approval: ProviderApprovalRequest) => {
     const worker = this.findWorker(appSessionId);
@@ -881,7 +899,7 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
         // A session can go idle while the tool is still saving its report.
         turn.pendingContacts++;
         return (sent) => {
-          turn.toldLead ||= sent;
+          turn.reportedOrInterrupted ||= sent;
           turn.pendingContacts--;
           if (turn.ended) this.finishWorkerTurn(appSessionId, turn);
         };
@@ -2037,9 +2055,8 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
     isCurrent: () => boolean,
   ): Promise<void> {
     if (!isCurrent()) throw new Error('This lead was replaced. Nothing was stopped.');
+    this.markWorkerInterrupted(appSessionId);
     this.projects.interruptGateRequests(appSessionId);
-    // The lead stopped this turn itself, so its end is no news to the lead.
-    this.workerTurns.delete(appSessionId);
     try {
       await this.manager.interruptProjectTurn(appSessionId);
     } catch (error) {

@@ -87,22 +87,21 @@ export function checkReport<Input extends z.infer<typeof reportInput>>(
 ) {
   const { status, message, summary } = input;
   const normalized = { ...input };
-  if (message !== undefined) {
+  if (message !== undefined || status === 'needs input') {
     if (status === 'working')
       throw new Error(
         'A report message needs done, blocked, needs input or stopped. To only update HANDOFF.md, leave message out.',
       );
-    const parsed = parseReport(message, taskId, status);
+    const parsed = parseReport(message ?? '', taskId, status);
     if (!parsed.ok) throw new Error(parsed.problems.join('\n'));
     const report = parsed.value;
     if (status === 'needs input') {
       if (input.question?.trim()) report.needs = input.question.trim();
-      normalized.question = report.needs ?? report.lines.join('\n');
+      if (!report.needs) throw new Error('status needs input needs a question, with its options.');
+      normalized.question = report.needs;
     }
     normalized.message = renderReport(taskId, status, report);
   }
-  if (status === 'needs input' && !normalized.question?.trim())
-    throw new Error('status needs input needs a question, with its options.');
   const summaryLines = summary?.replace(/\r\n?/g, '\n').split('\n');
   if (summaryLines && summaryLines.length > SUMMARY_LINES)
     normalized.summary = foldLines(summaryLines, SUMMARY_LINES).join('\n');
