@@ -612,12 +612,19 @@ test('a failed lead leaves its workers running, queues their reports, and one ta
   assert.equal(record().inbox.length, 1);
   const next = new FakeFactorySession('next-lead', {}, h.calls);
   h.runtime.createQueue.push(next);
+  // Settlement rewrites LEAD.md after the new lead has received its snapshot.
+  let restartFile: Promise<string> | undefined;
+  const unsubscribe = projects.onChange(() => {
+    if (!record().waiting.length)
+      restartFile ??= projects.readFile(id, 'LEAD.md').then(({ content }) => content);
+  });
   assert.equal(await tap(item.id, restartOn), 'ok');
+  unsubscribe();
   await next.waitForPrompts(1);
   await h.waitForIdle();
   const [prompt] = next.prompts;
-  for (const file of ['LEAD.md', 'TEAM.md'])
-    assert.ok(prompt.includes((await projects.readFile(id, file)).content), file);
+  assert.ok(restartFile && prompt.includes(await restartFile), 'LEAD.md');
+  assert.ok(prompt.includes((await projects.readFile(id, 'TEAM.md')).content), 'TEAM.md');
   assert.ok(prompt.includes((await projects.readPlan(id))?.content ?? 'PLAN.md'), 'PLAN.md');
   assert.match(prompt, /You replace the Project's lead, which stopped\./);
   assert.match(prompt, /T2 done\nThe test for the entry passes\./);

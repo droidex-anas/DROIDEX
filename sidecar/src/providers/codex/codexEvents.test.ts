@@ -549,6 +549,43 @@ test('a refused Stop reopens steering only when no Stop was accepted for that tu
   await events.return(undefined);
 });
 
+test('Codex grants only the requested permissions for the current turn unless review intervenes', async () => {
+  const { client, requests } = fakeClient(() => undefined);
+  let review = false;
+  const permissions = { fileSystem: { read: ['/docs'], write: null }, network: { enabled: true } };
+  const prompts = new OpenPrompts('app', {
+    isActive: () => true,
+    requiresApprovalReview: () => review,
+    requestApproval: async ({ request }) => {
+      assert.equal(request.canAlwaysAllow, false);
+      assert.deepEqual(JSON.parse(request.detail), permissions);
+      return 'refuse';
+    },
+    requestQuestion: async () => ({
+      cancelled: false,
+      answers: [{ index: 0, question: 'Link?', selected: ['Decline'] }],
+    }),
+    cancelPending: () => undefined,
+  });
+  prompts.register(
+    client,
+    () => undefined,
+    () => true,
+    () => false,
+  );
+  const approve = requests.get('item/permissions/requestApproval');
+  const elicit = requests.get('mcpServer/elicitation/request');
+  assert.ok(approve && elicit);
+  assert.deepEqual(await approve({ permissions }), { permissions, scope: 'turn' });
+  review = true;
+  assert.deepEqual(await approve({ permissions }), { permissions: {}, scope: 'turn' });
+  assert.deepEqual(await elicit({ mode: 'url', message: 'Link?', url: 'https://example.org' }), {
+    action: 'decline',
+    content: null,
+    _meta: null,
+  });
+});
+
 test('Codex approvals retain file diffs and questions retain answer arrays', async () => {
   const mapper = new CodexEventMapper('app');
   const changes = [{ path: '/workspace/a.ts', kind: { type: 'update' }, diff: '-old\n+new' }];

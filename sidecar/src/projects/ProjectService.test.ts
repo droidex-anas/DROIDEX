@@ -191,6 +191,26 @@ test('an answer is never lost with its question, whichever save fails', async (t
     }
   }
 });
+test('settling a delivered batch publishes the wake count and remaining inbox in LEAD.md', async (t) => {
+  const p = await projects(t);
+  const { id } = await p.create();
+  const service = await p.service();
+  await service.queueWake(id, { kind: 'report', text: 'First' });
+  const batch = await service.claimLeadWake(id);
+  await service.queueWake(id, { kind: 'report', text: 'Second' });
+  await service.settleLeadWake(
+    id,
+    batch.map((wake) => wake.id),
+  );
+  assert.match((await p.read(id, 'LEAD.md')).content, /goal wakes: 1\ninbox: 1\n/);
+  const remaining = await service.claimLeadWake(id);
+  await service.settleLeadWake(
+    id,
+    remaining.map((wake) => wake.id),
+  );
+  assert.match((await p.read(id, 'LEAD.md')).content, /goal wakes: 2\ninbox: 0\n/);
+});
+
 test('a Stop meant for an earlier wake cap cannot settle the next one', async (t) => {
   const p = await projects(t);
   const { id } = await p.create();

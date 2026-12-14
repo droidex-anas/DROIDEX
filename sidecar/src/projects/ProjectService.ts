@@ -1858,8 +1858,14 @@ export class ProjectService {
         );
         if (delivered)
           this.leadBatches.set(projectId, { lead: record.lead.appSessionId, wakes: taken });
-        if (inbox.length !== record.inbox.length)
-          await this.replace({ ...record, inbox, goalWakes: record.goalWakes + Number(delivered) });
+        if (inbox.length !== record.inbox.length) {
+          const saved = await this.replace({
+            ...record,
+            inbox,
+            goalWakes: record.goalWakes + Number(delivered),
+          });
+          if (delivered) await this.writeLeadAfter(saved);
+        }
         for (const { id } of record.inbox)
           if (wasSent(id) && this.sentWakes.delete(id)) claimed?.delete(id);
       }

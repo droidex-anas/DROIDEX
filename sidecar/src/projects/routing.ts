@@ -131,7 +131,10 @@ export function routeTask({ taskId, plan, team, limits, availability }: RouteInp
 }
 
 /** Every harness login that can take work now, best first, and why the others cannot. */
-export function rankHarnesses({ limits, availability, preferred = [], conflict }: RankInput) {
+export function rankHarnesses(
+  { limits, availability, preferred = [], conflict }: RankInput,
+  priority: 'routing' | 'cost' = 'routing',
+) {
   const multipleProfiles = limits.filter((row) => row.harness === 'droid').length > 1;
   const skipped: { harness: ProviderKind; reason: string }[] = [];
   const candidates = [];
@@ -192,16 +195,18 @@ export function rankHarnesses({ limits, availability, preferred = [], conflict }
     });
   }
 
-  candidates.sort(
-    (a, b) =>
+  candidates.sort((a, b) => {
+    // Input rates order the cost buckets too, with unpriced models last.
+    const price = a.inputRate - b.inputRate || a.outputRate - b.outputRate;
+    if (priority === 'cost' && price) return price;
+    return (
       a.preference - b.preference ||
       Number(a.option.usage === 'unknown') - Number(b.option.usage === 'unknown') ||
       resetOrder(a.option.resets_at) - resetOrder(b.option.resets_at) ||
-      // The cost buckets are ordered by input rate, with unpriced models last.
-      a.inputRate - b.inputRate ||
-      a.outputRate - b.outputRate ||
-      (b.option.left_pct ?? 0) - (a.option.left_pct ?? 0),
-  );
+      price ||
+      (b.option.left_pct ?? 0) - (a.option.left_pct ?? 0)
+    );
+  });
   const options = candidates.map(({ option }, i) => ({ rank: i + 1, ...option }));
   return { options, skipped };
 }

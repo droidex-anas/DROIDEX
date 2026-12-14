@@ -104,6 +104,49 @@ export async function initWorktreeRepo(cwd: string) {
   await git(cwd, ['update-ref', 'HEAD', commit]);
 }
 
+export async function runningWorker(t: TestContext) {
+  const { h, runtime, projects, id, historyLoaded, served, problems } = await projectRuntime();
+  t.after(async () => {
+    runtime.close();
+    await h.dispose();
+  });
+  await initWorktreeRepo(h.home);
+  await git(h.home, ['symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/trunk']);
+  const worker = new FakeFactorySession('worker', {}, h.calls);
+  h.runtime.createQueue.push(new FakeFactorySession('lead', {}, h.calls), worker);
+  historyLoaded.resolve();
+  await runtime.start();
+  await runtime.deliver(id, 'Ship it', () => true);
+  const lead = served.get('lead')?.server;
+  assert.ok(lead);
+  const call = toolCaller(lead);
+  await call('update_plan', {
+    ...plan,
+    tasks: plan.tasks.slice(0, 2).map((task) => ({ ...task, harness: 'droid' })),
+  });
+  await call('start_agent', start);
+  await worker.waitForPrompts(1);
+  await h.waitForIdle();
+  const record = () => projects.leadRecord(id);
+  const appSessionId = record().tasks[0].workers[0].appSessionId;
+  const server = served.get('worker')?.server;
+  assert.ok(server && appSessionId);
+  const flush = () => projects.readFile(id, 'TEAM.md');
+  return {
+    h,
+    runtime,
+    projects,
+    id,
+    problems,
+    worker,
+    call,
+    record,
+    appSessionId,
+    server,
+    flush,
+  };
+}
+
 export async function leadWithLimits(t: TestContext, limits?: HarnessLimits) {
   const { h, runtime, projects, id, served } = await projectRuntime([], limits);
   t.after(async () => {

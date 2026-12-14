@@ -914,26 +914,43 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
     });
   }
 
+  /** A completed checkout can still receive PR feedback, but never a manual turn. */
+  autoFixTarget(appSessionId: string) {
+    const project = this.projects.projectForSession(appSessionId);
+    const record = project && this.projects.find(project.id);
+    if (!record || this.closed || record.archivedAt !== undefined) return;
+    if (record.lead.appSessionId === appSessionId)
+      return { role: 'lead', projectId: record.id } as const;
+    const worker = workersOf(record.tasks).find((w) => w.appSessionId === appSessionId);
+    if (!worker || worker.pendingStart !== undefined || worker.state === 'stopped') return;
+    return { role: 'worker', projectId: record.id, assignmentId: worker.assignmentId } as const;
+  }
+
   async autoFix(
     appSessionId: string,
     prompt: string,
     current: () => boolean,
   ): Promise<AutomationDeliveryReceipt> {
-    const project = this.projects.projectForSession(appSessionId);
-    const record = project && this.projects.find(project.id);
-    const role = record && roleByMembership([record], appSessionId);
-    if (!role || role.role === 'rescue') return { status: 'cancelled' };
+    const role = this.autoFixTarget(appSessionId);
+    if (!role || !current()) return { status: 'cancelled' };
     if (role.role === 'lead') {
       const prior = this.sessions.get(appSessionId);
       if (!prior || (prior.provider === 'codex' && prior.projectTools !== projectToolSet('lead')))
         return { status: 'unavailable', error: 'Open the Project lead to refresh its tools.' };
       return this.queue.autoFix(role.projectId, appSessionId, prompt, current);
     }
-    if (!(await this.mayContinue(appSessionId)) || !current()) return { status: 'cancelled' };
     return this.sessions.deliver(
       appSessionId,
       prompt,
-      () => current() && !this.refusedTurn(appSessionId),
+      () => {
+        const target = this.autoFixTarget(appSessionId);
+        return (
+          current() &&
+          target?.role === 'worker' &&
+          target.projectId === role.projectId &&
+          target.assignmentId === role.assignmentId
+        );
+      },
       { autoFix: true },
     );
   }
@@ -959,7 +976,7 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
     return Promise.resolve(!blocked);
   }
 
-  /** A finished worker's checkout is the lead's to verify, so its chat takes no new turn. */
+  /** A finished worker's checkout is the lead's to verify, so its chat takes no manual turn. */
   refusedTurn(appSessionId: string): string | undefined {
     const worker = this.findWorker(appSessionId)?.worker;
     const finished = worker?.state === 'done' || worker?.state === 'stopped';
@@ -1962,13 +1979,15 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
       this.manager.harnessLimits.read(),
       this.availability(true),
     ]);
-    const { options } = rankHarnesses({
-      limits: harnesses,
-      availability,
-      conflict: (harness) => (harness === 'devin' ? 'cannot run a rescue' : undefined),
-    });
-    const costs = ['free', 'low', 'medium', 'high', 'unknown'];
-    return [...options].sort((a, b) => costs.indexOf(a.cost) - costs.indexOf(b.cost)).at(0);
+    const { options } = rankHarnesses(
+      {
+        limits: harnesses,
+        availability,
+        conflict: (harness) => (harness === 'devin' ? 'cannot run a rescue' : undefined),
+      },
+      'cost',
+    );
+    return options.at(0);
   }
 
   private async startRescue(
@@ -2196,15 +2215,20 @@ function modelChoice(status?: Pick<ProviderStatus, 'models' | 'defaultModelId'>,
     status?.models.at(0);
   if (cheapest && status && model) {
     let bestTier = Infinity;
-    let bestPrice = Infinity;
+    let bestInput = Infinity;
+    let bestOutput = Infinity;
     for (const candidate of status.models) {
       const tier = modelRank(candidate);
       if (tier > bestTier) continue;
-      const price = classifyModelCost(candidate.id).inputMicrousdPerMtok ?? Infinity;
-      if (tier === bestTier && price >= bestPrice) continue;
+      const price = classifyModelCost(candidate.id);
+      const input = price.inputMicrousdPerMtok ?? Infinity;
+      const output = price.outputMicrousdPerMtok ?? Infinity;
+      if (tier === bestTier && (input > bestInput || (input === bestInput && output >= bestOutput)))
+        continue;
       model = candidate;
       bestTier = tier;
-      bestPrice = price;
+      bestInput = input;
+      bestOutput = output;
     }
   }
   return {

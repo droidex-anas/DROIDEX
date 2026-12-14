@@ -243,9 +243,8 @@ export class CodexSession implements ProviderSession {
       prompts: this.prompts,
     });
     // Registered before `initialize`, so nothing the server sends can arrive
-    // before its handler exists. Requests left unregistered — the legacy exec
-    // and patch callbacks, additional permissions, MCP elicitation — are
-    // answered with method-not-found by the transport, never granted.
+    // before its handler exists. The transport refuses unregistered requests
+    // such as the legacy exec and patch callbacks with method-not-found.
     // `serverRequest/resolved` is not one of them: Codex sends it for the
     // requests this client itself just answered, so acting on it would cancel
     // live cards. It only matters when a second client shares the thread.
@@ -921,7 +920,7 @@ export class CodexSession implements ProviderSession {
         // edits can bypass an approval without Full access.
         return (
           (this.autonomy === 'low' || this.autonomy === 'medium') &&
-          approval.kind !== 'exec' &&
+          (approval.kind === 'edit' || approval.kind === 'create') &&
           (!('grantRoot' in request) || request.grantRoot == null) &&
           canApproveWorkspaceEdits(this.cwd, this.mapper.fileChanges(request.itemId))
         );

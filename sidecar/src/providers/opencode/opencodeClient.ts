@@ -123,7 +123,7 @@ export class OpenCodeClient {
           clientCapabilities: {
             terminal: false,
             session: { compaction: {} },
-            elicitation: { form: {} },
+            elicitation: { form: {}, url: {} },
           },
         },
         signal ? { cancellationSignal: signal, stopWaitingOnCancel: true } : undefined,

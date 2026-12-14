@@ -397,7 +397,8 @@ export function leadTools(
           'already decided': input.already_decided?.trim() ? input.already_decided : 'none',
           'may touch': input.may_touch.map((glob) => `- ${glob}`).join('\n') || 'none',
           'needs a yes': 'merge to main, deploy, delete, spend, send outside, change goal',
-          'when done': 'Write HANDOFF.md and report to the lead.',
+          'when done':
+            'Use report to update HANDOFF.md at each commit, when blocked, and when you finish.',
         },
       },
     });

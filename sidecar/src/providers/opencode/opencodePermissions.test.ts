@@ -13,6 +13,41 @@ function interactions(overrides: Partial<ProviderInteractions> = {}): ProviderIn
   };
 }
 
+test('URL elicitation presents the destination and requires an explicit choice', async () => {
+  const request = {
+    mode: 'url',
+    sessionId: 'chat',
+    message: 'Link account',
+    url: 'https://example.org/link',
+    elicitationId: 'link',
+  } as const;
+  for (const [choice, action] of [
+    ['Continue', 'accept'],
+    ['Decline', 'decline'],
+    ['', 'cancel'],
+  ]) {
+    const result = await openCodeElicitation(
+      request,
+      interactions({
+        requestQuestion: async ([question]) => {
+          assert.ok(
+            question.question.includes(request.message) && question.question.includes(request.url),
+          );
+          assert.deepEqual(
+            question.options.map(({ label }) => label),
+            ['Continue', 'Decline'],
+          );
+          return {
+            cancelled: !choice,
+            answers: [{ index: 0, question: question.question, selected: [choice] }],
+          };
+        },
+      }),
+    );
+    assert.deepEqual(result, { action });
+  }
+});
+
 test('v2 choices keep their full question and only send the selected or custom field', async () => {
   for (const custom of [undefined, 'green']) {
     const result = await openCodeElicitation(

@@ -9,6 +9,8 @@ import type {
 } from '@droidex/protocol';
 import type { ProjectRole } from '../../projects/projectMcpPolicy.js';
 import { nextInteractionRequestId, type ProviderInteractions } from '../interactions.js';
+import { objectValue } from '../../values.js';
+import { mcpElicitation } from '../mcpElicitation.js';
 import type { AppServerClient } from './appServer.js';
 import type { FileUpdateChange } from './codexItems.js';
 
@@ -64,18 +66,26 @@ export function codexSandboxPolicy(sandbox: SandboxMode): SandboxPolicy {
 // `decline` lets the turn continue with something else; `cancel` ends it. They
 // are not synonyms, and mapping every refusal to `cancel` would abort turns the
 // user only meant to redirect.
-export type ApprovalDecision = 'accept' | 'acceptForSession' | 'decline' | 'cancel';
+type ApprovalDecision = 'accept' | 'acceptForSession' | 'decline' | 'cancel';
 
 export interface CodexApproval {
-  kind: Extract<PermissionKind, 'exec' | 'edit' | 'create'>;
+  kind: Extract<PermissionKind, 'exec' | 'edit' | 'create' | 'other'>;
   title: string;
   detail: string;
   diff?: string;
   // The key an always-allow grant is stored under; absent leaves the request
   // ineligible for one.
   signature?: string;
-  raw: CommandApproval | FileChangeApproval;
+  raw: CommandApproval | FileChangeApproval | PermissionsApproval;
   canApproveFor?: (actor: SessionSummary) => boolean;
+}
+
+interface PermissionsApproval {
+  threadId: string;
+  turnId: string;
+  itemId: string;
+  reason?: string | null;
+  permissions: { network?: unknown; fileSystem?: unknown };
 }
 
 interface CommandApproval {
@@ -218,27 +228,45 @@ export class OpenPrompts {
     canAutoApprove: (approval: CodexApproval) => boolean,
     ownerCanApproveEdits: (request: FileChangeApproval, actor: SessionSummary) => boolean,
   ): void {
-    client.onRequest('item/commandExecution/requestApproval', (params) => {
-      const approval = commandApproval(params as CommandApproval);
+    const decide = async (approval: CodexApproval): Promise<ApprovalDecision> => {
       if (
         canAutoApprove(approval) &&
         !this.interactions.requiresApprovalReview?.(approval.kind, approval.raw)
       )
-        return Promise.resolve({ decision: 'accept' });
-      return this.decide(approval);
-    });
+        return 'accept';
+      return this.ask(() => decideApproval(this.appSessionId, this.interactions, approval));
+    };
+    client.onRequest('item/commandExecution/requestApproval', async (params) => ({
+      decision: await decide(commandApproval(params as CommandApproval)),
+    }));
     client.onRequest('item/fileChange/requestApproval', async (params) => {
       const request = params as FileChangeApproval;
-      const approval: CodexApproval = {
+      const decision = await decide({
         ...fileChangeApproval(request, fileDetail(request.itemId)),
         canApproveFor: (actor) => request.grantRoot == null && ownerCanApproveEdits(request, actor),
+      });
+      return { decision };
+    });
+    client.onRequest('item/permissions/requestApproval', async (params) => {
+      const request = params as PermissionsApproval;
+      const network = objectValue(request.permissions.network);
+      const fileSystem = objectValue(request.permissions.fileSystem);
+      const permissions = { ...(network && { network }), ...(fileSystem && { fileSystem }) };
+      const decision = await decide({
+        kind: 'other',
+        title: request.reason ?? 'Additional permissions',
+        detail: JSON.stringify(permissions),
+        raw: request,
+      });
+      const granted = decision === 'accept' || decision === 'acceptForSession';
+      return {
+        permissions: granted && this.interactions.isActive() ? permissions : {},
+        scope: 'turn',
       };
-      if (
-        canAutoApprove(approval) &&
-        !this.interactions.requiresApprovalReview?.(approval.kind, approval.raw)
-      )
-        return { decision: 'accept' };
-      return this.decide(approval);
+    });
+    client.onRequest('mcpServer/elicitation/request', async (params) => {
+      const result = await this.ask(() => mcpElicitation(params, this.interactions));
+      return { action: result.action, content: result.content ?? null, _meta: null };
     });
     client.onRequest('item/tool/requestUserInput', async (params) => {
       const { questions } = params as { questions: RequestedQuestion[] };
@@ -248,14 +276,6 @@ export class OpenPrompts {
 
   cancel(): void {
     if (this.open > 0) this.interactions.cancelPending();
-  }
-
-  private async decide(approval: CodexApproval): Promise<{ decision: ApprovalDecision }> {
-    return {
-      decision: await this.ask(() =>
-        decideApproval(this.appSessionId, this.interactions, approval),
-      ),
-    };
   }
 
   async ask<T>(request: () => Promise<T>): Promise<T> {
