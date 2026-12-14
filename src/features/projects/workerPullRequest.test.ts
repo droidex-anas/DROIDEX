@@ -54,6 +54,13 @@ test('a stopped watch that last read the PR open does not reopen a merged chat l
   assert.equal(shown?.watchable, false);
 });
 
+test("a reopened PR's chat link outranks a stopped watch that read it closed", () => {
+  const reopened = { pullRequests: [link(URL7, 'OPEN')] };
+  const shown = workerPullRequest(URL7, reopened, watch('CLOSED'));
+  assert.equal(shown?.pr.state, 'OPEN');
+  assert.equal(shown?.watchable, true);
+});
+
 test('a running watch shows its PR before the worker or its chat names one', () => {
   const running = { ...watch('OPEN'), enabled: true, status: 'watching' as const };
   const shown = workerPullRequest(undefined, undefined, running);
