@@ -49,6 +49,16 @@ test('Auto-fix classifies OpenCode external tools reported as other', () => {
   }
 });
 
+test('Auto-fix recognizes OpenCode 1.x tool identifiers but not display titles', () => {
+  const request = approval('other', {
+    title: 'github_merge_pull_request',
+    rawInput: { pull_number: 7 },
+  });
+  assert.equal(gate(request), 'merge-to-main');
+  assert.equal(blockedDuringAutoFix(request, '/work'), true);
+  assert.equal(gate(approval('other', { title: 'Run github_merge_pull_request' })), 'unreadable');
+});
+
 test('Auto-fix distinguishes remote file deletion from local edits with the same path', () => {
   const file = (name: string) =>
     approval('other', { kind: 'other', name, rawInput: { path: 'README.md' } });
@@ -185,6 +195,14 @@ test('relative deletes use the execution directory but stay bounded by the workt
     { details: { type: 'exec', command: 'rm foo', cwd: '/outside' } },
   ];
   assert.equal(gate(approval('other', { toolUses })), 'delete');
+});
+
+test('Auto-fix blocks OpenCode 2.5.1 patchText deletions outside the worktree', () => {
+  const request = approval('edit', {
+    rawInput: { patchText: '*** Begin Patch\n*** Delete File: /outside/secret.txt\n*** End Patch' },
+  });
+  assert.equal(gate(request), 'delete');
+  assert.equal(blockedDuringAutoFix(request, '/work'), true);
 });
 
 test('OpenCode patch deletions check each affected path, not ordinary edits', () => {

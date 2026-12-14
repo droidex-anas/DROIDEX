@@ -71,12 +71,17 @@ function filePrompt(value: unknown): GatePrompt {
 
 function toolName(raw: Record<string, unknown>, details: Record<string, unknown>) {
   const meta = objectValue(raw._meta);
+  const title = trimmedString(raw.title);
   const name =
     trimmedString(details.toolName) ??
     trimmedString(objectValue(raw.toolUse)?.name) ??
     trimmedString(raw.scriptToolName) ??
     trimmedString(raw.name) ??
-    trimmedString(meta?.['cognition.ai/inferenceToolName']);
+    trimmedString(meta?.['cognition.ai/inferenceToolName']) ??
+    trimmedString(raw.toolName) ??
+    trimmedString(raw.tool) ??
+    trimmedString(raw.function) ??
+    (title && /^[a-zA-Z0-9._-]+$/.test(title) ? title : undefined);
   return name?.toLowerCase() === 'tool' ? undefined : name;
 }
 
@@ -187,7 +192,10 @@ function fileOrOtherPrompts(
 ): GatePrompt[] {
   const changes = details.changes ?? details.files ?? input.files;
   if (Array.isArray(changes) && changes.length) return changes.map(filePrompt);
-  const patch = trimmedString(details.patchContent) ?? trimmedString(input.patch);
+  const patch =
+    trimmedString(details.patchContent) ??
+    trimmedString(input.patch) ??
+    trimmedString(input.patchText);
   const files = patch ? patchPrompts(patch) : [];
   if (files.length) return files;
   const paths = filePaths(details, input, locations);
