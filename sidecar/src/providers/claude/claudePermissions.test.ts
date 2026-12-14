@@ -6,7 +6,8 @@ import type { ProviderApprovalRequest } from '../interactions.js';
 import { createInteractionsHarness } from '../../testing/sessionInteractionsSupport.js';
 import type { Autonomy } from '@droidex/protocol';
 import { ClaudePermissionModes } from './claudePermissionModes.js';
-import { claudeCanUseTool, claudePermissionMode } from './claudePermissions.js';
+import { claudeAutoFixHook, claudeCanUseTool, claudePermissionMode } from './claudePermissions.js';
+import { projectToolSet } from '../../projects/projectSessionTools.js';
 import { sessionOptions } from './claudeOptions.js';
 import { claudeCanvasHook } from './claudeCanvasHook.js';
 
@@ -72,6 +73,49 @@ test('Claude Canvas hook routes calls to canUseTool under Auto instead of the cl
       hookSpecificOutput: { ...pinned, permissionDecision: 'ask' },
     });
   assert.deepEqual(await call('canvas_write', 'default'), { hookSpecificOutput: pinned });
+});
+
+test('Claude Full access asks for Project worker PR comments, including during Auto-fix', async () => {
+  const h = createInteractionsHarness();
+  const live = h.addLiveSession('chat');
+  live.summary.projectTools = projectToolSet('worker');
+  live.summary.autonomy = 'high';
+  const port = h.interactions.interactionsFor({ id: 'chat' });
+  const canUse = claudeCanUseTool(
+    'chat',
+    port,
+    () => false,
+    () => live.session.autonomy,
+  );
+  const options = { signal: new AbortController().signal, toolUseID: 'tool', requestId: 'request' };
+  const hook = (command: string) =>
+    claudeAutoFixHook(port).hooks[0](
+      {
+        hook_event_name: 'PreToolUse',
+        tool_name: 'Bash',
+        tool_input: { command },
+        tool_use_id: 'tool',
+        session_id: 'chat',
+        cwd: live.summary.cwd,
+        transcript_path: '/unused',
+        permission_mode: 'bypassPermissions',
+      },
+      'tool',
+      options,
+    );
+  const command = 'gh pr comment 2';
+  for (const autoFix of [false, true]) {
+    live.turn = { typedTurn: { identity: Symbol(), reportReply: '', autoFix } };
+    assert.deepEqual(await hook(command), {
+      hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask' },
+    });
+    const pending = canUse('Bash', { command }, options);
+    const [approval] = h.interactions.pendingApprovals('chat');
+    assert.ok(approval);
+    await h.interactions.respondToApproval('chat', approval.request.requestId, 'refuse', true);
+    assert.equal((await pending)?.behavior, 'deny');
+  }
+  assert.match(JSON.stringify(await hook('gh pr merge 2')), /"permissionDecision":"deny"/);
 });
 
 test('Claude maps product permission modes to distinct CLI modes', () => {

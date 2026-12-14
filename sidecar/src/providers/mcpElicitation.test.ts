@@ -64,12 +64,55 @@ for (const [constraint, invalid, valid] of [
   });
 }
 
-test('MCP rejects raw URI backslashes before URL normalization', async () => {
-  const { answer, pending } = form({ value: { type: 'string', format: 'uri' } });
-  const uri = 'https://example.org/a\\b';
-  assert.throws(() => answer(uri, false), /Invalid answer/);
-  assert.ok(answer(uri, true));
-  assert.deepEqual(await pending, { action: 'cancel' });
+test('MCP multi-select preserves advertised empty and whitespace labels', async () => {
+  const properties = {
+    value: { type: 'array', items: { type: 'string', enum: ['red', '', ' '] } },
+  };
+  for (const [input, expected] of [
+    ['["red",""]', ['red', '']],
+    [[' '], [' ']],
+    [' ', [' ']],
+  ]) {
+    const { answer, pending } = form(properties);
+    assert.ok(answer(input, Array.isArray(input)));
+    assert.deepEqual(await pending, {
+      action: 'accept',
+      content: { value: expected },
+    });
+  }
+});
+
+test('MCP validates RFC 3986 components without URL normalization', async () => {
+  const properties = { value: { type: 'string', format: 'uri' } };
+  for (const uri of [
+    'https://example.org/path?q=1#frag',
+    'http://[::1]:8080/a',
+    'urn:isbn:0451450523',
+    'mailto:user@example.com',
+    'data:text/plain,hi',
+    'https://user:pass@[vF.a:b]/caf%C3%A9?q/?#f/?',
+  ]) {
+    const { answer, pending } = form(properties);
+    assert.ok(answer(uri, false));
+    assert.deepEqual(await pending, { action: 'accept', content: { value: uri } });
+  }
+  for (const uri of [
+    'https://example.org/café',
+    'https://example.org/a[0]',
+    'https://example.org/doc#a#b',
+    'https://example.org/a\\b',
+    'https://example.org/%ZZ',
+    'https://example.org/?a[0]',
+    'https://example.org/#[]',
+    'http://[bad]/',
+    'http://[::1]:abc/',
+    'http://a@b@host/',
+  ]) {
+    const { answer, pending } = form(properties);
+    assert.throws(() => answer(uri, false), /Invalid answer/, uri);
+    assert.ok(answer(uri, true));
+    assert.deepEqual(await pending, { action: 'cancel' });
+  }
 });
 
 test('MCP cancels a backtracking pattern promptly', async () => {
@@ -87,12 +130,21 @@ test('invalid MCP patterns fail closed without settling a typed reply', async ()
   assert.deepEqual(await pending, { action: 'cancel' });
 });
 
-test('a lead can select multiple MCP choices containing commas with JSON', async () => {
-  const choices = ['read, write', 'audit'];
+test('an exact MCP choice takes precedence over a JSON selection list', async () => {
+  const literal = '["red","blue"]';
+  const { answer, pending } = form({
+    value: { type: 'array', items: { type: 'string', enum: [literal, 'red', 'blue'] } },
+  });
+  assert.ok(answer(literal, false));
+  assert.deepEqual(await pending, { action: 'accept', content: { value: [literal] } });
+});
+
+test('a lead can select multiple MCP choices containing commas and spaces with JSON', async () => {
+  const choices = [' read, write ', 'audit'];
   const { answer, pending } = form({
     value: { type: 'array', minItems: 2, items: { type: 'string', enum: choices } },
   });
-  assert.ok(answer('["read, write", "audit"]', false));
+  assert.ok(answer('[" read, write ", "audit"]', false));
   assert.deepEqual(await pending, { action: 'accept', content: { value: choices } });
 });
 

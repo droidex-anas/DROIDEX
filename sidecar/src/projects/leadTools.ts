@@ -78,6 +78,8 @@ type Answer =
   | { option: string }
   | { text: string };
 
+export type NoteDelivery = 'delivered' | 'not_delivered' | 'unconfirmed';
+
 /** Bound to the launching Project and lead generation, never to a model-supplied session. */
 export interface LeadToolPort {
   prAutoFix?: PrWatchPort;
@@ -120,7 +122,11 @@ export interface LeadToolPort {
     appSessionId: string,
     requestId: string,
   ): { by: 'user' | 'lead'; at: number } | undefined;
-  answerWorker(appSessionId: string, requestId: string, answer: Answer): Promise<void>;
+  answerWorker(
+    appSessionId: string,
+    requestId: string,
+    answer: Answer,
+  ): Promise<{ noteDelivery: NoteDelivery } | undefined>;
   interruptWorker(appSessionId: string, mode: 'turn' | 'end', reason: string): Promise<void>;
   hasTranscript(appSessionId: string): Promise<boolean>;
   /** Starts a read-only rescue agent on the worker's transcript and worktree. */
@@ -446,6 +452,7 @@ export function leadTools(
       throw new Error(`${id} has no request ${requestId}.`);
     }
     const reply = workerAnswer(input, request);
+    const result = { task: id, request_id: requestId, kind: request.kind, answered_by: 'lead' };
     if (record.waiting.some((item) => item.id === requestId))
       throw new Error(`${id} has no request ${requestId}.`);
     if (
@@ -458,8 +465,24 @@ export function leadTools(
         current();
         return port.messageWorker(session, `From the lead:\n\n${answer}`);
       });
-    } else await port.answerWorker(session, requestId, reply);
-    return { task: id, request_id: requestId, kind: request.kind, answered_by: 'lead' };
+      return result;
+    }
+    const delivery = await port.answerWorker(session, requestId, reply);
+    if (!delivery) return result;
+    if (delivery.noteDelivery === 'delivered') return { ...result, note_delivered: true };
+    if (delivery.noteDelivery === 'unconfirmed')
+      return {
+        ...result,
+        note_delivered: 'unconfirmed',
+        note_warning:
+          'The permission was denied, but delivery of the denial note could not be confirmed; it may have reached the worker.',
+      };
+    return {
+      ...result,
+      note_delivered: false,
+      note_warning:
+        'The denial note was not delivered to the live Auto-fix turn. The permission was denied.',
+    };
   }
 
   async function pullRequest(

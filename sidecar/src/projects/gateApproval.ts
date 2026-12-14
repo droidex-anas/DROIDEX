@@ -261,14 +261,20 @@ export function requestsSandboxAccess(
   return kind === 'other' && !!objectValue(objectValue(raw)?.permissions);
 }
 
+export function worktreeGateContext(worktree: string): GateContext {
+  return {
+    worktree,
+    branchForDir: checkedOutBranch,
+    defaultBranch: gitBranch(worktree, 'refs/remotes/origin/HEAD'),
+  };
+}
+
 export function blockedDuringAutoFix(approval: GateApproval, worktree: string): boolean {
   if (requestsSandboxAccess(approval.request.kind, approval.request.raw)) return true;
   return gatePrompts(approval).some((prompt) => {
     const { kind } = classifyGatePrompt(prompt, {
-      worktree,
+      ...(prompt.command ? worktreeGateContext(worktree) : { worktree }),
       cwd: prompt.cwd,
-      branchForDir: checkedOutBranch,
-      defaultBranch: prompt.command ? gitBranch(worktree, 'refs/remotes/origin/HEAD') : undefined,
     });
     if (kind === 'unreadable') return prompt.toolKind === 'shell' || prompt.toolKind === 'delete';
     return kind !== 'none' && kind !== 'send-outside';

@@ -33,7 +33,13 @@ import {
   type ApprovalGate,
 } from './gateApproval.js';
 import { classifyHarnessFailure, type HarnessFailure } from './harnessFailures.js';
-import { launchWorker, staleReason, workerModel, type LeadToolPort } from './leadTools.js';
+import {
+  launchWorker,
+  staleReason,
+  workerModel,
+  type LeadToolPort,
+  type NoteDelivery,
+} from './leadTools.js';
 import { parsePortRange, portRangeEnv, PortRanges, type PortRange } from './portRanges.js';
 import type { ProjectRole } from './projectMcpPolicy.js';
 import { createProjectMcpServer } from './projectMcpServer.js';
@@ -889,6 +895,10 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
     return {
       library: this.library,
       prAutoFix: this.prAutoFix,
+      hasActiveAutoFix: () => {
+        const run = this.doneAutoFixes.get(workspaceKey(projectId, workerId));
+        return run?.session === session && run.appSessionId === session.id && session.isCurrent();
+      },
       currentAttempt: () => {
         if (!session.isCurrent()) return undefined;
         if (opening) attempt ??= readAttempt();
@@ -944,13 +954,18 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
     if (record.lead.appSessionId === appSessionId)
       return { role: 'lead', projectId: record.id } as const;
     const worker = workersOf(record.tasks).find((w) => w.appSessionId === appSessionId);
-    if (!worker || worker.pendingStart !== undefined || worker.state === 'stopped') return;
+    if (!worker || worker.pendingStart !== undefined) return;
+    const working = worker.state === 'working' && (worker.resumeState ?? 'working') === 'working';
+    const waiting = worker.state === 'waiting on you' && worker.resumeState === 'working';
+    const done = worker.state === 'done' && worker.resumeState === undefined;
+    if (!working && !waiting && !done) return;
     return {
       role: 'worker',
       projectId: record.id,
       workerId: worker.id,
       assignmentId: worker.assignmentId,
-      done: worker.state === 'done',
+      done,
+      waiting,
     } as const;
   }
 
@@ -967,11 +982,13 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
         return { status: 'unavailable', error: 'Open the Project lead to refresh its tools.' };
       return this.queue.autoFix(role.projectId, appSessionId, prompt, current);
     }
+    if (role.waiting) return { status: 'busy', retryOn: 'target' };
     const isCurrent = () => {
       const target = this.autoFixTarget(appSessionId);
       return (
         current() &&
         target?.role === 'worker' &&
+        !target.waiting &&
         target.projectId === role.projectId &&
         target.assignmentId === role.assignmentId &&
         target.workerId === role.workerId &&
@@ -1538,7 +1555,7 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
     requestId: string,
     answer: Answer,
     isCurrent: () => boolean,
-  ): Promise<void> {
+  ): Promise<{ noteDelivery: NoteDelivery } | undefined> {
     if (!isCurrent()) throw new Error('This lead was replaced. Nothing was answered.');
     const generation = this.manager.chatGeneration(appSessionId);
     let landed: boolean;
@@ -1574,18 +1591,30 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
     if ('decision' in answer && answer.decision === 'deny' && answer.text) {
       const message = `From the lead:\n\n${answer.text}`;
       if (this.findWorker(appSessionId)?.worker.state === 'done') {
-        // Report delivery is turn-only: a refused note must never start another turn.
-        await this.sessions.steer(
+        // Admission precedes the provider response. Only an acknowledgement confirms delivery.
+        let noteDelivery: NoteDelivery = 'not_delivered';
+        const admitted = await this.sessions.steer(
           appSessionId,
           message,
           () => isCurrent() && this.manager.chatGeneration(appSessionId) === generation,
           false,
-          { accepted: () => undefined, declined: () => undefined },
+          {
+            accepted: () => {
+              noteDelivery = 'unconfirmed';
+            },
+            declined: () => {
+              noteDelivery = 'not_delivered';
+            },
+            acknowledged: () => {
+              noteDelivery = 'delivered';
+            },
+          },
         );
-      } else {
-        await this.messageWorker(appSessionId, message, isCurrent);
+        return { noteDelivery: admitted ? noteDelivery : 'not_delivered' };
       }
+      await this.messageWorker(appSessionId, message, isCurrent);
     }
+    return undefined;
   }
 
   async answerGate(

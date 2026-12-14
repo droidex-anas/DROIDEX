@@ -26,6 +26,7 @@ import type { ProjectWorker } from './types.js';
 /** Fixed to this launch, even if a later assignment reuses the session. */
 export interface WorkerToolPort {
   prAutoFix?: PrWatchPort;
+  hasActiveAutoFix?(): boolean;
   library?: Pick<LibraryService, 'saveArtifact'>;
   currentAttempt():
     | { appSessionId: string; assignmentId: string; harness: ProviderKind; modelId?: string | null }
@@ -115,7 +116,7 @@ export function workerTools(
   projects: ProjectService,
   port: WorkerToolPort,
 ) {
-  function current() {
+  function current(access: 'task' | 'watch' = 'task') {
     const record = projects.leadRecord(projectId);
     const worker = record.tasks
       .find((t) => t.id === taskId)
@@ -124,7 +125,8 @@ export function workerTools(
     if (
       !worker ||
       !attempt ||
-      (worker.resumeState ?? worker.state) !== 'working' ||
+      ((worker.resumeState ?? worker.state) !== 'working' &&
+        !(access === 'watch' && worker.state === 'done' && port.hasActiveAutoFix?.())) ||
       worker.assignmentId !== attempt.assignmentId ||
       worker.appSessionId !== attempt.appSessionId ||
       worker.harness !== attempt.harness
@@ -155,7 +157,14 @@ export function workerTools(
     () => current().worker,
   );
   return [
-    ...prWatchTools(() => current().attempt.appSessionId, undefined, port.prAutoFix),
+    ...prWatchTools(
+      () => current('watch').attempt.appSessionId,
+      undefined,
+      port.prAutoFix,
+      () => {
+        current('watch');
+      },
+    ),
     define(
       'library_add',
       'Save a deliverable to the Project Library. Give content or a worktree-relative file path.',

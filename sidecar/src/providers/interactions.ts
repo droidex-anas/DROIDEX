@@ -34,6 +34,7 @@ export interface ProviderQuestionAnswers {
 export interface ProviderInteractions {
   /** Turn policy can veto a provider's local autonomy shortcut. */
   requiresApprovalReview?(kind: PermissionRequest['kind'], raw: unknown): boolean;
+  isBlockedDuringAutoFix?(kind: PermissionRequest['kind'], raw: unknown): boolean;
   sessionFolder?(): string | undefined;
   requestApproval(approval: ProviderApprovalRequest): Promise<PermissionOutcome>;
   requestQuestion(
