@@ -120,7 +120,9 @@ export function captureFile(
     // Files referenced in a transcript may no longer exist.
     return;
   }
-  const at = Math.min(Date.now(), Math.trunc(file.at ?? stat.mtimeMs));
+  // A project file dates from its last write, so an older run never becomes current.
+  const written = from === 'project' ? stat.mtimeMs : (file.at ?? stat.mtimeMs);
+  const at = Math.min(Date.now(), Math.trunc(written));
   const signature = `${String(stat.mtimeMs)}:${String(stat.ctimeMs)}:${String(stat.size)}`;
   try {
     return library.captureSource(path, signature, {

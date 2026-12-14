@@ -16,6 +16,7 @@ import type {
   MemoryHeaderPreview,
   ProviderKind,
 } from '@droidex/protocol';
+import { errMsg } from '../errors.js';
 import { ProjectFiles } from '../projects/projectFiles.js';
 import { buildFtsQuery, LibraryDatabase, parseJson } from './libraryDatabase.js';
 import { LibraryMemory, workspaceKeyOf } from './LibraryMemory.js';
@@ -97,6 +98,7 @@ export interface SaveArtifactInput {
 const UPLOAD_SQL = `(a.author_kind = 'user' AND a.tags_json LIKE '%"attachment"%')`;
 // A file captured from a project's folder.
 const PROJECT_FILE_SQL = `tags_json LIKE '%"project"%'`;
+const PROJECT_SOURCE_PREFIX = 'capture:artifact:';
 
 interface SearchArtifactsInput {
   query?: string;
@@ -294,14 +296,14 @@ export class LibraryService {
     try {
       this.deduplicateDesignArtifacts();
       this.foldProjectRepeats();
-    } catch {
-      // Best-effort upgrade backfill must never block Library startup.
+    } catch (error) {
+      console.warn('Library startup backfill failed:', errMsg(error));
     }
   }
 
   /**
    * One-time upgrade: project files captured before repeats were folded, one
-   * card per run, become the versions of the newest card of their title.
+   * card per run, become versions of the newest card with the same title and format.
    */
   private foldProjectRepeats(): void {
     const key = 'fold_project_repeats_v1';
@@ -317,11 +319,13 @@ export class LibraryService {
         .all() as unknown as ArtifactRow[];
       const groups = new Map<string, ArtifactRow[]>();
       for (const row of rows) {
-        const group = `${row.project_id ?? ''}\0${row.title}`;
-        groups.set(group, [...(groups.get(group) ?? []), row]);
+        const key = JSON.stringify([row.project_id, row.title, row.ext, row.kind]);
+        const group = groups.get(key);
+        if (group) group.push(row);
+        else groups.set(key, [row]);
       }
       const versionsOf = this.store.db.prepare(
-        'SELECT id, content_hash FROM artifact_versions WHERE artifact_id IN (SELECT value FROM json_each(?)) ORDER BY created_at, version',
+        'SELECT id, artifact_id, version FROM artifact_versions WHERE artifact_id IN (SELECT value FROM json_each(?)) ORDER BY created_at, version',
       );
       const moveVersion = this.store.db.prepare(
         'UPDATE artifact_versions SET artifact_id = ?, version = ? WHERE id = ?',
@@ -330,33 +334,47 @@ export class LibraryService {
         'UPDATE artifact_versions SET version = -version WHERE artifact_id = ?',
       );
       const updateKeeper = this.store.db.prepare(
-        'UPDATE artifacts SET version_count = ?, current_version = ?, pinned = ? WHERE id = ?',
+        'UPDATE artifacts SET version_count = ?, current_version = ?, pinned = ?, tags_json = ? WHERE id = ?',
       );
       const deleteRow = this.store.db.prepare('DELETE FROM artifacts WHERE id = ?');
       const deleteFts = this.store.hasFts5
         ? this.store.db.prepare('DELETE FROM artifacts_fts WHERE artifact_id = ?')
         : null;
-      for (const [keeper, ...repeats] of groups.values()) {
-        if (!repeats.length) continue;
-        const ids = [keeper.id, ...repeats.map((row) => row.id)];
+      for (const group of groups.values()) {
+        if (group.length < 2) continue;
+        const [keeper, ...repeats] = group;
+        const ids = group.map((row) => row.id);
         const versions = versionsOf.all(JSON.stringify(ids)) as unknown as {
           id: string;
-          content_hash: string | null;
+          artifact_id: string;
+          version: number;
         }[];
+        const current =
+          versions.findIndex(
+            (version) =>
+              version.artifact_id === keeper.id && version.version === keeper.current_version,
+          ) + 1;
+        if (!current) throw new Error(`Missing current version for Library artifact ${keeper.id}.`);
         // Negative first, so renumbering never collides with a version in place.
         versions.forEach((version, index) => {
           moveVersion.run(keeper.id, -(index + 1), version.id);
         });
         settleVersions.run(keeper.id);
-        const current =
-          versions.findLastIndex((version) => version.content_hash === keeper.content_hash) + 1;
+        keeper.tags_json = JSON.stringify([
+          ...new Set(group.flatMap((row) => parseJson<string[]>(row.tags_json, []))),
+        ]);
         updateKeeper.run(
           versions.length,
-          current || versions.length,
-          Number([keeper, ...repeats].some((row) => row.pinned)),
+          current,
+          Number(group.some((row) => row.pinned)),
+          keeper.tags_json,
           keeper.id,
         );
+        this.syncArtifactFts(keeper);
         for (const repeat of repeats) {
+          if (repeat.source_path) {
+            this.setMetaKey(`${PROJECT_SOURCE_PREFIX}${repeat.source_path}`, keeper.id);
+          }
           deleteRow.run(repeat.id);
           deleteFts?.run(repeat.id);
         }
@@ -634,7 +652,11 @@ export class LibraryService {
 
   // ── Artifacts ──
 
-  saveArtifact(input: SaveArtifactInput, knownHash?: string): ArtifactRecord {
+  saveArtifact(
+    input: SaveArtifactInput,
+    knownHash?: string,
+    projectCapture = false,
+  ): ArtifactRecord {
     const now = input.capturedAt ?? Date.now();
     let bytes: Buffer | null = null;
     const rawSourcePath = input.sourcePath?.trim();
@@ -741,6 +763,22 @@ export class LibraryService {
         }
 
         const nextVersion = existing.version_count + 1;
+        let keepCurrent = false;
+        if (projectCapture && normalizedSourcePath) {
+          this.setMetaKey(`${PROJECT_SOURCE_PREFIX}${normalizedSourcePath}`, existing.id);
+          if (existing.source_path && existing.source_path !== normalizedSourcePath) {
+            this.setMetaKey(`${PROJECT_SOURCE_PREFIX}${existing.source_path}`, existing.id);
+          }
+          const current = this.store.db
+            .prepare(
+              'SELECT created_at FROM artifact_versions WHERE artifact_id = ? AND version = ?',
+            )
+            .get(existing.id, existing.current_version);
+          if (typeof current?.created_at !== 'number') {
+            throw new Error(`Missing current version for Library artifact ${existing.id}.`);
+          }
+          keepCurrent = now < current.created_at;
+        }
 
         this.store.db
           .prepare(
@@ -766,6 +804,13 @@ export class LibraryService {
             input.modelId ?? existing.model_id,
             now,
           );
+
+        if (keepCurrent) {
+          this.store.db
+            .prepare('UPDATE artifacts SET version_count = ? WHERE id = ?')
+            .run(nextVersion, existing.id);
+          return rowToArtifact({ ...existing, version_count: nextVersion });
+        }
 
         this.store.db
           .prepare(
@@ -797,7 +842,6 @@ export class LibraryService {
             input.threadTitle ?? existing.thread_title,
             input.projectId ?? existing.project_id,
             input.projectTitle ?? existing.project_title,
-            // A folded project file follows its latest path, so a delete stops that one.
             normalizedSourcePath ?? existing.source_path,
             existing.id,
           );
@@ -883,17 +927,21 @@ export class LibraryService {
     const key = `capture:file:${path}`;
     const previous = this.metaValue(key);
     if (previous === 'deleted') return;
+    const projectId = input.tags?.includes('project') ? input.projectId : undefined;
     let content: Buffer | undefined;
+    // Archived artifacts keep their paths so unarchiving can resume capture.
     let row = this.store.db
       .prepare(
-        'SELECT * FROM artifacts WHERE source_path = ? ORDER BY archived, updated_at DESC LIMIT 1',
+        `SELECT * FROM artifacts
+         WHERE source_path = ? OR id = (SELECT value FROM library_meta WHERE key = ?)
+         ORDER BY archived, updated_at DESC LIMIT 1`,
       )
-      .get(path) as ArtifactRow | undefined;
-    if (!row && input.projectId && input.tags?.includes('project')) {
-      // Already folded into an earlier file's artifact, and unchanged since.
-      if (previous?.startsWith(`${signature}:`)) return;
+      .get(path, `${PROJECT_SOURCE_PREFIX}${path}`) as ArtifactRow | undefined;
+    if (!row && projectId) {
       content = readFileSync(path);
-      row = this.projectRepeat(input.projectId, capturedTitle(path, content, input));
+      const kind = input.kind ?? inferArtifactKind(path, input.mimeType);
+      const ext = input.ext ?? inferMimeAndExt(path, input.mimeType, kind).ext;
+      row = this.projectRepeat(projectId, capturedTitle(path, content, input), ext, kind);
     }
     if (row?.archived) return;
     const titleKey = `capture:title:${path}`;
@@ -901,7 +949,12 @@ export class LibraryService {
     const upload = input.tags?.includes('attachment') === true;
     if (row && previous?.startsWith(`${signature}:`)) {
       // Profile discovery can precede the matching transcript at startup.
-      if (!row.app_session_id && input.appSessionId && (row.author_kind === 'agent' || upload)) {
+      if (
+        row.source_path === path &&
+        !row.app_session_id &&
+        input.appSessionId &&
+        (row.author_kind === 'agent' || upload)
+      ) {
         if (
           automatic &&
           (upload || input.title !== basename(path) || input.tags?.includes('image'))
@@ -952,6 +1005,9 @@ export class LibraryService {
     // Compare with the last external bytes, not an edit or restore in Library.
     const hash = createHash('sha256').update(content).digest('hex');
     if (row && (row.content_hash === hash || previous?.endsWith(`:${hash}`))) {
+      if (projectId && row.source_path !== path) {
+        this.setMetaKey(`${PROJECT_SOURCE_PREFIX}${path}`, row.id);
+      }
       this.setMetaKey(key, `${signature}:${hash}`);
       return { artifact: rowToArtifact(row), changed: false };
     }
@@ -965,6 +1021,7 @@ export class LibraryService {
         tags: row ? undefined : input.tags,
       },
       hash,
+      projectId !== undefined,
     );
     this.setMetaKey(key, `${signature}:${hash}`);
     if (automatic) this.setMetaKey(titleKey, artifact.title);
@@ -972,19 +1029,22 @@ export class LibraryService {
   }
 
   /**
-   * The artifact an earlier file of the same title in the same project became.
-   * A tool that writes each run into a new folder (ui-qa/run-…/dark-shell.png)
-   * or each reply into a new file then adds versions to one artifact instead
-   * of a new card per run.
+   * Tools that write each run to a new folder can keep one version history per deliverable.
    */
-  private projectRepeat(projectId: string, title: string): ArtifactRow | undefined {
+  private projectRepeat(
+    projectId: string,
+    title: string,
+    ext: string,
+    kind: ArtifactKind,
+  ): ArtifactRow | undefined {
     return this.store.db
       .prepare(
         `SELECT * FROM artifacts
-         WHERE project_id = ? AND title = ? AND archived = 0 AND ${PROJECT_FILE_SQL}
+         WHERE project_id = ? AND title = ? AND ext = ? AND kind = ?
+           AND archived = 0 AND ${PROJECT_FILE_SQL}
          ORDER BY updated_at DESC LIMIT 1`,
       )
-      .get(projectId, title.trim().slice(0, 160)) as ArtifactRow | undefined;
+      .get(projectId, title.trim().slice(0, 160), ext, kind) as ArtifactRow | undefined;
   }
 
   captureOutputsDir(
@@ -1175,6 +1235,16 @@ export class LibraryService {
         .get(id);
       if (typeof row?.source_path === 'string')
         this.setMetaKey(`capture:file:${row.source_path}`, 'deleted');
+      const sourceKeys = this.store.db
+        .prepare('SELECT key FROM library_meta WHERE key GLOB ? AND value = ?')
+        .all(`${PROJECT_SOURCE_PREFIX}*`, id) as unknown as { key: string }[];
+      if (sourceKeys.length) {
+        const deleteSource = this.store.db.prepare('DELETE FROM library_meta WHERE key = ?');
+        for (const { key } of sourceKeys) {
+          this.setMetaKey(`capture:file:${key.slice(PROJECT_SOURCE_PREFIX.length)}`, 'deleted');
+          deleteSource.run(key);
+        }
+      }
       if (typeof row?.design_link_json === 'string') {
         const link = parseJson<ArtifactDesignLink | undefined>(row.design_link_json, undefined);
         if (link) this.setMetaKey(`backfill:canvas:${link.canvasId}:${link.frameId}`, 'deleted');

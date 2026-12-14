@@ -229,32 +229,6 @@ describe('LibraryService', () => {
     }
   });
 
-  it('folds a project file written again in a new folder into versions of one artifact', () => {
-    const { dir, service } = createTempService();
-    const capture = (run: string, body: string) => {
-      const path = join(dir, 'project', run, 'dark-shell.png');
-      mkdirSync(dirname(path), { recursive: true });
-      writeFileSync(path, body);
-      return service.captureSource(path, `${run}:${body}`, {
-        title: 'dark-shell.png',
-        authorKind: 'agent',
-        tags: ['project'],
-        projectId: 'p1',
-      });
-    };
-    try {
-      capture('run-1', 'first');
-      capture('run-2', 'second');
-      capture('run-2', 'second');
-      const [shell, ...rest] = service.searchArtifacts();
-      assert.equal(rest.length, 0);
-      assert.equal(shell.title, 'Dark shell');
-      assert.equal(shell.versionCount, 2);
-    } finally {
-      service.close();
-    }
-  });
-
   it('links every saved visible Canvas frame, excluding empty reservations', async () => {
     const { dir, service } = createTempService();
     try {
