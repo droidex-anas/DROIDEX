@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import type { ArtifactRecord, ProjectView, TranscriptEvent } from '@droidex/protocol';
 import { bridge } from '../../lib/bridge';
-import { isProjectUpdateCall } from '../../lib/tools';
+import { postedProjectUpdates } from '../../lib/tools';
+import { startsTurn } from '../../components/chatFeed';
 import { searchLibraryArtifacts } from '../library/libraryClient';
 
 const LIBRARY_CHANGE_COALESCE_MS = 180;
@@ -69,41 +70,71 @@ export function outputsByTask(
 }
 
 /**
- * The artifacts each of the lead's updates announces, by the update's call id,
- * across the Project's lead chats, oldest first.
- * An artifact goes with the first update posted once it was saved that is
- * about its task, or that sums up the whole Project, so each shows once.
+ * The Library outputs each of the lead's updates announces, by the update's
+ * call id. Only updates the chat shows qualify: each settled turn's reply, and
+ * every update of the turn still running. An output goes to the first of them
+ * posted once it was saved that names it, else that is about its task, else
+ * that sums up the Project or points to the Library, so each shows once.
  */
 export function outputsByUpdate(
   chats: readonly (readonly TranscriptEvent[] | undefined)[],
   project: ProjectView,
   artifacts: readonly ArtifactRecord[],
+  live: boolean,
 ): Map<string, ArtifactRecord[]> {
   const found = new Map<string, ArtifactRecord[]>();
   if (artifacts.length === 0) return found;
-  const events = chats.flatMap((chat) => chat ?? []);
-  const failed = new Set(
-    events.flatMap((event) =>
-      event.kind === 'tool_result' && event.isError && event.toolUseId ? [event.toolUseId] : [],
-    ),
-  );
-  const updates = events.filter(
-    (event) => isProjectUpdateCall(event) && !(event.toolUseId && failed.has(event.toolUseId)),
+  // Only the newest lead chat can still be taking a turn.
+  const shown = chats.flatMap((chat, index) =>
+    shownUpdates(chat ?? [], live && index === chats.length - 1),
   );
   const taskOf = tasksBySession(project);
   for (const artifact of artifacts) {
     const taskId = artifact.appSessionId ? taskOf.get(artifact.appSessionId) : undefined;
-    const update = updates.find((event) => {
-      const task = updateTask(event);
-      return event.ts >= artifact.createdAt && (task === undefined || task === taskId);
-    });
-    if (update) found.set(update.id, [...(found.get(update.id) ?? []), artifact]);
+    const names = [artifact.title, artifact.sourcePath?.split('/').at(-1)].flatMap((name) =>
+      name ? [name.toLowerCase()] : [],
+    );
+    const after = shown
+      .filter((update) => update.call.ts >= artifact.createdAt)
+      .map(({ call, args }) => ({ call, args, text: args.text.toLowerCase() }));
+    const update =
+      after.find(({ text }) => names.some((name) => text.includes(name))) ??
+      after.find(({ args }) => taskId !== undefined && args.task === taskId) ??
+      after.find(
+        ({ args, text }) => !args.task && (args.kind === 'summary' || text.includes('library')),
+      );
+    if (update) found.set(update.call.id, [...(found.get(update.call.id) ?? []), artifact]);
   }
   return found;
 }
 
-function updateTask(call: TranscriptEvent): string | undefined {
-  const args: unknown = call.toolArgs;
-  if (!args || typeof args !== 'object' || !('task' in args)) return undefined;
-  return typeof args.task === 'string' ? args.task : undefined;
+interface ShownUpdate {
+  call: TranscriptEvent;
+  args: { kind?: string; text: string; task?: string };
+}
+
+// The updates a chat shows once its turns fold: each settled turn's reply,
+// and all of the running turn's.
+function shownUpdates(events: readonly TranscriptEvent[], live: boolean): ShownUpdate[] {
+  const turns: TranscriptEvent[][] = [[]];
+  for (const event of events) {
+    if (startsTurn(event)) turns.push([]);
+    turns[turns.length - 1].push(event);
+  }
+  return turns
+    .flatMap((turn, index) => {
+      const posted = postedProjectUpdates(turn);
+      return live && index === turns.length - 1 ? posted : posted.slice(-1);
+    })
+    .map((call) => ({ call, args: updateArgs(call) }));
+}
+
+function updateArgs(call: TranscriptEvent): ShownUpdate['args'] {
+  const args: Record<string, unknown> =
+    call.toolArgs && typeof call.toolArgs === 'object' ? { ...call.toolArgs } : {};
+  return {
+    kind: typeof args.kind === 'string' ? args.kind : undefined,
+    text: typeof args.text === 'string' ? args.text : '',
+    task: typeof args.task === 'string' ? args.task : undefined,
+  };
 }

@@ -1,5 +1,5 @@
 import { GitPullRequest, Worktree } from '@droidex/icons';
-import type { ProjectTaskState, ProjectWorkerState, ProviderKind } from '@droidex/protocol';
+import type { ProjectWorkerState, ProviderKind } from '@droidex/protocol';
 import { shallowEqual, useStoreSelector } from '../../hooks/useStore';
 import { openExternal } from '../../lib/onboarding';
 import { ModelIcon, shortModelName } from '../../components/ModelIcon';
@@ -10,14 +10,16 @@ import {
   PROVIDER_MARKS,
   providerModelCatalog,
 } from '../providers/providerIdentity';
+import type { ShownTaskState } from './taskGroups';
 
-type State = ProjectTaskState | ProjectWorkerState;
+type State = ShownTaskState | ProjectWorkerState;
 
 // Colour is kept for what moves (running) and what waits on the user.
 const STATE_WORD: Record<State, { label: string; className: string }> = {
   planned: { label: 'Up next', className: 'text-muted' },
   queued: { label: 'Queued', className: 'text-muted' },
   working: { label: 'Running', className: 'text-accent' },
+  checking: { label: 'Lead checking', className: 'text-muted' },
   'waiting on you': { label: 'Needs you', className: 'text-warning' },
   paused: { label: 'Paused', className: 'text-muted' },
   done: { label: 'Done', className: 'text-muted' },
@@ -30,7 +32,7 @@ export function StateWord({ state }: { state: State }) {
   return <span className={`shrink-0 ${word.className}`}>{word.label}</span>;
 }
 
-export function pullRequestNumber(url: string): string | undefined {
+function pullRequestNumber(url: string): string | undefined {
   return /\/pull\/(\d+)/.exec(url)?.[1];
 }
 

@@ -4,7 +4,6 @@ import type {
   ArtifactRecord,
   ProjectPlan,
   ProjectPlanTask,
-  ProjectTaskState,
   ProjectTaskView,
   ProjectView,
   ProjectWorkerView,
@@ -24,7 +23,7 @@ import { PROVIDER_LABELS } from '../providers/providerIdentity';
 import { outputsByTask } from './projectOutputs';
 import { ProjectTaskTitles } from './projectTaskTitles';
 import { PullRequestChip, StateWord, WorkerHarness } from './TaskBadges';
-import { groupTasks, shownTaskState } from './taskGroups';
+import { groupTasks, shownTaskState, type ShownTaskState } from './taskGroups';
 import type { ProjectRead } from './useProjectRead';
 import {
   AnswerError,
@@ -71,7 +70,7 @@ export function TasksHome({
   const tasks = [...project.tasks].sort(
     (a, b) => (specs.get(a.id)?.order ?? 0) - (specs.get(b.id)?.order ?? 0),
   );
-  const { running, paused, upNext, done } = groupTasks(
+  const { running, checking, paused, upNext, done, held } = groupTasks(
     tasks,
     new Set(entries.flatMap((entry) => entryTask(entry) ?? [])),
   );
@@ -113,6 +112,8 @@ export function TasksHome({
               archived={project.archivedAt !== undefined}
               entry={entry}
               worker={workerOf(project, entry)}
+              heldTask={held.find((task) => task.id === entryTask(entry))}
+              sessions={sessions}
               onOpenWorker={onOpenWorker}
             />
           ))}
@@ -121,6 +122,11 @@ export function TasksHome({
       {running.length > 0 && (
         <Group title="Running" count={running.length}>
           {running.map(row)}
+        </Group>
+      )}
+      {checking.length > 0 && (
+        <Group title="Lead checking" count={checking.length}>
+          {checking.map(row)}
         </Group>
       )}
       {paused.length > 0 && (
@@ -287,12 +293,17 @@ function NeedsYouRow({
   archived,
   entry,
   worker,
+  heldTask,
+  sessions,
   onOpenWorker,
 }: {
   projectId: string;
   archived: boolean;
   entry: WaitingEntry;
   worker: ProjectWorkerView | undefined;
+  /** The entry's task, when Needs you is the only place it is listed. */
+  heldTask: ProjectTaskView | undefined;
+  sessions: Sessions;
   onOpenWorker: (workerId: string) => void;
 }) {
   const titles = useContext(ProjectTaskTitles);
@@ -380,6 +391,19 @@ function NeedsYouRow({
         )}
         <AnswerError error={answer.error} />
       </RowFrame>
+      {/* A request that opens no worker keeps its task's workers in reach here. */}
+      {heldTask && !openable && heldTask.workers.length > 0 && (
+        <ul aria-label={`${heldTask.id} workers`} className="flex flex-col pl-4">
+          {heldTask.workers.map((entry) => (
+            <WorkerRow
+              key={entry.id}
+              worker={entry}
+              session={entry.appSessionId ? sessions[entry.appSessionId] : undefined}
+              onOpenWorker={onOpenWorker}
+            />
+          ))}
+        </ul>
+      )}
     </li>
   );
 }
@@ -560,7 +584,7 @@ function TaskDetails({ task, spec }: { task: ProjectTaskView; spec: ProjectPlanT
 }
 
 // The latest thing a worker said about the task, else what its state means.
-function statusDetail(task: ProjectTaskView, state: ProjectTaskState): string | undefined {
+function statusDetail(task: ProjectTaskView, state: ShownTaskState): string | undefined {
   let latest: ProjectWorkerView | undefined;
   for (const worker of task.workers)
     if (worker.lastReport && (worker.reportedAt ?? 0) >= (latest?.reportedAt ?? 0)) latest = worker;

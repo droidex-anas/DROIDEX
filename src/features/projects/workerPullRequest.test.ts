@@ -1,0 +1,48 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import type { PrAutoFixWatch } from '@droidex/protocol';
+import type { ChatPullRequest } from '../../lib/chatMetadata';
+import { workerPullRequest } from './workerPullRequest';
+
+const URL7 = 'https://github.com/o/r/pull/7';
+const link = (url: string, state: string): ChatPullRequest => ({
+  url,
+  number: Number(url.split('/').at(-1)),
+  title: 'Parser',
+  state,
+  isDraft: false,
+  headRefName: 'parser',
+});
+const watch = (prState: PrAutoFixWatch['prState']): PrAutoFixWatch => ({
+  appSessionId: 'w2',
+  repoCwd: '/repo',
+  prUrl: URL7,
+  prNumber: 7,
+  enabled: false,
+  status: 'stopped',
+  maxWakes: 10,
+  wakesUsed: 0,
+  prState,
+});
+
+test("a worker's reported PR can be watched until a watch reads it closed or merged", () => {
+  assert.equal(workerPullRequest(URL7, undefined, undefined)?.watchable, true);
+  assert.equal(workerPullRequest(URL7, undefined, watch('OPEN'))?.watchable, true);
+  for (const state of ['CLOSED', 'MERGED'] as const) {
+    const shown = workerPullRequest(URL7, undefined, watch(state));
+    assert.equal(shown?.watchable, false);
+    assert.equal(shown?.pr.url, URL7);
+  }
+  const merged = { pullRequests: [link(URL7, 'MERGED')] };
+  assert.equal(workerPullRequest(URL7, merged, undefined)?.watchable, false);
+});
+
+test("a worker that reported no PR shows its chat's open one", () => {
+  const metadata = {
+    pullRequests: [link('https://github.com/o/r/pull/6', 'CLOSED'), link(URL7, 'OPEN')],
+  };
+  const shown = workerPullRequest(undefined, metadata, undefined);
+  assert.equal(shown?.pr.url, URL7);
+  assert.equal(shown?.watchable, true);
+  assert.equal(workerPullRequest(undefined, undefined, undefined), undefined);
+});

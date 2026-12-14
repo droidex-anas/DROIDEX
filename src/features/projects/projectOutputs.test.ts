@@ -31,10 +31,10 @@ const project: ProjectView = {
   updatedAt: 1,
 };
 
-const artifact = (id: string, appSessionId: string, createdAt: number): ArtifactRecord => ({
-  id,
+const artifact = (title: string, appSessionId: string, createdAt: number): ArtifactRecord => ({
+  id: title,
   kind: 'doc',
-  title: id,
+  title,
   mimeType: 'text/markdown',
   ext: 'md',
   sizeBytes: 1,
@@ -51,44 +51,79 @@ const artifact = (id: string, appSessionId: string, createdAt: number): Artifact
   updatedAt: createdAt,
 });
 
-const update = (id: string, ts: number, task?: string): TranscriptEvent => ({
+const lead = { appSessionId: 'lead', sourceSessionId: 'lead', role: 'primary' as const };
+const ask = (id: string, ts: number): TranscriptEvent => ({
+  ...lead,
   id,
-  appSessionId: 'lead',
-  sourceSessionId: 'lead',
-  role: 'primary',
-  kind: 'tool_call',
-  toolName: 'mcp__droidex-project__notify_user',
-  toolUseId: id,
-  toolArgs: { kind: 'result', text: 'x', ...(task ? { task } : {}) },
+  kind: 'text',
+  author: 'user',
+  text: 'Go on',
   ts,
 });
+// A notify_user call and how it ended: posted, interrupted, or with no result at all.
+const update = (
+  id: string,
+  ts: number,
+  args: { kind: string; text: string; task?: string },
+  end: 'posted' | 'interrupted' | 'none' = 'posted',
+): TranscriptEvent[] => [
+  {
+    ...lead,
+    id,
+    kind: 'tool_call',
+    toolName: 'mcp__droidex-project__notify_user',
+    toolUseId: id,
+    toolArgs: args,
+    ts,
+  },
+  ...(end === 'none'
+    ? []
+    : [
+        {
+          ...lead,
+          id: `${id}-result`,
+          kind: 'tool_result' as const,
+          toolUseId: id,
+          text: 'Posted.',
+          ...(end === 'interrupted' ? { interrupted: true as const } : {}),
+          ts: ts + 1,
+        },
+      ]),
+];
 
-test('each output shows once, under the first update about its task or the Project after it was saved', () => {
-  const failed: TranscriptEvent = {
-    id: 'u3-result',
-    appSessionId: 'lead',
-    sourceSessionId: 'lead',
-    role: 'primary',
-    kind: 'tool_result',
-    toolUseId: 'u3',
-    isError: true,
-    ts: 31,
-  };
-  const chats = [
-    [update('u1', 10, 'T1'), update('u2', 20, 'T2')],
-    [update('u3', 30), failed, update('u4', 40)],
+test('each output shows once, under the shown update that announces it', () => {
+  const chat = [
+    ask('a', 1),
+    ...update('u1', 10, { kind: 'result', text: 'Starting T1.', task: 'T1' }),
+    ...update('u2', 12, { kind: 'result', text: 'T1 is done; see the Parser Report.', task: 'T1' }),
+    ask('b', 20),
+    ...update('u3', 30, { kind: 'blocker', text: 'I need a deploy token.' }),
+    ask('c', 39),
+    ...update('u4', 40, { kind: 'result', text: 'T2 is underway.', task: 'T2' }),
+    ...update('u6', 50, { kind: 'summary', text: 'Half the plan is done.' }),
+    ...update('u5', 55, { kind: 'summary', text: 'All in the Library.' }, 'interrupted'),
+    ask('d', 59),
+    ...update('u7', 60, { kind: 'result', text: 'T2 has its tests.', task: 'T2' }),
+    ...update('u8', 70, { kind: 'result', text: 't2-notes are in.', task: 'T2' }, 'none'),
   ];
-  const found = outputsByUpdate(chats, project, [
-    artifact('t1-early', 'w1', 5),
-    artifact('t1-late', 'w1', 15),
-    artifact('t2', 'w2', 18),
-    artifact('lead-made', 'lead', 35),
-    artifact('after-all', 'w2', 50),
-  ]);
-  const ids = (key: string) => found.get(key)?.map((entry) => entry.id);
-  assert.deepEqual(ids('u1'), ['t1-early']);
-  assert.deepEqual(ids('u2'), ['t2']);
-  assert.equal(ids('u3'), undefined);
-  assert.deepEqual(ids('u4'), ['t1-late', 'lead-made']);
-  assert.equal(found.size, 3);
+  const artifacts = [
+    // Saved before the update that names it, which settled as its turn's reply.
+    artifact('Parser report', 'w1', 5),
+    // The turn's earlier update on T2 folded, so the running turn's one takes it.
+    artifact('t2-notes', 'w2', 35),
+    // A blocker on something else does not claim it; the summary does.
+    artifact('lead-made', 'lead', 25),
+    artifact('too-late', 'w2', 80),
+  ];
+  for (const live of [true, false]) {
+    const found = outputsByUpdate([chat], project, artifacts, live);
+    const shown = Object.fromEntries(
+      [...found].map(([id, list]) => [id, list.map((entry) => entry.title)]),
+    );
+    assert.deepEqual(shown, {
+      u2: ['Parser report'],
+      u7: ['t2-notes'],
+      u6: ['lead-made'],
+    });
+  }
 });

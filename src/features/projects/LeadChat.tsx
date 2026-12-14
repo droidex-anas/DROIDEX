@@ -80,12 +80,13 @@ export function LeadChat({
   const previous = project.earlierLeads?.at(-1);
   const leadIds = parts.map((part) => part.appSessionId).join(' ');
   const transcripts = useStoreSelector((state) => leadTranscripts(state, leadIds), shallowEqual);
+  const live = lead !== undefined && sessionIsLive(lead);
   const outputs = useMemo(
     () => ({
-      byUpdate: outputsByUpdate(Object.values(transcripts), project, artifacts),
+      byUpdate: outputsByUpdate(Object.values(transcripts), project, artifacts, live),
       open: onOpenArtifact,
     }),
-    [transcripts, project, artifacts, onOpenArtifact],
+    [transcripts, project, artifacts, live, onOpenArtifact],
   );
 
   return (
@@ -94,7 +95,7 @@ export function LeadChat({
         <ProjectUpdateOutputs.Provider value={outputs}>
           <SessionFeed
             parts={parts}
-            live={lead !== undefined && sessionIsLive(lead)}
+            live={live}
             cwd={lead?.cwd ?? project.cwd}
             className={`${COLUMN} min-w-0 py-6`}
             empty="The lead hasn't said anything yet."

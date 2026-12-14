@@ -1,24 +1,13 @@
 import { useMemo } from 'react';
-import {
-  githubPrUrl,
-  type ProjectTaskView,
-  type ProjectWorkerView,
-  type SessionSummary,
-} from '@droidex/protocol';
+import type { ProjectTaskView, ProjectWorkerView, SessionSummary } from '@droidex/protocol';
 import { useStoreSelector, type AppState } from '../../hooks/useStore';
-import type { ChatPullRequest } from '../../lib/chatMetadata';
 import { sessionIsLive } from '../../lib/sessions';
 import { AutoFixPr } from '../../components/AutoFixPr';
 import PromptInput from '../../components/PromptInput';
 import { Button } from '../../components/ui/Button';
 import { SessionFeed } from './SessionFeed';
-import {
-  pullRequestNumber,
-  PullRequestChip,
-  SharedWorktreeMark,
-  StateWord,
-  WorkerHarness,
-} from './TaskBadges';
+import { PullRequestChip, SharedWorktreeMark, StateWord, WorkerHarness } from './TaskBadges';
+import { workerPullRequest } from './workerPullRequest';
 
 /* One worker's conversation in the panel, with its own composer: the user can
    write to the worker, change its model or answer its requests here. The
@@ -59,12 +48,11 @@ export function WorkerDetail({
           </Button>
         )}
         {/* A working worker's open PR takes Auto-fix PR, as any chat's does; a finished one's only links out. */}
-        {worker.pullRequestUrl &&
-          (session && !finished ? (
-            <WorkerPullRequest appSessionId={session.appSessionId} url={worker.pullRequestUrl} />
-          ) : (
-            <PullRequestChip url={worker.pullRequestUrl} />
-          ))}
+        {session && !finished ? (
+          <WorkerPullRequest appSessionId={session.appSessionId} url={worker.pullRequestUrl} />
+        ) : (
+          worker.pullRequestUrl && <PullRequestChip url={worker.pullRequestUrl} />
+        )}
       </div>
       {session ? (
         <SessionFeed
@@ -93,20 +81,18 @@ export function WorkerDetail({
   );
 }
 
-// The PR the worker reported, taken as open until its chat has read the PR's state.
-function reportedPr(url: string) {
-  const number = Number(pullRequestNumber(url));
-  if (!Number.isInteger(number)) return undefined;
-  return { url, number, state: 'OPEN', isDraft: false, checks: null };
-}
-
-function WorkerPullRequest({ appSessionId, url }: { appSessionId: string; url: string }) {
-  const linked = useStoreSelector((state): ChatPullRequest | undefined => {
-    const metadata: Partial<AppState['chatMetadata']> = state.chatMetadata;
-    return metadata[appSessionId]?.pullRequests?.find((link) => link.url === url);
+function WorkerPullRequest({ appSessionId, url }: { appSessionId: string; url?: string }) {
+  const metadata = useStoreSelector((state) => {
+    const chats: Partial<AppState['chatMetadata']> = state.chatMetadata;
+    return chats[appSessionId];
   });
-  const pr = linked ?? reportedPr(url);
-  if (pr?.state.toUpperCase() === 'OPEN' && githubPrUrl.test(pr.url))
-    return <AutoFixPr surface="header" appSessionId={appSessionId} pr={pr} />;
-  return <PullRequestChip url={url} />;
+  const watch = useStoreSelector((state) => {
+    const watches: Partial<AppState['prAutoFixWatches']> = state.prAutoFixWatches;
+    return watches[appSessionId];
+  });
+  const shown = workerPullRequest(url, metadata, watch);
+  if (!shown) return null;
+  if (shown.watchable)
+    return <AutoFixPr surface="header" appSessionId={appSessionId} pr={shown.pr} />;
+  return <PullRequestChip url={shown.pr.url} />;
 }

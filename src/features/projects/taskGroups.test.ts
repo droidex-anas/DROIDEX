@@ -39,4 +39,17 @@ test('only a task with a worker running or queued is Running; paused and waiting
   assert.deepEqual(ids(groupTasks(tasks, new Set(['T4'])).running), ['T1', 'T3', 'T4']);
   // A paused task that asks something shows once, under Needs you.
   assert.deepEqual(ids(groupTasks(tasks, new Set(['T2'])).paused), []);
+  assert.deepEqual(ids(groupTasks(tasks, new Set(['T2'])).held), ['T2']);
+});
+
+test('a task whose workers finished waits on the lead, not in Running', () => {
+  const checking = task('T1', 'working', [worker('W1', 'done'), worker('W2', 'stopped')]);
+  const reviewing = task('T2', 'working', [worker('W3', 'done'), worker('W4', 'working')]);
+  const ids = (list: ProjectTaskView[]) => list.map((entry) => entry.id);
+  const groups = groupTasks([checking, reviewing], new Set());
+  assert.equal(shownTaskState(checking), 'checking');
+  assert.deepEqual(ids(groups.checking), ['T1']);
+  assert.deepEqual(ids(groups.running), ['T2']);
+  // Asked about by the lead, it shows under Needs you alone.
+  assert.deepEqual(ids(groupTasks([checking], new Set(['T1'])).held), ['T1']);
 });

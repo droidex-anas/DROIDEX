@@ -14,7 +14,7 @@ import {
 } from './chatFeed';
 import { liveStep } from './chatFeedLiveStep';
 import { isAutomationProposalCall } from '../features/automations/toolNames';
-import { isProjectUpdateCall } from '../lib/tools';
+import { isProjectUpdateCall, postedProjectUpdates } from '../lib/tools';
 import { chatNotices } from './transcript/chatNoticeText';
 
 function isTurnBoundary(item: FeedItem): boolean {
@@ -358,20 +358,12 @@ interface TurnReply {
   steps: FeedItem | undefined;
 }
 
-// A settled Project lead turn's reply: its last update that reached the user,
-// that is its last notify_user call that did not fail.
+// A settled Project lead turn's reply: its last update that reached the user.
 function findTurnReply(run: FeedItem[]): TurnReply | undefined {
   for (let index = run.length - 1; index >= 0; index--) {
     const item = run[index];
     if (item.type !== 'tools') continue;
-    const failed = new Set(
-      item.events.flatMap((event) =>
-        event.kind === 'tool_result' && event.isError && event.toolUseId ? [event.toolUseId] : [],
-      ),
-    );
-    const call = item.events.findLast(
-      (event) => isProjectUpdateCall(event) && !(event.toolUseId && failed.has(event.toolUseId)),
-    );
+    const call = postedProjectUpdates(item.events).at(-1);
     if (!call) continue;
     const result = item.events.find(
       (event) =>
@@ -482,12 +474,15 @@ function collapseRun(run: FeedItem[], specContent?: string, running = false): Fe
   const step = running && tail?.index === run.length - 1 ? liveStep(tail.item) : undefined;
   // Markers moved into the fold; drop their provisional top-level copies.
   return [
-    workedFold([...foldables, ...markers], running, step),
+    workedFold(`worked-${run[0].key}`, [...foldables, ...markers], running, step),
     ...survivors.filter((it) => !isCompactionMarker(it)),
   ];
 }
 
+// Keyed by the turn rather than its first folded step, which changes when the
+// turn settles and its earlier updates fold, so an opened fold stays open.
 function workedFold(
+  key: string,
   entries: { index: number; item: FeedItem }[],
   running: boolean,
   step: string | undefined,
@@ -496,7 +491,7 @@ function workedFold(
   const { start, end } = spanOf(items);
   return {
     type: 'worked',
-    key: `worked-${items[0].key}`,
+    key,
     items,
     durationMs: Math.max(0, end - start),
     ...(running ? { runningSince: start } : {}),

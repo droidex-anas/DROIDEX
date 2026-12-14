@@ -319,6 +319,78 @@ test('a task with several workers lists each under it and opens the one picked',
     },
   });
   await expect(page.getByTestId('sidebar-project-watching')).toBeVisible();
+
+  // Once the watch reads the PR merged, the header only links out.
+  bridge.emit({
+    type: 'pr_autofix.updated',
+    appSessionId: 'worker-3',
+    watch: {
+      appSessionId: 'worker-3',
+      repoCwd: '/repo',
+      prUrl: 'https://github.com/o/r/pull/7',
+      prNumber: 7,
+      prState: 'MERGED',
+      enabled: false,
+      status: 'stopped',
+      maxWakes: 10,
+      wakesUsed: 0,
+    },
+  });
+  await expect(detail.getByRole('button', { name: 'Open pull request #7' })).toBeVisible();
+  await expect(detail.getByRole('button', { name: /Auto-fix PR/ })).toHaveCount(0);
+  await expect(page.getByTestId('sidebar-project-watching')).toHaveCount(0);
+});
+
+test("a lead question about a paused task keeps that task's workers openable from Needs you", async ({
+  page,
+}) => {
+  const project: ProjectView = {
+    ...PROJECT,
+    tasks: [
+      ...PROJECT.tasks,
+      {
+        id: 'T3',
+        state: 'paused',
+        workers: [
+          {
+            id: 'W4',
+            label: 'builder',
+            harness: 'droid',
+            appSessionId: 'worker-4',
+            state: 'paused',
+          },
+        ],
+      },
+    ],
+  };
+  const bridge = await openProject(page, { project });
+  bridge.emit({
+    type: 'projects.snapshot',
+    projects: [
+      {
+        ...project,
+        waiting: [
+          {
+            id: 'q-1',
+            kind: 'question',
+            taskId: 'T3',
+            text: 'Should the old tokenizer stay behind a flag?',
+            options: [],
+            createdAt: 2,
+          },
+        ],
+      },
+    ],
+  });
+  const panel = page.getByTestId('project-panel');
+  const needsYou = panel.getByTestId('project-needs-you');
+  await expect(needsYou).toContainText('Should the old tokenizer stay behind a flag?');
+  // Listed once: under Needs you, not again under Paused.
+  await expect(panel.getByRole('region', { name: 'Paused' })).toHaveCount(0);
+  const workers = needsYou.getByRole('list', { name: 'T3 workers' });
+  await expect(workers.getByRole('button', { name: 'Open W4, builder' })).toBeVisible();
+  await workers.getByTestId('project-worker').click();
+  await expect(panel.getByTestId('project-worker-detail')).toContainText('W4 · builder');
 });
 
 test('deleting asks first, and Cancel gives focus back to the project menu', async ({ page }) => {

@@ -333,44 +333,6 @@ test('an automation proposal stays at conversation level after the turn settles'
   );
 });
 
-test('a settled lead turn reads as one reply, its last update, with the rest in its fold', () => {
-  const notify = (id: string, text: string) =>
-    call('mcp__droidex-project__notify_user', id, { kind: 'result', text });
-  const calls = (items: FeedItem[]) =>
-    toolGroups(items).flatMap((it) =>
-      it.events.flatMap((e) => (e.kind === 'tool_call' ? [e.toolUseId] : [])),
-    );
-  const turn = buildFeed([
-    userMsg('How is it going?'),
-    notify('n1', 'Starting T1.'),
-    result('n1', 'Posted.'),
-    grep(),
-    notify('n2', 'T1 is done.'),
-    result('n2', 'Posted.'),
-    notify('n3', 'T1 is done, again.'),
-    failure('n3', 'Refused.'),
-    asst('I told the user that T1 is done.'),
-  ]);
-
-  const settled = groupTurns(turn, false);
-  assert.deepEqual(
-    settled.map((it) => it.type),
-    ['message', 'worked', 'tools'],
-  );
-  assert.deepEqual(calls(settled), ['n2']);
-  const folded = workedChildren(settled);
-  assert.deepEqual(calls(folded).filter(Boolean), ['n1', 'n3']);
-  assert.equal(
-    folded.some(
-      (it) => it.type === 'message' && it.event.text === 'I told the user that T1 is done.',
-    ),
-    true,
-  );
-
-  // While the turn runs, each update shows as the lead posts it.
-  assert.deepEqual(calls(groupTurns(turn, true)).filter(Boolean), ['n1', 'n2', 'n3']);
-});
-
 test('a turn that used the browser gets one Browser card outside the Worked fold', () => {
   const open = browserCall('browser_open', { url: 'https://example.com/pricing' }, 'b1');
   const opened = browserResult('b1', 'Opened.\n[Pricing · https://example.com/pricing]');
