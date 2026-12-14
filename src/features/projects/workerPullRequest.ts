@@ -1,5 +1,5 @@
 import { canonicalPrUrl, githubPrUrl, type PrAutoFixWatch } from '@droidex/protocol';
-import { linkedPr, type ChatMetadata } from '../../lib/chatMetadata';
+import { linkedPr, type ChatMetadata, type ChatPullRequest } from '../../lib/chatMetadata';
 
 /**
  * The pull request a worker's header shows, and whether Auto-fix PR can watch
@@ -21,24 +21,33 @@ export function workerPullRequest(
     unread(reportedUrl) ??
     (watch?.enabled ? unread(watch.prUrl, watch.prNumber, watch.prState) : undefined);
   if (!pr) return undefined;
-  const state = shownState(pr, !!linked, watch);
+  const state = shownState(pr, linked, watch);
   return {
     pr: { ...pr, state },
     watchable: state.toUpperCase() === 'OPEN' && githubPrUrl.test(pr.url),
   };
 }
 
-/* A closed or merged state stands. A watch's read counts while it runs, or
-   when the chat has no link of its own: a stopped watch's last read is older
-   than the link, which may show the PR reopened. */
+/* Where the chat's link and its watch disagree, the newer read wins. Without
+   a stamp on one side: a watch that checked wins unless it is stopped and
+   last read open what the link reads closed, a stamped link wins over an
+   unchecked watch, and with no stamps a closed link stands. */
 function shownState(
   pr: { url: string; state: string },
-  linked: boolean,
+  linked: ChatPullRequest | undefined,
   watch: PrAutoFixWatch | undefined,
 ) {
-  if (!watch?.prUrl || (linked && !watch.enabled)) return pr.state;
+  if (!watch?.prUrl || !watch.prState) return pr.state;
   if (canonicalPrUrl(watch.prUrl) !== canonicalPrUrl(pr.url)) return pr.state;
-  return pr.state.toUpperCase() === 'OPEN' && watch.prState ? watch.prState : pr.state;
+  if (!linked) return watch.prState;
+  const checkedAt = watch.lastCheckedAt;
+  const { observedAt } = linked;
+  if (observedAt !== undefined)
+    return checkedAt !== undefined && checkedAt >= observedAt ? watch.prState : linked.state;
+  const linkOpen = linked.state.toUpperCase() === 'OPEN';
+  const stoppedOpen = !watch.enabled && watch.prState === 'OPEN';
+  if (checkedAt !== undefined && !(stoppedOpen && !linkOpen)) return watch.prState;
+  return linkOpen ? watch.prState : linked.state;
 }
 
 // A PR known only by its URL, which its chat has not read yet.

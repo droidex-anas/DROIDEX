@@ -60,7 +60,7 @@ export function useChatPullRequests() {
               type: 'LINK_CHATS_PR',
               appSessionIds,
               cwd,
-              pr,
+              pr: { ...pr, observedAt: Date.now() },
             });
           },
           () => cancelled || document.hidden,

@@ -24,7 +24,11 @@ import { getLocalStorage } from './localStorage';
 export type ChatPullRequest = Pick<
   PullRequest,
   'number' | 'url' | 'title' | 'state' | 'isDraft' | 'headRefName'
-> & { checks?: PrChecksRollup | null };
+> & {
+  checks?: PrChecksRollup | null;
+  /** When discovery first read the link as it is now: a later read that finds nothing new keeps it. */
+  observedAt?: number;
+};
 
 export interface ChatMetadata {
   displayTitle?: string;
@@ -378,7 +382,22 @@ function sanitizePullRequest(value: unknown): ChatPullRequest | null {
     isDraft: value.isDraft,
     headRefName: value.headRefName?.slice(0, 256) ?? null,
     ...('checks' in value && isChecksRollup(value.checks) ? { checks: value.checks } : {}),
+    ...('observedAt' in value && isTimestamp(value.observedAt)
+      ? { observedAt: value.observedAt }
+      : {}),
   };
+}
+
+function isTimestamp(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
+}
+
+// Whether two reads of a link say the same thing, whenever each was made.
+function sameRead(a: ChatPullRequest, b: ChatPullRequest): boolean {
+  return (
+    JSON.stringify({ ...a, observedAt: undefined }) ===
+    JSON.stringify({ ...b, observedAt: undefined })
+  );
 }
 
 function isChecksRollup(value: unknown): value is PrChecksRollup {
@@ -386,7 +405,9 @@ function isChecksRollup(value: unknown): value is PrChecksRollup {
 }
 
 // Keep previous PR links when a worktree changes branches. A fresh detection
-// updates the same PR's saved status for every chat already linked to it.
+// updates the same PR's saved status for every chat already linked to it; one
+// that reads the same as the saved link changes nothing, not even its stamp,
+// unless the saved link has no stamp yet.
 export function linkChatsPullRequest(
   map: ChatMetadataMap,
   appSessionIds: readonly string[],
@@ -400,10 +421,11 @@ export function linkChatsPullRequest(
   const entries: [string, ChatMetadata][] = Object.entries(map).map(([id, meta]) => {
     const links = meta.pullRequests ?? [];
     const current = links.find((link) => link.url === pr.url);
-    if (
-      (!targets.has(id) && !current) ||
-      (current && JSON.stringify(current) === JSON.stringify(pr))
-    ) {
+    const unchanged =
+      current &&
+      sameRead(current, pr) &&
+      (current.observedAt !== undefined || pr.observedAt === undefined);
+    if ((!targets.has(id) && !current) || unchanged) {
       return [id, meta];
     }
     changed = true;

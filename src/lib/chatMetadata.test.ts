@@ -368,6 +368,14 @@ test('automatic PR discovery preserves names and pins and does not churn a full 
   assert.equal(Object.keys(linked).length, 1001);
   assert.deepEqual(linked.important, original.important);
   assert.equal(linkChatsPullRequest(linked, ids, pr), null);
+  // A read stamps the link only when it says something new.
+  const seen = linkChatsPullRequest(linked, ['chat-0'], { ...pr, observedAt: 10 });
+  assert.ok(seen);
+  assert.equal(seen['chat-0']?.pullRequests?.[0]?.observedAt, 10);
+  assert.equal(linkChatsPullRequest(seen, ['chat-0'], { ...pr, observedAt: 20 }), null);
+  const merged = linkChatsPullRequest(seen, ['chat-0'], { ...pr, state: 'MERGED', observedAt: 30 });
+  assert.equal(merged?.['chat-0']?.pullRequests?.[0]?.observedAt, 30);
+  assert.equal(loadStored(merged ?? {})['chat-0']?.pullRequests?.[0]?.observedAt, 30);
   const renamed = renameChat(linked, 'another', 'Explicit name');
   assert.ok(renamed);
   assert.deepEqual(renamed.important, original.important);
