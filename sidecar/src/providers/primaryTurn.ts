@@ -28,6 +28,8 @@ export interface PrimaryTurnDependencies {
 
 export interface PrimaryTurnRequest {
   prompt: string;
+  onTurnStart?: (id: string, kind: 'turn') => void;
+  autoFix?: boolean;
   mentions?: ProviderMention[];
   delivery?: ScheduledTurnDelivery;
   // Set when the app, not the user, started this turn. Nobody typed the prompt,
@@ -139,7 +141,9 @@ export async function runPrimaryTurn(
         phase: liveSession.summary.sessionPurpose === 'mission-control' ? 'planning' : 'running',
       });
     delegatedTurn = liveSession.turn.delegatedTurn;
-    for await (const normalized of providerSession.stream(prompt, mentions)) {
+    request.onTurnStart?.(appSessionId, 'turn');
+    if (ownership) ownership.autoFix = request.autoFix;
+    for await (const normalized of providerSession.stream(prompt, mentions, request.autoFix)) {
       // The runtime answered, so the prompt is accepted even if this turn stops
       // applying events; acknowledgement must never depend on the turn's outcome.
       delivery?.accepted();
@@ -161,6 +165,8 @@ export async function runPrimaryTurn(
     delivery?.accepted();
   } catch (err) {
     turnError = err;
+  } finally {
+    if (ownership) ownership.autoFix = false;
   }
   try {
     // Deliver any buffered streaming tail before the turn reads as settled.

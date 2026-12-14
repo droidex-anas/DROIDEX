@@ -50,15 +50,18 @@ export function prWatchTools(
           const { appSessionId, service, authorization } = resolveTarget(from, input.sessionId);
           if (authorization) await authorization;
           return {
-            watch: await service.set({
-              type: 'pr_autofix.set',
-              appSessionId,
-              enabled: input.enabled,
-              prUrl: typeof input.pr === 'string' ? input.pr : undefined,
-              prNumber: typeof input.pr === 'number' ? input.pr : undefined,
-              maxWakes: input.max_wakes,
-              resetCap: input.reset_cap,
-            }),
+            watch: await service.set(
+              {
+                type: 'pr_autofix.set',
+                appSessionId,
+                enabled: input.enabled,
+                prUrl: typeof input.pr === 'string' ? input.pr : undefined,
+                prNumber: typeof input.pr === 'number' ? input.pr : undefined,
+                maxWakes: input.max_wakes,
+                resetCap: input.reset_cap,
+              },
+              from,
+            ),
           };
         },
       },

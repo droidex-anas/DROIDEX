@@ -1,9 +1,46 @@
-import { resolve } from 'node:path';
+import { readFileSync, realpathSync, statSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
 import type { ProviderKind } from '@droidex/protocol';
 import { effectivePermissionToolUses } from '../automations/permissionPolicy.js';
 import type { ProviderApprovalRequest } from '../providers/interactions.js';
 import { objectValue, stringValue, trimmedString, uniqueStrings } from '../values.js';
 import { classifyGatePrompt, type GateContext, type GateKind, type GatePrompt } from './gateNet.js';
+
+function gitBranch(dir: string, ref: 'HEAD' | 'refs/remotes/origin/HEAD'): string | undefined {
+  let root: string;
+  try {
+    root = realpathSync(dir);
+  } catch {
+    root = resolve(dir);
+  }
+  try {
+    for (; ; root = dirname(root)) {
+      const git = join(root, '.git');
+      const entry = statSync(git, { throwIfNoEntry: false });
+      if (!entry) {
+        if (root === dirname(root)) return;
+        continue;
+      }
+      const gitDir = entry.isDirectory()
+        ? git
+        : /^gitdir: (.+)$/m.exec(readFileSync(git, 'utf8'))?.[1];
+      if (!gitDir) return;
+      let folder = resolve(root, gitDir);
+      if (ref !== 'HEAD' && !entry.isDirectory()) {
+        folder = resolve(folder, readFileSync(join(folder, 'commondir'), 'utf8').trim());
+      }
+      const head = readFileSync(join(folder, ref), 'utf8');
+      return /^ref: refs\/(?:heads|remotes\/origin)\/(.+)$/m.exec(head)?.[1];
+    }
+  } catch {
+    // A checkout in the middle of removal may only have its launch branch available.
+    return undefined;
+  }
+}
+
+export function checkedOutBranch(dir: string) {
+  return gitBranch(dir, 'HEAD');
+}
 
 export type ApprovalGate = 'none' | 'unreadable' | { kind: GateKind; detail: string };
 
@@ -34,12 +71,17 @@ function filePrompt(value: unknown): GatePrompt {
 
 function toolName(raw: Record<string, unknown>, details: Record<string, unknown>) {
   const meta = objectValue(raw._meta);
+  const title = trimmedString(raw.title);
   const name =
     trimmedString(details.toolName) ??
     trimmedString(objectValue(raw.toolUse)?.name) ??
     trimmedString(raw.scriptToolName) ??
     trimmedString(raw.name) ??
-    trimmedString(meta?.['cognition.ai/inferenceToolName']);
+    trimmedString(meta?.['cognition.ai/inferenceToolName']) ??
+    trimmedString(raw.toolName) ??
+    trimmedString(raw.tool) ??
+    trimmedString(raw.function) ??
+    (title && /^[a-zA-Z0-9._-]+$/.test(title) ? title : undefined);
   return name?.toLowerCase() === 'tool' ? undefined : name;
 }
 
@@ -128,6 +170,15 @@ function toolPrompts(
     ];
   const cwd = executionDir(input) ?? executionDir(details) ?? executionDir(raw);
   const shell = shells.has(type) || shells.has(kind) || shells.has(name?.toLowerCase() ?? '');
+  // OpenCode reports external tools as "other". Their paths belong to the server.
+  if (
+    !shell &&
+    (type === 'other' || kind === 'other') &&
+    name &&
+    /[_-]/.test(name) &&
+    name !== 'apply_patch'
+  )
+    return [{ toolKind: 'other', toolName: name }];
   const prompts = shell
     ? shellPrompts(raw, tool.command, detail)
     : fileOrOtherPrompts(tool, raw.locations, detail);
@@ -141,7 +192,10 @@ function fileOrOtherPrompts(
 ): GatePrompt[] {
   const changes = details.changes ?? details.files ?? input.files;
   if (Array.isArray(changes) && changes.length) return changes.map(filePrompt);
-  const patch = trimmedString(details.patchContent) ?? trimmedString(input.patch);
+  const patch =
+    trimmedString(details.patchContent) ??
+    trimmedString(input.patch) ??
+    trimmedString(input.patchText);
   const files = patch ? patchPrompts(patch) : [];
   if (files.length) return files;
   const paths = filePaths(details, input, locations);
@@ -150,10 +204,14 @@ function fileOrOtherPrompts(
     if (!paths.length && detail) paths.push(...detail.split('\n'));
     return [{ toolKind: deleting ? 'delete' : 'edit', filePaths: paths, command }];
   }
-  return [{ command, toolName: name }];
+  return [{ command, toolName: name, toolKind: type === 'read' ? 'read' : 'other' }];
 }
 
-function gatePrompts(approval: ProviderApprovalRequest): ApprovalPrompt[] {
+type GateApproval = Pick<ProviderApprovalRequest, 'confirmationType' | 'mcpTools'> & {
+  request: Pick<ProviderApprovalRequest['request'], 'kind' | 'raw'> & { detail?: string };
+};
+
+function gatePrompts(approval: GateApproval): ApprovalPrompt[] {
   const { request, confirmationType, mcpTools } = approval;
   if (userOnly.has(request.kind) || userOnly.has(confirmationType)) return [{}];
   const raw = objectValue(request.raw) ?? {};
@@ -196,10 +254,20 @@ export function singleShellCommand(
   return command;
 }
 
-export function classifyApproval(
-  approval: ProviderApprovalRequest,
-  context: GateContext,
-): ApprovalGate {
+export function blockedDuringAutoFix(approval: GateApproval, worktree: string): boolean {
+  return gatePrompts(approval).some((prompt) => {
+    const { kind } = classifyGatePrompt(prompt, {
+      worktree,
+      cwd: prompt.cwd,
+      branchForDir: checkedOutBranch,
+      defaultBranch: prompt.command ? gitBranch(worktree, 'refs/remotes/origin/HEAD') : undefined,
+    });
+    if (kind === 'unreadable') return prompt.toolKind === 'shell' || prompt.toolKind === 'delete';
+    return kind !== 'none' && kind !== 'send-outside';
+  });
+}
+
+export function classifyApproval(approval: GateApproval, context: GateContext): ApprovalGate {
   let result: ApprovalGate = 'none';
   for (const prompt of gatePrompts(approval)) {
     const { kind, reason } = classifyGatePrompt(prompt, {
@@ -212,7 +280,7 @@ export function classifyApproval(
       continue;
     }
     const detail = prompt.command ?? prompt.filePaths?.join(', ') ?? prompt.mcpTool ?? reason;
-    return { kind, detail };
+    return { kind: kind === 'git-risk' ? 'merge-to-main' : kind, detail };
   }
   return result;
 }

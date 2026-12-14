@@ -5,6 +5,7 @@ import {
   type PrAutoFixWatch,
 } from '@droidex/protocol';
 import type { AutomationDeliveryReceipt } from '../automations/types.js';
+import type { SessionCaller } from '../sidebar/sessionCaller.js';
 import type { PrAutoFixStore, StoredWatch } from './prAutoFixStore.js';
 import {
   attachFailureLogs,
@@ -17,6 +18,7 @@ import {
 
 interface Host {
   cwd: (id: string) => string | null;
+  canRunOutsideWatch: (id: string, clientId: string | undefined) => boolean | undefined;
   deliver: (
     id: string,
     prompt: string,
@@ -27,7 +29,7 @@ interface Host {
 
 function triggers(record: StoredWatch, pr: PrSnapshot) {
   const key = (c: PrSnapshot['failures'][number]) =>
-    JSON.stringify([pr.headRefOid, c.workflowName, c.name, c.detailsUrl, c.conclusion]);
+    JSON.stringify([pr.headRefOid, c.workflowName, c.name, c.conclusion]);
   const failures = pr.failures.filter((c) => !record.seenFailedChecks.includes(key(c)));
   const comments = pr.comments.filter((c) => !record.seenCommentIds.includes(c.id));
   const reviews = pr.reviews.filter((c) => !record.seenReviewIds.includes(c.id));
@@ -195,12 +197,15 @@ export class PrAutoFixService {
       this.stopping.delete(id);
     }
   }
-  async set(input: PrAutoFixSet) {
+  async set(input: PrAutoFixSet, caller?: SessionCaller) {
     const { appSessionId: id, enabled, prNumber, resetCap } = input;
     const prUrl = input.prUrl && canonicalPrUrl(input.prUrl);
     while (this.stopping.has(id)) await this.stopping.get(id);
     if (this.closed) throw new Error('Auto-fix PR is shutting down.');
     const old = this.records.get(id);
+    const outsideClientId = typeof caller === 'string' ? old?.outsideClientId : caller?.clientId;
+    const userManaged =
+      caller === undefined || (typeof caller === 'string' && old?.watch.enabled && old.userManaged);
     if (!enabled) {
       await this.stop(id, false);
       return this.status(id);
@@ -217,7 +222,13 @@ export class PrAutoFixService {
     const maxWakes = input.maxWakes ?? prior?.watch.maxWakes ?? 5;
     if (!Number.isInteger(maxWakes) || maxWakes < 1 || maxWakes > 10)
       throw new Error('Choose 1 to 10 wakes.');
-    if (prior?.watch.enabled && !resetCap && maxWakes === prior.watch.maxWakes)
+    if (
+      prior?.watch.enabled &&
+      prior.outsideClientId === outsideClientId &&
+      prior.userManaged === userManaged &&
+      !resetCap &&
+      maxWakes === prior.watch.maxWakes
+    )
       return this.check(id);
     const watch: PrAutoFixWatch = {
       ...(!discover && prior?.watch),
@@ -244,6 +255,8 @@ export class PrAutoFixService {
             : prior.previousPrUrl,
         }
       : newRecord(watch);
+    record.outsideClientId = outsideClientId;
+    record.userManaged = userManaged;
     this.clear(id);
     if (!prior) this.deferred.delete(id);
     this.records.set(id, record);
@@ -256,12 +269,12 @@ export class PrAutoFixService {
   }
   async check(id: string): Promise<PrAutoFixWatch | null> {
     const record = this.records.get(id);
-    if (!record?.watch.enabled || this.closed || this.stopping.has(id)) return this.status(id);
+    if (!record?.watch.enabled || this.closed) return this.status(id);
     const active = this.polling.get(id);
     if (active) {
       await active.done;
       if (active.controller.signal.aborted && this.current(record)) return this.check(id);
-    } else {
+    } else if (!this.stopping.has(id)) {
       this.clear(id);
       const controller = new AbortController();
       const done = this.poll(record, controller.signal).finally(() => {
@@ -280,10 +293,21 @@ export class PrAutoFixService {
     }
     return this.status(id);
   }
+  private authorized({ watch, outsideClientId, userManaged }: StoredWatch) {
+    if (!outsideClientId && userManaged) return true;
+    return this.host.canRunOutsideWatch(watch.appSessionId, outsideClientId);
+  }
+
   private async poll(record: StoredWatch, signal: AbortSignal) {
     const w = record.watch;
     const id = w.appSessionId;
     try {
+      const allowed = this.authorized(record);
+      if (allowed === undefined) return;
+      if (!allowed) {
+        await this.stop(id, false);
+        return;
+      }
       if (this.host.cwd(id) !== w.repoCwd) {
         await this.remove(id).catch((error: unknown) => {
           if (this.current(record)) {
@@ -364,12 +388,17 @@ export class PrAutoFixService {
       return;
     }
     await attachFailureLogs(this.run, w.repoCwd, pr.url, batch.failures, signal);
+    const authorized = () => this.authorized(record);
     const current = () =>
       this.current(record, signal) &&
+      authorized() === true &&
       w.enabled &&
       w.status === 'watching' &&
       this.host.cwd(id) === w.repoCwd;
-    if (!current()) return;
+    if (!current()) {
+      if (this.current(record, signal) && authorized() === false) await this.stop(id, false);
+      return;
+    }
     let receipt: AutomationDeliveryReceipt;
     try {
       receipt = await this.host.deliver(id, batch.prompt(), current);

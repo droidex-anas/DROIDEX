@@ -1,5 +1,4 @@
 import { randomUUID } from 'node:crypto';
-import { readFileSync, realpathSync, statSync } from 'node:fs';
 import { lstat, readFile, stat } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -27,7 +26,12 @@ import type { SessionManager } from '../SessionManager.js';
 import { parseTranscriptLines } from '../sessionTranscript.js';
 import { failureOffer, moveChoices } from './failureOffers.js';
 import { parseBrief, parsePlan, parseTeamRouting } from './formats.js';
-import { classifyApproval, singleShellCommand, type ApprovalGate } from './gateApproval.js';
+import {
+  checkedOutBranch,
+  classifyApproval,
+  singleShellCommand,
+  type ApprovalGate,
+} from './gateApproval.js';
 import { classifyHarnessFailure, type HarnessFailure } from './harnessFailures.js';
 import { launchWorker, staleReason, workerModel, type LeadToolPort } from './leadTools.js';
 import { parsePortRange, portRangeEnv, PortRanges, type PortRange } from './portRanges.js';
@@ -53,7 +57,7 @@ import { errorMessage } from './projectTools.js';
 import { ProjectWakeQueue, type LeadPort } from './ProjectWakeQueue.js';
 import type { PullRequestPort } from './pullRequests.js';
 import type { RescueToolPort } from './rescueTools.js';
-import { rankHarnesses, routeTask } from './routing.js';
+import { classifyModelCost, rankHarnesses, routeTask } from './routing.js';
 import type { ProjectSessions } from './sessions.js';
 import {
   createThreadWorkspace,
@@ -92,34 +96,6 @@ type StartInput = Parameters<LeadToolPort['startWorker']>[0];
 type Bind = Parameters<LeadToolPort['startWorker']>[1];
 type Answer = Parameters<LeadToolPort['answerWorker']>[2];
 
-function checkedOutBranch(dir: string): string | undefined {
-  let root: string;
-  try {
-    root = realpathSync(dir);
-  } catch {
-    root = resolve(dir);
-  }
-  try {
-    for (; ; root = dirname(root)) {
-      const git = join(root, '.git');
-      const entry = statSync(git, { throwIfNoEntry: false });
-      if (!entry) {
-        if (root === dirname(root)) return;
-        continue;
-      }
-      const gitDir = entry.isDirectory()
-        ? git
-        : /^gitdir: (.+)$/m.exec(readFileSync(git, 'utf8'))?.[1];
-      if (!gitDir) return;
-      const head = readFileSync(resolve(root, gitDir, 'HEAD'), 'utf8');
-      return /^ref: refs\/heads\/(.+)$/m.exec(head)?.[1];
-    }
-  } catch {
-    // A checkout in the middle of removal may only have its launch branch available.
-    return undefined;
-  }
-}
-
 /** What one lead turn was woken with, and what it posted. */
 interface Wake {
   messages: readonly { id: string; text: string }[];
@@ -156,7 +132,8 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
   private readonly questions = new Map<string, Map<string, SessionQuestion>>();
   private readonly answered = new Map<string, { by: 'user' | 'lead'; at: number }>();
   /** Each Project's lead chat as last seen, so a replaced one can be stopped. */
-  private readonly leads = new Map<string, string | undefined>();
+  private readonly leads = new Map<string, { lead: ProjectLead; generation: number }>();
+  private readonly unsubscribeLeads: () => void;
   /** Each chat's last error in its own turn, read once that turn has failed. */
   private readonly turnErrors = new Map<
     string,
@@ -185,6 +162,10 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
     this.queue = new ProjectWakeQueue(projects, this, pullRequests, failed);
     manager.projectInteractions.consumeProjectGrant = this.consumeGrant;
     this.sessions.onWorkerStop = this.stopWorkerGates;
+    for (const { id, lead } of projects.list()) this.leads.set(id, { lead, generation: 0 });
+    this.unsubscribeLeads = projects.onChange((id) => {
+      this.stopReplacedLead(id);
+    });
   }
 
   private get sessions(): ProjectSessions {
@@ -200,14 +181,12 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
       for (const task of workersOf(this.projects.find(id)?.tasks ?? []))
         await this.pauseStaleWorker(id, task);
       await this.restorePorts(id);
-      this.leads.set(id, this.projects.find(id)?.lead.appSessionId);
       // A rescue does not outlive the app; the task waits for the user instead.
       for (const task of this.projects.find(id)?.tasks ?? [])
         if (task.rescue && !this.sessions.isLive(task.rescue.appSessionId))
           await this.rescueEnded(id, task.id, task.rescue.appSessionId);
     }
     this.unsubscribeProjects = this.projects.onChange((projectId) => {
-      this.stopReplacedLead(projectId);
       this.releaseUnusedPorts(projectId);
       this.promoteQueuedWorkers(projectId);
     });
@@ -222,6 +201,7 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
       delete this.manager.projectInteractions.consumeProjectGrant;
     if (this.sessions.onWorkerStop === this.stopWorkerGates) delete this.sessions.onWorkerStop;
     this.unsubscribeProjects?.();
+    this.unsubscribeLeads();
     this.queue.close();
     for (const key of this.portRanges.keys()) this.releaseUnusedRange(key, false);
   }
@@ -231,17 +211,25 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
    * any request it waits on that the Project view no longer shows.
    */
   private stopReplacedLead(projectId: string): void {
-    const previous = this.leads.get(projectId);
+    const previous = this.leads.get(projectId)?.lead;
     const record = this.projects.find(projectId);
     if (!record) {
       this.leads.delete(projectId);
       return;
     }
-    const current = record.lead.appSessionId;
-    this.leads.set(projectId, current);
-    if (previous === undefined || previous === current) return;
+    const { lead } = record;
+    // Binding the chat opened by this wake keeps the same selection.
+    const replaced =
+      previous?.provider !== lead.provider ||
+      previous.modelId !== lead.modelId ||
+      (previous.appSessionId !== undefined && lead.appSessionId === undefined);
+    this.leads.set(projectId, {
+      lead,
+      generation: this.leadGeneration(projectId) + (replaced ? 1 : 0),
+    });
+    if (!previous?.appSessionId || previous.appSessionId === lead.appSessionId) return;
     this.manager
-      .handle({ type: 'session.interrupt', appSessionId: previous })
+      .handle({ type: 'session.interrupt', appSessionId: previous.appSessionId })
       .catch((error: unknown) => {
         this.failed(
           projectId,
@@ -335,12 +323,11 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
           this.questions.get(question.appSessionId) ?? new Map<string, SessionQuestion>();
         asked.set(question.requestId, question);
         this.questions.set(question.appSessionId, asked);
-        if (question.questions.length === 1) {
-          const [item] = question.questions;
+        if (question.questions.length) {
           this.wakeForWorkerPrompt(
             question.appSessionId,
             question.requestId,
-            `is asking a question (${question.requestId}): ${item.question}\nCheck list_agents and reply with answer_agent.`,
+            `is asking a question (${question.requestId}): ${questionSummary(question)}\nCheck list_agents and reply with answer_agent.`,
           );
         }
         return;
@@ -913,9 +900,13 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
   }
 
   /** What the user types to the lead are their words too, as a wake's messages are. */
-  heardUser(appSessionId: string, text: string): void {
+  heardUser(appSessionId: string, text: string, kind: 'turn' | 'steer'): void {
     const projectId = this.ledBy(appSessionId);
     if (!projectId || this.projects.find(projectId)?.archivedAt !== undefined) return;
+    if (kind === 'turn')
+      void this.projects.recordLeadTurn(projectId, appSessionId).catch((error: unknown) => {
+        this.failed(projectId, `Could not count the lead turn: ${errorMessage(error)}`);
+      });
     const wake = this.wakes.get(projectId) ?? { messages: [], posted: 0 };
     this.wakes.set(projectId, {
       ...wake,
@@ -943,6 +934,7 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
       appSessionId,
       prompt,
       () => current() && !this.refusedTurn(appSessionId),
+      { autoFix: true },
     );
   }
   private ledBy(appSessionId: string): string | undefined {
@@ -1039,10 +1031,11 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
     projectId: string,
     prompt: string,
     isCurrent: () => boolean,
+    autoFix = false,
   ): Promise<AutomationDeliveryReceipt> {
     const record = this.projects.leadRecord(projectId);
     const messages = record.inbox.filter((wake) => wake.kind === 'message');
-    const receipt = await this.wakeLead(projectId, record.lead, prompt, isCurrent);
+    const receipt = await this.wakeLead(projectId, record.lead, prompt, isCurrent, autoFix);
     // A lead that may have taken the wake may quote its messages. A wake of
     // reports alone keeps the user's last words, typed in its chat or queued.
     if (receipt.status === 'accepted' || receipt.status === 'unknown')
@@ -1055,56 +1048,88 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
     return receipt;
   }
 
+  private leadGeneration(projectId: string) {
+    return this.leads.get(projectId)?.generation ?? 0;
+  }
+
   /** Opens the lead with the wake as its first prompt when it has no chat yet. */
   private async wakeLead(
     projectId: string,
     lead: ProjectLead,
     text: string,
     isCurrent: () => boolean,
+    autoFix: boolean,
   ): Promise<AutomationDeliveryReceipt> {
     // The wake belongs to the lead chosen now: a lead replaced meanwhile must not take it.
     let owner = lead.appSessionId;
-    const ownsWake = () =>
-      isCurrent() && this.projects.find(projectId)?.lead.appSessionId === owner;
+    const generation = this.leadGeneration(projectId);
+    const ownsWake = () => {
+      const selected = this.projects.find(projectId)?.lead;
+      return (
+        isCurrent() &&
+        this.leadGeneration(projectId) === generation &&
+        selected?.provider === lead.provider &&
+        selected.modelId === lead.modelId &&
+        selected.appSessionId === owner
+      );
+    };
     const prior = owner ? this.sessions.get(owner) : undefined;
     if (
       owner &&
       prior &&
       (prior.provider !== 'codex' || prior.projectTools === projectToolSet('lead'))
     )
-      return this.sessions.deliver(owner, text, ownsWake, true);
+      return this.sessions.deliver(owner, text, ownsWake, { wakingProjectLead: true, autoFix });
+    if (autoFix) return { status: 'cancelled' };
     // A new chat for a lead that ran before carries on from the Project's files.
     const restarting = !owner && this.restartedLeads.has(projectId);
-    if ((owner && prior) || restarting) {
+    if ((owner && prior) || restarting || this.projects.find(projectId)?.earlierLeads?.length) {
       const files = await Promise.all(
         ['LEAD.md', 'TEAM.md'].map((path) => this.projects.readFile(projectId, path)),
       );
       const plan = await this.projects.readPlan(projectId);
       if (!ownsWake()) return { status: 'cancelled' };
-      text = [...files.map((file) => file.content), plan?.content, text]
+      text = [
+        `LEAD.md\n${files[0].content}`,
+        `TEAM.md\n${files[1].content}`,
+        plan && `PLAN.md\n${plan.content}`,
+        text,
+      ]
         .filter(Boolean)
         .join('\n\n');
     }
+    const modelId =
+      lead.modelId ??
+      modelChoice(
+        (await this.sessions.catalog()).find((entry) => entry.provider === lead.provider),
+        true,
+      ).defaultModel;
+    if (!ownsWake()) return { status: 'cancelled' };
     const record = this.projects.leadRecord(projectId);
-    const opened = await this.sessions.open(
-      {
-        title: record.name,
-        provider: lead.provider,
-        ...(lead.modelId ? { modelId: lead.modelId } : {}),
-        autonomy: 'high',
-        cwd: record.cwd,
-        project: { projectId, role: 'lead' },
-      },
-      async (session) => {
-        if (!ownsWake()) throw new Error('This wake was withdrawn before the lead started.');
-        await this.projects.bindLead(projectId, session.appSessionId, lead);
-        owner = session.appSessionId;
-        if (restarting) this.restartedLeads.delete(projectId);
-        return text;
-      },
-      ownsWake,
-    );
-    if (opened === null) return { status: 'busy', retryOn: 'capacity' };
+    const opened = await this.sessions
+      .open(
+        {
+          title: record.name,
+          provider: lead.provider,
+          ...(modelId ? { modelId } : {}),
+          autonomy: 'high',
+          cwd: record.cwd,
+          project: { projectId, role: 'lead' },
+        },
+        async (session) => {
+          await this.projects.bindLead(projectId, session.appSessionId, lead, ownsWake);
+          owner = session.appSessionId;
+          if (restarting) this.restartedLeads.delete(projectId);
+          return text;
+        },
+        ownsWake,
+      )
+      .catch((error: unknown) => {
+        if (ownsWake()) throw error;
+        return undefined;
+      });
+    if (opened === null)
+      return ownsWake() ? { status: 'busy', retryOn: 'capacity' } : { status: 'cancelled' };
     return opened?.receipt ?? { status: 'cancelled' };
   }
 
@@ -1158,13 +1183,13 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
     };
   }
 
-  private async availability() {
+  private async availability(cheapest = false) {
     const catalog = await this.sessions.catalog();
     function availabilityFor(provider: ProviderKind) {
       const status = catalog.find((entry) => entry.provider === provider);
       return {
         readiness: status?.readiness,
-        ...modelChoice(status),
+        ...modelChoice(status, cheapest),
       };
     }
     const profileModels = new Map<DroidProfile, ReturnType<typeof modelChoice>>();
@@ -1175,7 +1200,7 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
       try {
         const alt = this.manager.altCatalog(profile);
         if (alt.renewableLogin) renewableLogins.add(profile);
-        if (droid) profileModels.set(profile, modelChoice(altSelection(alt, droid)));
+        if (droid) profileModels.set(profile, modelChoice(altSelection(alt, droid), cheapest));
       } catch {
         // An invalid or shared profile home must not hide the other logins.
         continue;
@@ -1236,14 +1261,13 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
   private pending(appSessionId: string): Pending[] {
     const pending: Pending[] = this.permissions(appSessionId);
     for (const question of this.questions.get(appSessionId)?.values() ?? []) {
-      // A form of several questions is the user's to fill in.
-      if (question.questions.length !== 1) continue;
+      if (!question.questions.length) continue;
       const [asked] = question.questions;
       pending.push({
         kind: 'question',
         requestId: question.requestId,
-        summary: asked.question,
-        options: asked.options.map(({ label }) => label),
+        summary: questionSummary(question),
+        options: question.questions.length === 1 ? asked.options.map(({ label }) => label) : [],
       });
     }
     return pending;
@@ -1414,12 +1438,21 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
         projectLead: true,
       });
     } else {
-      const asked = this.questions.get(appSessionId)?.get(requestId)?.questions[0];
-      if (!asked) throw new Error('That question is no longer waiting.');
+      const asked = this.questions.get(appSessionId)?.get(requestId)?.questions;
+      if (!asked?.length) throw new Error('That question is no longer waiting.');
       const words = 'option' in answer ? answer.option : answer.text;
-      landed = this.manager.answerQuestion(appSessionId, requestId, [
-        { index: asked.index, question: asked.question, answer: words },
-      ]);
+      const replies =
+        asked.length === 1 ? [words] : words.split(/\r?\n/).map((line) => line.trim());
+      if (
+        replies.length > asked.length ||
+        asked.some((field, i) => !replies[i] && !('optional' in field && field.optional))
+      )
+        throw new Error('Give one non-empty line per required question in text, in order.');
+      landed = this.manager.answerQuestion(
+        appSessionId,
+        requestId,
+        asked.map(({ index, question }, i) => ({ index, question, answer: replies[i] ?? '' })),
+      );
       this.questions.get(appSessionId)?.delete(requestId);
     }
     if (!landed) throw new Error('That request was already answered.');
@@ -1927,7 +1960,7 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
   private async rescueHarness() {
     const [{ harnesses }, availability] = await Promise.all([
       this.manager.harnessLimits.read(),
-      this.availability(),
+      this.availability(true),
     ]);
     const { options } = rankHarnesses({
       limits: harnesses,
@@ -2133,14 +2166,50 @@ function altSelection(alt: ReturnType<Manager['altCatalog']>, main: ProviderStat
     : main;
 }
 
-function modelChoice(status?: Pick<ProviderStatus, 'models' | 'defaultModelId'>) {
-  const model =
+function questionSummary({ questions }: SessionQuestion) {
+  return questions
+    .map(({ question, options }, i) => {
+      const prefix = questions.length > 1 ? `${String(i + 1)}. ` : '';
+      const choices = options.map(({ label }) => label).join(', ');
+      return `${prefix}${question}${choices ? ` (${choices})` : ''}`;
+    })
+    .join('\n');
+}
+
+function modelRank({ id, costTier }: ProviderStatus['models'][number]) {
+  const tier = costTier?.trim().toLowerCase();
+  if (tier === 'free' || tier === 'included') return 0;
+  if (tier === 'low') return 1;
+  if (tier === 'medium') return 2;
+  if (tier === 'high' || tier === 'priority') return 3;
+  const { cost } = classifyModelCost(id);
+  if (cost !== 'unknown') return ['free', 'low', 'medium', 'high'].indexOf(cost);
+  if (/haiku|mini|nano|flash/i.test(id)) return 1;
+  if (/opus|priority/i.test(id)) return 3;
+  return 2;
+}
+
+function modelChoice(status?: Pick<ProviderStatus, 'models' | 'defaultModelId'>, cheapest = false) {
+  let model =
     status?.models.find(({ id }) => id === status.defaultModelId) ??
     status?.models.find(({ isDefault }) => isDefault) ??
     status?.models.at(0);
+  if (cheapest && status && model) {
+    let bestTier = Infinity;
+    let bestPrice = Infinity;
+    for (const candidate of status.models) {
+      const tier = modelRank(candidate);
+      if (tier > bestTier) continue;
+      const price = classifyModelCost(candidate.id).inputMicrousdPerMtok ?? Infinity;
+      if (tier === bestTier && price >= bestPrice) continue;
+      model = candidate;
+      bestTier = tier;
+      bestPrice = price;
+    }
+  }
   return {
     defaultModel: model?.id ?? status?.defaultModelId,
-    freeModel: model?.costTier?.trim().toLowerCase() === 'free',
+    freeModel: !!model && modelRank(model) === 0,
   };
 }
 

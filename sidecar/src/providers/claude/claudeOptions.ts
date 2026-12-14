@@ -12,6 +12,7 @@ import { childEnv } from '../../childEnv.js';
 import { claudeContextEnv } from './claudeContextWindow.js';
 import {
   CLAUDE_SESSIONS_TOOL_HOOKS,
+  claudeAutoFixHook,
   claudeCanUseTool,
   claudePermissionMode,
 } from './claudePermissions.js';
@@ -92,6 +93,7 @@ export function sessionOptions(
     canUseTool: claudeCanUseTool(input.appSessionId, input.interactions, isPlanning, getAutonomy),
     hooks: {
       PreToolUse: [
+        claudeAutoFixHook(input.interactions),
         ...(CLAUDE_SESSIONS_TOOL_HOOKS?.PreToolUse ?? []),
         ...(input.canvasActiveScope ? [claudeCanvasHook(input.canvasActiveScope)] : []),
       ],

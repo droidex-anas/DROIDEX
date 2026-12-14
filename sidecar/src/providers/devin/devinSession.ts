@@ -63,6 +63,7 @@ export class DevinSession implements ProviderSession {
   readonly closed: Promise<Error | undefined>;
   private readonly permissions: SessionAutonomy;
   private interactionMode: SessionInteractionMode;
+  private autoFix = false;
   private selectedReasoningEffort?: ReasoningEffort;
   private changes: Promise<void> = Promise.resolve();
   configOptions: SessionConfigOption[] = [];
@@ -77,7 +78,7 @@ export class DevinSession implements ProviderSession {
       write: () =>
         this.change(async () => {
           const autonomy = this.permissions.latestAutonomy;
-          await this.configure('mode', this.interactionMode === 'spec' ? 'plan' : MODES[autonomy]);
+          await this.configureMode(this.interactionMode, autonomy);
           return autonomy;
         }),
       isApplied: () => true,
@@ -244,6 +245,7 @@ export class DevinSession implements ProviderSession {
   async *stream(
     prompt: string,
     mentions?: ProviderMention[],
+    autoFix = false,
   ): AsyncGenerator<NormalizedEvent, void, undefined> {
     this.requireOpen();
     if (this.queue) throw new Error('This Devin session is already running a turn.');
@@ -257,6 +259,7 @@ export class DevinSession implements ProviderSession {
         await this.changes;
         // A revocation Devin has not confirmed must not reach the next prompt.
         while (!this.permissions.isApplied) await this.permissions.synchronize();
+        if (autoFix) await this.setAutoFix(true);
         this.requireOpen();
         if (signal.aborted) {
           for (const event of this.mapper?.interrupt() ?? []) queue.push(event);
@@ -314,6 +317,7 @@ export class DevinSession implements ProviderSession {
       }
       this.permissionAbort.abort();
       if (this.queue === queue) this.queue = undefined;
+      if (this.autoFix) await this.setAutoFix(false);
     }
   }
 
@@ -349,7 +353,7 @@ export class DevinSession implements ProviderSession {
 
   setInteractionMode(mode: SessionInteractionMode): Promise<void> {
     return this.change(async () => {
-      await this.configure('mode', mode === 'spec' ? 'plan' : MODES[this.autonomy]);
+      await this.configureMode(mode, this.autonomy);
       this.interactionMode = mode;
     });
   }
@@ -458,6 +462,24 @@ export class DevinSession implements ProviderSession {
       }
     })();
     return this.closePromise;
+  }
+
+  private setAutoFix(active: boolean): Promise<void> {
+    return this.change(async () => {
+      this.autoFix = active;
+      if (this.isClosed) return;
+      const autonomy = this.permissions.latestAutonomy;
+      if (
+        this.interactionMode !== 'spec' &&
+        (autonomy === 'high' || this.permissions.inForce === 'high')
+      )
+        await this.configureMode(this.interactionMode, autonomy);
+    });
+  }
+
+  private configureMode(mode: SessionInteractionMode, autonomy: Autonomy): Promise<void> {
+    const level = this.autoFix && autonomy === 'high' ? 'low' : autonomy;
+    return this.configure('mode', mode === 'spec' ? 'plan' : MODES[level]);
   }
 
   private async configure(configId: string, value: string): Promise<void> {

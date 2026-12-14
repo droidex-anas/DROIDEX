@@ -32,9 +32,14 @@ export interface ProviderQuestionAnswers {
 // A session's side of the user interactions a provider runtime needs. Provider
 // adapters translate their own callbacks into these two calls and nothing else.
 export interface ProviderInteractions {
+  /** Turn policy can veto a provider's local autonomy shortcut. */
+  requiresApprovalReview?(kind: PermissionRequest['kind'], raw: unknown): boolean;
   sessionFolder?(): string | undefined;
   requestApproval(approval: ProviderApprovalRequest): Promise<PermissionOutcome>;
-  requestQuestion(questions: SessionQuestion['questions']): Promise<ProviderQuestionAnswers>;
+  requestQuestion(
+    questions: SessionQuestion['questions'],
+    validateTyped?: (index: number, answer: string) => void,
+  ): Promise<ProviderQuestionAnswers>;
   isActive(): boolean;
   // The turn that raised them ended before the user answered: settle every
   // request this session is still waiting on and take its card off the screen.

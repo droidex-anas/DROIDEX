@@ -382,53 +382,21 @@ test('passes spec mode to the permission boundary', async (t) => {
   assert.equal(asked(), 0);
 });
 
-test('scalar policy survives remeda-style project key ordering', () => {
-  const config = JSON.parse(openCodeEnvironment({ PATH: '/bin' }).OPENCODE_CONFIG_CONTENT ?? '{}');
-  const merged = mergeJsonInPlace(
-    {
-      agent: {
-        build: { permission: { task: 'allow', '*': 'ask' } },
-        plan: { permission: { edit: { 'plan-bypass.txt': 'allow' }, '*': 'ask' } },
-      },
-    },
-    config,
-  ) as {
-    agent: {
-      build: { permission: Record<string, unknown> };
-      plan: { permission: Record<string, unknown> };
-    };
-  };
-  assert.equal(merged.agent.build.permission.task, 'deny');
-  assert.equal(merged.agent.plan.permission.edit, 'deny');
-});
-
-function mergeJsonInPlace(base: unknown, override: unknown): unknown {
-  if (!isPlainJsonObject(base) || !isPlainJsonObject(override)) return override;
-  const merged: Record<string, unknown> = { ...base };
-  for (const [key, value] of Object.entries(override))
-    merged[key] = mergeJsonInPlace(merged[key], value);
-  return merged;
-}
-
-function isPlainJsonObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
 test('forces a visible build policy and fails closed without build mode', async (t) => {
   const config = JSON.parse(
     openCodeEnvironment({ PATH: '/bin' }).OPENCODE_CONFIG_CONTENT ?? '{}',
   ) as {
     default_agent?: string;
-    permission?: Record<string, unknown>;
-    agent?: Record<string, Record<string, unknown> | undefined>;
+    permissions: { action: string; effect: string }[];
+    agents?: Record<string, Record<string, unknown> | undefined>;
   };
   assert.equal(config.default_agent, 'build');
-  assert.equal(config.permission?.edit, 'ask');
-  assert.equal(config.permission?.bash, 'ask');
-  assert.equal(config.agent?.build?.disable, false);
-  assert.equal(config.agent?.build?.hidden, false);
-  assert.equal(config.agent?.plan?.disable, false);
-  assert.equal(config.agent?.plan?.hidden, false);
+  assert.equal(config.permissions[0]?.action, '*');
+  assert.equal(config.permissions[0]?.effect, 'ask');
+  assert.equal(config.agents?.build?.disabled, false);
+  assert.equal(config.agents?.build?.hidden, false);
+  assert.equal(config.agents?.plan?.disabled, false);
+  assert.equal(config.agents?.plan?.hidden, false);
 
   const cwd = await fixture(t);
   await writeFile(join(cwd, 'custom-mode-only'), '');
@@ -535,6 +503,71 @@ test('a transport write failure preserves a fork seed instead of consuming it', 
   await stdinClosed;
   await assert.rejects(collect(session.stream('First request')));
   assert.equal(await readOpenCodeForkSeed(copy.providerSessionId), 'Earlier conversation');
+});
+
+test('a choice does not hide an independent optional note', async () => {
+  const result = await openCodeElicitation(
+    {
+      mode: 'form',
+      sessionId: 'session',
+      message: 'Settings',
+      requestedSchema: {
+        type: 'object',
+        properties: {
+          choice: { type: 'string', enum: ['red', 'blue'] },
+          note: { type: 'string' },
+        },
+        required: ['choice'],
+      },
+    },
+    interactions({
+      requestQuestion: async (questions) => {
+        assert.deepEqual(
+          questions.map((q) => q.question),
+          ['choice', 'note'],
+        );
+        return {
+          cancelled: false,
+          answers: [
+            { index: 0, question: 'choice', selected: ['red'] },
+            { index: 1, question: 'note', selected: [], custom: 'warm' },
+          ],
+        };
+      },
+    }),
+  );
+  assert.deepEqual(result, { action: 'accept', content: { choice: 'red', note: 'warm' } });
+});
+
+test('OpenCode multiselect preserves stock choices alongside custom text', async () => {
+  const result = await openCodeElicitation(
+    {
+      mode: 'form',
+      sessionId: 'session',
+      message: 'Settings',
+      requestedSchema: {
+        type: 'object',
+        properties: {
+          choice: { type: 'array', items: { type: 'string', enum: ['red', 'blue'] } },
+          choice_custom: { type: 'string' },
+        },
+        required: ['choice'],
+      },
+    },
+    interactions({
+      requestQuestion: async (questions) => {
+        assert.equal(questions.length, 1);
+        return {
+          cancelled: false,
+          answers: [{ index: 0, question: 'choice', selected: ['red'], custom: 'green' }],
+        };
+      },
+    }),
+  );
+  assert.deepEqual(result, {
+    action: 'accept',
+    content: { choice: ['red'], choice_custom: 'green' },
+  });
 });
 
 test('integer elicitation answers become numbers', async () => {

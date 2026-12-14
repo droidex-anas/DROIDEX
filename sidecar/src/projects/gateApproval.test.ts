@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import test from 'node:test';
 import type { PermissionKind } from '@droidex/protocol';
 import type { ProviderApprovalRequest } from '../providers/interactions.js';
-import { classifyApproval, singleShellCommand } from './gateApproval.js';
+import { blockedDuringAutoFix, classifyApproval, singleShellCommand } from './gateApproval.js';
 
 function approval(kind: PermissionKind, raw: unknown, detail = ''): ProviderApprovalRequest {
   return {
@@ -23,6 +26,92 @@ function gate(value: ProviderApprovalRequest) {
   const result = classifyApproval(value, { worktree: '/work', currentBranch: 'task' });
   return typeof result === 'string' ? result : result.kind;
 }
+
+test('Auto-fix classifies OpenCode external tools reported as other', () => {
+  for (const [name, expected] of Object.entries({
+    github_merge_pull_request: 'merge-to-main',
+    github_delete_branch: 'delete',
+    vercel_deploy_project: 'deploy',
+    stripe_create_payment: 'spend',
+    github_create_issue_comment: 'send-outside',
+    github_add_pull_request_review_comment: 'send-outside',
+    github_get_pull_request: 'none',
+    github_list_commits: 'none',
+    'github-get-merge-status': 'none',
+  })) {
+    const request = approval('other', { kind: 'other', name, rawInput: {} });
+    assert.equal(gate(request), expected, name);
+    assert.equal(
+      blockedDuringAutoFix(request, '/work'),
+      !['none', 'send-outside'].includes(expected),
+      name,
+    );
+  }
+});
+
+test('Auto-fix recognizes OpenCode 1.x tool identifiers but not display titles', () => {
+  const request = approval('other', {
+    title: 'github_merge_pull_request',
+    rawInput: { pull_number: 7 },
+  });
+  assert.equal(gate(request), 'merge-to-main');
+  assert.equal(blockedDuringAutoFix(request, '/work'), true);
+  assert.equal(gate(approval('other', { title: 'Run github_merge_pull_request' })), 'unreadable');
+});
+
+test('Auto-fix distinguishes remote file deletion from local edits with the same path', () => {
+  const file = (name: string) =>
+    approval('other', { kind: 'other', name, rawInput: { path: 'README.md' } });
+  assert.equal(gate(file('github_delete_file')), 'delete');
+  assert.equal(blockedDuringAutoFix(file('github_delete_file'), '/work'), true);
+  for (const name of ['edit', 'write']) {
+    assert.equal(gate(file(name)), 'none');
+    assert.equal(blockedDuringAutoFix(file(name), '/work'), false);
+  }
+});
+
+test('Auto-fix blocks destructive MCP actions but permits reads and review replies', () => {
+  const tool = (name: string) => approval('mcp', { toolName: `mcp__github__${name}` });
+  for (const name of [
+    'merge_pull_request',
+    'pr_merge',
+    'merge_branch',
+    'deploy',
+    'create_release',
+    'delete_repo',
+    'destroy',
+    'drop_table',
+    'purge',
+  ]) {
+    assert.equal(blockedDuringAutoFix(tool(name), '/work'), true, name);
+  }
+  for (const name of [
+    'get_merge_status',
+    'check_mergeable',
+    'create_issue_comment',
+    'add_pull_request_review_comment',
+    'reply_to_review_comment',
+  ]) {
+    assert.equal(blockedDuringAutoFix(tool(name), '/work'), false, name);
+    assert.equal(gate(tool(name)), name.endsWith('comment') ? 'send-outside' : 'none');
+  }
+});
+
+test('Auto-fix protects the checkout default branch without blocking a merge into the PR branch', async (t) => {
+  const cwd = await mkdtemp(join(tmpdir(), 'watch-branch-'));
+  t.after(() => rm(cwd, { recursive: true, force: true }));
+  await mkdir(join(cwd, '.git/refs/remotes/origin'), { recursive: true });
+  await writeFile(join(cwd, '.git/refs/remotes/origin/HEAD'), 'ref: refs/remotes/origin/trunk\n');
+  const blocked = (command: string) => blockedDuringAutoFix(approval('exec', { command }), cwd);
+  await writeFile(join(cwd, '.git/HEAD'), 'ref: refs/heads/feature\n');
+  assert.equal(blocked('git merge origin/trunk'), false);
+  assert.equal(blocked('git push origin HEAD:trunk'), true);
+  assert.equal(blocked('git push origin HEAD:main'), true);
+  assert.equal(blocked('git push origin HEAD'), false);
+  await writeFile(join(cwd, '.git/HEAD'), 'ref: refs/heads/trunk\n');
+  assert.equal(blocked('git merge feature'), true);
+  assert.equal(blocked('git push'), true);
+});
 
 test('Claude and Codex shell approvals use the command, not a display title', () => {
   for (const value of [
@@ -106,6 +195,14 @@ test('relative deletes use the execution directory but stay bounded by the workt
     { details: { type: 'exec', command: 'rm foo', cwd: '/outside' } },
   ];
   assert.equal(gate(approval('other', { toolUses })), 'delete');
+});
+
+test('Auto-fix blocks OpenCode 2.5.1 patchText deletions outside the worktree', () => {
+  const request = approval('edit', {
+    rawInput: { patchText: '*** Begin Patch\n*** Delete File: /outside/secret.txt\n*** End Patch' },
+  });
+  assert.equal(gate(request), 'delete');
+  assert.equal(blockedDuringAutoFix(request, '/work'), true);
 });
 
 test('OpenCode patch deletions check each affected path, not ordinary edits', () => {

@@ -7,13 +7,23 @@ import { writeFileAtomically } from '../projects/atomicWrite.js';
 const ids = z.array(z.string());
 const stored = z.object({
   watch: z.custom<PrAutoFixWatch>(isPrAutoFixWatch),
-  seenFailedChecks: ids,
+  // Older watches included the run URL, which changes on a rerun of the same check.
+  seenFailedChecks: ids.transform((keys) =>
+    keys.map((key) => {
+      const parts: unknown = JSON.parse(key);
+      if (!Array.isArray(parts) || parts.length !== 5) return key;
+      parts.splice(3, 1);
+      return JSON.stringify(parts);
+    }),
+  ),
   seenCommentIds: ids,
   seenReviewIds: ids,
   seenThreadIds: ids,
   previousPrUrl: z.string().optional(),
   pendingConflictSha: z.string().optional(),
   baseline: z.boolean(),
+  outsideClientId: z.string().min(1).optional(),
+  userManaged: z.boolean().optional(),
 });
 export type StoredWatch = z.infer<typeof stored>;
 

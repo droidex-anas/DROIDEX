@@ -99,6 +99,28 @@ async function turnEvents(turn: AsyncGenerator<NormalizedEvent>): Promise<Normal
   return events;
 }
 
+test('Auto-fix clamps native Full access through changes and restores it after failure', async () => {
+  const { cli, session } = droidOn('model');
+  let native: AutonomyLevel | undefined;
+  cli.onSettingsWrite = ({ autonomyLevel }) => (native = autonomyLevel);
+  await session.setAutonomy('high');
+  cli.turn = async () => {
+    assert.equal(session.autonomy, 'high');
+    assert.equal(native, AutonomyLevel.Off);
+    await session.setAutonomy('medium');
+    assert.equal(native, AutonomyLevel.Medium);
+    await session.setAutonomy('high');
+    assert.equal(native, AutonomyLevel.Off);
+    throw new Error('turn failed');
+  };
+  await assert.rejects(turnEvents(session.stream('fix', undefined, true)), /turn failed/);
+  assert.equal(native, AutonomyLevel.High);
+  cli.turn = () => session.setAutonomy('low');
+  await turnEvents(session.stream('fix', undefined, true));
+  assert.equal(native, AutonomyLevel.Off);
+  assert.equal(session.autonomy, 'low');
+});
+
 const switches = (events: NormalizedEvent[]) =>
   events.flatMap((event) => (event.harnessModelSwitch ? [event.harnessModelSwitch] : []));
 

@@ -219,6 +219,8 @@ function reconcileWatches() {
 }
 const prAutoFix = new PrAutoFixService(new PrAutoFixStore(droidexUserDataDir()), {
   cwd: watchFolder,
+  canRunOutsideWatch: (id, clientId) =>
+    manager.canRunOutsideWatch(id, clientId, (client) => outsideSecrets.chatCap(client)),
   emit: (event) => {
     server.broadcast(event);
   },
@@ -229,7 +231,17 @@ const prAutoFix = new PrAutoFixService(new PrAutoFixStore(droidexUserDataDir()),
     if (summary?.appSessionId !== id) return { status: 'unavailable', error: 'Chat unavailable.' };
     if (projects.hasSession(id) || summary.projectTools)
       return runtime.autoFix(id, prompt, current);
-    return manager.deliverScheduledMessage(id, prompt, () => current() && !projects.hasSession(id));
+    if (!manager.canOpenInBackground(id))
+      return {
+        status: 'unavailable',
+        error: 'Cannot background-open a Droid chat started outside DROIDEX.',
+      };
+    return manager.deliverScheduledMessage(
+      id,
+      prompt,
+      () => current() && !projects.hasSession(id) && manager.canOpenInBackground(id),
+      { autoFix: true },
+    );
   },
 });
 const secretsChannel = createSecretsChannel();
@@ -288,9 +300,9 @@ manager = new SessionManager(
         (await loadProjectRuntime().catch(() => undefined))?.runtime.mayContinue(appSessionId) ??
         false,
       refusedTurn: (appSessionId) => openProjectRuntime?.refusedTurn(appSessionId),
-      heardUser: (appSessionId, text) => {
+      heardUser: (appSessionId, text, kind) => {
         whenProjectsOpen((runtime) => {
-          runtime.heardUser(appSessionId, text);
+          runtime.heardUser(appSessionId, text, kind);
         });
       },
     },

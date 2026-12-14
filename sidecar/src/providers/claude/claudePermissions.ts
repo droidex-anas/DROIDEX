@@ -49,6 +49,28 @@ const TOOL_KINDS: Record<string, PermissionKind> = {
   Write: 'create',
 };
 
+export function claudeAutoFixHook(
+  interactions: ProviderInteractions,
+): NonNullable<NonNullable<Options['hooks']>['PreToolUse']>[number] {
+  return {
+    hooks: [
+      (event) => {
+        if (event.hook_event_name !== 'PreToolUse') return Promise.resolve({});
+        const { tool_name: toolName, tool_input: input } = event;
+        if (!interactions.requiresApprovalReview?.(permissionKind(toolName), { toolName, input }))
+          return Promise.resolve({});
+        return Promise.resolve({
+          hookSpecificOutput: {
+            hookEventName: 'PreToolUse',
+            permissionDecision: 'deny',
+            permissionDecisionReason: 'This action is not allowed during Auto-fix PR.',
+          },
+        });
+      },
+    ],
+  };
+}
+
 const INTERRUPTED = Symbol('interrupted');
 const AUTOMATIC_ALLOW = Symbol('automatic allow');
 
@@ -62,11 +84,16 @@ export function claudeCanUseTool(
   isPlanning: () => boolean,
   getAutonomy: () => Autonomy,
 ): CanUseTool {
-  const allowsAutomatically = (toolName: string, options: CanUseToolOptions): boolean => {
+  const allowsAutomatically = (
+    toolName: string,
+    input: Record<string, unknown>,
+    options: CanUseToolOptions,
+  ): boolean => {
     const level = getAutonomy();
     const kind = permissionKind(toolName);
     return (
       !isPlanning() &&
+      !interactions.requiresApprovalReview?.(kind, { toolName, input }) &&
       (level === 'high' ||
         (level === 'low' && !options.matchedAskRule && (kind === 'edit' || kind === 'create')))
     );
@@ -81,7 +108,7 @@ export function claudeCanUseTool(
     if (toolName === 'AskUserQuestion') return askUserQuestion(input, interactions);
     // A callback can arrive while the live mode control request is in flight.
     // Auto classifier refusals and Spec still need their existing review path.
-    if (allowsAutomatically(toolName, options)) return Promise.resolve(AUTOMATIC_ALLOW);
+    if (allowsAutomatically(toolName, input, options)) return Promise.resolve(AUTOMATIC_ALLOW);
     return approveTool(appSessionId, toolName, input, options, interactions);
   };
   return async (toolName, input, options): Promise<PermissionResult> => {
@@ -91,7 +118,7 @@ export function claudeCanUseTool(
     if (decision === AUTOMATIC_ALLOW) {
       // Revocation can cross the await even when no approval card was needed.
       if (options.signal.aborted) decision = INTERRUPTED;
-      else if (allowsAutomatically(toolName, options)) return { behavior: 'allow' };
+      else if (allowsAutomatically(toolName, input, options)) return { behavior: 'allow' };
       else
         decision = await Promise.race([
           approveTool(appSessionId, toolName, input, options, interactions),

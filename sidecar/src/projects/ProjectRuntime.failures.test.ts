@@ -22,6 +22,7 @@ import {
 } from '../testing/projectRuntimeFixture.js';
 import { createProjectCommandHandler } from './bridge.js';
 import { parsePlan } from './formats.js';
+import { createProjectMcpServer } from './projectMcpServer.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -505,7 +506,25 @@ test('a worker that crashes twice is rescued, moved by one tap, and the Project 
   await h.waitForIdle();
   await call('resolve_task', { task: 'T1', summary: 'The entry is in CHANGELOG.md.' });
   await call('resolve_task', { task: 'T2', summary: 'The test passes.' });
-  await call('notify_user', { kind: 'summary', text: 'CHANGELOG entry and its test are done.' });
+  const leadId = record().lead.appSessionId;
+  assert.ok(leadId);
+  const port = p.runtime['leadToolPort'](p.id, { id: leadId, isCurrent: () => true });
+  const posted = t.mock.method(port, 'postUpdate');
+  const notify = toolCaller(
+    createProjectMcpServer(
+      { projectId: p.id, role: 'lead' },
+      p.projects,
+      port,
+      p.runtime['pullRequests'],
+    ),
+  );
+  await notify('notify_user', {
+    kind: 'summary',
+    text: 'T1: Added the CHANGELOG entry.\nT2: The test passes.',
+  });
+  const [kind, summary] = posted.mock.calls[0].arguments;
+  assert.equal(kind, 'summary');
+  assert.match(summary, /^T1: .+\nT2: .+$/);
   assert.deepEqual(
     record().tasks.map(({ id, state }) => [id, state]),
     [

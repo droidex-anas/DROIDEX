@@ -220,10 +220,13 @@ export async function readPrSnapshot(
   target?: string,
   signal?: AbortSignal,
 ) {
-  const raw = fullReading.parse(JSON.parse(await viewPr(run, target, cwd, signal)));
+  return enrichPr(run, cwd, await viewPr(run, target, cwd, signal), signal);
+}
+
+export async function enrichPr(run: GhRunner, cwd: string, json: string, signal?: AbortSignal) {
+  const raw = fullReading.parse(JSON.parse(json));
   const { statusCheckRollup, ...metadata } = raw;
-  const { counts, failures } = rollup(statusCheckRollup);
-  const snapshot = { ...metadata, counts, failures };
+  const snapshot = { ...metadata, ...rollup(statusCheckRollup) };
   if (raw.state !== 'OPEN') return { ...snapshot, comments: [], reviews: [], threads: [] };
   const { hostname, pathname } = new URL(raw.url);
   const [, owner, repo] = pathname.split('/');

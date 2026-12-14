@@ -9,6 +9,7 @@ interface TurnReport {
   reportError?: string;
 }
 export interface TypedTurn extends TurnReport {
+  autoFix?: boolean;
   readonly identity: symbol;
 }
 export interface DelegatedTurn extends TurnReport {
@@ -131,6 +132,8 @@ export class PrimaryTurnState {
 
   beginDelegatedTurn(settled: Promise<void>): DelegatedTurn {
     if (this.closeMode) throw new Error('Primary session is closing');
+    // Codex can start a voice turn before the previous typed stream drains.
+    if (this.typed) this.typed.turn.autoFix = false;
     const turn = { identity: Symbol('delegated turn'), reportReply: '' };
     this.latestDelegatedTurn = turn;
     this.setOwners(this.typed, { turn, open: true, settled });

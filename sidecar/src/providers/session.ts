@@ -241,6 +241,7 @@ export interface ProviderSession {
   stream(
     prompt: string,
     mentions?: ProviderMention[],
+    autoFix?: boolean,
   ): AsyncGenerator<NormalizedEvent, void, undefined>;
   // Events delivered between turns, never duplicated by stream().
   onBackgroundEvent?(listener: (event: NormalizedEvent) => void): () => void;

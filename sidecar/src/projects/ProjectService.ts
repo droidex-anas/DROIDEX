@@ -241,8 +241,18 @@ export class ProjectService {
    * for, so two starts cannot both bind and a harness the user changed in the
    * meantime is not bound.
    */
-  bindLead(projectId: string, appSessionId: string, opened: ProjectLead): Promise<void> {
+  bindLead(
+    projectId: string,
+    appSessionId: string,
+    opened: ProjectLead,
+    isCurrent?: () => boolean,
+  ): Promise<void> {
     return this.change(async () => {
+      const checkCurrent = () => {
+        if (isCurrent && !isCurrent())
+          throw new Error('This wake was withdrawn before the lead started.');
+      };
+      checkCurrent();
       const record = this.leadRecord(projectId);
       const { lead } = record;
       if (
@@ -252,7 +262,7 @@ export class ProjectService {
       )
         throw new Error("This Project's lead changed while its chat was starting.");
       await this.writeLeadAfter(
-        await this.replace(withLead(record, { ...record.lead, appSessionId })),
+        await this.replace(withLead(record, { ...record.lead, appSessionId }), checkCurrent),
       );
     });
   }
@@ -1791,11 +1801,16 @@ export class ProjectService {
     });
   }
 
-  countAutoFix(projectId: string, id: string): Promise<void> {
+  recordLeadTurn(projectId: string, id: string): Promise<void> {
     return this.change(async () => {
       const record = this.find(projectId);
-      if (record?.lead.appSessionId === id)
-        await this.replace({ ...record, goalWakes: record.goalWakes + 1 });
+      if (record?.lead.appSessionId !== id || record.archivedAt !== undefined) return;
+      const next = await this.replace({ ...record, goalWakes: record.goalWakes + 1 });
+      if (
+        next.goalWakes >= WAKE_CAP &&
+        next.inbox.some((wake) => wake.kind !== 'message' && !this.sentWakes.has(wake.id))
+      )
+        await this.showWakeCap(next);
     });
   }
   private async showWakeCap(record: ProjectRecord) {

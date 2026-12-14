@@ -61,6 +61,7 @@ export class OpenCodeSession implements ProviderSession {
   constructor(
     executable: string,
     private readonly input: SessionInput,
+    version?: string,
   ) {
     // Design guidance reaches OpenCode through the Canvas server's MCP instructions,
     // and a Project role's guide tops every wake message instead.
@@ -105,6 +106,7 @@ export class OpenCodeSession implements ProviderSession {
           return openCodeElicitation(request, input.interactions);
         },
       },
+      version,
       input.projectRole === 'lead'
         ? 'projectLead'
         : input.projectRole === 'rescue'

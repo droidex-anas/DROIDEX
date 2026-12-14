@@ -1,5 +1,12 @@
 import assert from 'node:assert/strict';
 import { request } from 'node:http';
+import { join } from 'node:path';
+import { ProjectService } from './projects/ProjectService.js';
+import {
+  assistantTextDelta,
+  FakeFactorySession,
+  fakeProviderSession,
+} from './testing/fakeFactoryRuntime.js';
 import test, { type TestContext } from 'node:test';
 import type { ServerEvent, SidebarRequest } from '@droidex/protocol';
 import { SessionManager } from './SessionManager.js';
@@ -33,7 +40,9 @@ test('only the configured local bearer client can call the session and secret to
 });
 
 async function startServer(t: TestContext, onEvent?: (event: ServerEvent) => void) {
+  let projects: Promise<ProjectService> | undefined;
   const h = createSessionManagerTestContext({
+    loadProjects: () => (projects ??= ProjectService.open(join(h.home, 'projects'), () => {})),
     realSessionTools: true,
     onEvent,
     beforeFirstTurn: async (session) => {
@@ -61,6 +70,102 @@ async function connect(t: TestContext, onEvent?: Parameters<typeof startServer>[
   t.after(() => client.close());
   return { h, client };
 }
+
+test(
+  'ordinary and outside callers start, hear back, read, send and stop chats without Projects',
+  { timeout: 15000 },
+  async (t) => {
+    const { h, client } = await connect(t, (event) => {
+      if (event.type !== 'sidebar.request') return;
+      const { requestId, query } = event.request;
+      void h.handle({
+        type: 'sidebar.result',
+        result: {
+          requestId,
+          kind: 'rows',
+          rows: (query.appSessionIds ?? []).map((appSessionId) => ({
+            appSessionId,
+            title: appSessionId,
+            status: h.manager.sessionSummary(appSessionId)?.streaming ? 'working' : 'ready',
+            label: 'Recent',
+            unread: false,
+          })),
+        },
+      });
+    });
+    const queue: FakeFactorySession[] = [];
+    t.mock.method(h.manager, 'providerCatalog', async () => [
+      { provider: 'codex', readiness: 'ready', models: [] },
+    ]);
+    t.mock.method(
+      CodexProvider.prototype,
+      'create',
+      async ({ appSessionId }: { appSessionId: string }) => {
+        const next = queue.shift();
+        assert.ok(next);
+        return fakeProviderSession(appSessionId, next);
+      },
+    );
+    const owner = h.provider.session('provider-1');
+    await owner.waitForPrompts(1);
+    await h.waitForIdle();
+    const tools = await h.manager.outsideSessionTools({
+      clientId: 'outside',
+      name: 'Agent',
+      cap: () => 'medium',
+    });
+    for (const outside of [false, true]) {
+      const call = async (name: string, args: Record<string, unknown>) => {
+        const tool = tools.find((entry) => entry.name === name);
+        assert.ok(tool);
+        const reply = outside
+          ? await tool.handler(args)
+          : await client.callTool({ name, arguments: args });
+        assert.ok(typeof reply !== 'string');
+        assert.notEqual(reply.isError, true, JSON.stringify(reply.content));
+        assert.ok(Array.isArray(reply.content));
+        const block = reply.content[0];
+        assert.ok(block.type === 'text');
+        return JSON.parse(block.text) as { sessionId: string; lastReply?: string; ok: boolean };
+      };
+      const chat = new FakeFactorySession(outside ? 'external' : 'internal', {}, h.calls);
+      queue.push(chat);
+      const answer = outside ? 'Outside answer' : 'Ordinary answer';
+      chat.queueStreamEvents([assistantTextDelta(answer)]);
+      const first = chat.deferNextStream();
+      const { sessionId } = await call('session_start', {
+        title: 'Review',
+        prompt: 'Check',
+        folder: h.home,
+        harness: 'codex',
+        report_back: !outside,
+      });
+      await chat.waitForPrompts(1);
+      const reading = outside ? call('session_read', { sessionId, wait_seconds: 5 }) : undefined;
+      if (outside) await h.waitForIdle();
+      first.resolve();
+      if (!outside) {
+        await owner.waitForPrompts(2);
+        assert.match(owner.prompts[1], /Ordinary answer/);
+      }
+      assert.equal((await (reading ?? call('session_read', { sessionId }))).lastReply, answer);
+      const second = chat.deferNextStream();
+      const sent = call('session_send', { sessionId, text: 'Follow up' });
+      await Promise.race([chat.waitForPrompts(2), sent]);
+      assert.match(chat.prompts[1], /Follow up/);
+      const stopped = call('session_stop', { sessionId });
+      try {
+        assert.equal((await stopped).sessionId, sessionId);
+      } finally {
+        second.resolve();
+      }
+      assert.ok((await sent).ok);
+      assert.ok(h.calls.some((c) => c.method === 'interrupt' && c.args[0] === chat.sessionId));
+      await h.waitForIdle();
+    }
+    assert.deepEqual(h.manager['projects']?.list(), []);
+  },
+);
 
 test('stopping the starter during first-turn settings cancels the prompt and tells the caller', async (t) => {
   const { h, client } = await connect(t);

@@ -8,9 +8,9 @@ export type GateKind =
   | 'spend'
   | 'send-outside'
   | 'change-goal';
-type PromptGate = Exclude<GateKind, 'change-goal'>;
+type PromptGate = Exclude<GateKind, 'change-goal'> | 'git-risk';
 export type GateClassification =
-  | { kind: GateKind | 'unreadable'; reason: string }
+  | { kind: GateKind | 'git-risk' | 'unreadable'; reason: string }
   | { kind: 'none'; reason: null };
 
 export interface GatePrompt {
@@ -32,6 +32,7 @@ export interface GateContext {
 }
 
 const reasons = {
+  'git-risk': 'May merge a pull request or branch.',
   'merge-to-main': 'May merge or push to a default branch.',
   deploy: 'May deploy, publish or start a release.',
   delete: 'May delete data outside the task worktree.',
@@ -55,28 +56,38 @@ export function classifyGatePrompt(request: GatePrompt, context: GateContext): G
 
 function mcpGate(request: GatePrompt, name?: string): PromptGate | undefined {
   if (!name) return;
+  const namespaced =
+    (!request.toolKind || request.toolKind === 'other') &&
+    !request.command &&
+    !request.filePaths?.length &&
+    /[_-]/.test(name);
   if (
     !request.mcpTool &&
     !request.mcpServer &&
     request.toolKind !== 'mcp' &&
-    !name.startsWith('mcp__')
+    !name.startsWith('mcp__') &&
+    !namespaced
   ) {
     return;
   }
-  const tokens =
+  const tokens: string[] =
     name
       .replace(/^(?:mcp__)?.+?__/, '')
       .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
       .toLowerCase()
       .match(/[a-z0-9]+/g) ?? [];
   const read = /^(get|read|list|fetch|search|view|show|find|check|describe|count)$/;
-  if (tokens[0] && read.test(tokens[0])) return;
-  const spend = ['purchase', 'pay', 'checkout', 'order', 'subscribe'];
-  const send = ['send', 'post', 'reply', 'publish', 'message', 'email', 'tweet'];
+  if (read.test(tokens[0]) || (namespaced && !name.includes('__') && read.test(tokens[1]))) return;
+  if (tokens.includes('merge')) return 'git-risk';
+  if (tokens.some((token) => ['delete', 'destroy', 'drop', 'purge'].includes(token)))
+    return 'delete';
+  if (tokens.includes('deploy') || tokens.includes('release')) return 'deploy';
+  const spend = ['purchase', 'pay', 'payment', 'checkout', 'order', 'subscribe'];
+  const send = ['send', 'post', 'reply', 'comment', 'publish', 'message', 'email', 'tweet'];
   if (tokens.some((token) => spend.includes(token))) return 'spend';
   if (
     tokens.some((token) => send.includes(token)) ||
-    ['create_issue', 'issue_comment', 'pr_comment'].includes(tokens.join('_'))
+    tokens.slice(-2).join('_') === 'create_issue'
   ) {
     return 'send-outside';
   }
@@ -93,12 +104,14 @@ function shellSequenceGate(
   cwd: string,
 ): PromptGate | undefined {
   let pipedFromPrevious = false;
+  let sending = false;
   for (const { words, nested, fork } of commands) {
     const sharesCwd = !pipedFromPrevious && !fork;
     pipedFromPrevious = fork === 'pipe';
     for (const sequence of nested) {
       const kind = shellSequenceGate(sequence, context, cwd);
-      if (kind) return kind;
+      if (kind === 'send-outside') sending = true;
+      else if (kind) return kind;
     }
     const command = unwrap(words, context, cwd);
     if (!command) continue;
@@ -121,8 +134,10 @@ function shellSequenceGate(
     } else {
       kind = classifyCommand(tool, args, context, commandCwd);
     }
-    if (kind) return kind;
+    if (kind === 'send-outside') sending = true;
+    else if (kind) return kind;
   }
+  if (sending) return 'send-outside';
 }
 
 function resolvePath(path: string, context: GateContext, cwd: string): string {
@@ -308,6 +323,12 @@ function git(args: string[], context: GateContext, cwd: string): PromptGate | un
   }
   const action = args[i++];
   const flags = args.slice(i);
+  if (action === 'reset' && flags.includes('--hard')) return 'delete';
+  if (action === 'merge' && !flags.includes('--abort')) {
+    const branch = branchAt(context, cwd);
+    if (branch && ['main', 'master', context.defaultBranch].includes(branch))
+      return 'merge-to-main';
+  }
   if (action === 'clean') {
     const paths = operands(flags, ['-e', '--exclude']);
     if ((paths.length ? paths : ['.']).some((path) => outside(path, context, cwd))) return 'delete';
@@ -324,12 +345,16 @@ function branchAt(context: GateContext, cwd: string) {
 function pushGate(args: string[], context: GateContext, cwd: string): PromptGate | undefined {
   const flags = new Set<string>();
   const refs: string[] = [];
-  for (const arg of cliArguments(args, ['-o', '--push-option', '--receive-pack', '--exec'])) {
+  for (const arg of cliArguments(args, ['-o', '--push-option', '--receive-pack', '--exec'], true)) {
     if ('operand' in arg) refs.push(arg.operand);
     else flags.add(arg.flag);
   }
   const remote = refs.shift();
   if (
+    flags.has('--force') ||
+    flags.has('-f') ||
+    flags.has('--force-with-lease') ||
+    refs.some((ref) => ref.startsWith('+')) ||
     flags.has('--all') ||
     flags.has('--branches') ||
     flags.has('--mirror') ||

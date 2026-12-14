@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
 
 import { isUnattendedAutomationSession } from './automations/automationSessionLookup.js';
+import { blockedDuringAutoFix } from './projects/gateApproval.js';
+import type { PrimaryTurnState } from './PrimaryTurnState.js';
 import { shouldAutoApproveAutomationTool } from './automations/permissionPolicy.js';
 import { shouldAutoApproveCanvasTool } from './canvas/canvasMcpNames.js';
 import { shouldAutoApproveLibraryTool } from './library/libraryMcpPolicy.js';
@@ -66,12 +68,19 @@ export interface SecretCard {
 interface InteractionScope {
   generation: number;
   pendingPermissions: Map<string, PendingPermission>;
-  pendingQuestions: Map<string, (answers: ProviderQuestionAnswers) => void>;
+  pendingQuestions: Map<
+    string,
+    {
+      resolve: (answers: ProviderQuestionAnswers) => void;
+      validateTyped?: (index: number, answer: string) => void;
+    }
+  >;
   pendingSecrets: Map<string, PendingSecret>;
   permissionGrants: Set<string>;
 }
 
 export interface InteractionLiveSession {
+  turn?: Pick<PrimaryTurnState, 'typedTurn'>;
   summary: SessionSummary;
   session: Pick<ProviderSession, 'autonomy'>;
   closePromise?: Promise<void>;
@@ -116,12 +125,20 @@ export class SessionInteractions {
 
   interactionsFor(ref: { id: string }): ProviderInteractions {
     return {
+      requiresApprovalReview: (kind, raw) => {
+        const live = this.dependencies.getLiveSession(ref.id);
+        return (
+          !!live?.turn?.typedTurn?.autoFix &&
+          blockedDuringAutoFix({ request: { kind, raw }, confirmationType: kind }, live.summary.cwd)
+        );
+      },
       sessionFolder: () => {
         const session = this.dependencies.getLiveSession(ref.id)?.summary;
         return session?.workspaceKind === 'none' ? undefined : session?.cwd;
       },
       requestApproval: (approval) => this.decideApproval(ref.id, approval),
-      requestQuestion: (questions) => this.askQuestion(ref.id, questions),
+      requestQuestion: (questions, validateTyped) =>
+        this.askQuestion(ref.id, questions, validateTyped),
       isActive: () => {
         const live = this.dependencies.getLiveSession(ref.id);
         return live !== undefined && live.closePromise === undefined;
@@ -146,7 +163,7 @@ export class SessionInteractions {
       pending.resolve('cancel');
       this.dependencies.emit({ type: 'interaction.cancelled', appSessionId, requestId });
     }
-    for (const [requestId, resolve] of [...scope.pendingQuestions]) {
+    for (const [requestId, { resolve }] of [...scope.pendingQuestions]) {
       scope.pendingQuestions.delete(requestId);
       resolve({ cancelled: true, answers: [] });
       this.dependencies.emit({ type: 'interaction.cancelled', appSessionId, requestId });
@@ -224,6 +241,18 @@ export class SessionInteractions {
     const liveSession = this.dependencies.getLiveSession(sessionId);
     if (!liveSession) return 'cancel';
     const providerSession = liveSession.session;
+    if (
+      liveSession.turn?.typedTurn?.autoFix &&
+      blockedDuringAutoFix(approval, liveSession.summary.cwd)
+    ) {
+      this.dependencies.emitError({
+        appSessionId: liveSession.summary.appSessionId,
+        message: 'Auto-fix PR cannot merge PRs, force-push, or run destructive resets.',
+      });
+      return 'refuse';
+    }
+    if (liveSession.turn?.typedTurn?.autoFix && providerSession.autonomy === 'high')
+      return liveSession.closePromise || approval.signal?.aborted ? 'cancel' : 'proceed_once';
     const tools = approval.mcpTools ?? [];
     const isCurrent = () =>
       !approval.signal?.aborted &&
@@ -324,12 +353,16 @@ export class SessionInteractions {
   private askQuestion(
     sessionId: string,
     questions: SessionQuestion['questions'],
+    validateTyped?: (index: number, answer: string) => void,
   ): Promise<ProviderQuestionAnswers> {
     return new Promise<ProviderQuestionAnswers>((resolve) => {
       const liveSession = this.dependencies.getLiveSession(sessionId);
       const requestId = nextInteractionRequestId();
       if (liveSession) {
-        this.scope(liveSession.summary.appSessionId).pendingQuestions.set(requestId, resolve);
+        this.scope(liveSession.summary.appSessionId).pendingQuestions.set(requestId, {
+          resolve,
+          validateTyped,
+        });
       }
       this.dependencies.emit({
         type: 'question.requested',
@@ -430,10 +463,14 @@ export class SessionInteractions {
     const liveSession = this.dependencies.getLiveSession(appSessionId);
     if (!liveSession) return false;
     const scope = this.scopes.get(liveSession.summary.appSessionId);
-    const resolve = scope?.pendingQuestions.get(requestId);
-    if (!scope || !resolve) return false;
+    const pending = scope?.pendingQuestions.get(requestId);
+    if (!scope || !pending) return false;
+    if (!cancelled && !fromUser) {
+      for (const { index, custom } of answers)
+        if (custom !== undefined) pending.validateTyped?.(index, custom);
+    }
     scope.pendingQuestions.delete(requestId);
-    resolve({ cancelled, answers });
+    pending.resolve({ cancelled, answers });
     if (!this.hasPending(liveSession.summary.appSessionId))
       this.dependencies.onSessionAvailable?.(liveSession.summary.appSessionId);
     // The window clears its own reply; Project workers also need to retire the lead's wake.
