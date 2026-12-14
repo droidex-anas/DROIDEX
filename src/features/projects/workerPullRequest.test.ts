@@ -65,6 +65,30 @@ test('a watch that just read the PR closed or merged outranks an older open chat
   }
 });
 
+test("a failed watch poll's stale open read never outranks the chat link", () => {
+  const failed = {
+    ...watch('OPEN'),
+    enabled: true,
+    status: 'error' as const,
+    lastError: 'gh failed',
+    lastCheckedAt: 400,
+  };
+  for (const state of ['CLOSED', 'MERGED']) {
+    for (const known of [link(URL7, state), { ...link(URL7, state), observedAt: 300 }]) {
+      const shown = workerPullRequest(URL7, { pullRequests: [known] }, failed);
+      assert.equal(shown?.pr.state, state);
+      assert.equal(shown?.watchable, false);
+    }
+  }
+});
+
+test('a merged read stands, however old: GitHub never reopens a merged PR', () => {
+  const stale = { pullRequests: [{ ...link(URL7, 'OPEN'), observedAt: 300 }] };
+  const merged = workerPullRequest(URL7, stale, { ...watch('MERGED'), lastCheckedAt: 200 });
+  assert.equal(merged?.pr.state, 'MERGED');
+  assert.equal(merged?.watchable, false);
+});
+
 test("a reopened PR's newer chat link outranks a stopped watch that read it closed", () => {
   const reopened = { pullRequests: [{ ...link(URL7, 'OPEN'), observedAt: 300 }] };
   const shown = workerPullRequest(URL7, reopened, { ...watch('CLOSED'), lastCheckedAt: 200 });

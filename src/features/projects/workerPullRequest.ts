@@ -28,10 +28,7 @@ export function workerPullRequest(
   };
 }
 
-/* Where the chat's link and its watch disagree, the newer read wins. Without
-   a stamp on one side: a watch that checked wins unless it is stopped and
-   last read open what the link reads closed, a stamped link wins over an
-   unchecked watch, and with no stamps a closed link stands. */
+// Where the chat's link and its watch disagree about the same PR.
 function shownState(
   pr: { url: string; state: string },
   linked: ChatPullRequest | undefined,
@@ -39,15 +36,27 @@ function shownState(
 ) {
   if (!watch?.prUrl || !watch.prState) return pr.state;
   if (canonicalPrUrl(watch.prUrl) !== canonicalPrUrl(pr.url)) return pr.state;
+  // GitHub never reopens a merged PR.
+  if (pr.state.toUpperCase() === 'MERGED' || watch.prState === 'MERGED') return 'MERGED';
   if (!linked) return watch.prState;
+  // A failed poll moves lastCheckedAt without reading the PR.
+  if (watch.status === 'error' || watch.lastError) return linked.state;
+  return newerRead(linked, watch, watch.prState);
+}
+
+/* The newer of the link's and the watch's reads. Without a stamp on one side:
+   a watch that checked wins unless it is stopped and last read open what the
+   link reads closed, a stamped link wins over an unchecked watch, and with no
+   stamps a closed link stands. */
+function newerRead(linked: ChatPullRequest, watch: PrAutoFixWatch, watched: string) {
   const checkedAt = watch.lastCheckedAt;
   const { observedAt } = linked;
   if (observedAt !== undefined)
-    return checkedAt !== undefined && checkedAt >= observedAt ? watch.prState : linked.state;
+    return checkedAt !== undefined && checkedAt >= observedAt ? watched : linked.state;
   const linkOpen = linked.state.toUpperCase() === 'OPEN';
-  const stoppedOpen = !watch.enabled && watch.prState === 'OPEN';
-  if (checkedAt !== undefined && !(stoppedOpen && !linkOpen)) return watch.prState;
-  return linkOpen ? watch.prState : linked.state;
+  const stoppedOpen = !watch.enabled && watched === 'OPEN';
+  if (checkedAt !== undefined && !(stoppedOpen && !linkOpen)) return watched;
+  return linkOpen ? watched : linked.state;
 }
 
 // A PR known only by its URL, which its chat has not read yet.

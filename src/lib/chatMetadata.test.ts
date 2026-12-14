@@ -376,6 +376,38 @@ test('automatic PR discovery preserves names and pins and does not churn a full 
   const merged = linkChatsPullRequest(seen, ['chat-0'], { ...pr, state: 'MERGED', observedAt: 30 });
   assert.equal(merged?.['chat-0']?.pullRequests?.[0]?.observedAt, 30);
   assert.equal(loadStored(merged ?? {})['chat-0']?.pullRequests?.[0]?.observedAt, 30);
+  // Closed by its watch and reopened before discovery looked again: the open
+  // read restamps once, and agrees from then on.
+  const closedBy = (lastCheckedAt: number) => ({
+    'chat-0': {
+      appSessionId: 'chat-0',
+      repoCwd: '/repo',
+      prUrl: pr.url,
+      prNumber: pr.number,
+      enabled: false,
+      status: 'stopped' as const,
+      maxWakes: 5,
+      wakesUsed: 0,
+      prState: 'CLOSED' as const,
+      lastCheckedAt,
+    },
+  });
+  assert.equal(
+    linkChatsPullRequest(seen, ['chat-0'], { ...pr, observedAt: 20 }, null, closedBy(5)),
+    null,
+  );
+  const reopened = linkChatsPullRequest(
+    seen,
+    ['chat-0'],
+    { ...pr, observedAt: 20 },
+    null,
+    closedBy(15),
+  );
+  assert.equal(reopened?.['chat-0']?.pullRequests?.[0]?.observedAt, 20);
+  assert.equal(
+    linkChatsPullRequest(reopened ?? {}, ['chat-0'], { ...pr, observedAt: 40 }, null, closedBy(15)),
+    null,
+  );
   const renamed = renameChat(linked, 'another', 'Explicit name');
   assert.ok(renamed);
   assert.deepEqual(renamed.important, original.important);
