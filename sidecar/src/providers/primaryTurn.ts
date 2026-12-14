@@ -28,6 +28,7 @@ export interface PrimaryTurnDependencies {
 
 export interface PrimaryTurnRequest {
   prompt: string;
+  refuseTurn: () => boolean;
   onTurnStart?: (id: string, kind: 'turn') => void;
   autoFix?: boolean;
   mentions?: ProviderMention[];
@@ -78,6 +79,7 @@ export async function runPrimaryTurn(
     delivery.declined(isCurrent() && delivery.isCurrent() ? 'failed' : 'stale');
     return;
   }
+  if (delivery && request.refuseTurn()) return;
   // A provider-started turn is running: the delivery goes back to its project
   // and comes again, rather than holding the project's claim while it waits.
   if (delivery && liveSession.turn.delegatedTurnSettled) {
@@ -98,18 +100,21 @@ export async function runPrimaryTurn(
       : d.timeline.recordPrompt(appSessionId, prompt);
     if (writing) await writing;
   }
-  if (!isCurrent() || stoppedBeforeStart()) {
-    settleWrittenDelivery(delivery, stoppedBeforeStart());
-    return;
-  }
+  const canDispatch = () => {
+    if (!isCurrent() || stoppedBeforeStart() || (delivery && !delivery.isCurrent())) {
+      settleWrittenDelivery(delivery, stoppedBeforeStart());
+      return false;
+    }
+    return !request.refuseTurn();
+  };
+  if (!canDispatch()) return;
   d.context.beginTurn(appSessionId);
   context.startPolling();
   let turnError: unknown;
   let reportedError = false;
   let reportedUsageLimit = false;
   try {
-    const configured =
-      preflight ?? (await d.applyDesignToolPolicy(liveSession, isDesignPrompt(prompt)));
+    if (!delivery) await d.applyDesignToolPolicy(liveSession, isDesignPrompt(prompt));
     // A delivery never waits holding its project's claim, since the turn the
     // provider just started may need the project's answer. It comes again
     // instead; its row, written as that turn began, may then show twice.
@@ -121,20 +126,16 @@ export async function runPrimaryTurn(
     // A typed prompt keeps its row and queue reservation, and waits for that
     // turn's final rows before sending.
     let reservation = liveSession.turn.delegatedTurnSettled;
-    while (isCurrent() && !stoppedBeforeStart() && reservation) {
+    for (;;) {
+      if (!canDispatch()) {
+        context.stopPolling();
+        return;
+      }
+      if (!reservation) break;
       await reservation;
       // A newer provider-started turn may have taken the chat meanwhile.
       const next = liveSession.turn.delegatedTurnSettled;
       reservation = next === reservation ? undefined : next;
-    }
-    if (
-      !isCurrent() ||
-      stoppedBeforeStart() ||
-      (delivery && (!configured || !delivery.isCurrent()))
-    ) {
-      settleWrittenDelivery(delivery, stoppedBeforeStart());
-      context.stopPolling();
-      return;
     }
     if (!liveSession.turn.isCurrentDelegated(delegatedTurn))
       d.updateSummary(appSessionId, {

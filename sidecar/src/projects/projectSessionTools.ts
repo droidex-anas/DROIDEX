@@ -21,7 +21,7 @@ export function projectToolRole(
 ): ProjectRole['role'] | undefined {
   const { projectTools } = session;
   if (!projectTools) return undefined;
-  return ROLES.find((role) => TOOL_SETS[role] === projectTools);
+  return ROLES.find((role) => projectTools.startsWith(`${role}-`));
 }
 
 /** The `droidex-project` server one session is served; a listener except on Codex. */

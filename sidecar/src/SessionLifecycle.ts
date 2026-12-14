@@ -2521,6 +2521,7 @@ export class SessionLifecycle {
       });
       turn = d.runPrimaryTurn(liveSession, {
         prompt: prompt.text,
+        refuseTurn: () => this.refuseTurn(stableAppSessionId, liveSession, delivery),
         onTurnStart: prompt.onUserDelivery,
         autoFix: prompt.autoFix,
         ...(prompt.mentions ? { mentions: prompt.mentions } : {}),

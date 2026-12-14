@@ -50,7 +50,10 @@ function turnUnderTest() {
 test('a Stop that lands while the prompt is being stored keeps the turn from starting', async () => {
   const { liveSession, dependencies, streamed, storePrompt } = turnUnderTest();
 
-  const turn = runPrimaryTurn(dependencies, liveSession, { prompt: 'do the work' });
+  const turn = runPrimaryTurn(dependencies, liveSession, {
+    prompt: 'do the work',
+    refuseTurn: () => false,
+  });
   liveSession.turn.requestStop();
   storePrompt();
   await turn;
@@ -70,6 +73,7 @@ test('a scheduled delivery withdrawn while its prompt is stored is declined', as
 
   const turn = runPrimaryTurn(dependencies, liveSession, {
     prompt: 'from the project',
+    refuseTurn: () => false,
     delivery,
     announce: true,
   });

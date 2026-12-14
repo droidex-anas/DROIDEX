@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { formatDesignPrompt } from '../browser/designPromptPacks.js';
 import { deferred } from '../testing/deferred.js';
 import { OpenPrompts } from '../providers/codex/codexApprovals.js';
 import { fakeClient } from '../providers/codex/codexTestSupport.js';
@@ -153,6 +154,44 @@ test('done Auto-fix and start_agent share three slots and release ports to the q
   assert.deepEqual(await wake(), { status: 'busy', retryOn: 'capacity' });
   assert.equal(h.runtime.loadCalls.length, loads);
   assert.equal(resumed.prompts.length, 1);
+});
+
+test('archiving a Project during tool configuration prevents manual worker dispatch', async (t) => {
+  const { h, worker, projects, id, appSessionId } = await runningWorker(t);
+  const settings = worker.settings.length;
+  const gate = worker.deferNextUpdateSettings();
+  const text = formatDesignPrompt(h.home, 'Too late', []);
+  const send = h.handle({ type: 'session.send', appSessionId, text });
+  try {
+    await worker.waitForSettings(settings + 1);
+    await projects.archive(id, true);
+  } finally {
+    gate.resolve();
+  }
+  await send;
+  assert.equal(worker.prompts.length, 1);
+  assert.match(errorEvents(h.events).at(-1)?.message ?? '', /Project worker is no longer active/);
+  assert.equal(h.manager.sessionSummary(appSessionId)?.streaming, false);
+});
+
+test('an archived worker with older Project tools cannot continue or reopen on send', async (t) => {
+  const { h, runtime, worker, projects, id, appSessionId } = await runningWorker(t);
+  writeProviderConversation(h.home, worker.sessionId, 'Ship it');
+  await h.manager.retireSession(appSessionId);
+  await h.manager['registry'].updateStoredSummary(appSessionId, { projectTools: 'worker-4' });
+  await projects.archive(id, true);
+  const resumed = new FakeFactorySession(worker.sessionId, {}, h.calls);
+  h.runtime.loadQueue.set(worker.sessionId, [resumed]);
+  const summary = h.manager.sessionSummary(appSessionId);
+  assert.equal(summary?.projectTools, 'worker-4');
+  await h.handle({ type: 'session.send', appSessionId, text: 'Too late' });
+  assert.deepEqual(resumed.prompts, []);
+  assert.equal(h.runtime.loadCalls.length, 0);
+  assert.equal(h.manager.isSessionLive(appSessionId), false);
+  const refusal = runtime.refusedTurn(appSessionId, summary.projectTools);
+  assert.match(refusal ?? '', /Project worker is no longer active/);
+  assert.equal(errorEvents(h.events).at(-1)?.message, refusal);
+  assert.equal(await runtime.mayContinue(appSessionId, summary.projectTools), false);
 });
 
 test('a worker finishing during manual resume cannot take the turn even with retained ports', async (t) => {

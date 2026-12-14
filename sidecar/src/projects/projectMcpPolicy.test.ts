@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { PROJECT_TOOL_SETS } from '@droidex/protocol';
 
 import { projectToolSet, projectToolRole } from './projectSessionTools.js';
 import {
@@ -19,16 +20,13 @@ test('only the worker can request a user gate', () => {
   );
 });
 
-test('only current Project tool sets grant their role', () => {
+test('new chats use current Project tools while persisted versions retain their role', () => {
   assert.equal(projectToolSet('lead'), 'lead-5');
   assert.equal(projectToolSet('worker'), 'worker-5');
-  assert.equal(projectToolRole({ projectTools: 'worker-3' }), undefined);
-  assert.equal(projectToolRole({ projectTools: 'lead-3' }), undefined);
-  assert.equal(projectToolRole({ projectTools: 'worker-4' }), undefined);
-  assert.equal(projectToolRole({ projectTools: 'lead-4' }), undefined);
-  assert.equal(projectToolRole({ projectTools: 'worker-5' }), 'worker');
-  assert.equal(projectToolRole({ projectTools: 'lead-2' }), undefined);
-  assert.equal(projectToolRole({ projectTools: 'lead-5' }), 'lead');
+  assert.equal(projectToolSet('rescue'), 'rescue-1');
+  for (const projectTools of PROJECT_TOOL_SETS)
+    assert.equal(projectToolRole({ projectTools }), projectTools.split('-')[0]);
+  assert.equal(projectToolRole({}), undefined);
 });
 
 for (const tool of ['route', 'check_limits', 'resolve_task', 'library_search']) {
