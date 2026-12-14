@@ -314,7 +314,6 @@ describe('LibraryService', () => {
       // Capture files written into a session's DROIDEX_OUTPUTS directory
       const ctx = service.prepareSessionContext({
         appSessionId: 'sess-capture-1',
-        provider: 'claude',
         workspaceKey: dir,
       });
       writeFileSync(join(ctx.outputsDir, 'benchmark.csv'), 'Metric,Value\nLatency,12ms\n', 'utf8');
@@ -462,6 +461,32 @@ describe('LibraryService', () => {
       assert.equal(reads[0]?.memoryId, secret.id);
       assert.equal(reads[0]?.reason, 'Booking team dinner reservation');
       assert.equal(reads[0]?.provider, 'codex');
+    } finally {
+      service.close();
+    }
+  });
+
+  it('finds memories for a natural question, not only for every word of it', () => {
+    const { service } = createTempService();
+    try {
+      const { entry: liked } = service.memory.remember({
+        scope: 'preference',
+        kind: 'rule',
+        text: 'I like short, plain commit messages.',
+        sourceKind: 'user',
+      });
+      service.memory.remember({
+        scope: 'preference',
+        kind: 'rule',
+        text: 'Run the focused tests before a full suite.',
+        sourceKind: 'user',
+      });
+
+      const found = service.memory.search({ query: 'What do I like?' });
+      assert.deepEqual(
+        found.map((entry) => entry.id),
+        [liked.id],
+      );
     } finally {
       service.close();
     }

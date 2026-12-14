@@ -68,6 +68,7 @@ import { offersContextWindow } from '../lib/contextWindow';
 import { compactionSettingsSnapshot } from '../lib/compactionSettings';
 import { ComposerFrame } from './composer/ComposerFrame';
 import { ReasoningChip } from './composer/ReasoningChip';
+import { McpServersOff } from './composer/McpServersOff';
 import { composerTextAfterSeed, resetComposerAfterSubmit } from '../lib/composerReset';
 import { chipRemovedByBackspace } from '../lib/composerChips';
 import { inlineSkillToken, skillsNamedInline } from '../lib/composePrompt';
@@ -2359,6 +2360,9 @@ export default function PromptInput({
             </Suspense>
           )}
           {designTools}
+          {activeSession?.failedMcpServers && visibleTarget.kind === 'primary' && (
+            <McpServersOff names={activeSession.failedMcpServers} />
+          )}
           <div ref={modelControlsRef} className="ml-auto flex shrink-0 items-center gap-1">
             {modelPicker}
             {!editsRoles && (
