@@ -23,7 +23,6 @@ import {
   nextWorkerId,
   MAX_WAKE_MINUTES,
   projectHarnessNames as names,
-  workerSlots,
   unsettledStartText,
   type ProjectService,
 } from './ProjectService.js';
@@ -360,7 +359,8 @@ export function leadTools(
     const model = workerModel(provider, info, input.model);
     const path = `${workerFolder(id, workerId)}/BRIEF.md`;
     const baseVersion = await projects.briefVersion(projectId, id, workerId);
-    const queue = workerSlots(current().tasks).admission(workerId).state === 'queued';
+    const queue =
+      projects.workerSlots(projectId, current().tasks).admission(workerId).state === 'queued';
     const started = await launchWorker(projects, projectId, port.startWorker, {
       settings: {
         taskId: id,
@@ -810,7 +810,7 @@ export function leadTools(
       z.object({}),
       async (_, record) => {
         const plan = await planFor(record);
-        const { running, limit, queued } = workerSlots(record.tasks);
+        const { running, limit, queued } = projects.workerSlots(projectId, record.tasks);
         const tasks = await Promise.all(
           (plan?.parsed.ok ? plan.parsed.value.tasks : []).map(async ({ id, title }) => {
             const task = record.tasks.find((t) => t.id === id);
@@ -846,7 +846,7 @@ export function leadTools(
                   handoff_updated_at: isoTime(updatedAt),
                   handoff_stale: stale,
                   pull_request: worker.pullRequestUrl ?? null,
-                  ports: worker.ports ?? null,
+                  ports: live?.ports ?? worker.ports ?? null,
                 };
               }),
             );

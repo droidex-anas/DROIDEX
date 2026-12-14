@@ -1,15 +1,37 @@
 import type { SessionQuestion } from '@droidex/protocol';
+import { z } from 'zod';
 import { objectValue } from '../values.js';
 import type { ProviderInteractions } from './interactions.js';
 
 type Field = Record<string, unknown>;
 type Content = Record<string, string | number | boolean | string[]>;
 
-function validLength(schema: Field | undefined, value: string) {
-  return (
-    (typeof schema?.minLength !== 'number' || value.length >= schema.minLength) &&
-    (typeof schema?.maxLength !== 'number' || value.length <= schema.maxLength)
-  );
+const email = z.string().email();
+const date = z.string().date();
+const dateTime = z.string().datetime({ offset: true });
+
+function validString(schema: Field | undefined, value: string) {
+  if (typeof schema?.minLength === 'number' && value.length < schema.minLength) return false;
+  if (typeof schema?.maxLength === 'number' && value.length > schema.maxLength) return false;
+  if (typeof schema?.pattern === 'string') {
+    try {
+      if (!new RegExp(schema.pattern, 'u').test(value)) return false;
+    } catch {
+      return false;
+    }
+  }
+  switch (schema?.format) {
+    case 'email':
+      return email.safeParse(value).success;
+    case 'uri':
+      return !/\s|%(?![\da-f]{2})/iu.test(value) && URL.canParse(value);
+    case 'date':
+      return date.safeParse(value).success;
+    case 'date-time':
+      return dateTime.safeParse(value).success && Number.isFinite(Date.parse(value));
+    default:
+      return true;
+  }
 }
 
 export async function mcpElicitation(
@@ -18,7 +40,8 @@ export async function mcpElicitation(
   signal?: AbortSignal,
 ): Promise<{ action: 'accept' | 'decline' | 'cancel'; content?: Content }> {
   const request = objectValue(params);
-  if (!interactions.isActive() || typeof request?.message !== 'string') return { action: 'cancel' };
+  if (signal?.aborted || !interactions.isActive() || typeof request?.message !== 'string')
+    return { action: 'cancel' };
   // A text reply or Project lead cannot give consent for a browser flow we don't open.
   if (request.mode === 'url') return { action: 'cancel' };
   if (request.mode !== 'form' && request.mode !== 'openai/form' && request.mode !== 'openaiForm')
@@ -90,29 +113,55 @@ export async function mcpElicitation(
         (typeof schema.maximum !== 'number' || number <= schema.maximum)
       );
     }
-    if (schema.type === 'array') return validLength(objectValue(schema.items), value);
-    return schema.type === 'string' && validLength(schema, value);
+    if (schema.type === 'array') return validString(objectValue(schema.items), value);
+    return schema.type === 'string' && validString(schema, value);
+  }
+  function parseAnswer(index: number, selected: string[], custom?: string) {
+    const { schema, customField } = fields[index];
+    const values = [...selected];
+    let companion: string | undefined;
+    if (custom?.trim() && !values.includes(custom)) {
+      // A lead types stock choices too, including labels containing commas.
+      const typed =
+        schema.type === 'array' && !isChoice(index, custom)
+          ? custom
+              .split(',')
+              .map((item) => item.trim())
+              .filter(Boolean)
+          : [custom];
+      if (customField && typed.length === 1 && !isChoice(index, typed[0])) {
+        if (!validString(customField.schema, custom)) return 'a valid custom value';
+        companion = custom;
+      } else {
+        if (!typed.length) return 'at least one selection';
+        for (const item of typed) if (!values.includes(item)) values.push(item);
+      }
+    }
+    if (!values.every((value) => validAnswer(index, value))) {
+      const { options } = questions[index];
+      return options.length ? options.map(({ label }) => label).join(', ') : String(schema.type);
+    }
+    if (schema.type === 'array' && (values.length || companion)) {
+      if (typeof schema.minItems === 'number' && values.length < schema.minItems)
+        return `at least ${String(schema.minItems)} selections`;
+      if (typeof schema.maxItems === 'number' && values.length > schema.maxItems)
+        return `at most ${String(schema.maxItems)} selections`;
+    }
+    return { values, companion };
   }
   const result = await interactions.requestQuestion(
     questions,
     (index, answer) => {
-      const { question, options } = questions[index];
-      if (!required.has(fields[index].key) && !answer.trim()) return;
-      const { customField } = fields[index];
-      const valid =
-        customField && !isChoice(index, answer)
-          ? answer.trim().length > 0 && validLength(customField.schema, answer)
-          : validAnswer(index, answer);
-      if (!valid) {
-        const expected = options.length
-          ? options.map(({ label }) => label).join(', ')
-          : String(fields[index].schema.type);
+      const { question } = questions[index];
+      const parsed = parseAnswer(index, [], answer);
+      if (typeof parsed === 'string' || (required.has(fields[index].key) && !answer.trim())) {
+        const expected = typeof parsed === 'string' ? parsed : 'a non-empty answer';
         throw new Error(`Invalid answer "${answer}" for "${question}". Expected ${expected}.`);
       }
     },
     signal,
   );
-  if (result.cancelled || !interactions.isActive()) return { action: 'cancel' };
+  if (signal?.aborted || result.cancelled || !interactions.isActive()) return { action: 'cancel' };
   const content: Content = {};
   const answered = new Set<string>();
   for (const { index, selected, custom } of result.answers) {
@@ -120,23 +169,15 @@ export async function mcpElicitation(
     if (!field || index < 0 || !Number.isInteger(index) || answered.has(field.key))
       return { action: 'cancel' };
     const { key, schema, customField } = field;
-    const values = [...selected];
-    if (custom?.trim() && !values.includes(custom)) {
-      // Leads send even stock choices as typed answers.
-      if (customField && !isChoice(index, custom)) {
-        if (!validLength(customField.schema, custom)) return { action: 'cancel' };
-        content[customField.key] = custom;
-        answered.add(key);
-      } else values.push(custom);
+    const parsed = parseAnswer(index, selected, custom);
+    if (typeof parsed === 'string') return { action: 'cancel' };
+    const { values, companion } = parsed;
+    if (customField && companion) {
+      content[customField.key] = companion;
+      answered.add(key);
     }
-    if (!values.some((value) => value.trim())) continue;
-    if (!values.every((value) => validAnswer(index, value))) return { action: 'cancel' };
+    if (!values.length) continue;
     if (schema.type === 'array') {
-      if (
-        (typeof schema.minItems === 'number' && values.length < schema.minItems) ||
-        (typeof schema.maxItems === 'number' && values.length > schema.maxItems)
-      )
-        return { action: 'cancel' };
       content[key] = values;
     } else {
       if (values.length !== 1 || answered.has(key)) return { action: 'cancel' };
@@ -166,7 +207,8 @@ async function confirmElicitation(
     },
     signal,
   );
-  if (result.cancelled || !interactions.isActive()) return { action: 'cancel' as const };
+  if (signal?.aborted || result.cancelled || !interactions.isActive())
+    return { action: 'cancel' as const };
   const answer = result.answers.at(0);
   const choice = answer?.selected.at(0) ?? answer?.custom;
   return choice === 'Continue' ? { action: 'accept' as const } : { action: 'decline' as const };

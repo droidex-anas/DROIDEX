@@ -3,6 +3,7 @@ import test from 'node:test';
 import type { PermissionMode, PermissionUpdate } from '@anthropic-ai/claude-agent-sdk';
 
 import type { ProviderApprovalRequest } from '../interactions.js';
+import { createInteractionsHarness } from '../../testing/sessionInteractionsSupport.js';
 import type { Autonomy } from '@droidex/protocol';
 import { ClaudePermissionModes } from './claudePermissionModes.js';
 import { claudeCanUseTool, claudePermissionMode } from './claudePermissions.js';
@@ -309,6 +310,56 @@ test('closing during the Auto probe prevents restoration and later publication',
   );
   assert.deepEqual(calls, ['auto']);
   assert.equal(modes.takeNotice(), undefined);
+});
+
+test('Claude MCP forms use session questions, validate replies and cancel on SDK abort', async () => {
+  const h = createInteractionsHarness();
+  h.addLiveSession('app');
+  const { onElicitation } = sessionOptions(
+    {
+      appSessionId: 'app',
+      executable: '/unused',
+      cwd: '/workspace',
+      autonomy: 'off',
+      interactionMode: 'auto',
+      models: [],
+      mcpServers: {},
+      interactions: h.interactions.interactionsFor({ id: 'app' }),
+    },
+    new AbortController(),
+    () => false,
+    () => undefined,
+    () => 'off',
+  );
+  assert.ok(onElicitation);
+  const controller = new AbortController();
+  const options = { signal: controller.signal, requestId: 'form' };
+  const request = {
+    serverName: 'settings',
+    message: 'Choose',
+    requestedSchema: {
+      properties: { code: { type: 'string', pattern: '^[A-Z]{3}$' } },
+      required: ['code'],
+    },
+  };
+  assert.deepEqual(
+    await onElicitation({ ...request, mode: 'url', url: 'https://example.org' }, options),
+    { action: 'cancel' },
+  );
+  assert.equal(h.emitted.length, 0);
+  const form = onElicitation(request, options);
+  const event = h.emitted.at(-1);
+  assert.ok(event?.type === 'question.requested');
+  const answer = (custom: string) =>
+    h.interactions.respondToQuestion('app', event.question.requestId, false, [
+      { index: 0, question: 'code', selected: [], custom },
+    ]);
+  assert.throws(() => answer('red'), /Invalid answer/);
+  assert.ok(answer('RED'));
+  assert.deepEqual(await form, { action: 'accept', content: { code: 'RED' } });
+  const cancelled = onElicitation({ ...request, mode: 'form' }, options);
+  controller.abort();
+  assert.deepEqual(await cancelled, { action: 'cancel' });
 });
 
 test('reopening Spec keeps plan mode even when Full access is selected', () => {

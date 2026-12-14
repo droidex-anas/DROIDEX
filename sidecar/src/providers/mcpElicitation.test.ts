@@ -1,0 +1,88 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { createInteractionsHarness } from '../testing/sessionInteractionsSupport.js';
+import { mcpElicitation } from './mcpElicitation.js';
+
+function form(properties: Record<string, unknown>) {
+  const h = createInteractionsHarness();
+  h.addLiveSession('app');
+  const pending = mcpElicitation(
+    {
+      mode: 'form',
+      message: 'Settings',
+      requestedSchema: { properties, required: ['value'] },
+    },
+    h.interactions.interactionsFor({ id: 'app' }),
+  );
+  const event = h.emitted.at(-1);
+  assert.ok(event?.type === 'question.requested');
+  const answer = (value: string | string[], renderer: boolean) =>
+    h.interactions.respondToQuestion(
+      'app',
+      event.question.requestId,
+      false,
+      [
+        {
+          index: 0,
+          question: 'value',
+          selected: Array.isArray(value) ? value : [],
+          custom: typeof value === 'string' ? value : undefined,
+        },
+      ],
+      renderer,
+    );
+  return { pending, answer };
+}
+
+for (const [constraint, invalid, valid] of [
+  [{ pattern: '^[A-Z]{3}$' }, 'red', 'RED'],
+  [{ format: 'email' }, 'not-an-email', 'team@example.org'],
+  [{ format: 'uri' }, '/relative', 'https://example.org/path'],
+  [{ format: 'date' }, '2025-02-29', '2024-02-29'],
+  [{ format: 'date-time' }, '2024-02-29T25:00:00Z', '2024-02-29T12:00:00+02:00'],
+] as const) {
+  test(`MCP validates ${JSON.stringify(constraint)} for typed and renderer replies`, async () => {
+    const string = { type: 'string', ...constraint };
+    for (const properties of [
+      { value: string },
+      { value: { type: 'string', enum: ['default'] }, value_custom: string },
+      { value: { type: 'array', items: string } },
+    ]) {
+      const array = properties.value.type === 'array';
+      const key = 'value_custom' in properties ? 'value_custom' : 'value';
+      const accepted = { action: 'accept', content: { [key]: array ? [valid] : valid } };
+      const typed = form(properties);
+      assert.throws(() => typed.answer(invalid, false), /Invalid answer/);
+      assert.ok(typed.answer(valid, false));
+      assert.deepEqual(await typed.pending, accepted);
+      for (const value of [invalid, valid]) {
+        const renderer = form(properties);
+        assert.ok(renderer.answer(array ? [value] : value, true));
+        assert.deepEqual(await renderer.pending, value === valid ? accepted : { action: 'cancel' });
+      }
+    }
+  });
+}
+
+test('invalid MCP patterns fail closed without settling a typed reply', async () => {
+  const { answer, pending } = form({ value: { type: 'string', pattern: '[' } });
+  assert.throws(() => answer('abc', false), /Invalid answer/);
+  assert.ok(answer('abc', true));
+  assert.deepEqual(await pending, { action: 'cancel' });
+});
+
+test('MCP preserves exact comma labels and renderer selections', async () => {
+  const options = ['red, blue', 'red', 'blue'];
+  for (const input of ['red, blue', ' red, ,blue, red ', ['red', 'blue']]) {
+    const { answer, pending } = form({
+      value: { type: 'array', items: { type: 'string', enum: options } },
+    });
+    assert.ok(answer(input, Array.isArray(input)));
+    assert.deepEqual(await pending, {
+      action: 'accept',
+      content: {
+        value: input === 'red, blue' ? [input] : ['red', 'blue'],
+      },
+    });
+  }
+});
