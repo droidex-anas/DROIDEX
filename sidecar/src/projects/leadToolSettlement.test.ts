@@ -616,3 +616,34 @@ test('a refused promotion keeps its FIFO place ahead of a same-clock arrival', a
 
   assert.deepEqual(service.readyQueuedWorkers(id), ['W4']);
 });
+
+test('a wake queued during a lead tool call does not refuse it, but a task change does', async (t) => {
+  const { service, id, call } = await project(t);
+  await call('update_plan', plan);
+  await call('start_agent', start);
+  const readPlan = service.readPlan.bind(service);
+  let meanwhile: (() => Promise<void>) | undefined;
+  t.mock.method(service, 'readPlan', async (projectId: string) => {
+    const change = meanwhile;
+    meanwhile = undefined;
+    await change?.();
+    return readPlan(projectId);
+  });
+  const queueMessage = (text: string) => async () => {
+    await service.queueWake(id, { kind: 'message', text });
+  };
+
+  meanwhile = queueMessage('Also the changelog');
+  await call('route', { task: 'T1' });
+  meanwhile = queueMessage('And the README');
+  assert.match(await call('start_agent', { ...start, task: 'T2' }), /"state":"working"/);
+  assert.deepEqual(
+    service.leadRecord(id).inbox.map(({ text }) => text),
+    ['Also the changelog', 'And the README'],
+  );
+
+  meanwhile = async () => {
+    await service.releaseWorker(id, 'W1', 'done');
+  };
+  await call('route', { task: 'T1' }, /^This Project changed\. Check list_agents and try again\.$/);
+});

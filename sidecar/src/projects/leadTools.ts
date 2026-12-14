@@ -215,6 +215,24 @@ function launchProfile(provider: ProviderKind, profile: z.infer<typeof profileIn
 type RecordSnapshot = Readonly<ProjectRecord>;
 type LeadToolName = (typeof LEAD_TOOL_NAMES)[number];
 
+/**
+ * Whether what a lead tool read is still true. A wake queued meanwhile only
+ * changes the inbox, so it must not refuse the tool. Every save rebuilds the
+ * task and waiting lists but keeps each unchanged entry, so entries compare by identity.
+ */
+function sameLeadState(a: RecordSnapshot, b: RecordSnapshot): boolean {
+  const sameItems = <T>(x: readonly T[], y: readonly T[]) =>
+    x === y || (x.length === y.length && x.every((item, i) => item === y[i]));
+  return (
+    a === b ||
+    (a.goal === b.goal &&
+      a.cwd === b.cwd &&
+      a.lead === b.lead &&
+      sameItems(a.tasks, b.tasks) &&
+      sameItems(a.waiting, b.waiting))
+  );
+}
+
 export function leadTools(
   projectId: string,
   projects: ProjectService,
@@ -225,7 +243,7 @@ export function leadTools(
   function current(expected?: RecordSnapshot) {
     const record = projects.leadRecord(projectId);
     if (!port.isCurrent()) throw new Error('This lead session is no longer active.');
-    if (expected && record !== expected)
+    if (expected && !sameLeadState(record, expected))
       throw new Error('This Project changed. Check list_agents and try again.');
     return record;
   }
