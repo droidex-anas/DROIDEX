@@ -281,6 +281,27 @@ test('a failure sent as a JSON string reads without its quotes', async () => {
   assert.doesNotMatch(out, /&quot;/);
 });
 
+test('an error field that is itself encoded JSON reads by its words, never its syntax', async () => {
+  const nested = JSON.stringify({ error: JSON.stringify({ message: 'No access' }) });
+  const out = await failedOrphan(nested);
+  assert.match(out, /Error: No access/);
+  assert.doesNotMatch(out, /[{}]|&quot;|message/);
+  const opened = openedFailure(nested);
+  assert.match(opened, /^Error: No access/);
+  assert.match(opened, /MessageNo access/);
+  assert.doesNotMatch(opened, /[{}"]/);
+
+  const wordless = JSON.stringify({ error: JSON.stringify({ code: 403 }) });
+  const fallback = await failedOrphan(wordless);
+  assert.match(fallback, /Error: Tool error/);
+  assert.doesNotMatch(fallback, /[{}]|&quot;|code/);
+  assert.match(openedFailure(wordless), /Code403/);
+
+  const quoted = await failedOrphan(JSON.stringify({ error: '"Permission denied"' }));
+  assert.match(quoted, /Error: Permission denied/);
+  assert.doesNotMatch(quoted, /&quot;/);
+});
+
 test('a plain or broken failure with its call out of view shows at once', () => {
   assert.match(html([orphanResult('Permission denied', true)]), /Error: Permission denied/);
   assert.match(html([orphanResult('{broken', true)]), /Error: \{broken/);
