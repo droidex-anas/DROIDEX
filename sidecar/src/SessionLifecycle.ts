@@ -605,7 +605,11 @@ export class SessionLifecycle {
       await d.beforeFirstTurn?.(summary, command.clientRef, command.canvas, admission);
       this.requireOpenAdmission();
       admission.requireCurrent();
-      d.emit({ type: 'session.created', clientRef: command.clientRef, session: summary });
+      d.emit({
+        type: 'session.created',
+        clientRef: command.clientRef,
+        session: liveSession.summary,
+      });
       admission.admit();
       liveSession.createAdmission = undefined;
       // A chat can open with nothing to say: voice mode creates the session so
@@ -909,9 +913,9 @@ export class SessionLifecycle {
       d.emit({
         type: 'session.created',
         clientRef: `resume:${appSessionId}`,
-        session: projectedSummary,
+        session: liveSession.summary,
       });
-      d.emit({ type: 'session.updated', session: projectedSummary });
+      d.emit({ type: 'session.updated', session: liveSession.summary });
       if (
         projectedSummary.sessionPurpose === 'mission-control' &&
         projectedSummary.features.length > 0

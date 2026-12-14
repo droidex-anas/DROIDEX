@@ -11,7 +11,7 @@ const MAX_INLINE_THREAD_FACTS = 5;
 const DROID_LIBRARY_HINT =
   'DROIDEX Library tools (droidex-library): memory_search, memory_get, memory_note, memory_remember, memory_update, memory_retire, artifact_save, artifact_search, artifact_read.';
 
-// Every harness gets this, even with an empty store, so no agent saves the user's words unasked.
+// Harnesses with a system prompt slot get this even when the store is empty, so they ask before saving.
 const REMEMBER_ON_YES =
   'Memory: never save a user preference or rule without their yes. If the user asks what you know about them and memory has nothing, say so and offer once: "Want me to remember something?" If they state a lasting preference or rule, ask once whether to remember it; on yes, call memory_remember with their exact words as quote.';
 
@@ -60,7 +60,7 @@ function formatRuleTitleOnly(entry: MemoryEntry): string {
 }
 
 /**
- * Builds the compact, prompt-cache-stable Memory Header injected once at session start.
+ * Builds the compact Memory Header for the current provider launch.
  * Strictly respects the 2,000-char cap and never leaks personal facts beyond chosen name.
  */
 export function buildMemoryHeader(input: MemoryHeaderInput): MemoryHeaderPreview {
@@ -129,7 +129,7 @@ export function buildMemoryHeader(input: MemoryHeaderInput): MemoryHeaderPreview
     };
   }
 
-  const footerLines: string[] = [REMEMBER_ON_YES];
+  const footerLines: string[] = [];
   if (topicCounts.length > 0) {
     footerLines.push(
       `Library memory topics (use memory_search): ${topicCounts.map((t) => `${t.topic} (${String(t.count)})`).join(', ')}.`,
@@ -139,7 +139,7 @@ export function buildMemoryHeader(input: MemoryHeaderInput): MemoryHeaderPreview
     footerLines.push(DROID_LIBRARY_HINT);
   }
 
-  const headLines: string[] = ['[DROIDEX Library]'];
+  const headLines = ['[DROIDEX Library]', REMEMBER_ON_YES];
   if (identityParts.length > 0) headLines.push(identityParts.join(' '));
 
   const factLines: string[] = [];

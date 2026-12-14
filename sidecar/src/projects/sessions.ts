@@ -78,7 +78,6 @@ export interface LaunchFraming {
   systemAppend: string;
   startedBy?: { appSessionId?: string; title: string; kind: 'thread' | 'chat' };
   projectId?: string;
-  includeThreadFacts?: boolean;
 }
 
 interface Launch {

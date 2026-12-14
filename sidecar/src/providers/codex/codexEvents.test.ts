@@ -207,12 +207,30 @@ test('a server that failed before the first turn is reported at once', async () 
   });
   const session = codexSession(client, 'app-1');
   await session.open();
+  notifications.get('mcpServer/startupStatus/updated')?.(FAILED);
   const events: NormalizedEvent[] = [];
   session.onBackgroundEvent((event) => events.push(event));
-  notifications.get('mcpServer/startupStatus/updated')?.(FAILED);
 
   assert.deepEqual(events, [{ failedMcpServers: ['broken_probe'] }]);
   await session.close();
+});
+
+test('a server failure is reported even when Codex rejects the typed turn start', async (t) => {
+  const { client, notifications } = fakeClient((method) => {
+    if (method === 'thread/start') return { thread: { id: 'thread-1' } };
+    if (method === 'turn/start') {
+      notifications.get('mcpServer/startupStatus/updated')?.(FAILED);
+      throw new Error('Turn refused');
+    }
+  });
+  const session = codexSession(client, 'app-1');
+  t.after(() => session.close());
+  await session.open();
+  const events: NormalizedEvent[] = [];
+  session.onBackgroundEvent((event) => events.push(event));
+
+  await assert.rejects(session.stream('hello').next(), /Turn refused/);
+  assert.deepEqual(events, [{ failedMcpServers: ['broken_probe'] }]);
 });
 
 test('Codex steers wait for delivery and the RPC reply, and a new turn starts a fresh queue', async (t) => {

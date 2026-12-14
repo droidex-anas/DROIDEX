@@ -2362,17 +2362,20 @@ export class SessionManager {
     const ctx = this.library.prepareSessionContext({
       appSessionId: contextId,
       systemAppend: framing?.systemAppend,
-      provider,
       projectId: framing?.projectId,
       workspaceKey: trimmedCwd && trimmedCwd.length > 0 ? trimmedCwd : undefined,
-      includeThreadFacts: framing?.includeThreadFacts,
       startedBy: framing?.startedBy,
     });
-    // "No slot, no header": Devin/ACP has no native system prompt slot and must never receive memory headers in user messages.
-    const includeHeader = provider !== 'devin';
-    const combined = [ctx.systemAppend, includeHeader ? ctx.memoryHeader : '']
-      .filter(Boolean)
-      .join('\n\n');
+    const memoryHeader =
+      provider === 'devin'
+        ? undefined
+        : this.library.previewHeader({
+            provider,
+            projectId: ctx.projectId,
+            workspaceKey: ctx.workspaceKey,
+            includeThreadFacts: ctx.startedBy?.kind === 'thread',
+          }).text;
+    const combined = [ctx.systemAppend, memoryHeader].filter(Boolean).join('\n\n');
     const extraEnv: Record<string, string> = { DROIDEX_OUTPUTS: ctx.outputsDir };
     if (provider === 'claude' && this.library.isLibraryOnlyHarness('claude')) {
       extraEnv.CLAUDE_CODE_DISABLE_AUTO_MEMORY = '1';
@@ -2398,14 +2401,18 @@ export class SessionManager {
       this.library.getSessionContext(appSessionId) ??
       this.library.prepareSessionContext({
         appSessionId,
-        provider,
         workspaceKey: trimmedCwd && trimmedCwd.length > 0 ? trimmedCwd : undefined,
       });
-    // "No slot, no header": Devin/ACP has no native system prompt slot and must never receive memory headers in user messages.
-    const includeHeader = provider !== 'devin';
-    const combined = [ctx.systemAppend, includeHeader ? ctx.memoryHeader : '']
-      .filter(Boolean)
-      .join('\n\n');
+    const memoryHeader =
+      provider === 'devin'
+        ? undefined
+        : this.library.previewHeader({
+            provider,
+            projectId: ctx.projectId,
+            workspaceKey: ctx.workspaceKey,
+            includeThreadFacts: ctx.startedBy?.kind === 'thread',
+          }).text;
+    const combined = [ctx.systemAppend, memoryHeader].filter(Boolean).join('\n\n');
     const extraEnv: Record<string, string> = { DROIDEX_OUTPUTS: ctx.outputsDir };
     if (provider === 'claude' && this.library.isLibraryOnlyHarness('claude')) {
       extraEnv.CLAUDE_CODE_DISABLE_AUTO_MEMORY = '1';

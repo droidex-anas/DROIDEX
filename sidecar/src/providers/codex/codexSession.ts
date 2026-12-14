@@ -774,7 +774,8 @@ export class CodexSession implements ProviderSession {
       // A turn Codex starts by itself — a spoken request delegated from a voice
       // conversation — has no stream waiting on it, so its work reaches the
       // chat the same way a child session's does.
-      if (event.childSession || event.childOwner || !this.turn) {
+      // MCP status belongs to the session and must survive a rejected turn start.
+      if (event.childSession || event.childOwner || event.failedMcpServers || !this.turn) {
         if (this.backgroundListeners.size === 0) this.heldBackgroundEvents.push(event);
         for (const listener of this.backgroundListeners) listener(event);
       } else this.turn.push([event]);

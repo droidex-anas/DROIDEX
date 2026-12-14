@@ -146,7 +146,6 @@ export class LibraryDatabase {
       CREATE TABLE IF NOT EXISTS session_context (
         app_session_id TEXT PRIMARY KEY,
         system_append TEXT NOT NULL DEFAULT '',
-        memory_header TEXT NOT NULL DEFAULT '',
         outputs_dir TEXT NOT NULL DEFAULT '',
         started_by_json TEXT,
         project_id TEXT,

@@ -63,7 +63,6 @@ const DEFAULT_LIBRARY_ONLY_HARNESSES: Record<LibraryHarnessKey, boolean> = {
 interface SessionContextRecord {
   appSessionId: string;
   systemAppend: string;
-  memoryHeader: string;
   outputsDir: string;
   startedBy?: { appSessionId?: string; title: string; kind: 'thread' | 'chat' };
   projectId?: string;
@@ -165,7 +164,6 @@ interface UserProfileRow {
 interface SessionContextRow {
   app_session_id: string;
   system_append: string;
-  memory_header: string;
   outputs_dir: string;
   started_by_json: string | null;
   project_id: string | null;
@@ -389,27 +387,18 @@ export class LibraryService {
   prepareSessionContext(input: {
     appSessionId: string;
     systemAppend?: string;
-    provider?: ProviderKind;
     projectId?: string;
     workspaceKey?: string;
-    includeThreadFacts?: boolean;
     startedBy?: { appSessionId?: string; title: string; kind: 'thread' | 'chat' };
   }): SessionContextRecord {
     const existing = this.getSessionContext(input.appSessionId);
     if (existing) return existing;
 
     const outputsDir = this.sessionOutputsDir(input.appSessionId);
-    const header = this.previewHeader({
-      provider: input.provider,
-      projectId: input.projectId,
-      workspaceKey: input.workspaceKey,
-      includeThreadFacts: input.includeThreadFacts,
-    });
     const now = Date.now();
     const record: SessionContextRecord = {
       appSessionId: input.appSessionId,
       systemAppend: input.systemAppend?.trim() ?? '',
-      memoryHeader: header.text,
       outputsDir,
       ...(input.startedBy ? { startedBy: input.startedBy } : {}),
       ...(input.projectId ? { projectId: input.projectId } : {}),
@@ -420,13 +409,12 @@ export class LibraryService {
     this.store.db
       .prepare(
         `INSERT OR REPLACE INTO session_context
-          (app_session_id, system_append, memory_header, outputs_dir, started_by_json, project_id, workspace_key, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+          (app_session_id, system_append, outputs_dir, started_by_json, project_id, workspace_key, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         record.appSessionId,
         record.systemAppend,
-        record.memoryHeader,
         record.outputsDir,
         record.startedBy ? JSON.stringify(record.startedBy) : null,
         record.projectId ?? null,
@@ -445,7 +433,6 @@ export class LibraryService {
     return {
       appSessionId: row.app_session_id,
       systemAppend: row.system_append,
-      memoryHeader: row.memory_header,
       outputsDir: row.outputs_dir,
       ...(startedBy ? { startedBy } : {}),
       ...(row.project_id ? { projectId: row.project_id } : {}),
