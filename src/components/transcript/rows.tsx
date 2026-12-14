@@ -20,7 +20,15 @@ import type { OpenReviewFileHandler } from '../../lib/reviewFocus';
 import { classifyEvent } from '../../lib/transcript';
 import { compactPath } from '../../lib/pathDisplay';
 import { StreamingCaret } from '../StreamingCaret';
-import { Caret, ErrorTag, Expand, firstLine, linkify, useElapsed } from './primitives';
+import {
+  Caret,
+  ChatSkeleton,
+  ErrorTag,
+  Expand,
+  firstLine,
+  linkify,
+  useElapsed,
+} from './primitives';
 import { RowBody, RowEnd, RowToggle, ToolOutput, ToolPanel } from './row';
 import { CommandCard, CommandLine } from './commandCard';
 import { TranscriptImage } from '../media/TranscriptImage';
@@ -422,6 +430,7 @@ function summarizeRun(steps: RunStep[]): string {
   const { verb } = labels[0];
   const count = String(steps.length);
   if (labels.some((label) => label.verb !== verb)) return `Took ${count} steps`;
+  if (labels[0].objectKind === 'command') return `${verb} ${count} commands`;
   const objects = [
     ...new Set(
       labels.flatMap((label) =>
@@ -445,6 +454,7 @@ function StepRun({ rows }: { rows: ToolRow[] }) {
   const [open, setOpen] = useState(false);
   const steps = rows.flatMap((row) => (row.step?.foldable ? [row.step] : []));
   const folds = steps.length > RUN_ROWS_SHOWN;
+  const summary = folds ? summarizeRun(steps) : '';
   const keepOpen = () => {
     setOpen(true);
   };
@@ -457,8 +467,11 @@ function StepRun({ rows }: { rows: ToolRow[] }) {
             setOpen((o) => !o);
           }}
         >
-          <span className="min-w-0 truncate text-muted transition-colors group-hover:text-secondary">
-            {summarizeRun(steps)}
+          <span
+            title={summary}
+            className="min-w-0 truncate text-muted transition-colors group-hover:text-secondary"
+          >
+            {summary}
           </span>
           <Caret open={open} />
         </RowToggle>
@@ -476,8 +489,11 @@ function StepRun({ rows }: { rows: ToolRow[] }) {
   );
 }
 
+// Runs are keyed by their order in the group: a failed retry that brings its
+// earlier attempt back at a run's head must not remount the rest of the run.
 function foldStepRuns(rows: ToolRow[]): ReactNode[] {
   const nodes: ReactNode[] = [];
+  let runs = 0;
   let i = 0;
   while (i < rows.length) {
     let end = i;
@@ -488,7 +504,8 @@ function foldStepRuns(rows: ToolRow[]): ReactNode[] {
       continue;
     }
     const run = rows.slice(i, end);
-    nodes.push(<StepRun key={`run-${run[0].key}`} rows={run} />);
+    nodes.push(<StepRun key={`run-${String(runs)}`} rows={run} />);
+    runs++;
     i = end;
   }
   return nodes;
@@ -527,6 +544,10 @@ export function renderToolEvents(
       // A call without its result while the group is live is still in flight —
       // web/fetch cards show a shimmer until the result lands.
       const running = live && !result;
+      // Call rows join a run that folds once enough of them got through.
+      const step = detailed
+        ? undefined
+        : { call: e, output: result?.text, foldable: Boolean(result) && !isError && !interrupted };
       const { cat, detail } = toolMeta(e.toolName, e.toolArgs);
       // WebSearch's name matches the generic /search/ category, so route it by
       // name (not cat) to the readable result-card renderer.
@@ -609,6 +630,7 @@ export function renderToolEvents(
               forceOpen={false}
             />
           ),
+          step,
         );
       } else if (cat === 'search' || cat === 'read') {
         // A burst of consecutive reads/searches is one exploration gesture and
@@ -623,7 +645,6 @@ export function renderToolEvents(
         // them; landing the loop past them keeps the walk linear.
         i = end - 1;
       } else {
-        const settled = Boolean(result) && !isError && !interrupted;
         pushRow(
           <ToolLine
             key={e.id}
@@ -636,7 +657,7 @@ export function renderToolEvents(
             forceOpen={detailed}
             onOpenReviewFile={onOpenReviewFile}
           />,
-          detailed ? undefined : { call: e, output: result?.text, foldable: settled },
+          step,
         );
       }
       continue;
@@ -660,10 +681,11 @@ export function renderToolEvents(
         <ToolOutput tone="faint">{linkify(body)}</ToolOutput>
       </ToolPanel>
     );
-    // Only text that may be JSON waits on the detail chunk; plain text shows at once.
+    // Only text that looks like JSON waits on the detail chunk; plain text, and
+    // a log line like "[INFO] ready", shows at once.
     pushRow(
-      /^[[{"]/.test(body) ? (
-        <LazyBoundary key={e.id} error={plain}>
+      /^\s*(?:\{\s*["}]|\[\s*(?:[[{"\d\]-]|true|false|null)|")/.test(body) ? (
+        <LazyBoundary key={e.id} loading={<ChatSkeleton />} error={plain}>
           <ResultFields output={body} />
         </LazyBoundary>
       ) : (

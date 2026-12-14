@@ -155,3 +155,74 @@ test('a structured result whose call is out of view reads as labelled fields', a
 test('a plain-text result whose call is out of view shows at once', () => {
   assert.match(html([orphanResult('All 12 checks passed')]), /All 12 checks passed/);
 });
+
+const shell = (command: string, failed = false) =>
+  pair('Execute', { command }, failed ? 'exit 1' : 'ok', failed);
+
+test('settled commands fold like other calls; a failed one stays in view', () => {
+  const four = html([
+    ...shell('ls'),
+    ...shell('pwd'),
+    ...shell('npm test'),
+    ...shell('git status'),
+  ]);
+  assert.match(four, /Ran 4 commands/);
+  assert.match(four, /title="Ran 4 commands"/);
+
+  const withFailure = html([
+    ...shell('ls'),
+    ...shell('pwd'),
+    ...shell('npm run lint', true),
+    ...shell('npm test'),
+    ...shell('git status'),
+  ]);
+  assert.match(withFailure, /Ran 4 commands/);
+  assert.match(withFailure, /npm run lint/);
+});
+
+test('a failed retry bringing its first attempt back keeps the rest of its run mounted', () => {
+  const container = createProbeContainer() as unknown as ShimNode;
+  const root = createRoot(container as never);
+  const firstAttempt = start('T1', true);
+  const [retryCall, retryResult] = start('T1', true);
+  const other = pair('droidex-project___start_agent', { task: 'T2' }, '{"state":"running"}');
+  const rowFor = (task: string) =>
+    findAll(
+      container,
+      (n) => /tool-run-row/.test(attr(n, 'class') ?? '') && n.textContent.includes(task),
+    ).at(-1);
+  const toggleIn = (row: ShimNode | undefined) =>
+    row ? findAll(row, (n) => attr(n, 'aria-expanded') !== undefined)[0] : undefined;
+
+  flushSync(() => {
+    root.render(tree([...firstAttempt, retryCall, ...other], true));
+  });
+  const row = rowFor('T2');
+  const toggle = toggleIn(row);
+  assert.ok(row && toggle);
+  const propsKey = Object.keys(toggle).find((key) => key.startsWith('__reactProps$')) ?? '';
+  flushSync(() => {
+    (toggle[propsKey] as { onClick: () => void }).onClick();
+  });
+  assert.equal(attr(toggle, 'aria-expanded'), 'true');
+
+  flushSync(() => {
+    root.render(tree([...firstAttempt, retryCall, ...other, retryResult], true));
+  });
+  assert.equal(container.textContent.match(/Didn't start a worker on/g)?.length, 2);
+  assert.equal(rowFor('T2'), row);
+  assert.equal(attr(toggle, 'aria-expanded'), 'true');
+  flushSync(() => {
+    root.unmount();
+  });
+});
+
+test('only text that looks like JSON waits on the detail chunk', async () => {
+  assert.match(html([orphanResult('[INFO] ready on :5173')]), /\[INFO\] ready on :5173/);
+  const { prelude } = await prerender(tree([orphanResult('\n  {"matches":[],"nextCursor":null}')]));
+  const out = await new Response(prelude).text();
+  assert.match(out, />Matches</);
+  assert.match(out, />Next cursor</);
+  assert.equal(out.match(/>None</g)?.length, 2);
+  assert.doesNotMatch(out, /[{}[\]]|&quot;/);
+});

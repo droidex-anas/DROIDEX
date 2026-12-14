@@ -131,34 +131,46 @@ function FieldValue({ value, depth }: { value: unknown; depth: number }) {
 // A long list shows its first items and reveals the rest a batch at a time,
 // never cut off. The control stays where it is, so keyboard focus stays on it:
 // it shows more while any remain, then folds the list back.
+function RevealMore({
+  total,
+  count,
+  setCount,
+}: {
+  total: number;
+  count: number;
+  setCount: (count: number) => void;
+}) {
+  if (total <= LIST_ITEMS_SHOWN) return null;
+  const rest = Math.max(0, total - count);
+  return (
+    <Button
+      variant="ghost"
+      size="sm"
+      labelClassName="tabular-nums"
+      onClick={() => {
+        setCount(rest > 0 ? count + LIST_ITEMS_PER_REVEAL : LIST_ITEMS_SHOWN);
+      }}
+    >
+      {rest === 0 && 'Show fewer'}
+      {rest > 0 && rest <= LIST_ITEMS_PER_REVEAL && `Show ${String(rest)} more`}
+      {rest > LIST_ITEMS_PER_REVEAL &&
+        `Show ${String(LIST_ITEMS_PER_REVEAL)} more · ${String(rest)} left`}
+    </Button>
+  );
+}
+
 function FieldItems({ items, depth }: { items: unknown[]; depth: number }) {
   const [count, setCount] = useState(LIST_ITEMS_SHOWN);
-  const shown = items.slice(0, count);
-  const rest = items.length - shown.length;
   return (
     <div className="space-y-1">
       <ol className="space-y-2">
-        {shown.map((item, index) => (
+        {items.slice(0, count).map((item, index) => (
           <li key={String(index)}>
             <FieldValue value={item} depth={depth} />
           </li>
         ))}
       </ol>
-      {items.length > LIST_ITEMS_SHOWN && (
-        <Button
-          variant="ghost"
-          size="sm"
-          labelClassName="tabular-nums"
-          onClick={() => {
-            setCount(rest > 0 ? count + LIST_ITEMS_PER_REVEAL : LIST_ITEMS_SHOWN);
-          }}
-        >
-          {rest === 0 && 'Show fewer'}
-          {rest > 0 && rest <= LIST_ITEMS_PER_REVEAL && `Show ${String(rest)} more`}
-          {rest > LIST_ITEMS_PER_REVEAL &&
-            `Show ${String(LIST_ITEMS_PER_REVEAL)} more · ${String(rest)} left`}
-        </Button>
-      )}
+      <RevealMore total={items.length} count={count} setCount={setCount} />
     </div>
   );
 }
@@ -186,20 +198,24 @@ function NestedFields({ value, depth }: { value: Fields; depth: number }) {
   );
 }
 
+function FieldRow({ name, children }: { name: string; children: ReactNode }) {
+  return (
+    <div className="flex min-w-0 items-baseline gap-3">
+      <dt className="w-28 shrink-0 truncate text-caption text-muted">{humanizeToolName(name)}</dt>
+      <dd className="min-w-0 flex-1 text-secondary">{children}</dd>
+    </div>
+  );
+}
+
 function FieldList({ value, depth = 0 }: { value: Fields; depth?: number }) {
   const shown = Object.entries(value).filter(([, item]) => !isBlank(item));
   if (shown.length === 0) return null;
   return (
     <dl className="space-y-1">
       {shown.map(([key, item]) => (
-        <div key={key} className="flex min-w-0 items-baseline gap-3">
-          <dt className="w-28 shrink-0 truncate text-caption text-muted">
-            {humanizeToolName(key)}
-          </dt>
-          <dd className="min-w-0 flex-1 text-secondary">
-            <FieldValue value={item} depth={depth} />
-          </dd>
-        </div>
+        <FieldRow key={key} name={key}>
+          <FieldValue value={item} depth={depth} />
+        </FieldRow>
       ))}
     </dl>
   );
@@ -211,17 +227,40 @@ function AnswerView({ answer }: { answer: Answer }) {
   return <ToolOutput>{linkify(answer.text)}</ToolOutput>;
 }
 
+// With no call to say what a result answered, every field it returned shows,
+// an empty one as "None", a batch at a time.
+function ResultEntries({ value }: { value: object }) {
+  const [count, setCount] = useState(LIST_ITEMS_SHOWN);
+  const entries: [string, unknown][] = Object.entries(value);
+  if (entries.length === 0) return <Empty>Empty</Empty>;
+  if (Array.isArray(value)) return <FieldValue value={entries.map(([, item]) => item)} depth={0} />;
+  return (
+    <div className="space-y-1">
+      <dl className="space-y-1">
+        {entries.slice(0, count).map(([key, item]) => (
+          <FieldRow key={key} name={key}>
+            {isBlank(item) ? <Empty>None</Empty> : <FieldValue value={item} depth={1} />}
+          </FieldRow>
+        ))}
+      </dl>
+      <RevealMore total={entries.length} count={count} setCount={setCount} />
+    </div>
+  );
+}
+
 /** A result whose call is out of view: its answer in words, never raw JSON. */
 export function ResultFields({ output }: { output: string }) {
   const answer = readAnswer(output);
   if (answer.kind !== 'value' && answer.kind !== 'text') return null;
   return (
     <ToolPanel tone="recessed" className="text-body">
-      {answer.kind === 'value' ? (
-        <FieldValue value={answer.value} depth={0} />
-      ) : (
-        <ToolOutput tone="faint">{linkify(answer.text)}</ToolOutput>
-      )}
+      <div className="max-h-60 overflow-y-auto">
+        {answer.kind === 'value' ? (
+          <ResultEntries value={answer.value} />
+        ) : (
+          <ToolOutput tone="faint">{linkify(answer.text)}</ToolOutput>
+        )}
+      </div>
     </ToolPanel>
   );
 }
