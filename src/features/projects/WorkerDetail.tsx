@@ -31,10 +31,11 @@ export function WorkerDetail({
   });
   // Only a running worker takes turns, a gated one included so its requests can
   // be answered here: a paused or queued one waits for a slot under the worker
-  // cap, and a finished one's checkout is the lead's to verify.
-  const running = worker.state === 'working' || worker.state === 'waiting on you';
+  // cap, a finished one's checkout is the lead's to verify, and an archived
+  // Project's chats no longer carry its tools.
+  const running = !archived && (worker.state === 'working' || worker.state === 'waiting on you');
   // Auto-fix PR follows the sidecar's own targets: a running or done worker's PR.
-  const watchable = !archived && (running || worker.state === 'done');
+  const watchable = running || (!archived && worker.state === 'done');
   const parts = useMemo(() => (appSessionId ? [{ appSessionId }] : []), [appSessionId]);
 
   return (
@@ -55,8 +56,12 @@ export function WorkerDetail({
             Handoff
           </Button>
         )}
-        {session && watchable ? (
-          <WorkerPullRequest appSessionId={session.appSessionId} url={worker.pullRequestUrl} />
+        {session ? (
+          <WorkerPullRequest
+            appSessionId={session.appSessionId}
+            url={worker.pullRequestUrl}
+            watchable={watchable}
+          />
         ) : (
           worker.pullRequestUrl && <PullRequestChip url={worker.pullRequestUrl} />
         )}
@@ -87,7 +92,15 @@ export function WorkerDetail({
   );
 }
 
-function WorkerPullRequest({ appSessionId, url }: { appSessionId: string; url?: string }) {
+function WorkerPullRequest({
+  appSessionId,
+  url,
+  watchable,
+}: {
+  appSessionId: string;
+  url?: string;
+  watchable: boolean;
+}) {
   const metadata = useStoreSelector((state) => {
     const chats: Partial<AppState['chatMetadata']> = state.chatMetadata;
     return chats[appSessionId];
@@ -98,7 +111,7 @@ function WorkerPullRequest({ appSessionId, url }: { appSessionId: string; url?: 
   });
   const shown = workerPullRequest(url, metadata, watch);
   if (!shown) return null;
-  if (shown.watchable)
+  if (watchable && shown.watchable)
     return <AutoFixPr surface="header" keepPr appSessionId={appSessionId} pr={shown.pr} />;
   return <PullRequestChip url={shown.pr.url} />;
 }
