@@ -81,6 +81,23 @@ function readAnswer(output: string): Answer {
     : { kind: 'text', text: trimmed };
 }
 
+// A failure can send its details as JSON inside a string, at any depth; each
+// reads as what it encodes.
+function readableFailure(value: object): object {
+  const read = (item: unknown): unknown => {
+    if (typeof item !== 'string')
+      return item && typeof item === 'object' ? readableFailure(item) : item;
+    const answer = readAnswer(item);
+    if (answer.kind === 'value') return readableFailure(answer.value);
+    return answer.kind === 'text' ? answer.text : '';
+  };
+  if (Array.isArray(value)) {
+    const items: unknown[] = value;
+    return items.map(read);
+  }
+  return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, read(item)]));
+}
+
 /* ── Labelled fields: any structured value, as words ── */
 
 // Longer or multi-line text reads as its own block under the label.
@@ -272,10 +289,11 @@ function FailedResult({ answer }: { answer: Answer }) {
         <Empty>No details</Empty>
       </ErrorLine>
     );
+  const value = readableFailure(answer.value);
   return (
-    <ErrorLine text={errorWords(answer.value) ?? 'Tool error'}>
+    <ErrorLine text={errorWords(value) ?? 'Tool error'}>
       <div className="max-h-60 overflow-y-auto">
-        <ResultEntries value={answer.value} />
+        <ResultEntries value={value} />
       </div>
     </ErrorLine>
   );
@@ -1022,7 +1040,11 @@ export default function ToolDetail({
     ? { kind: 'interrupted', text: output.trim() }
     : readAnswer(output);
   const droidex = droidexTool(event.toolName);
-  const failure = error ? failureText(answer) : undefined;
+  const failed: Answer =
+    error && answer.kind === 'value'
+      ? { kind: 'value', value: readableFailure(answer.value) }
+      : answer;
+  const failure = error ? failureText(failed) : undefined;
   let body: ReactNode;
   if (droidex && !error) {
     body = droidexPreview(droidex, args, answer, event.appSessionId) ?? (
@@ -1045,10 +1067,10 @@ export default function ToolDetail({
       {body && <ToolPanel className="space-y-2.5 text-body">{body}</ToolPanel>}
       {error && (
         <ToolPanel tone="danger">
-          {failure || answer.kind !== 'value' ? (
+          {failure || failed.kind !== 'value' ? (
             <ToolOutput tone="danger">{linkify(failure ?? 'The call failed.')}</ToolOutput>
           ) : (
-            <FieldValue value={answer.value} depth={0} />
+            <FieldValue value={failed.value} depth={0} />
           )}
         </ToolPanel>
       )}

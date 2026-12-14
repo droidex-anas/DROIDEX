@@ -90,6 +90,25 @@ test('a refusal shows its words, not the error object', () => {
   assert.doesNotMatch(html, RAW_JSON);
 });
 
+test('a failure whose details came as JSON inside a string shows them as fields', () => {
+  const html = render(
+    call('mcp__linear__get_issue', { id: 'ENG-1' }),
+    JSON.stringify({ error: JSON.stringify({ message: 'Denied', code: 403 }) }),
+    true,
+  );
+  assert.match(html, />Denied</);
+  assert.match(html, />403</);
+  assert.doesNotMatch(html, RAW_JSON);
+});
+
+test('a successful result keeps text that only looks like JSON as it was written', () => {
+  const html = renderToStaticMarkup(
+    createElement(ResultFields, { output: JSON.stringify({ stdout: '[]', source: '"hello"' }) }),
+  );
+  assert.match(html, />\[\]</);
+  assert.match(html, />&quot;hello&quot;</);
+});
+
 test('tool prose never loads remote images or renders app and svg fences', () => {
   const html = render(
     call('droidex-project___read_handoff', { task: 'T1' }),
