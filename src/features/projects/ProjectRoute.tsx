@@ -7,7 +7,7 @@ import {
   useState,
   type RefObject,
 } from 'react';
-import { Bell, PanelRight, Project } from '@droidex/icons';
+import { PanelRight, Project } from '@droidex/icons';
 import type { ArtifactRecord, ProjectView } from '@droidex/protocol';
 import { useStoreSelector } from '../../hooks/useStore';
 import { linkedPr } from '../../lib/chatMetadata';
@@ -26,7 +26,6 @@ import { ProjectMenu } from './ProjectMenu';
 import { useProjectOutputs } from './projectOutputs';
 import { ProjectTaskTitles } from './projectTaskTitles';
 import { useProjectRead } from './useProjectRead';
-import { useWaitingEntries } from './WaitingStrip';
 
 const CONTENT_EDGE_PX = 16;
 const PANEL_WIDTH_KEY = 'droid-project-panel-width';
@@ -86,7 +85,6 @@ function ProjectWorkspace({ project, leadPx }: { project: ProjectView; leadPx: n
     () => new Map(plan.value?.tasks.map((task) => [task.id, task.title]) ?? []),
     [plan.value],
   );
-  const waiting = useWaitingEntries(project).length;
   const leadId = project.lead.appSessionId;
   const pr = useStoreSelector((state) =>
     leadId ? linkedPr(state.chatMetadata[leadId]) : undefined,
@@ -146,23 +144,6 @@ function ProjectWorkspace({ project, leadPx }: { project: ProjectView; leadPx: n
             {project.archivedAt !== undefined && <Badge>Archived</Badge>}
             <span className="flex-1" />
             {leadId && <AutoFixPr surface="header" appSessionId={leadId} pr={pr} />}
-            {!panelOpen && waiting > 0 && (
-              <Tooltip label="Show what waits on you">
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  icon={Bell}
-                  className="text-warning"
-                  aria-label={`${String(waiting)} waiting on you`}
-                  onClick={() => {
-                    setViews([]);
-                    showPanel();
-                  }}
-                >
-                  {waiting}
-                </Button>
-              </Tooltip>
-            )}
             <ProjectMenu project={project} />
             {!panelOpen && (
               <Tooltip label="Show tasks">
@@ -182,7 +163,6 @@ function ProjectWorkspace({ project, leadPx }: { project: ProjectView; leadPx: n
             <LeadChat
               project={project}
               artifacts={artifacts}
-              waitingShown={!panelOpen}
               onOpenWorker={openWorker}
               onOpenArtifact={openArtifact}
             />

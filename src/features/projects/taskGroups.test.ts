@@ -40,6 +40,8 @@ test('only a task with a worker running or queued is Running; paused and waiting
   // A paused task that asks something shows once, under Needs you.
   assert.deepEqual(ids(groupTasks(tasks, new Set(['T2'])).paused), []);
   assert.deepEqual(ids(groupTasks(tasks, new Set(['T2'])).held), ['T2']);
+  // So does a done task that something still asks about, rather than fold away under Done.
+  assert.deepEqual(ids(groupTasks(tasks, new Set(['T6'])).held), ['T6']);
 });
 
 test('a task whose workers finished waits on the lead, not in Running', () => {

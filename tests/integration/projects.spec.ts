@@ -359,7 +359,7 @@ test('a task with several workers lists each under it and opens the one picked',
   await expect(page.getByTestId('sidebar-project-watching')).toHaveCount(0);
 });
 
-test("a lead question about a paused task keeps that task's workers openable from Needs you", async ({
+test('a lead question about a paused task asks in the chat, and the panel only marks the task', async ({
   page,
 }) => {
   const project: ProjectView = {
@@ -382,36 +382,31 @@ test("a lead question about a paused task keeps that task's workers openable fro
     ],
   };
   const bridge = await openProject(page, { project });
-  bridge.emit({
-    type: 'projects.snapshot',
-    projects: [
-      {
-        ...project,
-        waiting: [
-          {
-            id: 'q-1',
-            kind: 'question',
-            taskId: 'T3',
-            text: 'Should the old tokenizer stay behind a flag?',
-            options: [],
-            createdAt: 2,
-          },
-        ],
-      },
-    ],
-  });
+  const question = {
+    id: 'q-1',
+    kind: 'question' as const,
+    taskId: 'T3',
+    options: [],
+    createdAt: 2,
+  };
+  const waiting = [{ ...question, text: 'Should the old tokenizer stay behind a flag?' }];
+  bridge.emit({ type: 'projects.snapshot', projects: [{ ...project, waiting }] });
+  const prompt = page.getByRole('region', { name: 'Project chat' }).getByTestId('project-prompt');
+  await expect(prompt).toContainText('Needs your input');
+  await expect(prompt).toContainText('Question · T3 · Parser step 3');
+  await expect(prompt).toContainText('Should the old tokenizer stay behind a flag?');
   const panel = page.getByTestId('project-panel');
   const needsYou = panel.getByTestId('project-needs-you');
-  await expect(needsYou).toContainText('Should the old tokenizer stay behind a flag?');
-  // Listed once: under Needs you, not again under Paused.
+  // Listed once, as where it stands: under Needs you, not again under Paused, asking nothing there.
+  await expect(needsYou.getByTestId('project-task')).toContainText('Needs you');
+  await expect(needsYou).not.toContainText('Should the old tokenizer');
+  await expect(panel.getByRole('textbox')).toHaveCount(0);
   await expect(panel.getByRole('region', { name: 'Paused' })).toHaveCount(0);
-  const workers = needsYou.getByRole('list', { name: 'T3 workers' });
-  await expect(workers.getByRole('button', { name: 'Open W4, builder' })).toBeVisible();
-  await workers.getByTestId('project-worker').click();
+  await needsYou.getByRole('button', { name: 'Open T3, Parser step 3' }).click();
   await expect(panel.getByTestId('project-worker-detail')).toContainText('W4 · builder');
 });
 
-test("a worker's request on a held task lists its finished sibling and outputs once", async ({
+test('a task waiting on the user keeps its workers and outputs in the panel while its gates ask in the chat', async ({
   page,
 }) => {
   const worker = (id: string, state: 'waiting on you' | 'done') =>
@@ -448,32 +443,23 @@ test("a worker's request on a held task lists its finished sibling and outputs o
   };
   const bridge = await openProject(page, { project, artifacts: [report] });
   const ask = { kind: 'gate' as const, taskId: 'T3', workerId: 'W4', options: [], createdAt: 2 };
-  bridge.emit({
-    type: 'projects.snapshot',
-    projects: [
-      {
-        ...project,
-        waiting: [
-          { ...ask, id: 'gate-1', text: 'deploy: vercel --prod' },
-          { ...ask, id: 'gate-2', text: 'npm publish' },
-        ],
-      },
-    ],
-  });
+  const waiting = [
+    { ...ask, id: 'gate-1', text: 'deploy: vercel --prod' },
+    { ...ask, id: 'gate-2', text: 'npm publish' },
+  ];
+  bridge.emit({ type: 'projects.snapshot', projects: [{ ...project, waiting }] });
+  const chat = page.getByRole('region', { name: 'Project chat' });
+  await expect(chat.getByTestId('project-prompt')).toHaveCount(2);
+  await expect(chat.getByTestId('project-waiting')).toContainText('npm publish');
   const panel = page.getByTestId('project-panel');
   const needsYou = panel.getByTestId('project-needs-you');
-  await expect(needsYou).toContainText('npm publish');
+  await expect(needsYou.getByTestId('project-task')).toHaveCount(1);
   const workers = needsYou.getByRole('list', { name: 'T3 workers' });
-  await expect(workers).toHaveCount(1);
-  await expect(workers.getByTestId('project-worker')).toHaveCount(1);
-  // The task's outputs stay in reach while Needs you holds it.
-  const outputs = needsYou.getByRole('group', { name: 'T3 outputs' });
-  await expect(outputs).toHaveCount(1);
-  await expect(outputs.getByRole('button', { name: 'Tokenizer report' })).toBeVisible();
-  await workers.getByTestId('project-worker').click();
+  await expect(workers.getByTestId('project-worker')).toHaveCount(2);
+  await expect(needsYou.getByRole('button', { name: 'Tokenizer report' })).toBeVisible();
+  await workers.getByTestId('project-worker').filter({ hasText: 'W5' }).click();
   await expect(panel.getByTestId('project-worker-detail')).toContainText('W5 · builder');
 });
-
 test('deleting asks first, and Cancel gives focus back to the project menu', async ({ page }) => {
   await openProject(page);
   const options = page.getByRole('button', { name: 'Project options' });
@@ -488,12 +474,12 @@ test('deleting asks first, and Cancel gives focus back to the project menu', asy
 });
 
 for (const scenario of [
-  { detail: '', text: 'Run a shell command', allows: false },
-  { detail: 'npm test', text: 'npm test', allows: true },
+  { detail: '', allows: false },
+  { detail: 'npm test', allows: true },
 ]) {
   test(`a worker's request ${scenario.allows ? 'with' : 'without'} details ${
     scenario.allows ? 'can' : 'cannot'
-  } be allowed from its row`, async ({ page }) => {
+  } be allowed from the chat`, async ({ page }) => {
     const bridge = await openProject(page);
     bridge.emit({
       type: 'approval.requested',
@@ -507,109 +493,102 @@ for (const scenario of [
         raw: null,
       },
     });
-    const needsYou = page.getByTestId('project-needs-you');
-    await expect(needsYou).toContainText(`Approve: ${scenario.text}`);
-    await expect(needsYou.getByRole('button', { name: 'Review' })).toBeVisible();
-    await expect(needsYou.getByRole('button', { name: 'Allow once' })).toHaveCount(
+    const prompt = page.getByTestId('project-prompt');
+    await expect(prompt).toContainText('Permission · T2 · Parser step 2');
+    await expect(prompt).toContainText('Run a shell command');
+    await expect(prompt.getByRole('button', { name: 'Open W2' })).toBeVisible();
+    await expect(prompt.getByRole('button', { name: /Allow once/ })).toHaveCount(
       scenario.allows ? 1 : 0,
     );
+    // The panel only says T2 needs the user.
+    const running = page.getByTestId('project-panel').getByRole('region', { name: 'Running' });
+    await expect(running).toContainText('Needs you');
+    if (!scenario.allows) return;
+    await prompt.getByRole('button', { name: /Allow once/ }).click();
+    await expect(prompt).toHaveCount(0);
+    await expect(page.getByTestId('project-answered')).toContainText('Allow once');
   });
 }
 
-test('a gated worker prompt shows once, as Deny and Approve with no reply', async ({ page }) => {
-  const bridge = await openProject(page);
-  gateWaiting(bridge);
-  await expect(page.getByTestId('sidebar-project-waiting')).toBeVisible();
-  const row = page.getByTestId('project-needs-you-row');
-  await expect(row).toHaveCount(1);
-  await expect(row).toContainText('Approve: deploy: vercel --prod');
-  await expect(row).toContainText('Parser step 2');
-  await expect(row.getByText('vercel --prod', { exact: true })).toHaveCount(0);
-  await expect(row.getByRole('button', { name: 'Allow once' })).toHaveCount(0);
-  await expect(row.getByRole('button', { name: /Answer|Reply/ })).toHaveCount(0);
-  await expect(row.getByRole('textbox')).toHaveCount(0);
-  await expect(row.getByRole('button', { name: 'Deny' })).toBeVisible();
-  await expect(
-    page.getByRole('list', { name: 'T2 workers' }).getByTestId('project-worker'),
-  ).toHaveCount(2);
-  await row.getByRole('button', { name: 'Approve' }).click();
-  await expect.poll(() => bridge.answers).toEqual([{ waitingId: 'gate-1', answer: 'Approve' }]);
-  await row.getByRole('button', { name: 'Review' }).click();
-  await expect(page.getByTestId('project-worker-detail')).toContainText('W2 · builder');
-});
-
-test('with the panel hidden, what waits shows above the composer and the bell brings it back', async ({
+test('a gated worker prompt asks once in the chat, as Approve and Deny with no reply, panel open or hidden', async ({
   page,
 }) => {
   const bridge = await openProject(page);
   gateWaiting(bridge);
+  await expect(page.getByTestId('sidebar-project-waiting')).toBeVisible();
+  const prompt = page.getByTestId('project-prompt');
+  await expect(prompt).toHaveCount(1);
+  await expect(prompt).toContainText('Approval · T2 · Parser step 2');
+  await expect(prompt).toContainText('deploy: vercel --prod');
+  await expect(prompt.getByText('vercel --prod', { exact: true })).toHaveCount(0);
+  await expect(prompt.getByRole('button', { name: /Allow once/ })).toHaveCount(0);
+  await expect(prompt.getByRole('textbox')).toHaveCount(0);
+  await expect(prompt.getByRole('button', { name: /Deny/ })).toBeVisible();
+  const panel = page.getByTestId('project-panel');
+  await expect(panel.getByRole('button', { name: /Approve|Deny/ })).toHaveCount(0);
+  await expect(
+    panel.getByRole('list', { name: 'T2 workers' }).getByTestId('project-worker'),
+  ).toHaveCount(2);
+  await prompt.getByRole('button', { name: 'Open W2' }).click();
+  await expect(page.getByTestId('project-worker-detail')).toContainText('W2 · builder');
+  // With the panel hidden, it still asks in the chat.
   await page.getByRole('button', { name: 'Hide tasks' }).click();
   await expect(page.getByTestId('project-panel')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Show tasks' })).toBeFocused();
-  const strip = page.getByTestId('project-waiting');
-  await expect(strip.getByText('deploy: vercel --prod', { exact: true })).toBeVisible();
-  await page.getByRole('button', { name: '1 waiting on you', exact: true }).click();
-  await expect(page.getByTestId('project-needs-you-row')).toBeVisible();
-  await expect(strip).toHaveCount(0);
-  await expect(page.getByRole('heading', { name: 'Tasks' })).toBeFocused();
-});
-test('a long gate is read in full before it can be approved from its row', async ({ page }) => {
-  const bridge = await openProject(page);
-  const text = `deploy: ${'vercel --prod --yes '.repeat(10)}`;
-  bridge.emit({
-    type: 'projects.snapshot',
-    projects: [
-      {
-        ...PROJECT,
-        waiting: [
-          {
-            id: 'gate-1',
-            kind: 'gate',
-            taskId: 'T2',
-            workerId: 'W2',
-            text,
-            options: [],
-            createdAt: 2,
-          },
-        ],
-      },
-    ],
-  });
-  const row = page.getByTestId('project-needs-you-row');
-  await expect(row.getByRole('button', { name: 'Deny' })).toBeVisible();
-  await expect(row.getByRole('button', { name: 'Approve' })).toHaveCount(0);
-  await row.getByRole('button', { name: 'Show all' }).click();
-  await row.getByRole('button', { name: 'Approve' }).click();
+  await prompt.getByRole('button', { name: /Approve/ }).click();
   await expect.poll(() => bridge.answers).toEqual([{ waitingId: 'gate-1', answer: 'Approve' }]);
+});
+
+test("a question is answered in the chat by its letter or in the user's own words", async ({
+  page,
+}) => {
+  const bridge = await openProject(page);
+  const question = { id: 'q-1', kind: 'question' as const, createdAt: 2 };
+  const waiting = [
+    { ...question, text: 'Which tokenizer?', options: ['Old', 'New'] },
+    { ...question, id: 'q-2', text: 'Keep the flag?', options: ['Yes', 'No'], createdAt: 3 },
+  ];
+  bridge.emit({ type: 'projects.snapshot', projects: [{ ...PROJECT, waiting }] });
+  const prompts = page.getByTestId('project-prompt');
+  await expect(prompts).toHaveCount(2);
+  // Letters typed in the composer pick nothing.
+  await page.getByRole('textbox', { name: 'Message the lead' }).pressSequentially('b');
+  const first = prompts.filter({ hasText: 'Which tokenizer?' });
+  await first.getByRole('button', { name: /Old/ }).focus();
+  await page.keyboard.press('ArrowDown');
+  await expect(first.getByRole('button', { name: /New/ })).toBeFocused();
+  expect(bridge.answers).toEqual([]);
+  await page.keyboard.press('b');
+  await expect.poll(() => bridge.answers).toEqual([{ waitingId: 'q-1', answer: 'New' }]);
+  const second = prompts.filter({ hasText: 'Keep the flag?' });
+  await second.getByRole('textbox', { name: 'Something else' }).fill('Only for one release');
+  await page.keyboard.press('Enter');
+  await expect
+    .poll(() => bridge.answers)
+    .toEqual([
+      { waitingId: 'q-1', answer: 'New' },
+      { waitingId: 'q-2', answer: 'Only for one release' },
+    ]);
+  bridge.emit({ type: 'projects.snapshot', projects: [PROJECT] });
+  await expect(prompts).toHaveCount(0);
+  const answered = page.getByTestId('project-answered');
+  await expect(answered).toHaveCount(2);
+  await expect(answered.first()).toContainText('Which tokenizer?');
+  await expect(answered.first()).toContainText('New');
+  await expect(answered.last()).toContainText('Only for one release');
 });
 
 test('an archived project shows what waits but takes no answer', async ({ page }) => {
   const bridge = await openProject(page);
-  bridge.emit({
-    type: 'projects.snapshot',
-    projects: [
-      {
-        ...PROJECT,
-        archivedAt: 3,
-        waiting: [
-          {
-            id: 'q-1',
-            kind: 'question',
-            taskId: 'T2',
-            text: 'Which tokenizer?',
-            options: [],
-            createdAt: 2,
-          },
-        ],
-      },
-    ],
-  });
-  const row = page.getByTestId('project-needs-you-row');
-  await expect(row).toContainText('Which tokenizer?');
-  await expect(row).toContainText('Unarchive the project to answer.');
-  await expect(row.getByRole('button', { name: 'Answer' })).toHaveCount(0);
+  const question = { id: 'q-1', kind: 'question' as const, taskId: 'T2', createdAt: 2 };
+  const waiting = [{ ...question, text: 'Which tokenizer?', options: ['Old', 'New'] }];
+  bridge.emit({ type: 'projects.snapshot', projects: [{ ...PROJECT, archivedAt: 3, waiting }] });
+  const prompt = page.getByTestId('project-prompt');
+  await expect(prompt).toContainText('Which tokenizer?');
+  await expect(prompt).toContainText('Unarchive the project to answer.');
+  await expect(prompt.getByRole('button')).toHaveCount(0);
+  await expect(prompt.getByRole('textbox')).toHaveCount(0);
 });
-
 test('a task no worker has started shows what done means from the keyboard', async ({ page }) => {
   const bridge = await openProject(page);
   bridge.emit({
@@ -753,22 +732,102 @@ test('Open on a handoff the lead read shows it in the Tasks panel, even when hid
   await expect(panel.getByRole('heading', { name: 'Tasks' })).toBeVisible();
 });
 
-test('with the panel hidden, a long request scrolls in its strip and the composer stays on screen', async ({
+test("the lead's chat shows a wake's answer as the answered question, not as the user's words", async ({
+  page,
+}) => {
+  const base = {
+    appSessionId: LEAD.appSessionId,
+    sourceSessionId: LEAD.appSessionId,
+    role: 'primary' as const,
+  };
+  const wake = [
+    'From DROIDEX, not the user: your Project woke you.',
+    'This is wake 2 of 30 on the current goal.',
+    '',
+    'The user sent a message (wake 0b6adf21-0000-4000-8000-000000000001):',
+    'You asked: Which tokenizer?',
+    'The user answered: The new one',
+    '',
+  ].join('\n');
+  await openProject(page, {
+    project: { ...PROJECT, lead: { provider: 'droid', appSessionId: LEAD.appSessionId } },
+    lead: {
+      session: LEAD,
+      transcript: [
+        { ...base, id: 'ask', kind: 'text', author: 'user', text: 'Rewrite the parser', ts: 1 },
+        { ...base, id: 'asking', kind: 'text', text: 'One question first.', ts: 2 },
+        { ...base, id: 'wake', kind: 'text', author: 'user', text: wake, ts: 3 },
+        { ...base, id: 'reply', kind: 'text', text: 'Switching to the new tokenizer.', ts: 4 },
+      ],
+    },
+  });
+  const chat = page.getByRole('region', { name: 'Project chat' });
+  const answered = chat.getByTestId('project-answered');
+  await expect(answered).toContainText('Which tokenizer?');
+  await expect(answered).toContainText('The new one');
+  await expect(chat.getByText(/You asked:/)).toHaveCount(0);
+  await expect(chat.getByText('Switching to the new tokenizer.')).toBeVisible();
+});
+
+test('a long gate reads in full in the chat, and the composer stays on screen', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1200, height: 600 });
   const bridge = await openProject(page);
-  await page.getByRole('button', { name: 'Hide tasks' }).click();
   const gate = { id: 'gate-1', kind: 'gate' as const, taskId: 'T2', workerId: 'W2', options: [] };
   const text = `deploy: ${'vercel --prod --yes '.repeat(200)}`;
-  bridge.emit({
-    type: 'projects.snapshot',
-    projects: [{ ...PROJECT, waiting: [{ ...gate, text, createdAt: 2 }] }],
-  });
-  const strip = page.getByTestId('project-waiting');
-  await expect(strip.getByText(text)).toBeVisible();
+  const waiting = [{ ...gate, text, createdAt: 2 }];
+  bridge.emit({ type: 'projects.snapshot', projects: [{ ...PROJECT, waiting }] });
+  const prompt = page.getByTestId('project-prompt');
+  await expect(prompt.getByText(text)).toBeVisible();
   const send = await page.getByRole('button', { name: 'Send to the lead' }).boundingBox();
   expect((send?.y ?? 0) + (send?.height ?? 0)).toBeLessThanOrEqual(600);
-  await strip.getByRole('button', { name: 'Approve' }).click();
+  await prompt.getByRole('button', { name: /Approve/ }).click();
   await expect.poll(() => bridge.answers).toEqual([{ waitingId: 'gate-1', answer: 'Approve' }]);
+  // Once settled, the prompt reads as answered where it was asked.
+  bridge.emit({ type: 'projects.snapshot', projects: [PROJECT] });
+  await expect(prompt).toHaveCount(0);
+  const answered = page.getByTestId('project-answered');
+  await expect(answered).toContainText('deploy: vercel');
+  await expect(answered).toContainText('Approve');
+});
+
+test("a gate on a worker's later request takes no approval until that request reads in full", async ({
+  page,
+}) => {
+  const bridge = await openProject(page);
+  const request = { appSessionId: 'worker-2', kind: 'exec' as const, canAlwaysAllow: false };
+  for (const [requestId, detail] of [
+    ['run-1', 'npm test'],
+    ['deploy-1', 'vercel --prod\n--yes'],
+  ])
+    bridge.emit({
+      type: 'approval.requested',
+      request: { ...request, requestId, detail, title: 'Run a shell command', raw: null },
+    });
+  const gate = { id: 'gate-1', kind: 'gate' as const, taskId: 'T2', workerId: 'W2', options: [] };
+  const waiting = [{ ...gate, requestId: 'deploy-1', text: 'deploy: vercel --prod', createdAt: 2 }];
+  bridge.emit({ type: 'projects.snapshot', projects: [{ ...PROJECT, waiting }] });
+  const prompt = page.getByTestId('project-prompt').filter({ hasText: 'Approval' });
+  await expect(prompt.getByRole('button', { name: /Deny/ })).toBeVisible();
+  await expect(prompt.getByRole('button', { name: /Approve/ })).toHaveCount(0);
+  await expect(prompt).toContainText('Open W2 to read the whole request before approving it.');
+});
+
+test('a failure keeps asking until the lead settles it, once the user has told the lead', async ({
+  page,
+}) => {
+  const bridge = await openProject(page);
+  const failure = { id: 'f-1', kind: 'failure' as const, taskId: 'T2', options: [], createdAt: 2 };
+  const waiting = [{ ...failure, text: 'T2 hit its usage limit.' }];
+  bridge.emit({ type: 'projects.snapshot', projects: [{ ...PROJECT, waiting }] });
+  const prompt = page.getByTestId('project-prompt');
+  await prompt.getByRole('textbox', { name: 'Tell the lead what to do' }).fill('Wait an hour');
+  await page.keyboard.press('Enter');
+  await expect.poll(() => bridge.answers).toEqual([{ waitingId: 'f-1', answer: 'Wait an hour' }]);
+  await expect(prompt).toContainText(
+    'Sent to the lead. This stays open until the lead settles it.',
+  );
+  await expect(prompt.getByRole('textbox')).toHaveCount(0);
+  await expect(page.getByTestId('project-answered')).toContainText('Wait an hour');
 });
