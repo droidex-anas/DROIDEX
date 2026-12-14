@@ -37,7 +37,15 @@ function ignored(part: string): boolean {
   return part.startsWith('.') || ignoredFolders.has(part);
 }
 
+// A pasted image has no name of its own: the manifest falls back to this.
+const UNNAMED_UPLOAD = /^Attachment\.[a-z0-9]{1,16}$/i;
+
 export function capturedTitle(path: string, content: Buffer, input: SaveArtifactInput): string {
+  if (input.tags?.includes('attachment')) {
+    const chat = input.threadTitle?.trim();
+    if (!chat || !UNNAMED_UPLOAD.test(input.title)) return input.title;
+    return `${chat} · ${inferArtifactKind(path) === 'image' ? 'Image' : 'File'}`;
+  }
   if (input.authorKind === 'user' || input.title !== basename(path)) return input.title;
   const ext = extname(path);
   const stem = basename(path, ext).replace(/[-_]+/g, ' ').trim();
@@ -112,7 +120,9 @@ export function captureFile(
     // Files referenced in a transcript may no longer exist.
     return;
   }
-  const at = Math.min(Date.now(), Math.trunc(file.at ?? stat.mtimeMs));
+  // A project file dates from its last write, so an older run never becomes current.
+  const written = from === 'project' ? stat.mtimeMs : (file.at ?? stat.mtimeMs);
+  const at = Math.min(Date.now(), Math.trunc(written));
   const signature = `${String(stat.mtimeMs)}:${String(stat.ctimeMs)}:${String(stat.size)}`;
   try {
     return library.captureSource(path, signature, {
@@ -144,29 +154,44 @@ const sentAttachment = z.object({
   lastReferencedAt: z.number().finite(),
 });
 
+const ATTACHMENT_OBJECT = /chat-attachments\/objects\/([a-f0-9]{64}\.[a-z0-9]{1,16})\b/g;
+
 // The object directory also holds drafts. Only Electron's committed manifest
 // establishes that the user actually sent an attachment.
-function* sentFiles(profile: string, since: number): Generator<FileCandidate> {
-  const dir = join(profile, 'chat-attachments');
+function sentAttachments(profile: string): Map<string, z.infer<typeof sentAttachment>> {
+  const sent = new Map<string, z.infer<typeof sentAttachment>>();
   let raw: unknown;
   try {
-    raw = JSON.parse(readFileSync(join(dir, 'attachments.json'), 'utf8'));
+    raw = JSON.parse(readFileSync(join(profile, 'chat-attachments', 'attachments.json'), 'utf8'));
   } catch (error) {
-    if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return;
+    if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return sent;
     throw error;
   }
-  const manifest = attachments.parse(raw);
-  for (const [name, value] of Object.entries(manifest.objects)) {
+  for (const [name, value] of Object.entries(attachments.parse(raw).objects)) {
     if (!/^[a-f0-9]{64}\.[a-z0-9]{1,16}$/.test(name)) continue;
     const entry = sentAttachment.safeParse(value);
-    if (!entry.success || entry.data.lastReferencedAt < since) continue;
-    yield {
-      root: profile,
-      path: join(dir, 'objects', name),
-      from: 'attachment',
-      title: entry.data.name ?? `Attachment${extname(name)}`,
-      at: entry.data.lastReferencedAt,
-    };
+    if (entry.success) sent.set(name, entry.data);
+  }
+  return sent;
+}
+
+function attachmentFile(
+  profile: string,
+  name: string,
+  entry: z.infer<typeof sentAttachment>,
+): FileCandidate {
+  return {
+    root: profile,
+    path: join(profile, 'chat-attachments', 'objects', name),
+    from: 'attachment',
+    title: entry.name ?? `Attachment${extname(name)}`,
+    at: entry.lastReferencedAt,
+  };
+}
+
+function* sentFiles(profile: string, since: number): Generator<FileCandidate> {
+  for (const [name, entry] of sentAttachments(profile)) {
+    if (entry.lastReferencedAt >= since) yield attachmentFile(profile, name, entry);
   }
 }
 
@@ -239,6 +264,8 @@ export class SessionFiles {
   private readonly written = new Map<string, number>();
   private readonly generatedImages = new Map<string, { candidates: string[]; at: number }>();
   private readonly labels = new Map<string, string>();
+  // Uploads the user sent in this chat, by object file name.
+  private readonly attachments = new Set<string>();
   private partial = '';
   private messageId?: string;
 
@@ -273,6 +300,10 @@ export class SessionFiles {
 
   observe(event: TranscriptEvent): void {
     if (event.role !== 'primary' || event.transient) return;
+    if (event.kind === 'text' && event.author === 'user') {
+      const refs = [event.text ?? '', ...(event.images ?? [])].join('\n');
+      for (const match of refs.matchAll(ATTACHMENT_OBJECT)) this.attachments.add(match[1]);
+    }
     if (event.kind === 'text' && event.author !== 'user' && event.text)
       this.observeLabels(event, event.text);
     else this.partial = '';
@@ -323,6 +354,19 @@ export class SessionFiles {
             origin,
             realRoots,
           )?.changed
+        )
+          count++;
+      }
+    }
+    // An upload names the chat it was sent in, so it can be found and named by it.
+    if (this.attachments.size) {
+      const sent = sentAttachments(library.userDataDir);
+      for (const name of this.attachments) {
+        const entry = sent.get(name);
+        if (!entry || entry.lastReferencedAt < since) continue;
+        if (
+          captureFile(library, attachmentFile(library.userDataDir, name, entry), origin, realRoots)
+            ?.changed
         )
           count++;
       }

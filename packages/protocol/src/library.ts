@@ -177,6 +177,8 @@ export interface MemoryTidyState {
   threshold: number;
 }
 
+export type ArtifactUploads = 'exclude' | 'as-files';
+
 export interface LibrarySnapshotCounts {
   activeFiles: number;
   archivedFiles: number;
@@ -195,8 +197,6 @@ export interface LibrarySnapshot {
   memoryTidy: MemoryTidyState;
   counts?: LibrarySnapshotCounts;
 }
-
-export type ArtifactDateFilter = 'all' | 'today' | 'week' | 'month';
 
 export type MemoryBulkAction = 'delete_selected' | 'retire_selected';
 
@@ -225,9 +225,12 @@ export type LibraryCommand =
       query?: string;
       kind?: ArtifactKind;
       excludeKind?: ArtifactKind;
+      /**
+       * Files the user attached to a chat. 'exclude' leaves them out; 'as-files'
+       * counts them as kind 'file', whatever they hold.
+       */
+      uploads?: ArtifactUploads;
       projectId?: string;
-      provider?: ProviderKind;
-      dateRange?: ArtifactDateFilter;
       includeArchived?: boolean;
     }
   | {

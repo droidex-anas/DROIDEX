@@ -84,7 +84,8 @@ export async function captureTranscript(
   const stat = statSync(path);
   if (!stat.isFile() || stat.mtimeMs < since) return 0;
   const key = `capture:transcript:${summary.appSessionId}:${segment}`;
-  const stamp = `v2:${String(stat.size)}:${String(stat.mtimeMs)}`;
+  // v3 reads which chat sent each upload, so earlier chats are read once more.
+  const stamp = `v3:${String(stat.size)}:${String(stat.mtimeMs)}`;
   if (library.metaValue(key) === stamp) return 0;
 
   const reader = await SessionTranscriptReader.open(summary.appSessionId, segment, path, 'primary');

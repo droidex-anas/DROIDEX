@@ -358,6 +358,28 @@ export function LibraryView({
       setMemoryEditorEntry(null);
     });
 
+  const sectionSwitch = (
+    <SegmentedControl<LibraryTab>
+      label="Library sections"
+      size="md"
+      value={tab}
+      onChange={(next) => {
+        setTab(next);
+        setMemoryPanel(null);
+      }}
+      options={sections.map(({ value, label, count }) => ({
+        value,
+        label,
+        trailing:
+          count > 0 ? (
+            <CountBadge size="sm" tone={tab === value ? 'active' : 'recessed'}>
+              {count}
+            </CountBadge>
+          ) : undefined,
+      }))}
+    />
+  );
+
   const page = (
     <Page measure="wide" scrollRef={scrollRef} inert={!!openArtifact} className="isolate">
       <PageHeader
@@ -492,56 +514,39 @@ export function LibraryView({
         }
       />
 
-      <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
-        <SegmentedControl<LibraryTab>
-          label="Library sections"
-          size="md"
-          value={tab}
-          onChange={(next) => {
-            setTab(next);
-            setMemoryPanel(null);
-          }}
-          options={sections.map(({ value, label, count }) => ({
-            value,
-            label,
-            trailing:
-              count > 0 ? (
-                <CountBadge size="sm" tone={tab === value ? 'active' : 'recessed'}>
-                  {count}
-                </CountBadge>
-              ) : undefined,
-          }))}
-        />
-        {tab === 'memory' && (
-          <div className="flex items-center gap-1">
-            <Tooltip label="See when agents accessed personal memories">
-              <Button
-                variant="ghost"
-                size="sm"
-                aria-pressed={memoryPanel === 'personal'}
-                onClick={() => {
-                  setMemoryPanel(memoryPanel === 'personal' ? null : 'personal');
-                }}
-              >
-                Personal log
-              </Button>
-            </Tooltip>
-            <Tooltip label="Preview the shared header and manage harness settings">
-              <Button
-                variant="ghost"
-                size="sm"
-                aria-pressed={memoryPanel === 'settings'}
-                onClick={() => {
-                  setMemoryPanel(memoryPanel === 'settings' ? null : 'settings');
-                }}
-              >
-                Header &amp; harnesses
-              </Button>
-            </Tooltip>
-          </div>
-        )}
-      </div>
-
+      {(tab === 'memory' || !snapshot) && (
+        <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
+          {sectionSwitch}
+          {tab === 'memory' && (
+            <div className="flex items-center gap-1">
+              <Tooltip label="See when agents accessed personal memories">
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  aria-pressed={memoryPanel === 'personal'}
+                  onClick={() => {
+                    setMemoryPanel(memoryPanel === 'personal' ? null : 'personal');
+                  }}
+                >
+                  Personal log
+                </Button>
+              </Tooltip>
+              <Tooltip label="Preview the shared header and manage harness settings">
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  aria-pressed={memoryPanel === 'settings'}
+                  onClick={() => {
+                    setMemoryPanel(memoryPanel === 'settings' ? null : 'settings');
+                  }}
+                >
+                  Header &amp; harnesses
+                </Button>
+              </Tooltip>
+            </div>
+          )}
+        </div>
+      )}
       {error && (
         <div className="mb-4 flex items-center justify-between gap-3 rounded-xl bg-danger-soft px-4 py-3 text-body text-danger">
           <span>{error}</span>
@@ -570,6 +575,7 @@ export function LibraryView({
             key={tab}
             scrollRef={scrollRef}
             changesOnly={tab === 'changes'}
+            sections={sectionSwitch}
             artifacts={tab === 'changes' ? changes : files}
             totalCount={tab === 'changes' ? totalChangesCount : totalFilesCount}
             totalActiveCount={tab === 'changes' ? activeChangesCount : activeFilesCount}
