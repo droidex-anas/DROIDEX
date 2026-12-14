@@ -378,14 +378,15 @@ test('automatic PR discovery preserves names and pins and does not churn a full 
   assert.equal(loadStored(merged ?? {})['chat-0']?.pullRequests?.[0]?.observedAt, 30);
   // Closed by its watch and reopened before discovery looked again: the open
   // read restamps once, and agrees from then on.
-  const closedBy = (lastCheckedAt: number) => ({
+  const closedBy = (lastCheckedAt: number, failed = false) => ({
     'chat-0': {
+      ...(failed ? { lastError: 'gh failed' } : {}),
       appSessionId: 'chat-0',
       repoCwd: '/repo',
       prUrl: pr.url,
       prNumber: pr.number,
       enabled: false,
-      status: 'stopped' as const,
+      status: failed ? ('error' as const) : ('stopped' as const),
       maxWakes: 5,
       wakesUsed: 0,
       prState: 'CLOSED' as const,
@@ -394,6 +395,11 @@ test('automatic PR discovery preserves names and pins and does not churn a full 
   });
   assert.equal(
     linkChatsPullRequest(seen, ['chat-0'], { ...pr, observedAt: 20 }, null, closedBy(5)),
+    null,
+  );
+  // A failed poll read nothing, so it is no news.
+  assert.equal(
+    linkChatsPullRequest(seen, ['chat-0'], { ...pr, observedAt: 20 }, null, closedBy(15, true)),
     null,
   );
   const reopened = linkChatsPullRequest(

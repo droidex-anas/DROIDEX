@@ -402,13 +402,15 @@ function sameRead(a: ChatPullRequest, b: ChatPullRequest): boolean {
 
 /* Whether a chat's watch read the PR otherwise after the saved link's stamp:
    a fresh read that matches the saved link is then still news, so a PR that
-   closed and reopened between two discovery reads shows open again. */
+   closed and reopened between two discovery reads shows open again. A failed
+   poll moves lastCheckedAt without reading the PR. */
 function watchReadOtherwise(
   watch: PrAutoFixWatch | undefined,
   saved: ChatPullRequest,
   read: ChatPullRequest,
 ): boolean {
   if (!watch?.prUrl || !watch.prState || watch.lastCheckedAt === undefined) return false;
+  if (watch.status === 'error' || watch.lastError) return false;
   return (
     canonicalPrUrl(watch.prUrl) === canonicalPrUrl(saved.url) &&
     watch.prState !== read.state.toUpperCase() &&

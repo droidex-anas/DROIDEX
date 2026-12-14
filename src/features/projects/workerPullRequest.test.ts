@@ -82,6 +82,15 @@ test("a failed watch poll's stale open read never outranks the chat link", () =>
   }
 });
 
+test('a stopped watch that last read the PR open never reopens a closed chat link', () => {
+  // Stopping a failed watch clears its error but keeps its last check time.
+  const stopped = { ...watch('OPEN'), lastCheckedAt: 400 };
+  const closed = { pullRequests: [{ ...link(URL7, 'CLOSED'), observedAt: 300 }] };
+  const shown = workerPullRequest(URL7, closed, stopped);
+  assert.equal(shown?.pr.state, 'CLOSED');
+  assert.equal(shown?.watchable, false);
+});
+
 test('a merged read stands, however old: GitHub never reopens a merged PR', () => {
   const stale = { pullRequests: [{ ...link(URL7, 'OPEN'), observedAt: 300 }] };
   const merged = workerPullRequest(URL7, stale, { ...watch('MERGED'), lastCheckedAt: 200 });

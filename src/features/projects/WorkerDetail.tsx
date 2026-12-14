@@ -93,6 +93,6 @@ function WorkerPullRequest({ appSessionId, url }: { appSessionId: string; url?: 
   const shown = workerPullRequest(url, metadata, watch);
   if (!shown) return null;
   if (shown.watchable)
-    return <AutoFixPr surface="header" appSessionId={appSessionId} pr={shown.pr} />;
+    return <AutoFixPr surface="header" keepPr appSessionId={appSessionId} pr={shown.pr} />;
   return <PullRequestChip url={shown.pr.url} />;
 }

@@ -88,6 +88,26 @@ test('open PR chip and switch reflect live state, pause, reset affordance and cl
   );
   assert.doesNotMatch(render(watch, 'CLOSED'), /Auto-fix PR/);
 });
+test("a chat's header follows its watch to another PR, unless the caller chose the PR", () => {
+  const pr8 = { ...pr, number: 8, url: 'https://github.com/o/r/pull/8' };
+  const header = (keepPr: boolean) =>
+    renderToStaticMarkup(
+      createElement(StaticStoreProvider, {
+        state: { ...initialState, prAutoFixWatches: { chat: { ...watch, prState: 'OPEN' } } },
+        dispatch: () => {},
+        children: createElement(AutoFixPr, {
+          appSessionId: 'chat',
+          pr: pr8,
+          surface: 'header',
+          keepPr,
+        }),
+      }),
+    );
+  assert.match(header(false), /PR #12, Auto-fix PR: Watching/);
+  const kept = header(true);
+  assert.match(kept, /PR #8, Auto-fix PR: Off/);
+  assert.doesNotMatch(kept, /#12/);
+});
 test("a chat link's owner casing still finds its lowercase watch", () => {
   const props = { appSessionId: 'chat', pr: { ...pr, url: 'https://github.com/O/R/pull/12' } };
   const markup = renderToStaticMarkup(

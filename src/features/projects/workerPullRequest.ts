@@ -39,24 +39,23 @@ function shownState(
   // GitHub never reopens a merged PR.
   if (pr.state.toUpperCase() === 'MERGED' || watch.prState === 'MERGED') return 'MERGED';
   if (!linked) return watch.prState;
-  // A failed poll moves lastCheckedAt without reading the PR.
+  // A failed poll moves lastCheckedAt without reading the PR, and stopping a
+  // failed watch clears its error but keeps that time.
   if (watch.status === 'error' || watch.lastError) return linked.state;
-  return newerRead(linked, watch, watch.prState);
+  if (!watch.enabled && watch.prState === 'OPEN' && linked.state.toUpperCase() !== 'OPEN')
+    return linked.state;
+  return newerRead(linked, watch.lastCheckedAt, watch.prState);
 }
 
 /* The newer of the link's and the watch's reads. Without a stamp on one side:
-   a watch that checked wins unless it is stopped and last read open what the
-   link reads closed, a stamped link wins over an unchecked watch, and with no
-   stamps a closed link stands. */
-function newerRead(linked: ChatPullRequest, watch: PrAutoFixWatch, watched: string) {
-  const checkedAt = watch.lastCheckedAt;
+   a watch that checked wins, a stamped link wins over an unchecked watch, and
+   with no stamps a closed link stands. */
+function newerRead(linked: ChatPullRequest, checkedAt: number | undefined, watched: string) {
   const { observedAt } = linked;
   if (observedAt !== undefined)
     return checkedAt !== undefined && checkedAt >= observedAt ? watched : linked.state;
-  const linkOpen = linked.state.toUpperCase() === 'OPEN';
-  const stoppedOpen = !watch.enabled && watched === 'OPEN';
-  if (checkedAt !== undefined && !(stoppedOpen && !linkOpen)) return watched;
-  return linkOpen ? watched : linked.state;
+  if (checkedAt !== undefined) return watched;
+  return linked.state.toUpperCase() === 'OPEN' ? watched : linked.state;
 }
 
 // A PR known only by its URL, which its chat has not read yet.
