@@ -2,7 +2,6 @@ import { useSyncExternalStore } from 'react';
 import type {
   ProjectCommand,
   ProjectEvent,
-  ProjectFileEntry,
   ProjectPlan,
   ProjectView,
   ProviderKind,
@@ -132,38 +131,12 @@ export async function readProjectPlan(projectId: string): Promise<ProjectPlan | 
   ).plan;
 }
 
-export async function listProjectFiles(projectId: string): Promise<ProjectFileEntry[]> {
-  return (
-    await request('project.files.result', (requestId) => ({
-      type: 'project.files.list',
-      requestId,
-      projectId,
-    }))
-  ).files;
-}
-
 export function readProjectFile(projectId: string, path: string) {
   return request('project.file.result', (requestId) => ({
     type: 'project.file.read',
     requestId,
     projectId,
     path,
-  }));
-}
-
-export function writeProjectFile(
-  projectId: string,
-  path: string,
-  content: string,
-  baseVersion: string | undefined,
-) {
-  return request('project.file.result', (requestId) => ({
-    type: 'project.file.write',
-    requestId,
-    projectId,
-    path,
-    content,
-    ...(baseVersion === undefined ? {} : { baseVersion }),
   }));
 }
 

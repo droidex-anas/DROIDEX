@@ -402,6 +402,18 @@ test('direct brief and handoff edits sync only the matching task and worker file
   assert.match((await read(secondHandoff)).content, /Reviewed/);
 });
 
+test('a quiet handoff update keeps the time the worker last reported', async (t) => {
+  const { call, worker, record, service, id } = await lead(t);
+  await call('start_agent', start);
+  await worker(0)('report', { status: 'blocked', message: 'T1 blocked' });
+  const sentAt = service.read(id).tasks[0].workers[0].reportedAt;
+  assert.ok(sentAt);
+  const handoffAt = record().tasks[0].workers[0].handoffUpdatedAt ?? 0;
+  await worker(0)('report', { status: 'working', summary: 'Still going' });
+  assert.ok((record().tasks[0].workers[0].handoffUpdatedAt ?? 0) > handoffAt);
+  assert.equal(service.read(id).tasks[0].workers[0].reportedAt, sentAt);
+});
+
 test('shared workers own independent questions, gates and one-shot grants across reload', async (t) => {
   const { call, record, worker, id, service, open } = await lead(t);
   await call('start_agent', start);

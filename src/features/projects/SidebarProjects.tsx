@@ -10,7 +10,6 @@ import {
 import { isEmbedded } from '../../lib/embed';
 import { sessionIsLive, sessionIsUnread } from '../../lib/sessions';
 import { opensInNewTab } from '../../lib/shortcuts';
-import { CountBadge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
 import { Row, RowCaret } from '../../components/ui/Row';
 import { SectionHeader } from '../../components/ui/SectionHeader';
@@ -89,8 +88,17 @@ export function SidebarProjects() {
         key={project.id}
         data-testid="sidebar-project"
         aria-current={state.activeProjectId === project.id ? 'page' : undefined}
+        // Needing the user outranks working, as on a chat's row.
         icon={
-          busy ? (
+          waiting > 0 ? (
+            <span className="relative flex" data-testid="sidebar-project-waiting">
+              <Project className="size-icon-md" />
+              <span
+                aria-hidden
+                className="absolute -right-0.5 -top-0.5 size-1.5 rounded-full bg-warning"
+              />
+            </span>
+          ) : busy ? (
             <Spinner
               size={14}
               aria-label="Working"
@@ -104,19 +112,13 @@ export function SidebarProjects() {
           <>
             {unread && <span className="sr-only">Unread: </span>}
             {project.name}
+            {waiting > 0 && <span className="sr-only">, {waiting} waiting on you</span>}
           </>
         }
         labelClassName={unread ? 'font-semibold' : undefined}
         active={state.activeProjectId === project.id}
         onClick={click}
         onAuxClick={click}
-        meta={
-          waiting > 0 ? (
-            <CountBadge tone="active" size="sm" aria-label={`${String(waiting)} waiting on you`}>
-              {waiting}
-            </CountBadge>
-          ) : undefined
-        }
       />
     );
   };

@@ -329,6 +329,7 @@ export default function PromptInput({
   compact = false,
   placeholder,
   designTools,
+  modelControl,
   centered = false,
 }: {
   // The chat this composer writes into; null drafts a new chat.
@@ -341,6 +342,8 @@ export default function PromptInput({
   placeholder?: string;
   /** Controls a Design surface adds to the Design composer's row, after the design system. */
   designTools?: ReactNode;
+  /** Takes the model chip's place, for a chat whose harness and model another owner picks, such as a Project's lead. */
+  modelControl?: ReactNode;
   /** The composer stands mid-page with room below it, so its pickers open downward. */
   centered?: boolean;
 }) {
@@ -2261,7 +2264,7 @@ export default function PromptInput({
           )}
           {designTools}
           <div ref={modelControlsRef} className="ml-auto flex shrink-0 items-center gap-1">
-            {modelPicker}
+            {modelControl ?? modelPicker}
             {!editsRoles && (
               <ReasoningChip
                 appSessionId={appSessionId}

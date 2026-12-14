@@ -190,8 +190,12 @@ export class ProjectService {
     return service;
   }
 
+  private view(record: ProjectRecord): ProjectView {
+    return view(record, this.folder.folder(record.id));
+  }
+
   list(): ProjectView[] {
-    return this.records.map(view);
+    return this.records.map((record) => this.view(record));
   }
 
   /** The record as last saved; a change replaces it, so a held copy never changes under the reader. */
@@ -221,7 +225,7 @@ export class ProjectService {
   }
 
   read(projectId: string): ProjectView {
-    return view(this.record(projectId));
+    return this.view(this.record(projectId));
   }
 
   leadRecord(projectId: string): Readonly<ProjectRecord> {
@@ -248,7 +252,7 @@ export class ProjectService {
       )
         throw new Error("This Project's lead changed while its chat was starting.");
       await this.writeLeadAfter(
-        await this.replace({ ...record, lead: { ...record.lead, appSessionId } }),
+        await this.replace(withLead(record, { ...record.lead, appSessionId })),
       );
     });
   }
@@ -302,7 +306,7 @@ export class ProjectService {
         await this.folder.remove(record.id);
         throw error;
       }
-      return view(record);
+      return this.view(record);
     });
   }
 
@@ -312,7 +316,7 @@ export class ProjectService {
       if (!trimmed) throw new Error('A Project needs a name.');
       const record = await this.replace({ ...this.record(projectId), name: trimmed });
       await this.writeLead(record);
-      return view(record);
+      return this.view(record);
     });
   }
 
@@ -321,8 +325,8 @@ export class ProjectService {
     return this.change(async () => {
       const record = this.record(projectId);
       if (record.lead.provider === lead.provider && record.lead.modelId === lead.modelId)
-        return view(record);
-      return view(await this.writeLeadAfter(await this.replace({ ...record, lead })));
+        return this.view(record);
+      return this.view(await this.writeLeadAfter(await this.replace(withLead(record, lead))));
     });
   }
 
@@ -342,7 +346,7 @@ export class ProjectService {
       } else delete next.archivedAt;
       const saved = await this.replace(next);
       if (archived) this.claimedWakeIds.delete(projectId);
-      return view(await this.writeLeadAfter(saved));
+      return this.view(await this.writeLeadAfter(saved));
     });
   }
 
@@ -1436,6 +1440,7 @@ export class ProjectService {
           .trim()
           .split(/\r\n?|\n/, 1)[0]
           .trim();
+        worker.reportedAt = Date.now();
       }
       if (terminal) {
         worker.state = edit.status === 'done' ? 'done' : 'stopped';
@@ -1957,7 +1962,12 @@ export class ProjectService {
       // Past the wake cap too, for that one wake.
       const goalWakes = Math.min(record.goalWakes, WAKE_CAP - 1);
       await this.writeLeadAfter(
-        await this.replace({ ...withoutHeldLead(record), lead, waiting, inbox, goalWakes }),
+        await this.replace({
+          ...withLead(withoutHeldLead(record), lead),
+          waiting,
+          inbox,
+          goalWakes,
+        }),
       );
     });
   }
@@ -2170,6 +2180,14 @@ function withoutHeldLead(record: Readonly<ProjectRecord>): ProjectRecord {
   return released;
 }
 
+// A replaced lead that had a chat stays on the record, so the Project's conversation keeps its words.
+function withLead(record: ProjectRecord, lead: ProjectLead): ProjectRecord {
+  const { appSessionId } = record.lead;
+  if (!appSessionId || appSessionId === lead.appSessionId) return { ...record, lead };
+  const previous = { ...record.lead, appSessionId };
+  return { ...record, lead, earlierLeads: [...(record.earlierLeads ?? []), previous] };
+}
+
 function interruptedStartText(taskId: string, workerId: string): string {
   return `DROIDEX stopped while ${taskId}'s worker ${workerId} was starting, so it cannot tell whether ${workerId} began. Its worktree, brief and slot are kept, and it will not be resumed or started again until you check it.`;
 }
@@ -2321,13 +2339,15 @@ function checkPlanEdits(
   }
 }
 
-function view(record: ProjectRecord): ProjectView {
+function view(record: ProjectRecord, folder: string): ProjectView {
   return {
     id: record.id,
     name: record.name,
     goal: record.goal,
     cwd: record.cwd,
+    folder,
     lead: record.lead,
+    ...(record.earlierLeads && { earlierLeads: record.earlierLeads }),
     tasks: record.tasks.map(({ id, state, workers, resolvedSummary }) => ({
       id,
       state,
@@ -2342,6 +2362,8 @@ function view(record: ProjectRecord): ProjectView {
           appSessionId,
           pullRequestUrl,
           sharedWorktreeFrom,
+          lastReport,
+          reportedAt,
         }) => ({
           id,
           label,
@@ -2351,6 +2373,8 @@ function view(record: ProjectRecord): ProjectView {
           ...(appSessionId && { appSessionId }),
           ...(pullRequestUrl && { pullRequestUrl }),
           ...(sharedWorktreeFrom && { sharedWorktreeFrom }),
+          ...(lastReport && { lastReport }),
+          ...(reportedAt !== undefined && { reportedAt }),
         }),
       ),
     })),

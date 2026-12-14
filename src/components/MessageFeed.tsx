@@ -138,6 +138,7 @@ export function MessageFeed({
   density = DEFAULT_TOOL_ACTIVITY.density,
   inlineDiffs = DEFAULT_TOOL_ACTIVITY.inlineDiffs,
   inProject,
+  dividers,
   pendingSteers,
   turnSteps,
 }: {
@@ -183,6 +184,9 @@ export function MessageFeed({
   // Whether folded diff runs render expanded by default.
   inlineDiffs?: boolean;
   inProject?: boolean;
+  // Dividers drawn above the messages with these event ids, such as where a
+  // Project's conversation moves on to its next lead's chat.
+  dividers?: ReadonlyMap<string, ReactNode>;
   // Steers the model has not taken in yet; they follow the transcript.
   pendingSteers?: ReactNode;
   // The running turn's plan and agents, under its latest note.
@@ -397,6 +401,7 @@ export function MessageFeed({
                     <TimeDivider ts={breakTime} />
                   </div>
                 ) : null}
+                {item.type === 'message' && dividers?.get(item.event.id)}
                 {index === newRepliesFrom ? (
                   <div className="mx-auto mb-4 min-w-0 max-w-transcript">
                     <NewRepliesDivider />

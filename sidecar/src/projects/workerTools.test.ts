@@ -418,11 +418,14 @@ test('only sent reports update state, with one wake each and no slot for done or
   const stopped = await second('report', { status: 'stopped', message: 'T2 stopped' });
   assert.match(stopped, /"next":"Stop here; the lead has your report\."/);
   assert.match((await read('LEAD.md')).content, /T2 Build T2, codex, paused,/);
-  const saved = (await open()).leadRecord(id);
+  const reopened = await open();
+  const saved = reopened.leadRecord(id);
   assert.deepEqual(
     saved.tasks.map((task) => task.state),
     ['working', 'paused'],
   );
+  // The renderer orders sibling workers' reports by when each was sent.
+  assert.ok(reopened.read(id).tasks[0].workers[0].reportedAt);
   assert.deepEqual(
     saved.inbox.map(({ kind, text }) => [kind, text]),
     [

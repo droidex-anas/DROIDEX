@@ -152,6 +152,7 @@ test("a lead's banner clicked before the Projects list arrives opens its Project
           name: 'Ship search',
           goal: 'Make search fast',
           cwd: '/repo',
+          folder: '/projects/project-1',
           lead: { provider: 'droid', appSessionId: 'lead' },
           tasks: [],
           waiting: [],

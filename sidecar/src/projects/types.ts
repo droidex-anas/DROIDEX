@@ -1,6 +1,7 @@
 import type {
   DroidProfile,
   ProjectLead,
+  StartedLead,
   ProjectTaskState,
   ProjectWorkerView,
   ProviderKind,
@@ -91,7 +92,6 @@ export interface ProjectWorker extends ProjectWorkerView {
     briefVersion: string;
   };
   handoffUpdatedAt?: number;
-  lastReport?: string;
   pendingQuestion?: {
     requestId: string;
     summary: string;
@@ -169,6 +169,8 @@ export interface ProjectRecord {
   goal: string;
   cwd: string;
   lead: ProjectLead;
+  /** Replaced leads that had a chat, oldest first. */
+  earlierLeads?: StartedLead[];
   tasks: ProjectTask[];
   /** Lead wakes spent on the current goal. */
   goalWakes: number;

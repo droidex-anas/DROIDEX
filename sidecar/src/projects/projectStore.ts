@@ -97,6 +97,7 @@ const worker = z
       .optional(),
     handoffUpdatedAt: time.optional(),
     lastReport: text.optional(),
+    reportedAt: time.optional(),
     pendingQuestion: z
       .object({
         requestId: text,
@@ -123,6 +124,17 @@ const recordSchema = z
         appSessionId: text.optional(),
       })
       .strict(),
+    earlierLeads: z
+      .array(
+        z
+          .object({
+            provider: z.enum(PROVIDER_KINDS),
+            modelId: text.optional(),
+            appSessionId: text,
+          })
+          .strict(),
+      )
+      .optional(),
     tasks: z.array(
       z
         .object({
