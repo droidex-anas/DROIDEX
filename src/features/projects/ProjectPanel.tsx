@@ -104,6 +104,7 @@ export function ProjectPanel({
           key={worker.id}
           task={owner}
           worker={worker}
+          archived={project.archivedAt !== undefined}
           onOpenHandoff={() => {
             onOpen({
               kind: 'handoff',

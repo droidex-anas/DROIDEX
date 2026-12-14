@@ -20,7 +20,7 @@ import { sessionModelDisplay } from '../providers/sessionModelDisplay';
 import { messageProject, setProjectLead, type ProjectLeadChoice } from './client';
 import { LeadPicker } from './LeadPicker';
 import { shownTranscripts } from './projectFeed';
-import { outputsByUpdate } from './projectOutputs';
+import { outputsByReply } from './projectOutputs';
 import { ProjectUpdateOutputs } from './projectUpdateOutputs';
 import { SessionFeed, type FeedPart } from './SessionFeed';
 import { shortModel, useModelName } from './TaskBadges';
@@ -40,7 +40,7 @@ export function LeadChat({
   onOpenArtifact,
 }: {
   project: ProjectView;
-  /** What the Project saved to the Library, shown under the updates that announce it. */
+  /** What the Project saved to the Library, shown under the replies that announce it. */
   artifacts: readonly ArtifactRecord[];
   /** The Tasks panel is closed, so what waits on the user shows here. */
   waitingShown: boolean;
@@ -82,7 +82,7 @@ export function LeadChat({
   const live = lead !== undefined && sessionIsLive(lead);
   const outputs = useMemo(
     () => ({
-      byUpdate: outputsByUpdate(Object.values(transcripts), project, artifacts, live),
+      byReply: outputsByReply(Object.values(transcripts), project, artifacts, live),
       open: onOpenArtifact,
     }),
     [transcripts, project, artifacts, live, onOpenArtifact],

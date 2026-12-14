@@ -10,17 +10,19 @@ import { sessionIsLive } from '../../lib/sessions';
 // A paused worker's chat can still take a turn or have Auto-fix PR watching.
 const RESTING: ReadonlySet<ProjectWorkerState> = new Set(['done', 'stopped']);
 
-/** The chats that can still act for a Project: the lead's and those of its workers still at work. */
-export function projectSessionIds(project: ProjectView): string[] {
+function chatIds(project: ProjectView, keep: (state: ProjectWorkerState) => boolean): string[] {
   const ids = [
     project.lead.appSessionId,
     ...project.tasks.flatMap((task) =>
-      task.workers
-        .filter((worker) => !RESTING.has(worker.state))
-        .map((worker) => worker.appSessionId),
+      task.workers.filter((worker) => keep(worker.state)).map((worker) => worker.appSessionId),
     ),
   ];
   return ids.filter((id) => id !== undefined);
+}
+
+/** The chats that can still act for a Project: the lead's and those of its workers still at work. */
+export function projectSessionIds(project: ProjectView): string[] {
+  return chatIds(project, (state) => !RESTING.has(state));
 }
 
 /** Whether one of the chats is taking a turn. */
@@ -34,12 +36,15 @@ export function projectIsBusy(
   });
 }
 
-/** Whether Auto-fix PR watches a pull request for one of the chats. */
+/**
+ * Whether Auto-fix PR watches a pull request for the lead or a worker. A done
+ * worker's open PR keeps its watch; stopping a worker drops it.
+ */
 export function projectIsWatching(
-  ids: readonly string[],
+  project: ProjectView,
   watches: Partial<Record<string, PrAutoFixWatch>>,
 ): boolean {
-  return ids.some((id) => {
+  return chatIds(project, (state) => state !== 'stopped').some((id) => {
     const watch = watches[id];
     return watch?.enabled === true && (watch.status === 'watching' || watch.status === 'fixing');
   });

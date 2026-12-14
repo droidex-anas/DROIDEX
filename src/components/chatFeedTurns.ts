@@ -384,8 +384,8 @@ function findTurnReply(run: FeedItem[]): TurnReply | undefined {
 }
 
 // Items no fold may hide. The answer, browser pages and compaction markers are
-// placed by collapseRun itself. Once a settled lead turn has its reply, its
-// other updates fold with the work.
+// placed by collapseRun itself. Once a settled lead turn has posted an update,
+// every update but its reply folds with the work.
 function staysTopLevel(it: FeedItem, turnIsLive: boolean, updatesFold: boolean): boolean {
   // A steer is the user speaking into the turn, never a step of it.
   if (it.type === 'message' && it.event.author === 'user') return true;
@@ -422,16 +422,19 @@ function staysTopLevel(it: FeedItem, turnIsLive: boolean, updatesFold: boolean):
 // joined keeps one fold, one timer and one changes summary.
 // Invariant (#18): the final answer itself is never nested inside a Worked
 // group, no matter what trailing work or status follows it.
-// A settled Project lead turn reads as one reply: its last update to the user
-// is the answer, and its earlier updates and its own closing prose fold, so
-// the chat reads one reply per turn while the fold keeps the whole turn.
+// A settled Project lead turn reads as one reply: its last update to the user,
+// unless the lead wrote on after it, when its closing prose is the reply. The
+// turn's other updates and prose fold, so the chat reads one reply per turn
+// while the fold keeps the whole turn.
 // A turn that has not settled folds the same way around its latest note. Its
 // fold keeps the key it will have once the turn settles, so an opened fold
 // stays open.
 function collapseRun(run: FeedItem[], specContent?: string, running = false): FeedItem[] {
   if (run.length === 0) return [];
-  const reply = running ? undefined : findTurnReply(run);
-  const answer = reply ? undefined : findTurnAnswer(run, specContent, running);
+  const update = running ? undefined : findTurnReply(run);
+  const closing = findTurnAnswer(run, specContent, running);
+  const reply = update && !(closing && closing.index > update.index) ? update : undefined;
+  const answer = reply ? undefined : closing;
   const final = reply?.reply ?? answer?.message;
 
   // One fold per turn: every foldable item joins the same Worked group even
@@ -451,7 +454,7 @@ function collapseRun(run: FeedItem[], specContent?: string, running = false): Fe
       if (reply.steps) foldables.push({ index: i, item: reply.steps });
     } else if (answer?.absorbed.has(i)) {
       if (i === answer.index) survivors.push(answer.message);
-    } else if (staysTopLevel(it, running, reply !== undefined)) {
+    } else if (staysTopLevel(it, running, update !== undefined)) {
       survivors.push(it);
     } else if (it.type === 'browser') {
       // The page the turn worked on stays in reach; its steps fold as usual.
