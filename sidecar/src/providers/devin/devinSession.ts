@@ -246,6 +246,7 @@ export class DevinSession implements ProviderSession {
     prompt: string,
     mentions?: ProviderMention[],
     autoFix = false,
+    canSend?: (signal: AbortSignal) => boolean,
   ): AsyncGenerator<NormalizedEvent, void, undefined> {
     this.requireOpen();
     if (this.queue) throw new Error('This Devin session is already running a turn.');
@@ -260,6 +261,10 @@ export class DevinSession implements ProviderSession {
         // A revocation Devin has not confirmed must not reach the next prompt.
         while (!this.permissions.isApplied) await this.permissions.synchronize();
         if (autoFix) await this.setAutoFix(true);
+        if (canSend && !canSend(signal)) {
+          queue.close();
+          return;
+        }
         this.requireOpen();
         if (signal.aborted) {
           for (const event of this.mapper?.interrupt() ?? []) queue.push(event);

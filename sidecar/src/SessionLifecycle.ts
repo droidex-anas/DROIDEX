@@ -2507,6 +2507,7 @@ export class SessionLifecycle {
     const d = this.dependencies;
     const stableAppSessionId = liveSession.summary.appSessionId;
     let turn: Promise<void> | undefined;
+    const previous = liveSession.summary;
     d.agentProcesses.noteActivity();
     try {
       this.rememberSteerOutcome(liveSession, prompt, 'delivered');
@@ -2521,6 +2522,10 @@ export class SessionLifecycle {
       });
       turn = d.runPrimaryTurn(liveSession, {
         prompt: prompt.text,
+        refuseTurn: () => {
+          ownership.refused = this.refuseTurn(stableAppSessionId, liveSession, delivery);
+          return ownership.refused;
+        },
         onTurnStart: prompt.onUserDelivery,
         autoFix: prompt.autoFix,
         ...(prompt.mentions ? { mentions: prompt.mentions } : {}),
@@ -2553,7 +2558,12 @@ export class SessionLifecycle {
       // Keep the reservation through the interrupt so delegated settlement cannot also drain.
       // Only the last owner advances the queue, after both streams have flushed.
       if (liveSession.turn.endTypedTurn(ownership))
-        await this.settleTypedTurn(liveSession, stableAppSessionId, ownership);
+        await this.settleTypedTurn(
+          liveSession,
+          stableAppSessionId,
+          ownership,
+          ownership.refused ? previous : undefined,
+        );
     }
   }
 
@@ -2561,9 +2571,11 @@ export class SessionLifecycle {
     liveSession: LiveSession,
     stableAppSessionId: string,
     turn: TypedTurn,
+    refusedFrom?: SessionSummary,
   ) {
     const d = this.dependencies;
     const stopped = liveSession.turn.interrupting || liveSession.turn.interruptingToSend;
+    const notifyEnded = !stopped && !refusedFrom;
     if (!liveSession.turn.settle()) return;
     // A wave held back while the Stop was outstanding is owed once it is over.
     if (stopped) d.childSessions.retryAgentWave(stableAppSessionId);
@@ -2573,7 +2585,7 @@ export class SessionLifecycle {
     const providerExited = liveSession.providerClosePromise !== undefined;
     if (liveSession.providerClosePromise) {
       if (d.registry.getLive(stableAppSessionId) === liveSession)
-        this.publishTurnSettled(liveSession);
+        this.publishTurnSettled(liveSession, refusedFrom);
       // The closure observer reports cleanup failures; keep queued sends here
       // until the runtime can actually be released.
       await liveSession.providerClosePromise.catch(() => undefined);
@@ -2584,19 +2596,19 @@ export class SessionLifecycle {
       const queued = liveSession.turn.takeAllPending();
       if (queued.length > 0) void this.redeliverQueuedSends(stableAppSessionId, queued);
       // Whoever started the chat still hears that its provider died under the turn.
-      else if (providerExited && !stopped) d.onTurnEnded?.(liveSession, turn);
+      else if (providerExited && notifyEnded) d.onTurnEnded?.(liveSession, turn);
     } else if (liveSession.autoCompacting) {
       const compactionTarget = this.primaryAutomaticCompactionTarget(liveSession);
       if (compactionTarget) d.compaction.afterTurn(compactionTarget);
-      this.publishTurnSettled(liveSession);
-      if (!stopped && !liveSession.turn.pendingSends.length) d.onTurnEnded?.(liveSession, turn);
+      this.publishTurnSettled(liveSession, refusedFrom);
+      if (notifyEnded && !liveSession.turn.pendingSends.length) d.onTurnEnded?.(liveSession, turn);
     } else {
       // A prompt queued just before a worker finished must not run in the checkout it handed off.
       if (liveSession.turn.pendingSends.length) this.refuseTurn(stableAppSessionId, liveSession);
       const next = liveSession.turn.takeNext();
-      this.publishTurnSettled(liveSession);
+      this.publishTurnSettled(liveSession, refusedFrom);
       if (next !== undefined) void this.driveInBackground(stableAppSessionId, next);
-      else if (!stopped) d.onTurnEnded?.(liveSession, turn);
+      else if (notifyEnded) d.onTurnEnded?.(liveSession, turn);
     }
   }
 
@@ -2625,14 +2637,26 @@ export class SessionLifecycle {
 
   // The turn ended (completed, failed, or stopped): this is the "model has
   // finally responded" moment, so the summary's updatedAt moves now.
-  private publishTurnSettled(liveSession: LiveSession): void {
-    this.publishTurnState(liveSession, true);
+  private publishTurnSettled(liveSession: LiveSession, refusedFrom?: SessionSummary): void {
+    this.publishTurnState(liveSession, true, refusedFrom);
   }
 
-  private publishTurnState(liveSession: LiveSession, turnSettled: boolean): void {
+  private publishTurnState(
+    liveSession: LiveSession,
+    turnSettled: boolean,
+    refusedFrom?: SessionSummary,
+  ): void {
+    const { phase, sessionPurpose } = liveSession.summary;
+    const restore =
+      refusedFrom && phase === (sessionPurpose === 'mission-control' ? 'planning' : 'running');
     this.dependencies.registry.updateSummary(
       liveSession.summary.appSessionId,
-      liveSession.turn.summaryFields(!!liveSession.session.withdrawSteer),
+      {
+        ...liveSession.turn.summaryFields(!!liveSession.session.withdrawSteer),
+        ...(restore
+          ? { phase: refusedFrom.phase, interruptReason: refusedFrom.interruptReason }
+          : {}),
+      },
       { touchActivity: turnSettled },
     );
   }
