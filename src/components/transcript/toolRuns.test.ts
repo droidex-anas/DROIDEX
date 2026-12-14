@@ -300,6 +300,9 @@ test('an error field that is itself encoded JSON reads by its words, never its s
   const quoted = await failedOrphan(JSON.stringify({ error: '"Permission denied"' }));
   assert.match(quoted, /Error: Permission denied/);
   assert.doesNotMatch(quoted, /&quot;/);
+
+  const blank = await failedOrphan(JSON.stringify({ error: '""', message: 'Permission denied' }));
+  assert.match(blank, /Error: Permission denied/);
 });
 
 test('a plain or broken failure with its call out of view shows at once', () => {

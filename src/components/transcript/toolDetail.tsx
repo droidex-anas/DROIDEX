@@ -81,12 +81,21 @@ function readAnswer(output: string): Answer {
     : { kind: 'text', text: trimmed };
 }
 
-// A field can carry JSON encoded as a string; what it encodes is what it says.
-function decoded(value: unknown): unknown {
-  if (typeof value !== 'string') return value;
-  const answer = readAnswer(value);
-  if (answer.kind === 'value') return answer.value;
-  return answer.kind === 'text' ? answer.text : value;
+// A failure can send its details as JSON inside a string, at any depth; each
+// reads as what it encodes.
+function readableFailure(value: object): object {
+  const read = (item: unknown): unknown => {
+    if (typeof item !== 'string')
+      return item && typeof item === 'object' ? readableFailure(item) : item;
+    const answer = readAnswer(item);
+    if (answer.kind === 'value') return readableFailure(answer.value);
+    return answer.kind === 'text' ? answer.text : '';
+  };
+  if (Array.isArray(value)) {
+    const items: unknown[] = value;
+    return items.map(read);
+  }
+  return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, read(item)]));
 }
 
 /* ── Labelled fields: any structured value, as words ── */
@@ -245,14 +254,11 @@ function ResultEntries({ value }: { value: object }) {
   return (
     <div className="space-y-1">
       <dl className="space-y-1">
-        {entries.slice(0, count).map(([key, item]) => {
-          const value = decoded(item);
-          return (
-            <FieldRow key={key} name={key}>
-              {isBlank(value) ? <Empty>None</Empty> : <FieldValue value={value} depth={1} />}
-            </FieldRow>
-          );
-        })}
+        {entries.slice(0, count).map(([key, item]) => (
+          <FieldRow key={key} name={key}>
+            {isBlank(item) ? <Empty>None</Empty> : <FieldValue value={item} depth={1} />}
+          </FieldRow>
+        ))}
       </dl>
       <RevealMore total={entries.length} count={count} setCount={setCount} />
     </div>
@@ -261,16 +267,14 @@ function ResultEntries({ value }: { value: object }) {
 
 const ERROR_KEYS = ['error', 'message', 'detail', 'reason', 'summary', 'title'];
 
-// The words a structured failure leads with, looking into a nested error, a
-// list, or JSON sent as a string. Encoded JSON with no words of its own has none.
-function errorWords(value: unknown, depth = 0): string | undefined {
-  const plain = decoded(value);
-  if (typeof plain === 'string') return textOf(plain);
-  if (depth > 4 || !plain || typeof plain !== 'object') return undefined;
-  const fields = fieldsOf(plain);
-  const items: unknown[] = Array.isArray(plain) ? plain : ERROR_KEYS.map((key) => fields[key]);
+// The words a structured failure leads with, looking into a nested error or a list.
+function errorWords(value: unknown): string | undefined {
+  if (typeof value === 'string') return textOf(value);
+  if (!value || typeof value !== 'object') return undefined;
+  const fields = fieldsOf(value);
+  const items: unknown[] = Array.isArray(value) ? value : ERROR_KEYS.map((key) => fields[key]);
   for (const item of items) {
-    const words = errorWords(item, depth + 1);
+    const words = errorWords(item);
     if (words) return words;
   }
   return undefined;
@@ -285,10 +289,11 @@ function FailedResult({ answer }: { answer: Answer }) {
         <Empty>No details</Empty>
       </ErrorLine>
     );
+  const value = readableFailure(answer.value);
   return (
-    <ErrorLine text={errorWords(answer.value) ?? 'Tool error'}>
+    <ErrorLine text={errorWords(value) ?? 'Tool error'}>
       <div className="max-h-60 overflow-y-auto">
-        <ResultEntries value={answer.value} />
+        <ResultEntries value={value} />
       </div>
     </ErrorLine>
   );
@@ -1014,7 +1019,7 @@ function failureText(answer: Answer): string | undefined {
   if (answer.kind === 'text' || answer.kind === 'interrupted') return answer.text || undefined;
   if (answer.kind !== 'value') return undefined;
   const fields = fieldsOf(answer.value);
-  return errorWords(textOf(fields.error)) ?? errorWords(textOf(fields.message));
+  return textOf(fields.error) ?? textOf(fields.message);
 }
 
 export default function ToolDetail({
@@ -1035,7 +1040,11 @@ export default function ToolDetail({
     ? { kind: 'interrupted', text: output.trim() }
     : readAnswer(output);
   const droidex = droidexTool(event.toolName);
-  const failure = error ? failureText(answer) : undefined;
+  const failed: Answer =
+    error && answer.kind === 'value'
+      ? { kind: 'value', value: readableFailure(answer.value) }
+      : answer;
+  const failure = error ? failureText(failed) : undefined;
   let body: ReactNode;
   if (droidex && !error) {
     body = droidexPreview(droidex, args, answer, event.appSessionId) ?? (
@@ -1058,10 +1067,10 @@ export default function ToolDetail({
       {body && <ToolPanel className="space-y-2.5 text-body">{body}</ToolPanel>}
       {error && (
         <ToolPanel tone="danger">
-          {failure || answer.kind !== 'value' ? (
+          {failure || failed.kind !== 'value' ? (
             <ToolOutput tone="danger">{linkify(failure ?? 'The call failed.')}</ToolOutput>
           ) : (
-            <FieldValue value={answer.value} depth={0} />
+            <FieldValue value={failed.value} depth={0} />
           )}
         </ToolPanel>
       )}
