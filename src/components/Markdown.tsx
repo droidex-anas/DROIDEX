@@ -24,9 +24,10 @@ import { markdownTableComponents } from './MarkdownTable';
 import { LinkBadge } from './transcript/LinkBadge';
 import { LinkPreviewCard } from './transcript/LinkPreviewCard';
 import { Tooltip } from './ui/Tooltip';
-import { interceptLinkClick, LinkActionsContext } from './linkActions';
+import { ChatGitHubRepoContext, interceptLinkClick, LinkActionsContext } from './linkActions';
 import { describeLink, linkTextIsUrl } from '../lib/linkPresentation';
 import { remarkInlineCodeRuns } from '../lib/remarkInlineCodeRuns';
+import { remarkPullRequestRefs } from '../lib/remarkPullRequestRefs';
 import { TranscriptImage } from './media/TranscriptImage';
 import { MermaidBlock, SvgCodeBlock } from './MarkdownDiagrams';
 import { localImageFilePath } from '../lib/localImage';
@@ -300,8 +301,30 @@ function MarkdownAnchor({
   );
 }
 
+declare module 'react' {
+  // eslint-disable-next-line @typescript-eslint/no-namespace -- JSX intrinsic elements only merge as a namespace
+  namespace JSX {
+    interface IntrinsicElements {
+      // Only produced by remarkPullRequestRefs, and always rendered by PullRequestRef.
+      'pr-ref': { number?: string; children?: ReactNode };
+    }
+  }
+}
+
+// A `#826` the remark plugin marked: the same link, badge and hover card as a
+// pasted pull request URL, still reading `#826`. The repository is read here,
+// not at parse time, because settled replies are cached as element trees.
+// Without a GitHub remote the author's text renders unchanged.
+function PullRequestRef({ number, children }: { number?: string; children?: ReactNode }) {
+  const repo = useContext(ChatGitHubRepoContext);
+  if (!repo || !number) return <>{children}</>;
+  const href = `https://github.com/${repo}/pull/${number}`;
+  return <MarkdownAnchor href={href}>{`#${number}`}</MarkdownAnchor>;
+}
+
 function createMarkdownComponents(specMode: boolean): Components {
   return {
+    'pr-ref': PullRequestRef,
     // Headings read as structure, not as bold text: the type ladder from
     // docs/design-system/rules.md with air above each level.
     h1: ({ children }) => {
@@ -440,11 +463,18 @@ const urlTransform: UrlTransform = (url, key) => {
   return defaultUrlTransform(url);
 };
 
-const REMARK_PLUGINS = [remarkGfm, remarkInlineCodeRuns];
+// Pull request numbers are marked first, so a run of them in inline code keeps
+// one link per number instead of joining into one span.
+const REMARK_PLUGINS = [remarkGfm, remarkPullRequestRefs, remarkInlineCodeRuns];
 // For text the user typed line by line (their own messages, the composer
 // preview): every Enter they pressed stays a visible break, the way GitHub
 // renders issue comments, instead of collapsing into prose paragraphs.
-const REMARK_BREAKS_PLUGINS = [remarkGfm, remarkBreaks, remarkInlineCodeRuns];
+const REMARK_BREAKS_PLUGINS = [
+  remarkGfm,
+  remarkBreaks,
+  remarkPullRequestRefs,
+  remarkInlineCodeRuns,
+];
 const CHAT_COMPONENTS = createMarkdownComponents(false);
 const SPEC_COMPONENTS = createMarkdownComponents(true);
 

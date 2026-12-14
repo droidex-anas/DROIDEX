@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 
+import { ChatGitHubRepoContext } from '../../../components/linkActions';
 import { EASE_SMOOTH_OUT } from '../../../lib/motion';
 import type { PrComment, PullRequest } from '../../../types/vcs';
 import type { PrLineAnnotation } from '../lib/prAnnotations';
@@ -239,56 +240,59 @@ export function PrDetail({
         onMerge={(method) => detail.merge(method).then((result) => result.ok)}
       />
       <div className="min-h-0 flex-1 overflow-hidden">
-        <AnimatePresence initial={false} mode="wait">
-          <motion.div
-            key={tab}
-            role="tabpanel"
-            id={prDetailTabPanelId(tab)}
-            aria-labelledby={prDetailTabId(tab)}
-            initial={reduceMotion ? false : { opacity: 0, y: 4 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={reduceMotion ? { opacity: 0 } : { opacity: 0, y: -4 }}
-            transition={{ duration: reduceMotion ? 0 : 0.14, ease: EASE_SMOOTH_OUT }}
-            className="h-full min-h-0"
-          >
-            {tab === 'summary' ? (
-              <PrSummary
-                // Section folds are per pull request, so the sections are rebuilt
-                // rather than carried over to the next one.
-                key={`${cwd}#${String(number)}`}
-                pr={headerPr}
-                number={number}
-                body={detail.body}
-                loaded={detail.loaded}
-                loading={detail.loading}
-                metaError={detail.metaError}
-                checks={detail.checks}
-                checksError={detail.checksError}
-                comments={detail.comments}
-                commentsError={detail.commentsError}
-                commits={detail.commits}
-                compact={compact}
-                {...composer}
-              />
-            ) : (
-              <CodePane
-                diff={detail.diff}
-                diffError={detail.diffError}
-                cwd={cwd}
-                number={number}
-                comments={detail.comments}
-                compact={compact}
-                onSendReview={
-                  headerPr
-                    ? (annotations) => {
-                        onSendReview(headerPr, annotations);
-                      }
-                    : null
-                }
-              />
-            )}
-          </motion.div>
-        </AnimatePresence>
+        {/* A `#12` in this pull request's text means its own repository, not the chat's. */}
+        <ChatGitHubRepoContext.Provider value={repoKey}>
+          <AnimatePresence initial={false} mode="wait">
+            <motion.div
+              key={tab}
+              role="tabpanel"
+              id={prDetailTabPanelId(tab)}
+              aria-labelledby={prDetailTabId(tab)}
+              initial={reduceMotion ? false : { opacity: 0, y: 4 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={reduceMotion ? { opacity: 0 } : { opacity: 0, y: -4 }}
+              transition={{ duration: reduceMotion ? 0 : 0.14, ease: EASE_SMOOTH_OUT }}
+              className="h-full min-h-0"
+            >
+              {tab === 'summary' ? (
+                <PrSummary
+                  // Section folds are per pull request, so the sections are rebuilt
+                  // rather than carried over to the next one.
+                  key={`${cwd}#${String(number)}`}
+                  pr={headerPr}
+                  number={number}
+                  body={detail.body}
+                  loaded={detail.loaded}
+                  loading={detail.loading}
+                  metaError={detail.metaError}
+                  checks={detail.checks}
+                  checksError={detail.checksError}
+                  comments={detail.comments}
+                  commentsError={detail.commentsError}
+                  commits={detail.commits}
+                  compact={compact}
+                  {...composer}
+                />
+              ) : (
+                <CodePane
+                  diff={detail.diff}
+                  diffError={detail.diffError}
+                  cwd={cwd}
+                  number={number}
+                  comments={detail.comments}
+                  compact={compact}
+                  onSendReview={
+                    headerPr
+                      ? (annotations) => {
+                          onSendReview(headerPr, annotations);
+                        }
+                      : null
+                  }
+                />
+              )}
+            </motion.div>
+          </AnimatePresence>
+        </ChatGitHubRepoContext.Provider>
       </div>
     </div>
   );
