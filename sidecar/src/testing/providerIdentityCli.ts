@@ -9,7 +9,7 @@ import { randomUUID } from 'node:crypto';
 import { appendFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 const send = (message) => process.stdout.write(JSON.stringify(message) + '\n');
-const codex = process.argv[2] === 'app-server';
+const codex = process.argv.includes('app-server');
 const requestLog = process.env.PROVIDER_CLI_REQUEST_LOG;
 let threadId;
 createInterface({ input: process.stdin }).on('line', (line) => {
