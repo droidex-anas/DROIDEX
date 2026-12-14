@@ -101,9 +101,9 @@ export class OpenCodeSession implements ProviderSession {
             },
           );
         },
-        elicitation: (request) => {
+        elicitation: (request, signal) => {
           if (this.isClosed) return Promise.resolve({ action: 'cancel' });
-          return openCodeElicitation(request, input.interactions);
+          return openCodeElicitation(request, input.interactions, signal);
         },
       },
       version,

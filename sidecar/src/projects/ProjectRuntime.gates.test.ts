@@ -12,7 +12,11 @@ import { deferred } from '../testing/deferred.js';
 import { FakeFactorySession, fakeProviderSession } from '../testing/fakeFactoryRuntime.js';
 import { writeProviderConversation } from '../testing/historyCharacterizationSupport.js';
 import { plan, start, toolCaller } from '../testing/leadToolFixture.js';
-import { initWorktreeRepo, projectRuntime } from '../testing/projectRuntimeFixture.js';
+import {
+  initWorktreeRepo,
+  projectRuntime,
+  runningWorker,
+} from '../testing/projectRuntimeFixture.js';
 import { historicalSummary } from '../testing/sessionManagerTestContext.js';
 import { createProjectCommandHandler } from './bridge.js';
 import { ProjectFolder } from './projectFolder.js';
@@ -22,34 +26,9 @@ import { ProjectStore } from './projectStore.js';
 import { createThreadWorkspace } from './threadWorkspace.js';
 
 async function gateWorker(t: test.TestContext) {
-  const { h, runtime, projects, id, historyLoaded, served, problems } = await projectRuntime();
-  t.after(async () => {
-    runtime.close();
-    await h.dispose();
-  });
-  await initWorktreeRepo(h.home);
-  await git(h.home, ['symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/trunk']);
-  const worker = new FakeFactorySession('worker', {}, h.calls);
-  h.runtime.createQueue.push(new FakeFactorySession('lead', {}, h.calls), worker);
-  historyLoaded.resolve();
-  await runtime.start();
-  await runtime.deliver(id, 'Ship it', () => true);
-  const lead = served.get('lead')?.server;
-  assert.ok(lead);
-  const call = toolCaller(lead);
-  await call('update_plan', {
-    ...plan,
-    tasks: plan.tasks.slice(0, 2).map((task) => ({ ...task, harness: 'droid' })),
-  });
-  await call('start_agent', start);
-  await worker.waitForPrompts(1);
-  await h.waitForIdle();
-  const record = () => projects.leadRecord(id);
-  const appSessionId = record().tasks[0].workers[0].appSessionId;
-  const server = served.get('worker')?.server;
-  assert.ok(server && appSessionId);
+  const context = await runningWorker(t);
+  const { h, runtime, id, worker, record, appSessionId, server, flush } = context;
   const interactions = h.manager['interactions'].interactionsFor({ id: appSessionId });
-  const flush = () => projects.readFile(id, 'TEAM.md');
   const elicit = async (requestedSchema: ElicitationSchema) => {
     const form = openCodeElicitation(
       { mode: 'form', sessionId: appSessionId, message: 'Settings', requestedSchema },
@@ -94,23 +73,14 @@ async function gateWorker(t: test.TestContext) {
     return worker.prompts.at(-1);
   };
   return {
-    h,
-    id,
-    runtime,
-    projects,
-    call,
-    record,
+    ...context,
     ask,
-    flush,
-    appSessionId,
     elicit,
     interactions,
     answer,
     requestGate,
     openGate,
     worktree,
-    worker,
-    problems,
   };
 }
 

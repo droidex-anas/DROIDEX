@@ -178,7 +178,7 @@ test('a tuple keeps its length and its entries become one item schema', () => {
 
 test('a Canvas call from a settled Codex turn is refused before approval or dispatch', async () => {
   const h = harness();
-  const invalid = await h.bridge.call({
+  const invalid = await h.bridge.call(1, {
     threadId: 'thread-one',
     turnId: 'turn-one',
     namespace: 'droidex_canvas',
@@ -190,7 +190,7 @@ test('a Canvas call from a settled Codex turn is refused before approval or disp
   assert.ok(invalidReply?.type === 'inputText');
   assert.match(invalidReply.text, /invalid_input/);
   h.endTurn();
-  const result = await h.bridge.call({
+  const result = await h.bridge.call(2, {
     threadId: 'thread-one',
     turnId: 'turn-one',
     namespace: 'droidex_canvas',
@@ -316,7 +316,7 @@ test('a new Codex thread declares its tools and a resumed thread keeps its store
 test('Codex refuses extra chat fields before approval instead of stripping them', async () => {
   const state = harness();
   assert.deepEqual(
-    await state.bridge.call({ ...send, arguments: { ...send.arguments, autonomy: 'high' } }),
+    await state.bridge.call(3, { ...send, arguments: { ...send.arguments, autonomy: 'high' } }),
     {
       success: false,
       contentItems: [{ type: 'inputText', text: 'autonomy: omit this field.' }],
@@ -328,12 +328,12 @@ test('Codex refuses extra chat fields before approval instead of stripping them'
 
 test('a known tool runs through approval; unknown tools, other threads, and denials never reach the handler', async () => {
   const state = harness();
-  assert.equal((await state.bridge.call({ ...send, namespace: 'other' })).success, false);
-  assert.equal((await state.bridge.call({ ...send, tool: 'other' })).success, false);
-  assert.equal((await state.bridge.call({ ...send, threadId: 'other' })).success, false);
+  assert.equal((await state.bridge.call(4, { ...send, namespace: 'other' })).success, false);
+  assert.equal((await state.bridge.call(5, { ...send, tool: 'other' })).success, false);
+  assert.equal((await state.bridge.call(6, { ...send, threadId: 'other' })).success, false);
   assert.equal(state.approvals.length, 0);
 
-  assert.deepEqual(await state.bridge.call(send), {
+  assert.deepEqual(await state.bridge.call(7, send), {
     contentItems: [{ type: 'inputText', text: '{"sessionId":"chat-two"}' }],
     success: true,
   });
@@ -344,13 +344,13 @@ test('a known tool runs through approval; unknown tools, other threads, and deni
   ]);
 
   state.deny();
-  assert.deepEqual(await state.bridge.call(send), {
+  assert.deepEqual(await state.bridge.call(8, send), {
     contentItems: [{ type: 'inputText', text: 'The user declined this tool.' }],
     success: false,
   });
   assert.equal(state.calls(), 1);
   state.switchThread();
-  assert.equal((await state.bridge.call(send)).success, false);
+  assert.equal((await state.bridge.call(9, send)).success, false);
   state.close();
 });
 
@@ -384,9 +384,9 @@ test('a Project call may leave its arguments out but never sends a list or a sca
     },
   );
   const list = { threadId: 'thread-one', turnId: 'turn-one', namespace: 'droidex_project' };
-  assert.equal((await bridge.call({ ...list, tool: 'list_agents' })).success, true);
+  assert.equal((await bridge.call(10, { ...list, tool: 'list_agents' })).success, true);
   for (const value of [[], 'all', 3, null]) {
-    const refused = await bridge.call({ ...list, tool: 'list_agents', arguments: value });
+    const refused = await bridge.call(11, { ...list, tool: 'list_agents', arguments: value });
     assert.deepEqual(refused, {
       contentItems: [{ type: 'inputText', text: 'Invalid tool arguments: expected an object.' }],
       success: false,
@@ -397,7 +397,7 @@ test('a Project call may leave its arguments out but never sends a list or a sca
 test('an image a tool returns reaches Codex as an input image beside its text', async () => {
   const state = harness();
   assert.deepEqual(
-    await state.bridge.call({
+    await state.bridge.call(12, {
       ...send,
       namespace: 'droidex_automations',
       tool: 'automation_snapshot',
@@ -432,7 +432,7 @@ test('turn settlement cancels a dynamic-tool approval and refuses a late allow',
   const prompts = new OpenPrompts('chat-one', interactions);
   const { bridge, calls } = sendBridge(interactions, { turnId: () => activeTurn, prompts });
 
-  const pending = bridge.call(send);
+  const pending = bridge.call(13, send);
   assert.ok(resolveApproval);
   activeTurn = 'turn-two';
   prompts.cancel();
@@ -440,7 +440,7 @@ test('turn settlement cancels a dynamic-tool approval and refuses a late allow',
   assert.equal((await pending).success, false);
   assert.equal(cancellations, 1);
   assert.equal(calls(), 0);
-  assert.equal((await bridge.call(send)).success, false);
+  assert.equal((await bridge.call(14, send)).success, false);
 });
 
 test('a tool is refused after a pending approval when the chat closes, and before approval after', async () => {
@@ -459,12 +459,12 @@ test('a tool is refused after a pending approval when the chat closes, and befor
     cancelPending: () => {},
   };
   const { bridge, calls } = sendBridge(interactions, { isLive: () => active });
-  const pending = bridge.call(send);
+  const pending = bridge.call(15, send);
   assert.ok(resolveApproval);
   active = false;
   resolveApproval('proceed_once');
   assert.equal((await pending).success, false);
-  assert.equal((await bridge.call(send)).success, false);
+  assert.equal((await bridge.call(16, send)).success, false);
   assert.equal(approvals, 1);
   assert.equal(calls(), 0);
 });
@@ -490,7 +490,7 @@ test('below High, DROIDEX asks before a send and a denial never runs it', async 
     emitError: () => {},
   });
   const { bridge, calls } = sendBridge(interactions.interactionsFor({ id: 'chat-one' }));
-  const pending = bridge.call(send);
+  const pending = bridge.call(17, send);
   const request = events.find((event) => event.type === 'approval.requested');
   assert.equal(request?.type, 'approval.requested');
   if (request?.type !== 'approval.requested') return;

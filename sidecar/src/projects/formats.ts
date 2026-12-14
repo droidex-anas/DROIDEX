@@ -586,6 +586,8 @@ export function renderLead(record: ProjectRecord, plan: ProjectPlan | undefined)
       const target = item.workerId ? `${item.taskId}/${item.workerId}` : item.taskId;
       return `  - ${target}: ${item.text}`;
     }),
+    `goal wakes: ${String(record.goalWakes)}`,
+    `inbox: ${String(record.inbox.length)}`,
     `next wake: ${nextWake(record.wakes)}`,
     '',
   ].join('\n');

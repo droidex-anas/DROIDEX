@@ -254,7 +254,15 @@ export function singleShellCommand(
   return command;
 }
 
+export function requestsSandboxAccess(
+  kind: GateApproval['request']['kind'],
+  raw: unknown,
+): boolean {
+  return kind === 'other' && !!objectValue(objectValue(raw)?.permissions);
+}
+
 export function blockedDuringAutoFix(approval: GateApproval, worktree: string): boolean {
+  if (requestsSandboxAccess(approval.request.kind, approval.request.raw)) return true;
   return gatePrompts(approval).some((prompt) => {
     const { kind } = classifyGatePrompt(prompt, {
       worktree,
@@ -268,6 +276,7 @@ export function blockedDuringAutoFix(approval: GateApproval, worktree: string): 
 }
 
 export function classifyApproval(approval: GateApproval, context: GateContext): ApprovalGate {
+  if (requestsSandboxAccess(approval.request.kind, approval.request.raw)) return 'unreadable';
   let result: ApprovalGate = 'none';
   for (const prompt of gatePrompts(approval)) {
     const { kind, reason } = classifyGatePrompt(prompt, {

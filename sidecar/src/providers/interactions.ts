@@ -39,6 +39,7 @@ export interface ProviderInteractions {
   requestQuestion(
     questions: SessionQuestion['questions'],
     validateTyped?: (index: number, answer: string) => void,
+    signal?: AbortSignal,
   ): Promise<ProviderQuestionAnswers>;
   isActive(): boolean;
   // The turn that raised them ended before the user answered: settle every

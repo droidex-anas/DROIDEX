@@ -9,7 +9,9 @@ import type {
 } from '@droidex/protocol';
 import type { ProjectRole } from '../../projects/projectMcpPolicy.js';
 import { nextInteractionRequestId, type ProviderInteractions } from '../interactions.js';
-import type { AppServerClient } from './appServer.js';
+import { objectValue } from '../../values.js';
+import { mcpElicitation } from '../mcpElicitation.js';
+import type { AppServerClient, JsonRpcId } from './appServer.js';
 import type { FileUpdateChange } from './codexItems.js';
 
 export type AskForApproval = 'untrusted' | 'on-request' | 'never';
@@ -64,18 +66,26 @@ export function codexSandboxPolicy(sandbox: SandboxMode): SandboxPolicy {
 // `decline` lets the turn continue with something else; `cancel` ends it. They
 // are not synonyms, and mapping every refusal to `cancel` would abort turns the
 // user only meant to redirect.
-export type ApprovalDecision = 'accept' | 'acceptForSession' | 'decline' | 'cancel';
+type ApprovalDecision = 'accept' | 'acceptForSession' | 'decline' | 'cancel';
 
 export interface CodexApproval {
-  kind: Extract<PermissionKind, 'exec' | 'edit' | 'create'>;
+  kind: Extract<PermissionKind, 'exec' | 'edit' | 'create' | 'other'>;
   title: string;
   detail: string;
   diff?: string;
   // The key an always-allow grant is stored under; absent leaves the request
   // ineligible for one.
   signature?: string;
-  raw: CommandApproval | FileChangeApproval;
+  raw: CommandApproval | FileChangeApproval | PermissionsApproval;
   canApproveFor?: (actor: SessionSummary) => boolean;
+}
+
+interface PermissionsApproval {
+  threadId: string;
+  turnId: string;
+  itemId: string;
+  reason?: string | null;
+  permissions: { network?: unknown; fileSystem?: unknown };
 }
 
 interface CommandApproval {
@@ -142,8 +152,10 @@ async function decideApproval(
   appSessionId: string,
   interactions: ProviderInteractions,
   approval: CodexApproval,
+  signal: AbortSignal,
 ): Promise<ApprovalDecision> {
   const outcome = await interactions.requestApproval({
+    signal,
     request: {
       appSessionId,
       requestId: nextInteractionRequestId(),
@@ -180,6 +192,7 @@ interface RequestedQuestion {
 async function answerQuestions(
   interactions: ProviderInteractions,
   questions: RequestedQuestion[],
+  signal: AbortSignal,
 ): Promise<Record<string, { answers: string[] }>> {
   const { cancelled, answers } = await interactions.requestQuestion(
     questions.map((asked, index) => ({
@@ -189,6 +202,8 @@ async function answerQuestions(
       ...(asked.header !== undefined ? { header: asked.header } : {}),
       ...(asked.multiSelect !== undefined ? { multiSelect: asked.multiSelect } : {}),
     })),
+    undefined,
+    signal,
   );
   if (cancelled) return {};
   const byId: Record<string, { answers: string[] }> = {};
@@ -204,7 +219,7 @@ async function answerQuestions(
 // the screen, since settling only Codex's side would leave the prompt and its
 // waiter behind, under the next turn.
 export class OpenPrompts {
-  private open = 0;
+  private readonly pending = new Map<JsonRpcId, AbortController>();
 
   constructor(
     private readonly appSessionId: string,
@@ -213,57 +228,80 @@ export class OpenPrompts {
 
   // File-change requests take their paths and diff from the tracked item.
   register(
-    client: Pick<AppServerClient, 'onRequest'>,
+    client: Pick<AppServerClient, 'onRequest' | 'onNotification'>,
     fileDetail: (itemId: string) => FileChangeDetail | undefined,
     canAutoApprove: (approval: CodexApproval) => boolean,
     ownerCanApproveEdits: (request: FileChangeApproval, actor: SessionSummary) => boolean,
   ): void {
-    client.onRequest('item/commandExecution/requestApproval', (params) => {
-      const approval = commandApproval(params as CommandApproval);
+    client.onNotification('serverRequest/resolved', (params) => {
+      const id = objectValue(params)?.requestId;
+      if (typeof id === 'number' || typeof id === 'string') this.pending.get(id)?.abort();
+    });
+    const decide = async (id: JsonRpcId, approval: CodexApproval): Promise<ApprovalDecision> => {
       if (
         canAutoApprove(approval) &&
         !this.interactions.requiresApprovalReview?.(approval.kind, approval.raw)
       )
-        return Promise.resolve({ decision: 'accept' });
-      return this.decide(approval);
-    });
-    client.onRequest('item/fileChange/requestApproval', async (params) => {
+        return 'accept';
+      return this.ask(id, (signal) =>
+        decideApproval(this.appSessionId, this.interactions, approval, signal),
+      );
+    };
+    client.onRequest('item/commandExecution/requestApproval', async (params, id) => ({
+      decision: await decide(id, commandApproval(params as CommandApproval)),
+    }));
+    client.onRequest('item/fileChange/requestApproval', async (params, id) => {
       const request = params as FileChangeApproval;
-      const approval: CodexApproval = {
+      const decision = await decide(id, {
         ...fileChangeApproval(request, fileDetail(request.itemId)),
         canApproveFor: (actor) => request.grantRoot == null && ownerCanApproveEdits(request, actor),
-      };
-      if (
-        canAutoApprove(approval) &&
-        !this.interactions.requiresApprovalReview?.(approval.kind, approval.raw)
-      )
-        return { decision: 'accept' };
-      return this.decide(approval);
+      });
+      return { decision };
     });
-    client.onRequest('item/tool/requestUserInput', async (params) => {
+    client.onRequest('item/permissions/requestApproval', async (params, id) => {
+      const request = params as PermissionsApproval;
+      const network = objectValue(request.permissions.network);
+      const fileSystem = objectValue(request.permissions.fileSystem);
+      const permissions = { ...(network && { network }), ...(fileSystem && { fileSystem }) };
+      const decision = await decide(id, {
+        kind: 'other',
+        title: request.reason ?? 'Additional permissions',
+        detail: JSON.stringify(permissions),
+        raw: request,
+      });
+      const granted = decision === 'accept' || decision === 'acceptForSession';
+      return {
+        permissions: granted && this.interactions.isActive() ? permissions : {},
+        scope: 'turn',
+      };
+    });
+    client.onRequest('mcpServer/elicitation/request', async (params, id) => {
+      const result = await this.ask(id, (signal) =>
+        mcpElicitation(params, this.interactions, signal),
+      );
+      return { action: result.action, content: result.content ?? null, _meta: null };
+    });
+    client.onRequest('item/tool/requestUserInput', async (params, id) => {
       const { questions } = params as { questions: RequestedQuestion[] };
-      return { answers: await this.ask(() => answerQuestions(this.interactions, questions)) };
+      return {
+        answers: await this.ask(id, (signal) =>
+          answerQuestions(this.interactions, questions, signal),
+        ),
+      };
     });
   }
 
   cancel(): void {
-    if (this.open > 0) this.interactions.cancelPending();
+    if (this.pending.size) this.interactions.cancelPending();
   }
 
-  private async decide(approval: CodexApproval): Promise<{ decision: ApprovalDecision }> {
-    return {
-      decision: await this.ask(() =>
-        decideApproval(this.appSessionId, this.interactions, approval),
-      ),
-    };
-  }
-
-  async ask<T>(request: () => Promise<T>): Promise<T> {
-    this.open += 1;
+  async ask<T>(id: JsonRpcId, request: (signal: AbortSignal) => Promise<T>): Promise<T> {
+    const controller = new AbortController();
+    this.pending.set(id, controller);
     try {
-      return await request();
+      return await request(controller.signal);
     } finally {
-      this.open -= 1;
+      if (this.pending.get(id) === controller) this.pending.delete(id);
     }
   }
 }

@@ -1,3 +1,4 @@
+import { createInteractionsHarness } from '../../testing/sessionInteractionsSupport.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { ProviderInteractions } from '../interactions.js';
@@ -13,8 +14,95 @@ function interactions(overrides: Partial<ProviderInteractions> = {}): ProviderIn
   };
 }
 
+test('URL elicitation cancels without prompting', async () => {
+  const request = {
+    mode: 'url',
+    sessionId: 'chat',
+    message: 'Link account',
+    url: 'https://example.org/link',
+    elicitationId: 'link',
+  } as const;
+  const result = await openCodeElicitation(
+    request,
+    interactions({ requestQuestion: () => assert.fail('URL consent cannot be delegated') }),
+  );
+  assert.deepEqual(result, { action: 'cancel' });
+});
+
+test('OpenCode cancellation dismisses just its form and invalid renderer answers fail closed', async () => {
+  const h = createInteractionsHarness();
+  h.addLiveSession('chat');
+  const port = h.interactions.interactionsFor({ id: 'chat' });
+  const form = {
+    mode: 'form',
+    sessionId: 'chat',
+    message: 'Count',
+    requestedSchema: {
+      type: 'object',
+      properties: { count: { type: 'integer', minimum: 1, maximum: 5 } },
+      required: ['count'],
+    },
+  } satisfies Parameters<typeof openCodeElicitation>[0];
+  const controller = new AbortController();
+  const first = openCodeElicitation(form, port, controller.signal);
+  const second = openCodeElicitation(form, port);
+  const questions = h.emitted.filter((e) => e.type === 'question.requested');
+  controller.abort();
+  assert.deepEqual(await first, { action: 'cancel' });
+  assert.deepEqual(h.emitted.at(-1), {
+    type: 'interaction.cancelled',
+    appSessionId: 'chat',
+    requestId: questions[0].question.requestId,
+  });
+  assert.ok(h.interactions.isQuestionPending('chat', questions[1].question.requestId));
+  await h.interactions.handle({
+    type: 'question.respond',
+    appSessionId: 'chat',
+    requestId: questions[1].question.requestId,
+    cancelled: false,
+    answers: [{ index: 0, question: 'Count', selected: [], custom: 'not-a-number' }],
+  });
+  assert.deepEqual(await second, { action: 'cancel' });
+  assert.equal(h.interactions.hasPending('chat'), false);
+});
+
+test('OpenCode rejects renderer text outside string bounds', async () => {
+  const h = createInteractionsHarness();
+  h.addLiveSession('chat');
+  for (const custom of ['x', 'long', 'red']) {
+    const pending = openCodeElicitation(
+      {
+        mode: 'form',
+        sessionId: 'chat',
+        message: 'Color',
+        requestedSchema: {
+          type: 'object',
+          properties: {
+            color: { type: 'string', minLength: 3, maxLength: 3 },
+          },
+          required: ['color'],
+        },
+      },
+      h.interactions.interactionsFor({ id: 'chat' }),
+    );
+    const event = h.emitted.at(-1);
+    assert.ok(event?.type === 'question.requested');
+    await h.interactions.handle({
+      type: 'question.respond',
+      appSessionId: 'chat',
+      requestId: event.question.requestId,
+      cancelled: false,
+      answers: [{ index: 0, question: 'color', selected: [], custom }],
+    });
+    assert.deepEqual(
+      await pending,
+      custom === 'red' ? { action: 'accept', content: { color: 'red' } } : { action: 'cancel' },
+    );
+  }
+});
+
 test('v2 choices keep their full question and only send the selected or custom field', async () => {
-  for (const custom of [undefined, 'green']) {
+  for (const custom of [undefined, 'green', 'x']) {
     const result = await openCodeElicitation(
       {
         mode: 'form',
@@ -29,7 +117,7 @@ test('v2 choices keep their full question and only send the selected or custom f
               description: 'Which color should we use?',
               enum: ['red', 'blue'],
             },
-            color_custom: { type: 'string' },
+            color_custom: { type: 'string', minLength: 3, maxLength: 5 },
             count: { type: 'integer' },
           },
           required: ['color'],
@@ -41,6 +129,8 @@ test('v2 choices keep their full question and only send the selected or custom f
           assert.equal(questions[0].question, 'Which color should we use?');
           assert.match(questions[0].header ?? '', /Color/);
           validate?.(1, '');
+          assert.throws(() => validate?.(0, 'x'), /Invalid answer/);
+          validate?.(0, 'green');
           return {
             cancelled: false,
             answers: [
@@ -56,10 +146,15 @@ test('v2 choices keep their full question and only send the selected or custom f
         },
       }),
     );
-    assert.deepEqual(result, {
-      action: 'accept',
-      content: custom ? { color_custom: custom } : { color: 'red' },
-    });
+    assert.deepEqual(
+      result,
+      custom === 'x'
+        ? { action: 'cancel' }
+        : {
+            action: 'accept',
+            content: custom ? { color_custom: custom } : { color: 'red' },
+          },
+    );
   }
 });
 

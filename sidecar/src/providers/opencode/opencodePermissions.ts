@@ -3,8 +3,6 @@ import { createHash } from 'node:crypto';
 import type {
   CreateElicitationRequest,
   CreateElicitationResponse,
-  ElicitationPropertySchema,
-  ElicitationSchema,
   RequestPermissionRequest,
   RequestPermissionResponse,
 } from '@agentclientprotocol/sdk/unstable';
@@ -13,8 +11,8 @@ import type {
   PermissionKind,
   PermissionOutcome,
   SessionInteractionMode,
-  SessionQuestion,
 } from '@droidex/protocol';
+import { mcpElicitation } from '../mcpElicitation.js';
 import { nextInteractionRequestId, type ProviderInteractions } from '../interactions.js';
 import { sessionsToolDisplay } from '../../sessionsMcpPolicy.js';
 import { objectValue } from '../../values.js';
@@ -163,130 +161,10 @@ function permissionOption(
   return options.find((option) => option.kind === 'reject_once');
 }
 
-export async function openCodeElicitation(
+export function openCodeElicitation(
   request: CreateElicitationRequest,
   interactions: ProviderInteractions,
+  signal?: AbortSignal,
 ): Promise<CreateElicitationResponse> {
-  if (request.mode !== 'form' || !interactions.isActive()) return { action: 'cancel' };
-  const requested = request.requestedSchema as ElicitationSchema | undefined;
-  const required = new Set(requested?.required);
-  const entries = Object.entries(requested?.properties ?? {});
-  const fields: { key: string; schema: ElicitationPropertySchema; customKey?: string }[] = [];
-  const questions: SessionQuestion['questions'] = [];
-  for (let i = 0; i < entries.length; i++) {
-    const [key, schema] = entries[i];
-    const options = schemaOptions(schema);
-    const next = entries.at(i + 1);
-    let customKey: string | undefined;
-    if (
-      options.length &&
-      next?.[0] === `${key}_custom` &&
-      !required.has(next[0]) &&
-      next[1].type === 'string' &&
-      !schemaOptions(next[1]).length
-    ) {
-      customKey = next[0];
-      i++;
-    }
-    fields.push({ key, schema, customKey });
-    const title = typeof schema.title === 'string' ? schema.title : '';
-    const question = (typeof schema.description === 'string' && schema.description) || title || key;
-    const header = [...new Set([request.message, title])]
-      .filter((part) => part && part !== question)
-      .join(': ');
-    questions.push({
-      index: questions.length,
-      question,
-      ...(header ? { header } : {}),
-      ...(!required.has(key) ? { optional: true } : {}),
-      ...(schema.type === 'array' ? { multiSelect: true } : {}),
-      options,
-    });
-  }
-  if (questions.length === 0) return { action: 'cancel' };
-  const result = await interactions.requestQuestion(questions, (index, answer) => {
-    const { question, options } = questions[index];
-    const { key, schema, customKey } = fields[index];
-    if (!required.has(key) && !answer.trim()) return;
-    if (customKey && answer.trim()) return;
-    const value = Number(answer);
-    const invalidNumber =
-      (schema.type === 'integer' || schema.type === 'number') &&
-      (!answer.trim() ||
-        !Number.isFinite(value) ||
-        (schema.type === 'integer' && !Number.isInteger(value)) ||
-        (typeof schema.minimum === 'number' && value < schema.minimum) ||
-        (typeof schema.maximum === 'number' && value > schema.maximum));
-    if (
-      invalidNumber ||
-      (schema.type === 'boolean' && !['true', 'false'].includes(answer)) ||
-      (options.length && !options.some(({ label }) => label === answer))
-    ) {
-      const expected = options.length ? options.map(({ label }) => label).join(', ') : schema.type;
-      throw new Error(`Invalid answer "${answer}" for "${question}". Expected ${expected}.`);
-    }
-  });
-  if (result.cancelled || !interactions.isActive()) return { action: 'cancel' };
-  const content: Record<string, string | number | boolean | string[]> = {};
-  for (const answer of result.answers) {
-    const { key, schema, customKey } = fields[answer.index];
-    const values = [...answer.selected];
-    const custom = answer.custom;
-    if (custom?.trim() && !values.includes(custom)) {
-      // Leads send even stock choices as typed answers.
-      if (customKey && !questions[answer.index].options.some(({ label }) => label === custom)) {
-        content[customKey] = custom;
-        if (schema.type !== 'array' || !values.length) continue;
-      } else values.push(custom);
-    }
-    if (!required.has(key) && !values.some((value) => value.trim())) continue;
-    if (schema.type === 'array') content[key] = values;
-    else if (values.length > 0) {
-      const value = values[0];
-      if (['number', 'integer'].includes(schema.type)) content[key] = Number(value);
-      else if (schema.type === 'boolean') content[key] = value === 'true';
-      else content[key] = value;
-    }
-  }
-  return { action: 'accept', content };
-}
-
-function schemaOptions(
-  schema: ElicitationPropertySchema,
-): { label: string; description?: string }[] {
-  const direct = variantOptions(schema, 'oneOf');
-  if (direct) return direct;
-  if (schema.type !== 'array' || typeof schema.items !== 'object' || schema.items === null)
-    return [];
-  return variantOptions(schema.items as Record<string, unknown>, 'anyOf') ?? [];
-}
-
-// A titled union (oneOf/anyOf) wins over plain enum strings; absent both, the
-// caller falls through to the next schema shape.
-function variantOptions(
-  record: Record<string, unknown>,
-  unionKey: 'oneOf' | 'anyOf',
-): { label: string; description?: string }[] | undefined {
-  const union = record[unionKey];
-  if (Array.isArray(union))
-    return titledOptions(union as { const?: unknown; title?: string; description?: string }[]);
-  const values = Array.isArray(record.enum) ? record.enum : [];
-  return values.length > 0 ? stringOptions(values) : undefined;
-}
-
-function titledOptions(
-  options: { const?: unknown; title?: string; description?: string }[],
-): { label: string; description?: string }[] {
-  return options.flatMap((option) => {
-    if (typeof option.const !== 'string') return [];
-    const fallback = option.title && option.title !== option.const ? option.title : undefined;
-    const description = option.description ?? fallback;
-    return [{ label: option.const, ...(description ? { description } : {}) }];
-  });
-}
-
-function stringOptions(values: unknown[]): { label: string }[] {
-  return values
-    .filter((value): value is string => typeof value === 'string')
-    .map((label) => ({ label }));
+  return mcpElicitation(request, interactions, signal);
 }

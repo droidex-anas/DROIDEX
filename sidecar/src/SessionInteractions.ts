@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
 import { isUnattendedAutomationSession } from './automations/automationSessionLookup.js';
-import { blockedDuringAutoFix } from './projects/gateApproval.js';
+import { blockedDuringAutoFix, requestsSandboxAccess } from './projects/gateApproval.js';
 import type { PrimaryTurnState } from './PrimaryTurnState.js';
 import { shouldAutoApproveAutomationTool } from './automations/permissionPolicy.js';
 import { shouldAutoApproveCanvasTool } from './canvas/canvasMcpNames.js';
@@ -126,6 +126,7 @@ export class SessionInteractions {
   interactionsFor(ref: { id: string }): ProviderInteractions {
     return {
       requiresApprovalReview: (kind, raw) => {
+        if (requestsSandboxAccess(kind, raw)) return true;
         const live = this.dependencies.getLiveSession(ref.id);
         return (
           !!live?.turn?.typedTurn?.autoFix &&
@@ -137,8 +138,8 @@ export class SessionInteractions {
         return session?.workspaceKind === 'none' ? undefined : session?.cwd;
       },
       requestApproval: (approval) => this.decideApproval(ref.id, approval),
-      requestQuestion: (questions, validateTyped) =>
-        this.askQuestion(ref.id, questions, validateTyped),
+      requestQuestion: (questions, validateTyped, signal) =>
+        this.askQuestion(ref.id, questions, validateTyped, signal),
       isActive: () => {
         const live = this.dependencies.getLiveSession(ref.id);
         return live !== undefined && live.closePromise === undefined;
@@ -247,7 +248,8 @@ export class SessionInteractions {
     ) {
       this.dependencies.emitError({
         appSessionId: liveSession.summary.appSessionId,
-        message: 'Auto-fix PR cannot merge PRs, force-push, or run destructive resets.',
+        message:
+          'Auto-fix PR cannot expand sandbox access, merge PRs, force-push, or run destructive resets.',
       });
       return 'refuse';
     }
@@ -328,8 +330,17 @@ export class SessionInteractions {
         resolve('proceed_always');
         return;
       }
+      const cancel = () => {
+        if (!scope.pendingPermissions.delete(request.requestId)) return;
+        resolve('cancel');
+        this.dismiss(appSessionId, request.requestId);
+      };
+      approval.signal?.addEventListener('abort', cancel, { once: true });
       scope.pendingPermissions.set(request.requestId, {
-        resolve,
+        resolve: (outcome) => {
+          approval.signal?.removeEventListener('abort', cancel);
+          resolve(outcome);
+        },
         approval,
         kind: request.kind,
         canAlwaysAllow,
@@ -350,20 +361,39 @@ export class SessionInteractions {
     });
   }
 
+  private dismiss(appSessionId: string, requestId: string): void {
+    this.dependencies.emit({ type: 'interaction.cancelled', appSessionId, requestId });
+    if (!this.hasPending(appSessionId)) this.dependencies.onSessionAvailable?.(appSessionId);
+  }
+
   private askQuestion(
     sessionId: string,
     questions: SessionQuestion['questions'],
     validateTyped?: (index: number, answer: string) => void,
+    signal?: AbortSignal,
   ): Promise<ProviderQuestionAnswers> {
     return new Promise<ProviderQuestionAnswers>((resolve) => {
       const liveSession = this.dependencies.getLiveSession(sessionId);
-      const requestId = nextInteractionRequestId();
-      if (liveSession) {
-        this.scope(liveSession.summary.appSessionId).pendingQuestions.set(requestId, {
-          resolve,
-          validateTyped,
-        });
+      if (!liveSession || signal?.aborted) {
+        resolve({ cancelled: true, answers: [] });
+        return;
       }
+      const { appSessionId } = liveSession.summary;
+      const { pendingQuestions } = this.scope(appSessionId);
+      const requestId = nextInteractionRequestId();
+      const cancel = () => {
+        if (!pendingQuestions.delete(requestId)) return;
+        resolve({ cancelled: true, answers: [] });
+        this.dismiss(appSessionId, requestId);
+      };
+      signal?.addEventListener('abort', cancel, { once: true });
+      pendingQuestions.set(requestId, {
+        resolve: (result) => {
+          signal?.removeEventListener('abort', cancel);
+          resolve(result);
+        },
+        validateTyped,
+      });
       this.dependencies.emit({
         type: 'question.requested',
         question: { appSessionId: sessionId, requestId, questions },

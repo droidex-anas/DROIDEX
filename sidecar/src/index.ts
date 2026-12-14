@@ -200,22 +200,18 @@ const canvasTurns = new CanvasTurns(
 function watchFolder(id: string) {
   const summary = manager.sessionSummary(id);
   if (summary?.appSessionId !== id) return null;
-  if (openProjects) {
-    const membership = openProjects.projectForSession(id);
-    if (membership) {
-      const project = openProjects.find(membership.id);
-      if (!project || project.archivedAt !== undefined || openProjectRuntime?.refusedTurn(id))
-        return null;
-    } else if (summary.projectTools) return null;
-  }
+  if (
+    openProjects &&
+    (summary.projectTools || openProjects.hasSession(id)) &&
+    !openProjectRuntime?.autoFixTarget(id)
+  )
+    return null;
   return manager.projectFolder(id);
 }
 function reconcileWatches() {
-  for (const w of prAutoFix.snapshot())
-    if (w.enabled && watchFolder(w.appSessionId) !== w.repoCwd)
-      void prAutoFix.remove(w.appSessionId).catch((error: unknown) => {
-        console.error('Could not remove Auto-fix PR watch', error);
-      });
+  void prAutoFix.reconcile().catch((error: unknown) => {
+    console.error('Could not remove Auto-fix PR watch', error);
+  });
 }
 const prAutoFix = new PrAutoFixService(new PrAutoFixStore(droidexUserDataDir()), {
   cwd: watchFolder,

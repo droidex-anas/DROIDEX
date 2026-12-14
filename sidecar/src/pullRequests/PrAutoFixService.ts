@@ -157,6 +157,12 @@ export class PrAutoFixService {
     this.timers.delete(id);
     this.polling.get(id)?.controller.abort();
   }
+  async reconcile() {
+    const stale = this.snapshot().filter(
+      (w) => w.enabled && this.host.cwd(w.appSessionId) !== w.repoCwd,
+    );
+    await Promise.all(stale.map((w) => this.remove(w.appSessionId)));
+  }
   remove(id: string) {
     return this.stop(id, true);
   }

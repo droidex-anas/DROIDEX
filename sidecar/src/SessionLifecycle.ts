@@ -2566,7 +2566,7 @@ export class SessionLifecycle {
       if (!stopped && !liveSession.turn.pendingSends.length) d.onTurnEnded?.(liveSession, turn);
     } else {
       // A prompt queued just before a worker finished must not run in the checkout it handed off.
-      const refusal = d.refusedTurn?.(stableAppSessionId);
+      const refusal = liveSession.turn.pendingSends.length && d.refusedTurn?.(stableAppSessionId);
       if (refusal) {
         liveSession.turn.clearPending();
         d.emitError({ appSessionId: stableAppSessionId, message: refusal });

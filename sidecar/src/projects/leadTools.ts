@@ -7,6 +7,7 @@ import {
 import { z } from 'zod';
 
 import { droidProfileLabel, enabledDroidProfiles } from '../droidProfiles.js';
+import { WORKER_REPORT_GUIDE } from '../sessionGuidance.js';
 import type { HarnessLimits } from '../providers/harnessLimits.js';
 import type { LibraryService } from '../library/LibraryService.js';
 import { prWatchTools, type PrWatchPort } from '../pullRequests/prWatchTools.js';
@@ -397,7 +398,7 @@ export function leadTools(
           'already decided': input.already_decided?.trim() ? input.already_decided : 'none',
           'may touch': input.may_touch.map((glob) => `- ${glob}`).join('\n') || 'none',
           'needs a yes': 'merge to main, deploy, delete, spend, send outside, change goal',
-          'when done': 'Write HANDOFF.md and report to the lead.',
+          'when done': WORKER_REPORT_GUIDE,
         },
       },
     });
@@ -426,7 +427,9 @@ export function leadTools(
     const target = select(
       task,
       input.worker,
-      (w, live) => canMessage(w) && pendingRequests(w, live).some((p) => p.requestId === requestId),
+      (w, live) =>
+        (canMessage(w) || w.state === 'done') &&
+        pendingRequests(w, live).some((p) => p.requestId === requestId),
     );
     const session = target?.worker.appSessionId;
     const request =
@@ -445,7 +448,11 @@ export function leadTools(
     const reply = workerAnswer(input, request);
     if (record.waiting.some((item) => item.id === requestId))
       throw new Error(`${id} has no request ${requestId}.`);
-    if (target.worker.pendingQuestion?.requestId === requestId && !('decision' in reply)) {
+    if (
+      canMessage(target.worker) &&
+      target.worker.pendingQuestion?.requestId === requestId &&
+      !('decision' in reply)
+    ) {
       const answer = 'option' in reply ? reply.option : reply.text;
       await projects.answerWorkerQuestion(projectId, target.worker, () => {
         current();
@@ -1157,7 +1164,7 @@ function pendingRequests(
   worker: Worker | undefined,
 ): readonly Pending[] {
   const pending = worker?.pending ?? [];
-  return task?.pendingQuestion
+  return task?.pendingQuestion && task.state !== 'done'
     ? [{ kind: 'question', ...task.pendingQuestion }, ...pending]
     : pending;
 }
