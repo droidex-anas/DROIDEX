@@ -56,7 +56,7 @@ test('a pull request preview comes from the GitHub API and never from its page',
   const apiCalls = [];
   const { previews, requested } = previewsOf({}, async (_cwd, args) => {
     apiCalls.push(args);
-    if (args[1] !== 'repos/Owner/repo/pulls/826') return { code: 1, stdout: '', stderr: '404' };
+    if (args.at(-1) !== 'repos/Owner/repo/pulls/826') return { code: 1, stdout: '', stderr: '404' };
     const pr = {
       title: 'Keep the card dark',
       state: 'closed',

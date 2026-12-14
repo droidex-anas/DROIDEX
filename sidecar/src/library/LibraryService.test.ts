@@ -475,16 +475,18 @@ describe('LibraryService', () => {
         text: 'I like short, plain commit messages.',
         sourceKind: 'user',
       });
-      service.memory.remember({
+      const { entry: concise } = service.memory.remember({
         scope: 'preference',
         kind: 'rule',
-        text: 'Run the focused tests before a full suite.',
+        text: 'Prefer concise replies.',
         sourceKind: 'user',
       });
 
+      // A general question returns every preference, worded with "like" or not.
       const found = service.memory.search({ query: 'What do I like?' });
+      assert.deepEqual(found.map((entry) => entry.id).sort(), [liked.id, concise.id].sort());
       assert.deepEqual(
-        found.map((entry) => entry.id),
+        service.memory.search({ query: 'commit messages' }).map((entry) => entry.id),
         [liked.id],
       );
     } finally {

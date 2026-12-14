@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
+import { flushSync } from 'react-dom';
 import {
   ArrowLeft,
   ChevronDown,
@@ -176,7 +177,9 @@ export function LibraryView({
           openArtifactIdRef.current === targetId &&
           openArtifactSessionRef.current === targetSession
         ) {
-          setFallbackArtifact(res.artifact);
+          // A folded repeat opens as the card it joined.
+          if (res.artifact.id !== targetId) selectOpenArtifact(res.artifact.id, res.artifact);
+          else setFallbackArtifact(res.artifact);
         }
       })
       .catch(() => {
@@ -186,7 +189,7 @@ export function LibraryView({
     return () => {
       cancelled = true;
     };
-  }, [openArtifactId, snapshotArtifact]);
+  }, [openArtifactId, selectOpenArtifact, snapshotArtifact]);
 
   const openArtifact = openArtifactId
     ? (snapshotArtifact ?? (fallbackArtifact?.id === openArtifactId ? fallbackArtifact : null))
@@ -364,8 +367,18 @@ export function LibraryView({
       size="md"
       value={tab}
       onChange={(next) => {
-        setTab(next);
-        setMemoryPanel(null);
+        // The switch moves between the filter bar and the Memory header, so
+        // keyboard focus follows it to the new copy.
+        const hadFocus = document.activeElement?.closest('[aria-label="Library sections"]');
+        flushSync(() => {
+          setTab(next);
+          setMemoryPanel(null);
+        });
+        if (hadFocus) {
+          document
+            .querySelector<HTMLElement>('[aria-label="Library sections"] [aria-checked="true"]')
+            ?.focus();
+        }
       }}
       options={sections.map(({ value, label, count }) => ({
         value,

@@ -43,7 +43,9 @@ const MAX_MEMORY_SEARCH_RESULTS = 8;
 const QUESTION_WORDS = new Set(
   (
     'what which who how why do does did is are am was be can me my you your we our us ' +
-    'the an of to in on for about and or it that this any know tell'
+    'the an of to in on for about and or it that this any know tell ' +
+    // Asking what the user likes is asking for their preferences, not the word "like".
+    'i like likes prefer prefers preference preferences love want'
   ).split(' '),
 );
 

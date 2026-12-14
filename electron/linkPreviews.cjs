@@ -113,7 +113,12 @@ function pullRequestState(pr) {
 
 async function fetchPullRequest({ owner, repo, number }, runGh) {
   if (!OWNER.test(owner) || !REPO.test(repo) || !NUMBER.test(number)) return null;
-  const result = await runGh(process.cwd(), ['api', `repos/${owner}/${repo}/pulls/${number}`]);
+  const result = await runGh(process.cwd(), [
+    'api',
+    '--hostname',
+    'github.com',
+    `repos/${owner}/${repo}/pulls/${number}`,
+  ]);
   if (result.code !== 0) return null;
   const pr = JSON.parse(result.stdout);
   // `owner/repo` as GitHub spells it; a link may carry it in any case.

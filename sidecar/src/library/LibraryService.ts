@@ -430,6 +430,11 @@ export class LibraryService {
     return this.metaValue(key) !== undefined;
   }
 
+  // The card a folded repeat joined answers for its old id.
+  private liveId(id: string): string {
+    return this.metaValue(`${FOLDED_PREFIX}${id}`) ?? id;
+  }
+
   metaValue(key: string): string | undefined {
     return this.store.getMeta(key);
   }
@@ -1149,6 +1154,7 @@ export class LibraryService {
     note?: string;
     restoreVersion?: number;
   }): ArtifactRecord {
+    input = { ...input, id: this.liveId(input.id) };
     const existing = this.store.db.prepare('SELECT * FROM artifacts WHERE id = ?').get(input.id) as
       | ArtifactRow
       | undefined;
@@ -1322,7 +1328,7 @@ export class LibraryService {
   }
 
   readArtifact(requestedId: string, version?: number): ArtifactContentResponse {
-    const id = this.metaValue(`${FOLDED_PREFIX}${requestedId}`) ?? requestedId;
+    const id = this.liveId(requestedId);
     const row = this.store.db.prepare('SELECT * FROM artifacts WHERE id = ?').get(id) as
       | ArtifactRow
       | undefined;
@@ -1378,7 +1384,7 @@ export class LibraryService {
     requestedId: string,
     version?: number,
   ): { path: string; mimeType: string; filename: string } | null {
-    const id = this.metaValue(`${FOLDED_PREFIX}${requestedId}`) ?? requestedId;
+    const id = this.liveId(requestedId);
     const row = this.store.db.prepare('SELECT * FROM artifacts WHERE id = ?').get(id) as
       | ArtifactRow
       | undefined;

@@ -154,7 +154,8 @@ const sentAttachment = z.object({
   lastReferencedAt: z.number().finite(),
 });
 
-const ATTACHMENT_OBJECT = /chat-attachments\/objects\/([a-f0-9]{64}\.[a-z0-9]{1,16})\b/g;
+// JSON escapes a Windows separator, so one may read as two backslashes.
+const ATTACHMENT_OBJECT = /chat-attachments[\\/]+objects[\\/]+([a-f0-9]{64}\.[a-z0-9]{1,16})\b/g;
 
 // The object directory also holds drafts. Only Electron's committed manifest
 // establishes that the user actually sent an attachment.
