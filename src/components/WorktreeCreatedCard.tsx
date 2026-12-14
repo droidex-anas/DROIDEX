@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ChevronRight } from '@droidex/icons';
+import { ChevronRight, Worktree } from '@droidex/icons';
 import { Expand } from './transcript/primitives';
 import { ToolPanel } from './transcript/row';
 
@@ -18,7 +18,7 @@ export function WorktreeCreatedCard({ path }: { path: string }) {
         aria-expanded={open}
         className="flex items-center gap-1 text-label text-muted transition-colors hover:text-secondary"
       >
-        Worktree created
+        <Worktree className="size-icon-sm" /> Worktree created
         <ChevronRight
           className={`size-icon-sm shrink-0 opacity-60 transition-transform duration-quick ${open ? 'rotate-90' : ''}`}
         />

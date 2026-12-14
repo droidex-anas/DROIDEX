@@ -1,6 +1,6 @@
 import { createIcon } from './Icon.js';
 
-const MIC_CRADLE = <path d="M5.75 10v1a6.25 6.25 0 0 0 12.5 0v-1M12 17.25v3.25" />;
+const MIC_CRADLE = <path d="M5 10v.5a7 7 0 0 0 14 0V10M12 17.5v3" />;
 
 export const Mic = createIcon(
   'mic',
@@ -18,10 +18,7 @@ export const MicFilled = createIcon(
   </>,
 );
 
-export const VoiceWave = createIcon(
-  'voice-wave',
-  <path d="M4.75 9.25v5.5M9.5 5v14M14.25 7.125v9.75M19 9.875v4.25" />,
-);
+export const VoiceWave = createIcon('voice-wave', <path d="M4.5 9.5v5m5-10v15m5-13v11m5-8v5" />);
 
 // The filled form is the round voice-mode button: a disc with the bars cut out.
 export const VoiceWaveFilled = createIcon(
@@ -37,9 +34,5 @@ export const VoiceWaveFilled = createIcon(
 // The muted microphone: the capsule and cradle break where the slash crosses.
 export const MicOff = createIcon(
   'mic-off',
-  <>
-    <path d="M15 10V6.25a3 3 0 0 0-5.5-1.65M9 9.25v1.5a3 3 0 0 0 4.6 2.55" />
-    <path d="M5.75 10v1a6.25 6.25 0 0 0 10.1 4.9m2.2-3.4c.15-.5.2-1 .2-1.5v-1M12 17.25v3.25" />
-    <path d="m4.5 4 15 16" />
-  </>,
+  <path d="M15 10V6.25a3 3 0 0 0-5.5-1.65M9 9v1.75a3 3 0 0 0 4.5 2.6M5 10v.5a7 7 0 0 0 11 5.75M19 10v.5q0 1.5-.6 2.75M12 17.5v3M4 4l16 16" />,
 );

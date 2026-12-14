@@ -13,7 +13,7 @@ export const FileText = createIcon(
   'file-text',
   <>
     {SHEET}
-    <path d="M8.75 10.5h6.5m-6.5 3h6.5m-6.5 3h3.5" />
+    <path d="M8.5 10.5h7m-7 4.5h4.5" />
   </>,
 );
 
@@ -21,7 +21,7 @@ export const FileDiff = createIcon(
   'file-diff',
   <>
     {SHEET}
-    <path d="M12 9.75v4.5m-2.25-2.25h4.5m-4.5 5h4.5" />
+    <path d="M12 8v5m-2.5-2.5h5m-5 6h5" />
   </>,
 );
 
@@ -59,4 +59,9 @@ export const FolderOpenFilled = createIcon(
     <path d={FOLDER_OPEN_BACK} />
     <path d={FOLDER_OPEN_FRONT} fill="currentColor" />
   </>,
+);
+
+export const FolderPlus = createIcon(
+  'folder-plus',
+  <path d="M9.5 20H7q-4 0-4-4V8q0-4 4-4h1.75q1.25 0 2.25 1l1 1q.8.75 2 .75h3q4 0 4 4v.25H3M17.5 14v7M14 17.5h7" />,
 );

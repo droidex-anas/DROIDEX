@@ -1,7 +1,6 @@
 import { useRef, useState } from 'react';
-import { ChevronDown, ListFilter, X } from '@droidex/icons';
+import { ChevronDown, Repository, ListFilter, X } from '@droidex/icons';
 
-import { GitHubMarkIcon } from '../../../components/environment/GithubIcons';
 import { CountBadge } from '../../../components/ui/Badge';
 import { Button } from '../../../components/ui/Button';
 import { Menu } from '../../../components/ui/Menu';
@@ -51,7 +50,7 @@ export function RepoScopeMenu({
         }}
         className="inline-flex h-control-sm select-none items-center gap-1.5 rounded-full bg-surface px-2.5 text-label text-secondary transition-colors duration-quick hover:bg-elevated hover:text-primary"
       >
-        <GitHubMarkIcon size={13} className="shrink-0 text-muted" />
+        <Repository size={13} className="shrink-0 text-muted" />
         <span className="max-w-44 truncate">{label}</span>
         <ChevronDown className="size-3 shrink-0 text-muted" aria-hidden="true" />
       </button>

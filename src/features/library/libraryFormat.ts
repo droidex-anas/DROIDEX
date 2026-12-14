@@ -2,7 +2,7 @@ import {
   File,
   FileText,
   GitPullRequest,
-  PaletteFilled,
+  DesignCanvasFilled,
   Picture,
   Table,
   type IconComponent,
@@ -29,7 +29,7 @@ export const ARTIFACT_KIND_META: Record<ArtifactKind, ArtifactKindMeta> = {
   doc: { label: 'Doc', plural: 'Docs', icon: FileText },
   table: { label: 'Sheet', plural: 'Sheets', icon: Table },
   image: { label: 'Image', plural: 'Images', icon: Picture },
-  design: { label: 'Design', plural: 'Designs', icon: PaletteFilled },
+  design: { label: 'Design', plural: 'Designs', icon: DesignCanvasFilled },
   file: { label: 'File', plural: 'Files', icon: File },
   change: { label: 'Change', plural: 'Changes', icon: GitPullRequest },
 };

@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { ChevronRight, LayoutTemplate, Spinner } from '@droidex/icons';
+import { ChevronRight, DesignCanvas, Spinner } from '@droidex/icons';
 import { FigmaLogo } from '../../components/FigmaLogo';
 import { useStoreDispatch } from '../../hooks/useStore';
 import { canvasClient as canvas } from './canvasClient';
@@ -236,7 +236,7 @@ export function CanvasPlate({ title, children }: { title: string; children: Reac
       <div className="flex w-full max-w-xs flex-col gap-3 rounded-2xl bg-raised px-5 py-5 shadow-lg">
         <div className="flex items-center gap-2.5">
           <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-accent/10 text-muted">
-            <LayoutTemplate className="size-icon-md" />
+            <DesignCanvas className="size-icon-md" />
           </span>
           <h2 className="min-w-0 text-body-strong text-primary">{title}</h2>
         </div>

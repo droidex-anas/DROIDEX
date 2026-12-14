@@ -44,11 +44,14 @@ export function ToolGroupItem({
   // The header shimmers and speaks progressively while a call is in flight,
   // even once later prose has taken the tail from this group.
   const inFlight = useMemo(() => hasPendingCall(events, sessionLive), [events, sessionLive]);
-  const summary = useMemo(() => summarizeTools(events, inFlight), [events, inFlight]);
+  const summary = useMemo(
+    () => (density === 'compact' ? summarizeTools(events, inFlight) : null),
+    [density, events, inFlight],
+  );
   // While the group is live each new row enters with motion (see index.css);
   // a settled group is history and renders still.
   const rows = `space-y-2.5${active ? ' tool-rows-live' : ''}`;
-  if (density !== 'compact') {
+  if (!summary) {
     return (
       <div className={rows}>
         {renderToolEvents(events, sessionLive, density === 'detailed', onOpenReviewFile)}
@@ -63,10 +66,13 @@ export function ToolGroupItem({
           setOpen((o) => !o);
         }}
       >
+        <summary.icon className="size-icon-sm shrink-0 text-muted" />
         {inFlight ? (
-          <span className="shimmer-text text-body-strong">{summary}</span>
+          <span className="shimmer-text text-body-strong">{summary.label}</span>
         ) : (
-          <span className="text-muted group-hover:text-secondary transition-colors">{summary}</span>
+          <span className="text-muted group-hover:text-secondary transition-colors">
+            {summary.label}
+          </span>
         )}
         <Caret open={open} />
       </RowToggle>

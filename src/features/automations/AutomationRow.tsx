@@ -1,6 +1,8 @@
 import {
   Clock,
-  ChatText,
+  Queued,
+  SetupRequired,
+  Chat,
   Pencil,
   Play,
   Spinner,
@@ -8,7 +10,7 @@ import {
   type IconComponent,
   CircleAlert,
   CirclePause,
-  History,
+  CircleCheck,
 } from '@droidex/icons';
 import { Button } from '../../components/ui/Button';
 import { Tooltip } from '../../components/ui/Tooltip';
@@ -128,7 +130,7 @@ export function AutomationRow({
       <div className="flex w-full shrink-0 items-center gap-0.5 pl-12 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 motion-reduce:transition-none [@media(hover:hover)]:[@container(min-width:540px)]:opacity-0 [@container(min-width:540px)]:w-auto [@container(min-width:540px)]:pl-0">
         {sessionId && (
           <RowAction
-            icon={ChatText}
+            icon={Chat}
             label={
               isDelivery
                 ? 'Open target conversation'
@@ -257,23 +259,6 @@ function RowAction({
   );
 }
 
-function SetupRequiredIcon({ className }: { className?: string }) {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={1.8}
-      strokeLinecap="round"
-      className={className}
-      aria-hidden
-    >
-      <path d="M12 3a9 9 0 1 1-6.4 2.7" strokeDasharray="3.1 2.4" />
-      <circle cx="12" cy="12" r="1.45" fill="currentColor" stroke="none" />
-    </svg>
-  );
-}
-
 function RunStatusIcon({
   run,
   large = false,
@@ -287,7 +272,7 @@ function RunStatusIcon({
 }) {
   const size = large ? 'size-icon-md' : 'size-icon-sm';
   if (needsSetup && !isAutomationRunActive(run)) {
-    return <SetupRequiredIcon className={`${size} text-warning`} />;
+    return <SetupRequired className={`${size} text-warning`} />;
   }
   if (!run) {
     return enabled ? (
@@ -298,12 +283,12 @@ function RunStatusIcon({
   }
   switch (run.status) {
     case 'queued':
-      return <Clock className={`${size} text-muted`} />;
+      return <Queued className={`${size} text-muted`} />;
     case 'starting':
     case 'running':
       return <Spinner className={`${size} motion-safe:animate-spin-slow text-secondary`} />;
     case 'completed':
-      return <History className={`${size} text-secondary`} />;
+      return <CircleCheck className={`${size} text-secondary`} />;
     case 'failed':
       return <CircleAlert className={`${size} text-danger`} />;
   }

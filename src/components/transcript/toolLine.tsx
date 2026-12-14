@@ -1,3 +1,4 @@
+import type { IconComponent } from '@droidex/icons';
 import { useState } from 'react';
 import type { TranscriptEvent } from '@droidex/protocol';
 import {
@@ -83,6 +84,7 @@ export function ToolLine({
   hideTarget = false,
   expandable = true,
   label,
+  icon: Icon,
 }: {
   event: TranscriptEvent;
   output?: string;
@@ -96,6 +98,7 @@ export function ToolLine({
   hideTarget?: boolean;
   expandable?: boolean;
   label?: ToolCallLabel;
+  icon?: IconComponent;
 }) {
   const call = label ?? describeToolCall(event.toolName, event.toolArgs);
   const scriptSource = isScriptTool(event.toolName)
@@ -122,6 +125,7 @@ export function ToolLine({
   const verb = (
     <span className="flex shrink-0 items-center">
       {mark && <LinkBadge link={mark} />}
+      {!mark && Icon && <Icon className="mr-1.5 size-icon-sm text-muted" />}
       <RowVerb live={running}>{running ? call.liveVerb : call.verb}</RowVerb>
     </span>
   );

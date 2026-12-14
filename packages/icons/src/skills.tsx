@@ -93,9 +93,8 @@ export const Mcp = createIcon(
 export const Gauge = createIcon(
   'gauge',
   <>
-    <circle cx="12" cy="12" r="8.5" />
-    <path d="M7.25 12a4.75 4.75 0 0 1 4.75-4.75m.9 3.85 3.1-3.1" />
-    <circle cx="12" cy="12" r="1.25" />
+    <path d="M5 18.5a9 9 0 1 1 14 0H5ZM12 14l4-5" />
+    <circle cx="12" cy="14" r="1.75" fill="currentColor" stroke="none" />
   </>,
 );
 
@@ -105,7 +104,7 @@ export const GaugeFilled = createIcon(
     fill="currentColor"
     stroke="none"
     fillRule="evenodd"
-    d="M12 2.75a9.25 9.25 0 1 1 0 18.5 9.25 9.25 0 0 1 0-18.5Zm0 3.75A5.5 5.5 0 0 0 6.5 12a.75.75 0 0 0 1.5 0 4 4 0 0 1 4-4 .75.75 0 0 0 0-1.5Zm4.53.97a.75.75 0 0 0-1.06 0l-3.04 3.04a2 2 0 1 0 1.06 1.06l3.04-3.04a.75.75 0 0 0 0-1.06Z"
+    d="M4.32 19.38a9.875 9.875 0 1 1 15.36 0ZM12.4 11.84a2.2 2.2 0 1 0 1.54 1.24l2.84-3.46a1 1 0 1 0-1.56-1.24Z"
   />,
 );
 

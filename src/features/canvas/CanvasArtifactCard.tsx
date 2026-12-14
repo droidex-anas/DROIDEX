@@ -4,6 +4,7 @@
 // showing that version. It reads only the canvas's own snapshot and version
 // list, never the design's source.
 
+import { StickyNote } from '@droidex/icons';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import './canvasAnimations.css';
 import './canvasBloom.css';
@@ -244,7 +245,7 @@ function Sheet({
   // Waits out a picture that is about to land, so the note never flashes.
   const note = (
     <span className="canvas-artifact-note canvas-state-reveal" data-delayed>
-      No preview yet
+      <StickyNote className="size-icon-lg" aria-label="No preview yet" />
     </span>
   );
   if (earlier)

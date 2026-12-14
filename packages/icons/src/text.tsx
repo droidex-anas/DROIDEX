@@ -1,7 +1,7 @@
 import { createIcon } from './Icon.js';
 import { Dot } from './Dot.js';
 
-const HEADING = <path d="M4 6v12m7-12v12M4 12h7" />;
+const HEADING = <path d="M3.75 5.5v13m7.25-13v13M3.75 12H11" />;
 const LIST_LINES = <path d="M9.5 6h10.5M9.5 12h10.5M9.5 18h10.5" />;
 const SELECTION_CORNERS = (
   <path d="M3.5 8V6.5a3 3 0 0 1 3-3H8m8 0h1.5a3 3 0 0 1 3 3V8m0 8v1.5a3 3 0 0 1-3 3H16m-8 0H6.5a3 3 0 0 1-3-3V16" />
@@ -49,10 +49,8 @@ export const Heading3 = createIcon(
 export const Quote = createIcon(
   'quote',
   <>
-    <path d="M4.5 10.5v-2A1.5 1.5 0 0 1 6 7h2.5A1.5 1.5 0 0 1 10 8.5v3.75c0 2.4-1.4 3.9-4 4.25" />
-    <path d="M4.5 10.5A1.5 1.5 0 0 0 6 12h4" />
-    <path d="M14 10.5v-2A1.5 1.5 0 0 1 15.5 7H18a1.5 1.5 0 0 1 1.5 1.5v3.75c0 2.4-1.4 3.9-4 4.25" />
-    <path d="M14 10.5a1.5 1.5 0 0 0 1.5 1.5h4" />
+    <path d="M4 10a3.25 3.25 0 1 1 6.5 0q0 5.5-5 7.5M14 10a3.25 3.25 0 1 1 6.5 0q0 5.5-5 7.5" />
+    <path d="M4 10a3.25 3.25 0 0 0 6.5 0M14 10a3.25 3.25 0 0 0 6.5 0" />
   </>,
 );
 
@@ -68,23 +66,18 @@ export const List = createIcon(
 
 export const ListOrdered = createIcon(
   'list-ordered',
-  <>
-    {LIST_LINES}
-    <path d="M4.25 4.75 5.5 4v4.25" />
-    <path d="M4 10.6c.2-.5.6-.85 1.2-.85.7 0 1.2.5 1.2 1.1 0 .5-.3.9-.8 1.4L4 14h2.5" />
-    <path d="M4 16h2.4l-1.3 1.6c.8 0 1.4.5 1.4 1.2S5.9 20 5.2 20c-.6 0-1-.25-1.25-.65" />
-  </>,
+  <path d="M10 7.5h10M10 16.5h10M3.75 6 5.5 5v5M3.5 15a1.65 1.65 0 0 1 3.25.5q0 .75-.85 1.55L3.5 19.5H7" />,
 );
 
 export const Table = createIcon(
   'table',
   <>
     <path d="M8 4h8c3.6 0 5 1.4 5 5v6c0 3.6-1.4 5-5 5H8c-3.6 0-5-1.4-5-5V9c0-3.6 1.4-5 5-5Z" />
-    <path d="M3 10h18M10 10v10" />
+    <path d="M3 9.5h18M9 9.5V20m6-10.5V20" />
   </>,
 );
 
-export const Code = createIcon('code', <path d="m8.5 7-5 5 5 5m7-10 5 5-5 5" />);
+export const Code = createIcon('code', <path d="M8.5 6.5 3.5 12l5 5.5m7-11 5 5.5-5 5.5" />);
 
 export const Braces = createIcon(
   'braces',
@@ -95,7 +88,7 @@ export const SquareCode = createIcon(
   'square-code',
   <>
     <path d="M8 4h8c3.6 0 5 1.4 5 5v6c0 3.6-1.4 5-5 5H8c-3.6 0-5-1.4-5-5V9c0-3.6 1.4-5 5-5Z" />
-    <path d="m10 9.5-2.5 2.5 2.5 2.5m4-5 2.5 2.5-2.5 2.5" />
+    <path d="m10 9-3 3 3 3m4-6 3 3-3 3" />
   </>,
 );
 

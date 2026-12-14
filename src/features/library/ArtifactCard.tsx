@@ -4,7 +4,8 @@ import {
   GitBranch,
   GitPullRequest,
   ImageOff,
-  PaletteFilled,
+  StickyNote,
+  DesignCanvasFilled,
   Pin,
   PinOff,
   Trash,
@@ -201,7 +202,14 @@ function ArtifactThumbnailStage({
 }) {
   switch (artifact.kind) {
     case 'image':
-      return <ImageThumbnail imageUrl={objectUrl} title={artifact.title} ext={artifact.ext} />;
+      return (
+        <ImageThumbnail
+          key={objectUrl}
+          imageUrl={objectUrl}
+          title={artifact.title}
+          ext={artifact.ext}
+        />
+      );
     case 'table': {
       if (artifact.ext === '.xlsx')
         return <WorkbookPreview key={artifact.currentVersion} url={objectUrl} compact />;
@@ -271,7 +279,7 @@ function DesignThumbnail({ artifact }: { artifact: ArtifactRecord }) {
   return (
     <div className="flex size-full flex-col items-center justify-center gap-2 bg-elevated/45 p-5 text-center">
       <div className="flex size-10 items-center justify-center rounded-xl bg-surface shadow-sm">
-        <PaletteFilled className="size-5 text-presence-violet" aria-hidden="true" />
+        <DesignCanvasFilled className="size-5 text-presence-violet" aria-hidden="true" />
       </div>
     </div>
   );
@@ -290,7 +298,7 @@ function ImageThumbnail({
   if (!imageUrl || failed) {
     return (
       <div className="flex size-full flex-col items-center justify-center gap-1.5 bg-elevated/45 text-muted">
-        <ImageOff className="size-icon-lg" aria-hidden="true" />
+        {failed ? <ImageOff className="size-icon-lg" /> : <StickyNote className="size-icon-lg" />}
         <span className="text-caption">{ext.replace(/^\./, '') || 'image'}</span>
       </div>
     );

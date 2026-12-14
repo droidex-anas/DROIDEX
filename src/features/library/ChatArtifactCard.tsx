@@ -1,13 +1,12 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
 import {
   ExternalLink,
-  FileText,
+  StickyNote,
   Lock,
-  PaletteFilled,
-  Picture,
+  DesignCanvasFilled,
+  ImageOff,
   Pin,
   PinOff,
-  Table,
 } from '@droidex/icons';
 import type { ArtifactRecord } from '@droidex/protocol';
 import type { ParsedLibraryArtifactRef } from './libraryArtifactTags';
@@ -210,33 +209,31 @@ function ChatArtifactThumb({
   item: ParsedLibraryArtifactRef;
   imageUrl: string | null;
 }) {
+  const [failedUrl, setFailedUrl] = useState<string | null>(null);
   if (item.kind === 'design' && item.canvasId) {
     return <DesignCoverThumb canvasId={item.canvasId} title={item.title} />;
   }
-  if (item.kind === 'image' && imageUrl) {
+  if (item.kind === 'image' && imageUrl && imageUrl !== failedUrl) {
     return (
       <img
         src={imageUrl}
+        onError={() => {
+          setFailedUrl(imageUrl);
+        }}
         alt={item.title}
         loading="lazy"
         className="size-full object-cover transition-transform duration-300 ease-smooth-out group-hover/card:scale-103"
       />
     );
   }
-  const Icon =
-    item.kind === 'table'
-      ? Table
-      : item.kind === 'design'
-        ? PaletteFilled
-        : item.kind === 'image'
-          ? Picture
-          : FileText;
+  const Placeholder = imageUrl ? ImageOff : StickyNote;
   return (
     <div className="flex size-full items-center justify-center text-muted transition-colors group-hover/card:text-secondary">
-      <Icon
-        className={item.kind === 'design' ? 'size-6 text-presence-violet' : 'size-6'}
-        aria-hidden="true"
-      />
+      {item.kind === 'design' ? (
+        <DesignCanvasFilled className="size-6 text-presence-violet" aria-hidden="true" />
+      ) : (
+        <Placeholder className="size-6" aria-hidden="true" />
+      )}
     </div>
   );
 }
@@ -254,7 +251,7 @@ function DesignCoverThumb({ canvasId, title }: { canvasId: string; title: string
   }
   return (
     <div className="flex size-full items-center justify-center text-muted transition-colors group-hover/card:text-secondary">
-      <PaletteFilled className="size-6 text-presence-violet" aria-hidden="true" />
+      <DesignCanvasFilled className="size-6 text-presence-violet" aria-hidden="true" />
     </div>
   );
 }

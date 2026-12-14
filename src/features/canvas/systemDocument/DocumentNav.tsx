@@ -7,15 +7,16 @@ import { useEffect, useEffectEvent, useRef, useState, type RefObject } from 'rea
 import { flushSync } from 'react-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
-  ListFilter,
+  Sections,
   Plus,
   Search,
   BookOpen,
-  Box,
-  Circle,
-  Copy,
+  Component,
+  Dimensions,
+  Shadow,
+  StickyNote,
   Hash,
-  Picture,
+  Pictures,
   Layers,
   MoveHorizontal,
   Palette,
@@ -67,17 +68,18 @@ const KIND_ICON: Partial<Record<DocumentSection['kind'], IconComponent>> = {
   typography: Type,
   spacing: MoveHorizontal,
   radius: Scan,
-  shadows: Copy,
+  shadows: Shadow,
+  notes: StickyNote,
   motion: Wind,
-  components: Box,
-  assets: Picture,
+  components: Component,
+  assets: Pictures,
 };
 
-// Notes and other-token sections say what they hold only in their title.
+// Other token sections say what they hold only in their title.
 const TITLE_ICON = new Map<string, IconComponent>([
   ['overview', BookOpen],
-  ['size', Circle],
-  ['sizes', Circle],
+  ['size', Dimensions],
+  ['sizes', Dimensions],
   ['zindex', Layers],
 ]);
 
@@ -135,8 +137,7 @@ function DocumentNav({
                     : 'text-secondary hover:bg-elevated hover:text-primary',
                 )}
               >
-                {/* Drawn at the stroke of the @droidex/icons glyphs around them. */}
-                <Icon aria-hidden="true" strokeWidth={1.5} className="size-icon-sm shrink-0" />
+                <Icon aria-hidden="true" className="size-icon-sm shrink-0" />
                 <span className={cn('min-w-0 flex-1 truncate', entry.isRemoved && 'line-through')}>
                   {entry.title}
                   {entry.isMarked && <span className="sr-only">, unsaved changes</span>}
@@ -297,7 +298,7 @@ export function SectionsMenu({ labelled, ...props }: DocumentNavProps & { labell
           ref={anchorRef}
           variant="ghost"
           size="sm"
-          icon={ListFilter}
+          icon={Sections}
           aria-expanded={open}
           onClick={toggle}
         >
@@ -309,7 +310,7 @@ export function SectionsMenu({ labelled, ...props }: DocumentNavProps & { labell
             ref={anchorRef}
             variant="ghost"
             size="sm"
-            icon={ListFilter}
+            icon={Sections}
             aria-label="Sections"
             aria-expanded={open}
             onClick={toggle}

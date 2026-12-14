@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState, type ReactNode, type SVGProps } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { CircleCheckFilled, X } from '@droidex/icons';
+import { CircleAlertFilled, CircleCheckFilled, X } from '@droidex/icons';
 import {
   dismissToast,
   pauseToast,
@@ -14,20 +14,6 @@ import { pushEscapeLayer } from './escapeStack';
 import { SPRING } from '../../lib/motion';
 
 export const TOAST_WIDTH_PX = 356;
-
-// The filled circle-alert the icon set does not have yet: CircleCheckFilled's
-// grammar (9.25 radius, even-odd knockout).
-function CircleAlertFilled(props: SVGProps<SVGSVGElement>) {
-  return (
-    <svg viewBox="0 0 24 24" aria-hidden="true" {...props}>
-      <path
-        fill="currentColor"
-        fillRule="evenodd"
-        d="M12 2.75a9.25 9.25 0 1 1 0 18.5 9.25 9.25 0 0 1 0-18.5ZM12 7.25a.75.75 0 0 0-.75.75v4.75a.75.75 0 0 0 1.5 0V8a.75.75 0 0 0-.75-.75Zm0 8a1 1 0 1 0 0 2 1 1 0 0 0 0-2Z"
-      />
-    </svg>
-  );
-}
 
 // Colour lives only in the 16px status glyph (components/Toast.md); info has none.
 const GLYPH: Record<ToastVariant, ReactNode> = {

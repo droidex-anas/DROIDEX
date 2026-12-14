@@ -139,9 +139,9 @@ button {
 [data-appearance='filled'] .drawing[data-variant='filled'] {
   display: contents;
 }
-.drawing svg {
-  width: var(--preview-size, 24px);
-  height: var(--preview-size, 24px);
+.card-glyph .drawing svg {
+  width: var(--preview-size, 14px);
+  height: var(--preview-size, 14px);
 }
 [data-colors='false'] [data-droid-icon-tone] {
   color: inherit;
@@ -235,7 +235,7 @@ h2 {
 .droid-icon-chip > span {
   display: inline-flex;
 }
-.droid-icon-chip .drawing svg {
+.droid-icon-chip .card-glyph .drawing svg {
   width: 16px;
   height: 16px;
 }

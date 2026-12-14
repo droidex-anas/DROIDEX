@@ -1,3 +1,4 @@
+import { StickyNote } from '@droidex/icons';
 import { useEffect, useState } from 'react';
 import { PreviewLoading, PreviewProblem } from '../../components/files/PreviewStatus';
 import { XlsxPreview } from '../../components/files/XlsxPreview';
@@ -89,8 +90,8 @@ export function WorkbookPreview({
   }, [url, compact]);
   if (failed || !url)
     return compact ? (
-      <div className="flex size-full items-center justify-center text-caption text-muted">
-        Preview unavailable
+      <div className="flex size-full items-center justify-center text-muted">
+        <StickyNote className="size-icon-lg" aria-label="Preview unavailable" />
       </div>
     ) : (
       <PreviewProblem
