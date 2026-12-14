@@ -101,6 +101,53 @@ test('a failure whose details came as JSON inside a string shows them as fields'
   assert.doesNotMatch(html, RAW_JSON);
 });
 
+test('a failure that says more than its words shows every detail as a field', () => {
+  // No arguments, so every label is the failure's own.
+  const event = call('mcp__linear__get_issue', {});
+  const nested = render(
+    event,
+    JSON.stringify({
+      message: 'Request failed',
+      error: JSON.stringify({ message: 'No access', code: 403 }),
+    }),
+    true,
+  );
+  assert.match(nested, />Request failed</);
+  assert.match(nested, />No access</);
+  assert.match(nested, />403</);
+  assert.match(nested, /<dt[^>]*>(<[^>]+>)*[Ee]rror</);
+  assert.doesNotMatch(nested, RAW_JSON);
+
+  const coded = render(event, JSON.stringify({ error: 'Request failed', code: 403 }), true);
+  assert.match(coded, />Request failed</);
+  assert.match(coded, />403</);
+  assert.match(coded, /<dt[^>]*>(<[^>]+>)*[Cc]ode</);
+
+  const plain = render(event, JSON.stringify({ ok: false, error: 'Permission denied' }), true);
+  assert.match(plain, />Permission denied</);
+  assert.doesNotMatch(plain, /<dt/);
+
+  // Fields holding only blanks say nothing, so the words still read alone.
+  const hollow = render(
+    event,
+    JSON.stringify({ error: 'Permission denied', detail: { note: ' ' }, items: [null, ' '] }),
+    true,
+  );
+  assert.match(hollow, />Permission denied</);
+  assert.doesNotMatch(hollow, /<dt/);
+
+  const wide = render(
+    event,
+    JSON.stringify({
+      error: 'Request failed',
+      ...Object.fromEntries(Array.from({ length: 40 }, (_, index) => [`f${String(index)}`, index])),
+    }),
+    true,
+  );
+  assert.match(wide, />Request failed</);
+  assert.match(wide, /Show 25 more · 33 left/);
+});
+
 test('a successful result keeps text that only looks like JSON as it was written', () => {
   const html = renderToStaticMarkup(
     createElement(ResultFields, { output: JSON.stringify({ stdout: '[]', source: '"hello"' }) }),

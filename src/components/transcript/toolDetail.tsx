@@ -107,11 +107,11 @@ const LIST_ITEMS_SHOWN = 8;
 const LIST_ITEMS_PER_REVEAL = 25;
 const NESTING_SHOWN = 2;
 
+// A list or object holding only blanks says nothing either.
 function isBlank(value: unknown): boolean {
   if (value === null || value === undefined) return true;
   if (typeof value === 'string') return !value.trim();
-  if (Array.isArray(value)) return value.length === 0;
-  return typeof value === 'object' && Object.keys(value).length === 0;
+  return typeof value === 'object' && Object.values(value).every(isBlank);
 }
 
 function scalarText(value: unknown): string | undefined {
@@ -1014,12 +1014,27 @@ function droidexPreview(
 
 /* ── The detail ── */
 
-// A refusal's words: tools answer `{ ok: false, error }` or plain text.
-function failureText(answer: Answer): string | undefined {
-  if (answer.kind === 'text' || answer.kind === 'interrupted') return answer.text || undefined;
-  if (answer.kind !== 'value') return undefined;
-  const fields = fieldsOf(answer.value);
-  return textOf(fields.error) ?? textOf(fields.message);
+// A refusal reads as its words when that is all it says: plain text, or
+// `{ ok: false, error }`. One that says more shows every detail as a field.
+function FailurePanel({ answer }: { answer: Answer }) {
+  const value = answer.kind === 'value' ? readableFailure(answer.value) : undefined;
+  // `ok: false` only repeats what the panel already says.
+  const details = Object.entries(value ?? {}).filter(
+    ([key, item]) => !(key === 'ok' && typeof item === 'boolean') && !isBlank(item),
+  );
+  const [key, item] = details.length === 1 ? details[0] : [];
+  const said = key === 'error' || key === 'message' ? textOf(item) : undefined;
+  const words =
+    answer.kind === 'text' || answer.kind === 'interrupted' ? textOf(answer.text) : said;
+  return (
+    <ToolPanel tone="danger">
+      {words !== undefined || details.length === 0 ? (
+        <ToolOutput tone="danger">{linkify(words ?? 'The call failed.')}</ToolOutput>
+      ) : (
+        <ResultEntries value={Array.isArray(value) ? value : Object.fromEntries(details)} />
+      )}
+    </ToolPanel>
+  );
 }
 
 export default function ToolDetail({
@@ -1040,11 +1055,6 @@ export default function ToolDetail({
     ? { kind: 'interrupted', text: output.trim() }
     : readAnswer(output);
   const droidex = droidexTool(event.toolName);
-  const failed: Answer =
-    error && answer.kind === 'value'
-      ? { kind: 'value', value: readableFailure(answer.value) }
-      : answer;
-  const failure = error ? failureText(failed) : undefined;
   let body: ReactNode;
   if (droidex && !error) {
     body = droidexPreview(droidex, args, answer, event.appSessionId) ?? (
@@ -1065,15 +1075,7 @@ export default function ToolDetail({
         <TranscriptImage key={`${String(index)}-${image}`} reference={image} />
       ))}
       {body && <ToolPanel className="space-y-2.5 text-body">{body}</ToolPanel>}
-      {error && (
-        <ToolPanel tone="danger">
-          {failure || failed.kind !== 'value' ? (
-            <ToolOutput tone="danger">{linkify(failure ?? 'The call failed.')}</ToolOutput>
-          ) : (
-            <FieldValue value={failed.value} depth={0} />
-          )}
-        </ToolPanel>
-      )}
+      {error && <FailurePanel answer={answer} />}
     </div>
   );
 }
