@@ -1,6 +1,6 @@
 import { lazy, Suspense, useState, type MouseEvent } from 'react';
-import { Archive, Plus, Project, Spinner } from '@droidex/icons';
-import type { ProjectView, SessionSummary } from '@droidex/protocol';
+import { Archive, GitPullRequest, Plus, Project, Spinner } from '@droidex/icons';
+import type { ProjectView } from '@droidex/protocol';
 import {
   shallowEqual,
   useStoreDispatch,
@@ -8,37 +8,26 @@ import {
   type AppState,
 } from '../../hooks/useStore';
 import { isEmbedded } from '../../lib/embed';
-import { sessionIsLive, sessionIsUnread } from '../../lib/sessions';
+import { sessionIsUnread } from '../../lib/sessions';
 import { opensInNewTab } from '../../lib/shortcuts';
+import { CountBadge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
 import { Row, RowCaret } from '../../components/ui/Row';
 import { SectionHeader } from '../../components/ui/SectionHeader';
 import { Tooltip } from '../../components/ui/Tooltip';
 import { useProjects } from './client';
+import { projectIsBusy, projectIsWatching, projectSessionIds } from './projectActivity';
 import { gatedRequests, workerPermissions } from './workerPermissions';
 
 const NewProjectDialog = lazy(async () => ({
   default: (await import('./NewProjectDialog')).NewProjectDialog,
 }));
 
-type Sessions = Partial<Record<string, SessionSummary>>;
-
-/** Whether the lead or any worker is taking a turn. */
-function projectIsBusy(project: ProjectView, sessions: Sessions): boolean {
-  const ids = [
-    project.lead.appSessionId,
-    ...project.tasks.flatMap((task) => task.workers.map((worker) => worker.appSessionId)),
-  ];
-  return ids.some((id) => {
-    const session = id ? sessions[id] : undefined;
-    return session !== undefined && sessionIsLive(session);
-  });
-}
-
 function selectSidebarState(state: AppState) {
   return {
     sessions: state.sessions,
     pendingPermissions: state.pendingPermissions,
+    prAutoFixWatches: state.prAutoFixWatches,
     sessionLastSeen: state.sessionLastSeen,
     projectFeeds: state.projectFeeds,
     activeProjectId: state.mainView === 'project' ? state.activeProjectId : null,
@@ -72,7 +61,9 @@ export function SidebarProjects() {
       Object.values(workerPermissions(state, project)).filter(
         (request) => !gated.has(request.requestId),
       ).length;
-    const busy = projectIsBusy(project, state.sessions);
+    const ids = projectSessionIds(project);
+    const busy = projectIsBusy(ids, state.sessions);
+    const watching = projectIsWatching(ids, state.prAutoFixWatches);
     const leadId = project.lead.appSessionId;
     const lead = leadId ? state.sessions[leadId] : undefined;
     // The lead posted since the user last looked at it.
@@ -80,6 +71,8 @@ export function SidebarProjects() {
       lead !== undefined &&
       !state.projectFeeds.includes(lead.appSessionId) &&
       sessionIsUnread(lead, null, state.sessionLastSeen[lead.appSessionId]);
+    // What is new for the user: each request, and the lead's unread reply.
+    const count = waiting + (unread ? 1 : 0);
     const click = (event: MouseEvent) => {
       open(event, project.id);
     };
@@ -113,9 +106,30 @@ export function SidebarProjects() {
             {unread && <span className="sr-only">Unread: </span>}
             {project.name}
             {waiting > 0 && <span className="sr-only">, {waiting} waiting on you</span>}
+            {watching && <span className="sr-only">, Auto-fix PR watching</span>}
           </>
         }
         labelClassName={unread ? 'font-semibold' : undefined}
+        meta={
+          watching || count > 0 ? (
+            <span className="flex items-center gap-1.5">
+              {watching && (
+                <span
+                  data-testid="sidebar-project-watching"
+                  title="Auto-fix PR is watching CI & comments"
+                  className="flex"
+                >
+                  <GitPullRequest aria-hidden="true" className="size-icon-sm" />
+                </span>
+              )}
+              {count > 0 && (
+                <CountBadge size="sm" aria-hidden="true">
+                  {count}
+                </CountBadge>
+              )}
+            </span>
+          ) : undefined
+        }
         active={state.activeProjectId === project.id}
         onClick={click}
         onAuxClick={click}

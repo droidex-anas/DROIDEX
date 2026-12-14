@@ -277,7 +277,7 @@ test("a finished worker's handoff opens in the panel, and Back leads home", asyn
 test('a task with several workers lists each under it and opens the one picked', async ({
   page,
 }) => {
-  await openProject(page);
+  const bridge = await openProject(page);
   await expect(page.getByRole('heading', { level: 1 })).toContainText('1 of 2 done');
   await expect(page.getByTestId('sidebar-project-waiting')).toHaveCount(0);
   const panel = page.getByTestId('project-panel');
@@ -299,6 +299,26 @@ test('a task with several workers lists each under it and opens the one picked',
   await expect(detail.getByRole('textbox', { name: 'Prompt' })).toContainText(
     'Message W3, the T2 reviewer',
   );
+  // A working worker's open PR takes Auto-fix PR in place of the plain link.
+  await expect(detail.getByRole('button', { name: 'PR #7, Auto-fix PR: Off' })).toBeVisible();
+  await expect(detail.getByRole('button', { name: 'Open pull request #7' })).toHaveCount(0);
+
+  await expect(page.getByTestId('sidebar-project-watching')).toHaveCount(0);
+  bridge.emit({
+    type: 'pr_autofix.updated',
+    appSessionId: 'worker-3',
+    watch: {
+      appSessionId: 'worker-3',
+      repoCwd: '/repo',
+      prUrl: 'https://github.com/o/r/pull/7',
+      prNumber: 7,
+      enabled: true,
+      status: 'watching',
+      maxWakes: 10,
+      wakesUsed: 0,
+    },
+  });
+  await expect(page.getByTestId('sidebar-project-watching')).toBeVisible();
 });
 
 test('deleting asks first, and Cancel gives focus back to the project menu', async ({ page }) => {

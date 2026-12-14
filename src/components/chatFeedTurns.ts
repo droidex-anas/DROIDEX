@@ -351,9 +351,50 @@ function findTurnAnswer(
   return { message, index: s, absorbed };
 }
 
+interface TurnReply {
+  index: number;
+  reply: FeedItem;
+  // The other steps of the reply's tool run, which fold with the rest of the turn.
+  steps: FeedItem | undefined;
+}
+
+// A settled Project lead turn's reply: its last update that reached the user,
+// that is its last notify_user call that did not fail.
+function findTurnReply(run: FeedItem[]): TurnReply | undefined {
+  for (let index = run.length - 1; index >= 0; index--) {
+    const item = run[index];
+    if (item.type !== 'tools') continue;
+    const failed = new Set(
+      item.events.flatMap((event) =>
+        event.kind === 'tool_result' && event.isError && event.toolUseId ? [event.toolUseId] : [],
+      ),
+    );
+    const call = item.events.findLast(
+      (event) => isProjectUpdateCall(event) && !(event.toolUseId && failed.has(event.toolUseId)),
+    );
+    if (!call) continue;
+    const result = item.events.find(
+      (event) =>
+        event.kind === 'tool_result' &&
+        event.toolUseId !== undefined &&
+        event.toolUseId === call.toolUseId,
+    );
+    const own = result ? [call, result] : [call];
+    const rest = item.events.filter((event) => !own.includes(event));
+    return {
+      index,
+      reply: { ...item, events: own },
+      steps:
+        rest.length > 0 ? { type: 'tools', key: `${item.key}-steps`, events: rest } : undefined,
+    };
+  }
+  return undefined;
+}
+
 // Items no fold may hide. The answer, browser pages and compaction markers are
-// placed by collapseRun itself.
-function staysTopLevel(it: FeedItem, turnIsLive: boolean): boolean {
+// placed by collapseRun itself. Once a settled lead turn has its reply, its
+// other updates fold with the work.
+function staysTopLevel(it: FeedItem, turnIsLive: boolean, updatesFold: boolean): boolean {
   // A steer is the user speaking into the turn, never a step of it.
   if (it.type === 'message' && it.event.author === 'user') return true;
   // A failed tool/result must stay visible after the turn completes instead of
@@ -362,7 +403,9 @@ function staysTopLevel(it: FeedItem, turnIsLive: boolean): boolean {
   // Proposals are review surfaces, and a Project lead's updates are its words
   // to the user, not hidden execution detail.
   if (it.type === 'tools')
-    return it.events.some((event) => isAutomationProposalCall(event) || isProjectUpdateCall(event));
+    return it.events.some(
+      (event) => isAutomationProposalCall(event) || (!updatesFold && isProjectUpdateCall(event)),
+    );
   // The user heard this. Folding it into "Worked for …" would hide half of the
   // conversation they just had.
   if (isSpokenLine(it)) return true;
@@ -387,12 +430,17 @@ function staysTopLevel(it: FeedItem, turnIsLive: boolean): boolean {
 // joined keeps one fold, one timer and one changes summary.
 // Invariant (#18): the final answer itself is never nested inside a Worked
 // group, no matter what trailing work or status follows it.
+// A settled Project lead turn reads as one reply: its last update to the user
+// is the answer, and its earlier updates and its own closing prose fold, so
+// the chat reads one reply per turn while the fold keeps the whole turn.
 // A turn that has not settled folds the same way around its latest note. Its
 // fold keeps the key it will have once the turn settles, so an opened fold
 // stays open.
 function collapseRun(run: FeedItem[], specContent?: string, running = false): FeedItem[] {
   if (run.length === 0) return [];
-  const answer = findTurnAnswer(run, specContent, running);
+  const reply = running ? undefined : findTurnReply(run);
+  const answer = reply ? undefined : findTurnAnswer(run, specContent, running);
+  const final = reply?.reply ?? answer?.message;
 
   // One fold per turn: every foldable item joins the same Worked group even
   // when work continues past the last assistant text, so a turn never shatters
@@ -406,13 +454,16 @@ function collapseRun(run: FeedItem[], specContent?: string, running = false): Fe
   const markers: { index: number; item: FeedItem }[] = [];
   for (let i = 0; i < run.length; i++) {
     const it = run[i];
-    if (answer?.absorbed.has(i)) {
+    if (i === reply?.index) {
+      survivors.push(reply.reply);
+      if (reply.steps) foldables.push({ index: i, item: reply.steps });
+    } else if (answer?.absorbed.has(i)) {
       if (i === answer.index) survivors.push(answer.message);
-    } else if (staysTopLevel(it, running)) {
+    } else if (staysTopLevel(it, running, reply !== undefined)) {
       survivors.push(it);
     } else if (it.type === 'browser') {
       // The page the turn worked on stays in reach; its steps fold as usual.
-      if (answer) browserCards.push(it);
+      if (final) browserCards.push(it);
       else survivors.push(it);
     } else if (isCompactionMarker(it)) {
       // Provisional: the marker moves into the fold when the run has real work.
@@ -422,7 +473,7 @@ function collapseRun(run: FeedItem[], specContent?: string, running = false): Fe
       foldables.push({ index: i, item: it });
     }
   }
-  if (answer) survivors.splice(survivors.indexOf(answer.message) + 1, 0, ...browserCards);
+  if (final) survivors.splice(survivors.indexOf(final) + 1, 0, ...browserCards);
   // No work to fold: survivors already hold any markers in transcript order.
   if (foldables.length === 0) return survivors;
   // A running fold names its latest step only while that step is the turn's

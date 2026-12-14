@@ -30,7 +30,7 @@ export function StateWord({ state }: { state: State }) {
   return <span className={`shrink-0 ${word.className}`}>{word.label}</span>;
 }
 
-function pullRequestNumber(url: string): string | undefined {
+export function pullRequestNumber(url: string): string | undefined {
   return /\/pull\/(\d+)/.exec(url)?.[1];
 }
 

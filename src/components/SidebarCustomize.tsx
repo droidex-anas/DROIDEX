@@ -21,8 +21,9 @@ interface Props {
 
 // Trigger-bar copy of the menu's view labels; kept exhaustive by the type so a
 // new view fails to compile here. The menu itself owns the canonical table.
-const VIEW_LABELS: Record<SidebarActivityPreferences['view'], string> = {
-  workspaces: 'Workspace',
+// The Workspaces list names itself in its heading just below, so it needs none.
+const VIEW_LABELS: Record<SidebarActivityPreferences['view'], string | null> = {
+  workspaces: null,
   activity: 'Activity',
   'pull-requests': 'Pull request',
 };
