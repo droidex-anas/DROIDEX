@@ -469,7 +469,10 @@ export class DevinSession implements ProviderSession {
       this.autoFix = active;
       if (this.isClosed) return;
       const autonomy = this.permissions.latestAutonomy;
-      if (autonomy === 'high' && this.interactionMode !== 'spec')
+      if (
+        this.interactionMode !== 'spec' &&
+        (autonomy === 'high' || this.permissions.inForce === 'high')
+      )
         await this.configureMode(this.interactionMode, autonomy);
     });
   }

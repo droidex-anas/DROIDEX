@@ -63,6 +63,39 @@ test('v2 choices keep their full question and only send the selected or custom f
   }
 });
 
+test('a bare custom field after a choice remains an independent question', async () => {
+  const result = await openCodeElicitation(
+    {
+      mode: 'form',
+      sessionId: 'session',
+      message: 'Settings',
+      requestedSchema: {
+        type: 'object',
+        properties: {
+          color: { type: 'string', enum: ['red', 'blue'] },
+          custom: { type: 'string' },
+        },
+      },
+    },
+    interactions({
+      requestQuestion: async (questions) => {
+        assert.deepEqual(
+          questions.map((q) => q.question),
+          ['color', 'custom'],
+        );
+        return {
+          cancelled: false,
+          answers: [
+            { index: 0, question: 'color', selected: ['red'] },
+            { index: 1, question: 'custom', selected: [], custom: 'note' },
+          ],
+        };
+      },
+    }),
+  );
+  assert.deepEqual(result, { action: 'accept', content: { color: 'red', custom: 'note' } });
+});
+
 test('openCodePermission rejects task and spec-mutating requests directly', async () => {
   let asked = 0;
   const answer = (

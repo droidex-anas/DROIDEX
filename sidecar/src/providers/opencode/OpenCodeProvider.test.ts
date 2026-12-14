@@ -549,7 +549,7 @@ test('OpenCode multiselect preserves stock choices alongside custom text', async
         type: 'object',
         properties: {
           choice: { type: 'array', items: { type: 'string', enum: ['red', 'blue'] } },
-          custom: { type: 'string' },
+          choice_custom: { type: 'string' },
         },
         required: ['choice'],
       },
@@ -564,7 +564,10 @@ test('OpenCode multiselect preserves stock choices alongside custom text', async
       },
     }),
   );
-  assert.deepEqual(result, { action: 'accept', content: { choice: ['red'], custom: 'green' } });
+  assert.deepEqual(result, {
+    action: 'accept',
+    content: { choice: ['red'], choice_custom: 'green' },
+  });
 });
 
 test('integer elicitation answers become numbers', async () => {

@@ -49,6 +49,17 @@ test('Auto-fix classifies OpenCode external tools reported as other', () => {
   }
 });
 
+test('Auto-fix distinguishes remote file deletion from local edits with the same path', () => {
+  const file = (name: string) =>
+    approval('other', { kind: 'other', name, rawInput: { path: 'README.md' } });
+  assert.equal(gate(file('github_delete_file')), 'delete');
+  assert.equal(blockedDuringAutoFix(file('github_delete_file'), '/work'), true);
+  for (const name of ['edit', 'write']) {
+    assert.equal(gate(file(name)), 'none');
+    assert.equal(blockedDuringAutoFix(file(name), '/work'), false);
+  }
+});
+
 test('Auto-fix blocks destructive MCP actions but permits reads and review replies', () => {
   const tool = (name: string) => approval('mcp', { toolName: `mcp__github__${name}` });
   for (const name of [

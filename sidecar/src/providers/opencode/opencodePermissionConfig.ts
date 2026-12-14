@@ -75,10 +75,12 @@ export type OpenCodePolicy = keyof typeof policies;
 
 // Remove this serializer when OpenCode 1.x CLI support ends. Its deep merge
 // keeps explicit built-in grants ahead of a wildcard unless we overwrite them.
-function v1Permissions(rules: Rule[]) {
+function v1Permissions(rules: Rule[], inherited: unknown) {
   const fallback = rules[0].effect;
+  const actions = isJsonObject(inherited) ? Object.keys(inherited) : [];
   const permissions: JsonObject = {
     '*': fallback,
+    ...Object.fromEntries(actions.map((action) => [action, fallback])),
     edit: fallback,
     bash: fallback,
     webfetch: fallback,
@@ -124,7 +126,7 @@ export function openCodeEnvironment(
   if (v1) {
     delete config.permissions;
     delete config.agents;
-    config.permission = v1Permissions(rules);
+    config.permission = v1Permissions(rules, config.permission);
   } else {
     delete config.permission;
     delete config.agent;
@@ -145,7 +147,7 @@ export function openCodeEnvironment(
     if (v1) {
       delete agent.permissions;
       delete agent.disabled;
-      agent.permission = v1Permissions(permissions);
+      agent.permission = v1Permissions(permissions, agent.permission);
     } else {
       delete agent.permission;
       delete agent.disable;

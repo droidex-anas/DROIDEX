@@ -248,8 +248,11 @@ export class ProjectService {
     isCurrent?: () => boolean,
   ): Promise<void> {
     return this.change(async () => {
-      if (isCurrent && !isCurrent())
-        throw new Error('This wake was withdrawn before the lead started.');
+      const checkCurrent = () => {
+        if (isCurrent && !isCurrent())
+          throw new Error('This wake was withdrawn before the lead started.');
+      };
+      checkCurrent();
       const record = this.leadRecord(projectId);
       const { lead } = record;
       if (
@@ -259,7 +262,7 @@ export class ProjectService {
       )
         throw new Error("This Project's lead changed while its chat was starting.");
       await this.writeLeadAfter(
-        await this.replace(withLead(record, { ...record.lead, appSessionId })),
+        await this.replace(withLead(record, { ...record.lead, appSessionId }), checkCurrent),
       );
     });
   }

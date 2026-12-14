@@ -53,6 +53,45 @@ test('only OpenCode 1.x uses singular permission and agent keys', () => {
   }
 });
 
+test('v1 overrides disk grants for controlled and inherited actions at each scope', () => {
+  const base = {
+    OPENCODE_CONFIG_CONTENT: JSON.stringify({
+      permission: { github_delete_file: 'allow', task: 'allow' },
+      agent: { plan: { permission: { edit: 'allow', tracker: { '*': 'allow' } } } },
+    }),
+  };
+  for (const policy of ['session', 'projectLead', 'projectRescue'] as const) {
+    const env = openCodeEnvironment(base, policy, undefined, '1.18.30');
+    const { permission, agent } = JSON.parse(env.OPENCODE_CONFIG_CONTENT);
+    const fallback = policy === 'session' ? 'ask' : 'deny';
+    assert.equal(permission.github_delete_file, fallback);
+    assert.equal(agent.plan.permission.tracker, fallback);
+    for (const scope of [
+      permission,
+      agent.build.permission,
+      agent.plan.permission,
+      agent.general.permission,
+    ]) {
+      const expected = scope === agent.general.permission ? 'deny' : fallback;
+      for (const key of [
+        'bash',
+        'webfetch',
+        'websearch',
+        'skill',
+        'lsp',
+        'doom_loop',
+        'plan_enter',
+        'plan_exit',
+        'workflow_tool_approval',
+        'external_directory',
+      ])
+        assert.equal(scope[key], expected, key);
+      for (const key of ['task', 'subagent', 'execute']) assert.equal(scope[key], 'deny', key);
+      assert.equal(scope.edit, scope === agent.plan.permission ? 'deny' : expected);
+    }
+  }
+});
+
 test('v2 rules follow inherited grants and preserve nested environment permissions', () => {
   const grant = { action: '*', resource: '*', effect: 'allow' };
   for (const policy of ['session', 'projectLead', 'projectRescue'] as const) {

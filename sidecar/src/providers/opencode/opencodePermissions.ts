@@ -180,8 +180,7 @@ export async function openCodeElicitation(
     let customKey: string | undefined;
     if (
       options.length &&
-      next &&
-      (next[0] === `${key}_custom` || next[0] === 'custom') &&
+      next?.[0] === `${key}_custom` &&
       !required.has(next[0]) &&
       next[1].type === 'string' &&
       !schemaOptions(next[1]).length

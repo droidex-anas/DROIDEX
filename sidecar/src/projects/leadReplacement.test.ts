@@ -142,6 +142,28 @@ test('a lead switched away and back ahead of a queued bind retires the stale cha
   assert.deepEqual(stale.prompts, []);
 });
 
+test('withdrawing a wake during the lead write leaves memory and disk unbound', async (t) => {
+  const { h, runtime, projects, id } = await projectRuntime();
+  t.after(async () => {
+    runtime.close();
+    await h.dispose();
+  });
+  let current = true;
+  const store = projects['store'];
+  const save = store.save.bind(store);
+  t.mock.method(store, 'save', (...args: Parameters<typeof save>) => {
+    const writing = save(...args);
+    current = false;
+    return writing;
+  });
+  await assert.rejects(
+    projects.bindLead(id, 'withdrawn', projects.leadRecord(id).lead, () => current),
+    /wake was withdrawn/,
+  );
+  assert.equal(projects.leadRecord(id).lead.appSessionId, undefined);
+  assert.equal((await store.load())[0].lead.appSessionId, undefined);
+});
+
 test('switching an unbound lead away and back cancels the original catalog lookup', async (t) => {
   const { h, runtime, projects, id, historyLoaded } = await projectRuntime();
   t.after(async () => {

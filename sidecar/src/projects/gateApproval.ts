@@ -165,6 +165,15 @@ function toolPrompts(
     ];
   const cwd = executionDir(input) ?? executionDir(details) ?? executionDir(raw);
   const shell = shells.has(type) || shells.has(kind) || shells.has(name?.toLowerCase() ?? '');
+  // OpenCode reports external tools as "other". Their paths belong to the server.
+  if (
+    !shell &&
+    (type === 'other' || kind === 'other') &&
+    name &&
+    /[_-]/.test(name) &&
+    name !== 'apply_patch'
+  )
+    return [{ toolKind: 'other', toolName: name }];
   const prompts = shell
     ? shellPrompts(raw, tool.command, detail)
     : fileOrOtherPrompts(tool, raw.locations, detail);
