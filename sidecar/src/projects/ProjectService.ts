@@ -1440,6 +1440,7 @@ export class ProjectService {
           .trim()
           .split(/\r\n?|\n/, 1)[0]
           .trim();
+        worker.reportedAt = Date.now();
       }
       if (terminal) {
         worker.state = edit.status === 'done' ? 'done' : 'stopped';
@@ -2362,7 +2363,7 @@ function view(record: ProjectRecord, folder: string): ProjectView {
           pullRequestUrl,
           sharedWorktreeFrom,
           lastReport,
-          handoffUpdatedAt,
+          reportedAt,
         }) => ({
           id,
           label,
@@ -2373,8 +2374,7 @@ function view(record: ProjectRecord, folder: string): ProjectView {
           ...(pullRequestUrl && { pullRequestUrl }),
           ...(sharedWorktreeFrom && { sharedWorktreeFrom }),
           ...(lastReport && { lastReport }),
-          // Every report writes the worker's handoff, so its time is the report's.
-          ...(lastReport && handoffUpdatedAt !== undefined && { reportedAt: handoffUpdatedAt }),
+          ...(reportedAt !== undefined && { reportedAt }),
         }),
       ),
     })),

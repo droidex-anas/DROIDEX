@@ -59,10 +59,9 @@ function ProjectWorkspace({ project, leadPx }: { project: ProjectView; leadPx: n
   const room = useWidth(viewRef);
   // The panel never takes more than a share of the view, so the chat keeps room on a small screen.
   const maxWidth =
-    room === 0
-      ? PANEL_WIDTH.max
-      : Math.max(PANEL_WIDTH.min, Math.min(PANEL_WIDTH.max, Math.floor(room * PANEL_SHARE)));
-  const shownWidth = Math.min(Math.max(panelWidth, PANEL_WIDTH.min), maxWidth);
+    room === 0 ? PANEL_WIDTH.max : Math.min(PANEL_WIDTH.max, Math.floor(room * PANEL_SHARE));
+  const minWidth = Math.min(PANEL_WIDTH.min, maxWidth);
+  const shownWidth = Math.min(Math.max(panelWidth, minWidth), maxWidth);
   const showRef = useRef<HTMLButtonElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
   // Where focus goes once the panel has opened or closed at the user's hand.
@@ -90,7 +89,7 @@ function ProjectWorkspace({ project, leadPx }: { project: ProjectView; leadPx: n
   };
   // The opened view takes focus itself, on its way back.
   const open = (view: PanelView) => {
-    setViews((stack) => [...stack, view]);
+    setViews((stack) => pushView(stack, view));
     setPanelOpen(true);
   };
   const openWorker = (workerId: string) => {
@@ -100,7 +99,7 @@ function ProjectWorkspace({ project, leadPx }: { project: ProjectView; leadPx: n
   const toolActions = useMemo<ToolActions>(
     () => ({
       openHandoff: ({ task, path }) => {
-        setViews((stack) => [...stack, { kind: 'handoff', taskId: task, path }]);
+        setViews((stack) => pushView(stack, { kind: 'handoff', taskId: task, path }));
         setPanelOpen(true);
       },
     }),
@@ -174,6 +173,7 @@ function ProjectWorkspace({ project, leadPx }: { project: ProjectView; leadPx: n
             plan={plan}
             views={views}
             width={shownWidth}
+            minWidth={minWidth}
             maxWidth={maxWidth}
             headingRef={headingRef}
             doneOpen={doneOpen}
@@ -195,6 +195,18 @@ function ProjectWorkspace({ project, leadPx }: { project: ProjectView; leadPx: n
       </div>
     </ProjectTaskTitles.Provider>
   );
+}
+
+/** Opening what the panel already shows leaves it as it is, so one Back still leads out. */
+function pushView(stack: PanelView[], view: PanelView): PanelView[] {
+  const top = stack.at(-1);
+  return top && viewKey(top) === viewKey(view) ? stack : [...stack, view];
+}
+
+function viewKey(view: PanelView): string {
+  if (view.kind === 'worker') return `worker:${view.workerId}`;
+  if (view.kind === 'handoff') return `handoff:${view.path}`;
+  return `artifact:${view.artifact.id}`;
 }
 
 /** An element's width as laid out, or 0 before its first layout. */

@@ -456,20 +456,20 @@ function TaskRow({
 
   return (
     <li data-testid="project-task" className="flex flex-col">
-      {spec && detailsOpen ? (
+      {spec ? (
         <>
-          {card}
-          <TaskDetails task={task} spec={spec} />
+          {/* Disabled rather than dropped, so the toggle keeps focus as the details open. */}
+          <Tooltip
+            label={<TaskDetails task={task} spec={spec} />}
+            variant="card"
+            placement="left"
+            className="block min-w-0"
+            disabled={detailsOpen}
+          >
+            {card}
+          </Tooltip>
+          {detailsOpen && <TaskDetails task={task} spec={spec} />}
         </>
-      ) : spec ? (
-        <Tooltip
-          label={<TaskDetails task={task} spec={spec} />}
-          variant="card"
-          placement="left"
-          className="block min-w-0"
-        >
-          {card}
-        </Tooltip>
       ) : (
         card
       )}

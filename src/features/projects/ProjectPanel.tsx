@@ -26,6 +26,7 @@ export function ProjectPanel({
   plan,
   views,
   width,
+  minWidth,
   maxWidth,
   headingRef,
   doneOpen,
@@ -41,6 +42,7 @@ export function ProjectPanel({
   views: readonly PanelView[];
   /** As shown, within the room the window leaves. */
   width: number;
+  minWidth: number;
   maxWidth: number;
   headingRef: RefObject<HTMLHeadingElement | null>;
   doneOpen: boolean;
@@ -150,7 +152,7 @@ export function ProjectPanel({
         label="Resize tasks panel"
         quiet
         width={width}
-        min={PANEL_WIDTH.min}
+        min={minWidth}
         max={maxWidth}
         onResize={onResize}
         onResizeEnd={onResizeEnd}

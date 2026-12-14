@@ -450,6 +450,10 @@ test('a task no worker has started shows what done means from the keyboard', asy
   await page.keyboard.press('Enter');
   await expect(details).toHaveAttribute('aria-expanded', 'true');
   await expect(page.getByTestId('project-panel').getByText('Tests pass')).toBeVisible();
+  await expect(details).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(details).toHaveAttribute('aria-expanded', 'false');
+  await expect(details).toBeFocused();
 });
 
 test('on a narrow window the panel resizes within the room it is shown in', async ({ page }) => {
@@ -464,6 +468,16 @@ test('on a narrow window the panel resizes within the room it is shown in', asyn
   await page.keyboard.press('End');
   await expect(handle).toHaveAttribute('aria-valuenow', String(max));
   expect(Math.round((await panel.boundingBox())?.width ?? 0)).toBe(max);
+
+  // Narrower still, the share is less than the panel's least width, and the share wins.
+  await page.setViewportSize({ width: 760, height: 800 });
+  const narrow = Math.floor(
+    ((await page.getByTestId('project-view').boundingBox())?.width ?? 0) * 0.45,
+  );
+  expect(narrow).toBeLessThan(280);
+  for (const bound of ['aria-valuemin', 'aria-valuemax', 'aria-valuenow'])
+    await expect(handle).toHaveAttribute(bound, String(narrow));
+  expect(Math.round((await panel.boundingBox())?.width ?? 0)).toBe(narrow);
 });
 
 const LEAD = { ...session, appSessionId: 'lead-1', projectTools: 'lead-2' as const, cwd: '/repo' };
@@ -560,4 +574,28 @@ test('Open on a handoff the lead read shows it in the Tasks panel, even when hid
   await expect(panel.getByTestId('project-handoff')).toContainText(
     'The parser handles nested blocks.',
   );
+  // Opening what the panel already shows adds no step to go Back through.
+  await chat.getByRole('button', { name: 'Open', exact: true }).click();
+  await panel.getByRole('button', { name: 'Back' }).click();
+  await expect(panel.getByRole('heading', { name: 'Tasks' })).toBeVisible();
+});
+
+test('with the panel hidden, a long request scrolls in its strip and the composer stays on screen', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1200, height: 600 });
+  const bridge = await openProject(page);
+  await page.getByRole('button', { name: 'Hide tasks' }).click();
+  const gate = { id: 'gate-1', kind: 'gate' as const, taskId: 'T2', workerId: 'W2', options: [] };
+  const text = `deploy: ${'vercel --prod --yes '.repeat(200)}`;
+  bridge.emit({
+    type: 'projects.snapshot',
+    projects: [{ ...PROJECT, waiting: [{ ...gate, text, createdAt: 2 }] }],
+  });
+  const strip = page.getByTestId('project-waiting');
+  await expect(strip.getByText(text)).toBeVisible();
+  const send = await page.getByRole('button', { name: 'Send to the lead' }).boundingBox();
+  expect((send?.y ?? 0) + (send?.height ?? 0)).toBeLessThanOrEqual(600);
+  await strip.getByRole('button', { name: 'Approve' }).click();
+  await expect.poll(() => bridge.answers).toEqual([{ waitingId: 'gate-1', answer: 'Approve' }]);
 });

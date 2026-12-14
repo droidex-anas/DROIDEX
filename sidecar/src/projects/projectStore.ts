@@ -97,6 +97,7 @@ const worker = z
       .optional(),
     handoffUpdatedAt: time.optional(),
     lastReport: text.optional(),
+    reportedAt: time.optional(),
     pendingQuestion: z
       .object({
         requestId: text,

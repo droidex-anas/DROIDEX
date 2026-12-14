@@ -126,7 +126,8 @@ export function WaitingStrip({
           </Button>
         )}
       </header>
-      <ul className={expanded ? 'max-h-80 overflow-y-auto' : undefined}>
+      {/* Capped even for one entry: with Tasks hidden, a long approval must not push the composer away. */}
+      <ul className="overflow-y-auto" style={{ maxHeight: 'min(20rem, 40vh)' }}>
         {shown.map((entry) => (
           <li key={entry.key}>
             <StripEntry
