@@ -23,6 +23,7 @@ const stored = z.object({
   pendingConflictSha: z.string().optional(),
   baseline: z.boolean(),
   outsideClientId: z.string().min(1).optional(),
+  userManaged: z.boolean().optional(),
 });
 export type StoredWatch = z.infer<typeof stored>;
 

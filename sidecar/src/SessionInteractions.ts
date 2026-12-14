@@ -251,6 +251,8 @@ export class SessionInteractions {
       });
       return 'refuse';
     }
+    if (liveSession.turn?.typedTurn?.autoFix && providerSession.autonomy === 'high')
+      return liveSession.closePromise || approval.signal?.aborted ? 'cancel' : 'proceed_once';
     const tools = approval.mcpTools ?? [];
     const isCurrent = () =>
       !approval.signal?.aborted &&

@@ -27,6 +27,33 @@ function gate(value: ProviderApprovalRequest) {
   return typeof result === 'string' ? result : result.kind;
 }
 
+test('Auto-fix blocks destructive MCP actions but permits reads and review replies', () => {
+  const tool = (name: string) => approval('mcp', { toolName: `mcp__github__${name}` });
+  for (const name of [
+    'merge_pull_request',
+    'pr_merge',
+    'merge_branch',
+    'deploy',
+    'create_release',
+    'delete_repo',
+    'destroy',
+    'drop_table',
+    'purge',
+  ]) {
+    assert.equal(blockedDuringAutoFix(tool(name), '/work'), true, name);
+  }
+  for (const name of [
+    'get_merge_status',
+    'check_mergeable',
+    'create_issue_comment',
+    'add_pull_request_review_comment',
+    'reply_to_review_comment',
+  ]) {
+    assert.equal(blockedDuringAutoFix(tool(name), '/work'), false, name);
+    assert.equal(gate(tool(name)), name.endsWith('comment') ? 'send-outside' : 'none');
+  }
+});
+
 test('Auto-fix protects the checkout default branch without blocking a merge into the PR branch', async (t) => {
   const cwd = await mkdtemp(join(tmpdir(), 'watch-branch-'));
   t.after(() => rm(cwd, { recursive: true, force: true }));

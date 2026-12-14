@@ -115,6 +115,25 @@ test('the first wake starts the lead with it as its first prompt, and later wake
   assert.deepEqual(problems, []);
 });
 
+test('switching an unbound lead away and back cancels the original catalog lookup', async (t) => {
+  const { h, runtime, projects, id, historyLoaded } = await projectRuntime();
+  t.after(async () => {
+    runtime.close();
+    await h.dispose();
+  });
+  historyLoaded.resolve();
+  await runtime.start();
+  await projects.setLead(id, { provider: 'claude' });
+  t.mock.method(h.manager.chatLaunches, 'catalog', async () => {
+    await projects.setLead(id, { provider: 'droid' });
+    await projects.setLead(id, { provider: 'claude' });
+    return [];
+  });
+  const open = t.mock.method(h.manager.chatLaunches, 'open', async () => null);
+  assert.deepEqual(await runtime.deliver(id, 'Start', () => true), { status: 'cancelled' });
+  assert.equal(open.mock.callCount(), 0);
+});
+
 test('a second unbound lead selection withdraws a wake awaiting its model catalog', async (t) => {
   const { h, runtime, projects, id } = await projectRuntime();
   t.after(async () => {

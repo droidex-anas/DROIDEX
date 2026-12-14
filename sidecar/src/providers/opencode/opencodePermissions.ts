@@ -4,6 +4,7 @@ import type {
   CreateElicitationRequest,
   CreateElicitationResponse,
   ElicitationPropertySchema,
+  ElicitationSchema,
   RequestPermissionRequest,
   RequestPermissionResponse,
 } from '@agentclientprotocol/sdk/unstable';
@@ -167,25 +168,47 @@ export async function openCodeElicitation(
   interactions: ProviderInteractions,
 ): Promise<CreateElicitationResponse> {
   if (request.mode !== 'form' || !interactions.isActive()) return { action: 'cancel' };
-  const requested = (
-    request as { requestedSchema?: { properties?: Record<string, ElicitationPropertySchema> } }
-  ).requestedSchema;
+  const requested = request.requestedSchema as ElicitationSchema | undefined;
+  const required = new Set(requested?.required);
   const entries = Object.entries(requested?.properties ?? {});
-  const questions = entries.map(([key, schema], index): SessionQuestion['questions'][number] => {
+  const fields: { key: string; schema: ElicitationPropertySchema; customKey?: string }[] = [];
+  const questions: SessionQuestion['questions'] = [];
+  for (let i = 0; i < entries.length; i++) {
+    const [key, schema] = entries[i];
     const options = schemaOptions(schema);
-    const question = typeof schema.title === 'string' ? schema.title : key;
-    return {
-      index,
+    const next = entries.at(i + 1);
+    let customKey: string | undefined;
+    if (
+      options.length &&
+      next &&
+      !required.has(next[0]) &&
+      next[1].type === 'string' &&
+      !schemaOptions(next[1]).length
+    ) {
+      customKey = next[0];
+      i++;
+    }
+    fields.push({ key, schema, customKey });
+    const title = typeof schema.title === 'string' ? schema.title : '';
+    const question = (typeof schema.description === 'string' && schema.description) || title || key;
+    const header = [...new Set([request.message, title])]
+      .filter((part) => part && part !== question)
+      .join(': ');
+    questions.push({
+      index: questions.length,
       question,
-      ...(request.message ? { header: request.message } : {}),
+      ...(header ? { header } : {}),
+      ...(!required.has(key) ? { optional: true } : {}),
       ...(schema.type === 'array' ? { multiSelect: true } : {}),
       options,
-    };
-  });
+    });
+  }
   if (questions.length === 0) return { action: 'cancel' };
   const result = await interactions.requestQuestion(questions, (index, answer) => {
     const { question, options } = questions[index];
-    const schema = entries[index][1];
+    const { key, schema, customKey } = fields[index];
+    if (!required.has(key) && !answer.trim()) return;
+    if (customKey && answer.trim()) return;
     const value = Number(answer);
     const invalidNumber =
       (schema.type === 'integer' || schema.type === 'number') &&
@@ -206,9 +229,18 @@ export async function openCodeElicitation(
   if (result.cancelled || !interactions.isActive()) return { action: 'cancel' };
   const content: Record<string, string | number | boolean | string[]> = {};
   for (const answer of result.answers) {
-    const entry = entries[answer.index];
-    const [key, schema] = entry;
+    const { key, schema, customKey } = fields[answer.index];
+    // Leads send even stock choices as typed answers.
+    if (
+      customKey &&
+      answer.custom?.trim() &&
+      !questions[answer.index].options.some(({ label }) => label === answer.custom)
+    ) {
+      content[customKey] = answer.custom;
+      continue;
+    }
     const values = [...answer.selected, ...(answer.custom ? [answer.custom] : [])];
+    if (!required.has(key) && !values.some((value) => value.trim())) continue;
     if (schema.type === 'array') content[key] = values;
     else if (values.length > 0) {
       const value = values[0];

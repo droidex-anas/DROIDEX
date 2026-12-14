@@ -8,9 +8,9 @@ export type GateKind =
   | 'spend'
   | 'send-outside'
   | 'change-goal';
-type PromptGate = Exclude<GateKind, 'change-goal'>;
+type PromptGate = Exclude<GateKind, 'change-goal'> | 'git-risk';
 export type GateClassification =
-  | { kind: GateKind | 'unreadable'; reason: string }
+  | { kind: GateKind | 'git-risk' | 'unreadable'; reason: string }
   | { kind: 'none'; reason: null };
 
 export interface GatePrompt {
@@ -32,6 +32,7 @@ export interface GateContext {
 }
 
 const reasons = {
+  'git-risk': 'May merge a pull request or branch.',
   'merge-to-main': 'May merge or push to a default branch.',
   deploy: 'May deploy, publish or start a release.',
   delete: 'May delete data outside the task worktree.',
@@ -63,7 +64,7 @@ function mcpGate(request: GatePrompt, name?: string): PromptGate | undefined {
   ) {
     return;
   }
-  const tokens =
+  const tokens: string[] =
     name
       .replace(/^(?:mcp__)?.+?__/, '')
       .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
@@ -71,13 +72,14 @@ function mcpGate(request: GatePrompt, name?: string): PromptGate | undefined {
       .match(/[a-z0-9]+/g) ?? [];
   const read = /^(get|read|list|fetch|search|view|show|find|check|describe|count)$/;
   if (tokens[0] && read.test(tokens[0])) return;
+  if (tokens.includes('merge')) return 'git-risk';
+  if (tokens.some((token) => ['delete', 'destroy', 'drop', 'purge'].includes(token)))
+    return 'delete';
+  if (tokens.includes('deploy') || tokens.includes('release')) return 'deploy';
   const spend = ['purchase', 'pay', 'checkout', 'order', 'subscribe'];
-  const send = ['send', 'post', 'reply', 'publish', 'message', 'email', 'tweet'];
+  const send = ['send', 'post', 'reply', 'comment', 'publish', 'message', 'email', 'tweet'];
   if (tokens.some((token) => spend.includes(token))) return 'spend';
-  if (
-    tokens.some((token) => send.includes(token)) ||
-    ['create_issue', 'issue_comment', 'pr_comment'].includes(tokens.join('_'))
-  ) {
+  if (tokens.some((token) => send.includes(token)) || tokens.join('_') === 'create_issue') {
     return 'send-outside';
   }
 }

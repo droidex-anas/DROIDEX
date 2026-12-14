@@ -393,9 +393,9 @@ test('forces a visible build policy and fails closed without build mode', async 
   assert.equal(config.default_agent, 'build');
   assert.equal(config.permissions[0]?.action, '*');
   assert.equal(config.permissions[0]?.effect, 'ask');
-  assert.equal(config.agents?.build?.disable, false);
+  assert.equal(config.agents?.build?.disabled, false);
   assert.equal(config.agents?.build?.hidden, false);
-  assert.equal(config.agents?.plan?.disable, false);
+  assert.equal(config.agents?.plan?.disabled, false);
   assert.equal(config.agents?.plan?.hidden, false);
 
   const cwd = await fixture(t);
@@ -503,6 +503,56 @@ test('a transport write failure preserves a fork seed instead of consuming it', 
   await stdinClosed;
   await assert.rejects(collect(session.stream('First request')));
   assert.equal(await readOpenCodeForkSeed(copy.providerSessionId), 'Earlier conversation');
+});
+
+test('v2 choices keep their full question and only send the selected or custom field', async () => {
+  for (const custom of [undefined, 'green']) {
+    const result = await openCodeElicitation(
+      {
+        mode: 'form',
+        sessionId: 'session',
+        message: 'Settings',
+        requestedSchema: {
+          type: 'object',
+          properties: {
+            color: {
+              type: 'string',
+              title: 'Color',
+              description: 'Which color should we use?',
+              enum: ['red', 'blue'],
+            },
+            other: { type: 'string' },
+            count: { type: 'integer' },
+          },
+          required: ['color'],
+        },
+      },
+      interactions({
+        requestQuestion: async (questions, validate) => {
+          assert.equal(questions.length, 2);
+          assert.equal(questions[0].question, 'Which color should we use?');
+          assert.match(questions[0].header ?? '', /Color/);
+          validate?.(1, '');
+          return {
+            cancelled: false,
+            answers: [
+              {
+                index: 0,
+                question: questions[0].question,
+                selected: custom ? [] : ['red'],
+                custom,
+              },
+              { index: 1, question: questions[1].question, selected: [], custom: '' },
+            ],
+          };
+        },
+      }),
+    );
+    assert.deepEqual(result, {
+      action: 'accept',
+      content: custom ? { other: custom } : { color: 'red' },
+    });
+  }
 });
 
 test('integer elicitation answers become numbers', async () => {

@@ -18,7 +18,7 @@ import {
 
 interface Host {
   cwd: (id: string) => string | null;
-  canRunOutsideWatch: (id: string, clientId: string) => boolean | undefined;
+  canRunOutsideWatch: (id: string, clientId: string | undefined) => boolean | undefined;
   deliver: (
     id: string,
     prompt: string,
@@ -204,6 +204,8 @@ export class PrAutoFixService {
     if (this.closed) throw new Error('Auto-fix PR is shutting down.');
     const old = this.records.get(id);
     const outsideClientId = typeof caller === 'string' ? old?.outsideClientId : caller?.clientId;
+    const userManaged =
+      caller === undefined || (typeof caller === 'string' && old?.watch.enabled && old.userManaged);
     if (!enabled) {
       await this.stop(id, false);
       return this.status(id);
@@ -223,6 +225,7 @@ export class PrAutoFixService {
     if (
       prior?.watch.enabled &&
       prior.outsideClientId === outsideClientId &&
+      prior.userManaged === userManaged &&
       !resetCap &&
       maxWakes === prior.watch.maxWakes
     )
@@ -253,6 +256,7 @@ export class PrAutoFixService {
         }
       : newRecord(watch);
     record.outsideClientId = outsideClientId;
+    record.userManaged = userManaged;
     this.clear(id);
     if (!prior) this.deferred.delete(id);
     this.records.set(id, record);
@@ -289,17 +293,20 @@ export class PrAutoFixService {
     }
     return this.status(id);
   }
+  private authorized({ watch, outsideClientId, userManaged }: StoredWatch) {
+    if (!outsideClientId && userManaged) return true;
+    return this.host.canRunOutsideWatch(watch.appSessionId, outsideClientId);
+  }
+
   private async poll(record: StoredWatch, signal: AbortSignal) {
     const w = record.watch;
     const id = w.appSessionId;
     try {
-      if (record.outsideClientId) {
-        const allowed = this.host.canRunOutsideWatch(id, record.outsideClientId);
-        if (allowed === undefined) return;
-        if (!allowed) {
-          await this.stop(id, false);
-          return;
-        }
+      const allowed = this.authorized(record);
+      if (allowed === undefined) return;
+      if (!allowed) {
+        await this.stop(id, false);
+        return;
       }
       if (this.host.cwd(id) !== w.repoCwd) {
         await this.remove(id).catch((error: unknown) => {
@@ -381,8 +388,7 @@ export class PrAutoFixService {
       return;
     }
     await attachFailureLogs(this.run, w.repoCwd, pr.url, batch.failures, signal);
-    const authorized = () =>
-      !record.outsideClientId || this.host.canRunOutsideWatch(id, record.outsideClientId);
+    const authorized = () => this.authorized(record);
     const current = () =>
       this.current(record, signal) &&
       authorized() === true &&

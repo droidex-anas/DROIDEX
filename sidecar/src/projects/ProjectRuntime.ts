@@ -132,7 +132,8 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
   private readonly questions = new Map<string, Map<string, SessionQuestion>>();
   private readonly answered = new Map<string, { by: 'user' | 'lead'; at: number }>();
   /** Each Project's lead chat as last seen, so a replaced one can be stopped. */
-  private readonly leads = new Map<string, string | undefined>();
+  private readonly leads = new Map<string, { lead: ProjectLead; generation: number }>();
+  private readonly unsubscribeLeads: () => void;
   /** Each chat's last error in its own turn, read once that turn has failed. */
   private readonly turnErrors = new Map<
     string,
@@ -161,6 +162,10 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
     this.queue = new ProjectWakeQueue(projects, this, pullRequests, failed);
     manager.projectInteractions.consumeProjectGrant = this.consumeGrant;
     this.sessions.onWorkerStop = this.stopWorkerGates;
+    for (const { id, lead } of projects.list()) this.leads.set(id, { lead, generation: 0 });
+    this.unsubscribeLeads = projects.onChange((id) => {
+      this.stopReplacedLead(id);
+    });
   }
 
   private get sessions(): ProjectSessions {
@@ -176,14 +181,12 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
       for (const task of workersOf(this.projects.find(id)?.tasks ?? []))
         await this.pauseStaleWorker(id, task);
       await this.restorePorts(id);
-      this.leads.set(id, this.projects.find(id)?.lead.appSessionId);
       // A rescue does not outlive the app; the task waits for the user instead.
       for (const task of this.projects.find(id)?.tasks ?? [])
         if (task.rescue && !this.sessions.isLive(task.rescue.appSessionId))
           await this.rescueEnded(id, task.id, task.rescue.appSessionId);
     }
     this.unsubscribeProjects = this.projects.onChange((projectId) => {
-      this.stopReplacedLead(projectId);
       this.releaseUnusedPorts(projectId);
       this.promoteQueuedWorkers(projectId);
     });
@@ -198,6 +201,7 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
       delete this.manager.projectInteractions.consumeProjectGrant;
     if (this.sessions.onWorkerStop === this.stopWorkerGates) delete this.sessions.onWorkerStop;
     this.unsubscribeProjects?.();
+    this.unsubscribeLeads();
     this.queue.close();
     for (const key of this.portRanges.keys()) this.releaseUnusedRange(key, false);
   }
@@ -207,17 +211,25 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
    * any request it waits on that the Project view no longer shows.
    */
   private stopReplacedLead(projectId: string): void {
-    const previous = this.leads.get(projectId);
+    const previous = this.leads.get(projectId)?.lead;
     const record = this.projects.find(projectId);
     if (!record) {
       this.leads.delete(projectId);
       return;
     }
-    const current = record.lead.appSessionId;
-    this.leads.set(projectId, current);
-    if (previous === undefined || previous === current) return;
+    const { lead } = record;
+    // Binding the chat opened by this wake keeps the same selection.
+    const replaced =
+      previous?.provider !== lead.provider ||
+      previous.modelId !== lead.modelId ||
+      (previous.appSessionId !== undefined && lead.appSessionId === undefined);
+    this.leads.set(projectId, {
+      lead,
+      generation: this.leadGeneration(projectId) + (replaced ? 1 : 0),
+    });
+    if (!previous?.appSessionId || previous.appSessionId === lead.appSessionId) return;
     this.manager
-      .handle({ type: 'session.interrupt', appSessionId: previous })
+      .handle({ type: 'session.interrupt', appSessionId: previous.appSessionId })
       .catch((error: unknown) => {
         this.failed(
           projectId,
@@ -1036,6 +1048,10 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
     return receipt;
   }
 
+  private leadGeneration(projectId: string) {
+    return this.leads.get(projectId)?.generation ?? 0;
+  }
+
   /** Opens the lead with the wake as its first prompt when it has no chat yet. */
   private async wakeLead(
     projectId: string,
@@ -1046,10 +1062,12 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
   ): Promise<AutomationDeliveryReceipt> {
     // The wake belongs to the lead chosen now: a lead replaced meanwhile must not take it.
     let owner = lead.appSessionId;
+    const generation = this.leadGeneration(projectId);
     const ownsWake = () => {
       const selected = this.projects.find(projectId)?.lead;
       return (
         isCurrent() &&
+        this.leadGeneration(projectId) === generation &&
         selected?.provider === lead.provider &&
         selected.modelId === lead.modelId &&
         selected.appSessionId === owner
@@ -1426,12 +1444,15 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
       const words = 'option' in answer ? answer.option : answer.text;
       const replies =
         asked.length === 1 ? [words] : words.split(/\r?\n/).map((line) => line.trim());
-      if (replies.length !== asked.length || replies.some((line) => !line))
-        throw new Error('Give one non-empty line per question in text, in order.');
+      if (
+        replies.length > asked.length ||
+        asked.some((field, i) => !replies[i] && !('optional' in field && field.optional))
+      )
+        throw new Error('Give one non-empty line per required question in text, in order.');
       landed = this.manager.answerQuestion(
         appSessionId,
         requestId,
-        asked.map(({ index, question }, i) => ({ index, question, answer: replies[i] })),
+        asked.map(({ index, question }, i) => ({ index, question, answer: replies[i] ?? '' })),
       );
       this.questions.get(appSessionId)?.delete(requestId);
     }

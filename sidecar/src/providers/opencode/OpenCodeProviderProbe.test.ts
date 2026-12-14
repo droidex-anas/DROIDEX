@@ -21,8 +21,11 @@ test('merges worker ports without replacing the OpenCode permission inputs', () 
       OPENCODE_PERMISSION: JSON.stringify({ '*': 'allow' }),
       OPENCODE_CONFIG_CONTENT: JSON.stringify({
         theme: 'project-theme',
-        agent: {
-          build: { permissions: [{ action: 'task', resource: '*', effect: 'allow' }] },
+        agents: {
+          build: {
+            disabled: true,
+            permissions: [{ action: 'task', resource: '*', effect: 'allow' }],
+          },
           plan: { permissions: [{ action: 'edit', resource: 'plan-bypass.txt', effect: 'allow' }] },
         },
       }),
@@ -41,14 +44,14 @@ test('merges worker ports without replacing the OpenCode permission inputs', () 
     theme: string;
     default_agent: string;
     permissions: Rule[];
-    agents: Record<string, { disable: boolean; hidden: boolean; permissions: Rule[] }>;
+    agents: Record<string, { disabled: boolean; hidden: boolean; permissions: Rule[] }>;
   };
   assert.equal(config.theme, 'project-theme');
   assert.equal(config.default_agent, 'build');
   assert.deepEqual(config.permissions[0], { action: '*', resource: '*', effect: 'allow' });
   const { build, plan, general } = config.agents;
   for (const agent of [build, plan]) {
-    assert.equal(agent.disable, false);
+    assert.equal(agent.disabled, false);
     assert.equal(agent.hidden, false);
     assert.equal(last(agent.permissions, 'task'), 'deny');
     assert.equal(last(agent.permissions, 'subagent'), 'deny');
@@ -78,8 +81,8 @@ test('a Project lead keeps only its Project tools over a permissive user config'
     {
       PATH: '/bin',
       OPENCODE_CONFIG_CONTENT: JSON.stringify({
-        permission: { bash: 'allow' },
-        agent: { build: { permission: { edit: 'allow', '*': 'allow' } } },
+        permissions: [{ action: 'bash', resource: '*', effect: 'allow' }],
+        agents: { build: { permissions: [{ action: '*', resource: '*', effect: 'allow' }] } },
       }),
     },
     'projectLead',

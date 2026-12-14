@@ -13,15 +13,13 @@ function rule(action: string, effect: Effect, resource = '*'): Rule {
   return { action, resource, effect };
 }
 
-const readOnly = ['read', 'glob', 'grep', 'list'].map((action) => rule(action, 'allow'));
-const sessionReads = [
-  ...readOnly,
+const readOnly = [
+  ...['read', 'glob', 'grep', 'list'].map((action) => rule(action, 'allow')),
   rule('read', 'ask', '*.env'),
   rule('read', 'ask', '*.env.*'),
   rule('read', 'allow', '*.env.example'),
-  rule('question', 'allow'),
-  rule('todowrite', 'allow'),
 ];
+const sessionReads = [...readOnly, rule('question', 'allow'), rule('todowrite', 'allow')];
 // ACP child sessions cannot ask DROIDEX for approval.
 const session = [
   rule('*', 'ask'),
@@ -97,10 +95,7 @@ export function openCodeEnvironment(
     ...rules,
   ];
   delete config.permission;
-  const agents = mergeJson(
-    isJsonObject(config.agent) ? config.agent : {},
-    isJsonObject(config.agents) ? config.agents : {},
-  );
+  const agents = isJsonObject(config.agents) ? config.agents : {};
   delete config.agent;
   for (const name of ['build', 'plan', 'general']) {
     const agent = isJsonObject(agents[name]) ? agents[name] : {};
@@ -109,9 +104,10 @@ export function openCodeEnvironment(
     if (policy === 'session' && name === 'general')
       permissions = [rule('*', 'deny'), ...sessionReads];
     delete agent.permission;
+    delete agent.disable;
     agents[name] = {
       ...agent,
-      ...(name === 'general' ? {} : { disable: false, hidden: false }),
+      ...(name === 'general' ? {} : { disabled: false, hidden: false }),
       permissions: [...inheritedRules(agent.permissions), ...permissions],
     };
   }

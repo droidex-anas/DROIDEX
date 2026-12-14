@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { symlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import test from 'node:test';
+import type { ElicitationSchema } from '@agentclientprotocol/sdk/unstable';
 import type { ServerEvent } from '@droidex/protocol';
 
 import { git } from '../gitWorktrees.js';
@@ -49,6 +50,16 @@ async function gateWorker(t: test.TestContext) {
   assert.ok(server && appSessionId);
   const interactions = h.manager['interactions'].interactionsFor({ id: appSessionId });
   const flush = () => projects.readFile(id, 'TEAM.md');
+  const elicit = async (requestedSchema: ElicitationSchema) => {
+    const form = openCodeElicitation(
+      { mode: 'form', sessionId: appSessionId, message: 'Settings', requestedSchema },
+      interactions,
+    );
+    const event = h.events.findLast((e) => e.type === 'question.requested');
+    assert.ok(event?.type === 'question.requested');
+    await flush();
+    return { form, formId: event.question.requestId };
+  };
   const ask = (requestId: string, command?: string, raw: unknown = { command }) => {
     const kind = command ? 'exec' : 'other';
     return interactions.requestApproval({
@@ -92,6 +103,7 @@ async function gateWorker(t: test.TestContext) {
     ask,
     flush,
     appSessionId,
+    elicit,
     interactions,
     answer,
     requestGate,
@@ -102,30 +114,45 @@ async function gateWorker(t: test.TestContext) {
   };
 }
 
-test('invalid typed answers leave the native question pending for a lead retry', async (t) => {
-  const { h, call, flush, appSessionId, interactions } = await gateWorker(t);
-  const form = openCodeElicitation(
-    {
-      mode: 'form',
-      sessionId: appSessionId,
-      message: 'Settings',
-      requestedSchema: {
-        type: 'object',
-        properties: {
-          count: { type: 'integer' },
-          ratio: { type: 'number' },
-          enabled: { type: 'boolean' },
-          color: { type: 'string', enum: ['red', 'blue'] },
+test('a lead answers a v2 choice and custom companion with one reply', async (t) => {
+  const { call, flush, elicit } = await gateWorker(t);
+  for (const [reply, content] of [
+    [{ option: 'red' }, { color: 'red' }],
+    [{ text: 'blue' }, { color: 'blue' }],
+    [{ text: 'green' }, { other: 'green' }],
+  ] as const) {
+    const { form, formId } = await elicit({
+      properties: {
+        color: {
+          type: 'string',
+          title: 'Color',
+          description: 'Which color?',
+          enum: ['red', 'blue'],
         },
-        required: ['count', 'ratio', 'enabled', 'color'],
+        other: { type: 'string' },
       },
+      required: ['color'],
+    });
+    assert.match(await call('list_agents', {}), /Which color/);
+    await call('answer_agent', { task: 'T1', request_id: formId, ...reply });
+    assert.deepEqual(await form, { action: 'accept', content });
+    await flush();
+  }
+});
+
+test('invalid typed answers leave the native question pending for a lead retry', async (t) => {
+  const { h, call, flush, appSessionId, elicit } = await gateWorker(t);
+  const { form, formId } = await elicit({
+    type: 'object',
+    properties: {
+      count: { type: 'integer' },
+      ratio: { type: 'number' },
+      enabled: { type: 'boolean' },
+      color: { type: 'string', enum: ['red', 'blue'] },
+      optionalCount: { type: 'integer' },
     },
-    interactions,
-  );
-  const event = h.events.findLast((e) => e.type === 'question.requested');
-  assert.ok(event?.type === 'question.requested');
-  const formId = event.question.requestId;
-  await flush();
+    required: ['count', 'ratio', 'enabled', 'color'],
+  });
   const answer = (text: string, refusal?: RegExp) =>
     call('answer_agent', { task: 'T1', request_id: formId, text }, refusal);
   for (const [i, invalid] of ['1.2', 'NaN', 'yes', 'green'].entries()) {

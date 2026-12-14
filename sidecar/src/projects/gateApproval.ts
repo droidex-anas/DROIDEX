@@ -246,7 +246,7 @@ export function blockedDuringAutoFix(approval: GateApproval, worktree: string): 
       defaultBranch: prompt.command ? gitBranch(worktree, 'refs/remotes/origin/HEAD') : undefined,
     });
     if (kind === 'unreadable') return prompt.toolKind === 'shell' || prompt.toolKind === 'delete';
-    return kind === 'merge-to-main' || kind === 'deploy' || kind === 'spend' || kind === 'delete';
+    return kind !== 'none' && kind !== 'send-outside';
   });
 }
 
@@ -263,7 +263,7 @@ export function classifyApproval(approval: GateApproval, context: GateContext): 
       continue;
     }
     const detail = prompt.command ?? prompt.filePaths?.join(', ') ?? prompt.mcpTool ?? reason;
-    return { kind, detail };
+    return { kind: kind === 'git-risk' ? 'merge-to-main' : kind, detail };
   }
   return result;
 }

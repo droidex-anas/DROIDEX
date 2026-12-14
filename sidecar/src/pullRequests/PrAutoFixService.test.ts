@@ -37,7 +37,8 @@ const failure = {
 
 async function fixture(
   t: TestContext,
-  canRunOutsideWatch: (id: string, clientId: string) => boolean | undefined = () => true,
+  canRunOutsideWatch: (id: string, clientId: string | undefined) => boolean | undefined = () =>
+    true,
 ) {
   const dir = await mkdtemp(join(tmpdir(), 'pr-watch-'));
   const view = {
@@ -162,13 +163,13 @@ test(
       });
     try {
       const hook = claudeAutoFixHook(interactions).hooks[0];
-      const bash = (command: string) =>
+      const preToolUse = (toolName: string, toolInput: Record<string, unknown>) =>
         hook(
           {
             hook_event_name: 'PreToolUse',
             permission_mode: 'bypassPermissions',
-            tool_name: 'Bash',
-            tool_input: { command },
+            tool_name: toolName,
+            tool_input: toolInput,
             tool_use_id: 'tool',
             session_id: appSessionId,
             cwd: h.home,
@@ -177,6 +178,11 @@ test(
           'tool',
           { signal: new AbortController().signal },
         );
+      const bash = (command: string) => preToolUse('Bash', { command });
+      assert.match(JSON.stringify(await preToolUse('mcp__github__merge_pull_request', {})), /deny/);
+      assert.deepEqual(await preToolUse('mcp__github__create_issue_comment', {}), {});
+      assert.equal(await ask('npm run build'), 'proceed_once');
+      assert.equal(await ask('git push origin feature'), 'proceed_once');
       assert.deepEqual(await bash('gh pr comment --body fixed'), {});
       assert.match(
         JSON.stringify(await bash('gh pr comment --body fixed && git reset --hard')),
@@ -260,6 +266,7 @@ test('a restarted outside watch waits for main, and a chat edit cannot detach it
   let restarted = false;
   const p = await fixture(t, (_, client) => {
     if (!restarted) return true;
+    assert.equal(client, 'test');
     const cap = endpoint.chatCap(client);
     return cap === 'pending' ? undefined : cap === 'medium';
   });
@@ -301,6 +308,36 @@ test('an upgraded watch recognizes a previously seen failed check even after a r
   assert.equal(p.service.status(id)?.wakesUsed, 0);
 });
 
+test('legacy watches follow the outside starter until the user enables the watch', async (t) => {
+  const h = createSessionManagerTestContext();
+  t.after(() => h.dispose());
+  const summary = sessionSummary({
+    appSessionId: id,
+    autonomy: 'medium',
+    startedBy: { by: 'outside', clientId: 'test' },
+  });
+  t.mock.method(h.manager['registry'], 'resolveSummary', () => summary);
+  const p = await fixture(t, (target, clientId) =>
+    h.manager.canRunOutsideWatch(target, clientId, () => undefined),
+  );
+  await p.service.set(enable);
+  const store = new PrAutoFixStore(p.dir);
+  const [legacy] = store.load();
+  delete legacy.userManaged;
+  delete legacy.outsideClientId;
+  await store.save(() => [legacy]);
+  p.view.statusCheckRollup = [failure];
+  await p.restart();
+  assert.equal(p.service.status(id)?.enabled, false);
+  assert.equal(p.prompts.length, 0);
+  await p.service.set(enable);
+  await p.service.set({ ...enable, maxWakes: 7 }, id);
+  assert.equal(store.load()[0].userManaged, true);
+  p.view.headRefOid = 'next';
+  await p.restart();
+  assert.equal(p.prompts.length, 2);
+});
+
 test('outside watches recheck revocation and lowered autonomy after restart', async (t) => {
   const h = createSessionManagerTestContext();
   t.after(() => h.dispose());
@@ -314,7 +351,7 @@ test('outside watches recheck revocation and lowered autonomy after restart', as
   );
   let cap: 'medium' | 'low' | undefined = 'medium';
   const p = await fixture(t, (target, clientId) =>
-    h.manager.canRunOutsideWatch(target, clientId, cap),
+    h.manager.canRunOutsideWatch(target, clientId, () => cap),
   );
   const enableOutside = () =>
     prWatchTools(

@@ -2029,8 +2029,18 @@ export class SessionManager {
     );
   }
 
-  canRunOutsideWatch(id: string, clientId: string, cap: Autonomy | undefined) {
-    return this.sidebarSessions.canRunWatch(id, clientId, cap);
+  canRunOutsideWatch(
+    id: string,
+    clientId: string | undefined,
+    chatCap: (client: string) => Autonomy | 'pending' | undefined,
+  ) {
+    if (!clientId) {
+      const starter = this.sessionSummary(id)?.startedBy;
+      if (starter?.by !== 'outside') return true;
+      clientId = starter.clientId;
+    }
+    const cap = chatCap(clientId);
+    return cap === 'pending' ? undefined : this.sidebarSessions.canRunWatch(id, clientId, cap);
   }
 
   /** Whether this conversation is open right now, rather than merely known. */

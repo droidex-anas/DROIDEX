@@ -34,8 +34,7 @@ test('v2 rules follow inherited grants and preserve nested environment permissio
       {
         OPENCODE_CONFIG_CONTENT: JSON.stringify({
           permissions: [grant],
-          agent: { build: { description: 'legacy' }, custom: {} },
-          agents: { build: { permissions: [grant] } },
+          agents: { build: { disabled: true, disable: true, permissions: [grant] }, custom: {} },
         }),
         OPENCODE_PERMISSION: JSON.stringify({ read: { 'private/*': 'deny' } }),
       },
@@ -47,7 +46,11 @@ test('v2 rules follow inherited grants and preserve nested environment permissio
       { action: 'read', resource: 'private/*', effect: 'deny' },
     ]);
     assert.equal(config.agent, undefined);
-    assert.equal(config.agents.build.description, 'legacy');
+    for (const agent of [config.agents.build, config.agents.plan]) {
+      assert.equal(agent.disabled, false);
+      assert.equal(agent.hidden, false);
+      assert.equal(agent.disable, undefined);
+    }
     assert.deepEqual(config.agents.custom, {});
     const permissions = config.permissions.slice(2);
     assert.deepEqual(config.agents.build.permissions, [grant, ...permissions]);
@@ -57,12 +60,20 @@ test('v2 rules follow inherited grants and preserve nested environment permissio
       effect: policy === 'session' ? 'ask' : 'deny',
     });
     if (policy !== 'session')
-      assert.deepEqual(
-        permissions.slice(1),
-        [
-          ...(policy === 'projectRescue' ? ['read', 'glob', 'grep', 'list'] : []),
-          'droidex-project-*',
-        ].map((action) => ({ action, resource: '*', effect: 'allow' })),
-      );
+      assert.deepEqual(permissions.slice(1), [
+        ...(policy === 'projectRescue'
+          ? [
+              ...['read', 'glob', 'grep', 'list'].map((action) => ({
+                action,
+                resource: '*',
+                effect: 'allow',
+              })),
+              { action: 'read', resource: '*.env', effect: 'ask' },
+              { action: 'read', resource: '*.env.*', effect: 'ask' },
+              { action: 'read', resource: '*.env.example', effect: 'allow' },
+            ]
+          : []),
+        { action: 'droidex-project-*', resource: '*', effect: 'allow' },
+      ]);
   }
 });
