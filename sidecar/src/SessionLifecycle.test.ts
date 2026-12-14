@@ -1929,6 +1929,81 @@ test('an old typed turn cannot close the replacement runtime event source', asyn
   await h.lifecycle.closeAll();
 });
 
+test('Droid reports a crash once when an interactive turn refuses dispatch during setup', async () => {
+  const errors: string[] = [];
+  const setup = turnGate();
+  const entered = turnGate();
+  const h = createHarness([summary('chat', 'chat')], undefined, {
+    appendError: (_id, message) => errors.push(message),
+    runPrimaryTurn: async (live, { prompt }) => {
+      const typed = live.turn.typedTurn;
+      assert.ok(typed);
+      entered.resolve();
+      await setup.promise;
+      for await (const event of live.session.stream(prompt, undefined, false, () => {
+        typed.refused = live.session.isClosed;
+        return !typed.refused;
+      }))
+        assert.fail(JSON.stringify(event));
+    },
+  });
+  const session = queueLoad(h, 'chat');
+  await h.lifecycle.resume('chat');
+  const live = requireLive(h, 'chat');
+  const sending = h.lifecycle.send('chat', 'interactive');
+  await entered.promise;
+  h.runtime.emitProcessExit(session, new Error('Droid crashed'));
+  await live.session.closed;
+  setup.resolve();
+  await Promise.all([sending, live.providerClosePromise]);
+  const message = 'Droid crashed. The chat reopens with your next message.';
+  assert.deepEqual(session.prompts, []);
+  assert.deepEqual(errors, [message]);
+  assert.deepEqual(
+    h.events.filter((e) => e.type === 'error'),
+    [{ type: 'error', appSessionId: 'chat', message }],
+  );
+});
+
+test('a refused typed reservation leaves completion to the delegated reply that flushed first', async () => {
+  const ended: unknown[] = [];
+  const setup = turnGate();
+  const h = createHarness([summary('overlap', 'overlap', { provider: 'claude' })], undefined, {
+    onTurnEnded: (_live, turn) => ended.push(turn),
+    runPrimaryTurn: async (live) => {
+      await setup.promise;
+      const typed = live.turn.typedTurn;
+      assert.ok(typed);
+      typed.refused = true;
+    },
+  });
+  const base = harnessResumeProvider(h, new FakeFactorySession('overlap', {}, h.calls), 'claude');
+  let delegated: (running: boolean, end?: DelegatedTurnEnd) => void = () =>
+    assert.fail('no listener');
+  h.setProvider({
+    ...base,
+    resume: async (id, input) => ({
+      ...(await base.resume(id, input)),
+      onDelegatedTurn: (listener) => {
+        delegated = listener;
+        return () => undefined;
+      },
+    }),
+  });
+  await h.lifecycle.resume('overlap');
+  const sending = h.lifecycle.send('overlap', 'typed');
+  await new Promise((resolve) => setImmediate(resolve));
+  const live = requireLive(h, 'overlap');
+  delegated(true);
+  const reply = live.turn.delegatedTurn;
+  assert.ok(reply);
+  delegated(false, { status: 'completed' });
+  await live.turn.delegatedTurnSettled;
+  setup.resolve();
+  await sending;
+  assert.deepEqual(ended, [reply]);
+});
+
 test('typed preparation waits for delegated flush without losing its prompt or draining concurrently', async () => {
   const stored = turnGate();
   const flushed = turnGate();

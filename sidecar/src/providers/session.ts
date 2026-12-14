@@ -211,6 +211,8 @@ export interface ProviderProcess {
   isAlive(): boolean;
 }
 
+export type CanSend = (signal?: AbortSignal) => boolean;
+
 export interface ProviderSession {
   readonly provider: ProviderKind;
   // Local approval policy: revocations apply immediately, grants after acceptance.
@@ -243,7 +245,7 @@ export interface ProviderSession {
     mentions?: ProviderMention[],
     autoFix?: boolean,
     // Providers with async setup recheck admission immediately before sending.
-    canSend?: (signal: AbortSignal) => boolean,
+    canSend?: CanSend,
   ): AsyncGenerator<NormalizedEvent, void, undefined>;
   // Events delivered between turns, never duplicated by stream().
   onBackgroundEvent?(listener: (event: NormalizedEvent) => void): () => void;

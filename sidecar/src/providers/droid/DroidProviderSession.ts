@@ -26,6 +26,7 @@ import { hotPathMetrics } from '../../telemetry/hotPathMetrics.js';
 import type {
   ProviderModelSettings,
   ProviderProcess,
+  CanSend,
   ProviderSession,
   SteerOutcome,
 } from '../session.js';
@@ -184,11 +185,19 @@ export class DroidProviderSession implements ProviderSession {
     prompt: string,
     _mentions?: ProviderMention[],
     autoFix = false,
+    canSend?: CanSend,
   ): AsyncGenerator<NormalizedEvent, void, undefined> {
     // Full access skips the daemon callback. Clamp the native target, not the chat selection.
     this.autoFix = autoFix;
+    let completed = false;
     try {
-      while (!this.permissions.isApplied) await this.permissions.synchronize();
+      try {
+        while (!this.permissions.isApplied) await this.permissions.synchronize();
+      } catch (error) {
+        if (canSend && !canSend()) return;
+        throw error;
+      }
+      if (canSend && !canSend()) return;
       this.permissions.requireOpen();
       // The raw listener hears each notification before the stream yields it, so
       // by the event after a settings echo the notice explaining the switch, if
@@ -226,11 +235,14 @@ export class DroidProviderSession implements ProviderSession {
       // A turn refused on the limit can still end in a successful result; only
       // the notice or the streamed error says it was refused.
       if (this.limitDetail !== undefined) throw await this.usageLimitError(this.limitDetail);
+      completed = true;
     } finally {
       this.autoFix = false;
       if (autoFix && !this.retired && !this.closePromise) {
         await this.permissions.synchronize().catch((error: unknown) => {
-          if (!this.retired && !this.closePromise) throw error;
+          if (this.retired || this.closePromise) return;
+          if (completed) throw error;
+          console.warn('Droid Auto-fix permission restoration failed:', errMsg(error));
         });
       }
     }

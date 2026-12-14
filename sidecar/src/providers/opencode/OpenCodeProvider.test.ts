@@ -260,6 +260,31 @@ async function requests(cwd: string): Promise<
   }
 }
 
+test('OpenCode routes delayed titles outside a prompt refused during setup', async (t) => {
+  const cwd = await fixture(t);
+  const session = await new OpenCodeProvider().create(openInput(cwd));
+  t.after(() => session.close());
+  const titles: string[] = [];
+  session.onBackgroundEvent(({ sessionTitle }) => {
+    if (sessionTitle) titles.push(sessionTitle);
+  });
+  const refused = collect(session.stream('unsent', undefined, false, () => false));
+  const concurrent = assert.rejects(session.stream('second').next(), /already running/);
+  session['update']({
+    sessionId: session.providerSessionId,
+    update: { sessionUpdate: 'session_info_update', title: 'Previous turn' },
+  });
+  await concurrent;
+  assert.deepEqual(await refused, []);
+  assert.deepEqual(titles, ['Previous turn']);
+  const closing = collect(session.stream('closing', undefined, false, () => !session.isClosed));
+  await Promise.all([session.close(), closing]);
+  assert.deepEqual(
+    (await requests(cwd)).filter((r) => r.method === 'session/prompt'),
+    [],
+  );
+});
+
 test('creates an ACP session and maps config, commands, transcript, tools, usage, and titles', async (t) => {
   const cwd = await fixture(t);
   const session = await new OpenCodeProvider().create(openInput(cwd));
@@ -481,6 +506,7 @@ test('a closed connection preserves a fork seed instead of consuming it', async 
   const client = Reflect.get(session, 'client') as OpenCodeClient;
   await writeFile(join(cwd, 'close-stdout-now'), '');
   await client.connection.closed;
+  assert.equal(session.isClosed, true);
   await assert.rejects(collect(session.stream('First request')));
   assert.equal(await readOpenCodeForkSeed(copy.providerSessionId), 'Earlier conversation');
 });
@@ -568,29 +594,6 @@ test('OpenCode multiselect preserves stock choices alongside custom text', async
     action: 'accept',
     content: { choice: ['red'], choice_custom: 'green' },
   });
-});
-
-test('integer elicitation answers become numbers', async () => {
-  const result = await openCodeElicitation(
-    {
-      mode: 'form',
-      sessionId: 'session',
-      message: 'Choose a count',
-      requestedSchema: {
-        type: 'object',
-        properties: { count: { type: 'integer', title: 'Count' } },
-        required: ['count'],
-      },
-    },
-    interactions({
-      requestQuestion: () =>
-        Promise.resolve({
-          cancelled: false,
-          answers: [{ index: 0, question: 'Count', selected: ['42'] }],
-        }),
-    }),
-  );
-  assert.deepEqual(result, { action: 'accept', content: { count: 42 } });
 });
 
 test('probe scans each ACP model for its own reasoning efforts', async (t) => {

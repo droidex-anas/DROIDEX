@@ -15,6 +15,29 @@ function interactions(overrides: Partial<ProviderInteractions> = {}): ProviderIn
   };
 }
 
+test('integer elicitation answers become numbers', async () => {
+  const result = await openCodeElicitation(
+    {
+      mode: 'form',
+      sessionId: 'session',
+      message: 'Choose a count',
+      requestedSchema: {
+        type: 'object',
+        properties: { count: { type: 'integer', title: 'Count' } },
+        required: ['count'],
+      },
+    },
+    interactions({
+      requestQuestion: () =>
+        Promise.resolve({
+          cancelled: false,
+          answers: [{ index: 0, question: 'Count', selected: ['42'] }],
+        }),
+    }),
+  );
+  assert.deepEqual(result, { action: 'accept', content: { count: 42 } });
+});
+
 test('OpenCode Full access asks for Project worker PR comments, including during Auto-fix', async () => {
   const h = createInteractionsHarness();
   const live = h.addLiveSession('chat');

@@ -68,7 +68,14 @@ export async function runPrimaryTurn(
   const stoppedBeforeStart = () => liveSession.turn.interrupting;
   let delegatedTurn = liveSession.turn.delegatedTurn;
   const context = turnContext(d, d.contextTarget(liveSession));
-  if (!isCurrent()) return;
+  const decline = (reason: 'failed' | 'stale') => {
+    if (ownership) ownership.refused = true;
+    delivery?.declined(reason);
+  };
+  if (!isCurrent()) {
+    decline('stale');
+    return;
+  }
   // A scheduled delivery that cannot go ahead must leave no trace, and
   // recordPrompt below writes to the durable transcript. So its preflight runs
   // before the turn is opened; an interactive turn keeps its existing order.
@@ -76,19 +83,15 @@ export async function runPrimaryTurn(
     ? await d.applyDesignToolPolicy(liveSession, isDesignPrompt(prompt))
     : undefined;
   if (delivery && (!isCurrent() || !preflight || !delivery.isCurrent())) {
-    delivery.declined(isCurrent() && delivery.isCurrent() ? 'failed' : 'stale');
+    decline(isCurrent() && delivery.isCurrent() ? 'failed' : 'stale');
     return;
   }
   if (delivery && request.refuseTurn()) return;
   // A provider-started turn is running: the delivery goes back to its project
   // and comes again, rather than holding the project's claim while it waits.
-  if (delivery && liveSession.turn.delegatedTurnSettled) {
-    delivery.declined('stale');
-    return;
-  }
   // Checked before the prompt row is written, so a retry never writes it twice.
-  if (delivery && stoppedBeforeStart()) {
-    delivery.declined('stale');
+  if (delivery && (liveSession.turn.delegatedTurnSettled || stoppedBeforeStart())) {
+    decline('stale');
     return;
   }
   d.eventFlow.beginTurn(appSessionId, appSessionId);
@@ -103,6 +106,7 @@ export async function runPrimaryTurn(
   const canDispatch = (signal?: AbortSignal) => {
     if (
       signal?.aborted ||
+      providerSession.isClosed ||
       !isCurrent() ||
       stoppedBeforeStart() ||
       (delivery && !delivery.isCurrent())
@@ -125,53 +129,67 @@ export async function runPrimaryTurn(
     // provider just started may need the project's answer. It comes again
     // instead; its row, written as that turn began, may then show twice.
     if (delivery && liveSession.turn.delegatedTurnSettled) {
-      delivery.declined('stale');
+      decline('stale');
       context.stopPolling();
       return;
     }
     // A typed prompt keeps its row and queue reservation, and waits for that
     // turn's final rows before sending.
-    let reservation = liveSession.turn.delegatedTurnSettled;
+    let started = false;
     for (;;) {
       if (!canDispatch()) {
         context.stopPolling();
         return;
       }
-      if (!reservation) break;
-      await reservation;
-      // A newer provider-started turn may have taken the chat meanwhile.
-      const next = liveSession.turn.delegatedTurnSettled;
-      reservation = next === reservation ? undefined : next;
-    }
-    if (!liveSession.turn.isCurrentDelegated(delegatedTurn))
-      d.updateSummary(appSessionId, {
-        phase: liveSession.summary.sessionPurpose === 'mission-control' ? 'planning' : 'running',
-      });
-    delegatedTurn = liveSession.turn.delegatedTurn;
-    request.onTurnStart?.(appSessionId, 'turn');
-    if (ownership) ownership.autoFix = request.autoFix;
-    for await (const normalized of providerSession.stream(
-      prompt,
-      mentions,
-      request.autoFix,
-      canDispatch,
-    )) {
-      // The runtime answered, so the prompt is accepted even if this turn stops
-      // applying events; acknowledgement must never depend on the turn's outcome.
-      delivery?.accepted();
-      if (!isCurrent()) break;
-      // Codex can end this turn and start one of its own in the same batch.
-      // Once any turn has begun since this one, this turn's end is stale: the
-      // source is that turn's, and whoever finishes last closes it.
-      if (normalized.done && !liveSession.turn.isCurrentDelegated(delegatedTurn)) continue;
-      const starter = liveSession.summary.startedBy;
-      if (starter?.by === 'chat' && starter.reportBack)
-        liveSession.turn.recordReportEvent(ownership, normalized);
-      d.eventFlow.apply(appSessionId, appSessionId, 'primary', normalized);
-      if (normalized.transcript?.kind === 'error') {
-        reportedError = true;
-        reportedUsageLimit ||= normalized.transcript.errorKind === 'usage_limit';
+      const reservation = liveSession.turn.delegatedTurnSettled;
+      if (reservation) {
+        await reservation;
+        continue;
       }
+      if (!liveSession.turn.isCurrentDelegated(delegatedTurn))
+        d.updateSummary(appSessionId, {
+          phase: liveSession.summary.sessionPurpose === 'mission-control' ? 'planning' : 'running',
+        });
+      delegatedTurn = liveSession.turn.delegatedTurn;
+      if (!started) request.onTurnStart?.(appSessionId, 'turn');
+      started = true;
+      if (ownership) ownership.autoFix = request.autoFix;
+      // A provider-started turn can also arrive during native settings writes.
+      const attempt = { retry: false };
+      for await (const normalized of providerSession.stream(
+        prompt,
+        mentions,
+        request.autoFix,
+        (signal) => {
+          if (!canDispatch(signal)) return false;
+          if (!liveSession.turn.delegatedTurnSettled) {
+            delegatedTurn = liveSession.turn.delegatedTurn;
+            if (ownership) ownership.autoFix = request.autoFix;
+            return true;
+          }
+          if (delivery) decline('stale');
+          else attempt.retry = true;
+          return false;
+        },
+      )) {
+        // The runtime answered, so the prompt is accepted even if this turn stops
+        // applying events; acknowledgement must never depend on the turn's outcome.
+        delivery?.accepted();
+        if (!isCurrent()) break;
+        // Codex can end this turn and start one of its own in the same batch.
+        // Once any turn has begun since this one, this turn's end is stale: the
+        // source is that turn's, and whoever finishes last closes it.
+        if (normalized.done && !liveSession.turn.isCurrentDelegated(delegatedTurn)) continue;
+        const starter = liveSession.summary.startedBy;
+        if (starter?.by === 'chat' && starter.reportBack)
+          liveSession.turn.recordReportEvent(ownership, normalized);
+        d.eventFlow.apply(appSessionId, appSessionId, 'primary', normalized);
+        if (normalized.transcript?.kind === 'error') {
+          reportedError = true;
+          reportedUsageLimit ||= normalized.transcript.errorKind === 'usage_limit';
+        }
+      }
+      if (!attempt.retry) break;
     }
     if (ownership?.refused) {
       context.stopPolling();

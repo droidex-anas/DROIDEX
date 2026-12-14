@@ -156,6 +156,54 @@ test('done Auto-fix and start_agent share three slots and release ports to the q
   assert.equal(resumed.prompts.length, 1);
 });
 
+test('archiving during the Droid Auto-fix permission write prevents dispatch and restores access', async (t) => {
+  const { h, runtime, worker, projects, id, appSessionId } = await runningWorker(t);
+  await h.handle({ type: 'session.updateSettings', appSessionId, autonomy: 'high' });
+  const settings = worker.settings.length;
+  const gate = worker.deferNextUpdateSettings();
+  const wake = runtime.autoFix(appSessionId, 'Fix CI', () => true);
+  try {
+    await worker.waitForSettings(settings + 1);
+    assert.deepEqual(worker.settings.at(-1), { autonomyLevel: 'off' });
+    await projects.archive(id, true);
+  } finally {
+    gate.resolve();
+  }
+  const receipt = await wake;
+  await h.waitForIdle();
+  assert.equal(worker.prompts.length, 1);
+  assert.notEqual(receipt.status, 'accepted');
+  assert.deepEqual(worker.settings.at(-1), { autonomyLevel: 'high' });
+});
+
+test('archiving during scheduled preflight preserves the stopped worker without ending a turn', async (t) => {
+  const { h, runtime, worker, projects, id, appSessionId } = await runningWorker(t);
+  h.manager['registry'].updateSummary(appSessionId, {
+    phase: 'paused',
+    interruptReason: 'Stopped',
+  });
+  const ended = t.mock.fn();
+  h.manager['lifecycle']['dependencies'].onTurnEnded = ended;
+  const settings = worker.settings.length;
+  const gate = worker.deferNextUpdateSettings();
+  const wake = runtime.autoFix(appSessionId, formatDesignPrompt(h.home, 'Fix CI', []), () => true);
+  try {
+    await worker.waitForSettings(settings + 1);
+    assert.deepEqual(worker.settings.at(-1), { disabledToolIds: ['TodoWrite'] });
+    await projects.archive(id, true);
+  } finally {
+    gate.resolve();
+  }
+  assert.notEqual((await wake).status, 'accepted');
+  await h.waitForIdle();
+  assert.equal(worker.prompts.length, 1);
+  const summary = h.manager.sessionSummary(appSessionId);
+  assert.equal(summary?.streaming, false);
+  assert.equal(summary?.phase, 'paused');
+  assert.equal(summary?.interruptReason, 'Stopped');
+  assert.equal(ended.mock.callCount(), 0);
+});
+
 test('archiving a Project during tool configuration prevents manual worker dispatch', async (t) => {
   const { h, worker, projects, id, appSessionId } = await runningWorker(t);
   h.manager['registry'].updateSummary(appSessionId, {

@@ -40,6 +40,45 @@ async function collect(stream: AsyncGenerator<NormalizedEvent, void, undefined>)
   return events;
 }
 
+test('a spoken turn during typed setup keeps its reply and Stop target', async (t) => {
+  const { calls, client, notifications } = rig();
+  const session = codexSession(client, 'app-1');
+  t.after(() => session.close());
+  await session.open('thread-1');
+  const running: boolean[] = [];
+  const replies: string[] = [];
+  session.onDelegatedTurn((active) => running.push(active));
+  session.onBackgroundEvent(({ transcript }) => {
+    if (transcript?.text) replies.push(transcript.text);
+  });
+  const refused = collect(session.stream('typed', undefined, false, () => false));
+  const concurrent = assert.rejects(session.stream('second').next(), /already running/);
+  const threadId = 'thread-1';
+  notifications.get('turn/started')?.({ threadId, turn: { id: 'voice' } });
+  notifications.get('item/agentMessage/delta')?.({
+    threadId,
+    turnId: 'voice',
+    itemId: 'reply',
+    delta: 'spoken answer',
+  });
+  await concurrent;
+  assert.deepEqual(await refused, []);
+  await session.interrupt();
+  notifications.get('turn/completed')?.({ threadId, turn: { id: 'voice', status: 'interrupted' } });
+  assert.deepEqual(running, [true, false]);
+  assert.deepEqual(replies, ['spoken answer']);
+  assert.equal(calls.find(([method]) => method === 'turn/interrupt')?.[1].turnId, 'voice');
+  assert.ok(!calls.some(([method]) => method === 'turn/start'));
+});
+
+test('Codex rechecks delivery when closed during setup', async () => {
+  const { client } = rig();
+  const session = codexSession(client, 'app-1');
+  await session.open('thread-1');
+  const pending = collect(session.stream('typed', undefined, false, () => !session.isClosed));
+  await Promise.all([session.close(), pending]);
+});
+
 test('/compact routes to the compaction operation instead of a model turn', async () => {
   const { calls, client, notifications, waitFor } = rig();
   const session = codexSession(client, 'app-1');

@@ -117,6 +117,17 @@ createInterface({ input: process.stdin }).on('line', (line) => {
   }
   if (message.type !== 'control_request') return;
   const request = message.request;
+  if (request.subtype === 'set_model' && request.model === 'delegated') {
+    process.stdout.write(JSON.stringify({
+      type: 'assistant', uuid: 'voice', session_id: 'parent', parent_tool_use_id: null,
+      message: { id: 'voice', role: 'assistant', content: [{ type: 'text', text: 'Background' }] },
+    }) + '\n');
+    process.stdout.write(JSON.stringify({
+      type: 'result', subtype: 'success', uuid: 'result', session_id: 'parent',
+      is_error: false, result: 'Background', permission_denials: [], modelUsage: {},
+      usage: { input_tokens: 1, output_tokens: 1 },
+    }) + '\n');
+  }
   if (request.subtype === 'cancel_async_message') {
     cancellations.push(message);
     if (cancellationMode === 'false') reply(message, { cancelled: false });
@@ -332,6 +343,37 @@ function createSteerSession(t: TestContext, name: string): ClaudeSession {
   });
   return session;
 }
+
+test('Claude forwards a delegated reply and result before deciding a typed prompt', async (t) => {
+  const session = createSteerSession(t, 'delegated');
+  const events: string[] = [];
+  session.onDelegatedTurn((running, end) => events.push(running ? 'started' : String(end?.status)));
+  session.onBackgroundEvent(({ transcript }) => {
+    if (transcript?.text) events.push(transcript.text);
+  });
+  const ready = session['waitUntilInitialized'].bind(session);
+  session['waitUntilInitialized'] = async () => {
+    await ready();
+    await session['query'].setModel('delegated');
+  };
+  const pending = session
+    .stream('unsent', undefined, false, () => {
+      events.push('refused');
+      return false;
+    })
+    .next();
+  await assert.rejects(session.stream('second').next(), /already running/);
+  assert.equal((await pending).done, true);
+  assert.deepEqual(events, ['started', 'Background', 'completed', 'refused']);
+});
+
+test('Claude rechecks a withdrawn delivery on initialization failure', async (t) => {
+  const session = createSteerSession(t, 'closing');
+  await session.start();
+  const pending = session.stream('unsent', undefined, false, () => !session.isClosed).next();
+  await session.close();
+  assert.equal((await pending).done, true);
+});
 
 test('a confirmed withdrawal wins over concurrent turn finalization', async (t) => {
   const session = createSteerSession(t, 'steer-withdrawal');
