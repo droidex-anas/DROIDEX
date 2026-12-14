@@ -2195,8 +2195,16 @@ export class SessionLifecycle {
     } catch (error) {
       this.dependencies.emitError({ appSessionId, message: errMsg(error) });
     }
-    // A typed turn still preparing or draining keeps the queue reserved.
-    if (liveSession.turn.hasTypedTurn) return;
+    // If the reservation never dispatches, this reply still owns completion.
+    const typed = liveSession.turn.typedTurn;
+    if (typed) {
+      if (turn && !stopped && end?.status !== 'interrupted')
+        typed.deferredEnd = {
+          turn,
+          error: end?.status === 'failed' ? end.error.message : undefined,
+        };
+      return;
+    }
     if (!liveSession.turn.settle()) return;
     this.publishTurnSettled(liveSession);
     if (!stopped && end?.status !== 'interrupted' && !liveSession.turn.pendingSends.length)
@@ -2575,7 +2583,11 @@ export class SessionLifecycle {
   ) {
     const d = this.dependencies;
     const stopped = liveSession.turn.interrupting || liveSession.turn.interruptingToSend;
-    const notifyEnded = !stopped && !refusedFrom;
+    const completion = refusedFrom ? turn.deferredEnd : { turn, error: undefined };
+    const notifyEnded = () => {
+      if (!stopped && completion) d.onTurnEnded?.(liveSession, completion.turn, completion.error);
+    };
+    if (completion) refusedFrom = undefined;
     if (!liveSession.turn.settle()) return;
     // A wave held back while the Stop was outstanding is owed once it is over.
     if (stopped) d.childSessions.retryAgentWave(stableAppSessionId);
@@ -2596,19 +2608,19 @@ export class SessionLifecycle {
       const queued = liveSession.turn.takeAllPending();
       if (queued.length > 0) void this.redeliverQueuedSends(stableAppSessionId, queued);
       // Whoever started the chat still hears that its provider died under the turn.
-      else if (providerExited && notifyEnded) d.onTurnEnded?.(liveSession, turn);
+      else if (providerExited) notifyEnded();
     } else if (liveSession.autoCompacting) {
       const compactionTarget = this.primaryAutomaticCompactionTarget(liveSession);
       if (compactionTarget) d.compaction.afterTurn(compactionTarget);
       this.publishTurnSettled(liveSession, refusedFrom);
-      if (notifyEnded && !liveSession.turn.pendingSends.length) d.onTurnEnded?.(liveSession, turn);
+      if (!liveSession.turn.pendingSends.length) notifyEnded();
     } else {
       // A prompt queued just before a worker finished must not run in the checkout it handed off.
       if (liveSession.turn.pendingSends.length) this.refuseTurn(stableAppSessionId, liveSession);
       const next = liveSession.turn.takeNext();
       this.publishTurnSettled(liveSession, refusedFrom);
       if (next !== undefined) void this.driveInBackground(stableAppSessionId, next);
-      else if (notifyEnded) d.onTurnEnded?.(liveSession, turn);
+      else notifyEnded();
     }
   }
 

@@ -1,4 +1,5 @@
 import { homedir } from 'node:os';
+import { errMsg } from '../../errors.js';
 import type {
   InitializeResponse,
   SessionConfigOption,
@@ -56,6 +57,7 @@ export class DevinSession implements ProviderSession {
   private readonly backgroundListeners = new Set<(event: NormalizedEvent) => void>();
   private capabilities?: InitializeResponse['agentCapabilities'];
   private queue?: MessageQueue<NormalizedEvent>;
+  private runningTurn = false;
   private permissionAbort = new AbortController();
   private closing = false;
   private closePromise?: Promise<void>;
@@ -249,11 +251,13 @@ export class DevinSession implements ProviderSession {
     autoFix = false,
     canSend?: CanSend,
   ): AsyncGenerator<NormalizedEvent, void, undefined> {
-    this.requireOpen();
-    if (this.queue) throw new Error('This Devin session is already running a turn.');
-    this.terminals.startTurn();
+    if (this.isClosed) {
+      if (canSend && !canSend()) return;
+      this.requireOpen();
+    }
+    if (this.runningTurn) throw new Error('This Devin session is already running a turn.');
+    this.runningTurn = true;
     const queue = new MessageQueue<NormalizedEvent>();
-    this.queue = queue;
     this.permissionAbort = new AbortController();
     const signal = this.permissionAbort.signal;
     const run = async () => {
@@ -261,7 +265,13 @@ export class DevinSession implements ProviderSession {
         await this.changes;
         // A revocation Devin has not confirmed must not reach the next prompt.
         while (!this.permissions.isApplied) await this.permissions.synchronize();
-        if (autoFix) await this.setAutoFix(true);
+        if ((autoFix || this.autoFix) && !signal.aborted) {
+          if (canSend && !canSend(signal)) {
+            queue.close();
+            return;
+          }
+          await this.setAutoFix(autoFix);
+        }
         if (canSend && !canSend(signal)) {
           queue.close();
           return;
@@ -296,6 +306,8 @@ export class DevinSession implements ProviderSession {
           consumeDevinForkSeed(this.providerSessionId);
           this.pendingSeed = undefined;
         }
+        this.terminals.startTurn();
+        this.queue = queue;
         this.mapper?.startTurn();
         const response = await this.client.connection.agent.request('session/prompt', {
           sessionId: this.providerSessionId,
@@ -307,23 +319,34 @@ export class DevinSession implements ProviderSession {
         queue.push({ done: true });
         queue.close();
       } catch (error) {
-        queue.close(await this.client.diagnostic(error));
+        if (!this.queue && canSend && !canSend(signal)) queue.close();
+        else queue.close(await this.client.diagnostic(error));
       }
     };
     const turn = { settled: false };
     const running = run().finally(() => {
       turn.settled = true;
     });
+    let completed = false;
     try {
       yield* queue;
+      completed = !!this.queue;
     } finally {
-      if (!turn.settled && !this.isClosed) {
+      if (this.queue && !turn.settled && !this.isClosed) {
         await this.interrupt();
         await running;
       }
       this.permissionAbort.abort();
-      if (this.queue === queue) this.queue = undefined;
-      if (this.autoFix) await this.setAutoFix(false);
+      this.queue = undefined;
+      try {
+        if (this.autoFix)
+          await this.setAutoFix(false).catch((error: unknown) => {
+            if (completed) throw error;
+            console.warn('Devin Auto-fix permission restoration failed:', errMsg(error));
+          });
+      } finally {
+        this.runningTurn = false;
+      }
     }
   }
 
@@ -417,7 +440,7 @@ export class DevinSession implements ProviderSession {
     this.input.interactions.cancelPending();
     const stopped = this.terminals.interrupt();
     try {
-      if (!this.isClosed && this.queue)
+      if (!this.isClosed && this.runningTurn)
         await this.client.connection.agent.notify('session/cancel', {
           sessionId: this.providerSessionId,
         });
@@ -472,19 +495,23 @@ export class DevinSession implements ProviderSession {
 
   private setAutoFix(active: boolean): Promise<void> {
     return this.change(async () => {
-      this.autoFix = active;
       if (this.isClosed) return;
       const autonomy = this.permissions.latestAutonomy;
       if (
         this.interactionMode !== 'spec' &&
         (autonomy === 'high' || this.permissions.inForce === 'high')
       )
-        await this.configureMode(this.interactionMode, autonomy);
+        await this.configureMode(this.interactionMode, autonomy, active);
+      this.autoFix = active;
     });
   }
 
-  private configureMode(mode: SessionInteractionMode, autonomy: Autonomy): Promise<void> {
-    const level = this.autoFix && autonomy === 'high' ? 'low' : autonomy;
+  private configureMode(
+    mode: SessionInteractionMode,
+    autonomy: Autonomy,
+    autoFix = this.autoFix,
+  ): Promise<void> {
+    const level = autoFix && autonomy === 'high' ? 'low' : autonomy;
     return this.configure('mode', mode === 'spec' ? 'plan' : MODES[level]);
   }
 

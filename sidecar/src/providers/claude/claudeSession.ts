@@ -111,6 +111,7 @@ export class ClaudeSession implements ProviderSession {
   private child?: ChildProcess;
   private fastMode: boolean;
   private readonly permissions: ClaudePermissionModes;
+  private startingTurnId?: string;
   private activeTurnId?: string;
   private delegatedTurnRunning = false;
   // Set when the chat stopped reading a turn the CLI is still running: what
@@ -264,12 +265,11 @@ export class ClaudeSession implements ProviderSession {
     _autoFix?: boolean,
     canSend?: CanSend,
   ): AsyncGenerator<NormalizedEvent, void, undefined> {
-    this.requireTurnCanStart();
+    if (this.startingTurnId || this.activeTurnId)
+      throw new Error('This Claude session is already running a turn.');
     const turnId = randomUUID();
-    this.activeTurnId = turnId;
-    this.turnFailureOwned = false;
-    this.mapper.beginTurn(turnId);
-    const turnQueue = (this.turnQueue = new MessageQueue<TurnItem>());
+    this.startingTurnId = turnId;
+    const turnQueue = new MessageQueue<TurnItem>();
     // Read with the messages, not off the mapper: the pump maps ahead of this
     // loop, so the mapper may already hold the next turn's refusal.
     let refusal: UsageLimitError | undefined;
@@ -283,6 +283,12 @@ export class ClaudeSession implements ProviderSession {
       await this.waitUntilInitialized();
       const sent = await this.permissions.startTurn(() => {
         if (canSend && !canSend()) return false;
+        if (this.delegatedTurnRunning)
+          throw new Error('This Claude session is finishing a turn it started itself.');
+        this.activeTurnId = turnId;
+        this.turnQueue = turnQueue;
+        this.turnFailureOwned = false;
+        this.mapper.beginTurn(turnId);
         this.prompts.push({
           type: 'user',
           uuid: turnId,
@@ -294,10 +300,14 @@ export class ClaudeSession implements ProviderSession {
         this.discardUntilResult = false;
         return true;
       });
-      if (!sent) {
-        ended = true;
-        return;
-      }
+      if (!sent) return;
+    } catch (error) {
+      if (canSend && !canSend()) return;
+      throw error;
+    } finally {
+      this.startingTurnId = undefined;
+    }
+    try {
       const notice = this.permissions.takeNotice();
       if (notice) yield this.mapper.statusEvent(notice);
       for (;;) {
@@ -470,12 +480,6 @@ export class ClaudeSession implements ProviderSession {
     delete pending.cancellation;
     if (cancelled) this.settleCancelledSteer(uuid);
     else this.settleSteer(uuid, 'unconfirmed');
-  }
-
-  private requireTurnCanStart(): void {
-    if (this.activeTurnId) throw new Error('This Claude session is already running a turn.');
-    if (this.delegatedTurnRunning)
-      throw new Error('This Claude session is finishing a turn it started itself.');
   }
 
   // Keep reading between turns so background children can settle immediately.
@@ -673,7 +677,8 @@ export class ClaudeSession implements ProviderSession {
   }
 
   async interrupt(): Promise<void> {
-    const turnId = this.activeTurnId;
+    const turnId =
+      this.activeTurnId ?? (this.delegatedTurnRunning ? undefined : this.startingTurnId);
     if (!turnId && !this.delegatedTurnRunning) return;
     const interruptedId = turnId ?? DELEGATED_TURN;
     // A second Stop during boot releases a CLI that never initializes.

@@ -1929,6 +1929,45 @@ test('an old typed turn cannot close the replacement runtime event source', asyn
   await h.lifecycle.closeAll();
 });
 
+test('a refused typed reservation leaves completion to the delegated reply that flushed first', async () => {
+  const ended: unknown[] = [];
+  const setup = turnGate();
+  const h = createHarness([summary('overlap', 'overlap', { provider: 'claude' })], undefined, {
+    onTurnEnded: (_live, turn) => ended.push(turn),
+    runPrimaryTurn: async (live) => {
+      await setup.promise;
+      const typed = live.turn.typedTurn;
+      assert.ok(typed);
+      typed.refused = true;
+    },
+  });
+  const base = harnessResumeProvider(h, new FakeFactorySession('overlap', {}, h.calls), 'claude');
+  let delegated: (running: boolean, end?: DelegatedTurnEnd) => void = () =>
+    assert.fail('no listener');
+  h.setProvider({
+    ...base,
+    resume: async (id, input) => ({
+      ...(await base.resume(id, input)),
+      onDelegatedTurn: (listener) => {
+        delegated = listener;
+        return () => undefined;
+      },
+    }),
+  });
+  await h.lifecycle.resume('overlap');
+  const sending = h.lifecycle.send('overlap', 'typed');
+  await new Promise((resolve) => setImmediate(resolve));
+  const live = requireLive(h, 'overlap');
+  delegated(true);
+  const reply = live.turn.delegatedTurn;
+  assert.ok(reply);
+  delegated(false, { status: 'completed' });
+  await live.turn.delegatedTurnSettled;
+  setup.resolve();
+  await sending;
+  assert.deepEqual(ended, [reply]);
+});
+
 test('typed preparation waits for delegated flush without losing its prompt or draining concurrently', async () => {
   const stored = turnGate();
   const flushed = turnGate();

@@ -114,6 +114,7 @@ export class CodexSession implements ProviderSession {
   private threadModel?: string;
   private startedCanvasTools?: SessionSummary['canvasTools'];
   private turnId?: string;
+  private startingTurn?: TurnStream;
   private turn?: TurnStream;
   private turnAutonomy?: Autonomy;
   // Containment needs the id as soon as it arrives, even before the start reply.
@@ -373,25 +374,33 @@ export class CodexSession implements ProviderSession {
     autoFix = false,
     canSend?: CanSend,
   ): AsyncGenerator<NormalizedEvent, void, undefined> {
-    if (this.turn) throw new Error('This Codex session is already running a turn.');
-    // Codex runs one turn per thread, and a spoken request is a turn like any
-    // other. Starting a second one here would pull the delegated turn's events
-    // into this stream and leave the spoken request unanswered.
-    if (this.delegatedTurnId)
-      throw new Error('This Codex session is working on a spoken request; it has to finish first.');
+    if (this.startingTurn || this.turn)
+      throw new Error('This Codex session is already running a turn.');
     const threadId = this.threadId;
     if (!threadId) throw new Error('This Codex session has no thread to run a turn on.');
     const turn = new TurnStream();
-    this.mapper.beginTurn();
-    this.turn = turn;
+    this.startingTurn = turn;
     this.pendingInterrupt = false;
-    this.interruption = undefined;
-    this.failedTurnId = undefined;
     try {
-      await this.settingsChanges;
-      while (!this.permissions.isApplied) await this.permissions.synchronize();
-      if (this.hasClosed) throw new Error('This Codex session is closed.');
+      try {
+        await this.settingsChanges;
+        while (!this.permissions.isApplied) await this.permissions.synchronize();
+      } catch (error) {
+        if (canSend && !canSend()) return;
+        throw error;
+      }
       if (canSend && !canSend()) return;
+      if (this.hasClosed) throw new Error('This Codex session is closed.');
+      // A spoken request may have taken the thread during the settings writes.
+      if (this.delegatedTurnId)
+        throw new Error(
+          'This Codex session is working on a spoken request; it has to finish first.',
+        );
+      this.startingTurn = undefined;
+      this.mapper.beginTurn();
+      this.turn = turn;
+      this.interruption = undefined;
+      this.failedTurnId = undefined;
       // Ask for non-trusted commands even under Full access. Ordinary approvals
       // still use the live autonomy; the next turn sends its own settings.
       this.turnAutonomy = autoFix && this.autonomy !== 'off' ? 'low' : this.autonomy;
@@ -413,7 +422,11 @@ export class CodexSession implements ProviderSession {
       turn.discard();
       // Settlement may already have let go, and a later turn may already own
       // these; only the turn that set them takes them away.
-      if (this.turn === turn) {
+      if (this.startingTurn === turn) {
+        this.startingTurn = undefined;
+        this.pendingInterrupt = false;
+      } else if (this.turn === turn) {
+        this.pendingInterrupt = false;
         this.prompts.cancel();
         this.dropSteers();
         this.turn = undefined;
@@ -421,7 +434,6 @@ export class CodexSession implements ProviderSession {
         this.turnAutonomy = undefined;
         this.releaseTurnStart();
       }
-      this.pendingInterrupt = false;
     }
   }
 
@@ -688,6 +700,7 @@ export class CodexSession implements ProviderSession {
     if (!this.turn) {
       const delegated = this.delegatedTurnId;
       if (delegated) await this.interruptTurn(delegated);
+      else if (this.startingTurn) this.pendingInterrupt = true;
       return;
     }
     // A stale pair would end a turn that already settled, or none at all.

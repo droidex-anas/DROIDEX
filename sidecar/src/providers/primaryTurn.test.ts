@@ -47,6 +47,48 @@ function turnUnderTest() {
   return { liveSession, dependencies, streamed, storePrompt: () => storePrompt() };
 }
 
+for (const scheduled of [true, false]) {
+  test(`a delegated turn during setup ${scheduled ? 'returns a delivery' : 'delays an interactive prompt'}`, async () => {
+    const { liveSession, dependencies, streamed, storePrompt } = turnUnderTest();
+    const ownership = liveSession.turn.beginTypedTurn();
+    const outcomes: string[] = [];
+    let starts = 0;
+    const state = liveSession.turn;
+    liveSession.session.stream = async function* (prompt, _mentions, _autoFix, canSend) {
+      if (!state.delegatedTurn) {
+        const reply = state.beginDelegatedTurn(Promise.resolve());
+        assert.equal(canSend?.(), false);
+        state.endDelegatedTurn();
+        state.releaseDelegatedTurn(reply);
+        return;
+      }
+      if (canSend?.()) {
+        streamed.push(prompt);
+        yield { done: true };
+      }
+    };
+    const turn = runPrimaryTurn(dependencies, liveSession, {
+      prompt: 'work',
+      refuseTurn: () => false,
+      onTurnStart: () => starts++,
+      delivery: scheduled
+        ? {
+            isCurrent: () => true,
+            accepted: () => outcomes.push('accepted'),
+            declined: (reason) => outcomes.push(reason),
+          }
+        : undefined,
+    });
+    await new Promise((resolve) => setImmediate(resolve));
+    storePrompt();
+    await turn;
+    assert.equal(starts, 1);
+    assert.equal(!!ownership.refused, scheduled);
+    assert.deepEqual(streamed, scheduled ? [] : ['work']);
+    assert.deepEqual(outcomes, scheduled ? ['stale'] : []);
+  });
+}
+
 test('a Stop that lands while the prompt is being stored keeps the turn from starting', async () => {
   const { liveSession, dependencies, streamed, storePrompt } = turnUnderTest();
 

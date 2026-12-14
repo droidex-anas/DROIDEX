@@ -60,10 +60,7 @@ test('Design guidance uses Codex developer instructions on creation and resume w
   for (const resumeId of [undefined, 'thread-1']) {
     const opened: Record<string, unknown>[] = [];
     let turnInput: unknown;
-    let markStarted: () => void = () => undefined;
-    const started = new Promise<void>((resolve) => {
-      markStarted = resolve;
-    });
+    const { promise: started, resolve: markStarted } = deferred();
     const { client, notifications } = fakeClient((method, params) => {
       if (method === 'config/read') return { config: { developer_instructions: null } };
       if (method === 'thread/start' || method === 'thread/resume') {
@@ -279,10 +276,7 @@ test('Codex steers wait for delivery and the RPC reply, and a new turn starts a 
 
 test('a delegated turn completing preserves the active typed turn steer queue', async (t) => {
   const steers: Record<string, unknown>[] = [];
-  let releaseFirstRequest: () => void = () => undefined;
-  const firstRequest = new Promise<void>((resolve) => {
-    releaseFirstRequest = resolve;
-  });
+  const { promise: firstRequest, resolve: releaseFirstRequest } = deferred();
   const { client, notifications } = fakeClient((method, params) => {
     if (method === 'thread/start') return { thread: { id: 'thread-1' } };
     if (method === 'turn/start') return { turn: { id: 'typed-turn' } };
@@ -296,6 +290,7 @@ test('a delegated turn completing preserves the active typed turn steer queue', 
   const events = session.stream('hello');
   t.after(() => events.return(undefined));
   const firstEvent = events.next();
+  await tick();
   agentDelta(notifications, 'answer', 'Working');
   await firstEvent;
 
@@ -333,6 +328,7 @@ test('process closure preserves a steer echoed while the turn start reply is out
   await session.open();
   const events = session.stream('hello');
   const firstEvent = events.next();
+  await tick();
   t.after(async () => {
     releaseStart({ turn: { id: 'typed-turn' } });
     await session.close();
@@ -359,6 +355,7 @@ test('a delegated steer waits for an earlier typed echo awaiting the turn start 
   await session.open();
   const events = session.stream('hello');
   const firstEvent = events.next();
+  await tick();
   t.after(async () => {
     releaseStart({ turn: { id: 'typed-turn' } });
     await session.close();
@@ -441,6 +438,7 @@ test('a delegated turn starting preserves the typed turn accepted Stop', async (
   const events = session.stream('hello');
   t.after(() => events.return(undefined));
   const firstEvent = events.next();
+  await tick();
   agentDelta(notifications, 'answer', 'Working');
   await firstEvent;
 
@@ -467,6 +465,7 @@ test('a delegated turn fatal error preserves the typed stream and steer queue', 
   const events = session.stream('hello');
   t.after(() => events.return(undefined));
   const firstEvent = events.next();
+  await tick();
   agentDelta(notifications, 'answer', 'Working');
   await firstEvent;
 
@@ -575,6 +574,7 @@ test('High Auto-fix denies additional Codex permissions even during Stop', async
   await session.open();
   const events = session.stream('Fix CI', undefined, true);
   const first = events.next();
+  await tick();
   agentDelta(notifications, 'answer', 'Working');
   await first;
   const approve = requests.get('item/permissions/requestApproval');

@@ -44,6 +44,7 @@ export class OpenCodeSession implements ProviderSession {
   private readonly backgroundListeners = new Set<(event: NormalizedEvent) => void>();
   private capabilities?: InitializeResponse['agentCapabilities'];
   private queue?: MessageQueue<NormalizedEvent>;
+  private runningTurn = false;
   private permissionAbort = new AbortController();
   private closing = false;
   private closePromise?: Promise<void>;
@@ -227,20 +228,23 @@ export class OpenCodeSession implements ProviderSession {
     _autoFix?: boolean,
     canSend?: CanSend,
   ): AsyncGenerator<NormalizedEvent, void, undefined> {
-    this.requireOpen();
-    if (this.queue) throw new Error('This OpenCode session is already running a turn.');
+    if (this.isClosed) {
+      if (canSend && !canSend()) return;
+      this.requireOpen();
+    }
+    if (this.runningTurn) throw new Error('This OpenCode session is already running a turn.');
+    this.runningTurn = true;
     const queue = new MessageQueue<NormalizedEvent>();
-    this.queue = queue;
     this.permissionAbort = new AbortController();
     const signal = this.permissionAbort.signal;
     const run = async () => {
       try {
         await this.changes;
-        this.requireOpen();
-        if (canSend && !canSend()) {
+        if (canSend && !canSend(signal)) {
           queue.close();
           return;
         }
+        this.requireOpen();
         if (signal.aborted) {
           for (const event of this.mapper?.interrupt() ?? []) queue.push(event);
           queue.push({ done: true });
@@ -262,6 +266,7 @@ export class OpenCodeSession implements ProviderSession {
           context,
           this.capabilities?.promptCapabilities,
         );
+        this.queue = queue;
         this.mapper?.startTurn();
         const promptResponse = this.client.connection.agent.request('session/prompt', {
           sessionId: this.providerSessionId,
@@ -292,7 +297,8 @@ export class OpenCodeSession implements ProviderSession {
         queue.push({ done: true });
         queue.close();
       } catch (error) {
-        queue.close(await this.client.diagnostic(error));
+        if (!this.queue && canSend && !canSend(signal)) queue.close();
+        else queue.close(await this.client.diagnostic(error));
       }
     };
     const turn = { settled: false };
@@ -302,12 +308,13 @@ export class OpenCodeSession implements ProviderSession {
     try {
       yield* queue;
     } finally {
-      if (!turn.settled && !this.isClosed) {
+      if (this.queue && !turn.settled && !this.isClosed) {
         await this.interrupt();
         await running;
       }
       this.permissionAbort.abort();
-      if (this.queue === queue) this.queue = undefined;
+      this.queue = undefined;
+      this.runningTurn = false;
     }
   }
 
@@ -404,7 +411,7 @@ export class OpenCodeSession implements ProviderSession {
   async interrupt(): Promise<void> {
     this.permissionAbort.abort();
     this.input.interactions.cancelPending();
-    if (!this.isClosed && this.queue)
+    if (!this.isClosed && this.runningTurn)
       await this.client.connection.agent.notify('session/cancel', {
         sessionId: this.providerSessionId,
       });
