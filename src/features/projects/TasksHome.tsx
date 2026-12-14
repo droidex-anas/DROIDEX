@@ -74,6 +74,19 @@ export function TasksHome({
     tasks,
     new Set(entries.flatMap((entry) => entryTask(entry) ?? [])),
   );
+  // Workers a request opens; the rest of a held task's workers list under its first request.
+  const opened = new Set(
+    entries.flatMap((entry) => {
+      const worker = workerOf(project, entry);
+      return worker?.appSessionId ? worker.id : [];
+    }),
+  );
+  const listedUnder = (entry: WaitingEntry) => {
+    const task = held.find((candidate) => candidate.id === entryTask(entry));
+    if (!task || entries.find((other) => entryTask(other) === task.id) !== entry) return undefined;
+    const others = task.workers.filter((worker) => !opened.has(worker.id));
+    return others.length > 0 ? { taskId: task.id, workers: others } : undefined;
+  };
   const byTask = outputsByTask(project, artifacts);
   const pullRequests = [...new Set(project.tasks.flatMap(pullRequestUrls))];
 
@@ -112,7 +125,7 @@ export function TasksHome({
               archived={project.archivedAt !== undefined}
               entry={entry}
               worker={workerOf(project, entry)}
-              heldTask={held.find((task) => task.id === entryTask(entry))}
+              taskWorkers={listedUnder(entry)}
               sessions={sessions}
               onOpenWorker={onOpenWorker}
             />
@@ -293,7 +306,7 @@ function NeedsYouRow({
   archived,
   entry,
   worker,
-  heldTask,
+  taskWorkers,
   sessions,
   onOpenWorker,
 }: {
@@ -301,8 +314,8 @@ function NeedsYouRow({
   archived: boolean;
   entry: WaitingEntry;
   worker: ProjectWorkerView | undefined;
-  /** The entry's task, when Needs you is the only place it is listed. */
-  heldTask: ProjectTaskView | undefined;
+  /** The workers of a task listed only in Needs you that no request opens. */
+  taskWorkers: { taskId: string; workers: ProjectWorkerView[] } | undefined;
   sessions: Sessions;
   onOpenWorker: (workerId: string) => void;
 }) {
@@ -391,10 +404,10 @@ function NeedsYouRow({
         )}
         <AnswerError error={answer.error} />
       </RowFrame>
-      {/* A request that opens no worker keeps its task's workers in reach here. */}
-      {heldTask && !openable && heldTask.workers.length > 0 && (
-        <ul aria-label={`${heldTask.id} workers`} className="flex flex-col pl-4">
-          {heldTask.workers.map((entry) => (
+      {/* A task listed only here keeps its other workers in reach. */}
+      {taskWorkers && (
+        <ul aria-label={`${taskWorkers.taskId} workers`} className="flex flex-col pl-4">
+          {taskWorkers.workers.map((entry) => (
             <WorkerRow
               key={entry.id}
               worker={entry}

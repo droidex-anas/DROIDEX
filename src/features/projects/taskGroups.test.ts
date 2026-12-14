@@ -50,6 +50,10 @@ test('a task whose workers finished waits on the lead, not in Running', () => {
   assert.equal(shownTaskState(checking), 'checking');
   assert.deepEqual(ids(groups.checking), ['T1']);
   assert.deepEqual(ids(groups.running), ['T2']);
+  // A paused sibling still has work to do.
+  const halfway = task('T3', 'working', [worker('W5', 'done'), worker('W6', 'paused')]);
+  assert.equal(shownTaskState(halfway), 'paused');
+  assert.deepEqual(ids(groupTasks([halfway], new Set()).paused), ['T3']);
   // Asked about by the lead, it shows under Needs you alone.
   assert.deepEqual(ids(groupTasks([checking], new Set(['T1'])).held), ['T1']);
 });

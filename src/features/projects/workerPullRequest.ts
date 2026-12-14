@@ -1,4 +1,4 @@
-import { githubPrUrl, type PrAutoFixWatch } from '@droidex/protocol';
+import { canonicalPrUrl, githubPrUrl, type PrAutoFixWatch } from '@droidex/protocol';
 import { linkedPr, type ChatMetadata } from '../../lib/chatMetadata';
 
 /**
@@ -11,8 +11,10 @@ export function workerPullRequest(
   metadata: ChatMetadata | undefined,
   watch: PrAutoFixWatch | undefined,
 ) {
+  // GitHub's links keep the owner's casing, while a watch stores its URL lowercased.
+  const same = (a: string | undefined, b: string) => !!a && canonicalPrUrl(a) === canonicalPrUrl(b);
   const linked = reportedUrl
-    ? metadata?.pullRequests?.find((link) => link.url === reportedUrl)
+    ? metadata?.pullRequests?.find((link) => same(link.url, reportedUrl))
     : linkedPr(metadata);
   const number = Number(reportedUrl && /\/pull\/(\d+)/.exec(reportedUrl)?.[1]);
   const pr =
@@ -21,7 +23,7 @@ export function workerPullRequest(
       ? { url: reportedUrl, number, state: 'OPEN', isDraft: false, checks: null }
       : undefined);
   if (!pr) return undefined;
-  const state = (watch?.prUrl === pr.url ? watch.prState : undefined) ?? pr.state;
+  const state = (same(watch?.prUrl, pr.url) ? watch?.prState : undefined) ?? pr.state;
   return {
     pr: { ...pr, state },
     watchable: state.toUpperCase() === 'OPEN' && githubPrUrl.test(pr.url),

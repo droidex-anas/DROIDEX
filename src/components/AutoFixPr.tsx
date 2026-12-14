@@ -105,6 +105,7 @@ export function AutoFixPr({
               setOpen(false);
             }}
             watch={watch}
+            prUrl={url}
           >
             {row}
           </AutoFixPopover>

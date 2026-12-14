@@ -7,7 +7,8 @@ import type {
 import { sessionIsLive } from '../../lib/sessions';
 
 // A worker here takes no turn of its own, even while its last one winds down.
-const RESTING: ReadonlySet<ProjectWorkerState> = new Set(['done', 'stopped', 'paused']);
+// A paused worker's chat can still take a turn or have Auto-fix PR watching.
+const RESTING: ReadonlySet<ProjectWorkerState> = new Set(['done', 'stopped']);
 
 /** The chats that can still act for a Project: the lead's and those of its workers still at work. */
 export function projectSessionIds(project: ProjectView): string[] {

@@ -1,12 +1,6 @@
 import { useMemo, useRef, useState } from 'react';
 import { Project } from '@droidex/icons';
-import type {
-  ArtifactRecord,
-  ProjectLead,
-  ProjectView,
-  SessionSummary,
-  TranscriptEvent,
-} from '@droidex/protocol';
+import type { ArtifactRecord, ProjectLead, ProjectView, SessionSummary } from '@droidex/protocol';
 import { shallowEqual, useStoreSelector, type AppState } from '../../hooks/useStore';
 import { sessionIsLive } from '../../lib/sessions';
 import { CompactComposer } from '../../components/composer/CompactComposer';
@@ -25,6 +19,7 @@ import {
 import { sessionModelDisplay } from '../providers/sessionModelDisplay';
 import { messageProject, setProjectLead, type ProjectLeadChoice } from './client';
 import { LeadPicker } from './LeadPicker';
+import { shownTranscripts } from './projectFeed';
 import { outputsByUpdate } from './projectOutputs';
 import { ProjectUpdateOutputs } from './projectUpdateOutputs';
 import { SessionFeed, type FeedPart } from './SessionFeed';
@@ -79,7 +74,11 @@ export function LeadChat({
   );
   const previous = project.earlierLeads?.at(-1);
   const leadIds = parts.map((part) => part.appSessionId).join(' ');
-  const transcripts = useStoreSelector((state) => leadTranscripts(state, leadIds), shallowEqual);
+  // Only what the feed shows, so an earlier lead's hidden update claims no output.
+  const transcripts = useStoreSelector(
+    (state) => shownTranscripts(state, leadIds.split(' ')),
+    shallowEqual,
+  );
   const live = lead !== undefined && sessionIsLive(lead);
   const outputs = useMemo(
     () => ({
@@ -148,15 +147,6 @@ export function LeadChat({
       )}
     </section>
   );
-}
-
-// Each lead chat's transcript, so the updates' outputs follow what the feed shows.
-function leadTranscripts(
-  state: AppState,
-  ids: string,
-): Record<string, readonly TranscriptEvent[] | undefined> {
-  const transcripts: Partial<AppState['transcripts']> = state.transcripts;
-  return Object.fromEntries(ids.split(' ').map((id) => [id, transcripts[id]]));
 }
 
 /* Where the conversation moves on to another lead's chat, like the day

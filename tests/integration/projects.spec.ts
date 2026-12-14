@@ -302,6 +302,14 @@ test('a task with several workers lists each under it and opens the one picked',
   // A working worker's open PR takes Auto-fix PR in place of the plain link.
   await expect(detail.getByRole('button', { name: 'PR #7, Auto-fix PR: Off' })).toBeVisible();
   await expect(detail.getByRole('button', { name: 'Open pull request #7' })).toHaveCount(0);
+  // The PR itself stays one step away, inside Auto-fix PR's popover.
+  await detail.getByRole('button', { name: 'PR #7, Auto-fix PR: Off' }).click();
+  const openPr = page
+    .getByRole('dialog', { name: 'Auto-fix PR' })
+    .getByRole('button', { name: 'Open PR' });
+  await expect(openPr).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(openPr).toHaveCount(0);
 
   await expect(page.getByTestId('sidebar-project-watching')).toHaveCount(0);
   bridge.emit({
@@ -391,6 +399,44 @@ test("a lead question about a paused task keeps that task's workers openable fro
   await expect(workers.getByRole('button', { name: 'Open W4, builder' })).toBeVisible();
   await workers.getByTestId('project-worker').click();
   await expect(panel.getByTestId('project-worker-detail')).toContainText('W4 · builder');
+});
+
+test("a worker's request on a held task lists its finished sibling once", async ({ page }) => {
+  const worker = (id: string, state: 'waiting on you' | 'done') =>
+    ({ id, label: 'builder', harness: 'droid', appSessionId: `session-${id}`, state }) as const;
+  const project: ProjectView = {
+    ...PROJECT,
+    tasks: [
+      ...PROJECT.tasks,
+      {
+        id: 'T3',
+        state: 'waiting on you',
+        workers: [worker('W4', 'waiting on you'), worker('W5', 'done')],
+      },
+    ],
+  };
+  const bridge = await openProject(page, { project });
+  const ask = { kind: 'gate' as const, taskId: 'T3', workerId: 'W4', options: [], createdAt: 2 };
+  bridge.emit({
+    type: 'projects.snapshot',
+    projects: [
+      {
+        ...project,
+        waiting: [
+          { ...ask, id: 'gate-1', text: 'deploy: vercel --prod' },
+          { ...ask, id: 'gate-2', text: 'npm publish' },
+        ],
+      },
+    ],
+  });
+  const panel = page.getByTestId('project-panel');
+  const needsYou = panel.getByTestId('project-needs-you');
+  await expect(needsYou).toContainText('npm publish');
+  const workers = needsYou.getByRole('list', { name: 'T3 workers' });
+  await expect(workers).toHaveCount(1);
+  await expect(workers.getByTestId('project-worker')).toHaveCount(1);
+  await workers.getByTestId('project-worker').click();
+  await expect(panel.getByTestId('project-worker-detail')).toContainText('W5 · builder');
 });
 
 test('deleting asks first, and Cancel gives focus back to the project menu', async ({ page }) => {

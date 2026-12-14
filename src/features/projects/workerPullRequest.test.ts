@@ -37,6 +37,16 @@ test("a worker's reported PR can be watched until a watch reads it closed or mer
   assert.equal(workerPullRequest(URL7, merged, undefined)?.watchable, false);
 });
 
+test("a PR's owner casing does not hide its chat link or its watch's state", () => {
+  const reported = 'https://github.com/Org/Repo/pull/7';
+  const lower = { ...watch('MERGED'), prUrl: 'https://github.com/org/repo/pull/7' };
+  assert.equal(workerPullRequest(reported, undefined, lower)?.watchable, false);
+  const metadata = { pullRequests: [link('https://github.com/org/repo/pull/7', 'CLOSED')] };
+  const shown = workerPullRequest(reported, metadata, undefined);
+  assert.equal(shown?.pr.state, 'CLOSED');
+  assert.equal(shown?.watchable, false);
+});
+
 test("a worker that reported no PR shows its chat's open one", () => {
   const metadata = {
     pullRequests: [link('https://github.com/o/r/pull/6', 'CLOSED'), link(URL7, 'OPEN')],

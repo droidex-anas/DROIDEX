@@ -10,10 +10,16 @@ export function shownTaskState(task: ProjectTaskView): ShownTaskState {
   if (task.state === 'done') return 'done';
   if (task.workers.some((worker) => worker.state === 'working')) return 'working';
   if (task.workers.some((worker) => worker.state === 'queued')) return 'queued';
-  // The sidecar keeps a task working once a worker is done, until the lead resolves it.
-  if (task.state === 'working' && task.workers.some((worker) => worker.state === 'done'))
+  if (task.state !== 'working') return task.state;
+  // The sidecar keeps a task working once a worker is done, until the lead
+  // resolves it; a paused sibling still has work left, so the task is paused.
+  if (
+    task.workers.some((worker) => worker.state === 'done') &&
+    task.workers.every((worker) => worker.state === 'done' || worker.state === 'stopped')
+  )
     return 'checking';
-  return task.state;
+  if (task.workers.some((worker) => worker.state === 'paused')) return 'paused';
+  return 'working';
 }
 
 /**
