@@ -167,9 +167,13 @@ function createLinkPreviews({ userAgent, runGh, fetchImpl = fetch, lookup = dns.
     if (typeof href !== 'string' || !URL.canParse(href)) return Promise.resolve(null);
     const url = new URL(href);
     url.hash = '';
-    const key = url.href;
+    const pullRequest = pullRequestOf(url);
+    // `/pull/12`, `/pull/12/files` and any casing are the same pull request.
+    const key = pullRequest
+      ? `${pullRequest.owner}/${pullRequest.repo}#${pullRequest.number}`.toLowerCase()
+      : url.href;
     const known = settled.get(key);
-    if (known && (!pullRequestOf(url) || Date.now() - known.at < PULL_REQUEST_FRESH_MS)) {
+    if (known && (!pullRequest || Date.now() - known.at < PULL_REQUEST_FRESH_MS)) {
       return Promise.resolve(known.preview);
     }
     let pending = inFlight.get(key);
