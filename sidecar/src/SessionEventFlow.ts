@@ -5,6 +5,7 @@ import type { SessionRole, TranscriptEvent } from '@droidex/protocol';
 import { hotPathMetrics } from './telemetry/hotPathMetrics.js';
 import { CanvasToolPresentation } from './canvas/canvasToolPresentation.js';
 import { appendCanvasToolBinding } from './canvas/canvasToolBindings.js';
+import { withTodoSnapshot } from './todoSnapshot.js';
 
 export type NormalizedSideEffects = Omit<
   NormalizedEvent,
@@ -218,7 +219,7 @@ export class SessionEventFlow {
     owned: ChildTranscriptScope | undefined,
   ): void {
     const canvas = this.canvasFor(appSessionId);
-    const event = scoped(transcript, childSessionId, owned);
+    const event = withTodoSnapshot(scoped(transcript, childSessionId, owned));
     const toolUseId = event.kind === 'tool_call' ? event.toolUseId : undefined;
     const key = toolUseId ? toolCorrelationKey(event) : undefined;
     if (
