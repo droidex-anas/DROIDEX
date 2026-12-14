@@ -9,6 +9,7 @@ import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
 import { EmptyState } from '../../components/ui/EmptyState';
 import { Tooltip } from '../../components/ui/Tooltip';
+import { ToolActionsContext, type ToolActions } from '../../components/transcript/toolActions';
 import { viewRowLeadPx } from '../tabs/tabStrip';
 import { readProjectPlan, useProjects } from './client';
 import { LeadChat } from './LeadChat';
@@ -95,6 +96,16 @@ function ProjectWorkspace({ project, leadPx }: { project: ProjectView; leadPx: n
   const openWorker = (workerId: string) => {
     open({ kind: 'worker', workerId });
   };
+  // A handoff the lead read opens beside its chat, as one opened from its task does.
+  const toolActions = useMemo<ToolActions>(
+    () => ({
+      openHandoff: ({ task, path }) => {
+        setViews((stack) => [...stack, { kind: 'handoff', taskId: task, path }]);
+        setPanelOpen(true);
+      },
+    }),
+    [],
+  );
 
   return (
     <ProjectTaskTitles.Provider value={titles}>
@@ -153,7 +164,9 @@ function ProjectWorkspace({ project, leadPx }: { project: ProjectView; leadPx: n
               </Tooltip>
             )}
           </header>
-          <LeadChat project={project} waitingShown={!panelOpen} onOpenWorker={openWorker} />
+          <ToolActionsContext.Provider value={toolActions}>
+            <LeadChat project={project} waitingShown={!panelOpen} onOpenWorker={openWorker} />
+          </ToolActionsContext.Provider>
         </div>
         {panelOpen && (
           <ProjectPanel

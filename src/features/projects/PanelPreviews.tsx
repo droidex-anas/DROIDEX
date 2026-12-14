@@ -16,18 +16,14 @@ const BODY = 'min-h-0 flex-1 overflow-y-auto px-4 pb-4 pt-3 text-body';
 export function HandoffView({
   projectId,
   version,
-  taskId,
-  workerId,
+  path,
 }: {
   projectId: string;
   version: number;
-  taskId: string;
-  workerId: string;
+  /** Inside the Project folder, such as tasks/T1/workers/W1/HANDOFF.md. */
+  path: string;
 }) {
-  const read = useCallback(
-    (id: string) => readProjectFile(id, `tasks/${taskId}/workers/${workerId}/HANDOFF.md`),
-    [taskId, workerId],
-  );
+  const read = useCallback((id: string) => readProjectFile(id, path), [path]);
   const file = useProjectRead(projectId, version, read);
   if (file.error && !file.value)
     return (

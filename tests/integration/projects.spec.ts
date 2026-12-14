@@ -514,3 +514,50 @@ test("the lead's chip names the model its harness defaults to", async ({ page })
   await expect(chip).toHaveText('GLM-5.3');
   await expect(chip).toHaveAttribute('title', 'Lead: Droid · GLM-5.3 [Z.AI Coding Plan]');
 });
+
+test('Open on a handoff the lead read shows it in the Tasks panel, even when hidden', async ({
+  page,
+}) => {
+  const base = {
+    appSessionId: LEAD.appSessionId,
+    sourceSessionId: LEAD.appSessionId,
+    role: 'primary' as const,
+    toolUseId: 'read-1',
+  };
+  const path = 'tasks/T1/workers/W1/HANDOFF.md';
+  await openProject(page, {
+    project: { ...PROJECT, lead: { provider: 'droid', appSessionId: LEAD.appSessionId } },
+    lead: {
+      session: LEAD,
+      transcript: [
+        { ...base, id: 'ask', kind: 'text', author: 'user', text: 'How did T1 go?', ts: 1 },
+        {
+          ...base,
+          id: 'call',
+          kind: 'tool_call',
+          toolName: 'droidex-project___read_handoff',
+          toolArgs: { task: 'T1' },
+          ts: 2,
+        },
+        {
+          ...base,
+          id: 'result',
+          kind: 'tool_result',
+          text: JSON.stringify({ task: 'T1', path, content: 'Nested blocks parse.' }),
+          ts: 3,
+        },
+        { ...base, id: 'reply', kind: 'text', text: 'T1 is done.', ts: 4 },
+      ],
+    },
+  });
+  await page.getByRole('button', { name: 'Hide tasks' }).click();
+  const chat = page.getByRole('region', { name: 'Project chat' });
+  await chat.getByRole('button', { name: 'Worked' }).click();
+  await chat.getByRole('button', { name: 'Read', exact: true }).click();
+  await chat.getByRole('button', { name: 'Open', exact: true }).click();
+  const panel = page.getByTestId('project-panel');
+  await expect(panel.getByRole('heading', { name: 'T1 handoff' })).toBeVisible();
+  await expect(panel.getByTestId('project-handoff')).toContainText(
+    'The parser handles nested blocks.',
+  );
+});

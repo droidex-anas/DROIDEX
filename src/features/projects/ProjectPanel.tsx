@@ -14,7 +14,7 @@ import { WorkerDetail } from './WorkerDetail';
 /** What the panel shows over its Tasks home; each leads back to the one under it. */
 export type PanelView =
   | { kind: 'worker'; workerId: string }
-  | { kind: 'handoff'; taskId: string; workerId: string }
+  | { kind: 'handoff'; taskId: string; path: string }
   | { kind: 'artifact'; artifact: ArtifactRecord };
 
 export const PANEL_WIDTH = { initial: 340, min: 280, max: 560 };
@@ -100,7 +100,11 @@ export function ProjectPanel({
           task={owner}
           worker={worker}
           onOpenHandoff={() => {
-            onOpen({ kind: 'handoff', taskId: owner.id, workerId: worker.id });
+            onOpen({
+              kind: 'handoff',
+              taskId: owner.id,
+              path: `tasks/${owner.id}/workers/${worker.id}/HANDOFF.md`,
+            });
           }}
         />
       ) : (
@@ -110,11 +114,10 @@ export function ProjectPanel({
     title = `${view.taskId} handoff`;
     body = (
       <HandoffView
-        key={`${view.taskId}/${view.workerId}`}
+        key={view.path}
         projectId={project.id}
         version={project.updatedAt}
-        taskId={view.taskId}
-        workerId={view.workerId}
+        path={view.path}
       />
     );
   } else {
