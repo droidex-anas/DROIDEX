@@ -74,6 +74,8 @@ export const REMOTE_DESKTOP_METHODS = [
   'filesPreview',
   'filesOpen',
   'filesReveal',
+  'attachmentPreview',
+  'attachmentReveal',
 ] as const;
 export type RemoteDesktopMethod = (typeof REMOTE_DESKTOP_METHODS)[number];
 

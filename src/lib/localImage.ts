@@ -156,11 +156,15 @@ export function imageThumbSrc(
 }
 
 /** An attachment's absolute path: as given, or resolved inside the workspace. */
-export function attachmentFilePath(reference: string, workspaceRoot?: string | null): string | null {
-  // An attachment path is a file name, not a URL: keep any # or ? in it.
-  return rootIsAbsolute(normalizePath(reference))
-    ? reference
-    : workspaceFilePath(reference, workspaceRoot ?? undefined);
+export function attachmentFilePath(
+  reference: string,
+  workspaceRoot?: string | null,
+): string | null {
+  // An attachment path is a literal file name, not a URL: no decoding, and any
+  // # or ? stays part of it.
+  if (rootIsAbsolute(normalizePath(reference))) return reference;
+  if (!workspaceRoot || !rootIsAbsolute(normalizePath(workspaceRoot))) return null;
+  return normalizePath(`${workspaceRoot}/${reference}`);
 }
 
 /** The first page of a local PDF as an image, drawn by the desktop's OS previewer. */

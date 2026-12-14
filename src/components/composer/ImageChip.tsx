@@ -58,7 +58,7 @@ export function ImageChip({
           <Maximize className="size-icon-sm" />
         </span>
       )}
-      {corner}
+      {!failed && corner}
       {onRemove && <ChipRemoveButton title="Remove image" onRemove={onRemove} />}
     </span>
   );

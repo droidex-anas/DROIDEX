@@ -440,9 +440,7 @@ export const FeedItemView = memo(function FeedItemView({
               <ThreadBriefNotice brief={brief} />
             </Suspense>
           );
-        return (
-<UserBubble event={item.event} />
-        );
+        return <UserBubble event={item.event} />;
       }
       return (
         <AssistantMessage

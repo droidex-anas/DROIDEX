@@ -290,7 +290,7 @@ function TextPreview({ text, fileName }: { text: string; fileName: string }) {
   }
 
   return (
-    <div className="h-full overflow-auto">
+    <div className="h-full overflow-auto" tabIndex={0}>
       {truncated && (
         <div className="sticky top-0 z-10 bg-surface/80 px-3 py-1.5 text-caption text-pretty tabular-nums text-warning frosted">
           Showing first {formatBytes(visibleText.length)} of {formatBytes(text.length)} (truncated

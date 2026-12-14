@@ -33,7 +33,12 @@ export function CanvasImageChip({
       onOpen={onOpen}
       onRemove={onRemove}
       preview={
-        <img src={src} alt={reference.name} draggable={false} className="h-full w-full object-cover" />
+        <img
+          src={src}
+          alt={reference.name}
+          draggable={false}
+          className="h-full w-full object-cover"
+        />
       }
       status={
         <span

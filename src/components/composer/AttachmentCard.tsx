@@ -1,5 +1,13 @@
-import type { KeyboardEvent, ReactNode } from 'react';
-import { Archive, Braces, File, FileText, type IconComponent, Picture, Table } from '@droidex/icons';
+import type { ReactNode } from 'react';
+import {
+  Archive,
+  Braces,
+  File,
+  FileText,
+  type IconComponent,
+  Picture,
+  Table,
+} from '@droidex/icons';
 import { fileKindInfo, type FileKind } from '../../lib/fileKind';
 import { ChipRemoveButton } from './ChipRemoveButton';
 
@@ -21,8 +29,8 @@ const KIND_ICON: Partial<Record<FileKind, IconComponent>> = {
 /**
  * The card every attachment wears, in the composer and above a sent message: a
  * preview on top and the file's icon and name below, with an optional status
- * line. A span with button semantics, so the remove badge and any corner action
- * (both buttons) can nest in a card that also opens.
+ * line. Opening is a real button; the remove badge, any corner action and the
+ * status sit beside it, not inside it, so each is announced on its own.
  */
 export function AttachmentCard({
   name,
@@ -48,41 +56,34 @@ export function AttachmentCard({
 }) {
   const kind = fileKindInfo(iconName).kind;
   const Icon = KIND_ICON[kind] ?? File;
+  const face = (
+    <>
+      <span className="relative flex h-20 items-center justify-center overflow-hidden bg-text/5">
+        {preview}
+      </span>
+      <span className="flex min-w-0 items-center gap-1.5 px-2.5 pt-2">
+        <Icon
+          className={`size-icon-sm shrink-0 ${kind === 'pdf' ? 'text-danger' : 'text-muted'}`}
+        />
+        <span className="truncate text-label text-primary">{name}</span>
+      </span>
+    </>
+  );
   return (
-    <span
-      {...(onOpen
-        ? {
-            role: 'button',
-            tabIndex: 0,
-            onClick: onOpen,
-            onKeyDown: (event: KeyboardEvent) => {
-              if (event.target !== event.currentTarget) return;
-              if (event.key !== 'Enter' && event.key !== ' ') return;
-              event.preventDefault();
-              onOpen();
-            },
-          }
-        : {})}
-      className={`group relative block w-36 shrink-0 text-left ${onOpen ? 'cursor-pointer' : ''}`}
-      title={title}
-    >
-      <span
-        className={`flex flex-col overflow-hidden rounded-xl bg-surface shadow-sm ${
-          onOpen ? 'transition-opacity group-hover:opacity-90' : ''
-        }`}
-      >
-        <span className="relative flex h-20 items-center justify-center overflow-hidden bg-text/5">
-          {preview}
-        </span>
-        <span className="flex min-w-0 flex-col gap-0.5 px-2.5 py-2">
-          <span className="flex min-w-0 items-center gap-1.5">
-            <Icon
-              className={`size-icon-sm shrink-0 ${kind === 'pdf' ? 'text-danger' : 'text-muted'}`}
-            />
-            <span className="truncate text-label text-primary">{name}</span>
-          </span>
-          {status}
-        </span>
+    <span className="group relative block w-36 shrink-0 text-left" title={title}>
+      <span className="flex flex-col overflow-hidden rounded-xl bg-surface pb-2 shadow-sm">
+        {onOpen ? (
+          <button
+            type="button"
+            onClick={onOpen}
+            className="flex flex-col text-left transition-opacity hover:opacity-90"
+          >
+            {face}
+          </button>
+        ) : (
+          face
+        )}
+        {status && <span className="px-2.5 pt-0.5">{status}</span>}
       </span>
       {corner}
       {onRemove && <ChipRemoveButton title={removeTitle} onRemove={onRemove} />}
