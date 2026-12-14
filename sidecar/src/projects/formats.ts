@@ -466,42 +466,80 @@ export function parseHandoff(text: string, taskId: string): Parsed<Handoff> {
 
 // A worker's report message
 
-const REPORT_STATUSES = ['done', 'blocked', 'needs input', 'stopped'] as const;
+type ReportStatus = Exclude<HandoffStatus, 'working'>;
 
-type ReportStatus = (typeof REPORT_STATUSES)[number];
-
-export interface Report {
-  status: ReportStatus;
-  /** The lines after the first. */
+interface Report {
+  /** The worker's own lines, without a heading or `needs:` line. */
   lines: string[];
-  /** The question of a needs input report. */
+  /** The question of a needs input report, from its `needs:` line. */
   needs?: string;
 }
 
+/** The lead reads a `T<n> <status>` line, then at most five more. */
 const REPORT_LINES = 6;
+const SEPARATORS = /^[\s:.,;!\u2013\u2014-]+/;
 
-export function parseReport(text: string, taskId: string): Parsed<Report> {
-  const reportLines = text.replace(/\r\n?/g, '\n').trim().split('\n');
+/** A status the line opens with, and the text after it. */
+function leadingStatus(line: string, hasTaskId: boolean) {
+  for (const status of HANDOFF_STATUSES) {
+    if (line.slice(0, status.length).toLowerCase() !== status) continue;
+    const after = line.slice(status.length);
+    // Without a task id, "Stopped the server" is a sentence, but "Done: ..." or "Done." is a heading.
+    if (after && !(hasTaskId ? /^[^\p{L}\p{N}]/u : /^[:.!\u2013\u2014-]/u).test(after)) continue;
+    return { status, rest: after.replace(SEPARATORS, '') };
+  }
+  return undefined;
+}
+
+/**
+ * Reads a worker's plain-English report. A heading the worker wrote anyway,
+ * such as "T1 done" or "Done:", is taken off; one that names another task or
+ * another status is refused, because the lead could not tell which is true.
+ */
+export function parseReport(text: string, taskId: string, status: ReportStatus): Parsed<Report> {
   const refuse = (problem: string): Parsed<Report> => ({ ok: false, problems: [problem] });
-  if (reportLines.length > REPORT_LINES)
-    return refuse(
-      `Your report has ${String(reportLines.length)} lines; keep it to ${String(REPORT_LINES)} or fewer and put detail in tasks/${taskId}/HANDOFF.md.`,
-    );
-  const [first = '', ...rest] = reportLines;
-  const head = /^(T[1-9]\d*) (.+)$/.exec(first.trim());
-  if (head && head[1] !== taskId)
-    return refuse(`This report names ${head[1]}, but your task is ${taskId}.`);
-  const status = REPORT_STATUSES.find((candidate) => candidate === head?.[2]);
-  if (!status)
-    return refuse(
-      `The first line of your report must be "${taskId} " followed by one of: ${REPORT_STATUSES.join(', ')}.`,
-    );
-  const needs = rest
-    .map((line) => /^needs:\s*(.*)$/.exec(line.trim())?.[1]?.trim())
-    .find((value) => value !== undefined);
-  if (status === 'needs input' && !needs)
-    return refuse('A needs input report has a "needs: <your question>" line.');
-  return { ok: true, value: { status, lines: rest, ...(needs ? { needs } : {}) } };
+  const [first = '', ...rest] = text.replace(/\r\n?/g, '\n').trim().split('\n');
+  let opening = first.trim();
+  const head = /^(T[1-9]\d*)(?![\p{L}\p{N}])(.*)$/iu.exec(opening);
+  if (head) {
+    const [, named = '', after = ''] = head;
+    if (named.toUpperCase() !== taskId)
+      return refuse(`This report names ${named}, but your task is ${taskId}.`);
+    opening = after.replace(SEPARATORS, '');
+  }
+  const heading = leadingStatus(opening, head !== null);
+  if (heading && heading.status !== status)
+    return refuse(`Your report says ${heading.status} but status is ${status}. Make them match.`);
+  if (heading) opening = heading.rest;
+  const lines: string[] = [];
+  let needs: string | undefined;
+  for (const line of [opening, ...rest].map((entry) => entry.trimEnd())) {
+    const asked = /^needs:\s*(.*)$/i.exec(line.trim())?.[1]?.trim();
+    if (asked !== undefined && status === 'needs input') needs ??= asked || undefined;
+    else if (line.trim()) lines.push(line);
+  }
+  return { ok: true, value: { lines, ...(needs ? { needs } : {}) } };
+}
+
+/** The report as the lead reads it: its heading, then the worker's lines, folded to fit. */
+export function renderReport(taskId: string, status: ReportStatus, report: Report): string {
+  const needs = report.needs?.replace(/\s*[\r\n]\s*/g, ' ');
+  const room = REPORT_LINES - 1 - (needs ? 1 : 0);
+  return [
+    `${taskId} ${status}`,
+    ...foldLines(report.lines, room),
+    ...(needs ? [`needs: ${needs}`] : []),
+  ].join('\n');
+}
+
+/** At most `max` lines: the ones past the limit join the last kept line, so nothing is lost. */
+export function foldLines(lines: readonly string[], max: number): string[] {
+  if (lines.length <= max) return [...lines];
+  const tail = lines
+    .slice(max - 1)
+    .map((line) => line.trim())
+    .filter(Boolean);
+  return [...lines.slice(0, max - 1), tail.join(' ')];
 }
 
 // LEAD.md, which DROIDEX writes from the record and never reads back

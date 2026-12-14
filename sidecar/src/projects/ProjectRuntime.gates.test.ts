@@ -249,9 +249,12 @@ test('a gate approves one exact command before any card or wake and never an ent
     'From DROIDEX, not the user:\n\nApproved by the user: release v2. Run it once.',
   );
   const cards = () => h.events.filter((event) => event.type === 'approval.requested');
+  // The fake worker's brief and gate reply both ended silently before this command.
+  await flush();
+  const beforeCommand = record().inbox;
   assert.equal(await ask('first', 'vercel --prod'), 'proceed_once');
   assert.deepEqual(cards(), []);
-  assert.deepEqual(record().inbox, []);
+  assert.deepEqual(record().inbox, beforeCommand);
   const second = ask('second', 'vercel --prod');
   await flush();
   assert.equal(cards().length, 1);

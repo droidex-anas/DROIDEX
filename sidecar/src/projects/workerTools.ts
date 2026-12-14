@@ -8,11 +8,13 @@ import { prWatchTools, type PrWatchPort } from '../pullRequests/prWatchTools.js'
 import { resolveAndReadAllowedArtifactPath } from '../library/libraryMcpServer.js';
 
 import {
+  foldLines,
   HANDOFF_STATUSES,
   parseHandoff,
   parsePlan,
   parseReport,
   renderHandoff,
+  renderReport,
 } from './formats.js';
 import { fileVersion, workerFolder } from './projectFolder.js';
 import type { WORKER_TOOL_NAMES } from './projectMcpPolicy.js';
@@ -29,6 +31,7 @@ export interface WorkerToolPort {
     | { appSessionId: string; assignmentId: string; harness: ProviderKind; modelId?: string | null }
     | undefined;
   finished?(attempt: { appSessionId: string; assignmentId: string }): void;
+  beginLeadContact?(worker: ProjectWorker): ((sent: boolean) => void) | undefined;
 }
 
 function readArtifactFile(worktree: string | undefined, path: string) {
@@ -59,38 +62,51 @@ function readArtifactFile(worktree: string | undefined, path: string) {
 export const reportInput = z.object({
   status: z.enum(HANDOFF_STATUSES),
   check: bounded(600).optional(),
-  summary: bounded(400).optional().describe('At most three lines.'),
+  summary: bounded(400).optional().describe('A short summary for HANDOFF.md.'),
   changed: bounded(600).optional(),
   decisions: bounded(1_500).optional(),
   tried_and_dropped: bounded(1_500).optional(),
   left: bounded(1_000).optional(),
   gotchas: bounded(1_000).optional(),
-  question: bounded(600).optional().describe('Required when status is needs input.'),
+  question: bounded(600)
+    .optional()
+    .describe('What you need from the lead when status is needs input, with its options.'),
   message: bounded(1_200)
     .optional()
-    .describe('Up to six lines, starting with your task id and status.'),
+    .describe(
+      'A short plain-English report for the lead: what you did, what is verified and what is left. DROIDEX adds your task id and status.',
+    ),
 });
 
-export function checkReport(
+const SUMMARY_LINES = 3;
+
+/** The report as HANDOFF.md and the lead take it, or a refusal when its parts contradict each other. */
+export function checkReport<Input extends z.infer<typeof reportInput>>(
   taskId: string,
-  { status, message, summary, question }: z.infer<typeof reportInput>,
+  input: Input,
 ) {
+  const { status, message, summary } = input;
+  const normalized = { ...input };
   if (message !== undefined) {
     if (status === 'working')
       throw new Error(
         'A report message needs done, blocked, needs input or stopped. To only update HANDOFF.md, leave message out.',
       );
-    const parsed = parseReport(message, taskId);
+    const parsed = parseReport(message, taskId, status);
     if (!parsed.ok) throw new Error(parsed.problems.join('\n'));
-    if (parsed.value.status !== status)
-      throw new Error(
-        `Your report says ${parsed.value.status} but status is ${status}. Make them match.`,
-      );
+    const report = parsed.value;
+    if (status === 'needs input') {
+      if (input.question?.trim()) report.needs = input.question.trim();
+      normalized.question = report.needs ?? report.lines.join('\n');
+    }
+    normalized.message = renderReport(taskId, status, report);
   }
-  if (status === 'needs input' && !question?.trim())
+  if (status === 'needs input' && !normalized.question?.trim())
     throw new Error('status needs input needs a question, with its options.');
-  if (summary && summary.split(/\r\n?|\n/).length > 3)
-    throw new Error('summary: keep it to 3 lines or fewer.');
+  const summaryLines = summary?.replace(/\r\n?/g, '\n').split('\n');
+  if (summaryLines && summaryLines.length > SUMMARY_LINES)
+    normalized.summary = foldLines(summaryLines, SUMMARY_LINES).join('\n');
+  return normalized;
 }
 
 export function workerTools(
@@ -179,37 +195,45 @@ export function workerTools(
     ),
     define(
       'report',
-      'Update HANDOFF.md. Include a message to report to the lead. Done and stopped always report and finish your run.',
+      'Update HANDOFF.md and report to the lead. A reply in chat never reaches the lead: when you finish, are blocked or need input, call report with that status and a plain-English message. Done and stopped always report and finish your run.',
       reportInput,
-      async (input, worker) => {
-        checkReport(taskId, input);
-        const context = await edit(worker);
-        const previous = await projects.readHandoff(projectId, taskId, workerId);
-        context.checkCurrent();
-        const parsed = previous && parseHandoff(previous.content, taskId);
-        if (parsed && !parsed.ok) throw new Error(parsed.problems.join('\n'));
-        const { message, tried_and_dropped: dropped, ...fields } = input;
-        const { label: owner, harness } = worker;
-        const content = renderHandoff(taskId, {
-          ...parsed?.value,
-          ...fields,
-          ...(dropped === undefined ? {} : { 'tried and dropped': dropped }),
-          updated: `${localTime(Date.now())}, by the ${owner} (${names[harness]})`,
-        });
-        const update = { ...context, previous, content, status: input.status };
-        const { sent, terminal } = await projects.report(projectId, update, message);
-        if (terminal && worker.appSessionId && worker.assignmentId)
-          port.finished?.({ appSessionId: worker.appSessionId, assignmentId: worker.assignmentId });
-        return {
-          handoff_path: `${workerFolder(taskId, workerId)}/HANDOFF.md`,
-          handoff_version: fileVersion(content),
-          sent,
-          next: !sent
-            ? 'Keep working.'
-            : terminal
-              ? 'Stop here; the lead has your report.'
-              : "Stop here; the lead's reply arrives as your next message.",
-        };
+      async (raw, worker) => {
+        const input = checkReport(taskId, raw);
+        const finish = port.beginLeadContact?.(worker);
+        let sent = false;
+        try {
+          const context = await edit(worker);
+          const previous = await projects.readHandoff(projectId, taskId, workerId);
+          context.checkCurrent();
+          const parsed = previous && parseHandoff(previous.content, taskId);
+          if (parsed && !parsed.ok) throw new Error(parsed.problems.join('\n'));
+          const { message, tried_and_dropped: dropped, ...fields } = input;
+          const { label: owner, harness } = worker;
+          const content = renderHandoff(taskId, {
+            ...parsed?.value,
+            ...fields,
+            ...(dropped === undefined ? {} : { 'tried and dropped': dropped }),
+            updated: `${localTime(Date.now())}, by the ${owner} (${names[harness]})`,
+          });
+          const update = { ...context, previous, content, status: input.status };
+          const result = await projects.report(projectId, update, message);
+          sent = result.sent;
+          const { appSessionId, assignmentId } = worker;
+          if (result.terminal && appSessionId && assignmentId)
+            port.finished?.({ appSessionId, assignmentId });
+          return {
+            handoff_path: `${workerFolder(taskId, workerId)}/HANDOFF.md`,
+            handoff_version: fileVersion(content),
+            sent,
+            next: !sent
+              ? 'Keep working.'
+              : result.terminal
+                ? 'Stop here; the lead has your report.'
+                : "Stop here; the lead's reply arrives as your next message.",
+          };
+        } finally {
+          finish?.(sent);
+        }
       },
     ),
     define(
@@ -221,27 +245,34 @@ export function workerTools(
         options: z.array(text(60)).max(4),
       }),
       async ({ kind, question, options }, worker) => {
-        const context = await edit(worker);
-        const pending = worker.pendingQuestion;
-        if (pending)
-          throw new Error(
-            `You already have a question waiting on the lead (asked ${minutesAgo(pending.createdAt)}).`,
+        const finish = port.beginLeadContact?.(worker);
+        let sent = false;
+        try {
+          const context = await edit(worker);
+          const pending = worker.pendingQuestion;
+          if (pending)
+            throw new Error(
+              `You already have a question waiting on the lead (asked ${minutesAgo(pending.createdAt)}).`,
+            );
+          const requestId = randomUUID();
+          const message = [
+            `${taskId} (${workerId}, ${worker.label}, ${names[worker.harness]}) ${kind} (request ${requestId}): ${question}`,
+            ...options.map((option) => `- ${option}`),
+          ].join('\n');
+          await projects.askLead(
+            projectId,
+            context,
+            { requestId, summary: question, options, createdAt: Date.now() },
+            message,
           );
-        const requestId = randomUUID();
-        const message = [
-          `${taskId} (${workerId}, ${worker.label}, ${names[worker.harness]}) ${kind} (request ${requestId}): ${question}`,
-          ...options.map((option) => `- ${option}`),
-        ].join('\n');
-        await projects.askLead(
-          projectId,
-          context,
-          { requestId, summary: question, options, createdAt: Date.now() },
-          message,
-        );
-        return {
-          request_id: requestId,
-          next: "Stop here; the lead's answer arrives as your next message.",
-        };
+          sent = true;
+          return {
+            request_id: requestId,
+            next: "Stop here; the lead's answer arrives as your next message.",
+          };
+        } finally {
+          finish?.(sent);
+        }
       },
     ),
     define(

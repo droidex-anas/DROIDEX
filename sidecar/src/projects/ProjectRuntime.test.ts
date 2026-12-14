@@ -157,7 +157,7 @@ test('limit-reset uses the soonest known reset when neither window is over', asy
 
 test('a ready Droid can renew an enabled Alt login even when usage is unknown', async (t) => {
   const limits = testLimits();
-  const { call, h } = await leadWithLimits(t, limits);
+  const { call, h, projects, id } = await leadWithLimits(t, limits);
   await initWorktreeRepo(h.home);
   const altStart = { ...start, profile: 'alt' };
   await call('start_agent', altStart, /enabled Droid profile/);
@@ -181,6 +181,8 @@ test('a ready Droid can renew an enabled Alt login even when usage is unknown', 
 
   h.runtime.createQueue.push(altWorker('alt-worker', h.calls));
   assert.match(await call('start_agent', altStart), /"state":"working"/);
+  // Settle the empty worker turn's wake before taking the next plan snapshot.
+  await projects.readFile(id, 'TEAM.md');
   assert.equal(h.runtime.createCalls.at(-1)?.droidProfile, 'alt');
   assert.equal(h.runtime.createCalls.at(-1)?.modelId, 'model-default');
 
@@ -350,6 +352,12 @@ test(
     assert.equal(h.runtime.createCalls.at(-1)?.systemPrompt, PROJECT_WORKER_GUIDE);
     await worker.waitForPrompts(1);
     assert.equal(worker.prompts[0], brief);
+    // The fake stream is empty. Let the lead receive its wake before reading the handoff.
+    await lead.waitForPrompts(2);
+    assert.match(
+      lead.prompts[1],
+      /T1 \(W1, builder, Droid\) ended its turn without calling report/,
+    );
     assert.equal(h.manager.sessionSummary(workerId)?.projectTools, 'worker-5');
     const workerServer = served.get('worker')?.server;
     assert.ok(workerServer);
@@ -672,7 +680,14 @@ test('native worker interactions wake the lead once and retire unanswered delive
       id: 'T1',
       state: 'working',
       workers: [
-        { id: 'W1', label: 'builder', harness: 'droid', state: 'working', appSessionId: 'worker' },
+        {
+          id: 'W1',
+          label: 'builder',
+          harness: 'droid',
+          state: 'working',
+          appSessionId: 'worker',
+          assignmentId: 'attempt',
+        },
       ],
     },
   ]);
@@ -700,9 +715,17 @@ test('native worker interactions wake the lead once and retire unanswered delive
   h.runtime.loadQueue.set(worker.sessionId, [worker]);
   await h.handle({ type: 'session.resume', appSessionId: 'worker' });
   assert.ok(h.manager.isSessionLive('worker'));
-  assert.equal(h.manager.sessionSummary('worker')?.projectTools, 'worker-5');
+  const summary = h.manager.sessionSummary('worker');
+  assert.ok(summary && summary.projectTools === 'worker-5');
   const interactions = h.manager['interactions'].interactionsFor({ id: 'worker' });
+  const update = (streaming: boolean) =>
+    runtime.observe({
+      type: 'session.updated',
+      session: { ...summary, phase: 'running', streaming },
+    });
+  update(true);
   const multi = interactions.requestQuestion([question, { ...question, index: 1 }]);
+  update(false);
   await flush();
   assert.deepEqual(inbox(), []);
   interactions.cancelPending();
@@ -739,7 +762,9 @@ test('native worker interactions wake the lead once and retire unanswered delive
     canAlwaysAllow: false,
     raw: null,
   };
+  update(true);
   const approval = interactions.requestApproval({ request: permission, confirmationType: 'exec' });
+  update(false);
   runtime.observe({ type: 'approval.requested', request: permission });
   await flush();
   assert.deepEqual(

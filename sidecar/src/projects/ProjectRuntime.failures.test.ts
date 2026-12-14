@@ -85,6 +85,7 @@ async function twoHarnessProject(t: TestContext) {
     task_text: 'Add the entry under Unreleased.',
     may_touch: ['CHANGELOG.md'],
   });
+  await projects.readFile(id, 'TEAM.md');
   await call('start_agent', {
     task: 'T2',
     task_text: 'Test that the entry is there.',
@@ -92,6 +93,13 @@ async function twoHarnessProject(t: TestContext) {
   });
   await first.waitForPrompts(1);
   await second.waitForPrompts(1);
+  await h.waitForIdle();
+  // The initial turns both end without reporting. Their wakes can coalesce.
+  for (const identity of ['T1 (W1, builder, Codex)', 'T2 (W2, builder, Droid)']) {
+    const notice = `${identity} ended its turn without calling report.`;
+    while (!lead.prompts.some((prompt) => prompt.includes(notice)))
+      await lead.waitForPrompts(lead.prompts.length + 1);
+  }
   await h.waitForIdle();
   const record = () => projects.leadRecord(id);
   const worker = (taskId: string) => {
@@ -145,9 +153,104 @@ async function twoHarnessProject(t: TestContext) {
   };
 }
 
+test('silent turns wake once, while sent reports, questions and closed sessions do not', async (t) => {
+  const { h, runtime, projects, id, served, problems } = await projectRuntime();
+  t.after(async () => {
+    runtime.close();
+    await projects.rename(id, 'Release');
+    await h.dispose();
+  });
+  await initWorktreeRepo(h.home);
+  const worker = new FakeFactorySession('worker', {}, h.calls);
+  worker.queueStreamEvents([
+    assistantTextDelta('Earlier message.', 'first'),
+    assistantTextDelta('x'.repeat(400), 'last'),
+    assistantTextDelta(' Tests\npassed.', 'last'),
+  ]);
+  h.runtime.createQueue.push(new FakeFactorySession('lead', {}, h.calls), worker);
+  // Leave automatic delivery off so we can inspect wakes before coalescing.
+  await runtime.deliver(id, goal, () => true);
+  const lead = served.get('lead')?.server;
+  assert.ok(lead);
+  const callLead = toolCaller(lead);
+  await callLead('update_plan', plan);
+  const { app_session_id: appSessionId }: { app_session_id: string } = JSON.parse(
+    await callLead('start_agent', {
+      task: 'T2',
+      task_text: 'Test the entry.',
+      may_touch: ['test/**'],
+    }),
+  );
+  await worker.waitForPrompts(1);
+  await h.waitForIdle();
+  const server = served.get('worker')?.server;
+  const summary = h.manager.sessionSummary(appSessionId);
+  assert.ok(server && summary);
+  const call = toolCaller(server);
+  const update = (streaming: boolean) =>
+    runtime.observe({
+      type: 'session.updated',
+      session: { ...summary, phase: 'running', streaming },
+    });
+  const inbox = async () => {
+    await projects.readFile(id, 'TEAM.md');
+    assert.deepEqual(problems, []);
+    return projects.leadRecord(id).inbox.map(({ text }) => text);
+  };
+  update(false);
+  update(false);
+  const initial = await inbox();
+  assert.equal(initial.length, 1);
+  assert.match(
+    initial[0],
+    /^T2 \(W1, builder, Droid\) ended its turn without calling report\. Its last message: …x{285} Tests passed\.\n/,
+  );
+  update(false);
+  assert.deepEqual(await inbox(), initial);
+
+  update(true);
+  const report = projects.report.bind(projects);
+  const race = t.mock.method(projects, 'report', (...args: Parameters<typeof report>) => {
+    update(false);
+    return report(...args);
+  });
+  await call('report', { status: 'blocked', message: 'Waiting for CI.' });
+  race.mock.restore();
+  const reported = await inbox();
+  assert.deepEqual(reported, [
+    ...initial,
+    'T2 (W1, builder, Droid) reported blocked: T2 blocked\nWaiting for CI.',
+  ]);
+
+  update(true);
+  await call('report', { status: 'working', summary: 'Started.' });
+  update(false);
+  const silent = await inbox();
+  assert.equal(silent.length, 3);
+  assert.match(silent[2], /without calling report/);
+  assert.doesNotMatch(silent[2], /last message/);
+
+  update(true);
+  update(false);
+  runtime.observe({ type: 'session.closed', appSessionId });
+  assert.deepEqual(await inbox(), silent);
+
+  update(true);
+  await call('ask', { kind: 'choice', question: 'Which target?', options: ['A', 'B'] });
+  update(false);
+  const questions = await inbox();
+  assert.equal(questions.length, 4);
+  assert.match(questions[3], /Which target\?/);
+  update(true);
+  await call('report', { status: 'done' });
+  update(false);
+  assert.deepEqual(await inbox(), [...silent, 'T2 (W1, builder, Droid) reported done: T2 done']);
+});
+
 test('a worker that crashes twice is rescued, moved by one tap, and the Project still finishes', async (t) => {
   const p = await twoHarnessProject(t);
   const { h, call, lead, first, record, worker, workerTools, tap } = p;
+  const beforeCrash = lead.prompts.length;
   const t1 = worker('T1');
   assert.ok(t1.worktree && t1.appSessionId);
   await (
@@ -233,14 +336,14 @@ test('a worker that crashes twice is rescued, moved by one tap, and the Project 
   const moveTo = item.options.find((option) => /Droid/.test(option));
   assert.ok(moveTo, item.options.join(' | '));
   // The rescue's report reaches the lead; one tap then moves T1 without waking it again.
-  await lead.waitForPrompts(2);
-  assert.match(lead.prompts[1], /the rescue agent \(Droid\) rewrote W1's HANDOFF\.md/);
+  await lead.waitForPrompts(beforeCrash + 1);
+  assert.match(lead.prompts[beforeCrash], /the rescue agent \(Droid\) rewrote W1's HANDOFF\.md/);
+  assert.doesNotMatch(lead.prompts[beforeCrash], /without calling report/);
   const leadPrompts = lead.prompts.length;
   const moved = new FakeFactorySession('worker-moved', {}, h.calls);
   h.runtime.createQueue.push(moved);
   assert.equal(await tap(item.id, moveTo), 'ok');
   await moved.waitForPrompts(1);
-  await h.waitForIdle();
   assert.equal(lead.prompts.length, leadPrompts);
   assert.ok(
     moved.prompts[0].startsWith(

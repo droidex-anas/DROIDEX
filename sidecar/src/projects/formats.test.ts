@@ -11,6 +11,7 @@ import {
   parseTeamRouting,
   renderBrief,
   renderLead,
+  renderReport,
   renderTeam,
   type Brief,
   type Parsed,
@@ -187,26 +188,31 @@ test('a handoff that needs input says what it needs', () => {
   assert.match(problems(parseHandoff(handoff('finished'), 'T1'))[0] ?? '', /one of working, done/);
 });
 
-test('a worker report is at most six lines and opens with its task id and status', () => {
-  assert.deepEqual(value(parseReport('T1 done\nTests pass.\nPR #12', 'T1')), {
-    status: 'done',
-    lines: ['Tests pass.', 'PR #12'],
-  });
-  assert.deepEqual(problems(parseReport('Done!\nAll good.', 'T1')), [
-    'The first line of your report must be "T1 " followed by one of: done, blocked, needs input, stopped.',
-  ]);
-  assert.deepEqual(problems(parseReport('T2 done', 'T1')), [
+test('reports accept prose and matching headings but reject conflicting headers', () => {
+  for (const opening of ['', 'Done!\n', 'T1 done\n', 'T1: Done — ']) {
+    const report = value(parseReport(`${opening}Tests pass.\nPR #12`, 'T1', 'done'));
+    assert.equal(renderReport('T1', 'done', report), 'T1 done\nTests pass.\nPR #12');
+  }
+  assert.deepEqual(problems(parseReport('T2 done', 'T1', 'done')), [
     'This report names T2, but your task is T1.',
   ]);
-  assert.deepEqual(problems(parseReport('T1 done\n2\n3\n4\n5\n6\n7', 'T1')), [
-    'Your report has 7 lines; keep it to 6 or fewer and put detail in tasks/T1/HANDOFF.md.',
+  for (const message of ['T1 blocked', 'Blocked: missing credentials', 'T1: blocked.']) {
+    assert.deepEqual(problems(parseReport(message, 'T1', 'done')), [
+      'Your report says blocked but status is done. Make them match.',
+    ]);
+  }
+  assert.deepEqual(value(parseReport('Stopped the server.', 'T1', 'done')).lines, [
+    'Stopped the server.',
   ]);
-  assert.deepEqual(problems(parseReport('T1 needs input\nStuck.', 'T1')), [
-    'A needs input report has a "needs: <your question>" line.',
-  ]);
+});
+
+test('folding preserves final details and a separate question line', () => {
+  const report = value(
+    parseReport('T1 needs input\n1\n2\n3\n4\n5\n6\nneeds: Which branch?', 'T1', 'needs input'),
+  );
   assert.equal(
-    value(parseReport('T1 needs input\nneeds: Which branch?', 'T1')).needs,
-    'Which branch?',
+    renderReport('T1', 'needs input', report),
+    'T1 needs input\n1\n2\n3\n4 5 6\nneeds: Which branch?',
   );
 });
 

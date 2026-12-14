@@ -1646,6 +1646,35 @@ export class ProjectService {
     });
   }
 
+  /** A working worker ended a turn without reaching the lead; the lead hears of it, unless the worker has since moved on. */
+  wakeForSilentWorker(
+    projectId: string,
+    taskId: string,
+    { appSessionId, assignmentId }: ProjectWorker,
+    text: string,
+    checkCurrent: () => void,
+  ): Promise<void> {
+    return this.change(async () => {
+      checkCurrent();
+      const record = this.find(projectId);
+      const worker = record?.tasks
+        .find((task) => task.id === taskId)
+        ?.workers.find((w) => w.appSessionId === appSessionId);
+      if (
+        !record ||
+        record.archivedAt !== undefined ||
+        !worker ||
+        worker.assignmentId !== assignmentId ||
+        worker.state !== 'working' ||
+        worker.pendingQuestion ||
+        record.waiting.some((item) => item.workerId === worker.id)
+      )
+        return;
+      const inbox = this.appendWake(record, this.leadWake('report', text));
+      await this.replace({ ...record, inbox }, checkCurrent);
+    });
+  }
+
   /** Queues the user's message or a worker's report for the lead's next turn. */
   queueWake(projectId: string, wake: { kind: 'message' | 'report'; text: string }): Promise<void> {
     return this.change(async () => {
