@@ -659,7 +659,7 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
     if (!record) throw new Error('This Project is no longer active.');
     const key = workspaceKey(projectId, workerId);
     const fix = this.doneAutoFixes.get(key);
-    if (fix?.appSessionId === session.id) {
+    if (fix?.appSessionId === session.id && this.portRanges.get(key)) {
       if (fix.session) throw new Error('This Auto-fix already has a worker session.');
       fix.session = session;
     } else if (!session.clientRef) {
@@ -978,16 +978,16 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
         target.done === role.done
       );
     };
-    const deliver = () => this.sessions.deliver(appSessionId, prompt, isCurrent, { autoFix: true });
-    if (!role.done) return deliver();
-    return this.runDoneAutoFix(role, appSessionId, isCurrent, deliver);
+    if (!role.done)
+      return this.sessions.deliver(appSessionId, prompt, isCurrent, { autoFix: true });
+    return this.runDoneAutoFix(role, appSessionId, prompt, isCurrent);
   }
 
   private async runDoneAutoFix(
     { projectId, workerId }: { projectId: string; workerId: string },
     appSessionId: string,
+    prompt: string,
     isCurrent: () => boolean,
-    deliver: () => Promise<AutomationDeliveryReceipt>,
   ): Promise<AutomationDeliveryReceipt> {
     const key = workspaceKey(projectId, workerId);
     const release = await this.projects.reserveAutoFix(projectId, appSessionId, isCurrent);
@@ -995,10 +995,23 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
     if (release === 'busy') return { status: 'busy', retryOn: 'capacity' };
     const run: { appSessionId: string; session?: ProjectSessionRef } = { appSessionId };
     this.doneAutoFixes.set(key, run);
+    const unbound = () => this.sessions.isLive(appSessionId) && !run.session?.isCurrent();
+    let historyGeneration: object | undefined;
+    // Delivery may join a history resume that already spawned without the lease.
+    const canDeliver = () => {
+      if (!isCurrent()) return false;
+      if (!unbound()) return true;
+      historyGeneration ??= this.manager.chatGeneration(appSessionId);
+      return false;
+    };
     const finish = async () => {
       if (this.doneAutoFixes.get(key) !== run) return;
       try {
-        if (run.session?.isCurrent()) await this.manager.retireSession(appSessionId);
+        const idleHistory =
+          historyGeneration &&
+          this.manager.chatGeneration(appSessionId) === historyGeneration &&
+          !this.sessions.get(appSessionId)?.streaming;
+        if (run.session?.isCurrent() || idleHistory) await this.manager.retireSession(appSessionId);
       } catch (error) {
         this.unclosedWorkers.add(key);
         this.failed(projectId, `Could not close ${workerId}: ${String(error)}`);
@@ -1014,16 +1027,20 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
       if (!isCurrent()) return { status: 'cancelled' };
       if (this.portUsers.has(key) || this.startingWorkers.has(key))
         return { status: 'busy', retryOn: 'capacity' };
+      await this.portRanges.allocate(key);
+      if (!isCurrent()) return { status: 'cancelled' };
       // An idle history view has no worker environment. Resume it with this turn's lease.
-      if (this.sessions.isLive(appSessionId)) {
+      if (unbound()) {
         if (this.sessions.get(appSessionId)?.streaming)
           return { status: 'busy', retryOn: 'target' };
         await this.manager.retireSession(appSessionId);
         if (!isCurrent()) return { status: 'cancelled' };
       }
-      await this.portRanges.allocate(key);
-      if (!isCurrent()) return { status: 'cancelled' };
-      const receipt = await deliver();
+      const receipt = await this.sessions.deliver(appSessionId, prompt, canDeliver, {
+        autoFix: true,
+      });
+      if (receipt.status === 'cancelled' && isCurrent() && historyGeneration)
+        return { status: 'busy', retryOn: 'target' };
       if (receipt.status !== 'accepted') return receipt;
       accepted = true;
       return { ...receipt, settled: receipt.settled.finally(finish) };
@@ -1523,6 +1540,7 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
     isCurrent: () => boolean,
   ): Promise<void> {
     if (!isCurrent()) throw new Error('This lead was replaced. Nothing was answered.');
+    const generation = this.manager.chatGeneration(appSessionId);
     let landed: boolean;
     if ('decision' in answer) {
       const permission = this.permissions(appSessionId).find(
@@ -1553,8 +1571,21 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
     }
     if (!landed) throw new Error('That request was already answered.');
     this.noteAnswer(appSessionId, requestId, 'lead');
-    if ('decision' in answer && answer.decision === 'deny' && answer.text)
-      await this.messageWorker(appSessionId, `From the lead:\n\n${answer.text}`, isCurrent);
+    if ('decision' in answer && answer.decision === 'deny' && answer.text) {
+      const message = `From the lead:\n\n${answer.text}`;
+      if (this.findWorker(appSessionId)?.worker.state === 'done') {
+        // Report delivery is turn-only: a refused note must never start another turn.
+        await this.sessions.steer(
+          appSessionId,
+          message,
+          () => isCurrent() && this.manager.chatGeneration(appSessionId) === generation,
+          false,
+          { accepted: () => undefined, declined: () => undefined },
+        );
+      } else {
+        await this.messageWorker(appSessionId, message, isCurrent);
+      }
+    }
   }
 
   async answerGate(

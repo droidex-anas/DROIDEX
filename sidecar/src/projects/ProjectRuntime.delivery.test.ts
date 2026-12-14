@@ -58,6 +58,47 @@ test('a refused or failed Auto-fix leaves the slot and range available for retry
   assert.deepEqual([...runtime['portRanges'].keys()], []);
 });
 
+test('done Auto-fix refuses an in-flight history resume and retries with ports', async (t) => {
+  const { h, worker, runtime, server, appSessionId } = await runningWorker(t);
+  writeProviderConversation(h.home, worker.sessionId, 'Ship it');
+  const closing = worker.deferNextClose();
+  await toolCaller(server)('report', { status: 'done', message: 'Ready' });
+  await closing.entered;
+  closing.resolve();
+  await h.manager['lifecycle'].waitForPendingClose(appSessionId);
+
+  const history = new FakeFactorySession(worker.sessionId, {}, h.calls);
+  const retry = new FakeFactorySession(worker.sessionId, {}, h.calls);
+  h.runtime.loadQueue.set(worker.sessionId, [history, retry]);
+  const loading = h.runtime.deferNextLoad();
+  const view = h.handle({ type: 'session.resume', appSessionId });
+  await h.runtime.waitForLoad(worker.sessionId);
+  assert.equal(h.runtime.loadCalls.at(-1)?.handlers.extraEnv?.DROIDEX_PORT_RANGE, undefined);
+  const launches = h.manager.chatLaunches;
+  const deliver = launches.deliver.bind(launches);
+  t.mock.method(
+    launches,
+    'deliver',
+    (...args: Parameters<typeof deliver>) => {
+      const pending = deliver(...args);
+      loading.resolve();
+      return pending;
+    },
+    { times: 1 },
+  );
+  const wake = () => runtime.autoFix(appSessionId, 'Fix CI', () => true);
+  assert.deepEqual(await wake(), { status: 'busy', retryOn: 'target' });
+  await view;
+  assert.deepEqual(history.prompts, []);
+  assert.equal(h.manager.isSessionLive(appSessionId), false);
+  const receipt = await wake();
+  assert.equal(receipt.status, 'accepted');
+  await receipt.settled;
+  assert.ok(h.runtime.loadCalls.at(-1)?.handlers.extraEnv?.DROIDEX_PORT_RANGE);
+  assert.equal(retry.prompts.length, 1);
+  assert.equal(h.manager.isSessionLive(appSessionId), false);
+});
+
 test('done Auto-fix and start_agent share three slots and release ports to the queue', async (t) => {
   const { h, worker, runtime, server, call, appSessionId } = await runningWorker(t);
   writeProviderConversation(h.home, worker.sessionId, 'Ship it');
@@ -188,6 +229,20 @@ test('an open PR can wake a done worker, but stops on archive or worker stop', a
       assert.match(await call('list_agents', {}), /"request_id":"inspect".*"gated":false/);
       await call('answer_agent', { task: 'T1', request_id: 'inspect', decision: 'allow' });
       assert.equal(await pending, 'proceed_once');
+      const denied = ask('revise', 'git diff');
+      await flush();
+      const steer = t.mock.method(h.runtime, 'steer', async () => true);
+      await call('answer_agent', {
+        task: 'T1',
+        request_id: 'revise',
+        decision: 'deny',
+        text: 'Use a smaller fix.',
+      });
+      assert.equal(await denied, 'refuse');
+      await flush();
+      assert.equal(steer.mock.calls.at(-1)?.arguments[0], resumed);
+      assert.equal(steer.mock.calls.at(-1)?.arguments[1], 'From the lead:\n\nUse a smaller fix.');
+      steer.mock.restore();
       const gated = ask('release', 'gh pr comment 2');
       await flush();
       assert.equal(record().waiting[0]?.kind, 'gate');

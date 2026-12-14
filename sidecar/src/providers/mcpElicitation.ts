@@ -1,3 +1,4 @@
+import { runInNewContext } from 'node:vm';
 import type { SessionQuestion } from '@droidex/protocol';
 import { z } from 'zod';
 import { objectValue } from '../values.js';
@@ -15,7 +16,14 @@ function validString(schema: Field | undefined, value: string) {
   if (typeof schema?.maxLength === 'number' && value.length > schema.maxLength) return false;
   if (typeof schema?.pattern === 'string') {
     try {
-      if (!new RegExp(schema.pattern, 'u').test(value)) return false;
+      if (
+        !runInNewContext(
+          'new RegExp(pattern, "u").test(value)',
+          { pattern: schema.pattern, value },
+          { timeout: 50 },
+        )
+      )
+        return false;
     } catch {
       return false;
     }
@@ -24,7 +32,7 @@ function validString(schema: Field | undefined, value: string) {
     case 'email':
       return email.safeParse(value).success;
     case 'uri':
-      return !/\s|%(?![\da-f]{2})/iu.test(value) && URL.canParse(value);
+      return !/[\s\\<>"{}|^`]|%(?![\da-f]{2})/iu.test(value) && URL.canParse(value);
     case 'date':
       return date.safeParse(value).success;
     case 'date-time':
@@ -32,6 +40,24 @@ function validString(schema: Field | undefined, value: string) {
     default:
       return true;
   }
+}
+
+function typedSelections(text: string, exactChoice: boolean): string[] {
+  if (text.trimStart().startsWith('[')) {
+    try {
+      const items: unknown = JSON.parse(text.trim());
+      if (Array.isArray(items) && items.length && items.every((item) => typeof item === 'string'))
+        return items.map((item) => item.trim()).filter(Boolean);
+    } catch {
+      // An ordinary choice label can also start with a bracket.
+    }
+  }
+  return exactChoice
+    ? [text]
+    : text
+        .split(',')
+        .map((item) => item.trim())
+        .filter(Boolean);
 }
 
 export async function mcpElicitation(
@@ -121,14 +147,8 @@ export async function mcpElicitation(
     const values = [...selected];
     let companion: string | undefined;
     if (custom?.trim() && !values.includes(custom)) {
-      // A lead types stock choices too, including labels containing commas.
       const typed =
-        schema.type === 'array' && !isChoice(index, custom)
-          ? custom
-              .split(',')
-              .map((item) => item.trim())
-              .filter(Boolean)
-          : [custom];
+        schema.type === 'array' ? typedSelections(custom, isChoice(index, custom)) : [custom];
       if (customField && typed.length === 1 && !isChoice(index, typed[0])) {
         if (!validString(customField.schema, custom)) return 'a valid custom value';
         companion = custom;
