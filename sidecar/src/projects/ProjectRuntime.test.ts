@@ -9,7 +9,6 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import type { HarnessLimits } from '../providers/harnessLimits.js';
 import { PROJECT_WORKER_GUIDE } from '../sessionGuidance.js';
 import { openChildForParent } from '../testing/childSettingsTestSupport.js';
-import { deferred } from '../testing/deferred.js';
 import { FakeFactorySession } from '../testing/fakeFactoryRuntime.js';
 import { writeProviderConversation } from '../testing/historyCharacterizationSupport.js';
 import { enableAlt, end, plan, start, testLimits, toolCaller } from '../testing/leadToolFixture.js';
@@ -73,6 +72,37 @@ test('the first wake starts the lead with it as its first prompt, and later wake
   assert.match(lead.prompts[1] ?? '', /Also the changelog/);
   assert.equal(h.runtime.createCalls.length, 1);
   assert.deepEqual(problems, []);
+});
+
+test('a worker finishing silently after a rejected interrupt still wakes the lead', async (t) => {
+  const { call, h, projects, id } = await leadWithLimits(t);
+  await initWorktreeRepo(h.home);
+  const worker = new FakeFactorySession('worker', {}, h.calls);
+  h.runtime.createQueue.push(worker);
+  const { app_session_id: appSessionId }: { app_session_id: string } = JSON.parse(
+    await call('start_agent', start),
+  );
+  await worker.waitForPrompts(1);
+  await h.waitForIdle();
+  await projects.readFile(id, 'TEAM.md');
+  const before = projects.leadRecord(id).inbox.length;
+  const stream = worker.deferNextStream();
+  t.mock.method(worker, 'interrupt', async () => {
+    throw new Error('Interrupt refused');
+  });
+  const sending = h.handle({ type: 'session.send', appSessionId, text: 'Check the tests' });
+  try {
+    await worker.waitForPrompts(2);
+    await call('interrupt_agent', { ...end, mode: 'turn' }, /Interrupt refused/);
+  } finally {
+    stream.resolve();
+    await sending;
+  }
+  await h.waitForIdle();
+  await projects.readFile(id, 'TEAM.md');
+  const { inbox } = projects.leadRecord(id);
+  assert.equal(inbox.length, before + 1);
+  assert.match(inbox[before].text, /T1 .*ended its turn without calling report/);
 });
 
 test('start_agent and limit-reset use the exhausted window, not an earlier reset', async (t) => {
@@ -581,28 +611,6 @@ test('a queued task without launch settings does not reserve a slot or prevent a
   await restarted.waitForPrompts(1);
 });
 
-test('a capacity notification during a refused promotion is not lost', async (t) => {
-  const { h, runtime, projects, id, task, worker } = await queuedWorker(t, false);
-  const chats = h.manager.chatLaunches;
-  const entered = deferred();
-  const refusal = deferred<null>();
-  let attempts = 0;
-  const mock = t.mock.method(chats, 'open', () => {
-    // First refuse without a notification; the Project still has a slot.
-    if (++attempts === 1) return Promise.resolve(null);
-    mock.mock.restore();
-    entered.resolve();
-    return refusal.promise;
-  });
-  await projects.releaseWorker(id, 'W1', 'done');
-  await t.waitFor(() => assert.equal(attempts, 2), { timeout: 1500 });
-  await entered.promise;
-  runtime.capacityChanged();
-  refusal.resolve(null);
-  await t.waitFor(() => assert.equal(task('T5')?.state, 'working'), { timeout: 1500 });
-  await worker.waitForPrompts(1);
-});
-
 test('promotion refuses a newly exhausted harness once without opening a worker', async (t) => {
   let usedPercent = 50;
   const limits = testLimits(() => ({ meters: [{ id: 'five', window: 'five_hour', usedPercent }] }));
@@ -641,23 +649,6 @@ test('one free slot promotes T6 past an exhausted T5 without retrying T5', async
   assert.equal(task('T5')?.state, 'queued');
   assert.equal(problems.length, 1);
   assert.match(problems[0], /Could not start queued worker T5: .*Droid is past its usage limit/);
-});
-
-test('a failing queued worker launch does not spin on its own capacity notification', async (t) => {
-  const { h, runtime, projects, id, problems } = await queuedWorker(t, false);
-  const chats = h.manager.chatLaunches;
-  let attempts = 0;
-  t.mock.method(chats, 'open', () => {
-    attempts += 1;
-    runtime.capacityChanged();
-    return Promise.reject(new Error('Harness unavailable'));
-  });
-  await projects.releaseWorker(id, 'W1', 'done');
-  await t.waitFor(() => assert.equal(problems.length, 1), { timeout: 1500 });
-  await t.waitFor(() => assert.equal(runtime['promoting'].has(id), false), { timeout: 1500 });
-  await projects.readFile(id, 'TEAM.md');
-  assert.equal(attempts, 1);
-  assert.match(problems[0] ?? '', /Harness unavailable/);
 });
 
 test('a queued worker skips a port block another owner takes before promotion', async (t) => {

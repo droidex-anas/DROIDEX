@@ -15,7 +15,11 @@ import {
   fakeProviderSession,
 } from '../testing/fakeFactoryRuntime.js';
 import { toolCaller } from '../testing/leadToolFixture.js';
-import { initWorktreeRepo, projectRuntime } from '../testing/projectRuntimeFixture.js';
+import {
+  initWorktreeRepo,
+  projectRuntime,
+  queuedWorker,
+} from '../testing/projectRuntimeFixture.js';
 import { createProjectCommandHandler } from './bridge.js';
 import { parsePlan } from './formats.js';
 
@@ -152,6 +156,45 @@ async function twoHarnessProject(t: TestContext) {
     failureItem: () => offered.promise,
   };
 }
+
+test('a capacity notification during a refused promotion is not lost', async (t) => {
+  const { h, runtime, projects, id, task, worker } = await queuedWorker(t, false);
+  const chats = h.manager.chatLaunches;
+  const entered = deferred();
+  const refusal = deferred<null>();
+  let attempts = 0;
+  const mock = t.mock.method(chats, 'open', () => {
+    // First refuse without a notification; the Project still has a slot.
+    if (++attempts === 1) return Promise.resolve(null);
+    mock.mock.restore();
+    entered.resolve();
+    return refusal.promise;
+  });
+  await projects.releaseWorker(id, 'W1', 'done');
+  await t.waitFor(() => assert.equal(attempts, 2), { timeout: 1500 });
+  await entered.promise;
+  runtime.capacityChanged();
+  refusal.resolve(null);
+  await t.waitFor(() => assert.equal(task('T5')?.state, 'working'), { timeout: 1500 });
+  await worker.waitForPrompts(1);
+});
+
+test('a failing queued worker launch does not spin on its own capacity notification', async (t) => {
+  const { h, runtime, projects, id, problems } = await queuedWorker(t, false);
+  const chats = h.manager.chatLaunches;
+  let attempts = 0;
+  t.mock.method(chats, 'open', () => {
+    attempts += 1;
+    runtime.capacityChanged();
+    return Promise.reject(new Error('Harness unavailable'));
+  });
+  await projects.releaseWorker(id, 'W1', 'done');
+  await t.waitFor(() => assert.equal(problems.length, 1), { timeout: 1500 });
+  await t.waitFor(() => assert.equal(runtime['promoting'].has(id), false), { timeout: 1500 });
+  await projects.readFile(id, 'TEAM.md');
+  assert.equal(attempts, 1);
+  assert.match(problems[0] ?? '', /Harness unavailable/);
+});
 
 async function reportingWorker(t: TestContext) {
   const { h, runtime, projects, id, served, problems } = await projectRuntime();

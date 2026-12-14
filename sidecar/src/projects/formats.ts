@@ -480,7 +480,10 @@ const REPORT_LINES = 6;
 const SEPARATORS = /^[\s:.,;!\u2013\u2014-]+/;
 
 function reportOpening(line: string): string {
-  let opening = line.trim().replace(/^#{1,6}\s+/, '');
+  let opening = line
+    .trim()
+    .replace(/^#+\s*/, '')
+    .replace(/\s*#+$/, '');
   for (;;) {
     const wrapped = /^(\*{1,3}|_{1,3}|`{1,3})(.+?)\1(.*)$/.exec(opening);
     if (!wrapped) return opening;
@@ -494,7 +497,7 @@ function leadingStatus(line: string, hasTaskId: boolean) {
     if (line.slice(0, status.length).toLowerCase() !== status) continue;
     const after = line.slice(status.length);
     // Without a task id, "Stopped the server" is a sentence, but "Done: ..." or "Done." is a heading.
-    if (after && !(hasTaskId ? /^[^\p{L}\p{N}]/u : /^[:.!\u2013\u2014-]/u).test(after)) continue;
+    if (after && !(hasTaskId ? /^[^\p{L}\p{N}]/u : /^\s*[:.!\u2013\u2014-]/u).test(after)) continue;
     return { status, rest: after.replace(SEPARATORS, '') };
   }
   return undefined;

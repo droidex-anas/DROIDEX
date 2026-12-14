@@ -204,6 +204,10 @@ test('reports accept prose and matching headings but reject conflicting headers'
     '**T1 blocked**',
     '__T1 blocked__',
     '## **Blocked**',
+    '### Blocked ###',
+    '**Blocked** — waiting on CI',
+    '_Blocked_ – waiting on CI',
+    '`Blocked` - waiting on CI',
     '**T1** **blocked**',
   ]) {
     assert.deepEqual(problems(parseReport(message, 'T1', 'done')), [
@@ -212,6 +216,11 @@ test('reports accept prose and matching headings but reject conflicting headers'
   }
   assert.deepEqual(value(parseReport('Stopped the server.', 'T1', 'done')).lines, [
     'Stopped the server.',
+  ]);
+  const prose = 'Done implementing the parser and tests pass.';
+  assert.deepEqual(value(parseReport(prose, 'T1', 'done')).lines, [prose]);
+  assert.deepEqual(problems(parseReport('Done: tests pass.', 'T1', 'blocked')), [
+    'Your report says done but status is blocked. Make them match.',
   ]);
 });
 

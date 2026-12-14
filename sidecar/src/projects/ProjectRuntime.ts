@@ -130,7 +130,7 @@ interface WorkerTurn {
   generation: object;
   assignmentId: string;
   ended: boolean;
-  pendingContacts: number;
+  pendingActions: number;
   reportedOrInterrupted: boolean;
   lastText: string;
   messageId?: string;
@@ -373,7 +373,7 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
         generation,
         assignmentId: worker.assignmentId,
         ended: false,
-        pendingContacts: 0,
+        pendingActions: 0,
         reportedOrInterrupted: false,
         lastText: '',
       });
@@ -413,8 +413,19 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
     this.finishWorkerTurn(appSessionId, turn);
   }
 
+  private beginTurnAction(appSessionId: string, turn: WorkerTurn) {
+    // The worker can go idle while a report is saving or a Stop is awaiting a receipt.
+    turn.pendingActions++;
+    return (succeeded: boolean) => {
+      if (this.workerTurns.get(appSessionId) !== turn) return;
+      turn.reportedOrInterrupted ||= succeeded;
+      turn.pendingActions--;
+      if (turn.ended) this.finishWorkerTurn(appSessionId, turn);
+    };
+  }
+
   private finishWorkerTurn(appSessionId: string, turn: WorkerTurn): void {
-    if (turn.pendingContacts || this.workerTurns.get(appSessionId) !== turn) return;
+    if (turn.pendingActions || this.workerTurns.get(appSessionId) !== turn) return;
     const found = this.findWorker(appSessionId);
     if (
       turn.reportedOrInterrupted ||
@@ -896,13 +907,7 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
         if (!appSessionId) return;
         const turn = this.workerTurns.get(appSessionId);
         if (!turn || turn.ended || turn.assignmentId !== assignmentId) return;
-        // A session can go idle while the tool is still saving its report.
-        turn.pendingContacts++;
-        return (sent) => {
-          turn.reportedOrInterrupted ||= sent;
-          turn.pendingContacts--;
-          if (turn.ended) this.finishWorkerTurn(appSessionId, turn);
-        };
+        return this.beginTurnAction(appSessionId, turn);
       },
     };
   }
@@ -2055,14 +2060,21 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
     isCurrent: () => boolean,
   ): Promise<void> {
     if (!isCurrent()) throw new Error('This lead was replaced. Nothing was stopped.');
-    this.markWorkerInterrupted(appSessionId);
+    const turn = this.workerTurns.get(appSessionId);
+    if (mode === 'end') this.markWorkerInterrupted(appSessionId);
+    const settle =
+      mode === 'turn' && turn && !turn.ended ? this.beginTurnAction(appSessionId, turn) : undefined;
     this.projects.interruptGateRequests(appSessionId);
     try {
       await this.manager.interruptProjectTurn(appSessionId);
     } catch (error) {
       // Closing ends the turn as well, so a refused Stop must not keep the worker open.
-      if (mode === 'turn') throw error;
+      if (mode === 'turn') {
+        settle?.(false);
+        throw error;
+      }
     }
+    settle?.(true);
     if (mode === 'turn') return;
     if (!isCurrent()) throw new Error('This lead was replaced. The worker was not ended.');
     // The session ends but its transcript and worktree stay for a restart.
