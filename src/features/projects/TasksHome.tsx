@@ -74,20 +74,24 @@ export function TasksHome({
     tasks,
     new Set(entries.flatMap((entry) => entryTask(entry) ?? [])),
   );
-  // Workers a request opens; the rest of a held task's workers list under its first request.
+  const byTask = outputsByTask(project, artifacts);
+  // Workers a request opens. A task listed only in Needs you keeps its other
+  // workers and its outputs in reach under its first request.
   const opened = new Set(
     entries.flatMap((entry) => {
       const worker = workerOf(project, entry);
       return worker?.appSessionId ? worker.id : [];
     }),
   );
-  const listedUnder = (entry: WaitingEntry) => {
+  const heldUnder = (entry: WaitingEntry) => {
     const task = held.find((candidate) => candidate.id === entryTask(entry));
     if (!task || entries.find((other) => entryTask(other) === task.id) !== entry) return undefined;
-    const others = task.workers.filter((worker) => !opened.has(worker.id));
-    return others.length > 0 ? { taskId: task.id, workers: others } : undefined;
+    return {
+      taskId: task.id,
+      workers: task.workers.filter((worker) => !opened.has(worker.id)),
+      outputs: byTask.get(task.id) ?? [],
+    };
   };
-  const byTask = outputsByTask(project, artifacts);
   const pullRequests = [...new Set(project.tasks.flatMap(pullRequestUrls))];
 
   const row = (task: ProjectTaskView) => (
@@ -125,9 +129,10 @@ export function TasksHome({
               archived={project.archivedAt !== undefined}
               entry={entry}
               worker={workerOf(project, entry)}
-              taskWorkers={listedUnder(entry)}
+              heldTask={heldUnder(entry)}
               sessions={sessions}
               onOpenWorker={onOpenWorker}
+              onOpenArtifact={onOpenArtifact}
             />
           ))}
         </Group>
@@ -306,18 +311,20 @@ function NeedsYouRow({
   archived,
   entry,
   worker,
-  taskWorkers,
+  heldTask,
   sessions,
   onOpenWorker,
+  onOpenArtifact,
 }: {
   projectId: string;
   archived: boolean;
   entry: WaitingEntry;
   worker: ProjectWorkerView | undefined;
-  /** The workers of a task listed only in Needs you that no request opens. */
-  taskWorkers: { taskId: string; workers: ProjectWorkerView[] } | undefined;
+  /** For a task listed only in Needs you: its workers no request opens, and its outputs. */
+  heldTask: { taskId: string; workers: ProjectWorkerView[]; outputs: ArtifactRecord[] } | undefined;
   sessions: Sessions;
   onOpenWorker: (workerId: string) => void;
+  onOpenArtifact: (artifact: ArtifactRecord) => void;
 }) {
   const titles = useContext(ProjectTaskTitles);
   const answer = useAnswer(projectId, entry.key);
@@ -404,10 +411,9 @@ function NeedsYouRow({
         )}
         <AnswerError error={answer.error} />
       </RowFrame>
-      {/* A task listed only here keeps its other workers in reach. */}
-      {taskWorkers && (
-        <ul aria-label={`${taskWorkers.taskId} workers`} className="flex flex-col pl-4">
-          {taskWorkers.workers.map((entry) => (
+      {heldTask && heldTask.workers.length > 0 && (
+        <ul aria-label={`${heldTask.taskId} workers`} className="flex flex-col pl-4">
+          {heldTask.workers.map((entry) => (
             <WorkerRow
               key={entry.id}
               worker={entry}
@@ -416,6 +422,17 @@ function NeedsYouRow({
             />
           ))}
         </ul>
+      )}
+      {heldTask && heldTask.outputs.length > 0 && (
+        <div
+          aria-label={`${heldTask.taskId} outputs`}
+          role="group"
+          className="flex flex-wrap gap-1.5 pb-1 pl-9 pt-0.5"
+        >
+          {heldTask.outputs.slice(0, 3).map((artifact) => (
+            <OutputChip key={artifact.id} artifact={artifact} onOpen={onOpenArtifact} />
+          ))}
+        </div>
       )}
     </li>
   );

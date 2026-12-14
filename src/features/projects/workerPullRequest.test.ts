@@ -47,6 +47,22 @@ test("a PR's owner casing does not hide its chat link or its watch's state", () 
   assert.equal(shown?.watchable, false);
 });
 
+test('a stopped watch that last read the PR open does not reopen a merged chat link', () => {
+  const merged = { pullRequests: [link(URL7, 'MERGED')] };
+  const shown = workerPullRequest(URL7, merged, watch('OPEN'));
+  assert.equal(shown?.pr.state, 'MERGED');
+  assert.equal(shown?.watchable, false);
+});
+
+test('a running watch shows its PR before the worker or its chat names one', () => {
+  const running = { ...watch('OPEN'), enabled: true, status: 'watching' as const };
+  const shown = workerPullRequest(undefined, undefined, running);
+  assert.equal(shown?.pr.url, URL7);
+  assert.equal(shown?.pr.number, 7);
+  assert.equal(shown?.watchable, true);
+  assert.equal(workerPullRequest(undefined, undefined, watch('OPEN')), undefined);
+});
+
 test("a worker that reported no PR shows its chat's open one", () => {
   const metadata = {
     pullRequests: [link('https://github.com/o/r/pull/6', 'CLOSED'), link(URL7, 'OPEN')],

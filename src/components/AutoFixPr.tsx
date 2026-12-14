@@ -1,5 +1,5 @@
 import { lazy, Suspense, useRef, useState } from 'react';
-import { githubPrUrl, type PrAutoFixWatch } from '@droidex/protocol';
+import { canonicalPrUrl, githubPrUrl, type PrAutoFixWatch } from '@droidex/protocol';
 import { useStoreSelector } from '../hooks/useStore';
 import { bridge } from '../lib/bridge';
 import type { ChatPullRequest } from '../lib/chatMetadata';
@@ -31,6 +31,9 @@ export function AutoFixPr({
   surface: 'header' | 'panel' | 'toolbar';
 }) {
   const active = useStoreSelector((state) => state.prAutoFixWatches[appSessionId]);
+  // A watch stores its URL lowercased; a chat's link keeps the owner's casing.
+  const watches = (url: string | undefined) =>
+    !!active?.prUrl && !!url && canonicalPrUrl(active.prUrl) === canonicalPrUrl(url);
   const anchor = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   const target =
@@ -39,12 +42,12 @@ export function AutoFixPr({
     active.prState === 'OPEN' &&
     active.prUrl &&
     active.prNumber &&
-    active.prUrl !== pr?.url
+    !watches(pr?.url)
       ? { url: active.prUrl, number: active.prNumber, state: 'OPEN', isDraft: false, checks: null }
       : pr;
   if (target?.state.toUpperCase() !== 'OPEN' || !githubPrUrl.test(target.url)) return null;
   const { url, number } = target;
-  const watch = active?.prUrl === url ? active : undefined;
+  const watch = watches(url) ? active : undefined;
   const paused = watch?.status === 'paused';
   const label = watchLabel(watch);
   const set = (enabled: boolean, resetCap = false) =>

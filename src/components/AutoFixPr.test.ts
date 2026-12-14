@@ -88,3 +88,15 @@ test('open PR chip and switch reflect live state, pause, reset affordance and cl
   );
   assert.doesNotMatch(render(watch, 'CLOSED'), /Auto-fix PR/);
 });
+test("a chat link's owner casing still finds its lowercase watch", () => {
+  const props = { appSessionId: 'chat', pr: { ...pr, url: 'https://github.com/O/R/pull/12' } };
+  const markup = renderToStaticMarkup(
+    createElement(StaticStoreProvider, {
+      state: { ...initialState, prAutoFixWatches: { chat: watch } },
+      dispatch: () => {},
+      children: createElement(AutoFixPr, { ...props, surface: 'panel' }),
+    }),
+  );
+  assert.match(markup, /aria-checked="true"/);
+  assert.match(markup, /Watching CI &amp; comments/);
+});

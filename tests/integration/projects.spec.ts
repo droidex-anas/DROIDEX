@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import type {
+  ArtifactRecord,
   ClientCommand,
   ProjectView,
   ServerEvent,
@@ -60,9 +61,11 @@ async function openProject(
   {
     project = PROJECT,
     lead,
+    artifacts = [],
   }: {
     project?: ProjectView;
     lead?: { session: SessionSummary; transcript: TranscriptEvent[] };
+    artifacts?: ArtifactRecord[];
   } = {},
 ) {
   const files = new Map([
@@ -163,6 +166,13 @@ async function openProject(
                 progress: [],
                 transcripts: lead.transcript,
               });
+            return;
+          case 'library.artifact.search':
+            send({
+              type: 'library.artifact.search.result',
+              requestId: command.requestId,
+              artifacts,
+            });
             return;
           case 'project.message':
             messages.push(command.text);
@@ -401,7 +411,9 @@ test("a lead question about a paused task keeps that task's workers openable fro
   await expect(panel.getByTestId('project-worker-detail')).toContainText('W4 · builder');
 });
 
-test("a worker's request on a held task lists its finished sibling once", async ({ page }) => {
+test("a worker's request on a held task lists its finished sibling and outputs once", async ({
+  page,
+}) => {
   const worker = (id: string, state: 'waiting on you' | 'done') =>
     ({ id, label: 'builder', harness: 'droid', appSessionId: `session-${id}`, state }) as const;
   const project: ProjectView = {
@@ -415,7 +427,26 @@ test("a worker's request on a held task lists its finished sibling once", async 
       },
     ],
   };
-  const bridge = await openProject(page, { project });
+  const report: ArtifactRecord = {
+    id: 'report',
+    kind: 'doc',
+    title: 'Tokenizer report',
+    mimeType: 'text/markdown',
+    ext: 'md',
+    sizeBytes: 1,
+    authorKind: 'agent',
+    appSessionId: 'session-W5',
+    projectId: project.id,
+    tags: [],
+    previewText: '',
+    versionCount: 1,
+    currentVersion: 1,
+    pinned: false,
+    archived: false,
+    createdAt: 1,
+    updatedAt: 1,
+  };
+  const bridge = await openProject(page, { project, artifacts: [report] });
   const ask = { kind: 'gate' as const, taskId: 'T3', workerId: 'W4', options: [], createdAt: 2 };
   bridge.emit({
     type: 'projects.snapshot',
@@ -435,6 +466,10 @@ test("a worker's request on a held task lists its finished sibling once", async 
   const workers = needsYou.getByRole('list', { name: 'T3 workers' });
   await expect(workers).toHaveCount(1);
   await expect(workers.getByTestId('project-worker')).toHaveCount(1);
+  // The task's outputs stay in reach while Needs you holds it.
+  const outputs = needsYou.getByRole('group', { name: 'T3 outputs' });
+  await expect(outputs).toHaveCount(1);
+  await expect(outputs.getByRole('button', { name: 'Tokenizer report' })).toBeVisible();
   await workers.getByTestId('project-worker').click();
   await expect(panel.getByTestId('project-worker-detail')).toContainText('W5 · builder');
 });
