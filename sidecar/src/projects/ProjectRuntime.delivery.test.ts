@@ -158,6 +158,12 @@ test('done Auto-fix and start_agent share three slots and release ports to the q
 
 test('archiving a Project during tool configuration prevents manual worker dispatch', async (t) => {
   const { h, worker, projects, id, appSessionId } = await runningWorker(t);
+  h.manager['registry'].updateSummary(appSessionId, {
+    phase: 'paused',
+    interruptReason: 'Stopped',
+  });
+  const ended = t.mock.fn();
+  h.manager['lifecycle']['dependencies'].onTurnEnded = ended;
   const settings = worker.settings.length;
   const gate = worker.deferNextUpdateSettings();
   const text = formatDesignPrompt(h.home, 'Too late', []);
@@ -172,6 +178,9 @@ test('archiving a Project during tool configuration prevents manual worker dispa
   assert.equal(worker.prompts.length, 1);
   assert.match(errorEvents(h.events).at(-1)?.message ?? '', /Project worker is no longer active/);
   assert.equal(h.manager.sessionSummary(appSessionId)?.streaming, false);
+  assert.equal(h.manager.sessionSummary(appSessionId)?.phase, 'paused');
+  assert.equal(h.manager.sessionSummary(appSessionId)?.interruptReason, 'Stopped');
+  assert.equal(ended.mock.callCount(), 0);
 });
 
 test('an archived worker with older Project tools cannot continue or reopen on send', async (t) => {

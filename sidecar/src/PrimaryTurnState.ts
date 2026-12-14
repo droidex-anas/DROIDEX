@@ -10,6 +10,7 @@ interface TurnReport {
 }
 export interface TypedTurn extends TurnReport {
   autoFix?: boolean;
+  refused?: boolean;
   readonly identity: symbol;
 }
 export interface DelegatedTurn extends TurnReport {

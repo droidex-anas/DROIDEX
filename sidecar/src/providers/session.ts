@@ -242,6 +242,8 @@ export interface ProviderSession {
     prompt: string,
     mentions?: ProviderMention[],
     autoFix?: boolean,
+    // Providers with async setup recheck admission immediately before sending.
+    canSend?: (signal: AbortSignal) => boolean,
   ): AsyncGenerator<NormalizedEvent, void, undefined>;
   // Events delivered between turns, never duplicated by stream().
   onBackgroundEvent?(listener: (event: NormalizedEvent) => void): () => void;

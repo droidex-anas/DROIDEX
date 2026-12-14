@@ -100,9 +100,15 @@ export async function runPrimaryTurn(
       : d.timeline.recordPrompt(appSessionId, prompt);
     if (writing) await writing;
   }
-  const canDispatch = () => {
-    if (!isCurrent() || stoppedBeforeStart() || (delivery && !delivery.isCurrent())) {
-      settleWrittenDelivery(delivery, stoppedBeforeStart());
+  const canDispatch = (signal?: AbortSignal) => {
+    if (
+      signal?.aborted ||
+      !isCurrent() ||
+      stoppedBeforeStart() ||
+      (delivery && !delivery.isCurrent())
+    ) {
+      settleWrittenDelivery(delivery, stoppedBeforeStart() && !request.autoFix);
+      if (ownership) ownership.refused = true;
       return false;
     }
     return !request.refuseTurn();
@@ -144,7 +150,12 @@ export async function runPrimaryTurn(
     delegatedTurn = liveSession.turn.delegatedTurn;
     request.onTurnStart?.(appSessionId, 'turn');
     if (ownership) ownership.autoFix = request.autoFix;
-    for await (const normalized of providerSession.stream(prompt, mentions, request.autoFix)) {
+    for await (const normalized of providerSession.stream(
+      prompt,
+      mentions,
+      request.autoFix,
+      canDispatch,
+    )) {
       // The runtime answered, so the prompt is accepted even if this turn stops
       // applying events; acknowledgement must never depend on the turn's outcome.
       delivery?.accepted();
@@ -162,7 +173,11 @@ export async function runPrimaryTurn(
         reportedUsageLimit ||= normalized.transcript.errorKind === 'usage_limit';
       }
     }
-    // A stream that ends without a single event still ran to completion.
+    if (ownership?.refused) {
+      context.stopPolling();
+      return;
+    }
+    // A dispatched stream that ends without a single event still ran to completion.
     delivery?.accepted();
   } catch (err) {
     turnError = err;

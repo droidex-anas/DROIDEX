@@ -2,6 +2,65 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { collect, fixture } from '../../testing/devinProviderFixture.js';
 import { projectWorkerRecovery } from '../../testing/projectWorkerRecovery.js';
+import { projectRuntime } from '../../testing/projectRuntimeFixture.js';
+import { sessionSummary } from '../../testing/sessionSummaryFixture.js';
+import { ProviderTranscriptFile } from '../ProviderTranscriptFile.js';
+import { DevinProvider } from './DevinProvider.js';
+
+test('archiving during Devin Auto-fix setup cancels a done worker before dispatch', async (t) => {
+  const appSessionId = 'finished';
+  const { h, runtime, projects, id } = await projectRuntime([
+    {
+      id: 'T1',
+      state: 'working',
+      workers: [{ id: 'W1', state: 'done', harness: 'devin', label: 'builder', appSessionId }],
+    },
+  ]);
+  t.after(async () => {
+    runtime.close();
+    await h.dispose();
+  });
+  const devin = await fixture(t);
+  const original = await devin.create();
+  await original.close();
+  const summary = sessionSummary({
+    appSessionId,
+    provider: 'devin',
+    providerSessionId: original.providerSessionId,
+    cwd: devin.cwd,
+    projectTools: 'worker-5',
+    autonomy: 'high',
+  });
+  const transcript = new ProviderTranscriptFile(appSessionId, () => summary);
+  await transcript.appendPrompt('Original assignment');
+  await transcript.flush();
+  h.fixture.seedHistorySummaries([summary]);
+  await h.whenSessionHistoryReady();
+
+  const resume = DevinProvider.prototype.resume;
+  t.mock.method(
+    DevinProvider.prototype,
+    'resume',
+    async function (this: DevinProvider, ...args: Parameters<typeof resume>) {
+      const session = await resume.apply(this, args);
+      const setAutoFix = session['setAutoFix'].bind(session);
+      session['setAutoFix'] = async (active) => {
+        await setAutoFix(active);
+        if (active) await projects.archive(id, true);
+      };
+      return session;
+    },
+  );
+  const receipt = await runtime.autoFix(appSessionId, 'Fix CI', () => true);
+  if (receipt.status === 'accepted') await receipt.settled;
+  assert.ok(projects.find(id)?.archivedAt);
+  assert.deepEqual(
+    (await devin.requests()).filter((r) => r.method === 'session/prompt'),
+    [],
+  );
+  assert.equal(receipt.status, 'cancelled');
+  assert.equal(h.manager.isSessionLive(appSessionId), false);
+});
 
 test('Devin Full access sends Auto-fix through approval and restores bypass after refusal', async (t) => {
   const h = await fixture(t);
