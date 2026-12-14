@@ -1,6 +1,7 @@
-import { useState, type ReactElement, type ReactNode } from 'react';
+import { lazy, useState, type ReactElement, type ReactNode } from 'react';
 import type { TranscriptEvent } from '@droidex/protocol';
 import {
+  describeToolCall,
   droidexTool,
   routineKind,
   summarizeRoutine,
@@ -26,8 +27,14 @@ import { TranscriptImage } from '../media/TranscriptImage';
 import { ToolLine } from './toolLine';
 import { ToolFilesCard, type ExplorationCall } from './toolFilesCard';
 import { SkillCard } from './skillCard';
+import { LazyBoundary } from '../ui/LazyBoundary';
 import { isQuestionTool, QuestionLine } from './questionLine';
 import { WebFetchCard, WebSearchCard } from './webCards';
+
+// A structured result whose call is out of view, as labelled fields.
+const ResultFields = lazy(() =>
+  import('./toolDetail').then((detail) => ({ default: detail.ResultFields })),
+);
 
 /* ── Thinking / Thought ── */
 export function ThinkingItem({
@@ -387,32 +394,62 @@ function recoveredFailures(
   return recovered;
 }
 
-// More lookups than this in a row fold behind one line.
-const ROUTINE_ROWS_SHOWN = 3;
+// More settled steps than this in a row fold behind one line.
+const RUN_ROWS_SHOWN = 3;
+
+interface RunStep {
+  call: TranscriptEvent;
+  output?: string;
+}
 
 interface ToolRow {
   key: string;
   node: ReactNode;
-  // Set on a read-only lookup; runs of them fold together. Only one that got
-  // through can hide behind the fold: a running, failed or interrupted lookup
+  // Set on a call's one-line row; runs of them fold together. Only a call that
+  // got through can hide behind the fold: a running, failed or interrupted one
   // stays in view, still inside its run so settling never remounts it.
-  routine?: { kind: string; foldable: boolean };
+  step?: RunStep & { foldable: boolean };
 }
 
-// Every run of lookups renders through here, folded or not, and each row keeps
-// its place in the tree: a lookup settling, or the run folding, never remounts
-// a row. Folding hides only lookups that got through.
+// Lookups count by kind; repeats of one action name what they acted on;
+// anything else is counted as steps.
+function summarizeRun(steps: RunStep[]): string {
+  const kinds = steps.flatMap(({ call }) => routineKind(call.toolName, call.toolArgs) ?? []);
+  if (kinds.length === steps.length) return summarizeRoutine(kinds);
+  const labels = steps.map(({ call, output }) =>
+    describeToolCall(call.toolName, call.toolArgs, { output }),
+  );
+  const { verb } = labels[0];
+  const count = String(steps.length);
+  if (labels.some((label) => label.verb !== verb)) return `Took ${count} steps`;
+  const objects = [
+    ...new Set(
+      labels.flatMap((label) =>
+        label.object
+          ? [label.objectKind === 'path' ? compactPath(label.object) : label.object]
+          : [],
+      ),
+    ),
+  ];
+  return objects.length > 1
+    ? `${verb} ${objects.join(', ')}`
+    : [verb, ...objects, `${count} times`].join(' ');
+}
+
+// Every run of call rows renders through here, folded or not, and each row
+// keeps its place in the tree: a call settling, or the run folding, never
+// remounts a row. Folding hides only calls that got through.
 // Using a row (opening it, focusing a control in it) keeps the run open, so
 // nothing folds away from under the reader.
-function RoutineRun({ rows }: { rows: ToolRow[] }) {
+function StepRun({ rows }: { rows: ToolRow[] }) {
   const [open, setOpen] = useState(false);
-  const kinds = rows.flatMap((row) => (row.routine?.foldable ? [row.routine.kind] : []));
-  const folds = kinds.length > ROUTINE_ROWS_SHOWN;
+  const steps = rows.flatMap((row) => (row.step?.foldable ? [row.step] : []));
+  const folds = steps.length > RUN_ROWS_SHOWN;
   const keepOpen = () => {
     setOpen(true);
   };
   return (
-    <div>
+    <div className="tool-run">
       {folds && (
         <RowToggle
           open={open}
@@ -421,15 +458,17 @@ function RoutineRun({ rows }: { rows: ToolRow[] }) {
           }}
         >
           <span className="min-w-0 truncate text-muted transition-colors group-hover:text-secondary">
-            {summarizeRoutine(kinds)}
+            {summarizeRun(steps)}
           </span>
           <Caret open={open} />
         </RowToggle>
       )}
       <div onClickCapture={keepOpen} onFocusCapture={keepOpen} className={folds ? 'pl-5' : ''}>
         {rows.map((row, index) => (
-          <Expand key={row.key} open={open || !folds || row.routine?.foldable !== true}>
-            <div className={index > 0 ? 'pt-2.5' : folds ? 'pt-1.5' : ''}>{row.node}</div>
+          <Expand key={row.key} open={open || !folds || row.step?.foldable !== true}>
+            <div className={`tool-run-row ${index > 0 ? 'pt-2.5' : folds ? 'pt-1.5' : ''}`}>
+              {row.node}
+            </div>
           </Expand>
         ))}
       </div>
@@ -437,26 +476,27 @@ function RoutineRun({ rows }: { rows: ToolRow[] }) {
   );
 }
 
-function foldRoutineRuns(rows: ToolRow[]): ReactNode[] {
+function foldStepRuns(rows: ToolRow[]): ReactNode[] {
   const nodes: ReactNode[] = [];
   let i = 0;
   while (i < rows.length) {
     let end = i;
-    while (end < rows.length && rows[end].routine) end++;
+    while (end < rows.length && rows[end].step) end++;
     if (end === i) {
       nodes.push(rows[i].node);
       i++;
       continue;
     }
     const run = rows.slice(i, end);
-    nodes.push(<RoutineRun key={`run-${run[0].key}`} rows={run} />);
+    nodes.push(<StepRun key={`run-${run[0].key}`} rows={run} />);
     i = end;
   }
   return nodes;
 }
 // Render one tool group's calls as readable rows. `detailed` shows bodies
 // inline (the detailed density); otherwise rows are lines that expand to their
-// bodies on click, and more than three lookups in a row fold into one line.
+// bodies on click, and more than three settled call rows in a row fold into
+// one line.
 // Reads and searches render visual-only rows (file chips, no raw body), and a
 // consecutive burst of them merges into a single row.
 export function renderToolEvents(
@@ -466,8 +506,8 @@ export function renderToolEvents(
   onOpenReviewFile?: OpenReviewFileHandler,
 ): ReactNode[] {
   const rows: ToolRow[] = [];
-  const pushRow = (node: ReactElement, routine?: ToolRow['routine']) => {
-    rows.push({ key: node.key ?? String(rows.length), node, routine });
+  const pushRow = (node: ReactElement, step?: ToolRow['step']) => {
+    rows.push({ key: node.key ?? String(rows.length), node, step });
   };
   const { resultByCall, consumed } = correlateResults(events);
   const recovered = recoveredFailures(events, resultByCall, live);
@@ -584,7 +624,6 @@ export function renderToolEvents(
         i = end - 1;
       } else {
         const settled = Boolean(result) && !isError && !interrupted;
-        const kind = detailed ? undefined : routineKind(e.toolName, e.toolArgs);
         pushRow(
           <ToolLine
             key={e.id}
@@ -597,7 +636,7 @@ export function renderToolEvents(
             forceOpen={detailed}
             onOpenReviewFile={onOpenReviewFile}
           />,
-          kind ? { kind, foldable: settled } : undefined,
+          detailed ? undefined : { call: e, output: result?.text, foldable: settled },
         );
       }
       continue;
@@ -616,11 +655,21 @@ export function renderToolEvents(
       pushRow(<ErrorLine key={e.id} text={body} />);
       continue;
     }
-    pushRow(
+    const plain = (
       <ToolPanel key={e.id} tone="recessed">
         <ToolOutput tone="faint">{linkify(body)}</ToolOutput>
-      </ToolPanel>,
+      </ToolPanel>
+    );
+    // Only text that may be JSON waits on the detail chunk; plain text shows at once.
+    pushRow(
+      /^[[{"]/.test(body) ? (
+        <LazyBoundary key={e.id} error={plain}>
+          <ResultFields output={body} />
+        </LazyBoundary>
+      ) : (
+        plain
+      ),
     );
   }
-  return foldRoutineRuns(rows);
+  return foldStepRuns(rows);
 }

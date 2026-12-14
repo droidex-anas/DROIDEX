@@ -846,8 +846,10 @@
     animation: feed-row-enter 0.2s var(--ease-smooth-out) backwards;
   }
 
-  /* Tool rows landing in a live group share the same entrance. */
-  .tool-rows-live > * {
+  /* Tool rows landing in a live group share the same entrance; a run of call
+     rows enters row by row. */
+  .tool-rows-live > :not(.tool-run),
+  .tool-rows-live .tool-run-row {
     animation: feed-row-enter 0.2s var(--ease-smooth-out) backwards;
   }
 
@@ -934,7 +936,8 @@
 
   @media (prefers-reduced-motion: reduce) {
     .feed-row-enter:not(:empty),
-    .tool-rows-live > *,
+    .tool-rows-live > :not(.tool-run),
+    .tool-rows-live .tool-run-row,
     .chip-enter,
     .count-digit-enter,
     .text-swap-enter,

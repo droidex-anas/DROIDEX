@@ -211,6 +211,21 @@ function AnswerView({ answer }: { answer: Answer }) {
   return <ToolOutput>{linkify(answer.text)}</ToolOutput>;
 }
 
+/** A result whose call is out of view: its answer in words, never raw JSON. */
+export function ResultFields({ output }: { output: string }) {
+  const answer = readAnswer(output);
+  if (answer.kind !== 'value' && answer.kind !== 'text') return null;
+  return (
+    <ToolPanel tone="recessed" className="text-body">
+      {answer.kind === 'value' ? (
+        <FieldValue value={answer.value} depth={0} />
+      ) : (
+        <ToolOutput tone="faint">{linkify(answer.text)}</ToolOutput>
+      )}
+    </ToolPanel>
+  );
+}
+
 /* ── Shared preview parts ── */
 
 function Section({ label, children }: { label: string; children: ReactNode }) {
