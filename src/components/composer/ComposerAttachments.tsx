@@ -3,6 +3,7 @@ import type {
   ComposerDraftImage,
   ComposerDraftPastedFile,
 } from '../../features/composer-drafts/composerDrafts';
+import { attachmentDisplayName } from '../../lib/fileKind';
 import { imageSrc, imageThumbSrc } from '../../lib/localImage';
 import type { StagedLibraryArtifact } from '../../features/library/stagedLibraryArtifacts';
 import { DesignMarkChip } from './DesignMarkChip';
@@ -30,11 +31,6 @@ interface ComposerAttachmentsProps {
   onRemoveFile: (id: string) => void;
   onOpenPath: (path: string) => void;
   onRemovePath: (path: string) => void;
-}
-
-function basename(path: string): string {
-  const i = path.lastIndexOf('/');
-  return i >= 0 ? path.slice(i + 1) : path;
 }
 
 export function ComposerAttachments({
@@ -85,7 +81,7 @@ export function ComposerAttachments({
       {images.map((image) => {
         const reference = canvasReferenceOf(image.sequence);
         const src =
-          imageThumbSrc(image.path, 128, workspaceRoot) ??
+          imageThumbSrc(image.path, 512, workspaceRoot) ??
           imageSrc(image.path, workspaceRoot) ??
           '';
         const open = () => {
@@ -98,6 +94,7 @@ export function ComposerAttachments({
           <CanvasImageChip
             key={image.id}
             src={src}
+            path={image.path}
             reference={reference}
             onOpen={open}
             onRemove={remove}
@@ -106,7 +103,7 @@ export function ComposerAttachments({
           <ImageChip
             key={image.id}
             src={src}
-            label={basename(image.path)}
+            label={attachmentDisplayName(image.path)}
             onOpen={open}
             onRemove={remove}
           />
@@ -123,7 +120,7 @@ export function ComposerAttachments({
         />
       ))}
       {attachedImagePaths.map((path) => {
-        const src = imageThumbSrc(path, 128, workspaceRoot) ?? imageSrc(path, workspaceRoot);
+        const src = imageThumbSrc(path, 512, workspaceRoot) ?? imageSrc(path, workspaceRoot);
         const remove = () => {
           onRemovePath(path);
         };
@@ -133,7 +130,7 @@ export function ComposerAttachments({
           <ImageChip
             key={path}
             src={src}
-            label={basename(path)}
+            label={attachmentDisplayName(path)}
             onOpen={() => {
               onOpenPath(path);
             }}

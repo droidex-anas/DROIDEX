@@ -441,11 +441,7 @@ export const FeedItemView = memo(function FeedItemView({
             </Suspense>
           );
         return (
-          <UserBubble
-            event={item.event}
-            // An attachment chip is a path with no captured diff behind it.
-            onOpenReviewFile={cwd ? onOpenReviewFile : undefined}
-          />
+<UserBubble event={item.event} />
         );
       }
       return (

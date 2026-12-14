@@ -1,61 +1,55 @@
-import { useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { File } from '@droidex/icons';
 import { attachmentDisplayName } from '../../lib/fileKind';
-import { pdfThumbSrc } from '../../lib/localImage';
-import { FileTypeIcon } from '../FileTypeIcon';
-import { ChipRemoveButton } from './ChipRemoveButton';
+import { attachmentFilePath, pdfThumbSrc } from '../../lib/localImage';
+import { AttachmentCard } from './AttachmentCard';
 import { useAttachmentDisplayName } from './useAttachmentDisplayName';
 
+// The viewer and its renderers (pdf.js, the document view) load on first open.
+const FileViewer = lazy(() =>
+  import('../files/FileViewer').then((m) => ({ default: m.FileViewer })),
+);
+
 /**
- * An attached file as a card: a preview on top (a PDF's first page, otherwise
- * its type icon) and the file's icon and name below. The same card sits in the
- * composer, with a remove badge, and above the sent message, where it can open
- * the file in Review.
+ * An attached file as a card: a PDF shows its first page, any other file its
+ * icon. Clicking it opens the file in the viewer; in the composer the corner
+ * badge removes it.
  */
 export function FileCard({
   path,
   name,
   workspaceRoot,
   onRemove,
-  onOpen,
 }: {
   path: string;
   name?: string;
   workspaceRoot?: string | null;
   onRemove?: () => void;
-  onOpen?: () => void;
 }) {
   const displayName = useAttachmentDisplayName(path, name);
+  const filePath = attachmentFilePath(path, workspaceRoot);
   const thumb = pdfThumbSrc(path, workspaceRoot);
   // Keyed by src so a card handed another file gets a fresh try.
   const [failedThumb, setFailedThumb] = useState<string | null>(null);
   const preview = thumb !== null && thumb !== failedThumb ? thumb : null;
-  // A span with button semantics, so the remove badge (a button) can nest in it.
+  const [viewing, setViewing] = useState(false);
   return (
-    <span
-      {...(onOpen
-        ? {
-            role: 'button',
-            tabIndex: 0,
-            onClick: onOpen,
-            onKeyDown: (event: React.KeyboardEvent) => {
-              if (event.target !== event.currentTarget) return;
-              if (event.key !== 'Enter' && event.key !== ' ') return;
-              event.preventDefault();
-              onOpen();
-            },
-          }
-        : {})}
-      className={`group relative block w-36 shrink-0 text-left ${onOpen ? 'cursor-pointer' : ''}`}
-      title={onOpen ? `Open ${displayName} in Review` : displayName}
-    >
-      <span
-        className={`flex flex-col overflow-hidden rounded-xl bg-surface shadow-sm ${
-          onOpen ? 'transition-opacity group-hover:opacity-90' : ''
-        }`}
-      >
-        <span className="relative flex h-20 items-center justify-center bg-text/5">
-          {preview ? (
+    <>
+      <AttachmentCard
+        name={displayName}
+        iconName={attachmentDisplayName(path)}
+        title={filePath ? `View ${displayName}` : displayName}
+        onOpen={
+          filePath
+            ? () => {
+                setViewing(true);
+              }
+            : undefined
+        }
+        onRemove={onRemove}
+        preview={
+          preview ? (
             // The page peeks up from the footer, cut off below its top.
             <span className="absolute inset-x-3 bottom-0 top-2.5 overflow-hidden rounded-t-sm shadow-sm">
               <img
@@ -70,14 +64,26 @@ export function FileCard({
             </span>
           ) : (
             <File className="size-icon-lg text-muted" />
-          )}
-        </span>
-        <span className="flex min-w-0 items-center gap-1.5 px-2.5 py-2">
-          <FileTypeIcon filename={attachmentDisplayName(path)} className="size-icon-sm" />
-          <span className="truncate text-label text-primary">{displayName}</span>
-        </span>
-      </span>
-      {onRemove && <ChipRemoveButton title="Remove file" onRemove={onRemove} />}
-    </span>
+          )
+        }
+      />
+      {viewing &&
+        filePath &&
+        // Portalled: a sent message's row is transformed, which would pin a
+        // fixed overlay inside the bubble.
+        createPortal(
+          <Suspense fallback={null}>
+            <FileViewer
+              path={filePath}
+              name={displayName}
+              fileName={attachmentDisplayName(filePath)}
+              onClose={() => {
+                setViewing(false);
+              }}
+            />
+          </Suspense>,
+          document.body,
+        )}
+    </>
   );
 }

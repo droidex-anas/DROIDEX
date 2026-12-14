@@ -520,6 +520,8 @@ export interface DroidexApi {
   filesPreview: (accessToken: string, relative: string) => Promise<FilePreviewPayload>;
   filesOpen: (accessToken: string, relative: string) => Promise<void>;
   filesReveal: (accessToken: string, relative: string) => Promise<void>;
+  attachmentPreview: (path: string) => Promise<FilePreviewPayload>;
+  attachmentReveal: (path: string) => Promise<void>;
   nativeBrowserReserve: (
     browserSessionId: string,
     savedUrl?: string,

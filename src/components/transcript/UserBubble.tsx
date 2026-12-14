@@ -1,11 +1,9 @@
 import { lazy, type ComponentType, type ReactNode } from 'react';
 import { Component, SideChat, Frame, MousePointer, PenLine } from '@droidex/icons';
 import type { BrowserTranscriptReference, TranscriptEvent } from '@droidex/protocol';
-import type { OpenReviewFileHandler } from '../../lib/reviewFocus';
 import { FileCard } from '../composer/FileCard';
 import { extractLibraryArtifactTags } from '../../features/library/libraryArtifactTags';
 import { isImagePath } from '../../lib/localImage';
-import { isTempStoreAttachment } from '../../lib/fileKind';
 import { promptDisplayParts } from '../../lib/composePrompt';
 import { userMessageAttachments } from '../../lib/promptMentions';
 import { SkillIcon } from '../icons/SkillIcon';
@@ -93,11 +91,8 @@ function ClampedPrompt({ source, chips }: { source: string; chips: ReactNode }) 
   );
 }
 
-// Review reads a file through the workspace root, so a pasted or dropped
-// attachment — which lives in the temp store outside it — stays a plain chip.
 export function UserBubble({
   event,
-  onOpenReviewFile,
   onSendNow,
   onWithdraw,
 }: {
@@ -114,7 +109,6 @@ export function UserBubble({
   > & {
     ts?: number;
   };
-  onOpenReviewFile?: OpenReviewFileHandler;
   // Set on a steer the model has not taken in yet.
   onSendNow?: () => void;
   onWithdraw?: (() => void) | undefined;
@@ -191,23 +185,12 @@ export function UserBubble({
             isImagePath(f) ? (
               <LazyBoundary
                 key={f}
-                loading={<span className="h-11 w-11 shrink-0 rounded-md bg-bg/60" />}
+                loading={<span className="h-28 w-36 shrink-0 rounded-xl bg-text/5" />}
               >
                 <ImageAttachmentChip path={f} />
               </LazyBoundary>
             ) : (
-              <FileCard
-                key={f}
-                path={f}
-                workspaceRoot={workspaceRoot}
-                {...(onOpenReviewFile && !isTempStoreAttachment(f)
-                  ? {
-                      onOpen: () => {
-                        onOpenReviewFile(f);
-                      },
-                    }
-                  : {})}
-              />
+              <FileCard key={f} path={f} workspaceRoot={workspaceRoot} />
             ),
           )}
         </div>

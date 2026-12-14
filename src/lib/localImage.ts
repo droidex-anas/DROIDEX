@@ -155,12 +155,17 @@ export function imageThumbSrc(
     : imageSrcWithWidth(reference, workspaceRoot, width);
 }
 
-/** The first page of a local PDF as an image, drawn by the desktop's OS previewer. */
-export function pdfThumbSrc(reference: string, workspaceRoot?: string | null): string | null {
+/** An attachment's absolute path: as given, or resolved inside the workspace. */
+export function attachmentFilePath(reference: string, workspaceRoot?: string | null): string | null {
   // An attachment path is a file name, not a URL: keep any # or ? in it.
-  const filePath = rootIsAbsolute(normalizePath(reference))
+  return rootIsAbsolute(normalizePath(reference))
     ? reference
     : workspaceFilePath(reference, workspaceRoot ?? undefined);
+}
+
+/** The first page of a local PDF as an image, drawn by the desktop's OS previewer. */
+export function pdfThumbSrc(reference: string, workspaceRoot?: string | null): string | null {
+  const filePath = attachmentFilePath(reference, workspaceRoot);
   if (filePath === null || !/\.pdf$/i.test(filePath)) return null;
   return loadableLocalImage(`${localImageUrl(filePath)}&w=512`);
 }
