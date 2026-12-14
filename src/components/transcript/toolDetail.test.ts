@@ -3,7 +3,7 @@ import test from 'node:test';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { TranscriptEvent } from '@droidex/protocol';
-import ToolDetail from './toolDetail';
+import ToolDetail, { ResultFields } from './toolDetail';
 import { ToolActionsContext, type HandoffTarget } from './toolActions';
 
 function call(toolName: string, toolArgs: unknown): TranscriptEvent {
@@ -155,4 +155,22 @@ test('an interrupted or unrecognised Auto-fix PR answer never claims the watch i
   assert.doesNotMatch(text, /is off/);
   // The tool's own answer with no watch is the one way to say it is off.
   assert.match(render(event, '{"watch":null,"wakesRemaining":0}'), /is off/);
+});
+
+test('a result with no call shows every field, empty ones as None, a batch at a time', () => {
+  const empty = renderToStaticMarkup(
+    createElement(ResultFields, { output: '{"matches":[],"nextCursor":null}' }),
+  );
+  assert.match(empty, />Matches</);
+  assert.match(empty, />Next cursor</);
+  assert.equal(empty.match(/>None</g)?.length, 2);
+  assert.doesNotMatch(empty, RAW_JSON);
+
+  const wide = Object.fromEntries(
+    Array.from({ length: 100 }, (_, index) => [`field_${String(index)}`, index]),
+  );
+  const large = renderToStaticMarkup(createElement(ResultFields, { output: JSON.stringify(wide) }));
+  assert.equal(large.match(/<dt/g)?.length, 8);
+  assert.match(large, /Show 25 more · 92 left/);
+  assert.match(large, /max-h-60 overflow-y-auto/);
 });
