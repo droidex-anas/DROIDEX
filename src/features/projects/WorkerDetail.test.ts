@@ -34,8 +34,9 @@ test("a done worker's open PR keeps Auto-fix PR, while it takes no messages", ()
   assert.doesNotMatch(done, /Message W1/);
 });
 
-test("a stopped worker's PR, or an archived Project's, only links out", () => {
-  for (const html of [render('stopped'), render('done', true)]) {
+test("a paused, queued or stopped worker's PR, or an archived Project's, only links out", () => {
+  const states: ProjectWorkerState[] = ['paused', 'queued', 'stopped'];
+  for (const html of [...states.map((state) => render(state)), render('done', true)]) {
     assert.doesNotMatch(html, /Auto-fix PR/);
     assert.match(html, /pull\/7/);
     assert.doesNotMatch(html, /Message W1/);

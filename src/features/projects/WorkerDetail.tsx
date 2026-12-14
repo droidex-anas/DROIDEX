@@ -29,9 +29,12 @@ export function WorkerDetail({
     const sessions: Partial<AppState['sessions']> = state.sessions;
     return appSessionId ? sessions[appSessionId] : undefined;
   });
-  const finished = worker.state === 'done' || worker.state === 'stopped';
-  // A done worker's open PR can still take Auto-fix PR; a stopped one's only links out.
-  const watchable = !archived && worker.state !== 'stopped';
+  // Only a running worker takes turns, a gated one included so its requests can
+  // be answered here: a paused or queued one waits for a slot under the worker
+  // cap, and a finished one's checkout is the lead's to verify.
+  const running = worker.state === 'working' || worker.state === 'waiting on you';
+  // Auto-fix PR follows the sidecar's own targets: a running or done worker's PR.
+  const watchable = !archived && (running || worker.state === 'done');
   const parts = useMemo(() => (appSessionId ? [{ appSessionId }] : []), [appSessionId]);
 
   return (
@@ -61,8 +64,8 @@ export function WorkerDetail({
       {session ? (
         <SessionFeed
           parts={parts}
-          // A finished worker shows no live cue, even while its last turn winds down.
-          live={!finished && sessionIsLive(session)}
+          // Only a running worker shows a live cue, even while a last turn winds down.
+          live={running && sessionIsLive(session)}
           cwd={session.cwd}
           compact
           className="min-w-0 px-4 pb-3"
@@ -73,8 +76,7 @@ export function WorkerDetail({
           {appSessionId ? 'Loading worker…' : "This worker hasn't started yet."}
         </p>
       )}
-      {/* A finished worker's checkout is the lead's to verify; the sidecar refuses new turns too. */}
-      {session && !finished && (
+      {session && running && (
         <PromptInput
           appSessionId={session.appSessionId}
           compact
