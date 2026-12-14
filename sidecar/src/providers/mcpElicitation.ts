@@ -77,7 +77,7 @@ function typedSelections(text: string, exactChoice: boolean): string[] {
     try {
       const items: unknown = JSON.parse(text.trim());
       if (Array.isArray(items) && items.length && items.every((item) => typeof item === 'string'))
-        return items.filter(Boolean);
+        return items;
     } catch {
       // An ordinary choice label can also start with a bracket.
     }
@@ -155,8 +155,9 @@ export async function mcpElicitation(
   function validAnswer(index: number, value: string) {
     const { schema } = fields[index];
     const { options } = questions[index];
-    if (!value.trim()) return false;
-    if (options.length && !isChoice(index, value)) return false;
+    if (options.length) {
+      if (!isChoice(index, value)) return false;
+    } else if (!value.trim()) return false;
     if (schema.type === 'boolean') return value === 'true' || value === 'false';
     if (schema.type === 'number' || schema.type === 'integer') {
       const number = Number(value);
@@ -174,7 +175,11 @@ export async function mcpElicitation(
     const { schema, customField } = fields[index];
     const values = [...selected];
     let companion: string | undefined;
-    if (custom?.trim() && !values.includes(custom)) {
+    if (
+      custom !== undefined &&
+      (custom.trim() || isChoice(index, custom)) &&
+      !values.includes(custom)
+    ) {
       const typed =
         schema.type === 'array' ? typedSelections(custom, isChoice(index, custom)) : [custom];
       if (customField && typed.length === 1 && !isChoice(index, typed[0])) {
@@ -202,7 +207,10 @@ export async function mcpElicitation(
     (index, answer) => {
       const { question } = questions[index];
       const parsed = parseAnswer(index, [], answer);
-      if (typeof parsed === 'string' || (required.has(fields[index].key) && !answer.trim())) {
+      if (
+        typeof parsed === 'string' ||
+        (required.has(fields[index].key) && !parsed.values.length && !parsed.companion)
+      ) {
         const expected = typeof parsed === 'string' ? parsed : 'a non-empty answer';
         throw new Error(`Invalid answer "${answer}" for "${question}". Expected ${expected}.`);
       }

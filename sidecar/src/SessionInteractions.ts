@@ -1,7 +1,12 @@
 import { randomUUID } from 'node:crypto';
 
 import { isUnattendedAutomationSession } from './automations/automationSessionLookup.js';
-import { blockedDuringAutoFix, requestsSandboxAccess } from './projects/gateApproval.js';
+import {
+  blockedDuringAutoFix,
+  classifyApproval,
+  requestsSandboxAccess,
+  worktreeGateContext,
+} from './projects/gateApproval.js';
 import type { PrimaryTurnState } from './PrimaryTurnState.js';
 import { shouldAutoApproveAutomationTool } from './automations/permissionPolicy.js';
 import { shouldAutoApproveCanvasTool } from './canvas/canvasMcpNames.js';
@@ -124,13 +129,24 @@ export class SessionInteractions {
   }
 
   interactionsFor(ref: { id: string }): ProviderInteractions {
+    const isBlockedDuringAutoFix = (kind: PermissionKind, raw: unknown) => {
+      const live = this.dependencies.getLiveSession(ref.id);
+      return (
+        !!live?.turn?.typedTurn?.autoFix &&
+        blockedDuringAutoFix({ request: { kind, raw }, confirmationType: kind }, live.summary.cwd)
+      );
+    };
     return {
+      isBlockedDuringAutoFix,
       requiresApprovalReview: (kind, raw) => {
-        if (requestsSandboxAccess(kind, raw)) return true;
+        if (requestsSandboxAccess(kind, raw) || isBlockedDuringAutoFix(kind, raw)) return true;
         const live = this.dependencies.getLiveSession(ref.id);
+        if (!live || projectToolRole(live.summary) !== 'worker') return false;
         return (
-          !!live?.turn?.typedTurn?.autoFix &&
-          blockedDuringAutoFix({ request: { kind, raw }, confirmationType: kind }, live.summary.cwd)
+          classifyApproval(
+            { request: { kind, raw }, confirmationType: kind },
+            worktreeGateContext(live.summary.cwd),
+          ) !== 'none'
         );
       },
       sessionFolder: () => {

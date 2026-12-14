@@ -1,4 +1,5 @@
 import { createInteractionsHarness } from '../../testing/sessionInteractionsSupport.js';
+import { projectToolSet } from '../../projects/projectSessionTools.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { ProviderInteractions } from '../interactions.js';
@@ -13,6 +14,39 @@ function interactions(overrides: Partial<ProviderInteractions> = {}): ProviderIn
     ...overrides,
   };
 }
+
+test('OpenCode Full access asks for Project worker PR comments, including during Auto-fix', async () => {
+  const h = createInteractionsHarness();
+  const live = h.addLiveSession('chat');
+  live.summary.projectTools = projectToolSet('worker');
+  live.summary.autonomy = 'high';
+  for (const autoFix of [false, true]) {
+    live.turn = { typedTurn: { identity: Symbol(), reportReply: '', autoFix } };
+    const pending = openCodePermission(
+      'chat',
+      {
+        sessionId: 'chat',
+        toolCall: {
+          toolCallId: 'comment',
+          kind: 'execute',
+          title: 'Bash',
+          rawInput: { command: 'gh pr comment 2' },
+        },
+        options: [
+          { optionId: 'once', kind: 'allow_once', name: 'Allow once' },
+          { optionId: 'reject', kind: 'reject_once', name: 'Reject' },
+        ],
+      },
+      h.interactions.interactionsFor({ id: 'chat' }),
+      new AbortController().signal,
+      { autonomy: 'high', interactionMode: 'auto' },
+    );
+    const [approval] = h.interactions.pendingApprovals('chat');
+    assert.ok(approval);
+    await h.interactions.respondToApproval('chat', approval.request.requestId, 'refuse', true);
+    assert.deepEqual(await pending, { outcome: { outcome: 'selected', optionId: 'reject' } });
+  }
+});
 
 test('URL elicitation cancels without prompting', async () => {
   const request = {

@@ -157,7 +157,14 @@ export function workerTools(
     () => current().worker,
   );
   return [
-    ...prWatchTools(() => current('watch').attempt.appSessionId, undefined, port.prAutoFix),
+    ...prWatchTools(
+      () => current('watch').attempt.appSessionId,
+      undefined,
+      port.prAutoFix,
+      () => {
+        current('watch');
+      },
+    ),
     define(
       'library_add',
       'Save a deliverable to the Project Library. Give content or a worktree-relative file path.',

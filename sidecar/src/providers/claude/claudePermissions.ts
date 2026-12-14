@@ -24,7 +24,7 @@ export function claudePermissionMode(autonomy: Autonomy): PermissionMode {
 
 // Auto lets the CLI's classifier approve a tool before canUseTool is asked,
 // which would skip the rule DROIDEX keeps for its session tools. Asking hands
-// those calls to canUseTool; Full access still bypasses every tool.
+// those calls to canUseTool.
 export const CLAUDE_SESSIONS_TOOL_HOOKS: Options['hooks'] = {
   PreToolUse: [
     {
@@ -57,8 +57,15 @@ export function claudeAutoFixHook(
       (event) => {
         if (event.hook_event_name !== 'PreToolUse') return Promise.resolve({});
         const { tool_name: toolName, tool_input: input } = event;
-        if (!interactions.requiresApprovalReview?.(permissionKind(toolName), { toolName, input }))
-          return Promise.resolve({});
+        const kind = permissionKind(toolName);
+        const raw = { toolName, input };
+        if (!interactions.isBlockedDuringAutoFix?.(kind, raw)) {
+          // Full access otherwise skips canUseTool entirely.
+          if (!interactions.requiresApprovalReview?.(kind, raw)) return Promise.resolve({});
+          return Promise.resolve({
+            hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask' },
+          });
+        }
         return Promise.resolve({
           hookSpecificOutput: {
             hookEventName: 'PreToolUse',

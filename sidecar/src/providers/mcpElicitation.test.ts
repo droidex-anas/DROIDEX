@@ -64,6 +64,24 @@ for (const [constraint, invalid, valid] of [
   });
 }
 
+test('MCP multi-select preserves advertised empty and whitespace labels', async () => {
+  const properties = {
+    value: { type: 'array', items: { type: 'string', enum: ['red', '', ' '] } },
+  };
+  for (const [input, expected] of [
+    ['["red",""]', ['red', '']],
+    [[' '], [' ']],
+    [' ', [' ']],
+  ]) {
+    const { answer, pending } = form(properties);
+    assert.ok(answer(input, Array.isArray(input)));
+    assert.deepEqual(await pending, {
+      action: 'accept',
+      content: { value: expected },
+    });
+  }
+});
+
 test('MCP validates RFC 3986 components without URL normalization', async () => {
   const properties = { value: { type: 'string', format: 'uri' } };
   for (const uri of [

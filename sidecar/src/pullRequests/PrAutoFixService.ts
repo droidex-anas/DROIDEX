@@ -203,11 +203,12 @@ export class PrAutoFixService {
       this.stopping.delete(id);
     }
   }
-  async set(input: PrAutoFixSet, caller?: SessionCaller) {
+  async set(input: PrAutoFixSet, caller?: SessionCaller, assertCurrent?: () => void) {
     const { appSessionId: id, enabled, prNumber, resetCap } = input;
     const prUrl = input.prUrl && canonicalPrUrl(input.prUrl);
     while (this.stopping.has(id)) await this.stopping.get(id);
     if (this.closed) throw new Error('Auto-fix PR is shutting down.');
+    assertCurrent?.();
     const old = this.records.get(id);
     const outsideClientId = typeof caller === 'string' ? old?.outsideClientId : caller?.clientId;
     const userManaged =

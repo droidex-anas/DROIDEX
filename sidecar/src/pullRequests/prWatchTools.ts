@@ -11,6 +11,7 @@ export function prWatchTools(
   caller: () => SessionCaller,
   sidebar: Pick<SidebarSessions, 'watchTarget'> | undefined,
   service: PrWatchPort | undefined,
+  assertCurrent?: () => void,
 ) {
   const sessionId = z.string().min(1).optional();
   const resolveTarget = (from: SessionCaller, id?: string) => {
@@ -61,6 +62,7 @@ export function prWatchTools(
                 resetCap: input.reset_cap,
               },
               from,
+              assertCurrent,
             ),
           };
         },
