@@ -12,6 +12,7 @@ import { SkillIcon } from '../icons/SkillIcon';
 import { LazyBoundary } from '../ui/LazyBoundary';
 import { VisualizeIcon } from '../icons/VisualizeIcon';
 import { Markdown } from '../Markdown';
+import { useProseWorkspaceRoot } from './ProseFileLink';
 import { SpokenMark } from './primitives';
 import { PromptActions } from './ResponseActions';
 import { ClampedBlock } from './ClampedBlock';
@@ -118,6 +119,7 @@ export function UserBubble({
   onSendNow?: () => void;
   onWithdraw?: (() => void) | undefined;
 }) {
+  const workspaceRoot = useProseWorkspaceRoot();
   const browserRefs = event.browserRefs ?? [];
   // A replayed message has no files metadata, only the composed text it was sent
   // as, so attachments are recovered from its trailing @mention block.
@@ -197,6 +199,7 @@ export function UserBubble({
               <FileCard
                 key={f}
                 path={f}
+                workspaceRoot={workspaceRoot}
                 {...(onOpenReviewFile && !isTempStoreAttachment(f)
                   ? {
                       onOpen: () => {

@@ -4,7 +4,7 @@ import { attachmentDisplayName } from '../../lib/fileKind';
 import { pdfThumbSrc } from '../../lib/localImage';
 import { FileTypeIcon } from '../FileTypeIcon';
 import { ChipRemoveButton } from './ChipRemoveButton';
-import { useAttachmentDisplayName } from './FileChip';
+import { useAttachmentDisplayName } from './useAttachmentDisplayName';
 
 /**
  * An attached file as a card: a preview on top (a PDF's first page, otherwise
@@ -15,16 +15,18 @@ import { useAttachmentDisplayName } from './FileChip';
 export function FileCard({
   path,
   name,
+  workspaceRoot,
   onRemove,
   onOpen,
 }: {
   path: string;
   name?: string;
+  workspaceRoot?: string | null;
   onRemove?: () => void;
   onOpen?: () => void;
 }) {
   const displayName = useAttachmentDisplayName(path, name);
-  const thumb = pdfThumbSrc(path);
+  const thumb = pdfThumbSrc(path, workspaceRoot);
   // Keyed by src so a card handed another file gets a fresh try.
   const [failedThumb, setFailedThumb] = useState<string | null>(null);
   const preview = thumb !== null && thumb !== failedThumb ? thumb : null;
@@ -47,7 +49,11 @@ export function FileCard({
       className={`group relative block w-36 shrink-0 text-left ${onOpen ? 'cursor-pointer' : ''}`}
       title={onOpen ? `Open ${displayName} in Review` : displayName}
     >
-      <span className="flex flex-col overflow-hidden rounded-lg bg-surface shadow-sm transition-opacity group-hover:opacity-90">
+      <span
+        className={`flex flex-col overflow-hidden rounded-xl bg-surface shadow-sm ${
+          onOpen ? 'transition-opacity group-hover:opacity-90' : ''
+        }`}
+      >
         <span className="relative flex h-20 items-center justify-center bg-text/5">
           {preview ? (
             // The page peeks up from the footer, cut off below its top.

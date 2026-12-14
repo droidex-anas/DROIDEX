@@ -145,6 +145,7 @@ export function ComposerAttachments({
         <FileCard
           key={path}
           path={path}
+          workspaceRoot={workspaceRoot}
           onRemove={() => {
             onRemovePath(path);
           }}
