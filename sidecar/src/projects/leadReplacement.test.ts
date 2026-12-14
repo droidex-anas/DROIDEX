@@ -115,6 +115,33 @@ test('the first wake starts the lead with it as its first prompt, and later wake
   assert.deepEqual(problems, []);
 });
 
+test('a lead switched away and back ahead of a queued bind retires the stale chat', async (t) => {
+  const { h, runtime, projects, id, historyLoaded } = await projectRuntime();
+  t.after(async () => {
+    runtime.close();
+    await h.dispose();
+  });
+  historyLoaded.resolve();
+  await runtime.start();
+  const stale = new FakeFactorySession('stale', {}, h.calls);
+  h.runtime.createQueue.push(stale);
+  const bind = projects.bindLead.bind(projects);
+  let chat: string | undefined;
+  t.mock.method(projects, 'bindLead', async (...args: Parameters<typeof bind>) => {
+    chat = args[1];
+    await Promise.all([
+      projects.setLead(id, { provider: 'claude' }),
+      projects.setLead(id, { provider: 'droid' }),
+      bind(...args),
+    ]);
+  });
+  assert.deepEqual(await runtime.deliver(id, 'Start', () => true), { status: 'cancelled' });
+  assert.ok(chat);
+  assert.equal(projects.leadRecord(id).lead.appSessionId, undefined);
+  assert.equal(h.manager.sessionSummary(chat), undefined);
+  assert.deepEqual(stale.prompts, []);
+});
+
 test('switching an unbound lead away and back cancels the original catalog lookup', async (t) => {
   const { h, runtime, projects, id, historyLoaded } = await projectRuntime();
   t.after(async () => {

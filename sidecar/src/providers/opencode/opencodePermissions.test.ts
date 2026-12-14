@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { ProviderInteractions } from '../interactions.js';
-import { openCodePermission } from './opencodePermissions.js';
+import { openCodeElicitation, openCodePermission } from './opencodePermissions.js';
 
 function interactions(overrides: Partial<ProviderInteractions> = {}): ProviderInteractions {
   return {
@@ -12,6 +12,56 @@ function interactions(overrides: Partial<ProviderInteractions> = {}): ProviderIn
     ...overrides,
   };
 }
+
+test('v2 choices keep their full question and only send the selected or custom field', async () => {
+  for (const custom of [undefined, 'green']) {
+    const result = await openCodeElicitation(
+      {
+        mode: 'form',
+        sessionId: 'session',
+        message: 'Settings',
+        requestedSchema: {
+          type: 'object',
+          properties: {
+            color: {
+              type: 'string',
+              title: 'Color',
+              description: 'Which color should we use?',
+              enum: ['red', 'blue'],
+            },
+            color_custom: { type: 'string' },
+            count: { type: 'integer' },
+          },
+          required: ['color'],
+        },
+      },
+      interactions({
+        requestQuestion: async (questions, validate) => {
+          assert.equal(questions.length, 2);
+          assert.equal(questions[0].question, 'Which color should we use?');
+          assert.match(questions[0].header ?? '', /Color/);
+          validate?.(1, '');
+          return {
+            cancelled: false,
+            answers: [
+              {
+                index: 0,
+                question: questions[0].question,
+                selected: custom ? [] : ['red'],
+                custom,
+              },
+              { index: 1, question: questions[1].question, selected: [], custom: '' },
+            ],
+          };
+        },
+      }),
+    );
+    assert.deepEqual(result, {
+      action: 'accept',
+      content: custom ? { color_custom: custom } : { color: 'red' },
+    });
+  }
+});
 
 test('openCodePermission rejects task and spec-mutating requests directly', async () => {
   let asked = 0;

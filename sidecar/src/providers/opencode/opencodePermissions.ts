@@ -181,6 +181,7 @@ export async function openCodeElicitation(
     if (
       options.length &&
       next &&
+      (next[0] === `${key}_custom` || next[0] === 'custom') &&
       !required.has(next[0]) &&
       next[1].type === 'string' &&
       !schemaOptions(next[1]).length
@@ -230,16 +231,15 @@ export async function openCodeElicitation(
   const content: Record<string, string | number | boolean | string[]> = {};
   for (const answer of result.answers) {
     const { key, schema, customKey } = fields[answer.index];
-    // Leads send even stock choices as typed answers.
-    if (
-      customKey &&
-      answer.custom?.trim() &&
-      !questions[answer.index].options.some(({ label }) => label === answer.custom)
-    ) {
-      content[customKey] = answer.custom;
-      continue;
+    const values = [...answer.selected];
+    const custom = answer.custom;
+    if (custom?.trim() && !values.includes(custom)) {
+      // Leads send even stock choices as typed answers.
+      if (customKey && !questions[answer.index].options.some(({ label }) => label === custom)) {
+        content[customKey] = custom;
+        if (schema.type !== 'array' || !values.length) continue;
+      } else values.push(custom);
     }
-    const values = [...answer.selected, ...(answer.custom ? [answer.custom] : [])];
     if (!required.has(key) && !values.some((value) => value.trim())) continue;
     if (schema.type === 'array') content[key] = values;
     else if (values.length > 0) {

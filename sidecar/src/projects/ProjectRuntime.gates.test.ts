@@ -119,7 +119,7 @@ test('a lead answers a v2 choice and custom companion with one reply', async (t)
   for (const [reply, content] of [
     [{ option: 'red' }, { color: 'red' }],
     [{ text: 'blue' }, { color: 'blue' }],
-    [{ text: 'green' }, { other: 'green' }],
+    [{ text: 'green' }, { color_custom: 'green' }],
   ] as const) {
     const { form, formId } = await elicit({
       properties: {
@@ -129,7 +129,7 @@ test('a lead answers a v2 choice and custom companion with one reply', async (t)
           description: 'Which color?',
           enum: ['red', 'blue'],
         },
-        other: { type: 'string' },
+        color_custom: { type: 'string' },
       },
       required: ['color'],
     });

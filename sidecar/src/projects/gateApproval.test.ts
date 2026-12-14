@@ -27,6 +27,28 @@ function gate(value: ProviderApprovalRequest) {
   return typeof result === 'string' ? result : result.kind;
 }
 
+test('Auto-fix classifies OpenCode external tools reported as other', () => {
+  for (const [name, expected] of Object.entries({
+    github_merge_pull_request: 'merge-to-main',
+    github_delete_branch: 'delete',
+    vercel_deploy_project: 'deploy',
+    stripe_create_payment: 'spend',
+    github_create_issue_comment: 'send-outside',
+    github_add_pull_request_review_comment: 'send-outside',
+    github_get_pull_request: 'none',
+    github_list_commits: 'none',
+    'github-get-merge-status': 'none',
+  })) {
+    const request = approval('other', { kind: 'other', name, rawInput: {} });
+    assert.equal(gate(request), expected, name);
+    assert.equal(
+      blockedDuringAutoFix(request, '/work'),
+      !['none', 'send-outside'].includes(expected),
+      name,
+    );
+  }
+});
+
 test('Auto-fix blocks destructive MCP actions but permits reads and review replies', () => {
   const tool = (name: string) => approval('mcp', { toolName: `mcp__github__${name}` });
   for (const name of [

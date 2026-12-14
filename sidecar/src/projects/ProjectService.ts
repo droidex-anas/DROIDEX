@@ -241,8 +241,15 @@ export class ProjectService {
    * for, so two starts cannot both bind and a harness the user changed in the
    * meantime is not bound.
    */
-  bindLead(projectId: string, appSessionId: string, opened: ProjectLead): Promise<void> {
+  bindLead(
+    projectId: string,
+    appSessionId: string,
+    opened: ProjectLead,
+    isCurrent?: () => boolean,
+  ): Promise<void> {
     return this.change(async () => {
+      if (isCurrent && !isCurrent())
+        throw new Error('This wake was withdrawn before the lead started.');
       const record = this.leadRecord(projectId);
       const { lead } = record;
       if (

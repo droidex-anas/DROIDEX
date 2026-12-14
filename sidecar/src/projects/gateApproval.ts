@@ -187,7 +187,7 @@ function fileOrOtherPrompts(
     if (!paths.length && detail) paths.push(...detail.split('\n'));
     return [{ toolKind: deleting ? 'delete' : 'edit', filePaths: paths, command }];
   }
-  return [{ command, toolName: name }];
+  return [{ command, toolName: name, toolKind: type === 'read' ? 'read' : 'other' }];
 }
 
 type GateApproval = Pick<ProviderApprovalRequest, 'confirmationType' | 'mcpTools'> & {

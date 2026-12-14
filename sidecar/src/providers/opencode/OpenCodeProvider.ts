@@ -43,10 +43,25 @@ interface OpenCodeCommandOptions {
 
 export class OpenCodeProvider implements ProbedProvider {
   readonly kind = OPENCODE_KIND;
+  private readonly versions = new Map<string, string>();
+
+  private async version(executable: string, probeSignal?: AbortSignal) {
+    const cached = this.versions.get(executable);
+    if (cached && !probeSignal) return cached;
+    const reported = await execOpenCode(executable, ['--version'], {
+      env: childEnv(),
+      signal: probeSignal ?? AbortSignal.timeout(15_000),
+      timeout: 15_000,
+    });
+    const version = parseOpenCodeVersion(reported.stdout);
+    if (version) this.versions.set(executable, version);
+    else this.versions.delete(executable);
+    return version;
+  }
 
   async create(input: ProviderOpenInput): Promise<OpenCodeSession> {
     return this.withExecutableFallback(async (executable) => {
-      const session = new OpenCodeSession(executable, input);
+      const session = new OpenCodeSession(executable, input, await this.version(executable));
       await session.open();
       return session;
     });
@@ -54,7 +69,7 @@ export class OpenCodeProvider implements ProbedProvider {
 
   async resume(providerSessionId: string, input: ProviderResumeInput): Promise<OpenCodeSession> {
     return this.withExecutableFallback(async (executable) => {
-      const session = new OpenCodeSession(executable, input);
+      const session = new OpenCodeSession(executable, input, await this.version(executable));
       await session.open(providerSessionId);
       return session;
     });
@@ -63,11 +78,16 @@ export class OpenCodeProvider implements ProbedProvider {
   async fork(source: ProviderForkSource): Promise<ProviderForkHandle> {
     return this.withExecutableFallback(async (executable) => {
       const cwd = source.cwd ?? homedir();
-      const client = new OpenCodeClient(executable, cwd, {
-        update: () => undefined,
-        permission: () => Promise.resolve({ outcome: { outcome: 'cancelled' } }),
-        elicitation: () => Promise.resolve({ action: 'cancel' }),
-      });
+      const client = new OpenCodeClient(
+        executable,
+        cwd,
+        {
+          update: () => undefined,
+          permission: () => Promise.resolve({ outcome: { outcome: 'cancelled' } }),
+          elicitation: () => Promise.resolve({ action: 'cancel' }),
+        },
+        await this.version(executable),
+      );
       try {
         const signal = AbortSignal.timeout(30_000);
         const initialized = await client.initialize(signal);
@@ -131,13 +151,9 @@ export class OpenCodeProvider implements ProbedProvider {
         let session: OpenCodeSession | undefined;
         let stopCatalogUpdates: (() => void) | undefined;
         try {
-          const reported = await execOpenCode(executable, ['--version'], {
-            env: childEnv(),
-            signal: abort,
-            timeout: 15_000,
-          });
-          version = parseOpenCodeVersion(reported.stdout);
-          session = probeSession(executable);
+          version = await this.version(executable, abort);
+          abort.throwIfAborted();
+          session = probeSession(executable, version);
           if (publishItems)
             stopCatalogUpdates = session.onCatalogUpdated((items) => {
               if (!signal.aborted) publishItems(items);
@@ -241,19 +257,23 @@ async function scanEffortMetadata(
   return scanned;
 }
 
-function probeSession(executable: string): OpenCodeSession {
-  return new OpenCodeSession(executable, {
-    cwd: homedir(),
-    autonomy: 'off',
-    interactionMode: 'auto',
-    mcpServers: [],
-    interactions: {
-      isActive: () => false,
-      cancelPending: () => undefined,
-      requestApproval: () => Promise.resolve('cancel'),
-      requestQuestion: () => Promise.resolve({ cancelled: true, answers: [] }),
+function probeSession(executable: string, version?: string): OpenCodeSession {
+  return new OpenCodeSession(
+    executable,
+    {
+      cwd: homedir(),
+      autonomy: 'off',
+      interactionMode: 'auto',
+      mcpServers: [],
+      interactions: {
+        isActive: () => false,
+        cancelPending: () => undefined,
+        requestApproval: () => Promise.resolve('cancel'),
+        requestQuestion: () => Promise.resolve({ cancelled: true, answers: [] }),
+      },
     },
-  });
+    version,
+  );
 }
 
 function unavailable(

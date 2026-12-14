@@ -53,6 +53,7 @@ export class OpenCodeClient {
       permission: (request: RequestPermissionRequest) => Promise<RequestPermissionResponse>;
       elicitation: (request: CreateElicitationRequest) => Promise<CreateElicitationResponse>;
     },
+    version?: string,
     policy: OpenCodePolicy = 'session',
     extraEnv?: Readonly<Record<string, string>>,
   ) {
@@ -60,7 +61,7 @@ export class OpenCodeClient {
       this.settle = resolve;
     });
     const invocation = wrapOpenCodeInvocation(executable, ['acp']);
-    const env = openCodeEnvironment(process.env, policy, extraEnv);
+    const env = openCodeEnvironment(process.env, policy, extraEnv, version);
     const launch = backgroundInvocation(invocation.execPath, invocation.execArgs, { cwd, env });
     this.child = spawn(launch.command, launch.args, {
       cwd,

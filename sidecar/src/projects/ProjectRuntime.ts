@@ -1117,8 +1117,7 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
           project: { projectId, role: 'lead' },
         },
         async (session) => {
-          if (!ownsWake()) throw new Error('This wake was withdrawn before the lead started.');
-          await this.projects.bindLead(projectId, session.appSessionId, lead);
+          await this.projects.bindLead(projectId, session.appSessionId, lead, ownsWake);
           owner = session.appSessionId;
           if (restarting) this.restartedLeads.delete(projectId);
           return text;

@@ -56,11 +56,17 @@ export function classifyGatePrompt(request: GatePrompt, context: GateContext): G
 
 function mcpGate(request: GatePrompt, name?: string): PromptGate | undefined {
   if (!name) return;
+  const namespaced =
+    (!request.toolKind || request.toolKind === 'other') &&
+    !request.command &&
+    !request.filePaths?.length &&
+    /[_-]/.test(name);
   if (
     !request.mcpTool &&
     !request.mcpServer &&
     request.toolKind !== 'mcp' &&
-    !name.startsWith('mcp__')
+    !name.startsWith('mcp__') &&
+    !namespaced
   ) {
     return;
   }
@@ -71,15 +77,18 @@ function mcpGate(request: GatePrompt, name?: string): PromptGate | undefined {
       .toLowerCase()
       .match(/[a-z0-9]+/g) ?? [];
   const read = /^(get|read|list|fetch|search|view|show|find|check|describe|count)$/;
-  if (tokens[0] && read.test(tokens[0])) return;
+  if (read.test(tokens[0]) || (namespaced && !name.includes('__') && read.test(tokens[1]))) return;
   if (tokens.includes('merge')) return 'git-risk';
   if (tokens.some((token) => ['delete', 'destroy', 'drop', 'purge'].includes(token)))
     return 'delete';
   if (tokens.includes('deploy') || tokens.includes('release')) return 'deploy';
-  const spend = ['purchase', 'pay', 'checkout', 'order', 'subscribe'];
+  const spend = ['purchase', 'pay', 'payment', 'checkout', 'order', 'subscribe'];
   const send = ['send', 'post', 'reply', 'comment', 'publish', 'message', 'email', 'tweet'];
   if (tokens.some((token) => spend.includes(token))) return 'spend';
-  if (tokens.some((token) => send.includes(token)) || tokens.join('_') === 'create_issue') {
+  if (
+    tokens.some((token) => send.includes(token)) ||
+    tokens.slice(-2).join('_') === 'create_issue'
+  ) {
     return 'send-outside';
   }
 }

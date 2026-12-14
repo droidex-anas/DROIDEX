@@ -505,54 +505,66 @@ test('a transport write failure preserves a fork seed instead of consuming it', 
   assert.equal(await readOpenCodeForkSeed(copy.providerSessionId), 'Earlier conversation');
 });
 
-test('v2 choices keep their full question and only send the selected or custom field', async () => {
-  for (const custom of [undefined, 'green']) {
-    const result = await openCodeElicitation(
-      {
-        mode: 'form',
-        sessionId: 'session',
-        message: 'Settings',
-        requestedSchema: {
-          type: 'object',
-          properties: {
-            color: {
-              type: 'string',
-              title: 'Color',
-              description: 'Which color should we use?',
-              enum: ['red', 'blue'],
-            },
-            other: { type: 'string' },
-            count: { type: 'integer' },
-          },
-          required: ['color'],
+test('a choice does not hide an independent optional note', async () => {
+  const result = await openCodeElicitation(
+    {
+      mode: 'form',
+      sessionId: 'session',
+      message: 'Settings',
+      requestedSchema: {
+        type: 'object',
+        properties: {
+          choice: { type: 'string', enum: ['red', 'blue'] },
+          note: { type: 'string' },
         },
+        required: ['choice'],
       },
-      interactions({
-        requestQuestion: async (questions, validate) => {
-          assert.equal(questions.length, 2);
-          assert.equal(questions[0].question, 'Which color should we use?');
-          assert.match(questions[0].header ?? '', /Color/);
-          validate?.(1, '');
-          return {
-            cancelled: false,
-            answers: [
-              {
-                index: 0,
-                question: questions[0].question,
-                selected: custom ? [] : ['red'],
-                custom,
-              },
-              { index: 1, question: questions[1].question, selected: [], custom: '' },
-            ],
-          };
+    },
+    interactions({
+      requestQuestion: async (questions) => {
+        assert.deepEqual(
+          questions.map((q) => q.question),
+          ['choice', 'note'],
+        );
+        return {
+          cancelled: false,
+          answers: [
+            { index: 0, question: 'choice', selected: ['red'] },
+            { index: 1, question: 'note', selected: [], custom: 'warm' },
+          ],
+        };
+      },
+    }),
+  );
+  assert.deepEqual(result, { action: 'accept', content: { choice: 'red', note: 'warm' } });
+});
+
+test('OpenCode multiselect preserves stock choices alongside custom text', async () => {
+  const result = await openCodeElicitation(
+    {
+      mode: 'form',
+      sessionId: 'session',
+      message: 'Settings',
+      requestedSchema: {
+        type: 'object',
+        properties: {
+          choice: { type: 'array', items: { type: 'string', enum: ['red', 'blue'] } },
+          custom: { type: 'string' },
         },
-      }),
-    );
-    assert.deepEqual(result, {
-      action: 'accept',
-      content: custom ? { other: custom } : { color: 'red' },
-    });
-  }
+        required: ['choice'],
+      },
+    },
+    interactions({
+      requestQuestion: async (questions) => {
+        assert.equal(questions.length, 1);
+        return {
+          cancelled: false,
+          answers: [{ index: 0, question: 'choice', selected: ['red'], custom: 'green' }],
+        };
+      },
+    }),
+  );
+  assert.deepEqual(result, { action: 'accept', content: { choice: ['red'], custom: 'green' } });
 });
 
 test('integer elicitation answers become numbers', async () => {

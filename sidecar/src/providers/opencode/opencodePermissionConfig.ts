@@ -73,11 +73,42 @@ type JsonObject = Record<string, unknown>;
 
 export type OpenCodePolicy = keyof typeof policies;
 
+// Remove this serializer when OpenCode 1.x CLI support ends. Its deep merge
+// keeps explicit built-in grants ahead of a wildcard unless we overwrite them.
+function v1Permissions(rules: Rule[]) {
+  const fallback = rules[0].effect;
+  const permissions: JsonObject = {
+    '*': fallback,
+    edit: fallback,
+    bash: fallback,
+    webfetch: fallback,
+    websearch: fallback,
+    skill: fallback,
+    lsp: fallback,
+    doom_loop: fallback,
+    plan_enter: fallback,
+    plan_exit: fallback,
+    workflow_tool_approval: fallback,
+    external_directory: fallback,
+    task: 'deny',
+    subagent: 'deny',
+    execute: 'deny',
+  };
+  for (const { action, resource, effect } of rules) {
+    if (action === 'read') {
+      const read = permissions.read;
+      permissions.read = { ...(isJsonObject(read) ? read : {}), [resource]: effect };
+    } else permissions[action] = effect;
+  }
+  return permissions;
+}
+
 /** The environment to hand an OpenCode ACP process. */
 export function openCodeEnvironment(
   base: NodeJS.ProcessEnv = process.env,
   policy: OpenCodePolicy = 'session',
   extraEnv?: Readonly<Record<string, string>>,
+  version?: string,
 ): Record<string, string> {
   const inherited = childEnv(base);
   const existingContent = parseJsonObject(inherited.OPENCODE_CONFIG_CONTENT);
@@ -88,30 +119,45 @@ export function openCodeEnvironment(
   const config = mergeJson(existingContent ?? {}, OUTSIDE_SERVERS_OFF);
   config.default_agent = 'build';
   const rules = policies[policy];
-  // OpenCode takes the last matching rule. Inherited grants cannot widen the policy.
-  config.permissions = [
-    ...inheritedRules(config.permissions),
-    ...inheritedRules(existingPermission),
-    ...rules,
-  ];
-  delete config.permission;
-  const agents = isJsonObject(config.agents) ? config.agents : {};
-  delete config.agent;
+  const v1 = /^[01]\.\d+\.\d+/.test(version ?? '');
+  const agentKey = v1 ? 'agent' : 'agents';
+  if (v1) {
+    delete config.permissions;
+    delete config.agents;
+    config.permission = v1Permissions(rules);
+  } else {
+    delete config.permission;
+    delete config.agent;
+    // OpenCode takes the last matching rule. Inherited grants cannot widen the policy.
+    config.permissions = [
+      ...inheritedRules(config.permissions),
+      ...inheritedRules(existingPermission),
+      ...rules,
+    ];
+  }
+  const agents = isJsonObject(config[agentKey]) ? config[agentKey] : {};
   for (const name of ['build', 'plan', 'general']) {
     const agent = isJsonObject(agents[name]) ? agents[name] : {};
     let permissions = rules;
     if (policy === 'session' && name === 'plan') permissions = [...rules, rule('edit', 'deny')];
     if (policy === 'session' && name === 'general')
       permissions = [rule('*', 'deny'), ...sessionReads];
-    delete agent.permission;
-    delete agent.disable;
-    agents[name] = {
-      ...agent,
-      ...(name === 'general' ? {} : { disabled: false, hidden: false }),
-      permissions: [...inheritedRules(agent.permissions), ...permissions],
-    };
+    if (v1) {
+      delete agent.permissions;
+      delete agent.disabled;
+      agent.permission = v1Permissions(permissions);
+    } else {
+      delete agent.permission;
+      delete agent.disable;
+      agent.permissions = [...inheritedRules(agent.permissions), ...permissions];
+    }
+    if (name !== 'general') {
+      agent[v1 ? 'disable' : 'disabled'] = false;
+      agent.hidden = false;
+    }
+    agents[name] = agent;
   }
-  config.agents = agents;
+  config[agentKey] = agents;
   env.OPENCODE_CONFIG_CONTENT = JSON.stringify(config);
   return env;
 }
