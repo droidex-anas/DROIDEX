@@ -8,6 +8,7 @@ import {
   type ReasoningEffort,
 } from '@droidex/protocol';
 import type { ClaudeSessionInput } from './claudeSession.js';
+import { mcpElicitation } from '../mcpElicitation.js';
 import { childEnv } from '../../childEnv.js';
 import { claudeContextEnv } from './claudeContextWindow.js';
 import {
@@ -91,6 +92,12 @@ export function sessionOptions(
     // with setPermissionMode, which the CLI refuses without this.
     allowDangerouslySkipPermissions: true,
     canUseTool: claudeCanUseTool(input.appSessionId, input.interactions, isPlanning, getAutonomy),
+    onElicitation: (request, options) =>
+      mcpElicitation(
+        { ...request, mode: request.mode ?? 'form' },
+        input.interactions,
+        options.signal,
+      ),
     hooks: {
       PreToolUse: [
         claudeAutoFixHook(input.interactions),

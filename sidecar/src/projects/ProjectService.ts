@@ -122,6 +122,7 @@ export interface NewProject {
 export class ProjectService {
   private changing: Promise<unknown> = Promise.resolve();
   private readonly listeners = new Set<(projectId: string) => void>();
+  private readonly autoFixSlots = new Map<string, string>();
   /** This process's worker starts by assignment; a pending start missing here was left by an earlier run. */
   private readonly starting = new Map<
     string,
@@ -640,7 +641,7 @@ export class ProjectService {
             `${other.id} already uses this worktree. Start ${taskId} in its own worktree.`,
           );
       }
-      const admission = workerSlots(tasks, launch.skipped).admission(workerId);
+      const admission = this.workerSlots(projectId, tasks, launch.skipped).admission(workerId);
       if ((admission.state === 'working') !== (appSessionId !== undefined))
         throw new Error('Worker availability changed. Try starting the task again.');
       const bound: ProjectWorker = {
@@ -908,10 +909,27 @@ export class ProjectService {
     }
   }
 
+  workerSlots(projectId: string, tasks: readonly ProjectTask[], skipped?: ReadonlySet<string>) {
+    const reserved = [...this.autoFixSlots.values()].filter((id) => id === projectId).length;
+    return workerSlots(tasks, reserved, skipped);
+  }
+
+  reserveAutoFix(projectId: string, appSessionId: string, current: () => boolean) {
+    // Serialize with admitWorker, including the gap between its slot check and durable bind.
+    return this.change(() => {
+      if (!current()) return 'cancelled' as const;
+      const record = this.leadRecord(projectId);
+      if (this.autoFixSlots.has(appSessionId) || !this.workerSlots(projectId, record.tasks).free)
+        return 'busy' as const;
+      this.autoFixSlots.set(appSessionId, projectId);
+      return () => this.autoFixSlots.delete(appSessionId);
+    });
+  }
+
   readyQueuedWorkers(projectId: string, skipped?: ReadonlySet<string>): string[] {
     const record = this.find(projectId);
     if (!record || record.archivedAt !== undefined) return [];
-    const { queued, free } = workerSlots(record.tasks, skipped);
+    const { queued, free } = this.workerSlots(projectId, record.tasks, skipped);
     return queued
       .slice(0, free)
       .filter((id) => !workersOf(record.tasks).some((w) => w.id === id && w.pendingStart));
@@ -1073,7 +1091,7 @@ export class ProjectService {
         !assignmentId ||
         current?.appSessionId !== appSessionId ||
         current.assignmentId !== assignmentId ||
-        !holdsSlot(current)
+        !(holdsSlot(current) || current.state === 'done')
       )
         return;
       if (record.waiting.some((item) => item.kind === 'gate' && item.workerId === workerId)) return;
@@ -2086,7 +2104,7 @@ export class ProjectService {
     return this.writeLead(record).then(() => record);
   }
 
-  private change<T>(work: () => Promise<T>): Promise<T> {
+  private change<T>(work: () => T | Promise<T>): Promise<T> {
     const result = this.changing.then(work);
     this.changing = result.catch(() => undefined);
     return result;
@@ -2179,7 +2197,7 @@ function ownsGate(record: ProjectRecord, gate: Gate): boolean {
     record.archivedAt === undefined &&
     worker?.appSessionId === gate.appSessionId &&
     worker.assignmentId === gate.assignmentId &&
-    holdsSlot(worker)
+    (holdsSlot(worker) || (worker.state === 'done' && 'requestId' in gate.step))
   );
 }
 
@@ -2269,8 +2287,12 @@ function holdsSlot(task: ProjectWorker): boolean {
   return (task.resumeState ?? task.state) === 'working';
 }
 
-export function workerSlots(tasks: readonly ProjectTask[], skipped?: ReadonlySet<string>) {
-  const running = workersOf(tasks).filter(holdsSlot).length;
+function workerSlots(
+  tasks: readonly ProjectTask[],
+  reserved: number,
+  skipped?: ReadonlySet<string>,
+) {
+  const running = workersOf(tasks).filter(holdsSlot).length + reserved;
   const free = Math.max(0, WORKER_LIMIT - running);
   const queued = workersOf(tasks.filter((t) => !t.pendingQuestion))
     .filter((task) => task.state === 'queued' && task.queuedLaunch && !skipped?.has(task.id))

@@ -50,7 +50,6 @@ import {
   checkReview,
   checkTaskOrder,
   projectHarnessNames as names,
-  workerSlots,
   type ProjectService,
 } from './ProjectService.js';
 import { errorMessage } from './projectTools.js';
@@ -123,6 +122,10 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
   private readonly queue: ProjectWakeQueue;
   private readonly defaultBranches = new Map<string, string | undefined>();
   private readonly startingWorkers = new Set<string>();
+  private readonly doneAutoFixes = new Map<
+    string,
+    { appSessionId: string; session?: ProjectSessionRef }
+  >();
   private readonly portUsers = new Map<string, number>();
   /** Finished workers whose chat failed to close; promotion stops waiting for their ranges. */
   private readonly unclosedWorkers = new Set<string>();
@@ -240,7 +243,12 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
   }
 
   private releaseUnusedRange(key: string, assigned: boolean): void {
-    if (!assigned && !this.startingWorkers.has(key) && !this.portUsers.has(key))
+    if (
+      !assigned &&
+      !this.startingWorkers.has(key) &&
+      !this.doneAutoFixes.has(key) &&
+      !this.portUsers.has(key)
+    )
       this.portRanges.release(key);
   }
 
@@ -258,6 +266,7 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
     return workersOf(this.projects.find(projectId)?.tasks ?? []).some(
       ({ id, state }) =>
         (state === 'done' || state === 'stopped') &&
+        !this.doneAutoFixes.has(workspaceKey(projectId, id)) &&
         this.portUsers.has(workspaceKey(projectId, id)) &&
         !this.unclosedWorkers.has(workspaceKey(projectId, id)),
     );
@@ -478,12 +487,16 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
     return undefined;
   }
 
-  private currentAssignment(appSessionId: string, assignmentId: string): boolean {
+  private currentAssignment(
+    appSessionId: string,
+    assignmentId: string,
+    nativePrompt = false,
+  ): boolean {
     const task = this.findWorker(appSessionId)?.worker;
     return (
       !this.closed &&
       task?.assignmentId === assignmentId &&
-      (task.resumeState ?? task.state) === 'working'
+      (holdsPorts(task) || (nativePrompt && task.state === 'done'))
     );
   }
 
@@ -518,7 +531,7 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
 
   private permissions(appSessionId: string) {
     const worker = this.findWorker(appSessionId);
-    if (!worker || (worker.worker.resumeState ?? worker.worker.state) !== 'working') return [];
+    if (!worker || (!holdsPorts(worker.worker) && worker.worker.state !== 'done')) return [];
     const approvals = this.manager.projectInteractions.pendingApprovals(appSessionId);
     if (!approvals.length) return [];
     const { worktree, branch, cwd } = worker;
@@ -576,7 +589,7 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
       .find(({ request }) => request.requestId === requestId);
     if (!approval) return;
     const pending = () =>
-      this.currentAssignment(appSessionId, assignmentId) &&
+      this.currentAssignment(appSessionId, assignmentId, true) &&
       interactions.pendingApprovals(appSessionId).includes(approval);
     for (let attempt = 0; pending(); attempt++) {
       try {
@@ -645,7 +658,11 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
     const record = activeProject();
     if (!record) throw new Error('This Project is no longer active.');
     const key = workspaceKey(projectId, workerId);
-    if (!session.clientRef) {
+    const fix = this.doneAutoFixes.get(key);
+    if (fix?.appSessionId === session.id && this.portRanges.get(key)) {
+      if (fix.session) throw new Error('This Auto-fix already has a worker session.');
+      fix.session = session;
+    } else if (!session.clientRef) {
       const task = record.tasks
         .find((entry) => entry.id === taskId)
         ?.workers.find((w) => w.id === workerId);
@@ -928,7 +945,13 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
       return { role: 'lead', projectId: record.id } as const;
     const worker = workersOf(record.tasks).find((w) => w.appSessionId === appSessionId);
     if (!worker || worker.pendingStart !== undefined || worker.state === 'stopped') return;
-    return { role: 'worker', projectId: record.id, assignmentId: worker.assignmentId } as const;
+    return {
+      role: 'worker',
+      projectId: record.id,
+      workerId: worker.id,
+      assignmentId: worker.assignmentId,
+      done: worker.state === 'done',
+    } as const;
   }
 
   async autoFix(
@@ -944,20 +967,86 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
         return { status: 'unavailable', error: 'Open the Project lead to refresh its tools.' };
       return this.queue.autoFix(role.projectId, appSessionId, prompt, current);
     }
-    return this.sessions.deliver(
-      appSessionId,
-      prompt,
-      () => {
-        const target = this.autoFixTarget(appSessionId);
-        return (
-          current() &&
-          target?.role === 'worker' &&
-          target.projectId === role.projectId &&
-          target.assignmentId === role.assignmentId
-        );
-      },
-      { autoFix: true },
-    );
+    const isCurrent = () => {
+      const target = this.autoFixTarget(appSessionId);
+      return (
+        current() &&
+        target?.role === 'worker' &&
+        target.projectId === role.projectId &&
+        target.assignmentId === role.assignmentId &&
+        target.workerId === role.workerId &&
+        target.done === role.done
+      );
+    };
+    if (!role.done)
+      return this.sessions.deliver(appSessionId, prompt, isCurrent, { autoFix: true });
+    return this.runDoneAutoFix(role, appSessionId, prompt, isCurrent);
+  }
+
+  private async runDoneAutoFix(
+    { projectId, workerId }: { projectId: string; workerId: string },
+    appSessionId: string,
+    prompt: string,
+    isCurrent: () => boolean,
+  ): Promise<AutomationDeliveryReceipt> {
+    const key = workspaceKey(projectId, workerId);
+    const release = await this.projects.reserveAutoFix(projectId, appSessionId, isCurrent);
+    if (release === 'cancelled') return { status: 'cancelled' };
+    if (release === 'busy') return { status: 'busy', retryOn: 'capacity' };
+    const run: { appSessionId: string; session?: ProjectSessionRef } = { appSessionId };
+    this.doneAutoFixes.set(key, run);
+    const unbound = () => this.sessions.isLive(appSessionId) && !run.session?.isCurrent();
+    let historyGeneration: object | undefined;
+    // Delivery may join a history resume that already spawned without the lease.
+    const canDeliver = () => {
+      if (!isCurrent()) return false;
+      if (!unbound()) return true;
+      historyGeneration ??= this.manager.chatGeneration(appSessionId);
+      return false;
+    };
+    const finish = async () => {
+      if (this.doneAutoFixes.get(key) !== run) return;
+      try {
+        const idleHistory =
+          historyGeneration &&
+          this.manager.chatGeneration(appSessionId) === historyGeneration &&
+          !this.sessions.get(appSessionId)?.streaming;
+        if (run.session?.isCurrent() || idleHistory) await this.manager.retireSession(appSessionId);
+      } catch (error) {
+        this.unclosedWorkers.add(key);
+        this.failed(projectId, `Could not close ${workerId}: ${String(error)}`);
+      } finally {
+        this.doneAutoFixes.delete(key);
+        release();
+        this.releaseUnusedPorts(projectId);
+        this.promoteQueuedWorkers(projectId);
+      }
+    };
+    let accepted = false;
+    try {
+      if (!isCurrent()) return { status: 'cancelled' };
+      if (this.portUsers.has(key) || this.startingWorkers.has(key))
+        return { status: 'busy', retryOn: 'capacity' };
+      await this.portRanges.allocate(key);
+      if (!isCurrent()) return { status: 'cancelled' };
+      // An idle history view has no worker environment. Resume it with this turn's lease.
+      if (unbound()) {
+        if (this.sessions.get(appSessionId)?.streaming)
+          return { status: 'busy', retryOn: 'target' };
+        await this.manager.retireSession(appSessionId);
+        if (!isCurrent()) return { status: 'cancelled' };
+      }
+      const receipt = await this.sessions.deliver(appSessionId, prompt, canDeliver, {
+        autoFix: true,
+      });
+      if (receipt.status === 'cancelled' && isCurrent() && historyGeneration)
+        return { status: 'busy', retryOn: 'target' };
+      if (receipt.status !== 'accepted') return receipt;
+      accepted = true;
+      return { ...receipt, settled: receipt.settled.finally(finish) };
+    } finally {
+      if (!accepted) await finish();
+    }
   }
   private ledBy(appSessionId: string): string | undefined {
     return this.projects
@@ -1269,12 +1358,13 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
     );
     if (!worker?.worktree || !worker.branch || !worker.modelId) return;
     const live = appSessionId !== undefined && this.sessions.isLive(appSessionId);
+    const range = this.portRanges.get(workspaceKey(projectId, workerId));
     return {
       harness: worker.harness,
       model: worker.modelId,
       branch: worker.branch,
       worktree: worker.worktree,
-      ports: worker.ports,
+      ports: range ? portRangeEnv(range).DROIDEX_PORT_RANGE : worker.ports,
       activity: live ? (this.sessions.get(appSessionId)?.streaming ? 'busy' : 'idle') : 'stopped',
       pending: live ? this.pending(appSessionId) : [],
     };
@@ -1305,7 +1395,8 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
     if (!isCurrent()) throw new Error('This lead was replaced. Nothing was started.');
     const record = this.projects.leadRecord(projectId);
     const key = workspaceKey(projectId, input.workerId);
-    if (this.startingWorkers.has(key)) throw new Error(`${input.taskId} is still starting.`);
+    if (this.startingWorkers.has(key) || this.doneAutoFixes.has(key))
+      throw new Error(`${input.taskId} is still starting.`);
     if (this.portUsers.has(key))
       throw new Error(`Close ${input.taskId}'s previous worker chat before restarting.`);
     const task = record.tasks.find((t) => t.id === input.taskId);
@@ -1449,6 +1540,7 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
     isCurrent: () => boolean,
   ): Promise<void> {
     if (!isCurrent()) throw new Error('This lead was replaced. Nothing was answered.');
+    const generation = this.manager.chatGeneration(appSessionId);
     let landed: boolean;
     if ('decision' in answer) {
       const permission = this.permissions(appSessionId).find(
@@ -1479,8 +1571,21 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
     }
     if (!landed) throw new Error('That request was already answered.');
     this.noteAnswer(appSessionId, requestId, 'lead');
-    if ('decision' in answer && answer.decision === 'deny' && answer.text)
-      await this.messageWorker(appSessionId, `From the lead:\n\n${answer.text}`, isCurrent);
+    if ('decision' in answer && answer.decision === 'deny' && answer.text) {
+      const message = `From the lead:\n\n${answer.text}`;
+      if (this.findWorker(appSessionId)?.worker.state === 'done') {
+        // Report delivery is turn-only: a refused note must never start another turn.
+        await this.sessions.steer(
+          appSessionId,
+          message,
+          () => isCurrent() && this.manager.chatGeneration(appSessionId) === generation,
+          false,
+          { accepted: () => undefined, declined: () => undefined },
+        );
+      } else {
+        await this.messageWorker(appSessionId, message, isCurrent);
+      }
+    }
   }
 
   async answerGate(
@@ -1495,7 +1600,8 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
       async (gate, answer, signal) => {
         const { appSessionId, assignmentId, step } = gate;
         const isCurrent = () =>
-          !signal.aborted && this.currentAssignment(appSessionId, assignmentId);
+          !signal.aborted &&
+          this.currentAssignment(appSessionId, assignmentId, 'requestId' in step);
         if (!isCurrent()) throw new Error('This Project worker is no longer active.');
         const approved = answer === 'Approve';
         if ('requestId' in step) {
@@ -1523,7 +1629,10 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
         return true;
       },
       ({ appSessionId, assignmentId, step }) => {
-        if (!this.currentAssignment(appSessionId, assignmentId) || !this.sessions.get(appSessionId))
+        if (
+          !this.currentAssignment(appSessionId, assignmentId, 'requestId' in step) ||
+          !this.sessions.get(appSessionId)
+        )
           return;
         if ('requestId' in step && !this.sessions.pendingApproval(appSessionId, step.requestId))
           return;
@@ -1711,7 +1820,7 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
           label: worker.label,
           sharedWorktreeFrom: worker.sharedWorktreeFrom,
           ...launch,
-          queue: workerSlots(tasks).admission(workerId).state === 'queued',
+          queue: this.projects.workerSlots(projectId, tasks).admission(workerId).state === 'queued',
           restart: true,
         },
         previous: worker,

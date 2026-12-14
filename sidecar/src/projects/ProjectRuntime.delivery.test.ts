@@ -7,7 +7,7 @@ import { PrAutoFixService } from '../pullRequests/PrAutoFixService.js';
 import { PrAutoFixStore } from '../pullRequests/prAutoFixStore.js';
 import { FakeFactorySession } from '../testing/fakeFactoryRuntime.js';
 import { writeProviderConversation } from '../testing/historyCharacterizationSupport.js';
-import { testLimits, toolCaller } from '../testing/leadToolFixture.js';
+import { start, testLimits, toolCaller } from '../testing/leadToolFixture.js';
 import { projectRuntime, runningWorker } from '../testing/projectRuntimeFixture.js';
 import { errorEvents } from '../testing/sessionManagerTestContext.js';
 import { sessionGuidance } from '../sessionGuidance.js';
@@ -31,6 +31,127 @@ test('worker instructions distinguish a silent commit handoff from a report to t
   );
   const blocked = await call('report', { status: 'blocked', message: 'Waiting for review.' });
   assert.match(blocked, /"sent":true/);
+});
+
+test('a refused or failed Auto-fix leaves the slot and range available for retry', async (t) => {
+  const { h, runtime, projects, id } = await projectRuntime([
+    {
+      id: 'T1',
+      state: 'working',
+      workers: [
+        { id: 'W1', state: 'done', harness: 'droid', label: 'builder', appSessionId: 'finished' },
+      ],
+    },
+  ]);
+  t.after(async () => {
+    runtime.close();
+    await h.dispose();
+  });
+  const wake = () => runtime.autoFix('finished', 'Fix CI', () => true);
+  const deliver = t.mock.method(h.manager.chatLaunches, 'deliver', () =>
+    Promise.resolve({ status: 'busy', retryOn: 'target' }),
+  );
+  assert.deepEqual(await wake(), { status: 'busy', retryOn: 'target' });
+  deliver.mock.mockImplementation(() => Promise.reject(new Error('delivery failed')));
+  await assert.rejects(wake(), /delivery failed/);
+  assert.equal(projects.workerSlots(id, projects.leadRecord(id).tasks).running, 0);
+  assert.deepEqual([...runtime['portRanges'].keys()], []);
+});
+
+test('done Auto-fix refuses an in-flight history resume and retries with ports', async (t) => {
+  const { h, worker, runtime, server, appSessionId } = await runningWorker(t);
+  writeProviderConversation(h.home, worker.sessionId, 'Ship it');
+  const closing = worker.deferNextClose();
+  await toolCaller(server)('report', { status: 'done', message: 'Ready' });
+  await closing.entered;
+  closing.resolve();
+  await h.manager['lifecycle'].waitForPendingClose(appSessionId);
+
+  const history = new FakeFactorySession(worker.sessionId, {}, h.calls);
+  const retry = new FakeFactorySession(worker.sessionId, {}, h.calls);
+  h.runtime.loadQueue.set(worker.sessionId, [history, retry]);
+  const loading = h.runtime.deferNextLoad();
+  const view = h.handle({ type: 'session.resume', appSessionId });
+  await h.runtime.waitForLoad(worker.sessionId);
+  assert.equal(h.runtime.loadCalls.at(-1)?.handlers.extraEnv?.DROIDEX_PORT_RANGE, undefined);
+  const launches = h.manager.chatLaunches;
+  const deliver = launches.deliver.bind(launches);
+  t.mock.method(
+    launches,
+    'deliver',
+    (...args: Parameters<typeof deliver>) => {
+      const pending = deliver(...args);
+      loading.resolve();
+      return pending;
+    },
+    { times: 1 },
+  );
+  const wake = () => runtime.autoFix(appSessionId, 'Fix CI', () => true);
+  assert.deepEqual(await wake(), { status: 'busy', retryOn: 'target' });
+  await view;
+  assert.deepEqual(history.prompts, []);
+  assert.equal(h.manager.isSessionLive(appSessionId), false);
+  const receipt = await wake();
+  assert.equal(receipt.status, 'accepted');
+  await receipt.settled;
+  assert.ok(h.runtime.loadCalls.at(-1)?.handlers.extraEnv?.DROIDEX_PORT_RANGE);
+  assert.equal(retry.prompts.length, 1);
+  assert.equal(h.manager.isSessionLive(appSessionId), false);
+});
+
+test('done Auto-fix and start_agent share three slots and release ports to the queue', async (t) => {
+  const { h, worker, runtime, server, call, appSessionId } = await runningWorker(t);
+  writeProviderConversation(h.home, worker.sessionId, 'Ship it');
+  const closing = worker.deferNextClose();
+  await toolCaller(server)('report', { status: 'done', message: 'Ready' });
+  await closing.entered;
+  closing.resolve();
+  await h.manager['lifecycle'].waitForPendingClose(appSessionId);
+  for (const name of ['second', 'third']) {
+    const other = new FakeFactorySession(name, {}, h.calls);
+    h.runtime.createQueue.push(other);
+    await call('start_agent', start);
+    await other.waitForPrompts(1);
+  }
+  const resumed = new FakeFactorySession(worker.sessionId, {}, h.calls);
+  h.runtime.loadQueue.set(worker.sessionId, [resumed]);
+  const turn = resumed.deferNextStream();
+  const wake = () => runtime.autoFix(appSessionId, 'Fix CI', () => true);
+  const delivery = wake();
+  await resumed.waitForPrompts(1);
+  const next = new FakeFactorySession('next', {}, h.calls);
+  const env = h.runtime.loadCalls.findLast((c) => c.sessionId === worker.sessionId)?.handlers
+    .extraEnv;
+  try {
+    assert.ok(env);
+    const first = Number(env.DROIDEX_PORT_START);
+    const last = Number(env.DROIDEX_PORT_END);
+    assert.equal(last - first, 9);
+    assert.equal(env.DROIDEX_PORT_RANGE, [first, last].join('-'));
+    for (const { extraEnv } of h.runtime.createCalls.slice(-2)) {
+      assert.ok(
+        extraEnv &&
+          (Number(extraEnv.DROIDEX_PORT_END) < first || Number(extraEnv.DROIDEX_PORT_START) > last),
+      );
+    }
+    const listing = await call('list_agents', {});
+    assert.match(listing, /"running":3/);
+    assert.ok(listing.includes(env.DROIDEX_PORT_RANGE));
+    h.runtime.createQueue.push(next);
+    assert.match(await call('start_agent', start), /"state":"queued"/);
+  } finally {
+    turn.resolve();
+  }
+  const receipt = await delivery;
+  assert.equal(receipt.status, 'accepted');
+  await receipt.settled;
+  assert.equal(h.manager.isSessionLive(appSessionId), false);
+  await next.waitForPrompts(1);
+  assert.deepEqual(h.runtime.createCalls.at(-1)?.extraEnv, env);
+  const loads = h.runtime.loadCalls.length;
+  assert.deepEqual(await wake(), { status: 'busy', retryOn: 'capacity' });
+  assert.equal(h.runtime.loadCalls.length, loads);
+  assert.equal(resumed.prompts.length, 1);
 });
 
 test('an open PR can wake a done worker, but stops on archive or worker stop', async (t) => {
@@ -86,13 +207,69 @@ test('an open PR can wake a done worker, but stops on archive or worker stop', a
   const check = watches.check(appSessionId);
   await resumed.waitForPrompts(1);
   await t.test(
+    'a done worker asks the lead for permission but only the user can answer a gate',
+    async () => {
+      const interactions = h.manager['interactions'].interactionsFor({ id: appSessionId });
+      const ask = (requestId: string, command: string) =>
+        interactions.requestApproval({
+          request: {
+            appSessionId,
+            requestId,
+            kind: 'exec',
+            title: 'Run',
+            detail: command,
+            raw: { command },
+            canAlwaysAllow: false,
+          },
+          confirmationType: 'exec',
+        });
+      const pending = ask('inspect', 'git status');
+      await flush();
+      assert.ok(record().inbox.some((wake) => wake.nativeRequest?.requestId === 'inspect'));
+      assert.match(await call('list_agents', {}), /"request_id":"inspect".*"gated":false/);
+      await call('answer_agent', { task: 'T1', request_id: 'inspect', decision: 'allow' });
+      assert.equal(await pending, 'proceed_once');
+      const denied = ask('revise', 'git diff');
+      await flush();
+      const steer = t.mock.method(h.runtime, 'steer', async () => true);
+      await call('answer_agent', {
+        task: 'T1',
+        request_id: 'revise',
+        decision: 'deny',
+        text: 'Use a smaller fix.',
+      });
+      assert.equal(await denied, 'refuse');
+      await flush();
+      assert.equal(steer.mock.calls.at(-1)?.arguments[0], resumed);
+      assert.equal(steer.mock.calls.at(-1)?.arguments[1], 'From the lead:\n\nUse a smaller fix.');
+      steer.mock.restore();
+      const gated = ask('release', 'gh pr comment 2');
+      await flush();
+      assert.equal(record().waiting[0]?.kind, 'gate');
+      await call('answer_agent', { task: 'T1', request_id: 'release', decision: 'allow' }, /user/);
+      await runtime.answerGate(id, record().waiting[0].id, 'Deny');
+      assert.equal(await gated, 'refuse');
+      await flush();
+    },
+  );
+  await t.test(
     'a done worker’s Auto-fix form wakes the lead and accepts answer_agent',
     async () => {
       const form = mcpElicitation(
         {
           mode: 'form',
           message: 'Resolve conflict',
-          requestedSchema: { properties: { branch: { type: 'string' } }, required: ['branch'] },
+          requestedSchema: {
+            properties: {
+              colors: {
+                type: 'array',
+                minItems: 2,
+                maxItems: 2,
+                items: { type: 'string', enum: ['red', 'blue', 'green'] },
+              },
+            },
+            required: ['colors'],
+          },
         },
         h.manager['interactions'].interactionsFor({ id: appSessionId }),
       );
@@ -106,8 +283,14 @@ test('an open PR can wake a done worker, but stops on archive or worker stop', a
         { task: 'T1', sender: 'lead', text: 'Continue' },
         /no running worker/,
       );
-      await call('answer_agent', { task: 'T1', request_id: request.requestId, text: 'main' });
-      assert.deepEqual(await form, { action: 'accept', content: { branch: 'main' } });
+      const answer = (text: string, refusal?: RegExp) =>
+        call('answer_agent', { task: 'T1', request_id: request.requestId, text }, refusal);
+      await answer('red', /at least 2/);
+      await answer('red, red', /at least 2/);
+      await answer('red, yellow', /yellow/);
+      await answer('red, blue, green', /at most 2/);
+      await answer('red, blue');
+      assert.deepEqual(await form, { action: 'accept', content: { colors: ['red', 'blue'] } });
     },
   );
   turn.resolve();
@@ -115,6 +298,7 @@ test('an open PR can wake a done worker, but stops on archive or worker stop', a
   assert.equal(updated?.wakesUsed, 1, JSON.stringify(updated));
   await h.waitForIdle();
   assert.match(resumed.prompts[0], /Merge conflict/);
+  assert.equal(watches.status(appSessionId)?.enabled, true);
   assert.deepEqual(errorEvents(h.events), []);
   await h.handle({ type: 'session.send', appSessionId, text: 'One more change' });
   assert.match(errorEvents(h.events).at(-1)?.message ?? '', /W1 has finished/);
