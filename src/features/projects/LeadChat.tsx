@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { Fragment, useCallback, useMemo, useRef, useState } from 'react';
 import { Project } from '@droidex/icons';
 import type { ArtifactRecord, ProjectLead, ProjectView, SessionSummary } from '@droidex/protocol';
 import { shallowEqual, useStoreSelector, type AppState } from '../../hooks/useStore';
@@ -18,32 +18,31 @@ import {
 } from '../providers/providerIdentity';
 import { sessionModelDisplay } from '../providers/sessionModelDisplay';
 import { messageProject, setProjectLead, type ProjectLeadChoice } from './client';
+import { answeredWords, answerRecorded } from './givenAnswers';
+import { AnsweredCard, InlinePrompts, type GivenAnswer } from './InlinePrompts';
 import { LeadPicker } from './LeadPicker';
 import { shownTranscripts } from './projectFeed';
 import { outputsByReply } from './projectOutputs';
 import { ProjectUpdateOutputs } from './projectUpdateOutputs';
-import { SessionFeed, type FeedPart } from './SessionFeed';
+import { ProjectUserWords } from './projectUserWords';
+import { SessionFeed, type FeedNote, type FeedPart } from './SessionFeed';
 import { shortModel, useModelName } from './TaskBadges';
-import { WaitingStrip } from './WaitingStrip';
 
 const COLUMN = 'mx-auto w-full max-w-4xl px-10';
 
 /* The Project's main pane: one conversation across every lead the Project has
-   had, what waits on the user while the Tasks panel is closed, and the
+   had, everything that waits on the user, answered in place, and the
    composer. The user writes in the lead's chat as in any other; before the
    lead has a chat, a message wakes it. */
 export function LeadChat({
   project,
   artifacts,
-  waitingShown,
   onOpenWorker,
   onOpenArtifact,
 }: {
   project: ProjectView;
   /** What the Project saved to the Library, shown under the replies that announce it. */
   artifacts: readonly ArtifactRecord[];
-  /** The Tasks panel is closed, so what waits on the user shows here. */
-  waitingShown: boolean;
   onOpenWorker: (workerId: string) => void;
   onOpenArtifact: (artifact: ArtifactRecord) => void;
 }) {
@@ -87,41 +86,88 @@ export function LeadChat({
     }),
     [transcripts, project, artifacts, live, onOpenArtifact],
   );
+  // Answers given here, each shown answered where it was given, until a wake
+  // in the lead's chat passes it on and shows it from there.
+  const [given, setGiven] = useState<(GivenAnswer & { after: string | undefined })[]>([]);
+  const events = useMemo(
+    () => parts.flatMap((part) => transcripts[part.appSessionId] ?? []),
+    [parts, transcripts],
+  );
+  const latest = events.at(-1)?.id;
+  const answered = useCallback(
+    (answer: GivenAnswer) => {
+      setGiven((list) => [...list, { ...answer, after: latest }]);
+    },
+    [latest],
+  );
+  const notes = useMemo(
+    () =>
+      given
+        .filter(
+          ({ after, recordedAs }) =>
+            !recordedAs ||
+            !answerRecorded(
+              events.slice(events.findIndex(({ id }) => id === after) + 1),
+              recordedAs,
+            ),
+        )
+        .map(
+          (answer): FeedNote => ({
+            key: answer.key,
+            after: answer.after,
+            node: (
+              <div className="mx-auto mb-6 min-w-0 max-w-transcript">
+                <AnsweredCard prompt={answer.prompt} answer={answer.answer} />
+              </div>
+            ),
+          }),
+        ),
+    [given, events],
+  );
+  const prompts = (
+    <InlinePrompts project={project} onOpenWorker={onOpenWorker} onAnswered={answered} />
+  );
 
   return (
     <section aria-label="Project chat" className="flex min-h-0 min-w-0 flex-1 flex-col">
       {parts.length > 0 ? (
         <ProjectUpdateOutputs.Provider value={outputs}>
-          <SessionFeed
-            parts={parts}
-            live={live}
-            cwd={lead?.cwd ?? project.cwd}
-            className={`${COLUMN} min-w-0 py-6`}
-            empty="The lead hasn't said anything yet."
-            tail={
-              !leadId &&
-              previous &&
-              !archived && <LeadSwitch lead={project.lead} previous={previous} pending />
-            }
-          />
+          <ProjectUserWords.Provider value={answerCard}>
+            <SessionFeed
+              parts={parts}
+              live={live}
+              cwd={lead?.cwd ?? project.cwd}
+              className={`${COLUMN} min-w-0 py-6`}
+              empty="The lead hasn't said anything yet."
+              notes={notes}
+              tail={
+                <>
+                  {!leadId && previous && !archived && (
+                    <LeadSwitch lead={project.lead} previous={previous} pending />
+                  )}
+                  {prompts}
+                </>
+              }
+            />
+          </ProjectUserWords.Provider>
         </ProjectUpdateOutputs.Provider>
       ) : (
-        <div className="flex min-h-0 flex-1 items-center justify-center px-10">
-          <EmptyState
-            icon={Project}
-            title={archived ? 'This project is archived' : 'The lead is getting ready'}
-            description={
-              archived
-                ? 'Unarchive it in settings to wake the lead again.'
-                : 'It reads the goal and writes a plan first. Anything you send reaches it then.'
-            }
-          />
-        </div>
-      )}
-      {/* An archived Project's lead can't take an answer. */}
-      {!archived && waitingShown && (
-        <div className={`${COLUMN} shrink-0`}>
-          <WaitingStrip project={project} onOpenWorker={onOpenWorker} />
+        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+          <div className={`${COLUMN} flex flex-1 flex-col justify-center gap-2 py-6`}>
+            <EmptyState
+              icon={Project}
+              title={archived ? 'This project is archived' : 'The lead is getting ready'}
+              description={
+                archived
+                  ? 'Unarchive it in settings to wake the lead again.'
+                  : 'It reads the goal and writes a plan first. Anything you send reaches it then.'
+              }
+            />
+            {notes.map((note) => (
+              <Fragment key={note.key}>{note.node}</Fragment>
+            ))}
+            {prompts}
+          </div>
         </div>
       )}
       {archived ? (
@@ -147,6 +193,13 @@ export function LeadChat({
       )}
     </section>
   );
+}
+
+// A question or failure the user answered reaches the lead in a wake, which
+// the chat shows as the answered prompt rather than as the user's bubble.
+function answerCard(words: string) {
+  const answer = answeredWords(words);
+  return answer && <AnsweredCard prompt={answer.prompt} answer={answer.answer} />;
 }
 
 /* Where the conversation moves on to another lead's chat, like the day

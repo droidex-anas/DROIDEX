@@ -1,4 +1,4 @@
-import { useContext, useState, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Check } from '@droidex/icons';
 import type {
   ArtifactRecord,
@@ -20,31 +20,19 @@ import { Button } from '../../components/ui/Button';
 import { RowCaret } from '../../components/ui/Row';
 import { Tooltip } from '../../components/ui/Tooltip';
 import { PROVIDER_LABELS } from '../providers/providerIdentity';
+import { useTasksNeedingYou } from './InlinePrompts';
 import { outputsByTask } from './projectOutputs';
-import { ProjectTaskTitles } from './projectTaskTitles';
 import { PullRequestChip, StateWord, WorkerHarness } from './TaskBadges';
 import { groupTasks, shownTaskState, type ShownTaskState } from './taskGroups';
 import type { ProjectRead } from './useProjectRead';
-import {
-  AnswerError,
-  ArchivedNote,
-  ReplyChoices,
-  SHORT_TEXT,
-  takesReply,
-  useAnswer,
-  useWaitingEntries,
-  waitingKind,
-  waitingText,
-  WaitingButtons,
-  type WaitingEntry,
-} from './WaitingStrip';
 
 const OUTPUTS_SHOWN = 6;
 
 type Sessions = Partial<Record<string, SessionSummary>>;
 
 /* The panel's home: the goal, then the tasks by what they need: the user,
-   time, or nothing more. Anything the user must act on sits on its row. */
+   time, or nothing more. It only tells where things stand; what the user
+   answers is asked in the lead's chat. */
 export function TasksHome({
   project,
   plan,
@@ -64,34 +52,14 @@ export function TasksHome({
   onOpenWorker: (workerId: string) => void;
   onOpenArtifact: (artifact: ArtifactRecord) => void;
 }) {
-  const entries = useWaitingEntries(project);
+  const needsYou = useTasksNeedingYou(project);
   const sessions = useStoreSelector((state) => workerSessions(state, project), shallowEqual);
   const specs = new Map(plan.value?.tasks.map((task) => [task.id, task]) ?? []);
   const tasks = [...project.tasks].sort(
     (a, b) => (specs.get(a.id)?.order ?? 0) - (specs.get(b.id)?.order ?? 0),
   );
-  const { running, checking, paused, upNext, done, held } = groupTasks(
-    tasks,
-    new Set(entries.flatMap((entry) => entryTask(entry) ?? [])),
-  );
+  const { running, checking, paused, upNext, done, held } = groupTasks(tasks, needsYou);
   const byTask = outputsByTask(project, artifacts);
-  // Workers a request opens. A task listed only in Needs you keeps its other
-  // workers and its outputs in reach under its first request.
-  const opened = new Set(
-    entries.flatMap((entry) => {
-      const worker = workerOf(project, entry);
-      return worker?.appSessionId ? worker.id : [];
-    }),
-  );
-  const heldUnder = (entry: WaitingEntry) => {
-    const task = held.find((candidate) => candidate.id === entryTask(entry));
-    if (!task || entries.find((other) => entryTask(other) === task.id) !== entry) return undefined;
-    return {
-      taskId: task.id,
-      workers: task.workers.filter((worker) => !opened.has(worker.id)),
-      outputs: byTask.get(task.id) ?? [],
-    };
-  };
   const pullRequests = [...new Set(project.tasks.flatMap(pullRequestUrls))];
 
   const row = (task: ProjectTaskView) => (
@@ -99,6 +67,7 @@ export function TasksHome({
       key={task.id}
       task={task}
       spec={specs.get(task.id)}
+      needsYou={needsYou.has(task.id)}
       sessions={sessions}
       outputs={byTask.get(task.id)}
       onOpenWorker={onOpenWorker}
@@ -120,21 +89,9 @@ export function TasksHome({
           </Button>
         </div>
       )}
-      {entries.length > 0 && (
-        <Group title="Needs you" count={entries.length} testId="project-needs-you">
-          {entries.map((entry) => (
-            <NeedsYouRow
-              key={entry.key}
-              projectId={project.id}
-              archived={project.archivedAt !== undefined}
-              entry={entry}
-              worker={workerOf(project, entry)}
-              heldTask={heldUnder(entry)}
-              sessions={sessions}
-              onOpenWorker={onOpenWorker}
-              onOpenArtifact={onOpenArtifact}
-            />
-          ))}
+      {held.length > 0 && (
+        <Group title="Needs you" count={held.length} testId="project-needs-you">
+          {held.map(row)}
         </Group>
       )}
       {running.length > 0 && (
@@ -306,141 +263,10 @@ function TitleLine({ id, title }: { id: string; title: string }) {
   );
 }
 
-function NeedsYouRow({
-  projectId,
-  archived,
-  entry,
-  worker,
-  heldTask,
-  sessions,
-  onOpenWorker,
-  onOpenArtifact,
-}: {
-  projectId: string;
-  archived: boolean;
-  entry: WaitingEntry;
-  worker: ProjectWorkerView | undefined;
-  /** For a task listed only in Needs you: its workers no request opens, and its outputs. */
-  heldTask: { taskId: string; workers: ProjectWorkerView[]; outputs: ArtifactRecord[] } | undefined;
-  sessions: Sessions;
-  onOpenWorker: (workerId: string) => void;
-  onOpenArtifact: (artifact: ArtifactRecord) => void;
-}) {
-  const titles = useContext(ProjectTaskTitles);
-  const answer = useAnswer(projectId, entry.key);
-  const reply = takesReply(entry);
-  const [answering, setAnswering] = useState(false);
-  const [expanded, setExpanded] = useState(false);
-  const taskId = entryTask(entry);
-  const word = waitingKind(entry);
-  const text = waitingText(entry);
-  const long = text.length > SHORT_TEXT || text.includes('\n');
-  const clipped = long && !expanded;
-  const openable = worker?.appSessionId ? worker.id : undefined;
-  let actions: ReactNode;
-  if (archived) actions = <ArchivedNote />;
-  else if (!reply)
-    actions = (
-      <WaitingButtons
-        entry={entry}
-        answer={answer}
-        onOpenWorker={onOpenWorker}
-        textClipped={clipped}
-      />
-    );
-  else if (!answering)
-    actions = (
-      <Button
-        variant="primary"
-        size="sm"
-        onClick={() => {
-          setAnswering(true);
-        }}
-      >
-        Answer
-      </Button>
-    );
-  return (
-    <li data-testid="project-needs-you-row">
-      <RowFrame
-        label={`Open ${worker?.id ?? 'worker'}`}
-        onOpen={
-          openable
-            ? () => {
-                onOpenWorker(openable);
-              }
-            : undefined
-        }
-      >
-        <TitleLine
-          id={taskId ?? 'Lead'}
-          title={(taskId && titles.get(taskId)) ?? (taskId ? '' : 'The lead asks you')}
-        />
-        <p
-          className={`pointer-events-none whitespace-pre-wrap break-words text-caption text-secondary ${
-            clipped ? 'line-clamp-3' : ''
-          }`}
-        >
-          <span className={word.className}>{word.label}: </span>
-          {text}
-        </p>
-        {long && (
-          <button
-            type="button"
-            aria-expanded={expanded}
-            onClick={() => {
-              setExpanded((shown) => !shown);
-            }}
-            className="relative self-start rounded-sm text-caption text-muted transition-colors hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-          >
-            {expanded ? 'Show less' : 'Show all'}
-          </button>
-        )}
-        <span className="flex min-w-0 items-center gap-2 pt-1">
-          <span className="pointer-events-none min-w-0 flex-1">
-            {worker && <WorkerHarness provider={worker.harness} modelId={worker.modelId} />}
-          </span>
-          <span className="relative flex shrink-0 flex-wrap items-center justify-end gap-1.5">
-            {actions}
-          </span>
-        </span>
-        {reply && answering && !archived && (
-          <div className="relative flex flex-wrap items-center gap-1.5 pt-1.5">
-            <ReplyChoices item={entry.item} answer={answer} replyOpen focusField />
-          </div>
-        )}
-        <AnswerError error={answer.error} />
-      </RowFrame>
-      {heldTask && heldTask.workers.length > 0 && (
-        <ul aria-label={`${heldTask.taskId} workers`} className="flex flex-col pl-4">
-          {heldTask.workers.map((entry) => (
-            <WorkerRow
-              key={entry.id}
-              worker={entry}
-              session={entry.appSessionId ? sessions[entry.appSessionId] : undefined}
-              onOpenWorker={onOpenWorker}
-            />
-          ))}
-        </ul>
-      )}
-      {heldTask && heldTask.outputs.length > 0 && (
-        <div
-          aria-label={`${heldTask.taskId} outputs`}
-          role="group"
-          className="flex flex-wrap gap-1.5 pb-1 pl-9 pt-0.5"
-        >
-          {heldTask.outputs.slice(0, 3).map((artifact) => (
-            <OutputChip key={artifact.id} artifact={artifact} onOpen={onOpenArtifact} />
-          ))}
-        </div>
-      )}
-    </li>
-  );
-}
-
 function TaskRow({
   task,
   spec,
+  needsYou,
   sessions,
   outputs,
   onOpenWorker,
@@ -448,6 +274,8 @@ function TaskRow({
 }: {
   task: ProjectTaskView;
   spec: ProjectPlanTask | undefined;
+  /** Something about the task waits on the user, in the lead's chat. */
+  needsYou: boolean;
   sessions: Sessions;
   outputs: ArtifactRecord[] | undefined;
   onOpenWorker: (workerId: string) => void;
@@ -480,7 +308,7 @@ function TaskRow({
       onOpen={open}
       expanded={showsDetails ? detailsOpen : undefined}
     >
-      {task.state === 'done' ? (
+      {task.state === 'done' && !needsYou ? (
         <span className="pointer-events-none flex min-w-0 items-center gap-2">
           <Check aria-hidden="true" className="size-icon-sm shrink-0 text-muted" />
           <TitleLine id={task.id} title={title} />
@@ -489,9 +317,9 @@ function TaskRow({
         <>
           <TitleLine id={task.id} title={title} />
           {/* A planned task's group already says it is up next. */}
-          {task.state !== 'planned' && (
+          {(task.state !== 'planned' || needsYou) && (
             <span className="pointer-events-none flex min-w-0 gap-1 text-caption text-muted">
-              <StateWord state={state} />
+              <StateWord state={needsYou ? 'waiting on you' : state} />
               {statusDetail(task, state) && (
                 <span className="min-w-0 truncate">· {statusDetail(task, state)}</span>
               )}
@@ -629,16 +457,6 @@ function pullRequestUrls(task: ProjectTaskView): string[] {
 
 function countLabel(count: number, noun: string): string {
   return `${String(count)} ${noun}${count === 1 ? '' : 's'}`;
-}
-
-function entryTask(entry: WaitingEntry): string | undefined {
-  return entry.kind === 'permission' ? entry.taskId : entry.item.taskId;
-}
-
-function workerOf(project: ProjectView, entry: WaitingEntry): ProjectWorkerView | undefined {
-  const workerId = entry.kind === 'permission' ? entry.workerId : entry.item.workerId;
-  if (!workerId) return undefined;
-  return project.tasks.flatMap((task) => task.workers).find((worker) => worker.id === workerId);
 }
 
 function workerSessions(state: AppState, project: ProjectView): Sessions {

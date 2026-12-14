@@ -1,5 +1,6 @@
-import { useState } from 'react';
+import { useContext, useState } from 'react';
 import { ChatText } from '@droidex/icons';
+import { ProjectUserWords } from '../../features/projects/projectUserWords';
 import { MessageBody } from '../MessageBody';
 import type { ChatNotice } from './chatNoticeText';
 import { Caret } from './primitives';
@@ -22,6 +23,8 @@ export function ChatNotices({ notices }: { notices: readonly ChatNotice[] }) {
 /* The user's own words, passed on by DROIDEX: the user's bubble, with what
    carried them named above it when that is not plain. */
 function UserWords({ notice }: { notice: ChatNotice }) {
+  const shown = useContext(ProjectUserWords)?.(notice.body);
+  if (shown) return shown;
   return (
     <div className="flex flex-col items-end gap-1">
       {notice.lead && <span className="pr-1 text-caption text-muted">{notice.lead}</span>}

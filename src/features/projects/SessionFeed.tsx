@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, type ReactNode } from 'react';
+import { Fragment, useLayoutEffect, useMemo, type ReactNode } from 'react';
 import type { TranscriptEvent } from '@droidex/protocol';
 import {
   shallowEqual,
@@ -25,6 +25,14 @@ const PROJECT_WAKE_PREFIX = 'From DROIDEX, not the user: your Project woke you.'
 const COMPACT_PROSE =
   '[--font-size-prose:var(--font-size-body-lg)] [--line-height-prose:var(--line-height-body-lg)]';
 
+/** Something shown in the conversation that its chats do not record. */
+export interface FeedNote {
+  key: string;
+  /** The event that was latest when it happened; undefined before the conversation had any. */
+  after: string | undefined;
+  node: ReactNode;
+}
+
 /** One chat of a Project conversation, oldest first. */
 export interface FeedPart {
   appSessionId: string;
@@ -44,6 +52,7 @@ export function SessionFeed({
   className,
   empty,
   compact = false,
+  notes,
   tail,
 }: {
   parts: readonly FeedPart[];
@@ -55,6 +64,8 @@ export function SessionFeed({
   /** Shown before the chat has said anything. */
   empty: ReactNode;
   compact?: boolean;
+  /** Each drawn before the first prompt after its event, or after the conversation until one comes. */
+  notes?: readonly FeedNote[];
   /** Drawn after the conversation, such as a lead that takes over on its next turn. */
   tail?: ReactNode;
 }) {
@@ -84,6 +95,11 @@ export function SessionFeed({
     // One chat keeps its transcript's identity, so the feed's own memos hold.
     return { events: shown.length === 1 ? shown[0] : shown.flat(), dividers: marks };
   }, [parts, first, state.chats]);
+
+  const placed = useMemo(
+    () => placeNotes(events, dividers, notes ?? []),
+    [events, dividers, notes],
+  );
 
   const last = state.chats.at(-1);
   const streamingTextEvent = last
@@ -135,7 +151,7 @@ export function SessionFeed({
           inlineDiffs={state.toolActivity.inlineDiffs}
           turnSteps={latest && <TurnSteps key={latest} appSessionId={latest} plan />}
           inProject
-          dividers={dividers}
+          dividers={placed.dividers}
         />
         {failure}
       </>
@@ -167,6 +183,7 @@ export function SessionFeed({
           </div>
         )}
         {body}
+        {placed.trailing}
         {tail}
       </div>
     </div>
@@ -208,6 +225,35 @@ function sameFeed(a: ReturnType<typeof feedState>, b: ReturnType<typeof feedStat
     a.chats.length === b.chats.length &&
     a.chats.every((chat, index) => shallowEqual(chat, b.chats[index]))
   );
+}
+
+// A note joins the divider of the first prompt after its event; until one
+// comes, it trails the conversation.
+function placeNotes(
+  events: readonly TranscriptEvent[],
+  dividers: ReadonlyMap<string, ReactNode>,
+  notes: readonly FeedNote[],
+) {
+  if (notes.length === 0) return { dividers, trailing: [] };
+  const marks = new Map(dividers);
+  const trailing: ReactNode[] = [];
+  for (const note of notes) {
+    const at = note.after === undefined ? -1 : events.findIndex(({ id }) => id === note.after);
+    const prompt =
+      note.after !== undefined && at < 0
+        ? undefined
+        : events.slice(at + 1).find((event) => event.kind === 'text' && event.author === 'user');
+    if (prompt)
+      marks.set(
+        prompt.id,
+        <>
+          {marks.get(prompt.id)}
+          {note.node}
+        </>,
+      );
+    else trailing.push(<Fragment key={note.key}>{note.node}</Fragment>);
+  }
+  return { dividers: marks, trailing };
 }
 
 // The lead that takes over reads the Project's files in its first prompt; the
