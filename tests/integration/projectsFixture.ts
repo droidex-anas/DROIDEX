@@ -168,7 +168,16 @@ export async function openProject(
             return;
           case 'project.file.read': {
             const file = files.get(command.path);
-            if (!file) throw new Error(`No ${command.path} in the test folder`);
+            // As the sidecar answers a file a worker has not written yet.
+            if (!file) {
+              reply({
+                type: 'project.file.result',
+                requestId: command.requestId,
+                ok: false,
+                error: `No ${command.path} in the test folder`,
+              });
+              return;
+            }
             reply({
               type: 'project.file.result',
               requestId: command.requestId,

@@ -7,35 +7,113 @@ import {
   loadBridgeHttpInfo,
   readLibraryArtifact,
 } from '../library/libraryClient';
+import {
+  handoffBody,
+  handoffItems,
+  handoffProse,
+  handoffText,
+  handoffWhen,
+  parseHandoff,
+  type HandoffKey,
+} from './handoffFile';
+import { PanelSection, PanelText } from './PanelSection';
 import { readProjectFile } from './projectCommands';
 import { useProjectRead } from './useProjectRead';
+import { useWorkerCheckout } from './useWorkerCheckout';
+import { ChangedFileRow } from './WorkerChanges';
 
 const BODY = 'min-h-0 flex-1 overflow-y-auto px-4 pb-4 pt-3 text-body';
-// HANDOFF.md opens "# T1 handoff"; the panel's title names the task already.
-const HANDOFF_HEADING = /^# T[1-9][0-9]? handoff[^\S\n]*\n+/;
 
-/** A worker's handoff, read as the lead reads it. */
+/* The handoff's fields in the order a reader wants them. Its status is in the
+   worker's header and when it was written goes under the title. */
+const HANDOFF_SECTIONS: { key: HandoffKey; title: string }[] = [
+  { key: 'summary', title: 'Summary' },
+  { key: 'question', title: 'Question' },
+  { key: 'check', title: 'How it was checked' },
+  { key: 'changed', title: 'Files changed' },
+  { key: 'decisions', title: 'Decisions' },
+  { key: 'tried and dropped', title: 'Tried and dropped' },
+  { key: 'left', title: 'Left to do' },
+  { key: 'gotchas', title: 'Gotchas' },
+];
+
+/** A worker's handoff, its fields as short sections. */
 export function HandoffView({
   projectId,
   version,
   path,
+  cwd,
+  onOpenFile,
 }: {
   projectId: string;
   version: number;
   /** Inside the Project folder, such as tasks/T1/workers/W1/HANDOFF.md. */
   path: string;
+  /** The worker's checkout, whose changed files carry their line counts. */
+  cwd: string | undefined;
+  onOpenFile: (path: string) => void;
 }) {
   const read = useCallback((id: string) => readProjectFile(id, path), [path]);
   const file = useProjectRead(projectId, version, read);
+  const checkout = useWorkerCheckout(cwd);
   if (file.error && !file.value)
     return (
       <ReadFailure message={`Couldn't read the handoff: ${file.error}`} onRetry={file.retry} />
     );
   if (!file.value) return <p className={`${BODY} text-muted`}>Opening the handoff…</p>;
+  const handoff = parseHandoff(file.value.content);
+  const when = handoff && handoffWhen(handoff);
   return (
-    <div data-testid="project-handoff" className={BODY}>
-      <MessageBody text={file.value.content.replace(HANDOFF_HEADING, '')} live={false} />
+    <div data-testid="project-handoff" className="min-h-0 flex-1 overflow-y-auto px-2 pb-4">
+      {when && <PanelText muted>Updated {when}</PanelText>}
+      {handoff ? (
+        HANDOFF_SECTIONS.map(({ key, title }) => {
+          const value = handoffText(handoff, key);
+          if (key === 'changed' && checkout.files.length > 0)
+            return (
+              <PanelSection key={key} title={title} count={checkout.files.length}>
+                {checkout.files.map((changed) => (
+                  <ChangedFileRow
+                    key={changed.path}
+                    file={changed}
+                    onOpen={() => {
+                      onOpenFile(changed.path);
+                    }}
+                  />
+                ))}
+              </PanelSection>
+            );
+          if (!value) return null;
+          return (
+            <PanelSection key={key} title={title}>
+              <HandoffField value={value} files={key === 'changed'} />
+            </PanelSection>
+          );
+        })
+      ) : (
+        // A file the worker wrote by hand still reads line by line.
+        <PanelText>{handoffBody(file.value.content)}</PanelText>
+      )}
     </div>
+  );
+}
+
+/** A field's prose, or its list one item a line; a file in a list reads as a file row. */
+function HandoffField({ value, files }: { value: string; files: boolean }) {
+  const items = handoffItems(value);
+  if (!items) return <PanelText>{handoffProse(value)}</PanelText>;
+  return (
+    <ul className="flex flex-col">
+      {items.map((item, index) => (
+        <li key={index}>
+          {files && !/\s/.test(item) ? (
+            <ChangedFileRow file={{ path: item }} />
+          ) : (
+            <PanelText>{item}</PanelText>
+          )}
+        </li>
+      ))}
+    </ul>
   );
 }
 

@@ -7,5 +7,6 @@ The card a `Tooltip variant="card"` shows when the pointer rests on something th
 - **Shape**: `space-3` padding, a `space-1.5` gap between slots, 320px wide with a title (a card with only a context line hugs it), `radius-lg` and `shadow-lg` on the `raised` surface. The radius and shadow come from the Tooltip's card panel.
 - **Facts**: short words (an age, a file count) stay whole. A name that can run long, such as a workspace or worktree, goes in a `HoverCardFact`, which leads with an `icon-sm` glyph and truncates. No right-aligned second column.
 - The card holds no controls: it describes, and a click goes to the thing under the pointer.
+- **Laid in a panel**: the same anatomy can sit in a panel as a [Card](Card.md), as a worker's pull request does. `fill` takes the panel's width instead of 320px; the card's button opens the thing, and any control sits under it in the Card, outside the hover card.
 
 Implemented by `HoverCard` and `HoverCardFact` in `src/components/ui/HoverCard.tsx`. The link cards (`LinkPreviewCard`) and the sidebar's chat card (`SidebarSessionHoverCard`) are built from it.

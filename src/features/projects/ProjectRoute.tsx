@@ -240,6 +240,7 @@ function pushView(stack: PanelView[], view: PanelView): PanelView[] {
 function viewKey(view: PanelView): string {
   if (view.kind === 'worker') return `worker:${view.workerId}`;
   if (view.kind === 'handoff') return `handoff:${view.path}`;
+  if (view.kind === 'diff') return `diff:${view.workerId}:${view.path}`;
   return `artifact:${view.artifact.id}`;
 }
 

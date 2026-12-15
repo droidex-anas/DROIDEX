@@ -14,6 +14,7 @@ export function HoverCard({
   badge,
   facts = [],
   notes = [],
+  fill = false,
 }: {
   /** A picture across the top, such as a page's preview image. */
   media?: ReactNode;
@@ -31,9 +32,13 @@ export function HoverCard({
   facts?: ReactNode[];
   /** Short labelled sentences under the rest, such as a task's "Done when". */
   notes?: { label: string; text: string }[];
+  /** Takes the width it is given, for the same card laid in a panel rather than over it. */
+  fill?: boolean;
 }) {
+  let width = title === undefined ? 'max-w-80' : 'w-80';
+  if (fill) width = 'w-full';
   return (
-    <div className={title === undefined ? 'max-w-80' : 'w-80'}>
+    <div className={width}>
       {media}
       <div className="flex flex-col gap-1.5 p-3">
         {context !== undefined && (

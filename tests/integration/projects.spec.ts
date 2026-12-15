@@ -26,7 +26,7 @@ test("a finished worker's handoff opens in the panel, and Back leads home", asyn
   const detail = panel.getByTestId('project-worker-detail');
   await expect(detail).toContainText('Done');
   await expect(detail.getByRole('textbox', { name: 'Prompt' })).toHaveCount(0);
-  await detail.getByRole('button', { name: 'Open handoff' }).click();
+  await detail.getByRole('button', { name: 'Open full' }).click();
   await expect(panel.getByRole('heading', { name: 'Handoff for Parser step 1' })).toBeVisible();
   await expect(panel.getByTestId('project-handoff')).toContainText(
     'The parser handles nested blocks.',
@@ -70,17 +70,9 @@ test('a task with several workers lists each under it and opens the one picked',
   await expect(detail.getByRole('textbox', { name: 'Prompt' })).toContainText(
     'Message Review parser changes',
   );
-  // A working worker's open PR takes Auto-fix PR in place of the plain link.
-  await expect(detail.getByRole('button', { name: 'PR #7, Auto-fix PR: Off' })).toBeVisible();
-  await expect(detail.getByRole('button', { name: 'Open pull request #7' })).toHaveCount(0);
-  // The PR itself stays one step away, inside Auto-fix PR's popover.
-  await detail.getByRole('button', { name: 'PR #7, Auto-fix PR: Off' }).click();
-  const openPr = page
-    .getByRole('dialog', { name: 'Auto-fix PR' })
-    .getByRole('button', { name: 'Open PR' });
-  await expect(openPr).toBeVisible();
-  await page.keyboard.press('Escape');
-  await expect(openPr).toHaveCount(0);
+  // A working worker's open PR is a card that opens it, with the Auto-fix switch under it.
+  await expect(detail.getByRole('button', { name: 'Open pull request #7' })).toBeVisible();
+  await expect(detail.getByRole('switch', { name: 'Auto-fix PR #7: Off' })).toBeVisible();
 
   await expect(page.getByTestId('sidebar-project-watching')).toHaveCount(0);
   bridge.emit({
@@ -99,7 +91,7 @@ test('a task with several workers lists each under it and opens the one picked',
   });
   await expect(page.getByTestId('sidebar-project-watching')).toBeVisible();
 
-  // Once the watch reads the PR merged, the header only links out.
+  // Once the watch reads the PR merged, the card only links out.
   bridge.emit({
     type: 'pr_autofix.updated',
     appSessionId: 'worker-3',
@@ -116,7 +108,7 @@ test('a task with several workers lists each under it and opens the one picked',
     },
   });
   await expect(detail.getByRole('button', { name: 'Open pull request #7' })).toBeVisible();
-  await expect(detail.getByRole('button', { name: /Auto-fix PR/ })).toHaveCount(0);
+  await expect(detail.getByRole('switch', { name: /Auto-fix PR/ })).toHaveCount(0);
   await expect(page.getByTestId('sidebar-project-watching')).toHaveCount(0);
 });
 
