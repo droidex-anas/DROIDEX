@@ -28,6 +28,7 @@ export interface ProjectCommandGrant {
 
 export interface ProjectTask {
   id: string;
+  title?: string;
   state: ProjectTaskState;
   workers: ProjectWorker[];
   /** The workers whose BRIEF.md and HANDOFF.md the task folder's copies mirror. */
@@ -62,7 +63,8 @@ export type FailureChoice =
   | { kind: 'wait'; at: number }
   | { kind: 'keep-paused' };
 
-export interface ProjectWorker extends ProjectWorkerView {
+export interface ProjectWorker extends Omit<ProjectWorkerView, 'title'> {
+  title?: string;
   /** At least one launch of this worker took its first turn. */
   started?: true;
   worktree?: string;
@@ -83,6 +85,7 @@ export interface ProjectWorker extends ProjectWorkerView {
       | 'queuedAt'
       | 'ports'
       | 'queuedLaunch'
+      | 'title'
     > & {
       state: 'paused' | 'queued';
     };

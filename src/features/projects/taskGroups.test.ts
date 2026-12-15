@@ -5,6 +5,7 @@ import { groupTasks, shownTaskState } from './taskGroups';
 
 const worker = (id: string, state: ProjectWorkerView['state']): ProjectWorkerView => ({
   id,
+  title: 'Build parser',
   label: 'builder',
   harness: 'droid',
   appSessionId: id,
@@ -14,7 +15,7 @@ const task = (
   id: string,
   state: ProjectTaskView['state'],
   workers: ProjectWorkerView[] = [],
-): ProjectTaskView => ({ id, state, workers });
+): ProjectTaskView => ({ id, title: 'Build parser', state, workers });
 
 test('only a task with a worker running or queued is Running; paused and waiting ones are not', () => {
   const tasks = [

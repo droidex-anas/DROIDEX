@@ -12,7 +12,11 @@ export const PROJECT_TASK_STATES = [
 
 export type ProjectTaskState = (typeof PROJECT_TASK_STATES)[number];
 
-/** A Project role's tool set and its version; the number goes up when a role's tools or schemas change. */
+/**
+ * A Project role's tool set and its version. The number goes up when a role's
+ * tools or schemas change in a way a chat holding the older set would get
+ * wrong; a new optional argument leaves it alone.
+ */
 export const PROJECT_TOOL_SETS = [
   'lead-1',
   'lead-2',
@@ -45,6 +49,7 @@ export type ProjectWorkerState = (typeof PROJECT_WORKER_STATES)[number];
 
 export interface ProjectWorkerView {
   id: string;
+  title: string;
   label: string;
   harness: ProviderKind;
   modelId?: string;
@@ -61,6 +66,7 @@ export interface ProjectWorkerView {
 export interface ProjectTaskView {
   /** `T1`, `T2`, ... as PLAN.md names it. */
   id: string;
+  title: string;
   /** Oldest first. */
   workers: ProjectWorkerView[];
   /** The lead's verification summary, set when it resolves the task. */

@@ -69,6 +69,7 @@ interface WorkerLaunch {
   skipped?: ReadonlySet<string>;
   ports?: string;
   workerId: string;
+  title?: string;
   label: string;
   harness: ProviderKind;
   model: string;
@@ -647,6 +648,7 @@ export class ProjectService {
       const bound: ProjectWorker = {
         ...previous,
         id: workerId,
+        title: launch.title ?? previous?.title ?? spec.title,
         label,
         harness,
         modelId: model,
@@ -710,6 +712,7 @@ export class ProjectService {
               assignmentId: previous.assignmentId,
               appSessionId: previous.appSessionId,
               modelId: previous.modelId,
+              title: previous.title,
               queuedAt: previous.queuedAt,
               ports: previous.ports,
               queuedLaunch: previous.queuedLaunch,
@@ -885,6 +888,7 @@ export class ProjectService {
         delete settled.ports;
         delete settled.queuedLaunch;
         delete settled.modelId;
+        delete settled.title;
         Object.assign(settled, previous);
       }
     }
@@ -2323,10 +2327,11 @@ function reconcileTasks(record: ProjectRecord, plan: ProjectPlan): ProjectTask[]
     if (protectsTask(task))
       throw new Error(`${task.id} has a worker or is done, so it stays in the plan.`);
   }
-  return plan.tasks.map(
-    ({ id }) =>
-      record.tasks.find((task) => task.id === id) ?? { id, state: 'planned', workers: [] },
-  );
+  return plan.tasks.map(({ id, title }) => {
+    const task = record.tasks.find((task) => task.id === id);
+    if (!task) return { id, title, state: 'planned', workers: [] };
+    return task.title === title ? task : { ...task, title };
+  });
 }
 
 function protectsTask(task: ProjectTask) {
@@ -2431,36 +2436,43 @@ function view(record: ProjectRecord, folder: string): ProjectView {
     folder,
     lead: record.lead,
     ...(record.earlierLeads && { earlierLeads: record.earlierLeads }),
-    tasks: record.tasks.map(({ id, state, workers, resolvedSummary }) => ({
-      id,
-      state,
-      ...(resolvedSummary && { resolvedSummary }),
-      workers: workers.map(
-        ({
-          id,
-          label,
-          harness,
-          state,
-          modelId,
-          appSessionId,
-          pullRequestUrl,
-          sharedWorktreeFrom,
-          lastReport,
-          reportedAt,
-        }) => ({
-          id,
-          label,
-          harness,
-          state,
-          ...(modelId && { modelId }),
-          ...(appSessionId && { appSessionId }),
-          ...(pullRequestUrl && { pullRequestUrl }),
-          ...(sharedWorktreeFrom && { sharedWorktreeFrom }),
-          ...(lastReport && { lastReport }),
-          ...(reportedAt !== undefined && { reportedAt }),
-        }),
-      ),
-    })),
+    tasks: record.tasks.map(({ id, title: planTitle, state, workers, resolvedSummary }) => {
+      // Only a record older than titles whose PLAN.md is gone has none.
+      const title = planTitle ?? id;
+      return {
+        id,
+        title,
+        state,
+        ...(resolvedSummary && { resolvedSummary }),
+        workers: workers.map(
+          ({
+            id,
+            title: workerTitle,
+            label,
+            harness,
+            state,
+            modelId,
+            appSessionId,
+            pullRequestUrl,
+            sharedWorktreeFrom,
+            lastReport,
+            reportedAt,
+          }) => ({
+            id,
+            title: workerTitle ?? title,
+            label,
+            harness,
+            state,
+            ...(modelId && { modelId }),
+            ...(appSessionId && { appSessionId }),
+            ...(pullRequestUrl && { pullRequestUrl }),
+            ...(sharedWorktreeFrom && { sharedWorktreeFrom }),
+            ...(lastReport && { lastReport }),
+            ...(reportedAt !== undefined && { reportedAt }),
+          }),
+        ),
+      };
+    }),
     // A gate's approver identity and step stay in the sidecar.
     waiting: record.waiting.map((item) => ({
       id: item.id,

@@ -13,16 +13,32 @@ const project: ProjectView = {
   tasks: [
     {
       id: 'T1',
+      title: 'Parse nested blocks',
       state: 'done',
       workers: [
-        { id: 'W1', label: 'builder', harness: 'droid', appSessionId: 'w1', state: 'done' },
+        {
+          id: 'W1',
+          title: 'Parse nested blocks',
+          label: 'builder',
+          harness: 'droid',
+          appSessionId: 'w1',
+          state: 'done',
+        },
       ],
     },
     {
       id: 'T2',
+      title: 'Test the parser',
       state: 'working',
       workers: [
-        { id: 'W2', label: 'builder', harness: 'droid', appSessionId: 'w2', state: 'working' },
+        {
+          id: 'W2',
+          title: 'Test the parser',
+          label: 'builder',
+          harness: 'droid',
+          appSessionId: 'w2',
+          state: 'working',
+        },
       ],
     },
   ],
