@@ -21,7 +21,7 @@ import {
 import { readdir } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 import { canvasError, staleDesignSystemBase, storageFailure } from './canvasError.js';
 import { AUTO_DESIGN_SYSTEM } from './presets/auto.js';
 import { DROIDEX_KIT } from './presets/droidexKit.js';

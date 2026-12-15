@@ -4,7 +4,7 @@
 
 import type { DroidTool } from '@factory/droid-sdk/node';
 import type { CanvasErrorCode } from '@droidex/protocol';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 import { canvasError, CanvasCommandError } from './canvasError.js';
 
 /** The recovery each code calls for, unless the failure names a more precise one. */

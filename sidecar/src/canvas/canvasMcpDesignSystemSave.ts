@@ -5,7 +5,7 @@
 // or discards in the document. The agent never changes a saved kit itself, since
 // a kit serves many canvases and a silent change would restyle all of them.
 
-import { z } from 'zod';
+import { z } from 'zod/v3';
 import { boundDiagnostics } from './canvasDiagnostics.js';
 import { CanvasCommandError, canvasError } from './canvasError.js';
 import { applyDocumentChanges, documentChangesSchema } from './designSystemEdits.js';

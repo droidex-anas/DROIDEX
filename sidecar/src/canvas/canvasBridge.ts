@@ -6,7 +6,7 @@
 import { CanvasCaptures, type CanvasCapture } from './canvasCaptures.js';
 import { CanvasWatches } from './canvasWatches.js';
 import { createHash, randomUUID } from 'node:crypto';
-import type { z } from 'zod';
+import type { z } from 'zod/v3';
 import type {
   ServerEvent,
   CanvasCommand,

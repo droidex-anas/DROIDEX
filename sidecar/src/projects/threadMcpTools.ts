@@ -1,5 +1,5 @@
 import { tool } from '@factory/droid-sdk/node';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 import { threadSpawnTool } from './threadSpawnTool.js';
 import { autonomySchema, jsonResult, reasoningSchema, safeTool } from '../mcpToolUtils.js';
 import { requireProjectService } from './service.js';

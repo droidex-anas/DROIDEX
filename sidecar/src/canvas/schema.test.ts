@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import type { z } from 'zod';
+import type { z } from 'zod/v3';
 
 import type * as Contract from '@droidex/protocol';
 import type { AnnotateCanvasInput, Annotation, EditElementInput } from '@droidex/protocol';

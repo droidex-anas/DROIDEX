@@ -1,6 +1,6 @@
 import { automationFilesSchema, automationTargetSchema } from '@droidex/protocol/wire';
 import { tool } from '@factory/droid-sdk/node';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 import { autonomySchema, jsonResult, reasoningSchema, safeTool } from '../mcpToolUtils.js';
 import { getAutomationManager } from './AutomationManager.js';
 import type { AutomationInput, AutomationPatch } from '@droidex/protocol';

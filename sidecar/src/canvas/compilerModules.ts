@@ -1,7 +1,7 @@
 // What the compiler process answers a module read with (moduleDeclarations.ts
 // reads it there), checked here as it crosses back into the sidecar.
 
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 const moduleSpecifierSchema = z.object({
   text: z.string(),

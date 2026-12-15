@@ -21,7 +21,7 @@ import {
 // names and the props the tab lets the user pick before it adds. The compiler checks
 // that each stands alone and builds (catalogCheck.ts).
 
-import { z } from 'zod';
+import { z } from 'zod/v3';
 import { canvasDiagnosticSchema, truncateDiagnosticText } from './canvasDiagnostics.js';
 import { canvasError } from './canvasError.js';
 

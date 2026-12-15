@@ -10,7 +10,7 @@
 import { readdir, realpath } from 'node:fs/promises';
 import path from 'node:path';
 import postcss from 'postcss';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 import { boundDiagnostics } from './canvasDiagnostics.js';
 import { readModules } from './compiler.js';
 import type { ModuleElement } from './compilerModules.js';

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { mkdir, open, readFile, rename, stat, unlink } from 'node:fs/promises';
 import { dirname, isAbsolute } from 'node:path';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 import { DROID_PROFILES, PROVIDER_KINDS, type ThreadInput } from '@droidex/protocol';
 
 import type { Project } from './types.js';

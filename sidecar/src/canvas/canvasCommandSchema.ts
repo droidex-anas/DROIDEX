@@ -1,7 +1,7 @@
 // The validated shape of every `canvas.*` request the pane may send. The
 // renderer mirror in protocol.ts must describe exactly what this accepts.
 
-import { z } from 'zod';
+import { z } from 'zod/v3';
 import { annotateCanvasInputSchema } from './canvasAnnotationSchema.js';
 import { documentIdSchema } from './designSystemDocument.js';
 import { DESIGN_SYSTEM_LIMITS, designSystemObjectSchema } from './designSystems.js';

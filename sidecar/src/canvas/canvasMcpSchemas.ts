@@ -1,7 +1,7 @@
 // The argument schemas of the canvas MCP tools. Every tool runs under the
 // current turn's lease; scopeId is optional and only names one of its leases.
 
-import { z } from 'zod';
+import { z } from 'zod/v3';
 import { kitSaveShape } from './canvasMcpDesignSystemSave.js';
 import { annotateCanvasInputSchema } from './canvasAnnotationSchema.js';
 import { elementStylesSchema, removeFramesInputSchema } from '@droidex/protocol/wire';

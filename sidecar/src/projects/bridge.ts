@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from 'zod/v3';
 import type { ServerEvent, ProjectEvent } from '@droidex/protocol';
 import type { ProjectService } from './ProjectService.js';
 import { threadInputSchema } from './store.js';

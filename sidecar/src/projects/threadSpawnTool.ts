@@ -1,5 +1,5 @@
 import { tool } from '@factory/droid-sdk/node';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 import { DROID_PROFILES, PROVIDER_KINDS } from '@droidex/protocol';
 import { enabledDroidProfiles } from '../droidProfiles.js';
 import { autonomySchema, jsonResult, reasoningSchema, safeTool } from '../mcpToolUtils.js';
