@@ -25,7 +25,7 @@ import { ProjectAgentAvatar, ProjectAgentStack } from './ProjectAgentAvatar';
 import { taskName, workerAgent, type ProjectAgent } from './projectNames';
 import { outputsByTask } from './projectOutputs';
 import { taskStatus, workerStatus, type Waited } from './statusWords';
-import { PullRequestChip, StatusLine, WorkerHarness } from './TaskBadges';
+import { PullRequestChip, StatusLine, StatusWithHarness, WorkerHarness } from './TaskBadges';
 import { groupTasks } from './taskGroups';
 import type { ProjectRead } from './useProjectRead';
 
@@ -333,7 +333,11 @@ function TaskRow({
           )}
           {provider && !several && (
             <span className="pointer-events-none flex min-w-0 items-center gap-2 text-caption text-muted">
-              <WorkerHarness provider={provider} modelId={session?.modelId ?? worker?.modelId} />
+              <WorkerHarness
+                provider={provider}
+                modelId={session?.modelId ?? worker?.modelId}
+                mark={!worker}
+              />
               {pullRequests > 0 && (
                 <span className="shrink-0">· {countLabel(pullRequests, 'PR')}</span>
               )}
@@ -418,8 +422,11 @@ function WorkerRow({
       >
         <span className="pointer-events-none flex min-w-0 items-center gap-2 text-caption text-muted">
           <ProjectAgentAvatar agent={workerAgent(project, worker, harness)} />
-          <StatusLine status={workerStatus(worker)} />
-          <WorkerHarness provider={harness} modelId={session?.modelId ?? worker.modelId} />
+          <StatusWithHarness
+            status={workerStatus(worker)}
+            provider={harness}
+            modelId={session?.modelId ?? worker.modelId}
+          />
         </span>
       </RowFrame>
     </li>

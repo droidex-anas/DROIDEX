@@ -63,13 +63,16 @@ export function SharedWorktreeMark({ from }: { from: ProjectAgent }) {
 
 /**
  * A model's name short enough for a row: DroidProxy's prefix, a trailing
- * bracketed or parenthesised qualifier, and a raw id's namespace come off.
+ * bracketed or parenthesised qualifier, a raw id's namespace, and the brand
+ * its harness already names ("Claude Code · Opus 5.5") come off.
  */
-function shortModel(name: string): string {
+function shortModel(name: string, harness: string): string {
   const short = shortModelName(name);
   const qualifier = short.search(/\s[[(]/);
   const trimmed = qualifier > 0 ? short.slice(0, qualifier) : short;
-  return trimmed.includes(' ') ? trimmed : (trimmed.split(':').at(-1) ?? trimmed);
+  if (!trimmed.includes(' ')) return trimmed.split(':').at(-1) ?? trimmed;
+  const brand = `${harness.split(' ')[0]} `;
+  return trimmed.startsWith(brand) ? trimmed.slice(brand.length) : trimmed;
 }
 
 /** The model's catalog name, or its id when the catalog no longer lists it. */
@@ -85,13 +88,19 @@ function useModelName(provider: ProviderKind, modelId: string | undefined) {
   );
 }
 
-/** The harness mark and a short model name, such as "Codex · GPT-5"; the full name shows on hover. */
+/**
+ * The harness and a short model name, such as "Codex · GPT-5"; the full name
+ * shows on hover. The harness's mark leads it only where no avatar on the line
+ * already carries it.
+ */
 export function WorkerHarness({
   provider,
   modelId,
+  mark = false,
 }: {
   provider: ProviderKind;
   modelId: string | undefined;
+  mark?: boolean;
 }) {
   const model = useModelName(provider, modelId);
   const harness = PROVIDER_LABELS[provider];
@@ -102,9 +111,30 @@ export function WorkerHarness({
       className="pointer-events-auto relative flex min-w-0"
     >
       <span className="flex min-w-0 items-center gap-1.5 text-caption text-muted">
-        <ModelIcon provider={PROVIDER_MARKS[provider]} size={12} />
-        <span className="truncate">{model ? `${harness} · ${shortModel(model)}` : harness}</span>
+        {mark && <ModelIcon provider={PROVIDER_MARKS[provider]} size={12} />}
+        <span className="truncate">
+          {model ? `${harness} · ${shortModel(model, harness)}` : harness}
+        </span>
       </span>
     </Tooltip>
+  );
+}
+
+/** A worker's status and where it runs, as one line: "Working · Claude Code · Opus 5.5". */
+export function StatusWithHarness({
+  status,
+  provider,
+  modelId,
+}: {
+  status: StatusWords;
+  provider: ProviderKind;
+  modelId: string | undefined;
+}) {
+  return (
+    <span className="flex min-w-0 items-center gap-1 text-caption text-muted">
+      <StatusLine status={status} />
+      <span aria-hidden="true">·</span>
+      <WorkerHarness provider={provider} modelId={modelId} />
+    </span>
   );
 }

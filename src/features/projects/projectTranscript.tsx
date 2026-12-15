@@ -16,6 +16,14 @@ const FORWARDED = /^Forwarded from project chat \(user message [^)\r\n]+\):\n\n/
 const FROM_LEAD = 'From the lead:\n\n';
 const BRIEF = /^(?:You are continuing T[1-9][0-9]?\. [^\n]*\n\n)?# T[1-9][0-9]?: [^\n]*\ngoal: /;
 const BRIEF_HEADING = /^# T[1-9][0-9]?: /m;
+// A report's status (formats.ts HANDOFF_STATUSES) as what the worker did.
+const REPORTED = new Map([
+  ['done', 'finished'],
+  ['blocked', 'is blocked'],
+  ['needs input', 'needs a decision'],
+  ['stopped', 'stopped'],
+  ['working', 'sent an update'],
+]);
 // How a worker's report, question or request opens in the lead's wake
 // (ProjectService.report, workerTools.ask, ProjectRuntime.wakeForWorkerPrompt);
 // older chats name only the task.
@@ -34,7 +42,7 @@ export function projectTranscriptFor(project: ProjectView) {
     const worker = workerId ? findWorker(project, workerId)?.worker : undefined;
     const name = worker?.title ?? findTask(project, taskId)?.title ?? 'A worker';
     let said = `${name} asked the lead`;
-    if (status) said = `${name} reported: ${status}`;
+    if (status) said = `${name} ${REPORTED.get(status) ?? 'reported'}`;
     else if (asking) said = `${name} is asking ${asking}`;
     return {
       lead: said,

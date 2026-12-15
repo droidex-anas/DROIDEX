@@ -1,12 +1,13 @@
 import { useEffect, useRef, type ReactNode, type RefObject } from 'react';
 import { ArrowLeft, ExternalLink, PanelRight } from '@droidex/icons';
 import type { ArtifactRecord, ProjectPlan, ProjectView } from '@droidex/protocol';
-import { useStoreDispatch } from '../../hooks/useStore';
+import { useStoreDispatch, useStoreSelector } from '../../hooks/useStore';
 import { Button } from '../../components/ui/Button';
 import { Tooltip } from '../../components/ui/Tooltip';
 import { PaneResizeHandle } from '../../components/utility/PaneResizeHandle';
 import { ArtifactView, HandoffView } from './PanelPreviews';
-import { findWorker, taskName } from './projectNames';
+import { ProjectAgentAvatar } from './ProjectAgentAvatar';
+import { findWorker, taskName, workerAgent } from './projectNames';
 import { TasksHome } from './TasksHome';
 import type { ProjectRead } from './useProjectRead';
 import { WorkerDetail } from './WorkerDetail';
@@ -62,6 +63,12 @@ export function ProjectPanel({
     onOpen({ kind: 'worker', workerId });
   };
   const depth = views.length;
+  const shown = view?.kind === 'worker' ? findWorker(project, view.workerId) : undefined;
+  // The harness its chat runs on now, as the worker view's header names it.
+  const shownHarness = useStoreSelector((state) => {
+    const id = shown?.worker.appSessionId;
+    return id && id in state.sessions ? state.sessions[id].provider : undefined;
+  });
 
   // Opening a view puts focus on the way back; coming home puts it on the heading.
   const shownDepth = useRef(depth);
@@ -74,6 +81,7 @@ export function ProjectPanel({
   let title: string;
   let body: ReactNode;
   let action: ReactNode = null;
+  let face: ReactNode = null;
   if (!view) {
     title = 'Tasks';
     body = (
@@ -92,8 +100,15 @@ export function ProjectPanel({
       </div>
     );
   } else if (view.kind === 'worker') {
-    const found = findWorker(project, view.workerId);
+    const found = shown;
     title = found?.worker.title ?? 'Worker';
+    if (found)
+      face = (
+        <ProjectAgentAvatar
+          agent={workerAgent(project, found.worker, shownHarness ?? found.worker.harness)}
+          size="lg"
+        />
+      );
     body = found ? (
       <WorkerDetail
         key={found.worker.id}
@@ -169,6 +184,7 @@ export function ProjectPanel({
             onClick={onBack}
           />
         )}
+        {face}
         <h2
           ref={headingRef}
           tabIndex={-1}

@@ -228,7 +228,10 @@ test("inside a Project, a worker's report or request names the worker, never its
     ].join('\n');
   // Written exactly as the sidecar's ProjectService.report and workerTools.ask write them.
   assert.deepEqual(leads(wake('T2 (W3, writer, Codex) reported done: T2 done: migrated')), [
-    'Write the migration reported: done',
+    'Write the migration finished',
+  ]);
+  assert.deepEqual(leads(wake('T2 (W3, writer, Codex) reported needs input: T2 needs input')), [
+    'Write the migration needs a decision',
   ]);
   assert.deepEqual(leads(wake('T2 (W3, writer, Codex) choice (request 9c1d): Which port?')), [
     'Write the migration asked the lead',

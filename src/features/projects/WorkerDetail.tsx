@@ -7,10 +7,9 @@ import PermissionInline from '../../components/PermissionInline';
 import PromptInput from '../../components/PromptInput';
 import { Button } from '../../components/ui/Button';
 import { SessionFeed } from './SessionFeed';
-import { ProjectAgentAvatar } from './ProjectAgentAvatar';
 import { findWorker, workerAgent } from './projectNames';
 import { workerStatus } from './statusWords';
-import { PullRequestChip, SharedWorktreeMark, StatusLine, WorkerHarness } from './TaskBadges';
+import { PullRequestChip, SharedWorktreeMark, StatusWithHarness } from './TaskBadges';
 import { unreadable } from './waitingEntries';
 import { workerPullRequest } from './workerPullRequest';
 
@@ -54,9 +53,11 @@ export function WorkerDetail({
   return (
     <div data-testid="project-worker-detail" className="flex min-h-0 flex-1 flex-col">
       <div className="flex min-w-0 shrink-0 flex-wrap items-center gap-x-2 gap-y-1 px-4 pb-3 text-caption text-muted">
-        <ProjectAgentAvatar agent={workerAgent(project, worker, harness)} size="lg" />
-        <StatusLine status={workerStatus(worker)} />
-        <WorkerHarness provider={harness} modelId={session?.modelId ?? worker.modelId} />
+        <StatusWithHarness
+          status={workerStatus(worker)}
+          provider={harness}
+          modelId={session?.modelId ?? worker.modelId}
+        />
         {sharedWith && <SharedWorktreeMark from={workerAgent(project, sharedWith)} />}
         <span className="flex-1" />
         {worker.state === 'done' && (
