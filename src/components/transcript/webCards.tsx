@@ -8,8 +8,17 @@ import {
   webSourceName,
 } from '../../lib/webToolResults';
 import { LazyBoundary } from '../ui/LazyBoundary';
-import { Caret, ChatSkeleton, ErrorTag, InterruptedTag } from './primitives';
-import { RowBody, RowEnd, RowLine, RowObject, RowToggle, RowVerb, ToolPanel } from './row';
+import { Caret, ChatSkeleton, InterruptedTag } from './primitives';
+import {
+  FailedMark,
+  FailureMessage,
+  RowBody,
+  RowEnd,
+  RowLine,
+  RowObject,
+  RowToggle,
+  RowVerb,
+} from './row';
 import { Badge } from '../ui/Badge';
 
 // The result cards and page bodies load when a row first opens.
@@ -24,13 +33,7 @@ function LazyWebBody({ children }: { children: React.ReactNode }) {
   return (
     <LazyBoundary
       loading={<ChatSkeleton />}
-      error={
-        <ToolPanel tone="danger">
-          <p className="text-body text-danger">
-            The results didn&apos;t load. Reload the window to try again.
-          </p>
-        </ToolPanel>
-      }
+      error={<FailureMessage text="The results didn't load. Reload the window to try again." />}
     >
       {children}
     </LazyBoundary>
@@ -127,7 +130,7 @@ function fetchTrailing(
   badge: string | null,
 ): React.ReactNode {
   if (interrupted) return <InterruptedTag />;
-  if (error) return <ErrorTag />;
+  if (error) return null;
   if (badge)
     return (
       <RowEnd>
@@ -188,7 +191,8 @@ export function WebFetchCard({
           setOpen((o) => !o);
         }}
       >
-        <RowVerb>Fetched</RowVerb>
+        {error && <FailedMark />}
+        <RowVerb failed={error}>{error ? "Couldn't fetch" : 'Fetched'}</RowVerb>
         <RowObject>{url.length > 0 ? url : displayTitle}</RowObject>
         <Caret open={expanded} />
         {trailing}

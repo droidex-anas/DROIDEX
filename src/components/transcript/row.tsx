@@ -1,7 +1,8 @@
 import { useState, type ReactNode } from 'react';
+import { AlertTriangle } from '@droidex/icons';
 import { stripAnsi } from '../../lib/tools';
 import { cn } from '../ui/cn';
-import { Caret, ErrorTag, Expand, firstLine, linkify } from './primitives';
+import { Caret, Expand, firstLine, linkify } from './primitives';
 
 // One anatomy for the transcript's tool and step rows
 // (docs/design-system/components/TranscriptRow.md): a single `body` line that
@@ -38,22 +39,92 @@ export function RowLine({ children }: { children: ReactNode }) {
   return <div className={`group ${LINE}`}>{children}</div>;
 }
 
-/** What the row did; while the call runs it shimmers in its live form. */
+/** What the row did; while the call runs it shimmers in its live form, and a
+ *  call that did not happen says so in the muted tone. */
 export function RowVerb({
   live = false,
+  failed = false,
   className,
   children,
 }: {
   live?: boolean;
+  failed?: boolean;
   className?: string;
   children: ReactNode;
 }) {
+  let tone = 'text-secondary';
+  if (failed) tone = 'text-muted';
+  if (live) tone = 'shimmer-text font-medium';
+  return <span className={cn('shrink-0', tone, className)}>{children}</span>;
+}
+
+/** The small glyph before the verb of a call that did not happen. A model
+ *  retries its calls, so a failure is quiet: red is for destructive actions. */
+export function FailedMark() {
+  return <AlertTriangle aria-hidden="true" className="size-icon-sm shrink-0 text-muted" />;
+}
+
+// A validation message leads each line with the path of the field it is
+// about (`tasks.0.id: String must…`); the reader needs only the words.
+const SCHEMA_PATH = /^[ \t]*[A-Za-z_$][\w$]*(?:\.[\w$]+|\[\d+\])*:[ \t]+(?=[A-Z])/gm;
+
+/** What a failed call said, as words to read: no `Error:` lead, no schema paths. */
+function failureWords(text: string): string {
+  return stripAnsi(text)
+    .trim()
+    .replace(/^error:\s*/i, '')
+    .replace(SCHEMA_PATH, '');
+}
+
+/** A failure's message on the ordinary tool panel. */
+export function FailureMessage({ text }: { text: string }) {
   return (
-    <span
-      className={cn('shrink-0', live ? 'shimmer-text font-medium' : 'text-secondary', className)}
-    >
-      {children}
-    </span>
+    <ToolPanel>
+      <p className="max-h-56 overflow-auto whitespace-pre-wrap break-words text-body text-secondary">
+        {linkify(failureWords(text) || 'The call failed without saying why.')}
+      </p>
+    </ToolPanel>
+  );
+}
+
+/** A call that did not happen: its first words on the row, the rest (or the
+ *  fields it failed with, as `children`) behind the row's toggle. */
+export function FailedRow({
+  verb,
+  message,
+  children,
+}: {
+  verb: string;
+  message: string;
+  children?: ReactNode;
+}) {
+  const [open, setOpen] = useState(false);
+  const words = failureWords(message);
+  const head = firstLine(words);
+  // A first line long enough to be cut off on the row opens in full.
+  const more =
+    children ?? (words !== head || head.length > 80 ? <FailureMessage text={message} /> : null);
+  const line = (
+    <>
+      <FailedMark />
+      <RowVerb failed>{verb}</RowVerb>
+      {head && <RowObject title={head}>{head}</RowObject>}
+    </>
+  );
+  if (!more) return <RowLine>{line}</RowLine>;
+  return (
+    <div>
+      <RowToggle
+        open={open}
+        onToggle={() => {
+          setOpen((o) => !o);
+        }}
+      >
+        {line}
+        <Caret open={open} />
+      </RowToggle>
+      <RowBody open={open}>{more}</RowBody>
+    </div>
   );
 }
 
@@ -92,7 +163,6 @@ const PANEL_TONE = {
   neutral: 'bg-elevated/50',
   quiet: 'bg-elevated/30',
   recessed: 'bg-bg/50',
-  danger: 'bg-danger-soft',
 } as const;
 
 /** The tone-separated panel a row's output, answers or diff sit in. `flush`
@@ -126,7 +196,6 @@ export function ToolPanel({
 const OUTPUT_TONE = {
   muted: 'text-muted',
   faint: 'text-muted/80',
-  danger: 'text-danger',
 } as const;
 
 /** Captured text, as the tool wrote it; long output scrolls inside the panel. */
@@ -152,44 +221,13 @@ export function ToolOutput({
   );
 }
 
-// A standalone failed result (or a pure error event) rendered as a collapsible
-// row: a red "error" tag with the first line, expanding to the full message,
-// or to `children` when the failure came as fields. An error reads like the
-// other turn rows ("Worked for 12s"): a disclosure whose label names the error,
-// with the tag at the row's right edge.
-export function ErrorLine({
-  text,
-  attempts,
-  children,
-}: {
-  text: string;
-  attempts?: number;
-  children?: ReactNode;
-}) {
-  const [open, setOpen] = useState(false);
-  const body = stripAnsi(text).trim();
-  const head = firstLine(body);
-  const label = /^error\b/i.test(head) ? head : `Error: ${head}`;
+/** A turn's own error event: quiet like a failed call, since the harness
+ *  usually retries; the attempts it took say so. */
+export function ErrorLine({ text, attempts }: { text: string; attempts?: number }) {
   return (
-    <div>
-      <RowToggle
-        open={open}
-        onToggle={() => {
-          setOpen((o) => !o);
-        }}
-      >
-        <span className="min-w-0 truncate text-secondary">{label}</span>
-        {attempts ? <span className="shrink-0 text-muted">· {attempts} attempts</span> : null}
-        <Caret open={open} />
-        <RowEnd>
-          <ErrorTag />
-        </RowEnd>
-      </RowToggle>
-      <RowBody open={open}>
-        <ToolPanel tone="danger" className="text-body">
-          {children ?? <ToolOutput tone="danger">{linkify(body)}</ToolOutput>}
-        </ToolPanel>
-      </RowBody>
-    </div>
+    <FailedRow
+      verb={attempts ? `Failed after ${String(attempts)} attempts` : 'Failed'}
+      message={text}
+    />
   );
 }

@@ -2,8 +2,8 @@ import { useState } from 'react';
 import type { TranscriptEvent } from '@droidex/protocol';
 import { stripAnsi, toolArgString } from '../../lib/tools';
 import { SkillIcon } from '../icons/SkillIcon';
-import { Caret, ErrorTag, InterruptedTag } from './primitives';
-import { RowBody, RowLine, RowObject, RowToggle, RowVerb } from './row';
+import { Caret, InterruptedTag } from './primitives';
+import { FailedMark, RowBody, RowLine, RowObject, RowToggle, RowVerb } from './row';
 import { ToolCallCard } from './commandCard';
 
 function skillName(args: unknown): string | undefined {
@@ -41,13 +41,15 @@ export function SkillCard({
   const expanded = open || forceOpen;
   const label = (
     <>
-      <SkillIcon className="size-icon-sm shrink-0" />
-      <RowVerb live={running}>Skill</RowVerb>
+      {error && !running ? <FailedMark /> : <SkillIcon className="size-icon-sm shrink-0" />}
+      <RowVerb live={running} failed={error}>
+        {error && !running ? "Couldn't run the skill" : 'Skill'}
+      </RowVerb>
       {name ? <span className="min-w-0 truncate font-medium text-skill">{name}</span> : null}
       {detail ? <RowObject>{detail}</RowObject> : null}
     </>
   );
-  const tags = <>{interrupted ? <InterruptedTag /> : error && <ErrorTag />}</>;
+  const tags = interrupted && <InterruptedTag />;
   if (!collapsible) {
     return (
       <RowLine>
@@ -69,7 +71,7 @@ export function SkillCard({
         {tags}
       </RowToggle>
       <RowBody open={expanded}>
-        <ToolCallCard heading={null} output={out} images={images} error={error} />
+        <ToolCallCard output={out} images={images} error={error} />
       </RowBody>
     </div>
   );

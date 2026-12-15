@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from 'react';
+import { Meter, type MeterTone } from '../ui/Meter';
 import { Tooltip } from '../ui/Tooltip';
 import { Gauge, X } from '@droidex/icons';
 
@@ -9,7 +10,6 @@ import {
   meterLabel,
   paceLabel,
   updatedLabel,
-  usedLabel,
 } from '../../features/usage/usageCopy';
 import { usagePace } from '../../features/usage/usagePace';
 import { refreshUsage } from '../../features/usage/useProviderUsage';
@@ -149,49 +149,35 @@ function UsageBody({
   );
 }
 
-// Reset and pace wrap under the window's name on a narrow composer. A stale
-// figure's bar is muted, so it never reads as fresh.
+// A stale figure's bar is muted, so it never reads as fresh.
 function MeterRow({ meter, stale, now }: { meter: UsageMeter; stale: boolean; now: number }) {
   const pace = usagePace(meter, now);
   const urgent = pace !== undefined && pace.kind !== 'lasts';
-  let fill = urgent ? 'bg-warning' : 'bg-secondary';
-  if (stale) fill = 'bg-muted';
+  let tone: MeterTone = urgent ? 'warning' : 'normal';
+  if (stale) tone = 'stale';
   const resetsIn =
     meter.resetsAt !== undefined && meter.resetsAt > now
       ? `Resets in ${formatDuration(meter.resetsAt - now)}`
       : undefined;
   return (
-    <li className="flex min-w-0 flex-col gap-1">
-      <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-3 tabular-nums">
-        <span className="flex min-w-0 items-baseline gap-1">
-          <span className="truncate text-secondary">{meterLabel(meter)}</span>
-          <span className="shrink-0 text-muted">·</span>
-          <span className="shrink-0 text-primary">{usedLabel(meter.usedPercent)}</span>
-        </span>
-        <span className="flex min-w-0 items-baseline gap-1 text-muted">
-          {resetsIn && meter.resetsAt !== undefined && (
-            <Tooltip label={`Resets ${formatResetTime(meter.resetsAt, now)}`}>
-              <span>{resetsIn}</span>
-            </Tooltip>
-          )}
-          {resetsIn && pace && <span>·</span>}
-          {pace && <span className={urgent ? 'text-secondary' : ''}>{paceLabel(pace)}</span>}
-        </span>
-      </div>
-      <div
-        role="meter"
-        aria-label={meterLabel(meter)}
-        aria-valuemin={0}
-        aria-valuemax={100}
-        aria-valuenow={Math.round(meter.usedPercent)}
-        className="h-1 w-full overflow-hidden rounded-full bg-elevated"
-      >
-        <div
-          className={`h-full rounded-full ${fill}`}
-          style={{ width: `${String(meter.usedPercent)}%` }}
-        />
-      </div>
-    </li>
+    <Meter
+      label={meterLabel(meter)}
+      usedPercent={meter.usedPercent}
+      tone={tone}
+      trailing={
+        (resetsIn ?? pace) && (
+          <>
+            {resetsIn && meter.resetsAt !== undefined && (
+              <Tooltip label={`Resets ${formatResetTime(meter.resetsAt, now)}`}>
+                <span>{resetsIn}</span>
+              </Tooltip>
+            )}
+            {resetsIn && pace && <span>·</span>}
+            {pace && <span className={urgent ? 'text-secondary' : ''}>{paceLabel(pace)}</span>}
+          </>
+        )
+      }
+    />
   );
 }
 

@@ -24,7 +24,7 @@ import { classifyEvent } from '../../lib/transcript';
 import { compactPath } from '../../lib/pathDisplay';
 import { StreamingCaret } from '../StreamingCaret';
 import { Caret, ChatSkeleton, Expand, linkify, useElapsed } from './primitives';
-import { ErrorLine, RowBody, RowToggle, ToolOutput, ToolPanel } from './row';
+import { FailedRow, RowBody, RowToggle, ToolOutput, ToolPanel } from './row';
 import { CommandCard, CommandLine } from './commandCard';
 import { TranscriptImage } from '../media/TranscriptImage';
 import { ProjectTranscript } from './projectTranscript';
@@ -632,7 +632,7 @@ export function renderToolEvents(
     // its diff run) renders as a compact, expandable error rather than a dump.
     const failed = e.kind === 'tool_result' && e.isError;
     const plain = failed ? (
-      <ErrorLine key={e.id} text={body} />
+      <FailedRow key={e.id} verb="Couldn't run a tool" message={body} />
     ) : (
       <ToolPanel key={e.id} tone="recessed">
         <ToolOutput tone="faint">{linkify(body)}</ToolOutput>

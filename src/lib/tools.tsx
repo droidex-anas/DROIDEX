@@ -128,19 +128,44 @@ function toolObjectKind(
 // Past this many, a row of loaded tools says how many instead of naming each.
 const NAMED_LOADED_TOOLS = 3;
 
-// A tool search that names its tools (`select:server___tool_a,server___tool_b`)
-// loads those definitions rather than searching, so it reads as the tools it
-// loaded, by their readable names, with the server as the source when they
-// all share one.
-function loadedTools(args: Record<string, unknown>): ToolCallLabel | null {
-  const query = typeof args.query === 'string' ? args.query.trim() : '';
+/** A tool a tool search loaded, by its readable name and server. */
+export interface LoadedTool {
+  name: string;
+  server?: string;
+}
+
+// `mcp__server__tool`, `server___tool`, or Droid's `server__tool`.
+function loadedTool(entry: string): LoadedTool {
+  let { server, tool } = splitToolName(entry);
+  const droid = server ? null : /^(.+?)__(.+)$/.exec(entry);
+  if (droid) [, server, tool] = droid;
+  // DROIDEX's own servers go by the names the app gives them ("Library"); its
+  // chats and Projects server is the app itself.
+  const own = server && /^droidex[_-](.+)$/.exec(server)?.[1];
+  if (own) server = own === 'sessions' ? 'DROIDEX' : humanizeToolName(own);
+  return {
+    name: humanizeToolName(tool),
+    ...(server && { server: server.replace(/[_-]+/g, ' ') }),
+  };
+}
+
+/** The tools a tool search that names them (`select:server__a,server__b`) loaded. */
+export function loadedToolsOf(args: unknown): LoadedTool[] {
+  const query = toolArgString(args, 'query')?.trim() ?? '';
   const match = /^select:(.+)$/i.exec(query);
-  if (!match) return null;
-  const tools = match[1]
+  if (!match) return [];
+  return match[1]
     .split(',')
     .map((entry) => entry.trim())
     .filter(Boolean)
-    .map(splitToolName);
+    .map(loadedTool);
+}
+
+// A tool search that names its tools loads those definitions rather than
+// searching, so it reads as the tools it loaded, by their readable names,
+// with the server as the source when they all share one.
+function loadedTools(args: Record<string, unknown>): ToolCallLabel | null {
+  const tools = loadedToolsOf(args);
   if (tools.length === 0) return null;
   const servers = new Set(tools.map((tool) => tool.server));
   const [server] = servers;
@@ -150,10 +175,20 @@ function loadedTools(args: Record<string, unknown>): ToolCallLabel | null {
     object:
       tools.length > NAMED_LOADED_TOOLS
         ? `${String(tools.length)} tools`
-        : tools.map((tool) => humanizeToolName(tool.tool)).join(', '),
+        : tools.map((tool) => tool.name).join(', '),
     objectKind: 'text',
-    source: servers.size === 1 && server ? server.replace(/[_-]+/g, ' ') : undefined,
+    source: servers.size === 1 ? server : undefined,
   };
+}
+
+/** Whether a loaded-tools row already names each tool and their one server. */
+export function namesEveryLoadedTool(args: unknown): boolean {
+  const tools = loadedToolsOf(args);
+  return (
+    tools.length > 0 &&
+    tools.length <= NAMED_LOADED_TOOLS &&
+    new Set(tools.map((tool) => tool.server)).size === 1
+  );
 }
 
 const SCRIPT_INPUT_OPENER = /^\/\/\s*@input:\s*\S+\s*<<\s*['"]?([^'"\s]+)['"]?\s*$/;
@@ -258,6 +293,24 @@ export function describeToolCall(
   args?: unknown,
   outcome: ToolCallOutcome = {},
   labelProjectTool?: ProjectToolLabel,
+): ToolCallLabel {
+  const label = labelToolCall(name, args, outcome, labelProjectTool);
+  // DROIDEX's own tools already say what they did not do ("Didn't start").
+  if (!outcome.failed || label.verb.startsWith("Didn't")) return label;
+  // A server's tool goes by its own name ("Couldn't create issue"); a
+  // first-party one by what it does ("Couldn't read").
+  const { cat } = toolMeta(name, args);
+  const { server, tool } = splitToolName(name ?? '');
+  const action =
+    server || cat === 'other' ? humanizeToolName(droidexTool(name)?.tool ?? tool) : CAT_LABEL[cat];
+  return { ...label, verb: `Couldn't ${action.toLowerCase() || 'run the tool'}` };
+}
+
+function labelToolCall(
+  name: string | undefined,
+  args: unknown,
+  outcome: ToolCallOutcome,
+  labelProjectTool: ProjectToolLabel | undefined,
 ): ToolCallLabel {
   const { cat, detail } = toolMeta(name, args);
   const a = args && typeof args === 'object' ? (args as Record<string, unknown>) : {};

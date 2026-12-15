@@ -225,11 +225,13 @@ export default {
       // aligns its text to it (the column plus the composer's own 22px text
       // inset on each side), the share of the column a prompt bubble may take,
       // and the two page measures ui/Page centres its column at (rules.md
-      // "Frame").
+      // "Frame"). A chat card (usage meters) keeps a measure of its own, so it
+      // reads as a card in the column and fills a narrow panel.
       maxWidth: {
         transcript: '46rem',
         composer: 'calc(46rem + 44px)',
         bubble: '70%',
+        'chat-card': '35rem',
         'page-reading': '672px',
         'page-wide': '960px',
         'dialog-confirm': '440px',
