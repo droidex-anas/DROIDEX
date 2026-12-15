@@ -113,13 +113,11 @@ export function SidebarProjects() {
           watching || count > 0 ? (
             <span className="flex items-center gap-1.5">
               {watching && (
-                <span
-                  data-testid="sidebar-project-watching"
-                  title="Auto-fix PR is watching CI & comments"
-                  className="flex"
-                >
-                  <GitPullRequest aria-hidden="true" className="size-icon-sm" />
-                </span>
+                <Tooltip label="Auto-fix PR is watching CI & comments">
+                  <span data-testid="sidebar-project-watching" className="flex">
+                    <GitPullRequest aria-hidden="true" className="size-icon-sm" />
+                  </span>
+                </Tooltip>
               )}
               {count > 0 && (
                 <CountBadge size="sm" aria-hidden="true">

@@ -387,7 +387,7 @@ test('a Project tool says what it did to the Project, under any harness prefix',
       { kind: 'pull-request', task: 'T1', note: 'x' },
       JSON.stringify({ url: 'https://github.com/o/r/pull/7' }),
     ),
-    'Set a wake on PR #7',
+    'Watching PR #7 for checks and reviews',
   );
   assert.equal(
     tool(project('set_wake'), { kind: 'limit-reset', harness: 'claude', note: 'x' }),

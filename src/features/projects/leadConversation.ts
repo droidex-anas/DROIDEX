@@ -64,6 +64,45 @@ export function workerWake(body: string): WorkerWake | undefined {
   };
 }
 
+// How the pull request watcher words what changed (ProjectWakeQueue.changes),
+// with the note the lead set on the wake after it (ProjectService.firePullRequestWake).
+const WATCHED = /^(https:\/\/\S+?\/pull\/(\d+))\/?: (.+?)\.(?: \(([\s\S]*)\))?$/;
+const REVIEW = 'review decision is now ';
+const CHANGES = new Map([
+  ['merged', 'merged'],
+  ['closed', 'closed'],
+  ['checks failed', 'checks failed'],
+  ['checks passed', 'checks passed'],
+  [`${REVIEW}APPROVED`, 'approved'],
+  [`${REVIEW}CHANGES_REQUESTED`, 'changes requested'],
+  [`${REVIEW}REVIEW_REQUIRED`, 'review required'],
+  [`${REVIEW}none`, 'review cleared'],
+]);
+// The changes that ask someone to act.
+const NEEDS_WORK = new Set(['checks failed', 'changes requested']);
+
+export interface PullRequestChange {
+  url: string;
+  number: string;
+  changes: { said: string; warn: boolean }[];
+  note?: string;
+}
+
+/** What changed on a watched pull request, from its wake section; undefined for other words. */
+export function pullRequestChange(body: string): PullRequestChange | undefined {
+  const watched = WATCHED.exec(body.trim());
+  if (!watched) return undefined;
+  const [, url, number, reasons, note] = watched;
+  const said = reasons.split('; ').map((reason) => CHANGES.get(reason));
+  if (said.some((words) => words === undefined)) return undefined;
+  return {
+    url,
+    number,
+    changes: said.map((words = '') => ({ said: words, warn: NEEDS_WORK.has(words) })),
+    ...(note && { note }),
+  };
+}
+
 export interface AnswerStep {
   call: TranscriptEvent;
   result: TranscriptEvent | undefined;

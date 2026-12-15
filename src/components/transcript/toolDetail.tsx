@@ -633,27 +633,56 @@ function checkCounts(value: unknown): string | undefined {
   return parts.length > 0 ? parts.join(', ') : undefined;
 }
 
+// What pr_status answers (leadTools.ts), as the user would say it.
+const PR_STATES = new Map([
+  ['open', 'Open'],
+  ['merged', 'Merged'],
+  ['closed', 'Closed'],
+]);
+const REVIEWS = new Map([
+  ['approved', 'Approved'],
+  ['changes requested', 'Changes requested'],
+  ['review required', 'Waiting for a review'],
+  ['none', 'No decision yet'],
+]);
+const MERGEABLE = new Map([
+  ['yes', 'Yes'],
+  ['no', 'No, it has conflicts'],
+  ['unknown', 'Not known yet'],
+]);
+
 function PullRequestPreview({ result }: { result: Fields }) {
   const url = textOf(result.url);
   const number = scalarText(result.number);
-  const state = [textOf(result.state), result.draft === true ? 'draft' : undefined]
-    .filter(Boolean)
-    .join(', ');
+  const state = result.draft === true ? 'Draft' : PR_STATES.get(textOf(result.state) ?? '');
+  const failing = listOf(result.failures).flatMap((failure) => textOf(failure.name) ?? []);
   return (
     <FieldRows
       rows={[
         [
           'Pull request',
-          url ? <ExternalLink url={url}>{number ? `#${number}` : url}</ExternalLink> : undefined,
+          url ? (
+            <ExternalLink url={url}>{number ? `PR #${number}` : 'Open'}</ExternalLink>
+          ) : undefined,
         ],
-        ['State', state || undefined],
+        ['State', state],
         ['Checks', checkCounts(result.checks)],
-        ['Review', textOf(result.review)],
-        ['Mergeable', textOf(result.mergeable)],
+        ['Failing', failing.join(', ') || undefined],
+        ['Review', REVIEWS.get(textOf(result.review) ?? '')],
+        ['Can merge', MERGEABLE.get(textOf(result.mergeable) ?? '')],
       ]}
     />
   );
 }
+
+// An Auto-fix PR watch's status (PrAutoFixWatch), as the user would say it.
+const WATCH_STATES = new Map([
+  ['watching', 'Watching'],
+  ['fixing', 'Fixing'],
+  ['paused', 'Paused'],
+  ['stopped', 'Stopped'],
+  ['error', 'Stopped by an error'],
+]);
 
 const WATCH_ASKS = new Map<unknown, string>([
   [true, 'Turning on'],
@@ -691,13 +720,13 @@ function WatchPreview({ args, answer }: { args: Fields; answer: Answer }) {
   return (
     <FieldRows
       rows={[
-        ['Status', watch.enabled === false ? 'off' : textOf(watch.status)],
+        ['Status', watch.enabled === false ? 'Off' : WATCH_STATES.get(textOf(watch.status) ?? '')],
         [
           'Pull request',
           url ? (
-            <ExternalLink url={url}>{number ? `#${number}` : url}</ExternalLink>
+            <ExternalLink url={url}>{number ? `PR #${number}` : 'Open'}</ExternalLink>
           ) : (
-            number && `#${number}`
+            number && `PR #${number}`
           ),
         ],
         [
@@ -878,7 +907,7 @@ function projectPreview(
       // a reason, a note.
       const words =
         textOf(args.text) ?? textOf(args.summary) ?? textOf(args.reason) ?? textOf(args.note);
-      return words ? <Prose text={words} /> : null;
+      return words ? <Prose text={project ? project.namesIn(words) : words} /> : null;
     }
   }
 }

@@ -6,6 +6,7 @@ import { ModelIcon, shortModelName } from '../../components/ModelIcon';
 import { Chip } from '../../components/ui/Chip';
 import { Menu } from '../../components/ui/Menu';
 import { Popover } from '../../components/ui/Popover';
+import { Tooltip } from '../../components/ui/Tooltip';
 import { listModels, refreshProviders } from '../../lib/commands';
 import {
   PROVIDER_LABELS,
@@ -81,21 +82,22 @@ export function LeadPicker({
 
   return (
     <>
-      <Chip
-        ref={anchor}
-        aria-haspopup="dialog"
-        aria-expanded={open}
-        icon={<ModelIcon provider={PROVIDER_MARKS[lead.provider]} size={14} />}
-        className="max-w-52"
-        title={`Lead: ${harness}${model ? ` · ${model.displayName}` : ''}`}
-        onClick={() => {
-          setOpen((shown) => !shown);
-        }}
-      >
-        <span className="truncate text-primary">
-          {model ? shortModelName(model.displayName) : harness}
-        </span>
-      </Chip>
+      <Tooltip label={`Lead: ${harness}${model ? ` · ${model.displayName}` : ''}`}>
+        <Chip
+          ref={anchor}
+          aria-haspopup="dialog"
+          aria-expanded={open}
+          icon={<ModelIcon provider={PROVIDER_MARKS[lead.provider]} size={14} />}
+          className="max-w-52"
+          onClick={() => {
+            setOpen((shown) => !shown);
+          }}
+        >
+          <span className="truncate text-primary">
+            {model ? shortModelName(model.displayName) : harness}
+          </span>
+        </Chip>
+      </Tooltip>
       <Popover
         open={open}
         onClose={() => {

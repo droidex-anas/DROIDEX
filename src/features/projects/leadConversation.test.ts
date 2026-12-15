@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { TranscriptEvent } from '@droidex/protocol';
-import { leadConversation, workerWake } from './leadConversation';
+import { leadConversation, pullRequestChange, workerWake } from './leadConversation';
 
 const QUESTION = '3f2a9c4e-1b7d-4e55-9a60-0c8d7e6f5a41';
 
@@ -125,4 +125,27 @@ test('a question the lead puts to the user leads to where it waits', () => {
   ]);
   assert.equal(read.passed.get(QUESTION), 'q-1');
   assert.equal(read.answers.size, 0);
+});
+
+test("a watched pull request's change reads in words, with the lead's note apart", () => {
+  // Written as ProjectWakeQueue.changes and ProjectService.firePullRequestWake write it.
+  const url = 'https://github.com/acme/api/pull/12';
+  assert.deepEqual(
+    pullRequestChange(
+      `${url}: checks failed; review decision is now CHANGES_REQUESTED. (Merge once (both) pass.)`,
+    ),
+    {
+      url,
+      number: '12',
+      changes: [
+        { said: 'checks failed', warn: true },
+        { said: 'changes requested', warn: true },
+      ],
+      note: 'Merge once (both) pass.',
+    },
+  );
+  assert.deepEqual(pullRequestChange(`${url}: merged.`)?.changes, [
+    { said: 'merged', warn: false },
+  ]);
+  assert.equal(pullRequestChange(`${url}: something new.`), undefined);
 });

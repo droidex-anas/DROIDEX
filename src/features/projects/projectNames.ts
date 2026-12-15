@@ -77,6 +77,13 @@ export function sidecarName(project: ProjectView, written: string): string | und
   return workerId ? 'a worker' : 'a task';
 }
 
+const IDS_IN_TEXT = /\b(?:T[1-9][0-9]?(?:\/W[1-9][0-9]*)?|W[1-9][0-9]*)\b/g;
+
+/** Words an agent wrote for itself, such as a wake's note, with each id it names as the user calls it. */
+export function namesIn(project: ProjectView, text: string): string {
+  return text.replace(IDS_IN_TEXT, (id) => sidecarName(project, id) ?? id);
+}
+
 /** A sidecar line split at the agent that opens it, when it opens with one. */
 export function splitSubject(text: string): { subject: string; rest: string } | undefined {
   const subject = SUBJECT.exec(text);
