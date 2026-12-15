@@ -57,7 +57,7 @@ export function ArtifactCard({
     <article
       className={cn('group flex min-w-0 flex-col gap-1.5', artifact.archived && 'opacity-65')}
     >
-      <div className="relative aspect-tile w-full overflow-hidden rounded-xl bg-surface shadow-sm transition-all duration-200 ease-out group-hover:-translate-y-0.5 group-hover:shadow-md">
+      <div className="relative aspect-tile w-full overflow-hidden rounded-xl bg-surface shadow-sm transition-shadow duration-200 ease-out group-hover:shadow-md">
         <button
           type="button"
           onClick={() => {
@@ -72,7 +72,7 @@ export function ArtifactCard({
         {/* Quiet pinned indicator at rest */}
         {artifact.pinned && !confirmDelete && (
           <span
-            className="pointer-events-none absolute left-2.5 top-2.5 inline-flex size-6 items-center justify-center rounded-full bg-raised/85 text-accent shadow-sm backdrop-blur-sm group-hover:opacity-0"
+            className="pointer-events-none absolute left-2.5 top-2.5 inline-flex size-6 items-center justify-center rounded-full bg-raised text-accent shadow-sm group-hover:opacity-0"
             aria-label="Pinned"
           >
             <Pin className="size-3" aria-hidden="true" />
@@ -80,7 +80,7 @@ export function ArtifactCard({
         )}
 
         {!confirmDelete && (
-          <div className="absolute right-2 top-2 flex items-center gap-1 rounded-full bg-raised/90 p-1 opacity-0 shadow-sm backdrop-blur-sm transition-opacity duration-150 group-focus-within:opacity-100 group-hover:opacity-100">
+          <div className="absolute right-2 top-2 flex items-center gap-1 rounded-full bg-raised p-1 opacity-0 shadow-sm transition-opacity duration-150 group-focus-within:opacity-100 group-hover:opacity-100">
             <Tooltip label={artifact.pinned ? 'Unpin' : 'Pin to top'} placement="bottom">
               <Button
                 variant="ghost"
@@ -131,7 +131,7 @@ export function ArtifactCard({
             onClick={(event) => {
               event.stopPropagation();
             }}
-            className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 bg-bg/90 p-4 text-center backdrop-blur-sm"
+            className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 bg-bg/95 p-4 text-center"
           >
             <p className="line-clamp-2 text-body-strong text-primary">Delete “{artifact.title}”?</p>
             <div className="flex items-center gap-2">
@@ -266,7 +266,7 @@ function DesignThumbnail({ artifact }: { artifact: ArtifactRecord }) {
         src={cover}
         alt={artifact.designLink?.frameName ?? artifact.title}
         loading="lazy"
-        className="size-full object-cover object-top transition-transform duration-300 ease-smooth-out group-hover:scale-103"
+        className="size-full object-cover object-top"
       />
     );
   }
@@ -305,7 +305,7 @@ function ImageThumbnail({
       onError={() => {
         setFailed(true);
       }}
-      className="size-full object-cover transition-transform duration-300 ease-smooth-out group-hover:scale-103"
+      className="size-full object-cover"
     />
   );
 }

@@ -2,6 +2,7 @@ import { extractFileChange, type FileChange } from '../lib/diff';
 import { browserToolOf } from '../lib/browserTools';
 import { mergeChildSessionSpawn } from '../lib/childSessions';
 import { classifyEvent } from '../lib/transcript';
+import { mergeToolCall, toolCallIndexKey } from '../lib/transcriptIngestion';
 import { hasTodoPayload, isChildSessionTool, isImageGenerationTool } from '../lib/tools';
 import type { TranscriptEvent, TranscriptTurnOutline } from '@droidex/protocol';
 import { canvasArtifactRows, type CanvasArtifactItem } from './chatFeedArtifacts';
@@ -463,19 +464,11 @@ function collectFileEditRun(
   initialChange: FileChange,
 ): number {
   const { events, items, artifactCards, relations } = state;
+  // Snapshots of one edit were already folded into a single call by buildFeed.
   const changes: FeedChange[] = [];
-  // Dedupe by toolUseId: a single edit can arrive as many streaming tool_call
-  // snapshots; counting each one inflates diff stats and duplicates rows.
-  const byToolUse = new Map<string, number>();
   const addChange = (event: TranscriptEvent, change: FileChange) => {
     const entry: FeedChange = { event, change };
     if (event.toolUseId && !relations.answeredToolUseIds.has(event.toolUseId)) entry.pending = true;
-    const at = event.toolUseId ? byToolUse.get(event.toolUseId) : undefined;
-    if (at !== undefined) {
-      changes[at] = entry;
-      return;
-    }
-    if (event.toolUseId) byToolUse.set(event.toolUseId, changes.length);
     changes.push(entry);
   };
   const firstEvent = events[startIndex];
@@ -704,8 +697,9 @@ export function buildFeed(
   events: TranscriptEvent[],
   { childSessionCards = false, groupChildSessions = false }: BuildFeedOptions = {},
 ): FeedItem[] {
+  // Fold before cancellations go, so a cancelled call's result still closes it.
   const artifacts = canvasArtifactRows(
-    events.filter((e) => !isCancellationArtifact(e) && !e.pullRequestUpdate),
+    foldRepeatedToolCalls(events).filter((e) => !isCancellationArtifact(e) && !e.pullRequestUpdate),
   );
   const state: FeedBuildState = {
     events: artifacts.events,
@@ -739,6 +733,44 @@ function isSupersededPlanResult(
     !event.isError &&
     Boolean(event.toolUseId && supersededIds.has(event.toolUseId))
   );
+}
+
+// Restored history can hold one call several times under the same id (Devin
+// saves each progress update of a command). Fold a repeat into the open call,
+// as live ingestion does, so it shows once and its one result finishes it. A
+// call that already has its result is closed: a later call reusing the id is new.
+function foldRepeatedToolCalls(events: TranscriptEvent[]): TranscriptEvent[] {
+  // Live ingestion already folds repeats, so most feeds have none: return them
+  // untouched, keeping each event's identity for the memoised rows.
+  const ids = new Set<string>();
+  let repeats = false;
+  for (const e of events) {
+    if (e.kind !== 'tool_call' || !e.toolUseId) continue;
+    if (ids.has(e.toolUseId)) {
+      repeats = true;
+      break;
+    }
+    ids.add(e.toolUseId);
+  }
+  if (!repeats) return events;
+  const open = new Map<string, number>();
+  const out: TranscriptEvent[] = [];
+  for (const e of events) {
+    const key = e.toolUseId && toolCallIndexKey(e.sourceSessionId, e.toolUseId);
+    if (key && e.kind === 'tool_result') open.delete(key);
+    if (!key || e.kind !== 'tool_call') {
+      out.push(e);
+      continue;
+    }
+    const at = open.get(key);
+    if (at === undefined) {
+      open.set(key, out.length);
+      out.push(e);
+      continue;
+    }
+    out[at] = mergeToolCall(out[at], e);
+  }
+  return out;
 }
 
 // Repeated TodoWrite calls in one activity group are noise (#20): keep only the

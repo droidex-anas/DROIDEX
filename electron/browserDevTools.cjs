@@ -1,7 +1,7 @@
 // Developer tools for agents: running script in a page. Script can read and
 // change anything the page can, including the fields the other tools keep from
-// agents, so it runs only on a site the user allowed for it: that exact origin,
-// asked for by name, and only until the app quits.
+// agents, so it runs only where the user allowed it: that exact origin, asked
+// for by name, or every site, and only until the app quits.
 
 const MAX_RESULT_CHARS = 4_000;
 const SCRIPT_MS = 5_000;
@@ -14,6 +14,7 @@ function createBrowserDevTools({
   runWithWebContentsDebugger,
 }) {
   const answers = new Map(); // origin -> whether the user allowed it, or the question in flight
+  let everySite = false; // the user allowed every site until quit
 
   // Runs the script as the body of an async function in the page and gives
   // what it returns as JSON, cut to a length an agent can read. `stillWanted`
@@ -57,9 +58,10 @@ function createBrowserDevTools({
     return origin;
   }
 
-  // Asked once per origin and run of the app; a second caller waits on the
-  // same question.
+  // Asked once per origin and run of the app, unless every site was allowed;
+  // a second caller waits on the same question.
   function allowed(origin) {
+    if (everySite) return Promise.resolve(true);
     if (!answers.has(origin)) answers.set(origin, ask(origin));
     return answers.get(origin);
   }
@@ -67,14 +69,15 @@ function createBrowserDevTools({
   async function ask(origin) {
     const { response } = await dialog.showMessageBox(getMainWindow(), {
       type: 'question',
-      buttons: ['Allow until I quit', "Don't allow"],
-      defaultId: 1,
-      cancelId: 1,
+      buttons: ['Allow until I quit', 'Allow on every site until I quit', "Don't allow"],
+      defaultId: 2,
+      cancelId: 2,
       title: 'Developer tools',
       message: `Let agents run JavaScript on ${origin}?`,
-      detail: `A script can read and change anything this site's pages can, including what ${appName} otherwise keeps from agents, such as passwords in fields. It applies to this site only, until you quit ${appName}.`,
+      detail: `A script can read and change anything this site's pages can, including what ${appName} otherwise keeps from agents, such as passwords in fields. Your answer lasts until you quit ${appName}.`,
     });
-    return response === 0;
+    if (response === 1) everySite = true;
+    return response <= 1;
   }
 
   return { evaluate };

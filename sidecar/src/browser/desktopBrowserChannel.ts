@@ -14,6 +14,9 @@ const BROWSER_REQUEST_TIMEOUT_MS = boundedInt(
   60_000,
 );
 
+// How long a script may wait on the user's answer to "Let agents run JavaScript".
+const CONSENT_MS = 60_000;
+
 export type RequestBrowser = (request: BrowserNativeRequest) => Promise<BrowserNativeResult>;
 
 export type BrowserChannelProcess = Pick<NodeJS.Process, 'on' | 'send' | 'connected'>;
@@ -53,9 +56,13 @@ export function createDesktopBrowserChannel(
     if (!send || !channel.connected) {
       return Promise.reject(new Error('The browser is only available in the DROIDEX desktop app.'));
     }
-    // A wait is given its own length on top. Main gets the expiry too, so the
-    // time a request spends on the way counts against it.
-    const limitMs = timeoutMs + (request.action === 'wait' ? (request.waitMs ?? 0) : 0);
+    // A wait is given its own length on top, and a script the time to answer
+    // the consent dialog it may raise. Main gets the expiry too, so the time a
+    // request spends on the way counts against it.
+    const limitMs =
+      timeoutMs +
+      (request.action === 'wait' ? (request.waitMs ?? 0) : 0) +
+      (request.action === 'evaluate' ? CONSENT_MS : 0);
     const expiresAt = Date.now() + limitMs;
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
