@@ -4,7 +4,7 @@
 // bytes, which older versions may name.
 
 import { useRef, useState } from 'react';
-import { ImageOff, Notebook, Pencil } from '@droidex/icons';
+import { ImageOff, StickyNote, Pencil } from '@droidex/icons';
 import { cn } from '../../../components/ui/cn';
 import { DropCue } from '../../tabs/TileDropTarget';
 import type { DocumentAsset, OwnedAsset } from '@droidex/protocol';
@@ -131,7 +131,7 @@ function AssetTile({
                 { label: 'Rename', icon: Pencil, run: () => titleRef.current?.edit() },
                 {
                   label: asset.note === undefined ? 'Add note' : 'Edit note',
-                  icon: Notebook,
+                  icon: StickyNote,
                   run: () => {
                     setNoteOpen(true);
                   },

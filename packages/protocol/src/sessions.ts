@@ -259,6 +259,9 @@ export interface SessionSummary {
   // Live-only: the limit this chat's last turn was refused on. The turn runner
   // is its only writer; the next turn that ends without an error clears it.
   usageLimit?: UsageLimit;
+  // The MCP servers the harness could not start for this chat. Never written to
+  // disk: the harness reports them afresh each time it starts the chat's servers.
+  failedMcpServers?: string[];
   // The auto-compaction trigger the sidecar last armed on the daemon for this
   // session (already clamped below the model window), cleared when arming
   // failed. Recorded as diagnostic/persisted truth; compaction itself is

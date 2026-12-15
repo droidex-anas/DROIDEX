@@ -4,10 +4,10 @@ import {
   GitFork,
   Pin,
   PinOff,
-  AppWindow,
+  NewTab,
   Archive,
   CircleCheck,
-  FileText,
+  ClipboardCopy,
   Folder,
   Link,
   Pencil,
@@ -113,7 +113,7 @@ export function SessionContextMenu({
         event.preventDefault();
       }}
     >
-      <Menu.Item icon={AppWindow} onSelect={onOpenInTab}>
+      <Menu.Item icon={NewTab} onSelect={onOpenInTab}>
         Open in new tab
       </Menu.Item>
       <Menu.Item icon={pinned ? PinOff : Pin} onSelect={onTogglePin}>
@@ -174,7 +174,7 @@ export function SessionContextMenu({
           Copy Session Link
         </Menu.Item>
       )}
-      <Menu.Item icon={FileText} onSelect={onCopyMarkdown}>
+      <Menu.Item icon={ClipboardCopy} onSelect={onCopyMarkdown}>
         Copy as Markdown
       </Menu.Item>
     </Menu>

@@ -39,7 +39,7 @@ export function UsageLimitTab({
           className="flex min-w-0 flex-auto items-center gap-1.5 px-1.5 py-1 text-caption"
         >
           <span className="shrink-0 text-warning">
-            <Gauge className="size-icon-sm" strokeWidth={2} />
+            <Gauge className="size-icon-sm" />
           </span>
           <span className="flex min-w-0 items-center gap-1 tabular-nums">
             <span className="shrink-0 font-medium text-primary">{headline}</span>
@@ -90,7 +90,7 @@ export function UsageWarningTab({
           className="flex min-w-0 flex-auto items-center gap-1.5 px-1.5 py-1 text-caption"
         >
           <span className="shrink-0 text-muted">
-            <Gauge className="size-icon-sm" strokeWidth={2} />
+            <Gauge className="size-icon-sm" />
           </span>
           {/* Flows as text: on a narrow composer it wraps between details, so
               neither the headline nor a time is ever cut short. */}

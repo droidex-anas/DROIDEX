@@ -370,7 +370,7 @@ export function createLibraryMcpServer(
       {
         name: 'memory_search',
         description:
-          'Search DROIDEX shared memory: preferences, and the rules, facts and team notes of the workspace and project this session is in. Returns up to 8 concise entries with their ids. Personal memories are excluded unless personal=true AND a clear reason is provided (all personal reads are logged for the user).',
+          'Search DROIDEX shared memory: preferences, and the rules, facts and team notes of the workspace and project this session is in. Returns up to 8 concise entries with their ids. Any word of the query may match, best matches first. Personal memories are excluded unless personal=true AND a clear reason is provided (all personal reads are logged for the user). If the user asks what you know about them and nothing comes back, say so and offer once to remember something.',
         inputSchema: memorySearchShape,
         handler: (raw) => {
           const args = memorySearchSchema.parse(raw);
@@ -451,7 +451,7 @@ export function createLibraryMcpServer(
       {
         name: 'memory_remember',
         description:
-          'Save a standing user preference, workspace or team rule, or profile memory into DROIDEX shared memory. It is active at once and applies from the next session. Always include the user quote or source file:line. Pass `replaces` when it supersedes an entry you can see; otherwise an opposing rule of the same scope is retired for you. The user sees every change and can undo it.',
+          'Save a standing user preference, workspace or team rule, or profile memory into DROIDEX shared memory. Call it only after the user says yes: when they state a lasting preference or rule, ask once whether to remember it, never save silently. It is active at once and applies from the next session. Always include the user quote or source file:line. Pass `replaces` when it supersedes an entry you can see; otherwise an opposing rule of the same scope is retired for you. The user sees every change and can undo it.',
         inputSchema: memoryRememberShape,
         handler: (raw) => {
           refuseWhileTidying();

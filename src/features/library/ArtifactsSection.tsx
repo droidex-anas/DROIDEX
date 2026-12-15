@@ -1,13 +1,15 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefObject,
+} from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { Books, Search, X } from '@droidex/icons';
-import type {
-  ArtifactDateFilter,
-  ArtifactKind,
-  ArtifactRecord,
-  ProjectView,
-  ProviderKind,
-} from '@droidex/protocol';
+import type { ArtifactKind, ArtifactRecord, ProjectView } from '@droidex/protocol';
 import { PROVIDER_LABELS } from '../providers/providerIdentity';
 import { Button } from '../../components/ui/Button';
 import { EmptyState } from '../../components/ui/EmptyState';
@@ -16,12 +18,21 @@ import { SectionHeader } from '../../components/ui/SectionHeader';
 import { SegmentedControl } from '../../components/ui/SegmentedControl';
 import { Select } from '../../components/ui/Select';
 import { Tooltip } from '../../components/ui/Tooltip';
+import { cn } from '../../components/ui/cn';
+import {
+  loadLibraryView,
+  saveLibraryView,
+  type LibraryView,
+} from '../../hooks/persistedUiPreferences';
 import { ArtifactCard } from './ArtifactCard';
+import { ArtifactListRow } from './ArtifactListRow';
 import { searchLibraryArtifacts } from './libraryClient';
-import { ARTIFACT_KIND_META } from './libraryFormat';
+import { ARTIFACT_KIND_META, isUpload, listedKind } from './libraryFormat';
 
 interface ArtifactsSectionProps {
   changesOnly: boolean;
+  /** The Library's section switch, which leads the filter bar. */
+  sections: ReactNode;
   scrollRef: RefObject<HTMLDivElement | null>;
   artifacts: readonly ArtifactRecord[];
   totalCount?: number;
@@ -35,25 +46,18 @@ interface ArtifactsSectionProps {
   onDeleteArtifact: (artifact: ArtifactRecord) => void;
 }
 
-type KindFilter = 'all' | Exclude<ArtifactKind, 'change'>;
+type TypeFilter = 'all' | Exclude<ArtifactKind, 'change'>;
 
-const KIND_ORDER: Exclude<ArtifactKind, 'change'>[] = ['doc', 'table', 'image', 'design', 'file'];
-
-function withinDateFilter(
-  timestampMs: number,
-  filter: ArtifactDateFilter,
-  now: number,
-  todayStart: number,
-): boolean {
-  if (filter === 'all') return true;
-  if (filter === 'today') return startOfDay(timestampMs) === todayStart;
-  const ageMs = now - timestampMs;
-  if (filter === 'week') return ageMs <= 7 * 86_400_000;
-  return ageMs <= 30 * 86_400_000;
+const TYPE_ORDER: Exclude<ArtifactKind, 'change'>[] = ['doc', 'table', 'image', 'design', 'file'];
+// What a Type choice lists. All is the work itself: uploads are only found
+// under Files, so pasted screenshots don't crowd out what agents made.
+function matchesType(item: ArtifactRecord, type: TypeFilter): boolean {
+  return type === 'all' ? !isUpload(item) : listedKind(item) === type;
 }
 
 export function ArtifactsSection({
   changesOnly,
+  sections,
   scrollRef,
   artifacts,
   totalCount,
@@ -67,25 +71,27 @@ export function ArtifactsSection({
   onDeleteArtifact,
 }: ArtifactsSectionProps) {
   const [query, setQuery] = useState('');
-  const [kindFilter, setKindFilter] = useState<KindFilter>('all');
+  const [typeFilter, setTypeFilter] = useState<TypeFilter>('all');
   const [projectFilter, setProjectFilter] = useState('');
-  const [harnessFilter, setHarnessFilter] = useState('');
-  const [dateFilter, setDateFilter] = useState<ArtifactDateFilter>('all');
   const [showArchived, setShowArchived] = useState(false);
+  const [view, setView] = useState<LibraryView>(loadLibraryView);
 
-  const { localActiveCount, localArchivedCount } = useMemo(() => {
+  const { localActiveCount, localArchivedCount, localListedCount } = useMemo(() => {
     let active = 0;
     let archived = 0;
+    // What the unfiltered view shows: uploads live under Files only.
+    let listed = 0;
     for (const item of artifacts) {
       if (item.archived) archived += 1;
       else active += 1;
+      if (!item.archived && (changesOnly || matchesType(item, 'all'))) listed += 1;
     }
-    return { localActiveCount: active, localArchivedCount: archived };
-  }, [artifacts]);
+    return { localActiveCount: active, localArchivedCount: archived, localListedCount: listed };
+  }, [artifacts, changesOnly]);
   const activeCount = Math.max(localActiveCount, totalActiveCount ?? 0);
   const archivedCount = Math.max(localArchivedCount, totalArchivedCount ?? 0);
   const hasUncappedItems =
-    (!showArchived && localActiveCount === 0 && activeCount > 0) ||
+    (!showArchived && localListedCount === 0 && activeCount > 0) ||
     (artifacts.length === 0 && (totalCount ?? 0) > 0);
 
   const projectNames = useMemo(() => {
@@ -120,25 +126,31 @@ export function ArtifactsSection({
     return index;
   }, [artifacts, projectNames]);
 
-  const hasFilters =
-    query.trim() !== '' ||
-    kindFilter !== 'all' ||
-    projectFilter !== '' ||
-    harnessFilter !== '' ||
-    dateFilter !== 'all';
+  const searching = query.trim() !== '';
+  const hasFilters = searching || typeFilter !== 'all' || projectFilter !== '';
 
   // Query SQLite directly whenever filters or search are active so artifacts beyond
   // the bounded snapshot window remain discoverable.
   const [remoteState, setRemoteState] = useState<
     | { status: 'idle' }
     | { status: 'loading' }
-    | { status: 'ready'; rows: ArtifactRecord[] }
+    | { status: 'ready'; key: string; rows: ArtifactRecord[] }
     | { status: 'error'; message: string }
   >({ status: 'idle' });
   const [retryNonce, setRetryNonce] = useState(0);
   const searchSeqRef = useRef(0);
   const needsRemote = hasFilters || showArchived || hasUncappedItems;
-  const remoteResults = remoteState.status === 'ready' ? remoteState.rows : null;
+  // Rows answer the filters that asked for them; older rows wait out the next answer unused.
+  const remoteKey = JSON.stringify([
+    changesOnly,
+    query.trim(),
+    typeFilter,
+    projectFilter,
+    showArchived,
+  ]);
+  const remoteResults =
+    remoteState.status === 'ready' && remoteState.key === remoteKey ? remoteState.rows : null;
+  const remotePending = needsRemote && !remoteResults && remoteState.status !== 'error';
 
   useEffect(() => {
     if (!needsRemote) {
@@ -150,26 +162,22 @@ export function ArtifactsSection({
     setRemoteState((prev) => (prev.status === 'ready' ? prev : { status: 'loading' }));
     const delayMs = query.trim() ? 150 : 0;
     const timer = window.setTimeout(() => {
-      const targetKind: ArtifactKind | undefined = changesOnly
-        ? 'change'
-        : kindFilter === 'all'
-          ? undefined
-          : kindFilter;
-      const excludeKind: ArtifactKind | undefined =
-        !changesOnly && !targetKind ? 'change' : undefined;
-      const targetProvider =
-        harnessFilter && harnessFilter !== 'user' ? (harnessFilter as ProviderKind) : undefined;
+      let typeQuery: Parameters<typeof searchLibraryArtifacts>[0] = { kind: 'change' };
+      if (!changesOnly) {
+        typeQuery =
+          typeFilter === 'all'
+            ? { excludeKind: 'change', uploads: 'exclude' }
+            : { kind: typeFilter, uploads: 'as-files' };
+      }
       void searchLibraryArtifacts({
         ...(query.trim() ? { query: query.trim() } : {}),
-        ...(targetKind ? { kind: targetKind } : {}),
-        ...(excludeKind ? { excludeKind } : {}),
+        ...typeQuery,
         ...(projectFilter ? { projectId: projectFilter } : {}),
-        ...(targetProvider ? { provider: targetProvider } : {}),
-        ...(dateFilter !== 'all' ? { dateRange: dateFilter } : {}),
         ...(showArchived ? { includeArchived: true } : {}),
       })
         .then((rows) => {
-          if (searchSeqRef.current === seq) setRemoteState({ status: 'ready', rows });
+          if (searchSeqRef.current === seq)
+            setRemoteState({ status: 'ready', key: remoteKey, rows });
         })
         .catch((cause: unknown) => {
           if (searchSeqRef.current === seq) {
@@ -186,33 +194,21 @@ export function ArtifactsSection({
   }, [
     artifacts,
     changesOnly,
-    dateFilter,
-    harnessFilter,
-    kindFilter,
     needsRemote,
     projectFilter,
     query,
+    remoteKey,
     retryNonce,
     showArchived,
+    typeFilter,
   ]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    const now = dateFilter === 'all' ? 0 : Date.now();
-    const todayStart = dateFilter === 'today' ? startOfDay(now) : 0;
     const localFiltered = artifacts.filter((item) => {
       if (!showArchived && item.archived) return false;
-      if (kindFilter !== 'all' && item.kind !== kindFilter) return false;
+      if (!changesOnly && !matchesType(item, typeFilter)) return false;
       if (projectFilter && item.projectId !== projectFilter) return false;
-      if (harnessFilter === 'user' && item.authorKind !== 'user') return false;
-      if (
-        harnessFilter &&
-        harnessFilter !== 'user' &&
-        (item.authorKind !== 'agent' || item.provider !== harnessFilter)
-      ) {
-        return false;
-      }
-      if (!withinDateFilter(item.updatedAt, dateFilter, now, todayStart)) return false;
       if (!q) return true;
       return searchHaystacks.get(item.id)?.includes(q) ?? false;
     });
@@ -222,16 +218,8 @@ export function ArtifactsSection({
     const merged = new Map<string, ArtifactRecord>();
     for (const item of remoteResults) {
       if (changesOnly ? item.kind !== 'change' : item.kind === 'change') continue;
+      if (!changesOnly && !matchesType(item, typeFilter)) continue;
       if (!showArchived && item.archived) continue;
-      if (harnessFilter === 'user' && item.authorKind !== 'user') continue;
-      if (
-        harnessFilter &&
-        harnessFilter !== 'user' &&
-        (item.authorKind !== 'agent' || item.provider !== harnessFilter)
-      ) {
-        continue;
-      }
-      if (!withinDateFilter(item.updatedAt, dateFilter, now, todayStart)) continue;
       merged.set(item.id, item);
     }
     for (const item of localFiltered) {
@@ -244,11 +232,9 @@ export function ArtifactsSection({
     artifacts,
     changesOnly,
     showArchived,
-    kindFilter,
+    typeFilter,
     projectFilter,
     searchHaystacks,
-    harnessFilter,
-    dateFilter,
     query,
     remoteResults,
     needsRemote,
@@ -256,148 +242,116 @@ export function ArtifactsSection({
 
   const clearFilters = () => {
     setQuery('');
-    setKindFilter('all');
+    setTypeFilter('all');
     setProjectFilter('');
-    setHarnessFilter('');
-    setDateFilter('all');
   };
 
-  const harnessOptions = useMemo(() => {
-    const providers = new Set<ProviderKind>();
-    for (const item of artifacts) {
-      if (item.authorKind === 'agent' && item.provider) providers.add(item.provider);
-    }
-    return [
-      { value: '', label: 'All authors' },
-      { value: 'user', label: 'Created by you' },
-      ...Array.from(providers).map((provider) => ({
-        value: provider,
-        label: PROVIDER_LABELS[provider],
-      })),
-    ];
-  }, [artifacts]);
+  const changeView = (next: LibraryView) => {
+    setView(next);
+    saveLibraryView(next);
+  };
 
   if (artifacts.length === 0 && (totalCount ?? 0) === 0) {
     return (
-      <EmptyState
-        icon={Books}
-        title={changesOnly ? 'No changes yet' : 'No artifacts yet'}
-        description={
-          changesOnly
-            ? 'Saved branches and pull requests will appear here.'
-            : 'Use New to start a doc or sheet. Files saved by your agents and designs saved in Canvas appear here automatically.'
-        }
-      />
+      <div className="space-y-6">
+        <div className="flex items-center">{sections}</div>
+        <EmptyState
+          icon={Books}
+          title={changesOnly ? 'No changes yet' : 'No artifacts yet'}
+          description={
+            changesOnly
+              ? 'Saved branches and pull requests will appear here.'
+              : 'Use New to start a doc or sheet. Files saved by your agents and designs saved in Canvas appear here automatically.'
+          }
+        />
+      </div>
     );
   }
 
   return (
     <div className="space-y-6">
-      {/* Filter & search bar */}
-      <div className="space-y-3">
-        <div className="flex flex-wrap items-center gap-2.5">
-          <div className="relative min-w-56 flex-1">
-            <Input
-              variant="compact"
-              aria-label={changesOnly ? 'Search changes' : 'Search artifacts'}
-              value={query}
-              onChange={(event) => {
-                setQuery(event.target.value);
-              }}
-              placeholder={changesOnly ? 'Search changes…' : 'Search titles, agents, and projects…'}
-              leading={<Search className="mr-2 size-icon-sm" aria-hidden="true" />}
-              actions={
-                query ? (
-                  <Tooltip label="Clear search">
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      icon={X}
-                      aria-label="Clear search"
-                      onClick={() => {
-                        setQuery('');
-                      }}
-                    />
-                  </Tooltip>
-                ) : undefined
-              }
-            />
-          </div>
-
-          {projectNames.size > 0 && (
-            <Select
-              label="Filter by project"
-              value={projectFilter}
-              options={[
-                { value: '', label: 'All projects' },
-                ...Array.from(projectNames, ([value, label]) => ({ value, label })),
-              ]}
-              onChange={setProjectFilter}
-              className="w-40"
-            />
-          )}
-
-          <Select
-            label="Filter by author"
-            value={harnessFilter}
-            options={harnessOptions}
-            onChange={setHarnessFilter}
-            className="w-36"
-          />
-
-          <Select
-            label="Filter by date"
-            value={dateFilter}
-            options={[
-              { value: 'all', label: 'All time' },
-              { value: 'today', label: 'Today' },
-              { value: 'week', label: 'Past 7 days' },
-              { value: 'month', label: 'Past 30 days' },
-            ]}
-            onChange={setDateFilter}
-            className="w-36"
+      <div className="flex flex-wrap items-center gap-2">
+        {sections}
+        <div className="min-w-48 flex-1">
+          <Input
+            variant="compact"
+            aria-label={changesOnly ? 'Search changes' : 'Search artifacts'}
+            value={query}
+            onChange={(event) => {
+              setQuery(event.target.value);
+            }}
+            placeholder={changesOnly ? 'Search changes…' : 'Search titles, agents and chats…'}
+            leading={<Search className="mr-2 size-icon-sm" aria-hidden="true" />}
+            actions={
+              query ? (
+                <Tooltip label="Clear search">
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    icon={X}
+                    aria-label="Clear search"
+                    onClick={() => {
+                      setQuery('');
+                    }}
+                  />
+                </Tooltip>
+              ) : undefined
+            }
           />
         </div>
 
-        {(!changesOnly || archivedCount > 0 || (hasFilters && filtered.length > 0)) && (
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            {!changesOnly && (
-              <SegmentedControl<KindFilter>
-                label="Filter artifacts by type"
-                size="sm"
-                value={kindFilter}
-                onChange={setKindFilter}
-                options={[
-                  { value: 'all', label: 'All' },
-                  ...KIND_ORDER.map((kind) => ({
-                    value: kind,
-                    label: ARTIFACT_KIND_META[kind].plural,
-                  })),
-                ]}
-              />
-            )}
-
-            <div className="flex items-center gap-2">
-              {archivedCount > 0 && (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  aria-pressed={showArchived}
-                  onClick={() => {
-                    setShowArchived((prev) => !prev);
-                  }}
-                >
-                  {showArchived ? 'Hide archived' : `Archived (${String(archivedCount)})`}
-                </Button>
-              )}
-              {hasFilters && filtered.length > 0 && (
-                <Button variant="ghost" size="sm" onClick={clearFilters}>
-                  Clear filters
-                </Button>
-              )}
-            </div>
-          </div>
+        {!changesOnly && (
+          <Select
+            label="Type"
+            value={typeFilter}
+            options={[
+              { value: 'all', label: 'All types' },
+              ...TYPE_ORDER.map((kind) => ({
+                value: kind,
+                label: ARTIFACT_KIND_META[kind].plural,
+              })),
+            ]}
+            onChange={setTypeFilter}
+            className="w-32"
+          />
         )}
+
+        {projectNames.size > 0 && (
+          <Select
+            label="Project"
+            value={projectFilter}
+            options={[
+              { value: '', label: 'All projects' },
+              ...Array.from(projectNames, ([value, label]) => ({ value, label })),
+            ]}
+            onChange={setProjectFilter}
+            className="w-40"
+          />
+        )}
+
+        {archivedCount > 0 && (
+          <Button
+            variant="ghost"
+            size="sm"
+            aria-pressed={showArchived}
+            onClick={() => {
+              setShowArchived((prev) => !prev);
+            }}
+          >
+            {showArchived ? 'Hide archived' : `Archived (${String(archivedCount)})`}
+          </Button>
+        )}
+
+        <SegmentedControl<LibraryView>
+          label="Layout"
+          size="sm"
+          value={view}
+          onChange={changeView}
+          options={[
+            { value: 'grid', label: 'Grid' },
+            { value: 'list', label: 'List' },
+          ]}
+        />
       </div>
 
       {filtered.length === 0 && needsRemote && remoteState.status === 'error' ? (
@@ -415,10 +369,7 @@ export function ArtifactsSection({
             Retry
           </Button>
         </EmptyState>
-      ) : !hasFilters &&
-        filtered.length === 0 &&
-        hasUncappedItems &&
-        remoteState.status !== 'ready' ? (
+      ) : filtered.length === 0 && remotePending ? (
         <div role="status" aria-label="Loading artifacts" className="space-y-3">
           {[0, 1, 2].map((idx) => (
             <div key={idx} className="h-12 animate-pulse rounded-lg bg-surface" />
@@ -443,6 +394,8 @@ export function ArtifactsSection({
       ) : (
         <ArtifactGallery
           artifacts={filtered}
+          view={view}
+          capDays={!searching}
           projectNames={projectNames}
           label={changesOnly ? 'Changes' : 'Artifacts'}
           scrollRef={scrollRef}
@@ -461,45 +414,78 @@ function startOfDay(at: number) {
   return new Date(at).setHours(0, 0, 0, 0);
 }
 
-interface GalleryRow {
-  heading?: string;
+const PINNED_DAY = -1;
+// About six a day before the rest folds away, rounded to whole grid rows so a
+// day never ends on a lone card.
+const DAY_PREVIEW = 6;
+const CARD_MIN_WIDTH = 160;
+const GRID_GAP = 16;
+
+function dayTitle(day: number, today: number): string {
+  if (day === PINNED_DAY) return 'Pinned';
+  if (day === today) return 'Today';
+  const yesterday = new Date(today);
+  yesterday.setDate(yesterday.getDate() - 1);
+  if (day === yesterday.getTime()) return 'Yesterday';
+  return new Date(day).toLocaleDateString(undefined, {
+    month: 'long',
+    day: 'numeric',
+    ...(new Date(day).getFullYear() !== new Date(today).getFullYear() ? { year: 'numeric' } : {}),
+  });
+}
+
+interface DayGroup {
+  day: number;
   items: ArtifactRecord[];
 }
 
-function galleryRows(items: readonly ArtifactRecord[], columns: number): GalleryRow[] {
-  const today = startOfDay(Date.now());
-  const yesterday = new Date(today);
-  yesterday.setDate(yesterday.getDate() - 1);
-  const rows: GalleryRow[] = [];
-  let previous: number | undefined;
+function dayGroups(items: readonly ArtifactRecord[]): DayGroup[] {
+  const groups: DayGroup[] = [];
   for (const item of items) {
-    const day = item.pinned ? -1 : startOfDay(item.updatedAt);
-    const last = rows.at(-1);
-    if (day !== previous) {
-      const heading =
-        day === -1
-          ? 'Pinned'
-          : day === today
-            ? 'Today'
-            : day === yesterday.getTime()
-              ? 'Yesterday'
-              : new Date(day).toLocaleDateString(undefined, {
-                  month: 'long',
-                  day: 'numeric',
-                  ...(new Date(day).getFullYear() !== new Date(today).getFullYear()
-                    ? { year: 'numeric' }
-                    : {}),
-                });
-      rows.push({ heading, items: [item] });
-    } else if (!last || last.items.length === columns) rows.push({ items: [item] });
-    else last.items.push(item);
-    previous = day;
+    const day = item.pinned ? PINNED_DAY : startOfDay(item.updatedAt);
+    const last = groups.at(-1);
+    if (last?.day === day) last.items.push(item);
+    else groups.push({ day, items: [item] });
+  }
+  return groups;
+}
+
+type GalleryRow =
+  | { kind: 'day'; key: string; day: number; title: string; hidden: number; expanded: boolean }
+  | { kind: 'items'; key: string; items: ArtifactRecord[] };
+
+function galleryRows(
+  groups: readonly DayGroup[],
+  columns: number,
+  preview: number | null,
+  expanded: ReadonlySet<number>,
+): GalleryRow[] {
+  const today = startOfDay(Date.now());
+  const rows: GalleryRow[] = [];
+  for (const { day, items } of groups) {
+    const limit = preview === null || day === PINNED_DAY ? items.length : preview;
+    const open = expanded.has(day) || limit >= items.length;
+    const shown = open ? items : items.slice(0, limit);
+    rows.push({
+      kind: 'day',
+      key: `day:${String(day)}`,
+      day,
+      title: dayTitle(day, today),
+      hidden: items.length - limit,
+      expanded: open,
+    });
+    for (let at = 0; at < shown.length; at += columns) {
+      const slice = shown.slice(at, at + columns);
+      rows.push({ kind: 'items', key: slice[0].id, items: slice });
+    }
   }
   return rows;
 }
 
 function ArtifactGallery({
   artifacts,
+  view,
+  capDays,
   scrollRef,
   objectUrl,
   onOpenArtifact,
@@ -508,12 +494,18 @@ function ArtifactGallery({
   onDeleteArtifact,
   projectNames,
   label,
-}: Omit<ArtifactsSectionProps, 'changesOnly' | 'projects'> & {
+}: Omit<
+  ArtifactsSectionProps,
+  'changesOnly' | 'projects' | 'sections' | 'totalCount' | 'totalActiveCount' | 'totalArchivedCount'
+> & {
+  view: LibraryView;
+  capDays: boolean;
   projectNames: ReadonlyMap<string, string>;
   label: string;
 }) {
   const gridRef = useRef<HTMLDivElement>(null);
   const [layout, setLayout] = useState({ width: 0, margin: 0 });
+  const [expanded, setExpanded] = useState<ReadonlySet<number>>(() => new Set());
   useLayoutEffect(() => {
     const grid = gridRef.current;
     const scroll = scrollRef.current;
@@ -533,19 +525,39 @@ function ArtifactGallery({
       observer.disconnect();
     };
   }, [scrollRef]);
-  const columns = layout.width >= 800 ? 3 : layout.width >= 520 ? 2 : 1;
-  const rows = useMemo(() => galleryRows(artifacts, columns), [artifacts, columns]);
+
+  const columns =
+    view === 'list'
+      ? 1
+      : Math.min(
+          6,
+          Math.max(2, Math.floor((layout.width + GRID_GAP) / (CARD_MIN_WIDTH + GRID_GAP))),
+        );
+  const preview = capDays ? columns * Math.max(1, Math.round(DAY_PREVIEW / columns)) : null;
+  const groups = useMemo(() => dayGroups(artifacts), [artifacts]);
+  const rows = useMemo(
+    () => galleryRows(groups, columns, preview, expanded),
+    [groups, columns, preview, expanded],
+  );
+  const cardWidth = (layout.width - GRID_GAP * (columns - 1)) / columns;
   const virtualizer = useVirtualizer({
     count: rows.length,
     getScrollElement: () => scrollRef.current,
-    getItemKey: (index) => rows[index].items[0].id,
+    getItemKey: (index) => rows[index].key,
     scrollMargin: layout.margin,
     estimateSize: (index) =>
-      (((layout.width - 24 * (columns - 1)) / columns) * 9) / 16 +
-      84 +
-      (rows[index].heading ? 28 : 0),
+      rows[index].kind === 'items' && view === 'grid' ? (cardWidth * 10) / 16 + 56 : 36,
     overscan: 2,
   });
+
+  const toggleDay = (day: number) => {
+    setExpanded((prev) => {
+      const next = new Set(prev);
+      if (!next.delete(day)) next.add(day);
+      return next;
+    });
+  };
+
   return (
     <div
       ref={gridRef}
@@ -554,23 +566,42 @@ function ArtifactGallery({
       className="relative"
       style={{ height: virtualizer.getTotalSize() }}
     >
-      {virtualizer.getVirtualItems().map((row) => {
-        const { heading, items } = rows[row.index];
+      {virtualizer.getVirtualItems().map((virtualRow) => {
+        const row = rows[virtualRow.index];
         return (
           <div
-            key={row.key}
-            data-index={row.index}
+            key={virtualRow.key}
+            data-index={virtualRow.index}
             ref={virtualizer.measureElement}
-            className="absolute inset-x-0 top-0 pb-6"
-            style={{ transform: `translateY(${String(row.start - layout.margin)}px)` }}
+            className={cn(
+              'absolute inset-x-0 top-0',
+              row.kind === 'day' && 'pt-2',
+              row.kind === 'items' && view === 'grid' && 'pb-4',
+            )}
+            style={{ transform: `translateY(${String(virtualRow.start - layout.margin)}px)` }}
           >
-            {heading && <SectionHeader title={heading} />}
-            <div
-              className="grid gap-6"
-              style={{ gridTemplateColumns: `repeat(${String(columns)},minmax(0,1fr))` }}
-            >
-              {items.map((artifact) => (
-                <ArtifactCard
+            {row.kind === 'day' ? (
+              <SectionHeader
+                title={row.title}
+                className={view === 'list' ? 'px-3' : undefined}
+                action={
+                  row.hidden > 0 ? (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      aria-expanded={row.expanded}
+                      onClick={() => {
+                        toggleDay(row.day);
+                      }}
+                    >
+                      {row.expanded ? 'Show less' : `Show ${String(row.hidden)} more`}
+                    </Button>
+                  ) : undefined
+                }
+              />
+            ) : view === 'list' ? (
+              row.items.map((artifact) => (
+                <ArtifactListRow
                   key={artifact.id}
                   artifact={artifact}
                   projectTitle={
@@ -579,7 +610,7 @@ function ArtifactGallery({
                       : artifact.projectTitle
                   }
                   objectUrl={
-                    artifact.kind === 'image' || artifact.ext === '.xlsx'
+                    artifact.kind === 'image'
                       ? objectUrl(artifact.id, { version: artifact.currentVersion })
                       : null
                   }
@@ -588,8 +619,34 @@ function ArtifactGallery({
                   onAddToChat={onAddToChat}
                   onDelete={onDeleteArtifact}
                 />
-              ))}
-            </div>
+              ))
+            ) : (
+              <div
+                className="grid gap-4"
+                style={{ gridTemplateColumns: `repeat(${String(columns)},minmax(0,1fr))` }}
+              >
+                {row.items.map((artifact) => (
+                  <ArtifactCard
+                    key={artifact.id}
+                    artifact={artifact}
+                    projectTitle={
+                      artifact.projectId
+                        ? projectNames.get(artifact.projectId)
+                        : artifact.projectTitle
+                    }
+                    objectUrl={
+                      artifact.kind === 'image' || artifact.ext === '.xlsx'
+                        ? objectUrl(artifact.id, { version: artifact.currentVersion })
+                        : null
+                    }
+                    onOpen={onOpenArtifact}
+                    onTogglePin={onTogglePin}
+                    onAddToChat={onAddToChat}
+                    onDelete={onDeleteArtifact}
+                  />
+                ))}
+              </div>
+            )}
           </div>
         );
       })}

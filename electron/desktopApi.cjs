@@ -126,6 +126,8 @@ function createDesktopApi({ invoke, on }) {
     filesPreview: (accessToken, relative) => invoke('files-preview', { accessToken, relative }),
     filesOpen: (accessToken, relative) => invoke('files-open', { accessToken, relative }),
     filesReveal: (accessToken, relative) => invoke('files-reveal', { accessToken, relative }),
+    attachmentPreview: (path) => invoke('attachment-preview', { path }),
+    attachmentReveal: (path) => invoke('attachment-reveal', { path }),
 
     nativeBrowserReserve: (browserSessionId, savedUrl, savedMode) =>
       invoke('native-browser-reserve', { browserSessionId, savedUrl, savedMode }),

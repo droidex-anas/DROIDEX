@@ -3,15 +3,7 @@
 // handle that hide and restack its frame, and the caret that opens its elements.
 
 import { useEffect, useEffectEvent, type MouseEvent, type PointerEvent } from 'react';
-import {
-  AlertTriangle,
-  CirclePause,
-  Clock,
-  Eye,
-  EyeOff,
-  LayoutTemplate,
-  Spinner,
-} from '@droidex/icons';
+import { AlertTriangle, CirclePause, Queued, Eye, EyeOff, Frame, Spinner } from '@droidex/icons';
 import { Button } from '../../../components/ui/Button';
 import { cn } from '../../../components/ui/cn';
 import { Row } from '../../../components/ui/Row';
@@ -228,13 +220,13 @@ function StatusGlyph({ stage }: { stage: FrameStatus['stage'] }) {
     case 'building':
       return <Spinner className={cn(GLYPH, 'motion-safe:animate-spin-slow')} aria-hidden />;
     case 'queued':
-      return <Clock className={GLYPH} aria-hidden />;
+      return <Queued className={GLYPH} aria-hidden />;
     case 'failed':
       return <AlertTriangle className={cn(GLYPH, 'text-danger')} aria-hidden />;
     case 'cancelled':
       return <CirclePause className={GLYPH} aria-hidden />;
     case 'ready':
     case null:
-      return <LayoutTemplate className={GLYPH} aria-hidden />;
+      return <Frame className={GLYPH} aria-hidden />;
   }
 }

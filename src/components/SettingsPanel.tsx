@@ -4,7 +4,26 @@ import { ProfileSettings } from './ProfileSettings';
 import { PersonalisationSettings } from '../features/library/PersonalisationSettings';
 import { useRemoteAccess } from '../features/remote/useRemoteAccess';
 import { shallowEqual, useStoreDispatch, useStoreSelector } from '../hooks/useStore';
-import { ChevronLeft, Search, X } from '@droidex/icons';
+import {
+  ChevronLeft,
+  Search,
+  X,
+  Settings,
+  CircleArrowUp,
+  CircleUser,
+  Personalisation,
+  Remote,
+  Palette,
+  Bell,
+  Configuration,
+  Keyboard,
+  Privacy,
+  Mcp,
+  KeyRound,
+  Worktree,
+  Archive,
+  type IconComponent,
+} from '@droidex/icons';
 import { useEffect, useState } from 'react';
 import AutonomySelector from './AutonomySelector';
 import { isRemoteClient } from '../lib/desktop';
@@ -40,34 +59,39 @@ import { SectionHeader } from './ui/SectionHeader';
 
 interface NavItem {
   label: SettingsTab;
+  icon: IconComponent | null;
 }
 const NAV: { group: string; items: NavItem[] }[] = [
   {
     group: 'Personal',
     items: [
-      { label: 'General' },
-      { label: 'Setup & updates' },
-      { label: 'Profile' },
-      { label: 'Personalisation' },
-      { label: 'Remote' },
-      { label: 'Appearance' },
-      { label: 'Notifications' },
-      { label: 'Configuration' },
-      { label: 'Keyboard shortcuts' },
-      { label: 'Privacy & diagnostics' },
+      { label: 'General', icon: Settings },
+      { label: 'Setup & updates', icon: CircleArrowUp },
+      { label: 'Profile', icon: CircleUser },
+      { label: 'Personalisation', icon: Personalisation },
+      { label: 'Remote', icon: Remote },
+      { label: 'Appearance', icon: Palette },
+      { label: 'Notifications', icon: Bell },
+      { label: 'Configuration', icon: Configuration },
+      { label: 'Keyboard shortcuts', icon: Keyboard },
+      { label: 'Privacy & diagnostics', icon: Privacy },
     ],
   },
   {
     group: 'Integrations',
-    items: [{ label: 'MCP servers' }, { label: 'Secrets' }, { label: 'DroidProxy' }],
+    items: [
+      { label: 'MCP servers', icon: Mcp },
+      { label: 'Secrets', icon: KeyRound },
+      { label: 'DroidProxy', icon: null },
+    ],
   },
   {
     group: 'Coding',
-    items: [{ label: 'Worktrees' }],
+    items: [{ label: 'Worktrees', icon: Worktree }],
   },
   {
     group: 'Archived',
-    items: [{ label: 'Archived chats' }],
+    items: [{ label: 'Archived chats', icon: Archive }],
   },
 ];
 // The public profile is published with the laptop's Remote identity, which a
@@ -340,14 +364,15 @@ export default function SettingsPanel() {
               <div key={group}>
                 <div className="mb-1 select-none px-3 text-label text-muted">{group}</div>
                 <div className="flex flex-col">
-                  {filtered.map(({ label }) => (
+                  {filtered.map((item) => (
                     <Row
-                      key={label}
-                      label={label}
-                      active={active === label}
-                      aria-current={active === label ? 'page' : undefined}
+                      key={item.label}
+                      icon={item.icon && <item.icon className="size-icon-md" />}
+                      label={item.label}
+                      active={active === item.label}
+                      aria-current={active === item.label ? 'page' : undefined}
                       onClick={() => {
-                        setActive(label);
+                        setActive(item.label);
                       }}
                     />
                   ))}

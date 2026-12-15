@@ -4,7 +4,7 @@ import { Highlight } from 'prism-react-renderer';
 import { readFilePreview } from '../../lib/desktop';
 import type { FilePreviewPayload } from '../../lib/desktopContract';
 import { resolveFilePresentation } from '../../lib/filePresentation';
-import { parseDelimitedText } from '../../lib/filePreview';
+import { parseDelimitedText, previewErrorMessage } from '../../lib/filePreview';
 import { pathFileName } from '../../lib/pathDisplay';
 import { DocumentViewer } from '../documents/DocumentViewer';
 import { downloadBlobImage } from '../media/downloadImage';
@@ -185,12 +185,6 @@ function PreviewFrame({ children }: { children: ReactNode }) {
   );
 }
 
-// IPC rejections arrive wrapped as "Error invoking remote method '…': Error: …".
-function previewErrorMessage(err: unknown): string {
-  const message = err instanceof Error ? err.message : String(err);
-  return message.replace(/^Error invoking remote method '[^']+': (?:Error: )?/, '');
-}
-
 export function FilePreviewBody({
   payload,
   fileName,
@@ -199,7 +193,9 @@ export function FilePreviewBody({
 }: {
   payload: FilePreviewPayload;
   fileName: string;
-  onOpenExternal: () => void;
+  // Absent for attachments: opening a file the renderer named in its default
+  // app is not something the viewer offers.
+  onOpenExternal?: () => void;
   onReveal: () => void;
 }) {
   const canPreview = payload.previewable && !payload.oversize;
@@ -234,7 +230,7 @@ function FallbackNotice({
   onReveal,
 }: {
   payload: FilePreviewPayload;
-  onOpenExternal: () => void;
+  onOpenExternal?: () => void;
   onReveal: () => void;
 }) {
   const oversize = payload.oversize;
@@ -254,9 +250,11 @@ function FallbackNotice({
         )}
       </div>
       <div className="flex items-center gap-2">
-        <Button icon={ExternalLink} onClick={onOpenExternal}>
-          Open externally
-        </Button>
+        {onOpenExternal && (
+          <Button icon={ExternalLink} onClick={onOpenExternal}>
+            Open externally
+          </Button>
+        )}
         <Button variant="ghost" icon={FolderOpen} onClick={onReveal}>
           Reveal
         </Button>
@@ -292,7 +290,7 @@ function TextPreview({ text, fileName }: { text: string; fileName: string }) {
   }
 
   return (
-    <div className="h-full overflow-auto">
+    <div className="h-full overflow-auto" tabIndex={0}>
       {truncated && (
         <div className="sticky top-0 z-10 bg-surface/80 px-3 py-1.5 text-caption text-pretty tabular-nums text-warning frosted">
           Showing first {formatBytes(visibleText.length)} of {formatBytes(text.length)} (truncated

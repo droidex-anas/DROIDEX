@@ -317,14 +317,15 @@ export class ClaudeSession implements ProviderSession {
         if (next.done) {
           if (!this.turnAnswered) throw new Error('Claude Code exited before the turn finished.');
           ended = true;
+          yield* this.mapper.settleUnfinishedCalls();
           yield { done: true };
           return;
         }
         const { message, events } = next.value;
         refusal ??= next.value.refusal;
         authFailure ??= next.value.authFailure;
-        if (message.type === 'result') resultTaken = true;
-        if (message.type === 'assistant' && !reportedPlanningModel) {
+        if (message?.type === 'result') resultTaken = true;
+        if (message?.type === 'assistant' && !reportedPlanningModel) {
           const notice = this.permissions.planning
             ? planningModelNotice(message, this.mapper.modelId)
             : undefined;
@@ -334,6 +335,7 @@ export class ClaudeSession implements ProviderSession {
           }
         }
         yield* events;
+        if (!message) continue;
         const lifecycle = commandLifecycle(message);
         if (lifecycle?.state === 'started') this.settleSteer(lifecycle.uuid, true);
         // A local slash command bypasses the model loop and publishes this one
@@ -400,9 +402,16 @@ export class ClaudeSession implements ProviderSession {
       else {
         // The rest of the stopped turn ends at its result; what follows that
         // is a turn Claude Code started itself.
-        const result = unread.findIndex(({ message }) => message.type === 'result');
+        const result = unread.findIndex(({ message }) => message?.type === 'result');
         this.discardUntilResult = result < 0;
         if (result >= 0) this.continueAfterTurn(unread.slice(result + 1));
+        else {
+          for (const event of this.mapper.settleUnfinishedCalls()) {
+            this.backgroundListeners.forEach((listener) => {
+              listener(event);
+            });
+          }
+        }
       }
       await Promise.all(
         [...this.steerDeliveries.keys()].map((uuid) => this.cancelUndeliveredSteer(uuid)),
@@ -543,6 +552,7 @@ export class ClaudeSession implements ProviderSession {
 
   private continueAfterTurn(items: TurnItem[]): void {
     for (const { message, events, refusal, authFailure } of items) {
+      if (!message) continue;
       if (!this.delegatedTurnRunning && startsDelegatedTurn(message)) {
         // Already mapped, spawns included: only the fork point is dropped.
         this.mapper.forgetForkPoint();
@@ -564,7 +574,7 @@ export class ClaudeSession implements ProviderSession {
     for (const event of events) for (const listener of this.backgroundListeners) listener(event);
     this.delegatedRefusal ??= refusal;
     this.delegatedAuthFailure ??= authFailure;
-    if (message.type !== 'result') return;
+    if (message?.type !== 'result') return;
     // A usage refusal still ends the turn with a result, as a typed turn's does.
     const refused = this.delegatedRefusal;
     this.delegatedRefusal = undefined;
@@ -752,6 +762,13 @@ export class ClaudeSession implements ProviderSession {
     this.abort.abort();
     this.catalog.close();
     this.prompts.close();
+    const turnEvents: NormalizedEvent[] = [];
+    for (const event of this.mapper.settleUnfinishedCalls()) {
+      if (this.turnQueue && !event.childOwner) turnEvents.push(event);
+      else for (const listener of this.backgroundListeners) listener(event);
+    }
+    // The typed reader may still have queued announcements to deliver first.
+    if (turnEvents.length) this.turnQueue?.push({ events: turnEvents });
     this.turnQueue?.close(failure);
     this.backgroundListeners.clear();
     this.delegatedListeners.clear();
@@ -778,7 +795,7 @@ function startsDelegatedTurn(message: SDKMessage): boolean {
 }
 
 interface TurnItem {
-  message: SDKMessage;
+  message?: SDKMessage;
   events: NormalizedEvent[];
   refusal?: UsageLimitError | undefined;
   authFailure?: string | undefined;

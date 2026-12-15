@@ -1,3 +1,4 @@
+import { Task } from '@droidex/icons';
 import { useRef, useEffect, useMemo, useCallback, useState, Suspense, type ReactNode } from 'react';
 import { Button } from './ui/Button';
 import { ChatHeader } from './ChatHeader';
@@ -750,7 +751,10 @@ export default function ChatView({
       <div className="mx-auto flex h-full max-w-transcript flex-col items-center justify-center gap-4 px-8 text-center">
         {selectedChildSession?.prompt && (
           <div className="max-w-lg rounded-lg bg-surface px-4 py-3 text-left">
-            <div className="mb-1 text-label text-muted">Task</div>
+            <div className="mb-1 flex items-center gap-1.5 text-label text-muted">
+              <Task className="size-icon-sm" />
+              Task
+            </div>
             <div className="text-body text-secondary whitespace-pre-wrap break-words">
               {selectedChildSession.prompt}
             </div>

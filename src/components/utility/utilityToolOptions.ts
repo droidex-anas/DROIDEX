@@ -1,10 +1,10 @@
 import {
-  Activity,
+  Background,
   Browser,
   Changes,
   Files,
   GitPullRequest,
-  LayoutTemplate,
+  DesignCanvas,
   SideChat,
   SquareTerminal,
   type IconComponent,
@@ -39,7 +39,7 @@ const AGENTS_TOOL_OPTION: UtilityToolOption = {
 const CANVAS_TOOL_OPTION: UtilityToolOption = {
   tool: 'canvas',
   label: 'Canvas',
-  icon: LayoutTemplate,
+  icon: DesignCanvas,
   shortcut: '',
 };
 
@@ -48,7 +48,7 @@ const CANVAS_TOOL_OPTION: UtilityToolOption = {
 const BACKGROUND_TOOL_OPTION: UtilityToolOption = {
   tool: 'background',
   label: 'Background',
-  icon: Activity,
+  icon: Background,
   shortcut: '',
 };
 

@@ -7,9 +7,11 @@ import { PreviewProblem } from './PreviewStatus';
 
 const PDF_RENDER_SCALE = 1.4;
 
+// The legacy build: the modern one calls Map.prototype.getOrInsertComputed,
+// which Electron 39's Chromium lacks, so every PDF failed to render.
 async function loadPdfjsImpl() {
-  const pdfjsLib = await import('pdfjs-dist');
-  const workerModule = await import('pdfjs-dist/build/pdf.worker.min.mjs?worker&inline');
+  const pdfjsLib = await import('pdfjs-dist/legacy/build/pdf.mjs');
+  const workerModule = await import('pdfjs-dist/legacy/build/pdf.worker.min.mjs?worker&inline');
   return { pdfjsLib, PreviewWorker: workerModule.default };
 }
 

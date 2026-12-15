@@ -153,9 +153,3 @@ export function isDurableAttachmentPath(path: string): boolean {
     /^[0-9a-f]{64}\.[a-z0-9]{1,16}$/.test(parts.at(-1) ?? '')
   );
 }
-
-/** A pasted or dropped attachment object or legacy temp-store file, not a workspace path. */
-export function isTempStoreAttachment(path: string): boolean {
-  const base = pathFileName(path);
-  return TEMP_FILE_PREFIX.test(base) || isDurableAttachmentPath(path);
-}

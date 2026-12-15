@@ -96,6 +96,8 @@ export interface NormalizedEvent {
   harnessModelSwitch?: HarnessModelSwitch;
   // The name the harness generated for the chat.
   sessionTitle?: string;
+  // Every MCP server the harness could not start; empty once none has failed.
+  failedMcpServers?: string[];
   done?: boolean;
 }
 

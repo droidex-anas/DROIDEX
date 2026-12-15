@@ -87,7 +87,6 @@ describe('Library MCP security boundaries', () => {
     try {
       const ctx = service.prepareSessionContext({
         appSessionId: 'sess-1',
-        provider: 'claude',
         workspaceKey: workspace,
       });
       const outputFile = join(ctx.outputsDir, 'report.md');

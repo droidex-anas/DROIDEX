@@ -22,7 +22,7 @@ import {
   AlertTriangle,
   CirclePause,
   CirclePlay,
-  Clock,
+  Queued,
   LayoutTemplate,
   type IconComponent,
 } from '@droidex/icons';
@@ -382,7 +382,7 @@ function SheetContent({
 
 const NOTE_ICONS: Record<Extract<SheetState, { kind: 'note' }>['reason'], IconComponent> = {
   empty: LayoutTemplate,
-  queued: Clock,
+  queued: Queued,
   cancelled: CirclePause,
 };
 

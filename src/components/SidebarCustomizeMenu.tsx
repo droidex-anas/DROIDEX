@@ -6,9 +6,17 @@ import {
   type KeyboardEvent,
   type ReactNode,
 } from 'react';
-import { Check, ChevronRight, Folder, GitPullRequest } from '@droidex/icons';
+import {
+  Activity,
+  SortRecent,
+  SortOldest,
+  SortName,
+  Check,
+  ChevronRight,
+  Folder,
+  GitPullRequest,
+} from '@droidex/icons';
 import { pushEscapeLayer } from './ui/escapeStack';
-import { ActivityStatusGlyph } from './ActivityStatusGlyph';
 import {
   DEFAULT_SIDEBAR_PREFERENCES,
   type SidebarActivityPreferences,
@@ -34,7 +42,7 @@ const VIEWS: Option<SidebarActivityPreferences['view']>[] = [
   {
     value: 'activity',
     label: 'Activity',
-    icon: <ActivityStatusGlyph status="review" decorative />,
+    icon: <Activity className={ICON} />,
   },
   {
     value: 'pull-requests',
@@ -43,9 +51,9 @@ const VIEWS: Option<SidebarActivityPreferences['view']>[] = [
   },
 ];
 const ORDER: Option<SidebarActivityPreferences['order']>[] = [
-  { value: 'recent', label: 'Last active' },
-  { value: 'oldest', label: 'Oldest first' },
-  { value: 'title', label: 'Name' },
+  { value: 'recent', label: 'Last active', icon: <SortRecent className={ICON} /> },
+  { value: 'oldest', label: 'Oldest first', icon: <SortOldest className={ICON} /> },
+  { value: 'title', label: 'Name', icon: <SortName className={ICON} /> },
 ];
 const LIMIT: Option<SidebarActivityPreferences['limit']>[] = [
   { value: 5, label: '5 per group' },
@@ -151,7 +159,7 @@ function FlyoutRow<T extends string | number>({
                     </span>
                   )}
                   <span className="flex-1">{option.label}</span>
-                  {selected && <Check className="size-icon-md" />}
+                  <Check className={`size-icon-sm shrink-0 ${selected ? '' : 'invisible'}`} />
                 </button>
               );
             })}

@@ -9,6 +9,26 @@ The rules for drawing, naming and colour are in
 icon stands for is recorded in [`tools/meanings.mjs`](./tools/meanings.mjs) and
 shown in the gallery.
 
+## Switching to 0.3.0
+
+The renderer already imports this version from source. For a separate React 19
+project, install the local tarball below. Replace `Sketch` with `DesignCanvas`
+and `sketch.svg` with `design-canvas.svg`. Use `DesignCanvasFilled` for selection.
+The gallery opens on 14px outlines. Try 13px for compact rows and search by
+meaning, including “API key” and “pairing code”.
+
+| Surface                            | Glyphs                                                                                |
+| ---------------------------------- | ------------------------------------------------------------------------------------- |
+| Task and plan                      | `Task`, `ListTodo`, `Plan`, `Specification`                                           |
+| Progress                           | `Queued`, `CircleDashed`, `Spinner`, `CircleCheckFilled`, `CircleAlertFilled`         |
+| Repository                         | `Worktree`, `GitBranch`, `GitCommit`, `GitPullRequestCreate`, `Laptop`, `Environment` |
+| Add workspace                      | `FolderPlus`                                                                          |
+| Activity and scheduling            | `Activity`, `Background`, `History`, `Automation`                                     |
+| Images                             | `Picture`, `Pictures`, `ImageDown`, `ImageOff`                                        |
+| Notes and files without thumbnails | `StickyNote`                                                                          |
+| Links and clipboard                | `Link`, `ExternalLink`, `Copy`, `Check`                                               |
+| Canvas                             | `Layers`, `Frame`, `Container`, `FormControl`, `Condition`, `LineBreak`               |
+
 ## Preview and build
 
 Use Node.js 22. From the repository root:
@@ -48,7 +68,7 @@ cd /path/to/droid-maxxing/packages/icons
 npm pack
 
 cd /path/to/your-app
-npm install /path/to/droid-maxxing/packages/icons/droidex-icons-0.1.0.tgz
+npm install /path/to/droid-maxxing/packages/icons/droidex-icons-0.3.0.tgz
 ```
 
 The tarball contains compiled ESM, TypeScript declarations, CSS and SVGs.
@@ -116,7 +136,7 @@ import '@droidex/icons/styles.css';
 ```
 
 The pending ring is static. The spinner keeps a 75% arc, 2px stroke on the 24px
-grid, and 1.8 seconds per turn. Animation is opt-in and respects reduced motion.
+grid, and 1.8 seconds per turn. A short arc in the gap gently brightens and fades. Animation is opt-in and respects reduced motion.
 Sizes and colors remain the caller's choice.
 
 ## SVG and catalog
@@ -132,14 +152,14 @@ ConnectedNodes, Gauge, Visualize, Mic, VoiceWave, Lightbulb, AlertTriangle,
 Book, Books, Notebook, FileSearch, Cloud, CirclePlay, Bell, and CircleCheck.
 `VoiceWaveFilled` is the round voice-mode button: a disc with the bars cut out.
 The Modes category holds Lightbulb (plan mode), Brain (reasoning), Models
-(model picker) and Sketch; `Mcp` is the Model Context Protocol mark.
+(model picker) and DesignCanvas (outline and filled); `Mcp` is the Model Context Protocol mark.
 The Git category covers pull requests: GitPullRequest, GitPullRequestCreate,
 GitFork, CodeReview and Repository are outline; the status glyphs
 GitPullRequestDraft, GitPullRequestMerged, GitPullRequestClosed, Issue and
 IssueClosed carry a soft tint on their state node.
 The Computer category holds ComputerUse, ComputerHistory, Appshots, Plugins
 and Browser.
-Single-style glyphs such as Spinner, CircleDashed, Brain, Models, Sketch, Mcp,
+Single-style glyphs such as Spinner, CircleDashed, Brain, Models, Mcp,
 the Git status glyphs and arrows retain their original geometry in
 filled preview mode.
 

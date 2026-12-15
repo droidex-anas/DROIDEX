@@ -9,7 +9,7 @@ import {
   useState,
   type CSSProperties,
 } from 'react';
-import { Ellipsis, GitFork, Sketch, Spinner } from '@droidex/icons';
+import { Ellipsis, GitFork, DesignCanvas, Spinner } from '@droidex/icons';
 import { MAX_CHAT_TITLE_LENGTH } from '../lib/chatMetadata';
 import { pauseAnimationsWhenOffscreen } from '../lib/offscreenAnimations';
 import { formatRelativeTime } from '../lib/time';
@@ -44,6 +44,9 @@ const AutomationSessionBadge = lazy(async () => {
 const HOVER_ACTION =
   'absolute top-1/2 -translate-y-1/2 flex size-6 cursor-pointer items-center justify-center rounded-sm text-muted opacity-0 pointer-events-none transition hover:text-primary group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100 focus-visible:pointer-events-auto focus-visible:opacity-100';
 
+// The 24px hover target is centred on the glyph inside the row's 12px inset.
+const hoverInset = 'calc(var(--size-icon-md) / 2)';
+
 // A blocked chat cannot move until the user acts, so list rows still mark it.
 const WAITING_ON_USER: ReadonlySet<SessionActivityStatus> = new Set(['approval', 'input', 'plan']);
 
@@ -58,7 +61,7 @@ function HarnessMark({ provider, label }: { provider: Provider; label: string })
       role="img"
       aria-label={label}
       title={label}
-      className={`harness-mark flex shrink-0 text-muted ${HIDE_ON_HOVER}`}
+      className={`harness-mark flex w-icon-md shrink-0 justify-center text-muted ${HIDE_ON_HOVER}`}
     >
       <ModelIcon provider={provider} size={14} />
     </span>
@@ -203,6 +206,7 @@ export const SessionRow = memo(function SessionRow({
   // ultra turn, and a wave of agents, which is where that level does its work.
   const ultra = working && (agentsAlone || session.reasoningEffort === 'ultra');
   const settled = activityStatus === 'settled';
+  const hoverTop = inbox ? 'calc(10px + var(--line-height-body) / 2)' : undefined;
   const harnessMark = (
     <HarnessMark
       provider={PROVIDER_MARKS[session.provider]}
@@ -316,7 +320,7 @@ export const SessionRow = memo(function SessionRow({
     if (working) return spinner;
     if (WAITING_ON_USER.has(activityStatus)) return <ActivityStatusGlyph status={activityStatus} />;
     if (prIcon) return prIcon;
-    if (design) return <Sketch className="size-icon-sm" role="img" aria-label="Design" />;
+    if (design) return <DesignCanvas className="size-icon-sm" role="img" aria-label="Design" />;
     if (session.lineage?.kind === 'fork') {
       return <GitFork className="size-icon-sm" role="img" aria-label="Forked chat" />;
     }
@@ -479,8 +483,8 @@ export const SessionRow = memo(function SessionRow({
             e.stopPropagation();
             onToggleSettled(session);
           }}
-          style={inbox ? { top: 'calc(10px + var(--line-height-body) / 2)' } : undefined}
-          className={`${HOVER_ACTION} inbox-mark-control left-1.5 ${
+          style={{ top: hoverTop, left: hoverInset }}
+          className={`${HOVER_ACTION} inbox-mark-control ${
             settled ? 'hover:text-primary' : 'hover:text-success'
           }`}
         >
@@ -499,8 +503,8 @@ export const SessionRow = memo(function SessionRow({
           e.stopPropagation();
           onMenu(session.appSessionId, { anchorRef: actionsButtonRef });
         }}
-        style={inbox ? { top: 'calc(10px + var(--line-height-body) / 2)' } : undefined}
-        className={`${HOVER_ACTION} right-1.5`}
+        style={{ top: hoverTop, right: hoverInset }}
+        className={HOVER_ACTION}
       >
         <Ellipsis className="size-icon-md" />
       </button>

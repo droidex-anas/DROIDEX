@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Moon } from '@droidex/icons';
+import { Sleep } from '@droidex/icons';
 import { ActivityStatusGlyph } from '../../components/ActivityStatusGlyph';
 import { Button } from '../../components/ui/Button';
 import { shallowEqual, useStoreDispatch, useStoreSelector } from '../../hooks/useStore';
@@ -128,7 +128,7 @@ function SleepingCard({ agents, onOpenAgents }: { agents: number; onOpenAgents: 
       className="mx-3 mt-3 flex items-center gap-2.5 rounded-lg bg-surface p-3"
     >
       <span className="flex size-7 shrink-0 items-center justify-center rounded-md bg-elevated text-secondary">
-        <Moon className="size-icon-md" aria-hidden="true" />
+        <Sleep className="size-icon-md" aria-hidden="true" />
       </span>
       <div className="min-w-0 flex-1">
         <p className="text-body-strong text-primary">Asleep, not stopped</p>

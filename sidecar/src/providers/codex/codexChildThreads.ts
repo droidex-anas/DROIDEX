@@ -7,10 +7,16 @@ import { CodexEventMapper, errorOf, isObject, turnOf } from './codexEvents.js';
 import { threadItem, toolCall, type ThreadItem } from './codexItems.js';
 import type { CodexRateLimits } from './codexRateLimits.js';
 
+interface ChildThread {
+  mapper: CodexEventMapper;
+  role: ChildRole;
+  turnId?: string;
+}
+
 // Child threads share their parent's app-server connection, but each owns its
 // item correlation and turn lifecycle. Their rows never enter the parent turn.
 export class CodexChildThreads {
-  private readonly threads = new Map<string, { mapper: CodexEventMapper; role: ChildRole }>();
+  private readonly threads = new Map<string, ChildThread>();
   private readonly settled = new Set<string>();
   private readonly recoveredItems = new Map<string, Set<string>>();
   private readonly snapshots = new Map<
@@ -98,12 +104,12 @@ export class CodexChildThreads {
       this.observe([{ childSession: child }]);
       if (child.transcriptAvailable) continue;
       const threadId = child.providerSessionId;
-      const mapper = this.threads.get(threadId)?.mapper;
-      if (!mapper || this.recovering.has(threadId)) continue;
+      const thread = this.threads.get(threadId);
+      if (!thread || this.recovering.has(threadId)) continue;
       const queued: { method: string; params: unknown }[] = [];
       this.recovering.set(threadId, queued);
       const generation = this.generation;
-      void this.readHistory(client, threadId, mapper, generation).then(
+      void this.readHistory(client, threadId, thread, generation).then(
         (events) => {
           if (generation !== this.generation) return;
           this.recovering.delete(threadId);
@@ -121,7 +127,7 @@ export class CodexChildThreads {
           this.restoredCalls.delete(threadId);
           deliver([
             this.owned(
-              mapper.errorEvent(
+              thread.mapper.errorEvent(
                 new Error(
                   `Could not read Codex agent transcript: ${errMsg(error)}. Reopen the parent chat to retry.`,
                 ),
@@ -139,9 +145,10 @@ export class CodexChildThreads {
   private async readHistory(
     client: AppServerClient,
     threadId: string,
-    mapper: CodexEventMapper,
+    thread: ChildThread,
     generation: number,
   ): Promise<NormalizedEvent[]> {
+    const { mapper } = thread;
     const events: NormalizedEvent[] = [];
     const recovered = new Set<string>();
     this.recoveredItems.set(threadId, recovered);
@@ -170,6 +177,7 @@ export class CodexChildThreads {
         const turn = turnOf({ turn: value }, this.usage);
         if (!turn || !isObject(value) || !Array.isArray(value.items))
           throw new Error('Codex returned an invalid child history turn');
+        thread.turnId = turn.status === 'inProgress' ? turn.id : undefined;
         mapper.beginTurn();
         const items: unknown[] = value.items;
         for (const item of items) {
@@ -205,8 +213,9 @@ export class CodexChildThreads {
   map(method: string, params: unknown): NormalizedEvent[] | undefined {
     if (!isObject(params) || typeof params.threadId !== 'string') return undefined;
     const threadId = params.threadId;
-    const mapper = this.threads.get(threadId)?.mapper;
-    if (!mapper) return undefined;
+    const thread = this.threads.get(threadId);
+    if (!thread) return undefined;
+    const { mapper } = thread;
     if (!this.observing) {
       this.heldNotifications.push({ method, params });
       return [];
@@ -225,7 +234,8 @@ export class CodexChildThreads {
       return [];
     const restored = this.reconcileItem(method, params, threadId, mapper);
     if (restored) return restored;
-    const events = this.lifecycle(method, params, threadId, mapper) ?? mapper.map(method, params);
+    const events =
+      this.lifecycle(method, params, threadId, thread) ?? mapper.map(method, params, thread.turnId);
     return this.observe(events).map((event) => this.owned(event, threadId));
   }
 
@@ -278,9 +288,13 @@ export class CodexChildThreads {
     method: string,
     params: Record<string, unknown>,
     threadId: string,
-    mapper: CodexEventMapper,
+    thread: ChildThread,
   ): NormalizedEvent[] | undefined {
+    const { mapper } = thread;
     if (method === 'turn/started') {
+      const turn = turnOf(params, this.usage);
+      if (!turn) return [];
+      thread.turnId = turn.id;
       this.settled.delete(threadId);
       mapper.beginTurn();
       return [this.status(threadId, 'running')];
@@ -288,6 +302,7 @@ export class CodexChildThreads {
     if (method === 'turn/completed') {
       const turn = turnOf(params, this.usage);
       if (!turn) return [];
+      thread.turnId = undefined;
       this.settled.add(threadId);
       return [
         ...(turn.error ? [mapper.errorEvent(turn.error)] : []),

@@ -79,11 +79,6 @@ export function mcpServerStatus(params: unknown): McpServerStatus | undefined {
   return name && status ? { name, status } : undefined;
 }
 
-function mcpFailureText(names: readonly string[]): string {
-  const servers = names.length === 1 ? 'An MCP server' : 'Some MCP servers';
-  return `${servers} didn’t start: ${names.join(', ')}.`;
-}
-
 // Only the account's usage limit fails a turn on quota. `rateLimitExceeded` is
 // a throughput limit that Codex often retries by itself.
 function turnError(value: unknown, rateLimits: CodexRateLimits): Error | undefined {
@@ -105,6 +100,7 @@ export const MAPPED_NOTIFICATIONS = [
   'item/commandExecution/outputDelta',
   'item/fileChange/patchUpdated',
   'thread/tokenUsage/updated',
+  'turn/plan/updated',
 ] as const;
 
 interface DeltaParams {
@@ -166,10 +162,10 @@ export class CodexEventMapper {
   private readonly streamedThinking = new Set<string>();
   private readonly children = new Map<string, ChildSessionSignal>();
   private readonly startingMcpServers = new Set<string>();
-  // Failed servers waiting for the rest to settle, and those already reported,
-  // once each however often Codex retries them.
-  private readonly unreportedMcpFailures: string[] = [];
-  private readonly reportedMcpFailures = new Set<string>();
+  private readonly failedMcpServers = new Set<string>();
+  // The first settle is always reported, so a relaunched chat drops the
+  // failures its previous run left on the session.
+  private failedMcpServersChanged = true;
 
   constructor(
     private readonly appSessionId: string,
@@ -193,7 +189,7 @@ export class CodexEventMapper {
   // Every payload is read through a reader that answers undefined for a shape
   // this build does not recognize: a notification is not worth throwing out of
   // the transport's synchronous stdout listener.
-  map(method: string, params: unknown): NormalizedEvent[] {
+  map(method: string, params: unknown, activeTurnId?: string): NormalizedEvent[] {
     if (!isObject(params)) return [];
     // The turn an item belongs to is where a fork of its answer cuts.
     const forkPointId = typeof params.turnId === 'string' ? params.turnId : undefined;
@@ -219,6 +215,12 @@ export class CodexEventMapper {
         const usage = tokenUsageOf(params);
         return usage ? [tokens(usage)] : [];
       }
+      case 'turn/plan/updated':
+        return activeTurnId !== undefined &&
+          params.turnId === activeTurnId &&
+          Array.isArray(params.plan)
+          ? this.planUpdate(params.plan)
+          : [];
       default:
         return [];
     }
@@ -294,21 +296,22 @@ export class CodexEventMapper {
   }
 
   // A server failing is not the turn's error but a standing fact about the
-  // session, so it is a quiet status row rather than a red one. Codex starts
-  // every configured server at once; their failures wait for the rest to
-  // settle and land as one row naming them all.
+  // session, so it lands on the session rather than in the transcript. Codex
+  // starts every configured server at once; the failed set is reported when
+  // they have all settled, and again only when a retry changes it.
   mcpStatusEvents({ name, status }: McpServerStatus): NormalizedEvent[] {
     if (status === 'starting') {
       this.startingMcpServers.add(name);
       return [];
     }
     this.startingMcpServers.delete(name);
-    if (status === 'failed' && !this.reportedMcpFailures.has(name)) {
-      this.reportedMcpFailures.add(name);
-      this.unreportedMcpFailures.push(name);
-    }
-    if (this.startingMcpServers.size > 0 || this.unreportedMcpFailures.length === 0) return [];
-    return [this.statusEvent(mcpFailureText(this.unreportedMcpFailures.splice(0)))];
+    const wasFailed = this.failedMcpServers.has(name);
+    if (status === 'failed') this.failedMcpServers.add(name);
+    else this.failedMcpServers.delete(name);
+    if (wasFailed !== (status === 'failed')) this.failedMcpServersChanged = true;
+    if (this.startingMcpServers.size > 0 || !this.failedMcpServersChanged) return [];
+    this.failedMcpServersChanged = false;
+    return [{ failedMcpServers: [...this.failedMcpServers] }];
   }
 
   statusEvent(text: string): NormalizedEvent {
@@ -340,6 +343,27 @@ export class CodexEventMapper {
           textUpdate: { messageId: params.itemId, kind: 'delta' },
           ...(forkPointId ? { forkPointId } : {}),
         }),
+      },
+    ];
+  }
+
+  // Codex keeps its plan off the item stream. It joins the transcript as the
+  // plan call every harness shares, answered at once because nothing runs.
+  private planUpdate(plan: unknown[]): NormalizedEvent[] {
+    const todos = plan.flatMap((step) =>
+      isObject(step) ? [{ content: step.step, status: step.status }] : [],
+    );
+    const toolUseId = nextId();
+    return [
+      {
+        transcript: this.transcript('tool_call', {
+          toolName: 'TodoWrite',
+          toolArgs: { todos },
+          toolUseId,
+        }),
+      },
+      {
+        transcript: this.transcript('tool_result', { toolName: 'TodoWrite', text: '', toolUseId }),
       },
     ];
   }

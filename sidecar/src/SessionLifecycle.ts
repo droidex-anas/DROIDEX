@@ -673,7 +673,11 @@ export class SessionLifecycle {
       const publish = () => {
         admission.requireCurrent();
         checkStarter?.();
-        d.emit({ type: 'session.created', clientRef: command.clientRef, session: summary });
+        d.emit({
+          type: 'session.created',
+          clientRef: command.clientRef,
+          session: liveSession.summary,
+        });
         admission.admit();
         liveSession.createAdmission = undefined;
       };
@@ -1057,9 +1061,9 @@ export class SessionLifecycle {
       d.emit({
         type: 'session.created',
         clientRef: `resume:${appSessionId}`,
-        session: projectedSummary,
+        session: liveSession.summary,
       });
-      d.emit({ type: 'session.updated', session: projectedSummary });
+      d.emit({ type: 'session.updated', session: liveSession.summary });
       if (
         projectedSummary.sessionPurpose === 'mission-control' &&
         projectedSummary.features.length > 0

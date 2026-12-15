@@ -404,13 +404,7 @@ export const FeedItemView = memo(function FeedItemView({
         // speaking, not the user.
         const notices = chatNotices(item.event.text, inProject);
         if (notices) return <ChatNotices notices={notices} />;
-        return (
-          <UserBubble
-            event={item.event}
-            // An attachment chip is a path with no captured diff behind it.
-            onOpenReviewFile={cwd ? onOpenReviewFile : undefined}
-          />
-        );
+        return <UserBubble event={item.event} />;
       }
       return (
         <AssistantMessage

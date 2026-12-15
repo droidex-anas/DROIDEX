@@ -1,8 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import { Settings, Worktree, GitBranch } from '@droidex/icons';
+import { Settings, Worktree, GitBranch, Laptop } from '@droidex/icons';
 import { Menu } from '../ui/Menu';
 import { Picker, usePicker } from '../ui/Picker';
-import { LocalGlyph } from './StartLocationGlyph';
 import type { ChatExecutionMode } from '../../lib/chatWorkspace';
 import { worktreeName } from '../../lib/git';
 import { searchItems } from '../../lib/searchMatch';
@@ -124,7 +123,7 @@ export function StartLocationMenu({
               </Picker.Option>
               <Picker.Option
                 index={2}
-                icon={LocalGlyph}
+                icon={Laptop}
                 checked={onLocal}
                 disabled={!mainCheckout}
                 onSelect={() => {

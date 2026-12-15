@@ -1,10 +1,9 @@
 import { lazy, useRef, useState } from 'react';
-import { Folder, FolderOpen, Worktree } from '@droidex/icons';
+import { Folder, FolderOpen, GitBranch, Worktree, Laptop } from '@droidex/icons';
 import { Button } from '../ui/Button';
 import { Menu } from '../ui/Menu';
 import { Popover } from '../ui/Popover';
 import { LazyBoundary } from '../ui/LazyBoundary';
-import { LocalGlyph } from './StartLocationGlyph';
 import { shallowEqual, useStoreDispatch, useStoreSelector } from '../../hooks/useStore';
 import { useGitEnvironment } from '../../hooks/useGitEnvironment';
 import { pickDirectory } from '../../lib/desktop';
@@ -42,26 +41,6 @@ function StartMenuLoading({ label }: { label: string }) {
       <div className="skeleton-block h-3" style={{ width: '64%' }} />
       <div className="skeleton-block h-3" style={{ width: '74%' }} />
     </div>
-  );
-}
-
-// Custom composer-bar glyph (16x16, currentColor) for the branch pill.
-function BranchGlyph({ className }: { className?: string }) {
-  return (
-    <svg
-      viewBox="0 0 16 16"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={1.4}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      className={className}
-      aria-hidden="true"
-    >
-      <circle cx="5" cy="11" r="2" />
-      <circle cx="11" cy="5" r="2" />
-      <path d="M5 9V5.5A1.5 1.5 0 0 1 6.5 4H9" />
-    </svg>
   );
 }
 
@@ -226,7 +205,7 @@ export function StartInBar() {
               createsWorktree ? (
                 <Worktree className="size-icon-sm" />
               ) : (
-                <LocalGlyph className="size-icon-sm" />
+                <Laptop className="size-icon-sm" />
               )
             }
             labelClassName="max-w-36"
@@ -298,7 +277,7 @@ export function StartInBar() {
             ref={branchRef}
             variant="ghost"
             size="sm"
-            icon={<BranchGlyph className="size-icon-sm" />}
+            icon={<GitBranch className="size-icon-sm" />}
             labelClassName="max-w-36"
             shrinkable
             title={`Branch: ${branchLabel}`}

@@ -1,53 +1,7 @@
-import { useEffect, useState } from 'react';
 import { FileText } from '@droidex/icons';
-import {
-  attachmentDisplayName,
-  fileKindInfo,
-  isDurableAttachmentPath,
-  type FileKind,
-} from '../../lib/fileKind';
-import { desktopApi } from '../../lib/desktop';
+import { attachmentDisplayName, fileKindInfo, type FileKind } from '../../lib/fileKind';
 import { ChipRemoveButton } from './ChipRemoveButton';
-
-const metadataCache = new Map<string, string | null>();
-
-function useAttachmentDisplayName(path: string, explicit?: string): string {
-  const fallback = attachmentDisplayName(path);
-  const objectBacked = isDurableAttachmentPath(path);
-  const [stored, setStored] = useState<string | null | undefined>(undefined);
-  useEffect(() => {
-    setStored(undefined);
-    if (!objectBacked || explicit) return;
-    const cached = metadataCache.get(path);
-    if (cached !== undefined) {
-      setStored(cached);
-      return;
-    }
-    const api = desktopApi();
-    if (!api?.attachmentMetadata) return;
-    let active = true;
-    void api
-      .attachmentMetadata(path)
-      .then((metadata) => {
-        const resolved = metadata?.name ?? null;
-        metadataCache.set(path, resolved);
-        if (active) setStored(resolved);
-      })
-      .catch(() => {
-        if (active) setStored(null);
-      });
-    return () => {
-      active = false;
-    };
-  }, [explicit, objectBacked, path]);
-  if (explicit) return explicit;
-  if (stored) return stored;
-  if (objectBacked) {
-    const info = fileKindInfo(fallback);
-    return `${info.label} attachment`;
-  }
-  return fallback;
-}
+import { useAttachmentDisplayName } from './useAttachmentDisplayName';
 
 // One shared glyph; the tile color and subtitle carry the type. Extra Lucide
 // file icons were pulling the initial renderer over its bundle budget.
@@ -67,49 +21,26 @@ const TILE_BY_KIND: Record<FileKind, string> = {
 };
 
 /**
- * Card-style chip for a file the composer cannot thumbnail: an icon tile
- * colored by type family, the file name, and a type subtitle, with a remove
- * badge in the composer (onRemove) and read-only in the transcript. `name`
- * carries the pasted file's original name; path-only attachments fall back to
- * the basename, with durable-store names resolved through attachment metadata.
+ * Compact chip for an attached file where a full card would crowd the row
+ * (queued prompts, automations): an icon tile colored by type family, the file
+ * name and a type subtitle, with a remove badge when `onRemove` is set. Path-only
+ * attachments resolve durable-store names through attachment metadata.
  */
 export function FileChip({
   path,
   name,
   onRemove,
-  onOpen,
 }: {
   path: string;
   name?: string;
   onRemove?: () => void;
-  // In the transcript a chip opens its file in Review; the composer's chips
-  // only remove.
-  onOpen?: () => void;
 }) {
   const displayName = useAttachmentDisplayName(path, name);
   const info = fileKindInfo(attachmentDisplayName(path));
-  // A span with button semantics rather than a <button>, so the remove badge
-  // (itself a button) can still nest inside a chip that also opens.
   return (
     <span
-      {...(onOpen
-        ? {
-            role: 'button',
-            tabIndex: 0,
-            onClick: onOpen,
-            onKeyDown: (event: React.KeyboardEvent) => {
-              // The remove badge handles its own keys; they bubble here.
-              if (event.target !== event.currentTarget) return;
-              if (event.key !== 'Enter' && event.key !== ' ') return;
-              event.preventDefault();
-              onOpen();
-            },
-          }
-        : {})}
-      className={`group relative flex max-w-60 items-center gap-2.5 rounded-lg bg-bg/60 py-2 pl-2 pr-2.5 text-left ${
-        onOpen ? 'transition-colors hover:bg-bg' : ''
-      }`}
-      title={onOpen ? `Open ${displayName} in Review` : displayName}
+      className="group relative flex max-w-60 items-center gap-2.5 rounded-lg bg-bg/60 py-2 pl-2 pr-2.5 text-left"
+      title={displayName}
     >
       <span
         className={`flex size-control-md shrink-0 items-center justify-center rounded-md ${TILE_BY_KIND[info.kind]}`}

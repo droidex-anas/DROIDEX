@@ -9,7 +9,7 @@ DROIDEX Library Memory is a single, local-first shared memory store used across 
 1. **Auto-active unified memory (no manual Review queue):**
    When you or an agent saves a memory, it becomes active immediately. Exact duplicates in the same scope are coalesced automatically, and a new entry retires the one it supersedes (`status = 'retired'`, linked via `replaces_id`). Agents can also correct and retire entries; the Library shows every agent change and can undo it.
 2. **Small, prompt-cache-stable session header (2,000-character hard cap):**
-   Each session snapshots a compact Memory Header once at session start and stores it in SQLite (`session_context`). Because the header never mutates mid-session, provider prompt caching stays intact across turns.
+   DROIDEX builds a compact Memory Header at launch and resume for harnesses with a prompt slot. The header stays stable across turns on that runtime.
 3. **"No slot, no header" for harnesses without a native system slot:**
    Harnesses with a native system/developer prompt slot receive the Memory Header there. Harnesses without a native system slot (such as Devin/ACP) **never** have the Memory Header injected into user messages; instead, they read and write shared memory on demand through the `droidex-library` MCP tools.
 4. **Personal information is private by default:**
@@ -39,7 +39,7 @@ All Library data lives locally inside the DROIDEX profile directory (`<userDataD
 | `memories_fts` | FTS5 virtual table (`unicode61` tokenizer) indexing `text`, `when_condition`, `topics_text`, `workspace_label`, and `project_title` for sub-millisecond prefix search. |
 | `personal_access_log` | Append-only audit log of every agent read of a `personal = 1` memory (`memory_id`, `memory_text`, `app_session_id`, `session_title`, `provider`, `reason`, `accessed_at`). |
 | `user_profile` | Singleton row (`id = 1`) holding structured profile fields (`preferred_name`, `how_to_address`, `timezone`, `role_title`, `working_style`) and per-harness Library-only mode toggles (`library_only_harnesses_json`). |
-| `session_context` | Immutable per-session snapshot (`app_session_id`, `system_append`, `memory_header`, `outputs_dir`, `project_id`, `workspace_key`) frozen at session start so prompt prefixes remain cache-stable across resumes and turns. |
+| `session_context` | Per-session launch framing, outputs directory, and project and workspace scope, reused on resume. |
 | `library_meta` | Key-value metadata table storing one-time migration and backfill tombstones so deleted items are never resurrected on restart. |
 
 SQLite runs with `PRAGMA journal_mode = WAL`, `PRAGMA synchronous = NORMAL`, `PRAGMA foreign_keys = ON`, and `PRAGMA busy_timeout = 5000`.
@@ -110,12 +110,13 @@ Agents keep writing small learnings as they work. A tidy-up is an opt-in chat in
 
 ## 5. The 2,000-Character Prompt-Cache-Stable Memory Header
 
-At session start, `SessionManager` calls `library.prepareSessionContext(...)`, which calls `buildMemoryHeader(...)` (`sidecar/src/library/memoryHeader.ts`) and freezes the resulting text in `session_context`.
+On launch and resume, `SessionManager` builds the header from current Library memory using the chat's saved scope. The header tells agents to get the user's consent in the conversation before saving a preference or rule, even when the Library is empty.
 
 ### Header Structure
 
 ```text
 [DROIDEX Library]
+Memory: never save a user preference or rule without their yes. ...
 User's preferred name: <name>. Address the user as: <style>. User timezone: <tz>.
 Standing rules (team > workspace > preference):
 - (team) ...
@@ -154,6 +155,7 @@ Library is always available. Capture does not rely on an agent calling `artifact
 - For workspaces, Library pairs successful write tools with their results in the primary transcript. It reads only existing deliverable files inside the workspace, not arbitrary links, tool reads, shell command strings or the repository tree. Files made solely by a shell command outside app-owned folders may not appear. Draft uploads, dependency folders and source code edits are not collected from workspace history.
 - Saved, visible Canvas frames link by board and frame ID, with a version per new revision. Empty reservations are skipped. Canvas sources are not copied.
 - Explicit artifact titles and Canvas names come from the save operation. Automatic capture uses the agent's Markdown link label or document heading when available, then a readable filename. Sent attachments retain their original names. Renaming a Library item takes precedence over later automatic names.
+- Project files with the same title, extension and kind in the same project share a version history. Discovering an older file adds it to that history while keeping the newer version current. Archiving pauses capture from all paths in the history, and deleting blocks those paths from being captured again.
 - Files up to 25 MiB are stored by content hash. SQLite holds the metadata, search index, source fingerprints, versions and deletion markers. Replaying unchanged files does not reorder the gallery or undo Library edits.
 - Artifacts scroll continuously, pinned items first, then grouped by local day. Search and filters apply to the whole collection, not just the visible rows. Cards show the recorded author or source and project or session when available. CSV, TSV and XLSX previews show real cells. Saved branches and pull requests have a separate Changes section.
 
@@ -247,14 +249,14 @@ Memory is surfaced in two synchronized views backed by the same `useLibrary()` s
 | Protocol | `packages/protocol/src/library.ts` | Shared TypeScript types, commands, and events for Library memory & artifacts. |
 | Sidecar DB | `sidecar/src/library/libraryDatabase.ts` | SQLite WAL schema, FTS5 tables, transactions, and safe prefix FTS query builder. |
 | Sidecar Memory | `sidecar/src/library/LibraryMemory.ts` | The single `remember()` write path, deduplication, supersession, agent revise/retire and undo, scoped FTS search, personal gating/logging. |
-| Sidecar Core | `sidecar/src/library/LibraryService.ts` | Artifacts, profile, session context and header snapshot, and import orchestration. |
+| Sidecar Core | `sidecar/src/library/LibraryService.ts` | Artifacts, profile, session context, header generation, and import orchestration. |
 | Sidecar Tidy-up | `sidecar/src/library/memoryTidy.ts` | Opt-in tidy-up: setting, scheduled trigger, prompt, and the guard that holds it to agent-written entries. |
 | Header Builder | `sidecar/src/library/memoryHeader.ts` | 2,000-char prompt-cache-stable Memory Header assembly and harness deduplication. |
 | Importer | `sidecar/src/library/libraryImport.ts` | Local harness scanner, logical-block Markdown extractor, and skill installer. |
 | Backfill | `sidecar/src/library/libraryBackfill.ts` | Idempotent first-upgrade discovery of canvases, project docs, and notes. |
 | MCP Server | `sidecar/src/library/libraryMcpServer.ts` | `droidex-library` MCP tool definitions and handlers. |
 | MCP Policy | `sidecar/src/library/libraryMcpPolicy.ts` | Auto-approval policy and tool display metadata. |
-| Session Wiring | `sidecar/src/SessionManager.ts` | Freezes `session_context`, injects native header (skipping Devin/ACP), sets `DROIDEX_OUTPUTS` and Library-only flags. |
+| Session Wiring | `sidecar/src/SessionManager.ts` | Saves launch context, injects a fresh native header on launch and resume for supported harnesses, and sets `DROIDEX_OUTPUTS` and Library-only flags. |
 | Renderer | `src/features/library/UnifiedMemoryView.tsx` | Floating quick-add composer, search/retired filters, agent changes, and grouped overview rows. |
 | Renderer | `src/features/library/UnifiedMemoryDetail.tsx` | Profile/Preferences inline editors and per-entry management. |
 | Renderer | `src/features/library/MemoryTidy.tsx` | Tidy action beside the memory search and the tidy-up setting with harness and model choice. |

@@ -780,7 +780,7 @@ const mcpRows: ProcessRecord[] = [
   { pid: 700, ppid: 600, startedAt: 0, command: 'npx -y some-mcp --stdio' },
   { pid: 710, ppid: 700, startedAt: 0, command: 'node /w/some-mcp/dist/server.js' },
   { pid: 800, ppid: 600, startedAt: 0, command: 'node /w/node_modules/.bin/vite' },
-  { pid: 810, ppid: 600, startedAt: 0, command: 'npx -y some-mcp-two' },
+  { pid: 810, ppid: 600, startedAt: 0, command: 'npx -y some-mcpx' },
 ];
 
 test('an ignored command hides its whole subtree and nothing else', async () => {

@@ -10,6 +10,10 @@ const MEMORY_HEADER_CHAR_LIMIT = 2000;
 const DROID_LIBRARY_HINT =
   'DROIDEX Library tools (droidex-library): memory_search, memory_get, memory_note, memory_remember, memory_update, memory_retire, artifact_save, artifact_search, artifact_read.';
 
+// Harnesses with a system prompt slot get this even when the store is empty, so they ask before saving.
+const REMEMBER_ON_YES =
+  'Memory: never save a user preference or rule without their yes. If the user asks what you know about them and memory has nothing, say so and offer once: "Want me to remember something?" If they state a lasting preference or rule, ask once whether to remember it; on yes, call memory_remember with their exact words as quote.';
+
 interface MemoryHeaderInput {
   profile: LibraryUserProfile;
   memories: readonly MemoryEntry[];
@@ -54,7 +58,7 @@ function formatRuleTitleOnly(entry: MemoryEntry): string {
 }
 
 /**
- * Builds the compact, prompt-cache-stable Memory Header injected once at session start.
+ * Builds the compact Memory Header for the current provider launch.
  * Strictly respects the 2,000-char cap and never leaks personal facts beyond chosen name.
  */
 export function buildMemoryHeader(input: MemoryHeaderInput): MemoryHeaderPreview {
@@ -99,12 +103,13 @@ export function buildMemoryHeader(input: MemoryHeaderInput): MemoryHeaderPreview
   const hasContent = identityParts.length > 0 || rules.length > 0 || topicCounts.length > 0;
 
   if (!hasContent) {
-    const droidOnly = input.provider === 'droid' ? DROID_LIBRARY_HINT : '';
+    const text =
+      input.provider === 'droid' ? `${REMEMBER_ON_YES}\n${DROID_LIBRARY_HINT}` : REMEMBER_ON_YES;
     return {
-      text: droidOnly,
-      charCount: droidOnly.length,
+      text,
+      charCount: text.length,
       charLimit: MEMORY_HEADER_CHAR_LIMIT,
-      approxTokens: Math.ceil(droidOnly.length / 4),
+      approxTokens: Math.ceil(text.length / 4),
       includedRuleCount: 0,
       truncatedRuleCount: 0,
       topicCounts: [],
@@ -121,13 +126,10 @@ export function buildMemoryHeader(input: MemoryHeaderInput): MemoryHeaderPreview
     footerLines.push(DROID_LIBRARY_HINT);
   }
 
-  const headLines: string[] = ['[DROIDEX Library]'];
+  const headLines = ['[DROIDEX Library]', REMEMBER_ON_YES];
   if (identityParts.length > 0) headLines.push(identityParts.join(' '));
 
-  const reservedChars =
-    headLines.join('\n').length +
-    (footerLines.length ? footerLines.join('\n').length + 1 : 0) +
-    120; // Room for section labels & overflow notice
+  const reservedChars = headLines.join('\n').length + footerLines.join('\n').length + 1 + 120; // Room for section labels & overflow notice
 
   let remaining = Math.max(0, MEMORY_HEADER_CHAR_LIMIT - reservedChars);
   const fullRules: string[] = [];
@@ -162,7 +164,7 @@ export function buildMemoryHeader(input: MemoryHeaderInput): MemoryHeaderPreview
       `(${String(truncatedRuleCount)} more rule${truncatedRuleCount === 1 ? '' : 's'} available via memory_search.)`,
     );
   }
-  if (footerLines.length > 0) sections.push(...footerLines);
+  sections.push(...footerLines);
 
   const finalText = sections.join('\n').slice(0, MEMORY_HEADER_CHAR_LIMIT);
   return {

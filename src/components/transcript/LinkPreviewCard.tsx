@@ -1,7 +1,10 @@
 import { useContext, useEffect, useState, type ReactNode } from 'react';
 import { desktopApi } from '../../lib/desktop';
 import type { LinkPreview } from '../../lib/desktopContract';
+import { prKindLabel } from '../../lib/github';
 import { faviconUrl, type LinkPresentation } from '../../lib/linkPresentation';
+import { PR_STATE_BADGE } from '../../features/pull-requests/lib/prStateBadge';
+import { Badge } from '../ui/Badge';
 import { LinkBadge, RemoteLinkIconsContext } from './LinkBadge';
 
 // Asked only once the card shows, so a link the pointer merely crosses is never
@@ -38,12 +41,44 @@ function SiteLine({ link, children }: { link: LinkPresentation; children: ReactN
   );
 }
 
-// The card a web link shows while hovered or focused: the page's picture,
-// title and description when it declares them, or else just where it points.
+const count = new Intl.NumberFormat('en');
+
+function PullRequestCard({
+  link,
+  pr,
+}: {
+  link: LinkPresentation;
+  pr: Extract<LinkPreview, { kind: 'pull-request' }>;
+}) {
+  const badge = PR_STATE_BADGE[pr.state];
+  return (
+    <div className="flex w-80 flex-col gap-1.5 p-3">
+      <SiteLine link={link}>
+        {pr.repo} #{pr.number}
+      </SiteLine>
+      <p className="line-clamp-2 text-body-strong text-primary">{pr.title}</p>
+      <div className="flex min-w-0 items-center gap-2">
+        <Badge tone={badge.tone} icon={badge.icon}>
+          {prKindLabel(pr.state)}
+        </Badge>
+        <span className="truncate text-caption text-muted tabular-nums">
+          <span style={{ color: 'var(--diff-add-fg)' }}>+{count.format(pr.additions)}</span>{' '}
+          <span style={{ color: 'var(--diff-del-fg)' }}>−{count.format(pr.deletions)}</span>
+          {` · ${count.format(pr.changedFiles)} ${pr.changedFiles === 1 ? 'file' : 'files'}`}
+        </span>
+      </div>
+    </div>
+  );
+}
+
+// The card a web link shows while hovered or focused: a pull request's own
+// facts, the page's picture, title and description when it declares them, or
+// else just where it points.
 export function LinkPreviewCard({ href, link }: { href: string; link: LinkPresentation }) {
   const preview = useLinkPreview(href);
   const [imageFailed, setImageFailed] = useState(false);
 
+  if (preview?.kind === 'pull-request') return <PullRequestCard link={link} pr={preview} />;
   if (!preview) {
     const url = new URL(href);
     const path = `${url.pathname === '/' ? '' : url.pathname}${url.search}`;

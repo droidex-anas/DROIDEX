@@ -72,9 +72,8 @@ export function createLibraryCommandHandler(deps: LibraryBridgeDeps) {
             query: command.query,
             kind: command.kind,
             excludeKind: command.excludeKind,
+            uploads: command.uploads,
             projectId: command.projectId,
-            provider: command.provider,
-            dateRange: command.dateRange,
             includeArchived: command.includeArchived,
           });
           emit({
