@@ -42,7 +42,7 @@ export default function ChatModelList({
           selected={selected}
           isDefault={model.id === defaultModelId}
           onSelect={() => {
-            if (!selected) onSelectModel(model.id);
+            onSelectModel(model.id);
           }}
         />
       )}

@@ -318,7 +318,8 @@ test("the lead's chip and the picker it opens name the model its harness default
   page,
 }) => {
   const bridge = await openProject(page);
-  bridge.emit({ type: 'catalog.updated', catalog: 'models', items: [GLM] });
+  const minimax = { id: 'minimax-m3', displayName: 'MiniMax M3', isCustom: false };
+  bridge.emit({ type: 'catalog.updated', catalog: 'models', items: [GLM, minimax] });
   const ready = { readiness: 'ready', models: [] } as const;
   bridge.emit({
     type: 'provider.status',
@@ -337,6 +338,19 @@ test("the lead's chip and the picker it opens name the model its harness default
   await expect(picker.getByRole('option', { selected: true })).toHaveText(
     'GLM-5.3 [Z.AI Coding Plan]Default',
   );
+  // A new model restarts the lead, so the arrows only move the highlight:
+  // closing sends nothing, nor does choosing the model the lead runs on.
+  await page.keyboard.press('ArrowDown');
+  await expect(picker.getByRole('option', { selected: true })).toHaveText('MiniMax M3');
+  await page.keyboard.press('Escape');
+  await expect(picker).toBeHidden();
+  await chip.click();
+  await picker.getByRole('option', { selected: true }).click();
+  // Enter chooses the highlighted model, once.
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  await expect.poll(() => bridge.leadSets).toEqual([{ provider: 'droid', modelId: 'minimax-m3' }]);
+
   // The arrows step over a harness that cannot run.
   await picker.getByRole('radio', { name: 'Droid' }).focus();
   await page.keyboard.press('ArrowRight');

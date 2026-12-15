@@ -23,6 +23,7 @@ export default function ModelPicker({
   catalog,
   selectedModelId,
   onSelectModel,
+  onHighlightModel,
   onSelectHarness,
   footer,
 }: {
@@ -32,6 +33,11 @@ export default function ModelPicker({
   catalog: ModelInfo[];
   selectedModelId: string | undefined;
   onSelectModel: (modelId: string) => void;
+  /**
+   * Moves the highlight on ↑/↓ without choosing, so only Enter or a click
+   * commits. Left out, the arrows choose as they go.
+   */
+  onHighlightModel?: (modelId: string) => void;
   /** Offers the harness row; left out once the harness is settled. */
   onSelectHarness?: ((provider: ProviderKind) => void) | undefined;
   /** Notes under the list, such as what a change does. */
@@ -41,24 +47,29 @@ export default function ModelPicker({
     useModelFilter(catalog, provider);
   const defaultModelId = providerDefaultModel(provider, catalog, statuses)?.id;
 
-  // ↑/↓ walk the filtered list from the search field. A closed picker stays
-  // in the document, inert, while it fades, and must not take the keys then.
+  // ↑/↓ walk the filtered list from the search field, and Enter chooses the
+  // highlighted model when the arrows only highlight. A closed picker stays in
+  // the document, inert, while it fades, and must not take the keys then.
   const rootRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!rootRef.current || rootRef.current.closest('[inert]')) return;
-      if (e.defaultPrevented || filterOpen || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) {
+      if (e.defaultPrevented || filterOpen) return;
+      if (e.key === 'Enter' && onHighlightModel && selectedModelId) {
+        e.preventDefault();
+        onSelectModel(selectedModelId);
         return;
       }
+      if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
       e.preventDefault();
       const next = stepModel(models, selectedModelId, e.key === 'ArrowDown');
-      if (next) onSelectModel(next);
+      if (next) (onHighlightModel ?? onSelectModel)(next);
     };
     window.addEventListener('keydown', onKey);
     return () => {
       window.removeEventListener('keydown', onKey);
     };
-  }, [filterOpen, models, selectedModelId, onSelectModel]);
+  }, [filterOpen, models, selectedModelId, onSelectModel, onHighlightModel]);
 
   return (
     <div
@@ -109,7 +120,10 @@ export default function ModelPicker({
         selectedModelId={selectedModelId}
         defaultModelId={defaultModelId}
         query={query}
-        onSelectModel={onSelectModel}
+        // A highlighted row is still to be chosen; a chosen one needs no repeat.
+        onSelectModel={(modelId) => {
+          if (onHighlightModel || modelId !== selectedModelId) onSelectModel(modelId);
+        }}
       />
       {footer && <Menu.Footer>{footer}</Menu.Footer>}
     </div>

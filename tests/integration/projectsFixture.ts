@@ -78,6 +78,7 @@ export async function openProject(
     ],
   ]);
   const messages: string[] = [];
+  const leadSets: unknown[] = [];
   const answers: { waitingId: string; answer: string }[] = [];
   const responses: { requestId: string; outcome: string }[] = [];
   const holding = new Set<ClientCommand['type']>();
@@ -182,6 +183,10 @@ export async function openProject(
               artifacts,
             });
             return;
+          // Left unanswered, so the chip keeps naming the lead it was given.
+          case 'project.lead.set':
+            leadSets.push(command.lead);
+            return;
           case 'project.message':
             messages.push(command.text);
             reply({ type: 'project.result', requestId: command.requestId, ok: true });
@@ -204,6 +209,7 @@ export async function openProject(
   await expect(page.getByTestId('project-view')).toBeVisible();
   return {
     messages,
+    leadSets,
     answers,
     responses,
     hold: (type: ClientCommand['type']) => {
