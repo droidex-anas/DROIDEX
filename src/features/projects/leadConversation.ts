@@ -50,17 +50,20 @@ export function workerWake(body: string): WorkerWake | undefined {
   const rest = text.slice(opening.length);
   const who = { taskId, ...(workerId && { workerId }) };
   if (status) return { kind: 'report', ...who, status, message: rest };
+  const permission = asking === 'for permission';
   const lines = rest.split('\n').filter((entry) => !entry.startsWith(LEAD_HINT));
+  // A harness's request is a command or a diff, whose own lines may open with a dash.
+  const isOption = (entry: string) => !permission && entry.startsWith('- ');
   return {
     kind: 'question',
     ...who,
     requestId: choiceId || askingId,
     question: lines
-      .filter((entry) => !entry.startsWith('- '))
+      .filter((entry) => !isOption(entry))
       .join('\n')
       .trim(),
-    options: lines.filter((entry) => entry.startsWith('- ')).map((entry) => entry.slice(2).trim()),
-    permission: asking === 'for permission',
+    options: lines.filter(isOption).map((entry) => entry.slice(2).trim()),
+    permission,
   };
 }
 
@@ -90,11 +93,15 @@ interface Reading {
 }
 
 export function leadConversation(events: readonly TranscriptEvent[]): LeadConversation {
-  const results = new Map(
-    events.flatMap((event) =>
-      event.kind === 'tool_result' && event.toolUseId ? [[event.toolUseId, event]] : [],
-    ),
-  );
+  // A harness may use a tool-use id again in a later turn, so a result goes with the call before it.
+  const results = new Map<TranscriptEvent, TranscriptEvent>();
+  const calls = new Map<string, TranscriptEvent>();
+  for (const event of events) {
+    if (!event.toolUseId) continue;
+    if (event.kind === 'tool_call') calls.set(event.toolUseId, event);
+    const call = event.kind === 'tool_result' ? calls.get(event.toolUseId) : undefined;
+    if (call) results.set(call, event);
+  }
   const read: Reading = {
     answers: new Map(),
     passed: new Map(),
@@ -105,7 +112,7 @@ export function leadConversation(events: readonly TranscriptEvent[]): LeadConver
   };
   for (const event of events) {
     if (event.kind === 'text' && event.author === 'user') readWake(event, read);
-    const result = event.toolUseId ? results.get(event.toolUseId) : undefined;
+    const result = results.get(event);
     if (event.kind === 'tool_call' && !result?.isError && !result?.interrupted)
       readCall(event, result, read);
   }
@@ -117,7 +124,8 @@ function readWake(event: TranscriptEvent, { open, latestReports }: Reading) {
   if (!event.text?.includes(PROJECT_WAKE_PREFIX)) return;
   for (const section of projectWakeSections(event.text)) {
     const wake = section.head === WORKER_WAKE ? workerWake(section.body) : undefined;
-    if (wake?.kind === 'question') open.set(wake.requestId, wake.taskId);
+    // An older chat's question names no worker and has no row, so its answer keeps its own.
+    if (wake?.kind === 'question' && wake.workerId) open.set(wake.requestId, wake.taskId);
     else if (wake?.kind === 'report' && wake.workerId && section.wake)
       latestReports.set(wake.workerId, section.wake);
   }
