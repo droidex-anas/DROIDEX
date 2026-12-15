@@ -684,6 +684,6 @@ test("a Project lead's prose reply shows the Library outputs it announces", () =
         }),
       ),
     );
-  assert.match(render(true), /Open Parser report/);
+  assert.match(render(true), /Parser report/);
   assert.doesNotMatch(render(false), /Parser report/);
 });

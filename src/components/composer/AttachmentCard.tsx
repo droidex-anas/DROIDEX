@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { Tooltip } from '../ui/Tooltip';
 import {
   Archive,
   Braces,
@@ -70,23 +71,25 @@ export function AttachmentCard({
     </>
   );
   return (
-    <span className="group relative block w-36 shrink-0 text-left" title={title}>
-      <span className="flex flex-col overflow-hidden rounded-xl bg-surface pb-2 shadow-sm">
-        {onOpen ? (
-          <button
-            type="button"
-            onClick={onOpen}
-            className="flex flex-col text-left transition-opacity hover:opacity-90"
-          >
-            {face}
-          </button>
-        ) : (
-          face
-        )}
-        {status && <span className="px-2.5 pt-0.5">{status}</span>}
+    <Tooltip label={title}>
+      <span className="group relative block w-36 shrink-0 text-left">
+        <span className="flex flex-col overflow-hidden rounded-xl bg-surface pb-2 shadow-sm">
+          {onOpen ? (
+            <button
+              type="button"
+              onClick={onOpen}
+              className="flex flex-col text-left transition-opacity hover:opacity-90"
+            >
+              {face}
+            </button>
+          ) : (
+            face
+          )}
+          {status && <span className="px-2.5 pt-0.5">{status}</span>}
+        </span>
+        {corner}
+        {onRemove && <ChipRemoveButton title={removeTitle} onRemove={onRemove} />}
       </span>
-      {corner}
-      {onRemove && <ChipRemoveButton title={removeTitle} onRemove={onRemove} />}
-    </span>
+    </Tooltip>
   );
 }

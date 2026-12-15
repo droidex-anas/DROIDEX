@@ -3,6 +3,7 @@ import { ImageOff } from '@droidex/icons';
 import { promptDisplayText } from '../../lib/composePrompt';
 import { imageSrc, isImagePath, pathBaseName } from '../../lib/localImage';
 import { FileChip } from './FileChip';
+import { Tooltip } from '../ui/Tooltip';
 import { queuedPromptPreview } from './queuedPromptPreview';
 
 type AttachmentGroup =
@@ -70,32 +71,34 @@ function PendingImages({
   const label = paths.length === 1 ? pathBaseName(first) : `${String(paths.length)} images`;
 
   return (
-    <span
-      title={paths.map((path) => pathBaseName(path)).join('\n')}
-      className="relative mt-1 inline-block h-6 w-6 align-middle"
+    <Tooltip
+      label={paths.map((path) => pathBaseName(path)).join('\n')}
+      className="mt-1 align-middle"
     >
-      <span className="block h-full w-full overflow-hidden rounded-sm bg-bg/60 shadow-sm">
-        {src === null || failed ? (
-          <span className="flex h-full w-full items-center justify-center text-muted">
-            <ImageOff className="h-3 w-3" />
+      <span className="relative block h-6 w-6">
+        <span className="block h-full w-full overflow-hidden rounded-sm bg-bg/60 shadow-sm">
+          {src === null || failed ? (
+            <span className="flex h-full w-full items-center justify-center text-muted">
+              <ImageOff className="h-3 w-3" />
+            </span>
+          ) : (
+            <img
+              src={src}
+              alt={label}
+              draggable={false}
+              className="h-full w-full object-cover"
+              onError={() => {
+                setFailedSrc(src);
+              }}
+            />
+          )}
+        </span>
+        {paths.length > 1 && (
+          <span className="absolute -right-1 -top-1 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-raised px-0.5 text-overline tabular-nums text-primary shadow-sm">
+            {paths.length}
           </span>
-        ) : (
-          <img
-            src={src}
-            alt={label}
-            draggable={false}
-            className="h-full w-full object-cover"
-            onError={() => {
-              setFailedSrc(src);
-            }}
-          />
         )}
       </span>
-      {paths.length > 1 && (
-        <span className="absolute -right-1 -top-1 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-raised px-0.5 text-overline tabular-nums text-primary shadow-sm">
-          {paths.length}
-        </span>
-      )}
-    </span>
+    </Tooltip>
   );
 }

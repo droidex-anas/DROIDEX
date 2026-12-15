@@ -9,6 +9,7 @@ import { VisualizeIcon } from '../icons/VisualizeIcon';
 import { Menu } from '../ui/Menu';
 import { Picker, usePicker } from '../ui/Picker';
 import { Popover } from '../ui/Popover';
+import { Tooltip } from '../ui/Tooltip';
 import { CatalogRowIcon } from './CatalogRowIcon';
 import { catalogRowKey } from './composerCatalog';
 import { CATALOG_LIMIT, harnessOffer, type ProviderAppCommands } from './menuItems';
@@ -108,26 +109,27 @@ export default function AddMenu({
 
   return (
     <>
-      <button
-        ref={triggerRef}
-        type="button"
-        onClick={() => {
-          if (!open) {
-            setOpening(opening + 1);
-            setWidth(composerRef.current?.offsetWidth);
-          }
-          onOpenChange(!open);
-        }}
-        className={`flex size-control-sm shrink-0 items-center justify-center rounded-md transition-colors ${
-          open ? 'bg-active text-primary' : 'text-muted hover:bg-active/60 hover:text-primary'
-        }`}
-        title="Add files or a plugin"
-        aria-label="Add files or a plugin"
-        aria-haspopup="dialog"
-        aria-expanded={open}
-      >
-        <Plus className="size-icon-md" aria-hidden="true" />
-      </button>
+      <Tooltip label="Add files or a plugin" disabled={open}>
+        <button
+          ref={triggerRef}
+          type="button"
+          onClick={() => {
+            if (!open) {
+              setOpening(opening + 1);
+              setWidth(composerRef.current?.offsetWidth);
+            }
+            onOpenChange(!open);
+          }}
+          className={`flex size-control-sm shrink-0 items-center justify-center rounded-md transition-colors ${
+            open ? 'bg-active text-primary' : 'text-muted hover:bg-active/60 hover:text-primary'
+          }`}
+          aria-label="Add files or a plugin"
+          aria-haspopup="dialog"
+          aria-expanded={open}
+        >
+          <Plus className="size-icon-md" aria-hidden="true" />
+        </button>
+      </Tooltip>
       <Popover
         ref={panelRef}
         open={open}

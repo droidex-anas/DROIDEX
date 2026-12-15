@@ -125,6 +125,7 @@ import {
 } from '../features/providers/providerIdentity';
 import AutonomySelector from './AutonomySelector';
 import { Chip } from './ui/Chip';
+import { Tooltip } from './ui/Tooltip';
 import { Popover } from './ui/Popover';
 import { LazyBoundary } from './ui/LazyBoundary';
 import { AUTONOMY_LABELS, missionStartAllowed } from '../lib/autonomy';
@@ -1814,18 +1815,17 @@ export default function PromptInput({
   // Autonomy: read-only for a targeted child, live control for an open session,
   // draft override before a session exists.
   const autonomyControl = targetChild ? (
-    <span
-      className="flex h-control-sm shrink-0 items-center px-2.5 text-label text-muted"
-      title={
+    <Tooltip
+      label={
         targetChild.autonomy
           ? `Child session autonomy: ${AUTONOMY_LABELS[targetChild.autonomy]}`
           : 'Child autonomy is managed by the provider until the session is opened'
       }
     >
-      <span>
+      <span className="flex h-control-sm shrink-0 items-center px-2.5 text-label text-muted">
         {targetChild.autonomy ? AUTONOMY_LABELS[targetChild.autonomy] : 'Provider managed'}
       </span>
-    </span>
+    </Tooltip>
   ) : !showsAutonomy ? null : activeSession ? (
     <AutonomySelector
       placement={`${pickerSide}-start`}
