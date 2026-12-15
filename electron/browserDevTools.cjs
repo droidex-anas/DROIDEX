@@ -15,6 +15,7 @@ function createBrowserDevTools({
 }) {
   const answers = new Map(); // origin -> whether the user allowed it, or the question in flight
   let everySite = false; // the user allowed every site until quit
+  let asking = Promise.resolve(); // the dialog on screen, so the next one waits
 
   // Runs the script as the body of an async function in the page and gives
   // what it returns as JSON, cut to a length an agent can read. `stillWanted`
@@ -66,7 +67,14 @@ function createBrowserDevTools({
     return answers.get(origin);
   }
 
-  async function ask(origin) {
+  // One dialog at a time, so allowing every site also answers the ones queued.
+  function ask(origin) {
+    const answer = asking.then(() => everySite || showDialog(origin));
+    asking = answer.catch(() => undefined);
+    return answer;
+  }
+
+  async function showDialog(origin) {
     const { response } = await dialog.showMessageBox(getMainWindow(), {
       type: 'question',
       buttons: ['Allow until I quit', 'Allow on every site until I quit', "Don't allow"],

@@ -54,8 +54,9 @@ const LOAD_WAIT_MS = 8_000;
 // page, and whatever it does afterwards is dropped.
 const DEADLINE_MARGIN_MS = 3_000;
 const DEFAULT_SIDECAR_TIMEOUT_MS = 12_000;
-// The sidecar's longest timeout, 60 s, and the longest wait it adds to one.
-const MAX_SIDECAR_TIMEOUT_MS = 75_000;
+// The sidecar's longest timeout, 60 s, and the most it adds to one: a script's
+// 60 s to answer the consent dialog.
+const MAX_SIDECAR_TIMEOUT_MS = 120_000;
 
 function createNativeBrowserRequests({ manager, notifyRenderer }) {
   const waiting = new Map(); // browserSessionId -> requests in flight

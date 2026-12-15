@@ -746,6 +746,8 @@ function foldRepeatedToolCalls(events: TranscriptEvent[]): TranscriptEvent[] {
   const open = new Map<string, number>();
   const out: TranscriptEvent[] = [];
   for (const e of events) {
+    // A new prompt closes calls a stopped turn left unanswered.
+    if (startsTurn(e)) open.clear();
     const key = e.toolUseId && toolCallIndexKey(e.sourceSessionId, e.toolUseId);
     if (key && e.kind === 'tool_result') open.delete(key);
     if (!key || e.kind !== 'tool_call') {
