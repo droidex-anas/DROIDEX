@@ -3,7 +3,7 @@ import type { FeedItem } from '../../components/chatFeed';
 import { isToolsStatus } from '../../components/transcript/chatNoticeText';
 import type { ProjectSteps } from '../../components/transcript/projectTranscript';
 import { droidexTool } from '../../lib/tools';
-import { plainWords } from './projectNames';
+import { sidecarName, splitSubject } from './projectNames';
 import { projectToolLabel } from './projectToolLabel';
 
 // The sidecar's Project tool errors (leadTools.ts, ProjectService.ts,
@@ -94,6 +94,11 @@ export function projectSteps(project: ProjectView): ProjectSteps {
     quietStep: (call, output, failed) => {
       const load = toolLoad(call);
       if (load) return `Loaded ${String(load.count)} tools`;
+      // Reading the team's files is a look-up: its line says it, with nothing to open.
+      if (!failed && droidexTool(call.toolName)?.tool === 'read_team') {
+        const { verb, object } = projectToolLabel(project)('read_team', argsOf(call), { output });
+        return [verb, object].filter(Boolean).join(' ');
+      }
       return failed ? failure(project, call, output) : undefined;
     },
   };
@@ -128,15 +133,22 @@ function failure(project: ProjectView, call: TranscriptEvent, output: string): s
     failed: true,
   });
   const did = [verb.replace(/^Didn't /, "Couldn't "), object].filter(Boolean).join(' ');
-  const reason = failureReason(project, output);
+  const reason = failureReason(project, call, output);
   return reason ? `${did}: ${reason}` : did;
 }
 
-function failureReason(project: ProjectView, output: string): string {
+function failureReason(project: ProjectView, call: TranscriptEvent, output: string): string {
   const message = (output.trim().split('\n')[0] ?? '').replace(PREFIX, '');
   const known = KNOWN.find(([pattern]) => pattern.test(message));
   if (known) return known[1];
-  return plainWords(project, withoutToolHints(message)).replace(/\.$/, '');
+  const words = withoutToolHints(message).replace(/\.$/, '');
+  // Only the agent that opens the error is named; the rest is as the sidecar wrote it.
+  const opening = splitSubject(words);
+  if (!opening) return words;
+  const name = sidecarName(project, opening.subject) ?? opening.subject;
+  const { task } = argsOf(call);
+  const same = typeof task === 'string' && name === sidecarName(project, task);
+  return `${same ? 'it' : name} ${opening.rest}`;
 }
 
 /** The error's sentences before the first that tells the model which Project tool to call next. */

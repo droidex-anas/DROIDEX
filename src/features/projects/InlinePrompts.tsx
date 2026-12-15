@@ -11,7 +11,7 @@ import { useScrolling } from '../../components/ui/useScrolling';
 import { answerProject } from './projectCommands';
 import { wakeWords } from './givenAnswers';
 import { ProjectAgentAvatar } from './ProjectAgentAvatar';
-import { findTask, findWorker, plainWords, workerAgent } from './projectNames';
+import { findTask, findWorker, withoutSubject, workerAgent } from './projectNames';
 import { unreadable, useWaitingEntries, type WaitingEntry } from './waitingEntries';
 
 /** An answer the user wrote to the lead, shown answered until the wake that passes it on. */
@@ -208,6 +208,20 @@ function asked(entry: WaitingEntry): Asked {
   }
 }
 
+/* What a card says. The sidecar's own lines (a gate, a failure) open with the
+   agent the card already shows, so that goes; everything after it is shown as
+   written. A gate's command is shown apart, exactly as it will run. */
+function shownWords(entry: WaitingEntry, text: string): { words: string; command?: string } {
+  if (entry.kind === 'permission') return { words: text };
+  const { item } = entry;
+  if (item.kind !== 'gate' && item.kind !== 'failure') return { words: text };
+  const words = withoutSubject(text);
+  const command = item.kind === 'gate' ? item.command : undefined;
+  if (!command) return { words };
+  const lines = words.split('\n').filter((line) => line !== `Command: ${command}`);
+  return { words: lines.join('\n'), command };
+}
+
 function PromptCard({
   project,
   entry,
@@ -223,8 +237,7 @@ function PromptCard({
 }) {
   const archived = project.archivedAt !== undefined;
   const ask = asked(entry);
-  // The sidecar's words name agents by id; the card names them as the panel does.
-  const words = plainWords(project, ask.text);
+  const { words, command } = shownWords(entry, ask.text);
   const taskId = entry.kind === 'permission' ? entry.taskId : entry.item.taskId;
   const workerId =
     entry.kind === 'permission'
@@ -348,6 +361,7 @@ function PromptCard({
             {words}
           </p>
         )}
+        {command && <CodeBlock label="Command" text={command} />}
         {ask.request && <RequestDetail request={ask.request} asked={ask.text} />}
         {answers}
         {error && (
@@ -363,19 +377,23 @@ function PromptCard({
 /* Everything a worker's request would do, read in full before it is answered. */
 function RequestDetail({ request, asked }: { request: PermissionRequest; asked: string }) {
   const detail = request.detail.trim();
+  const diff = request.diff?.trim() ? request.diff : '';
   // A gate's own words often carry the whole command already.
-  return [asked.includes(detail) ? '' : detail, request.diff?.trim() ? request.diff : ''].map(
-    (text, index) =>
-      text && (
-        <div key={index} className="mx-2 mb-1.5 rounded-md bg-code">
-          <Bounded
-            label={index === 0 ? 'Request' : 'Changes'}
-            className="px-2.5 py-1.5 font-mono text-code text-secondary"
-          >
-            {text}
-          </Bounded>
-        </div>
-      ),
+  return (
+    <>
+      {detail && !asked.includes(detail) && <CodeBlock label="Request" text={detail} />}
+      {diff && <CodeBlock label="Changes" text={diff} />}
+    </>
+  );
+}
+
+function CodeBlock({ label, text }: { label: string; text: string }) {
+  return (
+    <div className="mx-2 mb-1.5 rounded-md bg-code">
+      <Bounded label={label} className="px-2.5 py-1.5 font-mono text-code text-secondary">
+        {text}
+      </Bounded>
+    </div>
   );
 }
 
@@ -456,19 +474,11 @@ function ReplyForm({
 }
 
 /** A prompt the user answered: what was asked, quiet, over the answer they gave. */
-export function AnsweredCard({
-  project,
-  prompt,
-  answer,
-}: {
-  project: ProjectView;
-  prompt: string;
-  answer: string;
-}) {
+export function AnsweredCard({ prompt, answer }: { prompt: string; answer: string }) {
   return (
     <Card data-testid="project-answered" className="flex w-full max-w-bubble flex-col gap-1 p-1.5">
       <p className="whitespace-pre-wrap break-words px-2 pt-0.5 text-body text-muted">
-        {plainWords(project, prompt)}
+        {withoutSubject(prompt)}
       </p>
       <p className="flex min-w-0 items-center gap-2.5 rounded-lg bg-elevated px-2 py-1.5 text-body text-primary">
         <span className="min-w-0 flex-1 whitespace-pre-wrap break-words">{answer}</span>

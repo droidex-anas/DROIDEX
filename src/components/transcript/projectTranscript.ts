@@ -23,6 +23,10 @@ export const ProjectTranscript = createContext<
       labelTool: ProjectToolLabel;
       notices: ProjectNotices;
       Update: ComponentType<{ call: TranscriptEvent; result: TranscriptEvent | undefined }>;
+      /** A task's name for the id a tool call carries. */
+      taskName: (taskId: string) => string;
+      /** What list_agents found: each task by name, its workers' faces and its state in words. */
+      Agents: ComponentType<{ result: Record<string, unknown> }>;
       ReplyOutputs: ComponentType<{ id: string }>;
     })
   | null

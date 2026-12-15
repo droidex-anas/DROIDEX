@@ -28,7 +28,7 @@ import { PANEL_WIDTH, ProjectPanel, type PanelView } from './ProjectPanel';
 import { ProjectMenu } from './ProjectMenu';
 import { useProjectOutputs } from './projectOutputs';
 import { CurrentProject } from './currentProject';
-import { projectTranscriptFor } from './projectTranscript';
+import { projectTranscriptFor, projectTranscriptKey } from './projectTranscript';
 import { useProjectRead } from './useProjectRead';
 import { useWaitingEntries } from './waitingEntries';
 
@@ -41,7 +41,12 @@ export function ProjectRoute({ projectId }: { projectId: string }) {
   const { projects, loaded, error } = useProjects();
   const project = projects.find((entry) => entry.id === projectId);
   const leadPx = useStoreSelector(viewRowLeadPx) ?? CONTENT_EDGE_PX;
-  const transcript = useMemo(() => project && projectTranscriptFor(project), [project]);
+  const transcriptKey = project && projectTranscriptKey(project);
+  const transcript = useMemo(
+    () => project && projectTranscriptFor(project),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the key holds all the transcript reads of the Project
+    [transcriptKey],
+  );
 
   if (project && transcript)
     return (

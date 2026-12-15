@@ -1,7 +1,6 @@
-import type { ProjectTaskView, ProjectView, ProjectWorkerView } from '@droidex/protocol';
+import type { ProjectTaskView, ProjectWorkerView } from '@droidex/protocol';
 import type { GlyphStatus } from '../../components/ActivityStatusGlyph';
 import { PROVIDER_LABELS } from '../providers/providerIdentity';
-import { plainWords } from './projectNames';
 import { shownTaskState } from './taskGroups';
 
 /** What the user is waited on for, as the Needs you items ask it. */
@@ -56,7 +55,6 @@ const working = (text: string): StatusWords => ({
  * ("Running npm test"), when its chat shows a step in flight.
  */
 export function taskStatus(
-  project: ProjectView,
   task: ProjectTaskView,
   waited: Waited | undefined,
   activity?: string,
@@ -80,7 +78,7 @@ export function taskStatus(
     case 'waiting on you':
       return waiting('Waiting for you');
     case 'paused':
-      return quiet(stuckReport(project, task) ?? 'Paused', 'interrupted');
+      return quiet(stuckReport(task) ?? 'Paused', 'interrupted');
   }
 }
 
@@ -103,12 +101,13 @@ export function workerStatus(worker: ProjectWorkerView): StatusWords {
 }
 
 /** What held a paused task, when its latest report says it was blocked. */
-function stuckReport(project: ProjectView, task: ProjectTaskView): string | undefined {
+function stuckReport(task: ProjectTaskView): string | undefined {
   const latest = task.workers.reduce<ProjectWorkerView | undefined>(
     (found, worker) =>
       worker.lastReport && (worker.reportedAt ?? 0) >= (found?.reportedAt ?? 0) ? worker : found,
     undefined,
   );
-  const words = latest?.lastReport ? plainWords(project, latest.lastReport) : '';
+  // The worker's own words, as it wrote them.
+  const words = latest?.lastReport ?? '';
   return /^(?:Blocked|Needs input)\b/.test(words) ? words : undefined;
 }

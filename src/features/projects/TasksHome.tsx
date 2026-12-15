@@ -70,7 +70,6 @@ export function TasksHome({
     list.map((task) => (
       <TaskRow
         key={task.id}
-        project={project}
         task={task}
         spec={specs.get(task.id)}
         waited={needsYou.get(task.id)}
@@ -158,13 +157,11 @@ function changedFiles(task: ProjectTaskView): number | undefined {
    its own worker; a task no worker has started opens nothing and only shows
    its card. */
 function TaskRow({
-  project,
   task,
   spec,
   waited,
   onOpenWorker,
 }: {
-  project: ProjectView;
   task: ProjectTaskView;
   spec: ProjectPlanTask | undefined;
   /** What the task waits on the user for, in the lead's chat. */
@@ -179,7 +176,7 @@ function TaskRow({
       ? digestTranscriptMemo(state.transcripts[id])?.activity
       : undefined;
   });
-  const status = taskStatus(project, task, waited, activity);
+  const status = taskStatus(task, waited, activity);
   const reporter = task.workers.findLast((worker) => worker.pullRequestUrl) ?? latest;
   const pullRequest = useWorkerPullRequest(reporter);
   const files = changedFiles(task);

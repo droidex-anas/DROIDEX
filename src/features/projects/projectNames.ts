@@ -48,25 +48,45 @@ export function taskName(project: ProjectView, taskId: string): string {
   return findTask(project, taskId)?.title ?? 'a task';
 }
 
-// Where the sidecar opens a line with the agent it is about, the agent is the
-// sentence's subject: "T1/W2 wants to deploy: …", a report's "T2 done: …".
+// How the sidecar names a task or worker: by id ("T1", "T1/W2", "W2") in
+// Projects saved before titles went on the wire, by title with the ids beside
+// it ("Add auth tests (T1/W2)") since.
+const IDS = /^(?:(T[1-9][0-9]?)(?:\/(W[1-9][0-9]*))?|(W[1-9][0-9]*))$/;
+const TITLED = /^(.+) \(([^()]+)\)$/;
+// A sidecar line that opens with the agent it is about: "T1/W2 wants to …",
+// "Add auth tests (T1) stopped on Codex: …".
 const SUBJECT =
-  /^T[1-9][0-9]?(?:\/W[1-9][0-9]*)? (?=(?:done|blocked|stopped|working|needs input)\b|wants to |needs your approval)/;
-const IDS = /\b(T[1-9][0-9]?)(?:\/(W[1-9][0-9]*))?\b|\b(W[1-9][0-9]*)\b/g;
+  /^(T[1-9][0-9]?(?:\/W[1-9][0-9]*)?|[^\n]+? \(T[1-9][0-9]?(?:\/W[1-9][0-9]*)?\)) (?=[a-z])/;
 
 /**
- * A sidecar-written line in plain words: an id that opens it as its subject
- * goes ("Wants to deploy: …"), and any other id the Project knows becomes
- * the name of its task or worker ("Add auth tests asked the lead").
+ * Whom a name the sidecar wrote means, as the user calls it; undefined for
+ * words that are not such a name. One the snapshot no longer has is "a task".
  */
-export function plainWords(project: ProjectView, text: string): string {
+export function sidecarName(project: ProjectView, written: string): string | undefined {
+  const titled = TITLED.exec(written);
+  const ids = IDS.exec(titled ? titled[2] : written);
+  if (!ids) return undefined;
+  const [, taskId, slashWorker, loneWorker] = ids;
+  // A group that did not take part is undefined, whatever its type says.
+  const workerId = slashWorker || loneWorker;
+  const known = workerId
+    ? findWorker(project, workerId)?.worker.title
+    : findTask(project, taskId)?.title;
+  if (known) return known;
+  if (titled) return titled[1];
+  return workerId ? 'a worker' : 'a task';
+}
+
+/** A sidecar line split at the agent that opens it, when it opens with one. */
+export function splitSubject(text: string): { subject: string; rest: string } | undefined {
   const subject = SUBJECT.exec(text);
-  const rest = subject ? capitalise(text.slice(subject[0].length)) : text;
-  return rest.replace(IDS, (id, taskId?: string, slashWorker?: string, workerId?: string) => {
-    const worker = slashWorker ?? workerId;
-    if (worker) return findWorker(project, worker)?.worker.title ?? id;
-    return taskId ? (findTask(project, taskId)?.title ?? id) : id;
-  });
+  return subject ? { subject: subject[1], rest: text.slice(subject[0].length) } : undefined;
+}
+
+/** A gate's or failure's text without the agent that opens it, which its card already shows. */
+export function withoutSubject(text: string): string {
+  const rest = splitSubject(text)?.rest;
+  return rest ? capitalise(rest) : text;
 }
 
 function capitalise(text: string): string {
