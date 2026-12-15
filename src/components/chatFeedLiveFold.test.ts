@@ -62,10 +62,10 @@ test('a steer stays inside the running turn: one fold keeps counting from its st
     folds(live).map((it) => it.runningSince !== undefined),
     [true],
   );
-  // The steer and the note after it stay in the conversation, below the fold.
+  // The running fold sits below the steer, right above the agent's next note.
   assert.deepEqual(
-    live.flatMap((it) => (it.type === 'message' ? [it.event.text] : [])),
-    ['fix it', 'also check tests', 'ok'],
+    live.map((it) => (it.type === 'message' ? it.event.text : it.type)),
+    ['fix it', 'also check tests', 'worked', 'ok'],
   );
   assert.equal(folds(compactFeed(events, false)).length, 1);
 });
