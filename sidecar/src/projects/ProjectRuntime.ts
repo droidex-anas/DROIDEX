@@ -1507,7 +1507,11 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
       });
     };
     const bindWorkspace: Bind = (assignment) =>
-      bind({ ...assignment, ...(created && { removeUnstartedWorktree }) });
+      bind({
+        ...assignment,
+        baseCommit: created?.baseCommit ?? source?.baseCommit,
+        ...(created && { removeUnstartedWorktree }),
+      });
     this.startingWorkers.add(key);
     try {
       let workspace;

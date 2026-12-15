@@ -119,16 +119,16 @@ test('request_gate validates the step and waits for the user alone, once per wor
   assert.equal(tasks[0].state, 'waiting on you');
   assert.equal(tasks[0].workers[0].resumeState, 'working');
   assert.deepEqual(inbox, []);
-  // The renderer sees the item, never the approver's identity or the step behind it.
-  assert.deepEqual(Object.keys(service.read(id).waiting[0]).sort(), [
-    'createdAt',
-    'id',
-    'kind',
-    'options',
-    'taskId',
-    'text',
-    'workerId',
-  ]);
+  assert.deepEqual(service.read(id).waiting[0], {
+    id: item.id,
+    kind: 'gate',
+    taskId: 'T1',
+    workerId: 'W1',
+    text: item.text,
+    command: step.command,
+    options: item.options,
+    createdAt: item.createdAt,
+  });
 });
 
 test('restart drops live permission gates but keeps an explicit request for the same assignment', async (t) => {

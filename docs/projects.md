@@ -129,6 +129,17 @@ finishes the worker's run, releases its slot and ports, and wakes the lead.
 A restarted worker can read its prior handoff with `read_team` and
 `file: "handoff"`.
 
+Each sent report also samples the worker's checkout for the panel's file count
+(`changedFiles`). It counts paths that differ from the worktree's creation
+commit, including committed, uncommitted and untracked changes. Ignored
+untracked files are excluded. A worker started before the creation commit was
+recorded has no count. Workers sharing a worktree
+each report that checkout's count when they send a report. Zero is published
+when no paths differ from the base. If the checkout is missing or Git fails or
+times out, the new report clears the count. Silent handoff updates leave it
+alone. The count stays with the latest report through pause, queue, restart and
+move.
+
 Only the lead can mark a task done with `resolve_task`. After at least one
 worker has run, all active workers have finished or ended, and any open
 decisions are cleared, the lead verifies the plan's done-when check and
@@ -178,7 +189,9 @@ Stop at the wake cap; Approve or Deny at a gate, which goes straight to the
 worker that asked; for a question or a failure, the answer goes to the lead in
 the user's words, and a question leaves the list. A gate that holds a worker's
 own permission prompt carries that prompt's `requestId`, so the app shows the
-prompt once, as the gate. Both answer with
+prompt once, as the gate. An explicit gate from `request_gate` carries its
+optional `command` separately for the approval card and keeps the same command
+line in `text`. The command leaves the view when the gate does. Both answer with
 `project.result`. Every
 command but the list carries a `requestId`: the same request sent again gets its
 first reply rather than running twice, and a reused id with other arguments is
