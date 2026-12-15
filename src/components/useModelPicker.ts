@@ -264,6 +264,7 @@ export default function useModelPicker({
     showsReasoning,
     resolvedModelId,
     selectedRowId,
+    defaultModelId: defaultModel?.id,
     selectedLabel,
     activeModel,
     effReasoning,

@@ -4,12 +4,12 @@ import { shallowEqual, useStoreSelector } from '../../hooks/useStore';
 import ModelPicker from '../../components/ModelPicker';
 import { ModelIcon, shortModelName } from '../../components/ModelIcon';
 import { Chip } from '../../components/ui/Chip';
+import { Menu } from '../../components/ui/Menu';
 import { Popover } from '../../components/ui/Popover';
 import { listModels, refreshProviders } from '../../lib/commands';
 import {
   PROVIDER_LABELS,
   PROVIDER_MARKS,
-  providerDefaultModel,
   providerModelCatalog,
 } from '../providers/providerIdentity';
 import { sessionModelDisplay } from '../providers/sessionModelDisplay';
@@ -19,9 +19,10 @@ import type { ProjectLeadChoice } from './client';
 type Lead = ProjectLeadChoice & Pick<Partial<ProjectLead>, 'appSessionId'>;
 
 /**
- * The model the lead runs on: its own pick, else what its chat runs on, else
- * its harness's default. The chip names it, the picker highlights it and the
- * chat's lead switches say it.
+ * The model the lead runs on: its own pick, else what its chat runs on. The
+ * chip names it, the picker highlights it and the chat's lead switches say it.
+ * A lead with neither has no model yet: it starts on its harness's lowest-cost
+ * one, which only the sidecar ranks.
  */
 export function useLeadModel(lead: Lead): ModelInfo | undefined {
   const { models, providerStatuses, session } = useStoreSelector(
@@ -36,12 +37,9 @@ export function useLeadModel(lead: Lead): ModelInfo | undefined {
   const named = (id: string) =>
     catalog.find((model) => model.id === id) ?? { id, displayName: id, isCustom: false };
   if (lead.modelId) return named(lead.modelId);
-  if (session?.provider === lead.provider) {
-    const { modelInfo } = sessionModelDisplay(session, { models, providerStatuses });
-    if (modelInfo) return modelInfo;
-    if (session.modelId) return named(session.modelId);
-  }
-  return providerDefaultModel(lead.provider, catalog, providerStatuses);
+  if (session?.provider !== lead.provider) return undefined;
+  const { modelInfo } = sessionModelDisplay(session, { models, providerStatuses });
+  return modelInfo ?? (session.modelId ? named(session.modelId) : undefined);
 }
 
 /* The lead's chip: its harness and model, opening the same picker a chat's
@@ -69,6 +67,10 @@ export function LeadPicker({
   );
   const model = useLeadModel(lead);
   const harness = PROVIDER_LABELS[lead.provider];
+  const catalog = providerModelCatalog(lead.provider, models, statuses);
+  // A model the catalog no longer lists keeps its row, so the list shows what the chip names.
+  const listed =
+    !model || catalog.some(({ id }) => id === model.id) ? catalog : [model, ...catalog];
 
   // Opening the picker is explicit refresh intent, as for a chat's.
   useEffect(() => {
@@ -107,7 +109,7 @@ export function LeadPicker({
         <ModelPicker
           provider={lead.provider}
           statuses={statuses}
-          catalog={providerModelCatalog(lead.provider, models, statuses)}
+          catalog={listed}
           selectedModelId={highlighted ?? model?.id}
           onHighlightModel={setHighlighted}
           onSelectModel={(modelId) => {
@@ -118,7 +120,18 @@ export function LeadPicker({
             setHighlighted(undefined);
             if (provider !== lead.provider) onChange({ provider });
           }}
-          footer={note}
+          footer={
+            model ? (
+              note
+            ) : (
+              <>
+                <Menu.Note>
+                  Until you pick a model, the lead starts on this harness’s lowest-cost one.
+                </Menu.Note>
+                {note}
+              </>
+            )
+          }
         />
       </Popover>
     </>
