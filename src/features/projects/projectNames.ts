@@ -77,11 +77,16 @@ export function sidecarName(project: ProjectView, written: string): string | und
   return workerId ? 'a worker' : 'a task';
 }
 
-const IDS_IN_TEXT = /\b(?:T[1-9][0-9]?(?:\/W[1-9][0-9]*)?|W[1-9][0-9]*)\b/g;
+// A Markdown link's target, a URL, or an id standing alone. The first two are
+// matched whole and left as written, so an id inside a link keeps the link working.
+const LINKS_OR_IDS =
+  /\]\((?:[^()\\]|\\.|\([^()]*\))*\)|\b[A-Za-z][A-Za-z0-9+.-]*:\/\/[^\s<>()]+|(?<!\/)\b(T[1-9][0-9]?(?:\/W[1-9][0-9]*)?|W[1-9][0-9]*)\b(?!\/)/g;
 
 /** Words an agent wrote for itself, such as a wake's note, with each id it names as the user calls it. */
 export function namesIn(project: ProjectView, text: string): string {
-  return text.replace(IDS_IN_TEXT, (id) => sidecarName(project, id) ?? id);
+  return text.replace(LINKS_OR_IDS, (match, id?: string) =>
+    id ? (sidecarName(project, id) ?? id) : match,
+  );
 }
 
 /** A sidecar line split at the agent that opens it, when it opens with one. */

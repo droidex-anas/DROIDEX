@@ -2,7 +2,7 @@ import { Fragment, useContext, useState } from 'react';
 import { Check, GitPullRequest } from '@droidex/icons';
 import type { ProjectView, ProjectWorkerView } from '@droidex/protocol';
 import { MessageBody } from '../../components/MessageBody';
-import { Caret, firstLine } from '../../components/transcript/primitives';
+import { Caret, firstLine, openLink } from '../../components/transcript/primitives';
 import {
   RowBody,
   RowButton,
@@ -245,6 +245,8 @@ export function PullRequestWake({
   change: PullRequestChange;
 }) {
   const thread = useContext(LeadThread);
+  const opensWorker = worker !== undefined && thread !== null;
+  const label = `PR #${change.number}`;
   const line = (
     <>
       {worker ? (
@@ -255,7 +257,19 @@ export function PullRequestWake({
         </AvatarSlot>
       )}
       <PullRequestHover url={change.url}>
-        <RowVerb>{`PR #${change.number}`}</RowVerb>
+        {opensWorker ? (
+          <RowVerb>{label}</RowVerb>
+        ) : (
+          <a
+            href={change.url}
+            onClick={(event) => {
+              openLink(event, change.url);
+            }}
+            className="inline-link shrink-0 text-secondary"
+          >
+            {label}
+          </a>
+        )}
       </PullRequestHover>
       <span className="min-w-0 truncate text-muted">
         {change.changes.map(({ said, warn }) => (
@@ -269,7 +283,7 @@ export function PullRequestWake({
   );
   return (
     <div>
-      {worker && thread ? (
+      {opensWorker ? (
         <RowButton
           onClick={() => {
             thread.openWorker(worker.id);

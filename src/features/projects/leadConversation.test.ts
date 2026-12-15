@@ -147,5 +147,7 @@ test("a watched pull request's change reads in words, with the lead's note apart
   assert.deepEqual(pullRequestChange(`${url}: merged.`)?.changes, [
     { said: 'merged', warn: false },
   ]);
-  assert.equal(pullRequestChange(`${url}: something new.`), undefined);
+  assert.deepEqual(pullRequestChange(`${url}: something new.`)?.changes, [
+    { said: 'something new', warn: false },
+  ]);
 });

@@ -1,5 +1,5 @@
 import { createContext } from 'react';
-import type { TranscriptEvent } from '@droidex/protocol';
+import { githubPrUrl, type TranscriptEvent } from '@droidex/protocol';
 import {
   PROJECT_WAKE_PREFIX,
   projectWakeSections,
@@ -66,17 +66,13 @@ export function workerWake(body: string): WorkerWake | undefined {
 
 // How the pull request watcher words what changed (ProjectWakeQueue.changes),
 // with the note the lead set on the wake after it (ProjectService.firePullRequestWake).
-const WATCHED = /^(https:\/\/\S+?\/pull\/(\d+))\/?: (.+?)\.(?: \(([\s\S]*)\))?$/;
+const WATCHED = /^(https:\/\/\S+?)(?:: ([\s\S]*)|\s|$)/;
 const REVIEW = 'review decision is now ';
-const CHANGES = new Map([
-  ['merged', 'merged'],
-  ['closed', 'closed'],
-  ['checks failed', 'checks failed'],
-  ['checks passed', 'checks passed'],
-  [`${REVIEW}APPROVED`, 'approved'],
-  [`${REVIEW}CHANGES_REQUESTED`, 'changes requested'],
-  [`${REVIEW}REVIEW_REQUIRED`, 'review required'],
-  [`${REVIEW}none`, 'review cleared'],
+const REVIEW_DECISIONS = new Map([
+  ['APPROVED', 'approved'],
+  ['CHANGES_REQUESTED', 'changes requested'],
+  ['REVIEW_REQUIRED', 'review required'],
+  ['none', 'review cleared'],
 ]);
 // The changes that ask someone to act.
 const NEEDS_WORK = new Set(['checks failed', 'changes requested']);
@@ -92,14 +88,27 @@ export interface PullRequestChange {
 export function pullRequestChange(body: string): PullRequestChange | undefined {
   const watched = WATCHED.exec(body.trim());
   if (!watched) return undefined;
-  const [, url, number, reasons, note] = watched;
-  const said = reasons.split('; ').map((reason) => CHANGES.get(reason));
-  if (said.some((words) => words === undefined)) return undefined;
+  const [, url, text = ''] = watched;
+  const number = githubPrUrl.exec(url)?.[1];
+  if (!number) return undefined;
+  const note = /\. \(([\s\S]*)\)$/.exec(text);
+  const reasons = note ? text.slice(0, note.index) : text.replace(/\.$/, '');
+  const changes = reasons
+    .split('; ')
+    .filter(Boolean)
+    .map((reason) => {
+      let said = reason;
+      if (reason.startsWith(REVIEW)) {
+        const decision = reason.slice(REVIEW.length);
+        said = REVIEW_DECISIONS.get(decision) ?? decision.toLowerCase().replaceAll('_', ' ');
+      }
+      return { said, warn: NEEDS_WORK.has(said) };
+    });
   return {
     url,
     number,
-    changes: said.map((words = '') => ({ said: words, warn: NEEDS_WORK.has(words) })),
-    ...(note && { note }),
+    changes,
+    ...(note?.[1] && { note: note[1] }),
   };
 }
 

@@ -1,5 +1,5 @@
 import { Clock } from '@droidex/icons';
-import type { ProjectView } from '@droidex/protocol';
+import { canonicalPrUrl, type ProjectView } from '@droidex/protocol';
 import {
   PROJECT_WAKE_PREFIX,
   projectWakeNotices,
@@ -35,8 +35,9 @@ const GOAL = /^goal: (.+?(?:[.!?](?=\s)|$))/m;
 const CONTINUES = /^(.+?): ([\s\S]*?)DROIDEX continues (.+) on (\S[^\n]*) then\.$/;
 const RETRIES = /^(.+?): DROIDEX tries again to continue (.+) after its reset\.$/;
 const LEAD_STOPPED = /^You stopped: ([\s\S]+?) Carry on from where you were\.$/;
-// The note a limit-reset wake carries (leadTools.ts timedWake): "Codex limit reset: …".
-const LIMIT_RESET = /^.+? limit reset: ([\s\S]+)$/;
+// Match the harness and Droid profile labels written by leadTools.ts.
+const LIMIT_RESET =
+  /^(?:Droid(?: Alt(?: 2)?)?|Claude Code|Codex|Devin|OpenCode) limit reset: ([\s\S]+)$/;
 const WAITED = 'The user chose to wait for the reset.';
 const WOKE = 'The lead woke at the time it set';
 const RESET = 'The lead woke after a limit reset';
@@ -49,9 +50,8 @@ const CLOCK = (
 );
 
 /**
- * All a Project's transcript reads of it: its lead's harness, and each task's
- * and worker's name, face and state. Every row reads the transcript, so it is
- * rebuilt only when one of these changes, not on each snapshot.
+ * The fields the transcript reads from the Project snapshot. Every row reads
+ * the transcript, so rebuild it only when one of these fields changes.
  */
 export function projectTranscriptKey(project: ProjectView): string {
   return JSON.stringify([
@@ -61,7 +61,13 @@ export function projectTranscriptKey(project: ProjectView): string {
       task.id,
       task.title,
       task.state,
-      task.workers.map((worker) => [worker.id, worker.title, worker.harness, worker.state]),
+      task.workers.map((worker) => [
+        worker.id,
+        worker.title,
+        worker.harness,
+        worker.state,
+        worker.pullRequestUrl,
+      ]),
     ]),
   ]);
 }
@@ -131,13 +137,13 @@ export function projectTranscriptFor(project: ProjectView) {
     return { lead: WOKE, body: namesIn(project, text) };
   };
 
-  // A watched pull request's change as one row; words it does not know read as a plain line.
   const describePullRequest = (body: string): ChatNotice => {
     const change = pullRequestChange(body);
     if (!change) return { lead: 'A watched pull request changed', body: '' };
+    const url = canonicalPrUrl(change.url);
     const worker = project.tasks
       .flatMap((task) => task.workers)
-      .find((known) => known.pullRequestUrl === change.url);
+      .find((known) => known.pullRequestUrl && canonicalPrUrl(known.pullRequestUrl) === url);
     const note = change.note && namesIn(project, change.note);
     return {
       lead: `PR #${change.number} ${change.changes.map(({ said }) => said).join(' · ')}`,
