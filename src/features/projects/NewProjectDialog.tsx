@@ -140,7 +140,13 @@ export function NewProjectDialog({ onClose }: { onClose: () => void }) {
             />
           </div>
 
-          <LeadPicker value={lead} onChange={setLead} />
+          <div className="flex flex-col items-start gap-1.5">
+            <span className="select-none text-label text-secondary">Lead</span>
+            {/* A quiet chip aligns its text, not its fill, with the fields above. */}
+            <div className="-ml-2.5 flex min-w-0 max-w-full">
+              <LeadPicker lead={lead} onChange={setLead} placement="bottom-start" />
+            </div>
+          </div>
 
           {error && (
             <p role="alert" className="text-body text-danger">

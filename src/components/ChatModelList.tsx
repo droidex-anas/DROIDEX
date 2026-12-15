@@ -15,6 +15,7 @@ export default function ChatModelList({
   hasRealModels,
   provider,
   selectedModelId,
+  defaultModelId,
   query,
   onSelectModel,
 }: {
@@ -23,6 +24,8 @@ export default function ChatModelList({
   /** The harness these rows belong to, for a model with no recognizable maker. */
   provider: ProviderKind;
   selectedModelId: string | undefined;
+  /** The model the harness runs when nothing is picked. */
+  defaultModelId: string | undefined;
   query: string;
   onSelectModel: (modelId: string) => void;
 }) {
@@ -37,6 +40,7 @@ export default function ChatModelList({
           model={model}
           provider={provider}
           selected={selected}
+          isDefault={model.id === defaultModelId}
           onSelect={() => {
             if (!selected) onSelectModel(model.id);
           }}
@@ -50,11 +54,13 @@ function ModelRow({
   model,
   provider,
   selected,
+  isDefault,
   onSelect,
 }: {
   model: ModelInfo;
   provider: ProviderKind;
   selected: boolean;
+  isDefault: boolean;
   onSelect: () => void;
 }) {
   return (
@@ -98,6 +104,7 @@ function ModelRow({
       >
         {shortModelName(model.displayName)}
       </span>
+      {isDefault && <span className="shrink-0 text-caption text-muted">Default</span>}
     </div>
   );
 }

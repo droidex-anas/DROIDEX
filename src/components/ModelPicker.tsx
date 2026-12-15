@@ -1,0 +1,117 @@
+import { useEffect, useRef, type ReactNode } from 'react';
+import { Search } from '@droidex/icons';
+import type { ModelInfo, ProviderKind, ProviderStatus } from '@droidex/protocol';
+import HarnessSegments from '../features/providers/HarnessSegments';
+import { PROVIDER_LABELS, providerDefaultModel } from '../features/providers/providerIdentity';
+import ChatModelList from './ChatModelList';
+import ModelCategoryFilter from './ModelCategoryFilter';
+import { stepModel } from './ModelCatalogList';
+import useModelFilter from './useModelFilter';
+import { Input } from './ui/Field';
+import { Menu } from './ui/Menu';
+
+const WIDTH_PX = 320;
+
+/**
+ * The model picker a chip opens, the same for a chat, a Project's lead and a
+ * new Project: the harness row while the harness can still change, then that
+ * harness's models. The highlighted row is the model the chip names.
+ */
+export default function ModelPicker({
+  provider,
+  statuses,
+  catalog,
+  selectedModelId,
+  onSelectModel,
+  onSelectHarness,
+  footer,
+}: {
+  provider: ProviderKind;
+  statuses: ProviderStatus[];
+  /** The harness's models. */
+  catalog: ModelInfo[];
+  selectedModelId: string | undefined;
+  onSelectModel: (modelId: string) => void;
+  /** Offers the harness row; left out once the harness is settled. */
+  onSelectHarness?: ((provider: ProviderKind) => void) | undefined;
+  /** Notes under the list, such as what a change does. */
+  footer?: ReactNode;
+}) {
+  const { query, setQuery, cat, setCat, catOptions, filterOpen, setFilterOpen, models } =
+    useModelFilter(catalog, provider);
+  const defaultModelId = providerDefaultModel(provider, catalog, statuses)?.id;
+
+  // ↑/↓ walk the filtered list from the search field. A closed picker stays
+  // in the document, inert, while it fades, and must not take the keys then.
+  const rootRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!rootRef.current || rootRef.current.closest('[inert]')) return;
+      if (e.defaultPrevented || filterOpen || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) {
+        return;
+      }
+      e.preventDefault();
+      const next = stepModel(models, selectedModelId, e.key === 'ArrowDown');
+      if (next) onSelectModel(next);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [filterOpen, models, selectedModelId, onSelectModel]);
+
+  return (
+    <div
+      ref={rootRef}
+      style={{ width: WIDTH_PX }}
+      className="flex min-h-0 max-w-full flex-1 flex-col gap-1.5 p-1.5"
+    >
+      {onSelectHarness && (
+        // A pointer pick keeps typing focus in the search field; Tab still reaches the row.
+        <div
+          className="flex shrink-0 flex-col"
+          onMouseDown={(e) => {
+            e.preventDefault();
+          }}
+        >
+          <HarnessSegments provider={provider} statuses={statuses} onSelect={onSelectHarness} />
+        </div>
+      )}
+      <div className="flex shrink-0 items-center gap-1.5">
+        <div className="flex h-control-md min-w-0 flex-1 items-center gap-2 rounded-md bg-field px-2 dark:bg-bg/50">
+          <Search className="size-icon-sm shrink-0 text-muted" />
+          <Input
+            variant="embedded"
+            autoFocus
+            value={query}
+            onChange={(e) => {
+              setQuery(e.target.value);
+            }}
+            placeholder="Search models"
+            aria-label="Search models"
+          />
+        </div>
+        {catOptions.length > 0 && (
+          <ModelCategoryFilter
+            options={catOptions}
+            selected={cat}
+            open={filterOpen}
+            onOpenChange={setFilterOpen}
+            onSelect={setCat}
+          />
+        )}
+      </div>
+      <div className="px-2 pt-1 text-caption text-muted">{PROVIDER_LABELS[provider]} models</div>
+      <ChatModelList
+        models={models}
+        hasRealModels={catalog.length > 0}
+        provider={provider}
+        selectedModelId={selectedModelId}
+        defaultModelId={defaultModelId}
+        query={query}
+        onSelectModel={onSelectModel}
+      />
+      {footer && <Menu.Footer>{footer}</Menu.Footer>}
+    </div>
+  );
+}

@@ -314,12 +314,33 @@ test('a long lead chat scrolls inside the view and keeps the composer on screen'
   await expect(page.getByTestId('project-panel')).toBeInViewport();
 });
 
-test("the lead's chip names the model its harness defaults to", async ({ page }) => {
+test("the lead's chip and the picker it opens name the model its harness defaults to", async ({
+  page,
+}) => {
   const bridge = await openProject(page);
   bridge.emit({ type: 'catalog.updated', catalog: 'models', items: [GLM] });
+  const ready = { readiness: 'ready', models: [] } as const;
+  bridge.emit({
+    type: 'provider.status',
+    statuses: [
+      { provider: 'droid', ...ready },
+      { provider: 'claude', readiness: 'unauthenticated', models: [] },
+      { provider: 'codex', ...ready },
+    ],
+  });
   const chip = page.getByRole('button', { name: /GLM-5\.3/ });
-  await expect(chip).toHaveText('GLM-5.3');
+  await expect(chip).toHaveText('GLM-5.3 [Z.AI Coding Plan]');
   await expect(chip).toHaveAttribute('title', 'Lead: Droid · GLM-5.3 [Z.AI Coding Plan]');
+
+  await chip.click();
+  const picker = page.getByRole('dialog', { name: 'Lead model' });
+  await expect(picker.getByRole('option', { selected: true })).toHaveText(
+    'GLM-5.3 [Z.AI Coding Plan]Default',
+  );
+  // The arrows step over a harness that cannot run.
+  await picker.getByRole('radio', { name: 'Droid' }).focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(picker.getByRole('radio', { name: 'Codex' })).toBeChecked();
 });
 
 test('Open on a handoff the lead read shows it in the Tasks panel, even when hidden', async ({
