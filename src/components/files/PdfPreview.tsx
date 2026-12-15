@@ -118,7 +118,7 @@ export function PdfPreview({ bytes }: { bytes: Uint8Array }) {
       <canvas
         hidden={!!error}
         ref={canvasRef}
-        className="mx-auto max-h-full max-w-full rounded-sm shadow-lg"
+        className="mx-auto max-h-full rounded-sm shadow-lg"
         style={{ maxHeight: 'calc(100% - 32px)' }}
       />
       {numPages > 1 && (
