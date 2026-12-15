@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { Project } from '@droidex/icons';
 import { ModelIcon } from '../../components/ModelIcon';
 import { PROVIDER_LABELS, PROVIDER_MARKS } from '../providers/providerIdentity';
@@ -39,6 +40,20 @@ export function ProjectAgentAvatar({
       ) : (
         <ModelIcon provider={PROVIDER_MARKS[agent.harness]} size={mark} />
       )}
+    </span>
+  );
+}
+
+/** A mark that is no agent, such as a pull request's or a clock, in an agent's slot, so the words after it line up. */
+export function AvatarSlot({ children }: { children: ReactNode }) {
+  const { box } = SIZES.sm;
+  return (
+    <span
+      aria-hidden="true"
+      className="flex shrink-0 items-center justify-center text-muted"
+      style={{ width: box, height: box }}
+    >
+      {children}
     </span>
   );
 }

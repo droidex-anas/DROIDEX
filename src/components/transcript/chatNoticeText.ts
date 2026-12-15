@@ -55,7 +55,7 @@ export interface ChatNotice {
   /** Drawn in place of the notice's own row, such as a worker's report card. */
   row?: ReactNode;
   body: string;
-  /** The row's line when the body's opening is not what it says, such as a brief's title. */
+  /** The row's line when the body's opening is not what it says, such as a brief's title, or the whole of a body too short to open. */
   preview?: string;
   /** Words the user wrote, or one agent's words to another, passed on by DROIDEX. */
   from?: 'user' | 'agent';

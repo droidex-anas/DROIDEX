@@ -481,7 +481,7 @@ test('secrets, Auto-fix PR, gates and the Library read as what they did', () => 
   );
   assert.equal(
     tool(chat('pr_watch_set'), { enabled: true, pr: 'https://github.com/o/r/pull/42' }),
-    'Enabled Auto-fix PR on PR #42',
+    'Turned on Auto-fix for PR #42',
   );
   assert.equal(
     tool(
@@ -489,7 +489,7 @@ test('secrets, Auto-fix PR, gates and the Library read as what they did', () => 
       { enabled: false },
       '{"watch":{"prNumber":7,"enabled":false}}',
     ),
-    'Turned off Auto-fix PR on PR #7',
+    'Turned off Auto-fix for PR #7',
   );
   assert.equal(
     tool('droidex-project___request_gate', { kind: 'merge-to-main', what: 'Merge', why: 'ok' }),

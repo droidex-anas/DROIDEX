@@ -10,7 +10,7 @@ import {
   type DescribeWake,
   type ProjectNotices,
 } from '../../components/transcript/chatNoticeText';
-import { ProjectAgentAvatar } from './ProjectAgentAvatar';
+import { AvatarSlot, ProjectAgentAvatar } from './ProjectAgentAvatar';
 import { AgentsDetail } from './AgentsDetail';
 import { AgentSteps } from './AgentSteps';
 import { pullRequestChange, REPORTED, workerWake } from './leadConversation';
@@ -42,7 +42,11 @@ const WOKE = 'The lead woke at the time it set';
 const RESET = 'The lead woke after a limit reset';
 // How the sidecar heads a watched pull request's change (projectMessages.ts).
 const PULL_REQUEST_WAKE = 'A pull request you watch changed';
-const CLOCK = <Clock aria-hidden="true" className="size-icon-sm shrink-0 text-muted" />;
+const CLOCK = (
+  <AvatarSlot>
+    <Clock className="size-icon-sm" />
+  </AvatarSlot>
+);
 
 /**
  * All a Project's transcript reads of it: its lead's harness, and each task's
@@ -91,8 +95,13 @@ export function projectTranscriptFor(project: ProjectView) {
     };
   };
 
-  // A note the sidecar set reads with names; one the lead set opens onto its own words.
-  const describeTime = (note: string): ChatNotice => ({ ...timeNotice(note), mark: CLOCK });
+  // A note the sidecar set reads with names; the lead's own words follow its row,
+  // and only a note of several lines opens onto the rest.
+  const describeTime = (note: string): ChatNotice => {
+    const notice = timeNotice(note);
+    if (notice.body.includes('\n')) return { ...notice, mark: CLOCK };
+    return { lead: notice.lead, body: '', preview: notice.body || undefined, mark: CLOCK };
+  };
   const timeNotice = (note: string): ChatNotice => {
     const text = note.trim();
     const continues = CONTINUES.exec(text);
@@ -118,12 +127,7 @@ export function projectTranscriptFor(project: ProjectView) {
     if (stopped) return { lead: RESET, body: `The lead stopped: ${stopped[1]}` };
     if (text.startsWith(WAITED)) return { lead: RESET, body: WAITED };
     const reset = LIMIT_RESET.exec(text);
-    // The lead's own words follow the harness's name, so they open in lower case.
-    if (reset)
-      return {
-        lead: RESET,
-        body: namesIn(project, reset[1].charAt(0).toUpperCase() + reset[1].slice(1)),
-      };
+    if (reset) return { lead: RESET, body: namesIn(project, reset[1]) };
     return { lead: WOKE, body: namesIn(project, text) };
   };
 

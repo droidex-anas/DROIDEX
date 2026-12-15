@@ -23,7 +23,7 @@ import {
   type PullRequestChange,
   type WorkerWake,
 } from './leadConversation';
-import { ProjectAgentAvatar } from './ProjectAgentAvatar';
+import { AvatarSlot, ProjectAgentAvatar } from './ProjectAgentAvatar';
 import { leadAgent, workerAgent } from './projectNames';
 import { FilesChip, PullRequestChip, PullRequestHover, useWorkerPullRequest } from './TaskBadges';
 
@@ -250,7 +250,9 @@ export function PullRequestWake({
       {worker ? (
         <ProjectAgentAvatar agent={workerAgent(worker)} />
       ) : (
-        <GitPullRequest aria-hidden="true" className="size-icon-sm shrink-0 text-muted" />
+        <AvatarSlot>
+          <GitPullRequest className="size-icon-sm" />
+        </AvatarSlot>
       )}
       <PullRequestHover url={change.url}>
         <RowVerb>{`PR #${change.number}`}</RowVerb>
@@ -279,7 +281,7 @@ export function PullRequestWake({
         <RowLine>{line}</RowLine>
       )}
       {change.note && (
-        <div className={`mt-1.5 ${worker ? 'pl-6' : 'pl-5'}`}>
+        <div className="mt-1.5 pl-6">
           <RowLine>
             <ProjectAgentAvatar agent={leadAgent(project)} />
             <RowVerb>Lead&apos;s note:</RowVerb>
