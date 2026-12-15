@@ -463,9 +463,7 @@ test('sameFeedEvents compares grouped rows by their nested events, not object id
   // Each build is of the same turn, so they share the prompt that keys the fold.
   const go = userMsg('go');
   const worked = (tool: TranscriptEvent) =>
-    groupTurns(buildFeed([go, tool, asst('done')]), false).find(
-      (it) => it.type === 'worked',
-    );
+    groupTurns(buildFeed([go, tool, asst('done')]), false).find((it) => it.type === 'worked');
   const first = worked(a);
   const second = worked(a);
   const other = worked(grep());
