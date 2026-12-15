@@ -176,28 +176,21 @@ function PromptCard({
   const from = promptFrom(project, entry);
   const [approve, deny] = ask.choices;
   const answerApproval = (yes: boolean) => void onAnswer(ask.text, yes ? approve : deny);
-  // Enter approves only with focus on the card itself, as the Needs you row leaves it.
-  const onCardKeys = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.key !== 'Enter' || event.target !== event.currentTarget) return;
-    if (!ask.approval || ask.note || busy || archived || sent) return;
-    event.preventDefault();
-    answerApproval(true);
-  };
 
   return (
     <div
-      id={waitingCardId(entry.key)}
-      tabIndex={-1}
       data-testid="project-prompt"
-      onKeyDown={onCardKeys}
-      className="flex w-full min-w-0 max-w-chat-card flex-col gap-2 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+      className="flex w-full min-w-0 max-w-chat-card flex-col gap-2"
     >
       <PromptHeading from={from} onOpenWorker={onOpenWorker} />
+      {/* The Needs you row and the bell put focus here; its label says who asks what. */}
       <Card
+        id={waitingCardId(entry.key)}
+        tabIndex={-1}
         role="group"
         aria-label={`${from.agent.name} ${from.phrase}`}
         aria-busy={busy}
-        className="flex flex-col p-1.5"
+        className="flex flex-col p-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
       >
         {ask.approval ? (
           <ApprovalBody
@@ -247,7 +240,7 @@ function PromptHeading({
           onClick={() => {
             onOpenWorker(workerId);
           }}
-          className="flex min-w-0 items-center gap-1.5 rounded-sm transition-opacity hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+          className="-my-0.5 flex h-control-sm min-w-0 items-center gap-1.5 rounded-sm transition-opacity hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
         >
           {face}
         </button>
@@ -425,7 +418,10 @@ export function AnsweredPrompt({ prompt, answer }: { prompt: string; answer: str
       </RowToggle>
       <RowBody open={open}>
         <div className="flex flex-col gap-2 text-body">
-          <p className="whitespace-pre-wrap break-words text-secondary">{asked.sentence}</p>
+          {/* A request can carry a whole diff. */}
+          <p className="max-h-56 overflow-y-auto whitespace-pre-wrap break-words text-secondary">
+            {asked.sentence}
+          </p>
           {asked.command && (
             <ToolPanel tone="recessed">
               <ToolOutput tone="faint" command>

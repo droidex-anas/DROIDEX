@@ -431,7 +431,7 @@ test('the header shows what waits on the user, panel open or hidden, and leads t
   await expect(needsYou).toBeFocused();
   await needsYou.getByRole('button', { name: /^Answer Parser step 2, / }).click();
   await expect(prompt).toBeInViewport();
-  await expect(prompt).toBeFocused();
+  await expect(prompt.getByRole('group')).toBeFocused();
   // Focus moved with it: Tab goes on to the first answer.
   await page.keyboard.press('Tab');
   await expect(prompt.getByRole('button', { name: /Old/ })).toBeFocused();

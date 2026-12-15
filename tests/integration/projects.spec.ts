@@ -158,7 +158,7 @@ test('a lead question about a paused task asks in the chat, and the panel only m
   await expect(panel.getByRole('region', { name: 'Paused' })).toHaveCount(0);
   // Its row leads to the card in the chat; its face opens the worker.
   await needsYou.getByRole('button', { name: /^Answer Parser step 3, / }).click();
-  await expect(prompt).toBeFocused();
+  await expect(prompt.getByRole('group')).toBeFocused();
   await needsYou.getByTestId('project-worker').click();
   await expect(panel.getByTestId('project-worker-detail')).toContainText('Paused');
 });

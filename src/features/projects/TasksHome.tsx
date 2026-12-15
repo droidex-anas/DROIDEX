@@ -19,7 +19,7 @@ import { PROVIDER_LABELS } from '../providers/providerIdentity';
 import { OutputsShelf } from './OutputsShelf';
 import { ProjectAgentAvatar, ProjectAgentStack } from './ProjectAgentAvatar';
 import { workerAgent } from './projectNames';
-import { SENDING, taskStatus } from './statusWords';
+import { SENDING, SENT, taskStatus } from './statusWords';
 import {
   FilesChip,
   PullRequestChip,
@@ -269,14 +269,19 @@ function useRowAction(
       ? digestTranscriptMemo(state.transcripts[id])?.activity
       : undefined;
   });
-  if (need)
+  if (need) {
+    const { busy, sent } = answers.answering(need.key);
+    let status = taskStatus(task, need.waited);
+    if (busy) status = SENDING;
+    else if (sent) status = SENT;
     return {
-      status: answers.answering(need.key).busy ? SENDING : taskStatus(task, need.waited),
+      status,
       open: () => {
         answers.reveal(need.key);
       },
-      opens: 'Answer',
+      opens: sent ? 'Open' : 'Answer',
     };
+  }
   return {
     status: taskStatus(task, undefined, activity),
     open: latest

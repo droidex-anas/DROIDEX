@@ -110,7 +110,8 @@ function ProjectWorkspace({ project, leadPx }: { project: ProjectView; leadPx: n
   const plan = useProjectRead(project.id, project.updatedAt, readProjectPlan);
   const artifacts = useProjectOutputs(project);
   const archived = project.archivedAt !== undefined;
-  const waiting = useWaitingEntries(project).length;
+  const entries = useWaitingEntries(project);
+  const waiting = entries.length;
   const answers = useWaitingAnswers(project, reduceMotion ?? false);
   const autoFixed = useStoreSelector((state) => watchedWorker(project, state.prAutoFixWatches));
 
@@ -127,6 +128,12 @@ function ProjectWorkspace({ project, leadPx }: { project: ProjectView; leadPx: n
     open({ kind: 'worker', workerId });
   };
   const showNeedsYou = () => {
+    // What the lead asks for itself has no task row, so the bell goes to its card.
+    const [first] = entries;
+    if (first.kind === 'waiting' && !first.item.taskId) {
+      answers.reveal(first.key);
+      return;
+    }
     setViews([]);
     setPanelOpen(true);
     setNeedsYouAsked((count) => count + 1);
