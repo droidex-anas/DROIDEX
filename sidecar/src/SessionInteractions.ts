@@ -87,7 +87,7 @@ interface InteractionScope {
 export interface InteractionLiveSession {
   turn?: Pick<PrimaryTurnState, 'typedTurn'>;
   summary: SessionSummary;
-  session: Pick<ProviderSession, 'autonomy'>;
+  session: Pick<ProviderSession, 'autonomy' | 'isClosed'>;
   closePromise?: Promise<void>;
 }
 
@@ -465,22 +465,26 @@ export class SessionInteractions {
     const isPending = () =>
       this.scopes.get(liveSession.summary.appSessionId) === scope &&
       scope.pendingPermissions.get(requestId) === pending;
+    const sameSession = () =>
+      this.dependencies.getLiveSession(appSessionId) === liveSession &&
+      liveSession.session === providerSession;
     const isApprovalCurrent = () =>
       isPending() &&
-      this.dependencies.getLiveSession(appSessionId) === liveSession &&
-      liveSession.session === providerSession &&
+      sameSession() &&
+      !providerSession.isClosed &&
       !liveSession.closePromise &&
       !pending.approval.signal?.aborted;
     const settle = (result: PermissionOutcome): boolean => {
       if (!isPending()) return false;
+      const current = isApprovalCurrent();
       scope.pendingPermissions.delete(requestId);
-      // A session replaced while the spec exit was in flight gets a new live
-      // object, so identity alone tells us this answer no longer applies.
-      if (
-        this.dependencies.getLiveSession(appSessionId) !== liveSession ||
-        liveSession.session !== providerSession
-      )
+      if (!current) {
+        pending.resolve('cancel');
+        if (sameSession()) this.dismiss(appSessionId, requestId);
         return false;
+      }
+      if (isAlwaysOutcome(result) && pending.signature)
+        scope.permissionGrants.add(pending.signature);
       pending.resolve(result);
       onSettled?.(result);
       this.dependencies.emit({
@@ -504,13 +508,7 @@ export class SessionInteractions {
       });
       normalized = 'cancel';
     }
-    if (isAlwaysOutcome(normalized)) {
-      if (pending.canAlwaysAllow && pending.signature) {
-        scope.permissionGrants.add(pending.signature);
-      } else {
-        normalized = 'proceed_once';
-      }
-    }
+    if (isAlwaysOutcome(normalized) && !pending.canAlwaysAllow) normalized = 'proceed_once';
     // An approved plan runs in Auto, so the provider has to leave planning
     // first. If it refuses, the plan is declined instead of approved into a
     // session that is still planning.

@@ -10,6 +10,7 @@ import {
 } from '@factory/droid-sdk';
 
 import { claudeCanUseTool } from './providers/claude/claudePermissions.js';
+import { classifyPermission } from './providers/droid/droidPermissions.js';
 import type { ProviderKind, ServerEvent } from '@droidex/protocol';
 import { writeProviderConversation } from './testing/historyCharacterizationSupport.js';
 import { createSessionManagerTestContext } from './testing/sessionManagerTestContext.js';
@@ -29,6 +30,35 @@ test('provider interactions stop admitting work when session close begins', () =
   assert.equal(interactions.isActive(), true);
   live.closePromise = new Promise<void>(() => undefined);
   assert.equal(interactions.isActive(), false);
+});
+
+test('closing, closed and aborted native approvals cancel without recording a user answer', async () => {
+  for (const state of ['closing', 'closed', 'aborted']) {
+    const h = createInteractionsHarness();
+    const live = h.addLiveSession('worker');
+    const controller = new AbortController();
+    const pending = h.interactions.interactionsFor({ id: 'worker' }).requestApproval({
+      request: classifyPermission('worker', 'r', permissionInput('cmd')),
+      confirmationType: 'exec',
+      signal: controller.signal,
+    });
+    if (state === 'closing') live.closePromise = Promise.resolve();
+    if (state === 'closed') Object.assign(live.session, { isClosed: true });
+    if (state === 'aborted') controller.abort();
+    const taken = await h.interactions.respondToApproval(
+      'worker',
+      'r',
+      'proceed_once',
+      true,
+      assert.fail,
+    );
+    assert.equal(taken, false, state);
+    assert.equal(await pending, 'cancel');
+    assert.deepEqual(
+      h.emitted.filter((event) => event.type === 'interaction.cancelled'),
+      [{ type: 'interaction.cancelled', appSessionId: 'worker', requestId: 'r' }],
+    );
+  }
 });
 
 function specApprovalInput(
@@ -619,7 +649,7 @@ test('plan approval persists its selected autonomy before settlement and restore
   }
 });
 
-test('close preserves current interaction lifetime and forgets unresolved state at unregister', async () => {
+test('close cancels late approvals and forgets unresolved questions at unregister', async () => {
   const h = createSessionManagerTestContext();
   let releaseClose = (): void => undefined;
 
@@ -649,7 +679,7 @@ test('close preserves current interaction lifetime and forgets unresolved state 
       true,
     );
 
-    // A permission asked while close is in flight still settles normally.
+    // The provider still needs a resolution while close is in flight.
     const permissionHandler = provider.handlers.permissionHandler;
     assert.ok(permissionHandler);
     let permissionSettlements = 0;
@@ -667,7 +697,7 @@ test('close preserves current interaction lifetime and forgets unresolved state 
       requestId: approval.requestId,
       outcome: 'proceed_once',
     });
-    assert.equal(await permission, ToolConfirmationOutcome.ProceedOnce);
+    assert.equal(await permission, ToolConfirmationOutcome.Cancel);
     assert.equal(permissionSettlements, 1);
 
     // A question still open at unregister is forgotten: a reply after resume

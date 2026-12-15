@@ -30,6 +30,50 @@ async function askingWorker(t: test.TestContext) {
   return { ...context, ask, respond };
 }
 
+test('the lead can replay which native action each answer covered', async (t) => {
+  const { h, id, projects, ask, respond, flush, appSessionId } = await askingWorker(t);
+  const lead = projects.leadRecord(id).lead.appSessionId;
+  assert.ok(lead);
+  for (const [command, outcome] of [
+    ['npm test', 'proceed_once'],
+    ['npm run lint', 'refuse'],
+  ] as const) {
+    const pending = ask(command, command);
+    await flush();
+    await respond(command, outcome);
+    assert.equal(await pending, outcome);
+  }
+  const patch = h.manager['interactions'].interactionsFor({ id: appSessionId }).requestApproval({
+    request: {
+      appSessionId,
+      requestId: 'patch',
+      kind: 'apply_patch',
+      title: 'Apply patch',
+      detail: ' ',
+      diff: '--- a.ts\n+++ b.ts',
+      raw: { filePath: 'b.ts' },
+      canAlwaysAllow: false,
+    },
+    confirmationType: 'apply_patch',
+  });
+  await flush();
+  await respond('patch', 'refuse');
+  assert.equal(await patch, 'refuse');
+  await flush();
+  const summary = h.manager.sessionSummary(lead);
+  assert.ok(summary);
+  assert.deepEqual(
+    readSessionNotices(lead, summary.providerSessionId ?? lead, 'primary').map(
+      (notice) => notice.text,
+    ),
+    [
+      'Asked: Run: npm test\nAnswered: Allow once',
+      'Asked: Run: npm run lint\nAnswered: Deny',
+      'Asked: Apply patch: --- a.ts\n+++ b.ts\nAnswered: Deny',
+    ],
+  );
+});
+
 test('Always allow never answers a gated step for the user the next time it asks', async (t) => {
   const { h, id, projects, ask, respond, flush } = await askingWorker(t);
   const cards = () =>
@@ -81,7 +125,7 @@ test("the lead's stored chat keeps each answer the user gave, and none that was 
   await flush();
   await respond('status', 'proceed_once');
   assert.equal(await native, 'proceed_once');
-  assert.equal(kept().at(-1), 'Asked: Run\nAnswered: Allow once');
+  assert.equal(kept().at(-1), 'Asked: Run: git status\nAnswered: Allow once');
   // A gate answered in the worker's own chat reads as the gate it settles.
   const approved = ask('again', 'vercel --prod');
   await flush();

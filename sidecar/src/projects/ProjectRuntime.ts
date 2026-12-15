@@ -584,9 +584,13 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
     let answer = allowed ? 'Allow once' : 'Deny';
     if (gate) answer = allowed ? 'Approve' : 'Deny';
     else if (outcome === 'proceed_always') answer = 'Always allow';
+    const title = request.title || 'A worker asks for permission';
+    const diff = request.diff?.trim();
+    const detail =
+      request.detail.trim() || (diff && diff.length > 500 ? `${diff.slice(0, 500)}…` : diff);
     this.recordAnswer(
       worker.projectId,
-      gate?.text ?? (request.title || 'A worker asks for permission'),
+      gate?.text ?? (detail ? `${title}: ${detail}` : title),
       answer,
     );
   };
