@@ -40,8 +40,9 @@ const RESET = 'The lead woke after a limit reset';
 
 /**
  * All a Project's transcript reads of it: its lead's harness, and each task's
- * and worker's name, face and state. Every row reads the transcript, so it is
- * rebuilt only when one of these changes, not on each snapshot.
+ * and worker's name, face, state, pull request and changed files. Every row
+ * reads the transcript, so it is rebuilt only when one of these changes, not
+ * on each snapshot.
  */
 export function projectTranscriptKey(project: ProjectView): string {
   return JSON.stringify([
@@ -51,7 +52,14 @@ export function projectTranscriptKey(project: ProjectView): string {
       task.id,
       task.title,
       task.state,
-      task.workers.map((worker) => [worker.id, worker.title, worker.harness, worker.state]),
+      task.workers.map((worker) => [
+        worker.id,
+        worker.title,
+        worker.harness,
+        worker.state,
+        worker.pullRequestUrl,
+        worker.changedFiles,
+      ]),
     ]),
   ]);
 }
