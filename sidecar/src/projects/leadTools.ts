@@ -152,6 +152,13 @@ const worker = workerId.optional();
 const startInput = z.object({
   task,
   worker: worker.describe('Restart a paused worker in place. Omit for a new worker.'),
+  title: line(80)
+    .refine(
+      (value) => !/[\u2028\u2029]/.test(value) && /^\S+(?:\s+\S+){1,3}$/.test(value.trim()),
+      'Write two to four words on one line.',
+    )
+    .optional()
+    .describe('Give this worker a two- to four-word display title for the user.'),
   role: line(WORKER_LABEL_LIMIT).optional(),
   harness: harness.optional(),
   share_worktree_with: worker,
@@ -380,6 +387,7 @@ export function leadTools(
         restart: !!previous,
         effort: provider === 'droid' || provider === 'opencode' ? undefined : effort,
       },
+      title: input.title?.trim(),
       previous,
       planVersion: plan.version,
       baseVersion,
@@ -1023,6 +1031,7 @@ export async function launchWorker(
   start: LeadToolPort['startWorker'],
   {
     settings,
+    title,
     previous,
     skipped,
     planVersion,
@@ -1031,6 +1040,7 @@ export async function launchWorker(
     brief,
   }: {
     settings: Parameters<LeadToolPort['startWorker']>[0];
+    title?: string;
     previous?: ProjectWorker;
     skipped?: ReadonlySet<string>;
     planVersion: string;
@@ -1058,6 +1068,7 @@ export async function launchWorker(
         planVersion,
         expectedWorker: previous,
         workerId,
+        title,
         label,
         sharedWorktreeFrom,
         worktree: assignment.worktree,

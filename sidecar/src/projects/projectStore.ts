@@ -64,6 +64,7 @@ const assignment = {
 const worker = z
   .object({
     id: workerId,
+    title: text.optional(),
     label: boundedText(WORKER_LABEL_LIMIT),
     started: z.literal(true).optional(),
     harness: z.enum(PROVIDER_KINDS),
@@ -84,6 +85,7 @@ const worker = z
           .object({
             ...assignment,
             harness: z.enum(PROVIDER_KINDS),
+            title: text.optional(),
             state: z.enum(['paused', 'queued']),
           })
           .strict()
@@ -139,6 +141,7 @@ const recordSchema = z
       z
         .object({
           id: z.string().regex(/^T[1-9]\d*$/),
+          title: text.optional(),
           state: z.enum(PROJECT_TASK_STATES),
           workers: z.array(worker),
           briefFrom: workerId.optional(),

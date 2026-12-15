@@ -23,9 +23,11 @@ test('project events accept the shapes the runtime sends and reject malformed on
     tasks: [
       {
         id: 'T1',
+        title: 'Index the catalogue',
         workers: [
           {
             id: 'W1',
+            title: 'Build the index',
             label: 'builder',
             harness: 'droid',
             appSessionId: 'app-2',
@@ -63,6 +65,16 @@ test('project events accept the shapes the runtime sends and reject malformed on
   }
 
   const [working] = project.tasks;
+  assertRejected({
+    type: 'projects.snapshot',
+    projects: [{ ...project, tasks: [{ ...working, title: undefined }] }],
+  });
+  assertRejected({
+    type: 'projects.snapshot',
+    projects: [
+      { ...project, tasks: [{ ...working, workers: [{ ...working.workers[0], title: 1 }] }] },
+    ],
+  });
   const plannedWorker = { ...working, workers: [{ ...working.workers[0], state: 'planned' }] };
   assertRejected({ type: 'projects.snapshot', projects: [{ ...project, tasks: [plannedWorker] }] });
   const twice = { ...project, tasks: [working, { ...working, id: 'T2' }] };

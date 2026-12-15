@@ -71,6 +71,7 @@ test('archiving during Devin Auto-fix setup cancels a done worker before dispatc
   const { h, runtime, projects, id } = await projectRuntime([
     {
       id: 'T1',
+      title: 'Build the release',
       state: 'working',
       workers: [{ id: 'W1', state: 'done', harness: 'devin', label: 'builder', appSessionId }],
     },

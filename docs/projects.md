@@ -14,8 +14,9 @@ Projects command rather than at startup.
 
 The record holds what DROIDEX tracks at run time: the name, the goal in the
 user's words, the working folder, the lead's harness and model, each task's
-state, its workers and their chats, timed and pull-request wakes, and what
-waits on the user. The folder holds what the agents read and write:
+state and title from `PLAN.md`, its workers with their display titles and chats,
+timed and pull-request wakes, and what waits on the user. The folder holds what
+the agents read and write:
 
 | File                                       | Written by            | Holds                                                                   |
 | ------------------------------------------ | --------------------- | ----------------------------------------------------------------------- |
@@ -42,7 +43,8 @@ Every file but a note is checked against its grammar before it is written. A
 refusal lists every problem with the line and what to write instead, because
 the agent that wrote the file reads the refusal and fixes the file itself.
 `LEAD.md` cannot be written at all. Writing `PLAN.md` also sets the record's
-task list (a task already known keeps its state) and rewrites `LEAD.md`.
+task list and titles (a task already known keeps its state) and rewrites `LEAD.md`.
+When a Project opens, its task titles are read from `PLAN.md`.
 Editing a task brief or handoff through `project.file.write` also updates the
 matching copy when it mirrors a worker's file.
 
@@ -104,7 +106,10 @@ and the next wake.
 ## Running and resolving tasks
 
 The lead uses `start_agent` to give each run a worker ID and a fresh Git
-worktree and branch. To run in another worker's checkout on the same task,
+worktree and branch. Pass `title` to give the worker a display name of two to
+four words on one line, up to 80 characters. With no title, a new worker takes
+its task's `PLAN.md` title and a paused worker keeps its current title on restart.
+To run in another worker's checkout on the same task,
 pass `share_worktree_with`, for example `W1`. Workers sharing a checkout still
 have independent port blocks while running. Use `list_agents` to find a
 task's workers. Pass `worker` to tools such as `message_agent`, `read_handoff`

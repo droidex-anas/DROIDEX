@@ -77,7 +77,7 @@ test('cancelled admission withdraws the binding and brief and allows a retry', a
   await call('start_agent', start, /Admission cancelled/);
   const saved = (await open()).read(id);
   assert.equal(saved.name, 'Renamed');
-  assert.deepEqual(saved.tasks[0], { id: 'T1', state: 'planned', workers: [] });
+  assert.deepEqual(saved.tasks[0], { id: 'T1', title: 'Build T1', state: 'planned', workers: [] });
   assert.ok(!(await service.files(id)).some(({ path }) => path === briefPath));
   port.startWorker = launch;
   await call('start_agent', start);
@@ -146,15 +146,22 @@ for (const blockedWrite of ['record', 'brief']) {
     };
     await call(
       'start_agent',
-      { ...start, worker: 'W1', task_text: 'Retry with a different brief' },
+      {
+        ...start,
+        worker: 'W1',
+        title: 'Retry the build',
+        task_text: 'Retry with a different brief',
+      },
       /could not be withdrawn.*Disk full/,
     );
     assert.deepEqual(service.read(id).tasks[0], {
       id: 'T1',
+      title: 'Build T1',
       state: 'working',
       workers: [
         {
           id: 'W1',
+          title: 'Retry the build',
           label: 'builder',
           harness: 'codex',
           modelId: 'test',
@@ -345,7 +352,12 @@ test('a replacement lead can restart a task only after the first start settles',
     return undefined;
   };
   await call('start_agent', start, /not admitted/);
-  assert.deepEqual(service.read(id).tasks[0], { id: 'T1', state: 'planned', workers: [] });
+  assert.deepEqual(service.read(id).tasks[0], {
+    id: 'T1',
+    title: 'Build T1',
+    state: 'planned',
+    workers: [],
+  });
   await assert.rejects(read(briefPath), /does not exist/);
   const admitted = await retry.handler({ ...start, task_text: 'Replacement' });
   assert.ok(attempt && typeof admitted !== 'string' && !admitted.isError);
@@ -411,7 +423,12 @@ test('a refused queue admission withdraws its brief', async (t) => {
   };
   await call('start_agent', { ...start, task: 'T4' }, /not admitted/);
   assert.ok(!(await service.files(id)).some(({ path }) => path === 'tasks/T4/BRIEF.md'));
-  assert.deepEqual(service.leadRecord(id).tasks[3], { id: 'T4', state: 'planned', workers: [] });
+  assert.deepEqual(service.leadRecord(id).tasks[3], {
+    id: 'T4',
+    title: 'Build T4',
+    state: 'planned',
+    workers: [],
+  });
 });
 
 test('a stop settles the ended assignment across a rename', async (t) => {

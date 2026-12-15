@@ -8,12 +8,18 @@ import { sessionSummary } from '../../test/sessionSummary';
 import { WorkerDetail } from './WorkerDetail';
 
 const URL = 'https://github.com/o/r/pull/7';
-const task: ProjectTaskView = { id: 'T1', state: 'done', workers: [] };
+const task: ProjectTaskView = {
+  id: 'T1',
+  title: 'Parse nested blocks',
+  state: 'done',
+  workers: [],
+};
 
 // `linkedOnly`: the worker never reported its PR; only its chat linked it.
 function render(state: ProjectWorkerState, archived = false, linkedOnly = false): string {
   const worker = {
     id: 'W1',
+    title: task.title,
     label: 'builder',
     harness: 'droid' as const,
     appSessionId: 'w1',

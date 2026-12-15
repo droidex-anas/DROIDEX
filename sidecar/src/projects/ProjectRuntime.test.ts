@@ -638,6 +638,7 @@ test('native worker interactions wake the lead once and retire unanswered delive
   const { h, runtime, projects, id } = await projectRuntime([
     {
       id: 'T1',
+      title: 'Update the examples',
       state: 'working',
       workers: [
         {

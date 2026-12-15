@@ -215,19 +215,18 @@ test('a stale replacement returns the user edit and its version, without losing 
   await call('start_agent', start);
   const update = { ...plan, base_version: version };
   await call('update_plan', { ...update, tasks: tasks.slice(1) }, /T1 still has a worker/);
-  await call(
-    'update_plan',
-    { ...update, tasks: [{ ...tasks[0], harness: 'claude' }, tasks[1]] },
-    /T1 has run on Codex/,
-  );
+  const rerouted = { ...tasks[0], harness: 'claude' };
+  await call('update_plan', { ...update, tasks: [rerouted, tasks[1]] }, /T1 has run on Codex/);
   await call('update_plan', { ...update, tasks: tasks.slice(0, 2) });
   assert.deepEqual(service.read(id).tasks, [
     {
       id: 'T1',
+      title: 'Build T1',
       state: 'working',
       workers: [
         {
           id: 'W1',
+          title: 'Draft notes',
           label: 'builder',
           harness: 'codex',
           state: 'working',
@@ -236,7 +235,7 @@ test('a stale replacement returns the user edit and its version, without losing 
         },
       ],
     },
-    { id: 'T2', state: 'planned', workers: [] },
+    { id: 'T2', title: 'Build T2', state: 'planned', workers: [] },
   ]);
 });
 

@@ -125,10 +125,12 @@ test('a lead question about a paused task asks in the chat, and the panel only m
       ...PROJECT.tasks,
       {
         id: 'T3',
+        title: 'Parser step 3',
         state: 'paused',
         workers: [
           {
             id: 'W4',
+            title: 'Parser step 3',
             label: 'builder',
             harness: 'droid',
             appSessionId: 'worker-4',
@@ -167,13 +169,21 @@ test('a task waiting on the user keeps its workers and outputs in the panel whil
   page,
 }) => {
   const worker = (id: string, state: 'waiting on you' | 'done') =>
-    ({ id, label: 'builder', harness: 'droid', appSessionId: `session-${id}`, state }) as const;
+    ({
+      id,
+      title: 'Parser step 3',
+      label: 'builder',
+      harness: 'droid',
+      appSessionId: `session-${id}`,
+      state,
+    }) as const;
   const project: ProjectView = {
     ...PROJECT,
     tasks: [
       ...PROJECT.tasks,
       {
         id: 'T3',
+        title: 'Parser step 3',
         state: 'waiting on you',
         workers: [worker('W4', 'waiting on you'), worker('W5', 'done')],
       },
@@ -236,7 +246,13 @@ test('a task no worker has started shows what done means from the keyboard', asy
   bridge.emit({
     type: 'projects.snapshot',
     projects: [
-      { ...PROJECT, tasks: [...PROJECT.tasks, { id: 'T3', state: 'planned', workers: [] }] },
+      {
+        ...PROJECT,
+        tasks: [
+          ...PROJECT.tasks,
+          { id: 'T3', title: 'Parser step 3', state: 'planned', workers: [] },
+        ],
+      },
     ],
   });
   const details = page.getByRole('button', { name: 'Details of T3, Parser step 3' });

@@ -19,18 +19,28 @@ export const PROJECT: ProjectView = {
   tasks: [
     {
       id: 'T1',
+      title: 'Parser step 1',
       state: 'done',
       resolvedSummary: 'Nested blocks parse',
       workers: [
-        { id: 'W1', label: 'builder', harness: 'droid', appSessionId: 'worker-1', state: 'done' },
+        {
+          id: 'W1',
+          title: 'Parser step 1',
+          label: 'builder',
+          harness: 'droid',
+          appSessionId: 'worker-1',
+          state: 'done',
+        },
       ],
     },
     {
       id: 'T2',
+      title: 'Parser step 2',
       state: 'working',
       workers: [
         {
           id: 'W2',
+          title: 'Parser step 2',
           label: 'builder',
           harness: 'droid',
           appSessionId: 'worker-2',
@@ -39,6 +49,7 @@ export const PROJECT: ProjectView = {
         },
         {
           id: 'W3',
+          title: 'Review parser changes',
           label: 'reviewer',
           harness: 'claude',
           appSessionId: 'worker-3',

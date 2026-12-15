@@ -233,6 +233,7 @@ test('a native request answered after claim is not dispatched or counted', async
   const p = await wakeQueue(t, [
     {
       id: 'T1',
+      title: 'Prepare the release',
       state: 'working',
       workers: [
         { id: 'W1', label: 'builder', harness: 'codex', state: 'working', appSessionId: 'worker' },
@@ -266,6 +267,7 @@ test('a native request retired during dispatch preparation is dropped and the re
   const p = await wakeQueue(t, [
     {
       id: 'T1',
+      title: 'Prepare the release',
       state: 'working',
       workers: [
         { id: 'W1', label: 'builder', harness: 'codex', state: 'working', appSessionId: 'worker' },

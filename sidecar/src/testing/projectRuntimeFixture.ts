@@ -220,6 +220,7 @@ export async function queuedWorker(t: TestContext, missingLaunch: boolean, limit
       const state = i === 3 ? 'queued' : 'working';
       return {
         id: `T${String(i + 1)}`,
+        title: plan.tasks[i].title,
         state,
         workers: [{ id: `W${String(i + 1)}`, label: 'builder', harness: 'droid', state }],
       };

@@ -14,16 +14,32 @@ const project: ProjectView = {
   tasks: [
     {
       id: 'T1',
+      title: 'Parse nested blocks',
       state: 'done',
       workers: [
-        { id: 'W1', label: 'builder', harness: 'droid', appSessionId: 'w1', state: 'done' },
+        {
+          id: 'W1',
+          title: 'Parse nested blocks',
+          label: 'builder',
+          harness: 'droid',
+          appSessionId: 'w1',
+          state: 'done',
+        },
       ],
     },
     {
       id: 'T2',
+      title: 'Test the parser',
       state: 'working',
       workers: [
-        { id: 'W2', label: 'builder', harness: 'droid', appSessionId: 'w2', state: 'working' },
+        {
+          id: 'W2',
+          title: 'Test the parser',
+          label: 'builder',
+          harness: 'droid',
+          appSessionId: 'w2',
+          state: 'working',
+        },
       ],
     },
   ],
@@ -61,9 +77,17 @@ test("a paused worker's chat still counts: it can take a turn or be watched", ()
     tasks: [
       {
         id: 'T3',
+        title: 'Review parser changes',
         state: 'paused',
         workers: [
-          { id: 'W3', label: 'builder', harness: 'droid', appSessionId: 'w3', state: 'paused' },
+          {
+            id: 'W3',
+            title: 'Review parser changes',
+            label: 'builder',
+            harness: 'droid',
+            appSessionId: 'w3',
+            state: 'paused',
+          },
         ],
       },
     ],

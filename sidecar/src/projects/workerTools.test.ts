@@ -465,9 +465,10 @@ test('a provisional worker cannot use tools before its launch is confirmed', asy
     throw new Error('Launch cancelled');
   };
   await call('start_agent', { ...start, task: 'T3' }, /Launch cancelled/);
-  assert.deepEqual(service.leadRecord(id).inbox, []);
+  const record = service.leadRecord(id);
+  assert.deepEqual(record.inbox, []);
   assert.equal(await service.readHandoff(id, 'T3', 'W3'), undefined);
-  assert.deepEqual(service.leadRecord(id).tasks[2], { id: 'T3', state: 'planned', workers: [] });
+  assert.deepEqual(record.tasks[2], { id: 'T3', title: 'Build T3', state: 'planned', workers: [] });
 });
 
 test('an end, a same-session restart, or a removed task invalidates the old tools', async (t) => {
@@ -480,10 +481,8 @@ test('an end, a same-session restart, or a removed task invalidates the old tool
   const next = bind('T1').call;
   const plan = await read('PLAN.md');
   const moved = plan.content.replace('harness: codex', 'harness: droid');
-  await assert.rejects(
-    service.writeFile(id, 'PLAN.md', moved, plan.version),
-    /Changing its harness needs the user's tap/,
-  );
+  const needsTap = /Changing its harness needs the user's tap/;
+  await assert.rejects(service.writeFile(id, 'PLAN.md', moved, plan.version), needsTap);
   await writeFile(join(root, id, 'PLAN.md'), moved);
   await next('read_team', { file: 'plan' });
   await writeFile(join(root, id, 'PLAN.md'), plan.content.replaceAll('T1', 'T3'));

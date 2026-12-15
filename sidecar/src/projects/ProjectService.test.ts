@@ -296,8 +296,8 @@ test('PLAN.md sets the tasks of the record and LEAD.md, and both survive a resta
   const { id } = await p.create();
   await p.ok({ type: 'project.file.write', projectId: id, path: 'PLAN.md', content: PLAN });
   assert.deepEqual(p.snapshots.at(-1)?.[0]?.tasks, [
-    { id: 'T1', state: 'planned', workers: [] },
-    { id: 'T2', state: 'planned', workers: [] },
+    { id: 'T1', title: 'Draft', state: 'planned', workers: [] },
+    { id: 'T2', title: 'Review', state: 'planned', workers: [] },
   ]);
   assert.match((await p.read(id, 'LEAD.md')).content, /T2 Review, codex, planned/);
 
@@ -307,6 +307,10 @@ test('PLAN.md sets the tasks of the record and LEAD.md, and both survive a resta
   assert.deepEqual(
     read.project?.tasks.map((task) => task.id),
     ['T1', 'T2'],
+  );
+  assert.deepEqual(
+    read.project?.tasks.map((task) => task.title),
+    ['Draft', 'Review'],
   );
 });
 
@@ -443,12 +447,20 @@ test('reopening recovers a first or changed plan and keeps the worker through an
   assert.deepEqual(changed.read(id).tasks, [
     {
       id: 'T1',
+      title: 'Draft',
       state: 'waiting on you',
       workers: [
-        { id: 'W1', label: 'builder', harness: 'claude', state: 'working', appSessionId: 'writer' },
+        {
+          id: 'W1',
+          title: 'Draft',
+          label: 'builder',
+          harness: 'claude',
+          state: 'working',
+          appSessionId: 'writer',
+        },
       ],
     },
-    { id: 'T3', state: 'planned', workers: [] },
+    { id: 'T3', title: 'Review', state: 'planned', workers: [] },
   ]);
   assert.match((await changed.readFile(id, 'LEAD.md')).content, /T3 Review, codex, planned/);
   await changed.answer(id, waitingId, 'Yes');
