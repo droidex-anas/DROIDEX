@@ -12,7 +12,7 @@ import type { StagedLibraryArtifact } from '../../features/library/stagedLibrary
 import { ChipRemoveButton } from './ChipRemoveButton';
 import { Tooltip } from '../ui/Tooltip';
 
-export const KIND_ICON: Record<ArtifactKind, IconComponent> = {
+const KIND_ICON: Record<ArtifactKind, IconComponent> = {
   doc: FileText,
   table: Table,
   image: Picture,

@@ -14,7 +14,7 @@ import type { OpenReviewFileHandler } from '../../lib/reviewFocus';
 import { compactPath } from '../../lib/pathDisplay';
 import { LazyBoundary } from '../ui/LazyBoundary';
 import { Caret, ChatSkeleton, InterruptedTag } from './primitives';
-import { FailedMark, FailureMessage, RowBody, RowLine, RowObject, RowVerb } from './row';
+import { FailedMark, FailedRow, FailureMessage, RowBody, RowLine, RowObject, RowVerb } from './row';
 import { ToolCallCard } from './commandCard';
 import { LinkBadge } from './LinkBadge';
 import { TranscriptImage } from '../media/TranscriptImage';
@@ -142,6 +142,16 @@ export function ToolLine({
   const inlineImages = !expandable ? (images ?? []) : [];
   // An MCP tool wears its server's mark instead of spelling its source.
   const mark = useToolSourceMark(call.source);
+  // A Project says its own steps: a failure that stood as what it couldn't do and why.
+  const quiet = interrupted ? undefined : project?.quietStep(event, out, error);
+  if (quiet && error) return <FailedRow verb={quiet.said} message={quiet.why ?? ''} />;
+  if (quiet) {
+    return (
+      <RowLine>
+        <span className="min-w-0 text-muted">{quiet.said}</span>
+      </RowLine>
+    );
+  }
   const verb = (
     <span className="flex shrink-0 items-center">
       {mark && <LinkBadge link={mark} />}

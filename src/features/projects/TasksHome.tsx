@@ -1,4 +1,4 @@
-import { useEffect, type ReactNode } from 'react';
+import { useLayoutEffect, type ReactNode } from 'react';
 import type {
   ArtifactRecord,
   ProjectPlan,
@@ -59,9 +59,10 @@ export function TasksHome({
     (a, b) => (specs.get(a.id)?.order ?? 0) - (specs.get(b.id)?.order ?? 0),
   );
   const groups = groupTasks(tasks, needsYou);
-  // With nothing else left, Done is the whole story, so it opens by itself.
+  // With nothing else left, Done is the whole story, so it opens by itself,
+  // before the closed list is ever painted.
   const allDone = tasks.length > 0 && groups.done.length === tasks.length;
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (allDone) onDoneOpen(true);
   }, [allDone, onDoneOpen]);
 
@@ -69,7 +70,6 @@ export function TasksHome({
     list.map((task) => (
       <TaskRow
         key={task.id}
-        project={project}
         task={task}
         spec={specs.get(task.id)}
         waited={needsYou.get(task.id)}
@@ -145,19 +145,23 @@ function Group({
   );
 }
 
+/** How many files the task's latest report changed, when it changed any. */
+function changedFiles(task: ProjectTaskView): number | undefined {
+  const count = task.workers.findLast((worker) => worker.changedFiles !== undefined)?.changedFiles;
+  return count && count > 0 ? count : undefined;
+}
+
 /* A task in three lines at most: its state's mark and its name with its
    workers' faces, one status sentence, then its pull request and changed
    files when there are any. The row opens the task's latest worker, each face
    its own worker; a task no worker has started opens nothing and only shows
    its card. */
 function TaskRow({
-  project,
   task,
   spec,
   waited,
   onOpenWorker,
 }: {
-  project: ProjectView;
   task: ProjectTaskView;
   spec: ProjectPlanTask | undefined;
   /** What the task waits on the user for, in the lead's chat. */
@@ -172,11 +176,11 @@ function TaskRow({
       ? digestTranscriptMemo(state.transcripts[id])?.activity
       : undefined;
   });
-  const status = taskStatus(project, task, waited, activity);
+  const status = taskStatus(task, waited, activity);
   const reporter = task.workers.findLast((worker) => worker.pullRequestUrl) ?? latest;
   const pullRequest = useWorkerPullRequest(reporter);
-  const files = task.workers.findLast((worker) => worker.changedFiles !== undefined)?.changedFiles;
-  const agents = task.workers.map((worker) => workerAgent(project, worker));
+  const files = changedFiles(task);
+  const agents = task.workers.map((worker) => workerAgent(worker));
   const open = latest
     ? () => {
         onOpenWorker(latest.id);
@@ -186,7 +190,7 @@ function TaskRow({
   return (
     <li data-testid="project-task">
       <Tooltip
-        label={<TaskCard project={project} task={task} spec={spec} />}
+        label={<TaskCard task={task} spec={spec} />}
         variant="card"
         placement="left-start"
         className="block min-w-0"
@@ -246,15 +250,7 @@ function TaskRow({
 
 /* What a row leaves out: who works on the task and on what, then what
    finishes it, what verified it, and what it takes for granted. */
-function TaskCard({
-  project,
-  task,
-  spec,
-}: {
-  project: ProjectView;
-  task: ProjectTaskView;
-  spec: ProjectPlanTask | undefined;
-}) {
+function TaskCard({ task, spec }: { task: ProjectTaskView; spec: ProjectPlanTask | undefined }) {
   const worker = task.workers.at(-1);
   const notes = [
     { label: 'Done when', text: spec?.doneWhen ?? '' },
@@ -263,7 +259,7 @@ function TaskCard({
   ].filter((note) => note.text);
   return (
     <HoverCard
-      icon={worker && <ProjectAgentAvatar agent={workerAgent(project, worker)} />}
+      icon={worker && <ProjectAgentAvatar agent={workerAgent(worker)} />}
       context={worker ? <WorkerContext worker={worker} /> : spec && PROVIDER_LABELS[spec.harness]}
       title={task.title}
       notes={notes}

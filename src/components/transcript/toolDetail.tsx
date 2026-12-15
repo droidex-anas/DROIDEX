@@ -16,6 +16,7 @@ import { ChoiceLetter } from '../ui/Choice';
 import { cn } from '../ui/cn';
 import { RemoteLinkIconsContext } from './LinkBadge';
 import { Caret, httpHref, linkify, openLink } from './primitives';
+import { ProjectTranscript } from './projectTranscript';
 import { ProseFileLinks } from './ProseFileLink';
 import { FailedRow, FailureMessage, ToolOutput, ToolPanel } from './row';
 import { CommandCard } from './commandCard';
@@ -427,7 +428,7 @@ function HandoffPreview({ appSessionId, result }: { appSessionId: string; result
   );
 }
 
-function PlanPreview({ args }: { args: Fields }) {
+function PlanPreview({ args, ids }: { args: Fields; ids: boolean }) {
   const tasks = listOf(args.tasks).sort(
     (a, b) => Number(a.order) - Number(b.order) || String(a.id).localeCompare(String(b.id)),
   );
@@ -442,7 +443,7 @@ function PlanPreview({ args }: { args: Fields }) {
           return (
             <li key={String(task.id)} className="flex min-w-0 items-baseline gap-2.5">
               <span className="w-4 shrink-0 text-caption text-muted tabular-nums">{step}</span>
-              <span className="shrink-0 text-muted tabular-nums">{textOf(task.id)}</span>
+              {ids && <span className="shrink-0 text-muted tabular-nums">{textOf(task.id)}</span>}
               <span className="min-w-0 flex-1 truncate text-primary" title={textOf(task.done_when)}>
                 {textOf(task.title)}
               </span>
@@ -457,13 +458,14 @@ function PlanPreview({ args }: { args: Fields }) {
   );
 }
 
-function BriefPreview({ args }: { args: Fields }) {
+// A brief heads with who takes it: outside a Project its role, in one the task's name.
+function BriefPreview({ args, who }: { args: Fields; who: string | undefined }) {
   const may = Array.isArray(args.may_touch)
     ? args.may_touch.flatMap((glob) => textOf(glob) ?? [])
     : [];
   return (
     <div className="space-y-2.5">
-      <MetaLine parts={[textOf(args.role), harnessName(args.harness), textOf(args.model)]} />
+      <MetaLine parts={[who, harnessName(args.harness), textOf(args.model)]} />
       {textOf(args.task_text) && <Prose text={textOf(args.task_text) ?? ''} />}
       <ProseSections
         fields={args}
@@ -788,11 +790,15 @@ const DELIVERY = new Map([
   ['unknown', 'Sent, but delivery was not confirmed'],
 ]);
 
+// In a Project its own names stand in for the ids and roles the calls carry.
+type InProject = NonNullable<React.ContextType<typeof ProjectTranscript>> | null;
+
 function projectPreview(
   tool: string,
   args: Fields,
   answer: Answer,
   event: TranscriptEvent,
+  project: InProject,
 ): ReactNode {
   const result = answer.kind === 'value' ? fieldsOf(answer.value) : {};
   const { appSessionId } = event;
@@ -807,9 +813,12 @@ function projectPreview(
     case 'read_handoff':
       return <HandoffPreview appSessionId={appSessionId} result={result} />;
     case 'update_plan':
-      return <PlanPreview args={args} />;
-    case 'start_agent':
-      return <BriefPreview args={args} />;
+      return <PlanPreview args={args} ids={!project} />;
+    case 'start_agent': {
+      const task = textOf(args.task);
+      const who = project ? task && project.taskName(task) : textOf(args.role);
+      return <BriefPreview args={args} who={who} />;
+    }
     case 'answer_agent':
       return <AnswerPreview args={args} />;
     case 'report':
@@ -824,7 +833,7 @@ function projectPreview(
     case 'check_limits':
       return <UsageCard result={result} readAt={event.endTs ?? event.ts} />;
     case 'list_agents':
-      return <AgentsPreview result={result} />;
+      return project ? <project.Agents result={result} /> : <AgentsPreview result={result} />;
     case 'pr_status':
       return <PullRequestPreview result={result} />;
     case 'pr_watch_set':
@@ -985,8 +994,10 @@ function droidexPreview(
   args: Fields,
   answer: Answer,
   event: TranscriptEvent,
+  project: InProject,
 ): ReactNode {
-  if (droidex.family === 'project') return projectPreview(droidex.tool, args, answer, event);
+  if (droidex.family === 'project')
+    return projectPreview(droidex.tool, args, answer, event, project);
   if (droidex.family === 'chat') return chatPreview(droidex.tool, args, answer, event);
   return libraryPreview(droidex.tool, args, answer.kind === 'value' ? fieldsOf(answer.value) : {});
 }
@@ -1070,6 +1081,7 @@ export default function ToolDetail({
     ? { kind: 'interrupted', text: output.trim() }
     : readAnswer(output);
   const droidex = droidexTool(event.toolName);
+  const project = useContext(ProjectTranscript);
   const loaded = loadedToolsOf(event.toolArgs);
   // A run with secrets is a terminal card of its own, not fields on a panel.
   const secretRun = droidex?.tool === 'secret_run' && !error && secretRunOf(args, answer);
@@ -1083,7 +1095,7 @@ export default function ToolDetail({
   if (loaded.length > 0) {
     if (!error) body = <LoadedTools tools={loaded} />;
   } else if (droidex && !error) {
-    body = droidexPreview(droidex, args, answer, event) ?? <AnswerView answer={answer} />;
+    body = droidexPreview(droidex, args, answer, event, project) ?? <AnswerView answer={answer} />;
   } else if (!droidex) {
     body = (
       <>

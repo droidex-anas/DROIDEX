@@ -73,7 +73,7 @@ test('a failed or running call in a folded run stays in view', () => {
     ...start('T4'),
   ]);
   assert.match(failed, SUMMARY);
-  assert.match(failed, /Didn&#x27;t start/);
+  assert.match(failed, /Couldn&#x27;t start/);
 
   const running = pair('droidex-project___start_agent', { task: 'T5' }, '')[0];
   const live = html(
@@ -230,7 +230,7 @@ test('a failed retry bringing its first attempt back keeps the rest of its run m
   flushSync(() => {
     root.render(tree([...firstAttempt, retryCall, ...other, retryResult], true));
   });
-  assert.equal(container.textContent.match(/Didn't start/g)?.length, 2);
+  assert.equal(container.textContent.match(/Couldn't start/g)?.length, 2);
   assert.equal(rowFor('Auth'), row);
   assert.equal(attr(toggle, 'aria-expanded'), 'true');
   flushSync(() => {

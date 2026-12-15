@@ -94,20 +94,6 @@ export function SharedWorktreeMark({ from }: { from: ProjectAgent }) {
   );
 }
 
-/**
- * A model's name short enough for a row: DroidProxy's prefix, a trailing
- * bracketed or parenthesised qualifier, a raw id's namespace, and the brand
- * its harness already names ("Claude Code · Opus 5.5") come off.
- */
-function shortModel(name: string, harness: string): string {
-  const short = shortModelName(name);
-  const qualifier = short.search(/\s[[(]/);
-  const trimmed = qualifier > 0 ? short.slice(0, qualifier) : short;
-  if (!trimmed.includes(' ')) return trimmed.split(':').at(-1) ?? trimmed;
-  const brand = `${harness.split(' ')[0]} `;
-  return trimmed.startsWith(brand) ? trimmed.slice(brand.length) : trimmed;
-}
-
 /** The model's catalog name, or its id when the catalog no longer lists it. */
 export function useModelName(provider: ProviderKind, modelId: string | undefined) {
   const { models, statuses } = useStoreSelector(
@@ -122,8 +108,8 @@ export function useModelName(provider: ProviderKind, modelId: string | undefined
 }
 
 /**
- * The harness and a short model name, such as "Codex · GPT-5"; the full name
- * shows on hover. The avatar beside it carries the harness's mark.
+ * The harness and the model as the composer's chip names it, such as
+ * "Codex · GPT-6.2 Sol"; the full name shows on hover.
  */
 function WorkerHarness({
   provider,
@@ -141,7 +127,7 @@ function WorkerHarness({
       className="pointer-events-auto relative flex min-w-0"
     >
       <span className="truncate text-caption text-muted">
-        {model ? `${harness} · ${shortModel(model, harness)}` : harness}
+        {model ? `${harness} · ${shortModelName(model)}` : harness}
       </span>
     </Tooltip>
   );

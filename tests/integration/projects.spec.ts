@@ -26,7 +26,7 @@ test("a finished worker's handoff opens in the panel, and Back leads home", asyn
   const detail = panel.getByTestId('project-worker-detail');
   await expect(detail).toContainText('Done');
   await expect(detail.getByRole('textbox', { name: 'Prompt' })).toHaveCount(0);
-  await detail.getByRole('button', { name: 'Handoff' }).click();
+  await detail.getByRole('button', { name: 'Open handoff' }).click();
   await expect(panel.getByRole('heading', { name: 'Handoff for Parser step 1' })).toBeVisible();
   await expect(panel.getByTestId('project-handoff')).toContainText(
     'The parser handles nested blocks.',
@@ -45,7 +45,7 @@ test('a task with several workers lists each under it and opens the one picked',
   page,
 }) => {
   const bridge = await openProject(page);
-  await expect(page.getByRole('heading', { level: 1 })).toContainText('1 of 2 done');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(PROJECT.name);
   await expect(page.getByTestId('sidebar-project-waiting')).toHaveCount(0);
   const panel = page.getByTestId('project-panel');
   await expect(panel.getByRole('tab')).toHaveCount(0);

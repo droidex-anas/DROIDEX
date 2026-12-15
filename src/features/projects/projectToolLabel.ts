@@ -37,6 +37,7 @@ const STARTED: Verbs = ['Started', 'Starting', 'start'];
 const ASKED: Verbs = ['Asked', 'Asking', 'ask'];
 const UPDATED: Verbs = ['Updated', 'Updating', 'update'];
 const POSTED: Verbs = ['Posted', 'Posting', 'post'];
+const TOLD_VERBS: Verbs = ['Told', 'Telling', 'tell'];
 
 /* A Project tool's row says what it did, past tense and quiet; the task it
    acted on is the object, by its name. A finished call's result names what the
@@ -130,7 +131,7 @@ function labelTool(
     case 'report':
       return result.rescued === true
         ? phrase(failed, ['Wrote', 'Writing', 'write'], 'a fresh handoff for', named(result.task))
-        : reportLabel(args, result, failed, named);
+        : reportLabel(args, failed);
     case 'ask':
       return phrase(failed, ASKED, 'the lead a question');
     case 'read_team':
@@ -177,26 +178,22 @@ function wakeObject(
   return typeof args.at === 'string' ? `for ${args.at}` : '';
 }
 
-/* A worker's report names its task by the handoff it wrote, or by the message
-   that starts with it while the call is in flight. */
-function reportLabel(
-  args: Record<string, unknown>,
-  result: Record<string, unknown>,
-  failed: boolean | undefined,
-  named: (id: unknown) => string,
-): ToolCallLabel {
-  const path = typeof result.handoff_path === 'string' ? result.handoff_path : '';
-  const message = typeof args.message === 'string' ? args.message : undefined;
-  const id = /^tasks\/(T\d+)\//.exec(path)?.[1] ?? /^(T\d+)\b/.exec(message ?? '')?.[1];
-  const task = id === undefined ? undefined : named(id);
+// What a worker's report tells the lead, by its status (formats.ts HANDOFF_STATUSES).
+const TOLD = new Map<string, [Verbs, string]>([
+  ['done', [TOLD_VERBS, 'the lead it is finished']],
+  ['blocked', [TOLD_VERBS, 'the lead it is blocked']],
+  ['needs input', [ASKED, 'the lead for a decision']],
+  ['stopped', [TOLD_VERBS, 'the lead it stopped']],
+  ['working', [['Sent', 'Sending', 'send'], 'the lead an update']],
+]);
+
+/* A worker's report in its own chat says what it told the lead; one that only
+   rewrites the handoff, with no message and no final status, says that. */
+function reportLabel(args: Record<string, unknown>, failed: boolean | undefined): ToolCallLabel {
   const status = typeof args.status === 'string' ? args.status : '';
+  const told = TOLD.get(status);
   // Done and stopped report to the lead even without a message.
-  if (message === undefined && status !== 'done' && status !== 'stopped')
-    return phrase(failed, UPDATED, '', task ? `the handoff for ${task}` : 'the handoff');
-  return phrase(
-    failed,
-    ['Reported', 'Reporting', 'report'],
-    '',
-    [status, task && `on ${task}`].filter(Boolean).join(' '),
-  );
+  if (typeof args.message !== 'string' && status !== 'done' && status !== 'stopped')
+    return phrase(failed, UPDATED, 'the handoff');
+  return told ? phrase(failed, told[0], told[1]) : phrase(failed, TOLD_VERBS, 'the lead');
 }

@@ -59,6 +59,17 @@ function shownAnswer(answer: string): string {
   return answer.replace(/\s*\(Recommended\)$/, '');
 }
 
+/** A question once answered, in every chat: the answer, then what was asked, muted. */
+export function AnsweredLine({ question, answer }: AnsweredQuestion) {
+  return (
+    <RowLine>
+      <Check aria-hidden="true" className="size-icon-sm shrink-0 text-muted" />
+      <span className="min-w-0 truncate text-secondary">{answer}</span>
+      <RowObject title={question}>· {question}</RowObject>
+    </RowLine>
+  );
+}
+
 /* ── A question the agent asked: the composer showed the card, so the
    transcript keeps only what was decided, one quiet line per answer. A
    dismissal is one line too; a failure opens to what went wrong. ── */
@@ -82,11 +93,11 @@ export function QuestionLine({
     return (
       <div className="flex flex-col gap-1">
         {answered.map(({ question, answer }, index) => (
-          <RowLine key={`${String(index)}-${question}`}>
-            <Check aria-hidden="true" className="size-icon-sm shrink-0 text-muted" />
-            <span className="min-w-0 truncate text-secondary">{shownAnswer(answer)}</span>
-            <RowObject title={question}>· {question}</RowObject>
-          </RowLine>
+          <AnsweredLine
+            key={`${String(index)}-${question}`}
+            question={question}
+            answer={shownAnswer(answer)}
+          />
         ))}
       </div>
     );

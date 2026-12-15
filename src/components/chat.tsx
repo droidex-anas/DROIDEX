@@ -35,7 +35,7 @@ import { correlateResults, ThinkingItem } from './transcript/rows';
 import { ErrorLine } from './transcript/row';
 import { DiffGroup, ToolGroupItem, WorkedGroup } from './transcript/groups';
 import { UserBubble } from './transcript/UserBubble';
-import { chatNotices } from './transcript/chatNoticeText';
+import { chatNotices, statusNotice } from './transcript/chatNoticeText';
 import { ChatNotices } from './transcript/ChatNotices';
 import { LazyBoundary } from './ui/LazyBoundary';
 import { ChildSessionLine } from './transcript/ChildSessionLine';
@@ -468,8 +468,11 @@ export const FeedItemView = memo(function FeedItemView({
       if (compacting) return <CompactingIndicator />;
       if (isCompactionCompleteStatus(text))
         return <CompactionDivider compactType={item.event.compactType} />;
-      return live && !isSettingsStatus(item.event) ? (
-        <span className="shimmer-text text-body-strong">{text}</span>
+      if (live && !isSettingsStatus(item.event))
+        return <span className="shimmer-text text-body-strong">{text}</span>;
+      const notice = statusNotice(text);
+      return notice ? (
+        <ChatNotices notices={[notice]} />
       ) : (
         <span className="block text-body text-muted break-words">{text}</span>
       );

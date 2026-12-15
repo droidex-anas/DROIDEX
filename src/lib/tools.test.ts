@@ -433,11 +433,11 @@ test('a Project tool says what it did to the Project, under any harness prefix',
   // A worker's tools.
   assert.equal(
     tool(project('report'), { status: 'working' }, '{"handoff_path":"tasks/T1/HANDOFF.md"}'),
-    'Updated the handoff for Add the sessions table',
+    'Updated the handoff',
   );
   assert.equal(
     tool(project('report'), { status: 'done', message: 'T1 done: shipped' }),
-    'Reported done on Add the sessions table',
+    'Told the lead it is finished',
   );
   assert.equal(
     tool(
@@ -445,11 +445,11 @@ test('a Project tool says what it did to the Project, under any harness prefix',
       { status: 'stopped' },
       '{"handoff_path":"tasks/T1/workers/W1/HANDOFF.md"}',
     ),
-    'Reported stopped on Add the sessions table',
+    'Told the lead it stopped',
   );
   assert.equal(
     tool(project('report'), { status: 'done', message: 'T1 done' }, 'Bad handoff.', true),
-    "Didn't report done on Add the sessions table",
+    "Didn't tell the lead it is finished",
   );
   assert.equal(
     tool(project('ask'), { kind: 'choice', question: 'A or B?', options: [] }),

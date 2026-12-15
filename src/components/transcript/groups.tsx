@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useContext, useEffect, useMemo, useState } from 'react';
 import { ChevronRight } from '@droidex/icons';
 import type { TranscriptEvent } from '@droidex/protocol';
 import type { ToolActivityDensity } from '../../lib/toolActivity';
@@ -15,6 +15,7 @@ import type { OpenReviewFileHandler } from '../../lib/reviewFocus';
 import { formatDuration } from '../../lib/tools';
 import type { FeedChange, FeedItem } from '../chatFeed';
 import { DiffCard } from '../DiffView';
+import { ProjectTranscript } from './projectTranscript';
 import { Caret, Expand, useElapsed } from './primitives';
 import { RowBody, RowEnd, RowToggle } from './row';
 import { ChangeCount } from './ChangeCount';
@@ -41,6 +42,7 @@ export function ToolGroupItem({
   onOpenReviewFile?: OpenReviewFileHandler;
 }) {
   const [open, setOpen] = useState(false);
+  const project = useContext(ProjectTranscript) ?? undefined;
   // The header shimmers and speaks progressively while a call is in flight,
   // even once later prose has taken the tail from this group.
   const inFlight = useMemo(() => hasPendingCall(events, sessionLive), [events, sessionLive]);
@@ -54,7 +56,7 @@ export function ToolGroupItem({
   if (!summary) {
     return (
       <div className={rows}>
-        {renderToolEvents(events, sessionLive, density === 'detailed', onOpenReviewFile)}
+        {renderToolEvents(events, sessionLive, density === 'detailed', onOpenReviewFile, project)}
       </div>
     );
   }
@@ -77,7 +79,9 @@ export function ToolGroupItem({
         <Caret open={open} />
       </RowToggle>
       <RowBody open={open}>
-        <div className={rows}>{renderToolEvents(events, sessionLive, false, onOpenReviewFile)}</div>
+        <div className={rows}>
+          {renderToolEvents(events, sessionLive, false, onOpenReviewFile, project)}
+        </div>
       </RowBody>
     </div>
   );

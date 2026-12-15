@@ -35,6 +35,12 @@ export function formatResetTime(resetsAt: number, now: number): string {
   return monthDayFormat.format(resetsAt);
 }
 
+// The reset in a sentence ("resets …"): "at 21:31" today, then the day.
+export function resetsWhen(resetsAt: number, now: number): string {
+  const when = formatResetTime(resetsAt, now);
+  return startOfDay(resetsAt) === startOfDay(now) ? `at ${when}` : when;
+}
+
 // "Weekly Opus limit reached"; a limit its harness did not place in a window
 // is only a usage limit.
 export function limitLabel({ window, model }: UsageLimit): string {
