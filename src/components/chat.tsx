@@ -34,7 +34,6 @@ import { ResponseActions } from './transcript/ResponseActions';
 import { correlateResults, ThinkingItem } from './transcript/rows';
 import { ErrorLine } from './transcript/row';
 import { DiffGroup, ToolGroupItem, WorkedGroup } from './transcript/groups';
-import { isAgentStepRun } from './chatFeedTurns';
 import { UserBubble } from './transcript/UserBubble';
 import { chatNotices, statusNotice } from './transcript/chatNoticeText';
 import { ChatNotices } from './transcript/ChatNotices';
@@ -105,7 +104,7 @@ function ToolGroupWithCards({
 }) {
   const project = useContext(ProjectTranscript);
   const visible = project?.visibleEvents(events, sessionLive) ?? events;
-  if (project && isAgentStepRun(visible))
+  if (project?.isStepRun(visible))
     return <project.AgentSteps events={visible} live={sessionLive} />;
   const { proposals, remaining: unproposed } = splitAutomationProposals(visible);
   const Update = project?.Update;
