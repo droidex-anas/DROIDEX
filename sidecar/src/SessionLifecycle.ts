@@ -303,6 +303,8 @@ export interface SessionLifecycleDependencies {
   // A stopped turn takes its secret cards and runs with it, whatever the
   // provider does with its own pending prompts.
   cancelSecrets: (appSessionId: string) => void;
+  // Settles every approval, question and secret card the chat is waiting on.
+  cancelPending: (appSessionId: string) => void;
   forgetEventFlow: (appSessionId: string) => void;
   forgetMissionControl: (appSessionId: string) => void;
   forgetPendingSettings: (appSessionId: string) => void;
@@ -1567,6 +1569,9 @@ export class SessionLifecycle {
     // once, even while the provider is still unwinding it. A Stop the provider
     // refuses leaves the turn running without one, which is the safe direction.
     liveSession.canvasTurn?.revoke();
+    // An answer still being applied, such as a plan leaving Spec, must not
+    // land after the Stop either.
+    this.dependencies.cancelPending(appSessionId);
     try {
       await liveSession.session.interrupt();
     } catch (error) {

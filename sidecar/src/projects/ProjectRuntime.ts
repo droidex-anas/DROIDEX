@@ -584,18 +584,7 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
     let answer = allowed ? 'Allow once' : 'Deny';
     if (gate) answer = allowed ? 'Approve' : 'Deny';
     else if (outcome === 'proceed_always') answer = 'Always allow';
-    const title = request.title || 'A worker asks for permission';
-    const diff = request.diff?.trim() ?? '';
-    const preview = diff.length > 500 ? `${diff.slice(0, 500)}…` : diff;
-    // A file path alone reads the same for every change to that file, so the
-    // change itself is kept with it.
-    const path = request.detail.trim();
-    const detail = path && diff && !path.includes(diff) ? `${path}\n${preview}` : path || preview;
-    this.recordAnswer(
-      worker.projectId,
-      gate?.text ?? (detail ? `${title}: ${detail}` : title),
-      answer,
-    );
+    this.recordAnswer(worker.projectId, recordedPermissionPrompt(request, gate?.text), answer);
   };
 
   /**
@@ -1711,11 +1700,13 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
     return undefined;
   }
 
+  /** Settles a gate the user answered from the lead's chat; resolves to what the answer is kept under. */
   async answerGate(
     projectId: string,
     waitingId: string,
     decision: 'Approve' | 'Deny',
-  ): Promise<void> {
+  ): Promise<string> {
+    let prompt: string | undefined;
     const answered = await this.projects.answerGate(
       projectId,
       waitingId,
@@ -1728,12 +1719,11 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
         if (!isCurrent()) throw new Error('This Project worker is no longer active.');
         const approved = answer === 'Approve';
         if ('requestId' in step) {
-          if (
-            !this.manager.projectInteractions
-              .pendingApprovals(appSessionId)
-              .some(({ request }) => request.requestId === step.requestId)
-          )
-            return false;
+          const pending = this.manager.projectInteractions
+            .pendingApprovals(appSessionId)
+            .find(({ request }) => request.requestId === step.requestId);
+          if (!pending) return false;
+          prompt = recordedPermissionPrompt(pending.request, gate.text);
           return this.manager.projectInteractions.respondToApproval(
             appSessionId,
             step.requestId,
@@ -1763,6 +1753,7 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
       },
     );
     if (!('requestId' in answered.step)) this.routePermission(answered.appSessionId);
+    return prompt ?? answered.text;
   }
 
   /**
@@ -2567,4 +2558,23 @@ function workspaceKey(projectId: string, workerId: string): string {
 
 function holdsPorts(task: ProjectWorker): boolean {
   return (task.resumeState ?? task.state) === 'working';
+}
+
+/**
+ * What a permission answer is kept under in the lead's chat: the gate or the
+ * request, the file it names and the whole change, so two answers to changes
+ * of one file never read alike.
+ */
+function recordedPermissionPrompt(request: PermissionRequest, gateText?: string): string {
+  const path = request.detail.trim();
+  const diff = request.diff?.trim() ?? '';
+  if (gateText) {
+    const parts = [gateText];
+    if (path && !gateText.includes(path)) parts.push(path);
+    if (diff && !gateText.includes(diff) && !path.includes(diff)) parts.push(diff);
+    return parts.join('\n');
+  }
+  const title = request.title || 'A worker asks for permission';
+  const detail = path && diff && !path.includes(diff) ? `${path}\n${diff}` : path || diff;
+  return detail ? `${title}: ${detail}` : title;
 }

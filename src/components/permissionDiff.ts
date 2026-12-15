@@ -2,13 +2,62 @@ import { extractFileChange, type FileChange } from '../lib/diff';
 
 export type PermissionDiff = { kind: 'parsed'; change: FileChange } | { kind: 'raw'; text: string };
 
-// Deletes and renames carry their meaning in header lines the preview drops.
+// Header lines that create, delete, rename or copy a file. The line preview
+// draws only content, so any of them means the preview would hide what is asked.
 const FILE_OPERATION =
-  /^(?:\*\*\* Delete File:|\*\*\* Move to(?: File)?:|deleted file mode|rename from |rename to |\+\+\+ \/dev\/null)/m;
-const FILE_HEADER = /^(?:\*\*\* (?:Update|Add) File:|\+\+\+ |--- )/m;
+  /^(?:\*\*\* (?:Add|Delete) File:|\*\*\* Move to(?: File)?:|(?:deleted|new) file mode|(?:rename|copy) (?:from|to) |--- \/dev\/null|\+\+\+ \/dev\/null)/;
 
-function count(text: string, pattern: RegExp): number {
-  return text.match(pattern)?.length ?? 0;
+function headerPath(raw: string): string {
+  return raw
+    .split('\t')[0]
+    .trim()
+    .replace(/^[ab]\//, '');
+}
+
+/**
+ * The paths a patch's file headers name, or null when it creates, deletes,
+ * renames or copies a file, or has more than one file section. Like the diff
+ * parser, a unified hunk's own line counts decide which lines are content, so
+ * an added "--- x" line is never read as a header.
+ */
+function editedPaths(text: string): Set<string> | null {
+  const paths = new Set<string>();
+  const sections = { star: 0, diff: 0, plus: 0 };
+  let owed = 0;
+  for (const line of text.split('\n')) {
+    const hunk = /^@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@/.exec(line);
+    if (hunk) {
+      const [, oldLines = '1', newLines = '1'] = hunk;
+      owed = Number(oldLines) + Number(newLines);
+      continue;
+    }
+    if (line.startsWith('@@')) {
+      owed = Infinity;
+      continue;
+    }
+    const header = line.startsWith('*** ') || line.startsWith('diff ');
+    if (header) owed = 0;
+    if (owed > 0) {
+      owed = Math.max(0, owed - (line.startsWith('+') || line.startsWith('-') ? 1 : 2));
+      continue;
+    }
+    if (FILE_OPERATION.test(line)) return null;
+    const update = /^\*\*\* Update File:\s*(.+)$/.exec(line);
+    const git = /^diff --git a\/(.+) b\/(.+)$/.exec(line);
+    const side = /^(?:---|\+\+\+) (.+)$/.exec(line);
+    if (update) {
+      sections.star++;
+      paths.add(headerPath(update[1]));
+    } else if (line.startsWith('diff ')) {
+      sections.diff++;
+      if (git) [git[1], git[2]].forEach((path) => paths.add(headerPath(path)));
+    } else if (side) {
+      if (line.startsWith('+')) sections.plus++;
+      paths.add(headerPath(side[1]));
+    }
+  }
+  if (paths.size > 1 || Object.values(sections).some((count) => count > 1)) return null;
+  return paths;
 }
 
 /**
@@ -21,16 +70,9 @@ export function permissionDiff(diff: string | undefined, detail: string): Permis
   const text = diff?.trim();
   if (!text) return null;
   const raw: PermissionDiff = { kind: 'raw', text };
-  if (FILE_OPERATION.test(text)) return raw;
-  if (
-    count(text, /^\*\*\* (?:Update|Add|Delete|Move to)\b/gm) > 1 ||
-    count(text, /^diff /gm) > 1 ||
-    count(text, /^\+\+\+ /gm) > 1
-  )
-    return raw;
+  const paths = editedPaths(text);
+  if (!paths) return raw;
+  for (const path of paths) if (detail !== path && !detail.endsWith(`/${path}`)) return raw;
   const change = extractFileChange('apply_patch', text);
-  if (!change) return raw;
-  if (FILE_HEADER.test(text) && !(detail === change.path || detail.endsWith(`/${change.path}`)))
-    return raw;
-  return { kind: 'parsed', change };
+  return change ? { kind: 'parsed', change } : raw;
 }

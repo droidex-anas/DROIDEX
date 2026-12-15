@@ -175,18 +175,19 @@ async function runCommand(ready: () => Promise<Projects>, command: Command): Pro
       case 'project.answer': {
         const { projectId, waitingId, answer } = command;
         const item = projects.find(projectId)?.waiting.find(({ id }) => id === waitingId);
+        let prompt = item?.text;
         // A gate goes back to the worker that asked, never to the lead; a
         // failure's one-tap choice is carried out by DROIDEX.
         if (item?.kind === 'failure' && item.choices)
           await runtime.answerFailure(projectId, waitingId, answer);
         else if (item?.kind !== 'gate') await projects.answer(projectId, waitingId, answer);
         else if (answer === 'Approve' || answer === 'Deny')
-          await runtime.answerGate(projectId, waitingId, answer);
+          prompt = await runtime.answerGate(projectId, waitingId, answer);
         else throw new Error('Answer Approve or Deny.');
         // A question's or a failure's own words reach the lead in a wake, which
         // its chat shows; every other answer is kept in the lead's chat here.
-        if (item && item.kind !== 'question' && (item.kind !== 'failure' || item.choices))
-          runtime.recordAnswer(projectId, item.text, answer);
+        if (item && prompt && item.kind !== 'question' && (item.kind !== 'failure' || item.choices))
+          runtime.recordAnswer(projectId, prompt, answer);
         return { type: 'project.result', requestId, ok: true };
       }
       case 'project.plan.read': {
