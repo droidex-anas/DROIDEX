@@ -56,20 +56,6 @@ function tasksBySession(project: ProjectView): Map<string, string> {
   return taskOf;
 }
 
-/** The artifacts each task's workers made, by the chat that made them. */
-export function outputsByTask(
-  project: ProjectView,
-  artifacts: readonly ArtifactRecord[],
-): Map<string, ArtifactRecord[]> {
-  const taskOf = tasksBySession(project);
-  const found = new Map<string, ArtifactRecord[]>();
-  for (const artifact of artifacts) {
-    const taskId = artifact.appSessionId ? taskOf.get(artifact.appSessionId) : undefined;
-    if (taskId) found.set(taskId, [...(found.get(taskId) ?? []), artifact]);
-  }
-  return found;
-}
-
 /**
  * The Library outputs each of the lead's replies announces, by the event the
  * chat shows the reply on. Only replies the chat shows qualify: each settled

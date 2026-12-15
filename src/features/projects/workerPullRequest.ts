@@ -1,5 +1,6 @@
 import { canonicalPrUrl, githubPrUrl, type PrAutoFixWatch } from '@droidex/protocol';
 import { linkedPr, type ChatMetadata, type ChatPullRequest } from '../../lib/chatMetadata';
+import type { PrChecksRollup } from '../../types/vcs';
 
 /**
  * The pull request a worker's header shows, and whether Auto-fix PR can watch
@@ -22,8 +23,10 @@ export function workerPullRequest(
     (watch?.enabled ? unread(watch.prUrl, watch.prNumber, watch.prState) : undefined);
   if (!pr) return undefined;
   const state = shownState(pr, linked, watch);
+  // A watch polls the PR's checks, so its rollup is the current one.
+  const watched = watch?.prUrl && same(watch.prUrl, pr.url) ? rollup(watch.checks) : undefined;
   return {
-    pr: { ...pr, state },
+    pr: { ...pr, state, checks: watched ?? pr.checks },
     watchable: state.toUpperCase() === 'OPEN' && githubPrUrl.test(pr.url),
   };
 }
@@ -56,6 +59,13 @@ function newerRead(linked: ChatPullRequest, checkedAt: number | undefined, watch
     return checkedAt !== undefined && checkedAt >= observedAt ? watched : linked.state;
   if (checkedAt !== undefined) return watched;
   return linked.state.toUpperCase() === 'OPEN' ? watched : linked.state;
+}
+
+function rollup(checks: PrAutoFixWatch['checks']): PrChecksRollup | undefined {
+  if (!checks) return undefined;
+  if (checks.failed > 0) return 'fail';
+  if (checks.pending > 0) return 'pending';
+  return checks.passed > 0 ? 'pass' : undefined;
 }
 
 // A PR known only by its URL, which its chat has not read yet.

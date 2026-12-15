@@ -13,6 +13,7 @@ export function HoverCard({
   description,
   badge,
   facts = [],
+  notes = [],
 }: {
   /** A picture across the top, such as a page's preview image. */
   media?: ReactNode;
@@ -28,6 +29,8 @@ export function HoverCard({
   badge?: ReactNode;
   /** Short facts after the badge, set apart by " · ". */
   facts?: ReactNode[];
+  /** Short labelled sentences under the rest, such as a task's "Done when". */
+  notes?: { label: string; text: string }[];
 }) {
   return (
     <div className={title === undefined ? 'max-w-80' : 'w-80'}>
@@ -59,6 +62,12 @@ export function HoverCard({
             </span>
           </div>
         )}
+        {notes.map((note) => (
+          <p key={note.label} className="line-clamp-2 text-caption text-secondary">
+            <span className="text-muted">{note.label} </span>
+            {note.text}
+          </p>
+        ))}
       </div>
     </div>
   );

@@ -1,4 +1,6 @@
 import type { ProjectTaskView, ProjectView, ProjectWorkerView } from '@droidex/protocol';
+import type { GlyphStatus } from '../../components/ActivityStatusGlyph';
+import { PROVIDER_LABELS } from '../providers/providerIdentity';
 import { plainWords } from './projectNames';
 import { shownTaskState } from './taskGroups';
 
@@ -12,6 +14,8 @@ export interface StatusWords {
   tone: 'muted' | 'warning';
   /** An agent is at work, so the words shimmer. */
   live: boolean;
+  /** The sidebar's mark for the same state. */
+  glyph: GlyphStatus;
 }
 
 const WAITED: Record<Waited, string> = {
@@ -19,54 +23,82 @@ const WAITED: Record<Waited, string> = {
   question: 'Asked you a question',
   decision: 'Waiting for your decision',
 };
+const WAITED_GLYPH: Record<Waited, GlyphStatus> = {
+  approval: 'approval',
+  question: 'input',
+  decision: 'input',
+};
 
 const QUEUED = 'Queued for a free slot';
 
-const quiet = (text: string): StatusWords => ({ text, tone: 'muted', live: false });
-const waiting = (text: string): StatusWords => ({ text, tone: 'warning', live: false });
-// The harness shows beside every status, so a working agent's words need not repeat it.
-const WORKING: StatusWords = { text: 'Working', tone: 'muted', live: true };
+const quiet = (text: string, glyph: GlyphStatus): StatusWords => ({
+  text,
+  tone: 'muted',
+  live: false,
+  glyph,
+});
+const waiting = (text: string, glyph: GlyphStatus = 'input'): StatusWords => ({
+  text,
+  tone: 'warning',
+  live: false,
+  glyph,
+});
+const working = (text: string): StatusWords => ({
+  text,
+  tone: 'muted',
+  live: true,
+  glyph: 'working',
+});
 
-/** A task's sentence: what waits on the user first, then what its workers do. */
+/**
+ * A task's sentence: what waits on the user first, then what its workers do.
+ * `activity` is what its running worker is doing now, in the sidebar's words
+ * ("Running npm test"), when its chat shows a step in flight.
+ */
 export function taskStatus(
   project: ProjectView,
   task: ProjectTaskView,
   waited: Waited | undefined,
+  activity?: string,
 ): StatusWords {
-  if (waited) return waiting(WAITED[waited]);
+  if (waited) return waiting(WAITED[waited], WAITED_GLYPH[waited]);
   const state = shownTaskState(task);
   switch (state) {
     case 'done':
-      return quiet(task.resolvedSummary ?? 'Done');
-    case 'working':
-      return WORKING;
+      return quiet(task.resolvedSummary ?? 'Done', 'settled');
+    case 'working': {
+      const runner = task.workers.findLast((worker) => worker.state === 'working');
+      const harness = runner ? ` on ${PROVIDER_LABELS[runner.harness]}` : '';
+      return working(`${activity ?? 'Working'}${harness}`);
+    }
     case 'queued':
-      return quiet(QUEUED);
+      return quiet(QUEUED, 'queued');
     case 'checking':
-      return quiet('The lead is checking the result');
+      return quiet('The lead is checking the result', 'working');
     case 'planned':
-      return quiet('Up next');
+      return quiet('Not started yet', 'ready');
     case 'waiting on you':
       return waiting('Waiting for you');
     case 'paused':
-      return quiet(stuckReport(project, task) ?? 'Paused');
+      return quiet(stuckReport(project, task) ?? 'Paused', 'interrupted');
   }
 }
 
+// The worker view names the harness beside it, so a working worker's words need not.
 export function workerStatus(worker: ProjectWorkerView): StatusWords {
   switch (worker.state) {
     case 'working':
-      return WORKING;
+      return working('Working');
     case 'waiting on you':
       return waiting('Waiting for you');
     case 'queued':
-      return quiet(QUEUED);
+      return quiet(QUEUED, 'queued');
     case 'paused':
-      return quiet('Paused');
+      return quiet('Paused', 'interrupted');
     case 'done':
-      return quiet('Done');
+      return quiet('Done', 'settled');
     case 'stopped':
-      return quiet('Stopped');
+      return quiet('Stopped', 'interrupted');
   }
 }
 

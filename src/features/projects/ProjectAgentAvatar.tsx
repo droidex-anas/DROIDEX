@@ -3,7 +3,7 @@ import { Project } from '@droidex/icons';
 import { AgentAvatar } from '../../components/AgentAvatar';
 import { ModelIcon } from '../../components/ModelIcon';
 import { pixelCreature } from '../../lib/pixelCreature';
-import { PROVIDER_MARKS } from '../providers/providerIdentity';
+import { PROVIDER_LABELS, PROVIDER_MARKS } from '../providers/providerIdentity';
 import type { ProjectAgent } from './projectNames';
 
 /**
@@ -63,26 +63,38 @@ function AgentTile({
  * and the worker, so two workers on one task look different and one worker
  * looks the same everywhere; the lead is the Projects flag. Its harness's
  * mark sits on the tile's bottom-right corner, half outside, in a hole cut
- * from the tile rather than on a fill, so it reads on any surface.
+ * from the tile rather than on a fill, so it reads on any surface. In a stack
+ * a tile is also `notched` where the mark of the tile before it reaches in.
  */
 export function ProjectAgentAvatar({
   agent,
   size = 'sm',
+  notched = false,
 }: {
   agent: ProjectAgent;
   size?: AvatarSize;
+  notched?: boolean;
 }) {
   const { box, badge } = SIZES[size];
   const centre = box - badge / 6;
-  const hole = badge / 2 + RING_PX;
-  const cut = `radial-gradient(circle at ${px(centre)} ${px(centre)}, transparent ${px(hole)}, black ${px(hole + 0.5)})`;
+  const hole = (x: number) =>
+    `radial-gradient(circle at ${px(x)} ${px(centre)}, transparent ${px(badge / 2 + RING_PX)}, black ${px(badge / 2 + RING_PX + 0.5)})`;
+  const cuts = [hole(centre), ...(notched ? [hole(centre - box - RING_PX)] : [])];
   return (
     <span
       aria-hidden="true"
       className="relative block shrink-0"
       style={{ width: box, height: box }}
     >
-      <AgentTile agent={agent} size={size} style={masked(cut)} />
+      <AgentTile
+        agent={agent}
+        size={size}
+        style={{
+          ...masked(cuts.join(', ')),
+          maskComposite: 'intersect',
+          WebkitMaskComposite: 'source-in',
+        }}
+      />
       <span
         className="absolute flex items-center justify-center"
         style={{ width: badge, height: badge, left: centre - badge / 2, top: centre - badge / 2 }}
@@ -94,35 +106,39 @@ export function ProjectAgentAvatar({
 }
 
 /**
- * A task's workers overlapping by a quarter of a tile, later ones on top. A
- * covered tile is cut short of the one above it, and only the topmost shows
- * its harness, since the others' corners lie under it.
+ * A task's workers side by side, a ring apart, so every tile keeps its own
+ * harness mark in view: each mark reaches into the next tile's notch. With
+ * `onOpen` each avatar is a button that opens its worker.
  */
 export function ProjectAgentStack({
   agents,
   size = 'md',
+  onOpen,
 }: {
   agents: readonly ProjectAgent[];
   size?: AvatarSize;
+  onOpen?: (agent: ProjectAgent) => void;
 }) {
-  const { box } = SIZES[size];
-  const overlap = Math.round(box / 4);
-  const edge = box - overlap - RING_PX;
-  const covered = masked(`linear-gradient(to right, black ${px(edge)}, transparent ${px(edge)})`);
   return (
-    <span aria-hidden="true" className="flex shrink-0 items-center">
-      {agents.map((agent, index) =>
-        index === agents.length - 1 ? (
-          <ProjectAgentAvatar key={agent.key} agent={agent} size={size} />
-        ) : (
-          <AgentTile
+    <span className="flex shrink-0 items-center" style={{ gap: RING_PX }}>
+      {agents.map((agent, index) => {
+        const avatar = <ProjectAgentAvatar agent={agent} size={size} notched={index > 0} />;
+        if (!onOpen) return <span key={agent.key}>{avatar}</span>;
+        return (
+          <button
             key={agent.key}
-            agent={agent}
-            size={size}
-            style={{ ...covered, marginRight: -overlap }}
-          />
-        ),
-      )}
+            type="button"
+            data-testid="project-worker"
+            aria-label={`Open ${agent.name} on ${PROVIDER_LABELS[agent.harness]}`}
+            onClick={() => {
+              onOpen(agent);
+            }}
+            className={`${SIZES[size].radius} transition-opacity hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring`}
+          >
+            {avatar}
+          </button>
+        );
+      })}
     </span>
   );
 }

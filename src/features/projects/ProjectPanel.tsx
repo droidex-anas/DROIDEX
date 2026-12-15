@@ -18,7 +18,7 @@ export type PanelView =
   | { kind: 'handoff'; taskId: string; path: string }
   | { kind: 'artifact'; artifact: ArtifactRecord };
 
-export const PANEL_WIDTH = { initial: 340, min: 280, max: 560 };
+export const PANEL_WIDTH = { initial: 380, min: 280, max: 560 };
 
 /* The panel beside the lead's chat: the Project's tasks, and one thing opened
    from them at a time, such as a worker's chat, a handoff or an output. */
