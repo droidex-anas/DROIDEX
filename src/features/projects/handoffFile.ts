@@ -71,9 +71,9 @@ export function handoffWhen(handoff: Handoff): string | undefined {
   return when === '' ? undefined : when;
 }
 
-/** Join wrapped prose while keeping paragraphs and bullet options on separate lines. */
+/** Join wrapped prose while keeping paragraphs and bulleted or numbered lines apart. */
 export function handoffProse(value: string): string {
-  return value.replace(/([^\n])\n(?=[^\n])(?![^\S\n]*[-*+] )/g, '$1 ');
+  return value.replace(/([^\n])\n(?=[^\n])(?![^\S\n]*(?:[-*+]|\d+[.)]) )/g, '$1 ');
 }
 
 /** A field's `- item` lines; undefined when it is written as prose instead. */

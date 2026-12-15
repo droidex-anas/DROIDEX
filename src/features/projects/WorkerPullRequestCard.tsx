@@ -47,7 +47,7 @@ export function WorkerPullRequestCard({
   // Merged or closed is final, so the chat's or Auto-fix's later word outranks
   // what GitHub answered when the worker was opened.
   const known = pr.state?.toUpperCase();
-  const final = [known, detail?.state].includes('MERGED') ? 'MERGED' : known;
+  const final = known === 'MERGED' || detail?.state.toUpperCase() === 'MERGED' ? 'MERGED' : known;
   const state = final === 'MERGED' || final === 'CLOSED' ? final : (detail?.state ?? pr.state);
 
   return (
@@ -63,7 +63,7 @@ export function WorkerPullRequestCard({
           className="block w-full text-left transition-colors duration-150 ease-out hover:bg-elevated focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus-ring"
         >
           <PullRequestFace
-            pr={{ ...pr, state }}
+            pr={{ ...pr, state, isDraft: detail?.isDraft ?? pr.isDraft }}
             detail={detail}
             loading={read.loading}
             watch={watch}
@@ -143,7 +143,8 @@ function cardFacts(
   const watched = watch?.prUrl && canonicalPrUrl(watch.prUrl) === canonicalPrUrl(pr.url);
   const checks = checksWords(
     kind,
-    watched ? pr.checks : (detail?.checks ?? pr.checks),
+    // GitHub's answer stands even when it found no checks; without one, the known ones do.
+    watched || !detail ? pr.checks : detail.checks,
     watched ? watch.checks?.failed : undefined,
   );
   const reviews = detail ? reviewsWords(detail.reviews.length) : undefined;
