@@ -45,7 +45,7 @@ import { sessionResumeId } from '../features/providers/providerIdentity';
 import { formatChord } from '../lib/shortcuts';
 import { SidebarFooter } from './SidebarFooter';
 import { SidebarNavigation } from './SidebarNavigation';
-import { SidebarProjects } from '../features/projects/SidebarProjects';
+import { SidebarNewProject, SidebarProjects } from '../features/projects/SidebarProjects';
 import { useRemoteLaunchCard } from '../features/remote/useRemoteLaunchCard';
 
 const loadSessionContextMenu = () => import('./SessionContextMenu');
@@ -418,6 +418,7 @@ export default function Sidebar({
           }}
         />
         <SidebarNavigation />
+        <SidebarNewProject />
       </div>
 
       {/* Projects are a destination of their own, outside what the view
