@@ -102,8 +102,10 @@ function ToolGroupWithCards({
   density: ToolActivityDensity;
   onOpenReviewFile?: OpenReviewFileHandler;
 }) {
-  const { proposals, remaining: unproposed } = splitAutomationProposals(events);
-  const Update = useContext(ProjectTranscript)?.Update;
+  const project = useContext(ProjectTranscript);
+  const visible = project?.visibleEvents(events, sessionLive) ?? events;
+  const { proposals, remaining: unproposed } = splitAutomationProposals(visible);
+  const Update = project?.Update;
   const { pairs: updates, remaining } = Update
     ? splitCalls(unproposed, isProjectUpdateCall)
     : { pairs: [], remaining: unproposed };
@@ -116,7 +118,7 @@ function ToolGroupWithCards({
       onOpenReviewFile={onOpenReviewFile}
     />
   );
-  if (proposals.length === 0 && updates.length === 0) return group(events);
+  if (proposals.length === 0 && updates.length === 0) return visible.length ? group(visible) : null;
   return (
     <div className="space-y-2.5">
       {proposals.map(({ call, result }) => (

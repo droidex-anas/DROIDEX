@@ -203,8 +203,8 @@ export function QuestionCard({
       onCancel();
       return;
     }
-    if (event.target instanceof HTMLInputElement) {
-      if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+    if (event.target instanceof HTMLInputElement && event.key === 'Enter') {
+      if (!event.shiftKey && !event.nativeEvent.isComposing) {
         event.preventDefault();
         next();
         // The next question starts on its options, where the letter keys pick.
@@ -277,6 +277,7 @@ export function QuestionCard({
             <PenLine className="size-icon-sm" />
           </span>
           <input
+            data-choice-custom
             type="text"
             value={held.custom}
             onFocus={() => {

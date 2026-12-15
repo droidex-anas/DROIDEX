@@ -20,15 +20,15 @@ import { Meter, type MeterTone } from '../ui/Meter';
 type Fields = Record<string, unknown>;
 
 const HOUR_MS = 60 * 60_000;
-const WINDOW_MS: Record<UsageWindow, number> = {
+const WINDOW_MS: Record<UsageWindow, number | undefined> = {
   five_hour: 5 * HOUR_MS,
-  daily: 24 * HOUR_MS,
+  daily: undefined,
   weekly: 7 * 24 * HOUR_MS,
-  monthly: 30 * 24 * HOUR_MS,
+  monthly: undefined,
 };
 
 const isWindow = (value: unknown): value is UsageWindow =>
-  typeof value === 'string' && value in WINDOW_MS;
+  typeof value === 'string' && Object.hasOwn(WINDOW_MS, value);
 
 function fieldsOf(value: unknown): Fields {
   return value && typeof value === 'object' && !Array.isArray(value) ? { ...value } : {};

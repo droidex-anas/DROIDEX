@@ -135,7 +135,7 @@ export interface LoadedTool {
 }
 
 // `mcp__server__tool`, `server___tool`, or Droid's `server__tool`.
-function loadedTool(entry: string): LoadedTool {
+export function loadedTool(entry: string): LoadedTool {
   let { server, tool } = splitToolName(entry);
   const droid = server ? null : /^(.+?)__(.+)$/.exec(entry);
   if (droid) [, server, tool] = droid;
@@ -150,22 +150,30 @@ function loadedTool(entry: string): LoadedTool {
 }
 
 /** The tools a tool search that names them (`select:server__a,server__b`) loaded. */
-export function loadedToolsOf(args: unknown): LoadedTool[] {
+export function selectedToolsOf(name: string | undefined, args: unknown): string[] {
+  // `ToolSearch` on Claude Code and Droid; other harnesses may spell it `tool_search`.
+  if (name?.replace(/[^a-z]/gi, '').toLowerCase() !== 'toolsearch') return [];
   const query = toolArgString(args, 'query')?.trim() ?? '';
   const match = /^select:(.+)$/i.exec(query);
   if (!match) return [];
   return match[1]
     .split(',')
     .map((entry) => entry.trim())
-    .filter(Boolean)
-    .map(loadedTool);
+    .filter(Boolean);
+}
+
+export function loadedToolsOf(name: string | undefined, args: unknown): LoadedTool[] {
+  return selectedToolsOf(name, args).map(loadedTool);
 }
 
 // A tool search that names its tools loads those definitions rather than
 // searching, so it reads as the tools it loaded, by their readable names,
 // with the server as the source when they all share one.
-function loadedTools(args: Record<string, unknown>): ToolCallLabel | null {
-  const tools = loadedToolsOf(args);
+function loadedTools(
+  name: string | undefined,
+  args: Record<string, unknown>,
+): ToolCallLabel | null {
+  const tools = loadedToolsOf(name, args);
   if (tools.length === 0) return null;
   const servers = new Set(tools.map((tool) => tool.server));
   const [server] = servers;
@@ -182,8 +190,8 @@ function loadedTools(args: Record<string, unknown>): ToolCallLabel | null {
 }
 
 /** Whether a loaded-tools row already names each tool and their one server. */
-export function namesEveryLoadedTool(args: unknown): boolean {
-  const tools = loadedToolsOf(args);
+export function namesEveryLoadedTool(name: string | undefined, args: unknown): boolean {
+  const tools = loadedToolsOf(name, args);
   return (
     tools.length > 0 &&
     tools.length <= NAMED_LOADED_TOOLS &&
@@ -323,7 +331,7 @@ function labelToolCall(
     return { verb: label, liveVerb: label, object, objectKind: object ? 'text' : 'none' };
   }
   if (droidex?.family === 'library') return libraryToolLabel(droidex.tool, a, outcome);
-  const loaded = loadedTools(a);
+  const loaded = loadedTools(name, a);
   if (loaded) return loaded;
   const scriptCall = describeScriptCall(name, a);
   if (scriptCall) return scriptCall;
@@ -830,9 +838,9 @@ const ANSI_PATTERN =
   // eslint-disable-next-line no-control-regex -- ESC, CSI and BEL are the characters being matched
   /[\u001b\u009b][[\]()#;?]*(?:(?:[a-zA-Z\d]*(?:;[a-zA-Z\d]*)*)?\u0007|(?:\d{1,4}(?:;\d{0,4})*)?[\dA-PR-TZcf-ntqry=><~])/g;
 
-export function stripAnsi(s: string): string {
+export function stripAnsi(s: string, replacement = ''): string {
   // eslint-disable-next-line no-control-regex -- ESC is the character being matched
-  return s.replace(ANSI_PATTERN, '').replace(/\u001b[=>]/g, '');
+  return s.replace(ANSI_PATTERN, replacement).replace(/\u001b[=>]/g, replacement);
 }
 
 export function safeJson(value: unknown): string {

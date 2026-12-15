@@ -114,14 +114,23 @@ export function ToolLine({
     event.toolArgs !== null &&
     typeof event.toolArgs === 'object' &&
     Object.keys(event.toolArgs).length > 0;
-  const out = output ? stripAnsi(output).trimEnd() : '';
+  const tool = droidexTool(event.toolName);
+  const out = output ? stripAnsi(output, tool?.tool === 'secret_run' ? ' ' : '').trimEnd() : '';
   // A Script call shows its JavaScript as written, beside its output.
   const scriptSource = isScriptTool(event.toolName)
     ? toolArgString(event.toolArgs, 'script')?.trimEnd()
     : undefined;
   const [open, setOpen] = useState(false);
-  // Set once the detail has rendered and found nothing to show.
-  const [detailEmpty, setDetailEmpty] = useState(false);
+  // A previous render can be empty while the call still awaits its output.
+  const [emptyDetail, setEmptyDetail] = useState<{
+    output?: string;
+    images?: string[];
+    running: boolean;
+  }>();
+  const detailEmpty =
+    emptyDetail?.running === running &&
+    emptyDetail.output === output &&
+    emptyDetail.images === images;
   const expanded = (open || forceOpen) && !detailEmpty;
   // A row opens when there is more to see than its line: an answer, pictures,
   // a Script's source, or the brief or message one of DROIDEX's own tools
@@ -130,11 +139,11 @@ export function ToolLine({
     expandable &&
     !detailEmpty &&
     // A row that names every tool it loaded has said all there is.
-    !(namesEveryLoadedTool(event.toolArgs) && !error) &&
+    !(namesEveryLoadedTool(event.toolName, event.toolArgs) && !error) &&
     (out.length > 0 ||
       Boolean(images?.length) ||
       Boolean(scriptSource) ||
-      (hasArgs && droidexTool(event.toolName) !== undefined));
+      (hasArgs && tool !== undefined));
   const hasBody = expandable && (collapsible || (forceOpen && hasArgs));
   // In visual-only mode a failure has no body to hide in, so it shows inline;
   // pictures always render, they are content rather than detail.
@@ -143,7 +152,7 @@ export function ToolLine({
   // An MCP tool wears its server's mark instead of spelling its source.
   const mark = useToolSourceMark(call.source);
   // A Project says its own steps: a failure that stood as what it couldn't do and why.
-  const quiet = interrupted ? undefined : project?.quietStep(event, out, error);
+  const quiet = interrupted || running ? undefined : project?.quietStep(event, out, error);
   if (quiet && error) return <FailedRow verb={quiet.said} message={quiet.why ?? ''} />;
   if (quiet) {
     return (
@@ -187,7 +196,7 @@ export function ToolLine({
           error={error}
           interrupted={interrupted}
           onEmpty={() => {
-            setDetailEmpty(true);
+            if (!detailEmpty) setEmptyDetail({ output, images, running });
           }}
         />
       </LazyBoundary>

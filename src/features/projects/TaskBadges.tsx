@@ -40,23 +40,32 @@ export function PullRequestChip({
   read,
 }: {
   url: string;
-  read?: { state: string; isDraft: boolean; checks?: PrChecksRollup | null };
+  read?: { state: string | undefined; isDraft: boolean; checks?: PrChecksRollup | null };
 }) {
   const number = pullRequestNumber(url);
   return (
-    <Chip
-      icon={
-        read ? <PrStateIcon kind={prKind(read)} size={14} checks={read.checks} /> : GitPullRequest
-      }
-      title={url}
-      aria-label={number ? `Open pull request #${number}` : 'Open pull request'}
-      onClick={() => {
-        void openExternal(url);
-      }}
-      className="shrink-0"
-    >
-      {number ? `#${number}` : 'PR'}
-    </Chip>
+    <Tooltip label={url}>
+      <Chip
+        icon={
+          read?.state ? (
+            <PrStateIcon
+              kind={prKind({ ...read, state: read.state })}
+              size={14}
+              checks={read.checks}
+            />
+          ) : (
+            GitPullRequest
+          )
+        }
+        aria-label={number ? `Open pull request #${number}` : 'Open pull request'}
+        onClick={() => {
+          void openExternal(url);
+        }}
+        className="shrink-0"
+      >
+        {number ? `#${number}` : 'PR'}
+      </Chip>
+    </Tooltip>
   );
 }
 

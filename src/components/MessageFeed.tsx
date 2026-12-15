@@ -239,7 +239,7 @@ export function MessageFeed({
         pending,
         specContent,
         changes,
-        density === 'compact',
+        { foldLiveTurn: density === 'compact', project: project ?? undefined },
       );
     return asChunkedSequence(project ? feed.filter((item) => !project.hidesItem(item)) : feed);
   }, [providedItems, events, pending, rich, changes, specContent, dockEnabled, density, project]);

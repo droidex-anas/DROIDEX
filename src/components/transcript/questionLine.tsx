@@ -1,6 +1,7 @@
 import type { TranscriptEvent } from '@droidex/protocol';
 import { stripAnsi } from '../../lib/tools';
 import { Check } from '@droidex/icons';
+import { Tooltip } from '../ui/Tooltip';
 import { InterruptedTag } from './primitives';
 import { FailedRow, RowLine, RowObject, RowVerb } from './row';
 
@@ -64,8 +65,10 @@ export function AnsweredLine({ question, answer }: AnsweredQuestion) {
   return (
     <RowLine>
       <Check aria-hidden="true" className="size-icon-sm shrink-0 text-muted" />
-      <span className="min-w-0 truncate text-secondary">{answer}</span>
-      <RowObject title={question}>· {question}</RowObject>
+      <span className="line-clamp-3 min-w-0 break-words text-secondary">{answer}</span>
+      <Tooltip label={question} className="block min-w-0">
+        <RowObject className="block">· {question}</RowObject>
+      </Tooltip>
     </RowLine>
   );
 }

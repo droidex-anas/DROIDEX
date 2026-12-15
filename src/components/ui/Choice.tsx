@@ -68,27 +68,33 @@ export function ChoiceRow({
 }
 
 /**
- * Letters pick and arrows move between the `[data-choice]` rows inside the
- * element that handles the keys. Keys typed into a field are left alone.
+ * Letters pick the lettered choices and arrows also reach the custom answer.
  * Returns whether the key was taken.
  */
 export function handleChoiceKeys(event: KeyboardEvent<HTMLElement>): boolean {
   const target = event.target;
-  if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) return false;
-  if (event.metaKey || event.ctrlKey || event.altKey) return false;
-  const rows = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('[data-choice]')];
+  if (event.metaKey || event.ctrlKey || event.altKey || event.nativeEvent.isComposing) return false;
+  const inField = target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement;
   if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+    if (inField && (!target.hasAttribute('data-choice-custom') || target.value)) return false;
+    const rows = [
+      ...event.currentTarget.querySelectorAll<HTMLElement>('[data-choice], [data-choice-custom]'),
+    ];
     const at = rows.findIndex((row) => row === target);
-    const step = event.key === 'ArrowDown' ? 1 : rows.length - 1;
-    const next =
-      at < 0 && event.key === 'ArrowDown' ? rows.at(0) : rows.at((at + step) % rows.length);
+    const down = event.key === 'ArrowDown';
+    const step = down ? 1 : rows.length - 1;
+    const next = at < 0 ? rows.at(down ? 0 : -1) : rows.at((at + step) % rows.length);
     if (!next) return false;
     event.preventDefault();
     next.focus();
     return true;
   }
+  if (inField) return false;
   const index = event.key.length === 1 ? LETTERS.indexOf(event.key.toUpperCase()) : -1;
-  const row = index < 0 ? undefined : rows.at(index);
+  const row =
+    index < 0
+      ? undefined
+      : event.currentTarget.querySelectorAll<HTMLButtonElement>('[data-choice]')[index];
   if (!row) return false;
   event.preventDefault();
   row.click();

@@ -19,7 +19,7 @@ import { Caret, httpHref, linkify, openLink } from './primitives';
 import { ProjectTranscript } from './projectTranscript';
 import { ProseFileLinks } from './ProseFileLink';
 import { FailedRow, FailureMessage, ToolOutput, ToolPanel } from './row';
-import { CommandCard } from './commandCard';
+import { ToolCallCard } from './commandCard';
 import { ToolActionsContext } from './toolActions';
 import { UsageCard } from './usageCard';
 
@@ -1012,9 +1012,11 @@ function secretRunOf(args: Fields, answer: Answer) {
     (text): text is string => typeof text === 'string' && text.trim().length > 0,
   );
   return {
-    command: argv.join(' '),
+    code: argv.join(' '),
     output: streams.join('\n'),
     exitCode: typeof result.exitCode === 'number' ? result.exitCode : null,
+    signal: textOf(result.signal),
+    truncated: result.truncated === true,
   };
 }
 
@@ -1082,13 +1084,13 @@ export default function ToolDetail({
     : readAnswer(output);
   const droidex = droidexTool(event.toolName);
   const project = useContext(ProjectTranscript);
-  const loaded = loadedToolsOf(event.toolArgs);
+  const loaded = loadedToolsOf(event.toolName, event.toolArgs);
   // A run with secrets is a terminal card of its own, not fields on a panel.
   const secretRun = droidex?.tool === 'secret_run' && !error && secretRunOf(args, answer);
   if (secretRun)
     return (
       <div ref={ref}>
-        <CommandCard {...secretRun} />
+        <ToolCallCard {...secretRun} prompt preserveAnsiBreaks />
       </div>
     );
   let body: ReactNode;

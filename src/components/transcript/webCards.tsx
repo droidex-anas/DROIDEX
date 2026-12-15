@@ -99,6 +99,8 @@ export function WebSearchCard({
   );
   if (running) return <WebSearchRunningRow isX={isX} query={query} />;
   const trailing = fetchTrailing(error, interrupted, total > 0 ? String(total) : null);
+  const searched = isX ? 'Searched X' : 'Searched web';
+  const failed = isX ? "Couldn't search X" : "Couldn't search the web";
 
   return (
     <div>
@@ -108,7 +110,8 @@ export function WebSearchCard({
           setOpen((o) => !o);
         }}
       >
-        <RowVerb>{isX ? 'Searched X' : 'Searched web'}</RowVerb>
+        {error && <FailedMark />}
+        <RowVerb failed={error}>{error ? failed : searched}</RowVerb>
         {query ? <RowObject>{query}</RowObject> : null}
         <Caret open={expanded} />
         {trailing}
@@ -116,7 +119,7 @@ export function WebSearchCard({
       <RowBody open={expanded}>
         {expanded && (
           <LazyWebBody>
-            <WebSearchBody results={results} raw={raw} images={images} />
+            <WebSearchBody results={results} raw={raw} images={images} error={error} />
           </LazyWebBody>
         )}
       </RowBody>

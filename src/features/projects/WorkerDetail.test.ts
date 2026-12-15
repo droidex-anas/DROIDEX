@@ -53,7 +53,7 @@ test("a paused, queued or stopped worker's PR, or an archived Project's, only li
   const linked = states.map((state) => render(state, false, true));
   for (const html of [...states.map((state) => render(state)), ...archived, ...linked]) {
     assert.doesNotMatch(html, /Auto-fix PR/);
-    assert.match(html, /pull\/7/);
+    assert.match(html, /aria-label="Open pull request #7"/);
     assert.doesNotMatch(html, /Message Parse nested blocks/);
   }
 });
