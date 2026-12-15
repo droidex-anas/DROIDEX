@@ -146,6 +146,12 @@ function Group({
   );
 }
 
+/** How many files the task's latest report changed, when it changed any. */
+function changedFiles(task: ProjectTaskView): number | undefined {
+  const count = task.workers.findLast((worker) => worker.changedFiles !== undefined)?.changedFiles;
+  return count && count > 0 ? count : undefined;
+}
+
 /* A task in three lines at most: its state's mark and its name with its
    workers' faces, one status sentence, then its pull request and changed
    files when there are any. The row opens the task's latest worker, each face
@@ -176,7 +182,7 @@ function TaskRow({
   const status = taskStatus(project, task, waited, activity);
   const reporter = task.workers.findLast((worker) => worker.pullRequestUrl) ?? latest;
   const pullRequest = useWorkerPullRequest(reporter);
-  const files = task.workers.findLast((worker) => worker.changedFiles !== undefined)?.changedFiles;
+  const files = changedFiles(task);
   const agents = task.workers.map((worker) => workerAgent(worker));
   const open = latest
     ? () => {

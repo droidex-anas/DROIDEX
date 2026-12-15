@@ -1,6 +1,7 @@
 import { createContext, type ComponentType } from 'react';
 import type { TranscriptEvent } from '@droidex/protocol';
 import type { ProjectToolLabel } from '../../lib/tools';
+import type { FeedItem } from '../chatFeed';
 import type { ProjectNotices } from './chatNoticeText';
 
 /** How a Project chat tells its steps apart from an ordinary chat's. */
@@ -11,6 +12,8 @@ export interface ProjectSteps {
     resultByCall: ReadonlyMap<TranscriptEvent, TranscriptEvent>,
     live: boolean,
   ) => ReadonlySet<TranscriptEvent>;
+  /** Whether a feed item is a finished turn's fold that holds nothing once hidden steps are left out. */
+  hidesFold: (item: FeedItem) => boolean;
   /** A Project step said in one quiet sentence: a failure that stood, or tools it loaded. */
   quietStep: (call: TranscriptEvent, output: string, failed: boolean) => string | undefined;
 }

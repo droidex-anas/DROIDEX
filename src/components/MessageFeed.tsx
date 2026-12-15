@@ -1,6 +1,7 @@
 import {
   memo,
   useCallback,
+  useContext,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -30,6 +31,7 @@ import { asChunkedSequence } from '../lib/chunkedSequence';
 import { ConversationList, type ConversationListHandle } from './ConversationList';
 import { shouldAnimateFeedRow } from './conversationListState';
 import { FeedRow } from './messageFeedRows';
+import { ProjectTranscript } from './transcript/projectTranscript';
 import { WorktreeCreatedCard } from './WorktreeCreatedCard';
 import {
   appendedFeedItemKeysFromProjection,
@@ -227,20 +229,20 @@ export function MessageFeed({
   // item: the dock card renders right where that turn spawned its agents (live
   // while the turn is in flight) and folds into the turn's Worked group once
   // the turn completes.
-  const items = useMemo(
-    () =>
-      asChunkedSequence(
-        providedItems ??
-          groupTurns(
-            buildFeed(events, { childSessionCards: rich, groupChildSessions: dockEnabled }),
-            pending,
-            specContent,
-            changes,
-            density === 'compact',
-          ),
-      ),
-    [providedItems, events, pending, rich, changes, specContent, dockEnabled, density],
-  );
+  // A Project leaves out a finished turn whose every step it hides: no fold, no rule, no gap.
+  const project = useContext(ProjectTranscript);
+  const items = useMemo(() => {
+    const feed =
+      providedItems ??
+      groupTurns(
+        buildFeed(events, { childSessionCards: rich, groupChildSessions: dockEnabled }),
+        pending,
+        specContent,
+        changes,
+        density === 'compact',
+      );
+    return asChunkedSequence(project ? feed.filter((item) => !project.hidesFold(item)) : feed);
+  }, [providedItems, events, pending, rich, changes, specContent, dockEnabled, density, project]);
   // Rows before the live turn are settled: interrupted calls never receive
   // results, so only the live turn may treat them as in flight.
   const liveTurnFrom = useMemo(() => liveExecutionTurnStart(items), [items]);

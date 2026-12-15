@@ -52,7 +52,7 @@ export function OutputsShelf({
               icon={<KindIcon aria-hidden="true" className="size-icon-sm shrink-0 text-muted" />}
               title={artifact.title}
               preview={preview(artifact)}
-              media={thumbnail && <img src={thumbnail} alt="" className="size-full object-cover" />}
+              thumbnail={thumbnail}
               onOpen={() => {
                 onOpenArtifact(artifact);
               }}
@@ -84,22 +84,23 @@ function PullRequestCard({ worker }: { worker: ProjectWorkerView }) {
   );
 }
 
-/* One card for every kind of output: a mark and a name, a line of what is in
-   it, and for a picture the picture itself. The shared HoverCard is a fixed
-   320px wide and holds no controls, so the shelf has its own small card. */
+/* One card for every kind of output, two lines tall: a mark and a name, then
+   a line of what is in it; a picture leads with its thumbnail in place of the
+   mark. The shared HoverCard is a fixed 320px wide and holds no controls, so
+   the shelf has its own small card. */
 function OutputCard({
   label,
   icon,
   title,
   preview,
-  media,
+  thumbnail,
   onOpen,
 }: {
   label: string;
   icon: ReactNode;
   title: string;
   preview: string;
-  media?: ReactNode;
+  thumbnail?: string | null;
   onOpen: () => void;
 }) {
   return (
@@ -108,15 +109,17 @@ function OutputCard({
         type="button"
         aria-label={label}
         onClick={onOpen}
-        className="flex size-full min-w-0 flex-col overflow-hidden rounded-lg bg-elevated text-left transition-colors duration-150 ease-out hover:bg-active focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+        className="flex size-full min-w-0 items-center gap-2 rounded-lg bg-elevated px-2.5 py-2 text-left transition-colors duration-150 ease-out hover:bg-active focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
       >
-        {media && <span className="block h-16 w-full shrink-0 overflow-hidden">{media}</span>}
-        <span className="flex min-w-0 flex-col gap-0.5 px-2.5 py-2">
+        {thumbnail && (
+          <img src={thumbnail} alt="" className="size-8 shrink-0 rounded-sm object-cover" />
+        )}
+        <span className="flex min-w-0 flex-1 flex-col gap-0.5">
           <span className="flex min-w-0 items-center gap-1.5">
-            {icon}
+            {!thumbnail && icon}
             <span className="truncate text-label text-primary">{title}</span>
           </span>
-          {preview && <span className="truncate text-caption text-muted">{preview}</span>}
+          <span className="truncate text-caption text-muted">{preview}</span>
         </span>
       </button>
     </li>
@@ -141,7 +144,6 @@ function ViewAll() {
 /* A document's first line of words, without its Markdown marks; anything
    else, or a document that opens on data, by its kind and size. */
 function preview(artifact: ArtifactRecord): string {
-  if (artifact.kind === 'image') return '';
   const line = artifact.previewText.split('\n').find((entry) => entry.trim()) ?? '';
   const words = line.replace(/^[#>*\-\s]+/, '').trim();
   if (artifact.kind === 'doc' && words && !/^[{[<]/.test(words)) return words;

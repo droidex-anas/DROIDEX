@@ -4,18 +4,31 @@ import { droidexTool } from '../../lib/tools';
 import { plainWords } from './projectNames';
 import { projectToolLabel } from './projectToolLabel';
 
-// The sidecar's Project tool errors (leadTools.ts, ProjectRuntime.ts) the user
-// can act on or should know, as they would say them.
+// The sidecar's Project tool errors (leadTools.ts, ProjectService.ts,
+// ProjectRuntime.ts) the user can act on or should know, as they would say
+// them. An empty sentence leaves the step's own words: a malformed argument
+// is the model's to fix, not the user's.
 const KNOWN: [RegExp, string][] = [
   [/Git repository/i, 'this Project has no Git repository yet'],
   [/no PLAN\.md yet|is not in PLAN\.md/, 'the plan does not have that task yet'],
   [/gh is not signed in/, 'GitHub is not signed in on this Mac'],
   [/has no pull request yet/, 'there is no pull request yet'],
   [/has no branch yet/, 'the task has not started yet'],
-  [/is done\. Add a new task/, 'that task is already done'],
+  [/done\. Add a new task/, 'that task is already done'],
+  [/No worker has worked on/, 'no worker has worked on it yet'],
+  [/still has active worker|Only a paused worker can restart/, 'a worker is still on it'],
+  [/is waiting on (?:you|your question)/, 'it is waiting on your answer'],
+  [/has no running worker/, 'no worker is running on it'],
+  [/has no HANDOFF\.md yet/, 'its worker has not handed off yet'],
+  [/is not on T\d+\. Check list_agents/, 'that worker is not on this task'],
+  [
+    /changed\. (?:Check list_agents|Read the plan)|changed since version|PLAN\.md already exists/,
+    'the plan changed meanwhile',
+  ],
   [/Retry after storage recovers/, 'the Project could not save its files'],
   [/lead (?:session )?(?:is no longer active|was replaced)/, 'a newer lead took over'],
   [/The Library is unavailable/, 'the Library is unavailable'],
+  [/^(?:Use|Give|Write) |; give /, ''],
 ];
 
 // What a tool's error carries before its words: the transport's prefix and the
@@ -26,26 +39,56 @@ const PREFIX = /^(?:MCP error -?\d+: )?(?:Error: )?(?:[\w.]+: )?/;
    got past are noise, loading its own tools is plumbing, and a failure that
    stood is one plain sentence, never a schema path or a red block. */
 export function projectSteps(project: ProjectView): ProjectSteps {
-  return {
-    hiddenSteps: (events, resultByCall, live) => {
-      const calls = events.filter((event) => event.kind === 'tool_call');
-      const order = new Map(events.map((event, index) => [event, index]));
-      const hidden = new Set<TranscriptEvent>();
-      calls.forEach((call, index) => {
-        if (toolLoad(call)?.onlyProject) hidden.add(call);
-        const failure = resultByCall.get(call);
-        const action = retryOf(call);
-        if (!failure?.isError || action === undefined) return;
-        const answered = order.get(failure) ?? Infinity;
-        const retried = calls.slice(index + 1).some((later) => {
-          if (retryOf(later) !== action || (order.get(later) ?? -1) < answered) return false;
-          const result = resultByCall.get(later);
-          return result ? !result.isError && !result.interrupted : live;
-        });
-        if (retried) hidden.add(call);
+  const hiddenSteps: ProjectSteps['hiddenSteps'] = (events, resultByCall, live) => {
+    const calls = events.filter((event) => event.kind === 'tool_call');
+    const order = new Map(events.map((event, index) => [event, index]));
+    const hidden = new Set<TranscriptEvent>();
+    calls.forEach((call, index) => {
+      if (toolLoad(call)?.onlyProject) hidden.add(call);
+      const failure = resultByCall.get(call);
+      const action = retryOf(call);
+      if (!failure?.isError || action === undefined) return;
+      const answered = order.get(failure) ?? Infinity;
+      const retried = calls.slice(index + 1).some((later) => {
+        if (retryOf(later) !== action || (order.get(later) ?? -1) < answered) return false;
+        const result = resultByCall.get(later);
+        return result ? !result.isError && !result.interrupted : live;
       });
-      return hidden;
-    },
+      if (retried) hidden.add(call);
+    });
+    return hidden;
+  };
+  // Whether a run of tool events leaves nothing on screen once hidden steps are left out.
+  const hidesAll = (events: readonly TranscriptEvent[]) => {
+    const results = new Map(
+      events.flatMap((event) => (event.kind === 'tool_result' ? [[event.toolUseId, event]] : [])),
+    );
+    const calls = events.filter((event) => event.kind === 'tool_call');
+    const resultByCall = new Map(
+      calls.flatMap((call) => {
+        const result = results.get(call.toolUseId);
+        return result ? [[call, result]] : [];
+      }),
+    );
+    const hidden = hiddenSteps(events, resultByCall, false);
+    return (
+      calls.length > 0 &&
+      events.every((event) => event.kind === 'tool_call' || event.kind === 'tool_result') &&
+      calls.every((call) => hidden.has(call))
+    );
+  };
+  return {
+    hiddenSteps,
+    hidesFold: (item) =>
+      item.type === 'worked' &&
+      item.runningSince == null &&
+      item.items.every(
+        (child) =>
+          (child.type === 'tools' && hidesAll(child.events)) ||
+          (child.type === 'thinking' &&
+            !child.event.text?.trim() &&
+            (child.durationMs ?? 0) < 1000),
+      ),
     quietStep: (call, output, failed) => {
       const load = toolLoad(call);
       if (load) return `Loaded ${String(load.count)} tools`;
@@ -88,10 +131,21 @@ function failure(project: ProjectView, call: TranscriptEvent, output: string): s
 }
 
 function failureReason(project: ProjectView, output: string): string {
-  const message = output.trim().split('\n')[0] ?? '';
+  const message = (output.trim().split('\n')[0] ?? '').replace(PREFIX, '');
   const known = KNOWN.find(([pattern]) => pattern.test(message));
   if (known) return known[1];
-  return plainWords(project, message.replace(PREFIX, '')).replace(/\.$/, '');
+  return plainWords(project, withoutToolHints(message)).replace(/\.$/, '');
+}
+
+/** The error's sentences before the first that tells the model which Project tool to call next. */
+function withoutToolHints(message: string): string {
+  const sentences = message.split(/(?<=[.!?])\s+/);
+  const hint = sentences.findIndex((sentence) =>
+    sentence
+      .match(/\b[a-z]+(?:_[a-z]+)+\b/g)
+      ?.some((word) => droidexTool(`droidex-project_${word}`)?.family === 'project'),
+  );
+  return (hint < 0 ? sentences : sentences.slice(0, hint)).join(' ');
 }
 
 function argsOf(call: TranscriptEvent): Record<string, unknown> {
