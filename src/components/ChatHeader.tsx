@@ -50,6 +50,7 @@ function HeaderTitle({
       <Tooltip label="Back to primary session" className="min-w-0">
         <button
           type="button"
+          aria-label={`Back to ${title}`}
           onClick={sub.onBack}
           className="truncate text-body-strong text-muted transition-colors hover:text-primary max-w-48"
         >

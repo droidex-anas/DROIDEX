@@ -2,7 +2,7 @@ import { useEffect, useRef, type ReactNode } from 'react';
 import { Search } from '@droidex/icons';
 import type { ModelInfo, ProviderKind, ProviderStatus } from '@droidex/protocol';
 import HarnessSegments from '../features/providers/HarnessSegments';
-import { PROVIDER_LABELS, providerDefaultModel } from '../features/providers/providerIdentity';
+import { PROVIDER_LABELS } from '../features/providers/providerIdentity';
 import ChatModelList from './ChatModelList';
 import ModelCategoryFilter from './ModelCategoryFilter';
 import { stepModel } from './ModelCatalogList';
@@ -22,6 +22,7 @@ export default function ModelPicker({
   statuses,
   catalog,
   selectedModelId,
+  defaultModelId,
   onSelectModel,
   onHighlightModel,
   onSelectHarness,
@@ -32,6 +33,8 @@ export default function ModelPicker({
   /** The harness's models. */
   catalog: ModelInfo[];
   selectedModelId: string | undefined;
+  /** The model the harness runs when none is picked; its row says Default. */
+  defaultModelId?: string | undefined;
   onSelectModel: (modelId: string) => void;
   /**
    * Moves the highlight on ↑/↓ without choosing, so only Enter or a click
@@ -45,7 +48,6 @@ export default function ModelPicker({
 }) {
   const { query, setQuery, cat, setCat, catOptions, filterOpen, setFilterOpen, models } =
     useModelFilter(catalog, provider);
-  const defaultModelId = providerDefaultModel(provider, catalog, statuses)?.id;
 
   // ↑/↓ walk the filtered list from the search field, and Enter chooses the
   // highlighted model when the arrows only highlight. A closed picker stays in
@@ -55,9 +57,14 @@ export default function ModelPicker({
     const onKey = (e: KeyboardEvent) => {
       if (!rootRef.current || rootRef.current.closest('[inert]')) return;
       if (e.defaultPrevented || filterOpen) return;
-      if (e.key === 'Enter' && onHighlightModel && selectedModelId) {
+      if (e.key === 'Enter' && onHighlightModel) {
+        // Enter on a button presses that button, Enter that ends a composition
+        // only confirms its text, and a highlight the search hid is not chosen.
+        const onButton = e.target instanceof Element && e.target.closest('button') !== null;
+        const highlighted = models.find((model) => model.id === selectedModelId);
+        if (onButton || e.isComposing || !highlighted) return;
         e.preventDefault();
-        onSelectModel(selectedModelId);
+        onSelectModel(highlighted.id);
         return;
       }
       if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;

@@ -61,6 +61,8 @@ export interface ProjectWorkerView {
   lastReport?: string;
   /** When the worker last reported. */
   reportedAt?: number;
+  /** Files changed in the worker's checkout when it last reported. */
+  changedFiles?: number;
 }
 
 export interface ProjectTaskView {
@@ -89,6 +91,8 @@ export interface ProjectWaiting {
   options: string[];
   /** The worker's own permission request a gate holds, when it holds one. */
   requestId?: string;
+  /** The command supplied with an explicit gate request. */
+  command?: string;
   createdAt: number;
 }
 

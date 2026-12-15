@@ -20,6 +20,11 @@ function chatIds(project: ProjectView, keep: (state: ProjectWorkerState) => bool
   return ids.filter((id) => id !== undefined);
 }
 
+/** Every chat a Project has started: the lead's and each worker's. */
+export function projectChatIds(project: ProjectView): string[] {
+  return chatIds(project, () => true);
+}
+
 /** The chats that can still act for a Project: the lead's and those of its workers still at work. */
 export function projectSessionIds(project: ProjectView): string[] {
   return chatIds(project, (state) => !RESTING.has(state));

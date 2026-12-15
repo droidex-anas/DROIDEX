@@ -72,7 +72,7 @@ export function Tooltip({
   const open = wanted && !disabled;
   const presence = useLayerPresence(open, layerRef, label, !replaced);
   const shown = presence.state !== 'closed';
-  const { setFloating, floatingStyles, side, isPositioned } = usePopoverPosition({
+  const { setFloating, floatingStyles, side, isPositioned, anchorHidden } = usePopoverPosition({
     open: shown,
     anchorRef,
     placement,
@@ -119,6 +119,14 @@ export function Tooltip({
   }, [shown]);
 
   useEffect(() => clearTimer, []);
+
+  // A focused control that scrolls out of sight keeps its focus, so nothing
+  // else would take away what describes it.
+  useEffect(() => {
+    if (!isPositioned || !anchorHidden) return;
+    window.clearTimeout(timerRef.current);
+    setWanted(false);
+  }, [isPositioned, anchorHidden]);
 
   // Escape hides what hovering showed without moving the pointer. The key goes
   // on to a dialog or menu underneath, which still closes as it would.

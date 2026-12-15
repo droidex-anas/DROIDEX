@@ -67,6 +67,7 @@ interface WorktreeChanges {
 interface Assignment {
   worktree: string;
   branch: string;
+  baseCommit?: string;
   ports: string | null;
   appSessionId?: string;
   removeUnstartedWorktree?: () => Promise<void>;
@@ -1073,6 +1074,7 @@ export async function launchWorker(
         sharedWorktreeFrom,
         worktree: assignment.worktree,
         branch: assignment.branch,
+        baseCommit: assignment.baseCommit,
         removeUnstartedWorktree: assignment.removeUnstartedWorktree,
         harness: settings.harness,
         model: settings.model,
