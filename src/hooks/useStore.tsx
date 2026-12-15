@@ -155,7 +155,11 @@ import {
   releaseSessionTranscriptWindow,
 } from '../lib/transcriptStoreMemory';
 import { type TranscriptMutation } from '../lib/transcriptMutation';
-import { reduceSessions, withInactiveTranscriptTileVisits } from './storeSessions';
+import {
+  reduceSessions,
+  withInactiveTranscriptTileVisits,
+  type SessionsAction,
+} from './storeSessions';
 import { closeLiveChat, withTilesSeen } from './storeSessionNavigation';
 import { withoutKey } from '../lib/records';
 import { reduceSessionChildren } from './storeSessionChildren';
@@ -950,17 +954,6 @@ function isActionIn<const T extends readonly Action['type'][]>(
   return (types as readonly string[]).includes(action.type);
 }
 
-const SESSION_LIFECYCLE_ACTIONS = [
-  'SESSION_CREATED',
-  'SESSION_FORKED',
-  'SESSION_UPDATED',
-  'SESSION_CLOSED',
-  'SESSION_LIST',
-  'SET_ACTIVE_SESSION',
-  'START_CHAT',
-  'SET_DRAFT_WORKSPACE',
-] as const satisfies readonly Action['type'][];
-
 const SIDE_CHAT_ACTIONS = [
   'SHOW_SIDE_CHAT',
   'PLACE_SIDE_CHATS',
@@ -986,21 +979,6 @@ const QUEUE_ACTIONS = [
   'REMOVE_QUEUED_PROMPT',
   'REORDER_QUEUE',
 ] as const satisfies readonly QueueAction['type'][];
-
-const SESSION_INTERACTION_ACTIONS = [
-  'SPEC_SET',
-  'SPEC_OPEN_WIKI',
-  'SPEC_CLOSE_WIKI',
-  'SESSION_PERMISSION',
-  'SESSION_QUESTION',
-  'SESSION_SECRET',
-  'CLEAR_SECRETS',
-  'CLEAR_PERMISSION',
-  'CLEAR_QUESTION',
-  'CLEAR_INTERACTION',
-  'TOGGLE_SPEC_MODE',
-  'SESSION_SET_INTERACTION_MODE',
-] as const satisfies readonly SessionInteractionsAction['type'][];
 
 const UTILITY_PANEL_ACTIONS = [
   'SET_RIGHT_PANEL',
@@ -1069,130 +1047,87 @@ const TAB_STRIP_ACTIONS = [
   'RESIZE_TILE_ROWS',
 ] as const satisfies readonly TabAction['type'][];
 
-const AGENT_SETTINGS_ACTIONS = [
-  'MODELS_LIST',
-  'PROVIDER_STATUSES',
-  'SET_DRAFT_PROVIDER',
-  'USAGE_UPDATED',
-  'BRIDGE_SNAPSHOT',
-  'SKILLS_LIST',
-  'FACTORY_DEFAULTS',
-  'SET_HARNESS_MODEL',
-  'SET_AGENT_MODEL',
-  'SET_AGENT_REASONING',
-  'SET_COMPACTION_MODEL_GLOBAL',
-  'SET_COMPACTION_TOKEN_LIMIT_GLOBAL',
-  'SET_COMPACTION_TOKEN_LIMIT_FOR_MODEL',
-  'SET_DEFAULT_AUTONOMY',
-  'SET_DRAFT_AUTONOMY',
-  'SET_DRAFT_FAST_MODE',
-  'SET_DRAFT_CONTEXT_WINDOW',
-  'AUTONOMY_UPDATE_REQUESTED',
-  'AUTONOMY_UPDATE_SETTLED',
-  'MODEL_UPDATE_REQUESTED',
-  'SETTINGS_UPDATES_UNANSWERED',
-  'MODEL_UPDATE_SETTLED',
-] as const satisfies readonly AgentSettingsAction['type'][];
-
-const CHAT_ORG_ACTIONS = [
-  'LINK_CHATS_PR',
-  'RENAME_CHAT',
-  'SET_CHAT_METADATA',
-  'PIN_CHAT',
-  'MARK_DESIGN_CHAT',
-  'UNPIN_CHAT',
-  'ARCHIVE_CHAT',
-  'RESTORE_CHAT',
-  'DELETE_CHAT',
-] as const satisfies readonly Action['type'][];
-
-const CONNECTION_COMPOSE_ACTIONS = [
-  'SET_CONNECTION',
-  'FORK_REQUESTED',
-  'SET_PENDING_COMPOSE',
-  'HOLD_COMPOSE_ORIGIN',
-  'RELEASE_COMPOSE_ORIGIN',
-  'SESSION_CREATE_FAILED',
-  'COMPOSER_EDIT',
-  'COMPOSER_HYDRATE',
-  'SEED_COMPOSER',
-  'CONSUME_COMPOSER_SEED',
-] as const satisfies readonly Action['type'][];
-
-const SESSION_DATA_ACTIONS = [
-  'PROJECTS_SNAPSHOT',
-  'PROJECTS_UNAVAILABLE',
-  'SESSIONS_PROCESSES',
-  'SESSION_PROCESSES',
-  'SESSION_FEATURES',
-  'SESSION_PROGRESS',
-  'SESSION_CHILD',
-  'CONTEXT_UPDATED',
-  'SESSION_ERROR',
-  'MARK_ALL_SESSIONS_READ',
-  'SET_CANVAS_ATTACHMENT',
-  'CANVAS_CHAT_SETTLED',
-] as const satisfies readonly Action['type'][];
-
-const TRANSCRIPT_HISTORY_ACTIONS = [
-  'SESSION_TRANSCRIPT',
-  'TRANSCRIPT_VIEWPORT',
-  'TRANSCRIPT_RELEASE_VIEWPORT',
-  'MEMORY_PRESSURE',
-  'SESSION_HISTORY_LOADING_OLDER',
-  'SESSION_RESTORE_START',
-  'SESSION_HISTORY_FAILED',
-  'SESSION_HISTORY',
-] as const satisfies readonly Action['type'][];
-
-const VIEW_NAVIGATION_ACTIONS = [
-  'SET_PRODUCT_MODE',
-  'SET_DRAFT_PRODUCT',
-  'OPEN_PROJECTS',
-  'CLOSE_PROJECTS',
-  'OPEN_AUTOMATIONS',
-  'CLOSE_AUTOMATIONS',
-  'OPEN_LIBRARY',
-  'CLOSE_LIBRARY',
-  'LIBRARY_REQUEST_HANDLED',
-  'AUTOMATION_EDITOR_REQUEST_HANDLED',
-  'DROP_CHAT',
-] as const satisfies readonly Action['type'][];
-
-const CHROME_ACTIONS = [
-  'SET_UTILITY_PANE_EXPANDED',
-  'TOGGLE_COMMAND_PALETTE',
-  'CLOSE_COMMAND_PALETTE',
-  'OPEN_SIDEBAR_SEARCH',
-  'CLOSE_SIDEBAR_SEARCH',
-  'TOGGLE_SIDEBAR',
-  'COLLAPSE_SIDEBAR',
-  'SET_SIDEBAR_WIDTH',
-  'TOGGLE_SETTINGS',
-  'OPEN_SETTINGS',
-] as const satisfies readonly Action['type'][];
-
-const WORKSPACE_PREF_ACTIONS = [
-  'ADD_WORKSPACE',
-  'REMOVE_WORKSPACE',
-  'SET_WORKSPACE_CWDS',
-  'REORDER_WORKSPACES',
-  'REVEAL_EARLIER_SESSIONS',
-  'SET_THEME',
-  'SAVE_CUSTOM_THEME',
-  'DELETE_CUSTOM_THEME',
-  'SET_LIVE_ENTER_BEHAVIOR',
-  'SET_DEFAULT_VOICE',
-  'SET_NARRATION_MODE',
-  'SET_IMAGE_PASTE_QUALITY',
-  'SET_SHORTCUT_BINDING',
-  'SET_TOOL_ACTIVITY',
-] as const satisfies readonly Action['type'][];
+type InlineReducerAction = ActionOf<
+  | 'LINK_CHATS_PR'
+  | 'RENAME_CHAT'
+  | 'SET_CHAT_METADATA'
+  | 'PIN_CHAT'
+  | 'MARK_DESIGN_CHAT'
+  | 'UNPIN_CHAT'
+  | 'ARCHIVE_CHAT'
+  | 'RESTORE_CHAT'
+  | 'DELETE_CHAT'
+  | 'SET_CONNECTION'
+  | 'FORK_REQUESTED'
+  | 'SET_PENDING_COMPOSE'
+  | 'HOLD_COMPOSE_ORIGIN'
+  | 'RELEASE_COMPOSE_ORIGIN'
+  | 'SESSION_CREATE_FAILED'
+  | 'COMPOSER_EDIT'
+  | 'COMPOSER_HYDRATE'
+  | 'SEED_COMPOSER'
+  | 'CONSUME_COMPOSER_SEED'
+  | 'PROJECTS_SNAPSHOT'
+  | 'PROJECTS_UNAVAILABLE'
+  | 'SESSIONS_PROCESSES'
+  | 'SESSION_PROCESSES'
+  | 'SESSION_FEATURES'
+  | 'SESSION_PROGRESS'
+  | 'SESSION_CHILD'
+  | 'CONTEXT_UPDATED'
+  | 'SESSION_ERROR'
+  | 'MARK_ALL_SESSIONS_READ'
+  | 'SET_CANVAS_ATTACHMENT'
+  | 'CANVAS_CHAT_SETTLED'
+  | 'SESSION_TRANSCRIPT'
+  | 'TRANSCRIPT_VIEWPORT'
+  | 'TRANSCRIPT_RELEASE_VIEWPORT'
+  | 'MEMORY_PRESSURE'
+  | 'SESSION_HISTORY_LOADING_OLDER'
+  | 'SESSION_RESTORE_START'
+  | 'SESSION_HISTORY_FAILED'
+  | 'SESSION_HISTORY'
+  | 'SET_PRODUCT_MODE'
+  | 'SET_DRAFT_PRODUCT'
+  | 'OPEN_PROJECTS'
+  | 'CLOSE_PROJECTS'
+  | 'OPEN_AUTOMATIONS'
+  | 'CLOSE_AUTOMATIONS'
+  | 'OPEN_LIBRARY'
+  | 'CLOSE_LIBRARY'
+  | 'LIBRARY_REQUEST_HANDLED'
+  | 'AUTOMATION_EDITOR_REQUEST_HANDLED'
+  | 'DROP_CHAT'
+  | 'SET_UTILITY_PANE_EXPANDED'
+  | 'TOGGLE_COMMAND_PALETTE'
+  | 'CLOSE_COMMAND_PALETTE'
+  | 'OPEN_SIDEBAR_SEARCH'
+  | 'CLOSE_SIDEBAR_SEARCH'
+  | 'TOGGLE_SIDEBAR'
+  | 'COLLAPSE_SIDEBAR'
+  | 'SET_SIDEBAR_WIDTH'
+  | 'TOGGLE_SETTINGS'
+  | 'OPEN_SETTINGS'
+  | 'ADD_WORKSPACE'
+  | 'REMOVE_WORKSPACE'
+  | 'SET_WORKSPACE_CWDS'
+  | 'REORDER_WORKSPACES'
+  | 'REVEAL_EARLIER_SESSIONS'
+  | 'SET_THEME'
+  | 'SAVE_CUSTOM_THEME'
+  | 'DELETE_CUSTOM_THEME'
+  | 'SET_LIVE_ENTER_BEHAVIOR'
+  | 'SET_DEFAULT_VOICE'
+  | 'SET_NARRATION_MODE'
+  | 'SET_IMAGE_PASTE_QUALITY'
+  | 'SET_SHORTCUT_BINDING'
+  | 'SET_TOOL_ACTIVITY'
+>;
 
 type RemainingAction = Exclude<
   Action,
   | { type: 'BATCH' }
-  | ActionByType<typeof SESSION_LIFECYCLE_ACTIONS>
+  | SessionsAction
   | SideChatAction
   | ChildSessionAction
   | QueueAction
@@ -1204,13 +1139,7 @@ type RemainingAction = Exclude<
   | PrInboxAction
   | TabAction
   | AgentSettingsAction
-  | ActionByType<typeof CHAT_ORG_ACTIONS>
-  | ActionByType<typeof CONNECTION_COMPOSE_ACTIONS>
-  | ActionByType<typeof SESSION_DATA_ACTIONS>
-  | ActionByType<typeof TRANSCRIPT_HISTORY_ACTIONS>
-  | ActionByType<typeof VIEW_NAVIGATION_ACTIONS>
-  | ActionByType<typeof CHROME_ACTIONS>
-  | ActionByType<typeof WORKSPACE_PREF_ACTIONS>
+  | InlineReducerAction
 >;
 // Compile-time guard: fails if a new Action variant is not assigned to a family above.
 const _assertAllActionsRouted: RemainingAction extends never ? true : never = true;
@@ -1235,7 +1164,7 @@ function retireChatPanelAndTabs(
   return withoutChatTabs(updated, appSessionId);
 }
 
-function reduceChatOrg(state: AppState, action: ActionByType<typeof CHAT_ORG_ACTIONS>): AppState {
+function reduceChatOrg(state: AppState, action: Action): AppState | undefined {
   switch (action.type) {
     case 'SET_CHAT_METADATA':
       return { ...state, chatMetadata: action.chatMetadata };
@@ -1280,6 +1209,8 @@ function reduceChatOrg(state: AppState, action: ActionByType<typeof CHAT_ORG_ACT
       );
       return composerDrafts === closed.composerDrafts ? closed : { ...closed, composerDrafts };
     }
+    default:
+      return undefined;
   }
 }
 
@@ -1381,10 +1312,7 @@ function reduceSessionCreateFailed(
   };
 }
 
-function reduceConnectionAndCompose(
-  state: AppState,
-  action: ActionByType<typeof CONNECTION_COMPOSE_ACTIONS>,
-): AppState {
+function reduceConnectionAndCompose(state: AppState, action: Action): AppState | undefined {
   switch (action.type) {
     case 'COMPOSER_EDIT':
       return reduceComposerDraftWrite(state, action);
@@ -1418,6 +1346,8 @@ function reduceConnectionAndCompose(
       return reduceSeedComposer(state, action);
     case 'CONSUME_COMPOSER_SEED':
       return reduceConsumeComposerSeed(state, action);
+    default:
+      return undefined;
   }
 }
 
@@ -1536,10 +1466,7 @@ function reduceCanvasChatSettled(
   return canvasChatRequests === state.canvasChatRequests ? state : { ...state, canvasChatRequests };
 }
 
-function reduceSessionData(
-  state: AppState,
-  action: ActionByType<typeof SESSION_DATA_ACTIONS>,
-): AppState {
+function reduceSessionData(state: AppState, action: Action): AppState | undefined {
   switch (action.type) {
     case 'PROJECTS_SNAPSHOT':
       return {
@@ -1576,6 +1503,8 @@ function reduceSessionData(
       return reduceSetCanvasAttachment(state, action);
     case 'CANVAS_CHAT_SETTLED':
       return reduceCanvasChatSettled(state, action);
+    default:
+      return undefined;
   }
 }
 
@@ -1588,10 +1517,7 @@ function reduceTranscriptReleaseViewport(state: AppState, appSessionId: string):
   return releaseSessionTranscriptWindow(state, appSessionId, VIEWPORT_TRANSCRIPT_POLICY);
 }
 
-function reduceTranscriptAndHistory(
-  state: AppState,
-  action: ActionByType<typeof TRANSCRIPT_HISTORY_ACTIONS>,
-): AppState {
+function reduceTranscriptAndHistory(state: AppState, action: Action): AppState | undefined {
   switch (action.type) {
     case 'SESSION_TRANSCRIPT':
       return appendTranscriptEvent(state, action.event);
@@ -1622,6 +1548,8 @@ function reduceTranscriptAndHistory(
         isChatInView(restored, appSessionId),
       );
     }
+    default:
+      return undefined;
   }
 }
 
@@ -1708,10 +1636,7 @@ function reduceDropChat(state: AppState, action: ActionOf<'DROP_CHAT'>): AppStat
   return reducer(target, { type: 'SET_ACTIVE_SESSION', id: action.appSessionId });
 }
 
-function reduceViewNavigation(
-  state: AppState,
-  action: ActionByType<typeof VIEW_NAVIGATION_ACTIONS>,
-): AppState {
+function reduceViewNavigation(state: AppState, action: Action): AppState | undefined {
   switch (action.type) {
     case 'SET_PRODUCT_MODE':
       return reduceSetProductMode(state, action.mode);
@@ -1770,10 +1695,12 @@ function reduceViewNavigation(
         : state;
     case 'DROP_CHAT':
       return reduceDropChat(state, action);
+    default:
+      return undefined;
   }
 }
 
-function reduceChrome(state: AppState, action: ActionByType<typeof CHROME_ACTIONS>): AppState {
+function reduceChrome(state: AppState, action: Action): AppState | undefined {
   switch (action.type) {
     case 'SET_UTILITY_PANE_EXPANDED':
       return state.expandedUtilityPaneAppSessionId === action.appSessionId
@@ -1798,6 +1725,8 @@ function reduceChrome(state: AppState, action: ActionByType<typeof CHROME_ACTION
       return { ...state, settingsOpen: !state.settingsOpen, settingsRequest: null };
     case 'OPEN_SETTINGS':
       return { ...state, settingsOpen: true, settingsRequest: action.request };
+    default:
+      return undefined;
   }
 }
 
@@ -1830,10 +1759,7 @@ function reduceWorkspaceAction(state: AppState, action: WorkspaceAction): AppSta
   }
 }
 
-function reduceWorkspaceAndPrefs(
-  state: AppState,
-  action: ActionByType<typeof WORKSPACE_PREF_ACTIONS>,
-): AppState {
+function reduceWorkspaceAndPrefs(state: AppState, action: Action): AppState | undefined {
   switch (action.type) {
     case 'ADD_WORKSPACE':
     case 'REMOVE_WORKSPACE':
@@ -1864,50 +1790,41 @@ function reduceWorkspaceAndPrefs(
       };
     case 'SET_TOOL_ACTIVITY':
       return { ...state, toolActivity: action.settings };
+    default:
+      return undefined;
   }
 }
 
 function reduceCoreDomainAction(state: AppState, action: Action): AppState | undefined {
   if (action.type === 'BATCH') return reduceStoreActionBatch(state, action.actions, reducer);
-  if (isActionIn(action, SESSION_LIFECYCLE_ACTIONS)) return reduceSessions(state, action, reducer);
   if (isActionIn(action, SIDE_CHAT_ACTIONS)) return reduceSideChats(state, action);
   if (isActionIn(action, CHILD_SESSION_ACTIONS)) return reduceChildSession(state, action);
   if (isActionIn(action, QUEUE_ACTIONS)) return reduceQueue(state, action);
-  if (isActionIn(action, SESSION_INTERACTION_ACTIONS))
-    return reduceSessionInteractions(state, action);
   if (isActionIn(action, OUTSIDE_SECRET_ACTIONS)) return reduceOutsideSecrets(state, action);
   if (isActionIn(action, UTILITY_PANEL_ACTIONS)) return reduceUtilityPanels(state, action);
   if (isActionIn(action, VOICE_ACTIONS)) return reduceVoice(state, action);
   if (isActionIn(action, PR_REVIEW_ACTIONS)) return reducePrReview(state, action);
   if (isActionIn(action, PR_INBOX_ACTIONS)) return reducePrInboxAction(state, action);
   if (isActionIn(action, TAB_STRIP_ACTIONS)) return reduceTabAction(state, action);
-  if (isActionIn(action, AGENT_SETTINGS_ACTIONS)) {
-    // A snapshot may come from a new sidecar, which holds none of the old
-    // outside cards. One still open is shown again at the agent's next call.
-    const next =
-      action.type === 'BRIDGE_SNAPSHOT'
-        ? { ...state, outsideSecrets: [], outsideSecretsShown: false }
-        : state;
-    return reduceAgentSettings(next, action);
-  }
-  return undefined;
+  return (
+    reduceSessions(state, action, reducer) ??
+    reduceSessionInteractions(state, action) ??
+    reduceAgentSettings(state, action)
+  );
 }
 
 function reduceAction(state: AppState, action: Action): AppState {
-  const core = reduceCoreDomainAction(state, action);
-  if (core !== undefined) return core;
-  if (isActionIn(action, CHAT_ORG_ACTIONS)) return reduceChatOrg(state, action);
-  if (isActionIn(action, CONNECTION_COMPOSE_ACTIONS)) {
-    return reduceConnectionAndCompose(state, action);
-  }
-  if (isActionIn(action, SESSION_DATA_ACTIONS)) return reduceSessionData(state, action);
-  if (isActionIn(action, TRANSCRIPT_HISTORY_ACTIONS)) {
-    return reduceTranscriptAndHistory(state, action);
-  }
-  if (isActionIn(action, VIEW_NAVIGATION_ACTIONS)) return reduceViewNavigation(state, action);
-  if (isActionIn(action, CHROME_ACTIONS)) return reduceChrome(state, action);
-  if (isActionIn(action, WORKSPACE_PREF_ACTIONS)) return reduceWorkspaceAndPrefs(state, action);
-  return state;
+  return (
+    reduceCoreDomainAction(state, action) ??
+    reduceChatOrg(state, action) ??
+    reduceConnectionAndCompose(state, action) ??
+    reduceSessionData(state, action) ??
+    reduceTranscriptAndHistory(state, action) ??
+    reduceViewNavigation(state, action) ??
+    reduceChrome(state, action) ??
+    reduceWorkspaceAndPrefs(state, action) ??
+    state
+  );
 }
 
 interface StoreContextValue {

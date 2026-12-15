@@ -17,7 +17,7 @@ import { reduceSessionCreated, reduceSessionForked } from './storeSessionArrival
 import { withoutChatComposerDrafts } from './storeComposerDrafts';
 import type { Action, AppState, UnreadMark } from './useStore';
 
-type SessionsAction = Extract<
+export type SessionsAction = Extract<
   Action,
   {
     type:
@@ -388,9 +388,9 @@ function reduceStartChat(
 
 export function reduceSessions(
   state: AppState,
-  action: SessionsAction,
+  action: Action,
   reducer: (state: AppState, action: Action) => AppState,
-): AppState {
+): AppState | undefined {
   switch (action.type) {
     case 'SESSION_CREATED':
       return reduceSessionCreated(state, action);
@@ -408,5 +408,7 @@ export function reduceSessions(
       return reduceStartChat(state, action, reducer);
     case 'SET_DRAFT_WORKSPACE':
       return reduceSetDraftWorkspace(state, action);
+    default:
+      return undefined;
   }
 }
