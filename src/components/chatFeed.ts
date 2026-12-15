@@ -40,6 +40,11 @@ function isSteeredPrompt(event: TranscriptEvent): boolean {
   return event.author === 'user' && event.steered === true;
 }
 
+// A prompt that opens a turn, not a steer into a running one.
+function isNewPrompt(event: TranscriptEvent): boolean {
+  return event.author === 'user' && !isSteeredPrompt(event);
+}
+
 // A prompt or a settings change opens a new turn of the chat. A switch the
 // harness made by itself can land mid-reply, so only the user's own switch
 // opens a turn, and a steer joins the turn it was sent into.
@@ -746,8 +751,9 @@ function foldRepeatedToolCalls(events: TranscriptEvent[]): TranscriptEvent[] {
   const open = new Map<string, number>();
   const out: TranscriptEvent[] = [];
   for (const e of events) {
-    // A new prompt closes calls a stopped turn left unanswered.
-    if (startsTurn(e)) open.clear();
+    // A new prompt closes calls a stopped turn left unanswered. A model switch
+    // also opens a turn, but a call can run across it.
+    if (isNewPrompt(e)) open.clear();
     const key = e.toolUseId && toolCallIndexKey(e.sourceSessionId, e.toolUseId);
     if (key && e.kind === 'tool_result') open.delete(key);
     if (!key || e.kind !== 'tool_call') {

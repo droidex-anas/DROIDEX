@@ -23,7 +23,7 @@ function createBrowserDevTools({
   // the user's answer or the debugger's queue can outlast.
   async function evaluate(contents, script, stillWanted) {
     const origin = originOf(contents.getURL());
-    if (!(await allowed(origin)))
+    if (!(await allowed(origin, stillWanted)))
       throw new Error(
         `The user has not allowed developer tools on ${origin}. Work with the other browser tools, or ask the user.`,
       );
@@ -61,15 +61,25 @@ function createBrowserDevTools({
 
   // Asked once per origin and run of the app, unless every site was allowed;
   // a second caller waits on the same question.
-  function allowed(origin) {
+  function allowed(origin, stillWanted) {
     if (everySite) return Promise.resolve(true);
-    if (!answers.has(origin)) answers.set(origin, ask(origin));
+    if (!answers.has(origin)) {
+      const answer = ask(origin, stillWanted);
+      answers.set(origin, answer);
+      // A question dropped unanswered is asked again next time.
+      answer.catch(() => answers.delete(origin));
+    }
     return answers.get(origin);
   }
 
-  // One dialog at a time, so allowing every site also answers the ones queued.
-  function ask(origin) {
-    const answer = asking.then(() => everySite || showDialog(origin));
+  // One dialog at a time, so allowing every site also answers the ones queued,
+  // and a caller that gave up while queued never opens one.
+  function ask(origin, stillWanted) {
+    const answer = asking.then(() => {
+      if (everySite) return true;
+      stillWanted();
+      return showDialog(origin);
+    });
     asking = answer.catch(() => undefined);
     return answer;
   }
