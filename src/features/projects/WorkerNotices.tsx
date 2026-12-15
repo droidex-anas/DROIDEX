@@ -32,8 +32,8 @@ type Report = Extract<WorkerWake, { kind: 'report' }>;
 
 // Only what waits on someone takes the warning tone.
 const WAITS = new Set(['blocked', 'needs input']);
-// The line the sidecar writes for a worker that finished without words of its own (ProjectService.report).
-const BARE_STATUS = /^T[1-9][0-9]? (?:done|stopped)\b[:.]?\s*/;
+// The status line the sidecar opens a report with (formats.ts renderReport), which the card already says.
+const BARE_STATUS = /^T[1-9][0-9]? (?:done|blocked|needs input|stopped|working)\b[:.]?\s*/;
 
 /* A worker's question and the lead's answer, as one pair: the question on
    the worker's line, the answer nested under it on the lead's. Opening it

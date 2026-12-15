@@ -294,12 +294,16 @@ function lastAnswerCandidate(run: FeedItem[], specContent: string | undefined): 
 
 // A compaction in progress at the running turn's tail is the feed's centered
 // "Compacting…" cue, so it stays out of the fold.
-function foldLiveRun(run: FeedItem[], specContent: string | undefined) {
+function foldLiveRun(
+  run: FeedItem[],
+  specContent: string | undefined,
+  project: ProjectSteps | undefined,
+) {
   const tail = run.at(-1);
   if (tail?.type === 'status' && isCompactingStatus(tail.event.text)) {
-    return [...collapseRun(run.slice(0, -1), specContent, true), tail];
+    return [...collapseRun(run.slice(0, -1), specContent, true, project), tail];
   }
-  return collapseRun(run, specContent, true);
+  return collapseRun(run, specContent, true, project);
 }
 
 interface TurnAnswer {
@@ -590,7 +594,7 @@ export function groupTurns(
       out.push(...collapseRun(run, specContent, false, project));
       if (changes) out.push(...turnChangesSummary(run));
     } else if (foldLiveTurn) {
-      out.push(...foldLiveRun(run, specContent));
+      out.push(...foldLiveRun(run, specContent, project));
     } else {
       out.push(...run);
     }

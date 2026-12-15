@@ -50,8 +50,10 @@ const CLOCK = (
 );
 
 /**
- * The fields the transcript reads from the Project snapshot. Every row reads
- * the transcript, so rebuild it only when one of these fields changes.
+ * All a Project's transcript reads of it: its lead's harness, and each task's
+ * and worker's name, face, state, pull request and changed files. Every row
+ * reads the transcript, so it is rebuilt only when one of these changes, not
+ * on each snapshot.
  */
 export function projectTranscriptKey(project: ProjectView): string {
   return JSON.stringify([
@@ -67,6 +69,7 @@ export function projectTranscriptKey(project: ProjectView): string {
         worker.harness,
         worker.state,
         worker.pullRequestUrl,
+        worker.changedFiles,
       ]),
     ]),
   ]);

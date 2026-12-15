@@ -167,7 +167,7 @@ function AnswerStep({ project, args, running }: StepProps) {
 
 /* The lead marks a task done, in its own summary's words. */
 function ResolveStep({ project, args, running }: StepProps) {
-  const { name } = recipient(project, args, undefined);
+  const name = taskName(project, typeof args.task === 'string' ? args.task : '');
   const summary = typeof args.summary === 'string' ? args.summary : '';
   return (
     <Step
