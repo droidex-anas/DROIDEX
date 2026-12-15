@@ -48,7 +48,12 @@ import { SidebarNavigation } from './SidebarNavigation';
 import { SidebarProjects } from '../features/projects/SidebarProjects';
 import { useRemoteLaunchCard } from '../features/remote/useRemoteLaunchCard';
 
-const SessionContextMenu = lazy(() => import('./SessionContextMenu'));
+const loadSessionContextMenu = () => import('./SessionContextMenu');
+const SessionContextMenu = lazy(loadSessionContextMenu);
+// Reaching into the sidebar fetches the chat menu, so a right-click opens it at once.
+const preloadSessionContextMenu = () => {
+  void loadSessionContextMenu().catch(() => undefined);
+};
 
 function selectSidebarState(current: AppState) {
   return {
@@ -354,7 +359,12 @@ export default function Sidebar({
   };
 
   return (
-    <aside data-testid="left-navigation" className="sidebar-frost flex h-full flex-col">
+    <aside
+      data-testid="left-navigation"
+      className="sidebar-frost flex h-full flex-col"
+      onPointerEnter={preloadSessionContextMenu}
+      onFocus={preloadSessionContextMenu}
+    >
       {/* The window's top row, under the floating sidebar toggle. */}
       <div
         data-electron-drag-region
