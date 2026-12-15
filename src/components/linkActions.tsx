@@ -20,6 +20,7 @@ import { comparablePath } from '../lib/pathComparison';
 import { Menu } from './ui/Menu';
 import type { AnchorPoint } from './ui/usePopoverPosition';
 import {
+  gitHubRemoteRepoKey,
   parsePullRequestLink,
   resolvePullRequestPaneTarget,
 } from '../features/pull-requests/lib/prLinkTarget';
@@ -37,6 +38,11 @@ export interface LinkActions {
 }
 
 export const LinkActionsContext = createContext<LinkActions | null>(null);
+
+// The active chat's GitHub repository as `owner/repo`, or null when its
+// workspace has no GitHub remote. A bare `#826` in a message links to a pull
+// request only when this is known.
+export const ChatGitHubRepoContext = createContext<string | null>(null);
 
 // A link opens in the side-panel browser when it names something the app has
 // a real view of: GitHub pull requests, issues, and commits. Everything else
@@ -220,7 +226,9 @@ export function LinkActionsProvider({ children }: { children: ReactNode }) {
 
   return (
     <LinkActionsContext.Provider value={actions}>
-      {children}
+      <ChatGitHubRepoContext.Provider value={gitHubRemoteRepoKey(env?.remoteUrl)}>
+        {children}
+      </ChatGitHubRepoContext.Provider>
       <LinkMenu
         menu={menu}
         anchorRef={menuAnchorRef}

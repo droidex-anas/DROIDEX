@@ -2,6 +2,7 @@
 // picture it was saved with and the canvas it came from. What a pick does is
 // the owner's: a board places a frame, the Design home starts its next canvas.
 
+import { StickyNote } from '@droidex/icons';
 import { useEffect, useRef, useState } from 'react';
 import { Button } from '../../components/ui/Button';
 import { cn } from '../../components/ui/cn';
@@ -194,7 +195,12 @@ function LibraryThumbnail({ itemId }: { itemId: string }) {
           className="h-full w-full object-cover"
         />
       ) : (
-        png === null && 'No preview'
+        png === null && (
+          <>
+            <StickyNote className="size-icon-md" />
+            <span className="sr-only">No preview</span>
+          </>
+        )
       )}
     </span>
   );

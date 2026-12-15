@@ -8,7 +8,7 @@ import {
   useReducedMotion,
   type DragControls,
 } from 'framer-motion';
-import { FolderOpen, Plus } from '@droidex/icons';
+import { FolderOpen, FolderPlus } from '@droidex/icons';
 import { Row } from './ui/Row';
 import { Tooltip } from './ui/Tooltip';
 import { SIDEBAR_VISIBLE_SESSION_LIMIT, type WorkspaceSection } from '../lib/workspaces';
@@ -260,7 +260,7 @@ export function SidebarWorkspaceList({
                     aria-label="Add workspace"
                     className="shrink-0 cursor-pointer rounded-sm p-0.5 text-muted transition-colors hover:text-primary"
                   >
-                    <Plus className="size-icon-sm" />
+                    <FolderPlus className="size-icon-md" />
                   </button>
                 </Tooltip>
               }

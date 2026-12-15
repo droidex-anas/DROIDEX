@@ -1180,19 +1180,6 @@
     mask: var(--site-icon) center / contain no-repeat;
   }
 
-  /* The step in hand turns at a slow, even pace around its ring. */
-  .step-spin {
-    transform-box: view-box;
-    transform-origin: center;
-    animation: spin 1.6s linear infinite;
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .step-spin {
-      animation: none;
-    }
-  }
-
   /* A list item that leads with a file: the path takes its own line, quieter
      than the explanation that follows on the next. */
   .md-path-first > :is(.inline-code, .file-chip):first-child {

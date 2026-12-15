@@ -1,3 +1,4 @@
+const fsp = require('node:fs/promises');
 const path = require('node:path');
 const localImages = require('./localImages.cjs');
 const favicons = require('./favicons.cjs');
@@ -15,7 +16,37 @@ function kitStoreRoot(app) {
   return path.join(app.getPath('userData'), 'canvases', 'design-systems');
 }
 
-function createAppProtocols({ app, session, sidecarSupervisor, canvasPreviewHosts }) {
+// A PDF attachment card shows its first page, drawn by Quick Look. Elsewhere
+// the card keeps its file icon: Linux has no thumbnailer, and Windows draws it
+// synchronously on the main thread, where a slow share would stall the app.
+// Mutable workspace files stay no-store because their URL does not change when
+// their bytes do. Content-addressed attachments are immutable. The scheme is
+// fetchable and serves image/svg+xml, so the response denies every subresource
+// and script: an SVG is inert in an <img>, but this keeps it inert if a body is
+// ever navigated to or embedded directly. nosniff stops Chromium from re-typing
+// a body as something executable.
+function imageResponse(mime, data, immutable) {
+  return new Response(data, {
+    headers: {
+      'content-type': mime,
+      'cache-control': immutable ? 'public, max-age=31536000, immutable' : 'no-store',
+      'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'",
+      'x-content-type-options': 'nosniff',
+    },
+  });
+}
+
+async function pdfThumbnail(nativeImage, filePath, width) {
+  if (process.platform !== 'darwin' || width === null) return null;
+  if (!(await fsp.stat(filePath)).isFile()) return null;
+  const image = await nativeImage.createThumbnailFromPath(filePath, {
+    width,
+    height: Math.round(width * 1.3),
+  });
+  return image.isEmpty() ? null : image.toPNG();
+}
+
+function createAppProtocols({ app, session, nativeImage, sidecarSupervisor, canvasPreviewHosts }) {
   function registerLocalImageProtocol() {
     const attachmentStore = attachments.attachmentStoreDirectory(app.getPath('userData'));
     const thumbnailCache = path.join(attachmentStore, 'thumbs');
@@ -25,26 +56,23 @@ function createAppProtocols({ app, session, sidecarSupervisor, canvasPreviewHost
     };
     session.defaultSession.protocol.handle(localImages.LOCAL_IMAGE_SCHEME, async (request) => {
       try {
+        const filePath = localImages.localImageRequestPath(request.url);
+        if (path.extname(filePath).toLowerCase() === '.pdf') {
+          const png = await pdfThumbnail(
+            nativeImage,
+            filePath,
+            localImages.localImageRequestWidth(request.url),
+          ).catch(() => null);
+          if (!png) return new Response('No preview', { status: 404 });
+          return imageResponse('image/png', png, immutableHashForPath(filePath) !== null);
+        }
         const { mime, data, immutable } = await imageThumbnails.readImageForRequest(request.url, {
           cacheDir: thumbnailCache,
           immutableHashForPath,
           maxBytes: localImages.MAX_IMAGE_BYTES,
           sourceMaxBytes: localImages.MAX_IMAGE_BYTES,
         });
-        // Mutable workspace files stay no-store because their URL does not change
-        // when their bytes do. Content-addressed attachments are immutable.
-        // The scheme is fetchable and serves image/svg+xml, so the response denies
-        // every subresource and script: an SVG is inert in an <img>, but this keeps
-        // it inert if a body is ever navigated to or embedded directly. nosniff
-        // stops Chromium from re-typing a body as something executable.
-        return new Response(data, {
-          headers: {
-            'content-type': mime,
-            'cache-control': immutable ? 'public, max-age=31536000, immutable' : 'no-store',
-            'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'",
-            'x-content-type-options': 'nosniff',
-          },
-        });
+        return imageResponse(mime, data, immutable);
       } catch (error) {
         // The renderer degrades to an "image unavailable" chip; the reason is only
         // useful when debugging, so keep it out of the UI and in the log.

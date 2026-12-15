@@ -11,7 +11,7 @@ import {
   Chat,
   SquarePen,
   Plus,
-  Sketch,
+  DesignCanvas,
   Trash,
 } from '@droidex/icons';
 import { Button } from '../../components/ui/Button';
@@ -88,7 +88,7 @@ function CanvasNameMenu({ appSessionId, canvasId }: { appSessionId: string; canv
         }}
         className="flex min-w-0 cursor-pointer items-center gap-1.5 rounded-md px-2 py-1 text-left transition-colors hover:bg-elevated/60 aria-expanded:bg-elevated/60"
       >
-        <Sketch aria-hidden className="size-icon-sm shrink-0 text-muted" />
+        <DesignCanvas aria-hidden className="size-icon-sm shrink-0 text-muted" />
         <span className="min-w-0 truncate text-body-strong text-primary">
           {canvas?.name ?? 'Canvas'}
         </span>
@@ -304,7 +304,7 @@ function OtherCanvases({ canvases, canvasId }: { canvases: Canvases; canvasId: s
       {others.map((summary) => (
         <Menu.Item
           key={summary.canvasId}
-          icon={Sketch}
+          icon={DesignCanvas}
           onSelect={() => {
             openCanvas(summary);
           }}
@@ -363,7 +363,7 @@ function NewMenu({ canvasId }: { canvasId: string }) {
           New chat on this canvas
         </Menu.Item>
         <Menu.Item
-          icon={Sketch}
+          icon={DesignCanvas}
           onSelect={() => {
             startCanvasChat(null);
           }}

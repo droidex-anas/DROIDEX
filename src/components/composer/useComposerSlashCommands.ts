@@ -3,7 +3,7 @@ import {
   Bug,
   FoldVertical,
   Gauge,
-  ListTodo,
+  Specification,
   SideChat,
   ChatText,
   Models,
@@ -145,7 +145,7 @@ export function useComposerSlashCommands({
     {
       cmd: '/spec',
       desc: 'Toggle spec mode',
-      icon: ListTodo,
+      icon: Specification,
       supersedesHarnessCommand: true,
       run: toggleSpec,
     },

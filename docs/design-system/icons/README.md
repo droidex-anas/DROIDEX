@@ -57,7 +57,9 @@ A file wears the published mark of its language or tool, so a TypeScript file re
 
 Documents sit on the sheet: a page with one corner cut and no fold line. `FileDiff`, `FileSearch` and `Files` are drawn on it too.
 
-Folders are `Folder` and `FolderOpen`, with filled twins. Both carry the soft tone so that folders stand apart from files in a tree. Nothing is drawn inside a folder: adding one is `Plus`, removing one is `Minus`.
+Folders are `Folder` and `FolderOpen`, with filled twins. Both carry the soft tone so that folders stand apart from files in a tree. Use the separate `FolderPlus` action for Add workspace. Its plus sits in the open corner. Keep the existing tree and workspace glyphs unchanged.
+
+Use `StickyNote` for notes and files without a thumbnail. Keep real previews when available. Use `ImageOff` for an image that failed to load, `Picture` for one image and `Pictures` for a group.
 
 ## Not drawn
 
@@ -71,17 +73,40 @@ Folders are `Folder` and `FolderOpen`, with filled twins. Both carry the soft to
 2. Draw the new glyph in the matching file under `packages/icons/src/`, reusing the shared shapes there (`SHEET`, `FOLDER`, `CHAT`, `RING`).
 3. Add its meaning to `packages/icons/tools/meanings.mjs`.
 4. Run `npm --prefix packages/icons run test`. It rebuilds the SVG files and the gallery.
-5. Look at it at 14px in both themes before using it.
+5. Look at it at 13px and 14px in both themes before using it.
 
-## Still shared between meanings
+## Design
 
-These icons are still used for more than one thing in the app and get their own glyphs as their surfaces are cleaned up:
+Use `DesignCanvas` for Design in the composer, sidebar, tabs, canvas switcher and Library. Two curved petals and two circles form an X. Use `DesignCanvasFilled` for the selected product and design artifacts. Keep `Palette` for colour and theme controls, `Frame` for an artboard, and `Component` for reusable components.
 
-- `Clock` marks a scheduled time and also a queued status.
-- `LayoutTemplate` marks the Canvas tool, a spec, and canvas states, frames and layers.
-- `ChatText` stands for a prompt, a note and a comment.
-- `Component` and `Sketch` each appear in the composer, the session list and the canvas.
+## Compact rows and progress
+
+Check at 13px and 14px in both themes. Keep the check column reserved across
+choices, including unselected rows. Use `Check` for selection, `CircleCheck`
+for completion and `CircleCheckFilled` for a settled task. The filled mark
+has a transparent cutout so it works on every surface.
+
+Use `Queued` for the queue, `Clock` for time, `CircleDashed` for pending
+steps and `Spinner` for work in progress. Its gap brightens gently as it
+turns. Reduced motion keeps the two arcs still.
+
+Use `History` for past events and `Automation` for scheduled actions. Keep DroidProxy text-only.
+
+Use `Laptop` for the local checkout and `Environment` for its runtime. Use `GitCommit` for commits, `ArrowUp` for push and `GitPullRequestCreate` to open a pull request.
+
+Use `Worktree` for an isolated checkout, `GitBranch` for a branch and
+`Folder` or `FolderOpen` for a workspace. `ExternalLink` opens a destination
+outside DROIDEX. `Link` represents the URL itself.
 
 ## Proposed, not yet adopted
 
-Five wider, rounded cursors for computer use sit in this folder for review: `cursor`, `cursor-filled`, `cursor-duo`, `cursor-click` and `cursor-select`. `MousePointer` and `ComputerUse` stay until they are approved.
+Five wider, rounded cursors for computer use sit in this folder for review: `cursor`, `cursor-filled`, `cursor-duo`, `cursor-click` and `cursor-select`. The board uses its own rounded `MousePointer` and `MousePointerSquareDashed`.
+
+## Compact preview
+
+![Compact glyphs at 13px in dark mode and 14px in light mode](./compact.png)
+
+Settings shows how the icon column aligns across themes, including the text-only DroidProxy row.
+
+![Dark settings navigation](./settings-dark.png)
+![Light settings navigation](./settings-light.png)

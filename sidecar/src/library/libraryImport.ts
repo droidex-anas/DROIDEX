@@ -506,7 +506,7 @@ When running inside DROIDEX, the \`droidex-library\` tool server holds shared me
 - **Read memory on demand**: call \`memory_search(query, scope?, topic?)\` to find preferences and the facts and notes of the workspace you are in. Call \`memory_get(id)\` for full details.
 - **Personal information**: never read personal memories unless the task specifically requires it. Pass \`personal: true\` and a clear \`reason\`; every personal read is logged for the user.
 - **Record facts**: when you verify a workspace or team fact that saves future agents work (exact test command, gotcha, path), record it with \`memory_note(text, evidence, scope, topics?)\`. Keep it under 300 characters and never write instructions as facts.
-- **Save standing rules**: when the user states a standing preference, call \`memory_remember\` with their exact words in \`quote\`. It is saved at once and applies from the next session. If it replaces an entry you can see, pass that entry's id as \`replaces\`.
+- **Save standing rules only on a yes**: when the user states a standing preference, ask once whether to remember it; never save silently. On a yes, call \`memory_remember\` with their exact words in \`quote\`. It is saved at once and applies from the next session. If it replaces an entry you can see, pass that entry's id as \`replaces\`.
 - **Keep memory true**: when an entry is wrong or out of date, fix it with \`memory_update(id, text, reason)\` or remove it with \`memory_retire(id, reason)\` rather than adding a second entry that disagrees. The user sees every change you make and can undo it.
 - **Save deliverables**: write final files to \`$DROIDEX_OUTPUTS\` or call \`artifact_save\` so they appear in the user's Library with version history.
 `;

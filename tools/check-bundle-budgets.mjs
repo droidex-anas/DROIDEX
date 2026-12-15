@@ -265,9 +265,19 @@ import { join } from 'node:path';
 // routine lookup runs, and folding a failed call into its retry. What a row
 // shows once opened stays lazy (the toolDetail and webCardBodies chunks). The
 // build measures 1_530_936, leaving ~5KB of headroom.
+//
+// Raised to 1_536_000 and 122_000 for the icon refresh (#855) landing with the
+// dense Library, PR link cards and plan card: the redrawn icons and the
+// spinner's highlight paint at first frame. The build measures 1_531_708 and
+// 121_044 bytes, leaving ~4KB and ~1KB of headroom.
+//
+// Raised to 1_548_000 when main's icon refresh, PR link cards and plan card
+// met the Projects tool rows, inline prompts and Auto-fix PR labels: each line
+// fit its own budget, together they paint ~7KB more at first frame. The build
+// measures 1_542_715, leaving ~5KB of headroom.
 const BUDGETS = {
-  initialRendererJsBytes: 1_536_000,
-  initialCssBytes: 120_000,
+  initialRendererJsBytes: 1_548_000,
+  initialCssBytes: 122_000,
   largestLazyChunkBytes: 700_000,
   duplicatePackageMaxBytes: 120_000,
 };

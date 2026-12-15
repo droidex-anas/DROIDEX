@@ -22,28 +22,21 @@ export const BookFilled = createIcon(
   </>,
 );
 
-const BOOKS = (
-  <>
-    <rect x="3.5" y="5" width="5" height="15" rx="1.5" />
-    <rect x="8.5" y="3.5" width="5" height="16.5" rx="1.5" />
-    <path d="m15.1 5.55 2.4-.55c.8-.2 1.35.2 1.55 1l2.6 12c.15.8-.2 1.35-1 1.55l-2.4.55c-.8.2-1.35-.2-1.55-1l-2.6-12c-.15-.8.2-1.35 1-1.55Z" />
-  </>
-);
-
 export const Books = createIcon(
   'books',
   <>
-    {BOOKS}
-    <path d="M5.5 8h1m4-1h1m5.2 1.8 1-.2M5.5 17h1m4 0h1m7.3-.4 1-.2" />
+    <rect x="3" y="4.5" width="5" height="15" rx="1.6" />
+    <rect x="8" y="4.5" width="5" height="15" rx="1.6" />
+    <rect x="14.5" y="4.5" width="5" height="15" rx="1.6" transform="rotate(-12 17 12)" />
   </>,
 );
 
 export const BooksFilled = createIcon(
   'books-filled',
   <g fill="currentColor" stroke="none">
-    <rect x="3" y="4.5" width="4.5" height="16" rx="1.5" />
-    <rect x="9" y="3" width="4.5" height="17.5" rx="1.5" />
-    <path d="m16.2 5.05 1.4-.3c.8-.2 1.35.2 1.55 1l2.65 12.5c.15.8-.2 1.35-1 1.55l-1.4.3c-.8.2-1.35-.2-1.55-1L15.2 6.6c-.15-.8.2-1.35 1-1.55Z" />
+    <rect x="2.5" y="4" width="4.5" height="16" rx="1.5" />
+    <rect x="8.5" y="4" width="4.5" height="16" rx="1.5" />
+    <rect x="15.75" y="4" width="4.5" height="16" rx="1.5" transform="rotate(-12 18 12)" />
   </g>,
 );
 
@@ -100,8 +93,5 @@ export const FileSearchFilled = createIcon(
 
 export const BookOpen = createIcon(
   'book-open',
-  <>
-    <path d="M12 6.5c-1.6-1.2-3.6-1.75-6-1.75-1 0-1.5.5-1.5 1.5v10.5c0 .8.5 1.25 1.25 1.25 2.4 0 4.5.55 6.25 1.75 1.75-1.2 3.85-1.75 6.25-1.75.75 0 1.25-.45 1.25-1.25V6.25c0-1-.5-1.5-1.5-1.5-2.4 0-4.4.55-6 1.75Z" />
-    <path d="M12 6.5v13.25" />
-  </>,
+  <path d="M12 6q-3-2-7-1.5-2 .25-2 2.25V16q0 2 2 2 4-.25 7 1.75Q15 17.75 19 18q2 0 2-2V6.75q0-2-2-2.25-4-.5-7 1.5v13.75" />,
 );

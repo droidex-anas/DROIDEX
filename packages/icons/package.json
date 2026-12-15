@@ -1,6 +1,6 @@
 {
   "name": "@droidex/icons",
-  "version": "0.1.0",
+  "version": "0.3.0",
   "description": "Curved 24px DROIDEX icons, with React components and plain SVGs.",
   "private": true,
   "license": "Apache-2.0",

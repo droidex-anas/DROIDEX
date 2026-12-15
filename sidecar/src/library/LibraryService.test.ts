@@ -316,7 +316,6 @@ describe('LibraryService', () => {
       // Capture files written into a session's DROIDEX_OUTPUTS directory
       const ctx = service.prepareSessionContext({
         appSessionId: 'sess-capture-1',
-        provider: 'claude',
         workspaceKey: dir,
       });
       writeFileSync(join(ctx.outputsDir, 'benchmark.csv'), 'Metric,Value\nLatency,12ms\n', 'utf8');

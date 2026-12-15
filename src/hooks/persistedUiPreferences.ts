@@ -126,6 +126,7 @@ const COMPACTION_MODEL_STORAGE_KEY = 'droid-compaction-model';
 const LIVE_ENTER_BEHAVIOR_STORAGE_KEY = 'droid-live-enter-behavior';
 const IMAGE_PASTE_QUALITY_STORAGE_KEY = 'droid-image-paste-quality';
 const DIFF_VIEW_STORAGE_KEY = 'droid-diff-view';
+const LIBRARY_VIEW_STORAGE_KEY = 'droidex-library-view';
 const SIDE_CHAT_PLACEMENT_STORAGE_KEY = 'droid-side-chat-placement';
 const DEFAULT_VOICE_STORAGE_KEY = 'droid-default-voice';
 const KNOWN_VOICES_STORAGE_KEY = 'droid-known-voices';
@@ -210,6 +211,20 @@ export function loadDiffView(): DiffViewMode {
 
 export function saveDiffView(mode: DiffViewMode): void {
   saveItem(DIFF_VIEW_STORAGE_KEY, mode);
+}
+
+export type LibraryView = 'grid' | 'list';
+
+export function loadLibraryView(): LibraryView {
+  try {
+    return getLocalStorage()?.getItem(LIBRARY_VIEW_STORAGE_KEY) === 'list' ? 'list' : 'grid';
+  } catch {
+    return 'grid';
+  }
+}
+
+export function saveLibraryView(view: LibraryView): void {
+  saveItem(LIBRARY_VIEW_STORAGE_KEY, view);
 }
 
 function normalizeSideChatPlacement(value: unknown): SideChatDefaultPlacement {

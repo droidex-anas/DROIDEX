@@ -100,6 +100,20 @@ export class DevinEvents {
         }
         return events;
       }
+      // The whole plan, sent again on every change. It joins the transcript as
+      // the plan call every harness shares, answered at once because nothing runs.
+      case 'plan': {
+        const toolUseId = randomUUID();
+        return [
+          this.transcript({
+            kind: 'tool_call',
+            toolUseId,
+            toolName: 'TodoWrite',
+            toolArgs: { todos: update.entries },
+          }),
+          this.transcript({ kind: 'tool_result', toolUseId, toolName: 'TodoWrite', text: '' }),
+        ];
+      }
       case 'session_info_update':
         return typeof update.title === 'string' && update.title.trim()
           ? [{ sessionTitle: update.title }]

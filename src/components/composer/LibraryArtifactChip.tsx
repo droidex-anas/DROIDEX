@@ -2,7 +2,7 @@ import {
   File,
   FileText,
   GitPullRequest,
-  PaletteFilled,
+  DesignCanvasFilled,
   Picture,
   Table,
   type IconComponent,
@@ -15,7 +15,7 @@ const KIND_ICON: Record<ArtifactKind, IconComponent> = {
   doc: FileText,
   table: Table,
   image: Picture,
-  design: PaletteFilled,
+  design: DesignCanvasFilled,
   file: File,
   change: GitPullRequest,
 };

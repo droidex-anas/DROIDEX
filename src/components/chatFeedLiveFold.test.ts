@@ -185,6 +185,8 @@ test('a blank reply left behind the answer never takes its place', () => {
 test('a running fold names the step it ends on until a note follows it', () => {
   const step = (events: TranscriptEvent[]) => folds(compactFeed(events, true)).at(-1)?.step;
   assert.equal(step([userMsg('go'), read()]), 'Reading files');
+  const image = ev({ kind: 'tool_call', toolName: 'view_image', toolArgs: { path: '/tmp/a.png' } });
+  assert.equal(step([userMsg('go'), image]), 'Viewing an image');
   assert.equal(step([userMsg('go'), read(), ev({ kind: 'thinking', text: 'hm' })]), 'Thinking');
   assert.equal(step([userMsg('go'), read(), asst('Found it.')]), undefined);
   const comment = ev({
@@ -244,7 +246,32 @@ test('Script tool lines render raw JavaScript instead of escaped JSON and summar
   assert.match(detailed, /Check package versions/);
   assert.match(detailed, /const x = &quot;ok&quot;;/);
   assert.doesNotMatch(detailed, /\{&quot;script&quot;/);
-  assert.equal(summarizeTools([scriptCall], false), 'Ran 1 script');
-  assert.equal(summarizeTools([scriptCall], true), 'Running 1 script');
-  assert.equal(summarizeTools([read(), scriptCall], false), 'Explored tmp/live.ts, 1 script');
+  assert.equal(summarizeTools([scriptCall], false).label, 'Ran 1 script');
+  assert.equal(summarizeTools([scriptCall], true).label, 'Running 1 script');
+  assert.equal(summarizeTools([read(), scriptCall], false).label, 'Explored tmp/live.ts, 1 script');
+});
+
+test('image reads count distinct pictures and keep mixed or failed reads out of Viewed', () => {
+  const image = (path: string) =>
+    ev({ kind: 'tool_call', toolName: 'view_image', toolArgs: { path } });
+  const first = image('/tmp/one.png');
+  const second = image('/tmp/two.JPG');
+  assert.equal(summarizeTools([first], true).label, 'Viewing 1 image');
+  assert.doesNotMatch(
+    summarizeTools([first, ev({ kind: 'tool_result', interrupted: true })]).label,
+    /Viewed/,
+  );
+  const done = ev({ kind: 'tool_result' });
+  assert.equal(summarizeTools([first, second, first, done, done, done]).label, 'Viewed 2 images');
+  assert.doesNotMatch(
+    summarizeTools([first, second, done]).label,
+    /Viewed/,
+    'one answer is not two',
+  );
+  assert.doesNotMatch(summarizeTools([first]).label, /Viewed/, 'a stopped read is not seen');
+  assert.equal(summarizeTools([first, read()]).label, 'Explored 2 files');
+  assert.doesNotMatch(
+    summarizeTools([first, ev({ kind: 'tool_result', isError: true })]).label,
+    /Viewed/,
+  );
 });

@@ -6,7 +6,7 @@ import {
   type KeyboardEvent,
   type SyntheticEvent,
 } from 'react';
-import { ArrowUp, Brain, Download, Lock, Pencil, Plus, Search, Trash, X } from '@droidex/icons';
+import { ArrowUp, Memory, Download, Lock, Pencil, Plus, Search, Trash, X } from '@droidex/icons';
 import type {
   LibrarySnapshot,
   LibraryUserProfile,
@@ -413,7 +413,7 @@ export function UnifiedMemoryView({
 
           {showEmptyPrompt ? (
             <EmptyState
-              icon={Brain}
+              icon={Memory}
               title="No shared memories yet"
               description="Add a preference or import existing rules to share them across agents."
             >
@@ -697,7 +697,7 @@ export function UnifiedMemoryView({
               }}
               className="inline-flex cursor-pointer items-center gap-2 rounded-full bg-elevated px-3.5 py-2 text-label text-secondary shadow-lg transition-colors duration-150 hover:bg-hover hover:text-primary"
             >
-              <Brain className="size-icon-sm text-primary" aria-hidden="true" />
+              <Memory className="size-icon-sm text-primary" aria-hidden="true" />
               <span>Quick memory</span>
             </button>
           </Tooltip>

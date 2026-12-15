@@ -1,7 +1,9 @@
+import { readFileSync } from 'node:fs';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { catalog, featured } from './catalog.mjs';
 
+const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
 const byName = new Map(catalog.map((icon) => [icon.name, icon]));
 
 function glyph(name, size = 24) {
@@ -33,10 +35,7 @@ export function renderGallery() {
   const families = catalog.filter((icon) => icon.variant === 'outline');
   const cards = families
     .map((icon) => {
-      const hasFilled = byName.has(`${icon.name}Filled`);
-      const keywords =
-        `${icon.name} ${hasFilled ? `${icon.name}Filled` : ''} ${icon.category} ${icon.meaning}`.toLowerCase();
-      return `<button type="button" class="icon-card inspectable" data-category="${icon.category}" data-search="${keywords}">
+      return `<button type="button" class="icon-card inspectable" data-category="${icon.category}">
       <span class="card-glyph">${drawings(icon.name)}</span>
       <span class="icon-name">${icon.name}</span>
       <span class="icon-kind">${icon.meaning}</span>
@@ -55,7 +54,7 @@ export function renderGallery() {
   <link rel="stylesheet" href="./gallery.css">
   <script src="./gallery.js" defer></script>
 </head>
-<body data-appearance="filled" data-colors="true">
+<body data-appearance="outline" data-colors="true">
   <main>
     <header>
       <a class="wordmark" href="#top" id="top">DROIDEX <span>/ ICONS</span></a>
@@ -63,7 +62,7 @@ export function renderGallery() {
     </header>
     <section class="intro" aria-labelledby="intro-title">
       <div class="intro-copy">
-        <p class="eyebrow">A small collection, considered.</p>
+        <p class="eyebrow">DROIDEX Icons ${version}</p>
         <h1 id="intro-title">Small, by design.</h1>
         <p class="subtitle">Curved silhouettes for everyday interfaces.<br>One icon for each meaning. 24px grid, 1.75px line.</p>
       </div>
@@ -84,12 +83,12 @@ export function renderGallery() {
     </section>
     <div class="controls" aria-label="Preview options">
       <fieldset class="segmented"><legend class="sr-only">Icon appearance</legend>
-        <label><input type="radio" name="appearance" value="outline">Outline</label>
-        <label><input type="radio" name="appearance" value="filled" checked>Filled</label>
+        <label><input type="radio" name="appearance" value="outline" checked>Outline</label>
+        <label><input type="radio" name="appearance" value="filled">Filled</label>
       </fieldset>
       <label class="toggle"><input id="colors" type="checkbox" checked>Color</label>
       <label class="toggle"><input id="shadows" type="checkbox">Soft shadows</label>
-      <label class="size-label">Size <select id="size"><option>14</option><option>16</option><option>20</option><option selected>24</option><option>32</option></select><span>px</span></label>
+      <label class="size-label">Size <select id="size"><option>13</option><option selected>14</option><option>16</option><option>20</option><option>24</option><option>32</option></select><span>px</span></label>
       <label class="theme-label">Canvas <select id="theme"><option value="dark">Dark</option><option value="light">Light</option></select></label>
     </div>
     <section class="specimens" aria-label="In-context previews">
@@ -101,7 +100,7 @@ export function renderGallery() {
         <h2>Quiet, useful status</h2>
         <div class="status-row"><span class="pending">${glyph('CircleDashed', 16)}</span>Pending review</div>
         <div class="status-row"><span data-droid-icon-tone="green">${glyph('CircleCheckFilled', 16)}</span>Checks passed</div>
-        <div class="status-row">${glyph('Spinner', 16)}<span>Working <small>75% arc · 1.8s / turn</small></span></div>
+        <div class="status-row">${glyph('Spinner', 16)}<span>Working <small>Soft glint · 1.8s / turn</small></span></div>
       </div>
     </section>
     <section id="library" aria-labelledby="library-title">
@@ -116,7 +115,7 @@ export function renderGallery() {
       <div class="icon-grid">${cards}</div>
       <p id="empty" hidden>No matching icons. Try another name or category.</p>
     </section>
-    <footer><span>DROIDEX icon library · 0.1.0</span><span>Apache License 2.0</span></footer>
+    <footer><span>DROIDEX icon library · ${version}</span><span>Apache License 2.0</span></footer>
   </main>
   <dialog id="inspector" aria-labelledby="inspector-title">
     <div class="dialog-heading"><h2 id="inspector-title"></h2><button id="close" type="button" aria-label="Close inspector">${glyph('X', 20)}</button></div>

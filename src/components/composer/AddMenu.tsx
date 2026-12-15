@@ -1,7 +1,7 @@
 import { type RefObject, useMemo, useRef, useState } from 'react';
 import type { Placement } from '@floating-ui/react';
 import type { SkillInfo } from '@droidex/protocol';
-import { File, Plus, type IconComponent } from '@droidex/icons';
+import { Paperclip, Plus, type IconComponent } from '@droidex/icons';
 import { catalogRowText } from '../../lib/catalogRowText';
 import { VISUALIZE_COMMAND } from '../../lib/composePrompt';
 import { rankMenuCandidates } from '../../lib/composerMenuRanking';
@@ -74,7 +74,7 @@ export default function AddMenu({
       key: 'files',
       name: 'Files',
       description: 'Attach files or images',
-      icon: File,
+      icon: Paperclip,
       run: onAttachFiles,
     },
     {

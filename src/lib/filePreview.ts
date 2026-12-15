@@ -241,3 +241,9 @@ export function parseDelimitedText(
   }
   return rows;
 }
+
+// IPC rejections arrive wrapped as "Error invoking remote method '…': Error: …".
+export function previewErrorMessage(err: unknown): string {
+  const message = err instanceof Error ? err.message : String(err);
+  return message.replace(/^Error invoking remote method '[^']+': (?:Error: )?/, '');
+}

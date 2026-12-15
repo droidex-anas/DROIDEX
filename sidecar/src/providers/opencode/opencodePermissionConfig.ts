@@ -60,9 +60,11 @@ function inheritedRules(value: unknown): Rule[] {
   });
 }
 
-// The servers agents outside DROIDEX reach it through stay off in its own
-// chats, wherever the user's OpenCode config defines them.
-const OUTSIDE_SERVERS_OFF = {
+const SESSION_CONFIG = {
+  // OpenCode's todowrite tool is off unless asked for; its list is the plan card.
+  experimental: { todo: true },
+  // The servers agents outside DROIDEX reach it through stay off in its own
+  // chats, wherever the user's OpenCode config defines them.
   mcp: {
     [OUTSIDE_SECRETS_SERVER]: { enabled: false },
     [OUTSIDE_CHATS_SERVER]: { enabled: false },
@@ -118,7 +120,7 @@ export function openCodeEnvironment(
   const env = { ...inherited, ...extraEnv };
   delete env.OPENCODE_PERMISSION;
 
-  const config = mergeJson(existingContent ?? {}, OUTSIDE_SERVERS_OFF);
+  const config = mergeJson(existingContent ?? {}, SESSION_CONFIG);
   config.default_agent = 'build';
   const rules = policies[policy];
   const v1 = /^[01]\.\d+\.\d+/.test(version ?? '');

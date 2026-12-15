@@ -5,9 +5,9 @@ import type {
   ArtifactAuthorKind,
   ArtifactChangeLink,
   ArtifactContentResponse,
-  ArtifactDateFilter,
   ArtifactDesignLink,
   ArtifactKind,
+  ArtifactUploads,
   ArtifactRecord,
   ArtifactVersionRecord,
   LibraryHarnessKey,
@@ -16,6 +16,7 @@ import type {
   MemoryHeaderPreview,
   ProviderKind,
 } from '@droidex/protocol';
+import { errMsg } from '../errors.js';
 import { buildFtsQuery, LibraryDatabase, parseJson } from './libraryDatabase.js';
 import { LibraryMemory, workspaceKeyOf } from './LibraryMemory.js';
 import {
@@ -61,7 +62,6 @@ const DEFAULT_LIBRARY_ONLY_HARNESSES: Record<LibraryHarnessKey, boolean> = {
 
 interface SessionContextRecord {
   appSessionId: string;
-  memoryHeader: string;
   outputsDir: string;
   projectId?: string;
   workspaceKey?: string;
@@ -90,13 +90,21 @@ export interface SaveArtifactInput {
   note?: string;
 }
 
+// A file the user attached to a chat, as captured from the attachments manifest.
+const UPLOAD_SQL = `(a.author_kind = 'user' AND a.tags_json LIKE '%"attachment"%')`;
+// A file captured from a project's folder.
+const PROJECT_FILE_SQL = `tags_json LIKE '%"project"%'`;
+const PROJECT_SOURCE_PREFIX = 'capture:artifact:';
+// A folded repeat's id points at the card it joined, so chat cards saved with it still open.
+const FOLDED_PREFIX = 'folded:artifact:';
+
 interface SearchArtifactsInput {
   query?: string;
   kind?: ArtifactKind;
   excludeKind?: ArtifactKind;
+  uploads?: ArtifactUploads;
   projectId?: string;
   provider?: ProviderKind;
-  dateRange?: ArtifactDateFilter;
   includeArchived?: boolean;
   limit?: number;
 }
@@ -161,7 +169,6 @@ interface UserProfileRow {
 
 interface SessionContextRow {
   app_session_id: string;
-  memory_header: string;
   outputs_dir: string;
   project_id: string | null;
   workspace_key: string | null;
@@ -279,9 +286,93 @@ export class LibraryService {
     this.objects = new LibraryObjectStore(join(this.rootDir, 'objects'));
     try {
       this.deduplicateDesignArtifacts();
-    } catch {
-      // Best-effort upgrade backfill must never block Library startup.
+      this.foldProjectRepeats();
+    } catch (error) {
+      console.warn('Library startup backfill failed:', errMsg(error));
     }
+  }
+
+  /**
+   * One-time upgrade: project files captured before repeats were folded, one
+   * card per run, become versions of the newest card with the same title and format.
+   */
+  private foldProjectRepeats(): void {
+    const key = 'fold_project_repeats_v1';
+    if (this.hasMetaKey(key)) return;
+    this.store.transaction(() => {
+      const rows = this.store.db
+        .prepare(
+          `SELECT * FROM artifacts
+           WHERE archived = 0 AND project_id IS NOT NULL AND source_path IS NOT NULL
+             AND ${PROJECT_FILE_SQL}
+           ORDER BY updated_at DESC`,
+        )
+        .all() as unknown as ArtifactRow[];
+      const groups = new Map<string, ArtifactRow[]>();
+      for (const row of rows) {
+        const key = JSON.stringify([row.project_id, row.title, row.ext, row.kind]);
+        const group = groups.get(key);
+        if (group) group.push(row);
+        else groups.set(key, [row]);
+      }
+      const versionsOf = this.store.db.prepare(
+        'SELECT id, artifact_id, version FROM artifact_versions WHERE artifact_id IN (SELECT value FROM json_each(?)) ORDER BY created_at, version',
+      );
+      const moveVersion = this.store.db.prepare(
+        'UPDATE artifact_versions SET artifact_id = ?, version = ? WHERE id = ?',
+      );
+      const settleVersions = this.store.db.prepare(
+        'UPDATE artifact_versions SET version = -version WHERE artifact_id = ?',
+      );
+      const updateKeeper = this.store.db.prepare(
+        'UPDATE artifacts SET version_count = ?, current_version = ?, pinned = ?, tags_json = ? WHERE id = ?',
+      );
+      const deleteRow = this.store.db.prepare('DELETE FROM artifacts WHERE id = ?');
+      const deleteFts = this.store.hasFts5
+        ? this.store.db.prepare('DELETE FROM artifacts_fts WHERE artifact_id = ?')
+        : null;
+      for (const group of groups.values()) {
+        if (group.length < 2) continue;
+        const [keeper, ...repeats] = group;
+        const ids = group.map((row) => row.id);
+        const versions = versionsOf.all(JSON.stringify(ids)) as unknown as {
+          id: string;
+          artifact_id: string;
+          version: number;
+        }[];
+        const current =
+          versions.findIndex(
+            (version) =>
+              version.artifact_id === keeper.id && version.version === keeper.current_version,
+          ) + 1;
+        if (!current) throw new Error(`Missing current version for Library artifact ${keeper.id}.`);
+        // Negative first, so renumbering never collides with a version in place.
+        versions.forEach((version, index) => {
+          moveVersion.run(keeper.id, -(index + 1), version.id);
+        });
+        settleVersions.run(keeper.id);
+        keeper.tags_json = JSON.stringify([
+          ...new Set(group.flatMap((row) => parseJson<string[]>(row.tags_json, []))),
+        ]);
+        updateKeeper.run(
+          versions.length,
+          current,
+          Number(group.some((row) => row.pinned)),
+          keeper.tags_json,
+          keeper.id,
+        );
+        this.syncArtifactFts(keeper);
+        for (const repeat of repeats) {
+          if (repeat.source_path) {
+            this.setMetaKey(`${PROJECT_SOURCE_PREFIX}${repeat.source_path}`, keeper.id);
+          }
+          this.setMetaKey(`${FOLDED_PREFIX}${repeat.id}`, keeper.id);
+          deleteRow.run(repeat.id);
+          deleteFts?.run(repeat.id);
+        }
+      }
+      this.setMetaKey(key, String(Date.now()));
+    });
   }
 
   /**
@@ -328,6 +419,11 @@ export class LibraryService {
 
   hasMetaKey(key: string): boolean {
     return this.metaValue(key) !== undefined;
+  }
+
+  // The card a folded repeat joined answers for its old id.
+  private liveId(id: string): string {
+    return this.metaValue(`${FOLDED_PREFIX}${id}`) ?? id;
   }
 
   metaValue(key: string): string | undefined {
@@ -379,7 +475,6 @@ export class LibraryService {
 
   prepareSessionContext(input: {
     appSessionId: string;
-    provider?: ProviderKind;
     projectId?: string;
     workspaceKey?: string;
   }): SessionContextRecord {
@@ -387,15 +482,9 @@ export class LibraryService {
     if (existing) return existing;
 
     const outputsDir = this.sessionOutputsDir(input.appSessionId);
-    const header = this.previewHeader({
-      provider: input.provider,
-      projectId: input.projectId,
-      workspaceKey: input.workspaceKey,
-    });
     const now = Date.now();
     const record: SessionContextRecord = {
       appSessionId: input.appSessionId,
-      memoryHeader: header.text,
       outputsDir,
       ...(input.projectId ? { projectId: input.projectId } : {}),
       ...(input.workspaceKey ? { workspaceKey: input.workspaceKey } : {}),
@@ -405,12 +494,11 @@ export class LibraryService {
     this.store.db
       .prepare(
         `INSERT OR REPLACE INTO session_context
-          (app_session_id, memory_header, outputs_dir, project_id, workspace_key, created_at)
-         VALUES (?, ?, ?, ?, ?, ?)`,
+          (app_session_id, outputs_dir, project_id, workspace_key, created_at)
+         VALUES (?, ?, ?, ?, ?)`,
       )
       .run(
         record.appSessionId,
-        record.memoryHeader,
         record.outputsDir,
         record.projectId ?? null,
         record.workspaceKey ?? null,
@@ -426,11 +514,33 @@ export class LibraryService {
     if (!row) return undefined;
     return {
       appSessionId: row.app_session_id,
-      memoryHeader: row.memory_header,
       outputsDir: row.outputs_dir,
       ...(row.project_id ? { projectId: row.project_id } : {}),
       ...(row.workspace_key ? { workspaceKey: row.workspace_key } : {}),
       createdAt: row.created_at,
+    };
+  }
+
+  /** Library options for a provider launch; the memory header is built fresh each time. */
+  launchOptions(provider: ProviderKind, ctx: SessionContextRecord) {
+    // "No slot, no header": Devin/ACP has no native system prompt slot and must never receive memory headers in user messages.
+    const systemPromptAppend =
+      provider === 'devin'
+        ? ''
+        : this.previewHeader({
+            provider,
+            projectId: ctx.projectId,
+            workspaceKey: ctx.workspaceKey,
+          }).text;
+    const extraEnv: Record<string, string> = { DROIDEX_OUTPUTS: ctx.outputsDir };
+    if (provider === 'claude' && this.isLibraryOnlyHarness('claude')) {
+      extraEnv.CLAUDE_CODE_DISABLE_AUTO_MEMORY = '1';
+    }
+    const disableNativeMemory = provider === 'codex' && this.isLibraryOnlyHarness('codex');
+    return {
+      ...(systemPromptAppend ? { systemPromptAppend } : {}),
+      extraEnv,
+      ...(disableNativeMemory ? { disableNativeMemory: true } : {}),
     };
   }
 
@@ -542,7 +652,11 @@ export class LibraryService {
 
   // ── Artifacts ──
 
-  saveArtifact(input: SaveArtifactInput, knownHash?: string): ArtifactRecord {
+  saveArtifact(
+    input: SaveArtifactInput,
+    knownHash?: string,
+    projectCapture = false,
+  ): ArtifactRecord {
     const now = input.capturedAt ?? Date.now();
     let bytes: Buffer | null = null;
     const rawSourcePath = input.sourcePath?.trim();
@@ -649,6 +763,22 @@ export class LibraryService {
         }
 
         const nextVersion = existing.version_count + 1;
+        let keepCurrent = false;
+        if (projectCapture && normalizedSourcePath) {
+          this.setMetaKey(`${PROJECT_SOURCE_PREFIX}${normalizedSourcePath}`, existing.id);
+          if (existing.source_path && existing.source_path !== normalizedSourcePath) {
+            this.setMetaKey(`${PROJECT_SOURCE_PREFIX}${existing.source_path}`, existing.id);
+          }
+          const current = this.store.db
+            .prepare(
+              'SELECT created_at FROM artifact_versions WHERE artifact_id = ? AND version = ?',
+            )
+            .get(existing.id, existing.current_version);
+          if (typeof current?.created_at !== 'number') {
+            throw new Error(`Missing current version for Library artifact ${existing.id}.`);
+          }
+          keepCurrent = now < current.created_at;
+        }
 
         this.store.db
           .prepare(
@@ -675,6 +805,13 @@ export class LibraryService {
             now,
           );
 
+        if (keepCurrent) {
+          this.store.db
+            .prepare('UPDATE artifacts SET version_count = ? WHERE id = ?')
+            .run(nextVersion, existing.id);
+          return rowToArtifact({ ...existing, version_count: nextVersion });
+        }
+
         this.store.db
           .prepare(
             `UPDATE artifacts SET
@@ -682,7 +819,8 @@ export class LibraryService {
               tags_json = ?, preview_text = ?,
               design_link_json = ?, change_link_json = ?,
               version_count = ?, current_version = ?, updated_at = ?,
-              app_session_id = ?, provider = ?, model_id = ?, thread_title = ?, project_id = ?, project_title = ?
+              app_session_id = ?, provider = ?, model_id = ?, thread_title = ?, project_id = ?, project_title = ?,
+              source_path = ?
              WHERE id = ?`,
           )
           .run(
@@ -704,6 +842,7 @@ export class LibraryService {
             input.threadTitle ?? existing.thread_title,
             input.projectId ?? existing.project_id,
             input.projectTitle ?? existing.project_title,
+            normalizedSourcePath ?? existing.source_path,
             existing.id,
           );
 
@@ -787,35 +926,53 @@ export class LibraryService {
   captureSource(path: string, signature: string, input: SaveArtifactInput) {
     const scopePrefix = input.projectId ? `project:${input.projectId}:` : '';
     const key = `capture:file:${scopePrefix}${path}`;
-    const previous =
-      this.metaValue(key) ?? (scopePrefix ? this.metaValue(`capture:file:${path}`) : undefined);
-    if (previous === 'deleted') return;
-    const row = (
-      input.projectId
-        ? this.store.db
-            .prepare(
-              'SELECT * FROM artifacts WHERE source_path = ? AND (project_id = ? OR (project_id IS NULL AND app_session_id IS NULL)) ORDER BY archived, (project_id IS NULL), updated_at DESC LIMIT 1',
-            )
-            .get(path, input.projectId)
-        : input.appSessionId
-          ? this.store.db
-              .prepare(
-                'SELECT * FROM artifacts WHERE source_path = ? AND project_id IS NULL ORDER BY archived, updated_at DESC LIMIT 1',
-              )
-              .get(path)
-          : this.store.db
-              .prepare(
-                'SELECT * FROM artifacts WHERE source_path = ? ORDER BY archived, updated_at DESC LIMIT 1',
-              )
-              .get(path)
-    ) as ArtifactRow | undefined;
+    // Deleting a card marks its path unscoped, whichever Project captured it.
+    const unscoped = this.metaValue(`capture:file:${path}`);
+    if (unscoped === 'deleted') return;
+    const previous = scopePrefix ? (this.metaValue(key) ?? unscoped) : unscoped;
+    const projectId = input.tags?.includes('project') ? input.projectId : undefined;
+    let content: Buffer | undefined;
+    // A Project capture prefers its own card, then an unattributed one; a chat
+    // capture never joins a Project's card; a startup scan matches any card.
+    const scope = input.projectId
+      ? 'AND (project_id = ? OR (project_id IS NULL AND app_session_id IS NULL))'
+      : input.appSessionId
+        ? 'AND project_id IS NULL'
+        : '';
+    // Archived artifacts keep their paths so unarchiving can resume capture.
+    let row = this.store.db
+      .prepare(
+        `SELECT * FROM artifacts
+         WHERE (source_path = ? ${scope}) OR id = (SELECT value FROM library_meta WHERE key = ?)
+         ORDER BY archived, ${input.projectId ? '(project_id IS NULL), ' : ''}updated_at DESC LIMIT 1`,
+      )
+      .get(
+        path,
+        ...(input.projectId ? [input.projectId] : []),
+        `${PROJECT_SOURCE_PREFIX}${path}`,
+      ) as ArtifactRow | undefined;
+    if (!row && projectId) {
+      content = readFileSync(path);
+      const kind = input.kind ?? inferArtifactKind(path, input.mimeType);
+      const ext = input.ext ?? inferMimeAndExt(path, input.mimeType, kind).ext;
+      row = this.projectRepeat(projectId, capturedTitle(path, content, input), ext, kind);
+    }
     if (row?.archived) return;
     const titleKey = `capture:title:${scopePrefix}${path}`;
     const automatic = !row || row.title === this.metaValue(titleKey);
+    const upload = input.tags?.includes('attachment') === true;
     if (row && previous?.startsWith(`${signature}:`)) {
       // Profile discovery can precede the matching transcript at startup.
-      if (!row.app_session_id && input.appSessionId && row.author_kind === 'agent') {
-        if (automatic && (input.title !== basename(path) || input.tags?.includes('image'))) {
+      if (
+        row.source_path === path &&
+        !row.app_session_id &&
+        input.appSessionId &&
+        (row.author_kind === 'agent' || upload)
+      ) {
+        if (
+          automatic &&
+          (upload || input.title !== basename(path) || input.tags?.includes('image'))
+        ) {
           row.title = capturedTitle(path, Buffer.alloc(0), input).slice(0, 160);
           this.setMetaKey(titleKey, row.title);
         }
@@ -844,17 +1001,27 @@ export class LibraryService {
             .prepare(
               'UPDATE artifact_versions SET app_session_id=?,provider=?,model_id=? WHERE artifact_id=? AND content_hash=? AND app_session_id IS NULL AND author_kind=?',
             )
-            .run(row.app_session_id, row.provider, row.model_id, row.id, row.content_hash, 'agent');
+            .run(
+              row.app_session_id,
+              row.provider,
+              row.model_id,
+              row.id,
+              row.content_hash,
+              row.author_kind,
+            );
           this.syncArtifactFts(row);
         });
         this.notifyChanged();
       }
       return { artifact: rowToArtifact(row), changed: false };
     }
-    const content = readFileSync(path);
+    content ??= readFileSync(path);
     // Compare with the last external bytes, not an edit or restore in Library.
     const hash = createHash('sha256').update(content).digest('hex');
     if (row && (row.content_hash === hash || previous?.endsWith(`:${hash}`))) {
+      if (projectId && row.source_path !== path) {
+        this.setMetaKey(`${PROJECT_SOURCE_PREFIX}${path}`, row.id);
+      }
       this.setMetaKey(key, `${signature}:${hash}`);
       return { artifact: rowToArtifact(row), changed: false };
     }
@@ -868,10 +1035,30 @@ export class LibraryService {
         tags: row ? undefined : input.tags,
       },
       hash,
+      projectId !== undefined,
     );
     this.setMetaKey(key, `${signature}:${hash}`);
     if (automatic) this.setMetaKey(titleKey, artifact.title);
     return { artifact, changed: true };
+  }
+
+  /**
+   * Tools that write each run to a new folder can keep one version history per deliverable.
+   */
+  private projectRepeat(
+    projectId: string,
+    title: string,
+    ext: string,
+    kind: ArtifactKind,
+  ): ArtifactRow | undefined {
+    return this.store.db
+      .prepare(
+        `SELECT * FROM artifacts
+         WHERE project_id = ? AND title = ? AND ext = ? AND kind = ?
+           AND archived = 0 AND ${PROJECT_FILE_SQL}
+         ORDER BY updated_at DESC LIMIT 1`,
+      )
+      .get(projectId, title.trim().slice(0, 160), ext, kind) as ArtifactRow | undefined;
   }
 
   captureOutputsDir(
@@ -986,6 +1173,7 @@ export class LibraryService {
     note?: string;
     restoreVersion?: number;
   }): ArtifactRecord {
+    input = { ...input, id: this.liveId(input.id) };
     const existing = this.store.db.prepare('SELECT * FROM artifacts WHERE id = ?').get(input.id) as
       | ArtifactRow
       | undefined;
@@ -1062,6 +1250,16 @@ export class LibraryService {
         .get(id);
       if (typeof row?.source_path === 'string')
         this.setMetaKey(`capture:file:${row.source_path}`, 'deleted');
+      const sourceKeys = this.store.db
+        .prepare('SELECT key FROM library_meta WHERE key GLOB ? AND value = ?')
+        .all(`${PROJECT_SOURCE_PREFIX}*`, id) as unknown as { key: string }[];
+      if (sourceKeys.length) {
+        const deleteSource = this.store.db.prepare('DELETE FROM library_meta WHERE key = ?');
+        for (const { key } of sourceKeys) {
+          this.setMetaKey(`capture:file:${key.slice(PROJECT_SOURCE_PREFIX.length)}`, 'deleted');
+          deleteSource.run(key);
+        }
+      }
       if (typeof row?.design_link_json === 'string') {
         const link = parseJson<ArtifactDesignLink | undefined>(row.design_link_json, undefined);
         if (link) this.setMetaKey(`backfill:canvas:${link.canvasId}:${link.frameId}`, 'deleted');
@@ -1081,14 +1279,16 @@ export class LibraryService {
     const baseClauses: string[] = [];
     const baseParams: (string | number)[] = [];
 
+    const kind = input.uploads ? `CASE WHEN ${UPLOAD_SQL} THEN 'file' ELSE a.kind END` : 'a.kind';
     if (input.kind) {
-      baseClauses.push('a.kind = ?');
+      baseClauses.push(`${kind} = ?`);
       baseParams.push(input.kind);
     }
     if (input.excludeKind) {
-      baseClauses.push('a.kind != ?');
+      baseClauses.push(`${kind} != ?`);
       baseParams.push(input.excludeKind);
     }
+    if (input.uploads === 'exclude') baseClauses.push(`NOT ${UPLOAD_SQL}`);
     if (input.projectId) {
       baseClauses.push('a.project_id = ?');
       baseParams.push(input.projectId);
@@ -1097,18 +1297,6 @@ export class LibraryService {
       baseClauses.push('a.provider = ?');
       baseParams.push(input.provider);
     }
-    if (input.dateRange && input.dateRange !== 'all') {
-      const now = Date.now();
-      const cutoff =
-        input.dateRange === 'today'
-          ? now - 24 * 60 * 60 * 1000
-          : input.dateRange === 'week'
-            ? now - 7 * 24 * 60 * 60 * 1000
-            : now - 30 * 24 * 60 * 60 * 1000;
-      baseClauses.push('a.updated_at >= ?');
-      baseParams.push(cutoff);
-    }
-
     const queryText = input.query?.trim() ?? '';
     const ftsExpr = queryText && this.store.hasFts5 ? buildFtsQuery(queryText) : null;
 
@@ -1158,7 +1346,8 @@ export class LibraryService {
     );
   }
 
-  readArtifact(id: string, version?: number): ArtifactContentResponse {
+  readArtifact(requestedId: string, version?: number): ArtifactContentResponse {
+    const id = this.liveId(requestedId);
     const row = this.store.db.prepare('SELECT * FROM artifacts WHERE id = ?').get(id) as
       | ArtifactRow
       | undefined;
@@ -1211,9 +1400,10 @@ export class LibraryService {
   }
 
   resolveObjectFile(
-    id: string,
+    requestedId: string,
     version?: number,
   ): { path: string; mimeType: string; filename: string } | null {
+    const id = this.liveId(requestedId);
     const row = this.store.db.prepare('SELECT * FROM artifacts WHERE id = ?').get(id) as
       | ArtifactRow
       | undefined;

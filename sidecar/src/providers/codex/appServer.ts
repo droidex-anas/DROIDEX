@@ -57,7 +57,12 @@ export class AppServerClient {
   // variables: Codex reads its home, login and config from it, and a relocated
   // home would report the user as signed out.
   constructor(executable: string, cwd: string, extraEnv?: Readonly<Record<string, string>>) {
-    const invocation = wrapCodexInvocation(executable, ['app-server']);
+    const invocation = wrapCodexInvocation(executable, [
+      // Codex offers its plan tool only when asked; its updates feed the plan card.
+      '-c',
+      'tools.update_plan.enabled=true',
+      'app-server',
+    ]);
     const env = { ...invocation.env, ...extraEnv };
     const launch = backgroundInvocation(invocation.execPath, invocation.execArgs, {
       cwd,

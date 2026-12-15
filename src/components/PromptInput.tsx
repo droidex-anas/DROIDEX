@@ -68,6 +68,7 @@ import { offersContextWindow } from '../lib/contextWindow';
 import { compactionSettingsSnapshot } from '../lib/compactionSettings';
 import { ComposerFrame } from './composer/ComposerFrame';
 import { ReasoningChip } from './composer/ReasoningChip';
+import { useMcpServersOffToast } from './composer/useMcpServersOffToast';
 import { composerTextAfterSeed, resetComposerAfterSubmit } from '../lib/composerReset';
 import { chipRemovedByBackspace } from '../lib/composerChips';
 import { inlineSkillToken, skillsNamedInline } from '../lib/composePrompt';
@@ -583,6 +584,7 @@ export default function PromptInput({
   const activeSession = state.activeSession;
   const primaryIsLive = useSessionLive(appSessionId);
   const usageLimit = useActiveUsageLimit(activeSession?.usageLimit, primaryIsLive);
+  useMcpServersOffToast(activeSession?.appSessionId, activeSession?.failedMcpServers);
 
   // A stored pick this build cannot run falls back to Droid, and the chip shows
   // the fallback rather than a selection the picker would render as disabled.

@@ -533,7 +533,8 @@ function isSessionSummary(value: unknown): boolean {
             typeof steer.canWithdraw === 'boolean',
         ))) &&
     (value.lineage === undefined || isSessionLineage(value.lineage)) &&
-    (value.usageLimit === undefined || isUsageLimit(value.usageLimit))
+    (value.usageLimit === undefined || isUsageLimit(value.usageLimit)) &&
+    (value.failedMcpServers === undefined || stringArray(value.failedMcpServers))
   );
 }
 

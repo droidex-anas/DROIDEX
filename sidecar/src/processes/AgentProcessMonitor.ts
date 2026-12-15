@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { ProcessCheckoutClaims } from './processCheckoutClaims.js';
 import type { AgentProcess } from '@droidex/protocol';
 import { descendantsOf, sameProcess, type ProcessRecord } from './processTree.js';
+import { startsMcpServer } from './mcpServerCommand.js';
 import { killProcessTree, OwnedProcessesFoundError } from './processTermination.js';
 import { sameProcessList, visibleProcesses } from './processPresentation.js';
 
@@ -697,6 +698,13 @@ export class AgentProcessMonitor {
     return { os, managed, sawNew };
   }
 
+  // An MCP server the harness starts from the user's own config, such as a
+  // plugin's Playwright server, is its plumbing too. A command the agent runs
+  // starts under a shell or a sandbox, never straight under the harness.
+  private isHarnessMcpServer(row: ProcessRecord): boolean {
+    return this.roots.get(row.ppid)?.kind === 'provider' && startsMcpServer(row.command);
+  }
+
   // An ignored process takes its whole subtree with it, except a 'self' match:
   // an MCP server's children are implementation detail, not the session's work.
   private withoutIgnored(
@@ -705,11 +713,10 @@ export class AgentProcessMonitor {
     table: readonly ProcessRecord[],
   ): ProcessRecord[] {
     const isIgnored = this.ignoredCommands.get(appSessionId);
-    if (!isIgnored) return rows;
     const hidden = new Set<number>();
     const hiddenTrees = new Set<number>();
     for (const row of rows) {
-      const ignored = isIgnored(row.command);
+      const ignored = this.isHarnessMcpServer(row) || isIgnored?.(row.command);
       if (!ignored) continue;
       hidden.add(row.pid);
       if (ignored !== 'self') hiddenTrees.add(row.pid);

@@ -7,7 +7,7 @@ import {
   GitPullRequest,
   Plus,
   Project,
-  Sketch,
+  DesignCanvas,
   Spinner,
   SquarePen,
   X,
@@ -187,13 +187,13 @@ function TabGlyph({ item }: { item: TabItem }) {
   switch (item.kind) {
     case 'chat':
       if (item.live) return <Spinner size={13} className="motion-safe:animate-spin-slow" />;
-      if (item.design) return <Sketch className="size-icon-sm" />;
+      if (item.design) return <DesignCanvas className="size-icon-sm" />;
       return item.provider ? (
         <ModelIcon provider={PROVIDER_MARKS[item.provider]} size={13} />
       ) : null;
     case 'new-chat':
       return item.design ? (
-        <Sketch className="size-icon-sm" />
+        <DesignCanvas className="size-icon-sm" />
       ) : (
         <SquarePen className="size-icon-sm" />
       );

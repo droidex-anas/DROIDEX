@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 import { motion, useReducedMotion } from 'framer-motion';
 import { Markdown } from './Markdown';
 import { svgImageAlternative, svgImageSrc } from '../lib/svgMarkup';
-import { LayoutTemplate } from '@droidex/icons';
+import { Diagram } from '@droidex/icons';
 import { EASE_SMOOTH_OUT } from '../lib/motion';
 
 type Segment =
@@ -95,7 +95,7 @@ function SvgVisualCard({ svgContent, index }: { svgContent: string; index: numbe
     >
       <div className="flex items-center justify-between">
         <span className="flex items-center gap-1.5 text-label text-muted">
-          <LayoutTemplate aria-hidden="true" className="size-icon-sm" />
+          <Diagram aria-hidden="true" className="size-icon-sm" />
           Diagram
         </span>
         <span className="text-caption text-muted">SVG</span>

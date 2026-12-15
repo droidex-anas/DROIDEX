@@ -5,7 +5,7 @@
 // beside it.
 
 import { memo, useRef, useState, type CSSProperties } from 'react';
-import { Copy, Notebook } from '@droidex/icons';
+import { Copy, StickyNote } from '@droidex/icons';
 import { Button } from '../../../components/ui/Button';
 import { Tooltip } from '../../../components/ui/Tooltip';
 import { cn } from '../../../components/ui/cn';
@@ -328,7 +328,7 @@ function TokenActions({
             ref={noteRef}
             variant="ghost"
             size="sm"
-            icon={Notebook}
+            icon={StickyNote}
             aria-label={
               token.note === undefined ? `Add a usage note to ${name}` : `Usage note of ${name}`
             }
