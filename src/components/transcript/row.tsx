@@ -110,9 +110,8 @@ export function FailedRow({
   const [open, setOpen] = useState(false);
   const words = failureWords(message);
   const head = firstLine(words);
-  // A first line long enough to be cut off on the row opens in full.
-  const more =
-    children ?? (words !== head || head.length > 80 ? <FailureMessage text={message} /> : null);
+  // A narrow column cuts even a short reason off, so the row always opens onto all of it.
+  const more = children ?? (words ? <FailureMessage text={message} /> : null);
   const line = (
     <>
       <FailedMark />
