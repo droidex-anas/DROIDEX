@@ -23,6 +23,7 @@ import {
 import { fileVersion, ProjectFolder, workerFolder } from './projectFolder.js';
 import type { ApprovalGate } from './gateApproval.js';
 import { ProjectStore } from './projectStore.js';
+import { countChangedFiles } from './threadWorkspace.js';
 import type {
   LeadWake,
   ProjectCommandGrant,
@@ -76,6 +77,7 @@ interface WorkerLaunch {
   sharedWorktreeFrom?: string;
   worktree: string;
   branch: string;
+  baseCommit?: string;
   removeUnstartedWorktree?: () => Promise<void>;
   queuedLaunch?: ProjectWorker['queuedLaunch'];
   brief: Brief;
@@ -594,6 +596,7 @@ export class ProjectService {
         sharedWorktreeFrom,
         worktree,
         branch,
+        baseCommit,
         appSessionId,
         ports,
       } = launch;
@@ -654,6 +657,7 @@ export class ProjectService {
         modelId: model,
         worktree,
         branch,
+        baseCommit,
         sharedWorktreeFrom,
         appSessionId: appSessionId ?? previous?.appSessionId,
         ports,
@@ -1456,6 +1460,14 @@ export class ProjectService {
   report(projectId: string, edit: HandoffEdit, message?: string) {
     return this.change(async () => {
       const record = this.leadRecord(projectId);
+      const terminal = edit.status === 'done' || edit.status === 'stopped';
+      const report = message ?? (terminal ? `${edit.taskId} ${edit.status}` : undefined);
+      edit.checkCurrent();
+      const { worktree, baseCommit } = edit.worker;
+      const changedFiles =
+        report && worktree && baseCommit
+          ? await countChangedFiles(worktree, baseCommit)
+          : undefined;
       await this.checkWorkerEdit(projectId, edit);
       const worker = { ...edit.worker };
       const next = {
@@ -1464,8 +1476,6 @@ export class ProjectService {
           t.id === edit.taskId ? { ...t, handoffFrom: worker.id } : t,
         ),
       };
-      const terminal = edit.status === 'done' || edit.status === 'stopped';
-      const report = message ?? (terminal ? `${edit.taskId} ${edit.status}` : undefined);
       if (report) {
         const questionId = worker.pendingQuestion?.requestId;
         if (terminal && questionId) next.inbox = record.inbox.filter(({ id }) => id !== questionId);
@@ -1476,6 +1486,8 @@ export class ProjectService {
           .split(/\r\n?|\n/, 1)[0]
           .trim();
         worker.reportedAt = Date.now();
+        if (changedFiles === undefined) delete worker.changedFiles;
+        else worker.changedFiles = changedFiles;
       }
       if (terminal) {
         worker.state = edit.status === 'done' ? 'done' : 'stopped';
@@ -2457,6 +2469,7 @@ function view(record: ProjectRecord, folder: string): ProjectView {
             sharedWorktreeFrom,
             lastReport,
             reportedAt,
+            changedFiles,
           }) => ({
             id,
             title: workerTitle ?? title,
@@ -2469,11 +2482,12 @@ function view(record: ProjectRecord, folder: string): ProjectView {
             ...(sharedWorktreeFrom && { sharedWorktreeFrom }),
             ...(lastReport && { lastReport }),
             ...(reportedAt !== undefined && { reportedAt }),
+            ...(changedFiles !== undefined && { changedFiles }),
           }),
         ),
       };
     }),
-    // A gate's approver identity and step stay in the sidecar.
+    // A gate exposes only the request ID or command from its step.
     waiting: record.waiting.map((item) => ({
       id: item.id,
       kind: item.kind,
@@ -2483,6 +2497,9 @@ function view(record: ProjectRecord, folder: string): ProjectView {
       options: item.options,
       ...(item.kind === 'gate' && 'requestId' in item.step
         ? { requestId: item.step.requestId }
+        : {}),
+      ...(item.kind === 'gate' && 'command' in item.step && item.step.command
+        ? { command: item.step.command }
         : {}),
       createdAt: item.createdAt,
     })),

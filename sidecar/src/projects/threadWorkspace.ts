@@ -30,7 +30,7 @@ interface ThreadWorkspaceRequest {
 export interface ThreadWorkspace {
   cwd: string;
   branch: string;
-  base: string;
+  baseCommit: string;
 }
 
 const OUTSIDE_REPOSITORY = 'A thread worktree must stay inside the project repository.';
@@ -61,7 +61,35 @@ export async function createThreadWorkspace(
   await ensureWorktreeDirectoryIgnored(root);
   await requireRealDirectoryPath(root, target, OUTSIDE_REPOSITORY);
   await addWorktree(root, target, commit, branch);
-  return { cwd: target, branch, base: base || 'HEAD' };
+  return { cwd: target, branch, baseCommit: commit };
+}
+
+const CHANGE_COUNT_TIMEOUT_MS = 1_000;
+
+/**
+ * How many files a worker's checkout has changed since its worktree was
+ * created: committed, uncommitted and untracked, ignored files left out.
+ * Unknown when the checkout is gone or Git does not answer in time.
+ */
+export async function countChangedFiles(
+  worktree: string,
+  baseCommit: string,
+): Promise<number | undefined> {
+  // Pinned to the worktree's own repository, so a checkout that is gone never
+  // counts the Project folder around it.
+  const pinned = ['--no-optional-locks', '--git-dir=.git', '--work-tree=.'];
+  const paths = async (args: string[]) =>
+    (await git(worktree, [...pinned, ...args], CHANGE_COUNT_TIMEOUT_MS)).split('\n').filter(Boolean)
+      .length;
+  try {
+    const [tracked, untracked] = await Promise.all([
+      paths(['diff', '--name-only', '--no-renames', baseCommit, '--']),
+      paths(['ls-files', '--others', '--exclude-standard']),
+    ]);
+    return tracked + untracked;
+  } catch {
+    return undefined;
+  }
 }
 
 /**
