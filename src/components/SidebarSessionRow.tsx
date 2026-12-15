@@ -372,6 +372,10 @@ export const SessionRow = memo(function SessionRow({
       ref={setRowRef}
       className="group relative"
       onMouseEnter={handleRowEnter}
+      // The keyboard reaches a row without the pointer, and its card shows at once.
+      onFocus={() => {
+        void loadHoverCard();
+      }}
       onMouseLeave={() => {
         setMarqueePx(0);
       }}
