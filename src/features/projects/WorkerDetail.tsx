@@ -153,7 +153,7 @@ function HandoffSummary({
         <button
           type="button"
           onClick={onOpen}
-          className="rounded-sm text-label text-secondary underline-offset-2 transition-colors hover:text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+          className="-my-1.5 inline-flex h-control-sm items-center rounded-sm text-label text-secondary underline-offset-2 transition-colors hover:text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
         >
           Open full
         </button>

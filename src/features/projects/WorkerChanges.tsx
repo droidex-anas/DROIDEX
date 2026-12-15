@@ -100,6 +100,7 @@ export function WorkerFileDiff({ checkout, path }: { checkout: OwnCheckout; path
   const { entries, ensure } = useReviewFileDiffs(cwd, 'worktree', false, fileVersions, basis);
   const file = files.find((candidate) => candidate.path === path);
   const listed = file !== undefined;
+  const renamedFrom = file?.status === 'renamed' ? fileVersions.get(path)?.oldPath : undefined;
   useEffect(() => {
     if (listed) ensure(path);
   }, [listed, ensure, path]);
@@ -111,6 +112,11 @@ export function WorkerFileDiff({ checkout, path }: { checkout: OwnCheckout; path
     );
   return (
     <div data-testid="project-worker-diff" className="min-h-0 flex-1 overflow-auto">
+      {renamedFrom && (
+        <div className="px-2 pt-2">
+          <PanelText muted>Renamed from {renamedFrom}</PanelText>
+        </div>
+      )}
       <DiffFileContent
         entry={entries[path]}
         binary={file?.binary ?? false}
