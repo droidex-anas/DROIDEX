@@ -26,7 +26,8 @@ const watch = (prState: PrAutoFixWatch['prState']): PrAutoFixWatch => ({
 });
 
 test("a worker's reported PR can be watched until a watch reads it closed or merged", () => {
-  assert.equal(workerPullRequest(URL7, undefined, undefined)?.watchable, true);
+  const unread = workerPullRequest(URL7, undefined, undefined);
+  assert.deepEqual([unread?.pr.state, unread?.watchable], [undefined, true]);
   assert.equal(workerPullRequest(URL7, undefined, watch('OPEN'))?.watchable, true);
   for (const state of ['CLOSED', 'MERGED'] as const) {
     const shown = workerPullRequest(URL7, undefined, watch(state));

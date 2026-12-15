@@ -91,7 +91,7 @@ test('an update that was interrupted or never answered is not the reply, and the
     // Stop can leave a call with no result at all.
     notify('n4'),
   ]);
-  const live = groupTurns(turn, true, undefined, false, true);
+  const live = groupTurns(turn, true, undefined, false, { foldLiveTurn: true });
   const settled = groupTurns(turn, false);
   assert.deepEqual(calls(settled), ['n2']);
   // The first update folds once the turn settles; an opened fold stays open.

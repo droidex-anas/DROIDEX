@@ -5,7 +5,7 @@ import { looksLikeHtml, webSourceName, type WebSearchResult } from '../../lib/we
 import { ProseFileLinks } from './ProseFileLink';
 import { LinkBadge, RemoteLinkIconsContext } from './LinkBadge';
 import { httpHref, linkify, openLink } from './primitives';
-import { ToolOutput, ToolPanel } from './row';
+import { FailureMessage, ToolOutput, ToolPanel } from './row';
 
 /* What an opened web search or page fetch shows. Loaded on first expand. */
 
@@ -65,11 +65,20 @@ export function WebSearchBody({
   results,
   raw,
   images,
+  error,
 }: {
   results: WebSearchResult[];
   raw: string;
   images: string[];
+  error: boolean;
 }) {
+  if (error)
+    return (
+      <>
+        <FailureMessage text={raw} />
+        <WebResultImages images={images} />
+      </>
+    );
   return (
     <>
       {results.length > 0 ? (
@@ -122,9 +131,7 @@ export function WebFetchBody({
   if (error) {
     return (
       <>
-        <ToolPanel tone="danger">
-          <ToolOutput tone="danger">{hasBody ? body : "The page didn't load."}</ToolOutput>
-        </ToolPanel>
+        <FailureMessage text={hasBody ? body : "The page didn't load."} />
         <WebResultImages images={images} />
       </>
     );

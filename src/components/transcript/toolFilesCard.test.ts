@@ -75,9 +75,10 @@ test('search chips fold overflow and open their files in Review', () => {
 test('a failed search shows no chips, and a live one shimmers its verb', () => {
   const failed = renderGroup([GREP_CALL, resultEvent('g', 'src/a.ts:1:x', true)]);
   assert.doesNotMatch(failed, />a\.ts</);
-  // Without a body to hide in, the failure surfaces inline next to the row.
-  assert.match(failed, /bg-danger-soft/);
-  assert.match(failed, />Error</);
+  // Without a body to hide in, the failure surfaces inline next to the row,
+  // quietly: the model retries its calls.
+  assert.match(failed, /data-icon="alert-triangle"/);
+  assert.doesNotMatch(failed, /bg-danger-soft|>Error</);
   const live = renderGroup([GREP_CALL], true);
   assert.match(live, /shimmer-text[^>]*>Searching</);
   assert.doesNotMatch(live, /rounded-full bg-elevated/);
@@ -194,9 +195,8 @@ test('a failed call in a burst surfaces its error inline and keeps the other chi
     resultEvent('r1', '// main'),
     resultEvent('r2', 'EACCES: permission denied', true),
   ]);
-  assert.match(html, /bg-danger-soft/);
   assert.match(html, /EACCES: permission denied/);
-  assert.match(html, />Error</);
+  assert.doesNotMatch(html, /bg-danger-soft|>Error</);
   for (const name of ['main.tsx', 'store.ts']) assert.match(html, new RegExp(`>${name}<`));
 });
 

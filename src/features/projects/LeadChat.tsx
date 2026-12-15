@@ -17,7 +17,7 @@ import { Menu } from '../../components/ui/Menu';
 import { PROVIDER_LABELS, PROVIDER_MARKS } from '../providers/providerIdentity';
 import { messageProject, setProjectLead, type ProjectLeadChoice } from './projectCommands';
 import { answeredWords, answerRecorded, recordedAnswer } from './givenAnswers';
-import { AnsweredCard, InlinePrompts, type GivenAnswer } from './InlinePrompts';
+import { AnsweredPrompt, InlinePrompts, type GivenAnswer } from './InlinePrompts';
 import { LeadPicker, useLeadModel } from './LeadPicker';
 import { shownTranscripts } from './projectFeed';
 import { outputsByReply } from './projectOutputs';
@@ -116,7 +116,7 @@ export function LeadChat({
             after: answer.after,
             node: (
               <div className="mx-auto mb-6 min-w-0 max-w-transcript">
-                <AnsweredCard prompt={answer.prompt} answer={answer.answer} />
+                <AnsweredPrompt prompt={answer.prompt} answer={answer.answer} />
               </div>
             ),
           }),
@@ -129,7 +129,7 @@ export function LeadChat({
     return (
       answer && (
         <div className="mx-auto mb-6 min-w-0 max-w-transcript">
-          <AnsweredCard prompt={answer.prompt} answer={answer.answer} />
+          <AnsweredPrompt prompt={answer.prompt} answer={answer.answer} />
         </div>
       )
     );
@@ -138,7 +138,7 @@ export function LeadChat({
   // the chat shows as the answered prompt rather than as the user's bubble.
   const answerCard = useCallback((words: string) => {
     const answer = answeredWords(words);
-    return answer && <AnsweredCard prompt={answer.prompt} answer={answer.answer} />;
+    return answer && <AnsweredPrompt prompt={answer.prompt} answer={answer.answer} />;
   }, []);
   const prompts = (
     <InlinePrompts

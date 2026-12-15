@@ -1,9 +1,9 @@
-import { useState } from 'react';
 import type { TranscriptEvent } from '@droidex/protocol';
 import { stripAnsi } from '../../lib/tools';
-import { Caret, ErrorTag, InterruptedTag } from './primitives';
-import { RowBody, RowLine, RowObject, RowToggle, RowVerb, ToolPanel } from './row';
-import { ToolCallCard } from './commandCard';
+import { Check } from '@droidex/icons';
+import { Tooltip } from '../ui/Tooltip';
+import { InterruptedTag } from './primitives';
+import { FailedRow, RowLine, RowObject, RowVerb } from './row';
 
 // Droid asks through `AskUser`, Claude through `AskUserQuestion`. Codex asks
 // outside its transcript, so it never reaches this row.
@@ -41,18 +41,12 @@ function answeredQuestions(output: string): AnsweredQuestion[] {
   }));
 }
 
-// The states with nothing to open: still waiting, cut off, dismissed, or
+// The states with no answer to show: still waiting, dismissed, cut off, or
 // settled without a result.
-function oneLineVerb(state: {
-  running: boolean;
-  interrupted: boolean;
-  dismissed: boolean;
-  empty: boolean;
-}): string | null {
+function oneLineVerb(state: { running: boolean; dismissed: boolean }): string {
   if (state.running) return 'Asking';
   if (state.dismissed) return 'Dismissed';
-  if (state.interrupted || state.empty) return 'Asked';
-  return null;
+  return 'Asked';
 }
 
 function countLabel(count: number): string {
@@ -66,9 +60,22 @@ function shownAnswer(answer: string): string {
   return answer.replace(/\s*\(Recommended\)$/, '');
 }
 
+/** A question once answered, in every chat: the answer, then what was asked, muted. */
+export function AnsweredLine({ question, answer }: AnsweredQuestion) {
+  return (
+    <RowLine>
+      <Check aria-hidden="true" className="size-icon-sm shrink-0 text-muted" />
+      <span className="line-clamp-3 min-w-0 break-words text-secondary">{answer}</span>
+      <Tooltip label={question} className="block min-w-0">
+        <RowObject className="block">· {question}</RowObject>
+      </Tooltip>
+    </RowLine>
+  );
+}
+
 /* ── A question the agent asked: the composer showed the card, so the
-   transcript keeps only what was decided. "Answered 2 questions" opens to
-   each question over its answer; a dismissal is one quiet line. ── */
+   transcript keeps only what was decided, one quiet line per answer. A
+   dismissal is one line too; a failure opens to what went wrong. ── */
 export function QuestionLine({
   event,
   output,
@@ -85,62 +92,29 @@ export function QuestionLine({
   const out = output ? stripAnsi(output).trim() : '';
   const dismissed = error && /cancelled by user|dismissed the question/i.test(out);
   const answered = error ? [] : answeredQuestions(out);
-  const count = countLabel(answered.length || askedCount(event.toolArgs));
-
-  const verb = oneLineVerb({ running, interrupted, dismissed, empty: !error && !out });
-  if (verb) {
+  if (answered.length > 0) {
     return (
-      <RowLine>
-        <RowVerb live={running}>{verb}</RowVerb>
-        <RowObject className="tabular-nums">{count}</RowObject>
-        {interrupted && <InterruptedTag />}
-      </RowLine>
+      <div className="flex flex-col gap-1">
+        {answered.map(({ question, answer }, index) => (
+          <AnsweredLine
+            key={`${String(index)}-${question}`}
+            question={question}
+            answer={shownAnswer(answer)}
+          />
+        ))}
+      </div>
     );
   }
-  return <QuestionOutcome count={count} answered={answered} output={out} error={error} />;
-}
-
-function QuestionOutcome({
-  count,
-  answered,
-  output,
-  error,
-}: {
-  count: string;
-  answered: AnsweredQuestion[];
-  output: string;
-  error: boolean;
-}) {
-  const [open, setOpen] = useState(true);
+  const count = countLabel(askedCount(event.toolArgs));
+  if (error && !dismissed) {
+    return <FailedRow verb={`Couldn't ask ${count || 'a question'}`.trim()} message={out} />;
+  }
+  const verb = oneLineVerb({ running, dismissed });
   return (
-    <div>
-      <RowToggle
-        open={open}
-        onToggle={() => {
-          setOpen((o) => !o);
-        }}
-      >
-        <RowVerb>{error ? 'Asked' : 'Answered'}</RowVerb>
-        <RowObject className="tabular-nums">{count}</RowObject>
-        <Caret open={open} />
-        {error && <ErrorTag />}
-      </RowToggle>
-      <RowBody open={open}>
-        {answered.length > 0 ? (
-          <ToolPanel>
-            <dl className="flex flex-col gap-2">
-              {answered.map(({ question, answer }, index) => (
-                <div key={`${String(index)}-${question}`}>
-                  <dt className="text-caption text-muted break-words">{question}</dt>
-                  <dd className="text-body text-primary break-words">{shownAnswer(answer)}</dd>
-                </div>
-              ))}
-            </dl>
-          </ToolPanel>
-        ) : (
-          <ToolCallCard heading={null} output={output} error={error} />
-        )}
-      </RowBody>
-    </div>
+    <RowLine>
+      <RowVerb live={running}>{verb}</RowVerb>
+      <RowObject className="tabular-nums">{count}</RowObject>
+      {interrupted && <InterruptedTag />}
+    </RowLine>
   );
 }

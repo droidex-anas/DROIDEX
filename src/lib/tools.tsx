@@ -128,19 +128,52 @@ function toolObjectKind(
 // Past this many, a row of loaded tools says how many instead of naming each.
 const NAMED_LOADED_TOOLS = 3;
 
-// A tool search that names its tools (`select:server___tool_a,server___tool_b`)
-// loads those definitions rather than searching, so it reads as the tools it
-// loaded, by their readable names, with the server as the source when they
-// all share one.
-function loadedTools(args: Record<string, unknown>): ToolCallLabel | null {
-  const query = typeof args.query === 'string' ? args.query.trim() : '';
+/** A tool a tool search loaded, by its readable name and server. */
+export interface LoadedTool {
+  name: string;
+  server?: string;
+}
+
+// `mcp__server__tool`, `server___tool`, or Droid's `server__tool`.
+export function loadedTool(entry: string): LoadedTool {
+  let { server, tool } = splitToolName(entry);
+  const droid = server ? null : /^(.+?)__(.+)$/.exec(entry);
+  if (droid) [, server, tool] = droid;
+  // DROIDEX's own servers go by the names the app gives them ("Library"); its
+  // chats and Projects server is the app itself.
+  const own = server && /^droidex[_-](.+)$/.exec(server)?.[1];
+  if (own) server = own === 'sessions' ? 'DROIDEX' : humanizeToolName(own);
+  return {
+    name: humanizeToolName(tool),
+    ...(server && { server: server.replace(/[_-]+/g, ' ') }),
+  };
+}
+
+/** The tools a tool search that names them (`select:server__a,server__b`) loaded. */
+export function selectedToolsOf(name: string | undefined, args: unknown): string[] {
+  // `ToolSearch` on Claude Code and Droid; other harnesses may spell it `tool_search`.
+  if (name?.replace(/[^a-z]/gi, '').toLowerCase() !== 'toolsearch') return [];
+  const query = toolArgString(args, 'query')?.trim() ?? '';
   const match = /^select:(.+)$/i.exec(query);
-  if (!match) return null;
-  const tools = match[1]
+  if (!match) return [];
+  return match[1]
     .split(',')
     .map((entry) => entry.trim())
-    .filter(Boolean)
-    .map(splitToolName);
+    .filter(Boolean);
+}
+
+export function loadedToolsOf(name: string | undefined, args: unknown): LoadedTool[] {
+  return selectedToolsOf(name, args).map(loadedTool);
+}
+
+// A tool search that names its tools loads those definitions rather than
+// searching, so it reads as the tools it loaded, by their readable names,
+// with the server as the source when they all share one.
+function loadedTools(
+  name: string | undefined,
+  args: Record<string, unknown>,
+): ToolCallLabel | null {
+  const tools = loadedToolsOf(name, args);
   if (tools.length === 0) return null;
   const servers = new Set(tools.map((tool) => tool.server));
   const [server] = servers;
@@ -150,10 +183,20 @@ function loadedTools(args: Record<string, unknown>): ToolCallLabel | null {
     object:
       tools.length > NAMED_LOADED_TOOLS
         ? `${String(tools.length)} tools`
-        : tools.map((tool) => humanizeToolName(tool.tool)).join(', '),
+        : tools.map((tool) => tool.name).join(', '),
     objectKind: 'text',
-    source: servers.size === 1 && server ? server.replace(/[_-]+/g, ' ') : undefined,
+    source: servers.size === 1 ? server : undefined,
   };
+}
+
+/** Whether a loaded-tools row already names each tool and their one server. */
+export function namesEveryLoadedTool(name: string | undefined, args: unknown): boolean {
+  const tools = loadedToolsOf(name, args);
+  return (
+    tools.length > 0 &&
+    tools.length <= NAMED_LOADED_TOOLS &&
+    new Set(tools.map((tool) => tool.server)).size === 1
+  );
 }
 
 const SCRIPT_INPUT_OPENER = /^\/\/\s*@input:\s*\S+\s*<<\s*['"]?([^'"\s]+)['"]?\s*$/;
@@ -259,6 +302,24 @@ export function describeToolCall(
   outcome: ToolCallOutcome = {},
   labelProjectTool?: ProjectToolLabel,
 ): ToolCallLabel {
+  const label = labelToolCall(name, args, outcome, labelProjectTool);
+  // DROIDEX's own tools already say what they did not do ("Didn't start").
+  if (!outcome.failed || label.verb.startsWith("Didn't")) return label;
+  // A server's tool goes by its own name ("Couldn't create issue"); a
+  // first-party one by what it does ("Couldn't read").
+  const { cat } = toolMeta(name, args);
+  const { server, tool } = splitToolName(name ?? '');
+  const action =
+    server || cat === 'other' ? humanizeToolName(droidexTool(name)?.tool ?? tool) : CAT_LABEL[cat];
+  return { ...label, verb: `Couldn't ${action.toLowerCase() || 'run the tool'}` };
+}
+
+function labelToolCall(
+  name: string | undefined,
+  args: unknown,
+  outcome: ToolCallOutcome,
+  labelProjectTool: ProjectToolLabel | undefined,
+): ToolCallLabel {
   const { cat, detail } = toolMeta(name, args);
   const a = args && typeof args === 'object' ? (args as Record<string, unknown>) : {};
   const droidex = droidexTool(name);
@@ -270,7 +331,7 @@ export function describeToolCall(
     return { verb: label, liveVerb: label, object, objectKind: object ? 'text' : 'none' };
   }
   if (droidex?.family === 'library') return libraryToolLabel(droidex.tool, a, outcome);
-  const loaded = loadedTools(a);
+  const loaded = loadedTools(name, a);
   if (loaded) return loaded;
   const scriptCall = describeScriptCall(name, a);
   if (scriptCall) return scriptCall;
@@ -777,9 +838,9 @@ const ANSI_PATTERN =
   // eslint-disable-next-line no-control-regex -- ESC, CSI and BEL are the characters being matched
   /[\u001b\u009b][[\]()#;?]*(?:(?:[a-zA-Z\d]*(?:;[a-zA-Z\d]*)*)?\u0007|(?:\d{1,4}(?:;\d{0,4})*)?[\dA-PR-TZcf-ntqry=><~])/g;
 
-export function stripAnsi(s: string): string {
+export function stripAnsi(s: string, replacement = ''): string {
   // eslint-disable-next-line no-control-regex -- ESC is the character being matched
-  return s.replace(ANSI_PATTERN, '').replace(/\u001b[=>]/g, '');
+  return s.replace(ANSI_PATTERN, replacement).replace(/\u001b[=>]/g, replacement);
 }
 
 export function safeJson(value: unknown): string {

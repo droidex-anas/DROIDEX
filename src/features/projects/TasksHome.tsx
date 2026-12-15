@@ -145,12 +145,6 @@ function Group({
   );
 }
 
-/** How many files the task's latest report changed, when it changed any. */
-function changedFiles(task: ProjectTaskView): number | undefined {
-  const count = task.workers.findLast((worker) => worker.changedFiles !== undefined)?.changedFiles;
-  return count && count > 0 ? count : undefined;
-}
-
 /* A task in three lines at most: its state's mark and its name with its
    workers' faces, one status sentence, then its pull request and changed
    files when there are any. The row opens the task's latest worker, each face
@@ -179,7 +173,9 @@ function TaskRow({
   const status = taskStatus(task, waited, activity);
   const reporter = task.workers.findLast((worker) => worker.pullRequestUrl) ?? latest;
   const pullRequest = useWorkerPullRequest(reporter);
-  const files = changedFiles(task);
+  const filesWorker = task.workers.findLast((worker) => worker.changedFiles !== undefined);
+  const files = filesWorker?.changedFiles ?? 0;
+  const showFiles = filesWorker && files > 0;
   const agents = task.workers.map((worker) => workerAgent(worker));
   const open = latest
     ? () => {
@@ -207,7 +203,7 @@ function TaskRow({
           {open && (
             <button
               type="button"
-              aria-label={`Open ${task.title}`}
+              aria-label={`Open ${task.title}, ${status.text}`}
               onClick={open}
               className="absolute inset-0 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             />
@@ -234,11 +230,18 @@ function TaskRow({
             <span className="flex min-w-0 text-label">
               <StatusLine status={status} />
             </span>
-            {(pullRequest !== undefined || files !== undefined) && (
+            {(pullRequest !== undefined || showFiles) && (
               // The chips' text sits on the title's edge; their fills hang into the row's padding.
               <div className="pointer-events-auto relative -ml-2.5 flex items-center gap-1 pt-1">
                 {pullRequest && <PullRequestChip url={pullRequest.url} read={pullRequest} />}
-                {files !== undefined && open && <FilesChip count={files} onOpen={open} />}
+                {showFiles && (
+                  <FilesChip
+                    count={files}
+                    onOpen={() => {
+                      onOpenWorker(filesWorker.id);
+                    }}
+                  />
+                )}
               </div>
             )}
           </div>

@@ -3,6 +3,7 @@ import { ListTodo } from '@droidex/icons';
 import type { TranscriptEvent } from '@droidex/protocol';
 import { LibraryArtifactChip } from '../../components/composer/LibraryArtifactChip';
 import { MessageBody } from '../../components/MessageBody';
+import { ProjectTranscript } from '../../components/transcript/projectTranscript';
 import { CurrentProject } from './currentProject';
 import { findTask } from './projectNames';
 import { ProjectUpdateOutputs } from './projectUpdateOutputs';
@@ -18,16 +19,19 @@ export function ProjectUpdate({
   result: TranscriptEvent | undefined;
 }) {
   const project = useContext(CurrentProject);
+  const transcript = useContext(ProjectTranscript);
   const args: Record<string, unknown> =
     call.toolArgs && typeof call.toolArgs === 'object' ? { ...call.toolArgs } : {};
   const text = typeof args.text === 'string' ? args.text : '';
   const task = typeof args.task === 'string' ? args.task : undefined;
-  if (result?.isError)
+  if (result?.isError) {
+    const why = transcript?.quietStep(call, result.text ?? '', true)?.why;
     return (
       <p className="text-body text-muted">
-        Didn&apos;t post an update{result.text ? `: ${result.text}` : ''}
+        {why ? `Didn't post an update — ${why}.` : "Didn't post an update."}
       </p>
     );
+  }
   const title = task && project ? findTask(project, task)?.title : undefined;
   return (
     <div data-testid="project-update" className="flex flex-col gap-1">

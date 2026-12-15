@@ -5,6 +5,7 @@ import test from 'node:test';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { ProjectView, TranscriptEvent } from '@droidex/protocol';
+import { FeedItemView } from '../chat';
 import { renderToolEvents } from './rows';
 
 const projectTranscript = projectTranscriptFor({
@@ -172,7 +173,7 @@ test('in a Project, a tool that got through later hides its failures, and one th
       createElement(
         ProjectTranscript.Provider,
         { value: projectTranscript },
-        ...renderToolEvents(events, false, false, undefined, projectTranscript),
+        createElement(FeedItemView, { item: { type: 'tools', key: 'steps', events }, live: false }),
       ),
     );
   const plan = (text: string, failed = false) =>
@@ -194,10 +195,21 @@ test('in a Project, a tool that got through later hides its failures, and one th
       true,
     ),
   );
-  assert.match(stood, /Couldn&#x27;t start Schema: this Project has no Git repository yet/);
+  assert.match(
+    stood,
+    /Couldn&#x27;t start Schema<\/span><span[^>]*>this Project has no Git repository yet</,
+  );
   assert.doesNotMatch(stood, />Error</);
 
   // Loading the Project's own tools is not a step the user reads.
   const load = pair('ToolSearch', { query: 'select:droidex-project___report' }, 'Loaded 1 tool(s)');
   assert.equal(steps(load), '');
+  assert.match(
+    steps(pair('ToolSearch', { query: 'select:droidex-project___report' }, 'Refused.', true)),
+    /Couldn&#x27;t load the Project tools/,
+  );
+  assert.match(
+    steps(pair('ToolSearch', { query: 'select:droidex-project___report,Read,Edit' }, 'Loaded.')),
+    /Loaded Read, Edit/,
+  );
 });

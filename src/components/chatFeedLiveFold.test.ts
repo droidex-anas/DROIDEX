@@ -244,7 +244,7 @@ test('Script tool lines render raw JavaScript instead of escaped JSON and summar
   );
   assert.match(detailed, /Ran script/);
   assert.match(detailed, /Check package versions/);
-  assert.match(detailed, /const x = &quot;ok&quot;;/);
+  assert.match(detailed, /Show all/);
   assert.doesNotMatch(detailed, /\{&quot;script&quot;/);
   assert.equal(summarizeTools([scriptCall], false).label, 'Ran 1 script');
   assert.equal(summarizeTools([scriptCall], true).label, 'Running 1 script');

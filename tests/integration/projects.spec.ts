@@ -21,7 +21,7 @@ test("a finished worker's handoff opens in the panel, and Back leads home", asyn
   await openProject(page);
   const panel = page.getByTestId('project-panel');
   await panel.getByRole('button', { name: /^Done 1/ }).click();
-  await panel.getByRole('button', { name: 'Open Parser step 1', exact: true }).click();
+  await panel.getByRole('button', { name: /^Open Parser step 1, / }).click();
   await expect(panel.getByRole('heading', { name: 'Parser step 1' })).toBeVisible();
   const detail = panel.getByTestId('project-worker-detail');
   await expect(detail).toContainText('Done');
@@ -157,7 +157,7 @@ test('a lead question about a paused task asks in the chat, and the panel only m
   await expect(needsYou).not.toContainText('Should the old tokenizer');
   await expect(panel.getByRole('textbox')).toHaveCount(0);
   await expect(panel.getByRole('region', { name: 'Paused' })).toHaveCount(0);
-  await needsYou.getByRole('button', { name: 'Open Parser step 3', exact: true }).click();
+  await needsYou.getByRole('button', { name: /^Open Parser step 3, / }).click();
   await expect(panel.getByTestId('project-worker-detail')).toContainText('Paused');
 });
 

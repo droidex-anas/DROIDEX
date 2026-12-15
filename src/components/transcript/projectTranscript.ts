@@ -4,18 +4,20 @@ import type { ProjectToolLabel } from '../../lib/tools';
 import type { FeedItem } from '../chatFeed';
 import type { ProjectNotices } from './chatNoticeText';
 
+/** What a Project step says on its row ("Couldn't start Schema"), and why it failed. */
+export interface QuietStep {
+  said: string;
+  why?: string;
+}
+
 /** How a Project chat tells its steps apart from an ordinary chat's. */
 export interface ProjectSteps {
-  /** The calls a Project chat leaves out: failures a later retry got past, and loading its own tools. */
-  hiddenSteps: (
-    events: readonly TranscriptEvent[],
-    resultByCall: ReadonlyMap<TranscriptEvent, TranscriptEvent>,
-    live: boolean,
-  ) => ReadonlySet<TranscriptEvent>;
+  /** The events left after omitting recovered failures and successful Project tool loads. */
+  visibleEvents: (events: TranscriptEvent[], live: boolean) => TranscriptEvent[];
   /** Whether a Project chat leaves a feed item out: Droid's MCP notice, or a finished fold left empty by hidden steps. */
   hidesItem: (item: FeedItem) => boolean;
-  /** A Project step said in one quiet sentence: a failure that stood, or tools it loaded. */
-  quietStep: (call: TranscriptEvent, output: string, failed: boolean) => string | undefined;
+  /** A Project step said quietly: tools it loaded, or a failure that stood and why it did. */
+  quietStep: (call: TranscriptEvent, output: string, failed: boolean) => QuietStep | undefined;
 }
 
 export const ProjectTranscript = createContext<

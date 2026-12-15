@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import type { ArtifactRecord, ProjectView, ProjectWorkerView } from '@droidex/protocol';
+import { GitPullRequest } from '@droidex/icons';
 import { useStoreDispatch } from '../../hooks/useStore';
 import { prKind, prKindLabel } from '../../lib/github';
 import { openExternal } from '../../lib/onboarding';
@@ -67,16 +68,23 @@ export function OutputsShelf({
 function PullRequestCard({ worker }: { worker: ProjectWorkerView }) {
   const pr = useWorkerPullRequest(worker);
   if (!pr) return null;
-  const kind = prKind(pr);
+  const kind = pr.state ? prKind({ ...pr, state: pr.state }) : undefined;
   const number = `#${String(pr.number)}`;
   // A PR known only by its link has no title until its chat reads it.
   const title = 'title' in pr && typeof pr.title === 'string' ? pr.title : '';
+  const status = kind ? prKindLabel(kind) : 'Not checked yet';
   return (
     <OutputCard
       label={`Open pull request ${number}`}
-      icon={<PrStateIcon kind={kind} size={14} checks={pr.checks} />}
+      icon={
+        kind ? (
+          <PrStateIcon kind={kind} size={14} checks={pr.checks} />
+        ) : (
+          <GitPullRequest aria-hidden="true" className="size-icon-sm shrink-0 text-muted" />
+        )
+      }
       title={title || `Pull request ${number}`}
-      preview={title ? `${prKindLabel(kind)} · ${number}` : prKindLabel(kind)}
+      preview={title && kind ? `${status} · ${number}` : status}
       onOpen={() => {
         void openExternal(pr.url);
       }}

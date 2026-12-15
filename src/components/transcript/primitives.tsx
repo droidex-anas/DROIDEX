@@ -119,12 +119,6 @@ export function useCopiedFlash(): { copied: boolean; copy: (text: string) => voi
   return { copied, copy };
 }
 
-// A danger badge beside the label of a failed tool's header row; an error line
-// wears it in the row's trailing column.
-export function ErrorTag() {
-  return <Badge tone="danger">Error</Badge>;
-}
-
 // A call the user steered or stopped away from. It did not fail, so it wears
 // the neutral badge rather than the error red.
 export function InterruptedTag() {

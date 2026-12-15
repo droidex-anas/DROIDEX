@@ -1,17 +1,27 @@
-import { useContext, useState, type ReactNode } from 'react';
+import { useContext, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { PROVIDER_KINDS, type TranscriptEvent } from '@droidex/protocol';
 import { PROVIDER_LABELS } from '../../features/providers/providerIdentity';
-import { droidexTool, humanizeToolName, type DroidexTool } from '../../lib/tools';
+import {
+  droidexTool,
+  humanizeToolName,
+  loadedToolsOf,
+  type DroidexTool,
+  type LoadedTool,
+} from '../../lib/tools';
 import { Markdown } from '../Markdown';
 import { TranscriptImage } from '../media/TranscriptImage';
 import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
+import { ChoiceLetter } from '../ui/Choice';
+import { cn } from '../ui/cn';
 import { RemoteLinkIconsContext } from './LinkBadge';
 import { Caret, httpHref, linkify, openLink } from './primitives';
 import { ProjectTranscript } from './projectTranscript';
 import { ProseFileLinks } from './ProseFileLink';
-import { ErrorLine, ToolOutput, ToolPanel } from './row';
+import { FailedRow, FailureMessage, ToolOutput, ToolPanel } from './row';
+import { ToolCallCard } from './commandCard';
 import { ToolActionsContext } from './toolActions';
+import { UsageCard } from './usageCard';
 
 /* What an expanded tool row shows: what the call was asked and what came of
    it, in words. DROIDEX's own tools each get a preview shaped like what they
@@ -283,20 +293,17 @@ function errorWords(value: unknown): string | undefined {
 
 // A failure whose call is out of view, named by its words rather than its syntax.
 function FailedResult({ answer }: { answer: Answer }) {
-  if (answer.kind === 'text') return <ErrorLine text={answer.text} />;
   if (answer.kind !== 'value')
     return (
-      <ErrorLine text="Tool error">
-        <Empty>No details</Empty>
-      </ErrorLine>
+      <FailedRow verb="Couldn't run a tool" message={answer.kind === 'text' ? answer.text : ''} />
     );
   const value = readableFailure(answer.value);
   return (
-    <ErrorLine text={errorWords(value) ?? 'Tool error'}>
-      <div className="max-h-60 overflow-y-auto">
+    <FailedRow verb="Couldn't run a tool" message={errorWords(value) ?? ''}>
+      <ToolPanel className="max-h-60 overflow-y-auto text-body">
         <ResultEntries value={value} />
-      </div>
-    </ErrorLine>
+      </ToolPanel>
+    </FailedRow>
   );
 }
 
@@ -376,18 +383,6 @@ function ExternalLink({ url, children }: { url: string; children: ReactNode }) {
     >
       {children}
     </a>
-  );
-}
-
-function Options({ options }: { options: unknown }) {
-  const shown = Array.isArray(options) ? options.flatMap((option) => textOf(option) ?? []) : [];
-  if (shown.length === 0) return null;
-  return (
-    <ul className="space-y-0.5 text-secondary">
-      {shown.map((option) => (
-        <li key={option}>· {option}</li>
-      ))}
-    </ul>
   );
 }
 
@@ -527,11 +522,24 @@ function ReportPreview({ args }: { args: Fields }) {
   );
 }
 
+// The question as it was put to the user, with its lettered choices.
 function QuestionPreview({ args }: { args: Fields }) {
+  const options = Array.isArray(args.options)
+    ? args.options.flatMap((option) => textOf(option) ?? [])
+    : [];
   return (
-    <div className="space-y-1.5">
-      <p className="text-primary">{textOf(args.question)}</p>
-      <Options options={args.options} />
+    <div className="space-y-2">
+      <p className="text-body-strong text-primary">{textOf(args.question)}</p>
+      {options.length > 0 && (
+        <ol className="space-y-1">
+          {options.map((option, index) => (
+            <li key={option} className="flex min-w-0 items-start gap-2.5">
+              <ChoiceLetter index={index} />
+              <span className="min-w-0 break-words pt-px text-secondary">{option}</span>
+            </li>
+          ))}
+        </ol>
+      )}
     </div>
   );
 }
@@ -582,41 +590,6 @@ function RoutePreview({ result }: { result: Fields }) {
         <p className="text-caption text-muted">Skipped {skipped.join(', ')}</p>
       )}
     </div>
-  );
-}
-
-function usageText(row: Fields): string {
-  if (row.signed_in === false) return 'Not signed in';
-  const used = (value: unknown, window: string) =>
-    typeof value === 'number' ? `${String(Math.round(value))}% of ${window}` : undefined;
-  const parts = [used(row.five_hour_used_pct, '5 hours'), used(row.weekly_used_pct, 'the week')];
-  const reset = clockTime(row.five_hour_resets_at) ?? clockTime(row.weekly_resets_at);
-  const shown = parts.filter(Boolean);
-  if (shown.length === 0) return 'Usage unknown';
-  return `${shown.join(' · ')} used${reset ? ` · resets ${reset}` : ''}`;
-}
-
-function LimitsPreview({ result }: { result: Fields }) {
-  const rows = listOf(result.harnesses);
-  if (rows.length === 0) return null;
-  return (
-    <ul className="space-y-1">
-      {rows.map((row, index) => {
-        const harness = harnessName(row.harness) ?? textOf(row.harness);
-        const name = row.profile ? `${harness ?? ''} ${textOf(row.label) ?? ''}`.trim() : harness;
-        return (
-          <li key={String(index)} className="flex min-w-0 items-baseline gap-3">
-            <span className="w-28 shrink-0 truncate text-primary">{name}</span>
-            <span
-              className="min-w-0 flex-1 truncate text-muted tabular-nums"
-              title={textOf(row.note)}
-            >
-              {usageText(row)}
-            </span>
-          </li>
-        );
-      })}
-    </ul>
   );
 }
 
@@ -824,10 +797,11 @@ function projectPreview(
   tool: string,
   args: Fields,
   answer: Answer,
-  appSessionId: string,
+  event: TranscriptEvent,
   project: InProject,
 ): ReactNode {
   const result = answer.kind === 'value' ? fieldsOf(answer.value) : {};
+  const { appSessionId } = event;
   switch (tool) {
     case 'message_agent':
       return (
@@ -857,7 +831,7 @@ function projectPreview(
     case 'route':
       return <RoutePreview result={result} />;
     case 'check_limits':
-      return <LimitsPreview result={result} />;
+      return <UsageCard result={result} readAt={event.endTs ?? event.ts} />;
     case 'list_agents':
       return project ? <project.Agents result={result} /> : <AgentsPreview result={result} />;
     case 'pr_status':
@@ -909,7 +883,12 @@ function projectPreview(
   }
 }
 
-function chatPreview(tool: string, args: Fields, answer: Answer): ReactNode {
+function chatPreview(
+  tool: string,
+  args: Fields,
+  answer: Answer,
+  event: TranscriptEvent,
+): ReactNode {
   const result = answer.kind === 'value' ? fieldsOf(answer.value) : {};
   switch (tool) {
     case 'session_start':
@@ -931,7 +910,7 @@ function chatPreview(tool: string, args: Fields, answer: Answer): ReactNode {
       );
     }
     case 'check_limits':
-      return <LimitsPreview result={result} />;
+      return <UsageCard result={result} readAt={event.endTs ?? event.ts} />;
     case 'pr_watch_set':
     case 'pr_watch_status':
       return <WatchPreview args={args} answer={answer} />;
@@ -1014,13 +993,31 @@ function droidexPreview(
   droidex: DroidexTool,
   args: Fields,
   answer: Answer,
-  appSessionId: string,
+  event: TranscriptEvent,
   project: InProject,
 ): ReactNode {
   if (droidex.family === 'project')
-    return projectPreview(droidex.tool, args, answer, appSessionId, project);
-  if (droidex.family === 'chat') return chatPreview(droidex.tool, args, answer);
+    return projectPreview(droidex.tool, args, answer, event, project);
+  if (droidex.family === 'chat') return chatPreview(droidex.tool, args, answer, event);
   return libraryPreview(droidex.tool, args, answer.kind === 'value' ? fieldsOf(answer.value) : {});
+}
+
+// A command run with saved secrets answers with what a terminal shows, so it
+// opens onto the terminal card. Declined or still waiting, it is words.
+function secretRunOf(args: Fields, answer: Answer) {
+  const result = answer.kind === 'value' ? fieldsOf(answer.value) : {};
+  if (result.status !== 'ran') return undefined;
+  const argv = Array.isArray(args.argv) ? args.argv.filter((arg) => typeof arg === 'string') : [];
+  const streams = [result.stdout, result.stderr].filter(
+    (text): text is string => typeof text === 'string' && text.trim().length > 0,
+  );
+  return {
+    code: argv.join(' '),
+    output: streams.join('\n'),
+    exitCode: typeof result.exitCode === 'number' ? result.exitCode : null,
+    signal: textOf(result.signal),
+    truncated: result.truncated === true,
+  };
 }
 
 /* ── The detail ── */
@@ -1029,7 +1026,7 @@ function droidexPreview(
 // `{ ok: false, error }`. One that says more shows every detail as a field.
 function FailurePanel({ answer }: { answer: Answer }) {
   const value = answer.kind === 'value' ? readableFailure(answer.value) : undefined;
-  // `ok: false` only repeats what the panel already says.
+  // `ok: false` only repeats what the row already says.
   const details = Object.entries(value ?? {}).filter(
     ([key, item]) => !(key === 'ok' && typeof item === 'boolean') && !isBlank(item),
   );
@@ -1037,14 +1034,25 @@ function FailurePanel({ answer }: { answer: Answer }) {
   const said = key === 'error' || key === 'message' ? textOf(item) : undefined;
   const words =
     answer.kind === 'text' || answer.kind === 'interrupted' ? textOf(answer.text) : said;
+  if (words !== undefined || details.length === 0) return <FailureMessage text={words ?? ''} />;
   return (
-    <ToolPanel tone="danger">
-      {words !== undefined || details.length === 0 ? (
-        <ToolOutput tone="danger">{linkify(words ?? 'The call failed.')}</ToolOutput>
-      ) : (
-        <ResultEntries value={Array.isArray(value) ? value : Object.fromEntries(details)} />
-      )}
+    <ToolPanel className="text-body">
+      <ResultEntries value={Array.isArray(value) ? value : Object.fromEntries(details)} />
     </ToolPanel>
+  );
+}
+
+// The tools a tool search loaded, by name, with their server muted beside each.
+function LoadedTools({ tools }: { tools: LoadedTool[] }) {
+  return (
+    <ul className="space-y-1">
+      {tools.map((tool, index) => (
+        <li key={String(index)} className="flex min-w-0 items-baseline gap-2">
+          <span className="min-w-0 truncate text-secondary">{tool.name}</span>
+          {tool.server && <span className="shrink-0 text-muted">{tool.server}</span>}
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -1054,24 +1062,42 @@ export default function ToolDetail({
   images = [],
   error,
   interrupted = false,
+  onEmpty,
 }: {
   event: TranscriptEvent;
   output: string;
   images?: string[];
   error: boolean;
   interrupted?: boolean;
+  /** Called when the call carries nothing to show, so its row stops offering to open. */
+  onEmpty: () => void;
 }) {
+  const ref = useRef<HTMLDivElement>(null);
+  // What shows is decided by many previews, so the rendered result is what is checked.
+  useLayoutEffect(() => {
+    const shown = ref.current;
+    if (images.length === 0 && shown && !shown.textContent.trim()) onEmpty();
+  });
   const args = fieldsOf(event.toolArgs);
   const answer: Answer = interrupted
     ? { kind: 'interrupted', text: output.trim() }
     : readAnswer(output);
   const droidex = droidexTool(event.toolName);
   const project = useContext(ProjectTranscript);
-  let body: ReactNode;
-  if (droidex && !error) {
-    body = droidexPreview(droidex, args, answer, event.appSessionId, project) ?? (
-      <AnswerView answer={answer} />
+  const loaded = loadedToolsOf(event.toolName, event.toolArgs);
+  // A run with secrets is a terminal card of its own, not fields on a panel.
+  const secretRun = droidex?.tool === 'secret_run' && !error && secretRunOf(args, answer);
+  if (secretRun)
+    return (
+      <div ref={ref}>
+        <ToolCallCard {...secretRun} prompt preserveAnsiBreaks />
+      </div>
     );
+  let body: ReactNode;
+  if (loaded.length > 0) {
+    if (!error) body = <LoadedTools tools={loaded} />;
+  } else if (droidex && !error) {
+    body = droidexPreview(droidex, args, answer, event, project) ?? <AnswerView answer={answer} />;
   } else if (!droidex) {
     body = (
       <>
@@ -1081,12 +1107,22 @@ export default function ToolDetail({
     );
   }
   return (
-    <div className="space-y-1.5">
+    <div ref={ref} className="space-y-1.5">
       {images.map((image, index) => (
         // One result can carry the same picture twice.
         <TranscriptImage key={`${String(index)}-${image}`} reference={image} />
       ))}
-      {body && <ToolPanel className="space-y-2.5 text-body">{body}</ToolPanel>}
+      {body && (
+        <ToolPanel
+          // Usage meters read at the width of the chat's other cards, not as a table.
+          className={cn(
+            'space-y-2.5 text-body',
+            droidex?.tool === 'check_limits' && 'max-w-chat-card',
+          )}
+        >
+          {body}
+        </ToolPanel>
+      )}
       {error && <FailurePanel answer={answer} />}
     </div>
   );

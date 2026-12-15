@@ -1,8 +1,9 @@
 import type { ProjectView, TranscriptEvent } from '@droidex/protocol';
 import type { FeedItem } from '../../components/chatFeed';
 import { isToolsStatus } from '../../components/transcript/chatNoticeText';
-import type { ProjectSteps } from '../../components/transcript/projectTranscript';
-import { droidexTool } from '../../lib/tools';
+import type { ProjectSteps, QuietStep } from '../../components/transcript/projectTranscript';
+import { correlateResults } from '../../components/transcript/rows';
+import { droidexTool, loadedTool, selectedToolsOf } from '../../lib/tools';
 import { sidecarName, splitSubject } from './projectNames';
 import { projectToolLabel } from './projectToolLabel';
 
@@ -12,7 +13,8 @@ import { projectToolLabel } from './projectToolLabel';
 // is the model's to fix, not the user's.
 const KNOWN: [RegExp, string][] = [
   [/Git repository/i, 'this Project has no Git repository yet'],
-  [/no PLAN\.md yet|is not in PLAN\.md/, 'the plan does not have that task yet'],
+  [/no PLAN\.md yet/, 'there is no plan yet'],
+  [/is not in PLAN\.md/, 'the plan does not have that task yet'],
   [/gh is not signed in/, 'GitHub is not signed in on this Mac'],
   [/has no pull request yet/, 'there is no pull request yet'],
   [/has no branch yet/, 'the task has not started yet'],
@@ -41,100 +43,106 @@ const PREFIX = /^(?:MCP error -?\d+: )?(?:Error: )?(?:[\w.]+: )?/;
    got past are noise, loading its own tools is plumbing, and a failure that
    stood is one plain sentence, never a schema path or a red block. */
 export function projectSteps(project: ProjectView): ProjectSteps {
-  const hiddenSteps: ProjectSteps['hiddenSteps'] = (events, resultByCall, live) => {
+  const visibleEvents: ProjectSteps['visibleEvents'] = (events, live) => {
+    const { resultByCall } = correlateResults(events);
     const calls = events.filter((event) => event.kind === 'tool_call');
     const order = new Map(events.map((event, index) => [event, index]));
     const hidden = new Set<TranscriptEvent>();
     calls.forEach((call, index) => {
-      if (toolLoad(call)?.onlyProject) hidden.add(call);
-      const failure = resultByCall.get(call);
+      const result = resultByCall.get(call);
+      const tools = selectedToolsOf(call.toolName, call.toolArgs);
+      if (
+        result &&
+        !result.isError &&
+        !result.interrupted &&
+        tools.length &&
+        tools.every(isProjectTool)
+      ) {
+        hidden.add(call);
+        hidden.add(result);
+      }
       const action = retryOf(call);
-      if (!failure?.isError || action === undefined) return;
-      const answered = order.get(failure) ?? Infinity;
+      if (!result?.isError || action === undefined) return;
+      const answered = order.get(result) ?? Infinity;
       const retried = calls.slice(index + 1).some((later) => {
         if (retryOf(later) !== action || (order.get(later) ?? -1) < answered) return false;
         const result = resultByCall.get(later);
-        return result ? !result.isError && !result.interrupted : live;
+        return result ? !result.isError && !result.interrupted : live && action !== 'notify_user';
       });
-      if (retried) hidden.add(call);
+      if (retried) {
+        hidden.add(call);
+        hidden.add(result);
+      }
     });
-    return hidden;
-  };
-  // Whether a run of tool events leaves nothing on screen once hidden steps are left out.
-  const hidesAll = (events: readonly TranscriptEvent[]) => {
-    const results = new Map(
-      events.flatMap((event) => (event.kind === 'tool_result' ? [[event.toolUseId, event]] : [])),
-    );
-    const calls = events.filter((event) => event.kind === 'tool_call');
-    const resultByCall = new Map(
-      calls.flatMap((call) => {
-        const result = results.get(call.toolUseId);
-        return result ? [[call, result]] : [];
-      }),
-    );
-    const hidden = hiddenSteps(events, resultByCall, false);
-    return (
-      calls.length > 0 &&
-      events.every((event) => event.kind === 'tool_call' || event.kind === 'tool_result') &&
-      calls.every((call) => hidden.has(call))
-    );
+    return hidden.size ? events.filter((event) => !hidden.has(event)) : events;
   };
   // A settled fold's step that leaves nothing on screen.
   const emptyStep = (item: FeedItem): boolean => {
     if (item.type === 'status') return isToolsStatus(item.event.text ?? '');
-    if (item.type === 'tools') return hidesAll(item.events);
+    if (item.type === 'tools') return visibleEvents(item.events, false).length === 0;
     return item.type === 'thinking' && !item.event.text?.trim() && (item.durationMs ?? 0) < 1000;
   };
   return {
-    hiddenSteps,
+    visibleEvents,
     hidesItem: (item) => {
       if (item.type === 'status') return isToolsStatus(item.event.text ?? '');
       return item.type === 'worked' && item.runningSince == null && item.items.every(emptyStep);
     },
     quietStep: (call, output, failed) => {
-      const load = toolLoad(call);
-      if (load) return `Loaded ${String(load.count)} tools`;
-      // Reading the team's files is a look-up: its line says it, with nothing to open.
-      if (!failed && droidexTool(call.toolName)?.tool === 'read_team') {
-        const { verb, object } = projectToolLabel(project)('read_team', argsOf(call), { output });
-        return [verb, object].filter(Boolean).join(' ');
+      const tools = selectedToolsOf(call.toolName, call.toolArgs);
+      if (tools.length) {
+        const otherTools = tools.filter((name) => !isProjectTool(name));
+        if (failed)
+          return {
+            said: otherTools.length ? "Couldn't load the tools" : "Couldn't load the Project tools",
+          };
+        if (otherTools.length > 0 && otherTools.length < tools.length)
+          return { said: `Loaded ${otherTools.map((name) => loadedTool(name).name).join(', ')}` };
       }
-      return failed ? failure(project, call, output) : undefined;
+      if (failed) return failure(project, call, output);
+      // Reading the team's files is a look-up: its line says it, with nothing to open.
+      if (droidexTool(call.toolName)?.tool === 'read_team') {
+        const { verb, object } = projectToolLabel(project)('read_team', argsOf(call), { output });
+        return { said: [verb, object].filter(Boolean).join(' ') };
+      }
+      return undefined;
     },
   };
 }
 
-/** Whose retry a Project tool call is: the same tool on the same task and worker, whatever else it fixed. */
+/** Retries target the same task, worker and named subject. */
 function retryOf(call: TranscriptEvent): string | undefined {
   const tool = droidexTool(call.toolName);
   if (tool?.family !== 'project') return undefined;
-  const { task, worker } = argsOf(call);
-  return [tool.tool, task, worker].filter((part) => typeof part === 'string').join(' ');
+  if (tool.tool === 'update_plan' || tool.tool === 'notify_user') return tool.tool;
+  const { task, worker, title, name, path } = argsOf(call);
+  return JSON.stringify(
+    [tool.tool, task, worker, title, name, path].map((part) =>
+      typeof part === 'string' ? part.trim() || null : null,
+    ),
+  );
 }
 
-/** A tool-loading call (`select:a,b`): how many tools it loads, and whether all are the Project's. */
-function toolLoad(call: TranscriptEvent): { count: number; onlyProject: boolean } | undefined {
-  const query = argsOf(call).query;
-  const names = typeof query === 'string' ? /^select:(.+)$/i.exec(query.trim())?.[1] : undefined;
-  if (!names) return undefined;
-  const tools = names.split(',').filter((name) => name.trim());
-  return {
-    count: tools.length,
-    onlyProject: tools.every((name) => droidexTool(name.trim())?.family === 'project'),
-  };
+function isProjectTool(name: string): boolean {
+  return droidexTool(name)?.family === 'project';
 }
 
-/** "Couldn't start Verify greeting: this Project has no Git repository yet"; undefined for other tools. */
-function failure(project: ProjectView, call: TranscriptEvent, output: string): string | undefined {
+/** "Couldn't start Verify greeting", "this Project has no Git repository yet"; undefined for other tools. */
+function failure(
+  project: ProjectView,
+  call: TranscriptEvent,
+  output: string,
+): QuietStep | undefined {
   const tool = droidexTool(call.toolName);
   if (tool?.family !== 'project') return undefined;
+  if (tool.tool === 'notify_user')
+    return { said: "Didn't post an update", why: failureReason(project, call, output) };
   const { verb, object } = projectToolLabel(project)(tool.tool, argsOf(call), {
     output,
     failed: true,
   });
-  const did = [verb.replace(/^Didn't /, "Couldn't "), object].filter(Boolean).join(' ');
-  const reason = failureReason(project, call, output);
-  return reason ? `${did}: ${reason}` : did;
+  const said = [verb.replace(/^Didn't /, "Couldn't "), object].filter(Boolean).join(' ');
+  return { said, why: failureReason(project, call, output) };
 }
 
 function failureReason(project: ProjectView, call: TranscriptEvent, output: string): string {

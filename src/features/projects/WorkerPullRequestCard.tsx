@@ -44,11 +44,8 @@ export function WorkerPullRequestCard({
   if (!shown) return null;
   const { pr } = shown;
   const detail = read.pr;
-  const kind = prKind(detail ?? pr);
-  const badge = PR_STATE_BADGE[kind];
-  // The link hover card's own mark, so the two cards read as one.
-  const link = describeLink(pr.url);
-  const title = detail?.title ?? knownTitle(pr);
+  // GitHub's answer may be newer than the chat's; a PR nobody has read yet has no state.
+  const state = detail?.state ?? pr.state;
 
   return (
     <PanelSection title="Pull request">
@@ -62,33 +59,63 @@ export function WorkerPullRequestCard({
           }}
           className="block w-full text-left transition-colors duration-150 ease-out hover:bg-elevated focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus-ring"
         >
-          <HoverCard
-            fill
-            icon={link && <LinkBadge link={link} className="size-icon-sm shrink-0" />}
-            context={`${repoOf(pr.url)} #${String(pr.number)}`}
-            title={title}
-            description={
-              title === undefined && read.loading ? 'Reading the pull request…' : undefined
-            }
-            badge={
-              <Badge tone={badge.tone} icon={badge.icon}>
-                {prKindLabel(kind)}
-              </Badge>
-            }
-            facts={cardFacts(kind, pr, detail, watch)}
+          <PullRequestFace
+            pr={{ ...pr, state }}
+            detail={detail}
+            loading={read.loading}
+            watch={watch}
           />
         </button>
-        {/* GitHub's answer may be newer than the chat's: a merged PR has nothing left to fix. */}
+        {/* A merged PR has nothing left to fix. */}
         {watchable && shown.watchable && appSessionId && (
-          <AutoFixPr
-            surface="card"
-            keepPr
-            appSessionId={appSessionId}
-            pr={{ ...pr, state: detail?.state ?? pr.state }}
-          />
+          <AutoFixPr surface="card" keepPr appSessionId={appSessionId} pr={{ ...pr, state }} />
         )}
       </Card>
     </PanelSection>
+  );
+}
+
+/** What the link hover card says of a PR, with its checks and reviews for its facts. */
+function PullRequestFace({
+  pr,
+  detail,
+  loading,
+  watch,
+}: {
+  pr: {
+    url: string;
+    number: number;
+    state: string | undefined;
+    isDraft: boolean;
+    checks?: PrChecksRollup | null;
+  };
+  detail: PullRequestDetail | null;
+  loading: boolean;
+  watch: PrAutoFixWatch | undefined;
+}) {
+  const kind = pr.state === undefined ? undefined : prKind({ ...pr, state: pr.state });
+  // The link hover card's own mark, so the two cards read as one.
+  const link = describeLink(pr.url);
+  const title = detail?.title ?? knownTitle(pr);
+  return (
+    <HoverCard
+      fill
+      icon={link && <LinkBadge link={link} className="size-icon-sm shrink-0" />}
+      context={`${repoOf(pr.url)} #${String(pr.number)}`}
+      title={title}
+      description={title === undefined && loading ? 'Reading the pull request…' : undefined}
+      badge={kind && <StateBadge kind={kind} />}
+      facts={kind || loading ? cardFacts(kind, pr, detail, watch) : ['Not checked yet']}
+    />
+  );
+}
+
+function StateBadge({ kind }: { kind: PrKind }) {
+  const badge = PR_STATE_BADGE[kind];
+  return (
+    <Badge tone={badge.tone} icon={badge.icon}>
+      {prKindLabel(kind)}
+    </Badge>
   );
 }
 
@@ -104,7 +131,7 @@ function repoOf(url: string): string {
 
 /** How its checks stand, then how many reviews it has. */
 function cardFacts(
-  kind: PrKind,
+  kind: PrKind | undefined,
   pr: { url: string; checks?: PrChecksRollup | null },
   detail: PullRequestDetail | null,
   watch: PrAutoFixWatch | undefined,
@@ -122,7 +149,7 @@ function cardFacts(
 
 // The checks of a PR still open, in words; failing ones are counted when Auto-fix counted them.
 function checksWords(
-  kind: PrKind,
+  kind: PrKind | undefined,
   rollup: PrChecksRollup | null | undefined,
   failed: number | undefined,
 ): ReactNode {
