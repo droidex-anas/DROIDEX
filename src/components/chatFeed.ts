@@ -742,17 +742,7 @@ function isSupersededPlanResult(
 function foldRepeatedToolCalls(events: TranscriptEvent[]): TranscriptEvent[] {
   // Live ingestion already folds repeats, so most feeds have none: return them
   // untouched, keeping each event's identity for the memoised rows.
-  const ids = new Set<string>();
-  let repeats = false;
-  for (const e of events) {
-    if (e.kind !== 'tool_call' || !e.toolUseId) continue;
-    if (ids.has(e.toolUseId)) {
-      repeats = true;
-      break;
-    }
-    ids.add(e.toolUseId);
-  }
-  if (!repeats) return events;
+  if (!hasRepeatedToolCall(events)) return events;
   const open = new Map<string, number>();
   const out: TranscriptEvent[] = [];
   for (const e of events) {
@@ -771,6 +761,16 @@ function foldRepeatedToolCalls(events: TranscriptEvent[]): TranscriptEvent[] {
     out[at] = mergeToolCall(out[at], e);
   }
   return out;
+}
+
+function hasRepeatedToolCall(events: readonly TranscriptEvent[]): boolean {
+  const ids = new Set<string>();
+  for (const e of events) {
+    if (e.kind !== 'tool_call' || !e.toolUseId) continue;
+    if (ids.has(e.toolUseId)) return true;
+    ids.add(e.toolUseId);
+  }
+  return false;
 }
 
 // Repeated TodoWrite calls in one activity group are noise (#20): keep only the
