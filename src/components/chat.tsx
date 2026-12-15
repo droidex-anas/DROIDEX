@@ -104,6 +104,8 @@ function ToolGroupWithCards({
 }) {
   const project = useContext(ProjectTranscript);
   const visible = project?.visibleEvents(events, sessionLive) ?? events;
+  if (project?.isStepRun(visible))
+    return <project.AgentSteps events={visible} live={sessionLive} />;
   const { proposals, remaining: unproposed } = splitAutomationProposals(visible);
   const Update = project?.Update;
   const { pairs: updates, remaining } = Update

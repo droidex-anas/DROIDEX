@@ -34,6 +34,15 @@ export function RowToggle({
   );
 }
 
+/** A row whose whole line takes the reader somewhere else, such as to an agent's chat. */
+export function RowButton({ onClick, children }: { onClick: () => void; children: ReactNode }) {
+  return (
+    <button type="button" onClick={onClick} className={`group w-full text-left ${LINE}`}>
+      {children}
+    </button>
+  );
+}
+
 /** The same line for a row with nothing to open, or with several controls of its own. */
 export function RowLine({ children }: { children: ReactNode }) {
   return <div className={`group ${LINE}`}>{children}</div>;
@@ -101,9 +110,8 @@ export function FailedRow({
   const [open, setOpen] = useState(false);
   const words = failureWords(message);
   const head = firstLine(words);
-  // A first line long enough to be cut off on the row opens in full.
-  const more =
-    children ?? (words !== head || head.length > 80 ? <FailureMessage text={message} /> : null);
+  // A narrow column cuts even a short reason off, so the row always opens onto all of it.
+  const more = children ?? (words ? <FailureMessage text={message} /> : null);
   const line = (
     <>
       <FailedMark />
@@ -150,11 +158,22 @@ export function RowEnd({ children }: { children: ReactNode }) {
   return <span className="ml-auto flex shrink-0 items-center gap-1.5">{children}</span>;
 }
 
+// Where a row's label starts: after an icon, or after an agent's avatar.
+const BODY_INSET = { icon: 'pl-5', avatar: 'pl-6' } as const;
+
 /** What a row opens onto, under its label column. */
-export function RowBody({ open, children }: { open: boolean; children: ReactNode }) {
+export function RowBody({
+  open,
+  under = 'icon',
+  children,
+}: {
+  open: boolean;
+  under?: keyof typeof BODY_INSET;
+  children: ReactNode;
+}) {
   return (
     <Expand open={open}>
-      <div className="mt-1.5 pl-5">{children}</div>
+      <div className={`mt-1.5 ${BODY_INSET[under]}`}>{children}</div>
     </Expand>
   );
 }
