@@ -306,14 +306,15 @@ function lastAnswerCandidate(run: FeedItem[], specContent: string | undefined): 
 // "Compacting…" cue, so it stays out of the fold.
 function foldLiveRun(
   run: FeedItem[],
+  foldKey: string,
   specContent: string | undefined,
   project: ProjectSteps | undefined,
 ) {
   const tail = run.at(-1);
   if (tail?.type === 'status' && isCompactingStatus(tail.event.text)) {
-    return [...collapseRun(run.slice(0, -1), specContent, true, project), tail];
+    return [...collapseRun(run.slice(0, -1), foldKey, specContent, true, project), tail];
   }
-  return collapseRun(run, specContent, true, project);
+  return collapseRun(run, foldKey, specContent, true, project);
 }
 
 interface TurnAnswer {
@@ -461,6 +462,7 @@ function staysTopLevel(
 // stays open.
 function collapseRun(
   run: FeedItem[],
+  foldKey: string,
   specContent?: string,
   running = false,
   project?: ProjectSteps,
@@ -517,7 +519,7 @@ function collapseRun(
   const tail = foldables.at(-1);
   const step =
     running && tail && run.slice(tail.index + 1).every(isSteer) ? liveStep(tail.item) : undefined;
-  const fold = workedFold(`worked-${run[0].key}`, [...foldables, ...markers], running, step);
+  const fold = workedFold(foldKey, [...foldables, ...markers], running, step);
   // Markers moved into the fold; drop their provisional top-level copies.
   const rest = survivors.filter((it) => !isCompactionMarker(it));
   // While the turn runs, its fold sits below the user's latest steer, right
@@ -634,13 +636,17 @@ export function groupTurns(
       run.push(items[i]);
       i++;
     }
+    // Keyed by the item that opened the turn: the run's own items re-key as
+    // they group (one edit becoming an edit group) or fold, which would
+    // remount an opened fold closed.
+    const foldKey = `worked-${(runStart > 0 ? items[runStart - 1] : run[0]).key}`;
     if (runStart < liveFrom) {
-      out.push(...collapseRun(run, specContent, false, project));
+      out.push(...collapseRun(run, foldKey, specContent, false, project));
       if (changes) out.push(...turnChangesSummary(run));
       if (opener && opener.id === pullRequestTurn?.turnId)
         out.push(pullRequestCard(run, opener, pullRequestTurn));
     } else if (foldLiveTurn) {
-      out.push(...foldLiveRun(run, specContent, project));
+      out.push(...foldLiveRun(run, foldKey, specContent, project));
     } else {
       out.push(...run);
     }

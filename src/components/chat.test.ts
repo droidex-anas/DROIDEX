@@ -460,8 +460,10 @@ test('sameFeedEvents compares grouped rows by their nested events, not object id
   assert.equal(sameFeedEvents(g1!, g3!), false);
 
   // Worked groups compare by nested items; they carry no event of their own.
+  // Each build is of the same turn, so they share the prompt that keys the fold.
+  const go = userMsg('go');
   const worked = (tool: TranscriptEvent) =>
-    groupTurns(buildFeed([userMsg('go'), tool, asst('done')]), false).find(
+    groupTurns(buildFeed([go, tool, asst('done')]), false).find(
       (it) => it.type === 'worked',
     );
   const first = worked(a);
