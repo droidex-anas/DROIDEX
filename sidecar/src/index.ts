@@ -102,7 +102,7 @@ const canvasStorage = new CanvasStorageLoader({
   directory: canvasDir(),
   scopes: canvasScopes,
   isChatKnown: (appSessionId) =>
-    manager.sessionSummary(appSessionId)?.appSessionId === appSessionId,
+    manager.registry.resolveSummary(appSessionId)?.appSessionId === appSessionId,
   isShuttingDown: () => shuttingDown,
 });
 // A resumed canvas-attached chat must mint its first lease with that canvas.
@@ -155,7 +155,7 @@ const server = startBridgeServer({
     manager.setChildHistoryWatch(owner, command);
   },
   onChildHistoryDisconnect: (owner) => {
-    manager.clearChildHistoryWatch(owner);
+    manager.childHistoryWatch.clearOwner(owner);
   },
 });
 
@@ -236,7 +236,7 @@ manager = new SessionManager(
 // because nothing else proves the orphaned Git process finished.
 const interruptedRemovals = new Map<string, string>();
 for (const intent of readRemovalIntents(droidexUserDataDir())) {
-  manager.blockOrphanedRemovalTarget(intent.target);
+  manager.lifecycle.blockOrphanedRemovalTarget(intent.target);
   interruptedRemovals.set(intent.target, intent.root);
 }
 // Reconciliation repeats until nothing recoverable remains: a retry can fail
@@ -266,8 +266,8 @@ if (interruptedRemovals.size > 0) {
   reconciliationTimer.unref();
   void reconcileInterruptedRemovals();
 }
-registerTerminalAdmission((cwd) => manager.acquireTerminalAdmission(cwd), process);
-void usageSessions.queue(manager.appSessionIds());
+registerTerminalAdmission((cwd) => manager.lifecycle.acquireTerminalAdmission(cwd), process);
+void usageSessions.queue(manager.history.appSessionIds());
 
 // Declared after the manager it wraps, and reached only from its callbacks,
 // which run long after this module has finished loading.
@@ -459,7 +459,7 @@ function loadAutomationManager(): Promise<AutomationManager> {
           },
           launchSession: (command) => manager.handle(command),
           deliverMessage: (id, prompt, isCurrent) =>
-            manager.deliverScheduledMessage(id, prompt, isCurrent),
+            manager.lifecycle.deliverScheduled(id, prompt, isCurrent),
           closeSession: (appSessionId) => manager.handle({ type: 'session.close', appSessionId }),
           resolveSessionContext: (appSessionId) => manager.automationSessionContext(appSessionId),
           validateSelection: (modelId, reasoningEffort) =>
@@ -498,7 +498,7 @@ server.ready
     // Yield so the supervisor observes ready before the search isolate starts.
     setImmediate(() => {
       if (shuttingDown) return;
-      manager.startSessionFileServing();
+      manager.sessionFiles.start();
       // Projects deliver only once history can resolve the threads they wake.
       lazyProjects.startHistoryReady(manager.whenSessionHistoryReady());
       void syncLibrary().catch((error: unknown) => {

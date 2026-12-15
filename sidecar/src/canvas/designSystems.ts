@@ -4,16 +4,24 @@
 // never changes afterwards, so a saved design keeps compiling the way it was
 // designed.
 
-import type {
-  DesignSystemSummary,
-  DesignSystemVersionEntry,
-  DesignSystemRef,
-  DesignSystemVersionRef,
+import {
+  MAX_KIT_NAME_LENGTH,
+  type DesignSystemSummary,
+  type DesignSystemVersionEntry,
+  type DesignSystemRef,
+  type DesignSystemVersionRef,
+  type SavedBy,
 } from '@droidex/protocol';
+import {
+  coverSchema,
+  designSystemProvenanceSchema,
+  savedBySchema,
+  swatchesSchema,
+} from '@droidex/protocol/wire';
 import { readdir } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 import { canvasError, staleDesignSystemBase, storageFailure } from './canvasError.js';
 import { AUTO_DESIGN_SYSTEM } from './presets/auto.js';
 import { DROIDEX_KIT } from './presets/droidexKit.js';
@@ -24,7 +32,6 @@ import {
   documentSectionsSchema,
   kitModes,
   largestNote,
-  tokenValueSchema,
   withNoteAuthors,
   writtenTextBytes,
 } from './designSystemDocument.js';
@@ -43,23 +50,16 @@ import {
   versionPath,
   writeVersion,
 } from './designSystemStorage.js';
-import { designSystemProvenanceSchema } from './designSystemProvenance.js';
 import { refuseUnknownKitAssets } from './kitAssets.js';
 import { catalogProblem } from './kitCatalog.js';
-
-import {
-  boundedSourceFilesSchema,
-  canvasIdentifierSchema,
-  sourceFilesSchema,
-  sourcePathSchema,
-} from './schema.js';
+import { boundedSourceFilesSchema, canvasIdentifierSchema, sourceFilesSchema } from './schema.js';
 
 /** The file a kit exports its primitives from, and the only entry it may have. */
 export const KIT_ENTRY = 'index.tsx';
 
 export const DESIGN_SYSTEM_LIMITS = {
   maxGuidanceBytes: 16 * 1024,
-  maxNameLength: 120,
+  maxNameLength: MAX_KIT_NAME_LENGTH,
   /** More than a design's files, so a kit can hold a whole component library. */
   maxFiles: 128,
 } as const;
@@ -73,13 +73,6 @@ const kitFilesSchema = boundedSourceFilesSchema(
   DESIGN_SYSTEM_LIMITS.maxFiles,
   `A design system holds at most ${String(DESIGN_SYSTEM_LIMITS.maxFiles)} files.`,
 ).refine((files) => Object.hasOwn(files, KIT_ENTRY), { message: ENTRY_MESSAGE });
-
-const coverSchema = z
-  .discriminatedUnion('kind', [
-    z.object({ kind: z.literal('preview'), example: sourcePathSchema }).strict(),
-    z.object({ kind: z.literal('image'), assetId: z.string().regex(/^[0-9a-f]{64}$/) }).strict(),
-  ])
-  .nullable();
 
 export const designSystemObjectSchema = z
   .object({
@@ -100,7 +93,6 @@ export const designSystemSchema = designSystemObjectSchema.superRefine((system, 
 });
 
 export type DesignSystem = z.infer<typeof designSystemSchema>;
-export type DesignSystemCover = DesignSystem['cover'];
 
 // The rules that span the document and its files.
 function versionProblem(system: z.infer<typeof designSystemObjectSchema>): string | null {
@@ -123,13 +115,6 @@ function versionProblem(system: z.infer<typeof designSystemObjectSchema>): strin
   return catalogProblem(system.files);
 }
 
-const savedBySchema = z.discriminatedUnion('actor', [
-  z.object({ actor: z.literal('user') }).strict(),
-  z.object({ actor: z.literal('agent'), appSessionId: z.string().min(1).max(200) }).strict(),
-]);
-export type SavedBy = z.infer<typeof savedBySchema>;
-
-const swatchesSchema = z.object({ surface: tokenValueSchema, accent: tokenValueSchema }).strict();
 // The first line of every saved version: what lists and the version history read.
 const headerSchema = z
   .object({

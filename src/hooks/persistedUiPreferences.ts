@@ -1,3 +1,4 @@
+import { isRecord, PROVIDER_KINDS } from '@droidex/protocol';
 import { sanitizePersistedPrWorkspace } from '../features/pull-requests/lib/prWorkspaceCwd';
 import { sanitizePersistedPrBacklog } from '../features/pull-requests/lib/prBacklog';
 import type {
@@ -31,6 +32,8 @@ export type LiveEnterBehavior = 'steer' | 'queue';
 export type DiffViewMode = 'unified' | 'split';
 // Where a side chat opens when none is on screen: the utility pane or a floating window.
 export type SideChatDefaultPlacement = 'docked' | 'floating';
+export type MainView = 'session' | 'pull-requests' | 'automations' | 'projects' | 'library';
+export type LibraryView = 'grid' | 'list';
 
 interface AgentModelConfig {
   modelId?: string;
@@ -38,12 +41,6 @@ interface AgentModelConfig {
 }
 
 export type AgentConfig = Record<MissionRole, AgentModelConfig>;
-
-const AGENT_CONFIG_STORAGE_KEY = 'droid-agent-config-v2';
-const defaultAgentConfig: AgentConfig = {
-  worker: { modelId: undefined, reasoning: 'medium' },
-  validator: { modelId: undefined, reasoning: 'medium' },
-};
 
 // What a new chat on a harness starts with. An unset field defers to the
 // harness's own configured default; DROIDEX never writes that back to the CLI.
@@ -54,92 +51,6 @@ export interface HarnessModel {
 
 export type HarnessModels = Record<ProviderKind, HarnessModel>;
 
-const HARNESS_MODELS_STORAGE_KEY = 'droid-harness-models-v1';
-
-export function loadHarnessModels(): HarnessModels {
-  const models: HarnessModels = { droid: {}, claude: {}, codex: {}, devin: {}, opencode: {} };
-  try {
-    const raw = getLocalStorage()?.getItem(HARNESS_MODELS_STORAGE_KEY);
-    if (!raw) return models;
-    const parsed = JSON.parse(raw) as Partial<Record<ProviderKind, Partial<HarnessModel>>>;
-    for (const provider of Object.keys(models) as ProviderKind[]) {
-      const entry = parsed[provider];
-      if (typeof entry?.modelId === 'string' && entry.modelId) {
-        models[provider].modelId = entry.modelId;
-      }
-      if (isReasoningEffort(entry?.reasoning)) models[provider].reasoning = entry.reasoning;
-    }
-    return models;
-  } catch {
-    return models;
-  }
-}
-
-export function saveHarnessModels(models: HarnessModels): void {
-  saveItem(HARNESS_MODELS_STORAGE_KEY, JSON.stringify(models));
-}
-
-// A failed write (quota, restricted storage) keeps the in-memory value, so the
-// setting holds for this run and reverts on the next launch.
-function saveItem(key: string, value: string): void {
-  try {
-    getLocalStorage()?.setItem(key, value);
-  } catch {
-    /* keep the in-memory value */
-  }
-}
-
-export function loadAgentConfig(): AgentConfig {
-  try {
-    const storage = getLocalStorage();
-    if (!storage) return defaultAgentConfig;
-    const raw = storage.getItem(AGENT_CONFIG_STORAGE_KEY);
-    if (!raw) return defaultAgentConfig;
-    const parsed = JSON.parse(raw) as Partial<Record<MissionRole, Partial<AgentModelConfig>>>;
-    return {
-      worker: readAgentConfig(parsed.worker, defaultAgentConfig.worker),
-      validator: readAgentConfig(parsed.validator, defaultAgentConfig.validator),
-    };
-  } catch {
-    return defaultAgentConfig;
-  }
-}
-
-function readAgentConfig(
-  value: Partial<AgentModelConfig> | undefined,
-  fallback: AgentModelConfig,
-): AgentModelConfig {
-  return {
-    modelId: typeof value?.modelId === 'string' && value.modelId ? value.modelId : fallback.modelId,
-    reasoning: isReasoningEffort(value?.reasoning) ? value.reasoning : fallback.reasoning,
-  };
-}
-
-export function saveAgentConfig(config: AgentConfig): void {
-  saveItem(AGENT_CONFIG_STORAGE_KEY, JSON.stringify(config));
-}
-
-// Global compaction model: 'current-model' means each session compacts with
-// whatever model it is currently using; otherwise a specific model id is used
-// for compaction across every session.
-const COMPACTION_MODEL_STORAGE_KEY = 'droid-compaction-model';
-const LIVE_ENTER_BEHAVIOR_STORAGE_KEY = 'droid-live-enter-behavior';
-const IMAGE_PASTE_QUALITY_STORAGE_KEY = 'droid-image-paste-quality';
-const DIFF_VIEW_STORAGE_KEY = 'droid-diff-view';
-const LIBRARY_VIEW_STORAGE_KEY = 'droidex-library-view';
-const SIDE_CHAT_PLACEMENT_STORAGE_KEY = 'droid-side-chat-placement';
-const DEFAULT_VOICE_STORAGE_KEY = 'droid-default-voice';
-const KNOWN_VOICES_STORAGE_KEY = 'droid-known-voices';
-const NARRATION_MODE_STORAGE_KEY = 'droid-narration-mode';
-const REVIEW_SCOPE_STORAGE_KEY = 'droid-review-scope';
-export const WORKSPACES_STORAGE_KEY = 'droid-workspaces';
-const SESSION_LAST_SEEN_STORAGE_KEY = 'droid-session-last-seen-v1';
-const SHORTCUTS_STORAGE_KEY = 'droid-shortcuts-v1';
-const UI_STATE_STORAGE_KEY = 'droid-ui-state-v2';
-
-export type MainView = 'session' | 'pull-requests' | 'automations' | 'projects' | 'library';
-
-// The product the sidebar is showing: chats, or canvases and the Design home.
 interface PersistedUiState {
   activeAppSessionId: string | null;
   rightPanelOpen: boolean;
@@ -154,214 +65,6 @@ interface PersistedUiState {
   prWorkspaceNumber?: number | null;
   prBacklogIds?: string[];
   revealEarlierCwds?: string[];
-}
-
-export function loadCompactionModel(): string {
-  try {
-    // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing -- empty string means use default model
-    return getLocalStorage()?.getItem(COMPACTION_MODEL_STORAGE_KEY) || 'current-model';
-  } catch {
-    return 'current-model';
-  }
-}
-
-export function saveCompactionModel(value: string): void {
-  saveItem(COMPACTION_MODEL_STORAGE_KEY, value);
-}
-
-export function loadLiveEnterBehavior(): LiveEnterBehavior {
-  try {
-    return getLocalStorage()?.getItem(LIVE_ENTER_BEHAVIOR_STORAGE_KEY) === 'queue'
-      ? 'queue'
-      : 'steer';
-  } catch {
-    return 'steer';
-  }
-}
-
-export function saveLiveEnterBehavior(behavior: LiveEnterBehavior): void {
-  saveItem(LIVE_ENTER_BEHAVIOR_STORAGE_KEY, behavior);
-}
-
-function normalizeImagePasteQuality(value: unknown): ImagePasteQuality {
-  return value === 'high' || value === 'compact' ? value : 'original';
-}
-
-export function loadImagePasteQuality(): ImagePasteQuality {
-  try {
-    return normalizeImagePasteQuality(getLocalStorage()?.getItem(IMAGE_PASTE_QUALITY_STORAGE_KEY));
-  } catch {
-    return 'original';
-  }
-}
-
-export function saveImagePasteQuality(quality: ImagePasteQuality): void {
-  saveItem(IMAGE_PASTE_QUALITY_STORAGE_KEY, quality);
-}
-
-export function loadDiffView(): DiffViewMode {
-  try {
-    return getLocalStorage()?.getItem(DIFF_VIEW_STORAGE_KEY) === 'split' ? 'split' : 'unified';
-  } catch {
-    return 'unified';
-  }
-}
-
-export function saveDiffView(mode: DiffViewMode): void {
-  saveItem(DIFF_VIEW_STORAGE_KEY, mode);
-}
-
-export type LibraryView = 'grid' | 'list';
-
-export function loadLibraryView(): LibraryView {
-  try {
-    return getLocalStorage()?.getItem(LIBRARY_VIEW_STORAGE_KEY) === 'list' ? 'list' : 'grid';
-  } catch {
-    return 'grid';
-  }
-}
-
-export function saveLibraryView(view: LibraryView): void {
-  saveItem(LIBRARY_VIEW_STORAGE_KEY, view);
-}
-
-function normalizeSideChatPlacement(value: unknown): SideChatDefaultPlacement {
-  return value === 'floating' ? 'floating' : 'docked';
-}
-
-export function loadSideChatPlacement(): SideChatDefaultPlacement {
-  try {
-    return normalizeSideChatPlacement(getLocalStorage()?.getItem(SIDE_CHAT_PLACEMENT_STORAGE_KEY));
-  } catch {
-    return 'docked';
-  }
-}
-
-export function saveSideChatPlacement(placement: SideChatDefaultPlacement): void {
-  saveItem(SIDE_CHAT_PLACEMENT_STORAGE_KEY, placement);
-}
-
-// Which voice speaks in voice mode. The harness publishes its own voices when a
-// voice session opens; an empty value leaves the choice to it.
-export function loadDefaultVoice(): string {
-  try {
-    // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing -- empty string means use the harness default
-    return getLocalStorage()?.getItem(DEFAULT_VOICE_STORAGE_KEY) || '';
-  } catch {
-    return '';
-  }
-}
-
-export function saveDefaultVoice(voice: string): void {
-  saveItem(DEFAULT_VOICE_STORAGE_KEY, voice);
-}
-
-// The voices the harness last said it has. Settings has no conversation to ask,
-// and the app must not offer a voice the harness would refuse, so it offers
-// what it was last told and nothing until it has been told once.
-export function loadKnownVoices(): string[] {
-  try {
-    const raw: unknown = JSON.parse(getLocalStorage()?.getItem(KNOWN_VOICES_STORAGE_KEY) ?? '[]');
-    if (!Array.isArray(raw)) return [];
-    return raw.filter((voice): voice is string => typeof voice === 'string');
-  } catch {
-    return [];
-  }
-}
-
-export function saveKnownVoices(voices: string[]): void {
-  saveItem(KNOWN_VOICES_STORAGE_KEY, JSON.stringify(voices));
-}
-
-// How much of the agent's work is spoken while it runs. Brief is the default;
-// only someone who asked for the running account keeps commentary.
-function normalizeNarrationMode(value: unknown): VoiceNarration {
-  return value === 'commentary' ? 'commentary' : 'brief';
-}
-
-export function loadNarrationMode(): VoiceNarration {
-  try {
-    return normalizeNarrationMode(getLocalStorage()?.getItem(NARRATION_MODE_STORAGE_KEY));
-  } catch {
-    return 'brief';
-  }
-}
-
-export function saveNarrationMode(mode: VoiceNarration): void {
-  saveItem(NARRATION_MODE_STORAGE_KEY, mode);
-}
-
-export function loadReviewScope(): DiffScope {
-  try {
-    const raw = getLocalStorage()?.getItem(REVIEW_SCOPE_STORAGE_KEY) as DiffScope | null;
-    return raw && DIFF_SCOPES.includes(raw) ? raw : 'unstaged';
-  } catch {
-    return 'unstaged';
-  }
-}
-
-export function saveReviewScope(scope: DiffScope): void {
-  saveItem(REVIEW_SCOPE_STORAGE_KEY, scope);
-}
-
-export function loadWorkspaceCwds(): string[] {
-  try {
-    const raw = getLocalStorage()?.getItem(WORKSPACES_STORAGE_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw) as unknown;
-    if (!Array.isArray(parsed)) return [];
-    return parsed.filter((item): item is string => typeof item === 'string' && item.length > 0);
-  } catch {
-    return [];
-  }
-}
-
-export function saveWorkspaceCwds(cwds: string[]): void {
-  saveItem(WORKSPACES_STORAGE_KEY, JSON.stringify(cwds));
-}
-
-function sanitizeRevealEarlierCwds(value: unknown): string[] {
-  if (!Array.isArray(value)) return [];
-  const cwds = value.filter((cwd): cwd is string => typeof cwd === 'string' && cwd.length > 0);
-  return [...new Set(cwds)];
-}
-
-export function loadPersistedUiState(): Partial<PersistedUiState> {
-  try {
-    const raw = getLocalStorage()?.getItem(UI_STATE_STORAGE_KEY);
-    if (!raw) return {};
-    const parsed = JSON.parse(raw) as Partial<PersistedUiState>;
-    return {
-      ...sanitizePersistedPrWorkspace(parsed.prWorkspaceCwd, parsed.prWorkspaceNumber),
-      prBacklogIds: sanitizePersistedPrBacklog(parsed.prBacklogIds),
-      revealEarlierCwds: sanitizeRevealEarlierCwds(parsed.revealEarlierCwds),
-      activeAppSessionId:
-        typeof parsed.activeAppSessionId === 'string' ? parsed.activeAppSessionId : null,
-      rightPanelOpen:
-        typeof parsed.rightPanelOpen === 'boolean' ? parsed.rightPanelOpen : undefined,
-      utilityPanels: sanitizeUtilityPanels(parsed.utilityPanels),
-      sidebarCollapsed:
-        typeof parsed.sidebarCollapsed === 'boolean' ? parsed.sidebarCollapsed : undefined,
-      sidebarWidth:
-        typeof parsed.sidebarWidth === 'number'
-          ? clampSidebarWidth(parsed.sidebarWidth)
-          : undefined,
-      specMode: typeof parsed.specMode === 'boolean' ? parsed.specMode : undefined,
-      missionControlMode:
-        typeof parsed.missionControlMode === 'boolean' ? parsed.missionControlMode : undefined,
-      browsers: loadPersistedBrowsers(parsed.browsers),
-      mainView:
-        parsed.mainView === 'session' ||
-        parsed.mainView === 'pull-requests' ||
-        parsed.mainView === 'automations' ||
-        parsed.mainView === 'projects' ||
-        parsed.mainView === 'library'
-          ? parsed.mainView
-          : undefined,
-    };
-  } catch {
-    return {};
-  }
 }
 
 export interface PersistedUiStateSource {
@@ -380,6 +83,254 @@ export interface PersistedUiStateSource {
   revealEarlierCwds: string[];
 }
 
+const PROVIDERS: readonly ProviderKind[] = PROVIDER_KINDS;
+const MAIN_VIEWS: readonly MainView[] = [
+  'session',
+  'pull-requests',
+  'automations',
+  'projects',
+  'library',
+];
+const isDiffScope = (value: unknown): value is DiffScope =>
+  DIFF_SCOPES.some((item) => item === value);
+const isMainView = (value: unknown): value is MainView => MAIN_VIEWS.some((item) => item === value);
+
+const defaultAgentConfig: AgentConfig = {
+  worker: { modelId: undefined, reasoning: 'medium' },
+  validator: { modelId: undefined, reasoning: 'medium' },
+};
+
+const AGENT_CONFIG_STORAGE_KEY = 'droid-agent-config-v2';
+const HARNESS_MODELS_STORAGE_KEY = 'droid-harness-models-v1';
+// Global compaction model: 'current-model' means each session compacts with
+// whatever model it is currently using; otherwise a specific model id is used
+// for compaction across every session.
+const COMPACTION_MODEL_STORAGE_KEY = 'droid-compaction-model';
+const LIVE_ENTER_BEHAVIOR_STORAGE_KEY = 'droid-live-enter-behavior';
+const IMAGE_PASTE_QUALITY_STORAGE_KEY = 'droid-image-paste-quality';
+const DIFF_VIEW_STORAGE_KEY = 'droid-diff-view';
+const LIBRARY_VIEW_STORAGE_KEY = 'droidex-library-view';
+const SIDE_CHAT_PLACEMENT_STORAGE_KEY = 'droid-side-chat-placement';
+const DEFAULT_VOICE_STORAGE_KEY = 'droid-default-voice';
+const KNOWN_VOICES_STORAGE_KEY = 'droid-known-voices';
+const NARRATION_MODE_STORAGE_KEY = 'droid-narration-mode';
+const REVIEW_SCOPE_STORAGE_KEY = 'droid-review-scope';
+export const WORKSPACES_STORAGE_KEY = 'droid-workspaces';
+const SESSION_LAST_SEEN_STORAGE_KEY = 'droid-session-last-seen-v1';
+const SHORTCUTS_STORAGE_KEY = 'droid-shortcuts-v1';
+const UI_STATE_STORAGE_KEY = 'droid-ui-state-v2';
+
+function readItem(key: string): string | null {
+  try {
+    return getLocalStorage()?.getItem(key) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+function readNonEmpty(key: string): string | undefined {
+  const value = readItem(key);
+  return value !== null && value.length > 0 ? value : undefined;
+}
+
+function readJson(key: string): unknown {
+  const raw = readItem(key);
+  if (!raw) return undefined;
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return undefined;
+  }
+}
+
+// A failed write (quota, restricted storage) keeps the in-memory value, so the
+// setting holds for this run and reverts on the next launch.
+function saveItem(key: string, value: string): void {
+  try {
+    getLocalStorage()?.setItem(key, value);
+  } catch {
+    /* keep the in-memory value */
+  }
+}
+
+function saveJson(key: string, value: unknown): void {
+  saveItem(key, JSON.stringify(value));
+}
+
+export function loadHarnessModels(): HarnessModels {
+  const models: HarnessModels = { droid: {}, claude: {}, codex: {}, devin: {}, opencode: {} };
+  const parsed = readJson(HARNESS_MODELS_STORAGE_KEY);
+  if (!isRecord(parsed)) return models;
+  for (const provider of PROVIDERS) {
+    const entry = parsed[provider];
+    if (!isRecord(entry)) continue;
+    if (typeof entry.modelId === 'string' && entry.modelId)
+      models[provider].modelId = entry.modelId;
+    if (isReasoningEffort(entry.reasoning)) models[provider].reasoning = entry.reasoning;
+  }
+  return models;
+}
+
+export function saveHarnessModels(models: HarnessModels): void {
+  saveJson(HARNESS_MODELS_STORAGE_KEY, models);
+}
+
+export function loadAgentConfig(): AgentConfig {
+  const parsed = readJson(AGENT_CONFIG_STORAGE_KEY);
+  if (!isRecord(parsed)) return defaultAgentConfig;
+  return {
+    worker: readAgentConfig(parsed.worker, defaultAgentConfig.worker),
+    validator: readAgentConfig(parsed.validator, defaultAgentConfig.validator),
+  };
+}
+
+function readAgentConfig(value: unknown, fallback: AgentModelConfig): AgentModelConfig {
+  if (!isRecord(value)) return fallback;
+  return {
+    modelId: typeof value.modelId === 'string' && value.modelId ? value.modelId : fallback.modelId,
+    reasoning: isReasoningEffort(value.reasoning) ? value.reasoning : fallback.reasoning,
+  };
+}
+
+export function saveAgentConfig(config: AgentConfig): void {
+  saveJson(AGENT_CONFIG_STORAGE_KEY, config);
+}
+
+export function loadCompactionModel(): string {
+  return readNonEmpty(COMPACTION_MODEL_STORAGE_KEY) ?? 'current-model';
+}
+
+export function saveCompactionModel(value: string): void {
+  saveItem(COMPACTION_MODEL_STORAGE_KEY, value);
+}
+
+export function loadLiveEnterBehavior(): LiveEnterBehavior {
+  return readItem(LIVE_ENTER_BEHAVIOR_STORAGE_KEY) === 'queue' ? 'queue' : 'steer';
+}
+
+export function saveLiveEnterBehavior(behavior: LiveEnterBehavior): void {
+  saveItem(LIVE_ENTER_BEHAVIOR_STORAGE_KEY, behavior);
+}
+
+export function loadImagePasteQuality(): ImagePasteQuality {
+  const value = readItem(IMAGE_PASTE_QUALITY_STORAGE_KEY);
+  return value === 'high' || value === 'compact' ? value : 'original';
+}
+
+export function saveImagePasteQuality(quality: ImagePasteQuality): void {
+  saveItem(IMAGE_PASTE_QUALITY_STORAGE_KEY, quality);
+}
+
+export function loadDiffView(): DiffViewMode {
+  return readItem(DIFF_VIEW_STORAGE_KEY) === 'split' ? 'split' : 'unified';
+}
+
+export function saveDiffView(mode: DiffViewMode): void {
+  saveItem(DIFF_VIEW_STORAGE_KEY, mode);
+}
+
+export function loadLibraryView(): LibraryView {
+  return readItem(LIBRARY_VIEW_STORAGE_KEY) === 'list' ? 'list' : 'grid';
+}
+
+export function saveLibraryView(view: LibraryView): void {
+  saveItem(LIBRARY_VIEW_STORAGE_KEY, view);
+}
+
+export function loadSideChatPlacement(): SideChatDefaultPlacement {
+  return readItem(SIDE_CHAT_PLACEMENT_STORAGE_KEY) === 'floating' ? 'floating' : 'docked';
+}
+
+export function saveSideChatPlacement(placement: SideChatDefaultPlacement): void {
+  saveItem(SIDE_CHAT_PLACEMENT_STORAGE_KEY, placement);
+}
+
+// Which voice speaks in voice mode. The harness publishes its own voices when a
+// voice session opens; an empty value leaves the choice to it.
+export function loadDefaultVoice(): string {
+  return readNonEmpty(DEFAULT_VOICE_STORAGE_KEY) ?? '';
+}
+
+export function saveDefaultVoice(voice: string): void {
+  saveItem(DEFAULT_VOICE_STORAGE_KEY, voice);
+}
+
+// The voices the harness last said it has. Settings has no conversation to ask,
+// and the app must not offer a voice the harness would refuse, so it offers
+// what it was last told and nothing until it has been told once.
+export function loadKnownVoices(): string[] {
+  const parsed = readJson(KNOWN_VOICES_STORAGE_KEY);
+  return Array.isArray(parsed)
+    ? parsed.filter((voice): voice is string => typeof voice === 'string')
+    : [];
+}
+
+export function saveKnownVoices(voices: string[]): void {
+  saveJson(KNOWN_VOICES_STORAGE_KEY, voices);
+}
+
+// How much of the agent's work is spoken while it runs. Brief is the default;
+// only someone who asked for the running account keeps commentary.
+export function loadNarrationMode(): VoiceNarration {
+  return readItem(NARRATION_MODE_STORAGE_KEY) === 'commentary' ? 'commentary' : 'brief';
+}
+
+export function saveNarrationMode(mode: VoiceNarration): void {
+  saveItem(NARRATION_MODE_STORAGE_KEY, mode);
+}
+
+export function loadReviewScope(): DiffScope {
+  const raw = readItem(REVIEW_SCOPE_STORAGE_KEY);
+  return isDiffScope(raw) ? raw : 'unstaged';
+}
+
+export function saveReviewScope(scope: DiffScope): void {
+  saveItem(REVIEW_SCOPE_STORAGE_KEY, scope);
+}
+
+export function loadWorkspaceCwds(): string[] {
+  const parsed = readJson(WORKSPACES_STORAGE_KEY);
+  return Array.isArray(parsed)
+    ? parsed.filter((item): item is string => typeof item === 'string' && item.length > 0)
+    : [];
+}
+
+export function saveWorkspaceCwds(cwds: string[]): void {
+  saveJson(WORKSPACES_STORAGE_KEY, cwds);
+}
+
+function sanitizeRevealEarlierCwds(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  return [
+    ...new Set(value.filter((cwd): cwd is string => typeof cwd === 'string' && cwd.length > 0)),
+  ];
+}
+
+function optionalBoolean(value: unknown): boolean | undefined {
+  return typeof value === 'boolean' ? value : undefined;
+}
+
+export function loadPersistedUiState(): Partial<PersistedUiState> {
+  const parsed = readJson(UI_STATE_STORAGE_KEY);
+  if (!isRecord(parsed)) return {};
+  return {
+    ...sanitizePersistedPrWorkspace(parsed.prWorkspaceCwd, parsed.prWorkspaceNumber),
+    prBacklogIds: sanitizePersistedPrBacklog(parsed.prBacklogIds),
+    revealEarlierCwds: sanitizeRevealEarlierCwds(parsed.revealEarlierCwds),
+    activeAppSessionId:
+      typeof parsed.activeAppSessionId === 'string' ? parsed.activeAppSessionId : null,
+    rightPanelOpen: optionalBoolean(parsed.rightPanelOpen),
+    utilityPanels: sanitizeUtilityPanels(parsed.utilityPanels),
+    sidebarCollapsed: optionalBoolean(parsed.sidebarCollapsed),
+    sidebarWidth:
+      typeof parsed.sidebarWidth === 'number' ? clampSidebarWidth(parsed.sidebarWidth) : undefined,
+    specMode: optionalBoolean(parsed.specMode),
+    missionControlMode: optionalBoolean(parsed.missionControlMode),
+    browsers: loadPersistedBrowsers(parsed.browsers),
+    mainView: isMainView(parsed.mainView) ? parsed.mainView : undefined,
+  };
+}
+
 export function savePersistedUiState(state: PersistedUiStateSource): void {
   const snapshot: PersistedUiState = {
     activeAppSessionId: state.activeAppSessionId,
@@ -396,49 +347,38 @@ export function savePersistedUiState(state: PersistedUiStateSource): void {
     prBacklogIds: state.prBacklogIds,
     revealEarlierCwds: state.revealEarlierCwds,
   };
-  saveItem(UI_STATE_STORAGE_KEY, JSON.stringify(snapshot));
+  saveJson(UI_STATE_STORAGE_KEY, snapshot);
 }
 
 export function loadShortcutBindings(): ShortcutBindings {
   const bindings = defaultShortcutBindings();
-  try {
-    const raw = getLocalStorage()?.getItem(SHORTCUTS_STORAGE_KEY);
-    if (!raw) return bindings;
-    const parsed = JSON.parse(raw) as Record<string, unknown>;
-    for (const { action } of SHORTCUT_DEFINITIONS) {
-      const chord = parsed[action];
-      if (typeof chord !== 'string') continue;
-      // A stored chord without the primary modifier would fire on ordinary
-      // typing, so a hand-edited or corrupted entry keeps the default.
-      if (parseChord(chord)?.meta) bindings[action] = chord;
-    }
-    return bindings;
-  } catch {
-    return bindings;
+  const parsed = readJson(SHORTCUTS_STORAGE_KEY);
+  if (!isRecord(parsed)) return bindings;
+  for (const { action } of SHORTCUT_DEFINITIONS) {
+    const chord = parsed[action];
+    // A stored chord without the primary modifier would fire on ordinary
+    // typing, so a hand-edited or corrupted entry keeps the default.
+    if (typeof chord === 'string' && parseChord(chord)?.meta) bindings[action] = chord;
   }
+  return bindings;
 }
 
 export function saveShortcutBindings(bindings: ShortcutBindings): void {
-  saveItem(SHORTCUTS_STORAGE_KEY, JSON.stringify(bindings));
+  saveJson(SHORTCUTS_STORAGE_KEY, bindings);
 }
 
 export function loadSessionLastSeen(): Record<string, number> {
-  try {
-    const raw = getLocalStorage()?.getItem(SESSION_LAST_SEEN_STORAGE_KEY);
-    if (!raw) return {};
-    const parsed = JSON.parse(raw) as Record<string, unknown>;
-    const out: Record<string, number> = {};
-    for (const [id, value] of Object.entries(parsed)) {
-      if (typeof value === 'number' && Number.isFinite(value)) out[id] = value;
-    }
-    return out;
-  } catch {
-    return {};
+  const parsed = readJson(SESSION_LAST_SEEN_STORAGE_KEY);
+  if (!isRecord(parsed)) return {};
+  const out: Record<string, number> = {};
+  for (const [id, value] of Object.entries(parsed)) {
+    if (typeof value === 'number' && Number.isFinite(value)) out[id] = value;
   }
+  return out;
 }
 
 export function saveSessionLastSeen(map: Record<string, number>): void {
-  saveItem(SESSION_LAST_SEEN_STORAGE_KEY, JSON.stringify(map));
+  saveJson(SESSION_LAST_SEEN_STORAGE_KEY, map);
 }
 
 export function sanitizeAgentConfig(config: AgentConfig, models: ModelInfo[]): AgentConfig {
@@ -449,20 +389,18 @@ export function sanitizeAgentConfig(config: AgentConfig, models: ModelInfo[]): A
   };
 }
 
+function sanitizeReasoning(current: ReasoningEffort, model: ModelInfo): ReasoningEffort {
+  const supported = model.supportedReasoningEfforts;
+  if (supported?.length) {
+    return supported.includes(current) ? current : (model.defaultReasoningEffort ?? supported[0]);
+  }
+  return model.defaultReasoningEffort ?? current;
+}
+
 function sanitizeAgent(config: AgentModelConfig, models: ModelInfo[]): AgentModelConfig {
   if (!config.modelId) return config;
   const model = models.find((item) => item.id === config.modelId);
   if (!model) return { modelId: undefined, reasoning: config.reasoning };
-  const supported = model.supportedReasoningEfforts;
-  if (supported?.length && !supported.includes(config.reasoning)) {
-    return { modelId: config.modelId, reasoning: model.defaultReasoningEffort ?? supported[0] };
-  }
-  if (
-    !supported?.length &&
-    model.defaultReasoningEffort &&
-    config.reasoning !== model.defaultReasoningEffort
-  ) {
-    return { modelId: config.modelId, reasoning: model.defaultReasoningEffort };
-  }
-  return config;
+  const reasoning = sanitizeReasoning(config.reasoning, model);
+  return reasoning === config.reasoning ? config : { modelId: config.modelId, reasoning };
 }

@@ -4,8 +4,7 @@
 
 import { readCanvasThumbnail } from '../../lib/desktop';
 import { base64 } from './captureCanvasImage';
-import type { RevisionRef } from '@droidex/protocol';
-import { MAX_TILE_BASE64_LENGTH } from './wireValidation';
+import { MAX_TILE_BASE64_LENGTH, type RevisionRef } from '@droidex/protocol';
 
 /** Five times a library picker row's 64 px tile. */
 export const LIBRARY_THUMBNAIL_WIDTH_PX = 320;

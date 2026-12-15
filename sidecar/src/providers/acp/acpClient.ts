@@ -4,9 +4,8 @@ import {
   ClientApp,
   ndJsonStream,
   RequestError,
+  type ClientCapabilities,
   type ClientConnection,
-  type CreateElicitationRequest,
-  type CreateElicitationResponse,
   type InitializeResponse,
   type RequestPermissionRequest,
   type RequestPermissionResponse,
@@ -16,80 +15,80 @@ import {
   applyBackgroundPriority,
   backgroundInvocation,
 } from '../../processes/subprocessPriority.js';
-import { wrapOpenCodeInvocation } from './opencodeExecutable.js';
-import { openCodeEnvironment } from './opencodePermissionConfig.js';
 
-export class OpenCodeLaunchError extends Error {
-  constructor(cause: Error) {
-    super(cause.message, { cause });
-    this.name = 'OpenCodeLaunchError';
-  }
+interface AcpClientOptions {
+  label: string;
+  cwd: string;
+  command: string;
+  args: string[];
+  env: Record<string, string>;
+  windowsVerbatimArguments?: boolean;
+  filterJsonRpcStdout?: boolean;
+  clientCapabilities: ClientCapabilities;
+  update: (notification: SessionNotification) => void;
+  permission: (request: RequestPermissionRequest) => Promise<RequestPermissionResponse>;
+  configureApp?: (app: ClientApp) => void;
+  wrapLaunchError?: (failure: Error) => Error;
+  isLaunchError?: (error: unknown) => boolean;
 }
 
-export function openCodeAuthRequiredError(error: unknown): Error | undefined {
-  if (error instanceof RequestError && error.code === -32000)
-    return new Error(
-      'OpenCode requires authentication. Run `opencode auth login` in the terminal, then retry.',
-    );
-  return undefined;
-}
-
-export class OpenCodeClient {
+export class AcpClient {
   readonly connection: ClientConnection;
   readonly closed: Promise<Error | undefined>;
   private readonly child: ChildProcessWithoutNullStreams;
   private stderr = '';
   private stopping = false;
-  private failure: Error | undefined;
+  private failure?: Error;
   private settle!: (error: Error | undefined) => void;
   private stopPromise?: Promise<void>;
   isClosed = false;
 
-  constructor(
-    executable: string,
-    cwd: string,
-    handlers: {
-      update: (notification: SessionNotification) => void;
-      permission: (request: RequestPermissionRequest) => Promise<RequestPermissionResponse>;
-      elicitation: (request: CreateElicitationRequest) => Promise<CreateElicitationResponse>;
-    },
-    extraEnv?: Record<string, string>,
-  ) {
+  constructor(private readonly options: AcpClientOptions) {
     this.closed = new Promise((resolve) => {
       this.settle = resolve;
     });
-    const invocation = wrapOpenCodeInvocation(executable, ['acp']);
-    const env = extraEnv ? { ...openCodeEnvironment(), ...extraEnv } : openCodeEnvironment();
-    const launch = backgroundInvocation(invocation.execPath, invocation.execArgs, { cwd, env });
+    const launch = backgroundInvocation(options.command, options.args, {
+      cwd: options.cwd,
+      env: options.env,
+    });
     this.child = spawn(launch.command, launch.args, {
-      cwd,
-      env,
+      cwd: options.cwd,
+      env: options.env,
       stdio: 'pipe',
-      windowsVerbatimArguments: invocation.windowsVerbatimArguments,
+      windowsVerbatimArguments: options.windowsVerbatimArguments,
     });
     applyBackgroundPriority(this.child);
     this.child.stderr.setEncoding('utf8').on('data', (chunk: string) => {
       this.stderr = (this.stderr + chunk).slice(-4096);
     });
-    this.connection = new ClientApp()
+    const app = new ClientApp()
       .onNotification('session/update', ({ params }) => {
-        handlers.update(params);
+        options.update(params);
       })
-      .onRequest('session/request_permission', ({ params }) => handlers.permission(params))
-      .onRequest('elicitation/create', ({ params }) => handlers.elicitation(params))
-      .connect(ndJsonStream(Writable.toWeb(this.child.stdin), jsonRpcLines(this.child.stdout)));
+      .onRequest('session/request_permission', ({ params }) => options.permission(params));
+    options.configureApp?.(app);
+    const readable = options.filterJsonRpcStdout
+      ? jsonRpcLines(this.child.stdout)
+      : rawStdoutStream(this.child.stdout);
+    this.connection = app.connect(ndJsonStream(Writable.toWeb(this.child.stdin), readable));
+    this.child.stdin.on('error', (error) => {
+      if (this.stopping || this.isClosed) return;
+      this.connection.close(error);
+      this.child.kill('SIGKILL');
+    });
     this.child.on('error', (error) => {
       this.finish(error);
     });
     const exited = (code: number | null, signal: NodeJS.Signals | null) => {
+      const detail = this.stderr.trim() ? ` ${this.stderr.trim()}` : '';
       this.finish(
         this.stopping
           ? undefined
-          : new Error(
-              `OpenCode exited (${signal ?? String(code)}).${this.stderr.trim() ? ` ${this.stderr.trim()}` : ''}`,
-            ),
+          : new Error(`${options.label} exited (${signal ?? String(code)}).${detail}`),
       );
     };
+    // A descendant that inherited stdout or stderr can hold 'close' back for its
+    // whole life; give the pipes a moment to drain, then settle on the exit.
     let drain: NodeJS.Timeout | undefined;
     this.child.on('exit', (code, signal) => {
       drain = setTimeout(() => {
@@ -118,30 +117,23 @@ export class OpenCodeClient {
         {
           protocolVersion: 1,
           clientInfo: { name: 'droidex', version: '1.0.0' },
-          clientCapabilities: {
-            terminal: false,
-            session: { compaction: {} },
-            elicitation: { form: {} },
-          },
+          clientCapabilities: this.options.clientCapabilities,
         },
         signal ? { cancellationSignal: signal, stopWaitingOnCancel: true } : undefined,
       );
     } catch (error) {
-      // A process that cannot start or exits before answering initialize is an
-      // executable failure; a JSON-RPC rejection is not. stdout can close before
-      // the child close event records that failure, so wait for the process.
-      if (!(error instanceof RequestError)) {
+      if (this.options.wrapLaunchError && !(error instanceof RequestError)) {
         const failure =
           this.failure ??
           (this.connection.signal.aborted && !this.isClosed ? await this.closed : undefined);
-        if (failure) throw new OpenCodeLaunchError(failure);
+        if (failure) throw this.options.wrapLaunchError(failure);
       }
       throw error;
     }
   }
 
   async diagnostic(error: unknown): Promise<Error> {
-    if (error instanceof OpenCodeLaunchError) return error;
+    if (this.options.isLaunchError?.(error) && error instanceof Error) return error;
     if (this.connection.signal.aborted && !this.isClosed) await this.closed;
     return this.failure ?? (error instanceof Error ? error : new Error(String(error)));
   }
@@ -168,6 +160,7 @@ export class OpenCodeClient {
     this.isClosed = true;
     this.failure = error;
     this.connection.close(error);
+    // An orphan that inherited the pipes would otherwise keep them, and the sidecar, alive.
     this.child.stdin.destroy();
     this.child.stdout.destroy();
     this.child.stderr.destroy();
@@ -175,7 +168,23 @@ export class OpenCodeClient {
   }
 }
 
-// OpenCode plugins can write plain stdout lines; JSON-RPC frames are objects.
+function rawStdoutStream(
+  stdout: ChildProcessWithoutNullStreams['stdout'],
+): ReadableStream<Uint8Array> {
+  const output = stdout[Symbol.asyncIterator]();
+  return new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      const chunk = await output.next();
+      if (chunk.done) controller.close();
+      else controller.enqueue(new Uint8Array(chunk.value));
+    },
+    async cancel() {
+      await output.return?.();
+    },
+  });
+}
+
+// Plugins can write plain stdout lines; JSON-RPC frames are objects.
 function jsonRpcLines(
   stdout: ChildProcessWithoutNullStreams['stdout'],
 ): ReadableStream<Uint8Array> {

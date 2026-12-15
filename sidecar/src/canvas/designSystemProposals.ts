@@ -6,7 +6,7 @@
 // Neither tells the agent anything: its next read shows the outcome.
 
 import { randomUUID } from 'node:crypto';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 import type {
   DesignSystemProposal,
   DesignSystemProposalRef,

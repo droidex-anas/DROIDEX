@@ -1,0 +1,39 @@
+import { z } from 'zod/v3';
+import { utf8ByteLength } from '../constants.js';
+
+export const finiteNum = z.number().finite();
+export const nonNegInt = z.number().int().safe().nonnegative();
+export const posInt = z.number().int().safe().positive();
+export const nonEmptyStr = z.string().min(1);
+export const boundedStr = (max: number) => z.string().min(1).max(max);
+export const boundedInt = (min: number, max: number) => z.number().int().safe().min(min).max(max);
+export const plainRecord = z.record(z.string(), z.unknown());
+
+export const wireId = boundedStr(128);
+export const wireText = boundedStr(2_000);
+export const appSessionIdSchema = boundedStr(200);
+export const assetIdSchema = z.string().regex(/^[0-9a-f]{64}$/);
+export const timestampSchema = z.string().refine((v) => !Number.isNaN(Date.parse(v)));
+
+export const autonomySchema = z.enum(['off', 'low', 'medium', 'high']);
+export const reasoningEffortSchema = z.enum([
+  'off',
+  'none',
+  'minimal',
+  'low',
+  'medium',
+  'high',
+  'xhigh',
+  'max',
+  'ultra',
+  'dynamic',
+]);
+
+export function textOfAtMost(maxBytes: number, message?: string) {
+  return z
+    .string()
+    .refine(
+      (value) => utf8ByteLength(value) <= maxBytes,
+      message !== undefined ? { message } : undefined,
+    );
+}

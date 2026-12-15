@@ -1,7 +1,7 @@
 // The validated shape of every `canvas.*` request the pane may send. The
 // renderer mirror in protocol.ts must describe exactly what this accepts.
 
-import { z } from 'zod';
+import { z } from 'zod/v3';
 import { annotateCanvasInputSchema } from './canvasAnnotationSchema.js';
 import { documentIdSchema } from './designSystemDocument.js';
 import { DESIGN_SYSTEM_LIMITS, designSystemObjectSchema } from './designSystems.js';
@@ -12,13 +12,13 @@ import { MAX_KIT_CAPTURE_BASE64_LENGTH } from './kitCaptures.js';
 import { catalogNameSchema, propPicksSchema } from './kitCatalog.js';
 import {
   arrangeFramesInputSchema,
+  editElementInputSchema,
   removeFramesInputSchema,
   renameFrameInputSchema,
   reorderFramesInputSchema,
   setFrameHiddenInputSchema,
   undoRemovalInputSchema,
-} from './frameEditSchema.js';
-import { editElementInputSchema } from './elementEditSchema.js';
+} from '@droidex/protocol/wire';
 import type { CanvasCommand } from '@droidex/protocol';
 import {
   CANVAS_LIMITS,

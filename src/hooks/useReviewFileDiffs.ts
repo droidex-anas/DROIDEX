@@ -33,7 +33,7 @@ export function useReviewFileDiffs(
   const gen = useRef(0);
   const fileGen = useRef<Map<string, number>>(new Map());
 
-  const hardKey = `${cwd}\u0000${scope}\u0000${ignoreWhitespace}\u0000${appSessionId ?? ''}`;
+  const hardKey = `${cwd}\u0000${scope}\u0000${String(ignoreWhitespace)}\u0000${appSessionId ?? ''}`;
   const hardRef = useRef(hardKey);
   const versionsRef = useRef(fileVersions);
 

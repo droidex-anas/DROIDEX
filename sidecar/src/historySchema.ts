@@ -18,8 +18,7 @@ const APP_SESSIONS_PROVIDER_INDEX = `
 `;
 
 export function ensureCanonicalHistorySchema(db: DatabaseSync): void {
-  const row = db.prepare('PRAGMA user_version').get() as Record<string, unknown> | undefined;
-  const version = numberValue(row?.user_version) ?? 0;
+  const version = numberValue(db.prepare('PRAGMA user_version').get()?.user_version) ?? 0;
   const nonEmpty =
     db
       .prepare(
@@ -30,27 +29,27 @@ export function ensureCanonicalHistorySchema(db: DatabaseSync): void {
     createSchema(db);
     return;
   }
-  if (version === 1 || version === 2) {
-    if (!hasCanonicalHistorySchema(db, version)) throw new Error(historySchemaRecovery());
-    rebuildChildSessionsToV4(db, version);
-  } else if (version === 3 || version === 4) {
-    if (!hasCanonicalHistorySchema(db, version)) throw new Error(historySchemaRecovery());
-    if (version === 3) addChildSettledAt(db);
-  } else if (version !== HISTORY_SCHEMA_VERSION) {
-    throw new Error(historySchemaRecovery());
-  }
-  if (version < HISTORY_SCHEMA_VERSION) addChatPreferenceColumns(db);
+  migrateSchemaVersion(db, version);
   if (!hasCanonicalHistorySchema(db)) throw new Error(historySchemaRecovery());
   db.exec(APP_SESSIONS_PROVIDER_INDEX);
 }
 
-export function assertCanonicalHistorySchema(db: DatabaseSync): void {
-  const row = db.prepare('PRAGMA user_version').get() as Record<string, unknown> | undefined;
-  if (
-    (numberValue(row?.user_version) ?? 0) !== HISTORY_SCHEMA_VERSION ||
-    !hasCanonicalHistorySchema(db)
-  )
+function migrateSchemaVersion(db: DatabaseSync, version: number): void {
+  if (version === HISTORY_SCHEMA_VERSION) return;
+  if (version !== 1 && version !== 2 && version !== 3 && version !== 4) {
     throw new Error(historySchemaRecovery());
+  }
+  if (!hasCanonicalHistorySchema(db, version)) throw new Error(historySchemaRecovery());
+  if (version === 1 || version === 2) rebuildChildSessionsToV4(db, version);
+  else if (version === 3) addChildSettledAt(db);
+  addChatPreferenceColumns(db);
+}
+
+export function assertCanonicalHistorySchema(db: DatabaseSync): void {
+  const version = numberValue(db.prepare('PRAGMA user_version').get()?.user_version) ?? 0;
+  if (version !== HISTORY_SCHEMA_VERSION || !hasCanonicalHistorySchema(db)) {
+    throw new Error(historySchemaRecovery());
+  }
 }
 
 export function historySchemaRecovery(): string {
@@ -146,86 +145,113 @@ function createSchema(db: DatabaseSync): void {
     `);
 }
 
-const CANONICAL_TABLE_COLUMNS = {
-  app_sessions: [
-    'app_session_id',
-    'provider_session_id',
-    'compacted_from_provider_session_ids',
-    'session_purpose',
-    'interaction_mode',
-    'title',
-    'cwd',
-    'workspace_kind',
-    'updated_at',
-    'model_id',
-    'reasoning_effort',
-    'fast_mode',
-    'context_window_tokens',
-    'compaction_model',
-    'worker_model_id',
-    'worker_reasoning_effort',
-    'validator_model_id',
-    'validator_reasoning_effort',
-    'autonomy',
-    'tokens_in',
-    'tokens_out',
-    'context_tokens',
-    'context_remaining_tokens',
-    'context_accuracy',
-    'context_updated_at',
-    'max_context_tokens',
-    'auto_compactions',
-  ],
-  child_sessions: [
-    'parent_app_session_id',
-    'child_session_id',
-    'provider_session_id',
-    'previous_provider_session_ids',
-    'role',
-    'label',
-    'prompt',
-    'group_name',
-    'phase',
-    'status',
-    'model_id',
-    'reasoning_effort',
-    'spawn_link_kind',
-    'spawn_link_id',
-    'transcript_available',
-    'started_at',
-    'settled_at',
-    'updated_at',
-  ],
-  events: ['id', 'source_session_id', 'app_session_id', 'kind', 'ts'],
-  features: ['mission_id', 'feature_id', 'status', 'updated_at'],
-  progress: ['mission_id', 'key', 'ts'],
-  approvals: ['request_id', 'app_session_id', 'kind', 'created_at'],
-  questions: ['request_id', 'app_session_id', 'created_at'],
-  settings: ['scope', 'value_json', 'updated_at'],
-  catalog_cache: ['catalog', 'value_json', 'updated_at'],
+const CANONICAL_TABLES = {
+  app_sessions: {
+    columns: [
+      'app_session_id',
+      'provider_session_id',
+      'compacted_from_provider_session_ids',
+      'session_purpose',
+      'interaction_mode',
+      'title',
+      'cwd',
+      'workspace_kind',
+      'updated_at',
+      'model_id',
+      'reasoning_effort',
+      'fast_mode',
+      'context_window_tokens',
+      'compaction_model',
+      'worker_model_id',
+      'worker_reasoning_effort',
+      'validator_model_id',
+      'validator_reasoning_effort',
+      'autonomy',
+      'tokens_in',
+      'tokens_out',
+      'context_tokens',
+      'context_remaining_tokens',
+      'context_accuracy',
+      'context_updated_at',
+      'max_context_tokens',
+      'auto_compactions',
+    ],
+    primaryKey: ['app_session_id'],
+  },
+  child_sessions: {
+    columns: [
+      'parent_app_session_id',
+      'child_session_id',
+      'provider_session_id',
+      'previous_provider_session_ids',
+      'role',
+      'label',
+      'prompt',
+      'group_name',
+      'phase',
+      'status',
+      'model_id',
+      'reasoning_effort',
+      'spawn_link_kind',
+      'spawn_link_id',
+      'transcript_available',
+      'started_at',
+      'settled_at',
+      'updated_at',
+    ],
+    primaryKey: ['parent_app_session_id', 'child_session_id'],
+  },
+  events: {
+    columns: ['id', 'source_session_id', 'app_session_id', 'kind', 'ts'],
+    primaryKey: ['id'],
+  },
+  features: {
+    columns: ['mission_id', 'feature_id', 'status', 'updated_at'],
+    primaryKey: ['mission_id', 'feature_id'],
+  },
+  progress: {
+    columns: ['mission_id', 'key', 'ts'],
+    primaryKey: ['mission_id', 'key'],
+  },
+  approvals: {
+    columns: ['request_id', 'app_session_id', 'kind', 'created_at'],
+    primaryKey: ['request_id'],
+  },
+  questions: {
+    columns: ['request_id', 'app_session_id', 'created_at'],
+    primaryKey: ['request_id'],
+  },
+  settings: {
+    columns: ['scope', 'value_json', 'updated_at'],
+    primaryKey: ['scope'],
+  },
+  catalog_cache: {
+    columns: ['catalog', 'value_json', 'updated_at'],
+    primaryKey: ['catalog'],
+  },
 } as const;
 
 // A stored index is canonical for the version it was written at, not for the
 // one this build writes: each entry is the child shape that version shipped.
-const CHILD_SESSION_COLUMNS_BY_VERSION = {
-  1: CANONICAL_TABLE_COLUMNS.child_sessions.filter(
+const CHILD_SESSION_COLUMNS_BY_VERSION: Record<HistorySchemaVersion, readonly string[]> = {
+  1: CANONICAL_TABLES.child_sessions.columns.filter(
     (column) =>
       column !== 'previous_provider_session_ids' &&
       column !== 'group_name' &&
       column !== 'phase' &&
       column !== 'settled_at',
   ),
-  2: CANONICAL_TABLE_COLUMNS.child_sessions.filter(
+  2: CANONICAL_TABLES.child_sessions.columns.filter(
     (column) => column !== 'group_name' && column !== 'phase' && column !== 'settled_at',
   ),
-  3: CANONICAL_TABLE_COLUMNS.child_sessions.filter((column) => column !== 'settled_at'),
-  4: CANONICAL_TABLE_COLUMNS.child_sessions,
-  5: CANONICAL_TABLE_COLUMNS.child_sessions,
+  3: CANONICAL_TABLES.child_sessions.columns.filter((column) => column !== 'settled_at'),
+  4: CANONICAL_TABLES.child_sessions.columns,
+  5: CANONICAL_TABLES.child_sessions.columns,
 };
 
 // The two chat preferences arrived in v5; every earlier version stored the same
 // app_sessions table without them.
-const APP_SESSION_COLUMNS_BEFORE_V5 = CANONICAL_TABLE_COLUMNS.app_sessions.filter(
+const APP_SESSION_COLUMNS_BEFORE_V5 = CANONICAL_TABLES.app_sessions.columns.filter(
   (column) => column !== 'fast_mode' && column !== 'context_window_tokens',
 );
 
@@ -237,32 +263,18 @@ const CHILD_SCHEMA_CHECKS = [
   '(spawn_link_kind is not null and spawn_link_id is not null)',
 ] as const;
 
-const CANONICAL_PRIMARY_KEYS = {
-  app_sessions: ['app_session_id'],
-  child_sessions: ['parent_app_session_id', 'child_session_id'],
-  events: ['id'],
-  features: ['mission_id', 'feature_id'],
-  progress: ['mission_id', 'key'],
-  approvals: ['request_id'],
-  questions: ['request_id'],
-  settings: ['scope'],
-  catalog_cache: ['catalog'],
-} as const;
-
 function hasCanonicalHistorySchema(
   db: DatabaseSync,
   version: HistorySchemaVersion = HISTORY_SCHEMA_VERSION,
 ): boolean {
-  for (const table of Object.keys(CANONICAL_TABLE_COLUMNS)) {
+  for (const [table, spec] of Object.entries(CANONICAL_TABLES)) {
+    const expectedColumns = canonicalColumns(table, spec.columns, version);
     if (
-      !hasExactColumns(db, table, canonicalColumns(table, version)) ||
-      !hasPrimaryKey(
-        db,
-        table,
-        CANONICAL_PRIMARY_KEYS[table as keyof typeof CANONICAL_PRIMARY_KEYS],
-      )
-    )
+      !hasExactColumns(db, table, expectedColumns) ||
+      !hasPrimaryKey(db, table, spec.primaryKey)
+    ) {
       return false;
+    }
   }
   return (
     hasPartialUniqueIndex(
@@ -282,11 +294,16 @@ function hasCanonicalHistorySchema(
   );
 }
 
-function canonicalColumns(table: string, version: HistorySchemaVersion): readonly string[] {
+function canonicalColumns(
+  table: string,
+  currentColumns: readonly string[],
+  version: HistorySchemaVersion,
+): readonly string[] {
   if (table === 'child_sessions') return CHILD_SESSION_COLUMNS_BY_VERSION[version];
-  if (table === 'app_sessions')
-    return version === 5 ? CANONICAL_TABLE_COLUMNS.app_sessions : APP_SESSION_COLUMNS_BEFORE_V5;
-  return CANONICAL_TABLE_COLUMNS[table as keyof typeof CANONICAL_TABLE_COLUMNS];
+  if (table === 'app_sessions' && version < HISTORY_SCHEMA_VERSION) {
+    return APP_SESSION_COLUMNS_BEFORE_V5;
+  }
+  return currentColumns;
 }
 
 function hasExactColumns(db: DatabaseSync, table: string, expected: readonly string[]): boolean {
@@ -322,16 +339,18 @@ function hasPartialUniqueIndex(
   expectedColumns: readonly string[],
   expectedPredicate: string,
 ): boolean {
-  const index = (
-    db.prepare('PRAGMA index_list(child_sessions)').all() as Record<string, unknown>[]
-  ).find((row) => stringValue(row.name) === indexName);
+  const index = db
+    .prepare('PRAGMA index_list(child_sessions)')
+    .all()
+    .find((row) => stringValue(row.name) === indexName);
   if (!index || numberValue(index.unique) !== 1 || numberValue(index.partial) !== 1) return false;
-  const columns = (
-    db.prepare(`PRAGMA index_info(${indexName})`).all() as Record<string, unknown>[]
-  ).map((row) => stringValue(row.name));
+  const columns = db
+    .prepare(`PRAGMA index_info(${indexName})`)
+    .all()
+    .map((row) => stringValue(row.name));
   const schema = db
     .prepare("SELECT sql FROM sqlite_schema WHERE type = 'index' AND name = ?")
-    .get(indexName) as Record<string, unknown> | undefined;
+    .get(indexName);
   const sql = stringValue(schema?.sql)?.toLowerCase().replace(/\s+/g, ' ').trim().replace(/;$/, '');
   const expectedSql = `create unique index ${indexName} on child_sessions (${expectedColumns.join(', ')}) where ${expectedPredicate}`;
   return (
@@ -344,7 +363,7 @@ function hasPartialUniqueIndex(
 function childSchemaHasChecks(db: DatabaseSync, version: HistorySchemaVersion): boolean {
   const row = db
     .prepare("SELECT sql FROM sqlite_schema WHERE type = 'table' AND name = 'child_sessions'")
-    .get() as Record<string, unknown> | undefined;
+    .get();
   const sql = stringValue(row?.sql)?.toLowerCase().replace(/\s+/g, ' ');
   const statusCheck =
     version >= 3

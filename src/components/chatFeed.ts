@@ -136,6 +136,125 @@ function sameFileChange(a: FileChange, b: FileChange): boolean {
   );
 }
 
+function sameRefs<T>(a: readonly T[], b: readonly T[]): boolean {
+  return a.length === b.length && a.every((item, i) => item === b[i]);
+}
+
+function sameFeedChanges(a: readonly FeedChange[], b: readonly FeedChange[]): boolean {
+  return (
+    a.length === b.length &&
+    a.every((change, i) => change.event === b[i].event && change.pending === b[i].pending)
+  );
+}
+
+type SingleEventFeedItem = Extract<
+  FeedItem,
+  {
+    type:
+      | 'message'
+      | 'status'
+      | 'child_session'
+      | 'thinking'
+      | 'error'
+      | 'diff'
+      | 'generated_image'
+      | 'canvas_artifact';
+  }
+>;
+
+type GroupFeedItem = Exclude<FeedItem, SingleEventFeedItem>;
+
+const SINGLE_EVENT_TYPES: ReadonlySet<string> = new Set([
+  'message',
+  'status',
+  'child_session',
+  'thinking',
+  'error',
+  'diff',
+  'generated_image',
+  'canvas_artifact',
+]);
+
+function isSingleEventItem(item: FeedItem): item is SingleEventFeedItem {
+  return SINGLE_EVENT_TYPES.has(item.type);
+}
+
+function singleEventExtraKey(item: SingleEventFeedItem): unknown {
+  switch (item.type) {
+    case 'thinking':
+      return item.durationMs;
+    case 'error':
+      return item.attempts;
+    case 'diff':
+      return item.pending;
+    case 'generated_image':
+      return item.result;
+    case 'canvas_artifact':
+      return item.activity.revisionId;
+    case 'message':
+    case 'status':
+    case 'child_session':
+      return undefined;
+  }
+}
+
+function sameSingleEventItem(a: SingleEventFeedItem, b: SingleEventFeedItem): boolean {
+  return a.event === b.event && singleEventExtraKey(a) === singleEventExtraKey(b);
+}
+
+function sameWorkedItem(
+  a: Extract<FeedItem, { type: 'worked' }>,
+  b: Extract<FeedItem, { type: 'worked' }>,
+): boolean {
+  return (
+    a.durationMs === b.durationMs &&
+    a.runningSince === b.runningSince &&
+    a.label === b.label &&
+    a.step === b.step &&
+    a.items.length === b.items.length &&
+    a.items.every((item, i) => sameFeedEvents(item, b.items[i]))
+  );
+}
+
+function sameTurnChangesItem(a: TurnChangesItem, b: TurnChangesItem): boolean {
+  return (
+    a.tailEventId === b.tailEventId &&
+    a.files.length === b.files.length &&
+    a.files.every((file, i) => sameFileChange(file, b.files[i]))
+  );
+}
+
+function sameBrowserItem(
+  a: Extract<FeedItem, { type: 'browser' }>,
+  b: Extract<FeedItem, { type: 'browser' }>,
+): boolean {
+  return a.ended === b.ended && sameRefs(a.events, b.events);
+}
+
+type ListFeedItem = Extract<
+  GroupFeedItem,
+  { type: 'tools' | 'child_sessions' | 'diffs' | 'browser' }
+>;
+
+function sameListFeedItem(a: ListFeedItem, b: GroupFeedItem): boolean {
+  switch (a.type) {
+    case 'tools':
+    case 'child_sessions':
+      return b.type === a.type && sameRefs(a.events, b.events);
+    case 'diffs':
+      return b.type === 'diffs' && sameFeedChanges(a.changes, b.changes);
+    case 'browser':
+      return b.type === 'browser' && sameBrowserItem(a, b);
+  }
+}
+
+function sameGroupFeedItem(a: GroupFeedItem, b: GroupFeedItem): boolean {
+  if (a.type === 'turn_skeleton') return b.type === 'turn_skeleton' && a.outline === b.outline;
+  if (a.type === 'worked') return b.type === 'worked' && sameWorkedItem(a, b);
+  if (a.type === 'turnChanges') return b.type === 'turnChanges' && sameTurnChangesItem(a, b);
+  return sameListFeedItem(a, b);
+}
+
 // Two feed items render identically when they wrap the same underlying transcript
 // event objects. The store keeps prior events referentially stable and only swaps
 // the streaming tail event for a new object, so this ref check is enough: every
@@ -144,68 +263,8 @@ function sameFileChange(a: FileChange, b: FileChange): boolean {
 // value rather than object identity.
 export function sameFeedEvents(a: FeedItem, b: FeedItem): boolean {
   if (a.type !== b.type || a.key !== b.key) return false;
-  if (a.type === 'turn_skeleton' && b.type === 'turn_skeleton') {
-    return a.outline === b.outline;
-  }
-  if (a.type === 'tools' && b.type === 'tools') {
-    return a.events.length === b.events.length && a.events.every((e, i) => e === b.events[i]);
-  }
-  if (a.type === 'diff' && b.type === 'diff') {
-    return a.event === b.event && a.pending === b.pending;
-  }
-  if (a.type === 'diffs' && b.type === 'diffs') {
-    return (
-      a.changes.length === b.changes.length &&
-      a.changes.every(
-        (c, i) => c.event === b.changes[i].event && c.pending === b.changes[i].pending,
-      )
-    );
-  }
-  if (a.type === 'child_sessions' && b.type === 'child_sessions') {
-    return a.events.length === b.events.length && a.events.every((e, i) => e === b.events[i]);
-  }
-  if (a.type === 'browser' && b.type === 'browser') {
-    return (
-      a.ended === b.ended &&
-      a.events.length === b.events.length &&
-      a.events.every((e, i) => e === b.events[i])
-    );
-  }
-  if (a.type === 'worked' && b.type === 'worked') {
-    return (
-      a.durationMs === b.durationMs &&
-      a.runningSince === b.runningSince &&
-      a.step === b.step &&
-      a.label === b.label &&
-      a.items.length === b.items.length &&
-      a.items.every((item, i) => sameFeedEvents(item, b.items[i]))
-    );
-  }
-  if (a.type === 'turnChanges' && b.type === 'turnChanges') {
-    return (
-      a.tailEventId === b.tailEventId &&
-      a.files.length === b.files.length &&
-      a.files.every((file, i) => sameFileChange(file, b.files[i]))
-    );
-  }
-  if (a.type === 'thinking' && b.type === 'thinking') {
-    return a.event === b.event && a.durationMs === b.durationMs;
-  }
-  // The result is what turns the generating card into the image, and it arrives
-  // while the item is still the live tail.
-  if (a.type === 'generated_image' && b.type === 'generated_image') {
-    return a.event === b.event && a.result === b.result;
-  }
-  // A folded retry row can gain an attempt while keeping its latest event.
-  if (a.type === 'error' && b.type === 'error') {
-    return a.event === b.event && a.attempts === b.attempts;
-  }
-  // A later write in the turn moves a card's pin while its event stays the first result.
-  if (a.type === 'canvas_artifact' && b.type === 'canvas_artifact') {
-    return a.event === b.event && a.activity.revisionId === b.activity.revisionId;
-  }
-  // message | status | child session each carry one event.
-  return (a as { event: TranscriptEvent }).event === (b as { event: TranscriptEvent }).event;
+  if (isSingleEventItem(a)) return isSingleEventItem(b) && sameSingleEventItem(a, b);
+  return !isSingleEventItem(b) && sameGroupFeedItem(a, b);
 }
 
 // Collect the files a turn's run edited, folding repeated edits to the same
@@ -214,15 +273,11 @@ export function sameFeedEvents(a: FeedItem, b: FeedItem): boolean {
 // forces the computation.
 export function collectTurnFiles(run: FeedItem[]): FileChange[] {
   const byPath = new Map<string, FileChange>();
-  const consider = (c: FileChange) => {
-    byPath.set(c.path, c);
-  };
   for (const it of run) {
-    if (it.type === 'diff') consider(it.change);
-    else if (it.type === 'diffs')
-      it.changes.forEach((c) => {
-        consider(c.change);
-      });
+    if (it.type === 'diff') byPath.set(it.change.path, it.change);
+    else if (it.type === 'diffs') {
+      for (const entry of it.changes) byPath.set(entry.change.path, entry.change);
+    }
   }
   return [...byPath.values()];
 }
@@ -235,8 +290,7 @@ export function isCancellationArtifact(e: TranscriptEvent): boolean {
   const text = (e.text ?? '').trim();
   if (!text) return false;
   if (e.isError && /cancell?ed by user/i.test(text)) return true;
-  if (/^request (interrupted|cancell?ed) by user\.?$/i.test(text)) return true;
-  return false;
+  return /^request (interrupted|cancell?ed) by user\.?$/i.test(text);
 }
 
 export interface BuildFeedOptions {
@@ -252,61 +306,53 @@ interface BrowserTurn {
   ended: boolean;
 }
 
-export function buildFeed(
-  events: TranscriptEvent[],
-  { childSessionCards = false, groupChildSessions = false }: BuildFeedOptions = {},
-): FeedItem[] {
-  const artifacts = canvasArtifactRows(events.filter((e) => !isCancellationArtifact(e)));
-  events = artifacts.events;
-  const items: FeedItem[] = [];
-  // toolUseId → index of its spawn item, so streaming deltas collapse into one.
-  const childSessionIndex = new Map<string, number>();
-  // toolUseIds whose successful completion result must be dropped wherever it
-  // lands: a child session spawn's result is represented by its card, and a plan
-  // (TodoWrite) result is pure orchestration noise. History results carry no
-  // toolName, and replay can batch a result into a different tool group than its
-  // call (e.g. a child session spawn splits the group between a plan call and its
-  // result), so adjacency/positional checks are not enough — correlate by id
-  // across the whole feed. A *failed* such result is never dropped; it surfaces
-  // as an error instead. Pre-scanned so it works regardless of call/result order.
-  const childSessionResultIds = new Set<string>();
-  const planResultIds = new Set<string>();
-  // The image card speaks for its own result, success or failure alike; a stray
-  // row would repeat the path or the reason twice.
+interface FeedRelations {
+  cardResultIds: Set<string>;
+  imageResults: Map<string, TranscriptEvent>;
+  callOfResult: Map<TranscriptEvent, TranscriptEvent>;
+  resultOfCall: Map<TranscriptEvent, TranscriptEvent>;
+  answeredToolUseIds: Set<string>;
+  browserTurns: Map<TranscriptEvent, BrowserTurn>;
+  isSubagentPoll: (event: TranscriptEvent) => boolean;
+  isCardResult: (event: TranscriptEvent) => boolean;
+}
+
+function indexCardResultIds(
+  events: readonly TranscriptEvent[],
+  childSessionCards: boolean,
+  isSubagentPoll: (event: TranscriptEvent) => boolean,
+): { cardResultIds: Set<string>; imageResultIds: Set<string> } {
+  const cardResultIds = new Set<string>();
   const imageResultIds = new Set<string>();
-  const imageResults = new Map<string, TranscriptEvent>();
-  // A call is agent bookkeeping only when the provider said which agent it is
-  // about. The same tool names also read and stop background commands, and the
-  // feed cannot tell those apart from the name.
-  const isSubagentPoll = (e: TranscriptEvent) =>
-    groupChildSessions && e.kind === 'tool_call' && Boolean(e.pollsChildSessionId);
   for (const e of events) {
     if (e.kind !== 'tool_call' || !e.toolUseId) continue;
-    // Subagent polls (TaskOutput/TaskStop) belong to the wave card the same way a
-    // spawn's own result does: the card reports the status they carry, and their
-    // bodies are the subagent's output echoed back into the parent feed. Only the
-    // grouped card speaks for them, so views that keep per-spawn lines keep them.
-    if (childSessionCards && isChildSessionTool(e.toolName, e.toolArgs))
-      childSessionResultIds.add(e.toolUseId);
-    else if (isSubagentPoll(e)) childSessionResultIds.add(e.toolUseId);
-    else if (isImageGenerationTool(e.toolName)) imageResultIds.add(e.toolUseId);
-    else if (classifyEvent(e) === 'plan_update') planResultIds.add(e.toolUseId);
+    // Subagent spawns/polls, image generation, and TodoWrite plan updates each
+    // render their own card or are pure orchestration noise, so their
+    // successful tool_result rows are correlated by id and dropped wherever
+    // they land (while failed results still surface).
+    if (
+      (childSessionCards && isChildSessionTool(e.toolName, e.toolArgs)) ||
+      isSubagentPoll(e) ||
+      classifyEvent(e) === 'plan_update'
+    ) {
+      cardResultIds.add(e.toolUseId);
+    } else if (isImageGenerationTool(e.toolName)) {
+      cardResultIds.add(e.toolUseId);
+      imageResultIds.add(e.toolUseId);
+    }
   }
-  const isCardResult = (e: TranscriptEvent) =>
-    e.kind === 'tool_result' &&
-    !!e.toolUseId &&
-    (childSessionResultIds.has(e.toolUseId) ||
-      planResultIds.has(e.toolUseId) ||
-      imageResultIds.has(e.toolUseId));
-  // Each successful result and the call it answers, so a tools group can
-  // reclaim a result split away from its call. Pulled results are marked
-  // claimed and skipped when iteration later reaches them, instead of rendering
-  // as a detached raw "Tool result". Tool-use ids can repeat across turns, so a
-  // result answers the latest call before it.
+  return { cardResultIds, imageResultIds };
+}
+
+function indexCallResults(
+  events: readonly TranscriptEvent[],
+  imageResultIds: ReadonlySet<string>,
+): Pick<FeedRelations, 'callOfResult' | 'resultOfCall' | 'answeredToolUseIds' | 'imageResults'> {
   const latestCall = new Map<string, TranscriptEvent>();
   const callOfResult = new Map<TranscriptEvent, TranscriptEvent>();
   const resultOfCall = new Map<TranscriptEvent, TranscriptEvent>();
   const answeredToolUseIds = new Set<string>();
+  const imageResults = new Map<string, TranscriptEvent>();
   for (const e of events) {
     if (e.kind === 'tool_call' && e.toolUseId) latestCall.set(e.toolUseId, e);
     if (e.kind !== 'tool_result' || !e.toolUseId) continue;
@@ -317,15 +363,39 @@ export function buildFeed(
     callOfResult.set(e, call);
     resultOfCall.set(call, e);
   }
-  const claimed = new Set<TranscriptEvent>();
-  // This turn's "Compacting…" line still waiting for its completion, and the
-  // lines already retired by one. A steer or a reply can land in between.
-  let compacting: FeedItem | undefined;
-  const retired = new Set<FeedItem>();
-  // Each turn's browser calls and their results, in transcript order, under the
-  // turn's first browser call. A result carries no tool name and can land in a
-  // later turn, so it joins its call's turn by id; one with no id belongs to
-  // the call right before it. A model switch ends a turn as a prompt does.
+  return { callOfResult, resultOfCall, answeredToolUseIds, imageResults };
+}
+
+function resolveBrowserResultTurn(
+  event: TranscriptEvent,
+  previous: TranscriptEvent | undefined,
+  browserTurn: BrowserTurn | null,
+  browserTurnOfCall: ReadonlyMap<string, BrowserTurn>,
+): BrowserTurn | undefined {
+  if (event.toolUseId) return browserTurnOfCall.get(event.toolUseId);
+  const followsBrowserCall =
+    previous?.kind === 'tool_call' && Boolean(browserToolOf(previous.toolName));
+  return followsBrowserCall ? (browserTurn ?? undefined) : undefined;
+}
+
+function recordBrowserCall(
+  event: TranscriptEvent,
+  current: BrowserTurn | null,
+  browserTurns: Map<TranscriptEvent, BrowserTurn>,
+  browserTurnOfCall: Map<string, BrowserTurn>,
+): BrowserTurn {
+  const turn = current ?? { events: [], ended: false };
+  if (turn.events.length === 0) browserTurns.set(event, turn);
+  turn.events.push(event);
+  if (event.toolUseId) browserTurnOfCall.set(event.toolUseId, turn);
+  return turn;
+}
+
+// Each turn's browser calls and their results, in transcript order, under the
+// turn's first browser call. A result carries no tool name and can land in a
+// later turn, so it joins its call's turn by id; one with no id belongs to
+// the call right before it. A model switch ends a turn as a prompt does.
+function indexBrowserTurns(events: readonly TranscriptEvent[]): Map<TranscriptEvent, BrowserTurn> {
   const browserTurns = new Map<TranscriptEvent, BrowserTurn>();
   const browserTurnOfCall = new Map<string, BrowserTurn>();
   let browserTurn: BrowserTurn | null = null;
@@ -335,304 +405,358 @@ export function buildFeed(
       if (browserTurn) browserTurn.ended = true;
       browserTurn = null;
     } else if (e.kind === 'tool_call' && browserToolOf(e.toolName)) {
-      if (!browserTurn) {
-        browserTurn = { events: [], ended: false };
-        browserTurns.set(e, browserTurn);
-      }
-      browserTurn.events.push(e);
-      if (e.toolUseId) browserTurnOfCall.set(e.toolUseId, browserTurn);
+      browserTurn = recordBrowserCall(e, browserTurn, browserTurns, browserTurnOfCall);
     } else if (e.kind === 'tool_result') {
-      const idless = previous?.kind === 'tool_call' && browserToolOf(previous.toolName);
-      const turn = e.toolUseId ? browserTurnOfCall.get(e.toolUseId) : idless ? browserTurn : null;
-      turn?.events.push(e);
+      resolveBrowserResultTurn(e, previous, browserTurn, browserTurnOfCall)?.events.push(e);
     }
     previous = e;
   }
-  let i = 0;
+  return browserTurns;
+}
+
+function indexFeedRelations(
+  events: readonly TranscriptEvent[],
+  childSessionCards: boolean,
+  groupChildSessions: boolean,
+): FeedRelations {
+  // A call is agent bookkeeping only when the provider said which agent it is
+  // about. The same tool names also read and stop background commands, and the
+  // feed cannot tell those apart from the name.
+  const isSubagentPoll = (event: TranscriptEvent) =>
+    groupChildSessions && event.kind === 'tool_call' && Boolean(event.pollsChildSessionId);
+  const { cardResultIds, imageResultIds } = indexCardResultIds(
+    events,
+    childSessionCards,
+    isSubagentPoll,
+  );
+  const isCardResult = (event: TranscriptEvent) =>
+    event.kind === 'tool_result' && Boolean(event.toolUseId && cardResultIds.has(event.toolUseId));
+  return {
+    cardResultIds,
+    ...indexCallResults(events, imageResultIds),
+    browserTurns: indexBrowserTurns(events),
+    isSubagentPoll,
+    isCardResult,
+  };
+}
+
+interface FeedBuildState {
+  events: TranscriptEvent[];
+  items: FeedItem[];
+  artifactCards: ReadonlyMap<TranscriptEvent, CanvasArtifactItem>;
+  relations: FeedRelations;
+  claimed: Set<TranscriptEvent>;
+  childSessionIndex: Map<string, number>;
+  retired: Set<FeedItem>;
+  compacting: FeedItem | undefined;
+  childSessionCards: boolean;
+  groupChildSessions: boolean;
+}
+
+function collectFileEditRun(
+  state: FeedBuildState,
+  startIndex: number,
+  initialChange: FileChange,
+): number {
+  const { events, items, artifactCards, relations } = state;
+  const changes: FeedChange[] = [];
+  // Dedupe by toolUseId: a single edit can arrive as many streaming tool_call
+  // snapshots; counting each one inflates diff stats and duplicates rows.
+  const byToolUse = new Map<string, number>();
+  const addChange = (event: TranscriptEvent, change: FileChange) => {
+    const entry: FeedChange = { event, change };
+    if (event.toolUseId && !relations.answeredToolUseIds.has(event.toolUseId)) entry.pending = true;
+    const at = event.toolUseId ? byToolUse.get(event.toolUseId) : undefined;
+    if (at !== undefined) {
+      changes[at] = entry;
+      return;
+    }
+    if (event.toolUseId) byToolUse.set(event.toolUseId, changes.length);
+    changes.push(entry);
+  };
+  const firstEvent = events[startIndex];
+  addChange(firstEvent, initialChange);
+  let i = startIndex + 1;
   while (i < events.length) {
-    const ev = events[i];
-    const card = artifacts.cards.get(ev);
-    if (card) {
-      items.push(card);
+    const next = events[i];
+    if (next.kind === 'tool_result') {
+      if (next.isError || artifactCards.has(next)) break;
       i++;
       continue;
     }
-    // A result reclaimed by an earlier group (its call was split from it by a
-    // child session spawn) must not also start a new group here.
-    if (ev.kind === 'tool_result' && claimed.has(ev)) {
-      i++;
-      continue;
-    }
-    // A successful child session/plan completion result is already represented by its
-    // card or checklist (or is noise); drop it wherever it lands. Failed ones
-    // fall through to the error branch below so the failure still surfaces.
-    if (isCardResult(ev) && !ev.isError) {
-      i++;
-      continue;
-    }
-    if (ev.author === 'user' || ev.kind === 'text') {
-      if (ev.author === 'user' && !isSteeredPrompt(ev)) compacting = undefined;
-      items.push({ type: 'message', key: ev.id, event: ev });
-      i++;
-      continue;
-    }
-    if (ev.kind === 'thinking') {
-      const next = eventAfter(events, i);
-      const end = ev.endTs ?? next?.ts;
-      items.push({
-        type: 'thinking',
-        key: ev.id,
-        event: ev,
-        durationMs: end != null ? Math.max(0, end - ev.ts) : undefined,
-      });
-      i++;
-      continue;
-    }
-    if (ev.kind === 'compaction' || ev.kind === 'status') {
-      const item: FeedItem = { type: 'status', key: ev.id, event: ev };
-      // A finished compaction retires its own "Compacting…" line, which would
-      // otherwise linger above the divider as if still running.
-      if (isCompactionDivider(ev) && compacting) {
-        retired.add(compacting);
-        compacting = undefined;
-      } else if (isCompactingStatus(ev.text)) {
-        compacting = item;
-      }
-      items.push(item);
-      i++;
-      continue;
-    }
-    // A pure error event (no tool call) and a failed child session/plan result surface
-    // as a standalone error. An ordinary failed tool result is not diverted here;
-    // it flows into its tool group below and folds into the tool card as an error.
-    if (ev.kind === 'error' || (ev.isError && isCardResult(ev))) {
-      // A harness retrying its connection reports every attempt; one row that
-      // keeps the latest state reads the same and leaves the work visible.
-      const last = items.at(-1);
-      if (last?.type === 'error' && isReconnectNotice(last.event) && isReconnectNotice(ev)) {
-        items[items.length - 1] = { ...last, event: ev, attempts: (last.attempts ?? 1) + 1 };
-      } else {
-        items.push({ type: 'error', key: ev.id, event: ev });
-      }
-      i++;
-      continue;
-    }
-    if (ev.kind === 'tool_call') {
-      const change = extractFileChange(ev.toolName, ev.toolArgs);
-      if (change) {
-        // Fold a contiguous run of file edits into one collapsible group so a
-        // large multi-file change doesn't bury the chat under dozens of cards.
-        const changes: FeedChange[] = [];
-        // Dedupe by toolUseId: a single edit can arrive as many streaming
-        // tool_call snapshots; counting each one inflates the diff stats and
-        // floods the group with repeated rows. Keep only the latest per call.
-        const byToolUse = new Map<string, number>();
-        const addChange = (e: TranscriptEvent, c: FileChange) => {
-          const entry: FeedChange = { event: e, change: c };
-          if (e.toolUseId && !answeredToolUseIds.has(e.toolUseId)) entry.pending = true;
-          const at = e.toolUseId ? byToolUse.get(e.toolUseId) : undefined;
-          if (at != null) changes[at] = entry;
-          else {
-            if (e.toolUseId) byToolUse.set(e.toolUseId, changes.length);
-            changes.push(entry);
-          }
-        };
-        addChange(ev, change);
-        i++;
-        while (i < events.length) {
-          const t = events[i];
-          // Real transcripts interleave each edit's tool_result between calls;
-          // fold a successful edit result into the run so consecutive edits group
-          // into one card. A failed result breaks out so it can surface.
-          if (t.kind === 'tool_result') {
-            if (t.isError || artifacts.cards.has(t)) break;
-            i++;
-            continue;
-          }
-          if (t.kind !== 'tool_call') break;
-          const c = extractFileChange(t.toolName, t.toolArgs);
-          if (!c) break;
-          addChange(t, c);
-          i++;
-        }
-        if (changes.length === 1)
-          items.push({ type: 'diff', key: changes[0].event.id, ...changes[0] });
-        else items.push({ type: 'diffs', key: `diffs-${ev.id}`, changes });
-        continue;
-      }
-      // Polling or stopping an existing subagent is bookkeeping the wave card
-      // already speaks for, so it never becomes a row of its own.
-      if (isSubagentPoll(ev)) {
-        i++;
-        if (isResultFor(ev, events[i])) i++;
-        continue;
-      }
-      if (isImageGenerationTool(ev.toolName)) {
-        // A failed result is claimed too: isResultFor keeps failures visible for
-        // ordinary tools, but here the card is what shows the failure.
-        const result = ev.toolUseId ? imageResults.get(ev.toolUseId) : undefined;
-        if (result) claimed.add(result);
-        items.push({
-          type: 'generated_image',
-          key: ev.id,
-          event: ev,
-          ...(result ? { result } : {}),
-        });
-        i++;
-        continue;
-      }
-      if (childSessionCards && isChildSessionTool(ev.toolName, ev.toolArgs)) {
-        const key = ev.toolUseId ?? ev.id;
-        const at = childSessionIndex.get(key);
-        if (at == null) {
-          if (groupChildSessions) {
-            // Merge into the trailing wave item so a turn's spawns stay one
-            // card at the spot where the spawning happened.
-            const prevIdx = items.length - 1;
-            const prev: FeedItem | undefined = items.length > 0 ? items[prevIdx] : undefined;
-            if (prev?.type === 'child_sessions') {
-              childSessionIndex.set(key, prevIdx);
-              items[prevIdx] = { ...prev, events: [...prev.events, ev] };
-            } else {
-              childSessionIndex.set(key, items.length);
-              items.push({ type: 'child_sessions', key: `child-sessions-${key}`, events: [ev] });
-            }
-          } else {
-            childSessionIndex.set(key, items.length);
-            items.push({ type: 'child_session', key: `child-session-${key}`, event: ev });
-          }
-        } else {
-          const cur = items[at];
-          if (cur.type === 'child_sessions') {
-            items[at] = {
-              ...cur,
-              events: cur.events.map((e) =>
-                (e.toolUseId ?? e.id) === key ? mergeChildSessionSpawn(e, ev) : e,
-              ),
-            };
-          } else if (cur.type === 'child_session') {
-            items[at] = { ...cur, event: mergeChildSessionSpawn(cur.event, ev) };
-          }
-        }
-        i++;
-        // Advance past an adjacent successful completion result (the common live
-        // case); a result batched elsewhere is dropped by the group-wide guards.
-        // Correlate by toolUseId since history results carry no toolName.
-        if (isResultFor(ev, events[i])) i++;
-        continue;
-      }
-    }
-    const group: TranscriptEvent[] = [];
-    while (i < events.length) {
-      const t = events[i];
-      if (t.kind === 'tool_result') {
-        // A failed child session/plan result breaks the group so the outer loop
-        // surfaces it as a standalone error (its card/checklist can't convey
-        // the failure). An ordinary failed result stays so it folds into its
-        // tool card.
-        if (t.isError && isCardResult(t)) break;
-        // A successful child session/plan result is dropped (represented by its
-        // card or checklist, or pure noise); other results stay in the group.
-        if (!t.isError && isCardResult(t)) {
-          i++;
-          continue;
-        }
-        // A result already reclaimed inline by an earlier group (its call was
-        // split from it by a child session spawn) must not be re-emitted here as
-        // raw activity, which would duplicate the output.
-        if (claimed.has(t)) {
-          i++;
-          continue;
-        }
-        // A successful result is owned by its call's group. A file edit has no
-        // tools group; the diff state already represents that success. Neither
-        // case may become raw output in an unrelated group.
-        const owner = callOfResult.get(t);
-        if (owner && !group.includes(owner)) {
-          i++;
-          continue;
-        }
-        group.push(t);
-        i++;
-        continue;
-      }
-      // Like a spawn, an image or a Canvas artifact is content with its own card.
-      if ((t.kind === 'tool_call' && isImageGenerationTool(t.toolName)) || artifacts.cards.has(t))
-        break;
-      // A child session spawn must break the group so the outer loop can render it
-      // as its own card instead of folding it into the generic tools group.
-      if (childSessionCards && t.kind === 'tool_call' && isChildSessionTool(t.toolName, t.toolArgs))
-        break;
-      // Skipped rather than breaking the group, so a poll landing between two
-      // real tool calls does not split them into two cards.
-      if (isSubagentPoll(t)) {
-        i++;
-        continue;
-      }
-      if (t.kind === 'tool_call' && !extractFileChange(t.toolName, t.toolArgs)) {
-        group.push(t);
-        i++;
-        continue;
-      }
-      break;
-    }
-    if (group.length) {
-      // Reclaim any successful result whose call is in this group but was
-      // separated from it (a child session spawn broke the group before the result
-      // was reached) so it renders inline with its call rather than as a
-      // detached raw result later. Card/plan results are intentionally left
-      // out (handled by their card/checklist or dropped as noise).
-      for (const c of group) {
-        const r = resultOfCall.get(c);
-        if (r && !group.includes(r) && !claimed.has(r) && !isCardResult(r)) {
-          group.push(r);
-          claimed.add(r);
-        }
-      }
-      items.push({ type: 'tools', key: group[0].id, events: dedupePlanUpdates(group) });
-      // The turn's Browser card appears where the turn first used the browser.
-      for (const call of group) {
-        const turn = browserTurns.get(call);
-        if (turn) items.push({ type: 'browser', key: `browser-${call.id}`, ...turn });
-      }
-    } else i++;
-    continue;
+    if (next.kind !== 'tool_call') break;
+    const nextChange = extractFileChange(next.toolName, next.toolArgs);
+    if (!nextChange) break;
+    addChange(next, nextChange);
+    i++;
   }
-  return retired.size ? items.filter((item) => !retired.has(item)) : items;
+  if (changes.length === 1) items.push({ type: 'diff', key: changes[0].event.id, ...changes[0] });
+  else items.push({ type: 'diffs', key: `diffs-${firstEvent.id}`, changes });
+  return i;
+}
+
+function appendChildSessionItem(state: FeedBuildState, event: TranscriptEvent): void {
+  const { items, childSessionIndex, groupChildSessions } = state;
+  const key = event.toolUseId ?? event.id;
+  const at = childSessionIndex.get(key);
+  if (at !== undefined) {
+    const current = items[at];
+    if (current.type === 'child_sessions') {
+      items[at] = {
+        ...current,
+        events: current.events.map((entry) =>
+          (entry.toolUseId ?? entry.id) === key ? mergeChildSessionSpawn(entry, event) : entry,
+        ),
+      };
+    } else if (current.type === 'child_session') {
+      items[at] = { ...current, event: mergeChildSessionSpawn(current.event, event) };
+    }
+    return;
+  }
+  if (!groupChildSessions) {
+    childSessionIndex.set(key, items.length);
+    items.push({ type: 'child_session', key: `child-session-${key}`, event });
+    return;
+  }
+  const prevIdx = items.length - 1;
+  const prev = prevIdx >= 0 ? items[prevIdx] : undefined;
+  if (prev?.type === 'child_sessions') {
+    childSessionIndex.set(key, prevIdx);
+    items[prevIdx] = { ...prev, events: [...prev.events, event] };
+  } else {
+    childSessionIndex.set(key, items.length);
+    items.push({ type: 'child_sessions', key: `child-sessions-${key}`, events: [event] });
+  }
+}
+
+function appendErrorItem(items: FeedItem[], event: TranscriptEvent): void {
+  // A harness retrying its connection reports every attempt; one row that
+  // keeps the latest state reads the same and leaves the work visible.
+  const last = items.at(-1);
+  if (last?.type === 'error' && isReconnectNotice(last.event) && isReconnectNotice(event)) {
+    items[items.length - 1] = { ...last, event, attempts: (last.attempts ?? 1) + 1 };
+  } else {
+    items.push({ type: 'error', key: event.id, event });
+  }
+}
+
+function appendStatusItem(state: FeedBuildState, event: TranscriptEvent): void {
+  const item: FeedItem = { type: 'status', key: event.id, event };
+  // A finished compaction retires its own "Compacting…" line, which would
+  // otherwise linger above the divider as if still running.
+  if (isCompactionDivider(event) && state.compacting) {
+    state.retired.add(state.compacting);
+    state.compacting = undefined;
+  } else if (isCompactingStatus(event.text)) {
+    state.compacting = item;
+  }
+  state.items.push(item);
+}
+
+function appendImageGenerationItem(state: FeedBuildState, event: TranscriptEvent): void {
+  const result = event.toolUseId ? state.relations.imageResults.get(event.toolUseId) : undefined;
+  if (result) state.claimed.add(result);
+  const item: FeedItem = { type: 'generated_image', key: event.id, event };
+  if (result) item.result = result;
+  state.items.push(item);
+}
+
+function skipAdjacentResult(
+  events: TranscriptEvent[],
+  call: TranscriptEvent,
+  nextIndex: number,
+): number {
+  return isResultFor(call, events[nextIndex]) ? nextIndex + 1 : nextIndex;
+}
+
+function tryConsumeSpecialToolCall(state: FeedBuildState, index: number): number | undefined {
+  const ev = state.events[index];
+  if (ev.kind !== 'tool_call') return undefined;
+  const change = extractFileChange(ev.toolName, ev.toolArgs);
+  if (change) return collectFileEditRun(state, index, change);
+  if (state.relations.isSubagentPoll(ev)) return skipAdjacentResult(state.events, ev, index + 1);
+  if (isImageGenerationTool(ev.toolName)) {
+    appendImageGenerationItem(state, ev);
+    return index + 1;
+  }
+  if (state.childSessionCards && isChildSessionTool(ev.toolName, ev.toolArgs)) {
+    appendChildSessionItem(state, ev);
+    return skipAdjacentResult(state.events, ev, index + 1);
+  }
+  return undefined;
+}
+
+type ToolGroupStep = 'push' | 'skip' | 'break';
+
+function classifyToolResultStep(
+  state: FeedBuildState,
+  event: TranscriptEvent,
+  group: readonly TranscriptEvent[],
+): ToolGroupStep {
+  if (state.relations.isCardResult(event)) return event.isError ? 'break' : 'skip';
+  if (state.claimed.has(event)) return 'skip';
+  const owner = state.relations.callOfResult.get(event);
+  return owner && !group.includes(owner) ? 'skip' : 'push';
+}
+
+function classifyToolCallStep(state: FeedBuildState, event: TranscriptEvent): ToolGroupStep {
+  if (isImageGenerationTool(event.toolName)) return 'break';
+  if (state.childSessionCards && isChildSessionTool(event.toolName, event.toolArgs)) return 'break';
+  if (state.relations.isSubagentPoll(event)) return 'skip';
+  return extractFileChange(event.toolName, event.toolArgs) ? 'break' : 'push';
+}
+
+function classifyToolGroupEvent(
+  state: FeedBuildState,
+  event: TranscriptEvent,
+  group: readonly TranscriptEvent[],
+): ToolGroupStep {
+  if (event.kind === 'tool_result') return classifyToolResultStep(state, event, group);
+  if (state.artifactCards.has(event) || event.kind !== 'tool_call') return 'break';
+  return classifyToolCallStep(state, event);
+}
+
+function reclaimSplitResults(state: FeedBuildState, group: TranscriptEvent[]): void {
+  // Reclaim any successful result whose call is in this group but was separated
+  // from it (e.g. a child session spawn broke the group before the result landed).
+  for (const call of group) {
+    const result = state.relations.resultOfCall.get(call);
+    if (!result || group.includes(result) || state.claimed.has(result)) continue;
+    if (state.relations.isCardResult(result)) continue;
+    group.push(result);
+    state.claimed.add(result);
+  }
+}
+
+function collectToolGroup(state: FeedBuildState, startIndex: number): number {
+  const group: TranscriptEvent[] = [];
+  let i = startIndex;
+  while (i < state.events.length) {
+    const step = classifyToolGroupEvent(state, state.events[i], group);
+    if (step === 'break') break;
+    if (step === 'push') group.push(state.events[i]);
+    i++;
+  }
+  if (group.length === 0) return startIndex + 1;
+  reclaimSplitResults(state, group);
+  state.items.push({ type: 'tools', key: group[0].id, events: dedupePlanUpdates(group) });
+  for (const call of group) {
+    const turn = state.relations.browserTurns.get(call);
+    if (turn) state.items.push({ type: 'browser', key: `browser-${call.id}`, ...turn });
+  }
+  return i;
+}
+
+function appendThinkingItem(state: FeedBuildState, index: number, ev: TranscriptEvent): void {
+  const end = ev.endTs ?? eventAfter(state.events, index)?.ts;
+  state.items.push({
+    type: 'thinking',
+    key: ev.id,
+    event: ev,
+    durationMs: end !== undefined ? Math.max(0, end - ev.ts) : undefined,
+  });
+}
+
+function appendMessageItem(state: FeedBuildState, ev: TranscriptEvent): void {
+  if (ev.author === 'user' && !isSteeredPrompt(ev)) state.compacting = undefined;
+  state.items.push({ type: 'message', key: ev.id, event: ev });
+}
+
+function tryConsumeSingleEvent(state: FeedBuildState, index: number): boolean {
+  const ev = state.events[index];
+  if (ev.author === 'user' || ev.kind === 'text') {
+    appendMessageItem(state, ev);
+    return true;
+  }
+  if (ev.kind === 'thinking') {
+    appendThinkingItem(state, index, ev);
+    return true;
+  }
+  if (ev.kind === 'compaction' || ev.kind === 'status') {
+    appendStatusItem(state, ev);
+    return true;
+  }
+  if (ev.kind === 'error' || (ev.isError && state.relations.isCardResult(ev))) {
+    appendErrorItem(state.items, ev);
+    return true;
+  }
+  return false;
+}
+
+function consumeFeedEvent(state: FeedBuildState, index: number): number {
+  const ev = state.events[index];
+  const card = state.artifactCards.get(ev);
+  if (card) {
+    state.items.push(card);
+    return index + 1;
+  }
+  if (ev.kind === 'tool_result' && state.claimed.has(ev)) return index + 1;
+  if (state.relations.isCardResult(ev) && !ev.isError) return index + 1;
+  if (tryConsumeSingleEvent(state, index)) return index + 1;
+  return tryConsumeSpecialToolCall(state, index) ?? collectToolGroup(state, index);
+}
+
+export function buildFeed(
+  events: TranscriptEvent[],
+  { childSessionCards = false, groupChildSessions = false }: BuildFeedOptions = {},
+): FeedItem[] {
+  const artifacts = canvasArtifactRows(events.filter((e) => !isCancellationArtifact(e)));
+  const state: FeedBuildState = {
+    events: artifacts.events,
+    items: [],
+    artifactCards: artifacts.cards,
+    relations: indexFeedRelations(artifacts.events, childSessionCards, groupChildSessions),
+    claimed: new Set(),
+    childSessionIndex: new Map(),
+    retired: new Set(),
+    compacting: undefined,
+    childSessionCards,
+    groupChildSessions,
+  };
+  let index = 0;
+  while (index < state.events.length) {
+    index = consumeFeedEvent(state, index);
+  }
+  return state.retired.size ? state.items.filter((item) => !state.retired.has(item)) : state.items;
+}
+
+function isPlanUpdateCall(event: TranscriptEvent): boolean {
+  return event.kind === 'tool_call' && classifyEvent(event) === 'plan_update';
+}
+
+function isSupersededPlanResult(
+  event: TranscriptEvent,
+  supersededIds: ReadonlySet<string>,
+): boolean {
+  return (
+    event.kind === 'tool_result' &&
+    !event.isError &&
+    Boolean(event.toolUseId && supersededIds.has(event.toolUseId))
+  );
 }
 
 // Repeated TodoWrite calls in one activity group are noise (#20): keep only the
 // latest plan snapshot and drop the superseded ones (and their empty results).
 function dedupePlanUpdates(events: TranscriptEvent[]): TranscriptEvent[] {
-  const plans = events.filter((e) => e.kind === 'tool_call' && classifyEvent(e) === 'plan_update');
+  const plans = events.filter(isPlanUpdateCall);
   if (plans.length <= 1) return events;
   // A partial tool_call_delta normalizes as a plan_update carrying the tool name
-  // but no `todos` payload; it must never become the kept snapshot or it would
-  // replace the complete checklist with an empty "Updated plan". Prefer the
-  // latest plan that has a real Todo payload (mirroring RightPanel), falling
-  // back to the last plan only when none carry one.
+  // but no `todos` payload; prefer the latest plan that carries a real payload.
   const withPayload = plans.filter((p) => hasTodoPayload(p.toolArgs));
-  const keepId = (
-    withPayload.length ? withPayload[withPayload.length - 1] : plans[plans.length - 1]
-  ).id;
-  // toolUseIds of superseded plan calls, so their own results are dropped no
-  // matter where they sit in the group (replay batches calls before results).
-  const supersededIds = new Set<string>();
-  for (const plan of plans) {
-    if (plan.id !== keepId && plan.toolUseId) supersededIds.add(plan.toolUseId);
-  }
+  const keepId = (withPayload.at(-1) ?? plans[plans.length - 1]).id;
+  const supersededIds = new Set(
+    plans
+      .filter((plan) => plan.id !== keepId && plan.toolUseId)
+      .map((plan) => plan.toolUseId ?? ''),
+  );
   const out: TranscriptEvent[] = [];
   for (let j = 0; j < events.length; j++) {
     const e = events[j];
-    if (e.kind === 'tool_call' && classifyEvent(e) === 'plan_update' && e.id !== keepId) {
-      // id-less live result sits right after its call; id-correlated results are
-      // dropped by the supersededIds check below. Never drop a failed result.
+    if (isPlanUpdateCall(e) && e.id !== keepId) {
       if (!e.toolUseId && isResultFor(e, events[j + 1])) j++;
       continue;
     }
-    if (e.kind === 'tool_result' && !e.isError && e.toolUseId && supersededIds.has(e.toolUseId)) {
-      continue;
-    }
+    if (isSupersededPlanResult(e, supersededIds)) continue;
     out.push(e);
   }
   return out;

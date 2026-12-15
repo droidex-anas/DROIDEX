@@ -1,4 +1,17 @@
+import type { z } from 'zod/v3';
 import type { DroidProfile, ProviderKind } from './providers.js';
+import type {
+  bridgeFeatureSchema,
+  modelSwitchSchema,
+  sessionLineageSchema,
+  usageLimitSchema,
+} from './wire/bridge.js';
+import type {
+  providerUsageSchema,
+  usageExtraSchema,
+  usageMeterSchema,
+  usageWindowSchema,
+} from './wire/providers.js';
 
 export type SessionPhase =
   | 'intake'
@@ -44,17 +57,7 @@ export type ReasoningEffort =
 // window its provider chooses.
 export type ContextWindowTokens = 200000 | 1000000;
 
-export interface BridgeFeature {
-  id: string;
-  description: string;
-  status: FeatureStatus;
-  skillName: string;
-  preconditions: string[];
-  expectedBehavior: string[];
-  verificationSteps: string[];
-  fulfills?: string[];
-  milestone?: string;
-}
+export type BridgeFeature = z.infer<typeof bridgeFeatureSchema>;
 
 export interface ProgressEntry {
   type: string;
@@ -121,63 +124,13 @@ export interface ChildSessionSummary {
   queued?: boolean;
 }
 
-// Where a session was copied from. A fork is a top-level chat of its own; a
-// side chat stays attached to its source and is never a sidebar row. Events
-// before `forkedAt` (epoch ms) are the source conversation the copy inherited.
-export interface SessionLineage {
-  kind: 'fork' | 'side';
-  sourceAppSessionId: string;
-  forkedAt: number;
-}
-
-export type UsageWindow = 'five_hour' | 'daily' | 'weekly' | 'monthly';
-
-// A usage limit as the harness reported it. `model` names the one model family
-// the limit covers ('Opus'); `resetsAt` is epoch ms, set only while still ahead.
-export interface UsageLimit {
-  window?: UsageWindow;
-  model?: string;
-  resetsAt?: number;
-}
-
-// One limit window of a harness account, as the harness reported it. `id` is
-// the harness's own name for the window, so an update that carries one window
-// lands on the row a full read drew. `durationMs` is the window's length, and
-// `updatedAt` (epoch ms) when this window was last read or pushed.
-export interface UsageMeter {
-  id: string;
-  window?: UsageWindow;
-  model?: string;
-  usedPercent: number;
-  resetsAt?: number;
-  durationMs?: number;
-  updatedAt: number;
-}
-
-// What an account holds beside its windows, shown and never spent: Codex limit
-// resets, Claude extra usage, a Factory extra-usage balance.
-export type UsageExtra =
-  | { kind: 'limit_resets'; available: number }
-  | { kind: 'extra_usage'; usedPercent?: number }
-  | { kind: 'extra_balance'; cents: number };
-
-// A harness account's usage. `stale` marks meters kept after a later read
-// failed; `unavailable` says why an account has no meters at all.
-export interface ProviderUsage {
-  provider: ProviderKind;
-  meters: UsageMeter[];
-  extra?: UsageExtra;
-  unavailable?: 'no_api_key' | 'no_plan_limits';
-  stale?: boolean;
-}
-
-// A model change the transcript records. `cause` is set when the harness made
-// the change by itself: 'usage_limit' when it said the limit was why.
-export interface ModelSwitch {
-  from: string;
-  to: string;
-  cause?: 'harness' | 'usage_limit';
-}
+export type SessionLineage = z.infer<typeof sessionLineageSchema>;
+export type UsageWindow = z.infer<typeof usageWindowSchema>;
+export type UsageLimit = z.infer<typeof usageLimitSchema>;
+export type UsageMeter = z.infer<typeof usageMeterSchema>;
+export type UsageExtra = z.infer<typeof usageExtraSchema>;
+export type ProviderUsage = z.infer<typeof providerUsageSchema>;
+export type ModelSwitch = z.infer<typeof modelSwitchSchema>;
 
 export interface SessionSummary {
   droidProfile?: DroidProfile;

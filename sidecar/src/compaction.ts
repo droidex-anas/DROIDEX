@@ -35,10 +35,7 @@ function compactionTokenLimitForModel(
   settings: CompactionTokenLimitPatch,
   defaults: CompactionDefaults = {},
 ): number | undefined {
-  const perModel =
-    settings.compactionTokenLimitPerModel !== undefined
-      ? settings.compactionTokenLimitPerModel
-      : defaults.compactionTokenLimitPerModel;
+  const perModel = settings.compactionTokenLimitPerModel ?? defaults.compactionTokenLimitPerModel;
   const modelLimit = modelId ? normalizeCompactionTokenLimit(perModel?.[modelId]) : undefined;
   if (modelLimit !== undefined) return modelLimit;
 
@@ -59,8 +56,10 @@ export function resumedCompactionTokenLimit(
   exposed: CompactionTokenLimitPatch,
   defaults: CompactionDefaults = {},
 ): number | undefined {
-  const own = compactionTokenLimitForModel(modelId, exposed);
-  return own !== undefined ? own : compactionTokenLimitForModel(modelId, {}, defaults);
+  return (
+    compactionTokenLimitForModel(modelId, exposed) ??
+    compactionTokenLimitForModel(modelId, {}, defaults)
+  );
 }
 
 // Fraction of the model window the auto-compaction trigger may reach. The
@@ -210,7 +209,7 @@ export async function runCompaction(
       sink.status('Nothing to compact.', compactType);
       return 'noop';
     }
-    const removedCount = result.removedCount ?? 0;
+    const removedCount = result.removedCount;
     if (result.newSessionId && result.newSessionId !== session.sessionId) {
       if (!sink.reload) {
         // The owner keeps a stable session id and cannot adopt a swapped

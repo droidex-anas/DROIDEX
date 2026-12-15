@@ -4,7 +4,7 @@
 // Delete this module, its two calls in designSystems.ts and its test in the
 // first release after the one that ships design system documents.
 
-import { z } from 'zod';
+import { z } from 'zod/v3';
 import { buildDocument } from './buildDocument.js';
 import { tokenNameSchema, tokenValueSchema } from './designSystemDocument.js';
 import type { DesignSystem } from './designSystems.js';

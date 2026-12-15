@@ -57,16 +57,12 @@ export function sanitizeDocxCssText(css: string): string {
   const normalized = normalizeCssForSecurity(css);
   if (/@import(?:\s|["'(;]|$)/i.test(normalized)) return '';
 
-  let unsafeUrl = false;
   const withoutBlobUrls = normalized.replace(
     /url\s*\(\s*(['"]?)([^)]*?)\1\s*\)/gi,
-    (match, _quote: string, value: string) => {
-      if (/^blob:[^'"\s()]+$/i.test(value.trim())) return '';
-      unsafeUrl = true;
-      return match;
-    },
+    (match, _quote: string, value: string) =>
+      /^blob:[^'"\s()]+$/i.test(value.trim()) ? '' : match,
   );
-  if (unsafeUrl || /url\s*\(/i.test(withoutBlobUrls)) return '';
+  if (/url\s*\(/i.test(withoutBlobUrls)) return '';
   if (
     /(?:https?|ftp|file|data|javascript|vbscript)\s*:/i.test(withoutBlobUrls) ||
     /(^|[^:])\/\//.test(withoutBlobUrls)
@@ -101,7 +97,8 @@ export function createSanitizedDocxElementFactory(document: Document) {
     const normalizedTag = tagName.toLowerCase();
     if (normalizedTag === '#fragment') return document.createDocumentFragment();
     if (normalizedTag === '#comment') {
-      return document.createComment(String(children?.[0] ?? ''));
+      const firstChild = children?.[0];
+      return document.createComment(typeof firstChild === 'string' ? firstChild : '');
     }
     if (blockedTags.has(normalizedTag)) return document.createDocumentFragment();
 
@@ -137,7 +134,8 @@ export function createSanitizedDocxElementFactory(document: Document) {
 
 export function sanitizeDocxPreview(container: ParentNode): void {
   container.querySelectorAll('style').forEach((element) => {
-    const css = sanitizeDocxCssText(element.textContent ?? '');
+    const rawCss: unknown = element.textContent;
+    const css = typeof rawCss === 'string' ? sanitizeDocxCssText(rawCss) : '';
     if (!css) element.remove();
     else element.textContent = css;
   });

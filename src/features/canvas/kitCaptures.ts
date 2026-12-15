@@ -10,9 +10,12 @@ import { canvasClient } from './canvasClient';
 import { base64 } from './captureCanvasImage';
 import { KitCaptureCache } from './kitCaptureCache';
 import { KitCaptureReads } from './kitCaptureReads';
-import type { DesignSystemRef, KitCaptureItem } from '@droidex/protocol';
+import {
+  MAX_KIT_CAPTURE_BASE64_LENGTH,
+  type DesignSystemRef,
+  type KitCaptureItem,
+} from '@droidex/protocol';
 import type { PreviewMode } from './PreviewModeToggle';
-import { MAX_KIT_CAPTURE_BASE64_LENGTH } from './wireValidation';
 
 // Device pixels up to 2x keep a tile sharp at its own size on a Retina screen.
 const MAX_CAPTURE_SCALE = 2;

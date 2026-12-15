@@ -10,7 +10,7 @@
 import type { ModelInfo, SDKMessage, SDKRateLimitInfo } from '@anthropic-ai/claude-agent-sdk';
 
 import type { NormalizedEvent } from '../../normalize.js';
-import type { ModelSwitch, TranscriptEvent } from '@droidex/protocol';
+import { isRecord, type ModelSwitch, type TranscriptEvent } from '@droidex/protocol';
 import { slimChildSessionArgs } from '../../subagentSignals.js';
 import { toolResultParts } from '../../toolResultImages.js';
 import { ClaudeSubagents, isSpawnToolName } from './claudeSubagents.js';
@@ -504,6 +504,3 @@ const INTERRUPTION_NOTICE = /the user (?:doesn't|does not) want to proceed with 
 // this names the app's recovery instead.
 export const CLAUDE_SIGN_IN_MESSAGE =
   'Claude Code is not logged in. Run claude in a terminal to sign in, then send again.';
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null;

@@ -32,7 +32,7 @@ function browserReferenceLabel(anchor: DesignAnchor, attributes?: Record<string,
   return normalizeBrowserReferenceLabel(
     anchor.name ??
       attributes?.['data-testid'] ??
-      attributes?.id ??
+      attributes?.['id'] ??
       anchor.text ??
       anchor.role ??
       anchor.tag,

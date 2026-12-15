@@ -17,7 +17,7 @@ import {
 } from '../../../sidecar/src/testing/canvasStorageSupport.js';
 import { initialState, reducer } from '../../hooks/useStore';
 import { initialCanvasPaneState, reduceCanvasPane, watchedCanvasId } from './canvasState';
-import { isCanvasEvent } from './wireValidation';
+import { isCanvasEvent } from '@droidex/protocol/wire';
 import { CanvasClient } from './client';
 import { fakeCanvasBridge, flush } from '../../test/canvasTransport';
 import type { CanvasChange, CanvasFrame, CanvasSnapshot, ChangedFrame } from '@droidex/protocol';

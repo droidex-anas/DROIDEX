@@ -8,7 +8,7 @@ import type {
   TranscriptEvent,
 } from '@droidex/protocol';
 import { defaultAutomationDraft } from '../../src/features/automations/schedule';
-import { automationCommandSchema } from '../../sidecar/src/automations/automationSchemas';
+import { automationCommandSchema } from '@droidex/protocol/wire';
 import {
   createAutomationRecord,
   normalizeAutomationInput,

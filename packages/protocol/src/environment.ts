@@ -1,9 +1,20 @@
+import type { z } from 'zod/v3';
 import type {
   Autonomy,
   ContextWindowTokens,
   ReasoningEffort,
   SessionInteractionMode,
 } from './sessions.js';
+import type {
+  droidProxyAccountSchema,
+  droidProxyInstallPhaseSchema,
+  droidProxyProviderKeySchema,
+  droidProxyProviderStateSchema,
+  droidProxyStatusSchema,
+  harnessCliProviderSchema,
+  harnessCliStateSchema,
+  harnessInstallSourceSchema,
+} from './wire/bridge.js';
 import type { ProviderKind, ProviderReadiness } from './providers.js';
 import type { SkillInfo } from './catalog.js';
 
@@ -46,91 +57,16 @@ export interface ProviderStatus {
 }
 
 // The harnesses whose CLI DROIDEX runs but does not ship.
-export type HarnessCliProvider = Exclude<ProviderKind, 'droid'>;
-
-// Where a harness CLI was installed from, read off its resolved binary. It
-// decides which updater owns the binary; the ChatGPT app updates its own copy.
-export type HarnessInstallSource = 'homebrew' | 'npm' | 'native' | 'chatgpt';
-
-export type HarnessCliState =
-  | { provider: HarnessCliProvider; installed: false }
-  | {
-      provider: HarnessCliProvider;
-      installed: true;
-      path: string;
-      source: HarnessInstallSource;
-      version?: string;
-      updating: boolean;
-      // Why the last update from the app failed; cleared by a successful one.
-      updateError?: string;
-    };
+export type HarnessCliProvider = z.infer<typeof harnessCliProviderSchema>;
+export type HarnessInstallSource = z.infer<typeof harnessInstallSourceSchema>;
+export type HarnessCliState = z.infer<typeof harnessCliStateSchema>;
 
 // OAuth subscription providers the DroidProxy settings page can report on.
-// Mirrors DroidProxy's provider set, not DROIDEX's harness set.
-export type DroidProxyProviderKey =
-  | 'claude'
-  | 'codex'
-  | 'antigravity'
-  | 'kimi'
-  | 'junie'
-  | 'grok'
-  | 'copilot'
-  | 'meta';
-
-// One connected OAuth account. Metadata only: emails, expiry, and flags.
-// Tokens and keys never cross the bridge.
-// One-click install pipeline stages, in order.
-export type DroidProxyInstallPhase =
-  | 'downloading'
-  | 'verifying'
-  | 'installing'
-  | 'launching'
-  | 'applying';
-
-export interface DroidProxyAccount {
-  provider: DroidProxyProviderKey;
-  // Auth-file name for accounts whose enabled state can be edited here.
-  id?: string;
-  email?: string;
-  login?: string;
-  // ISO timestamp when the stored credential expires, if the auth file says.
-  expired?: string;
-  disabled: boolean;
-}
-
-export interface DroidProxyProviderState {
-  provider: DroidProxyProviderKey;
-  // DroidProxy's own per-provider toggle, read from its preferences.
-  enabled: boolean;
-  // Whether DROIDEX can run this provider's browser login itself.
-  canLoginHere: boolean;
-  accounts: DroidProxyAccount[];
-}
-
-export interface DroidProxyStatus {
-  appInstalled: boolean;
-  // localhost:8317, the endpoint Factory models point at.
-  proxyRunning: boolean;
-  // 127.0.0.1:8318, DroidProxy's OAuth backend.
-  backendRunning: boolean;
-  loginBinaryAvailable: boolean;
-  // Provider with an assisted login in flight, so a remounted settings page
-  // can restore its waiting state instead of offering a dead Connect.
-  loginInProgress?: DroidProxyProviderKey;
-  // Install pipeline stage in flight, so a remounted page restores progress
-  // instead of offering Install over a running download.
-  installInProgress?: DroidProxyInstallPhase;
-  // Why one-click install is off the table on this machine, if it is: the
-  // releases ship Apple Silicon macOS builds only.
-  installUnavailable?: 'unsupported-platform' | 'unsupported-arch';
-  // DroidProxy's Meta contributor-mode flag: picks the Muse Spark variant.
-  metaContributorMode: boolean;
-  // Enabled catalog size: how many entries Apply writes.
-  factoryModelCount: number;
-  // Whether the proxy catalog is merged into Factory custom models.
-  factoryModelsInstalled: boolean;
-  providers: DroidProxyProviderState[];
-}
+export type DroidProxyProviderKey = z.infer<typeof droidProxyProviderKeySchema>;
+export type DroidProxyInstallPhase = z.infer<typeof droidProxyInstallPhaseSchema>;
+export type DroidProxyAccount = z.infer<typeof droidProxyAccountSchema>;
+export type DroidProxyProviderState = z.infer<typeof droidProxyProviderStateSchema>;
+export type DroidProxyStatus = z.infer<typeof droidProxyStatusSchema>;
 
 export interface FactoryDefaultSettings {
   modelId?: string;

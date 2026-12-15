@@ -1,5 +1,14 @@
+import type { z } from 'zod/v3';
 import type { DroidProfile, ProviderKind } from './providers.js';
 import type { Autonomy, ContextWindowTokens, ReasoningEffort } from './sessions.js';
+import type {
+  projectDoneSchema,
+  projectEventSchema,
+  projectThreadSchema,
+  projectTodoSchema,
+  projectViewSchema,
+  threadWaitSchema,
+} from './wire/projects.js';
 
 export interface ThreadInput {
   droidProfile?: DroidProfile;
@@ -14,68 +23,13 @@ export interface ThreadInput {
   cwd?: string;
 }
 
-export type ThreadWait =
-  | { kind: 'slot'; position: number }
-  | { kind: 'turn' }
-  | { kind: 'start'; position: number };
-
-export interface ProjectThread {
-  appSessionId: string;
-  ownerAppSessionId?: string;
-  title: string;
-  droidProfile?: DroidProfile;
-  waiting: boolean;
-  unread?: true;
-  state:
-    | 'working'
-    | 'queued'
-    | 'waiting'
-    | 'approval'
-    | 'rate-limited'
-    | 'stopped'
-    | 'failed'
-    | 'idle';
-  wait?: ThreadWait;
-  approval?: { requestId: string; summary: string };
-  resetsAt?: number;
-}
-
-export interface ProjectTodo {
-  id: string;
-  text: string;
-  after?: string;
-  dueAt?: number;
-  due?: true;
-}
+export type ThreadWait = z.infer<typeof threadWaitSchema>;
+export type ProjectThread = z.infer<typeof projectThreadSchema>;
+export type ProjectTodo = z.infer<typeof projectTodoSchema>;
 
 /** The main chat's word that the project's goal is achieved, and what it achieved. */
-export interface ProjectDone {
-  at: number;
-  outcome: string;
-}
-
-export interface ProjectView {
-  id: string;
-  title: string;
-  /** When it began; the main chat's start for projects from before this was kept. */
-  startedAt?: number;
-  /** Time its conversations have spent mid-turn, up to the last settled stretch. */
-  workedMs?: number;
-  /** Set while any of them is mid-turn: the running stretch began then. */
-  workingSince?: number;
-  done?: ProjectDone;
-  cwd?: string;
-  paused: boolean;
-  leadStopped?: true;
-  launching: number;
-  brief?: string;
-  todos: ProjectTodo[];
-  runtimeLoad: { live: number; limit: number };
-  threads: ProjectThread[];
-  queued: number;
-  uncertain: number;
-  error?: string;
-}
+export type ProjectDone = z.infer<typeof projectDoneSchema>;
+export type ProjectView = z.infer<typeof projectViewSchema>;
 
 export type ProjectCommand =
   | { type: 'projects.list' }
@@ -88,13 +42,4 @@ export type ProjectCommand =
       acknowledgeDelivery?: boolean;
     };
 
-export type ProjectEvent =
-  | { type: 'projects.snapshot'; projects: ProjectView[] }
-  | {
-      type: 'project.result';
-      requestId: string;
-      ok: true;
-      projectId?: string;
-      appSessionId?: string;
-    }
-  | { type: 'project.result'; requestId: string; ok: false; error: string };
+export type ProjectEvent = z.infer<typeof projectEventSchema>;

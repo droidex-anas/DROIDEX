@@ -28,7 +28,7 @@ import {
   writeShape,
 } from './canvasMcpSchemas.js';
 import type { CanvasWorkspace } from './CanvasWorkspace.js';
-import { arrangeFramesInputSchema } from './frameEditSchema.js';
+import { arrangeFramesInputSchema } from '@droidex/protocol/wire';
 import { writeFilesInputSchema } from './schema.js';
 
 const REWRITE_ELEMENT = 'Read its file with canvas_source and change it with canvas_write.';

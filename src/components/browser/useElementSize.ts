@@ -23,7 +23,9 @@ export function useElementSize(ref: RefObject<HTMLElement | null>): Size {
     update();
     const observer = new ResizeObserver(update);
     observer.observe(node);
-    return () => observer.disconnect();
+    return () => {
+      observer.disconnect();
+    };
   }, [ref]);
 
   return size;

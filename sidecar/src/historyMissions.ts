@@ -13,7 +13,7 @@ import { readJson, readJsonLines } from './jsonFiles.js';
 import { bridgeFeature } from './missionFeatures.js';
 import { reasoningValue } from './modelCatalog.js';
 import { DEFAULT_PROVIDER } from './providers/providerKind.js';
-import { dateMs, normalizeAutonomy, objectValue, stringValue } from './values.js';
+import { dateMs, firstNonEmpty, normalizeAutonomy, objectValue, stringValue } from './values.js';
 
 export interface StoredMissionState {
   missionId?: string;
@@ -24,24 +24,6 @@ export interface StoredMissionState {
   workerSessionIds?: string[];
   createdAt?: string;
   updatedAt?: string;
-}
-
-interface StoredFeatureFile {
-  features?: unknown[];
-}
-
-interface StoredModelSettings {
-  model?: string;
-  modelId?: string;
-  reasoningEffort?: string;
-  compactionModel?: string;
-  compactionTokenLimit?: number;
-  compactionTokenLimitPerModel?: Record<string, number>;
-  autonomyLevel?: string;
-  workerModel?: string;
-  workerReasoningEffort?: string;
-  validationWorkerModel?: string;
-  validationWorkerReasoningEffort?: string;
 }
 
 interface StoredProgressEntry extends ProgressEntry {
@@ -59,9 +41,25 @@ const STATE_TO_PHASE: Record<string, SessionPhase> = {
   awaiting_input: 'running',
 };
 
+export function readMissionState(dir: string): StoredMissionState {
+  const raw = objectValue(readJson(join(dir, 'state.json'))) ?? {};
+  const workerSessionIds = Array.isArray(raw.workerSessionIds)
+    ? raw.workerSessionIds.filter((id): id is string => typeof id === 'string')
+    : undefined;
+  return {
+    missionId: stringValue(raw.missionId),
+    baseSessionId: stringValue(raw.baseSessionId),
+    state: stringValue(raw.state),
+    workingDirectory: stringValue(raw.workingDirectory),
+    cwd: stringValue(raw.cwd),
+    workerSessionIds,
+    createdAt: stringValue(raw.createdAt),
+    updatedAt: stringValue(raw.updatedAt),
+  };
+}
+
 function missionWorkingDirectory(state: StoredMissionState): string {
-  // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing -- Empty directories fall back to the next source.
-  return state.workingDirectory || state.cwd || '';
+  return firstNonEmpty(state.workingDirectory, state.cwd) ?? '';
 }
 
 export function loadMissionControlSessions(
@@ -76,8 +74,7 @@ export function loadMissionControlSessions(
   for (const dir of missionDirs()) {
     try {
       if (isFiltered) {
-        const state = readJson(join(dir, 'state.json')) as StoredMissionState;
-        const cwd = missionWorkingDirectory(state);
+        const cwd = missionWorkingDirectory(readMissionState(dir));
         if (!shouldIncludeCwd(cwd, workspaceCwds, options.includePlainChats)) continue;
       }
       sessions.push(loadMissionControlSession(dir));
@@ -89,8 +86,21 @@ export function loadMissionControlSessions(
 }
 
 export function missionSessionId(state: StoredMissionState, dir: string): string {
-  // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing -- Empty session IDs use the directory name.
-  return state.baseSessionId || basename(dir);
+  return firstNonEmpty(state.baseSessionId) ?? basename(dir);
+}
+
+function missionTimestamps(
+  dir: string,
+  state: StoredMissionState,
+  progress: ProgressEntry[],
+): { createdAt: number; updatedAt: number } {
+  const createdAt =
+    dateMs(state.createdAt) || dateMs(progress[0]?.timestamp) || statSync(dir).birthtimeMs;
+  const updatedAt =
+    dateMs(state.updatedAt) ||
+    dateMs(progress[progress.length - 1]?.timestamp) ||
+    statSync(dir).mtimeMs;
+  return { createdAt, updatedAt };
 }
 
 export function loadMissionControlSession(dir: string): HistoricalSession & {
@@ -98,7 +108,7 @@ export function loadMissionControlSession(dir: string): HistoricalSession & {
   features: BridgeFeature[];
   storedProgress: StoredProgressEntry[];
 } {
-  const state = readJson(join(dir, 'state.json')) as StoredMissionState;
+  const state = readMissionState(dir);
   const storedProgress = readProgress(join(dir, 'progress_log.jsonl'));
   const progress = storedProgress.map(publicProgressEntry);
   const features = readFeatures(join(dir, 'features.json'));
@@ -106,19 +116,10 @@ export function loadMissionControlSession(dir: string): HistoricalSession & {
   const providerSessionId = missionSessionId(state, dir);
   const firstProgressTitle = progress.find((p) => p.title)?.title;
   const cwd = missionWorkingDirectory(state);
-  /* eslint-disable @typescript-eslint/prefer-nullish-coalescing -- Empty titles and mission IDs fall back to the next source. */
   const title =
-    firstProgressTitle ||
-    state.missionId ||
-    lastPathSegment(cwd) ||
+    firstNonEmpty(firstProgressTitle, state.missionId, lastPathSegment(cwd)) ??
     `Mission ${providerSessionId.slice(0, 8)}`;
-  /* eslint-enable @typescript-eslint/prefer-nullish-coalescing */
-  const createdAt =
-    dateMs(state.createdAt) || dateMs(progress[0]?.timestamp) || statSync(dir).birthtimeMs;
-  const updatedAt =
-    dateMs(state.updatedAt) ||
-    dateMs(progress[progress.length - 1]?.timestamp) ||
-    statSync(dir).mtimeMs;
+  const { createdAt, updatedAt } = missionTimestamps(dir, state, progress);
   const modelSettings = readMissionModelSettings(dir);
 
   return {
@@ -131,8 +132,7 @@ export function loadMissionControlSession(dir: string): HistoricalSession & {
       interactionMode: 'agi',
       role: 'primary',
       title,
-      // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing -- Empty progress messages use the title.
-      goal: progress[0]?.message || title,
+      goal: firstNonEmpty(progress[0]?.message) ?? title,
       cwd,
       workspaceKind: cwd ? 'folder' : 'none',
       ...modelSettings,
@@ -155,19 +155,18 @@ export function loadMissionControlSession(dir: string): HistoricalSession & {
 function readMissionModelSettings(dir: string): FactoryDefaults {
   const path = join(dir, 'model-settings.json');
   if (!existsSync(path)) return {};
-  const settings = readJson(path) as StoredModelSettings;
+  const settings = objectValue(readJson(path)) ?? {};
   return {
-    // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing -- Empty model names fall back to the next source.
-    modelId: settings.model || settings.modelId,
+    modelId: firstNonEmpty(stringValue(settings.model), stringValue(settings.modelId)),
     reasoningEffort: reasoningValue(settings.reasoningEffort),
-    compactionModel: settings.compactionModel,
+    compactionModel: stringValue(settings.compactionModel),
     compactionTokenLimit: normalizeCompactionTokenLimit(settings.compactionTokenLimit),
     compactionTokenLimitPerModel: normalizeCompactionTokenLimitPerModel(
       settings.compactionTokenLimitPerModel,
     ),
-    workerModelId: settings.workerModel,
+    workerModelId: stringValue(settings.workerModel),
     workerReasoningEffort: reasoningValue(settings.workerReasoningEffort),
-    validatorModelId: settings.validationWorkerModel,
+    validatorModelId: stringValue(settings.validationWorkerModel),
     validatorReasoningEffort: reasoningValue(settings.validationWorkerReasoningEffort),
     autonomy: normalizeAutonomy(settings.autonomyLevel),
   };
@@ -178,17 +177,17 @@ function readProgress(path: string): StoredProgressEntry[] {
   return readJsonLines<Record<string, unknown>>(path).map((entry) => {
     const handoff = objectValue(entry.handoff);
     const validation = objectValue(entry.validation);
+    const entryType = stringValue(entry.type);
     return {
-      /* eslint-disable @typescript-eslint/prefer-nullish-coalescing -- Empty progress fields fall back to the next source. */
-      type: stringValue(entry.type) || 'entry',
-      timestamp: stringValue(entry.timestamp) || new Date().toISOString(),
-      title: stringValue(entry.title) || titleFromProgressType(stringValue(entry.type)),
-      message:
-        stringValue(entry.message) ||
-        stringValue(handoff?.salientSummary) ||
-        stringValue(validation?.summary) ||
+      type: firstNonEmpty(entryType) ?? 'entry',
+      timestamp: firstNonEmpty(stringValue(entry.timestamp)) ?? new Date().toISOString(),
+      title: firstNonEmpty(stringValue(entry.title), titleFromProgressType(entryType)),
+      message: firstNonEmpty(
+        stringValue(entry.message),
+        stringValue(handoff?.salientSummary),
+        stringValue(validation?.summary),
         stringValue(entry.reason),
-      /* eslint-enable @typescript-eslint/prefer-nullish-coalescing */
+      ),
       featureId: stringValue(entry.featureId),
       workerProviderSessionId: stringValue(entry.workerSessionId),
       spawnId: stringValue(entry.spawnId),
@@ -196,59 +195,72 @@ function readProgress(path: string): StoredProgressEntry[] {
   });
 }
 
+interface MissionProgressCorrelation {
+  childrenBySpawn: Map<string, string>;
+  childrenByProvider: Map<string, string>;
+  correlatedSpawns: Map<string, string>;
+  providerBySpawn: Map<string, string>;
+  spawnByProvider: Map<string, string>;
+  retiredProviders: Set<string>;
+}
+
+function recordWorkerStart(state: MissionProgressCorrelation, entry: StoredProgressEntry): void {
+  const { workerProviderSessionId: providerId, spawnId } = entry;
+  if (entry.type !== 'worker_started' || !providerId || !spawnId) return;
+  if (state.retiredProviders.has(providerId)) return;
+  const existingSpawn = state.spawnByProvider.get(providerId);
+  if (existingSpawn !== undefined && existingSpawn !== spawnId) return;
+  const childSessionId = state.childrenBySpawn.get(spawnId);
+  if (!childSessionId) return;
+  const previousProviderId = state.providerBySpawn.get(spawnId);
+  if (previousProviderId && previousProviderId !== providerId) {
+    state.childrenByProvider.delete(previousProviderId);
+    state.retiredProviders.add(previousProviderId);
+  }
+  state.childrenByProvider.set(providerId, childSessionId);
+  state.correlatedSpawns.set(spawnId, childSessionId);
+  state.providerBySpawn.set(spawnId, providerId);
+  state.spawnByProvider.set(providerId, spawnId);
+}
+
+function correlatedChildId(
+  state: MissionProgressCorrelation,
+  entry: StoredProgressEntry,
+): string | undefined {
+  const { workerProviderSessionId: providerId, spawnId } = entry;
+  const byProvider =
+    providerId && !state.retiredProviders.has(providerId)
+      ? state.childrenByProvider.get(providerId)
+      : undefined;
+  const bySpawn = spawnId ? state.correlatedSpawns.get(spawnId) : undefined;
+  if (providerId && spawnId) {
+    const matches = state.providerBySpawn.get(spawnId) === providerId && byProvider === bySpawn;
+    return matches ? byProvider : undefined;
+  }
+  return byProvider ?? bySpawn;
+}
+
 export function projectMissionProgress(
   entries: StoredProgressEntry[],
   children: PersistedChildSession[],
 ): ProgressEntry[] {
-  const childrenBySpawn = new Map(
-    children.flatMap((child) =>
-      child.spawnLink?.kind === 'spawn'
-        ? [[child.spawnLink.id, child.childSessionId] as const]
-        : [],
+  const state: MissionProgressCorrelation = {
+    childrenBySpawn: new Map(
+      children.flatMap((child) =>
+        child.spawnLink?.kind === 'spawn'
+          ? [[child.spawnLink.id, child.childSessionId] as const]
+          : [],
+      ),
     ),
-  );
-  const childrenByProvider = new Map<string, string>();
-  const correlatedSpawns = new Map<string, string>();
-  const providerBySpawn = new Map<string, string>();
-  const spawnByProvider = new Map<string, string>();
-  const retiredProviders = new Set<string>();
+    childrenByProvider: new Map(),
+    correlatedSpawns: new Map(),
+    providerBySpawn: new Map(),
+    spawnByProvider: new Map(),
+    retiredProviders: new Set(),
+  };
   return entries.map((entry) => {
-    if (
-      entry.type === 'worker_started' &&
-      entry.workerProviderSessionId &&
-      entry.spawnId &&
-      !retiredProviders.has(entry.workerProviderSessionId) &&
-      (!spawnByProvider.has(entry.workerProviderSessionId) ||
-        spawnByProvider.get(entry.workerProviderSessionId) === entry.spawnId)
-    ) {
-      const childSessionId = childrenBySpawn.get(entry.spawnId);
-      if (childSessionId) {
-        const previousProviderSessionId = providerBySpawn.get(entry.spawnId);
-        if (
-          previousProviderSessionId &&
-          previousProviderSessionId !== entry.workerProviderSessionId
-        ) {
-          childrenByProvider.delete(previousProviderSessionId);
-          retiredProviders.add(previousProviderSessionId);
-        }
-        childrenByProvider.set(entry.workerProviderSessionId, childSessionId);
-        correlatedSpawns.set(entry.spawnId, childSessionId);
-        providerBySpawn.set(entry.spawnId, entry.workerProviderSessionId);
-        spawnByProvider.set(entry.workerProviderSessionId, entry.spawnId);
-      }
-    }
-    const byProvider =
-      entry.workerProviderSessionId && !retiredProviders.has(entry.workerProviderSessionId)
-        ? childrenByProvider.get(entry.workerProviderSessionId)
-        : undefined;
-    const bySpawn = entry.spawnId ? correlatedSpawns.get(entry.spawnId) : undefined;
-    const childSessionId =
-      entry.workerProviderSessionId && entry.spawnId
-        ? providerBySpawn.get(entry.spawnId) === entry.workerProviderSessionId &&
-          byProvider === bySpawn
-          ? byProvider
-          : undefined
-        : (byProvider ?? bySpawn);
+    recordWorkerStart(state, entry);
+    const childSessionId = correlatedChildId(state, entry);
     const publicEntry = publicProgressEntry(entry);
     return childSessionId ? { ...publicEntry, workerChildSessionId: childSessionId } : publicEntry;
   });
@@ -263,8 +275,9 @@ function publicProgressEntry(entry: StoredProgressEntry): ProgressEntry {
 
 function readFeatures(path: string): BridgeFeature[] {
   if (!existsSync(path)) return [];
-  const file = readJson(path) as StoredFeatureFile;
-  return (file.features ?? []).map((feature) => bridgeFeature(feature));
+  const file = objectValue(readJson(path));
+  const rawFeatures = Array.isArray(file?.features) ? file.features : [];
+  return rawFeatures.map((feature) => bridgeFeature(feature));
 }
 
 function missionDirs(): string[] {
@@ -286,7 +299,7 @@ export function resolveMissionDir(missionId: string): string {
   for (const dir of missionDirs()) {
     if (basename(dir) === missionId) return dir;
     try {
-      const state = readJson(join(dir, 'state.json')) as StoredMissionState;
+      const state = readMissionState(dir);
       if (state.baseSessionId === missionId || state.missionId === missionId) return dir;
     } catch (error) {
       reportUnreadableMission(dir, error);

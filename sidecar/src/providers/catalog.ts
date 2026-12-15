@@ -1,4 +1,4 @@
-import type { SkillLocation, SkillInfo } from '@droidex/protocol';
+import { isRecord, type SkillLocation, type SkillInfo } from '@droidex/protocol';
 import { isAbsolute } from 'node:path';
 
 export function droidCatalogItems(values: unknown[]): SkillInfo[] {
@@ -75,10 +75,6 @@ function requiredString(value: unknown, field: string): string {
   if (typeof value !== 'string' || !value.trim())
     throw new Error(`Droid returned a skill without a valid ${field}.`);
   return value;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 // The commands that carry a prompt, and so may carry the rows staged with it.

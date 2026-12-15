@@ -1,29 +1,22 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import type { z } from 'zod';
+import type { z } from 'zod/v3';
 
 import type * as Contract from '@droidex/protocol';
-import type * as Schema from './schema.js';
-import type * as FrameEdits from './frameEditSchema.js';
-import type * as Annotations from './canvasAnnotationSchema.js';
-import type * as Catalog from './kitCatalog.js';
-import type * as Provenance from './designSystemProvenance.js';
-import type * as DesignSystems from './designSystems.js';
-import { isCanvasEvent } from '../../../src/features/canvas/wireValidation.js';
+import type { AnnotateCanvasInput, Annotation, EditElementInput } from '@droidex/protocol';
+import type * as Wire from '@droidex/protocol/wire';
 import {
   annotateCanvasInputSchema,
-  type AnnotateCanvasInput,
-  type Annotation,
-} from './canvasAnnotationSchema.js';
-import {
   arrangeFramesInputSchema,
+  createFramesInputSchema,
+  editElementInputSchema,
+  isCanvasEvent,
   removeFramesInputSchema,
   renameFrameInputSchema,
   reorderFramesInputSchema,
   undoRemovalInputSchema,
-} from './frameEditSchema.js';
-import { editElementInputSchema, type EditElementInput } from './elementEditSchema.js';
-import { createFramesInputSchema, writeFilesInputSchema } from './schema.js';
+  writeFilesInputSchema,
+} from '@droidex/protocol/wire';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -64,40 +57,49 @@ type Equals<A, B> =
   (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false;
 
 type ExactMirror = {
-  create: Equals<Schema.CreateFramesInput, Contract.CreateFramesInput>;
-  write: Equals<Schema.WriteFilesInput, Contract.WriteFilesInput>;
-  arrange: Equals<FrameEdits.ArrangeFramesInput, Contract.ArrangeFramesInput>;
-  remove: Equals<FrameEdits.RemoveFramesInput, Contract.RemoveFramesInput>;
-  undo: Equals<FrameEdits.UndoRemovalInput, Contract.UndoRemovalInput>;
-  rename: Equals<FrameEdits.RenameFrameInput, Contract.RenameFrameInput>;
-  hidden: Equals<FrameEdits.SetFrameHiddenInput, Contract.SetFrameHiddenInput>;
-  reorder: Equals<FrameEdits.ReorderFramesInput, Contract.ReorderFramesInput>;
-  annotate: Equals<Annotations.AnnotateCanvasInput, Contract.AnnotateCanvasInput>;
-  annotation: Equals<Annotations.Annotation, Contract.Annotation>;
-  annotationDraft: Equals<Annotations.AnnotationDraft, Contract.AnnotationDraft>;
-  annotationPoint: Equals<Annotations.AnnotationPoint, Contract.AnnotationPoint>;
-  annotationAuthor: Equals<Annotations.AnnotationAuthor, Contract.AnnotationAuthor>;
-  turnContext: Equals<Schema.CanvasTurnContext, Contract.CanvasTurnContext>;
-  designRef: Equals<Schema.DesignRef, Contract.DesignRef>;
-  elementRef: Equals<Schema.ElementRef, Contract.ElementRef>;
-  element: Equals<z.infer<typeof Schema.sourceElementSchema>, Contract.SourceElement>;
-  outline: Equals<z.infer<typeof Schema.sourceOutlineSchema>, Contract.SourceOutline>;
-  edit: Equals<EditElementInput, Contract.EditElementInput>;
-  page: Equals<Schema.RevisionPage, Contract.RevisionPage>;
-  switch: Equals<Schema.SwitchRevisionInput, Contract.SwitchRevisionInput>;
-  seed: Equals<z.infer<typeof Schema.canvasSeedSchema>, Contract.CanvasSeed>;
-  designSystem: Equals<Schema.DesignSystemRef, Contract.DesignSystemRef>;
-  designSystemVersion: Equals<Schema.DesignSystemVersionRef, Contract.DesignSystemVersionRef>;
-  adherence: Equals<Schema.DesignSystemAdherence, Contract.DesignSystemAdherence>;
-  revisionRef: Equals<Schema.RevisionRef, Contract.RevisionRef>;
-  rect: Equals<Schema.FrameRect, Contract.FrameRect>;
-  files: Equals<Schema.SourceFiles, Contract.SourceFiles>;
-  catalogProp: Equals<Catalog.CatalogProp, Contract.CatalogProp>;
-  propPick: Equals<Catalog.PropPick, Contract.PropPick>;
-  librarySkip: Equals<Provenance.LibrarySkip, Contract.LibrarySkip>;
-  provenance: Equals<Provenance.DesignSystemProvenance, Contract.DesignSystemProvenance>;
-  savedBy: Equals<DesignSystems.SavedBy, Contract.SavedBy>;
-  cover: Equals<DesignSystems.DesignSystemCover, Contract.DesignSystemCover>;
+  create: Equals<z.infer<typeof Wire.createFramesInputSchema>, Contract.CreateFramesInput>;
+  write: Equals<z.infer<typeof Wire.writeFilesInputSchema>, Contract.WriteFilesInput>;
+  arrange: Equals<z.infer<typeof Wire.arrangeFramesInputSchema>, Contract.ArrangeFramesInput>;
+  remove: Equals<z.infer<typeof Wire.removeFramesInputSchema>, Contract.RemoveFramesInput>;
+  undo: Equals<z.infer<typeof Wire.undoRemovalInputSchema>, Contract.UndoRemovalInput>;
+  rename: Equals<z.infer<typeof Wire.renameFrameInputSchema>, Contract.RenameFrameInput>;
+  hidden: Equals<z.infer<typeof Wire.setFrameHiddenInputSchema>, Contract.SetFrameHiddenInput>;
+  reorder: Equals<z.infer<typeof Wire.reorderFramesInputSchema>, Contract.ReorderFramesInput>;
+  annotate: Equals<z.infer<typeof Wire.annotateCanvasInputSchema>, Contract.AnnotateCanvasInput>;
+  annotation: Equals<z.infer<typeof Wire.annotationSchema>, Contract.Annotation>;
+  annotationDraft: Equals<z.infer<typeof Wire.annotationDraftSchema>, Contract.AnnotationDraft>;
+  annotationPoint: Equals<z.infer<typeof Wire.annotationPointSchema>, Contract.AnnotationPoint>;
+  annotationAuthor: Equals<z.infer<typeof Wire.annotationAuthorSchema>, Contract.AnnotationAuthor>;
+  turnContext: Equals<z.infer<typeof Wire.canvasTurnContextSchema>, Contract.CanvasTurnContext>;
+  designRef: Equals<z.infer<typeof Wire.designRefSchema>, Contract.DesignRef>;
+  elementRef: Equals<z.infer<typeof Wire.elementRefSchema>, Contract.ElementRef>;
+  element: Equals<z.infer<typeof Wire.sourceElementSchema>, Contract.SourceElement>;
+  outline: Equals<z.infer<typeof Wire.sourceOutlineSchema>, Contract.SourceOutline>;
+  edit: Equals<z.infer<typeof Wire.editElementInputSchema>, Contract.EditElementInput>;
+  page: Equals<z.infer<typeof Wire.revisionPageSchema>, Contract.RevisionPage>;
+  switch: Equals<z.infer<typeof Wire.switchRevisionInputSchema>, Contract.SwitchRevisionInput>;
+  seed: Equals<z.infer<typeof Wire.canvasSeedSchema>, Contract.CanvasSeed>;
+  designSystem: Equals<z.infer<typeof Wire.designSystemRefSchema>, Contract.DesignSystemRef>;
+  designSystemVersion: Equals<
+    z.infer<typeof Wire.designSystemVersionRefSchema>,
+    Contract.DesignSystemVersionRef
+  >;
+  adherence: Equals<
+    z.infer<typeof Wire.designSystemAdherenceSchema>,
+    Contract.DesignSystemAdherence
+  >;
+  revisionRef: Equals<z.infer<typeof Wire.revisionRefSchema>, Contract.RevisionRef>;
+  rect: Equals<z.infer<typeof Wire.frameRectSchema>, Contract.FrameRect>;
+  files: Equals<z.infer<typeof Wire.sourceFilesSchema>, Contract.SourceFiles>;
+  catalogProp: Equals<z.infer<typeof Wire.catalogPropSchema>, Contract.CatalogProp>;
+  propPick: Equals<z.infer<typeof Wire.propPicksSchema>[number], Contract.PropPick>;
+  librarySkip: Equals<z.infer<typeof Wire.librarySkipSchema>, Contract.LibrarySkip>;
+  provenance: Equals<
+    z.infer<typeof Wire.designSystemProvenanceSchema>,
+    Contract.DesignSystemProvenance
+  >;
+  savedBy: Equals<z.infer<typeof Wire.savedBySchema>, Contract.SavedBy>;
+  cover: Equals<z.infer<typeof Wire.coverSchema>, Contract.DesignSystemCover>;
 };
 
 const designSystem: Contract.DesignSystemRef = { id: 'droidex', version: 3, mode: 'dark' };

@@ -155,7 +155,11 @@ import {
   releaseSessionTranscriptWindow,
 } from '../lib/transcriptStoreMemory';
 import { type TranscriptMutation } from '../lib/transcriptMutation';
-import { reduceSessions, withInactiveTranscriptTileVisits } from './storeSessions';
+import {
+  reduceSessions,
+  withInactiveTranscriptTileVisits,
+  type SessionsAction,
+} from './storeSessions';
 import { closeLiveChat, withTilesSeen } from './storeSessionNavigation';
 import { withoutKey } from '../lib/records';
 import { reduceSessionChildren } from './storeSessionChildren';
@@ -893,12 +897,7 @@ function withoutChatTabs(state: AppState, appSessionId: string): AppState {
   );
   const chatModeAppSessionId =
     dropped.chatModeAppSessionId === appSessionId ? null : dropped.chatModeAppSessionId;
-  const canvasAttachments =
-    appSessionId in dropped.canvasAttachments
-      ? Object.fromEntries(
-          Object.entries(dropped.canvasAttachments).filter(([id]) => id !== appSessionId),
-        )
-      : dropped.canvasAttachments;
+  const canvasAttachments = withoutKey(dropped.canvasAttachments, appSessionId);
   if (
     canvasChatRequests === dropped.canvasChatRequests &&
     chatModeAppSessionId === dropped.chatModeAppSessionId &&
@@ -945,93 +944,389 @@ export function reducer(state: AppState, action: Action): AppState {
   return releaseInactiveChildTranscript(next, parentAppSessionId, childSessionId);
 }
 
-function reduceAction(state: AppState, action: Action): AppState {
-  const sessionsById: Partial<AppState['sessions']> = state.sessions;
-  switch (action.type) {
-    case 'SESSION_CREATED':
-    case 'SESSION_FORKED':
-    case 'SESSION_UPDATED':
-    case 'SESSION_CLOSED':
-    case 'SESSION_LIST':
-    case 'SET_ACTIVE_SESSION':
-    case 'START_CHAT':
-    case 'SET_DRAFT_WORKSPACE':
-      return reduceSessions(state, action, reducer);
+type ActionOf<T extends Action['type']> = Extract<Action, { type: T }>;
+type ActionByType<T extends readonly Action['type'][]> = ActionOf<T[number]>;
 
+function isActionIn<const T extends readonly Action['type'][]>(
+  action: Action,
+  types: T,
+): action is ActionByType<T> {
+  return (types as readonly string[]).includes(action.type);
+}
+
+const SIDE_CHAT_ACTIONS = [
+  'SHOW_SIDE_CHAT',
+  'PLACE_SIDE_CHATS',
+  'CLOSE_SIDE_CHAT',
+  'SET_SIDE_CHAT_DEFAULT_PLACEMENT',
+  'CHOOSE_SIDE_CHAT_HARNESS',
+  'ATTACH_SIDE_CHAT_REPLY',
+  'DETACH_SIDE_CHAT_REPLIES',
+] as const satisfies readonly SideChatAction['type'][];
+
+const CHILD_SESSION_ACTIONS = [
+  'CHILD_UPDATED',
+  'CHILD_ERROR',
+  'CHILD_HISTORY_LOADING',
+  'CHILD_HISTORY_LOADING_OLDER',
+  'CHILD_TRANSCRIPT_VIEWPORT',
+  'CHILD_TRANSCRIPT_RELEASE_VIEWPORT',
+  'SELECT_CHILD',
+] as const satisfies readonly ChildSessionAction['type'][];
+
+const QUEUE_ACTIONS = [
+  'QUEUE_PROMPT',
+  'REMOVE_QUEUED_PROMPT',
+  'REORDER_QUEUE',
+] as const satisfies readonly QueueAction['type'][];
+
+const UTILITY_PANEL_ACTIONS = [
+  'SET_RIGHT_PANEL',
+  'OPEN_UTILITY_TOOL',
+  'CLOSE_UTILITY_TAB',
+  'ACTIVATE_UTILITY_TAB',
+  'UPDATE_UTILITY_TAB',
+  'SET_UTILITY_PANEL_OPEN',
+  'SET_REVIEW_OPEN',
+  'SET_REVIEW_SCOPE',
+  'OPEN_REVIEW_AT',
+  'CLEAR_REVIEW_FOCUS',
+  'SET_DIFF_VIEW',
+  'SET_BROWSER_OPEN',
+  'BROWSER_UPDATED',
+  'BROWSER_NAVIGATED',
+  'BROWSER_CLOSED',
+  'BROWSER_ERROR',
+  'TOGGLE_DESIGN_MODE',
+  'SET_DESIGN_MODE',
+] as const satisfies readonly UtilityPanelsAction['type'][];
+
+const VOICE_ACTIONS = [
+  'VOICE_CONNECTING',
+  'VOICE_ANSWERED',
+  'VOICE_STATE',
+  'VOICE_ERROR',
+  'VOICE_ENDED',
+  'VOICE_VOICES',
+  'VOICE_TRANSCRIPT',
+] as const satisfies readonly VoiceAction['type'][];
+
+const PR_REVIEW_ACTIONS = [
+  'PR_REVIEW_NOTE_ADD',
+  'PR_REVIEW_NOTE_UPDATE',
+  'PR_REVIEW_NOTE_REMOVE',
+  'PR_REVIEW_NOTES_CLEAR',
+  'PR_FILE_VIEWED_TOGGLE',
+] as const satisfies readonly PrReviewAction['type'][];
+
+const OUTSIDE_SECRET_ACTIONS = [
+  'OUTSIDE_SECRET_OPENED',
+  'OUTSIDE_SECRET_CLOSED',
+  'SHOW_OUTSIDE_SECRETS',
+] as const satisfies readonly OutsideSecretsAction['type'][];
+
+const PR_INBOX_ACTIONS = [
+  'OPEN_PULL_REQUESTS',
+  'CLOSE_PULL_REQUESTS',
+  'MOVE_PR_TO_BACKLOG',
+  'RESTORE_PR_FROM_BACKLOG',
+] as const satisfies readonly PrInboxAction['type'][];
+
+const TAB_STRIP_ACTIONS = [
+  'OPEN_TAB',
+  'OPEN_NEW_TAB',
+  'ACTIVATE_TAB',
+  'CLOSE_TAB',
+  'REOPEN_CLOSED_TAB',
+  'REORDER_TABS',
+  'SPLIT_TILE',
+  'MOVE_TILE',
+  'FOCUS_TILE',
+  'CLOSE_TILE',
+  'RESIZE_TILE_COLUMNS',
+  'RESIZE_TILE_ROWS',
+] as const satisfies readonly TabAction['type'][];
+
+type InlineReducerAction = ActionOf<
+  | 'LINK_CHATS_PR'
+  | 'RENAME_CHAT'
+  | 'SET_CHAT_METADATA'
+  | 'PIN_CHAT'
+  | 'MARK_DESIGN_CHAT'
+  | 'UNPIN_CHAT'
+  | 'ARCHIVE_CHAT'
+  | 'RESTORE_CHAT'
+  | 'DELETE_CHAT'
+  | 'SET_CONNECTION'
+  | 'FORK_REQUESTED'
+  | 'SET_PENDING_COMPOSE'
+  | 'HOLD_COMPOSE_ORIGIN'
+  | 'RELEASE_COMPOSE_ORIGIN'
+  | 'SESSION_CREATE_FAILED'
+  | 'COMPOSER_EDIT'
+  | 'COMPOSER_HYDRATE'
+  | 'SEED_COMPOSER'
+  | 'CONSUME_COMPOSER_SEED'
+  | 'PROJECTS_SNAPSHOT'
+  | 'PROJECTS_UNAVAILABLE'
+  | 'SESSIONS_PROCESSES'
+  | 'SESSION_PROCESSES'
+  | 'SESSION_FEATURES'
+  | 'SESSION_PROGRESS'
+  | 'SESSION_CHILD'
+  | 'CONTEXT_UPDATED'
+  | 'SESSION_ERROR'
+  | 'MARK_ALL_SESSIONS_READ'
+  | 'SET_CANVAS_ATTACHMENT'
+  | 'CANVAS_CHAT_SETTLED'
+  | 'SESSION_TRANSCRIPT'
+  | 'TRANSCRIPT_VIEWPORT'
+  | 'TRANSCRIPT_RELEASE_VIEWPORT'
+  | 'MEMORY_PRESSURE'
+  | 'SESSION_HISTORY_LOADING_OLDER'
+  | 'SESSION_RESTORE_START'
+  | 'SESSION_HISTORY_FAILED'
+  | 'SESSION_HISTORY'
+  | 'SET_PRODUCT_MODE'
+  | 'SET_DRAFT_PRODUCT'
+  | 'OPEN_PROJECTS'
+  | 'CLOSE_PROJECTS'
+  | 'OPEN_AUTOMATIONS'
+  | 'CLOSE_AUTOMATIONS'
+  | 'OPEN_LIBRARY'
+  | 'CLOSE_LIBRARY'
+  | 'LIBRARY_REQUEST_HANDLED'
+  | 'AUTOMATION_EDITOR_REQUEST_HANDLED'
+  | 'DROP_CHAT'
+  | 'SET_UTILITY_PANE_EXPANDED'
+  | 'TOGGLE_COMMAND_PALETTE'
+  | 'CLOSE_COMMAND_PALETTE'
+  | 'OPEN_SIDEBAR_SEARCH'
+  | 'CLOSE_SIDEBAR_SEARCH'
+  | 'TOGGLE_SIDEBAR'
+  | 'COLLAPSE_SIDEBAR'
+  | 'SET_SIDEBAR_WIDTH'
+  | 'TOGGLE_SETTINGS'
+  | 'OPEN_SETTINGS'
+  | 'ADD_WORKSPACE'
+  | 'REMOVE_WORKSPACE'
+  | 'SET_WORKSPACE_CWDS'
+  | 'REORDER_WORKSPACES'
+  | 'REVEAL_EARLIER_SESSIONS'
+  | 'SET_THEME'
+  | 'SAVE_CUSTOM_THEME'
+  | 'DELETE_CUSTOM_THEME'
+  | 'SET_LIVE_ENTER_BEHAVIOR'
+  | 'SET_DEFAULT_VOICE'
+  | 'SET_NARRATION_MODE'
+  | 'SET_IMAGE_PASTE_QUALITY'
+  | 'SET_SHORTCUT_BINDING'
+  | 'SET_TOOL_ACTIVITY'
+>;
+
+type RemainingAction = Exclude<
+  Action,
+  | { type: 'BATCH' }
+  | SessionsAction
+  | SideChatAction
+  | ChildSessionAction
+  | QueueAction
+  | SessionInteractionsAction
+  | OutsideSecretsAction
+  | UtilityPanelsAction
+  | VoiceAction
+  | PrReviewAction
+  | PrInboxAction
+  | TabAction
+  | AgentSettingsAction
+  | InlineReducerAction
+>;
+// Compile-time guard: fails if a new Action variant is not assigned to a family above.
+const _assertAllActionsRouted: RemainingAction extends never ? true : never = true;
+void _assertAllActionsRouted;
+
+function withChatMetadata(state: AppState, chatMetadata: ChatMetadataMap | null): AppState {
+  return chatMetadata ? { ...state, chatMetadata } : state;
+}
+
+function retireChatPanelAndTabs(
+  state: AppState,
+  appSessionId: string,
+  chatMetadata: ChatMetadataMap | null,
+): AppState {
+  // SESSION_CLOSED does not prune panels because sidecar retires idle runtimes while
+  // chats and their PTYs remain live; only explicit deletion/archival cleans up panels.
+  const utilityPanels = removeSessionPanel(state.utilityPanels, appSessionId);
+  const updated =
+    chatMetadata || utilityPanels !== state.utilityPanels
+      ? { ...state, chatMetadata: chatMetadata ?? state.chatMetadata, utilityPanels }
+      : state;
+  return withoutChatTabs(updated, appSessionId);
+}
+
+function reduceChatOrg(state: AppState, action: Action): AppState | undefined {
+  switch (action.type) {
+    case 'SET_CHAT_METADATA':
+      return { ...state, chatMetadata: action.chatMetadata };
+    case 'LINK_CHATS_PR': {
+      const sessions: Partial<AppState['sessions']> = state.sessions;
+      const ids = action.appSessionIds.filter((id) => sessions[id]?.cwd === action.cwd);
+      return withChatMetadata(
+        state,
+        linkChatsPullRequest(state.chatMetadata, ids, action.pr, state.activeAppSessionId),
+      );
+    }
+    case 'RENAME_CHAT':
+      return withChatMetadata(
+        state,
+        renameChat(state.chatMetadata, action.appSessionId, action.title),
+      );
+    case 'PIN_CHAT':
+      return withChatMetadata(state, pinChat(state.chatMetadata, action.appSessionId, Date.now()));
+    case 'MARK_DESIGN_CHAT':
+      return withChatMetadata(state, markDesignChat(state.chatMetadata, action.appSessionId));
+    case 'UNPIN_CHAT':
+      return withChatMetadata(state, unpinChat(state.chatMetadata, action.appSessionId));
+    case 'RESTORE_CHAT':
+      return withChatMetadata(state, restoreChat(state.chatMetadata, action.appSessionId));
+    case 'ARCHIVE_CHAT':
+      return retireChatPanelAndTabs(
+        state,
+        action.appSessionId,
+        archiveChat(state.chatMetadata, action.appSessionId, Date.now()),
+      );
+    case 'DELETE_CHAT': {
+      localSessionsAwaitingCatalog.delete(action.appSessionId);
+      markComposerDraftRemoved(`chat:${action.appSessionId}`);
+      const closed = retireChatPanelAndTabs(
+        state,
+        action.appSessionId,
+        deleteChat(state.chatMetadata, action.appSessionId, Date.now()),
+      );
+      const composerDrafts = withoutChatComposerDrafts(
+        closed.composerDrafts,
+        (id) => id === action.appSessionId,
+      );
+      return composerDrafts === closed.composerDrafts ? closed : { ...closed, composerDrafts };
+    }
+    default:
+      return undefined;
+  }
+}
+
+function reduceSetConnection(state: AppState, action: ActionOf<'SET_CONNECTION'>): AppState {
+  if (action.status === 'connected') {
+    return { ...state, connection: action.status, connectionError: action.message };
+  }
+  const next = invalidateSelectedChildOpening(state);
+  // A lost bridge never answers a fork either; a side chat still starting
+  // hands its question back to the composer.
+  let sideChats = next.sideChats;
+  for (const [clientRef, fork] of Object.entries(next.pendingForks)) {
+    if (fork?.kind === 'side') sideChats = settleSideChatStart(sideChats, clientRef, null);
+  }
+  return {
+    ...next,
+    pendingForks: {},
+    sideChats,
+    connection: action.status,
+    connectionError: action.message,
+    selectedChild: null,
+    childAccess: {},
+    childRuntime: {},
+    agentProcesses: {},
+    // A lost bridge never settles in-flight changes, so fall back to the last confirmed values.
+    pendingModelUpdates: {},
+    contextStats: { ...next.contextStats, child: {} },
+  };
+}
+
+function reduceSeedComposer(state: AppState, action: ActionOf<'SEED_COMPOSER'>): AppState {
+  // A seed belongs to its chat from the moment it arrives: the one named, or
+  // else the chat focused now, or else the draft in the focused tab.
+  const appSessionId = action.appSessionId ?? state.activeAppSessionId;
+  const draftTileId = appSessionId ? null : activeDraftTileId(state);
+  if (!appSessionId && !draftTileId) return state;
+  const seed = createComposerSeed(action.text, action.replace, {
+    appSessionId,
+    draftTileId,
+    send: action.send,
+    focus: action.focus,
+    prompt: action.prompt,
+  });
+  return { ...state, composerSeeds: [...state.composerSeeds, seed] };
+}
+
+function reduceConsumeComposerSeed(
+  state: AppState,
+  action: ActionOf<'CONSUME_COMPOSER_SEED'>,
+): AppState {
+  // The composer consumes each seed once; it must not linger, or remounting
+  // the composer (e.g. toggling Mission Control) would re-apply stale text.
+  const seed = state.composerSeeds.find((pending) => pending.id === action.id);
+  if (!seed) return state;
+  const next = { ...state, composerSeeds: state.composerSeeds.filter((s) => s !== seed) };
+  // A prompt sent with a chat's marks goes out as it is consumed, to that
+  // chat and never to a child open in it, which would get it without them.
+  return seed.send && state.selectedChild?.parentAppSessionId === seed.appSessionId
+    ? reduceChildSession(next, { type: 'SELECT_CHILD', selection: null })
+    : next;
+}
+
+function reduceSetPendingCompose(
+  state: AppState,
+  action: ActionOf<'SET_PENDING_COMPOSE'>,
+): AppState {
+  const origin =
+    action.originHoldId === null ? null : (state.heldComposeOrigins[action.originHoldId] ?? null);
+  return {
+    ...state,
+    pendingCompose: {
+      ...state.pendingCompose,
+      [action.clientRef]: { text: action.text, skills: action.skills, files: action.files, origin },
+    },
+    canvasChatRequests: action.canvas
+      ? { ...state.canvasChatRequests, [action.clientRef]: { appSessionId: null } }
+      : state.canvasChatRequests,
+  };
+}
+
+function reduceSessionCreateFailed(
+  state: AppState,
+  action: ActionOf<'SESSION_CREATE_FAILED'>,
+): AppState {
+  return {
+    ...state,
+    // No chat was made, so the canvas this prompt asked for is cancelled.
+    canvasChatRequests: withoutCanvasRequests(
+      state.canvasChatRequests,
+      (_request, clientRef) => clientRef === action.clientRef,
+    ),
+    pendingCompose: withoutKey(state.pendingCompose, action.clientRef),
+    pendingForks: withoutKey(state.pendingForks, action.clientRef),
+    sideChats: settleSideChatStart(state.sideChats, action.clientRef, null),
+    lastCreatedSessionRequest:
+      state.lastCreatedSessionRequest?.clientRef === action.clientRef
+        ? null
+        : state.lastCreatedSessionRequest,
+  };
+}
+
+function reduceConnectionAndCompose(state: AppState, action: Action): AppState | undefined {
+  switch (action.type) {
     case 'COMPOSER_EDIT':
       return reduceComposerDraftWrite(state, action);
     case 'COMPOSER_HYDRATE':
       return reduceComposerDraftsHydrate(state, action.merge);
-
-    case 'BATCH':
-      return reduceStoreActionBatch(state, action.actions, reducer);
-
-    case 'SET_CONNECTION': {
-      if (action.status === 'connected')
-        return { ...state, connection: action.status, connectionError: action.message };
-      const next = invalidateSelectedChildOpening(state);
-      // A lost bridge never answers a fork either; a side chat still starting
-      // hands its question back to the composer.
-      let sideChats = next.sideChats;
-      for (const [clientRef, fork] of Object.entries(next.pendingForks)) {
-        if (fork?.kind === 'side') sideChats = settleSideChatStart(sideChats, clientRef, null);
-      }
-      return {
-        ...next,
-        pendingForks: {},
-        sideChats,
-        connection: action.status,
-        connectionError: action.message,
-        selectedChild: null,
-        childAccess: {},
-        childRuntime: {},
-        agentProcesses: {},
-        // A lost bridge never settles in-flight changes, so fall back to the last confirmed values.
-        pendingModelUpdates: {},
-        contextStats: { ...next.contextStats, child: {} },
-      };
-    }
-
+    case 'SET_CONNECTION':
+      return reduceSetConnection(state, action);
     case 'FORK_REQUESTED':
       return {
         ...state,
-        pendingForks: {
-          ...state.pendingForks,
-          [action.clientRef]: action.fork,
-        },
+        pendingForks: { ...state.pendingForks, [action.clientRef]: action.fork },
       };
-
-    case 'SHOW_SIDE_CHAT':
-    case 'PLACE_SIDE_CHATS':
-    case 'CLOSE_SIDE_CHAT':
-    case 'SET_SIDE_CHAT_DEFAULT_PLACEMENT':
-    case 'CHOOSE_SIDE_CHAT_HARNESS':
-    case 'ATTACH_SIDE_CHAT_REPLY':
-    case 'DETACH_SIDE_CHAT_REPLIES':
-      return reduceSideChats(state, action);
-
     case 'SET_PENDING_COMPOSE':
-      return {
-        ...state,
-        pendingCompose: {
-          ...state.pendingCompose,
-          [action.clientRef]: {
-            text: action.text,
-            skills: action.skills,
-            files: action.files,
-            origin:
-              action.originHoldId === null
-                ? null
-                : (state.heldComposeOrigins[action.originHoldId] ?? null),
-          },
-        },
-        canvasChatRequests: action.canvas
-          ? {
-              ...state.canvasChatRequests,
-              [action.clientRef]: { appSessionId: null },
-            }
-          : state.canvasChatRequests,
-      };
+      return reduceSetPendingCompose(state, action);
     case 'HOLD_COMPOSE_ORIGIN':
       return {
         ...state,
@@ -1045,7 +1340,134 @@ function reduceAction(state: AppState, action: Action): AppState {
         ...state,
         heldComposeOrigins: withoutKey(state.heldComposeOrigins, action.holdId),
       };
+    case 'SESSION_CREATE_FAILED':
+      return reduceSessionCreateFailed(state, action);
+    case 'SEED_COMPOSER':
+      return reduceSeedComposer(state, action);
+    case 'CONSUME_COMPOSER_SEED':
+      return reduceConsumeComposerSeed(state, action);
+    default:
+      return undefined;
+  }
+}
 
+function reduceContextUpdated(state: AppState, action: ActionOf<'CONTEXT_UPDATED'>): AppState {
+  const sessionsById: Partial<AppState['sessions']> = state.sessions;
+  const existing = sessionsById[action.appSessionId];
+  if (action.parentAppSessionId && action.childSessionId) {
+    const parent = state.contextStats.child[action.parentAppSessionId] ?? {};
+    return {
+      ...state,
+      contextStats: {
+        ...state.contextStats,
+        child: {
+          ...state.contextStats.child,
+          [action.parentAppSessionId]: { ...parent, [action.childSessionId]: action.stats },
+        },
+      },
+    };
+  }
+  return {
+    ...state,
+    contextStats: {
+      ...state.contextStats,
+      primary: { ...state.contextStats.primary, [action.appSessionId]: action.stats },
+    },
+    sessions: existing
+      ? {
+          ...state.sessions,
+          [action.appSessionId]: {
+            ...existing,
+            contextTokens: action.stats.used,
+            contextRemainingTokens: action.stats.remaining,
+            maxContextTokens: action.stats.limit,
+            contextAccuracy: action.stats.accuracy,
+            contextUpdatedAt: action.stats.updatedAt,
+          },
+        }
+      : state.sessions,
+  };
+}
+
+function reduceSessionProgress(state: AppState, action: ActionOf<'SESSION_PROGRESS'>): AppState {
+  const mid = action.appSessionId;
+  const prev = state.progress[mid] ?? [];
+  const seen = new Set(prev.map(progressKey));
+  const next = [...prev];
+  for (const entry of action.entries) {
+    const key = progressKey(entry);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    next.push(entry);
+  }
+  return { ...state, progress: { ...state.progress, [mid]: next } };
+}
+
+function reduceMarkAllSessionsRead(
+  state: AppState,
+  action: ActionOf<'MARK_ALL_SESSIONS_READ'>,
+): AppState {
+  const sessionsById: Partial<AppState['sessions']> = state.sessions;
+  const sessionLastSeen = { ...state.sessionLastSeen };
+  let changed = false;
+  for (const appSessionId of state.sessionOrder) {
+    const session = sessionsById[appSessionId];
+    // Persisted renderer state can briefly contain an order entry whose session was removed.
+    if (!session) continue;
+    const seenAt = Math.max(action.seenAt, session.updatedAt);
+    if (sessionLastSeen[appSessionId] === seenAt) continue;
+    sessionLastSeen[appSessionId] = seenAt;
+    changed = true;
+  }
+  return changed ? { ...state, sessionLastSeen } : state;
+}
+
+function updateExistingSession(
+  state: AppState,
+  appSessionId: string,
+  update: (session: SessionSummary) => SessionSummary,
+): AppState {
+  const sessionsById: Partial<AppState['sessions']> = state.sessions;
+  const existing = sessionsById[appSessionId];
+  if (!existing) return state;
+  return { ...state, sessions: { ...state.sessions, [appSessionId]: update(existing) } };
+}
+
+function reduceSessionProcesses(state: AppState, action: ActionOf<'SESSION_PROCESSES'>): AppState {
+  if (action.processes.length === 0 && !(action.appSessionId in state.agentProcesses)) return state;
+  const agentProcesses =
+    action.processes.length === 0
+      ? withoutKey(state.agentProcesses, action.appSessionId)
+      : { ...state.agentProcesses, [action.appSessionId]: action.processes };
+  return { ...state, agentProcesses };
+}
+
+function reduceSetCanvasAttachment(
+  state: AppState,
+  action: ActionOf<'SET_CANVAS_ATTACHMENT'>,
+): AppState {
+  const { appSessionId, canvasId } = action;
+  if (state.listConfirmedSessionIds !== null && !(appSessionId in state.sessions)) return state;
+  if (state.canvasAttachments[appSessionId] === canvasId) return state;
+  return {
+    ...state,
+    canvasAttachments: { ...state.canvasAttachments, [appSessionId]: canvasId },
+  };
+}
+
+function reduceCanvasChatSettled(
+  state: AppState,
+  action: ActionOf<'CANVAS_CHAT_SETTLED'>,
+): AppState {
+  const canvasChatRequests = withoutCanvasRequests(
+    state.canvasChatRequests,
+    (request) => request.appSessionId === action.appSessionId,
+  );
+  return canvasChatRequests === state.canvasChatRequests ? state : { ...state, canvasChatRequests };
+}
+
+function reduceSessionData(state: AppState, action: Action): AppState | undefined {
+  switch (action.type) {
     case 'PROJECTS_SNAPSHOT':
       return {
         ...state,
@@ -1054,177 +1476,51 @@ function reduceAction(state: AppState, action: Action): AppState {
         projectsError: '',
         knownThreadIds: projectThreadIds(action.projects, state.knownThreadIds),
       };
-
     case 'PROJECTS_UNAVAILABLE':
       return { ...state, projectsLoaded: true, projectsError: action.message };
-
     case 'SESSIONS_PROCESSES':
       return { ...state, agentProcesses: action.processes };
-    case 'SESSION_PROCESSES': {
-      if (action.processes.length === 0 && !(action.appSessionId in state.agentProcesses))
-        return state;
-      const agentProcesses =
-        action.processes.length === 0
-          ? Object.fromEntries(
-              Object.entries(state.agentProcesses).filter(([id]) => id !== action.appSessionId),
-            )
-          : { ...state.agentProcesses, [action.appSessionId]: action.processes };
-      return { ...state, agentProcesses };
-    }
-
-    // Chat organization transforms return null for no-ops so these cases keep
-    // the current state untouched (no re-render, no storage write).
-    case 'LINK_CHATS_PR': {
-      const sessions: Partial<AppState['sessions']> = state.sessions;
-      const ids = action.appSessionIds.filter((id) => sessions[id]?.cwd === action.cwd);
-      const chatMetadata = linkChatsPullRequest(
-        state.chatMetadata,
-        ids,
-        action.pr,
-        state.activeAppSessionId,
-      );
-      return chatMetadata ? { ...state, chatMetadata } : state;
-    }
-
-    case 'RENAME_CHAT': {
-      const chatMetadata = renameChat(state.chatMetadata, action.appSessionId, action.title);
-      return chatMetadata ? { ...state, chatMetadata } : state;
-    }
-
-    case 'SET_CHAT_METADATA':
-      return { ...state, chatMetadata: action.chatMetadata };
-
-    case 'PIN_CHAT': {
-      const chatMetadata = pinChat(state.chatMetadata, action.appSessionId, Date.now());
-      return chatMetadata ? { ...state, chatMetadata } : state;
-    }
-
-    case 'MARK_DESIGN_CHAT': {
-      const chatMetadata = markDesignChat(state.chatMetadata, action.appSessionId);
-      return chatMetadata ? { ...state, chatMetadata } : state;
-    }
-
-    case 'UNPIN_CHAT': {
-      const chatMetadata = unpinChat(state.chatMetadata, action.appSessionId);
-      return chatMetadata ? { ...state, chatMetadata } : state;
-    }
-
-    case 'ARCHIVE_CHAT': {
-      const chatMetadata = archiveChat(state.chatMetadata, action.appSessionId, Date.now());
-      const utilityPanels = removeSessionPanel(state.utilityPanels, action.appSessionId);
-      const archived =
-        chatMetadata || utilityPanels !== state.utilityPanels
-          ? { ...state, chatMetadata: chatMetadata ?? state.chatMetadata, utilityPanels }
-          : state;
-      return withoutChatTabs(archived, action.appSessionId);
-    }
-
-    case 'RESTORE_CHAT': {
-      const chatMetadata = restoreChat(state.chatMetadata, action.appSessionId);
-      return chatMetadata ? { ...state, chatMetadata } : state;
-    }
-
-    case 'DELETE_CHAT': {
-      localSessionsAwaitingCatalog.delete(action.appSessionId);
-      markComposerDraftRemoved(`chat:${action.appSessionId}`);
-      // SESSION_CLOSED does not prune panels because sidecar retires idle runtimes while
-      // chats and their PTYs remain live; only explicit deletion/archival cleans up panels.
-      const chatMetadata = deleteChat(state.chatMetadata, action.appSessionId, Date.now());
-      const utilityPanels = removeSessionPanel(state.utilityPanels, action.appSessionId);
-      const deleted =
-        chatMetadata || utilityPanels !== state.utilityPanels
-          ? { ...state, chatMetadata: chatMetadata ?? state.chatMetadata, utilityPanels }
-          : state;
-      const closed = withoutChatTabs(deleted, action.appSessionId);
-      const composerDrafts = withoutChatComposerDrafts(
-        closed.composerDrafts,
-        (id) => id === action.appSessionId,
-      );
-      return composerDrafts === closed.composerDrafts ? closed : { ...closed, composerDrafts };
-    }
-
-    case 'SESSION_FEATURES': {
-      const mid = action.appSessionId;
-      const existing = sessionsById[mid];
-      if (!existing) return state;
-      return {
-        ...state,
-        sessions: { ...state.sessions, [mid]: { ...existing, features: action.features } },
-      };
-    }
-
-    case 'SESSION_PROGRESS': {
-      const mid = action.appSessionId;
-      const prev = state.progress[mid] ?? [];
-      const seen = new Set(prev.map(progressKey));
-      const next = [...prev];
-      action.entries.forEach((entry) => {
-        const key = progressKey(entry);
-        if (seen.has(key)) return;
-        seen.add(key);
-        next.push(entry);
-      });
-      return {
-        ...state,
-        progress: { ...state.progress, [mid]: next },
-      };
-    }
-
+    case 'SESSION_PROCESSES':
+      return reduceSessionProcesses(state, action);
+    case 'SESSION_FEATURES':
+      return updateExistingSession(state, action.appSessionId, (s) => ({
+        ...s,
+        features: action.features,
+      }));
+    case 'SESSION_PROGRESS':
+      return reduceSessionProgress(state, action);
     case 'SESSION_CHILD':
       return reduceSessionChildren(state, [action]);
+    case 'CONTEXT_UPDATED':
+      return reduceContextUpdated(state, action);
+    case 'SESSION_ERROR':
+      return action.appSessionId
+        ? updateExistingSession(state, action.appSessionId, (s) => ({ ...s, phase: 'failed' }))
+        : state;
+    case 'MARK_ALL_SESSIONS_READ':
+      return reduceMarkAllSessionsRead(state, action);
+    case 'SET_CANVAS_ATTACHMENT':
+      return reduceSetCanvasAttachment(state, action);
+    case 'CANVAS_CHAT_SETTLED':
+      return reduceCanvasChatSettled(state, action);
+    default:
+      return undefined;
+  }
+}
 
-    case 'CHILD_UPDATED':
-    case 'CHILD_ERROR':
-    case 'CHILD_HISTORY_LOADING':
-    case 'CHILD_HISTORY_LOADING_OLDER':
-    case 'CHILD_TRANSCRIPT_VIEWPORT':
-    case 'CHILD_TRANSCRIPT_RELEASE_VIEWPORT':
-    case 'SELECT_CHILD':
-      return reduceChildSession(state, action);
+function reduceTranscriptReleaseViewport(state: AppState, appSessionId: string): AppState {
+  if (!isChatInView(state, appSessionId)) return state;
+  if (state.transcriptViewportPinned[appSessionId] === false) return state;
+  const sessionsById: Partial<AppState['sessions']> = state.sessions;
+  const session = sessionsById[appSessionId];
+  if (!session || sessionIsLive(session)) return state;
+  return releaseSessionTranscriptWindow(state, appSessionId, VIEWPORT_TRANSCRIPT_POLICY);
+}
 
-    case 'CONTEXT_UPDATED': {
-      const existing = sessionsById[action.appSessionId];
-      if (action.parentAppSessionId && action.childSessionId) {
-        const parent = state.contextStats.child[action.parentAppSessionId] ?? {};
-        return {
-          ...state,
-          contextStats: {
-            ...state.contextStats,
-            child: {
-              ...state.contextStats.child,
-              [action.parentAppSessionId]: {
-                ...parent,
-                [action.childSessionId]: action.stats,
-              },
-            },
-          },
-        };
-      }
-      return {
-        ...state,
-        contextStats: {
-          ...state.contextStats,
-          primary: { ...state.contextStats.primary, [action.appSessionId]: action.stats },
-        },
-        sessions: existing
-          ? {
-              ...state.sessions,
-              [action.appSessionId]: {
-                ...existing,
-                contextTokens: action.stats.used,
-                contextRemainingTokens: action.stats.remaining,
-                maxContextTokens: action.stats.limit,
-                contextAccuracy: action.stats.accuracy,
-                contextUpdatedAt: action.stats.updatedAt,
-              },
-            }
-          : state.sessions,
-      };
-    }
-
+function reduceTranscriptAndHistory(state: AppState, action: Action): AppState | undefined {
+  switch (action.type) {
     case 'SESSION_TRANSCRIPT':
       return appendTranscriptEvent(state, action.event);
-
     case 'TRANSCRIPT_VIEWPORT':
       return state.transcriptViewportPinned[action.appSessionId] === action.pinned
         ? state
@@ -1235,233 +1531,117 @@ function reduceAction(state: AppState, action: Action): AppState {
               [action.appSessionId]: action.pinned,
             },
           };
-
-    case 'TRANSCRIPT_RELEASE_VIEWPORT': {
-      if (!isChatInView(state, action.appSessionId)) return state;
-      if (state.transcriptViewportPinned[action.appSessionId] === false) return state;
-      const session = sessionsById[action.appSessionId];
-      if (!session || sessionIsLive(session)) return state;
-      return releaseSessionTranscriptWindow(state, action.appSessionId, VIEWPORT_TRANSCRIPT_POLICY);
-    }
-
+    case 'TRANSCRIPT_RELEASE_VIEWPORT':
+      return reduceTranscriptReleaseViewport(state, action.appSessionId);
     case 'MEMORY_PRESSURE':
       return applyMemoryPressureRelease(state);
 
-    case 'QUEUE_PROMPT':
-    case 'REMOVE_QUEUED_PROMPT':
-    case 'REORDER_QUEUE':
-      return reduceQueue(state, action);
-
-    case 'SPEC_SET':
-    case 'SPEC_OPEN_WIKI':
-    case 'SPEC_CLOSE_WIKI':
-    case 'SESSION_PERMISSION':
-    case 'SESSION_QUESTION':
-    case 'SESSION_SECRET':
-    case 'CLEAR_SECRETS':
-    case 'CLEAR_PERMISSION':
-    case 'CLEAR_QUESTION':
-    case 'CLEAR_INTERACTION':
-    case 'TOGGLE_SPEC_MODE':
-    case 'SESSION_SET_INTERACTION_MODE':
-      return reduceSessionInteractions(state, action);
-
-    case 'OUTSIDE_SECRET_OPENED':
-    case 'OUTSIDE_SECRET_CLOSED':
-    case 'SHOW_OUTSIDE_SECRETS':
-      return reduceOutsideSecrets(state, action);
-
-    case 'SESSION_CREATE_FAILED':
-      return {
-        ...state,
-        // No chat was made, so the canvas this prompt asked for is cancelled.
-        canvasChatRequests: withoutCanvasRequests(
-          state.canvasChatRequests,
-          (_request, clientRef) => clientRef === action.clientRef,
-        ),
-        pendingCompose: withoutKey(state.pendingCompose, action.clientRef),
-        pendingForks: withoutKey(state.pendingForks, action.clientRef),
-        sideChats: settleSideChatStart(state.sideChats, action.clientRef, null),
-        lastCreatedSessionRequest:
-          state.lastCreatedSessionRequest?.clientRef === action.clientRef
-            ? null
-            : state.lastCreatedSessionRequest,
-      };
-
-    case 'SESSION_ERROR': {
-      if (!action.appSessionId) return state;
-      const session = sessionsById[action.appSessionId];
-      if (!session) return state;
-      return {
-        ...state,
-        sessions: {
-          ...state.sessions,
-          [action.appSessionId]: { ...session, phase: 'failed' },
-        },
-      };
-    }
-
     case 'SESSION_HISTORY_LOADING_OLDER':
       return reduceSessionHistoryLoadingOlder(state, action);
-
     case 'SESSION_RESTORE_START':
       return reduceSessionRestoreStart(state, action);
-
     case 'SESSION_HISTORY_FAILED':
       return reduceSessionHistoryFailed(state, action);
-
     case 'SESSION_HISTORY': {
       const restored = reduceSessionHistory(state, action);
       return enforceInactiveTranscriptCache(restored, (appSessionId) =>
         isChatInView(restored, appSessionId),
       );
     }
+    default:
+      return undefined;
+  }
+}
 
-    case 'MARK_ALL_SESSIONS_READ': {
-      const sessionLastSeen = { ...state.sessionLastSeen };
-      let changed = false;
-      for (const appSessionId of state.sessionOrder) {
-        const session = sessionsById[appSessionId];
-        // Persisted renderer state can briefly contain an order entry whose
-        // session was already removed.
-        if (!session) continue;
-        const seenAt = Math.max(action.seenAt, session.updatedAt);
-        if (sessionLastSeen[appSessionId] === seenAt) continue;
-        sessionLastSeen[appSessionId] = seenAt;
-        changed = true;
-      }
-      return changed ? { ...state, sessionLastSeen } : state;
-    }
+function reduceTabAction(state: AppState, action: TabAction): AppState {
+  const tabStrip = reduceTabStrip(state, action);
+  if (tabStrip === state.tabStrip) return state;
+  // The navigation brings the live page to the place the new strip focuses. It
+  // runs against the new strip so it sees which chats stay on screen; the strip
+  // it computes for itself is replaced.
+  const navigation = enteredPlaceNavigation(state, tabStrip);
+  const composes =
+    action.type === 'CLOSE_TILE' ? withComposeTileClosed(state, action.tileId) : null;
+  const entered: AppState = { ...state, ...composes, tabStrip };
+  const navigatesChat =
+    navigation?.type === 'SET_ACTIVE_SESSION' || navigation?.type === 'START_CHAT';
+  const staysInSession = navigation === null && state.mainView === 'session';
+  let navigationSessionId: string | null = null;
+  if (navigation?.type === 'SET_ACTIVE_SESSION') navigationSessionId = navigation.id;
+  else if (staysInSession) navigationSessionId = state.activeAppSessionId;
+  const withVisits =
+    navigatesChat || staysInSession
+      ? withInactiveTranscriptTileVisits(
+          entered,
+          state,
+          { mainView: 'session', activeAppSessionId: navigationSessionId, tabStrip },
+          navigationSessionId,
+        )
+      : entered;
+  const navigated = navigation ? reducer(withVisits, navigation) : withVisits;
+  return withTilesSeen({ ...navigated, tabStrip }, Date.now());
+}
 
-    case 'SET_UTILITY_PANE_EXPANDED':
-      return state.expandedUtilityPaneAppSessionId === action.appSessionId
-        ? state
-        : { ...state, expandedUtilityPaneAppSessionId: action.appSessionId };
+function reducePrInboxAction(state: AppState, action: PrInboxAction): AppState {
+  if (action.type === 'OPEN_PULL_REQUESTS') {
+    return {
+      ...reducePrInbox(state, action),
+      automationEditorRequest: null,
+      tabStrip: showView(state, { kind: 'pull-requests' }),
+    };
+  }
+  const next = reducePrInbox(state, action);
+  return next.mainView === 'automations' || !state.automationEditorRequest
+    ? next
+    : { ...next, automationEditorRequest: null };
+}
 
-    case 'SET_RIGHT_PANEL':
-    case 'OPEN_UTILITY_TOOL':
-    case 'CLOSE_UTILITY_TAB':
-    case 'ACTIVATE_UTILITY_TAB':
-    case 'UPDATE_UTILITY_TAB':
-    case 'SET_UTILITY_PANEL_OPEN':
-    case 'SET_REVIEW_OPEN':
-    case 'SET_REVIEW_SCOPE':
-    case 'OPEN_REVIEW_AT':
-    case 'CLEAR_REVIEW_FOCUS':
-    case 'SET_DIFF_VIEW':
-    case 'SET_BROWSER_OPEN':
-    case 'BROWSER_UPDATED':
-    case 'BROWSER_NAVIGATED':
-    case 'BROWSER_CLOSED':
-    case 'BROWSER_ERROR':
-    case 'TOGGLE_DESIGN_MODE':
-    case 'SET_DESIGN_MODE':
-      return reduceUtilityPanels(state, action);
+// The switch turns the focused place into the other product. Design remembers
+// the chat it replaced; Chat goes back to it, or to a new chat.
+function reduceSetProductMode(state: AppState, mode: ProductMode): AppState {
+  if (activeProduct(state) === mode) return state;
+  if (mode === 'design') {
+    return reducer(
+      { ...state, chatModeAppSessionId: state.activeAppSessionId },
+      { type: 'START_CHAT', ...newDraft(state, 'design') },
+    );
+  }
+  const target = state.chatModeAppSessionId;
+  const chat: AppState = { ...state, chatModeAppSessionId: null };
+  return target !== null && target in state.sessions
+    ? reducer(chat, { type: 'SET_ACTIVE_SESSION', id: target })
+    : reducer(chat, { type: 'START_CHAT', ...newDraft(state, 'chat') });
+}
 
-    case 'SET_CANVAS_ATTACHMENT': {
-      const { appSessionId, canvasId } = action;
-      if (state.listConfirmedSessionIds !== null && !(appSessionId in state.sessions)) return state;
-      if (state.canvasAttachments[appSessionId] === canvasId) return state;
-      return {
-        ...state,
-        canvasAttachments: { ...state.canvasAttachments, [appSessionId]: canvasId },
-      };
-    }
+// The new-chat home's switch changes what its draft starts, in place: the
+// composer and what was typed stay put, and no earlier chat is returned to.
+function reduceSetDraftProduct(state: AppState, mode: ProductMode): AppState {
+  if (state.activeAppSessionId !== null || activeProduct(state) === mode) return state;
+  return reducer(
+    { ...state, chatModeAppSessionId: null },
+    { type: 'START_CHAT', ...newDraft(state, mode) },
+  );
+}
 
-    case 'CANVAS_CHAT_SETTLED': {
-      const canvasChatRequests = withoutCanvasRequests(
-        state.canvasChatRequests,
-        (request) => request.appSessionId === action.appSessionId,
-      );
-      if (canvasChatRequests === state.canvasChatRequests) return state;
-      return { ...state, canvasChatRequests };
-    }
+// The chat leaves any other tab first, so showing it lands here instead of
+// switching to that tab. A mission or a design keeps a tab of its own.
+function reduceDropChat(state: AppState, action: ActionOf<'DROP_CHAT'>): AppState {
+  const tabStrip = fillsTab(state, action.appSessionId)
+    ? state.tabStrip
+    : withoutOtherTabsShowing(state.tabStrip, action.appSessionId);
+  const moved: AppState = { ...state, tabStrip };
+  const target = action.tileId
+    ? reducer(moved, { type: 'FOCUS_TILE', tileId: action.tileId })
+    : moved;
+  return reducer(target, { type: 'SET_ACTIVE_SESSION', id: action.appSessionId });
+}
 
-    // The switch turns the focused place into the other product. Design
-    // remembers the chat it replaced; Chat goes back to it, or to a new chat.
-    case 'SET_PRODUCT_MODE': {
-      if (activeProduct(state) === action.mode) return state;
-      if (action.mode === 'design') {
-        return reducer(
-          { ...state, chatModeAppSessionId: state.activeAppSessionId },
-          { type: 'START_CHAT', ...newDraft(state, 'design') },
-        );
-      }
-      const target = state.chatModeAppSessionId;
-      const chat: AppState = { ...state, chatModeAppSessionId: null };
-      if (target !== null && target in state.sessions) {
-        return reducer(chat, { type: 'SET_ACTIVE_SESSION', id: target });
-      }
-      return reducer(chat, { type: 'START_CHAT', ...newDraft(state, 'chat') });
-    }
-
-    // The new-chat home's switch changes what its draft starts, in place: the
-    // composer and what was typed stay put, and no earlier chat is returned to.
-    case 'SET_DRAFT_PRODUCT': {
-      if (state.activeAppSessionId !== null || activeProduct(state) === action.mode) return state;
-      return reducer(
-        { ...state, chatModeAppSessionId: null },
-        { type: 'START_CHAT', ...newDraft(state, action.mode) },
-      );
-    }
-
-    // The command palette and chat search are both modal; one replaces the other.
-    case 'TOGGLE_COMMAND_PALETTE':
-      return { ...state, commandPaletteOpen: !state.commandPaletteOpen, sidebarSearchOpen: false };
-
-    case 'CLOSE_COMMAND_PALETTE':
-      return { ...state, commandPaletteOpen: false };
-
-    case 'OPEN_SIDEBAR_SEARCH':
-      return { ...state, sidebarSearchOpen: true, commandPaletteOpen: false };
-
-    case 'CLOSE_SIDEBAR_SEARCH':
-      return { ...state, sidebarSearchOpen: false };
-
-    case 'TOGGLE_SIDEBAR':
-      return { ...state, sidebarCollapsed: !state.sidebarCollapsed };
-    case 'COLLAPSE_SIDEBAR':
-      return { ...state, sidebarCollapsed: true };
-    case 'SET_SIDEBAR_WIDTH':
-      return { ...state, sidebarWidth: clampSidebarWidth(action.widthPx) };
-
-    case 'TOGGLE_SETTINGS':
-      return { ...state, settingsOpen: !state.settingsOpen, settingsRequest: null };
-
-    case 'OPEN_SETTINGS':
-      return { ...state, settingsOpen: true, settingsRequest: action.request };
-
-    case 'VOICE_CONNECTING':
-    case 'VOICE_ANSWERED':
-    case 'VOICE_STATE':
-    case 'VOICE_ERROR':
-    case 'VOICE_ENDED':
-    case 'VOICE_VOICES':
-    case 'VOICE_TRANSCRIPT':
-      return reduceVoice(state, action);
-
-    case 'OPEN_PULL_REQUESTS':
-      return {
-        ...reducePrInbox(state, action),
-        automationEditorRequest: null,
-        tabStrip: showView(state, { kind: 'pull-requests' }),
-      };
-    case 'PR_REVIEW_NOTE_ADD':
-    case 'PR_REVIEW_NOTE_UPDATE':
-    case 'PR_REVIEW_NOTE_REMOVE':
-    case 'PR_REVIEW_NOTES_CLEAR':
-    case 'PR_FILE_VIEWED_TOGGLE':
-      return reducePrReview(state, action);
-
-    case 'CLOSE_PULL_REQUESTS':
-    case 'MOVE_PR_TO_BACKLOG':
-    case 'RESTORE_PR_FROM_BACKLOG': {
-      const next = reducePrInbox(state, action);
-      return next.mainView === 'automations' || !state.automationEditorRequest
-        ? next
-        : { ...next, automationEditorRequest: null };
-    }
-
+function reduceViewNavigation(state: AppState, action: Action): AppState | undefined {
+  switch (action.type) {
+    case 'SET_PRODUCT_MODE':
+      return reduceSetProductMode(state, action.mode);
+    case 'SET_DRAFT_PRODUCT':
+      return reduceSetDraftProduct(state, action.mode);
     case 'OPEN_PROJECTS':
       return {
         ...state,
@@ -1482,64 +1662,6 @@ function reduceAction(state: AppState, action: Action): AppState {
         rightPanelOpen: false,
         tabStrip: showView(state, { kind: 'automations' }),
       };
-
-    case 'OPEN_TAB':
-    case 'OPEN_NEW_TAB':
-    case 'ACTIVATE_TAB':
-    case 'CLOSE_TAB':
-    case 'REOPEN_CLOSED_TAB':
-    case 'REORDER_TABS':
-    case 'SPLIT_TILE':
-    case 'MOVE_TILE':
-    case 'FOCUS_TILE':
-    case 'CLOSE_TILE':
-    case 'RESIZE_TILE_COLUMNS':
-    case 'RESIZE_TILE_ROWS': {
-      const tabStrip = reduceTabStrip(state, action);
-      if (tabStrip === state.tabStrip) return state;
-      // The navigation brings the live page to the place the new strip
-      // focuses. It runs against the new strip so it sees which chats stay on
-      // screen; the strip it computes for itself is replaced.
-      const navigation = enteredPlaceNavigation(state, tabStrip);
-      const composes =
-        action.type === 'CLOSE_TILE' ? withComposeTileClosed(state, action.tileId) : null;
-      const entered: AppState = { ...state, ...composes, tabStrip };
-      const navigatesChat =
-        navigation?.type === 'SET_ACTIVE_SESSION' || navigation?.type === 'START_CHAT';
-      const staysInSession = navigation === null && state.mainView === 'session';
-      let navigationSessionId: string | null = null;
-      if (navigation?.type === 'SET_ACTIVE_SESSION') navigationSessionId = navigation.id;
-      else if (staysInSession) navigationSessionId = state.activeAppSessionId;
-      const withVisits =
-        navigatesChat || staysInSession
-          ? withInactiveTranscriptTileVisits(
-              entered,
-              state,
-              {
-                mainView: 'session',
-                activeAppSessionId: navigationSessionId,
-                tabStrip,
-              },
-              navigationSessionId,
-            )
-          : entered;
-      const navigated = navigation ? reducer(withVisits, navigation) : withVisits;
-      return withTilesSeen({ ...navigated, tabStrip }, Date.now());
-    }
-
-    // The chat leaves any other tab first, so showing it lands here instead
-    // of switching to that tab. A mission or a design keeps a tab of its own.
-    case 'DROP_CHAT': {
-      const tabStrip = fillsTab(state, action.appSessionId)
-        ? state.tabStrip
-        : withoutOtherTabsShowing(state.tabStrip, action.appSessionId);
-      const moved: AppState = { ...state, tabStrip };
-      const target = action.tileId
-        ? reducer(moved, { type: 'FOCUS_TILE', tileId: action.tileId })
-        : moved;
-      return reducer(target, { type: 'SET_ACTIVE_SESSION', id: action.appSessionId });
-    }
-
     case 'CLOSE_AUTOMATIONS':
       return state.mainView !== 'automations' && !state.automationEditorRequest
         ? state
@@ -1571,127 +1693,138 @@ function reduceAction(state: AppState, action: Action): AppState {
       return state.automationEditorRequest?.requestId === action.requestId
         ? { ...state, automationEditorRequest: null }
         : state;
+    case 'DROP_CHAT':
+      return reduceDropChat(state, action);
+    default:
+      return undefined;
+  }
+}
 
-    // A seed belongs to its chat from the moment it arrives: the one named, or
-    // else the chat focused now, or else the draft in the focused tab.
-    case 'SEED_COMPOSER': {
-      const appSessionId = action.appSessionId ?? state.activeAppSessionId;
-      const draftTileId = appSessionId ? null : activeDraftTileId(state);
-      if (!appSessionId && !draftTileId) return state;
-      const seed = createComposerSeed(action.text, action.replace, {
-        appSessionId,
-        draftTileId,
-        send: action.send,
-        focus: action.focus,
-        prompt: action.prompt,
-      });
-      return { ...state, composerSeeds: [...state.composerSeeds, seed] };
-    }
-    // The composer consumes each seed once; it must not linger, or remounting
-    // the composer (e.g. toggling Mission Control) would re-apply stale text.
-    case 'CONSUME_COMPOSER_SEED': {
-      const seed = state.composerSeeds.find((pending) => pending.id === action.id);
-      if (!seed) return state;
-      const next = { ...state, composerSeeds: state.composerSeeds.filter((s) => s !== seed) };
-      // A prompt sent with a chat's marks goes out as it is consumed, to that
-      // chat and never to a child open in it, which would get it without them.
-      return seed.send && state.selectedChild?.parentAppSessionId === seed.appSessionId
-        ? reduceChildSession(next, { type: 'SELECT_CHILD', selection: null })
-        : next;
-    }
+function reduceChrome(state: AppState, action: Action): AppState | undefined {
+  switch (action.type) {
+    case 'SET_UTILITY_PANE_EXPANDED':
+      return state.expandedUtilityPaneAppSessionId === action.appSessionId
+        ? state
+        : { ...state, expandedUtilityPaneAppSessionId: action.appSessionId };
+    // The command palette and chat search are both modal; one replaces the other.
+    case 'TOGGLE_COMMAND_PALETTE':
+      return { ...state, commandPaletteOpen: !state.commandPaletteOpen, sidebarSearchOpen: false };
+    case 'CLOSE_COMMAND_PALETTE':
+      return { ...state, commandPaletteOpen: false };
+    case 'OPEN_SIDEBAR_SEARCH':
+      return { ...state, sidebarSearchOpen: true, commandPaletteOpen: false };
+    case 'CLOSE_SIDEBAR_SEARCH':
+      return { ...state, sidebarSearchOpen: false };
+    case 'TOGGLE_SIDEBAR':
+      return { ...state, sidebarCollapsed: !state.sidebarCollapsed };
+    case 'COLLAPSE_SIDEBAR':
+      return { ...state, sidebarCollapsed: true };
+    case 'SET_SIDEBAR_WIDTH':
+      return { ...state, sidebarWidth: clampSidebarWidth(action.widthPx) };
+    case 'TOGGLE_SETTINGS':
+      return { ...state, settingsOpen: !state.settingsOpen, settingsRequest: null };
+    case 'OPEN_SETTINGS':
+      return { ...state, settingsOpen: true, settingsRequest: action.request };
+    default:
+      return undefined;
+  }
+}
 
+type WorkspaceAction = ActionOf<
+  | 'ADD_WORKSPACE'
+  | 'REMOVE_WORKSPACE'
+  | 'SET_WORKSPACE_CWDS'
+  | 'REORDER_WORKSPACES'
+  | 'REVEAL_EARLIER_SESSIONS'
+>;
+
+function reduceWorkspaceAction(state: AppState, action: WorkspaceAction): AppState {
+  switch (action.type) {
     case 'ADD_WORKSPACE':
-      return {
-        ...state,
-        workspaceCwds: addWorkspaceCwd(state.workspaceCwds, action.cwd),
-      };
+      return { ...state, workspaceCwds: addWorkspaceCwd(state.workspaceCwds, action.cwd) };
     case 'REMOVE_WORKSPACE':
-      return {
-        ...state,
-        workspaceCwds: removeWorkspaceCwd(state.workspaceCwds, action.cwd),
-      };
+      return { ...state, workspaceCwds: removeWorkspaceCwd(state.workspaceCwds, action.cwd) };
     case 'SET_WORKSPACE_CWDS':
       return { ...state, workspaceCwds: action.cwds };
     case 'REORDER_WORKSPACES': {
       const workspaceCwds = reorderWorkspaceCwds(state.workspaceCwds, action.cwds);
       return workspaceCwds === state.workspaceCwds ? state : { ...state, workspaceCwds };
     }
-
     case 'REVEAL_EARLIER_SESSIONS': {
       const revealEarlierCwds = withRevealedCwds(state.revealEarlierCwds, action.executionCwds);
       return revealEarlierCwds === state.revealEarlierCwds
         ? state
         : { ...state, revealEarlierCwds };
     }
+  }
+}
 
+function reduceWorkspaceAndPrefs(state: AppState, action: Action): AppState | undefined {
+  switch (action.type) {
+    case 'ADD_WORKSPACE':
+    case 'REMOVE_WORKSPACE':
+    case 'SET_WORKSPACE_CWDS':
+    case 'REORDER_WORKSPACES':
+    case 'REVEAL_EARLIER_SESSIONS':
+      return reduceWorkspaceAction(state, action);
     case 'SET_THEME':
       return { ...state, theme: { ...state.theme, ...action.theme } };
-
     // The dispatching handler has already saved the list (see persistCustomThemes).
     case 'SAVE_CUSTOM_THEME':
       return { ...state, customThemes: upsertCustomTheme(state.customThemes, action.preset) };
-
     case 'DELETE_CUSTOM_THEME':
       return { ...state, customThemes: removeCustomTheme(state.customThemes, action.id) };
 
-    case 'MODELS_LIST':
-    case 'PROVIDER_STATUSES':
-    case 'SET_DRAFT_PROVIDER':
-    case 'USAGE_UPDATED':
-    case 'SKILLS_LIST':
-    case 'FACTORY_DEFAULTS':
-    case 'SET_HARNESS_MODEL':
-    case 'SET_AGENT_MODEL':
-    case 'SET_AGENT_REASONING':
-    case 'SET_COMPACTION_MODEL_GLOBAL':
-    case 'SET_COMPACTION_TOKEN_LIMIT_GLOBAL':
-    case 'SET_COMPACTION_TOKEN_LIMIT_FOR_MODEL':
-    case 'SET_DEFAULT_AUTONOMY':
-    case 'SET_DRAFT_AUTONOMY':
-    case 'SET_DRAFT_FAST_MODE':
-    case 'SET_DRAFT_CONTEXT_WINDOW':
-    case 'AUTONOMY_UPDATE_REQUESTED':
-    case 'AUTONOMY_UPDATE_SETTLED':
-    case 'MODEL_UPDATE_REQUESTED':
-    case 'SETTINGS_UPDATES_UNANSWERED':
-    case 'MODEL_UPDATE_SETTLED':
-      return reduceAgentSettings(state, action);
-
-    // A snapshot may come from a new sidecar, which holds none of the old
-    // outside cards. One still open is shown again at the agent's next call.
-    case 'BRIDGE_SNAPSHOT':
-      return reduceAgentSettings(
-        { ...state, outsideSecrets: [], outsideSecretsShown: false },
-        action,
-      );
-
     case 'SET_LIVE_ENTER_BEHAVIOR':
       return { ...state, liveEnterBehavior: action.behavior };
-
     case 'SET_DEFAULT_VOICE':
       return { ...state, defaultVoice: action.voice };
-
     case 'SET_NARRATION_MODE':
       return { ...state, narrationMode: action.mode };
-
     case 'SET_IMAGE_PASTE_QUALITY':
       return { ...state, imagePasteQuality: action.quality };
-
     case 'SET_SHORTCUT_BINDING':
       return {
         ...state,
         shortcutBindings: { ...state.shortcutBindings, [action.shortcut]: action.chord },
       };
-
     case 'SET_TOOL_ACTIVITY':
       return { ...state, toolActivity: action.settings };
-
-    default: {
-      const unhandled: never = action;
-      void unhandled;
-      return state;
-    }
+    default:
+      return undefined;
   }
+}
+
+function reduceCoreDomainAction(state: AppState, action: Action): AppState | undefined {
+  if (action.type === 'BATCH') return reduceStoreActionBatch(state, action.actions, reducer);
+  if (isActionIn(action, SIDE_CHAT_ACTIONS)) return reduceSideChats(state, action);
+  if (isActionIn(action, CHILD_SESSION_ACTIONS)) return reduceChildSession(state, action);
+  if (isActionIn(action, QUEUE_ACTIONS)) return reduceQueue(state, action);
+  if (isActionIn(action, OUTSIDE_SECRET_ACTIONS)) return reduceOutsideSecrets(state, action);
+  if (isActionIn(action, UTILITY_PANEL_ACTIONS)) return reduceUtilityPanels(state, action);
+  if (isActionIn(action, VOICE_ACTIONS)) return reduceVoice(state, action);
+  if (isActionIn(action, PR_REVIEW_ACTIONS)) return reducePrReview(state, action);
+  if (isActionIn(action, PR_INBOX_ACTIONS)) return reducePrInboxAction(state, action);
+  if (isActionIn(action, TAB_STRIP_ACTIONS)) return reduceTabAction(state, action);
+  return (
+    reduceSessions(state, action, reducer) ??
+    reduceSessionInteractions(state, action) ??
+    reduceAgentSettings(state, action)
+  );
+}
+
+function reduceAction(state: AppState, action: Action): AppState {
+  return (
+    reduceCoreDomainAction(state, action) ??
+    reduceChatOrg(state, action) ??
+    reduceConnectionAndCompose(state, action) ??
+    reduceSessionData(state, action) ??
+    reduceTranscriptAndHistory(state, action) ??
+    reduceViewNavigation(state, action) ??
+    reduceChrome(state, action) ??
+    reduceWorkspaceAndPrefs(state, action) ??
+    state
+  );
 }
 
 interface StoreContextValue {

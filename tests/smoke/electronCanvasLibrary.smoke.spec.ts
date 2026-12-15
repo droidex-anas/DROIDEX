@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { expect, test } from '@playwright/test';
 import { CHART_DESIGN } from '../../sidecar/src/canvas/fixtures/chart';
 import { AUTO_DESIGN_SYSTEM_REF } from '../../sidecar/src/canvas/designSystems';
-import { MAX_TILE_BASE64_LENGTH } from '../../src/features/canvas/wireValidation';
+import { MAX_TILE_BASE64_LENGTH } from '@droidex/protocol';
 import { compileDesign, mountZoomedPreview } from './canvasPreviewHost';
 import { withCanvasBridge, withCanvasHost } from './canvasSmoke';
 

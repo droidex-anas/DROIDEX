@@ -8,6 +8,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import type { SkillInfo } from '@droidex/protocol';
+import { trimmedString } from '../../values.js';
 
 interface ClaudePlugin {
   name: string;
@@ -230,8 +231,8 @@ function pluginManifest(path: string): { displayName?: string; description?: str
       displayName?: unknown;
       description?: unknown;
     };
-    const displayName = nonEmptyString(value.displayName);
-    const description = nonEmptyString(value.description);
+    const displayName = trimmedString(value.displayName);
+    const description = trimmedString(value.description);
     return {
       ...(displayName ? { displayName } : {}),
       ...(description ? { description } : {}),
@@ -249,10 +250,6 @@ function dedupe(items: SkillInfo[]): SkillInfo[] {
     seen.add(key);
     return true;
   });
-}
-
-function nonEmptyString(value: unknown): string | undefined {
-  return typeof value === 'string' && value.trim() ? value.trim() : undefined;
 }
 
 function escapeRegExp(value: string): string {

@@ -10,8 +10,11 @@ import { workspaceName } from '../../../lib/workspaces';
 import { canvasClient } from '../canvasClient';
 import { canvasMessage, CanvasRequestError } from '../client';
 import { forgetDesignSystem } from '../designSystemChoices';
-import { MAX_KIT_NAME_LENGTH } from '../designSystemDocumentValidation';
-import type { DesignSystemDocumentView, DesignSystemRef } from '@droidex/protocol';
+import {
+  MAX_KIT_NAME_LENGTH,
+  type DesignSystemDocumentView,
+  type DesignSystemRef,
+} from '@droidex/protocol';
 import { ActionMenu } from './ActionMenu';
 import { useIsMounted } from './useIsMounted';
 

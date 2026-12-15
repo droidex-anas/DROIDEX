@@ -4,10 +4,17 @@
 // behavior from silently diverging across copies. Catalog parsers
 // (modelCatalog, DroidCliCatalog) intentionally use looser coercion and
 // keep their own variants.
-import type { Autonomy } from '@droidex/protocol';
+import { isRecord, type Autonomy } from '@droidex/protocol';
 
 export function stringValue(value: unknown): string | undefined {
   return typeof value === 'string' ? value : undefined;
+}
+
+export function firstNonEmpty(...values: (string | undefined)[]): string | undefined {
+  for (const value of values) {
+    if (value !== undefined && value.length > 0) return value;
+  }
+  return undefined;
 }
 
 // Untyped JSON carries "absent" as both a missing key and a blank string; this
@@ -30,9 +37,7 @@ export function uniqueStrings(values: (string | undefined)[]): string[] {
 }
 
 export function objectValue(value: unknown): Record<string, unknown> | undefined {
-  return value && typeof value === 'object' && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : undefined;
+  return isRecord(value) ? value : undefined;
 }
 
 export function dateMs(value?: string): number {

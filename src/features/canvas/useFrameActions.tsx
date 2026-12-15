@@ -11,11 +11,15 @@ import { ExportImageDialog } from './ExportImageDialog';
 import { ExportToProjectDialog } from './ExportToProjectDialog';
 import type { HistoryClient } from './frameHistory';
 import type { FrameActions } from './FrameToolbar';
-import type { CanvasFrame, FrameRect, RevisionRef } from '@droidex/protocol';
+import {
+  MAX_REVISION_PAGE_SIZE,
+  type CanvasFrame,
+  type FrameRect,
+  type RevisionRef,
+} from '@droidex/protocol';
 import { SaveToLibraryDialog } from './SaveToLibraryDialog';
 import { useVariantRequests } from './useVariantRequests';
 import { variantSetSource } from './variantSets';
-import { MAX_REVISION_PAGE_SIZE } from './wireValidation';
 
 /** What a dialog acts on, fixed when it opens so a later build cannot retarget it. */
 type OpenDialog =
