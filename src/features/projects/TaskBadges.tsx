@@ -68,7 +68,7 @@ export function SharedWorktreeMark({ from }: { from: string }) {
  * A model's name short enough for a row: DroidProxy's prefix, a trailing
  * bracketed or parenthesised qualifier, and a raw id's namespace come off.
  */
-export function shortModel(name: string): string {
+function shortModel(name: string): string {
   const short = shortModelName(name);
   const qualifier = short.search(/\s[[(]/);
   const trimmed = qualifier > 0 ? short.slice(0, qualifier) : short;
@@ -76,7 +76,7 @@ export function shortModel(name: string): string {
 }
 
 /** The model's catalog name, or its id when the catalog no longer lists it. */
-export function useModelName(provider: ProviderKind, modelId: string | undefined) {
+function useModelName(provider: ProviderKind, modelId: string | undefined) {
   const { models, statuses } = useStoreSelector(
     (state) => ({ models: state.models, statuses: state.providerStatuses }),
     shallowEqual,

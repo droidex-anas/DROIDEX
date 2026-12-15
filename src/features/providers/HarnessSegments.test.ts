@@ -1,12 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createElement, type ComponentProps, type KeyboardEvent, type ReactElement } from 'react';
+import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { ProviderKind, ProviderStatus } from '@droidex/protocol';
 import HarnessSegments from './HarnessSegments';
-
-type SegmentsProps = ComponentProps<typeof HarnessSegments>;
-type KeyHandler = (event: KeyboardEvent<HTMLDivElement>) => void;
 
 function renderSegments(provider: ProviderKind, statuses: ProviderStatus[]): string {
   return renderToStaticMarkup(
@@ -18,46 +15,13 @@ function renderSegments(provider: ProviderKind, statuses: ProviderStatus[]): str
   );
 }
 
-function captureKeyDown(props: SegmentsProps): KeyHandler {
-  let onKeyDown: KeyHandler | undefined;
-  function Probe() {
-    const element = HarnessSegments(props) as ReactElement<{ onKeyDown?: KeyHandler }>;
-    onKeyDown = element.props.onKeyDown;
-    return null;
-  }
-  renderToStaticMarkup(createElement(Probe));
-  assert.ok(onKeyDown, 'HarnessSegments should attach onKeyDown to its radiogroup');
-  return onKeyDown;
-}
-
-function dispatchKey(handler: KeyHandler, key: string) {
-  let prevented = false;
-  let stopped = false;
-  let nativeStopped = false;
-  handler({
-    key,
-    preventDefault() {
-      prevented = true;
-    },
-    stopPropagation() {
-      stopped = true;
-    },
-    nativeEvent: {
-      stopPropagation() {
-        nativeStopped = true;
-      },
-    },
-  } as unknown as KeyboardEvent<HTMLDivElement>);
-  return { prevented, stopped, nativeStopped };
-}
-
 const ready = (provider: ProviderKind): ProviderStatus => ({
   provider,
   readiness: 'ready',
   models: [],
 });
 
-test('renders all five harnesses in a balanced two-row radiogroup with disabled states', () => {
+test('renders every harness in one radiogroup, naming only the chosen one and dimming the unavailable', () => {
   const html = renderSegments('opencode', [
     ready('droid'),
     { provider: 'claude', readiness: 'unauthenticated' },
@@ -66,18 +30,17 @@ test('renders all five harnesses in a balanced two-row radiogroup with disabled 
     ready('opencode'),
   ]);
 
-  assert.match(html, /role="radiogroup"/);
-  assert.match(html, /grid-cols-6/);
-  assert.equal((html.match(/col-span-2/g) ?? []).length, 3);
-  assert.equal((html.match(/col-span-3/g) ?? []).length, 2);
+  assert.equal((html.match(/role="radiogroup"/g) ?? []).length, 1);
   assert.equal((html.match(/role="radio"/g) ?? []).length, 5);
   assert.equal((html.match(/aria-checked="true"/g) ?? []).length, 1);
-  assert.equal((html.match(/disabled=""/g) ?? []).length, 2);
+  assert.equal((html.match(/aria-disabled="true"/g) ?? []).length, 2);
+  assert.equal((html.match(/data-word/g) ?? []).length, 1);
+  assert.match(html, /aria-label="Claude Code\nSign in required"/);
   assert.equal((html.match(/tabindex="0"/g) ?? []).length, 1);
   assert.match(html, /aria-checked="true"[^>]*tabindex="0"[\s\S]*?>OpenCode</);
 });
 
-test('keeps the radiogroup keyboard-reachable when the selected harness is unavailable', () => {
+test('a chosen harness that became unavailable stays chosen and keyboard-reachable', () => {
   const html = renderSegments('opencode', [
     { provider: 'droid', readiness: 'missing' },
     ready('claude'),
@@ -85,62 +48,5 @@ test('keeps the radiogroup keyboard-reachable when the selected harness is unava
   ]);
 
   assert.equal((html.match(/tabindex="0"/g) ?? []).length, 1);
-  assert.match(html, /aria-checked="false"[^>]*tabindex="0"[\s\S]*?>Claude</);
-});
-
-test('contains ArrowDown and ArrowUp inside the harness group while skipping disabled harnesses', () => {
-  const selected: ProviderKind[] = [];
-  const statuses: ProviderStatus[] = [
-    ready('droid'),
-    { provider: 'claude', readiness: 'unauthenticated' },
-    ready('codex'),
-    { provider: 'devin', readiness: 'missing' },
-    ready('opencode'),
-  ];
-  const onKeyDown = captureKeyDown({
-    provider: 'droid',
-    statuses,
-    onSelect: (kind) => selected.push(kind),
-  });
-
-  assert.deepEqual(dispatchKey(onKeyDown, 'ArrowDown'), {
-    prevented: true,
-    stopped: true,
-    nativeStopped: true,
-  });
-  assert.deepEqual(dispatchKey(onKeyDown, 'ArrowUp'), {
-    prevented: true,
-    stopped: true,
-    nativeStopped: true,
-  });
-  assert.deepEqual(selected, ['codex', 'opencode']);
-
-  // Unhandled keys such as Escape still bubble to close the surrounding popover.
-  assert.deepEqual(dispatchKey(onKeyDown, 'Escape'), {
-    prevented: false,
-    stopped: false,
-    nativeStopped: false,
-  });
-});
-
-test('still blocks ArrowDown from leaking when only one harness is enabled', () => {
-  const selected: ProviderKind[] = [];
-  const onKeyDown = captureKeyDown({
-    provider: 'droid',
-    statuses: [
-      ready('droid'),
-      { provider: 'claude', readiness: 'missing' },
-      { provider: 'codex', readiness: 'missing' },
-      { provider: 'devin', readiness: 'missing' },
-      { provider: 'opencode', readiness: 'missing' },
-    ],
-    onSelect: (kind) => selected.push(kind),
-  });
-
-  assert.deepEqual(dispatchKey(onKeyDown, 'ArrowDown'), {
-    prevented: true,
-    stopped: true,
-    nativeStopped: true,
-  });
-  assert.deepEqual(selected, []);
+  assert.match(html, /aria-checked="true"[^>]*aria-disabled="true"[^>]*tabindex="0"/);
 });

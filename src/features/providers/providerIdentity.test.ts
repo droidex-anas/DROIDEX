@@ -52,19 +52,17 @@ test("a provider default can come from the catalog's default row", () => {
 
 test('Devin is selectable only when its provider probe is ready', () => {
   const ready: ProviderStatus = { provider: 'devin', readiness: 'ready', models: [] };
-  assert.deepEqual(harnessChoice('devin', 'droid', [ready]), {
-    selected: false,
-    disabled: false,
-    title: 'Run this chat on Devin',
-  });
-  assert.equal(harnessChoice('devin', 'droid', []).disabled, true);
+  assert.deepEqual(harnessChoice('devin', [ready]), { disabled: false, label: 'Devin' });
+  assert.equal(harnessChoice('devin', []).disabled, true);
   const signedOut: ProviderStatus = {
     ...ready,
     readiness: 'unauthenticated',
     message: 'Run devin auth login to sign in.',
   };
-  assert.equal(harnessChoice('devin', 'droid', [signedOut]).title, signedOut.message);
-  assert.equal(harnessChoice('devin', 'droid', [signedOut]).disabled, true);
+  assert.deepEqual(harnessChoice('devin', [signedOut]), {
+    disabled: true,
+    label: `Devin\n${signedOut.message ?? ''}`,
+  });
 });
 
 test('an unprobed provider keeps a saved model pin until its catalog is judged', () => {

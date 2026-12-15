@@ -8,15 +8,12 @@ import {
 } from '../lib/exactChildSettings';
 import ModelCatalogList, { effortsFor, stepEffort, stepModel } from './ModelCatalogList';
 import ModelCategoryFilter from './ModelCategoryFilter';
-import HarnessRail from '../features/providers/HarnessRail';
+import useModelFilter from './useModelFilter';
 import useModelPicker from './useModelPicker';
 
 export type { ExactChildSettingsTarget } from '../lib/exactChildSettings';
 
 const WIDTH_PX = 380;
-// Matches HarnessRail's w-11 column: with the rail the panel widens so the
-// catalog keeps its room.
-const RAIL_WIDTH_PX = 44;
 
 const AGENTS: { kind: AgentKind; label: string; hint: string }[] = [
   { kind: 'primary', label: 'Primary', hint: 'Runs the session' },
@@ -40,21 +37,11 @@ export default function ModelSelectorPopover({
     agent,
     setAgent,
     selectedAgent,
-    query,
-    setQuery,
-    cat,
-    setCat,
-    catOptions,
-    filterOpen,
-    setFilterOpen,
     provider,
-    providerStatuses,
-    showHarness,
-    selectHarness,
     childMode,
     childReady,
     disabled,
-    models,
+    catalog,
     hasRealModels,
     showsReasoning,
     selectedRowId,
@@ -64,7 +51,8 @@ export default function ModelSelectorPopover({
     updateModel,
     updateReasoning,
   } = picker;
-  const width = WIDTH_PX + (showHarness ? RAIL_WIDTH_PX : 0);
+  const { query, setQuery, cat, setCat, catOptions, filterOpen, setFilterOpen, models } =
+    useModelFilter(catalog, provider);
 
   const active = AGENTS.find((a) => a.kind === selectedAgent) ?? {
     kind: selectedAgent,
@@ -108,11 +96,8 @@ export default function ModelSelectorPopover({
   ]);
 
   return (
-    <div style={{ width }} className="flex min-h-0 max-w-full flex-1 flex-col">
+    <div style={{ width: WIDTH_PX }} className="flex min-h-0 max-w-full flex-1 flex-col">
       <div className="flex min-h-0 flex-1">
-        {showHarness && (
-          <HarnessRail current={provider} statuses={providerStatuses} onSelect={selectHarness} />
-        )}
         <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-1.5 p-1.5">
           <div className="flex items-center justify-between gap-3 px-2 pt-1">
             <span className="shrink-0 text-label text-secondary">

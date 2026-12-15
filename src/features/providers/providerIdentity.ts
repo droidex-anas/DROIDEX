@@ -76,16 +76,15 @@ export function providerUnavailableReason(status: ProviderStatus | undefined): s
   return READINESS_REASONS[status.readiness];
 }
 
-// How one harness reads in a new chat's harness picker.
+// How one harness reads in the harness picker: its name, and why it cannot be
+// picked when it cannot.
 export function harnessChoice(
   provider: ProviderKind,
-  current: ProviderKind,
   statuses: ProviderStatus[],
-): { selected: boolean; disabled: boolean; title: string } {
-  const selected = provider === current;
-  const label = PROVIDER_LABELS[provider];
+): { disabled: boolean; label: string } {
+  const name = PROVIDER_LABELS[provider];
   const reason = providerUnavailableReason(statuses.find((entry) => entry.provider === provider));
-  return { selected, disabled: reason !== null, title: reason ?? `Run this chat on ${label}` };
+  return { disabled: reason !== null, label: reason ? `${name}\n${reason}` : name };
 }
 
 // The sidecar republishes every status on each probe round, usually unchanged.
