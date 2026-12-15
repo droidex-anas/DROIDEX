@@ -1,12 +1,18 @@
 import { useContext, useState, type KeyboardEvent, type Ref } from 'react';
-import { Check, PenLine } from '@droidex/icons';
+import { Check, PenLine, X } from '@droidex/icons';
 import type { PermissionRequest, ProjectView } from '@droidex/protocol';
 import { Button } from '../../components/ui/Button';
 import { Card } from '../../components/ui/Card';
 import { ChoiceRow, handleChoiceKeys } from '../../components/ui/Choice';
 import { Input } from '../../components/ui/Field';
 import { Caret } from '../../components/transcript/primitives';
-import { RowBody, RowToggle, ToolOutput, ToolPanel } from '../../components/transcript/row';
+import {
+  RowBody,
+  RowLine,
+  RowToggle,
+  ToolOutput,
+  ToolPanel,
+} from '../../components/transcript/row';
 import { ApprovalBody } from './ApprovalBody';
 import { CurrentProject } from './currentProject';
 import { wakeWords } from './givenAnswers';
@@ -384,6 +390,28 @@ export function AnsweredPrompt({ prompt, answer }: { prompt: string; answer: str
   const [open, setOpen] = useState(false);
   const agent = project ? askedBy(project, prompt, answer) : undefined;
   const asked = gateWords(prompt);
+  const Mark = answer === 'Deny' ? X : Check;
+  const line = (
+    <>
+      <Mark aria-hidden="true" className="size-icon-sm shrink-0 text-muted" />
+      {agent && <ProjectAgentAvatar agent={agent} />}
+      {/* A worker's own request names no worker; its words say what it was. */}
+      <span className="min-w-0 truncate text-secondary">{agent?.name ?? asked.sentence}</span>
+      <span className="shrink-0 text-muted">· {answeredWord(answer)}</span>
+    </>
+  );
+  // It opens only onto more than the line already says.
+  const more =
+    agent !== undefined ||
+    asked.command !== undefined ||
+    asked.why !== undefined ||
+    asked.sentence.includes('\n');
+  if (!more)
+    return (
+      <div data-testid="project-answered">
+        <RowLine>{line}</RowLine>
+      </div>
+    );
   return (
     <div data-testid="project-answered">
       <RowToggle
@@ -392,11 +420,7 @@ export function AnsweredPrompt({ prompt, answer }: { prompt: string; answer: str
           setOpen((was) => !was);
         }}
       >
-        <Check aria-hidden="true" className="size-icon-sm shrink-0 text-muted" />
-        {agent && <ProjectAgentAvatar agent={agent} />}
-        {/* A worker's own request names no worker; its words say what it was. */}
-        <span className="min-w-0 truncate text-secondary">{agent?.name ?? asked.sentence}</span>
-        <span className="shrink-0 text-muted">· {answeredWord(answer)}</span>
+        {line}
         <Caret open={open} />
       </RowToggle>
       <RowBody open={open}>

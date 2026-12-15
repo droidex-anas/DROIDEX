@@ -8,7 +8,7 @@ import {
   type RefObject,
 } from 'react';
 import { useReducedMotion } from 'framer-motion';
-import { Bell, PanelRight, Project } from '@droidex/icons';
+import { Bell, GitPullRequest, PanelRight, Project } from '@droidex/icons';
 import type { ArtifactRecord, ProjectView, ProjectWorkerView } from '@droidex/protocol';
 import { useStoreSelector } from '../../hooks/useStore';
 import { getLocalStorage } from '../../lib/localStorage';
@@ -181,6 +181,7 @@ function ProjectWorkspace({ project, leadPx }: { project: ProjectView; leadPx: n
             {autoFixed && (
               <Tooltip label={`Auto-fix watches the pull request of ${autoFixed.title}`}>
                 <Chip
+                  icon={GitPullRequest}
                   onClick={() => {
                     openWorker(autoFixed.id);
                   }}
