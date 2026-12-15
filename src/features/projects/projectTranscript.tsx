@@ -6,18 +6,15 @@ import {
   TIME_WAKE,
   WORKER_WAKE,
   type ChatNotice,
+  type DescribeWake,
   type ProjectNotices,
 } from '../../components/transcript/chatNoticeText';
 import { ProjectAgentAvatar } from './ProjectAgentAvatar';
 import { AgentsDetail } from './AgentsDetail';
-import {
-  findTask,
-  findWorker,
-  leadAgent,
-  sidecarName,
-  taskName,
-  workerAgent,
-} from './projectNames';
+import { AgentSteps } from './AgentSteps';
+import { REPORTED, workerWake } from './leadConversation';
+import { ReportCard, WorkerQuestion } from './WorkerNotices';
+import { findTask, findWorker, leadAgent, sidecarName, taskName } from './projectNames';
 import { ProjectUpdate, ReplyOutputs } from './ProjectUpdate';
 import { projectToolLabel } from './projectToolLabel';
 import { projectSteps } from './projectSteps';
@@ -32,14 +29,6 @@ const BRIEF = /^# T[1-9][0-9]?: [^\n]*\ngoal: /;
 const BRIEF_HEADING = /^# T[1-9][0-9]?: /;
 // A brief's goal line, to its first full stop.
 const GOAL = /^goal: (.+?(?:[.!?](?=\s)|$))/m;
-// A report's status (formats.ts HANDOFF_STATUSES) as what the worker did.
-const REPORTED = new Map([
-  ['done', 'finished'],
-  ['blocked', 'is blocked'],
-  ['needs input', 'needs a decision'],
-  ['stopped', 'stopped'],
-  ['working', 'sent an update'],
-]);
 // The notes the sidecar sets on its own time wakes (ProjectRuntime.ts), in
 // either naming (projectNames.ts): "T1: …" or "Add auth tests (T1): …".
 const CONTINUES = /^(.+?): ([\s\S]*?)DROIDEX continues (.+) on (\S[^\n]*) then\.$/;
@@ -48,12 +37,6 @@ const LEAD_STOPPED = /^You stopped: ([\s\S]+?) Carry on from where you were\.$/;
 const WAITED = 'The user chose to wait for the reset.';
 const WOKE = 'The lead woke at the time it set';
 const RESET = 'The lead woke after a limit reset';
-
-// How a worker's report, question or request opens in the lead's wake
-// (ProjectService.report, workerTools.ask, ProjectRuntime.wakeForWorkerPrompt);
-// older chats name only the task.
-const WORKER_LINE =
-  /^(T[1-9][0-9]?)(?: \((W[1-9][0-9]*)[^)]*\))? (?:reported ([a-z ]+?):|(?:choice|blocker) \(request |is asking (for permission|a question) \()/;
 
 /**
  * All a Project's transcript reads of it: its lead's harness, and each task's
@@ -77,20 +60,28 @@ export function projectTranscriptKey(project: ProjectView): string {
 export function projectTranscriptFor(project: ProjectView) {
   const lead = <ProjectAgentAvatar agent={leadAgent(project)} />;
 
-  // A worker's report or request as one line, led by the worker's face.
-  const describeReport = (report: string): ChatNotice => {
-    const line = WORKER_LINE.exec(report);
-    if (!line) return { lead: 'A worker reported', body: '' };
-    const [, taskId, workerId, status, asking] = line;
-    const worker = workerId ? findWorker(project, workerId)?.worker : undefined;
-    const name = worker?.title ?? findTask(project, taskId)?.title ?? 'A worker';
-    let said = `${name} asked the lead`;
-    if (status) said = `${name} ${REPORTED.get(status) ?? 'reported'}`;
-    else if (asking) said = `${name} is asking ${asking}`;
+  // A worker's report as a card and its question as a row the lead's answer
+  // joins; a worker the Project no longer has is one line by its task's name.
+  const describeReport = (body: string, wake: string | undefined): ChatNotice => {
+    const said = workerWake(body);
+    if (!said) return { lead: 'A worker reported', body: '' };
+    const worker = said.workerId ? findWorker(project, said.workerId)?.worker : undefined;
+    const name = worker?.title ?? findTask(project, said.taskId)?.title ?? 'A worker';
+    if (said.kind === 'report') {
+      const lead = `${name} ${REPORTED.get(said.status) ?? 'reported'}`;
+      if (!worker) return { lead, body: '' };
+      return {
+        lead,
+        body: '',
+        row: <ReportCard worker={worker} name={name} report={said} wake={wake} />,
+      };
+    }
+    const lead = `${name} ${said.permission ? 'asked for permission' : 'asked the lead'}`;
+    if (!worker) return { lead, body: '' };
     return {
-      lead: said,
+      lead,
       body: '',
-      ...(worker && { mark: <ProjectAgentAvatar agent={workerAgent(worker)} /> }),
+      row: <WorkerQuestion project={project} worker={worker} name={name} ask={said} />,
     };
   };
 
@@ -122,8 +113,8 @@ export function projectTranscriptFor(project: ProjectView) {
     return { lead: WOKE, body: '' };
   };
 
-  const describeWake = (head: string, body: string): ChatNotice => {
-    if (head === WORKER_WAKE) return describeReport(body);
+  const describeWake: DescribeWake = (head, body, wake) => {
+    if (head === WORKER_WAKE) return describeReport(body, wake);
     if (head === TIME_WAKE) return describeTime(body);
     return { lead: head, body };
   };
@@ -164,6 +155,7 @@ export function projectTranscriptFor(project: ProjectView) {
     ...projectSteps(project),
     notices,
     Update: ProjectUpdate,
+    AgentSteps,
     ReplyOutputs,
     taskName: (taskId: string) => taskName(project, taskId),
     Agents: function Agents({ result }: { result: Record<string, unknown> }) {

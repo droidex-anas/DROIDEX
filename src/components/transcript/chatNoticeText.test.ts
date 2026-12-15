@@ -237,7 +237,7 @@ test("inside a Project, a worker's report or request names the worker, never its
     'Write the migration asked the lead',
   ]);
   assert.deepEqual(leads(wake('T2 (W3) is asking for permission (req-1): Run the checks')), [
-    'Write the migration is asking for permission',
+    'Write the migration asked for permission',
   ]);
   assert.deepEqual(leads(wake('The draft is in tasks/T1.')), ['A worker reported']);
 });

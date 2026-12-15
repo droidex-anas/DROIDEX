@@ -1,4 +1,4 @@
-import { useContext, useState } from 'react';
+import { Fragment, useContext, useState } from 'react';
 import { ChatText } from '@droidex/icons';
 import { ProjectUserWords } from '../../features/projects/projectUserWords';
 import { MessageBody } from '../MessageBody';
@@ -9,13 +9,15 @@ import { RowBody, RowLine, RowObject, RowToggle, RowVerb, ToolPanel } from './ro
 export function ChatNotices({ notices }: { notices: readonly ChatNotice[] }) {
   return (
     <div data-testid="chat-notice" className="flex flex-col gap-3">
-      {notices.map((notice) =>
-        notice.from === 'user' ? (
-          <UserWords key={`${notice.lead}:${notice.body.slice(0, 40)}`} notice={notice} />
+      {notices.map((notice) => {
+        const key = `${notice.lead}:${notice.body.slice(0, 40)}`;
+        if (notice.row) return <Fragment key={key}>{notice.row}</Fragment>;
+        return notice.from === 'user' ? (
+          <UserWords key={key} notice={notice} />
         ) : (
-          <Notice key={`${notice.lead}:${notice.body.slice(0, 40)}`} notice={notice} />
-        ),
-      )}
+          <Notice key={key} notice={notice} />
+        );
+      })}
     </div>
   );
 }

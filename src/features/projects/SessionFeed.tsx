@@ -54,6 +54,7 @@ export function SessionFeed({
   compact = false,
   notes,
   noteOf,
+  leaves,
   tail,
 }: {
   parts: readonly FeedPart[];
@@ -69,6 +70,8 @@ export function SessionFeed({
   notes?: readonly FeedNote[];
   /** An event's own note, which it is drawn as in place of its row; null keeps the row. */
   noteOf?: (event: TranscriptEvent) => ReactNode;
+  /** Ids of events another row already shows, such as an answer drawn under its question. */
+  leaves?: ReadonlySet<string>;
   /** Drawn after the conversation, such as a lead that takes over on its next turn. */
   tail?: ReactNode;
 }) {
@@ -99,7 +102,10 @@ export function SessionFeed({
     return { events: shown.length === 1 ? shown[0] : shown.flat(), dividers: marks };
   }, [parts, first, state.chats]);
 
-  const { events, ownNotes } = useMemo(() => eventNotes(all, noteOf), [all, noteOf]);
+  const { events, ownNotes } = useMemo(
+    () => eventNotes(leaves?.size ? all.filter(({ id }) => !leaves.has(id)) : all, noteOf),
+    [all, noteOf, leaves],
+  );
   const placed = useMemo(
     () => placeNotes(events, dividers, [...ownNotes, ...(notes ?? [])]),
     [events, dividers, ownNotes, notes],

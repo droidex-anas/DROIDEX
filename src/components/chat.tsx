@@ -34,6 +34,7 @@ import { ResponseActions } from './transcript/ResponseActions';
 import { correlateResults, ThinkingItem } from './transcript/rows';
 import { ErrorLine } from './transcript/row';
 import { DiffGroup, ToolGroupItem, WorkedGroup } from './transcript/groups';
+import { isAgentStepRun } from './chatFeedTurns';
 import { UserBubble } from './transcript/UserBubble';
 import { chatNotices, statusNotice } from './transcript/chatNoticeText';
 import { ChatNotices } from './transcript/ChatNotices';
@@ -102,8 +103,11 @@ function ToolGroupWithCards({
   density: ToolActivityDensity;
   onOpenReviewFile?: OpenReviewFileHandler;
 }) {
+  const project = useContext(ProjectTranscript);
+  if (project && isAgentStepRun(events))
+    return <project.AgentSteps events={events} live={sessionLive} />;
   const { proposals, remaining: unproposed } = splitAutomationProposals(events);
-  const Update = useContext(ProjectTranscript)?.Update;
+  const Update = project?.Update;
   const { pairs: updates, remaining } = Update
     ? splitCalls(unproposed, isProjectUpdateCall)
     : { pairs: [], remaining: unproposed };

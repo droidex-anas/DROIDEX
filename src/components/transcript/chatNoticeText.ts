@@ -15,7 +15,7 @@ const MESSAGE_PREFIXES = [
   'From DROIDEX, not the user: an agent outside DROIDEX sent you a message.',
 ];
 export const PROJECT_WAKE_PREFIX = 'From DROIDEX, not the user: your Project woke you.';
-const PROJECT_WAKE_HEAD = /^(.+?) \(wake [0-9a-f]{8}-[0-9a-f-]{27}\):$/;
+const PROJECT_WAKE_HEAD = /^(.+?) \(wake ([0-9a-f]{8}-[0-9a-f-]{27})\):$/;
 const REPORT_PREFIX = 'From DROIDEX, not the user: chats you started finished a turn.';
 // The wake heads (projectMessages.ts) that carry the user's or a worker's words, and a time's note.
 const USER_WAKE = 'The user sent a message';
@@ -52,6 +52,8 @@ export interface ChatNotice {
   lead: string;
   /** Who spoke, drawn, such as a Project worker's face; the notice's own mark otherwise. */
   mark?: ReactNode;
+  /** Drawn in place of the notice's own row, such as a worker's report card. */
+  row?: ReactNode;
   body: string;
   /** The row's line when the body's opening is not what it says, such as a brief's title. */
   preview?: string;
@@ -138,8 +140,8 @@ function reports(text: string): ChatNotice[] | null {
   return shown(found);
 }
 
-/** How one wake section reads, from its head and its words. */
-export type DescribeWake = (head: string, body: string) => ChatNotice;
+/** How one wake section reads, from its head, its words and its wake's id. */
+export type DescribeWake = (head: string, body: string, wake: string | undefined) => ChatNotice;
 
 // A worker's report reads as one line; every other section as it was written.
 const describeWake: DescribeWake = (head, body) =>
@@ -156,19 +158,36 @@ export function projectWakeNotices(
   return wakes(text, PROJECT_WAKE_HEAD, describe);
 }
 
-function wakes(text: string, heading: RegExp, describe: DescribeWake): ChatNotice[] | null {
-  const found: ChatNotice[] = [];
+/** One section of a wake: its head, the wake's id when the head carries one, and its words. */
+export interface WakeSection {
+  head: string;
+  wake: string | undefined;
+  body: string;
+}
+
+/** A Project wake's sections, in order. */
+export function projectWakeSections(text: string): WakeSection[] {
+  return sections(text, PROJECT_WAKE_HEAD);
+}
+
+function sections(text: string, heading: RegExp): WakeSection[] {
+  const found: WakeSection[] = [];
   for (const line of text.split('\n')) {
     const head = heading.exec(line);
-    if (head?.[1] === USER_WAKE) found.push({ lead: '', body: '', from: 'user' });
-    else if (head) found.push({ lead: head[1], body: '' });
+    if (head) found.push({ head: head[1], wake: head[2], body: '' });
     else {
       const last = found.at(-1);
       if (last) last.body += `${line}\n`;
     }
   }
+  return found;
+}
+
+function wakes(text: string, heading: RegExp, describe: DescribeWake): ChatNotice[] | null {
   return shown(
-    found.map((notice) => (notice.from === 'user' ? notice : describe(notice.lead, notice.body))),
+    sections(text, heading).map(({ head, wake, body }) =>
+      head === USER_WAKE ? { lead: '', body, from: 'user' } : describe(head, body, wake),
+    ),
   );
 }
 

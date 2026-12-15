@@ -29,6 +29,8 @@ export const ProjectTranscript = createContext<
       labelTool: ProjectToolLabel;
       notices: ProjectNotices;
       Update: ComponentType<{ call: TranscriptEvent; result: TranscriptEvent | undefined }>;
+      /** A lead's steps with its workers, said as one agent speaking to another. */
+      AgentSteps: ComponentType<{ events: TranscriptEvent[]; live: boolean }>;
       /** A task's name for the id a tool call carries. */
       taskName: (taskId: string) => string;
       /** What list_agents found: each task by name, its workers' faces and its state in words. */

@@ -14,7 +14,7 @@ import {
 } from './chatFeed';
 import { liveStep } from './chatFeedLiveStep';
 import { isAutomationProposalCall } from '../features/automations/toolNames';
-import { isProjectUpdateCall, postedProjectUpdates } from '../lib/tools';
+import { isAgentStepCall, isProjectUpdateCall, postedProjectUpdates } from '../lib/tools';
 import { chatNotices } from './transcript/chatNoticeText';
 
 function isTurnBoundary(item: FeedItem): boolean {
@@ -383,6 +383,45 @@ function findTurnReply(run: FeedItem[]): TurnReply | undefined {
   return undefined;
 }
 
+/** A run of a Project lead's steps with its workers, each call with its result and nothing else. */
+export function isAgentStepRun(events: readonly TranscriptEvent[]): boolean {
+  return (
+    events.some(isAgentStepCall) &&
+    events.every((event) => event.kind === 'tool_result' || isAgentStepCall(event))
+  );
+}
+
+// A lead's steps with its workers are its conversation with them, so they
+// leave the run of look-ups they were made in, in order, each call with its
+// own result. Consecutive steps stay one run.
+function splitAgentSteps(item: FeedItem): FeedItem[] {
+  if (item.type !== 'tools' || !item.events.some(isAgentStepCall) || isAgentStepRun(item.events))
+    return [item];
+  const results = new Map(
+    item.events.flatMap((event) =>
+      event.kind === 'tool_result' && event.toolUseId ? [[event.toolUseId, event]] : [],
+    ),
+  );
+  const resultOf = (event: TranscriptEvent) =>
+    event.kind === 'tool_call' && event.toolUseId ? results.get(event.toolUseId) : undefined;
+  const placed = new Set(item.events.flatMap((event) => resultOf(event) ?? []));
+  const runs: { step: boolean; events: TranscriptEvent[] }[] = [];
+  for (const event of item.events) {
+    if (placed.has(event)) continue;
+    const step = isAgentStepCall(event);
+    const result = resultOf(event);
+    const pair = result ? [event, result] : [event];
+    const last = runs.at(-1);
+    if (last?.step === step) last.events.push(...pair);
+    else runs.push({ step, events: pair });
+  }
+  return runs.map((run, index) => ({
+    type: 'tools',
+    key: index === 0 ? item.key : `${item.key}:${run.events[0].id}`,
+    events: run.events,
+  }));
+}
+
 // Items no fold may hide. The answer, browser pages and compaction markers are
 // placed by collapseRun itself. Once a settled lead turn has posted an update,
 // every update but its reply folds with the work.
@@ -395,8 +434,11 @@ function staysTopLevel(it: FeedItem, turnIsLive: boolean, updatesFold: boolean):
   // Proposals are review surfaces, and a Project lead's updates are its words
   // to the user, not hidden execution detail.
   if (it.type === 'tools')
-    return it.events.some(
-      (event) => isAutomationProposalCall(event) || (!updatesFold && isProjectUpdateCall(event)),
+    return (
+      isAgentStepRun(it.events) ||
+      it.events.some(
+        (event) => isAutomationProposalCall(event) || (!updatesFold && isProjectUpdateCall(event)),
+      )
     );
   // The user heard this. Folding it into "Worked for …" would hide half of the
   // conversation they just had.
@@ -554,6 +596,7 @@ export function groupTurns(
   changes = false,
   foldLiveTurn = false,
 ): FeedItem[] {
+  items = items.flatMap(splitAgentSteps);
   const out: FeedItem[] = [];
   const liveFrom = pending ? liveTurnStart(items) : items.length;
   let i = 0;

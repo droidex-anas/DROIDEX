@@ -397,6 +397,23 @@ export function isProjectUpdateCall(event: { kind?: string; toolName?: string })
   return droidex?.family === 'project' && droidex.tool === 'notify_user';
 }
 
+// What a Project lead does with its workers rather than looks up: starting one,
+// writing to it, answering it, stopping it, marking its task done.
+const AGENT_STEPS = new Set([
+  'start_agent',
+  'message_agent',
+  'answer_agent',
+  'interrupt_agent',
+  'resolve_task',
+]);
+
+/** A lead's step with its workers: part of the Project's conversation, not a fold's work. */
+export function isAgentStepCall(event: { kind?: string; toolName?: string }): boolean {
+  if (event.kind !== 'tool_call') return false;
+  const droidex = droidexTool(event.toolName);
+  return droidex?.family === 'project' && AGENT_STEPS.has(droidex.tool);
+}
+
 /** The lead's updates that reached the user: notify_user calls whose own result came back clean. */
 export function postedProjectUpdates(events: readonly TranscriptEvent[]): TranscriptEvent[] {
   const posted = new Set(

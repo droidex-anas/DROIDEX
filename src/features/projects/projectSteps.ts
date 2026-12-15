@@ -3,6 +3,7 @@ import type { FeedItem } from '../../components/chatFeed';
 import { isToolsStatus } from '../../components/transcript/chatNoticeText';
 import type { ProjectSteps, QuietStep } from '../../components/transcript/projectTranscript';
 import { droidexTool } from '../../lib/tools';
+import { argsOf } from './leadConversation';
 import { sidecarName, splitSubject } from './projectNames';
 import { projectToolLabel } from './projectToolLabel';
 
@@ -163,10 +164,4 @@ function withoutToolHints(message: string): string {
       ?.some((word) => droidexTool(`droidex-project_${word}`)?.family === 'project'),
   );
   return (hint < 0 ? sentences : sentences.slice(0, hint)).join(' ');
-}
-
-function argsOf(call: TranscriptEvent): Record<string, unknown> {
-  return call.toolArgs && typeof call.toolArgs === 'object'
-    ? (call.toolArgs as Record<string, unknown>)
-    : {};
 }
