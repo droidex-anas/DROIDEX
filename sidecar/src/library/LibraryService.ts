@@ -98,6 +98,11 @@ const PROJECT_SOURCE_PREFIX = 'capture:artifact:';
 // A folded repeat's id points at the card it joined, so chat cards saved with it still open.
 const FOLDED_PREFIX = 'folded:artifact:';
 
+// A capture's state for one path, kept per owner so each Project deletes only its own card.
+function captureFileKey(path: string, projectId?: string): string {
+  return `capture:file:${projectId ? `project:${projectId}:` : ''}${path}`;
+}
+
 interface SearchArtifactsInput {
   query?: string;
   kind?: ArtifactKind;
@@ -925,11 +930,11 @@ export class LibraryService {
 
   captureSource(path: string, signature: string, input: SaveArtifactInput) {
     const scopePrefix = input.projectId ? `project:${input.projectId}:` : '';
-    const key = `capture:file:${scopePrefix}${path}`;
+    const key = captureFileKey(path, input.projectId);
     // Deleting a card marks its path deleted in the card's own scope only.
     const own = this.metaValue(key);
     if (own === 'deleted') return;
-    const unscoped = scopePrefix ? this.metaValue(`capture:file:${path}`) : undefined;
+    const unscoped = scopePrefix ? this.metaValue(captureFileKey(path)) : undefined;
     const previous = own ?? (unscoped === 'deleted' ? undefined : unscoped);
     const projectId = input.tags?.includes('project') ? input.projectId : undefined;
     let content: Buffer | undefined;
@@ -1043,6 +1048,11 @@ export class LibraryService {
     this.setMetaKey(key, `${signature}:${hash}`);
     if (automatic) this.setMetaKey(titleKey, artifact.title);
     return { artifact, changed: true };
+  }
+
+  /** Whether the user deleted the card this owner captured from the path. */
+  isCaptureDeleted(path: string, projectId?: string): boolean {
+    return this.metaValue(captureFileKey(path, projectId)) === 'deleted';
   }
 
   private deletedInProject(path: string): boolean {
@@ -1260,9 +1270,9 @@ export class LibraryService {
       const row = this.store.db
         .prepare('SELECT source_path, project_id, design_link_json FROM artifacts WHERE id = ?')
         .get(id);
-      const scope = typeof row?.project_id === 'string' ? `project:${row.project_id}:` : '';
+      const projectId = typeof row?.project_id === 'string' ? row.project_id : undefined;
       if (typeof row?.source_path === 'string')
-        this.setMetaKey(`capture:file:${scope}${row.source_path}`, 'deleted');
+        this.setMetaKey(captureFileKey(row.source_path, projectId), 'deleted');
       const sourceKeys = this.store.db
         .prepare('SELECT key FROM library_meta WHERE key GLOB ? AND value = ?')
         .all(`${PROJECT_SOURCE_PREFIX}*`, id) as unknown as { key: string }[];
@@ -1270,7 +1280,7 @@ export class LibraryService {
         const deleteSource = this.store.db.prepare('DELETE FROM library_meta WHERE key = ?');
         for (const { key } of sourceKeys) {
           this.setMetaKey(
-            `capture:file:${scope}${key.slice(PROJECT_SOURCE_PREFIX.length)}`,
+            captureFileKey(key.slice(PROJECT_SOURCE_PREFIX.length), projectId),
             'deleted',
           );
           deleteSource.run(key);
