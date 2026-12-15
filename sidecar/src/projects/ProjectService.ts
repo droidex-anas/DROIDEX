@@ -1457,17 +1457,16 @@ export class ProjectService {
     });
   }
 
-  report(projectId: string, edit: HandoffEdit, message?: string) {
+  async report(projectId: string, edit: HandoffEdit, message?: string) {
+    const terminal = edit.status === 'done' || edit.status === 'stopped';
+    const report = message ?? (terminal ? `${edit.taskId} ${edit.status}` : undefined);
+    // Counted before the save takes its turn, so a slow Git holds up no other write.
+    const { worktree, baseCommit } = edit.worker;
+    const changedFiles =
+      report && worktree && baseCommit ? await countChangedFiles(worktree, baseCommit) : undefined;
     return this.change(async () => {
       const record = this.leadRecord(projectId);
-      const terminal = edit.status === 'done' || edit.status === 'stopped';
-      const report = message ?? (terminal ? `${edit.taskId} ${edit.status}` : undefined);
       edit.checkCurrent();
-      const { worktree, baseCommit } = edit.worker;
-      const changedFiles =
-        report && worktree && baseCommit
-          ? await countChangedFiles(worktree, baseCommit)
-          : undefined;
       await this.checkWorkerEdit(projectId, edit);
       const worker = { ...edit.worker };
       const next = {

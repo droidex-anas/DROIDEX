@@ -79,14 +79,16 @@ export async function countChangedFiles(
   // counts the Project folder around it.
   const pinned = ['--no-optional-locks', '--git-dir=.git', '--work-tree=.'];
   const paths = async (args: string[]) =>
-    (await git(worktree, [...pinned, ...args], CHANGE_COUNT_TIMEOUT_MS)).split('\n').filter(Boolean)
-      .length;
+    (await git(worktree, [...pinned, ...args], CHANGE_COUNT_TIMEOUT_MS))
+      .split('\n')
+      .filter(Boolean);
   try {
     const [tracked, untracked] = await Promise.all([
       paths(['diff', '--name-only', '--no-renames', baseCommit, '--']),
       paths(['ls-files', '--others', '--exclude-standard']),
     ]);
-    return tracked + untracked;
+    // A file taken out of the index but left on disk is in both lists.
+    return new Set([...tracked, ...untracked]).size;
   } catch {
     return undefined;
   }
