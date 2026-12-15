@@ -65,7 +65,7 @@ export interface ProjectWorkerView {
   changedFiles?: number;
   /**
    * The commit the worker's own checkout started from, which `changedFiles` counts against.
-   * Absent when the worker works in the Project's folder.
+   * Present only for a worker with its own worktree.
    */
   baseCommit?: string;
 }

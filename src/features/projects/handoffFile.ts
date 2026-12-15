@@ -71,9 +71,9 @@ export function handoffWhen(handoff: Handoff): string | undefined {
   return when === '' ? undefined : when;
 }
 
-/** A prose field as a paragraph: a line break inside one is where the writer wrapped it. */
+/** Join wrapped prose while keeping paragraphs and bullet options on separate lines. */
 export function handoffProse(value: string): string {
-  return value.replace(/([^\n])\n(?=[^\n])/g, '$1 ');
+  return value.replace(/([^\n])\n(?=[^\n])(?![^\S\n]*[-*+] )/g, '$1 ');
 }
 
 /** A field's `- item` lines; undefined when it is written as prose instead. */

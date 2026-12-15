@@ -13,6 +13,7 @@ export function toastMessageForEvent(ev: ServerEvent): string | undefined {
     ev.type === 'error' &&
     (ev.code === 'bridge.unsupported_command' ||
       ev.code === 'bridge.resync_required' ||
+      ev.code === 'pr_autofix.set_failed' ||
       ev.code === 'history.unflushed_work' ||
       ev.code === 'session.interrupted' ||
       ev.code === 'session.autonomy_update_failed' ||

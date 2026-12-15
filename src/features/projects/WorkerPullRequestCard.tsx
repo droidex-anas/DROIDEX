@@ -40,12 +40,15 @@ export function WorkerPullRequestCard({
       : undefined,
   );
   const shown = workerPullRequest(worker.pullRequestUrl, metadata, watch);
-  const read = usePullRequestRead(cwd, shown?.pr.number);
+  const read = usePullRequestRead(cwd, shown?.pr);
   if (!shown) return null;
   const { pr } = shown;
   const detail = read.pr;
-  // GitHub's answer may be newer than the chat's; a PR nobody has read yet has no state.
-  const state = detail?.state ?? pr.state;
+  // Merged or closed is final, so the chat's or Auto-fix's later word outranks
+  // what GitHub answered when the worker was opened.
+  const known = pr.state?.toUpperCase();
+  const final = [known, detail?.state].includes('MERGED') ? 'MERGED' : known;
+  const state = final === 'MERGED' || final === 'CLOSED' ? final : (detail?.state ?? pr.state);
 
   return (
     <PanelSection title="Pull request">
@@ -168,19 +171,27 @@ function reviewsWords(count: number): string | undefined {
 }
 
 /** The PR as GitHub has it now, read once when the worker is opened. */
-function usePullRequestRead(cwd: string | undefined, number: number | undefined) {
-  const key = cwd && number ? `${cwd}#${String(number)}` : undefined;
+function usePullRequestRead(
+  cwd: string | undefined,
+  pr: { url: string; number: number } | undefined,
+) {
+  const url = pr && canonicalPrUrl(pr.url);
+  const number = pr?.number;
+  const key = cwd && url && number ? `${cwd}#${url}` : undefined;
   const [read, setRead] = useState<{ key: string; pr: PullRequestDetail | null }>();
   useEffect(() => {
-    if (!cwd || !number) return;
+    if (!cwd || !key || !url || !number) return;
     let current = true;
     void viewPullRequest(cwd, number).then((result) => {
-      if (current) setRead({ key: `${cwd}#${String(number)}`, pr: result.ok ? result.pr : null });
+      if (!current) return;
+      const detail = result.ok ? result.pr : null;
+      const matches = detail && canonicalPrUrl(detail.url) === url;
+      setRead({ key, pr: matches ? detail : null });
     });
     return () => {
       current = false;
     };
-  }, [cwd, number]);
+  }, [cwd, key, number, url]);
   const settled = read !== undefined && read.key === key;
   return { loading: key !== undefined && !settled, pr: settled ? read.pr : null };
 }

@@ -291,7 +291,7 @@ async function scopeRange(root, scope, appSessionId, since) {
 
 async function diffFiles(dir, options = {}) {
   const scope = normalizeScope(options.mode);
-  const root = await repoRootOf(dir);
+  const root = await repoRootOf(dir, { requireRoot: options.since !== undefined });
   if (!root) return { mode: scope, base: null, files: [] };
   const {
     args,
@@ -368,7 +368,7 @@ async function fileDiff(dir, options = {}) {
   const scope = normalizeScope(options.mode);
   const file = options.path;
   const oldPath = options.oldPath || null;
-  const root = await repoRootOf(dir);
+  const root = await repoRootOf(dir, { requireRoot: options.since !== undefined });
   if (!root || !file) return { path: file || null, diff: '', binary: false };
   // Diff paths are repo-relative; anything resolving outside the root (absolute
   // path, ../ escape) would let the --no-index fallback read arbitrary files.

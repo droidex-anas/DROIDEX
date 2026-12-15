@@ -1796,7 +1796,15 @@ export class SessionManager {
         await this.lifecycle.resume(cmd.appSessionId);
         return;
       case 'pr_autofix.set':
-        await this.prAutoFix?.set(cmd);
+        try {
+          await this.prAutoFix?.set(cmd);
+        } catch (error) {
+          this.emitError({
+            code: 'pr_autofix.set_failed',
+            message: `Could not turn Auto-fix ${cmd.enabled ? 'on' : 'off'}. ${errMsg(error)}`,
+            recoverable: true,
+          });
+        }
         return;
       case 'pr_autofix.check':
         await this.prAutoFix?.check(cmd.appSessionId);

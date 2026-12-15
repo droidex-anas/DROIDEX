@@ -2484,7 +2484,7 @@ function view(record: ProjectRecord, folder: string): ProjectView {
             ...(lastReport && { lastReport }),
             ...(reportedAt !== undefined && { reportedAt }),
             ...(changedFiles !== undefined && { changedFiles }),
-            ...(worktree && baseCommit && { baseCommit }),
+            ...(worktree && baseCommit && !sharedWorktreeFrom && { baseCommit }),
           }),
         ),
       };

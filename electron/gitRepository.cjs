@@ -118,9 +118,19 @@ async function probeRepoRoot(dir, { refresh = false } = {}) {
   return probe;
 }
 
-async function repoRootOf(dir) {
-  const probe = await probeRepoRoot(dir);
-  return probe.root;
+async function repoRootOf(dir, { requireRoot = false } = {}) {
+  // A cached root can outlive the worktree's .git file.
+  const { root } = await probeRepoRoot(dir, { refresh: requireRoot });
+  if (!root || !requireRoot) return root;
+  try {
+    const [realRoot, realDir] = await Promise.all([
+      fsp.realpath(root),
+      fsp.realpath(expandHome(dir)),
+    ]);
+    return realRoot === realDir ? root : null;
+  } catch {
+    return null;
+  }
 }
 
 // Short-lived cache for read-only queries (environment, branches, worktrees,

@@ -102,7 +102,7 @@ function HandoffField({
   files?: DiffFile[];
   onOpenFile: (path: string) => void;
 }) {
-  const items = handoffItems(value);
+  const items = handoffItems(value) ?? (files ? [value] : undefined);
   if (!items) return <PanelText>{handoffProse(value)}</PanelText>;
   return (
     <ul className="flex flex-col">
@@ -112,7 +112,7 @@ function HandoffField({
         const changed = files?.find((file) => file.path === path);
         return (
           <li key={index}>
-            {files && !/\s/.test(path) ? (
+            {files && (changed || path !== item || !/\s/.test(path)) ? (
               <ChangedFileRow
                 file={changed ?? { path }}
                 onOpen={
@@ -124,7 +124,7 @@ function HandoffField({
                 }
               />
             ) : (
-              <PanelText>{item}</PanelText>
+              <PanelText>{handoffProse(item)}</PanelText>
             )}
           </li>
         );
