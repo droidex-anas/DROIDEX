@@ -20,9 +20,11 @@ async function projects(t: TestContext) {
   const open = () => ProjectService.open(join(root, 'projects'), (list) => snapshots.push(list));
   let service = open();
   // These Projects have no workers, so nothing here opens a gate.
+  const recorded: string[][] = [];
   const runtime = {
     answerGate: () => Promise.reject(new Error('No gates in these tests.')),
     answerFailure: () => Promise.reject(new Error('No failure choices in these tests.')),
+    recordAnswer: (...answer: string[]) => recorded.push(answer),
   };
   const handle = createProjectCommandHandler(
     () => service.then((projects) => ({ projects, runtime })),
@@ -64,6 +66,7 @@ async function projects(t: TestContext) {
     root,
     handle,
     events,
+    recorded,
     snapshots,
     send,
     ok,
@@ -248,10 +251,15 @@ test('a Stop meant for an earlier wake cap cannot settle the next one', async (t
     p.send({ type: 'project.answer', projectId: id, waitingId, answer: words });
 
   const first = await reachCap('first');
+  const capText = service.find(id)?.waiting.find((item) => item.id === first)?.text;
+  assert.ok(capText);
   await p.ok({ type: 'project.answer', projectId: id, waitingId: first, answer: 'Continue' });
+  // The lead's chat keeps the user's choice, since no wake carries it.
+  assert.deepEqual(p.recorded, [[id, capText, 'Continue']]);
   const second = await reachCap('second');
   const stale = await answer(first, 'Stop');
   assert.ok('error' in stale && /no longer waiting/.test(stale.error));
+  assert.equal(p.recorded.length, 1);
   assert.deepEqual(
     service.find(id)?.waiting.map((item) => item.id),
     [second],

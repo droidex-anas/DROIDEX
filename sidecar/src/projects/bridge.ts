@@ -49,7 +49,7 @@ type Command = Exclude<z.infer<typeof commandSchema>, { type: 'projects.list' }>
 type Reply = Exclude<ProjectEvent, { type: 'projects.snapshot' }>;
 interface Projects {
   projects: ProjectService;
-  runtime: Pick<ProjectRuntime, 'answerGate' | 'answerFailure'>;
+  runtime: Pick<ProjectRuntime, 'answerGate' | 'answerFailure' | 'recordAnswer'>;
 }
 
 /**
@@ -183,6 +183,10 @@ async function runCommand(ready: () => Promise<Projects>, command: Command): Pro
         else if (answer === 'Approve' || answer === 'Deny')
           await runtime.answerGate(projectId, waitingId, answer);
         else throw new Error('Answer Approve or Deny.');
+        // A question's or a failure's own words reach the lead in a wake, which
+        // its chat shows; every other answer is kept in the lead's chat here.
+        if (item && item.kind !== 'question' && (item.kind !== 'failure' || item.choices))
+          runtime.recordAnswer(projectId, item.text, answer);
         return { type: 'project.result', requestId, ok: true };
       }
       case 'project.plan.read': {

@@ -4,6 +4,8 @@ import { dirname, join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import type {
   DroidProfile,
+  PermissionOutcome,
+  PermissionRequest,
   ProjectLead,
   ProjectToolSet,
   ProviderKind,
@@ -16,6 +18,7 @@ import type {
 
 import type { AutomationDeliveryReceipt } from '../automations/types.js';
 import { droidHome, enabledDroidProfiles } from '../droidProfiles.js';
+import { isApprovalOutcome } from '../permissionOutcomes.js';
 import { git } from '../gitWorktrees.js';
 import type { LibraryService } from '../library/LibraryService.js';
 import type { PrWatchPort } from '../pullRequests/prWatchTools.js';
@@ -92,6 +95,7 @@ type Manager = Pick<
   | 'harnessLimits'
   | 'altCatalog'
   | 'projectInteractions'
+  | 'appendStoredStatus'
 > & {
   readonly chatLaunches: ProjectSessions;
 };
@@ -173,6 +177,8 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
   ) {
     this.queue = new ProjectWakeQueue(projects, this, pullRequests, failed);
     manager.projectInteractions.consumeProjectGrant = this.consumeGrant;
+    manager.projectInteractions.isProjectGate = this.isGate;
+    manager.projectInteractions.onPermissionAnswered = this.permissionAnswered;
     this.sessions.onWorkerStop = this.stopWorkerGates;
     for (const { id, lead } of projects.list()) this.leads.set(id, { lead, generation: 0 });
     this.unsubscribeLeads = projects.onChange((id) => {
@@ -211,6 +217,10 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
     this.workerTurns.clear();
     if (this.manager.projectInteractions.consumeProjectGrant === this.consumeGrant)
       delete this.manager.projectInteractions.consumeProjectGrant;
+    if (this.manager.projectInteractions.isProjectGate === this.isGate)
+      delete this.manager.projectInteractions.isProjectGate;
+    if (this.manager.projectInteractions.onPermissionAnswered === this.permissionAnswered)
+      delete this.manager.projectInteractions.onPermissionAnswered;
     if (this.sessions.onWorkerStop === this.stopWorkerGates) delete this.sessions.onWorkerStop;
     this.unsubscribeProjects?.();
     this.unsubscribeLeads();
@@ -537,25 +547,81 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
       .then((spent) => spent && this.currentAssignment(appSessionId, grant.assignmentId));
   };
 
-  private permissions(appSessionId: string) {
+  // The same reading that routes a request to a gate.
+  private readonly isGate = (appSessionId: string, approval: ProviderApprovalRequest) => {
     const worker = this.findWorker(appSessionId);
-    if (!worker || (!holdsPorts(worker.worker) && worker.worker.state !== 'done')) return [];
-    const approvals = this.manager.projectInteractions.pendingApprovals(appSessionId);
-    if (!approvals.length) return [];
-    const { worktree, branch, cwd } = worker;
-    const context = {
+    return worker !== undefined && this.gateOf(worker, approval) !== 'none';
+  };
+
+  private gateOf(
+    { worktree, branch, cwd }: NonNullable<ReturnType<ProjectRuntime['findWorker']>>,
+    approval: ProviderApprovalRequest,
+  ) {
+    return classifyApproval(approval, {
       worktree,
       currentBranch: branch,
       branchForDir: checkedOutBranch,
       defaultBranch: this.defaultBranches.get(cwd),
-    };
+    });
+  }
+
+  private readonly permissionAnswered = (
+    request: PermissionRequest,
+    outcome: PermissionOutcome,
+  ) => {
+    const worker = this.findWorker(request.appSessionId);
+    if (!worker || outcome === 'cancel') return;
+    // A gate answered in the worker's own chat reads as the gate it settles.
+    const gate = this.projects
+      .find(worker.projectId)
+      ?.waiting.find(
+        (item) =>
+          item.kind === 'gate' &&
+          'requestId' in item.step &&
+          item.step.requestId === request.requestId,
+      );
+    const allowed = isApprovalOutcome(outcome);
+    let answer = allowed ? 'Allow once' : 'Deny';
+    if (gate) answer = allowed ? 'Approve' : 'Deny';
+    else if (outcome === 'proceed_always') answer = 'Always allow';
+    this.recordAnswer(
+      worker.projectId,
+      gate?.text ?? (request.title || 'A worker asks for permission'),
+      answer,
+    );
+  };
+
+  /**
+   * Keeps the user's answer to a Project prompt in the lead's chat, where the
+   * Project's conversation shows it. A lead that has not started yet has no
+   * chat, so the answer goes into the chat of the lead it replaces.
+   */
+  recordAnswer(projectId: string, prompt: string, answer: string): void {
+    const record = this.projects.find(projectId);
+    const lead = record?.lead.appSessionId ?? record?.earlierLeads?.at(-1)?.appSessionId;
+    if (!lead) return;
+    // The Project chat reads this back (givenAnswers.ts); the two must stay in step.
+    this.manager
+      .appendStoredStatus(lead, `Asked: ${prompt}\nAnswered: ${answer}`)
+      .catch((error: unknown) => {
+        this.failed(
+          projectId,
+          `Could not keep your answer in the lead's chat: ${errorMessage(error)}`,
+        );
+      });
+  }
+
+  private permissions(appSessionId: string) {
+    const worker = this.findWorker(appSessionId);
+    if (!worker || (!holdsPorts(worker.worker) && worker.worker.state !== 'done')) return [];
+    const approvals = this.manager.projectInteractions.pendingApprovals(appSessionId);
     return approvals.map((approval) => {
       const { requestId, title, detail } = approval.request;
       return {
         kind: 'permission' as const,
         requestId,
         summary: detail.trim() ? `${title}: ${detail.trim()}` : title,
-        gate: classifyApproval(approval, context),
+        gate: this.gateOf(worker, approval),
       };
     });
   }
@@ -2033,7 +2099,8 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
     switch (choice.kind) {
       case 'keep-paused':
         // The worker stays paused, and a failed lead stays held, until the user acts.
-        await this.projects.settleWaiting(projectId, item.id);
+        if (!(await this.projects.settleWaiting(projectId, item.id)))
+          throw new Error('That is no longer waiting on you.');
         return;
       case 'wait': {
         const { taskId, workerId, workerAppSessionId } = item;
@@ -2049,7 +2116,10 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
             note: `The user chose to wait for the reset. ${item.text}`,
             ...(resumes && { resumes }),
           },
-          undefined,
+          () => {
+            if (!this.projects.leadRecord(projectId).waiting.some(({ id }) => id === item.id))
+              throw new Error('That is no longer waiting on you.');
+          },
           true,
         );
         await this.projects.settleWaiting(projectId, item.id);

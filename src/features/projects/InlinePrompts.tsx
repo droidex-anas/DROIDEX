@@ -1,41 +1,25 @@
-import { useContext, useState, type KeyboardEvent } from 'react';
+import { useContext, useEffect, useRef, useState, type KeyboardEvent, type Ref } from 'react';
 import { ArrowRight, Check, PenLine } from '@droidex/icons';
-import type { PermissionRequest, ProjectView, ProjectWaiting } from '@droidex/protocol';
-import { useStoreDispatch, useStoreSelector } from '../../hooks/useStore';
+import type { PermissionRequest, ProjectView } from '@droidex/protocol';
+import { bridge } from '../../lib/bridge';
 import { respondPermission } from '../../lib/commands';
 import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
 import { Card } from '../../components/ui/Card';
 import { Input } from '../../components/ui/Field';
+import { useScrolling } from '../../components/ui/useScrolling';
 import { answerProject } from './client';
 import { wakeWords } from './givenAnswers';
 import { ProjectTaskTitles } from './projectTaskTitles';
-import { gatedRequests } from './workerPermissions';
+import { unreadable, useWaitingEntries, type WaitingEntry } from './waitingEntries';
 
-interface WorkerPermission {
-  taskId: string;
-  workerId: string;
-  request: PermissionRequest;
-}
-
-/** One thing the Project waits on the user for. */
-type WaitingEntry =
-  | ({ kind: 'permission'; key: string } & WorkerPermission)
-  | {
-      kind: 'waiting';
-      key: string;
-      item: ProjectWaiting;
-      /** The worker's own request a gate holds, while the worker still waits on it. */
-      permission: WorkerPermission | undefined;
-    };
-
-/** An answer the user gave in the chat, shown answered there. */
+/** An answer the user wrote to the lead, shown answered until the wake that passes it on. */
 export interface GivenAnswer {
   key: string;
   prompt: string;
   answer: string;
-  /** The words a wake passes it on to the lead in; the lead's chat shows it from then on. */
-  recordedAs: string | undefined;
+  /** The words the wake passes it on in; the lead's chat shows it from then on. */
+  recordedAs: string;
 }
 
 /** Where an answer to one entry stands. Kept by entry, not by its card, which
@@ -45,107 +29,81 @@ interface Answering {
   error: string | null;
   /** A failure's answer reached the lead, which settles the failure. */
   sent: boolean;
+  /** A worker's request was answered, and the worker has not taken it yet. */
+  unconfirmed: boolean;
 }
 
-const IDLE: Answering = { busy: false, error: null, sent: false };
+const IDLE: Answering = { busy: false, error: null, sent: false, unconfirmed: false };
 const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
 const ALLOW = 'Allow once';
-
-/* Everything the Project waits on the user for, most blocking first: a
-   worker's approval, then failures, then the lead's questions, then the lead's
-   wake cap. */
-function useWaitingEntries(project: ProjectView): WaitingEntry[] {
-  const pending = useStoreSelector((state) => state.pendingPermissions);
-  const gated = gatedRequests(project);
-  const held = new Map<string, WorkerPermission>();
-  const entries: WaitingEntry[] = [];
-  for (const task of project.tasks) {
-    for (const worker of task.workers) {
-      const id = worker.appSessionId;
-      const requests = (id && Object.hasOwn(pending, id) ? pending[id] : undefined) ?? [];
-      // A worker asks one thing at a time; a gate holds its request by id.
-      let asking = false;
-      for (const request of requests) {
-        const permission = { taskId: task.id, workerId: worker.id, request };
-        if (gated.has(request.requestId)) held.set(request.requestId, permission);
-        else if (!asking) {
-          asking = true;
-          entries.push({ kind: 'permission', key: request.requestId, ...permission });
-        }
-      }
-    }
-  }
-  entries.push(
-    ...[...project.waiting]
-      .sort((a, b) => rank(a) - rank(b))
-      .map((item) => ({
-        kind: 'waiting' as const,
-        key: item.id,
-        item,
-        permission: item.requestId ? held.get(item.requestId) : undefined,
-      })),
-  );
-  return entries;
-}
-
-/** The tasks something waits on the user about. */
-export function useTasksNeedingYou(project: ProjectView): Set<string> {
-  return new Set(
-    useWaitingEntries(project).flatMap(
-      (entry) => (entry.kind === 'permission' ? entry.taskId : entry.item.taskId) ?? [],
-    ),
-  );
-}
 
 /* What waits on the user, in the lead's chat below the conversation, most
    blocking first. */
 export function InlinePrompts({
+  ref,
   project,
   onOpenWorker,
   onAnswered,
 }: {
+  ref: Ref<HTMLElement>;
   project: ProjectView;
   onOpenWorker: (workerId: string) => void;
   onAnswered: (answer: GivenAnswer) => void;
 }) {
   const entries = useWaitingEntries(project);
-  const dispatch = useStoreDispatch();
   const [answering, setAnswering] = useState<Readonly<Partial<Record<string, Answering>>>>({});
   const update = (key: string, next: Partial<Answering>) => {
     setAnswering((all) => ({ ...all, [key]: { ...IDLE, ...all[key], ...next } }));
   };
+  // An answer sent just before the connection dropped may never have reached
+  // the worker; a request still waiting takes it again.
+  useEffect(
+    () =>
+      bridge.onReconnected(() => {
+        setAnswering((all) =>
+          Object.fromEntries(
+            Object.entries(all).map(([key, state]) => [key, state?.unconfirmed ? IDLE : state]),
+          ),
+        );
+      }),
+    [],
+  );
 
   const answer = async (entry: WaitingEntry, prompt: string, text: string): Promise<boolean> => {
     const sent = text.trim();
     if (answering[entry.key]?.busy || !sent) return false;
     if (entry.kind === 'permission') {
       const { request } = entry;
-      respondPermission(
+      // The card stays, busy, until the worker takes the answer and the request
+      // goes; the lead's chat then keeps the answer.
+      const delivered = respondPermission(
         request.appSessionId,
         request.requestId,
         sent === ALLOW ? 'proceed_once' : 'refuse',
       );
-      dispatch({
-        type: 'CLEAR_PERMISSION',
-        appSessionId: request.appSessionId,
-        requestId: request.requestId,
-      });
-      onAnswered({ key: entry.key, prompt, answer: sent, recordedAs: undefined });
-      return true;
+      update(
+        entry.key,
+        delivered
+          ? { busy: true, error: null, unconfirmed: true }
+          : { busy: false, error: "DROIDEX isn't connected. Try again once it is." },
+      );
+      return delivered;
     }
-    const { kind } = entry.item;
+    const { kind, options } = entry.item;
     update(entry.key, { busy: true, error: null });
     try {
       await answerProject(project.id, entry.key, sent);
       // A failure stays until the lead settles it; the user's answer has reached the lead.
       update(entry.key, { busy: false, sent: kind === 'failure' });
-      onAnswered({
-        key: entry.key,
-        prompt,
-        answer: sent,
-        recordedAs:
-          kind === 'question' || kind === 'failure' ? wakeWords(kind, prompt, sent) : undefined,
-      });
+      // The user's own words reach the lead in a wake; every other answer is
+      // already kept in the lead's chat.
+      if (kind === 'question' || (kind === 'failure' && options.length === 0))
+        onAnswered({
+          key: entry.key,
+          prompt,
+          answer: sent,
+          recordedAs: wakeWords(kind, prompt, sent),
+        });
       return true;
     } catch (failure) {
       update(entry.key, {
@@ -159,9 +117,11 @@ export function InlinePrompts({
   if (entries.length === 0) return null;
   return (
     <section
+      ref={ref}
+      tabIndex={-1}
       aria-label="Needs your input"
       data-testid="project-waiting"
-      className="mx-auto flex min-w-0 max-w-transcript flex-col gap-6 pt-6"
+      className="mx-auto flex min-w-0 max-w-transcript flex-col gap-6 pt-6 focus:outline-none"
     >
       {entries.map((entry) => (
         <PromptCard
@@ -181,24 +141,36 @@ export function InlinePrompts({
 interface Asked {
   kind: string;
   text: string;
-  /** The exact command or request, read in full before it is allowed. */
-  detail?: string;
+  /** The worker's whole request, read here before it is answered. */
+  request?: PermissionRequest;
   choices: string[];
   /** Shown when the entry also takes the user's own words. */
   replyPlaceholder?: string;
-  /** Why an approval is not offered here. */
-  held?: string;
+  /** Why an approval is not offered. */
+  note?: string;
+}
+
+// A request that does not say what it would do cannot be agreed to.
+const UNREADABLE = "The worker didn't say what this would do, so it can't be approved here.";
+const UNSEEN = "This window doesn't have the worker's request, so it can't be approved here.";
+
+// A gate on a worker's own request is approved only with that request in hand.
+function gateNote(requestId: string | undefined, request: PermissionRequest | undefined) {
+  if (requestId && !request) return UNSEEN;
+  if (request && unreadable(request)) return UNREADABLE;
+  return undefined;
 }
 
 function asked(entry: WaitingEntry): Asked {
   if (entry.kind === 'permission') {
     const { request } = entry;
-    const detail = request.detail.trim();
+    const blind = unreadable(request);
     return {
       kind: 'Permission',
       text: request.title || 'A worker asks for permission',
-      ...(detail && { detail }),
-      ...permissionChoices(request, entry.workerId),
+      request,
+      choices: blind ? ['Deny'] : [ALLOW, 'Deny'],
+      ...(blind && { note: UNREADABLE }),
     };
   }
   const { item, permission } = entry;
@@ -222,22 +194,17 @@ function asked(entry: WaitingEntry): Asked {
           };
     case 'wake-cap':
       return { kind: 'Lead paused', text: item.text, choices: ['Continue', 'Stop'] };
-    case 'gate':
-      if (permission && !readsInFull(permission.request))
-        return {
-          kind: 'Approval',
-          text: item.text,
-          choices: ['Deny'],
-          held: `Open ${permission.workerId} to read the whole request before approving it.`,
-        };
-      return { kind: 'Approval', text: item.text, choices: ['Approve', 'Deny'] };
+    case 'gate': {
+      const note = gateNote(item.requestId, permission?.request);
+      return {
+        kind: 'Approval',
+        text: item.text,
+        ...(permission && { request: permission.request }),
+        choices: note ? ['Deny'] : ['Approve', 'Deny'],
+        ...(note && { note }),
+      };
+    }
   }
-}
-
-function permissionChoices(request: PermissionRequest, workerId: string) {
-  return readsInFull(request)
-    ? { choices: [ALLOW, 'Deny'] }
-    : { choices: [], held: `Open ${workerId} to review the whole request.` };
 }
 
 function PromptCard({
@@ -300,6 +267,7 @@ function PromptCard({
   else
     answers = (
       <>
+        {ask.note && <p className="px-2 pb-1.5 text-caption text-muted">{ask.note}</p>}
         {ask.choices.map((choice, index) => (
           // Busy rows stay focusable, so focus is still on the answer if it fails.
           <button
@@ -327,7 +295,6 @@ function PromptCard({
             onSend={(words) => onAnswer(ask.text, words)}
           />
         )}
-        {ask.held && <p className="px-2 pb-1 pt-0.5 text-caption text-muted">{ask.held}</p>}
       </>
     );
 
@@ -364,14 +331,17 @@ function PromptCard({
         onKeyDown={onKeyDown}
         className="flex flex-col p-1.5"
       >
-        <p className="whitespace-pre-wrap break-words px-2 pb-1.5 pt-1 text-body-strong text-primary">
-          {ask.text}
-        </p>
-        {ask.detail && (
-          <pre className="mx-2 mb-1.5 max-h-40 overflow-auto whitespace-pre-wrap break-words rounded-md bg-code px-2.5 py-1.5 font-mono text-code text-secondary">
-            {ask.detail}
-          </pre>
+        {/* An approval's words are the request itself, which can run long. */}
+        {ask.kind === 'Approval' ? (
+          <Bounded label="Approval" className="px-2 pb-1.5 pt-1 text-body-strong text-primary">
+            {ask.text}
+          </Bounded>
+        ) : (
+          <p className="whitespace-pre-wrap break-words px-2 pb-1.5 pt-1 text-body-strong text-primary">
+            {ask.text}
+          </p>
         )}
+        {ask.request && <RequestDetail request={ask.request} asked={ask.text} />}
         {answers}
         {error && (
           <p role="alert" className="px-2 pb-1 pt-0.5 text-caption text-danger">
@@ -379,6 +349,50 @@ function PromptCard({
           </p>
         )}
       </Card>
+    </div>
+  );
+}
+
+/* Everything a worker's request would do, read in full before it is answered. */
+function RequestDetail({ request, asked }: { request: PermissionRequest; asked: string }) {
+  const detail = request.detail.trim();
+  // A gate's own words often carry the whole command already.
+  return [asked.includes(detail) ? '' : detail, request.diff?.trim()].map(
+    (text, index) =>
+      text && (
+        <div key={index} className="mx-2 mb-1.5 rounded-md bg-code">
+          <Bounded
+            label={index === 0 ? 'Request' : 'Changes'}
+            className="px-2.5 py-1.5 font-mono text-code text-secondary"
+          >
+            {text}
+          </Bounded>
+        </div>
+      ),
+  );
+}
+
+/* Long text in a block of its own height, read by scrolling it, from the keyboard too. */
+function Bounded({
+  label,
+  className,
+  children,
+}: {
+  label: string;
+  className: string;
+  children: string;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  useScrolling(ref);
+  return (
+    <div
+      ref={ref}
+      role="region"
+      tabIndex={0}
+      aria-label={label}
+      className={`scrollbar-while-scrolling scroll-fade-y max-h-48 overflow-y-auto whitespace-pre-wrap break-words rounded-md focus-visible:bg-elevated focus-visible:outline-none ${className}`}
+    >
+      {children}
     </div>
   );
 }
@@ -444,26 +458,5 @@ export function AnsweredCard({ prompt, answer }: { prompt: string; answer: strin
         <Check aria-hidden="true" className="size-icon-sm shrink-0 text-muted" />
       </p>
     </Card>
-  );
-}
-
-function rank(item: ProjectWaiting): number {
-  if (item.kind === 'gate') return 0;
-  if (item.kind === 'failure') return 1;
-  if (item.kind === 'question') return 2;
-  return 3;
-}
-
-// Only a short one-line request can be allowed from the chat, so the user
-// always sees all of what they allow; anything else is reviewed in the worker's chat.
-function readsInFull(request: PermissionRequest): boolean {
-  const detail = request.detail.trim();
-  return (
-    detail !== '' &&
-    detail.length <= 140 &&
-    !detail.includes('\n') &&
-    !request.diff &&
-    request.kind !== 'spec' &&
-    request.kind !== 'mission_plan'
   );
 }

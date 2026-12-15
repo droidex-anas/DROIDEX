@@ -7,7 +7,8 @@ import {
   useState,
   type RefObject,
 } from 'react';
-import { PanelRight, Project } from '@droidex/icons';
+import { useReducedMotion } from 'framer-motion';
+import { Bell, PanelRight, Project } from '@droidex/icons';
 import type { ArtifactRecord, ProjectView } from '@droidex/protocol';
 import { useStoreSelector } from '../../hooks/useStore';
 import { linkedPr } from '../../lib/chatMetadata';
@@ -26,6 +27,7 @@ import { ProjectMenu } from './ProjectMenu';
 import { useProjectOutputs } from './projectOutputs';
 import { ProjectTaskTitles } from './projectTaskTitles';
 import { useProjectRead } from './useProjectRead';
+import { useWaitingEntries } from './waitingEntries';
 
 const CONTENT_EDGE_PX = 16;
 const PANEL_WIDTH_KEY = 'droid-project-panel-width';
@@ -71,6 +73,8 @@ function ProjectWorkspace({ project, leadPx }: { project: ProjectView; leadPx: n
   const minWidth = Math.min(PANEL_WIDTH.min, maxWidth);
   const shownWidth = Math.min(Math.max(panelWidth, minWidth), maxWidth);
   const showRef = useRef<HTMLButtonElement>(null);
+  const waitingRef = useRef<HTMLElement>(null);
+  const reduceMotion = useReducedMotion();
   const headingRef = useRef<HTMLHeadingElement>(null);
   // Where focus goes once the panel has opened or closed at the user's hand.
   const focusNext = useRef<'show' | 'panel' | null>(null);
@@ -90,6 +94,8 @@ function ProjectWorkspace({ project, leadPx }: { project: ProjectView; leadPx: n
     leadId ? linkedPr(state.chatMetadata[leadId]) : undefined,
   );
   const done = project.tasks.filter((task) => task.state === 'done').length;
+  const archived = project.archivedAt !== undefined;
+  const waiting = useWaitingEntries(project).length;
 
   const showPanel = () => {
     if (!panelOpen) focusNext.current = 'panel';
@@ -141,9 +147,32 @@ function ProjectWorkspace({ project, leadPx }: { project: ProjectView; leadPx: n
                 </span>
               )}
             </h1>
-            {project.archivedAt !== undefined && <Badge>Archived</Badge>}
+            {archived && <Badge>Archived</Badge>}
             <span className="flex-1" />
             {leadId && <AutoFixPr surface="header" appSessionId={leadId} pr={pr} />}
+            {/* The cue for a prompt below what the user is reading. */}
+            {!archived && waiting > 0 && (
+              <Tooltip label="Needs your input">
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  icon={Bell}
+                  className="text-warning"
+                  aria-label={`Needs your input: ${String(waiting)}`}
+                  onClick={() => {
+                    // Focus moves with the view, so Tab goes on to the first answer.
+                    waitingRef.current?.focus({ preventScroll: true });
+                    // 'instant' also overrides the feed's own smooth scrolling.
+                    waitingRef.current?.scrollIntoView({
+                      behavior: reduceMotion ? 'instant' : 'smooth',
+                      block: 'start',
+                    });
+                  }}
+                >
+                  {waiting}
+                </Button>
+              </Tooltip>
+            )}
             <ProjectMenu project={project} />
             {!panelOpen && (
               <Tooltip label="Show tasks">
@@ -163,6 +192,7 @@ function ProjectWorkspace({ project, leadPx }: { project: ProjectView; leadPx: n
             <LeadChat
               project={project}
               artifacts={artifacts}
+              waitingRef={waitingRef}
               onOpenWorker={openWorker}
               onOpenArtifact={openArtifact}
             />

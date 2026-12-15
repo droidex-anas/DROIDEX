@@ -422,6 +422,10 @@ export class SessionTimeline {
     await this.transcripts.release(appSessionId);
   }
 
+  hasTranscript(appSessionId: string): boolean {
+    return this.transcripts.path(appSessionId) !== undefined;
+  }
+
   readTranscript(appSessionId: string): Promise<string> | undefined {
     return this.transcripts.read(appSessionId);
   }

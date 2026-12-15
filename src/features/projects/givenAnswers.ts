@@ -17,6 +17,19 @@ export function answeredWords(words: string): { prompt: string; answer: string }
   return match ? { prompt: match[1], answer: match[2] } : null;
 }
 
+// How the sidecar keeps every other answer in the lead's chat
+// (ProjectRuntime.recordAnswer); the two must stay in step.
+const RECORDED = /^Asked: ([\s\S]+)\nAnswered: (.+)$/;
+
+/** A prompt and the user's answer to it, when an event is the lead's chat keeping one. */
+export function recordedAnswer({
+  kind,
+  text,
+}: TranscriptEvent): { prompt: string; answer: string } | null {
+  const match = kind === 'status' && text ? RECORDED.exec(text) : null;
+  return match ? { prompt: match[1], answer: match[2] } : null;
+}
+
 /** Whether one of these events is a wake that passes on exactly these words. */
 export function answerRecorded(events: readonly TranscriptEvent[], words: string): boolean {
   return events.some(

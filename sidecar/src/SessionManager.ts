@@ -79,6 +79,7 @@ import { buildRuntimeSnapshot } from './runtimeSnapshot.js';
 import { droidexUserDataDir } from './droidexPaths.js';
 import type { SessionFileChange } from './sessionFileCache.js';
 import { SessionBrowser, type SessionBrowsers } from './SessionBrowser.js';
+import { appendSessionNotice } from './sessionNotices.js';
 import type { RequestBrowser } from './browser/desktopBrowserChannel.js';
 import type { SecretsChannel } from './secrets/secretsChannel.js';
 import type { SecretToolsHost } from './secrets/secretTools.js';
@@ -2013,9 +2014,42 @@ export class SessionManager {
 
   get projectInteractions(): Pick<
     SessionInteractions,
-    'pendingApprovals' | 'respondToApproval' | 'consumeProjectGrant'
+    | 'pendingApprovals'
+    | 'respondToApproval'
+    | 'consumeProjectGrant'
+    | 'isProjectGate'
+    | 'onPermissionAnswered'
   > {
     return this.interactions;
+  }
+
+  /** A row the chat's stored conversation keeps, open or closed, such as a Project answer. */
+  async appendStoredStatus(appSessionId: string, text: string): Promise<void> {
+    const summary = this.registry.resolveSummary(appSessionId);
+    if (!summary) return;
+    const event: TranscriptEvent = {
+      id: randomUUID(),
+      appSessionId,
+      sourceSessionId: appSessionId,
+      role: 'primary',
+      ts: Date.now(),
+      kind: 'status',
+      text,
+    };
+    // Droid's own session file takes no app rows; its notices file keeps them.
+    if (summary.provider === DEFAULT_PROVIDER) {
+      appendSessionNotice(summary.providerSessionId ?? appSessionId, event);
+      this.timeline.append(event);
+      return;
+    }
+    // A closing chat has already let its writer go while it still reads as live.
+    const opened = !this.timeline.hasTranscript(appSessionId);
+    if (opened) this.openProviderTranscript(summary);
+    try {
+      this.timeline.append(event);
+    } finally {
+      if (opened) await this.timeline.releaseTranscript(appSessionId);
+    }
   }
 
   approveFor(
