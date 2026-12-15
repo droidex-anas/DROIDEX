@@ -46,7 +46,7 @@ test('library_add saves inline and worktree deliverables with the assigned worke
   assert.equal(content, 'First draft');
   assert.equal(artifact.projectId, id);
   assert.equal(artifact.projectTitle, 'Release');
-  assert.equal(artifact.threadTitle, 'T1: Build T1');
+  assert.equal(artifact.threadTitle, 'Build T1');
   assert.equal(artifact.authorKind, 'agent');
   assert.equal(artifact.appSessionId, 'worker-W1');
   assert.equal(artifact.provider, 'codex');
@@ -113,7 +113,7 @@ test('request_gate validates the step and waits for the user alone, once per wor
   assert.equal(item.taskId, 'T1');
   assert.equal(
     item.text,
-    'T1/W1 wants to deploy: ship version 2\nCommand: vercel --prod\nWhy: Release day',
+    'Build T1 (T1/W1) wants to deploy: ship version 2\nCommand: vercel --prod\nWhy: Release day',
   );
   assert.deepEqual(item.options, ['Approve', 'Deny']);
   assert.equal(tasks[0].state, 'waiting on you');

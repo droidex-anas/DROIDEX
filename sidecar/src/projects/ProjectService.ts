@@ -13,6 +13,7 @@ import type {
 import {
   editTeamLine,
   parsePlan,
+  PROJECT_PROSE_GUIDE,
   renderBrief,
   renderLead,
   type Brief,
@@ -764,7 +765,7 @@ export class ProjectService {
             latest,
             taskId,
             worker,
-            unsettledStartText(taskId, worker.id),
+            unsettledStartText(taskId, worker.id, worker.title),
           );
           return;
         }
@@ -799,7 +800,7 @@ export class ProjectService {
       if (!status)
         throw new Error(
           record.waiting.find((item) => item.id === startItemId(worker))?.text ??
-            interruptedStartText(taskId, workerId),
+            interruptedStartText(taskId, worker),
         );
       await this.finishWorkerStart(record, taskId, worker, status === 'accepted');
     });
@@ -825,7 +826,7 @@ export class ProjectService {
                 record,
                 task.id,
                 worker,
-                interruptedStartText(task.id, worker.id),
+                interruptedStartText(task.id, worker),
               );
               continue;
             }
@@ -1067,8 +1068,11 @@ export class ProjectService {
       if (!appSessionId || !assignmentId) throw new Error('This worker is no longer active.');
       if (record.waiting.some((item) => item.kind === 'gate' && item.workerId === workerId))
         throw new Error('You already have a step waiting on the user.');
+      const workerName = edit.worker.title
+        ? `${edit.worker.title} (${taskId}/${workerId})`
+        : `${taskId}/${workerId}`;
       const text = [
-        `${taskId}/${workerId} wants to ${gateActions[step.kind]}: ${step.what}`,
+        `${workerName} wants to ${gateActions[step.kind]}: ${step.what}`,
         ...(step.command ? [`Command: ${step.command}`] : []),
         `Why: ${step.why}`,
       ].join('\n');
@@ -1103,10 +1107,13 @@ export class ProjectService {
       )
         return;
       if (record.waiting.some((item) => item.kind === 'gate' && item.workerId === workerId)) return;
+      const workerName = current.title
+        ? `${current.title} (${taskId}/${workerId})`
+        : `${taskId}/${workerId}`;
       const text =
         gate === 'unreadable'
-          ? `${taskId}/${workerId} needs your approval. Review the harness request: ${summary}`
-          : `${taskId}/${workerId} wants to ${gateActions[gate.kind]}: ${summary.includes(gate.detail) ? summary : gate.detail}`;
+          ? `${workerName} needs your approval. Review the harness request: ${summary}`
+          : `${workerName} wants to ${gateActions[gate.kind]}: ${summary.includes(gate.detail) ? summary : gate.detail}`;
       await this.addGate(record, {
         taskId,
         workerId,
@@ -2282,12 +2289,14 @@ function withLead(record: ProjectRecord, lead: ProjectLead): ProjectRecord {
   return { ...record, lead, earlierLeads: [...(record.earlierLeads ?? []), previous] };
 }
 
-function interruptedStartText(taskId: string, workerId: string): string {
-  return `DROIDEX stopped while ${taskId}'s worker ${workerId} was starting, so it cannot tell whether ${workerId} began. Its worktree, brief and slot are kept, and it will not be resumed or started again until you check it.`;
+function interruptedStartText(taskId: string, { id, title }: ProjectWorker): string {
+  const workerName = title ? `${title} (${taskId}/${id})` : `${taskId}'s worker ${id}`;
+  return `DROIDEX stopped while ${workerName} was starting, so it cannot tell whether the worker began. Its worktree, brief and slot are kept, and it will not be resumed or started again until you check it.`;
 }
 
-export function unsettledStartText(taskId: string, workerId: string): string {
-  return `${taskId}'s worker ${workerId} did not confirm its start, or could not be stopped after its start failed, so DROIDEX cannot tell whether it is running. Its worktree, brief and slot are kept, and it will not be resumed or started again until you check it.`;
+export function unsettledStartText(taskId: string, workerId: string, title?: string): string {
+  const workerName = title ? `${title} (${taskId}/${workerId})` : `${taskId}'s worker ${workerId}`;
+  return `${workerName} did not confirm its start, or could not be stopped after its start failed, so DROIDEX cannot tell whether it is running. Its worktree, brief and slot are kept, and it will not be resumed or started again until you check it.`;
 }
 
 function startItemId(task: ProjectWorker): string {

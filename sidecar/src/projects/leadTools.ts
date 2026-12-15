@@ -12,7 +12,7 @@ import type { HarnessLimits } from '../providers/harnessLimits.js';
 import type { LibraryService } from '../library/LibraryService.js';
 import { prWatchTools, type PrWatchPort } from '../pullRequests/prWatchTools.js';
 import { workerFolder } from './projectFolder.js';
-import { parsePlan, parseTeamRouting, type Brief } from './formats.js';
+import { parsePlan, parseTeamRouting, PROJECT_PROSE_GUIDE, type Brief } from './formats.js';
 import type { ApprovalGate } from './gateApproval.js';
 import type { PullRequestPort } from './pullRequests.js';
 import { failureOffer, moveChoices } from './failureOffers.js';
@@ -159,7 +159,9 @@ const startInput = z.object({
       'Write two to four words on one line.',
     )
     .optional()
-    .describe('Give this worker a two- to four-word display title for the user.'),
+    .describe(
+      'Give this worker a two- to four-word title that makes sense on a button, like "Add auth tests", with no IDs or role names such as "T2 tests" or "tester".',
+    ),
   role: line(WORKER_LABEL_LIMIT).optional(),
   harness: harness.optional(),
   share_worktree_with: worker,
@@ -180,7 +182,7 @@ const answerInput = z.object({
   request_id: bounded(64),
   decision: z.enum(['allow', 'deny']).optional(),
   option: bounded(200).optional(),
-  text: bounded(2_000).optional(),
+  text: bounded(2_000).optional().describe(PROJECT_PROSE_GUIDE),
 });
 const planInput = z.object({
   base_version: z
@@ -194,7 +196,9 @@ const planInput = z.object({
       z
         .object({
           id: task,
-          title: line(80),
+          title: line(80).describe(
+            'Give this task a plain title that makes sense on a button, like "Add auth tests", with no IDs or role names such as "T2 tests" or "tester".',
+          ),
           owner: text(WORKER_LABEL_LIMIT),
           harness,
           order: z.number().int().min(1).max(6),
@@ -215,7 +219,7 @@ const wakeInput = z.object({
   worker,
   harness: harness.optional(),
   profile: profileInput,
-  note: text(200),
+  note: text(200).describe(PROJECT_PROSE_GUIDE),
 });
 
 function launchProfile(provider: ProviderKind, profile: z.infer<typeof profileInput>) {
@@ -632,14 +636,14 @@ export function leadTools(
     ),
     define(
       'start_agent',
-      'Start a worker with a fresh checkout, share another worker’s checkout, or restart a paused worker. Queues after three running workers.',
+      `Start a worker with a fresh checkout, share another worker’s checkout, or restart a paused worker. Queues after three running workers. ${PROJECT_PROSE_GUIDE}`,
       startInput,
       start,
     ),
     define(
       'resolve_task',
       'Finish a task after verifying its done-when check and ending all active workers.',
-      z.object({ task, summary: line(400) }),
+      z.object({ task, summary: line(400).describe(PROJECT_PROSE_GUIDE) }),
       async ({ task: id, summary }, record) => {
         const { plan } = await taskFor(record, id);
         return projects.resolveTask(projectId, id, summary.trim(), plan.version, current);
@@ -675,7 +679,12 @@ export function leadTools(
     define(
       'message_agent',
       'Send direction as lead, or forward one whole user message unchanged.',
-      z.object({ task, worker, sender: z.enum(['lead', 'user']), text: text(4_000) }),
+      z.object({
+        task,
+        worker,
+        sender: z.enum(['lead', 'user']),
+        text: text(4_000).describe(`For your own words: ${PROJECT_PROSE_GUIDE}`),
+      }),
       async ({ task: id, worker: workerId, sender, text }, record) => {
         const { task } = await taskFor(record, id);
         const target = select(task, workerId, canMessage);
@@ -799,7 +808,7 @@ export function leadTools(
     define(
       'move_task',
       'Offer the user a one-tap move of a paused task to another harness. Nothing moves until they tap.',
-      z.object({ task, note: text(300) }),
+      z.object({ task, note: text(300).describe(PROJECT_PROSE_GUIDE) }),
       async ({ task: id, note }, record) => {
         const { task, plan, spec } = await taskFor(record, id);
         const running = task.workers.find((w) => canMessage(w) || w.state === 'queued');
@@ -832,7 +841,12 @@ export function leadTools(
         );
         const waitingId = await projects.offerFailure(
           projectId,
-          { taskId: id, workerId: worker.id, text: `${id}: ${note.trim()}`, ...offer },
+          {
+            taskId: id,
+            workerId: worker.id,
+            text: `${spec.title} (${id}): ${note.trim()}`,
+            ...offer,
+          },
           current,
         );
         return { task: id, waiting_id: waitingId, options: offer.options };
@@ -857,6 +871,7 @@ export function leadTools(
                 const live = port.worker(worker.id, worker.appSessionId);
                 return {
                   worker: worker.id,
+                  title: worker.title ?? title,
                   role: worker.label,
                   harness: worker.harness,
                   model: worker.modelId ?? null,
@@ -944,7 +959,7 @@ export function leadTools(
       'Add or replace one TEAM.md line. Never store secrets. Routing reads kind: harness, harness.',
       z.object({
         section: z.enum(['rules', 'decisions', 'routing']),
-        text: text(300),
+        text: text(300).describe(PROJECT_PROSE_GUIDE),
         replaces: bounded(300).optional(),
       }),
       async ({ section, text, replaces }) => {
@@ -991,7 +1006,7 @@ export function leadTools(
     ),
     define(
       'ask_user',
-      'Ask a decision with two to four options. Never request secrets or approve a worker gate.',
+      `Ask a decision with two to four options. Never request secrets or approve a worker gate. ${PROJECT_PROSE_GUIDE}`,
       z.object({
         question: text(300),
         options: z.array(text(60)).min(2).max(4),
@@ -1013,7 +1028,7 @@ export function leadTools(
       'Post a result, blocker or summary to Project chat. At most three per wake.',
       z.object({
         kind: z.enum(['result', 'blocker', 'summary']),
-        text: text(1_200),
+        text: text(1_200).describe(PROJECT_PROSE_GUIDE),
         task: task.optional(),
       }),
       async ({ kind, text, task: id }, record) => {
@@ -1115,7 +1130,8 @@ export async function launchWorker(
     });
   }
   if (startFailure) throw startFailure.error;
-  if (result === 'unknown') throw new Error(unsettledStartText(taskId, workerId));
+  if (result === 'unknown')
+    throw new Error(unsettledStartText(taskId, workerId, title ?? previous?.title ?? brief.title));
   return result && settle ? { result, queuePosition } : undefined;
 }
 

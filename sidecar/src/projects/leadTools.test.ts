@@ -831,7 +831,7 @@ test('rescue and move_task refuse until the task is paused and its handoff fits 
   const [item] = service.leadRecord(id).waiting;
   assert.equal(offered.waiting_id, item.id);
   assert.ok(item.kind === 'failure');
-  assert.equal(item.text, 'T1: Codex is out until Friday.');
+  assert.equal(item.text, 'Build T1 (T1): Codex is out until Friday.');
   assert.deepEqual(item.choices?.at(-1), { kind: 'keep-paused' });
   assert.ok(item.choices?.slice(0, -1).every((choice) => choice.kind === 'move'));
 });

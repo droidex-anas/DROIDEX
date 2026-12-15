@@ -13,6 +13,7 @@ import {
   parseHandoff,
   parsePlan,
   parseReport,
+  PROJECT_PROSE_GUIDE,
   renderHandoff,
   renderReport,
 } from './formats.js';
@@ -75,7 +76,7 @@ export const reportInput = z.object({
   message: bounded(1_200)
     .optional()
     .describe(
-      'A short plain-English report for the lead: what you did, what is verified and what is left. DROIDEX adds your task id and status.',
+      `A short plain-English report for the lead: what you did, what is verified and what is left. DROIDEX adds your task id and status. ${PROJECT_PROSE_GUIDE}`,
     ),
 });
 
@@ -167,7 +168,7 @@ export function workerTools(
     ),
     define(
       'library_add',
-      'Save a deliverable to the Project Library. Give content or a worktree-relative file path.',
+      `Save a deliverable to the Project Library. Give content or a worktree-relative file path. ${PROJECT_PROSE_GUIDE}`,
       z.object({
         title: z.string().trim().min(1).max(120),
         kind: savableArtifactKind,
@@ -194,7 +195,7 @@ export function workerTools(
           modelId: attempt.modelId === undefined ? worker.modelId : (attempt.modelId ?? undefined),
           projectId: record.id,
           projectTitle: record.name,
-          threadTitle: `${task.id}: ${task.title}`,
+          threadTitle: task.title,
           ...(tags ? { tags } : {}),
           ...(note ? { note } : {}),
         });
@@ -246,7 +247,7 @@ export function workerTools(
     ),
     define(
       'ask',
-      'Ask the lead a question, not the user. Stop for the answer.',
+      `Ask the lead a question, not the user. Stop for the answer. ${PROJECT_PROSE_GUIDE}`,
       z.object({
         kind: z.enum(['choice', 'blocker']),
         question: text(300),
@@ -285,7 +286,7 @@ export function workerTools(
     ),
     define(
       'request_gate',
-      'Ask the user to approve a gated step. Give the exact command if applicable, then stop.',
+      `Ask the user to approve a gated step. Give the exact command if applicable, then stop. ${PROJECT_PROSE_GUIDE}`,
       gateInput,
       async (input, worker) => {
         const context = await edit(worker, projects.gateRequestGuard(worker));
@@ -308,7 +309,7 @@ export function workerTools(
     ),
     define(
       'write_note',
-      'Add a shared Markdown note. Each task can write twenty notes.',
+      `Add a shared Markdown note. Each task can write twenty notes. ${PROJECT_PROSE_GUIDE}`,
       z.object({ title: text(80), text: text(4_000) }),
       async ({ title, text }, worker) => {
         const context = await edit(worker);

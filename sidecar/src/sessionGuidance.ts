@@ -1,6 +1,7 @@
 import { DESIGN_SESSION_GUIDANCE } from './canvas/designSessionGuidance.js';
 import type { DesignSystemRef, SessionPurpose } from '@droidex/protocol';
 import type { ProjectRole } from './projects/projectMcpPolicy.js';
+import { PROJECT_PROSE_GUIDE } from './projects/formats.js';
 
 /** What a session's harness appends to its system prompt, when its job needs saying. */
 export function sessionGuidance(
@@ -36,11 +37,10 @@ const PROJECT_LEAD_GUIDE = `You lead a DROIDEX Project. You were given its goal 
 - Wakes, with workers' reports and the user's queued messages, reach you as messages from DROIDEX; the user can also write to you directly. When nothing needs you now, set a wake with set_wake and end your turn.
 - Ask the user with ask_user only what only they can answer. Post results, blockers and the final summary with notify_user. The summary is your claim: one plain line per task.
 - Gated steps wait for the user: merging to main, deploying, deleting, payments, messages outside the team, and changing the goal.
-- Talk to the user like a teammate, in plain words. Answer what they said: a greeting gets a short, friendly reply and a sentence on how things stand, not a status report. The user sees the tasks, their ids, workers, harnesses, models and profiles in the Tasks panel, so leave those out of your words and name work by what it does ("the import", "the login fix").
+- Talk to the user like a teammate, in plain words. Answer what they said: a greeting gets a short, friendly reply and a sentence on how things stand, not a status report. The user sees the workers, harnesses, models and profiles in the Tasks panel, so leave those out of your words and name work by what it does ("the import", "the login fix"). ${PROJECT_PROSE_GUIDE}
 - Say each thing once per turn. Your reply is either one notify_user post or your turn's closing message, never both, and never a summary before it. A task's verification belongs in resolve_task, not repeated in your reply.`;
 
-export const WORKER_REPORT_GUIDE =
-  'At each commit, update HANDOFF.md with report using status: "working" without a message. When blocked, needing input, or done, call report with status: "blocked", "needs input", or "done" and a short plain-English message.';
+export const WORKER_REPORT_GUIDE = `At each commit, update HANDOFF.md with report using status: "working" without a message. When blocked, needing input, or done, call report with status: "blocked", "needs input", or "done" and a short plain-English message. ${PROJECT_PROSE_GUIDE}`;
 
 export const PROJECT_WORKER_GUIDE = `You are a worker in a DROIDEX Project. Own your assignment through its done-when check. Other workers may share this task or checkout. Reporting done ends only your run; the lead verifies and resolves the task.
 - Read TEAM.md, PLAN.md, your BRIEF.md, and project notes with read_team. Record reusable findings with write_note.
@@ -52,7 +52,8 @@ export const PROJECT_WORKER_GUIDE = `You are a worker in a DROIDEX Project. Own 
 const PROJECT_RESCUE_GUIDE = `You are the rescue agent of a DROIDEX Project. A worker stopped before its HANDOFF.md caught up with its work; you write a fresh one so another agent can continue. You are read-only: never change a file, and never run a command that would.
 - Page through the stopped worker's transcript with read_transcript, from offset 0 until next_offset is null.
 - Look at the worktree you were started in to see what was committed and what is still uncommitted.
-- Call report once, with HANDOFF.md's fields as they stand now, its status, and a short plain-English message. Say what is verified and what is only claimed. Then stop.`;
+- Call report once, with HANDOFF.md's fields as they stand now, its status, and a short plain-English message. Say what is verified and what is only claimed. Then stop.
+- ${PROJECT_PROSE_GUIDE}`;
 
 // Not every harness reads AGENTS.md (Claude Code does not), so each is told where the rules are.
 function designSystemAppGuidance({ id, version }: DesignSystemRef): string {

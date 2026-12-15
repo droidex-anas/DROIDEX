@@ -451,8 +451,14 @@ test('shared workers own independent questions, gates and one-shot grants across
   await Promise.all([a('request_gate', gate), b('request_gate', gate)]);
   const waiting = record().waiting;
   assert.deepEqual(waiting.map((g) => g.workerId).sort(), ['W1', 'W2']);
-  assert.match((await service.readFile(id, 'LEAD.md')).content, /- T1\/W1 wants to deploy/);
-  assert.match((await service.readFile(id, 'LEAD.md')).content, /- T1\/W2 wants to deploy/);
+  assert.match(
+    (await service.readFile(id, 'LEAD.md')).content,
+    /- Build T1 \(T1\/W1\) wants to deploy/,
+  );
+  assert.match(
+    (await service.readFile(id, 'LEAD.md')).content,
+    /- Build T1 \(T1\/W2\) wants to deploy/,
+  );
   assert.equal(record().tasks[0].state, 'waiting on you');
   for (const item of waiting)
     await service.answerGate(
@@ -470,8 +476,11 @@ test('shared workers own independent questions, gates and one-shot grants across
   assert.equal(await restored.consumeCommandGrant(id, 'W1', grant), true);
   assert.equal(restored.leadRecord(id).tasks[0].workers[1].commandGrants?.length, 1);
   await service.openPromptGate(id, 'T1', second, 'native', 'unreadable', 'Unrecognized action');
-  assert.match(record().waiting[0]?.text ?? '', /^T1\/W2 needs your approval/);
-  assert.match((await service.readFile(id, 'LEAD.md')).content, /- T1\/W2 needs your approval/);
+  assert.match(record().waiting[0]?.text ?? '', /^Build T1 \(T1\/W2\) needs your approval/);
+  assert.match(
+    (await service.readFile(id, 'LEAD.md')).content,
+    /- Build T1 \(T1\/W2\) needs your approval/,
+  );
 });
 
 test('ending a worker removes only its pending question from the lead inbox', async (t) => {

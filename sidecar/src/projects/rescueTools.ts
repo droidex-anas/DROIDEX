@@ -1,7 +1,7 @@
 import type { ProviderKind, TranscriptEvent } from '@droidex/protocol';
 import { z } from 'zod';
 
-import { parseHandoff, parsePlan, renderHandoff } from './formats.js';
+import { parseHandoff, parsePlan, PROJECT_PROSE_GUIDE, renderHandoff } from './formats.js';
 import { fileVersion, workerFolder } from './projectFolder.js';
 import type { RESCUE_TOOL_NAMES } from './projectMcpPolicy.js';
 import { projectHarnessNames as names, type ProjectService } from './ProjectService.js';
@@ -64,7 +64,7 @@ export function rescueTools(
       'Write HANDOFF.md from the transcript and report it to the lead. This ends your run.',
       reportInput.extend({
         message: bounded(1_200).describe(
-          'A short plain-English report for the lead: what is verified and what is only claimed.',
+          `A short plain-English report for the lead: what is verified and what is only claimed. ${PROJECT_PROSE_GUIDE}`,
         ),
       }),
       async (raw, { worker, rescuer }) => {

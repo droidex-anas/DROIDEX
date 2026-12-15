@@ -249,7 +249,7 @@ test('a start left unconfirmed by a stopped run keeps its slot until the runtime
   );
   await assert.rejects(
     reopened.retryWorkerStartSettlement(id, 'T1', 'W1', () => {}),
-    /T1's worker W1 was starting, so it cannot tell whether W1 began/,
+    /Build T1 \(T1\/W1\) was starting, so it cannot tell whether the worker began/,
   );
   assert.deepEqual(await reopened.readFile(id, briefPath), brief);
 

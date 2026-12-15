@@ -8,6 +8,9 @@ import {
 
 import type { ProjectRecord, ProjectWake } from './types.js';
 
+export const PROJECT_PROSE_GUIDE =
+  'In anything a person reads, call a task by its title and a worker by its own title or its task’s title. Ids like T1 and W2 and role names belong only in tool arguments and file paths.';
+
 /* The grammars of the files in a Project folder. Every file is Markdown with
    `key: value` lines under a fixed first heading. A value may run on over the
    following lines; a continuation line that could be read as a key is
@@ -589,6 +592,7 @@ export function renderLead(record: ProjectRecord, plan: ProjectPlan | undefined)
     `goal wakes: ${String(record.goalWakes)}`,
     `inbox: ${String(record.inbox.length)}`,
     `next wake: ${nextWake(record.wakes)}`,
+    PROJECT_PROSE_GUIDE,
     '',
   ].join('\n');
 }
