@@ -14,6 +14,7 @@ export default function ChatModelPopover({ appSessionId }: { appSessionId: strin
       statuses={picker.providerStatuses}
       catalog={picker.catalog}
       selectedModelId={picker.selectedRowId}
+      defaultModelId={picker.defaultModelId}
       onSelectModel={picker.updateModel}
       onSelectHarness={picker.showHarness ? picker.selectHarness : undefined}
     />

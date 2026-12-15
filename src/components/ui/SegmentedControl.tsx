@@ -158,18 +158,17 @@ function Track<T extends string | number>({
     const segments = Array.from(
       groupRef.current?.querySelectorAll<HTMLElement>(`[role="${role}"]`) ?? [],
     );
-    // The arrows step from the focused segment, over the ones that can be
-    // chosen: a shortcut may have moved the choice while focus stayed.
+    // The arrows step from the focused segment: a shortcut may have moved the
+    // choice while focus stayed. One that cannot be chosen only takes focus,
+    // so its reason is there to read.
     const from = current === -1 ? -1 : segments.findIndex((segment) => segment === event.target);
-    const open = options.flatMap((option, index) => (option.disabled ? [] : [{ option, index }]));
-    const at = open.findIndex(({ index }) => index === from);
-    const step = stepIndex(event.key, at, open.length, role === 'radio');
+    const step = stepIndex(event.key, from, options.length, role === 'radio');
     if (step === null) return;
     event.preventDefault();
-    const target = open.at(step);
+    const target = options.at(step);
     if (disabled || !target) return;
-    if (target.option.value !== value) choose(target.option.value);
-    segments[target.index]?.focus();
+    if (!target.disabled && target.value !== value) choose(target.value);
+    segments[step]?.focus();
   };
 
   return (

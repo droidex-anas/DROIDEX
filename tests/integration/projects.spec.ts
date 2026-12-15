@@ -330,10 +330,10 @@ test('a long lead chat scrolls inside the view and keeps the composer on screen'
   await expect(page.getByTestId('project-panel')).toBeInViewport();
 });
 
-test("the lead's chip and the picker it opens name the model its harness defaults to", async ({
-  page,
-}) => {
-  const bridge = await openProject(page);
+test("the lead's chip and the picker it opens name the same model", async ({ page }) => {
+  const bridge = await openProject(page, {
+    project: { ...PROJECT, lead: { provider: 'droid', modelId: GLM.id } },
+  });
   const minimax = { id: 'minimax-m3', displayName: 'MiniMax M3', isCustom: false };
   bridge.emit({ type: 'catalog.updated', catalog: 'models', items: [GLM, minimax] });
   const ready = { readiness: 'ready', models: [] } as const;
@@ -352,7 +352,7 @@ test("the lead's chip and the picker it opens name the model its harness default
   await chip.click();
   const picker = page.getByRole('dialog', { name: 'Lead model' });
   await expect(picker.getByRole('option', { selected: true })).toHaveText(
-    'GLM-5.3 [Z.AI Coding Plan]Default',
+    'GLM-5.3 [Z.AI Coding Plan]',
   );
   // A new model restarts the lead, so the arrows only move the highlight:
   // closing sends nothing, nor does choosing the model the lead runs on.
@@ -367,8 +367,12 @@ test("the lead's chip and the picker it opens name the model its harness default
   await page.keyboard.press('Enter');
   await expect.poll(() => bridge.leadSets).toEqual([{ provider: 'droid', modelId: 'minimax-m3' }]);
 
-  // The arrows step over a harness that cannot run.
-  await picker.getByRole('radio', { name: 'Droid' }).focus();
+  // A harness that cannot run takes focus, so its reason can be read, and is never chosen.
+  const droid = picker.getByRole('radio', { name: 'Droid' });
+  await droid.focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(picker.getByRole('radio', { name: /Claude/ })).toBeFocused();
+  await expect(droid).toBeChecked();
   await page.keyboard.press('ArrowRight');
   await expect(picker.getByRole('radio', { name: 'Codex' })).toBeChecked();
 });
