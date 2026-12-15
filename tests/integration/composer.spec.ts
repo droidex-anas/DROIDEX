@@ -23,7 +23,7 @@ test('the plus button offers plugins and Visualize joins the prompt as a selecti
   const composer = composerOf(page);
   await expect(composer).toBeVisible();
 
-  await page.getByTitle('Add files or a plugin').click();
+  await page.getByRole('button', { name: 'Add files or a plugin' }).click();
   const menu = page.getByRole('dialog', { name: 'Add to this prompt' });
   await expect(menu.getByText('Files', { exact: true })).toBeVisible();
   await menu.getByText('Visualize', { exact: true }).click();
@@ -47,13 +47,13 @@ test('the plus button offers plugins and Visualize joins the prompt as a selecti
   await expect(removeChip).toBeVisible();
 
   // The row that added it takes it back off, and the line reclaims the space.
-  await page.getByTitle('Add files or a plugin').click();
+  await page.getByRole('button', { name: 'Add files or a plugin' }).click();
   await menu.getByRole('option', { name: /Visualize/, checked: true }).click();
   await expect(removeChip).toHaveCount(0);
   await expect.poll(indent).toBe(BASE_PADDING_PX);
 
   // One Backspace at the start of an empty draft takes the whole selection off.
-  await page.getByTitle('Add files or a plugin').click();
+  await page.getByRole('button', { name: 'Add files or a plugin' }).click();
   await menu.getByText('Visualize', { exact: true }).click();
   await expect(removeChip).toBeVisible();
   await composer.fill('');
@@ -112,7 +112,7 @@ test('a selection too wide for the first line moves above it', async ({ page }) 
   await expect(composer).toBeVisible();
   const indent = indentOf(composer);
 
-  await page.getByTitle('Add files or a plugin').click();
+  await page.getByRole('button', { name: 'Add files or a plugin' }).click();
   await page
     .getByRole('dialog', { name: 'Add to this prompt' })
     .getByText('Visualize', { exact: true })
@@ -130,7 +130,7 @@ test('the plus menu is reachable by keyboard and on a narrow window', async ({ p
   await page.setViewportSize({ width: 420, height: 900 });
   await page.goto(appUrl);
 
-  const trigger = page.getByTitle('Add files or a plugin');
+  const trigger = page.getByRole('button', { name: 'Add files or a plugin' });
   await trigger.click();
   const menu = page.getByRole('dialog', { name: 'Add to this prompt' });
   const box = (await menu.boundingBox())!;
@@ -319,7 +319,7 @@ test('composer drafts stay with their chats across switching and reload', async 
 
   await rowA.click();
   await composer.fill('alpha draft');
-  await page.getByTitle('Add files or a plugin').click();
+  await page.getByRole('button', { name: 'Add files or a plugin' }).click();
   await page
     .getByRole('dialog', { name: 'Add to this prompt' })
     .getByText('Visualize', { exact: true })

@@ -87,13 +87,14 @@ export function SidebarWorkspaceRow({
           className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 rounded-sm text-left"
         >
           <WorkspaceFolderIcon open={open} reorderable={reorderable} />
-          <span
-            title={name}
-            className={`min-w-0 flex-1 truncate text-body text-primary${!open && unread ? ' font-semibold' : ''}`}
-          >
-            {!open && unread && <span className="sr-only">Unread: </span>}
-            {name}
-          </span>
+          <Tooltip label={name} className="min-w-0 flex-1">
+            <span
+              className={`min-w-0 flex-1 truncate text-body text-primary${!open && unread ? ' font-semibold' : ''}`}
+            >
+              {!open && unread && <span className="sr-only">Unread: </span>}
+              {name}
+            </span>
+          </Tooltip>
           {!open && working && (
             <Spinner
               className="size-icon-sm shrink-0 text-muted motion-safe:animate-spin-slow"
@@ -102,33 +103,37 @@ export function SidebarWorkspaceRow({
           )}
         </button>
         {reorderable && (
-          <button
-            type="button"
-            aria-label={`Move ${name} workspace`}
-            aria-describedby={reorderHelpId}
-            aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
-            title="Drag to reorder"
-            onPointerDown={(event) => {
-              if (event.button !== 0) return;
-              dragControls.start(event);
-            }}
-            onClick={(event) => {
-              event.preventDefault();
-            }}
-            onKeyDown={(event) => {
-              if (!event.altKey) return;
-              let step: -1 | 1 | null = null;
-              if (event.key === 'ArrowUp') step = -1;
-              else if (event.key === 'ArrowDown') step = 1;
-              if (step === null) return;
-              event.preventDefault();
-              event.stopPropagation();
-              onMove(step);
-            }}
-            className="pointer-events-none absolute left-1.5 top-1/2 z-10 flex size-7 touch-none -translate-y-1/2 cursor-grab items-center justify-center rounded-sm text-primary opacity-0 transition-opacity duration-quick active:cursor-grabbing group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100 focus-visible:pointer-events-auto focus-visible:opacity-100"
+          <Tooltip
+            label="Drag to reorder"
+            className="pointer-events-none absolute left-1.5 top-1/2 z-10 -translate-y-1/2"
           >
-            <GripVertical className="size-icon-md" />
-          </button>
+            <button
+              type="button"
+              aria-label={`Move ${name} workspace`}
+              aria-describedby={reorderHelpId}
+              aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
+              onPointerDown={(event) => {
+                if (event.button !== 0) return;
+                dragControls.start(event);
+              }}
+              onClick={(event) => {
+                event.preventDefault();
+              }}
+              onKeyDown={(event) => {
+                if (!event.altKey) return;
+                let step: -1 | 1 | null = null;
+                if (event.key === 'ArrowUp') step = -1;
+                else if (event.key === 'ArrowDown') step = 1;
+                if (step === null) return;
+                event.preventDefault();
+                event.stopPropagation();
+                onMove(step);
+              }}
+              className="pointer-events-none flex size-7 touch-none cursor-grab items-center justify-center rounded-sm text-primary opacity-0 transition-opacity duration-quick active:cursor-grabbing group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100 focus-visible:pointer-events-auto focus-visible:opacity-100"
+            >
+              <GripVertical className="size-icon-md" />
+            </button>
+          </Tooltip>
         )}
         {/* The same pen as New chat, so it never reads as Add workspace above it. */}
         <Tooltip label={`New chat in ${name}`}>

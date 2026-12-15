@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { Tooltip } from './ui/Tooltip';
 import { motion, useReducedMotion } from 'framer-motion';
 import { SIDEBAR_VISIBLE_SESSION_LIMIT } from '../lib/workspaces';
 import type { SessionSummary } from '@droidex/protocol';
@@ -111,13 +112,11 @@ export function SidebarSessionList({
             </button>
           )}
           {showEarlier && (
-            <button
-              onClick={showEarlier}
-              title="Load older Droid sessions already in this folder"
-              className={`${CONTROL_CLASS} tabular-nums`}
-            >
-              Show {earlierSessionCount} earlier
-            </button>
+            <Tooltip label="Load older Droid sessions already in this folder">
+              <button onClick={showEarlier} className={`${CONTROL_CLASS} tabular-nums`}>
+                Show {earlierSessionCount} earlier
+              </button>
+            </Tooltip>
           )}
         </div>
       )}

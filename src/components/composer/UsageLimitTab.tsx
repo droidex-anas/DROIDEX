@@ -7,6 +7,7 @@ import { openExternal } from '../../lib/onboarding';
 import { formatResetTime, limitLabel, resetLabel } from '../../lib/usageLimit';
 import type { ProviderKind, UsageLimit } from '@droidex/protocol';
 import { ComposerTab } from './ComposerTab';
+import { Tooltip } from '../ui/Tooltip';
 
 // StartInBar's pill. Each action adds its color: the one that can unblock the
 // chat reads brightest.
@@ -32,21 +33,22 @@ export function UsageLimitTab({
   return (
     <ComposerTab>
       <div className="flex min-w-0 flex-wrap items-center gap-x-4 overflow-hidden">
-        <div
-          role="status"
-          aria-live="polite"
-          title={`${headline} · ${detail}`}
-          className="flex min-w-0 flex-auto items-center gap-1.5 px-1.5 py-1 text-caption"
-        >
-          <span className="shrink-0 text-warning">
-            <Gauge className="size-icon-sm" />
-          </span>
-          <span className="flex min-w-0 items-center gap-1 tabular-nums">
-            <span className="shrink-0 font-medium text-primary">{headline}</span>
-            <span className="shrink-0 text-muted">·</span>
-            <span className="min-w-0 truncate text-muted">{detail}</span>
-          </span>
-        </div>
+        <Tooltip label={`${headline} · ${detail}`} className="min-w-0 flex-auto">
+          <div
+            role="status"
+            aria-live="polite"
+            className="flex min-w-0 flex-auto items-center gap-1.5 px-1.5 py-1 text-caption"
+          >
+            <span className="shrink-0 text-warning">
+              <Gauge className="size-icon-sm" />
+            </span>
+            <span className="flex min-w-0 items-center gap-1 tabular-nums">
+              <span className="shrink-0 font-medium text-primary">{headline}</span>
+              <span className="shrink-0 text-muted">·</span>
+              <span className="min-w-0 truncate text-muted">{detail}</span>
+            </span>
+          </div>
+        </Tooltip>
         <div className="ml-auto flex shrink-0 items-center gap-1">
           {limit.model && (
             <button
@@ -85,10 +87,7 @@ export function UsageWarningTab({
   return (
     <ComposerTab>
       <div className="flex min-w-0 flex-wrap items-center gap-x-4 overflow-hidden">
-        <div
-          title={[headline, ...details].join(' · ')}
-          className="flex min-w-0 flex-auto items-center gap-1.5 px-1.5 py-1 text-caption"
-        >
+        <div className="flex min-w-0 flex-auto items-center gap-1.5 px-1.5 py-1 text-caption">
           <span className="shrink-0 text-muted">
             <Gauge className="size-icon-sm" />
           </span>

@@ -110,7 +110,6 @@ export function DraftSelections({
             key={item.key}
             onClick={item.onRemove}
             className="group pointer-events-auto flex min-w-0 items-center gap-1.5 rounded-xs"
-            title={item.removeLabel}
             aria-label={item.removeLabel}
           >
             <span className="relative flex shrink-0 items-center justify-center">

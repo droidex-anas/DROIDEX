@@ -5,6 +5,7 @@ import { Plus } from '@droidex/icons';
 import { LazyBoundary } from '../ui/LazyBoundary';
 import { Menu } from '../ui/Menu';
 import { Popover } from '../ui/Popover';
+import { Tooltip } from '../ui/Tooltip';
 import type { ProviderAppCommands } from './menuItems';
 
 const loadAddPicker = () => import('./AddPicker');
@@ -56,28 +57,29 @@ export default function AddMenu({
 
   return (
     <>
-      <button
-        ref={triggerRef}
-        type="button"
-        onPointerEnter={preloadAddPicker}
-        onFocus={preloadAddPicker}
-        onClick={() => {
-          if (!open) {
-            setOpening(opening + 1);
-            setWidth(composerRef.current?.offsetWidth);
-          }
-          onOpenChange(!open);
-        }}
-        className={`flex size-control-sm shrink-0 items-center justify-center rounded-md transition-colors ${
-          open ? 'bg-active text-primary' : 'text-muted hover:bg-active/60 hover:text-primary'
-        }`}
-        title="Add files or a plugin"
-        aria-label="Add files or a plugin"
-        aria-haspopup="dialog"
-        aria-expanded={open}
-      >
-        <Plus className="size-icon-md" aria-hidden="true" />
-      </button>
+      <Tooltip label="Add files or a plugin" disabled={open}>
+        <button
+          ref={triggerRef}
+          type="button"
+          onPointerEnter={preloadAddPicker}
+          onFocus={preloadAddPicker}
+          onClick={() => {
+            if (!open) {
+              setOpening(opening + 1);
+              setWidth(composerRef.current?.offsetWidth);
+            }
+            onOpenChange(!open);
+          }}
+          className={`flex size-control-sm shrink-0 items-center justify-center rounded-md transition-colors ${
+            open ? 'bg-active text-primary' : 'text-muted hover:bg-active/60 hover:text-primary'
+          }`}
+          aria-label="Add files or a plugin"
+          aria-haspopup="dialog"
+          aria-expanded={open}
+        >
+          <Plus className="size-icon-md" aria-hidden="true" />
+        </button>
+      </Tooltip>
       <Popover
         ref={panelRef}
         open={open}
