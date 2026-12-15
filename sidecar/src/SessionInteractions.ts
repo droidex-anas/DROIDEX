@@ -692,28 +692,40 @@ export class SessionInteractions {
       this.reportSpecExitFailure(appSessionId, error);
       return false;
     }
-    // The session that asked is the only one published onto: a replacement keeps
-    // the mode it opened with, and the plan is declined.
-    if (this.dependencies.getLiveSession(appSessionId) !== liveSession) return false;
+    // Only a still-current approval is published: a Stop, close or replacement
+    // while the provider was switching declines the plan, and a session that is
+    // still open goes back to planning so it agrees with its chat again.
+    if (!isApprovalCurrent()) {
+      const stillOpen =
+        this.dependencies.getLiveSession(appSessionId) === liveSession &&
+        !liveSession.session.isClosed &&
+        !liveSession.closePromise;
+      if (stillOpen) await this.restoreProviderSpecMode(appSessionId);
+      return false;
+    }
     try {
       this.dependencies.updateSummary(appSessionId, { interactionMode: 'auto', phase: 'running' });
       return true;
     } catch (error) {
       // The provider already left planning; without a record of it the chat and
-      // its session disagree, so the provider is put back where the chat is. If
-      // that fails too, the chat still reads as Spec while the session is not,
-      // and the user has to hear it.
-      try {
-        await this.dependencies.setProviderSpecMode(appSessionId, true);
-      } catch (restoreError) {
-        this.dependencies.emitError({
-          code: 'spec.restore_failed',
-          appSessionId,
-          message: `The session left plan mode but could not be put back: ${errMsg(restoreError)}. Toggle Spec off and on to resync.`,
-        });
-      }
+      // its session disagree, so the provider is put back where the chat is.
+      await this.restoreProviderSpecMode(appSessionId);
       this.reportSpecExitFailure(appSessionId, error);
       return false;
+    }
+  }
+
+  // If this fails too, the chat still reads as Spec while the session is not,
+  // and the user has to hear it.
+  private async restoreProviderSpecMode(appSessionId: string): Promise<void> {
+    try {
+      await this.dependencies.setProviderSpecMode(appSessionId, true);
+    } catch (error) {
+      this.dependencies.emitError({
+        code: 'spec.restore_failed',
+        appSessionId,
+        message: `The session left plan mode but could not be put back: ${errMsg(error)}. Toggle Spec off and on to resync.`,
+      });
     }
   }
 

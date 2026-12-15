@@ -74,6 +74,47 @@ test('the lead can replay which native action each answer covered', async (t) =>
   );
 });
 
+test('each answer to a change of the same file keeps the change it covered', async (t) => {
+  const { h, id, projects, respond, flush, appSessionId } = await askingWorker(t);
+  const lead = projects.leadRecord(id).lead.appSessionId;
+  assert.ok(lead);
+  const interactions = h.manager['interactions'].interactionsFor({ id: appSessionId });
+  const changes = [
+    ['first', '@@ -1 +1 @@\n-const a = 1;\n+const a = 2;', 'proceed_once'],
+    ['second', '@@ -1 +1 @@\n-const a = 1;\n+const a = 3;', 'refuse'],
+  ] as const;
+  for (const [requestId, diff, outcome] of changes) {
+    const pending = interactions.requestApproval({
+      request: {
+        appSessionId,
+        requestId,
+        kind: 'apply_patch',
+        title: 'Apply patch',
+        detail: 'example.ts',
+        diff,
+        raw: { filePath: 'example.ts' },
+        canAlwaysAllow: false,
+      },
+      confirmationType: 'apply_patch',
+    });
+    await flush();
+    await respond(requestId, outcome);
+    assert.equal(await pending, outcome);
+  }
+  await flush();
+  const summary = h.manager.sessionSummary(lead);
+  assert.ok(summary);
+  assert.deepEqual(
+    readSessionNotices(lead, summary.providerSessionId ?? lead, 'primary').map(
+      (notice) => notice.text,
+    ),
+    [
+      'Asked: Apply patch: example.ts\n@@ -1 +1 @@\n-const a = 1;\n+const a = 2;\nAnswered: Allow once',
+      'Asked: Apply patch: example.ts\n@@ -1 +1 @@\n-const a = 1;\n+const a = 3;\nAnswered: Deny',
+    ],
+  );
+});
+
 test('Always allow never answers a gated step for the user the next time it asks', async (t) => {
   const { h, id, projects, ask, respond, flush } = await askingWorker(t);
   const cards = () =>

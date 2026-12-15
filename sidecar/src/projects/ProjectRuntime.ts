@@ -585,9 +585,12 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
     if (gate) answer = allowed ? 'Approve' : 'Deny';
     else if (outcome === 'proceed_always') answer = 'Always allow';
     const title = request.title || 'A worker asks for permission';
-    const diff = request.diff?.trim();
-    const detail =
-      request.detail.trim() || (diff && diff.length > 500 ? `${diff.slice(0, 500)}…` : diff);
+    const diff = request.diff?.trim() ?? '';
+    const preview = diff.length > 500 ? `${diff.slice(0, 500)}…` : diff;
+    // A file path alone reads the same for every change to that file, so the
+    // change itself is kept with it.
+    const path = request.detail.trim();
+    const detail = path && diff && !path.includes(diff) ? `${path}\n${preview}` : path || preview;
     this.recordAnswer(
       worker.projectId,
       gate?.text ?? (detail ? `${title}: ${detail}` : title),
