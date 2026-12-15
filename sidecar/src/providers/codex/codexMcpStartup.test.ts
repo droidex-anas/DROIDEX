@@ -69,3 +69,28 @@ test('a server failure is reported even when Codex rejects the typed turn start'
   await assert.rejects(session.stream('hello').next(), /Turn refused/);
   assert.deepEqual(events, [{ failedMcpServers: ['broken_probe'] }]);
 });
+
+test('a Codex computer-use plugin call is named computer use, whatever server runs it', () => {
+  const mapper = new CodexEventMapper('app-1');
+  const call = (id: string, server: string, pluginId: string | null) =>
+    mapper.map('item/started', {
+      threadId: 'thread-1',
+      turnId: 'turn-1',
+      item: {
+        type: 'mcpToolCall',
+        id,
+        server,
+        tool: 'js',
+        status: 'inProgress',
+        arguments: { code: 'await cua.getState();' },
+        pluginId,
+        result: null,
+        error: null,
+      },
+    })[0]?.transcript?.toolName;
+  assert.equal(
+    call('computer', 'renamed_repl', 'unified-computer-use@openai-bundled'),
+    'computer_use',
+  );
+  assert.equal(call('other', 'cua_repl', null), 'mcp__cua_repl__js');
+});

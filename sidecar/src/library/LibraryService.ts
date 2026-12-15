@@ -926,10 +926,11 @@ export class LibraryService {
   captureSource(path: string, signature: string, input: SaveArtifactInput) {
     const scopePrefix = input.projectId ? `project:${input.projectId}:` : '';
     const key = `capture:file:${scopePrefix}${path}`;
-    // Deleting a card marks its path unscoped, whichever Project captured it.
-    const unscoped = this.metaValue(`capture:file:${path}`);
-    if (unscoped === 'deleted') return;
-    const previous = scopePrefix ? (this.metaValue(key) ?? unscoped) : unscoped;
+    // Deleting a card marks its path deleted in the card's own scope only.
+    const own = this.metaValue(key);
+    if (own === 'deleted') return;
+    const unscoped = scopePrefix ? this.metaValue(`capture:file:${path}`) : undefined;
+    const previous = own ?? (unscoped === 'deleted' ? undefined : unscoped);
     const projectId = input.tags?.includes('project') ? input.projectId : undefined;
     let content: Buffer | undefined;
     // A Project capture prefers its own card, then an unattributed one; a chat
@@ -943,14 +944,16 @@ export class LibraryService {
     let row = this.store.db
       .prepare(
         `SELECT * FROM artifacts
-         WHERE (source_path = ? ${scope}) OR id = (SELECT value FROM library_meta WHERE key = ?)
+         WHERE (source_path = ? OR id = (SELECT value FROM library_meta WHERE key = ?)) ${scope}
          ORDER BY archived, ${input.projectId ? '(project_id IS NULL), ' : ''}updated_at DESC LIMIT 1`,
       )
       .get(
         path,
-        ...(input.projectId ? [input.projectId] : []),
         `${PROJECT_SOURCE_PREFIX}${path}`,
+        ...(input.projectId ? [input.projectId] : []),
       ) as ArtifactRow | undefined;
+    // A startup scan knows no owner, so a card deleted in any scope stays deleted for it.
+    if (!row && !input.projectId && !input.appSessionId && this.deletedInProject(path)) return;
     if (!row && projectId) {
       content = readFileSync(path);
       const kind = input.kind ?? inferArtifactKind(path, input.mimeType);
@@ -1040,6 +1043,15 @@ export class LibraryService {
     this.setMetaKey(key, `${signature}:${hash}`);
     if (automatic) this.setMetaKey(titleKey, artifact.title);
     return { artifact, changed: true };
+  }
+
+  private deletedInProject(path: string): boolean {
+    const keys = this.store.db
+      .prepare(
+        `SELECT key FROM library_meta WHERE key GLOB 'capture:file:project:*' AND value = 'deleted'`,
+      )
+      .all() as unknown as { key: string }[];
+    return keys.some(({ key }) => key.endsWith(`:${path}`));
   }
 
   /**
@@ -1246,17 +1258,21 @@ export class LibraryService {
   deleteArtifact(id: string): boolean {
     const deleted = this.store.transaction(() => {
       const row = this.store.db
-        .prepare('SELECT source_path, design_link_json FROM artifacts WHERE id = ?')
+        .prepare('SELECT source_path, project_id, design_link_json FROM artifacts WHERE id = ?')
         .get(id);
+      const scope = typeof row?.project_id === 'string' ? `project:${row.project_id}:` : '';
       if (typeof row?.source_path === 'string')
-        this.setMetaKey(`capture:file:${row.source_path}`, 'deleted');
+        this.setMetaKey(`capture:file:${scope}${row.source_path}`, 'deleted');
       const sourceKeys = this.store.db
         .prepare('SELECT key FROM library_meta WHERE key GLOB ? AND value = ?')
         .all(`${PROJECT_SOURCE_PREFIX}*`, id) as unknown as { key: string }[];
       if (sourceKeys.length) {
         const deleteSource = this.store.db.prepare('DELETE FROM library_meta WHERE key = ?');
         for (const { key } of sourceKeys) {
-          this.setMetaKey(`capture:file:${key.slice(PROJECT_SOURCE_PREFIX.length)}`, 'deleted');
+          this.setMetaKey(
+            `capture:file:${scope}${key.slice(PROJECT_SOURCE_PREFIX.length)}`,
+            'deleted',
+          );
           deleteSource.run(key);
         }
       }
