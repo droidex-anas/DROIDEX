@@ -96,10 +96,16 @@ export function outputsByReply(
     const names = [artifact.title, artifact.sourcePath?.split('/').at(-1)].flatMap((name) =>
       name ? [name.toLowerCase()] : [],
     );
+    // The lead names a task by its title in what it writes for people.
+    const title = project.tasks.find((task) => task.id === taskId)?.title.toLowerCase();
     const after = shown.filter((reply) => reply.ts >= artifact.createdAt);
     const reply =
       after.find(({ text }) => names.some((name) => text.toLowerCase().includes(name))) ??
-      after.find((entry) => taskId !== undefined && entry.about(taskId)) ??
+      after.find(
+        (entry) =>
+          taskId !== undefined &&
+          (entry.about(taskId) || (title && entry.text.toLowerCase().includes(title))),
+      ) ??
       after.find((entry) => entry.sumsUp);
     if (reply) found.set(reply.id, [...(found.get(reply.id) ?? []), artifact]);
   }

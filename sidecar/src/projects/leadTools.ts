@@ -959,7 +959,7 @@ export function leadTools(
       'Add or replace one TEAM.md line. Never store secrets. Routing reads kind: harness, harness.',
       z.object({
         section: z.enum(['rules', 'decisions', 'routing']),
-        text: text(300).describe(PROJECT_PROSE_GUIDE),
+        text: text(300).describe(`For a rule or a decision: ${PROJECT_PROSE_GUIDE}`),
         replaces: bounded(300).optional(),
       }),
       async ({ section, text, replaces }) => {

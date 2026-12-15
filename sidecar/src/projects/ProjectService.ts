@@ -13,7 +13,6 @@ import type {
 import {
   editTeamLine,
   parsePlan,
-  PROJECT_PROSE_GUIDE,
   renderBrief,
   renderLead,
   type Brief,
