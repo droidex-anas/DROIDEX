@@ -13,6 +13,8 @@ import { sessionSummary } from './sessionSummaryFixture.js';
 
 interface HarnessOptions {
   autonomyUpdate?: Promise<boolean>;
+  /** Holds the provider's switch out of planning until it resolves. */
+  providerExit?: Promise<void>;
   rejectProviderUpdate?: boolean;
   throwSummaryUpdate?: boolean;
 }
@@ -48,6 +50,7 @@ export function createInteractionsHarness(options: HarnessOptions = {}) {
       ),
     setProviderSpecMode: (_id, spec) => {
       trace.push(spec ? 'provider:spec' : 'provider:auto');
+      if (!spec && options.providerExit) return options.providerExit;
       return !spec && options.rejectProviderUpdate
         ? Promise.reject(new Error('provider rejected'))
         : Promise.resolve();
@@ -107,6 +110,27 @@ export function permissionInput(
           fullCommand: command,
           command,
         },
+      },
+    ],
+    options: [],
+  };
+}
+
+export function specApprovalInput(
+  toolUseId: string,
+): RequestPermissionRequestParams & { sessionId: string } {
+  return {
+    sessionId: 'test-session',
+    toolUses: [
+      {
+        toolUse: ToolUseBlockSchema.parse({
+          type: 'tool_use',
+          id: toolUseId,
+          name: 'ExitSpecMode',
+          input: {},
+        }),
+        confirmationType: ToolConfirmationType.ExitSpecMode,
+        details: { type: ToolConfirmationType.ExitSpecMode, plan: 'Run the reviewed plan.' },
       },
     ],
     options: [],

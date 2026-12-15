@@ -342,18 +342,35 @@ export function patchText(changes: FileUpdateChange[]): string {
 
 // The changes as a diff a person can read. Codex sends a unified diff for a
 // file it updates and the bare content for one it adds or deletes, so those
-// become one hunk each, the way a diff would show them.
+// become one hunk each, the way a diff would show them. One plain update or
+// add reads fine bare; a delete, a move or a second file shows only in its
+// file header, so then every file gets one.
 export function changesDiff(changes: FileUpdateChange[]): string {
+  const headed =
+    changes.length > 1 ||
+    changes.some((change) => change.kind.type === 'delete' || change.kind.move_path);
   return changes
     .map((change) => {
-      const added = change.kind.type === 'add';
-      if (!added && change.kind.type !== 'delete') return change.diff;
-      const lines = change.diff.replace(/\n$/, '').split('\n');
-      const count = String(lines.length);
-      const hunk = added ? `@@ -0,0 +1,${count} @@` : `@@ -1,${count} +0,0 @@`;
-      return [hunk, ...lines.map((line) => (added ? '+' : '-') + line)].join('\n');
+      const body = changeBody(change);
+      return headed ? `${fileHeader(change)}\n${body}` : body;
     })
     .join('\n');
+}
+
+function changeBody(change: FileUpdateChange): string {
+  const added = change.kind.type === 'add';
+  if (!added && change.kind.type !== 'delete') return change.diff;
+  const lines = change.diff.replace(/\n$/, '').split('\n');
+  const count = String(lines.length);
+  const hunk = added ? `@@ -0,0 +1,${count} @@` : `@@ -1,${count} +0,0 @@`;
+  return [hunk, ...lines.map((line) => (added ? '+' : '-') + line)].join('\n');
+}
+
+function fileHeader({ path, kind }: FileUpdateChange): string {
+  if (kind.type === 'add') return `*** Add File: ${path}`;
+  if (kind.type === 'delete') return `*** Delete File: ${path}`;
+  const update = `*** Update File: ${path}`;
+  return kind.move_path ? `${update}\n*** Move to: ${kind.move_path}` : update;
 }
 
 function childStatus(status: string | undefined): ChildSessionSignal['status'] {

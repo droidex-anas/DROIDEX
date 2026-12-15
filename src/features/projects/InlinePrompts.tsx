@@ -357,7 +357,7 @@ function PromptCard({
 function RequestDetail({ request, asked }: { request: PermissionRequest; asked: string }) {
   const detail = request.detail.trim();
   // A gate's own words often carry the whole command already.
-  return [asked.includes(detail) ? '' : detail, request.diff?.trim()].map(
+  return [asked.includes(detail) ? '' : detail, request.diff?.trim() ? request.diff : ''].map(
     (text, index) =>
       text && (
         <div key={index} className="mx-2 mb-1.5 rounded-md bg-code">

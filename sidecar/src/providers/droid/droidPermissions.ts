@@ -67,11 +67,41 @@ export function classifyPermission(
   };
 }
 
+function fileDiff(details: ConfirmationDetail, input: Record<string, unknown>): string | undefined {
+  for (const source of [details, input]) {
+    for (const value of [
+      source.patchContent,
+      source.patch,
+      source.patchText,
+      source.diff,
+      source.fileDiff,
+      source.input,
+    ]) {
+      if (typeof value === 'string' && value.trim()) return value;
+    }
+  }
+  const firstString = (...values: unknown[]) => values.find((value) => typeof value === 'string');
+  const before = firstString(details.oldContent, input.oldContent, details.old_str, input.old_str);
+  const after = firstString(
+    details.newContent,
+    input.newContent,
+    details.new_str,
+    input.new_str,
+    details.content,
+    input.content,
+  );
+  const lines: string[] = [];
+  if (before !== undefined) lines.push(`-${before.replaceAll('\n', '\n-')}`);
+  if (after !== undefined) lines.push(`+${after.replaceAll('\n', '\n+')}`);
+  return lines.join('\n') || undefined;
+}
+
 function classifyPermissionDetails(toolUse: Record<string, unknown>, sessionFolder?: string) {
   const c = confirmationDetails(toolUse);
   const type = typeof c.type === 'string' ? c.type : 'other';
   let title = 'Permission required';
   let detail = '';
+  let diff: string | undefined;
   let plan: string | undefined;
   let options: string[] | undefined;
   let kind: PermissionKind = PERMISSION_KIND[type] ?? 'other';
@@ -106,12 +136,14 @@ function classifyPermissionDetails(toolUse: Record<string, unknown>, sessionFold
     }
     case 'edit':
     case 'create':
+      diff = fileDiff(c, toolInput(toolUse));
       title = type === 'create' ? 'Create file' : 'Edit file';
       detail =
         (typeof c.filePath === 'string' ? c.filePath : '') ||
         (typeof c.fileName === 'string' ? c.fileName : '');
       break;
     case 'apply_patch':
+      diff = fileDiff(c, toolInput(toolUse));
       title = 'Apply patch';
       detail =
         (typeof c.fileName === 'string' ? c.fileName : '') ||
@@ -141,7 +173,7 @@ function classifyPermissionDetails(toolUse: Record<string, unknown>, sessionFold
       detail = JSON.stringify(c);
   }
 
-  return { kind, title, detail, plan, options };
+  return { kind, title, detail, plan, options, diff };
 }
 
 function confirmationDetails(toolUse: Record<string, unknown>): ConfirmationDetail {
@@ -170,6 +202,10 @@ function classifyPermissionBundle(toolUses: Record<string, unknown>[], sessionFo
   return {
     kind,
     title: uniqueStrings(tools.map((tool) => tool.title)).join(', '),
+    diff:
+      tools
+        .flatMap((tool) => (tool.diff ? [`${tool.detail || tool.title}\n${tool.diff}`] : []))
+        .join('\n\n') || undefined,
     detail: tools
       .map((tool) => (tool.detail ? `${tool.title}\n${tool.detail}` : tool.title))
       .join('\n\n'),

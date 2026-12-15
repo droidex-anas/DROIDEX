@@ -87,7 +87,7 @@ interface InteractionScope {
 export interface InteractionLiveSession {
   turn?: Pick<PrimaryTurnState, 'typedTurn'>;
   summary: SessionSummary;
-  session: Pick<ProviderSession, 'autonomy'>;
+  session: Pick<ProviderSession, 'autonomy' | 'isClosed'>;
   closePromise?: Promise<void>;
 }
 
@@ -465,22 +465,26 @@ export class SessionInteractions {
     const isPending = () =>
       this.scopes.get(liveSession.summary.appSessionId) === scope &&
       scope.pendingPermissions.get(requestId) === pending;
+    const sameSession = () =>
+      this.dependencies.getLiveSession(appSessionId) === liveSession &&
+      liveSession.session === providerSession;
     const isApprovalCurrent = () =>
       isPending() &&
-      this.dependencies.getLiveSession(appSessionId) === liveSession &&
-      liveSession.session === providerSession &&
+      sameSession() &&
+      !providerSession.isClosed &&
       !liveSession.closePromise &&
       !pending.approval.signal?.aborted;
     const settle = (result: PermissionOutcome): boolean => {
       if (!isPending()) return false;
+      const current = isApprovalCurrent();
       scope.pendingPermissions.delete(requestId);
-      // A session replaced while the spec exit was in flight gets a new live
-      // object, so identity alone tells us this answer no longer applies.
-      if (
-        this.dependencies.getLiveSession(appSessionId) !== liveSession ||
-        liveSession.session !== providerSession
-      )
+      if (!current) {
+        pending.resolve('cancel');
+        if (sameSession()) this.dismiss(appSessionId, requestId);
         return false;
+      }
+      if (isAlwaysOutcome(result) && pending.signature)
+        scope.permissionGrants.add(pending.signature);
       pending.resolve(result);
       onSettled?.(result);
       this.dependencies.emit({
@@ -504,24 +508,41 @@ export class SessionInteractions {
       });
       normalized = 'cancel';
     }
-    if (isAlwaysOutcome(normalized)) {
-      if (pending.canAlwaysAllow && pending.signature) {
-        scope.permissionGrants.add(pending.signature);
-      } else {
-        normalized = 'proceed_once';
-      }
-    }
+    if (isAlwaysOutcome(normalized) && !pending.canAlwaysAllow) normalized = 'proceed_once';
     // An approved plan runs in Auto, so the provider has to leave planning
     // first. If it refuses, the plan is declined instead of approved into a
     // session that is still planning.
     if (pending.kind === 'spec' && isApprovalOutcome(normalized)) {
+      const sessionId = liveSession.summary.appSessionId;
       if (
-        !(await this.prepareSpecExitForRun(
+        !(await this.leaveSpecForRun(
           liveSession,
           planApprovalAutonomy(normalized),
           isApprovalCurrent,
         ))
       ) {
+        settle('cancel');
+        return false;
+      }
+      // From here to the settlement nothing awaits, so a Stop, close or
+      // replacement lands either before Auto is published, and the plan is
+      // declined with the session put back into Spec, or after it is settled.
+      if (!isApprovalCurrent()) {
+        const stillOpen =
+          this.dependencies.getLiveSession(sessionId) === liveSession &&
+          !liveSession.session.isClosed &&
+          !liveSession.closePromise;
+        if (stillOpen) await this.restoreProviderSpecMode(sessionId);
+        settle('cancel');
+        return false;
+      }
+      try {
+        this.dependencies.updateSummary(sessionId, { interactionMode: 'auto', phase: 'running' });
+      } catch (error) {
+        // The provider already left planning; without a record of it the chat
+        // and its session disagree, so the provider is put back where the chat is.
+        await this.restoreProviderSpecMode(sessionId);
+        this.reportSpecExitFailure(sessionId, error);
         settle('cancel');
         return false;
       }
@@ -675,9 +696,9 @@ export class SessionInteractions {
 
   // The provider leaves planning first and the summary follows it: a chat that
   // reads as Auto while its session is still planning is the state this whole
-  // path exists to avoid. Whichever half fails, the session and the chat are put
-  // back into Spec together and the plan is declined for another round.
-  private async prepareSpecExitForRun(
+  // path exists to avoid. True once the provider has left planning; the caller
+  // publishes Auto, or puts the provider back, in step with the settlement.
+  private async leaveSpecForRun(
     liveSession: InteractionLiveSession,
     autonomy: Autonomy | undefined,
     isApprovalCurrent: () => boolean,
@@ -690,32 +711,24 @@ export class SessionInteractions {
         if (!isApprovalCurrent()) return false;
       }
       await this.dependencies.setProviderSpecMode(appSessionId, false);
+      return true;
     } catch (error) {
       this.reportSpecExitFailure(appSessionId, error);
       return false;
     }
-    // The session that asked is the only one published onto: a replacement keeps
-    // the mode it opened with, and the plan is declined.
-    if (this.dependencies.getLiveSession(appSessionId) !== liveSession) return false;
+  }
+
+  // If this fails too, the chat still reads as Spec while the session is not,
+  // and the user has to hear it.
+  private async restoreProviderSpecMode(appSessionId: string): Promise<void> {
     try {
-      this.dependencies.updateSummary(appSessionId, { interactionMode: 'auto', phase: 'running' });
-      return true;
+      await this.dependencies.setProviderSpecMode(appSessionId, true);
     } catch (error) {
-      // The provider already left planning; without a record of it the chat and
-      // its session disagree, so the provider is put back where the chat is. If
-      // that fails too, the chat still reads as Spec while the session is not,
-      // and the user has to hear it.
-      try {
-        await this.dependencies.setProviderSpecMode(appSessionId, true);
-      } catch (restoreError) {
-        this.dependencies.emitError({
-          code: 'spec.restore_failed',
-          appSessionId,
-          message: `The session left plan mode but could not be put back: ${errMsg(restoreError)}. Toggle Spec off and on to resync.`,
-        });
-      }
-      this.reportSpecExitFailure(appSessionId, error);
-      return false;
+      this.dependencies.emitError({
+        code: 'spec.restore_failed',
+        appSessionId,
+        message: `The session left plan mode but could not be put back: ${errMsg(error)}. Toggle Spec off and on to resync.`,
+      });
     }
   }
 
