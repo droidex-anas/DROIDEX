@@ -147,8 +147,7 @@ test('a lead question about a paused task asks in the chat, and the panel only m
   const waiting = [{ ...question, text: 'Should the old tokenizer stay behind a flag?' }];
   bridge.emit({ type: 'projects.snapshot', projects: [{ ...project, waiting }] });
   const prompt = page.getByRole('region', { name: 'Project chat' }).getByTestId('project-prompt');
-  await expect(prompt).toContainText('Needs your input');
-  await expect(prompt).toContainText('QuestionParser step 3');
+  await expect(prompt).toContainText('Lead asked you a question');
   await expect(prompt).toContainText('Should the old tokenizer stay behind a flag?');
   const panel = page.getByTestId('project-panel');
   const needsYou = panel.getByTestId('project-needs-you');
@@ -157,7 +156,10 @@ test('a lead question about a paused task asks in the chat, and the panel only m
   await expect(needsYou).not.toContainText('Should the old tokenizer');
   await expect(panel.getByRole('textbox')).toHaveCount(0);
   await expect(panel.getByRole('region', { name: 'Paused' })).toHaveCount(0);
-  await needsYou.getByRole('button', { name: /^Open Parser step 3, / }).click();
+  // Its row leads to the card in the chat; its face opens the worker.
+  await needsYou.getByRole('button', { name: /^Answer Parser step 3, / }).click();
+  await expect(prompt).toBeFocused();
+  await needsYou.getByTestId('project-worker').click();
   await expect(panel.getByTestId('project-worker-detail')).toContainText('Paused');
 });
 

@@ -9,13 +9,12 @@ import {
 } from 'react';
 import { useReducedMotion } from 'framer-motion';
 import { Bell, PanelRight, Project } from '@droidex/icons';
-import type { ArtifactRecord, ProjectView } from '@droidex/protocol';
+import type { ArtifactRecord, ProjectView, ProjectWorkerView } from '@droidex/protocol';
 import { useStoreSelector } from '../../hooks/useStore';
-import { linkedPr } from '../../lib/chatMetadata';
 import { getLocalStorage } from '../../lib/localStorage';
-import { AutoFixPr } from '../../components/AutoFixPr';
 import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
+import { Chip } from '../../components/ui/Chip';
 import { EmptyState } from '../../components/ui/EmptyState';
 import { Tooltip } from '../../components/ui/Tooltip';
 import { ProjectTranscript } from '../../components/transcript/projectTranscript';
@@ -30,6 +29,7 @@ import { useProjectOutputs } from './projectOutputs';
 import { CurrentProject } from './currentProject';
 import { projectTranscriptFor, projectTranscriptKey } from './projectTranscript';
 import { useProjectRead } from './useProjectRead';
+import { useWaitingAnswers, WaitingAnswersContext } from './waitingAnswers';
 import { useWaitingEntries } from './waitingEntries';
 
 const CONTENT_EDGE_PX = 16;
@@ -90,7 +90,15 @@ function ProjectWorkspace({ project, leadPx }: { project: ProjectView; leadPx: n
   const shownWidth = Math.min(Math.max(panelWidth, minWidth), maxWidth);
   const showRef = useRef<HTMLButtonElement>(null);
   const waitingRef = useRef<HTMLElement>(null);
+  const needsYouRef = useRef<HTMLElement>(null);
   const reduceMotion = useReducedMotion();
+  // Bumped by the bell; the panel shows its Needs you group once it has drawn.
+  const [needsYouAsked, setNeedsYouAsked] = useState(0);
+  useEffect(() => {
+    if (needsYouAsked === 0) return;
+    needsYouRef.current?.focus({ preventScroll: true });
+    needsYouRef.current?.scrollIntoView({ behavior: reduceMotion ? 'instant' : 'smooth' });
+  }, [needsYouAsked, reduceMotion]);
   const headingRef = useRef<HTMLHeadingElement>(null);
   // Where focus goes once the panel has opened or closed at the user's hand.
   const focusNext = useRef<'show' | 'panel' | null>(null);
@@ -101,12 +109,10 @@ function ProjectWorkspace({ project, leadPx }: { project: ProjectView; leadPx: n
   }, [panelOpen]);
   const plan = useProjectRead(project.id, project.updatedAt, readProjectPlan);
   const artifacts = useProjectOutputs(project);
-  const leadId = project.lead.appSessionId;
-  const pr = useStoreSelector((state) =>
-    leadId ? linkedPr(state.chatMetadata[leadId]) : undefined,
-  );
   const archived = project.archivedAt !== undefined;
   const waiting = useWaitingEntries(project).length;
+  const answers = useWaitingAnswers(project, reduceMotion ?? false);
+  const autoFixed = useStoreSelector((state) => watchedWorker(project, state.prAutoFixWatches));
 
   const showPanel = () => {
     if (!panelOpen) focusNext.current = 'panel';
@@ -119,6 +125,11 @@ function ProjectWorkspace({ project, leadPx }: { project: ProjectView; leadPx: n
   };
   const openWorker = (workerId: string) => {
     open({ kind: 'worker', workerId });
+  };
+  const showNeedsYou = () => {
+    setViews([]);
+    setPanelOpen(true);
+    setNeedsYouAsked((count) => count + 1);
   };
   // Stable, so the lead's updates keep their rows while the chat streams.
   const openArtifact = useCallback((artifact: ArtifactRecord) => {
@@ -137,98 +148,113 @@ function ProjectWorkspace({ project, leadPx }: { project: ProjectView; leadPx: n
   );
 
   return (
-    <div
-      ref={viewRef}
-      data-testid="project-view"
-      className="flex h-full min-h-0 flex-1 overflow-hidden"
-    >
-      {/* Each column holds its height, so the chat and the panel scroll inside it. */}
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-        <header
-          data-electron-drag-region
-          className="flex h-9 shrink-0 items-center gap-1.5 pr-2"
-          style={{ paddingLeft: leadPx }}
-        >
-          <h1 className="min-w-0 truncate text-body-strong text-primary">{project.name}</h1>
-          {archived && <Badge>Archived</Badge>}
-          <span className="flex-1" />
-          {leadId && <AutoFixPr surface="header" appSessionId={leadId} pr={pr} />}
-          {/* The cue for a prompt below what the user is reading. */}
-          {!archived && waiting > 0 && (
-            <Tooltip label="Needs your input">
-              <Button
-                variant="ghost"
-                size="sm"
-                icon={Bell}
-                className="text-warning"
-                aria-label={`Needs your input: ${String(waiting)}`}
-                onClick={() => {
-                  // Focus moves with the view, so Tab goes on to the first answer.
-                  waitingRef.current?.focus({ preventScroll: true });
-                  // 'instant' also overrides the feed's own smooth scrolling.
-                  waitingRef.current?.scrollIntoView({
-                    behavior: reduceMotion ? 'instant' : 'smooth',
-                    block: 'start',
-                  });
-                }}
-              >
-                {waiting}
-              </Button>
-            </Tooltip>
-          )}
-          <ProjectMenu project={project} />
-          {!panelOpen && (
-            <Tooltip label="Show tasks">
-              <Button
-                ref={showRef}
-                variant="ghost"
-                size="sm"
-                icon={PanelRight}
-                aria-label="Show tasks"
-                aria-pressed={false}
-                onClick={showPanel}
-              />
-            </Tooltip>
-          )}
-        </header>
-        <ToolActionsContext.Provider value={toolActions}>
-          <LeadChat
+    <WaitingAnswersContext.Provider value={answers}>
+      <div
+        ref={viewRef}
+        data-testid="project-view"
+        className="flex h-full min-h-0 flex-1 overflow-hidden"
+      >
+        {/* Each column holds its height, so the chat and the panel scroll inside it. */}
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+          <header
+            data-electron-drag-region
+            className="flex h-9 shrink-0 items-center gap-1.5 pr-2"
+            style={{ paddingLeft: leadPx }}
+          >
+            <h1 className="min-w-0 truncate text-body-strong text-primary">{project.name}</h1>
+            {archived && <Badge>Archived</Badge>}
+            <span className="flex-1" />
+            {!archived && waiting > 0 && (
+              <Tooltip label="Needs you">
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  icon={Bell}
+                  className="text-warning"
+                  aria-label={`Needs you: ${String(waiting)}`}
+                  onClick={showNeedsYou}
+                >
+                  {waiting}
+                </Button>
+              </Tooltip>
+            )}
+            {autoFixed && (
+              <Tooltip label={`Auto-fix watches the pull request of ${autoFixed.title}`}>
+                <Chip
+                  onClick={() => {
+                    openWorker(autoFixed.id);
+                  }}
+                >
+                  Auto-fix on
+                </Chip>
+              </Tooltip>
+            )}
+            <ProjectMenu project={project} />
+            {!panelOpen && (
+              <Tooltip label="Show tasks">
+                <Button
+                  ref={showRef}
+                  variant="ghost"
+                  size="sm"
+                  icon={PanelRight}
+                  aria-label="Show tasks"
+                  aria-pressed={false}
+                  onClick={showPanel}
+                />
+              </Tooltip>
+            )}
+          </header>
+          <ToolActionsContext.Provider value={toolActions}>
+            <LeadChat
+              project={project}
+              artifacts={artifacts}
+              waitingRef={waitingRef}
+              onOpenWorker={openWorker}
+              onOpenArtifact={openArtifact}
+            />
+          </ToolActionsContext.Provider>
+        </div>
+        {panelOpen && (
+          <ProjectPanel
             project={project}
+            plan={plan}
             artifacts={artifacts}
-            waitingRef={waitingRef}
-            onOpenWorker={openWorker}
-            onOpenArtifact={openArtifact}
+            views={views}
+            width={shownWidth}
+            minWidth={minWidth}
+            maxWidth={maxWidth}
+            headingRef={headingRef}
+            needsYouRef={needsYouRef}
+            doneOpen={doneOpen}
+            onDoneOpen={setDoneOpen}
+            onOpen={open}
+            onBack={() => {
+              setViews((stack) => stack.slice(0, -1));
+            }}
+            onClose={() => {
+              focusNext.current = 'show';
+              setPanelOpen(false);
+            }}
+            onResize={setPanelWidth}
+            onResizeEnd={(width) => {
+              getLocalStorage()?.setItem(PANEL_WIDTH_KEY, String(width));
+            }}
           />
-        </ToolActionsContext.Provider>
+        )}
       </div>
-      {panelOpen && (
-        <ProjectPanel
-          project={project}
-          plan={plan}
-          artifacts={artifacts}
-          views={views}
-          width={shownWidth}
-          minWidth={minWidth}
-          maxWidth={maxWidth}
-          headingRef={headingRef}
-          doneOpen={doneOpen}
-          onDoneOpen={setDoneOpen}
-          onOpen={open}
-          onBack={() => {
-            setViews((stack) => stack.slice(0, -1));
-          }}
-          onClose={() => {
-            focusNext.current = 'show';
-            setPanelOpen(false);
-          }}
-          onResize={setPanelWidth}
-          onResizeEnd={(width) => {
-            getLocalStorage()?.setItem(PANEL_WIDTH_KEY, String(width));
-          }}
-        />
-      )}
-    </div>
+    </WaitingAnswersContext.Provider>
   );
+}
+
+/** The worker whose pull request Auto-fix watches, the first when several are. */
+function watchedWorker(
+  project: ProjectView,
+  watches: Readonly<Record<string, { enabled: boolean } | undefined>>,
+): ProjectWorkerView | undefined {
+  for (const task of project.tasks)
+    for (const worker of task.workers)
+      if (worker.appSessionId && watches[worker.appSessionId]?.enabled) return worker;
+  return undefined;
 }
 
 /** Opening what the panel already shows leaves it as it is, so one Back still leads out. */
