@@ -113,14 +113,35 @@ export class SessionInteractions {
     appSessionId: string,
     approval: ProviderApprovalRequest,
   ) => Promise<boolean> | undefined;
+  /** A Project gate is the user's to decide every time it comes up, so no grant answers it. */
+  isProjectGate?: (appSessionId: string, approval: ProviderApprovalRequest) => boolean;
+  /** The user's answer to a request, from a window, as it settles. */
+  onPermissionAnswered?: (request: PermissionRequest, outcome: PermissionOutcome) => void;
 
   constructor(private readonly dependencies: SessionInteractionsDependencies) {}
 
   async handle(cmd: InteractionCommand): Promise<void> {
     switch (cmd.type) {
-      case 'approval.respond':
-        await this.respondToApproval(cmd.appSessionId, cmd.requestId, cmd.outcome, true);
+      case 'approval.respond': {
+        const pending = this.pendingPermission(cmd.appSessionId, cmd.requestId);
+        // A card for a request nothing waits on any more comes off the screen unanswered.
+        if (!pending) {
+          this.dependencies.emit({
+            type: 'interaction.cancelled',
+            appSessionId: cmd.appSessionId,
+            requestId: cmd.requestId,
+          });
+          return;
+        }
+        await this.respondToApproval(
+          cmd.appSessionId,
+          cmd.requestId,
+          cmd.outcome,
+          true,
+          (outcome) => this.onPermissionAnswered?.(pending.approval.request, outcome),
+        );
         return;
+      }
       case 'question.respond':
         this.respondToQuestion(cmd.appSessionId, cmd.requestId, cmd.cancelled, cmd.answers, true);
         return;
@@ -345,7 +366,10 @@ export class SessionInteractions {
     }
     return await new Promise<PermissionOutcome>((resolve) => {
       const { request, signature } = approval;
-      const canAlwaysAllow = request.canAlwaysAllow && Boolean(signature);
+      const canAlwaysAllow =
+        request.canAlwaysAllow &&
+        Boolean(signature) &&
+        !this.isProjectGate?.(appSessionId, approval);
       if (canAlwaysAllow && signature && scope.permissionGrants.has(signature)) {
         resolve('proceed_always');
         return;
@@ -426,6 +450,8 @@ export class SessionInteractions {
     requestId: string,
     outcome: string,
     answeredByUser = false,
+    /** Sees the request settle, before anything that waited on it is retired. */
+    onSettled?: (outcome: PermissionOutcome) => void,
   ): Promise<boolean> {
     const liveSession = this.dependencies.getLiveSession(appSessionId);
     if (!liveSession) return false;
@@ -456,6 +482,7 @@ export class SessionInteractions {
       )
         return false;
       pending.resolve(result);
+      onSettled?.(result);
       this.dependencies.emit({
         type: 'interaction.cancelled',
         appSessionId,
@@ -500,6 +527,12 @@ export class SessionInteractions {
       }
     }
     return settle(normalized);
+  }
+
+  private pendingPermission(appSessionId: string, requestId: string) {
+    const liveSession = this.dependencies.getLiveSession(appSessionId);
+    const scope = liveSession ? this.scopes.get(liveSession.summary.appSessionId) : undefined;
+    return scope?.pendingPermissions.get(requestId);
   }
 
   /** False when nothing was waiting on this request, so no answer was taken. */

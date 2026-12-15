@@ -3,10 +3,12 @@ import type { ProjectTaskView, ProjectWorkerView, SessionSummary } from '@droide
 import { useStoreSelector, type AppState } from '../../hooks/useStore';
 import { sessionIsLive } from '../../lib/sessions';
 import { AutoFixPr } from '../../components/AutoFixPr';
+import PermissionInline from '../../components/PermissionInline';
 import PromptInput from '../../components/PromptInput';
 import { Button } from '../../components/ui/Button';
 import { SessionFeed } from './SessionFeed';
 import { PullRequestChip, SharedWorktreeMark, StateWord, WorkerHarness } from './TaskBadges';
+import { unreadable } from './waitingEntries';
 import { workerPullRequest } from './workerPullRequest';
 
 /* One worker's conversation in the panel, with its own composer: the user can
@@ -37,6 +39,11 @@ export function WorkerDetail({
   // Auto-fix PR follows the sidecar's own targets: a running or done worker's PR.
   const watchable = running || (!archived && worker.state === 'done');
   const parts = useMemo(() => (appSessionId ? [{ appSessionId }] : []), [appSessionId]);
+  // The generic card allows a request that says nothing; the lead's chat offers only Deny for one.
+  const readable = useStoreSelector((state) => {
+    const request = appSessionId ? state.pendingPermissions[appSessionId]?.[0] : undefined;
+    return !request || !unreadable(request);
+  });
 
   return (
     <div data-testid="project-worker-detail" className="flex min-h-0 flex-1 flex-col">
@@ -87,6 +94,12 @@ export function WorkerDetail({
           compact
           placeholder={`Message ${worker.id}, the ${task.id} ${worker.label}`}
         />
+      )}
+      {/* A done worker takes no messages, but Auto-fix can still ask before it pushes. */}
+      {session && watchable && !running && readable && (
+        <div className="shrink-0 px-4">
+          <PermissionInline appSessionId={session.appSessionId} />
+        </div>
       )}
     </div>
   );

@@ -87,7 +87,8 @@ export default function PermissionInline({ appSessionId }: { appSessionId: strin
   const change = req.diff ? extractFileChange('apply_patch', req.diff) : null;
 
   const respond = (outcome: PermissionOutcome) => {
-    respondPermission(req.appSessionId, req.requestId, outcome);
+    // An answer that could not be sent leaves the card up to answer again.
+    if (!respondPermission(req.appSessionId, req.requestId, outcome)) return;
     dispatch({
       type: 'CLEAR_PERMISSION',
       appSessionId: req.appSessionId,

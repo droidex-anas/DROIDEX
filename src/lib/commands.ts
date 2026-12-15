@@ -232,9 +232,7 @@ export const respondPermission = (
   appSessionId: string,
   requestId: string,
   outcome: PermissionOutcome,
-) => {
-  bridge.send({ type: 'approval.respond', appSessionId, requestId, outcome });
-};
+) => bridge.send({ type: 'approval.respond', appSessionId, requestId, outcome });
 
 export const respondQuestion = (
   appSessionId: string,

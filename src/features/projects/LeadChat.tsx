@@ -1,6 +1,12 @@
-import { Fragment, useCallback, useMemo, useRef, useState } from 'react';
+import { Fragment, useCallback, useMemo, useRef, useState, type RefObject } from 'react';
 import { Project } from '@droidex/icons';
-import type { ArtifactRecord, ProjectLead, ProjectView, SessionSummary } from '@droidex/protocol';
+import type {
+  ArtifactRecord,
+  ProjectLead,
+  ProjectView,
+  SessionSummary,
+  TranscriptEvent,
+} from '@droidex/protocol';
 import { shallowEqual, useStoreSelector, type AppState } from '../../hooks/useStore';
 import { sessionIsLive } from '../../lib/sessions';
 import { CompactComposer } from '../../components/composer/CompactComposer';
@@ -18,7 +24,7 @@ import {
 } from '../providers/providerIdentity';
 import { sessionModelDisplay } from '../providers/sessionModelDisplay';
 import { messageProject, setProjectLead, type ProjectLeadChoice } from './client';
-import { answeredWords, answerRecorded } from './givenAnswers';
+import { answeredWords, answerRecorded, recordedAnswer } from './givenAnswers';
 import { AnsweredCard, InlinePrompts, type GivenAnswer } from './InlinePrompts';
 import { LeadPicker } from './LeadPicker';
 import { shownTranscripts } from './projectFeed';
@@ -37,12 +43,15 @@ const COLUMN = 'mx-auto w-full max-w-4xl px-10';
 export function LeadChat({
   project,
   artifacts,
+  waitingRef,
   onOpenWorker,
   onOpenArtifact,
 }: {
   project: ProjectView;
   /** What the Project saved to the Library, shown under the replies that announce it. */
   artifacts: readonly ArtifactRecord[];
+  /** Where what waits on the user is asked. */
+  waitingRef: RefObject<HTMLElement | null>;
   onOpenWorker: (workerId: string) => void;
   onOpenArtifact: (artifact: ArtifactRecord) => void;
 }) {
@@ -86,14 +95,14 @@ export function LeadChat({
     }),
     [transcripts, project, artifacts, live, onOpenArtifact],
   );
-  // Answers given here, each shown answered where it was given, until a wake
-  // in the lead's chat passes it on and shows it from there.
+  // The user's own words to the lead, each shown answered where it was given,
+  // until the wake that passes it on shows it from the lead's chat.
   const [given, setGiven] = useState<(GivenAnswer & { after: string | undefined })[]>([]);
   const events = useMemo(
     () => parts.flatMap((part) => transcripts[part.appSessionId] ?? []),
     [parts, transcripts],
   );
-  const latest = events.at(-1)?.id;
+  const latest = events.findLast((event) => !recordedAnswer(event))?.id;
   const answered = useCallback(
     (answer: GivenAnswer) => {
       setGiven((list) => [...list, { ...answer, after: latest }]);
@@ -105,7 +114,6 @@ export function LeadChat({
       given
         .filter(
           ({ after, recordedAs }) =>
-            !recordedAs ||
             !answerRecorded(
               events.slice(events.findIndex(({ id }) => id === after) + 1),
               recordedAs,
@@ -125,7 +133,12 @@ export function LeadChat({
     [given, events],
   );
   const prompts = (
-    <InlinePrompts project={project} onOpenWorker={onOpenWorker} onAnswered={answered} />
+    <InlinePrompts
+      ref={waitingRef}
+      project={project}
+      onOpenWorker={onOpenWorker}
+      onAnswered={answered}
+    />
   );
 
   return (
@@ -140,6 +153,7 @@ export function LeadChat({
               className={`${COLUMN} min-w-0 py-6`}
               empty="The lead hasn't said anything yet."
               notes={notes}
+              noteOf={answeredNote}
               tail={
                 <>
                   {!leadId && previous && !archived && (
@@ -192,6 +206,18 @@ export function LeadChat({
         </div>
       )}
     </section>
+  );
+}
+
+// Every other answer is kept in the lead's chat as a row of its own.
+function answeredNote(event: TranscriptEvent) {
+  const answer = recordedAnswer(event);
+  return (
+    answer && (
+      <div className="mx-auto mb-6 min-w-0 max-w-transcript">
+        <AnsweredCard prompt={answer.prompt} answer={answer.answer} />
+      </div>
+    )
   );
 }
 

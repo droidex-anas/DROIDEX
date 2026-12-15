@@ -53,6 +53,7 @@ export function SessionFeed({
   empty,
   compact = false,
   notes,
+  noteOf,
   tail,
 }: {
   parts: readonly FeedPart[];
@@ -66,6 +67,8 @@ export function SessionFeed({
   compact?: boolean;
   /** Each drawn before the first prompt after its event, or after the conversation until one comes. */
   notes?: readonly FeedNote[];
+  /** An event's own note, which it is drawn as in place of its row; null keeps the row. */
+  noteOf?: (event: TranscriptEvent) => ReactNode;
   /** Drawn after the conversation, such as a lead that takes over on its next turn. */
   tail?: ReactNode;
 }) {
@@ -80,7 +83,7 @@ export function SessionFeed({
   const oldest = parts.at(first);
   const oldestChat = state.chats.at(first);
 
-  const { events, dividers } = useMemo(() => {
+  const { events: all, dividers } = useMemo(() => {
     const shown: TranscriptEvent[][] = [];
     const marks = new Map<string, ReactNode>();
     parts.slice(first).forEach((part, index) => {
@@ -96,9 +99,10 @@ export function SessionFeed({
     return { events: shown.length === 1 ? shown[0] : shown.flat(), dividers: marks };
   }, [parts, first, state.chats]);
 
+  const { events, ownNotes } = useMemo(() => eventNotes(all, noteOf), [all, noteOf]);
   const placed = useMemo(
-    () => placeNotes(events, dividers, notes ?? []),
-    [events, dividers, notes],
+    () => placeNotes(events, dividers, [...ownNotes, ...(notes ?? [])]),
+    [events, dividers, ownNotes, notes],
   );
 
   const last = state.chats.at(-1);
@@ -225,6 +229,24 @@ function sameFeed(a: ReturnType<typeof feedState>, b: ReturnType<typeof feedStat
     a.chats.length === b.chats.length &&
     a.chats.every((chat, index) => shallowEqual(chat, b.chats[index]))
   );
+}
+
+// Events drawn as notes leave the conversation, each placed after the event
+// still shown before it.
+function eventNotes(
+  events: TranscriptEvent[],
+  noteOf: ((event: TranscriptEvent) => ReactNode) | undefined,
+): { events: TranscriptEvent[]; ownNotes: FeedNote[] } {
+  if (!noteOf) return { events, ownNotes: [] };
+  const shown: TranscriptEvent[] = [];
+  const ownNotes: FeedNote[] = [];
+  for (const event of events) {
+    const node = noteOf(event);
+    if (node) ownNotes.push({ key: event.id, after: shown.at(-1)?.id, node });
+    else shown.push(event);
+  }
+  // Unchanged, the conversation keeps its identity, so the feed's own memos hold.
+  return { events: ownNotes.length > 0 ? shown : events, ownNotes };
 }
 
 // A note joins the divider of the first prompt after its event; until one

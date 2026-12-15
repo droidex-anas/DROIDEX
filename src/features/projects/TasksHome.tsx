@@ -20,7 +20,7 @@ import { Button } from '../../components/ui/Button';
 import { RowCaret } from '../../components/ui/Row';
 import { Tooltip } from '../../components/ui/Tooltip';
 import { PROVIDER_LABELS } from '../providers/providerIdentity';
-import { useTasksNeedingYou } from './InlinePrompts';
+import { useTasksNeedingYou } from './waitingEntries';
 import { outputsByTask } from './projectOutputs';
 import { PullRequestChip, StateWord, WorkerHarness } from './TaskBadges';
 import { groupTasks, shownTaskState, type ShownTaskState } from './taskGroups';
