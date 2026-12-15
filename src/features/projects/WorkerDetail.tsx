@@ -21,7 +21,7 @@ import { workerStatus } from './statusWords';
 import { SharedWorktreeMark, StatusWithHarness } from './TaskBadges';
 import { useProjectRead } from './useProjectRead';
 import { unreadable } from './waitingEntries';
-import { useWorkerCheckout } from './useWorkerCheckout';
+import { ownCheckout, useWorkerCheckout } from './useWorkerCheckout';
 import { WorkerChanges } from './WorkerChanges';
 import { WorkerPullRequestCard } from './WorkerPullRequestCard';
 
@@ -66,7 +66,7 @@ export function WorkerDetail({
     const request = appSessionId ? state.pendingPermissions[appSessionId]?.[0] : undefined;
     return !request || !unreadable(request);
   });
-  const checkout = useWorkerCheckout(session?.cwd);
+  const checkout = useWorkerCheckout(ownCheckout(session, worker));
 
   // Its handoff, changes and pull request, above its conversation in one scroll.
   const head = (

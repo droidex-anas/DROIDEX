@@ -2469,6 +2469,8 @@ function view(record: ProjectRecord, folder: string): ProjectView {
             lastReport,
             reportedAt,
             changedFiles,
+            worktree,
+            baseCommit,
           }) => ({
             id,
             title: workerTitle ?? title,
@@ -2482,6 +2484,7 @@ function view(record: ProjectRecord, folder: string): ProjectView {
             ...(lastReport && { lastReport }),
             ...(reportedAt !== undefined && { reportedAt }),
             ...(changedFiles !== undefined && { changedFiles }),
+            ...(worktree && baseCommit && { baseCommit }),
           }),
         ),
       };

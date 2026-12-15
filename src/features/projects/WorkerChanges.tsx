@@ -6,7 +6,7 @@ import { useReviewDiff } from '../../hooks/useReviewDiff';
 import { useReviewFileDiffs } from '../../hooks/useReviewFileDiffs';
 import type { DiffFile } from '../../types/vcs';
 import { PanelSection, PanelText } from './PanelSection';
-import type { WorkerCheckout } from './useWorkerCheckout';
+import type { OwnCheckout, WorkerCheckout } from './useWorkerCheckout';
 
 const FIRST_FILES = 8;
 
@@ -93,9 +93,11 @@ function FileName({ path }: { path: string }) {
 }
 
 /** One changed file's diff in the worker's checkout, as Review draws it. */
-export function WorkerFileDiff({ cwd, path }: { cwd: string; path: string }) {
-  const { files, fileVersions, loadingList } = useReviewDiff(cwd, 'worktree', true);
-  const { entries, ensure } = useReviewFileDiffs(cwd, 'worktree', false, fileVersions);
+export function WorkerFileDiff({ checkout, path }: { checkout: OwnCheckout; path: string }) {
+  const { cwd, baseCommit } = checkout;
+  const basis = { since: baseCommit };
+  const { files, fileVersions, loadingList } = useReviewDiff(cwd, 'worktree', true, basis);
+  const { entries, ensure } = useReviewFileDiffs(cwd, 'worktree', false, fileVersions, basis);
   const file = files.find((candidate) => candidate.path === path);
   const listed = file !== undefined;
   useEffect(() => {

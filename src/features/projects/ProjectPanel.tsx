@@ -11,6 +11,7 @@ import { handoffPath } from './handoffFile';
 import { findWorker, taskName, workerAgent } from './projectNames';
 import { TasksHome } from './TasksHome';
 import type { ProjectRead } from './useProjectRead';
+import { ownCheckout } from './useWorkerCheckout';
 import { WorkerFileDiff } from './WorkerChanges';
 import { WorkerDetail } from './WorkerDetail';
 
@@ -72,6 +73,7 @@ export function ProjectPanel({
     const id = shown?.worker.appSessionId;
     return id && id in state.sessions ? state.sessions[id] : undefined;
   });
+  const checkout = ownCheckout(shownSession, shown?.worker);
   const openFile = (path: string) => {
     if (shown) onOpen({ kind: 'diff', workerId: shown.worker.id, path });
   };
@@ -141,14 +143,14 @@ export function ProjectPanel({
         projectId={project.id}
         version={project.updatedAt}
         path={view.path}
-        cwd={shownSession?.cwd}
+        checkout={checkout}
         onOpenFile={openFile}
       />
     );
   } else if (view.kind === 'diff') {
     title = view.path.slice(view.path.lastIndexOf('/') + 1);
-    body = shownSession ? (
-      <WorkerFileDiff key={view.path} cwd={shownSession.cwd} path={view.path} />
+    body = checkout ? (
+      <WorkerFileDiff key={view.path} checkout={checkout} path={view.path} />
     ) : (
       <Gone />
     );

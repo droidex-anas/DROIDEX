@@ -51,6 +51,14 @@ export interface FileDiffOptions {
   oldPath: string | null;
   ignoreWhitespace?: boolean;
   appSessionId?: string;
+  since?: string;
+}
+
+/** What a scope is read against: the session whose last turn it covers, or for the
+ *  worktree scope the commit to count from instead of the default branch. */
+export interface DiffBasis {
+  appSessionId?: string;
+  since?: string;
 }
 
 export interface FileDiffResult {

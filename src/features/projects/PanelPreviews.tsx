@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import type { ArtifactContentResponse, ArtifactRecord } from '@droidex/protocol';
 import { MessageBody } from '../../components/MessageBody';
 import { Button } from '../../components/ui/Button';
+import type { DiffFile } from '../../types/vcs';
 import {
   buildLibraryObjectUrl,
   loadBridgeHttpInfo,
@@ -19,7 +20,7 @@ import {
 import { PanelSection, PanelText } from './PanelSection';
 import { readProjectFile } from './projectCommands';
 import { useProjectRead } from './useProjectRead';
-import { useWorkerCheckout } from './useWorkerCheckout';
+import { useWorkerCheckout, type OwnCheckout } from './useWorkerCheckout';
 import { ChangedFileRow } from './WorkerChanges';
 
 const BODY = 'min-h-0 flex-1 overflow-y-auto px-4 pb-4 pt-3 text-body';
@@ -42,20 +43,20 @@ export function HandoffView({
   projectId,
   version,
   path,
-  cwd,
+  checkout: own,
   onOpenFile,
 }: {
   projectId: string;
   version: number;
   /** Inside the Project folder, such as tasks/T1/workers/W1/HANDOFF.md. */
   path: string;
-  /** The worker's checkout, whose changed files carry their line counts. */
-  cwd: string | undefined;
+  /** The worker's own checkout, which gives the files it lists their line counts. */
+  checkout: OwnCheckout | undefined;
   onOpenFile: (path: string) => void;
 }) {
   const read = useCallback((id: string) => readProjectFile(id, path), [path]);
   const file = useProjectRead(projectId, version, read);
-  const checkout = useWorkerCheckout(cwd);
+  const checkout = useWorkerCheckout(own);
   if (file.error && !file.value)
     return (
       <ReadFailure message={`Couldn't read the handoff: ${file.error}`} onRetry={file.retry} />
@@ -69,24 +70,14 @@ export function HandoffView({
       {handoff ? (
         HANDOFF_SECTIONS.map(({ key, title }) => {
           const value = handoffText(handoff, key);
-          if (key === 'changed' && checkout.files.length > 0)
-            return (
-              <PanelSection key={key} title={title} count={checkout.files.length}>
-                {checkout.files.map((changed) => (
-                  <ChangedFileRow
-                    key={changed.path}
-                    file={changed}
-                    onOpen={() => {
-                      onOpenFile(changed.path);
-                    }}
-                  />
-                ))}
-              </PanelSection>
-            );
           if (!value) return null;
           return (
             <PanelSection key={key} title={title}>
-              <HandoffField value={value} files={key === 'changed'} />
+              <HandoffField
+                value={value}
+                files={key === 'changed' ? checkout.files : undefined}
+                onOpenFile={onOpenFile}
+              />
             </PanelSection>
           );
         })
@@ -98,21 +89,46 @@ export function HandoffView({
   );
 }
 
-/** A field's prose, or its list one item a line; a file in a list reads as a file row. */
-function HandoffField({ value, files }: { value: string; files: boolean }) {
+/**
+ * A field's prose, or its list one item a line. In the files the handoff lists, a path
+ * reads as a file row, with its line counts and diff when the checkout changed it.
+ */
+function HandoffField({
+  value,
+  files,
+  onOpenFile,
+}: {
+  value: string;
+  files?: DiffFile[];
+  onOpenFile: (path: string) => void;
+}) {
   const items = handoffItems(value);
   if (!items) return <PanelText>{handoffProse(value)}</PanelText>;
   return (
     <ul className="flex flex-col">
-      {items.map((item, index) => (
-        <li key={index}>
-          {files && !/\s/.test(item) ? (
-            <ChangedFileRow file={{ path: item }} />
-          ) : (
-            <PanelText>{item}</PanelText>
-          )}
-        </li>
-      ))}
+      {items.map((item, index) => {
+        // Workers often write a path as code.
+        const path = item.replace(/^`([^`]+)`$/, '$1');
+        const changed = files?.find((file) => file.path === path);
+        return (
+          <li key={index}>
+            {files && !/\s/.test(path) ? (
+              <ChangedFileRow
+                file={changed ?? { path }}
+                onOpen={
+                  changed
+                    ? () => {
+                        onOpenFile(path);
+                      }
+                    : undefined
+                }
+              />
+            ) : (
+              <PanelText>{item}</PanelText>
+            )}
+          </li>
+        );
+      })}
     </ul>
   );
 }
