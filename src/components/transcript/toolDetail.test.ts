@@ -25,6 +25,20 @@ const render = (event: TranscriptEvent, output = '', error = false) =>
 // Rendered JSON shows as escaped quotes around a key.
 const RAW_JSON = /\{&quot;|&quot;:|\\n/;
 
+test('a stopped secret command keeps breaks in its output and reports the output cap', () => {
+  const html = render(
+    call('droidex-sessions___secret_run', { argv: ['show-output'] }),
+    JSON.stringify({
+      status: 'ran',
+      stdout: 'abc\x1b[31mdef',
+      exitCode: null,
+      signal: 'SIGTERM',
+      truncated: true,
+    }),
+  );
+  assert.match(html, /Stopped by SIGTERM.*abc def.*Output cut at 64 KB/s);
+});
+
 test('a plan update lists its tasks in order with ids, titles and harnesses', () => {
   const html = render(
     call('droidex-project___update_plan', {

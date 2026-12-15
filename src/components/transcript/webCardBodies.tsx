@@ -65,11 +65,20 @@ export function WebSearchBody({
   results,
   raw,
   images,
+  error,
 }: {
   results: WebSearchResult[];
   raw: string;
   images: string[];
+  error: boolean;
 }) {
+  if (error)
+    return (
+      <>
+        <FailureMessage text={raw} />
+        <WebResultImages images={images} />
+      </>
+    );
   return (
     <>
       {results.length > 0 ? (

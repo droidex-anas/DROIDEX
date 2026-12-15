@@ -8,7 +8,6 @@ import {
 import { MessageBody } from '../../components/MessageBody';
 import { ToolGroupItem } from '../../components/transcript/groups';
 import { Caret, firstLine } from '../../components/transcript/primitives';
-import { ProjectTranscript } from '../../components/transcript/projectTranscript';
 import {
   RowBody,
   RowButton,
@@ -32,10 +31,8 @@ import { findTask, findWorker, leadAgent, taskName, workerAgent } from './projec
    failed row every tool has. */
 export function AgentSteps({ events, live }: { events: TranscriptEvent[]; live: boolean }) {
   const project = useContext(CurrentProject);
-  const steps = useContext(ProjectTranscript);
   const { resultByCall } = correlateResults(events);
-  const hidden = steps?.hiddenSteps(events, resultByCall, live);
-  const calls = events.filter((event) => event.kind === 'tool_call' && !hidden?.has(event));
+  const calls = events.filter((event) => event.kind === 'tool_call');
   return (
     <div className="space-y-2.5">
       {calls.map((call) => {

@@ -16,6 +16,7 @@ import { liveStep } from './chatFeedLiveStep';
 import { isAutomationProposalCall } from '../features/automations/toolNames';
 import { isAgentStepCall, isProjectUpdateCall, postedProjectUpdates } from '../lib/tools';
 import { chatNotices } from './transcript/chatNoticeText';
+import type { ProjectSteps } from './transcript/projectTranscript';
 
 function isTurnBoundary(item: FeedItem): boolean {
   return (item.type === 'message' || item.type === 'status') && startsTurn(item.event);
@@ -145,7 +146,7 @@ export function buildGroupedFeed(
 ): FeedItem[] {
   const items = buildFeed(events, feedOptions);
   if (!foldTurns) return items;
-  return groupTurns(items, pending, specContent, changes, foldLiveTurn);
+  return groupTurns(items, pending, specContent, changes, { foldLiveTurn });
 }
 
 // Best-effort end timestamp of a feed item, used to time the live working cue.
@@ -359,7 +360,7 @@ interface TurnReply {
 }
 
 // A settled Project lead turn's reply: its last update that reached the user.
-function findTurnReply(run: FeedItem[]): TurnReply | undefined {
+function findTurnReply(run: FeedItem[], project: ProjectSteps | undefined): TurnReply | undefined {
   for (let index = run.length - 1; index >= 0; index--) {
     const item = run[index];
     if (item.type !== 'tools') continue;
@@ -372,7 +373,9 @@ function findTurnReply(run: FeedItem[]): TurnReply | undefined {
         event.toolUseId === call.toolUseId,
     );
     const own = result ? [call, result] : [call];
-    const rest = item.events.filter((event) => !own.includes(event));
+    // Check retries while the posted update is still in the same tool run.
+    const visible = project?.visibleEvents(item.events, false) ?? item.events;
+    const rest = visible.filter((event) => !own.includes(event));
     return {
       index,
       reply: { ...item, events: own },
@@ -393,20 +396,21 @@ export function isAgentStepRun(events: readonly TranscriptEvent[]): boolean {
 
 // A lead's steps with its workers are its conversation with them, so they
 // leave the run of look-ups they were made in, in order, each call with its
-// own result. Consecutive steps stay one run.
-function splitAgentSteps(item: FeedItem): FeedItem[] {
-  if (item.type !== 'tools' || !item.events.some(isAgentStepCall) || isAgentStepRun(item.events))
-    return [item];
+// own result. Consecutive steps stay one run. Steps the Project hides, such
+// as a failure a retry got past, are left out first so a retry stays one row.
+function splitAgentSteps(item: FeedItem, project: ProjectSteps | undefined): FeedItem[] {
+  if (item.type !== 'tools' || !item.events.some(isAgentStepCall)) return [item];
+  const events = project?.visibleEvents(item.events, false) ?? item.events;
   const results = new Map(
-    item.events.flatMap((event) =>
+    events.flatMap((event) =>
       event.kind === 'tool_result' && event.toolUseId ? [[event.toolUseId, event]] : [],
     ),
   );
   const resultOf = (event: TranscriptEvent) =>
     event.kind === 'tool_call' && event.toolUseId ? results.get(event.toolUseId) : undefined;
-  const placed = new Set(item.events.flatMap((event) => resultOf(event) ?? []));
+  const placed = new Set(events.flatMap((event) => resultOf(event) ?? []));
   const runs: { step: boolean; events: TranscriptEvent[] }[] = [];
-  for (const event of item.events) {
+  for (const event of events) {
     if (placed.has(event)) continue;
     const step = isAgentStepCall(event);
     const result = resultOf(event);
@@ -471,9 +475,14 @@ function staysTopLevel(it: FeedItem, turnIsLive: boolean, updatesFold: boolean):
 // A turn that has not settled folds the same way around its latest note. Its
 // fold keeps the key it will have once the turn settles, so an opened fold
 // stays open.
-function collapseRun(run: FeedItem[], specContent?: string, running = false): FeedItem[] {
+function collapseRun(
+  run: FeedItem[],
+  specContent?: string,
+  running = false,
+  project?: ProjectSteps,
+): FeedItem[] {
   if (run.length === 0) return [];
-  const update = running ? undefined : findTurnReply(run);
+  const update = running ? undefined : findTurnReply(run, project);
   const closing = findTurnAnswer(run, specContent, running);
   const reply = update && !(closing && closing.index > update.index) ? update : undefined;
   const answer = reply ? undefined : closing;
@@ -594,9 +603,9 @@ export function groupTurns(
   pending: boolean,
   specContent?: string,
   changes = false,
-  foldLiveTurn = false,
+  { foldLiveTurn = false, project }: { foldLiveTurn?: boolean; project?: ProjectSteps } = {},
 ): FeedItem[] {
-  items = items.flatMap(splitAgentSteps);
+  items = items.flatMap((item) => splitAgentSteps(item, project));
   const out: FeedItem[] = [];
   const liveFrom = pending ? liveTurnStart(items) : items.length;
   let i = 0;
@@ -613,7 +622,7 @@ export function groupTurns(
       i++;
     }
     if (runStart < liveFrom) {
-      out.push(...collapseRun(run, specContent));
+      out.push(...collapseRun(run, specContent, false, project));
       if (changes) out.push(...turnChangesSummary(run));
     } else if (foldLiveTurn) {
       out.push(...foldLiveRun(run, specContent));

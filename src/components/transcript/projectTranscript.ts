@@ -12,12 +12,8 @@ export interface QuietStep {
 
 /** How a Project chat tells its steps apart from an ordinary chat's. */
 export interface ProjectSteps {
-  /** The calls a Project chat leaves out: failures a later retry got past, and loading its own tools. */
-  hiddenSteps: (
-    events: readonly TranscriptEvent[],
-    resultByCall: ReadonlyMap<TranscriptEvent, TranscriptEvent>,
-    live: boolean,
-  ) => ReadonlySet<TranscriptEvent>;
+  /** The events left after omitting recovered failures and successful Project tool loads. */
+  visibleEvents: (events: TranscriptEvent[], live: boolean) => TranscriptEvent[];
   /** Whether a Project chat leaves a feed item out: Droid's MCP notice, or a finished fold left empty by hidden steps. */
   hidesItem: (item: FeedItem) => boolean;
   /** A Project step said quietly: tools it loaded, or a failure that stood and why it did. */
