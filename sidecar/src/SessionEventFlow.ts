@@ -5,6 +5,7 @@ import type { SessionRole, TranscriptEvent } from '@droidex/protocol';
 import { hotPathMetrics } from './telemetry/hotPathMetrics.js';
 import { CanvasToolPresentation } from './canvas/canvasToolPresentation.js';
 import { appendCanvasToolBinding } from './canvas/canvasToolBindings.js';
+import { withTodoSnapshot } from './todoSnapshot.js';
 
 export type NormalizedSideEffects = Omit<
   NormalizedEvent,
@@ -218,7 +219,7 @@ export class SessionEventFlow {
     owned: ChildTranscriptScope | undefined,
   ): void {
     const canvas = this.canvasFor(appSessionId);
-    const event = scoped(transcript, childSessionId, owned);
+    const event = withTodoSnapshot(scoped(transcript, childSessionId, owned));
     const toolUseId = event.kind === 'tool_call' ? event.toolUseId : undefined;
     const key = toolUseId ? toolCorrelationKey(event) : undefined;
     if (
@@ -299,8 +300,8 @@ function isPostTerminalGeneration(transcript: TranscriptEvent | undefined): bool
   );
 }
 
-// A model switch and a title belong to the chat itself, never to an agent
-// working in it. Most rows carry no side effects at all, so the probe runs
+// A model switch, a title and failed MCP servers belong to the chat itself,
+// never to an agent working in it. Most rows carry no side effects at all, so the probe runs
 // before the object exists rather than allocating an empty one per event.
 function normalizedSideEffects(
   normalized: NormalizedEvent,
@@ -308,6 +309,7 @@ function normalizedSideEffects(
 ): NormalizedSideEffects | undefined {
   const harnessModelSwitch = primaryScope ? normalized.harnessModelSwitch : undefined;
   const sessionTitle = primaryScope ? normalized.sessionTitle : undefined;
+  const failedMcpServers = primaryScope ? normalized.failedMcpServers : undefined;
   if (
     !normalized.features &&
     !normalized.progress &&
@@ -315,7 +317,8 @@ function normalizedSideEffects(
     !normalized.missionChild &&
     !normalized.childSession &&
     !harnessModelSwitch &&
-    !sessionTitle
+    !sessionTitle &&
+    !failedMcpServers
   )
     return undefined;
   let childSession = normalized.childSession;
@@ -333,5 +336,6 @@ function normalizedSideEffects(
     ...(childSession ? { childSession } : {}),
     ...(harnessModelSwitch ? { harnessModelSwitch } : {}),
     ...(sessionTitle ? { sessionTitle } : {}),
+    ...(failedMcpServers ? { failedMcpServers } : {}),
   };
 }

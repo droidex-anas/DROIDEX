@@ -1,6 +1,7 @@
 import { useCallback, useRef, useState, type ReactNode } from 'react';
 import { motion, useReducedMotion, type DragControls } from 'framer-motion';
-import { Folder, FolderOpen, GripVertical, Minus, Plus, Spinner } from '@droidex/icons';
+import { Folder, FolderOpen, GripVertical, Minus, Spinner, SquarePen } from '@droidex/icons';
+import { Tooltip } from './ui/Tooltip';
 import { Menu } from './ui/Menu';
 import type { AnchorPoint } from './ui/usePopoverPosition';
 import { TRANSITION } from '../lib/motion';
@@ -129,15 +130,17 @@ export function SidebarWorkspaceRow({
             <GripVertical className="size-icon-md" />
           </button>
         )}
-        <button
-          type="button"
-          onClick={onNewChat}
-          title="New chat here"
-          aria-label={`New chat in ${name}`}
-          className="shrink-0 cursor-pointer rounded-sm p-0.5 text-muted/0 transition-colors focus-visible:text-primary group-hover:text-muted hover:text-primary"
-        >
-          <Plus className="size-icon-sm" />
-        </button>
+        {/* The same pen as New chat, so it never reads as Add workspace above it. */}
+        <Tooltip label={`New chat in ${name}`}>
+          <button
+            type="button"
+            onClick={onNewChat}
+            aria-label={`New chat in ${name}`}
+            className="shrink-0 cursor-pointer rounded-sm p-0.5 text-muted/0 transition-colors focus-visible:text-primary group-hover:text-muted hover:text-primary"
+          >
+            <SquarePen className="size-icon-sm" />
+          </button>
+        </Tooltip>
       </div>
       {children}
       <Menu

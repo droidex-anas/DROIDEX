@@ -1,4 +1,5 @@
-import { ImageChip } from './ImageChip';
+import { attachmentDisplayName } from '../../lib/fileKind';
+import { AttachmentCard } from './AttachmentCard';
 import type { CanvasImageReference } from './useCanvasImageReferences';
 
 const CAPTION: Record<Exclude<CanvasImageReference['status'], 'failed'>, string> = {
@@ -6,33 +7,47 @@ const CAPTION: Record<Exclude<CanvasImageReference['status'], 'failed'>, string>
   imported: 'Canvas reference',
 };
 
-// An image that is also a reference on the chat's canvas: its thumbnail, its
-// name, and whether the canvas has it. A failed import still goes as a plain
-// attachment, so the chip stays and says why.
+// An image that is also a reference on the chat's canvas: an attachment card
+// with the picture on top and a line saying whether the canvas has it. A failed
+// import still goes as a plain attachment, so the card stays and says why.
 export function CanvasImageChip({
   src,
+  path,
   reference,
   onOpen,
   onRemove,
 }: {
   src: string;
+  path: string;
   reference: CanvasImageReference;
   onOpen: () => void;
   onRemove: () => void;
 }) {
   const failed = reference.status === 'failed';
   return (
-    <span className="flex max-w-64 items-center gap-2 rounded-xl bg-elevated/50 py-0.5 pl-0.5 pr-3">
-      <ImageChip src={src} label={reference.name} onOpen={onOpen} onRemove={onRemove} />
-      <span className="flex min-w-0 flex-col gap-0.5">
-        <span className="truncate text-label font-normal text-primary">{reference.name}</span>
+    <AttachmentCard
+      name={reference.name}
+      iconName={attachmentDisplayName(path)}
+      title={`View ${reference.name}`}
+      removeTitle="Remove image"
+      onOpen={onOpen}
+      onRemove={onRemove}
+      preview={
+        <img
+          src={src}
+          alt={reference.name}
+          draggable={false}
+          className="h-full w-full object-cover"
+        />
+      }
+      status={
         <span
           role={failed ? 'alert' : 'status'}
           className={`line-clamp-2 text-caption leading-snug ${failed ? 'text-danger' : 'text-muted'}`}
         >
           {failed ? reference.message : CAPTION[reference.status]}
         </span>
-      </span>
-    </span>
+      }
+    />
   );
 }

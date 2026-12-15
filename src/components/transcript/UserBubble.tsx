@@ -1,17 +1,16 @@
 import { lazy, type ComponentType, type ReactNode } from 'react';
 import { Component, SideChat, Frame, MousePointer, PenLine } from '@droidex/icons';
 import type { BrowserTranscriptReference, TranscriptEvent } from '@droidex/protocol';
-import type { OpenReviewFileHandler } from '../../lib/reviewFocus';
-import { FileChip } from '../composer/FileChip';
+import { FileCard } from '../composer/FileCard';
 import { extractLibraryArtifactTags } from '../../features/library/libraryArtifactTags';
 import { isImagePath } from '../../lib/localImage';
-import { isTempStoreAttachment } from '../../lib/fileKind';
 import { promptDisplayParts } from '../../lib/composePrompt';
 import { userMessageAttachments } from '../../lib/promptMentions';
 import { SkillIcon } from '../icons/SkillIcon';
 import { LazyBoundary } from '../ui/LazyBoundary';
 import { VisualizeIcon } from '../icons/VisualizeIcon';
 import { Markdown } from '../Markdown';
+import { useProseWorkspaceRoot } from './ProseFileLink';
 import { SpokenMark } from './primitives';
 import { PromptActions } from './ResponseActions';
 import { ClampedBlock } from './ClampedBlock';
@@ -92,11 +91,8 @@ function ClampedPrompt({ source, chips }: { source: string; chips: ReactNode }) 
   );
 }
 
-// Review reads a file through the workspace root, so a pasted or dropped
-// attachment — which lives in the temp store outside it — stays a plain chip.
 export function UserBubble({
   event,
-  onOpenReviewFile,
   onSendNow,
   onWithdraw,
 }: {
@@ -113,11 +109,11 @@ export function UserBubble({
   > & {
     ts?: number;
   };
-  onOpenReviewFile?: OpenReviewFileHandler;
   // Set on a steer the model has not taken in yet.
   onSendNow?: () => void;
   onWithdraw?: (() => void) | undefined;
 }) {
+  const workspaceRoot = useProseWorkspaceRoot();
   const browserRefs = event.browserRefs ?? [];
   // A replayed message has no files metadata, only the composed text it was sent
   // as, so attachments are recovered from its trailing @mention block.
@@ -181,7 +177,7 @@ export function UserBubble({
         </div>
       )}
       {(message.files.length > 0 || browserRefs.length > 0) && (
-        <div className="flex max-w-bubble flex-wrap justify-end gap-1.5">
+        <div className="flex max-w-bubble flex-wrap items-center justify-end gap-2">
           {browserRefs.map((reference) => (
             <BrowserReferenceChip key={`${reference.kind}:${reference.id}`} reference={reference} />
           ))}
@@ -189,22 +185,12 @@ export function UserBubble({
             isImagePath(f) ? (
               <LazyBoundary
                 key={f}
-                loading={<span className="h-11 w-11 shrink-0 rounded-md bg-bg/60" />}
+                loading={<span className="h-28 w-36 shrink-0 rounded-xl bg-text/5" />}
               >
                 <ImageAttachmentChip path={f} />
               </LazyBoundary>
             ) : (
-              <FileChip
-                key={f}
-                path={f}
-                {...(onOpenReviewFile && !isTempStoreAttachment(f)
-                  ? {
-                      onOpen: () => {
-                        onOpenReviewFile(f);
-                      },
-                    }
-                  : {})}
-              />
+              <FileCard key={f} path={f} workspaceRoot={workspaceRoot} />
             ),
           )}
         </div>

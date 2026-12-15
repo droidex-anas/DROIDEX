@@ -732,7 +732,10 @@ const restoresNewChat =
   (persistedUiState.mainView ?? 'session') === 'session' && !persistedUiState.activeAppSessionId;
 
 /** A Settings destination outside the normal navigation flow. */
-export type SettingsRequest = { tab: 'Remote'; step: 'claim-username' } | { tab: 'Worktrees' };
+export type SettingsRequest =
+  | { tab: 'Remote'; step: 'claim-username' }
+  | { tab: 'Worktrees' }
+  | { tab: 'MCP servers' };
 
 export interface AutomationEditorRequest {
   automationId: string;

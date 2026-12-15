@@ -121,7 +121,6 @@ export class ThreadLaunches {
           kind: 'thread' as const,
         },
         projectId: project.id,
-        includeThreadFacts: true,
       };
       const bound = this.sessions.get(thread.appSessionId);
       if (bound?.providerSessionId) {

@@ -15,7 +15,13 @@ import type {
 import { factStatement, type FactList } from '../projects/factList.js';
 import type { ProjectFiles } from '../projects/projectFiles.js';
 import { repositoryHome } from '../repositoryHome.js';
-import { buildFtsQuery, parseJson, type LibraryDatabase } from './libraryDatabase.js';
+import {
+  buildFtsQuery,
+  ftsPrefixTerm,
+  parseJson,
+  searchWords,
+  type LibraryDatabase,
+} from './libraryDatabase.js';
 import { cleanCandidateLine, factListCandidateHashes } from './libraryImport.js';
 
 const MAX_MEMORY_TEXT_CHARS = 300;
@@ -31,6 +37,17 @@ function isFactListLabel(label: string | null): boolean {
   return label !== null && FACT_LIST_LABEL_PREFIXES.some((prefix) => label.startsWith(prefix));
 }
 const MAX_MEMORY_SEARCH_RESULTS = 8;
+
+// Agents search with the user's question ("what do I like?"); these words
+// carry the question, not its subject.
+const QUESTION_WORDS = new Set(
+  (
+    'what which who how why do does did is are am was be can me my you your we our us ' +
+    'the an of to in on for about and or it that this any know tell ' +
+    // Asking what the user likes is asking for their preferences, not the word "like".
+    'i like likes prefer prefers preference preferences love want'
+  ).split(' '),
+);
 
 const STOP_WORDS = new Set([
   'the',
@@ -777,10 +794,12 @@ export class LibraryMemory {
       params.push(`%"${input.topic.trim().toLowerCase()}"%`);
     }
 
-    const queryText = input.query?.trim() ?? '';
-    const ftsExpr = queryText && this.store.hasFts5 ? buildFtsQuery(queryText) : null;
+    // Any word may match; FTS rank puts entries that match more of them first.
+    const words = searchWords(input.query ?? '')
+      .filter((word) => !QUESTION_WORDS.has(word))
+      .slice(0, 8);
     let rows: MemoryRow[];
-    if (ftsExpr) {
+    if (words.length && this.store.hasFts5) {
       rows = this.store.db
         .prepare(
           `SELECT m.* FROM memories_fts
@@ -789,14 +808,13 @@ export class LibraryMemory {
            ORDER BY memories_fts.rank, m.updated_at DESC
            LIMIT ?`,
         )
-        .all(ftsExpr, ...params, limit) as unknown as MemoryRow[];
+        .all(words.map(ftsPrefixTerm).join(' OR '), ...params, limit) as unknown as MemoryRow[];
     } else {
-      if (queryText) {
-        const like = `%${queryText.toLowerCase()}%`;
-        clauses.push(
-          "(LOWER(m.text) LIKE ? OR LOWER(COALESCE(m.when_condition, '')) LIKE ? OR LOWER(m.topics_json) LIKE ?)",
-        );
-        params.push(like, like, like);
+      if (words.length) {
+        const wordClause =
+          "(LOWER(m.text) LIKE ? OR LOWER(COALESCE(m.when_condition, '')) LIKE ? OR LOWER(m.topics_json) LIKE ?)";
+        clauses.push(`(${words.map(() => wordClause).join(' OR ')})`);
+        for (const word of words) params.push(`%${word}%`, `%${word}%`, `%${word}%`);
       }
       rows = this.store.db
         .prepare(

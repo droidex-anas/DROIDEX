@@ -13,8 +13,8 @@ interface ToolBlock {
   id: string;
   name: string;
   json: string;
-  /** What the early snapshots of a canvas create or write have said: that it started, then its frame. */
-  announced?: 'started' | 'named';
+  /** A canvas create or write named its design before its input finished. */
+  named?: boolean;
   reported?: boolean;
 }
 
@@ -30,7 +30,7 @@ const TOOL_BLOCK_TYPES = new Set(['tool_use', 'server_tool_use', 'mcp_tool_use']
 // The CLI repeats each completed block, not the whole message. Native message
 // ids correlate additive blocks, and each source owns its own stream state.
 export class ClaudeMessageContent {
-  private readonly sources = new Map<string, MessageState>();
+  private readonly sources = new Map<string | null, MessageState>();
 
   modelId(parentToolUseId: string | null): string | undefined {
     return this.state(parentToolUseId).modelId;
@@ -48,7 +48,11 @@ export class ClaudeMessageContent {
       case 'content_block_start': {
         const tool = toolBlock(event.content_block);
         state.blocks.set(event.index, tool ? { ...tool, json: '' } : undefined);
-        return [];
+        // Announced as it starts, so the turn shows its step while a long input
+        // streams. This snapshot is live only; the call is stored when its block stops.
+        return tool
+          ? [{ kind: 'tool_call', id: tool.id, name: tool.name, input: {}, transient: true }]
+          : [];
       }
       case 'content_block_delta': {
         const delta = event.delta;
@@ -56,7 +60,7 @@ export class ClaudeMessageContent {
           const tool = state.blocks.get(event.index);
           if (!tool) return [];
           tool.json += delta.partial_json;
-          return startedCanvasCall(tool);
+          return namedCanvasCall(tool);
         }
         if (delta.type !== 'text_delta' && delta.type !== 'thinking_delta') return [];
         const text = delta.type === 'text_delta' ? delta.text : delta.thinking;
@@ -135,12 +139,26 @@ export class ClaudeMessageContent {
     return { streamed: state.streamedKinds.size > 0 || state.blocks.size > 0, content };
   }
 
+  unfinishedCalls(
+    onlyParentToolUseId?: string,
+  ): { toolUseId: string; parentToolUseId: string | null }[] {
+    const calls: { toolUseId: string; parentToolUseId: string | null }[] = [];
+    for (const [parentToolUseId, state] of this.sources) {
+      if (onlyParentToolUseId !== undefined && onlyParentToolUseId !== parentToolUseId) continue;
+      for (const tool of state.blocks.values()) {
+        if (!tool || tool.reported) continue;
+        tool.reported = true;
+        calls.push({ toolUseId: tool.id, parentToolUseId });
+      }
+    }
+    return calls;
+  }
+
   private state(parentToolUseId: string | null): MessageState {
-    const key = parentToolUseId ?? '';
-    let state = this.sources.get(key);
+    let state = this.sources.get(parentToolUseId);
     if (!state) {
       state = { streamedKinds: new Set(), blocks: new Map() };
-      this.sources.set(key, state);
+      this.sources.set(parentToolUseId, state);
     }
     return state;
   }
@@ -152,7 +170,7 @@ export function toolBlock(block: { type: string }): { id: string; name: string }
   return { id, name };
 }
 
-const STARTED_EARLY = new Set(['canvas_create', 'canvas_write']);
+const NAMED_EARLY = new Set(['canvas_create', 'canvas_write']);
 // The top-level fields that open the input, each a plain scalar, up to its
 // designId. A nested value before it ends the read, so it never looks inside one.
 // A nested or escaped field before the designId, or an escaped designId, leaves
@@ -160,24 +178,19 @@ const STARTED_EARLY = new Set(['canvas_create', 'canvas_write']);
 const LEADING_DESIGN_ID =
   /^\s*\{(?:\s*"\w+"\s*:\s*(?:"[^"\\]*"|null|true|false|-?\d+(?:\.\d+)?)\s*,)*\s*"designId"\s*:\s*"([\w-]{1,128})"/;
 
-// A canvas create or write is announced while its input streams, so the board
-// shows its agent at work before the whole source has arrived: once when it
-// starts, and again once its designId can be read. These snapshots are live
-// only; the call is stored when its block stops.
-function startedCanvasCall(tool: ToolBlock): ClaudeContent[] {
-  if (tool.reported || tool.announced === 'named') return [];
+// A canvas create or write is announced again once its designId can be read,
+// so the board shows its agent at work on that design before the whole source
+// has arrived.
+function namedCanvasCall(tool: ToolBlock): ClaudeContent[] {
+  if (tool.reported || tool.named) return [];
   const toolName = canvasToolProvenance(tool.name, tool.id)?.toolName;
-  if (!toolName || !STARTED_EARLY.has(toolName)) return [];
+  if (!toolName || !NAMED_EARLY.has(toolName)) return [];
   const designId = LEADING_DESIGN_ID.exec(tool.json)?.[1];
-  if (designId) {
-    tool.announced = 'named';
-    return [
-      { kind: 'tool_call', id: tool.id, name: tool.name, input: { designId }, transient: true },
-    ];
-  }
-  if (tool.announced) return [];
-  tool.announced = 'started';
-  return [{ kind: 'tool_call', id: tool.id, name: tool.name, input: {}, transient: true }];
+  if (!designId) return [];
+  tool.named = true;
+  return [
+    { kind: 'tool_call', id: tool.id, name: tool.name, input: { designId }, transient: true },
+  ];
 }
 
 function parseToolInput(json: string): unknown {

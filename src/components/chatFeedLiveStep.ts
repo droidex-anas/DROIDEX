@@ -1,8 +1,10 @@
 import type { TranscriptEvent } from '@droidex/protocol';
+import { isImagePath } from '../lib/localImage';
 import { browserToolOf } from '../lib/browserTools';
 import {
   describeToolCall,
   isImageGenerationTool,
+  isListingTool,
   isScriptTool,
   isTodoTool,
   isWaitForScriptTool,
@@ -59,7 +61,8 @@ export function liveStep(item: FeedItem): string | undefined {
     return 'Waiting for a script';
   }
   if (browserToolOf(name)) return 'Using the browser';
-  const { cat } = toolMeta(name, event.toolArgs);
+  const { cat, detail } = toolMeta(name, event.toolArgs);
+  if (cat === 'read' && !isListingTool(name) && isImagePath(detail)) return 'Viewing an image';
   // A connector's "create comment" writes no file: without a path, it is a tool.
   const namesFile = describeToolCall(name, event.toolArgs).objectKind === 'path';
   return STEP[(cat === 'create' || cat === 'edit') && !namesFile ? 'other' : cat];

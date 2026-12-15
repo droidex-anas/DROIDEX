@@ -13,7 +13,7 @@ import {
   Figma,
   MousePointer,
   MousePointerSquareDashed,
-  PanelLeft,
+  Layers,
   Play,
   SlidersHorizontal,
 } from '@droidex/icons';
@@ -87,7 +87,7 @@ export const BoardControls = memo(function BoardControls({
               column.onToggle('layers');
             }}
           >
-            <PanelLeft className="size-icon-md" aria-hidden />
+            <Layers className="size-icon-md" aria-hidden />
           </Tool>
         </div>
       )}

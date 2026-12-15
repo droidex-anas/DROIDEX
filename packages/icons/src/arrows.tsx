@@ -41,10 +41,10 @@ export const CircleArrowUp = createIcon(
   </>,
 );
 
-export const ChevronRight = createIcon('chevron-right', <path d="m9.5 6 6 6-6 6" />);
-export const ChevronLeft = createIcon('chevron-left', <path d="m14.5 6-6 6 6 6" />);
-export const ChevronDown = createIcon('chevron-down', <path d="m6 9.5 6 6 6-6" />);
-export const ChevronUp = createIcon('chevron-up', <path d="m6 14.5 6-6 6 6" />);
+export const ChevronRight = createIcon('chevron-right', <path d="M9.25 6.5 14.75 12l-5.5 5.5" />);
+export const ChevronLeft = createIcon('chevron-left', <path d="M14.75 6.5 9.25 12l5.5 5.5" />);
+export const ChevronDown = createIcon('chevron-down', <path d="M6.5 9.25 12 14.75l5.5-5.5" />);
+export const ChevronUp = createIcon('chevron-up', <path d="M6.5 14.75 12 9.25l5.5 5.5" />);
 
 export const ChevronsUpDown = createIcon(
   'chevrons-up-down',
@@ -80,10 +80,7 @@ export const Undo = createIcon(
 
 export const RotateCcw = createIcon(
   'rotate-ccw',
-  <>
-    <path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3L4.5 8.9" />
-    <path d="M4.5 4.5v4.4h4.4" />
-  </>,
+  <path d="M4 12a8 8 0 1 0 2.34-5.66L4 8.5M4 4v4.5h4.5" />,
 );
 
 export const RefreshCw = createIcon(

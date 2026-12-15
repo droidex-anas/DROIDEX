@@ -440,13 +440,7 @@ export const FeedItemView = memo(function FeedItemView({
               <ThreadBriefNotice brief={brief} />
             </Suspense>
           );
-        return (
-          <UserBubble
-            event={item.event}
-            // An attachment chip is a path with no captured diff behind it.
-            onOpenReviewFile={cwd ? onOpenReviewFile : undefined}
-          />
-        );
+        return <UserBubble event={item.event} />;
       }
       return (
         <AssistantMessage

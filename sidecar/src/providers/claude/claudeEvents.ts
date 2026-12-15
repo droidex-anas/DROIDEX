@@ -131,7 +131,10 @@ export class ClaudeEventMapper {
   private system(message: Extract<SDKMessage, { type: 'system' }>): NormalizedEvent[] {
     // A local slash command answers through this frame instead of the model loop.
     if (message.subtype === 'local_command_output')
-      return message.content ? [{ transcript: this.answerText(message.content, null) }] : [];
+      return [
+        ...this.settleUnfinishedCalls(),
+        ...(message.content ? [{ transcript: this.answerText(message.content, null) }] : []),
+      ];
     const fallback = sessionModelFallback(message);
     if (fallback) {
       const to = claudeCatalogModelId(fallback.to, this.models);
@@ -139,7 +142,12 @@ export class ClaudeEventMapper {
       const from = claudeCatalogModelId(fallback.from, this.models);
       return [{ harnessModelSwitch: { from, to, cause: fallback.cause } }];
     }
-    return this.subagents.map(message);
+    const events = this.subagents.map(message);
+    if (message.subtype !== 'task_notification') return events;
+    const interruptions = events.flatMap(({ childSession }) =>
+      childSession?.toolUseId ? this.settleUnfinishedCalls(childSession.toolUseId) : [],
+    );
+    return [...interruptions, ...events];
   }
 
   private streamEvent(
@@ -354,7 +362,21 @@ export class ClaudeEventMapper {
     const usageEvent = this.usage();
     if (limit !== undefined && Number.isFinite(limit) && limit > 0 && usageEvent.tokens)
       usageEvent.tokens.maxContextTokens = limit;
-    return [...missed, usageEvent];
+    return [...this.settleUnfinishedCalls(), ...missed, usageEvent];
+  }
+
+  settleUnfinishedCalls(onlyParentToolUseId?: string): NormalizedEvent[] {
+    // These calls were only announced live, so their interruption stays live too.
+    return this.content
+      .unfinishedCalls(onlyParentToolUseId)
+      .map(({ toolUseId, parentToolUseId }) => ({
+        ...this.childOwner(parentToolUseId),
+        transcript: this.transcript('tool_result', {
+          toolUseId,
+          interrupted: true,
+          transient: true,
+        }),
+      }));
   }
 
   errorEvent(message: string): NormalizedEvent {
@@ -373,7 +395,8 @@ export class ClaudeEventMapper {
     { id, name, input, transient }: Extract<ClaudeContent, { kind: 'tool_call' }>,
     parentToolUseId: string | null,
   ): NormalizedEvent {
-    this.subagents.noteToolUse(name, id, parentToolUseId, input);
+    // A live snapshot is not yet the call; its stored block is.
+    if (!transient) this.subagents.noteToolUse(name, id, parentToolUseId, input);
     // A spawn's input is the subagent's whole brief. The subagent's own pane
     // already receives that brief as a prompt row, so the parent's transcript
     // keeps only the fields that label the call.

@@ -1,5 +1,10 @@
 const body = document.body;
-const cards = [...document.querySelectorAll('.icon-card')];
+const normalize = (value) => value.replace(/[\s-]+/g, '').toLowerCase();
+const cards = [...document.querySelectorAll('.icon-card')].map((card) => {
+  const names = [...card.querySelectorAll('.drawing')].map((drawing) => drawing.dataset.export);
+  const meaning = card.querySelector('.icon-kind').textContent;
+  return { card, keywords: normalize([...names, card.dataset.category, meaning].join(' ')) };
+});
 const search = document.querySelector('#search');
 const category = document.querySelector('#category');
 const inspector = document.querySelector('#inspector');
@@ -33,11 +38,11 @@ document.querySelector('#theme').addEventListener('change', (event) => {
 });
 
 function filterIcons() {
-  const query = search.value.replace(/[\s-]+/g, '').toLowerCase();
+  const query = normalize(search.value);
   let count = 0;
-  for (const card of cards) {
+  for (const { card, keywords } of cards) {
     card.hidden =
-      !card.dataset.search.includes(query) ||
+      !keywords.includes(query) ||
       Boolean(category.value && card.dataset.category !== category.value);
     if (!card.hidden) count++;
   }

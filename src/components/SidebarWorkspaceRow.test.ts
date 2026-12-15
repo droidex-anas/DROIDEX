@@ -22,6 +22,6 @@ test('a workspace row keeps Remove off the heading', () => {
     ),
   );
   assert.match(heading, /droid-control/);
-  assert.match(heading, /New chat here/);
+  assert.match(heading, /New chat in droid-control/);
   assert.doesNotMatch(heading, /Remove workspace/);
 });

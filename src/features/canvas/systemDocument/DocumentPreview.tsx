@@ -2,7 +2,7 @@
 // the kit's tile of it.
 
 import { useRef, useState } from 'react';
-import { Notebook } from '@droidex/icons';
+import { StickyNote } from '@droidex/icons';
 import { Button } from '../../../components/ui/Button';
 import { cn } from '../../../components/ui/cn';
 import type { DocumentPreview } from '@droidex/protocol';
@@ -82,7 +82,7 @@ export function PreviewItem({
               ref={noteRef}
               variant="ghost"
               size="sm"
-              icon={Notebook}
+              icon={StickyNote}
               aria-label={
                 preview.note === undefined
                   ? `Add a note to ${preview.title}`

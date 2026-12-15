@@ -23,25 +23,40 @@ export const LightbulbFilled = createIcon(
 
 export const Brain = createIcon(
   'brain',
-  <>
-    <path d="M12 5.5a2.75 2.75 0 0 0-5.1-1.4A2.75 2.75 0 0 0 4.4 7.9a3.1 3.1 0 0 0-.3 5.4 3 3 0 0 0 2.4 4.3A2.75 2.75 0 0 0 12 18.6" />
-    <path d="M12 5.5a2.75 2.75 0 0 1 5.1-1.4 2.75 2.75 0 0 1 2.5 3.8 3.1 3.1 0 0 1 .3 5.4 3 3 0 0 1-2.4 4.3A2.75 2.75 0 0 1 12 18.6V5.5" />
-    <path d="M7.25 10.5a2.25 2.25 0 0 0 2.25-2.25m7.25 2.25a2.25 2.25 0 0 1-2.25-2.25M8 14.5h1.25A1.75 1.75 0 0 1 11 16.25m5-1.75h-1.25A1.75 1.75 0 0 0 13 16.25" />
-  </>,
+  <path d="M12 6a3.25 3.25 0 0 0-6.45.5 4 4 0 0 0-1.3 6.8A4 4 0 0 0 7 19a2.65 2.65 0 0 0 5-1ZM12 6a3.25 3.25 0 0 1 6.45.5 4 4 0 0 1 1.3 6.8A4 4 0 0 1 17 19a2.65 2.65 0 0 1-5-1M8 9q0 3-3.5 4M16 9q0 3 3.5 4M8.5 15q3.5 0 3.5 3m3.5-3q-3.5 0-3.5 3" />,
 );
 
 export const Models = createIcon(
   'models',
   <>
-    <circle cx="12" cy="7" r="3.25" fill="currentColor" fillOpacity={0.3} />
-    <circle cx="6.9" cy="16.1" r="3.25" />
-    <circle cx="17.1" cy="16.1" r="3.25" />
+    <rect
+      x="8.75"
+      y="3.25"
+      width="6.5"
+      height="6.5"
+      rx="2.25"
+      transform="rotate(45 12 6.5)"
+      fill="currentColor"
+      fillOpacity=".2"
+    />
+    <circle cx="6.75" cy="16.75" r="3.5" />
+    <circle cx="17.25" cy="16.75" r="3.5" />
   </>,
 );
 
-export const Sketch = createIcon(
-  'sketch',
-  <path d="M3.5 16.5c2.75-4.25 5.75-9.25 7.6-8.1 1.95 1.2-3.75 8.9-1.85 10.1 1.7 1.1 5.3-5.5 7.3-4.6 1.8.75-1.25 4.3.4 4.9 1.15.45 2.1-.35 3.5-2.25" />,
+const CANVAS = (
+  <>
+    <path d="M4 4h2a5 5 0 0 1 5 5v2H9a5 5 0 0 1-5-5Z" />
+    <circle cx="17" cy="7" r="3.5" />
+    <circle cx="7" cy="17" r="3.5" />
+    <path d="M20 20h-2a5 5 0 0 1-5-5v-2h2a5 5 0 0 1 5 5Z" />
+  </>
+);
+
+export const DesignCanvas = createIcon('design-canvas', CANVAS);
+export const DesignCanvasFilled = createIcon(
+  'design-canvas-filled',
+  <g fill="currentColor">{CANVAS}</g>,
 );
 
 // The four permission modes, drawn to read at 14px beside an 11px label: an
@@ -74,8 +89,7 @@ export const AutoApprove = createIcon(
 export const FullAccess = createIcon(
   'full-access',
   <>
-    <circle cx="7.8" cy="11.75" r="5.6" />
-    <path d="M13.4 11.75H21.2v3.3" />
-    <path d="M16.6 11.75v2.6" />
+    <circle cx="8" cy="12" r="5" />
+    <path d="M13 12h8v3.75M17 12v2.5" />
   </>,
 );

@@ -1,5 +1,13 @@
 import { useState } from 'react';
-import { Boxes, ChevronDown, FileDiff, GitBranch, GitCommit, Globe, Monitor } from '@droidex/icons';
+import {
+  Boxes,
+  ChevronDown,
+  FileDiff,
+  GitBranch,
+  GitCommit,
+  Globe,
+  Environment,
+} from '@droidex/icons';
 import type {
   ChildSessionSummary,
   ModelInfo,
@@ -104,7 +112,7 @@ export default function ContextColumn({
           }}
         />
         <EnvRow
-          icon={<Monitor className="size-icon-md" />}
+          icon={<Environment className="size-icon-md" />}
           label={env.location}
           title={repoStatus?.repoRoot ?? mission.cwd}
           chevron

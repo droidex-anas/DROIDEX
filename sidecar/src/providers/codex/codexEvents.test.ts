@@ -5,6 +5,7 @@ import { CodexEventMapper, mcpServerStatus } from './codexEvents.js';
 import { OpenPrompts } from './codexApprovals.js';
 import type { ProviderApprovalRequest } from '../interactions.js';
 import type { SteerOutcome } from '../session.js';
+import type { NormalizedEvent } from '../../normalize.js';
 import { CodexSession } from './codexSession.js';
 import { codexSession, fakeClient } from './codexTestSupport.js';
 import { DESIGN_SESSION_GUIDANCE } from '../../canvas/designSessionGuidance.js';
@@ -107,7 +108,7 @@ test('Design guidance uses Codex developer instructions on creation and resume w
   }
 });
 
-test('failed MCP servers are reported once, together, when every server has settled', () => {
+test('failed MCP servers are reported together once every server has settled', () => {
   const mapper = new CodexEventMapper('app-1');
   const update = (name: string, status: string) =>
     mapper.mcpStatusEvents(mcpServerStatus({ ...FAILED, name, status })!);
@@ -118,17 +119,13 @@ test('failed MCP servers are reported once, together, when every server has sett
   assert.deepEqual(update('docs', 'starting'), []);
   assert.deepEqual(update('figma', 'failed'), []);
   assert.deepEqual(update('docs', 'ready'), []);
+  assert.deepEqual(update('broken_probe', 'failed'), [
+    { failedMcpServers: ['figma', 'broken_probe'] },
+  ]);
 
-  const rows = update('broken_probe', 'failed');
-  assert.equal(rows.length, 1);
-  assert.equal(rows[0].transcript?.kind, 'status');
-  assert.equal(rows[0].transcript?.isError, undefined);
-  assert.equal(rows[0].transcript?.transient, undefined);
-  assert.equal(rows[0].transcript?.text, 'Some MCP servers didn’t start: figma, broken_probe.');
-
-  // The same server failing again is the same fact, not a second row.
+  // The same server failing again is the same fact; a retry that starts it is not.
   assert.deepEqual(update('figma', 'failed'), []);
-  assert.equal(update('late', 'failed')[0].transcript?.text, 'An MCP server didn’t start: late.');
+  assert.deepEqual(update('figma', 'ready'), [{ failedMcpServers: ['broken_probe'] }]);
 });
 
 test('Codex function outputs retain their tool identity and screenshot without inventing a call', () => {
@@ -201,24 +198,39 @@ test('a Codex computer-use plugin call is named computer use, whatever server ru
   assert.equal(call('other', 'cua_repl', null), 'mcp__cua_repl__js');
 });
 
-// The servers start before the session's first turn, so the row has to survive
-// the wait and reach the transcript that turn opens.
-test('a server that failed before the first turn is still reported in it', async () => {
+// The servers start before the session's first turn, so the failure reaches
+// the chat without waiting for one.
+test('a server that failed before the first turn is reported at once', async () => {
   const { client, notifications } = fakeClient((method) => {
     if (method === 'thread/start') return { thread: { id: 'thread-1' } };
-    if (method === 'turn/start') return { turn: { id: 'turn-1' } };
     return undefined;
   });
   const session = codexSession(client, 'app-1');
   await session.open();
   notifications.get('mcpServer/startupStatus/updated')?.(FAILED);
+  const events: NormalizedEvent[] = [];
+  session.onBackgroundEvent((event) => events.push(event));
 
-  const events = session.stream('hello');
-  const first = await events.next();
-  assert.ok(!first.done, 'the turn ended without reporting the failed server');
-  assert.equal(first.value.transcript?.kind, 'status');
-  assert.match(first.value.transcript?.text ?? '', /broken_probe/);
-  await events.return(undefined);
+  assert.deepEqual(events, [{ failedMcpServers: ['broken_probe'] }]);
+  await session.close();
+});
+
+test('a server failure is reported even when Codex rejects the typed turn start', async (t) => {
+  const { client, notifications } = fakeClient((method) => {
+    if (method === 'thread/start') return { thread: { id: 'thread-1' } };
+    if (method === 'turn/start') {
+      notifications.get('mcpServer/startupStatus/updated')?.(FAILED);
+      throw new Error('Turn refused');
+    }
+  });
+  const session = codexSession(client, 'app-1');
+  t.after(() => session.close());
+  await session.open();
+  const events: NormalizedEvent[] = [];
+  session.onBackgroundEvent((event) => events.push(event));
+
+  await assert.rejects(session.stream('hello').next(), /Turn refused/);
+  assert.deepEqual(events, [{ failedMcpServers: ['broken_probe'] }]);
 });
 
 test('Codex steers wait for delivery and the RPC reply, and a new turn starts a fresh queue', async (t) => {
@@ -306,6 +318,17 @@ test('a delegated turn completing preserves the active typed turn steer queue', 
     turn: { id: 'delegated-turn' },
   });
   completeTurn(notifications, 'delegated-turn');
+  for (const turnId of ['delegated-turn', 'typed-turn']) {
+    notifications.get('turn/plan/updated')?.({
+      threadId: 'thread-1',
+      turnId,
+      plan: [{ step: turnId, status: 'inProgress' }],
+    });
+  }
+  assert.deepEqual((await events.next()).value?.transcript?.toolArgs, {
+    todos: [{ content: 'typed-turn', status: 'inProgress' }],
+  });
+  assert.equal((await events.next()).value?.transcript?.kind, 'tool_result');
   const second = session.steer('second', undefined, 'second');
   await tick();
   assert.equal(steers.length, 1, 'delegated completion must not release the typed queue');

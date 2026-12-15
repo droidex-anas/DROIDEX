@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import type { ThemePreset } from '../lib/theme';
+import { UI_FONT_SIZE_DEFAULT_PX, type ThemePreset } from '../lib/theme';
 import { loadTheme, persistCustomThemes } from './persistedThemePreferences';
 import { loadAgentConfig, loadHarnessModels, sanitizeAgentConfig } from './persistedUiPreferences';
 import type { ModelInfo } from '@droidex/protocol';
@@ -28,7 +28,7 @@ test('loadTheme keeps hand-edited colors, defaults unreadable fields, and resolv
       const { bg, fg, surface, border, accent, mode, uiFontSize } = loadTheme([]);
       assert.deepEqual({ bg, fg, surface, border, accent }, colors);
       assert.equal(mode, 'light');
-      assert.equal(uiFontSize, 14);
+      assert.equal(uiFontSize, UI_FONT_SIZE_DEFAULT_PX);
     },
   );
   withLocalStorageMap(
@@ -98,5 +98,19 @@ test('sanitizeAgentConfig drops unknown models and coerces unsupported reasoning
   assert.deepEqual(sanitizeAgentConfig(config, models), {
     worker: { modelId: undefined, reasoning: 'medium' },
     validator: { modelId: 'model-a', reasoning: 'low' },
+  });
+});
+
+test('the old 14px default moves to 13 once and stays moved, while a later 14 stays', () => {
+  const upgraded = new Map([['droid-theme', JSON.stringify({ uiFontSize: 14 })]]);
+  withLocalStorageMap(upgraded, () => {
+    assert.equal(loadTheme([]).uiFontSize, UI_FONT_SIZE_DEFAULT_PX);
+    assert.equal(loadTheme([]).uiFontSize, UI_FONT_SIZE_DEFAULT_PX);
+  });
+  const fresh = new Map<string, string>();
+  withLocalStorageMap(fresh, () => {
+    loadTheme([]);
+    fresh.set('droid-theme', JSON.stringify({ uiFontSize: 14 }));
+    assert.equal(loadTheme([]).uiFontSize, 14);
   });
 });

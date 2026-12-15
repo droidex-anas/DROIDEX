@@ -290,7 +290,7 @@ function liveCue(tail: FeedItem | undefined, turnTs: number): { label: string; s
       return { label: 'Thinking', startTs: tail.event.ts };
     case 'tools':
       return {
-        label: browserStepLabel(tail.events) ?? summarizeTools(tail.events, true),
+        label: browserStepLabel(tail.events) ?? summarizeTools(tail.events, true).label,
         startTs: tail.events[0]?.ts ?? turnTs,
       };
     case 'diff':

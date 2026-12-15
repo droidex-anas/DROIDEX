@@ -1,32 +1,12 @@
-import {
-  ArrowRight,
-  GitBranch,
-  GitPullRequest,
-  GitPullRequestClosed,
-  GitPullRequestDraft,
-  GitPullRequestMerged,
-  type IconComponent,
-} from '@droidex/icons';
+import { ArrowRight, GitBranch } from '@droidex/icons';
 
 import { Badge } from '../../../components/ui/Badge';
-import {
-  prKind,
-  prKindLabel,
-  reviewDecisionBadge,
-  type PrKind,
-  type PrTone,
-} from '../../../lib/github';
+import { prKind, prKindLabel, reviewDecisionBadge } from '../../../lib/github';
 import type { PullRequest } from '../../../types/vcs';
 import { displayLogin } from '../lib/prIdentity';
+import { PR_STATE_BADGE } from '../lib/prStateBadge';
 import { prAbsoluteTime, prRelativeTime } from '../lib/prTime';
 import { GithubAvatar } from './GithubAvatar';
-
-const STATE_BADGE: Record<PrKind, { tone: PrTone; icon: IconComponent }> = {
-  open: { tone: 'success', icon: GitPullRequest },
-  draft: { tone: 'neutral', icon: GitPullRequestDraft },
-  merged: { tone: 'accent', icon: GitPullRequestMerged },
-  closed: { tone: 'danger', icon: GitPullRequestClosed },
-};
 
 // `owner/repo` as GitHub spells it, read from the pull request's own URL.
 function repositoryName(url: string | undefined): string | null {
@@ -86,7 +66,7 @@ export function PrHeader({
     <header>
       <div className="flex min-w-0 flex-wrap items-center gap-2">
         {kind ? (
-          <Badge tone={STATE_BADGE[kind].tone} icon={STATE_BADGE[kind].icon}>
+          <Badge tone={PR_STATE_BADGE[kind].tone} icon={PR_STATE_BADGE[kind].icon}>
             {prKindLabel(kind)}
           </Badge>
         ) : (

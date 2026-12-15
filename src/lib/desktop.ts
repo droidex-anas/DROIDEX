@@ -371,6 +371,14 @@ export async function readFilePreview(
   );
 }
 
+export async function readAttachmentPreview(path: string): Promise<FilePreviewPayload> {
+  return requireDesktopApi('Files are only available in the desktop app.').attachmentPreview(path);
+}
+
+export async function revealAttachment(path: string): Promise<void> {
+  await desktopApi()?.attachmentReveal(path);
+}
+
 export async function openFileDefault(accessToken: string, relative: string): Promise<void> {
   const api = desktopApi();
   if (!api) return;

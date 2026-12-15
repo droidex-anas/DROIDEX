@@ -324,7 +324,7 @@ const profileUsage = createProfileUsage({ bridgeInfo: () => sidecarSupervisor.ge
 usageAnalytics.notePriorInstall();
 const diagnosticsInitialization = diagnostics.initialize();
 const { registerLocalImageProtocol, registerFaviconProtocol, registerCanvasPreviewProtocol } =
-  createAppProtocols({ app, session, sidecarSupervisor, canvasPreviewHosts });
+  createAppProtocols({ app, session, nativeImage, sidecarSupervisor, canvasPreviewHosts });
 const notificationActivation = createNotificationActivation({ openMainWindow });
 const { deliverPendingNotificationOpen } = notificationActivation;
 const { createMainWindow, reloadFromMenu } = createMainWindowController({
@@ -390,7 +390,10 @@ app.whenReady().then(async () => {
   desktopIpc.handle('power-tier', () => {
     return powerTier.snapshot();
   });
-  const linkPreviews = createLinkPreviews({ userAgent: session.defaultSession.getUserAgent() });
+  const linkPreviews = createLinkPreviews({
+    userAgent: session.defaultSession.getUserAgent(),
+    runGh: githubVcs.gh,
+  });
   desktopIpc.handle('link-preview', ({ url }) => linkPreviews.load(url));
   registerRendererStorageIpc({ desktopIpc, remoteDesktop });
   appUpdater.registerIpc(desktopIpc);

@@ -49,8 +49,10 @@ const BUILD_PERMISSION = {
   ...CONTROLLED_PERMISSIONS,
 } as const;
 
-const PERMISSION_CONFIG = {
+const SESSION_CONFIG = {
   default_agent: 'build',
+  // OpenCode's todowrite tool is off unless asked for; its list is the plan card.
+  experimental: { todo: true },
   permission: BUILD_PERMISSION,
   agent: {
     build: {
@@ -85,7 +87,7 @@ export function openCodeEnvironment(base: NodeJS.ProcessEnv = process.env): Reco
   const existingPermission = parsePermission(env.OPENCODE_PERMISSION);
   delete env.OPENCODE_PERMISSION;
 
-  const config = mergeJson(existingContent ?? {}, PERMISSION_CONFIG);
+  const config = mergeJson(existingContent ?? {}, SESSION_CONFIG);
   if (existingPermission)
     config.permission = mergeJson(
       isJsonObject(config.permission) ? config.permission : {},

@@ -3,12 +3,13 @@ import type {
   ComposerDraftImage,
   ComposerDraftPastedFile,
 } from '../../features/composer-drafts/composerDrafts';
+import { attachmentDisplayName } from '../../lib/fileKind';
 import { imageSrc, imageThumbSrc } from '../../lib/localImage';
 import type { StagedLibraryArtifact } from '../../features/library/stagedLibraryArtifacts';
 import { DesignMarkChip } from './DesignMarkChip';
 import { CanvasImageChip } from './CanvasImageChip';
 import { ImageChip } from './ImageChip';
-import { FileChip } from './FileChip';
+import { FileCard } from './FileCard';
 import { LibraryArtifactChip } from './LibraryArtifactChip';
 import type { CanvasImageReference } from './useCanvasImageReferences';
 
@@ -32,11 +33,6 @@ interface ComposerAttachmentsProps {
   onRemovePath: (path: string) => void;
 }
 
-function basename(path: string): string {
-  const i = path.lastIndexOf('/');
-  return i >= 0 ? path.slice(i + 1) : path;
-}
-
 export function ComposerAttachments({
   libraryArtifacts = [],
   onOpenLibraryArtifact,
@@ -57,7 +53,7 @@ export function ComposerAttachments({
   onRemovePath,
 }: ComposerAttachmentsProps) {
   return (
-    <div className="flex flex-wrap items-center gap-1.5 px-3 pt-3">
+    <div className="flex flex-wrap items-center gap-2 px-3 pt-3">
       {libraryArtifacts.map((item) => (
         <LibraryArtifactChip
           key={item.artifact.id}
@@ -85,7 +81,7 @@ export function ComposerAttachments({
       {images.map((image) => {
         const reference = canvasReferenceOf(image.sequence);
         const src =
-          imageThumbSrc(image.path, 128, workspaceRoot) ??
+          imageThumbSrc(image.path, 512, workspaceRoot) ??
           imageSrc(image.path, workspaceRoot) ??
           '';
         const open = () => {
@@ -98,6 +94,7 @@ export function ComposerAttachments({
           <CanvasImageChip
             key={image.id}
             src={src}
+            path={image.path}
             reference={reference}
             onOpen={open}
             onRemove={remove}
@@ -106,14 +103,14 @@ export function ComposerAttachments({
           <ImageChip
             key={image.id}
             src={src}
-            label={basename(image.path)}
+            label={attachmentDisplayName(image.path)}
             onOpen={open}
             onRemove={remove}
           />
         );
       })}
       {files.map((file) => (
-        <FileChip
+        <FileCard
           key={file.id}
           path={file.path}
           name={file.name}
@@ -123,17 +120,17 @@ export function ComposerAttachments({
         />
       ))}
       {attachedImagePaths.map((path) => {
-        const src = imageThumbSrc(path, 128, workspaceRoot) ?? imageSrc(path, workspaceRoot);
+        const src = imageThumbSrc(path, 512, workspaceRoot) ?? imageSrc(path, workspaceRoot);
         const remove = () => {
           onRemovePath(path);
         };
         return src === null ? (
-          <FileChip key={path} path={path} onRemove={remove} />
+          <FileCard key={path} path={path} onRemove={remove} />
         ) : (
           <ImageChip
             key={path}
             src={src}
-            label={basename(path)}
+            label={attachmentDisplayName(path)}
             onOpen={() => {
               onOpenPath(path);
             }}
@@ -142,9 +139,10 @@ export function ComposerAttachments({
         );
       })}
       {attachedDocumentPaths.map((path) => (
-        <FileChip
+        <FileCard
           key={path}
           path={path}
+          workspaceRoot={workspaceRoot}
           onRemove={() => {
             onRemovePath(path);
           }}

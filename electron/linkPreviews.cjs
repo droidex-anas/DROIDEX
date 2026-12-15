@@ -1,6 +1,9 @@
 /**
  * What a linked page says about itself, for the card shown while a link in a
- * message is hovered: its title, description and preview image.
+ * message is hovered: its title, description and preview image. A GitHub pull
+ * request is read from the GitHub API through `gh` instead, so a private one
+ * works with the user's own sign-in and the card is drawn from its data rather
+ * than GitHub's white share picture.
  *
  * Pages are read with the favicon module's guarded fetch, so hovering a link
  * reaches only public HTTPS hosts on the default port, checks every redirect
@@ -15,6 +18,9 @@ const dns = require('node:dns/promises');
 const { MAX_PAGE_BYTES, attributeOf, fetchFollowing } = require('./favicons.cjs');
 
 const CACHE_LIMIT = 256;
+// A pull request moves (merged, more commits) while the app stays open, so its
+// answer is asked again after a minute; a page's is kept for the session.
+const PULL_REQUEST_FRESH_MS = 60_000;
 const NAMED_ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
 
 function decodeEntities(text) {
@@ -79,13 +85,60 @@ function pagePreview(page, pageUrl) {
   // public HTTPS images only.
   const image = imageHref && URL.canParse(imageHref, pageUrl) ? new URL(imageHref, pageUrl) : null;
   return {
+    kind: 'page',
     title,
     description: first('og:description', 'twitter:description', 'description'),
     image: image?.protocol === 'https:' ? image.href : null,
   };
 }
 
-function createLinkPreviews({ userAgent, fetchImpl = fetch, lookup = dns.lookup }) {
+// github.com/{owner}/{repo}/pull/{n}, with any deeper path.
+const PULL_REQUEST_PATH = /^\/([^/]+)\/([^/]+)\/pull\/([^/]+)(?:\/|$)/;
+// GitHub's own name rules, so nothing else reaches the gh command line.
+const OWNER = /^[a-z\d][a-z\d-]{0,38}$/i;
+const REPO = /^(?!\.\.?$)[\w.-]{1,100}$/;
+const NUMBER = /^[1-9]\d{0,9}$/;
+
+function pullRequestOf(url) {
+  if (url.hostname.replace(/^www\./, '') !== 'github.com') return null;
+  const match = PULL_REQUEST_PATH.exec(url.pathname);
+  return match ? { owner: match[1], repo: match[2], number: match[3] } : null;
+}
+
+function pullRequestState(pr) {
+  if (pr.merged_at) return 'merged';
+  if (pr.state === 'closed') return 'closed';
+  return pr.draft ? 'draft' : 'open';
+}
+
+async function fetchPullRequest({ owner, repo, number }, runGh) {
+  if (!OWNER.test(owner) || !REPO.test(repo) || !NUMBER.test(number)) return null;
+  const result = await runGh(process.cwd(), [
+    'api',
+    '--hostname',
+    'github.com',
+    `repos/${owner}/${repo}/pulls/${number}`,
+  ]);
+  if (result.code !== 0) return null;
+  const pr = JSON.parse(result.stdout);
+  // `owner/repo` as GitHub spells it; a link may carry it in any case.
+  const fullName = pr.base?.repo?.full_name;
+  const counts = [pr.additions, pr.deletions, pr.changed_files];
+  if (typeof pr.title !== 'string' || typeof fullName !== 'string') return null;
+  if (!counts.every(Number.isSafeInteger)) return null;
+  return {
+    kind: 'pull-request',
+    repo: fullName,
+    number: Number(number),
+    title: pr.title,
+    state: pullRequestState(pr),
+    additions: pr.additions,
+    deletions: pr.deletions,
+    changedFiles: pr.changed_files,
+  };
+}
+
+function createLinkPreviews({ userAgent, runGh, fetchImpl = fetch, lookup = dns.lookup }) {
   const settled = new Map();
   const inFlight = new Map();
   const request = {
@@ -98,6 +151,10 @@ function createLinkPreviews({ userAgent, fetchImpl = fetch, lookup = dns.lookup 
   };
 
   async function fetchPreview(url) {
+    // A pull request never falls back to its page: GitHub's share picture for
+    // it is the glaring white card this replaces.
+    const pullRequest = pullRequestOf(url);
+    if (pullRequest) return fetchPullRequest(pullRequest, runGh);
     const page = await fetchFollowing(url, request);
     if (!page.contentType.includes('html')) return null;
     return pagePreview(page.body.toString('utf8'), page.url);
@@ -105,7 +162,8 @@ function createLinkPreviews({ userAgent, fetchImpl = fetch, lookup = dns.lookup 
 
   // Newest in, oldest out.
   function remember(key, preview) {
-    settled.set(key, preview);
+    settled.delete(key);
+    settled.set(key, { preview, at: Date.now() });
     if (settled.size > CACHE_LIMIT) settled.delete(settled.keys().next().value);
   }
 
@@ -114,8 +172,15 @@ function createLinkPreviews({ userAgent, fetchImpl = fetch, lookup = dns.lookup 
     if (typeof href !== 'string' || !URL.canParse(href)) return Promise.resolve(null);
     const url = new URL(href);
     url.hash = '';
-    const key = url.href;
-    if (settled.has(key)) return Promise.resolve(settled.get(key));
+    const pullRequest = pullRequestOf(url);
+    // `/pull/12`, `/pull/12/files` and any casing are the same pull request.
+    const key = pullRequest
+      ? `${pullRequest.owner}/${pullRequest.repo}#${pullRequest.number}`.toLowerCase()
+      : url.href;
+    const known = settled.get(key);
+    if (known && (!pullRequest || Date.now() - known.at < PULL_REQUEST_FRESH_MS)) {
+      return Promise.resolve(known.preview);
+    }
     let pending = inFlight.get(key);
     if (!pending) {
       // A refused host, a private page, a 404 or no network all leave the link

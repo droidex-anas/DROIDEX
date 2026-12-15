@@ -134,7 +134,7 @@ test('a usage refusal adds no row and fails the turn with the window it hit', ()
   assert.deepEqual(refusal?.limit, { window: 'five_hour', resetsAt: resetsAt * 1000 });
 });
 
-test('a tool call carries its streamed input and pairs with its result by id', () => {
+test('a tool call is announced live as it starts, then stored at its stop; one left unfinished settles live', () => {
   const events = transcripts([
     messageStart('native-message'),
     streamEvent({
@@ -145,12 +145,7 @@ test('a tool call carries its streamed input and pairs with its result by id', (
     streamEvent({
       type: 'content_block_delta',
       index: 0,
-      delta: { type: 'input_json_delta', partial_json: '{"command"' },
-    }),
-    streamEvent({
-      type: 'content_block_delta',
-      index: 0,
-      delta: { type: 'input_json_delta', partial_json: ':"ls"}' },
+      delta: { type: 'input_json_delta', partial_json: '{"command":"ls"}' },
     }),
     assistant([{ type: 'tool_use', id: 'toolu_1', name: 'Bash', input: { command: 'ls' } }]),
     streamEvent({ type: 'content_block_stop', index: 0 }),
@@ -162,24 +157,28 @@ test('a tool call carries its streamed input and pairs with its result by id', (
         ],
       },
     }),
+    // The turn ends before this call's input does.
+    streamEvent({
+      type: 'content_block_start',
+      index: 1,
+      content_block: { type: 'tool_use', id: 'toolu_2', name: 'Write' },
+    }),
+    message({ type: 'result', usage: mainLoopUsage(0, 0), modelUsage: {}, permission_denials: [] }),
   ]);
 
   assert.deepEqual(
-    events.map((event) => [
-      event.kind,
-      event.toolUseId,
-      event.toolName,
-      event.toolArgs,
-      event.text,
-    ]),
+    events.map((e) => [e.kind, e.toolUseId, e.toolArgs, e.text, e.transient, e.interrupted]),
     [
-      ['tool_call', 'toolu_1', 'Bash', { command: 'ls' }, undefined],
-      ['tool_result', 'toolu_1', undefined, undefined, 'a.txt'],
+      ['tool_call', 'toolu_1', {}, undefined, true, undefined],
+      ['tool_call', 'toolu_1', { command: 'ls' }, undefined, undefined, undefined],
+      ['tool_result', 'toolu_1', undefined, 'a.txt', undefined, undefined],
+      ['tool_call', 'toolu_2', {}, undefined, true, undefined],
+      ['tool_result', 'toolu_2', undefined, undefined, true, true],
     ],
   );
 });
 
-test('a Canvas create is announced live on its first input delta, and stored once at its stop', () => {
+test('a Canvas create is announced live as it starts, and stored once at its stop', () => {
   const delta = (partial_json: string) =>
     streamEvent({
       type: 'content_block_delta',
@@ -243,6 +242,7 @@ test("a subagent's rows carry the spawn that owns them, never the parent's feed"
     events.map(({ transcript, owner }) => [transcript.kind, transcript.toolName, owner]),
     [
       ['text', undefined, 'toolu_task'],
+      ['tool_call', 'Read', 'toolu_task'],
       ['tool_call', 'Read', 'toolu_task'],
     ],
   );
