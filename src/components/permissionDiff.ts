@@ -8,10 +8,7 @@ const FILE_OPERATION =
   /^(?:\*\*\* (?:Add|Delete) File:|\*\*\* Move to(?: File)?:|(?:deleted|new) file mode|(?:rename|copy) (?:from|to) |--- \/dev\/null|\+\+\+ \/dev\/null)/;
 
 function headerPath(raw: string): string {
-  return raw
-    .split('\t')[0]
-    .trim()
-    .replace(/^[ab]\//, '');
+  return raw.split('\t')[0].trim();
 }
 
 /**
@@ -25,6 +22,8 @@ function editedPaths(text: string): Set<string> | null {
   const sections = { star: 0, diff: 0, plus: 0 };
   let owed = 0;
   for (const line of text.split('\n')) {
+    // The preview drops "\ No newline at end of file", which may be the whole change.
+    if (line.startsWith('\\')) return null;
     const hunk = /^@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@/.exec(line);
     if (hunk) {
       const [, oldLines = '1', newLines = '1'] = hunk;
@@ -53,7 +52,8 @@ function editedPaths(text: string): Set<string> | null {
       if (git) [git[1], git[2]].forEach((path) => paths.add(headerPath(path)));
     } else if (side) {
       if (line.startsWith('+')) sections.plus++;
-      paths.add(headerPath(side[1]));
+      // Only a unified diff's sides carry the a/ and b/ prefixes.
+      paths.add(headerPath(side[1]).replace(/^[ab]\//, ''));
     }
   }
   if (paths.size > 1 || Object.values(sections).some((count) => count > 1)) return null;
@@ -67,12 +67,12 @@ function editedPaths(text: string): Set<string> | null {
  * allowing it never agrees to an operation the card did not show.
  */
 export function permissionDiff(diff: string | undefined, detail: string): PermissionDiff | null {
-  const text = diff?.trim();
-  if (!text) return null;
-  const raw: PermissionDiff = { kind: 'raw', text };
-  const paths = editedPaths(text);
+  // Whitespace is kept as written: a trailing space can be the change.
+  if (!diff?.trim()) return null;
+  const raw: PermissionDiff = { kind: 'raw', text: diff };
+  const paths = editedPaths(diff);
   if (!paths) return raw;
   for (const path of paths) if (detail !== path && !detail.endsWith(`/${path}`)) return raw;
-  const change = extractFileChange('apply_patch', text);
+  const change = extractFileChange('apply_patch', diff);
   return change ? { kind: 'parsed', change } : raw;
 }

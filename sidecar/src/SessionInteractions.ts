@@ -513,13 +513,36 @@ export class SessionInteractions {
     // first. If it refuses, the plan is declined instead of approved into a
     // session that is still planning.
     if (pending.kind === 'spec' && isApprovalOutcome(normalized)) {
+      const sessionId = liveSession.summary.appSessionId;
       if (
-        !(await this.prepareSpecExitForRun(
+        !(await this.leaveSpecForRun(
           liveSession,
           planApprovalAutonomy(normalized),
           isApprovalCurrent,
         ))
       ) {
+        settle('cancel');
+        return false;
+      }
+      // From here to the settlement nothing awaits, so a Stop, close or
+      // replacement lands either before Auto is published, and the plan is
+      // declined with the session put back into Spec, or after it is settled.
+      if (!isApprovalCurrent()) {
+        const stillOpen =
+          this.dependencies.getLiveSession(sessionId) === liveSession &&
+          !liveSession.session.isClosed &&
+          !liveSession.closePromise;
+        if (stillOpen) await this.restoreProviderSpecMode(sessionId);
+        settle('cancel');
+        return false;
+      }
+      try {
+        this.dependencies.updateSummary(sessionId, { interactionMode: 'auto', phase: 'running' });
+      } catch (error) {
+        // The provider already left planning; without a record of it the chat
+        // and its session disagree, so the provider is put back where the chat is.
+        await this.restoreProviderSpecMode(sessionId);
+        this.reportSpecExitFailure(sessionId, error);
         settle('cancel');
         return false;
       }
@@ -673,9 +696,9 @@ export class SessionInteractions {
 
   // The provider leaves planning first and the summary follows it: a chat that
   // reads as Auto while its session is still planning is the state this whole
-  // path exists to avoid. Whichever half fails, the session and the chat are put
-  // back into Spec together and the plan is declined for another round.
-  private async prepareSpecExitForRun(
+  // path exists to avoid. True once the provider has left planning; the caller
+  // publishes Auto, or puts the provider back, in step with the settlement.
+  private async leaveSpecForRun(
     liveSession: InteractionLiveSession,
     autonomy: Autonomy | undefined,
     isApprovalCurrent: () => boolean,
@@ -688,28 +711,8 @@ export class SessionInteractions {
         if (!isApprovalCurrent()) return false;
       }
       await this.dependencies.setProviderSpecMode(appSessionId, false);
-    } catch (error) {
-      this.reportSpecExitFailure(appSessionId, error);
-      return false;
-    }
-    // Only a still-current approval is published: a Stop, close or replacement
-    // while the provider was switching declines the plan, and a session that is
-    // still open goes back to planning so it agrees with its chat again.
-    if (!isApprovalCurrent()) {
-      const stillOpen =
-        this.dependencies.getLiveSession(appSessionId) === liveSession &&
-        !liveSession.session.isClosed &&
-        !liveSession.closePromise;
-      if (stillOpen) await this.restoreProviderSpecMode(appSessionId);
-      return false;
-    }
-    try {
-      this.dependencies.updateSummary(appSessionId, { interactionMode: 'auto', phase: 'running' });
       return true;
     } catch (error) {
-      // The provider already left planning; without a record of it the chat and
-      // its session disagree, so the provider is put back where the chat is.
-      await this.restoreProviderSpecMode(appSessionId);
       this.reportSpecExitFailure(appSessionId, error);
       return false;
     }

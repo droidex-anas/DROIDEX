@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { permissionDiff } from './permissionDiff';
 
 const raw = (diff: string, detail: string) => {
-  assert.deepEqual(permissionDiff(diff, detail), { kind: 'raw', text: diff.trim() });
+  assert.deepEqual(permissionDiff(diff, detail), { kind: 'raw', text: diff });
 };
 
 test('a single-file edit of the named file is drawn as a line preview', () => {
@@ -84,4 +84,24 @@ test('content lines that look like headers inside a counted hunk stay content', 
       ?.kind,
     'parsed',
   );
+});
+
+test('a native patch path keeps its a/ or b/ directory', () => {
+  const patch = '*** Begin Patch\n*** Update File: a/example.txt\n@@\n-x\n+y\n*** End Patch';
+  raw(patch, 'example.txt');
+  assert.equal(permissionDiff(patch, '/repo/a/example.txt')?.kind, 'parsed');
+});
+
+test('a change to the final newline is shown as written, marker included', () => {
+  raw('--- a/f.ts\n+++ b/f.ts\n@@ -1 +1 @@\n-a\n\\ No newline at end of file\n+a\n', 'f.ts');
+});
+
+test('trailing whitespace in a change is kept exactly', () => {
+  const shown = permissionDiff('--- a/f.ts\n+++ b/f.ts\n@@ -1 +1 @@\n-a\n+a  \n', 'f.ts');
+  assert.ok(shown?.kind === 'parsed');
+  assert.deepEqual(shown.change.ops, [
+    { type: 'del', text: 'a' },
+    { type: 'add', text: 'a  ' },
+  ]);
+  raw('*** Update File: f.ts\n@@\n-a\n+a \n*** Delete File: g.ts\n', 'f.ts');
 });

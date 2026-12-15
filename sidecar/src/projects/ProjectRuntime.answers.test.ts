@@ -183,6 +183,41 @@ test('long changes and gated changes to one file each replay with the whole chan
     ...gated,
   ]);
 });
+test('two changes that differ only in trailing spaces replay apart', async (t) => {
+  const { h, id, projects, respond, flush, appSessionId } = await askingWorker(t);
+  const lead = projects.leadRecord(id).lead.appSessionId;
+  assert.ok(lead);
+  const interactions = h.manager['interactions'].interactionsFor({ id: appSessionId });
+  const changes = ['@@ -1 +1 @@\n-a\n+b', '@@ -1 +1 @@\n-a\n+b  '];
+  for (const [index, diff] of changes.entries()) {
+    const requestId = `edit-${String(index)}`;
+    const pending = interactions.requestApproval({
+      request: {
+        appSessionId,
+        requestId,
+        kind: 'edit',
+        title: 'Edit file',
+        detail: 'example.ts',
+        diff,
+        raw: { filePath: 'example.ts' },
+        canAlwaysAllow: false,
+      },
+      confirmationType: 'edit',
+    });
+    await flush();
+    await respond(requestId, 'refuse');
+    assert.equal(await pending, 'refuse');
+  }
+  await flush();
+  const summary = h.manager.sessionSummary(lead);
+  assert.ok(summary);
+  assert.deepEqual(
+    readSessionNotices(lead, summary.providerSessionId ?? lead, 'primary').map(
+      (notice) => notice.text,
+    ),
+    changes.map((diff) => `Asked: Edit file: example.ts\n${diff}\nAnswered: Deny`),
+  );
+});
 test('Always allow never answers a gated step for the user the next time it asks', async (t) => {
   const { h, id, projects, ask, respond, flush } = await askingWorker(t);
   const cards = () =>

@@ -2567,7 +2567,7 @@ function holdsPorts(task: ProjectWorker): boolean {
  */
 function recordedPermissionPrompt(request: PermissionRequest, gateText?: string): string {
   const path = request.detail.trim();
-  const diff = request.diff?.trim() ?? '';
+  const diff = request.diff?.trim() ? request.diff : '';
   if (gateText) {
     const parts = [gateText];
     if (path && !gateText.includes(path)) parts.push(path);

@@ -46,6 +46,29 @@ test('Stop while a plan leaves Spec puts the open session back into Spec', async
   assert.equal(live.summary.interactionMode, 'spec');
   assert.deepEqual(h.trace, ['provider:auto', 'provider:spec']);
 });
+test('Stop right after the provider leaves planning declines the plan and keeps the chat in Spec', async () => {
+  const exit = deferred();
+  const h = createInteractionsHarness({ providerExit: exit.promise });
+  const live = h.addLiveSession('app-spec');
+  live.summary.interactionMode = 'spec';
+  const pending = Promise.resolve(
+    h.permissionHandler({ id: 'app-spec' })(specApprovalInput('plan')),
+  );
+  const { requestId } = latestApprovalRequest(h.emitted);
+  const responding = h.interactions.respondToApproval('app-spec', requestId, 'proceed_once');
+  // Registered after the approval started waiting, so the Stop runs in the
+  // turn right after the provider's switch resolves, before anything settles.
+  const stopped = exit.promise.then(() => {
+    h.interactions.cancelPending('app-spec');
+  });
+  exit.resolve();
+  await stopped;
+
+  assert.equal(await responding, false);
+  assert.equal(await pending, ToolConfirmationOutcome.Cancel);
+  assert.equal(live.summary.interactionMode, 'spec');
+  assert.deepEqual(h.trace, ['provider:auto', 'provider:spec']);
+});
 test(
   'Stop while an approved plan leaves Spec keeps the Droid chat and its saved summary in Spec',
   { timeout: 10_000 },
