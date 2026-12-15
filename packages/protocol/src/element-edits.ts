@@ -5,7 +5,7 @@ import type {
   layerChangeSchema,
   layerRefSchema,
   styleValueSchema,
-} from './wire/canvasCore.js';
+} from './wire/canvasInputs.js';
 
 /** One property's new value: a kit token's name (`--ds-space-2`) or a raw CSS value. */
 export type StyleValue = z.infer<typeof styleValueSchema>;

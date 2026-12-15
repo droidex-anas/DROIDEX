@@ -1,6 +1,6 @@
 import type { z } from 'zod/v3';
+import type { annotateCanvasInputSchema } from './wire/canvasInputs.js';
 import type {
-  annotateCanvasInputSchema,
   annotationAuthorSchema,
   annotationChangeSchema,
   annotationColorSchema,

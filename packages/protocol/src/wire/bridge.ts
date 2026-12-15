@@ -1,5 +1,5 @@
 import { z } from 'zod/v3';
-import { isRecord } from '../constants.js';
+import { isRecord } from '../record.js';
 import type { ServerEvent, ServerWireMessage } from '../events.js';
 import { SECRET_SERVICES, SECRET_STATUSES } from '../secrets.js';
 import { automationBridgeEventSchema, automationSnapshotSchema } from './automations.js';
@@ -183,17 +183,70 @@ function isServerWireMessage(value: unknown): value is ServerWireMessage {
   return serverWireMessageSchema.safeParse(value).success;
 }
 
+const libraryEventTable = {
+  'library.snapshot': z.object({ type: z.literal('library.snapshot'), snapshot: plainRecord }),
+  'library.artifact.search.result': z.object({
+    type: z.literal('library.artifact.search.result'),
+    requestId: z.string(),
+    artifacts: z.array(z.unknown()),
+  }),
+  'library.artifact.content': z.object({
+    type: z.literal('library.artifact.content'),
+    requestId: z.string(),
+    content: plainRecord,
+  }),
+  'library.artifact.created': z.object({
+    type: z.literal('library.artifact.created'),
+    artifact: plainRecord,
+  }),
+  'library.memory.search.result': z.object({
+    type: z.literal('library.memory.search.result'),
+    requestId: z.string(),
+    memories: z.array(z.unknown()),
+  }),
+  'library.memory.headerPreview.result': z.object({
+    type: z.literal('library.memory.headerPreview.result'),
+    requestId: z.string(),
+    preview: plainRecord,
+  }),
+  'library.import.sources': z.object({
+    type: z.literal('library.import.sources'),
+    requestId: z.string(),
+    sources: z.array(z.unknown()),
+  }),
+  'library.import.result': z.object({
+    type: z.literal('library.import.result'),
+    requestId: z.string(),
+    importedCount: z.number(),
+  }),
+  'library.backfill.result': z.object({
+    type: z.literal('library.backfill.result'),
+    requestId: z.string(),
+    artifactsAdded: z.number(),
+    memoriesAdded: z.number(),
+  }),
+  'library.skill.installed': z.object({
+    type: z.literal('library.skill.installed'),
+    requestId: z.string(),
+    path: z.string(),
+    created: z.boolean(),
+  }),
+  'library.changed': z.object({ type: z.literal('library.changed') }),
+  'library.error': z.object({ type: z.literal('library.error'), message: z.string() }),
+};
+
+const libraryEventSchemas = new Map<string, z.ZodTypeAny>(Object.entries(libraryEventTable));
+
+function isLibraryWireMessage(
+  value: unknown,
+): value is Extract<ServerWireMessage, { type: `library.${string}` }> {
+  if (!isRecord(value) || typeof value['type'] !== 'string') return false;
+  return libraryEventSchemas.get(value['type'])?.safeParse(value).success === true;
+}
+
 export function serverWireMessage(value: unknown): ServerWireMessage | null {
   if (isServerWireMessage(value)) return value;
-  if (
-    isRecord(value) &&
-    typeof value['type'] === 'string' &&
-    value['type'].startsWith('library.') &&
-    isServerEvent(value)
-  ) {
-    return value as Extract<ServerWireMessage, { type: `library.${string}` }>;
-  }
-  return null;
+  return isLibraryWireMessage(value) ? value : null;
 }
 
 const kitActivitySchema = z.object({
@@ -700,35 +753,7 @@ const serverEventTable: Record<ServerEvent['type'], z.ZodTypeAny> = {
     defaultVoice: z.string().optional(),
   }),
   'voice.error': appAndMessage,
-  'library.snapshot': z.object({ snapshot: plainRecord }),
-  'library.artifact.search.result': z.object({
-    requestId: z.string(),
-    artifacts: z.array(z.unknown()),
-  }),
-  'library.artifact.content': z.object({ requestId: z.string(), content: plainRecord }),
-  'library.artifact.created': z.object({ artifact: plainRecord }),
-  'library.memory.search.result': z.object({
-    requestId: z.string(),
-    memories: z.array(z.unknown()),
-  }),
-  'library.memory.headerPreview.result': z.object({ requestId: z.string(), preview: plainRecord }),
-  'library.import.sources': z.object({
-    requestId: z.string(),
-    sources: z.array(z.unknown()),
-  }),
-  'library.import.result': z.object({ requestId: z.string(), importedCount: z.number() }),
-  'library.backfill.result': z.object({
-    requestId: z.string(),
-    artifactsAdded: z.number(),
-    memoriesAdded: z.number(),
-  }),
-  'library.skill.installed': z.object({
-    requestId: z.string(),
-    path: z.string(),
-    created: z.boolean(),
-  }),
-  'library.changed': z.object({}),
-  'library.error': z.object({ message: z.string() }),
+  ...libraryEventTable,
 };
 
 const serverEventSchemas = new Map<string, z.ZodTypeAny>(Object.entries(serverEventTable));

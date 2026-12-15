@@ -63,16 +63,18 @@ export function distributeRects(rects: readonly FrameRect[], axis: DistributeAxi
   const span = (rect: FrameRect) => (horizontal ? rect.width : rect.height);
   const start = (rect: FrameRect) => (horizontal ? rect.x : rect.y);
 
-  const order = spread.map((_, index) => index).sort((a, b) => start(spread[a]) - start(spread[b]));
-  const first = spread[order[0]];
-  const last = spread[order[order.length - 1]];
+  const ordered = spread
+    .map((rect, index) => ({ rect, index }))
+    .sort((a, b) => start(a.rect) - start(b.rect));
+  const first = ordered.at(0)?.rect;
+  const last = ordered.at(-1)?.rect;
+  if (!first || !last) return spread;
   const covered = spread.reduce((total, rect) => total + span(rect), 0);
   const gap = (start(last) + span(last) - start(first) - covered) / (spread.length - 1);
   if (gap < 0) return spread;
 
   let edge = start(first);
-  for (const index of order) {
-    const rect = spread[index];
+  for (const { rect, index } of ordered) {
     spread[index] = horizontal ? { ...rect, x: edge } : { ...rect, y: edge };
     edge += span(rect) + gap;
   }

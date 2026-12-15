@@ -1,7 +1,3 @@
-export function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
 let utf8Encoder: TextEncoder | undefined;
 
 export function utf8ByteLength(value: string): number {

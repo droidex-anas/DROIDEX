@@ -4,11 +4,7 @@
 import { z } from 'zod';
 import { kitSaveShape } from './canvasMcpDesignSystemSave.js';
 import { annotateCanvasInputSchema } from './canvasAnnotationSchema.js';
-import {
-  arrangeFramesInputSchema,
-  elementStylesSchema,
-  removeFramesInputSchema,
-} from '@droidex/protocol/wire';
+import { elementStylesSchema, removeFramesInputSchema } from '@droidex/protocol/wire';
 import { catalogNameSchema } from './kitCatalog.js';
 import { MAX_PROJECT_PATH_LENGTH } from './projectPaths.js';
 import {

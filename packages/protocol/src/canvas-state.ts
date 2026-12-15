@@ -2,18 +2,20 @@ import type { z } from 'zod/v3';
 import type {
   canvasBuildStateSchema,
   canvasDiagnosticSchema,
+  designSystemAdherenceSchema,
+  outlineNodeSchema,
+  sourceElementSchema,
+  sourceOutlineSchema,
+} from './wire/canvasCore.js';
+import type {
   canvasSeedSchema,
   canvasTurnContextSchema,
   designRefSchema,
-  designSystemAdherenceSchema,
   elementRefSchema,
   frameRectSchema,
-  outlineNodeSchema,
   revisionRefSchema,
-  sourceElementSchema,
   sourceFilesSchema,
-  sourceOutlineSchema,
-} from './wire/canvasCore.js';
+} from './wire/canvasInputs.js';
 import type {
   canvasChangeSchema,
   canvasFrameSchema,

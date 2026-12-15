@@ -10,7 +10,7 @@ import type {
   switchRevisionInputSchema,
   undoRemovalInputSchema,
   writeFilesInputSchema,
-} from './wire/canvasCore.js';
+} from './wire/canvasInputs.js';
 import type {
   canvasErrorCodeSchema,
   canvasErrorSchema,
