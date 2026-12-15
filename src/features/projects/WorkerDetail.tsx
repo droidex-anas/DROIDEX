@@ -5,7 +5,6 @@ import { sessionIsLive } from '../../lib/sessions';
 import { AutoFixPr } from '../../components/AutoFixPr';
 import PermissionInline from '../../components/PermissionInline';
 import PromptInput from '../../components/PromptInput';
-import { Button } from '../../components/ui/Button';
 import { SessionFeed } from './SessionFeed';
 import { findWorker, workerAgent } from './projectNames';
 import { workerStatus } from './statusWords';
@@ -58,12 +57,16 @@ export function WorkerDetail({
           provider={harness}
           modelId={session?.modelId ?? worker.modelId}
         />
-        {sharedWith && <SharedWorktreeMark from={workerAgent(project, sharedWith)} />}
+        {sharedWith && <SharedWorktreeMark from={workerAgent(sharedWith)} />}
         <span className="flex-1" />
         {worker.state === 'done' && (
-          <Button variant="ghost" size="sm" className="-my-1" onClick={onOpenHandoff}>
-            Handoff
-          </Button>
+          <button
+            type="button"
+            onClick={onOpenHandoff}
+            className="rounded-sm text-label text-secondary underline-offset-2 transition-colors hover:text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+          >
+            Open handoff
+          </button>
         )}
         {session ? (
           <WorkerPullRequest

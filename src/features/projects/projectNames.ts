@@ -11,33 +11,23 @@ import type {
 
 const LEAD_NAME = 'Lead';
 
-/** How an avatar draws an agent: a worker by its seed, the lead as the Projects flag. */
-export type AgentFace = { kind: 'lead' } | { kind: 'worker'; seed: string; working: boolean };
-
-/** One agent as the user meets it: its name, its face and its harness. */
+/** One agent as the user meets it: its name, its harness, and whether it leads. */
 export interface ProjectAgent {
   key: string;
   name: string;
   harness: ProviderKind;
-  face: AgentFace;
+  lead: boolean;
 }
 
 export function leadAgent(project: ProjectView): ProjectAgent {
-  return { key: 'lead', name: LEAD_NAME, harness: project.lead.provider, face: { kind: 'lead' } };
+  return { key: 'lead', name: LEAD_NAME, harness: project.lead.provider, lead: true };
 }
 
-/** A worker seeded by its Project too, so the same worker looks the same everywhere. */
 export function workerAgent(
-  project: ProjectView,
   worker: ProjectWorkerView,
   harness: ProviderKind = worker.harness,
 ): ProjectAgent {
-  return {
-    key: worker.id,
-    name: worker.title,
-    harness,
-    face: { kind: 'worker', seed: project.id + worker.id, working: worker.state === 'working' },
-  };
+  return { key: worker.id, name: worker.title, harness, lead: false };
 }
 
 export function findTask(project: ProjectView, taskId: string): ProjectTaskView | undefined {

@@ -3,9 +3,24 @@ import type { TranscriptEvent } from '@droidex/protocol';
 import type { ProjectToolLabel } from '../../lib/tools';
 import type { ProjectNotices } from './chatNoticeText';
 
-export const ProjectTranscript = createContext<{
-  labelTool: ProjectToolLabel;
-  notices: ProjectNotices;
-  Update: ComponentType<{ call: TranscriptEvent; result: TranscriptEvent | undefined }>;
-  ReplyOutputs: ComponentType<{ id: string }>;
-} | null>(null);
+/** How a Project chat tells its steps apart from an ordinary chat's. */
+export interface ProjectSteps {
+  /** The calls a Project chat leaves out: failures a later retry got past, and loading its own tools. */
+  hiddenSteps: (
+    events: readonly TranscriptEvent[],
+    resultByCall: ReadonlyMap<TranscriptEvent, TranscriptEvent>,
+    live: boolean,
+  ) => ReadonlySet<TranscriptEvent>;
+  /** A Project step said in one quiet sentence: a failure that stood, or tools it loaded. */
+  quietStep: (call: TranscriptEvent, output: string, failed: boolean) => string | undefined;
+}
+
+export const ProjectTranscript = createContext<
+  | (ProjectSteps & {
+      labelTool: ProjectToolLabel;
+      notices: ProjectNotices;
+      Update: ComponentType<{ call: TranscriptEvent; result: TranscriptEvent | undefined }>;
+      ReplyOutputs: ComponentType<{ id: string }>;
+    })
+  | null
+>(null);

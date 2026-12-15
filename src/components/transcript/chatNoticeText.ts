@@ -52,6 +52,8 @@ export interface ChatNotice {
   /** Who spoke, drawn, such as a Project worker's face; the notice's own mark otherwise. */
   mark?: ReactNode;
   body: string;
+  /** The row's line when the body's opening is not what it says, such as a brief's title. */
+  preview?: string;
   /** Words the user wrote, or one agent's words to another, passed on by DROIDEX. */
   from?: 'user' | 'agent';
 }

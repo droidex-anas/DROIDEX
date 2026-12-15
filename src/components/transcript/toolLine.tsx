@@ -136,6 +136,14 @@ export function ToolLine({
   const inlineImages = !expandable ? (images ?? []) : [];
   // An MCP tool wears its server's mark instead of spelling its source.
   const mark = useToolSourceMark(call.source);
+  const quiet = interrupted ? undefined : project?.quietStep(event, out, error);
+  if (quiet) {
+    return (
+      <RowLine>
+        <span className="min-w-0 text-muted">{quiet}</span>
+      </RowLine>
+    );
+  }
   const verb = (
     <span className="flex shrink-0 items-center">
       {mark && <LinkBadge link={mark} />}

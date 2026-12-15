@@ -313,7 +313,7 @@ function PromptCard({
         <span className="shrink-0 text-caption text-muted">{ask.kind}</span>
         {(worker ?? task) && (
           <span className="flex min-w-0 max-w-full items-center gap-1.5 text-caption text-muted">
-            {worker && <ProjectAgentAvatar agent={workerAgent(project, worker)} />}
+            {worker && <ProjectAgentAvatar agent={workerAgent(worker)} />}
             <span className="truncate">{worker?.title ?? task?.title}</span>
           </span>
         )}

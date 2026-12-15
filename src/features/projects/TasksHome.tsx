@@ -1,4 +1,4 @@
-import { useEffect, type ReactNode } from 'react';
+import { useLayoutEffect, type ReactNode } from 'react';
 import type {
   ArtifactRecord,
   ProjectPlan,
@@ -59,9 +59,10 @@ export function TasksHome({
     (a, b) => (specs.get(a.id)?.order ?? 0) - (specs.get(b.id)?.order ?? 0),
   );
   const groups = groupTasks(tasks, needsYou);
-  // With nothing else left, Done is the whole story, so it opens by itself.
+  // With nothing else left, Done is the whole story, so it opens by itself,
+  // before the closed list is ever painted.
   const allDone = tasks.length > 0 && groups.done.length === tasks.length;
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (allDone) onDoneOpen(true);
   }, [allDone, onDoneOpen]);
 
@@ -176,7 +177,7 @@ function TaskRow({
   const reporter = task.workers.findLast((worker) => worker.pullRequestUrl) ?? latest;
   const pullRequest = useWorkerPullRequest(reporter);
   const files = task.workers.findLast((worker) => worker.changedFiles !== undefined)?.changedFiles;
-  const agents = task.workers.map((worker) => workerAgent(project, worker));
+  const agents = task.workers.map((worker) => workerAgent(worker));
   const open = latest
     ? () => {
         onOpenWorker(latest.id);
@@ -186,7 +187,7 @@ function TaskRow({
   return (
     <li data-testid="project-task">
       <Tooltip
-        label={<TaskCard project={project} task={task} spec={spec} />}
+        label={<TaskCard task={task} spec={spec} />}
         variant="card"
         placement="left-start"
         className="block min-w-0"
@@ -246,15 +247,7 @@ function TaskRow({
 
 /* What a row leaves out: who works on the task and on what, then what
    finishes it, what verified it, and what it takes for granted. */
-function TaskCard({
-  project,
-  task,
-  spec,
-}: {
-  project: ProjectView;
-  task: ProjectTaskView;
-  spec: ProjectPlanTask | undefined;
-}) {
+function TaskCard({ task, spec }: { task: ProjectTaskView; spec: ProjectPlanTask | undefined }) {
   const worker = task.workers.at(-1);
   const notes = [
     { label: 'Done when', text: spec?.doneWhen ?? '' },
@@ -263,7 +256,7 @@ function TaskCard({
   ].filter((note) => note.text);
   return (
     <HoverCard
-      icon={worker && <ProjectAgentAvatar agent={workerAgent(project, worker)} />}
+      icon={worker && <ProjectAgentAvatar agent={workerAgent(worker)} />}
       context={worker ? <WorkerContext worker={worker} /> : spec && PROVIDER_LABELS[spec.harness]}
       title={task.title}
       notes={notes}

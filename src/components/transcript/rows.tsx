@@ -27,7 +27,7 @@ import { Caret, ChatSkeleton, Expand, linkify, useElapsed } from './primitives';
 import { ErrorLine, RowBody, RowToggle, ToolOutput, ToolPanel } from './row';
 import { CommandCard, CommandLine } from './commandCard';
 import { TranscriptImage } from '../media/TranscriptImage';
-import { ProjectTranscript } from './projectTranscript';
+import { ProjectTranscript, type ProjectSteps } from './projectTranscript';
 import { ToolLine } from './toolLine';
 import { imageRead, ToolFilesCard, type ExplorationCall } from './toolFilesCard';
 import { SkillCard } from './skillCard';
@@ -54,11 +54,15 @@ export function ThinkingItem({
 }) {
   const [open, setOpen] = useState(false);
   const elapsed = useElapsed(startTs, !!active);
+  const project = useContext(ProjectTranscript);
+  const timed = durationMs != null && durationMs >= 1000;
+  // In a Project chat, a thought with nothing to read and no time adds nothing.
+  if (project && !active && !timed && !text.trim()) return null;
   const label = active
     ? elapsed >= 1000
       ? `Thinking ${formatDuration(elapsed)}`
       : 'Thinking'
-    : durationMs != null && durationMs >= 1000
+    : timed
       ? `Thought for ${formatDuration(durationMs)}`
       : 'Thought';
   return (
@@ -479,6 +483,7 @@ export function renderToolEvents(
   live = false,
   detailed = false,
   onOpenReviewFile?: OpenReviewFileHandler,
+  project?: ProjectSteps,
 ): ReactNode[] {
   const rows: ToolRow[] = [];
   const pushRow = (node: ReactElement, step?: ToolRow['step']) => {
@@ -486,10 +491,11 @@ export function renderToolEvents(
   };
   const { resultByCall, consumed } = correlateResults(events);
   const recovered = recoveredFailures(events, resultByCall, live);
+  const hidden = project?.hiddenSteps(events, resultByCall, live);
   for (let i = 0; i < events.length; i++) {
     const e = events[i];
     if (e.kind === 'tool_call') {
-      if (recovered.has(e)) continue;
+      if (recovered.has(e) || hidden?.has(e)) continue;
       if (classifyEvent(e) === 'plan_update') {
         pushRow(<TodoChecklist key={e.id} event={e} />);
         continue;

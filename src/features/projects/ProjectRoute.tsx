@@ -100,7 +100,6 @@ function ProjectWorkspace({ project, leadPx }: { project: ProjectView; leadPx: n
   const pr = useStoreSelector((state) =>
     leadId ? linkedPr(state.chatMetadata[leadId]) : undefined,
   );
-  const done = project.tasks.filter((task) => task.state === 'done').length;
   const archived = project.archivedAt !== undefined;
   const waiting = useWaitingEntries(project).length;
 
@@ -145,14 +144,7 @@ function ProjectWorkspace({ project, leadPx }: { project: ProjectView; leadPx: n
           className="flex h-9 shrink-0 items-center gap-1.5 pr-2"
           style={{ paddingLeft: leadPx }}
         >
-          <h1 className="flex min-w-0 items-baseline gap-1.5 text-body-strong text-primary">
-            <span className="truncate">{project.name}</span>
-            {project.tasks.length > 0 && (
-              <span className="shrink-0 font-normal tabular-nums text-muted">
-                · {done} of {project.tasks.length} done
-              </span>
-            )}
-          </h1>
+          <h1 className="min-w-0 truncate text-body-strong text-primary">{project.name}</h1>
           {archived && <Badge>Archived</Badge>}
           <span className="flex-1" />
           {leadId && <AutoFixPr surface="header" appSessionId={leadId} pr={pr} />}

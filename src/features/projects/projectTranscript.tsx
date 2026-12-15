@@ -10,12 +10,15 @@ import { ProjectAgentAvatar } from './ProjectAgentAvatar';
 import { findTask, findWorker, leadAgent, plainWords, workerAgent } from './projectNames';
 import { ProjectUpdate, ReplyOutputs } from './ProjectUpdate';
 import { projectToolLabel } from './projectToolLabel';
+import { projectSteps } from './projectSteps';
 
 // Written by the sidecar's lead tools (leadTools.ts) into a worker's chat.
 const FORWARDED = /^Forwarded from project chat \(user message [^)\r\n]+\):\n\n/;
 const FROM_LEAD = 'From the lead:\n\n';
 const BRIEF = /^(?:You are continuing T[1-9][0-9]?\. [^\n]*\n\n)?# T[1-9][0-9]?: [^\n]*\ngoal: /;
 const BRIEF_HEADING = /^# T[1-9][0-9]?: /m;
+// A brief's goal line, to its first full stop.
+const GOAL = /^goal: (.+?(?:[.!?](?=\s)|$))/m;
 // A report's status (formats.ts HANDOFF_STATUSES) as what the worker did.
 const REPORTED = new Map([
   ['done', 'finished'],
@@ -47,8 +50,13 @@ export function projectTranscriptFor(project: ProjectView) {
     return {
       lead: said,
       body: '',
-      ...(worker && { mark: <ProjectAgentAvatar agent={workerAgent(project, worker)} /> }),
+      ...(worker && { mark: <ProjectAgentAvatar agent={workerAgent(worker)} /> }),
     };
+  };
+
+  const goal = (brief: string) => {
+    const sentence = GOAL.exec(brief)?.[1];
+    return sentence && plainWords(project, sentence);
   };
 
   const notices: ProjectNotices = (text) => {
@@ -71,6 +79,8 @@ export function projectTranscriptFor(project: ProjectView) {
           lead: 'Brief from the lead',
           mark: lead,
           body: plainWords(project, text.trim().replace(BRIEF_HEADING, '# ')),
+          // The goal's first sentence, not the title and label above it.
+          preview: goal(text),
           from: 'agent',
         },
       ];
@@ -80,6 +90,7 @@ export function projectTranscriptFor(project: ProjectView) {
 
   return {
     labelTool: projectToolLabel(project),
+    ...projectSteps(project),
     notices,
     Update: ProjectUpdate,
     ReplyOutputs,

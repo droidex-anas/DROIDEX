@@ -59,7 +59,7 @@ function Notice({ notice }: { notice: ChatNotice }) {
       >
         {notice.mark ?? MARK}
         <RowVerb>{notice.lead}</RowVerb>
-        <RowObject>{messagePreview(notice.body)}</RowObject>
+        <RowObject>{notice.preview ?? messagePreview(notice.body)}</RowObject>
         <Caret open={open} />
       </RowToggle>
       <RowBody open={open}>
