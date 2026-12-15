@@ -3,7 +3,7 @@ import { shallowEqual, useStoreSelector } from '../../hooks/useStore';
 import { Select } from '../../components/ui/Select';
 import HarnessSegments from '../providers/HarnessSegments';
 import { providerDefaultModel, providerModelCatalog } from '../providers/providerIdentity';
-import type { ProjectLeadChoice } from './client';
+import type { ProjectLeadChoice } from './projectCommands';
 
 const DEFAULT_MODEL = '';
 

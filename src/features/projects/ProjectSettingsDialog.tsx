@@ -3,7 +3,7 @@ import type { ProjectView } from '@droidex/protocol';
 import { Button } from '../../components/ui/Button';
 import { Dialog, DialogActions, DialogBody, DialogTitle } from '../../components/ui/Dialog';
 import { Field, Input } from '../../components/ui/Field';
-import { archiveProject, renameProject } from './client';
+import { archiveProject, renameProject } from './projectCommands';
 
 type Busy = 'save' | 'archive' | null;
 

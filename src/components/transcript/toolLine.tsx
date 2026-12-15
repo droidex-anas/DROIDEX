@@ -1,5 +1,5 @@
 import type { IconComponent } from '@droidex/icons';
-import { lazy, useState } from 'react';
+import { lazy, useContext, useState } from 'react';
 import type { TranscriptEvent } from '@droidex/protocol';
 import {
   describeToolCall,
@@ -17,6 +17,7 @@ import { RowBody, RowLine, RowObject, RowVerb, ToolOutput, ToolPanel } from './r
 import { ToolCallCard } from './commandCard';
 import { LinkBadge } from './LinkBadge';
 import { TranscriptImage } from '../media/TranscriptImage';
+import { ProjectTranscript } from './projectTranscript';
 import { useToolSourceMark } from './toolSourceMark';
 
 // What a call was asked and answered, in words; loaded when a row first opens.
@@ -104,7 +105,10 @@ export function ToolLine({
   label?: ToolCallLabel;
   icon?: IconComponent;
 }) {
-  const call = label ?? describeToolCall(event.toolName, event.toolArgs, { output, failed: error });
+  const project = useContext(ProjectTranscript);
+  const call =
+    label ??
+    describeToolCall(event.toolName, event.toolArgs, { output, failed: error }, project?.labelTool);
   const hasArgs =
     event.toolArgs !== null &&
     typeof event.toolArgs === 'object' &&

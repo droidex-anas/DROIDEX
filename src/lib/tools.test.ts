@@ -1,3 +1,4 @@
+import { projectToolLabel } from '../features/projects/projectToolLabel';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -185,9 +186,19 @@ test('describeToolCall categorises a namespaced tool by its bare name and keeps 
 
 test('resolve_task labels the target task on success and refusal', () => {
   const args = { task: 'T2', summary: 'Tests pass' };
-  const resolved = describeToolCall('mcp__droidex-project__resolve_task', args);
+  const resolved = describeToolCall(
+    'mcp__droidex-project__resolve_task',
+    args,
+    {},
+    projectToolLabel,
+  );
   assert.equal(`${resolved.verb} ${resolved.object}`, 'Resolved T2');
-  const refused = describeToolCall('droidex-project___resolve_task', args, { failed: true });
+  const refused = describeToolCall(
+    'droidex-project___resolve_task',
+    args,
+    { failed: true },
+    projectToolLabel,
+  );
   assert.equal(`${refused.verb} ${refused.object}`, "Didn't resolve T2");
 });
 
@@ -264,7 +275,7 @@ test('the sidebar chat tools say what they did to which chat, under any harness 
 
 test('a Project tool says what it did to the Project, under any harness prefix', () => {
   const tool = (name: string, args: Record<string, unknown>, output?: string, failed = false) => {
-    const label = describeToolCall(name, args, { output, failed });
+    const label = describeToolCall(name, args, { output, failed }, projectToolLabel);
     return `${label.verb} ${label.object}`.trim();
   };
   for (const name of [
@@ -277,7 +288,7 @@ test('a Project tool says what it did to the Project, under any harness prefix',
   }
   const project = (name: string) => `mcp__droidex-project__${name}`;
   const running = (name: string, args: Record<string, unknown>) => {
-    const label = describeToolCall(project(name), args);
+    const label = describeToolCall(project(name), args, {}, projectToolLabel);
     return `${label.liveVerb} ${label.object}`.trim();
   };
 
@@ -434,7 +445,7 @@ test('a Project tool says what it did to the Project, under any harness prefix',
 
 test('secrets, Auto-fix PR, gates and the Library read as what they did', () => {
   const tool = (name: string, args: Record<string, unknown>, output?: string, failed = false) => {
-    const label = describeToolCall(name, args, { output, failed });
+    const label = describeToolCall(name, args, { output, failed }, projectToolLabel);
     return `${label.verb} ${label.object}`.trim();
   };
   const chat = (name: string) => `mcp__droidex-sessions__${name}`;

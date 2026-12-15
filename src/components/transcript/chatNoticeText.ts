@@ -13,11 +13,8 @@ const MESSAGE_PREFIXES = [
   'From DROIDEX, not the user: an agent outside DROIDEX sent you a message.',
 ];
 const PROJECT_WAKE_PREFIX = 'From DROIDEX, not the user: your Project woke you.';
+const PROJECT_WAKE_HEAD = /^(.+?) \(wake [0-9a-f]{8}-[0-9a-f-]{27}\):$/;
 const REPORT_PREFIX = 'From DROIDEX, not the user: chats you started finished a turn.';
-// Written by the sidecar's lead tools (leadTools.ts) into a worker's chat.
-const FORWARDED = /^Forwarded from project chat \(user message [^)\r\n]+\):\n\n/;
-const FROM_LEAD = 'From the lead:\n\n';
-const BRIEF = /^(?:You are continuing T[1-9][0-9]?\. [^\n]*\n\n)?# T[1-9][0-9]?: [^\n]*\ngoal: /;
 // The wake heads (projectMessages.ts) that carry the user's or a worker's words.
 const USER_WAKE = 'The user sent a message';
 const WORKER_WAKE = 'A worker reported';
@@ -42,7 +39,6 @@ const LEGACY_LEAD_GUIDE =
   /^You lead a DROIDEX Project\.[\s\S]*?\n\n(?=From DROIDEX, not the user: )/;
 
 const MESSAGE_HEAD = /^(.+?)\s*\((?:thread|chat) [^)]+\):\s*$/;
-const PROJECT_WAKE_HEAD = /^(.+?) \(wake [0-9a-f]{8}-[0-9a-f-]{27}\):$/;
 const OUTSIDE_MESSAGE_HEAD = /^(Message from .+ outside DROIDEX):\s*$/;
 // "<title> (chat <id>) finished, <n> lines:" and exactly n lines of reply or error.
 const REPORT_HEAD = /^(.+) \(chat [^)]+\) (finished|failed), (\d+) lines?:$/;
@@ -56,12 +52,17 @@ export interface ChatNotice {
   from?: 'user' | 'agent';
 }
 
+export type ProjectNotices = (text: string) => ChatNotice[] | null | undefined;
+
 /**
  * What a prompt DROIDEX wrote says, one notice per message; null for the
  * user's own words. What the lead writes a worker carries no DROIDEX prefix,
  * so it reads as a notice only in a Project's chats.
  */
-export function chatNotices(saved: string | undefined, inProject = false): ChatNotice[] | null {
+export function chatNotices(
+  saved: string | undefined,
+  projectNotices?: ProjectNotices,
+): ChatNotice[] | null {
   if (!saved) return null;
   const text = saved.replace(LEGACY_LEAD_GUIDE, '');
   const started = STARTED.exec(text);
@@ -70,15 +71,6 @@ export function chatNotices(saved: string | undefined, inProject = false): ChatN
     return body ? [{ lead: `Started by ${started[1].replace(CHAT_ID, '')}`, body }] : null;
   }
   if (text.startsWith(REPORT_PREFIX)) return reports(text);
-  const forwarded = inProject && FORWARDED.exec(text);
-  if (forwarded)
-    return shown([
-      { lead: 'Forwarded from project chat', body: text.slice(forwarded[0].length), from: 'user' },
-    ]);
-  if (inProject && text.startsWith(FROM_LEAD))
-    return shown([{ lead: 'From the lead', body: text.slice(FROM_LEAD.length), from: 'agent' }]);
-  if (inProject && BRIEF.test(text))
-    return [{ lead: 'Brief from the lead', body: text.trim(), from: 'agent' }];
   // One message: its head is the second line, and everything after it is the
   // message, however much of it looks like another head.
   if (MESSAGE_PREFIXES.some((prefix) => text.startsWith(prefix))) {
@@ -86,6 +78,8 @@ export function chatNotices(saved: string | undefined, inProject = false): ChatN
     const lead = (MESSAGE_HEAD.exec(head) ?? OUTSIDE_MESSAGE_HEAD.exec(head))?.[1];
     return lead ? shown([{ lead, body: body.join('\n') }]) : null;
   }
+  const project = projectNotices?.(text);
+  if (project !== undefined) return project;
   if (text.startsWith(PROJECT_WAKE_PREFIX)) return wakes(text, PROJECT_WAKE_HEAD);
   if (LEGACY_WAKE_PREFIXES.some((prefix) => text.startsWith(prefix)))
     return wakes(text, MESSAGE_HEAD);
@@ -138,7 +132,7 @@ function reporter(report: string): string {
 }
 
 // A one-line notice has no body; the user's words always do.
-function shown(notices: ChatNotice[]): ChatNotice[] | null {
+export function shown(notices: ChatNotice[]): ChatNotice[] | null {
   const kept = notices
     .map((notice) => ({ ...notice, body: notice.body.trim() }))
     .filter((notice) => notice.body || (notice.lead && notice.from !== 'user'));

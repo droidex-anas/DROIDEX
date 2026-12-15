@@ -18,14 +18,17 @@ import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
 import { EmptyState } from '../../components/ui/EmptyState';
 import { Tooltip } from '../../components/ui/Tooltip';
+import { ProjectTranscript } from '../../components/transcript/projectTranscript';
 import { ToolActionsContext, type ToolActions } from '../../components/transcript/toolActions';
 import { viewRowLeadPx } from '../tabs/tabStrip';
-import { readProjectPlan, useProjects } from './client';
+import { useProjects } from './client';
+import { readProjectPlan } from './projectCommands';
 import { LeadChat } from './LeadChat';
 import { PANEL_WIDTH, ProjectPanel, type PanelView } from './ProjectPanel';
 import { ProjectMenu } from './ProjectMenu';
 import { useProjectOutputs } from './projectOutputs';
 import { ProjectTaskTitles } from './projectTaskTitles';
+import { projectTranscript } from './projectTranscript';
 import { useProjectRead } from './useProjectRead';
 import { useWaitingEntries } from './waitingEntries';
 
@@ -39,7 +42,12 @@ export function ProjectRoute({ projectId }: { projectId: string }) {
   const project = projects.find((entry) => entry.id === projectId);
   const leadPx = useStoreSelector(viewRowLeadPx) ?? CONTENT_EDGE_PX;
 
-  if (project) return <ProjectWorkspace key={project.id} project={project} leadPx={leadPx} />;
+  if (project)
+    return (
+      <ProjectTranscript.Provider value={projectTranscript}>
+        <ProjectWorkspace key={project.id} project={project} leadPx={leadPx} />
+      </ProjectTranscript.Provider>
+    );
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div data-electron-drag-region className="h-9 shrink-0" />

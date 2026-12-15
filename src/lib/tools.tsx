@@ -1,7 +1,6 @@
-import { PROVIDER_KINDS, type TranscriptEvent } from '@droidex/protocol';
+import type { TranscriptEvent } from '@droidex/protocol';
 import { browserToolOf, describeBrowserCall } from './browserTools';
 import { isChildSessionTool } from './childSessionEvents';
-import { PROVIDER_LABELS } from '../features/providers/providerIdentity';
 import { pathFileName } from './pathDisplay';
 export { childSessionInfo, isChildSessionTool } from './childSessionEvents';
 
@@ -243,21 +242,33 @@ function describeScriptCall(
 }
 
 /** What a finished call came back with, for the labels that name what it acted on. */
-interface ToolCallOutcome {
+export interface ToolCallOutcome {
   output?: string;
   failed?: boolean;
 }
+
+export type ProjectToolLabel = (
+  tool: string,
+  args: Record<string, unknown>,
+  outcome: ToolCallOutcome,
+) => ToolCallLabel;
 
 export function describeToolCall(
   name?: string,
   args?: unknown,
   outcome: ToolCallOutcome = {},
+  labelProjectTool?: ProjectToolLabel,
 ): ToolCallLabel {
   const { cat, detail } = toolMeta(name, args);
   const a = args && typeof args === 'object' ? (args as Record<string, unknown>) : {};
   const droidex = droidexTool(name);
   if (droidex?.family === 'chat') return chatToolLabel(droidex.tool, a, outcome);
-  if (droidex?.family === 'project') return projectToolLabel(droidex.tool, a, outcome);
+  if (droidex?.family === 'project') {
+    if (labelProjectTool) return labelProjectTool(droidex.tool, a, outcome);
+    const label = humanizeToolName(droidex.tool);
+    const object = detail || toolArgumentSummary(a);
+    return { verb: label, liveVerb: label, object, objectKind: object ? 'text' : 'none' };
+  }
   if (droidex?.family === 'library') return libraryToolLabel(droidex.tool, a, outcome);
   const loaded = loadedTools(a);
   if (loaded) return loaded;
@@ -363,152 +374,16 @@ function said(
   };
 }
 
-// The Project's own files go by what they hold, never by their file names.
-const TEAM_FILES = new Map([
-  ['team', 'the team notes'],
-  ['plan', 'the plan'],
-  ['brief', 'the brief'],
-  ['handoff', 'the handoff'],
-  ['notes', 'the notes'],
-]);
+export const READ: Verbs = ['Read', 'Reading', 'read'];
+export const CHECKED: Verbs = ['Checked', 'Checking', 'check'];
 
-const GATE_KINDS = new Map([
-  ['merge-to-main', 'a merge to main'],
-  ['deploy', 'a deploy'],
-  ['delete', 'a deletion'],
-  ['spend', 'spending'],
-  ['send-outside', 'sending outside'],
-  ['change-goal', 'a goal change'],
-]);
-
-// Verb triples several labels share.
-const READ: Verbs = ['Read', 'Reading', 'read'];
-const CHECKED: Verbs = ['Checked', 'Checking', 'check'];
-const STARTED: Verbs = ['Started', 'Starting', 'start'];
-const ASKED: Verbs = ['Asked', 'Asking', 'ask'];
-const UPDATED: Verbs = ['Updated', 'Updating', 'update'];
-const POSTED: Verbs = ['Posted', 'Posting', 'post'];
-
-/* A Project tool's row says what it did, past tense and quiet; the task it
-   acted on is the object. A finished call's result names what the request
-   could not know, such as a queued start or a pull request's number. */
-function projectToolLabel(
-  tool: string,
-  args: Record<string, unknown>,
-  { output, failed }: ToolCallOutcome,
-): ToolCallLabel {
-  const task = typeof args.task === 'string' ? args.task : '';
-  const worker = `the ${task} worker`;
-  const result = toolResult(output);
-  switch (tool) {
-    case 'library_search':
-      return phrase(
-        failed,
-        ['Searched', 'Searching', 'search'],
-        'the Library for',
-        `"${cutTitle(args.query)}"`,
-      );
-    case 'library_add':
-      return phrase(
-        failed,
-        ['Saved', 'Saving', 'save'],
-        '',
-        `"${typeof args.title === 'string' ? args.title.trim() : ''}" to the Library`,
-      );
-    case 'start_agent': {
-      const started = phrase(failed, STARTED, 'a worker on', task);
-      return result.state === 'queued' && !failed
-        ? { ...started, verb: 'Queued a worker for' }
-        : started;
-    }
-    case 'route':
-      return phrase(failed, ['Ranked', 'Ranking', 'rank'], 'harnesses for', task);
-    case 'check_limits':
-      return phrase(failed, CHECKED, 'usage limits');
-    case 'message_agent':
-      return args.sender === 'user'
-        ? phrase(failed, ['Forwarded', 'Forwarding', 'forward'], 'your message to', task)
-        : phrase(failed, ['Messaged', 'Messaging', 'message'], '', worker);
-    case 'answer_agent': {
-      const asked = args.decision === undefined ? 'question' : 'permission request';
-      return phrase(failed, ['Answered', 'Answering', 'answer'], '', `${task}'s ${asked}`);
-    }
-    case 'interrupt_agent':
-      return args.mode === 'end'
-        ? phrase(failed, ['Ended', 'Ending', 'end'], '', worker)
-        : phrase(failed, ['Interrupted', 'Interrupting', 'interrupt'], '', worker);
-    case 'list_agents':
-      return phrase(failed, CHECKED, 'on the workers');
-    case 'read_handoff':
-      return phrase(failed, READ, '', `${task}'s handoff`);
-    case 'resolve_task':
-      return phrase(failed, ['Resolved', 'Resolving', 'resolve'], '', task);
-    case 'update_plan':
-      return phrase(failed, UPDATED, 'the plan');
-    case 'remember':
-      return phrase(failed, UPDATED, 'project memory');
-    case 'pr_status': {
-      const pr =
-        typeof result.number === 'number' ? `PR #${String(result.number)}` : `${task}'s PR`;
-      return phrase(failed, CHECKED, '', pr);
-    }
-    case 'set_wake':
-      return phrase(failed, ['Set', 'Setting', 'set'], 'a wake', wakeObject(args, result));
-    case 'ask_user':
-      return task
-        ? phrase(failed, ASKED, 'you about', task)
-        : phrase(failed, ASKED, 'you a question');
-    case 'notify_user':
-      if (args.kind === 'blocker')
-        return phrase(failed, ['Flagged', 'Flagging', 'flag'], 'a blocker on', task);
-      return phrase(failed, POSTED, args.kind === 'summary' ? 'the summary' : 'a result');
-    case 'rescue':
-      return phrase(failed, STARTED, 'a rescue for', task);
-    case 'move_task':
-      return phrase(failed, ['Offered', 'Offering', 'offer'], 'to move', task);
-    case 'read_transcript': {
-      const of = typeof result.task === 'string' ? `${result.task}'s transcript` : 'the transcript';
-      return phrase(failed, READ, '', of);
-    }
-    case 'report':
-      return result.rescued === true
-        ? phrase(
-            failed,
-            ['Wrote', 'Writing', 'write'],
-            'a fresh handoff for',
-            typeof result.task === 'string' ? result.task : '',
-          )
-        : reportLabel(args, result, failed);
-    case 'ask':
-      return phrase(failed, ASKED, 'the lead a question');
-    case 'read_team':
-      return phrase(
-        failed,
-        READ,
-        '',
-        (typeof args.file === 'string' ? TEAM_FILES.get(args.file) : undefined) ?? 'the team files',
-      );
-    case 'request_gate':
-      return phrase(
-        failed,
-        ASKED,
-        'you to approve',
-        (typeof args.kind === 'string' ? GATE_KINDS.get(args.kind) : undefined) ?? 'a step',
-      );
-    case 'pr_watch_set':
-    case 'pr_watch_status':
-      return prWatchLabel(tool, args, result, failed);
-    default:
-      return phrase(failed, ['Added', 'Adding', 'add'], 'a note:', cutTitle(args.title));
-  }
-}
 // A pull request's number, given as one or read from its URL.
-function pullNumber(value: unknown): string | undefined {
+export function pullNumber(value: unknown): string | undefined {
   if (typeof value === 'number') return String(value);
   return typeof value === 'string' ? /\/pull\/(\d+)/.exec(value)?.[1] : undefined;
 }
 
-function prWatchLabel(
+export function prWatchLabel(
   tool: string,
   args: Record<string, unknown>,
   result: Record<string, unknown>,
@@ -522,48 +397,7 @@ function prWatchLabel(
   return phrase(failed, verbs, 'Auto-fix PR', pr ? `on PR #${pr}` : '');
 }
 
-function wakeObject(args: Record<string, unknown>, result: Record<string, unknown>): string {
-  if (args.kind === 'pull-request') {
-    const pr = pullNumber(result.url);
-    if (pr) return `on PR #${pr}`;
-    return typeof args.task === 'string' ? `on ${args.task}'s PR` : 'on a PR';
-  }
-  if (args.kind === 'limit-reset') {
-    const harness = PROVIDER_KINDS.find((kind) => kind === args.harness);
-    return harness ? `at ${PROVIDER_LABELS[harness]}'s reset` : 'at a reset';
-  }
-  if (typeof result.at === 'string') {
-    const at = new Date(result.at);
-    if (!Number.isNaN(at.getTime()))
-      return `for ${at.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}`;
-  }
-  if (typeof args.in_minutes === 'number') return `in ${String(args.in_minutes)} minutes`;
-  return typeof args.at === 'string' ? `for ${args.at}` : '';
-}
-
-/* A worker's report names its task by the handoff it wrote, or by the message
-   that starts with it while the call is in flight. */
-function reportLabel(
-  args: Record<string, unknown>,
-  result: Record<string, unknown>,
-  failed: boolean | undefined,
-): ToolCallLabel {
-  const path = typeof result.handoff_path === 'string' ? result.handoff_path : '';
-  const message = typeof args.message === 'string' ? args.message : undefined;
-  const task = /^tasks\/(T\d+)\//.exec(path)?.[1] ?? /^(T\d+)\b/.exec(message ?? '')?.[1];
-  const status = typeof args.status === 'string' ? args.status : '';
-  // Done and stopped report to the lead even without a message.
-  if (message === undefined && status !== 'done' && status !== 'stopped')
-    return phrase(failed, UPDATED, '', task ? `${task}'s handoff` : 'the handoff');
-  return phrase(
-    failed,
-    ['Reported', 'Reporting', 'report'],
-    '',
-    [task, status].filter(Boolean).join(' '),
-  );
-}
-
-function cutTitle(value: unknown): string {
+export function cutTitle(value: unknown): string {
   const named = typeof value === 'string' ? value.trim() : '';
   return named.length > STARTED_TITLE_CHARS
     ? `${named.slice(0, STARTED_TITLE_CHARS - 1).trimEnd()}\u2026`
@@ -658,9 +492,9 @@ function startedChat(args: Record<string, unknown>): string {
 }
 
 // Done, live, and the bare verb a refusal negates: "Didn't check".
-type Verbs = [done: string, live: string, base: string];
+export type Verbs = [done: string, live: string, base: string];
 
-function phrase(
+export function phrase(
   failed: boolean | undefined,
   [done, live, base]: Verbs,
   thing: string,
@@ -725,7 +559,7 @@ function toolAnswer(output?: string): { title?: string; delivery?: string } {
   return { title: text(result.title), delivery: text(result.delivery) };
 }
 
-function toolResult(output?: string): Record<string, unknown> {
+export function toolResult(output?: string): Record<string, unknown> {
   if (!output) return {};
   let parsed: unknown;
   try {
