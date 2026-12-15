@@ -12,8 +12,8 @@ export interface ProjectSteps {
     resultByCall: ReadonlyMap<TranscriptEvent, TranscriptEvent>,
     live: boolean,
   ) => ReadonlySet<TranscriptEvent>;
-  /** Whether a feed item is a finished turn's fold that holds nothing once hidden steps are left out. */
-  hidesFold: (item: FeedItem) => boolean;
+  /** Whether a Project chat leaves a feed item out: Droid's MCP notice, or a finished fold left empty by hidden steps. */
+  hidesItem: (item: FeedItem) => boolean;
   /** A Project step said in one quiet sentence: a failure that stood, or tools it loaded. */
   quietStep: (call: TranscriptEvent, output: string, failed: boolean) => string | undefined;
 }

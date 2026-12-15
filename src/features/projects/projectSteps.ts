@@ -1,4 +1,6 @@
 import type { ProjectView, TranscriptEvent } from '@droidex/protocol';
+import type { FeedItem } from '../../components/chatFeed';
+import { isToolsStatus } from '../../components/transcript/chatNoticeText';
 import type { ProjectSteps } from '../../components/transcript/projectTranscript';
 import { droidexTool } from '../../lib/tools';
 import { plainWords } from './projectNames';
@@ -77,18 +79,18 @@ export function projectSteps(project: ProjectView): ProjectSteps {
       calls.every((call) => hidden.has(call))
     );
   };
+  // A settled fold's step that leaves nothing on screen.
+  const emptyStep = (item: FeedItem): boolean => {
+    if (item.type === 'status') return isToolsStatus(item.event.text ?? '');
+    if (item.type === 'tools') return hidesAll(item.events);
+    return item.type === 'thinking' && !item.event.text?.trim() && (item.durationMs ?? 0) < 1000;
+  };
   return {
     hiddenSteps,
-    hidesFold: (item) =>
-      item.type === 'worked' &&
-      item.runningSince == null &&
-      item.items.every(
-        (child) =>
-          (child.type === 'tools' && hidesAll(child.events)) ||
-          (child.type === 'thinking' &&
-            !child.event.text?.trim() &&
-            (child.durationMs ?? 0) < 1000),
-      ),
+    hidesItem: (item) => {
+      if (item.type === 'status') return isToolsStatus(item.event.text ?? '');
+      return item.type === 'worked' && item.runningSince == null && item.items.every(emptyStep);
+    },
     quietStep: (call, output, failed) => {
       const load = toolLoad(call);
       if (load) return `Loaded ${String(load.count)} tools`;

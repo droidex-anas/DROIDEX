@@ -229,7 +229,7 @@ export function MessageFeed({
   // item: the dock card renders right where that turn spawned its agents (live
   // while the turn is in flight) and folds into the turn's Worked group once
   // the turn completes.
-  // A Project leaves out a finished turn whose every step it hides: no fold, no rule, no gap.
+  // A Project leaves out what neither its lead nor the user acts on there: no row, no gap.
   const project = useContext(ProjectTranscript);
   const items = useMemo(() => {
     const feed =
@@ -241,7 +241,7 @@ export function MessageFeed({
         changes,
         density === 'compact',
       );
-    return asChunkedSequence(project ? feed.filter((item) => !project.hidesFold(item)) : feed);
+    return asChunkedSequence(project ? feed.filter((item) => !project.hidesItem(item)) : feed);
   }, [providedItems, events, pending, rich, changes, specContent, dockEnabled, density, project]);
   // Rows before the live turn are settled: interrupted calls never receive
   // results, so only the live turn may treat them as in flight.

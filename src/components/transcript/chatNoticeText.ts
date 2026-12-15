@@ -58,6 +58,32 @@ export interface ChatNotice {
   from?: 'user' | 'agent';
 }
 
+// Droid's word at session start that some MCP servers did not connect, then one
+// "- <server>: failed: <why>" line each.
+const MCP_STATUS = /^MCP status: [^\n]*tools are unavailable/;
+const MCP_SERVER = /^- ([^:\n]+): /gm;
+const FIRST_SENTENCE = /^[^\n]*?[.!?](?=\s)/;
+
+/**
+ * A harness status that says more than one line can: one notice naming it,
+ * opening onto the whole text. Undefined for a status of one sentence.
+ */
+export function statusNotice(text: string): ChatNotice | undefined {
+  if (MCP_STATUS.test(text))
+    return {
+      lead: 'Some tools are unavailable',
+      body: text,
+      preview: [...text.matchAll(MCP_SERVER)].map((server) => server[1]).join(', '),
+    };
+  const first = FIRST_SENTENCE.exec(text.trim())?.[0];
+  return first && first !== text.trim() ? { lead: first, body: text } : undefined;
+}
+
+/** Whether a status is Droid's MCP notice, which a Project's chats leave out. */
+export function isToolsStatus(text: string): boolean {
+  return MCP_STATUS.test(text);
+}
+
 export type ProjectNotices = (text: string) => ChatNotice[] | null | undefined;
 
 /**
