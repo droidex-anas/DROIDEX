@@ -2,30 +2,31 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import type { ProjectTaskView, ProjectWorkerState } from '@droidex/protocol';
+import type { ProjectView, ProjectWorkerState } from '@droidex/protocol';
 import { initialState, StaticStoreProvider } from '../../hooks/useStore';
 import { sessionSummary } from '../../test/sessionSummary';
 import { WorkerDetail } from './WorkerDetail';
 
 const URL = 'https://github.com/o/r/pull/7';
-const task: ProjectTaskView = {
-  id: 'T1',
-  title: 'Parse nested blocks',
-  state: 'done',
-  workers: [],
-};
+const title = 'Parse nested blocks';
 
 // `linkedOnly`: the worker never reported its PR; only its chat linked it.
 function render(state: ProjectWorkerState, archived = false, linkedOnly = false): string {
   const worker = {
     id: 'W1',
-    title: task.title,
+    title,
     label: 'builder',
     harness: 'droid' as const,
     appSessionId: 'w1',
     state,
     pullRequestUrl: linkedOnly ? undefined : URL,
   };
+  const project = {
+    id: 'p',
+    lead: { provider: 'droid' },
+    tasks: [{ id: 'T1', title, state: 'done', workers: [worker] }],
+    ...(archived && { archivedAt: 1 }),
+  } as unknown as ProjectView;
   const link = { url: URL, number: 7, title: 'Parser', state: 'OPEN', isDraft: false };
   return renderToStaticMarkup(
     createElement(StaticStoreProvider, {
@@ -35,7 +36,7 @@ function render(state: ProjectWorkerState, archived = false, linkedOnly = false)
         chatMetadata: linkedOnly ? { w1: { pullRequests: [{ ...link, headRefName: 'p' }] } } : {},
       },
       dispatch: () => {},
-      children: createElement(WorkerDetail, { task, worker, archived, onOpenHandoff: () => {} }),
+      children: createElement(WorkerDetail, { project, worker, onOpenHandoff: () => {} }),
     }),
   );
 }
@@ -43,7 +44,7 @@ function render(state: ProjectWorkerState, archived = false, linkedOnly = false)
 test("a done worker's open PR keeps Auto-fix PR, while it takes no messages", () => {
   const done = render('done');
   assert.match(done, /Auto-fix PR/);
-  assert.doesNotMatch(done, /Message W1/);
+  assert.doesNotMatch(done, /Message Parse nested blocks/);
 });
 
 test("a paused, queued or stopped worker's PR, or an archived Project's, only links out", () => {
@@ -53,6 +54,6 @@ test("a paused, queued or stopped worker's PR, or an archived Project's, only li
   for (const html of [...states.map((state) => render(state)), ...archived, ...linked]) {
     assert.doesNotMatch(html, /Auto-fix PR/);
     assert.match(html, /pull\/7/);
-    assert.doesNotMatch(html, /Message W1/);
+    assert.doesNotMatch(html, /Message Parse nested blocks/);
   }
 });

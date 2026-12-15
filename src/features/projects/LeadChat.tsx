@@ -116,12 +116,37 @@ export function LeadChat({
             after: answer.after,
             node: (
               <div className="mx-auto mb-6 min-w-0 max-w-transcript">
-                <AnsweredCard prompt={answer.prompt} answer={answer.answer} />
+                <AnsweredCard project={project} prompt={answer.prompt} answer={answer.answer} />
               </div>
             ),
           }),
         ),
-    [given, events],
+    [given, events, project],
+  );
+  // Every other answer is kept in the lead's chat as a row of its own.
+  const answeredNote = useCallback(
+    (event: TranscriptEvent) => {
+      const answer = recordedAnswer(event);
+      return (
+        answer && (
+          <div className="mx-auto mb-6 min-w-0 max-w-transcript">
+            <AnsweredCard project={project} prompt={answer.prompt} answer={answer.answer} />
+          </div>
+        )
+      );
+    },
+    [project],
+  );
+  // A question or failure the user answered reaches the lead in a wake, which
+  // the chat shows as the answered prompt rather than as the user's bubble.
+  const answerCard = useCallback(
+    (words: string) => {
+      const answer = answeredWords(words);
+      return (
+        answer && <AnsweredCard project={project} prompt={answer.prompt} answer={answer.answer} />
+      );
+    },
+    [project],
   );
   const prompts = (
     <InlinePrompts
@@ -198,25 +223,6 @@ export function LeadChat({
       )}
     </section>
   );
-}
-
-// Every other answer is kept in the lead's chat as a row of its own.
-function answeredNote(event: TranscriptEvent) {
-  const answer = recordedAnswer(event);
-  return (
-    answer && (
-      <div className="mx-auto mb-6 min-w-0 max-w-transcript">
-        <AnsweredCard prompt={answer.prompt} answer={answer.answer} />
-      </div>
-    )
-  );
-}
-
-// A question or failure the user answered reaches the lead in a wake, which
-// the chat shows as the answered prompt rather than as the user's bubble.
-function answerCard(words: string) {
-  const answer = answeredWords(words);
-  return answer && <AnsweredCard prompt={answer.prompt} answer={answer.answer} />;
 }
 
 /* Where the conversation moves on to another lead's chat, like the day

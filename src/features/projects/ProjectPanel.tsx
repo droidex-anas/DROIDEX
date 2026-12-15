@@ -1,4 +1,4 @@
-import { useContext, useEffect, useRef, type ReactNode, type RefObject } from 'react';
+import { useEffect, useRef, type ReactNode, type RefObject } from 'react';
 import { ArrowLeft, ExternalLink, PanelRight } from '@droidex/icons';
 import type { ArtifactRecord, ProjectPlan, ProjectView } from '@droidex/protocol';
 import { useStoreDispatch } from '../../hooks/useStore';
@@ -6,7 +6,7 @@ import { Button } from '../../components/ui/Button';
 import { Tooltip } from '../../components/ui/Tooltip';
 import { PaneResizeHandle } from '../../components/utility/PaneResizeHandle';
 import { ArtifactView, HandoffView } from './PanelPreviews';
-import { ProjectTaskTitles } from './projectTaskTitles';
+import { findWorker, taskName } from './projectNames';
 import { TasksHome } from './TasksHome';
 import type { ProjectRead } from './useProjectRead';
 import { WorkerDetail } from './WorkerDetail';
@@ -55,15 +55,12 @@ export function ProjectPanel({
   onResize: (width: number) => void;
   onResizeEnd: (width: number) => void;
 }) {
-  const titles = useContext(ProjectTaskTitles);
   const dispatch = useStoreDispatch();
   const backRef = useRef<HTMLButtonElement>(null);
   const view = views.at(-1);
   const openWorker = (workerId: string) => {
     onOpen({ kind: 'worker', workerId });
   };
-  const task = (workerId: string) =>
-    project.tasks.find((entry) => entry.workers.some(({ id }) => id === workerId));
   const depth = views.length;
 
   // Opening a view puts focus on the way back; coming home puts it on the heading.
@@ -95,29 +92,26 @@ export function ProjectPanel({
       </div>
     );
   } else if (view.kind === 'worker') {
-    const owner = task(view.workerId);
-    const worker = owner?.workers.find(({ id }) => id === view.workerId);
-    title = owner ? taskTitle(owner.id, titles) : view.workerId;
-    body =
-      owner && worker ? (
-        <WorkerDetail
-          key={worker.id}
-          task={owner}
-          worker={worker}
-          archived={project.archivedAt !== undefined}
-          onOpenHandoff={() => {
-            onOpen({
-              kind: 'handoff',
-              taskId: owner.id,
-              path: `tasks/${owner.id}/workers/${worker.id}/HANDOFF.md`,
-            });
-          }}
-        />
-      ) : (
-        <Gone />
-      );
+    const found = findWorker(project, view.workerId);
+    title = found?.worker.title ?? 'Worker';
+    body = found ? (
+      <WorkerDetail
+        key={found.worker.id}
+        project={project}
+        worker={found.worker}
+        onOpenHandoff={() => {
+          onOpen({
+            kind: 'handoff',
+            taskId: found.task.id,
+            path: `tasks/${found.task.id}/workers/${found.worker.id}/HANDOFF.md`,
+          });
+        }}
+      />
+    ) : (
+      <Gone />
+    );
   } else if (view.kind === 'handoff') {
-    title = `${view.taskId} handoff`;
+    title = `Handoff for ${taskName(project, view.taskId)}`;
     body = (
       <HandoffView
         key={view.path}
@@ -201,9 +195,4 @@ export function ProjectPanel({
 
 function Gone() {
   return <p className="px-4 pt-3 text-body text-muted">This worker is no longer in the plan.</p>;
-}
-
-function taskTitle(taskId: string, titles: ReadonlyMap<string, string>): string {
-  const title = titles.get(taskId);
-  return title ? `${taskId} · ${title}` : taskId;
 }

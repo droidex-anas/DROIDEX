@@ -28,7 +28,10 @@ export function shownTaskState(task: ProjectTaskView): ShownTaskState {
  * there alone, as `held`, even when it is done. One that waits on the user
  * stays in Running until its request reaches Needs you.
  */
-export function groupTasks(tasks: readonly ProjectTaskView[], needsYou: ReadonlySet<string>) {
+export function groupTasks(
+  tasks: readonly ProjectTaskView[],
+  needsYou: Pick<ReadonlySet<string>, 'has'>,
+) {
   const running: ProjectTaskView[] = [];
   const checking: ProjectTaskView[] = [];
   const paused: ProjectTaskView[] = [];

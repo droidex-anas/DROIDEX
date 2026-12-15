@@ -21,9 +21,12 @@ import { RowCaret } from '../../components/ui/Row';
 import { Tooltip } from '../../components/ui/Tooltip';
 import { PROVIDER_LABELS } from '../providers/providerIdentity';
 import { useTasksNeedingYou } from './waitingEntries';
+import { ProjectAgentAvatar, ProjectAgentStack } from './ProjectAgentAvatar';
+import { taskName, workerAgent, type ProjectAgent } from './projectNames';
 import { outputsByTask } from './projectOutputs';
-import { PullRequestChip, StateWord, WorkerHarness } from './TaskBadges';
-import { groupTasks, shownTaskState, type ShownTaskState } from './taskGroups';
+import { taskStatus, workerStatus, type Waited } from './statusWords';
+import { PullRequestChip, StatusLine, WorkerHarness } from './TaskBadges';
+import { groupTasks } from './taskGroups';
 import type { ProjectRead } from './useProjectRead';
 
 const OUTPUTS_SHOWN = 6;
@@ -65,9 +68,10 @@ export function TasksHome({
   const row = (task: ProjectTaskView) => (
     <TaskRow
       key={task.id}
+      project={project}
       task={task}
       spec={specs.get(task.id)}
-      needsYou={needsYou.has(task.id)}
+      waited={needsYou.get(task.id)}
       sessions={sessions}
       outputs={byTask.get(task.id)}
       onOpenWorker={onOpenWorker}
@@ -254,28 +258,31 @@ function RowFrame({
   );
 }
 
-function TitleLine({ id, title }: { id: string; title: string }) {
+/* A task's name, with the faces of the workers it has had. */
+function TitleLine({ title, agents }: { title: string; agents: ProjectAgent[] }) {
   return (
-    <span className="pointer-events-none flex min-w-0 items-baseline gap-2">
-      <span className="shrink-0 text-body-strong tabular-nums text-muted">{id}</span>
-      <span className="min-w-0 truncate text-body text-primary">{title}</span>
+    <span className="pointer-events-none flex min-w-0 items-center gap-2">
+      <span className="min-w-0 flex-1 truncate text-body text-primary">{title}</span>
+      {agents.length > 0 && <ProjectAgentStack agents={agents} />}
     </span>
   );
 }
 
 function TaskRow({
+  project,
   task,
   spec,
-  needsYou,
+  waited,
   sessions,
   outputs,
   onOpenWorker,
   onOpenArtifact,
 }: {
+  project: ProjectView;
   task: ProjectTaskView;
   spec: ProjectPlanTask | undefined;
-  /** Something about the task waits on the user, in the lead's chat. */
-  needsYou: boolean;
+  /** What the task waits on the user for, in the lead's chat. */
+  waited: Waited | undefined;
   sessions: Sessions;
   outputs: ArtifactRecord[] | undefined;
   onOpenWorker: (workerId: string) => void;
@@ -283,7 +290,7 @@ function TaskRow({
 }) {
   const [detailsOpen, setDetailsOpen] = useState(false);
   const latest = task.workers.findLast((worker) => worker.appSessionId);
-  const title = spec?.title ?? task.id;
+  const { title } = task;
   // A task no worker has started opens nothing, so its row shows its details in place.
   const showsDetails = !latest && spec !== undefined;
   let open: (() => void) | undefined;
@@ -300,29 +307,28 @@ function TaskRow({
   const session = worker?.appSessionId ? sessions[worker.appSessionId] : undefined;
   const provider = session?.provider ?? worker?.harness ?? spec?.harness;
   const pullRequests = new Set(pullRequestUrls(task)).size;
-  const state = shownTaskState(task);
+  const agents = task.workers.map((entry) =>
+    workerAgent(project, entry, sessionHarness(entry, sessions)),
+  );
 
   const card = (
     <RowFrame
-      label={showsDetails ? `Details of ${task.id}, ${title}` : `Open ${task.id}, ${title}`}
+      label={showsDetails ? `Details of ${title}` : `Open ${title}`}
       onOpen={open}
       expanded={showsDetails ? detailsOpen : undefined}
     >
-      {task.state === 'done' && !needsYou ? (
+      {task.state === 'done' && !waited ? (
         <span className="pointer-events-none flex min-w-0 items-center gap-2">
           <Check aria-hidden="true" className="size-icon-sm shrink-0 text-muted" />
-          <TitleLine id={task.id} title={title} />
+          <TitleLine title={title} agents={agents} />
         </span>
       ) : (
         <>
-          <TitleLine id={task.id} title={title} />
+          <TitleLine title={title} agents={agents} />
           {/* A planned task's group already says it is up next. */}
-          {(task.state !== 'planned' || needsYou) && (
-            <span className="pointer-events-none flex min-w-0 gap-1 text-caption text-muted">
-              <StateWord state={needsYou ? 'waiting on you' : state} />
-              {statusDetail(task, state) && (
-                <span className="min-w-0 truncate">· {statusDetail(task, state)}</span>
-              )}
+          {(task.state !== 'planned' || waited) && (
+            <span className="pointer-events-none flex min-w-0 text-caption">
+              <StatusLine status={taskStatus(project, task, waited)} />
             </span>
           )}
           {provider && !several && (
@@ -344,7 +350,7 @@ function TaskRow({
         <>
           {/* Disabled rather than dropped, so the toggle keeps focus as the details open. */}
           <Tooltip
-            label={<TaskDetails task={task} spec={spec} />}
+            label={<TaskDetails project={project} task={task} spec={spec} />}
             variant="card"
             placement="left"
             className="block min-w-0"
@@ -352,20 +358,21 @@ function TaskRow({
           >
             {card}
           </Tooltip>
-          {detailsOpen && <TaskDetails task={task} spec={spec} />}
+          {detailsOpen && <TaskDetails project={project} task={task} spec={spec} />}
         </>
       ) : (
         card
       )}
       {several && (
         <ul
-          aria-label={`${task.id} workers`}
+          aria-label={`Workers on ${title}`}
           data-testid="project-task-workers"
           className="flex flex-col pl-4"
         >
           {task.workers.map((entry) => (
             <WorkerRow
               key={entry.id}
+              project={project}
               worker={entry}
               session={entry.appSessionId ? sessions[entry.appSessionId] : undefined}
               onOpenWorker={onOpenWorker}
@@ -385,18 +392,21 @@ function TaskRow({
 }
 
 function WorkerRow({
+  project,
   worker,
   session,
   onOpenWorker,
 }: {
+  project: ProjectView;
   worker: ProjectWorkerView;
   session: SessionSummary | undefined;
   onOpenWorker: (workerId: string) => void;
 }) {
+  const harness = session?.provider ?? worker.harness;
   return (
     <li data-testid="project-worker">
       <RowFrame
-        label={`Open ${worker.id}, ${worker.label}`}
+        label={`Open ${worker.title} on ${PROVIDER_LABELS[harness]}`}
         className="py-1"
         onOpen={
           worker.appSessionId
@@ -407,13 +417,9 @@ function WorkerRow({
         }
       >
         <span className="pointer-events-none flex min-w-0 items-center gap-2 text-caption text-muted">
-          <span className="shrink-0 text-label tabular-nums text-secondary">{worker.id}</span>
-          <span className="shrink-0 text-secondary">{worker.label}</span>
-          <StateWord state={worker.state} />
-          <WorkerHarness
-            provider={session?.provider ?? worker.harness}
-            modelId={session?.modelId ?? worker.modelId}
-          />
+          <ProjectAgentAvatar agent={workerAgent(project, worker, harness)} />
+          <StatusLine status={workerStatus(worker)} />
+          <WorkerHarness provider={harness} modelId={session?.modelId ?? worker.modelId} />
         </span>
       </RowFrame>
     </li>
@@ -421,13 +427,21 @@ function WorkerRow({
 }
 
 /** The hover card's extras: what finishes the task, what verified it, and what it assumes. */
-function TaskDetails({ task, spec }: { task: ProjectTaskView; spec: ProjectPlanTask }) {
+function TaskDetails({
+  project,
+  task,
+  spec,
+}: {
+  project: ProjectView;
+  task: ProjectTaskView;
+  spec: ProjectPlanTask;
+}) {
   const rows: [string, string][] = [
     ['Done when', spec.doneWhen],
     ...(task.resolvedSummary ? [['Verified', task.resolvedSummary] as [string, string]] : []),
     ...spec.assumptions.map((assumption): [string, string] => ['Assumes', assumption]),
-    ['Owner', `${spec.owner} · ${PROVIDER_LABELS[spec.harness]}`],
-    ...(spec.reviews ? [['Reviews', spec.reviews] as [string, string]] : []),
+    ['Harness', PROVIDER_LABELS[spec.harness]],
+    ...(spec.reviews ? [['Reviews', taskName(project, spec.reviews)] as [string, string]] : []),
   ];
   return (
     <dl className="flex flex-col gap-1 px-3 py-2.5 text-left">
@@ -441,18 +455,15 @@ function TaskDetails({ task, spec }: { task: ProjectTaskView; spec: ProjectPlanT
   );
 }
 
-// The latest thing a worker said about the task, else what its state means.
-function statusDetail(task: ProjectTaskView, state: ShownTaskState): string | undefined {
-  let latest: ProjectWorkerView | undefined;
-  for (const worker of task.workers)
-    if (worker.lastReport && (worker.reportedAt ?? 0) >= (latest?.reportedAt ?? 0)) latest = worker;
-  if (latest?.lastReport) return latest.lastReport;
-  if (state === 'queued') return 'waiting for a free slot';
-  return undefined;
-}
-
 function pullRequestUrls(task: ProjectTaskView): string[] {
   return task.workers.flatMap((worker) => (worker.pullRequestUrl ? [worker.pullRequestUrl] : []));
+}
+
+/** The harness a worker runs on now: its chat's, once the chat is known. */
+function sessionHarness(worker: ProjectWorkerView, sessions: Sessions) {
+  return (
+    (worker.appSessionId ? sessions[worker.appSessionId]?.provider : undefined) ?? worker.harness
+  );
 }
 
 function countLabel(count: number, noun: string): string {

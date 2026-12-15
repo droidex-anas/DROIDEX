@@ -1,7 +1,23 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { projectTranscript } from '../../features/projects/projectTranscript';
+import type { ProjectView } from '@droidex/protocol';
+import { projectTranscriptFor } from '../../features/projects/projectTranscript';
 import { chatNotices } from './chatNoticeText';
+
+const project = {
+  id: 'p',
+  lead: { provider: 'droid' },
+  tasks: [
+    {
+      id: 'T2',
+      title: 'Write the migration',
+      workers: [{ id: 'W3', title: 'Write the migration', harness: 'codex', state: 'working' }],
+    },
+  ],
+} as unknown as ProjectView;
+const projectTranscript = projectTranscriptFor(project);
+const leads = (text: string) =>
+  chatNotices(text, projectTranscript.notices)?.map((notice) => notice.lead);
 
 test('a wake carrying several reports renders one card each, paragraphs intact', () => {
   // Written exactly as the Projects beta's wakePrompt wrote it.
@@ -119,15 +135,19 @@ test("a worker's report or request shows in the lead's chat as one line naming t
 test("a worker's chat shows the lead's brief and direction as the lead's, and forwarded words as the user's", () => {
   // Written exactly as the sidecar's lead tools write them.
   const brief = '# T2: Write the migration\ngoal: Ship 2.4\nyour words: none\n';
-  assert.deepEqual(chatNotices(brief, projectTranscript.notices), [
-    { lead: 'Brief from the lead', body: brief.trim(), from: 'agent' },
-  ]);
+  assert.deepEqual(
+    chatNotices(brief, projectTranscript.notices)?.map(({ lead, body }) => ({ lead, body })),
+    [
+      {
+        lead: 'Brief from the lead',
+        body: '# Write the migration\ngoal: Ship 2.4\nyour words: none',
+      },
+    ],
+  );
   const restart = `You are continuing T2. Read HANDOFF.md, then run git status.\n\n${brief}`;
   assert.equal(chatNotices(restart, projectTranscript.notices)?.[0]?.lead, 'Brief from the lead');
   const direction = 'From the lead:\n\nRebase on main.';
-  assert.deepEqual(chatNotices(direction, projectTranscript.notices), [
-    { lead: 'From the lead', body: 'Rebase on main.', from: 'agent' },
-  ]);
+  assert.deepEqual(leads(direction), ['From the lead']);
   assert.deepEqual(
     chatNotices(
       'Forwarded from project chat (user message m1):\n\nKeep the old flag.',
@@ -197,4 +217,24 @@ test('reports from started chats render one notice per chat, failures included',
     },
     { lead: 'Report from Changelog', body: 'Failed: out of space' },
   ]);
+});
+
+test("inside a Project, a worker's report or request names the worker, never its ids", () => {
+  const wake = (prompt: string) =>
+    [
+      'From DROIDEX, not the user: your Project woke you.',
+      '',
+      `A worker reported (wake 3f2a9c4e-1b7d-4e55-9a60-0c8d7e6f5a41):\n${prompt}`,
+    ].join('\n');
+  // Written exactly as the sidecar's ProjectService.report and workerTools.ask write them.
+  assert.deepEqual(leads(wake('T2 (W3, writer, Codex) reported done: T2 done: migrated')), [
+    'Write the migration reported: done',
+  ]);
+  assert.deepEqual(leads(wake('T2 (W3, writer, Codex) choice (request 9c1d): Which port?')), [
+    'Write the migration asked the lead',
+  ]);
+  assert.deepEqual(leads(wake('T2 (W3) is asking for permission (req-1): Run the checks')), [
+    'Write the migration is asking for permission',
+  ]);
+  assert.deepEqual(leads(wake('The draft is in tasks/T1.')), ['A worker reported']);
 });

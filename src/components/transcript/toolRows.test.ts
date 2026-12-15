@@ -1,11 +1,17 @@
 import { ProjectTranscript } from './projectTranscript';
-import { projectTranscript } from '../../features/projects/projectTranscript';
+import { projectTranscriptFor } from '../../features/projects/projectTranscript';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import type { TranscriptEvent } from '@droidex/protocol';
+import type { ProjectView, TranscriptEvent } from '@droidex/protocol';
 import { renderToolEvents } from './rows';
+
+const projectTranscript = projectTranscriptFor({
+  id: 'p',
+  lead: { provider: 'droid' },
+  tasks: [{ id: 'T1', title: 'Schema' }],
+} as unknown as ProjectView);
 
 let seq = 0;
 function pair(

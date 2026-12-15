@@ -3,7 +3,8 @@ import { ListTodo } from '@droidex/icons';
 import type { TranscriptEvent } from '@droidex/protocol';
 import { LibraryArtifactChip } from '../../components/composer/LibraryArtifactChip';
 import { MessageBody } from '../../components/MessageBody';
-import { ProjectTaskTitles } from './projectTaskTitles';
+import { CurrentProject } from './currentProject';
+import { findTask } from './projectNames';
 import { ProjectUpdateOutputs } from './projectUpdateOutputs';
 
 /* What a Project lead posted to the user with notify_user: the lead's own
@@ -16,7 +17,7 @@ export function ProjectUpdate({
   call: TranscriptEvent;
   result: TranscriptEvent | undefined;
 }) {
-  const titles = useContext(ProjectTaskTitles);
+  const project = useContext(CurrentProject);
   const args: Record<string, unknown> =
     call.toolArgs && typeof call.toolArgs === 'object' ? { ...call.toolArgs } : {};
   const text = typeof args.text === 'string' ? args.text : '';
@@ -27,13 +28,13 @@ export function ProjectUpdate({
         Didn&apos;t post an update{result.text ? `: ${result.text}` : ''}
       </p>
     );
-  const title = task ? titles.get(task) : undefined;
+  const title = task && project ? findTask(project, task)?.title : undefined;
   return (
     <div data-testid="project-update" className="flex flex-col gap-1">
-      {task && (
+      {title && (
         <span className="flex min-w-0 items-center gap-1.5 text-caption text-muted">
           <ListTodo aria-hidden="true" className="size-icon-sm shrink-0" />
-          <span className="truncate">{title ? `${task} · ${title}` : task}</span>
+          <span className="truncate">{title}</span>
         </span>
       )}
       <div className="text-prose text-primary">
