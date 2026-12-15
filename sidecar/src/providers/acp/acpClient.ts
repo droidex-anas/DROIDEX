@@ -71,6 +71,11 @@ export class AcpClient {
       ? jsonRpcLines(this.child.stdout)
       : rawStdoutStream(this.child.stdout);
     this.connection = app.connect(ndJsonStream(Writable.toWeb(this.child.stdin), readable));
+    this.child.stdin.on('error', (error) => {
+      if (this.stopping || this.isClosed) return;
+      this.connection.close(error);
+      this.child.kill('SIGKILL');
+    });
     this.child.on('error', (error) => {
       this.finish(error);
     });

@@ -6,17 +6,15 @@ import { promisify } from 'node:util';
 import type { EnvironmentReport, InstallChannel, PackageManagers } from '@droidex/protocol';
 import { childEnv } from './childEnv.js';
 
-const execFileAsync = promisify(execFile);
 const DEFAULT_WINDOWS_EXECUTABLE_EXTENSIONS = '.COM;.EXE;.BAT;.CMD';
 
-// Shared resolution order so what onboarding reports as "installed" is exactly
-// what DroidRuntime will spawn for login/update/session commands.
-const CLI_CANDIDATES = [
-  join(homedir(), '.factory', 'bin', 'droid'),
-  join(homedir(), '.local', 'bin', 'droid'),
-  '/opt/homebrew/bin/droid',
-  '/usr/local/bin/droid',
-];
+function execFileAsync(
+  command: string,
+  args: readonly string[],
+  options: { timeout: number; env?: NodeJS.ProcessEnv },
+) {
+  return promisify(execFile)(command, args, options);
+}
 
 export function isRunnableFile(path: string): boolean {
   return isExecutable(path) && statSync(path, { throwIfNoEntry: false })?.isFile() === true;
@@ -157,7 +155,15 @@ export function availableChannels(
 
 async function resolveCliPath(): Promise<string | undefined> {
   if (process.env.DROID_PATH && isExecutable(process.env.DROID_PATH)) return process.env.DROID_PATH;
-  for (const candidate of CLI_CANDIDATES) {
+  // Shared resolution order so what onboarding reports as "installed" is exactly
+  // what DroidRuntime will spawn for login/update/session commands.
+  const cliCandidates = [
+    join(homedir(), '.factory', 'bin', 'droid'),
+    join(homedir(), '.local', 'bin', 'droid'),
+    '/opt/homebrew/bin/droid',
+    '/usr/local/bin/droid',
+  ];
+  for (const candidate of cliCandidates) {
     if (isExecutable(candidate)) return candidate;
   }
   // A PATH hit is runnable by the runtime's `droid` fallback, so it stays

@@ -4,7 +4,7 @@ import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 
 import { childEnv } from '../../childEnv.js';
-import { resolveCliExecutable, resolveOnPathSync } from '../../Environment.js';
+import { isExecutable, resolveCliExecutable, resolveOnPathSync } from '../../Environment.js';
 
 // The ChatGPT desktop app ships its own Codex CLI and keeps it current. It is
 // the last resort, so a CLI the user installed always wins over it.

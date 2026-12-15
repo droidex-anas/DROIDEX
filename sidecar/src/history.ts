@@ -697,8 +697,7 @@ function optionalSessionSummaryFields(
     // A Codex thread stored without the record started before Canvas existed,
     // and one stored as 'at_start' started with the toolkit before v2, whose
     // tools DROIDEX no longer answers: neither can design.
-    ...(provider === 'codex' ? { canvasTools: start.canvasTools === 'v2' ? 'v2' : 'none' }
-      : {}),
+    ...(provider === 'codex' ? { canvasTools: start.canvasTools === 'v2' ? 'v2' : 'none' } : {}),
     ...(hasProjectThreadTag(sidecarSettings) ? { projectThread: true } : {}),
   };
 }

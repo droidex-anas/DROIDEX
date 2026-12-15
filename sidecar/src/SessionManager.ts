@@ -1112,6 +1112,14 @@ export class SessionManager {
     await this.adoption.adopt();
   }
 
+  appSessionIds(): string[] {
+    return this.history.appSessionIds();
+  }
+
+  sessionSummary(appSessionId: string): SessionSummary | undefined {
+    return this.registry.resolveSummary(appSessionId);
+  }
+
   connect(apiKey?: string): void {
     const factoryApiKey = this.runtime.factoryApiKey();
     this.runtime.connect(apiKey);

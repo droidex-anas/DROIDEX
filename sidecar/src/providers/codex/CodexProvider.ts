@@ -134,7 +134,7 @@ export class CodexProvider implements Provider {
     try {
       client = new AppServerClient(executable, tmpdir());
     } catch (error) {
-      return unavailable('error', errorMessage(error));
+      return unavailableStatus('codex', 'error', errMsg(error));
     }
     const deadline = { expired: false };
     const stop = () => {
