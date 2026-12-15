@@ -1,7 +1,7 @@
-import { lazy, memo, Suspense } from 'react';
+import { lazy, memo, Suspense, useContext } from 'react';
 import { hasAppBlock } from './appBlockRuntime';
 import { isAutomationProposalCall } from '../features/automations/toolNames';
-import { ProjectUpdate, ReplyOutputs } from '../features/projects/ProjectUpdate';
+import { ProjectTranscript } from './transcript/projectTranscript';
 import { isProjectUpdateCall } from '../lib/tools';
 import type { FileChange } from '../lib/diff';
 import type { OpenReviewFileHandler } from '../lib/reviewFocus';
@@ -103,7 +103,10 @@ function ToolGroupWithCards({
   onOpenReviewFile?: OpenReviewFileHandler;
 }) {
   const { proposals, remaining: unproposed } = splitAutomationProposals(events);
-  const { pairs: updates, remaining } = splitCalls(unproposed, isProjectUpdateCall);
+  const Update = useContext(ProjectTranscript)?.Update;
+  const { pairs: updates, remaining } = Update
+    ? splitCalls(unproposed, isProjectUpdateCall)
+    : { pairs: [], remaining: unproposed };
   const group = (groupEvents: TranscriptEvent[]) => (
     <ToolGroupItem
       events={groupEvents}
@@ -133,9 +136,8 @@ function ToolGroupWithCards({
       ))}
       {remaining.length > 0 ? group(remaining) : null}
       {/* A lead acts, then tells the user what came of it. */}
-      {updates.map(({ call, result }) => (
-        <ProjectUpdate key={call.id} call={call} result={result} />
-      ))}
+      {Update &&
+        updates.map(({ call, result }) => <Update key={call.id} call={call} result={result} />)}
     </div>
   );
 }
@@ -243,6 +245,7 @@ const AssistantMessage = memo(function AssistantMessage({
   /** In a Project chat, the event this reply shows on, under which its Library outputs sit. */
   projectReplyId?: string;
 }) {
+  const ReplyOutputs = useContext(ProjectTranscript)?.ReplyOutputs;
   const appOwnsLiveStatus = live && hasAppBlock(text);
   // A live echo of the pinned spec shows no caret of its own: the feed's
   // Working cue speaks for it, so there is never more than one live cue.
@@ -267,7 +270,7 @@ const AssistantMessage = memo(function AssistantMessage({
         </div>
       )}
       <MessageBody text={text} live={textStreaming} />
-      {projectReplyId !== undefined && <ReplyOutputs id={projectReplyId} />}
+      {ReplyOutputs && projectReplyId !== undefined && <ReplyOutputs id={projectReplyId} />}
       {hasActions ? (
         <ResponseActions
           text={copyTextForMessage(text)}
@@ -397,12 +400,13 @@ export const FeedItemView = memo(function FeedItemView({
   inlineDiffs = DEFAULT_TOOL_ACTIVITY.inlineDiffs,
   inProject,
 }: FeedItemViewProps) {
+  const project = useContext(ProjectTranscript);
   switch (item.type) {
     case 'message': {
       if (item.event.author === 'user') {
         // A started chat's brief and a message from another chat are DROIDEX
         // speaking, not the user.
-        const notices = chatNotices(item.event.text, inProject);
+        const notices = chatNotices(item.event.text, inProject ? project?.notices : undefined);
         if (notices) return <ChatNotices notices={notices} />;
         return <UserBubble event={item.event} />;
       }

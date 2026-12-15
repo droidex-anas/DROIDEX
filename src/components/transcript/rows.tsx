@@ -1,9 +1,10 @@
 import { Activity, Globe, Plan, SquareTerminal, type IconComponent } from '@droidex/icons';
 import { isImagePath } from '../../lib/localImage';
-import { lazy, useState, type ReactElement, type ReactNode } from 'react';
+import { lazy, useContext, useState, type ReactElement, type ReactNode } from 'react';
 import type { TranscriptEvent } from '@droidex/protocol';
 import {
   describeToolCall,
+  type ProjectToolLabel,
   droidexTool,
   routineKind,
   summarizeRoutine,
@@ -26,6 +27,7 @@ import { Caret, ChatSkeleton, Expand, linkify, useElapsed } from './primitives';
 import { ErrorLine, RowBody, RowToggle, ToolOutput, ToolPanel } from './row';
 import { CommandCard, CommandLine } from './commandCard';
 import { TranscriptImage } from '../media/TranscriptImage';
+import { ProjectTranscript } from './projectTranscript';
 import { ToolLine } from './toolLine';
 import { imageRead, ToolFilesCard, type ExplorationCall } from './toolFilesCard';
 import { SkillCard } from './skillCard';
@@ -376,11 +378,11 @@ interface ToolRow {
 
 // Lookups count by kind; repeats of one action name what they acted on;
 // anything else is counted as steps.
-function summarizeRun(steps: RunStep[]): string {
+function summarizeRun(steps: RunStep[], labelProjectTool: ProjectToolLabel | undefined): string {
   const kinds = steps.flatMap(({ call }) => routineKind(call.toolName, call.toolArgs) ?? []);
   if (kinds.length === steps.length) return summarizeRoutine(kinds);
   const labels = steps.map(({ call, output }) =>
-    describeToolCall(call.toolName, call.toolArgs, { output }),
+    describeToolCall(call.toolName, call.toolArgs, { output }, labelProjectTool),
   );
   const { verb } = labels[0];
   const count = String(steps.length);
@@ -409,7 +411,8 @@ function StepRun({ rows }: { rows: ToolRow[] }) {
   const [open, setOpen] = useState(false);
   const steps = rows.flatMap((row) => (row.step?.foldable ? [row.step] : []));
   const folds = steps.length > RUN_ROWS_SHOWN;
-  const summary = folds ? summarizeRun(steps) : '';
+  const project = useContext(ProjectTranscript);
+  const summary = folds ? summarizeRun(steps, project?.labelTool) : '';
   const keepOpen = () => {
     setOpen(true);
   };

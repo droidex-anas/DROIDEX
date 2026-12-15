@@ -7,7 +7,7 @@ import {
   loadBridgeHttpInfo,
   readLibraryArtifact,
 } from '../library/libraryClient';
-import { readProjectFile } from './client';
+import { readProjectFile } from './projectCommands';
 import { useProjectRead } from './useProjectRead';
 
 const BODY = 'min-h-0 flex-1 overflow-y-auto px-4 pb-4 pt-3 text-body';

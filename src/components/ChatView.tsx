@@ -3,7 +3,7 @@ import { useRef, useEffect, useMemo, useCallback, useState, Suspense, type React
 import { Button } from './ui/Button';
 import { ChatHeader } from './ChatHeader';
 import type { ChatTitleActions } from './ChatTitleMenu';
-import { copySessionLink } from './SessionContextMenu';
+import { copySessionLink } from '../lib/sessionClipboard';
 import { useRenameChat } from '../hooks/useSidebarRowActions';
 import { useStoreDispatch, useStoreSelector, type AppState } from '../hooks/useStore';
 import { LazyDesignColumnHeader } from '../lib/lazySurfaces';

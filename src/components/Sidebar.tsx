@@ -1,5 +1,5 @@
 import { ACTIVITY_LABELS, canSettleSession } from '../lib/sidebarActivity';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useStoreDispatch, useStoreSelector, type AppState } from '../hooks/useStore';
 import { useDocumentVisible } from '../hooks/useDocumentVisible';
 import { pickDirectory } from '../lib/desktop';
@@ -33,7 +33,8 @@ import { useSidebarRowActions } from '../hooks/useSidebarRowActions';
 import { useSessionWorkspaceContexts } from '../hooks/useSessionWorkspaceContexts';
 import { sessionModelDisplay } from '../features/providers/sessionModelDisplay';
 import { useForkChat } from '../hooks/useForkChat';
-import { SessionContextMenu } from './SessionContextMenu';
+import { LazyBoundary } from './ui/LazyBoundary';
+import { toast } from '../lib/toast';
 import { SessionRow } from './SidebarSessionRow';
 import { sameSessionsExceptTelemetry, sessionIsLive, sessionIsUnread } from '../lib/sessions';
 import { isListedChat } from '../lib/listedChats';
@@ -46,6 +47,8 @@ import { SidebarFooter } from './SidebarFooter';
 import { SidebarNavigation } from './SidebarNavigation';
 import { SidebarProjects } from '../features/projects/SidebarProjects';
 import { useRemoteLaunchCard } from '../features/remote/useRemoteLaunchCard';
+
+const SessionContextMenu = lazy(() => import('./SessionContextMenu'));
 
 function selectSidebarState(current: AppState) {
   return {
@@ -489,60 +492,69 @@ export default function Sidebar({
       />
 
       {menuTarget && (
-        <SessionContextMenu
-          // A fresh menu per row: one reopened on another row mid-fade would keep
-          // the first row's placement and skip its entrance.
-          key={menuTarget.appSessionId}
-          open={rowMenu !== null}
-          anchorRef={menuTarget.anchorRef}
-          anchorPoint={menuTarget.anchorPoint}
-          settled={rowMenuSession ? statusFor(rowMenuSession) === 'settled' : false}
-          onToggleSettled={
-            rowMenuSession && canSettleSession(statusFor(rowMenuSession))
-              ? () => {
-                  toggleSettled(rowMenuSession);
+        <LazyBoundary
+          onError={() => {
+            closeRowMenu();
+            toast.error('Chat actions could not load. Reload the window to try again.');
+          }}
+        >
+          <SessionContextMenu
+            // A fresh menu per row: one reopened on another row mid-fade would keep
+            // the first row's placement and skip its entrance.
+            key={menuTarget.appSessionId}
+            open={rowMenu !== null}
+            anchorRef={menuTarget.anchorRef}
+            anchorPoint={menuTarget.anchorPoint}
+            settled={rowMenuSession ? statusFor(rowMenuSession) === 'settled' : false}
+            onToggleSettled={
+              rowMenuSession && canSettleSession(statusFor(rowMenuSession))
+                ? () => {
+                    toggleSettled(rowMenuSession);
+                  }
+                : undefined
+            }
+            pinned={isChatPinned(chatMetadata[menuTarget.appSessionId])}
+            cwd={rowMenuSession?.cwd}
+            {...(rowMenuSession
+              ? {
+                  provider: rowMenuSession.provider,
+                  resumeSessionId: sessionResumeId(rowMenuSession),
                 }
-              : undefined
-          }
-          pinned={isChatPinned(chatMetadata[menuTarget.appSessionId])}
-          cwd={rowMenuSession?.cwd}
-          {...(rowMenuSession
-            ? {
-                provider: rowMenuSession.provider,
-                resumeSessionId: sessionResumeId(rowMenuSession),
-              }
-            : {})}
-          providerSessionId={rowMenuSession?.providerSessionId}
-          onOpenInTab={() => {
-            handleOpenInTab(menuTarget.appSessionId);
-          }}
-          onRename={() => {
-            rowActions.startRenaming(menuTarget.appSessionId);
-          }}
-          {...(rowMenuSession && !rowMenuSession.missionId && !rowMenuSession.streaming
-            ? {
-                onFork: () => {
-                  forkChat(
-                    rowMenuSession.appSessionId,
-                    chatDisplayTitle(rowMenuSession, chatMetadata[rowMenuSession.appSessionId]),
-                  );
-                },
-              }
-            : {})}
-          onTogglePin={() => {
-            dispatch({
-              type: isChatPinned(chatMetadata[menuTarget.appSessionId]) ? 'UNPIN_CHAT' : 'PIN_CHAT',
-              appSessionId: menuTarget.appSessionId,
-            });
-          }}
-          onArchive={() => {
-            dispatch({ type: 'ARCHIVE_CHAT', appSessionId: menuTarget.appSessionId });
-          }}
-          onCopyMarkdown={() => {
-            handleCopyMarkdown(menuTarget.appSessionId);
-          }}
-          onClose={closeRowMenu}
-        />
+              : {})}
+            providerSessionId={rowMenuSession?.providerSessionId}
+            onOpenInTab={() => {
+              handleOpenInTab(menuTarget.appSessionId);
+            }}
+            onRename={() => {
+              rowActions.startRenaming(menuTarget.appSessionId);
+            }}
+            {...(rowMenuSession && !rowMenuSession.missionId && !rowMenuSession.streaming
+              ? {
+                  onFork: () => {
+                    forkChat(
+                      rowMenuSession.appSessionId,
+                      chatDisplayTitle(rowMenuSession, chatMetadata[rowMenuSession.appSessionId]),
+                    );
+                  },
+                }
+              : {})}
+            onTogglePin={() => {
+              dispatch({
+                type: isChatPinned(chatMetadata[menuTarget.appSessionId])
+                  ? 'UNPIN_CHAT'
+                  : 'PIN_CHAT',
+                appSessionId: menuTarget.appSessionId,
+              });
+            }}
+            onArchive={() => {
+              dispatch({ type: 'ARCHIVE_CHAT', appSessionId: menuTarget.appSessionId });
+            }}
+            onCopyMarkdown={() => {
+              handleCopyMarkdown(menuTarget.appSessionId);
+            }}
+            onClose={closeRowMenu}
+          />
+        </LazyBoundary>
       )}
     </aside>
   );

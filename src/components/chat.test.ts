@@ -10,6 +10,8 @@ import { fetchSizeBadge, WebFetchCard } from './transcript/webCards';
 import { WebFetchBody } from './transcript/webCardBodies';
 import { UserBubble } from './transcript/UserBubble';
 import { MessageFeed } from './MessageFeed';
+import { ProjectTranscript } from './transcript/projectTranscript';
+import { projectTranscript } from '../features/projects/projectTranscript';
 import { ProjectUpdateOutputs } from '../features/projects/projectUpdateOutputs';
 import { DiffCard } from './DiffView';
 import { buildFeed, sameFeedEvents, type FeedItem } from './chatFeed';
@@ -675,13 +677,17 @@ test("a Project lead's prose reply shows the Library outputs it announces", () =
   const render = (inProject: boolean) =>
     renderToStaticMarkup(
       createElement(
-        ProjectUpdateOutputs.Provider,
-        { value: { byReply: new Map([[event.id, [artifact]]]), open: () => {} } },
-        createElement(FeedItemView, {
-          item: { type: 'message', key: event.id, event },
-          live: false,
-          inProject,
-        }),
+        ProjectTranscript.Provider,
+        { value: projectTranscript },
+        createElement(
+          ProjectUpdateOutputs.Provider,
+          { value: { byReply: new Map([[event.id, [artifact]]]), open: () => {} } },
+          createElement(FeedItemView, {
+            item: { type: 'message', key: event.id, event },
+            live: false,
+            inProject,
+          }),
+        ),
       ),
     );
   assert.match(render(true), /Open Parser report/);

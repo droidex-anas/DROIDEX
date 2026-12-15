@@ -296,9 +296,47 @@ export default {
       },
     },
   },
-  // Nothing uses `container`; the scanner only finds the word in prose and in JS
-  // identifiers such as `!containerRef`, and each hit emitted six media-query copies.
-  corePlugins: { container: false },
+  // Tailwind's scanner also sees prose, test data, and negated JS identifiers.
+  // These exact utilities have no markup consumers.
+  blocklist: [
+    '!absolute',
+    '!filter',
+    '!fixed',
+    '!grid',
+    '!hidden',
+    '!inline',
+    '!relative',
+    '!resize',
+    '!visible',
+    'antialiased',
+    'blur-md',
+    'collapse',
+    'filter',
+    'grayscale',
+    'inline',
+    'lowercase',
+    'min-w-3',
+    'overline',
+    'p-7',
+    'resize',
+    'ring',
+    'shadow',
+    'shadow-md',
+    'static',
+    'table',
+    'transform',
+    'visible',
+  ],
+  // Unused families also register defaults for every element and ::backdrop.
+  corePlugins: {
+    borderSpacing: false,
+    container: false,
+    contain: false,
+    scrollSnapType: false,
+    // index.css keeps their only used utilities, tabular-nums and touch-none.
+    fontVariantNumeric: false,
+    touchAction: false,
+  },
   plugins: [
     ({ addUtilities }) => {
       addUtilities({ '.vertical-rl': { writingMode: 'vertical-rl' } });
