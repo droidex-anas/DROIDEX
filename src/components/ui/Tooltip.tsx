@@ -120,6 +120,21 @@ export function Tooltip({
 
   useEffect(() => clearTimer, []);
 
+  // Escape hides what hovering showed without moving the pointer. The key goes
+  // on to a dialog or menu underneath, which still closes as it would.
+  useEffect(() => {
+    if (!open) return;
+    const hideOnEscape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      window.clearTimeout(timerRef.current);
+      setWanted(false);
+    };
+    window.addEventListener('keydown', hideOnEscape, true);
+    return () => {
+      window.removeEventListener('keydown', hideOnEscape, true);
+    };
+  }, [open]);
+
   // The wrapped control takes focus, so it carries the description, not the wrapper.
   useLayoutEffect(() => {
     if (!open) return;

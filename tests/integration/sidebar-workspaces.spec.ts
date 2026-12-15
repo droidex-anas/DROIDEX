@@ -178,7 +178,7 @@ test('the session hover card names workspace, harness, model, effort, and worktr
   await expect(tooltip).toContainText('Worktree session');
   await expect(tooltip).toContainText('feature');
 
-  await page.mouse.move(800, 600);
+  await page.keyboard.press('Escape');
   await expect(tooltip).toBeHidden();
 });
 

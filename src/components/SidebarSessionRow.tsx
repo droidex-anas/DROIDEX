@@ -514,6 +514,8 @@ export const SessionRow = memo(function SessionRow({
           opacity (not display) keeps it in the tab order. */}
       <Tooltip
         label="Chat actions"
+        // Beside the sidebar rather than over the row above.
+        placement="right"
         className={HOVER_SLOT}
         style={{ top: hoverTop, right: hoverInset }}
       >
