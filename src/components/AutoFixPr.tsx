@@ -11,7 +11,7 @@ import { Button } from './ui/Button';
 const AutoFixPopover = lazy(() => import('./AutoFixPopover'));
 
 function watchLabel(watch: PrAutoFixWatch | undefined) {
-  if (!watch?.enabled) return 'Off';
+  if (!watch?.enabled) return watch?.lastError ?? 'Off';
   if (watch.status === 'paused')
     return `Paused (${String(watch.wakesUsed)}/${String(watch.maxWakes)})`;
   if (watch.lastError) return watch.lastError;

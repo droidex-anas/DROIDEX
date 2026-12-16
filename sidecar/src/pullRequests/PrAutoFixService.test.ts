@@ -67,6 +67,7 @@ async function fixture(
   };
   const prompts: string[] = [];
   const state = {
+    target: id,
     busy: false,
     unknown: false,
     offline: false,
@@ -85,7 +86,7 @@ async function fixture(
         canRunOutsideWatch,
         emit: () => {},
         async deliver(target, prompt, current) {
-          assert.equal(target, id);
+          assert.equal(target, state.target);
           assert.ok(current());
           if (state.busy) return { status: 'busy', retryOn: 'target' };
           prompts.push(prompt);
@@ -502,6 +503,48 @@ test('a late unknown receipt pauses the replacement watch across restart', async
   await p.restart();
   assert.equal(p.service.status(id)?.pausedReason, 'Delivery uncertain');
   assert.equal(p.prompts.length, 1);
+});
+
+test('branch discovery and an explicit URL both transfer a watch without replaying its failure', async (t) => {
+  const p = await fixture(t);
+  const receipt = deferred();
+  const turn = deferred();
+  p.state.beforeReceipt = receipt.promise;
+  p.state.settled = turn.promise;
+  p.view.statusCheckRollup = [failure];
+  const first = p.service.set(enable);
+  await p.state.delivered.promise;
+
+  try {
+    p.state.target = 'branch-chat';
+    await p.service.set({ ...enable, appSessionId: 'branch-chat' });
+    assert.equal(p.service.status(id)?.enabled, false);
+    assert.equal(p.service.status(id)?.lastError, 'Now watched from another chat');
+    assert.equal(p.prompts.length, 1);
+  } finally {
+    receipt.resolve();
+  }
+  await first;
+  assert.equal(p.service.status('branch-chat')?.status, 'fixing');
+
+  p.state.target = 'url-chat';
+  const prUrl = 'https://github.com/O/R/pull/1/?tab=checks';
+  await p.service.set({ ...enable, appSessionId: 'url-chat', prUrl });
+  assert.equal(p.service.status('branch-chat')?.enabled, false);
+  assert.equal(p.service.status('url-chat')?.status, 'fixing');
+  assert.equal(p.service.watching(prUrl), true);
+  assert.equal(p.service.status('url-chat')?.wakesUsed, 1);
+
+  turn.resolve();
+  await p.service.check('url-chat');
+  assert.equal(p.prompts.length, 1);
+  p.view.headRefOid = 'next';
+  await p.service.check('url-chat');
+  assert.equal(p.prompts.length, 2);
+  assert.equal(p.service.status('url-chat')?.wakesUsed, 2);
+  await p.restart();
+  await p.service.check('url-chat');
+  assert.equal(p.prompts.length, 2);
 });
 
 test('five distinct conflicting heads pause until explicit resume', async (t) => {

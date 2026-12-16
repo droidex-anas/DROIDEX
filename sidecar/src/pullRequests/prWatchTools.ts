@@ -29,7 +29,7 @@ export function prWatchTools(
   return [
     sessionTool(
       'pr_watch_set',
-      `Enable or disable Auto-fix PR ${scope}. Omit pr for the current branch, or supply a GitHub PR URL or number. Resume a paused watch with reset_cap.`,
+      `Enable or disable Auto-fix PR ${scope}. Omit pr for the current branch, or supply a GitHub PR URL or number. Resume a paused watch with reset_cap. While it is on, DROIDEX wakes you when checks fail or reviewers comment; do not start your own CI watch.`,
       z.object({
         sessionId,
         enabled: z.boolean(),
