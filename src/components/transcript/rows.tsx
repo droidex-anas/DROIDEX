@@ -1,4 +1,11 @@
-import { Activity, Search, Globe, Plan, SquareTerminal, type IconComponent } from '@droidex/icons';
+import {
+  Activity,
+  FileSearch,
+  Globe,
+  Plan,
+  SquareTerminal,
+  type IconComponent,
+} from '@droidex/icons';
 import { isImagePath } from '../../lib/localImage';
 import { lazy, useContext, useState, type ReactElement, type ReactNode } from 'react';
 import type { TranscriptEvent } from '@droidex/protocol';
@@ -220,7 +227,7 @@ export function summarizeTools(
     return { label: `${live ? 'Running' : 'Ran'} ${target}`, icon: SquareTerminal };
   if (counts.page === counts.calls)
     return { label: `${live ? 'Fetching' : 'Fetched'} ${target}`, icon: Globe };
-  return { label: `${live ? 'Exploring' : 'Explored'} ${target}`, icon: Search };
+  return { label: `${live ? 'Exploring' : 'Explored'} ${target}`, icon: FileSearch };
 }
 
 // The steps card at the transcript's tail shows the plan itself, so a plan
