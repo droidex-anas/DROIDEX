@@ -912,6 +912,7 @@ export default function ChatView({
                 viewportLayoutRef={viewportLayoutRef}
                 anchors={timelineAnchors}
                 measureRefreshRef={timelineMeasureRefreshRef}
+                isPinnedRef={isPinnedRef}
                 onJumpToAnchor={jumpToTimelineAnchor}
               />
             )}

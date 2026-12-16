@@ -456,6 +456,7 @@ export function useConversationScrollWindow({
       expectedTailTop !== null &&
       Math.abs(scrollTop - expectedTailTop) <= 2
     ) {
+      programmaticRestoreScrollTop.current = null;
       lastScrollTop.current = scrollTop;
       rememberScrollSnapshot(scrollSnapshots, visibleConversationKey, {
         top: scrollTop,

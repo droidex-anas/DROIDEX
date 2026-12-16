@@ -7,7 +7,7 @@ const {
   loadHardwareAccelerationPreference,
   saveHardwareAccelerationPreference,
 } = require('./hardwareAcceleration.cjs');
-const { saveWindowAppearance } = require('./windowAppearance.cjs');
+const { createWindowAppearanceUpdater } = require('./windowAppearance.cjs');
 const fsp = require('node:fs/promises');
 
 function registerAppPreferencesIpc({
@@ -48,16 +48,12 @@ function registerAppPreferencesIpc({
   desktopIpc.handle('app-set-icon', (payload) => {
     return setAppIcon(payload?.mode);
   });
-  desktopIpc.handle('window-appearance-set', async (payload) => {
-    const saved = await saveWindowAppearance({
-      filePath: windowAppearancePreferencePath,
-      translucent: payload?.translucent,
-      backgroundColor: payload?.backgroundColor,
-      fs: fsp,
-    });
-    applyWindowAppearance?.(saved);
-    return saved;
+  const updateWindowAppearance = createWindowAppearanceUpdater({
+    filePath: windowAppearancePreferencePath,
+    applyWindowAppearance,
+    fs: fsp,
   });
+  desktopIpc.handle('window-appearance-set', (payload) => updateWindowAppearance(payload));
   desktopIpc.handle('open-external', ({ url }) => {
     return openExternal(url);
   });

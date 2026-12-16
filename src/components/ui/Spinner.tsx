@@ -23,8 +23,8 @@ export function Spinner({
   return (
     <span
       className={cn(
-        'inline-flex shrink-0 items-center justify-center',
-        animated && 'will-change-transform',
+        'inline-flex shrink-0 items-center justify-center motion-reduce:animate-none',
+        animated && 'motion-safe:will-change-transform',
         className,
       )}
       style={mergedStyle}

@@ -108,12 +108,14 @@ export const ConversationTimeline = memo(function ConversationTimeline({
   anchors,
   onJumpToAnchor,
   measureRefreshRef,
+  isPinnedRef,
 }: {
   scrollRef: RefObject<HTMLDivElement | null>;
   viewportLayoutRef: RefObject<ConversationViewportLayout | null>;
   anchors: ConversationAnchor[];
   onJumpToAnchor: (id: string, options?: { scrubbing?: boolean }) => void;
   measureRefreshRef: RefObject<() => void>;
+  isPinnedRef?: RefObject<boolean>;
 }) {
   const slots = useMemo(
     () => buildTimelineSlots(anchors.length, MAX_TIMELINE_SLOTS),
@@ -248,7 +250,13 @@ export const ConversationTimeline = memo(function ConversationTimeline({
     const onMeasureRefresh = () => {
       const list = latestRef.current.anchors;
       if (list.length <= 1) return;
-      if (jumpTargetRef.current === null && activeIdxRef.current === list.length - 1) return;
+      if (
+        jumpTargetRef.current === null &&
+        isPinnedRef?.current === true &&
+        activeIdxRef.current === list.length - 1
+      ) {
+        return;
+      }
       schedule();
     };
     anchorSyncRef.current = () => {
@@ -283,7 +291,7 @@ export const ConversationTimeline = memo(function ConversationTimeline({
       root.removeEventListener('keydown', onUserKeyDown);
       if (frame) cancelAnimationFrame(frame);
     };
-  }, [heightRef, measureRefreshRef, scrollRef, viewportLayoutRef]);
+  }, [heightRef, isPinnedRef, measureRefreshRef, scrollRef, viewportLayoutRef]);
 
   const isRailVisible = anchors.length >= 2 && railSize !== 'hidden';
 

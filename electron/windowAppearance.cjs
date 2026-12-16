@@ -16,6 +16,19 @@ function normalizeBackgroundColor(value) {
     : DEFAULT_BACKGROUND_COLOR;
 }
 
+function normalizeWindowAppearance(payload) {
+  if (typeof payload?.translucent !== 'boolean') {
+    throw new Error('Window translucency preference must be boolean.');
+  }
+  if (typeof payload.backgroundColor !== 'string' || !HEX_COLOR_RE.test(payload.backgroundColor)) {
+    throw new Error('Window background color must be a #rrggbb hex string.');
+  }
+  return {
+    translucent: payload.translucent,
+    backgroundColor: payload.backgroundColor.toLowerCase(),
+  };
+}
+
 function defaultWindowAppearance() {
   return {
     translucent: false,
@@ -56,21 +69,38 @@ function readWindowAppearanceSync(options) {
 }
 
 async function saveWindowAppearance(options) {
-  if (typeof options.translucent !== 'boolean') {
-    throw new Error('Window translucency preference must be boolean.');
-  }
-  if (typeof options.backgroundColor !== 'string' || !HEX_COLOR_RE.test(options.backgroundColor)) {
-    throw new Error('Window background color must be a #rrggbb hex string.');
-  }
-  const normalized = {
-    translucent: options.translucent,
-    backgroundColor: options.backgroundColor.toLowerCase(),
-  };
+  const normalized = normalizeWindowAppearance(options);
   await writeJsonFile(options.fs, options.filePath, {
     version: PREFERENCE_VERSION,
     ...normalized,
   });
   return normalized;
+}
+
+// Serializes live window updates with preference writes so overlapping theme
+// toggles commit in arrival order, and applies valid live changes even when
+// saving the startup preference fails.
+function createWindowAppearanceUpdater({ filePath, applyWindowAppearance: apply, fs }) {
+  let queue = Promise.resolve();
+  return (payload) => {
+    let appearance;
+    try {
+      appearance = normalizeWindowAppearance(payload);
+    } catch (error) {
+      return Promise.reject(error);
+    }
+    const run = queue.then(async () => {
+      apply?.(appearance);
+      return saveWindowAppearance({
+        filePath,
+        translucent: appearance.translucent,
+        backgroundColor: appearance.backgroundColor,
+        fs,
+      });
+    });
+    queue = run.catch(() => {});
+    return run;
+  };
 }
 
 // Opaque windows skip macOS NSVisualEffectView / WindowServer backdrop blur
@@ -108,6 +138,7 @@ function applyWindowAppearance(win, appearance, platform = process.platform) {
 
 module.exports = {
   applyWindowAppearance,
+  createWindowAppearanceUpdater,
   defaultWindowAppearance,
   preferenceFilePath,
   readWindowAppearanceSync,
