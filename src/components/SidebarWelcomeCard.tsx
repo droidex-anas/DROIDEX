@@ -62,7 +62,7 @@ export function SidebarWelcomeCard({
           type="button"
           aria-label="Dismiss"
           onClick={onDismiss}
-          className="absolute right-2 top-2 rounded-sm bg-raised/70 p-1 text-secondary frosted-sm transition-colors hover:bg-raised hover:text-primary"
+          className="absolute right-2 top-2 rounded-sm bg-raised/85 p-1 text-secondary transition-colors hover:bg-raised hover:text-primary"
         >
           <X className="size-icon-sm" />
         </button>

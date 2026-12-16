@@ -7,7 +7,8 @@ import {
   type ReactElement,
   type ReactNode,
 } from 'react';
-import { AlertTriangle, Eye, Spinner, ChevronRight } from '@droidex/icons';
+import { AlertTriangle, Eye, ChevronRight } from '@droidex/icons';
+import { Spinner } from '../ui/Spinner';
 import { AnimatePresence, motion } from 'framer-motion';
 import { DiffBody, type DiffLineReview } from './DiffBody';
 import type { ParsedDiff } from '../../lib/unifiedDiff';

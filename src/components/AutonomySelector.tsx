@@ -1,6 +1,7 @@
 import { useRef, useState, type KeyboardEvent } from 'react';
 import type { Placement } from '@floating-ui/react';
-import { AcceptEdits, AutoApprove, Check, FullAccess, Spinner, Supervised } from '@droidex/icons';
+import { AcceptEdits, AutoApprove, Check, FullAccess, Supervised } from '@droidex/icons';
+import { Spinner } from './ui/Spinner';
 
 import type { Autonomy, ProviderKind } from '@droidex/protocol';
 import {

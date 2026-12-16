@@ -10,6 +10,7 @@ import { ChatPlus, Search, SquarePen } from '@droidex/icons';
 import { Button } from './ui/Button';
 import { Row } from './ui/Row';
 import { Tooltip } from './ui/Tooltip';
+import { ScrollEdgeFade } from './ui/ScrollEdgeFade';
 import { useScrolling } from './ui/useScrolling';
 import { UnreadFilterButton } from './UnreadFilterButton';
 import { buildWorkspaceSections, resolveNewChatCwd, type WorkspaceScope } from '../lib/workspaces';
@@ -120,6 +121,7 @@ export default function Sidebar({
   const [unreadOnly, setUnreadOnly] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
   useScrolling(scrollRef);
+  const translucentSidebar = useStoreSelector((current) => current.theme.translucentSidebar);
 
   const documentVisible = useDocumentVisible();
   const [now, setNow] = useState(() => Date.now());
@@ -436,63 +438,76 @@ export default function Sidebar({
         onChange={activity.update}
         onMarkAllRead={markAllSessionsRead}
       />
-      <div
-        ref={scrollRef}
-        // The bar's lane is always kept, so folding a long section away
-        // never widens the rows; with the lane, both sides sit 8px in.
-        className="scrollbar-while-scrolling scroll-fade-y-end min-h-0 flex-1 overflow-y-auto pl-2 pr-0.5 [scrollbar-gutter:stable]"
-      >
-        <div className="space-y-4 short:space-y-2">
-          {unreadOnly && unreadCount === 0 && (
-            <div className="px-3 pt-2 pb-1 text-caption text-muted">No unread sessions.</div>
-          )}
-          {view === 'activity' ? (
-            <SidebarActivity
-              key={preferences.limit}
-              sessions={visibleSessions}
-              activeAppSessionId={state.activeAppSessionId}
-              statusFor={statusFor}
-              renderRow={renderRow}
-              limit={preferences.limit}
-              showSettled={preferences.filter === 'settled'}
-              hiddenCount={agedOutCount}
-            />
-          ) : view === 'pull-requests' ? (
-            <SidebarPullRequests
-              key={preferences.limit}
-              sessions={visibleSessions}
-              metadata={chatMetadata}
-              activeAppSessionId={state.activeAppSessionId}
-              renderRow={renderRow}
-              limit={preferences.limit}
-            />
-          ) : (
-            <SidebarWorkspaceList
-              key={preferences.limit}
-              limit={preferences.limit}
-              workspaces={workspaces}
-              chatSessions={chatSessions}
-              pinnedSessions={pinnedSessions}
-              isFiltered={unreadOnly || preferences.filter !== 'all'}
-              hideEmptyChats={state.mainView === 'project'}
-              activeAppSessionId={state.activeAppSessionId}
-              renderRow={renderRow}
-              isWorking={(m) =>
-                sessionIsLive(m) || Boolean(state.agentsWorkingByParent[m.appSessionId])
-              }
-              isUnread={isUnread}
-              onAddWorkspace={pickAndChat}
-              onNewChat={startChat}
-              onRemoveWorkspace={(cwd) => {
-                dispatch({ type: 'REMOVE_WORKSPACE', cwd });
-              }}
-              onReorderWorkspaces={(cwds) => {
-                dispatch({ type: 'REORDER_WORKSPACES', cwds });
-              }}
-              onShowEarlierSessions={onShowEarlierSessions}
-            />
-          )}
+      <div className="relative flex min-h-0 flex-1 flex-col">
+        <div
+          ref={scrollRef}
+          // The bar's lane is always kept, so folding a long section away
+          // never widens the rows; with the lane, both sides sit 8px in.
+          // Frosted mode needs mask-image so rows dissolve into desktop vibrancy.
+          className={`scrollbar-while-scrolling min-h-0 flex-1 overflow-y-auto pl-2 pr-0.5 [scrollbar-gutter:stable] ${
+            translucentSidebar ? 'scroll-fade-y-end' : ''
+          }`}
+        >
+          <div className="space-y-4 short:space-y-2">
+            {unreadOnly && unreadCount === 0 && (
+              <div className="px-3 pt-2 pb-1 text-caption text-muted">No unread sessions.</div>
+            )}
+            {view === 'activity' ? (
+              <SidebarActivity
+                key={preferences.limit}
+                sessions={visibleSessions}
+                activeAppSessionId={state.activeAppSessionId}
+                statusFor={statusFor}
+                renderRow={renderRow}
+                limit={preferences.limit}
+                showSettled={preferences.filter === 'settled'}
+                hiddenCount={agedOutCount}
+              />
+            ) : view === 'pull-requests' ? (
+              <SidebarPullRequests
+                key={preferences.limit}
+                sessions={visibleSessions}
+                metadata={chatMetadata}
+                activeAppSessionId={state.activeAppSessionId}
+                renderRow={renderRow}
+                limit={preferences.limit}
+              />
+            ) : (
+              <SidebarWorkspaceList
+                key={preferences.limit}
+                limit={preferences.limit}
+                workspaces={workspaces}
+                chatSessions={chatSessions}
+                pinnedSessions={pinnedSessions}
+                isFiltered={unreadOnly || preferences.filter !== 'all'}
+                hideEmptyChats={state.mainView === 'project'}
+                activeAppSessionId={state.activeAppSessionId}
+                renderRow={renderRow}
+                isWorking={(m) =>
+                  sessionIsLive(m) || Boolean(state.agentsWorkingByParent[m.appSessionId])
+                }
+                isUnread={isUnread}
+                onAddWorkspace={pickAndChat}
+                onNewChat={startChat}
+                onRemoveWorkspace={(cwd) => {
+                  dispatch({ type: 'REMOVE_WORKSPACE', cwd });
+                }}
+                onReorderWorkspaces={(cwds) => {
+                  dispatch({ type: 'REORDER_WORKSPACES', cwds });
+                }}
+                onShowEarlierSessions={onShowEarlierSessions}
+              />
+            )}
+          </div>
         </div>
+        {!translucentSidebar && (
+          <ScrollEdgeFade
+            scrollRef={scrollRef}
+            edges="bottom"
+            color="var(--sidebar)"
+            size="1.5rem"
+          />
+        )}
       </div>
       <SidebarFooter
         welcomeVisible={welcomeVisible}

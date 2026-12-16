@@ -5,13 +5,13 @@ import {
   Chat,
   Pencil,
   Play,
-  Spinner,
   Trash,
   type IconComponent,
   CircleAlert,
   CirclePause,
   CircleCheck,
 } from '@droidex/icons';
+import { Spinner } from '../../components/ui/Spinner';
 import { Button } from '../../components/ui/Button';
 import { Tooltip } from '../../components/ui/Tooltip';
 import { AUTONOMY_LABELS } from '../../lib/autonomy';

@@ -3,7 +3,8 @@
 // handle that hide and restack its frame, and the caret that opens its elements.
 
 import { useEffect, useEffectEvent, type MouseEvent, type PointerEvent } from 'react';
-import { AlertTriangle, CirclePause, Queued, Eye, EyeOff, Frame, Spinner } from '@droidex/icons';
+import { AlertTriangle, CirclePause, Queued, Eye, EyeOff, Frame } from '@droidex/icons';
+import { Spinner } from '../../../components/ui/Spinner';
 import { Button } from '../../../components/ui/Button';
 import { cn } from '../../../components/ui/cn';
 import { Row } from '../../../components/ui/Row';

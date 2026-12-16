@@ -73,7 +73,7 @@ export const FeedRow = memo(function FeedRow(props: FeedRowProps) {
       // clearance from whatever follows.
       className={`mx-auto min-w-0 ${isWideAppResponse ? 'max-w-4xl' : 'max-w-transcript'} ${
         opensTurn ? (followsTurn ? 'pt-10' : 'pt-2') : ''
-      } ${isMessage ? 'pb-2' : ''} ${animate ? entranceClass : ''} ${reachClass}`}
+      } ${isMessage ? 'pb-2' : ''} ${animate ? entranceClass : 'feed-row-quiet'} ${reachClass}`}
     >
       {reach.rangeSelecting && (
         <Button

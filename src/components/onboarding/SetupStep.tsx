@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { ChevronDown, RefreshCw, Spinner } from '@droidex/icons';
+import { ChevronDown, RefreshCw } from '@droidex/icons';
+import { Spinner } from '../ui/Spinner';
 import { PROVIDER_LABELS } from '../../features/providers/providerIdentity';
 import type { InstallChannel, ProviderKind } from '@droidex/protocol';
 import { ActivityStatusGlyph } from '../ActivityStatusGlyph';

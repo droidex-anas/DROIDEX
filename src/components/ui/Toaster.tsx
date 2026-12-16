@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { memo, useEffect, useRef, useState, type ReactNode } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { CircleAlertFilled, CircleCheckFilled, X } from '@droidex/icons';
 import {
@@ -36,7 +36,7 @@ function resumeAll(toasts: ToastItem[]) {
 // window, pauses every countdown. Each toast is its own live region:
 // role="status" on the container would imply aria-atomic and re-announce the
 // whole stack whenever one arrives.
-export default function Toaster() {
+const Toaster = memo(function Toaster() {
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const [focusedId, setFocusedId] = useState<number | null>(null);
   const regionRef = useRef<HTMLElement>(null);
@@ -87,6 +87,8 @@ export default function Toaster() {
     };
   }, []);
 
+  const toastOrder = toasts.map((item) => item.id).join(',');
+
   return (
     <section
       ref={regionRef}
@@ -109,7 +111,8 @@ export default function Toaster() {
         {toasts.map((t) => (
           <motion.div
             key={t.id}
-            layout
+            layout="position"
+            layoutDependency={toastOrder}
             data-toast
             tabIndex={-1}
             role={t.variant === 'error' ? 'alert' : 'status'}
@@ -161,4 +164,6 @@ export default function Toaster() {
       </AnimatePresence>
     </section>
   );
-}
+});
+
+export default Toaster;

@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
-import { AlertTriangle, Spinner } from '@droidex/icons';
+import { AlertTriangle } from '@droidex/icons';
+import { Spinner } from '../ui/Spinner';
 
 // Most previews arrive within a frame or two; a loading indicator waits 300ms
 // before it fades in (feel.md), so quick opens go straight to the real file.

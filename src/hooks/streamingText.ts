@@ -11,24 +11,27 @@ const MIN_CODE_POINTS_PER_MS = 0.04;
 const RATE_EASE_MS = 120;
 const MAX_CODE_POINTS_PER_FRAME = 64;
 // A frame gap longer than this (a hidden tab, a long task) is not reading time.
-const MAX_FRAME_MS = 50;
+const MAX_FRAME_MS = 80;
 // A stream that pauses this long ramps up again from rest when it resumes.
 const RESTART_AFTER_MS = 250;
 // The pending markdown block re-parses on every published reveal, so publishes
-// are capped at 30 fps in steady state — indistinguishable for typewriter text
-// — halving the streaming parse cost. A large backlog publishes every frame:
-// catch-up text moves too fast for the cap to show, and the drain rate matters.
-const PUBLISH_INTERVAL_MS = 32;
-const CATCH_UP_BACKLOG_CHARS = 256;
+// stay at ~21 fps (aligned with the store batcher); large bursts widen the
+// per-publish chunk instead of spinning back up to 60 fps.
+const PUBLISH_INTERVAL_MS = 48;
 
 export function easedRevealRate(rate: number, backlog: number, elapsedMs: number): number {
   const target = Math.max(MIN_CODE_POINTS_PER_MS, backlog / TARGET_LAG_MS);
   return rate + (target - rate) * Math.min(1, elapsedMs / RATE_EASE_MS);
 }
 
-export function nextRevealedText(latest: string, current: string, codePoints: number): string {
+export function nextRevealedText(
+  latest: string,
+  current: string,
+  codePoints: number,
+  maxStep = MAX_CODE_POINTS_PER_FRAME,
+): string {
   if (!latest.startsWith(current) || current.length >= latest.length) return latest;
-  const step = Math.min(MAX_CODE_POINTS_PER_FRAME, codePoints);
+  const step = Math.min(maxStep, codePoints);
   let index = current.length;
   let taken = 0;
   while (index < latest.length && taken < step) {
@@ -46,26 +49,54 @@ export function useSmoothStreamingText(source: string, live: boolean): string {
   const shownRef = useRef(source);
   const sourceRef = useRef(source);
   const frameRef = useRef(0);
+  const waitTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pace = useRef({ rate: 0, budget: 0, lastFrameAt: 0, lastPublishAt: 0 });
 
   useEffect(() => {
-    sourceRef.current = source;
-    if (!live || typeof requestAnimationFrame !== 'function') {
+    const clearPending = () => {
       if (frameRef.current) {
         cancelAnimationFrame(frameRef.current);
         frameRef.current = 0;
       }
+      if (waitTimerRef.current !== null) {
+        clearTimeout(waitTimerRef.current);
+        waitTimerRef.current = null;
+      }
+    };
+    sourceRef.current = source;
+    if (!live || typeof requestAnimationFrame !== 'function') {
+      clearPending();
       shownRef.current = source;
       setShown(source);
       return;
     }
     // Replaced or rewound text cannot be revealed incrementally; snap to it.
     if (!source.startsWith(shownRef.current)) {
+      clearPending();
       shownRef.current = source;
       setShown(source);
       return;
     }
-    if (frameRef.current || shownRef.current.length >= source.length) return;
+    if (
+      frameRef.current ||
+      waitTimerRef.current !== null ||
+      shownRef.current.length >= source.length
+    )
+      return;
+
+    const scheduleNext = (delayMs: number) => {
+      if (delayMs <= 8) {
+        frameRef.current = requestAnimationFrame(tick);
+        return;
+      }
+      waitTimerRef.current = setTimeout(() => {
+        waitTimerRef.current = null;
+        if (shownRef.current.length < sourceRef.current.length) {
+          frameRef.current = requestAnimationFrame(tick);
+        }
+      }, delayMs);
+    };
+
     const tick = (now: number) => {
       frameRef.current = 0;
       const latest = sourceRef.current;
@@ -77,40 +108,46 @@ export function useSmoothStreamingText(source: string, live: boolean): string {
       }
       if (current.length >= latest.length) return;
       const state = pace.current;
+      const sinceLastPublish = now - state.lastPublishAt;
+      if (state.lastPublishAt > 0 && sinceLastPublish < PUBLISH_INTERVAL_MS - 4) {
+        scheduleNext(PUBLISH_INTERVAL_MS - sinceLastPublish);
+        return;
+      }
       const sinceLastFrame = now - state.lastFrameAt;
       if (sinceLastFrame > RESTART_AFTER_MS) {
         state.rate = 0;
         state.budget = 0;
       }
-      const elapsed = Math.min(MAX_FRAME_MS, Math.max(0, sinceLastFrame));
+      const elapsed = Math.min(MAX_FRAME_MS, Math.max(16, sinceLastFrame));
       state.lastFrameAt = now;
       state.rate = easedRevealRate(state.rate, latest.length - current.length, elapsed);
       state.budget += state.rate * elapsed;
-      // Hold the publish until the cadence interval unless the backlog says
-      // this is a catch-up burst; the budget keeps accruing either way, so the
-      // reveal rate itself is unchanged — only how often React sees it.
-      const catchingUp = latest.length - current.length >= CATCH_UP_BACKLOG_CHARS;
-      if (!catchingUp && now - state.lastPublishAt < PUBLISH_INTERVAL_MS) {
-        frameRef.current = requestAnimationFrame(tick);
-        return;
-      }
+      const maxStep = Math.max(
+        MAX_CODE_POINTS_PER_FRAME,
+        Math.round((MAX_CODE_POINTS_PER_FRAME * elapsed) / 16),
+      );
       const take = Math.floor(state.budget);
       if (take > 0) {
-        state.budget -= take;
-        const next = nextRevealedText(latest, current, take);
+        const next = nextRevealedText(latest, current, take, maxStep);
+        state.budget = Math.max(0, state.budget - Math.min(take, maxStep));
         shownRef.current = next;
         setShown(next);
         state.lastPublishAt = now;
         if (next.length >= latest.length) return;
       }
-      frameRef.current = requestAnimationFrame(tick);
+      scheduleNext(PUBLISH_INTERVAL_MS);
     };
-    frameRef.current = requestAnimationFrame(tick);
+
+    const sincePublish = performance.now() - pace.current.lastPublishAt;
+    scheduleNext(
+      pace.current.lastPublishAt > 0 ? Math.max(0, PUBLISH_INTERVAL_MS - sincePublish) : 0,
+    );
   }, [source, live]);
 
   useEffect(
     () => () => {
       if (frameRef.current) cancelAnimationFrame(frameRef.current);
+      if (waitTimerRef.current !== null) clearTimeout(waitTimerRef.current);
     },
     [],
   );

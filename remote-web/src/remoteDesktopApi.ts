@@ -122,6 +122,7 @@ export function createRemoteDesktopApi(
     downloadAppUpdate: laptopOnly('Updating DROIDEX'),
     relaunchApp: laptopOnly('Restarting DROIDEX'),
     setAppIcon: (mode) => Promise.resolve(mode),
+    setWindowAppearance: (appearance) => Promise.resolve(appearance),
     getHardwareAcceleration: laptopOnly('Hardware acceleration'),
     setHardwareAcceleration: laptopOnly('Hardware acceleration'),
     submitFeedbackReport: laptopOnly('Sending feedback'),

@@ -275,8 +275,14 @@ import { join } from 'node:path';
 // met the Projects tool rows, inline prompts and Auto-fix PR labels: each line
 // fit its own budget, together they paint ~7KB more at first frame. The build
 // measures 1_542_715, leaving ~5KB of headroom.
+//
+// Raised from 1_548_000 to 1_553_000 for the renderer/GPU efficiency pass:
+// first-frame primitives (ScrollEdgeFade, compositor-safe Spinner, AgentAvatar
+// bands, halftone lookup, adaptive orderedActionBatcher, timer-backed
+// streamingText, pre-paint useConversationScrollWindow, and windowAppearance
+// bridge) add ~4.4KB together.
 const BUDGETS = {
-  initialRendererJsBytes: 1_548_000,
+  initialRendererJsBytes: 1_553_000,
   initialCssBytes: 122_000,
   largestLazyChunkBytes: 700_000,
   duplicatePackageMaxBytes: 120_000,

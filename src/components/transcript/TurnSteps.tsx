@@ -1,4 +1,5 @@
-import { CircleCheckFilled, CircleDashed, Spinner } from '@droidex/icons';
+import { CircleCheckFilled, CircleDashed } from '@droidex/icons';
+import { Spinner } from '../ui/Spinner';
 import { memo, useMemo } from 'react';
 import type { TranscriptEvent } from '@droidex/protocol';
 import { shallowEqual, useStoreSelector, type AppState } from '../../hooks/useStore';

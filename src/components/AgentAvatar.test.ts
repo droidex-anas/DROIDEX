@@ -21,7 +21,9 @@ test('every creature has enough lit pixels to read as a shape', () => {
 
 test('only a working agent gets the shimmer sweep', () => {
   const working = render({ seed: 'child-1', working: true });
-  assert.match(working, /agent-avatar-pixel/);
-  assert.match(working, /animation-delay/);
-  assert.doesNotMatch(render({ seed: 'child-1' }), /agent-avatar-pixel/);
+  assert.match(working, /agent-avatar-sheen/);
+  assert.match(working, /agent-avatar-base/);
+  const idle = render({ seed: 'child-1' });
+  assert.doesNotMatch(idle, /agent-avatar-sheen/);
+  assert.doesNotMatch(idle, /agent-avatar-base/);
 });

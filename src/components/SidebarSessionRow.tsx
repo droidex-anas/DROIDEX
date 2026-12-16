@@ -9,7 +9,8 @@ import {
   useState,
   type CSSProperties,
 } from 'react';
-import { Ellipsis, GitFork, DesignCanvas, Spinner } from '@droidex/icons';
+import { Ellipsis, GitFork, DesignCanvas } from '@droidex/icons';
+import { Spinner } from './ui/Spinner';
 import { MAX_CHAT_TITLE_LENGTH } from '../lib/chatMetadata';
 import { pauseAnimationsWhenOffscreen } from '../lib/offscreenAnimations';
 import { formatRelativeTime } from '../lib/time';

@@ -8,10 +8,10 @@ import {
   Plus,
   Project,
   DesignCanvas,
-  Spinner,
   SquarePen,
   X,
 } from '@droidex/icons';
+import { Spinner } from '../../components/ui/Spinner';
 import { useStoreDispatch, useStoreSelector, type AppState } from '../../hooks/useStore';
 import { chatDisplayTitle, isDesignChat } from '../../lib/chatMetadata';
 import { isRemoteClient } from '../../lib/desktop';

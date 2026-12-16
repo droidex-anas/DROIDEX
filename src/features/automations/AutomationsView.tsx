@@ -1,5 +1,6 @@
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
-import { Automation as AutomationMark, Chat, Plus, Spinner, Search } from '@droidex/icons';
+import { Automation as AutomationMark, Chat, Plus, Search } from '@droidex/icons';
+import { Spinner } from '../../components/ui/Spinner';
 import { useEffect, useMemo, useState } from 'react';
 import type { WorkspaceScope } from '../../lib/workspaces';
 import { toast } from '../../lib/toast';

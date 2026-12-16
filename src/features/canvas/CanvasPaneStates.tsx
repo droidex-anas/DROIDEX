@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react';
-import { ChevronRight, DesignCanvas, Spinner } from '@droidex/icons';
+import { ChevronRight, DesignCanvas } from '@droidex/icons';
+import { Spinner } from '../../components/ui/Spinner';
 import { FigmaLogo } from '../../components/FigmaLogo';
 import { useStoreDispatch } from '../../hooks/useStore';
 import { canvasClient as canvas } from './canvasClient';

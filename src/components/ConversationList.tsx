@@ -237,6 +237,7 @@ export function ConversationList({
     scrollEndThreshold: CONVERSATION_LIST_PIN_THRESHOLD_PX,
     useFlushSync: false,
     directDomUpdates: true,
+    directDomUpdatesMode: 'position',
     onChange: (instance) => {
       const mountedCount = instance.getVirtualIndexes().length;
       if (mountedCount !== mountedRowsCountRef.current) {
@@ -388,7 +389,6 @@ export function ConversationList({
               className="z-0 [transition:z-index_0s_300ms] hover:z-10 hover:[transition-delay:0s] focus-within:z-10 focus-within:[transition-delay:0s]"
               style={{
                 position: 'absolute',
-                top: 0,
                 left: 0,
                 width: '100%',
                 contain: 'layout style',

@@ -7,7 +7,8 @@
 // Each holds, the busy one showing a spinner, while its source's set is busy.
 
 import { useCallback, useRef, useState, useSyncExternalStore } from 'react';
-import { ChevronDown, Spinner } from '@droidex/icons';
+import { ChevronDown } from '@droidex/icons';
+import { Spinner } from '../../components/ui/Spinner';
 import { Button } from '../../components/ui/Button';
 import { Field, Input } from '../../components/ui/Field';
 import { Popover } from '../../components/ui/Popover';

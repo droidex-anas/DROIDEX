@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { Spinner, ArrowLeft, CircleCheck, FileDiff } from '@droidex/icons';
+import { ArrowLeft, CircleCheck, FileDiff } from '@droidex/icons';
+import { Spinner } from './ui/Spinner';
 import type { BridgeFeature, TranscriptEvent } from '@droidex/protocol';
 import { extractFileChange, type FileChange } from '../lib/diff';
 import { displayPath } from '../lib/pathDisplay';

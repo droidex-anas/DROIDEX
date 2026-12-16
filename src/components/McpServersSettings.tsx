@@ -5,9 +5,9 @@ import {
   Plus,
   RefreshCw,
   Server,
-  Spinner,
   Trash,
 } from '@droidex/icons';
+import { Spinner } from './ui/Spinner';
 import { AnimatePresence } from 'framer-motion';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
