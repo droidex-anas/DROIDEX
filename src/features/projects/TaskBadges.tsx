@@ -9,7 +9,7 @@ import { Chip } from '../../components/ui/Chip';
 import { Tooltip } from '../../components/ui/Tooltip';
 import type { PrChecksRollup } from '../../types/vcs';
 import { PROVIDER_LABELS, providerModelCatalog } from '../providers/providerIdentity';
-import { workerPullRequest } from './workerPullRequest';
+import { shownPullRequest } from '../../lib/shownPullRequest';
 import { ProjectAgentAvatar } from './ProjectAgentAvatar';
 import type { ProjectAgent } from './projectNames';
 import type { StatusWords } from './statusWords';
@@ -78,7 +78,7 @@ export function useWorkerPullRequest(worker: ProjectWorkerView | undefined) {
   const watch = useStoreSelector((state) =>
     id && id in state.prAutoFixWatches ? state.prAutoFixWatches[id] : undefined,
   );
-  return worker ? workerPullRequest(worker.pullRequestUrl, metadata, watch)?.pr : undefined;
+  return worker ? shownPullRequest(worker.pullRequestUrl, metadata, watch)?.pr : undefined;
 }
 
 /** How many files a worker's checkout changed, when it last reported; opens the worker. */

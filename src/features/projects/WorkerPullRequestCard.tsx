@@ -5,7 +5,7 @@ import { viewPullRequest } from '../../lib/github';
 import { PullRequestCard } from '../../components/PullRequestCard';
 import type { PullRequestDetail } from '../../types/vcs';
 import { PanelSection } from './PanelSection';
-import { workerPullRequest } from './workerPullRequest';
+import { shownPullRequest } from '../../lib/shownPullRequest';
 
 /* The worker's pull request card, with what GitHub answers when the worker is
    opened for its checks and reviews. Nothing is drawn without a PR. */
@@ -31,7 +31,7 @@ export function WorkerPullRequestCard({
       ? state.prAutoFixWatches[appSessionId]
       : undefined,
   );
-  const shown = workerPullRequest(worker.pullRequestUrl, metadata, watch);
+  const shown = shownPullRequest(worker.pullRequestUrl, metadata, watch);
   const read = usePullRequestRead(cwd, shown?.pr);
   if (!shown) return null;
   const { pr } = shown;

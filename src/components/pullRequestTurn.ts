@@ -13,6 +13,7 @@ export interface PullRequestTurn {
 
 const OPENS = /\bgh\s+pr\s+create\b/;
 const PUSHES = /\bgit\s+(?:-C\s+\S+\s+)?push\b/;
+const PR_LINKS = /https?:\/\/github\.com\/[^/\s]+\/[^/\s]+\/pull\/\d+/gi;
 
 // Only a settled turn carries the card, so while a turn runs the chat keeps the
 // turn it had rather than reading its whole transcript on every streamed token.
@@ -36,7 +37,8 @@ export function usePullRequestTurn(
 }
 
 // The latest settled turn that worked on the pull request: it ran `gh pr create`
-// or `git push`, or its last reply names the PR by its link or its number.
+// or `git push` and the command did not fail, or its replies name the PR by its
+// link or its number.
 function pullRequestTurn(
   events: readonly TranscriptEvent[],
   pr: { url: string; number: number },
@@ -44,11 +46,12 @@ function pullRequestTurn(
 ): PullRequestTurn | undefined {
   const url = canonicalPrUrl(pr.url);
   const number = new RegExp(`#${String(pr.number)}(?!\\d)`);
-  // Read backwards, so a turn's steps come before the prompt that opened it.
+  // Read backwards, so a turn's steps come before the prompt that opened it,
+  // and a call's result before the call.
   let running = live;
   let action: PullRequestTurn['action'];
   let named = false;
-  let replied = false;
+  const failed = new Set<string>();
   for (let index = events.length - 1; index >= 0; index -= 1) {
     const event = events[index];
     if (!transcriptEventIsVisible(event, null)) continue;
@@ -57,14 +60,18 @@ function pullRequestTurn(
       running = false;
       action = undefined;
       named = false;
-      replied = false;
+    } else if (event.kind === 'tool_result') {
+      if (event.isError && event.toolUseId) failed.add(event.toolUseId);
     } else if (event.kind === 'tool_call') {
-      // Opening the PR is the news when the same turn also pushed to it.
+      // A command that failed did nothing to the PR. Opening the PR is the
+      // news when the same turn also pushed to it.
+      if (event.toolUseId && failed.has(event.toolUseId)) continue;
       if (action !== 'opened') action = commandAction(event) ?? action;
-    } else if (!replied && isReply(event)) {
-      replied = true;
+    } else if (!named && isReply(event)) {
       const text = event.text ?? '';
-      named = text.toLowerCase().includes(url) || number.test(text);
+      named =
+        number.test(text) ||
+        (text.match(PR_LINKS) ?? []).some((link) => canonicalPrUrl(link) === url);
     }
   }
   return undefined;

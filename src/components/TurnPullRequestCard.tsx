@@ -1,5 +1,5 @@
 import { useStoreSelector } from '../hooks/useStore';
-import { linkedPr } from '../lib/chatMetadata';
+import { shownPullRequest } from '../lib/shownPullRequest';
 import { PullRequestCard } from './PullRequestCard';
 import type { PullRequestTurn } from './pullRequestTurn';
 
@@ -19,15 +19,17 @@ const ACTIVITY = {
 // The chat's pull request, under the reply of the turn that last worked on it.
 export default function TurnPullRequestCard({ item }: { item: TurnPullRequestItem }) {
   const { appSessionId } = item;
-  const pr = useStoreSelector((state) => linkedPr(state.chatMetadata[appSessionId]));
+  const metadata = useStoreSelector((state) => state.chatMetadata[appSessionId]);
   const watch = useStoreSelector((state) => state.prAutoFixWatches[appSessionId]);
-  if (!pr) return null;
+  // The watch's newer read of the PR wins over the chat's link: a merged PR offers no Auto-fix.
+  const shown = shownPullRequest(undefined, metadata, watch);
+  if (!shown) return null;
   return (
     <PullRequestCard
-      pr={pr}
+      pr={shown.pr}
       watch={watch}
       activity={item.action && ACTIVITY[item.action]}
-      autoFixFor={appSessionId}
+      autoFixFor={shown.watchable ? appSessionId : undefined}
     />
   );
 }

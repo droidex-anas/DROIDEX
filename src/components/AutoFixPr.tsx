@@ -39,13 +39,10 @@ export function AutoFixPr({
   appSessionId,
   pr,
   surface,
-  keepPr = false,
 }: {
   appSessionId: string;
   pr?: Link;
   surface: 'header' | 'panel' | 'toolbar' | 'card';
-  /** The caller chose this PR, so a watch on another PR does not take its place. */
-  keepPr?: boolean;
 }) {
   const active = useStoreSelector((state) => state.prAutoFixWatches[appSessionId]);
   // A watch stores its URL lowercased; a chat's link keeps the owner's casing.
@@ -55,7 +52,6 @@ export function AutoFixPr({
   const [open, setOpen] = useState(false);
   const target =
     surface === 'header' &&
-    !keepPr &&
     active?.enabled &&
     active.prState === 'OPEN' &&
     active.prUrl &&
