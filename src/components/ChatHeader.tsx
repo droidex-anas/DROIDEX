@@ -1,5 +1,3 @@
-import { AutoFixPr } from './AutoFixPr';
-import type { ChatPullRequest } from '../lib/chatMetadata';
 import { Suspense } from 'react';
 import { Square, ChevronRight } from '@droidex/icons';
 import { Button } from './ui/Button';
@@ -74,8 +72,6 @@ function HeaderTitle({
 }
 
 export function ChatHeader({
-  appSessionId,
-  pr,
   title,
   live,
   sub,
@@ -88,8 +84,6 @@ export function ChatHeader({
   title: string;
   live: boolean;
   sub?: ChatHeaderSub;
-  appSessionId?: string;
-  pr?: ChatPullRequest;
   // Room left at the row's start for the window controls and the sidebar
   // toggle while the sidebar is collapsed.
   leadPx: number;
@@ -133,7 +127,6 @@ export function ChatHeader({
         )}
         {tile && <CloseTileButton tileId={tile.id} title={title} />}
       </div>
-      {!sub && appSessionId && <AutoFixPr surface="header" appSessionId={appSessionId} pr={pr} />}
       {sub?.onStop && (
         <Button size="sm" icon={Square} onClick={sub.onStop} title="Stop child session">
           Stop

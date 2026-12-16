@@ -7,7 +7,6 @@ import { initialState, reducer, StaticStoreProvider } from '../hooks/useStore';
 import { adaptEvent } from '../hooks/storeEvents';
 import { isServerEvent } from '../lib/bridgeWireValidation';
 import { AutoFixPr } from './AutoFixPr';
-import { ChatHeader } from './ChatHeader';
 
 const pr = {
   number: 12,
@@ -48,31 +47,18 @@ test('watch snapshot, update and removal are routed only to the owning chat', ()
   assert.equal(next.prAutoFixWatches.chat?.wakesUsed, 2);
   assert.deepEqual(apply(next, { ...update, watch: null }).prAutoFixWatches, {});
 });
-test('open PR chip and switch reflect live state, pause, reset affordance and closure', () => {
+test('the switch reflects live state, pause, reset affordance and closure', () => {
   function render(w?: PrAutoFixWatch, state = 'OPEN') {
     const props = { appSessionId: 'chat', pr: { ...pr, state } };
-    const children = createElement(
-      'div',
-      null,
-      createElement(ChatHeader, {
-        ...props,
-        title: 'Chat',
-        live: false,
-        leadPx: 0,
-        trailPx: 0,
-        tile: undefined,
-      }),
-      createElement(AutoFixPr, { ...props, surface: 'panel' }),
-    );
     return renderToStaticMarkup(
       createElement(StaticStoreProvider, {
         state: { ...initialState, prAutoFixWatches: { chat: w } },
         dispatch: () => {},
-        children,
+        children: createElement(AutoFixPr, { ...props, surface: 'panel' }),
       }),
     );
   }
-  assert.match(render(), /Auto-fix PR: Off/);
+  assert.match(render(), /Auto-fix PR #12: Off/);
   assert.match(render(watch), /aria-checked="true"/);
   assert.match(render({ ...watch, status: 'fixing' }), /Fixing/);
   const paused = render({ ...watch, status: 'paused', wakesUsed: 5 });
@@ -84,7 +70,7 @@ test('open PR chip and switch reflect live state, pause, reset affordance and cl
   );
   assert.match(
     render({ ...watch, prState: 'CLOSED', enabled: false, status: 'stopped' }),
-    /Auto-fix PR: Off/,
+    /Auto-fix PR #12: Off/,
   );
   assert.doesNotMatch(render(watch, 'CLOSED'), /Auto-fix PR/);
 });

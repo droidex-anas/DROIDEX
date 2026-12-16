@@ -6,6 +6,7 @@ import { hasTodoPayload, isChildSessionTool, isImageGenerationTool } from '../li
 import type { TranscriptEvent, TranscriptTurnOutline } from '@droidex/protocol';
 import { canvasArtifactRows, type CanvasArtifactItem } from './chatFeedArtifacts';
 import type { TurnChangesItem } from './TurnChangesRow';
+import type { TurnPullRequestItem } from './TurnPullRequestCard';
 
 // A status line that signals compaction is in progress (not the completion
 // line). Match the active gerund ("Compacting conversation...") specifically so
@@ -120,6 +121,7 @@ export type FeedItem =
     }
   | CanvasArtifactItem
   | TurnChangesItem
+  | TurnPullRequestItem
   | { type: 'turn_skeleton'; key: string; outline: TranscriptTurnOutline };
 
 // Extraction is cached per tool-args object, so unchanged edits compare equal
@@ -140,8 +142,8 @@ function sameFileChange(a: FileChange, b: FileChange): boolean {
 // event objects. The store keeps prior events referentially stable and only swaps
 // the streaming tail event for a new object, so this ref check is enough: every
 // other FeedItem field (diff stats, durations, summaries) is a pure function of
-// these events. turnChanges is derived on each rebuild, so those rows compare by
-// value rather than object identity.
+// these events. turnChanges and pullRequest are derived on each rebuild, so those
+// rows compare by value rather than object identity.
 export function sameFeedEvents(a: FeedItem, b: FeedItem): boolean {
   if (a.type !== b.type || a.key !== b.key) return false;
   if (a.type === 'turn_skeleton' && b.type === 'turn_skeleton') {
@@ -187,6 +189,9 @@ export function sameFeedEvents(a: FeedItem, b: FeedItem): boolean {
       a.files.length === b.files.length &&
       a.files.every((file, i) => sameFileChange(file, b.files[i]))
     );
+  }
+  if (a.type === 'pullRequest' && b.type === 'pullRequest') {
+    return a.tailEventId === b.tailEventId && a.action === b.action;
   }
   if (a.type === 'thinking' && b.type === 'thinking') {
     return a.event === b.event && a.durationMs === b.durationMs;

@@ -27,7 +27,7 @@ function cardWords(label: string) {
   const quiet = label === 'Off' || label === WATCHING;
   return {
     name: 'Auto-fix',
-    line: quiet ? 'Watches checks and review comments and fixes what fails' : label,
+    line: quiet ? 'Fixes failing checks and review comments' : label,
   };
 }
 

@@ -9,6 +9,7 @@ import type { FeedItem } from './chatFeed';
 import { buildGroupedFeed, type GroupedFeedOptions } from './chatFeedTurns';
 import { projectPrependedFeed } from './chatFeedPrependProjector';
 import { projectTextTail } from './chatFeedTextTail';
+import type { PullRequestTurn } from './pullRequestTurn';
 
 export interface ChatFeedProjectorInput {
   conversationKey: string;
@@ -41,6 +42,7 @@ interface NormalizedOptions {
   changes: boolean;
   foldLiveTurn: boolean;
   foldTurns: boolean;
+  pullRequestTurn?: PullRequestTurn;
 }
 
 interface ProjectionCache extends ChatFeedProjection {
@@ -502,6 +504,7 @@ function normalizeOptions(options: GroupedFeedOptions): NormalizedOptions {
     changes: options.changes ?? false,
     foldLiveTurn: options.foldLiveTurn ?? false,
     foldTurns: options.foldTurns ?? true,
+    ...(options.pullRequestTurn !== undefined ? { pullRequestTurn: options.pullRequestTurn } : {}),
   };
 }
 
@@ -512,6 +515,8 @@ function sameOptions(left: NormalizedOptions, right: NormalizedOptions): boolean
     left.specContent === right.specContent &&
     left.changes === right.changes &&
     left.foldLiveTurn === right.foldLiveTurn &&
-    left.foldTurns === right.foldTurns
+    left.foldTurns === right.foldTurns &&
+    left.pullRequestTurn?.turnId === right.pullRequestTurn?.turnId &&
+    left.pullRequestTurn?.action === right.pullRequestTurn?.action
   );
 }

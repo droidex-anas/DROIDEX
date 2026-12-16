@@ -29,6 +29,7 @@ import { UserBubble } from './transcript/UserBubble';
 import { PendingSteers } from './transcript/PendingSteers';
 import { JumpToLatest } from './transcript/JumpToLatest';
 import TurnSteps from './transcript/TurnSteps';
+import { usePullRequestTurn } from './pullRequestTurn';
 import { interruptChild, loadChildHistory, loadSessionHistory } from '../lib/commands';
 import { chatDisplayTitle, linkedPr } from '../lib/chatMetadata';
 import {
@@ -426,12 +427,24 @@ export default function ChatView({
     turnHistory.outline.length > 0 &&
     !isFullOutlineLoaded(turnHistory.outline.length, turnHistory.loadedRanges),
   );
+  // Normal chats only: a Project's lead and workers keep their own card.
+  const pullRequest =
+    activeSession && !activeSession.projectTools && !viewingChildSession
+      ? linkedPr(state.chatMetadata[activeSession.appSessionId])
+      : undefined;
+  const pullRequestTurn = usePullRequestTurn(
+    visibleConversationKey,
+    allTranscript,
+    live,
+    pullRequest,
+  );
   const feedOptions = {
     childSessionCards: true,
     specContent,
     changes: true,
     groupChildSessions: !viewingChildSession,
     foldLiveTurn: toolActivity.density === 'compact',
+    pullRequestTurn,
   };
 
   const tailSplitterRef = useRef<ReturnType<typeof createOutlinedTailSplitter> | null>(null);
@@ -813,8 +826,6 @@ export default function ChatView({
   } else if (activeSession && (!namedByTab || chatHeaderSub || boardCanvasId !== null)) {
     header = (
       <ChatHeader
-        appSessionId={activeSession.appSessionId}
-        pr={linkedPr(state.chatMetadata[activeSession.appSessionId])}
         // Keyed by chat, so switching chats swaps the title instead of sweeping it.
         key={activeSession.appSessionId}
         title={displayTitle}
