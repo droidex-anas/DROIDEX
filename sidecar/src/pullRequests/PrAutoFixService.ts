@@ -141,8 +141,10 @@ export class PrAutoFixService {
     for (const record of this.records.values())
       if (record.watch.enabled && record.watch.prUrl === prUrl) return record;
   }
+  /** Whether a watch on the PR will still wake its chat for a failing check. */
   watching(prUrl: string): boolean {
-    return this.owner(canonicalPrUrl(prUrl)) !== undefined;
+    const status = this.owner(canonicalPrUrl(prUrl))?.watch.status;
+    return status === 'watching' || status === 'fixing';
   }
   private claim(record: StoredWatch, resetCap = false) {
     const w = record.watch;
@@ -476,10 +478,11 @@ export class PrAutoFixService {
       }
       return;
     }
+    let target: StoredWatch | undefined;
     try {
       while (this.stopping.has(id)) await this.stopping.get(id)?.catch(() => undefined);
       const original = this.records.get(id);
-      const target =
+      target =
         this.owner(pr.url) ??
         ((original?.watch.prUrl ?? original?.previousPrUrl) === pr.url &&
         original?.watch.repoCwd === w.repoCwd
@@ -507,7 +510,8 @@ export class PrAutoFixService {
       if (receipt.status === 'accepted') {
         const finish = () => {
           this.activeWakes.delete(pr.url);
-          const owner = this.owner(pr.url);
+          // The PR's link can change while the turn runs; the watch that took the wake still settles.
+          const owner = this.owner(pr.url) ?? target;
           if (!owner || !this.current(owner) || owner.watch.status !== 'fixing') return;
           owner.watch.status = 'watching';
           const ownerId = owner.watch.appSessionId;
