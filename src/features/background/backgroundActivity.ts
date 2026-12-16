@@ -1,12 +1,21 @@
 import { isCommandStillRunning } from '../../components/transcript/liveProcessesContext';
 import { correlateResults } from '../../components/transcript/rows';
 import type { AppState } from '../../hooks/useStore';
+import { prEnded, pullRequestNews } from '../../lib/pullRequestNews';
 import { shellCommandOf, toolMeta } from '../../lib/tools';
-import type { AgentProcess, PrAutoFixWatch, TranscriptEvent } from '@droidex/protocol';
+import {
+  canonicalPrUrl,
+  type AgentProcess,
+  type PrAutoFixWatch,
+  type PullRequestUpdate,
+  type TranscriptEvent,
+} from '@droidex/protocol';
 
 /* What the Background tab knows about a chat's commands: the processes they
    left running, which come from the sidecar's process scan, and the commands
    that have finished, which come from the transcript every harness writes. */
+
+const NO_EVENTS: TranscriptEvent[] = [];
 
 export interface FinishedCommand {
   id: string;
@@ -17,14 +26,30 @@ export interface FinishedCommand {
 }
 
 /** The chat's Auto-fix watch while it is on: the chat's pull request card then
-    sits in the Background tab. A Project's sessions keep their card where it is. */
+    sits in the Background tab. A Project's sessions keep their card where it is,
+    and where Droid watches the same PR, Droid's watch stands for both. */
 export function backgroundWatch(state: AppState, appSessionId: string): PrAutoFixWatch | undefined {
   const watch = state.prAutoFixWatches[appSessionId];
-  if (!watch?.enabled || !watch.prUrl) return undefined;
+  if (!watch?.enabled || !watch.prUrl || !isNormalChat(state, appSessionId)) return undefined;
+  const droid = droidWatch(state, appSessionId);
+  return droid && canonicalPrUrl(droid.url) === canonicalPrUrl(watch.prUrl) ? undefined : watch;
+}
+
+/** The pull request Factory Droid's own auto-fix watches, whose card then sits in
+    the Background tab too. DROIDEX cannot read Droid's switch, only the news it
+    leaves in the chat: Droid watches a PR until its latest news is that it merged
+    or closed. */
+export function droidWatch(state: AppState, appSessionId: string): PullRequestUpdate | undefined {
+  if (!isNormalChat(state, appSessionId)) return undefined;
+  const news = [...pullRequestNews(state.transcripts[appSessionId] ?? NO_EVENTS).values()];
+  return news.findLast((update) => !prEnded(update));
+}
+
+function isNormalChat(state: AppState, appSessionId: string): boolean {
   const session = Object.hasOwn(state.sessions, appSessionId)
     ? state.sessions[appSessionId]
     : undefined;
-  return session && !session.projectTools ? watch : undefined;
+  return !!session && !session.projectTools;
 }
 
 // Newest first. A call without its result is still running and belongs to the

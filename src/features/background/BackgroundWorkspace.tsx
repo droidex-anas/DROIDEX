@@ -10,15 +10,21 @@ import { sessionIsLive } from '../../lib/sessions';
 import { shownPullRequest } from '../../lib/shownPullRequest';
 import { formatRelativeTime } from '../../lib/time';
 import { formatDuration } from '../../lib/tools';
-import type { AgentProcess, TranscriptEvent } from '@droidex/protocol';
-import { backgroundWatch, finishedCommands, type FinishedCommand } from './backgroundActivity';
+import type { AgentProcess, PullRequestUpdate, TranscriptEvent } from '@droidex/protocol';
+import {
+  backgroundWatch,
+  droidWatch,
+  finishedCommands,
+  type FinishedCommand,
+} from './backgroundActivity';
 import { ProcessCard } from './ProcessCard';
 
 /* The Background tab of the utility panel: what a chat left running after its
    turn, and the commands it has already finished. While the chat sleeps on
    agents it started, a card says so, so a quiet chat never reads as a stopped
    one. While Auto-fix watches the chat's pull request, the PR's card moves here
-   from the chat, and goes back when the switch is turned off. */
+   from the chat, and goes back when the switch is turned off. Droid's own
+   watch moves it the same way, until the PR merges or closes. */
 
 const EARLIER_FOLD = 8;
 const STOP_SETTLE_MS = 10_000;
@@ -44,11 +50,14 @@ export function BackgroundWorkspace({ appSessionId }: { appSessionId: string }) 
           ? children.filter((child) => isWorkingAgent(child, false)).length
           : 0,
       watch: backgroundWatch(current, appSessionId),
+      droid: droidWatch(current, appSessionId),
       metadata: current.chatMetadata[appSessionId],
     };
   }, shallowEqual);
-  const { processes, transcript, sleepingOnAgents, watch, metadata } = state;
-  const watched = watch && shownPullRequest(watch.prUrl, metadata, watch);
+  const { processes, transcript, sleepingOnAgents, watch, droid, metadata } = state;
+  const autoFixCard = watch && shownPullRequest(watch.prUrl, metadata, watch);
+  const droidCard = droid && shownPullRequest(droid.url, metadata, undefined);
+  const watched = !!autoFixCard || !!droidCard;
   const now = useSecondClock(processes.length > 0);
   const earlier = useMemo(() => finishedCommands(transcript, processes), [transcript, processes]);
   // When each process was asked to stop. The bridge reports no outcome, so a
@@ -79,15 +88,22 @@ export function BackgroundWorkspace({ appSessionId }: { appSessionId: string }) 
         />
       )}
       {watched && (
-        <div className="px-3 pt-3">
-          <PullRequestCard
-            pr={watched.pr}
-            watch={watch}
-            autoFixFor={watched.watchable ? appSessionId : undefined}
-          />
+        <div className="space-y-2 px-3 pt-3">
+          {droid && droidCard && (
+            <PullRequestCard pr={droidCard.pr} watch={undefined}>
+              <DroidWatchRow update={droid} />
+            </PullRequestCard>
+          )}
+          {autoFixCard && (
+            <PullRequestCard
+              pr={autoFixCard.pr}
+              watch={watch}
+              autoFixFor={autoFixCard.watchable ? appSessionId : undefined}
+            />
+          )}
         </div>
       )}
-      {/* Auto-fix is what runs when no process does, so the tab is not empty. */}
+      {/* A watcher is what runs when no process does, so the tab is not empty. */}
       {(processes.length > 0 || !watched) && (
         <SectionHeading
           label="Running"
@@ -137,6 +153,18 @@ function processKey(process: AgentProcess): string {
   return process.managedId
     ? `${String(process.pid)}:${String(process.startedAt)}:${process.managedId}`
     : `${String(process.pid)}:${String(process.startedAt)}`;
+}
+
+// Droid's switch lives in the Factory app, so its row says only who watches and
+// the latest news.
+function DroidWatchRow({ update }: { update: PullRequestUpdate }) {
+  const news =
+    update.change === 'comment' ? ` · New comment${update.from ? ` from ${update.from}` : ''}` : '';
+  return (
+    <p role="status" className="truncate px-3 pb-3 text-caption text-muted">
+      Droid is watching{news}
+    </p>
+  );
 }
 
 function SleepingCard({ agents, onOpenAgents }: { agents: number; onOpenAgents: () => void }) {

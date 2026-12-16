@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import type { AgentProcess, TranscriptEvent } from '@droidex/protocol';
-import { commandTypedByAgent, finishedCommands } from './backgroundActivity';
+import type { AgentProcess, PullRequestUpdate, TranscriptEvent } from '@droidex/protocol';
+import { initialState } from '../../hooks/useStore';
+import { commandTypedByAgent, droidWatch, finishedCommands } from './backgroundActivity';
 
 function event(id: string, fields: Partial<TranscriptEvent>): TranscriptEvent {
   return {
@@ -69,4 +70,49 @@ test('a process is titled by the command the agent typed into its shell', () => 
   );
   // A shell that exec'd its command leaves only the process to name it.
   assert.equal(commandTypedByAgent(process()), 'vite');
+});
+
+test('Droid watches a pull request until its latest news is that it merged or closed', () => {
+  const news = (number: number, change: PullRequestUpdate['change']) =>
+    event(`${String(number)}-${change}`, {
+      kind: 'status',
+      pullRequestUpdate: {
+        url: `https://github.com/acme/api/pull/${String(number)}`,
+        number,
+        change,
+      },
+    });
+  const watched = (transcript: TranscriptEvent[]) =>
+    droidWatch(
+      {
+        ...initialState,
+        sessions: {
+          s1: {
+            appSessionId: 's1',
+            provider: 'droid',
+            sessionPurpose: 'chat',
+            interactionMode: 'auto',
+            role: 'primary',
+            title: 'Chat',
+            goal: '',
+            cwd: '/workspace',
+            autonomy: 'off',
+            phase: 'completed',
+            features: [],
+            tokensIn: 0,
+            tokensOut: 0,
+            contextTokens: 0,
+            createdAt: 0,
+            updatedAt: 0,
+          },
+        },
+        transcripts: { s1: transcript },
+      },
+      's1',
+    )?.number;
+
+  assert.equal(watched([news(31, 'comment')]), 31);
+  assert.equal(watched([news(31, 'comment'), news(31, 'merged')]), undefined);
+  // Another pull request Droid still watches outlives the one that closed.
+  assert.equal(watched([news(30, 'other'), news(31, 'comment'), news(31, 'closed')]), 30);
 });
