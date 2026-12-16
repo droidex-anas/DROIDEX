@@ -1,21 +1,24 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Sleep } from '@droidex/icons';
 import { ActivityStatusGlyph } from '../../components/ActivityStatusGlyph';
+import { PullRequestCard } from '../../components/PullRequestCard';
 import { Button } from '../../components/ui/Button';
 import { shallowEqual, useStoreDispatch, useStoreSelector } from '../../hooks/useStore';
 import { isWorkingAgent } from '../../lib/childSessions';
 import { openBrowser, stopAgentProcess } from '../../lib/commands';
 import { sessionIsLive } from '../../lib/sessions';
+import { shownPullRequest } from '../../lib/shownPullRequest';
 import { formatRelativeTime } from '../../lib/time';
 import { formatDuration } from '../../lib/tools';
 import type { AgentProcess, TranscriptEvent } from '@droidex/protocol';
-import { finishedCommands, type FinishedCommand } from './backgroundActivity';
+import { backgroundWatch, finishedCommands, type FinishedCommand } from './backgroundActivity';
 import { ProcessCard } from './ProcessCard';
 
 /* The Background tab of the utility panel: what a chat left running after its
    turn, and the commands it has already finished. While the chat sleeps on
    agents it started, a card says so, so a quiet chat never reads as a stopped
-   one. */
+   one. While Auto-fix watches the chat's pull request, the PR's card moves here
+   from the chat, and goes back when the switch is turned off. */
 
 const EARLIER_FOLD = 8;
 const STOP_SETTLE_MS = 10_000;
@@ -40,9 +43,12 @@ export function BackgroundWorkspace({ appSessionId }: { appSessionId: string }) 
         session !== undefined && !sessionIsLive(session)
           ? children.filter((child) => isWorkingAgent(child, false)).length
           : 0,
+      watch: backgroundWatch(current, appSessionId),
+      metadata: current.chatMetadata[appSessionId],
     };
   }, shallowEqual);
-  const { processes, transcript, sleepingOnAgents } = state;
+  const { processes, transcript, sleepingOnAgents, watch, metadata } = state;
+  const watched = watch && shownPullRequest(watch.prUrl, metadata, watch);
   const now = useSecondClock(processes.length > 0);
   const earlier = useMemo(() => finishedCommands(transcript, processes), [transcript, processes]);
   // When each process was asked to stop. The bridge reports no outcome, so a
@@ -72,24 +78,36 @@ export function BackgroundWorkspace({ appSessionId }: { appSessionId: string }) 
           }}
         />
       )}
-      <SectionHeading
-        label="Running"
-        count={processes.length}
-        action={
-          processes.length > 1 ? (
-            <Button
-              variant="ghost"
-              size="sm"
-              className="min-w-0"
-              onClick={() => {
-                for (const process of processes) stop(process);
-              }}
-            >
-              Stop all
-            </Button>
-          ) : null
-        }
-      />
+      {watched && (
+        <div className="px-3 pt-3">
+          <PullRequestCard
+            pr={watched.pr}
+            watch={watch}
+            autoFixFor={watched.watchable ? appSessionId : undefined}
+          />
+        </div>
+      )}
+      {/* Auto-fix is what runs when no process does, so the tab is not empty. */}
+      {(processes.length > 0 || !watched) && (
+        <SectionHeading
+          label="Running"
+          count={processes.length}
+          action={
+            processes.length > 1 ? (
+              <Button
+                variant="ghost"
+                size="sm"
+                className="min-w-0"
+                onClick={() => {
+                  for (const process of processes) stop(process);
+                }}
+              >
+                Stop all
+              </Button>
+            ) : null
+          }
+        />
+      )}
       <div className="space-y-2 px-3">
         {processes.map((process) => (
           <ProcessCard
@@ -103,7 +121,7 @@ export function BackgroundWorkspace({ appSessionId }: { appSessionId: string }) 
             onOpenPort={openPort}
           />
         ))}
-        {processes.length === 0 && (
+        {processes.length === 0 && !watched && (
           <p className="rounded-lg bg-surface px-3 py-2.5 text-caption text-muted">
             Nothing is running. Servers and watchers the agent starts show up here.
           </p>

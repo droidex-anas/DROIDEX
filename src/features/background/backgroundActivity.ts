@@ -1,7 +1,8 @@
 import { isCommandStillRunning } from '../../components/transcript/liveProcessesContext';
 import { correlateResults } from '../../components/transcript/rows';
+import type { AppState } from '../../hooks/useStore';
 import { shellCommandOf, toolMeta } from '../../lib/tools';
-import type { AgentProcess, TranscriptEvent } from '@droidex/protocol';
+import type { AgentProcess, PrAutoFixWatch, TranscriptEvent } from '@droidex/protocol';
 
 /* What the Background tab knows about a chat's commands: the processes they
    left running, which come from the sidecar's process scan, and the commands
@@ -13,6 +14,17 @@ export interface FinishedCommand {
   outcome: 'succeeded' | 'failed' | 'interrupted';
   endedAt: number;
   durationMs: number;
+}
+
+/** The chat's Auto-fix watch while it is on: the chat's pull request card then
+    sits in the Background tab. A Project's sessions keep their card where it is. */
+export function backgroundWatch(state: AppState, appSessionId: string): PrAutoFixWatch | undefined {
+  const watch = state.prAutoFixWatches[appSessionId];
+  if (!watch?.enabled || !watch.prUrl) return undefined;
+  const session = Object.hasOwn(state.sessions, appSessionId)
+    ? state.sessions[appSessionId]
+    : undefined;
+  return session && !session.projectTools ? watch : undefined;
 }
 
 // Newest first. A call without its result is still running and belongs to the
