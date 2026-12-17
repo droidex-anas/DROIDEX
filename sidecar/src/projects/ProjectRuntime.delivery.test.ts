@@ -39,6 +39,7 @@ test('a refused or failed Auto-fix leaves the slot and range available for retry
   const { h, runtime, projects, id } = await projectRuntime([
     {
       id: 'T1',
+      title: 'Build the release',
       state: 'working',
       workers: [
         { id: 'W1', state: 'done', harness: 'droid', label: 'builder', appSessionId: 'finished' },

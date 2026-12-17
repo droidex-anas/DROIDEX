@@ -98,6 +98,7 @@ function isProjectTask(value: unknown): value is ProjectTaskView {
   return (
     isRecord(value) &&
     nonEmptyString(value.id) &&
+    nonEmptyString(value.title) &&
     Array.isArray(value.workers) &&
     value.workers.every(isProjectWorker) &&
     optional(value.resolvedSummary, nonEmptyString) &&
@@ -157,6 +158,7 @@ function isProjectWorker(value: unknown): value is ProjectWorkerView {
   return (
     isRecord(value) &&
     isWorkerId(value.id) &&
+    nonEmptyString(value.title) &&
     nonEmptyString(value.label) &&
     isProviderKind(value.harness) &&
     PROJECT_WORKER_STATES.some((state) => state === value.state) &&

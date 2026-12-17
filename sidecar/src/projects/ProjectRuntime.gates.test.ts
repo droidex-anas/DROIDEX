@@ -542,6 +542,7 @@ test('a stale Codex worker pauses at startup and start_agent reuses its checkout
     return [
       {
         id: 'T1',
+        title: 'Build T1',
         state: 'working',
         workers: [
           {
@@ -702,6 +703,7 @@ test('a worker with an unsettled start refuses a manual send before opening', as
   const { h, runtime, historyLoaded } = await projectRuntime([
     {
       id: 'T1',
+      title: 'Build T1',
       state: 'working',
       workers: [
         {
@@ -738,6 +740,7 @@ test('a started worker missing from history after a restart keeps its start for 
   const { h, runtime, projects, id, historyLoaded } = await projectRuntime([
     {
       id: 'T1',
+      title: 'Build T1',
       state: 'working',
       workers: [
         {

@@ -234,6 +234,13 @@ test('ending an explicitly selected queued worker unblocks task resolution', asy
 test('review separation follows actual workers in both directions, with strict ids and same-task sharing', async (t) => {
   const { call, record } = await lead(t);
   await call('start_agent', { ...start, role: 'x'.repeat(41) }, /^role:/);
+  for (const title of [
+    'Build',
+    'Run all the parser tests',
+    'Test\nparser',
+    `Test ${'x'.repeat(76)}`,
+  ])
+    await call('start_agent', { ...start, title }, /^title:/);
   await call('start_agent', { ...start, worker: 'W0' }, /^worker:/);
   await call('start_agent', { ...start, share_worktree_with: 'T1' }, /^share_worktree_with:/);
   await call('start_agent', start);
@@ -260,7 +267,7 @@ test('review separation follows actual workers in both directions, with strict i
 });
 
 test('lead tools choose only matching workers and name every ambiguous target', async (t) => {
-  const { call, worker, workers, record, port, pullRequests } = await lead(t);
+  const { call, worker, workers, record, port, pullRequests, service, id, open } = await lead(t);
   const message = { task: 'T1', sender: 'lead', text: 'Check tests' };
   const answer = { task: 'T1', request_id: 'same', text: 'Go' };
   const target = { task: 'T1' };
@@ -283,7 +290,12 @@ test('lead tools choose only matching workers and name every ambiguous target', 
   await call('message_agent', message);
   assert.match(await call('read_handoff', target), /summary: Builder/);
   await call('pr_status', target);
-  await call('start_agent', { ...start, harness: 'claude', role: 'reviewer' });
+  await call('start_agent', {
+    ...start,
+    harness: 'claude',
+    role: 'reviewer',
+    title: 'Review the diff',
+  });
   assert.match(await call('read_handoff', target), /summary: Builder/);
   await worker(1)('report', { status: 'working', summary: 'Reviewed' });
   const pending = [
@@ -341,6 +353,10 @@ test('lead tools choose only matching workers and name every ambiguous target', 
   assert.equal(record().tasks[0].workers.length, 2);
   assert.match(restartPrompt ?? '', /continuing T1\/W2.*read_team with file "handoff"/);
   assert.match(await worker(1)('read_team', { file: 'handoff' }), /summary: Reviewed/);
+  assert.equal(service.read(id).tasks[0].workers[1].title, 'Review the diff');
+  await call('interrupt_agent', { ...end, worker: 'W2' });
+  await call('start_agent', { ...start, worker: 'W2', title: 'Check the fixes' });
+  assert.equal((await open()).read(id).tasks[0].workers[1].title, 'Check the fixes');
 });
 
 test('PR wakes watch a shared branch once or use the named worker on distinct branches', async (t) => {
