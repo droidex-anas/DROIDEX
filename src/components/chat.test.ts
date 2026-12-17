@@ -11,7 +11,7 @@ import { WebFetchBody } from './transcript/webCardBodies';
 import { UserBubble } from './transcript/UserBubble';
 import { MessageFeed } from './MessageFeed';
 import { ProjectTranscript } from './transcript/projectTranscript';
-import { projectTranscript } from '../features/projects/projectTranscript';
+import { projectTranscriptFor } from '../features/projects/projectTranscript';
 import { ProjectUpdateOutputs } from '../features/projects/projectUpdateOutputs';
 import { DiffCard } from './DiffView';
 import { buildFeed, sameFeedEvents, type FeedItem } from './chatFeed';
@@ -27,7 +27,7 @@ import {
   revealNextDiffCards,
 } from '../lib/diff';
 import { parseTruncatedTail } from '../lib/tools';
-import type { ArtifactRecord, TranscriptEvent } from '@droidex/protocol';
+import type { ArtifactRecord, ProjectView, TranscriptEvent } from '@droidex/protocol';
 
 let seq = 0;
 function ev(extra: Partial<TranscriptEvent>): TranscriptEvent {
@@ -678,7 +678,13 @@ test("a Project lead's prose reply shows the Library outputs it announces", () =
     renderToStaticMarkup(
       createElement(
         ProjectTranscript.Provider,
-        { value: projectTranscript },
+        {
+          value: projectTranscriptFor({
+            id: 'p',
+            lead: { provider: 'droid' },
+            tasks: [],
+          } as unknown as ProjectView),
+        },
         createElement(
           ProjectUpdateOutputs.Provider,
           { value: { byReply: new Map([[event.id, [artifact]]]), open: () => {} } },

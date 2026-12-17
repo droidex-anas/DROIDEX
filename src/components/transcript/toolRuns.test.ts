@@ -1,5 +1,5 @@
 import { ProjectTranscript } from './projectTranscript';
-import { projectTranscript } from '../../features/projects/projectTranscript';
+import { projectTranscriptFor } from '../../features/projects/projectTranscript';
 import { createProbeContainer } from '../../lib/domShim';
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -8,9 +8,22 @@ import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { prerender } from 'react-dom/static';
-import type { TranscriptEvent } from '@droidex/protocol';
+import type { ProjectView, TranscriptEvent } from '@droidex/protocol';
 import { renderToolEvents } from './rows';
 import { ResultFields } from './toolDetail';
+
+// The Project the transcript names its tasks from.
+const projectTranscript = projectTranscriptFor({
+  id: 'p',
+  lead: { provider: 'droid' },
+  tasks: [
+    { id: 'T1', title: 'Schema' },
+    { id: 'T2', title: 'Auth' },
+    { id: 'T3', title: 'Docs' },
+    { id: 'T4', title: 'Deploy' },
+    { id: 'T5', title: 'Cleanup' },
+  ],
+} as unknown as ProjectView);
 
 let seq = 0;
 function pair(toolName: string, toolArgs: unknown, text: string, isError = false) {
@@ -39,7 +52,7 @@ const tree = (events: TranscriptEvent[], live = false) =>
   );
 const html = (events: TranscriptEvent[], live = false) => renderToStaticMarkup(tree(events, live));
 
-const SUMMARY = /Started a worker on T1, T2, T3, T4/;
+const SUMMARY = /Started Schema, Auth, Docs, Deploy/;
 
 test('more than three settled actions in a row fold behind one line; three stay rows', () => {
   const four = html([...start('T1'), ...start('T2'), ...start('T3'), ...start('T4')]);
@@ -47,8 +60,8 @@ test('more than three settled actions in a row fold behind one line; three stay 
   assert.match(four, /aria-expanded="false"/);
 
   const three = html([...start('T1'), ...start('T2'), ...start('T3')]);
-  assert.doesNotMatch(three, /T1, T2/);
-  assert.equal(three.match(/Started a worker on/g)?.length, 3);
+  assert.doesNotMatch(three, /Schema, Auth/);
+  assert.equal(three.match(/>Started</g)?.length, 3);
 });
 
 test('a failed or running call in a folded run stays in view', () => {
@@ -60,7 +73,7 @@ test('a failed or running call in a folded run stays in view', () => {
     ...start('T4'),
   ]);
   assert.match(failed, SUMMARY);
-  assert.match(failed, /Didn&#x27;t start a worker on/);
+  assert.match(failed, /Didn&#x27;t start/);
 
   const running = pair('droidex-project___start_agent', { task: 'T5' }, '')[0];
   const live = html(
@@ -68,7 +81,7 @@ test('a failed or running call in a folded run stays in view', () => {
     true,
   );
   assert.match(live, SUMMARY);
-  assert.match(live, /Starting a worker on/);
+  assert.match(live, /Starting/);
 });
 
 test('a run of different actions folds under a count of its steps', () => {
@@ -205,7 +218,7 @@ test('a failed retry bringing its first attempt back keeps the rest of its run m
   flushSync(() => {
     root.render(tree([...firstAttempt, retryCall, ...other], true));
   });
-  const row = rowFor('T2');
+  const row = rowFor('Auth');
   const toggle = toggleIn(row);
   assert.ok(row && toggle);
   const propsKey = Object.keys(toggle).find((key) => key.startsWith('__reactProps$')) ?? '';
@@ -217,8 +230,8 @@ test('a failed retry bringing its first attempt back keeps the rest of its run m
   flushSync(() => {
     root.render(tree([...firstAttempt, retryCall, ...other, retryResult], true));
   });
-  assert.equal(container.textContent.match(/Didn't start a worker on/g)?.length, 2);
-  assert.equal(rowFor('T2'), row);
+  assert.equal(container.textContent.match(/Didn't start/g)?.length, 2);
+  assert.equal(rowFor('Auth'), row);
   assert.equal(attr(toggle, 'aria-expanded'), 'true');
   flushSync(() => {
     root.unmount();

@@ -1,3 +1,5 @@
+import type { ReactNode } from 'react';
+
 /* DROIDEX writes prompts of its own into conversations: the first turn of a
    chat another chat or an outside agent started, a message sent from one,
    the reports of chats a chat started, Project wakes and what a Project lead
@@ -12,7 +14,7 @@ const MESSAGE_PREFIXES = [
   'From DROIDEX, not the user: another chat sent you a message.',
   'From DROIDEX, not the user: an agent outside DROIDEX sent you a message.',
 ];
-const PROJECT_WAKE_PREFIX = 'From DROIDEX, not the user: your Project woke you.';
+export const PROJECT_WAKE_PREFIX = 'From DROIDEX, not the user: your Project woke you.';
 const PROJECT_WAKE_HEAD = /^(.+?) \(wake [0-9a-f]{8}-[0-9a-f-]{27}\):$/;
 const REPORT_PREFIX = 'From DROIDEX, not the user: chats you started finished a turn.';
 // The wake heads (projectMessages.ts) that carry the user's or a worker's words.
@@ -47,6 +49,8 @@ const CHAT_ID = / \(chat [^)]+\)$/;
 export interface ChatNotice {
   /** Who spoke, or who set this conversation going; empty when the user's own bubble says it. */
   lead: string;
+  /** Who spoke, drawn, such as a Project worker's face; the notice's own mark otherwise. */
+  mark?: ReactNode;
   body: string;
   /** Words the user wrote, or one agent's words to another, passed on by DROIDEX. */
   from?: 'user' | 'agent';
@@ -80,9 +84,9 @@ export function chatNotices(
   }
   const project = projectNotices?.(text);
   if (project !== undefined) return project;
-  if (text.startsWith(PROJECT_WAKE_PREFIX)) return wakes(text, PROJECT_WAKE_HEAD);
+  if (text.startsWith(PROJECT_WAKE_PREFIX)) return projectWakeNotices(text);
   if (LEGACY_WAKE_PREFIXES.some((prefix) => text.startsWith(prefix)))
-    return wakes(text, MESSAGE_HEAD);
+    return wakes(text, MESSAGE_HEAD, reporter);
   const brief = legacyBrief(text);
   return brief ? [brief] : null;
 }
@@ -105,7 +109,23 @@ function reports(text: string): ChatNotice[] | null {
   return shown(found);
 }
 
-function wakes(text: string, heading: RegExp): ChatNotice[] | null {
+/**
+ * A Project wake's notices, one per section. A worker's report reads as one
+ * line `describe` writes from its words; inside a Project, the Project names
+ * the worker.
+ */
+export function projectWakeNotices(
+  text: string,
+  describe: (report: string) => ChatNotice = reporter,
+): ChatNotice[] | null {
+  return wakes(text, PROJECT_WAKE_HEAD, describe);
+}
+
+function wakes(
+  text: string,
+  heading: RegExp,
+  describe: (report: string) => ChatNotice,
+): ChatNotice[] | null {
   const found: ChatNotice[] = [];
   for (const line of text.split('\n')) {
     const head = heading.exec(line);
@@ -118,17 +138,17 @@ function wakes(text: string, heading: RegExp): ChatNotice[] | null {
   }
   // A report is the worker's words to the lead; the user reads the lead's summary instead.
   return shown(
-    found.map((notice) =>
-      notice.lead === WORKER_WAKE ? { lead: reporter(notice.body), body: '' } : notice,
-    ),
+    found.map((notice) => (notice.lead === WORKER_WAKE ? describe(notice.body) : notice)),
   );
 }
 
-function reporter(report: string): string {
+function reporter(report: string): ChatNotice {
   const asking = WORKER_ASKING.exec(report);
-  if (asking) return `${asking[1]} is asking ${asking[2]}`;
   const asked = WORKER_ASKED.exec(report);
-  return asked ? `${asked[1]} asked the lead` : WORKER_WAKE;
+  let lead = WORKER_WAKE;
+  if (asking) lead = `${asking[1]} is asking ${asking[2]}`;
+  else if (asked) lead = `${asked[1]} asked the lead`;
+  return { lead, body: '' };
 }
 
 // A one-line notice has no body; the user's words always do.

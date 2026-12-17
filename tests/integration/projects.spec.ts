@@ -21,13 +21,13 @@ test("a finished worker's handoff opens in the panel, and Back leads home", asyn
   await openProject(page);
   const panel = page.getByTestId('project-panel');
   await panel.getByRole('button', { name: /^Done · 1/ }).click();
-  await panel.getByRole('button', { name: 'Open T1, Parser step 1' }).click();
-  await expect(panel.getByRole('heading', { name: 'T1 · Parser step 1' })).toBeVisible();
+  await panel.getByRole('button', { name: 'Open Parser step 1' }).click();
+  await expect(panel.getByRole('heading', { name: 'Parser step 1' })).toBeVisible();
   const detail = panel.getByTestId('project-worker-detail');
-  await expect(detail).toContainText('W1 · builder');
+  await expect(detail).toContainText('Done');
   await expect(detail.getByRole('textbox', { name: 'Prompt' })).toHaveCount(0);
   await detail.getByRole('button', { name: 'Handoff' }).click();
-  await expect(panel.getByRole('heading', { name: 'T1 handoff' })).toBeVisible();
+  await expect(panel.getByRole('heading', { name: 'Handoff for Parser step 1' })).toBeVisible();
   await expect(panel.getByTestId('project-handoff')).toContainText(
     'The parser handles nested blocks.',
   );
@@ -52,19 +52,22 @@ test('a task with several workers lists each under it and opens the one picked',
   await expect(panel.getByRole('button', { name: /^Done · 1/ })).toBeVisible();
   await expect(panel.getByRole('button', { name: 'Open pull request #7' })).toHaveCount(1);
 
-  const task = panel.getByRole('list', { name: 'T2 workers' });
+  const task = panel.getByRole('list', { name: 'Workers on Parser step 2' });
   const workers = task.getByTestId('project-worker');
   await expect(workers).toHaveCount(2);
-  await expect(workers.filter({ hasText: 'builder' })).toContainText('W2');
-  const reviewer = workers.filter({ hasText: 'reviewer' });
-  await expect(reviewer).toContainText('W3');
+  await expect(
+    workers.getByRole('button', { name: 'Open Parser step 2 on Droid', exact: true }),
+  ).toHaveCount(1);
+  const reviewer = workers.filter({
+    has: page.getByRole('button', { name: 'Open Review parser changes on Claude Code' }),
+  });
 
   await reviewer.click();
   const detail = panel.getByTestId('project-worker-detail');
-  await expect(detail).toContainText('W3 · reviewer');
-  await expect(detail).toContainText('Shared with W2');
+  await expect(panel.getByRole('heading', { name: 'Review parser changes' })).toBeVisible();
+  await expect(detail).toContainText('Shared withParser step 2');
   await expect(detail.getByRole('textbox', { name: 'Prompt' })).toContainText(
-    'Message W3, the T2 reviewer',
+    'Message Review parser changes',
   );
   // A working worker's open PR takes Auto-fix PR in place of the plain link.
   await expect(detail.getByRole('button', { name: 'PR #7, Auto-fix PR: Off' })).toBeVisible();
@@ -152,17 +155,17 @@ test('a lead question about a paused task asks in the chat, and the panel only m
   bridge.emit({ type: 'projects.snapshot', projects: [{ ...project, waiting }] });
   const prompt = page.getByRole('region', { name: 'Project chat' }).getByTestId('project-prompt');
   await expect(prompt).toContainText('Needs your input');
-  await expect(prompt).toContainText('Question · T3 · Parser step 3');
+  await expect(prompt).toContainText('QuestionParser step 3');
   await expect(prompt).toContainText('Should the old tokenizer stay behind a flag?');
   const panel = page.getByTestId('project-panel');
   const needsYou = panel.getByTestId('project-needs-you');
   // Listed once, as where it stands: under Needs you, not again under Paused, asking nothing there.
-  await expect(needsYou.getByTestId('project-task')).toContainText('Needs you');
+  await expect(needsYou.getByTestId('project-task')).toContainText('Asked you a question');
   await expect(needsYou).not.toContainText('Should the old tokenizer');
   await expect(panel.getByRole('textbox')).toHaveCount(0);
   await expect(panel.getByRole('region', { name: 'Paused' })).toHaveCount(0);
-  await needsYou.getByRole('button', { name: 'Open T3, Parser step 3' }).click();
-  await expect(panel.getByTestId('project-worker-detail')).toContainText('W4 · builder');
+  await needsYou.getByRole('button', { name: 'Open Parser step 3' }).click();
+  await expect(panel.getByTestId('project-worker-detail')).toContainText('Paused');
 });
 
 test('a task waiting on the user keeps its workers and outputs in the panel while its gates ask in the chat', async ({
@@ -221,11 +224,11 @@ test('a task waiting on the user keeps its workers and outputs in the panel whil
   const panel = page.getByTestId('project-panel');
   const needsYou = panel.getByTestId('project-needs-you');
   await expect(needsYou.getByTestId('project-task')).toHaveCount(1);
-  const workers = needsYou.getByRole('list', { name: 'T3 workers' });
+  const workers = needsYou.getByRole('list', { name: 'Workers on Parser step 3' });
   await expect(workers.getByTestId('project-worker')).toHaveCount(2);
   await expect(needsYou.getByRole('button', { name: 'Tokenizer report' })).toBeVisible();
-  await workers.getByTestId('project-worker').filter({ hasText: 'W5' }).click();
-  await expect(panel.getByTestId('project-worker-detail')).toContainText('W5 · builder');
+  await workers.getByTestId('project-worker').filter({ hasText: 'Done' }).click();
+  await expect(panel.getByTestId('project-worker-detail')).toContainText('Done');
 });
 
 test('deleting asks first, and Cancel gives focus back to the project menu', async ({ page }) => {
@@ -255,7 +258,7 @@ test('a task no worker has started shows what done means from the keyboard', asy
       },
     ],
   });
-  const details = page.getByRole('button', { name: 'Details of T3, Parser step 3' });
+  const details = page.getByRole('button', { name: 'Details of Parser step 3' });
   await details.focus();
   await page.keyboard.press('Enter');
   await expect(details).toHaveAttribute('aria-expanded', 'true');
@@ -418,7 +421,7 @@ test('Open on a handoff the lead read shows it in the Tasks panel, even when hid
   await chat.getByRole('button', { name: 'Read', exact: true }).click();
   await chat.getByRole('button', { name: 'Open', exact: true }).click();
   const panel = page.getByTestId('project-panel');
-  await expect(panel.getByRole('heading', { name: 'T1 handoff' })).toBeVisible();
+  await expect(panel.getByRole('heading', { name: 'Handoff for Parser step 1' })).toBeVisible();
   await expect(panel.getByTestId('project-handoff')).toContainText(
     'The parser handles nested blocks.',
   );

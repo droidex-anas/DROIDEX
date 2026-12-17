@@ -1,4 +1,4 @@
-import { useContext, useEffect, useRef, useState, type KeyboardEvent, type Ref } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent, type Ref } from 'react';
 import { ArrowRight, Check, PenLine } from '@droidex/icons';
 import type { PermissionRequest, ProjectView } from '@droidex/protocol';
 import { bridge } from '../../lib/bridge';
@@ -10,7 +10,8 @@ import { Input } from '../../components/ui/Field';
 import { useScrolling } from '../../components/ui/useScrolling';
 import { answerProject } from './projectCommands';
 import { wakeWords } from './givenAnswers';
-import { ProjectTaskTitles } from './projectTaskTitles';
+import { ProjectAgentAvatar } from './ProjectAgentAvatar';
+import { findTask, findWorker, plainWords, workerAgent } from './projectNames';
 import { unreadable, useWaitingEntries, type WaitingEntry } from './waitingEntries';
 
 /** An answer the user wrote to the lead, shown answered until the wake that passes it on. */
@@ -220,18 +221,18 @@ function PromptCard({
   onAnswer: (prompt: string, text: string) => Promise<boolean>;
   onOpenWorker: (workerId: string) => void;
 }) {
-  const titles = useContext(ProjectTaskTitles);
   const archived = project.archivedAt !== undefined;
   const ask = asked(entry);
+  // The sidecar's words name agents by id; the card names them as the panel does.
+  const words = plainWords(project, ask.text);
   const taskId = entry.kind === 'permission' ? entry.taskId : entry.item.taskId;
   const workerId =
     entry.kind === 'permission'
       ? entry.workerId
       : (entry.item.workerId ?? entry.permission?.workerId);
-  const title = taskId ? titles.get(taskId) : undefined;
-  const openable = project.tasks.some((task) =>
-    task.workers.some((worker) => worker.id === workerId && worker.appSessionId),
-  );
+  const worker = workerId ? findWorker(project, workerId)?.worker : undefined;
+  const task = taskId ? findTask(project, taskId) : undefined;
+  const openable = worker?.appSessionId !== undefined;
 
   // Letters pick and arrows move between the choices once focus is on one;
   // keys anywhere else, such as in the composer or a request's detail, are left alone.
@@ -300,7 +301,8 @@ function PromptCard({
 
   return (
     <div data-testid="project-prompt" className="flex w-full min-w-0 max-w-bubble flex-col gap-2">
-      <div className="flex min-w-0 items-center gap-2">
+      {/* In a narrow chat the name wraps under the badge rather than truncating away. */}
+      <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
         <span
           aria-hidden="true"
           className="flex size-4 shrink-0 items-center justify-center rounded-full bg-warning-soft"
@@ -308,25 +310,30 @@ function PromptCard({
           <span className="size-1.5 rounded-full bg-warning" />
         </span>
         <Badge tone="warning">Needs your input</Badge>
-        <span className="min-w-0 truncate text-caption text-muted">
-          {[ask.kind, taskId, title].filter(Boolean).join(' · ')}
-        </span>
-        {workerId && openable && (
+        <span className="shrink-0 text-caption text-muted">{ask.kind}</span>
+        {(worker ?? task) && (
+          <span className="flex min-w-0 max-w-full items-center gap-1.5 text-caption text-muted">
+            {worker && <ProjectAgentAvatar agent={workerAgent(project, worker)} />}
+            <span className="truncate">{worker?.title ?? task?.title}</span>
+          </span>
+        )}
+        {worker && openable && (
           <Button
             variant="ghost"
             size="sm"
             className="-my-1 ml-auto"
+            aria-label={`Open ${worker.title}`}
             onClick={() => {
-              onOpenWorker(workerId);
+              onOpenWorker(worker.id);
             }}
           >
-            Open {workerId}
+            Open
           </Button>
         )}
       </div>
       <Card
         role="group"
-        aria-label={ask.text}
+        aria-label={words}
         aria-busy={busy}
         onKeyDown={onKeyDown}
         className="flex flex-col p-1.5"
@@ -334,11 +341,11 @@ function PromptCard({
         {/* An approval's words are the request itself, which can run long. */}
         {ask.kind === 'Approval' ? (
           <Bounded label="Approval" className="px-2 pb-1.5 pt-1 text-body-strong text-primary">
-            {ask.text}
+            {words}
           </Bounded>
         ) : (
           <p className="whitespace-pre-wrap break-words px-2 pb-1.5 pt-1 text-body-strong text-primary">
-            {ask.text}
+            {words}
           </p>
         )}
         {ask.request && <RequestDetail request={ask.request} asked={ask.text} />}
@@ -449,10 +456,20 @@ function ReplyForm({
 }
 
 /** A prompt the user answered: what was asked, quiet, over the answer they gave. */
-export function AnsweredCard({ prompt, answer }: { prompt: string; answer: string }) {
+export function AnsweredCard({
+  project,
+  prompt,
+  answer,
+}: {
+  project: ProjectView;
+  prompt: string;
+  answer: string;
+}) {
   return (
     <Card data-testid="project-answered" className="flex w-full max-w-bubble flex-col gap-1 p-1.5">
-      <p className="whitespace-pre-wrap break-words px-2 pt-0.5 text-body text-muted">{prompt}</p>
+      <p className="whitespace-pre-wrap break-words px-2 pt-0.5 text-body text-muted">
+        {plainWords(project, prompt)}
+      </p>
       <p className="flex min-w-0 items-center gap-2.5 rounded-lg bg-elevated px-2 py-1.5 text-body text-primary">
         <span className="min-w-0 flex-1 whitespace-pre-wrap break-words">{answer}</span>
         <Check aria-hidden="true" className="size-icon-sm shrink-0 text-muted" />

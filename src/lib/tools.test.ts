@@ -1,4 +1,5 @@
-import { projectToolLabel } from '../features/projects/projectToolLabel';
+import type { ProjectView } from '@droidex/protocol';
+import { projectToolLabel as labelFor } from '../features/projects/projectToolLabel';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -31,6 +32,22 @@ function todoCall(id: string, toolArgs: unknown): TranscriptEvent {
     toolArgs,
   } as TranscriptEvent;
 }
+
+// Tool rows name a Project's tasks by title; ids stay in the arguments the agents read.
+const titled = (id: string, title: string) => ({
+  id,
+  title,
+  workers: [],
+  state: 'planned' as const,
+});
+const projectToolLabel = labelFor({
+  tasks: [
+    titled('T1', 'Add the sessions table'),
+    titled('T2', 'Add auth tests'),
+    titled('T3', 'Ship the auth flag'),
+    titled('T4', 'Write the migration guide'),
+  ],
+} as unknown as ProjectView);
 
 test('isWebSearchTool covers engine names, MCP prefixes, and web queries', () => {
   assert.equal(isWebSearchTool('brave_web_search'), true);
@@ -192,14 +209,14 @@ test('resolve_task labels the target task on success and refusal', () => {
     {},
     projectToolLabel,
   );
-  assert.equal(`${resolved.verb} ${resolved.object}`, 'Resolved T2');
+  assert.equal(`${resolved.verb} ${resolved.object}`, 'Marked Add auth tests done');
   const refused = describeToolCall(
     'droidex-project___resolve_task',
     args,
     { failed: true },
     projectToolLabel,
   );
-  assert.equal(`${refused.verb} ${refused.object}`, "Didn't resolve T2");
+  assert.equal(`${refused.verb} ${refused.object}`, "Didn't mark Add auth tests done");
 });
 
 test('the sidebar chat tools say what they did to which chat, under any harness prefix', () => {
@@ -304,18 +321,18 @@ test('a Project tool says what it did to the Project, under any harness prefix',
   assert.equal(running('library_add', { title: 'Draft' }), 'Saving "Draft" to the Library');
   assert.equal(
     tool(project('start_agent'), { task: 'T1' }, '{"task":"T1","state":"working"}'),
-    'Started a worker on T1',
+    'Started Add the sessions table',
   );
   assert.equal(
     tool(project('start_agent'), { task: 'T4' }, '{"task":"T4","state":"queued"}'),
-    'Queued a worker for T4',
+    'Queued Write the migration guide',
   );
   assert.equal(
     tool(project('start_agent'), { task: 'T1' }, 'T1 is not in PLAN.md.', true),
-    "Didn't start a worker on T1",
+    "Didn't start Add the sessions table",
   );
-  assert.equal(tool(project('route'), { task: 'T2' }), 'Ranked harnesses for T2');
-  assert.equal(running('route', { task: 'T2' }), 'Ranking harnesses for T2');
+  assert.equal(tool(project('route'), { task: 'T2' }), 'Ranked harnesses for Add auth tests');
+  assert.equal(running('route', { task: 'T2' }), 'Ranking harnesses for Add auth tests');
   assert.equal(tool(project('check_limits'), {}), 'Checked usage limits');
   assert.equal(
     tool(project('check_limits'), {}, 'Usage is unavailable.', true),
@@ -323,35 +340,38 @@ test('a Project tool says what it did to the Project, under any harness prefix',
   );
   assert.equal(
     tool(project('message_agent'), { task: 'T2', sender: 'user', text: 'Go' }),
-    'Forwarded your message to T2',
+    'Forwarded your message to Add auth tests',
   );
   assert.equal(
     tool(project('message_agent'), { task: 'T2', sender: 'lead', text: 'Go' }),
-    'Messaged the T2 worker',
+    'Messaged Add auth tests',
   );
   assert.equal(
     tool(project('answer_agent'), { task: 'T1', request_id: 'r', decision: 'allow' }),
-    "Answered T1's permission request",
+    'Answered the permission request for Add the sessions table',
   );
   assert.equal(
     tool(project('answer_agent'), { task: 'T1', request_id: 'r', option: 'A' }, 'Gone.', true),
-    "Didn't answer T1's question",
+    "Didn't answer the question for Add the sessions table",
   );
   assert.equal(
     tool(project('interrupt_agent'), { task: 'T3', mode: 'turn', reason: 'x' }),
-    'Interrupted the T3 worker',
+    'Interrupted Ship the auth flag',
   );
   assert.equal(
     tool(project('interrupt_agent'), { task: 'T3', mode: 'end', reason: 'x' }),
-    'Ended the T3 worker',
+    'Ended Ship the auth flag',
   );
   assert.equal(tool(project('list_agents'), {}), 'Checked on the workers');
-  assert.equal(tool(project('read_handoff'), { task: 'T1' }), "Read T1's handoff");
+  assert.equal(
+    tool(project('read_handoff'), { task: 'T1' }),
+    'Read the handoff for Add the sessions table',
+  );
   assert.equal(
     tool(project('remember'), { section: 'rules', text: 'x' }),
     'Updated project memory',
   );
-  assert.equal(running('pr_status', { task: 'T1' }), "Checking T1's PR");
+  assert.equal(running('pr_status', { task: 'T1' }), 'Checking the PR for Add the sessions table');
   assert.equal(
     tool(project('pr_status'), { task: 'T1' }, '{"task":"T1","number":42}'),
     'Checked PR #42',
@@ -375,7 +395,7 @@ test('a Project tool says what it did to the Project, under any harness prefix',
   );
   assert.equal(
     tool(project('ask_user'), { question: 'Ship?', options: ['Yes', 'No'], task: 'T2' }),
-    'Asked you about T2',
+    'Asked you about Add auth tests',
   );
   assert.equal(
     tool(project('ask_user'), { question: 'Ship?', options: ['Yes', 'No'] }),
@@ -384,16 +404,22 @@ test('a Project tool says what it did to the Project, under any harness prefix',
   assert.equal(tool(project('notify_user'), { kind: 'result', text: 'x' }), 'Posted a result');
   assert.equal(
     tool(project('notify_user'), { kind: 'blocker', text: 'x', task: 'T2' }),
-    'Flagged a blocker on T2',
+    'Flagged a blocker on Add auth tests',
   );
   assert.equal(tool(project('notify_user'), { kind: 'summary', text: 'x' }), 'Posted the summary');
-  assert.equal(tool(project('rescue'), { task: 'T1' }), 'Started a rescue for T1');
-  assert.equal(tool(project('move_task'), { task: 'T1', note: 'x' }), 'Offered to move T1');
+  assert.equal(
+    tool(project('rescue'), { task: 'T1' }),
+    'Started a rescue for Add the sessions table',
+  );
+  assert.equal(
+    tool(project('move_task'), { task: 'T1', note: 'x' }),
+    'Offered to move Add the sessions table',
+  );
 
   // A rescue agent's tools.
   assert.equal(
     tool(project('read_transcript'), { offset: 0 }, '{"task":"T1","total_entries":3}'),
-    "Read T1's transcript",
+    'Read the transcript of Add the sessions table',
   );
   assert.equal(
     tool(
@@ -401,17 +427,17 @@ test('a Project tool says what it did to the Project, under any harness prefix',
       { status: 'stopped', message: 'T1 stopped' },
       '{"task":"T1","rescued":true,"handoff_path":"tasks/T1/workers/W1/HANDOFF.md"}',
     ),
-    'Wrote a fresh handoff for T1',
+    'Wrote a fresh handoff for Add the sessions table',
   );
 
   // A worker's tools.
   assert.equal(
     tool(project('report'), { status: 'working' }, '{"handoff_path":"tasks/T1/HANDOFF.md"}'),
-    "Updated T1's handoff",
+    'Updated the handoff for Add the sessions table',
   );
   assert.equal(
     tool(project('report'), { status: 'done', message: 'T1 done: shipped' }),
-    'Reported T1 done',
+    'Reported done on Add the sessions table',
   );
   assert.equal(
     tool(
@@ -419,11 +445,11 @@ test('a Project tool says what it did to the Project, under any harness prefix',
       { status: 'stopped' },
       '{"handoff_path":"tasks/T1/workers/W1/HANDOFF.md"}',
     ),
-    'Reported T1 stopped',
+    'Reported stopped on Add the sessions table',
   );
   assert.equal(
     tool(project('report'), { status: 'done', message: 'T1 done' }, 'Bad handoff.', true),
-    "Didn't report T1 done",
+    "Didn't report done on Add the sessions table",
   );
   assert.equal(
     tool(project('ask'), { kind: 'choice', question: 'A or B?', options: [] }),

@@ -175,12 +175,15 @@
     --brand-orange: #ff4d00;
   }
 
+  /* --agent-tile: how much of a Project agent's colour washes its avatar tile. */
   html[data-theme='dark'] {
     color-scheme: dark;
+    --agent-tile: 24%;
   }
 
   html[data-theme='light'] {
     color-scheme: light;
+    --agent-tile: 18%;
   }
 
   html,

@@ -28,7 +28,7 @@ test("a worker's long request reads in full in the chat and is answered once the
       },
     });
   const prompt = page.getByTestId('project-prompt');
-  await expect(prompt).toContainText('Permission · T2 · Parser step 2');
+  await expect(prompt).toContainText('PermissionParser step 2');
   await expect(prompt.getByLabel('Request')).toHaveText(detail.trim());
   await expect(prompt.getByLabel('Changes')).toHaveText(diff);
   await expect(prompt.getByRole('button', { name: /Always allow/ })).toHaveCount(0);
@@ -118,14 +118,14 @@ test("a done worker's Auto-fix request is approved in the chat or its panel, whi
     },
   });
   const prompt = page.getByTestId('project-prompt');
-  await expect(prompt).toContainText('Permission · T1 · Parser step 1');
+  await expect(prompt).toContainText('PermissionParser step 1');
   await expect(prompt.getByLabel('Request')).toHaveText(
     'git push --force-with-lease\norigin fix/nested-blocks',
   );
   await expect(prompt.getByRole('button', { name: /Allow once/ })).toBeVisible();
-  await prompt.getByRole('button', { name: 'Open W1' }).click();
+  await prompt.getByRole('button', { name: 'Open Parser step 1' }).click();
   const detail = page.getByTestId('project-worker-detail');
-  await expect(detail).toContainText('W1 · builder');
+  await expect(detail).toContainText('Done');
   await expect(detail.getByRole('button', { name: 'Allow once' })).toBeVisible();
   await expect(detail.getByRole('textbox')).toHaveCount(0);
   await detail.getByRole('button', { name: 'Allow once' }).click();
@@ -159,7 +159,7 @@ test('a gated worker prompt asks once in the chat, as Approve and Deny with no r
   await expect(page.getByTestId('sidebar-project-waiting')).toBeVisible();
   const prompt = page.getByTestId('project-prompt');
   await expect(prompt).toHaveCount(1);
-  await expect(prompt).toContainText('Approval · T2 · Parser step 2');
+  await expect(prompt).toContainText('ApprovalParser step 2');
   await expect(prompt).toContainText('deploy: vercel --prod');
   await expect(prompt.getByText('vercel --prod', { exact: true })).toHaveCount(0);
   await expect(prompt.getByRole('button', { name: /Allow once/ })).toHaveCount(0);
@@ -168,10 +168,10 @@ test('a gated worker prompt asks once in the chat, as Approve and Deny with no r
   const panel = page.getByTestId('project-panel');
   await expect(panel.getByRole('button', { name: /Approve|Deny/ })).toHaveCount(0);
   await expect(
-    panel.getByRole('list', { name: 'T2 workers' }).getByTestId('project-worker'),
+    panel.getByRole('list', { name: 'Workers on Parser step 2' }).getByTestId('project-worker'),
   ).toHaveCount(2);
-  await prompt.getByRole('button', { name: 'Open W2' }).click();
-  await expect(page.getByTestId('project-worker-detail')).toContainText('W2 · builder');
+  await prompt.getByRole('button', { name: 'Open Parser step 2' }).click();
+  await expect(page.getByTestId('project-worker-detail')).toContainText('Working');
   // With the panel hidden, it still asks in the chat.
   await page.getByRole('button', { name: 'Hide tasks' }).click();
   await expect(page.getByTestId('project-panel')).toHaveCount(0);
@@ -371,7 +371,7 @@ test('a reopened lead chat keeps each answer the user gave, as the answered prom
   const chat = page.getByRole('region', { name: 'Project chat' });
   const answered = chat.getByTestId('project-answered');
   await expect(answered).toHaveCount(3);
-  await expect(answered.nth(0)).toContainText('T2/W2 wants to deploy: vercel --prod');
+  await expect(answered.nth(0)).toContainText('Wants to deploy: vercel --prod');
   await expect(answered.nth(0)).toContainText('Approve');
   await expect(answered.nth(1)).toContainText('Continue');
   await expect(answered.nth(2)).toContainText('Allow once');

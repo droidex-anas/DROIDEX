@@ -1,5 +1,6 @@
 import type { PermissionRequest, ProjectView, ProjectWaiting } from '@droidex/protocol';
 import { useStoreSelector } from '../../hooks/useStore';
+import type { Waited } from './statusWords';
 import { gatedRequests } from './workerPermissions';
 
 interface WorkerPermission {
@@ -61,13 +62,19 @@ export function unreadable(request: PermissionRequest): boolean {
   return !request.detail.trim() && !request.diff?.trim();
 }
 
-/** The tasks something waits on the user about. */
-export function useTasksNeedingYou(project: ProjectView): Set<string> {
-  return new Set(
-    useWaitingEntries(project).flatMap(
-      (entry) => (entry.kind === 'permission' ? entry.taskId : entry.item.taskId) ?? [],
-    ),
-  );
+/** The tasks something waits on the user about, and what it waits for, the most blocking first. */
+export function useTasksNeedingYou(project: ProjectView): Map<string, Waited> {
+  const needs = new Map<string, Waited>();
+  for (const entry of useWaitingEntries(project)) {
+    const taskId = entry.kind === 'permission' ? entry.taskId : entry.item.taskId;
+    if (taskId && !needs.has(taskId)) needs.set(taskId, waitedFor(entry));
+  }
+  return needs;
+}
+
+function waitedFor(entry: WaitingEntry): Waited {
+  if (entry.kind === 'permission' || entry.item.kind === 'gate') return 'approval';
+  return entry.item.kind === 'question' ? 'question' : 'decision';
 }
 
 function rank(item: ProjectWaiting): number {

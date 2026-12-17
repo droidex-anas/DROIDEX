@@ -45,7 +45,7 @@ function Notice({ notice }: { notice: ChatNotice }) {
   if (!notice.body)
     return (
       <RowLine>
-        {MARK}
+        {notice.mark ?? MARK}
         <RowVerb className="min-w-0 truncate">{notice.lead}</RowVerb>
       </RowLine>
     );
@@ -57,7 +57,7 @@ function Notice({ notice }: { notice: ChatNotice }) {
           setOpen((current) => !current);
         }}
       >
-        {MARK}
+        {notice.mark ?? MARK}
         <RowVerb>{notice.lead}</RowVerb>
         <RowObject>{messagePreview(notice.body)}</RowObject>
         <Caret open={open} />

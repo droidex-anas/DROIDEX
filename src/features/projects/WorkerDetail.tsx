@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import type { ProjectTaskView, ProjectWorkerView, SessionSummary } from '@droidex/protocol';
+import type { ProjectView, ProjectWorkerView, SessionSummary } from '@droidex/protocol';
 import { useStoreSelector, type AppState } from '../../hooks/useStore';
 import { sessionIsLive } from '../../lib/sessions';
 import { AutoFixPr } from '../../components/AutoFixPr';
@@ -7,7 +7,9 @@ import PermissionInline from '../../components/PermissionInline';
 import PromptInput from '../../components/PromptInput';
 import { Button } from '../../components/ui/Button';
 import { SessionFeed } from './SessionFeed';
-import { PullRequestChip, SharedWorktreeMark, StateWord, WorkerHarness } from './TaskBadges';
+import { findWorker, workerAgent } from './projectNames';
+import { workerStatus } from './statusWords';
+import { PullRequestChip, SharedWorktreeMark, StatusWithHarness } from './TaskBadges';
 import { unreadable } from './waitingEntries';
 import { workerPullRequest } from './workerPullRequest';
 
@@ -15,18 +17,17 @@ import { workerPullRequest } from './workerPullRequest';
    write to the worker, change its model or answer its requests here. The
    panel's header names the task and leads back. */
 export function WorkerDetail({
-  task,
+  project,
   worker,
-  archived,
   onOpenHandoff,
 }: {
-  task: ProjectTaskView;
+  project: ProjectView;
   worker: ProjectWorkerView;
-  /** The Project is archived, which drops its Auto-fix PR watches. */
-  archived: boolean;
   onOpenHandoff: () => void;
 }) {
   const { appSessionId } = worker;
+  // An archived Project drops its Auto-fix PR watches.
+  const archived = project.archivedAt !== undefined;
   const session = useStoreSelector((state): SessionSummary | undefined => {
     const sessions: Partial<AppState['sessions']> = state.sessions;
     return appSessionId ? sessions[appSessionId] : undefined;
@@ -40,6 +41,10 @@ export function WorkerDetail({
   const watchable = running || (!archived && worker.state === 'done');
   const parts = useMemo(() => (appSessionId ? [{ appSessionId }] : []), [appSessionId]);
   // The generic card allows a request that says nothing; the lead's chat offers only Deny for one.
+  const harness = session?.provider ?? worker.harness;
+  const sharedWith = worker.sharedWorktreeFrom
+    ? findWorker(project, worker.sharedWorktreeFrom)?.worker
+    : undefined;
   const readable = useStoreSelector((state) => {
     const request = appSessionId ? state.pendingPermissions[appSessionId]?.[0] : undefined;
     return !request || !unreadable(request);
@@ -48,15 +53,12 @@ export function WorkerDetail({
   return (
     <div data-testid="project-worker-detail" className="flex min-h-0 flex-1 flex-col">
       <div className="flex min-w-0 shrink-0 flex-wrap items-center gap-x-2 gap-y-1 px-4 pb-3 text-caption text-muted">
-        <span className="shrink-0 text-secondary">
-          {worker.id} · {worker.label}
-        </span>
-        <StateWord state={worker.state} />
-        <WorkerHarness
-          provider={session?.provider ?? worker.harness}
+        <StatusWithHarness
+          status={workerStatus(worker)}
+          provider={harness}
           modelId={session?.modelId ?? worker.modelId}
         />
-        {worker.sharedWorktreeFrom && <SharedWorktreeMark from={worker.sharedWorktreeFrom} />}
+        {sharedWith && <SharedWorktreeMark from={workerAgent(project, sharedWith)} />}
         <span className="flex-1" />
         {worker.state === 'done' && (
           <Button variant="ghost" size="sm" className="-my-1" onClick={onOpenHandoff}>
@@ -92,7 +94,7 @@ export function WorkerDetail({
         <PromptInput
           appSessionId={session.appSessionId}
           compact
-          placeholder={`Message ${worker.id}, the ${task.id} ${worker.label}`}
+          placeholder={`Message ${worker.title}`}
         />
       )}
       {/* A done worker takes no messages, but Auto-fix can still ask before it pushes. */}
