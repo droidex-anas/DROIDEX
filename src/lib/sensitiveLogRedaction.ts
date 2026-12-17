@@ -43,7 +43,7 @@ export function sanitizeForLog(value: unknown, seen = new WeakSet<object>()): Sa
   if (seen.has(value)) return '[Circular]';
 
   seen.add(value);
-  const sanitized: { [key: string]: SanitizedLogValue | undefined } = {};
+  const sanitized: Record<string, SanitizedLogValue | undefined> = {};
   for (const [key, entry] of Object.entries(value)) {
     sanitized[key] = shouldRedactKey(key) ? REDACTED : sanitizeForLog(entry, seen);
   }

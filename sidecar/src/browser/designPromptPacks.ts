@@ -50,7 +50,7 @@ export function formatDesignPrompt(
   instruction: string,
   references: StoredDesignReference[],
 ): string {
-  const first = references[0];
+  const first = references.at(0);
   return [
     DESIGN_PROMPT_HEADER,
     `- URL: ${sanitizeInline(redactBrowserUrl(first?.url ?? 'about:blank'))}`,
@@ -82,7 +82,7 @@ const DESIGN_MODE_GUIDANCE = [
 // newlines so they cannot break out of their line and inject prompt structure.
 function sanitizeInline(value: string, max = 500): string {
   const cleaned = value
-    .replace(/[\u0000-\u001F\u007F]+/g, ' ')
+    .replace(/[^\u0020-\u007E\u0080-\uFFFF]+/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
   return cleaned.length > max ? `${cleaned.slice(0, max)}…` : cleaned;
@@ -103,7 +103,7 @@ function formatReferenceLine(reference: StoredDesignReference): string {
   if (source?.component) {
     const file = source.file ? sanitizeInline(source.file) : '';
     parts.push(
-      `component=${sanitizeInline(source.component)}${file ? ` (${file}${source.line ? `:${source.line}` : ''})` : ''}`,
+      `component=${sanitizeInline(source.component)}${file ? ` (${file}${source.line ? `:${String(source.line)}` : ''})` : ''}`,
     );
   }
   if (anchor.screenshotPath) parts.push(`crop=${sanitizeInline(anchor.screenshotPath)}`);

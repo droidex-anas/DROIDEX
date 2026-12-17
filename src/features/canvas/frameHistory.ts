@@ -4,8 +4,12 @@
 
 import { useEffect, useMemo, useSyncExternalStore } from 'react';
 import { CanvasRequestError, canvasMessage } from './client';
-import type { CanvasFrame, RevisionSummary, SwitchRevisionInput } from '@droidex/protocol';
-import { MAX_REVISION_PAGE_SIZE } from './wireValidation';
+import {
+  MAX_REVISION_PAGE_SIZE,
+  type CanvasFrame,
+  type RevisionSummary,
+  type SwitchRevisionInput,
+} from '@droidex/protocol';
 
 export interface HistoryClient {
   /** The newest `MAX_REVISION_PAGE_SIZE` revisions of a design on this canvas. */

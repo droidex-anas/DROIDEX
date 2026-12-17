@@ -35,7 +35,7 @@ import {
   removeFramesInputSchema,
   renameFrameInputSchema,
   undoRemovalInputSchema,
-} from './frameEditSchema.js';
+} from '@droidex/protocol/wire';
 import type { CanvasScope } from './canvasScopes.js';
 
 export class CanvasFrameEdits {

@@ -75,7 +75,7 @@ export function parseUnifiedDiff(diff: string): ParsedDiff {
   let oldRemain = 0;
   let newRemain = 0;
 
-  for (const raw of String(diff || '').split('\n')) {
+  for (const raw of (diff || '').split('\n')) {
     if (raw.startsWith('Binary files ')) {
       binary = true;
       continue;
@@ -91,8 +91,10 @@ export function parseUnifiedDiff(diff: string): ParsedDiff {
     if (hunkMatch) {
       oldLine = Number.parseInt(hunkMatch[1], 10);
       newLine = Number.parseInt(hunkMatch[3], 10);
-      oldRemain = hunkMatch[2] === undefined ? 1 : Number.parseInt(hunkMatch[2], 10);
-      newRemain = hunkMatch[4] === undefined ? 1 : Number.parseInt(hunkMatch[4], 10);
+      const oldCount = hunkMatch.at(2);
+      const newCount = hunkMatch.at(4);
+      oldRemain = oldCount === undefined ? 1 : Number.parseInt(oldCount, 10);
+      newRemain = newCount === undefined ? 1 : Number.parseInt(newCount, 10);
       current = { header: raw, lines: [] };
       hunks.push(current);
       continue;

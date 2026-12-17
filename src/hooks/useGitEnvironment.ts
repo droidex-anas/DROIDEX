@@ -72,9 +72,7 @@ interface StoreEntry {
 const store = new Map<string, StoreEntry>();
 
 function notify(entry: StoreEntry) {
-  entry.listeners.forEach((listener) => {
-    listener();
-  });
+  for (const listener of entry.listeners) listener();
 }
 
 function refreshEntry(entry: StoreEntry) {
@@ -240,7 +238,7 @@ function release(cwd: string, mode: DiffStatMode, listener: () => void) {
   const count = entry.modeCounts.get(mode) ?? 0;
   if (count <= 1) {
     entry.modeCounts.delete(mode);
-    delete entry.diffStats[mode];
+    Reflect.deleteProperty(entry.diffStats, mode);
     // Invalidate any in-flight diff-stat fetch for this mode: without a bump,
     // a slow in-flight request could resolve AFTER the mode is re-acquired
     // (while another subscriber keeps the entry alive) and overwrite the

@@ -12,7 +12,9 @@
     "resolveJsonModule": true,
     "allowJs": true,
     "paths": {
-      "@droidex/protocol": ["../packages/protocol/src/index.ts"]
+      "@droidex/protocol": ["../packages/protocol/src/index.ts"],
+      "@droidex/protocol/wire": ["../packages/protocol/src/wire.ts"],
+      "zod/v3": ["./node_modules/zod"]
     }
   },
   "include": ["src", "regression", "../tools/canvas-compiler-probe.ts"]

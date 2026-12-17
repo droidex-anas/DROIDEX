@@ -18,12 +18,7 @@ export interface CompactionNotification {
 }
 
 export function extractNotification(notification: Record<string, unknown>): unknown {
-  const params =
-    notification.params &&
-    typeof notification.params === 'object' &&
-    !Array.isArray(notification.params)
-      ? (notification.params as Record<string, unknown>)
-      : undefined;
+  const params = objectValue(notification.params);
   if (params && 'notification' in params) return params.notification;
   if ('notification' in notification) return notification.notification;
   return notification;
@@ -32,23 +27,19 @@ export function extractNotification(notification: Record<string, unknown>): unkn
 export function extractCompactionNotification(
   notification: Record<string, unknown>,
 ): CompactionNotification | null {
-  const raw = extractNotification(notification);
-  if (!raw || typeof raw !== 'object') return null;
-  const note = raw as Record<string, unknown>;
-  if (note.type === 'droid_working_state_changed' && note.newState === 'compacting_conversation')
+  const note = objectValue(extractNotification(notification));
+  if (!note) return null;
+  if (note.type === 'droid_working_state_changed' && note.newState === 'compacting_conversation') {
     return { kind: 'started', removedCount: 0 };
-  if (note.type === 'session_compacted') {
-    const summaryId = typeof note.summaryId === 'string' ? note.summaryId : undefined;
-    const parsedRemovedCount = Number(note.removedCount ?? 0);
-    const removedCount =
-      Number.isFinite(parsedRemovedCount) && parsedRemovedCount > 0 ? parsedRemovedCount : 0;
-    return {
-      kind: 'completed',
-      removedCount,
-      ...(summaryId ? { summaryId } : {}),
-    };
   }
-  return null;
+  if (note.type !== 'session_compacted') return null;
+  const summaryId = typeof note.summaryId === 'string' ? note.summaryId : undefined;
+  const parsedRemovedCount = Number(note.removedCount ?? 0);
+  const removedCount =
+    Number.isFinite(parsedRemovedCount) && parsedRemovedCount > 0 ? parsedRemovedCount : 0;
+  const completed: CompactionNotification = { kind: 'completed', removedCount };
+  if (summaryId) completed.summaryId = summaryId;
+  return completed;
 }
 
 export type NotificationClassification =
@@ -61,8 +52,7 @@ function notificationMessages(
   converted: ReturnType<typeof convertNotificationToStreamMessage>,
 ): unknown[] {
   if (Array.isArray(converted)) return converted;
-  if (converted) return [converted];
-  return [];
+  return converted ? [converted] : [];
 }
 
 export function classifyNotification(
@@ -72,7 +62,7 @@ export function classifyNotification(
   const startedChild = childSessionAvailableFrom(raw);
   if (startedChild) return { kind: 'childSession', childSession: startedChild };
   const backgroundTask = backgroundTaskCompletionFrom(raw);
-  if (backgroundTask)
+  if (backgroundTask) {
     return {
       kind: 'childSession',
       childSession: {
@@ -81,6 +71,7 @@ export function classifyNotification(
         status: backgroundTask.status,
       },
     };
+  }
   const sessionTitle = sessionTitleFrom(raw);
   if (sessionTitle) return { kind: 'sessionTitle', sessionTitle };
   const skillActivation = skillActivationFromNotification(raw);
@@ -92,10 +83,8 @@ export function classifyNotification(
 }
 
 function sessionTitleFrom(raw: unknown): string | undefined {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
-  const notification = raw as Record<string, unknown>;
-  if (notification.type !== 'session_title_updated') return undefined;
-  return str(notification.title);
+  const notification = objectValue(raw);
+  return notification?.type === 'session_title_updated' ? str(notification.title) : undefined;
 }
 
 function skillActivationFromNotification(raw: unknown): SkillActivation | undefined {
@@ -103,48 +92,37 @@ function skillActivationFromNotification(raw: unknown): SkillActivation | undefi
   if (notification?.type !== 'create_message') return undefined;
   const record = objectValue(notification.message);
   if (record?.role !== 'user' || record.visibility !== 'user_only') return undefined;
-  const content = record.content;
-  if (!Array.isArray(content) || content.length !== 1) return undefined;
-  const block = objectValue(content[0]);
-  const text = block?.text;
+  if (!Array.isArray(record.content) || record.content.length !== 1) return undefined;
+  const text = objectValue(record.content[0])?.text;
   return typeof text === 'string' ? parseSkillActivation(text) : undefined;
 }
 
 // The Droid CLI announces a Task subagent's own session as soon as it starts.
 // Without it the child is only known from the Task result, after it finished.
 function childSessionAvailableFrom(raw: unknown): ChildSessionSignal | undefined {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
-  const notification = raw as Record<string, unknown>;
-  if (notification.type !== 'child_session_available') return undefined;
+  const notification = objectValue(raw);
+  if (notification?.type !== 'child_session_available') return undefined;
   const providerSessionId = str(notification.childSessionId);
   if (!providerSessionId) return undefined;
   const toolUseId = str(notification.toolUseId);
   const label = str(notification.subagentType) ?? str(notification.description);
-  return {
-    providerSessionId,
-    ...(toolUseId ? { toolUseId } : {}),
-    ...(label ? { label } : {}),
-  };
+  const signal: ChildSessionSignal = { providerSessionId };
+  if (toolUseId) signal.toolUseId = toolUseId;
+  if (label) signal.label = label;
+  return signal;
 }
 
 function backgroundTaskCompletionFrom(raw: unknown): ReturnType<typeof backgroundTaskCompletion> {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
-  const notification = raw as Record<string, unknown>;
-  if (notification.type !== 'create_message') return undefined;
-  const message = notification.message;
-  if (!message || typeof message !== 'object' || Array.isArray(message)) return undefined;
-  const content = (message as Record<string, unknown>).content;
+  const notification = objectValue(raw);
+  if (notification?.type !== 'create_message') return undefined;
+  const content = objectValue(notification.message)?.content;
   if (!Array.isArray(content)) return undefined;
   const text = content
-    .filter(
-      (block): block is { type: 'text'; text: string } =>
-        !!block &&
-        typeof block === 'object' &&
-        !Array.isArray(block) &&
-        (block as Record<string, unknown>).type === 'text' &&
-        typeof (block as Record<string, unknown>).text === 'string',
-    )
-    .map((block) => block.text)
+    .map((block) => {
+      const record = objectValue(block);
+      return record?.type === 'text' && typeof record.text === 'string' ? record.text : undefined;
+    })
+    .filter((entry): entry is string => entry !== undefined)
     .join('\n');
   return backgroundTaskCompletion(text);
 }

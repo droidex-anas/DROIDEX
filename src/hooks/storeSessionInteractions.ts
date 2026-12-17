@@ -5,7 +5,7 @@ import type {
   SessionQuestion,
   SessionSummary,
 } from '@droidex/protocol';
-import type { AppState } from './useStore';
+import type { Action, AppState } from './useStore';
 
 /** A secret request or secret run waiting on the user, in the order they arrived. */
 export type PendingSecret = (SecretRequest & { kind: 'request' }) | (SecretRun & { kind: 'run' });
@@ -63,10 +63,7 @@ function withShownPlan(state: AppState, appSessionId: string): AppState {
   };
 }
 
-export function reduceSessionInteractions(
-  state: AppState,
-  action: SessionInteractionsAction,
-): AppState {
+export function reduceSessionInteractions(state: AppState, action: Action): AppState | undefined {
   switch (action.type) {
     case 'SPEC_SET': {
       const specs: Partial<AppState['sessionSpecs']> = state.sessionSpecs;
@@ -217,5 +214,8 @@ export function reduceSessionInteractions(
         },
       };
     }
+
+    default:
+      return undefined;
   }
 }

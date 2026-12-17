@@ -1,3 +1,5 @@
+import process from 'node:process';
+
 const exit = () => process.exit(0);
 
 process.once('SIGINT', exit);

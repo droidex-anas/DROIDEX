@@ -4,6 +4,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import type { ModelInfo, ProviderStatus, SkillInfo } from '@droidex/protocol';
+import { errMsg } from '../../errors.js';
+import { unavailableStatus } from '../providerStatus.js';
 import type {
   Provider,
   ProviderForkHandle,
@@ -63,90 +65,19 @@ export class CodexProvider implements Provider {
 
   constructor(private readonly onUsage?: UsageMetersListener) {}
 
-  create({
-    appSessionId,
-    interactions,
-    cwd,
-    title,
-    modelId,
-    reasoningEffort,
-    fastMode,
-    autonomy,
-    sessionPurpose,
-    appDesignSystem,
-    systemPromptAppend,
-    disableNativeMemory,
-    inAppMcpServers,
-    projectRole,
-    extraEnv,
-  }: ProviderOpenInput): Promise<ProviderSession> {
+  create(input: ProviderOpenInput): Promise<ProviderSession> {
     // Codex's thread id is the separate resume handle, never the application identity.
-    return this.openSession({
-      appSessionId: appSessionId ?? randomUUID(),
-      cwd,
-      ...(title ? { title } : {}),
-      autonomy,
-      sessionPurpose,
-      appDesignSystem,
-      projectRole,
-      ...(systemPromptAppend ? { systemPromptAppend } : {}),
-      ...(disableNativeMemory ? { disableNativeMemory } : {}),
-      model: {
-        ...(modelId ? { modelId } : {}),
-        ...(reasoningEffort ? { reasoningEffort } : {}),
-        fastMode: fastMode ?? false,
-      },
-      interactions,
-      inAppMcpServers,
-      extraEnv,
-    });
+    return this.openSession(codexSessionInput(input.appSessionId ?? randomUUID(), input));
   }
 
-  resume(
-    providerSessionId: string,
-    {
-      appSessionId,
-      interactions,
-      cwd,
-      modelId,
-      reasoningEffort,
-      fastMode,
-      autonomy,
-      sessionPurpose,
-      appDesignSystem,
-      systemPromptAppend,
-      disableNativeMemory,
-      resumeId,
-      inAppMcpServers,
-      projectRole,
-      extraEnv,
-    }: ProviderResumeInput,
-  ): Promise<ProviderSession> {
-    if (!resumeId)
+  resume(providerSessionId: string, input: ProviderResumeInput): Promise<ProviderSession> {
+    if (!input.resumeId)
       throw new Error('This Codex session has no stored thread and cannot be reopened.');
     const forkClient = this.forkClients.get(providerSessionId);
     this.forkClients.delete(providerSessionId);
     return this.openSession(
-      {
-        appSessionId,
-        providerSessionId,
-        cwd: cwd ?? tmpdir(),
-        autonomy: autonomy ?? 'off',
-        sessionPurpose,
-        appDesignSystem,
-        projectRole,
-        ...(systemPromptAppend ? { systemPromptAppend } : {}),
-        ...(disableNativeMemory ? { disableNativeMemory } : {}),
-        model: {
-          ...(modelId ? { modelId } : {}),
-          ...(reasoningEffort ? { reasoningEffort } : {}),
-          fastMode: fastMode ?? false,
-        },
-        interactions,
-        inAppMcpServers,
-        extraEnv,
-      },
-      resumeId,
+      { ...codexSessionInput(input.appSessionId, input), providerSessionId },
+      input.resumeId,
       forkClient,
     );
   }
@@ -155,8 +86,7 @@ export class CodexProvider implements Provider {
   // first resume so a side chat needs only one app-server startup.
   async fork({ resumeId, cwd, forkPointId }: ProviderForkSource): Promise<ProviderForkHandle> {
     if (!resumeId) throw new Error('This Codex session has no stored thread to fork.');
-    const executable = resolveCodexPath();
-    if (!executable) throw new Error(INSTALL_HINT);
+    const executable = requireCodexExecutable();
     const client = new AppServerClient(executable, cwd ?? tmpdir());
     try {
       await initialize(client);
@@ -192,15 +122,15 @@ export class CodexProvider implements Provider {
     publishItems: (items: SkillInfo[]) => void,
   ): Promise<ProviderStatus> {
     const executable = resolveCodexPath();
-    if (!executable) return unavailable('missing', INSTALL_HINT);
+    if (!executable) return unavailableStatus('codex', 'missing', INSTALL_HINT);
     // A refresh cancelled during shutdown must not leave a process behind.
-    if (signal.aborted) return unavailable('error', PROBE_CANCELLED);
+    if (signal.aborted) return unavailableStatus('codex', 'error', PROBE_CANCELLED);
 
     let client: AppServerClient;
     try {
       client = new AppServerClient(executable, tmpdir());
     } catch (error) {
-      return unavailable('error', errorMessage(error));
+      return unavailableStatus('codex', 'error', errMsg(error));
     }
     const deadline = { expired: false };
     const stop = () => {
@@ -215,9 +145,10 @@ export class CodexProvider implements Provider {
     try {
       status = await readiness(client);
     } catch (error) {
-      status = unavailable(
+      status = unavailableStatus(
+        'codex',
         'error',
-        deadline.expired ? 'Codex did not answer in time.' : errorMessage(error),
+        deadline.expired ? 'Codex did not answer in time.' : errMsg(error),
       );
     } finally {
       clearTimeout(timer);
@@ -246,8 +177,7 @@ export class CodexProvider implements Provider {
   }
 
   async readUsage(signal: AbortSignal): Promise<UsageReading> {
-    const executable = resolveCodexPath();
-    if (!executable) throw new Error(INSTALL_HINT);
+    const executable = requireCodexExecutable();
     signal.throwIfAborted();
     const client = new AppServerClient(executable, tmpdir());
     const stop = () => {
@@ -271,12 +201,7 @@ export class CodexProvider implements Provider {
     resumeId?: string,
     forkClient?: AppServerClient,
   ): Promise<ProviderSession> {
-    let client = forkClient;
-    if (!client) {
-      const executable = resolveCodexPath();
-      if (!executable) throw new Error(INSTALL_HINT);
-      client = new AppServerClient(executable, input.cwd, extraEnv);
-    }
+    const client = forkClient ?? new AppServerClient(requireCodexExecutable(), input.cwd, extraEnv);
     // New clients need handlers before initialize; a fork client has already
     // initialized and keeps its process for the copy's resume.
     const session = new CodexSession({
@@ -306,12 +231,45 @@ export class CodexProvider implements Provider {
 // The gate comes first: an unsupported CLI is reported as such, not as
 // whatever its account call happens to say about a protocol this build does
 // not speak.
+function requireCodexExecutable(): string {
+  const executable = resolveCodexPath();
+  if (!executable) throw new Error(INSTALL_HINT);
+  return executable;
+}
+
+function codexSessionInput(
+  appSessionId: string,
+  input: ProviderOpenInput | ProviderResumeInput,
+): Omit<CodexSessionInput, 'client' | 'onUsage'> & Pick<ProviderOpenInput, 'extraEnv'> {
+  return {
+    appSessionId,
+    cwd: input.cwd ?? tmpdir(),
+    ...('title' in input && input.title ? { title: input.title } : {}),
+    autonomy: input.autonomy ?? 'off',
+    sessionPurpose: input.sessionPurpose,
+    projectRole: input.projectRole,
+    extraEnv: input.extraEnv,
+    appDesignSystem: input.appDesignSystem,
+    ...(input.systemPromptAppend ? { systemPromptAppend: input.systemPromptAppend } : {}),
+    ...(input.disableNativeMemory ? { disableNativeMemory: input.disableNativeMemory } : {}),
+    model: {
+      ...(input.modelId ? { modelId: input.modelId } : {}),
+      ...(input.reasoningEffort ? { reasoningEffort: input.reasoningEffort } : {}),
+      fastMode: input.fastMode ?? false,
+    },
+    interactions: input.interactions,
+    inAppMcpServers: input.inAppMcpServers,
+  };
+}
+
 async function readiness(client: AppServerClient): Promise<ProviderStatus> {
   const { userAgent } = await initialize(client);
   const version = codexVersion(userAgent);
-  if (!version) return unavailable('error', `Codex did not report a version (${userAgent}).`);
+  if (!version)
+    return unavailableStatus('codex', 'error', `Codex did not report a version (${userAgent}).`);
   if (!atLeast(version, MINIMUM_VERSION))
-    return unavailable(
+    return unavailableStatus(
+      'codex',
       'unsupported',
       `Codex ${version} is installed; this build needs ${MINIMUM_VERSION} or newer.`,
       version,
@@ -331,19 +289,6 @@ async function readiness(client: AppServerClient): Promise<ProviderStatus> {
     ...(defaultModelId ? { defaultModelId } : {}),
     models,
   };
-}
-
-// A provider that cannot run offers no models, whatever the reason.
-function unavailable(
-  readiness: Exclude<ProviderStatus['readiness'], 'ready'>,
-  message: string,
-  version?: string,
-): ProviderStatus {
-  return { provider: 'codex', readiness, message, models: [], ...(version ? { version } : {}) };
-}
-
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }
 
 type CodexAccount = { type: string; email?: string | null; planType?: string } | null;

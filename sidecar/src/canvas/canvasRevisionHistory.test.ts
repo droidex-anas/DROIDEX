@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
-import { isCanvasEvent } from '../../../src/features/canvas/wireValidation.js';
+import { isCanvasEvent } from '@droidex/protocol/wire';
 import type { ServerEvent, CanvasCommand, RevisionSummary, SourceFiles } from '@droidex/protocol';
 import { canvasCommandHandler } from '../testing/canvasBridgeSupport.js';
 import { board } from '../testing/canvasBuildSupport.js';

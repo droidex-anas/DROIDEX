@@ -16,25 +16,6 @@ interface CanonicalSessionIdentity {
   updatedAt: number;
 }
 
-interface IndexedSearchRow extends Record<string, unknown> {
-  provider_session_id: unknown;
-  author: unknown;
-  ts: unknown;
-  text: unknown;
-  session_updated_at: unknown;
-}
-
-interface MatchingProviderRow extends Record<string, unknown> {
-  provider_session_id: unknown;
-}
-
-interface CanonicalIdentityRow extends Record<string, unknown> {
-  app_session_id: unknown;
-  provider_session_id: unknown;
-  compacted_from_provider_session_ids: unknown;
-  updated_at: unknown;
-}
-
 interface GroupedSearchResult {
   appSessionId: string;
   updatedAt: number;
@@ -68,20 +49,17 @@ export class HistorySearchReader {
     const identities = this.currentCanonicalIdentities();
     const grouped = new Map<string, GroupedSearchResult>();
     const phrase = `"${queryLower.replaceAll('"', '""')}"`;
-    const providers = this.matchingProviders.all(
-      phrase,
-      MAX_PROVIDER_CANDIDATES,
-    ) as MatchingProviderRow[];
-    for (const provider of providers) {
+    for (const provider of this.matchingProviders.all(phrase, MAX_PROVIDER_CANDIDATES)) {
       if (isStale?.()) return [];
       const providerSessionId = stringValue(provider.provider_session_id);
       if (!providerSessionId) continue;
-      const rows = this.providerMatches.all(
+      for (const row of this.providerMatches.all(
         phrase,
         providerSessionId,
         MAX_MATCHES_PER_SESSION,
-      ) as IndexedSearchRow[];
-      for (const row of rows) this.addSearchRow(grouped, identities, row, queryLower);
+      )) {
+        this.addSearchRow(grouped, identities, row, queryLower);
+      }
       if (grouped.size >= MAX_RESULTS) break;
     }
     return [...grouped.values()]
@@ -99,7 +77,7 @@ export class HistorySearchReader {
   private addSearchRow(
     grouped: Map<string, GroupedSearchResult>,
     identities: Map<string, CanonicalSessionIdentity>,
-    row: IndexedSearchRow,
+    row: Record<string, unknown>,
     queryLower: string,
   ): void {
     const providerSessionId = stringValue(row.provider_session_id);
@@ -124,30 +102,38 @@ export class HistorySearchReader {
   }
 
   private currentCanonicalIdentities(): Map<string, CanonicalSessionIdentity> {
-    const row = this.identityRevision.get() as { value_json: unknown } | undefined;
-    const revision = nonNegativeSafeIntegerValue(row?.value_json);
+    const revision = nonNegativeSafeIntegerValue(this.identityRevision.get()?.value_json);
     if (revision === this.cachedIdentityRevision) return this.cachedIdentities;
     const identities = new Map<string, CanonicalSessionIdentity>();
-    for (const raw of this.canonicalIdentityRows.all() as CanonicalIdentityRow[]) {
-      const appSessionId = stringValue(raw.app_session_id);
-      if (!appSessionId) continue;
-      const identity = { appSessionId, updatedAt: numberValue(raw.updated_at) ?? 0 };
-      identities.set(appSessionId, identity);
-      const providerSessionId = stringValue(raw.provider_session_id);
-      if (providerSessionId) identities.set(providerSessionId, identity);
-      let aliases: string[];
-      try {
-        aliases = decodeProviderSessionIdList(raw.compacted_from_provider_session_ids);
-      } catch {
-        aliases = [];
-      }
-      for (const alias of aliases) {
-        identities.set(alias, identity);
-      }
+    for (const raw of this.canonicalIdentityRows.all()) {
+      indexCanonicalIdentity(identities, raw);
     }
     this.cachedIdentityRevision = revision;
     this.cachedIdentities = identities;
     return identities;
+  }
+}
+
+function indexCanonicalIdentity(
+  identities: Map<string, CanonicalSessionIdentity>,
+  raw: Record<string, unknown>,
+): void {
+  const appSessionId = stringValue(raw.app_session_id);
+  if (!appSessionId) return;
+  const identity = { appSessionId, updatedAt: numberValue(raw.updated_at) ?? 0 };
+  identities.set(appSessionId, identity);
+  const providerSessionId = stringValue(raw.provider_session_id);
+  if (providerSessionId) identities.set(providerSessionId, identity);
+  for (const alias of safeProviderAliases(raw.compacted_from_provider_session_ids)) {
+    identities.set(alias, identity);
+  }
+}
+
+function safeProviderAliases(raw: unknown): string[] {
+  try {
+    return decodeProviderSessionIdList(raw);
+  } catch {
+    return [];
   }
 }
 

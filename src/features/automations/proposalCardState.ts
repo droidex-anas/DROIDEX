@@ -3,7 +3,7 @@ import { normalizeAutonomy } from '../../lib/autonomy';
 import { isReasoningEffort } from '../../lib/reasoningEffort';
 import { cronExpressionIssue, deviceTimeZone, isTimeZone, validTime } from './schedule';
 import { parseToolResultObject } from './toolNames';
-import { isAutomationFiles, isAutomationTarget } from './wireValidation';
+import { isAutomationFiles, isAutomationTarget } from '@droidex/protocol/wire';
 import type { AutomationDraft } from './types';
 
 export interface ProposalCardState {

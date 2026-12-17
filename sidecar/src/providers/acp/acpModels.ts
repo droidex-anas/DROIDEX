@@ -1,7 +1,7 @@
 import type { SessionConfigOption } from '@agentclientprotocol/sdk/unstable';
 import type { ModelInfo, ReasoningEffort } from '@droidex/protocol';
 
-const EFFORT_ORDER: readonly ReasoningEffort[] = [
+const ACP_EFFORT_ORDER: readonly ReasoningEffort[] = [
   'off',
   'none',
   'minimal',
@@ -13,28 +13,57 @@ const EFFORT_ORDER: readonly ReasoningEffort[] = [
   'ultra',
   'dynamic',
 ];
-const EFFORT_SET = new Set<string>(EFFORT_ORDER);
 
-export interface OpenCodeEffortMetadata {
+export interface AcpEffortMetadata {
   supportedReasoningEfforts: ReasoningEffort[];
   defaultReasoningEffort?: ReasoningEffort;
 }
 
-export interface OpenCodeModelCatalog {
+interface AcpModelCatalog {
   models: ModelInfo[];
   defaultModelId?: string;
+}
+
+export function selectOptions(
+  option: SessionConfigOption | undefined,
+): { value: string; name: string }[] {
+  if (option?.type !== 'select') return [];
+  return option.options.flatMap((entry) => ('group' in entry ? entry.options : [entry]));
 }
 
 export function selectValues(option: SessionConfigOption | undefined): string[] {
   return selectOptions(option).map((entry) => entry.value);
 }
 
-// OpenCode 2.x uses provider-managed values such as `default` and `thinking`
-// beside real efforts. Only the efforts DROIDEX can represent leave this boundary.
-export function effortMetadata(effort: SessionConfigOption | undefined): OpenCodeEffortMetadata {
-  const defaultReasoningEffort = effortValue(effort?.currentValue);
+export function effortValue(
+  value: unknown,
+  order: readonly ReasoningEffort[] = ACP_EFFORT_ORDER,
+): ReasoningEffort | undefined {
+  return typeof value === 'string' && (order as readonly string[]).includes(value)
+    ? (value as ReasoningEffort)
+    : undefined;
+}
+
+export function orderedEfforts(
+  values: readonly string[],
+  order: readonly ReasoningEffort[] = ACP_EFFORT_ORDER,
+): ReasoningEffort[] {
+  const present = new Set(
+    values.flatMap((value) => {
+      const effort = effortValue(value, order);
+      return effort ? [effort] : [];
+    }),
+  );
+  return order.filter((effort) => present.has(effort));
+}
+
+export function effortMetadata(
+  effort: SessionConfigOption | undefined,
+  order: readonly ReasoningEffort[] = ACP_EFFORT_ORDER,
+): AcpEffortMetadata {
+  const defaultReasoningEffort = effortValue(effort?.currentValue, order);
   return {
-    supportedReasoningEfforts: orderedEfforts(selectValues(effort)),
+    supportedReasoningEfforts: orderedEfforts(selectValues(effort), order),
     ...(defaultReasoningEffort ? { defaultReasoningEffort } : {}),
   };
 }
@@ -43,8 +72,8 @@ export function effortMetadata(effort: SessionConfigOption | undefined): OpenCod
 // those rows; it never adds or copies another model's reasoning metadata.
 export function configModelCatalog(
   model: SessionConfigOption | undefined,
-  efforts: ReadonlyMap<string, OpenCodeEffortMetadata>,
-): OpenCodeModelCatalog {
+  efforts: ReadonlyMap<string, AcpEffortMetadata>,
+): AcpModelCatalog {
   if (model?.type !== 'select') return { models: [] };
   const models = selectOptions(model).map((option) => {
     const effort = efforts.get(option.value);
@@ -64,25 +93,4 @@ export function configModelCatalog(
     models,
     ...(model.currentValue ? { defaultModelId: model.currentValue } : {}),
   };
-}
-
-function selectOptions(option: SessionConfigOption | undefined): { value: string; name: string }[] {
-  if (option?.type !== 'select') return [];
-  return option.options.flatMap((entry) => ('group' in entry ? entry.options : [entry]));
-}
-
-function orderedEfforts(values: readonly string[]): ReasoningEffort[] {
-  const present = new Set(
-    values.flatMap((value) => {
-      const effort = effortValue(value);
-      return effort ? [effort] : [];
-    }),
-  );
-  return EFFORT_ORDER.filter((effort) => present.has(effort));
-}
-
-function effortValue(value: unknown): ReasoningEffort | undefined {
-  return typeof value === 'string' && EFFORT_SET.has(value)
-    ? (value as ReasoningEffort)
-    : undefined;
 }

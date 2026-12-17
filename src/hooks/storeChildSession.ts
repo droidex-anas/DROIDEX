@@ -7,10 +7,9 @@ import {
   VIEWPORT_TRANSCRIPT_POLICY,
   type TranscriptWindowPolicy,
 } from '../lib/transcriptWindow';
+import { withoutKey } from '../lib/records';
 import type { UtilityPanelState } from '../lib/utilityPanel';
-import { lookupChild } from './storeLookup';
-
-/* eslint-disable @typescript-eslint/no-dynamic-delete -- sparse childAccess parent keys */
+import { lookupChild, lookupRecord } from './storeLookup';
 
 export type ChildSessionInfo = ChildSessionSummary;
 
@@ -139,11 +138,13 @@ function withoutChildAccess<S extends ChildSessionStore>(
   parentAppSessionId: string,
   childSessionId: string,
 ): S {
-  const parent = { ...(state.childAccess[parentAppSessionId] ?? {}) };
-  delete parent[childSessionId];
-  const childAccess = { ...state.childAccess };
-  if (Object.keys(parent).length === 0) delete childAccess[parentAppSessionId];
-  else childAccess[parentAppSessionId] = parent;
+  const existing = lookupRecord(state.childAccess, parentAppSessionId);
+  if (!existing) return state;
+  const parent = withoutKey(existing, childSessionId);
+  const childAccess =
+    Object.keys(parent).length === 0
+      ? withoutKey(state.childAccess, parentAppSessionId)
+      : { ...state.childAccess, [parentAppSessionId]: parent };
   return { ...state, childAccess };
 }
 
@@ -181,29 +182,53 @@ export function withChildHistory<S extends ChildSessionStore>(
   };
 }
 
+export function isChildSelected(
+  state: ChildSessionStore,
+  parentAppSessionId: string,
+  childSessionId: string,
+): boolean {
+  return (
+    state.selectedChild?.parentAppSessionId === parentAppSessionId &&
+    state.selectedChild.childSessionId === childSessionId
+  );
+}
+
+function isChildLiveRunning(
+  state: ChildSessionStore,
+  parentAppSessionId: string,
+  childSessionId: string,
+): boolean {
+  const child = lookupChild(state.childSessions, parentAppSessionId, childSessionId);
+  const runtime = lookupChild(state.childRuntime, parentAppSessionId, childSessionId);
+  return child?.status === 'running' && runtime?.available === true;
+}
+
+function isReadingChildInPane(
+  state: ChildSessionStore,
+  parentAppSessionId: string,
+  childSessionId: string,
+): boolean {
+  if (state.activeAppSessionId !== parentAppSessionId) return false;
+  const panel = lookupRecord(state.utilityPanels, parentAppSessionId);
+  if (!panel?.open) return false;
+  return panel.tabs.some(
+    (tab) =>
+      tab.id === panel.activeTabId && tab.tool === 'agents' && tab.agentId === childSessionId,
+  );
+}
+
 export function releaseInactiveChildTranscript<S extends ChildSessionStore>(
   state: S,
   parentAppSessionId: string,
   childSessionId: string,
   policy: TranscriptWindowPolicy = INACTIVE_TRANSCRIPT_POLICY,
 ): S {
-  const panels: Partial<ChildSessionStore['utilityPanels']> = state.utilityPanels;
-  const panel = panels[parentAppSessionId];
-  const readingInPane =
-    state.activeAppSessionId === parentAppSessionId &&
-    panel?.open &&
-    panel.tabs.some(
-      (tab) =>
-        tab.id === panel.activeTabId && tab.tool === 'agents' && tab.agentId === childSessionId,
-    );
-  if (readingInPane) return state;
+  if (isReadingChildInPane(state, parentAppSessionId, childSessionId)) return state;
   const history = lookupChild(state.childHistory, parentAppSessionId, childSessionId);
   if (history && (!history.isLoaded || !history.isViewportPinned || history.isLoadingOlder)) {
     return state;
   }
-  const child = lookupChild(state.childSessions, parentAppSessionId, childSessionId);
-  const runtime = lookupChild(state.childRuntime, parentAppSessionId, childSessionId);
-  if (child?.status === 'running' && runtime?.available) return state;
+  if (isChildLiveRunning(state, parentAppSessionId, childSessionId)) return state;
   return releaseSessionChildTranscriptWindow(state, parentAppSessionId, childSessionId, policy);
 }
 
@@ -252,25 +277,28 @@ export function reduceChildSession<S extends ChildSessionStore>(
   }
 }
 
+function isStaleReadyGeneration(
+  runtime: ChildRuntimeState | undefined,
+  runtimeGeneration: number,
+): boolean {
+  if (!runtime) return false;
+  return (
+    runtimeGeneration < runtime.runtimeGeneration ||
+    (runtimeGeneration === runtime.runtimeGeneration && !runtime.available)
+  );
+}
+
 function reduceChildUpdated<S extends ChildSessionStore>(
   state: S,
   action: ChildSessionActionOf<'CHILD_UPDATED'>,
 ): S {
-  if (
-    state.selectedChild?.parentAppSessionId !== action.parentAppSessionId ||
-    state.selectedChild.childSessionId !== action.childSessionId
-  )
-    return state;
+  if (!isChildSelected(state, action.parentAppSessionId, action.childSessionId)) return state;
   const current = lookupChild(state.childAccess, action.parentAppSessionId, action.childSessionId);
   if (current?.state !== 'opening' || current.requestId !== action.requestId) return state;
   const runtime = lookupChild(state.childRuntime, action.parentAppSessionId, action.childSessionId);
-  if (
-    action.access === 'ready' &&
-    runtime &&
-    (action.runtimeGeneration < runtime.runtimeGeneration ||
-      (action.runtimeGeneration === runtime.runtimeGeneration && !runtime.available))
-  )
+  if (action.access === 'ready' && isStaleReadyGeneration(runtime, action.runtimeGeneration)) {
     return state;
+  }
   const settled = withChildAccess(
     state,
     action.parentAppSessionId,
@@ -291,34 +319,39 @@ function reduceChildUpdated<S extends ChildSessionStore>(
     : settled;
 }
 
+function reduceChildHistoryLoadError<S extends ChildSessionStore>(
+  state: S,
+  action: ChildSessionActionOf<'CHILD_ERROR'>,
+): S {
+  const previous = lookupChild(
+    state.childHistory,
+    action.parentAppSessionId,
+    action.childSessionId,
+  );
+  return withChildHistory(state, action.parentAppSessionId, action.childSessionId, {
+    status: 'failed',
+    loadedCount: previous?.loadedCount ?? 0,
+    hasMore: previous?.hasMore ?? false,
+    error: action.message,
+    isLoaded: previous?.isLoaded ?? false,
+    isLoadingOlder: false,
+    olderCursor: previous?.olderCursor,
+    isViewportPinned: previous?.isViewportPinned ?? true,
+  });
+}
+
 function reduceChildError<S extends ChildSessionStore>(
   state: S,
   action: ChildSessionActionOf<'CHILD_ERROR'>,
 ): S {
-  if (action.operation === 'loadHistory') {
-    const previous = lookupChild(
-      state.childHistory,
-      action.parentAppSessionId,
-      action.childSessionId,
-    );
-    const next = withChildHistory(state, action.parentAppSessionId, action.childSessionId, {
-      status: 'failed',
-      loadedCount: previous?.loadedCount ?? 0,
-      hasMore: previous?.hasMore ?? false,
-      error: action.message,
-      isLoaded: previous?.isLoaded ?? false,
-      isLoadingOlder: false,
-      olderCursor: previous?.olderCursor,
-      isViewportPinned: previous?.isViewportPinned ?? true,
-    });
-    return next;
-  }
+  if (action.operation === 'loadHistory') return reduceChildHistoryLoadError(state, action);
   if (action.operation !== 'open' || !action.requestId) return state;
   if (
     state.selectedChild?.parentAppSessionId !== action.parentAppSessionId ||
     state.selectedChild.childSessionId !== action.childSessionId
-  )
+  ) {
     return state;
+  }
   const current = lookupChild(state.childAccess, action.parentAppSessionId, action.childSessionId);
   if (current?.state !== 'opening' || current.requestId !== action.requestId) return state;
   return withChildAccess(state, action.parentAppSessionId, action.childSessionId, {
@@ -394,16 +427,13 @@ function reduceChildTranscriptReleaseViewport<S extends ChildSessionStore>(
 ): S {
   if (
     state.activeAppSessionId !== action.parentAppSessionId ||
-    state.selectedChild?.parentAppSessionId !== action.parentAppSessionId ||
-    state.selectedChild.childSessionId !== action.childSessionId
+    !isChildSelected(state, action.parentAppSessionId, action.childSessionId)
   ) {
     return state;
   }
   const history = lookupChild(state.childHistory, action.parentAppSessionId, action.childSessionId);
   if (!history?.isLoaded || !history.isViewportPinned) return state;
-  const child = lookupChild(state.childSessions, action.parentAppSessionId, action.childSessionId);
-  const runtime = lookupChild(state.childRuntime, action.parentAppSessionId, action.childSessionId);
-  if (child?.status === 'running' && runtime?.available) return state;
+  if (isChildLiveRunning(state, action.parentAppSessionId, action.childSessionId)) return state;
   return releaseSessionChildTranscriptWindow(
     state,
     action.parentAppSessionId,
@@ -412,43 +442,61 @@ function reduceChildTranscriptReleaseViewport<S extends ChildSessionStore>(
   );
 }
 
+function openSelectedChild<S extends ChildSessionStore>(
+  state: S,
+  parentAppSessionId: string,
+  childSessionId: string,
+  requestId: string,
+): S {
+  const opening = withChildAccess(state, parentAppSessionId, childSessionId, {
+    state: 'opening',
+    requestId,
+  });
+  const history = lookupChild(opening.childHistory, parentAppSessionId, childSessionId);
+  if (history?.isLoaded) return opening;
+  const transcript = lookupRecord(opening.transcripts, parentAppSessionId) ?? [];
+  const loadedCount = transcript.filter((event) => event.sourceSessionId === childSessionId).length;
+  return withChildHistory(opening, parentAppSessionId, childSessionId, {
+    status: 'loading',
+    loadedCount,
+    hasMore: false,
+    isLoaded: false,
+    isLoadingOlder: false,
+    isViewportPinned: history?.isViewportPinned ?? true,
+  });
+}
+
+function releasePreviousChildSelection<S extends ChildSessionStore>(
+  state: S,
+  selection: ChildSelection | null,
+): S {
+  const previous = state.selectedChild;
+  if (!previous) return state;
+  if (
+    selection?.parentAppSessionId === previous.parentAppSessionId &&
+    selection.childSessionId === previous.childSessionId
+  ) {
+    return state;
+  }
+  return invalidateSelectedChildOpening(releaseInactiveSelectedChild(state));
+}
+
 function reduceSelectChild<S extends ChildSessionStore>(
   state: S,
   action: ChildSessionActionOf<'SELECT_CHILD'>,
 ): S {
-  const previous = state.selectedChild;
-  let next =
-    previous &&
-    (action.selection?.parentAppSessionId !== previous.parentAppSessionId ||
-      action.selection.childSessionId !== previous.childSessionId)
-      ? invalidateSelectedChildOpening(releaseInactiveSelectedChild(state))
-      : state;
+  let next = releasePreviousChildSelection(state, action.selection);
   if (!action.selection) return { ...next, selectedChild: null };
   const { parentAppSessionId, childSessionId } = action.selection;
   if (
     next.activeAppSessionId !== parentAppSessionId ||
     !lookupChild(next.childSessions, parentAppSessionId, childSessionId)
-  )
+  ) {
     return { ...next, selectedChild: null };
+  }
   next = { ...next, selectedChild: action.selection };
   if (action.requestId) {
-    const opening = withChildAccess(next, parentAppSessionId, childSessionId, {
-      state: 'opening',
-      requestId: action.requestId,
-    });
-    const history = lookupChild(opening.childHistory, parentAppSessionId, childSessionId);
-    if (history?.isLoaded) return opening;
-    const loadedCount = (opening.transcripts[parentAppSessionId] ?? []).filter(
-      (event) => event.sourceSessionId === childSessionId,
-    ).length;
-    return withChildHistory(opening, parentAppSessionId, childSessionId, {
-      status: 'loading',
-      loadedCount,
-      hasMore: false,
-      isLoaded: false,
-      isLoadingOlder: false,
-      isViewportPinned: history?.isViewportPinned ?? true,
-    });
+    return openSelectedChild(next, parentAppSessionId, childSessionId, action.requestId);
   }
   const access = lookupChild(next.childAccess, parentAppSessionId, childSessionId);
   return access?.state === 'failed' || access?.state === 'closed'

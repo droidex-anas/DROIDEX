@@ -6,7 +6,7 @@
 
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { basename, isAbsolute, resolve } from 'node:path';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 import { canvasError } from './canvasError.js';
 import {
   exportDestinationSchema,

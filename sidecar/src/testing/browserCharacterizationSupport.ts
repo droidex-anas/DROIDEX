@@ -133,7 +133,7 @@ export function nativeSnapshot(url: string): BrowserSnapshot {
 
 export function nativeSuccess(
   request: BrowserNativeRequest,
-  snapshot = nativeSnapshot(request.url ?? 'about:blank'),
+  snapshot = nativeSnapshot(request.action === 'open' ? request.url : 'about:blank'),
 ): BrowserNativeResult {
   return {
     requestId: request.requestId,

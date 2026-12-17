@@ -1,7 +1,10 @@
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { delimiter, join } from 'node:path';
-import { isExecutable, windowsExecutableExtensions } from '../../Environment.js';
+import {
+  isRunnableFile as isBaseRunnableFile,
+  windowsExecutableExtensions,
+} from '../../Environment.js';
 import { windowsCmdInvocation } from '../../windowsCmd.js';
 
 // Candidates stay in spawn order even when they are missing or unusable, so a
@@ -64,10 +67,9 @@ function pathCandidates(): string[] {
 }
 
 function isRunnableFile(path: string): boolean {
-  if (!isExecutable(path)) return false;
+  if (!isBaseRunnableFile(path)) return false;
   const stat = statSync(path, { throwIfNoEntry: false });
-  if (!stat?.isFile()) return false;
-  return !hasMissingExecTarget(path, stat.size);
+  return stat ? !hasMissingExecTarget(path, stat.size) : false;
 }
 
 // The script installer's launcher is a tiny shell script that execs an absolute

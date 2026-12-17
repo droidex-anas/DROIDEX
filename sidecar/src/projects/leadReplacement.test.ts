@@ -27,10 +27,10 @@ test('a wake meant for a lead replaced mid-delivery goes to its replacement, not
   assert.ok(server);
   await toolCaller(server)('update_plan', plan);
 
-  const deliver = h.manager.deliverScheduledMessage.bind(h.manager);
+  const deliver = h.manager.lifecycle.deliverScheduled.bind(h.manager.lifecycle);
   const handoff = t.mock.method(
-    h.manager,
-    'deliverScheduledMessage',
+    h.manager.lifecycle,
+    'deliverScheduled',
     async (...args: Parameters<typeof deliver>) => {
       // The user picks another lead while the old one is still taking the wake.
       if (handoff.mock.callCount() === 0)

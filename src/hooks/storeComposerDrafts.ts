@@ -51,14 +51,14 @@ export function withoutLeftDrafts(state: AppState, previous: AppState): AppState
   }
   if (left.size === 0) return state;
   for (const tileId of left) markComposerDraftRemoved(`draft:${tileId}`);
-  let next: AppState = {
+  const next: AppState = {
     ...state,
     composerSeeds: state.composerSeeds.filter(
       (seed) => seed.draftTileId === null || !left.has(seed.draftTileId),
     ),
     composerDrafts: withoutTileComposerDrafts(state.composerDrafts, left),
   };
-  for (const tileId of left) next = { ...next, ...withComposeTileClosed(next, tileId) };
+  for (const tileId of left) Object.assign(next, withComposeTileClosed(next, tileId));
   return next;
 }
 

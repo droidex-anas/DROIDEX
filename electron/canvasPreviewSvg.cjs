@@ -95,8 +95,8 @@ const SVG_REPORTER = `
 /**
  * Whether `d` is whole SVG path data, read the way Chromium draws it. Between
  * its parts, `board` data has spaces and commas only, as the board writes it;
- * `source` data any SVG whitespace, as a source may wrap. The sidecar
- * (sidecar/src/canvas/pathData.ts) and the renderer
+ * `source` data any SVG whitespace, as a source may wrap. The protocol
+ * (packages/protocol/src/constants.ts) and the renderer
  * (src/features/canvas/paths/pathData.ts) read it by the same rule;
  * sidecar/src/canvas/pathData.test.ts holds the three to one set of cases.
  * The intermediate runs this function's own text, so it uses nothing around it.

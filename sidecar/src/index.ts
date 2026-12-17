@@ -127,7 +127,7 @@ const canvasStorage = new CanvasStorageLoader({
   directory: canvasDir(),
   scopes: canvasScopes,
   isChatKnown: (appSessionId) =>
-    manager.sessionSummary(appSessionId)?.appSessionId === appSessionId,
+    manager.registry.resolveSummary(appSessionId)?.appSessionId === appSessionId,
   isShuttingDown: () => shuttingDown,
 });
 // A resumed canvas-attached chat must mint its first lease with that canvas.
@@ -183,7 +183,7 @@ const server = startBridgeServer({
     manager.setChildHistoryWatch(owner, command);
   },
   onChildHistoryDisconnect: (owner) => {
-    manager.clearChildHistoryWatch(owner);
+    manager.childHistoryWatch.clearOwner(owner);
   },
 });
 
@@ -232,7 +232,7 @@ const prAutoFix = new PrAutoFixService(new PrAutoFixStore(droidexUserDataDir()),
         status: 'unavailable',
         error: 'Cannot background-open a Droid chat started outside DROIDEX.',
       };
-    return manager.deliverScheduledMessage(
+    return manager.lifecycle.deliverScheduled(
       id,
       prompt,
       () => current() && !projects.hasSession(id) && manager.canOpenInBackground(id),
@@ -323,7 +323,7 @@ manager = new SessionManager(
 // because nothing else proves the orphaned Git process finished.
 const interruptedRemovals = new Map<string, string>();
 for (const intent of readRemovalIntents(droidexUserDataDir())) {
-  manager.blockOrphanedRemovalTarget(intent.target);
+  manager.lifecycle.blockOrphanedRemovalTarget(intent.target);
   interruptedRemovals.set(intent.target, intent.root);
 }
 // Reconciliation repeats until nothing recoverable remains: a retry can fail
@@ -353,11 +353,11 @@ if (interruptedRemovals.size > 0) {
   reconciliationTimer.unref();
   void reconcileInterruptedRemovals();
 }
-registerTerminalAdmission((cwd) => manager.acquireTerminalAdmission(cwd), process);
+registerTerminalAdmission((cwd) => manager.lifecycle.acquireTerminalAdmission(cwd), process);
 void loadProjectRuntime().catch((error: unknown) => {
   console.error('Projects did not open during startup:', error);
 });
-void usageSessions.queue(manager.appSessionIds());
+void usageSessions.queue(manager.history.appSessionIds());
 
 const handleProjectCommand = createProjectCommandHandler(loadProjectRuntime, (event) => {
   server.broadcast(event);
@@ -544,7 +544,7 @@ function loadAutomationManager(): Promise<AutomationManager> {
           },
           launchSession: (command) => manager.handle(command),
           deliverMessage: (id, prompt, isCurrent) =>
-            manager.deliverScheduledMessage(id, prompt, isCurrent),
+            manager.lifecycle.deliverScheduled(id, prompt, isCurrent),
           closeSession: (appSessionId) => manager.handle({ type: 'session.close', appSessionId }),
           resolveSessionContext: (appSessionId) => manager.automationSessionContext(appSessionId),
           validateSelection: (modelId, reasoningEffort) =>
@@ -583,7 +583,7 @@ server.ready
     // Yield so the supervisor observes ready before the search isolate starts.
     setImmediate(() => {
       if (shuttingDown) return;
-      manager.startSessionFileServing();
+      manager.sessionFiles.start();
       void manager
         .whenSessionsKnown()
         .then(() => {

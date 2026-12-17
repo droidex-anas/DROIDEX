@@ -11,7 +11,7 @@ import {
   streamingInvocation,
   type ShellCommand,
 } from '../CliInstaller.js';
-import { isExecutable } from '../Environment.js';
+import { isExecutable, resolveCliExecutable } from '../Environment.js';
 import type {
   ClientCommand,
   HarnessCliProvider,
@@ -22,7 +22,6 @@ import type {
 } from '@droidex/protocol';
 import { resolveClaudePath } from './claude/claudeExecutable.js';
 import { resolveCodexPath, wrapCodexInvocation } from './codex/codexExecutable.js';
-import { resolveDevinPath } from './devin/devinExecutable.js';
 import { resolveOpenCodePath } from './opencode/opencodeExecutable.js';
 import { childEnv } from '../childEnv.js';
 
@@ -149,7 +148,7 @@ function resolveHarnessPath(provider: HarnessCliProvider): string | undefined {
     case 'codex':
       return resolveCodexPath();
     case 'devin':
-      return resolveDevinPath();
+      return resolveCliExecutable('devin', 'DEVIN_PATH', { pathFirst: true, requireFile: true });
     case 'opencode':
       return resolveOpenCodePath();
   }

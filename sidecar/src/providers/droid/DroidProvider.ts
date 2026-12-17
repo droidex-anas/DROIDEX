@@ -205,7 +205,9 @@ export class DroidProvider implements Provider {
       live && point.providerSessionId === providerSessionId ? droidSessionOf(live) : undefined;
     const copiedId = open
       ? await copySession(open, title, point.rewindTo)
-      : await this.copyLoaded(point.providerSessionId, cwd, title, point.rewindTo, droidProfile);
+      : await this.withLoaded(point.providerSessionId, cwd, droidProfile, (session) =>
+          copySession(session, title, point.rewindTo),
+        );
     return { providerSessionId: copiedId };
   }
 
@@ -214,16 +216,15 @@ export class DroidProvider implements Provider {
     return readFactoryUsage(this.runtime.factoryApiKey(), signal);
   }
 
-  private async copyLoaded(
+  private async withLoaded<T>(
     providerSessionId: string,
     cwd: string | undefined,
-    title: string,
-    rewindTo: string | undefined,
-    droidProfile?: DroidProfile,
-  ): Promise<string> {
+    droidProfile: DroidProfile | undefined,
+    action: (session: FactorySession) => Promise<T>,
+  ): Promise<T> {
     const session = await this.runtime.loadSession(providerSessionId, { cwd, droidProfile });
     try {
-      return await copySession(session, title, rewindTo);
+      return await action(session);
     } finally {
       await session.close();
     }

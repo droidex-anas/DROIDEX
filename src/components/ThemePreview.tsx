@@ -126,7 +126,7 @@ export function ThemeSwatches({
   const colors = preset[scheme];
   // A soft aura in the theme accent supplies the glow; the glyph edge itself
   // stays sharp so the colors read clearly at small sizes.
-  const aura = `0 0 ${Math.max(6, Math.round(size / 2.5))}px ${colors.accent}59`;
+  const aura = `0 0 ${String(Math.max(6, Math.round(size / 2.5)))}px ${colors.accent}59`;
   // MiniAppFrame is laid out with fixed px details, so paint it at a design
   // size and scale the box down — the wireframe keeps its proportions instead
   // of collapsing at icon size, and pure CSS stays crisp at any scale.
@@ -146,7 +146,7 @@ export function ThemeSwatches({
         style={{
           width: designSize,
           height: designSize,
-          transform: `scale(${size / designSize})`,
+          transform: `scale(${String(size / designSize)})`,
           transformOrigin: 'top left',
         }}
       >

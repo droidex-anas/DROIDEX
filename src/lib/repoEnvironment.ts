@@ -15,10 +15,10 @@ export function environmentLabels(cwd: string, status: RepoStatus | null | undef
         : status === null
           ? 'No repo'
           : status.changed > 0
-            ? `${status.changed} change${status.changed === 1 ? '' : 's'}`
+            ? `${String(status.changed)} change${status.changed === 1 ? '' : 's'}`
             : 'Clean',
     location: basename(status?.repoRoot ?? cwd) || 'No folder',
-    branch: status?.branch || 'No branch',
+    branch: status?.branch && status.branch.length > 0 ? status.branch : 'No branch',
   };
 }
 

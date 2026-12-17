@@ -21,8 +21,7 @@ function extractOutline(markdown: string): OutlineHeading[] {
   const lines = markdown.split('\n');
   let currentHeading: { level: number; text: string; id: string; lines: string[] } | null = null;
 
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i];
+  for (const line of lines) {
     const match = /^(#{1,3})\s+(.+)$/.exec(line);
     if (match) {
       if (currentHeading) {
@@ -170,7 +169,9 @@ export function SpecOutline({
       {/* Footer count */}
       <div className="flex h-8 shrink-0 items-center justify-center">
         <span className="text-caption tabular-nums text-muted">
-          {q ? `${filtered.length}/${headings.length}` : `${headings.length} sections`}
+          {q
+            ? `${String(filtered.length)}/${String(headings.length)}`
+            : `${String(headings.length)} sections`}
         </span>
       </div>
     </aside>

@@ -39,11 +39,11 @@ import type {
 import { ClaudeCatalog } from './claudeCatalog.js';
 import { claudeLaunchModel, planningModelNotice, type ClaudeDefaultModel } from './claudeModels.js';
 import { ClaudeEventMapper } from './claudeEvents.js';
+import { MessageQueue } from '../messageQueue.js';
 import {
   answersTurn,
   commandLifecycle,
   isSlashCommand,
-  MessageQueue,
   resultFailure,
   type SteeringQuery,
 } from './claudeMessages.js';

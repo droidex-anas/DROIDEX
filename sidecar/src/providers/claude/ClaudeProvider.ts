@@ -15,6 +15,8 @@ import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { nonEmptyEnv } from '../../droidexPaths.js';
+import { errMsg } from '../../errors.js';
+import { unavailableStatus } from '../providerStatus.js';
 import { reasoningValue } from '../../modelCatalog.js';
 import { objectValue } from '../../values.js';
 import type { ProviderStatus, ReasoningEffort } from '@droidex/protocol';
@@ -64,83 +66,14 @@ export class ClaudeProvider implements Provider {
     );
   }
 
-  async create({
-    appSessionId,
-    interactions,
-    cwd,
-    modelId,
-    reasoningEffort,
-    fastMode,
-    contextWindowTokens,
-    autonomy,
-    interactionMode,
-    sessionPurpose,
-    appDesignSystem,
-    systemPromptAppend,
-    mcpServers,
-    canvasActiveScope,
-    projectRole,
-    extraEnv,
-  }: ProviderOpenInput): Promise<ProviderSession> {
+  create(input: ProviderOpenInput): Promise<ProviderSession> {
     // Claude pins the supplied id for a new conversation.
-    return await this.open({
-      appSessionId: appSessionId ?? randomUUID(),
-      cwd: sessionCwd(cwd),
-      autonomy,
-      interactionMode,
-      sessionPurpose,
-      appDesignSystem,
-      projectRole,
-      ...(systemPromptAppend ? { systemPromptAppend } : {}),
-      extraEnv,
-      ...(modelId ? { modelId } : {}),
-      ...(reasoningEffort ? { reasoningEffort } : {}),
-      fastMode: fastMode ?? false,
-      ...(contextWindowTokens !== undefined ? { contextWindowTokens } : {}),
-      mcpServers: sdkMcpServers(mcpServers),
-      canvasActiveScope,
-      interactions,
-    });
+    return this.open(claudeSessionInput(input.appSessionId ?? randomUUID(), input));
   }
 
-  async resume(
-    providerSessionId: string,
-    {
-      appSessionId,
-      interactions,
-      cwd,
-      modelId,
-      reasoningEffort,
-      fastMode,
-      contextWindowTokens,
-      autonomy,
-      interactionMode,
-      sessionPurpose,
-      appDesignSystem,
-      systemPromptAppend,
-      mcpServers,
-      canvasActiveScope,
-      projectRole,
-      extraEnv,
-    }: ProviderResumeInput,
-  ): Promise<ProviderSession> {
-    return await this.open({
-      appSessionId,
-      cwd: sessionCwd(cwd),
-      autonomy: autonomy ?? 'off',
-      interactionMode: interactionMode ?? 'auto',
-      sessionPurpose,
-      appDesignSystem,
-      projectRole,
-      ...(systemPromptAppend ? { systemPromptAppend } : {}),
-      extraEnv,
-      ...(modelId ? { modelId } : {}),
-      ...(reasoningEffort ? { reasoningEffort } : {}),
-      fastMode: fastMode ?? false,
-      ...(contextWindowTokens !== undefined ? { contextWindowTokens } : {}),
-      mcpServers: sdkMcpServers(mcpServers),
-      canvasActiveScope,
-      interactions,
+  resume(providerSessionId: string, input: ProviderResumeInput): Promise<ProviderSession> {
+    return this.open({
+      ...claudeSessionInput(input.appSessionId, input),
       resumeId: providerSessionId,
     });
   }
@@ -200,12 +133,10 @@ export class ClaudeProvider implements Provider {
   // ever reaching the API.
   async probe(signal: AbortSignal): Promise<ProviderStatus> {
     const executable = resolveClaudePath();
-    if (!executable)
-      return { provider: 'claude', readiness: 'missing', message: INSTALL_HINT, models: [] };
+    if (!executable) return unavailableStatus('claude', 'missing', INSTALL_HINT);
     // A refresh cancelled while this provider loaded must not start the CLI:
     // the abort it would have listened for has already fired.
-    if (signal.aborted)
-      return { provider: 'claude', readiness: 'error', message: PROBE_CANCELLED, models: [] };
+    if (signal.aborted) return unavailableStatus('claude', 'error', PROBE_CANCELLED);
 
     const abort = new AbortController();
     const timer = setTimeout(() => {
@@ -377,12 +308,38 @@ function sdkMcpServers(configs: McpServerConfig[] | undefined): Record<string, S
 
 const LOGIN_MARKERS = ['not logged in', 'log in', 'login', 'authenticat', 'oauth', 'api key'];
 
+function claudeSessionInput(
+  appSessionId: string,
+  input: ProviderOpenInput | ProviderResumeInput,
+): Omit<ClaudeSessionInput, 'executable' | 'models' | 'onUsage'> {
+  return {
+    appSessionId,
+    cwd: sessionCwd(input.cwd),
+    autonomy: input.autonomy ?? 'off',
+    interactionMode: input.interactionMode ?? 'auto',
+    sessionPurpose: input.sessionPurpose,
+    projectRole: input.projectRole,
+    appDesignSystem: input.appDesignSystem,
+    ...(input.systemPromptAppend ? { systemPromptAppend: input.systemPromptAppend } : {}),
+    ...(input.extraEnv ? { extraEnv: input.extraEnv } : {}),
+    ...(input.modelId ? { modelId: input.modelId } : {}),
+    ...(input.reasoningEffort ? { reasoningEffort: input.reasoningEffort } : {}),
+    fastMode: input.fastMode ?? false,
+    ...(input.contextWindowTokens !== undefined
+      ? { contextWindowTokens: input.contextWindowTokens }
+      : {}),
+    mcpServers: sdkMcpServers(input.mcpServers),
+    canvasActiveScope: input.canvasActiveScope,
+    interactions: input.interactions,
+  };
+}
+
 function claudeProbeFailure(error: unknown): ProviderStatus {
-  const message = error instanceof Error ? error.message : String(error);
+  const message = errMsg(error);
   const readiness = LOGIN_MARKERS.some((marker) => message.toLowerCase().includes(marker))
     ? 'unauthenticated'
     : 'error';
-  return { provider: 'claude', readiness, message, models: [] };
+  return unavailableStatus('claude', readiness, message);
 }
 
 // A CLI that starts, answers control requests and is torn down without a turn

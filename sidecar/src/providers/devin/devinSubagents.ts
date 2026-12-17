@@ -3,7 +3,7 @@ import type { NormalizedEvent } from '../../normalize.js';
 import type { ChildSessionSignal } from '../../subagentSignals.js';
 import { objectValue, trimmedString } from '../../values.js';
 import type { ProviderChildSession } from '../session.js';
-import { DevinEvents } from './devinEvents.js';
+import { AcpEvents, DEVIN_EVENTS_CONFIG } from '../acp/acpEvents.js';
 
 export function devinChildId(update: {
   _meta?: Record<string, unknown> | null;
@@ -15,7 +15,7 @@ export function devinChildId(update: {
 
 interface DevinChild {
   signal: ChildSessionSignal;
-  mapper: DevinEvents;
+  mapper: AcpEvents;
   permissions: AbortController;
 }
 
@@ -168,7 +168,7 @@ export class DevinSubagents {
     }
     const child: DevinChild = {
       signal,
-      mapper: new DevinEvents(this.appSessionId, id, signal.role ?? 'worker'),
+      mapper: new AcpEvents(DEVIN_EVENTS_CONFIG, this.appSessionId, id, signal.role ?? 'worker'),
       permissions: new AbortController(),
     };
     this.children.set(id, child);

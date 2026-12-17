@@ -154,10 +154,8 @@ export function reduceSessionCreated(
   const targetIsActive = state.activeAppSessionId === action.session.appSessionId;
   const childReset =
     shouldActivate || targetIsActive ? invalidateSelectedChildOpening(state) : state;
-  const childAccess = { ...childReset.childAccess };
-  const childRuntime = { ...childReset.childRuntime };
-  delete childAccess[action.session.appSessionId];
-  delete childRuntime[action.session.appSessionId];
+  const childAccess = withoutKey(childReset.childAccess, action.session.appSessionId);
+  const childRuntime = withoutKey(childReset.childRuntime, action.session.appSessionId);
   const order = state.sessionOrder.includes(action.session.appSessionId)
     ? state.sessionOrder
     : [action.session.appSessionId, ...state.sessionOrder];

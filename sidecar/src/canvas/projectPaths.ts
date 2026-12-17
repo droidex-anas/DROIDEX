@@ -6,7 +6,8 @@ import { lstat, mkdir, open, realpath } from 'node:fs/promises';
 import path from 'node:path';
 import { canvasError, type CanvasCommandError } from './canvasError.js';
 
-export const MAX_PROJECT_PATH_LENGTH = 1024;
+import { MAX_PROJECT_PATH_LENGTH } from '@droidex/protocol';
+export { MAX_PROJECT_PATH_LENGTH };
 const MAX_FILE_BYTES = 256 * 1024;
 
 /** The path in its normal form, or why it cannot name a file inside the folder. */

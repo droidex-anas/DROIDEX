@@ -1,4 +1,4 @@
-import type { TranscriptEvent } from '@droidex/protocol';
+import { isRecord, type TranscriptEvent } from '@droidex/protocol';
 import { browserToolOf, describeBrowserCall } from './browserTools';
 import { isChildSessionTool } from './childSessionEvents';
 import { pathFileName } from './pathDisplay';
@@ -65,18 +65,36 @@ function toolCategory(
   return reads ? 'read' : 'other';
 }
 
+function firstString(record: Record<string, unknown>, keys: readonly string[]): string | undefined {
+  for (const key of keys) {
+    const value = record[key];
+    if (typeof value === 'string') return value;
+  }
+  return undefined;
+}
+
 export function toolMeta(name?: string, args?: unknown): { cat: ToolCat; detail: string } {
-  const a = args && typeof args === 'object' ? (args as Record<string, unknown>) : {};
-  const s = (k: string) => (typeof a[k] === 'string' ? a[k] : undefined);
-  const file = s('file_path') ?? s('path') ?? s('filename') ?? s('target_file');
-  const cmd = s('command') ?? s('cmd') ?? s('script');
-  const pattern = s('pattern') ?? s('glob');
-  const query = s('query');
-  const childSession = s('subagent_type') ?? s('subagentType') ?? s('description');
-  return {
-    cat: toolCategory(name, args, { file, pattern, query }),
-    detail: file ?? cmd ?? pattern ?? query ?? s('url') ?? childSession ?? s('skill') ?? '',
-  };
+  const a = toolArgRecord(args);
+  const file = firstString(a, ['file_path', 'path', 'filename', 'target_file']);
+  const pattern = firstString(a, ['pattern', 'glob']);
+  const query = firstString(a, ['query']);
+  const detail =
+    file ??
+    firstString(a, [
+      'command',
+      'cmd',
+      'script',
+      'pattern',
+      'glob',
+      'query',
+      'url',
+      'subagent_type',
+      'subagentType',
+      'description',
+      'skill',
+    ]) ??
+    '';
+  return { cat: toolCategory(name, args, { file, pattern, query }), detail };
 }
 
 export interface ToolCallLabel {
@@ -321,7 +339,7 @@ function labelToolCall(
   labelProjectTool: ProjectToolLabel | undefined,
 ): ToolCallLabel {
   const { cat, detail } = toolMeta(name, args);
-  const a = args && typeof args === 'object' ? (args as Record<string, unknown>) : {};
+  const a = toolArgRecord(args);
   const droidex = droidexTool(name);
   if (droidex?.family === 'chat') return chatToolLabel(droidex.tool, a, outcome);
   if (droidex?.family === 'project') {
@@ -748,18 +766,24 @@ export interface TodoItem {
   status: TodoStatus;
 }
 
+function toTodoStatus(raw: string): TodoStatus | undefined {
+  const lower = raw.toLowerCase();
+  if (lower === 'completed' || lower === 'in_progress' || lower === 'pending') return lower;
+  return undefined;
+}
+
 // Parse the model's TodoWrite payload. The `todos` field is a numbered,
 // multi-line string where each line carries a status marker, e.g.
 //   "1. [in_progress] Wire up the parser".
 export function parseTodos(args: unknown): TodoItem[] {
-  const a = args && typeof args === 'object' ? (args as Record<string, unknown>) : {};
-  const raw = typeof a.todos === 'string' ? a.todos : undefined;
+  const raw = toolArgString(args, 'todos');
   if (!raw) return [];
   const items: TodoItem[] = [];
   for (const line of raw.split('\n')) {
     const m = /\[(completed|in_progress|pending)\]\s*(.+?)\s*$/i.exec(line);
-    if (!m) continue;
-    items.push({ status: m[1].toLowerCase() as TodoStatus, text: m[2].trim() });
+    const status = m ? toTodoStatus(m[1]) : undefined;
+    if (!m || !status) continue;
+    items.push({ status, text: m[2].trim() });
   }
   return items;
 }
@@ -809,8 +833,7 @@ export function activeTodoIndex(todos: readonly TodoItem[]): number {
 // that list is empty); a partial/streaming tool_call lacks the field entirely.
 // Lets callers honor an emptied list instead of falling back to a stale one.
 export function hasTodoPayload(args: unknown): boolean {
-  const a = args && typeof args === 'object' ? (args as Record<string, unknown>) : {};
-  return typeof a.todos === 'string';
+  return toolArgString(args, 'todos') !== undefined;
 }
 
 const ARG_SUMMARY_LIMIT = 80;
@@ -824,8 +847,9 @@ function toolArgumentSummary(args: Record<string, unknown>): string {
     // Words say more than a flag or a timeout, so a string wins outright and a
     // number or boolean is only kept in case nothing better turns up.
     if (typeof value === 'string' && value.trim()) return namedArgument(key, value.trim());
-    if (!fallback && (typeof value === 'number' || typeof value === 'boolean'))
+    if (!fallback && (typeof value === 'number' || typeof value === 'boolean')) {
       fallback = namedArgument(key, String(value));
+    }
   }
   return fallback;
 }
@@ -884,8 +908,9 @@ export function parseTruncatedTail(text: string): { body: string; truncatedChars
 // routes as a fetch and `droidex-browser___browser_open` is not a "read".
 function splitToolName(name: string): { server?: string; tool: string } {
   const tri = name.lastIndexOf('___');
-  if (tri > 0 && tri + 3 < name.length)
+  if (tri > 0 && tri + 3 < name.length) {
     return { server: name.slice(0, tri), tool: name.slice(tri + 3) };
+  }
   const mcp = /^mcp__(.+?)__(.+)$/i.exec(name);
   if (mcp) return { server: mcp[1], tool: mcp[2] };
   return { tool: name };
@@ -982,7 +1007,7 @@ export function isWebFetchTool(name?: string): boolean {
 }
 
 function toolArgRecord(args: unknown): Record<string, unknown> {
-  return args && typeof args === 'object' ? (args as Record<string, unknown>) : {};
+  return isRecord(args) ? args : {};
 }
 
 export function toolArgString(args: unknown, key: string): string | undefined {

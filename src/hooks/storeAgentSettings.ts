@@ -19,7 +19,7 @@ import {
   type SkillInfo,
 } from '@droidex/protocol';
 import { sanitizeAgentConfig, type HarnessModel, type MissionRole } from './persistedUiPreferences';
-import type { AppState } from './useStore';
+import type { Action, AppState } from './useStore';
 
 export type AgentSettingsAction =
   | { type: 'MODELS_LIST'; models: ModelInfo[] }
@@ -64,7 +64,7 @@ export type AgentSettingsAction =
       resentRequestIds: ReadonlySet<string>;
     };
 
-export function reduceAgentSettings(state: AppState, action: AgentSettingsAction): AppState {
+export function reduceAgentSettings(state: AppState, action: Action): AppState | undefined {
   switch (action.type) {
     case 'MODELS_LIST':
       return {
@@ -86,13 +86,15 @@ export function reduceAgentSettings(state: AppState, action: AgentSettingsAction
 
     // A fresh stream may come from a new sidecar, maybe on another account:
     // the usage the last one read is unconfirmed until this one answers.
+    // A snapshot may also come from a new sidecar with none of the old
+    // outside-secret cards; one still open is shown again on the agent's next call.
     case 'BRIDGE_SNAPSHOT': {
       const usage: AppState['usage'] = {};
       for (const provider of PROVIDER_KINDS) {
         const known = state.usage[provider];
         if (known) usage[provider] = { ...known, stale: true };
       }
-      return { ...state, usage };
+      return { ...state, usage, outsideSecrets: [], outsideSecretsShown: false };
     }
 
     case 'SKILLS_LIST':
@@ -266,5 +268,8 @@ export function reduceAgentSettings(state: AppState, action: AgentSettingsAction
         ),
       };
     }
+
+    default:
+      return undefined;
   }
 }

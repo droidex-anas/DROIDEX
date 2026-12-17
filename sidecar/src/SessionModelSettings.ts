@@ -231,7 +231,7 @@ export class SessionModelSettings {
         const pending = this.pending.get(appSessionId);
         if (!live || !pending) return true;
         try {
-          let patch: Partial<SessionSummary> = {};
+          const patch: Partial<SessionSummary> = {};
           for (const [agent, settings] of Object.entries(pending)) {
             const role = agent as ConfigurableSessionRole;
             const resolved = await this.runtimeSettings(live.summary, role, settings);
@@ -239,7 +239,7 @@ export class SessionModelSettings {
             if (!live.restartBeforeNextTurn) await this.applyLive(live, role, resolved);
             if (!isCurrent()) return false;
             const selection = live.summary.provider === DEFAULT_PROVIDER ? resolved : settings;
-            patch = { ...patch, ...this.summaryPatch(role, selection, live.summary.provider) };
+            Object.assign(patch, this.summaryPatch(role, selection, live.summary.provider));
           }
           if (live.summary.provider !== DEFAULT_PROVIDER && pending.primary)
             writeProviderSessionSettings(appSessionId, pending.primary);
