@@ -1,4 +1,4 @@
-import { automationFilesSchema, automationTargetSchema } from './automationSchemas.js';
+import { automationFilesSchema, automationTargetSchema } from '@droidex/protocol/wire';
 import { clip } from '../clipText.js';
 import { randomUUID } from 'node:crypto';
 import { assertTimeZone, nextAutomationRun, validateSchedule } from './schedule.js';

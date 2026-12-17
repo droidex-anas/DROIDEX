@@ -589,7 +589,7 @@ test('a stale Codex worker pauses at startup and start_agent reuses its checkout
   await call('update_plan', plan);
   const chats = h.manager.chatLaunches;
   const worker = new FakeFactorySession('worker-codex', {}, h.calls);
-  t.mock.method(h.manager['codexProvider'], 'create', async () =>
+  t.mock.method(h.manager['providers'].codex, 'create', async () =>
     fakeProviderSession(worker.sessionId, worker),
   );
   t.mock.method(chats, 'catalog', async () => [
@@ -620,7 +620,9 @@ test('a persistent save failure cancels the native approval and reports the erro
   const { ask, h, appSessionId, problems, record } = await gateWorker(t);
   t.mock.method(ProjectStore.prototype, 'save', () => Promise.reject(new Error('disk full')));
   const pending = ask('cancel', 'npm publish');
-  await t.waitFor(() => assert.equal(h.manager.pendingApproval(appSessionId), undefined));
+  await t.waitFor(() =>
+    assert.equal(h.manager.interactions.pendingApproval(appSessionId), undefined),
+  );
   assert.equal(await pending, 'cancel');
   assert.match(problems.join('\n'), /disk full/);
   assert.deepEqual(record().waiting, []);

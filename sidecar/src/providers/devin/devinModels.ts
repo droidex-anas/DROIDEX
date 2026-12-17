@@ -1,14 +1,16 @@
 import type { SessionConfigOption } from '@agentclientprotocol/sdk';
-import type { ModelInfo, ReasoningEffort } from '@droidex/protocol';
+import { isRecord, type ModelInfo, type ReasoningEffort } from '@droidex/protocol';
+import {
+  effortMetadata,
+  effortValue,
+  orderedEfforts,
+  selectOptions,
+  type AcpEffortMetadata,
+} from '../acp/acpModels.js';
 
 const EFFORT_ORDER = ['off', 'none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'] as const;
 
-type DevinEffort = (typeof EFFORT_ORDER)[number];
-
-export interface DevinThoughtMetadata {
-  supportedReasoningEfforts: ReasoningEffort[];
-  defaultReasoningEffort?: ReasoningEffort;
-}
+export type DevinThoughtMetadata = AcpEffortMetadata;
 
 interface DevinVariant {
   modelUid: string;
@@ -72,6 +74,7 @@ export function parseDevinModelListing(stdout: string): DevinModelCatalog | unde
         const effort = effortSuffix(variant.modelUid);
         return effort ? [effort] : [];
       }),
+      EFFORT_ORDER,
     );
     const windows = rows.flatMap((variant) =>
       variant.maxContextTokens ? [variant.maxContextTokens] : [],
@@ -99,7 +102,7 @@ export function configModels(
   scanned?: ReadonlyMap<string, DevinThoughtMetadata>,
 ): ModelInfo[] {
   if (model?.type !== 'select') return [];
-  const currentThought = effortValue(thought?.currentValue);
+  const currentThought = effortValue(thought?.currentValue, EFFORT_ORDER);
   const currentEfforts = thoughtMetadata(thought).supportedReasoningEfforts;
   return selectOptions(model).map((option) => {
     const id = option.value;
@@ -116,13 +119,16 @@ export function configModels(
     // the model it currently describes.
     const supportedReasoningEfforts =
       scannedModel?.supportedReasoningEfforts ??
-      orderedEfforts([
-        ...(family?.efforts ?? []),
-        ...(id === model.currentValue ? currentEfforts : []),
-        ...(defaultReasoningEffort && (family || id === model.currentValue)
-          ? [defaultReasoningEffort]
-          : []),
-      ]);
+      orderedEfforts(
+        [
+          ...(family?.efforts ?? []),
+          ...(id === model.currentValue ? currentEfforts : []),
+          ...(defaultReasoningEffort && (family || id === model.currentValue)
+            ? [defaultReasoningEffort]
+            : []),
+        ],
+        EFFORT_ORDER,
+      );
     const variant = catalog?.variants.get(id);
     // Fusion spends two models in one row; the lead family's price and window
     // are not a safe description of the pair. Its lead still carries reasoning.
@@ -147,29 +153,7 @@ export function configModels(
 }
 
 export function thoughtMetadata(thought: SessionConfigOption | undefined): DevinThoughtMetadata {
-  const supportedReasoningEfforts = orderedEfforts(
-    selectValues(thought).flatMap((value) => {
-      const effort = effortValue(value);
-      return effort ? [effort] : [];
-    }),
-  );
-  const defaultReasoningEffort = effortValue(thought?.currentValue);
-  return {
-    supportedReasoningEfforts,
-    ...(defaultReasoningEffort ? { defaultReasoningEffort } : {}),
-  };
-}
-
-export function selectValues(option: SessionConfigOption | undefined): string[] {
-  if (option?.type !== 'select') return [];
-  return option.options
-    .flatMap((entry) => ('group' in entry ? entry.options : [entry]))
-    .map((entry) => entry.value);
-}
-
-function selectOptions(option: SessionConfigOption): { value: string; name: string }[] {
-  if (option.type !== 'select') return [];
-  return option.options.flatMap((entry) => ('group' in entry ? entry.options : [entry]));
+  return effortMetadata(thought, EFFORT_ORDER);
 }
 
 function familyFor(modelId: string, families: DevinFamily[]): DevinFamily | undefined {
@@ -198,7 +182,7 @@ function fusionParts(modelId: string): { leadId: string; sidekickId: string } | 
   };
 }
 
-function effortSuffix(modelId: string): DevinEffort | undefined {
+function effortSuffix(modelId: string): ReasoningEffort | undefined {
   const target = withoutServingModifier(fusionParts(modelId)?.leadId ?? modelId);
   return EFFORT_ORDER.find((effort) => target === effort || target.endsWith(`-${effort}`));
 }
@@ -227,19 +211,6 @@ function scannedThought(
   return undefined;
 }
 
-function effortValue(value: unknown): DevinEffort | undefined {
-  return typeof value === 'string' && isEffort(value) ? value : undefined;
-}
-
-function isEffort(value: unknown): value is DevinEffort {
-  return typeof value === 'string' && (EFFORT_ORDER as readonly string[]).includes(value);
-}
-
-function orderedEfforts(efforts: readonly ReasoningEffort[]): ReasoningEffort[] {
-  const present = new Set(efforts);
-  return EFFORT_ORDER.filter((effort) => present.has(effort));
-}
-
 function uniform(values: readonly (string | undefined)[]): string | undefined {
   const first = values[0];
   return first !== undefined && values.every((value) => value === first) ? first : undefined;
@@ -247,8 +218,4 @@ function uniform(values: readonly (string | undefined)[]): string | undefined {
 
 function positiveNumber(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null;
 }

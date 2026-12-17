@@ -149,7 +149,7 @@ const EXTENSIONS: Readonly<Record<string, FilePresentation>> = {
 };
 
 function languageForExtension(extension: string): Language | undefined {
-  return EXTENSIONS[extension]?.language;
+  return Object.hasOwn(EXTENSIONS, extension) ? EXTENSIONS[extension].language : undefined;
 }
 
 function withLanguage(

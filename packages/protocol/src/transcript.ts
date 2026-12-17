@@ -1,3 +1,5 @@
+import type { z } from 'zod/v3';
+import type { pullRequestUpdateSchema, timedPullRequestUpdateSchema } from './wire/pullRequests.js';
 import type { ModelSwitch, SessionRole } from './sessions.js';
 
 export interface AgentProcess {
@@ -12,18 +14,8 @@ export interface AgentProcess {
   ports: number[];
 }
 
-export interface PullRequestUpdate {
-  url: string;
-  number: number;
-  change: 'merged' | 'closed' | 'comment' | 'other';
-  /** Who commented, for a comment. */
-  from?: string;
-}
-
-export interface TimedPullRequestUpdate {
-  ts: number;
-  update: PullRequestUpdate;
-}
+export type PullRequestUpdate = z.infer<typeof pullRequestUpdateSchema>;
+export type TimedPullRequestUpdate = z.infer<typeof timedPullRequestUpdateSchema>;
 
 export interface TranscriptEvent {
   id: string;
@@ -101,9 +93,9 @@ export interface BrowserTranscriptReference {
   id: string;
   label: string;
   kind: BrowserTranscriptReferenceKind;
-  url?: string;
-  selector?: string;
-  imageDataUrl?: string;
+  url?: string | undefined;
+  selector?: string | undefined;
+  imageDataUrl?: string | undefined;
 }
 
 export type PermissionKind =

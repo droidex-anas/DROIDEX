@@ -1,4 +1,18 @@
-import type { CatalogListing, CanvasDiagnostic, SourceFiles } from '@droidex/protocol';
+import {
+  CATALOG_LIMITS,
+  hasDuplicate,
+  type CatalogListing,
+  type CatalogProp,
+  type CanvasDiagnostic,
+  type SourceFiles,
+} from '@droidex/protocol';
+import {
+  catalogNameSchema,
+  catalogPropSchema,
+  importNameSchema,
+  propPicksSchema,
+  sourcePathSchema,
+} from '@droidex/protocol/wire';
 
 // A kit's catalog: catalog.json in the kit's files, read as data and never run,
 // like its project theme. Each entry is one JSX element the Components tab
@@ -7,62 +21,12 @@ import type { CatalogListing, CanvasDiagnostic, SourceFiles } from '@droidex/pro
 // names and the props the tab lets the user pick before it adds. The compiler checks
 // that each stands alone and builds (catalogCheck.ts).
 
-import { z } from 'zod';
+import { z } from 'zod/v3';
 import { canvasDiagnosticSchema, truncateDiagnosticText } from './canvasDiagnostics.js';
 import { canvasError } from './canvasError.js';
 
-import { hasDuplicate, sourcePathSchema } from './schema.js';
-
+export { CATALOG_LIMITS, catalogNameSchema, catalogPropSchema, propPicksSchema };
 export const KIT_CATALOG_FILE = 'catalog.json';
-
-export const CATALOG_LIMITS = {
-  maxEntries: 128,
-  maxJsxBytes: 4 * 1024,
-  maxNameLength: 80,
-  maxNoteLength: 200,
-  maxNamesPerEntry: 64,
-  maxPropsPerEntry: 8,
-  maxOptionsPerProp: 32,
-} as const;
-
-const importNameSchema = z
-  .string()
-  .regex(/^[A-Za-z_$][\w$]*$/, 'Name one export, such as Button')
-  .max(CATALOG_LIMITS.maxNameLength);
-
-/** An entry's name, which is unique in its catalog. */
-export const catalogNameSchema = z.string().trim().min(1).max(CATALOG_LIMITS.maxNameLength);
-
-/** A value an attribute carries in quotes, as `outline` in `variant="outline"`. */
-const propOptionSchema = z
-  .string()
-  .regex(/^[A-Za-z0-9][\w-]*$/, 'Name an option with letters, digits, - and _, such as outline')
-  .max(40);
-
-/** An attribute the Components tab lets the user pick a value of before it adds the entry. */
-export const catalogPropSchema = z
-  .object({
-    name: importNameSchema,
-    options: z.array(propOptionSchema).min(2).max(CATALOG_LIMITS.maxOptionsPerProp),
-    default: propOptionSchema,
-  })
-  .strict()
-  .refine((prop) => !hasDuplicate(prop.options), { message: 'A prop lists each option once' })
-  .refine((prop) => prop.options.includes(prop.default), {
-    message: "A prop's default is one of its options",
-  });
-
-export type CatalogProp = z.infer<typeof catalogPropSchema>;
-
-/** The values picked for an entry's props, each prop at most once. */
-export const propPicksSchema = z
-  .array(z.object({ name: importNameSchema, value: propOptionSchema }).strict())
-  .max(CATALOG_LIMITS.maxPropsPerEntry)
-  .refine((picks) => !hasDuplicate(picks.map((pick) => pick.name)), {
-    message: 'Pick each prop once',
-  });
-
-export type PropPick = z.infer<typeof propPicksSchema>[number];
 
 const entrySchema = z
   .object({

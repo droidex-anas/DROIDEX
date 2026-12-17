@@ -313,6 +313,75 @@ function childIndexLookup(childSessions: Record<string, ChildSessionInfo>): Map<
   return lookup;
 }
 
+const FORMAT_SHORTCUTS: Partial<Record<string, 'bold' | 'italic' | 'inlineCode'>> = {
+  b: 'bold',
+  i: 'italic',
+  e: 'inlineCode',
+};
+
+function consumeKeyEvent(e: KeyboardEvent): void {
+  e.preventDefault();
+  e.stopPropagation();
+}
+
+function isInsideEditableTableCell(target: EventTarget | null): boolean {
+  return (
+    target instanceof HTMLElement &&
+    target.isContentEditable &&
+    target.closest('.cm-md-tableframe') !== null
+  );
+}
+
+function resolveVisibleTargetKey(
+  visibleTarget: ReturnType<typeof visibleSessionTarget>,
+  activeAppSessionId: string | undefined,
+  missionControlMode: boolean,
+): string {
+  if (visibleTarget.kind === 'child') {
+    return `child:${visibleTarget.parentAppSessionId}:${visibleTarget.childSessionId}`;
+  }
+  if (activeAppSessionId) return `primary:${activeAppSessionId}`;
+  return missionControlMode ? 'mission-draft' : 'chat-draft';
+}
+
+function resolvePromptPlaceholder(options: {
+  missionPreview: boolean;
+  hasActiveSession: boolean;
+  hasTargetChild: boolean;
+  isSpecMode: boolean;
+  designComposer: boolean;
+  placeholder: string | undefined;
+}): string {
+  if (options.missionPreview) {
+    if (!options.hasActiveSession) return 'Describe the mission objective…';
+    return options.hasTargetChild
+      ? 'Steer the selected child session…'
+      : 'Direct the orchestrator…';
+  }
+  if (options.isSpecMode) return 'Describe what to build in spec mode...';
+  if (options.placeholder !== undefined) return options.placeholder;
+  return options.designComposer
+    ? 'Describe a change to the design…'
+    : 'What would you like to work on?  (/ for skills, @ for files)';
+}
+
+function resolveSendButtonTitle(appUpdateInstalling: boolean, runtimeReady: boolean): string {
+  if (appUpdateInstalling) return 'Installing DROIDEX update';
+  return runtimeReady ? 'This child transcript is read-only' : 'Agent runtime is unavailable';
+}
+
+function resolveModelPickerTitle(
+  childSettingsTarget: ReturnType<typeof buildVisibleChildSettingsTarget>,
+  missionPreview: boolean,
+): string {
+  if (childSettingsTarget) {
+    return `${childSettingsTarget.label} · ${childSettingsReadinessLabel(childSettingsTarget.readiness)}`;
+  }
+  return missionPreview
+    ? 'Configure orchestrator / worker / validator models'
+    : 'Select chat model';
+}
+
 // eslint-disable-next-line react-refresh/only-export-components -- focused selector unit tests exercise this pure ordering contract
 export function selectedChildIndex(
   appSessionId: string | null,
@@ -644,19 +713,14 @@ export default function PromptInput({
   const primaryActionsEnabled = visibleSessionCanCompact(visibleTarget);
   const compactionSettingsInput = {
     compactionTokenLimitPerModel: state.compactionTokenLimitPerModel,
-    ...(state.compactionTokenLimit === undefined
-      ? {}
-      : { compactionTokenLimit: state.compactionTokenLimit }),
+    compactionTokenLimit: state.compactionTokenLimit,
   };
   const isLive = visibleTarget.kind === 'child' ? visibleTarget.canInterrupt : primaryIsLive;
-  const visibleTargetKey =
-    visibleTarget.kind === 'child'
-      ? `child:${visibleTarget.parentAppSessionId}:${visibleTarget.childSessionId}`
-      : activeSession
-        ? `primary:${activeSession.appSessionId}`
-        : state.missionControlMode
-          ? 'mission-draft'
-          : 'chat-draft';
+  const visibleTargetKey = resolveVisibleTargetKey(
+    visibleTarget,
+    activeSession?.appSessionId,
+    state.missionControlMode,
+  );
   const visibleTargetKeyRef = useRef(visibleTargetKey);
   useLayoutEffect(() => {
     visibleTargetKeyRef.current = visibleTargetKey;
@@ -1482,6 +1546,64 @@ export default function PromptInput({
     return selection ? selection.start === 0 && selection.end === 0 : false;
   };
 
+  const handleMenuKeyDown = (e: KeyboardEvent): boolean => {
+    const moveHighlight = (delta: number) => {
+      const count = menu.rows.length;
+      setActiveRowKey(menuRowKey(menu.rows[(activeIndex + delta + count) % count]));
+    };
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      consumeKeyEvent(e);
+      moveHighlight(e.key === 'ArrowDown' ? 1 : -1);
+      return true;
+    }
+    if (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey)) {
+      consumeKeyEvent(e);
+      runMenuItem(menu.rows[activeIndex]);
+      return true;
+    }
+    const namedChip = e.key === ' ' && trigger ? chipNamedBy(trigger, menu) : null;
+    if (namedChip) {
+      consumeKeyEvent(e);
+      runMenuItem(namedChip);
+      return true;
+    }
+    if (e.key === 'Escape') {
+      consumeKeyEvent(e);
+      replaceTrigger('');
+      return true;
+    }
+    return false;
+  };
+
+  // Shell-style history recall. ArrowUp starts only from the top of the field
+  // (so it doesn't hijack caret movement in a multi-line draft); once in
+  // history, arrows step through past prompts and ArrowDown exits at the draft.
+  const handleHistoryKeyDown = (e: KeyboardEvent): boolean => {
+    if (e.shiftKey || e.metaKey || e.altKey || e.ctrlKey) return false;
+    if (e.key === 'ArrowUp' && promptHistory.length > 0) {
+      if (historyIndex === null && !caretAtStart()) return false;
+      consumeKeyEvent(e);
+      if (historyIndex === null) draftBeforeHistory.current = input;
+      const nextIndex =
+        historyIndex === null ? promptHistory.length - 1 : Math.max(0, historyIndex - 1);
+      setHistoryIndex(nextIndex);
+      const text = promptHistory[nextIndex];
+      setInput(text);
+      pendingCaret.current = text.length;
+      return true;
+    }
+    if (e.key === 'ArrowDown' && historyIndex !== null) {
+      consumeKeyEvent(e);
+      const exiting = historyIndex >= promptHistory.length - 1;
+      const text = exiting ? draftBeforeHistory.current : promptHistory[historyIndex + 1];
+      setHistoryIndex(exiting ? null : historyIndex + 1);
+      setInput(text);
+      pendingCaret.current = text.length;
+      return true;
+    }
+    return false;
+  };
+
   // Capture-phase keydown from the editor: consuming a key here (prevent +
   // stop propagation) keeps the editor's own keymap from also seeing it.
   const handleKeyDown = (e: KeyboardEvent) => {
@@ -1489,117 +1611,40 @@ export default function PromptInput({
     // composer sees it first (it listens in the capture phase), so without this
     // Enter would send the draft mid-edit and ArrowUp would swap it for a past
     // prompt while the writer is typing in a column.
-    const target = e.target;
-    if (
-      target instanceof HTMLElement &&
-      target.isContentEditable &&
-      target.closest('.cm-md-tableframe') !== null
-    ) {
-      // The draft's formatting shortcuts mean nothing in a cell, and letting
-      // them bubble would reach the app's own window-level bindings.
-      if ((e.metaKey || e.ctrlKey) && ['b', 'i', 'e'].includes(e.key.toLowerCase())) {
-        e.preventDefault();
-        e.stopPropagation();
+    if (isInsideEditableTableCell(e.target)) {
+      if ((e.metaKey || e.ctrlKey) && FORMAT_SHORTCUTS[e.key.toLowerCase()] !== undefined) {
+        consumeKeyEvent(e);
       }
       return;
     }
-    if (menuOpen) {
-      const moveHighlight = (delta: number) => {
-        const count = menu.rows.length;
-        setActiveRowKey(menuRowKey(menu.rows[(activeIndex + delta + count) % count]));
-      };
-      if (e.key === 'ArrowDown') {
-        e.preventDefault();
-        e.stopPropagation();
-        moveHighlight(1);
-        return;
-      }
-      if (e.key === 'ArrowUp') {
-        e.preventDefault();
-        e.stopPropagation();
-        moveHighlight(-1);
-        return;
-      }
-      if (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey)) {
-        e.preventDefault();
-        e.stopPropagation();
-        runMenuItem(menu.rows[activeIndex]);
-        return;
-      }
-      const namedChip = e.key === ' ' ? chipNamedBy(trigger, menu) : null;
-      if (namedChip) {
-        e.preventDefault();
-        e.stopPropagation();
-        runMenuItem(namedChip);
-        return;
-      }
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        e.stopPropagation();
-        replaceTrigger('');
-        return;
-      }
-    }
+    if (menuOpen && handleMenuKeyDown(e)) return;
     if (e.key === 'Backspace' && caretAtStart()) {
       const lastSelection = composerSelections.at(-1);
       const attachments =
         input === '' &&
         (hasAttachmentChips || designMarks.length > 0 || libraryArtifacts.length > 0);
       if (lastSelection || attachments) {
-        e.preventDefault();
-        e.stopPropagation();
+        consumeKeyEvent(e);
         if (lastSelection) lastSelection.onRemove();
         else removeLastAttachment();
         return;
       }
     }
-    // Draft formatting shortcuts. These belong to the draft while it is
-    // focused, so they are consumed here instead of bubbling to the app's
-    // window-level shortcuts, which deliberately leave Cmd+B alone.
+    // Draft formatting shortcuts belong to the draft while focused rather than
+    // bubbling to window-level shortcuts (which deliberately leave Cmd+B alone).
     if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey) {
-      const formatKey = e.key.toLowerCase();
-      if (formatKey === 'b' || formatKey === 'i' || formatKey === 'e') {
-        e.preventDefault();
-        e.stopPropagation();
-        applyFormat(formatKey === 'b' ? 'bold' : formatKey === 'i' ? 'italic' : 'inlineCode');
+      const format = FORMAT_SHORTCUTS[e.key.toLowerCase()];
+      if (format) {
+        consumeKeyEvent(e);
+        applyFormat(format);
         return;
       }
     }
-    // Shell-style history recall. ArrowUp starts only from the top of the field
-    // (so it doesn't hijack caret movement in a multi-line draft); once in
-    // history, arrows step through past prompts and ArrowDown exits at the draft.
-    const plain = !e.shiftKey && !e.metaKey && !e.altKey && !e.ctrlKey;
-    if (e.key === 'ArrowUp' && plain && promptHistory.length > 0) {
-      if (historyIndex !== null || caretAtStart()) {
-        e.preventDefault();
-        e.stopPropagation();
-        if (historyIndex === null) draftBeforeHistory.current = input;
-        const nextIndex =
-          historyIndex === null ? promptHistory.length - 1 : Math.max(0, historyIndex - 1);
-        setHistoryIndex(nextIndex);
-        const text = promptHistory[nextIndex];
-        setInput(text);
-        pendingCaret.current = text.length;
-        return;
-      }
-    }
-    if (e.key === 'ArrowDown' && plain && historyIndex !== null) {
-      e.preventDefault();
-      e.stopPropagation();
-      const text =
-        historyIndex >= promptHistory.length - 1
-          ? draftBeforeHistory.current
-          : promptHistory[historyIndex + 1];
-      setHistoryIndex(historyIndex >= promptHistory.length - 1 ? null : historyIndex + 1);
-      setInput(text);
-      pendingCaret.current = text.length;
-      return;
-    }
+    if (handleHistoryKeyDown(e)) return;
     // Shift+Enter and Alt+Enter break the line instead of sending; both fall
     // through to the editor's newline binding, which continues a list or quote.
     if (e.key === 'Enter' && !e.shiftKey && !e.altKey) {
-      e.preventDefault();
-      e.stopPropagation();
+      consumeKeyEvent(e);
       const enterMode: SubmitMode = state.liveEnterBehavior;
       const otherMode: SubmitMode = enterMode === 'steer' ? 'queue' : 'steer';
       void handleSubmit(e.metaKey || e.ctrlKey ? otherMode : enterMode);
@@ -1617,19 +1662,14 @@ export default function PromptInput({
   // new chat; it renders as the top section of the composer card.
   const showStartIn = !activeSession && !missionPreview && (!!cwd || designComposer);
   const enterSteers = state.liveEnterBehavior === 'steer';
-  let chatPlaceholder =
-    placeholder ??
-    (designComposer
-      ? 'Describe a change to the design…'
-      : 'What would you like to work on?  (/ for skills, @ for files)');
-  if (isSpecMode) chatPlaceholder = 'Describe what to build in spec mode...';
-  const promptPlaceholder = missionPreview
-    ? activeSession
-      ? targetChildSessionId
-        ? 'Steer the selected child session…'
-        : 'Direct the orchestrator…'
-      : 'Describe the mission objective…'
-    : chatPlaceholder;
+  const promptPlaceholder = resolvePromptPlaceholder({
+    missionPreview,
+    hasActiveSession: Boolean(activeSession),
+    hasTargetChild: targetChildSessionId !== null,
+    isSpecMode,
+    designComposer,
+    placeholder,
+  });
   const hasContent =
     input.trim().length > 0 ||
     visualizeSelected ||
@@ -1779,13 +1819,7 @@ export default function PromptInput({
       live={isLive}
       hasContent={hasContent}
       disabled={!childActionsEnabled || runtimeActionsBlocked}
-      title={
-        appUpdateInstalling
-          ? 'Installing DROIDEX update'
-          : runtimeReady
-            ? 'This child transcript is read-only'
-            : 'Agent runtime is unavailable'
-      }
+      title={resolveSendButtonTitle(appUpdateInstalling, runtimeReady)}
       enterSteers={enterSteers}
       hintOpen={sendHintOpen}
       onHintOpenChange={setSendHintOpen}
@@ -1814,51 +1848,60 @@ export default function PromptInput({
 
   // Autonomy: read-only for a targeted child, live control for an open session,
   // draft override before a session exists.
-  const autonomyControl = targetChild ? (
-    <Tooltip
-      label={
-        targetChild.autonomy
-          ? `Child session autonomy: ${AUTONOMY_LABELS[targetChild.autonomy]}`
-          : 'Child autonomy is managed by the provider until the session is opened'
-      }
-    >
-      <span className="flex h-control-sm shrink-0 items-center px-2.5 text-label text-muted">
-        {targetChild.autonomy ? AUTONOMY_LABELS[targetChild.autonomy] : 'Provider managed'}
-      </span>
-    </Tooltip>
-  ) : !showsAutonomy ? null : activeSession ? (
-    <AutonomySelector
-      placement={`${pickerSide}-start`}
-      scope="session"
-      provider={activeSession.provider}
-      value={state.pendingAutonomy?.autonomy ?? activeSession.autonomy}
-      pending={state.pendingAutonomy !== undefined}
-      onSelect={(level) => {
-        const requestId = newClientRef();
-        dispatch({
-          type: 'AUTONOMY_UPDATE_REQUESTED',
-          appSessionId: activeSession.appSessionId,
-          requestId,
-          autonomy: level,
-        });
-        updateSessionSettings({
-          appSessionId: activeSession.appSessionId,
-          requestId,
-          autonomy: level,
-        });
-      }}
-    />
-  ) : (
-    <AutonomySelector
-      placement={`${pickerSide}-start`}
-      scope="draft"
-      provider={composerProvider}
-      value={draftAutonomy}
-      onSelect={(level) => {
-        dispatch({ type: 'SET_DRAFT_AUTONOMY', autonomy: level });
-      }}
-    />
-  );
+  const autonomyControl = (() => {
+    if (targetChild) {
+      return (
+        <Tooltip
+          label={
+            targetChild.autonomy
+              ? `Child session autonomy: ${AUTONOMY_LABELS[targetChild.autonomy]}`
+              : 'Child autonomy is managed by the provider until the session is opened'
+          }
+        >
+          <span className="flex h-control-sm shrink-0 items-center px-2.5 text-label text-muted">
+            {targetChild.autonomy ? AUTONOMY_LABELS[targetChild.autonomy] : 'Provider managed'}
+          </span>
+        </Tooltip>
+      );
+    }
+    if (!showsAutonomy) return null;
+    if (activeSession) {
+      return (
+        <AutonomySelector
+          placement={`${pickerSide}-start`}
+          scope="session"
+          provider={activeSession.provider}
+          value={state.pendingAutonomy?.autonomy ?? activeSession.autonomy}
+          pending={state.pendingAutonomy !== undefined}
+          onSelect={(level) => {
+            const requestId = newClientRef();
+            dispatch({
+              type: 'AUTONOMY_UPDATE_REQUESTED',
+              appSessionId: activeSession.appSessionId,
+              requestId,
+              autonomy: level,
+            });
+            updateSessionSettings({
+              appSessionId: activeSession.appSessionId,
+              requestId,
+              autonomy: level,
+            });
+          }}
+        />
+      );
+    }
+    return (
+      <AutonomySelector
+        placement={`${pickerSide}-start`}
+        scope="draft"
+        provider={composerProvider}
+        value={draftAutonomy}
+        onSelect={(level) => {
+          dispatch({ type: 'SET_DRAFT_AUTONOMY', autonomy: level });
+        }}
+      />
+    );
+  })();
   const modelPicker = (
     <>
       <Chip
@@ -1872,56 +1915,58 @@ export default function PromptInput({
           showModels((open) => !open);
         }}
         className="max-w-52"
-        title={
-          childSettingsTarget
-            ? `${childSettingsTarget.label} · ${childSettingsReadinessLabel(childSettingsTarget.readiness)}`
-            : missionPreview
-              ? 'Configure orchestrator / worker / validator models'
-              : 'Select chat model'
-        }
+        title={resolveModelPickerTitle(childSettingsTarget, missionPreview)}
       >
-        {childSettingsTarget ? (
-          <>
-            <ModelIcon
-              provider={providerOf(
-                state.models.find((model) => model.id === childSettingsTarget.modelId),
-                childSettingsTarget.modelId,
-              )}
-              size={14}
-            />
-            <span className="truncate">{childSettingsTarget.label}</span>
-          </>
-        ) : missionPreview ? (
-          <>
-            <SlidersHorizontal className="size-icon-sm shrink-0" />
-            <span>Models</span>
-          </>
-        ) : (
-          <>
-            <ModelIcon
-              provider={resolveModelProvider(
-                chipModel,
-                primaryModelId,
-                PROVIDER_MARKS[composerProvider],
-              )}
-              size={14}
-            />
-            {isDroidProxyModel(chipModel, primaryModelId) && (
-              <span className="shrink-0 flex items-center">
-                <DroidProxyMark size={12} />
-              </span>
-            )}
-            <span className="truncate text-primary">{shortModelName(selectedModelLabel)}</span>
-            {fastMode && offersFastMode(composerProvider) && (
-              <Zap
-                size={11}
-                fill="currentColor"
-                className="shrink-0 text-accent"
-                aria-label={`Fast mode: ${FAST_MODE_HINT}`}
+        {(() => {
+          if (childSettingsTarget) {
+            return (
+              <>
+                <ModelIcon
+                  provider={providerOf(
+                    state.models.find((model) => model.id === childSettingsTarget.modelId),
+                    childSettingsTarget.modelId,
+                  )}
+                  size={14}
+                />
+                <span className="truncate">{childSettingsTarget.label}</span>
+              </>
+            );
+          }
+          if (missionPreview) {
+            return (
+              <>
+                <SlidersHorizontal className="size-icon-sm shrink-0" />
+                <span>Models</span>
+              </>
+            );
+          }
+          return (
+            <>
+              <ModelIcon
+                provider={resolveModelProvider(
+                  chipModel,
+                  primaryModelId,
+                  PROVIDER_MARKS[composerProvider],
+                )}
+                size={14}
               />
-            )}
-          </>
-        )}
+              {isDroidProxyModel(chipModel, primaryModelId) && (
+                <span className="shrink-0 flex items-center">
+                  <DroidProxyMark size={12} />
+                </span>
+              )}
+              <span className="truncate text-primary">{shortModelName(selectedModelLabel)}</span>
+              {fastMode && offersFastMode(composerProvider) && (
+                <Zap
+                  size={11}
+                  fill="currentColor"
+                  className="shrink-0 text-accent"
+                  aria-label={`Fast mode: ${FAST_MODE_HINT}`}
+                />
+              )}
+            </>
+          );
+        })()}
       </Chip>
 
       {/* Outside the layer, so an opening transition waits for the picker. */}
@@ -1951,41 +1996,63 @@ export default function PromptInput({
       </Suspense>
     </>
   );
-  const actionSlot = (
-    <div ref={scheduleAnchorRef} className="absolute bottom-2.5 right-2.5">
-      {voiceHere ? (
+  const actionSlotContent = (() => {
+    if (voiceHere) {
+      return (
         <Suspense fallback={null}>
           <VoiceComposerControls />
         </Suspense>
-      ) : canStartVoice ? (
-        <div ref={voiceSlotRef}>
-          <Suspense fallback={sendButton}>
-            <VoiceSendSlot showSend={showSendAction} onVoice={startVoice}>
-              {sendButton}
-            </VoiceSendSlot>
+      );
+    }
+    if (!canStartVoice) return sendButton;
+    return (
+      <div ref={voiceSlotRef}>
+        <Suspense fallback={sendButton}>
+          <VoiceSendSlot showSend={showSendAction} onVoice={startVoice}>
+            {sendButton}
+          </VoiceSendSlot>
+        </Suspense>
+        {voiceRunningOn !== null && (
+          <Suspense fallback={null}>
+            <VoiceTakeoverPopover
+              open={takeoverOpen}
+              onClose={() => {
+                setTakeoverOpen(false);
+              }}
+              anchorRef={voiceSlotRef}
+              runningOn={voiceRunningOn}
+              onTakeOver={() => {
+                voice.close();
+                startHere();
+              }}
+            />
           </Suspense>
-          {voiceRunningOn !== null && (
-            <Suspense fallback={null}>
-              <VoiceTakeoverPopover
-                open={takeoverOpen}
-                onClose={() => {
-                  setTakeoverOpen(false);
-                }}
-                anchorRef={voiceSlotRef}
-                runningOn={voiceRunningOn}
-                onTakeOver={() => {
-                  voice.close();
-                  startHere();
-                }}
-              />
-            </Suspense>
-          )}
-        </div>
-      ) : (
-        sendButton
-      )}
+        )}
+      </div>
+    );
+  })();
+  const actionSlot = (
+    <div ref={scheduleAnchorRef} className="absolute bottom-2.5 right-2.5">
+      {actionSlotContent}
     </div>
   );
+  const modeBadge = (() => {
+    if (missionPreview) {
+      return (
+        <div
+          className="absolute -top-5 left-1 flex items-center gap-1.5 text-caption font-medium"
+          style={{ color: ACCENT }}
+        >
+          <span className="w-1.5 h-1.5 rounded-full" style={{ background: ACCENT }} />
+          Mission preview
+        </div>
+      );
+    }
+    if (!isSpecMode) return null;
+    return (
+      <div className="absolute -top-5 left-1 text-caption font-medium text-warning">SPEC MODE</div>
+    );
+  })();
 
   return (
     <ComposerFrame
@@ -2021,19 +2088,7 @@ export default function PromptInput({
             and questions itself, so only one of the two places owns an ask at a time. */}
         <InlineInteractions appSessionId={appSessionId} plans permissions={!voiceCoversComposer} />
 
-        {missionPreview ? (
-          <div
-            className="absolute -top-5 left-1 flex items-center gap-1.5 text-caption font-medium"
-            style={{ color: ACCENT }}
-          >
-            <span className="w-1.5 h-1.5 rounded-full" style={{ background: ACCENT }} />
-            Mission preview
-          </div>
-        ) : isSpecMode ? (
-          <div className="absolute -top-5 left-1 text-caption font-medium text-warning">
-            SPEC MODE
-          </div>
-        ) : null}
+        {modeBadge}
 
         <QueuedPrompts
           queue={queue}

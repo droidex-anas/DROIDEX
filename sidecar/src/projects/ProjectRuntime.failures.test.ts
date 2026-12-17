@@ -63,7 +63,7 @@ async function twoHarnessProject(t: TestContext) {
   await initWorktreeRepo(h.home);
   await git(h.home, ['symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/trunk']);
   const codex: FakeFactorySession[] = [];
-  t.mock.method(h.manager['codexProvider'], 'create', async () => {
+  t.mock.method(h.manager['providers'].codex, 'create', async () => {
     const next = codex.shift();
     assert.ok(next, 'No Codex session was queued.');
     return fakeProviderSession(next.sessionId, next);

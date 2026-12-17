@@ -16,7 +16,7 @@ test('Devin routes delayed titles outside a prompt refused during setup', async 
   });
   const refused = collect(session.stream('unsent', undefined, false, () => false));
   const concurrent = assert.rejects(session.stream('second').next(), /already running/);
-  session['update']({
+  session['handleNotification']({
     sessionId: session.providerSessionId,
     update: { sessionUpdate: 'session_info_update', title: 'Previous turn' },
   });

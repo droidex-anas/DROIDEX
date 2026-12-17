@@ -1,58 +1,26 @@
-export type TokenKind =
-  | 'colors'
-  | 'typography'
-  | 'spacing'
-  | 'radius'
-  | 'shadows'
-  | 'size'
-  | 'z-index'
-  | 'motion'
-  | 'tokens';
+import type { z } from 'zod/v3';
+import type { TOKEN_KINDS } from './constants.js';
+import type {
+  documentAssetSchema,
+  documentNoteSchema,
+  documentPreviewSchema,
+  documentSectionSchema,
+  documentTokenSchema,
+  tokenGroupSchema,
+} from './wire/canvasDocument.js';
+
+export type TokenKind = (typeof TOKEN_KINDS)[number];
 
 /** Markdown the agent reads as one of the kit's rules, labelled like a file. */
-export interface DocumentNote {
-  kind: 'note';
-  id: string;
-  label: string;
-  body: string;
-  /** Who last changed it, set by the sidecar from who saved. */
-  author: 'user' | 'agent';
-}
+export type DocumentNote = z.infer<typeof documentNoteSchema>;
 
 /** One value for both modes, or a value for each. */
-export type DocumentToken =
-  | { name: string; note?: string; value: string }
-  | { name: string; note?: string; light: string; dark: string };
-
-export interface TokenGroup {
-  kind: 'group';
-  id: string;
-  title: string;
-  tokens: DocumentToken[];
-}
+export type DocumentToken = z.infer<typeof documentTokenSchema>;
+export type TokenGroup = z.infer<typeof tokenGroupSchema>;
 
 /** An example file rendered with the kit at this size in CSS pixels. */
-export interface DocumentPreview {
-  kind: 'preview';
-  id: string;
-  title: string;
-  example: string;
-  width: number;
-  height: number;
-  note?: string;
-}
-
-export interface DocumentAsset {
-  kind: 'asset';
-  id: string;
-  name: string;
-  assetId: string;
-  note?: string;
-}
+export type DocumentPreview = z.infer<typeof documentPreviewSchema>;
+export type DocumentAsset = z.infer<typeof documentAssetSchema>;
 
 /** One section of the document; the order of the array is the reading order. */
-export type DocumentSection =
-  | { kind: 'notes'; id: string; title: string; items: (DocumentNote | DocumentPreview)[] }
-  | { kind: TokenKind; id: string; title: string; items: (DocumentNote | TokenGroup)[] }
-  | { kind: 'components'; id: string; title: string; items: (DocumentNote | DocumentPreview)[] }
-  | { kind: 'assets'; id: string; title: string; items: (DocumentNote | DocumentAsset)[] };
+export type DocumentSection = z.infer<typeof documentSectionSchema>;

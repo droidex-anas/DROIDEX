@@ -2,7 +2,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 import type { AutomationProposal, SessionSummary, TranscriptEvent } from '@droidex/protocol';
 
 import { defaultAutomationDraft } from '../../src/features/automations/schedule';
-import { automationCommandSchema } from '../../sidecar/src/automations/automationSchemas';
+import { automationCommandSchema } from '@droidex/protocol/wire';
 import { normalizeAutomationInput } from '../../sidecar/src/automations/automationInput';
 import { automationBridge, scheduledPrompt, session } from '../fixtures/automationFixtures';
 

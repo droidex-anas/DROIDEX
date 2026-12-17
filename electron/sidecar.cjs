@@ -524,7 +524,7 @@ async function defaultRequestHealth({ port, token, timeoutMs }) {
     });
     if (!response.ok) throw new Error(`Sidecar health returned ${String(response.status)}.`);
     // The heartbeat needs only HTTP 200; a quit reads workingSessions.
-    return response.json();
+    return await response.json();
   } finally {
     clearTimeout(timer);
   }

@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import type {
   RequestPermissionRequest,
   RequestPermissionResponse,
@@ -12,8 +11,13 @@ import {
 } from '../../automations/permissionPolicy.js';
 import { sessionsToolDisplay } from '../../sessionsMcpPolicy.js';
 import { objectValue, stringValue, trimmedString } from '../../values.js';
-import { nextInteractionRequestId, type ProviderInteractions } from '../interactions.js';
-import { devinToolName } from './devinEvents.js';
+import type { ProviderInteractions } from '../interactions.js';
+import { acpToolName, DEVIN_EVENTS_CONFIG } from '../acp/acpEvents.js';
+import {
+  acpPermissionKind,
+  acpPermissionSignature,
+  resolveAcpPermissionApproval,
+} from '../acp/acpPermissions.js';
 
 function mergeToolCall(toolCall: ToolCallUpdate, stored?: ToolCallUpdate): ToolCallUpdate {
   if (!stored) return toolCall;
@@ -30,9 +34,8 @@ function mergeToolCall(toolCall: ToolCallUpdate, stored?: ToolCallUpdate): ToolC
 }
 
 function permissionKind(kind: ToolCallUpdate['kind'], rule?: string): PermissionKind {
-  if (kind === 'edit' || kind === 'delete' || kind === 'move') return 'edit';
-  if (kind === 'execute') return 'exec';
-  if (kind === 'switch_mode') return 'spec';
+  const known = acpPermissionKind(kind);
+  if (known !== 'other') return known;
   if (rule && /^Exec(?:\(|$)/.test(rule)) return 'exec';
   if (rule && /^(?:Edit|Write|NotebookEdit)(?:\(|$)/.test(rule)) return 'edit';
   return 'other';
@@ -79,21 +82,6 @@ function ownedMcpTool(
   return serverName ? { serverName, toolName: target.toolName } : undefined;
 }
 
-function permissionSignature(
-  toolCall: ToolCallUpdate,
-  title: string,
-  input: unknown,
-): string | undefined {
-  if (toolCall.kind === 'switch_mode' || input == null) return undefined;
-  const action = JSON.stringify({
-    kind: toolCall.kind,
-    input,
-    locations: toolCall.locations,
-    content: toolCall.content,
-  });
-  return `devin::${title}::${createHash('sha256').update(action).digest('hex')}`;
-}
-
 /** What the request acts on, or nothing when Devin sent nothing to show, so it is never allowed unread. */
 function shownDetail(value: unknown): string {
   if (value === undefined || value === null || value === '') return '';
@@ -108,18 +96,14 @@ export async function devinPermission(
   signal: AbortSignal,
   context?: { storedToolCall?: ToolCallUpdate; ownedServerNames?: readonly string[] },
 ): Promise<RequestPermissionResponse> {
-  const cancelled: RequestPermissionResponse = { outcome: { outcome: 'cancelled' } };
-  const isCancelled = () => signal.aborted || !interactions.isActive();
-  if (isCancelled()) return cancelled;
   const options = request.options.filter((option) => option.optionId.trim() !== 'plan_bypass');
   const toolCall = mergeToolCall(request.toolCall, context?.storedToolCall);
   const rule = stringValue(toolCall._meta?.['cognition.ai/permissionRule']);
   const kind = permissionKind(toolCall.kind, rule);
-  const name = devinToolName(toolCall);
+  const name = acpToolName(toolCall, DEVIN_EVENTS_CONFIG.metaToolNameKey);
   const title = name === 'Tool' ? (rule ?? name) : name;
   const rawObject = objectValue(toolCall.rawInput);
   const input = rawObject && Object.keys(rawObject).length === 0 ? undefined : toolCall.rawInput;
-  const signature = permissionSignature(toolCall, title, input);
   const mcpTool =
     kind === 'other' && context?.ownedServerNames?.length
       ? ownedMcpTool(toolCall, rule, context.ownedServerNames)
@@ -146,36 +130,19 @@ export async function devinPermission(
             .join('\n'),
         ))
       : undefined;
-  const canAlwaysAllow =
-    Boolean(signature) && options.some((option) => option.kind === 'allow_always');
-  const outcome = await interactions.requestApproval({
-    request: {
-      appSessionId,
-      requestId: nextInteractionRequestId(),
-      kind,
-      title: display?.title ?? title,
-      detail: plan ?? display?.detail ?? shownDetail(input ?? rule ?? toolCall.title),
-      ...(plan ? { plan } : {}),
-      canAlwaysAllow,
-      raw: toolCall,
-    },
+  return resolveAcpPermissionApproval({
+    provider: 'devin',
+    appSessionId,
+    toolCall,
+    options,
+    kind,
+    title: display?.title ?? title,
+    detail: plan ?? display?.detail ?? shownDetail(input ?? rule ?? toolCall.title),
+    plan,
     confirmationType: kind === 'spec' ? 'exit_spec_mode' : kind,
-    ...(canAlwaysAllow && signature ? { signature } : {}),
+    signature: input == null ? undefined : acpPermissionSignature('devin', title, toolCall, input),
     ...(mcpTool ? { mcpTools: [permissionTarget(mcpTool, mcpInput)] } : {}),
+    interactions,
     signal,
-    canApproveFor: (actor) =>
-      actor.provider === 'devin' &&
-      ((kind === 'edit' && actor.autonomy !== 'off') ||
-        (kind === 'exec' && actor.autonomy === 'high')),
   });
-  if (isCancelled() || outcome === 'cancel') return cancelled;
-  let preferred = 'reject_once';
-  if (outcome === 'proceed_always' && canAlwaysAllow) preferred = 'allow_always';
-  else if (outcome.startsWith('proceed')) preferred = 'allow_once';
-  const option =
-    options.find((value) => value.kind === preferred) ??
-    (preferred === 'allow_always'
-      ? options.find((value) => value.kind === 'allow_once')
-      : undefined);
-  return option ? { outcome: { outcome: 'selected', optionId: option.optionId } } : cancelled;
 }

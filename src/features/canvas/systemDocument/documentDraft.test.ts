@@ -28,7 +28,7 @@ import {
   withItems,
   withRemoved,
 } from './documentSections';
-import { isDocumentSections } from '../designSystemDocumentValidation';
+import { isDocumentSections } from '@droidex/protocol/wire';
 
 const base: DocumentSection[] = [
   {

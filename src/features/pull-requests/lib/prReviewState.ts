@@ -1,4 +1,5 @@
 import { comparablePath } from '../../../lib/pathComparison';
+import { withoutKey } from '../../../lib/records';
 import {
   addAnnotation,
   emptyPrReviewDraft,
@@ -28,51 +29,39 @@ export interface PrReviewSlice {
   prReviewDrafts: Record<string, PrReviewDraft | undefined>;
 }
 
-function withDraft(
-  state: PrReviewSlice,
+function applyDraftUpdate<S extends PrReviewSlice>(
+  state: S,
   key: string,
   update: (draft: PrReviewDraft) => PrReviewDraft,
-): PrReviewSlice['prReviewDrafts'] | null {
+): S {
   const current = state.prReviewDrafts[key] ?? emptyPrReviewDraft;
   const next = update(current);
-  if (next === current) return null;
+  if (next === current) return state;
   if (next.annotations.length === 0 && next.viewedFiles.length === 0) {
-    if (!(key in state.prReviewDrafts)) return null;
-    const rest = { ...state.prReviewDrafts };
-    // eslint-disable-next-line @typescript-eslint/no-dynamic-delete -- keyed removal of an emptied draft
-    delete rest[key];
-    return rest;
+    if (!(key in state.prReviewDrafts)) return state;
+    return { ...state, prReviewDrafts: withoutKey(state.prReviewDrafts, key) };
   }
-  return { ...state.prReviewDrafts, [key]: next };
+  return { ...state, prReviewDrafts: { ...state.prReviewDrafts, [key]: next } };
 }
 
 export function reducePrReview<S extends PrReviewSlice>(state: S, action: PrReviewAction): S {
   switch (action.type) {
-    case 'PR_REVIEW_NOTE_ADD': {
-      const drafts = withDraft(state, action.key, (draft) =>
+    case 'PR_REVIEW_NOTE_ADD':
+      return applyDraftUpdate(state, action.key, (draft) =>
         addAnnotation(draft, action.annotation),
       );
-      return drafts ? { ...state, prReviewDrafts: drafts } : state;
-    }
-    case 'PR_REVIEW_NOTE_UPDATE': {
-      const drafts = withDraft(state, action.key, (draft) =>
+    case 'PR_REVIEW_NOTE_UPDATE':
+      return applyDraftUpdate(state, action.key, (draft) =>
         updateAnnotationBody(draft, action.id, action.body),
       );
-      return drafts ? { ...state, prReviewDrafts: drafts } : state;
-    }
-    case 'PR_REVIEW_NOTE_REMOVE': {
-      const drafts = withDraft(state, action.key, (draft) => removeAnnotation(draft, action.id));
-      return drafts ? { ...state, prReviewDrafts: drafts } : state;
-    }
+    case 'PR_REVIEW_NOTE_REMOVE':
+      return applyDraftUpdate(state, action.key, (draft) => removeAnnotation(draft, action.id));
     case 'PR_REVIEW_NOTES_CLEAR': {
       const current = state.prReviewDrafts[action.key];
       if (!current || current.annotations.length === 0) return state;
-      const drafts = withDraft(state, action.key, (draft) => ({ ...draft, annotations: [] }));
-      return drafts ? { ...state, prReviewDrafts: drafts } : state;
+      return applyDraftUpdate(state, action.key, (draft) => ({ ...draft, annotations: [] }));
     }
-    case 'PR_FILE_VIEWED_TOGGLE': {
-      const drafts = withDraft(state, action.key, (draft) => toggleViewedFile(draft, action.path));
-      return drafts ? { ...state, prReviewDrafts: drafts } : state;
-    }
+    case 'PR_FILE_VIEWED_TOGGLE':
+      return applyDraftUpdate(state, action.key, (draft) => toggleViewedFile(draft, action.path));
   }
 }

@@ -13,7 +13,7 @@ import {
   type ImportSource,
 } from './designSystemImport.js';
 import { importLibraryDesignSystem } from './designSystemLibrary.js';
-import { MAX_PROJECT_FILES } from './designSystemProvenance.js';
+import { MAX_PROJECT_FILES } from '@droidex/protocol';
 import { isFileSystemError, projectRelativePath, readProjectText } from './projectPaths.js';
 
 export interface ProjectSource {

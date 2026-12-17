@@ -10,8 +10,7 @@ import { toast } from '../../lib/toast';
 import { canvasClient } from './canvasClient';
 import { canvasMessage, CanvasRequestError } from './client';
 import { frameTile, LIBRARY_THUMBNAIL_WIDTH_PX } from './frameTile';
-import type { RevisionRef } from '@droidex/protocol';
-import { MAX_FRAME_NAME_LENGTH } from './wireValidation';
+import { MAX_FRAME_NAME_LENGTH, type RevisionRef } from '@droidex/protocol';
 
 export function SaveToLibraryDialog({
   canvasId,

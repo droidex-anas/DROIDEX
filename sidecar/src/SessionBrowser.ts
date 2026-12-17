@@ -210,7 +210,7 @@ export class SessionBrowser {
 
   private async requestNativeBrowser(request: BrowserNativeRequest) {
     const result = await this.d.requestBrowser(request);
-    if (!result.ok) throw new Error(result.error ?? 'DROIDEX browser action failed.');
+    if (!result.ok) throw new Error(result.error || 'DROIDEX browser action failed.');
     return result;
   }
 

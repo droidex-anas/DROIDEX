@@ -1,12 +1,12 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { isPrAutoFixWatch, type PrAutoFixWatch } from '@droidex/protocol';
+import { prAutoFixWatchSchema } from '@droidex/protocol/wire';
 import { z } from 'zod';
 import { writeFileAtomically } from '../projects/atomicWrite.js';
 
 const ids = z.array(z.string());
 const stored = z.object({
-  watch: z.custom<PrAutoFixWatch>(isPrAutoFixWatch),
+  watch: prAutoFixWatchSchema,
   // Older watches included the run URL, which changes on a rerun of the same check.
   seenFailedChecks: ids.transform((keys) =>
     keys.map((key) => {

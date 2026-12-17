@@ -5,9 +5,13 @@
 // kit document's size limit. The counts keep every record, listed or not, so a
 // long record never refuses the import it describes.
 
-import type { LibrarySkip } from '@droidex/protocol';
-import { HOST_PATH, KEPT_SKIP_REASONS, MAX_LIBRARY_SKIPS } from './designSystemProvenance.js';
-import { MAX_PROJECT_PATH_LENGTH } from './projectPaths.js';
+import {
+  HOST_PATH,
+  KEPT_SKIP_REASONS,
+  MAX_LIBRARY_SKIPS,
+  MAX_PROJECT_PATH_LENGTH,
+  type LibrarySkip,
+} from '@droidex/protocol';
 
 const MAX_DETAIL_LENGTH = 200;
 const LOCAL_FILE = 'a local file';

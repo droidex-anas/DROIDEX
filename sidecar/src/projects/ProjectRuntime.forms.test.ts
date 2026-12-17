@@ -132,7 +132,7 @@ test('invalid typed answers leave the native question pending for a lead retry',
     call('answer_agent', { task: 'T1', request_id: formId, text }, refusal);
   for (const [i, invalid] of ['1.2', 'NaN', 'yes', 'green'].entries()) {
     await answer(['2', '0.5', 'true', 'red'].with(i, invalid).join('\n'), new RegExp(invalid));
-    assert.ok(h.manager.isQuestionPending(appSessionId, formId));
+    assert.ok(h.manager.interactions.isQuestionPending(appSessionId, formId));
   }
   await answer('2\n0.5\ntrue\nred');
   assert.deepEqual(await form, {

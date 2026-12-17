@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from 'zod/v3';
 import { PROVIDER_KINDS, type ProjectEvent, type ServerEvent } from '@droidex/protocol';
 
 import type { ProjectRuntime } from './ProjectRuntime.js';

@@ -19,7 +19,7 @@ import type {
   DroidProfile,
 } from '@droidex/protocol';
 import { normalizeAutonomy } from '../../values.js';
-import { SessionAutonomy } from '../sessionAutonomy.js';
+import { AUTONOMY_LEVELS, SessionAutonomy } from '../sessionAutonomy.js';
 import { errMsg } from '../../errors.js';
 import { hotPathMetrics } from '../../telemetry/hotPathMetrics.js';
 
@@ -55,7 +55,6 @@ type DroidProcessRuntime = Pick<
 
 // The turn settles only once the billing read behind its refusal has answered.
 const REFUSAL_READ_TIMEOUT_MS = 10_000;
-const AUTONOMY_LEVELS: readonly Autonomy[] = ['off', 'low', 'medium', 'high'];
 const NATIVE_AUTONOMY_LEVELS = AUTONOMY_LEVELS.map(mapAutonomy);
 
 export class DroidProviderSession implements ProviderSession {

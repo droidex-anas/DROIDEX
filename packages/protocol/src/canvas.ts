@@ -1,54 +1,29 @@
+import type { z } from 'zod/v3';
 import type {
   ArrangeFramesInput,
-  CanvasError,
   CreateFramesInput,
   RemoveFramesInput,
   RenameFrameInput,
   ReorderFramesInput,
-  RevisionDiff,
   RevisionPage,
-  RevisionSummary,
   SetFrameHiddenInput,
   SwitchRevisionInput,
   UndoRemovalInput,
   WriteFilesInput,
 } from './canvas-mutations.js';
-import type {
-  CanvasAttachment,
-  CanvasChange,
-  CanvasDiagnostic,
-  CanvasSnapshot,
-  CanvasSummary,
-  CreateCanvasResult,
-  CreateFramesResult,
-  DesignSystemAdherence,
-  KitFontFace,
-  KitPreview,
-  OwnedAsset,
-  PreviewArtifact,
-  PreviewReport,
-  RevisionRef,
-  SourceFiles,
-  WriteReceipt,
-} from './canvas-state.js';
+import type { DesignSystemAdherence, PreviewReport, RevisionRef } from './canvas-state.js';
 import type { EditElementInput } from './element-edits.js';
 import type { AnnotateCanvasInput } from './annotations.js';
 import type {
-  CanvasRemovalPreview,
   DesignSystemCover,
-  DesignSystemDocumentView,
-  DesignSystemVersionContent,
   DesignSystemRef,
   DesignSystemSource,
-  DesignSystemSummary,
-  DesignSystemVersionEntry,
   DesignSystemVersionRef,
-  EditToken,
   KitCaptureItem,
   KitPreviewTarget,
-  LibraryItem,
 } from './design-systems.js';
 import type { DocumentSection } from './design-system-document.js';
+import type { canvasEventSchema, canvasReplySchema, captureImageSchema } from './wire/canvas.js';
 
 // ── Bridge commands and events ───────────────────────────────────────
 // `appSessionId` is the only session identity on the wire. A mutation names the
@@ -318,7 +293,7 @@ export type CanvasCommand =
  * What a capture asks a page for: a PNG at a scale, where null is the page's
  * display scale, or a vector design's own root `<svg>`.
  */
-export type CaptureImage = { format: 'png'; scale: 1 | 2 | 3 | null } | { format: 'svg' };
+export type CaptureImage = z.infer<typeof captureImageSchema>;
 
 /**
  * A page's answer to one `canvas.captureRequest`: the base64 PNG or the SVG
@@ -330,62 +305,5 @@ export type CaptureReport =
   | { ok: false; message: string };
 
 /** What a successful command answers with, one kind per command. */
-export type CanvasReply =
-  | { kind: 'ok' }
-  | { kind: 'summaries'; summaries: CanvasSummary[] }
-  | { kind: 'assets'; assets: OwnedAsset[] }
-  | ({ kind: 'attachment' } & CanvasAttachment)
-  | ({ kind: 'canvasCreated' } & CreateCanvasResult)
-  | { kind: 'created'; created: CreateFramesResult }
-  | { kind: 'written'; receipt: WriteReceipt }
-  /** A direct edit's revision, and the nodeId of the row a layer edit lands on in it (the moved layer, its copy, or the row a removed one leaves the keyboard to); null for any other edit, or a replay. */
-  | { kind: 'edited'; receipt: WriteReceipt; landed: string | null }
-  | { kind: 'arranged'; change: CanvasChange }
-  | { kind: 'removed'; undoId: string }
-  | { kind: 'undone'; change: CanvasChange }
-  | { kind: 'renamed'; change: CanvasChange }
-  | { kind: 'hiddenSet'; change: CanvasChange }
-  | { kind: 'reordered'; change: CanvasChange }
-  | { kind: 'annotated'; change: CanvasChange }
-  | { kind: 'revisions'; revisions: RevisionSummary[] }
-  | { kind: 'revisionDiff'; diff: RevisionDiff }
-  | { kind: 'artifact'; artifact: PreviewArtifact | null }
-  | { kind: 'source'; files: SourceFiles }
-  | { kind: 'designSystems'; systems: DesignSystemSummary[] }
-  | { kind: 'designSystem'; system: DesignSystemDocumentView }
-  | { kind: 'designSystemVersionContent'; content: DesignSystemVersionContent }
-  | { kind: 'editTokens'; tokens: Record<string, EditToken[]> }
-  | { kind: 'designSystemVersions'; versions: DesignSystemVersionEntry[] }
-  // Import diagnostics name what could not become a token; unmapped tokens are
-  // read from the saved kit instead.
-  | { kind: 'designSystemSaved'; ref: DesignSystemVersionRef; diagnostics: CanvasDiagnostic[] }
-  | { kind: 'kitPreview'; preview: KitPreview }
-  | { kind: 'kitCapture'; png: string | null }
-  | { kind: 'kitFonts'; faces: KitFontFace[] }
-  | { kind: 'libraryItem'; item: LibraryItem }
-  | { kind: 'libraryItems'; items: LibraryItem[] }
-  | { kind: 'libraryThumbnail'; png: string | null }
-  | { kind: 'cover'; png: string | null }
-  | { kind: 'removalPreview'; preview: CanvasRemovalPreview };
-
-export type CanvasEvent =
-  | { type: 'canvas.result'; requestId: string; ok: true; reply: CanvasReply }
-  | { type: 'canvas.result'; requestId: string; ok: false; error: CanvasError }
-  // The reply to a subscribe, and the projection every later change extends.
-  | { type: 'canvas.snapshot'; requestId: string; snapshot: CanvasSnapshot }
-  | { type: 'canvas.summaries'; summaries: CanvasSummary[] }
-  // Broadcast with its canvasId, because the bridge server has no per-connection
-  // targeting; a client that does not watch that canvas drops it.
-  | { type: 'canvas.change'; change: CanvasChange }
-  // An agent's inspect screenshot, broadcast for the same reason: every page
-  // answers with `canvas.reportCapture`, and only those watching the canvas count.
-  | {
-      type: 'canvas.captureRequest';
-      captureId: string;
-      canvasId: string;
-      designId: string;
-      revisionId: string;
-      image: CaptureImage;
-    }
-  // After any write to a kit, so every open list and document reads it again.
-  | { type: 'canvas.designSystemsChanged'; id: string };
+export type CanvasReply = z.infer<typeof canvasReplySchema>;
+export type CanvasEvent = z.infer<typeof canvasEventSchema>;

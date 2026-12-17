@@ -10,7 +10,7 @@ import { kitPrimitives } from './designSystemBrief.js';
 import { MAX_LIBRARY_COMPONENTS, TAILWIND_4_REFUSAL } from './designSystemLibrary.js';
 import { importProjectDesignSystem } from './designSystemProject.js';
 import { exportDesignSystem } from './designSystemExport.js';
-import { MAX_LIBRARY_SKIPS } from './designSystemProvenance.js';
+import { MAX_LIBRARY_SKIPS } from '@droidex/protocol';
 import { saveDesignSystem } from './designSystems.js';
 import { buildDesignStylesheet } from './designStylesheet.js';
 import { KitPreviews } from './kitPreviews.js';

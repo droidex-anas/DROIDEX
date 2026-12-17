@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import test from 'node:test';
 import { readPathData } from '../../../src/features/canvas/paths/pathData.js';
-import { isPathData, MAX_PATH_DATA_LENGTH } from './pathData.js';
+import { isPathData, MAX_PATH_DATA_LENGTH } from '@droidex/protocol';
 
 // The preview reads path data in its own runtime, by the same rule.
 const preview = createRequire(import.meta.url)('../../../electron/canvasPreviewSvg.cjs') as {

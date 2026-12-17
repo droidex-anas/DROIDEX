@@ -7,7 +7,7 @@
 // into the section its change names, or else the first section of its kind,
 // which is created at its canonical place when the document has none.
 
-import { z } from 'zod';
+import { z } from 'zod/v3';
 import { SECTION_TITLES, uniqueId } from './buildDocument.js';
 import { canvasError, type CanvasCommandError } from './canvasError.js';
 import type { DocumentSection } from '@droidex/protocol';

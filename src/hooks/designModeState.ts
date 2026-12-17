@@ -18,6 +18,5 @@ export function setDesignMode(
 
 export function clearDesignMode(designModes: DesignModes, appSessionId: string): DesignModes {
   if (!(appSessionId in designModes)) return designModes;
-  const { [appSessionId]: _removed, ...next } = designModes;
-  return next;
+  return Object.fromEntries(Object.entries(designModes).filter(([id]) => id !== appSessionId));
 }

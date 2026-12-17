@@ -15,11 +15,11 @@
     "noUnusedLocals": true,
     "noUnusedParameters": true,
     "noFallthroughCasesInSwitch": true,
-    "baseUrl": ".",
     "paths": {
-      "@/*": ["src/*"],
-      "@droidex/icons": ["packages/icons/src/index.ts"],
-      "@droidex/protocol": ["packages/protocol/src/index.ts"]
+      "@/*": ["./src/*"],
+      "@droidex/icons": ["./packages/icons/src/index.ts"],
+      "@droidex/protocol": ["./packages/protocol/src/index.ts"],
+      "@droidex/protocol/wire": ["./packages/protocol/src/wire.ts"]
     }
   },
   "include": ["src", "packages/icons/src", "packages/remote/src", "packages/protocol/src"],

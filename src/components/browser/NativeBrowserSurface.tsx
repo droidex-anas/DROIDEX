@@ -102,7 +102,7 @@ export function NativeBrowserSurface({
       scale: surface.scale ?? 1,
       marks: designMarks.map((mark) => ({ id: mark.anchor.id, number: mark.anchor.mark ?? 0 })),
       theme,
-    }).catch(() => {});
+    }).catch(() => undefined);
   }, [designMarks, designMode, pencilMode, surface.scale, theme, visibleBrowserSessionId]);
 
   useEffect(() => {

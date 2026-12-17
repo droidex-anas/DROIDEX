@@ -203,7 +203,7 @@ test(
         ).length,
         5,
       );
-      assert.equal(h.manager.isApprovalPending(appSessionId), false);
+      assert.equal(h.manager.interactions.hasPendingApproval(appSessionId), false);
       for (const [command, optionId] of [
         ['git push --force', 'no'],
         ['gh pr comment --body fixed', 'yes'],
@@ -241,7 +241,7 @@ test(
     assert.equal(receipt.status, 'accepted');
     await receipt.settled;
     const ordinary = ask('gh pr merge');
-    assert.equal(h.manager.isApprovalPending(appSessionId), true);
+    assert.equal(h.manager.interactions.hasPendingApproval(appSessionId), true);
     interactions.cancelPending();
     assert.equal(await ordinary, 'cancel');
   },

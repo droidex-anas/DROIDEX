@@ -2,7 +2,7 @@
 // tree, and its entry in the manifest's commit index.
 
 import { createHash } from 'node:crypto';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 import type { CanvasManifest } from './canvasManifest.js';
 import type { RevisionAuthor, RevisionSummary } from '@droidex/protocol';
 import type { CanvasScope } from './canvasScopes.js';

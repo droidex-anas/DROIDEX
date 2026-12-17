@@ -5,7 +5,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import type { PrAutoFixWatch } from '@droidex/protocol';
 import { initialState, reducer, StaticStoreProvider } from '../hooks/useStore';
 import { adaptEvent } from '../hooks/storeEvents';
-import { isServerEvent } from '../lib/bridgeWireValidation';
+import { isServerEvent } from '@droidex/protocol/wire';
 import { AutoFixPr } from './AutoFixPr';
 
 const pr = {

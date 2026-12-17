@@ -6,8 +6,7 @@ import { Menu } from '../../components/ui/Menu';
 import { formatRelativeTime } from '../../lib/time';
 import { toast } from '../../lib/toast';
 import type { FrameHistory, RevisionList } from './frameHistory';
-import type { RevisionSummary } from '@droidex/protocol';
-import { MAX_REVISION_PAGE_SIZE } from './wireValidation';
+import { MAX_REVISION_PAGE_SIZE, type RevisionSummary } from '@droidex/protocol';
 
 const MENU_WIDTH_PX = 200;
 

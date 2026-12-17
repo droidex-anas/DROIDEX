@@ -16,7 +16,7 @@ import generateRules from 'tailwindcss/lib/lib/generateRules';
 import setupContextUtils, { type TailwindContext } from 'tailwindcss/lib/lib/setupContextUtils';
 import nameClass from 'tailwindcss/lib/util/nameClass';
 import resolveConfig from 'tailwindcss/resolveConfig';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 import type { DocumentSection, SourceFiles } from '@droidex/protocol';
 import { TOKEN_KINDS, tokenValueSchema, type TokenSectionKind } from './designSystemDocument.js';
 import type { DesignSystem } from './designSystems.js';

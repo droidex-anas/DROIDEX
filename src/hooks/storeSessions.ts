@@ -9,6 +9,7 @@ import {
   enforceInactiveTranscriptCache,
   withInactiveTranscriptVisit,
 } from '../lib/inactiveTranscriptCache';
+import { withoutKey } from '../lib/records';
 import { pruneRemovedSessionState } from '../lib/transcriptStoreMemory';
 import { invalidateSelectedChildOpening, releaseInactiveSelectedChild } from './storeChildSession';
 import { closeLiveChat, withTilesSeen } from './storeSessionNavigation';
@@ -16,7 +17,7 @@ import { reduceSessionCreated, reduceSessionForked } from './storeSessionArrival
 import { withoutChatComposerDrafts } from './storeComposerDrafts';
 import type { Action, AppState, UnreadMark } from './useStore';
 
-type SessionsAction = Extract<
+export type SessionsAction = Extract<
   Action,
   {
     type:
@@ -110,12 +111,9 @@ function reduceSessionClosed(
   state: AppState,
   action: Extract<SessionsAction, { type: 'SESSION_CLOSED' }>,
 ): AppState {
-  const childAccess = { ...state.childAccess };
-  const childRuntime = { ...state.childRuntime };
-  const childContext = { ...state.contextStats.child };
-  delete childAccess[action.appSessionId];
-  delete childRuntime[action.appSessionId];
-  delete childContext[action.appSessionId];
+  const childAccess = withoutKey(state.childAccess, action.appSessionId);
+  const childRuntime = withoutKey(state.childRuntime, action.appSessionId);
+  const childContext = withoutKey(state.contextStats.child, action.appSessionId);
   return {
     ...state,
     childAccess,
@@ -390,9 +388,9 @@ function reduceStartChat(
 
 export function reduceSessions(
   state: AppState,
-  action: SessionsAction,
+  action: Action,
   reducer: (state: AppState, action: Action) => AppState,
-): AppState {
+): AppState | undefined {
   switch (action.type) {
     case 'SESSION_CREATED':
       return reduceSessionCreated(state, action);
@@ -410,5 +408,7 @@ export function reduceSessions(
       return reduceStartChat(state, action, reducer);
     case 'SET_DRAFT_WORKSPACE':
       return reduceSetDraftWorkspace(state, action);
+    default:
+      return undefined;
   }
 }

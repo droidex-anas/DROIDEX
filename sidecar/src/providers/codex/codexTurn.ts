@@ -92,13 +92,12 @@ export class TurnStream {
   private waiting?: () => void;
   private settlement?: Error | 'done';
 
+  // Items pushed after finish()/fail() are still drained before settlement returns or throws.
   push(events: (NormalizedEvent | ((delivered: SteerOutcome) => void))[]): void {
     this.queued.push(...events);
     this.wake();
   }
 
-  // The turn is over: it completed, or the session released it because the
-  // consumer stopped reading. Either way a waiter inside drain() must wake.
   finish(): void {
     this.settlement ??= 'done';
     this.wake();
@@ -113,8 +112,6 @@ export class TurnStream {
     this.finish();
   }
 
-  // First settlement wins: whichever of the failing error notification, the
-  // failed turn or the dead process arrives first is the turn's cause.
   fail(error: Error): void {
     this.settlement ??= error;
     this.wake();

@@ -37,12 +37,15 @@ function parseSpecSegments(markdown: string): Segment[] {
   // Pattern 2: inline <svg>...</svg> (skip overlaps with code blocks)
   const inlineRegex = /(<svg\b[\s\S]*?<\/svg>)/g;
   while ((m = inlineRegex.exec(markdown)) !== null) {
-    const overlaps = matches.some((cb) => m!.index < cb.end && m!.index + m![0].length > cb.start);
+    const match = m;
+    const overlaps = matches.some(
+      (cb) => match.index < cb.end && match.index + match[0].length > cb.start,
+    );
     if (!overlaps) {
       matches.push({
-        start: m.index,
-        end: m.index + m[0].length,
-        content: m[0],
+        start: match.index,
+        end: match.index + match[0].length,
+        content: match[0],
         kind: 'inline',
       });
     }

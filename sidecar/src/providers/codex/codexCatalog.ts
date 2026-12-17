@@ -1,6 +1,8 @@
 import { isAbsolute } from 'node:path';
 
-import type { SkillInfo, SkillLocation } from '@droidex/protocol';
+import { isRecord, type SkillInfo, type SkillLocation } from '@droidex/protocol';
+import { errMsg } from '../../errors.js';
+import { trimmedString } from '../../values.js';
 import type { AppServerClient } from './appServer.js';
 
 type CatalogSource = 'skills' | 'plugins' | 'apps';
@@ -139,7 +141,7 @@ async function loadCodexPlugins(client: AppServerClient, cwds: string[]): Promis
   return response.marketplaces.flatMap((marketplace) => {
     if (!isRecord(marketplace) || !Array.isArray(marketplace.plugins))
       throw new Error('Codex returned an invalid installed-plugin marketplace.');
-    const marketplaceName = optionalString(marketplace.name);
+    const marketplaceName = trimmedString(marketplace.name);
     return marketplace.plugins.flatMap((plugin) =>
       isRecord(plugin) && plugin.installed === true && plugin.enabled === true
         ? [pluginInfo(plugin, marketplaceName)]
@@ -184,8 +186,10 @@ function skillInfo(value: unknown): SkillInfo {
   const name = requiredString(value.name, 'skill name');
   const path = requiredString(value.path, `path for skill ${name}`);
   const scope = skillScope(value.scope);
-  const pluginScope = optionalString(value.pluginId)?.split('@')[0];
+  const pluginScope = trimmedString(value.pluginId)?.split('@')[0];
   const identity = isRecord(value.interface) ? value.interface : undefined;
+  const displayName = trimmedString(identity?.displayName);
+  const brandColor = trimmedString(identity?.brandColor);
   const icon = catalogIcon(
     identity?.iconSmallUrl,
     identity?.iconSmall,
@@ -197,17 +201,13 @@ function skillInfo(value: unknown): SkillInfo {
     kind: 'skill',
     name,
     description:
-      optionalString(identity?.shortDescription) ??
-      optionalString(value.shortDescription) ??
+      trimmedString(identity?.shortDescription) ??
+      trimmedString(value.shortDescription) ??
       (typeof value.description === 'string' ? value.description : ''),
-    ...(optionalString(identity?.displayName)
-      ? { displayName: optionalString(identity?.displayName) }
-      : {}),
-    scope: optionalString(pluginScope) ?? scope,
+    ...(displayName ? { displayName } : {}),
+    scope: trimmedString(pluginScope) ?? scope,
     ...(icon ? { icon } : {}),
-    ...(optionalString(identity?.brandColor)
-      ? { brandColor: optionalString(identity?.brandColor) }
-      : {}),
+    ...(brandColor ? { brandColor } : {}),
     execution: 'harness',
     location: skillLocation(scope),
     filePath: path,
@@ -220,6 +220,9 @@ function pluginInfo(value: Record<string, unknown>, marketplace?: string): Skill
   const id = requiredString(value.id, 'plugin id');
   const name = requiredString(value.name, `name for plugin ${id}`);
   const identity = isRecord(value.interface) ? value.interface : undefined;
+  const displayName = trimmedString(identity?.displayName);
+  const brandColor = trimmedString(identity?.brandColor);
+  const version = trimmedString(value.localVersion ?? value.version);
   const icon = catalogIcon(
     identity?.composerIconUrl,
     identity?.composerIcon,
@@ -233,25 +236,17 @@ function pluginInfo(value: Record<string, unknown>, marketplace?: string): Skill
     kind: 'plugin',
     name,
     description:
-      optionalString(identity?.shortDescription) ??
-      optionalString(identity?.longDescription) ??
-      name,
-    ...(optionalString(identity?.displayName)
-      ? { displayName: optionalString(identity?.displayName) }
-      : {}),
+      trimmedString(identity?.shortDescription) ?? trimmedString(identity?.longDescription) ?? name,
+    ...(displayName ? { displayName } : {}),
     scope: marketplace ?? 'system',
     ...(icon ? { icon } : {}),
-    ...(optionalString(identity?.brandColor)
-      ? { brandColor: optionalString(identity?.brandColor) }
-      : {}),
+    ...(brandColor ? { brandColor } : {}),
     execution: 'harness',
     location: 'builtin',
     filePath: `plugin://${id}`,
     enabled: true,
     userInvocable: true,
-    ...(optionalString(value.localVersion ?? value.version)
-      ? { version: optionalString(value.localVersion ?? value.version) }
-      : {}),
+    ...(version ? { version } : {}),
   };
 }
 
@@ -265,7 +260,7 @@ function appInfo(value: Record<string, unknown>): SkillInfo {
     provider: 'codex',
     kind: 'app',
     name,
-    description: optionalString(value.description) ?? displayName,
+    description: trimmedString(value.description) ?? displayName,
     displayName,
     scope: pluginNames[0] ?? 'system',
     ...(icon ? { icon } : {}),
@@ -297,7 +292,7 @@ function appMentionName(value: string): string {
 }
 
 function normalizeAppUrl(value: unknown): string | undefined {
-  const source = optionalString(value);
+  const source = trimmedString(value);
   if (!source) return undefined;
   if (source.startsWith('/')) return new URL(source, 'https://chatgpt.com').href;
   return source;
@@ -305,7 +300,7 @@ function normalizeAppUrl(value: unknown): string | undefined {
 
 function catalogIcon(...values: unknown[]): SkillInfo['icon'] | undefined {
   for (const value of values) {
-    const source = optionalString(value);
+    const source = trimmedString(value);
     if (!source) continue;
     if (credentialFreeHttpsUrl(source)) return { url: source };
     if (isAbsolute(source)) return { path: source };
@@ -334,23 +329,15 @@ function credentialFreeHttpsUrl(value: string): boolean {
 }
 
 function requiredString(value: unknown, field: string): string {
-  const text = optionalString(value);
+  const text = trimmedString(value);
   if (!text) throw new Error(`Codex returned an invalid ${field}.`);
   return text;
 }
 
-function optionalString(value: unknown): string | undefined {
-  return typeof value === 'string' && value.trim() ? value.trim() : undefined;
-}
-
 function stringArray(value: unknown): string[] {
   return Array.isArray(value)
-    ? value.flatMap((item) => (optionalString(item) ? [item as string] : []))
+    ? value.flatMap((item) => (trimmedString(item) ? [item as string] : []))
     : [];
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 // A failing source can answer with a whole document — a sign-in challenge page
@@ -358,7 +345,6 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 const LOG_LINE_LIMIT = 200;
 
 function errorMessage(error: unknown): string {
-  const message = error instanceof Error ? error.message : String(error);
-  const firstLine = message.split('\n', 1)[0].trim();
+  const firstLine = errMsg(error).split('\n', 1)[0].trim();
   return firstLine.length > LOG_LINE_LIMIT ? `${firstLine.slice(0, LOG_LINE_LIMIT)}…` : firstLine;
 }

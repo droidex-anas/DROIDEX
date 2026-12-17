@@ -3,11 +3,11 @@
 // module has not parsed. canvasProjection.ts projects it onto the wire.
 
 import { createHash } from 'node:crypto';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 import { ANNOTATION_LIMITS, annotationSchema } from './canvasAnnotationSchema.js';
 import { canvasError } from './canvasError.js';
 import { hasOrderedRevisions, revisionRecordSchema } from './canvasRevisionMetadata.js';
-import { stackingOrderSchema } from './frameEditSchema.js';
+import { stackingOrderSchema } from '@droidex/protocol/wire';
 import type { EditElementInput } from '@droidex/protocol';
 import {
   CANVAS_LIMITS,

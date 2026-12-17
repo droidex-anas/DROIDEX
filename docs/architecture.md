@@ -33,7 +33,7 @@ flowchart LR
 | Electron preload | `electron/preload.cjs` | Narrow API boundary between renderer and Electron main process |
 | Native browser preload | `electron/nativeBrowserPreload.cjs` | Browser automation bridge for embedded native browser flows |
 | Sidecar | `sidecar/src/` | Local WebSocket bridge, Droid SDK session lifecycle, Mission Control integration, CLI discovery |
-| Wire contracts | `packages/protocol/src/` | Shared bridge, MCP, and Canvas declarations, imported through `@droidex/protocol`; Zod validation stays in the sidecar |
+| Wire contracts | `packages/protocol/src/` | Shared bridge, MCP, and Canvas types (`@droidex/protocol`) and Zod wire schemas (`@droidex/protocol/wire`) |
 | History worker threads | `sidecar/src/historyPersistenceWorker.ts` | Independently supervised writer and index workers for batched durability, file reconciliation, transcript extraction, and SQLite FTS away from the sidecar event loop |
 
 ## Data and control boundaries
@@ -101,14 +101,17 @@ promise of delivered speed. Codex 0.157.1 accepts and echoes both tier values.
 the profile folder) and each Project's folder beside them, and is their only
 writer. `projects/formats.ts` holds the grammar of every Project file and of a
 worker's report; `projects/projectFolder.ts` holds the path whitelist and the
-version check every edit passes. The service opens lazily on the first Projects
-command, runs its changes one at a time, and publishes `projects.snapshot` after
-each record change. `projects/bridge.ts` validates the commands and replays the
-first reply to a resent request id. `ProjectWakeQueue` delivers every lead wake
-(messages, reports, time and pull request wakes) as one turn at a time through a
-`LeadPort` and holds the lead at ten wakes per goal; see
-[Projects](projects.md#waking-the-lead). A later step implements the port and
-starts the queue.
+version check every edit passes. The sidecar opens Projects during startup and
+publishes `projects.snapshot` after each record change. `projects/bridge.ts`
+validates commands and replays the first reply to a resent request ID. The
+renderer validates snapshots and replies with the shared Projects wire schemas.
+`ProjectWakeQueue` delivers messages, reports, timers and pull request updates
+one lead turn at a time. See [Projects](projects.md#waking-the-lead).
+
+Auto-fix PR watches send live changes through the bridge and restore their
+current state on reconnect. Factory Droid's native watch notices also travel in
+session history, so the Background card can display the latest PR status from
+any loaded transcript window.
 
 A chat's own tools for
 starting and steering other chats arrive the way the browser's and automations'
@@ -350,7 +353,7 @@ and reasoning-effort changes are applied through the ACP `model` and `effort`
 config options when those options are advertised. `OpenCodeProvider.fork` uses
 native `session/fork` only for whole-session copies. Checkpoint-scoped copies
 create a fresh `session/new` and seed the source transcript on their first
-prompt through `opencodeForkSeed.ts`, as an embedded resource when advertised
+prompt through `sidecar/src/providers/acp/acpForkSeed.ts`, as an embedded resource when advertised
 and otherwise as inline text; the seed is consumed synchronously immediately
 before dispatch. Missing or empty source transcripts fail before a copy is
 created. OpenCode 1.18.30 exposes no mid-turn steering: `steer()` returns

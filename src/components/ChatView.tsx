@@ -12,6 +12,7 @@ import { utilityPanelForSession } from '../lib/utilityPanel';
 import { openReviewAt, type OpenReviewFileHandler } from '../lib/reviewFocus';
 import type { FileChange } from '../lib/diff';
 import type { SessionRestore } from '../hooks/storeChildSession';
+import { lookupChild, lookupRecord } from '../hooks/storeLookup';
 import { useSessionLive } from '../hooks/useSessionLive';
 import { primaryStreamingTextEvent } from '../lib/transcriptMutation';
 import { sessionAttention } from '../lib/sessionAttention';
@@ -336,10 +337,9 @@ export default function ChatView({
   // though live child events share the parent's in-memory event array.
   const historyAppSessionId = activeSession?.appSessionId;
   const historyChildSessionId = selectedChildSessionId;
-  /* eslint-disable @typescript-eslint/no-unnecessary-condition -- sparse keyed renderer maps */
   const childHistory =
     historyAppSessionId && historyChildSessionId
-      ? state.childHistory[historyAppSessionId]?.[historyChildSessionId]
+      ? lookupChild(state.childHistory, historyAppSessionId, historyChildSessionId)
       : undefined;
   let olderCursor: string | undefined;
   let loadingOlder = false;
@@ -348,11 +348,10 @@ export default function ChatView({
     olderCursor = childHistory?.olderCursor;
     loadingOlder = childHistory?.isLoadingOlder ?? false;
   } else if (historyAppSessionId) {
-    olderCursor = state.historyCursor[historyAppSessionId];
-    loadingOlder = state.historyLoadingOlder[historyAppSessionId] ?? false;
+    olderCursor = lookupRecord(state.historyCursor, historyAppSessionId);
+    loadingOlder = lookupRecord(state.historyLoadingOlder, historyAppSessionId) ?? false;
     restore = state.sessionRestore[historyAppSessionId];
   }
-  /* eslint-enable @typescript-eslint/no-unnecessary-condition */
   const retryRestore = useCallback(() => {
     if (!historyAppSessionId) return;
     if (historyChildSessionId) {
@@ -373,7 +372,6 @@ export default function ChatView({
 
   // A released child tail keeps enough rows for instant switching, then repairs
   // its recent persisted page before that child can page further back.
-  /* eslint-disable @typescript-eslint/no-unnecessary-condition -- sparse keyed renderer maps */
   useEffect(() => {
     if (
       !historyAppSessionId ||
@@ -383,7 +381,7 @@ export default function ChatView({
     ) {
       return;
     }
-    const access = state.childAccess[historyAppSessionId]?.[historyChildSessionId];
+    const access = lookupChild(state.childAccess, historyAppSessionId, historyChildSessionId);
     if (!shouldRequestReleasedChildHistory(access)) return;
     dispatch({
       type: 'CHILD_HISTORY_LOADING',
@@ -397,7 +395,6 @@ export default function ChatView({
       transcriptRehydrationLimit(childHistory),
     );
   }, [childHistory, dispatch, historyAppSessionId, historyChildSessionId, state.childAccess]);
-  /* eslint-enable @typescript-eslint/no-unnecessary-condition */
 
   // Between pressing send on a fresh chat and SESSION_CREATED arriving (the
   // sidecar spawns the session, ~1-2s), there is no active session yet. Show the
@@ -583,17 +580,20 @@ export default function ChatView({
       ) !== null,
   );
   const working = live && !blockedOnUser;
-  const chatHeaderSub = viewingChildSession
-    ? {
+  const chatHeaderSub = (() => {
+    if (viewingChildSession) {
+      return {
         label: selectedChildLabel,
-        ...(selectedChildMeta !== undefined ? { meta: selectedChildMeta } : {}),
+        meta: selectedChildMeta,
         running: live,
         onBack: () => {
           dispatch({ type: 'SELECT_CHILD', selection: null });
         },
         ...(stopSelectedChild !== undefined ? { onStop: stopSelectedChild } : {}),
-      }
-    : undefined;
+      };
+    }
+    return undefined;
+  })();
   const forkChat = useForkChat();
   const forking = useForkPending(activeAppSessionId);
   const forkable = activeSession && !viewingChildSession && !activeSession.missionId;

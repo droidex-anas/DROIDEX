@@ -30,15 +30,23 @@ type CronIssue =
 
 type CronParseResult<T> = { ok: true; value: T } | { ok: false; issue: CronIssue };
 
+type CronSources = readonly [string, string, string, string, string];
+
+function splitCronSources(expression: string): CronSources | null {
+  const parts = expression.trim().split(/\s+/);
+  if (parts.length !== 5) return null;
+  const [minute, hour, dayOfMonth, month, dayOfWeek] = parts;
+  if (!minute || !hour || !dayOfMonth || !month || !dayOfWeek) return null;
+  return [minute, hour, dayOfMonth, month, dayOfWeek];
+}
+
 /** Parse schedule syntax without choosing a timezone or requiring a future occurrence. */
 export function parseCronExpression(
   expression: string,
 ): CronParseResult<Record<CronFieldName, CronField>> {
-  const sources = expression.trim().split(/\s+/);
+  const sources = splitCronSources(expression);
+  if (!sources) return { ok: false, issue: { kind: 'field-count' } };
   const [minute, hour, dayOfMonth, month, dayOfWeek] = sources;
-  if (sources.length !== 5 || !minute || !hour || !dayOfMonth || !month || !dayOfWeek) {
-    return { ok: false, issue: { kind: 'field-count' } };
-  }
 
   const minutes = parseCronField('minute', minute);
   if (!minutes.ok) return minutes;
@@ -68,12 +76,26 @@ function parseCronField(field: CronFieldName, source: string): CronParseResult<C
   const ranges: CronRange[] = [];
   for (const segment of source.split(',')) {
     const range = parseCronRange(segment, minimum, maximum);
-    if (typeof range === 'string')
+    if (typeof range === 'string') {
       return { ok: false, issue: { kind: range, field, source, segment } };
+    }
     ranges.push(range);
   }
   // Only a bare "*" is unrestricted for day-of-month/day-of-week matching.
   return { ok: true, value: { ranges, wildcard: source === '*' } };
+}
+
+function parseCronBounds(
+  rangeSource: string,
+  minimum: number,
+  maximum: number,
+): readonly [number, number] | null {
+  const dash = rangeSource.indexOf('-');
+  const start = cronNumber(dash < 0 ? rangeSource : rangeSource.slice(0, dash));
+  const end = dash < 0 ? start : cronNumber(rangeSource.slice(dash + 1));
+  if (start === null || end === null) return null;
+  if (start < minimum || end > maximum || start > end) return null;
+  return [start, end];
 }
 
 function parseCronRange(
@@ -88,13 +110,9 @@ function parseCronRange(
   if (step === 0) return 'invalid-step';
   if (rangeSource === '*') return { start: minimum, end: maximum, step };
 
-  const dash = rangeSource.indexOf('-');
-  const start = cronNumber(dash < 0 ? rangeSource : rangeSource.slice(0, dash));
-  const end = dash < 0 ? start : cronNumber(rangeSource.slice(dash + 1));
-  if (start === null || end === null || start < minimum || end > maximum || start > end) {
-    return 'invalid-field';
-  }
-  return { start, end, step };
+  const bounds = parseCronBounds(rangeSource, minimum, maximum);
+  if (!bounds) return 'invalid-field';
+  return { start: bounds[0], end: bounds[1], step };
 }
 
 function cronNumber(source: string): number | null {

@@ -3,17 +3,17 @@
 // never touches a draft; only Save or Discard ends one.
 
 import { useSyncExternalStore } from 'react';
-import type {
-  DocumentAsset,
-  DocumentNote,
-  DocumentPreview,
-  DocumentSection,
-  DocumentToken,
-  TokenGroup,
-  DesignSystemCover,
-  DesignSystemDocumentView,
+import {
+  MAX_ASSETS,
+  type DocumentAsset,
+  type DocumentNote,
+  type DocumentPreview,
+  type DocumentSection,
+  type DocumentToken,
+  type TokenGroup,
+  type DesignSystemCover,
+  type DesignSystemDocumentView,
 } from '@droidex/protocol';
-import { MAX_ASSETS } from '../designSystemDocumentValidation';
 import {
   draftDiff,
   itemsById,

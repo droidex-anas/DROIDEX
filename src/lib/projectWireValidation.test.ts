@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { isServerEvent } from './bridgeWireValidation';
+import { isServerEvent } from '@droidex/protocol/wire';
 
 function assertAccepted(event: unknown): void {
   assert.equal(isServerEvent(event), true, JSON.stringify(event));

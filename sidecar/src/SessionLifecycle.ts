@@ -472,6 +472,208 @@ export class SessionLifecycle {
     }
   }
 
+  private isLiveRuntimeCurrent(liveSession: LiveSession, session: ProviderSession): boolean {
+    const d = this.dependencies;
+    return (
+      !d.isShutdownStarted() &&
+      d.registry.getLive(liveSession.summary.appSessionId) === liveSession &&
+      liveSession.session === session &&
+      !liveSession.turn.closeMode &&
+      !session.isClosed
+    );
+  }
+
+  private isSessionBusy(liveSession: LiveSession): boolean {
+    return (
+      liveSession.turn.streaming || liveSession.compacting === true || liveSession.autoCompacting
+    );
+  }
+
+  // Single authoritative post-open installation sequence shared by create and resume.
+  private async installLiveSession(
+    liveSession: LiveSession,
+    registerGate: () => void,
+    afterRegister?: () => void,
+  ): Promise<void> {
+    const d = this.dependencies;
+    const { appSessionId } = liveSession.summary;
+    this.subscribeAutomaticCompaction(liveSession);
+    await d.registry.register(liveSession, registerGate);
+    afterRegister?.();
+    this.subscribeCatalog(liveSession);
+    this.observeProviderClosure(liveSession);
+    // Registered first, so the failed-open path that unregisters also releases it.
+    d.openProviderTranscript(liveSession.summary);
+    this.trackProviderProcess(appSessionId, liveSession.session, liveSession.mcpConfigs);
+    const children = d.childSessions.attachParent(appSessionId);
+    liveSession.session.restoreChildren?.(children);
+    this.subscribeBackgroundEvents(liveSession);
+  }
+
+  private providerCreateExtras(input: {
+    command: SessionCreateCommand;
+    kind: ProviderKind;
+    interactionMode: ReturnType<typeof createInteractionModeForCommand>;
+    primary: ReturnType<typeof createModelDefaultsForProvider>;
+    agents: ReturnType<typeof createMissionAgentDefaultsForMode>;
+    defaults: FactoryDefaultSettings;
+    compactionModel: string;
+    compactionTokenLimit: number;
+  }): Pick<Parameters<Provider['create']>[0], 'droidLaunch' | 'fastMode'> {
+    if (input.kind === 'droid') {
+      return {
+        droidLaunch: droidLaunchSettings({
+          command: input.command,
+          interactionMode: input.interactionMode,
+          primary: input.primary,
+          agents: input.agents,
+          defaults: input.defaults,
+          compactionModel: input.compactionModel,
+          compactionTokenLimit: input.compactionTokenLimit,
+        }),
+      };
+    }
+    if (input.kind === 'claude' || input.kind === 'codex') {
+      return { fastMode: input.command.fastMode ?? false };
+    }
+    return {};
+  }
+
+  private buildProviderCreateOptions(input: {
+    command: SessionCreateCommand;
+    requestedAppSessionId?: string;
+    ref: { id: string; clientRef?: string; purpose?: SessionSummary['sessionPurpose'] };
+    kind: ProviderKind;
+    runtimeCwd: string;
+    appDesignSystem?: Awaited<ReturnType<typeof readDesignSystemManifest>>;
+    launchContext?: ReturnType<NonNullable<SessionLifecycleDependencies['prepareSessionLaunch']>>;
+    interactionMode: ReturnType<typeof createInteractionModeForCommand>;
+    autonomy: ReturnType<typeof requireAutonomyForCommand>;
+    primary: ReturnType<typeof createModelDefaultsForProvider>;
+    agents: ReturnType<typeof createMissionAgentDefaultsForMode>;
+    defaults: FactoryDefaultSettings;
+    compactionModel: string;
+    compactionTokenLimit: number;
+    mcp: StartedLocalMcpResources;
+    extraEnv?: Readonly<Record<string, string>>;
+  }): Parameters<Provider['create']>[0] {
+    const d = this.dependencies;
+    const { command, kind, launchContext, mcp, primary } = input;
+    return {
+      appSessionId: input.requestedAppSessionId,
+      ...(command.droidProfile ? { droidProfile: command.droidProfile } : {}),
+      cwd: input.runtimeCwd,
+      ...(command.title.trim() ? { title: command.title.trim() } : {}),
+      sessionPurpose: command.sessionPurpose,
+      appDesignSystem: input.appDesignSystem,
+      projectRole: mcp.projectRole,
+      ...(launchContext?.systemPromptAppend
+        ? { systemPromptAppend: launchContext.systemPromptAppend }
+        : {}),
+      extraEnv: input.extraEnv,
+      ...(launchContext?.disableNativeMemory ? { disableNativeMemory: true } : {}),
+      interactionMode: input.interactionMode,
+      autonomy: input.autonomy,
+      ...primary,
+      ...(kind !== 'droid' && !primary.modelId
+        ? { modelId: d.providerDefaultModelId?.(kind) }
+        : {}),
+      contextWindowTokens: command.contextWindowTokens,
+      mcpServers: mcp.configs,
+      ...(mcp.ownedMcpServerNames ? { ownedMcpServerNames: mcp.ownedMcpServerNames } : {}),
+      ...(kind === 'claude'
+        ? { canvasActiveScope: () => d.canvasTurns.activeScope(input.ref.id)?.scopeId }
+        : {}),
+      interactions: d.interactionsFor(input.ref),
+      ...this.providerCreateExtras(input),
+      ...(mcp.inAppServers ? { inAppMcpServers: mcp.inAppServers } : {}),
+    };
+  }
+
+  private async prepareCreateLaunch(command: SessionCreateCommand) {
+    const d = this.dependencies;
+    const { autonomy, kind } = validateCreateCommand(command);
+    const provider = d.provider(kind);
+    const defaults = command.droidProfile
+      ? readFactoryDefaults(droidHome(command.droidProfile))
+      : await d.getFactoryDefaults();
+    const interactionMode = createInteractionModeForCommand(command, defaults);
+    const defaultsMode = createDefaultsModeForCommand(command, interactionMode);
+    const primary = createModelDefaultsForProvider(kind, defaultsMode, command, defaults);
+    const agents = createMissionAgentDefaultsForMode(defaultsMode, command, defaults);
+    const compactionModel = command.compactionModel ?? defaults.compactionModel ?? 'current-model';
+    const compactionTokenLimit = await d.compaction.resolveLimit({
+      modelId: primary.modelId,
+      uiOverride: {
+        ...(command.compactionTokenLimit !== undefined
+          ? { compactionTokenLimit: command.compactionTokenLimit }
+          : {}),
+        ...(command.compactionTokenLimitPerModel !== undefined
+          ? { compactionTokenLimitPerModel: command.compactionTokenLimitPerModel }
+          : {}),
+      },
+      defaults,
+    });
+    return {
+      autonomy,
+      kind,
+      provider,
+      defaults,
+      interactionMode,
+      primary,
+      agents,
+      compactionModel,
+      compactionTokenLimit,
+    };
+  }
+
+  private finalizeCreatedSummary(input: {
+    command: SessionCreateCommand;
+    launch: Awaited<ReturnType<SessionLifecycle['prepareCreateLaunch']>>;
+    providerSession: ProviderSession;
+    appSessionId: string;
+    autoCompactionArmed: boolean;
+    startedBy?: SessionSummary['startedBy'];
+    projectTools?: SessionSummary['projectTools'];
+    branch?: SessionBranch;
+  }): SessionSummary {
+    const {
+      command,
+      launch,
+      providerSession,
+      appSessionId,
+      autoCompactionArmed,
+      startedBy,
+      projectTools,
+      branch,
+    } = input;
+    const maxContextTokens =
+      launch.kind === 'droid'
+        ? this.dependencies.maxContextTokensForModel(launch.primary.modelId)
+        : undefined;
+    const created = buildCreatedSessionSummary({
+      command,
+      appSessionId,
+      interactionMode: launch.interactionMode,
+      primary: launch.primary,
+      compactionModel: launch.compactionModel,
+      agents: launch.agents,
+      autonomy: launch.autonomy,
+      provider: launch.kind,
+      ...(providerSession.resumeId ? { resumeId: providerSession.resumeId } : {}),
+      ...(providerSession.canvasTools ? { canvasTools: providerSession.canvasTools } : {}),
+      ...(projectTools ? { projectTools } : {}),
+      ...(maxContextTokens !== undefined ? { maxContextTokens } : {}),
+      ...(autoCompactionArmed ? { compactionTokenLimit: launch.compactionTokenLimit } : {}),
+      now: Date.now(),
+    });
+    created.providerSessionId = providerSession.providerSessionId;
+    if (startedBy) created.startedBy = startedBy;
+    if (!branch) return created;
+    this.dependencies.recordLineage(appSessionId, branch.lineage);
+    return { ...created, lineage: branch.lineage };
+  }
+
   private async createOperation(
     command: SessionCreateCommand,
     branch?: SessionBranch,
@@ -496,110 +698,36 @@ export class SessionLifecycle {
     let workerPorts: WorkerPortUse | undefined;
 
     try {
-      // Validate the required autonomy snapshot and the provider binding before
-      // any slow or fallible discovery work so a bad command always gets its own
-      // diagnostic instead of failing mid-open.
-      const autonomy = requireAutonomyForCommand(command);
-      // Resolved here so an unroutable provider fails before any resource starts.
-      const kind = requireProviderKind(command.provider);
-      requireDroidReasoningSupported(kind, command);
-      if (command.droidProfile !== undefined) {
-        if (kind !== 'droid') throw new Error('A Factory account profile requires Droid.');
-        droidHome(command.droidProfile);
-      }
-      if (kind === 'droid' && command.fastMode !== undefined)
-        throw new Error('Droid does not support fast mode.');
-      if (
-        kind !== 'droid' &&
-        kind !== 'claude' &&
-        kind !== 'codex' &&
-        command.fastMode !== undefined
-      )
-        throw new Error('Fast mode is supported only for Claude Code and Codex chats.');
-      if (command.contextWindowTokens !== undefined && kind !== 'claude')
-        throw new Error('Context window selection is only supported for Claude Code chats.');
-      const provider = d.provider(kind);
-      const defaults = command.droidProfile
-        ? readFactoryDefaults(droidHome(command.droidProfile))
-        : await d.getFactoryDefaults();
-      const interactionMode = createInteractionModeForCommand(command, defaults);
-      const defaultsMode = createDefaultsModeForCommand(command, interactionMode);
-      const primary = createModelDefaultsForProvider(kind, defaultsMode, command, defaults);
-      const agents = createMissionAgentDefaultsForMode(defaultsMode, command, defaults);
-      const compactionModel =
-        command.compactionModel ?? defaults.compactionModel ?? 'current-model';
-      const compactionTokenLimit = await d.compaction.resolveLimit({
-        modelId: primary.modelId,
-        uiOverride: {
-          ...(command.compactionTokenLimit !== undefined
-            ? { compactionTokenLimit: command.compactionTokenLimit }
-            : {}),
-          ...(command.compactionTokenLimitPerModel !== undefined
-            ? { compactionTokenLimitPerModel: command.compactionTokenLimitPerModel }
-            : {}),
-        },
-        defaults,
-      });
+      const launch = await this.prepareCreateLaunch(command);
       const runtimeCwd = await sessionRuntimeCwd(appCwd);
       const appDesignSystem = appCwd ? await readDesignSystemManifest(appCwd) : undefined;
       this.requireOpenAdmission();
-      const mcp = await d.startLocalMcpServers(ref, kind, appCwd);
+      const mcp = await d.startLocalMcpServers(ref, launch.kind, appCwd);
       pendingMcpServers = mcp.servers;
       this.requireOpenAdmission();
       workerPorts = await mcp.retainWorkerPorts?.();
       this.requireOpenAdmission();
-      // Its memory header names Library tools that no Project role is given.
+      // Project roles receive their own tools and guidance instead of Library memory.
       const launchContext = mcp.projectRole
         ? undefined
         : d.prepareSessionLaunch?.({
             appSessionId: requestedAppSessionId,
-            provider: kind,
+            provider: launch.kind,
             cwd: appCwd || runtimeCwd,
           });
-      const extraEnv = workerPorts?.extraEnv ?? launchContext?.extraEnv;
-      const providerSession = await provider.create({
-        appSessionId: requestedAppSessionId,
-        ...(extraEnv ? { extraEnv } : {}),
-        ...(command.droidProfile ? { droidProfile: command.droidProfile } : {}),
-        cwd: runtimeCwd,
-        ...(command.title.trim() ? { title: command.title.trim() } : {}),
-        sessionPurpose: command.sessionPurpose,
-        appDesignSystem,
-        ...(launchContext?.systemPromptAppend
-          ? { systemPromptAppend: launchContext.systemPromptAppend }
-          : {}),
-        ...(launchContext?.disableNativeMemory ? { disableNativeMemory: true } : {}),
-        interactionMode,
-        autonomy,
-        ...primary,
-        ...(kind !== 'droid' && !primary.modelId
-          ? { modelId: d.providerDefaultModelId?.(kind) }
-          : {}),
-        contextWindowTokens: command.contextWindowTokens,
-        mcpServers: mcp.configs,
-        ...(mcp.ownedMcpServerNames ? { ownedMcpServerNames: mcp.ownedMcpServerNames } : {}),
-        ...(mcp.projectRole ? { projectRole: mcp.projectRole } : {}),
-        ...(kind === 'claude'
-          ? { canvasActiveScope: () => d.canvasTurns.activeScope(ref.id)?.scopeId }
-          : {}),
-        interactions: d.interactionsFor(ref),
-        ...(kind === 'droid'
-          ? {
-              droidLaunch: droidLaunchSettings({
-                command,
-                interactionMode,
-                primary,
-                agents,
-                defaults,
-                compactionModel,
-                compactionTokenLimit,
-              }),
-            }
-          : kind === 'claude' || kind === 'codex'
-            ? { fastMode: command.fastMode ?? false }
-            : {}),
-        ...(mcp.inAppServers ? { inAppMcpServers: mcp.inAppServers } : {}),
-      });
+      const providerSession = await launch.provider.create(
+        this.buildProviderCreateOptions({
+          ...launch,
+          command,
+          requestedAppSessionId,
+          ref,
+          runtimeCwd,
+          appDesignSystem,
+          launchContext,
+          mcp,
+          extraEnv: workerPorts?.extraEnv ?? launchContext?.extraEnv,
+        }),
+      );
       pendingSession = providerSession;
       const droid = droidSessionOf(providerSession);
       this.requireOpenAdmission();
@@ -610,59 +738,33 @@ export class SessionLifecycle {
             session: droid,
             isCurrent: () => !d.isShutdownStarted() && pendingSession === providerSession,
           },
-          compactionTokenLimit,
+          launch.compactionTokenLimit,
         ));
       this.requireOpenAdmission();
 
       const appSessionId = requestedAppSessionId ?? providerSession.providerSessionId;
       launchContext?.bindSession?.(appSessionId);
-      const maxContextTokens =
-        kind === 'droid' ? d.maxContextTokensForModel(primary.modelId) : undefined;
-      const created = buildCreatedSessionSummary({
+      const summary = this.finalizeCreatedSummary({
         command,
+        launch,
+        providerSession,
         appSessionId,
-        interactionMode,
-        primary,
-        compactionModel,
-        agents,
-        autonomy,
-        provider: kind,
-        ...(providerSession.resumeId ? { resumeId: providerSession.resumeId } : {}),
-        ...(providerSession.canvasTools ? { canvasTools: providerSession.canvasTools } : {}),
-        ...(mcp.projectRole ? { projectTools: projectToolSet(mcp.projectRole) } : {}),
-        ...(maxContextTokens !== undefined ? { maxContextTokens } : {}),
-        ...(autoCompactionArmed ? { compactionTokenLimit } : {}),
-        now: Date.now(),
+        autoCompactionArmed,
+        startedBy: startedBy,
+        projectTools: mcp.projectRole && projectToolSet(mcp.projectRole),
+        branch,
       });
-      created.providerSessionId = providerSession.providerSessionId;
-      if (startedBy) created.startedBy = startedBy;
-      const summary = branch ? { ...created, lineage: branch.lineage } : created;
-      if (branch) d.recordLineage(appSessionId, branch.lineage);
       ref.id = appSessionId;
       const liveSession = createLiveSession(summary, providerSession, droid, mcp, workerPorts);
       pendingLiveSession = liveSession;
-      const admission = new SessionCreateAdmission(
-        () =>
-          !d.isShutdownStarted() &&
-          d.registry.getLive(appSessionId) === liveSession &&
-          liveSession.session === providerSession &&
-          !liveSession.turn.closeMode &&
-          !providerSession.isClosed,
+      const admission = new SessionCreateAdmission(() =>
+        this.isLiveRuntimeCurrent(liveSession, providerSession),
       );
       liveSession.createAdmission = admission;
-      this.subscribeAutomaticCompaction(liveSession);
-      await d.registry.register(liveSession, () => {
+      await this.installLiveSession(liveSession, () => {
         this.requireOpenAdmission();
         releaseCreateReservation?.();
       });
-      this.subscribeCatalog(liveSession);
-      this.observeProviderClosure(liveSession);
-      // Registered first, so the failed-open path that unregisters also releases it.
-      d.openProviderTranscript(summary);
-      this.trackProviderProcess(appSessionId, providerSession, mcp.configs);
-      const children = d.childSessions.attachParent(appSessionId);
-      providerSession.restoreChildren?.(children);
-      this.subscribeBackgroundEvents(liveSession);
       // Commit dependent ownership before the provider can execute its first task.
       await d.beforeFirstTurn?.(summary, command.clientRef, command.canvas, admission);
       const firstPrompt = firstTurn?.prompt();
@@ -714,9 +816,22 @@ export class SessionLifecycle {
         const guarded = checkStarter
           ? { ...prompt, isCurrent: () => passes(checkStarter) }
           : prompt;
-        const first = await this.admitTurn(appSessionId, guarded, undefined, publish);
-        if (!first) throw new Error('The new chat could not take its first prompt.');
-        void first.settled.catch((error: unknown) => {
+        if (summary.provider === 'claude') {
+          const stops = this.stopCount(appSessionId);
+          await d.waitForSettingsMutations?.(appSessionId);
+          this.requireOpenAdmission();
+          if (this.stopCount(appSessionId) !== stops)
+            throw new Error('The new chat was stopped before it received its prompt.');
+        }
+        if (
+          !this.isLiveRuntimeCurrent(liveSession, providerSession) ||
+          this.refuseTurn(appSessionId, liveSession) ||
+          liveSession.turn.streaming ||
+          liveSession.restartBeforeNextTurn
+        )
+          throw new Error('The new chat could not take its first prompt.');
+        publish();
+        void this.runTurn(liveSession, guarded).catch((error: unknown) => {
           this.reportTurnError(appSessionId, error);
         });
       } else {
@@ -882,6 +997,164 @@ export class SessionLifecycle {
     return operation;
   }
 
+  private async resumeExistingLive(
+    appSessionId: string,
+    existing: LiveSession,
+  ): Promise<LiveSession | undefined> {
+    const d = this.dependencies;
+    const admission = existing.createAdmission;
+    if (admission && (!(await admission.ready) || !admission.isCurrent())) return undefined;
+    const projectedSummary =
+      d.registry.resolveSummary(appSessionId) ??
+      d.applyPendingSettingsToSummary({ ...existing.summary });
+    d.emit({
+      type: 'session.created',
+      clientRef: `resume:${appSessionId}`,
+      session: projectedSummary,
+    });
+    this.refreshContext(existing);
+    return existing;
+  }
+
+  private buildProviderResumeOptions(input: {
+    appSessionId: string;
+    historical: SessionSummary | undefined;
+    kind: ProviderKind;
+    ref: { id: string; purpose?: SessionSummary['sessionPurpose'] };
+    runtimeCwd: string;
+    appDesignSystem?: Awaited<ReturnType<typeof readDesignSystemManifest>>;
+    restoredContext?: ReturnType<NonNullable<SessionLifecycleDependencies['restoreSessionLaunch']>>;
+    mcp: StartedLocalMcpResources;
+    extraEnv?: Readonly<Record<string, string>>;
+  }): Parameters<Provider['resume']>[1] {
+    const d = this.dependencies;
+    const { appSessionId, historical, kind, mcp, restoredContext } = input;
+    const modelId =
+      historical?.modelId ?? (kind === 'droid' ? undefined : d.providerDefaultModelId?.(kind));
+    const historyFields = historical
+      ? {
+          sessionPurpose: historical.sessionPurpose,
+          ...(historical.droidProfile ? { droidProfile: historical.droidProfile } : {}),
+          reasoningEffort: historical.reasoningEffort,
+          fastMode: historical.fastMode,
+          contextWindowTokens: historical.contextWindowTokens,
+          autonomy: historical.autonomy,
+          interactionMode: historical.interactionMode,
+        }
+      : {};
+    return {
+      appSessionId,
+      projectRole: mcp.projectRole,
+      appDesignSystem: input.appDesignSystem,
+      ...(restoredContext?.systemPromptAppend
+        ? { systemPromptAppend: restoredContext.systemPromptAppend }
+        : {}),
+      extraEnv: input.extraEnv,
+      ...(restoredContext?.disableNativeMemory ? { disableNativeMemory: true } : {}),
+      ...resumeHandle(historical),
+      interactions: d.interactionsFor(input.ref),
+      cwd: input.runtimeCwd,
+      modelId,
+      mcpServers: mcp.configs,
+      ...historyFields,
+      ...(mcp.inAppServers ? { inAppMcpServers: mcp.inAppServers } : {}),
+      ...(mcp.ownedMcpServerNames ? { ownedMcpServerNames: mcp.ownedMcpServerNames } : {}),
+      ...(kind === 'claude'
+        ? { canvasActiveScope: () => d.canvasTurns.activeScope(appSessionId)?.scopeId }
+        : {}),
+    };
+  }
+
+  private projectResumedSummary(
+    appSessionId: string,
+    summary: SessionSummary,
+    projectTools: SessionSummary['projectTools'],
+  ): SessionSummary {
+    // A relaunching chat is still held on the limit its last turn was refused on.
+    const usageLimit = this.relaunches.get(appSessionId)?.usageLimit;
+    const current = { ...summary };
+    delete current.projectTools;
+    return this.dependencies.applyPendingSettingsToSummary({
+      ...current,
+      ...(usageLimit ? { usageLimit } : {}),
+      ...(projectTools ? { projectTools } : {}),
+    });
+  }
+
+  private preserveProviderResumeUsage(
+    kind: ProviderKind,
+    appSessionId: string,
+    summary: SessionSummary,
+  ): void {
+    if (kind === 'claude' || kind === 'devin' || kind === 'opencode') {
+      this.dependencies.context.preserveUsage(appSessionId, {
+        tokensIn: summary.tokensIn,
+        tokensOut: summary.tokensOut,
+      });
+    }
+  }
+
+  private publishResumedSession(
+    appSessionId: string,
+    projectedSummary: SessionSummary,
+    liveSession: LiveSession,
+  ): void {
+    const d = this.dependencies;
+    d.emit({
+      type: 'session.created',
+      clientRef: `resume:${appSessionId}`,
+      session: liveSession.summary,
+    });
+    d.emit({ type: 'session.updated', session: liveSession.summary });
+    if (
+      projectedSummary.sessionPurpose === 'mission-control' &&
+      projectedSummary.features.length > 0
+    ) {
+      d.emit({
+        type: 'mission.features',
+        appSessionId,
+        ...(projectedSummary.missionId !== undefined
+          ? { missionId: projectedSummary.missionId }
+          : {}),
+        features: projectedSummary.features,
+      });
+    }
+    this.refreshContext(liveSession);
+  }
+
+  private makeResumeGuard(
+    appSessionId: string,
+    historical: SessionSummary | undefined,
+    isAdmitted: (appSessionId: string) => boolean,
+  ): () => void {
+    return () => {
+      this.requireOpenAdmission();
+      if (!isAdmitted(appSessionId) || this.isCloseRequested(appSessionId))
+        throw new OpenAdmissionClosedError();
+      if (
+        historical &&
+        this.dependencies.registry.getCanonicalSummary(appSessionId)?.providerSessionId !==
+          historical.providerSessionId
+      ) {
+        throw new Error('The target session changed while it was being resumed.');
+      }
+    };
+  }
+
+  private assertResumableSession(
+    requestedAppSessionId: string,
+    providerSessionId: string,
+    historical: SessionSummary | undefined,
+  ): void {
+    if (!historical && this.dependencies.registry.hasPersistedSession(requestedAppSessionId)) {
+      throw new Error(
+        "This chat's provider conversation is missing or incomplete, so it cannot be resumed safely. " +
+          'Start a new chat; for an existing canvas, choose New chat with this canvas.',
+      );
+    }
+    assertTranscriptReadable(sessionFilePath(providerSessionId));
+  }
+
   private async resumeOnce(
     requestedAppSessionId: string,
     appSessionId: string,
@@ -893,33 +1166,9 @@ export class SessionLifecycle {
     const historical = d.registry.getCanonicalSummary(appSessionId);
     const providerSessionId = historical?.providerSessionId ?? requestedAppSessionId;
     const existing = d.registry.getLive(appSessionId);
-    if (existing) {
-      const admission = existing.createAdmission;
-      if (admission && (!(await admission.ready) || !admission.isCurrent())) return undefined;
-      const projectedSummary =
-        d.registry.resolveSummary(appSessionId) ??
-        d.applyPendingSettingsToSummary({ ...existing.summary });
-      d.emit({
-        type: 'session.created',
-        clientRef: `resume:${appSessionId}`,
-        session: projectedSummary,
-      });
-      this.refreshContext(existing);
-      return existing;
-    }
+    if (existing) return this.resumeExistingLive(appSessionId, existing);
 
-    const requireCurrentResume = (): void => {
-      this.requireOpenAdmission();
-      if (!isAdmitted(appSessionId) || this.isCloseRequested(appSessionId))
-        throw new OpenAdmissionClosedError();
-      if (
-        historical &&
-        d.registry.getCanonicalSummary(appSessionId)?.providerSessionId !==
-          historical.providerSessionId
-      ) {
-        throw new Error('The target session changed while it was being resumed.');
-      }
-    };
+    const requireCurrentResume = this.makeResumeGuard(appSessionId, historical, isAdmitted);
     let pendingMcpServers: LocalMcpResource[] = [];
     let pendingSession: ProviderSession | undefined;
     let pendingLiveSession: LiveSession | undefined;
@@ -930,27 +1179,11 @@ export class SessionLifecycle {
       isCurrent: () => this.isCurrentToolSession(appSessionId, pendingLiveSession),
     };
     try {
-      if (!historical && d.registry.hasPersistedSession(requestedAppSessionId)) {
-        throw new Error(
-          "This chat's provider conversation is missing or incomplete, so it cannot be resumed safely. " +
-            'Start a new chat; for an existing canvas, choose New chat with this canvas.',
-        );
-      }
-      const transcriptPath = sessionFilePath(providerSessionId);
-      if (transcriptPath) {
-        try {
-          accessSync(transcriptPath, constants.R_OK);
-        } catch {
-          throw new Error(
-            'This chat’s provider transcript is unavailable. Restore the transcript or reconnect the provider account, then try again.',
-          );
-        }
-      }
+      this.assertResumableSession(requestedAppSessionId, providerSessionId, historical);
       // Resolved before any resource starts, so a session bound to a provider
       // this build cannot route fails before it costs anything. A summary that
       // predates the binding has none and resumes on the default provider.
       const kind = requireProviderKind(historical?.provider);
-      const provider = d.provider(kind);
       const mcp = await d.startLocalMcpServers(ref, kind, historical?.cwd);
       pendingMcpServers = mcp.servers;
       const projectTools = mcp.projectRole && projectToolSet(mcp.projectRole);
@@ -979,37 +1212,20 @@ export class SessionLifecycle {
             provider: kind,
             cwd: historical?.cwd && historical.cwd.length > 0 ? historical.cwd : runtimeCwd,
           });
-      const extraEnv = workerPorts?.extraEnv ?? restoredContext?.extraEnv;
-      const providerSession = await provider.resume(providerSessionId, {
-        appSessionId,
-        ...(extraEnv ? { extraEnv } : {}),
-        sessionPurpose: historical?.sessionPurpose,
-        appDesignSystem,
-        ...(restoredContext?.systemPromptAppend
-          ? { systemPromptAppend: restoredContext.systemPromptAppend }
-          : {}),
-        ...(restoredContext?.disableNativeMemory ? { disableNativeMemory: true } : {}),
-        ...resumeHandle(historical),
-        ...(historical?.droidProfile ? { droidProfile: historical.droidProfile } : {}),
-        interactions: d.interactionsFor(ref),
-        ...(mcp.inAppServers ? { inAppMcpServers: mcp.inAppServers } : {}),
-        ...(kind === 'claude'
-          ? { canvasActiveScope: () => d.canvasTurns.activeScope(appSessionId)?.scopeId }
-          : {}),
-        cwd: runtimeCwd,
-        modelId: historical?.modelId,
-        reasoningEffort: historical?.reasoningEffort,
-        fastMode: historical?.fastMode,
-        contextWindowTokens: historical?.contextWindowTokens,
-        autonomy: historical?.autonomy,
-        interactionMode: historical?.interactionMode,
-        ...(kind !== 'droid' && !historical?.modelId
-          ? { modelId: d.providerDefaultModelId?.(kind) }
-          : {}),
-        mcpServers: mcp.configs,
-        ...(mcp.ownedMcpServerNames ? { ownedMcpServerNames: mcp.ownedMcpServerNames } : {}),
-        ...(mcp.projectRole ? { projectRole: mcp.projectRole } : {}),
-      });
+      const providerSession = await d.provider(kind).resume(
+        providerSessionId,
+        this.buildProviderResumeOptions({
+          appSessionId,
+          historical,
+          kind,
+          ref,
+          runtimeCwd,
+          appDesignSystem,
+          restoredContext,
+          mcp,
+          extraEnv: workerPorts?.extraEnv ?? restoredContext?.extraEnv,
+        }),
+      );
       pendingSession = providerSession;
       requireCurrentResume();
       const session = droidSessionOf(providerSession);
@@ -1023,16 +1239,7 @@ export class SessionLifecycle {
       // A closed settings write must settle before registration changes its target.
       await d.waitForSettingsMutations?.(appSessionId);
       requireCurrentResume();
-      // A relaunching chat is still held on the limit its last turn was refused on.
-      const usageLimit = this.relaunches.get(appSessionId)?.usageLimit;
-      // The tools are the ones given now, not the ones the session last had.
-      const current = { ...summary };
-      delete current.projectTools;
-      const projectedSummary = d.applyPendingSettingsToSummary({
-        ...current,
-        ...(projectTools ? { projectTools } : {}),
-        ...(usageLimit ? { usageLimit } : {}),
-      });
+      const projectedSummary = this.projectResumedSummary(appSessionId, summary, projectTools);
       const liveSession = createLiveSession(
         projectedSummary,
         providerSession,
@@ -1043,41 +1250,10 @@ export class SessionLifecycle {
       if (projectedSummary.contextWindowTokens !== historical?.contextWindowTokens)
         liveSession.restartBeforeNextTurn = true;
       pendingLiveSession = liveSession;
-      this.subscribeAutomaticCompaction(liveSession);
-      await d.registry.register(liveSession, requireCurrentResume);
-      if (kind === 'claude' || kind === 'devin' || kind === 'opencode')
-        d.context.preserveUsage(appSessionId, {
-          tokensIn: projectedSummary.tokensIn,
-          tokensOut: projectedSummary.tokensOut,
-        });
-      this.subscribeCatalog(liveSession);
-      this.observeProviderClosure(liveSession);
-      // Registered first, so the failed-open path that unregisters also releases it.
-      d.openProviderTranscript(projectedSummary);
-      this.trackProviderProcess(appSessionId, providerSession, mcp.configs);
-      const children = d.childSessions.attachParent(appSessionId);
-      providerSession.restoreChildren?.(children);
-      this.subscribeBackgroundEvents(liveSession);
-      d.emit({
-        type: 'session.created',
-        clientRef: `resume:${appSessionId}`,
-        session: liveSession.summary,
+      await this.installLiveSession(liveSession, requireCurrentResume, () => {
+        this.preserveProviderResumeUsage(kind, appSessionId, projectedSummary);
       });
-      d.emit({ type: 'session.updated', session: liveSession.summary });
-      if (
-        projectedSummary.sessionPurpose === 'mission-control' &&
-        projectedSummary.features.length > 0
-      ) {
-        d.emit({
-          type: 'mission.features',
-          appSessionId,
-          ...(projectedSummary.missionId !== undefined
-            ? { missionId: projectedSummary.missionId }
-            : {}),
-          features: projectedSummary.features,
-        });
-      }
-      this.refreshContext(liveSession);
+      this.publishResumedSession(appSessionId, projectedSummary, liveSession);
       return liveSession;
     } catch (error) {
       await this.cleanupFailedOpen(
@@ -1196,6 +1372,18 @@ export class SessionLifecycle {
    * `now` sends it as Send now does: the turn stops and the prompt runs next.
    * With a delivery report, wait for the provider outcome and never join that queue.
    */
+  private canAdmitRunningSteer(
+    liveSession: LiveSession | undefined,
+    isCurrent: () => boolean,
+    delivery?: SteeredReportDelivery,
+  ): liveSession is LiveSession {
+    if (delivery && (!liveSession || !this.canReceiveReport(liveSession) || !isCurrent())) {
+      delivery.declined('stale');
+      return false;
+    }
+    return Boolean(liveSession && !liveSession.turn.closeMode && this.isSessionBusy(liveSession));
+  }
+
   async steerRunningTurn(
     appSessionId: string,
     text: string,
@@ -1204,13 +1392,7 @@ export class SessionLifecycle {
     delivery?: SteeredReportDelivery,
   ): Promise<boolean> {
     const liveSession = this.dependencies.registry.getLive(appSessionId);
-    if (delivery && (!liveSession || !this.canReceiveReport(liveSession) || !isCurrent())) {
-      delivery.declined('stale');
-      return false;
-    }
-    if (!liveSession || liveSession.turn.closeMode) return false;
-    if (!liveSession.turn.streaming && !liveSession.compacting && !liveSession.autoCompacting)
-      return false;
+    if (!this.canAdmitRunningSteer(liveSession, isCurrent, delivery)) return false;
     const steerId = randomUUID();
     const prompt = { ...sessionPrompt(text, undefined, steerId), isCurrent, delivery };
     // Reports stay with their sender while the chat is unavailable; they never
@@ -1219,29 +1401,36 @@ export class SessionLifecycle {
       ? { liveSession, stops: this.stopCount(appSessionId) }
       : await this.admitPrompt(appSessionId, prompt);
     if (admitted === 'held') return true;
-    if (!admitted) return false;
-    // A Stop or the caller's guard can change between admission and this line.
-    if (this.stopCount(appSessionId) !== admitted.stops || !isCurrent()) {
+    if (admitted?.stops !== this.stopCount(appSessionId) || !isCurrent()) {
       delivery?.declined('stale');
       return false;
     }
     if (now && !delivery) {
-      // A runtime replaced during admission would carry the prompt off with it.
-      if (this.dependencies.registry.getLive(appSessionId) !== admitted.liveSession) return false;
-      admitted.liveSession.turn.queueSend(prompt);
-      this.updateQueuedSends(admitted.liveSession);
-      // Not awaited: a turn that ended meanwhile runs this one at once, and the
-      // caller may be the chat that turn needs an answer from.
-      void this.sendNow(appSessionId, steerId).catch((error: unknown) => {
-        this.dependencies.emitError({ appSessionId, message: errMsg(error) });
-      });
-      return true;
+      return this.enqueueSteerNow(appSessionId, admitted.liveSession, prompt, steerId);
     }
     const handoff = this.handOver(appSessionId, admitted, prompt).catch((error: unknown) => {
       if (!this.dependencies.isShutdownStarted())
         this.dependencies.emitError({ appSessionId, message: errMsg(error) });
     });
     if (delivery) await handoff;
+    return true;
+  }
+
+  private enqueueSteerNow(
+    appSessionId: string,
+    liveSession: LiveSession,
+    prompt: SessionPrompt,
+    steerId: string,
+  ): boolean {
+    // A runtime replaced during admission would carry the prompt off with it.
+    if (this.dependencies.registry.getLive(appSessionId) !== liveSession) return false;
+    liveSession.turn.queueSend(prompt);
+    this.updateQueuedSends(liveSession);
+    // Not awaited: a turn that ended meanwhile runs this one at once, and the
+    // caller may be the chat that turn needs an answer from.
+    void this.sendNow(appSessionId, steerId).catch((error: unknown) => {
+      this.dependencies.emitError({ appSessionId, message: errMsg(error) });
+    });
     return true;
   }
 
@@ -1293,7 +1482,7 @@ export class SessionLifecycle {
     }
     // A steer the turn could not take goes on as an ordinary message: behind
     // the turn, or as the next turn if this one settled meanwhile.
-    if (liveSession.turn.streaming || liveSession.compacting || liveSession.autoCompacting) {
+    if (this.isSessionBusy(liveSession)) {
       liveSession.turn.queueSend(prompt);
       this.updateQueuedSends(liveSession);
       return;
@@ -1301,62 +1490,34 @@ export class SessionLifecycle {
     await this.drive(liveSession.summary.appSessionId, prompt);
   }
 
-  // Reports settle at handoff and never enter the typed-message queues.
-  private async steer(liveSession: LiveSession, prompt: SessionPrompt): Promise<boolean> {
-    const appSessionId = liveSession.summary.appSessionId;
-    const session = liveSession.session;
-    const canvasTurn = liveSession.canvasTurn;
-    const steerId = prompt.steerId;
-    const stops = this.stopCount(appSessionId);
-    const turn = liveSession.turn.turnPromise;
-    const delegatedTurn = liveSession.turn.delegatedTurn;
-    const isCurrent = () =>
-      this.dependencies.registry.getLive(appSessionId) === liveSession &&
-      liveSession.session === session &&
-      liveSession.turn.turnPromise === turn &&
-      liveSession.turn.isCurrentDelegated(delegatedTurn) &&
-      this.stopCount(appSessionId) === stops &&
-      !isWithdrawn(prompt);
+  private canSteerLiveSession(
+    liveSession: LiveSession,
+    prompt: SessionPrompt,
+    isCurrent: () => boolean,
+  ): boolean {
+    if (!prompt.steerId || !isCurrent() || !liveSession.turn.streaming) return false;
     if (
-      !steerId ||
-      !isCurrent() ||
-      !liveSession.turn.streaming ||
       liveSession.compacting ||
       liveSession.autoCompacting ||
       liveSession.turn.interrupting ||
-      liveSession.turn.interruptingToSend ||
-      (prompt.delivery && !this.canReceiveReport(liveSession))
+      liveSession.turn.interruptingToSend
     ) {
-      prompt.delivery?.declined('stale');
       return false;
     }
-    if (!prompt.delivery) {
-      liveSession.turn.holdSteer(prompt);
-      this.updateQueuedSends(liveSession);
-    }
-    let outcome: SteerOutcome;
-    prompt.delivery?.accepted();
-    try {
-      outcome = await session.steer(prompt.text, prompt.mentions, steerId);
-    } catch {
-      outcome = prompt.delivery ? 'unconfirmed' : false;
-    }
-    if (outcome === false && prompt.delivery) {
-      prompt.delivery.declined('refused');
-      return true;
-    }
-    // Compaction can replace the provider while this live session still owns the steer.
-    if (this.dependencies.registry.getLive(appSessionId) !== liveSession) return true;
-    const held = liveSession.turn.removeSteer(prompt);
-    if (outcome === false) {
-      if (liveSession.turn.pendingSends.includes(prompt)) {
-        this.updateQueuedSends(liveSession);
-        return true;
-      }
-      return !held;
-    }
-    if (prompt.delivery && !isCurrent()) return true;
-    if (this.stopCount(appSessionId) !== stops || isWithdrawn(prompt)) return true;
+    return !prompt.delivery || this.canReceiveReport(liveSession);
+  }
+
+  private async applyDeliveredSteer(input: {
+    liveSession: LiveSession;
+    session: ProviderSession;
+    canvasTurn: LiveSession['canvasTurn'];
+    prompt: SessionPrompt;
+    steerId: string;
+    outcome: Exclude<SteerOutcome, false>;
+    isCurrent: () => boolean;
+  }): Promise<void> {
+    const { liveSession, session, canvasTurn, prompt, steerId, outcome, isCurrent } = input;
+    const appSessionId = liveSession.summary.appSessionId;
     // Send now may have queued it again just as the harness delivered it. It
     // leaves the queue at once, so a turn settling while the row is written
     // cannot send it a second time; the list is published after the row, since
@@ -1376,16 +1537,82 @@ export class SessionLifecycle {
       this.dependencies.registry.getLive(appSessionId) === liveSession &&
       liveSession.session === session &&
       liveSession.canvasTurn === canvasTurn
-    )
+    ) {
       canvasTurn?.addSteer(prompt.canvasContext);
-    if (outcome !== 'withdrawn')
+    }
+    if (outcome !== 'withdrawn') {
       await this.dependencies.appendSteer(appSessionId, prompt.text, steerId);
+    }
     if (
       prompt.delivery
         ? isCurrent()
         : this.dependencies.registry.getLive(appSessionId) === liveSession
-    )
+    ) {
       this.updateQueuedSends(liveSession);
+    }
+  }
+
+  private async sendProviderSteer(
+    session: ProviderSession,
+    prompt: SessionPrompt,
+    steerId: string,
+  ): Promise<SteerOutcome> {
+    try {
+      return await session.steer(prompt.text, prompt.mentions, steerId);
+    } catch {
+      return prompt.delivery ? 'unconfirmed' : false;
+    }
+  }
+
+  // Reports settle at handoff and never enter the typed-message queues.
+  private async steer(liveSession: LiveSession, prompt: SessionPrompt): Promise<boolean> {
+    const appSessionId = liveSession.summary.appSessionId;
+    const session = liveSession.session;
+    const canvasTurn = liveSession.canvasTurn;
+    const steerId = prompt.steerId;
+    const stops = this.stopCount(appSessionId);
+    const turn = liveSession.turn.turnPromise;
+    const delegatedTurn = liveSession.turn.delegatedTurn;
+    const isCurrent = () =>
+      this.dependencies.registry.getLive(appSessionId) === liveSession &&
+      liveSession.session === session &&
+      liveSession.turn.turnPromise === turn &&
+      liveSession.turn.isCurrentDelegated(delegatedTurn) &&
+      this.stopCount(appSessionId) === stops &&
+      !isWithdrawn(prompt);
+    if (!steerId || !this.canSteerLiveSession(liveSession, prompt, isCurrent)) {
+      prompt.delivery?.declined('stale');
+      return false;
+    }
+    if (!prompt.delivery) {
+      liveSession.turn.holdSteer(prompt);
+      this.updateQueuedSends(liveSession);
+    }
+    prompt.delivery?.accepted();
+    const outcome = await this.sendProviderSteer(session, prompt, steerId);
+    if (outcome === false && prompt.delivery) {
+      prompt.delivery.declined('refused');
+      return true;
+    }
+    // Compaction can replace the provider while this live session still owns the steer.
+    if (this.dependencies.registry.getLive(appSessionId) !== liveSession) return true;
+    const held = liveSession.turn.removeSteer(prompt);
+    if (outcome === false) {
+      if (!liveSession.turn.pendingSends.includes(prompt)) return !held;
+      this.updateQueuedSends(liveSession);
+      return true;
+    }
+    if (prompt.delivery && !isCurrent()) return true;
+    if (this.stopCount(appSessionId) !== stops || isWithdrawn(prompt)) return true;
+    await this.applyDeliveredSteer({
+      liveSession,
+      session,
+      canvasTurn,
+      prompt,
+      steerId,
+      outcome,
+      isCurrent,
+    });
     return true;
   }
 
@@ -2177,16 +2404,13 @@ export class SessionLifecycle {
     }
   }
 
-  private settleDelegatedTurn(
+  private applyDelegatedTurnOutcome(
     liveSession: LiveSession,
-    turn: DelegatedTurn | undefined,
     end: DelegatedTurnEnd | undefined,
+    stopped: boolean,
     usageLimitAtStart: SessionSummary['usageLimit'],
   ): void {
     const appSessionId = liveSession.summary.appSessionId;
-    // A Stop lands before the turn reports itself finished, so the flags it
-    // set are cleared here as they are for a typed turn.
-    const stopped = liveSession.turn.interrupting || liveSession.turn.interruptingToSend;
     // A finished reply can lift an existing hold, but never a refusal that
     // arrived while it ran, including from an overlapping typed turn. Writing
     // the outcome can fail; the chat still settles below.
@@ -2199,11 +2423,25 @@ export class SessionLifecycle {
         !stopped &&
         liveSession.summary.usageLimit === usageLimitAtStart &&
         liveSession.summary.usageLimit
-      )
+      ) {
         this.dependencies.registry.updateSummary(appSessionId, { usageLimit: undefined });
+      }
     } catch (error) {
       this.dependencies.emitError({ appSessionId, message: errMsg(error) });
     }
+  }
+
+  private settleDelegatedTurn(
+    liveSession: LiveSession,
+    turn: DelegatedTurn | undefined,
+    end: DelegatedTurnEnd | undefined,
+    usageLimitAtStart: SessionSummary['usageLimit'],
+  ): void {
+    const appSessionId = liveSession.summary.appSessionId;
+    // A Stop lands before the turn reports itself finished, so the flags it
+    // set are cleared here as they are for a typed turn.
+    const stopped = liveSession.turn.interrupting || liveSession.turn.interruptingToSend;
+    this.applyDelegatedTurnOutcome(liveSession, end, stopped, usageLimitAtStart);
     // If the reservation never dispatches, this reply still owns completion.
     const typed = liveSession.turn.typedTurn;
     if (typed) {
@@ -2299,8 +2537,7 @@ export class SessionLifecycle {
     return true;
   }
 
-  async prepareTurn(appSessionId: string): Promise<LiveSession | undefined> {
-    if (this.refuseTurn(appSessionId)) return undefined;
+  private async resolveLiveSessionForTurn(appSessionId: string): Promise<LiveSession | undefined> {
     let liveSession = this.dependencies.registry.getLive(appSessionId);
     // A send that lands while the runtime is being released must wait for that
     // close and reopen, not vanish. Retirement makes this window reachable.
@@ -2317,10 +2554,19 @@ export class SessionLifecycle {
     }
     if (liveSession?.turn.closeMode) return undefined;
     if (!liveSession) {
-      const message = `Session ${appSessionId} is not resumable`;
-      this.dependencies.emitError({ appSessionId, message });
+      this.dependencies.emitError({
+        appSessionId,
+        message: `Session ${appSessionId} is not resumable`,
+      });
       return undefined;
     }
+    return liveSession;
+  }
+
+  async prepareTurn(appSessionId: string): Promise<LiveSession | undefined> {
+    if (this.refuseTurn(appSessionId)) return undefined;
+    const liveSession = await this.resolveLiveSessionForTurn(appSessionId);
+    if (!liveSession) return undefined;
     const admission = liveSession.createAdmission;
     if (admission && (!(await admission.ready) || !admission.isCurrent())) return undefined;
     if (liveSession.turn.streaming && liveSession.summary.provider === 'claude')
@@ -2330,14 +2576,56 @@ export class SessionLifecycle {
       liveSession.summary.appSessionId,
     );
     return settingsApplied &&
-      !liveSession.turn.closeMode &&
-      this.dependencies.registry.getLive(appSessionId) === liveSession &&
-      liveSession.session === provider &&
-      !provider.isClosed &&
-      !this.dependencies.isShutdownStarted() &&
+      this.isLiveRuntimeCurrent(liveSession, provider) &&
       !this.refuseTurn(appSessionId, liveSession)
       ? liveSession
       : undefined;
+  }
+
+  /** False when the session's processes could not be stopped, so nothing it holds is released. */
+  private async releaseUnregisteredFailedOpen(
+    mcpServers: LocalMcpResource[],
+    session: ProviderSession | undefined,
+    liveSession: LiveSession | undefined,
+  ): Promise<boolean> {
+    if (liveSession) {
+      liveSession.turn.beginFailedOpenCleanup();
+      try {
+        await this.dependencies.agentProcesses.killSession(liveSession.summary.appSessionId);
+      } catch (error) {
+        liveSession.turn.reopenAfterFailedClose();
+        console.warn(`Failed-open provider cleanup deferred: ${errMsg(error)}`);
+        return false;
+      }
+      liveSession.unsubscribe?.();
+      liveSession.catalogUnsubscribe?.();
+      await runBestEffortAsync(() =>
+        this.dependencies.childSessions.closeParent(liveSession.summary.appSessionId),
+      );
+      this.dependencies.compaction.forgetSession(liveSession.summary.appSessionId);
+    }
+    await Promise.all(mcpServers.map((server) => runBestEffortAsync(() => server.close())));
+    if (session) {
+      const untrack = liveSession
+        ? this.untrackProviderProcess(liveSession.summary.appSessionId, session)
+        : undefined;
+      await runBestEffortAsync(() => session.close());
+      untrack?.();
+    }
+    if (
+      liveSession &&
+      this.dependencies.registry.getLive(liveSession.summary.appSessionId) === liveSession
+    ) {
+      this.dependencies.context.forgetSession(liveSession);
+      if (await this.dependencies.registry.unregister(liveSession.summary.appSessionId)) {
+        this.dependencies.forgetInteractions(liveSession.summary.appSessionId);
+        this.dependencies.forgetEventFlow(liveSession.summary.appSessionId);
+        await this.dependencies.forgetProviderTranscript(liveSession.summary.appSessionId);
+        this.dependencies.forgetMissionControl(liveSession.summary.appSessionId);
+        this.dependencies.forgetPendingSettings(liveSession.summary.appSessionId);
+      }
+    }
+    return true;
   }
 
   private async cleanupFailedOpen(
@@ -2369,49 +2657,14 @@ export class SessionLifecycle {
       await this.finishClose(liveSession);
       return;
     }
-    if (liveSession) {
-      liveSession.turn.beginFailedOpenCleanup();
-      try {
-        await this.dependencies.agentProcesses.killSession(liveSession.summary.appSessionId);
-      } catch (error) {
-        liveSession.turn.reopenAfterFailedClose();
-        console.warn(`Failed-open provider cleanup deferred: ${errMsg(error)}`);
-        return;
-      }
-    }
+    let stopped = true;
     try {
-      liveSession?.unsubscribe?.();
-      liveSession?.catalogUnsubscribe?.();
-      if (liveSession) {
-        const { appSessionId } = liveSession.summary;
-        await runBestEffortAsync(() => this.dependencies.childSessions.closeParent(appSessionId));
-        this.dependencies.compaction.forgetSession(appSessionId);
-      }
-      await Promise.all(mcpServers.map((server) => runBestEffortAsync(() => server.close())));
-      if (session) {
-        const untrack = liveSession
-          ? this.untrackProviderProcess(liveSession.summary.appSessionId, session)
-          : undefined;
-        await runBestEffortAsync(() => session.close());
-        untrack?.();
-      }
-      if (
-        liveSession &&
-        this.dependencies.registry.getLive(liveSession.summary.appSessionId) === liveSession
-      ) {
-        const { appSessionId } = liveSession.summary;
-        this.dependencies.context.forgetSession(liveSession);
-        if (await this.dependencies.registry.unregister(appSessionId)) {
-          this.dependencies.forgetInteractions(appSessionId);
-          this.dependencies.forgetEventFlow(appSessionId);
-          await this.dependencies.forgetProviderTranscript(appSessionId);
-          this.dependencies.forgetMissionControl(appSessionId);
-          this.dependencies.forgetPendingSettings(appSessionId);
-        }
-      }
+      stopped = await this.releaseUnregisteredFailedOpen(mcpServers, session, liveSession);
     } finally {
+      // A process that outlived its failed open keeps its ports until it is gone.
       if (
         workerPorts &&
+        stopped &&
         (!liveSession ||
           this.dependencies.registry.getLive(liveSession.summary.appSessionId) !== liveSession)
       )
@@ -2419,84 +2672,138 @@ export class SessionLifecycle {
     }
   }
 
-  private async drive(
+  private startDriveTurn(
+    liveSession: LiveSession,
     appSessionId: string,
     prompt: SessionPrompt,
     delivery?: ScheduledTurnDelivery,
   ): Promise<void> {
-    const admitted = await this.admitTurn(appSessionId, prompt, delivery);
-    await admitted?.settled;
-  }
-
-  private async admitTurn(
-    appSessionId: string,
-    prompt: SessionPrompt,
-    delivery?: ScheduledTurnDelivery,
-    publishFirstTurn?: () => void,
-  ): Promise<{ settled: Promise<void> } | undefined> {
-    const d = this.dependencies;
-    const stops = this.stopCount(appSessionId);
-    const liveSession = d.registry.getLive(appSessionId);
-    if (!liveSession || d.isShutdownStarted()) {
-      delivery?.declined('stale');
-      return;
-    }
-    const admission = liveSession.createAdmission;
-    if (!publishFirstTurn && admission && (!(await admission.ready) || !admission.isCurrent())) {
-      delivery?.declined('stale');
-      return;
-    }
-    if (liveSession.summary.provider === 'claude' && !liveSession.turn.closeMode) {
-      await d.waitForSettingsMutations?.(appSessionId);
-      if (publishFirstTurn) {
-        this.requireOpenAdmission();
-        if (this.stopCount(appSessionId) !== stops)
-          throw new Error('The new chat was stopped before it received its prompt.');
-      }
-      if (d.isShutdownStarted() || this.stopCount(appSessionId) !== stops) {
-        delivery?.declined('stale');
-        return;
-      }
-    }
-    if (d.registry.getLive(appSessionId) !== liveSession || liveSession.turn.closeMode) {
-      if (publishFirstTurn) return;
-      delivery?.declined('stale');
-      // The runtime was released under this send. A prompt the user typed
-      // reopens the chat, as a send to any released chat does.
-      if (liveSession.turn.closeMode === 'preserve-pending' && !delivery && !prompt.appStarted)
-        await this.sendPrompt(appSessionId, prompt);
-      return;
-    }
-    if (this.refuseTurn(appSessionId, liveSession, delivery)) return;
-    publishFirstTurn?.();
-    if (publishFirstTurn && (liveSession.turn.streaming || liveSession.restartBeforeNextTurn))
-      return;
     if (liveSession.turn.streaming) {
       // Scheduled work keeps its receipt and cancellation guard outside the user queue.
       if (delivery) {
         delivery.declined('stale');
-        return;
+        return Promise.resolve();
       }
       liveSession.turn.queueSend(prompt);
       this.updateQueuedSends(liveSession);
-      return;
+      return Promise.resolve();
     }
     // Its sender withdrew it while it waited, so what was queued behind it runs instead.
     if (isWithdrawn(prompt)) {
       delivery?.declined('stale');
       const next = liveSession.turn.takeNext();
-      if (next === undefined) return;
+      if (next === undefined) return Promise.resolve();
       this.updateQueuedSends(liveSession);
-      await this.drive(appSessionId, next);
-      return;
+      return this.drive(appSessionId, next);
     }
     // A scheduled prompt keeps the runtime it reserved; the new window waits
     // for the next message the user sends.
     if (liveSession.restartBeforeNextTurn && !delivery) {
-      await this.relaunch(liveSession, prompt);
+      return this.relaunch(liveSession, prompt);
+    }
+    return this.runTurn(liveSession, prompt, delivery);
+  }
+
+  private finishDrive(
+    appSessionId: string,
+    liveSession: LiveSession,
+    prompt: SessionPrompt,
+    delivery?: ScheduledTurnDelivery,
+  ): Promise<void> {
+    if (
+      this.dependencies.registry.getLive(appSessionId) !== liveSession ||
+      liveSession.turn.closeMode
+    ) {
+      delivery?.declined('stale');
+      // The runtime was released under this send. A prompt the user typed
+      // reopens the chat, as a send to any released chat does.
+      if (liveSession.turn.closeMode === 'preserve-pending' && !delivery && !prompt.appStarted)
+        return this.sendPrompt(appSessionId, prompt);
+      return Promise.resolve();
+    }
+    if (this.refuseTurn(appSessionId, liveSession, delivery)) return Promise.resolve();
+    return this.startDriveTurn(liveSession, appSessionId, prompt, delivery);
+  }
+
+  private async driveAfterPendingChecks(
+    appSessionId: string,
+    liveSession: LiveSession,
+    prompt: SessionPrompt,
+    delivery?: ScheduledTurnDelivery,
+  ): Promise<void> {
+    const d = this.dependencies;
+    const stops = this.stopCount(appSessionId);
+    const admission = liveSession.createAdmission;
+    if (admission && (!(await admission.ready) || !admission.isCurrent())) {
+      delivery?.declined('stale');
       return;
     }
-    return { settled: this.runTurn(liveSession, prompt, delivery) };
+    if (liveSession.summary.provider === 'claude' && !liveSession.turn.closeMode) {
+      await d.waitForSettingsMutations?.(appSessionId);
+      if (d.isShutdownStarted() || this.stopCount(appSessionId) !== stops) {
+        delivery?.declined('stale');
+        return;
+      }
+    }
+    await this.finishDrive(appSessionId, liveSession, prompt, delivery);
+  }
+
+  private async drive(
+    appSessionId: string,
+    prompt: SessionPrompt,
+    delivery?: ScheduledTurnDelivery,
+  ): Promise<void> {
+    const d = this.dependencies;
+    const liveSession = d.registry.getLive(appSessionId);
+    if (!liveSession || d.isShutdownStarted()) {
+      delivery?.declined('stale');
+      return;
+    }
+    if (
+      liveSession.createAdmission ||
+      (liveSession.summary.provider === 'claude' && !liveSession.turn.closeMode)
+    ) {
+      await this.driveAfterPendingChecks(appSessionId, liveSession, prompt, delivery);
+      return;
+    }
+    await this.finishDrive(appSessionId, liveSession, prompt, delivery);
+  }
+
+  private buildPrimaryTurnRequest(
+    prompt: SessionPrompt,
+    delivery?: ScheduledTurnDelivery,
+  ): Omit<PrimaryTurnRequest, 'refuseTurn'> {
+    return {
+      prompt: prompt.text,
+      onTurnStart: prompt.onUserDelivery,
+      autoFix: prompt.autoFix,
+      ...(prompt.mentions ? { mentions: prompt.mentions } : {}),
+      ...(delivery ? { delivery } : {}),
+      ...(prompt.appStarted ? { appStarted: prompt.appStarted } : {}),
+      ...(prompt.steerId || prompt.announce ? { announce: true as const } : {}),
+      ...(prompt.steerId ? { steerId: prompt.steerId } : {}),
+      ...(prompt.isCurrent ? { stillAllowed: prompt.isCurrent } : {}),
+    };
+  }
+
+  private finishPrimaryTurnSource(
+    liveSession: LiveSession,
+    stableAppSessionId: string,
+    turn: Promise<void> | undefined,
+  ): void {
+    const d = this.dependencies;
+    // This turn's rows are all in. One the provider started meanwhile, and
+    // still running, keeps the source open; one that ended left it to us,
+    // unless the next typed turn it started already owns the source.
+    if (
+      d.registry.getLive(stableAppSessionId) === liveSession &&
+      !liveSession.turn.closeMode &&
+      !d.isShutdownStarted() &&
+      !liveSession.turn.delegatedTurnOpen &&
+      liveSession.turn.turnPromise === turn
+    ) {
+      d.eventFlow.apply(stableAppSessionId, stableAppSessionId, 'primary', { done: true });
+    }
   }
 
   // Marks the chat as streaming before it first yields, so a send that arrives
@@ -2538,19 +2845,11 @@ export class SessionLifecycle {
         ...liveSession.turn.summaryFields(!!liveSession.session.withdrawSteer),
       });
       turn = d.runPrimaryTurn(liveSession, {
-        prompt: prompt.text,
+        ...this.buildPrimaryTurnRequest(prompt, delivery),
         refuseTurn: () => {
           ownership.refused = this.refuseTurn(stableAppSessionId, liveSession, delivery);
           return ownership.refused;
         },
-        onTurnStart: prompt.onUserDelivery,
-        autoFix: prompt.autoFix,
-        ...(prompt.mentions ? { mentions: prompt.mentions } : {}),
-        ...(delivery ? { delivery } : {}),
-        ...(prompt.appStarted ? { appStarted: prompt.appStarted } : {}),
-        ...(prompt.steerId || prompt.announce ? { announce: true as const } : {}),
-        ...(prompt.steerId ? { steerId: prompt.steerId } : {}),
-        ...(prompt.isCurrent ? { stillAllowed: prompt.isCurrent } : {}),
       });
       liveSession.turn.attachTypedPromise(ownership, turn);
       await turn;
@@ -2560,17 +2859,7 @@ export class SessionLifecycle {
       canvasTurn.revoke();
       if (liveSession.canvasTurn === canvasTurn) liveSession.canvasTurn = undefined;
       delivery?.declined('unknown');
-      // This turn's rows are all in. One the provider started meanwhile, and
-      // still running, keeps the source open; one that ended left it to us,
-      // unless the next typed turn it started already owns the source.
-      if (
-        d.registry.getLive(stableAppSessionId) === liveSession &&
-        !liveSession.turn.closeMode &&
-        !d.isShutdownStarted() &&
-        !liveSession.turn.delegatedTurnOpen &&
-        liveSession.turn.turnPromise === turn
-      )
-        d.eventFlow.apply(stableAppSessionId, stableAppSessionId, 'primary', { done: true });
+      this.finishPrimaryTurnSource(liveSession, stableAppSessionId, turn);
       if (liveSession.turn.sendNowInterrupt) await liveSession.turn.sendNowInterrupt;
       // Keep the reservation through the interrupt so delegated settlement cannot also drain.
       // Only the last owner advances the queue, after both streams have flushed.
@@ -2696,6 +2985,25 @@ export class SessionLifecycle {
     );
   }
 
+  private async dispatchRelaunchedPrompts(
+    liveSession: LiveSession,
+    waiting: SessionPrompt[],
+  ): Promise<void> {
+    // A prompt its sender withdrew while the chat restarted is not sent.
+    const wanted = waiting.filter((queued) => !isWithdrawn(queued));
+    const { appSessionId } = liveSession.summary;
+    if (wanted.length === 0 || this.refuseTurn(appSessionId, liveSession)) return;
+    for (const queued of wanted) {
+      queued.onUserAdmission?.(appSessionId);
+      delete queued.onUserAdmission;
+    }
+    const [first, ...rest] = wanted;
+    liveSession.turn.requeueFirst(liveSession.turn.streaming ? wanted : rest);
+    if (liveSession.turn.streaming) this.updateQueuedSends(liveSession);
+    else if (liveSession.restartBeforeNextTurn) await this.relaunch(liveSession, first);
+    else await this.runTurn(liveSession, first);
+  }
+
   // A chat whose context window changed runs on a new process. The runtime is
   // released and reopened the way an idle one is. The prompt that found it
   // stale, what was queued behind it and what is sent meanwhile wait here in
@@ -2741,18 +3049,7 @@ export class SessionLifecycle {
       });
       return;
     }
-    // A prompt its sender withdrew while the chat restarted is not sent.
-    const wanted = waiting.filter((queued) => !isWithdrawn(queued));
-    if (wanted.length === 0 || this.refuseTurn(appSessionId, liveSession)) return;
-    for (const queued of wanted) {
-      queued.onUserAdmission?.(appSessionId);
-      delete queued.onUserAdmission;
-    }
-    const [first, ...rest] = wanted;
-    liveSession.turn.requeueFirst(liveSession.turn.streaming ? wanted : rest);
-    if (liveSession.turn.streaming) this.updateQueuedSends(liveSession);
-    else if (liveSession.restartBeforeNextTurn) await this.relaunch(liveSession, first);
-    else await this.runTurn(liveSession, first);
+    await this.dispatchRelaunchedPrompts(liveSession, waiting);
   }
 
   // A relaunch queues typed prompts; reports stay pending with their sender.
@@ -2833,6 +3130,41 @@ function passes(check: () => void): boolean {
     return true;
   } catch {
     return false;
+  }
+}
+
+function validateCreateCommand(command: SessionCreateCommand): {
+  autonomy: ReturnType<typeof requireAutonomyForCommand>;
+  kind: ProviderKind;
+} {
+  // Validate the required autonomy snapshot and the provider binding before
+  // any slow or fallible discovery work so a bad command always gets its own
+  // diagnostic instead of failing mid-open.
+  const autonomy = requireAutonomyForCommand(command);
+  // Resolved here so an unroutable provider fails before any resource starts.
+  const kind = requireProviderKind(command.provider);
+  requireDroidReasoningSupported(kind, command);
+  if (command.droidProfile !== undefined) {
+    if (kind !== 'droid') throw new Error('A Factory account profile requires Droid.');
+    droidHome(command.droidProfile);
+  }
+  if (kind === 'droid' && command.fastMode !== undefined)
+    throw new Error('Droid does not support fast mode.');
+  if (kind !== 'droid' && kind !== 'claude' && kind !== 'codex' && command.fastMode !== undefined)
+    throw new Error('Fast mode is supported only for Claude Code and Codex chats.');
+  if (command.contextWindowTokens !== undefined && kind !== 'claude')
+    throw new Error('Context window selection is only supported for Claude Code chats.');
+  return { autonomy, kind };
+}
+
+function assertTranscriptReadable(transcriptPath: string | undefined): void {
+  if (!transcriptPath) return;
+  try {
+    accessSync(transcriptPath, constants.R_OK);
+  } catch {
+    throw new Error(
+      'This chat’s provider transcript is unavailable. Restore the transcript or reconnect the provider account, then try again.',
+    );
   }
 }
 

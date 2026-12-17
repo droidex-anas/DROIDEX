@@ -9,8 +9,8 @@ coordinates their work and verifies when the task is finished.
 
 Every Project is one record in `projects/records.json` under the DROIDEX profile
 folder, and one folder beside it, `projects/<id>/`. The sidecar's
-`ProjectService` is the only writer of both, and opens them on the first
-Projects command rather than at startup.
+`ProjectService` is the only writer of both. The sidecar opens Projects at
+startup so pending wakes can resume.
 
 The record holds what DROIDEX tracks at run time: the name, the goal in the
 user's words, the working folder, the lead's harness and model, each task's

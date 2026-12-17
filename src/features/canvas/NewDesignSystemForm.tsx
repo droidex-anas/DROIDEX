@@ -8,8 +8,7 @@ import { Button } from '../../components/ui/Button';
 import { DialogActions, DialogBody, DialogTitle } from '../../components/ui/Dialog';
 import { Field, Input } from '../../components/ui/Field';
 import { canvasMessage, CanvasRequestError } from './client';
-import type { DesignSystemSource } from '@droidex/protocol';
-import { MAX_KIT_NAME_LENGTH } from './designSystemDocumentValidation';
+import { MAX_KIT_NAME_LENGTH, type DesignSystemSource } from '@droidex/protocol';
 
 // The sidecar's own bound on kit guidance; a larger file cannot be a DESIGN.md.
 const MAX_DESIGN_MD_BYTES = 16 * 1024;

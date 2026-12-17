@@ -84,27 +84,15 @@ interface Launch {
   error?: string;
 }
 
-type Host = Pick<
-  SessionManager,
-  | 'createAutomaticSession'
-  | 'sessionSummary'
-  | 'isSessionLive'
-  | 'isApprovalPending'
-  | 'pendingApproval'
-  | 'deliverScheduledMessage'
-  | 'providerCatalog'
-  | 'steerRunningTurn'
->;
-
-/** Correlates session creation and runs the launcher's bind before the first provider turn. */
+/** Correlates session creation and commits membership before the first provider turn. */
 export class ProjectSessions implements ProjectPort {
   private readonly launching = new Map<string, Launch>();
   onWorkerStop?: (appSessionId: string) => Promise<void>;
 
-  constructor(private readonly host: Host) {}
+  constructor(private readonly host: SessionManager) {}
 
   get(appSessionId: string): SessionSummary | undefined {
-    return this.host.sessionSummary(appSessionId);
+    return this.host.registry.resolveSummary(appSessionId);
   }
 
   catalog(): Promise<ProviderStatus[]> {
@@ -131,7 +119,8 @@ export class ProjectSessions implements ProjectPort {
     // and that path reports no error at all. Its cleanup can leave a
     // historical row behind, so the question is whether the conversation is
     // open, not whether the manager has heard of it.
-    if (launch.session && !this.host.isSessionLive(launch.session.appSessionId)) return undefined;
+    if (launch.session && !this.host.registry.getLive(launch.session.appSessionId))
+      return undefined;
     return launch.session;
   }
 
@@ -184,7 +173,7 @@ export class ProjectSessions implements ProjectPort {
         sessionPurpose: 'chat' as const,
         interactionMode: 'auto' as const,
       };
-      if (!(await this.host.createAutomaticSession(command, appSessionId, automaticLaunch)))
+      if (!(await this.host.lifecycle.createAutomatic(command, appSessionId, automaticLaunch)))
         return null;
       if (launch.error) throw new Error(launch.error);
       return true;
@@ -217,19 +206,19 @@ export class ProjectSessions implements ProjectPort {
     isCurrent: () => boolean,
     options?: ScheduledTurnOptions,
   ) {
-    return this.host.deliverScheduledMessage(appSessionId, prompt, isCurrent, options);
+    return this.host.lifecycle.deliverScheduled(appSessionId, prompt, isCurrent, options);
   }
 
   isLive(appSessionId: string): boolean {
-    return this.host.isSessionLive(appSessionId);
+    return this.host.registry.getLive(appSessionId) !== undefined;
   }
 
   awaitingApproval(appSessionId: string): boolean {
-    return this.host.isApprovalPending(appSessionId);
+    return this.host.interactions.hasPendingApproval(appSessionId);
   }
 
   pendingApproval(appSessionId: string, requestId?: string) {
-    return this.host.pendingApproval(appSessionId, requestId);
+    return this.host.interactions.pendingApproval(appSessionId, requestId);
   }
 
   steer(
@@ -239,6 +228,6 @@ export class ProjectSessions implements ProjectPort {
     now: boolean,
     delivery?: SteeredReportDelivery,
   ) {
-    return this.host.steerRunningTurn(appSessionId, prompt, isCurrent, now, delivery);
+    return this.host.lifecycle.steerRunningTurn(appSessionId, prompt, isCurrent, now, delivery);
   }
 }

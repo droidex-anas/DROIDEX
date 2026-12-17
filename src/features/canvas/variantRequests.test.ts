@@ -8,7 +8,7 @@ import {
   variantPrompt,
   type VariantSource,
 } from './variantRequests';
-import { MAX_FRAME_NAME_LENGTH } from './wireValidation';
+import { MAX_FRAME_NAME_LENGTH } from '@droidex/protocol';
 
 const source: VariantSource = {
   canvasId: 'cv_1',
