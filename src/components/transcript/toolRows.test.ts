@@ -72,7 +72,7 @@ test('a milestone or a failure breaks a run of lookups and stays visible', () =>
     ...agents(),
   ];
   const out = html(events);
-  assert.match(out, /Didn&#x27;t start/);
+  assert.match(out, /Couldn&#x27;t start/);
   assert.doesNotMatch(out, /twice/);
 });
 
@@ -82,7 +82,7 @@ test('a failed call that its retry recovered shows only the retry', () => {
     ...handoff('T1'),
   ];
   const out = html(events);
-  assert.doesNotMatch(out, /Didn/);
+  assert.doesNotMatch(out, /Couldn/);
   assert.equal(out.match(/handoff/gi)?.length, 1);
 
   // While the retry is still running, the failure is not final either.
@@ -90,14 +90,14 @@ test('a failed call that its retry recovered shows only the retry', () => {
     ...pair('droidex-project___read_handoff', { task: 'T1' }, 'busy', true),
     pair('droidex-project___read_handoff', { task: 'T1' }, '')[0],
   ];
-  assert.doesNotMatch(html(inFlight, true), /Didn/);
+  assert.doesNotMatch(html(inFlight, true), /Couldn/);
 
   // A retry that also failed leaves both failures standing.
   const twice = [
     ...pair('droidex-project___read_handoff', { task: 'T1' }, 'busy', true),
     ...pair('droidex-project___read_handoff', { task: 'T1' }, 'busy', true),
   ];
-  assert.equal(html(twice).match(/Didn/g)?.length, 2);
+  assert.equal(html(twice).match(/Couldn/g)?.length, 2);
 });
 
 test('a retry must name the same target and come after the failure answered', () => {
@@ -110,7 +110,7 @@ test('a retry must name the same target and come after the failure answered', ()
       JSON.stringify({ task: 'T1', content: 'ok' }),
     ),
   ];
-  assert.match(html(otherWorker), /Didn/);
+  assert.match(html(otherWorker), /Couldn/);
 
   // Two calls sent side by side: the second did not see the first fail.
   const [failedCall, failedResult] = pair(
@@ -120,7 +120,7 @@ test('a retry must name the same target and come after the failure answered', ()
     true,
   );
   const [okCall, okResult] = handoff('T1');
-  assert.match(html([failedCall, okCall, failedResult, okResult]), /Didn/);
+  assert.match(html([failedCall, okCall, failedResult, okResult]), /Couldn/);
 });
 
 test('a different input is a different call, never a retry of a failure', () => {
@@ -157,11 +157,47 @@ test('a lookup that fails stays in its run, in view, so settling never remounts 
   assert.equal(renderToolEvents(events).length, 1);
   const out = html(events);
   assert.match(out, /Checked on the workers twice, read 2 handoffs/);
-  assert.match(out, /Didn/);
+  assert.match(out, /Couldn/);
 });
 
 test('stopping a script is an action, not a wait that folds away', () => {
   const kill = () => pair('WaitForScript', { toolCallId: 'x', action: 'kill' }, 'killed');
   const out = html([...kill(), ...kill(), ...kill(), ...kill()]);
   assert.doesNotMatch(out, /Waited for a script/);
+});
+
+test('in a Project, a tool that got through later hides its failures, and one that stood says why', () => {
+  const steps = (events: TranscriptEvent[]) =>
+    renderToStaticMarkup(
+      createElement(
+        ProjectTranscript.Provider,
+        { value: projectTranscript },
+        ...renderToolEvents(events, false, false, undefined, projectTranscript),
+      ),
+    );
+  const plan = (text: string, failed = false) =>
+    pair(
+      'droidex-project___update_plan',
+      { plan: text },
+      failed ? `tasks.0.id: ${text}` : '{}',
+      failed,
+    );
+  const retried = steps([...plan('Too long', true), ...plan('Use T1', true), ...plan('ok')]);
+  assert.doesNotMatch(retried, /Couldn|tasks\.0/);
+  assert.match(retried, /Updated the plan/);
+
+  const stood = steps(
+    pair(
+      'droidex-project___start_agent',
+      { task: 'T1' },
+      'A thread worktree can only be created for a Git repository.',
+      true,
+    ),
+  );
+  assert.match(stood, /Couldn&#x27;t start Schema: this Project has no Git repository yet/);
+  assert.doesNotMatch(stood, />Error</);
+
+  // Loading the Project's own tools is not a step the user reads.
+  const load = pair('ToolSearch', { query: 'select:droidex-project___report' }, 'Loaded 1 tool(s)');
+  assert.equal(steps(load), '');
 });

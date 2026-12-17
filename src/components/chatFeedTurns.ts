@@ -471,6 +471,10 @@ function collapseRun(run: FeedItem[], specContent?: string, running = false): Fe
   if (final) survivors.splice(survivors.indexOf(final) + 1, 0, ...browserCards);
   // No work to fold: survivors already hold any markers in transcript order.
   if (foldables.length === 0) return survivors;
+  // A harness notice with no model work around it, such as Droid's MCP status
+  // at session start, is a notice of its own, not a turn that worked.
+  if (foldables.every(({ item }) => item.type === 'status'))
+    return [...foldables.map(({ item }) => item), ...survivors];
   // A running fold names its latest step only while that step is the turn's
   // tail: once a note or a card follows below it, the fold is just Working.
   const tail = foldables.at(-1);

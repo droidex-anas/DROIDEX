@@ -8,6 +8,7 @@ import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
 import { RemoteLinkIconsContext } from './LinkBadge';
 import { Caret, httpHref, linkify, openLink } from './primitives';
+import { ProjectTranscript } from './projectTranscript';
 import { ProseFileLinks } from './ProseFileLink';
 import { ErrorLine, ToolOutput, ToolPanel } from './row';
 import { ToolActionsContext } from './toolActions';
@@ -432,7 +433,7 @@ function HandoffPreview({ appSessionId, result }: { appSessionId: string; result
   );
 }
 
-function PlanPreview({ args }: { args: Fields }) {
+function PlanPreview({ args, ids }: { args: Fields; ids: boolean }) {
   const tasks = listOf(args.tasks).sort(
     (a, b) => Number(a.order) - Number(b.order) || String(a.id).localeCompare(String(b.id)),
   );
@@ -447,7 +448,7 @@ function PlanPreview({ args }: { args: Fields }) {
           return (
             <li key={String(task.id)} className="flex min-w-0 items-baseline gap-2.5">
               <span className="w-4 shrink-0 text-caption text-muted tabular-nums">{step}</span>
-              <span className="shrink-0 text-muted tabular-nums">{textOf(task.id)}</span>
+              {ids && <span className="shrink-0 text-muted tabular-nums">{textOf(task.id)}</span>}
               <span className="min-w-0 flex-1 truncate text-primary" title={textOf(task.done_when)}>
                 {textOf(task.title)}
               </span>
@@ -462,13 +463,14 @@ function PlanPreview({ args }: { args: Fields }) {
   );
 }
 
-function BriefPreview({ args }: { args: Fields }) {
+// A brief heads with who takes it: outside a Project its role, in one the task's name.
+function BriefPreview({ args, who }: { args: Fields; who: string | undefined }) {
   const may = Array.isArray(args.may_touch)
     ? args.may_touch.flatMap((glob) => textOf(glob) ?? [])
     : [];
   return (
     <div className="space-y-2.5">
-      <MetaLine parts={[textOf(args.role), harnessName(args.harness), textOf(args.model)]} />
+      <MetaLine parts={[who, harnessName(args.harness), textOf(args.model)]} />
       {textOf(args.task_text) && <Prose text={textOf(args.task_text) ?? ''} />}
       <ProseSections
         fields={args}
@@ -815,11 +817,15 @@ const DELIVERY = new Map([
   ['unknown', 'Sent, but delivery was not confirmed'],
 ]);
 
+// In a Project its own names stand in for the ids and roles the calls carry.
+type InProject = NonNullable<React.ContextType<typeof ProjectTranscript>> | null;
+
 function projectPreview(
   tool: string,
   args: Fields,
   answer: Answer,
   appSessionId: string,
+  project: InProject,
 ): ReactNode {
   const result = answer.kind === 'value' ? fieldsOf(answer.value) : {};
   switch (tool) {
@@ -833,9 +839,12 @@ function projectPreview(
     case 'read_handoff':
       return <HandoffPreview appSessionId={appSessionId} result={result} />;
     case 'update_plan':
-      return <PlanPreview args={args} />;
-    case 'start_agent':
-      return <BriefPreview args={args} />;
+      return <PlanPreview args={args} ids={!project} />;
+    case 'start_agent': {
+      const task = textOf(args.task);
+      const who = project ? task && project.taskName(task) : textOf(args.role);
+      return <BriefPreview args={args} who={who} />;
+    }
     case 'answer_agent':
       return <AnswerPreview args={args} />;
     case 'report':
@@ -850,7 +859,7 @@ function projectPreview(
     case 'check_limits':
       return <LimitsPreview result={result} />;
     case 'list_agents':
-      return <AgentsPreview result={result} />;
+      return project ? <project.Agents result={result} /> : <AgentsPreview result={result} />;
     case 'pr_status':
       return <PullRequestPreview result={result} />;
     case 'pr_watch_set':
@@ -1006,8 +1015,10 @@ function droidexPreview(
   args: Fields,
   answer: Answer,
   appSessionId: string,
+  project: InProject,
 ): ReactNode {
-  if (droidex.family === 'project') return projectPreview(droidex.tool, args, answer, appSessionId);
+  if (droidex.family === 'project')
+    return projectPreview(droidex.tool, args, answer, appSessionId, project);
   if (droidex.family === 'chat') return chatPreview(droidex.tool, args, answer);
   return libraryPreview(droidex.tool, args, answer.kind === 'value' ? fieldsOf(answer.value) : {});
 }
@@ -1055,9 +1066,10 @@ export default function ToolDetail({
     ? { kind: 'interrupted', text: output.trim() }
     : readAnswer(output);
   const droidex = droidexTool(event.toolName);
+  const project = useContext(ProjectTranscript);
   let body: ReactNode;
   if (droidex && !error) {
-    body = droidexPreview(droidex, args, answer, event.appSessionId) ?? (
+    body = droidexPreview(droidex, args, answer, event.appSessionId, project) ?? (
       <AnswerView answer={answer} />
     );
   } else if (!droidex) {

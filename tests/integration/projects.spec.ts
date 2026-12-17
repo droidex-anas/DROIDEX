@@ -20,13 +20,13 @@ test('words typed while a message is on its way to the lead stay in the composer
 test("a finished worker's handoff opens in the panel, and Back leads home", async ({ page }) => {
   await openProject(page);
   const panel = page.getByTestId('project-panel');
-  await panel.getByRole('button', { name: /^Done · 1/ }).click();
-  await panel.getByRole('button', { name: 'Open Parser step 1' }).click();
+  await panel.getByRole('button', { name: /^Done 1/ }).click();
+  await panel.getByRole('button', { name: 'Open Parser step 1', exact: true }).click();
   await expect(panel.getByRole('heading', { name: 'Parser step 1' })).toBeVisible();
   const detail = panel.getByTestId('project-worker-detail');
   await expect(detail).toContainText('Done');
   await expect(detail.getByRole('textbox', { name: 'Prompt' })).toHaveCount(0);
-  await detail.getByRole('button', { name: 'Handoff' }).click();
+  await detail.getByRole('button', { name: 'Open handoff' }).click();
   await expect(panel.getByRole('heading', { name: 'Handoff for Parser step 1' })).toBeVisible();
   await expect(panel.getByTestId('project-handoff')).toContainText(
     'The parser handles nested blocks.',
@@ -35,7 +35,7 @@ test("a finished worker's handoff opens in the panel, and Back leads home", asyn
   await expect(detail).toBeVisible();
   await panel.getByRole('button', { name: 'Back' }).click();
   await expect(panel.getByRole('heading', { name: 'Tasks' })).toBeFocused();
-  await expect(panel.getByRole('button', { name: /^Done · 1/ })).toHaveAttribute(
+  await expect(panel.getByRole('button', { name: /^Done 1/ })).toHaveAttribute(
     'aria-expanded',
     'true',
   );
@@ -45,24 +45,25 @@ test('a task with several workers lists each under it and opens the one picked',
   page,
 }) => {
   const bridge = await openProject(page);
-  await expect(page.getByRole('heading', { level: 1 })).toContainText('1 of 2 done');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(PROJECT.name);
   await expect(page.getByTestId('sidebar-project-waiting')).toHaveCount(0);
   const panel = page.getByTestId('project-panel');
   await expect(panel.getByRole('tab')).toHaveCount(0);
-  await expect(panel.getByRole('button', { name: /^Done · 1/ })).toBeVisible();
-  await expect(panel.getByRole('button', { name: 'Open pull request #7' })).toHaveCount(1);
-
-  const task = panel.getByRole('list', { name: 'Workers on Parser step 2' });
-  const workers = task.getByTestId('project-worker');
-  await expect(workers).toHaveCount(2);
+  await expect(panel.getByRole('button', { name: /^Done 1/ })).toBeVisible();
+  const task = panel.getByTestId('project-task').filter({ hasText: 'Parser step 2' });
+  // The pull request shows on its task's row and once more on the outputs shelf.
+  await expect(task.getByRole('button', { name: 'Open pull request #7' })).toHaveCount(1);
   await expect(
-    workers.getByRole('button', { name: 'Open Parser step 2 on Droid', exact: true }),
+    panel
+      .getByRole('region', { name: 'Outputs' })
+      .getByRole('button', { name: 'Open pull request #7' }),
   ).toHaveCount(1);
-  const reviewer = workers.filter({
-    has: page.getByRole('button', { name: 'Open Review parser changes on Claude Code' }),
-  });
 
-  await reviewer.click();
+  await expect(task.getByTestId('project-worker')).toHaveCount(2);
+  await expect(
+    task.getByRole('button', { name: 'Open Parser step 2 on Droid', exact: true }),
+  ).toHaveCount(1);
+  await task.getByRole('button', { name: 'Open Review parser changes on Claude Code' }).click();
   const detail = panel.getByTestId('project-worker-detail');
   await expect(panel.getByRole('heading', { name: 'Review parser changes' })).toBeVisible();
   await expect(detail).toContainText('Shared withParser step 2');
@@ -164,7 +165,7 @@ test('a lead question about a paused task asks in the chat, and the panel only m
   await expect(needsYou).not.toContainText('Should the old tokenizer');
   await expect(panel.getByRole('textbox')).toHaveCount(0);
   await expect(panel.getByRole('region', { name: 'Paused' })).toHaveCount(0);
-  await needsYou.getByRole('button', { name: 'Open Parser step 3' }).click();
+  await needsYou.getByRole('button', { name: 'Open Parser step 3', exact: true }).click();
   await expect(panel.getByTestId('project-worker-detail')).toContainText('Paused');
 });
 
@@ -224,10 +225,15 @@ test('a task waiting on the user keeps its workers and outputs in the panel whil
   const panel = page.getByTestId('project-panel');
   const needsYou = panel.getByTestId('project-needs-you');
   await expect(needsYou.getByTestId('project-task')).toHaveCount(1);
-  const workers = needsYou.getByRole('list', { name: 'Workers on Parser step 3' });
-  await expect(workers.getByTestId('project-worker')).toHaveCount(2);
-  await expect(needsYou.getByRole('button', { name: 'Tokenizer report' })).toBeVisible();
-  await workers.getByTestId('project-worker').filter({ hasText: 'Done' }).click();
+  const workers = needsYou.getByTestId('project-worker');
+  await expect(workers).toHaveCount(2);
+  await expect(
+    panel
+      .getByRole('region', { name: 'Outputs' })
+      .getByRole('button', { name: 'Open Tokenizer report' }),
+  ).toBeVisible();
+  // Faces keep the task's order of workers: the second is the one that finished.
+  await workers.nth(1).click();
   await expect(panel.getByTestId('project-worker-detail')).toContainText('Done');
 });
 
@@ -258,15 +264,12 @@ test('a task no worker has started shows what done means from the keyboard', asy
       },
     ],
   });
-  const details = page.getByRole('button', { name: 'Details of Parser step 3' });
-  await details.focus();
-  await page.keyboard.press('Enter');
-  await expect(details).toHaveAttribute('aria-expanded', 'true');
-  await expect(page.getByTestId('project-panel').getByText('Tests pass')).toBeVisible();
-  await expect(details).toBeFocused();
-  await page.keyboard.press('Enter');
-  await expect(details).toHaveAttribute('aria-expanded', 'false');
-  await expect(details).toBeFocused();
+  const row = page.getByRole('group', { name: 'Parser step 3, Not started yet' });
+  // Focus that follows a key press is keyboard focus, which shows the card.
+  await page.keyboard.press('Shift');
+  await row.focus();
+  await expect(page.getByRole('tooltip')).toContainText('Done when Tests pass');
+  await expect(row).toBeFocused();
 });
 
 test('on a narrow window the panel resizes within the room it is shown in', async ({ page }) => {

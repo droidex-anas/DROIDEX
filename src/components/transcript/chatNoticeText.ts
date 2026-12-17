@@ -17,9 +17,10 @@ const MESSAGE_PREFIXES = [
 export const PROJECT_WAKE_PREFIX = 'From DROIDEX, not the user: your Project woke you.';
 const PROJECT_WAKE_HEAD = /^(.+?) \(wake [0-9a-f]{8}-[0-9a-f-]{27}\):$/;
 const REPORT_PREFIX = 'From DROIDEX, not the user: chats you started finished a turn.';
-// The wake heads (projectMessages.ts) that carry the user's or a worker's words.
+// The wake heads (projectMessages.ts) that carry the user's or a worker's words, and a time's note.
 const USER_WAKE = 'The user sent a message';
-const WORKER_WAKE = 'A worker reported';
+export const WORKER_WAKE = 'A worker reported';
+export const TIME_WAKE = 'A wake you set went off';
 // How the sidecar heads a worker's question (workerTools.ts) and its harness's own requests (ProjectRuntime.ts).
 const WORKER_ASKED = /^(T[1-9][0-9]?) (?:choice|blocker) \(request /;
 const WORKER_ASKING = /^(T[1-9][0-9]?) is asking (for permission|a question) \(/;
@@ -52,8 +53,36 @@ export interface ChatNotice {
   /** Who spoke, drawn, such as a Project worker's face; the notice's own mark otherwise. */
   mark?: ReactNode;
   body: string;
+  /** The row's line when the body's opening is not what it says, such as a brief's title. */
+  preview?: string;
   /** Words the user wrote, or one agent's words to another, passed on by DROIDEX. */
   from?: 'user' | 'agent';
+}
+
+// Droid's word at session start that some MCP servers did not connect, then one
+// "- <server>: failed: <why>" line each.
+const MCP_STATUS = /^MCP status: [^\n]*tools are unavailable/;
+const MCP_SERVER = /^- ([^:\n]+): /gm;
+const FIRST_SENTENCE = /^[^\n]*?[.!?](?=\s)/;
+
+/**
+ * A harness status that says more than one line can: one notice naming it,
+ * opening onto the whole text. Undefined for a status of one sentence.
+ */
+export function statusNotice(text: string): ChatNotice | undefined {
+  if (MCP_STATUS.test(text))
+    return {
+      lead: 'Some tools are unavailable',
+      body: text,
+      preview: [...text.matchAll(MCP_SERVER)].map((server) => server[1]).join(', '),
+    };
+  const first = FIRST_SENTENCE.exec(text.trim())?.[0];
+  return first && first !== text.trim() ? { lead: first, body: text } : undefined;
+}
+
+/** Whether a status is Droid's MCP notice, which a Project's chats leave out. */
+export function isToolsStatus(text: string): boolean {
+  return MCP_STATUS.test(text);
 }
 
 export type ProjectNotices = (text: string) => ChatNotice[] | null | undefined;
@@ -86,7 +115,7 @@ export function chatNotices(
   if (project !== undefined) return project;
   if (text.startsWith(PROJECT_WAKE_PREFIX)) return projectWakeNotices(text);
   if (LEGACY_WAKE_PREFIXES.some((prefix) => text.startsWith(prefix)))
-    return wakes(text, MESSAGE_HEAD, reporter);
+    return wakes(text, MESSAGE_HEAD, describeWake);
   const brief = legacyBrief(text);
   return brief ? [brief] : null;
 }
@@ -109,23 +138,25 @@ function reports(text: string): ChatNotice[] | null {
   return shown(found);
 }
 
+/** How one wake section reads, from its head and its words. */
+export type DescribeWake = (head: string, body: string) => ChatNotice;
+
+// A worker's report reads as one line; every other section as it was written.
+const describeWake: DescribeWake = (head, body) =>
+  head === WORKER_WAKE ? reporter(body) : { lead: head, body };
+
 /**
- * A Project wake's notices, one per section. A worker's report reads as one
- * line `describe` writes from its words; inside a Project, the Project names
- * the worker.
+ * A Project wake's notices, one per section. Inside a Project, `describe`
+ * names the worker that reported and reads the notes the sidecar set.
  */
 export function projectWakeNotices(
   text: string,
-  describe: (report: string) => ChatNotice = reporter,
+  describe: DescribeWake = describeWake,
 ): ChatNotice[] | null {
   return wakes(text, PROJECT_WAKE_HEAD, describe);
 }
 
-function wakes(
-  text: string,
-  heading: RegExp,
-  describe: (report: string) => ChatNotice,
-): ChatNotice[] | null {
+function wakes(text: string, heading: RegExp, describe: DescribeWake): ChatNotice[] | null {
   const found: ChatNotice[] = [];
   for (const line of text.split('\n')) {
     const head = heading.exec(line);
@@ -136,12 +167,12 @@ function wakes(
       if (last) last.body += `${line}\n`;
     }
   }
-  // A report is the worker's words to the lead; the user reads the lead's summary instead.
   return shown(
-    found.map((notice) => (notice.lead === WORKER_WAKE ? describe(notice.body) : notice)),
+    found.map((notice) => (notice.from === 'user' ? notice : describe(notice.lead, notice.body))),
   );
 }
 
+// A report is the worker's words to the lead; the user reads the lead's summary instead.
 function reporter(report: string): ChatNotice {
   const asking = WORKER_ASKING.exec(report);
   const asked = WORKER_ASKED.exec(report);

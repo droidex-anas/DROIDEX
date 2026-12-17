@@ -15,7 +15,7 @@ import {
 import type { SessionActivityStatus } from '@droidex/protocol';
 import { ACTIVITY_LABELS } from '../lib/sidebarActivity';
 
-type GlyphStatus = SessionActivityStatus | 'queued' | 'waiting';
+export type GlyphStatus = SessionActivityStatus | 'queued' | 'waiting';
 const LABELS: Record<GlyphStatus, string> = {
   ...ACTIVITY_LABELS,
   queued: 'Queued',

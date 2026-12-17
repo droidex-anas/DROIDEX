@@ -1,15 +1,15 @@
-import { GitPullRequest, Worktree } from '@droidex/icons';
-import type { ProviderKind } from '@droidex/protocol';
+import { FileDiff, GitPullRequest, Worktree } from '@droidex/icons';
+import type { ProjectWorkerView, ProviderKind } from '@droidex/protocol';
 import { shallowEqual, useStoreSelector } from '../../hooks/useStore';
+import { prKind } from '../../lib/github';
 import { openExternal } from '../../lib/onboarding';
-import { ModelIcon, shortModelName } from '../../components/ModelIcon';
+import { shortModelName } from '../../components/ModelIcon';
+import { PrStateIcon } from '../../components/environment/GithubIcons';
 import { Chip } from '../../components/ui/Chip';
 import { Tooltip } from '../../components/ui/Tooltip';
-import {
-  PROVIDER_LABELS,
-  PROVIDER_MARKS,
-  providerModelCatalog,
-} from '../providers/providerIdentity';
+import type { PrChecksRollup } from '../../types/vcs';
+import { PROVIDER_LABELS, providerModelCatalog } from '../providers/providerIdentity';
+import { workerPullRequest } from './workerPullRequest';
 import { ProjectAgentAvatar } from './ProjectAgentAvatar';
 import type { ProjectAgent } from './projectNames';
 import type { StatusWords } from './statusWords';
@@ -31,12 +31,23 @@ function pullRequestNumber(url: string): string | undefined {
   return /\/pull\/(\d+)/.exec(url)?.[1];
 }
 
-/** Opens a worker's pull request on GitHub. */
-export function PullRequestChip({ url }: { url: string }) {
+/**
+ * Opens a worker's pull request on GitHub. With what its chat or watch last
+ * read of it, the mark tells its state and its checks.
+ */
+export function PullRequestChip({
+  url,
+  read,
+}: {
+  url: string;
+  read?: { state: string; isDraft: boolean; checks?: PrChecksRollup | null };
+}) {
   const number = pullRequestNumber(url);
   return (
     <Chip
-      icon={GitPullRequest}
+      icon={
+        read ? <PrStateIcon kind={prKind(read)} size={14} checks={read.checks} /> : GitPullRequest
+      }
       title={url}
       aria-label={number ? `Open pull request #${number}` : 'Open pull request'}
       onClick={() => {
@@ -45,6 +56,28 @@ export function PullRequestChip({ url }: { url: string }) {
       className="shrink-0"
     >
       {number ? `#${number}` : 'PR'}
+    </Chip>
+  );
+}
+
+/** A worker's pull request as its chat and its Auto-fix watch last read it. */
+export function useWorkerPullRequest(worker: ProjectWorkerView | undefined) {
+  const id = worker?.appSessionId;
+  const metadata = useStoreSelector((state) =>
+    id && id in state.chatMetadata ? state.chatMetadata[id] : undefined,
+  );
+  const watch = useStoreSelector((state) =>
+    id && id in state.prAutoFixWatches ? state.prAutoFixWatches[id] : undefined,
+  );
+  return worker ? workerPullRequest(worker.pullRequestUrl, metadata, watch)?.pr : undefined;
+}
+
+/** How many files a worker's checkout changed, when it last reported; opens the worker. */
+export function FilesChip({ count, onOpen }: { count: number; onOpen: () => void }) {
+  const files = `${String(count)} ${count === 1 ? 'file' : 'files'}`;
+  return (
+    <Chip icon={FileDiff} aria-label={`${files} changed`} onClick={onOpen} className="shrink-0">
+      {files}
     </Chip>
   );
 }
@@ -61,22 +94,8 @@ export function SharedWorktreeMark({ from }: { from: ProjectAgent }) {
   );
 }
 
-/**
- * A model's name short enough for a row: DroidProxy's prefix, a trailing
- * bracketed or parenthesised qualifier, a raw id's namespace, and the brand
- * its harness already names ("Claude Code · Opus 5.5") come off.
- */
-function shortModel(name: string, harness: string): string {
-  const short = shortModelName(name);
-  const qualifier = short.search(/\s[[(]/);
-  const trimmed = qualifier > 0 ? short.slice(0, qualifier) : short;
-  if (!trimmed.includes(' ')) return trimmed.split(':').at(-1) ?? trimmed;
-  const brand = `${harness.split(' ')[0]} `;
-  return trimmed.startsWith(brand) ? trimmed.slice(brand.length) : trimmed;
-}
-
 /** The model's catalog name, or its id when the catalog no longer lists it. */
-function useModelName(provider: ProviderKind, modelId: string | undefined) {
+export function useModelName(provider: ProviderKind, modelId: string | undefined) {
   const { models, statuses } = useStoreSelector(
     (state) => ({ models: state.models, statuses: state.providerStatuses }),
     shallowEqual,
@@ -89,18 +108,15 @@ function useModelName(provider: ProviderKind, modelId: string | undefined) {
 }
 
 /**
- * The harness and a short model name, such as "Codex · GPT-5"; the full name
- * shows on hover. The harness's mark leads it only where no avatar on the line
- * already carries it.
+ * The harness and the model as the composer's chip names it, such as
+ * "Codex · GPT-6.2 Sol"; the full name shows on hover.
  */
-export function WorkerHarness({
+function WorkerHarness({
   provider,
   modelId,
-  mark = false,
 }: {
   provider: ProviderKind;
   modelId: string | undefined;
-  mark?: boolean;
 }) {
   const model = useModelName(provider, modelId);
   const harness = PROVIDER_LABELS[provider];
@@ -110,11 +126,8 @@ export function WorkerHarness({
       label={model ? `${harness} · ${model}` : harness}
       className="pointer-events-auto relative flex min-w-0"
     >
-      <span className="flex min-w-0 items-center gap-1.5 text-caption text-muted">
-        {mark && <ModelIcon provider={PROVIDER_MARKS[provider]} size={12} />}
-        <span className="truncate">
-          {model ? `${harness} · ${shortModel(model, harness)}` : harness}
-        </span>
+      <span className="truncate text-caption text-muted">
+        {model ? `${harness} · ${shortModelName(model)}` : harness}
       </span>
     </Tooltip>
   );

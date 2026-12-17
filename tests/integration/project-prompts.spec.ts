@@ -168,7 +168,10 @@ test('a gated worker prompt asks once in the chat, as Approve and Deny with no r
   const panel = page.getByTestId('project-panel');
   await expect(panel.getByRole('button', { name: /Approve|Deny/ })).toHaveCount(0);
   await expect(
-    panel.getByRole('list', { name: 'Workers on Parser step 2' }).getByTestId('project-worker'),
+    panel
+      .getByTestId('project-task')
+      .filter({ hasText: 'Parser step 2' })
+      .getByTestId('project-worker'),
   ).toHaveCount(2);
   await prompt.getByRole('button', { name: 'Open Parser step 2' }).click();
   await expect(page.getByTestId('project-worker-detail')).toContainText('Working');

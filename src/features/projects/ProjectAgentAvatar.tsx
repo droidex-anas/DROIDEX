@@ -1,69 +1,23 @@
-import type { CSSProperties } from 'react';
 import { Project } from '@droidex/icons';
-import { AgentAvatar } from '../../components/AgentAvatar';
 import { ModelIcon } from '../../components/ModelIcon';
-import { pixelCreature } from '../../lib/pixelCreature';
-import { PROVIDER_MARKS } from '../providers/providerIdentity';
+import { PROVIDER_LABELS, PROVIDER_MARKS } from '../providers/providerIdentity';
 import type { ProjectAgent } from './projectNames';
 
 /**
  * `sm` leads a name in a chat row or a chip, `md` a panel row, `lg` the worker
- * view's title. The radius keeps one ratio to the tile across the sizes.
+ * view's title. `md` draws the mark at the sidebar's chat-row size.
  */
 const SIZES = {
-  sm: { box: 18, face: 12.5, badge: 10, radius: 'rounded-xs' },
-  md: { box: 20, face: 15, badge: 10, radius: 'rounded-xs' },
-  lg: { box: 28, face: 20, badge: 13, radius: 'rounded-sm' },
+  sm: { box: 18, mark: 12, radius: 'rounded-xs' },
+  md: { box: 20, mark: 14, radius: 'rounded-xs' },
+  lg: { box: 28, mark: 18, radius: 'rounded-sm' },
 };
 export type AvatarSize = keyof typeof SIZES;
 
-// The clear gap around the harness badge, and between stacked tiles.
-const RING_PX = 1.5;
-
-const px = (value: number) => `${String(value)}px`;
-
-function masked(mask: string): CSSProperties {
-  return { maskImage: mask, WebkitMaskImage: mask };
-}
-
-/** The agent's tile: a worker's creature on a wash of its own colour, the lead's flag on a neutral one. */
-function AgentTile({
-  agent: { face },
-  size,
-  style,
-}: {
-  agent: ProjectAgent;
-  size: AvatarSize;
-  style?: CSSProperties;
-}) {
-  const { box, face: inner, radius } = SIZES[size];
-  // Faces span whole 2.5px cells, inset on the half pixel, so they stay crisp on a 2x screen.
-  const inset = Math.floor(box - inner) / 2;
-  const lead = face.kind === 'lead';
-  // The tile's alpha is a theme token (index.css), so the wash shows on light and dark alike.
-  const wash = lead
-    ? undefined
-    : `color-mix(in srgb, ${pixelCreature(face.seed).color} var(--agent-tile, 20%), transparent)`;
-  return (
-    <span
-      className={`block shrink-0 ${radius} ${lead ? 'bg-active text-secondary' : ''}`}
-      style={{ width: box, height: box, padding: inset, background: wash, ...style }}
-    >
-      {lead ? (
-        <Project className="block" style={{ width: inner, height: inner }} />
-      ) : (
-        <AgentAvatar seed={face.seed} size={inner} working={face.working} />
-      )}
-    </span>
-  );
-}
-
 /**
- * An agent of a Project: a worker is a pixel creature seeded by the Project
- * and the worker, so two workers on one task look different and one worker
- * looks the same everywhere; the lead is the Projects flag. Its harness's
- * mark sits on the tile's bottom-right corner, half outside, in a hole cut
- * from the tile rather than on a fill, so it reads on any surface.
+ * An agent of a Project: a quiet tile holding its harness's mark, or the
+ * Projects flag for the lead. Two workers on one harness look alike; their
+ * names tell them apart wherever they are shown.
  */
 export function ProjectAgentAvatar({
   agent,
@@ -72,57 +26,52 @@ export function ProjectAgentAvatar({
   agent: ProjectAgent;
   size?: AvatarSize;
 }) {
-  const { box, badge } = SIZES[size];
-  const centre = box - badge / 6;
-  const hole = badge / 2 + RING_PX;
-  const cut = `radial-gradient(circle at ${px(centre)} ${px(centre)}, transparent ${px(hole)}, black ${px(hole + 0.5)})`;
+  const { box, mark, radius } = SIZES[size];
   return (
     <span
       aria-hidden="true"
-      className="relative block shrink-0"
+      className={`flex shrink-0 items-center justify-center bg-active text-secondary ${radius}`}
       style={{ width: box, height: box }}
     >
-      <AgentTile agent={agent} size={size} style={masked(cut)} />
-      <span
-        className="absolute flex items-center justify-center"
-        style={{ width: badge, height: badge, left: centre - badge / 2, top: centre - badge / 2 }}
-      >
-        <ModelIcon provider={PROVIDER_MARKS[agent.harness]} size={badge} />
-      </span>
+      {agent.lead ? (
+        <Project className="block" style={{ width: mark, height: mark }} />
+      ) : (
+        <ModelIcon provider={PROVIDER_MARKS[agent.harness]} size={mark} />
+      )}
     </span>
   );
 }
 
-/**
- * A task's workers overlapping by a quarter of a tile, later ones on top. A
- * covered tile is cut short of the one above it, and only the topmost shows
- * its harness, since the others' corners lie under it.
- */
+/** A task's workers side by side; with `onOpen` each tile is a button that opens its worker. */
 export function ProjectAgentStack({
   agents,
   size = 'md',
+  onOpen,
 }: {
   agents: readonly ProjectAgent[];
   size?: AvatarSize;
+  onOpen?: (agent: ProjectAgent) => void;
 }) {
-  const { box } = SIZES[size];
-  const overlap = Math.round(box / 4);
-  const edge = box - overlap - RING_PX;
-  const covered = masked(`linear-gradient(to right, black ${px(edge)}, transparent ${px(edge)})`);
   return (
-    <span aria-hidden="true" className="flex shrink-0 items-center">
-      {agents.map((agent, index) =>
-        index === agents.length - 1 ? (
-          <ProjectAgentAvatar key={agent.key} agent={agent} size={size} />
-        ) : (
-          <AgentTile
+    <span className="flex shrink-0 items-center gap-1">
+      {agents.map((agent) => {
+        const avatar = <ProjectAgentAvatar agent={agent} size={size} />;
+        if (!onOpen) return <span key={agent.key}>{avatar}</span>;
+        return (
+          <button
             key={agent.key}
-            agent={agent}
-            size={size}
-            style={{ ...covered, marginRight: -overlap }}
-          />
-        ),
-      )}
+            type="button"
+            data-testid="project-worker"
+            aria-label={`Open ${agent.name} on ${PROVIDER_LABELS[agent.harness]}`}
+            onClick={() => {
+              onOpen(agent);
+            }}
+            className={`${SIZES[size].radius} transition-opacity hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring`}
+          >
+            {avatar}
+          </button>
+        );
+      })}
     </span>
   );
 }

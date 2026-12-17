@@ -23,30 +23,29 @@ export function shownTaskState(task: ProjectTaskView): ShownTaskState {
 }
 
 /**
- * The Tasks panel's groups below Needs you. `needsYou` holds the tasks whose
- * requests Needs you already shows; a task with no worker running is listed
- * there alone, as `held`, even when it is done. One that waits on the user
- * stays in Running until its request reaches Needs you.
+ * The Tasks panel's four groups. `needsYou` holds the tasks whose requests the
+ * lead's chat asks: such a task is listed under Needs you even while a worker
+ * on it runs or when it is done. A paused task needs the user too; a queued
+ * one is up next; the lead checking a result is still running. One that waits
+ * on the user stays in Running until its request arrives.
  */
 export function groupTasks(
   tasks: readonly ProjectTaskView[],
   needsYou: Pick<ReadonlySet<string>, 'has'>,
 ) {
-  const running: ProjectTaskView[] = [];
-  const checking: ProjectTaskView[] = [];
-  const paused: ProjectTaskView[] = [];
-  const upNext: ProjectTaskView[] = [];
-  const done: ProjectTaskView[] = [];
-  const held: ProjectTaskView[] = [];
+  const groups = {
+    needsYou: [] as ProjectTaskView[],
+    running: [] as ProjectTaskView[],
+    upNext: [] as ProjectTaskView[],
+    done: [] as ProjectTaskView[],
+  };
   for (const task of tasks) {
     const state = shownTaskState(task);
-    if (state === 'working' || state === 'queued') running.push(task);
-    else if (state === 'planned') upNext.push(task);
-    else if (needsYou.has(task.id)) held.push(task);
-    else if (state === 'done') done.push(task);
-    else if (state === 'paused') paused.push(task);
-    else if (state === 'checking') checking.push(task);
-    else running.push(task);
+    if (needsYou.has(task.id) || state === 'paused') groups.needsYou.push(task);
+    else if (state === 'working') groups.running.push(task);
+    else if (state === 'queued' || state === 'planned') groups.upNext.push(task);
+    else if (state === 'done') groups.done.push(task);
+    else groups.running.push(task);
   }
-  return { running, checking, paused, upNext, done, held };
+  return groups;
 }

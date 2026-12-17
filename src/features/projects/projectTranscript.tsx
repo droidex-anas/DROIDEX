@@ -3,19 +3,35 @@ import {
   PROJECT_WAKE_PREFIX,
   projectWakeNotices,
   shown,
+  TIME_WAKE,
+  WORKER_WAKE,
   type ChatNotice,
   type ProjectNotices,
 } from '../../components/transcript/chatNoticeText';
 import { ProjectAgentAvatar } from './ProjectAgentAvatar';
-import { findTask, findWorker, leadAgent, plainWords, workerAgent } from './projectNames';
+import { AgentsDetail } from './AgentsDetail';
+import {
+  findTask,
+  findWorker,
+  leadAgent,
+  sidecarName,
+  taskName,
+  workerAgent,
+} from './projectNames';
 import { ProjectUpdate, ReplyOutputs } from './ProjectUpdate';
 import { projectToolLabel } from './projectToolLabel';
+import { projectSteps } from './projectSteps';
 
 // Written by the sidecar's lead tools (leadTools.ts) into a worker's chat.
 const FORWARDED = /^Forwarded from project chat \(user message [^)\r\n]+\):\n\n/;
 const FROM_LEAD = 'From the lead:\n\n';
-const BRIEF = /^(?:You are continuing T[1-9][0-9]?\. [^\n]*\n\n)?# T[1-9][0-9]?: [^\n]*\ngoal: /;
-const BRIEF_HEADING = /^# T[1-9][0-9]?: /m;
+// A restarted worker's brief opens with the sidecar's word to it (leadTools.ts),
+// which the user has no use for.
+const CONTINUING = /^You are continuing T[1-9][^\n]*\n\n/;
+const BRIEF = /^# T[1-9][0-9]?: [^\n]*\ngoal: /;
+const BRIEF_HEADING = /^# T[1-9][0-9]?: /;
+// A brief's goal line, to its first full stop.
+const GOAL = /^goal: (.+?(?:[.!?](?=\s)|$))/m;
 // A report's status (formats.ts HANDOFF_STATUSES) as what the worker did.
 const REPORTED = new Map([
   ['done', 'finished'],
@@ -24,11 +40,38 @@ const REPORTED = new Map([
   ['stopped', 'stopped'],
   ['working', 'sent an update'],
 ]);
+// The notes the sidecar sets on its own time wakes (ProjectRuntime.ts), in
+// either naming (projectNames.ts): "T1: …" or "Add auth tests (T1): …".
+const CONTINUES = /^(.+?): ([\s\S]*?)DROIDEX continues (.+) on (\S[^\n]*) then\.$/;
+const RETRIES = /^(.+?): DROIDEX tries again to continue (.+) after its reset\.$/;
+const LEAD_STOPPED = /^You stopped: ([\s\S]+?) Carry on from where you were\.$/;
+const WAITED = 'The user chose to wait for the reset.';
+const WOKE = 'The lead woke at the time it set';
+const RESET = 'The lead woke after a limit reset';
+
 // How a worker's report, question or request opens in the lead's wake
 // (ProjectService.report, workerTools.ask, ProjectRuntime.wakeForWorkerPrompt);
 // older chats name only the task.
 const WORKER_LINE =
   /^(T[1-9][0-9]?)(?: \((W[1-9][0-9]*)[^)]*\))? (?:reported ([a-z ]+?):|(?:choice|blocker) \(request |is asking (for permission|a question) \()/;
+
+/**
+ * All a Project's transcript reads of it: its lead's harness, and each task's
+ * and worker's name, face and state. Every row reads the transcript, so it is
+ * rebuilt only when one of these changes, not on each snapshot.
+ */
+export function projectTranscriptKey(project: ProjectView): string {
+  return JSON.stringify([
+    project.id,
+    project.lead.provider,
+    project.tasks.map((task) => [
+      task.id,
+      task.title,
+      task.state,
+      task.workers.map((worker) => [worker.id, worker.title, worker.harness, worker.state]),
+    ]),
+  ]);
+}
 
 /** The Projects side of a transcript, naming the agents of this Project. */
 export function projectTranscriptFor(project: ProjectView) {
@@ -47,8 +90,42 @@ export function projectTranscriptFor(project: ProjectView) {
     return {
       lead: said,
       body: '',
-      ...(worker && { mark: <ProjectAgentAvatar agent={workerAgent(project, worker)} /> }),
+      ...(worker && { mark: <ProjectAgentAvatar agent={workerAgent(worker)} /> }),
     };
+  };
+
+  // A note the sidecar set reads with names; one it did not, or cannot be read, is only a label.
+  const describeTime = (note: string): ChatNotice => {
+    const text = note.trim();
+    const continues = CONTINUES.exec(text);
+    if (continues) {
+      const [, task, summary, worker, harness] = continues;
+      const named = [sidecarName(project, task), sidecarName(project, worker)];
+      if (named[0] && named[1])
+        return {
+          lead: RESET,
+          body: `${named[0]}: ${summary}DROIDEX continues ${named[1]} on ${harness} then.`,
+        };
+    }
+    const retries = RETRIES.exec(text);
+    if (retries) {
+      const named = [sidecarName(project, retries[1]), sidecarName(project, retries[2])];
+      if (named[0] && named[1])
+        return {
+          lead: RESET,
+          body: `${named[0]}: DROIDEX tries again to continue ${named[1]} after its reset.`,
+        };
+    }
+    const stopped = LEAD_STOPPED.exec(text);
+    if (stopped) return { lead: RESET, body: `The lead stopped: ${stopped[1]}` };
+    if (text.startsWith(WAITED)) return { lead: RESET, body: WAITED };
+    return { lead: WOKE, body: '' };
+  };
+
+  const describeWake = (head: string, body: string): ChatNotice => {
+    if (head === WORKER_WAKE) return describeReport(body);
+    if (head === TIME_WAKE) return describeTime(body);
+    return { lead: head, body };
   };
 
   const notices: ProjectNotices = (text) => {
@@ -65,23 +142,32 @@ export function projectTranscriptFor(project: ProjectView) {
       return shown([
         { lead: 'From the lead', mark: lead, body: text.slice(FROM_LEAD.length), from: 'agent' },
       ]);
-    if (BRIEF.test(text))
+    const brief = text.trim().replace(CONTINUING, '');
+    if (BRIEF.test(brief))
       return [
         {
           lead: 'Brief from the lead',
           mark: lead,
-          body: plainWords(project, text.trim().replace(BRIEF_HEADING, '# ')),
+          // Only the heading is the sidecar's: its task id goes, the title stays.
+          body: brief.replace(BRIEF_HEADING, '# '),
+          // The goal's first sentence, not the title and label above it.
+          preview: GOAL.exec(brief)?.[1],
           from: 'agent',
         },
       ];
-    if (text.startsWith(PROJECT_WAKE_PREFIX)) return projectWakeNotices(text, describeReport);
+    if (text.startsWith(PROJECT_WAKE_PREFIX)) return projectWakeNotices(text, describeWake);
     return undefined;
   };
 
   return {
     labelTool: projectToolLabel(project),
+    ...projectSteps(project),
     notices,
     Update: ProjectUpdate,
     ReplyOutputs,
+    taskName: (taskId: string) => taskName(project, taskId),
+    Agents: function Agents({ result }: { result: Record<string, unknown> }) {
+      return <AgentsDetail project={project} result={result} />;
+    },
   };
 }
