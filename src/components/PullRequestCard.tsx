@@ -22,8 +22,9 @@ interface ShownPullRequest {
 }
 
 /* A pull request as the link hover card shows one, laid in place: where it
-   lives, its title, its state and facts, and under them the Auto-fix switch.
-   The face opens the PR; the switch sits outside that button. */
+   lives, its title, its state and facts, and under them the Auto-fix switch or
+   what another watcher says. The face opens the PR; the switch sits outside
+   that button. */
 export function PullRequestCard({
   pr,
   detail = null,
@@ -31,6 +32,7 @@ export function PullRequestCard({
   watch,
   activity,
   autoFixFor,
+  children,
   'data-testid': testId,
 }: {
   pr: ShownPullRequest;
@@ -42,6 +44,8 @@ export function PullRequestCard({
   activity?: string;
   /** The chat whose Auto-fix can watch the PR; without one there is no switch. */
   autoFixFor?: string;
+  /** A row under the face, such as who else watches the PR. */
+  children?: ReactNode;
   'data-testid'?: string;
 }) {
   return (
@@ -64,6 +68,7 @@ export function PullRequestCard({
         />
       </button>
       {autoFixFor && <AutoFixPr surface="card" appSessionId={autoFixFor} pr={pr} />}
+      {children}
     </Card>
   );
 }

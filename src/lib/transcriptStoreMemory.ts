@@ -386,6 +386,7 @@ export function pruneRemovedSessionState(
   return {
     ...state,
     sessionLastSeen: pruneSessionRecord(state.sessionLastSeen, retainedSessionIds),
+    pullRequestUpdates: pruneSessionRecord(state.pullRequestUpdates, retainedSessionIds),
     inactiveTranscriptOrder:
       inactiveTranscriptOrder.length === state.inactiveTranscriptOrder.length
         ? state.inactiveTranscriptOrder

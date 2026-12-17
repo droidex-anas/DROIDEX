@@ -60,7 +60,11 @@ import { readSessionFileHead, readSessionStart } from './sessionFileHead.js';
 import { droidexHistoryDir } from './droidexPaths.js';
 import { altSessionRoots } from './droidProfiles.js';
 import { SESSION_SETTINGS } from './historyWriteStatements.js';
-import { HistoryTranscriptWindow } from './historyTranscriptWindow.js';
+import {
+  HistoryTranscriptWindow,
+  type TranscriptWindow,
+  type TranscriptWindowOptions,
+} from './historyTranscriptWindow.js';
 
 const SUMMARY_ROWS_SQL = `
   SELECT app_sessions.*, p.value_json AS droid_profile_json, t.value_json AS project_tools_json,
@@ -609,8 +613,8 @@ export function invalidateSessionTranscripts(): void {
 export function loadSessionTranscriptWindow(
   appSessionId: string,
   chainProviderSessionIds: string[],
-  opts: { cursor?: string; limit?: number; role?: SessionRole; fullText?: boolean } = {},
-): Promise<{ events: TranscriptEvent[]; olderCursor?: string }> {
+  opts: TranscriptWindowOptions = {},
+): Promise<TranscriptWindow> {
   return transcriptWindow.loadWindow(
     sessionPathIndex(),
     appSessionId,

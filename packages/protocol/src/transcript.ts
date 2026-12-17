@@ -12,6 +12,19 @@ export interface AgentProcess {
   ports: number[];
 }
 
+export interface PullRequestUpdate {
+  url: string;
+  number: number;
+  change: 'merged' | 'closed' | 'comment' | 'other';
+  /** Who commented, for a comment. */
+  from?: string;
+}
+
+export interface TimedPullRequestUpdate {
+  ts: number;
+  update: PullRequestUpdate;
+}
+
 export interface TranscriptEvent {
   id: string;
   appSessionId: string;
@@ -68,6 +81,9 @@ export interface TranscriptEvent {
   // Set on a row whose text was said out loud in a voice conversation.
   spoken?: boolean;
   compactType?: 'auto' | 'manual';
+  // On a 'status' row: news about a pull request from a watcher outside
+  // DROIDEX (Factory Droid's own PR auto-fix), shown with the PR, not in the feed.
+  pullRequestUpdate?: PullRequestUpdate;
   modelSwitch?: ModelSwitch;
   errorKind?: 'usage_limit';
   resetsAt?: number;

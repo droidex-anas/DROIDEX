@@ -261,7 +261,11 @@ export function buildFeed(
   events: TranscriptEvent[],
   { childSessionCards = false, groupChildSessions = false }: BuildFeedOptions = {},
 ): FeedItem[] {
-  const artifacts = canvasArtifactRows(events.filter((e) => !isCancellationArtifact(e)));
+  // Droid's own PR auto-fix news shows with the pull request, on its card, not as
+  // a row. It lands mid-turn, so dropping it leaves the turn and its fold whole.
+  const artifacts = canvasArtifactRows(
+    events.filter((e) => !isCancellationArtifact(e) && !e.pullRequestUpdate),
+  );
   events = artifacts.events;
   const items: FeedItem[] = [];
   // toolUseId → index of its spawn item, so streaming deltas collapse into one.

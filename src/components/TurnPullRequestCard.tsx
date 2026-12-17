@@ -1,5 +1,6 @@
 import { canonicalPrUrl } from '@droidex/protocol';
 import { useStoreSelector } from '../hooks/useStore';
+import { prEnded, pullRequestNews } from '../lib/pullRequestNews';
 import { shownPullRequest } from '../lib/shownPullRequest';
 import { PullRequestCard } from './PullRequestCard';
 import type { PullRequestTurn } from './pullRequestTurn';
@@ -24,13 +25,19 @@ export default function TurnPullRequestCard({ item }: { item: TurnPullRequestIte
   const watch = useStoreSelector((state) => state.prAutoFixWatches[appSessionId]);
   // The watch's newer read of the PR wins over the chat's link: a merged PR offers no Auto-fix.
   const shown = shownPullRequest(undefined, metadata, watch);
+  const url = shown && canonicalPrUrl(shown.pr.url);
+  // What Factory Droid's own auto-fix last said of this PR.
+  const droidNews = useStoreSelector((state) =>
+    url === undefined ? undefined : pullRequestNews(state, appSessionId).get(url),
+  );
   if (!shown) return null;
-  // While Auto-fix watches this PR the card lives in the Background tab, so it
-  // folds away here and unfolds again when the watch ends.
+  // Droid's news that the PR merged or closed is newer than the chat's link.
+  const ended = prEnded(droidNews) ? droidNews?.change.toUpperCase() : undefined;
+  // While Auto-fix or Droid watches this PR the card lives in the Background
+  // tab, so it folds away here and unfolds again when the watch ends.
   const moved =
-    !!watch?.enabled &&
-    !!watch.prUrl &&
-    canonicalPrUrl(watch.prUrl) === canonicalPrUrl(shown.pr.url);
+    !ended &&
+    (!!droidNews || (!!watch?.enabled && !!watch.prUrl && canonicalPrUrl(watch.prUrl) === url));
   return (
     <div
       inert={moved}
@@ -42,10 +49,11 @@ export default function TurnPullRequestCard({ item }: { item: TurnPullRequestIte
         className={`min-h-0 overflow-clip ${moved ? '' : '[overflow-clip-margin:theme(spacing.4)]'}`}
       >
         <PullRequestCard
-          pr={shown.pr}
+          pr={ended ? { ...shown.pr, state: ended } : shown.pr}
           watch={watch}
           activity={item.action && ACTIVITY[item.action]}
-          autoFixFor={shown.watchable ? appSessionId : undefined}
+          // One watcher per pull request: a PR Droid watches offers no Auto-fix.
+          autoFixFor={shown.watchable && !droidNews ? appSessionId : undefined}
         />
       </div>
     </div>

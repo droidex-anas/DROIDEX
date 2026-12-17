@@ -1,4 +1,5 @@
-import type { PrAutoFixWatch, PrAutoFixEvent } from '@droidex/protocol';
+import type { PrAutoFixWatch, PrAutoFixEvent, TimedPullRequestUpdate } from '@droidex/protocol';
+import { withPullRequestUpdates } from '../lib/pullRequestNews';
 import { isChatHidden } from '../lib/chatMetadata';
 import type { ReactNode } from 'react';
 import {
@@ -233,6 +234,7 @@ export interface UnreadMark {
 
 export interface AppState {
   prAutoFixWatches: Partial<Record<string, PrAutoFixWatch>>;
+  pullRequestUpdates: Partial<Record<string, ReadonlyMap<string, TimedPullRequestUpdate>>>;
   // Connection
   connection: 'idle' | 'connecting' | 'connected' | 'error';
   connectionError?: string;
@@ -619,6 +621,7 @@ export type Action =
       progress: ProgressEntry[];
       transcripts: TranscriptEvent[];
       childSessions?: ChildSessionSummary[];
+      pullRequestUpdates?: TimedPullRequestUpdate[];
       mode?: 'replace' | 'prepend' | 'refresh' | 'slice';
       olderCursor?: string;
       turnOutline?: TranscriptTurnOutline[];
@@ -746,6 +749,7 @@ function createAutomationEditorRequest(automationId: string): AutomationEditorRe
 
 export const initialState: AppState = {
   prAutoFixWatches: {},
+  pullRequestUpdates: {},
   connection: 'idle',
   sessions: sessionSnapshot?.sessions ?? {},
   sessionOrder: sessionSnapshot?.sessionOrder ?? [],
@@ -1218,8 +1222,17 @@ function reduceAction(state: AppState, action: Action): AppState {
       };
     }
 
-    case 'SESSION_TRANSCRIPT':
-      return appendTranscriptEvent(state, action.event);
+    case 'SESSION_TRANSCRIPT': {
+      const { event } = action;
+      const next = appendTranscriptEvent(state, event);
+      if (event.role !== 'primary' || !event.pullRequestUpdate || next === state) return next;
+      return withPullRequestUpdates(
+        next,
+        event.appSessionId,
+        [{ ts: event.ts, update: event.pullRequestUpdate }],
+        'live',
+      );
+    }
 
     case 'TRANSCRIPT_VIEWPORT':
       return state.transcriptViewportPinned[action.appSessionId] === action.pinned
@@ -1307,7 +1320,15 @@ function reduceAction(state: AppState, action: Action): AppState {
       return reduceSessionHistoryFailed(state, action);
 
     case 'SESSION_HISTORY': {
-      const restored = reduceSessionHistory(state, action);
+      let restored = reduceSessionHistory(state, action);
+      if (!action.childSessionId && action.pullRequestUpdates) {
+        restored = withPullRequestUpdates(
+          restored,
+          action.appSessionId,
+          action.pullRequestUpdates,
+          'history',
+        );
+      }
       return enforceInactiveTranscriptCache(restored, (appSessionId) =>
         isChatInView(restored, appSessionId),
       );

@@ -12,7 +12,7 @@ import type {
   TranscriptEvent,
 } from '@droidex/protocol';
 import { toolResultParts } from './toolResultImages.js';
-import { trimmedString as str } from './values.js';
+import { numberValue, objectValue, trimmedString as str } from './values.js';
 import {
   detectChildSession,
   isTaskToolName,
@@ -23,7 +23,8 @@ import {
   type TaskResultChildUpdate,
 } from './subagentSignals.js';
 import { canvasToolProvenance, type ToolProvenance } from './canvas/canvasToolPresentation.js';
-import { classifyNotification } from './normalizeNotifications.js';
+import { classifyNotification, extractNotification } from './normalizeNotifications.js';
+import { droidPrAutofixNotice } from './sessionNotices.js';
 
 export { extractCompactionNotification, extractNotification } from './normalizeNotifications.js';
 
@@ -402,7 +403,21 @@ export function normalizeNotification(
   role: SessionRole,
   notification: Record<string, unknown>,
 ): NormalizedEvent[] {
-  const classification = classifyNotification(notification);
+  const raw = objectValue(extractNotification(notification));
+  if (!raw) return [];
+  if (raw.type === 'create_message') {
+    const message = objectValue(raw.message);
+    const notice = droidPrAutofixNotice(
+      appSessionId,
+      sourceProviderSessionId,
+      role,
+      { id: message?.id, message },
+      numberValue(message?.createdAt),
+    );
+    if (notice) return [{ transcript: notice }];
+  }
+  const classification = classifyNotification(raw, role);
+  if (!classification) return [];
   if (classification.kind === 'childSession')
     return [{ childSession: classification.childSession }];
   if (classification.kind === 'sessionTitle')

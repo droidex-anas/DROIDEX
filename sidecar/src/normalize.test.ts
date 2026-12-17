@@ -117,7 +117,7 @@ test('a started Task subagent is announced with its session before it finishes',
   );
 });
 
-test('user create_message notifications reach the transcript only as parsed harness signals', () => {
+test('primary create_message notifications reach the transcript only as parsed harness signals', () => {
   const activation = userMessage({
     id: 'skill-activation-1',
     visibility: 'user_only',
@@ -136,6 +136,21 @@ test('user create_message notifications reach the transcript only as parsed harn
     ],
   });
   assert.deepEqual(instructions, []);
+
+  // The SDK already emits this tool call on the primary turn stream.
+  const toolCall = normalizeNotification('parent', 'parent', 'primary', {
+    type: 'create_message',
+    message: {
+      id: 'assistant-1',
+      role: 'assistant',
+      createdAt: 1000,
+      updatedAt: 1000,
+      content: [
+        { type: 'tool_use', id: 'tool-1', name: 'Read', input: { file_path: 'README.md' } },
+      ],
+    },
+  });
+  assert.deepEqual(toolCall, []);
 });
 
 test('token usage counts context the way the daemon threshold does, never from cumulative usage', () => {
