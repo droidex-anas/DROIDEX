@@ -187,6 +187,7 @@ function estimateMessageHeight(author: string | undefined, text: string): number
 const FIXED_ITEM_HEIGHT: Partial<Record<FeedItem['type'], number>> = {
   worked: 36,
   turnChanges: 28,
+  pullRequest: 128,
   thinking: 36,
   status: 36,
   error: 36,

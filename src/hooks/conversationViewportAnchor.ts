@@ -32,7 +32,7 @@ export function feedItemTailId(item: FeedItem): string {
   if (item.type === 'diffs') {
     return item.changes.at(-1)?.event.id ?? item.key;
   }
-  if (item.type === 'turnChanges') return item.tailEventId;
+  if (item.type === 'turnChanges' || item.type === 'pullRequest') return item.tailEventId;
   if (item.type === 'turn_skeleton') return item.outline.promptEventId;
   return item.event.id;
 }

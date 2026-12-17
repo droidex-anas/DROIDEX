@@ -1,13 +1,13 @@
 import { canonicalPrUrl, githubPrUrl, type PrAutoFixWatch } from '@droidex/protocol';
-import { linkedPr, type ChatMetadata, type ChatPullRequest } from '../../lib/chatMetadata';
-import type { PrChecksRollup } from '../../types/vcs';
+import { linkedPr, type ChatMetadata, type ChatPullRequest } from './chatMetadata';
+import type { PrChecksRollup } from '../types/vcs';
 
 /**
- * The pull request a worker's header shows, and whether Auto-fix PR can watch
- * it: the one the worker reported, else its chat's own open link, else the one
+ * The pull request a card shows, and whether Auto-fix PR can watch
+ * it: the one a worker reported, else its chat's own open link, else the one
  * a running watch follows.
  */
-export function workerPullRequest(
+export function shownPullRequest(
   reportedUrl: string | undefined,
   metadata: ChatMetadata | undefined,
   watch: PrAutoFixWatch | undefined,

@@ -17,6 +17,7 @@ import type { TranscriptEvent } from '@droidex/protocol';
 import { MessageBody } from './MessageBody';
 import { DiffCard } from './DiffView';
 import TurnChangesRow from './TurnChangesRow';
+import TurnPullRequestCard from './TurnPullRequestCard';
 import {
   isCompactionCompleteStatus,
   isSettingsStatus,
@@ -547,6 +548,8 @@ export const FeedItemView = memo(function FeedItemView({
       );
     case 'turnChanges':
       return <TurnChangesRow item={item} cwd={cwd} onOpenFile={onOpenReviewFile} />;
+    case 'pullRequest':
+      return <TurnPullRequestCard item={item} />;
     case 'turn_skeleton':
       return <TurnSkeleton outline={item.outline} />;
     case 'worked':

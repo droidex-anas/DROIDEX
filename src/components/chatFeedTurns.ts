@@ -17,8 +17,9 @@ import { isAutomationProposalCall } from '../features/automations/toolNames';
 import { isProjectUpdateCall, postedProjectUpdates } from '../lib/tools';
 import { chatNotices } from './transcript/chatNoticeText';
 import type { ProjectSteps } from './transcript/projectTranscript';
+import type { PullRequestTurn } from './pullRequestTurn';
 
-function isTurnBoundary(item: FeedItem): boolean {
+function isTurnBoundary(item: FeedItem): item is Extract<FeedItem, { type: 'message' | 'status' }> {
   return (item.type === 'message' || item.type === 'status') && startsTurn(item.event);
 }
 
@@ -131,6 +132,8 @@ export type GroupedFeedOptions = BuildFeedOptions & {
   // agent's steps verbatim (the agent pane) pass false; the grouping-only
   // options above then have no effect.
   foldTurns?: boolean;
+  // The turn the chat's pull request card follows.
+  pullRequestTurn?: PullRequestTurn;
 };
 
 export function buildGroupedFeed(
@@ -141,18 +144,20 @@ export function buildGroupedFeed(
     changes = false,
     foldLiveTurn = false,
     foldTurns = true,
+    pullRequestTurn,
     ...feedOptions
   }: GroupedFeedOptions = {},
 ): FeedItem[] {
   const items = buildFeed(events, feedOptions);
   if (!foldTurns) return items;
-  return groupTurns(items, pending, specContent, changes, { foldLiveTurn });
+  return groupTurns(items, pending, specContent, changes, { foldLiveTurn, pullRequestTurn });
 }
 
 // Best-effort end timestamp of a feed item, used to time the live working cue.
 export function tailTimestamp(item?: FeedItem): number | undefined {
   if (!item) return undefined;
-  if (item.type === 'worked' || item.type === 'turnChanges') return undefined;
+  if (item.type === 'worked' || item.type === 'turnChanges' || item.type === 'pullRequest')
+    return undefined;
   if (item.type === 'tools') {
     if (item.events.length === 0) return undefined;
     const e = item.events[item.events.length - 1];
@@ -193,7 +198,12 @@ function spanOf(items: FeedItem[]): { start: number; end: number } {
       it.events.forEach((e) => {
         consider(e.ts, e.endTs);
       });
-    else if (it.type !== 'worked' && it.type !== 'turnChanges' && it.type !== 'turn_skeleton')
+    else if (
+      it.type !== 'worked' &&
+      it.type !== 'turnChanges' &&
+      it.type !== 'pullRequest' &&
+      it.type !== 'turn_skeleton'
+    )
       consider(it.event.ts, it.event.endTs);
   }
   if (start === Infinity) return { start: 0, end: 0 };
@@ -563,24 +573,47 @@ function turnChangesSummary(run: FeedItem[]): FeedItem[] {
   ];
 }
 
+// The chat's pull request card, under the turn that last worked on the PR.
+function pullRequestCard(
+  run: FeedItem[],
+  opener: TranscriptEvent,
+  turn: PullRequestTurn,
+): FeedItem {
+  return {
+    type: 'pullRequest',
+    key: `pull-request-${run[0].key}`,
+    tailEventId: feedItemTailId(run[run.length - 1]),
+    appSessionId: opener.appSessionId,
+    action: turn.action,
+  };
+}
+
 // Fold completed assistant turns into "Worked for …" groups. The in-flight turn
 // (while pending) is left expanded so live thinking/tools/status keep streaming,
 // unless `foldLiveTurn` asks for one running fold above its latest note.
-// `changes` adds each completed turn's changes summary.
+// `changes` adds each completed turn's changes summary, and `pullRequestTurn`
+// names the completed turn the pull request card follows.
 export function groupTurns(
   items: FeedItem[],
   pending: boolean,
   specContent?: string,
   changes = false,
-  { foldLiveTurn = false, project }: { foldLiveTurn?: boolean; project?: ProjectSteps } = {},
+  {
+    foldLiveTurn = false,
+    project,
+    pullRequestTurn,
+  }: { foldLiveTurn?: boolean; project?: ProjectSteps; pullRequestTurn?: PullRequestTurn } = {},
 ): FeedItem[] {
   if (project) items = items.flatMap(project.splitSteps);
   const out: FeedItem[] = [];
   const liveFrom = pending ? liveTurnStart(items) : items.length;
+  let opener: TranscriptEvent | undefined;
   let i = 0;
   while (i < items.length) {
-    if (isTurnBoundary(items[i])) {
-      out.push(items[i]);
+    const item = items[i];
+    if (isTurnBoundary(item)) {
+      opener = item.event;
+      out.push(item);
       i++;
       continue;
     }
@@ -593,6 +626,8 @@ export function groupTurns(
     if (runStart < liveFrom) {
       out.push(...collapseRun(run, specContent, false, project));
       if (changes) out.push(...turnChangesSummary(run));
+      if (opener && opener.id === pullRequestTurn?.turnId)
+        out.push(pullRequestCard(run, opener, pullRequestTurn));
     } else if (foldLiveTurn) {
       out.push(...foldLiveRun(run, specContent, project));
     } else {
