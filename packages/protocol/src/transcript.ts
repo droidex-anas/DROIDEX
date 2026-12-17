@@ -20,6 +20,11 @@ export interface PullRequestUpdate {
   from?: string;
 }
 
+export interface TimedPullRequestUpdate {
+  ts: number;
+  update: PullRequestUpdate;
+}
+
 export interface TranscriptEvent {
   id: string;
   appSessionId: string;

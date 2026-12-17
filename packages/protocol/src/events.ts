@@ -30,6 +30,7 @@ import type {
   AgentProcess,
   PermissionRequest,
   SessionQuestion,
+  TimedPullRequestUpdate,
   TranscriptEvent,
   TranscriptTurnOutline,
   TranscriptTurnRange,
@@ -288,6 +289,8 @@ export type ServerEvent =
       progress: ProgressEntry[];
       transcripts: TranscriptEvent[];
       childSessions?: ChildSessionSummary[];
+      // Latest primary notice per PR across the full chain on initial history load.
+      pullRequestUpdates?: TimedPullRequestUpdate[];
       mode?: 'replace' | 'prepend' | 'refresh' | 'slice';
       olderCursor?: string;
       // Full-session turn outline for paged primary sessions so the piano rail

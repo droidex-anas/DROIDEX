@@ -1,4 +1,4 @@
-import { canonicalPrUrl, type TranscriptEvent } from '@droidex/protocol';
+import { canonicalPrUrl } from '@droidex/protocol';
 import { useStoreSelector } from '../hooks/useStore';
 import { prEnded, pullRequestNews } from '../lib/pullRequestNews';
 import { shownPullRequest } from '../lib/shownPullRequest';
@@ -12,8 +12,6 @@ export interface TurnPullRequestItem {
   appSessionId: string;
   action?: PullRequestTurn['action'];
 }
-
-const NO_EVENTS: TranscriptEvent[] = [];
 
 const ACTIVITY = {
   opened: 'Opened this pull request',
@@ -30,9 +28,7 @@ export default function TurnPullRequestCard({ item }: { item: TurnPullRequestIte
   const url = shown && canonicalPrUrl(shown.pr.url);
   // What Factory Droid's own auto-fix last said of this PR.
   const droidNews = useStoreSelector((state) =>
-    url === undefined
-      ? undefined
-      : pullRequestNews(state.transcripts[appSessionId] ?? NO_EVENTS).get(url),
+    url === undefined ? undefined : pullRequestNews(state, appSessionId).get(url),
   );
   if (!shown) return null;
   // Droid's news that the PR merged or closed is newer than the chat's link.

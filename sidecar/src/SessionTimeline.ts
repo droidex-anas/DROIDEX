@@ -15,6 +15,7 @@ import type {
   ServerEvent,
   SessionRole,
   SessionSummary,
+  TimedPullRequestUpdate,
   TranscriptEvent,
   TranscriptTurnOutline,
   TranscriptTurnRange,
@@ -76,6 +77,7 @@ interface SessionHistoryPage {
   olderCursor?: string;
   turnOutline?: TranscriptTurnOutline[];
   turnRange?: TranscriptTurnRange;
+  pullRequestUpdates?: TimedPullRequestUpdate[];
 }
 
 // Protocol mirror of src/lib/transcriptStoreMemory.ts. Scroll pages are smaller;
@@ -230,10 +232,13 @@ export class SessionTimeline {
         transcripts: TranscriptEvent[];
         olderCursor?: string;
         turnOutline?: TranscriptTurnOutline[];
+        pullRequestUpdates?: TimedPullRequestUpdate[];
       } =
         summary?.sessionPurpose === 'mission-control'
           ? await this.loaders.hydrateMission(appSessionId, historyWindowOptions(cursor, limit))
-          : await this.loadStandard(appSessionId, providerSessionId, cursor, limit);
+          : await this.loadStandard(appSessionId, providerSessionId, cursor, limit, {
+              includePullRequestUpdates: !cursor && summary?.provider === 'droid',
+            });
       // Parser events already carry this session's identity; only a loader
       // row stamped otherwise (never the transcript chain) needs the copy.
       const transcripts = history.transcripts.map((event) =>
@@ -258,6 +263,9 @@ export class SessionTimeline {
         mode: 'replace',
         ...(history.olderCursor ? { olderCursor: history.olderCursor } : {}),
         ...(history.turnOutline ? { turnOutline: history.turnOutline } : {}),
+        ...(history.pullRequestUpdates?.length
+          ? { pullRequestUpdates: history.pullRequestUpdates }
+          : {}),
       });
     } catch (error) {
       if (turnRange) {
@@ -410,7 +418,9 @@ export class SessionTimeline {
     if (openFile && !this.loaders.resolveChain(summary.appSessionId, providerSessionId).length)
       return this.loaders.openTranscriptTail(summary.appSessionId, openFile, limit, fullText);
     return (
-      await this.loadStandard(summary.appSessionId, providerSessionId, undefined, limit, fullText)
+      await this.loadStandard(summary.appSessionId, providerSessionId, undefined, limit, {
+        fullText,
+      })
     ).transcripts;
   }
 
@@ -690,20 +700,30 @@ export class SessionTimeline {
     providerSessionId: string,
     cursor?: string,
     limit?: number,
-    fullText = false,
+    {
+      fullText,
+      includePullRequestUpdates,
+    }: {
+      fullText?: boolean;
+      includePullRequestUpdates?: boolean;
+    } = {},
   ): Promise<{
     progress: ProgressEntry[];
     transcripts: TranscriptEvent[];
     olderCursor?: string;
     turnOutline?: TranscriptTurnOutline[];
+    pullRequestUpdates?: TimedPullRequestUpdate[];
   }> {
     const chain = this.loaders.resolveChain(appSessionId, providerSessionId);
     if (chain.length === 0) throw new Error(`Session history not found for ${providerSessionId}`);
-    const window = await this.loaders.transcriptWindow(
-      appSessionId,
-      chain,
-      fullText ? { cursor, limit, fullText: true } : historyWindowOptions(cursor, limit),
-    );
+    const options = fullText
+      ? { cursor, limit, fullText: true }
+      : historyWindowOptions(cursor, limit);
+    const window = await this.loaders.transcriptWindow(appSessionId, chain, {
+      ...options,
+      ...(includePullRequestUpdates ? { includePullRequestUpdates: true } : {}),
+    });
+    const news = window.pullRequestUpdates ? { pullRequestUpdates: window.pullRequestUpdates } : {};
     if (!cursor && !fullText && window.olderCursor && this.loaders.attachTurnOutline) {
       try {
         const outlined = await this.loaders.attachTurnOutline(
@@ -714,6 +734,7 @@ export class SessionTimeline {
           'primary',
         );
         return {
+          ...news,
           progress: [],
           transcripts: outlined.events,
           ...(outlined.olderCursor ? { olderCursor: outlined.olderCursor } : {}),
@@ -724,6 +745,7 @@ export class SessionTimeline {
       }
     }
     return {
+      ...news,
       progress: [],
       transcripts: window.events,
       ...(window.olderCursor ? { olderCursor: window.olderCursor } : {}),
@@ -757,6 +779,7 @@ export class SessionTimeline {
       ...(page.olderCursor ? { olderCursor: page.olderCursor } : {}),
       ...(page.turnOutline ? { turnOutline: page.turnOutline } : {}),
       ...(page.turnRange ? { turnRange: page.turnRange } : {}),
+      ...(page.pullRequestUpdates ? { pullRequestUpdates: page.pullRequestUpdates } : {}),
       loadedCount: page.transcripts.length,
       hasMore: Boolean(page.olderCursor),
     });

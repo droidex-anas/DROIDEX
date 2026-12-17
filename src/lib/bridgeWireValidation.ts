@@ -393,6 +393,13 @@ export function isServerEvent(value: unknown): value is ServerEvent {
         (value.turnRange === undefined || isTurnRange(value.turnRange)) &&
         (value.turnOutline === undefined ||
           (Array.isArray(value.turnOutline) && value.turnOutline.every(isTurnOutline))) &&
+        (value.pullRequestUpdates === undefined ||
+          (value.childSessionId === undefined &&
+            Array.isArray(value.pullRequestUpdates) &&
+            value.pullRequestUpdates.every(
+              (entry) =>
+                isRecord(entry) && Number.isFinite(entry.ts) && isPullRequestUpdate(entry.update),
+            ))) &&
         progressArray(value.progress) &&
         Array.isArray(value.transcripts) &&
         value.transcripts.every(isTranscriptEvent)
@@ -624,6 +631,8 @@ function isTranscriptEvent(value: unknown): boolean {
     (value.resetsAt === undefined || nonNegativeSafeInteger(value.resetsAt)) &&
     isOptionalString(value.pollsChildSessionId) &&
     (value.interrupted === undefined || value.interrupted === true) &&
+    (value.pullRequestUpdate === undefined ||
+      (value.kind === 'status' && isPullRequestUpdate(value.pullRequestUpdate))) &&
     (value.transient === undefined || value.transient === true) &&
     isOptionalString(value.forkPointId) &&
     isOptionalString(value.steerId) &&
@@ -631,6 +640,19 @@ function isTranscriptEvent(value: unknown): boolean {
     (value.canvasFrames === undefined || stringArray(value.canvasFrames)) &&
     (value.canvasComponents === undefined || stringArray(value.canvasComponents)) &&
     (value.canvasActivity === undefined || isCanvasActivity(value.canvasActivity))
+  );
+}
+
+function isPullRequestUpdate(value: unknown): boolean {
+  return (
+    isRecord(value) &&
+    typeof value.url === 'string' &&
+    nonNegativeSafeInteger(value.number) &&
+    (value.change === 'merged' ||
+      value.change === 'closed' ||
+      value.change === 'comment' ||
+      value.change === 'other') &&
+    isOptionalString(value.from)
   );
 }
 

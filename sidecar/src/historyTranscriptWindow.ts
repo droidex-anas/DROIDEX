@@ -1,9 +1,11 @@
 import { existsSync, statSync } from 'node:fs';
-import type {
-  SessionRole,
-  TranscriptEvent,
-  TranscriptTurnOutline,
-  TranscriptTurnRange,
+import {
+  canonicalPrUrl,
+  type SessionRole,
+  type TimedPullRequestUpdate,
+  type TranscriptEvent,
+  type TranscriptTurnOutline,
+  type TranscriptTurnRange,
 } from '@droidex/protocol';
 import { SessionTranscriptReader, type TranscriptWindowCursor } from './sessionTranscript.js';
 import { sessionNoticesRevision } from './sessionNotices.js';
@@ -20,6 +22,20 @@ const DEFAULT_HISTORY_WINDOW = 120;
 // real sessions store, far beyond any observed file.
 const SEQ_SEGMENT_STRIDE = 1 << 27;
 const MAX_TRANSCRIPT_READERS = 12;
+
+export interface TranscriptWindowOptions {
+  cursor?: string;
+  limit?: number;
+  role?: SessionRole;
+  fullText?: boolean;
+  includePullRequestUpdates?: boolean;
+}
+
+export interface TranscriptWindow {
+  events: TranscriptEvent[];
+  olderCursor?: string;
+  pullRequestUpdates?: TimedPullRequestUpdate[];
+}
 
 // Transcript window cursors: "v2:<chainIdx>:<line>:<skip>" addresses a
 // line/event position inside one segment; "v2:<chainIdx>:end" starts at a
@@ -397,8 +413,8 @@ export class HistoryTranscriptWindow {
     sessionIndex: ReadonlyMap<string, string>,
     appSessionId: string,
     chainProviderSessionIds: string[],
-    opts: { cursor?: string; limit?: number; role?: SessionRole; fullText?: boolean } = {},
-  ): Promise<{ events: TranscriptEvent[]; olderCursor?: string }> {
+    opts: TranscriptWindowOptions = {},
+  ): Promise<TranscriptWindow> {
     const limit = Math.max(1, opts.limit ?? DEFAULT_HISTORY_WINDOW);
     const role = opts.role ?? 'primary';
     const chain = chainProviderSessionIds.flatMap((providerSessionId) => {
@@ -442,7 +458,19 @@ export class HistoryTranscriptWindow {
         break;
       }
     }
-    return { events: picked, olderCursor };
+    const page: TranscriptWindow = { events: picked, olderCursor };
+    if (!opts.includePullRequestUpdates || opts.cursor || role !== 'primary') return page;
+
+    const latest = new Map<string, TimedPullRequestUpdate>();
+    for (const { providerSessionId, path } of chain) {
+      const reader = await this.readerFor(appSessionId, providerSessionId, path, role);
+      for (const entry of reader.pullRequestUpdates()) {
+        const url = canonicalPrUrl(entry.update.url);
+        latest.delete(url);
+        latest.set(url, entry);
+      }
+    }
+    return { ...page, pullRequestUpdates: [...latest.values()] };
   }
 
   async loadOpenTail(

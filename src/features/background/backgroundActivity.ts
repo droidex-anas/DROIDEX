@@ -2,6 +2,7 @@ import { isCommandStillRunning } from '../../components/transcript/liveProcesses
 import { correlateResults } from '../../components/transcript/rows';
 import type { AppState } from '../../hooks/useStore';
 import { prEnded, pullRequestNews } from '../../lib/pullRequestNews';
+import { isNormalChat } from '../../lib/sessions';
 import { shellCommandOf, toolMeta } from '../../lib/tools';
 import {
   type AgentProcess,
@@ -13,9 +14,6 @@ import {
 /* What the Background tab knows about a chat's commands: the processes they
    left running, which come from the sidecar's process scan, and the commands
    that have finished, which come from the transcript every harness writes. */
-
-const NO_EVENTS: TranscriptEvent[] = [];
-const NO_UPDATES: PullRequestUpdate[] = [];
 
 export interface FinishedCommand {
   id: string;
@@ -29,7 +27,9 @@ export interface FinishedCommand {
     sits in the Background tab. A Project's sessions keep their card where it is. */
 export function backgroundWatch(state: AppState, appSessionId: string): PrAutoFixWatch | undefined {
   const watch = state.prAutoFixWatches[appSessionId];
-  return watch?.enabled && watch.prUrl && isNormalChat(state, appSessionId) ? watch : undefined;
+  return watch?.enabled && watch.prUrl && isNormalChat(state.sessions, appSessionId)
+    ? watch
+    : undefined;
 }
 
 /** The pull requests Factory Droid's own auto-fix watches, newest news last,
@@ -37,16 +37,8 @@ export function backgroundWatch(state: AppState, appSessionId: string): PrAutoFi
     switch, only the news it leaves in the chat: Droid watches a PR until its
     latest news is that it merged or closed. */
 export function droidWatches(state: AppState, appSessionId: string): PullRequestUpdate[] {
-  if (!isNormalChat(state, appSessionId)) return NO_UPDATES;
-  const news = pullRequestNews(state.transcripts[appSessionId] ?? NO_EVENTS);
+  const news = pullRequestNews(state, appSessionId);
   return [...news.values()].filter((update) => !prEnded(update));
-}
-
-function isNormalChat(state: AppState, appSessionId: string): boolean {
-  const session = Object.hasOwn(state.sessions, appSessionId)
-    ? state.sessions[appSessionId]
-    : undefined;
-  return !!session && !session.projectTools;
 }
 
 // Newest first. A call without its result is still running and belongs to the

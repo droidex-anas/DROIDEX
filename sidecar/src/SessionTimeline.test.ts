@@ -264,7 +264,11 @@ test('plain restore resolves aliases, records in order, and emits replace teleme
 
   assert.deepEqual(calls, [
     ['app-1', 'provider-current'],
-    ['app-1', ['provider-old', 'provider-current'], { cursor: undefined }],
+    [
+      'app-1',
+      ['provider-old', 'provider-current'],
+      { cursor: undefined, includePullRequestUpdates: true },
+    ],
   ]);
   assert.deepEqual(
     harness.recorded.map((event) => [event.id, event.appSessionId]),

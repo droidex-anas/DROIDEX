@@ -10,6 +10,7 @@ const MARKER_ROLE_ASSISTANT = Buffer.from('"role":"assistant"');
 const MARKER_ROLE_ASSISTANT_SP = Buffer.from('"role": "assistant"');
 const MARKER_TYPE_TEXT = Buffer.from('"type":"text"');
 const MARKER_TYPE_TEXT_SP = Buffer.from('"type": "text"');
+const MARKER_PR_AUTOFIX_ID = Buffer.from('"pr-autofix:');
 
 // Longest marker above is 21 bytes; 24 bytes of tail overlap catches any
 // marker split across a 4 MB chunk boundary without scanning whole lines twice.
@@ -41,9 +42,11 @@ export interface LineMarkerFlags {
   toolResult: boolean;
   assistant: boolean;
   text: boolean;
+  prAutofix: boolean;
 }
 
 export function scanSliceMarkers(slice: Buffer, flags: LineMarkerFlags): void {
+  if (!flags.prAutofix && slice.includes(MARKER_PR_AUTOFIX_ID)) flags.prAutofix = true;
   if (!flags.user && (slice.includes(MARKER_ROLE_USER) || slice.includes(MARKER_ROLE_USER_SP))) {
     flags.user = true;
   }

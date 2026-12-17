@@ -169,6 +169,7 @@ export function adaptEvent(ev: ServerEvent): Action | null {
         progress: ev.progress,
         transcripts: ev.transcripts,
         childSessions: ev.childSessions,
+        pullRequestUpdates: ev.pullRequestUpdates,
         mode: ev.mode,
         olderCursor: ev.olderCursor,
         turnOutline: ev.turnOutline,
