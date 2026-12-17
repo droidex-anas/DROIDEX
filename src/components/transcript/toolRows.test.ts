@@ -133,7 +133,10 @@ test('a different input is a different call, never a retry of a failure', () => 
       failed,
     );
   // Turning the watch off does not hide that turning it on failed.
-  assert.match(html([...watch(true, true), ...watch(false, false)]), /Didn&#x27;t turn on Auto-fix/);
+  assert.match(
+    html([...watch(true, true), ...watch(false, false)]),
+    /Didn&#x27;t turn on Auto-fix/,
+  );
   // The same request again, keys in another order, is a retry.
   const reordered = [
     ...pair('mcp__droidex-sessions__pr_watch_set', { enabled: true, pr: 9 }, 'busy', true),
