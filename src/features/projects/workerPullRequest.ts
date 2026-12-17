@@ -20,27 +20,27 @@ export function workerPullRequest(
   const pr =
     linked ??
     unread(reportedUrl) ??
-    (watch?.enabled ? unread(watch.prUrl, watch.prNumber, watch.prState) : undefined);
+    (watch?.enabled ? unread(watch.prUrl, watch.prNumber) : undefined);
   if (!pr) return undefined;
   const state = shownState(pr, linked, watch);
   // A watch polls the PR's checks, so its rollup is the current one.
   const watched = watch?.prUrl && same(watch.prUrl, pr.url) ? rollup(watch.checks) : undefined;
   return {
     pr: { ...pr, state, checks: watched ?? pr.checks },
-    watchable: state.toUpperCase() === 'OPEN' && githubPrUrl.test(pr.url),
+    watchable: (state === undefined || state.toUpperCase() === 'OPEN') && githubPrUrl.test(pr.url),
   };
 }
 
 // Where the chat's link and its watch disagree about the same PR.
 function shownState(
-  pr: { url: string; state: string },
+  pr: { url: string; state: string | undefined },
   linked: ChatPullRequest | undefined,
   watch: PrAutoFixWatch | undefined,
 ) {
   if (!watch?.prUrl || !watch.prState) return pr.state;
   if (canonicalPrUrl(watch.prUrl) !== canonicalPrUrl(pr.url)) return pr.state;
   // GitHub never reopens a merged PR.
-  if (pr.state.toUpperCase() === 'MERGED' || watch.prState === 'MERGED') return 'MERGED';
+  if (pr.state?.toUpperCase() === 'MERGED' || watch.prState === 'MERGED') return 'MERGED';
   if (!linked) return watch.prState;
   // A failed poll moves lastCheckedAt without reading the PR, and stopping a
   // failed watch clears its error but keeps that time.
@@ -69,8 +69,8 @@ function rollup(checks: PrAutoFixWatch['checks']): PrChecksRollup | undefined {
 }
 
 // A PR known only by its URL, which its chat has not read yet.
-function unread(url: string | undefined, number?: number, state = 'OPEN') {
+function unread(url: string | undefined, number?: number) {
   const found = number ?? Number(url && /\/pull\/(\d+)/.exec(url)?.[1]);
   if (!url || !Number.isInteger(found)) return undefined;
-  return { url, number: found, state, isDraft: false, checks: null };
+  return { url, number: found, state: undefined, isDraft: false, checks: null };
 }

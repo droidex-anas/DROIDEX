@@ -34,8 +34,8 @@ test('a Droid answer lists each question over its answer, never the raw question
       '1. [question] Which language?\n[answer] Go\n\n2. [question] Which database?\n[answer] SQLite (Recommended)',
   });
   // One quiet line per answer: the answer, then what was asked.
-  assert.match(html, />Go<\/span><span[^>]*>· Which language\?</);
-  assert.match(html, />SQLite<\/span><span[^>]*>· Which database\?</);
+  assert.match(html, />Go<\/span><span[^>]*><span[^>]*>· Which language\?</);
+  assert.match(html, />SQLite<\/span><span[^>]*><span[^>]*>· Which database\?</);
   assert.ok(!html.includes('[question]') && !html.includes('questionnaire'));
 });
 
@@ -45,7 +45,7 @@ test('a Claude answer reads the same from its answered line', () => {
     output:
       'User has answered your questions: "Which language?"="Go". You can now continue with the user\'s answers in mind.',
   });
-  assert.match(html, />Go<\/span><span[^>]*>· Which language\?</);
+  assert.match(html, />Go<\/span><span[^>]*><span[^>]*>· Which language\?</);
 });
 
 test('a dismissed question is one line, not an error', () => {

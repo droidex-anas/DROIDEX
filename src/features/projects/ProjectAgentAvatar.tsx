@@ -7,10 +7,11 @@ import type { ProjectAgent } from './projectNames';
  * `sm` leads a name in a chat row or a chip, `md` a panel row, `lg` the worker
  * view's title. `md` draws the mark at the sidebar's chat-row size.
  */
+// A clickable tile under the 28px minimum hit area extends it past its edges.
 const SIZES = {
-  sm: { box: 18, mark: 12, radius: 'rounded-xs' },
-  md: { box: 20, mark: 14, radius: 'rounded-xs' },
-  lg: { box: 28, mark: 18, radius: 'rounded-sm' },
+  sm: { box: 18, mark: 12, radius: 'rounded-xs', hitArea: 'after:absolute after:-inset-1.5' },
+  md: { box: 20, mark: 14, radius: 'rounded-xs', hitArea: 'after:absolute after:-inset-1' },
+  lg: { box: 28, mark: 18, radius: 'rounded-sm', hitArea: '' },
 };
 export type AvatarSize = keyof typeof SIZES;
 
@@ -52,6 +53,7 @@ export function ProjectAgentStack({
   size?: AvatarSize;
   onOpen?: (agent: ProjectAgent) => void;
 }) {
+  const { hitArea, radius } = SIZES[size];
   return (
     <span className="flex shrink-0 items-center gap-1">
       {agents.map((agent) => {
@@ -66,7 +68,7 @@ export function ProjectAgentStack({
             onClick={() => {
               onOpen(agent);
             }}
-            className={`${SIZES[size].radius} transition-opacity hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring`}
+            className={`relative ${radius} ${hitArea} transition-opacity hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring`}
           >
             {avatar}
           </button>

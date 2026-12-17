@@ -4,6 +4,7 @@ import { isCommandStillRunning, LiveProcessesContext } from './liveProcessesCont
 import { stripAnsi } from '../../lib/tools';
 import { TranscriptImage } from '../media/TranscriptImage';
 import { Button } from '../ui/Button';
+import { Tooltip } from '../ui/Tooltip';
 import { cn } from '../ui/cn';
 import { Caret, InterruptedTag, linkify } from './primitives';
 import {
@@ -22,12 +23,13 @@ function useCommandStillRunning(command: string): boolean {
 }
 
 const NO_IMAGES: string[] = [];
-// Output past this many lines, or code past one line, waits behind "Show all".
 const LINES_SHOWN = 12;
+const CHARS_SHOWN = 4_000;
 
 // Harnesses lead a failed command's output with its exit status: Claude's
 // "Exit code 1", Droid's "Exit code: 1", Codex's "Process exited with code 1".
-const EXIT_LINE = /^\s*(?:error:\s*)?(?:process exited with code|exit code:?)\s*(-?\d+)\s*/i;
+const EXIT_LINE =
+  /^(?:[ \t]*\r?\n)*[ \t]*(?:error:[ \t]*)?(?:process exited with code|exit code:?)[ \t]*(-?\d+)[ \t]*(?:\r?\n|$)/i;
 
 /* ── The terminal card every call that ran something shares: what ran on one
    line in `code` with a quiet status at its end, then what came back, clamped
@@ -39,6 +41,9 @@ export function ToolCallCard({
   images = NO_IMAGES,
   error = false,
   exitCode,
+  signal,
+  truncated = false,
+  preserveAnsiBreaks = false,
   interrupted = false,
   running = false,
 }: {
@@ -51,20 +56,25 @@ export function ToolCallCard({
   images?: string[];
   error?: boolean;
   exitCode?: number | null;
+  signal?: string;
+  truncated?: boolean;
+  preserveAnsiBreaks?: boolean;
   interrupted?: boolean;
   running?: boolean;
 }) {
   const [all, setAll] = useState(false);
-  const text = output ? stripAnsi(output).trimEnd() : '';
+  // Secret output was masked before escape sequences were removed.
+  const text = output ? stripAnsi(output, preserveAnsiBreaks ? ' ' : '').trimEnd() : '';
   const exit = EXIT_LINE.exec(text);
   const out = exit ? text.slice(exit[0].length) : text;
-  const lines = out.split('\n');
+  const shown = all ? out : out.slice(0, CHARS_SHOWN).split('\n', LINES_SHOWN).join('\n');
   // Code longer than a line in the chat column is cut until "Show all" too.
-  const more = !all && (lines.length > LINES_SHOWN || /\n|.{90}/.test(code ?? ''));
+  const more = !all && (shown.length < out.length || /\n|.{90}/.test(code ?? ''));
   const failed = error || Boolean(exitCode);
   let status: ReactNode = null;
   if (running) status = <span className="shimmer-text font-medium">Running</span>;
   else if (interrupted) status = <InterruptedTag />;
+  else if (signal) status = `Stopped by ${signal}`;
   else if (failed) {
     const exited = exitCode ?? exit?.[1];
     status = exited === undefined ? 'Failed' : `Exit code ${String(exited)}`;
@@ -74,15 +84,16 @@ export function ToolCallCard({
       {(code ?? status) && (
         <div className="flex min-w-0 items-baseline gap-2 font-mono">
           {prompt && <span className="select-none text-muted">$</span>}
-          <span
-            title={code}
-            className={cn(
-              'min-w-0 flex-1 text-primary',
-              all ? 'whitespace-pre-wrap break-words' : 'truncate',
-            )}
-          >
-            {all ? code : code?.split('\n')[0]}
-          </span>
+          <Tooltip label={code} className="block min-w-0 flex-1" disabled={!code || all}>
+            <span
+              className={cn(
+                'block text-primary',
+                all ? 'whitespace-pre-wrap break-words' : 'truncate',
+              )}
+            >
+              {all ? code : code?.split('\n')[0]}
+            </span>
+          </Tooltip>
           {status && <span className="shrink-0 font-sans text-caption text-muted">{status}</span>}
         </div>
       )}
@@ -94,9 +105,9 @@ export function ToolCallCard({
           ))}
         </div>
       )}
-      {out.trim() && (
+      {shown.trim() && (
         <ToolOutput className={cn('mt-2 first:mt-0', all && 'max-h-96')}>
-          {linkify(more ? lines.slice(0, LINES_SHOWN).join('\n') : out)}
+          {linkify(shown)}
         </ToolOutput>
       )}
       {more && (
@@ -111,6 +122,7 @@ export function ToolCallCard({
           Show all
         </Button>
       )}
+      {truncated && <p className="mt-2 font-sans text-caption text-muted">Output cut at 64 KB</p>}
     </ToolPanel>
   );
 }

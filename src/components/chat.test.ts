@@ -699,3 +699,48 @@ test("a Project lead's prose reply shows the Library outputs it announces", () =
   assert.match(render(true), /Parser report/);
   assert.doesNotMatch(render(false), /Parser report/);
 });
+
+test('a Project update failure stays readable until its retry posts', () => {
+  const project = projectTranscriptFor({
+    id: 'p',
+    name: 'Parser',
+    goal: 'Write a parser report',
+    cwd: '/repo',
+    folder: '/projects/p',
+    lead: { provider: 'droid' },
+    tasks: [],
+    waiting: [],
+    createdAt: 1,
+    updatedAt: 1,
+  });
+  const update = (toolUseId: string) =>
+    ev({
+      kind: 'tool_call',
+      toolName: 'mcp__droidex-project__notify_user',
+      toolUseId,
+      toolArgs: { text: 'The report is ready.' },
+    });
+  const first = update('first');
+  const failed = ev({
+    kind: 'tool_result',
+    toolUseId: 'first',
+    isError: true,
+    text: 'text: The update was too long.',
+  });
+  const attempt = [first, failed];
+  const failedRow = renderToStaticMarkup(
+    createElement(
+      ProjectTranscript.Provider,
+      { value: project },
+      createElement(FeedItemView, {
+        item: { type: 'tools', key: 'update', events: attempt },
+        live: false,
+      }),
+    ),
+  );
+  assert.match(failedRow, /Didn&#x27;t post an update — The update was too long\./);
+
+  const retry = [update('retry'), ev({ kind: 'tool_result', toolUseId: 'retry', text: 'Posted.' })];
+  const turn = groupTurns(buildFeed([...attempt, ...retry]), false, undefined, false, { project });
+  assert.deepEqual(turn, [{ type: 'tools', key: first.id, events: retry }]);
+});

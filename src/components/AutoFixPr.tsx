@@ -1,5 +1,6 @@
 import { lazy, Suspense, useRef, useState } from 'react';
 import { canonicalPrUrl, githubPrUrl, type PrAutoFixWatch } from '@droidex/protocol';
+import { GitPullRequest } from '@droidex/icons';
 import { useStoreSelector } from '../hooks/useStore';
 import { bridge } from '../lib/bridge';
 import type { ChatPullRequest } from '../lib/chatMetadata';
@@ -19,7 +20,9 @@ function watchLabel(watch: PrAutoFixWatch | undefined) {
   return watch.lastCheckedAt ? 'Watching CI & comments' : 'Checking…';
 }
 
-type Link = Pick<ChatPullRequest, 'url' | 'number' | 'state' | 'isDraft' | 'checks'>;
+type Link = Pick<ChatPullRequest, 'url' | 'number' | 'isDraft' | 'checks'> & {
+  state: string | undefined;
+};
 
 export function AutoFixPr({
   appSessionId,
@@ -49,8 +52,13 @@ export function AutoFixPr({
     !watches(pr?.url)
       ? { url: active.prUrl, number: active.prNumber, state: 'OPEN', isDraft: false, checks: null }
       : pr;
-  if (target?.state.toUpperCase() !== 'OPEN' || !githubPrUrl.test(target.url)) return null;
-  const { url, number } = target;
+  if (
+    !target ||
+    (target.state !== undefined && target.state.toUpperCase() !== 'OPEN') ||
+    !githubPrUrl.test(target.url)
+  )
+    return null;
+  const { url, number, state } = target;
   const watch = watches(url) ? active : undefined;
   const paused = watch?.status === 'paused';
   const label = watchLabel(watch);
@@ -96,7 +104,13 @@ export function AutoFixPr({
         className="no-drag shrink-0 tabular-nums"
         aria-expanded={open}
         aria-label={`PR #${String(number)}, Auto-fix PR: ${label}`}
-        icon={<PrStateIcon kind={prKind(target)} size={14} checks={target.checks} />}
+        icon={
+          state ? (
+            <PrStateIcon kind={prKind({ ...target, state })} size={14} checks={target.checks} />
+          ) : (
+            GitPullRequest
+          )
+        }
         onClick={() => {
           setOpen(!open);
         }}
