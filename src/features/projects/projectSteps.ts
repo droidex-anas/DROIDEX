@@ -1,7 +1,7 @@
 import type { ProjectView, TranscriptEvent } from '@droidex/protocol';
 import type { FeedItem } from '../../components/chatFeed';
 import { isToolsStatus } from '../../components/transcript/chatNoticeText';
-import type { ProjectSteps } from '../../components/transcript/projectTranscript';
+import type { ProjectSteps, QuietStep } from '../../components/transcript/projectTranscript';
 import { droidexTool } from '../../lib/tools';
 import { sidecarName, splitSubject } from './projectNames';
 import { projectToolLabel } from './projectToolLabel';
@@ -93,11 +93,11 @@ export function projectSteps(project: ProjectView): ProjectSteps {
     },
     quietStep: (call, output, failed) => {
       const load = toolLoad(call);
-      if (load) return `Loaded ${String(load.count)} tools`;
+      if (load) return { said: `Loaded ${String(load.count)} tools` };
       // Reading the team's files is a look-up: its line says it, with nothing to open.
       if (!failed && droidexTool(call.toolName)?.tool === 'read_team') {
         const { verb, object } = projectToolLabel(project)('read_team', argsOf(call), { output });
-        return [verb, object].filter(Boolean).join(' ');
+        return { said: [verb, object].filter(Boolean).join(' ') };
       }
       return failed ? failure(project, call, output) : undefined;
     },
@@ -124,17 +124,20 @@ function toolLoad(call: TranscriptEvent): { count: number; onlyProject: boolean 
   };
 }
 
-/** "Couldn't start Verify greeting: this Project has no Git repository yet"; undefined for other tools. */
-function failure(project: ProjectView, call: TranscriptEvent, output: string): string | undefined {
+/** "Couldn't start Verify greeting", "this Project has no Git repository yet"; undefined for other tools. */
+function failure(
+  project: ProjectView,
+  call: TranscriptEvent,
+  output: string,
+): QuietStep | undefined {
   const tool = droidexTool(call.toolName);
   if (tool?.family !== 'project') return undefined;
   const { verb, object } = projectToolLabel(project)(tool.tool, argsOf(call), {
     output,
     failed: true,
   });
-  const did = [verb.replace(/^Didn't /, "Couldn't "), object].filter(Boolean).join(' ');
-  const reason = failureReason(project, call, output);
-  return reason ? `${did}: ${reason}` : did;
+  const said = [verb.replace(/^Didn't /, "Couldn't "), object].filter(Boolean).join(' ');
+  return { said, why: failureReason(project, call, output) };
 }
 
 function failureReason(project: ProjectView, call: TranscriptEvent, output: string): string {

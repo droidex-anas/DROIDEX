@@ -1,13 +1,15 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type Ref } from 'react';
-import { ArrowRight, Check, PenLine } from '@droidex/icons';
+import { PenLine } from '@droidex/icons';
 import type { PermissionRequest, ProjectView } from '@droidex/protocol';
 import { bridge } from '../../lib/bridge';
 import { respondPermission } from '../../lib/commands';
 import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
 import { Card } from '../../components/ui/Card';
+import { ChoiceRow, handleChoiceKeys } from '../../components/ui/Choice';
 import { Input } from '../../components/ui/Field';
 import { useScrolling } from '../../components/ui/useScrolling';
+import { AnsweredLine } from '../../components/transcript/questionLine';
 import { answerProject } from './projectCommands';
 import { wakeWords } from './givenAnswers';
 import { ProjectAgentAvatar } from './ProjectAgentAvatar';
@@ -35,7 +37,6 @@ interface Answering {
 }
 
 const IDLE: Answering = { busy: false, error: null, sent: false, unconfirmed: false };
-const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
 const ALLOW = 'Allow once';
 
 /* What waits on the user, in the lead's chat below the conversation, most
@@ -248,23 +249,10 @@ function PromptCard({
   const openable = worker?.appSessionId !== undefined;
 
   // Letters pick and arrows move between the choices once focus is on one;
-  // keys anywhere else, such as in the composer or a request's detail, are left alone.
+  // keys anywhere else, such as in a request's detail, are left alone.
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (!(event.target instanceof HTMLElement) || !event.target.hasAttribute('data-choice')) return;
-    if (event.metaKey || event.ctrlKey || event.altKey) return;
-    const rows = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('[data-choice]')];
-    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-      event.preventDefault();
-      const at = rows.findIndex((row) => row === event.target);
-      const step = event.key === 'ArrowDown' ? 1 : rows.length - 1;
-      rows.at((at + step) % rows.length)?.focus();
-      return;
-    }
-    const index = event.key.length === 1 ? LETTERS.indexOf(event.key.toUpperCase()) : -1;
-    const row = index < 0 ? undefined : rows.at(index);
-    if (!row) return;
-    event.preventDefault();
-    row.click();
+    if (event.target instanceof HTMLElement && event.target.hasAttribute('data-choice'))
+      handleChoiceKeys(event);
   };
 
   let answers;
@@ -284,23 +272,13 @@ function PromptCard({
         {ask.note && <p className="px-2 pb-1.5 text-caption text-muted">{ask.note}</p>}
         {ask.choices.map((choice, index) => (
           // Busy rows stay focusable, so focus is still on the answer if it fails.
-          <button
+          <ChoiceRow
             key={choice}
-            type="button"
-            data-choice
+            index={index}
+            label={choice}
             aria-disabled={busy}
             onClick={() => void onAnswer(ask.text, choice)}
-            className="group flex w-full min-w-0 items-center gap-2.5 rounded-lg px-2 py-1.5 text-left transition-colors duration-150 hover:bg-elevated focus-visible:bg-elevated focus-visible:outline-none aria-disabled:opacity-50 aria-disabled:hover:bg-transparent"
-          >
-            <kbd className="flex size-5 shrink-0 items-center justify-center rounded-md bg-elevated font-sans text-caption font-medium text-secondary transition-colors duration-150 group-hover:bg-active group-focus-visible:bg-active">
-              {LETTERS[index]}
-            </kbd>
-            <span className="min-w-0 flex-1 break-words text-body text-primary">{choice}</span>
-            <ArrowRight
-              aria-hidden="true"
-              className="size-icon-sm shrink-0 text-muted opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-focus-visible:opacity-100"
-            />
-          </button>
+          />
         ))}
         {ask.replyPlaceholder && (
           <ReplyForm
@@ -313,7 +291,10 @@ function PromptCard({
     );
 
   return (
-    <div data-testid="project-prompt" className="flex w-full min-w-0 max-w-bubble flex-col gap-2">
+    <div
+      data-testid="project-prompt"
+      className="flex w-full min-w-0 max-w-chat-card flex-col gap-2"
+    >
       {/* In a narrow chat the name wraps under the badge rather than truncating away. */}
       <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
         <span
@@ -473,17 +454,11 @@ function ReplyForm({
   );
 }
 
-/** A prompt the user answered: what was asked, quiet, over the answer they gave. */
-export function AnsweredCard({ prompt, answer }: { prompt: string; answer: string }) {
+/** A prompt the user answered, as any answered question reads in a chat. */
+export function AnsweredPrompt({ prompt, answer }: { prompt: string; answer: string }) {
   return (
-    <Card data-testid="project-answered" className="flex w-full max-w-bubble flex-col gap-1 p-1.5">
-      <p className="whitespace-pre-wrap break-words px-2 pt-0.5 text-body text-muted">
-        {withoutSubject(prompt)}
-      </p>
-      <p className="flex min-w-0 items-center gap-2.5 rounded-lg bg-elevated px-2 py-1.5 text-body text-primary">
-        <span className="min-w-0 flex-1 whitespace-pre-wrap break-words">{answer}</span>
-        <Check aria-hidden="true" className="size-icon-sm shrink-0 text-muted" />
-      </p>
-    </Card>
+    <div data-testid="project-answered">
+      <AnsweredLine question={withoutSubject(prompt)} answer={answer} />
+    </div>
   );
 }

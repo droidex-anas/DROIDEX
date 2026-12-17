@@ -1,12 +1,13 @@
 import { useEffect, useReducer, useRef, type KeyboardEvent } from 'react';
 import { motion, useReducedMotion } from 'framer-motion';
-import { Check, PenLine } from '@droidex/icons';
+import { PenLine } from '@droidex/icons';
 import { useStoreDispatch, useStoreSelector } from '../hooks/useStore';
 import { respondQuestion } from '../lib/commands';
 import type { QuestionAnswer, SessionQuestion } from '@droidex/protocol';
 import { ActivityStatusGlyph } from './ActivityStatusGlyph';
 import { inlineCardMotion, type InlineCardMotion } from './inlineCardMotion';
 import { Button } from './ui/Button';
+import { ChoiceRow, handleChoiceKeys } from './ui/Choice';
 import { cn } from './ui/cn';
 import {
   answerFor,
@@ -95,19 +96,9 @@ export default function AskUserInline({
   );
 }
 
-const ROW =
-  'flex w-full items-start gap-2.5 rounded-md px-2 py-1.5 text-left transition-colors duration-150';
-
-function rowClass(active: boolean): string {
-  return cn(ROW, active ? 'bg-active' : 'hover:bg-active/55');
-}
-
-// The trailing mark's box is always laid out, so picking never shifts a label.
-function PickedMark({ picked }: { picked: boolean }) {
-  return (
-    <Check className={cn('mt-0.5 size-icon-sm shrink-0 text-primary', !picked && 'invisible')} />
-  );
-}
+// The own-words row lines up with the lettered rows above it.
+const OWN_WORDS_ROW =
+  'flex w-full cursor-text items-center gap-2.5 rounded-lg px-2 py-1.5 transition-colors duration-150';
 
 // Inside the composer the surrounding field is already in place; only the
 // question's content fades in. Other hosts use the shared card entry motion.
@@ -183,7 +174,7 @@ export function QuestionCard({
   const optionsInset = inComposer ? 'px-1' : 'px-2';
   const actionsInset = inComposer ? 'px-2.5' : 'px-3';
 
-  // The number keys answer once the card holds focus. It takes focus only from
+  // The letter keys answer once the card holds focus. It takes focus only from
   // nothing or from its own host (the composer it replaced), never from
   // something else the user is typing in.
   useEffect(() => {
@@ -216,7 +207,7 @@ export function QuestionCard({
       if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
         event.preventDefault();
         next();
-        // The next question starts on its options, where the number keys pick.
+        // The next question starts on its options, where the letter keys pick.
         cardRef.current?.focus({ preventScroll: true });
       }
       return;
@@ -228,10 +219,7 @@ export function QuestionCard({
       next();
       return;
     }
-    const option = /^[1-9]$/.test(event.key) ? q.options.at(Number(event.key) - 1) : undefined;
-    if (!option) return;
-    event.preventDefault();
-    pick(option.label);
+    handleChoiceKeys(event);
   };
 
   return (
@@ -266,47 +254,25 @@ export function QuestionCard({
       )}
 
       <div className={cn('pt-1.5', optionsInset)}>
-        {q.options.map((opt, i) => {
-          const selected = held.selected.includes(opt.label);
-          return (
-            <button
-              key={`${opt.label}-${String(i)}`}
-              type="button"
-              aria-pressed={selected}
-              onClick={() => {
-                pick(opt.label);
-              }}
-              className={rowClass(selected)}
-            >
-              <kbd
-                className={cn(
-                  'flex size-5 shrink-0 items-center justify-center font-sans text-caption tabular-nums',
-                  selected ? 'text-primary' : 'text-muted',
-                )}
-              >
-                {i + 1}
-              </kbd>
-              <span className="min-w-0 flex-1 pt-px">
-                <span
-                  className={cn(
-                    'block text-body text-pretty break-words',
-                    selected ? 'text-primary' : 'text-secondary',
-                  )}
-                >
-                  {opt.label}
-                </span>
-                {opt.description && (
-                  <span className="mt-0.5 block text-body text-pretty break-words text-muted">
-                    {opt.description}
-                  </span>
-                )}
-              </span>
-              <PickedMark picked={selected} />
-            </button>
-          );
-        })}
+        {q.options.map((opt, i) => (
+          <ChoiceRow
+            key={`${opt.label}-${String(i)}`}
+            index={i}
+            label={opt.label}
+            description={opt.description}
+            picked={held.selected.includes(opt.label)}
+            onClick={() => {
+              pick(opt.label);
+            }}
+          />
+        ))}
 
-        <label className={cn(rowClass(held.typing), 'cursor-text')}>
+        <label
+          className={cn(
+            OWN_WORDS_ROW,
+            held.typing ? 'bg-elevated' : 'hover:bg-elevated focus-within:bg-elevated',
+          )}
+        >
           <span className="flex size-5 shrink-0 items-center justify-center text-muted">
             <PenLine className="size-icon-sm" />
           </span>
@@ -324,11 +290,10 @@ export function QuestionCard({
                 multiSelect,
               });
             }}
-            placeholder="Type your own answer"
-            aria-label="Type your own answer"
-            className="min-w-0 flex-1 bg-transparent pt-px text-body text-primary placeholder:text-muted outline-none"
+            placeholder="Something else"
+            aria-label="Something else"
+            className="min-w-0 flex-1 bg-transparent text-body text-primary placeholder:text-muted outline-none"
           />
-          <PickedMark picked={held.custom.trim().length > 0} />
         </label>
       </div>
 

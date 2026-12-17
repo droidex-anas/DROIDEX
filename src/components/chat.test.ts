@@ -423,7 +423,7 @@ test('a failed fetch shows its one-line error and its pictures, never a page', a
     }),
   );
   const html = await streamText(prelude);
-  assert.match(html, /text-danger[^>]*>Request failed with status 403</);
+  assert.match(html, /text-secondary[^>]*>Request failed with status 403</);
   assert.match(html, /droidex-shot\.png/);
   // No source row: the error is not a page title linking to the host.
   assert.doesNotMatch(html, /href="https:\/\/example\.com/);

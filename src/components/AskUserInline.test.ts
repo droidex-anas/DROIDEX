@@ -34,7 +34,7 @@ test('a single question offers unselected toggles, a custom answer, and a disabl
   assert.match(html, /Which database should I use\?/);
   assert.match(html, />SQLite</);
   assert.match(html, />Postgres</);
-  assert.match(html, /Type your own answer/);
+  assert.match(html, /Something else/);
   // Options are toggle buttons and start unselected.
   assert.ok(!html.includes('aria-pressed="true"'));
   assert.equal((html.match(/aria-pressed="false"/g) ?? []).length, 2);

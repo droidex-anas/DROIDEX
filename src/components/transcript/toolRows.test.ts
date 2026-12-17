@@ -194,7 +194,10 @@ test('in a Project, a tool that got through later hides its failures, and one th
       true,
     ),
   );
-  assert.match(stood, /Couldn&#x27;t start Schema: this Project has no Git repository yet/);
+  assert.match(
+    stood,
+    /Couldn&#x27;t start Schema<\/span><span[^>]*>this Project has no Git repository yet</,
+  );
   assert.doesNotMatch(stood, />Error</);
 
   // Loading the Project's own tools is not a step the user reads.

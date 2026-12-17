@@ -174,7 +174,7 @@ test('a tool with no card keeps its own name instead of borrowing a verb', () =>
     query:
       'select:droidex-sessions___project_brief,droidex-sessions___todo_add,droidex-sessions___thread_spawn,droidex-sessions___thread_read',
   });
-  assert.deepEqual([many.object, many.source], ['4 tools', 'droidex sessions']);
+  assert.deepEqual([many.object, many.source], ['4 tools', 'DROIDEX']);
   // A real codebase search still reads as one: it carries a pattern.
   assert.equal(describeToolCall('Grep', { pattern: 'foo', path: 'src' }).verb, 'Searched');
   assert.equal(describeToolCall('Glob', { pattern: '**/*.ts' }).verb, 'Searched');

@@ -41,7 +41,7 @@ export function paceLabel(pace: UsagePace): string {
   return `Runs out in ${formatDuration(pace.inMs)}`;
 }
 
-export function usedLabel(usedPercent: number): string {
+function usedLabel(usedPercent: number): string {
   return `${String(Math.round(usedPercent))}% used`;
 }
 
