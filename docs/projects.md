@@ -92,7 +92,8 @@ sections empty.
 
 `tasks/T<n>/BRIEF.md` opens with `# T<n>: <title>` and has `goal`, `your words`,
 `task`, `done when`, `context`, `already decided`, `may touch`, `needs a yes` and
-`when done`, with `none` where there is nothing; `ports` is optional.
+`when done`, with `none` where there is nothing; `ports` is optional. DROIDEX
+includes the report and naming instructions in the `when done` field.
 
 `tasks/T<n>/HANDOFF.md` opens with `# T<n> handoff` and has a `status` (working,
 done, blocked, needs input or stopped) and `updated`; a handoff that needs input
@@ -101,7 +102,7 @@ has a `question`. It may also carry `check`, `summary`, `changed`, `decisions`,
 
 `LEAD.md` opens with `# LEAD: <name>` and shows the status, the goal, each
 planned task with its harness, state and handoff path, what waits on the user
-and the next wake.
+and the next wake. It reminds the lead to use titles when writing for the user.
 
 ## Running and resolving tasks
 
@@ -109,22 +110,29 @@ The lead uses `start_agent` to give each run a worker ID and a fresh Git
 worktree and branch. Pass `title` to give the worker a display name of two to
 four words on one line, up to 80 characters. With no title, a new worker takes
 its task's `PLAN.md` title and a paused worker keeps its current title on restart.
+Use plain words that make sense on a button for both plan and worker titles.
+For example, use “Add auth tests” in place of “T2 tests” or “tester”.
 To run in another worker's checkout on the same task,
 pass `share_worktree_with`, for example `W1`. Workers sharing a checkout still
 have independent port blocks while running. Use `list_agents` to find a
 task's workers. Pass `worker` to tools such as `message_agent`, `read_handoff`
 or `set_wake` when more than one worker or branch matches.
 
+In chat replies, `notify_user` updates, `ask_user` questions and options,
+`request_gate` explanations, worker reports, `resolve_task` summaries, and
+Library titles and notes, name each task by its title and each worker by its
+own title or its task's title. Keep task and worker IDs and role names in
+tool arguments and file paths. Copy exact commands and paths when required.
+
 At most three workers run at once across the Project. Further workers queue
 in the order requested. Task order applies until a worker has started the task. Use
 `interrupt_agent` with `mode: "end"` to end a running worker or cancel a queued
 worker.
 
-A worker sends a report of at most six lines. The first reads its
-task id and one of `done`, `blocked`, `needs input` or `stopped`, such as
-`T2 done`. A `needs input` report carries a `needs: <question>` line. A report
-naming another task, or longer than six lines, is refused with what to change,
-and detail belongs in the worker's `HANDOFF.md`. A `done` or `stopped` report
+A worker writes a short report message. DROIDEX adds the task ID and status
+for the lead and folds the report to six lines. A `needs input` report carries
+a `needs: <question>` line. Detail belongs in the worker's `HANDOFF.md`.
+A `done` or `stopped` report
 finishes the worker's run, releases its slot and ports, and wakes the lead.
 A restarted worker can read its prior handoff with `read_team` and
 `file: "handoff"`.

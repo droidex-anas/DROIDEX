@@ -29,7 +29,7 @@ import { readProviderTranscript } from '../providers/ProviderTranscriptFile.js';
 import type { SessionManager } from '../SessionManager.js';
 import { parseTranscriptLines } from '../sessionTranscript.js';
 import { failureOffer, moveChoices } from './failureOffers.js';
-import { parseBrief, parsePlan, parseTeamRouting } from './formats.js';
+import { parseBrief, parsePlan, parseTeamRouting, PROJECT_PROSE_GUIDE } from './formats.js';
 import {
   checkedOutBranch,
   classifyApproval,
@@ -495,6 +495,7 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
         return {
           projectId,
           taskId: task.id,
+          taskTitle: task.title,
           worker,
           cwd: record.cwd,
           worktree,
@@ -1168,7 +1169,7 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
   resume(projectId: string, appSessionId: string): void {
     const found = this.findWorker(appSessionId);
     if (found?.projectId !== projectId) return;
-    const { taskId, worker } = found;
+    const { taskId, taskTitle, worker } = found;
     const { assignmentId, modelId } = worker;
     const paused = worker.state === 'paused';
     let resumed: Promise<unknown>;
@@ -1201,7 +1202,7 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
         // The reset is not lost: a paused worker waits for the user's tap, a busy one is tried again shortly.
         if (paused) {
           const current = !(await this.handoffStale(projectId, taskId, worker));
-          const summary = `${names[worker.harness]}'s limit reset, but ${taskId} could not continue on it.`;
+          const summary = `${names[worker.harness]}'s limit reset, but the worker could not continue on it.`;
           await this.offerMove(
             projectId,
             taskId,
@@ -1209,18 +1210,22 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
             { harness: worker.harness, summary },
             current,
           );
-        } else
+        } else {
+          const taskName = taskTitle ? `${taskTitle} (${taskId})` : taskId;
+          const title = worker.title ?? taskTitle;
+          const workerName = title ? `${title} (${worker.id})` : worker.id;
           await this.projects.setWake(
             projectId,
             {
               kind: 'time',
               at: Date.now() + RESUME_RETRY_MS,
-              note: `${taskId}: DROIDEX tries again to continue ${worker.id} after its reset.`,
+              note: `${taskName}: DROIDEX tries again to continue ${workerName} after its reset.`,
               resumes: appSessionId,
             },
             undefined,
             true,
           );
+        }
       })
       .catch(notContinued);
   }
@@ -1782,7 +1787,7 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
     if (!found || (found.worker.resumeState ?? found.worker.state) !== 'working') return;
     const { projectId, taskId, worker } = found;
     this.handleFailure(projectId, appSessionId, () =>
-      this.workerFailed(projectId, taskId, { ...worker, appSessionId }, failure),
+      this.workerFailed(projectId, taskId, found.taskTitle, { ...worker, appSessionId }, failure),
     );
   }
 
@@ -1799,17 +1804,21 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
   private async workerFailed(
     projectId: string,
     taskId: string,
+    taskTitle: string | undefined,
     worker: ProjectWorker & { appSessionId: string },
     failure: HarnessFailure,
   ): Promise<void> {
     const { appSessionId, modelId } = worker;
     if (failure.wakeAt !== undefined) {
+      const taskName = taskTitle ? `${taskTitle} (${taskId})` : taskId;
+      const title = worker.title ?? taskTitle;
+      const workerName = title ? `${title} (${worker.id})` : worker.id;
       await this.projects.setWake(
         projectId,
         {
           kind: 'time',
           at: failure.wakeAt,
-          note: `${taskId}: ${failure.summary} DROIDEX continues ${worker.id} on ${names[failure.harness]} then.`,
+          note: `${taskName}: ${failure.summary} DROIDEX continues ${workerName} on ${names[failure.harness]} then.`,
           resumes: appSessionId,
         },
         undefined,
@@ -1996,8 +2005,10 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
       moves,
       reset === undefined ? undefined : { harness: from, at: reset },
     );
+    const title = spec?.title ?? task.title;
+    const taskName = title ? `${title} (${taskId})` : taskId;
     const text = failure
-      ? `${taskId} stopped on ${names[from]}: ${failure.summary} ${
+      ? `${taskName} stopped on ${names[from]}: ${failure.summary} ${
           handoffCurrent
             ? 'HANDOFF.md is current.'
             : 'HANDOFF.md may be behind its worktree, and no rescue could rewrite it.'
@@ -2253,6 +2264,7 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
     const prompt = [
       `You are the rescue agent for ${taskId}. Its worker ${worker.id} (${worker.label}, ${names[worker.harness]}) stopped${failure ? ` (${failure.summary})` : ''}, and its HANDOFF.md at ${folder}/HANDOFF.md is behind this worktree.`,
       'Read its transcript with read_transcript and look at this worktree, read-only, then call report once with a fresh HANDOFF.md.',
+      PROJECT_PROSE_GUIDE,
       `BRIEF.md (${folder}/BRIEF.md):\n\n${brief?.content ?? 'missing'}`,
       `HANDOFF.md as it stands:\n\n${handoff?.content ?? 'none yet'}`,
     ].join('\n\n');

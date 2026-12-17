@@ -407,7 +407,7 @@ test('idle eviction preserves explicit gates and grants and a decision wakes the
   await flush();
   assert.equal(h.manager.isSessionLive(appSessionId), false);
   assert.equal(record().waiting[0]?.kind, 'gate');
-  assert.match(record().waiting[0]?.text ?? '', /^T1\/W1 wants to deploy/);
+  assert.match(record().waiting[0]?.text ?? '', /^Build T1 \(T1\/W1\) wants to deploy/);
   assert.equal(record().tasks[0].workers[0].commandGrants?.[0].command, 'vercel --prod');
   writeProviderConversation(h.home, worker.sessionId, 'Ship it');
   const resumed = new FakeFactorySession(worker.sessionId, {}, h.calls);

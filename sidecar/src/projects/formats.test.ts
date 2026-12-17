@@ -274,6 +274,7 @@ test('LEAD.md shows the plan with each task state and what waits on the user', (
       'goal wakes: 0',
       'inbox: 0',
       'next wake: 2026-12-13T09:00:00.000Z (check CI)',
+      'In anything a person reads, call a task by its title and a worker by its own title or its task’s title. Ids like T1 and W2 and role names belong only in tool arguments and file paths.',
       '',
     ].join('\n'),
   );

@@ -419,7 +419,10 @@ test('a worker that crashes twice is rescued, moved by one tap, and the Project 
   const [item] = record().waiting;
   assert.ok(item.kind === 'failure');
   assert.equal(item.id, offeredId);
-  assert.match(item.text, /^T1 stopped on Codex: Codex crashed.* HANDOFF\.md is current\.$/);
+  assert.match(
+    item.text,
+    /^Add the CHANGELOG entry \(T1\) stopped on Codex: Codex crashed.* HANDOFF\.md is current\.$/,
+  );
   assert.equal(item.options.at(-1), 'Keep it paused');
   assert.ok(!item.options.some((option) => /Codex/.test(option)), item.options.join(' | '));
   const moveTo = item.options.find((option) => /Droid/.test(option));
@@ -520,11 +523,11 @@ test('a worker that crashes twice is rescued, moved by one tap, and the Project 
   );
   await notify('notify_user', {
     kind: 'summary',
-    text: 'T1: Added the CHANGELOG entry.\nT2: The test passes.',
+    text: 'Added the CHANGELOG entry.\nThe test for the entry passes.',
   });
   const [kind, summary] = posted.mock.calls[0].arguments;
   assert.equal(kind, 'summary');
-  assert.match(summary, /^T1: .+\nT2: .+$/);
+  assert.equal(summary, 'Added the CHANGELOG entry.\nThe test for the entry passes.');
   assert.deepEqual(
     record().tasks.map(({ id, state }) => [id, state]),
     [
