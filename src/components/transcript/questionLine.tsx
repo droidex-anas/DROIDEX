@@ -61,10 +61,15 @@ function shownAnswer(answer: string): string {
 }
 
 /** A question once answered, in every chat: the answer, then what was asked, muted. */
-export function AnsweredLine({ question, answer }: AnsweredQuestion) {
+function AnsweredLine({ question, answer }: AnsweredQuestion) {
   return (
     <RowLine>
-      <Check aria-hidden="true" className="size-icon-sm shrink-0 text-muted" />
+      {/* The check keeps to the answer's first line: the empty character gives
+          its box the height of one line of text. */}
+      <span aria-hidden="true" className="flex shrink-0 items-center self-start">
+        {'\u200b'}
+        <Check className="size-icon-sm text-muted" />
+      </span>
       {/* The question starts from no width, so the answer keeps its own up to the row's
           and only the question is cut. */}
       <span className="line-clamp-3 min-w-0 break-words text-secondary">{answer}</span>

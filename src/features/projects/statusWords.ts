@@ -49,6 +49,11 @@ const working = (text: string): StatusWords => ({
   glyph: 'working',
 });
 
+/** A task whose answer from the user is on its way, as its card in the lead's chat says too. */
+export const SENDING = working('Sending…');
+/** A failure the user has answered, which stays open until the lead settles it. */
+export const SENT = working('Sent to the lead');
+
 /**
  * A task's sentence: what waits on the user first, then what its workers do.
  * `activity` is what its running worker is doing now, in the sidebar's words

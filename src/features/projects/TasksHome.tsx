@@ -1,4 +1,4 @@
-import { useLayoutEffect, type ReactNode } from 'react';
+import { useLayoutEffect, type ReactNode, type Ref } from 'react';
 import type {
   ArtifactRecord,
   ProjectPlan,
@@ -19,7 +19,7 @@ import { PROVIDER_LABELS } from '../providers/providerIdentity';
 import { OutputsShelf } from './OutputsShelf';
 import { ProjectAgentAvatar, ProjectAgentStack } from './ProjectAgentAvatar';
 import { workerAgent } from './projectNames';
-import { taskStatus, type Waited } from './statusWords';
+import { SENDING, SENT, taskStatus } from './statusWords';
 import {
   FilesChip,
   PullRequestChip,
@@ -29,7 +29,8 @@ import {
 } from './TaskBadges';
 import { groupTasks } from './taskGroups';
 import type { ProjectRead } from './useProjectRead';
-import { useTasksNeedingYou } from './waitingEntries';
+import { useAnswers } from './waitingAnswers';
+import { useTasksNeedingYou, type NeedingYou } from './waitingEntries';
 
 /* The panel's home: the goal, then the tasks by what they need: the user,
    time, or nothing more. A row only tells where a task stands; what the user
@@ -39,6 +40,7 @@ export function TasksHome({
   plan,
   artifacts,
   doneOpen,
+  needsYouRef,
   onDoneOpen,
   onOpenWorker,
   onOpenArtifact,
@@ -49,6 +51,8 @@ export function TasksHome({
   artifacts: readonly ArtifactRecord[];
   /** Kept by the Project view, so it survives opening a task and coming back. */
   doneOpen: boolean;
+  /** The Needs you group, which the header's bell scrolls to. */
+  needsYouRef: Ref<HTMLElement>;
   onDoneOpen: (open: boolean) => void;
   onOpenWorker: (workerId: string) => void;
   onOpenArtifact: (artifact: ArtifactRecord) => void;
@@ -72,7 +76,7 @@ export function TasksHome({
         key={task.id}
         task={task}
         spec={specs.get(task.id)}
-        waited={needsYou.get(task.id)}
+        need={needsYou.get(task.id)}
         onOpenWorker={onOpenWorker}
       />
     ));
@@ -90,7 +94,7 @@ export function TasksHome({
           </Button>
         </div>
       )}
-      <Group title="Needs you" testId="project-needs-you">
+      <Group ref={needsYouRef} title="Needs you" testId="project-needs-you">
         {rows(groups.needsYou)}
       </Group>
       <Group title="Running">{rows(groups.running)}</Group>
@@ -128,17 +132,25 @@ export function TasksHome({
 
 /** A group of rows under its heading; a group with nothing in it is not drawn. */
 function Group({
+  ref,
   title,
   testId,
   children,
 }: {
+  ref?: Ref<HTMLElement>;
   title: string;
   testId?: string;
   children: ReactNode[];
 }) {
   if (children.length === 0) return null;
   return (
-    <section aria-label={title} data-testid={testId} className="flex flex-col">
+    <section
+      ref={ref}
+      tabIndex={ref ? -1 : undefined}
+      aria-label={title}
+      data-testid={testId}
+      className="flex flex-col focus:outline-none"
+    >
       <SectionHeader inset title={title} />
       <ul className="flex flex-col">{children}</ul>
     </section>
@@ -148,40 +160,29 @@ function Group({
 /* A task in three lines at most: its state's mark and its name with its
    workers' faces, one status sentence, then its pull request and changed
    files when there are any. The row opens the task's latest worker, each face
-   its own worker; a task no worker has started opens nothing and only shows
-   its card. */
+   its own worker; a task that waits on the user shows its card in the lead's
+   chat instead. A task no worker has started opens nothing and only shows its
+   card. */
 function TaskRow({
   task,
   spec,
-  waited,
+  need,
   onOpenWorker,
 }: {
   task: ProjectTaskView;
   spec: ProjectPlanTask | undefined;
-  /** What the task waits on the user for, in the lead's chat. */
-  waited: Waited | undefined;
+  /** What the task waits on the user for, asked in the lead's chat. */
+  need: NeedingYou | undefined;
   onOpenWorker: (workerId: string) => void;
 }) {
   const latest = task.workers.findLast((worker) => worker.appSessionId);
-  const runner = task.workers.findLast((worker) => worker.state === 'working');
-  const activity = useStoreSelector((state) => {
-    const id = runner?.appSessionId;
-    return id && id in state.transcripts
-      ? digestTranscriptMemo(state.transcripts[id])?.activity
-      : undefined;
-  });
-  const status = taskStatus(task, waited, activity);
+  const { status, open, opens } = useRowAction(task, need, latest, onOpenWorker);
   const reporter = task.workers.findLast((worker) => worker.pullRequestUrl) ?? latest;
   const pullRequest = useWorkerPullRequest(reporter);
   const filesWorker = task.workers.findLast((worker) => worker.changedFiles !== undefined);
   const files = filesWorker?.changedFiles ?? 0;
   const showFiles = filesWorker && files > 0;
   const agents = task.workers.map((worker) => workerAgent(worker));
-  const open = latest
-    ? () => {
-        onOpenWorker(latest.id);
-      }
-    : undefined;
 
   return (
     <li data-testid="project-task">
@@ -203,7 +204,7 @@ function TaskRow({
           {open && (
             <button
               type="button"
-              aria-label={`Open ${task.title}, ${status.text}`}
+              aria-label={`${opens} ${task.title}, ${status.text}`}
               onClick={open}
               className="absolute inset-0 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             />
@@ -249,6 +250,47 @@ function TaskRow({
       </Tooltip>
     </li>
   );
+}
+
+/* What a row says and what it opens. A task that waits on the user shows its
+   card in the lead's chat, and says the same as the card while the answer is
+   on its way; any other opens its latest worker. */
+function useRowAction(
+  task: ProjectTaskView,
+  need: NeedingYou | undefined,
+  latest: ProjectWorkerView | undefined,
+  onOpenWorker: (workerId: string) => void,
+) {
+  const answers = useAnswers();
+  const runner = task.workers.findLast((worker) => worker.state === 'working');
+  const activity = useStoreSelector((state) => {
+    const id = runner?.appSessionId;
+    return id && id in state.transcripts
+      ? digestTranscriptMemo(state.transcripts[id])?.activity
+      : undefined;
+  });
+  if (need) {
+    const { busy, sent } = answers.answering(need.key);
+    let status = taskStatus(task, need.waited);
+    if (busy) status = SENDING;
+    else if (sent) status = SENT;
+    return {
+      status,
+      open: () => {
+        answers.reveal(need.key);
+      },
+      opens: sent ? 'Open' : 'Answer',
+    };
+  }
+  return {
+    status: taskStatus(task, undefined, activity),
+    open: latest
+      ? () => {
+          onOpenWorker(latest.id);
+        }
+      : undefined,
+    opens: 'Open',
+  };
 }
 
 /* What a row leaves out: who works on the task and on what, then what

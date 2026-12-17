@@ -62,12 +62,19 @@ export function unreadable(request: PermissionRequest): boolean {
   return !request.detail.trim() && !request.diff?.trim();
 }
 
-/** The tasks something waits on the user about, and what it waits for, the most blocking first. */
-export function useTasksNeedingYou(project: ProjectView): Map<string, Waited> {
-  const needs = new Map<string, Waited>();
+/** What a task waits on the user for, and the entry in the lead's chat that asks it. */
+export interface NeedingYou {
+  waited: Waited;
+  key: string;
+}
+
+/** The tasks something waits on the user about, each with its most blocking entry. */
+export function useTasksNeedingYou(project: ProjectView): Map<string, NeedingYou> {
+  const needs = new Map<string, NeedingYou>();
   for (const entry of useWaitingEntries(project)) {
     const taskId = entry.kind === 'permission' ? entry.taskId : entry.item.taskId;
-    if (taskId && !needs.has(taskId)) needs.set(taskId, waitedFor(entry));
+    if (taskId && !needs.has(taskId))
+      needs.set(taskId, { waited: waitedFor(entry), key: entry.key });
   }
   return needs;
 }

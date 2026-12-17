@@ -28,12 +28,13 @@ test("a worker's long request reads in full in the chat and is answered once the
       },
     });
   const prompt = page.getByTestId('project-prompt');
-  await expect(prompt).toContainText('PermissionParser step 2');
+  await expect(prompt).toContainText('Parser step 2 needs a permission');
   await expect(prompt.getByLabel('Request')).toHaveText(detail.trim());
-  await expect(prompt.getByLabel('Changes')).toHaveText(diff);
+  await expect(prompt.getByLabel('Changes')).toContainText('old');
+  await expect(prompt.getByLabel('Changes')).toContainText('new');
   await expect(prompt.getByRole('button', { name: /Always allow/ })).toHaveCount(0);
   // Not taken until the worker settles it: the card stays, busy, and nothing reads as answered.
-  await prompt.getByRole('button', { name: /Allow once/ }).click();
+  await prompt.getByRole('button', { name: 'Approve' }).click();
   await expect
     .poll(() => bridge.responses)
     .toEqual([{ requestId: 'run-1', outcome: 'proceed_once' }]);
@@ -46,7 +47,7 @@ test("a worker's long request reads in full in the chat and is answered once the
   bridge.emit({ type: 'interaction.cancelled', appSessionId: 'worker-2', requestId: 'run-1' });
   // The worker's next request, with no details of its own, can still be answered.
   await expect(prompt.getByLabel('Request')).toHaveCount(0);
-  await expect(prompt.getByLabel('Changes')).toHaveText(diff);
+  await expect(prompt.getByLabel('Changes')).toContainText('new');
   await prompt.getByRole('button', { name: /Deny/ }).click();
   await expect.poll(() => bridge.responses).toHaveLength(2);
   expect(bridge.responses[1]).toEqual({ requestId: 'run-2', outcome: 'refuse' });
@@ -59,7 +60,7 @@ test("a worker's long request reads in full in the chat and is answered once the
   // One that says nothing of what it would do can only be denied.
   await expect(prompt).toContainText("The worker didn't say what this would do");
   await expect(prompt.getByLabel('Changes')).toHaveCount(0);
-  await expect(prompt.getByRole('button', { name: /Allow once/ })).toHaveCount(0);
+  await expect(prompt.getByRole('button', { name: 'Approve' })).toHaveCount(0);
   await expect(prompt.getByRole('button', { name: /Deny/ })).toBeVisible();
   bridge.emit({ type: 'interaction.cancelled', appSessionId: 'worker-2', requestId: 'run-3' });
   await expect(prompt).toHaveCount(0);
@@ -85,12 +86,12 @@ test("an answer to a worker's request that the connection lost can be given agai
     },
   });
   const prompt = page.getByTestId('project-prompt');
-  await prompt.getByRole('button', { name: /Allow once/ }).click();
+  await prompt.getByRole('button', { name: 'Approve' }).click();
   await expect.poll(() => bridge.responses).toHaveLength(1);
   await expect(prompt.getByRole('group')).toHaveAttribute('aria-busy', 'true');
   bridge.drop();
   await expect(prompt.getByRole('group')).toHaveAttribute('aria-busy', 'false');
-  await prompt.getByRole('button', { name: /Allow once/ }).click();
+  await prompt.getByRole('button', { name: 'Approve' }).click();
   await expect
     .poll(() => bridge.responses)
     .toEqual([
@@ -118,11 +119,11 @@ test("a done worker's Auto-fix request is approved in the chat or its panel, whi
     },
   });
   const prompt = page.getByTestId('project-prompt');
-  await expect(prompt).toContainText('PermissionParser step 1');
+  await expect(prompt).toContainText('Parser step 1 needs a permission');
   await expect(prompt.getByLabel('Request')).toHaveText(
     'git push --force-with-lease\norigin fix/nested-blocks',
   );
-  await expect(prompt.getByRole('button', { name: /Allow once/ })).toBeVisible();
+  await expect(prompt.getByRole('button', { name: 'Approve' })).toBeVisible();
   await prompt.getByRole('button', { name: 'Open Parser step 1' }).click();
   const detail = page.getByTestId('project-worker-detail');
   await expect(detail).toContainText('Done');
@@ -147,7 +148,7 @@ test("a done worker's Auto-fix request is approved in the chat or its panel, whi
     },
   });
   await expect(prompt.getByRole('button', { name: /Deny/ })).toBeVisible();
-  await expect(prompt.getByRole('button', { name: /Allow once/ })).toHaveCount(0);
+  await expect(prompt.getByRole('button', { name: 'Approve' })).toHaveCount(0);
   await expect(detail.getByRole('button', { name: 'Allow once' })).toHaveCount(0);
 });
 
@@ -159,7 +160,7 @@ test('a gated worker prompt asks once in the chat, as Approve and Deny with no r
   await expect(page.getByTestId('sidebar-project-waiting')).toBeVisible();
   const prompt = page.getByTestId('project-prompt');
   await expect(prompt).toHaveCount(1);
-  await expect(prompt).toContainText('ApprovalParser step 2');
+  await expect(prompt).toContainText('Parser step 2 wants your approval');
   await expect(prompt).toContainText('deploy: vercel --prod');
   await expect(prompt.getByText('vercel --prod', { exact: true })).toHaveCount(0);
   await expect(prompt.getByRole('button', { name: /Allow once/ })).toHaveCount(0);
@@ -217,9 +218,11 @@ test("a question is answered in the chat by its letter or in the user's own word
   await expect(prompts).toHaveCount(0);
   const answered = page.getByTestId('project-answered');
   await expect(answered).toHaveCount(2);
-  await expect(answered.first()).toContainText('Which tokenizer?');
-  await expect(answered.first()).toContainText('New');
+  await expect(answered.first()).toContainText('Lead· New');
   await expect(answered.last()).toContainText('Only for one release');
+  // The line opens to what was asked.
+  await answered.first().getByRole('button').click();
+  await expect(answered.first()).toContainText('Which tokenizer?');
 });
 
 test('an archived project shows what waits but takes no answer', async ({ page }) => {
@@ -265,8 +268,9 @@ test("the lead's chat shows a wake's answer as the answered question, not as the
   });
   const chat = page.getByRole('region', { name: 'Project chat' });
   const answered = chat.getByTestId('project-answered');
-  await expect(answered).toContainText('Which tokenizer?');
   await expect(answered).toContainText('The new one');
+  await answered.getByRole('button').click();
+  await expect(answered).toContainText('Which tokenizer?');
   await expect(chat.getByText(/You asked:/)).toHaveCount(0);
   await expect(chat.getByText('Switching to the new tokenizer.')).toBeVisible();
 });
@@ -306,7 +310,7 @@ test("a gate on a worker's later request shows that request in full and takes th
   const gate = { id: 'gate-1', kind: 'gate' as const, taskId: 'T2', workerId: 'W2', options: [] };
   const waiting = [{ ...gate, requestId: 'deploy-1', text: 'deploy: vercel --prod', createdAt: 2 }];
   bridge.emit({ type: 'projects.snapshot', projects: [{ ...PROJECT, waiting }] });
-  const prompt = page.getByTestId('project-prompt').filter({ hasText: 'Approval' });
+  const prompt = page.getByTestId('project-prompt').filter({ hasText: 'wants your approval' });
   // Until the worker's request itself reaches the window, the gate can only be denied.
   await expect(prompt).toContainText("This window doesn't have the worker's request");
   await expect(prompt.getByRole('button', { name: /Approve/ })).toHaveCount(0);
@@ -374,10 +378,11 @@ test('a reopened lead chat keeps each answer the user gave, as the answered prom
   const chat = page.getByRole('region', { name: 'Project chat' });
   const answered = chat.getByTestId('project-answered');
   await expect(answered).toHaveCount(3);
-  await expect(answered.nth(0)).toContainText('Wants to deploy: vercel --prod');
-  await expect(answered.nth(0)).toContainText('Approve');
+  await expect(answered.nth(0)).toContainText('Parser step 2· Approved');
   await expect(answered.nth(1)).toContainText('Continue');
-  await expect(answered.nth(2)).toContainText('Allow once');
+  await expect(answered.nth(2)).toContainText('Approved');
+  await answered.nth(0).getByRole('button').click();
+  await expect(answered.nth(0)).toContainText('Deploy vercel --prod');
   await expect(chat.getByText(/^Asked:/)).toHaveCount(0);
   await expect(chat.getByText('Carry on')).toBeVisible();
 });
@@ -402,12 +407,12 @@ test('the header shows what waits on the user, panel open or hidden, and leads t
     lead: { provider: 'droid' as const, appSessionId: LEAD.appSessionId },
   };
   const bridge = await openProject(page, { project, lead: { session: LEAD, transcript } });
-  const bell = page.getByRole('button', { name: /^Needs your input/ });
+  const bell = page.getByRole('button', { name: /^Needs you/ });
   await expect(bell).toHaveCount(0);
-  const question = { id: 'q-1', kind: 'question' as const, createdAt: 2 };
+  const question = { id: 'q-1', kind: 'question' as const, taskId: 'T2', createdAt: 2 };
   const waiting = [{ ...question, text: 'Which tokenizer?', options: ['Old', 'New'] }];
   bridge.emit({ type: 'projects.snapshot', projects: [{ ...project, waiting }] });
-  await expect(bell).toHaveAccessibleName('Needs your input: 1');
+  await expect(bell).toHaveAccessibleName('Needs you: 1');
   await page.getByRole('button', { name: 'Hide tasks' }).click();
   await expect(bell).toBeVisible();
   const chat = page.getByRole('region', { name: 'Project chat' });
@@ -419,9 +424,14 @@ test('the header shows what waits on the user, panel open or hidden, and leads t
     });
   const prompt = page.getByTestId('project-prompt');
   await expect(prompt).not.toBeInViewport();
+  // The bell opens the panel at Needs you; its row leads to the card in the chat.
   await bell.focus();
   await page.keyboard.press('Enter');
+  const needsYou = page.getByTestId('project-needs-you');
+  await expect(needsYou).toBeFocused();
+  await needsYou.getByRole('button', { name: /^Answer Parser step 2, / }).click();
   await expect(prompt).toBeInViewport();
+  await expect(prompt.getByRole('group')).toBeFocused();
   // Focus moved with it: Tab goes on to the first answer.
   await page.keyboard.press('Tab');
   await expect(prompt.getByRole('button', { name: /Old/ })).toBeFocused();

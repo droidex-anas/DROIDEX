@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useState, type HTMLAttributes, type ReactNode } from 'react';
 import { AlertTriangle } from '@droidex/icons';
 import { stripAnsi } from '../../lib/tools';
 import { cn } from '../ui/cn';
@@ -220,17 +220,23 @@ const OUTPUT_TONE = {
 /** Captured text, as the tool wrote it; long output scrolls inside the panel. */
 export function ToolOutput({
   tone = 'muted',
+  command = false,
   className,
   children,
+  ...rest
 }: {
   tone?: keyof typeof OUTPUT_TONE;
+  /** A command asked to run, kept on its own lines: it scrolls sideways and stops at about six lines. */
+  command?: boolean;
   className?: string;
   children: ReactNode;
-}) {
+} & Omit<HTMLAttributes<HTMLPreElement>, 'children' | 'className'>) {
   return (
     <pre
+      {...rest}
       className={cn(
-        'max-h-56 overflow-auto whitespace-pre-wrap break-words font-mono text-code',
+        'overflow-auto font-mono text-code',
+        command ? 'max-h-32 whitespace-pre' : 'max-h-56 whitespace-pre-wrap break-words',
         OUTPUT_TONE[tone],
         className,
       )}

@@ -35,6 +35,7 @@ export function ProjectPanel({
   minWidth,
   maxWidth,
   headingRef,
+  needsYouRef,
   doneOpen,
   onDoneOpen,
   onOpen,
@@ -52,6 +53,7 @@ export function ProjectPanel({
   minWidth: number;
   maxWidth: number;
   headingRef: RefObject<HTMLHeadingElement | null>;
+  needsYouRef: RefObject<HTMLElement | null>;
   doneOpen: boolean;
   onDoneOpen: (open: boolean) => void;
   onOpen: (view: PanelView) => void;
@@ -99,6 +101,7 @@ export function ProjectPanel({
           plan={plan}
           artifacts={artifacts}
           doneOpen={doneOpen}
+          needsYouRef={needsYouRef}
           onDoneOpen={onDoneOpen}
           onOpenWorker={openWorker}
           onOpenArtifact={(artifact) => {
