@@ -16,7 +16,7 @@ import { canvasPinsFromPrompt } from './canvas/canvasPinsPrompt.js';
 import { sideChatRepliesFromPrompt } from './sideChatReplies.js';
 import { parseSkillActivation } from './skillSignals.js';
 import type { SessionRole, TranscriptEvent, CanvasActivity } from '@droidex/protocol';
-import { parseStoredNotice } from './sessionNotices.js';
+import { droidPrAutofixNotice, parseStoredNotice } from './sessionNotices.js';
 import { CanvasToolPresentation, canvasToolProvenance } from './canvas/canvasToolPresentation.js';
 import { readCanvasToolBindings } from './canvas/canvasToolBindings.js';
 
@@ -62,6 +62,7 @@ export interface StoredSessionStart {
   provider?: string;
   resumeId?: string;
   canvasTools?: string;
+  projectTools?: string;
   // Droid only loads a session from the Factory organization it was created in.
   organizationId?: string;
   decompSessionType?: string;
@@ -296,6 +297,8 @@ export function parseSessionLineEvents(
   if (isLlmOnlyMessage(message)) return [];
   const content = Array.isArray(message?.content) ? message.content : [];
   const ts = dateMs(line.timestamp) || Date.now();
+  const prNotice = droidPrAutofixNotice(appSessionId, providerSessionId, role, line, ts);
+  if (prNotice) return [prNotice];
   if (line.spoken === true) {
     const spokenRole = message?.role;
     const text = stringValue(objectValue(content[0])?.text);

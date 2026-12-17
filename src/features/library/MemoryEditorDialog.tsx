@@ -100,7 +100,7 @@ export function MemoryEditorDialog({
         workspaceKey: scope === 'workspace' ? workspaceKey : undefined,
         workspaceLabel: scope === 'workspace' ? workspaceName(workspaceKey) : undefined,
         projectId: scope === 'team' ? projectId : undefined,
-        projectTitle: scope === 'team' ? selectedProject?.title : undefined,
+        projectTitle: scope === 'team' ? selectedProject?.name : undefined,
       });
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Could not save memory.');
@@ -172,7 +172,7 @@ export function MemoryEditorDialog({
               placeholder="Choose a team…"
               options={projects.map((project) => ({
                 value: project.id,
-                label: project.title,
+                label: project.name,
               }))}
               onChange={setProjectId}
             />

@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
@@ -244,6 +245,7 @@ function InlineActions({
 // The strip above the content: the views on the left, then the secondary
 // actions, review and merge on the right, in rising order of consequence.
 export function PrToolbar({
+  autoFix,
   tab,
   pr,
   compact,
@@ -265,6 +267,7 @@ export function PrToolbar({
   pr: PullRequest | null;
   compact: boolean;
   loading: boolean;
+  autoFix?: ReactNode;
   repositoryKey: string;
   cubicInstalled: boolean;
   requestingReview: boolean;
@@ -330,6 +333,7 @@ export function PrToolbar({
         ) : (
           <InlineActions pr={pr} loading={loading} onRefresh={onRefresh} onOpenChat={onOpenChat} />
         )}
+        {autoFix}
         <PrReviewButton
           pr={pr}
           cubicInstalled={cubicInstalled}

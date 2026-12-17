@@ -16,7 +16,7 @@ import type {
   UsageMetersListener,
   UsageReading,
 } from '../session.js';
-import { AppServerClient } from './appServer.js';
+import { AppServerClient, effectiveConfig, outsideServersOff } from './appServer.js';
 import { CodexCatalog } from './codexCatalog.js';
 import { codexHome } from './codexHarnessProcesses.js';
 import { CodexRateLimits } from './codexRateLimits.js';
@@ -67,12 +67,7 @@ export class CodexProvider implements Provider {
 
   create(input: ProviderOpenInput): Promise<ProviderSession> {
     // Codex's thread id is the separate resume handle, never the application identity.
-    return this.openSession(
-      codexSessionInput(input.appSessionId ?? randomUUID(), input),
-      undefined,
-      undefined,
-      input.extraEnv,
-    );
+    return this.openSession(codexSessionInput(input.appSessionId ?? randomUUID(), input));
   }
 
   resume(providerSessionId: string, input: ProviderResumeInput): Promise<ProviderSession> {
@@ -84,7 +79,6 @@ export class CodexProvider implements Provider {
       { ...codexSessionInput(input.appSessionId, input), providerSessionId },
       input.resumeId,
       forkClient,
-      input.extraEnv,
     );
   }
 
@@ -96,9 +90,11 @@ export class CodexProvider implements Provider {
     const client = new AppServerClient(executable, cwd ?? tmpdir());
     try {
       await initialize(client);
+      const config = await effectiveConfig(client, cwd ?? tmpdir());
       const response = await client.request<{ thread: { id: string } }>('thread/fork', {
         threadId: resumeId,
         excludeTurns: true,
+        ...outsideServersOff(config),
         ...(forkPointId ? { lastTurnId: forkPointId } : {}),
       });
       const providerSessionId = randomUUID();
@@ -198,10 +194,12 @@ export class CodexProvider implements Provider {
   }
 
   private async openSession(
-    input: Omit<CodexSessionInput, 'client' | 'onUsage'>,
+    {
+      extraEnv,
+      ...input
+    }: Omit<CodexSessionInput, 'client' | 'onUsage'> & Pick<ProviderOpenInput, 'extraEnv'>,
     resumeId?: string,
     forkClient?: AppServerClient,
-    extraEnv?: Record<string, string>,
   ): Promise<ProviderSession> {
     const client = forkClient ?? new AppServerClient(requireCodexExecutable(), input.cwd, extraEnv);
     // New clients need handlers before initialize; a fork client has already
@@ -242,14 +240,15 @@ function requireCodexExecutable(): string {
 function codexSessionInput(
   appSessionId: string,
   input: ProviderOpenInput | ProviderResumeInput,
-): Omit<CodexSessionInput, 'client' | 'onUsage'> {
+): Omit<CodexSessionInput, 'client' | 'onUsage'> & Pick<ProviderOpenInput, 'extraEnv'> {
   return {
     appSessionId,
     cwd: input.cwd ?? tmpdir(),
     ...('title' in input && input.title ? { title: input.title } : {}),
     autonomy: input.autonomy ?? 'off',
     sessionPurpose: input.sessionPurpose,
-    leadsProject: input.leadsProject,
+    projectRole: input.projectRole,
+    extraEnv: input.extraEnv,
     appDesignSystem: input.appDesignSystem,
     ...(input.systemPromptAppend ? { systemPromptAppend: input.systemPromptAppend } : {}),
     ...(input.disableNativeMemory ? { disableNativeMemory: input.disableNativeMemory } : {}),

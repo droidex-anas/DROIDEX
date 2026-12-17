@@ -1,7 +1,15 @@
 import { isCommandStillRunning } from '../../components/transcript/liveProcessesContext';
 import { correlateResults } from '../../components/transcript/rows';
+import type { AppState } from '../../hooks/useStore';
+import { prEnded, pullRequestNews } from '../../lib/pullRequestNews';
+import { isNormalChat } from '../../lib/sessions';
 import { shellCommandOf, toolMeta } from '../../lib/tools';
-import type { AgentProcess, TranscriptEvent } from '@droidex/protocol';
+import {
+  type AgentProcess,
+  type PrAutoFixWatch,
+  type PullRequestUpdate,
+  type TranscriptEvent,
+} from '@droidex/protocol';
 
 /* What the Background tab knows about a chat's commands: the processes they
    left running, which come from the sidecar's process scan, and the commands
@@ -13,6 +21,24 @@ export interface FinishedCommand {
   outcome: 'succeeded' | 'failed' | 'interrupted';
   endedAt: number;
   durationMs: number;
+}
+
+/** The chat's Auto-fix watch while it is on: the chat's pull request card then
+    sits in the Background tab. A Project's sessions keep their card where it is. */
+export function backgroundWatch(state: AppState, appSessionId: string): PrAutoFixWatch | undefined {
+  const watch = state.prAutoFixWatches[appSessionId];
+  return watch?.enabled && watch.prUrl && isNormalChat(state.sessions, appSessionId)
+    ? watch
+    : undefined;
+}
+
+/** The pull requests Factory Droid's own auto-fix watches, newest news last,
+    whose cards then sit in the Background tab too. DROIDEX cannot read Droid's
+    switch, only the news it leaves in the chat: Droid watches a PR until its
+    latest news is that it merged or closed. */
+export function droidWatches(state: AppState, appSessionId: string): PullRequestUpdate[] {
+  const news = pullRequestNews(state, appSessionId);
+  return [...news.values()].filter((update) => !prEnded(update));
 }
 
 // Newest first. A call without its result is still running and belongs to the

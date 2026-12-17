@@ -15,7 +15,7 @@ import {
 import type { SessionActivityStatus } from '@droidex/protocol';
 import { ACTIVITY_LABELS } from '../lib/sidebarActivity';
 
-type GlyphStatus = SessionActivityStatus | 'queued' | 'waiting';
+export type GlyphStatus = SessionActivityStatus | 'queued' | 'waiting';
 const LABELS: Record<GlyphStatus, string> = {
   ...ACTIVITY_LABELS,
   queued: 'Queued',
@@ -28,6 +28,7 @@ const TONE: Record<GlyphStatus, string> = {
   approval: 'text-warning',
   input: 'text-warning',
   plan: 'text-warning',
+  reports: 'text-warning',
   failed: 'text-danger',
   interrupted: 'text-warning',
   reply: 'text-accent',
@@ -44,6 +45,7 @@ const ICON: Record<GlyphStatus, IconComponent> = {
   approval: Clock,
   input: Clock,
   plan: Plan,
+  reports: Clock,
   failed: CircleAlert,
   interrupted: CirclePause,
   reply: CircleHalf,
@@ -52,6 +54,11 @@ const ICON: Record<GlyphStatus, IconComponent> = {
   ready: CircleDashed,
   settled: CircleCheckFilled,
 };
+
+/** The mark a status carries, for a badge that names it beside the mark. */
+export function activityIcon(status: SessionActivityStatus): IconComponent {
+  return ICON[status];
+}
 
 export function ActivityStatusGlyph({
   status,

@@ -2,17 +2,14 @@
 // JSON-RPC's envelope shapes but without its `jsonrpc` field. Owns the framing,
 // request correlation and the lifetime of the one process it speaks to.
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 
 import { errMsg } from '../../errors.js';
 import {
   applyBackgroundPriority,
   backgroundInvocation,
 } from '../../processes/subprocessPriority.js';
-import { OUTSIDE_SECRETS_SERVER } from '@droidex/protocol';
+import { OUTSIDE_CHATS_SERVER, OUTSIDE_SECRETS_SERVER } from '@droidex/protocol';
 import { wrapCodexInvocation } from './codexExecutable.js';
-import { codexHome } from './codexHarnessProcesses.js';
 
 // A line this long is a runaway payload rather than a message: fail the client
 // instead of buffering until the sidecar runs out of memory. The bound has to
@@ -26,7 +23,8 @@ const EXIT_GRACE_MS = 500;
 // Enough of the CLI's own diagnostics to explain why it exited.
 const STDERR_TAIL_CHARS = 2_000;
 
-type JsonRpcId = number | string;
+export type JsonRpcId = number | string;
+type RequestHandler = (params: unknown, id: JsonRpcId) => Promise<unknown>;
 
 interface WireMessage {
   id?: JsonRpcId;
@@ -45,7 +43,7 @@ export class AppServerClient {
   private readonly child: ChildProcessWithoutNullStreams;
   private readonly pending = new Map<number, PendingRequest>();
   private readonly notificationHandlers = new Map<string, (params: unknown) => void>();
-  private readonly requestHandlers = new Map<string, (params: unknown) => Promise<unknown>>();
+  private readonly requestHandlers = new Map<string, RequestHandler>();
   private closed?: (error: Error, cleanExit: boolean) => void;
   // Whether the process ended on its own terms rather than dying.
   private cleanExit = false;
@@ -58,15 +56,14 @@ export class AppServerClient {
   // The user's environment is inherited whole apart from the app's own private
   // variables: Codex reads its home, login and config from it, and a relocated
   // home would report the user as signed out.
-  constructor(executable: string, cwd: string, extraEnv?: Record<string, string>) {
+  constructor(executable: string, cwd: string, extraEnv?: Readonly<Record<string, string>>) {
     const invocation = wrapCodexInvocation(executable, [
-      ...outsideSecretsOff(),
       // Codex offers its plan tool only when asked; its updates feed the plan card.
       '-c',
       'tools.update_plan.enabled=true',
       'app-server',
     ]);
-    const env = extraEnv ? { ...invocation.env, ...extraEnv } : invocation.env;
+    const env = { ...invocation.env, ...extraEnv };
     const launch = backgroundInvocation(invocation.execPath, invocation.execArgs, {
       cwd,
       env,
@@ -118,7 +115,7 @@ export class AppServerClient {
     this.notificationHandlers.set(method, handler);
   }
 
-  onRequest(method: string, handler: (params: unknown) => Promise<unknown>): void {
+  onRequest(method: string, handler: RequestHandler): void {
     this.requestHandlers.set(method, handler);
   }
 
@@ -222,7 +219,7 @@ export class AppServerClient {
       return;
     }
     try {
-      this.write({ id, result: await handler(params) });
+      this.write({ id, result: await handler(params, id) });
     } catch (error) {
       this.write({ id, error: { code: HANDLER_FAILED, message: errMsg(error) } });
     }
@@ -291,21 +288,41 @@ function wireMessage(line: string): WireMessage | undefined {
   return 'result' in message !== 'error' in message ? message : undefined;
 }
 
-// A chat has its own secret tools. The server the user added for Codex in the
-// terminal sits in the same config.toml, and through it a chat could pass as
-// that terminal agent. Turned off only where it is defined: an override for a
-// server Codex does not know would leave an entry with no url or command.
-function outsideSecretsOff(): string[] {
-  let config: string;
+/** What DROIDEX reads from the config Codex applies in a folder. */
+export interface CodexConfig {
+  developer_instructions?: string | null;
+  mcp_servers?: Record<string, unknown> | null;
+}
+
+/**
+ * The config Codex applies in this folder, every layer merged. Undefined when
+ * it cannot parse it; it then refuses to open a thread there as well.
+ */
+export async function effectiveConfig(
+  client: AppServerClient,
+  cwd: string,
+): Promise<CodexConfig | undefined> {
   try {
-    config = readFileSync(join(codexHome(), 'config.toml'), 'utf8');
+    return (await client.request<{ config: CodexConfig }>('config/read', { cwd })).config;
   } catch {
-    return [];
+    return undefined;
   }
-  // The same header match is in electron/outsideAgentSetup.cjs.
-  const table = new RegExp(
-    String.raw`^\s*\[\s*mcp_servers\s*\.\s*["']?${OUTSIDE_SECRETS_SERVER}["']?\s*[.\]]`,
-    'm',
-  );
-  return table.test(config) ? ['-c', `mcp_servers.${OUTSIDE_SECRETS_SERVER}.enabled=false`] : [];
+}
+
+// A chat has its own secret and chat tools. The servers the user connected
+// Codex in the terminal to come with the user's config, and through them a
+// chat could pass as that terminal agent. A read-only chat loses every server
+// the user configured, since DROIDEX's own tools reach it as dynamic tools.
+// Each is turned off only where Codex defines it: turning off a server it does
+// not know leaves an entry with no transport, which fails the thread.
+export function outsideServersOff(
+  config: CodexConfig | undefined,
+  everyServer = false,
+): { config: Record<string, boolean> } | Record<string, never> {
+  const defined = config?.mcp_servers ?? {};
+  const off = everyServer
+    ? Object.keys(defined)
+    : [OUTSIDE_SECRETS_SERVER, OUTSIDE_CHATS_SERVER].filter((name) => name in defined);
+  if (!off.length) return {};
+  return { config: Object.fromEntries(off.map((name) => [`mcp_servers.${name}.enabled`, false])) };
 }

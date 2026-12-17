@@ -1,15 +1,21 @@
 import type { DroidTool, SdkMcpServer } from '@factory/droid-sdk/node';
 import { z } from 'zod';
 import { zodToJsonSchema } from 'zod-to-json-schema';
-import { automationToolDisplayTitle } from '../../automations/permissionPolicy.js';
+import {
+  permissionTarget,
+  automationToolDisplayTitle,
+} from '../../automations/permissionPolicy.js';
 import { mcpGrantSignature } from '../../mcpGrant.js';
+import { toolInputFailure } from '../../mcpToolUtils.js';
 import { nextInteractionRequestId, type ProviderInteractions } from '../interactions.js';
 import { SESSIONS_MCP_SERVER_NAME, sessionsToolDisplay } from '../../sessionsMcpPolicy.js';
 import { objectValue } from '../../values.js';
 import { canvasToolFailure } from '../../canvas/canvasMcpValidation.js';
 import { CANVAS_MCP_SERVER_NAME } from '../../canvas/canvasMcpNames.js';
+import { PROJECT_MCP_SERVER_NAME } from '../../projects/projectMcpPolicy.js';
 import { LIBRARY_MCP_SERVER_NAME, libraryToolDisplay } from '../../library/libraryMcpPolicy.js';
 import type { OpenPrompts } from './codexApprovals.js';
+import type { JsonRpcId } from './appServer.js';
 
 interface CodexTool {
   type: 'function';
@@ -44,6 +50,30 @@ export interface CodexToolSession {
 }
 
 const TOOL_NAME = /^[a-zA-Z0-9_-]+$/;
+const AUTOMATIONS_DESCRIPTION =
+  'DROIDEX automations: schedule a prompt or a recurring task, and list, change, pause, run now or remove scheduled ones.';
+const NAMESPACE_DESCRIPTIONS = new Map([
+  [
+    SESSIONS_MCP_SERVER_NAME,
+    'DROIDEX app tools: start, list, read, message or stop ordinary sidebar chats, request reports and check harness usage limits.',
+  ],
+  [
+    CANVAS_MCP_SERVER_NAME,
+    'DROIDEX Canvas: make exploration, comparison, and visualization interactive. Read the attached canvas and frame source, create, write, edit, view, arrange and remove frames, annotate the board, export and import images, read, save or apply design systems, and check the app’s code against its design system.',
+  ],
+  [
+    PROJECT_MCP_SERVER_NAME,
+    'DROIDEX Project: plan the goal, start and steer workers, check pull requests, set wakes, and ask or tell the user.',
+  ],
+  [
+    LIBRARY_MCP_SERVER_NAME,
+    'DROIDEX Library: search and read shared memory across harnesses, record verified facts, propose standing rules, and save, search, or read versioned artifacts.',
+  ],
+]);
+
+function isChatTool(server: string, name: string) {
+  return server === SESSIONS_MCP_SERVER_NAME && !name.startsWith('secret_');
+}
 
 export class CodexToolBridge {
   readonly declarations: CodexNamespace[];
@@ -69,7 +99,10 @@ export class CodexToolBridge {
       const tools = server.tools.map((tool) => {
         if (!TOOL_NAME.test(tool.name)) throw new Error(`Invalid Codex tool name: ${tool.name}`);
         const shape = z.object(tool.inputSchema ?? {});
-        const input = server.name === CANVAS_MCP_SERVER_NAME ? shape.strict() : shape;
+        const input =
+          server.name === CANVAS_MCP_SERVER_NAME || isChatTool(server.name, tool.name)
+            ? shape.strict()
+            : shape;
         this.tools.set(`${namespace}/${tool.name}`, { serverName: server.name, tool, input });
         return {
           type: 'function' as const,
@@ -85,14 +118,7 @@ export class CodexToolBridge {
         type: 'namespace',
         name: namespace,
         // The only text the model sees before it looks a deferred tool up.
-        description:
-          server.name === SESSIONS_MCP_SERVER_NAME
-            ? "DROIDEX app tools: start chats and threads, record the project brief, and list, read, message, stop or settle the chats in the user's sidebar, including what needs the user."
-            : server.name === CANVAS_MCP_SERVER_NAME
-              ? 'DROIDEX Canvas: make exploration, comparison, and visualization interactive. Read the attached canvas and frame source, create, write, edit, view, arrange and remove frames, annotate the board, export and import images, read, save or apply design systems, and check the app’s code against its design system.'
-              : server.name === LIBRARY_MCP_SERVER_NAME
-                ? 'DROIDEX Library: search and read shared memory across harnesses, record verified facts, propose standing rules, and save, search, or read versioned artifacts.'
-                : 'DROIDEX automations: schedule a prompt or a recurring task, and list, change, pause, run now or remove scheduled ones.',
+        description: NAMESPACE_DESCRIPTIONS.get(server.name) ?? AUTOMATIONS_DESCRIPTION,
         tools,
       };
     });
@@ -104,7 +130,7 @@ export class CodexToolBridge {
       : undefined;
   }
 
-  async call(params: unknown): Promise<ToolReply> {
+  async call(id: JsonRpcId, params: unknown): Promise<ToolReply> {
     const threadId = this.session.threadId();
     const turnId = this.session.turnId();
     const found = this.resolve(params, threadId);
@@ -115,10 +141,15 @@ export class CodexToolBridge {
     const { serverName, tool, input } = found;
     const signature = mcpGrantSignature(serverName, tool.name, input);
     const display =
-      sessionsToolDisplay(serverName, tool.name, input) ??
-      libraryToolDisplay(serverName, tool.name);
-    const outcome = await this.session.prompts.ask(() =>
+      sessionsToolDisplay(
+        serverName,
+        tool.name,
+        input,
+        this.session.interactions.sessionFolder?.(),
+      ) ?? libraryToolDisplay(serverName, tool.name);
+    const outcome = await this.session.prompts.ask(id, (signal) =>
       this.session.interactions.requestApproval({
+        signal,
         request: {
           appSessionId: this.session.appSessionId,
           requestId: nextInteractionRequestId(),
@@ -129,7 +160,7 @@ export class CodexToolBridge {
           raw: { toolName: `mcp__${serverName}__${tool.name}`, input },
         },
         confirmationType: 'mcp_tool',
-        mcpTools: [{ serverName, toolName: tool.name }],
+        mcpTools: [permissionTarget({ serverName, toolName: tool.name }, input)],
         ...(signature ? { signature } : {}),
       }),
     );
@@ -155,7 +186,18 @@ export class CodexToolBridge {
       typeof call.namespace === 'string' && typeof call.tool === 'string'
         ? this.tools.get(`${call.namespace}/${call.tool}`)
         : undefined;
-    if (!entry) return reply('Unknown DROIDEX tool.', false);
+    if (!entry)
+      return reply(
+        'Unknown DROIDEX tool. This thread may have been started by an earlier DROIDEX; a new chat has the current DROIDEX tools.',
+        false,
+      );
+    // Project handlers check their fields and answer in the Project's own words;
+    // a zero-argument call may leave arguments out, but never send a non-object.
+    if (entry.serverName === PROJECT_MCP_SERVER_NAME) {
+      const input = call.arguments === undefined ? {} : objectValue(call.arguments);
+      if (!input) return reply('Invalid tool arguments: expected an object.', false);
+      return { serverName: entry.serverName, tool: entry.tool, input };
+    }
     try {
       return {
         serverName: entry.serverName,
@@ -163,6 +205,8 @@ export class CodexToolBridge {
         input: entry.input.parse(call.arguments),
       };
     } catch (error) {
+      if (isChatTool(entry.serverName, entry.tool.name) && error instanceof z.ZodError)
+        return reply(toolInputFailure(error, call.arguments), false);
       if (entry.serverName === CANVAS_MCP_SERVER_NAME && error instanceof z.ZodError)
         return reply(canvasToolFailure(error), false);
       return reply(`Invalid tool arguments: ${message(error)}`, false);

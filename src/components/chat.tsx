@@ -1,8 +1,8 @@
-import { lazy, memo, Suspense } from 'react';
+import { lazy, memo, Suspense, useContext } from 'react';
 import { hasAppBlock } from './appBlockRuntime';
 import { isAutomationProposalCall } from '../features/automations/toolNames';
-import { isThreadSpawnCall, spawnedThread } from '../features/projects/threadToolNames';
-import { threadBrief, threadReports } from '../features/projects/threadNotices';
+import { ProjectTranscript } from './transcript/projectTranscript';
+import { isProjectUpdateCall } from '../lib/tools';
 import type { FileChange } from '../lib/diff';
 import type { OpenReviewFileHandler } from '../lib/reviewFocus';
 import { copyTextForMessage } from '../features/transcript-reach/transcriptMessageCopy';
@@ -17,6 +17,7 @@ import type { TranscriptEvent } from '@droidex/protocol';
 import { MessageBody } from './MessageBody';
 import { DiffCard } from './DiffView';
 import TurnChangesRow from './TurnChangesRow';
+import TurnPullRequestCard from './TurnPullRequestCard';
 import {
   isCompactionCompleteStatus,
   isSettingsStatus,
@@ -31,9 +32,12 @@ import {
   TurnSkeleton,
 } from './transcript/primitives';
 import { ResponseActions } from './transcript/ResponseActions';
-import { correlateResults, ErrorLine, ThinkingItem } from './transcript/rows';
+import { correlateResults, ThinkingItem } from './transcript/rows';
+import { ErrorLine } from './transcript/row';
 import { DiffGroup, ToolGroupItem, WorkedGroup } from './transcript/groups';
 import { UserBubble } from './transcript/UserBubble';
+import { chatNotices, statusNotice } from './transcript/chatNoticeText';
+import { ChatNotices } from './transcript/ChatNotices';
 import { LazyBoundary } from './ui/LazyBoundary';
 import { ChildSessionLine } from './transcript/ChildSessionLine';
 import { BrowserCard } from './browser/BrowserCard';
@@ -48,32 +52,12 @@ const AutomationProposalCard = lazy(async () => {
   return { default: module.AutomationProposalCard };
 });
 
-const ThreadSpawnCard = lazy(async () => {
-  const module = await import('../features/projects/ThreadSpawnLine');
-  return { default: module.ThreadSpawnCard };
-});
-
-export const ThreadReportNotice = lazy(async () => {
-  const module = await import('../features/projects/ThreadNoticeCards');
-  return { default: module.ThreadReportNotice };
-});
-
 const CanvasArtifactCard = lazy(() => import('../features/canvas/CanvasArtifactCard'));
 const KitChip = lazy(() => import('../features/canvas/KitChip'));
-
-const ThreadsWaiting = lazy(async () => {
-  const module = await import('../features/projects/ThreadsWaiting');
-  return { default: module.ThreadsWaiting };
-});
 
 const BackgroundLine = lazy(async () => {
   const module = await import('../features/background/BackgroundLine');
   return { default: module.BackgroundLine };
-});
-
-const ThreadBriefNotice = lazy(async () => {
-  const module = await import('../features/projects/ThreadNoticeCards');
-  return { default: module.ThreadBriefNotice };
 });
 
 interface CallPair {
@@ -87,20 +71,6 @@ export function splitAutomationProposals(events: TranscriptEvent[]): {
 } {
   const { pairs, remaining } = splitCalls(events, isAutomationProposalCall);
   return { proposals: pairs, remaining };
-}
-
-/* A spawned thread reads as the thread itself, not as a tool call: the row the
-   Agents panel shows, inline where the chat started it. A spawn that was
-   refused started nothing, so it stays an ordinary failed tool row. */
-function splitThreadSpawns(events: TranscriptEvent[]): {
-  spawns: CallPair[];
-  remaining: TranscriptEvent[];
-} {
-  const spawns = splitCalls(events, isThreadSpawnCall).pairs.filter(
-    ({ result }) => !result || spawnedThread(result.text),
-  );
-  const shown = new Set(spawns.flatMap(({ call, result }) => (result ? [call, result] : [call])));
-  return { spawns, remaining: events.filter((event) => !shown.has(event)) };
 }
 
 function splitCalls(
@@ -133,8 +103,15 @@ function ToolGroupWithCards({
   density: ToolActivityDensity;
   onOpenReviewFile?: OpenReviewFileHandler;
 }) {
-  const { proposals, remaining: withoutProposals } = splitAutomationProposals(events);
-  const { spawns, remaining } = splitThreadSpawns(withoutProposals);
+  const project = useContext(ProjectTranscript);
+  const visible = project?.visibleEvents(events, sessionLive) ?? events;
+  if (project?.isStepRun(visible))
+    return <project.AgentSteps events={visible} live={sessionLive} />;
+  const { proposals, remaining: unproposed } = splitAutomationProposals(visible);
+  const Update = project?.Update;
+  const { pairs: updates, remaining } = Update
+    ? splitCalls(unproposed, isProjectUpdateCall)
+    : { pairs: [], remaining: unproposed };
   const group = (groupEvents: TranscriptEvent[]) => (
     <ToolGroupItem
       events={groupEvents}
@@ -144,14 +121,9 @@ function ToolGroupWithCards({
       onOpenReviewFile={onOpenReviewFile}
     />
   );
-  if (proposals.length === 0 && spawns.length === 0) return group(events);
+  if (proposals.length === 0 && updates.length === 0) return visible.length ? group(visible) : null;
   return (
     <div className="space-y-2.5">
-      {spawns.length > 0 && (
-        <Suspense fallback={null}>
-          <ThreadSpawnCard spawns={spawns} sessionLive={sessionLive} />
-        </Suspense>
-      )}
       {proposals.map(({ call, result }) => (
         <Suspense
           key={call.id}
@@ -168,6 +140,9 @@ function ToolGroupWithCards({
         </Suspense>
       ))}
       {remaining.length > 0 ? group(remaining) : null}
+      {/* A lead acts, then tells the user what came of it. */}
+      {Update &&
+        updates.map(({ call, result }) => <Update key={call.id} call={call} result={result} />)}
     </div>
   );
 }
@@ -193,7 +168,7 @@ export interface FeedItemViewProps {
   specContent?: string;
   isFinalResponse?: boolean;
   // The chat's last row while it is idle: its reply says what the chat still has
-  // going, threads it waits on and processes left running.
+  // going: processes left running.
   isLatestReply?: boolean;
   // Set only on a settled final response an idle chat can fork from; the
   // latest response carries no point because it forks the whole chat.
@@ -205,6 +180,8 @@ export interface FeedItemViewProps {
   density?: ToolActivityDensity;
   // Whether folded diff runs render expanded by default.
   inlineDiffs?: boolean;
+  // A Project's lead or worker chat, where the lead's words to a worker read as notices.
+  inProject?: boolean;
 }
 
 function densityOf(props: FeedItemViewProps): ToolActivityDensity {
@@ -252,6 +229,7 @@ const AssistantMessage = memo(function AssistantMessage({
   specContent,
   spoken,
   isLatestReply,
+  projectReplyId,
 }: {
   text: string;
   ts: number;
@@ -269,7 +247,10 @@ const AssistantMessage = memo(function AssistantMessage({
   spoken?: boolean;
   /** The chat's latest settled reply: it says what the chat still has going. */
   isLatestReply?: boolean;
+  /** In a Project chat, the event this reply shows on, under which its Library outputs sit. */
+  projectReplyId?: string;
 }) {
+  const ReplyOutputs = useContext(ProjectTranscript)?.ReplyOutputs;
   const appOwnsLiveStatus = live && hasAppBlock(text);
   // A live echo of the pinned spec shows no caret of its own: the feed's
   // Working cue speaks for it, so there is never more than one live cue.
@@ -280,7 +261,6 @@ const AssistantMessage = memo(function AssistantMessage({
   if (!live && echo) return null;
   const chatStatus = isLatestReply ? (
     <Suspense fallback={null}>
-      <ThreadsWaiting appSessionId={streamId} />
       <BackgroundLine appSessionId={streamId} />
     </Suspense>
   ) : null;
@@ -295,6 +275,7 @@ const AssistantMessage = memo(function AssistantMessage({
         </div>
       )}
       <MessageBody text={text} live={textStreaming} />
+      {ReplyOutputs && projectReplyId !== undefined && <ReplyOutputs id={projectReplyId} />}
       {hasActions ? (
         <ResponseActions
           text={copyTextForMessage(text)}
@@ -393,6 +374,7 @@ export function feedItemPropsEqual(prev: FeedItemViewProps, next: FeedItemViewPr
     prev.forking === next.forking &&
     densityOf(prev) === densityOf(next) &&
     inlineDiffsOf(prev) === inlineDiffsOf(next) &&
+    prev.inProject === next.inProject &&
     prev.onOpenDiff === next.onOpenDiff &&
     prev.onOpenReviewFile === next.onOpenReviewFile &&
     prev.onOpenChildSession === next.onOpenChildSession &&
@@ -421,25 +403,16 @@ export const FeedItemView = memo(function FeedItemView({
   forking,
   density = DEFAULT_TOOL_ACTIVITY.density,
   inlineDiffs = DEFAULT_TOOL_ACTIVITY.inlineDiffs,
+  inProject,
 }: FeedItemViewProps) {
+  const project = useContext(ProjectTranscript);
   switch (item.type) {
     case 'message': {
       if (item.event.author === 'user') {
-        // A thread's brief and its reports are DROIDEX speaking, not the user.
-        const reports = threadReports(item.event.text);
-        if (reports)
-          return (
-            <Suspense fallback={null}>
-              <ThreadReportNotice reports={reports} to={item.event.appSessionId} />
-            </Suspense>
-          );
-        const brief = threadBrief(item.event.text);
-        if (brief)
-          return (
-            <Suspense fallback={null}>
-              <ThreadBriefNotice brief={brief} />
-            </Suspense>
-          );
+        // A started chat's brief and a message from another chat are DROIDEX
+        // speaking, not the user.
+        const notices = chatNotices(item.event.text, inProject ? project?.notices : undefined);
+        if (notices) return <ChatNotices notices={notices} />;
         return <UserBubble event={item.event} />;
       }
       return (
@@ -456,6 +429,7 @@ export const FeedItemView = memo(function FeedItemView({
           {...(forking !== undefined ? { forking } : {})}
           specContent={specContent}
           spoken={item.event.spoken}
+          {...(inProject ? { projectReplyId: item.event.id } : {})}
         />
       );
     }
@@ -499,8 +473,11 @@ export const FeedItemView = memo(function FeedItemView({
       if (compacting) return <CompactingIndicator />;
       if (isCompactionCompleteStatus(text))
         return <CompactionDivider compactType={item.event.compactType} />;
-      return live && !isSettingsStatus(item.event) ? (
-        <span className="shimmer-text text-body-strong">{text}</span>
+      if (live && !isSettingsStatus(item.event))
+        return <span className="shimmer-text text-body-strong">{text}</span>;
+      const notice = statusNotice(text);
+      return notice ? (
+        <ChatNotices notices={[notice]} />
       ) : (
         <span className="block text-body text-muted break-words">{text}</span>
       );
@@ -571,6 +548,8 @@ export const FeedItemView = memo(function FeedItemView({
       );
     case 'turnChanges':
       return <TurnChangesRow item={item} cwd={cwd} onOpenFile={onOpenReviewFile} />;
+    case 'pullRequest':
+      return <TurnPullRequestCard item={item} />;
     case 'turn_skeleton':
       return <TurnSkeleton outline={item.outline} />;
     case 'worked':

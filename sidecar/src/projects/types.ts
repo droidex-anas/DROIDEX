@@ -1,139 +1,191 @@
 import type {
-  ThreadInput,
-  ProjectDone,
-  ProjectTodo as ProjectTodoContract,
   DroidProfile,
-  Autonomy,
-  ReasoningEffort,
+  ProjectLead,
+  StartedLead,
+  ProjectTaskState,
+  ProjectWorkerView,
+  ProviderKind,
 } from '@droidex/protocol';
+import type { GateKind } from './gateNet.js';
 
-import type { ThreadCheckout } from './threadStart.js';
-
-export interface RuntimeLoad {
-  /** Runtimes in use (running or starting), including reserved opens and resumes. */
-  live: number;
-  /** Limit for automatic runtime opens and resumes. */
-  limit: number;
+/** Launch settings kept while a worker is waiting for admission. */
+export interface QueuedWorkerLaunch {
+  harness: ProviderKind;
+  model: string;
+  profile?: DroidProfile;
+  effort?: 'low' | 'medium' | 'high';
+  restart: boolean;
+  /** A restart on another harness, after the user's move tap. */
+  moved?: true;
 }
 
-export interface ProjectTodo extends ProjectTodoContract {
-  /** A report or reminder already carries this follow-up. */
-  notified?: true;
+export interface ProjectCommandGrant {
+  command: string;
+  worktree: string;
+  assignmentId: string;
+  expiresAt: number;
 }
 
-/** What the chat that owns a thread may retune on it, within its own limits. */
-export interface ThreadSettings {
-  modelId?: string;
-  reasoningEffort?: ReasoningEffort;
-  autonomy?: Autonomy;
+export interface ProjectTask {
+  id: string;
+  title?: string;
+  state: ProjectTaskState;
+  workers: ProjectWorker[];
+  /** The workers whose BRIEF.md and HANDOFF.md the task folder's copies mirror. */
+  briefFrom?: string;
+  handoffFrom?: string;
+  resolvedSummary?: string;
+  resolvedAt?: number;
+  pendingQuestion?: string;
+  rescue?: ProjectRescue;
 }
 
-/** Which checkout a thread works in. */
-interface ThreadWorkspaceChoice {
-  workspace?: 'inherit' | 'worktree';
-  /** Work in the checkout another thread of this project already has. */
-  workspaceOf?: string;
-  branch?: string;
-  base?: string;
-}
-
-/**
- * What a spawn asks for. A model naming only the task inherits the harness,
- * model, reasoning and autonomy of the conversation it spawns from, so a thread
- * runs with the same brain and the same limits as the chat that ordered it.
- */
-export type ThreadSpawnInput = Omit<ThreadInput, 'cwd' | 'provider' | 'autonomy' | 'droidProfile'> &
-  Partial<Pick<ThreadInput, 'provider' | 'autonomy'>> &
-  ThreadWorkspaceChoice & {
-    profile?: 'main' | DroidProfile;
-  };
-
-export interface ProjectThreadRecord {
+/** A read-only agent rewriting one stopped worker's HANDOFF.md from its transcript. */
+export interface ProjectRescue {
   appSessionId: string;
-  /** Set while its own question is waiting on the conversation that owns it. */
-  ask?: ThreadAsk;
-  // The owner is another top-level conversation, not a harness subagent.
-  ownerAppSessionId?: string;
-  title: string;
-  requestedTitle?: string;
-  /** Its latest final reply, which its report only excerpts. The lead's stays
-      empty, because nothing reads it back. */
-  reply: string;
-  /** Identifies the latest reply independently of its text or read state. */
-  replyId?: string;
-  /** The final replies before that one, oldest first, so an owner that lost the
-      thread of a conversation can read further back than its last answer. */
-  earlierReplies?: string[];
-  /** Its final reply was shed to keep the ledger small, and no reply has come since. */
-  repliesShed?: true;
-  /** Why that turn failed. The session summary keeps the phase, not the reason. */
-  error?: string;
-  /** Its newest report, kept here while the project's inbox is full. */
-  owedReport?: { text: string; replyId?: string };
-  /** A nested failure also owes the project lead this report. */
-  owedLeadAlert?: true;
-  /** Its latest final reply has not been read or acknowledged by its owner. */
-  unread?: true;
-  waiting: boolean;
-  /** Explicit Stop prevents restart recovery until another turn starts. */
-  stopped?: true;
-  /** Original task and selected checkout until this thread's first turn starts. */
-  queuedSpawn?: {
-    phase: 'queued' | 'opening' | 'failed';
-    input: ThreadInput;
-    order: number;
-    workspace?: ThreadCheckout;
+  workerId: string;
+  /** The stopped run it rescues; a later run of the same worker is not its to read. */
+  workerAppSessionId: string;
+  /** The failure DROIDEX started it for; its report then offers the user a move. */
+  failure?: WorkerFailure;
+}
+
+export interface WorkerFailure {
+  harness: ProviderKind;
+  summary: string;
+  resetsAt?: number;
+}
+
+/** What tapping one option of a failure item does. */
+export type FailureChoice =
+  | { kind: 'move'; harness: ProviderKind; model: string; profile?: DroidProfile }
+  | { kind: 'restart-lead'; harness: ProviderKind; model: string }
+  | { kind: 'wait'; at: number }
+  | { kind: 'keep-paused' };
+
+export interface ProjectWorker extends Omit<ProjectWorkerView, 'title'> {
+  title?: string;
+  /** At least one launch of this worker took its first turn. */
+  started?: true;
+  worktree?: string;
+  branch?: string;
+  baseCommit?: string;
+  queuedAt?: number;
+  /** A restart may reuse the same session. */
+  assignmentId?: string;
+  commandGrants?: ProjectCommandGrant[];
+  ports?: string;
+  queuedLaunch?: QueuedWorkerLaunch;
+  pendingStart?: {
+    previous?: Pick<
+      ProjectWorker,
+      | 'assignmentId'
+      | 'appSessionId'
+      | 'harness'
+      | 'modelId'
+      | 'queuedAt'
+      | 'ports'
+      | 'queuedLaunch'
+      | 'title'
+    > & {
+      state: 'paused' | 'queued';
+    };
+    previousBrief?: string;
+    previousCanonical?: string;
+    previousBriefFrom?: string;
+    briefVersion: string;
   };
+  handoffUpdatedAt?: number;
+  pendingQuestion?: {
+    requestId: string;
+    summary: string;
+    options: string[];
+    createdAt: number;
+  };
+  resumeState?: 'queued' | 'working' | 'paused';
 }
 
-/** How a lead's message reaches a thread: into its running turn at the
-    harness's next step, in place of the rest of that turn, or after it. */
-export type ThreadDelivery = 'steer' | 'interrupt' | 'queue';
+/** What a polled pull request showed last, so a change while the app was closed still wakes the lead. */
+export interface PullRequestSeen {
+  checks: 'pending' | 'passed' | 'failed';
+  review: string;
+}
 
-export interface ThreadMessage {
+export type WakeRequest =
+  | {
+      kind: 'time';
+      at: number;
+      note: string;
+      /** A failure's reset wake continues this chat; the lead did not set it. */
+      resumes?: string;
+    }
+  | { kind: 'pull-request'; url: string; note: string; seen?: PullRequestSeen };
+
+export type ProjectWake = WakeRequest & { id: string };
+
+/** A wake waiting for a lead turn. Only a `message` is the user's own words. */
+export interface LeadWake {
   id: string;
-  from: string;
-  to: string;
-  kind: 'result' | 'question' | 'approval' | 'idle' | 'message';
+  kind: 'message' | 'report' | 'time' | 'pull-request';
   text: string;
-  /** The harness question a routed question carries, which its answers must name. */
-  questionId?: string;
-  approvalId?: string;
-  /** The reply represented by this report, absent when the turn had no reply. */
-  replyId?: string;
+  at: number;
+  nativeRequest?: { appSessionId: string; requestId: string };
 }
 
-/** A harness question a thread is blocked on, routed to the chat that owns it. */
-interface ThreadAsk {
-  requestId: string;
-  questions: { index: number; question: string; options: string[] }[];
-  /** Its owner update is queued or handed off; a refusal can make it owed again. */
-  notified?: true;
-}
-
-export interface Project {
+/** Something the Project cannot move past without the user. */
+export type ProjectWaiting = {
   id: string;
-  title: string;
-  paused: boolean;
-  /** Reports to the lead wait until the user continues it. Workers keep running. */
-  leadStopped?: true;
-  /** A failed lead waits for the user to continue coordination; workers keep running. */
-  leadFailed?: true;
-  /** Turns stopped by project Pause, continued once on Resume. */
-  interrupted?: string[];
-  /** A coordination wake still owed while the inbox is full. */
-  wakePending?: 'team-idle' | 'resume';
-  /** When it began. Projects from before this was kept show their lead's start. */
-  startedAt?: number;
-  /** Time its conversations have spent mid-turn, up to the last settled stretch. */
-  workedMs?: number;
-  /** Set when the lead marks the goal achieved; new work clears it. */
-  done?: ProjectDone;
-  launching: number;
-  brief?: string;
-  todos: ProjectTodo[];
-  threads: ProjectThreadRecord[];
-  pending: ThreadMessage[];
-  delivery?: { state: 'sending' | 'uncertain'; messages: ThreadMessage[] };
-  error?: string;
+  text: string;
+  createdAt: number;
+} & (
+  | {
+      kind: 'question' | 'wake-cap';
+      taskId?: string;
+      workerId?: string;
+      options: string[];
+    }
+  | {
+      kind: 'failure';
+      taskId?: string;
+      workerId?: string;
+      /** The stopped run a worker's item acts on; a tap does nothing once the worker ran again. */
+      workerAppSessionId?: string;
+      options: string[];
+      /** What each option does, by index; an item without them takes a reply in the user's words. */
+      choices?: FailureChoice[];
+    }
+  | {
+      kind: 'gate';
+      workerId: string;
+      taskId: string;
+      options: ['Approve', 'Deny'];
+      appSessionId: string;
+      assignmentId: string;
+      step: { requestId: string } | { kind: GateKind; what: string; command?: string; why: string };
+    }
+);
+
+export interface ProjectRecord {
+  /** A UUID, which also names the Project folder. */
+  id: string;
+  name: string;
+  /** The user's words, verbatim. A new goal resets `goalWakes`. */
+  goal: string;
+  cwd: string;
+  lead: ProjectLead;
+  /** Replaced leads that had a chat, oldest first. */
+  earlierLeads?: StartedLead[];
+  tasks: ProjectTask[];
+  /** Lead wakes spent on the current goal. */
+  goalWakes: number;
+  /** Wakes the lead set, which fire into `inbox`. */
+  wakes: ProjectWake[];
+  /** Wakes waiting for a lead turn, oldest first. */
+  inbox: LeadWake[];
+  /** The failed lead chat, which takes no wake until it is restarted, answers a turn, or its reset wake fires. */
+  heldLead?: string;
+  waiting: ProjectWaiting[];
+  createdAt: number;
+  updatedAt: number;
+  archivedAt?: number;
 }

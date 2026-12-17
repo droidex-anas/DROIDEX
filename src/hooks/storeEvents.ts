@@ -13,6 +13,7 @@ export function toastMessageForEvent(ev: ServerEvent): string | undefined {
     ev.type === 'error' &&
     (ev.code === 'bridge.unsupported_command' ||
       ev.code === 'bridge.resync_required' ||
+      ev.code === 'pr_autofix.set_failed' ||
       ev.code === 'history.unflushed_work' ||
       ev.code === 'session.interrupted' ||
       ev.code === 'session.autonomy_update_failed' ||
@@ -26,6 +27,9 @@ export function toastMessageForEvent(ev: ServerEvent): string | undefined {
 
 export function adaptEvent(ev: ServerEvent): Action | null {
   switch (ev.type) {
+    case 'pr_autofix.snapshot':
+    case 'pr_autofix.updated':
+      return ev;
     case 'connection':
       return {
         type: 'SET_CONNECTION',
@@ -54,8 +58,6 @@ export function adaptEvent(ev: ServerEvent): Action | null {
       return { type: 'SESSION_CLOSED', appSessionId: ev.appSessionId };
     case 'session.processes':
       return { type: 'SESSION_PROCESSES', appSessionId: ev.appSessionId, processes: ev.processes };
-    case 'projects.snapshot':
-      return { type: 'PROJECTS_SNAPSHOT', projects: ev.projects };
     case 'sessions.processes':
       return { type: 'SESSIONS_PROCESSES', processes: ev.processes };
     case 'mission.features':
@@ -135,10 +137,6 @@ export function adaptEvent(ev: ServerEvent): Action | null {
           ? { type: 'MODEL_UPDATE_SETTLED', appSessionId: ev.appSessionId, requestId: ev.requestId }
           : null;
       }
-      // The chat list waits to hear about projects before it paints, so a
-      // runtime that cannot answer has to count as having answered.
-      if (ev.code?.startsWith('project.'))
-        return { type: 'PROJECTS_UNAVAILABLE', message: ev.message };
       if (ev.code === 'session.create_failed' && ev.clientRef) {
         return {
           type: 'SESSION_CREATE_FAILED',
@@ -171,6 +169,7 @@ export function adaptEvent(ev: ServerEvent): Action | null {
         progress: ev.progress,
         transcripts: ev.transcripts,
         childSessions: ev.childSessions,
+        pullRequestUpdates: ev.pullRequestUpdates,
         mode: ev.mode,
         olderCursor: ev.olderCursor,
         turnOutline: ev.turnOutline,

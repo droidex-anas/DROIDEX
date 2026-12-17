@@ -233,16 +233,17 @@ function reduceSessionList(
 export function withInactiveTranscriptTileVisits(
   state: AppState,
   previous: AppState,
-  enteredView: Pick<AppState, 'mainView' | 'activeAppSessionId' | 'tabStrip'>,
+  enteredSession: Pick<AppState, 'activeAppSessionId' | 'tabStrip'>,
   incomingAppSessionId: string | null,
 ): AppState {
+  const entered = { ...enteredSession, mainView: 'session' as const, projectFeeds: [] };
   let next = state;
   for (const appSessionId of [...chatsOnScreen(previous)].reverse()) {
     next = withInactiveTranscriptVisit(
       next,
       appSessionId,
       incomingAppSessionId,
-      isChatInView(enteredView, appSessionId),
+      isChatInView(entered, appSessionId),
     );
   }
   return next;
@@ -277,7 +278,7 @@ function reduceSetActiveSession(
   if (action.id) sessionLastSeen[action.id] = now;
   const tabStrip = action.id ? showChat(state, action.id) : showNewChat(state, null);
   let next = invalidateSelectedChildOpening(releaseInactiveSelectedChild(state));
-  const enteredView = { mainView: 'session' as const, activeAppSessionId: action.id, tabStrip };
+  const enteredView = { activeAppSessionId: action.id, tabStrip };
   // Chats left in other tiles stay on screen; the ones the navigation hides
   // keep their recency rather than falling behind unrelated cold sessions.
   next = withInactiveTranscriptTileVisits(next, state, enteredView, action.id);
@@ -357,11 +358,10 @@ function reduceStartChat(
     cwd: action.cwd,
     executionMode: action.executionMode,
     branch: action.branch,
-    ...(action.project ? { project: action.project } : {}),
     ...(action.canvas ? { canvas: action.canvas } : {}),
   };
   const tabStrip = showNewChat(state, draftChat);
-  const enteredView = { mainView: 'session' as const, activeAppSessionId: null, tabStrip };
+  const enteredView = { activeAppSessionId: null, tabStrip };
   const withVisit = withInactiveTranscriptTileVisits(next, state, enteredView, null);
   const started = {
     ...withVisit,

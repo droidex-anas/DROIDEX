@@ -5,7 +5,6 @@ import ReactMarkdown, {
   type ExtraProps,
   type UrlTransform,
 } from 'react-markdown';
-import remarkGfm from 'remark-gfm';
 import remarkBreaks from 'remark-breaks';
 import {
   Children,
@@ -26,6 +25,7 @@ import { LinkPreviewCard } from './transcript/LinkPreviewCard';
 import { Tooltip } from './ui/Tooltip';
 import { ChatGitHubRepoContext, interceptLinkClick, LinkActionsContext } from './linkActions';
 import { describeLink, linkTextIsUrl } from '../lib/linkPresentation';
+import { remarkGfmParse } from '../lib/remarkGfmParse';
 import { remarkInlineCodeRuns } from '../lib/remarkInlineCodeRuns';
 import { remarkPullRequestRefs } from '../lib/remarkPullRequestRefs';
 import { TranscriptImage } from './media/TranscriptImage';
@@ -69,7 +69,7 @@ const isSvgLang = (className?: string) => hasLanguage(className, 'svg');
 const isMermaidLang = (className?: string) => hasLanguage(className, 'mermaid');
 const isAppLang = (className?: string) => hasLanguage(className, 'app');
 
-// remark-gfm marks task-list nodes with these classes; reading them off the
+// The GitHub Markdown parser marks task-list nodes with these classes; reading them off the
 // hast element keeps the presentation driven by the parsed markdown.
 // "lines 42-46" for a citation that carries `:42-46` or `#L42-L46`.
 function fileLinkLines(href: string): string | null {
@@ -465,12 +465,12 @@ const urlTransform: UrlTransform = (url, key) => {
 
 // Pull request numbers are marked first, so a run of them in inline code keeps
 // one link per number instead of joining into one span.
-const REMARK_PLUGINS = [remarkGfm, remarkPullRequestRefs, remarkInlineCodeRuns];
+const REMARK_PLUGINS = [remarkGfmParse, remarkPullRequestRefs, remarkInlineCodeRuns];
 // For text the user typed line by line (their own messages, the composer
 // preview): every Enter they pressed stays a visible break, the way GitHub
 // renders issue comments, instead of collapsing into prose paragraphs.
 const REMARK_BREAKS_PLUGINS = [
-  remarkGfm,
+  remarkGfmParse,
   remarkBreaks,
   remarkPullRequestRefs,
   remarkInlineCodeRuns,

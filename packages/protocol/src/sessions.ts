@@ -1,4 +1,5 @@
 import type { z } from 'zod/v3';
+import type { ProjectToolSet } from './projects.js';
 import type { DroidProfile, ProviderKind } from './providers.js';
 import type {
   bridgeFeatureSchema,
@@ -132,7 +133,19 @@ export type UsageExtra = z.infer<typeof usageExtraSchema>;
 export type ProviderUsage = z.infer<typeof providerUsageSchema>;
 export type ModelSwitch = z.infer<typeof modelSwitchSchema>;
 
+// How many reports may wake a starter before the next one waits for the user.
+export const REPORT_WAKE_LIMIT = 10;
+
 export interface SessionSummary {
+  startedBy?:
+    | { by: 'chat'; appSessionId: string; reportBack: boolean }
+    | { by: 'outside'; clientId: string };
+  // Report wakes this starter has received since the user last messaged it.
+  // Persisted with the summary so the hold survives a restart; a user message
+  // resets it to zero.
+  reportWakes?: number;
+  // True while reportWakes has reached REPORT_WAKE_LIMIT and a report waits.
+  reportsHeld?: true;
   droidProfile?: DroidProfile;
   appSessionId: string;
   providerSessionId?: string;
@@ -151,12 +164,14 @@ export interface SessionSummary {
   // with the current toolkit (the droidex-canvas server's version 2), and 'none'
   // one started without it or with an earlier toolkit, which no resume can fix.
   canvasTools?: 'v2' | 'none';
+  // The Project tool set the session was given as a lead, worker or rescue
+  // session, and its version. A Codex thread keeps the dynamic tools it
+  // declared on `thread/start`, so one with an older set is never resumed.
+  projectTools?: ProjectToolSet;
   // A project started this Droid session as one of its threads, which the
   // session's own tags record. Droid keeps every DROIDEX profile's sessions in
   // one place, so history lists a thread only in the profile that started it.
   projectThread?: true;
-  // Structured provenance when another chat or project thread started this session.
-  startedBy?: { appSessionId?: string; title: string; kind: 'thread' | 'chat' };
   sessionPurpose: SessionPurpose;
   interactionMode: SessionInteractionMode;
   role: 'primary' | 'user';

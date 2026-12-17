@@ -5,7 +5,19 @@ import { SECRET_SERVICES, SECRET_STATUSES } from '../secrets.js';
 import { automationBridgeEventSchema, automationSnapshotSchema } from './automations.js';
 import { canvasEventSchema } from './canvas.js';
 import { finiteNum, nonEmptyStr, nonNegInt, plainRecord, posInt } from './primitives.js';
-import { projectEventSchema, projectViewSchema } from './projects.js';
+import { PROJECT_TOOL_SETS } from '../projects.js';
+import {
+  projectFileResultSchema,
+  projectFilesResultSchema,
+  projectPlanResultSchema,
+  projectResultSchema,
+  projectsSnapshotSchema,
+} from './projects.js';
+import {
+  prAutoFixWatchSchema,
+  pullRequestUpdateSchema,
+  timedPullRequestUpdateSchema,
+} from './pullRequests.js';
 import {
   contextWindowTokensSchema,
   droidProfileSchema,
@@ -97,6 +109,14 @@ const sessionSummarySchema = z
     interruptReason: z.string().optional(),
     resumeId: z.string().optional(),
     canvasTools: z.enum(['v2', 'none']).optional(),
+    projectTools: z.enum(PROJECT_TOOL_SETS).optional(),
+    reportsHeld: z.literal(true).optional(),
+    startedBy: z
+      .discriminatedUnion('by', [
+        z.object({ by: z.literal('chat'), appSessionId: z.string(), reportBack: z.boolean() }),
+        z.object({ by: z.literal('outside'), clientId: z.string() }),
+      ])
+      .optional(),
     projectThread: z.literal(true).optional(),
     fastMode: z.boolean().optional(),
     contextWindowTokens: contextWindowTokensSchema.optional(),
@@ -133,6 +153,7 @@ const runtimeSnapshotSchema = z.object({
   runtime: runtimeStatusSchema,
   sessions: z.array(sessionSummarySchema),
   children: z.array(childSessionSummarySchema),
+  prAutoFixWatches: z.array(prAutoFixWatchSchema).optional(),
   processes: processSnapshotSchema,
   persistence: persistenceRecoverySchema,
   interrupted: z.array(interruptedRecordSchema),
@@ -316,6 +337,7 @@ const transcriptEventSchema = z
     resetsAt: nonNegInt.optional(),
     pollsChildSessionId: z.string().optional(),
     interrupted: z.literal(true).optional(),
+    pullRequestUpdate: pullRequestUpdateSchema.optional(),
     transient: z.literal(true).optional(),
     forkPointId: z.string().optional(),
     steerId: z.string().optional(),
@@ -331,11 +353,12 @@ const transcriptEventSchema = z
   })
   .refine(
     (e) =>
-      e.textUpdate === undefined ||
-      ((e.kind === 'text' || e.kind === 'thinking') &&
-        typeof e.text === 'string' &&
-        e.author === undefined &&
-        (e.spoken === undefined || e.spoken === false)),
+      (e.pullRequestUpdate === undefined || e.kind === 'status') &&
+      (e.textUpdate === undefined ||
+        ((e.kind === 'text' || e.kind === 'thinking') &&
+          typeof e.text === 'string' &&
+          e.author === undefined &&
+          (e.spoken === undefined || e.spoken === false))),
   );
 
 const permissionRequestSchema = z
@@ -515,14 +538,7 @@ const browserStateSchema = z.object({
 const sidebarRequestSchema = z.object({
   requestId: z.string(),
   expiresAt: finiteNum,
-  query: z.discriminatedUnion('kind', [
-    z.object({ kind: z.literal('rows'), appSessionIds: z.array(z.string()).optional() }),
-    z.object({
-      kind: z.literal('mark'),
-      mark: z.enum(['settled', 'reopened', 'archived']),
-      targets: z.array(z.object({ appSessionId: z.string(), updatedAt: finiteNum })),
-    }),
-  ]),
+  query: z.object({ kind: z.literal('rows'), appSessionIds: z.array(z.string()).optional() }),
 });
 
 const appSessionIdOnly = z.object({ appSessionId: z.string() });
@@ -534,8 +550,18 @@ const installPhaseSchema = z.enum(['install', 'update']);
 const messageOnly = z.object({ message: z.string() });
 
 const serverEventTable: Record<ServerEvent['type'], z.ZodTypeAny> = {
-  'projects.snapshot': z.object({ projects: z.array(projectViewSchema) }),
-  'project.result': projectEventSchema,
+  'projects.snapshot': projectsSnapshotSchema,
+  'project.result': projectResultSchema,
+  'project.files.result': projectFilesResultSchema,
+  'project.plan.result': projectPlanResultSchema,
+  'project.file.result': projectFileResultSchema,
+  'pr_autofix.snapshot': z.object({ prAutoFixWatches: z.array(prAutoFixWatchSchema) }),
+  'pr_autofix.updated': z
+    .object({
+      appSessionId: nonEmptyStr,
+      watch: prAutoFixWatchSchema.nullable(),
+    })
+    .refine((event) => event.watch === null || event.watch.appSessionId === event.appSessionId),
   'canvas.summaries': canvasEventSchema,
   'canvas.snapshot': canvasEventSchema,
   'canvas.change': canvasEventSchema,
@@ -666,7 +692,7 @@ const serverEventTable: Record<ServerEvent['type'], z.ZodTypeAny> = {
   'secret.run_requested': z.object({ run: secretRunSchema }),
   'secret.outside_opened': z.object({ card: outsideSecretCardSchema }),
   'secret.outside_closed': z.object({ requestId: z.string() }),
-  'interaction.cancelled': appAndRequestId,
+  'interaction.cancelled': appAndRequestId.extend({ answeredByUser: z.literal(true).optional() }),
   'question.answered': appAndRequestId,
   'context.updated': z.object({
     appSessionId: z.string(),
@@ -705,6 +731,7 @@ const serverEventTable: Record<ServerEvent['type'], z.ZodTypeAny> = {
       mode: z.enum(['replace', 'prepend', 'refresh', 'slice']).optional(),
       turnRange: transcriptTurnRangeSchema.optional(),
       turnOutline: z.array(transcriptTurnOutlineSchema).optional(),
+      pullRequestUpdates: z.array(timedPullRequestUpdateSchema).optional(),
       progress: progressArrSchema,
       transcripts: z.array(transcriptEventSchema),
     })
@@ -712,7 +739,8 @@ const serverEventTable: Record<ServerEvent['type'], z.ZodTypeAny> = {
       (h) =>
         (h.mode !== 'refresh' ||
           (typeof h.childSessionId === 'string' && h.childSessionId.length > 0)) &&
-        (h.mode !== 'slice' || h.turnRange !== undefined),
+        (h.mode !== 'slice' || h.turnRange !== undefined) &&
+        (h.pullRequestUpdates === undefined || h.childSessionId === undefined),
     ),
   'session.history.error': z.object({
     appSessionId: z.string(),

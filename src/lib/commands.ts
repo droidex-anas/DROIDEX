@@ -98,11 +98,6 @@ export const applyDroidProxyFactoryModels = () => {
   bridge.send({ type: 'droidproxy.factoryModels.apply' });
 };
 
-/** The project graph: which sessions are threads, and what each project is doing. */
-export const listProjects = () => {
-  bridge.send({ type: 'projects.list' });
-};
-
 export const listModels = (options: { passive?: boolean } = {}) => {
   bridge.send({ type: 'catalog.models', ...(options.passive ? { passive: true } : {}) });
 };
@@ -237,9 +232,7 @@ export const respondPermission = (
   appSessionId: string,
   requestId: string,
   outcome: PermissionOutcome,
-) => {
-  bridge.send({ type: 'approval.respond', appSessionId, requestId, outcome });
-};
+) => bridge.send({ type: 'approval.respond', appSessionId, requestId, outcome });
 
 export const respondQuestion = (
   appSessionId: string,

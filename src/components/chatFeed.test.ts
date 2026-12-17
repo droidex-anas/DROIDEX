@@ -162,7 +162,7 @@ test('conversation timeline anchors one dot per user prompt', () => {
   // A leading model message before any prompt does not add a stray dot.
   const restored = [asst('restored summary'), userMsg('one'), asst('a'), userMsg('two'), asst('b')];
   assert.deepEqual(promptLabels(restored), ['one', 'two']);
-  // What threads report arrives as a prompt; its dot names who spoke.
+  // A wake saved by the Projects beta arrives as a prompt; its dot names who spoke.
   const wake = [
     'Project update — lead action required',
     'Tell the user only what matters.',
@@ -521,7 +521,7 @@ test('#20 a tool result split by a child session spawn pairs inline exactly once
 });
 
 test('a result split by the final answer never starts a raw result-only group', () => {
-  // Project-tool replay can end the assistant text before late MCP/edit results.
+  // Replay can end the assistant text before late MCP/edit results.
   // The todo result rejoins its call; the Create result is represented by the
   // diff card, so neither renders as a bare JSON block after the answer.
   const spawn = call('droidex_sessions___thread_spawn', 's', { title: 'Port the client' });

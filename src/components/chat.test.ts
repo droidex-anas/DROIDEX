@@ -2,11 +2,17 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { prerenderToNodeStream } from 'react-dom/static';
+import { text as streamText } from 'node:stream/consumers';
 import { feedItemPropsEqual, FeedItemView, type FeedItemViewProps } from './chat';
 import { childSessionLineIsRunning } from './transcript/ChildSessionLine';
-import { fetchSizeBadge, WebFetchBody } from './transcript/webCards';
+import { fetchSizeBadge, WebFetchCard } from './transcript/webCards';
+import { WebFetchBody } from './transcript/webCardBodies';
 import { UserBubble } from './transcript/UserBubble';
 import { MessageFeed } from './MessageFeed';
+import { ProjectTranscript } from './transcript/projectTranscript';
+import { projectTranscriptFor } from '../features/projects/projectTranscript';
+import { ProjectUpdateOutputs } from '../features/projects/projectUpdateOutputs';
 import { DiffCard } from './DiffView';
 import { buildFeed, sameFeedEvents, type FeedItem } from './chatFeed';
 import { liveStep } from './chatFeedLiveStep';
@@ -21,7 +27,7 @@ import {
   revealNextDiffCards,
 } from '../lib/diff';
 import { parseTruncatedTail } from '../lib/tools';
-import type { TranscriptEvent } from '@droidex/protocol';
+import type { ArtifactRecord, ProjectView, TranscriptEvent } from '@droidex/protocol';
 
 let seq = 0;
 function ev(extra: Partial<TranscriptEvent>): TranscriptEvent {
@@ -362,11 +368,9 @@ test('a short fetched page body renders its URLs as links outside the source row
   const html = renderToStaticMarkup(
     createElement(WebFetchBody, {
       error: false,
-      hasBody: true,
       body,
       url: 'https://example.com',
       title: 'Example',
-      snippet: body,
     }),
   );
   const rowClose = html.indexOf('</a>');
@@ -376,25 +380,22 @@ test('a short fetched page body renders its URLs as links outside the source row
 });
 
 test('an untrusted fetched page never loads remote images or renders an svg fence as markup', () => {
-  const fetched = (body: string, snippet: string) =>
+  const fetched = (body: string) =>
     renderToStaticMarkup(
       createElement(WebFetchBody, {
         error: false,
-        hasBody: true,
         body,
         url: 'https://example.com/private-topic',
         title: 'Page',
-        snippet,
       }),
     );
   // The source row draws a local icon, never a remote favicon request.
-  assert.doesNotMatch(fetched('A useful page body', 'Useful page'), /<img|google\.com/);
+  assert.doesNotMatch(fetched('A useful page body'), /<img|google\.com/);
 
   // Regression: ```svg blocks must render as plain code, never through
   // SvgCodeBlock's unsanitized dangerouslySetInnerHTML.
   const svg = fetched(
     `${'Intro text. '.repeat(30)}\n\n\`\`\`svg\n<svg onload="alert(1)"><rect width="10" height="10"/></svg>\n\`\`\`\n`,
-    'Intro text.',
   );
   assert.equal(svg.includes('<svg onload'), false);
   // The fence survives only as escaped text inside a plain code card.
@@ -402,12 +403,31 @@ test('an untrusted fetched page never loads remote images or renders an svg fenc
 
   const images = fetched(
     `${'Intro text. '.repeat(30)}\n\n![tracking](https://tracker.example/pixel.png)\n![local](/tmp/private.png)`,
-    'Intro text.',
   );
   assert.equal(images.includes('<img'), false);
   assert.equal(images.includes('rel="preload"'), false);
 });
 
+test('a failed fetch shows its one-line error and its pictures, never a page', async () => {
+  const { prelude } = await prerenderToNodeStream(
+    createElement(WebFetchCard, {
+      event: ev({
+        kind: 'tool_call',
+        toolName: 'FetchUrl',
+        toolArgs: { url: 'https://example.com/private' },
+      }),
+      output: 'Request failed with status 403',
+      error: true,
+      images: ['/tmp/droidex-shot.png'],
+      forceOpen: true,
+    }),
+  );
+  const html = await streamText(prelude);
+  assert.match(html, /text-secondary[^>]*>Request failed with status 403</);
+  assert.match(html, /droidex-shot\.png/);
+  // No source row: the error is not a page title linking to the host.
+  assert.doesNotMatch(html, /href="https:\/\/example\.com/);
+});
 test('sameFeedEvents skips stable items and flags the streaming tail', () => {
   const prior = userMsg('hi');
   const tail = asst('Answer so far');
@@ -633,4 +653,94 @@ test('Droid GenerateImage stays top-level outside Worked and renders its generat
   );
   assert.match(renderedHtml, /<img /);
   assert.ok(renderedHtml.includes(encodeURIComponent(saved)));
+});
+
+test("a Project lead's prose reply shows the Library outputs it announces", () => {
+  const event = asst('The parser report is ready.');
+  const artifact: ArtifactRecord = {
+    id: 'a1',
+    kind: 'doc',
+    title: 'Parser report',
+    mimeType: 'text/markdown',
+    ext: 'md',
+    sizeBytes: 1,
+    authorKind: 'agent',
+    tags: [],
+    previewText: '',
+    versionCount: 1,
+    currentVersion: 1,
+    pinned: false,
+    archived: false,
+    createdAt: 1,
+    updatedAt: 1,
+  };
+  const render = (inProject: boolean) =>
+    renderToStaticMarkup(
+      createElement(
+        ProjectTranscript.Provider,
+        {
+          value: projectTranscriptFor({
+            id: 'p',
+            lead: { provider: 'droid' },
+            tasks: [],
+          } as unknown as ProjectView),
+        },
+        createElement(
+          ProjectUpdateOutputs.Provider,
+          { value: { byReply: new Map([[event.id, [artifact]]]), open: () => {} } },
+          createElement(FeedItemView, {
+            item: { type: 'message', key: event.id, event },
+            live: false,
+            inProject,
+          }),
+        ),
+      ),
+    );
+  assert.match(render(true), /Parser report/);
+  assert.doesNotMatch(render(false), /Parser report/);
+});
+
+test('a Project update failure stays readable until its retry posts', () => {
+  const project = projectTranscriptFor({
+    id: 'p',
+    name: 'Parser',
+    goal: 'Write a parser report',
+    cwd: '/repo',
+    folder: '/projects/p',
+    lead: { provider: 'droid' },
+    tasks: [],
+    waiting: [],
+    createdAt: 1,
+    updatedAt: 1,
+  });
+  const update = (toolUseId: string) =>
+    ev({
+      kind: 'tool_call',
+      toolName: 'mcp__droidex-project__notify_user',
+      toolUseId,
+      toolArgs: { text: 'The report is ready.' },
+    });
+  const first = update('first');
+  const failed = ev({
+    kind: 'tool_result',
+    toolUseId: 'first',
+    isError: true,
+    text: 'text: The update was too long.',
+  });
+  const attempt = [first, failed];
+  const failedRow = renderToStaticMarkup(
+    createElement(
+      ProjectTranscript.Provider,
+      { value: project },
+      createElement(FeedItemView, {
+        item: { type: 'tools', key: 'update', events: attempt },
+        live: false,
+      }),
+    ),
+  );
+  assert.match(failedRow, /Didn&#x27;t post an update — The update was too long\./);
+
+  const retry = [update('retry'), ev({ kind: 'tool_result', toolUseId: 'retry', text: 'Posted.' })];
+  const turn = groupTurns(buildFeed([...attempt, ...retry]), false, undefined, false, { project });
+  assert.deepEqual(turn, [{ type: 'tools', key: first.id, events: retry }]);
 });

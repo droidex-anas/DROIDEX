@@ -5,6 +5,8 @@ import type {
   RequestPermissionResponse,
 } from '@agentclientprotocol/sdk/unstable';
 import type { Autonomy, SessionInteractionMode } from '@droidex/protocol';
+import { errMsg } from '../../errors.js';
+import { sessionGuidance } from '../../sessionGuidance.js';
 import { childEnv } from '../../childEnv.js';
 import type { ProviderChildSession, ProviderProcess } from '../session.js';
 import { isAutonomyHigher, SessionAutonomy } from '../sessionAutonomy.js';
@@ -58,7 +60,7 @@ export function createDevinClient(
   cwd: string,
   terminals: DevinTerminals,
   handlers: Pick<AcpClientHandlers, 'update' | 'permission'>,
-  extraEnv?: Record<string, string>,
+  extraEnv?: Readonly<Record<string, string>>,
 ): AcpClient {
   return new AcpClient({
     label: 'Devin',
@@ -87,22 +89,30 @@ export class DevinSession extends AcpSession {
   private readonly terminals: DevinTerminals;
   private readonly permissions: SessionAutonomy;
   private subagents?: DevinSubagents;
+  private autoFix = false;
 
   constructor(executable: string, input: AcpSessionInput, persistOnCreate = false) {
     const cwd = input.cwd ?? homedir();
     const trimmedGuidance = input.systemPromptAppend?.trim();
     const guidance = trimmedGuidance && trimmedGuidance.length > 0 ? trimmedGuidance : undefined;
-    let terminals!: DevinTerminals;
-    super({ ...DEVIN_SESSION_CONFIG, guidance }, input, (handlers) => {
-      terminals = new DevinTerminals(cwd, handlers.isActiveSession, handlers.update);
+    let terminals: DevinTerminals | undefined;
+    const projectGuidance = sessionGuidance(undefined, undefined, input.projectRole);
+    super({ ...DEVIN_SESSION_CONFIG, guidance, projectGuidance }, input, (handlers) => {
+      terminals = new DevinTerminals(
+        cwd,
+        handlers.isActiveSession,
+        handlers.update,
+        input.extraEnv,
+      );
       return createDevinClient(executable, cwd, terminals, handlers, input.extraEnv);
     });
+    if (!terminals) throw new Error('Devin terminal client did not initialize.');
     this.terminals = terminals;
     this.permissions = new SessionAutonomy(input.autonomy ?? 'low', {
       write: () =>
         this.change(async () => {
           const autonomy = this.permissions.latestAutonomy;
-          await this.configure('mode', this.interactionMode === 'spec' ? 'plan' : MODES[autonomy]);
+          await this.configureMode(this.interactionMode, autonomy);
           return autonomy;
         }),
       isApplied: () => true,
@@ -129,9 +139,22 @@ export class DevinSession extends AcpSession {
       onTurnStart: () => {
         this.terminals.startTurn();
       },
-      beforePrompt: async () => {
-        // A revocation Devin has not confirmed must not reach the next prompt.
-        while (!this.permissions.isApplied) await this.permissions.synchronize();
+      beforePrompt: async (autoFix, signal, canSend) => {
+        // A revocation can queue while a failed Auto-fix restore is being repaired.
+        for (;;) {
+          while (!this.permissions.isApplied) await this.permissions.synchronize();
+          if (this.autoFix === autoFix || signal.aborted || this.isClosed) return;
+          // Refused once is refused: the turn closes without asking again.
+          if (canSend?.(signal) === false) return false;
+          await this.setAutoFix(autoFix);
+        }
+      },
+      afterPrompt: async (completed) => {
+        if (this.autoFix)
+          await this.setAutoFix(false).catch((error: unknown) => {
+            if (completed) throw error;
+            console.warn('Devin Auto-fix permission restoration failed:', errMsg(error));
+          });
       },
       takeInitialBackgroundEvents: () => this.subagents?.takeReplayedChildren() ?? [],
       onInterruptStart: () => {
@@ -177,9 +200,31 @@ export class DevinSession extends AcpSession {
 
   setInteractionMode(mode: SessionInteractionMode): Promise<void> {
     return this.change(async () => {
-      await this.configure('mode', mode === 'spec' ? 'plan' : MODES[this.autonomy]);
+      await this.configureMode(mode, this.autonomy);
       this.interactionMode = mode;
     });
+  }
+
+  private setAutoFix(active: boolean): Promise<void> {
+    return this.change(async () => {
+      if (this.isClosed) return;
+      const autonomy = this.permissions.latestAutonomy;
+      if (
+        this.interactionMode !== 'spec' &&
+        (autonomy === 'high' || this.permissions.inForce === 'high')
+      )
+        await this.configureMode(this.interactionMode, autonomy, active);
+      this.autoFix = active;
+    });
+  }
+
+  private configureMode(
+    mode: SessionInteractionMode,
+    autonomy: Autonomy,
+    autoFix = this.autoFix,
+  ): Promise<void> {
+    const level = autoFix && autonomy === 'high' ? 'low' : autonomy;
+    return this.configure('mode', mode === 'spec' ? 'plan' : MODES[level]);
   }
 
   async delete(): Promise<void> {
@@ -221,11 +266,16 @@ export class DevinSession extends AcpSession {
     else if (this.queue) signal = this.permissionAbort.signal;
     if (this.isClosed || !signal || request.sessionId !== this.sessionId)
       return Promise.resolve(ACP_CANCELLED_PERMISSION);
+    const { toolCallId } = request.toolCall;
+    const storedToolCall = childId
+      ? this.subagents?.toolCall(childId, toolCallId)
+      : this.mapper?.toolCall(toolCallId);
     return devinPermission(
       this.input.appSessionId ?? this.providerSessionId,
       request,
       this.input.interactions,
       signal,
+      { storedToolCall, ownedServerNames: this.input.ownedMcpServerNames },
     );
   }
 }

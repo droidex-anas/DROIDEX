@@ -34,7 +34,6 @@ export function useComposerSlashCommands({
   canToggleSessionSpec,
   composerProvider,
   isSpecMode,
-  draftingProject,
   primaryActionsEnabled,
   selectVisualize,
   openFeedbackReport,
@@ -46,7 +45,6 @@ export function useComposerSlashCommands({
   canToggleSessionSpec: boolean;
   composerProvider: ProviderKind;
   isSpecMode: boolean;
-  draftingProject: boolean;
   primaryActionsEnabled: boolean;
   selectVisualize: () => void;
   openFeedbackReport: (category: FeedbackCategory) => void;
@@ -195,7 +193,7 @@ export function useComposerSlashCommands({
       },
     },
   ].filter((command) => {
-    if (command.cmd === '/spec') return specComposer && !draftingProject;
+    if (command.cmd === '/spec') return specComposer;
     if (command.cmd.startsWith('/fast')) return offersFastMode(composerProvider);
     return droidComposer || !DROID_ONLY_COMMANDS.has(command.cmd);
   });

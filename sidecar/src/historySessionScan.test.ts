@@ -31,7 +31,6 @@ delete process.env.DROIDEX_USER_DATA_DIR;
 
 const {
   HistoryIndex,
-  PROJECT_THREAD_TAG,
   SESSION_INDEX_FILENAME,
   createHistorySessionFileCache,
   loadSessionTranscriptWindow,
@@ -94,7 +93,7 @@ test('a Droid session tagged as a project thread is summarised as one', () => {
   writeSession(id, 'thread');
   writeFileSync(
     join(home, '.factory', 'sessions', `${id}.settings.json`),
-    JSON.stringify({ tags: [{ name: 'droid-control' }, { name: PROJECT_THREAD_TAG }] }),
+    JSON.stringify({ tags: [{ name: 'droid-control' }, { name: 'droidex-project-thread' }] }),
   );
   const scanned = reconciledHistorySessions().find((row) => row.summary.appSessionId === id);
   assert.equal(scanned?.summary.projectThread, true);
@@ -654,13 +653,14 @@ test('voice finals append once and extend under the same id across runtime repla
     interrupt: async () => undefined,
     close: async () => undefined,
   };
-  let currentSession = session;
+  let [currentSession, userTurns] = [session, 0];
   const appended: TranscriptEvent[] = [];
   const relay = new SessionVoice({
     liveSession: () => currentSession,
     emit: () => undefined,
     appendTranscript: (event) => appended.push(event),
     liveChanged: () => undefined,
+    userSpoke: () => userTurns++,
     ensureRunning: () => Promise.resolve(currentSession),
   });
   const start = () =>
@@ -701,6 +701,7 @@ test('voice finals append once and extend under the same id across runtime repla
   assert.ok(listener);
   listener({ kind: 'transcript', role: 'user', text: 'after resume', final: true });
   assert.notEqual(appended[0].id, appended[4].id);
+  assert.equal(userTurns, 2, 'a revised line is the same turn, not a takeover');
 });
 
 test('a fork reads behind the queued lines and copies the transcript through its answer', async () => {

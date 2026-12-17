@@ -384,9 +384,6 @@ server.on('connection', (socket, request) => {
       case 'sessions.list':
         send(socket, { type: 'sessions.list', sessions: parents, earlierSessionsByCwd: {} });
         break;
-      case 'projects.list':
-        send(socket, { type: 'projects.snapshot', projects: [] });
-        break;
       case 'session.loadHistory':
         history(socket, command.appSessionId);
         break;

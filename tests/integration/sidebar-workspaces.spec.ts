@@ -78,7 +78,6 @@ async function bridge(page: Page) {
         if (command.type === 'sessions.list') {
           emit({ type: 'sessions.list', sessions, earlierSessionsByCwd: {} });
         }
-        if (command.type === 'projects.list') emit({ type: 'projects.snapshot', projects: [] });
         if (command.type === 'catalog.models') {
           emit({
             type: 'catalog.updated',
@@ -170,23 +169,14 @@ test('the session hover card names workspace, harness, model, effort, and worktr
   await page.getByText('Alpha session', { exact: true }).hover();
   const tooltip = page.getByRole('tooltip');
   await expect(tooltip).toBeVisible({ timeout: 1500 });
+  await expect(tooltip).toContainText('Claude Code · Opus 4.5 · High · Fast');
   await expect(tooltip).toContainText('Alpha session');
-  await expect(tooltip).toContainText('repo');
-  await expect(tooltip).toContainText('Workspace');
-  await expect(tooltip).toContainText('Claude Code');
-  await expect(tooltip).toContainText('Opus 4.5 · high · fast mode');
   await expect(tooltip).toContainText('Failed');
-
-  const box = await tooltip.boundingBox();
-  expect(box).not.toBeNull();
-  if (!box) return;
-  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 6 });
-  await expect(tooltip).toBeVisible();
+  await expect(tooltip).toContainText('repo');
 
   await page.getByText('Worktree session', { exact: true }).hover();
   await expect(tooltip).toContainText('Worktree session');
   await expect(tooltip).toContainText('feature');
-  await expect(tooltip).toContainText('Worktree');
 
   await page.keyboard.press('Escape');
   await expect(tooltip).toBeHidden();

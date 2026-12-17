@@ -70,8 +70,15 @@ export function isAutomationMutationTool(serverName: string, toolName: string): 
 }
 
 interface McpToolTarget {
+  input?: unknown;
   serverName: string;
   toolName: string;
+}
+
+export function permissionTarget(target: McpToolTarget, input: unknown): McpToolTarget {
+  return target.toolName === 'pr_watch_set' || target.toolName === 'pr_watch_status'
+    ? { ...target, input }
+    : target;
 }
 
 /**
@@ -84,7 +91,8 @@ export function mcpPermissionTargets(params: unknown): McpToolTarget[] {
   for (const toolUse of effectivePermissionToolUses(params)) {
     const target = mcpToolTarget(toolUse);
     if (!target) return [];
-    targets.push(target);
+    const input = recordValue(toolUse.toolUse)?.input;
+    targets.push(permissionTarget(target, input));
   }
   return targets;
 }

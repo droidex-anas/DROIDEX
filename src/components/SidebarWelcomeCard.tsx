@@ -14,7 +14,7 @@ export const SIDEBAR_WELCOME_CARD_ID = 'welcome-to-droidex';
 
 // First-run card pinned above the sidebar Settings button: nebula header,
 // one-line pitch, and a primary action that starts a chat. Short windows drop
-// the header so the chat list above keeps room. The motion wrapper
+// the header and the pitch so the chat list above keeps room. The motion wrapper
 // owns entrance and the height-collapse exit so the footer reflows smoothly;
 // Sidebar gates visibility and persistence.
 export function SidebarWelcomeCard({

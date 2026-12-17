@@ -14,7 +14,7 @@
 // from storage are sanitized: a corrupt or bloated entry degrades to an empty
 // map instead of breaking the sidebar.
 
-import type { SessionSummary } from '@droidex/protocol';
+import { canonicalPrUrl, type PrAutoFixWatch, type SessionSummary } from '@droidex/protocol';
 import { markdownToPlainText } from './markdownText';
 import { toast } from './toast';
 import { prKind } from './github';
@@ -24,7 +24,11 @@ import { getLocalStorage } from './localStorage';
 export type ChatPullRequest = Pick<
   PullRequest,
   'number' | 'url' | 'title' | 'state' | 'isDraft' | 'headRefName'
-> & { checks?: PrChecksRollup | null };
+> & {
+  checks?: PrChecksRollup | null;
+  /** When discovery first read the link as it is now: a later read that finds nothing new keeps it. */
+  observedAt?: number;
+};
 
 export interface ChatMetadata {
   displayTitle?: string;
@@ -378,7 +382,40 @@ function sanitizePullRequest(value: unknown): ChatPullRequest | null {
     isDraft: value.isDraft,
     headRefName: value.headRefName?.slice(0, 256) ?? null,
     ...('checks' in value && isChecksRollup(value.checks) ? { checks: value.checks } : {}),
+    ...('observedAt' in value && isTimestamp(value.observedAt)
+      ? { observedAt: value.observedAt }
+      : {}),
   };
+}
+
+function isTimestamp(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
+}
+
+// Whether two reads of a link say the same thing, whenever each was made.
+function sameRead(a: ChatPullRequest, b: ChatPullRequest): boolean {
+  return (
+    JSON.stringify({ ...a, observedAt: undefined }) ===
+    JSON.stringify({ ...b, observedAt: undefined })
+  );
+}
+
+/* Whether a chat's watch read the PR otherwise after the saved link's stamp:
+   a fresh read that matches the saved link is then still news, so a PR that
+   closed and reopened between two discovery reads shows open again. A failed
+   poll moves lastCheckedAt without reading the PR. */
+function watchReadOtherwise(
+  watch: PrAutoFixWatch | undefined,
+  saved: ChatPullRequest,
+  read: ChatPullRequest,
+): boolean {
+  if (!watch?.prUrl || !watch.prState || watch.lastCheckedAt === undefined) return false;
+  if (watch.status === 'error' || watch.lastError) return false;
+  return (
+    canonicalPrUrl(watch.prUrl) === canonicalPrUrl(saved.url) &&
+    watch.prState !== read.state.toUpperCase() &&
+    watch.lastCheckedAt > (saved.observedAt ?? 0)
+  );
 }
 
 function isChecksRollup(value: unknown): value is PrChecksRollup {
@@ -386,12 +423,15 @@ function isChecksRollup(value: unknown): value is PrChecksRollup {
 }
 
 // Keep previous PR links when a worktree changes branches. A fresh detection
-// updates the same PR's saved status for every chat already linked to it.
+// updates the same PR's saved status for every chat already linked to it; one
+// that reads the same as the saved link changes nothing, not even its stamp,
+// unless the saved link has no stamp yet or the chat's watch read otherwise since.
 export function linkChatsPullRequest(
   map: ChatMetadataMap,
   appSessionIds: readonly string[],
   detected: ChatPullRequest,
   activeAppSessionId: string | null = null,
+  watches: Partial<Record<string, PrAutoFixWatch>> = {},
 ): ChatMetadataMap | null {
   const pr = sanitizePullRequest(detected);
   const targets = new Set(appSessionIds.filter((id) => !isChatHidden(map[id])));
@@ -400,10 +440,12 @@ export function linkChatsPullRequest(
   const entries: [string, ChatMetadata][] = Object.entries(map).map(([id, meta]) => {
     const links = meta.pullRequests ?? [];
     const current = links.find((link) => link.url === pr.url);
-    if (
-      (!targets.has(id) && !current) ||
-      (current && JSON.stringify(current) === JSON.stringify(pr))
-    ) {
+    const unchanged =
+      current &&
+      sameRead(current, pr) &&
+      (current.observedAt !== undefined || pr.observedAt === undefined) &&
+      !watchReadOtherwise(watches[id], current, pr);
+    if ((!targets.has(id) && !current) || unchanged) {
       return [id, meta];
     }
     changed = true;

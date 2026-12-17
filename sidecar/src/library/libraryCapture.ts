@@ -384,11 +384,7 @@ export class SessionFiles {
         const root = imageRoots.find((dir) => isPathInside(dir, resolve(dir, candidate)));
         return root ? [{ root, path: resolve(root, candidate) }] : [];
       });
-      if (
-        resolvedCandidates.some(
-          ({ path }) => library.metaValue(`capture:file:${path}`) === 'deleted',
-        )
-      )
+      if (resolvedCandidates.some(({ path }) => library.isCaptureDeleted(path, origin.projectId)))
         continue;
       for (const { root, path } of resolvedCandidates) {
         const result = captureFile(
@@ -434,10 +430,10 @@ export function* profileFiles(
   if (!live || live.workspaceKind === 'none' || live.cwd === chats) {
     for (const path of filesUnder(chats)) yield [{ root, path, from: 'chat', since }, {}];
   }
-  const projects = join(root, 'project-files');
+  const projects = join(root, 'projects');
   for (const [projectId, projectTitle] of projectTitles) {
-    if (basename(projectId) !== projectId || projectId === 'memory' || ignored(projectId)) continue;
-    for (const path of filesUnder(join(projects, projectId)))
+    if (basename(projectId) !== projectId || ignored(projectId)) continue;
+    for (const path of filesUnder(join(projects, projectId), 4))
       yield [
         { root, path, from: 'project', since },
         { projectId, projectTitle },

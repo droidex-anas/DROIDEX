@@ -247,6 +247,9 @@ export function createHarness(
     cancelSecrets: (appSessionId) => {
       record('cleanup', 'interactions.cancelSecrets', appSessionId);
     },
+    cancelPending: (appSessionId) => {
+      record('cleanup', 'interactions.cancelPending', appSessionId);
+    },
     forgetInteractions: (appSessionId) => {
       forgettingAfterUnregister.push(registry.getLive(appSessionId) === undefined);
       record('cleanup', 'interactions.forget', appSessionId);

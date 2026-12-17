@@ -547,6 +547,30 @@ test('Codex recovery keeps voice live and interrupts only callback-bypassing tur
   }
 });
 
+test('Full access requests command approvals for Auto-fix only', async () => {
+  const policies: unknown[] = [];
+  const { client, notifications } = fakeClient((method, params) => {
+    if (method === 'thread/start') return { thread: { id: 'thread-1' }, model: 'model' };
+    if (method !== 'turn/start') return;
+    policies.push(params.approvalPolicy);
+    const id = `turn-${String(policies.length)}`;
+    notifications.get('turn/completed')?.({
+      threadId: 'thread-1',
+      turn: { id, status: 'completed' },
+    });
+    return { turn: { id } };
+  });
+  const session = codexSession(client, 'app-1');
+  await session.open();
+  await session.setAutonomy('high');
+  for (const autoFix of [true, false])
+    for await (const event of session.stream('continue', undefined, autoFix))
+      assert.equal(event.done, true);
+  assert.deepEqual(policies, ['untrusted', 'never']);
+  assert.equal(session.autonomy, 'high');
+  await session.close();
+});
+
 test('Codex disarms a failed escalation before an ordinary turn', async () => {
   let refuseHigh = true;
   const policies: unknown[] = [];
@@ -664,6 +688,7 @@ test('closing a Codex voice session proceeds when its stop misses the deadline',
     appendTranscript: () => undefined,
     ensureRunning: async () => session,
     liveChanged: () => undefined,
+    userSpoke: () => undefined,
   });
   try {
     await session.open();

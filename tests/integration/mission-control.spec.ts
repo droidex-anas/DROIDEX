@@ -38,7 +38,6 @@ async function mockMissionBridge(page: Page, mission: SessionSummary, history: T
         if (command.type === 'sessions.list') {
           emit({ type: 'sessions.list', sessions: [mission], earlierSessionsByCwd: {} });
         }
-        if (command.type === 'projects.list') emit({ type: 'projects.snapshot', projects: [] });
         if (
           command.type === 'session.loadHistory' &&
           command.appSessionId === mission.appSessionId

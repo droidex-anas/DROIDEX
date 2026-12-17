@@ -3,9 +3,9 @@ import { shallowEqual, useStoreDispatch, useStoreSelector, type AppState } from 
 import { respondPermission } from '../lib/commands';
 import type { PermissionKind, PermissionOutcome } from '@droidex/protocol';
 import { PROVIDER_LABELS } from '../features/providers/providerIdentity';
-import { extractFileChange } from '../lib/diff';
 import { inlineCardMotion } from './inlineCardMotion';
 import { DiffPreview } from './DiffView';
+import { permissionDiff } from './permissionDiff';
 import { Button } from './ui/Button';
 
 // A plain-language explanation of what the agent is asking to do, so the
@@ -84,10 +84,11 @@ export default function PermissionInline({ appSessionId }: { appSessionId: strin
   // a command past its first line, every file of a change, every input of a
   // tool call.
   const fullDetail = detail.includes('\n') ? detail : '';
-  const change = req.diff ? extractFileChange('apply_patch', req.diff) : null;
+  const change = permissionDiff(req.diff, detail);
 
   const respond = (outcome: PermissionOutcome) => {
-    respondPermission(req.appSessionId, req.requestId, outcome);
+    // An answer that could not be sent leaves the card up to answer again.
+    if (!respondPermission(req.appSessionId, req.requestId, outcome)) return;
     dispatch({
       type: 'CLEAR_PERMISSION',
       appSessionId: req.appSessionId,
@@ -128,7 +129,13 @@ export default function PermissionInline({ appSessionId }: { appSessionId: strin
         {change && (
           <div className="px-4 pb-3">
             {/* Every line, in the same box: allowing it agrees to all of it. */}
-            <DiffPreview ops={change.ops} complete />
+            {change.kind === 'parsed' ? (
+              <DiffPreview ops={change.change.ops} complete />
+            ) : (
+              <pre className="max-h-56 overflow-auto rounded-lg bg-bg/50 px-3.5 py-2.5 font-mono text-code whitespace-pre-wrap break-words text-primary">
+                {change.text}
+              </pre>
+            )}
           </div>
         )}
 

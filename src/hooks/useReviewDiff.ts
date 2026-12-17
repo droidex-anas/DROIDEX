@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { startFocusedPoll } from './useDocumentVisible';
 import { getGitDiffFiles } from '../lib/git';
-import type { DiffFile, DiffScope } from '../types/vcs';
+import type { DiffBasis, DiffFile, DiffScope } from '../types/vcs';
 
 const POLL_MS = 8000;
 
@@ -30,7 +30,7 @@ export function useReviewDiff(
   cwd: string,
   scope: DiffScope,
   enabled: boolean,
-  appSessionId?: string,
+  { appSessionId, since }: DiffBasis = {},
 ): ReviewDiffState {
   const [files, setFiles] = useState<DiffFile[]>([]);
   const [base, setBase] = useState<string | null>(null);
@@ -65,12 +65,12 @@ export function useReviewDiff(
       setLoadingList(false);
       return;
     }
-    const key = `${cwd}|${scope}|${appSessionId ?? ''}`;
+    const key = `${cwd}|${scope}|${appSessionId ?? ''}|${since ?? ''}`;
     const isFirstLoad = loadedKey.current !== key;
     const id = ++listReq.current;
     inFlight.current = true;
     if (isFirstLoad) setLoadingList(true);
-    getGitDiffFiles(cwd, scope, appSessionId)
+    getGitDiffFiles(cwd, scope, appSessionId, since)
       .then((res) => {
         if (id !== listReq.current) return;
         // Poll results are freshly deserialized; keep the previous array when
@@ -117,7 +117,7 @@ export function useReviewDiff(
           if (isFirstLoad) setLoadingList(false);
         }
       });
-  }, [cwd, scope, enabled, appSessionId]);
+  }, [cwd, scope, enabled, appSessionId, since]);
 
   useEffect(() => {
     loadList();
@@ -143,7 +143,7 @@ export function useReviewDiff(
   // the new load (loadingList state lags one commit there). Without this a
   // consumer can read the previous scope's file list as the new scope's
   // settled list.
-  const listKey = `${cwd}|${scope}|${appSessionId ?? ''}`;
+  const listKey = `${cwd}|${scope}|${appSessionId ?? ''}|${since ?? ''}`;
   const listSettled = !enabled || !cwd || loadedKey.current === listKey;
 
   return {

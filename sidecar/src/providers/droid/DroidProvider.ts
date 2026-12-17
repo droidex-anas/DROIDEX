@@ -43,14 +43,14 @@ export class DroidProvider implements Provider {
     droidLaunch,
     title,
     sessionPurpose,
-    leadsProject,
     appDesignSystem,
-    projectThread,
     systemPromptAppend,
-    extraEnv,
     droidProfile,
+    projectRole,
+    extraEnv,
   }: ProviderOpenInput): Promise<ProviderSession> {
-    const guidance = sessionGuidance(sessionPurpose, leadsProject, appDesignSystem);
+    const sessionAppend = droidSessionAppend(systemPromptAppend, extraEnv?.DROIDEX_OUTPUTS);
+    const guidance = sessionGuidance(sessionPurpose, appDesignSystem, projectRole);
     // Ordinary chats adopt Droid's id; queued threads bring their own. The daemon
     // can ask for permission before the session exists, so the handlers read its
     // autonomy lazily from this holder.
@@ -71,7 +71,7 @@ export class DroidProvider implements Provider {
       // Design's guidance and Library memory append ride the process, which every
       // load passes again; a chat's guidance is kept with the session.
       ...(() => {
-        const trimmedAppend = systemPromptAppend?.trim();
+        const trimmedAppend = sessionAppend;
         const combined = [
           guidance && sessionPurpose === 'design' ? guidance : undefined,
           trimmedAppend && trimmedAppend.length > 0 ? trimmedAppend : undefined,
@@ -81,10 +81,9 @@ export class DroidProvider implements Provider {
         return combined ? { systemPromptAppend: combined } : {};
       })(),
       ...(guidance && sessionPurpose !== 'design' ? { systemPrompt: guidance } : {}),
-      ...(projectThread ? { projectThread } : {}),
-      ...(extraEnv ? { extraEnv } : {}),
       ...droidLaunch,
       droidProfile,
+      extraEnv,
       ...droidInteractionHandlers(ref, interactions),
     });
     try {
@@ -100,6 +99,8 @@ export class DroidProvider implements Provider {
         ])
           if (model) requireAltDroidModel(session, model, droidProfile);
       } else this.onAvailableModels(session.initResult.availableModels ?? []);
+      if (projectRole === 'lead' || projectRole === 'rescue')
+        await removeBuiltInTools(session, projectRole);
       ref.id = appSessionId ?? session.sessionId;
       if (title?.trim()) {
         await session.renameSession({ title: title.trim() }).catch(() => undefined);
@@ -128,10 +129,12 @@ export class DroidProvider implements Provider {
       autonomy,
       sessionPurpose,
       systemPromptAppend,
-      extraEnv,
       droidProfile,
+      projectRole,
+      extraEnv,
     }: ProviderResumeInput,
   ): Promise<ProviderSession> {
+    const sessionAppend = droidSessionAppend(systemPromptAppend, extraEnv?.DROIDEX_OUTPUTS);
     // Droid resumes by session id, so the generic resume handle is not needed.
     let providerSession: DroidProviderSession | undefined = undefined;
     const ref = {
@@ -144,7 +147,7 @@ export class DroidProvider implements Provider {
       cwd,
       mcpServers,
       ...(() => {
-        const trimmedAppend = systemPromptAppend?.trim();
+        const trimmedAppend = sessionAppend;
         const combined = [
           sessionPurpose === 'design' ? DESIGN_SESSION_GUIDANCE : undefined,
           trimmedAppend && trimmedAppend.length > 0 ? trimmedAppend : undefined,
@@ -153,8 +156,8 @@ export class DroidProvider implements Provider {
           .join('\n\n');
         return combined ? { systemPromptAppend: combined } : {};
       })(),
-      ...(extraEnv ? { extraEnv } : {}),
       droidProfile,
+      extraEnv,
       ...droidInteractionHandlers(ref, interactions),
     });
     try {
@@ -172,6 +175,8 @@ export class DroidProvider implements Provider {
       await providerSession.setAutonomy(
         autonomy ?? normalizeAutonomy(session.initResult.settings.autonomyLevel) ?? 'off',
       );
+      if (projectRole === 'lead' || projectRole === 'rescue')
+        await removeBuiltInTools(session, projectRole);
       return providerSession;
     } catch (error) {
       await (providerSession?.close() ?? session.close());
@@ -276,4 +281,27 @@ function storedMessageId(line: string): string | undefined {
   } catch {
     return undefined;
   }
+}
+
+function droidSessionAppend(systemPromptAppend?: string, outputsDir?: string): string {
+  return [
+    systemPromptAppend?.trim(),
+    outputsDir &&
+      `Save final deliverables under ${JSON.stringify(outputsDir)} for DROIDEX Library capture.`,
+  ]
+    .filter(Boolean)
+    .join('\n\n');
+}
+
+// A Project lead works only through its Project tools, and a rescue agent
+// keeps only the built-in tools that read. The built-in set differs by Droid
+// version and model, so it is read from the session. ToolSearch cannot be
+// disabled; with nothing else left it finds nothing.
+async function removeBuiltInTools(session: FactorySession, role: 'lead' | 'rescue'): Promise<void> {
+  const tools = await session.listTools();
+  const kept = (tool: (typeof tools)[number]) =>
+    tool.source === 'mcp' || (role === 'rescue' && tool.category === 'read');
+  await session.updateSettings({
+    disabledToolIds: tools.filter((tool) => !kept(tool)).map((tool) => tool.id),
+  });
 }

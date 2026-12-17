@@ -1,6 +1,6 @@
 import { useCallback, useRef, useState } from 'react';
 import { getGitFileDiff } from '../lib/git';
-import type { DiffScope } from '../types/vcs';
+import type { DiffBasis, DiffScope } from '../types/vcs';
 import type { ReviewFileVersion } from './useReviewDiff';
 
 export interface FileDiffEntry {
@@ -22,7 +22,7 @@ export function useReviewFileDiffs(
   scope: DiffScope,
   ignoreWhitespace: boolean,
   fileVersions: ReadonlyMap<string, ReviewFileVersion>,
-  appSessionId?: string,
+  { appSessionId, since }: DiffBasis = {},
 ): ReviewFileDiffs {
   const [entries, setEntries] = useState<ReviewFileDiffs['entries']>({});
   // A Map avoids the Object.prototype lookup collision that lets a file path
@@ -33,7 +33,7 @@ export function useReviewFileDiffs(
   const gen = useRef(0);
   const fileGen = useRef<Map<string, number>>(new Map());
 
-  const hardKey = `${cwd}\u0000${scope}\u0000${String(ignoreWhitespace)}\u0000${appSessionId ?? ''}`;
+  const hardKey = `${cwd}\u0000${scope}\u0000${String(ignoreWhitespace)}\u0000${appSessionId ?? ''}\u0000${since ?? ''}`;
   const hardRef = useRef(hardKey);
   const versionsRef = useRef(fileVersions);
 
@@ -101,6 +101,7 @@ export function useReviewFileDiffs(
         oldPath: fileVersions.get(path)?.oldPath ?? null,
         ignoreWhitespace,
         appSessionId,
+        since,
       })
         .then((res) => {
           if (stale()) return;
@@ -122,7 +123,7 @@ export function useReviewFileDiffs(
         })
         .catch(fail);
     },
-    [cwd, scope, ignoreWhitespace, appSessionId, fileVersions],
+    [cwd, scope, ignoreWhitespace, appSessionId, since, fileVersions],
   );
 
   return { entries, ensure };

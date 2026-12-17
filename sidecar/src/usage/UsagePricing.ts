@@ -67,6 +67,22 @@ const OFFICIAL_PRICES: readonly ModelPrice[] = [
   openai('gpt-6.1-sol', '2026-09-29', 2, 10, 0.1, 2.5),
 ];
 
+export function latestModelPrice(model: string): Readonly<ModelPrice> | undefined {
+  const family = ['haiku', 'sonnet', 'opus'].includes(model) ? `claude-${model}` : model;
+  let latest: ModelPrice | undefined;
+  let variant: ModelPrice | undefined;
+  for (const price of OFFICIAL_PRICES) {
+    if (price.model === model && (!latest || price.effectiveFrom > latest.effectiveFrom))
+      latest = price;
+    if (
+      price.model.startsWith(`${family}-`) &&
+      (!variant || price.effectiveFrom > variant.effectiveFrom)
+    )
+      variant = price;
+  }
+  return latest ?? variant;
+}
+
 export class UsagePricer {
   private readonly findPrice: StatementSync;
 

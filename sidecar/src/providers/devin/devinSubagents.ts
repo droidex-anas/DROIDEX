@@ -1,4 +1,4 @@
-import type { SessionNotification } from '@agentclientprotocol/sdk/unstable';
+import type { SessionNotification, ToolCallUpdate } from '@agentclientprotocol/sdk/unstable';
 import type { NormalizedEvent } from '../../normalize.js';
 import type { ChildSessionSignal } from '../../subagentSignals.js';
 import { objectValue, trimmedString } from '../../values.js';
@@ -80,6 +80,10 @@ export class DevinSubagents {
     return child && !child.signal.done && child.signal.status === 'running'
       ? child.permissions.signal
       : undefined;
+  }
+
+  toolCall(childId: string, toolCallId: string): ToolCallUpdate | undefined {
+    return this.children.get(childId)?.mapper.toolCall(toolCallId);
   }
 
   cancelPermissions(): void {

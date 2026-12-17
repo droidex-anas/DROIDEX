@@ -65,10 +65,8 @@ const READINESS_REASONS: Record<Exclude<ProviderReadiness, 'ready'>, string> = {
   error: 'Unavailable',
 };
 
-// Why a provider cannot be picked, for the picker's secondary line and for the
-// project form, which says the same thing before a project is started. A ready
-// provider needs no explanation and a missing status means the sidecar has not
-// reported yet.
+// Why a provider cannot be picked. A ready provider needs no explanation and a
+// missing status means the sidecar has not reported yet.
 export function providerUnavailableReason(status: ProviderStatus | undefined): string | null {
   if (!status) return 'Checking availability…';
   if (status.readiness === 'ready') return null;
@@ -78,16 +76,15 @@ export function providerUnavailableReason(status: ProviderStatus | undefined): s
   return READINESS_REASONS[status.readiness];
 }
 
-// How one harness reads in a new chat's harness picker.
+// How one harness reads in the harness picker: its name, and why it cannot be
+// picked when it cannot.
 export function harnessChoice(
   provider: ProviderKind,
-  current: ProviderKind,
   statuses: ProviderStatus[],
-): { selected: boolean; disabled: boolean; title: string } {
-  const selected = provider === current;
-  const label = PROVIDER_LABELS[provider];
+): { disabled: boolean; label: string } {
+  const name = PROVIDER_LABELS[provider];
   const reason = providerUnavailableReason(statuses.find((entry) => entry.provider === provider));
-  return { selected, disabled: reason !== null, title: reason ?? `Run this chat on ${label}` };
+  return { disabled: reason !== null, label: reason ? `${name}\n${reason}` : name };
 }
 
 // The sidecar republishes every status on each probe round, usually unchanged.

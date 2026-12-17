@@ -1,3 +1,4 @@
+import { permissionTarget } from '../../automations/permissionPolicy.js';
 // How DROIDEX's autonomy levels and approval cards meet Claude Code's
 // permission callback. Nothing here may resolve to null or undefined: the SDK
 // treats that as "the host answered out of band" and parks the tool call for
@@ -23,7 +24,7 @@ export function claudePermissionMode(autonomy: Autonomy): PermissionMode {
 
 // Auto lets the CLI's classifier approve a tool before canUseTool is asked,
 // which would skip the rule DROIDEX keeps for its session tools. Asking hands
-// those calls to canUseTool; Full access still bypasses every tool.
+// those calls to canUseTool.
 export const CLAUDE_SESSIONS_TOOL_HOOKS: Options['hooks'] = {
   PreToolUse: [
     {
@@ -48,6 +49,35 @@ const TOOL_KINDS: Record<string, PermissionKind> = {
   Write: 'create',
 };
 
+export function claudeAutoFixHook(
+  interactions: ProviderInteractions,
+): NonNullable<NonNullable<Options['hooks']>['PreToolUse']>[number] {
+  return {
+    hooks: [
+      (event) => {
+        if (event.hook_event_name !== 'PreToolUse') return Promise.resolve({});
+        const { tool_name: toolName, tool_input: input } = event;
+        const kind = permissionKind(toolName);
+        const raw = { toolName, input };
+        if (!interactions.isBlockedDuringAutoFix?.(kind, raw)) {
+          // Full access otherwise skips canUseTool entirely.
+          if (!interactions.requiresApprovalReview?.(kind, raw)) return Promise.resolve({});
+          return Promise.resolve({
+            hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask' },
+          });
+        }
+        return Promise.resolve({
+          hookSpecificOutput: {
+            hookEventName: 'PreToolUse',
+            permissionDecision: 'deny',
+            permissionDecisionReason: 'This action is not allowed during Auto-fix PR.',
+          },
+        });
+      },
+    ],
+  };
+}
+
 const INTERRUPTED = Symbol('interrupted');
 const AUTOMATIC_ALLOW = Symbol('automatic allow');
 
@@ -61,11 +91,16 @@ export function claudeCanUseTool(
   isPlanning: () => boolean,
   getAutonomy: () => Autonomy,
 ): CanUseTool {
-  const allowsAutomatically = (toolName: string, options: CanUseToolOptions): boolean => {
+  const allowsAutomatically = (
+    toolName: string,
+    input: Record<string, unknown>,
+    options: CanUseToolOptions,
+  ): boolean => {
     const level = getAutonomy();
     const kind = permissionKind(toolName);
     return (
       !isPlanning() &&
+      !interactions.requiresApprovalReview?.(kind, { toolName, input }) &&
       (level === 'high' ||
         (level === 'low' && !options.matchedAskRule && (kind === 'edit' || kind === 'create')))
     );
@@ -80,7 +115,7 @@ export function claudeCanUseTool(
     if (toolName === 'AskUserQuestion') return askUserQuestion(input, interactions);
     // A callback can arrive while the live mode control request is in flight.
     // Auto classifier refusals and Spec still need their existing review path.
-    if (allowsAutomatically(toolName, options)) return Promise.resolve(AUTOMATIC_ALLOW);
+    if (allowsAutomatically(toolName, input, options)) return Promise.resolve(AUTOMATIC_ALLOW);
     return approveTool(appSessionId, toolName, input, options, interactions);
   };
   return async (toolName, input, options): Promise<PermissionResult> => {
@@ -90,7 +125,7 @@ export function claudeCanUseTool(
     if (decision === AUTOMATIC_ALLOW) {
       // Revocation can cross the await even when no approval card was needed.
       if (options.signal.aborted) decision = INTERRUPTED;
-      else if (allowsAutomatically(toolName, options)) return { behavior: 'allow' };
+      else if (allowsAutomatically(toolName, input, options)) return { behavior: 'allow' };
       else
         decision = await Promise.race([
           approveTool(appSessionId, toolName, input, options, interactions),
@@ -150,7 +185,9 @@ async function approveTool(
   const kind = permissionKind(toolName);
   const mcp = kind === 'mcp' ? mcpTarget(toolName) : undefined;
   const signature = permissionSignature(kind, mcp, input);
-  const display = mcp ? sessionsToolDisplay(mcp.serverName, mcp.toolName, input) : null;
+  const display = mcp
+    ? sessionsToolDisplay(mcp.serverName, mcp.toolName, input, interactions.sessionFolder?.())
+    : null;
   const canAlwaysAllow = Boolean(signature) && !options.suppressAlwaysAllowRule;
   const outcome = await interactions.requestApproval({
     request: {
@@ -173,7 +210,7 @@ async function approveTool(
       ((actor.autonomy !== 'off' && ['edit', 'create'].includes(kind)) ||
         (actor.autonomy === 'high' && kind === 'exec')),
     ...(signature ? { signature } : {}),
-    ...(mcp ? { mcpTools: [mcp] } : {}),
+    ...(mcp ? { mcpTools: [permissionTarget(mcp, input)] } : {}),
   });
   if (outcome === 'cancel')
     return { behavior: 'deny', message: 'The user stopped this tool.', interrupt: true };
@@ -267,8 +304,8 @@ function mcpTarget(toolName: string): { serverName: string; toolName: string } {
 
 // The key an "always allow" grant is stored under, scoped exactly the way Droid
 // scopes its own (normalize.ts): a command, a file path, or an MCP server and
-// tool. A DROIDEX automation mutation adds its arguments and thread_spawn the
-// kind of chat it starts, so one grant cannot authorize a later call that does
+// tool. A DROIDEX automation mutation adds its arguments and session_send the
+// chat it messages, so one grant cannot authorize a later call that does
 // something else. An empty result leaves the request ineligible for
 // always-allow.
 function permissionSignature(

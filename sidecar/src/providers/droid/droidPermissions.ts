@@ -52,30 +52,56 @@ export function classifyPermission(
   appSessionId: string,
   requestId: string,
   params: RequestPermissionRequestParams,
+  sessionFolder?: string,
 ): PermissionRequest {
   const toolUses = effectivePermissionToolUses(params);
-  if (toolUses.length > 1)
-    return classifyPermissionBundle(appSessionId, requestId, params, toolUses);
-  return classifyPermissionDetails(
+  const bundled = toolUses.length > 1;
+  return {
     appSessionId,
     requestId,
-    params,
-    toolUses[0] ?? {},
-    Boolean(permissionSignature(params)),
-  );
+    raw: params,
+    canAlwaysAllow: !bundled && Boolean(permissionSignature(params)),
+    ...(bundled
+      ? classifyPermissionBundle(toolUses, sessionFolder)
+      : classifyPermissionDetails(toolUses[0] ?? {}, sessionFolder)),
+  };
 }
 
-function classifyPermissionDetails(
-  appSessionId: string,
-  requestId: string,
-  params: RequestPermissionRequestParams,
-  toolUse: Record<string, unknown>,
-  canAlwaysAllow: boolean,
-): PermissionRequest {
+function fileDiff(details: ConfirmationDetail, input: Record<string, unknown>): string | undefined {
+  for (const source of [details, input]) {
+    for (const value of [
+      source.patchContent,
+      source.patch,
+      source.patchText,
+      source.diff,
+      source.fileDiff,
+      source.input,
+    ]) {
+      if (typeof value === 'string' && value.trim()) return value;
+    }
+  }
+  const firstString = (...values: unknown[]) => values.find((value) => typeof value === 'string');
+  const before = firstString(details.oldContent, input.oldContent, details.old_str, input.old_str);
+  const after = firstString(
+    details.newContent,
+    input.newContent,
+    details.new_str,
+    input.new_str,
+    details.content,
+    input.content,
+  );
+  const lines: string[] = [];
+  if (before !== undefined) lines.push(`-${before.replaceAll('\n', '\n-')}`);
+  if (after !== undefined) lines.push(`+${after.replaceAll('\n', '\n+')}`);
+  return lines.join('\n') || undefined;
+}
+
+function classifyPermissionDetails(toolUse: Record<string, unknown>, sessionFolder?: string) {
   const c = confirmationDetails(toolUse);
   const type = typeof c.type === 'string' ? c.type : 'other';
   let title = 'Permission required';
   let detail = '';
+  let diff: string | undefined;
   let plan: string | undefined;
   let options: string[] | undefined;
   let kind: PermissionKind = PERMISSION_KIND[type] ?? 'other';
@@ -110,12 +136,14 @@ function classifyPermissionDetails(
     }
     case 'edit':
     case 'create':
+      diff = fileDiff(c, toolInput(toolUse));
       title = type === 'create' ? 'Create file' : 'Edit file';
       detail =
         (typeof c.filePath === 'string' ? c.filePath : '') ||
         (typeof c.fileName === 'string' ? c.fileName : '');
       break;
     case 'apply_patch':
+      diff = fileDiff(c, toolInput(toolUse));
       title = 'Apply patch';
       detail =
         (typeof c.fileName === 'string' ? c.fileName : '') ||
@@ -131,7 +159,7 @@ function classifyPermissionDetails(
         typeof c.serverName === 'string' && c.serverName ? c.serverName : splitServer;
       const toolName = splitTool;
       const input = toolInput(toolUse);
-      const display = sessionsToolDisplay(serverName, toolName, input);
+      const display = sessionsToolDisplay(serverName, toolName, input, sessionFolder);
       const droidexTitle = display?.title ?? automationToolDisplayTitle(serverName, toolName);
       if (droidexTitle) title = droidexTitle;
       else if (toolName && serverName) title = `${serverName} · ${toolName}`;
@@ -145,17 +173,7 @@ function classifyPermissionDetails(
       detail = JSON.stringify(c);
   }
 
-  return {
-    appSessionId,
-    requestId,
-    kind,
-    title,
-    detail,
-    canAlwaysAllow,
-    plan,
-    options,
-    raw: params,
-  };
+  return { kind, title, detail, plan, options, diff };
 }
 
 function confirmationDetails(toolUse: Record<string, unknown>): ConfirmationDetail {
@@ -176,26 +194,21 @@ function toolInput(toolUse: Record<string, unknown>): Record<string, unknown> {
 
 // One answer covers every tool in a bundle, so the card names them all and
 // shows each one's own detail rather than presenting the first as the whole.
-function classifyPermissionBundle(
-  appSessionId: string,
-  requestId: string,
-  params: RequestPermissionRequestParams,
-  toolUses: Record<string, unknown>[],
-): PermissionRequest {
-  const tools = toolUses.map((toolUse) =>
-    classifyPermissionDetails(appSessionId, requestId, params, toolUse, false),
-  );
-  const kind = tools.every((tool) => tool.kind === tools[0].kind) ? tools[0].kind : 'other';
+function classifyPermissionBundle(toolUses: Record<string, unknown>[], sessionFolder?: string) {
+  const tools = toolUses.map((toolUse) => classifyPermissionDetails(toolUse, sessionFolder));
+  const kind: PermissionKind = tools.every((tool) => tool.kind === tools[0].kind)
+    ? tools[0].kind
+    : 'other';
   return {
-    appSessionId,
-    requestId,
     kind,
     title: uniqueStrings(tools.map((tool) => tool.title)).join(', '),
+    diff:
+      tools
+        .flatMap((tool) => (tool.diff ? [`${tool.detail || tool.title}\n${tool.diff}`] : []))
+        .join('\n\n') || undefined,
     detail: tools
       .map((tool) => (tool.detail ? `${tool.title}\n${tool.detail}` : tool.title))
       .join('\n\n'),
-    canAlwaysAllow: false,
-    raw: params,
   };
 }
 
@@ -245,7 +258,7 @@ export function permissionSignature(params: RequestPermissionRequestParams): str
 
 // An MCP grant covers the server and tool, narrowed for the tools whose one
 // call must not authorize a different later one: a DROIDEX automation mutation
-// by its arguments, thread_spawn by the kind of chat it starts.
+// by its arguments, session_send by the chat it messages.
 function mcpToolSignature(params: RequestPermissionRequestParams, c: ConfirmationDetail): string {
   const serverName = typeof c.serverName === 'string' ? c.serverName : '';
   const toolName = typeof c.toolName === 'string' ? c.toolName : '';

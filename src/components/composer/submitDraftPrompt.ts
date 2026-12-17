@@ -16,14 +16,12 @@ import { createSession, newClientRef } from '../../lib/commands';
 import { compactionSettingsSnapshot } from '../../lib/compactionSettings';
 import { pickDirectory } from '../../lib/desktop';
 import { markGitTurnStart } from '../../lib/git';
-import { composePrompt } from '../../lib/composePrompt';
 import { commitOwnedAttachments } from './commitOwnedAttachments';
 
 export interface TurnStartingFeedback {
   start: (clientRef?: string) => void;
   stop: () => void;
   armTimeout: () => void;
-  isWaitingFor: (clientRef: string) => boolean;
   trackPending: (clientRef: string) => void;
 }
 
@@ -34,23 +32,7 @@ export type DraftMode =
       autonomy: Autonomy;
       openAutonomyGate: () => void;
     }
-  | { kind: 'chat'; interactionMode: 'spec' | 'auto' }
-  | {
-      kind: 'project';
-      pendingStart: { current: string | null };
-      releaseStart: (clientRef: string) => void;
-      start: (
-        clientRef: string,
-        project: {
-          title: string;
-          prompt: string;
-          dir: string;
-          selectedDir: string;
-          draft: AppState['draftChat'];
-        },
-        onFailed: () => void,
-      ) => void;
-    };
+  | { kind: 'chat'; interactionMode: 'spec' | 'auto' };
 
 export interface DraftPromptTarget {
   cwd: string | undefined;
@@ -91,8 +73,6 @@ interface SubmitDraftPrompt {
   getDraftState: () => Pick<AppState, 'draftChat' | 'activeAppSessionId'>;
   updateInterruptedSubmit: () => boolean;
   clearAfterSubmit: () => void;
-  composerRevision: number;
-  readDraftRevision: () => number;
 }
 
 export async function submitDraftPrompt({
@@ -123,8 +103,6 @@ export async function submitDraftPrompt({
   getDraftState,
   updateInterruptedSubmit,
   clearAfterSubmit,
-  composerRevision,
-  readDraftRevision,
 }: SubmitDraftPrompt): Promise<void> {
   const registerFirstTurn = async (clientRef: string, canvas?: CanvasDraft): Promise<boolean> => {
     if (updateInterruptedSubmit()) {
@@ -210,62 +188,20 @@ export async function submitDraftPrompt({
     return;
   }
 
-  if (mode.kind === 'project' && mode.pendingStart.current) return;
   const selectedDir = cwd ?? '';
   const clientRef = newClientRef();
-  // Held from before the folder is prepared, so a start still preparing,
-  // typed or spoken, blocks another.
-  if (mode.kind === 'project') mode.pendingStart.current = clientRef;
   const draftAtSubmit = getDraftState().draftChat;
-  const title =
-    draftChatTitle(displayText) || skillNames[0] || (mode.kind === 'project' ? 'Project' : 'Chat');
+  const title = draftChatTitle(displayText) || skillNames[0] || 'Chat';
   turnStarting.start(clientRef);
   const preparation = await prepareDraftCwd(selectedDir, clientRef, title);
   if (!preparation.ok) {
     turnStarting.stop();
-    if (mode.kind === 'project') mode.releaseStart(clientRef);
     return;
   }
   const dir = preparation.path;
   if (dir) await markGitTurnStart(dir, clientRef);
-  if (!(await registerFirstTurn(clientRef, draftAtSubmit?.canvas))) {
-    if (mode.kind === 'project') mode.releaseStart(clientRef);
-    return;
-  }
-  // Whether this send empties the composer: an edit made while it was
-  // preparing is kept, and a failure must not replace it.
-  const clearsDraft = readDraftRevision() === composerRevision;
+  if (!(await registerFirstTurn(clientRef, draftAtSubmit?.canvas))) return;
   clearAfterSubmit();
-  if (mode.kind === 'project') {
-    const clearedRevision = readDraftRevision();
-    // A project takes its skills as words, since its first prompt also
-    // carries the lead's brief.
-    mode.start(
-      clientRef,
-      {
-        title,
-        prompt: composePrompt(displayText, skillNames, allFiles),
-        dir,
-        selectedDir,
-        draft: draftAtSubmit,
-      },
-      () => {
-        // Only what this start set is undone: a user who has moved on, or
-        // typed since, keeps what they have now.
-        if (turnStarting.isWaitingFor(clientRef)) turnStarting.stop();
-        const now = getDraftState();
-        if (
-          clearsDraft &&
-          now.activeAppSessionId === null &&
-          now.draftChat?.project === true &&
-          readDraftRevision() === clearedRevision
-        )
-          dispatch({ type: 'SEED_COMPOSER', text: displayText, replace: true });
-      },
-    );
-    turnStarting.armTimeout();
-    return;
-  }
   createFirstSession(() => {
     if (canvasKey === NEW_CANVAS_KEY) {
       oweCreatedCanvasChoice(clientRef);

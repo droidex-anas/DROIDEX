@@ -1,1330 +1,2527 @@
-import type { ProjectPort } from './sessions.js';
-import { ProjectWakeQueue } from './ProjectWakeQueue.js';
-import { wakePrompt } from './projectMessages.js';
-import {
-  clearAsk,
-  removeThread,
-  ProjectTurns,
-  requireThread,
-  resolveThreadId,
-  scopedThreads,
-  type ThreadState,
-} from './projectTurns.js';
 import { randomUUID } from 'node:crypto';
-import { factListSourceHash } from '../library/libraryImport.js';
-import type { LibraryService } from '../library/LibraryService.js';
-import type { ServerEvent, SessionSummary, ProjectView, ThreadInput } from '@droidex/protocol';
-import { SpawnedChats, type StartedChat } from './spawnedChats.js';
-import { fitLedger, LEDGER_LIMITS, type ProjectPersistence } from './store.js';
-import { ProjectReads, acknowledgeReply, type ThreadReadout } from './projectReads.js';
-import { ProjectInbox, requireMessageText } from './projectInbox.js';
-import { ThreadLaunches } from './threadLaunches.js';
-import type { ProjectFiles } from './projectFiles.js';
-import { factStatement, type Fact, type FactList } from './factList.js';
-import { ProjectTodos } from './projectTodos.js';
-import { ProjectHolds } from './projectHolds.js';
-import { ProjectWorkClock, workChangeSession } from './projectWorkClock.js';
-import {
-  checkWithinAutonomy,
-  discardThreadCheckout,
-  type CheckoutClaim,
-  resolveModelId,
-  spawnSettings,
-  threadCheckout,
-  uniqueTitle,
-  type ThreadCheckout,
-} from './threadStart.js';
+import { stat } from 'node:fs/promises';
+import { isAbsolute, join } from 'node:path';
 import type {
-  Project,
-  ProjectTodo,
-  ThreadDelivery,
-  ThreadSettings,
-  ThreadSpawnInput,
-  RuntimeLoad,
+  ProjectFileEntry,
+  ProjectLead,
+  ProjectPlan,
+  ProjectTaskState,
+  ProjectView,
+  ProviderKind,
+} from '@droidex/protocol';
+
+import {
+  editTeamLine,
+  parsePlan,
+  renderBrief,
+  renderLead,
+  type Brief,
+  renderPlan,
+  renderTeam,
+  type Handoff,
+} from './formats.js';
+import { fileVersion, ProjectFolder, workerFolder } from './projectFolder.js';
+import type { ApprovalGate } from './gateApproval.js';
+import { ProjectStore } from './projectStore.js';
+import { countChangedFiles } from './threadWorkspace.js';
+import type {
+  LeadWake,
+  ProjectCommandGrant,
+  ProjectRecord,
+  ProjectRescue,
+  ProjectTask,
+  ProjectWorker,
+  ProjectWaiting,
+  ProjectWake,
+  PullRequestSeen,
+  WakeRequest,
 } from './types.js';
 
-// Closing a side chat deletes it, so it cannot be the chat a project reports to.
-const SIDE_CHAT_CANNOT_LEAD =
-  'A side chat cannot lead a project, because closing it deletes it. Start the threads from the chat it branched from.';
+/** Lead wakes per goal before the lead waits for the user. */
+export const WAKE_CAP = 10;
+const STORED_WAKE_LIMIT = 5;
+export const MAX_WAKE_MINUTES = 24 * 60;
+export const WAKE_TOO_LATE =
+  "Wakes can be at most 24 hours ahead. Set a later one when you're next woken.";
+const INBOX_LIMIT = 100;
+const WORKER_LIMIT = 3;
+const COMMAND_GRANT_LIMIT = 8;
 
-const MODEL_CHANGE_PENDING =
-  "The new model or effort applies once the thread's current turn ends, or right away if it is idle. Until then modelId and reasoningEffort show what it runs on; thread_read shows the change once it has applied. If it cannot apply, the thread's own chat says why.";
+type WorkerAdmission = ReturnType<ReturnType<typeof workerSlots>['admission']>;
+type Gate = Extract<ProjectWaiting, { kind: 'gate' }>;
+type WorkerStep = Exclude<Gate['step'], { requestId: string }>;
 
-/** A spawn under way and the chat that asked for it, which the user's Stop on that chat cancels. */
-interface SpawnUnderWay {
-  source: string;
-  stopped: boolean;
+const gateActions = {
+  'merge-to-main': 'merge to main',
+  deploy: 'deploy',
+  delete: 'delete',
+  spend: 'spend money',
+  'send-outside': 'send a message outside the team',
+  'change-goal': 'change the goal',
+};
+
+type BoundWorkerAdmission = WorkerAdmission & {
+  brief: string;
+  settle: (outcome: 'accepted' | 'refused' | 'unknown') => Promise<void>;
+};
+
+interface WorkerLaunch {
+  appSessionId?: string;
+  skipped?: ReadonlySet<string>;
+  ports?: string;
+  workerId: string;
+  title?: string;
+  label: string;
+  harness: ProviderKind;
+  model: string;
+  sharedWorktreeFrom?: string;
+  worktree: string;
+  branch: string;
+  baseCommit?: string;
+  removeUnstartedWorktree?: () => Promise<void>;
+  queuedLaunch?: ProjectWorker['queuedLaunch'];
+  brief: Brief;
+  baseVersion?: string;
+  planVersion: string;
+  expectedWorker?: ProjectWorker;
+  /** The user's move tap restarts the worker on another harness. */
+  moved?: boolean;
+  checkCurrent: () => void;
 }
 
-/** What a spawn reports back to the chat that made it. */
-interface StartedThread {
-  appSessionId: string;
-  title: string;
-  cwd?: string;
-  branch?: string;
-  state: ThreadState;
-  delivery: 'started' | 'queued';
-  runtimeLoad: RuntimeLoad;
-  position?: number;
-  waitReason?: string;
-  reuseNote?: string;
+export const projectHarnessNames: Record<ProviderKind, string> = {
+  claude: 'Claude Code',
+  codex: 'Codex',
+  droid: 'Droid',
+  opencode: 'OpenCode',
+  devin: 'Devin',
+};
+
+interface WorkerEdit {
+  worker: ProjectWorker;
+  taskId: string;
+  planVersion: string;
+  checkCurrent: () => void;
 }
 
+interface HandoffEdit extends WorkerEdit {
+  previous?: { content: string; version: string; updatedAt: number };
+  content: string;
+  status: Handoff['status'];
+}
+
+export interface NewProject {
+  name: string;
+  goal: string;
+  cwd: string;
+  lead: { provider: ProviderKind; modelId?: string };
+}
+
+/**
+ * Owns the Project records and folders and is the only writer of either.
+ * Changes run one at a time, so a file version check and the write after it
+ * cannot interleave with another change.
+ */
 export class ProjectService {
-  private readonly projects = new Map<string, Project>();
-  private readonly holds: ProjectHolds;
-  // Messages to threads still on their way to a running turn, which a finish must wait for.
-  private readonly sending = new WeakMap<Project, number>();
-  // Sessions last seen mid-turn, so a settle is told from any other update.
-  private readonly streamingSessions = new Set<string>();
-  private readonly workClock = new ProjectWorkClock();
-  private readonly membership = new Map<string, Project>();
-  // First spawns share a provisional project until a thread or brief binds.
-  // Once all launches settle, empty adoptions are forgotten.
-  private readonly adopting = new Map<string, Project>();
-  // A title-only brief is deliberate content too, though the ledger has no field for that fact.
-  private readonly briefed = new WeakSet<Project>();
-  private readonly launches = new Set<Promise<unknown>>();
-  /** Starting checkouts transfer their reservation to the queued ledger or live session. */
-  private readonly checkoutClaims = new Set<CheckoutClaim>();
-  private readonly spawnsUnderWay = new Set<SpawnUnderWay>();
-  private readonly wakes: ProjectWakeQueue;
-  private readonly turns: ProjectTurns;
-  private readonly chats: SpawnedChats;
-  private readonly reads: ProjectReads;
-  private readonly inbox: ProjectInbox;
-  private readonly threadLaunches: ThreadLaunches;
-  private readonly todos: ProjectTodos;
-  private closed = false;
+  private changing: Promise<unknown> = Promise.resolve();
+  private readonly listeners = new Set<(projectId: string) => void>();
+  private readonly autoFixSlots = new Map<string, string>();
+  /** This process's worker starts by assignment; a pending start missing here was left by an earlier run. */
+  private readonly starting = new Map<
+    string,
+    { status: 'starting' | 'accepted' | 'refused'; removeUnstartedWorktree?: () => Promise<void> }
+  >();
+  /** Wakes the lead was sent. One whose removal failed to save stays here, so it is never sent again. */
+  private readonly sentWakes = new Set<string>();
+  private readonly claimedWakeIds = new Map<string, Map<string, 'live' | 'retired'>>();
+  /** Each Project's last wakes a lead turn took, which go back to the inbox if that turn fails. */
+  private readonly leadBatches = new Map<string, { lead?: string; wakes: LeadWake[] }>();
+  private readonly deliveredAnswers = new Set<string>();
+  private readonly gateStops = new WeakMap<ProjectWorker, symbol>();
+  private readonly gateDeliveries = new Map<Gate, AbortController>();
 
   private constructor(
-    private readonly sessions: ProjectPort,
-    private readonly store: ProjectPersistence,
-    private readonly emit: (event: ServerEvent) => void,
-    private readonly files: ProjectFiles,
-    private readonly library?: LibraryService,
-  ) {
-    this.wakes = new ProjectWakeQueue(
-      sessions,
-      () => this.save(),
-      (project, error) => {
-        this.fail(project, error);
-      },
-      (project) => {
-        this.inbox.refill(project);
-      },
-      (project, target) => {
-        const restore = this.inbox.refusalRecovery(project, target);
-        return (messages) => {
-          if (this.closed || this.projects.get(project.id) !== project) return false;
-          return restore(
-            messages.filter(
-              (message) =>
-                this.membership.get(message.from) === project &&
-                this.membership.get(message.to) === project,
-            ),
-          );
-        };
-      },
-      async (project, thread) => {
-        const queued = thread.queuedSpawn;
-        if (!queued) return true;
-        const isCurrent = this.wakes.guard(project);
-        const load = this.sessions.runtimeLoad();
-        if (load.live >= load.limit && !(await this.sessions.makeRoom(thread.appSessionId)))
-          return false;
-        if (!isCurrent() || thread.queuedSpawn !== queued) return false;
-        const claim: CheckoutClaim = { project, cwd: queued.input.cwd };
-        this.checkoutClaims.add(claim);
-        try {
-          return await this.threadLaunches.open(project, thread, isCurrent);
-        } finally {
-          this.checkoutClaims.delete(claim);
+    private readonly store: ProjectStore,
+    private readonly folder: ProjectFolder,
+    private records: ProjectRecord[],
+    private readonly published: (projects: ProjectView[]) => void,
+    private readonly now: () => number,
+  ) {}
+
+  /** `root` is `<profile>/projects`; `published` receives the list after every record change. */
+  static async open(
+    root: string,
+    published: (projects: ProjectView[]) => void,
+    now: () => number = () => Date.now(),
+  ): Promise<ProjectService> {
+    const store = new ProjectStore(join(root, 'records.json'));
+    const records = await store.load();
+    const service = new ProjectService(store, new ProjectFolder(root), records, published, now);
+    await service.recoverHandoff();
+    let changed = false;
+    for (const record of records) {
+      const inbox = record.inbox.filter((wake) => !wake.nativeRequest);
+      changed ||= inbox.length !== record.inbox.length;
+      record.inbox = inbox;
+      // Provider callbacks, like their wakes, do not survive a process restart.
+      const waiting = record.waiting.filter(
+        (item) => item.kind !== 'gate' || !('requestId' in item.step),
+      );
+      const restored = reconcileWaiting({ ...record, waiting }, now());
+      changed ||=
+        restored.waiting.length !== record.waiting.length ||
+        restored.tasks.some((task, i) => task !== record.tasks[i]);
+      record.waiting = restored.waiting;
+      record.tasks = restored.tasks;
+      // PLAN.md may have committed just before a crash, ahead of records.json.
+      try {
+        const plan = await service.savedPlan(record.id);
+        if (plan) {
+          const tasks = reconcileTasks(record, plan);
+          changed ||=
+            tasks.length !== record.tasks.length ||
+            tasks.some((task, i) => task !== record.tasks[i]);
+          record.tasks = tasks;
         }
-      },
-    );
-    this.turns = new ProjectTurns({
-      project: (appSessionId) => this.membership.get(appSessionId),
-      session: (appSessionId) => sessions.get(appSessionId),
-      isAsking: (appSessionId, requestId) => sessions.isAsking(appSessionId, requestId),
-      enqueue: (project, message) => {
-        this.inbox.enqueue(project, message);
-      },
-      report: (project, thread, text, replyId, leadAlert) => {
-        this.inbox.report(project, thread, text, replyId, leadAlert);
-      },
-      onArtifactFile: (project, thread, filePath, note) => {
-        try {
-          const sess = sessions.get(thread.appSessionId);
-          this.library?.saveArtifact({
-            title: `${thread.title} — ${note}`,
-            kind: 'doc',
-            sourcePath: filePath,
-            authorKind: 'agent',
-            appSessionId: thread.appSessionId,
-            provider: sess?.provider,
-            modelId: sess?.modelId,
-            projectId: project.id,
-            projectTitle: project.title,
-            threadTitle: thread.title,
-            tags: ['handoff'],
-            note,
-          });
-        } catch {
-          // Artifact capture never blocks project turn reporting.
-        }
-      },
-      leadFailed: (project) => {
-        this.leadFailed(project);
-      },
-      leadRecovered: (project) => {
-        this.leadRecovered(project);
-      },
-      teamIdle: (project) => {
-        this.inbox.teamIdle(project);
-      },
-      save: () => this.save(),
-      fail: (project, error) => {
-        this.fail(project, error);
-      },
-      wakes: this.wakes,
-      files,
-    });
-    this.chats = new SpawnedChats(sessions);
-    this.reads = new ProjectReads(sessions, this.wakes, this.workClock, files);
-    this.inbox = new ProjectInbox(
-      sessions,
-      () => this.save(),
-      () => !this.closed,
-      (project) => this.files.hasPlan(project),
-    );
-    this.holds = new ProjectHolds(
-      sessions,
-      this.wakes,
-      this.inbox,
-      () => this.save(),
-      () => !this.closed,
-    );
-    this.todos = new ProjectTodos(this.projects, this.inbox, this.wakes, () => this.save());
-    this.threadLaunches = new ThreadLaunches(
-      sessions,
-      this.wakes,
-      this.membership,
-      (project) => this.save(project),
-      (source, project) => {
-        this.commitAdoption(source, project);
-      },
-      (project, thread, text, replyId, leadAlert) => {
-        this.inbox.report(project, thread, text, replyId, leadAlert);
-      },
-      files,
-    );
+        const lead = renderLead(record, plan);
+        if ((await service.folder.readIfPresent(record.id, 'LEAD.md'))?.content !== lead)
+          await service.folder.put(record.id, 'LEAD.md', lead);
+      } catch (error) {
+        console.warn('Could not refresh Project from PLAN.md:', error);
+      }
+    }
+    if (changed) await store.save(records);
+    return service;
   }
 
-  static async open(
-    sessions: ProjectPort,
-    store: ProjectPersistence,
-    emit: (event: ServerEvent) => void,
-    files: ProjectFiles,
-    library?: LibraryService,
-  ): Promise<ProjectService> {
-    const owner = new ProjectService(sessions, store, emit, files, library);
-    const saved = await store.load();
-    for (const project of saved) {
-      project.launching = 0;
-      if (project.delivery) {
-        if (
-          project.delivery.state === 'sending' &&
-          project.delivery.messages.every((message) => message.kind === 'result')
-        ) {
-          // Unread recovers durable replies; reports without one still need delivery.
-          const reports = project.delivery.messages.filter(
-            (message) => !message.replyId || !requireThread(project, message.from).reply,
-          );
-          project.pending.unshift(...reports);
-          delete project.delivery;
-        } else {
-          project.delivery.state = 'uncertain';
-          project.paused = true;
-          delete project.leadStopped;
-          delete project.leadFailed;
-        }
-      }
-      owner.projects.set(project.id, project);
-      for (const thread of project.threads) {
-        owner.membership.set(thread.appSessionId, project);
-        owner.threadLaunches.loaded(thread);
-      }
-      owner.wakes.kick(project);
-    }
-    if (saved.length) await owner.save();
-    return owner;
+  private view(record: ProjectRecord): ProjectView {
+    return view(record, this.folder.folder(record.id));
   }
 
   list(): ProjectView[] {
-    return [...this.projects.values()].map((project) => this.reads.view(project));
+    return this.records.map((record) => this.view(record));
   }
 
-  /** Starts a project and its lead, using the composer's clientRef when supplied. */
-  async create(
-    input: ThreadInput,
-    requestId?: string,
-    clientRef?: string,
-  ): Promise<{ projectId: string; appSessionId?: string }> {
-    this.requireOpen();
-    const existing = requestId ? this.projects.get(requestId) : undefined;
-    if (existing) {
-      // A repeated request waits for its lead before returning the conversation's identity.
-      if (existing.launching > 0) await Promise.allSettled([...this.launches]);
-      const main = existing.threads.find((thread) => !thread.ownerAppSessionId);
-      return { projectId: existing.id, ...(main ? { appSessionId: main.appSessionId } : {}) };
-    }
-    const project = this.blankProject(input.title, requestId);
-    this.projects.set(project.id, project);
-    const isCurrent = this.wakes.guard(project);
-    let bound: string | undefined;
-    project.launching += 1;
-    const work = this.save().then(() => {
-      if (!isCurrent()) throw new Error('Project launch was cancelled.');
-      return this.sessions.create(
-        input,
-        async (session) => {
-          if (this.membership.has(session.appSessionId))
-            throw new Error('The harness reused an existing thread identity.');
-          bound = session.appSessionId;
-          await this.threadLaunches.bind(
-            project,
-            {
-              appSessionId: bound,
-              title: input.title,
-              reply: '',
-              waiting: false,
-            },
-            isCurrent,
-          );
-        },
-        clientRef,
-        undefined,
-        'lead',
+  /** The record as last saved; a change replaces it, so a held copy never changes under the reader. */
+  find(projectId: string): Readonly<ProjectRecord> | undefined {
+    return this.records.find((record) => record.id === projectId);
+  }
+
+  /** Calls `listener` with a Project's id after each saved change to it, including its creation and deletion. */
+  onChange(listener: (projectId: string) => void): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+
+  hasSession(appSessionId: string): boolean {
+    return this.projectForSession(appSessionId) !== undefined;
+  }
+
+  /** The Project whose lead, worker or rescue this session is; the Library files its work under it. */
+  projectForSession(appSessionId: string): { id: string; title: string } | undefined {
+    const record = this.records.find(
+      (candidate) =>
+        candidate.lead.appSessionId === appSessionId ||
+        candidate.tasks.some((task) => task.rescue?.appSessionId === appSessionId) ||
+        workersOf(candidate.tasks).some((task) => task.appSessionId === appSessionId),
+    );
+    return record && { id: record.id, title: record.name };
+  }
+
+  read(projectId: string): ProjectView {
+    return this.view(this.record(projectId));
+  }
+
+  leadRecord(projectId: string): Readonly<ProjectRecord> {
+    const record = this.find(projectId);
+    if (!record) throw new Error('This Project was deleted. Nothing was changed.');
+    if (record.archivedAt !== undefined)
+      throw new Error('This Project was archived. Nothing was changed.');
+    return record;
+  }
+
+  /**
+   * Records the lead's session. `opened` is the lead the session was opened
+   * for, so two starts cannot both bind and a harness the user changed in the
+   * meantime is not bound.
+   */
+  bindLead(
+    projectId: string,
+    appSessionId: string,
+    opened: ProjectLead,
+    isCurrent?: () => boolean,
+  ): Promise<void> {
+    return this.change(async () => {
+      const checkCurrent = () => {
+        if (isCurrent && !isCurrent())
+          throw new Error('This wake was withdrawn before the lead started.');
+      };
+      checkCurrent();
+      const record = this.leadRecord(projectId);
+      const { lead } = record;
+      if (
+        lead.appSessionId !== opened.appSessionId ||
+        lead.provider !== opened.provider ||
+        lead.modelId !== opened.modelId
+      )
+        throw new Error("This Project's lead changed while its chat was starting.");
+      await this.writeLeadAfter(
+        await this.replace(withLead(record, { ...record.lead, appSessionId }), checkCurrent),
       );
     });
-    this.launches.add(work);
+  }
+
+  readPlan(projectId: string) {
+    this.leadRecord(projectId);
+    return this.folder.readIfPresent(projectId, 'PLAN.md');
+  }
+
+  /** PLAN.md as the Project view shows it: null before the lead's first plan. */
+  async plan(projectId: string): Promise<ProjectPlan | null> {
+    this.record(projectId);
+    const file = await this.folder.readIfPresent(projectId, 'PLAN.md');
+    if (!file) return null;
+    const parsed = parsePlan(file.content);
+    if (!parsed.ok) throw new Error(parsed.problems.join('\n'));
+    return parsed.value;
+  }
+
+  create(input: NewProject): Promise<ProjectView> {
+    return this.change(async () => {
+      const name = input.name.trim();
+      if (!name) throw new Error('A Project needs a name.');
+      if (!input.goal.trim()) throw new Error('A Project needs a goal.');
+      if (!isAbsolute(input.cwd) || !(await isDirectory(input.cwd)))
+        throw new Error(`${input.cwd} is not a folder on this computer.`);
+      const time = this.now();
+      const record: ProjectRecord = {
+        id: randomUUID(),
+        name,
+        goal: input.goal,
+        cwd: input.cwd,
+        lead: input.lead,
+        tasks: [],
+        goalWakes: 0,
+        wakes: [],
+        inbox: [],
+        waiting: [],
+        createdAt: time,
+        updatedAt: time,
+      };
+      try {
+        await this.folder.put(
+          record.id,
+          'TEAM.md',
+          renderTeam({ rules: [], decisions: [], routing: [] }),
+        );
+        await this.folder.put(record.id, 'LEAD.md', renderLead(record, undefined));
+        await this.save([record, ...this.records], record.id);
+      } catch (error) {
+        await this.folder.remove(record.id);
+        throw error;
+      }
+      return this.view(record);
+    });
+  }
+
+  rename(projectId: string, name: string): Promise<ProjectView> {
+    return this.change(async () => {
+      const trimmed = name.trim();
+      if (!trimmed) throw new Error('A Project needs a name.');
+      const record = await this.replace({ ...this.record(projectId), name: trimmed });
+      await this.writeLead(record);
+      return this.view(record);
+    });
+  }
+
+  /** A different harness or model leads from a new chat, opened on the lead's next wake. */
+  setLead(projectId: string, lead: NewProject['lead']): Promise<ProjectView> {
+    return this.change(async () => {
+      const record = this.record(projectId);
+      if (record.lead.provider === lead.provider && record.lead.modelId === lead.modelId)
+        return this.view(record);
+      return this.view(await this.writeLeadAfter(await this.replace(withLead(record, lead))));
+    });
+  }
+
+  archive(projectId: string, archived: boolean): Promise<ProjectView> {
+    return this.change(async () => {
+      const next = { ...this.record(projectId) };
+      if (archived) {
+        next.archivedAt = this.now();
+        // An archived Project wakes no one.
+        next.wakes = [];
+        next.inbox = [];
+        next.tasks = mapWorkers(next.tasks, (task) => {
+          const { pendingQuestion, ...rest } = task;
+          return pendingQuestion ? rest : task;
+        });
+        next.waiting = withoutCapItem(next);
+      } else delete next.archivedAt;
+      const saved = await this.replace(next);
+      if (archived) this.claimedWakeIds.delete(projectId);
+      return this.view(await this.writeLeadAfter(saved));
+    });
+  }
+
+  /**
+   * Removes the record and its folder. Its chats start as ordinary chats from
+   * then on, but on every harness a chat keeps the tool set it started with,
+   * so a worker chat stays out of the Chats list.
+   */
+  delete(projectId: string): Promise<void> {
+    return this.change(async () => {
+      this.record(projectId);
+      await this.save(
+        this.records.filter((record) => record.id !== projectId),
+        projectId,
+      );
+      this.claimedWakeIds.delete(projectId);
+      await this.folder.remove(projectId);
+    });
+  }
+
+  files(projectId: string): Promise<ProjectFileEntry[]> {
+    this.record(projectId);
+    return this.change(() => this.folder.list(projectId));
+  }
+
+  readFile(projectId: string, path: string): Promise<{ content: string; version: string }> {
+    this.record(projectId);
+    return this.change(() => this.folder.read(projectId, path));
+  }
+
+  writeFile(
+    projectId: string,
+    path: string,
+    content: string,
+    baseVersion?: string,
+  ): Promise<string> {
+    return this.change(async () => {
+      const record = this.record(projectId);
+      if (path !== 'PLAN.md') {
+        const mirror = await this.taskFileMirror(record, path);
+        if (!mirror) return this.folder.write(projectId, path, content, baseVersion);
+        const previous = await this.folder.readIfPresent(projectId, path);
+        const modifiedAt = previous && (await this.folder.modifiedAt(projectId, path));
+        const version = await this.folder.write(projectId, path, content, baseVersion);
+        try {
+          await this.folder.write(projectId, mirror.path, content, mirror.version);
+        } catch (error) {
+          await this.folder.restore(projectId, path, previous?.content, modifiedAt);
+          throw error;
+        }
+        return version;
+      }
+      const previous = await this.folder.readIfPresent(projectId, path);
+      return (await this.writePlan(record, content, previous?.content, baseVersion)).version;
+    });
+  }
+
+  private async taskFileMirror(record: ProjectRecord, path: string) {
+    const match = /^tasks\/(T[1-9]\d*)\/(?:workers\/(W[1-9]\d*)\/)?((?:BRIEF|HANDOFF)\.md)$/.exec(
+      path,
+    );
+    if (!match) return;
+    const [, taskId, workerId, name] = match;
+    const task = record.tasks.find((t) => t.id === taskId);
+    const owner = name === 'BRIEF.md' ? task?.briefFrom : task?.handoffFrom;
+    if (!owner || !task?.workers.some((w) => w.id === owner)) return;
+    if (workerId && workerId !== owner) return;
+    if (name === 'HANDOFF.md') await this.recoverHandoff();
+    const mirror = workerId ? `tasks/${taskId}/${name}` : `${workerFolder(taskId, owner)}/${name}`;
+    return { path: mirror, version: (await this.folder.readIfPresent(record.id, mirror))?.version };
+  }
+
+  updatePlan(
+    projectId: string,
+    baseVersion: string | undefined,
+    checkCurrent: () => void,
+    tasks: ProjectPlan['tasks'],
+  ) {
+    return this.change(async () => {
+      checkCurrent();
+      const record = this.leadRecord(projectId);
+      const current = await this.readPlan(projectId);
+      if (current && current.version !== baseVersion) {
+        const reason = baseVersion
+          ? `PLAN.md changed since version ${baseVersion.slice(0, 4)}… (the user edited it).`
+          : 'PLAN.md already exists.';
+        throw new Error(
+          `${reason} Current plan below; apply your change to it.\n${current.content}\nVersion: ${current.version}`,
+        );
+      }
+      checkCurrent();
+      return this.writePlan(
+        record,
+        renderPlan({ goal: record.goal, tasks }),
+        current?.content,
+        baseVersion,
+        checkCurrent,
+      );
+    });
+  }
+
+  private async writePlan(
+    record: ProjectRecord,
+    content: string,
+    previous: string | undefined,
+    baseVersion?: string,
+    checkCurrent?: () => void,
+    moving?: string,
+  ) {
+    const plan = parsePlan(content);
+    if (!plan.ok) throw new Error(plan.problems.join('\n'));
+    const oldPlan = previous === undefined ? undefined : parsePlan(previous);
+    checkPlanEdits(record, plan.value, oldPlan?.ok ? oldPlan.value : undefined, moving);
+    const tasks = reconcileTasks(record, plan.value);
+    const version = await this.folder.write(
+      record.id,
+      'PLAN.md',
+      content,
+      baseVersion,
+      checkCurrent,
+    );
     try {
-      const session = await work;
-      if (!session || !bound)
-        throw new Error('The selected harness did not start this thread and reported no reason.');
-      return { projectId: project.id, appSessionId: bound };
+      await this.replace({ ...record, tasks }, checkCurrent);
     } catch (error) {
-      if (bound) this.membership.delete(bound);
-      project.threads = [];
-      this.fail(project, error);
-      this.projects.delete(project.id);
+      await this.folder.restore(record.id, 'PLAN.md', previous);
       throw error;
-    } finally {
-      this.launches.delete(work);
-      project.launching -= 1;
-      await this.save();
+    }
+    await this.writeLead(this.record(record.id), plan.value);
+    return { version, tasks };
+  }
+
+  remember(
+    projectId: string,
+    section: 'rules' | 'decisions' | 'routing',
+    text: string,
+    replaces: string | undefined,
+    checkCurrent: () => void,
+  ) {
+    return this.change(async () => {
+      checkCurrent();
+      this.leadRecord(projectId);
+      const file = await this.folder.read(projectId, 'TEAM.md');
+      const content = editTeamLine(file.content, section, text, replaces);
+      if (content === file.content) return { section, changed: false, version: file.version };
+      const version = await this.folder.write(
+        projectId,
+        'TEAM.md',
+        content,
+        file.version,
+        checkCurrent,
+      );
+      return { section, changed: true, version };
+    });
+  }
+
+  private async tasksAt(record: ProjectRecord, planVersion?: string) {
+    return (await this.planAt(record, planVersion)).tasks;
+  }
+
+  private async planAt(record: ProjectRecord, planVersion?: string) {
+    const plan = await this.folder.read(record.id, 'PLAN.md');
+    if (planVersion !== undefined && plan.version !== planVersion)
+      throw new Error('PLAN.md changed. Check list_agents and try again.');
+    const parsed = parsePlan(plan.content);
+    if (!parsed.ok) throw new Error(parsed.problems.join('\n'));
+    return { plan: parsed.value, tasks: reconcileTasks(record, parsed.value) };
+  }
+
+  resolveTask(
+    projectId: string,
+    taskId: string,
+    summary: string,
+    planVersion: string,
+    checkCurrent: () => void,
+  ) {
+    return this.change(async () => {
+      checkCurrent();
+      const record = this.leadRecord(projectId);
+      const tasks = await this.tasksAt(record, planVersion);
+      const task = tasks.find((t) => t.id === taskId);
+      if (!task) throw new Error(`${taskId} is not in PLAN.md. Add it with update_plan first.`);
+      if (task.state === 'done')
+        throw new Error(`${taskId} is already done. Add a new task with update_plan to do more.`);
+      if (record.waiting.some((item) => item.taskId === taskId))
+        throw new Error(
+          `${taskId} is waiting on you. Wait for the open item to be answered first.`,
+        );
+      const active = task.workers.find(
+        (w) => w.state === 'working' || w.state === 'queued' || w.state === 'waiting on you',
+      );
+      if (active)
+        throw new Error(
+          `${taskId} still has active worker ${active.id} (${active.state}). Wait for it to report or end it with interrupt_agent first.`,
+        );
+      if (!task.workers.some((worker) => worker.started))
+        throw new Error(
+          `No worker has worked on ${taskId} yet. Delegate it with start_agent first.`,
+        );
+      const resolved: ProjectTask = {
+        ...task,
+        state: 'done',
+        resolvedSummary: summary,
+        resolvedAt: this.now(),
+      };
+      await this.writeLeadAfter(
+        await this.replace(
+          { ...record, tasks: tasks.map((t) => (t === task ? resolved : t)) },
+          checkCurrent,
+        ),
+      );
+      return { task: taskId, state: resolved.state, summary };
+    });
+  }
+
+  admitWorker(
+    projectId: string,
+    taskId: string,
+    launch: WorkerLaunch,
+  ): Promise<BoundWorkerAdmission> {
+    return this.change(async () => {
+      launch.checkCurrent();
+      const record = this.leadRecord(projectId);
+      const { plan, tasks } = await this.planAt(record, launch.planVersion);
+      const task = tasks.find((t) => t.id === taskId);
+      const spec = plan.tasks.find((t) => t.id === taskId);
+      if (!task || !spec || task.state === 'done' || task.pendingQuestion)
+        throw new Error(`${taskId} is not ready to start.`);
+      const {
+        workerId,
+        label,
+        harness,
+        model,
+        sharedWorktreeFrom,
+        worktree,
+        branch,
+        baseCommit,
+        appSessionId,
+        ports,
+      } = launch;
+      const previous = task.workers.find((w) => w.id === workerId);
+      if (previous) this.assertWorkerSettled(previous);
+      // Here, in the same change as the binding, so a concurrent move or start cannot slip past it.
+      const others = tasks.map((t) =>
+        t === task ? { ...t, workers: t.workers.filter((w) => w !== previous) } : t,
+      );
+      checkReview(others, plan, spec, { label, harness });
+      if (previous !== launch.expectedWorker || (!previous && nextWorkerId(tasks) !== workerId))
+        throw new Error('Worker availability changed. Try starting the task again.');
+      if (previous) {
+        if (previous.state !== 'paused' && previous.state !== 'queued')
+          throw new Error(`${workerId} is not ready to start.`);
+        if (
+          (previous.harness !== harness && !launch.moved) ||
+          previous.worktree !== worktree ||
+          previous.branch !== branch
+        )
+          throw new Error(`${workerId} must restart on the same harness in its own worktree.`);
+      }
+      const workers = workersOf(tasks);
+      if (
+        appSessionId &&
+        (appSessionId === record.lead.appSessionId ||
+          workers.some((w) => w !== previous && w.appSessionId === appSessionId))
+      )
+        throw new Error(`${taskId} needs a worker session of its own.`);
+      if (sharedWorktreeFrom) {
+        const source = task.workers.find((w) => w.id === sharedWorktreeFrom);
+        if (
+          !source ||
+          source.pendingStart ||
+          source.worktree !== worktree ||
+          source.branch !== branch ||
+          !(await isDirectory(worktree))
+        )
+          throw new Error(
+            `${sharedWorktreeFrom} has no available worktree on ${taskId}. Choose another worker.`,
+          );
+      } else if (!previous) {
+        const other = workers.find((w) => w.worktree === worktree);
+        if (other)
+          throw new Error(
+            `${other.id} already uses this worktree. Start ${taskId} in its own worktree.`,
+          );
+      }
+      const admission = this.workerSlots(projectId, tasks, launch.skipped).admission(workerId);
+      if ((admission.state === 'working') !== (appSessionId !== undefined))
+        throw new Error('Worker availability changed. Try starting the task again.');
+      const bound: ProjectWorker = {
+        ...previous,
+        id: workerId,
+        title: launch.title ?? previous?.title ?? spec.title,
+        label,
+        harness,
+        modelId: model,
+        worktree,
+        branch,
+        baseCommit,
+        sharedWorktreeFrom,
+        appSessionId: appSessionId ?? previous?.appSessionId,
+        ports,
+        state: admission.state,
+      };
+      if (admission.state === 'working') {
+        delete bound.queuedAt;
+        delete bound.queuedLaunch;
+      } else {
+        if (!launch.queuedLaunch || previous?.state === 'queued')
+          throw new Error(`${workerId} is already queued.`);
+        bound.queuedLaunch = launch.queuedLaunch;
+        bound.queuedAt = workers.reduce(
+          (at, w) => Math.max(at, (w.queuedAt ?? w.pendingStart?.previous?.queuedAt ?? 0) + 1),
+          this.now(),
+        );
+      }
+      const updated = {
+        ...task,
+        workers: previous
+          ? task.workers.map((w) => (w === previous ? bound : w))
+          : [...task.workers, bound],
+      };
+      const next = { ...record, tasks: tasks.map((t) => (t === task ? updated : t)) };
+      return { ...admission, ...(await this.bindWorker(next, taskId, bound, launch)) };
+    });
+  }
+
+  private async bindWorker(
+    record: ProjectRecord,
+    taskId: string,
+    bound: ProjectWorker,
+    launch: WorkerLaunch,
+  ) {
+    const { id: projectId } = record;
+    const { id: workerId } = bound;
+    const assignmentId = randomUUID();
+    bound.assignmentId = assignmentId;
+    const path = `${workerFolder(taskId, workerId)}/BRIEF.md`;
+    const canonical = `tasks/${taskId}/BRIEF.md`;
+    const oldBrief = await this.folder.readIfPresent(projectId, path);
+    const latest = await this.folder.readIfPresent(projectId, canonical);
+    if (oldBrief?.version !== launch.baseVersion)
+      throw new Error(`${path} changed since you read it; read it again and redo the edit.`);
+    const brief = renderBrief({
+      ...launch.brief,
+      fields: { ...launch.brief.fields, ports: bound.ports },
+    });
+    const previous = launch.expectedWorker;
+    bound.pendingStart = {
+      previous:
+        previous && (previous.state === 'paused' || previous.state === 'queued')
+          ? {
+              state: previous.state,
+              harness: previous.harness,
+              assignmentId: previous.assignmentId,
+              appSessionId: previous.appSessionId,
+              modelId: previous.modelId,
+              title: previous.title,
+              queuedAt: previous.queuedAt,
+              ports: previous.ports,
+              queuedLaunch: previous.queuedLaunch,
+            }
+          : undefined,
+      previousBrief: oldBrief?.content,
+      previousCanonical: latest?.content,
+      previousBriefFrom: record.tasks.find((t) => t.id === taskId)?.briefFrom,
+      briefVersion: fileVersion(brief),
+    };
+    const cleanup = { removeUnstartedWorktree: launch.removeUnstartedWorktree };
+    this.starting.set(assignmentId, { ...cleanup, status: 'starting' });
+    try {
+      await this.replace(
+        {
+          ...record,
+          tasks: record.tasks.map((t) => (t.id === taskId ? { ...t, briefFrom: workerId } : t)),
+        },
+        launch.checkCurrent,
+      );
+    } catch (error) {
+      this.starting.delete(assignmentId);
+      throw error;
+    }
+    try {
+      await this.folder.write(projectId, path, brief, launch.baseVersion, launch.checkCurrent);
+      await this.folder.write(projectId, canonical, brief, latest?.version, launch.checkCurrent);
+    } catch (error) {
+      this.starting.set(assignmentId, { ...cleanup, status: 'refused' });
+      await this.finishWorkerStart(this.record(projectId), taskId, bound, false);
+      throw error;
+    }
+    const settle = (outcome: 'accepted' | 'refused' | 'unknown') =>
+      this.change(async () => {
+        const latest = this.find(projectId);
+        const worker =
+          latest && workersOf(latest.tasks).find((w) => w.assignmentId === assignmentId);
+        if (!latest || !worker?.pendingStart) {
+          this.starting.delete(assignmentId);
+          return;
+        }
+        if (outcome === 'unknown') {
+          this.starting.delete(assignmentId);
+          await this.holdUnsettledStart(
+            latest,
+            taskId,
+            worker,
+            unsettledStartText(taskId, worker.id, worker.title),
+          );
+          return;
+        }
+        const accepted = outcome === 'accepted';
+        this.starting.set(assignmentId, { ...cleanup, status: outcome });
+        await this.finishWorkerStart(latest, taskId, worker, accepted);
+      });
+    return { brief, settle };
+  }
+
+  assertWorkerSettled(worker: ProjectWorker) {
+    if (worker.pendingStart) throw new Error(`${worker.id} is still starting.`);
+  }
+
+  assertWorkerMayEnd(worker: ProjectWorker) {
+    if (!this.isInterruptedStart(worker)) this.assertWorkerSettled(worker);
+  }
+
+  retryWorkerStartSettlement(
+    projectId: string,
+    taskId: string,
+    workerId: string,
+    checkCurrent: () => void,
+  ) {
+    return this.change(async () => {
+      checkCurrent();
+      const record = this.leadRecord(projectId);
+      const worker = workersOf(record.tasks).find((w) => w.id === workerId);
+      if (!worker?.pendingStart) return;
+      const status = worker.assignmentId && this.starting.get(worker.assignmentId)?.status;
+      if (status === 'starting') this.assertWorkerSettled(worker);
+      if (!status)
+        throw new Error(
+          record.waiting.find((item) => item.id === startItemId(worker))?.text ??
+            interruptedStartText(taskId, worker),
+        );
+      await this.finishWorkerStart(record, taskId, worker, status === 'accepted');
+    });
+  }
+
+  isInterruptedStart(worker: ProjectWorker) {
+    return worker.pendingStart !== undefined && !this.starting.has(worker.assignmentId ?? '');
+  }
+
+  reconcileStarts(evidence: (worker: ProjectWorker) => 'accepted' | 'refused' | 'unknown') {
+    return this.change(async () => {
+      for (const { id, tasks } of this.records) {
+        for (const task of tasks)
+          for (const worker of task.workers) {
+            if (!worker.pendingStart || !this.isInterruptedStart(worker)) continue;
+            const record = this.record(id);
+            const found =
+              worker.appSessionId === worker.pendingStart.previous?.appSessionId
+                ? 'refused'
+                : evidence(worker);
+            if (found === 'unknown') {
+              await this.holdUnsettledStart(
+                record,
+                task.id,
+                worker,
+                interruptedStartText(task.id, worker),
+              );
+              continue;
+            }
+            const waiting = record.waiting.filter((item) => item.id !== startItemId(worker));
+            await this.finishWorkerStart(
+              { ...record, waiting },
+              task.id,
+              worker,
+              found === 'accepted',
+            );
+          }
+      }
+    });
+  }
+
+  private async holdUnsettledStart(
+    record: ProjectRecord,
+    taskId: string,
+    worker: ProjectWorker,
+    text: string,
+  ) {
+    const id = startItemId(worker);
+    if (record.waiting.some((item) => item.id === id)) return;
+    const item: ProjectWaiting = {
+      id,
+      kind: 'failure',
+      taskId,
+      workerId: worker.id,
+      text,
+      options: [],
+      createdAt: this.now(),
+    };
+    await this.writeLeadAfter(
+      await this.replace({ ...record, waiting: [...record.waiting, item] }),
+    );
+  }
+
+  private async finishWorkerStart(
+    record: ProjectRecord,
+    taskId: string,
+    worker: ProjectWorker,
+    admitted: boolean,
+  ) {
+    const { pendingStart, ...settled } = worker;
+    if (!pendingStart) return;
+    const { previous, previousBrief, previousCanonical, previousBriefFrom, briefVersion } =
+      pendingStart;
+    if (admitted && holdsSlot(worker)) settled.started = true;
+    let briefFromRestored = false;
+    if (!admitted) {
+      const restore = async (path: string, content?: string) => {
+        if ((await this.folder.readIfPresent(record.id, path))?.version !== briefVersion)
+          return false;
+        await this.folder.restore(record.id, path, content);
+        return true;
+      };
+      await restore(`${workerFolder(taskId, worker.id)}/BRIEF.md`, previousBrief);
+      briefFromRestored = await restore(`tasks/${taskId}/BRIEF.md`, previousCanonical);
+      if (previous) {
+        delete settled.resumeState;
+        delete settled.appSessionId;
+        delete settled.assignmentId;
+        delete settled.queuedAt;
+        delete settled.ports;
+        delete settled.queuedLaunch;
+        delete settled.modelId;
+        delete settled.title;
+        Object.assign(settled, previous);
+      }
+    }
+    const removed = !admitted && !previous;
+    const tasks = record.tasks.map((t) => {
+      if (t.id !== taskId) return t;
+      const { briefFrom, ...rest } = t;
+      const workers = t.workers.flatMap((w) => (w === worker ? (removed ? [] : [settled]) : [w]));
+      const rolledBack = briefFrom === worker.id && (briefFromRestored || removed);
+      const owner = rolledBack ? previousBriefFrom : briefFrom;
+      return {
+        ...rest,
+        ...(owner && workers.some((w) => w.id === owner) && { briefFrom: owner }),
+        workers,
+      };
+    });
+    await this.writeLeadAfter(await this.replace({ ...record, tasks }));
+    if (worker.assignmentId) {
+      const attempt = this.starting.get(worker.assignmentId);
+      this.starting.delete(worker.assignmentId);
+      if (!admitted) await attempt?.removeUnstartedWorktree?.();
     }
   }
 
-  async spawn(source: string, requested: ThreadSpawnInput): Promise<StartedThread> {
-    this.requireOpen();
-    const owner = this.requireSession(source);
-    if (owner.sessionPurpose !== 'chat')
-      throw new Error('Only ordinary chats can own project threads.');
-    if (owner.lineage?.kind === 'side') throw new Error(SIDE_CHAT_CANNOT_LEAD);
-    const spawn: SpawnUnderWay = { source, stopped: false };
-    this.spawnsUnderWay.add(spawn);
+  workerSlots(projectId: string, tasks: readonly ProjectTask[], skipped?: ReadonlySet<string>) {
+    const reserved = [...this.autoFixSlots.values()].filter((id) => id === projectId).length;
+    return workerSlots(tasks, reserved, skipped);
+  }
+
+  reserveAutoFix(projectId: string, appSessionId: string, current: () => boolean) {
+    // Serialize with admitWorker, including the gap between its slot check and durable bind.
+    return this.change(() => {
+      if (!current()) return 'cancelled' as const;
+      const record = this.leadRecord(projectId);
+      if (this.autoFixSlots.has(appSessionId) || !this.workerSlots(projectId, record.tasks).free)
+        return 'busy' as const;
+      this.autoFixSlots.set(appSessionId, projectId);
+      return () => this.autoFixSlots.delete(appSessionId);
+    });
+  }
+
+  readyQueuedWorkers(projectId: string, skipped?: ReadonlySet<string>): string[] {
+    const record = this.find(projectId);
+    if (!record || record.archivedAt !== undefined) return [];
+    const { queued, free } = this.workerSlots(projectId, record.tasks, skipped);
+    return queued
+      .slice(0, free)
+      .filter((id) => !workersOf(record.tasks).some((w) => w.id === id && w.pendingStart));
+  }
+
+  releaseWorker(
+    projectId: string,
+    workerId: string,
+    state: 'paused' | 'done' | 'stopped',
+    ended?: ProjectWorker,
+    checkCurrent?: () => void,
+  ): Promise<string[]> {
+    return this.change(async () => {
+      checkCurrent?.();
+      const record = ended ? this.find(projectId) : this.leadRecord(projectId);
+      const worker = record && workersOf(record.tasks).find((w) => w.id === workerId);
+      if (
+        ended &&
+        (!worker ||
+          worker.assignmentId !== ended.assignmentId ||
+          worker.appSessionId !== ended.appSessionId ||
+          (!holdsSlot(worker) && worker.state !== 'queued'))
+      )
+        return [];
+      if (!record || !worker) throw new Error(`${workerId} is not in this Project's plan.`);
+      this.assertWorkerMayEnd(worker);
+      const released = { ...worker, state };
+      delete released.pendingStart;
+      delete released.pendingQuestion;
+      delete released.queuedAt;
+      delete released.queuedLaunch;
+      delete released.ports;
+      delete released.resumeState;
+      const tasks = mapWorkers(record.tasks, (w) => (w === worker ? released : w));
+      const waiting = record.waiting.filter((item) => item.id !== startItemId(worker));
+      const inbox = record.inbox.filter((wake) => wake.id !== worker.pendingQuestion?.requestId);
+      await this.writeLeadAfter(
+        await this.replace({ ...record, tasks, waiting, inbox }, checkCurrent),
+      );
+      return this.readyQueuedWorkers(projectId);
+    });
+  }
+
+  recordPullRequest(
+    projectId: string,
+    worker: ProjectWorker,
+    planVersion: string,
+    url: string,
+    checkCurrent: () => void,
+  ) {
+    return this.change(async () => {
+      checkCurrent();
+      const record = this.leadRecord(projectId);
+      const tasks = await this.tasksAt(record, planVersion);
+      if (!workersOf(tasks).includes(worker))
+        throw new Error('The worker changed. Check list_agents and try again.');
+      await this.replace(
+        {
+          ...record,
+          tasks: mapWorkers(tasks, (w) => (w === worker ? { ...w, pullRequestUrl: url } : w)),
+        },
+        checkCurrent,
+      );
+    });
+  }
+
+  askQuestion(
+    projectId: string,
+    text: string,
+    options: string[],
+    taskId: string | undefined,
+    checkCurrent: () => void,
+  ) {
+    return this.change(async () => {
+      checkCurrent();
+      const record = this.leadRecord(projectId);
+      const open = record.waiting.filter((item) => item.kind === 'question');
+      const same = open.find((item) => item.taskId === taskId && item.text === text);
+      if (same) return { waitingId: same.id };
+      if (open.length >= 5)
+        throw new Error(
+          '5 questions already wait on the user. Wait for answers before asking more.',
+        );
+      let tasks = record.tasks;
+      if (taskId) {
+        tasks = await this.tasksAt(record);
+        if (!tasks.some((entry) => entry.id === taskId))
+          throw new Error(`${taskId} is not in PLAN.md. Add it with update_plan first.`);
+      }
+      const item: ProjectWaiting = {
+        id: randomUUID(),
+        kind: 'question',
+        taskId,
+        text,
+        options,
+        createdAt: this.now(),
+      };
+      const next = await this.replace(
+        { ...record, tasks, waiting: [...record.waiting, item] },
+        checkCurrent,
+      );
+      await this.writeLead(next);
+      return { waitingId: item.id, item };
+    });
+  }
+
+  gateRequestGuard(worker: ProjectWorker) {
+    const generation = this.gateStops.get(worker);
+    return () => {
+      if (this.gateStops.get(worker) !== generation)
+        throw new Error('The worker was stopped. No step was requested.');
+    };
+  }
+
+  interruptGateRequests(appSessionId: string) {
+    for (const record of this.records)
+      for (const worker of workersOf(record.tasks))
+        if (worker.appSessionId === appSessionId) this.gateStops.set(worker, Symbol());
+  }
+
+  requestGate(projectId: string, edit: WorkerEdit, step: WorkerStep) {
+    return this.change(async () => {
+      const record = this.leadRecord(projectId);
+      await this.checkWorkerEdit(projectId, edit);
+      const { taskId } = edit;
+      const { id: workerId, appSessionId, assignmentId } = edit.worker;
+      if (!appSessionId || !assignmentId) throw new Error('This worker is no longer active.');
+      if (record.waiting.some((item) => item.kind === 'gate' && item.workerId === workerId))
+        throw new Error('You already have a step waiting on the user.');
+      const workerName = edit.worker.title
+        ? `${edit.worker.title} (${taskId}/${workerId})`
+        : `${taskId}/${workerId}`;
+      const text = [
+        `${workerName} wants to ${gateActions[step.kind]}: ${step.what}`,
+        ...(step.command ? [`Command: ${step.command}`] : []),
+        `Why: ${step.why}`,
+      ].join('\n');
+      return this.addGate(
+        record,
+        { taskId, workerId, appSessionId, assignmentId, step, text },
+        edit.checkCurrent,
+      );
+    });
+  }
+
+  openPromptGate(
+    projectId: string,
+    taskId: string,
+    worker: ProjectWorker,
+    requestId: string,
+    gate: Exclude<ApprovalGate, 'none'>,
+    summary: string,
+  ) {
+    return this.change(async () => {
+      const record = this.find(projectId);
+      const { id: workerId, appSessionId, assignmentId } = worker;
+      const current = record && workersOf(record.tasks).find((entry) => entry.id === workerId);
+      if (
+        !record ||
+        record.archivedAt !== undefined ||
+        !appSessionId ||
+        !assignmentId ||
+        current?.appSessionId !== appSessionId ||
+        current.assignmentId !== assignmentId ||
+        !(holdsSlot(current) || current.state === 'done')
+      )
+        return;
+      if (record.waiting.some((item) => item.kind === 'gate' && item.workerId === workerId)) return;
+      const workerName = current.title
+        ? `${current.title} (${taskId}/${workerId})`
+        : `${taskId}/${workerId}`;
+      const text =
+        gate === 'unreadable'
+          ? `${workerName} needs your approval. Review the harness request: ${summary}`
+          : `${workerName} wants to ${gateActions[gate.kind]}: ${summary.includes(gate.detail) ? summary : gate.detail}`;
+      await this.addGate(record, {
+        taskId,
+        workerId,
+        appSessionId,
+        assignmentId,
+        step: { requestId },
+        text,
+      });
+    });
+  }
+
+  private async addGate(
+    record: ProjectRecord,
+    gate: Pick<Gate, 'taskId' | 'workerId' | 'appSessionId' | 'assignmentId' | 'step' | 'text'>,
+    checkCurrent?: () => void,
+  ) {
+    const item: Gate = {
+      ...gate,
+      id: randomUUID(),
+      kind: 'gate',
+      options: ['Approve', 'Deny'],
+      createdAt: this.now(),
+    };
+    await this.writeLead(
+      await this.replace({ ...record, waiting: [...record.waiting, item] }, checkCurrent),
+    );
+    return item.id;
+  }
+
+  async answerGate(
+    projectId: string,
+    waitingId: string,
+    decision: 'Approve' | 'Deny',
+    deliver: (gate: Gate, decision: 'Approve' | 'Deny', signal: AbortSignal) => Promise<boolean>,
+    deliveryWorktree?: (gate: Gate) => string | undefined,
+  ) {
+    const gate = this.leadRecord(projectId).waiting.find((item) => item.id === waitingId);
+    if (gate?.kind !== 'gate' || this.gateDeliveries.has(gate))
+      throw new Error('That step was already answered or cancelled.');
+    // Stop must also withdraw an answer still queued behind another Project write.
+    const delivery = new AbortController();
+    this.gateDeliveries.set(gate, delivery);
     try {
-      const input = await spawnSettings(owner, requested, () => this.sessions.catalog());
-      // A chat's first spawn has no project yet for a Stop to hold, so one that
-      // came while the settings resolved is only known here.
-      if (spawn.stopped) throw new Error('Project launch was cancelled.');
-      const joined = this.membership.get(source);
-      if (!joined && requested.workspaceOf)
-        throw new Error('This chat has started no threads to share a checkout with.');
-      const project = joined ?? this.adoption(source, owner);
-      const work = this.startThread(project, spawn, owner, input, requested);
-      this.launches.add(work);
+      const { grant, evicted } = await this.change(async () => {
+        const record = this.leadRecord(projectId);
+        if (delivery.signal.aborted || !record.waiting.includes(gate))
+          throw new Error('That step was already answered or cancelled.');
+        const worktree = deliveryWorktree?.(gate);
+        if (deliveryWorktree && !worktree)
+          throw new Error('This Project worker is no longer active.');
+        const waiting = record.waiting.filter((item) => item !== gate);
+        const command = 'command' in gate.step ? gate.step.command : undefined;
+        let approved: ProjectCommandGrant | undefined;
+        if (command && decision === 'Approve') {
+          if (!worktree) throw new Error('This Project worker has no worktree.');
+          approved = {
+            command,
+            assignmentId: gate.assignmentId,
+            worktree,
+            expiresAt: this.now() + 30 * 60_000,
+          };
+        }
+        let oldest: ProjectCommandGrant | undefined;
+        const tasks = mapWorkers(record.tasks, (worker) => {
+          if (!command || worker.id !== gate.workerId) return worker;
+          const grants = worker.commandGrants ?? [];
+          if (approved && grants.length === COMMAND_GRANT_LIMIT) oldest = grants[0];
+          return {
+            ...worker,
+            commandGrants: approved
+              ? [...grants, approved]
+              : grants.filter((entry) => entry.command !== command),
+          };
+        });
+        const saved = await this.replace({ ...record, tasks, waiting });
+        await this.writeLead(saved);
+        const kept = workersOf(saved.tasks).find(
+          (worker) => worker.id === gate.workerId,
+        )?.commandGrants;
+        return { grant: approved, evicted: oldest && !kept?.includes(oldest) ? oldest : undefined };
+      });
+      // Delivery can itself request permission and need the Project writer to consume the grant.
       try {
-        return await work;
-      } finally {
-        this.launches.delete(work);
-        if (this.settleAdoption(project)) await this.save(project);
+        if (delivery.signal.aborted || !(await deliver(gate, decision, delivery.signal)))
+          throw new Error('That request was already answered or cancelled.');
+        return gate;
+      } catch (error) {
+        await this.change(async () => {
+          const record = this.find(projectId);
+          if (!record || delivery.signal.aborted || !ownsGate(record, gate)) return;
+          if ('requestId' in gate.step && deliveryWorktree && !deliveryWorktree(gate)) return;
+          const tasks = mapWorkers(record.tasks, (worker) => {
+            if (!grant || worker.id !== gate.workerId) return worker;
+            const commandGrants = (worker.commandGrants ?? []).filter((entry) => entry !== grant);
+            // Reconciliation drops expired grants and keeps the newest eight.
+            if (evicted) commandGrants.unshift(evicted);
+            return { ...worker, commandGrants };
+          });
+          const replaced = record.waiting.some(
+            (item) => item.kind === 'gate' && item.workerId === gate.workerId,
+          );
+          const waiting = replaced ? record.waiting : [...record.waiting, gate];
+          await this.writeLead(await this.replace({ ...record, tasks, waiting }));
+        });
+        throw error;
       }
     } finally {
-      this.spawnsUnderWay.delete(spawn);
+      this.gateDeliveries.delete(gate);
     }
   }
 
-  /** A spawn with reportBack false: an ordinary sidebar chat, outside every project. */
-  async startChat(source: string, requested: ThreadSpawnInput): Promise<StartedChat> {
-    this.requireOpen();
-    const project = this.membership.get(source);
-    if (project && requireThread(project, source).ownerAppSessionId)
-      throw new Error("A thread's spawns always report back to it. Pass reportBack true.");
-    const spawn: SpawnUnderWay = { source, stopped: false };
-    this.spawnsUnderWay.add(spawn);
-    try {
-      return await this.chats.start(source, requested, () => spawn.stopped);
-    } finally {
-      this.spawnsUnderWay.delete(spawn);
-    }
+  consumeCommandGrant(projectId: string, workerId: string, grant: ProjectCommandGrant) {
+    return this.change(async () => {
+      const record = this.find(projectId);
+      const current = record && workersOf(record.tasks).find((entry) => entry.id === workerId);
+      // Concurrent requests can both have seen the same grant before the first save.
+      if (!record || !current?.commandGrants?.includes(grant)) return false;
+      const commandGrants = current.commandGrants.filter((entry) => entry !== grant);
+      const tasks = mapWorkers(record.tasks, (entry) =>
+        entry === current ? { ...entry, commandGrants } : entry,
+      );
+      await this.replace({ ...record, tasks });
+      return this.now() < grant.expiresAt;
+    });
   }
 
-  /** Admits, checks out and launches one thread of a project. */
-  private async startThread(
-    project: Project,
-    spawn: SpawnUnderWay,
-    owner: SessionSummary,
-    input: Omit<ThreadInput, 'cwd'>,
-    requested: ThreadSpawnInput,
-  ): Promise<StartedThread> {
-    let ancestor: string | undefined = spawn.source;
-    let depth = 0;
-    while (ancestor) {
-      depth += 1;
-      ancestor = requireThread(project, ancestor).ownerAppSessionId;
+  clearWorkerGates(appSessionId: string, scope: 'stop' | { requestId?: string }) {
+    if (scope === 'stop') {
+      this.interruptGateRequests(appSessionId);
+      for (const [gate, delivery] of this.gateDeliveries)
+        if (gate.appSessionId === appSessionId) delivery.abort();
     }
-    if (depth >= 4) throw new Error('Project thread nesting is limited to three levels.');
-    // Check admission before cutting a checkout so a refused spawn cannot strand a worktree.
-    this.checkAdmission(project);
-    if (requested.workspaceOf)
-      requested = {
-        ...requested,
-        workspaceOf: this.resolveThreadId(spawn.source, requested.workspaceOf),
-      };
-    // Checkout preparation counts as starting until the launch takes ownership.
-    project.launching += 1;
-    const claim: CheckoutClaim = { project };
-    let workspace: ThreadCheckout | undefined;
-    try {
-      workspace = await threadCheckout(
-        claim,
-        this.checkoutClaims,
-        (id) => this.sessions.get(id),
-        owner.cwd,
-        requested,
+    return this.change(async () => {
+      for (const record of this.records) {
+        const waiting = record.waiting.filter(
+          (item) =>
+            item.kind !== 'gate' ||
+            item.appSessionId !== appSessionId ||
+            (scope !== 'stop' &&
+              (!('requestId' in item.step) ||
+                (scope.requestId !== undefined && item.step.requestId !== scope.requestId))),
+        );
+        const tasks = mapWorkers(record.tasks, (worker) => {
+          if (scope !== 'stop' || worker.appSessionId !== appSessionId || !worker.commandGrants)
+            return worker;
+          const stopped = { ...worker };
+          delete stopped.commandGrants;
+          return stopped;
+        });
+        if (
+          waiting.length !== record.waiting.length ||
+          tasks.some((task, i) => task !== record.tasks[i])
+        )
+          await this.writeLead(await this.replace({ ...record, tasks, waiting }));
+      }
+    });
+  }
+
+  async briefVersion(projectId: string, taskId: string, workerId: string) {
+    this.leadRecord(projectId);
+    return (
+      await this.folder.readIfPresent(projectId, `${workerFolder(taskId, workerId)}/BRIEF.md`)
+    )?.version;
+  }
+
+  readBrief(projectId: string, taskId: string, workerId: string) {
+    return this.change(() =>
+      this.folder.readIfPresent(projectId, `${workerFolder(taskId, workerId)}/BRIEF.md`),
+    );
+  }
+
+  handoffTime(projectId: string, taskId: string, workerId: string) {
+    return this.change(() =>
+      this.folder.modifiedAt(projectId, `${workerFolder(taskId, workerId)}/HANDOFF.md`),
+    );
+  }
+
+  readHandoff(projectId: string, taskId: string, workerId: string) {
+    return this.change(async () => {
+      this.leadRecord(projectId);
+      await this.recoverHandoff();
+      const path = `${workerFolder(taskId, workerId)}/HANDOFF.md`;
+      const file = await this.folder.readIfPresent(projectId, path);
+      if (!file) return undefined;
+      const updatedAt = await this.folder.modifiedAt(projectId, path);
+      return updatedAt === undefined ? undefined : { ...file, path, updatedAt };
+    });
+  }
+
+  async readTeam(
+    projectId: string,
+    taskId: string,
+    file: 'team' | 'plan' | 'brief' | 'handoff' | 'notes' | 'all',
+    workerId?: string,
+  ) {
+    this.leadRecord(projectId);
+    if (file === 'handoff' && workerId) {
+      const handoff = await this.readHandoff(projectId, taskId, workerId);
+      return handoff
+        ? [{ path: handoff.path, content: handoff.content, version: handoff.version }]
+        : [];
+    }
+    const paths: string[] = [];
+    if (file === 'team' || file === 'all') paths.push('TEAM.md');
+    if (file === 'plan' || file === 'all') paths.push('PLAN.md');
+    if (workerId && (file === 'brief' || file === 'all'))
+      paths.push(`${workerFolder(taskId, workerId)}/BRIEF.md`);
+    if (file === 'notes' || file === 'all') {
+      const notes = await this.folder.notes(projectId);
+      notes.sort((a, b) => b.updatedAt - a.updatedAt);
+      paths.push(...notes.slice(0, 20).map(({ path }) => path));
+    }
+    const files = await Promise.all(
+      paths.map(async (path) => {
+        const entry = await this.folder.readIfPresent(projectId, path);
+        return entry && { path, ...entry };
+      }),
+    );
+    return files.filter((entry) => entry !== undefined);
+  }
+
+  writeNote(projectId: string, edit: WorkerEdit, slug: string, content: string) {
+    return this.change(async () => {
+      await this.checkWorkerEdit(projectId, edit);
+      const notes = await this.folder.notes(projectId);
+      let count = 0;
+      for (const { path } of notes) {
+        const note = await this.folder.read(projectId, path);
+        if (note.content.startsWith(`by ${edit.taskId} (`) && ++count === 20)
+          throw new Error(`${edit.taskId} has written 20 notes; put more detail in HANDOFF.md.`);
+      }
+      let path = `notes/${slug}.md`;
+      for (let i = 2; notes.some((note) => note.path === path); i++) {
+        const suffix = `-${String(i)}`;
+        path = `notes/${slug.slice(0, 64 - suffix.length)}${suffix}.md`;
+      }
+      await this.folder.write(projectId, path, content, undefined, edit.checkCurrent);
+      return { path };
+    });
+  }
+
+  answerWorkerQuestion(projectId: string, worker: ProjectWorker, deliver: () => Promise<unknown>) {
+    return this.change(async () => {
+      const record = this.leadRecord(projectId);
+      if (!worker.pendingQuestion || !workersOf(record.tasks).includes(worker))
+        throw new Error(`${worker.id}'s question changed. Check list_agents and try again.`);
+      const { requestId } = worker.pendingQuestion;
+      const key = `${projectId}:${worker.id}:${requestId}`;
+      if (!this.deliveredAnswers.has(key)) {
+        await deliver();
+        this.deliveredAnswers.add(key);
+      }
+      const answered = { ...worker };
+      delete answered.pendingQuestion;
+      await this.writeLeadAfter(
+        await this.replace({
+          ...record,
+          tasks: mapWorkers(record.tasks, (t) => (t === worker ? answered : t)),
+          inbox: this.claimedWakeIds.get(projectId)?.has(requestId)
+            ? record.inbox
+            : record.inbox.filter((wake) => wake.id !== requestId),
+        }),
       );
-    } finally {
-      project.launching -= 1;
-    }
-    const cwd = workspace?.cwd ?? owner.cwd;
-    const title = uniqueTitle(project, input.title);
-    let appSessionId: string;
-    try {
-      this.requireOpen();
-      this.checkAdmission(project);
-      const guard = this.wakes.guard(project);
-      const isCurrent = () => guard() && !spawn.stopped;
-      const thread = await this.threadLaunches.enqueue(
-        project,
-        {
-          ...input,
-          title,
-          ...(!title.startsWith(input.title) ? { requestedTitle: input.title } : {}),
-          ...(cwd ? { cwd } : {}),
-          workspace,
-        },
-        spawn.source,
-        isCurrent,
+      this.deliveredAnswers.delete(key);
+    });
+  }
+
+  private async checkWorkerEdit(projectId: string, edit: WorkerEdit) {
+    edit.checkCurrent();
+    if ((await this.readPlan(projectId))?.version !== edit.planVersion)
+      throw new Error('PLAN.md changed. Read the plan and try again.');
+  }
+
+  askLead(
+    projectId: string,
+    edit: WorkerEdit,
+    question: NonNullable<ProjectWorker['pendingQuestion']>,
+    message: string,
+  ) {
+    return this.change(async () => {
+      const record = this.leadRecord(projectId);
+      await this.checkWorkerEdit(projectId, edit);
+      const inbox = this.appendWake(record, {
+        id: question.requestId,
+        kind: 'report',
+        text: message,
+        at: question.createdAt,
+      });
+      const tasks = mapWorkers(record.tasks, (worker) =>
+        worker === edit.worker ? { ...worker, pendingQuestion: question } : worker,
       );
-      if (thread.queuedSpawn?.phase === 'opening')
-        await this.threadLaunches.open(project, thread, isCurrent);
-      this.wakes.kick(project);
-      appSessionId = thread.appSessionId;
-    } catch (error) {
-      if (workspace) await discardThreadCheckout(owner.cwd, workspace);
-      throw error;
-    } finally {
-      // Checkout ownership has transferred to the queued thread or runtime.
-      this.checkoutClaims.delete(claim);
-    }
-    const status = this.reads.threadStatus(project, requireThread(project, appSessionId));
-    const reuse = scopedThreads(project, spawn.source).find((thread) => {
+      await this.writeLeadAfter(await this.replace({ ...record, tasks, inbox }, edit.checkCurrent));
+    });
+  }
+
+  notifyWorkerPrompt(
+    projectId: string,
+    taskId: string,
+    appSessionId: string,
+    { requestId, text, at }: { requestId: string; text: string; at: number },
+  ): Promise<void> {
+    return this.change(async () => {
+      const record = this.find(projectId);
+      const task = record?.tasks
+        .find((entry) => entry.id === taskId)
+        ?.workers.find((w) => w.appSessionId === appSessionId);
       if (
-        thread.appSessionId === appSessionId ||
-        taskTitle(thread.requestedTitle ?? thread.title) !== taskTitle(input.title)
+        !record ||
+        record.archivedAt !== undefined ||
+        !task ||
+        !(holdsSlot(task) || task.state === 'done') ||
+        record.inbox.some(
+          ({ nativeRequest }) =>
+            nativeRequest?.appSessionId === appSessionId && nativeRequest.requestId === requestId,
+        )
+      )
+        return;
+      const inbox = this.appendWake(record, {
+        id: randomUUID(),
+        kind: 'report',
+        text,
+        at,
+        nativeRequest: { appSessionId, requestId },
+      });
+      await this.writeLeadAfter(await this.replace({ ...record, inbox }));
+    });
+  }
+
+  clearWorkerPromptWake(appSessionId: string, requestId?: string): Promise<void> {
+    const matches = ({ nativeRequest }: LeadWake) =>
+      nativeRequest?.appSessionId === appSessionId &&
+      (requestId === undefined || nativeRequest.requestId === requestId);
+    const retireClaims = (record: ProjectRecord) => {
+      const claimed = this.claimedWakeIds.get(record.id);
+      if (!claimed) return;
+      for (const wake of record.inbox)
+        if (matches(wake) && claimed.has(wake.id)) claimed.set(wake.id, 'retired');
+    };
+    // Invalidate dispatch now, even if another save is holding up inbox cleanup.
+    this.records.forEach(retireClaims);
+    return this.change(async () => {
+      for (const record of this.records) {
+        retireClaims(record);
+        const inbox = record.inbox.filter((wake) => !matches(wake) || this.sentWakes.has(wake.id));
+        if (inbox.length !== record.inbox.length)
+          await this.writeLeadAfter(await this.replace({ ...record, inbox }));
+      }
+    });
+  }
+
+  async report(projectId: string, edit: HandoffEdit, message?: string) {
+    const terminal = edit.status === 'done' || edit.status === 'stopped';
+    const report = message ?? (terminal ? `${edit.taskId} ${edit.status}` : undefined);
+    // Counted before the save takes its turn, so a slow Git holds up no other write.
+    const { worktree, baseCommit } = edit.worker;
+    const changedFiles =
+      report && worktree && baseCommit ? await countChangedFiles(worktree, baseCommit) : undefined;
+    return this.change(async () => {
+      const record = this.leadRecord(projectId);
+      edit.checkCurrent();
+      await this.checkWorkerEdit(projectId, edit);
+      const worker = { ...edit.worker };
+      const next = {
+        ...record,
+        tasks: mapWorkers(record.tasks, (w) => (w === edit.worker ? worker : w)).map((t) =>
+          t.id === edit.taskId ? { ...t, handoffFrom: worker.id } : t,
+        ),
+      };
+      if (report) {
+        const questionId = worker.pendingQuestion?.requestId;
+        if (terminal && questionId) next.inbox = record.inbox.filter(({ id }) => id !== questionId);
+        const wake = `${edit.taskId} (${worker.id}, ${worker.label}, ${projectHarnessNames[worker.harness]}) reported ${edit.status}: ${report}`;
+        next.inbox = this.appendWake(next, this.leadWake('report', wake));
+        worker.lastReport = report
+          .trim()
+          .split(/\r\n?|\n/, 1)[0]
+          .trim();
+        worker.reportedAt = Date.now();
+        if (changedFiles === undefined) delete worker.changedFiles;
+        else worker.changedFiles = changedFiles;
+      }
+      if (terminal) {
+        worker.state = edit.status === 'done' ? 'done' : 'stopped';
+        delete worker.resumeState;
+        delete worker.pendingQuestion;
+        delete worker.ports;
+      }
+      const saved = await this.saveHandoff(next, worker, edit);
+      if (report) await this.writeLeadAfter(saved);
+      return { sent: report !== undefined, terminal };
+    });
+  }
+
+  private async saveHandoff(next: ProjectRecord, worker: ProjectWorker, edit: HandoffEdit) {
+    const { id } = next;
+    const { taskId } = edit;
+    const path = `${workerFolder(taskId, worker.id)}/HANDOFF.md`;
+    const canonical = `tasks/${taskId}/HANDOFF.md`;
+    await this.recoverHandoff();
+    const latest = await this.folder.readIfPresent(id, canonical);
+    const modified = latest && (await this.folder.modifiedAt(id, canonical));
+    await this.store.saveHandoffUndo({
+      projectId: id,
+      taskId,
+      workerId: worker.id,
+      priorReportAt: worker.handoffUpdatedAt,
+      version: fileVersion(edit.content),
+      previous: edit.previous,
+      previousCanonical:
+        latest && modified !== undefined
+          ? { content: latest.content, updatedAt: modified }
+          : undefined,
+    });
+    let saved: ProjectRecord;
+    try {
+      await this.folder.write(id, path, edit.content, edit.previous?.version, edit.checkCurrent);
+      await this.folder.write(id, canonical, edit.content, latest?.version, edit.checkCurrent);
+      const modifiedAt = await this.folder.modifiedAt(id, path);
+      if (modifiedAt === undefined) throw new Error(`${path} disappeared. Try reporting again.`);
+      // Distinguish two commits in the same millisecond during crash recovery.
+      worker.handoffUpdatedAt = Math.max(modifiedAt, (worker.handoffUpdatedAt ?? 0) + 1);
+      saved = await this.replace(next, edit.checkCurrent);
+    } catch (error) {
+      await this.recoverHandoff();
+      throw error;
+    }
+    await this.store.clearHandoffUndo().catch((error: unknown) => {
+      console.warn('Could not clear the Project handoff undo file:', error);
+    });
+    return saved;
+  }
+
+  private async recoverHandoff() {
+    const undo = await this.store.loadHandoffUndo();
+    if (!undo) return;
+    const { projectId, taskId, workerId } = undo;
+    const worker = this.find(projectId)
+      ?.tasks.find((t) => t.id === taskId)
+      ?.workers.find((w) => w.id === workerId);
+    if (worker && worker.handoffUpdatedAt === undo.priorReportAt) {
+      const restore = async (path: string, previous: typeof undo.previous) => {
+        const file = await this.folder.readIfPresent(projectId, path);
+        if (file?.version === undo.version)
+          await this.folder.restore(projectId, path, previous?.content, previous?.updatedAt);
+      };
+      await restore(`${workerFolder(taskId, workerId)}/HANDOFF.md`, undo.previous);
+      await restore(`tasks/${taskId}/HANDOFF.md`, undo.previousCanonical);
+    }
+    await this.store.clearHandoffUndo();
+  }
+
+  /** The user's move tap: PLAN.md takes the task's new harness, which the lead cannot change itself. Returns the one it had. */
+  setTaskHarness(
+    projectId: string,
+    taskId: string,
+    harness: ProviderKind,
+    checkCurrent: () => void,
+  ): Promise<ProviderKind> {
+    return this.change(async () => {
+      checkCurrent();
+      const record = this.leadRecord(projectId);
+      const file = await this.readPlan(projectId);
+      const parsed = file && parsePlan(file.content);
+      if (!file || !parsed?.ok)
+        throw new Error(`PLAN.md could not be read, so ${taskId} was not moved.`);
+      const spec = parsed.value.tasks.find((t) => t.id === taskId);
+      if (!spec) throw new Error(`${taskId} is no longer in PLAN.md.`);
+      const tasks = parsed.value.tasks.map((t) => (t === spec ? { ...t, harness } : t));
+      const content = renderPlan({ ...parsed.value, tasks });
+      if (content !== file.content)
+        await this.writePlan(record, content, file.content, file.version, checkCurrent, taskId);
+      return spec.harness;
+    });
+  }
+
+  beginRescue(projectId: string, taskId: string, rescue: ProjectRescue): Promise<void> {
+    return this.change(async () => {
+      const record = this.leadRecord(projectId);
+      const task = record.tasks.find((t) => t.id === taskId);
+      const worker = task?.workers.find((w) => w.id === rescue.workerId);
+      if (
+        !task ||
+        worker?.appSessionId !== rescue.workerAppSessionId ||
+        holdsSlot(worker) ||
+        worker.state === 'queued'
+      )
+        throw new Error(`${rescue.workerId} on ${taskId} is no longer the stopped run to rescue.`);
+      if (task.rescue) throw new Error(`A rescue for ${taskId} is already running.`);
+      const tasks = record.tasks.map((t) => (t === task ? { ...t, rescue } : t));
+      await this.replace({ ...record, tasks });
+    });
+  }
+
+  /** Clears a rescue that ended without its report; returns it when it was still the task's. */
+  endRescue(
+    projectId: string,
+    taskId: string,
+    appSessionId: string,
+  ): Promise<ProjectRescue | undefined> {
+    return this.change(async () => {
+      const record = this.find(projectId);
+      const task = record?.tasks.find((t) => t.id === taskId);
+      if (!record || task?.rescue?.appSessionId !== appSessionId) return undefined;
+      const ended: ProjectTask = { ...task };
+      delete ended.rescue;
+      await this.replace({ ...record, tasks: record.tasks.map((t) => (t === task ? ended : t)) });
+      return task.rescue;
+    });
+  }
+
+  /** The rescue agent's HANDOFF.md replaces the stopped worker's and wakes the lead. */
+  rescueReport(
+    projectId: string,
+    edit: HandoffEdit,
+    rescuer: { appSessionId: string; harness: ProviderKind },
+    message: string,
+  ): Promise<ProjectRescue> {
+    return this.change(async () => {
+      const record = this.leadRecord(projectId);
+      await this.checkWorkerEdit(projectId, edit);
+      const { taskId } = edit;
+      const task = record.tasks.find((t) => t.id === taskId);
+      const rescue = task?.rescue;
+      if (
+        !task ||
+        rescue?.appSessionId !== rescuer.appSessionId ||
+        edit.worker.appSessionId !== rescue.workerAppSessionId ||
+        edit.worker.state !== 'paused'
+      )
+        throw new Error(`You are no longer the rescue agent on ${taskId}. Nothing was changed.`);
+      const worker = { ...edit.worker };
+      const rescued: ProjectTask = {
+        ...task,
+        handoffFrom: worker.id,
+        workers: task.workers.map((w) => (w === edit.worker ? worker : w)),
+      };
+      delete rescued.rescue;
+      const next = { ...record, tasks: record.tasks.map((t) => (t === task ? rescued : t)) };
+      const wake = `${taskId}: the rescue agent (${projectHarnessNames[rescuer.harness]}) rewrote ${worker.id}'s HANDOFF.md from its transcript. ${message}`;
+      next.inbox = this.appendWake(next, this.leadWake('report', wake));
+      await this.writeLeadAfter(await this.saveHandoff(next, worker, edit));
+      return rescue;
+    });
+  }
+
+  /** Stores a wake the lead set, replacing the one with its id or, for a pull request, its URL. */
+  setWake(
+    projectId: string,
+    wake: WakeRequest & { id?: string },
+    checkCurrent?: () => void,
+    allowDue = false,
+  ): Promise<ProjectWake> {
+    return this.change(async () => {
+      checkCurrent?.();
+      const record = this.leadRecord(projectId);
+      if (wake.kind === 'time' && wake.at > this.now() + MAX_WAKE_MINUTES * 60_000)
+        throw new Error(WAKE_TOO_LATE);
+      const replaces = (known: ProjectWake) =>
+        known.id === wake.id ||
+        (wake.kind === 'pull-request' && known.kind === 'pull-request' && known.url === wake.url);
+      const prior = record.wakes.find(replaces);
+      const kept = record.wakes.filter((known) => !replaces(known));
+      // A failure's reset wake is DROIDEX's, so it never crowds out the lead's own.
+      const leadWakes = kept.filter((known) => known.kind !== 'time' || !known.resumes);
+      if (!(wake.kind === 'time' && wake.resumes) && leadWakes.length >= STORED_WAKE_LIMIT)
+        throw new Error('This Project already has 5 wakes set. They clear when they fire.');
+      const stored = { ...wake, id: wake.id ?? prior?.id ?? randomUUID() };
+      if (
+        stored.kind === 'pull-request' &&
+        prior?.kind === 'pull-request' &&
+        prior.url === stored.url &&
+        prior.seen
+      )
+        stored.seen ??= prior.seen;
+      await this.writeLeadAfter(
+        await this.replace({ ...record, wakes: [...kept, stored] }, () => {
+          checkCurrent?.();
+          if (stored.kind === 'time' && !allowDue && stored.at <= this.now())
+            throw new Error('The wake must be in the future.');
+        }),
+      );
+      return stored;
+    });
+  }
+
+  /** A working worker ended a turn without reaching the lead; the lead hears of it, unless the worker has since moved on. */
+  wakeForSilentWorker(
+    projectId: string,
+    taskId: string,
+    { appSessionId, assignmentId }: ProjectWorker,
+    text: string,
+    checkCurrent: () => void,
+  ): Promise<void> {
+    return this.change(async () => {
+      checkCurrent();
+      const record = this.find(projectId);
+      const worker = record?.tasks
+        .find((task) => task.id === taskId)
+        ?.workers.find((w) => w.appSessionId === appSessionId);
+      if (
+        !record ||
+        record.archivedAt !== undefined ||
+        !worker ||
+        worker.assignmentId !== assignmentId ||
+        worker.state !== 'working' ||
+        worker.pendingQuestion ||
+        record.waiting.some((item) => item.workerId === worker.id)
+      )
+        return;
+      const inbox = this.appendWake(record, this.leadWake('report', text));
+      await this.writeLeadAfter(await this.replace({ ...record, inbox }, checkCurrent));
+    });
+  }
+
+  /** Queues the user's message or a worker's report for the lead's next turn. */
+  queueWake(projectId: string, wake: { kind: 'message' | 'report'; text: string }): Promise<void> {
+    return this.change(async () => {
+      const record = this.leadRecord(projectId);
+      const inbox = this.appendWake(record, this.leadWake(wake.kind, wake.text));
+      await this.writeLeadAfter(await this.replace({ ...record, inbox }));
+    });
+  }
+
+  private appendWake(record: ProjectRecord, wake: LeadWake) {
+    if (!wake.text.trim()) throw new Error('A wake needs text.');
+    // The user's own messages are never refused, even when held reports fill the inbox.
+    if (wake.kind === 'report' && record.inbox.length >= INBOX_LIMIT)
+      throw new Error(
+        `The lead already has ${String(INBOX_LIMIT)} wakes waiting. Try again once it has read them.`,
+      );
+    return [...record.inbox, wake];
+  }
+
+  /** Moves the time wakes that are due into the inbox, oldest first; returns the chats their resets continue. */
+  fireDueWakes(projectId: string): Promise<string[]> {
+    return this.change(async () => {
+      const record = this.find(projectId);
+      if (!record || record.archivedAt !== undefined) return [];
+      const now = this.now();
+      const due = record.wakes
+        .filter((wake) => wake.kind === 'time' && wake.at <= now)
+        .sort((a, b) => (a.kind === 'time' && b.kind === 'time' ? a.at - b.at : 0));
+      if (!due.length) return [];
+      const resumed = due.flatMap((wake) =>
+        wake.kind === 'time' && wake.resumes ? [wake.resumes] : [],
+      );
+      const held = record.heldLead;
+      await this.fire(
+        held && resumed.includes(held) ? withoutHeldLead(record) : record,
+        due,
+        (wake) => this.leadWake('time', wake.note.trim() || 'It set no note.'),
+      );
+      return resumed;
+    });
+  }
+
+  /** Moves a pull-request wake into the inbox with what changed. */
+  firePullRequestWake(projectId: string, wakeId: string, url: string, text: string): Promise<void> {
+    return this.change(async () => {
+      const record = this.find(projectId);
+      const wake = record?.wakes.find((known) => known.id === wakeId);
+      // The wake may have been replaced while the poll that found the change was running.
+      if (!record || record.archivedAt !== undefined || wake?.kind !== 'pull-request') return;
+      if (wake.url !== url) return;
+      await this.fire(record, [wake], (fired) =>
+        this.leadWake('pull-request', `${text}${fired.note ? ` (${fired.note})` : ''}`),
+      );
+    });
+  }
+
+  /** Remembers what a poll saw on a pull request, so the next poll can tell what changed. */
+  notePullRequest(
+    projectId: string,
+    wakeId: string,
+    url: string,
+    seen: PullRequestSeen,
+  ): Promise<void> {
+    return this.change(async () => {
+      const record = this.find(projectId);
+      const current = record?.wakes.find((wake) => wake.id === wakeId);
+      if (!record || current?.kind !== 'pull-request' || current.url !== url) return;
+      const wakes = record.wakes.map((wake) => (wake === current ? { ...current, seen } : wake));
+      await this.replace({ ...record, wakes });
+    });
+  }
+
+  /**
+   * The wakes the lead should be woken with now: all of them, or only the
+   * user's messages once the goal's cap is reached. Anything held back raises
+   * the one "Waiting on you" item.
+   */
+  claimLeadWake(projectId: string): Promise<LeadWake[]> {
+    return this.change(async () => {
+      const record = this.find(projectId);
+      if (!record || record.archivedAt !== undefined) return [];
+      const claimed = this.claimedWakeIds.get(projectId) ?? new Map<string, 'live' | 'retired'>();
+      const inbox = record.inbox.filter(
+        (wake) => !this.sentWakes.has(wake.id) && claimed.get(wake.id) !== 'retired',
+      );
+      if (record.heldLead !== undefined && record.heldLead === record.lead.appSessionId) return [];
+      const wakes =
+        record.goalWakes < WAKE_CAP ? inbox : inbox.filter((wake) => wake.kind === 'message');
+      const heldBack = inbox.length > wakes.length;
+      if (heldBack) await this.showWakeCap(record);
+      if (wakes.length) {
+        for (const wake of wakes) claimed.set(wake.id, 'live');
+        this.claimedWakeIds.set(projectId, claimed);
+      }
+      return wakes;
+    });
+  }
+
+  admitAutoFix(projectId: string, id: string, current: () => boolean): Promise<boolean> {
+    return this.change(async () => {
+      const record = this.find(projectId);
+      if (
+        !record ||
+        record.archivedAt !== undefined ||
+        record.lead.appSessionId !== id ||
+        !current() ||
+        record.heldLead === id ||
+        record.inbox.length
       )
         return false;
-      const state = this.reads.threadStatus(project, thread).state;
-      return state === 'stopped' || state === 'idle' || state === 'queued';
+      if (record.goalWakes < WAKE_CAP) return true;
+      await this.showWakeCap(record);
+      return false;
     });
-    const reuseNote = reuse
-      ? `${reuse.title} (${reuse.appSessionId}) is ${this.reads.threadStatus(project, reuse).state}; thread_send continues it instead of spawning another.`
-      : undefined;
-    return {
-      appSessionId,
-      title,
-      state: status.state,
-      delivery: status.state === 'queued' ? 'queued' : 'started',
-      runtimeLoad: this.sessions.runtimeLoad(),
-      ...(status.wait?.kind === 'start' ? { position: status.wait.position } : {}),
-      ...(status.waitReason ? { waitReason: status.waitReason } : {}),
-      ...(reuseNote ? { reuseNote } : {}),
-      ...(workspace ? { cwd: workspace.cwd } : {}),
-      ...(workspace && !('joined' in workspace) ? { branch: workspace.branch } : {}),
-    };
   }
 
-  /**
-   * Records the goal a chat agreed with its user. A chat that leads no project
-   * yet becomes one with its first brief or project title.
-   */
-  async setBrief(source: string, title?: string, brief?: string): Promise<void> {
-    if (title === undefined && brief === undefined)
-      throw new Error('Pass a project title, a brief, or both.');
-    let prepared = this.prepareBrief(source, brief);
-    const name = title?.slice(0, LEDGER_LIMITS.title);
-    if (name && name !== prepared.project?.title) {
-      await this.sessions.rename(source, name);
-      // Membership can change while the provider renames.
-      prepared = this.prepareBrief(source, brief);
-    }
-    const project = prepared.owner ? this.adoption(source, prepared.owner) : prepared.project;
-    this.briefed.add(project);
-    if (prepared.owner) this.commitAdoption(source, project);
-    if (name) {
-      project.title = name;
-      requireThread(project, source).title = name;
-    }
-    if (brief !== undefined) {
-      // A changed brief is new scope, so the outcome it replaced no longer stands.
-      if (brief !== project.brief) delete project.done;
-      project.brief = brief;
-    }
-    this.settleAdoption(project);
-    await this.save();
-  }
-
-  private prepareBrief(source: string, brief: string | undefined) {
-    this.requireOpen();
-    if (brief !== undefined && brief.length > LEDGER_LIMITS.brief)
-      throw new Error('Project brief must be at most 2000 characters.');
-    const project = this.membership.get(source);
-    if (!project) {
-      const owner = this.requireSession(source);
-      if (owner.sessionPurpose !== 'chat')
-        throw new Error('Only ordinary chats can set a project brief.');
-      if (owner.lineage?.kind === 'side') throw new Error(SIDE_CHAT_CANNOT_LEAD);
-      return { owner };
-    }
-    if (requireThread(project, source).ownerAppSessionId)
-      throw new Error('Only the chat that leads a project sets its brief.');
-    return { project };
-  }
-
-  /** The lead's word that the goal is achieved. Spawning again reopens the project. */
-  async finish(source: string, outcome: string): Promise<void> {
-    this.requireOpen();
-    const project = this.requireProjectFor(source);
-    if (requireThread(project, source).ownerAppSessionId)
-      throw new Error('Only the chat that leads a project can mark it done.');
-    const outstanding: string[] = [];
-    if (project.launching > 0) outstanding.push('Threads are still starting.');
-    for (const thread of project.threads) {
-      if (thread.appSessionId === source) continue;
-      const state = this.reads.threadStatus(project, thread).state;
-      if (thread.unread) outstanding.push(`${thread.title}: unread report.`);
-      if (thread.owedReport) outstanding.push(`${thread.title}: report awaiting delivery.`);
-      if (thread.queuedSpawn) outstanding.push(`${thread.title}: queued to start.`);
-      if (thread.ask) outstanding.push(`${thread.title}: waiting on an answer.`);
-      if (state === 'approval') outstanding.push(`${thread.title}: waiting on an approval.`);
-      if (state === 'failed' || state === 'rate-limited')
-        outstanding.push(`${thread.title}: ${state}. Continue it with thread_send.`);
-      if (this.sessions.get(thread.appSessionId)?.streaming)
-        outstanding.push(`${thread.title}: still working.`);
-    }
-    for (const todo of project.todos) outstanding.push(`Open to-do: ${todo.text}`);
-    const messages = [...project.pending, ...(project.delivery?.messages ?? [])];
-    const toLead = messages.filter((message) => message.to === source);
-    const toThreads = messages.length - toLead.length;
-    if (toLead.length) outstanding.push(`${String(toLead.length)} pending messages to the lead.`);
-    if (toThreads || (this.sending.get(project) ?? 0) > 0)
-      outstanding.push('Messages to threads are still on their way.');
-    if (outstanding.length)
-      throw new Error(
-        `Project has outstanding work:\n${outstanding.map((item) => `- ${item}`).join('\n')}`,
+  recordLeadTurn(projectId: string, id: string): Promise<void> {
+    return this.change(async () => {
+      const record = this.find(projectId);
+      if (record?.lead.appSessionId !== id || record.archivedAt !== undefined) return;
+      const next = await this.writeLeadAfter(
+        await this.replace({ ...record, goalWakes: record.goalWakes + 1 }),
       );
-    project.done = { at: Date.now(), outcome: outcome.slice(0, LEDGER_LIMITS.outcome) };
-    await this.save();
+      if (
+        next.goalWakes >= WAKE_CAP &&
+        next.inbox.some((wake) => wake.kind !== 'message' && !this.sentWakes.has(wake.id))
+      )
+        await this.showWakeCap(next);
+    });
   }
-
-  publish(): void {
-    // Loading Projects reads summaries, never resumes dormant providers.
-    for (const project of this.projects.values()) {
-      for (const thread of project.threads) {
-        const session = this.sessions.get(thread.appSessionId);
-        if (session) this.emit({ type: 'session.updated', session });
-      }
-    }
-    this.emit({ type: 'projects.snapshot', projects: this.list() });
-  }
-
-  /** Answers only the current question, without reopening a completed project. */
-  async answer(source: string, target: string, questionId: string, answers: string[]) {
-    target = this.resolveThreadId(source, target);
-    const project = this.controlledProject(source, target);
-    const thread = requireThread(project, target);
-    const ask = thread.ask;
-    if (!ask) throw new Error(`${thread.title} has no question waiting for an answer.`);
-    if (!questionId) throw new Error('Pass the questionId of the question these answers are for.');
-    if (questionId !== ask.requestId)
-      throw new Error(
-        `${thread.title} is no longer waiting on that question. Read it again with thread_read.`,
-      );
-    if (answers.length !== ask.questions.length)
-      throw new Error(
-        `${thread.title} asked ${String(ask.questions.length)} questions; answer them all, in order.`,
-      );
-    const landed = this.sessions.answer(
-      target,
-      questionId,
-      ask.questions.map((item, index) => ({
-        index: item.index,
-        question: item.question,
-        answer: answers[index],
-      })),
-    );
-    clearAsk(project, thread);
-    await this.save();
-    this.wakes.kick(project);
-    return {
-      threadId: target,
-      answered: landed,
-      state: this.reads.threadStatus(project, thread).state,
-    };
-  }
-
-  /** Sends instructions through the same queue that owns report delivery. */
-  async send(
-    source: string,
-    target: string,
-    text: string,
-    delivery: ThreadDelivery = 'steer',
-  ): Promise<'steered' | 'interrupt' | 'started' | 'resumed' | 'queued' | 'held'> {
-    target = this.resolveThreadId(source, target);
-    const project = this.controlledProject(source, target);
-    const thread = requireThread(project, target);
-    if (thread.ask)
-      throw new Error(
-        `${thread.title} is waiting on the question it asked. Answer it with thread_answer.`,
-      );
-    // A running turn takes it at the harness's next step, or, sent now, in
-    // place of the rest of that turn. A thread with no turn running gets it as
-    // its next turn, which the wake queue starts.
-    requireMessageText(text);
-    // Work sent to a thread means the goal is open again; cleared before any
-    // wait, so a project_done racing this send sees the work.
-    const reopened = project.done !== undefined;
-    delete project.done;
-    // A held project holds its main chat's messages too: they queue for Resume.
-    if (delivery !== 'queue' && !project.paused && this.sessions.get(target)?.streaming) {
-      const message = {
+  private async showWakeCap(record: ProjectRecord) {
+    if (!record.waiting.some((item) => item.kind === 'wake-cap')) {
+      // Each cap is its own item, so an answer to an earlier one cannot settle it.
+      const item = {
         id: randomUUID(),
-        from: source,
-        to: target,
-        kind: 'message' as const,
-        text,
+        kind: 'wake-cap' as const,
+        text: `The lead has been woken ${String(WAKE_CAP)} times on this goal. Continue for ${String(WAKE_CAP)} more wakes, or stop?`,
+        options: ['Continue', 'Stop'],
+        createdAt: this.now(),
       };
-      const prompt = wakePrompt(project, target, [message]);
-      // Only this thread leaving the project withdraws it. A Stop on the
-      // thread drops it with the rest of that chat's queue, as it would the user's.
-      const holds = this.holds.generation(project);
-      const isCurrent = () =>
-        !this.closed &&
-        !project.paused &&
-        this.holds.generation(project) === holds &&
-        this.membership.get(target) === project;
-      this.sending.set(project, (this.sending.get(project) ?? 0) + 1);
-      let steered: boolean;
-      try {
-        steered = await this.sessions.steer(target, prompt, isCurrent, delivery === 'interrupt');
-      } finally {
-        this.sending.set(project, (this.sending.get(project) ?? 1) - 1);
-      }
-      if (steered) {
-        const recovered = this.inbox.forgetRecovery(target, project);
-        if (reopened || recovered) await this.save();
-        return delivery === 'interrupt' ? 'interrupt' : 'steered';
-      }
-      // Its turn ended, or was stopped, while this was on its way. Starting a
-      // new turn could undo a Stop, so the lead decides.
-      throw new Error(
-        `${thread.title}'s turn ended before it took this message. Read it with thread_read, and send again if the message still applies.`,
+      await this.writeLeadAfter(
+        await this.replace({ ...record, waiting: [...record.waiting, item] }),
       );
     }
-    const resumed = !this.sessions.isLive(target) || this.sessions.get(target)?.phase === 'paused';
-    const message = this.inbox.enqueue(project, {
-      from: source,
-      to: target,
-      kind: 'message',
-      text,
-    });
-    await this.save();
-    this.wakes.kick(project);
-    if (project.paused) return 'held';
-    const accepted = await this.wakes.dispatch(project, message);
-    const currentProject = this.controlledProject(source, target);
-    if (currentProject !== project || requireThread(project, target) !== thread)
-      throw new Error('Thread changed while sending. Read it before sending again.');
-    if (accepted) return resumed ? 'resumed' : 'started';
-    if (currentProject.paused) return 'held';
-    const pending = [...project.pending, ...(project.delivery?.messages ?? [])];
-    if (pending.some((item) => item.id === message.id)) return 'queued';
-    throw new Error(
-      'The message was cancelled before it started. Read the thread before sending again.',
+  }
+  isLeadWakeCurrent(projectId: string, wakeId: string): boolean {
+    return (
+      this.claimedWakeIds.get(projectId)?.get(wakeId) === 'live' &&
+      this.find(projectId)?.inbox.some(({ id }) => id === wakeId) === true
     );
-  }
-
-  read(source: string, target: string, replies = 1): ThreadReadout {
-    target = this.resolveThreadId(source, target);
-    return this.reads.read(this.controlledProject(source, target), target, replies);
-  }
-
-  async readFull(source: string, target: string): Promise<ThreadReadout> {
-    target = this.resolveThreadId(source, target);
-    const project = this.controlledProject(source, target);
-    return this.reads.readFull(
-      project,
-      target,
-      () => !this.closed && this.membership.get(target) === project,
-    );
-  }
-
-  async markRead(source: string, target: string, replyId: string | undefined): Promise<void> {
-    target = this.resolveThreadId(source, target);
-    const project = this.controlledProject(source, target);
-    const cleared = await acknowledgeReply(
-      requireThread(project, target),
-      replyId,
-      () => this.save(),
-      () => !this.closed && this.membership.get(target) === project,
-    );
-    if (cleared) this.emit({ type: 'projects.snapshot', projects: this.list() });
-  }
-
-  listThreads(source: string, all = false) {
-    this.requireOpen();
-    return this.reads.listThreads(this.requireProjectFor(source), source, all);
-  }
-
-  /** Returns project metadata if this session belongs to a project. */
-  projectForSession(appSessionId: string): { id: string; title: string } | undefined {
-    const project = this.membership.get(appSessionId);
-    return project ? { id: project.id, title: project.title } : undefined;
-  }
-
-  /** Whether this conversation is a project's lead, which its harness is told when it opens. */
-  leads(appSessionId: string): boolean {
-    const project = this.membership.get(appSessionId);
-    return project !== undefined && !requireThread(project, appSessionId).ownerAppSessionId;
-  }
-
-  projectRead(source: string) {
-    return this.reads.projectRead(this.requireLeadProject(source), source);
-  }
-
-  resolveThreadId(source: string, target: string): string {
-    this.requireOpen();
-    const project = this.requireProjectFor(source);
-    const id = resolveThreadId(project, source, target);
-    this.controlledProject(source, id);
-    return id;
-  }
-
-  async addTodo(
-    source: string,
-    input: { text: string; after?: string; inMinutes?: number; at?: string },
-  ): Promise<Omit<ProjectTodo, 'notified'>> {
-    const project = this.requireLeadProject(source);
-    const after = input.after ? this.resolveThreadId(source, input.after) : undefined;
-    return this.todos.add(project, { ...input, after });
-  }
-
-  async doneTodo(source: string, id: string): Promise<void> {
-    const project = this.requireLeadProject(source);
-    await this.todos.done(project, id);
-  }
-
-  /** Any conversation of a project leaves the others a note; only the lead takes one back. */
-  addNote(source: string, text: string): Fact {
-    this.requireOpen();
-    const project = this.requireProjectFor(source);
-    const thread = requireThread(project, source);
-    const notes = this.files.notes(project);
-    const fact = notes.add(text, thread.title);
-    const statement = factStatement(fact.text);
-    try {
-      this.library?.memory.remember({
-        scope: 'team',
-        kind: 'fact',
-        text: statement,
-        projectId: project.id,
-        projectTitle: project.title,
-        sourceKind: 'agent',
-        sourceLabel: `Team notes · ${thread.title}`,
-        sourceSessionId: source,
-        sourceHash: factListSourceHash(notes.path, statement),
-      });
-    } catch {
-      // Keep note_add resilient.
-    }
-    return fact;
-  }
-
-  removeNote(source: string, id: string): void {
-    const project = this.requireLeadProject(source);
-    const notes = this.files.notes(project);
-    const removed = notes.remove(id);
-    try {
-      const thread = requireThread(project, source);
-      this.library?.memory.retireMatching({
-        scope: 'team',
-        text: factStatement(removed.text),
-        sourcePath: notes.path,
-        projectId: project.id,
-        label: `Agent in "${thread.title}"`,
-        reason: 'Removed from project notes',
-      });
-    } catch {
-      // Keep note_remove resilient.
-    }
-  }
-
-  /** What the lead keeps about its workspace for the projects that come after this one. */
-  remember(source: string, text: string, evidence: string): Fact {
-    const memory = this.leadMemory(source);
-    const fact = memory.add(text, evidence);
-    const statement = factStatement(fact.text);
-    try {
-      const session = this.requireSession(source);
-      if (session.cwd.trim()) {
-        this.library?.memory.remember({
-          scope: 'workspace',
-          kind: 'fact',
-          text: statement,
-          workspaceKey: session.cwd,
-          sourceKind: 'agent',
-          sourceLabel: `Workspace memory · ${session.title}`,
-          sourceSessionId: source,
-          sourceQuote: evidence,
-          sourceHash: factListSourceHash(memory.path, statement),
-        });
-      }
-    } catch {
-      // Keep memory_add resilient.
-    }
-    return fact;
-  }
-
-  forget(source: string, id: string): void {
-    const memory = this.leadMemory(source);
-    const removed = memory.remove(id);
-    try {
-      const session = this.requireSession(source);
-      if (session.cwd.trim()) {
-        this.library?.memory.retireMatching({
-          scope: 'workspace',
-          text: factStatement(removed.text),
-          sourcePath: memory.path,
-          workspaceKey: session.cwd,
-          label: `Agent in "${session.title}"`,
-          reason: 'Removed from workspace memory',
-        });
-      }
-    } catch {
-      // Keep memory_remove resilient.
-    }
-  }
-
-  private leadMemory(source: string): FactList {
-    this.requireLeadProject(source);
-    const memory = this.files.memory(this.requireSession(source).cwd);
-    if (!memory)
-      throw new Error(
-        'This project has no workspace folder to remember anything under. Use note_add for this project.',
-      );
-    return memory;
-  }
-
-  private requireLeadProject(source: string): Project {
-    this.requireOpen();
-    const project = this.requireProjectFor(source);
-    if (requireThread(project, source).ownerAppSessionId)
-      throw new Error('Only the chat that leads the project can do this.');
-    return project;
   }
 
   /**
-   * Retunes a thread within the limits of the chat that started it, and reads
-   * back what took. Autonomy applies before this returns. A new model or effort
-   * is handed over instead: a Claude thread takes one only once its running
-   * turn ends, and that turn may be waiting on this caller.
+   * Wakes the lead took or may have taken leave the inbox and count once against the goal.
+   * Retired wakes and wakes that were cleared meanwhile do not count.
    */
-  async configure(
-    source: string,
-    target: string,
-    settings: ThreadSettings,
-  ): Promise<ThreadReadout & { pending?: string }> {
-    target = this.resolveThreadId(source, target);
-    const project = this.controlledProject(source, target);
-    const caller = this.requireSession(source);
-    const thread = requireThread(project, target);
-    const queued = thread.queuedSpawn;
-    if (queued?.phase === 'opening')
-      throw new Error('The thread is opening. Configure it once it has started.');
-    const selection = queued?.input ?? this.requireSession(target);
-    const modelId = settings.modelId
-      ? resolveModelId(await this.sessions.catalog(), caller, selection.provider, settings.modelId)
-      : undefined;
-    // A lead can retune a thread its own thread started, and that thread is the
-    // ceiling, not the lead.
-    const owner = thread.ownerAppSessionId ?? source;
-    if (settings.autonomy) checkWithinAutonomy(this.requireSession(owner), settings.autonomy);
-    const model = {
-      ...(modelId ? { modelId } : {}),
-      ...(settings.reasoningEffort ? { reasoningEffort: settings.reasoningEffort } : {}),
-    };
-    if (queued) {
-      this.requireOpen();
-      if (thread.queuedSpawn?.phase === 'opening')
-        throw new Error('The thread is opening. Configure it once it has started.');
-      if (thread.queuedSpawn !== queued)
-        throw new Error('The queued thread changed while configuring it. Try again.');
-      Object.assign(queued.input, model);
-      if (settings.autonomy) queued.input.autonomy = settings.autonomy;
-      await this.save();
-      return this.read(source, target);
-    }
-    const modelChanged = Object.keys(model).length > 0;
-    // Handed over before the autonomy change is awaited, so it applies from the
-    // thread's next turn. The thread's own chat reports a change that fails, as
-    // it does for the composer's controls.
-    if (modelChanged)
-      void this.sessions.configure(target, model).catch((error: unknown) => {
-        const reason = error instanceof Error ? error.message : String(error);
-        this.emit({
-          type: 'error',
-          code: 'session.model_update_failed',
-          appSessionId: target,
-          message: `Could not change the chat's settings: ${reason}`,
-          recoverable: true,
-        });
-      });
-    if (settings.autonomy) await this.sessions.configure(target, { autonomy: settings.autonomy });
-    this.wakes.kick(project);
-    return {
-      ...this.read(source, target),
-      ...(modelChanged ? { pending: MODEL_CHANGE_PENDING } : {}),
-    };
-  }
-
-  async stop(source: string, target: string): Promise<'stopped' | 'cancelled'> {
-    target = this.resolveThreadId(source, target);
-    const project = this.controlledProject(source, target);
-    const turnCount = this.turns.turnCount(target);
-    this.wakes.invalidateTarget(target);
-    await this.sessions.interrupt(target);
-    return this.quiet(project, target, turnCount);
-  }
-
-  async setPaused(id: string, paused: boolean, acknowledgeDelivery = false): Promise<void> {
-    this.requireOpen();
-    const project = this.projects.get(id);
-    if (!project) throw new Error('Project not found.');
-    if (paused) await this.holds.pause(project);
-    else await this.holds.resume(project, acknowledgeDelivery);
-  }
-
-  async pause(source: string): Promise<{ interrupted: string[] }> {
-    const project = this.requireLeadProject(source);
-    return { interrupted: await this.holds.pause(project, source) };
-  }
-
-  async resume(source: string): Promise<{ resumed: string[] }> {
-    const project = this.requireLeadProject(source);
-    return { resumed: await this.holds.resume(project) };
-  }
-
-  async approve(
-    source: string,
-    threadId: string,
-    requestId: string,
-    decision: 'allow' | 'deny',
-    note?: string,
-  ): Promise<{ state: string }> {
-    threadId = this.resolveThreadId(source, threadId);
-    const project = this.controlledProject(source, threadId);
-    if (project.paused)
-      throw new Error('The project is held. Resume it before deciding approvals.');
-    const thread = requireThread(project, threadId);
-    if (note?.trim()) requireMessageText(note);
-    const isCurrent = this.wakes.guard(project, threadId);
-    const sourceCurrent = this.wakes.targetGuard(source);
-    if (this.sessions.pendingApproval(threadId, requestId)?.requestId !== requestId)
-      throw new Error(
-        `${thread.title} is no longer waiting on that approval. Read it again with thread_read.`,
-      );
-    if (!(await this.sessions.approveFor(source, threadId, requestId, decision)))
-      throw new Error('The approval settled before your decision. Read the thread again.');
-    if (!isCurrent() || !sourceCurrent() || this.membership.get(threadId) !== project)
-      return { state: 'stopped' };
-    project.pending = project.pending.filter(
-      (message) => message.approvalId !== requestId || message.from !== threadId,
-    );
-    if (note?.trim())
-      this.inbox.enqueue(project, { from: source, to: threadId, kind: 'message', text: note });
-    await this.save();
-    this.wakes.available(project, threadId);
-    return { state: this.reads.threadStatus(project, thread).state };
-  }
-
-  /**
-   * A user Stop quiets that conversation; workers continue while lead reports wait.
-   */
-  async userStopped(appSessionId: string): Promise<void> {
-    for (const spawn of this.spawnsUnderWay)
-      if (spawn.source === appSessionId) spawn.stopped = true;
-    // A chat's first project is still being adopted until its thread binds,
-    // and a Stop then has to cancel that spawn like any other.
-    const project = this.membership.get(appSessionId) ?? this.adopting.get(appSessionId);
-    if (!project || this.closed) return;
-    const turnCount = this.turns.turnCount(appSessionId);
-    if (!requireThread(project, appSessionId).ownerAppSessionId) {
-      project.leadStopped = true;
-      delete project.leadFailed;
-      this.wakes.invalidateTarget(appSessionId);
-      await this.save();
-      return;
-    }
-    this.wakes.invalidateTarget(appSessionId);
-    await this.quiet(project, appSessionId, turnCount);
-  }
-
-  async userContinued(appSessionId: string): Promise<void> {
-    const project = this.membership.get(appSessionId);
-    if (
-      this.closed ||
-      !project ||
-      !(project.leadStopped ?? project.leadFailed) ||
-      requireThread(project, appSessionId).ownerAppSessionId
-    )
-      return;
-    if (project.leadFailed && !project.paused) delete project.error;
-    delete project.leadStopped;
-    delete project.leadFailed;
-    await this.save();
-    this.wakes.available(project, appSessionId);
-  }
-
-  async observe(event: ServerEvent): Promise<void> {
-    if (this.closed) return;
-    if (event.type === 'session.closed' && this.membership.has(event.appSessionId))
-      this.wakes.invalidateTarget(event.appSessionId);
-    // Read before any wait, so a slow save cannot reorder a turn's start and end.
-    const settled = event.type === 'session.updated' && this.noteStreaming(event.session);
-    // Decided as the event arrives, so a project_done made while this observer
-    // waits is never undone by it; saved once the turn is recorded.
-    const reopened =
-      event.type === 'session.updated' &&
-      event.session.streaming &&
-      this.reopenOnWork(event.session.appSessionId);
-    const recovered =
-      event.type === 'session.updated' &&
-      event.session.streaming &&
-      this.inbox.forgetRecovery(
-        event.session.appSessionId,
-        this.membership.get(event.session.appSessionId),
-      );
-    const clocked = this.clockWork(event, Date.now());
-    await this.turns.observe(event);
-    if (reopened || recovered || clocked) await this.save();
-    // A delivered turn that stops on the user's approval frees its slot.
-    if (event.type === 'approval.requested') {
-      const project = this.membership.get(event.request.appSessionId);
-      if (project) {
-        this.inbox.refillApprovals(project);
-        await this.save();
-        this.wakes.kick(project);
-      }
-      this.wakes.waitingChanged();
-      return;
-    }
-    if (event.type === 'interaction.cancelled') {
-      const project = this.membership.get(event.appSessionId);
-      if (project) {
-        project.pending = project.pending.filter(
-          (message) =>
-            message.from !== event.appSessionId || message.approvalId !== event.requestId,
+  settleLeadWake(projectId: string, wakeIds: readonly string[], sent = true): Promise<void> {
+    const claimed = this.claimedWakeIds.get(projectId);
+    if (sent) for (const id of wakeIds) if (claimed?.get(id) !== 'retired') this.sentWakes.add(id);
+    return this.change(async () => {
+      const record = this.find(projectId);
+      if (record) {
+        // A lead that failed before this was saved never read them.
+        const held = record.heldLead !== undefined && record.heldLead === record.lead.appSessionId;
+        const wasSent = (id: string) => sent && !held && this.sentWakes.has(id);
+        const retired = (id: string) => claimed?.get(id) === 'retired';
+        const taken = record.inbox.filter(
+          ({ id }) => wakeIds.includes(id) && wasSent(id) && !retired(id),
         );
-        await this.save();
+        const delivered = taken.length > 0;
+        const inbox = record.inbox.filter(
+          ({ id }) => !wasSent(id) && !(wakeIds.includes(id) && retired(id)),
+        );
+        if (delivered)
+          this.leadBatches.set(projectId, { lead: record.lead.appSessionId, wakes: taken });
+        if (inbox.length !== record.inbox.length) {
+          const saved = await this.replace({
+            ...record,
+            inbox,
+            goalWakes: record.goalWakes + Number(delivered),
+          });
+          await this.writeLeadAfter(saved);
+        }
+        for (const { id } of record.inbox)
+          if (wasSent(id) && this.sentWakes.delete(id)) claimed?.delete(id);
       }
-      return;
-    }
-    // A session whose turn just settled may be one the runtime cap can release
-    // now, which is what a delivery parked on capacity is waiting for. Other
-    // updates free nothing, and retrying on each would only churn.
-    if (settled) this.wakes.sessionIdle(this.projects.values());
-    if (event.type !== 'session.closed') return;
-    // A delivery parked on a busy member waits for its turn to settle. A closed
-    // session never settles one, and the next delivery resumes it instead.
-    const project = this.membership.get(event.appSessionId);
-    if (project) this.wakes.available(project, event.appSessionId);
-    // A released runtime hands back a scheduled slot, which is exactly what a
-    // delivery parked on capacity is waiting for. Nothing else announces it:
-    // the capacity hook fires for a resume that produced no runtime, not for a
-    // session that closed.
-    this.capacityChanged();
-  }
-
-  /** A thread working again means its finished project's goal is open after all. */
-  private reopenOnWork(appSessionId: string): boolean {
-    const project = this.membership.get(appSessionId);
-    if (!project?.done || !requireThread(project, appSessionId).ownerAppSessionId) return false;
-    delete project.done;
-    return true;
-  }
-
-  /** Runs the project's work clock while any of its conversations is mid-turn
-      and not stopped on an approval or a question. */
-  private clockWork(event: ServerEvent, now: number): boolean {
-    const appSessionId = workChangeSession(event);
-    const project = appSessionId === undefined ? undefined : this.membership.get(appSessionId);
-    if (!project) return false;
-    const updated = event.type === 'session.updated' ? event.session : undefined;
-    const working = project.threads.some(({ appSessionId: id }) => {
-      if (event.type === 'session.closed' && id === event.appSessionId) return false;
-      const session = id === updated?.appSessionId ? updated : this.sessions.get(id);
-      return session?.streaming === true && !this.sessions.awaitingAnswer(id);
+      for (const id of wakeIds) {
+        claimed?.delete(id);
+        if (sent) this.sentWakes.delete(id);
+      }
+      if (claimed?.size === 0 && this.claimedWakeIds.get(projectId) === claimed)
+        this.claimedWakeIds.delete(projectId);
     });
-    return this.workClock.update(project, working, now);
   }
 
-  /** True when this update ends a turn the session was last seen running. */
-  private noteStreaming(session: SessionSummary): boolean {
-    if (session.streaming) {
-      this.streamingSessions.add(session.appSessionId);
-      return false;
-    }
-    return this.streamingSessions.delete(session.appSessionId);
+  /** The user's "Continue" at the cap: ten more wakes, and what was held goes out. */
+  continueGoal(projectId: string): Promise<void> {
+    return this.change(() => this.continued(this.leadRecord(projectId)));
   }
 
-  /** Session history knows every thread now, so what a restart left queued can go out. */
-  historyReady(): void {
-    void this.inbox.recover(this.projects.values()).then(
-      () => {
-        if (this.closed) return;
-        this.wakes.start(this.projects.values());
-        this.todos.start();
-      },
-      (error: unknown) => {
-        for (const project of this.projects.values()) this.fail(project, error);
-      },
+  /** The user's "Stop" at the cap: held reports and every stored wake are dropped; the user's messages stay. */
+  stopGoal(projectId: string): Promise<void> {
+    return this.change(() => this.stopped(this.leadRecord(projectId)));
+  }
+
+  /**
+   * The user's answer to a "Waiting on you" item. The wake cap takes Continue
+   * or Stop; a question goes back to the lead in the user's words. A failure
+   * stays until the lead settles it, so the answer only reaches the lead. A
+   * gate is not answered here: ProjectRuntime.answerGate delivers it to the
+   * worker that asked. Closing the item and queueing the answer are one save,
+   * so neither is lost without the other.
+   */
+  answer(projectId: string, waitingId: string, answer: string): Promise<void> {
+    return this.change(async () => {
+      const record = this.leadRecord(projectId);
+      // Another window may have answered first; its answer stands.
+      const item = record.waiting.find(({ id }) => id === waitingId);
+      if (!item) throw new Error('That is no longer waiting on you.');
+      if (item.kind === 'gate') throw new Error('A gate goes back to its worker, not the lead.');
+      if (item.kind === 'wake-cap') {
+        if (answer === 'Continue') return this.continued(record);
+        if (answer === 'Stop') return this.stopped(record);
+        throw new Error('Answer Continue or Stop.');
+      }
+      const text =
+        item.kind === 'question'
+          ? `You asked: ${item.text}\nThe user answered: ${answer}`
+          : `About: ${item.text}\nThe user said: ${answer}`;
+      // Saving reconciles the task, which resumes once nothing else holds it.
+      const waiting =
+        item.kind === 'question'
+          ? record.waiting.filter((entry) => entry !== item)
+          : record.waiting;
+      const inbox = this.appendWake(record, this.leadWake('message', text));
+      await this.writeLeadAfter(await this.replace({ ...record, waiting, inbox }));
+    });
+  }
+
+  /**
+   * Holds the failed lead's wakes, with those its failed turn took put back,
+   * until it is restarted, answers a turn, or its reset wake fires.
+   */
+  holdLead(projectId: string, appSessionId: string): Promise<void> {
+    return this.change(async () => {
+      const record = this.find(projectId);
+      if (record?.lead.appSessionId !== appSessionId || record.heldLead === appSessionId) return;
+      const batch = this.leadBatches.get(projectId);
+      this.leadBatches.delete(projectId);
+      const lost =
+        batch?.lead === appSessionId
+          ? batch.wakes.filter((wake) => !record.inbox.some(({ id }) => id === wake.id))
+          : [];
+      await this.writeLeadAfter(
+        await this.replace({
+          ...record,
+          heldLead: appSessionId,
+          inbox: [...lost, ...record.inbox],
+        }),
+      );
+    });
+  }
+
+  /** The lead's turn ended without failing: what it took was read, and a hold on it is over. */
+  leadAnswered(projectId: string, appSessionId: string): Promise<void> {
+    // Queued behind any settlement of this turn's wakes, so that batch cannot outlive the turn.
+    return this.change(async () => {
+      if (this.leadBatches.get(projectId)?.lead === appSessionId)
+        this.leadBatches.delete(projectId);
+      const record = this.find(projectId);
+      if (record?.heldLead === appSessionId) await this.replace(withoutHeldLead(record));
+    });
+  }
+
+  /** Raises a failure item for the task's worker, or the lead's without a task, replacing the one before it. */
+  offerFailure(
+    projectId: string,
+    offer: Omit<Extract<ProjectWaiting, { kind: 'failure' }>, 'id' | 'kind' | 'createdAt'>,
+    checkCurrent?: () => void,
+  ): Promise<string> {
+    return this.change(async () => {
+      checkCurrent?.();
+      const record = this.leadRecord(projectId);
+      // A fresh id, so a tap on the item it replaces cannot carry out this one.
+      const id = randomUUID();
+      const prior = record.waiting.find(
+        (item) =>
+          item.kind === 'failure' &&
+          item.taskId === offer.taskId &&
+          item.workerId === offer.workerId,
+      );
+      const item: ProjectWaiting = {
+        ...offer,
+        id,
+        kind: 'failure',
+        createdAt: prior?.createdAt ?? this.now(),
+      };
+      const waiting = [...record.waiting.filter((entry) => entry !== prior), item];
+      await this.writeLeadAfter(await this.replace({ ...record, waiting }, checkCurrent));
+      return id;
+    });
+  }
+
+  /** Clears an item the user settled with a tap; false when another tap settled it first. */
+  settleWaiting(projectId: string, waitingId: string): Promise<boolean> {
+    return this.change(async () => {
+      const record = this.leadRecord(projectId);
+      if (!record.waiting.some((item) => item.id === waitingId)) return false;
+      const waiting = record.waiting.filter((item) => item.id !== waitingId);
+      await this.writeLeadAfter(await this.replace({ ...record, waiting }));
+      return true;
+    });
+  }
+
+  /**
+   * The user's restart tap: a new lead chat takes over, with the inbox the
+   * failed one left and a wake that tells it why, so it starts even when no
+   * report is waiting.
+   */
+  restartLead(
+    projectId: string,
+    waitingId: string,
+    lead: NewProject['lead'],
+    reason: string,
+  ): Promise<void> {
+    return this.change(async () => {
+      const record = this.leadRecord(projectId);
+      if (!record.waiting.some((item) => item.id === waitingId))
+        throw new Error('That is no longer waiting on you.');
+      const waiting = record.waiting.filter((item) => item.id !== waitingId);
+      // Past the inbox limit too: the new lead must hear why it was started.
+      const inbox = [...record.inbox, this.leadWake('report', reason)];
+      // Past the wake cap too, for that one wake.
+      const goalWakes = Math.min(record.goalWakes, WAKE_CAP - 1);
+      await this.writeLeadAfter(
+        await this.replace({
+          ...withLead(withoutHeldLead(record), lead),
+          waiting,
+          inbox,
+          goalWakes,
+        }),
+      );
+    });
+  }
+
+  private async continued(record: ProjectRecord): Promise<void> {
+    await this.writeLeadAfter(
+      await this.replace({ ...record, goalWakes: 0, waiting: withoutCapItem(record) }),
     );
   }
 
-  sessionAvailable(appSessionId: string): void {
-    const project = this.membership.get(appSessionId);
-    if (project) this.wakes.available(project, appSessionId);
-  }
+  onGoalStop?: (id: string) => Promise<void>;
 
-  capacityChanged(): void {
-    this.wakes.capacityChanged(this.projects.values());
-  }
-
-  close(): void {
-    this.closed = true;
-    this.todos.close();
-    this.inbox.close();
-    this.wakes.close();
-    this.turns.clear();
-  }
-
-  async flush(): Promise<void> {
-    await Promise.allSettled(this.launches);
-    await this.wakes.flush();
-    this.workClock.settleAll(this.projects.values(), Date.now());
-    await this.save();
-  }
-
-  /** A failed lead stops coordination while workers finish their own work. */
-  private leadFailed(project: Project): void {
-    project.leadFailed = true;
-    const lead = project.threads.find((thread) => !thread.ownerAppSessionId);
-    if (lead) this.wakes.invalidateTarget(lead.appSessionId);
-    if (!project.paused)
-      project.error =
-        'The lead failed. Workers continue; reports wait until you send the lead a message or resume the project.';
-  }
-
-  /** A successful lead turn restores coordination without releasing another hold. */
-  private leadRecovered(project: Project): void {
-    if (!project.leadFailed || project.delivery) return;
-    delete project.leadFailed;
-    if (!project.paused) delete project.error;
-    this.wakes.kick(project);
-  }
-
-  /** Drops what was queued for a stopped thread once admission has settled. */
-  private async quiet(
-    project: Project,
-    target: string,
-    turnCount: number,
-  ): Promise<'stopped' | 'cancelled'> {
-    await this.wakes.settle(project);
-    const thread = requireThread(project, target);
-    // A turn that opened while Stop settled is newer work: its question and its
-    // restart continuation stay. Opening it already cleared the stopped turn's question.
-    const sameTurn = this.turns.turnCount(target) === turnCount;
-    if (sameTurn) clearAsk(project, thread);
-    if (project.interrupted) {
-      project.interrupted = project.interrupted.filter((id) => id !== target);
-      if (!project.interrupted.length) delete project.interrupted;
-    }
-    if (sameTurn) thread.stopped = true;
-    this.inbox.forgetRecovery(target, project);
-    const queued = thread.queuedSpawn;
-    const checkoutOwner = queued?.workspace
-      ? this.requireSession(thread.ownerAppSessionId ?? '')
-      : undefined;
-    if (queued) {
-      delete thread.queuedSpawn;
-      removeThread(project, thread);
-      this.membership.delete(target);
-      for (const todo of project.todos) if (todo.after === target) delete todo.after;
-    }
-    this.inbox.withdraw(project, thread);
-    await this.save();
-    if (queued?.workspace && checkoutOwner)
-      await discardThreadCheckout(checkoutOwner.cwd, queued.workspace);
-    this.wakes.kick(project);
-    return queued ? 'cancelled' : 'stopped';
-  }
-
-  private blankProject(title: string, id: string = randomUUID()): Project {
-    return {
-      id,
-      title: title.slice(0, LEDGER_LIMITS.title) || 'Project',
-      startedAt: Date.now(),
-      paused: false,
-      launching: 0,
-      todos: [],
-      threads: [],
-      pending: [],
-    };
-  }
-
-  /** The project a chat builds with its first spawn or brief, shared by first spawns made in parallel. */
-  private adoption(source: string, owner: SessionSummary): Project {
-    const pending = this.adopting.get(source);
-    if (pending) return pending;
-    const project = this.blankProject(owner.title);
-    project.threads.push({
-      appSessionId: source,
-      title: owner.title.slice(0, LEDGER_LIMITS.title) || 'Main conversation',
-      reply: '',
-      waiting: false,
+  private async stopped(record: ProjectRecord): Promise<void> {
+    if (record.lead.appSessionId) await this.onGoalStop?.(record.lead.appSessionId);
+    const claimed = this.claimedWakeIds.get(record.id);
+    const dropped = new Set(
+      record.inbox
+        .filter((wake) => wake.kind === 'report' && !claimed?.has(wake.id))
+        .map((wake) => wake.id),
+    );
+    const tasks = mapWorkers(record.tasks, (worker) => {
+      const { pendingQuestion, ...rest } = worker;
+      return pendingQuestion && dropped.has(pendingQuestion.requestId) ? rest : worker;
     });
-    this.adopting.set(source, project);
-    return project;
+    await this.writeLeadAfter(
+      await this.replace({
+        ...record,
+        tasks,
+        inbox: record.inbox.filter((wake) => wake.kind === 'message'),
+        wakes: [],
+        waiting: withoutCapItem(record),
+      }),
+    );
+  }
+  private leadWake(kind: LeadWake['kind'], text: string): LeadWake {
+    return { id: randomUUID(), kind, text, at: this.now() };
   }
 
-  /** Puts an adoption in the ledger, as its first thread binds or it writes the brief. */
-  private commitAdoption(source: string, project: Project): void {
-    if (this.adopting.get(source) !== project || this.projects.has(project.id)) return;
-    this.projects.set(project.id, project);
-    this.membership.set(source, project);
+  private async fire(
+    record: Readonly<ProjectRecord>,
+    fired: readonly ProjectWake[],
+    toLeadWake: (wake: ProjectWake) => LeadWake,
+  ): Promise<void> {
+    const ids = new Set(fired.map((wake) => wake.id));
+    await this.writeLeadAfter(
+      await this.replace({
+        ...record,
+        wakes: record.wakes.filter((wake) => !ids.has(wake.id)),
+        inbox: [...record.inbox, ...fired.map(toLeadWake)],
+      }),
+    );
   }
 
-  // Forget an empty adoption only after all its launches settle.
-  // True means the ledger changed and the caller must save it.
-  private settleAdoption(project: Project): boolean {
-    const lead = project.threads.find((thread) => !thread.ownerAppSessionId);
-    if (!lead || project.launching > 0 || this.adopting.get(lead.appSessionId) !== project)
-      return false;
-    // A parallel first spawn that has not bound yet still commits through it.
-    if (project.threads.length > 1 && !this.projects.has(project.id)) return false;
-    this.adopting.delete(lead.appSessionId);
-    if (
-      project.threads.length > 1 ||
-      this.briefed.has(project) ||
-      project.todos.length ||
-      !this.projects.has(project.id)
-    )
-      return false;
-    this.projects.delete(project.id);
-    this.membership.delete(lead.appSessionId);
-    return true;
+  private writeLeadAfter(record: ProjectRecord): Promise<ProjectRecord> {
+    return this.writeLead(record).then(() => record);
   }
 
-  private controlledProject(source: string, target: string): Project {
-    this.requireOpen();
-    const project = this.requireProjectFor(source);
-    const actor = requireThread(project, source);
-    const thread = requireThread(project, target);
-    if (source === target || (actor.ownerAppSessionId && thread.ownerAppSessionId !== source))
-      throw new Error('Only the main thread or a direct owner can control this thread.');
-    return project;
+  private change<T>(work: () => T | Promise<T>): Promise<T> {
+    const result = this.changing.then(work);
+    this.changing = result.catch(() => undefined);
+    return result;
   }
 
-  private requireProjectFor(source: string): Project {
-    const project = this.membership.get(source);
-    if (!project) throw new Error('This chat has not spawned a project thread.');
-    return project;
+  private record(projectId: string): ProjectRecord {
+    const record = this.records.find((candidate) => candidate.id === projectId);
+    if (!record) throw new Error('That Project no longer exists.');
+    return record;
   }
 
-  private requireSession(appSessionId: string): SessionSummary {
-    const session = this.sessions.get(appSessionId);
-    if (!session) throw new Error('Session is no longer available.');
-    return session;
-  }
-
-  /* A project takes as many threads as its work needs. What keeps one from
-     running away is the nesting limit, the approval a spawn needs below High,
-     and the hold on threads talking in circles, not a count. */
-  private checkAdmission(project: Project): void {
-    if (!project.paused) return;
-    // A provisional project has no Resume control yet.
-    if (!this.projects.has(project.id)) throw new Error('Project launch was cancelled.');
-    throw new Error('This project is held. Ask the user to resume it in Projects first.');
-  }
-
-  private requireOpen(): void {
-    if (this.closed) throw new Error('Projects are shutting down.');
-  }
-
-  private fail(project: Project, error: unknown): void {
-    this.wakes.invalidate(project);
-    this.holds.note(project);
-    project.paused = true;
-    delete project.leadStopped;
-    delete project.leadFailed;
-    const message = error instanceof Error ? error.message : String(error);
-    project.error = message.slice(0, LEDGER_LIMITS.projectError);
-    this.emit({ type: 'projects.snapshot', projects: this.list() });
+  private async replace(record: ProjectRecord, checkCurrent?: () => void): Promise<ProjectRecord> {
+    const updatedAt = this.now();
+    const next = reconcileWaiting({ ...record, updatedAt }, updatedAt);
+    await this.save(
+      this.records.map((known) => (known.id === next.id ? next : known)),
+      next.id,
+      checkCurrent,
+    );
+    return next;
   }
 
   private async save(
-    affectedProject?: Project,
-    projects = [...this.projects.values()],
+    records: ProjectRecord[],
+    changedId: string,
+    checkCurrent?: () => void,
   ): Promise<void> {
-    fitLedger(projects, (appSessionId) => this.sessions.get(appSessionId)?.updatedAt ?? 0);
+    await this.store.save(records, checkCurrent);
+    this.records = records;
+    for (const [gate, delivery] of this.gateDeliveries)
+      if (!records.some((record) => ownsGate(record, gate))) delivery.abort();
     try {
-      await this.store.save(projects);
+      this.published(this.list());
     } catch (error) {
-      if (affectedProject) this.fail(affectedProject, error);
-      else for (const project of this.projects.values()) this.fail(project, error);
-      throw error;
+      console.warn('Project saved but its snapshot could not be published:', error);
     }
-    this.todos.arm();
-    this.emit({ type: 'projects.snapshot', projects: this.list() });
+    for (const listener of this.listeners) {
+      try {
+        listener(changedId);
+      } catch (error) {
+        console.warn('Project saved but its change listener failed:', error);
+      }
+    }
+  }
+
+  private async savedPlan(projectId: string) {
+    const file = await this.folder.readIfPresent(projectId, 'PLAN.md');
+    const plan = file && parsePlan(file.content);
+    return plan?.ok ? plan.value : undefined;
+  }
+
+  private async writeLead(record: ProjectRecord, plan?: ProjectPlan): Promise<void> {
+    try {
+      const content = renderLead(record, plan ?? (await this.savedPlan(record.id)));
+      await this.folder.put(record.id, 'LEAD.md', content);
+    } catch (error) {
+      console.warn('Project saved but LEAD.md could not be refreshed:', error);
+    }
   }
 }
 
-function taskTitle(title: string): string {
-  return title
-    .replace(/(?:\s+\d+|\s*\(retry\))$/i, '')
-    .trim()
-    .toLowerCase();
+const waitingOrder: Record<ProjectWaiting['kind'], number> = {
+  gate: 0,
+  failure: 1,
+  question: 2,
+  'wake-cap': 3,
+};
+
+export function workersOf(tasks: readonly ProjectTask[]) {
+  return tasks.flatMap((task) => task.workers);
+}
+
+export function nextWorkerId(tasks: readonly ProjectTask[]) {
+  const last = workersOf(tasks).reduce((max, w) => Math.max(max, Number(w.id.slice(1))), 0);
+  return `W${String(last + 1)}`;
+}
+
+function mapWorkers(tasks: ProjectTask[], edit: (worker: ProjectWorker) => ProjectWorker) {
+  return tasks.map((task) => {
+    const workers = task.workers.map(edit);
+    return workers.some((worker, i) => worker !== task.workers[i]) ? { ...task, workers } : task;
+  });
+}
+
+function ownsGate(record: ProjectRecord, gate: Gate): boolean {
+  const worker = record.tasks
+    .find((t) => t.id === gate.taskId)
+    ?.workers.find((w) => w.id === gate.workerId);
+  return (
+    record.archivedAt === undefined &&
+    worker?.appSessionId === gate.appSessionId &&
+    worker.assignmentId === gate.assignmentId &&
+    (holdsSlot(worker) || (worker.state === 'done' && 'requestId' in gate.step))
+  );
+}
+
+function taskState(task: ProjectTask, blocked: boolean): ProjectTaskState {
+  if (task.state === 'done') return 'done';
+  if (blocked) return 'waiting on you';
+  if (!task.workers.length) return 'planned';
+  if (task.workers.some((w) => w.state === 'working' || w.state === 'done')) return 'working';
+  if (task.workers.some((w) => w.state === 'queued')) return 'queued';
+  return 'paused';
+}
+
+function reconcileWaiting(record: ProjectRecord, now: number): ProjectRecord {
+  const waiting = record.waiting
+    .filter((item) => item.kind !== 'gate' || ownsGate(record, item))
+    .sort((a, b) => waitingOrder[a.kind] - waitingOrder[b.kind] || a.createdAt - b.createdAt);
+  const updated = mapWorkers(record.tasks, (worker) => {
+    if (worker.commandGrants) {
+      const grants =
+        record.archivedAt === undefined && holdsSlot(worker) && worker.appSessionId
+          ? worker.commandGrants
+              .filter(
+                (grant) => grant.assignmentId === worker.assignmentId && grant.expiresAt > now,
+              )
+              .slice(-COMMAND_GRANT_LIMIT)
+          : [];
+      if (!grants.length || grants.length !== worker.commandGrants.length) {
+        worker = { ...worker };
+        if (grants.length) worker.commandGrants = grants;
+        else delete worker.commandGrants;
+      }
+    }
+    const gated = waiting.some((item) => item.kind === 'gate' && item.workerId === worker.id);
+    if (gated && worker.state === 'working')
+      return { ...worker, state: 'waiting on you', resumeState: 'working' };
+    if (!gated && worker.resumeState) {
+      const { resumeState, ...rest } = worker;
+      return { ...rest, state: resumeState };
+    }
+    return worker;
+  });
+  const tasks = updated.map((task) => {
+    const items = waiting.filter((item) => item.taskId === task.id);
+    const state = taskState(task, items.length > 0);
+    const pendingQuestion = items.find((item) => item.kind === 'question')?.id;
+    if (task.state === state && task.pendingQuestion === pendingQuestion) return task;
+    const next = { ...task, state };
+    if (pendingQuestion) next.pendingQuestion = pendingQuestion;
+    else delete next.pendingQuestion;
+    return next;
+  });
+  return { ...record, tasks, waiting };
+}
+
+/** One failure item per task, and one for the lead. */
+function withoutHeldLead(record: Readonly<ProjectRecord>): ProjectRecord {
+  const released = { ...record };
+  delete released.heldLead;
+  return released;
+}
+
+// A replaced lead that had a chat stays on the record, so the Project's conversation keeps its words.
+function withLead(record: ProjectRecord, lead: ProjectLead): ProjectRecord {
+  const { appSessionId } = record.lead;
+  if (!appSessionId || appSessionId === lead.appSessionId) return { ...record, lead };
+  const previous = { ...record.lead, appSessionId };
+  return { ...record, lead, earlierLeads: [...(record.earlierLeads ?? []), previous] };
+}
+
+function interruptedStartText(taskId: string, { id, title }: ProjectWorker): string {
+  const workerName = title ? `${title} (${taskId}/${id})` : `${taskId}'s worker ${id}`;
+  return `DROIDEX stopped while ${workerName} was starting, so it cannot tell whether the worker began. Its worktree, brief and slot are kept, and it will not be resumed or started again until you check it.`;
+}
+
+export function unsettledStartText(taskId: string, workerId: string, title?: string): string {
+  const workerName = title ? `${title} (${taskId}/${workerId})` : `${taskId}'s worker ${workerId}`;
+  return `${workerName} did not confirm its start, or could not be stopped after its start failed, so DROIDEX cannot tell whether it is running. Its worktree, brief and slot are kept, and it will not be resumed or started again until you check it.`;
+}
+
+function startItemId(task: ProjectWorker): string {
+  return `start-${task.assignmentId ?? task.id}`;
+}
+
+function withoutCapItem(record: Readonly<ProjectRecord>): ProjectRecord['waiting'] {
+  return record.waiting.filter((item) => item.kind !== 'wake-cap');
+}
+
+function holdsSlot(task: ProjectWorker): boolean {
+  return (task.resumeState ?? task.state) === 'working';
+}
+
+function workerSlots(
+  tasks: readonly ProjectTask[],
+  reserved: number,
+  skipped?: ReadonlySet<string>,
+) {
+  const running = workersOf(tasks).filter(holdsSlot).length + reserved;
+  const free = Math.max(0, WORKER_LIMIT - running);
+  const queued = workersOf(tasks.filter((t) => !t.pendingQuestion))
+    .filter((task) => task.state === 'queued' && task.queuedLaunch && !skipped?.has(task.id))
+    .sort((a, b) => (a.queuedAt ?? 0) - (b.queuedAt ?? 0))
+    .map((task) => task.id);
+  return {
+    running,
+    limit: WORKER_LIMIT,
+    free,
+    queued,
+    admission(workerId: string) {
+      const index = queued.indexOf(workerId);
+      const position = (index < 0 ? queued.length : index) + 1;
+      return position <= free
+        ? { state: 'working' as const }
+        : { state: 'queued' as const, position };
+    },
+  };
+}
+
+function reconcileTasks(record: ProjectRecord, plan: ProjectPlan): ProjectTask[] {
+  for (const task of record.tasks) {
+    if (plan.tasks.some((entry) => entry.id === task.id)) continue;
+    if (task.state === 'waiting on you' || record.waiting.some((item) => item.taskId === task.id))
+      throw new Error(`${task.id} is waiting on you, so it stays in the plan.`);
+    if (task.workers.some(holdsSlot))
+      throw new Error(`${task.id} still has a worker, so it stays in the plan.`);
+    if (protectsTask(task))
+      throw new Error(`${task.id} has a worker or is done, so it stays in the plan.`);
+  }
+  return plan.tasks.map(({ id, title }) => {
+    const task = record.tasks.find((task) => task.id === id);
+    if (!task) return { id, title, state: 'planned', workers: [] };
+    return task.title === title ? task : { ...task, title };
+  });
+}
+
+function protectsTask(task: ProjectTask) {
+  return task.workers.length > 0 || task.state === 'done';
+}
+
+export function checkTaskOrder(
+  tasks: readonly ProjectTask[],
+  plan: ProjectPlan,
+  spec: ProjectPlan['tasks'][number],
+): void {
+  const earlier = plan.tasks.find(
+    (other) =>
+      other.order < spec.order &&
+      !tasks.some((task) => task.id === other.id && task.state === 'done'),
+  );
+  if (earlier)
+    throw new Error(
+      `${spec.id} has order ${String(spec.order)}, and ${earlier.id} (order ${String(earlier.order)}) is not done yet.`,
+    );
+}
+
+export function checkReview(...args: Parameters<typeof reviewConflict>) {
+  const conflict = reviewConflict(...args);
+  if (conflict) throw new Error(conflict);
+}
+
+/** Why the candidate may not work on this task's harness: it would review its own build, or build what it reviews. */
+export function reviewConflict(
+  tasks: readonly ProjectTask[],
+  plan: ProjectPlan,
+  spec: ProjectPlan['tasks'][number],
+  candidate: Pick<ProjectWorker, 'label' | 'harness'>,
+): string | undefined {
+  const isReviewer = (worker: Pick<ProjectWorker, 'label'>, task: ProjectPlan['tasks'][number]) =>
+    worker.label.toLowerCase() === 'reviewer' || task.reviews !== undefined;
+  const isBuilder = (worker: Pick<ProjectWorker, 'label'>, task: ProjectPlan['tasks'][number]) => {
+    const role = worker.label.toLowerCase();
+    return !isReviewer(worker, task) && role !== 'tester' && role !== 'qa';
+  };
+  const reviewer = isReviewer(candidate, spec);
+  const builder = isBuilder(candidate, spec);
+  for (const other of plan.tasks) {
+    const workers = tasks.find((t) => t.id === other.id)?.workers ?? [];
+    if (other.id === spec.id) {
+      if (
+        workers.some(
+          (w) =>
+            w.harness === candidate.harness &&
+            ((reviewer && isBuilder(w, spec)) || (builder && isReviewer(w, spec))),
+        )
+      )
+        return `${spec.id} needs different harnesses for builder and reviewer. Choose another harness.`;
+    } else if ((reviewer && other.id === spec.reviews) || (builder && other.reviews === spec.id)) {
+      if (
+        other.harness === candidate.harness ||
+        workers.some(
+          (w) =>
+            w.harness === candidate.harness &&
+            (reviewer ? isBuilder(w, other) : isReviewer(w, other)),
+        )
+      )
+        return `${spec.id} and ${other.id} need different harnesses for review. Choose another harness.`;
+    }
+  }
+}
+
+/** `moving` is the task whose harness the user's move tap changes. */
+function checkPlanEdits(
+  record: ProjectRecord,
+  plan: ProjectPlan,
+  previous: ProjectPlan | undefined,
+  moving?: string,
+) {
+  for (const task of record.tasks) {
+    if (!protectsTask(task)) continue;
+    const next = plan.tasks.find((entry) => entry.id === task.id);
+    if (!next) continue;
+    const old = previous?.tasks.find((entry) => entry.id === task.id);
+    for (const worker of task.workers) checkReview(record.tasks, plan, next, worker);
+    const state = task.state;
+    if (old && next.harness !== old.harness && task.id !== moving)
+      throw new Error(
+        `${task.id} has run on ${projectHarnessNames[old.harness]}. Changing its harness needs the user's tap: use move_task.`,
+      );
+    if (old && state === 'done' && next.doneWhen !== old.doneWhen)
+      throw new Error(`${task.id} is done; its done-when stays as it was.`);
+    if (
+      !task.workers.some((w) => w.started) &&
+      task.workers.some((w) => w.state === 'queued' || w.pendingStart?.previous?.state === 'queued')
+    )
+      checkTaskOrder(record.tasks, plan, next);
+  }
+}
+
+function view(record: ProjectRecord, folder: string): ProjectView {
+  return {
+    id: record.id,
+    name: record.name,
+    goal: record.goal,
+    cwd: record.cwd,
+    folder,
+    lead: record.lead,
+    ...(record.earlierLeads && { earlierLeads: record.earlierLeads }),
+    tasks: record.tasks.map(({ id, title: planTitle, state, workers, resolvedSummary }) => {
+      // Only a record older than titles whose PLAN.md is gone has none.
+      const title = planTitle ?? id;
+      return {
+        id,
+        title,
+        state,
+        ...(resolvedSummary && { resolvedSummary }),
+        workers: workers.map(
+          ({
+            id,
+            title: workerTitle,
+            label,
+            harness,
+            state,
+            modelId,
+            appSessionId,
+            pullRequestUrl,
+            sharedWorktreeFrom,
+            lastReport,
+            reportedAt,
+            changedFiles,
+            worktree,
+            baseCommit,
+          }) => ({
+            id,
+            title: workerTitle ?? title,
+            label,
+            harness,
+            state,
+            ...(modelId && { modelId }),
+            ...(appSessionId && { appSessionId }),
+            ...(pullRequestUrl && { pullRequestUrl }),
+            ...(sharedWorktreeFrom && { sharedWorktreeFrom }),
+            ...(lastReport && { lastReport }),
+            ...(reportedAt !== undefined && { reportedAt }),
+            ...(changedFiles !== undefined && { changedFiles }),
+            ...(worktree && baseCommit && !sharedWorktreeFrom && { baseCommit }),
+          }),
+        ),
+      };
+    }),
+    // A gate exposes only the request ID or command from its step.
+    waiting: record.waiting.map((item) => ({
+      id: item.id,
+      kind: item.kind,
+      ...(item.taskId ? { taskId: item.taskId } : {}),
+      ...(item.workerId ? { workerId: item.workerId } : {}),
+      text: item.text,
+      options: item.options,
+      ...(item.kind === 'gate' && 'requestId' in item.step
+        ? { requestId: item.step.requestId }
+        : {}),
+      ...(item.kind === 'gate' && 'command' in item.step && item.step.command
+        ? { command: item.step.command }
+        : {}),
+      createdAt: item.createdAt,
+    })),
+    createdAt: record.createdAt,
+    updatedAt: record.updatedAt,
+    ...(record.archivedAt === undefined ? {} : { archivedAt: record.archivedAt }),
+  };
+}
+
+async function isDirectory(path: string): Promise<boolean> {
+  return stat(path).then(
+    (info) => info.isDirectory(),
+    () => false,
+  );
 }

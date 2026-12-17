@@ -139,6 +139,44 @@ test('loadSessionTranscriptWindow replays the full compaction chain in seq order
   }
 });
 
+test('initial history carries the latest PR notice per URL outside the transcript page', async () => {
+  const notice = (number: number, headline: string, repo = 'owner/repo') => {
+    clock += 1000;
+    return JSON.stringify({
+      type: 'message',
+      id: `pr-autofix:${String(clock)}`,
+      timestamp: new Date(clock).toISOString(),
+      message: {
+        role: 'user',
+        content: [
+          {
+            type: 'text',
+            text: `<factory-pr-autofix>\nPR #${String(number)}: ${headline}\n- PR: https://github.com/${repo}/pull/${String(number)}\n</factory-pr-autofix>`,
+          },
+        ],
+      },
+    });
+  };
+  writeSession('old', [notice(12, 'Comment from reviewer'), notice(11, 'Comment from reviewer')]);
+  writeSession('current', [notice(12, 'Merged', 'Owner/Repo'), assistant('Newest reply')]);
+  const page = await loadSessionTranscriptWindow('chat', ['old', 'current'], {
+    limit: 1,
+    includePullRequestUpdates: true,
+  });
+
+  assert.deepEqual(
+    page.events.map((event) => event.text),
+    ['Newest reply'],
+  );
+  assert.deepEqual(
+    page.pullRequestUpdates?.map(({ update }) => [update.number, update.change]),
+    [
+      [11, 'comment'],
+      [12, 'merged'],
+    ],
+  );
+});
+
 test('cursor pages older history across the chain with no gaps or duplicates', async () => {
   const chain = seedChain();
   const collected: string[] = [];

@@ -16,12 +16,20 @@ import {
 } from '../lib/finishNotifications';
 import { useStoreApi, useStoreDispatch, type AppState } from './useStore';
 import { isChatInView } from '../features/tabs/tabStrip';
+import { isProjectLead } from '../lib/listedChats';
 import { OUTSIDE_SECRETS_NOTIFICATION } from '../lib/secrets';
+import { readProjects, subscribeProjects } from '../features/projects/client';
 
 // Desktop finish banners: working→idle sessions raise a short OS notification.
 // Clicks open that chat via a main-process pending queue (push + focus pull);
 // a click for a chat the store has not loaded yet waits for that chat. A click
 // on a banner from an agent outside DROIDEX opens the oldest card waiting outside DROIDEX.
+
+// A lead's banner opens its Project, which needs the Projects list.
+function canOpen(state: AppState, appSessionId: string): boolean {
+  if (!Object.hasOwn(state.sessions, appSessionId)) return false;
+  return !isProjectLead(state.sessions[appSessionId]) || readProjects().loaded;
+}
 
 export function useFinishNotifications(enabled: boolean): void {
   const dispatch = useStoreDispatch();
@@ -45,7 +53,7 @@ export function useFinishNotifications(enabled: boolean): void {
         return;
       }
       const state = store.getState();
-      if (!(appSessionId in state.sessions)) {
+      if (!canOpen(state, appSessionId)) {
         // A reloaded renderer starts from a partial snapshot. Leave the click
         // unacked so main keeps it until the chat loads or the click expires.
         heldAppSessionId = appSessionId;
@@ -58,8 +66,16 @@ export function useFinishNotifications(enabled: boolean): void {
         return;
       }
       lastOpenedRef.current = { id: appSessionId, at: now };
-      dispatch({ type: 'SET_ACTIVE_SESSION', id: appSessionId });
-      dispatch({ type: 'SELECT_CHILD', selection: null });
+      if (isProjectLead(state.sessions[appSessionId])) {
+        // A lead replaced or deleted since the banner has no Project to open.
+        const project = readProjects().projects.find(
+          (entry) => entry.lead.appSessionId === appSessionId,
+        );
+        if (project) dispatch({ type: 'OPEN_PROJECT', projectId: project.id });
+      } else {
+        dispatch({ type: 'SET_ACTIVE_SESSION', id: appSessionId });
+        dispatch({ type: 'SELECT_CHILD', selection: null });
+      }
       if (state.settingsOpen) dispatch({ type: 'TOGGLE_SETTINGS' });
       void ackNotificationActivate(appSessionId);
     };
@@ -79,11 +95,13 @@ export function useFinishNotifications(enabled: boolean): void {
       if (isDocumentVisible()) readPending();
     };
 
-    const unsubActivate = onNotificationActivate(readPending);
-    const unsubStore = store.subscribe(() => {
+    const retryHeld = () => {
       if (readInFlight || heldAppSessionId === null) return;
-      if (heldAppSessionId in store.getState().sessions) readPending();
-    });
+      if (canOpen(store.getState(), heldAppSessionId)) readPending();
+    };
+    const unsubActivate = onNotificationActivate(readPending);
+    const unsubStore = store.subscribe(retryHeld);
+    const unsubProjects = subscribeProjects(retryHeld);
     window.addEventListener('focus', readPending);
     const unsubVisibility = subscribeVisibilityChange(onVisibility);
     readPending();
@@ -92,6 +110,7 @@ export function useFinishNotifications(enabled: boolean): void {
       generation += 1;
       unsubActivate();
       unsubStore();
+      unsubProjects();
       window.removeEventListener('focus', readPending);
       unsubVisibility();
     };

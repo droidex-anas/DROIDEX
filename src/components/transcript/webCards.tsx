@@ -1,78 +1,43 @@
-import { useMemo, useState } from 'react';
+import { lazy, useMemo, useState } from 'react';
 import type { TranscriptEvent } from '@droidex/protocol';
-import { ProseFileLinks } from './ProseFileLink';
-import { Markdown } from '../Markdown';
-import { TranscriptImage } from '../media/TranscriptImage';
 import { stripAnsi, toolArgString, toolArgStringArray } from '../../lib/tools';
 import {
   parseWebSearch,
   parseWebFetch,
-  looksLikeHtml,
   formatCharCount,
   webSourceName,
 } from '../../lib/webToolResults';
-import { Caret, ErrorTag, httpHref, InterruptedTag, linkify, openLink } from './primitives';
+import { LazyBoundary } from '../ui/LazyBoundary';
+import { Caret, ChatSkeleton, InterruptedTag } from './primitives';
 import {
+  FailedMark,
+  FailureMessage,
   RowBody,
   RowEnd,
   RowLine,
   RowObject,
   RowToggle,
   RowVerb,
-  ToolOutput,
-  ToolPanel,
 } from './row';
-import { LinkBadge } from './LinkBadge';
 import { Badge } from '../ui/Badge';
-import { describeLink } from '../../lib/linkPresentation';
 
-/* ── Shared source-row chrome for web search results + fetched pages ── */
-function WebSourceRow({
-  title,
-  snippet,
-  url,
-  emphasize = false,
-}: {
-  title: string;
-  snippet?: React.ReactNode;
-  url: string;
-  emphasize?: boolean;
-}) {
-  const href = httpHref(url);
-  const link = href ? describeLink(href) : null;
+// The result cards and page bodies load when a row first opens.
+const WebSearchBody = lazy(() =>
+  import('./webCardBodies').then((module) => ({ default: module.WebSearchBody })),
+);
+const WebFetchBody = lazy(() =>
+  import('./webCardBodies').then((module) => ({ default: module.WebFetchBody })),
+);
+
+function LazyWebBody({ children }: { children: React.ReactNode }) {
   return (
-    <a
-      {...(href
-        ? {
-            href,
-            onClick: (e: React.MouseEvent) => {
-              openLink(e, href);
-            },
-          }
-        : {})}
-      className={`block rounded-md px-3.5 py-2 transition-colors hover:bg-elevated/60 focus-visible:bg-elevated/60 focus-visible:outline-none ${
-        emphasize ? 'bg-elevated/40' : ''
-      }`}
+    <LazyBoundary
+      loading={<ChatSkeleton />}
+      error={<FailureMessage text="The results didn't load. Reload the window to try again." />}
     >
-      <div className="truncate text-body-strong text-primary">{title}</div>
-      {snippet && <div className="mt-0.5 line-clamp-2 text-body text-muted">{snippet}</div>}
-      {url && (
-        <div className="mt-1.5 flex items-center text-caption text-secondary">
-          {link && <LinkBadge key={link.host} link={link} />}
-          <span className="truncate">{webSourceName(url)}</span>
-        </div>
-      )}
-    </a>
+      {children}
+    </LazyBoundary>
   );
-}
-
-function fetchSnippet(body: string): string {
-  return body
-    .split('\n')
-    .map((l) => l.trim())
-    .filter(Boolean)
-    .join(' ')
-    .slice(0, 280);
 }
 
 export function fetchSizeBadge(chars: number, truncatedChars: number | null): string | null {
@@ -134,29 +99,8 @@ export function WebSearchCard({
   );
   if (running) return <WebSearchRunningRow isX={isX} query={query} />;
   const trailing = fetchTrailing(error, interrupted, total > 0 ? String(total) : null);
-
-  let body: React.ReactNode = null;
-  if (expanded && results.length > 0) {
-    body = (
-      <div className="space-y-1">
-        {results.map((r, i) => (
-          <WebSourceRow
-            key={`${r.url}-${String(i)}`}
-            title={r.title}
-            snippet={r.snippet}
-            url={r.url}
-            emphasize={i === 0}
-          />
-        ))}
-      </div>
-    );
-  } else if (expanded && raw) {
-    body = (
-      <ToolPanel tone="recessed">
-        <ToolOutput tone="faint">{linkify(raw)}</ToolOutput>
-      </ToolPanel>
-    );
-  }
+  const searched = isX ? 'Searched X' : 'Searched web';
+  const failed = isX ? "Couldn't search X" : "Couldn't search the web";
 
   return (
     <div>
@@ -166,101 +110,21 @@ export function WebSearchCard({
           setOpen((o) => !o);
         }}
       >
-        <RowVerb>{isX ? 'Searched X' : 'Searched web'}</RowVerb>
+        {error && <FailedMark />}
+        <RowVerb failed={error}>{error ? failed : searched}</RowVerb>
         {query ? <RowObject>{query}</RowObject> : null}
         <Caret open={expanded} />
         {trailing}
       </RowToggle>
       <RowBody open={expanded}>
-        {body}
-        <WebResultImages images={images} />
+        {expanded && (
+          <LazyWebBody>
+            <WebSearchBody results={results} raw={raw} images={images} error={error} />
+          </LazyWebBody>
+        )}
       </RowBody>
     </div>
   );
-}
-
-function WebResultImages({ images }: { images: string[] }) {
-  if (images.length === 0) return null;
-  return (
-    <div className="mt-2 first:mt-0">
-      {images.map((image, index) => (
-        // One result can carry the same picture twice.
-        <TranscriptImage key={`${String(index)}-${image}`} reference={image} />
-      ))}
-    </div>
-  );
-}
-
-export function WebFetchBody({
-  error,
-  hasBody,
-  body,
-  url,
-  title,
-  snippet,
-}: {
-  error: boolean;
-  hasBody: boolean;
-  body: string;
-  url: string;
-  title: string;
-  snippet: string;
-}) {
-  if (error && hasBody) {
-    return (
-      <ToolPanel tone="danger">
-        <ToolOutput tone="danger">{body}</ToolOutput>
-      </ToolPanel>
-    );
-  }
-  if (!hasBody && url.length === 0) return null;
-  const showBody = hasBody && body.length > 280;
-  // A short body renders only as the snippet (no FetchBodyContent below), so
-  // linkify it to keep its URLs clickable. It must sit next to the source row,
-  // never inside it: the row is itself an anchor, and nested anchors are
-  // invalid HTML whose clicks would open both links. A long body keeps the
-  // plain-text preview in the row since the full body renders below.
-  const rowSnippet = showBody && snippet.length > 0 ? snippet : undefined;
-  const snippetNode =
-    !showBody && snippet.length > 0 ? (
-      <div className="line-clamp-2 px-3.5 text-body text-muted">{linkify(snippet)}</div>
-    ) : null;
-  return (
-    <div className="space-y-1">
-      <WebSourceRow title={title} snippet={rowSnippet} url={url} emphasize />
-      {showBody ? <FetchBodyContent body={body} /> : snippetNode}
-    </div>
-  );
-}
-
-/* ── Long fetch body: rendered markdown, with a mono fallback for raw HTML ── */
-function FetchBodyContent({ body }: { body: string }) {
-  // Raw HTML dumps stay mono — they render poorly as markdown.
-  if (looksLikeHtml(body)) {
-    return (
-      <ToolPanel tone="quiet">
-        <ToolOutput>{linkify(body)}</ToolOutput>
-      </ToolPanel>
-    );
-  }
-  return (
-    <ToolPanel tone="quiet">
-      <div className="max-h-96 overflow-auto">
-        {/* Fetched pages are untrusted: diagrams must stay off so an ```svg fence
-            in the body can never reach SvgCodeBlock's dangerouslySetInnerHTML, and
-            a `src/app.ts` in the page must not become a control for a local file. */}
-        <ProseFileLinks>
-          <Markdown allowGeneratedContent={false} allowImages={false}>
-            {body}
-          </Markdown>
-        </ProseFileLinks>
-      </div>
-    </ToolPanel>
-  );
-}
-
-function WebFetchRunningRow({ url }: { url: string }) {
-  return <WebToolRunningRow label="Fetching…" detail={url.length > 0 ? url : undefined} />;
 }
 
 function fetchTrailing(
@@ -269,7 +133,7 @@ function fetchTrailing(
   badge: string | null,
 ): React.ReactNode {
   if (interrupted) return <InterruptedTag />;
-  if (error) return <ErrorTag />;
+  if (error) return null;
   if (badge)
     return (
       <RowEnd>
@@ -310,18 +174,17 @@ export function WebFetchCard({
     [output, urlArg],
   );
   const url = page.url ?? urlArg;
-  const hasBody = page.body.length > 0;
   const [open, setOpen] = useState(false);
   const expanded = open || forceOpen;
-  const displayTitle = page.title ?? (url.length > 0 ? webSourceName(url) : 'Page');
-  const snippet = useMemo(
-    () => (expanded && hasBody ? fetchSnippet(page.body) : ''),
-    [expanded, hasBody, page.body],
-  );
+  // A failure's words are the error, never a page: a one-line error would
+  // otherwise parse as the page's title.
+  const pageTitle = error ? undefined : page.title;
+  const displayTitle = pageTitle ?? (url.length > 0 ? webSourceName(url) : 'Page');
   const badge = fetchSizeBadge(page.chars, page.truncatedChars);
   const trailing = fetchTrailing(error, interrupted, badge);
 
-  if (running) return <WebFetchRunningRow url={url} />;
+  if (running)
+    return <WebToolRunningRow label="Fetching…" detail={url.length > 0 ? url : undefined} />;
 
   return (
     <div>
@@ -331,21 +194,24 @@ export function WebFetchCard({
           setOpen((o) => !o);
         }}
       >
-        <RowVerb>Fetched</RowVerb>
+        {error && <FailedMark />}
+        <RowVerb failed={error}>{error ? "Couldn't fetch" : 'Fetched'}</RowVerb>
         <RowObject>{url.length > 0 ? url : displayTitle}</RowObject>
         <Caret open={expanded} />
         {trailing}
       </RowToggle>
       <RowBody open={expanded}>
-        <WebFetchBody
-          error={error}
-          hasBody={hasBody}
-          body={page.body}
-          url={url}
-          title={displayTitle}
-          snippet={snippet}
-        />
-        <WebResultImages images={images} />
+        {expanded && (
+          <LazyWebBody>
+            <WebFetchBody
+              error={error}
+              body={error ? stripAnsi(output ?? '').trim() : page.body}
+              url={url}
+              title={displayTitle}
+              images={images}
+            />
+          </LazyWebBody>
+        )}
       </RowBody>
     </div>
   );

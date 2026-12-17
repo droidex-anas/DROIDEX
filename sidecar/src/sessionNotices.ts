@@ -1,7 +1,7 @@
 import { appendFileSync, mkdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { droidexUserDataDir } from './droidexPaths.js';
-import type { SessionRole, TranscriptEvent } from '@droidex/protocol';
+import type { PullRequestUpdate, SessionRole, TranscriptEvent } from '@droidex/protocol';
 import { dateMs, numberValue, objectValue, stringValue } from './values.js';
 
 interface StoredNoticeLine {
@@ -13,6 +13,59 @@ interface StoredNoticeLine {
   errorKind?: TranscriptEvent['errorKind'];
   resetsAt?: number;
   compactType?: TranscriptEvent['compactType'];
+}
+
+export function droidPrAutofixNotice(
+  appSessionId: string,
+  providerSessionId: string,
+  role: SessionRole,
+  row: { id?: unknown; message?: unknown },
+  timestamp?: number,
+): TranscriptEvent | undefined {
+  const id = stringValue(row.id);
+  if (!id?.startsWith('pr-autofix:')) return undefined;
+  const message = objectValue(row.message);
+  if (
+    message?.role !== 'user' ||
+    message.visibility === 'llm_only' ||
+    !Array.isArray(message.content)
+  )
+    return undefined;
+  const block = objectValue(message.content[0]);
+  const body = stringValue(block?.text)?.trimStart();
+  if (block?.type !== 'text' || !body?.startsWith('<factory-pr-autofix>')) return undefined;
+
+  const update = droidPrAutofixUpdate(body);
+  return {
+    id: `${providerSessionId}:${id}:0:status`,
+    appSessionId,
+    sourceSessionId: role === 'primary' ? 'primary' : providerSessionId,
+    role,
+    ts: timestamp ?? Date.now(),
+    kind: 'status',
+    text: update ? droidPrAutofixHeadline(update) : 'Factory PR auto-fix update',
+    ...(update ? { pullRequestUpdate: update } : {}),
+  };
+}
+
+// Only the headline and the PR link: the rest can quote GitHub content and internal metadata.
+function droidPrAutofixUpdate(body: string): PullRequestUpdate | undefined {
+  const headline = /^<factory-pr-autofix>\s*PR #(\d+):[ \t]*([^\r\n<]*)/.exec(body);
+  const url = /^- PR: (https:\/\/github\.com\/\S+\/pull\/\d+)\s*$/m.exec(body)?.[1];
+  if (!headline || !url) return undefined;
+  const said = headline[2].trim();
+  const comment = /^Comment from ([\w-]+(?:\[bot\])?)$/.exec(said);
+  const change =
+    said === 'Merged' ? 'merged' : said === 'Closed' ? 'closed' : comment ? 'comment' : 'other';
+  return { url, number: Number(headline[1]), change, ...(comment ? { from: comment[1] } : {}) };
+}
+
+function droidPrAutofixHeadline({ number, change, from }: PullRequestUpdate): string {
+  const pr = `PR #${String(number)}`;
+  if (change === 'merged') return `${pr} merged`;
+  if (change === 'closed') return `${pr} closed`;
+  if (change === 'comment') return `New comment on ${pr} from ${from ?? 'someone'}`;
+  return `Factory auto-fix update for ${pr}`;
 }
 
 // The one gate deciding which notices outlive the run: every error row, and

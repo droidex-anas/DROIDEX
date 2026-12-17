@@ -1,3 +1,5 @@
+import type { z } from 'zod/v3';
+import type { pullRequestUpdateSchema, timedPullRequestUpdateSchema } from './wire/pullRequests.js';
 import type { ModelSwitch, SessionRole } from './sessions.js';
 
 export interface AgentProcess {
@@ -11,6 +13,9 @@ export interface AgentProcess {
   startedAt: number;
   ports: number[];
 }
+
+export type PullRequestUpdate = z.infer<typeof pullRequestUpdateSchema>;
+export type TimedPullRequestUpdate = z.infer<typeof timedPullRequestUpdateSchema>;
 
 export interface TranscriptEvent {
   id: string;
@@ -68,6 +73,9 @@ export interface TranscriptEvent {
   // Set on a row whose text was said out loud in a voice conversation.
   spoken?: boolean;
   compactType?: 'auto' | 'manual';
+  // On a 'status' row: news about a pull request from a watcher outside
+  // DROIDEX (Factory Droid's own PR auto-fix), shown with the PR, not in the feed.
+  pullRequestUpdate?: PullRequestUpdate;
   modelSwitch?: ModelSwitch;
   errorKind?: 'usage_limit';
   resetsAt?: number;

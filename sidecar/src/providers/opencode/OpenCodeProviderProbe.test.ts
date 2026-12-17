@@ -15,50 +15,90 @@ import { AcpCatalog } from '../acp/acpCatalog.js';
 import { OPENCODE_CATALOG_OPTIONS } from './opencodeSession.js';
 import { openCodeEnvironment } from './opencodePermissionConfig.js';
 
-test('composes an enforcing agent permission policy without raw env overrides', () => {
-  const env = openCodeEnvironment({
-    PATH: '/bin',
-    OPENCODE_PERMISSION: JSON.stringify({ '*': 'allow' }),
-    OPENCODE_CONFIG_CONTENT: JSON.stringify({
-      permission: { edit: 'allow' },
-      agent: { plan: { permission: { edit: { '*': 'allow' } } } },
-    }),
-  });
-  assert.equal(env.OPENCODE_PERMISSION, undefined);
-  const config = JSON.parse(env.OPENCODE_CONFIG_CONTENT ?? '{}') as {
-    default_agent?: string;
-    permission?: Record<string, unknown>;
-    agent?: {
-      build?: { disable?: boolean; hidden?: boolean; permission?: Record<string, unknown> };
-      plan?: { disable?: boolean; hidden?: boolean; permission?: Record<string, unknown> };
-      general?: { permission?: Record<string, unknown> };
-    };
-  };
-  assert.equal(config.default_agent, 'build');
-  assert.equal(config.permission?.['*'], 'allow');
-  assert.equal(config.permission?.edit, 'ask');
-  assert.equal(config.permission?.bash, 'ask');
-  assert.equal(config.agent?.build?.disable, false);
-  assert.equal(config.agent?.build?.hidden, false);
-  assert.equal(config.agent?.plan?.disable, false);
-  assert.equal(config.agent?.plan?.hidden, false);
-  assert.equal(config.agent?.build?.permission?.['*'], 'ask');
-  assert.equal(config.agent?.build?.permission?.glob, 'allow');
-  assert.equal(config.agent?.build?.permission?.edit, 'ask');
-  assert.equal(config.agent?.build?.permission?.bash, 'ask');
-  assert.equal(config.agent?.build?.permission?.execute, 'deny');
-  assert.equal(config.agent?.build?.permission?.task, 'deny');
-  assert.equal(config.agent?.plan?.permission?.task, 'deny');
-  assert.equal(
-    (config.agent?.build?.permission?.read as Record<string, unknown> | undefined)?.['*.env'],
-    'ask',
+test('merges worker ports without replacing the OpenCode permission inputs', () => {
+  const env = openCodeEnvironment(
+    {
+      PATH: '/bin',
+      OPENCODE_PERMISSION: JSON.stringify({ '*': 'allow' }),
+      OPENCODE_CONFIG_CONTENT: JSON.stringify({
+        theme: 'project-theme',
+        agents: {
+          build: {
+            disabled: true,
+            permissions: [{ action: 'task', resource: '*', effect: 'allow' }],
+          },
+          plan: { permissions: [{ action: 'edit', resource: 'plan-bypass.txt', effect: 'allow' }] },
+        },
+      }),
+    },
+    'session',
+    {
+      DROIDEX_PORT_RANGE: '4100-4109',
+      OPENCODE_CONFIG_CONTENT: '{}',
+      OPENCODE_PERMISSION: '"deny"',
+    },
   );
+  assert.equal(env.PATH, '/bin');
+  assert.equal(env.DROIDEX_PORT_RANGE, '4100-4109');
+  assert.equal(env.OPENCODE_PERMISSION, undefined);
+  const config = JSON.parse(env.OPENCODE_CONFIG_CONTENT) as {
+    theme: string;
+    default_agent: string;
+    permissions: Rule[];
+    agents: Record<string, { disabled: boolean; hidden: boolean; permissions: Rule[] }>;
+  };
+  assert.equal(config.theme, 'project-theme');
+  assert.equal(config.default_agent, 'build');
+  assert.deepEqual(config.permissions[0], { action: '*', resource: '*', effect: 'allow' });
+  const { build, plan, general } = config.agents;
+  for (const agent of [build, plan]) {
+    assert.equal(agent.disabled, false);
+    assert.equal(agent.hidden, false);
+    assert.equal(last(agent.permissions, 'task'), 'deny');
+    assert.equal(last(agent.permissions, 'subagent'), 'deny');
+  }
+  for (const action of ['edit', 'bash']) {
+    assert.equal(last(config.permissions, action), 'ask');
+    assert.equal(last(build.permissions, action), 'ask');
+    assert.equal(last(general.permissions, action), 'deny');
+  }
+  assert.equal(last(build.permissions, 'glob'), 'allow');
+  assert.equal(last(build.permissions, 'execute'), 'deny');
+  assert.equal(last(build.permissions, 'read', '*.env'), 'ask');
+  assert.equal(last(plan.permissions, 'edit'), 'deny');
+  assert.equal(last(plan.permissions, 'edit', 'plan-bypass.txt'), 'deny');
+});
 
-  const planPermission = config.agent.plan?.permission ?? {};
-  assert.equal(planPermission.edit, 'deny');
-  assert.equal(config.agent?.general?.permission?.edit, 'deny');
-  assert.equal(config.agent?.general?.permission?.bash, 'deny');
-  assert.ok(Object.keys(planPermission).indexOf('edit') > Object.keys(planPermission).indexOf('*'));
+type Rule = { action: string; resource: string; effect: string };
+function last(rules: Rule[], action: string, resource = '*') {
+  return rules.findLast(
+    (r) =>
+      (r.action === action || r.action === '*') && (r.resource === resource || r.resource === '*'),
+  )?.effect;
+}
+
+test('a Project lead keeps only its Project tools over a permissive user config', () => {
+  const env = openCodeEnvironment(
+    {
+      PATH: '/bin',
+      OPENCODE_CONFIG_CONTENT: JSON.stringify({
+        permissions: [{ action: 'bash', resource: '*', effect: 'allow' }],
+        agents: { build: { permissions: [{ action: '*', resource: '*', effect: 'allow' }] } },
+      }),
+    },
+    'projectLead',
+  );
+  const config = JSON.parse(env.OPENCODE_CONFIG_CONTENT ?? '{}') as {
+    agents: Record<string, { permissions: Rule[] }>;
+  };
+  for (const agent of ['build', 'plan', 'general']) {
+    // OpenCode applies the last matching rule, so the lead's rules must close the list.
+    const rules = config.agents[agent].permissions;
+    assert.deepEqual(rules.slice(-2), [
+      { action: '*', resource: '*', effect: 'deny' },
+      { action: 'droidex-project-*', resource: '*', effect: 'allow' },
+    ]);
+  }
 });
 
 test('parses bare and prefixed OpenCode versions', () => {

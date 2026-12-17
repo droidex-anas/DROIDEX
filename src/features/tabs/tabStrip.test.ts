@@ -108,11 +108,11 @@ test('a tab keeps the page it was left on and shows it again when entered', () =
   assert.deepEqual(strip(opened), ['a', '[b]']);
   assert.equal(opened.activeAppSessionId, 'b');
 
-  const browsed = reduce(opened, { type: 'OPEN_PROJECTS' });
-  assert.deepEqual(strip(browsed), ['a', '[projects]']);
+  const browsed = reduce(opened, { type: 'OPEN_AUTOMATIONS' });
+  assert.deepEqual(strip(browsed), ['a', '[automations]']);
 
   const back = reduce(browsed, { type: 'ACTIVATE_TAB', tabId: tabIdShowing(browsed, 'a') });
-  assert.deepEqual(strip(back), ['[a]', 'projects']);
+  assert.deepEqual(strip(back), ['[a]', 'automations']);
   assert.equal(back.mainView, 'session');
   assert.equal(back.activeAppSessionId, 'a');
 });
@@ -121,16 +121,16 @@ test('opening a chat or view that another tab shows focuses that tab', () => {
   const state = reduce(
     withChats('a', 'b'),
     { type: 'OPEN_TAB', page: { kind: 'chat', appSessionId: 'b' } },
-    { type: 'OPEN_TAB', page: { kind: 'projects' } },
+    { type: 'OPEN_TAB', page: { kind: 'automations' } },
   );
-  assert.deepEqual(strip(state), ['a', 'b', '[projects]']);
+  assert.deepEqual(strip(state), ['a', 'b', '[automations]']);
 
   const selected = reduce(state, { type: 'SET_ACTIVE_SESSION', id: 'a' });
-  assert.deepEqual(strip(selected), ['[a]', 'b', 'projects']);
+  assert.deepEqual(strip(selected), ['[a]', 'b', 'automations']);
 
-  const viewed = reduce(selected, { type: 'OPEN_PROJECTS' });
-  assert.deepEqual(strip(viewed), ['a', 'b', '[projects]']);
-  assert.equal(viewed.mainView, 'projects');
+  const viewed = reduce(selected, { type: 'OPEN_AUTOMATIONS' });
+  assert.deepEqual(strip(viewed), ['a', 'b', '[automations]']);
+  assert.equal(viewed.mainView, 'automations');
 });
 
 test('closing the active tab shows its neighbor, and reopening restores it in place', () => {
@@ -277,7 +277,7 @@ test('a chat in a tile beside the focused one reads as seen while it changes', (
 test('full-content views hide every chat and returning restores tile visibility', () => {
   const split = reduce(withChats('a', 'b'), splitWith('b'));
   assert.deepEqual(chatsOnScreen(split), ['b', 'a']);
-  for (const type of ['OPEN_PROJECTS', 'OPEN_AUTOMATIONS', 'OPEN_PULL_REQUESTS'] as const) {
+  for (const type of ['OPEN_AUTOMATIONS', 'OPEN_PULL_REQUESTS'] as const) {
     const viewed = reduce(split, { type });
     assert.equal(viewed.activeAppSessionId, 'b');
     assert.deepEqual(chatsOnScreen(viewed), []);
@@ -592,14 +592,14 @@ test('a focused tile closes when the session list no longer has its chat', () =>
 test('a split tab keeps its tiles when a view opens, and loses an archived chat', () => {
   const split = reduce(withChats('a', 'b'), splitWith('b'));
 
-  const viewed = reduce(split, { type: 'OPEN_PROJECTS' });
-  assert.deepEqual(strip(viewed), ['a|b*', '[projects]']);
+  const viewed = reduce(split, { type: 'OPEN_AUTOMATIONS' });
+  assert.deepEqual(strip(viewed), ['a|b*', '[automations]']);
   const back = reduce(viewed, { type: 'ACTIVATE_TAB', tabId: viewed.tabStrip.tabs[0].id });
-  assert.deepEqual(strip(back), ['[a|b*]', 'projects']);
+  assert.deepEqual(strip(back), ['[a|b*]', 'automations']);
   assert.equal(back.activeAppSessionId, 'b');
 
   const archived = reduce(back, { type: 'ARCHIVE_CHAT', appSessionId: 'b' });
-  assert.deepEqual(strip(archived), ['[a]', 'projects']);
+  assert.deepEqual(strip(archived), ['[a]', 'automations']);
   assert.equal(archived.activeAppSessionId, 'a');
 });
 
@@ -615,13 +615,13 @@ test('stored tabs load with the live page and without invalid or duplicate entri
           { id: 't1', page: { kind: 'chat', appSessionId: 'a' }, tileId: 'u1' },
           { id: 't2', page: { kind: 'chat', appSessionId: 'a' }, tileId: 'u2' },
           { id: 't3', page: { kind: 'unknown' } as never, tileId: 'u3' },
-          { id: 't4', page: { kind: 'projects' }, tileId: 'u4' },
+          { id: 't4', page: { kind: 'pull-requests' }, tileId: 'u4' },
           { id: 't5', page: { kind: 'automations' }, tileId: 'u5' },
           { id: 't6', page: { kind: 'automations' }, tileId: 'u6' },
           { id: 't1', page: { kind: 'chat', appSessionId: 'b' }, tileId: 'u7' },
         ],
         activeTabId: 't4',
-        closedTabs: [{ page: { kind: 'projects' }, index: 0 }],
+        closedTabs: [{ page: { kind: 'pull-requests' }, index: 0 }],
       },
     });
     const loaded = loadTabStrip();

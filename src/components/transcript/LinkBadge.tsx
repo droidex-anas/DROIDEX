@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { createContext, useContext, useState } from 'react';
 import { Globe } from '@droidex/icons';
 import { faviconUrl, type LinkPresentation } from '../../lib/linkPresentation';
 
@@ -11,6 +11,10 @@ const MARK = 'mr-1.5 inline-block size-icon-sm shrink-0 align-[-2px]';
 // Favicons come from the desktop app's main process; a renderer running without
 // it — the plain dev server, server-side rendering — has nowhere to ask.
 const canLoadIcons = typeof window !== 'undefined' && 'droidex' in window;
+
+// Off inside text no one vouches for (what a tool returned): asking a host
+// named there for its icon or its page would tell that host the link was shown.
+export const RemoteLinkIconsContext = createContext(true);
 
 // Hosts whose icon failed this session. A badge that remounts — a virtualized
 // row scrolling back into view — goes straight to the fallback instead of
@@ -33,6 +37,7 @@ export function LinkBadge({
   link: LinkPresentation;
   className?: string;
 }) {
+  const remote = useContext(RemoteLinkIconsContext);
   const [missing, setMissing] = useState(() => !canLoadIcons || missingIcons.has(link.host));
 
   if (link.isGitHub) {
@@ -42,7 +47,7 @@ export function LinkBadge({
       </span>
     );
   }
-  if (missing) {
+  if (missing || !remote) {
     return <Globe aria-hidden strokeWidth={1.75} className={`${className} text-muted`} />;
   }
   return (

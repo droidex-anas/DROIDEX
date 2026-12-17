@@ -181,6 +181,7 @@ export class SessionCompactionExecution {
       ...droidInteractionHandlers(ref, this.dependencies.interactionsFor(ref)),
       cwd: liveSession.summary.cwd,
       mcpServers: liveSession.mcpConfigs,
+      extraEnv: liveSession.extraEnv,
       ...(liveSession.summary.sessionPurpose === 'design'
         ? { systemPromptAppend: DESIGN_SESSION_GUIDANCE }
         : {}),

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { CanvasScopes } from './canvas/canvasScopes.js';
 import { CanvasTurns } from './canvas/canvasTurnContext.js';
-import type { PermissionOutcome } from '@droidex/protocol';
+import type { PermissionOutcome, TranscriptEvent } from '@droidex/protocol';
 import type { ProviderQuestionAnswers } from './providers/interactions.js';
 import {
   SessionCompaction,
@@ -10,7 +10,9 @@ import {
   type ChildAutomaticCompactionTarget,
   type CompactionResourceKey,
   type PrimaryAutomaticCompactionTarget,
+  type SessionCompactionDependencies,
 } from './SessionCompaction.js';
+import { SessionEventFlow } from './SessionEventFlow.js';
 import type { LiveSession } from './SessionLifecycle.js';
 import { createCompactionTestLiveSession } from './testing/compactionTestSupport.js';
 import {
@@ -45,7 +47,11 @@ interface ChildTestState {
 }
 
 function createHarness(
-  options: { failContextOnce?: boolean; failTimelineOnce?: boolean } = {},
+  options: {
+    failContextOnce?: boolean;
+    failTimelineOnce?: boolean;
+    onPrimaryNotification?: SessionCompactionDependencies['onPrimaryNotification'];
+  } = {},
 ): Harness {
   const calls: RecordedCall[] = [];
   const generations = new Map<string, number>();
@@ -122,7 +128,7 @@ function createHarness(
             : undefined;
       trace.push(`settle:${id}:active=${String(active)}`);
     },
-    onPrimaryNotification: () => undefined,
+    onPrimaryNotification: options.onPrimaryNotification ?? (() => undefined),
     observeProviderClosure: () => undefined,
   });
   return { calls, compaction, generations, runtime, targets, trace };
@@ -322,6 +328,47 @@ test('session_compacted is authoritative when the start notification was missed'
 
   assert.equal(primary.live.autoCompacting, false);
   assert.deepEqual(h.trace, ['compaction:app-1:12', 'record:p:app-1', 'refresh:p:app-1']);
+});
+
+test('a bare Droid PR auto-fix notification appends one primary status row', () => {
+  const rows: TranscriptEvent[] = [];
+  const eventFlow = new SessionEventFlow({
+    appendTranscript: (event) => rows.push(event),
+    flushTranscript: () => undefined,
+    applySideEffects: () => undefined,
+    resolveChildScope: () => undefined,
+    recordUsage: () => undefined,
+  });
+  const h = createHarness({
+    onPrimaryNotification: (target, note) => {
+      eventFlow.applyNotification(target.appSessionId, target.providerSessionId, 'primary', note);
+    },
+  });
+  const primary = addPrimary(h, 'app-1');
+  h.compaction.subscribePrimary(primary.target);
+
+  const url = 'https://github.com/owner/repo/pull/12';
+  const text = [
+    '<factory-pr-autofix>',
+    'PR #12: Merged',
+    `- PR: ${url}`,
+    '</factory-pr-autofix>',
+  ].join('\n');
+  primary.session.emitNotification({
+    type: 'create_message',
+    message: {
+      id: 'pr-autofix:merged-12',
+      role: 'user',
+      content: [{ type: 'text', text }],
+      createdAt: 1000,
+      updatedAt: 1000,
+    },
+  });
+
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0]?.role, 'primary');
+  assert.equal(rows[0]?.kind, 'status');
+  assert.deepEqual(rows[0]?.pullRequestUpdate, { url, number: 12, change: 'merged' });
 });
 
 test('completed summaries dedupe per resource until the closed resource releases them', () => {

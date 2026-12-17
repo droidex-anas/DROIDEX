@@ -1,22 +1,28 @@
 import type { IconComponent } from '@droidex/icons';
-import { useState } from 'react';
+import { lazy, useContext, useState } from 'react';
 import type { TranscriptEvent } from '@droidex/protocol';
 import {
   describeToolCall,
+  droidexTool,
   isScriptTool,
-  safeJson,
+  namesEveryLoadedTool,
   stripAnsi,
   toolArgString,
   type ToolCallLabel,
 } from '../../lib/tools';
 import type { OpenReviewFileHandler } from '../../lib/reviewFocus';
 import { compactPath } from '../../lib/pathDisplay';
-import { Caret, ErrorTag, InterruptedTag, linkify } from './primitives';
-import { RowBody, RowLine, RowObject, RowVerb, ToolOutput, ToolPanel } from './row';
+import { LazyBoundary } from '../ui/LazyBoundary';
+import { Caret, ChatSkeleton, InterruptedTag } from './primitives';
+import { FailedMark, FailedRow, FailureMessage, RowBody, RowLine, RowObject, RowVerb } from './row';
 import { ToolCallCard } from './commandCard';
 import { LinkBadge } from './LinkBadge';
 import { TranscriptImage } from '../media/TranscriptImage';
+import { ProjectTranscript } from './projectTranscript';
 import { useToolSourceMark } from './toolSourceMark';
+
+// What a call was asked and answered, in words; loaded when a row first opens.
+const ToolDetail = lazy(() => import('./toolDetail'));
 
 // The row's object: a path opens in Review when the transcript can, anything
 // else is plain text. Paths compact to their tail with the directory dimmed so
@@ -67,7 +73,7 @@ function ToolTarget({
 // it from appearing twice.
 //
 // `expandable: false` is the visual-only mode used by the file rows: no caret
-// and no raw args/output card, because the chips and the Review panel are the
+// and no detail, because the chips and the Review panel are the
 // detail. An error or pictures still surface inline since nothing else
 // carries them. `label` overrides the derived verb/target for a row that
 // speaks for several calls at once.
@@ -100,38 +106,101 @@ export function ToolLine({
   label?: ToolCallLabel;
   icon?: IconComponent;
 }) {
-  const call = label ?? describeToolCall(event.toolName, event.toolArgs);
+  const project = useContext(ProjectTranscript);
+  const call =
+    label ??
+    describeToolCall(event.toolName, event.toolArgs, { output, failed: error }, project?.labelTool);
+  const hasArgs =
+    event.toolArgs !== null &&
+    typeof event.toolArgs === 'object' &&
+    Object.keys(event.toolArgs).length > 0;
+  const tool = droidexTool(event.toolName);
+  const out = output ? stripAnsi(output, tool?.tool === 'secret_run' ? ' ' : '').trimEnd() : '';
+  // A Script call shows its JavaScript as written, beside its output.
   const scriptSource = isScriptTool(event.toolName)
     ? toolArgString(event.toolArgs, 'script')?.trimEnd()
     : undefined;
-  // A call made with no arguments shows none, not an empty "{}". For code-mode
-  // Script calls, show the raw JavaScript rather than JSON-escaped source.
-  const argsText = scriptSource ?? safeJson(event.toolArgs);
-  const args = argsText === '{}' ? '' : argsText;
-  const out = output ? stripAnsi(output).trimEnd() : '';
   const [open, setOpen] = useState(false);
-  const expanded = open || forceOpen;
-  // Only a row with output, text or pictures, or a Script body can be
-  // collapsed again; detailed density still opens every call to its arguments.
+  // A previous render can be empty while the call still awaits its output.
+  const [emptyDetail, setEmptyDetail] = useState<{
+    output?: string;
+    images?: string[];
+    running: boolean;
+  }>();
+  const detailEmpty =
+    emptyDetail?.running === running &&
+    emptyDetail.output === output &&
+    emptyDetail.images === images;
+  const expanded = (open || forceOpen) && !detailEmpty;
+  // A row opens when there is more to see than its line: an answer, pictures,
+  // a Script's source, or the brief or message one of DROIDEX's own tools
+  // carries while it runs. Detailed density opens every call to its arguments.
   const collapsible =
-    expandable && (out.length > 0 || Boolean(images?.length) || Boolean(scriptSource));
-  const hasBody = expandable && (collapsible || (forceOpen && args.length > 0));
+    expandable &&
+    !detailEmpty &&
+    // A row that names every tool it loaded has said all there is.
+    !(namesEveryLoadedTool(event.toolName, event.toolArgs) && !error) &&
+    (out.length > 0 ||
+      Boolean(images?.length) ||
+      Boolean(scriptSource) ||
+      (hasArgs && tool !== undefined));
+  const hasBody = expandable && (collapsible || (forceOpen && hasArgs));
   // In visual-only mode a failure has no body to hide in, so it shows inline;
   // pictures always render, they are content rather than detail.
   const inlineError = !expandable && error && out.length > 0;
   const inlineImages = !expandable ? (images ?? []) : [];
   // An MCP tool wears its server's mark instead of spelling its source.
   const mark = useToolSourceMark(call.source);
+  // A Project says its own steps: a failure that stood as what it couldn't do and why.
+  const quiet = interrupted || running ? undefined : project?.quietStep(event, out, error);
+  if (quiet && error) return <FailedRow verb={quiet.said} message={quiet.why ?? ''} />;
+  if (quiet) {
+    return (
+      <RowLine>
+        <span className="min-w-0 text-muted">{quiet.said}</span>
+      </RowLine>
+    );
+  }
   const verb = (
     <span className="flex shrink-0 items-center">
       {mark && <LinkBadge link={mark} />}
       {!mark && Icon && <Icon className="mr-1.5 size-icon-sm text-muted" />}
-      <RowVerb live={running}>{running ? call.liveVerb : call.verb}</RowVerb>
+      {error && !running && (
+        <span className="mr-1.5 flex">
+          <FailedMark />
+        </span>
+      )}
+      <RowVerb live={running} failed={error}>
+        {running ? call.liveVerb : call.verb}
+      </RowVerb>
     </span>
   );
   const toggle = () => {
     setOpen((o) => !o);
   };
+  let body: React.ReactNode;
+  if (scriptSource)
+    body = <ToolCallCard code={scriptSource} output={out} images={images} error={error} />;
+  else
+    body = (
+      <LazyBoundary
+        loading={<ChatSkeleton />}
+        error={
+          <FailureMessage text="This step's detail didn't load. Reload the window to try again." />
+        }
+      >
+        <ToolDetail
+          event={event}
+          output={out}
+          images={images}
+          error={error}
+          interrupted={interrupted}
+          onEmpty={() => {
+            if (!detailEmpty) setEmptyDetail({ output, images, running });
+          }}
+        />
+      </LazyBoundary>
+    );
   return (
     <div>
       <RowLine>
@@ -155,27 +224,14 @@ export function ToolLine({
             <Caret open={expanded} />
           </button>
         )}
-        {interrupted ? <InterruptedTag /> : error && <ErrorTag />}
+        {interrupted && <InterruptedTag />}
       </RowLine>
       {summaryRow}
-      {hasBody && (
-        <RowBody open={expanded}>
-          <ToolCallCard
-            heading={
-              args ? (
-                <pre className="whitespace-pre-wrap break-words text-primary">{args}</pre>
-              ) : null
-            }
-            output={out}
-            images={images}
-            error={error}
-          />
-        </RowBody>
-      )}
+      {hasBody && <RowBody open={expanded}>{body}</RowBody>}
       {inlineError && (
-        <ToolPanel tone="danger" className="mt-1.5">
-          <ToolOutput tone="danger">{linkify(out)}</ToolOutput>
-        </ToolPanel>
+        <div className="mt-1.5">
+          <FailureMessage text={out} />
+        </div>
       )}
       {inlineImages.map((image, index) => (
         <div key={`${String(index)}-${image}`} className="mt-1.5">

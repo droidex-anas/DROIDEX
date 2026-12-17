@@ -6,6 +6,7 @@ import { Card } from '../../components/ui/Card';
 import { PageHeader } from '../../components/ui/Page';
 import { Tooltip } from '../../components/ui/Tooltip';
 import { shallowEqual, useStoreDispatch, useStoreSelector } from '../../hooks/useStore';
+import { useProjects } from '../projects/client';
 import { MemoryEditorDialog } from './MemoryEditorDialog';
 import { HeaderAndHarnessesPanel, PersonalReadLog } from './MemoryHeaderHarnesses';
 import { MemoryImportDialog } from './MemoryImportDialog';
@@ -15,9 +16,9 @@ import { useMemoryActions } from './useMemoryActions';
 
 export function PersonalisationSettings() {
   const dispatch = useStoreDispatch();
-  const { projects, workspaceCwds, activeSession, models } = useStoreSelector(
+  const { projects } = useProjects();
+  const { workspaceCwds, activeSession, models } = useStoreSelector(
     (state) => ({
-      projects: state.projects,
       workspaceCwds: state.workspaceCwds,
       activeSession: state.activeAppSessionId ? state.sessions[state.activeAppSessionId] : null,
       models: state.models,

@@ -22,7 +22,7 @@ import {
   type RecordedCall,
   type StreamGate,
 } from './fakeFactoryRuntime.js';
-import { FakeHistoryIndex } from './historyCharacterizationSupport.js';
+import { FakeHistoryIndex, writeProviderConversation } from './historyCharacterizationSupport.js';
 import { sessionSummary } from './sessionSummaryFixture.js';
 
 /* eslint-disable @typescript-eslint/dot-notation -- ProcessEnv requires indexed access under strict TypeScript. */
@@ -61,6 +61,7 @@ const CLI_MCP_CONFIG = McpServerConfigSchema.parse({
 });
 
 export interface SessionManagerTestContext {
+  readonly manager: SessionManager;
   readonly events: Protocol.ServerEvent[];
   readonly calls: RecordedCall[];
   readonly runtime: FakeFactoryRuntime;
@@ -92,6 +93,7 @@ export interface SessionManagerTestContext {
   ): Promise<void>;
   retireIdleSessionRuntimes(): Promise<void>;
   warmSelectedSessionRuntime(): Promise<void>;
+  whenSessionHistoryReady(): Promise<void>;
   scanAgentProcesses(): Promise<void>;
   shutdown(): Promise<void>;
   waitForIdle(): Promise<void>;
@@ -133,17 +135,18 @@ export function createSessionManagerTestContext(
     beforeFirstTurn?: NonNullable<
       ConstructorParameters<typeof SessionManager>[1]
     >['beforeFirstTurn'];
-    leadsProject?: NonNullable<ConstructorParameters<typeof SessionManager>[1]>['leadsProject'];
-    startsProjectThread?: NonNullable<
-      ConstructorParameters<typeof SessionManager>[1]
-    >['startsProjectThread'];
     configuredMcpServers?: McpServerConfig[];
+    loadProjects?: NonNullable<ConstructorParameters<typeof SessionManager>[1]>['loadProjects'];
+    projectTools?: NonNullable<ConstructorParameters<typeof SessionManager>[1]>['projectTools'];
+    realSessionTools?: boolean;
     createLocalMcpResource?: SessionManagerDependencies['createLocalMcpResource'];
   } = {},
 ): SessionManagerTestContext {
   const calls: RecordedCall[] = [];
   const events: Protocol.ServerEvent[] = [];
   const recordEvent = (event: Protocol.ServerEvent): void => {
+    if (options.realSessionTools && event.type === 'error' && event.clientRef)
+      manager.chatLaunches.observe(event);
     events.push(event);
     calls.push({ target: 'protocol', method: 'event', args: [event] });
     options.onEvent?.(event);
@@ -160,7 +163,9 @@ export function createSessionManagerTestContext(
     createLocalMcpResource:
       options.createLocalMcpResource ?? (() => new FakeLocalMcpResource(calls)),
     createAutomationMcpResource: () => new FakeAutomationMcpResource(),
-    createSessionsMcpResource: () => new FakeInAppMcpResource(SESSIONS_MCP_CONFIG),
+    createSessionsMcpResource: options.realSessionTools
+      ? undefined
+      : () => new FakeInAppMcpResource(SESSIONS_MCP_CONFIG),
     loadConfiguredMcpServers: () => options.configuredMcpServers ?? [CLI_MCP_CONFIG],
     mcpConfiguration: {
       add: (server, cwd) => {
@@ -220,12 +225,17 @@ export function createSessionManagerTestContext(
       library: options.library,
       initialModels: options.initialModels ?? INITIAL_MODELS,
       providerProbes: NO_PROVIDER_PROBES,
+      loadProjects: options.loadProjects,
+      projectTools: options.projectTools,
       ...(options.canvasTurns ? { canvasTurns: options.canvasTurns } : {}),
       ...(options.canvasWorkspace ? { canvasWorkspace: options.canvasWorkspace } : {}),
-      ...(options.beforeFirstTurn ? { beforeFirstTurn: options.beforeFirstTurn } : {}),
+      beforeFirstTurn: options.realSessionTools
+        ? async (session, clientRef, canvas, admission) => {
+            await manager.chatLaunches.beforeFirstTurn(session, clientRef);
+            await options.beforeFirstTurn?.(session, clientRef, canvas, admission);
+          }
+        : options.beforeFirstTurn,
       ...(options.onSessionAvailable ? { onSessionAvailable: options.onSessionAvailable } : {}),
-      ...(options.leadsProject ? { leadsProject: options.leadsProject } : {}),
-      ...(options.startsProjectThread ? { startsProjectThread: options.startsProjectThread } : {}),
     });
   } catch (error) {
     sessionFileMirror.close();
@@ -247,6 +257,7 @@ export function createSessionManagerTestContext(
   };
 
   return {
+    manager,
     events,
     calls,
     runtime,
@@ -321,6 +332,7 @@ export function createSessionManagerTestContext(
     },
     create: (command) => handle({ type: 'session.create', ...command }),
     retireIdleSessionRuntimes: () => manager.runtimeRetirement.sweep(),
+    whenSessionHistoryReady: () => manager.whenSessionHistoryReady(),
     warmSelectedSessionRuntime: () => manager.runtimeWarmUp.flush(),
     scanAgentProcesses: () => manager.agentProcesses.scan(),
     shutdown: () => manager.shutdown(),
@@ -341,6 +353,14 @@ export function createSessionManagerTestContext(
 
 export type SessionCreateInput = Parameters<SessionManagerTestContext['create']>[0];
 export type ErrorEvent = Extract<Protocol.ServerEvent, { type: 'error' }>;
+
+export function writeStartedDroidConversation(home: string, id: string): void {
+  writeProviderConversation(home, id, id);
+  writeFileSync(
+    path.join(home, '.factory', 'sessions', `${id}.settings.json`),
+    JSON.stringify({ tags: [{ name: 'droid-control' }] }),
+  );
+}
 
 export function chatCommand(
   clientRef: string,

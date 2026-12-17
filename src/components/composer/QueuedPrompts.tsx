@@ -9,15 +9,16 @@ import {
   Frame,
 } from '@droidex/icons';
 import type { QueuedPrompt } from '../../lib/promptQueue';
-import { formatResetTime } from '../../lib/usageLimit';
+import { resetsWhen } from '../../lib/usageLimit';
 import type { UsageLimit } from '@droidex/protocol';
 import { Button } from '../ui/Button';
+import { Tooltip } from '../ui/Tooltip';
 import { PendingPromptPreview } from './PendingPromptPreview';
 
 function deliveryHint(usageLimit: UsageLimit | undefined): string {
   if (!usageLimit) return 'sends after the current turn';
   if (usageLimit.resetsAt === undefined) return 'held while the usage limit is reached';
-  return `sends when the limit resets at ${formatResetTime(usageLimit.resetsAt, Date.now())}`;
+  return `sends when the limit resets ${resetsWhen(usageLimit.resetsAt, Date.now())}`;
 }
 
 // Prompts staged while the model is busy; they send one at a time after the
@@ -82,12 +83,11 @@ export function QueuedPrompts({
                 : ''
             }`}
           >
-            <span
-              className="flex h-control-sm cursor-grab items-center text-muted active:cursor-grabbing"
-              title="Drag to reorder"
-            >
-              <GripVertical className="size-icon-sm" />
-            </span>
+            <Tooltip label="Drag to reorder">
+              <span className="flex h-control-sm cursor-grab items-center text-muted active:cursor-grabbing">
+                <GripVertical className="size-icon-sm" />
+              </span>
+            </Tooltip>
             <PendingPromptPreview
               text={p.text}
               files={p.files}

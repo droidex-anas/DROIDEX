@@ -12,7 +12,9 @@ export type AutomationDeliveryReceipt =
   | { status: 'busy'; retryOn: 'target' | 'capacity' }
   // The caller's isCurrent turned false before any turn was dispatched.
   | { status: 'cancelled' }
-  | { status: 'unavailable'; error: string };
+  | { status: 'unavailable'; error: string }
+  // The runtime may have taken the prompt without saying so; sending it again could repeat it.
+  | { status: 'unknown'; error: string };
 
 export interface AutomationStore {
   version: 1;

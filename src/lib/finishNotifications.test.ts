@@ -151,6 +151,30 @@ test('collectFinishedSessions only emits working→idle edges', () => {
   assert.equal(cold.finished.length, 0);
 });
 
+test('side chats and Project workers raise no banner; a Project lead does', () => {
+  const finished = (over: Partial<SessionSummary>) => ({
+    ...over,
+    phase: 'completed' as const,
+    streaming: false,
+  });
+  const result = collectFinishedSessions({
+    sessions: {
+      side: session(
+        finished({
+          appSessionId: 'side',
+          lineage: { kind: 'side', sourceAppSessionId: 'chat' },
+        }),
+      ),
+      worker: session(finished({ appSessionId: 'worker', projectTools: 'worker-1' })),
+      lead: session(finished({ appSessionId: 'lead', projectTools: 'lead-2' })),
+    },
+    previouslyWorking: new Set(['side', 'worker', 'lead']),
+  });
+  assert.deepEqual(
+    result.finished.map((s) => s.appSessionId),
+    ['lead'],
+  );
+});
 test('isAppInForeground uses visibility and hasFocus', () => {
   assert.equal(isAppInForeground({ visibilityState: 'hidden', hasFocus: () => true }), false);
   assert.equal(isAppInForeground({ visibilityState: 'visible', hasFocus: () => false }), false);

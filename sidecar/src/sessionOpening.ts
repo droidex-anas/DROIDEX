@@ -206,6 +206,7 @@ export function buildCreatedSessionSummary(input: {
   // The provider's own handle for reopening the conversation, when it keeps one.
   resumeId?: string;
   canvasTools?: SessionSummary['canvasTools'];
+  projectTools?: SessionSummary['projectTools'];
   maxContextTokens?: number;
   compactionTokenLimit?: number;
   now: number;
@@ -221,6 +222,7 @@ export function buildCreatedSessionSummary(input: {
     ...(input.provider !== DEFAULT_PROVIDER ? { fastMode: command.fastMode ?? false } : {}),
     ...(input.resumeId ? { resumeId: input.resumeId } : {}),
     ...(input.canvasTools ? { canvasTools: input.canvasTools } : {}),
+    ...(input.projectTools ? { projectTools: input.projectTools } : {}),
     sessionPurpose: command.sessionPurpose,
     interactionMode: input.interactionMode,
     role: 'primary',
@@ -300,6 +302,10 @@ export function buildResumedSession(input: BuildResumedSessionInput): {
       provider: input.historical?.provider ?? DEFAULT_PROVIDER,
       ...resumeHandle(input.historical),
       ...(input.historical?.droidProfile ? { droidProfile: input.historical.droidProfile } : {}),
+      ...(input.historical?.startedBy ? { startedBy: input.historical.startedBy } : {}),
+      ...(input.historical?.reportWakes !== undefined
+        ? { reportWakes: input.historical.reportWakes }
+        : {}),
       ...classification,
       ...resumedLocation(input),
       ...resumedModelSettings(input),

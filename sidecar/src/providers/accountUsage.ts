@@ -43,6 +43,7 @@ interface Account {
   // signs in; what they answer is dropped.
   readonly abort: AbortController;
   usage?: ProviderUsage;
+  afterStandard?: UsageReading['afterStandard'];
   lastReadAt: number;
   retryAt: number;
   emittedAt: number;
@@ -66,6 +67,15 @@ export class AccountUsage {
     private readonly host: AccountUsageHost,
     private readonly now: () => number = Date.now,
   ) {}
+
+  async limits(provider: ProviderKind): Promise<UsageReading | undefined> {
+    const cached = this.accounts.get(provider);
+    if (!cached?.usage || this.now() - cached.emittedAt >= MIN_READ_GAP_MS)
+      await this.read(provider, true, false);
+    const account = this.accounts.get(provider);
+    if (!account?.usage || account.usage.stale) return undefined;
+    return { ...account.usage, afterStandard: account.afterStandard };
+  }
 
   refresh(
     provider: ProviderKind,
@@ -179,7 +189,8 @@ export class AccountUsage {
   ): Promise<void> {
     let usage: ProviderUsage;
     try {
-      const { meters, extra, unavailable, covers } = await answer;
+      const { meters, extra, unavailable, covers, afterStandard } = await answer;
+      account.afterStandard = afterStandard;
       const listed = new Set(meters.map((meter) => meter.id));
       const kept = (account.usage?.meters ?? []).filter(
         (meter) =>

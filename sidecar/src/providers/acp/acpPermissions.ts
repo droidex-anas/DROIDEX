@@ -17,10 +17,8 @@ export const ACP_CANCELLED_PERMISSION: RequestPermissionResponse = {
 
 export function acpPermissionKind(
   kind: RequestPermissionRequest['toolCall']['kind'],
-  includeDeleteMove = false,
 ): PermissionKind {
-  if (kind === 'edit' || (includeDeleteMove && (kind === 'delete' || kind === 'move')))
-    return 'edit';
+  if (kind === 'edit' || kind === 'delete' || kind === 'move') return 'edit';
   if (kind === 'execute') return 'exec';
   if (kind === 'switch_mode') return 'spec';
   return 'other';
@@ -34,11 +32,12 @@ export function acpPermissionSignature(
   provider: AcpProviderKind,
   toolName: string,
   toolCall: RequestPermissionRequest['toolCall'],
+  input = toolCall.rawInput,
 ): string | undefined {
-  if (toolCall.kind === 'switch_mode' || toolCall.rawInput == null) return undefined;
+  if (toolCall.kind === 'switch_mode' || input == null) return undefined;
   const action = JSON.stringify({
     kind: toolCall.kind,
-    input: toolCall.rawInput,
+    input,
     locations: toolCall.locations,
     content: toolCall.content,
   });
@@ -84,6 +83,7 @@ interface AcpPermissionApprovalOptions {
   signature?: string;
   mcpTools?: ProviderApprovalRequest['mcpTools'];
   autoApprove?: boolean;
+  allows?: (autonomy: Autonomy) => boolean;
   interactions: ProviderInteractions;
   signal: AbortSignal;
 }
@@ -93,6 +93,8 @@ export async function resolveAcpPermissionApproval(
 ): Promise<RequestPermissionResponse> {
   const isCancelled = () => params.signal.aborted || !params.interactions.isActive();
   if (isCancelled()) return ACP_CANCELLED_PERMISSION;
+  const canAlwaysAllow =
+    Boolean(params.signature) && params.options.some((option) => option.kind === 'allow_always');
   const outcome = params.autoApprove
     ? 'proceed_once'
     : await params.interactions.requestApproval({
@@ -103,18 +105,20 @@ export async function resolveAcpPermissionApproval(
           title: params.title,
           detail: params.detail,
           ...(params.plan ? { plan: params.plan } : {}),
-          canAlwaysAllow:
-            Boolean(params.signature) &&
-            params.options.some((option) => option.kind === 'allow_always'),
+          canAlwaysAllow,
           raw: params.toolCall,
         },
         confirmationType: params.confirmationType,
-        ...(params.signature ? { signature: params.signature } : {}),
+        ...(canAlwaysAllow && params.signature ? { signature: params.signature } : {}),
         ...(params.mcpTools ? { mcpTools: params.mcpTools } : {}),
         signal: params.signal,
         canApproveFor: (actor) =>
-          actor.provider === params.provider && acpAutonomyAllows(params.kind, actor.autonomy),
+          actor.provider === params.provider &&
+          (params.allows?.(actor.autonomy) ?? acpAutonomyAllows(params.kind, actor.autonomy)),
       });
   if (isCancelled() || outcome === 'cancel') return ACP_CANCELLED_PERMISSION;
-  return selectAcpPermissionOption(params.options, outcome);
+  return selectAcpPermissionOption(
+    params.options,
+    outcome === 'proceed_always' && !canAlwaysAllow ? 'proceed_once' : outcome,
+  );
 }

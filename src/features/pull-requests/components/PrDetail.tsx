@@ -1,3 +1,6 @@
+import { AutoFixPr } from '../../../components/AutoFixPr';
+import { useStoreSelector } from '../../../hooks/useStore';
+import { isChatHidden } from '../../../lib/chatMetadata';
 import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 
@@ -113,6 +116,20 @@ function handleDetailShortcut(
   if (next) options.onTab(next.id);
 }
 
+function LinkedAutoFix({ pr: headerPr }: { pr: PullRequest }) {
+  const linkedId = useStoreSelector((s) => {
+    const linked = (id: string) =>
+      !isChatHidden(s.chatMetadata[id]) &&
+      (Boolean(
+        Object.hasOwn(s.chatMetadata, id) &&
+        s.chatMetadata[id].pullRequests?.some((link) => link.url === headerPr.url),
+      ) ||
+        s.prAutoFixWatches[id]?.prUrl === headerPr.url);
+    if (s.activeAppSessionId && linked(s.activeAppSessionId)) return s.activeAppSessionId;
+    return s.sessionOrder.find(linked);
+  });
+  return linkedId ? <AutoFixPr surface="toolbar" appSessionId={linkedId} pr={headerPr} /> : null;
+}
 export function PrDetail({
   cwd,
   number,
@@ -222,6 +239,7 @@ export function PrDetail({
   return (
     <div data-pr-detail-pane className="flex h-full min-h-0 min-w-0 flex-1 flex-col">
       <PrToolbar
+        autoFix={headerPr?.state.toUpperCase() === 'OPEN' ? <LinkedAutoFix pr={headerPr} /> : null}
         tab={tab}
         pr={headerPr}
         compact={compact}

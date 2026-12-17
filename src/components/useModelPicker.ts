@@ -26,14 +26,12 @@ import useFastMode from '../hooks/useFastMode';
 import useContextWindow from '../hooks/useContextWindow';
 import { fastModeBlockedReason } from '../lib/fastMode';
 import { contextWindowForModel } from '../lib/contextWindow';
-import { categoryOf, categoryOptions, type ModelCategory } from './modelCategories';
-import { searchModels } from '../lib/modelSearch';
 
 /**
  * Everything a model picker popover needs from the store: the active harness's
  * catalog, the effective model/effort for its scope (chat session, draft agent
  * config, or exact child), and the update paths for each. Presentation —
- * layout, rows, effort control — stays with the popover.
+ * layout, search, rows, effort control — stays with the popover.
  */
 export default function useModelPicker({
   appSessionId,
@@ -71,9 +69,6 @@ export default function useModelPicker({
     };
   }, shallowEqual);
   const [agent, setAgent] = useState<AgentKind>('primary');
-  const [query, setQuery] = useState('');
-  const [cat, setCat] = useState<ModelCategory | 'all'>('all');
-  const [filterOpen, setFilterOpen] = useState(false);
 
   const childMode = childTarget !== undefined;
 
@@ -91,9 +86,6 @@ export default function useModelPicker({
 
   const selectHarness = (provider: ProviderKind) => {
     dispatch({ type: 'SET_DRAFT_PROVIDER', provider });
-    // The catalog swaps with the harness; a stale filter would hide it.
-    setQuery('');
-    setCat('all');
   };
 
   const selectedAgent = childTarget?.role ?? agent;
@@ -133,13 +125,6 @@ export default function useModelPicker({
         (model.supportedReasoningEfforts?.length ?? 0) > 0 ||
         model.defaultReasoningEffort !== undefined,
     );
-
-  const catOptions = useMemo(() => categoryOptions(source, cat), [source, cat]);
-
-  const models = useMemo(() => {
-    const visible = cat === 'all' ? source : source.filter((m) => categoryOf(m) === cat);
-    return searchModels(visible, query);
-  }, [source, query, cat]);
 
   // The row a chat with no model of its own runs on: the default its harness
   // reports, and the catalog's own default row only where none is reported.
@@ -267,13 +252,6 @@ export default function useModelPicker({
     agent,
     setAgent,
     selectedAgent,
-    query,
-    setQuery,
-    cat,
-    setCat,
-    catOptions,
-    filterOpen,
-    setFilterOpen,
     provider: state.provider,
     providerStatuses: state.providerStatuses,
     showHarness,
@@ -281,11 +259,12 @@ export default function useModelPicker({
     childMode,
     childReady,
     disabled,
-    models,
+    catalog: source,
     hasRealModels,
     showsReasoning,
     resolvedModelId,
     selectedRowId,
+    defaultModelId: defaultModel?.id,
     selectedLabel,
     activeModel,
     effReasoning,

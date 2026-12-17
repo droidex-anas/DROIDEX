@@ -60,7 +60,7 @@ SQLite runs with `PRAGMA journal_mode = WAL`, `PRAGMA synchronous = NORMAL`, `PR
 ### Kinds
 
 - **`rule`** — A standing instruction or preference (eligible for inclusion in the Memory Header when non-personal and in scope).
-- **`fact`** — A verified technical observation backed by evidence (command, path, quirk). Searched on demand via `memory_search` (and up to 5 top facts can be inlined for project threads when `includeThreadFacts` is enabled).
+- **`fact`** — A verified technical observation backed by evidence (command, path, quirk). Searched on demand via `memory_search`.
 - **`profile`** — A personal/identity memory entry (gated behind `personal = true` and excluded from automatic headers).
 
 ### Statuses
@@ -82,7 +82,7 @@ Within the same scope, newer entries (`updated_at DESC`) rank first.
 
 ## 4. One Write Path: Deduplication, Supersession & Undo
 
-Every memory is written by `LibraryMemory.remember()` (`sidecar/src/library/LibraryMemory.ts`), whoever writes it: the Library UI, the agent MCP tools, local import, startup backfill, and project notes. There is no approval queue; an entry is active at once.
+Every memory is written by `LibraryMemory.remember()` (`sidecar/src/library/LibraryMemory.ts`), whoever writes it: the Library UI, the agent MCP tools, and local import. There is no approval queue; an entry is active at once.
 
 1. **Normalization:**
    Text is collapsed to one line and capped at 300 characters. A workspace path is stored as the repository it belongs to (`repositoryHome`), so every worktree and subfolder of a repository shares one workspace memory.
@@ -149,7 +149,7 @@ Library memory topics (use memory_search): <topic> (N), ...
 
 ### Automatic artifacts
 
-Library is always available. Capture does not rely on an agent calling `artifact_save` or receiving extra prompt instructions. The session context binds the original `DROIDEX_OUTPUTS` directory to the final app session ID, including when the provider assigns that ID after launch.
+Library is always available. Capture does not rely on an agent calling `artifact_save` or receiving extra prompt instructions. The session context binds each output directory to the final app session ID, including when the provider assigns that ID after launch. Most harnesses receive it as `DROIDEX_OUTPUTS`. Droid gets the path in its native session instructions because ordinary chats share a daemon.
 
 - Completed turns collect outputs and successful file writes. Startup and **Sync** check the last 30 days of app sessions, chat and project folders, outputs, generated images and sent attachments. This is a discovery window, not a retention limit.
 - For workspaces, Library pairs successful write tools with their results in the primary transcript. It reads only existing deliverable files inside the workspace, not arbitrary links, tool reads, shell command strings or the repository tree. Files made solely by a shell command outside app-owned folders may not appear. Draft uploads, dependency folders and source code edits are not collected from workspace history.
@@ -163,7 +163,7 @@ Library is always available. Capture does not rely on an agent calling `artifact
 
 ## 6. Agent MCP Server (`droidex-library`)
 
-Every session connects to the in-process `droidex-library` MCP server (`sidecar/src/library/libraryMcpServer.ts`). Because these tools only touch DROIDEX's own local SQLite store and artifact archive (and personal reads are always gated and logged), `libraryMcpPolicy.ts` auto-approves them without interrupting the user.
+Chats outside Projects connect to the `droidex-library` MCP server (`sidecar/src/library/libraryMcpServer.ts`). Because these tools only touch DROIDEX's own local SQLite store and artifact archive (and personal reads are always gated and logged), `libraryMcpPolicy.ts` auto-approves them without interrupting the user. Project leads, workers, and rescue sessions get their role-specific Project tools.
 
 ### Memory Tools
 
@@ -202,22 +202,21 @@ Personal privacy is enforced at the database query layer in `LibraryMemory.ts`, 
 Clicking **Import** scans local instruction and memory files across harnesses:
 
 1. Global instruction files: `~/.claude/CLAUDE.md`, `$CODEX_HOME/AGENTS.md` (default `~/.codex/AGENTS.md`), `~/.factory/AGENTS.md`, `~/.config/opencode/AGENTS.md`.
-2. Existing DROIDEX workspace memory (`<userDataDir>/project-files/memory/*.md`) and team notes (`<userDataDir>/project-files/<projectId>/NOTES.md`).
-3. Claude Code project memories (`~/.claude/projects/*/memory/*.md`).
-4. Codex memories (`$CODEX_HOME/memories_v2/` and `$CODEX_HOME/memories/`).
+2. Claude Code project memories (`~/.claude/projects/*/memory/*.md`).
+3. Codex memories (`$CODEX_HOME/memories_v2/` and `$CODEX_HOME/memories/`).
 
 **Logical Block Extraction:**
 `extractMemoryItemsFromSource` parses Markdown into complete logical blocks before filtering:
 - Frontmatter (`--- ... ---`), fenced code blocks, HTML comments/tags, Markdown tables, and index-only links are ignored.
 - Hard-wrapped bullets and paragraphs (such as 80-column wrapped `AGENTS.md` files) are joined across soft newlines into complete statements rather than sliced into partial-line fragments.
 - Low-signal lines (raw URLs/paths, shell command dumps, dangling continuation fragments, lines with fewer than 3 words or under 18 chars) are filtered out.
-- Items are scored (prioritizing concise directives and bullets), capped at **25 highest-signal entries per source file**, deduplicated by both SHA-256 `source_hash` and normalized text, and written through `remember()` into active memory. Workspace items carry the repository they came from: DROIDEX workspace memory files name it in their `# Memory of <path>` heading, and Claude project memory folders are resolved back to their repository.
+- Items are scored (prioritizing concise directives and bullets), capped at **25 highest-signal entries per source file**, deduplicated by both SHA-256 `source_hash` and normalized text, and written through `remember()` into active memory. Claude project memory folders are resolved back to their repository.
 
 For large or messy source files (up to 128 KiB total), the Import dialog also offers **Agent-assisted distillation**, which launches a dedicated session that reads the selected files and calls `memory_remember` with clean, concise rules, passing `workspacePath` for workspace memories.
 
 ### Idempotent Startup Backfill (`sidecar/src/library/libraryBackfill.ts`)
 
-On startup, `runWorkspaceBackfill` discovers existing Canvas boards/frames, project Markdown/CSV deliverables, and prior DROIDEX `NOTES.md` / workspace memory files. Every backfilled item records a tombstone in `library_meta` (`backfill:<type>:<key>`) so anything you later delete is never re-imported on restart.
+On startup, `runWorkspaceBackfill` discovers Canvas frames and recent deliverables. Project artifacts use the Project record ID and name from ProjectService. Capture metadata in `library_meta` preserves artifact deletions across restarts.
 
 ### Cross-Harness Skill
 

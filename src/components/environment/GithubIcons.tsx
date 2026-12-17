@@ -30,23 +30,31 @@ const CHECK_DOTS: Record<PrChecksRollup, { fill: string; label: string }> = {
 };
 
 export function PrStateIcon({
+  watching,
   kind,
   size = 16,
   checks,
+  plain = false,
 }: {
   kind: PrKind;
+  watching?: boolean;
   size?: number;
   checks?: PrChecksRollup | null;
+  /** One monochrome mark for every state, which the words beside it say; only the checks dot keeps its colour. */
+  plain?: boolean;
 }) {
-  const { icon: Icon, label, tone } = PR_STATES[kind];
+  const state = PR_STATES[kind];
+  const { label } = state;
+  const { icon: Icon, tone } = plain ? { icon: GitPullRequest, tone: '' } : state;
   // A merged or closed PR's checks no longer matter; only a live one wears
   // the dot.
   const live = kind === 'open' || kind === 'draft';
   const dot = live && checks ? CHECK_DOTS[checks] : null;
-  const name = dot ? `${label}, ${dot.label}` : label;
+  const detail = live && watching ? ' · Auto-fix PR is watching CI & comments' : '';
+  const name = (dot ? `${label}, ${dot.label}` : label) + detail;
   return (
     <span
-      title={dot ? `${label} · ${dot.label}` : label}
+      title={plain ? undefined : (dot ? `${label} · ${dot.label}` : label) + detail}
       className={cn('relative inline-flex', tone)}
     >
       <Icon

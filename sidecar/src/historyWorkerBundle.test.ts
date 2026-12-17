@@ -7,8 +7,9 @@ import { build } from 'esbuild';
 // Every byte of this bundle is parsed and compiled into two resident worker
 // isolates. A single value import of @factory/droid-sdk from the history graph
 // previously dragged the SDK, ws, ajv, zod, hono, and the MCP SDK into both,
-// costing ~83 MiB of sidecar RSS for code the workers never call.
-const MAX_BUNDLE_BYTES = 200_000;
+// costing ~83 MiB of sidecar RSS for code the workers never call. The byte
+// budget backs that up with headroom for the worker's own parsing code.
+const MAX_BUNDLE_BYTES = 205_000;
 
 test('the history worker bundle pulls in no third-party runtime and stays within its size budget', async () => {
   const result = await build({

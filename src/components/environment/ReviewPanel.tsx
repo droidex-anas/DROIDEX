@@ -278,13 +278,13 @@ export function ReviewPanel({ cwd, onClose }: { cwd: string; onClose?: () => voi
   }, []);
 
   const appSessionId = reviewState.appSessionId;
-  const review = useReviewDiff(cwd, reviewState.reviewScope, true, appSessionId);
+  const review = useReviewDiff(cwd, reviewState.reviewScope, true, { appSessionId });
   const { entries: diffEntries, ensure } = useReviewFileDiffs(
     cwd,
     reviewState.reviewScope,
     hideWhitespace,
     review.fileVersions,
-    appSessionId,
+    { appSessionId },
   );
   const isGitHub = !!git.env?.isGitHub;
   // The Review pane has no PR polling of its own, so without this flag the PR

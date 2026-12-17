@@ -16,14 +16,6 @@ import { basename, join } from 'node:path';
 import test from 'node:test';
 import { ReasoningEffort } from '@factory/droid-sdk';
 
-import {
-  harness as projectHarness,
-  drain,
-  input as projectInput,
-  summary as projectSummary,
-  wakeProject,
-  queuedThread,
-} from './testing/projectServiceHarness.js';
 import { SessionModelSettings } from './SessionModelSettings.js';
 import type {
   DelegatedTurnEnd,
@@ -1937,6 +1929,81 @@ test('an old typed turn cannot close the replacement runtime event source', asyn
   await h.lifecycle.closeAll();
 });
 
+test('Droid reports a crash once when an interactive turn refuses dispatch during setup', async () => {
+  const errors: string[] = [];
+  const setup = turnGate();
+  const entered = turnGate();
+  const h = createHarness([summary('chat', 'chat')], undefined, {
+    appendError: (_id, message) => errors.push(message),
+    runPrimaryTurn: async (live, { prompt }) => {
+      const typed = live.turn.typedTurn;
+      assert.ok(typed);
+      entered.resolve();
+      await setup.promise;
+      for await (const event of live.session.stream(prompt, undefined, false, () => {
+        typed.refused = live.session.isClosed;
+        return !typed.refused;
+      }))
+        assert.fail(JSON.stringify(event));
+    },
+  });
+  const session = queueLoad(h, 'chat');
+  await h.lifecycle.resume('chat');
+  const live = requireLive(h, 'chat');
+  const sending = h.lifecycle.send('chat', 'interactive');
+  await entered.promise;
+  h.runtime.emitProcessExit(session, new Error('Droid crashed'));
+  await live.session.closed;
+  setup.resolve();
+  await Promise.all([sending, live.providerClosePromise]);
+  const message = 'Droid crashed. The chat reopens with your next message.';
+  assert.deepEqual(session.prompts, []);
+  assert.deepEqual(errors, [message]);
+  assert.deepEqual(
+    h.events.filter((e) => e.type === 'error'),
+    [{ type: 'error', appSessionId: 'chat', message }],
+  );
+});
+
+test('a refused typed reservation leaves completion to the delegated reply that flushed first', async () => {
+  const ended: unknown[] = [];
+  const setup = turnGate();
+  const h = createHarness([summary('overlap', 'overlap', { provider: 'claude' })], undefined, {
+    onTurnEnded: (_live, turn) => ended.push(turn),
+    runPrimaryTurn: async (live) => {
+      await setup.promise;
+      const typed = live.turn.typedTurn;
+      assert.ok(typed);
+      typed.refused = true;
+    },
+  });
+  const base = harnessResumeProvider(h, new FakeFactorySession('overlap', {}, h.calls), 'claude');
+  let delegated: (running: boolean, end?: DelegatedTurnEnd) => void = () =>
+    assert.fail('no listener');
+  h.setProvider({
+    ...base,
+    resume: async (id, input) => ({
+      ...(await base.resume(id, input)),
+      onDelegatedTurn: (listener) => {
+        delegated = listener;
+        return () => undefined;
+      },
+    }),
+  });
+  await h.lifecycle.resume('overlap');
+  const sending = h.lifecycle.send('overlap', 'typed');
+  await new Promise((resolve) => setImmediate(resolve));
+  const live = requireLive(h, 'overlap');
+  delegated(true);
+  const reply = live.turn.delegatedTurn;
+  assert.ok(reply);
+  delegated(false, { status: 'completed' });
+  await live.turn.delegatedTurnSettled;
+  setup.resolve();
+  await sending;
+  assert.deepEqual(ended, [reply]);
+});
+
 test('typed preparation waits for delegated flush without losing its prompt or draining concurrently', async () => {
   const stored = turnGate();
   const flushed = turnGate();
@@ -2426,7 +2493,8 @@ function harnessResumeProvider(
 
 test('a context switch waits for the turn and resumes the same chat before queued work', async () => {
   const stored: SessionSummary[] = [];
-  const h = createHarness(stored);
+  const userMessages: string[] = [];
+  const h = createHarness(stored, undefined, { onUserPrompt: (id) => userMessages.push(id) });
   const original = queueCreate(h, 'context-switch');
   const gate = original.deferNextStream();
   await h.lifecycle.create(createCommand());
@@ -2510,6 +2578,7 @@ test('a context switch waits for the turn and resumes the same chat before queue
   while (h.registry.getLive('context-switch'))
     await new Promise((resolve) => setImmediate(resolve));
   await h.lifecycle.interrupt('context-switch');
+  userMessages.length = 0;
   // Sent after the Stop, while the chat still has no runtime: these wait for
   // it in the order they were sent.
   const later = [
@@ -2520,6 +2589,7 @@ test('a context switch waits for the turn and resumes the same chat before queue
   await Promise.all([sending, ...later]);
   await relaunched.waitForPrompts(2);
   assert.deepEqual(relaunched.prompts, ['second', 'third']);
+  assert.deepEqual(userMessages, ['context-switch', 'context-switch']);
   await requireLive(h, 'context-switch').turn.turnPromise;
 
   // A send still being prepared when the relaunch begins joins its queue.
@@ -2635,6 +2705,29 @@ test('an ordinary chat can create its first canvas during its initial turn', asy
   gate.resolve();
   await requireLive(h, 'ordinary').turn.turnPromise;
   assert.throws(() => h.canvasTurns.requireScope(scope.scopeId), { code: 'scope_expired' });
+});
+
+test("a started chat's first prompt keeps its starter's guard until the provider takes it", async () => {
+  let allowed = true;
+  const handed: (() => boolean)[] = [];
+  const h = createHarness([], undefined, {
+    runPrimaryTurn: (_live, { stillAllowed }) => {
+      if (stillAllowed) handed.push(stillAllowed);
+      return Promise.resolve();
+    },
+  });
+  queueCreate(h, 'started');
+  await h.lifecycle.create(createCommand(), undefined, undefined, undefined, {
+    startedBy: { by: 'outside', clientId: 'c1' },
+    checkStarter: () => {
+      if (!allowed) throw new Error('The user took the access away.');
+    },
+  });
+  assert.equal(handed.length, 1);
+  assert.equal(handed[0](), true);
+  // Revoked after the chat was admitted, before the provider took the prompt.
+  allowed = false;
+  assert.equal(handed[0](), false);
 });
 
 test('a first prompt runs under the kit its create pinned', async () => {
@@ -2944,54 +3037,6 @@ test('automatic creates and resumes reserve the same twenty slots while user sta
   await h.lifecycle.closeAll();
 });
 
-test('a retired project lead wakes at the runtime cap when all twenty workers need answers', async (t) => {
-  const saved = wakeProject();
-  saved.pending = [];
-  saved.threads = [
-    saved.threads[0],
-    ...Array.from({ length: 20 }, (_, index) => ({
-      appSessionId: `worker-${index}`,
-      ownerAppSessionId: 'main',
-      title: `Worker ${index}`,
-      reply: '',
-      waiting: false,
-    })),
-  ];
-  const project = await projectHarness(t, [saved], false);
-  const h = createHarness([summary('main'), summary('cold-worker')]);
-  t.after(() => h.lifecycle.closeAll());
-  for (const thread of saved.threads.slice(1)) {
-    const provider = queueCreate(h, thread.appSessionId);
-    provider.deferNextStream();
-    assert.equal(await h.lifecycle.createAutomatic(createCommand(), thread.appSessionId), true);
-    await provider.waitForPrompts(1);
-    project.sessions.set(thread.appSessionId, { ...requireLive(h, thread.appSessionId).summary });
-    await project.streaming(thread.appSessionId, true);
-    await project.ask(thread.appSessionId, `ask-${thread.appSessionId}`);
-  }
-  project.port.get = (id) => h.registry.getCanonicalSummary(id);
-  project.port.isLive = (id) => h.registry.getLive(id) !== undefined;
-  project.port.runtimeLoad = () => h.lifecycle.runtimeLoad();
-  project.port.makeRoom = h.lifecycle.makeAutomaticRuntimeRoom.bind(h.lifecycle);
-  project.port.deliver = h.lifecycle.deliverScheduled.bind(h.lifecycle);
-  const lead = queueLoad(h, 'main');
-  lead.deferNextStream();
-  assert.deepEqual(h.lifecycle.runtimeLoad(), { live: 20, limit: 20 });
-  assert.equal(await h.lifecycle.makeAutomaticRuntimeRoom('main'), false);
-
-  project.projects.historyReady();
-  // Waits for the prompt instead of a fixed number of ticks, which a loaded CI runner can outlast.
-  await lead.waitForPrompts(1);
-  assert.equal(lead.prompts.length, 1, 'the lead resumes to answer its blocked workers');
-  assert.match(lead.prompts[0], /Which format/);
-  assert.deepEqual(h.lifecycle.runtimeLoad(), { live: 21, limit: 20 });
-  assert.equal(await h.lifecycle.createAutomatic(createCommand(), 'queued-worker'), false);
-  assert.deepEqual(await h.lifecycle.deliverScheduled('cold-worker', 'continue', () => true), {
-    status: 'busy',
-    retryOn: 'capacity',
-  });
-});
-
 test('registration publishes each runtime without double-counting its create reservation', async () => {
   const h = createHarness();
   for (let index = 0; index < 20; index += 1) {
@@ -3004,171 +3049,6 @@ test('registration publishes each runtime without double-counting its create res
   );
   assert.deepEqual(h.lifecycle.runtimeLoad(), { live: 20, limit: 20 });
   await h.lifecycle.closeAll();
-});
-
-test('Send now and Stop after report handoff never replay it and leave its reply unread', async (t) => {
-  const project = await projectHarness(t);
-  const { id, main } = await project.root();
-  const child = await project.projects.spawn(main, { ...projectInput, title: 'Parser' });
-  const h = createHarness();
-  t.after(() => h.lifecycle.closeAll());
-  const provider = queueCreate(h, main);
-  const turn = provider.deferNextStream();
-  await h.lifecycle.create(createCommand('working'));
-  await provider.waitForPrompts(1);
-  const live = requireLive(h, main);
-  const consumed = turnGate();
-  const reports: string[] = [];
-  live.session.steer = (text) => {
-    if (!text.startsWith('Project update — lead action required')) return Promise.resolve(false);
-    reports.push(text);
-    return consumed.promise.then(() => true);
-  };
-  project.port.steer = h.lifecycle.steerRunningTurn.bind(h.lifecycle);
-  await project.streaming(main, true);
-  await project.finish(child.appSessionId, 'Parsed the config.');
-  await drain();
-  await project.projects.flush();
-  assert.equal(project.state.saved[0]?.delivery, undefined);
-  assert.equal(project.state.saved[0]?.pending.length, 0);
-  assert.equal(live.turn.steers.length, 0);
-  await h.lifecycle.send(main, 'send-now instruction', undefined, 'send-now');
-  await h.lifecycle.sendNow(main, 'send-now');
-  await h.lifecycle.interrupt(main);
-  await project.projects.userStopped(main);
-  turn.resolve();
-  await live.turn.turnPromise;
-  consumed.resolve();
-  await drain();
-  project.port.deliver = h.lifecycle.deliverScheduled.bind(h.lifecycle);
-  await project.projects.setPaused(id, false);
-  await h.lifecycle.send(main, 'resume work');
-  await drain();
-  await project.projects.flush();
-  assert.equal(reports.length, 1);
-  assert.deepEqual(provider.prompts.slice(0, 2), ['working', 'resume work']);
-  assert.equal(provider.prompts.length, 3);
-  assert.match(provider.prompts[2], /Unread threads: Parser\. Read them with thread_read\./);
-  assert.doesNotMatch(provider.prompts[2], /Parsed the config/);
-  assert.equal(project.state.saved[0]?.pending.length, 0);
-  assert.equal(project.projects.listThreads(main).threads[0]?.unread, true);
-});
-
-test('a late report refusal cannot restart its stopped nested owner', async (t) => {
-  const project = await projectHarness(t);
-  const { main } = await project.root();
-  const owner = await project.projects.spawn(main, projectInput);
-  const child = await project.projects.spawn(owner.appSessionId, projectInput);
-  const h = createHarness();
-  t.after(() => h.lifecycle.closeAll());
-  const provider = queueCreate(h, owner.appSessionId);
-  const turn = provider.deferNextStream();
-  await h.lifecycle.create(createCommand('working'));
-  await provider.waitForPrompts(1);
-  const live = requireLive(h, owner.appSessionId);
-  const refusal = turnGate();
-  live.session.steer = () => refusal.promise.then(() => false);
-  project.port.steer = h.lifecycle.steerRunningTurn.bind(h.lifecycle);
-  project.port.interrupt = async (id) => {
-    await h.lifecycle.interrupt(id);
-    await project.streaming(id, false);
-  };
-  await project.finish(child.appSessionId, 'Nested report.');
-  await drain();
-  assert.equal(project.state.saved[0].pending.length, 0);
-  assert.equal(project.state.saved[0].delivery, undefined);
-
-  await project.projects.stop(main, owner.appSessionId);
-  turn.resolve();
-  await live.turn.turnPromise;
-  refusal.resolve();
-  await drain();
-  assert.equal(project.sessions.get(owner.appSessionId)?.streaming, false);
-  const stopped = project.state.saved[0].threads.find(
-    (thread) => thread.appSessionId === owner.appSessionId,
-  );
-  assert.equal(stopped?.stopped, true);
-  assert.equal(
-    project.state.saved[0].pending.some((message) => message.to === owner.appSessionId),
-    false,
-  );
-  assert.equal(
-    project.sent.some(({ id }) => id === owner.appSessionId),
-    false,
-  );
-  assert.deepEqual(provider.prompts, ['working']);
-});
-
-test('Claude withdrawal rejection after Stop leaves a handed-off report unread', async (t) => {
-  const project = await projectHarness(t);
-  const { main } = await project.root();
-  const child = await project.projects.spawn(main, { ...projectInput, title: 'Parser' });
-  const cwd = await mkdtemp(join(tmpdir(), 'claude-report-stop-'));
-  const executable = join(cwd, 'cli.mjs');
-  await writeFile(
-    executable,
-    String.raw`#!/usr/bin/env node
-import { randomUUID } from 'node:crypto';
-import { createInterface } from 'node:readline';
-const send = (message) => process.stdout.write(JSON.stringify(message) + '\n');
-let turn;
-createInterface({ input: process.stdin }).on('line', (line) => {
-  const message = JSON.parse(line);
-  if (message.type === 'user') {
-    turn ??= message;
-    send({ type: 'assistant', uuid: randomUUID(), session_id: message.session_id,
-      parent_tool_use_id: null, message: { id: randomUUID(), role: 'assistant',
-        content: [{ type: 'text', text: message.message.content }] } });
-    return;
-  }
-  if (message.type !== 'control_request') return;
-  const subtype = message.request.subtype;
-  send({ type: 'control_response', response: subtype === 'cancel_async_message'
-    ? { subtype: 'error', request_id: message.request_id, error: 'Cancellation failed' }
-    : { subtype: 'success', request_id: message.request_id, response: { models: [], commands: [] } } });
-  if (subtype === 'interrupt') send({ type: 'result', subtype: 'error_during_execution',
-    session_id: turn.session_id, user_message_uuid: turn.uuid, errors: ['Stopped'],
-    usage: { input_tokens: 0, output_tokens: 0 }, modelUsage: {}, permission_denials: [] });
-});
-`,
-    { mode: 0o755 },
-  );
-  const priorPath = process.env.CLAUDE_PATH;
-  process.env.CLAUDE_PATH = executable;
-  t.after(async () => {
-    if (priorPath === undefined) delete process.env.CLAUDE_PATH;
-    else process.env.CLAUDE_PATH = priorPath;
-    await rm(cwd, { recursive: true, force: true });
-  });
-  const started = turnGate();
-  const handedOff = turnGate();
-  const h = createHarness([], undefined, {
-    runPrimaryTurn: async (live, { prompt }) => {
-      for await (const event of live.session.stream(prompt)) {
-        if (event.transcript?.text === 'working') started.resolve();
-        if (event.transcript?.text?.startsWith('Project update — lead action required'))
-          handedOff.resolve();
-      }
-    },
-  });
-  h.setProvider(new ClaudeProvider());
-  t.after(() => h.lifecycle.closeAll());
-  await h.lifecycle.createAutomatic({ ...createCommand('working'), provider: 'claude', cwd }, main);
-  await started.promise;
-  project.port.steer = h.lifecycle.steerRunningTurn.bind(h.lifecycle);
-  await project.streaming(main, true);
-  await project.finish(child.appSessionId, 'Parsed the config.');
-  await handedOff.promise;
-  await drain();
-  assert.equal(project.state.saved[0]?.pending.length, 0);
-  assert.equal(project.state.saved[0]?.delivery, undefined);
-  await project.projects.userStopped(main);
-  await h.lifecycle.interrupt(main);
-  await requireLive(h, main).turn.turnPromise;
-  await drain();
-  assert.equal(project.state.saved[0]?.threads[1]?.unread, true);
-  assert.equal(project.projects.listThreads(main).threads[0]?.unread, true);
-  assert.equal(project.state.saved[0]?.pending.length, 0, 'handoff stays settled');
 });
 
 test('queued identities reach real Droid, Claude and Codex mappers on creation and resume', async (t) => {
@@ -3301,84 +3181,45 @@ test('a report refused during a context relaunch never joins the typed prompt qu
   await h.lifecycle.closeAll();
 });
 
-test('a report refused after lead Stop restores its ids and delivers once when the user continues', async (t) => {
-  const project = await projectHarness(t);
-  const { main } = await project.root();
-  const child = await project.projects.spawn(main, { ...projectInput, title: 'Listing' });
-  const h = createHarness();
-  t.after(() => h.lifecycle.closeAll());
-  const provider = queueCreate(h, main);
-  const turn = provider.deferNextStream();
-  await h.lifecycle.create(createCommand('working'));
-  await provider.waitForPrompts(1);
-  const live = requireLive(h, main);
-  const refusal = turnGate();
-  let attempts = 0;
-  live.session.steer = async () => {
-    attempts += 1;
-    await refusal.promise;
-    return false;
+test('a Codex thread resumes only with the Project tools it was started with', async () => {
+  const codex: Provider = {
+    kind: 'codex',
+    create: () => Promise.reject(new Error('unexpected create')),
+    fork: () => Promise.reject(new Error('unexpected fork')),
+    resume: () => Promise.reject(new Error('unexpected resume')),
+    readUsage: () => Promise.reject(new Error('unexpected usage read')),
   };
-  project.port.steer = h.lifecycle.steerRunningTurn.bind(h.lifecycle);
-  project.port.deliver = h.lifecycle.deliverScheduled.bind(h.lifecycle);
-  await project.streaming(main, true);
-  await project.finish(child.appSessionId, 'I ran `ls /` and listed the folders.');
-  await drain();
-  assert.equal(project.state.saved[0].pending.length, 0);
-  assert.equal(project.state.saved[0].delivery, undefined);
-  await h.lifecycle.interrupt(main);
-  await project.projects.userStopped(main);
-  turn.resolve();
-  await live.turn.turnPromise;
-  await project.streaming(main, false);
-  refusal.resolve();
-  await drain();
-  const pending = structuredClone(project.state.saved[0].pending);
-  assert.equal(pending.length, 1);
-  assert.equal(pending[0].replyId, project.state.saved[0].threads[1].replyId);
-  assert.equal(project.state.saved[0].threads[1].unread, true);
-  project.projects.capacityChanged();
-  await drain();
-  assert.equal(attempts, 1);
-  assert.deepEqual(project.state.saved[0].pending, pending);
-  assert.deepEqual(provider.prompts, ['working']);
-  await project.projects.userContinued(main);
-  await drain();
-  assert.equal(provider.prompts.length, 2);
-  assert.match(provider.prompts[1], /I ran `ls \/`/);
-  assert.equal(project.state.saved[0].pending.length, 0);
-  assert.equal(project.state.saved[0].threads[1].unread, undefined);
-  project.projects.sessionAvailable(main);
-  await drain();
-  assert.equal(provider.prompts.length, 2);
-});
-
-test('recovering a bound queued thread uses its adopted provider for the original task', async (t) => {
-  const saved = wakeProject();
-  saved.pending = [];
-  saved.threads[1] = queuedThread('worker', 1);
-  const h = createHarness();
-  t.after(() => h.lifecycle.closeAll());
-  const provider = queueCreate(h, 'adopted-provider');
-  await h.lifecycle.createAutomatic(createCommand(''), 'worker');
-  const adopted = requireLive(h, 'worker');
-  h.registry.updateSummary('worker', { phase: 'paused', streaming: false });
-  const project = await projectHarness(t, [saved], false);
-  project.sessions.set('main', projectSummary('main'));
-  project.port.get = (id) => h.registry.getCanonicalSummary(id) ?? project.sessions.get(id);
-  project.port.isLive = (id) => h.registry.getLive(id) !== undefined;
-  project.port.deliver = async (...args) => {
-    const receipt = await h.lifecycle.deliverScheduled(...args);
-    if (receipt.status === 'accepted') await project.streaming('worker', true);
-    return receipt;
-  };
-  project.sessions.set('worker', { ...adopted.summary });
-  project.projects.historyReady();
-  await drain();
-  assert.equal(project.launched.length, 0, 'no second provider is created');
-  assert.equal(requireLive(h, 'worker'), adopted);
-  assert.equal(h.lifecycle.runtimeLoad().live, 1);
-  assert.equal(provider.prompts.length, 1);
-  assert.match(provider.prompts[0], /Build the feature/);
-  assert.equal(project.state.saved[0].threads[1].queuedSpawn, undefined);
+  const cases = [
+    // Its Project was archived or deleted, so the chat now opens with no role.
+    {
+      stored: 'lead-1',
+      role: undefined,
+      refusal: /holds Project tools its Project no longer gives/,
+    },
+    { stored: 'lead-1', role: 'lead', refusal: /holds Project tools its Project no longer gives/ },
+    { stored: undefined, role: 'lead', refusal: /has no Project tools/ },
+    {
+      stored: 'worker-1',
+      role: 'worker',
+      refusal: /holds Project tools its Project no longer gives/,
+    },
+  ] as const;
+  for (const { stored, role, refusal } of cases) {
+    const h = createHarness(
+      [summary('lead', 'lead', { provider: 'codex', ...(stored ? { projectTools: stored } : {}) })],
+      undefined,
+      {
+        startLocalMcpServers: () =>
+          Promise.resolve({ servers: [], configs: [], ...(role ? { projectRole: role } : {}) }),
+      },
+    );
+    h.setProvider(codex);
+    assert.equal(await h.lifecycle.resume('lead'), undefined);
+    const messages = h.events.flatMap((event) => (event.type === 'error' ? [event.message] : []));
+    assert.ok(
+      messages.some((message) => refusal.test(message)),
+      messages.join('\n'),
+    );
+    assert.ok(!messages.some((message) => /unexpected resume/.test(message)));
+  }
 });

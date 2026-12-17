@@ -19,6 +19,7 @@ import {
   type MessageOptions,
   type MissionFeature,
   type TokenUsage,
+  type ToolInfo,
   type UpdateSessionSettingsOptions,
   type UpdateSessionSettingsResult,
 } from '@factory/droid-sdk/node';
@@ -129,6 +130,7 @@ export interface FactorySession {
   listCommands(): Promise<ListCommandsResult>;
   listMcpServers(): Promise<ListMcpServersResult>;
   listMcpTools(): Promise<ListMcpToolsResult>;
+  listTools(): Promise<ToolInfo[]>;
   addMcpServer(
     params: Omit<Parameters<DaemonSessionController['addMcpServer']>[0], 'sessionId'>,
   ): Promise<AddMcpServerResult>;
@@ -524,6 +526,17 @@ export class RuntimeDroidSession implements FactorySession {
 
   listMcpTools(): Promise<ListMcpToolsResult> {
     return this.controller.listMcpTools(this.sessionId);
+  }
+
+  // Mirrors the SDK session's own listing, which names each tool by the id
+  // its settings accept.
+  async listTools(): Promise<ToolInfo[]> {
+    const { tools } = await this.controller.listTools(this.sessionId);
+    return tools.map(({ llmId, currentlyAllowed, ...tool }) => ({
+      ...tool,
+      id: llmId,
+      allowed: currentlyAllowed,
+    }));
   }
 
   addMcpServer(

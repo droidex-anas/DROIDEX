@@ -77,6 +77,8 @@ interface Props {
   chatSessions: SessionSummary[];
   pinnedSessions: SessionSummary[];
   isFiltered: boolean;
+  // While a Project is open an empty Chats section is only noise.
+  hideEmptyChats?: boolean;
   activeAppSessionId: string | null;
   renderRow: (session: SessionSummary) => ReactNode;
   isWorking: (session: SessionSummary) => boolean;
@@ -95,6 +97,7 @@ export function SidebarWorkspaceList({
   chatSessions,
   pinnedSessions,
   isFiltered,
+  hideEmptyChats = false,
   activeAppSessionId,
   renderRow,
   isWorking,
@@ -343,7 +346,7 @@ export function SidebarWorkspaceList({
 
       {/* Chats — plain, folder-less conversations */}
       {(() => {
-        if (isFiltered && chatSessions.length === 0) return null;
+        if ((isFiltered || hideEmptyChats) && chatSessions.length === 0) return null;
         const open = !collapsed.has('__chats__');
         return (
           <div>

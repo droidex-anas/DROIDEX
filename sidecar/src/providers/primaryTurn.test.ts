@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import type { LiveSession } from '../SessionLifecycle.js';
+import { fixture as devinFixture } from '../testing/devinProviderFixture.js';
 import { runPrimaryTurn, type PrimaryTurnDependencies } from './primaryTurn.js';
 
 // A turn whose prompt is still being stored until `storePrompt` is called.
@@ -47,10 +48,102 @@ function turnUnderTest() {
   return { liveSession, dependencies, streamed, storePrompt: () => storePrompt() };
 }
 
+test('ACP disconnect before child exit returns the unsent delivery as stale', async (t) => {
+  const h = await devinFixture(t);
+  const session = await h.create();
+  const { liveSession, dependencies } = turnUnderTest();
+  liveSession.session = session;
+  const typed = liveSession.turn.beginTypedTurn();
+  const outcomes: string[] = [];
+  await runPrimaryTurn(dependencies, liveSession, {
+    prompt: 'unsent',
+    appStarted: {},
+    refuseTurn: () => false,
+    onTurnStart: () => session['client'].connection.close(),
+    delivery: {
+      isCurrent: () => true,
+      accepted: () => outcomes.push('accepted'),
+      declined: (reason) => outcomes.push(reason),
+    },
+  });
+  assert.deepEqual(outcomes, ['stale']);
+  assert.equal(typed.refused, true);
+  assert.equal(session['client'].isClosed, false);
+  await session.closed;
+});
+
+test('Auto-fix regains its restrictions after a delegated turn finishes during setup', async () => {
+  const { liveSession, dependencies, storePrompt } = turnUnderTest();
+  const state = liveSession.turn;
+  const typed = state.beginTypedTurn();
+  let restricted;
+  liveSession.session.stream = async function* (_prompt, _mentions, _autoFix, canSend) {
+    const reply = state.beginDelegatedTurn(Promise.resolve());
+    state.endDelegatedTurn();
+    state.releaseDelegatedTurn(reply);
+    if (canSend?.()) restricted = typed.autoFix;
+    yield { done: true };
+  };
+  const turn = runPrimaryTurn(dependencies, liveSession, {
+    prompt: 'Fix CI',
+    autoFix: true,
+    refuseTurn: () => false,
+  });
+  storePrompt();
+  await turn;
+  assert.equal(restricted, true);
+  assert.equal(typed.autoFix, false);
+});
+
+for (const scheduled of [true, false]) {
+  test(`a delegated turn during setup ${scheduled ? 'returns a delivery' : 'delays an interactive prompt'}`, async () => {
+    const { liveSession, dependencies, streamed, storePrompt } = turnUnderTest();
+    const ownership = liveSession.turn.beginTypedTurn();
+    const outcomes: string[] = [];
+    let starts = 0;
+    const state = liveSession.turn;
+    liveSession.session.stream = async function* (prompt, _mentions, _autoFix, canSend) {
+      if (!state.delegatedTurn) {
+        const reply = state.beginDelegatedTurn(Promise.resolve());
+        assert.equal(canSend?.(), false);
+        state.endDelegatedTurn();
+        state.releaseDelegatedTurn(reply);
+        return;
+      }
+      if (canSend?.()) {
+        streamed.push(prompt);
+        yield { done: true };
+      }
+    };
+    const turn = runPrimaryTurn(dependencies, liveSession, {
+      prompt: 'work',
+      refuseTurn: () => false,
+      onTurnStart: () => starts++,
+      delivery: scheduled
+        ? {
+            isCurrent: () => true,
+            accepted: () => outcomes.push('accepted'),
+            declined: (reason) => outcomes.push(reason),
+          }
+        : undefined,
+    });
+    await new Promise((resolve) => setImmediate(resolve));
+    storePrompt();
+    await turn;
+    assert.equal(starts, 1);
+    assert.equal(!!ownership.refused, scheduled);
+    assert.deepEqual(streamed, scheduled ? [] : ['work']);
+    assert.deepEqual(outcomes, scheduled ? ['stale'] : []);
+  });
+}
+
 test('a Stop that lands while the prompt is being stored keeps the turn from starting', async () => {
   const { liveSession, dependencies, streamed, storePrompt } = turnUnderTest();
 
-  const turn = runPrimaryTurn(dependencies, liveSession, { prompt: 'do the work' });
+  const turn = runPrimaryTurn(dependencies, liveSession, {
+    prompt: 'do the work',
+    refuseTurn: () => false,
+  });
   liveSession.turn.requestStop();
   storePrompt();
   await turn;
@@ -70,6 +163,7 @@ test('a scheduled delivery withdrawn while its prompt is stored is declined', as
 
   const turn = runPrimaryTurn(dependencies, liveSession, {
     prompt: 'from the project',
+    refuseTurn: () => false,
     delivery,
     announce: true,
   });

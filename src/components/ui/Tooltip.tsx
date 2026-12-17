@@ -1,6 +1,14 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import {
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+} from 'react';
 import { createPortal } from 'react-dom';
-import type { Side } from '@floating-ui/react';
+import type { Placement } from '@floating-ui/react';
 import { cn } from './cn';
 import { useLayerPresence } from './useLayerPresence';
 import { usePopoverPosition } from './usePopoverPosition';
@@ -32,9 +40,12 @@ const PANEL_CLASS = {
 interface TooltipProps {
   label: ReactNode;
   children: ReactNode;
-  placement?: Side;
+  /** A side, or a side and an edge, such as `right-start` beside a list row. */
+  placement?: Placement;
   /** Layout of the wrapper around `children` (shrink, min-width, flex). */
   className?: string;
+  /** Offsets of a wrapper the class places over a row, such as a row's hover action. */
+  style?: CSSProperties;
   /** Shows nothing for now, keeping the wrapper so the control is not remounted when it shows again. */
   disabled?: boolean;
   /** A card's wrapper stays inline, so a link inside it keeps wrapping with the text around it. */
@@ -47,6 +58,7 @@ export function Tooltip({
   children,
   placement = 'top',
   className = 'shrink-0',
+  style,
   disabled = false,
   variant = 'label',
 }: TooltipProps) {
@@ -60,7 +72,7 @@ export function Tooltip({
   const open = wanted && !disabled;
   const presence = useLayerPresence(open, layerRef, label, !replaced);
   const shown = presence.state !== 'closed';
-  const { setFloating, floatingStyles, side, isPositioned } = usePopoverPosition({
+  const { setFloating, floatingStyles, side, isPositioned, anchorHidden } = usePopoverPosition({
     open: shown,
     anchorRef,
     placement,
@@ -108,13 +120,40 @@ export function Tooltip({
 
   useEffect(() => clearTimer, []);
 
+  // A focused control that scrolls out of sight keeps its focus, so nothing
+  // else would take away what describes it.
+  useEffect(() => {
+    if (!isPositioned || !anchorHidden) return;
+    window.clearTimeout(timerRef.current);
+    setWanted(false);
+  }, [isPositioned, anchorHidden]);
+
+  // Escape hides what hovering showed without moving the pointer. The key goes
+  // on to a dialog or menu underneath, which still closes as it would.
+  useEffect(() => {
+    if (!open) return;
+    const hideOnEscape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      window.clearTimeout(timerRef.current);
+      setWanted(false);
+    };
+    window.addEventListener('keydown', hideOnEscape, true);
+    return () => {
+      window.removeEventListener('keydown', hideOnEscape, true);
+    };
+  }, [open]);
+
   // The wrapped control takes focus, so it carries the description, not the wrapper.
   useLayoutEffect(() => {
     if (!open) return;
     const described = anchorRef.current?.firstElementChild;
-    described?.setAttribute('aria-describedby', id);
+    if (!described) return;
+    // Added to a description the control already has, such as its keyboard help.
+    const own = described.getAttribute('aria-describedby');
+    described.setAttribute('aria-describedby', own ? `${own} ${id}` : id);
     return () => {
-      described?.removeAttribute('aria-describedby');
+      if (own) described.setAttribute('aria-describedby', own);
+      else described.removeAttribute('aria-describedby');
     };
   }, [open, id]);
 
@@ -123,6 +162,7 @@ export function Tooltip({
       <span
         ref={anchorRef}
         className={cn(variant === 'label' && 'inline-flex', className)}
+        style={style}
         onMouseEnter={scheduleShow}
         onMouseLeave={scheduleHide}
         onPointerDownCapture={close}

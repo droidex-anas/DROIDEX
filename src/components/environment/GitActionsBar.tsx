@@ -1,3 +1,4 @@
+import { AutoFixPr } from '../AutoFixPr';
 import { useEffect, useState } from 'react';
 import { ArrowUp, GitPullRequestCreate, ChevronRight, GitCommit } from '@droidex/icons';
 import { PrStateIcon } from './GithubIcons';
@@ -26,6 +27,7 @@ export function GitActionsBar({
   githubReady,
   hasPr,
   pr,
+  appSessionId,
   onOpenPr,
   onChanged,
   onPrCreated,
@@ -37,6 +39,7 @@ export function GitActionsBar({
   githubReady: boolean;
   hasPr: boolean;
   pr: PullRequest | null;
+  appSessionId?: string;
   onOpenPr: () => void;
   onChanged: () => void;
   onPrCreated?: () => void;
@@ -139,16 +142,19 @@ export function GitActionsBar({
           down by a row. Only an open (or draft) PR takes the slot — a merged
           or closed detection leaves the create action available. */}
       {githubReady && hasPr && pr ? (
-        <Row
-          icon={<PrStateIcon kind={prKind(pr)} size={16} checks={pr.checks} />}
-          label={`#${String(pr.number)} ${pr.title}`}
-          labelClassName="tabular-nums"
-          title={`${pr.title} — view checks and comments`}
-          onClick={onOpenPr}
-          trailing={
-            <ChevronRight className="size-icon-sm text-muted/60 transition-colors group-hover:text-secondary" />
-          }
-        />
+        <>
+          <Row
+            icon={<PrStateIcon kind={prKind(pr)} size={16} checks={pr.checks} />}
+            label={`#${String(pr.number)} ${pr.title}`}
+            labelClassName="tabular-nums"
+            title={`${pr.title} — view checks and comments`}
+            onClick={onOpenPr}
+            trailing={
+              <ChevronRight className="size-icon-sm text-muted/60 transition-colors group-hover:text-secondary" />
+            }
+          />
+          {appSessionId && <AutoFixPr surface="panel" appSessionId={appSessionId} pr={pr} />}
+        </>
       ) : (
         isGitHub &&
         githubReady &&

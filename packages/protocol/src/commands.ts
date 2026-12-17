@@ -1,3 +1,4 @@
+import type { PrAutoFixSet } from './pullRequests.js';
 import type { CanvasCommand } from './canvas.js';
 import type { ProjectCommand } from './projects.js';
 import type { AutomationBridgeCommand } from './automations.js';
@@ -30,6 +31,8 @@ import type { SidebarResult } from './sidebar.js';
 export type ClientCommand =
   | CanvasCommand
   | ProjectCommand
+  | PrAutoFixSet
+  | { type: 'pr_autofix.check'; appSessionId: string }
   | AutomationBridgeCommand
   | LibraryCommand
   | McpClientCommand

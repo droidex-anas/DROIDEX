@@ -14,7 +14,6 @@ const TOOL_SURFACES: Record<UtilityTool, LazySurface> = {
   files: 'files',
   canvas: 'canvas',
   agents: 'agents',
-  threads: 'threads',
   background: 'background',
   side: 'sideChats',
   'pull-request': 'pullRequestPane',

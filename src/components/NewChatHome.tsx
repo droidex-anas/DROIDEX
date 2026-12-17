@@ -5,16 +5,14 @@
 
 import { Suspense, useEffect, useState, type ReactNode } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Button } from './ui/Button';
 import { ProductSwitch } from './composer/ProductSwitch';
 import { SKETCH_INK as INK, SKETCH_MARK as MARK, StarterTiles, type Starter } from './StarterTile';
 import type { NewChatStart } from './chatViewState';
-import { useStoreApi, useStoreDispatch } from '../hooks/useStore';
+import { useStoreDispatch } from '../hooks/useStore';
 import { preloadLazySurface } from '../lib/chunkPreloader';
 import { LazyCanvasTabName, LazyRecentCanvases } from '../lib/lazySurfaces';
 import { DESIGN_STARTERS, StarterSketch } from '../features/canvas/designStarters';
 import { NewChatMark } from '../features/new-chat/NewChatMark';
-import { PROJECT_STARTERS } from '../features/projects/projectStarters';
 
 // Each entry seeds the beginning of a prompt (it never sends), so the user
 // just continues typing the specifics.
@@ -164,7 +162,6 @@ export function NewChatHeading({ start, folder }: { start: NewChatStart; folder?
         <Swap start={start} align="items-end">
           <h1 className="max-w-lg text-center text-title text-primary">
             {start.kind === 'chat' && greeting(folder)}
-            {start.kind === 'project' && 'Start a project'}
             {start.kind === 'design' &&
               (start.canvasId === null ? (
                 'What should we design?'
@@ -177,12 +174,6 @@ export function NewChatHeading({ start, folder }: { start: NewChatStart; folder?
                 </>
               ))}
           </h1>
-          {start.kind === 'project' && (
-            <p className="mt-3 max-w-md text-center text-body text-muted">
-              Say what you want done. Its chat plans the work, asks you what it needs to know, and
-              runs the parts that can go in parallel as threads.
-            </p>
-          )}
         </Swap>
       </div>
     </div>
@@ -203,20 +194,10 @@ export function NewChatStarters({
   onPreview: (prompt: string | null) => void;
 }) {
   const dispatch = useStoreDispatch();
-  const store = useStoreApi();
   const product = start.kind === 'design' ? 'design' : 'chat';
   useEffect(() => {
     if (product === 'design') warmDesign();
   }, [product]);
-  const startChatInstead = () => {
-    const draft = store.getState().draftChat;
-    dispatch({
-      type: 'START_CHAT',
-      cwd: draft?.cwd ?? '',
-      executionMode: draft?.executionMode ?? 'local',
-      ...(draft?.branch ? { branch: draft.branch } : {}),
-    });
-  };
 
   return (
     // Grows a little more than the view above it, which lifts the composer
@@ -264,22 +245,6 @@ export function NewChatStarters({
               <Suspense fallback={null}>
                 <LazyRecentCanvases />
               </Suspense>
-            </div>
-          )}
-          {start.kind === 'project' && (
-            <div className="flex w-full flex-col items-center gap-6">
-              <div className="w-full">
-                <StarterTiles
-                  starters={PROJECT_STARTERS}
-                  onPick={(prompt) => {
-                    dispatch({ type: 'SEED_COMPOSER', text: prompt });
-                  }}
-                  onPreview={onPreview}
-                />
-              </div>
-              <Button variant="ghost" onClick={startChatInstead}>
-                Start a chat instead
-              </Button>
             </div>
           )}
         </Swap>

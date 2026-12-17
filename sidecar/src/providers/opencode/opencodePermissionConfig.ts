@@ -1,98 +1,167 @@
+import { OUTSIDE_CHATS_SERVER, OUTSIDE_SECRETS_SERVER } from '@droidex/protocol';
 import { childEnv } from '../../childEnv.js';
+import { PROJECT_MCP_SERVER_NAME } from '../../projects/projectMcpPolicy.js';
 
-const READ_PERMISSION = {
-  '*': 'allow',
-  '*.env': 'ask',
-  '*.env.*': 'ask',
-  '*.env.example': 'allow',
-} as const;
+type Effect = 'allow' | 'ask' | 'deny';
+interface Rule {
+  action: string;
+  resource: string;
+  effect: Effect;
+}
 
-const READ_ONLY_PERMISSIONS = {
-  read: READ_PERMISSION,
-  glob: 'allow',
-  grep: 'allow',
-  list: 'allow',
-  question: 'allow',
-  todowrite: 'allow',
-} as const;
+function rule(action: string, effect: Effect, resource = '*'): Rule {
+  return { action, resource, effect };
+}
 
-// OpenCode 1.18.30 deep-merges config keys in place. Every built-in key that
-// can mutate, execute, delegate, or otherwise need DROIDEX approval must be
-// present explicitly; a later user key would otherwise beat the wildcard.
-// `task` is denied rather than asked because ACP child sessions never reach the
-// parent session registry, so their permission requests cannot be answered.
-const CONTROLLED_PERMISSIONS = {
-  edit: 'ask',
-  bash: 'ask',
-  task: 'deny',
-  webfetch: 'ask',
-  websearch: 'ask',
-  skill: 'ask',
-  lsp: 'ask',
-  execute: 'deny',
-  doom_loop: 'ask',
-  plan_enter: 'ask',
-  plan_exit: 'ask',
-  workflow_tool_approval: 'ask',
-  external_directory: 'ask',
-} as const;
+const readOnly = [
+  ...['read', 'glob', 'grep', 'list'].map((action) => rule(action, 'allow')),
+  rule('read', 'ask', '*.env'),
+  rule('read', 'ask', '*.env.*'),
+  rule('read', 'allow', '*.env.example'),
+];
+const sessionReads = [...readOnly, rule('question', 'allow'), rule('todowrite', 'allow')];
+// ACP child sessions cannot ask DROIDEX for approval.
+const session = [
+  rule('*', 'ask'),
+  ...sessionReads,
+  rule('task', 'deny'),
+  rule('subagent', 'deny'),
+  rule('execute', 'deny'),
+];
+const projectTools = rule(`${PROJECT_MCP_SERVER_NAME}-*`, 'allow');
+const policies = {
+  session,
+  projectLead: [rule('*', 'deny'), projectTools],
+  projectRescue: [rule('*', 'deny'), ...readOnly, projectTools],
+};
 
-const DENIED_SUBAGENT_PERMISSIONS = Object.fromEntries(
-  Object.keys(CONTROLLED_PERMISSIONS).map((permission) => [permission, 'deny']),
-);
+function effect(value: unknown): value is Effect {
+  return value === 'allow' || value === 'ask' || value === 'deny';
+}
 
-// Agent-scoped rules are required: a user-level edit or wildcard rule is later
-// than Plan mode's deny rules in OpenCode 1.18.30 and would replace them.
-const BUILD_PERMISSION = {
-  '*': 'ask',
-  ...READ_ONLY_PERMISSIONS,
-  ...CONTROLLED_PERMISSIONS,
-} as const;
+function inheritedRules(value: unknown): Rule[] {
+  if (Array.isArray(value))
+    return value.flatMap((entry: unknown) =>
+      isJsonObject(entry) &&
+      typeof entry.action === 'string' &&
+      typeof entry.resource === 'string' &&
+      effect(entry.effect)
+        ? [rule(entry.action, entry.effect, entry.resource)]
+        : [],
+    );
+  if (effect(value)) return [rule('*', value)];
+  if (!isJsonObject(value)) return [];
+  return Object.entries(value).flatMap(([action, resources]) => {
+    if (effect(resources)) return [rule(action, resources)];
+    if (!isJsonObject(resources)) return [];
+    return Object.entries(resources).flatMap(([resource, permission]) =>
+      effect(permission) ? [rule(action, permission, resource)] : [],
+    );
+  });
+}
 
 const SESSION_CONFIG = {
-  default_agent: 'build',
   // OpenCode's todowrite tool is off unless asked for; its list is the plan card.
   experimental: { todo: true },
-  permission: BUILD_PERMISSION,
-  agent: {
-    build: {
-      disable: false,
-      hidden: false,
-      permission: BUILD_PERMISSION,
-    },
-    plan: {
-      disable: false,
-      hidden: false,
-      permission: {
-        ...BUILD_PERMISSION,
-        edit: 'deny',
-      },
-    },
-    general: {
-      permission: {
-        '*': 'deny',
-        ...READ_ONLY_PERMISSIONS,
-        ...DENIED_SUBAGENT_PERMISSIONS,
-      },
-    },
+  // The servers agents outside DROIDEX reach it through stay off in its own
+  // chats, wherever the user's OpenCode config defines them.
+  mcp: {
+    [OUTSIDE_SECRETS_SERVER]: { enabled: false },
+    [OUTSIDE_CHATS_SERVER]: { enabled: false },
   },
-} as const;
+};
 
 type JsonObject = Record<string, unknown>;
 
+export type OpenCodePolicy = keyof typeof policies;
+
+// Remove this serializer when OpenCode 1.x CLI support ends. Its deep merge
+// keeps explicit built-in grants ahead of a wildcard unless we overwrite them.
+function v1Permissions(rules: Rule[], inherited: unknown) {
+  const fallback = rules[0].effect;
+  const actions = isJsonObject(inherited) ? Object.keys(inherited) : [];
+  const permissions: JsonObject = {
+    '*': fallback,
+    ...Object.fromEntries(actions.map((action) => [action, fallback])),
+    edit: fallback,
+    bash: fallback,
+    webfetch: fallback,
+    websearch: fallback,
+    skill: fallback,
+    lsp: fallback,
+    doom_loop: fallback,
+    plan_enter: fallback,
+    plan_exit: fallback,
+    workflow_tool_approval: fallback,
+    external_directory: fallback,
+    task: 'deny',
+    subagent: 'deny',
+    execute: 'deny',
+  };
+  for (const { action, resource, effect } of rules) {
+    if (action === 'read') {
+      const read = permissions.read;
+      permissions.read = { ...(isJsonObject(read) ? read : {}), [resource]: effect };
+    } else permissions[action] = effect;
+  }
+  return permissions;
+}
+
 /** The environment to hand an OpenCode ACP process. */
-export function openCodeEnvironment(base: NodeJS.ProcessEnv = process.env): Record<string, string> {
-  const env = childEnv(base);
-  const existingContent = parseJsonObject(env.OPENCODE_CONFIG_CONTENT);
-  const existingPermission = parsePermission(env.OPENCODE_PERMISSION);
+export function openCodeEnvironment(
+  base: NodeJS.ProcessEnv = process.env,
+  policy: OpenCodePolicy = 'session',
+  extraEnv?: Readonly<Record<string, string>>,
+  version?: string,
+): Record<string, string> {
+  const inherited = childEnv(base);
+  const existingContent = parseJsonObject(inherited.OPENCODE_CONFIG_CONTENT);
+  const existingPermission = parsePermission(inherited.OPENCODE_PERMISSION);
+  const env = { ...inherited, ...extraEnv };
   delete env.OPENCODE_PERMISSION;
 
   const config = mergeJson(existingContent ?? {}, SESSION_CONFIG);
-  if (existingPermission)
-    config.permission = mergeJson(
-      isJsonObject(config.permission) ? config.permission : {},
-      existingPermission,
-    );
+  config.default_agent = 'build';
+  const rules = policies[policy];
+  const v1 = /^[01]\.\d+\.\d+/.test(version ?? '');
+  const agentKey = v1 ? 'agent' : 'agents';
+  if (v1) {
+    delete config.permissions;
+    delete config.agents;
+    config.permission = v1Permissions(rules, config.permission);
+  } else {
+    delete config.permission;
+    delete config.agent;
+    // OpenCode takes the last matching rule. Inherited grants cannot widen the policy.
+    config.permissions = [
+      ...inheritedRules(config.permissions),
+      ...inheritedRules(existingPermission),
+      ...rules,
+    ];
+  }
+  const agents = isJsonObject(config[agentKey]) ? config[agentKey] : {};
+  for (const name of ['build', 'plan', 'general']) {
+    const agent = isJsonObject(agents[name]) ? agents[name] : {};
+    let permissions = rules;
+    if (policy === 'session' && name === 'plan') permissions = [...rules, rule('edit', 'deny')];
+    if (policy === 'session' && name === 'general')
+      permissions = [rule('*', 'deny'), ...sessionReads];
+    if (v1) {
+      delete agent.permissions;
+      delete agent.disabled;
+      agent.permission = v1Permissions(permissions, agent.permission);
+    } else {
+      delete agent.permission;
+      delete agent.disable;
+      agent.permissions = [...inheritedRules(agent.permissions), ...permissions];
+    }
+    if (name !== 'general') {
+      agent[v1 ? 'disable' : 'disabled'] = false;
+      agent.hidden = false;
+    }
+    agents[name] = agent;
+  }
+  config[agentKey] = agents;
   env.OPENCODE_CONFIG_CONTENT = JSON.stringify(config);
   return env;
 }
@@ -124,8 +193,6 @@ function mergeJson(base: JsonObject, override: JsonObject): JsonObject {
   const merged: JsonObject = {};
   for (const [key, value] of Object.entries(base))
     if (!Object.hasOwn(override, key)) merged[key] = value;
-  // Permission rule order is significant. Override keys are inserted after
-  // untouched base keys so the harness policy composes as the later ruleset.
   for (const [key, value] of Object.entries(override)) {
     const current = base[key];
     merged[key] = isJsonObject(current) && isJsonObject(value) ? mergeJson(current, value) : value;

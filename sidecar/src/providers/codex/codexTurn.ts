@@ -3,11 +3,13 @@ import { isAbsolute } from 'node:path';
 import type { NormalizedEvent } from '../../normalize.js';
 import type { Autonomy, ProviderMention } from '@droidex/protocol';
 
+import type { ProjectRole } from '../../projects/projectMcpPolicy.js';
 import type { ProviderModelSettings, SteerOutcome } from '../session.js';
 import { codexAutonomy, codexSandboxPolicy } from './codexApprovals.js';
 
 export interface TurnSettings {
   autonomy: Autonomy;
+  projectRole?: ProjectRole['role'];
   model: ProviderModelSettings;
   // The model the thread resolved to, which is what a cleared model goes back
   // to: a turn's overrides stick to the thread, so omitting the field would
@@ -22,7 +24,7 @@ export function turnStartParams(
   mentions: ProviderMention[] | undefined,
   settings: TurnSettings,
 ) {
-  const { approvalPolicy, sandbox } = codexAutonomy(settings.autonomy);
+  const { approvalPolicy, sandbox } = codexAutonomy(settings.autonomy, settings.projectRole);
   const model = settings.model.modelId ?? settings.threadModel;
   return {
     threadId,

@@ -37,6 +37,7 @@ function toolCategory(
   args: unknown,
   { file, pattern, query }: { file?: string; pattern?: string; query?: string },
 ): ToolCat {
+  if (droidexTool(name)) return 'other';
   const { server, tool } = splitToolName(name ?? '');
   const n = tool.toLowerCase();
   if (/create|write|new/.test(n)) return 'create';
@@ -122,7 +123,7 @@ const CAT_VERBS: Record<Exclude<ToolCat, 'other'>, [done: string, live: string]>
 
 // `mcp__claude_browser__navigate` → "Navigate"; `preview_start` → "Preview
 // start"; `TodoWrite` → "Todo write".
-function humanizeToolName(tool: string): string {
+export function humanizeToolName(tool: string): string {
   const words = tool
     .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
     .replace(/[_\-.]+/g, ' ')
@@ -145,19 +146,52 @@ function toolObjectKind(
 // Past this many, a row of loaded tools says how many instead of naming each.
 const NAMED_LOADED_TOOLS = 3;
 
-// A tool search that names its tools (`select:server___tool_a,server___tool_b`)
-// loads those definitions rather than searching, so it reads as the tools it
-// loaded, by their readable names, with the server as the source when they
-// all share one.
-function loadedTools(args: Record<string, unknown>): ToolCallLabel | null {
-  const query = typeof args.query === 'string' ? args.query.trim() : '';
+/** A tool a tool search loaded, by its readable name and server. */
+export interface LoadedTool {
+  name: string;
+  server?: string;
+}
+
+// `mcp__server__tool`, `server___tool`, or Droid's `server__tool`.
+export function loadedTool(entry: string): LoadedTool {
+  let { server, tool } = splitToolName(entry);
+  const droid = server ? null : /^(.+?)__(.+)$/.exec(entry);
+  if (droid) [, server, tool] = droid;
+  // DROIDEX's own servers go by the names the app gives them ("Library"); its
+  // chats and Projects server is the app itself.
+  const own = server && /^droidex[_-](.+)$/.exec(server)?.[1];
+  if (own) server = own === 'sessions' ? 'DROIDEX' : humanizeToolName(own);
+  return {
+    name: humanizeToolName(tool),
+    ...(server && { server: server.replace(/[_-]+/g, ' ') }),
+  };
+}
+
+/** The tools a tool search that names them (`select:server__a,server__b`) loaded. */
+export function selectedToolsOf(name: string | undefined, args: unknown): string[] {
+  // `ToolSearch` on Claude Code and Droid; other harnesses may spell it `tool_search`.
+  if (name?.replace(/[^a-z]/gi, '').toLowerCase() !== 'toolsearch') return [];
+  const query = toolArgString(args, 'query')?.trim() ?? '';
   const match = /^select:(.+)$/i.exec(query);
-  if (!match) return null;
-  const tools = match[1]
+  if (!match) return [];
+  return match[1]
     .split(',')
     .map((entry) => entry.trim())
-    .filter(Boolean)
-    .map(splitToolName);
+    .filter(Boolean);
+}
+
+export function loadedToolsOf(name: string | undefined, args: unknown): LoadedTool[] {
+  return selectedToolsOf(name, args).map(loadedTool);
+}
+
+// A tool search that names its tools loads those definitions rather than
+// searching, so it reads as the tools it loaded, by their readable names,
+// with the server as the source when they all share one.
+function loadedTools(
+  name: string | undefined,
+  args: Record<string, unknown>,
+): ToolCallLabel | null {
+  const tools = loadedToolsOf(name, args);
   if (tools.length === 0) return null;
   const servers = new Set(tools.map((tool) => tool.server));
   const [server] = servers;
@@ -167,10 +201,20 @@ function loadedTools(args: Record<string, unknown>): ToolCallLabel | null {
     object:
       tools.length > NAMED_LOADED_TOOLS
         ? `${String(tools.length)} tools`
-        : tools.map((tool) => humanizeToolName(tool.tool)).join(', '),
+        : tools.map((tool) => tool.name).join(', '),
     objectKind: 'text',
-    source: servers.size === 1 && server ? server.replace(/[_-]+/g, ' ') : undefined,
+    source: servers.size === 1 ? server : undefined,
   };
+}
+
+/** Whether a loaded-tools row already names each tool and their one server. */
+export function namesEveryLoadedTool(name: string | undefined, args: unknown): boolean {
+  const tools = loadedToolsOf(name, args);
+  return (
+    tools.length > 0 &&
+    tools.length <= NAMED_LOADED_TOOLS &&
+    new Set(tools.map((tool) => tool.server)).size === 1
+  );
 }
 
 const SCRIPT_INPUT_OPENER = /^\/\/\s*@input:\s*\S+\s*<<\s*['"]?([^'"\s]+)['"]?\s*$/;
@@ -258,10 +302,54 @@ function describeScriptCall(
   return null;
 }
 
-export function describeToolCall(name?: string, args?: unknown): ToolCallLabel {
+/** What a finished call came back with, for the labels that name what it acted on. */
+export interface ToolCallOutcome {
+  output?: string;
+  failed?: boolean;
+}
+
+export type ProjectToolLabel = (
+  tool: string,
+  args: Record<string, unknown>,
+  outcome: ToolCallOutcome,
+) => ToolCallLabel;
+
+export function describeToolCall(
+  name?: string,
+  args?: unknown,
+  outcome: ToolCallOutcome = {},
+  labelProjectTool?: ProjectToolLabel,
+): ToolCallLabel {
+  const label = labelToolCall(name, args, outcome, labelProjectTool);
+  // DROIDEX's own tools already say what they did not do ("Didn't start").
+  if (!outcome.failed || label.verb.startsWith("Didn't")) return label;
+  // A server's tool goes by its own name ("Couldn't create issue"); a
+  // first-party one by what it does ("Couldn't read").
+  const { cat } = toolMeta(name, args);
+  const { server, tool } = splitToolName(name ?? '');
+  const action =
+    server || cat === 'other' ? humanizeToolName(droidexTool(name)?.tool ?? tool) : CAT_LABEL[cat];
+  return { ...label, verb: `Couldn't ${action.toLowerCase() || 'run the tool'}` };
+}
+
+function labelToolCall(
+  name: string | undefined,
+  args: unknown,
+  outcome: ToolCallOutcome,
+  labelProjectTool: ProjectToolLabel | undefined,
+): ToolCallLabel {
   const { cat, detail } = toolMeta(name, args);
   const a = toolArgRecord(args);
-  const loaded = loadedTools(a);
+  const droidex = droidexTool(name);
+  if (droidex?.family === 'chat') return chatToolLabel(droidex.tool, a, outcome);
+  if (droidex?.family === 'project') {
+    if (labelProjectTool) return labelProjectTool(droidex.tool, a, outcome);
+    const label = humanizeToolName(droidex.tool);
+    const object = detail || toolArgumentSummary(a);
+    return { verb: label, liveVerb: label, object, objectKind: object ? 'text' : 'none' };
+  }
+  if (droidex?.family === 'library') return libraryToolLabel(droidex.tool, a, outcome);
+  const loaded = loadedTools(name, a);
   if (loaded) return loaded;
   const scriptCall = describeScriptCall(name, a);
   if (scriptCall) return scriptCall;
@@ -291,6 +379,278 @@ export function describeToolCall(name?: string, args?: unknown): ToolCallLabel {
   if (said) return { ...said, objectKind: 'text', source };
   const [verb, liveVerb] = CAT_VERBS[cat];
   return { verb, liveVerb, object: detail, objectKind, source };
+}
+
+// DROIDEX's own MCP servers, under whatever prefix the harness gives them
+// (`droidex-sessions___`, `mcp__droidex-sessions__`, OpenCode's
+// `droidex-sessions-<id>_`): the sidebar chat tools, Project tools and the Library.
+const DROIDEX_TOOLS = [
+  {
+    family: 'chat',
+    pattern:
+      /droidex-sessions.*?(session_(?:start|list|read|send|stop)|check_limits|secret_(?:request|run|list)|pr_watch_(?:set|status))$/,
+  },
+  {
+    family: 'project',
+    pattern:
+      /droidex-project.*?_(library_search|library_add|start_agent|route|check_limits|message_agent|answer_agent|interrupt_agent|list_agents|read_handoff|resolve_task|update_plan|remember|pr_status|pr_watch_set|pr_watch_status|set_wake|ask_user|notify_user|rescue|move_task|report|ask|read_team|write_note|request_gate|read_transcript)$/,
+  },
+  {
+    family: 'library',
+    pattern:
+      /droidex-library.*?_(memory_(?:search|get|note|remember|update|retire)|artifact_(?:save|search|read))$/,
+  },
+] as const;
+const STARTED_TITLE_CHARS = 24;
+
+export interface DroidexTool {
+  family: (typeof DROIDEX_TOOLS)[number]['family'];
+  tool: string;
+}
+
+export function droidexTool(name?: string): DroidexTool | undefined {
+  for (const { family, pattern } of DROIDEX_TOOLS) {
+    const tool = pattern.exec(name ?? '')?.[1];
+    if (tool) return { family, tool };
+  }
+  return undefined;
+}
+
+/** A lead's notify_user call: words for the user, shown as the lead's own. */
+export function isProjectUpdateCall(event: { kind?: string; toolName?: string }): boolean {
+  if (event.kind !== 'tool_call') return false;
+  const droidex = droidexTool(event.toolName);
+  return droidex?.family === 'project' && droidex.tool === 'notify_user';
+}
+
+/** The lead's updates that reached the user: notify_user calls whose own result came back clean. */
+export function postedProjectUpdates(events: readonly TranscriptEvent[]): TranscriptEvent[] {
+  const posted = new Set(
+    events.flatMap((event) =>
+      event.kind === 'tool_result' && event.toolUseId && !event.isError && !event.interrupted
+        ? [event.toolUseId]
+        : [],
+    ),
+  );
+  return events.filter(
+    (event) =>
+      isProjectUpdateCall(event) && event.toolUseId !== undefined && posted.has(event.toolUseId),
+  );
+}
+
+function said(
+  failed: boolean | undefined,
+  verb: string,
+  liveVerb: string,
+  object: string,
+  refused: string,
+): ToolCallLabel {
+  return {
+    verb: failed ? refused : verb,
+    liveVerb,
+    object,
+    objectKind: object ? 'text' : 'none',
+  };
+}
+
+export const READ: Verbs = ['Read', 'Reading', 'read'];
+export const CHECKED: Verbs = ['Checked', 'Checking', 'check'];
+
+// A pull request's number, given as one or read from its URL.
+export function pullNumber(value: unknown): string | undefined {
+  if (typeof value === 'number') return String(value);
+  return typeof value === 'string' ? /\/pull\/(\d+)/.exec(value)?.[1] : undefined;
+}
+
+export function prWatchLabel(
+  tool: string,
+  args: Record<string, unknown>,
+  result: Record<string, unknown>,
+  failed: boolean | undefined,
+): ToolCallLabel {
+  const watch = recordOf(result.watch);
+  const pr = pullNumber(watch.prNumber) ?? pullNumber(watch.prUrl) ?? pullNumber(args.pr);
+  if (tool === 'pr_watch_status')
+    return phrase(failed, CHECKED, 'Auto-fix', pr ? `on PR #${pr}` : '');
+  const verbs: Verbs =
+    args.enabled === false
+      ? ['Turned off', 'Turning off', 'turn off']
+      : ['Turned on', 'Turning on', 'turn on'];
+  return phrase(failed, verbs, 'Auto-fix', pr ? `for PR #${pr}` : '');
+}
+
+export function cutTitle(value: unknown): string {
+  const named = typeof value === 'string' ? value.trim() : '';
+  return named.length > STARTED_TITLE_CHARS
+    ? `${named.slice(0, STARTED_TITLE_CHARS - 1).trimEnd()}\u2026`
+    : named;
+}
+
+/* A row says which chat a call acted on, and what came of it, by what the
+   tool answered; in flight, or refused, the call has none to give, and the
+   request's arguments stand in. */
+function chatToolLabel(
+  tool: string,
+  args: Record<string, unknown>,
+  { output, failed }: ToolCallOutcome,
+): ToolCallLabel {
+  const answer = toolAnswer(output);
+  const title = answer.title ?? 'a chat';
+  switch (tool) {
+    case 'session_start':
+      return said(
+        failed,
+        answer.delivery === 'waiting' ? 'Queued a chat' : 'Started a chat',
+        'Starting a chat',
+        startedChat(args),
+        "Didn't start a chat",
+      );
+    case 'session_list':
+      return phrase(failed, ['Listed', 'Listing', 'list'], 'chats');
+    case 'session_read':
+      return typeof args.wait_seconds === 'number' && args.wait_seconds > 0
+        ? phrase(failed, ['Waited', 'Waiting', 'wait'], 'on', title)
+        : phrase(failed, READ, '', title);
+    case 'session_send':
+      return sendLabel(args, answer.delivery, title, failed);
+    case 'session_stop':
+      return phrase(failed, ['Stopped', 'Stopping', 'stop'], '', title);
+    case 'secret_request':
+      return said(
+        failed,
+        'Asked you for',
+        'Asking you for',
+        cutTitle(args.label) || cutTitle(args.name) || 'a secret',
+        "Didn't get",
+      );
+    case 'secret_run': {
+      const argv = Array.isArray(args.argv)
+        ? args.argv.filter((arg) => typeof arg === 'string')
+        : [];
+      return {
+        verb: failed ? "Didn't run with a secret" : 'Ran with a secret',
+        liveVerb: 'Running with a secret',
+        object: argv.join(' '),
+        objectKind: argv.length > 0 ? 'command' : 'none',
+      };
+    }
+    case 'secret_list':
+      return phrase(failed, ['Listed', 'Listing', 'list'], 'saved secrets');
+    case 'pr_watch_set':
+    case 'pr_watch_status':
+      return prWatchLabel(tool, args, toolResult(output), failed);
+    default:
+      return phrase(failed, CHECKED, 'usage limits');
+  }
+}
+function sendLabel(
+  args: Record<string, unknown>,
+  delivery: string | undefined,
+  title: string,
+  failed?: boolean,
+): ToolCallLabel {
+  const asked = Array.isArray(args.answers) && args.answers.length > 0;
+  const liveVerb = asked ? 'Answering' : 'Messaging';
+  if (!(delivery ? delivery.endsWith('answered') : asked))
+    return {
+      verb: failed ? "Didn't message" : 'Messaged',
+      liveVerb,
+      object: title,
+      objectKind: 'text',
+    };
+  // 'already-answered': the question was answered before these answers landed.
+  const answered = !failed && delivery !== 'already-answered';
+  return {
+    verb: answered ? 'Answered' : "Didn't answer",
+    liveVerb,
+    object: `${title}'s question`,
+    objectKind: 'text',
+  };
+}
+
+function startedChat(args: Record<string, unknown>): string {
+  const cut = cutTitle(args.title);
+  return args.report_back === true && cut ? `${cut} · reports here` : cut;
+}
+
+// Done, live, and the bare verb a refusal negates: "Didn't check".
+export type Verbs = [done: string, live: string, base: string];
+
+export function phrase(
+  failed: boolean | undefined,
+  [done, live, base]: Verbs,
+  thing: string,
+  object = '',
+): ToolCallLabel {
+  const tail = thing ? ` ${thing}` : '';
+  return said(failed, done + tail, live + tail, object, `Didn't ${base}${tail}`);
+}
+
+function quoted(value: unknown): string {
+  const cut = cutTitle(value);
+  return cut ? `"${cut}"` : '';
+}
+
+/* The Library's memory and artifact tools, in ordinary chats. */
+function libraryToolLabel(
+  tool: string,
+  args: Record<string, unknown>,
+  { output, failed }: ToolCallOutcome,
+): ToolCallLabel {
+  const query = quoted(args.query);
+  switch (tool) {
+    case 'memory_search':
+    case 'artifact_search': {
+      const place = tool === 'memory_search' ? 'Library memory' : 'the Library';
+      return phrase(
+        failed,
+        ['Searched', 'Searching', 'search'],
+        query ? `${place} for` : place,
+        query,
+      );
+    }
+    case 'memory_get':
+      return phrase(failed, READ, 'a Library memory');
+    case 'artifact_read':
+      return phrase(failed, READ, '', quoted(toolResult(output).title) || 'a Library artifact');
+    case 'memory_note':
+      return phrase(failed, ['Noted', 'Noting', 'note'], '', quoted(args.text));
+    case 'memory_remember':
+      return phrase(failed, ['Remembered', 'Remembering', 'remember'], '', quoted(args.text));
+    case 'memory_update':
+      return phrase(failed, ['Corrected', 'Correcting', 'correct'], 'a Library memory');
+    case 'memory_retire':
+      return phrase(failed, ['Retired', 'Retiring', 'retire'], 'a Library memory');
+    default:
+      return phrase(
+        failed,
+        ['Saved', 'Saving', 'save'],
+        '',
+        `${quoted(args.title) || 'an artifact'} to the Library`,
+      );
+  }
+}
+
+function recordOf(value: unknown): Record<string, unknown> {
+  return value && typeof value === 'object' && !Array.isArray(value) ? { ...value } : {};
+}
+
+function toolAnswer(output?: string): { title?: string; delivery?: string } {
+  const result = toolResult(output);
+  const text = (value: unknown) => (typeof value === 'string' && value ? value : undefined);
+  return { title: text(result.title), delivery: text(result.delivery) };
+}
+
+export function toolResult(output?: string): Record<string, unknown> {
+  if (!output) return {};
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(output);
+  } catch {
+    // A refusal answers in words, not JSON.
+    return {};
+  }
+  return parsed && typeof parsed === 'object' ? { ...parsed } : {};
 }
 
 // A page's address without its scheme, "www." or query: "openai.com/security".
@@ -332,6 +692,74 @@ function describeLookup(
   return { verb, liveVerb, object: where ? `${pattern} in ${where}` : pattern };
 }
 
+/* ── Routine activity: read-only lookups that only say the agent looked.
+   Several in a row fold into one line that counts them by kind. ── */
+
+function times(count: number): string {
+  if (count === 1) return '';
+  return count === 2 ? ' twice' : ` ${String(count)} times`;
+}
+
+function counted(count: number, one: string, many: string): string {
+  return `${String(count)} ${count === 1 ? one : many}`;
+}
+
+const ROUTINE_PHRASES: Record<string, (count: number) => string> = {
+  list_agents: (n) => `Checked on the workers${times(n)}`,
+  read_handoff: (n) => `Read ${counted(n, 'handoff', 'handoffs')}`,
+  read_team: (n) => `Read ${counted(n, 'team file', 'team files')}`,
+  read_transcript: (n) => `Read the transcript${times(n)}`,
+  check_limits: (n) => `Checked usage limits${times(n)}`,
+  route: (n) => `Ranked harnesses for ${counted(n, 'task', 'tasks')}`,
+  pr_status: (n) => `Checked ${counted(n, 'pull request', 'pull requests')}`,
+  pr_watch_status: (n) => `Checked Auto-fix PR${times(n)}`,
+  library_search: (n) => `Searched the Library${times(n)}`,
+  artifact_read: (n) => `Read ${counted(n, 'Library entry', 'Library entries')}`,
+  session_list: (n) => `Listed chats${times(n)}`,
+  session_read: (n) => `Read ${counted(n, 'chat', 'chats')}`,
+  secret_list: (n) => `Listed saved secrets${times(n)}`,
+  WaitForScript: (n) => `Waited for a script${times(n)}`,
+};
+
+const ROUTINE_ALIASES = new Map([
+  ['memory_search', 'library_search'],
+  ['artifact_search', 'library_search'],
+  ['memory_get', 'artifact_read'],
+]);
+
+/** The kind of read-only lookup a call is, when it is one; calls of one kind count together. */
+export function routineKind(name?: string, args?: unknown): string | undefined {
+  const tool = droidexTool(name)?.tool ?? (isWaitForScriptTool(name) ? 'WaitForScript' : undefined);
+  // Waiting on a script or reading its status only looks; killing it is an action.
+  const action = toolArgString(args, 'action');
+  if (tool === 'WaitForScript' && action !== undefined && action !== 'wait' && action !== 'status')
+    return undefined;
+  if (!tool) return undefined;
+  // Searches of the Library and of its memory read as one kind, as do reads.
+  const kind = ROUTINE_ALIASES.get(tool) ?? tool;
+  return kind in ROUTINE_PHRASES ? kind : undefined;
+}
+
+// A folded run names up to three kinds; past that it names two and counts the
+// rest of the lookups.
+const NAMED_ROUTINE_KINDS = 3;
+
+/** One line for a folded run of lookups: "Checked on the workers twice, read 2 handoffs". */
+export function summarizeRoutine(kinds: readonly string[]): string {
+  const counts = new Map<string, number>();
+  for (const kind of kinds) counts.set(kind, (counts.get(kind) ?? 0) + 1);
+  const runs = [...counts];
+  const shown = runs.length > NAMED_ROUTINE_KINDS ? runs.slice(0, NAMED_ROUTINE_KINDS - 1) : runs;
+  const named = shown.map(([kind, count]) => ROUTINE_PHRASES[kind](count));
+  const rest = kinds.length - shown.reduce((sum, [, count]) => sum + count, 0);
+  if (rest > 0) named.push(`${String(rest)} more ${rest === 1 ? 'lookup' : 'lookups'}`);
+  return named
+    .map((phrase, index) =>
+      index === 0 ? phrase : phrase.charAt(0).toLowerCase() + phrase.slice(1),
+    )
+    .join(', ');
+}
+
 export type TodoStatus = 'completed' | 'in_progress' | 'pending';
 export interface TodoItem {
   text: string;
@@ -360,8 +788,9 @@ export function parseTodos(args: unknown): TodoItem[] {
   return items;
 }
 
-/* A tool that rewrites the agent's whole checklist. A project's `todo_add` and
-   `todo_done` each handle one reminder, so they read as their own rows. */
+/* A tool that rewrites the agent's whole checklist. The Projects beta's
+   `todo_add` and `todo_done`, still in saved chats, each handled one reminder,
+   so they read as their own rows. */
 export function isTodoTool(name = ''): boolean {
   return /todo/i.test(name) && !/todo_(add|done)$/.test(name);
 }
@@ -436,9 +865,9 @@ const ANSI_PATTERN =
   // eslint-disable-next-line no-control-regex -- ESC, CSI and BEL are the characters being matched
   /[\u001b\u009b][[\]()#;?]*(?:(?:[a-zA-Z\d]*(?:;[a-zA-Z\d]*)*)?\u0007|(?:\d{1,4}(?:;\d{0,4})*)?[\dA-PR-TZcf-ntqry=><~])/g;
 
-export function stripAnsi(s: string): string {
+export function stripAnsi(s: string, replacement = ''): string {
   // eslint-disable-next-line no-control-regex -- ESC is the character being matched
-  return s.replace(ANSI_PATTERN, '').replace(/\u001b[=>]/g, '');
+  return s.replace(ANSI_PATTERN, replacement).replace(/\u001b[=>]/g, replacement);
 }
 
 export function safeJson(value: unknown): string {

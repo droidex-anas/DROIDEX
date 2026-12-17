@@ -132,12 +132,7 @@ export interface LibraryUserProfile {
   updatedAt: number;
 }
 
-export type MemoryImportCategory =
-  | 'claude-memory'
-  | 'codex-memory'
-  | 'harness-instructions'
-  | 'droidex-notes'
-  | 'droidex-memory';
+export type MemoryImportCategory = 'claude-memory' | 'codex-memory' | 'harness-instructions';
 
 export interface MemoryImportSource {
   id: string;

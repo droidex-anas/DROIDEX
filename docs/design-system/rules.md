@@ -201,6 +201,7 @@ panel edge
 | Sidebar | 288 by default, resizable to 480; the Settings nav matches it ([Frame](#frame)) |
 | Page column | 672 reading (`max-w-page-reading`), 960 wide (`max-w-page-wide`) |
 | Reading column | transcript rows 736 (`max-w-transcript`); replies fill the row, edge to edge with cards and the composer |
+| Chat card | 560 (`max-w-chat-card`) for a card that reads as meters, not a table (usage limits); full width in a narrower panel |
 
 ## Colour budget
 

@@ -14,7 +14,7 @@ import {
   type StoredMessageLine,
   type StoredSessionStart,
 } from './sessionTranscriptParser.js';
-import type { SessionRole, TranscriptEvent } from '@droidex/protocol';
+import type { SessionRole, TimedPullRequestUpdate, TranscriptEvent } from '@droidex/protocol';
 import { readSessionNotices, sessionNoticesRevision } from './sessionNotices.js';
 import {
   CanvasToolPresentation,
@@ -173,6 +173,7 @@ interface LineScanResult {
   lineStarts: number[];
   userCandidateLines: number[];
   assistantTextCandidateLines: number[];
+  prAutofixCandidateLines: number[];
 }
 
 // Byte offset of every line start in the file plus lightweight byte-pattern
@@ -182,11 +183,17 @@ interface LineScanResult {
 // stall the sidecar event loop.
 async function scanLineStarts(path: string, size: number): Promise<LineScanResult> {
   if (size <= 0) {
-    return { lineStarts: [], userCandidateLines: [], assistantTextCandidateLines: [] };
+    return {
+      lineStarts: [],
+      userCandidateLines: [],
+      assistantTextCandidateLines: [],
+      prAutofixCandidateLines: [],
+    };
   }
   const starts = [0];
   const userCandidateLines: number[] = [];
   const assistantTextCandidateLines: number[] = [];
+  const prAutofixCandidateLines: number[] = [];
   const handle = await open(path, 'r');
   try {
     const buffer = Buffer.alloc(Math.min(size, LINE_SCAN_CHUNK_BYTES));
@@ -197,15 +204,18 @@ async function scanLineStarts(path: string, size: number): Promise<LineScanResul
       toolResult: false,
       assistant: false,
       text: false,
+      prAutofix: false,
     };
     let carry = Buffer.alloc(0);
     const finishLine = () => {
       if (flags.user && !flags.toolResult) userCandidateLines.push(currentLine);
       else if (flags.assistant && flags.text) assistantTextCandidateLines.push(currentLine);
+      if (flags.prAutofix) prAutofixCandidateLines.push(currentLine);
       flags.user = false;
       flags.toolResult = false;
       flags.assistant = false;
       flags.text = false;
+      flags.prAutofix = false;
       carry = Buffer.alloc(0);
       currentLine += 1;
     };
@@ -255,7 +265,12 @@ async function scanLineStarts(path: string, size: number): Promise<LineScanResul
   } finally {
     await handle.close();
   }
-  return { lineStarts: starts, userCandidateLines, assistantTextCandidateLines };
+  return {
+    lineStarts: starts,
+    userCandidateLines,
+    assistantTextCandidateLines,
+    prAutofixCandidateLines,
+  };
 }
 
 // One chain segment's transcript, parsed lazily from the tail. Opening scans
@@ -273,6 +288,7 @@ export class SessionTranscriptReader {
   private readonly lineStarts: number[];
   private readonly userCandidateLines: number[];
   private readonly assistantTextCandidateLines: number[];
+  private readonly prAutofixCandidateLines: number[];
   private readonly parsedLines = new Map<number, ParsedLine>();
   private readonly canvasBindings: CanvasToolBinding[];
   private cachedTurnOutline: SegmentTurnOutline | null = null;
@@ -299,12 +315,9 @@ export class SessionTranscriptReader {
     private readonly path: string,
     private readonly role: SessionRole,
     private readonly fullText: boolean,
-    scan: {
+    scan: LineScanResult & {
       mtimeMs: number;
       sizeBytes: number;
-      lineStarts: number[];
-      userCandidateLines: number[];
-      assistantTextCandidateLines: number[];
     },
   ) {
     this.mtimeMs = scan.mtimeMs;
@@ -312,6 +325,7 @@ export class SessionTranscriptReader {
     this.lineStarts = scan.lineStarts;
     this.userCandidateLines = scan.userCandidateLines;
     this.assistantTextCandidateLines = scan.assistantTextCandidateLines;
+    this.prAutofixCandidateLines = scan.prAutofixCandidateLines;
     this.noticesRevision = sessionNoticesRevision(providerSessionId);
     this.canvasBindingsRevision = canvasToolBindingsRevision(appSessionId);
     this.canvasBindings = readCanvasToolBindings(appSessionId);
@@ -322,6 +336,23 @@ export class SessionTranscriptReader {
 
   get lineCount(): number {
     return this.lineStarts.length;
+  }
+
+  pullRequestUpdates(): TimedPullRequestUpdate[] {
+    if (this.role !== 'primary') return [];
+    const updates: TimedPullRequestUpdate[] = [];
+    const file: LazyFile = { fd: null };
+    try {
+      for (const line of this.prAutofixCandidateLines) {
+        for (const event of this.parseLine(file, line).events) {
+          if (event.role === 'primary' && event.pullRequestUpdate)
+            updates.push({ ts: event.ts, update: event.pullRequestUpdate });
+        }
+      }
+    } finally {
+      if (file.fd !== null) closeSync(file.fd);
+    }
+    return updates;
   }
 
   // Build and memoize the lightweight turn outline for this segment by parsing

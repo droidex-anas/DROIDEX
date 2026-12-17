@@ -10,15 +10,11 @@ import {
 } from '@factory/droid-sdk';
 
 import { claudeCanUseTool } from './providers/claude/claudePermissions.js';
-import type { ServerEvent } from '@droidex/protocol';
+import { classifyPermission } from './providers/droid/droidPermissions.js';
+import type { ProviderKind, ServerEvent } from '@droidex/protocol';
 import { writeProviderConversation } from './testing/historyCharacterizationSupport.js';
 import { createSessionManagerTestContext } from './testing/sessionManagerTestContext.js';
-import {
-  harness as projectHarness,
-  input as projectInput,
-  drain,
-  deferred,
-} from './testing/projectServiceHarness.js';
+import { deferred } from './testing/deferred.js';
 import { sessionSummary } from './testing/sessionSummaryFixture.js';
 import {
   approvalRequests,
@@ -34,6 +30,35 @@ test('provider interactions stop admitting work when session close begins', () =
   assert.equal(interactions.isActive(), true);
   live.closePromise = new Promise<void>(() => undefined);
   assert.equal(interactions.isActive(), false);
+});
+
+test('closing, closed and aborted native approvals cancel without recording a user answer', async () => {
+  for (const state of ['closing', 'closed', 'aborted']) {
+    const h = createInteractionsHarness();
+    const live = h.addLiveSession('worker');
+    const controller = new AbortController();
+    const pending = h.interactions.interactionsFor({ id: 'worker' }).requestApproval({
+      request: classifyPermission('worker', 'r', permissionInput('cmd')),
+      confirmationType: 'exec',
+      signal: controller.signal,
+    });
+    if (state === 'closing') live.closePromise = Promise.resolve();
+    if (state === 'closed') Object.assign(live.session, { isClosed: true });
+    if (state === 'aborted') controller.abort();
+    const taken = await h.interactions.respondToApproval(
+      'worker',
+      'r',
+      'proceed_once',
+      true,
+      assert.fail,
+    );
+    assert.equal(taken, false, state);
+    assert.equal(await pending, 'cancel');
+    assert.deepEqual(
+      h.emitted.filter((event) => event.type === 'interaction.cancelled'),
+      [{ type: 'interaction.cancelled', appSessionId: 'worker', requestId: 'r' }],
+    );
+  }
 });
 
 function specApprovalInput(
@@ -624,7 +649,7 @@ test('plan approval persists its selected autonomy before settlement and restore
   }
 });
 
-test('close preserves current interaction lifetime and forgets unresolved state at unregister', async () => {
+test('close cancels late approvals and forgets unresolved questions at unregister', async () => {
   const h = createSessionManagerTestContext();
   let releaseClose = (): void => undefined;
 
@@ -654,7 +679,7 @@ test('close preserves current interaction lifetime and forgets unresolved state 
       true,
     );
 
-    // A permission asked while close is in flight still settles normally.
+    // The provider still needs a resolution while close is in flight.
     const permissionHandler = provider.handlers.permissionHandler;
     assert.ok(permissionHandler);
     let permissionSettlements = 0;
@@ -672,7 +697,7 @@ test('close preserves current interaction lifetime and forgets unresolved state 
       requestId: approval.requestId,
       outcome: 'proceed_once',
     });
-    assert.equal(await permission, ToolConfirmationOutcome.ProceedOnce);
+    assert.equal(await permission, ToolConfirmationOutcome.Cancel);
     assert.equal(permissionSettlements, 1);
 
     // A question still open at unregister is forgotten: a reply after resume
@@ -743,66 +768,6 @@ test('an owner can decide a native permitted action once, but cannot approve a s
   assert.equal(await dangerous, ToolConfirmationOutcome.Cancel);
 });
 
-test("a project lead's approval targets the provider request and publishes its blocked state", async (t) => {
-  const h = await projectHarness(t);
-  const { main } = await h.root();
-  const child = await h.projects.spawn(main, projectInput);
-  const interactions = createInteractionsHarness();
-  const actor = interactions.addLiveSession(main);
-  actor.summary.autonomy = 'high';
-  interactions.addLiveSession(child.appSessionId);
-  h.port.pendingApproval = interactions.interactions.pendingApproval.bind(
-    interactions.interactions,
-  );
-  h.port.approveFor = interactions.interactions.approveFor.bind(interactions.interactions);
-  const pending = Promise.resolve(
-    interactions.permissionHandler({ id: child.appSessionId })(permissionInput('edit-request')),
-  );
-  const request = latestApprovalRequest(interactions.emitted);
-  await h.projects.observe({ type: 'approval.requested', request });
-  await drain();
-  const view = h.projects
-    .list()[0]
-    .threads.find((thread) => thread.appSessionId === child.appSessionId);
-  assert.equal(view?.state, 'approval');
-  assert.deepEqual(view?.approval, { requestId: request.requestId, summary: 'pwd' });
-  assert.equal(h.sent.length, 1);
-  assert.match(h.sent[0].prompt, /needs approval/);
-  await assert.rejects(
-    h.projects.approve(main, child.appSessionId, 'old-request', 'allow'),
-    /no longer waiting/,
-  );
-  assert.equal(
-    (await h.projects.approve(main, child.appSessionId, request.requestId, 'deny')).state,
-    'working',
-  );
-  assert.equal(await pending, ToolConfirmationOutcome.Cancel);
-  await drain();
-  assert.equal(h.sent.length, 1);
-  const gate = deferred();
-  h.state.gate = gate.promise;
-  const second = Promise.resolve(
-    interactions.permissionHandler({ id: child.appSessionId })(permissionInput('another')),
-  );
-  const nextRequest = latestApprovalRequest(interactions.emitted);
-  await h.projects.observe({ type: 'approval.requested', request: nextRequest });
-  await drain();
-  await interactions.interactions.respondToApproval(
-    child.appSessionId,
-    nextRequest.requestId,
-    'refuse',
-  );
-  gate.resolve();
-  assert.equal(await second, ToolConfirmationOutcome.Cancel);
-  await drain();
-  assert.equal(
-    h.steered.length,
-    0,
-    'a request answered during admission cannot wake the lead again',
-  );
-  assert.equal(h.state.saved[0].pending.length, 0);
-});
-
 test('lead approvals cannot disable a worker sandbox', async () => {
   const h = createInteractionsHarness();
   const lead = h.addLiveSession('lead');
@@ -835,28 +800,67 @@ test('lead approvals cannot disable a worker sandbox', async () => {
   assert.equal(result.behavior, 'deny');
 });
 
-test('Stop on a lead discards an approval follow-up still awaiting its provider', async (t) => {
-  const h = await projectHarness(t);
-  const { main } = await h.root();
-  const child = await h.projects.spawn(main, projectInput);
-  const request = {
-    appSessionId: child.appSessionId,
-    requestId: 'request',
-    kind: 'exec' as const,
-    title: 'pwd',
-    detail: 'pwd',
-    canAlwaysAllow: false,
-    raw: {},
-  };
-  h.state.approvals.set(child.appSessionId, request);
-  const gate = deferred();
-  h.port.approveFor = async () => {
-    await gate.promise;
-    return true;
-  };
-  const deciding = h.projects.approve(main, child.appSessionId, 'request', 'deny', 'Do this next');
-  await h.projects.userStopped(main);
-  gate.resolve();
-  assert.deepEqual(await deciding, { state: 'stopped' });
-  assert.equal(h.state.saved[0].pending.length, 0);
+test('Project lead approvals cross harnesses without changing ordinary approval policy', async () => {
+  const h = createInteractionsHarness();
+  const lead = h.addLiveSession('lead');
+  lead.summary.provider = 'claude';
+  lead.summary.autonomy = 'high';
+  const worker = h.addLiveSession('worker');
+  const interactions = h.interactions.interactionsFor({ id: 'worker' });
+  const providers: ProviderKind[] = ['codex', 'devin', 'opencode', 'droid'];
+  for (const provider of providers) {
+    worker.summary.provider = provider;
+    const kind = provider === 'codex' || provider === 'droid' ? 'exec' : 'edit';
+    const pending = interactions.requestApproval({
+      request: {
+        appSessionId: 'worker',
+        requestId: provider,
+        kind,
+        title: 'Worker permission',
+        detail: kind === 'exec' ? 'pwd' : 'notes.md',
+        canAlwaysAllow: false,
+        raw: null,
+      },
+      confirmationType: kind,
+      ...(provider === 'codex'
+        ? {}
+        : { canApproveFor: (actor) => actor.provider === provider && actor.autonomy === 'high' }),
+    });
+    await assert.rejects(
+      h.interactions.approveFor('lead', 'worker', provider, 'allow'),
+      /autonomy/,
+    );
+    assert.equal(
+      await h.interactions.approveFor('lead', 'worker', provider, 'allow', { projectLead: true }),
+      true,
+    );
+    assert.equal(await pending, 'proceed_once');
+  }
+
+  for (const confirmationType of ['exit_spec_mode', 'spec']) {
+    const pending = interactions.requestApproval({
+      request: {
+        appSessionId: 'worker',
+        requestId: 'plan',
+        kind: 'spec',
+        title: 'Approve plan',
+        detail: 'Plan',
+        canAlwaysAllow: false,
+        raw: null,
+      },
+      confirmationType,
+    });
+    await assert.rejects(
+      h.interactions.approveFor('lead', 'worker', 'plan', 'allow', { projectLead: true }),
+      /Ask the user/,
+    );
+    assert.equal(h.interactions.pendingApproval('worker', 'plan')?.kind, 'spec');
+    await h.interactions.handle({
+      type: 'approval.respond',
+      appSessionId: 'worker',
+      requestId: 'plan',
+      outcome: 'proceed_once',
+    });
+    assert.equal(await pending, 'proceed_once');
+  }
 });

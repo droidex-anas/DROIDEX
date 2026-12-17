@@ -91,6 +91,62 @@ process.on('message', (raw) => {
   }
 }
 
+test('ordinary sessions share a daemon while workers keep their reserved port environment', async () => {
+  await withFakeDaemon(
+    'droid-worker-environment-',
+    {
+      setup: `import { appendFileSync } from 'node:fs';`,
+      onRequest: `
+        if (req.method === 'daemon.initialize_session' || req.method === 'daemon.load_session') {
+          appendFileSync(process.env.TEST_LOG, JSON.stringify({
+            pid: process.pid, ports: process.env.DROIDEX_PORT_RANGE ?? null,
+          }) + '\\n');
+        }
+      `,
+    },
+    async ({ dir, runtime }) => {
+      const log = join(dir, 'environment.jsonl');
+      const previousLog = process.env.TEST_LOG;
+      process.env.TEST_LOG = log;
+      try {
+        const first = await runtime.createSession({
+          cwd: dir,
+          interactionMode: 'auto',
+          extraEnv: { DROIDEX_OUTPUTS: join(dir, 'first-outputs') },
+        });
+        const workerEnv = { DROIDEX_PORT_RANGE: '4100-4109' };
+        const worker = await runtime.createSession({
+          cwd: dir,
+          interactionMode: 'auto',
+          extraEnv: workerEnv,
+        });
+        const second = await runtime.createSession({
+          cwd: dir,
+          interactionMode: 'auto',
+          extraEnv: { DROIDEX_OUTPUTS: join(dir, 'second-outputs') },
+        });
+        await worker.close();
+        const resumed = await runtime.loadSession(worker.sessionId, { extraEnv: workerEnv });
+
+        const [firstDaemon, workerDaemon, secondDaemon, resumedDaemon] = readFileSync(log, 'utf8')
+          .trim()
+          .split('\n')
+          .map((line) => JSON.parse(line) as { pid: number; ports: string | null });
+        assert.deepEqual(secondDaemon, firstDaemon);
+        assert.equal(firstDaemon.ports, null);
+        assert.equal(workerDaemon.ports, '4100-4109');
+        assert.equal(resumedDaemon.ports, workerDaemon.ports);
+        assert.notEqual(workerDaemon.pid, firstDaemon.pid);
+        assert.notEqual(resumedDaemon.pid, workerDaemon.pid);
+        await Promise.all([first.close(), second.close(), resumed.close()]);
+      } finally {
+        if (previousLog === undefined) delete process.env.TEST_LOG;
+        else process.env.TEST_LOG = previousLog;
+      }
+    },
+  );
+});
+
 test('concurrent non-interactive loads cannot steal ownership, and loads wait for pending close', async () => {
   await withFakeDaemon(
     'droid-concurrent-load-',

@@ -125,6 +125,7 @@ import {
 } from '../features/providers/providerIdentity';
 import AutonomySelector from './AutonomySelector';
 import { Chip } from './ui/Chip';
+import { Tooltip } from './ui/Tooltip';
 import { Popover } from './ui/Popover';
 import { LazyBoundary } from './ui/LazyBoundary';
 import { AUTONOMY_LABELS, missionStartAllowed } from '../lib/autonomy';
@@ -147,7 +148,6 @@ import { useSessionWorkingDirectory } from '../hooks/useSessionWorkingDirectory'
 import type { ChildSessionInfo } from '../hooks/storeChildSession';
 import { useRuntimeHealth } from '../hooks/useRuntimeHealth';
 import { toast } from '../lib/toast';
-import { createProject } from '../features/projects/client';
 
 // The live-markdown editor is a heavy chunk of the bundle, so it loads on
 // first composer paint rather than blocking the app's initial JavaScript.
@@ -280,10 +280,6 @@ const LazyFeedbackModal = lazy(async () => {
   return { default: module.FeedbackModal };
 });
 
-// What a project started by voice is first told, before anything is said.
-const VOICE_PROJECT_TASK =
-  'The user is about to say the goal of this project out loud, in a voice conversation on this chat. Until they do there is nothing to plan: reply with one short question asking what this project should get done.';
-
 type SessionBasket = Record<string, unknown> & {
   activeSession: SessionSummary | null | undefined;
 };
@@ -352,7 +348,6 @@ function resolvePromptPlaceholder(options: {
   missionPreview: boolean;
   hasActiveSession: boolean;
   hasTargetChild: boolean;
-  projectDraft: boolean;
   isSpecMode: boolean;
   designComposer: boolean;
   placeholder: string | undefined;
@@ -362,9 +357,6 @@ function resolvePromptPlaceholder(options: {
     return options.hasTargetChild
       ? 'Steer the selected child session…'
       : 'Direct the orchestrator…';
-  }
-  if (options.projectDraft) {
-    return 'What should this project get done?  (/ for skills, @ for files)';
   }
   if (options.isSpecMode) return 'Describe what to build in spec mode...';
   if (options.placeholder !== undefined) return options.placeholder;
@@ -408,6 +400,7 @@ export default function PromptInput({
   compact = false,
   placeholder,
   designTools,
+  modelControl,
   centered = false,
 }: {
   // The chat this composer writes into; null drafts a new chat.
@@ -420,6 +413,8 @@ export default function PromptInput({
   placeholder?: string;
   /** Controls a Design surface adds to the Design composer's row, after the design system. */
   designTools?: ReactNode;
+  /** Takes the model chip's place, for a chat whose harness and model another owner picks, such as a Project's lead. */
+  modelControl?: ReactNode;
   /** The composer stands mid-page with room below it, so its pickers open downward. */
   centered?: boolean;
 }) {
@@ -669,15 +664,12 @@ export default function PromptInput({
   const composerProvider = activeSession?.provider ?? draftProvider;
   const droidComposer = composerProvider === 'droid';
   const specComposer = supportsSpecMode(composerProvider);
-  // A project's lead runs in auto mode, so a project draft offers no spec.
-  const draftingProject = !activeSession && state.draftChat?.project === true;
   // For an existing chat session the mode is whatever the session actually is
   // (so a chat reopened in spec mode shows Spec); only fall back to the global
   // compose flag while drafting a brand-new chat.
   const isSpecMode =
     specComposer && activeSession?.sessionPurpose !== 'mission-control'
-      ? activeSession?.interactionMode === 'spec' ||
-        (!activeSession && state.specMode && !draftingProject)
+      ? activeSession?.interactionMode === 'spec' || (!activeSession && state.specMode)
       : false;
   const visibleTarget: VisibleSessionTarget = useStoreSelector(
     (current) =>
@@ -782,7 +774,6 @@ export default function PromptInput({
     canToggleSessionSpec: activeSession?.sessionPurpose !== 'mission-control',
     composerProvider,
     isSpecMode,
-    draftingProject,
     primaryActionsEnabled,
     selectVisualize: () => {
       setVisualizeSelected(true);
@@ -1027,20 +1018,9 @@ export default function PromptInput({
   const missionPreview =
     droidComposer &&
     (activeSession ? activeSession.sessionPurpose === 'mission-control' : state.missionControlMode);
-  // A new project is drafted in this same composer; its first message starts
-  // the project's lead instead of an ordinary chat.
-  const projectDraft = draftingProject && !missionPreview;
-  // The clientRef of a project this composer is starting, so a second send or
-  // a press of the orb cannot start another while it is on its way.
-  const projectStartRef = useRef<string | null>(null);
-  const releaseProjectStart = (clientRef: string) => {
-    if (projectStartRef.current === clientRef) projectStartRef.current = null;
-  };
-
   const designComposer = state.designComposer;
   const draftAutonomy: Autonomy = draftSessionAutonomy({
     design: designComposer,
-    project: projectDraft,
     override: state.draftAutonomy,
     appDefault: state.defaultAutonomy,
   });
@@ -1234,13 +1214,6 @@ export default function PromptInput({
         },
       };
     }
-    if (projectDraft)
-      return {
-        kind: 'project',
-        pendingStart: projectStartRef,
-        releaseStart: releaseProjectStart,
-        start: startProject,
-      };
     return { kind: 'chat', interactionMode: isSpecMode ? 'spec' : 'auto' };
   };
 
@@ -1317,7 +1290,6 @@ export default function PromptInput({
           start: startTurnStarting,
           stop: stopTurnStarting,
           armTimeout: armTurnStartingTimeout,
-          isWaitingFor: (clientRef) => turnStartingClientRef.current === clientRef,
           trackPending: (clientRef) => {
             if (turnStartingClientRef.current === clientRef)
               turnStartingPendingRegisteredRef.current = true;
@@ -1688,14 +1660,12 @@ export default function PromptInput({
   const viewerSrc = viewerPath === null ? null : imageSrc(viewerPath, cwd);
   // The "Start in" repo/worktree/branch row only applies while drafting a brand
   // new chat; it renders as the top section of the composer card.
-  const showStartIn =
-    !activeSession && !missionPreview && (!!cwd || projectDraft || designComposer);
+  const showStartIn = !activeSession && !missionPreview && (!!cwd || designComposer);
   const enterSteers = state.liveEnterBehavior === 'steer';
   const promptPlaceholder = resolvePromptPlaceholder({
     missionPreview,
     hasActiveSession: Boolean(activeSession),
     hasTargetChild: targetChildSessionId !== null,
-    projectDraft,
     isSpecMode,
     designComposer,
     placeholder,
@@ -1729,53 +1699,6 @@ export default function PromptInput({
   // arrives. `registered` marks the point where the wait can be read from the
   // store, which is what tells an abandoned create from one still being
   // prepared.
-  /* Starts a project's lead under this composer's clientRef, so it opens like
-     any chat started here. A worktree the start cut becomes the draft's folder
-     first, so a retry after a failure reuses it instead of cutting another. */
-  const startProject = (
-    clientRef: string,
-    project: {
-      title: string;
-      prompt: string;
-      dir: string;
-      selectedDir: string;
-      draft: AppState['draftChat'];
-    },
-    onFailed: () => void,
-  ) => {
-    // Only the draft this start came from moves onto the worktree it cut; one
-    // the user has since replaced or left stays as it is.
-    const now = store.getState();
-    if (
-      project.dir &&
-      project.dir !== project.selectedDir &&
-      now.activeAppSessionId === null &&
-      now.draftChat === project.draft
-    ) {
-      dispatch({ type: 'SET_DRAFT_WORKSPACE', cwd: project.dir, executionMode: 'local' });
-    }
-    createProject(
-      {
-        title: project.title,
-        prompt: project.prompt,
-        provider: draftProvider,
-        ...draftModelSettings,
-        autonomy: draftAutonomy,
-        ...(project.dir ? { cwd: project.dir } : {}),
-      },
-      clientRef,
-    )
-      .catch((error: unknown) => {
-        const message = error instanceof Error ? error.message : String(error);
-        dispatch({ type: 'SESSION_CREATE_FAILED', clientRef, message });
-        toast.error(`The project could not start: ${message}`);
-        onFailed();
-      })
-      .finally(() => {
-        releaseProjectStart(clientRef);
-      });
-  };
-
   // The orb: talk to the chat that is open, or start one and talk to that. A
   // chat created this way opens with no prompt, so the first request is the
   // spoken one.
@@ -1784,22 +1707,20 @@ export default function PromptInput({
       voice.openOn(activeSession.appSessionId);
       return;
     }
-    if (voiceAwaiting.current || (projectDraft && projectStartRef.current)) return;
+    if (voiceAwaiting.current) return;
     const clientRef = newClientRef();
     voiceAwaiting.current = { clientRef, registered: false };
-    if (projectDraft) projectStartRef.current = clientRef;
     const draftAtStart = store.getState().draftChat;
     const originHoldId = holdComposeOrigin();
     void (async () => {
       // Named for now by when it started; the first thing said in it renames it.
-      const placeholder = `${projectDraft ? 'Voice project' : 'Voice chat'} ${new Date().toLocaleTimeString(
-        [],
-        { hour: '2-digit', minute: '2-digit' },
-      )}`;
+      const placeholder = `Voice chat ${new Date().toLocaleTimeString([], {
+        hour: '2-digit',
+        minute: '2-digit',
+      })}`;
       const preparation = await prepareDraftCwd(draftAtStart?.cwd ?? '', clientRef, placeholder);
       if (!preparation.ok) {
         voiceAwaiting.current = null;
-        releaseProjectStart(clientRef);
         return;
       }
       // A chat only takes focus when the renderer is waiting for it, and the
@@ -1815,24 +1736,6 @@ export default function PromptInput({
         canvas: draftAtStart?.canvas,
       });
       if (voiceAwaiting.current?.clientRef === clientRef) voiceAwaiting.current.registered = true;
-      if (projectDraft) {
-        // The lead is briefed by its first prompt, which a spoken goal never
-        // reaches, so it starts on a turn that asks for the goal instead.
-        startProject(
-          clientRef,
-          {
-            title: placeholder,
-            prompt: VOICE_PROJECT_TASK,
-            dir: preparation.path,
-            selectedDir: draftAtStart?.cwd ?? '',
-            draft: draftAtStart,
-          },
-          () => {
-            voiceAwaiting.current = null;
-          },
-        );
-        return;
-      }
       if (references.canvasKey === NEW_CANVAS_KEY) {
         oweCreatedCanvasChoice(clientRef);
         oweCreatedCanvasSeed(clientRef);
@@ -1858,7 +1761,6 @@ export default function PromptInput({
         // orb works again. The failure itself is reported by the command that
         // raised it.
         voiceAwaiting.current = null;
-        releaseProjectStart(clientRef);
       })
       .finally(() => {
         dispatch({ type: 'RELEASE_COMPOSE_ORIGIN', holdId: originHoldId });
@@ -1949,18 +1851,17 @@ export default function PromptInput({
   const autonomyControl = (() => {
     if (targetChild) {
       return (
-        <span
-          className="flex h-control-sm shrink-0 items-center px-2.5 text-label text-muted"
-          title={
+        <Tooltip
+          label={
             targetChild.autonomy
               ? `Child session autonomy: ${AUTONOMY_LABELS[targetChild.autonomy]}`
               : 'Child autonomy is managed by the provider until the session is opened'
           }
         >
-          <span>
+          <span className="flex h-control-sm shrink-0 items-center px-2.5 text-label text-muted">
             {targetChild.autonomy ? AUTONOMY_LABELS[targetChild.autonomy] : 'Provider managed'}
           </span>
-        </span>
+        </Tooltip>
       );
     }
     if (!showsAutonomy) return null;
@@ -2420,7 +2321,7 @@ export default function PromptInput({
           )}
           {designTools}
           <div ref={modelControlsRef} className="ml-auto flex shrink-0 items-center gap-1">
-            {modelPicker}
+            {modelControl ?? modelPicker}
             {!editsRoles && (
               <ReasoningChip
                 appSessionId={appSessionId}

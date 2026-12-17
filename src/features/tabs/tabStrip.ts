@@ -41,16 +41,16 @@ export type TabPage =
   | { kind: 'chat'; appSessionId: string }
   | { kind: 'new-chat'; draft: NewChatDraft | null }
   | { kind: 'tiles'; grid: TileGrid }
-  | { kind: 'projects' }
   | { kind: 'pull-requests' }
   | { kind: 'automations' }
+  | { kind: 'project'; projectId: string }
   | { kind: 'library' };
 
 // What a tab puts in front: its page, or its focused tile's when it is split.
 export type FocusedPage = Exclude<TabPage, { kind: 'tiles' }>;
 export type ViewPage = Extract<
   TabPage,
-  { kind: 'projects' | 'pull-requests' | 'automations' | 'library' }
+  { kind: 'pull-requests' | 'automations' | 'project' | 'library' }
 >;
 
 export interface Tab {
@@ -96,7 +96,7 @@ export type TabAction =
 
 export type LivePageSource = Pick<
   AppState,
-  'mainView' | 'activeAppSessionId' | 'draftChat' | 'tabStrip'
+  'mainView' | 'activeProjectId' | 'activeAppSessionId' | 'draftChat' | 'tabStrip'
 >;
 export type ProductSource = LivePageSource & Pick<AppState, 'chatMetadata'>;
 export type TabStripSource = ProductSource & Pick<AppState, 'sessions'>;
@@ -114,16 +114,19 @@ export function initialTabStrip(): TabStrip {
 
 function liveFocusedPage(state: LivePageSource): FocusedPage {
   switch (state.mainView) {
-    case 'projects':
     case 'pull-requests':
     case 'automations':
     case 'library':
       return { kind: state.mainView };
+    case 'project':
+      if (state.activeProjectId) return { kind: 'project', projectId: state.activeProjectId };
+      break;
     case 'session':
-      return state.activeAppSessionId
-        ? { kind: 'chat', appSessionId: state.activeAppSessionId }
-        : { kind: 'new-chat', draft: state.draftChat };
+      break;
   }
+  return state.activeAppSessionId
+    ? { kind: 'chat', appSessionId: state.activeAppSessionId }
+    : { kind: 'new-chat', draft: state.draftChat };
 }
 
 export function activeTab(strip: TabStrip): Tab | undefined {
@@ -244,12 +247,16 @@ export function selectedChats(state: Pick<AppState, 'activeAppSessionId' | 'tabS
   return state.activeAppSessionId ? [state.activeAppSessionId, ...beside] : beside;
 }
 
-/** The chats the session view shows; a full-content view shows none. */
-export function chatsOnScreen(state: Omit<LivePageSource, 'draftChat'>): string[] {
-  return state.mainView === 'session' ? selectedChats(state) : [];
+type ChatsOnScreenSource = Omit<LivePageSource, 'draftChat' | 'activeProjectId'> &
+  Pick<AppState, 'projectFeeds'>;
+
+/** The chats the session or Project view shows; any other full-content view shows none. */
+export function chatsOnScreen(state: ChatsOnScreenSource): string[] {
+  if (state.mainView === 'session') return selectedChats(state);
+  return state.mainView === 'project' ? state.projectFeeds : [];
 }
 
-type ChatVisibilitySource = Omit<LivePageSource, 'draftChat'> &
+type ChatVisibilitySource = ChatsOnScreenSource &
   Partial<
     Pick<
       AppState,
@@ -311,6 +318,8 @@ function showsPlace(page: TabPage, place: FocusedPage): boolean {
       return false;
     case 'chat':
       return pageShowsChat(page, place.appSessionId);
+    case 'project':
+      return page.kind === 'project' && page.projectId === place.projectId;
     default:
       return page.kind === place.kind;
   }

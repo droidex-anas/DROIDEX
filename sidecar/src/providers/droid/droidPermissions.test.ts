@@ -1,6 +1,49 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { ToolConfirmationType, ToolUseBlockSchema } from '@factory/droid-sdk';
 import { classifyPermission, confirmationType, permissionSignature } from './droidPermissions.js';
+
+test('native file approvals keep the full change for each tool, including bundles', () => {
+  const patch = '*** Begin Patch\n*** Update File: a.ts\n@@\n-a\n+b\n*** End Patch';
+  const use = (name: string, input: Record<string, unknown>) =>
+    ToolUseBlockSchema.parse({ type: 'tool_use', id: name, name, input });
+  const file = { fileName: 'a.ts', filePath: '/work/a.ts' };
+  const apply = {
+    confirmationType: ToolConfirmationType.ApplyPatch,
+    details: { type: ToolConfirmationType.ApplyPatch, ...file, patchContent: patch },
+    toolUse: use('ApplyPatch', {}),
+  } as const;
+  assert.equal(classifyPermission('s', 'p', { options: [], toolUses: [apply] }).diff, patch);
+  const bundle = classifyPermission('s', 'b', {
+    options: [],
+    toolUses: [
+      {
+        ...apply,
+        details: { ...apply.details, patchContent: '' },
+        toolUse: use('ApplyPatch', { input: patch }),
+      },
+      {
+        confirmationType: ToolConfirmationType.Edit,
+        details: { type: ToolConfirmationType.Edit, ...file },
+        toolUse: use('Edit', { old_str: 'before', new_str: 'after\nmore' }),
+      },
+      {
+        confirmationType: ToolConfirmationType.Create,
+        details: {
+          type: ToolConfirmationType.Create,
+          fileName: 'b.ts',
+          filePath: '/work/b.ts',
+          content: 'created',
+        },
+        toolUse: use('Create', {}),
+      },
+    ],
+  });
+  assert.ok(bundle.diff);
+  assert.ok(bundle.diff.includes(patch));
+  assert.match(bundle.diff, /-before\n\+after\n\+more/);
+  assert.match(bundle.diff, /\/work\/b.ts\n\+created/);
+});
 
 test('classifyPermission reads the SDK toolUses shape for MCP tools and exec', () => {
   const mcp = {
@@ -73,9 +116,9 @@ test('permission grant keys hash automation payloads and name the kind of chat a
     );
   }
 
-  const spawn = (input: Record<string, unknown>) =>
-    permissionSignature(params({ toolName: 'droidex_sessions___thread_spawn' }, input));
-  assert.equal(spawn({ reportBack: true }), 'mcp::::droidex_sessions___thread_spawn::thread');
-  assert.equal(spawn({ reportBack: false }), 'mcp::::droidex_sessions___thread_spawn::chat');
-  assert.equal(spawn({}), '');
+  const send = (input: Record<string, unknown>) =>
+    permissionSignature(params({ toolName: 'droidex_sessions___session_send' }, input));
+  assert.equal(send({ sessionId: 'chat-a' }), 'mcp::::droidex_sessions___session_send::chat-a');
+  assert.equal(send({ sessionId: 'chat-b' }), 'mcp::::droidex_sessions___session_send::chat-b');
+  assert.equal(send({}), '');
 });

@@ -26,7 +26,6 @@ async function openTerminals(page: Page, activeTab: 'A' | 'B' = 'B') {
         if (command.type === 'sessions.list') {
           emit({ type: 'sessions.list', sessions: [], earlierSessionsByCwd: {} });
         }
-        if (command.type === 'projects.list') emit({ type: 'projects.snapshot', projects: [] });
         if (command.type === 'session.create') {
           emit({
             type: 'session.created',

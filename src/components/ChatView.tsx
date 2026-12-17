@@ -3,11 +3,10 @@ import { useRef, useEffect, useMemo, useCallback, useState, Suspense, type React
 import { Button } from './ui/Button';
 import { ChatHeader } from './ChatHeader';
 import type { ChatTitleActions } from './ChatTitleMenu';
-import { copySessionLink } from './SessionContextMenu';
+import { copySessionLink } from '../lib/sessionClipboard';
 import { useRenameChat } from '../hooks/useSidebarRowActions';
 import { useStoreDispatch, useStoreSelector, type AppState } from '../hooks/useStore';
-import { projectForSession, threadOrigin, type ThreadOrigin } from '../lib/projectThreads';
-import { LazyDesignColumnHeader, LazyProjectChatBar } from '../lib/lazySurfaces';
+import { LazyDesignColumnHeader } from '../lib/lazySurfaces';
 import { offerColumnSlot, useColumnTabs } from '../features/canvas/boardOnScreen';
 import { utilityPanelForSession } from '../lib/utilityPanel';
 import { openReviewAt, type OpenReviewFileHandler } from '../lib/reviewFocus';
@@ -31,8 +30,9 @@ import { UserBubble } from './transcript/UserBubble';
 import { PendingSteers } from './transcript/PendingSteers';
 import { JumpToLatest } from './transcript/JumpToLatest';
 import TurnSteps from './transcript/TurnSteps';
+import { usePullRequestTurn } from './pullRequestTurn';
 import { interruptChild, loadChildHistory, loadSessionHistory } from '../lib/commands';
-import { chatDisplayTitle } from '../lib/chatMetadata';
+import { chatDisplayTitle, linkedPr } from '../lib/chatMetadata';
 import {
   childSessionActivityForTarget,
   childSessionLabel,
@@ -64,7 +64,6 @@ import {
 } from './chatViewState';
 import { createChatFeedProjector } from './chatFeedProjector';
 import { createOutlinedFeedComposer, createOutlinedTailSplitter } from './outlinedFeedComposer';
-import { foldApprovalRuns } from '../features/projects/approvalFold';
 import { setMountedFeedRows } from '../lib/rendererPerf';
 import { firstUserTranscriptEvent } from '../lib/transcriptIngestion';
 import { useChatSpec } from './useChatSpec';
@@ -75,15 +74,6 @@ import type { TileChrome } from '../features/tabs/TileChrome';
 import { SESSION_CONTROLS_TRAIL_PX } from '../lib/windowChrome';
 
 const NO_LIVE_PROCESSES: readonly AgentProcess[] = [];
-
-function equalOrigin(left: ThreadOrigin | undefined, right: ThreadOrigin | undefined): boolean {
-  if (!left || !right) return left === right;
-  return (
-    left.ownerAppSessionId === right.ownerAppSessionId &&
-    left.ownerTitle === right.ownerTitle &&
-    left.threadTitle === right.threadTitle
-  );
-}
 
 // The loaded feed's two boxes: a padded max-w-4xl frame holding max-w-transcript
 // rows. Placeholders sit in the same boxes so content lands where they were.
@@ -434,12 +424,24 @@ export default function ChatView({
     turnHistory.outline.length > 0 &&
     !isFullOutlineLoaded(turnHistory.outline.length, turnHistory.loadedRanges),
   );
+  // Normal chats only: a Project's lead and workers keep their own card.
+  const pullRequest =
+    activeSession && !activeSession.projectTools && !viewingChildSession
+      ? linkedPr(state.chatMetadata[activeSession.appSessionId])
+      : undefined;
+  const pullRequestTurn = usePullRequestTurn(
+    visibleConversationKey,
+    allTranscript,
+    live,
+    pullRequest,
+  );
   const feedOptions = {
     childSessionCards: true,
     specContent,
     changes: true,
     groupChildSessions: !viewingChildSession,
     foldLiveTurn: toolActivity.density === 'compact',
+    pullRequestTurn,
   };
 
   const tailSplitterRef = useRef<ReturnType<typeof createOutlinedTailSplitter> | null>(null);
@@ -468,16 +470,6 @@ export default function ChatView({
     state.transcriptMutation,
     live,
   );
-  const approvalFolds = useMemo(
-    () => foldApprovalRuns(projection.feedItems, projection.rebuiltFromFeedItemIndex),
-    [projection.feedItems, projection.rebuiltFromFeedItemIndex],
-  );
-  // Older history prepended ahead of a fold can regroup it, so that reads as a rebuild.
-  const tailUpdateKind =
-    projection.updateKind === 'prepend' && approvalFolds.items !== projection.feedItems
-      ? 'full'
-      : projection.updateKind;
-
   const outlinedComposerRef = useRef<ReturnType<typeof createOutlinedFeedComposer> | null>(null);
   outlinedComposerRef.current ??= createOutlinedFeedComposer();
   // Always invoke the composer so switching away from an outlined chat clears
@@ -486,9 +478,9 @@ export default function ChatView({
     conversationKey: visibleConversationKey ?? 'none:primary',
     turnHistory: hasTurnOutline ? turnHistory : undefined,
     visibleTranscript: allTranscript,
-    tailFeedItems: approvalFolds.items,
-    tailUpdateKind,
-    tailRebuiltFromIndex: approvalFolds.rebuiltFromIndex,
+    tailFeedItems: projection.feedItems,
+    tailUpdateKind: projection.updateKind,
+    tailRebuiltFromIndex: projection.rebuiltFromFeedItemIndex,
     options: feedOptions,
   });
   const feedItems = composedFeed.items;
@@ -576,16 +568,6 @@ export default function ChatView({
           interruptChild(visibleTarget.parentAppSessionId, visibleTarget.childSessionId);
         }
       : undefined;
-  // A thread opened as a full chat is not in the chat list, so its own header
-  // carries the way back to the conversation that started it. It is selected
-  // apart from the chat state so a project snapshot never re-renders the feed.
-  const origin = useStoreSelector(
-    (current) => threadOrigin(current.projects, appSessionId ?? undefined),
-    equalOrigin,
-  );
-  const inProject = useStoreSelector(
-    (current) => projectForSession(current.projects, appSessionId) !== undefined,
-  );
   // Mid-turn but stopped on the user is not working, so the header drops its shimmer.
   const blockedOnUser = useStoreSelector(
     (current) =>
@@ -607,18 +589,10 @@ export default function ChatView({
         onBack: () => {
           dispatch({ type: 'SELECT_CHILD', selection: null });
         },
-        onStop: stopSelectedChild,
+        ...(stopSelectedChild !== undefined ? { onStop: stopSelectedChild } : {}),
       };
     }
-    if (!origin) return undefined;
-    return {
-      label: origin.threadTitle,
-      running: working,
-      backTitle: 'Back to the chat that started this agent',
-      onBack: () => {
-        dispatch({ type: 'SET_ACTIVE_SESSION', id: origin.ownerAppSessionId });
-      },
-    };
+    return undefined;
   })();
   const forkChat = useForkChat();
   const forking = useForkPending(activeAppSessionId);
@@ -637,7 +611,7 @@ export default function ChatView({
   // The title's menu acts on the chat itself, so a crumb or a tile's handle
   // (which the title already is) gets none.
   const titleActions: ChatTitleActions | undefined =
-    activeSession && !viewingChildSession && !origin && !tile
+    activeSession && !viewingChildSession && !tile
       ? {
           onRename: (title) => {
             renameChat(activeSession.appSessionId, title);
@@ -849,28 +823,12 @@ export default function ChatView({
         />
       </Suspense>
     );
-  } else if (activeSession && inProject && !viewingChildSession && !tile) {
-    // A project's chats share one header: the project, and its open conversations
-    // as tabs. Loading holds both rows' height, so the conversation does not drop.
-    header = (
-      <Suspense fallback={<div data-electron-drag-region className="mb-10 h-9 shrink-0" />}>
-        <LazyProjectChatBar
-          appSessionId={activeSession.appSessionId}
-          leadPx={leadPx}
-          trailPx={trailPx}
-        />
-      </Suspense>
-    );
   } else if (activeSession && (!namedByTab || chatHeaderSub || boardCanvasId !== null)) {
     header = (
       <ChatHeader
         // Keyed by chat, so switching chats swaps the title instead of sweeping it.
         key={activeSession.appSessionId}
-        title={
-          // A thread's crumb names the chat that started it; a child session's
-          // crumb walks back to this chat instead, so it keeps its own title.
-          (viewingChildSession ? undefined : origin?.ownerTitle) ?? displayTitle
-        }
+        title={displayTitle}
         live={working}
         leadPx={leadPx}
         trailPx={trailPx}

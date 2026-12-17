@@ -1,6 +1,7 @@
 import {
   memo,
   useCallback,
+  useContext,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -30,6 +31,7 @@ import { asChunkedSequence } from '../lib/chunkedSequence';
 import { ConversationList, type ConversationListHandle } from './ConversationList';
 import { shouldAnimateFeedRow } from './conversationListState';
 import { FeedRow } from './messageFeedRows';
+import { ProjectTranscript } from './transcript/projectTranscript';
 import { WorktreeCreatedCard } from './WorktreeCreatedCard';
 import {
   appendedFeedItemKeysFromProjection,
@@ -137,6 +139,8 @@ export function MessageFeed({
   rebuiltFromItemIndex = 0,
   density = DEFAULT_TOOL_ACTIVITY.density,
   inlineDiffs = DEFAULT_TOOL_ACTIVITY.inlineDiffs,
+  inProject,
+  dividers,
   pendingSteers,
   turnSteps,
 }: {
@@ -181,6 +185,10 @@ export function MessageFeed({
   density?: ToolActivityDensity;
   // Whether folded diff runs render expanded by default.
   inlineDiffs?: boolean;
+  inProject?: boolean;
+  // Dividers drawn above the messages with these event ids, such as where a
+  // Project's conversation moves on to its next lead's chat.
+  dividers?: ReadonlyMap<string, ReactNode>;
   // Steers the model has not taken in yet; they follow the transcript.
   pendingSteers?: ReactNode;
   // The running turn's plan and agents, under its latest note.
@@ -221,20 +229,20 @@ export function MessageFeed({
   // item: the dock card renders right where that turn spawned its agents (live
   // while the turn is in flight) and folds into the turn's Worked group once
   // the turn completes.
-  const items = useMemo(
-    () =>
-      asChunkedSequence(
-        providedItems ??
-          groupTurns(
-            buildFeed(events, { childSessionCards: rich, groupChildSessions: dockEnabled }),
-            pending,
-            specContent,
-            changes,
-            density === 'compact',
-          ),
-      ),
-    [providedItems, events, pending, rich, changes, specContent, dockEnabled, density],
-  );
+  // A Project leaves out what neither its lead nor the user acts on there: no row, no gap.
+  const project = useContext(ProjectTranscript);
+  const items = useMemo(() => {
+    const feed =
+      providedItems ??
+      groupTurns(
+        buildFeed(events, { childSessionCards: rich, groupChildSessions: dockEnabled }),
+        pending,
+        specContent,
+        changes,
+        { foldLiveTurn: density === 'compact', project: project ?? undefined },
+      );
+    return asChunkedSequence(project ? feed.filter((item) => !project.hidesItem(item)) : feed);
+  }, [providedItems, events, pending, rich, changes, specContent, dockEnabled, density, project]);
   // Rows before the live turn are settled: interrupted calls never receive
   // results, so only the live turn may treat them as in flight.
   const liveTurnFrom = useMemo(() => liveExecutionTurnStart(items), [items]);
@@ -289,6 +297,10 @@ export function MessageFeed({
   // subagent's replies share the chat's id but are not the chat speaking.
   let lastReplyIdx = lastIdx;
   while (lastReplyIdx >= 0 && !isOwnReply(items[lastReplyIdx])) lastReplyIdx -= 1;
+  // While a turn runs, the reply before it keeps saying what the chat has going
+  // on, such as Auto-fix fixing its pull request.
+  let settledReplyIdx = pending ? Math.min(lastReplyIdx, liveTurnFrom - 1) : lastReplyIdx;
+  while (settledReplyIdx >= 0 && !isOwnReply(items[settledReplyIdx])) settledReplyIdx -= 1;
   // Empty feeds are real (a fresh session), so the tail is genuinely optional.
   const last: FeedItem | undefined = lastIdx >= 0 ? items[lastIdx] : undefined;
   // Tool rows wear their MCP server's mark; the catalog follows this
@@ -395,6 +407,7 @@ export function MessageFeed({
                     <TimeDivider ts={breakTime} />
                   </div>
                 ) : null}
+                {item.type === 'message' && dividers?.get(item.event.id)}
                 {index === newRepliesFrom ? (
                   <div className="mx-auto mb-4 min-w-0 max-w-transcript">
                     <NewRepliesDivider />
@@ -421,8 +434,9 @@ export function MessageFeed({
                   specContent={specContent}
                   density={density}
                   inlineDiffs={inlineDiffs}
+                  inProject={inProject}
                   isFinalResponse={isCopyableFinalResponse(item.key, finalResponseState, pending)}
-                  isLatestReply={!pending && index === lastReplyIdx}
+                  isLatestReply={index === settledReplyIdx}
                   onFork={fork ? callbacks.onFork : undefined}
                   forkPointId={fork?.forkPointId}
                   forking={fork ? forking : undefined}

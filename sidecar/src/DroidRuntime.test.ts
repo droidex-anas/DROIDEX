@@ -5,7 +5,7 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DroidRuntime, createInitializeSessionParams } from './DroidRuntime.js';
-import { HistoryIndex, PROJECT_THREAD_TAG } from './history.js';
+import { HistoryIndex } from './history.js';
 import { FakeFactorySession } from './testing/fakeFactoryRuntime.js';
 import { DroidProviderSession } from './providers/droid/DroidProviderSession.js';
 import type { DroidStreamEvent } from '@factory/droid-sdk';
@@ -677,17 +677,6 @@ test('session systemPrompt and systemPromptAppend are appended to the Droid pres
       createInitializeSessionParams({ cwd: '/tmp/project', interactionMode: 'auto' }),
     false,
   );
-});
-
-test('only a project thread is created with the tag that marks it as one', () => {
-  const tagNames = (projectThread: boolean) =>
-    createInitializeSessionParams({
-      cwd: '/tmp/project',
-      interactionMode: 'auto',
-      projectThread,
-    }).tags?.map((tag) => tag.name);
-  assert.deepEqual(tagNames(true), ['droid-control', 'kind', PROJECT_THREAD_TAG]);
-  assert.deepEqual(tagNames(false), ['droid-control', 'kind']);
 });
 
 test('edits-only uses native Off so commands still reach the permission callback', () => {

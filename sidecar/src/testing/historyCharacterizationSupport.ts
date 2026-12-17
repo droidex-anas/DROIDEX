@@ -42,6 +42,7 @@ type PersistedSummaryPatch = Pick<
   Protocol.SessionSummary,
   | 'appSessionId'
   | 'droidProfile'
+  | 'projectTools'
   | 'providerSessionId'
   | 'compactedFromProviderSessionIds'
   | 'sessionPurpose'
@@ -272,6 +273,7 @@ function materializePersistedSummaryPatch(summary: Protocol.SessionSummary): Per
   return {
     appSessionId: summary.appSessionId,
     ...(summary.droidProfile ? { droidProfile: summary.droidProfile } : {}),
+    ...whenDefined(summary.projectTools, (projectTools) => ({ projectTools })),
     providerSessionId: summary.providerSessionId ?? summary.appSessionId,
     compactedFromProviderSessionIds: [...(summary.compactedFromProviderSessionIds ?? [])],
     sessionPurpose: summary.sessionPurpose,

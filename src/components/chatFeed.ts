@@ -6,6 +6,7 @@ import { hasTodoPayload, isChildSessionTool, isImageGenerationTool } from '../li
 import type { TranscriptEvent, TranscriptTurnOutline } from '@droidex/protocol';
 import { canvasArtifactRows, type CanvasArtifactItem } from './chatFeedArtifacts';
 import type { TurnChangesItem } from './TurnChangesRow';
+import type { TurnPullRequestItem } from './TurnPullRequestCard';
 
 // A status line that signals compaction is in progress (not the completion
 // line). Match the active gerund ("Compacting conversation...") specifically so
@@ -120,6 +121,7 @@ export type FeedItem =
     }
   | CanvasArtifactItem
   | TurnChangesItem
+  | TurnPullRequestItem
   | { type: 'turn_skeleton'; key: string; outline: TranscriptTurnOutline };
 
 // Extraction is cached per tool-args object, so unchanged edits compare equal
@@ -252,6 +254,8 @@ function sameGroupFeedItem(a: GroupFeedItem, b: GroupFeedItem): boolean {
   if (a.type === 'turn_skeleton') return b.type === 'turn_skeleton' && a.outline === b.outline;
   if (a.type === 'worked') return b.type === 'worked' && sameWorkedItem(a, b);
   if (a.type === 'turnChanges') return b.type === 'turnChanges' && sameTurnChangesItem(a, b);
+  if (a.type === 'pullRequest')
+    return b.type === 'pullRequest' && a.tailEventId === b.tailEventId && a.action === b.action;
   return sameListFeedItem(a, b);
 }
 
@@ -259,8 +263,8 @@ function sameGroupFeedItem(a: GroupFeedItem, b: GroupFeedItem): boolean {
 // event objects. The store keeps prior events referentially stable and only swaps
 // the streaming tail event for a new object, so this ref check is enough: every
 // other FeedItem field (diff stats, durations, summaries) is a pure function of
-// these events. turnChanges is derived on each rebuild, so those rows compare by
-// value rather than object identity.
+// these events. turnChanges and pullRequest are derived on each rebuild, so those
+// rows compare by value rather than object identity.
 export function sameFeedEvents(a: FeedItem, b: FeedItem): boolean {
   if (a.type !== b.type || a.key !== b.key) return false;
   if (isSingleEventItem(a)) return isSingleEventItem(b) && sameSingleEventItem(a, b);
@@ -700,7 +704,9 @@ export function buildFeed(
   events: TranscriptEvent[],
   { childSessionCards = false, groupChildSessions = false }: BuildFeedOptions = {},
 ): FeedItem[] {
-  const artifacts = canvasArtifactRows(events.filter((e) => !isCancellationArtifact(e)));
+  const artifacts = canvasArtifactRows(
+    events.filter((e) => !isCancellationArtifact(e) && !e.pullRequestUpdate),
+  );
   const state: FeedBuildState = {
     events: artifacts.events,
     items: [],

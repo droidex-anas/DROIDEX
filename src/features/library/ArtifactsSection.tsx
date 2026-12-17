@@ -95,7 +95,7 @@ export function ArtifactsSection({
     (artifacts.length === 0 && (totalCount ?? 0) > 0);
 
   const projectNames = useMemo(() => {
-    const names = new Map(projects.map((project) => [project.id, project.title]));
+    const names = new Map(projects.map((project) => [project.id, project.name]));
     for (const item of artifacts) {
       if (item.projectId && item.projectTitle && !names.has(item.projectId)) {
         names.set(item.projectId, item.projectTitle);

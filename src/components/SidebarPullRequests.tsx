@@ -1,5 +1,6 @@
 import { useSidebarPagination } from '../hooks/useSidebarPagination';
 import { useState, type ReactNode } from 'react';
+import { Tooltip } from './ui/Tooltip';
 import { ChevronRight } from '@droidex/icons';
 import type { SessionSummary } from '@droidex/protocol';
 import type { ChatMetadataMap, ChatPullRequest } from '../lib/chatMetadata';
@@ -75,7 +76,6 @@ export function SidebarPullRequests({
             <button
               type="button"
               className="group/heading flex w-full cursor-pointer items-center gap-2.5 rounded-sm px-3 py-1.5 text-left text-body-strong text-secondary transition-colors hover:text-primary"
-              title={`${url} · ${prKindLabel(kind)} (last detected)`}
               aria-expanded={open}
               onClick={() => {
                 toggle(url);
@@ -83,9 +83,11 @@ export function SidebarPullRequests({
             >
               <PrStateIcon kind={kind} size={14} checks={pr.checks} />
               <span className="flex min-w-0 flex-1 items-center gap-1">
-                <span className="truncate tabular-nums">
-                  #{pr.number} {pr.title}
-                </span>
+                <Tooltip label={`#${String(pr.number)} ${pr.title}`} className="min-w-0">
+                  <span className="truncate tabular-nums">
+                    #{pr.number} {pr.title}
+                  </span>
+                </Tooltip>
                 <ChevronRight
                   className={`size-icon-sm shrink-0 opacity-50 transition group-hover/heading:opacity-100 ${open ? 'rotate-90' : ''}`}
                 />

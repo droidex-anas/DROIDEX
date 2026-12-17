@@ -22,6 +22,7 @@ import type { SessionSummary, SessionActivityStatus, ReasoningEffort } from '@dr
 import type { SessionAttentionKind } from '../lib/sessionAttention';
 import { ActivityStatusGlyph, ActivityToggleGlyph } from './ActivityStatusGlyph';
 import { TitleSweep } from './ui/TitleSweep';
+import { Tooltip } from './ui/Tooltip';
 import { PrStateIcon } from './environment/GithubIcons';
 import { ModelIcon, type Provider } from './ModelIcon';
 import { AccountMark } from '../features/providers/AccountMark';
@@ -29,8 +30,11 @@ import { PROVIDER_LABELS, PROVIDER_MARKS } from '../features/providers/providerI
 import type { PrKind } from '../lib/github';
 import type { PrChecksRollup } from '../types/vcs';
 import type { SessionWorkspaceContext } from '../lib/workspaces';
+// Fetched when the pointer first reaches a row, well before its card shows,
+// so the list itself stays light.
+const loadHoverCard = () => import('./SidebarSessionHoverCard');
 const SidebarSessionHoverCard = lazy(async () => {
-  const module = await import('./SidebarSessionHoverCard');
+  const module = await loadHoverCard();
   return { default: module.SidebarSessionHoverCard };
 });
 
@@ -39,10 +43,12 @@ const AutomationSessionBadge = lazy(async () => {
   return { default: module.AutomationSessionBadge };
 });
 
-// Row controls are bare icons: hover brightens the glyph instead of adding a
-// filled square on top of the row's own hover tint.
+// Row controls are bare icons over the row: hover brightens the glyph instead
+// of adding a filled square on top of the row's own hover tint. The slot lets
+// the pointer through to the row while the control is hidden.
+const HOVER_SLOT = 'pointer-events-none absolute top-1/2 -translate-y-1/2';
 const HOVER_ACTION =
-  'absolute top-1/2 -translate-y-1/2 flex size-6 cursor-pointer items-center justify-center rounded-sm text-muted opacity-0 pointer-events-none transition hover:text-primary group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100 focus-visible:pointer-events-auto focus-visible:opacity-100';
+  'flex size-6 cursor-pointer items-center justify-center rounded-sm text-muted opacity-0 pointer-events-none transition hover:text-primary group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100 focus-visible:pointer-events-auto focus-visible:opacity-100';
 
 // The 24px hover target is centred on the glyph inside the row's 12px inset.
 const hoverInset = 'calc(var(--size-icon-md) / 2)';
@@ -60,7 +66,6 @@ function HarnessMark({ provider, label }: { provider: Provider; label: string })
     <span
       role="img"
       aria-label={label}
-      title={label}
       className={`harness-mark flex w-icon-md shrink-0 justify-center text-muted ${HIDE_ON_HOVER}`}
     >
       <ModelIcon provider={provider} size={14} />
@@ -88,7 +93,7 @@ export interface SessionRowProps {
   detail?: string;
   // Linked pull request state, with its check rollup as the icon's dot. List
   // rows lead with it; inbox rows show it beside the title.
-  pr?: { kind: PrKind; checks?: PrChecksRollup | null };
+  pr?: { watching?: boolean; kind: PrKind; checks?: PrChecksRollup | null };
   // A chat a design send created, which opens as a design.
   design: boolean;
   // A fork still carrying its source's name: its place among that chat's forks.
@@ -125,6 +130,7 @@ export function areSessionRowPropsEqual(prev: SessionRowProps, next: SessionRowP
     prev.session.reasoningEffort === next.session.reasoningEffort &&
     (prev.session.fastMode ?? false) === (next.session.fastMode ?? false) &&
     prev.pr?.kind === next.pr?.kind &&
+    prev.pr?.watching === next.pr?.watching &&
     prev.pr?.checks === next.pr?.checks &&
     prev.design === next.design &&
     prev.forkNumber === next.forkNumber &&
@@ -228,7 +234,8 @@ export const SessionRow = memo(function SessionRow({
   // row sweeps it left to reveal the full name, then slides back. The overflow
   // is measured on every hover, since fonts and sidebar width can change, and
   // again when a new name arrives under the pointer.
-  const handleMarqueeEnter = () => {
+  const handleRowEnter = () => {
+    void loadHoverCard();
     if (titleRef.current) setMarqueePx(marqueeTravelPx(titleRef.current));
   };
   useLayoutEffect(() => {
@@ -275,7 +282,9 @@ export const SessionRow = memo(function SessionRow({
     );
   }
 
-  const prIcon = pr && <PrStateIcon kind={pr.kind} size={14} checks={pr.checks} />;
+  const prIcon = pr && (
+    <PrStateIcon kind={pr.kind} size={14} checks={pr.checks} watching={pr.watching} />
+  );
   const spinner = (
     <Spinner
       // The stroke takes its colour from the text token, so the purple eases in
@@ -324,16 +333,6 @@ export const SessionRow = memo(function SessionRow({
     return null;
   };
 
-  const titleSweep = (
-    <TitleSweep
-      ref={titleRef}
-      title={title}
-      delayMs={80}
-      className={`block whitespace-nowrap text-body ${marquee ? 'title-marquee' : 'title-fade-end overflow-hidden'} ${
-        active || unread ? 'text-primary' : 'text-secondary group-hover:text-primary'
-      } ${unread && !active ? 'font-semibold' : ''}`}
-    />
-  );
   const titleLine = (
     <span className="flex min-w-0 flex-1 items-center gap-1.5">
       <span
@@ -353,20 +352,14 @@ export const SessionRow = memo(function SessionRow({
         }
       >
         {/* Follows the chat header's sweep a beat later. */}
-        <Suspense fallback={<span className="block min-w-0">{titleSweep}</span>}>
-          <SidebarSessionHoverCard
-            provider={session.provider}
-            title={title}
-            timeLabel={timeLabel}
-            modelLabel={modelLabel}
-            reasoningEffort={modelReasoningEffort}
-            fastMode={session.fastMode ?? false}
-            activityStatus={activityStatus}
-            workspace={workspace}
-          >
-            {titleSweep}
-          </SidebarSessionHoverCard>
-        </Suspense>
+        <TitleSweep
+          ref={titleRef}
+          title={title}
+          delayMs={80}
+          className={`block whitespace-nowrap text-body ${marquee ? 'title-marquee' : 'title-fade-end overflow-hidden'} ${
+            active || unread ? 'text-primary' : 'text-secondary group-hover:text-primary'
+          } ${unread && !active ? 'font-semibold' : ''}`}
+        />
       </span>
       {forkNumber !== undefined && (
         <span className="shrink-0 text-caption tabular-nums text-muted">fork {forkNumber}</span>
@@ -378,133 +371,171 @@ export const SessionRow = memo(function SessionRow({
     <div
       ref={setRowRef}
       className="group relative"
-      onMouseEnter={handleMarqueeEnter}
+      onMouseEnter={handleRowEnter}
+      // The keyboard reaches a row without the pointer, and its card shows at once.
+      onFocus={() => {
+        void loadHoverCard();
+      }}
       onMouseLeave={() => {
         setMarqueePx(0);
       }}
     >
-      <button
-        ref={rowButtonRef}
-        data-testid="session-row"
-        data-app-session-id={session.appSessionId}
-        aria-current={active ? 'true' : undefined}
-        // Dropped on the chat area, a chat splits a tile or takes its place.
-        // Mission Control fills the whole area, so a mission never tiles.
-        draggable={!isEmbedded() && session.sessionPurpose !== 'mission-control'}
-        onDragStart={(e) => {
-          startPlaceDrag(e, { kind: 'chat', appSessionId: session.appSessionId, design });
-        }}
-        onDragEnd={endPlaceDrag}
-        onClick={(e) => {
-          if (opensInNewTab(e)) onOpenInTab(session.appSessionId);
-          else onSelect(session.appSessionId);
-        }}
-        onMouseDown={(e) => {
-          // Middle press would otherwise start the browser's autoscroll.
-          if (e.button === 1) e.preventDefault();
-        }}
-        onAuxClick={(e) => {
-          if (opensInNewTab(e)) onOpenInTab(session.appSessionId);
-        }}
-        onContextMenu={(e) => {
-          e.preventDefault();
-          onMenu(session.appSessionId, {
-            anchorRef: rowButtonRef,
-            anchorPoint: { x: e.clientX, y: e.clientY },
-          });
-        }}
-        className={`flex w-full cursor-pointer ${inbox ? 'items-start py-2.5' : 'items-center py-2'} gap-2.5 rounded-md px-3 text-left transition-colors ${
-          active ? 'bg-active' : 'hover:bg-elevated'
-        }`}
+      {/* The card names what the row has no room for: the whole title, and
+          where and on what the chat runs. */}
+      <Tooltip
+        variant="card"
+        placement="right-start"
+        className="block"
+        label={
+          <Suspense fallback={null}>
+            <SidebarSessionHoverCard
+              provider={session.provider}
+              title={title}
+              timeLabel={timeLabel}
+              modelLabel={modelLabel}
+              reasoningEffort={modelReasoningEffort}
+              fastMode={session.fastMode ?? false}
+              activityStatus={activityStatus}
+              workspace={workspace}
+            />
+          </Suspense>
+        }
       >
-        {/* On two-line rows the mark sits in a box the height of the title
+        <button
+          ref={rowButtonRef}
+          data-testid="session-row"
+          data-app-session-id={session.appSessionId}
+          aria-current={active ? 'true' : undefined}
+          // Dropped on the chat area, a chat splits a tile or takes its place.
+          // Mission Control fills the whole area, so a mission never tiles.
+          draggable={!isEmbedded() && session.sessionPurpose !== 'mission-control'}
+          onDragStart={(e) => {
+            startPlaceDrag(e, { kind: 'chat', appSessionId: session.appSessionId, design });
+          }}
+          onDragEnd={endPlaceDrag}
+          onClick={(e) => {
+            if (opensInNewTab(e)) onOpenInTab(session.appSessionId);
+            else onSelect(session.appSessionId);
+          }}
+          onMouseDown={(e) => {
+            // Middle press would otherwise start the browser's autoscroll.
+            if (e.button === 1) e.preventDefault();
+          }}
+          onAuxClick={(e) => {
+            if (opensInNewTab(e)) onOpenInTab(session.appSessionId);
+          }}
+          onContextMenu={(e) => {
+            e.preventDefault();
+            onMenu(session.appSessionId, {
+              anchorRef: rowButtonRef,
+              anchorPoint: { x: e.clientX, y: e.clientY },
+            });
+          }}
+          className={`flex w-full cursor-pointer ${inbox ? 'items-start py-2.5' : 'items-center py-2'} gap-2.5 rounded-md px-3 text-left transition-colors ${
+            active ? 'bg-active' : 'hover:bg-elevated'
+          }`}
+        >
+          {/* On two-line rows the mark sits in a box the height of the title
             line, so it aligns with the title rather than between the lines.
             The ultra shimmer sits on the slot, not the spinner: it and the spin
             are both `animation` shorthands and would overwrite each other. */}
-        <span
-          style={inbox ? { height: 'var(--line-height-body)' } : undefined}
-          className={`flex w-icon-md shrink-0 items-center justify-center ${
-            ultra ? 'effort-dot-ultra ' : ''
-          }${active ? 'text-primary' : 'text-secondary group-hover:text-primary'}`}
-        >
-          {leadingMark()}
-        </span>
-        {unread && <span className="sr-only">Unread:</span>}
-        {inbox ? (
-          <span className="min-w-0 flex-1">
-            <span
-              style={{ height: 'var(--line-height-body)' }}
-              className="flex min-w-0 items-center gap-2"
-            >
+          <span
+            style={inbox ? { height: 'var(--line-height-body)' } : undefined}
+            className={`flex w-icon-md shrink-0 items-center justify-center ${
+              ultra ? 'effort-dot-ultra ' : ''
+            }${active ? 'text-primary' : 'text-secondary group-hover:text-primary'}`}
+          >
+            {leadingMark()}
+          </span>
+          {unread && <span className="sr-only">Unread:</span>}
+          {inbox ? (
+            <span className="min-w-0 flex-1">
+              <span
+                style={{ height: 'var(--line-height-body)' }}
+                className="flex min-w-0 items-center gap-2"
+              >
+                {titleLine}
+                {accountMark}
+                <Suspense fallback={null}>
+                  <AutomationSessionBadge appSessionId={session.appSessionId} />
+                </Suspense>
+                {prIcon}
+                {harnessMark}
+              </span>
+              {/* While the chat works its live activity shimmers across the whole
+                line; otherwise the reason shares it with the time. */}
+              <span className="mt-1 flex min-w-0 items-center gap-2 text-caption text-muted">
+                <span className={`min-w-0 flex-1 truncate ${working ? 'shimmer-text' : ''}`}>
+                  {detail}
+                </span>
+                {!working && (
+                  <span className={`shrink-0 tabular-nums ${timeTone}`}>{timeLabel}</span>
+                )}
+              </span>
+            </span>
+          ) : (
+            <>
               {titleLine}
               {accountMark}
               <Suspense fallback={null}>
                 <AutomationSessionBadge appSessionId={session.appSessionId} />
               </Suspense>
-              {prIcon}
-              {harnessMark}
-            </span>
-            {/* While the chat works its live activity shimmers across the whole
-                line; otherwise the reason shares it with the time. */}
-            <span className="mt-1 flex min-w-0 items-center gap-2 text-caption text-muted">
-              <span className={`min-w-0 flex-1 truncate ${working ? 'shimmer-text' : ''}`}>
-                {detail}
+              <span className="ml-1 flex shrink-0 items-center gap-2">
+                <span className={`w-8 text-right text-caption tabular-nums ${timeTone}`}>
+                  {timeLabel}
+                </span>
+                {harnessMark}
               </span>
-              {!working && <span className={`shrink-0 tabular-nums ${timeTone}`}>{timeLabel}</span>}
-            </span>
-          </span>
-        ) : (
-          <>
-            {titleLine}
-            {accountMark}
-            <Suspense fallback={null}>
-              <AutomationSessionBadge appSessionId={session.appSessionId} />
-            </Suspense>
-            <span className="ml-1 flex shrink-0 items-center gap-2">
-              <span className={`w-8 text-right text-caption tabular-nums ${timeTone}`}>
-                {timeLabel}
-              </span>
-              {harnessMark}
-            </span>
-          </>
-        )}
-      </button>
+            </>
+          )}
+        </button>
+      </Tooltip>
       {/* In the inbox the status mark becomes the settle control on hover: one
           click closes a task without the menu; on a settled row it reopens. */}
       {onToggleSettled && !working && (
-        <button
-          type="button"
-          aria-label={settled ? `Reopen ${title}` : `Mark ${title} as settled`}
-          title={settled ? 'Reopen task' : 'Mark as settled'}
-          onClick={(e) => {
-            e.stopPropagation();
-            onToggleSettled(session);
-          }}
+        <Tooltip
+          label={settled ? 'Reopen task' : 'Mark as settled'}
+          className={HOVER_SLOT}
           style={{ top: hoverTop, left: hoverInset }}
-          className={`${HOVER_ACTION} inbox-mark-control ${
-            settled ? 'hover:text-primary' : 'hover:text-success'
-          }`}
         >
-          <ActivityToggleGlyph settled={settled} />
-        </button>
+          <button
+            type="button"
+            aria-label={settled ? `Reopen ${title}` : `Mark ${title} as settled`}
+            onClick={(e) => {
+              e.stopPropagation();
+              onToggleSettled(session);
+            }}
+            className={`${HOVER_ACTION} inbox-mark-control ${
+              settled ? 'hover:text-primary' : 'hover:text-success'
+            }`}
+          >
+            <ActivityToggleGlyph settled={settled} />
+          </button>
+        </Tooltip>
       )}
       {/* On hover the trailing harness mark becomes the "..." menu trigger.
           It stays tabbable while hidden so keyboard users can reach it;
           opacity (not display) keeps it in the tab order. */}
-      <button
-        ref={actionsButtonRef}
-        type="button"
-        aria-label={`Actions for ${title}`}
-        title="Chat actions"
-        onClick={(e) => {
-          e.stopPropagation();
-          onMenu(session.appSessionId, { anchorRef: actionsButtonRef });
-        }}
+      <Tooltip
+        label="Chat actions"
+        // Beside the sidebar rather than over the row above.
+        placement="right"
+        className={HOVER_SLOT}
         style={{ top: hoverTop, right: hoverInset }}
-        className={HOVER_ACTION}
       >
-        <Ellipsis className="size-icon-md" />
-      </button>
+        <button
+          ref={actionsButtonRef}
+          type="button"
+          aria-label={`Actions for ${title}`}
+          onClick={(e) => {
+            e.stopPropagation();
+            onMenu(session.appSessionId, { anchorRef: actionsButtonRef });
+          }}
+          className={HOVER_ACTION}
+        >
+          <Ellipsis className="size-icon-md" />
+        </button>
+      </Tooltip>
     </div>
   );
 }, areSessionRowPropsEqual);

@@ -13,13 +13,15 @@ import { adoptedSessionFacts, retirableSessions } from './sessionRuntimeRetireme
 
 // Boot time is derived from uptime, which drifts by a little between reads.
 const SAME_BOOT_TOLERANCE_MS = 60_000;
-export const TURN_INTERRUPTED = 'The agent runtime restarted and this turn did not continue.';
+const TURN_INTERRUPTED = 'The agent runtime restarted and this turn did not continue.';
 // The provider stores this prompt; the notification frame keeps it out of the
 // chat when the history replays.
 export const RESTART_CONTINUE_PROMPT =
   '<system-notification>DROIDEX restarted while you were working. Continue from where you stopped; your worktree and history are intact.</system-notification>';
 const SESSION_UNAVAILABLE = 'This session could not reconnect. Reopen it to continue.';
 const CHILD_INTERRUPTED = 'The agent runtime restarted and this child agent did not continue.';
+const UNSETTLED_PROJECT_START =
+  'Its Project never confirmed this worker started, so it waits for you to check it.';
 
 export interface SessionAdoptionDependencies {
   journal: LiveRuntimeJournal;
@@ -33,6 +35,9 @@ export interface SessionAdoptionDependencies {
     continueTurn(id: string, prompt: string): void;
   };
   historyReady: () => Promise<void>;
+  canOpenInBackground: (summary: SessionSummary) => boolean;
+  /** False for a Project worker whose start is unsettled: nothing may run it until the user checks. */
+  mayContinue: (summary: SessionSummary) => Promise<boolean>;
   isShutdownStarted: () => boolean;
   liveChildren: () => readonly LiveChildIdentity[];
   recordedProcesses: () => LiveProcessIdentity[];
@@ -131,9 +136,14 @@ export class SessionAdoption {
     if (d.isShutdownStarted()) return { interrupted: [] };
     await d.historyReady();
     if (d.isShutdownStarted()) return { interrupted: [] };
+    // A chat we won't open must not claim a slot in the boot retirement budget.
+    const sessions = identities.sessions.filter(({ appSessionId }) => {
+      const summary = d.registry.getCanonicalSummary(appSessionId);
+      return !summary || d.canOpenInBackground(summary);
+    });
     // Retirement owns the idle budget and count cap, so boot never spawns
     // runtimes the first sweep would immediately release.
-    const facts = identities.sessions.map((session) =>
+    const facts = sessions.map((session) =>
       adoptedSessionFacts({
         appSessionId: session.appSessionId,
         phase: session.phase,
@@ -146,7 +156,7 @@ export class SessionAdoption {
         ),
       }),
     );
-    for (const session of identities.sessions) {
+    for (const session of sessions) {
       if (retirableSessions(facts, d.now(), d.sessionRuntimeIdleMs).includes(session.appSessionId))
         continue;
       await this.adoptSession(session);
@@ -168,6 +178,17 @@ export class SessionAdoption {
         undefined,
         wasStreaming,
         'Stored session metadata is unavailable. Restore its transcript or start a new chat.',
+      );
+      return;
+    }
+    if (!this.dependencies.canOpenInBackground(historical)) return;
+    if (wasStreaming && !(await this.dependencies.mayContinue(historical))) {
+      if (this.dependencies.isShutdownStarted()) return;
+      await this.markSessionInterrupted(
+        identity,
+        historical,
+        wasStreaming,
+        UNSETTLED_PROJECT_START,
       );
       return;
     }

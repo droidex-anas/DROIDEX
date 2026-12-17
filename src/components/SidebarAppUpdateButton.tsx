@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { Tooltip } from './ui/Tooltip';
 import { Download } from '@droidex/icons';
 import { useStoreSelector } from '../hooks/useStore';
 import { requestAppUpdate, useAppUpdate } from '../lib/appUpdate';
@@ -74,49 +75,50 @@ export function AppUpdateButtonView({
     : `Review DROIDEX ${latest} update`;
   const open = downloading || pointerOver || keyboardFocus;
   return (
-    <button
-      type="button"
-      onClick={() => {
-        if (swapTimer.current !== null) return;
-        setSwapping(true);
-        swapTimer.current = window.setTimeout(() => {
-          swapTimer.current = null;
-          setSwapping(false);
-          onStart();
-        }, LABEL_SWAP_MS);
-      }}
-      onPointerEnter={() => {
-        setPointerOver(true);
-      }}
-      onPointerLeave={() => {
-        setPointerOver(false);
-      }}
-      onFocus={(event) => {
-        setKeyboardFocus(event.currentTarget.matches(':focus-visible'));
-      }}
-      onBlur={() => {
-        setKeyboardFocus(false);
-      }}
-      disabled={downloading}
-      title={actionLabel}
-      aria-label={actionLabel}
-      aria-busy={downloading}
-      data-open={open}
-      data-swapping={swapping}
-      style={{ width: open ? openWidth : RESTING_SIZE }}
-      className="update-pill relative mr-3 h-5 shrink-0 cursor-pointer overflow-hidden rounded-full bg-update text-on-update enabled:hover:bg-update-hover disabled:bg-update-hover"
-    >
-      <span className="update-pill-icon absolute inset-0 grid place-items-center">
-        <Download size={13} strokeWidth={2} />
-      </span>
-      <span
-        ref={labelRef}
-        className={`update-pill-label absolute inset-y-0 flex items-center whitespace-nowrap pr-2 text-caption font-semibold ${
-          downloading ? 'left-2' : 'right-0'
-        }`}
+    <Tooltip label={actionLabel}>
+      <button
+        type="button"
+        onClick={() => {
+          if (swapTimer.current !== null) return;
+          setSwapping(true);
+          swapTimer.current = window.setTimeout(() => {
+            swapTimer.current = null;
+            setSwapping(false);
+            onStart();
+          }, LABEL_SWAP_MS);
+        }}
+        onPointerEnter={() => {
+          setPointerOver(true);
+        }}
+        onPointerLeave={() => {
+          setPointerOver(false);
+        }}
+        onFocus={(event) => {
+          setKeyboardFocus(event.currentTarget.matches(':focus-visible'));
+        }}
+        onBlur={() => {
+          setKeyboardFocus(false);
+        }}
+        disabled={downloading}
+        aria-label={actionLabel}
+        aria-busy={downloading}
+        data-open={open}
+        data-swapping={swapping}
+        style={{ width: open ? openWidth : RESTING_SIZE }}
+        className="update-pill relative mr-3 h-5 shrink-0 cursor-pointer overflow-hidden rounded-full bg-update text-on-update enabled:hover:bg-update-hover disabled:bg-update-hover"
       >
-        {label}
-      </span>
-    </button>
+        <span className="update-pill-icon absolute inset-0 grid place-items-center">
+          <Download size={13} strokeWidth={2} />
+        </span>
+        <span
+          ref={labelRef}
+          className={`update-pill-label absolute inset-y-0 flex items-center whitespace-nowrap pr-2 text-caption font-semibold ${
+            downloading ? 'left-2' : 'right-0'
+          }`}
+        >
+          {label}
+        </span>
+      </button>
+    </Tooltip>
   );
 }

@@ -1,14 +1,16 @@
-import { memo, useEffect, useRef } from 'react';
+import { memo, useContext, useEffect, useRef } from 'react';
 
 import { feedRowId } from '../hooks/conversationViewportAnchor';
 import {
   feedRowReachClassName,
   useTranscriptReachChrome,
 } from '../features/transcript-reach/transcriptReachContext';
-import { isThreadReport } from '../features/projects/threadNotices';
 import { hasAppBlock } from './appBlockRuntime';
 import { FeedItemView, feedItemPropsEqual, type FeedItemViewProps } from './chat';
 import { Button } from './ui/Button';
+import { ProjectUserWords } from '../features/projects/projectUserWords';
+import { chatNotices } from './transcript/chatNoticeText';
+import { ProjectTranscript } from './transcript/projectTranscript';
 
 interface FeedRowProps extends FeedItemViewProps {
   animateOnMount: boolean;
@@ -36,14 +38,12 @@ export const FeedRow = memo(function FeedRow(props: FeedRowProps) {
   }, [animate, onEnter, item.key]);
   const isPrompt =
     (item.type === 'message' && item.event.author === 'user') || item.type === 'turn_skeleton';
-  const isMessage = item.type === 'message' || item.type === 'turn_skeleton';
+  const notice = useProjectNotice(item, itemProps.inProject === true);
+  const opensTurn = isPrompt && !notice;
+  const isMessage = (item.type === 'message' || item.type === 'turn_skeleton') && !notice;
   const isWideAppResponse =
     item.type === 'message' && item.event.author !== 'user' && hasAppBlock(item.event.text ?? '');
-  let entranceClass = isPrompt ? 'prompt-enter' : 'feed-row-enter';
-  // A thread's report arrives from the side, not out of the composer.
-  if (item.type === 'message' && item.event.author === 'user' && isThreadReport(item.event.text)) {
-    entranceClass = 'bubble-enter';
-  }
+  const entranceClass = isPrompt ? 'prompt-enter' : 'feed-row-enter';
   const rowId = feedRowId(item);
   const reach = useTranscriptReachChrome();
   const reachClass = feedRowReachClassName({
@@ -72,7 +72,7 @@ export const FeedRow = memo(function FeedRow(props: FeedRowProps) {
       // keeps air below: a prompt's copy control sits in the gap and needs
       // clearance from whatever follows.
       className={`mx-auto min-w-0 ${isWideAppResponse ? 'max-w-4xl' : 'max-w-transcript'} ${
-        isPrompt ? (followsTurn ? 'pt-10' : 'pt-2') : ''
+        opensTurn ? (followsTurn ? 'pt-10' : 'pt-2') : ''
       } ${isMessage ? 'pb-2' : ''} ${animate ? entranceClass : ''} ${reachClass}`}
     >
       {reach.rangeSelecting && (
@@ -92,6 +92,18 @@ export const FeedRow = memo(function FeedRow(props: FeedRowProps) {
     </div>
   );
 }, areFeedRowPropsEqual);
+
+// In a Project, only the user's own words open a turn: what DROIDEX passes
+// on, a worker's report or an answer, sits in the conversation's flow.
+function useProjectNotice(item: FeedItemViewProps['item'], inProject: boolean): boolean {
+  const project = useContext(ProjectTranscript);
+  const userWords = useContext(ProjectUserWords);
+  if (!inProject || item.type !== 'message' || item.event.author !== 'user') return false;
+  const notices = chatNotices(item.event.text, project?.notices);
+  return (
+    notices?.every((notice) => notice.from !== 'user' || Boolean(userWords?.(notice.body))) ?? false
+  );
+}
 
 function feedRowHitKind(
   rowId: string,

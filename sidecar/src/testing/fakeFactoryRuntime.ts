@@ -118,6 +118,7 @@ export class FakeFactorySession implements FactorySession {
     summary: { total: 0, connected: 0, connecting: 0, failed: 0, disabled: 0 },
   };
   nextMcpTools: Awaited<ReturnType<FactorySession['listMcpTools']>> = { tools: [] };
+  nextTools: Awaited<ReturnType<FactorySession['listTools']>> = [];
   readonly notifications = new Set<NotificationListener>();
   initResult: FactorySession['initResult'];
 
@@ -371,6 +372,10 @@ export class FakeFactorySession implements FactorySession {
   listMcpTools(): ReturnType<FactorySession['listMcpTools']> {
     this.calls.push({ target: 'provider', method: 'listMcpTools', args: [this.sessionId] });
     return Promise.resolve(this.nextMcpTools);
+  }
+
+  listTools(): ReturnType<FactorySession['listTools']> {
+    return Promise.resolve(this.nextTools);
   }
 
   addMcpServer(

@@ -51,7 +51,6 @@ async function mockBridge(
         if (typeof message !== 'string') return;
         const command = JSON.parse(message) as ClientCommand;
         if (command.type === 'connect') emit({ type: 'connection', status: 'connected' });
-        if (command.type === 'projects.list') emit({ type: 'projects.snapshot', projects: [] });
         await onCommand(command, emit);
       });
     },

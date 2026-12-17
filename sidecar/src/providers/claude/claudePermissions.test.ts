@@ -3,9 +3,11 @@ import test from 'node:test';
 import type { PermissionMode, PermissionUpdate } from '@anthropic-ai/claude-agent-sdk';
 
 import type { ProviderApprovalRequest } from '../interactions.js';
+import { createInteractionsHarness } from '../../testing/sessionInteractionsSupport.js';
 import type { Autonomy } from '@droidex/protocol';
 import { ClaudePermissionModes } from './claudePermissionModes.js';
-import { claudeCanUseTool, claudePermissionMode } from './claudePermissions.js';
+import { claudeAutoFixHook, claudeCanUseTool, claudePermissionMode } from './claudePermissions.js';
+import { projectToolSet } from '../../projects/projectSessionTools.js';
 import { sessionOptions } from './claudeOptions.js';
 import { claudeCanvasHook } from './claudeCanvasHook.js';
 
@@ -71,6 +73,49 @@ test('Claude Canvas hook routes calls to canUseTool under Auto instead of the cl
       hookSpecificOutput: { ...pinned, permissionDecision: 'ask' },
     });
   assert.deepEqual(await call('canvas_write', 'default'), { hookSpecificOutput: pinned });
+});
+
+test('Claude Full access asks for Project worker PR comments, including during Auto-fix', async () => {
+  const h = createInteractionsHarness();
+  const live = h.addLiveSession('chat');
+  live.summary.projectTools = projectToolSet('worker');
+  live.summary.autonomy = 'high';
+  const port = h.interactions.interactionsFor({ id: 'chat' });
+  const canUse = claudeCanUseTool(
+    'chat',
+    port,
+    () => false,
+    () => live.session.autonomy,
+  );
+  const options = { signal: new AbortController().signal, toolUseID: 'tool', requestId: 'request' };
+  const hook = (command: string) =>
+    claudeAutoFixHook(port).hooks[0](
+      {
+        hook_event_name: 'PreToolUse',
+        tool_name: 'Bash',
+        tool_input: { command },
+        tool_use_id: 'tool',
+        session_id: 'chat',
+        cwd: live.summary.cwd,
+        transcript_path: '/unused',
+        permission_mode: 'bypassPermissions',
+      },
+      'tool',
+      options,
+    );
+  const command = 'gh pr comment 2';
+  for (const autoFix of [false, true]) {
+    live.turn = { typedTurn: { identity: Symbol(), reportReply: '', autoFix } };
+    assert.deepEqual(await hook(command), {
+      hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask' },
+    });
+    const pending = canUse('Bash', { command }, options);
+    const [approval] = h.interactions.pendingApprovals('chat');
+    assert.ok(approval);
+    await h.interactions.respondToApproval('chat', approval.request.requestId, 'refuse', true);
+    assert.equal((await pending)?.behavior, 'deny');
+  }
+  assert.match(JSON.stringify(await hook('gh pr merge 2')), /"permissionDecision":"deny"/);
 });
 
 test('Claude maps product permission modes to distinct CLI modes', () => {
@@ -311,6 +356,56 @@ test('closing during the Auto probe prevents restoration and later publication',
   assert.equal(modes.takeNotice(), undefined);
 });
 
+test('Claude MCP forms use session questions, validate replies and cancel on SDK abort', async () => {
+  const h = createInteractionsHarness();
+  h.addLiveSession('app');
+  const { onElicitation } = sessionOptions(
+    {
+      appSessionId: 'app',
+      executable: '/unused',
+      cwd: '/workspace',
+      autonomy: 'off',
+      interactionMode: 'auto',
+      models: [],
+      mcpServers: {},
+      interactions: h.interactions.interactionsFor({ id: 'app' }),
+    },
+    new AbortController(),
+    () => false,
+    () => undefined,
+    () => 'off',
+  );
+  assert.ok(onElicitation);
+  const controller = new AbortController();
+  const options = { signal: controller.signal, requestId: 'form' };
+  const request = {
+    serverName: 'settings',
+    message: 'Choose',
+    requestedSchema: {
+      properties: { code: { type: 'string', pattern: '^[A-Z]{3}$' } },
+      required: ['code'],
+    },
+  };
+  assert.deepEqual(
+    await onElicitation({ ...request, mode: 'url', url: 'https://example.org' }, options),
+    { action: 'cancel' },
+  );
+  assert.equal(h.emitted.length, 0);
+  const form = onElicitation(request, options);
+  const event = h.emitted.at(-1);
+  assert.ok(event?.type === 'question.requested');
+  const answer = (custom: string) =>
+    h.interactions.respondToQuestion('app', event.question.requestId, false, [
+      { index: 0, question: 'code', selected: [], custom },
+    ]);
+  assert.throws(() => answer('red'), /Invalid answer/);
+  assert.ok(answer('RED'));
+  assert.deepEqual(await form, { action: 'accept', content: { code: 'RED' } });
+  const cancelled = onElicitation({ ...request, mode: 'form' }, options);
+  controller.abort();
+  assert.deepEqual(await cancelled, { action: 'cancel' });
+});
+
 test('reopening Spec keeps plan mode even when Full access is selected', () => {
   const options = sessionOptions(
     {
@@ -364,13 +459,13 @@ test("an Always allow narrower than its tool never becomes the CLI's rule for th
     requestId: 'request',
   };
 
-  const spawn = await canUseTool(
-    'mcp__droidex-sessions__thread_spawn',
-    { reportBack: true },
+  const send = await canUseTool(
+    'mcp__droidex-sessions__session_send',
+    { sessionId: 'chat-two', text: 'hi' },
     options,
   );
-  assert.equal(approvals.at(-1)?.signature, 'mcp::droidex-sessions::thread_spawn::thread');
-  assert.deepEqual(spawn, { behavior: 'allow' });
+  assert.equal(approvals.at(-1)?.signature, 'mcp::droidex-sessions::session_send::chat-two');
+  assert.deepEqual(send, { behavior: 'allow' });
 
   const whole = await canUseTool('mcp__github__create_issue', { title: 'Bug' }, options);
   assert.equal(approvals.at(-1)?.signature, 'mcp::github::create_issue');

@@ -12,8 +12,6 @@ import type {
   PersonalAccessEntry,
   ProviderKind,
 } from '@droidex/protocol';
-import { factStatement, type FactList } from '../projects/factList.js';
-import type { ProjectFiles } from '../projects/projectFiles.js';
 import { repositoryHome } from '../repositoryHome.js';
 import {
   buildFtsQuery,
@@ -22,20 +20,8 @@ import {
   searchWords,
   type LibraryDatabase,
 } from './libraryDatabase.js';
-import { cleanCandidateLine, factListCandidateHashes } from './libraryImport.js';
 
 const MAX_MEMORY_TEXT_CHARS = 300;
-const FACT_LIST_LABEL_PREFIXES = [
-  'Team notes · ',
-  'Workspace memory · ',
-  'DROIDEX team notes · ',
-  'DROIDEX project notes · ',
-  'DROIDEX workspace memory · ',
-] as const;
-
-function isFactListLabel(label: string | null): boolean {
-  return label !== null && FACT_LIST_LABEL_PREFIXES.some((prefix) => label.startsWith(prefix));
-}
 const MAX_MEMORY_SEARCH_RESULTS = 8;
 
 // Agents search with the user's question ("what do I like?"); these words
@@ -269,12 +255,11 @@ export class LibraryMemory {
   constructor(
     private readonly store: LibraryDatabase,
     private readonly changed: () => void,
-    private readonly projectFiles?: ProjectFiles,
   ) {}
 
   remember(input: RememberInput): RememberResult {
-    const { mutated, ...result } = this.store.transaction(() => this.rememberInTx(input));
-    if (!result.duplicate || mutated) this.changed();
+    const result = this.store.transaction(() => this.rememberInTx(input));
+    if (!result.duplicate) this.changed();
     return result;
   }
 
@@ -287,25 +272,23 @@ export class LibraryMemory {
     if (items.length === 0) {
       return { importedCount: 0, skippedDuplicateCount: 0, replacedCount: 0 };
     }
-    const { mutated, ...summary } = this.store.transaction(() => {
+    const summary = this.store.transaction(() => {
       let importedCount = 0;
       let skippedDuplicateCount = 0;
       let replacedCount = 0;
-      let anyMutated = false;
       for (const item of items) {
         const result = this.rememberInTx(item);
         if (result.duplicate) skippedDuplicateCount += 1;
         else importedCount += 1;
         if (result.replaced) replacedCount += 1;
-        if (result.mutated) anyMutated = true;
       }
-      return { importedCount, skippedDuplicateCount, replacedCount, mutated: anyMutated };
+      return { importedCount, skippedDuplicateCount, replacedCount };
     });
-    if (summary.importedCount > 0 || mutated) this.changed();
+    if (summary.importedCount > 0) this.changed();
     return summary;
   }
 
-  private rememberInTx(input: RememberInput): RememberResult & { mutated?: boolean } {
+  private rememberInTx(input: RememberInput): RememberResult {
     const text = cleanMemoryText(input.text);
     if (!text) throw new Error('Memory text cannot be empty.');
     const workspaceKey = workspaceKeyOf(input.workspaceKey);
@@ -326,40 +309,6 @@ export class LibraryMemory {
       superseded?.id,
     );
     if (duplicate) {
-      // Promote a FactList-owned row to independent ownership when recorded directly
-      // (user, MCP, or external import) so removing the note cannot retire it later.
-      if (
-        duplicate.status === 'active' &&
-        isFactListLabel(duplicate.source_label) &&
-        !isFactListLabel(trimOrNull(input.sourceLabel))
-      ) {
-        const mergedTopics =
-          topics.length > 0 ? topics : parseJson<string[]>(duplicate.topics_json, []);
-        this.store.db
-          .prepare(
-            `UPDATE memories SET
-              kind = ?, when_condition = COALESCE(?, when_condition), topics_json = ?,
-              source_kind = ?, source_label = ?, source_session_id = ?, source_quote = ?,
-              source_harness = ?, source_hash = ?, updated_at = ?
-             WHERE id = ?`,
-          )
-          .run(
-            input.kind === 'rule' ? 'rule' : duplicate.kind,
-            trimOrNull(input.whenCondition),
-            JSON.stringify(mergedTopics),
-            input.sourceKind,
-            trimOrNull(input.sourceLabel),
-            trimOrNull(input.sourceSessionId),
-            trimOrNull(input.sourceQuote),
-            input.sourceHarness ?? null,
-            input.sourceHash ?? null,
-            Date.now(),
-            duplicate.id,
-          );
-        const updated = this.rowById(duplicate.id);
-        this.syncFts(updated);
-        return { entry: rowToMemory(updated), duplicate: true, mutated: true };
-      }
       return { entry: rowToMemory(duplicate), duplicate: true };
     }
 
@@ -460,99 +409,6 @@ export class LibraryMemory {
   }
 
   /**
-   * Retires active memories originating from a DROIDEX FactList (mirrored via
-   * ProjectService or imported/backfilled from NOTES.md / workspace memory).
-   * Never retires independent agent facts, user memories, or external imports.
-   */
-  retireMatching(input: {
-    scope: MemoryScope;
-    text: string;
-    sourcePath?: string;
-    projectId?: string;
-    workspaceKey?: string;
-    label: string;
-    reason: string;
-  }): number {
-    const text = cleanMemoryText(input.text);
-    if (!text) return 0;
-    const workspaceKey = workspaceKeyOf(input.workspaceKey) ?? '';
-    const projectId = trimOrNull(input.projectId) ?? '';
-    const statement = cleanMemoryText(factStatement(text));
-    const targetKey = statement.toLowerCase();
-    const legacyCleanedKey = cleanMemoryText(factStatement(cleanCandidateLine(text))).toLowerCase();
-    // Pre-fix FactList backfills clipped statements longer than 280 chars with "...".
-    const legacyClippedKeys = new Set<string>();
-    for (const candidate of [targetKey, legacyCleanedKey]) {
-      if (candidate.length > 280) {
-        legacyClippedKeys.add(`${candidate.slice(0, 277).trimEnd()}...`);
-      }
-    }
-
-    const matchedById = new Map<string, MemoryRow>();
-
-    // 1. Exact FactList file + statement hash match (covers mirrored notes and imports,
-    //    including pre-fix imports that were misclassified as personal/profile or cleaned).
-    if (input.sourcePath) {
-      const hashes = factListCandidateHashes(input.sourcePath, text);
-      if (hashes.length > 0) {
-        const placeholders = hashes.map(() => '?').join(', ');
-        const hashedRows = this.store.db
-          .prepare(
-            `SELECT * FROM memories
-             WHERE status = 'active' AND source_hash IN (${placeholders})`,
-          )
-          .all(...hashes) as unknown as MemoryRow[];
-        for (const row of hashedRows) matchedById.set(row.id, row);
-      }
-    }
-
-    // 2. Fallback for legacy FactList import rows whose stored source_hash is absent or
-    //    used a synthetic path; never matches independent agent facts or external imports.
-    const importCandidates = this.store.db
-      .prepare(
-        `SELECT * FROM memories
-         WHERE status = 'active' AND scope = ?
-           AND source_kind = 'import'
-           AND COALESCE(project_id, '') = ?
-           AND COALESCE(workspace_key, '') = ?`,
-      )
-      .all(input.scope, projectId, workspaceKey) as unknown as MemoryRow[];
-    for (const row of importCandidates) {
-      if (matchedById.has(row.id)) continue;
-      const normalized = cleanMemoryText(row.text).toLowerCase();
-      const statementKey = cleanMemoryText(factStatement(row.text)).toLowerCase();
-      const isLegacyClipped = legacyClippedKeys.has(normalized);
-      const isFactListImport = isFactListLabel(row.source_label);
-      const hasFactAttribution = statementKey !== normalized && statementKey === targetKey;
-      const textMatches =
-        normalized === targetKey ||
-        statementKey === targetKey ||
-        normalized === legacyCleanedKey ||
-        isLegacyClipped;
-      if ((isFactListImport && textMatches) || hasFactAttribution) {
-        matchedById.set(row.id, row);
-      }
-    }
-
-    const rows = [...matchedById.values()];
-    if (rows.length === 0) return 0;
-    const now = Date.now();
-    const label = input.label.trim();
-    const reason = input.reason.trim().slice(0, 300);
-    this.store.transaction(() => {
-      const stmt = this.store.db.prepare(
-        "UPDATE memories SET status = 'retired', retired_by = ?, retired_reason = ?, updated_at = ? WHERE id = ?",
-      );
-      for (const row of rows) {
-        stmt.run(label, reason, now, row.id);
-        this.syncFts(this.rowById(row.id));
-      }
-    });
-    this.changed();
-    return rows.length;
-  }
-
-  /**
    * Reverses what an agent did to memory: an entry it added is removed and the
    * one it replaced comes back; an entry it retired is active again.
    */
@@ -640,8 +496,6 @@ export class LibraryMemory {
 
   /** Deletes every memory belonging to a UI topic or workspace/team area directly in SQLite. */
   deleteGroup(target: MemoryGroupTarget): number {
-    const projectIds = new Set<string>();
-    const workspaceKeys = new Set<string>();
     const deleted = this.store.transaction(() => {
       const idsToDelete: string[] = [];
       if (target.kind === 'topic') {
@@ -656,7 +510,6 @@ export class LibraryMemory {
         }
       } else if (target.scope === 'team') {
         const explicitProjectId = trimOrNull(target.projectId);
-        if (explicitProjectId) projectIds.add(explicitProjectId);
         const expected = explicitProjectId ?? trimOrNull(target.projectTitle) ?? 'general';
         const rows = this.store.db
           .prepare("SELECT id, project_id, project_title FROM memories WHERE scope = 'team'")
@@ -669,13 +522,11 @@ export class LibraryMemory {
           const key = row.project_id ?? row.project_title ?? 'general';
           if (key === expected) {
             idsToDelete.push(row.id);
-            if (row.project_id) projectIds.add(row.project_id);
           }
         }
       } else {
         const rawKey = trimOrNull(target.workspaceKey);
         const resolvedKey = rawKey ? workspaceKeyOf(rawKey) : null;
-        if (resolvedKey ?? rawKey) workspaceKeys.add(resolvedKey ?? rawKey ?? '');
         const expected = resolvedKey ?? rawKey ?? trimOrNull(target.workspaceLabel) ?? 'general';
         const rows = this.store.db
           .prepare(
@@ -690,35 +541,18 @@ export class LibraryMemory {
           const key = row.workspace_key ?? row.workspace_label ?? 'general';
           if ((rawKey && row.workspace_key === rawKey) || key === expected) {
             idsToDelete.push(row.id);
-            if (row.workspace_key) workspaceKeys.add(row.workspace_key);
           }
         }
       }
       for (const id of idsToDelete) this.removeRow(id);
       return idsToDelete.length;
     });
-    if (this.projectFiles && target.kind === 'area') {
-      if (target.scope === 'team') {
-        for (const projectId of projectIds) {
-          try {
-            this.projectFiles.notesForProjectId(projectId).clear();
-          } catch {
-            // Skip malformed legacy project ids that cannot resolve to a notes file.
-          }
-        }
-      } else {
-        for (const workspaceKey of workspaceKeys) {
-          this.projectFiles.memory(workspaceKey)?.clear();
-        }
-      }
-    }
     if (deleted > 0) this.changed();
     return deleted;
   }
 
   bulk(action: MemoryBulkAction, ids: readonly string[]): number {
     const now = Date.now();
-    const deletedRows: MemoryRow[] = [];
     const affected = this.store.transaction(() => {
       let count = 0;
       for (const id of ids) {
@@ -726,7 +560,6 @@ export class LibraryMemory {
         if (!row) continue;
         if (action === 'delete_selected') {
           this.removeRow(row.id);
-          deletedRows.push(row);
         } else if (row.status === 'active') {
           this.setStatus(row.id, 'retired', now);
         } else {
@@ -736,37 +569,15 @@ export class LibraryMemory {
       }
       return count;
     });
-    for (const row of deletedRows) this.removeFromFactList(row);
     if (affected > 0) this.changed();
     return affected;
-  }
-
-  private removeFromFactList(row: MemoryRow): void {
-    if (!this.projectFiles) return;
-    let list: FactList | undefined;
-    if (row.scope === 'team' && row.project_id) {
-      try {
-        list = this.projectFiles.notesForProjectId(row.project_id);
-      } catch {
-        return;
-      }
-    } else if (row.scope === 'workspace' && row.workspace_key) {
-      list = this.projectFiles.memory(row.workspace_key);
-    }
-    if (!list) return;
-    const targetKey = cleanMemoryText(row.text).toLowerCase();
-    for (const fact of list.read()) {
-      if (cleanMemoryText(factStatement(fact.text)).toLowerCase() === targetKey) {
-        list.remove(fact.id);
-      }
-    }
   }
 
   /**
    * What an agent finds: active entries that apply where it is working, at
    * most eight. Personal entries need a reason, and every one read is logged.
    */
-  search(input: SearchMemoriesInput): MemoryEntry[] {
+  search(input: SearchMemoriesInput, { recordReads = true } = {}): MemoryEntry[] {
     if (input.personal && !input.reason?.trim()) {
       throw new Error('Reading personal memory requires a clear non-empty reason.');
     }
@@ -827,8 +638,10 @@ export class LibraryMemory {
     }
 
     if (rows.length === 0) return [];
-    const loggedPersonal = this.store.transaction(() => this.recordReads(rows, input));
-    if (loggedPersonal) this.changed();
+    if (recordReads || input.personal) {
+      const loggedPersonal = this.store.transaction(() => this.recordReads(rows, input));
+      if (loggedPersonal) this.changed();
+    }
     return rows.map(rowToMemory);
   }
 

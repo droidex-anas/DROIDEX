@@ -54,7 +54,12 @@ export function droidInteractionHandlers(
     permissionHandler: async (params) => {
       const toolUses = effectivePermissionToolUses(params);
       // A single callback may cover several tools; every one must be an edit.
-      if (ref.autonomy === 'low' && toolUses.length > 0 && toolUses.every(isEditToolUse))
+      if (
+        ref.autonomy === 'low' &&
+        toolUses.length > 0 &&
+        toolUses.every(isEditToolUse) &&
+        !interactions.requiresApprovalReview?.('edit', params)
+      )
         return ToolConfirmationOutcome.ProceedOnce;
       return permissionResult(
         DROID_OUTCOMES[await requestApproval(ref.id, params, interactions, toolUses)],
@@ -88,7 +93,12 @@ async function requestApproval(
 ): Promise<PermissionOutcome> {
   const signature = permissionSignature(params);
   return await interactions.requestApproval({
-    request: classifyPermission(appSessionId, nextInteractionRequestId(), params),
+    request: classifyPermission(
+      appSessionId,
+      nextInteractionRequestId(),
+      params,
+      interactions.sessionFolder?.(),
+    ),
     confirmationType: confirmationType(params),
     canApproveFor: (actor) =>
       toolUses.length > 0 && toolUses.every((toolUse) => canActorApproveToolUse(actor, toolUse)),

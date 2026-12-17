@@ -14,6 +14,15 @@ const CLEARLY_ACTIVE = ['planning', 'initializing', 'orchestrator_turn'];
 
 // Whether a session is actively generating. Pure counterpart of the
 // useSessionLive hook so non-React code can reuse the same rule.
+/** A chat of its own, not a Project's lead or worker. */
+export function isNormalChat(
+  sessions: Readonly<Record<string, SessionSummary | undefined>>,
+  appSessionId: string,
+): boolean {
+  const session = Object.hasOwn(sessions, appSessionId) ? sessions[appSessionId] : undefined;
+  return !!session && !session.projectTools;
+}
+
 export function sessionIsLive(session: Pick<SessionSummary, 'phase' | 'streaming'>): boolean {
   if (INACTIVE.includes(session.phase)) return false;
   if (session.streaming) return true;

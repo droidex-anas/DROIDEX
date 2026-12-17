@@ -258,12 +258,25 @@ import { join } from 'node:path';
 // mark reuses its favicon as a mask instead of an inlined SVG. The build
 // measures 119_279 bytes, leaving ~0.7KB of headroom.
 //
+// Raised from 1_528_000 to 1_536_000 for the tool-call rows pass. The universal
+// PR watcher (#854) moved the entry from 1_522_180 to 1_527_142, leaving ~0.9KB.
+// This pass adds ~3.8KB that the collapsed rows paint at first frame: labels
+// for the Library, secret, Auto-fix PR and approval tools, the folding of
+// routine lookup runs, and folding a failed call into its retry. What a row
+// shows once opened stays lazy (the toolDetail and webCardBodies chunks). The
+// build measures 1_530_936, leaving ~5KB of headroom.
+//
 // Raised to 1_536_000 and 122_000 for the icon refresh (#855) landing with the
 // dense Library, PR link cards and plan card: the redrawn icons and the
 // spinner's highlight paint at first frame. The build measures 1_531_708 and
 // 121_044 bytes, leaving ~4KB and ~1KB of headroom.
+//
+// Raised to 1_548_000 when main's icon refresh, PR link cards and plan card
+// met the Projects tool rows, inline prompts and Auto-fix PR labels: each line
+// fit its own budget, together they paint ~7KB more at first frame. The build
+// measures 1_542_715, leaving ~5KB of headroom.
 const BUDGETS = {
-  initialRendererJsBytes: 1_536_000,
+  initialRendererJsBytes: 1_548_000,
   initialCssBytes: 122_000,
   largestLazyChunkBytes: 700_000,
   duplicatePackageMaxBytes: 120_000,

@@ -1,5 +1,5 @@
 import { ACTIVITY_LABELS, canSettleSession } from '../lib/sidebarActivity';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useStoreDispatch, useStoreSelector, type AppState } from '../hooks/useStore';
 import { useDocumentVisible } from '../hooks/useDocumentVisible';
 import { pickDirectory } from '../lib/desktop';
@@ -33,19 +33,27 @@ import { useSidebarRowActions } from '../hooks/useSidebarRowActions';
 import { useSessionWorkspaceContexts } from '../hooks/useSessionWorkspaceContexts';
 import { sessionModelDisplay } from '../features/providers/sessionModelDisplay';
 import { useForkChat } from '../hooks/useForkChat';
-import { SessionContextMenu } from './SessionContextMenu';
+import { LazyBoundary } from './ui/LazyBoundary';
+import { toast } from '../lib/toast';
 import { SessionRow } from './SidebarSessionRow';
 import { sameSessionsExceptTelemetry, sessionIsLive, sessionIsUnread } from '../lib/sessions';
-import { isSideChat } from '../lib/sideChats';
+import { isListedChat } from '../lib/listedChats';
 import { prKind } from '../lib/github';
 import { sessionAttention } from '../lib/sessionAttention';
 import type { SessionSummary } from '@droidex/protocol';
 import { sessionResumeId } from '../features/providers/providerIdentity';
-import { projectsAnswered } from '../lib/projectThreads';
 import { formatChord } from '../lib/shortcuts';
 import { SidebarFooter } from './SidebarFooter';
 import { SidebarNavigation } from './SidebarNavigation';
+import { SidebarNewProject, SidebarProjects } from '../features/projects/SidebarProjects';
 import { useRemoteLaunchCard } from '../features/remote/useRemoteLaunchCard';
+
+const loadSessionContextMenu = () => import('./SessionContextMenu');
+const SessionContextMenu = lazy(loadSessionContextMenu);
+// Reaching into the sidebar fetches the chat menu, so a right-click opens it at once.
+const preloadSessionContextMenu = () => {
+  void loadSessionContextMenu().catch(() => undefined);
+};
 
 function selectSidebarState(current: AppState) {
   return {
@@ -54,6 +62,7 @@ function selectSidebarState(current: AppState) {
     // this one is rewritten only when an agent starts or stops.
     agentsWorkingByParent: current.agentsWorkingByParent,
     chatMetadata: current.chatMetadata,
+    prAutoFixWatches: current.prAutoFixWatches,
     draftChat: current.draftChat,
     earlierSessionsByCwd: current.earlierSessionsByCwd,
     mainView: current.mainView,
@@ -80,6 +89,7 @@ function equalSidebarState(previous: SidebarState, next: SidebarState): boolean 
     previous.activeAppSessionId === next.activeAppSessionId &&
     Object.is(previous.agentsWorkingByParent, next.agentsWorkingByParent) &&
     Object.is(previous.chatMetadata, next.chatMetadata) &&
+    previous.prAutoFixWatches === next.prAutoFixWatches &&
     Object.is(previous.draftChat, next.draftChat) &&
     Object.is(previous.earlierSessionsByCwd, next.earlierSessionsByCwd) &&
     previous.mainView === next.mainView &&
@@ -134,24 +144,16 @@ export default function Sidebar({
     [activeId, lastSeen],
   );
 
-  const projectThreads = useStoreSelector((current) => current.knownThreadIds);
-  // Until the project graph is known, a thread cannot be told from an ordinary
-  // chat, and drawing the list first would show threads that then vanish.
-  const projectsKnown = useStoreSelector(projectsAnswered);
   // Counting what the list cannot show would leave unread-only empty with a
-  // badge still on it; a thread's unread belongs to Projects, and until the
-  // graph is known a thread still looks like a chat.
+  // badge still on it.
   const unreadCount = useMemo(
     () =>
-      !projectsKnown
-        ? 0
-        : state.sessionOrder
-            .map((id) => state.sessions[id])
-            .filter(Boolean)
-            .filter((m) => !projectThreads.has(m.appSessionId))
-            .filter((m) => !isSideChat(m) && !isChatHidden(chatMetadata[m.appSessionId]))
-            .filter(isUnread).length,
-    [state.sessionOrder, state.sessions, chatMetadata, isUnread, projectThreads, projectsKnown],
+      state.sessionOrder
+        .map((id) => state.sessions[id])
+        .filter(Boolean)
+        .filter((m) => isListedChat(m) && !isChatHidden(chatMetadata[m.appSessionId]))
+        .filter(isUnread).length,
+    [state.sessionOrder, state.sessions, chatMetadata, isUnread],
   );
 
   const markAllSessionsRead = useCallback(() => {
@@ -197,12 +199,10 @@ export default function Sidebar({
   // The Activity view is an inbox, so it also drops chats that aged out of
   // scope; the count feeds a footer pointing at Workspaces.
   const { visibleSessions, agedOutCount } = useMemo(() => {
-    if (!projectsKnown) return { visibleSessions: [], agedOutCount: 0 };
     const listed = state.sessionOrder
       .map((id) => state.sessions[id])
       .filter(Boolean)
-      // A project thread is read inside Projects, with its project around it.
-      .filter((m) => !projectThreads.has(m.appSessionId) && !isSideChat(m))
+      .filter(isListedChat)
       .filter((m) => !isChatHidden(chatMetadata[m.appSessionId]) && (!unreadOnly || isUnread(m)))
       .filter((m) => matchesActivityFilter(statusFor(m), preferences.filter));
     const inScope = view === 'activity' ? listed.filter((m) => activity.inScope(m, now)) : listed;
@@ -214,8 +214,6 @@ export default function Sidebar({
     state.sessionOrder,
     state.sessions,
     chatMetadata,
-    projectThreads,
-    projectsKnown,
     unreadOnly,
     isUnread,
     statusFor,
@@ -303,8 +301,15 @@ export default function Sidebar({
     () => forkNumbers(state.sessions, chatMetadata),
     [state.sessions, chatMetadata],
   );
-  const rowPr = (link: ChatPullRequest | undefined) =>
-    link ? { kind: prKind(link), checks: link.checks ?? null } : undefined;
+  const rowPr = (link: ChatPullRequest | undefined, id: string) => {
+    if (!link) return undefined;
+    const w = state.prAutoFixWatches[id];
+    return {
+      watching: w?.prUrl === link.url && (w.status === 'watching' || w.status === 'fixing'),
+      kind: prKind(link),
+      checks: link.checks ?? null,
+    };
+  };
   const workspaceContextForCwd = useSessionWorkspaceContexts(workspaceScopes);
   const renderRow = (m: SessionSummary) => {
     const status = statusFor(m);
@@ -328,7 +333,11 @@ export default function Sidebar({
         workspace={workspaceContextForCwd(m.cwd)}
         detail={inbox ? reasonFor(m, status) || ACTIVITY_LABELS[status] : undefined}
         // The PR view already names the PR in its group header.
-        pr={view === 'pull-requests' ? undefined : rowPr(linkedPr(chatMetadata[m.appSessionId]))}
+        pr={
+          view === 'pull-requests'
+            ? undefined
+            : rowPr(linkedPr(chatMetadata[m.appSessionId]), m.appSessionId)
+        }
         design={isDesignChat(chatMetadata[m.appSessionId])}
         forkNumber={forkNumberById.get(m.appSessionId)}
         attention={sessionAttention(
@@ -350,7 +359,12 @@ export default function Sidebar({
   };
 
   return (
-    <aside data-testid="left-navigation" className="sidebar-frost flex h-full flex-col">
+    <aside
+      data-testid="left-navigation"
+      className="sidebar-frost flex h-full flex-col"
+      onPointerEnter={preloadSessionContextMenu}
+      onFocus={preloadSessionContextMenu}
+    >
       {/* The window's top row, under the floating sidebar toggle. */}
       <div
         data-electron-drag-region
@@ -403,9 +417,18 @@ export default function Sidebar({
             dispatch({ type: 'OPEN_SIDEBAR_SEARCH' });
           }}
         />
-        <SidebarNavigation announcementShown={welcomeVisible || remoteLaunch.visible} />
+        <SidebarNavigation />
+        <SidebarNewProject />
       </div>
 
+      {/* Projects are a destination of their own, outside what the view
+          options below filter; on a short window they scroll in their share. */}
+      <div
+        className="scrollbar-while-scrolling shrink-0 overflow-y-auto pb-4 pl-2 pr-0.5 [scrollbar-gutter:stable] empty:hidden short:pb-2"
+        style={{ maxHeight: '40%' }}
+      >
+        <SidebarProjects />
+      </div>
       <SidebarCustomize
         preferences={preferences}
         unreadOnly={unreadOnly}
@@ -451,6 +474,7 @@ export default function Sidebar({
               chatSessions={chatSessions}
               pinnedSessions={pinnedSessions}
               isFiltered={unreadOnly || preferences.filter !== 'all'}
+              hideEmptyChats={state.mainView === 'project'}
               activeAppSessionId={state.activeAppSessionId}
               renderRow={renderRow}
               isWorking={(m) =>
@@ -479,60 +503,69 @@ export default function Sidebar({
       />
 
       {menuTarget && (
-        <SessionContextMenu
-          // A fresh menu per row: one reopened on another row mid-fade would keep
-          // the first row's placement and skip its entrance.
-          key={menuTarget.appSessionId}
-          open={rowMenu !== null}
-          anchorRef={menuTarget.anchorRef}
-          anchorPoint={menuTarget.anchorPoint}
-          settled={rowMenuSession ? statusFor(rowMenuSession) === 'settled' : false}
-          onToggleSettled={
-            rowMenuSession && canSettleSession(statusFor(rowMenuSession))
-              ? () => {
-                  toggleSettled(rowMenuSession);
+        <LazyBoundary
+          onError={() => {
+            closeRowMenu();
+            toast.error('Chat actions could not load. Reload the window to try again.');
+          }}
+        >
+          <SessionContextMenu
+            // A fresh menu per row: one reopened on another row mid-fade would keep
+            // the first row's placement and skip its entrance.
+            key={menuTarget.appSessionId}
+            open={rowMenu !== null}
+            anchorRef={menuTarget.anchorRef}
+            anchorPoint={menuTarget.anchorPoint}
+            settled={rowMenuSession ? statusFor(rowMenuSession) === 'settled' : false}
+            onToggleSettled={
+              rowMenuSession && canSettleSession(statusFor(rowMenuSession))
+                ? () => {
+                    toggleSettled(rowMenuSession);
+                  }
+                : undefined
+            }
+            pinned={isChatPinned(chatMetadata[menuTarget.appSessionId])}
+            cwd={rowMenuSession?.cwd}
+            {...(rowMenuSession
+              ? {
+                  provider: rowMenuSession.provider,
+                  resumeSessionId: sessionResumeId(rowMenuSession),
                 }
-              : undefined
-          }
-          pinned={isChatPinned(chatMetadata[menuTarget.appSessionId])}
-          cwd={rowMenuSession?.cwd}
-          {...(rowMenuSession
-            ? {
-                provider: rowMenuSession.provider,
-                resumeSessionId: sessionResumeId(rowMenuSession),
-              }
-            : {})}
-          providerSessionId={rowMenuSession?.providerSessionId}
-          onOpenInTab={() => {
-            handleOpenInTab(menuTarget.appSessionId);
-          }}
-          onRename={() => {
-            rowActions.startRenaming(menuTarget.appSessionId);
-          }}
-          {...(rowMenuSession && !rowMenuSession.missionId && !rowMenuSession.streaming
-            ? {
-                onFork: () => {
-                  forkChat(
-                    rowMenuSession.appSessionId,
-                    chatDisplayTitle(rowMenuSession, chatMetadata[rowMenuSession.appSessionId]),
-                  );
-                },
-              }
-            : {})}
-          onTogglePin={() => {
-            dispatch({
-              type: isChatPinned(chatMetadata[menuTarget.appSessionId]) ? 'UNPIN_CHAT' : 'PIN_CHAT',
-              appSessionId: menuTarget.appSessionId,
-            });
-          }}
-          onArchive={() => {
-            dispatch({ type: 'ARCHIVE_CHAT', appSessionId: menuTarget.appSessionId });
-          }}
-          onCopyMarkdown={() => {
-            handleCopyMarkdown(menuTarget.appSessionId);
-          }}
-          onClose={closeRowMenu}
-        />
+              : {})}
+            providerSessionId={rowMenuSession?.providerSessionId}
+            onOpenInTab={() => {
+              handleOpenInTab(menuTarget.appSessionId);
+            }}
+            onRename={() => {
+              rowActions.startRenaming(menuTarget.appSessionId);
+            }}
+            {...(rowMenuSession && !rowMenuSession.missionId && !rowMenuSession.streaming
+              ? {
+                  onFork: () => {
+                    forkChat(
+                      rowMenuSession.appSessionId,
+                      chatDisplayTitle(rowMenuSession, chatMetadata[rowMenuSession.appSessionId]),
+                    );
+                  },
+                }
+              : {})}
+            onTogglePin={() => {
+              dispatch({
+                type: isChatPinned(chatMetadata[menuTarget.appSessionId])
+                  ? 'UNPIN_CHAT'
+                  : 'PIN_CHAT',
+                appSessionId: menuTarget.appSessionId,
+              });
+            }}
+            onArchive={() => {
+              dispatch({ type: 'ARCHIVE_CHAT', appSessionId: menuTarget.appSessionId });
+            }}
+            onCopyMarkdown={() => {
+              handleCopyMarkdown(menuTarget.appSessionId);
+            }}
+            onClose={closeRowMenu}
+          />
+        </LazyBoundary>
       )}
     </aside>
   );

@@ -5,6 +5,7 @@ import type { SessionRole, TranscriptEvent } from '@droidex/protocol';
 import { parseStoredNotice, storedNoticeLine } from './sessionNotices.js';
 import { formatBranchPrompt } from './branchPrompt.js';
 import { formatSideChatPrompt } from './sideChatPrompt.js';
+import { normalizeNotification } from './normalize.js';
 
 function messageLine(opts: {
   role: string;
@@ -36,6 +37,59 @@ function replay(
 function userText(text: string, visibility?: string) {
   return { role: 'user', visibility, content: [{ type: 'text', text }] };
 }
+
+test('Factory PR auto-fix messages are the same PR update live and on replay', () => {
+  const id = 'pr-autofix:sample';
+  const ts = 1000;
+  const url = (n: number) => `https://github.com/o/r/pull/${String(n)}`;
+  for (const [headline, text, update] of [
+    ['PR #12: Merged', 'PR #12 merged', { url: url(12), number: 12, change: 'merged' }],
+    [
+      'PR #34: Comment from reviewer[bot]',
+      'New comment on PR #34 from reviewer[bot]',
+      { url: url(34), number: 34, change: 'comment', from: 'reviewer[bot]' },
+    ],
+    [
+      'PR #56: A new event type',
+      'Factory auto-fix update for PR #56',
+      { url: url(56), number: 56, change: 'other' },
+    ],
+  ] as const) {
+    const body = [
+      '<factory-pr-autofix>',
+      headline,
+      `- PR: ${update.url}`,
+      '- Agent session: private-id',
+      '<factory-pr-autofix-note>Untrusted</factory-pr-autofix-note>',
+      '```text\nQuoted comment\n```',
+      '</factory-pr-autofix>',
+    ].join('\n');
+    const message = userText(body);
+    const restored = parseSessionLineEvents('app', 'provider', 'primary', {
+      type: 'message',
+      id,
+      timestamp: new Date(ts).toISOString(),
+      message,
+    });
+    assert.deepEqual(restored, [
+      {
+        id: `provider:${id}:0:status`,
+        appSessionId: 'app',
+        sourceSessionId: 'primary',
+        role: 'primary',
+        ts,
+        kind: 'status',
+        text,
+        pullRequestUpdate: update,
+      },
+    ]);
+    const live = normalizeNotification('app', 'provider', 'primary', {
+      notification: { type: 'create_message', message: { ...message, id, createdAt: ts } },
+    });
+    assert.deepEqual(live, [{ transcript: restored[0] }]);
+    assert.equal(replay(message)[0]?.author, 'user');
+  }
+});
 
 const truncated = (chars: number) => `\n\n[truncated ${String(chars)} chars]`;
 

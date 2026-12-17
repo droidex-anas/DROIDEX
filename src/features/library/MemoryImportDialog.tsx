@@ -26,16 +26,10 @@ interface MemoryImportDialogProps {
   onClose: () => void;
 }
 
-const DEFAULT_SELECTED_CATEGORIES = new Set<MemoryImportCategory>([
-  'harness-instructions',
-  'droidex-memory',
-  'droidex-notes',
-]);
+const DEFAULT_SELECTED_CATEGORIES = new Set<MemoryImportCategory>(['harness-instructions']);
 
 const GROUP_ORDER: MemoryImportCategory[] = [
   'harness-instructions',
-  'droidex-memory',
-  'droidex-notes',
   'claude-memory',
   'codex-memory',
 ];

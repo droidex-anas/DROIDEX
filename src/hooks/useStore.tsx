@@ -1,3 +1,6 @@
+import type { PrAutoFixWatch, PrAutoFixEvent, TimedPullRequestUpdate } from '@droidex/protocol';
+import { withPullRequestUpdates } from '../lib/pullRequestNews';
+import { isChatHidden } from '../lib/chatMetadata';
 import type { ReactNode } from 'react';
 import {
   createContext,
@@ -70,7 +73,6 @@ import {
 import type { ShortcutAction, ShortcutBindings } from '../lib/shortcuts';
 import type { DesignModes } from './designModeState';
 import type {
-  ProjectView,
   AgentProcess,
   Autonomy,
   ContextWindowTokens,
@@ -139,7 +141,7 @@ import {
   type ChatMetadataMap,
 } from '../lib/chatMetadata';
 import { createSnapshotScheduler, loadSessionSnapshot } from '../lib/sessionSnapshot';
-import { loadKnownThreadIds, projectThreadIds, saveKnownThreadIds } from '../lib/projectThreads';
+import { archiveLegacyProjectThreads } from '../lib/legacyProjectThreads';
 import { createComposerSeed, type ComposerSeed } from '../lib/composerReset';
 import { toast } from '../lib/toast';
 import { type DiffScope } from '../types/vcs';
@@ -148,7 +150,10 @@ import { settleSideChatStart, type SideChatPanel } from '../lib/sideChats';
 import type { FileChange } from '../lib/diff';
 import type { ImagePasteQuality } from '../lib/images';
 import { estimateTranscriptCost, VIEWPORT_TRANSCRIPT_POLICY } from '../lib/transcriptWindow';
-import { enforceInactiveTranscriptCache } from '../lib/inactiveTranscriptCache';
+import {
+  enforceInactiveTranscriptCache,
+  withInactiveTranscriptVisit,
+} from '../lib/inactiveTranscriptCache';
 import {
   appendTranscriptEvent,
   applyMemoryPressureRelease,
@@ -232,6 +237,8 @@ export interface UnreadMark {
 }
 
 export interface AppState {
+  prAutoFixWatches: Partial<Record<string, PrAutoFixWatch>>;
+  pullRequestUpdates: Partial<Record<string, ReadonlyMap<string, TimedPullRequestUpdate>>>;
   // Connection
   connection: 'idle' | 'connecting' | 'connected' | 'error';
   connectionError?: string;
@@ -239,16 +246,6 @@ export interface AppState {
   // Sessions domain
   sessions: Record<string, SessionSummary>;
   sessionOrder: string[];
-  // Every local project as the runtime last reported it. The chat list, the
-  // navigation and Projects itself all read this one copy.
-  projects: ProjectView[];
-  /** True once the runtime has answered with a snapshot, empty or not. */
-  projectsLoaded: boolean;
-  /** What projects last failed at; the next snapshot retires it. Empty when fine. */
-  projectsError: string;
-  /** The sessions the last project snapshot named as threads, kept across
-      launches so the chat list can leave them out without a fresh answer. */
-  knownThreadIds: ReadonlySet<string>;
   // Ids vouched for by the last authoritative listing: the boot snapshot
   // before the first SESSION_LIST, then the sessions of the most recent
   // SESSION_LIST. A SESSION_LIST prunes confirmed rows it no longer reports,
@@ -381,6 +378,10 @@ export interface AppState {
   sidebarCollapsed: boolean;
   sidebarWidth: number;
   mainView: MainView;
+  // The Project the 'project' view shows; kept while another view is in front.
+  activeProjectId: string | null;
+  // The Project chats on screen: its lead's, and the worker opened beside it.
+  projectFeeds: string[];
   // Header tabs. The active tab's page, or its focused tile, is the live one
   // above (mainView, activeAppSessionId, draftChat); see features/tabs/tabStrip.
   tabStrip: TabStrip;
@@ -410,8 +411,6 @@ export interface AppState {
     cwd: string;
     executionMode: ChatExecutionMode;
     branch?: string;
-    /** The draft starts a project: its first message goes to the project's lead. */
-    project?: true;
     /**
      * A design draft: its chat attaches to this canvas, or to a new one when
      * `canvasId` is null. It travels with the draft's tab (spec §4).
@@ -532,6 +531,7 @@ interface PendingFork {
 }
 
 export type Action =
+  | PrAutoFixEvent
   | { type: 'BATCH'; actions: Action[] }
   // Connection
   | {
@@ -564,8 +564,6 @@ export type Action =
   | { type: 'SESSION_CLOSED'; appSessionId: string }
   | { type: 'SESSION_PROCESSES'; appSessionId: string; processes: AgentProcess[] }
   | { type: 'SESSIONS_PROCESSES'; processes: Record<string, AgentProcess[]> }
-  | { type: 'PROJECTS_SNAPSHOT'; projects: ProjectView[] }
-  | { type: 'PROJECTS_UNAVAILABLE'; message: string }
   // App-level chat organization (rename/pin/archive/delete); see lib/chatMetadata.
   // A blank RENAME_CHAT title clears the override back to the generated title.
   | { type: 'LINK_CHATS_PR'; appSessionIds: readonly string[]; cwd: string; pr: ChatPullRequest }
@@ -627,6 +625,7 @@ export type Action =
       progress: ProgressEntry[];
       transcripts: TranscriptEvent[];
       childSessions?: ChildSessionSummary[];
+      pullRequestUpdates?: TimedPullRequestUpdate[];
       mode?: 'replace' | 'prepend' | 'refresh' | 'slice';
       olderCursor?: string;
       turnOutline?: TranscriptTurnOutline[];
@@ -663,10 +662,10 @@ export type Action =
   | { type: 'SET_SIDEBAR_WIDTH'; widthPx: number }
   | { type: 'TOGGLE_SETTINGS' }
   | { type: 'OPEN_SETTINGS'; request: SettingsRequest }
-  | { type: 'OPEN_PROJECTS' }
-  | { type: 'CLOSE_PROJECTS' }
   | { type: 'OPEN_AUTOMATIONS'; automationId?: string }
   | { type: 'CLOSE_AUTOMATIONS' }
+  | { type: 'OPEN_PROJECT'; projectId: string }
+  | { type: 'PROJECT_FEED_SHOWN'; appSessionId: string; shown: boolean }
   | { type: 'AUTOMATION_EDITOR_REQUEST_HANDLED'; requestId: number }
   | {
       type: 'OPEN_LIBRARY';
@@ -688,7 +687,6 @@ export type Action =
       cwd: string;
       executionMode: ChatExecutionMode;
       branch?: string;
-      project?: true;
       // Absent for an ordinary New chat, which starts with no canvas at all.
       canvas?: CanvasDraft;
     }
@@ -754,13 +752,11 @@ function createAutomationEditorRequest(automationId: string): AutomationEditorRe
 }
 
 export const initialState: AppState = {
+  prAutoFixWatches: {},
+  pullRequestUpdates: {},
   connection: 'idle',
   sessions: sessionSnapshot?.sessions ?? {},
   sessionOrder: sessionSnapshot?.sessionOrder ?? [],
-  projects: [],
-  projectsLoaded: false,
-  projectsError: '',
-  knownThreadIds: loadKnownThreadIds(),
   listConfirmedSessionIds: sessionSnapshot?.listConfirmedSessionIds ?? null,
   earlierSessionsByCwd: {},
   revealEarlierCwds: persistedUiState.revealEarlierCwds ?? [],
@@ -814,6 +810,8 @@ export const initialState: AppState = {
   sidebarCollapsed: persistedUiState.sidebarCollapsed ?? false,
   sidebarWidth: persistedUiState.sidebarWidth ?? SIDEBAR_DEFAULT_WIDTH_PX,
   mainView: persistedUiState.mainView ?? 'session',
+  activeProjectId: persistedUiState.activeProjectId ?? null,
+  projectFeeds: [],
   tabStrip: restoredTabStrip,
   automationEditorRequest: null,
   libraryRequest: null,
@@ -1067,8 +1065,6 @@ type InlineReducerAction = ActionOf<
   | 'COMPOSER_HYDRATE'
   | 'SEED_COMPOSER'
   | 'CONSUME_COMPOSER_SEED'
-  | 'PROJECTS_SNAPSHOT'
-  | 'PROJECTS_UNAVAILABLE'
   | 'SESSIONS_PROCESSES'
   | 'SESSION_PROCESSES'
   | 'SESSION_FEATURES'
@@ -1089,8 +1085,10 @@ type InlineReducerAction = ActionOf<
   | 'SESSION_HISTORY'
   | 'SET_PRODUCT_MODE'
   | 'SET_DRAFT_PRODUCT'
-  | 'OPEN_PROJECTS'
-  | 'CLOSE_PROJECTS'
+  | 'OPEN_PROJECT'
+  | 'PROJECT_FEED_SHOWN'
+  | 'pr_autofix.snapshot'
+  | 'pr_autofix.updated'
   | 'OPEN_AUTOMATIONS'
   | 'CLOSE_AUTOMATIONS'
   | 'OPEN_LIBRARY'
@@ -1173,7 +1171,13 @@ function reduceChatOrg(state: AppState, action: Action): AppState | undefined {
       const ids = action.appSessionIds.filter((id) => sessions[id]?.cwd === action.cwd);
       return withChatMetadata(
         state,
-        linkChatsPullRequest(state.chatMetadata, ids, action.pr, state.activeAppSessionId),
+        linkChatsPullRequest(
+          state.chatMetadata,
+          ids,
+          action.pr,
+          state.activeAppSessionId,
+          state.prAutoFixWatches,
+        ),
       );
     }
     case 'RENAME_CHAT':
@@ -1468,16 +1472,20 @@ function reduceCanvasChatSettled(
 
 function reduceSessionData(state: AppState, action: Action): AppState | undefined {
   switch (action.type) {
-    case 'PROJECTS_SNAPSHOT':
+    case 'pr_autofix.snapshot':
       return {
         ...state,
-        projects: action.projects,
-        projectsLoaded: true,
-        projectsError: '',
-        knownThreadIds: projectThreadIds(action.projects, state.knownThreadIds),
+        prAutoFixWatches: Object.fromEntries(
+          action.prAutoFixWatches.map((w) => [w.appSessionId, w]),
+        ),
       };
-    case 'PROJECTS_UNAVAILABLE':
-      return { ...state, projectsLoaded: true, projectsError: action.message };
+    case 'pr_autofix.updated': {
+      const prAutoFixWatches = { ...state.prAutoFixWatches };
+      if (action.watch) prAutoFixWatches[action.appSessionId] = action.watch;
+      else Reflect.deleteProperty(prAutoFixWatches, action.appSessionId);
+      return { ...state, prAutoFixWatches };
+    }
+
     case 'SESSIONS_PROCESSES':
       return { ...state, agentProcesses: action.processes };
     case 'SESSION_PROCESSES':
@@ -1519,8 +1527,18 @@ function reduceTranscriptReleaseViewport(state: AppState, appSessionId: string):
 
 function reduceTranscriptAndHistory(state: AppState, action: Action): AppState | undefined {
   switch (action.type) {
-    case 'SESSION_TRANSCRIPT':
-      return appendTranscriptEvent(state, action.event);
+    case 'SESSION_TRANSCRIPT': {
+      const { event } = action;
+      const next = appendTranscriptEvent(state, event);
+      if (event.role !== 'primary' || !event.pullRequestUpdate || next === state) return next;
+      return withPullRequestUpdates(
+        next,
+        event.appSessionId,
+        [{ ts: event.ts, update: event.pullRequestUpdate }],
+        'live',
+      );
+    }
+
     case 'TRANSCRIPT_VIEWPORT':
       return state.transcriptViewportPinned[action.appSessionId] === action.pinned
         ? state
@@ -1543,7 +1561,15 @@ function reduceTranscriptAndHistory(state: AppState, action: Action): AppState |
     case 'SESSION_HISTORY_FAILED':
       return reduceSessionHistoryFailed(state, action);
     case 'SESSION_HISTORY': {
-      const restored = reduceSessionHistory(state, action);
+      let restored = reduceSessionHistory(state, action);
+      if (!action.childSessionId && action.pullRequestUpdates) {
+        restored = withPullRequestUpdates(
+          restored,
+          action.appSessionId,
+          action.pullRequestUpdates,
+          'history',
+        );
+      }
       return enforceInactiveTranscriptCache(restored, (appSessionId) =>
         isChatInView(restored, appSessionId),
       );
@@ -1574,7 +1600,7 @@ function reduceTabAction(state: AppState, action: TabAction): AppState {
       ? withInactiveTranscriptTileVisits(
           entered,
           state,
-          { mainView: 'session', activeAppSessionId: navigationSessionId, tabStrip },
+          { activeAppSessionId: navigationSessionId, tabStrip },
           navigationSessionId,
         )
       : entered;
@@ -1642,16 +1668,6 @@ function reduceViewNavigation(state: AppState, action: Action): AppState | undef
       return reduceSetProductMode(state, action.mode);
     case 'SET_DRAFT_PRODUCT':
       return reduceSetDraftProduct(state, action.mode);
-    case 'OPEN_PROJECTS':
-      return {
-        ...state,
-        mainView: 'projects',
-        automationEditorRequest: null,
-        rightPanelOpen: false,
-        tabStrip: showView(state, { kind: 'projects' }),
-      };
-    case 'CLOSE_PROJECTS':
-      return state.mainView === 'projects' ? { ...state, mainView: 'session' } : state;
     case 'OPEN_AUTOMATIONS':
       return {
         ...state,
@@ -1662,6 +1678,44 @@ function reduceViewNavigation(state: AppState, action: Action): AppState | undef
         rightPanelOpen: false,
         tabStrip: showView(state, { kind: 'automations' }),
       };
+
+    case 'OPEN_PROJECT':
+      return {
+        ...state,
+        mainView: 'project',
+        activeProjectId: action.projectId,
+        automationEditorRequest: null,
+        rightPanelOpen: false,
+        tabStrip: showView(state, { kind: 'project', projectId: action.projectId }),
+      };
+
+    case 'PROJECT_FEED_SHOWN': {
+      const sessionsById: Partial<AppState['sessions']> = state.sessions;
+      const others = state.projectFeeds.filter((id) => id !== action.appSessionId);
+      const shown = {
+        ...state,
+        projectFeeds: action.shown ? [...others, action.appSessionId] : others,
+        // Showing a chat reads it, and so does leaving it.
+        sessionLastSeen: {
+          ...state.sessionLastSeen,
+          [action.appSessionId]: Math.max(
+            Date.now(),
+            sessionsById[action.appSessionId]?.updatedAt ?? 0,
+          ),
+        },
+      };
+      if (action.shown) return shown;
+      const left = withInactiveTranscriptVisit(
+        shown,
+        action.appSessionId,
+        null,
+        isChatInView(shown, action.appSessionId),
+      );
+      return enforceInactiveTranscriptCache(left, (appSessionId) =>
+        isChatInView(left, appSessionId),
+      );
+    }
+
     case 'CLOSE_AUTOMATIONS':
       return state.mainView !== 'automations' && !state.automationEditorRequest
         ? state
@@ -1856,6 +1910,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const listenersRef = useRef(new Set<() => void>());
   const bridgeActionBatcherRef = useRef<StreamingPublicationBatcher<Action> | null>(null);
   const dispatch = useCallback<React.Dispatch<Action>>((action) => {
+    if (action.type === 'ARCHIVE_CHAT' || action.type === 'DELETE_CHAT')
+      bridge.send({ type: 'pr_autofix.set', appSessionId: action.appSessionId, enabled: false });
     // A bridge event received before this local action must reduce first even
     // when it is waiting in the current frame's follower batch.
     const batcher = bridgeActionBatcherRef.current;
@@ -1873,6 +1929,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     dispatch,
   }));
 
+  useEffect(() => {
+    for (const watch of Object.values(state.prAutoFixWatches)) {
+      if (watch?.enabled && isChatHidden(state.chatMetadata[watch.appSessionId]))
+        bridge.send({ type: 'pr_autofix.set', appSessionId: watch.appSessionId, enabled: false });
+    }
+  }, [state.prAutoFixWatches, state.chatMetadata]);
   const lifecycleStateRef = useRef(state);
   useLayoutEffect(() => {
     stateRef.current = state;
@@ -1888,6 +1950,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     persistStoreChanges(persistedStateRef.current, state);
     persistedStateRef.current = state;
   }, [state]);
+
+  // Dispatched rather than folded into the initial state, so the archive is
+  // saved and shared with Remote browsers like any other chat organization.
+  useEffect(() => {
+    const chatMetadata = archiveLegacyProjectThreads(stateRef.current.chatMetadata, Date.now());
+    if (chatMetadata) dispatch({ type: 'SET_CHAT_METADATA', chatMetadata });
+  }, [dispatch]);
 
   useComposerDraftStoreEffects(stateRef, dispatch);
 
@@ -1931,9 +2000,6 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     state.activeAppSessionId,
     activeTranscriptEvents,
   ]);
-  useEffect(() => {
-    saveKnownThreadIds(state.knownThreadIds);
-  }, [state.knownThreadIds]);
   useEffect(
     () => () => {
       snapshotScheduler.cancel();

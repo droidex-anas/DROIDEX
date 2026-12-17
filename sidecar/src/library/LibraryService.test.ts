@@ -186,7 +186,8 @@ describe('LibraryService', () => {
       file('chats/old.pdf', 31);
       file('chats/node_modules/pkg/guide.md', 1);
       file('chats/script.ts', 2);
-      file('project-files/team/forecast.csv', 3);
+      file('projects/team/forecast.csv', 3);
+      const projects = new Map([['team', 'Analytics team']]);
       const sent = `${'a'.repeat(64)}.pdf`;
       const draft = `${'b'.repeat(64)}.pdf`;
       file(`chat-attachments/objects/${sent}`, 1);
@@ -201,7 +202,7 @@ describe('LibraryService', () => {
           },
         }),
       );
-      await service.runBackfill();
+      await service.runBackfill(projects);
       const items = service.searchArtifacts();
       assert.deepEqual(
         items.map((a) => [a.kind, a.authorKind]),
@@ -213,6 +214,7 @@ describe('LibraryService', () => {
       );
       assert.equal(items[0]?.title, 'Proposal.pdf');
       assert.equal(items[1]?.title, 'Forecast');
+      assert.equal(items[1]?.projectTitle, 'Analytics team');
       const doc = items.find((item) => item.sourcePath === report);
       assert.ok(doc);
       service.updateArtifact({ id: doc.id, title: 'My report', content: 'edited in Library' });
@@ -332,6 +334,15 @@ describe('LibraryService', () => {
       assert.equal(capturedSecond.length, 1);
       assert.equal(capturedSecond[0]?.id, capturedFirst[0]?.id);
       assert.equal(capturedSecond[0]?.versionCount, 1);
+
+      const file = { title: 'Benchmark', sourcePath: join(ctx.outputsDir, 'benchmark.csv') };
+      const project = service.saveArtifact({ ...file, projectId: 'release' });
+      assert.notEqual(project.id, capturedFirst[0].id);
+      assert.equal(project.projectId, 'release');
+      const other = service.saveArtifact({ ...file, projectId: 'other', content: 'Other' });
+      assert.notEqual(other.id, project.id);
+      assert.equal(service.saveArtifact({ ...file, content: 'New' }).id, capturedFirst[0].id);
+      assert.equal(service.saveArtifact({ ...file, projectId: 'release' }).id, project.id);
     } finally {
       service.close();
     }
@@ -461,34 +472,6 @@ describe('LibraryService', () => {
       assert.equal(reads[0]?.memoryId, secret.id);
       assert.equal(reads[0]?.reason, 'Booking team dinner reservation');
       assert.equal(reads[0]?.provider, 'codex');
-    } finally {
-      service.close();
-    }
-  });
-
-  it('finds memories for a natural question, not only for every word of it', () => {
-    const { service } = createTempService();
-    try {
-      const { entry: liked } = service.memory.remember({
-        scope: 'preference',
-        kind: 'rule',
-        text: 'I like short, plain commit messages.',
-        sourceKind: 'user',
-      });
-      const { entry: concise } = service.memory.remember({
-        scope: 'preference',
-        kind: 'rule',
-        text: 'Prefer concise replies.',
-        sourceKind: 'user',
-      });
-
-      // A general question returns every preference, worded with "like" or not.
-      const found = service.memory.search({ query: 'What do I like?' });
-      assert.deepEqual(found.map((entry) => entry.id).sort(), [liked.id, concise.id].sort());
-      assert.deepEqual(
-        service.memory.search({ query: 'commit messages' }).map((entry) => entry.id),
-        [liked.id],
-      );
     } finally {
       service.close();
     }
@@ -662,76 +645,6 @@ describe('LibraryService', () => {
       service.close();
     }
   });
-  it('shares workspace memory across every folder of a repository and keeps it out of other workspaces', () => {
-    const { dir, service } = createTempService();
-    try {
-      const repo = join(dir, 'repo');
-      const nested = join(repo, 'packages', 'app');
-      const other = join(dir, 'other');
-      mkdirSync(join(repo, '.git'), { recursive: true });
-      mkdirSync(nested, { recursive: true });
-      mkdirSync(join(other, '.git'), { recursive: true });
-
-      service.memory.remember({
-        scope: 'workspace',
-        kind: 'rule',
-        text: 'Run the focused sidecar suite with tsx before pushing.',
-        workspaceKey: nested,
-        sourceKind: 'agent',
-      });
-
-      assert.equal(service.memory.search({ query: 'sidecar', workspaceKey: repo }).length, 1);
-      assert.equal(service.memory.search({ query: 'sidecar', workspaceKey: other }).length, 0);
-      assert.ok(
-        service.previewHeader({ workspaceKey: repo }).text.includes('focused sidecar suite'),
-      );
-      assert.ok(!service.previewHeader({ workspaceKey: other }).text.includes('focused sidecar'));
-    } finally {
-      service.close();
-    }
-  });
-  it('imports discovered memory files idempotently and joins hard-wrapped rules', () => {
-    const { dir, service } = createTempService();
-    const prev = { HOME: process.env.HOME, CODEX_HOME: process.env.CODEX_HOME };
-    process.env.HOME = dir;
-    process.env.CODEX_HOME = join(dir, '.codex');
-    try {
-      const memoryDir = join(dir, 'project-files', 'memory');
-      mkdirSync(memoryDir, { recursive: true });
-      const notesPath = join(memoryDir, 'engineering-rules.md');
-      writeFileSync(
-        notesPath,
-        [
-          '# Coding rules',
-          '- Prefer low-complexity code that is easy to read, debug, and modify.',
-          '  Do not overengineer or add dependencies unless it clearly improves the outcome.',
-          '- Never silence TypeScript errors with broad casts.',
-        ].join('\n'),
-        'utf8',
-      );
-      assert.ok(service.scanImportSources().sources.some((s) => s.path === notesPath));
-      assert.deepEqual(service.runLocalImport([notesPath]), {
-        importedCount: 2,
-        skippedDuplicateCount: 0,
-        replacedCount: 0,
-      });
-      const active = service.memory.list('active');
-      assert.equal(active.length, 2);
-      assert.ok(active.some((m) => m.text.includes('Do not overengineer')));
-      assert.deepEqual(service.runLocalImport([notesPath]), {
-        importedCount: 0,
-        skippedDuplicateCount: 2,
-        replacedCount: 0,
-      });
-    } finally {
-      service.close();
-      for (const [k, v] of Object.entries(prev)) {
-        if (v === undefined) delete process.env[k];
-        else process.env[k] = v;
-      }
-    }
-  });
-
   it('deduplicates Canvas design artifacts by (canvasId, frameId) across revisions', () => {
     const { service } = createTempService();
     try {

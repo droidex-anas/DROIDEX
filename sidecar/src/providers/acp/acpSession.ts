@@ -14,6 +14,7 @@ import type {
   SkillInfo,
 } from '@droidex/protocol';
 import type {
+  CanSend,
   ProviderModelSettings,
   ProviderOpenInput,
   ProviderResumeInput,
@@ -48,6 +49,7 @@ export interface AcpSessionConfig {
   mcpAliasOwned?: boolean;
   deferSeedUntilAck?: boolean;
   guidance?: string;
+  projectGuidance?: string;
   prependGuidance?: boolean;
 }
 
@@ -56,7 +58,13 @@ interface AcpSessionHooks {
   newSessionMeta?: () => Record<string, unknown> | undefined;
   afterSessionOpened?: () => void;
   onTurnStart?: () => void;
-  beforePrompt?: () => Promise<void>;
+  /** Resolves false when the turn was refused, so it is not checked twice. */
+  beforePrompt?: (
+    autoFix: boolean,
+    signal: AbortSignal,
+    canSend?: CanSend,
+  ) => Promise<boolean | undefined>;
+  afterPrompt?: (completed: boolean) => Promise<void>;
   takeInitialBackgroundEvents?: () => NormalizedEvent[];
   onInterruptStart?: () => Promise<void>;
   onClosingSync?: () => void;
@@ -85,6 +93,7 @@ export abstract class AcpSession implements ProviderSession {
   private readonly backgroundListeners = new Set<(event: NormalizedEvent) => void>();
   protected capabilities?: InitializeResponse['agentCapabilities'];
   protected queue?: MessageQueue<NormalizedEvent>;
+  private runningTurn = false;
   protected permissionAbort = new AbortController();
   private closing = false;
   private closePromise?: Promise<void>;
@@ -151,7 +160,7 @@ export abstract class AcpSession implements ProviderSession {
   }
 
   get isClosed(): boolean {
-    return this.closing || this.client.isClosed;
+    return this.closing || this.client.isClosed || this.client.connection.signal.aborted;
   }
 
   async open(resumeId?: string, signal?: AbortSignal): Promise<void> {
@@ -201,27 +210,40 @@ export abstract class AcpSession implements ProviderSession {
   async *stream(
     prompt: string,
     mentions?: ProviderMention[],
+    autoFix = false,
+    canSend?: CanSend,
   ): AsyncGenerator<NormalizedEvent, void, undefined> {
-    this.requireOpen();
-    if (this.queue) throw new Error(`This ${this.config.label} session is already running a turn.`);
-    this.hooks?.onTurnStart?.();
+    if (this.isClosed) {
+      if (canSend && !canSend()) return;
+      this.requireOpen();
+    }
+    if (this.runningTurn)
+      throw new Error(`This ${this.config.label} session is already running a turn.`);
+    this.runningTurn = true;
     const queue = new MessageQueue<NormalizedEvent>();
-    this.queue = queue;
     this.permissionAbort = new AbortController();
     const signal = this.permissionAbort.signal;
     const turn = { settled: false };
-    const running = this.runTurn(prompt, mentions, queue, signal).finally(() => {
+    const running = this.runTurn(prompt, mentions, queue, signal, autoFix, canSend).finally(() => {
       turn.settled = true;
     });
+    let completed = false;
     try {
       yield* queue;
+      completed = this.queue === queue;
     } finally {
-      if (!turn.settled && !this.isClosed) {
-        await this.interrupt();
+      try {
+        if (this.queue === queue && !turn.settled && !this.isClosed) await this.interrupt();
+      } finally {
+        this.permissionAbort.abort();
         await running;
+        this.queue = undefined;
+        try {
+          await this.hooks?.afterPrompt?.(completed);
+        } finally {
+          this.runningTurn = false;
+        }
       }
-      this.permissionAbort.abort();
-      if (this.queue === queue) this.queue = undefined;
     }
   }
 
@@ -262,7 +284,7 @@ export abstract class AcpSession implements ProviderSession {
     this.input.interactions.cancelPending();
     const extra = this.hooks?.onInterruptStart?.();
     try {
-      if (!this.isClosed && this.queue)
+      if (!this.isClosed && this.runningTurn)
         await this.client.connection.agent.notify('session/cancel', {
           sessionId: this.providerSessionId,
         });
@@ -284,6 +306,7 @@ export abstract class AcpSession implements ProviderSession {
         if (
           this.sessionId &&
           !this.client.isClosed &&
+          !this.client.connection.signal.aborted &&
           this.capabilities?.sessionCapabilities?.close
         )
           await this.client.connection.agent.request(
@@ -410,10 +433,16 @@ export abstract class AcpSession implements ProviderSession {
     mentions: ProviderMention[] | undefined,
     queue: MessageQueue<NormalizedEvent>,
     signal: AbortSignal,
+    autoFix: boolean,
+    canSend?: CanSend,
   ): Promise<void> {
     try {
       await this.changes;
-      await this.hooks?.beforePrompt?.();
+      const refused = (await this.hooks?.beforePrompt?.(autoFix, signal, canSend)) === false;
+      if (refused || (canSend && !canSend(signal))) {
+        queue.close();
+        return;
+      }
       this.requireOpen();
       if (signal.aborted) {
         for (const event of this.mapper?.interrupt() ?? []) queue.push(event);
@@ -421,6 +450,8 @@ export abstract class AcpSession implements ProviderSession {
         queue.close();
         return;
       }
+      this.hooks?.onTurnStart?.();
+      this.queue = queue;
       const response = await this.dispatchPrompt(prompt, mentions);
       if (!this.config.eventsConfig.cumulativeUsageMeta) {
         for (const event of this.mapper?.usage(response.usage) ?? []) queue.push(event);
@@ -432,7 +463,8 @@ export abstract class AcpSession implements ProviderSession {
       queue.push({ done: true });
       queue.close();
     } catch (error) {
-      queue.close(await this.client.diagnostic(error));
+      if (!this.queue && canSend && !canSend(signal)) queue.close();
+      else queue.close(await this.client.diagnostic(error));
     }
   }
 
@@ -441,17 +473,24 @@ export abstract class AcpSession implements ProviderSession {
     const slashCommand = defer && prompt.trimStart().startsWith('/');
     const seed = slashCommand ? undefined : this.pendingSeed;
     const guidance = slashCommand ? undefined : this.pendingGuidance;
+    const projectGuidance = slashCommand ? undefined : this.config.projectGuidance;
     const effectivePrompt =
       guidance !== undefined && this.config.prependGuidance ? `${guidance}\n\n${prompt}` : prompt;
     const context: AcpPromptContext = {};
     if (seed !== undefined) context.fork = { sessionId: this.providerSessionId, seed };
-    if (guidance !== undefined && !this.config.prependGuidance) context.guidance = guidance;
+    if (!this.config.prependGuidance) context.guidance = projectGuidance ?? guidance;
     const content = acpPromptContent(
       effectivePrompt,
       mentions,
       context,
       this.capabilities?.promptCapabilities,
     );
+    if (projectGuidance && this.config.prependGuidance)
+      content.unshift({
+        type: 'text',
+        text: projectGuidance,
+        annotations: { audience: ['assistant'] },
+      });
     const consumeSeed = () => {
       if (this.pendingSeed === undefined) return;
       consumeAcpForkSeed(this.provider, this.providerSessionId);

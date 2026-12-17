@@ -262,7 +262,7 @@ export function createLibraryCommandHandler(deps: LibraryBridgeDeps) {
         case 'library.import.run': {
           if (command.mode === 'agent' && deps.startImportAgentSession) {
             const allowed = new Map(
-              discoverImportCandidates(library.userDataDir).map((c) => [resolve(c.path), c.path]),
+              discoverImportCandidates().map((c) => [resolve(c.path), c.path]),
             );
             const chosenPaths: string[] = [];
             let totalBytes = 0;

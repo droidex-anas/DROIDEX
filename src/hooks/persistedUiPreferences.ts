@@ -32,7 +32,7 @@ export type LiveEnterBehavior = 'steer' | 'queue';
 export type DiffViewMode = 'unified' | 'split';
 // Where a side chat opens when none is on screen: the utility pane or a floating window.
 export type SideChatDefaultPlacement = 'docked' | 'floating';
-export type MainView = 'session' | 'pull-requests' | 'automations' | 'projects' | 'library';
+export type MainView = 'session' | 'pull-requests' | 'automations' | 'project' | 'library';
 export type LibraryView = 'grid' | 'list';
 
 interface AgentModelConfig {
@@ -61,6 +61,7 @@ interface PersistedUiState {
   missionControlMode: boolean;
   browsers: Record<string, BrowserState>;
   mainView?: MainView;
+  activeProjectId?: string | null;
   prWorkspaceCwd?: string | null;
   prWorkspaceNumber?: number | null;
   prBacklogIds?: string[];
@@ -77,6 +78,7 @@ export interface PersistedUiStateSource {
   missionControlMode: boolean;
   browsers: Record<string, BrowserState>;
   mainView: MainView;
+  activeProjectId: string | null;
   prWorkspaceCwd: string | null;
   prWorkspaceNumber: number | null;
   prBacklogIds: string[];
@@ -88,7 +90,7 @@ const MAIN_VIEWS: readonly MainView[] = [
   'session',
   'pull-requests',
   'automations',
-  'projects',
+  'project',
   'library',
 ];
 const isDiffScope = (value: unknown): value is DiffScope =>
@@ -313,7 +315,7 @@ function optionalBoolean(value: unknown): boolean | undefined {
 export function loadPersistedUiState(): Partial<PersistedUiState> {
   const parsed = readJson(UI_STATE_STORAGE_KEY);
   if (!isRecord(parsed)) return {};
-  return {
+  const state: Partial<PersistedUiState> = {
     ...sanitizePersistedPrWorkspace(parsed.prWorkspaceCwd, parsed.prWorkspaceNumber),
     prBacklogIds: sanitizePersistedPrBacklog(parsed.prBacklogIds),
     revealEarlierCwds: sanitizeRevealEarlierCwds(parsed.revealEarlierCwds),
@@ -327,8 +329,14 @@ export function loadPersistedUiState(): Partial<PersistedUiState> {
     specMode: optionalBoolean(parsed.specMode),
     missionControlMode: optionalBoolean(parsed.missionControlMode),
     browsers: loadPersistedBrowsers(parsed.browsers),
-    mainView: isMainView(parsed.mainView) ? parsed.mainView : undefined,
+    mainView:
+      isMainView(parsed.mainView) &&
+      (parsed.mainView !== 'project' || typeof parsed.activeProjectId === 'string')
+        ? parsed.mainView
+        : undefined,
   };
+  if (typeof parsed.activeProjectId === 'string') state.activeProjectId = parsed.activeProjectId;
+  return state;
 }
 
 export function savePersistedUiState(state: PersistedUiStateSource): void {
@@ -342,6 +350,7 @@ export function savePersistedUiState(state: PersistedUiStateSource): void {
     missionControlMode: state.missionControlMode,
     browsers: state.browsers,
     mainView: state.mainView,
+    activeProjectId: state.activeProjectId,
     prWorkspaceCwd: state.prWorkspaceCwd,
     prWorkspaceNumber: state.prWorkspaceNumber,
     prBacklogIds: state.prBacklogIds,

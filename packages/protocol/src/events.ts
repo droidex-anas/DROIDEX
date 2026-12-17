@@ -1,3 +1,4 @@
+import type { PrAutoFixEvent, PrAutoFixWatch } from './pullRequests.js';
 import type {
   BridgeFeature,
   ChildSessionSummary,
@@ -29,6 +30,7 @@ import type {
   AgentProcess,
   PermissionRequest,
   SessionQuestion,
+  TimedPullRequestUpdate,
   TranscriptEvent,
   TranscriptTurnOutline,
   TranscriptTurnRange,
@@ -83,6 +85,7 @@ export interface WorktreeCleanupResult {
 export type ServerEvent =
   | CanvasEvent
   | ProjectEvent
+  | PrAutoFixEvent
   | { type: 'voice.answer'; appSessionId: string; sdp: string; attempt: string }
   | { type: 'voice.state'; appSessionId: string; status: 'live' | 'closed' }
   | {
@@ -223,8 +226,13 @@ export type ServerEvent =
   // The same for an agent outside DROIDEX; retired with secret.outside_closed.
   | { type: 'secret.outside_opened'; card: OutsideSecretCard }
   | { type: 'secret.outside_closed'; requestId: string }
-  // Removes a settled or abandoned approval, or an abandoned question.
-  | { type: 'interaction.cancelled'; appSessionId: string; requestId: string }
+  // Removes a settled or abandoned approval or question.
+  | {
+      type: 'interaction.cancelled';
+      appSessionId: string;
+      requestId: string;
+      answeredByUser?: true;
+    }
   // A question another chat answered, so the window stops asking it.
   | { type: 'question.answered'; appSessionId: string; requestId: string }
   | {
@@ -281,6 +289,8 @@ export type ServerEvent =
       progress: ProgressEntry[];
       transcripts: TranscriptEvent[];
       childSessions?: ChildSessionSummary[];
+      // Latest primary notice per PR across the full chain on initial history load.
+      pullRequestUpdates?: TimedPullRequestUpdate[];
       mode?: 'replace' | 'prepend' | 'refresh' | 'slice';
       olderCursor?: string;
       // Full-session turn outline for paged primary sessions so the piano rail
@@ -321,7 +331,7 @@ export type ServerEvent =
     }
   | { type: 'browser.error'; appSessionId?: string; message: string };
 
-export const BRIDGE_PROTOCOL_VERSION = 12 as const;
+export const BRIDGE_PROTOCOL_VERSION = 13 as const;
 
 export interface SequencedServerEvent {
   seq: number;
@@ -351,6 +361,7 @@ export interface InterruptedSessionRecord {
 }
 
 export interface BridgeRuntimeSnapshot {
+  prAutoFixWatches?: PrAutoFixWatch[];
   runtime: { mode: 'cli_auth'; droidPath: string; apiKeyConfigured: boolean };
   sessions: SessionSummary[];
   children: ChildSessionSummary[];

@@ -9,6 +9,7 @@ import type { NormalizedEvent } from '../../normalize.js';
 import { ClaudeSession, type ClaudeSessionInput } from './claudeSession.js';
 import { CLAUDE_SIGN_IN_MESSAGE } from './claudeEvents.js';
 import { DESIGN_SESSION_GUIDANCE } from '../../canvas/designSessionGuidance.js';
+import { PROJECT_WORKER_GUIDE } from '../../sessionGuidance.js';
 
 const unusedInteractions: ClaudeSessionInput['interactions'] = {
   requestApproval: () => Promise.reject(new Error('unused')),
@@ -37,6 +38,9 @@ const fakeCli = String.raw`#!/usr/bin/env node
 import { appendFileSync, writeFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 writeFileSync('launch.json', JSON.stringify(process.argv.slice(2)));
+writeFileSync('worker-env.json', JSON.stringify({
+  range: process.env.DROIDEX_PORT_RANGE, hasPath: Boolean(process.env.PATH),
+}));
 let answered = false;
 createInterface({ input: process.stdin }).on('line', (line) => {
   const message = JSON.parse(line);
@@ -113,6 +117,17 @@ createInterface({ input: process.stdin }).on('line', (line) => {
   }
   if (message.type !== 'control_request') return;
   const request = message.request;
+  if (request.subtype === 'set_model' && request.model === 'delegated') {
+    process.stdout.write(JSON.stringify({
+      type: 'assistant', uuid: 'voice', session_id: 'parent', parent_tool_use_id: null,
+      message: { id: 'voice', role: 'assistant', content: [{ type: 'text', text: 'Background' }] },
+    }) + '\n');
+    process.stdout.write(JSON.stringify({
+      type: 'result', subtype: 'success', uuid: 'result', session_id: 'parent',
+      is_error: false, result: 'Background', permission_denials: [], modelUsage: {},
+      usage: { input_tokens: 1, output_tokens: 1 },
+    }) + '\n');
+  }
   if (request.subtype === 'cancel_async_message') {
     cancellations.push(message);
     if (cancellationMode === 'false') reply(message, { cancelled: false });
@@ -198,8 +213,13 @@ for (const fastMode of [undefined, true]) {
   });
 }
 
-test('Design guidance uses Claude native system append on creation and resume', async () => {
-  for (const resume of [false, true]) {
+test('Design and Project worker guidance use Claude native system append on creation and resume', async () => {
+  for (const [resume, worker] of [
+    [false, false],
+    [true, false],
+    [false, true],
+    [true, true],
+  ]) {
     const directory = mkdtempSync(join(tmpdir(), 'claude-design-session-'));
     const executable = join(directory, 'fake-cli.mjs');
     writeFileSync(executable, fakeCli);
@@ -207,7 +227,9 @@ test('Design guidance uses Claude native system append on creation and resume', 
     const session = claudeSession({
       executable,
       cwd: directory,
-      sessionPurpose: 'design',
+      ...(worker
+        ? { projectRole: 'worker', extraEnv: { DROIDEX_PORT_RANGE: '4100-4109' } }
+        : { sessionPurpose: 'design' }),
       ...(resume ? { resumeId: randomUUID() } : {}),
     });
     try {
@@ -220,9 +242,18 @@ test('Design guidance uses Claude native system append on creation and resume', 
           .split('\n')
           .map((line) => JSON.parse(line));
       const initialize = controls.find((control) => control.subtype === 'initialize');
-      assert.equal(initialize?.appendSystemPrompt, DESIGN_SESSION_GUIDANCE);
+      assert.equal(
+        initialize?.appendSystemPrompt,
+        worker ? PROJECT_WORKER_GUIDE : DESIGN_SESSION_GUIDANCE,
+      );
       assert.equal(initialize?.systemPrompt, undefined);
       assert.equal(args.includes(`--resume=${session.providerSessionId}`), resume);
+      if (worker) {
+        assert.deepEqual(JSON.parse(readFileSync(join(directory, 'worker-env.json'), 'utf8')), {
+          range: '4100-4109',
+          hasPath: true,
+        });
+      }
     } finally {
       await session.close();
       rmSync(directory, { recursive: true, force: true });
@@ -312,6 +343,37 @@ function createSteerSession(t: TestContext, name: string): ClaudeSession {
   });
   return session;
 }
+
+test('Claude forwards a delegated reply and result before deciding a typed prompt', async (t) => {
+  const session = createSteerSession(t, 'delegated');
+  const events: string[] = [];
+  session.onDelegatedTurn((running, end) => events.push(running ? 'started' : String(end?.status)));
+  session.onBackgroundEvent(({ transcript }) => {
+    if (transcript?.text) events.push(transcript.text);
+  });
+  const ready = session['waitUntilInitialized'].bind(session);
+  session['waitUntilInitialized'] = async () => {
+    await ready();
+    await session['query'].setModel('delegated');
+  };
+  const pending = session
+    .stream('unsent', undefined, false, () => {
+      events.push('refused');
+      return false;
+    })
+    .next();
+  await assert.rejects(session.stream('second').next(), /already running/);
+  assert.equal((await pending).done, true);
+  assert.deepEqual(events, ['started', 'Background', 'completed', 'refused']);
+});
+
+test('Claude rechecks a withdrawn delivery on initialization failure', async (t) => {
+  const session = createSteerSession(t, 'closing');
+  await session.start();
+  const pending = session.stream('unsent', undefined, false, () => !session.isClosed).next();
+  await session.close();
+  assert.equal((await pending).done, true);
+});
 
 test('a confirmed withdrawal wins over concurrent turn finalization', async (t) => {
   const session = createSteerSession(t, 'steer-withdrawal');

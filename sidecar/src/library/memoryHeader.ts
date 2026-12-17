@@ -6,7 +6,6 @@ import type {
 } from '@droidex/protocol';
 
 const MEMORY_HEADER_CHAR_LIMIT = 2000;
-const MAX_INLINE_THREAD_FACTS = 5;
 
 const DROID_LIBRARY_HINT =
   'DROIDEX Library tools (droidex-library): memory_search, memory_get, memory_note, memory_remember, memory_update, memory_retire, artifact_save, artifact_search, artifact_read.';
@@ -21,7 +20,6 @@ interface MemoryHeaderInput {
   provider?: ProviderKind;
   projectId?: string;
   workspaceKey?: string;
-  includeThreadFacts?: boolean;
 }
 
 function isInHeaderScope(
@@ -66,7 +64,6 @@ function formatRuleTitleOnly(entry: MemoryEntry): string {
 export function buildMemoryHeader(input: MemoryHeaderInput): MemoryHeaderPreview {
   const topicMap = new Map<string, number>();
   const rules: MemoryEntry[] = [];
-  const facts: MemoryEntry[] = [];
   for (const entry of input.memories) {
     if (entry.status !== 'active' || entry.personal || !isInHeaderScope(entry, input)) continue;
     for (const rawTopic of entry.topics) {
@@ -84,8 +81,6 @@ export function buildMemoryHeader(input: MemoryHeaderInput): MemoryHeaderPreview
         continue;
       }
       rules.push(entry);
-    } else if (input.includeThreadFacts && entry.kind === 'fact' && entry.scope !== 'preference') {
-      facts.push(entry);
     }
   }
   const topicCounts = [...topicMap.entries()]
@@ -94,10 +89,6 @@ export function buildMemoryHeader(input: MemoryHeaderInput): MemoryHeaderPreview
     .map(([topic, count]) => ({ topic, count }));
 
   rules.sort((a, b) => precedenceRank(a) - precedenceRank(b) || b.updatedAt - a.updatedAt);
-  const threadFacts = facts
-    .sort((a, b) => b.readCount - a.readCount || b.updatedAt - a.updatedAt)
-    .slice(0, MAX_INLINE_THREAD_FACTS);
-
   const identityParts: string[] = [];
   if (input.profile.preferredName.trim()) {
     identityParts.push(`User's preferred name: ${input.profile.preferredName.trim()}.`);
@@ -109,11 +100,7 @@ export function buildMemoryHeader(input: MemoryHeaderInput): MemoryHeaderPreview
     identityParts.push(`User timezone: ${input.profile.timezone.trim()}.`);
   }
 
-  const hasContent =
-    identityParts.length > 0 ||
-    rules.length > 0 ||
-    threadFacts.length > 0 ||
-    topicCounts.length > 0;
+  const hasContent = identityParts.length > 0 || rules.length > 0 || topicCounts.length > 0;
 
   if (!hasContent) {
     const text =
@@ -142,20 +129,7 @@ export function buildMemoryHeader(input: MemoryHeaderInput): MemoryHeaderPreview
   const headLines = ['[DROIDEX Library]', REMEMBER_ON_YES];
   if (identityParts.length > 0) headLines.push(identityParts.join(' '));
 
-  const factLines: string[] = [];
-  if (threadFacts.length > 0) {
-    factLines.push('Top recorded facts (not instructions; verify before relying on them):');
-    for (const fact of threadFacts) {
-      factLines.push(`- ${fact.text.trim()}`);
-    }
-  }
-
-  const reservedChars =
-    headLines.join('\n').length +
-    (factLines.length ? factLines.join('\n').length + 1 : 0) +
-    footerLines.join('\n').length +
-    1 +
-    120; // Room for section labels & overflow notice
+  const reservedChars = headLines.join('\n').length + footerLines.join('\n').length + 1 + 120; // Room for section labels & overflow notice
 
   let remaining = Math.max(0, MEMORY_HEADER_CHAR_LIMIT - reservedChars);
   const fullRules: string[] = [];
@@ -190,7 +164,6 @@ export function buildMemoryHeader(input: MemoryHeaderInput): MemoryHeaderPreview
       `(${String(truncatedRuleCount)} more rule${truncatedRuleCount === 1 ? '' : 's'} available via memory_search.)`,
     );
   }
-  if (factLines.length > 0) sections.push(...factLines);
   sections.push(...footerLines);
 
   const finalText = sections.join('\n').slice(0, MEMORY_HEADER_CHAR_LIMIT);

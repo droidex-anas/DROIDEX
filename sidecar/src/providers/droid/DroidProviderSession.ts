@@ -26,6 +26,7 @@ import { hotPathMetrics } from '../../telemetry/hotPathMetrics.js';
 import type {
   ProviderModelSettings,
   ProviderProcess,
+  CanSend,
   ProviderSession,
   SteerOutcome,
 } from '../session.js';
@@ -80,6 +81,12 @@ export class DroidProviderSession implements ProviderSession {
     };
   });
   private nativeAutonomy: FactorySession['initResult']['settings']['autonomyLevel'];
+  private autoFix = false;
+
+  private get targetAutonomy() {
+    const level = this.permissions.latestAutonomy;
+    return mapAutonomy(this.autoFix && level === 'high' ? 'off' : level);
+  }
 
   constructor(
     // Primary-session events are stamped with DROIDEX's identity, not the
@@ -94,16 +101,17 @@ export class DroidProviderSession implements ProviderSession {
     this.permissions = new SessionAutonomy(autonomy, {
       write: async () => {
         const level = this.permissions.latestAutonomy;
-        await this.droid.updateSettings({ autonomyLevel: mapAutonomy(level) });
+        const autonomyLevel = this.targetAutonomy;
+        await this.droid.updateSettings({ autonomyLevel });
         this.permissions.requireOpen();
-        this.nativeAutonomy = mapAutonomy(level);
+        this.nativeAutonomy = autonomyLevel;
         return level;
       },
-      isApplied: () => this.nativeAutonomy === mapAutonomy(this.permissions.latestAutonomy),
+      isApplied: () => this.nativeAutonomy === this.targetAutonomy,
       isUnsafe: () =>
         this.nativeAutonomy === undefined ||
         NATIVE_AUTONOMY_LEVELS.indexOf(this.nativeAutonomy) >
-          NATIVE_AUTONOMY_LEVELS.indexOf(mapAutonomy(this.permissions.latestAutonomy)),
+          NATIVE_AUTONOMY_LEVELS.indexOf(this.targetAutonomy),
       interrupt: () => this.interrupt(),
       close: async () => {
         // Ordinary closes belong to lifecycle or compaction; forced retirement
@@ -172,45 +180,71 @@ export class DroidProviderSession implements ProviderSession {
     return this.backgroundProcesses.onRootsChanged(listener);
   }
 
-  async *stream(prompt: string): AsyncGenerator<NormalizedEvent, void, undefined> {
-    while (!this.permissions.isApplied) await this.permissions.synchronize();
-    this.permissions.requireOpen();
-    // The raw listener hears each notification before the stream yields it, so
-    // by the event after a settings echo the notice explaining the switch, if
-    // any, has been read. The chat follows the switch from there, or as the
-    // turn ends however it ends.
-    this.limitDetail = undefined;
+  async *stream(
+    prompt: string,
+    _mentions?: ProviderMention[],
+    autoFix = false,
+    canSend?: CanSend,
+  ): AsyncGenerator<NormalizedEvent, void, undefined> {
+    // Full access skips the daemon callback. Clamp the native target, not the chat selection.
+    this.autoFix = autoFix;
+    let completed = false;
     try {
-      for await (const event of this.runtime.streamTurn(this.droid, prompt, {
-        includePartialMessages: true,
-      })) {
-        if (this.pendingSwitch && event.type !== 'settings_updated')
-          yield this.reportSwitch(this.pendingSwitch);
-        // Droid can stream the refusal as an error and still end the turn
-        // with a result.
-        if (event.type === 'error' && droidErrorDetails(event.message).errorKind)
-          this.limitDetail ??= event.message;
-        const normalizeStartedAt = performance.now();
-        const normalized = normalizeStreamEvent(
-          this.appSessionId,
-          this.appSessionId,
-          'primary',
-          event,
-        );
-        hotPathMetrics.recordNormalize(performance.now() - normalizeStartedAt);
-        if (normalized) yield normalized;
+      try {
+        while (!this.permissions.isApplied) await this.permissions.synchronize();
+      } catch (error) {
+        if (canSend && !canSend()) return;
+        throw error;
       }
-    } catch (error) {
+      if (canSend && !canSend()) return;
+      this.permissions.requireOpen();
+      // The raw listener hears each notification before the stream yields it, so
+      // by the event after a settings echo the notice explaining the switch, if
+      // any, has been read. The chat follows the switch from there, or as the
+      // turn ends however it ends.
+      this.limitDetail = undefined;
+      try {
+        for await (const event of this.runtime.streamTurn(this.droid, prompt, {
+          includePartialMessages: true,
+        })) {
+          if (this.pendingSwitch && event.type !== 'settings_updated')
+            yield this.reportSwitch(this.pendingSwitch);
+          // Droid can stream the refusal as an error and still end the turn
+          // with a result.
+          if (event.type === 'error' && droidErrorDetails(event.message).errorKind)
+            this.limitDetail ??= event.message;
+          const normalizeStartedAt = performance.now();
+          const normalized = normalizeStreamEvent(
+            this.appSessionId,
+            this.appSessionId,
+            'primary',
+            event,
+          );
+          hotPathMetrics.recordNormalize(performance.now() - normalizeStartedAt);
+          if (normalized) yield normalized;
+        }
+      } catch (error) {
+        if (this.pendingSwitch) yield this.reportSwitch(this.pendingSwitch);
+        const message = errMsg(error);
+        // A limit notice already proved the refusal; a later error does not undo it.
+        if (!droidErrorDetails(message).errorKind && this.limitDetail === undefined) throw error;
+        this.limitDetail ??= message;
+      }
       if (this.pendingSwitch) yield this.reportSwitch(this.pendingSwitch);
-      const message = errMsg(error);
-      // A limit notice already proved the refusal; a later error does not undo it.
-      if (!droidErrorDetails(message).errorKind && this.limitDetail === undefined) throw error;
-      this.limitDetail ??= message;
+      // A turn refused on the limit can still end in a successful result; only
+      // the notice or the streamed error says it was refused.
+      if (this.limitDetail !== undefined) throw await this.usageLimitError(this.limitDetail);
+      completed = true;
+    } finally {
+      this.autoFix = false;
+      if (autoFix && !this.retired && !this.closePromise) {
+        await this.permissions.synchronize().catch((error: unknown) => {
+          if (this.retired || this.closePromise) return;
+          if (completed) throw error;
+          console.warn('Droid Auto-fix permission restoration failed:', errMsg(error));
+        });
+      }
     }
-    if (this.pendingSwitch) yield this.reportSwitch(this.pendingSwitch);
-    // A turn refused on the limit can still end in a successful result; only
-    // the notice or the streamed error says it was refused.
-    if (this.limitDetail !== undefined) throw await this.usageLimitError(this.limitDetail);
   }
 
   private reportSwitch(harnessModelSwitch: HarnessModelSwitch): NormalizedEvent {

@@ -18,15 +18,22 @@ import type {
   DelegatedTurnEnd,
   ProviderModelSettings,
   ProviderChildSession,
+  CanSend,
   ProviderSession,
   SteerOutcome,
   UsageMetersListener,
 } from '../session.js';
-import type { AppServerClient } from './appServer.js';
+import {
+  effectiveConfig,
+  outsideServersOff,
+  type AppServerClient,
+  type CodexConfig,
+} from './appServer.js';
 import { codexAutonomy, codexSandboxPolicy, OpenPrompts } from './codexApprovals.js';
 import { CodexCatalog } from './codexCatalog.js';
 import { isCodexHarnessProcess } from './codexHarnessProcesses.js';
 import { sessionGuidance } from '../../sessionGuidance.js';
+import type { ProjectRole } from '../../projects/projectMcpPolicy.js';
 import { CodexRateLimits } from './codexRateLimits.js';
 import { canApproveWorkspaceEdits } from './codexEditPermissions.js';
 import {
@@ -61,8 +68,8 @@ export interface CodexSessionInput {
   title?: string;
   autonomy: Autonomy;
   sessionPurpose?: SessionPurpose;
-  leadsProject?: boolean;
   appDesignSystem?: DesignSystemRef;
+  projectRole?: ProjectRole['role'];
   systemPromptAppend?: string;
   disableNativeMemory?: boolean;
   model: ProviderModelSettings;
@@ -76,6 +83,9 @@ interface ThreadResponse {
   // The model the thread actually resolved to, which is what a reset goes back to.
   model: string;
 }
+
+const STALE_TOOLS_NOTE =
+  'This thread may have been started by an earlier DROIDEX. If a DROIDEX tool named above cannot be found, or answers that it is unknown, tell the user a new chat has the current DROIDEX tools.';
 
 export class CodexSession implements ProviderSession {
   readonly provider = 'codex' as const;
@@ -103,6 +113,7 @@ export class CodexSession implements ProviderSession {
   private threadModel?: string;
   private startedCanvasTools?: SessionSummary['canvasTools'];
   private turnId?: string;
+  private startingTurn?: TurnStream;
   private turn?: TurnStream;
   private turnAutonomy?: Autonomy;
   // Containment needs the id as soon as it arrives, even before the start reply.
@@ -127,6 +138,7 @@ export class CodexSession implements ProviderSession {
   private effortCleared = false;
   private readonly prompts: OpenPrompts;
   private readonly tools: CodexToolBridge;
+  private readonly projectRole?: ProjectRole['role'];
   private readonly backgroundListeners = new Set<(event: NormalizedEvent) => void>();
   private readonly heldBackgroundEvents: NormalizedEvent[] = [];
   private readonly delegatedListeners = new Set<
@@ -156,13 +168,14 @@ export class CodexSession implements ProviderSession {
     this.client = input.client;
     this.usage = new CodexRateLimits(this.client, input.onUsage);
     this.cwd = input.cwd;
+    this.projectRole = input.projectRole;
     const trimmedTitle = input.title?.trim();
     this.initialTitle = trimmedTitle && trimmedTitle.length > 0 ? trimmedTitle : undefined;
     this.disableNativeMemory = input.disableNativeMemory === true;
     this.guidance = sessionGuidance(
       input.sessionPurpose,
-      input.leadsProject,
       input.appDesignSystem,
+      input.projectRole,
       input.systemPromptAppend,
     );
     this.declaresCanvasTools = (input.inAppMcpServers ?? []).some(
@@ -226,9 +239,8 @@ export class CodexSession implements ProviderSession {
       prompts: this.prompts,
     });
     // Registered before `initialize`, so nothing the server sends can arrive
-    // before its handler exists. Requests left unregistered — the legacy exec
-    // and patch callbacks, additional permissions, MCP elicitation — are
-    // answered with method-not-found by the transport, never granted.
+    // before its handler exists. The transport refuses unregistered requests
+    // such as the legacy exec and patch callbacks with method-not-found.
     // `serverRequest/resolved` is not one of them: Codex sends it for the
     // requests this client itself just answered, so acting on it would cancel
     // live cards. It only matters when a second client shares the thread.
@@ -268,12 +280,18 @@ export class CodexSession implements ProviderSession {
   // Typed turns carry settings on turn/start; voice applies them before
   // connecting, so opening needs no extra settings acknowledgement.
   async open(resumeId?: string): Promise<void> {
-    const developerInstructions = await this.developerInstructions();
-    const { approvalPolicy, sandbox } = codexAutonomy(this.autonomy);
+    const config = await effectiveConfig(this.client, this.cwd);
+    // A rescue must not open with servers it could not see to turn off.
+    if (!config && this.projectRole === 'rescue')
+      throw new Error('Codex could not read its config here, so the rescue was not started.');
+    const developerInstructions = this.developerInstructions(config, resumeId !== undefined);
+    const { approvalPolicy, sandbox } = codexAutonomy(this.autonomy, this.projectRole);
     const settings = {
       cwd: this.cwd,
       approvalPolicy,
       sandbox,
+      // Given again on resume too: Codex applies config overrides per load.
+      ...outsideServersOff(config, this.projectRole === 'rescue'),
       // Given again on resume: Codex keeps the tools with the thread but not
       // this override, so a resumed chat would lose it at compaction.
       ...(developerInstructions ? { developerInstructions } : {}),
@@ -314,19 +332,16 @@ export class CodexSession implements ProviderSession {
 
   // Codex takes developerInstructions in place of the configured ones, so the
   // user's own developer_instructions for this folder go first.
-  private async developerInstructions(): Promise<string | undefined> {
-    const note = [this.tools.instructions, this.guidance].filter(Boolean).join('\n\n');
+  private developerInstructions(
+    config: CodexConfig | undefined,
+    resuming: boolean,
+  ): string | undefined {
+    // Codex keeps the tools a thread started with, so a thread an earlier
+    // DROIDEX started can lack tools named here or list ones it no longer answers.
+    const staleTools = resuming && this.tools.instructions ? STALE_TOOLS_NOTE : undefined;
+    const note = [this.tools.instructions, this.guidance, staleTools].filter(Boolean).join('\n\n');
     if (!note) return undefined;
-    try {
-      const { config } = await this.client.request<{
-        config: { developer_instructions?: string | null };
-      }>('config/read', { cwd: this.cwd });
-      return [config.developer_instructions, note].filter(Boolean).join('\n\n');
-    } catch {
-      // A server that cannot parse the whole config refuses this request and
-      // still runs chats, so the note goes alone rather than stopping one.
-      return note;
-    }
+    return [config?.developer_instructions, note].filter(Boolean).join('\n\n');
   }
 
   async rename(title: string): Promise<void> {
@@ -350,30 +365,43 @@ export class CodexSession implements ProviderSession {
   async *stream(
     prompt: string,
     mentions?: ProviderMention[],
+    autoFix = false,
+    canSend?: CanSend,
   ): AsyncGenerator<NormalizedEvent, void, undefined> {
-    if (this.turn) throw new Error('This Codex session is already running a turn.');
-    // Codex runs one turn per thread, and a spoken request is a turn like any
-    // other. Starting a second one here would pull the delegated turn's events
-    // into this stream and leave the spoken request unanswered.
-    if (this.delegatedTurnId)
-      throw new Error('This Codex session is working on a spoken request; it has to finish first.');
+    if (this.startingTurn || this.turn)
+      throw new Error('This Codex session is already running a turn.');
     const threadId = this.threadId;
     if (!threadId) throw new Error('This Codex session has no thread to run a turn on.');
     const turn = new TurnStream();
-    this.mapper.beginTurn();
-    this.turn = turn;
+    this.startingTurn = turn;
     this.pendingInterrupt = false;
-    this.interruption = undefined;
-    this.failedTurnId = undefined;
     try {
-      await this.settingsChanges;
-      while (!this.permissions.isApplied) await this.permissions.synchronize();
+      try {
+        await this.settingsChanges;
+        while (!this.permissions.isApplied) await this.permissions.synchronize();
+      } catch (error) {
+        if (canSend && !canSend()) return;
+        throw error;
+      }
+      if (canSend && !canSend()) return;
       if (this.hasClosed) throw new Error('This Codex session is closed.');
-      this.turnAutonomy = this.autonomy;
+      // A spoken request may have taken the thread during the settings writes.
+      if (this.delegatedTurnId)
+        throw new Error(
+          'This Codex session is working on a spoken request; it has to finish first.',
+        );
+      this.startingTurn = undefined;
+      this.mapper.beginTurn();
+      this.turn = turn;
+      this.interruption = undefined;
+      this.failedTurnId = undefined;
+      // Ask for non-trusted commands even under Full access. Ordinary approvals
+      // still use the live autonomy; the next turn sends its own settings.
+      this.turnAutonomy = autoFix && this.autonomy !== 'off' ? 'low' : this.autonomy;
       this.turnStarted = new Promise<void>((resolve) => {
         this.resolveTurnStarted = resolve;
       });
-      const startedTurnId = await this.startTurn(threadId, prompt, mentions);
+      const startedTurnId = await this.startTurn(threadId, prompt, mentions, this.turnAutonomy);
       // Process death retains the stream's original failure and echoed deliveries.
       if (this.isClosed) yield* turn.drain();
       this.permissions.requireOpen();
@@ -385,7 +413,11 @@ export class CodexSession implements ProviderSession {
       turn.discard();
       // Settlement may already have let go, and a later turn may already own
       // these; only the turn that set them takes them away.
-      if (this.turn === turn) {
+      if (this.startingTurn === turn) {
+        this.startingTurn = undefined;
+        this.pendingInterrupt = false;
+      } else if (this.turn === turn) {
+        this.pendingInterrupt = false;
         this.prompts.cancel();
         this.dropSteers();
         this.turn = undefined;
@@ -393,7 +425,6 @@ export class CodexSession implements ProviderSession {
         this.turnAutonomy = undefined;
         this.releaseTurnStart();
       }
-      this.pendingInterrupt = false;
     }
   }
 
@@ -405,6 +436,7 @@ export class CodexSession implements ProviderSession {
     threadId: string,
     prompt: string,
     mentions: ProviderMention[] | undefined,
+    autonomy: Autonomy,
   ): Promise<string | undefined> {
     const command = harnessCommand(prompt);
     if (command?.kind === 'compact') {
@@ -420,7 +452,8 @@ export class CodexSession implements ProviderSession {
         : await this.client.request<{ turn: CodexTurn }>(
             'turn/start',
             turnStartParams(threadId, prompt, mentions, {
-              autonomy: this.autonomy,
+              autonomy,
+              projectRole: this.projectRole,
               model: this.model,
               ...(this.threadModel ? { threadModel: this.threadModel } : {}),
             }),
@@ -554,7 +587,7 @@ export class CodexSession implements ProviderSession {
     // leaving the field out keeps whatever it had.
     const effort = reasoningEffort ?? (this.effortCleared ? null : undefined);
     this.permissions.requireOpen();
-    const { approvalPolicy, sandbox } = codexAutonomy(autonomy);
+    const { approvalPolicy, sandbox } = codexAutonomy(autonomy, this.projectRole);
     // A failed hang-up leaves Codex holding the conversation, so once voice has
     // started, every escalation can still reach a handoff.
     if (this.voice.isLive() || this.delegatedAutonomyCeiling !== undefined) {
@@ -655,6 +688,7 @@ export class CodexSession implements ProviderSession {
     if (!this.turn) {
       const delegated = this.delegatedTurnId;
       if (delegated) await this.interruptTurn(delegated);
+      else if (this.startingTurn) this.pendingInterrupt = true;
       return;
     }
     // A stale pair would end a turn that already settled, or none at all.
@@ -776,7 +810,7 @@ export class CodexSession implements ProviderSession {
   }
 
   private registerHandlers(): void {
-    this.client.onRequest('item/tool/call', (params) => this.tools.call(params));
+    this.client.onRequest('item/tool/call', (params, id) => this.tools.call(id, params));
     this.client.onNotification('thread/started', (params) => {
       if (this.hasClosed) return;
       this.deliver([
@@ -873,6 +907,7 @@ export class CodexSession implements ProviderSession {
         const turnId = this.turnId ?? this.delegatedTurnId;
         if (
           this.hasClosed ||
+          approval.kind === 'other' ||
           turnId === undefined ||
           this.interruption?.turnId === turnId ||
           request.threadId !== this.threadId ||
@@ -884,7 +919,7 @@ export class CodexSession implements ProviderSession {
         // edits can bypass an approval without Full access.
         return (
           (this.autonomy === 'low' || this.autonomy === 'medium') &&
-          approval.kind !== 'exec' &&
+          (approval.kind === 'edit' || approval.kind === 'create') &&
           (!('grantRoot' in request) || request.grantRoot == null) &&
           canApproveWorkspaceEdits(this.cwd, this.mapper.fileChanges(request.itemId))
         );

@@ -1,24 +1,15 @@
+import { createInteractionsHarness } from '../../testing/sessionInteractionsSupport.js';
+import { deferred } from '../../testing/deferred.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { CodexEventMapper, mcpServerStatus } from './codexEvents.js';
+import { CodexEventMapper } from './codexEvents.js';
 import { OpenPrompts } from './codexApprovals.js';
 import type { ProviderApprovalRequest } from '../interactions.js';
 import type { SteerOutcome } from '../session.js';
-import type { NormalizedEvent } from '../../normalize.js';
 import { CodexSession } from './codexSession.js';
 import { codexSession, fakeClient } from './codexTestSupport.js';
 import { DESIGN_SESSION_GUIDANCE } from '../../canvas/designSessionGuidance.js';
-
-// Exactly what `codex app-server` sends for a server whose command is missing.
-const FAILED = {
-  threadId: 'thread-1',
-  name: 'broken_probe',
-  status: 'failed',
-  error:
-    'MCP client for `broken_probe` failed to start: MCP startup failed: No such file or directory (os error 2)',
-  failureReason: null,
-};
 
 type Notifications = ReturnType<typeof fakeClient>['notifications'];
 
@@ -59,10 +50,7 @@ test('Design guidance uses Codex developer instructions on creation and resume w
   for (const resumeId of [undefined, 'thread-1']) {
     const opened: Record<string, unknown>[] = [];
     let turnInput: unknown;
-    let markStarted: () => void = () => undefined;
-    const started = new Promise<void>((resolve) => {
-      markStarted = resolve;
-    });
+    const { promise: started, resolve: markStarted } = deferred();
     const { client, notifications } = fakeClient((method, params) => {
       if (method === 'config/read') return { config: { developer_instructions: null } };
       if (method === 'thread/start' || method === 'thread/resume') {
@@ -108,26 +96,6 @@ test('Design guidance uses Codex developer instructions on creation and resume w
   }
 });
 
-test('failed MCP servers are reported together once every server has settled', () => {
-  const mapper = new CodexEventMapper('app-1');
-  const update = (name: string, status: string) =>
-    mapper.mcpStatusEvents(mcpServerStatus({ ...FAILED, name, status })!);
-
-  assert.deepEqual(mcpServerStatus(FAILED), { name: 'broken_probe', status: 'failed' });
-  assert.deepEqual(update('figma', 'starting'), []);
-  assert.deepEqual(update('broken_probe', 'starting'), []);
-  assert.deepEqual(update('docs', 'starting'), []);
-  assert.deepEqual(update('figma', 'failed'), []);
-  assert.deepEqual(update('docs', 'ready'), []);
-  assert.deepEqual(update('broken_probe', 'failed'), [
-    { failedMcpServers: ['figma', 'broken_probe'] },
-  ]);
-
-  // The same server failing again is the same fact; a retry that starts it is not.
-  assert.deepEqual(update('figma', 'failed'), []);
-  assert.deepEqual(update('figma', 'ready'), [{ failedMcpServers: ['broken_probe'] }]);
-});
-
 test('Codex function outputs retain their tool identity and screenshot without inventing a call', () => {
   const mapper = new CodexEventMapper('app-1');
   const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 9]).toString('base64');
@@ -171,66 +139,6 @@ test('Codex function outputs retain their tool identity and screenshot without i
     }),
     [],
   );
-});
-
-test('a Codex computer-use plugin call is named computer use, whatever server runs it', () => {
-  const mapper = new CodexEventMapper('app-1');
-  const call = (id: string, server: string, pluginId: string | null) =>
-    mapper.map('item/started', {
-      threadId: 'thread-1',
-      turnId: 'turn-1',
-      item: {
-        type: 'mcpToolCall',
-        id,
-        server,
-        tool: 'js',
-        status: 'inProgress',
-        arguments: { code: 'await cua.getState();' },
-        pluginId,
-        result: null,
-        error: null,
-      },
-    })[0]?.transcript?.toolName;
-  assert.equal(
-    call('computer', 'renamed_repl', 'unified-computer-use@openai-bundled'),
-    'computer_use',
-  );
-  assert.equal(call('other', 'cua_repl', null), 'mcp__cua_repl__js');
-});
-
-// The servers start before the session's first turn, so the failure reaches
-// the chat without waiting for one.
-test('a server that failed before the first turn is reported at once', async () => {
-  const { client, notifications } = fakeClient((method) => {
-    if (method === 'thread/start') return { thread: { id: 'thread-1' } };
-    return undefined;
-  });
-  const session = codexSession(client, 'app-1');
-  await session.open();
-  notifications.get('mcpServer/startupStatus/updated')?.(FAILED);
-  const events: NormalizedEvent[] = [];
-  session.onBackgroundEvent((event) => events.push(event));
-
-  assert.deepEqual(events, [{ failedMcpServers: ['broken_probe'] }]);
-  await session.close();
-});
-
-test('a server failure is reported even when Codex rejects the typed turn start', async (t) => {
-  const { client, notifications } = fakeClient((method) => {
-    if (method === 'thread/start') return { thread: { id: 'thread-1' } };
-    if (method === 'turn/start') {
-      notifications.get('mcpServer/startupStatus/updated')?.(FAILED);
-      throw new Error('Turn refused');
-    }
-  });
-  const session = codexSession(client, 'app-1');
-  t.after(() => session.close());
-  await session.open();
-  const events: NormalizedEvent[] = [];
-  session.onBackgroundEvent((event) => events.push(event));
-
-  await assert.rejects(session.stream('hello').next(), /Turn refused/);
-  assert.deepEqual(events, [{ failedMcpServers: ['broken_probe'] }]);
 });
 
 test('Codex steers wait for delivery and the RPC reply, and a new turn starts a fresh queue', async (t) => {
@@ -289,10 +197,7 @@ test('Codex steers wait for delivery and the RPC reply, and a new turn starts a 
 
 test('a delegated turn completing preserves the active typed turn steer queue', async (t) => {
   const steers: Record<string, unknown>[] = [];
-  let releaseFirstRequest: () => void = () => undefined;
-  const firstRequest = new Promise<void>((resolve) => {
-    releaseFirstRequest = resolve;
-  });
+  const { promise: firstRequest, resolve: releaseFirstRequest } = deferred();
   const { client, notifications } = fakeClient((method, params) => {
     if (method === 'thread/start') return { thread: { id: 'thread-1' } };
     if (method === 'turn/start') return { turn: { id: 'typed-turn' } };
@@ -306,6 +211,7 @@ test('a delegated turn completing preserves the active typed turn steer queue', 
   const events = session.stream('hello');
   t.after(() => events.return(undefined));
   const firstEvent = events.next();
+  await tick();
   agentDelta(notifications, 'answer', 'Working');
   await firstEvent;
 
@@ -354,6 +260,7 @@ test('process closure preserves a steer echoed while the turn start reply is out
   await session.open();
   const events = session.stream('hello');
   const firstEvent = events.next();
+  await tick();
   t.after(async () => {
     releaseStart({ turn: { id: 'typed-turn' } });
     await session.close();
@@ -380,6 +287,7 @@ test('a delegated steer waits for an earlier typed echo awaiting the turn start 
   await session.open();
   const events = session.stream('hello');
   const firstEvent = events.next();
+  await tick();
   t.after(async () => {
     releaseStart({ turn: { id: 'typed-turn' } });
     await session.close();
@@ -462,6 +370,7 @@ test('a delegated turn starting preserves the typed turn accepted Stop', async (
   const events = session.stream('hello');
   t.after(() => events.return(undefined));
   const firstEvent = events.next();
+  await tick();
   agentDelta(notifications, 'answer', 'Working');
   await firstEvent;
 
@@ -488,6 +397,7 @@ test('a delegated turn fatal error preserves the typed stream and steer queue', 
   const events = session.stream('hello');
   t.after(() => events.return(undefined));
   const firstEvent = events.next();
+  await tick();
   agentDelta(notifications, 'answer', 'Working');
   await firstEvent;
 
@@ -572,6 +482,165 @@ test('a refused Stop reopens steering only when no Stop was accepted for that tu
   await events.return(undefined);
 });
 
+test('High Auto-fix denies additional Codex permissions even during Stop', async (t) => {
+  const h = createInteractionsHarness();
+  const live = h.addLiveSession('app');
+  live.summary.autonomy = 'high';
+  live.turn = { typedTurn: { identity: Symbol(), reportReply: '', autoFix: true } };
+  const interactions = h.interactions.interactionsFor({ id: 'app' });
+  const interrupt = deferred();
+  const { client, requests, notifications } = fakeClient((method) => {
+    if (method === 'turn/interrupt') return interrupt.promise;
+    if (method === 'thread/start') return { thread: { id: 'thread-1' } };
+    if (method === 'turn/start') return { turn: { id: 'turn-1' } };
+  });
+  const session = new CodexSession({
+    appSessionId: 'app',
+    client,
+    cwd: '/tmp',
+    autonomy: 'high',
+    model: {},
+    interactions,
+  });
+  t.after(() => session.close());
+  await session.open();
+  const events = session.stream('Fix CI', undefined, true);
+  const first = events.next();
+  await tick();
+  agentDelta(notifications, 'answer', 'Working');
+  await first;
+  const approve = requests.get('item/permissions/requestApproval');
+  assert.ok(approve);
+  const check = async (permissions: Record<string, unknown>) => {
+    const request = { threadId: 'thread-1', turnId: 'turn-1', itemId: 'access', permissions };
+    assert.deepEqual(await approve(request), { permissions: {}, scope: 'turn' });
+    assert.equal(interactions.requiresApprovalReview?.('other', request), true);
+  };
+  await check({ network: { enabled: true } });
+  const stopping = session.interrupt();
+  await check({ fileSystem: { write: ['/outside'] } });
+  interrupt.resolve();
+  await stopping;
+  completeTurn(notifications, 'turn-1', 'interrupted');
+  await events.return(undefined);
+});
+
+function promptHarness() {
+  const h = createInteractionsHarness();
+  h.addLiveSession('app');
+  const { client, requests, notifications } = fakeClient(() => undefined);
+  const prompts = new OpenPrompts('app', h.interactions.interactionsFor({ id: 'app' }));
+  prompts.register(
+    client,
+    () => undefined,
+    () => false,
+    () => false,
+  );
+  const elicit = requests.get('mcpServer/elicitation/request');
+  assert.ok(elicit);
+  return { h, elicit, requests, notifications };
+}
+
+test('Codex checks renderer selection count and item lengths before accepting a form', async () => {
+  const { h, elicit } = promptHarness();
+  const tags = {
+    type: 'array',
+    minItems: 2,
+    maxItems: 2,
+    items: { type: 'string', minLength: 2, maxLength: 3 },
+  };
+  const valid = ['ab', 'abc'];
+  for (const selected of [['ab'], ['ab', 'abc', 'cd'], ['a', 'ab'], ['ab', 'abcd'], valid]) {
+    const pending = elicit({
+      mode: 'form',
+      message: 'Tags',
+      requestedSchema: { type: 'object', properties: { tags }, required: ['tags'] },
+    });
+    const event = h.emitted.at(-1);
+    assert.ok(event?.type === 'question.requested');
+    await h.interactions.handle({
+      type: 'question.respond',
+      appSessionId: 'app',
+      requestId: event.question.requestId,
+      cancelled: false,
+      answers: [{ index: 0, question: 'tags', selected }],
+    });
+    assert.deepEqual(
+      await pending,
+      selected === valid
+        ? { action: 'accept', content: { tags: selected }, _meta: null }
+        : { action: 'cancel', content: null, _meta: null },
+    );
+  }
+});
+
+test('Codex resolves only the named prompt and ignores echoes after an answer', async () => {
+  const { h, elicit, requests, notifications } = promptHarness();
+  const approve = requests.get('item/permissions/requestApproval');
+  const resolved = notifications.get('serverRequest/resolved');
+  assert.ok(approve && resolved);
+  const form = {
+    mode: 'form',
+    message: 'Continue?',
+    requestedSchema: { type: 'object', properties: {} },
+  };
+  const first = elicit(form, 1);
+  const second = elicit(form, '1');
+  const permission = approve({ permissions: { network: { enabled: true } } }, 3);
+  const questions = h.emitted.filter((e) => e.type === 'question.requested');
+  resolved({ requestId: 1 });
+  assert.deepEqual(await first, { action: 'cancel', content: null, _meta: null });
+  assert.ok(h.interactions.isQuestionPending('app', questions[1].question.requestId));
+  assert.ok(h.interactions.hasPendingApproval('app'));
+  h.interactions.respondToQuestion('app', questions[1].question.requestId, false, [
+    { index: 0, question: 'Continue?', selected: ['Continue'] },
+  ]);
+  assert.deepEqual(await second, { action: 'accept', content: {}, _meta: null });
+  resolved({ requestId: '1' });
+  assert.ok(h.interactions.hasPendingApproval('app'));
+  resolved({ requestId: 3 });
+  assert.deepEqual(await permission, { permissions: {}, scope: 'turn' });
+  assert.equal(h.interactions.hasPending('app'), false);
+  assert.equal(h.emitted.filter((e) => e.type === 'interaction.cancelled').length, 2);
+});
+
+test('Codex grants only the requested permissions for the current turn unless review intervenes', async () => {
+  const { client, requests } = fakeClient(() => undefined);
+  let review = false;
+  const permissions = { fileSystem: { read: ['/docs'], write: null }, network: { enabled: true } };
+  const prompts = new OpenPrompts('app', {
+    isActive: () => true,
+    requiresApprovalReview: () => review,
+    requestApproval: async ({ request }) => {
+      assert.equal(request.canAlwaysAllow, false);
+      assert.deepEqual(JSON.parse(request.detail), permissions);
+      return 'refuse';
+    },
+    requestQuestion: async () => ({
+      cancelled: false,
+      answers: [{ index: 0, question: 'Link?', selected: ['Decline'] }],
+    }),
+    cancelPending: () => undefined,
+  });
+  prompts.register(
+    client,
+    () => undefined,
+    () => true,
+    () => false,
+  );
+  const approve = requests.get('item/permissions/requestApproval');
+  const elicit = requests.get('mcpServer/elicitation/request');
+  assert.ok(approve && elicit);
+  assert.deepEqual(await approve({ permissions }), { permissions, scope: 'turn' });
+  review = true;
+  assert.deepEqual(await approve({ permissions }), { permissions: {}, scope: 'turn' });
+  assert.deepEqual(await elicit({ mode: 'url', message: 'Link?', url: 'https://example.org' }), {
+    action: 'cancel',
+    content: null,
+    _meta: null,
+  });
+});
+
 test('Codex approvals retain file diffs and questions retain answer arrays', async () => {
   const mapper = new CodexEventMapper('app');
   const changes = [{ path: '/workspace/a.ts', kind: { type: 'update' }, diff: '-old\n+new' }];
@@ -583,7 +652,7 @@ test('Codex approvals retain file diffs and questions retain answer arrays', asy
     itemId: 'edit',
     changes: [{ ...changes[0], diff: '-old\n+updated' }],
   });
-  const handlers = new Map<string, (params: unknown) => Promise<unknown>>();
+  const { client, requests: handlers } = fakeClient(() => undefined);
   const approvals: ProviderApprovalRequest[] = [];
   const prompts = new OpenPrompts('app', {
     requestApproval: async (approval) => {
@@ -616,11 +685,7 @@ test('Codex approvals retain file diffs and questions retain answer arrays', asy
     cancelPending: () => undefined,
   });
   prompts.register(
-    {
-      onRequest: (method, handler) => {
-        handlers.set(method, handler);
-      },
-    },
+    client,
     (id) => mapper.toolDetail(id),
     () => false,
     () => false,
@@ -633,6 +698,19 @@ test('Codex approvals retain file diffs and questions retain answer arrays', asy
   assert.equal(approvals[0].request.detail, '/workspace/a.ts');
   assert.equal(approvals[0].request.title, 'Update the file');
   assert.equal(approvals[0].request.diff, '-old\n+updated');
+  mapper.map('item/started', {
+    item: {
+      type: 'fileChange',
+      id: 'delete',
+      changes: [{ path: '/outside', kind: { type: 'delete' }, diff: 'old' }],
+      status: 'inProgress',
+    },
+  });
+  await approve({ itemId: 'delete' });
+  assert.deepEqual(approvals[1].request.raw, {
+    itemId: 'delete',
+    changes: [{ path: '/outside', kind: { type: 'delete' } }],
+  });
   // A file Codex adds arrives as bare content; the card is given diff lines.
   mapper.map('item/started', {
     item: {
@@ -670,7 +748,8 @@ test('thread start, resume and every turn carry the requested service tier inclu
     if (
       method === 'app/list' ||
       method === 'account/rateLimits/read' ||
-      method === 'thread/settings/update'
+      method === 'thread/settings/update' ||
+      method === 'config/read'
     )
       return undefined;
     requests.push({ method, params });

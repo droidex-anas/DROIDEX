@@ -7,6 +7,7 @@ import test, { after } from 'node:test';
 import type { McpServerConfig } from '@factory/droid-sdk';
 import type { NormalizedEvent } from '../../normalize.js';
 import type { ProviderInteractions } from '../interactions.js';
+import { projectWorkerRecovery } from '../../testing/projectWorkerRecovery.js';
 import { OpenCodeProvider } from './OpenCodeProvider.js';
 import type { AcpClient } from '../acp/acpClient.js';
 import { acpPromptContent } from '../acp/acpPrompt.js';
@@ -259,6 +260,31 @@ async function requests(cwd: string): Promise<
   }
 }
 
+test('OpenCode routes delayed titles outside a prompt refused during setup', async (t) => {
+  const cwd = await fixture(t);
+  const session = await new OpenCodeProvider().create(openInput(cwd));
+  t.after(() => session.close());
+  const titles: string[] = [];
+  session.onBackgroundEvent(({ sessionTitle }) => {
+    if (sessionTitle) titles.push(sessionTitle);
+  });
+  const refused = collect(session.stream('unsent', undefined, false, () => false));
+  const concurrent = assert.rejects(session.stream('second').next(), /already running/);
+  session['handleNotification']({
+    sessionId: session.providerSessionId,
+    update: { sessionUpdate: 'session_info_update', title: 'Previous turn' },
+  });
+  await concurrent;
+  assert.deepEqual(await refused, []);
+  assert.deepEqual(titles, ['Previous turn']);
+  const closing = collect(session.stream('closing', undefined, false, () => !session.isClosed));
+  await Promise.all([session.close(), closing]);
+  assert.deepEqual(
+    (await requests(cwd)).filter((r) => r.method === 'session/prompt'),
+    [],
+  );
+});
+
 test('creates an ACP session and maps config, commands, transcript, tools, usage, and titles', async (t) => {
   const cwd = await fixture(t);
   const session = await new OpenCodeProvider().create(openInput(cwd));
@@ -381,53 +407,21 @@ test('passes spec mode to the permission boundary', async (t) => {
   assert.equal(asked(), 0);
 });
 
-test('scalar policy survives remeda-style project key ordering', () => {
-  const config = JSON.parse(openCodeEnvironment({ PATH: '/bin' }).OPENCODE_CONFIG_CONTENT ?? '{}');
-  const merged = mergeJsonInPlace(
-    {
-      agent: {
-        build: { permission: { task: 'allow', '*': 'ask' } },
-        plan: { permission: { edit: { 'plan-bypass.txt': 'allow' }, '*': 'ask' } },
-      },
-    },
-    config,
-  ) as {
-    agent: {
-      build: { permission: Record<string, unknown> };
-      plan: { permission: Record<string, unknown> };
-    };
-  };
-  assert.equal(merged.agent.build.permission.task, 'deny');
-  assert.equal(merged.agent.plan.permission.edit, 'deny');
-});
-
-function mergeJsonInPlace(base: unknown, override: unknown): unknown {
-  if (!isPlainJsonObject(base) || !isPlainJsonObject(override)) return override;
-  const merged: Record<string, unknown> = { ...base };
-  for (const [key, value] of Object.entries(override))
-    merged[key] = mergeJsonInPlace(merged[key], value);
-  return merged;
-}
-
-function isPlainJsonObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
 test('forces a visible build policy and fails closed without build mode', async (t) => {
   const config = JSON.parse(
     openCodeEnvironment({ PATH: '/bin' }).OPENCODE_CONFIG_CONTENT ?? '{}',
   ) as {
     default_agent?: string;
-    permission?: Record<string, unknown>;
-    agent?: Record<string, Record<string, unknown> | undefined>;
+    permissions: { action: string; effect: string }[];
+    agents?: Record<string, Record<string, unknown> | undefined>;
   };
   assert.equal(config.default_agent, 'build');
-  assert.equal(config.permission?.edit, 'ask');
-  assert.equal(config.permission?.bash, 'ask');
-  assert.equal(config.agent?.build?.disable, false);
-  assert.equal(config.agent?.build?.hidden, false);
-  assert.equal(config.agent?.plan?.disable, false);
-  assert.equal(config.agent?.plan?.hidden, false);
+  assert.equal(config.permissions[0]?.action, '*');
+  assert.equal(config.permissions[0]?.effect, 'ask');
+  assert.equal(config.agents?.build?.disabled, false);
+  assert.equal(config.agents?.build?.hidden, false);
+  assert.equal(config.agents?.plan?.disabled, false);
+  assert.equal(config.agents?.plan?.hidden, false);
 
   const cwd = await fixture(t);
   await writeFile(join(cwd, 'custom-mode-only'), '');
@@ -512,6 +506,7 @@ test('a closed connection preserves a fork seed instead of consuming it', async 
   const client = Reflect.get(session, 'client') as AcpClient;
   await writeFile(join(cwd, 'close-stdout-now'), '');
   await client.connection.closed;
+  assert.equal(session.isClosed, true);
   await assert.rejects(collect(session.stream('First request')));
   assert.equal(await readAcpForkSeed('opencode', copy.providerSessionId), 'Earlier conversation');
 });
@@ -536,27 +531,69 @@ test('a transport write failure preserves a fork seed instead of consuming it', 
   assert.equal(await readAcpForkSeed('opencode', copy.providerSessionId), 'Earlier conversation');
 });
 
-test('integer elicitation answers become numbers', async () => {
+test('a choice does not hide an independent optional note', async () => {
   const result = await openCodeElicitation(
     {
       mode: 'form',
       sessionId: 'session',
-      message: 'Choose a count',
+      message: 'Settings',
       requestedSchema: {
         type: 'object',
-        properties: { count: { type: 'integer', title: 'Count' } },
-        required: ['count'],
+        properties: {
+          choice: { type: 'string', enum: ['red', 'blue'] },
+          note: { type: 'string' },
+        },
+        required: ['choice'],
       },
     },
     interactions({
-      requestQuestion: () =>
-        Promise.resolve({
+      requestQuestion: async (questions) => {
+        assert.deepEqual(
+          questions.map((q) => q.question),
+          ['choice', 'note'],
+        );
+        return {
           cancelled: false,
-          answers: [{ index: 0, question: 'Count', selected: ['42'] }],
-        }),
+          answers: [
+            { index: 0, question: 'choice', selected: ['red'] },
+            { index: 1, question: 'note', selected: [], custom: 'warm' },
+          ],
+        };
+      },
     }),
   );
-  assert.deepEqual(result, { action: 'accept', content: { count: 42 } });
+  assert.deepEqual(result, { action: 'accept', content: { choice: 'red', note: 'warm' } });
+});
+
+test('OpenCode multiselect preserves stock choices alongside custom text', async () => {
+  const result = await openCodeElicitation(
+    {
+      mode: 'form',
+      sessionId: 'session',
+      message: 'Settings',
+      requestedSchema: {
+        type: 'object',
+        properties: {
+          choice: { type: 'array', items: { type: 'string', enum: ['red', 'blue'] } },
+          choice_custom: { type: 'string' },
+        },
+        required: ['choice'],
+      },
+    },
+    interactions({
+      requestQuestion: async (questions) => {
+        assert.equal(questions.length, 1);
+        return {
+          cancelled: false,
+          answers: [{ index: 0, question: 'choice', selected: ['red'], custom: 'green' }],
+        };
+      },
+    }),
+  );
+  assert.deepEqual(result, {
+    action: 'accept',
+    content: { choice: ['red'], choice_custom: 'green' },
+  });
 });
 
 test('probe scans each ACP model for its own reasoning efforts', async (t) => {
@@ -637,6 +674,20 @@ test('delivers stdio, http, and sse MCP servers when advertised', async (t) => {
     { name: 'sse', type: 'sse', url: 'https://mcp.example/sse', headers: [] },
   ]);
 });
+
+test(
+  'OpenCode sends Project worker guidance for recovery and normal turns without recording it',
+  { timeout: 12_000 },
+  async (t) => {
+    const recovery = projectWorkerRecovery();
+    try {
+      const cwd = await fixture(t);
+      await recovery.verify('opencode', 'session-1', cwd, () => requests(cwd));
+    } finally {
+      await recovery.close();
+    }
+  },
+);
 
 test('resumes, forks, and closes whole provider sessions without delete or authenticate', async (t) => {
   const cwd = await fixture(t);
@@ -790,38 +841,4 @@ test('inline fork seeds are plain prompt text when embedded context is not adver
     ),
     [{ type: 'text', text: 'Conversation so far:\nEarlier\n\nCurrent request:\nCurrent' }],
   );
-});
-
-test('project lead instructions reach create and resume prompts as assistant context', async (t) => {
-  const cwd = await fixture(t);
-  const provider = new OpenCodeProvider();
-  const created = await provider.create({ ...openInput(cwd), leadsProject: true });
-  await collect(created.stream('lead the project'));
-  const createdSessionId = created.providerSessionId;
-  await created.close();
-
-  const prompts = async () =>
-    (await requests(cwd))
-      .filter((request) => request.method === 'session/prompt')
-      .map((request) => request.params?.prompt);
-  const leadContext = (prompt: unknown) =>
-    Array.isArray(prompt) &&
-    prompt.some((block) => {
-      if (typeof block !== 'object' || block === null) return false;
-      const candidate = block as { annotations?: { audience?: string[] }; text?: string };
-      return (
-        candidate.annotations?.audience?.includes('assistant') === true &&
-        candidate.text?.startsWith('# You lead a DROIDEX project') === true
-      );
-    });
-  assert.equal(leadContext((await prompts())[0]), true);
-
-  const resumed = await provider.resume(createdSessionId, {
-    ...openInput(cwd),
-    appSessionId: 'app-1',
-    leadsProject: true,
-  });
-  await collect(resumed.stream('continue leading'));
-  await resumed.close();
-  assert.equal(leadContext((await prompts())[1]), true);
 });

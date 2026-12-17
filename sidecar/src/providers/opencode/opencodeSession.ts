@@ -17,7 +17,7 @@ import { ACP_CANCELLED_PERMISSION } from '../acp/acpPermissions.js';
 import { AcpSession, type AcpClientHandlers, type AcpSessionInput } from '../acp/acpSession.js';
 import { wrapOpenCodeInvocation } from './opencodeExecutable.js';
 import { isOpenCodeHarnessProcess } from './opencodeHarnessProcesses.js';
-import { openCodeEnvironment } from './opencodePermissionConfig.js';
+import { openCodeEnvironment, type OpenCodePolicy } from './opencodePermissionConfig.js';
 import { openCodeElicitation, openCodePermission } from './opencodePermissions.js';
 
 export class OpenCodeLaunchError extends Error {
@@ -45,9 +45,14 @@ export function createOpenCodeClient(
   executable: string,
   cwd: string,
   handlers: Pick<AcpClientHandlers, 'update' | 'permission'> & {
-    elicitation: (request: CreateElicitationRequest) => Promise<CreateElicitationResponse>;
+    elicitation: (
+      request: CreateElicitationRequest,
+      signal: AbortSignal,
+    ) => Promise<CreateElicitationResponse>;
   },
-  extraEnv?: Record<string, string>,
+  version?: string,
+  policy: OpenCodePolicy = 'session',
+  extraEnv?: Readonly<Record<string, string>>,
 ): AcpClient {
   const invocation = wrapOpenCodeInvocation(executable, ['acp']);
   return new AcpClient({
@@ -55,7 +60,7 @@ export function createOpenCodeClient(
     cwd,
     command: invocation.execPath,
     args: invocation.execArgs,
-    env: extraEnv ? { ...openCodeEnvironment(), ...extraEnv } : openCodeEnvironment(),
+    env: openCodeEnvironment(process.env, policy, extraEnv, version),
     windowsVerbatimArguments: invocation.windowsVerbatimArguments,
     filterJsonRpcStdout: true,
     clientCapabilities: {
@@ -66,7 +71,9 @@ export function createOpenCodeClient(
     update: handlers.update,
     permission: handlers.permission,
     configureApp: (app) => {
-      app.onRequest('elicitation/create', ({ params }) => handlers.elicitation(params));
+      app.onRequest('elicitation/create', ({ params, signal }) =>
+        handlers.elicitation(params, signal),
+      );
     },
     wrapLaunchError: (failure) => new OpenCodeLaunchError(failure),
     isLaunchError: (error) => error instanceof OpenCodeLaunchError,
@@ -76,9 +83,10 @@ export function createOpenCodeClient(
 export class OpenCodeSession extends AcpSession {
   private currentAutonomy: Autonomy;
 
-  constructor(executable: string, input: AcpSessionInput) {
+  constructor(executable: string, input: AcpSessionInput, version?: string) {
     // A Design chat's guidance reaches OpenCode as the canvas server's MCP instructions.
     const extraAppend = input.systemPromptAppend?.trim();
+    const projectGuidance = sessionGuidance(undefined, undefined, input.projectRole);
     const guidance =
       input.sessionPurpose === 'design'
         ? extraAppend && extraAppend.length > 0
@@ -86,8 +94,8 @@ export class OpenCodeSession extends AcpSession {
           : undefined
         : sessionGuidance(
             input.sessionPurpose,
-            input.leadsProject,
             input.appDesignSystem,
+            undefined,
             input.systemPromptAppend,
           );
     super(
@@ -101,7 +109,8 @@ export class OpenCodeSession extends AcpSession {
         mcpCheckCapabilities: true,
         mcpAliasOwned: true,
         deferSeedUntilAck: true,
-        guidance,
+        guidance: projectGuidance ? undefined : guidance,
+        projectGuidance,
       },
       input,
       (handlers) =>
@@ -110,11 +119,17 @@ export class OpenCodeSession extends AcpSession {
           input.cwd ?? homedir(),
           {
             ...handlers,
-            elicitation: (request) => {
+            elicitation: (request, signal) => {
               if (handlers.isClosed()) return Promise.resolve({ action: 'cancel' });
-              return openCodeElicitation(request, input.interactions);
+              return openCodeElicitation(request, input.interactions, signal);
             },
           },
+          version,
+          input.projectRole === 'lead'
+            ? 'projectLead'
+            : input.projectRole === 'rescue'
+              ? 'projectRescue'
+              : 'session',
           input.extraEnv,
         ),
     );

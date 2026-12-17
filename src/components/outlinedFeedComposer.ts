@@ -8,7 +8,6 @@ import { transcriptEventIsVisible } from '../lib/childSessions';
 import { isTurnLoaded, type SessionTurnHistory } from '../lib/transcriptTurnOutline';
 import type { FeedItem } from './chatFeed';
 import { buildGroupedFeed, type GroupedFeedOptions } from './chatFeedTurns';
-import { foldApprovalRuns } from '../features/projects/approvalFold';
 
 export interface OutlinedFeedInput {
   conversationKey: string;
@@ -301,7 +300,7 @@ function sliceOptionsKey(options: GroupedFeedOptions): string {
     Boolean(options.childSessionCards),
   )}\u0000${String(Boolean(options.groupChildSessions))}\u0000${String(
     Boolean(options.foldLiveTurn),
-  )}`;
+  )}\u0000${options.pullRequestTurn?.turnId ?? ''}\u0000${options.pullRequestTurn?.action ?? ''}`;
 }
 
 // Compose the full-session virtualized feed from:
@@ -388,9 +387,7 @@ export function createOutlinedFeedComposer(): (input: OutlinedFeedInput) => Outl
       }
     }
     const projectedItems =
-      turnEvents.length > 0
-        ? foldApprovalRuns(buildGroupedFeed(turnEvents, false, options), 0).items
-        : [];
+      turnEvents.length > 0 ? buildGroupedFeed(turnEvents, false, options) : [];
     turnCache.set(turnIndex, {
       firstEvent,
       lastEvent,

@@ -1,115 +1,124 @@
-import { shallowEqual, useStoreSelector } from '../../hooks/useStore';
+import { useSyncExternalStore } from 'react';
+import type { ProjectCommand, ProjectEvent, ProjectView, ServerEvent } from '@droidex/protocol';
 import { bridge } from '../../lib/bridge';
-import { projectsAnswered } from '../../lib/projectThreads';
-import type {
-  ServerEvent,
-  ProjectCommand,
-  ProjectEvent,
-  ProjectView,
-  ThreadInput,
-} from '@droidex/protocol';
 
-type Result = Extract<ProjectEvent, { type: 'project.result'; ok: true }>;
+/** The Projects the sidecar last published; `loaded` stays false until its first list arrives. */
+export interface ProjectsSnapshot {
+  projects: ProjectView[];
+  loaded: boolean;
+  error: string | null;
+}
 
-const MAX_PENDING_REQUESTS = 32;
-const REQUEST_TIMEOUT_MS = 30_000;
+type Reply = Exclude<ProjectEvent, { type: 'projects.snapshot' }>;
+type Request = Exclude<ProjectCommand, { type: 'projects.list' }>;
+type Success<Type extends Reply['type']> = Extract<Reply, { type: Type; ok: true }>;
 
+let snapshot: ProjectsSnapshot = { projects: [], loaded: false, error: null };
 let initialized = false;
+const listeners = new Set<() => void>();
 const pending = new Map<
   string,
-  {
-    resolve: (result: Result) => void;
-    reject: (error: Error) => void;
-    timeout: ReturnType<typeof setTimeout>;
-  }
+  { resolve: (reply: Reply) => void; reject: (error: Error) => void; timeout: number }
 >();
 
-// The store owns the snapshot; this module owns the commands and their replies.
-export function useProjects(): { projects: ProjectView[]; loading: boolean; error?: string } {
-  return useStoreSelector((state) => {
-    const unreachable = state.connection === 'error' ? runtimeError(state.connectionError) : '';
-    const error = state.projectsError || unreachable;
-    return {
-      projects: state.projects,
-      loading: !projectsAnswered(state),
-      ...(error ? { error } : {}),
-    };
-  }, shallowEqual);
+export function useProjects(): ProjectsSnapshot {
+  initialize();
+  return useSyncExternalStore(subscribeProjects, getSnapshot, getSnapshot);
 }
 
-/** A connection error the runtime did not explain still has to read as one. */
-function runtimeError(message: string | undefined): string {
-  return message?.trim() ? message : 'The runtime is not reachable.';
+/** The Projects as last published, for code outside React. */
+export function readProjects(): ProjectsSnapshot {
+  initialize();
+  return snapshot;
 }
 
-/** Starts a project. A composer passes the clientRef it registered the prompt
-    under, so the lead opens the way any chat it starts does. */
-export async function createProject(
-  input: ThreadInput,
-  clientRef?: string,
-): Promise<{ projectId: string; appSessionId?: string }> {
-  const result = await send({
-    type: 'project.create',
-    requestId: crypto.randomUUID(),
-    input,
-    ...(clientRef ? { clientRef } : {}),
-  });
-  if (!result.projectId) throw new Error('The runtime did not identify the new project.');
-  return {
-    projectId: result.projectId,
-    ...(result.appSessionId ? { appSessionId: result.appSessionId } : {}),
-  };
+export function useProject(projectId: string): ProjectView | undefined {
+  return useProjects().projects.find((project) => project.id === projectId);
 }
 
-/** Holds a project: every thread's turn stops and nothing new starts until it resumes. */
-export async function pauseProject(projectId: string): Promise<void> {
-  await send({ type: 'project.pause', requestId: crypto.randomUUID(), projectId, paused: true });
-}
-
-/** Resumes a held project. Resuming is the user's word that an uncertain
-    delivery is settled, so it is acknowledged rather than sent again. */
-export async function resumeProject(projectId: string): Promise<void> {
-  await send({
-    type: 'project.pause',
-    requestId: crypto.randomUUID(),
-    projectId,
-    paused: false,
-    acknowledgeDelivery: true,
-  });
-}
-
-// App asks for the project list on every connection; this only listens for
-// the replies to its own commands.
 function initialize(): void {
   if (initialized) return;
   initialized = true;
   bridge.subscribe(handleEvent);
+  bridge.send({ type: 'projects.list' });
+}
+
+function publish(next: ProjectsSnapshot): void {
+  snapshot = next;
+  listeners.forEach((listener) => {
+    listener();
+  });
 }
 
 function handleEvent(event: ServerEvent): void {
-  if (event.type !== 'project.result') return;
-  const waiter = pending.get(event.requestId);
-  if (!waiter) return;
-  pending.delete(event.requestId);
-  clearTimeout(waiter.timeout);
-  if (event.ok) waiter.resolve(event);
-  else waiter.reject(new Error(event.error));
+  switch (event.type) {
+    case 'projects.snapshot':
+      publish({ projects: event.projects, loaded: true, error: null });
+      return;
+    case 'connection':
+      if (event.status === 'connected') bridge.send({ type: 'projects.list' });
+      return;
+    case 'error':
+      if (event.code === 'project.load_failed') publish({ ...snapshot, error: event.message });
+      return;
+    case 'project.result':
+    case 'project.files.result':
+    case 'project.plan.result':
+    case 'project.file.result': {
+      const waiter = pending.get(event.requestId);
+      if (!waiter) return;
+      window.clearTimeout(waiter.timeout);
+      pending.delete(event.requestId);
+      if (event.ok) waiter.resolve(event);
+      else waiter.reject(new Error(event.error));
+      return;
+    }
+    default:
+      return;
+  }
 }
 
-function send(command: Exclude<ProjectCommand, { type: 'projects.list' }>): Promise<Result> {
+// Requests never wait in the bridge's offline queue: a replay after a
+// reconnect could message the lead or delete a Project long after the caller
+// was told the request failed.
+export function requestProject<Type extends Reply['type']>(
+  type: Type,
+  build: (requestId: string) => Request,
+): Promise<Success<Type>> {
   initialize();
-  if (pending.size >= MAX_PENDING_REQUESTS)
-    return Promise.reject(new Error('Wait for the current Projects requests to finish.'));
+  // Replies are broadcast to every window, so an id must not repeat in another one.
+  const requestId = `project-${crypto.randomUUID()}`;
+  const command = build(requestId);
   return new Promise((resolve, reject) => {
-    const timeout = setTimeout(() => {
-      pending.delete(command.requestId);
-      reject(new Error('The runtime did not confirm the request. Check Projects before retrying.'));
-    }, REQUEST_TIMEOUT_MS);
-    pending.set(command.requestId, { resolve, reject, timeout });
-    // Mutations must not be replayed from the transport's offline queue.
+    const timeout = window.setTimeout(() => {
+      pending.delete(requestId);
+      reject(new Error('DROIDEX did not answer. Check the Project before trying again.'));
+    }, 15_000);
+    pending.set(requestId, {
+      resolve: (reply) => {
+        if (isSuccess(reply, type)) resolve(reply);
+        else reject(new Error('DROIDEX answered with the wrong kind of result.'));
+      },
+      reject,
+      timeout,
+    });
     if (bridge.sendIfConnected(command)) return;
-    pending.delete(command.requestId);
-    clearTimeout(timeout);
+    window.clearTimeout(timeout);
+    pending.delete(requestId);
     reject(new Error('DROIDEX is not connected.'));
   });
+}
+
+function isSuccess<Type extends Reply['type']>(reply: Reply, type: Type): reply is Success<Type> {
+  return reply.type === type && reply.ok;
+}
+
+/** Calls `listener` after each change to what `readProjects` returns. */
+export function subscribeProjects(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
+function getSnapshot(): ProjectsSnapshot {
+  return snapshot;
 }

@@ -79,8 +79,9 @@ export type SecretDecision =
 
 // Same list as HARNESS_NAMES in electron/agentSecretClients.cjs.
 export const OUTSIDE_AGENT_HARNESSES = ['claude', 'codex'] as const;
-/** The MCP server name the setup puts in the harness's own config. */
+/** The MCP server names the setup puts in the harness's own config. */
 export const OUTSIDE_SECRETS_SERVER = 'droidex-secrets';
+export const OUTSIDE_CHATS_SERVER = 'droidex-chats';
 export type OutsideAgentHarness = (typeof OUTSIDE_AGENT_HARNESSES)[number];
 
 /** Who asked: the connection, and the harness's name. */
@@ -89,11 +90,26 @@ export interface OutsideAgent {
   name: string;
 }
 
+/**
+ * Whether a connected agent may use DROIDEX chats, and if so the highest
+ * autonomy it may start or reach one at.
+ */
+export const OUTSIDE_CHAT_ACCESS = ['none', 'off', 'low', 'medium', 'high'] as const;
+export type OutsideChatAccess = (typeof OUTSIDE_CHAT_ACCESS)[number];
+
+/** An agent as main identifies it from its token, with what it may do with chats. */
+export interface OutsideClient extends OutsideAgent {
+  chatAccess: OutsideChatAccess;
+}
+
 /** A connected harness, as Settings lists it. */
 export interface OutsideAgentSummary {
   harness: OutsideAgentHarness;
   connectedAt: number;
   lastUsedAt?: number;
+  chatAccess: OutsideChatAccess;
+  /** False for a connection made before chats could be reached: its harness has only the secret tools. */
+  chatToolsInstalled: boolean;
 }
 
 /** A request or run an outside agent is waiting on. */

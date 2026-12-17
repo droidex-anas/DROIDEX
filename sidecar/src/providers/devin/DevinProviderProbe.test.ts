@@ -3,7 +3,7 @@ import { rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import test from 'node:test';
 import type { ModelInfo } from '@droidex/protocol';
-import { deferred } from '../../testing/projectServiceHarness.js';
+import { deferred } from '../../testing/deferred.js';
 import { fixture } from '../../testing/devinProviderFixture.js';
 import { writeDevinTestCredentials } from '../../testing/devinAcpCli.js';
 

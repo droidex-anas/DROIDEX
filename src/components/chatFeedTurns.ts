@@ -14,10 +14,12 @@ import {
 } from './chatFeed';
 import { liveStep } from './chatFeedLiveStep';
 import { isAutomationProposalCall } from '../features/automations/toolNames';
-import { threadReports } from '../features/projects/threadNotices';
-import { isThreadSpawnCall } from '../features/projects/threadToolNames';
+import { isProjectUpdateCall, postedProjectUpdates } from '../lib/tools';
+import { chatNotices } from './transcript/chatNoticeText';
+import type { ProjectSteps } from './transcript/projectTranscript';
+import type { PullRequestTurn } from './pullRequestTurn';
 
-function isTurnBoundary(item: FeedItem): boolean {
+function isTurnBoundary(item: FeedItem): item is Extract<FeedItem, { type: 'message' | 'status' }> {
   return (item.type === 'message' || item.type === 'status') && startsTurn(item.event);
 }
 
@@ -66,11 +68,11 @@ export function promptAnchorsFromItems(items: FeedItem[]): ConversationAnchor[] 
     }
     if (it.type !== 'message') continue;
     if (it.event.author === 'user') {
-      // What threads report arrives as a prompt; its tick names who spoke, not
-      // the notice the report was wrapped in.
-      const reports = threadReports(it.event.text);
-      const label = reports
-        ? reports.map((report) => report.lead).join(', ')
+      // A notice DROIDEX wrote arrives as a prompt; its tick names who spoke,
+      // not the wrapper around it.
+      const notices = chatNotices(it.event.text);
+      const label = notices
+        ? notices.map((notice) => notice.lead).join(', ')
         : turnLabel(it.event.text);
       out.push({ id: it.key, label });
       continue;
@@ -130,6 +132,8 @@ export type GroupedFeedOptions = BuildFeedOptions & {
   // agent's steps verbatim (the agent pane) pass false; the grouping-only
   // options above then have no effect.
   foldTurns?: boolean;
+  // The turn the chat's pull request card follows.
+  pullRequestTurn?: PullRequestTurn;
 };
 
 export function buildGroupedFeed(
@@ -140,18 +144,20 @@ export function buildGroupedFeed(
     changes = false,
     foldLiveTurn = false,
     foldTurns = true,
+    pullRequestTurn,
     ...feedOptions
   }: GroupedFeedOptions = {},
 ): FeedItem[] {
   const items = buildFeed(events, feedOptions);
   if (!foldTurns) return items;
-  return groupTurns(items, pending, specContent, changes, foldLiveTurn);
+  return groupTurns(items, pending, specContent, changes, { foldLiveTurn, pullRequestTurn });
 }
 
 // Best-effort end timestamp of a feed item, used to time the live working cue.
 export function tailTimestamp(item?: FeedItem): number | undefined {
   if (!item) return undefined;
-  if (item.type === 'worked' || item.type === 'turnChanges') return undefined;
+  if (item.type === 'worked' || item.type === 'turnChanges' || item.type === 'pullRequest')
+    return undefined;
   if (item.type === 'tools') {
     if (item.events.length === 0) return undefined;
     const e = item.events[item.events.length - 1];
@@ -192,7 +198,12 @@ function spanOf(items: FeedItem[]): { start: number; end: number } {
       it.events.forEach((e) => {
         consider(e.ts, e.endTs);
       });
-    else if (it.type !== 'worked' && it.type !== 'turnChanges' && it.type !== 'turn_skeleton')
+    else if (
+      it.type !== 'worked' &&
+      it.type !== 'turnChanges' &&
+      it.type !== 'pullRequest' &&
+      it.type !== 'turn_skeleton'
+    )
       consider(it.event.ts, it.event.endTs);
   }
   if (start === Infinity) return { start: 0, end: 0 };
@@ -293,12 +304,16 @@ function lastAnswerCandidate(run: FeedItem[], specContent: string | undefined): 
 
 // A compaction in progress at the running turn's tail is the feed's centered
 // "Compacting…" cue, so it stays out of the fold.
-function foldLiveRun(run: FeedItem[], specContent: string | undefined) {
+function foldLiveRun(
+  run: FeedItem[],
+  specContent: string | undefined,
+  project: ProjectSteps | undefined,
+) {
   const tail = run.at(-1);
   if (tail?.type === 'status' && isCompactingStatus(tail.event.text)) {
-    return [...collapseRun(run.slice(0, -1), specContent, true), tail];
+    return [...collapseRun(run.slice(0, -1), specContent, true, project), tail];
   }
-  return collapseRun(run, specContent, true);
+  return collapseRun(run, specContent, true, project);
 }
 
 interface TurnAnswer {
@@ -351,19 +366,63 @@ function findTurnAnswer(
   return { message, index: s, absorbed };
 }
 
+interface TurnReply {
+  index: number;
+  reply: FeedItem;
+  // The other steps of the reply's tool run, which fold with the rest of the turn.
+  steps: FeedItem | undefined;
+}
+
+// A settled Project lead turn's reply: its last update that reached the user.
+function findTurnReply(run: FeedItem[], project: ProjectSteps | undefined): TurnReply | undefined {
+  for (let index = run.length - 1; index >= 0; index--) {
+    const item = run[index];
+    if (item.type !== 'tools') continue;
+    const call = postedProjectUpdates(item.events).at(-1);
+    if (!call) continue;
+    const result = item.events.find(
+      (event) =>
+        event.kind === 'tool_result' &&
+        event.toolUseId !== undefined &&
+        event.toolUseId === call.toolUseId,
+    );
+    const own = result ? [call, result] : [call];
+    // Check retries while the posted update is still in the same tool run.
+    const visible = project?.visibleEvents(item.events, false) ?? item.events;
+    const rest = visible.filter((event) => !own.includes(event));
+    return {
+      index,
+      reply: { ...item, events: own },
+      steps:
+        rest.length > 0 ? { type: 'tools', key: `${item.key}-steps`, events: rest } : undefined,
+    };
+  }
+  return undefined;
+}
+
 // Items no fold may hide. The answer, browser pages and compaction markers are
-// placed by collapseRun itself.
-function staysTopLevel(it: FeedItem, turnIsLive: boolean): boolean {
+// placed by collapseRun itself. Once a settled lead turn has posted an update,
+// every update but its reply folds with the work.
+function staysTopLevel(
+  it: FeedItem,
+  turnIsLive: boolean,
+  updatesFold: boolean,
+  project: ProjectSteps | undefined,
+): boolean {
   // A steer is the user speaking into the turn, never a step of it.
   if (it.type === 'message' && it.event.author === 'user') return true;
   // A failed tool/result must stay visible after the turn completes instead of
   // being buried in a collapsed "Worked for …" group (classifier intent).
   if (it.type === 'error') return true;
-  // Proposals are review surfaces, and a spawned thread is work that keeps
-  // running after the turn: neither is hidden execution detail.
-  if (it.type === 'tools') {
-    return it.events.some(isAutomationProposalCall) || it.events.some(isThreadSpawnCall);
-  }
+  // Proposals are review surfaces, and a Project lead's updates are its words
+  // to the user, not hidden execution detail.
+  if (it.type === 'tools')
+    return (
+      project?.isStepRun(it.events) === true ||
+      it.events.some(
+        (event) => isAutomationProposalCall(event) || (!updatesFold && isProjectUpdateCall(event)),
+      )
+    );
   // The user heard this. Folding it into "Worked for …" would hide half of the
   // conversation they just had.
   if (isSpokenLine(it)) return true;
@@ -388,12 +447,25 @@ function staysTopLevel(it: FeedItem, turnIsLive: boolean): boolean {
 // joined keeps one fold, one timer and one changes summary.
 // Invariant (#18): the final answer itself is never nested inside a Worked
 // group, no matter what trailing work or status follows it.
+// A settled Project lead turn reads as one reply: its last update to the user,
+// unless the lead wrote on after it, when its closing prose is the reply. The
+// turn's other updates and prose fold, so the chat reads one reply per turn
+// while the fold keeps the whole turn.
 // A turn that has not settled folds the same way around its latest note. Its
 // fold keeps the key it will have once the turn settles, so an opened fold
 // stays open.
-function collapseRun(run: FeedItem[], specContent?: string, running = false): FeedItem[] {
+function collapseRun(
+  run: FeedItem[],
+  specContent?: string,
+  running = false,
+  project?: ProjectSteps,
+): FeedItem[] {
   if (run.length === 0) return [];
-  const answer = findTurnAnswer(run, specContent, running);
+  const update = running ? undefined : findTurnReply(run, project);
+  const closing = findTurnAnswer(run, specContent, running);
+  const reply = update && !(closing && closing.index > update.index) ? update : undefined;
+  const answer = reply ? undefined : closing;
+  const final = reply?.reply ?? answer?.message;
 
   // One fold per turn: every foldable item joins the same Worked group even
   // when work continues past the last assistant text, so a turn never shatters
@@ -407,13 +479,16 @@ function collapseRun(run: FeedItem[], specContent?: string, running = false): Fe
   const markers: { index: number; item: FeedItem }[] = [];
   for (let i = 0; i < run.length; i++) {
     const it = run[i];
-    if (answer?.absorbed.has(i)) {
+    if (i === reply?.index) {
+      survivors.push(reply.reply);
+      if (reply.steps) foldables.push({ index: i, item: reply.steps });
+    } else if (answer?.absorbed.has(i)) {
       if (i === answer.index) survivors.push(answer.message);
-    } else if (staysTopLevel(it, running)) {
+    } else if (staysTopLevel(it, running, update !== undefined, project)) {
       survivors.push(it);
     } else if (it.type === 'browser') {
       // The page the turn worked on stays in reach; its steps fold as usual.
-      if (answer) browserCards.push(it);
+      if (final) browserCards.push(it);
       else survivors.push(it);
     } else if (isCompactionMarker(it)) {
       // Provisional: the marker moves into the fold when the run has real work.
@@ -423,21 +498,28 @@ function collapseRun(run: FeedItem[], specContent?: string, running = false): Fe
       foldables.push({ index: i, item: it });
     }
   }
-  if (answer) survivors.splice(survivors.indexOf(answer.message) + 1, 0, ...browserCards);
+  if (final) survivors.splice(survivors.indexOf(final) + 1, 0, ...browserCards);
   // No work to fold: survivors already hold any markers in transcript order.
   if (foldables.length === 0) return survivors;
+  // A harness notice with no model work around it, such as Droid's MCP status
+  // at session start, is a notice of its own, not a turn that worked.
+  if (foldables.every(({ item }) => item.type === 'status'))
+    return [...foldables.map(({ item }) => item), ...survivors];
   // A running fold names its latest step only while that step is the turn's
   // tail: once a note or a card follows below it, the fold is just Working.
   const tail = foldables.at(-1);
   const step = running && tail?.index === run.length - 1 ? liveStep(tail.item) : undefined;
   // Markers moved into the fold; drop their provisional top-level copies.
   return [
-    workedFold([...foldables, ...markers], running, step),
+    workedFold(`worked-${run[0].key}`, [...foldables, ...markers], running, step),
     ...survivors.filter((it) => !isCompactionMarker(it)),
   ];
 }
 
+// Keyed by the turn rather than its first folded step, which changes when the
+// turn settles and its earlier updates fold, so an opened fold stays open.
 function workedFold(
+  key: string,
   entries: { index: number; item: FeedItem }[],
   running: boolean,
   step: string | undefined,
@@ -446,7 +528,7 @@ function workedFold(
   const { start, end } = spanOf(items);
   return {
     type: 'worked',
-    key: `worked-${items[0].key}`,
+    key,
     items,
     durationMs: Math.max(0, end - start),
     ...(running ? { runningSince: start } : {}),
@@ -491,23 +573,47 @@ function turnChangesSummary(run: FeedItem[]): FeedItem[] {
   ];
 }
 
+// The chat's pull request card, under the turn that last worked on the PR.
+function pullRequestCard(
+  run: FeedItem[],
+  opener: TranscriptEvent,
+  turn: PullRequestTurn,
+): FeedItem {
+  return {
+    type: 'pullRequest',
+    key: `pull-request-${run[0].key}`,
+    tailEventId: feedItemTailId(run[run.length - 1]),
+    appSessionId: opener.appSessionId,
+    action: turn.action,
+  };
+}
+
 // Fold completed assistant turns into "Worked for …" groups. The in-flight turn
 // (while pending) is left expanded so live thinking/tools/status keep streaming,
 // unless `foldLiveTurn` asks for one running fold above its latest note.
-// `changes` adds each completed turn's changes summary.
+// `changes` adds each completed turn's changes summary, and `pullRequestTurn`
+// names the completed turn the pull request card follows.
 export function groupTurns(
   items: FeedItem[],
   pending: boolean,
   specContent?: string,
   changes = false,
-  foldLiveTurn = false,
+  {
+    foldLiveTurn = false,
+    project,
+    pullRequestTurn,
+  }: { foldLiveTurn?: boolean; project?: ProjectSteps; pullRequestTurn?: PullRequestTurn } = {},
 ): FeedItem[] {
+  if (project) items = items.flatMap(project.splitSteps);
   const out: FeedItem[] = [];
   const liveFrom = pending ? liveTurnStart(items) : items.length;
+  let opener: TranscriptEvent | undefined;
   let i = 0;
   while (i < items.length) {
-    if (isTurnBoundary(items[i])) {
-      out.push(items[i]);
+    const item = items[i];
+    if (isTurnBoundary(item)) {
+      opener = item.event;
+      out.push(item);
       i++;
       continue;
     }
@@ -518,10 +624,12 @@ export function groupTurns(
       i++;
     }
     if (runStart < liveFrom) {
-      out.push(...collapseRun(run, specContent));
+      out.push(...collapseRun(run, specContent, false, project));
       if (changes) out.push(...turnChangesSummary(run));
+      if (opener && opener.id === pullRequestTurn?.turnId)
+        out.push(pullRequestCard(run, opener, pullRequestTurn));
     } else if (foldLiveTurn) {
-      out.push(...foldLiveRun(run, specContent));
+      out.push(...foldLiveRun(run, specContent, project));
     } else {
       out.push(...run);
     }

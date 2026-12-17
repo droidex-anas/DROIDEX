@@ -21,6 +21,7 @@ import {
 
 import { DroidRuntime, type FactorySession } from '../../DroidRuntime.js';
 import type { NormalizedEvent } from '../../normalize.js';
+import { deferred } from '../../testing/deferred.js';
 import { successfulResultEvent } from '../../testing/fakeFactoryRuntime.js';
 import { UsageLimitError } from '../usageLimit.js';
 import { RuntimeDroidSession } from '../../DroidRuntimeSession.js';
@@ -99,29 +100,66 @@ async function turnEvents(turn: AsyncGenerator<NormalizedEvent>): Promise<Normal
   return events;
 }
 
+test('Droid rechecks delivery if closure interrupts a permission write', async () => {
+  const { cli, session } = droidOn('model');
+  await session.setAutonomy('high');
+  cli.onSettingsWrite = () => session.close();
+  const turn = session.stream('fix', undefined, true, () => !cli.closed);
+  assert.deepEqual(await turnEvents(turn), []);
+  assert.ok(cli.closed);
+});
+
+test('Droid retries a failed Auto-fix restoration without failing a refused prompt', async () => {
+  const { cli, session } = droidOn('model');
+  await session.setAutonomy('high');
+  let native: AutonomyLevel | undefined;
+  let failRestore = true;
+  cli.onSettingsWrite = ({ autonomyLevel }) => {
+    if (autonomyLevel === AutonomyLevel.High && failRestore) throw new Error('restore failed');
+    native = autonomyLevel;
+  };
+  cli.turn = () => assert.fail('refused prompt sent');
+  assert.deepEqual(await turnEvents(session.stream('fix', undefined, true, () => false)), []);
+  assert.equal(native, AutonomyLevel.Off);
+  failRestore = false;
+  cli.turn = () => assert.equal(native, AutonomyLevel.High);
+  await turnEvents(session.stream('ordinary'));
+  await session.close();
+});
+
+test('Auto-fix clamps native Full access through changes and restores it after failure', async () => {
+  const { cli, session } = droidOn('model');
+  let native: AutonomyLevel | undefined;
+  cli.onSettingsWrite = ({ autonomyLevel }) => (native = autonomyLevel);
+  await session.setAutonomy('high');
+  cli.turn = async () => {
+    assert.equal(session.autonomy, 'high');
+    assert.equal(native, AutonomyLevel.Off);
+    await session.setAutonomy('medium');
+    assert.equal(native, AutonomyLevel.Medium);
+    await session.setAutonomy('high');
+    assert.equal(native, AutonomyLevel.Off);
+    throw new Error('turn failed');
+  };
+  await assert.rejects(turnEvents(session.stream('fix', undefined, true)), /turn failed/);
+  assert.equal(native, AutonomyLevel.High);
+  cli.turn = () => session.setAutonomy('low');
+  await turnEvents(session.stream('fix', undefined, true));
+  assert.equal(native, AutonomyLevel.Off);
+  assert.equal(session.autonomy, 'low');
+});
+
 const switches = (events: NormalizedEvent[]) =>
   events.flatMap((event) => (event.harnessModelSwitch ? [event.harnessModelSwitch] : []));
 
 test('Droid coalesces queued High into Off and waits for the native revocation before a turn', async () => {
   const { cli, session } = droidOn('model');
   const writes: unknown[] = [];
-  let acceptMedium = () => {};
-  let markStarted = () => {};
-  const held = new Promise<void>((resolve) => {
-    acceptMedium = resolve;
-  });
-  const started = new Promise<void>((resolve) => {
-    markStarted = resolve;
-  });
-  let finishInterrupt = () => {};
-  let markInterrupted = () => {};
+  const { promise: held, resolve: acceptMedium } = deferred();
+  const { promise: started, resolve: markStarted } = deferred();
+  const { promise: interrupt, resolve: finishInterrupt } = deferred();
+  const { promise: interruptStarted, resolve: markInterrupted } = deferred();
   let interrupted = false;
-  const interrupt = new Promise<void>((resolve) => {
-    finishInterrupt = resolve;
-  });
-  const interruptStarted = new Promise<void>((resolve) => {
-    markInterrupted = resolve;
-  });
   cli.onInterrupt = () => {
     markInterrupted();
     return interrupt.then(() => {
@@ -257,14 +295,8 @@ test('Droid closes the runtime if a failed downgrade cannot be interrupted or re
 
 test('Droid retires an obsolete successful escalation if interruption fails before repair', async () => {
   const { cli, session } = droidOn('model');
-  let release = () => {};
-  const held = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  let markStarted = () => {};
-  const started = new Promise<void>((resolve) => {
-    markStarted = resolve;
-  });
+  const { promise: held, resolve: release } = deferred();
+  const { promise: started, resolve: markStarted } = deferred();
   const writes: unknown[] = [];
   cli.onSettingsWrite = async (settings) => {
     writes.push(settings.autonomyLevel);
@@ -313,10 +345,7 @@ test('a switch Droid makes on the usage limit is reported once, and never for ou
 
 test('the chat follows a switch Droid makes onto Droid Core, or on a turn that fails', async () => {
   const { cli, session } = droidOn('opus-5-5');
-  let finishTurn = () => {};
-  const held = new Promise<void>((resolve) => {
-    finishTurn = resolve;
-  });
+  const { promise: held, resolve: finishTurn } = deferred();
   cli.output = async function* () {
     cli.notify(settingsUpdated('glm-5-core'));
     yield settingsUpdated('glm-5-core');

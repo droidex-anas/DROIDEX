@@ -17,7 +17,6 @@ import type {
   ProviderKind,
 } from '@droidex/protocol';
 import { errMsg } from '../errors.js';
-import { ProjectFiles } from '../projects/projectFiles.js';
 import { buildFtsQuery, LibraryDatabase, parseJson } from './libraryDatabase.js';
 import { LibraryMemory, workspaceKeyOf } from './LibraryMemory.js';
 import {
@@ -63,9 +62,7 @@ const DEFAULT_LIBRARY_ONLY_HARNESSES: Record<LibraryHarnessKey, boolean> = {
 
 interface SessionContextRecord {
   appSessionId: string;
-  systemAppend: string;
   outputsDir: string;
-  startedBy?: { appSessionId?: string; title: string; kind: 'thread' | 'chat' };
   projectId?: string;
   workspaceKey?: string;
   createdAt: number;
@@ -100,6 +97,11 @@ const PROJECT_FILE_SQL = `tags_json LIKE '%"project"%'`;
 const PROJECT_SOURCE_PREFIX = 'capture:artifact:';
 // A folded repeat's id points at the card it joined, so chat cards saved with it still open.
 const FOLDED_PREFIX = 'folded:artifact:';
+
+// A capture's state for one path, kept per owner so each Project deletes only its own card.
+function captureFileKey(path: string, projectId?: string): string {
+  return `capture:file:${projectId ? `project:${projectId}:` : ''}${path}`;
+}
 
 interface SearchArtifactsInput {
   query?: string;
@@ -172,9 +174,7 @@ interface UserProfileRow {
 
 interface SessionContextRow {
   app_session_id: string;
-  system_append: string;
   outputs_dir: string;
-  started_by_json: string | null;
   project_id: string | null;
   workspace_key: string | null;
   created_at: number;
@@ -282,13 +282,9 @@ export class LibraryService {
     this.outputsRootDir = join(this.rootDir, 'outputs');
     mkdirSync(this.outputsRootDir, { recursive: true, mode: 0o700 });
     this.store = new LibraryDatabase(join(this.rootDir, 'library.db'));
-    this.memory = new LibraryMemory(
-      this.store,
-      () => {
-        this.notifyChanged();
-      },
-      new ProjectFiles(join(this.userDataDir, 'project-files')),
-    );
+    this.memory = new LibraryMemory(this.store, () => {
+      this.notifyChanged();
+    });
     this.tidy = new MemoryTidy(this.store, this.memory, () => {
       this.notifyChanged();
     });
@@ -443,8 +439,8 @@ export class LibraryService {
     this.store.setMeta(key, value);
   }
 
-  runBackfill() {
-    return runWorkspaceBackfill(this, this.userDataDir);
+  runBackfill(projectTitles: ReadonlyMap<string, string> = new Map()) {
+    return runWorkspaceBackfill(this, projectTitles);
   }
 
   onChange(listener: () => void): () => void {
@@ -484,10 +480,8 @@ export class LibraryService {
 
   prepareSessionContext(input: {
     appSessionId: string;
-    systemAppend?: string;
     projectId?: string;
     workspaceKey?: string;
-    startedBy?: { appSessionId?: string; title: string; kind: 'thread' | 'chat' };
   }): SessionContextRecord {
     const existing = this.getSessionContext(input.appSessionId);
     if (existing) return existing;
@@ -496,9 +490,7 @@ export class LibraryService {
     const now = Date.now();
     const record: SessionContextRecord = {
       appSessionId: input.appSessionId,
-      systemAppend: input.systemAppend?.trim() ?? '',
       outputsDir,
-      ...(input.startedBy ? { startedBy: input.startedBy } : {}),
       ...(input.projectId ? { projectId: input.projectId } : {}),
       ...(input.workspaceKey ? { workspaceKey: input.workspaceKey } : {}),
       createdAt: now,
@@ -507,14 +499,12 @@ export class LibraryService {
     this.store.db
       .prepare(
         `INSERT OR REPLACE INTO session_context
-          (app_session_id, system_append, outputs_dir, started_by_json, project_id, workspace_key, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+          (app_session_id, outputs_dir, project_id, workspace_key, created_at)
+         VALUES (?, ?, ?, ?, ?)`,
       )
       .run(
         record.appSessionId,
-        record.systemAppend,
         record.outputsDir,
-        record.startedBy ? JSON.stringify(record.startedBy) : null,
         record.projectId ?? null,
         record.workspaceKey ?? null,
         record.createdAt,
@@ -527,15 +517,35 @@ export class LibraryService {
       .prepare('SELECT * FROM session_context WHERE app_session_id = ?')
       .get(appSessionId) as SessionContextRow | undefined;
     if (!row) return undefined;
-    const startedBy = parseJson<SessionContextRecord['startedBy']>(row.started_by_json, undefined);
     return {
       appSessionId: row.app_session_id,
-      systemAppend: row.system_append,
       outputsDir: row.outputs_dir,
-      ...(startedBy ? { startedBy } : {}),
       ...(row.project_id ? { projectId: row.project_id } : {}),
       ...(row.workspace_key ? { workspaceKey: row.workspace_key } : {}),
       createdAt: row.created_at,
+    };
+  }
+
+  /** Library options for a provider launch; the memory header is built fresh each time. */
+  launchOptions(provider: ProviderKind, ctx: SessionContextRecord) {
+    // "No slot, no header": Devin/ACP has no native system prompt slot and must never receive memory headers in user messages.
+    const systemPromptAppend =
+      provider === 'devin'
+        ? ''
+        : this.previewHeader({
+            provider,
+            projectId: ctx.projectId,
+            workspaceKey: ctx.workspaceKey,
+          }).text;
+    const extraEnv: Record<string, string> = { DROIDEX_OUTPUTS: ctx.outputsDir };
+    if (provider === 'claude' && this.isLibraryOnlyHarness('claude')) {
+      extraEnv.CLAUDE_CODE_DISABLE_AUTO_MEMORY = '1';
+    }
+    const disableNativeMemory = provider === 'codex' && this.isLibraryOnlyHarness('codex');
+    return {
+      ...(systemPromptAppend ? { systemPromptAppend } : {}),
+      extraEnv,
+      ...(disableNativeMemory ? { disableNativeMemory: true } : {}),
     };
   }
 
@@ -711,9 +721,9 @@ export class LibraryService {
     if (!existing && normalizedSourcePath) {
       existing = this.store.db
         .prepare(
-          'SELECT * FROM artifacts WHERE source_path = ? AND archived = 0 ORDER BY updated_at DESC LIMIT 1',
+          'SELECT * FROM artifacts WHERE source_path = ? AND project_id IS ? AND archived = 0 ORDER BY updated_at DESC LIMIT 1',
         )
-        .get(normalizedSourcePath) as ArtifactRow | undefined;
+        .get(normalizedSourcePath, input.projectId ?? null) as ArtifactRow | undefined;
     }
 
     const title = (
@@ -919,19 +929,36 @@ export class LibraryService {
   }
 
   captureSource(path: string, signature: string, input: SaveArtifactInput) {
-    const key = `capture:file:${path}`;
-    const previous = this.metaValue(key);
-    if (previous === 'deleted') return;
+    const scopePrefix = input.projectId ? `project:${input.projectId}:` : '';
+    const key = captureFileKey(path, input.projectId);
+    // Deleting a card marks its path deleted in the card's own scope only.
+    const own = this.metaValue(key);
+    if (own === 'deleted') return;
+    const unscoped = scopePrefix ? this.metaValue(captureFileKey(path)) : undefined;
+    const previous = own ?? (unscoped === 'deleted' ? undefined : unscoped);
     const projectId = input.tags?.includes('project') ? input.projectId : undefined;
     let content: Buffer | undefined;
+    // A Project capture prefers its own card, then an unattributed one; a chat
+    // capture never joins a Project's card; a startup scan matches any card.
+    const scope = input.projectId
+      ? 'AND (project_id = ? OR (project_id IS NULL AND app_session_id IS NULL))'
+      : input.appSessionId
+        ? 'AND project_id IS NULL'
+        : '';
     // Archived artifacts keep their paths so unarchiving can resume capture.
     let row = this.store.db
       .prepare(
         `SELECT * FROM artifacts
-         WHERE source_path = ? OR id = (SELECT value FROM library_meta WHERE key = ?)
-         ORDER BY archived, updated_at DESC LIMIT 1`,
+         WHERE (source_path = ? OR id = (SELECT value FROM library_meta WHERE key = ?)) ${scope}
+         ORDER BY archived, ${input.projectId ? '(project_id IS NULL), ' : ''}updated_at DESC LIMIT 1`,
       )
-      .get(path, `${PROJECT_SOURCE_PREFIX}${path}`) as ArtifactRow | undefined;
+      .get(
+        path,
+        `${PROJECT_SOURCE_PREFIX}${path}`,
+        ...(input.projectId ? [input.projectId] : []),
+      ) as ArtifactRow | undefined;
+    // A startup scan knows no owner, so a card deleted in any scope stays deleted for it.
+    if (!row && !input.projectId && !input.appSessionId && this.deletedInProject(path)) return;
     if (!row && projectId) {
       content = readFileSync(path);
       const kind = input.kind ?? inferArtifactKind(path, input.mimeType);
@@ -939,7 +966,7 @@ export class LibraryService {
       row = this.projectRepeat(projectId, capturedTitle(path, content, input), ext, kind);
     }
     if (row?.archived) return;
-    const titleKey = `capture:title:${path}`;
+    const titleKey = `capture:title:${scopePrefix}${path}`;
     const automatic = !row || row.title === this.metaValue(titleKey);
     const upload = input.tags?.includes('attachment') === true;
     if (row && previous?.startsWith(`${signature}:`)) {
@@ -1021,6 +1048,20 @@ export class LibraryService {
     this.setMetaKey(key, `${signature}:${hash}`);
     if (automatic) this.setMetaKey(titleKey, artifact.title);
     return { artifact, changed: true };
+  }
+
+  /** Whether the user deleted the card this owner captured from the path. */
+  isCaptureDeleted(path: string, projectId?: string): boolean {
+    return this.metaValue(captureFileKey(path, projectId)) === 'deleted';
+  }
+
+  private deletedInProject(path: string): boolean {
+    const keys = this.store.db
+      .prepare(
+        `SELECT key FROM library_meta WHERE key GLOB 'capture:file:project:*' AND value = 'deleted'`,
+      )
+      .all() as unknown as { key: string }[];
+    return keys.some(({ key }) => key.endsWith(`:${path}`));
   }
 
   /**
@@ -1227,17 +1268,21 @@ export class LibraryService {
   deleteArtifact(id: string): boolean {
     const deleted = this.store.transaction(() => {
       const row = this.store.db
-        .prepare('SELECT source_path, design_link_json FROM artifacts WHERE id = ?')
+        .prepare('SELECT source_path, project_id, design_link_json FROM artifacts WHERE id = ?')
         .get(id);
+      const projectId = typeof row?.project_id === 'string' ? row.project_id : undefined;
       if (typeof row?.source_path === 'string')
-        this.setMetaKey(`capture:file:${row.source_path}`, 'deleted');
+        this.setMetaKey(captureFileKey(row.source_path, projectId), 'deleted');
       const sourceKeys = this.store.db
         .prepare('SELECT key FROM library_meta WHERE key GLOB ? AND value = ?')
         .all(`${PROJECT_SOURCE_PREFIX}*`, id) as unknown as { key: string }[];
       if (sourceKeys.length) {
         const deleteSource = this.store.db.prepare('DELETE FROM library_meta WHERE key = ?');
         for (const { key } of sourceKeys) {
-          this.setMetaKey(`capture:file:${key.slice(PROJECT_SOURCE_PREFIX.length)}`, 'deleted');
+          this.setMetaKey(
+            captureFileKey(key.slice(PROJECT_SOURCE_PREFIX.length), projectId),
+            'deleted',
+          );
           deleteSource.run(key);
         }
       }
@@ -1437,7 +1482,6 @@ export class LibraryService {
     provider?: ProviderKind;
     projectId?: string;
     workspaceKey?: string;
-    includeThreadFacts?: boolean;
   }): MemoryHeaderPreview {
     return buildMemoryHeader({
       profile: this.getProfile(),
@@ -1445,12 +1489,11 @@ export class LibraryService {
       provider: opts?.provider,
       projectId: opts?.projectId,
       workspaceKey: workspaceKeyOf(opts?.workspaceKey) ?? undefined,
-      includeThreadFacts: opts?.includeThreadFacts,
     });
   }
 
   scanImportSources() {
-    return scanMemoryImportSources(this.userDataDir, this.memory.importedHashes());
+    return scanMemoryImportSources(this.memory.importedHashes());
   }
 
   runLocalImport(sourcePaths: readonly string[]): {
@@ -1458,9 +1501,7 @@ export class LibraryService {
     skippedDuplicateCount: number;
     replacedCount: number;
   } {
-    const byPath = new Map(
-      discoverImportCandidates(this.userDataDir).map((c) => [resolve(c.path), c]),
-    );
+    const byPath = new Map(discoverImportCandidates().map((c) => [resolve(c.path), c]));
     const items = [];
     for (const rawPath of sourcePaths) {
       const candidate = byPath.get(resolve(rawPath));
@@ -1471,7 +1512,7 @@ export class LibraryService {
         const stat = statSync(candidate.path);
         if (!stat.isFile() || stat.size === 0) continue;
         sizeBytes = stat.size;
-        content = candidate.content ?? readFileSync(candidate.path, 'utf8');
+        content = readFileSync(candidate.path, 'utf8');
       } catch {
         // The file went away between the scan and the import.
         continue;

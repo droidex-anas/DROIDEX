@@ -228,9 +228,7 @@ const TilePane = memo(function TilePane({
         <NewChatStarters
           start={home}
           // Design never shares a tab, so only a lone page can switch to it.
-          switchable={
-            tileId === null && !isEmbedded() && !isRemoteClient() && home.kind !== 'project'
-          }
+          switchable={tileId === null && !isEmbedded() && !isRemoteClient()}
           onPreview={setStarterPreview}
         />
       )}

@@ -139,7 +139,7 @@ export function HeaderAndHarnessesPanel({
                     className="w-40"
                     options={[
                       { value: '', label: 'Global only' },
-                      ...projects.map((p) => ({ value: p.id, label: p.title })),
+                      ...projects.map((p) => ({ value: p.id, label: p.name })),
                     ]}
                     onChange={(next) => {
                       setPreviewProjectId(next);

@@ -1,114 +1,137 @@
 import { z } from 'zod/v3';
-import { appSessionIdSchema, boundedInt, boundedStr, nonNegInt, posInt } from './primitives.js';
-import { droidProfileSchema } from './providers.js';
+import { PROJECT_TASK_STATES, PROJECT_WAITING_KINDS, PROJECT_WORKER_STATES } from '../projects.js';
+import { finiteNum, nonEmptyStr, nonNegInt } from './primitives.js';
+import { providerKindSchema } from './providers.js';
 
-const threadStateSchema = z.enum([
-  'working',
-  'queued',
-  'waiting',
-  'approval',
-  'rate-limited',
-  'stopped',
-  'failed',
-  'idle',
-]);
+const workerId = z.string().regex(/^W[1-9]\d*$/);
 
-export const projectTodoSchema = z.object({
-  id: appSessionIdSchema,
-  text: boundedStr(400),
-  after: appSessionIdSchema.optional(),
-  dueAt: nonNegInt.optional(),
-  due: z.literal(true).optional(),
+export const projectWorkerViewSchema = z.object({
+  id: workerId,
+  title: nonEmptyStr,
+  label: nonEmptyStr,
+  harness: providerKindSchema,
+  modelId: nonEmptyStr.optional(),
+  appSessionId: nonEmptyStr.optional(),
+  state: z.enum(PROJECT_WORKER_STATES),
+  pullRequestUrl: nonEmptyStr.optional(),
+  sharedWorktreeFrom: workerId.optional(),
+  lastReport: z.string().optional(),
+  reportedAt: finiteNum.optional(),
+  changedFiles: nonNegInt.optional(),
+  baseCommit: nonEmptyStr.optional(),
 });
 
-export const threadWaitSchema = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('turn') }),
-  z.object({ kind: z.literal('start'), position: posInt }),
-  z.object({ kind: z.literal('slot'), position: posInt }),
-]);
+export const projectTaskViewSchema = z.object({
+  id: nonEmptyStr,
+  title: nonEmptyStr,
+  workers: z.array(projectWorkerViewSchema),
+  resolvedSummary: nonEmptyStr.optional(),
+  state: z.enum(PROJECT_TASK_STATES),
+});
 
-export const projectThreadSchema = z
+export const projectWaitingSchema = z
   .object({
-    appSessionId: appSessionIdSchema,
-    ownerAppSessionId: appSessionIdSchema.optional(),
-    title: boundedStr(120),
-    droidProfile: droidProfileSchema.optional(),
-    waiting: z.boolean(),
-    unread: z.literal(true).optional(),
-    state: threadStateSchema,
-    wait: threadWaitSchema.optional(),
-    approval: z.object({ requestId: appSessionIdSchema, summary: boundedStr(600) }).optional(),
-    resetsAt: nonNegInt.optional(),
+    id: nonEmptyStr,
+    kind: z.enum(PROJECT_WAITING_KINDS),
+    taskId: nonEmptyStr.optional(),
+    workerId: workerId.optional(),
+    text: z.string(),
+    options: z.array(z.string()),
+    requestId: nonEmptyStr.optional(),
+    command: nonEmptyStr.optional(),
+    createdAt: finiteNum,
   })
-  .refine((thread) => thread.state !== 'approval' || thread.approval !== undefined);
+  .refine((item) => item.command === undefined || item.kind === 'gate');
 
-export const projectDoneSchema = z.object({
-  at: nonNegInt,
-  outcome: boundedStr(600),
+export const projectPlanTaskSchema = z.object({
+  id: nonEmptyStr,
+  title: z.string(),
+  owner: z.string(),
+  harness: providerKindSchema,
+  order: finiteNum,
+  reviews: nonEmptyStr.optional(),
+  doneWhen: z.string(),
+  assumptions: z.array(z.string()),
 });
 
-function isValidOwnerChain(
-  id: string,
-  parent: string | undefined,
-  owners: Map<string, string | undefined>,
-): boolean {
-  const seen = new Set([id]);
-  let owner = parent;
-  while (owner !== undefined) {
-    if (seen.has(owner) || !owners.has(owner)) return false;
-    seen.add(owner);
-    owner = owners.get(owner);
-  }
-  return true;
-}
+export const projectPlanSchema = z.object({
+  goal: z.string(),
+  tasks: z.array(projectPlanTaskSchema),
+});
 
-function hasValidOwnership(
-  threads: readonly { appSessionId: string; ownerAppSessionId?: string | undefined }[],
-): boolean {
-  const owners = new Map<string, string | undefined>();
-  for (const thread of threads) {
-    owners.set(thread.appSessionId, thread.ownerAppSessionId);
-  }
-  const roots = [...owners.values()].filter((owner) => owner === undefined).length;
-  if (owners.size !== threads.length || (owners.size > 0 && roots !== 1)) return false;
-  return [...owners].every(([id, parent]) => isValidOwnerChain(id, parent, owners));
-}
+export const projectLeadSchema = z.object({
+  provider: providerKindSchema,
+  modelId: nonEmptyStr.optional(),
+  appSessionId: nonEmptyStr.optional(),
+});
+
+export const startedLeadSchema = projectLeadSchema.extend({ appSessionId: nonEmptyStr });
 
 export const projectViewSchema = z
   .object({
-    id: appSessionIdSchema,
-    title: boundedStr(120),
-    startedAt: nonNegInt.optional(),
-    workedMs: nonNegInt.optional(),
-    workingSince: nonNegInt.optional(),
-    done: projectDoneSchema.optional(),
-    cwd: boundedStr(4_096).optional(),
-    paused: z.boolean(),
-    leadStopped: z.literal(true).optional(),
-    launching: nonNegInt,
-    brief: z.string().max(2_000).optional(),
-    todos: z.array(projectTodoSchema).max(40),
-    runtimeLoad: z.object({ live: nonNegInt, limit: posInt }),
-    threads: z.array(projectThreadSchema),
-    queued: boundedInt(0, 64),
-    uncertain: boundedInt(0, 64),
-    error: boundedStr(2_000).optional(),
+    id: nonEmptyStr,
+    name: nonEmptyStr,
+    goal: z.string(),
+    cwd: nonEmptyStr,
+    folder: nonEmptyStr,
+    lead: projectLeadSchema,
+    earlierLeads: z.array(startedLeadSchema).optional(),
+    tasks: z.array(projectTaskViewSchema),
+    waiting: z.array(projectWaitingSchema),
+    createdAt: finiteNum,
+    updatedAt: finiteNum,
+    archivedAt: finiteNum.optional(),
   })
-  .refine((project) => hasValidOwnership(project.threads));
+  .refine((project) => {
+    const leadIds = (project.earlierLeads ?? []).map((lead) => lead.appSessionId);
+    if (project.lead.appSessionId !== undefined) leadIds.push(project.lead.appSessionId);
+    const workerIds = project.tasks.flatMap((task) => task.workers.map((worker) => worker.id));
+    return new Set(leadIds).size === leadIds.length && new Set(workerIds).size === workerIds.length;
+  });
+
+export const projectFileEntrySchema = z.object({
+  path: nonEmptyStr,
+  version: nonEmptyStr,
+  updatedAt: finiteNum,
+});
+
+const result = z.object({ requestId: nonEmptyStr });
+const success = result.extend({ ok: z.literal(true) });
+const failure = result.extend({ ok: z.literal(false), error: nonEmptyStr });
+
+export const projectsSnapshotSchema = z.object({
+  type: z.literal('projects.snapshot'),
+  projects: z.array(projectViewSchema),
+});
+export const projectResultSchema = z.discriminatedUnion('ok', [
+  success.extend({ type: z.literal('project.result'), project: projectViewSchema.optional() }),
+  failure.extend({ type: z.literal('project.result') }),
+]);
+export const projectFilesResultSchema = z.discriminatedUnion('ok', [
+  success.extend({
+    type: z.literal('project.files.result'),
+    files: z.array(projectFileEntrySchema),
+  }),
+  failure.extend({ type: z.literal('project.files.result') }),
+]);
+export const projectPlanResultSchema = z.discriminatedUnion('ok', [
+  success.extend({ type: z.literal('project.plan.result'), plan: projectPlanSchema.nullable() }),
+  failure.extend({ type: z.literal('project.plan.result') }),
+]);
+export const projectFileResultSchema = z.discriminatedUnion('ok', [
+  success.extend({
+    type: z.literal('project.file.result'),
+    path: nonEmptyStr,
+    content: z.string(),
+    version: nonEmptyStr,
+  }),
+  failure.extend({ type: z.literal('project.file.result') }),
+]);
 
 export const projectEventSchema = z.union([
-  z.object({ type: z.literal('projects.snapshot'), projects: z.array(projectViewSchema) }),
-  z.object({
-    type: z.literal('project.result'),
-    requestId: appSessionIdSchema,
-    ok: z.literal(true),
-    projectId: appSessionIdSchema.optional(),
-    appSessionId: appSessionIdSchema.optional(),
-  }),
-  z.object({
-    type: z.literal('project.result'),
-    requestId: appSessionIdSchema,
-    ok: z.literal(false),
-    error: boundedStr(8_192),
-  }),
+  projectsSnapshotSchema,
+  projectResultSchema,
+  projectFilesResultSchema,
+  projectPlanResultSchema,
+  projectFileResultSchema,
 ]);

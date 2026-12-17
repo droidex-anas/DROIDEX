@@ -95,11 +95,11 @@ export class ClaudePermissionModes {
     this.noteFallback();
   }
 
-  async startTurn(start: () => void): Promise<void> {
+  async startTurn<T>(start: () => T): Promise<T> {
     while (!this.autonomy.isApplied) await this.autonomy.synchronize();
     this.autonomy.requireOpen();
     // A new choice cannot arrive between this check and enqueueing the prompt.
-    start();
+    return start();
   }
 
   selection(): Autonomy {

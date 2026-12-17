@@ -21,7 +21,9 @@ import type {
   ProviderKind,
 } from '@droidex/protocol';
 
+import type { ProjectRole } from '../projects/projectMcpPolicy.js';
 import type { DroidLaunchSettings } from './droid/droidLaunch.js';
+import type { AfterStandard } from './droid/factoryUsage.js';
 import type { ProviderInteractions } from './interactions.js';
 
 import type { ProviderProbe } from './providerProbes.js';
@@ -31,18 +33,14 @@ export interface ProviderOpenInput {
   // A queued thread already owns its application identity before the provider opens.
   appSessionId?: string;
   cwd: string;
+  /** Session-scoped environment additions: a Project worker's ports, or the Library's outputs folder and memory switches. */
+  extraEnv?: Readonly<Record<string, string>>;
   title?: string;
   sessionPurpose?: SessionPurpose;
-  /** The conversation leads a project, which its system prompt says. */
-  leadsProject?: boolean;
   /** The kit version the working folder's design-system.json names, which its system prompt says to build from. */
   appDesignSystem?: DesignSystemRef;
-  /** A project starts it as a thread, which Droid records on the session. */
-  projectThread?: boolean;
-  /** Prompt-cache-stable system/developer prompt append (framing + Library memory header). */
+  /** Prompt-cache-stable system/developer prompt append (the Library memory header). */
   systemPromptAppend?: string;
-  /** Session-scoped environment additions (DROIDEX_OUTPUTS, harness memory switches). */
-  extraEnv?: Record<string, string>;
   /** True when the user enabled Library-only mode for this harness. */
   disableNativeMemory?: boolean;
   interactionMode: SessionInteractionMode;
@@ -54,6 +52,8 @@ export interface ProviderOpenInput {
   mcpServers: McpServerConfig[];
   ownedMcpServerNames?: readonly string[];
   inAppMcpServers?: SdkMcpServer[];
+  /** Set for a Project session; decides its harness tools, autonomy and guide. */
+  projectRole?: ProjectRole['role'];
   /** Claude's session-local PreToolUse binds each Canvas call to this turn's lease. */
   canvasActiveScope?: () => string | undefined;
   interactions: ProviderInteractions;
@@ -67,20 +67,19 @@ export interface ProviderResumeInput {
   // does not carry and which stamps everything the session streams.
   appSessionId: string;
   sessionPurpose?: SessionPurpose;
-  leadsProject?: boolean;
   appDesignSystem?: DesignSystemRef;
   /** Prompt-cache-stable system/developer prompt append re-supplied on resume. */
   systemPromptAppend?: string;
-  /** Session-scoped environment additions re-supplied on resume. */
-  extraEnv?: Record<string, string>;
   disableNativeMemory?: boolean;
   // The provider's own resume handle when it differs from providerSessionId
   // (a Codex thread id); absent for providers that resume by session id.
   resumeId?: string;
   cwd?: string;
+  extraEnv?: Readonly<Record<string, string>>;
   mcpServers?: McpServerConfig[];
   ownedMcpServerNames?: readonly string[];
   inAppMcpServers?: SdkMcpServer[];
+  projectRole?: ProjectRole['role'];
   canvasActiveScope?: () => string | undefined;
   // The stored launch settings, for a provider that keeps no session file of
   // its own and therefore cannot read them back. Droid reads its own.
@@ -173,6 +172,7 @@ export type ReportedMeter = Omit<UsageMeter, 'updatedAt'>;
 // what an earlier read said. A reading that `covers` only some windows leaves
 // every other one as it was.
 export type UsageReading = Pick<ProviderUsage, 'extra' | 'unavailable'> & {
+  afterStandard?: AfterStandard;
   meters: ReportedMeter[];
   covers?: readonly string[];
 };
@@ -211,6 +211,8 @@ export interface ProviderProcess {
   isAlive(): boolean;
 }
 
+export type CanSend = (signal?: AbortSignal) => boolean;
+
 export interface ProviderSession {
   readonly provider: ProviderKind;
   // Local approval policy: revocations apply immediately, grants after acceptance.
@@ -241,6 +243,9 @@ export interface ProviderSession {
   stream(
     prompt: string,
     mentions?: ProviderMention[],
+    autoFix?: boolean,
+    // Providers with async setup recheck admission immediately before sending.
+    canSend?: CanSend,
   ): AsyncGenerator<NormalizedEvent, void, undefined>;
   // Events delivered between turns, never duplicated by stream().
   onBackgroundEvent?(listener: (event: NormalizedEvent) => void): () => void;

@@ -40,7 +40,6 @@ async function mockPlanSessions(page: Page, now: number) {
         if (typeof message !== 'string') return;
         const command = JSON.parse(message) as ClientCommand;
         if (command.type === 'connect') emit({ type: 'connection', status: 'connected' });
-        if (command.type === 'projects.list') emit({ type: 'projects.snapshot', projects: [] });
         if (command.type === 'sessions.list')
           emit({ type: 'sessions.list', sessions, earlierSessionsByCwd: {} });
         if (command.type === 'sessions.search') searches.push(command);

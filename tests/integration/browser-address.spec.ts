@@ -48,7 +48,6 @@ async function openBrowser(page: Page) {
             earlierSessionsByCwd: {},
           });
         }
-        if (command.type === 'projects.list') emit({ type: 'projects.snapshot', projects: [] });
         if (command.type === 'session.create') {
           emit({
             type: 'session.created',

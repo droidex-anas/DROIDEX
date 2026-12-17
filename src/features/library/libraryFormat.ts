@@ -85,8 +85,6 @@ export const IMPORT_CATEGORY_LABELS: Record<MemoryImportCategory, string> = {
   'claude-memory': 'Claude memory',
   'codex-memory': 'Codex memory',
   'harness-instructions': 'Harness instructions',
-  'droidex-notes': 'DROIDEX notes',
-  'droidex-memory': 'DROIDEX memory',
 };
 
 export function formatRelativeTime(timestampMs: number, nowMs = Date.now()): string {

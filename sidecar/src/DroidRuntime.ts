@@ -52,7 +52,7 @@ import type {
 import { droidHome } from './droidProfiles.js';
 import { spawnDroidDaemon, type SpawnedDroidDaemon } from './DroidTransport.js';
 import { buildDroidInvocation, resolveDroidPath } from './Environment.js';
-import { PROJECT_THREAD_TAG, sessionFilePath, sessionOrganizationId } from './history.js';
+import { DROIDEX_SESSION_TAG, sessionFilePath, sessionOrganizationId } from './history.js';
 import { readDroidLogin } from './providers/droid/droidLogin.js';
 import { DroidTurn } from './DroidTurn.js';
 import {
@@ -75,7 +75,7 @@ export interface RuntimeHandlers {
   cwd?: string;
   /** Process-native context, never part of a user message. */
   systemPromptAppend?: string;
-  extraEnv?: Record<string, string>;
+  extraEnv?: Readonly<Record<string, string>>;
   droidProfile?: DroidProfile;
 }
 
@@ -84,8 +84,6 @@ export interface CreateRuntimeSessionOptions extends RuntimeHandlers {
   interactionMode: SessionInteractionMode;
   /** Appended to Droid's own system prompt and kept with the session, so loads and compactions restore it. */
   systemPrompt?: string;
-  /** A project's thread, tagged so no other DROIDEX profile lists it as a chat. */
-  projectThread?: boolean;
   modelId?: string;
   reasoningEffort?: ReasoningEffort;
   compactionModel?: string;
@@ -154,13 +152,13 @@ interface SessionSlot {
   backgroundProcesses?: BackgroundProcessesSnapshot | undefined;
 }
 
-// One shared `droid daemon --listen ipc` process per (profile, apiKey) scope.
-// Multiple Droid sessions multiplex over a single daemon instead of spawning a
-// heavy process per session.
+// Ordinary chats share a daemon for their credentials. Project workers with
+// reserved ports need a separate environment so no chat inherits their ports.
 interface DaemonHostOptions {
   key: string;
   home: string;
   apiKey: string | undefined;
+  scopedEnvironment: boolean;
   daemon: SpawnedDroidDaemon;
   controller: DaemonSessionController;
   sessionStateManager: MultiSessionStateManager;
@@ -172,6 +170,7 @@ class DaemonHost {
   readonly key: string;
   readonly home: string;
   readonly apiKey: string | undefined;
+  readonly scopedEnvironment: boolean;
   readonly daemon: SpawnedDroidDaemon;
   readonly controller: DaemonSessionController;
   readonly sessionStateManager: MultiSessionStateManager;
@@ -195,6 +194,7 @@ class DaemonHost {
 
   constructor(options: DaemonHostOptions) {
     this.key = options.key;
+    this.scopedEnvironment = options.scopedEnvironment;
     this.home = options.home;
     this.apiKey = options.apiKey;
     this.daemon = options.daemon;
@@ -662,27 +662,25 @@ export class DroidRuntime implements FactoryRuntime {
 
   connect(apiKey?: string): void {
     if (apiKey === undefined || apiKey === this.explicitApiKey) return;
-    const previousKey = this.daemonKey(undefined);
+    const previousScope = this.daemonScope();
     this.explicitApiKey = apiKey;
-    const existing = this.daemons.get(previousKey);
-    if (!existing) return;
-    // Keep the starting promise visible to shutdown() before deleting it from
-    // the active map so a rotation mid-startup cannot leak a live daemon.
-    this.retiringDaemons.add(existing);
-    this.daemons.delete(previousKey);
-    void existing
-      .then((host) => {
-        host.retired = true;
-        if (this.disposed || host.isEmpty) {
-          return this.closeHost(host);
-        }
-        this.retiredHosts.add(host);
-        return undefined;
-      })
-      .catch(ignoreError)
-      .finally(() => {
-        this.retiringDaemons.delete(existing);
-      });
+    for (const [key, existing] of this.daemons) {
+      if (!key.startsWith(previousScope)) continue;
+      // Keep a starting host visible to shutdown until its retirement settles.
+      this.retiringDaemons.add(existing);
+      this.daemons.delete(key);
+      void existing
+        .then((host) => {
+          host.retired = true;
+          if (this.disposed || host.isEmpty) return this.closeHost(host);
+          this.retiredHosts.add(host);
+          return undefined;
+        })
+        .catch(ignoreError)
+        .finally(() => {
+          this.retiringDaemons.delete(existing);
+        });
+    }
   }
 
   status(): RuntimeStatus {
@@ -764,7 +762,7 @@ export class DroidRuntime implements FactoryRuntime {
     // Validate reasoning effort before touching the daemon so invalid options
     // reject cleanly without starting a process.
     const params = createInitializeSessionParams(options);
-    const host = await this.acquireHostForSession(options.droidProfile);
+    const host = await this.acquireHostForSession(options);
     const sessionId = randomUUID();
     const entry: RegisteredSession = {
       interactive: Boolean(options.permissionHandler ?? options.askUserHandler),
@@ -810,7 +808,7 @@ export class DroidRuntime implements FactoryRuntime {
   }
 
   async loadSession(sessionId: string, handlers: RuntimeHandlers = {}): Promise<FactorySession> {
-    const host = await this.acquireHostForSession(handlers.droidProfile);
+    const host = await this.acquireHostForSession(handlers);
     const entry: RegisteredSession = {
       interactive: Boolean(handlers.permissionHandler ?? handlers.askUserHandler),
       permissionHandler: handlers.permissionHandler,
@@ -895,6 +893,7 @@ export class DroidRuntime implements FactoryRuntime {
           }
           mustCloseRemote = false;
         }
+        if (host.scopedEnvironment) await this.closeHostIfEmpty(host);
       },
       () => {
         this.retireHostIfEmpty(host);
@@ -914,13 +913,26 @@ export class DroidRuntime implements FactoryRuntime {
     return closing;
   }
 
-  private retireHostIfEmpty(host: DaemonHost): void {
-    if (host.retired && host.isEmpty) void this.closeHost(host);
+  private closeHostIfEmpty(host: DaemonHost): Promise<void> {
+    if (host.closed || !host.isEmpty || (!host.retired && !host.scopedEnvironment))
+      return Promise.resolve();
+    if (!host.retired) this.daemons.delete(host.key);
+    return this.closeHost(host);
   }
 
-  private async acquireHostForSession(droidProfile?: DroidProfile): Promise<DaemonHost> {
+  private retireHostIfEmpty(host: DaemonHost): void {
+    void this.closeHostIfEmpty(host);
+  }
+
+  private async acquireHostForSession({
+    droidProfile,
+    extraEnv,
+  }: RuntimeHandlers): Promise<DaemonHost> {
+    // The Library output path is supplied in Droid's session prompt.
+    const daemonEnv = { ...extraEnv };
+    delete daemonEnv.DROIDEX_OUTPUTS;
     for (;;) {
-      const host = await this.getDaemon(droidProfile);
+      const host = await this.getDaemon(droidProfile, daemonEnv);
       if (this.disposed) throw new Error('Droid runtime has shut down.');
       if (host.closed) continue;
       host.beginAdmission();
@@ -948,18 +960,23 @@ export class DroidRuntime implements FactoryRuntime {
     });
   }
 
-  private daemonKey(droidProfile?: DroidProfile): string {
-    if (droidProfile) return droidProfile;
-    return `main:${this.explicitApiKey}`;
+  private daemonScope(droidProfile?: DroidProfile): string {
+    return droidProfile
+      ? `${JSON.stringify(['profile', droidProfile])}:`
+      : `${JSON.stringify(['main', this.explicitApiKey])}:`;
   }
 
-  private getDaemon(droidProfile?: DroidProfile): Promise<DaemonHost> {
+  private getDaemon(
+    droidProfile?: DroidProfile,
+    extraEnv?: RuntimeHandlers['extraEnv'],
+  ): Promise<DaemonHost> {
     if (this.disposed) return Promise.reject(new Error('Droid runtime has shut down.'));
-    const key = this.daemonKey(droidProfile);
+    const key =
+      this.daemonScope(droidProfile) + JSON.stringify(Object.entries(extraEnv ?? {}).sort());
     const existing = this.daemons.get(key);
     if (existing) return existing;
 
-    const starting = this.startDaemonHost(key, droidProfile).catch((error: unknown) => {
+    const starting = this.startDaemonHost(key, droidProfile, extraEnv).catch((error: unknown) => {
       if (this.daemons.get(key) === starting) this.daemons.delete(key);
       throw error;
     });
@@ -967,7 +984,11 @@ export class DroidRuntime implements FactoryRuntime {
     return starting;
   }
 
-  private async startDaemonHost(key: string, droidProfile?: DroidProfile): Promise<DaemonHost> {
+  private async startDaemonHost(
+    key: string,
+    droidProfile?: DroidProfile,
+    extraEnv?: RuntimeHandlers['extraEnv'],
+  ): Promise<DaemonHost> {
     const home = droidProfile ? droidHome(droidProfile) : homedir();
     const apiKey = droidProfile ? undefined : this.explicitApiKey || undefined;
     const { execPath, execArgs } = buildDroidInvocation([]);
@@ -975,7 +996,7 @@ export class DroidRuntime implements FactoryRuntime {
     const daemon = await spawnDroidDaemon({
       droidExecPath: execPath,
       droidExecExtraArgs: execArgs,
-      env: this.env(droidProfile),
+      env: this.env(droidProfile, extraEnv),
     });
     if (this.disposed) {
       await daemon.close().catch(ignoreError);
@@ -1034,6 +1055,7 @@ export class DroidRuntime implements FactoryRuntime {
       key,
       home,
       apiKey,
+      scopedEnvironment: Object.keys(extraEnv ?? {}).length > 0,
       daemon,
       controller,
       sessionStateManager,
@@ -1061,7 +1083,7 @@ export class DroidRuntime implements FactoryRuntime {
 
   private env(
     droidProfile?: DroidProfile,
-    extraEnv?: Record<string, string>,
+    extraEnv?: Readonly<Record<string, string>>,
   ): Record<string, string> {
     const env = { ...childEnv(), ...extraEnv };
 
@@ -1180,9 +1202,8 @@ function tagsFor(options: CreateRuntimeSessionOptions): InitializeSessionRequest
   if (options.interactionMode === 'agi') kind = 'mission_orchestrator';
   else if (options.interactionMode === 'spec') kind = 'spec';
   return [
-    { name: 'droid-control', metadata: { source: 'droid-control' } },
+    { name: DROIDEX_SESSION_TAG, metadata: { source: DROIDEX_SESSION_TAG } },
     { name: 'kind', metadata: { kind } },
-    ...(options.projectThread ? [{ name: PROJECT_THREAD_TAG }] : []),
     ...(options.missionId
       ? [{ name: 'missionId', metadata: { missionId: options.missionId } }]
       : []),

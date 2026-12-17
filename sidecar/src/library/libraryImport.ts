@@ -9,7 +9,6 @@ import type {
   MemoryKind,
   MemoryScope,
 } from '@droidex/protocol';
-import { FACT_CHARS, factStatement } from '../projects/factList.js';
 import { repositoryHome } from '../repositoryHome.js';
 
 export const MAX_AGENT_IMPORT_BYTES = 128 * 1024;
@@ -30,8 +29,6 @@ interface ExtractedImportItem {
   sourceHash: string;
   workspaceKey?: string;
   workspaceLabel?: string;
-  projectId?: string;
-  projectTitle?: string;
 }
 
 const PERSONAL_RE =
@@ -47,10 +44,8 @@ const MARKDOWN_INDEX_LINK_RE = /^\[[^\]]+\.(?:md|markdown|txt)\]\([^)]+\)/i;
 
 const CATEGORY_ORDER: Record<MemoryImportCategory, number> = {
   'harness-instructions': 0,
-  'droidex-memory': 1,
-  'droidex-notes': 2,
-  'claude-memory': 3,
-  'codex-memory': 4,
+  'claude-memory': 1,
+  'codex-memory': 2,
 };
 
 function normalizeMemoryKey(text: string): string {
@@ -62,63 +57,8 @@ function sourceLineHash(filePath: string, text: string): string {
   return createHash('sha256').update(normalized).digest('hex');
 }
 
-export function factListSourceHash(filePath: string, text: string): string {
-  return sourceLineHash(filePath, factStatement(text));
-}
-
-/**
- * All source hashes a DROIDEX FactList entry may carry in SQLite: the exact
- * current statement plus pre-fix cleaned or 280-char-clipped import variants.
- */
-export function factListCandidateHashes(filePath: string, text: string): string[] {
-  const statement = factStatement(text);
-  const legacyCleaned = factStatement(cleanCandidateLine(text));
-  const variants = new Set<string>([statement, legacyCleaned]);
-  for (const candidate of [...variants]) {
-    if (candidate.length > MAX_ITEM_CHARS) {
-      variants.add(`${candidate.slice(0, MAX_ITEM_CHARS - 3).trimEnd()}...`);
-    }
-  }
-  return [...variants].filter(Boolean).map((variant) => sourceLineHash(filePath, variant));
-}
-
-export function readProjectTitles(userDataDir: string): Map<string, string> {
-  const titles = new Map<string, string>();
-  const projectsPath = join(userDataDir, 'projects.json');
-  if (!existsSync(projectsPath)) return titles;
-  try {
-    const raw = JSON.parse(readFileSync(projectsPath, 'utf8')) as unknown;
-    let list: unknown[] = [];
-    if (Array.isArray(raw)) {
-      list = raw;
-    } else if (typeof raw === 'object' && raw !== null && 'projects' in raw) {
-      const candidate = (raw as { projects?: unknown }).projects;
-      if (Array.isArray(candidate)) list = candidate;
-    }
-    for (const item of list) {
-      if (
-        typeof item === 'object' &&
-        item !== null &&
-        'id' in item &&
-        'title' in item &&
-        typeof (item as { id: unknown }).id === 'string' &&
-        typeof (item as { title: unknown }).title === 'string'
-      ) {
-        const id = (item as { id: string }).id.trim();
-        const title = (item as { title: string }).title.trim();
-        if (id && title) titles.set(id, title);
-      }
-    }
-  } catch {
-    // Ignore unreadable projects.json.
-  }
-  return titles;
-}
-
-export function cleanCandidateLine(raw: string): string {
+function cleanCandidateLine(raw: string): string {
   let cleaned = raw
-    // Strip DROIDEX fact-list id markers like `[a1b2c3] ...`
-    .replace(/^\[[a-z0-9_-]{4,16}\]\s*/i, '')
     // Strip task list checkboxes
     .replace(/^\[[ xX]\]\s+/, '')
     // Unwrap markdown links `[label](url)` -> `label`
@@ -185,17 +125,13 @@ interface ImportCandidate {
   harness?: LibraryHarnessKey;
   workspaceKey?: string;
   workspaceLabel?: string;
-  projectId?: string;
-  projectTitle?: string;
-  content?: string;
 }
 
 /** Discovers eligible local memory/instruction files without reading or extracting unrelated files. */
-export function discoverImportCandidates(userDataDir: string): ImportCandidate[] {
+export function discoverImportCandidates(): ImportCandidate[] {
   const home = homedir();
   const envCodexHome = process.env.CODEX_HOME?.trim();
   const codexHome = envCodexHome && envCodexHome.length > 0 ? envCodexHome : join(home, '.codex');
-  const projectTitles = readProjectTitles(userDataDir);
   const candidates: ImportCandidate[] = [];
 
   // 1. User-wide instruction files
@@ -220,50 +156,7 @@ export function discoverImportCandidates(userDataDir: string): ImportCandidate[]
     }
   }
 
-  // 2. Existing DROIDEX project notes & workspace memory
-  const projectFilesDir = join(userDataDir, 'project-files');
-  if (existsSync(projectFilesDir)) {
-    const repoMemDir = join(projectFilesDir, 'memory');
-    for (const filePath of collectMarkdownFiles(repoMemDir, 1)) {
-      let content: string | undefined;
-      let workspaceKey: string | undefined;
-      try {
-        content = readFileSync(filePath, 'utf8');
-        workspaceKey = droidexMemoryWorkspace(content);
-      } catch {
-        // Listed without a workspace; the size check below skips an unreadable file.
-      }
-      const workspaceLabel = basename(workspaceKey ?? filePath, '.md');
-      candidates.push({
-        path: filePath,
-        label: `DROIDEX workspace memory · ${workspaceLabel}`,
-        category: 'droidex-memory',
-        ...(workspaceKey ? { workspaceKey } : {}),
-        workspaceLabel,
-        ...(content !== undefined ? { content } : {}),
-      });
-    }
-    try {
-      for (const entry of readdirSync(projectFilesDir, { withFileTypes: true })) {
-        if (!entry.isDirectory() || entry.name === 'memory') continue;
-        const notesPath = join(projectFilesDir, entry.name, 'NOTES.md');
-        if (existsSync(notesPath)) {
-          const title = projectTitles.get(entry.name) ?? entry.name.slice(0, 12);
-          candidates.push({
-            path: notesPath,
-            label: `DROIDEX team notes · ${title}`,
-            category: 'droidex-notes',
-            projectId: entry.name,
-            projectTitle: title,
-          });
-        }
-      }
-    } catch {
-      // Ignore unreadable directory.
-    }
-  }
-
-  // 3. Claude Code auto memory (~/.claude/projects/<project>/memory/*.md)
+  // 2. Claude Code auto memory (~/.claude/projects/<project>/memory/*.md)
   const claudeProjectsDir = join(home, '.claude', 'projects');
   if (existsSync(claudeProjectsDir)) {
     const dirCache = new Map<string, string[]>();
@@ -292,7 +185,7 @@ export function discoverImportCandidates(userDataDir: string): ImportCandidate[]
     }
   }
 
-  // 4. Codex memories ($CODEX_HOME/memories_v2 or memories)
+  // 3. Codex memories ($CODEX_HOME/memories_v2 or memories)
   for (const subdir of ['memories_v2', 'memories']) {
     const dir = join(codexHome, subdir);
     for (const filePath of collectMarkdownFiles(dir, 3)) {
@@ -308,19 +201,20 @@ export function discoverImportCandidates(userDataDir: string): ImportCandidate[]
   return candidates;
 }
 
-/** Scans local harness memory folders, global instruction files, and DROIDEX notes/memory. */
-export function scanMemoryImportSources(
-  userDataDir: string,
-  importedHashes: ReadonlySet<string>,
-): { sources: MemoryImportSource[]; totalBytes: number; maxAgentBytes: number } {
-  const candidates = discoverImportCandidates(userDataDir);
+/** Scans local harness memory folders and global instruction files. */
+export function scanMemoryImportSources(importedHashes: ReadonlySet<string>): {
+  sources: MemoryImportSource[];
+  totalBytes: number;
+  maxAgentBytes: number;
+} {
+  const candidates = discoverImportCandidates();
   const sources: MemoryImportSource[] = [];
   let totalBytes = 0;
   for (const item of candidates) {
     try {
       const stat = statSync(item.path);
       if (!stat.isFile() || stat.size === 0 || stat.size > MAX_FILE_READ_BYTES) continue;
-      const content = item.content ?? readFileSync(item.path, 'utf8');
+      const content = readFileSync(item.path, 'utf8');
       const extracted = extractMemoryItemsFromSource(
         {
           ...item,
@@ -342,8 +236,6 @@ export function scanMemoryImportSources(
         ...(item.harness ? { harness: item.harness } : {}),
         ...(item.workspaceKey ? { workspaceKey: item.workspaceKey } : {}),
         ...(item.workspaceLabel ? { workspaceLabel: item.workspaceLabel } : {}),
-        ...(item.projectId ? { projectId: item.projectId } : {}),
-        ...(item.projectTitle ? { projectTitle: item.projectTitle } : {}),
         sizeBytes: stat.size,
         estimatedItems: extracted.length,
         alreadyImported,
@@ -361,11 +253,6 @@ export function scanMemoryImportSources(
   });
 
   return { sources, totalBytes, maxAgentBytes: MAX_AGENT_IMPORT_BYTES };
-}
-
-/** The folder a DROIDEX workspace memory file was kept for, read from its heading. */
-export function droidexMemoryWorkspace(content: string): string | undefined {
-  return /^# Memory of (.+)$/m.exec(content)?.[1]?.trim();
 }
 
 /**
@@ -539,51 +426,29 @@ export function extractMemoryItemsFromSource(
   source: MemoryImportSource,
   content: string,
 ): ExtractedImportItem[] {
-  const isFactList = source.category === 'droidex-notes' || source.category === 'droidex-memory';
-  const includeParagraphs =
-    source.category === 'harness-instructions' || source.category === 'droidex-notes';
-  const blocks = parseLogicalBlocks(content, includeParagraphs);
+  const blocks = parseLogicalBlocks(content, source.category === 'harness-instructions');
   const seenNormalized = new Set<string>();
   const scored: { score: number; item: ExtractedImportItem }[] = [];
 
   for (const block of blocks) {
-    const cleaned = isFactList
-      ? factStatement(
-          block.text
-            .replace(/^\[[a-z0-9_-]{4,16}\]\s*/i, '')
-            .replace(/\s+/g, ' ')
-            .trim(),
-        )
-      : cleanCandidateLine(block.text);
-    if (!cleaned || (!isFactList && isLowSignalLine(cleaned))) continue;
-
-    const maxChars = isFactList ? FACT_CHARS : MAX_ITEM_CHARS;
+    const cleaned = cleanCandidateLine(block.text);
+    if (!cleaned || isLowSignalLine(cleaned)) continue;
     const clipped =
-      cleaned.length > maxChars
-        ? isFactList
-          ? cleaned.slice(0, maxChars).trimEnd()
-          : `${cleaned.slice(0, maxChars - 3).trimEnd()}...`
+      cleaned.length > MAX_ITEM_CHARS
+        ? `${cleaned.slice(0, MAX_ITEM_CHARS - 3).trimEnd()}...`
         : cleaned;
     const normKey = normalizeMemoryKey(clipped);
     if (seenNormalized.has(normKey)) continue;
     seenNormalized.add(normKey);
 
-    const personal = !isFactList && PERSONAL_RE.test(clipped);
+    const personal = PERSONAL_RE.test(clipped);
     const isRule = source.category === 'harness-instructions' || RULE_VERB_RE.test(clipped);
-    const scope: MemoryScope = isFactList
-      ? source.category === 'droidex-notes'
-        ? 'team'
-        : 'workspace'
-      : personal
-        ? 'profile'
-        : source.category === 'harness-instructions'
-          ? 'preference'
-          : source.workspaceLabel
-            ? 'workspace'
-            : 'preference';
-
-    const kind: MemoryKind = isFactList ? 'fact' : personal ? 'profile' : isRule ? 'rule' : 'fact';
-
+    const scope: MemoryScope = personal
+      ? 'profile'
+      : source.category === 'harness-instructions' || !source.workspaceLabel
+        ? 'preference'
+        : 'workspace';
+    const kind: MemoryKind = personal ? 'profile' : isRule ? 'rule' : 'fact';
     const topics: string[] = [];
     if (block.topic && block.topic.length >= 2) topics.push(block.topic);
     if (source.category === 'claude-memory') topics.push('claude-import');
@@ -612,13 +477,11 @@ export function extractMemoryItemsFromSource(
         sourceHash: sourceLineHash(source.path, clipped),
         ...(source.workspaceKey ? { workspaceKey: source.workspaceKey } : {}),
         ...(source.workspaceLabel ? { workspaceLabel: source.workspaceLabel } : {}),
-        ...(source.projectId ? { projectId: source.projectId } : {}),
-        ...(source.projectTitle ? { projectTitle: source.projectTitle } : {}),
       },
     });
   }
 
-  if (isFactList || scored.length <= MAX_ITEMS_PER_SOURCE) {
+  if (scored.length <= MAX_ITEMS_PER_SOURCE) {
     return scored.map((entry) => entry.item);
   }
 

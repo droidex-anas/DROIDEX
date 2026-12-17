@@ -19,7 +19,7 @@ export interface ProviderApprovalRequest {
   // The MCP server and tool of every tool the request covers, when each is one.
   // The policies for DROIDEX's own servers approve their tools by the chat's
   // autonomy, and a request only when they approve every tool in it.
-  mcpTools?: { serverName: string; toolName: string }[];
+  mcpTools?: { serverName: string; toolName: string; input?: unknown }[];
   /** Provider-verified action the owner could perform without a permission prompt. */
   canApproveFor?: (actor: SessionSummary) => boolean;
 }
@@ -32,8 +32,16 @@ export interface ProviderQuestionAnswers {
 // A session's side of the user interactions a provider runtime needs. Provider
 // adapters translate their own callbacks into these two calls and nothing else.
 export interface ProviderInteractions {
+  /** Turn policy can veto a provider's local autonomy shortcut. */
+  requiresApprovalReview?(kind: PermissionRequest['kind'], raw: unknown): boolean;
+  isBlockedDuringAutoFix?(kind: PermissionRequest['kind'], raw: unknown): boolean;
+  sessionFolder?(): string | undefined;
   requestApproval(approval: ProviderApprovalRequest): Promise<PermissionOutcome>;
-  requestQuestion(questions: SessionQuestion['questions']): Promise<ProviderQuestionAnswers>;
+  requestQuestion(
+    questions: SessionQuestion['questions'],
+    validateTyped?: (index: number, answer: string) => void,
+    signal?: AbortSignal,
+  ): Promise<ProviderQuestionAnswers>;
   isActive(): boolean;
   // The turn that raised them ended before the user answered: settle every
   // request this session is still waiting on and take its card off the screen.

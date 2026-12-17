@@ -3,9 +3,11 @@ import type { ArtifactRecord } from '@droidex/protocol';
 import { shallowEqual, useStoreDispatch, useStoreSelector } from '../../hooks/useStore';
 import { resolveNewChatCwd, type WorkspaceScope } from '../../lib/workspaces';
 import { stageLibraryArtifactForNextDraft } from './stagedLibraryArtifacts';
+import { useProjects } from '../projects/client';
 import { LibraryView } from './LibraryView';
 
 export function LibraryRoute({ workspaceScopes }: { workspaceScopes: readonly WorkspaceScope[] }) {
+  const { projects } = useProjects();
   const dispatch = useStoreDispatch();
   const state = useStoreSelector(
     (current) => ({
@@ -13,7 +15,6 @@ export function LibraryRoute({ workspaceScopes }: { workspaceScopes: readonly Wo
         ? current.sessions[current.activeAppSessionId]
         : null,
       draftChat: current.draftChat,
-      projects: current.projects,
       libraryRequest: current.libraryRequest,
       models: current.models,
     }),
@@ -48,7 +49,7 @@ export function LibraryRoute({ workspaceScopes }: { workspaceScopes: readonly Wo
 
   return (
     <LibraryView
-      projects={state.projects}
+      projects={projects}
       workspaceScopes={workspaceScopes}
       defaultProvider={state.activeSession?.provider}
       defaultModelId={

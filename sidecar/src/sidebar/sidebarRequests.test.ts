@@ -7,10 +7,14 @@ import { SIDEBAR_REQUEST_TIMEOUT_MS, SidebarRequests } from './sidebarRequests.j
 
 function harness() {
   const requests: SidebarRequest[] = [];
-  const sidebar = new SidebarRequests((event: ServerEvent) => {
-    if (event.type === 'sidebar.request') requests.push(event.request);
-  });
-  return { sidebar, requests };
+  const window = { open: true };
+  const sidebar = new SidebarRequests(
+    (event: ServerEvent) => {
+      if (event.type === 'sidebar.request') requests.push(event.request);
+    },
+    () => window.open,
+  );
+  return { sidebar, requests, window };
 }
 
 const row: SidebarRow = {
@@ -32,13 +36,13 @@ test('the first readable answer wins; an answer this build cannot read rejects t
   sidebar.answer({ requestId: request.requestId, kind: 'rows', rows: [row] });
   sidebar.answer({ requestId: request.requestId, kind: 'rows', rows: [] });
 
-  assert.deepEqual(await rows, [row]);
+  assert.deepEqual(await rows, { rows: [row], hidden: [] });
 
   const invalid = sidebar.rows();
   const wrongKind = sidebar.rows();
   const [, second, third] = requests;
   sidebar.answer({ requestId: second.requestId, kind: 'rows', rows: [{ ...row, status: 'busy' }] });
-  sidebar.answer({ requestId: third.requestId, kind: 'mark', outcomes: [] });
+  sidebar.answer({ requestId: third.requestId, kind: 'invalid', rows: [] });
   await assert.rejects(invalid, /cannot read/);
   await assert.rejects(wrongKind, /cannot read/);
 });
@@ -46,22 +50,32 @@ test('the first readable answer wins; an answer this build cannot read rejects t
 test('a silent window fails the request at the timeout, and its late answer is ignored', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_000 });
   const { sidebar, requests } = harness();
-  const marked = sidebar.mark('settled', [{ appSessionId: 'chat-a', updatedAt: 500 }]);
+  const rows = sidebar.rows();
   const [request] = requests;
   assert.equal(request.expiresAt, 1_000 + SIDEBAR_REQUEST_TIMEOUT_MS);
 
   t.mock.timers.tick(SIDEBAR_REQUEST_TIMEOUT_MS - 1);
-  sidebar.answer({ requestId: 'unknown', kind: 'mark', outcomes: [] });
+  sidebar.answer({ requestId: 'unknown', kind: 'rows', rows: [] });
   t.mock.timers.tick(1);
-  await assert.rejects(marked, /did not confirm the change/);
+  await assert.rejects(rows, /did not answer/);
 
   assert.doesNotThrow(() => {
     sidebar.answer({
       requestId: request.requestId,
-      kind: 'mark',
-      outcomes: [{ appSessionId: 'chat-a', done: true }],
+      kind: 'rows',
+      rows: [row],
     });
   });
+});
+
+test('with the window closed a request fails at once, without asking', async () => {
+  const { sidebar, requests, window } = harness();
+  window.open = false;
+  await assert.rejects(sidebar.rows(), {
+    message:
+      "DROIDEX's window is closed, so its chats can't be listed or reached. Ask the user to open it.",
+  });
+  assert.equal(requests.length, 0);
 });
 
 test('waiting requests are bounded, and close rejects them and every later one', async (t) => {

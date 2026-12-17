@@ -68,7 +68,6 @@ import { terminalInstances, releaseTerminalInstancesExcept } from './lib/termina
 import {
   isExpandableTool,
   utilityPanelForSession,
-  utilityPaneSize,
   terminalTabIds,
   type UtilityTab,
   type UtilityTool,
@@ -77,10 +76,9 @@ import { formatChord } from './lib/shortcuts';
 import { useSessionWorkingDirectory } from './hooks/useSessionWorkingDirectory';
 import { useRuntimeHealth } from './hooks/useRuntimeHealth';
 import { useDiagnosticsContext } from './hooks/useDiagnosticsContext';
-import { listProjects, restoreBrowsersCommand } from './lib/commands';
+import { restoreBrowsersCommand } from './lib/commands';
 import { useFinishNotifications } from './hooks/useFinishNotifications';
 import { useAutomaticWorktreeCleanup } from './hooks/useAutomaticWorktreeCleanup';
-import { useThreadsPaneAutoOpen } from './features/projects/useThreadsPaneAutoOpen';
 import { useBoardShare, useDesignChatColumn } from './features/canvas/designChatColumn';
 import { useFirstArtifactPane } from './features/canvas/useFirstArtifactPane';
 import { useSharedStorage } from './hooks/useSharedStorage';
@@ -110,8 +108,8 @@ import {
 } from './components/skeletons/WorkspaceSkeletons';
 import {
   LazyAutomationsRoute,
+  LazyProjectRoute,
   LazyLibraryRoute,
-  LazyProjectsRoute,
   LazyBrowserFocusWorkspace,
   LazyCanvasChatBootstrap,
   LazyCanvasHeader,
@@ -119,9 +117,7 @@ import {
   LazyCommandPalette,
   SidebarSearchLazySurface,
   LazyAgentsWorkspace,
-  LazyProjectAgentsPanel,
   LazyBackgroundWorkspace,
-  LazyThreadAttentionNotifier,
   LazyFilesWorkspace,
   LazyMissionControl,
   LazyPullRequestsView,
@@ -205,6 +201,7 @@ function selectShellState(current: AppState) {
       activeSession && (current.transcripts[activeSession.appSessionId] ?? []).length > 0,
     ),
     mainView: current.mainView,
+    activeProjectId: current.activeProjectId,
     rightPanelOpen: current.rightPanelOpen,
     selectedChild: current.selectedChild,
     settingsOpen: current.settingsOpen,
@@ -262,16 +259,16 @@ export default function App() {
   const embedded = isEmbedded();
   useEffect(() => {
     if (!embedded) return;
-    if (state.mainView === 'projects') {
-      dispatch({ type: 'CLOSE_PROJECTS' });
-    } else if (state.mainView === 'automations') {
+    if (state.mainView === 'automations') {
       dispatch({ type: 'CLOSE_AUTOMATIONS' });
     } else if (state.mainView === 'pull-requests') {
       dispatch({ type: 'CLOSE_PULL_REQUESTS' });
+    } else if (state.mainView === 'project') {
+      dispatch({ type: 'SET_ACTIVE_SESSION', id: state.activeSession?.appSessionId ?? null });
     } else if (state.mainView === 'library') {
       dispatch({ type: 'CLOSE_LIBRARY' });
     }
-  }, [dispatch, embedded, state.mainView]);
+  }, [dispatch, embedded, state.mainView, state.activeSession?.appSessionId]);
   const onboard = useOnboarding();
   useDiagnosticsContext();
   useHistoryIndexingIdle();
@@ -306,8 +303,6 @@ export default function App() {
   // Desktop-only: toast when a model turn finishes (snippet + optional sound).
   useFinishNotifications(!embedded && !showWizard);
   useAutomaticWorktreeCleanup(!embedded && !isRemoteClient() && !showWizard);
-  const hasProjects = useStoreSelector((current) => current.projects.length > 0);
-  useThreadsPaneAutoOpen();
   useFirstArtifactPane(!embedded);
   const activeSession = state.activeSession;
   const canvasAttachment = useStoreSelector((current) =>
@@ -349,7 +344,7 @@ export default function App() {
     [activeSession?.appSessionId, activeUtilityTab?.tool, activeUtilityTab?.designSystemId],
   );
   useCanvasDocumentExpansion(shownDocument, state.productMode, setExpandedPaneAppSessionId);
-  // The pull request and Automations workspaces own the whole content area and
+  // The pull request, Automations and Project workspaces own the whole content area and
   // the top-right corner of their own toolbar, so the session-scoped panes and
   // overlays (utility pane, Context panel) and floating window buttons stay out
   // of them instead of covering their header. The pane's open state survives
@@ -358,7 +353,7 @@ export default function App() {
     !embedded &&
     (state.mainView === 'pull-requests' ||
       state.mainView === 'automations' ||
-      state.mainView === 'projects' ||
+      state.mainView === 'project' ||
       state.mainView === 'library');
   const showUtilityPane =
     !embedded && !!activeSession && utilityPanel.open && !showWizard && !fullContentRoute;
@@ -433,7 +428,7 @@ export default function App() {
     contentRowWidth,
     setWidth: setUtilityPaneWidth,
     persistWidth: persistUtilityPaneWidth,
-  } = useUtilityPaneWidth(contentRowRef, utilityPaneSize(activeUtilityTab?.tool));
+  } = useUtilityPaneWidth(contentRowRef);
   const chatBesideBoard = useDesignChatColumn(contentRowWidth);
   // Design's board takes the row beside its chat column, and the column keeps
   // the rest; the board's share eases that in as it opens.
@@ -615,7 +610,6 @@ export default function App() {
     // These reads initialize the shell, and a replacement sidecar has none of
     // their answers. Sessions use the same onReconnected owner pattern.
     const refreshStartupData = () => {
-      listProjects();
       listFactoryDefaults();
       // The session panel and composer badge name the model from this catalog;
       // without it a custom model shows as its raw id until the selector opens.
@@ -691,9 +685,7 @@ export default function App() {
     const unsub = bridge.subscribe((event) => {
       // Answered here rather than in the Sidebar, which unmounts when collapsed.
       if (event.type === 'sidebar.request') {
-        const result = answerSidebarRequest(event.request, store.getState(), (appSessionId) => {
-          dispatch({ type: 'ARCHIVE_CHAT', appSessionId });
-        });
+        const result = answerSidebarRequest(event.request, store.getState());
         if (result) sendSidebarResult(result);
         return;
       }
@@ -701,7 +693,7 @@ export default function App() {
     return () => {
       unsub();
     };
-  }, [dispatch, embedded, store]);
+  }, [embedded, store]);
 
   useSessionHistory(embedded ? null : (activeSession?.appSessionId ?? null));
 
@@ -860,11 +852,7 @@ export default function App() {
                     : `relative flex-1 ${chatObscured ? 'pointer-events-none' : ''}`
                 }`}
               >
-                {!embedded && state.mainView === 'projects' ? (
-                  <Suspense fallback={<PanelSkeleton title="projects" />}>
-                    <LazyProjectsRoute />
-                  </Suspense>
-                ) : !embedded && state.mainView === 'pull-requests' ? (
+                {!embedded && state.mainView === 'pull-requests' ? (
                   <Suspense fallback={<PullRequestsSkeleton />}>
                     <LazyPullRequestsView />
                   </Suspense>
@@ -873,6 +861,13 @@ export default function App() {
                     <LazyAutomationsRoute
                       workspaceScopes={workspaceScopes}
                       workspaceScopesReady={workspaceScopesReady}
+                    />
+                  </Suspense>
+                ) : !embedded && state.mainView === 'project' && state.activeProjectId ? (
+                  <Suspense fallback={<PanelSkeleton title="project" />}>
+                    <LazyProjectRoute
+                      key={state.activeProjectId}
+                      projectId={state.activeProjectId}
                     />
                   </Suspense>
                 ) : !embedded && state.mainView === 'library' ? (
@@ -1103,13 +1098,6 @@ export default function App() {
                             </Suspense>
                           );
                         }
-                        if (tab.tool === 'threads') {
-                          return (
-                            <Suspense fallback={utilityToolFallback('threads')}>
-                              <LazyProjectAgentsPanel />
-                            </Suspense>
-                          );
-                        }
                         if (tab.tool === 'background') {
                           return (
                             <Suspense fallback={utilityToolFallback('background')}>
@@ -1289,13 +1277,6 @@ export default function App() {
               <LazyCanvasChatBootstrap clientRef={clientRef} appSessionId={request.appSessionId} />
             </Suspense>
           ))}
-        {/* Watches project threads for a block that needs the user. Nothing to
-          watch until a project exists, so it loads with the first one. */}
-        {hasProjects && !embedded && !showWizard && (
-          <Suspense fallback={null}>
-            <LazyThreadAttentionNotifier />
-          </Suspense>
-        )}
         {!embedded && <OutsideSecrets />}
         <Toaster />
 

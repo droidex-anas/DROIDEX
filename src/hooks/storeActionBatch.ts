@@ -40,7 +40,8 @@ export function reduceStoreActionBatch(
   };
 
   for (const action of actions) {
-    if (action.type === 'SESSION_TRANSCRIPT') {
+    // PR notices also update the session's watch state in the regular reducer.
+    if (action.type === 'SESSION_TRANSCRIPT' && !action.event.pullRequestUpdate) {
       flushChildren();
       pendingTranscriptEvents.push(action.event);
       continue;

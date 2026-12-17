@@ -11,7 +11,7 @@ import {
   uniqueStrings,
 } from './values.js';
 import { reasoningValue } from './modelCatalog.js';
-import { DROID_PROFILES, isRecord } from '@droidex/protocol';
+import { DROID_PROFILES, PROJECT_TOOL_SETS, isProjectToolSet, isRecord } from '@droidex/protocol';
 import type {
   SessionRole,
   ContextWindowTokens,
@@ -63,14 +63,24 @@ import { DEFAULT_PROVIDER, providerKind } from './providers/providerKind.js';
 import { migrateHistoryPermissions, migrateTranscriptPermissions } from './permissionSemantics.js';
 import { readSessionFileHead, readSessionStart } from './sessionFileHead.js';
 import { droidexHistoryDir } from './droidexPaths.js';
-import { altSessionRoots, DROID_PROFILE_SCOPE_PREFIX } from './droidProfiles.js';
-import { HistoryTranscriptWindow } from './historyTranscriptWindow.js';
+import { altSessionRoots } from './droidProfiles.js';
+import { SESSION_SETTINGS } from './historyWriteStatements.js';
+import {
+  HistoryTranscriptWindow,
+  type TranscriptWindow,
+  type TranscriptWindowOptions,
+} from './historyTranscriptWindow.js';
 
 const SUMMARY_ROWS_SQL = `
-  SELECT app_sessions.*, settings.value_json AS droid_profile_json
+  SELECT app_sessions.*, p.value_json AS droid_profile_json, t.value_json AS project_tools_json,
+         s.value_json AS started_by, w.value_json AS report_wakes
   FROM app_sessions
-  LEFT JOIN settings ON settings.scope = ? || app_sessions.app_session_id
+  LEFT JOIN settings p ON p.scope = ? || app_sessions.app_session_id
+  LEFT JOIN settings t ON t.scope = ? || app_sessions.app_session_id
+  LEFT JOIN settings s ON s.scope = ? || app_sessions.app_session_id
+  LEFT JOIN settings w ON w.scope = ? || app_sessions.app_session_id
 `;
+const SESSION_SETTING_SCOPES = Object.values(SESSION_SETTINGS);
 
 export interface HistoricalSession {
   summary: SessionSummary;
@@ -156,6 +166,13 @@ export function loadSessionHistory(): SessionHistoryEntry[] {
 
 export function sessionFilePath(providerSessionId: string): string | undefined {
   return sessionPathIndex().get(providerSessionId);
+}
+
+export function wasStartedByDroidex(providerSessionId: string): boolean {
+  const path = sessionFilePath(providerSessionId);
+  return (
+    path !== undefined && hasSessionTag(readAdjacentSessionSettings(path), DROIDEX_SESSION_TAG)
+  );
 }
 
 export function sessionOrganizationId(providerSessionId: string): string | undefined {
@@ -244,7 +261,7 @@ export class HistoryIndex {
   }
 
   summaryPatchesAndHidden(): SummaryPatchesAndHidden {
-    const rows = rowsOf(this.db.prepare(SUMMARY_ROWS_SQL).all(DROID_PROFILE_SCOPE_PREFIX));
+    const rows = rowsOf(this.db.prepare(SUMMARY_ROWS_SQL).all(...SESSION_SETTING_SCOPES));
     const patches = summaryPatchesFromRows(rows);
     applyStoredCompactionGenerations(this.db, patches);
     return { patches, hiddenProviderSessionIds: hiddenProviderSessionIdsFromRows(rows) };
@@ -343,7 +360,7 @@ function storedChainPatchRows(db: DatabaseSync, key: string): Map<string, Partia
        WHERE app_sessions.app_session_id = ? OR app_sessions.provider_session_id = ?
        ORDER BY app_sessions.rowid`,
       )
-      .all(DROID_PROFILE_SCOPE_PREFIX, key, key),
+      .all(...SESSION_SETTING_SCOPES, key, key),
   );
   return summaryPatchesFromRows(rows);
 }
@@ -412,6 +429,9 @@ function summaryPatchesFromRows(
       appSessionId,
       providerSessionId,
       ...storedDroidProfile(row.droid_profile_json),
+      projectTools: PROJECT_TOOL_SETS.find((set) => JSON.stringify(set) === row.project_tools_json),
+      ...storedStarter(row.started_by),
+      ...storedReportWakes(row.report_wakes),
       compactedFromProviderSessionIds: decodeProviderSessionIdList(
         row.compacted_from_provider_session_ids,
         historySchemaRecovery(),
@@ -445,6 +465,38 @@ function summaryPatchesFromRows(
     patches.set(providerSessionId, patch);
   }
   return patches;
+}
+
+function storedReportWakes(value: unknown): Pick<SessionSummary, 'reportWakes'> {
+  if (value === null) return {};
+  const wakes = Number(value);
+  if (!Number.isInteger(wakes) || wakes < 0)
+    throw new Error('Stored report wakes are invalid. Restore the history database.');
+  return { reportWakes: wakes };
+}
+
+function storedStarter(value: unknown): Pick<SessionSummary, 'startedBy'> {
+  if (value === null || value === undefined) return {};
+  const starter: unknown = typeof value === 'string' ? JSON.parse(value) : undefined;
+  if (starter && typeof starter === 'object' && 'by' in starter) {
+    if (
+      starter.by === 'chat' &&
+      'appSessionId' in starter &&
+      typeof starter.appSessionId === 'string' &&
+      'reportBack' in starter &&
+      typeof starter.reportBack === 'boolean'
+    )
+      return {
+        startedBy: {
+          by: 'chat',
+          appSessionId: starter.appSessionId,
+          reportBack: starter.reportBack,
+        },
+      };
+    if (starter.by === 'outside' && 'clientId' in starter && typeof starter.clientId === 'string')
+      return { startedBy: { by: 'outside', clientId: starter.clientId } };
+  }
+  throw new Error('Stored chat starter is invalid. Restore the history database.');
 }
 
 function storedDroidProfile(value: unknown): Pick<SessionSummary, 'droidProfile'> {
@@ -565,8 +617,8 @@ export function invalidateSessionTranscripts(): void {
 export function loadSessionTranscriptWindow(
   appSessionId: string,
   chainProviderSessionIds: string[],
-  opts: { cursor?: string; limit?: number; role?: SessionRole; fullText?: boolean } = {},
-): Promise<{ events: TranscriptEvent[]; olderCursor?: string }> {
+  opts: TranscriptWindowOptions = {},
+): Promise<TranscriptWindow> {
   return transcriptWindow.loadWindow(
     sessionPathIndex(),
     appSessionId,
@@ -698,7 +750,8 @@ function optionalSessionSummaryFields(
     // and one stored as 'at_start' started with the toolkit before v2, whose
     // tools DROIDEX no longer answers: neither can design.
     ...(provider === 'codex' ? { canvasTools: start.canvasTools === 'v2' ? 'v2' : 'none' } : {}),
-    ...(hasProjectThreadTag(sidecarSettings) ? { projectThread: true } : {}),
+    ...(isProjectToolSet(start.projectTools) ? { projectTools: start.projectTools } : {}),
+    ...(hasSessionTag(sidecarSettings, PROJECT_THREAD_TAG) ? { projectThread: true } : {}),
   };
 }
 
@@ -799,13 +852,18 @@ function classifyStoredSession(
   };
 }
 
-// The tag DROIDEX puts on a Droid session a project starts as a thread. Droid
-// keeps a session's tags in its settings file and copies them to its forks.
-export const PROJECT_THREAD_TAG = 'droidex-project-thread';
+export const DROIDEX_SESSION_TAG = 'droid-control';
 
-function hasProjectThreadTag(sidecarSettings: Record<string, unknown>): boolean {
+// The tag the Projects beta put on the Droid sessions it started as threads.
+// Droid keeps a session's tags in its settings file and copies them to its
+// forks, so another profile still sees those sessions in the shared store.
+// Nothing writes the tag now; remove this with the renderer's one-time thread
+// archive (src/lib/legacyProjectThreads.ts).
+const PROJECT_THREAD_TAG = 'droidex-project-thread';
+
+function hasSessionTag(sidecarSettings: Record<string, unknown>, name: string): boolean {
   const { tags } = sidecarSettings;
-  return Array.isArray(tags) && tags.some((tag) => objectValue(tag)?.name === PROJECT_THREAD_TAG);
+  return Array.isArray(tags) && tags.some((tag) => objectValue(tag)?.name === name);
 }
 
 function sessionInteractionMode(start: StoredSessionStart): string | undefined {

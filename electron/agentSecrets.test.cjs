@@ -265,8 +265,8 @@ test('cancel is idempotent, and a request outlives neither a cancel nor its side
   assert.equal(env.toSidecar.filter((message) => message.type === 'secrets.decision').length, 0);
 });
 
-test('connecting Codex puts its token only in config.toml, and disconnecting voids its approved run', async (t) => {
-  const env = setup(t);
+/** Points Codex at a config.toml of the test's own for the rest of the test. */
+function codexConfigFile(t) {
   const codexHome = fs.mkdtempSync(path.join(os.tmpdir(), 'droidex-codex-home-'));
   t.after(() => fs.rmSync(codexHome, { recursive: true, force: true }));
   const previousHome = process.env.CODEX_HOME;
@@ -275,7 +275,12 @@ test('connecting Codex puts its token only in config.toml, and disconnecting voi
     if (previousHome === undefined) delete process.env.CODEX_HOME;
     else process.env.CODEX_HOME = previousHome;
   });
-  const configFile = path.join(codexHome, 'config.toml');
+  return path.join(codexHome, 'config.toml');
+}
+
+test('connecting Codex puts its token only in config.toml, for secrets and chats, and disconnecting voids its approved run', async (t) => {
+  const env = setup(t);
+  const configFile = codexConfigFile(t);
   const own = 'model = "o5"\n\n[mcp_servers.other]\ncommand = "x"';
   fs.writeFileSync(configFile, own);
 
@@ -284,8 +289,18 @@ test('connecting Codex puts its token only in config.toml, and disconnecting voi
     ok: true,
   });
   const config = fs.readFileSync(configFile, 'utf8');
-  const [, url, token] = /url = "(.+)"\nhttp_headers = \{ Authorization = "Bearer (.+)" \}/.exec(
-    config,
+  const tables = [
+    ...config.matchAll(
+      /\[mcp_servers\.(.+)\]\nurl = "(.+)"\nhttp_headers = \{ Authorization = "Bearer (.+)" \}/g,
+    ),
+  ].map(([, name, address, bearer]) => ({ name, address, bearer }));
+  const [{ address: url, bearer: token }] = tables;
+  assert.deepEqual(
+    tables.map(({ name, address, bearer }) => [name, new URL(address).pathname, bearer]),
+    [
+      ['droidex-secrets', '/mcp', token],
+      ['droidex-chats', '/sessions', token],
+    ],
   );
   assert.ok(config.startsWith(own));
   assert.deepEqual(env.toSidecar.at(-1), {
@@ -300,6 +315,7 @@ test('connecting Codex puts its token only in config.toml, and disconnecting voi
     (await env.sidecar({ kind: 'identify-client', token: presented })).result.client;
   const client = await identify(token);
   assert.equal(client.name, 'Codex');
+  assert.equal(client.chatAccess, 'none');
   assert.equal(await identify(`${token.slice(0, -1)}x`), null);
 
   await saveSecret(env, 'GH_TOKEN');
@@ -325,4 +341,45 @@ test('connecting Codex puts its token only in config.toml, and disconnecting voi
     { type: 'secrets.client-revoked', clientId: client.id },
     { type: 'secrets.outside', port: null },
   ]);
+});
+
+test("an agent's chat access starts at none, is the user's to set, and survives connecting again", async (t) => {
+  const env = setup(t);
+  const configFile = codexConfigFile(t);
+  await env.sidecar({ kind: 'outside-watch' });
+  const connect = async () => {
+    assert.equal((await env.renderer('secrets-clients-connect', { harness: 'codex' })).ok, true);
+    const [, token] = /Bearer (.+)" \}/.exec(fs.readFileSync(configFile, 'utf8'));
+    return token;
+  };
+  const identify = async (token) =>
+    (await env.sidecar({ kind: 'identify-client', token })).result.client;
+  const setAccess = (harness, chatAccess) =>
+    env.renderer('secrets-clients-set-chat-access', { harness, chatAccess });
+
+  const first = await connect();
+  assert.equal((await identify(first)).chatAccess, 'none');
+  assert.equal((await setAccess('codex', 'everything')).ok, false);
+  assert.equal((await setAccess('claude', 'low')).ok, false);
+  assert.equal((await setAccess('codex', 'medium')).ok, true);
+  const client = await identify(first);
+  assert.equal(client.chatAccess, 'medium');
+  assert.deepEqual(env.toSidecar.at(-2), {
+    type: 'secrets.client-chat-access',
+    clientId: client.id,
+    chatAccess: 'medium',
+  });
+  const [listed] = (await env.renderer('secrets-clients-list')).agents;
+  assert.equal(listed.chatToolsInstalled, true);
+  const beforeRestart = env.toSidecar.length;
+  await env.sidecar({ kind: 'outside-watch' });
+  assert.deepEqual(env.toSidecar[beforeRestart], {
+    type: 'secrets.client-chat-access',
+    clientId: client.id,
+    chatAccess: 'medium',
+  });
+
+  const second = await connect();
+  assert.equal(await identify(first), null);
+  assert.equal((await identify(second)).chatAccess, 'medium');
 });

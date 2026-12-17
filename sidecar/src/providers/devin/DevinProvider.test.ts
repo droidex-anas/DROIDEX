@@ -7,7 +7,7 @@ import type { NormalizedEvent } from '../../normalize.js';
 import type { PermissionOutcome, ServerEvent } from '@droidex/protocol';
 import { SessionInteractions, type InteractionLiveSession } from '../../SessionInteractions.js';
 import type { ProviderApprovalRequest } from '../interactions.js';
-import { deferred } from '../../testing/projectServiceHarness.js';
+import { deferred } from '../../testing/deferred.js';
 import { sessionSummary } from '../../testing/sessionSummaryFixture.js';
 import { tolerantCommandRunner } from '../../processes/processTree.js';
 import { DevinProvider } from './DevinProvider.js';
@@ -272,10 +272,9 @@ test('Devin maps streamed text, reasoning, tools and context without leaking chi
   );
   assert.equal(rows.find((row) => row.kind === 'thinking')?.text, 'Think');
   assert.equal(rows.find((row) => row.toolUseId === 'tool')?.toolName, 'shell');
-  assert.equal(
-    rows.find((row) => row.kind === 'tool_result' && row.toolUseId === 'tool')?.text,
-    '/workspace',
-  );
+  const toolResult = rows.find((row) => row.kind === 'tool_result' && row.toolUseId === 'tool');
+  assert.equal(toolResult?.toolName, 'shell');
+  assert.equal(toolResult?.text, '/workspace');
   assert.equal(
     rows.find((row) => row.kind === 'tool_result' && row.toolUseId === 'failed')?.isError,
     true,
@@ -387,6 +386,8 @@ test('Devin approval choices honor user outcomes and never select plan_bypass', 
     else assert.match(last, /"outcome":"cancelled"/);
   }
   assert.equal(h.approvals[0]?.request.kind, 'edit');
+  assert.equal(h.approvals[0]?.request.title, 'Edit file');
+  assert.equal(h.approvals[0]?.request.detail, '{"path":"/file"}');
   assert.equal(h.approvals[0]?.request.canAlwaysAllow, true);
 });
 
@@ -515,12 +516,17 @@ test('Devin child approvals retain native context on the parent and reject unkno
   await collect(session.stream('approve-child'));
   assert.equal(h.approvals[0]?.request.appSessionId, 'app-one');
   assert.equal(h.approvals[0]?.request.kind, 'edit');
-  assert.deepEqual(h.approvals[0]?.request.raw, {
+  assert.equal(h.approvals[0]?.request.detail, '{"path":"/file"}');
+  assert.partialDeepStrictEqual(h.approvals[0]?.request.raw, {
     toolCallId: 'edit',
     title: 'Edit file',
     kind: 'edit',
     rawInput: { path: '/file' },
-    _meta: { 'cognition.ai/subagent_context': { parentAgentId: 'approval-child' } },
+    _meta: {
+      'cognition.ai/subagent_context': { parentAgentId: 'approval-child' },
+      'cognition.ai/inferenceToolName': 'edit_file',
+      'cognition.ai/permissionRule': 'Edit(/file)',
+    },
   });
   await collect(session.stream('approve-orphan'));
   await collect(session.stream('approve-completed'));

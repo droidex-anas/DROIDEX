@@ -37,10 +37,25 @@ interface OpenCodeCommandOptions {
 
 export class OpenCodeProvider implements ProbedProvider {
   readonly kind = 'opencode';
+  private readonly versions = new Map<string, string>();
+
+  private async version(executable: string, probeSignal?: AbortSignal) {
+    const cached = this.versions.get(executable);
+    if (cached && !probeSignal) return cached;
+    const reported = await execOpenCode(executable, ['--version'], {
+      env: childEnv(),
+      signal: probeSignal ?? AbortSignal.timeout(15_000),
+      timeout: 15_000,
+    });
+    const version = parseOpenCodeVersion(reported.stdout);
+    if (version) this.versions.set(executable, version);
+    else this.versions.delete(executable);
+    return version;
+  }
 
   create(input: ProviderOpenInput): Promise<OpenCodeSession> {
     return this.withExecutableFallback(async (executable) => {
-      const session = new OpenCodeSession(executable, input);
+      const session = new OpenCodeSession(executable, input, await this.version(executable));
       await session.open();
       return session;
     });
@@ -48,30 +63,36 @@ export class OpenCodeProvider implements ProbedProvider {
 
   resume(providerSessionId: string, input: ProviderResumeInput): Promise<OpenCodeSession> {
     return this.withExecutableFallback(async (executable) => {
-      const session = new OpenCodeSession(executable, input);
+      const session = new OpenCodeSession(executable, input, await this.version(executable));
       await session.open(providerSessionId);
       return session;
     });
   }
 
   fork(source: ProviderForkSource): Promise<ProviderForkHandle> {
-    return this.withExecutableFallback((executable) =>
-      acpFork({
+    return this.withExecutableFallback(async (executable) => {
+      const version = await this.version(executable);
+      return acpFork({
         provider: 'opencode',
         label: 'OpenCode',
         source,
         createClient: (cwd) => ({
-          client: createOpenCodeClient(executable, cwd, {
-            update: () => undefined,
-            permission: () => Promise.resolve({ outcome: { outcome: 'cancelled' } }),
-            elicitation: () => Promise.resolve({ action: 'cancel' }),
-          }),
+          client: createOpenCodeClient(
+            executable,
+            cwd,
+            {
+              update: () => undefined,
+              permission: () => Promise.resolve({ outcome: { outcome: 'cancelled' } }),
+              elicitation: () => Promise.resolve({ action: 'cancel' }),
+            },
+            version,
+          ),
         }),
         mapError: (error) =>
           openCodeAuthRequiredError(error) ??
           (error instanceof Error ? error : new Error(String(error))),
-      }),
-    );
+      });
+    });
   }
 
   readUsage(): Promise<UsageReading> {
@@ -93,13 +114,9 @@ export class OpenCodeProvider implements ProbedProvider {
         let session: OpenCodeSession | undefined;
         let stopCatalogUpdates: (() => void) | undefined;
         try {
-          const reported = await execOpenCode(executable, ['--version'], {
-            env: childEnv(),
-            signal: abort,
-            timeout: 15_000,
-          });
-          version = parseOpenCodeVersion(reported.stdout);
-          session = new OpenCodeSession(executable, acpProbeInput());
+          version = await this.version(executable, abort);
+          abort.throwIfAborted();
+          session = new OpenCodeSession(executable, acpProbeInput(), version);
           if (publishItems)
             stopCatalogUpdates = session.onCatalogUpdated((items) => {
               if (!signal.aborted) publishItems(items);

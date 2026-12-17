@@ -1,907 +1,602 @@
 import assert from 'node:assert/strict';
-import { readFileSync, writeFileSync } from 'node:fs';
-import test from 'node:test';
-import { CHAT_BRIEF } from './threadStart.js';
-import { LEDGER_LIMITS } from './store.js';
-import {
-  deferred,
-  drain,
-  git,
-  gitRepository,
-  harness,
-  idleProject,
-  ordinaryChat,
-  projectWithThread,
-  input,
-  summary,
-  tick,
-  waitForThreadStarts,
-} from '../testing/projectServiceHarness.js';
+import { existsSync } from 'node:fs';
+import fs, { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test, { type TestContext } from 'node:test';
+import type { ProjectEvent, ProjectView, ServerEvent } from '@droidex/protocol';
 
-test('idle projects produce no turns; one completed child wakes its owner once', async (t) => {
-  const { h, main } = await idleProject(t);
-  await drain();
-  assert.equal(h.sent.length, 0);
-  const child = await h.projects.spawn(main, {
-    ...input,
-    provider: 'codex',
-    modelId: 'code',
-    reasoningEffort: 'high',
+import { createProjectCommandHandler } from './bridge.js';
+import { ProjectService, WAKE_CAP } from './ProjectService.js';
+import { ProjectStore } from './projectStore.js';
+
+/** The bridge over a ProjectService in a temporary profile, as the window reaches it. */
+async function projects(t: TestContext) {
+  const root = await mkdtemp(join(tmpdir(), 'droidex-projects-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const events: ServerEvent[] = [];
+  const snapshots: ProjectView[][] = [];
+  const open = () => ProjectService.open(join(root, 'projects'), (list) => snapshots.push(list));
+  let service = open();
+  // These Projects have no workers, so nothing here opens a gate.
+  const recorded: string[][] = [];
+  const runtime = {
+    answerGate: () => Promise.reject(new Error('No gates in these tests.')),
+    answerFailure: () => Promise.reject(new Error('No failure choices in these tests.')),
+    recordAnswer: (...answer: string[]) => recorded.push(answer),
+  };
+  const handle = createProjectCommandHandler(
+    () => service.then((projects) => ({ projects, runtime })),
+    (event) => events.push(event),
+  );
+  let next = 0;
+  async function send(command: Record<string, unknown>): Promise<ProjectEvent> {
+    const requestId = `r${String((next += 1))}`;
+    assert.equal(await handle({ requestId, ...command }), true);
+    const event = events.at(-1);
+    assert.ok(event && 'requestId' in event && event.requestId === requestId);
+    return event as ProjectEvent;
+  }
+  async function ok(command: Record<string, unknown>) {
+    const reply = await send(command);
+    if (!('ok' in reply) || !reply.ok) assert.fail(JSON.stringify(reply));
+    return reply;
+  }
+  async function create(name = 'Release') {
+    const reply = await ok({
+      type: 'project.create',
+      name,
+      goal: 'Ship the release notes',
+      cwd: root,
+      lead: { provider: 'droid' },
+    });
+    assert.ok(reply.type === 'project.result' && reply.project);
+    return reply.project;
+  }
+  async function read(projectId: string, path: string) {
+    const reply = await ok({ type: 'project.file.read', projectId, path });
+    assert.ok(reply.type === 'project.file.result');
+    return reply;
+  }
+  const restart = () => {
+    service = open();
+  };
+  return {
+    root,
+    handle,
+    events,
+    recorded,
+    snapshots,
+    send,
+    ok,
+    create,
+    read,
+    restart,
+    service: () => service,
+  };
+}
+
+const PLAN = [
+  '# PLAN',
+  'goal: Ship the release notes',
+  '## T1: Draft',
+  'owner: writer',
+  'harness: claude',
+  'order: 1',
+  'done when: a draft exists',
+  'assumptions: none',
+  '## T2: Review',
+  'owner: reviewer',
+  'harness: codex',
+  'order: 2',
+  'reviews: T1',
+  'done when: the review is answered',
+  'assumptions: none',
+  '',
+].join('\n');
+
+test('a new Project gets a folder with TEAM.md and LEAD.md and is published', async (t) => {
+  const p = await projects(t);
+  const project = await p.create();
+  assert.equal(project.name, 'Release');
+  assert.deepEqual(project.tasks, []);
+  assert.deepEqual(
+    p.snapshots.at(-1)?.map((view) => view.id),
+    [project.id],
+  );
+  const files = await p.ok({ type: 'project.files.list', projectId: project.id });
+  assert.ok(files.type === 'project.files.result');
+  assert.deepEqual(
+    files.files.map((file) => file.path),
+    ['LEAD.md', 'TEAM.md'],
+  );
+  assert.match((await p.read(project.id, 'LEAD.md')).content, /^# LEAD: Release\nstatus: planning/);
+});
+
+test('the window reads the plan, messages the lead and answers what waits on the user', async (t) => {
+  const p = await projects(t);
+  const project = await p.create();
+  const none = await p.ok({ type: 'project.plan.read', projectId: project.id });
+  assert.ok(none.type === 'project.plan.result');
+  assert.equal(none.plan, null);
+  await p.ok({ type: 'project.file.write', projectId: project.id, path: 'PLAN.md', content: PLAN });
+  const read = await p.ok({ type: 'project.plan.read', projectId: project.id });
+  assert.ok(read.type === 'project.plan.result');
+  assert.deepEqual(
+    read.plan?.tasks.map((task) => [task.id, task.title, task.harness, task.reviews]),
+    [
+      ['T1', 'Draft', 'claude', undefined],
+      ['T2', 'Review', 'codex', 'T1'],
+    ],
+  );
+
+  const service = await p.service();
+  const { waitingId } = await service.askQuestion(
+    project.id,
+    'Ship today?',
+    ['Yes', 'No'],
+    'T1',
+    () => undefined,
+  );
+  assert.deepEqual(
+    p.snapshots.at(-1)?.[0]?.waiting.map((item) => [item.text, item.options]),
+    [['Ship today?', ['Yes', 'No']]],
+  );
+  await p.ok({ type: 'project.answer', projectId: project.id, waitingId, answer: 'Yes' });
+  assert.deepEqual(p.snapshots.at(-1)?.[0]?.waiting, []);
+  const again = await p.send({
+    type: 'project.answer',
+    projectId: project.id,
+    waitingId,
+    answer: 'No',
   });
-  await drain();
-  assert.equal(h.sent.length, 0);
-  await h.finish(child.appSessionId, 'Implemented the parser.');
-  await drain();
-  assert.equal(h.sent.length, 1);
-  assert.equal(h.sent[0]?.id, main);
-  assert.match(h.sent[0]?.prompt ?? '', /Implemented the parser/);
-  await h.streaming(child.appSessionId, false);
-  await drain();
-  assert.equal(h.sent.length, 1);
-  assert.equal(h.launched[1]?.provider, 'codex');
-  assert.equal(h.launched[1]?.modelId, 'code');
-  assert.equal(h.launched[1]?.reasoningEffort, 'high');
-  assert.equal(h.launched[1]?.cwd, '/workspace');
-});
-
-test('running owners receive sibling reports through one steer without a competing turn', async (t) => {
-  const { h, main } = await idleProject(t);
-  const a = await h.projects.spawn(main, input);
-  const b = await h.projects.spawn(main, input);
-  const later = await h.projects.addTodo(main, { text: 'Tell the user' });
-  const after = await h.projects.addTodo(main, { text: 'Review A', after: a.appSessionId });
-  await h.streaming(main, true);
-  await h.finish(a.appSessionId, 'A');
-  await h.finish(b.appSessionId, 'B');
-  await drain();
-  assert.equal(h.sent.length, 0);
-  assert.equal(h.steered.length, 1);
-  assert.match(h.steered[0]?.prompt ?? '', /\bA\b/);
-  assert.match(h.steered[0]?.prompt ?? '', /\bB\b/);
-  assert.match(h.steered[0]?.prompt ?? '', /\[DUE\].*Review A/);
+  assert.ok(again.type === 'project.result' && !again.ok);
+  await p.ok({ type: 'project.message', projectId: project.id, text: 'Add a changelog too.' });
   assert.deepEqual(
-    h.projects.listThreads(main).todos.map((todo) => todo.id),
-    [after.id, later.id],
+    service.find(project.id)?.inbox.map((wake) => wake.text),
+    [
+      'Ship the release notes',
+      'You asked: Ship today?\nThe user answered: Yes',
+      'Add a changelog too.',
+    ],
   );
-  await h.finish(main);
-  await drain();
-  assert.equal(h.sent.length, 0);
-  assert.equal(h.projects.list()[0]?.queued, 0);
 });
 
-test('a thread that settles reports either way: an empty turn, or the failure that ended it', async (t) => {
-  const { h, main } = await idleProject(t);
-  const quiet = await h.projects.spawn(main, input);
-  // A model that answers nothing must still wake its lead, or the project
-  // stalls with the lead believing the thread is still working.
-  await h.streaming(quiet.appSessionId, false);
-  await drain();
-  assert.match(h.sent.at(-1)?.prompt ?? '', /without a reply/);
-  // The lead is mid-turn on that wake; its next one waits for it to settle.
-  await h.finish(main);
-
-  const broken = await h.projects.spawn(quiet.appSessionId, input);
-  await h.streaming(quiet.appSessionId, true);
-  await h.fail(broken.appSessionId, 'Model provider refused the request.', { resetsAt: 2_000_000 });
-  await drain();
-  const failure = h.sent.slice(1).find((message) => message.id === main)?.prompt ?? '';
-  assert.match(failure, /failed: Model provider refused the request/);
-  assert.match(h.steered.at(-1)?.prompt ?? '', /provider refused/);
-  const failed = h.projects.read(main, broken.appSessionId);
-  assert.equal(failed.state, 'rate-limited');
-  assert.equal(failed.resetsAt, 2_000_000);
-  assert.match(failure, /Continue it with thread_send/);
-  assert.match(failure, /Send again after 1970-01-01T00:33:20.000Z/);
+test('an answer is never lost with its question, whichever save fails', async (t) => {
+  for (const savesBeforeFailure of [0, 1]) {
+    const p = await projects(t);
+    const { id } = await p.create();
+    await p.ok({ type: 'project.file.write', projectId: id, path: 'PLAN.md', content: PLAN });
+    const service = await p.service();
+    const { waitingId } = await service.askQuestion(id, 'Ship today?', ['Yes'], 'T1', () => {});
+    const save = ProjectStore.prototype.save;
+    let saves = 0;
+    const failure = t.mock.method(
+      ProjectStore.prototype,
+      'save',
+      function (this: ProjectStore, ...args: Parameters<typeof save>) {
+        if (saves++ === savesBeforeFailure) return Promise.reject(new Error('Disk full'));
+        return save.apply(this, args);
+      },
+    );
+    await p.send({ type: 'project.answer', projectId: id, waitingId, answer: 'Yes' });
+    failure.mock.restore();
+    p.restart();
+    const saved = (await p.service()).find(id);
+    const waiting = saved?.waiting.some((item) => item.id === waitingId);
+    const answered = saved?.inbox.some((wake) => wake.text.endsWith('The user answered: Yes'));
+    assert.equal(waiting, !answered);
+    if (waiting) {
+      assert.equal(saved?.tasks[0].state, 'waiting on you');
+      await p.ok({ type: 'project.answer', projectId: id, waitingId, answer: 'Yes' });
+      assert.deepEqual((await p.service()).find(id)?.waiting, []);
+    }
+  }
 });
-
-test('ordinary chats adopt a project, with scoped ownership and no autonomy escalation', async (t) => {
-  const h = await ordinaryChat(t);
-  const child = await h.projects.spawn('ordinary', input);
-  const grandchild = await h.projects.spawn(child.appSessionId, input);
-  const other = await h.root();
-  assert.equal(h.projects.list().length, 2);
-  await assert.rejects(h.projects.send(child.appSessionId, 'ordinary', 'Take over'), /owner/);
-  await assert.rejects(h.projects.send('ordinary', other.main, 'Cross project'), /outside/);
-  await assert.rejects(
-    h.projects.spawn(child.appSessionId, { ...input, autonomy: 'high' }),
-    /autonomy/,
-  );
-  await h.projects.send('ordinary', grandchild.appSessionId, 'Main can coordinate all members.');
-
-  // Closing a side chat deletes it, so it never becomes the chat a project reports to.
-  const lineage = { kind: 'side' as const, sourceAppSessionId: 'ordinary', forkedAt: 1 };
-  h.sessions.set('side', { ...summary('side'), lineage });
-  await assert.rejects(h.projects.spawn('side', input), /side chat/);
-  await assert.rejects(h.projects.setBrief('side', undefined, 'Port'), /side chat/);
-  const owner = h.sessions.get('ordinary');
-  assert.ok(owner);
-  owner.autonomy = 'high';
-  await h.projects.spawn('ordinary', { title: 'Default autonomy', prompt: 'Work' });
-  assert.equal(h.launched.at(-1)?.autonomy, 'high');
-  assert.equal(h.projects.list().length, 2);
-});
-
-test('a first spawn that fails leaves no project behind, wherever it failed', async (t) => {
-  const h = await ordinaryChat(t);
-  // Its checkout cannot be cut, so nothing launches.
-  await assert.rejects(
-    h.projects.spawn('ordinary', { ...input, workspace: 'worktree' }),
-    /no longer exists/,
-  );
-  h.state.createFailure = 'before-bind';
-  await assert.rejects(h.projects.spawn('ordinary', input), /refused to start/);
-  // Nothing before a thread binds reaches the ledger or the Projects view.
-  assert.ok(
-    h.events.every((event) => event.type !== 'projects.snapshot' || !event.projects.length),
-  );
-
-  // A thread that binds and then fails takes its project with it, including
-  // when a parallel first spawn is still starting as the first one fails.
-  h.state.createFailure = 'after-bind';
-  const gate = deferred();
-  h.state.bindGate = gate.promise;
-  const both = [h.projects.spawn('ordinary', input), h.projects.spawn('ordinary', input)];
-  gate.resolve();
-  const outcomes = await Promise.allSettled(both);
-  assert.ok(outcomes.every((outcome) => outcome.status === 'rejected'));
-  assert.deepEqual(h.projects.list(), []);
-  assert.equal(h.state.saved.length, 0);
-
-  // The chat can still spawn, and that project holds the thread.
-  h.state.createFailure = undefined;
-  h.state.bindGate = undefined;
-  const started = await h.projects.spawn('ordinary', input);
+test('LEAD.md reflects queued wakes and direct lead turns before delivery', async (t) => {
+  const p = await projects(t);
+  const { id } = await p.create();
+  const service = await p.service();
+  await service.bindLead(id, 'lead', { provider: 'droid' });
+  await service.queueWake(id, { kind: 'report', text: 'Ready' });
   assert.deepEqual(
-    h.state.saved[0]?.threads.map((thread) => thread.appSessionId),
-    ['ordinary', started.appSessionId],
+    service.leadRecord(id).inbox.map((wake) => wake.kind),
+    ['message', 'report'],
+  );
+  assert.match((await p.read(id, 'LEAD.md')).content, /goal wakes: 0\ninbox: 2\n/);
+  await service.recordLeadTurn(id, 'lead');
+  assert.match((await p.read(id, 'LEAD.md')).content, /goal wakes: 1\ninbox: 2\n/);
+});
+
+test('settling a delivered batch publishes the wake count and remaining inbox in LEAD.md', async (t) => {
+  const p = await projects(t);
+  const { id } = await p.create();
+  const service = await p.service();
+  await service.queueWake(id, { kind: 'report', text: 'First' });
+  const batch = await service.claimLeadWake(id);
+  await service.queueWake(id, { kind: 'report', text: 'Second' });
+  await service.settleLeadWake(
+    id,
+    batch.map((wake) => wake.id),
+  );
+  assert.match((await p.read(id, 'LEAD.md')).content, /goal wakes: 1\ninbox: 1\n/);
+  const remaining = await service.claimLeadWake(id);
+  await service.settleLeadWake(
+    id,
+    remaining.map((wake) => wake.id),
+  );
+  assert.match((await p.read(id, 'LEAD.md')).content, /goal wakes: 2\ninbox: 0\n/);
+});
+
+test('a Stop meant for an earlier wake cap cannot settle the next one', async (t) => {
+  const p = await projects(t);
+  const { id } = await p.create();
+  const service = await p.service();
+  const reachCap = async (label: string) => {
+    for (let i = 0; i < WAKE_CAP; i++) {
+      const wakes = await service.claimLeadWake(id);
+      await service.settleLeadWake(
+        id,
+        wakes.map((wake) => wake.id),
+      );
+      await service.queueWake(id, { kind: 'report', text: `${label} ${String(i)}` });
+    }
+    assert.deepEqual(await service.claimLeadWake(id), []);
+    const cap = service.find(id)?.waiting.find((item) => item.kind === 'wake-cap');
+    assert.ok(cap);
+    return cap.id;
+  };
+  const answer = (waitingId: string, words: string) =>
+    p.send({ type: 'project.answer', projectId: id, waitingId, answer: words });
+
+  const first = await reachCap('first');
+  const capText = service.find(id)?.waiting.find((item) => item.id === first)?.text;
+  assert.ok(capText);
+  await p.ok({ type: 'project.answer', projectId: id, waitingId: first, answer: 'Continue' });
+  // The lead's chat keeps the user's choice, since no wake carries it.
+  assert.deepEqual(p.recorded, [[id, capText, 'Continue']]);
+  const second = await reachCap('second');
+  const stale = await answer(first, 'Stop');
+  assert.ok('error' in stale && /no longer waiting/.test(stale.error));
+  assert.equal(p.recorded.length, 1);
+  assert.deepEqual(
+    service.find(id)?.waiting.map((item) => item.id),
+    [second],
+  );
+  assert.deepEqual(
+    service.find(id)?.inbox.map((wake) => wake.text),
+    [`second ${String(WAKE_CAP - 1)}`],
   );
 });
-
-test('threads started together each get a checkout of their own', async (t) => {
-  const repository = await gitRepository(t);
-  const h = await ordinaryChat(t, { ...input, cwd: repository });
-  const spawn = (title: string) => h.projects.spawn('ordinary', { ...input, title });
-  // A start that fails gives the checkout back.
-  h.state.createFailure = 'before-bind';
-  await assert.rejects(spawn('Refused'), /refused to start/);
-  h.state.createFailure = undefined;
-
-  // Two spawns made together, then a third once they are bound but not yet working.
-  const gate = deferred();
-  h.state.firstTurnGate = gate.promise;
-  const together = [spawn('Parser'), spawn('Lexer')];
-  await drain();
-  const later = spawn('Printer');
-  await drain();
-  gate.resolve();
-  const [parser, lexer, printer] = await Promise.all([...together, later]);
-  assert.equal(parser?.cwd, undefined, 'the first shares the checkout');
-  assert.ok(lexer?.branch, 'a thread started beside it gets its own worktree');
-  assert.ok(printer?.branch, 'so does one started before either reports working');
-  assert.notEqual(lexer.cwd, printer.cwd);
-});
-
-test('queued spawns reserve their checkouts until they launch or are cancelled', async (t) => {
-  const repository = await gitRepository(t);
-  const h = await harness(t, [], false);
-  h.sessions.set('ordinary', summary('ordinary', { ...input, cwd: repository }));
-  h.state.capacity = 'busy';
-  const first = await h.projects.spawn('ordinary', { ...input, title: 'Parser' });
-  const second = await h.projects.spawn('ordinary', { ...input, title: 'Lexer' });
-  assert.equal(first.delivery, 'queued');
-  assert.equal(second.delivery, 'queued');
-  const secondCheckout = h.state.saved[0]?.threads.find(
-    (thread) => thread.appSessionId === second.appSessionId,
-  )?.queuedSpawn?.input.cwd;
-  assert.notEqual(secondCheckout, repository);
-  h.state.capacity = 'free';
-  const firstTurn = deferred();
-  h.state.firstTurnGate = firstTurn.promise;
-  h.projects.historyReady();
-  await drain();
-  const third = await h.projects.spawn('ordinary', { ...input, title: 'Printer' });
-  const thirdCheckout = h.state.saved[0]?.threads.find(
-    (thread) => thread.appSessionId === third.appSessionId,
-  )?.queuedSpawn?.input.cwd;
-  assert.notEqual(thirdCheckout, repository, 'binding does not release a starting checkout');
-  firstTurn.resolve();
-  await drain();
-  assert.equal(h.sessions.get(first.appSessionId)?.cwd, repository);
-  assert.equal(h.sessions.get(second.appSessionId)?.cwd, secondCheckout);
-  assert.equal(
-    h.state.saved[0]?.threads.some((thread) => thread.queuedSpawn),
-    false,
-  );
-  await h.projects.stop('ordinary', first.appSessionId);
-  await h.projects.stop('ordinary', second.appSessionId);
-  await h.projects.stop('ordinary', third.appSessionId);
-  h.state.capacity = 'busy';
-  const cancelled = await h.projects.spawn('ordinary', { ...input, title: 'Cancelled' });
-  await h.projects.stop('ordinary', cancelled.appSessionId);
-  const replacement = await h.projects.spawn('ordinary', { ...input, title: 'Replacement' });
-  const checkout = h.state.saved[0]?.threads.find(
-    (thread) => thread.appSessionId === replacement.appSessionId,
-  )?.queuedSpawn?.input.cwd;
-  assert.equal(checkout, repository);
-});
-
-test('stopping a chat while its first spawn starts cancels that spawn, and only that one', async (t) => {
-  const h = await ordinaryChat(t);
-  const named = { ...input, modelId: 'droid-core' };
-  // No project exists yet for the Stop to hold. The spawn is caught while its
-  // thread binds or while it resolves the model, for a thread's first spawn and
-  // for a chat started without reportBack.
-  for (const [gate, start] of [
-    ['bindGate', () => h.projects.spawn('ordinary', input)],
-    ['catalogGate', () => h.projects.spawn('ordinary', named)],
-    ['catalogGate', () => h.projects.startChat('ordinary', named)],
+test('a Project needs a name, a goal and a folder that exists', async (t) => {
+  const p = await projects(t);
+  const base = {
+    type: 'project.create',
+    name: 'x',
+    goal: 'y',
+    cwd: p.root,
+    lead: { provider: 'droid' },
+  };
+  for (const [change, error] of [
+    [{ name: '  ' }, /needs a name/],
+    [{ goal: '' }, /needs a goal/],
+    [{ cwd: 'relative/path' }, /is not a folder/],
+    [{ cwd: join(p.root, 'missing') }, /is not a folder/],
   ] as const) {
-    const held = deferred();
-    h.state[gate] = held.promise;
-    const spawning = start();
-    await tick();
-    await h.projects.userStopped('ordinary');
-    held.resolve();
-    await assert.rejects(spawning, /cancelled/);
-    h.state[gate] = undefined;
+    const reply = await p.send({ ...base, ...change });
+    assert.ok('ok' in reply && !reply.ok && reply.type === 'project.result');
+    assert.match(reply.error, error);
   }
-  await drain();
-  assert.equal(h.launched.length, 0);
-  assert.deepEqual(h.projects.list(), []);
-  assert.equal(h.state.saved.length, 0);
-  assert.equal(h.sent.length, 0);
-
-  // The Stop cancelled those spawns only; the chat's next one starts unheld.
-  await h.projects.spawn('ordinary', named);
-  assert.equal(h.state.saved[0]?.paused, false);
+  assert.deepEqual(p.snapshots, []);
 });
 
-test('stopping a thread while its own spawn cuts a checkout cancels that spawn', async (t) => {
-  const repository = await gitRepository(t);
-  const h = await ordinaryChat(t, { ...input, cwd: repository });
-  const thread = await h.projects.spawn('ordinary', input);
-  // The user stops the thread once its spawn is past its settings and choosing a checkout.
-  const get = h.port.get;
-  h.port.get = (id) => {
-    const intercepted = h.port.get;
-    h.port.get = get;
-    if (id === thread.appSessionId && h.projects.list()[0]?.launching) {
-      void h.projects.userStopped(thread.appSessionId);
-    } else h.port.get = intercepted;
-    return get(id);
-  };
-  await assert.rejects(
-    h.projects.spawn(thread.appSessionId, { ...input, title: 'Nested', workspace: 'worktree' }),
-    /cancelled/,
-  );
-  assert.equal(h.launched.length, 1, 'only the thread itself started');
-  // The worktree cut for the cancelled spawn is taken back, branch and all.
-  const { stdout: branches } = await git(repository, ['branch', '--list', 'thread/*']);
-  assert.equal(branches.trim(), '');
-  const { stdout: worktrees } = await git(repository, ['worktree', 'list', '--porcelain']);
-  assert.equal(worktrees.match(/^worktree /gm)?.length, 1);
-});
-
-test('a failed spawn never removes a project started in Projects', async (t) => {
-  const { h, main } = await idleProject(t);
-  h.state.createFailure = 'after-bind';
-  await assert.rejects(h.projects.spawn(main, input), /exited on start/);
-  assert.equal(h.projects.list().length, 1);
-  assert.equal(h.state.saved[0]?.threads.length, 1);
-});
-
-test('pause cancels a pending wake after asynchronous admission work', async (t) => {
-  const { h, id, main, child } = await projectWithThread(t);
-  const running = await h.projects.spawn(main, { ...input, title: 'Running' });
-  const gate = deferred();
-  h.state.gate = gate.promise;
-  await h.projects.stop(main, child.appSessionId);
-  await tick();
-  await h.projects.setPaused(id, true);
-  gate.resolve();
-  await drain();
-  assert.equal(h.sent.length, 0);
-  assert.deepEqual(h.state.saved[0].interrupted, [running.appSessionId]);
-  const resumed = await h.projects.resume(main);
-  assert.deepEqual(resumed.resumed, [running.appSessionId]);
-  await drain();
-  assert.ok(h.sent.some((message) => message.id === running.appSessionId));
-  assert.equal(
-    h.sent.some((message) => message.id === child.appSessionId),
-    false,
-  );
-});
-
-test('stop waits for a cancelled claim before removing target messages', async (t) => {
-  const { h, main, child } = await projectWithThread(t);
-  const gate = deferred();
-  h.state.gate = gate.promise;
-  await h.projects.send(main, child.appSessionId, 'Do not deliver after stop.');
-  await tick();
-  const stopped = h.projects.stop(main, child.appSessionId);
-  gate.resolve();
-  await stopped;
-  await drain();
-  assert.equal(
-    h.sent.some((item) => item.id === child.appSessionId),
-    false,
-  );
-  assert.equal(
-    h.state.saved[0]?.pending.some((item) => item.to === child.appSessionId),
-    false,
-  );
-});
-
-test('holding a project cancels in-flight starts and holds queued threads', async (t) => {
-  const { h, id, main } = await idleProject(t);
-  const gate = deferred();
-  const admitted = waitForThreadStarts(h.port, 19);
-  h.state.bindGate = gate.promise;
-  // The lead occupies one slot; nineteen starts reserve the rest and the last queues.
-  const requests = Array.from({ length: 19 }, () => h.projects.spawn(main, input));
-  await admitted;
-  // Hold after the queued request has durably answered; the other nineteen are still binding.
-  requests.push(h.projects.spawn(main, input));
-  await requests[19];
-  assert.equal(h.projects.list()[0]?.launching, 19);
-  await h.projects.setPaused(id, true);
-  gate.resolve();
-  const outcomes = await Promise.allSettled(requests);
-  assert.equal(outcomes.filter((result) => result.status === 'rejected').length, 19);
-  assert.equal(h.state.saved[0]?.threads.filter((thread) => thread.queuedSpawn).length, 1);
-  assert.equal(h.launched.length, 1, 'no child goal reached the provider');
-  assert.equal(h.projects.list()[0]?.launching, 0);
-});
-
-test("a lead's message reaches a working thread's turn, or starts an idle one", async (t) => {
-  const { h, main, child } = await projectWithThread(t);
-  assert.equal(await h.projects.send(main, child.appSessionId, 'Also cover the tests'), 'steered');
-  assert.equal(
-    await h.projects.send(main, child.appSessionId, 'Stop, wrong branch', 'interrupt'),
-    'interrupt',
-  );
-  assert.deepEqual(
-    h.steered.map(({ now }) => now),
-    [false, true],
-  );
-  await h.finish(child.appSessionId);
-  await drain();
-  const reported = h.sent.length;
-  assert.equal(await h.projects.send(main, child.appSessionId, 'One more thing'), 'started');
-  await drain();
-  assert.ok(h.sent.slice(reported).some(({ id }) => id === child.appSessionId));
-});
-
-test('persistence failure fails closed without delivering a queued wake', async (t) => {
-  const { h, main, child } = await projectWithThread(t);
-  h.state.failSave = true;
-  await assert.rejects(h.projects.send(main, child.appSessionId, 'Work', 'queue'), /Disk full/);
-  await drain();
-  assert.equal(h.sent.length, 0);
-  assert.equal(h.projects.list()[0]?.paused, true);
-  assert.match(h.projects.list()[0]?.error ?? '', /Disk full/);
-});
-
-test('work keeps flowing, and only a runaway loop holds the project', async (t) => {
-  const { h, main, child } = await projectWithThread(t);
-  const report = async (index: number) => {
-    await h.streaming(child.appSessionId, true);
-    await h.finish(child.appSessionId, `Result ${String(index)}`);
-    await drain();
-    await h.finish(main);
-  };
-  // Long-running work is never rationed: a project reports as often as it settles.
-  for (let i = 0; i < 40; i += 1) await report(i);
-  assert.equal(h.sent.length, 40);
-  assert.equal(h.projects.list()[0]?.paused, false);
-  // Past the pace any real turn could keep, DROIDEX holds it for a person.
-  for (let i = 40; i < 62; i += 1) await report(i);
-  assert.equal(h.projects.list()[0]?.paused, true);
-  assert.match(
-    h.projects.list()[0]?.error ?? '',
-    /delivery loop exceeded 60 deliveries in 5 minutes/,
-  );
-});
-
-test('a released runtime unparks a delivery that was waiting for a slot', async (t) => {
-  const { h, child } = await projectWithThread(t);
-  // The runtime limit, not the recipient, is what turned this delivery away.
-  h.state.capacity = 'busy';
-  await h.finish(child.appSessionId, 'Done');
-  await drain();
-  assert.equal(h.sent.length, 0);
-  assert.equal(h.projects.list()[0]?.queued, 1);
-
-  // Another session closing hands its slot back; nothing else announces that.
-  h.state.capacity = 'free';
-  await h.projects.observe({ type: 'session.closed', appSessionId: 'someone-else' });
-  await drain();
-  assert.equal(h.sent.length, 1);
-  assert.equal(h.projects.list()[0]?.queued, 0);
-});
-
-test('stopping one thread by hand quiets that thread, not the project', async (t) => {
-  const { h, main } = await idleProject(t);
-  const stopped = await h.projects.spawn(main, input);
-  const working = await h.projects.spawn(main, input);
-  await h.projects.send(main, stopped.appSessionId, 'Drop this.');
-  await h.projects.userStopped(stopped.appSessionId);
-  await drain();
-  assert.equal(h.projects.list()[0]?.paused, false);
-  assert.equal(
-    h.sent.some((item) => item.id === stopped.appSessionId),
-    false,
-  );
-  await h.finish(working.appSessionId, 'Still reporting.');
-  await drain();
-  assert.equal(h.sent.at(-1)?.id, main);
-
-  // Stopping the lead leaves worker coordination running, but holds its reports.
-  await h.projects.userStopped(main);
-  assert.equal(h.projects.list()[0]?.paused, false);
-  assert.equal(h.projects.list()[0]?.leadStopped, true);
-});
-
-test('a new spawn never resumes a stopped lead; only the user continues it', async (t) => {
-  const { h, main } = await idleProject(t);
-  const underway = h.projects.spawn(main, input);
-  await h.projects.userStopped(main);
-  await assert.rejects(underway, /cancelled/);
-  const child = await h.projects.spawn(main, input);
-  assert.equal(h.projects.list()[0]?.paused, false);
-  assert.equal(h.state.saved[0]?.leadStopped, true);
-  await h.finish(child.appSessionId, 'Work finished while the lead was stopped.');
-  await drain();
-  assert.equal(h.sent.length, 0);
-  assert.equal(h.state.saved[0]?.pending.length, 1);
-  await h.projects.userContinued(main);
-  await drain();
-  assert.equal(h.sent.length, 1);
-  assert.match(h.sent[0].prompt, /Work finished while the lead was stopped/);
-  assert.equal(h.state.saved[0]?.leadStopped, undefined);
-
-  // A failure's hold stays the user's to lift, even after a later Stop.
-  h.state.failSave = true;
-  await assert.rejects(h.projects.send(main, child.appSessionId, 'Work', 'queue'), /Disk full/);
-  h.state.failSave = false;
-  await h.projects.userStopped(main);
-  await assert.rejects(h.projects.spawn(main, input), /held/);
-});
-
-test('a closed recipient unparks the delivery that waited on its turn', async (t) => {
-  const h = await harness(t);
-  const { main } = await h.root();
-  const child = await h.projects.spawn(main, input);
-  await h.projects.send(main, child.appSessionId, 'Continue', 'queue');
-  await drain();
-  assert.equal(h.sent.length, 0);
-  const recipient = h.sessions.get(child.appSessionId);
-  assert.ok(recipient);
-  recipient.streaming = false;
-  await h.projects.observe({ type: 'session.closed', appSessionId: child.appSessionId });
-  await drain();
-  assert.equal(h.sent.at(-1)?.id, child.appSessionId);
-  assert.equal(h.projects.list()[0]?.queued, 0);
-});
-
-test('a model named the way a chat names its own resolves to that one, not its hosted twin', async (t) => {
-  const { h, main } = await idleProject(t);
-  const lead = h.sessions.get(main);
-  assert.ok(lead);
-  // The lead runs the user's own key for this model. The harness carries the
-  // hosted one under the bare id too, and that one answers nothing here.
-  lead.modelId = 'custom:glm-5.3-flash';
-  await h.projects.spawn(main, { ...input, modelId: 'glm-5.3-flash' });
-  assert.equal(h.launched.at(-1)?.modelId, 'custom:glm-5.3-flash');
-
-  lead.modelId = 'droid-core';
-  await assert.rejects(
-    h.projects.spawn(main, { ...input, modelId: 'GLM-5.3 Flash' }),
-    /names 2 models.*custom:glm-5\.3-flash/s,
-  );
-  await assert.rejects(
-    h.projects.spawn(main, { ...input, modelId: 'gpt-9' }),
-    /no model "gpt-9".*droid-core/s,
-  );
-  // An exact id says which twin, so it is never ambiguous.
-  await h.projects.spawn(main, { ...input, modelId: 'custom:glm-5.3-flash' });
-  assert.equal(h.launched.at(-1)?.modelId, 'custom:glm-5.3-flash');
-});
-
-test('a lead reads a thread in full and retunes it within its own autonomy', async (t) => {
-  const { h, main, child } = await projectWithThread(t);
-  await h.finish(child.appSessionId, 'Conclusion.' + 'x'.repeat(1_989));
-  await drain();
-  // The report keeps the opening and names the file that holds the whole reply.
-  const report = h.sent.at(-1)?.prompt ?? '';
-  assert.match(report, /Conclusion\./);
-  assert.doesNotMatch(report, /x{1500}/);
-  const filed = /whole reply: (.+\.reply-\w+\.md)\]/.exec(report)?.[1];
-  assert.ok(filed);
-  assert.match(readFileSync(filed, 'utf8'), /Conclusion\.x{1989}\n$/);
-  const read = h.projects.read(main, child.appSessionId);
-  assert.deepEqual(read.replies.length, 1);
-  assert.equal(read.replies[0]?.length, 2_000);
-  assert.equal(read.state, 'idle');
-
-  // A second answer keeps the first readable, and a silent turn erases neither.
-  // The thread was told where its handoff goes; once written, its report names it.
-  const handoffFile = /Keep your handoff in "([^"]+)"/.exec(
-    h.launched.at(-1)?.framing?.systemAppend ?? '',
-  )?.[1];
-  assert.ok(handoffFile);
-  writeFileSync(handoffFile, 'Findings.');
-  await h.finish(main);
-  await h.finish(child.appSessionId, 'Second answer');
-  await drain();
-  assert.ok(h.sent.at(-1)?.prompt.includes(`Second answer\n\nHandoff file: ${handoffFile}`));
-  await h.streaming(child.appSessionId, true);
-  await h.streaming(child.appSessionId, false);
-  await drain();
-  assert.equal(h.projects.read(main, child.appSessionId).replies.at(-1), 'Second answer');
-  assert.equal(h.projects.read(main, child.appSessionId).handoffFile, handoffFile);
-  const both = h.projects.read(main, child.appSessionId, 5);
-  assert.equal(both.replies.length, 2);
-  assert.equal(both.replies[0]?.length, 2_000);
-  assert.equal(both.moreReplies, 0);
-
-  const lead = h.sessions.get(main);
-  assert.ok(lead);
-  lead.modelId = 'custom:glm-5.3-flash';
-  const tuned = await h.projects.configure(main, child.appSessionId, {
-    reasoningEffort: 'low',
-    modelId: 'glm-5.3-flash',
-  });
-  assert.equal(tuned.reasoningEffort, 'low');
-  // A model name resolves the way a spawn resolves it, twin rule included.
-  assert.equal(tuned.modelId, 'custom:glm-5.3-flash');
-  await assert.rejects(
-    h.projects.configure(main, child.appSessionId, { autonomy: 'high' }),
-    /cannot exceed/,
-  );
-  // Reading and retuning stay inside the project, like every other control.
-  assert.throws(() => h.projects.read('ordinary', child.appSessionId), /has not spawned/);
-});
-
-test('only the threads that moved most recently keep earlier replies in the ledger', async (t) => {
-  const { h, main } = await idleProject(t);
-  const threads: string[] = [];
-  for (let index = 0; index < 10; index += 1)
-    threads.push((await h.projects.spawn(main, input)).appSessionId);
-  for (const id of threads) await h.finish(id, `First from ${id}`);
-  for (const id of threads) {
-    await h.finish(id, `Second from ${id}`);
-    // The lead settles after every thread, so it is always the most recent,
-    // yet it holds none of the eight places: nothing reads its replies back.
-    await h.finish(main, 'Told the user.');
-  }
-  const saved = h.state.saved[0]?.threads ?? [];
-  assert.equal(
-    saved.filter((thread) => thread.ownerAppSessionId && thread.earlierReplies).length,
-    8,
-  );
-  assert.equal(saved.find((thread) => thread.appSessionId === main)?.reply, '');
-  // The two that settled longest ago keep only their final reply.
-  const oldest = h.projects.read(main, threads[0] ?? '', 5);
-  assert.deepEqual(oldest.replies, [`Second from ${threads[0] ?? ''}`]);
-  assert.equal(oldest.moreReplies, 0);
-  assert.equal(h.projects.read(main, threads[9] ?? '', 5).replies.length, 2);
-});
-
-test("a lead cannot retune a thread's own thread past the chat that started it", async (t) => {
-  const { h, main } = await idleProject(t);
-  const lead = h.sessions.get(main);
-  assert.ok(lead);
-  lead.autonomy = 'high';
-  const child = await h.projects.spawn(main, { ...input, autonomy: 'low' });
-  const grandchild = await h.projects.spawn(child.appSessionId, input);
-  await assert.rejects(
-    h.projects.configure(main, grandchild.appSessionId, { autonomy: 'medium' }),
-    /chat that started it/,
-  );
-  await h.projects.configure(main, child.appSessionId, { autonomy: 'medium' });
-  assert.equal(h.sessions.get(child.appSessionId)?.autonomy, 'medium');
-});
-
-test(
-  "retuning a thread's model never waits on a turn that may be waiting on its lead",
-  { timeout: 10_000 },
-  async (t) => {
-    const { h, main, child } = await projectWithThread(t);
-    // A Claude thread takes a new model or effort only once its running turn
-    // ends, and that turn may be blocked on a question to this lead.
-    h.port.configure = () => new Promise(() => undefined);
-    const tuned = await h.projects.configure(main, child.appSessionId, { reasoningEffort: 'low' });
-    assert.match(tuned.pending ?? '', /current turn ends/);
-  },
-);
-
-test('an ordinary chat that writes a brief becomes a project', async (t) => {
-  const h = await ordinaryChat(t);
-  await assert.rejects(h.projects.setBrief('ordinary'), /title, a brief, or both/);
-  assert.equal(h.projects.list().length, 0);
-
-  await h.projects.setBrief('ordinary', 'Payments', 'Port the payments client.');
-  const project = h.projects.list()[0];
-  assert.equal(project?.title, 'Payments');
-  assert.equal(project?.brief, 'Port the payments client.');
-  const started = await h.projects.spawn('ordinary', input);
-  await assert.rejects(
-    h.projects.setBrief(started.appSessionId, undefined, 'Its own brief'),
-    /leads a project/,
-  );
-});
-
-test('a title-only project brief survives a failed first spawn', async (t) => {
-  const h = await ordinaryChat(t);
-  await h.projects.setBrief('ordinary', 'Payments');
-  h.state.createFailure = 'after-bind';
-  await assert.rejects(h.projects.spawn('ordinary', input));
-  assert.equal(h.projects.list()[0]?.title, 'Payments');
-});
-
-test('a chat started without reportBack belongs to no project and reports nowhere', async (t) => {
-  const h = await ordinaryChat(t, { ...input, title: 'Payments' });
-  const chat = await h.projects.startChat('ordinary', { ...input, prompt: 'Port the client.' });
-  assert.equal(h.launched.at(-1)?.prompt, 'Port the client.');
-  assert.equal(h.launched.at(-1)?.framing?.systemAppend, `${CHAT_BRIEF}\nStarted by: Payments`);
-  assert.deepEqual(h.launched.at(-1)?.framing?.startedBy, {
-    appSessionId: 'ordinary',
-    title: 'Payments',
-    kind: 'chat',
-  });
-  await h.finish(chat.appSessionId, 'Ported.');
-  await drain();
-  assert.equal(h.sent.length, 0);
-  assert.deepEqual(h.projects.list(), []);
-  assert.deepEqual(h.state.saved, []);
-  // Nobody's thread, so the thread tools do not reach it.
-  assert.throws(() => h.projects.read('ordinary', chat.appSessionId), /has not spawned/);
-});
-
-test('threads and started chats cannot start chats, and one chat runs at most eight', async (t) => {
-  const { h, main } = await idleProject(t);
-  const thread = await h.projects.spawn(main, input);
-  await assert.rejects(h.projects.startChat(thread.appSessionId, input), /always report back/);
-
-  // Starts still in flight count, so a burst cannot run past the limit.
-  const gate = deferred();
-  h.state.bindGate = gate.promise;
-  const burst = Array.from({ length: 8 }, () => h.projects.startChat(main, input));
-  await assert.rejects(h.projects.startChat(main, input), /already has 8 chats/);
-  gate.resolve();
-  h.state.bindGate = undefined;
-  const chats = await Promise.all(burst);
-  await assert.rejects(h.projects.startChat(main, input), /already has 8 chats/);
-  await assert.rejects(
-    h.projects.startChat(chats[0]?.appSessionId ?? '', input),
-    /cannot start chats of its own/,
-  );
-  // One that finished no longer counts.
-  await h.finish(chats[0]?.appSessionId ?? '');
-  await h.projects.startChat(main, input);
-});
-
-test('durable project request identity avoids a duplicate root', async (t) => {
-  const h = await harness(t);
-  const first = await h.projects.create(input, 'request-1');
-  const repeat = await h.projects.create(input, 'request-1');
-  assert.equal(first.projectId, 'request-1');
-  assert.equal(repeat.projectId, 'request-1');
-  // The repeat must name the same conversation, or the caller opens nothing.
-  assert.ok(first.appSessionId);
-  assert.equal(repeat.appSessionId, first.appSessionId);
-  assert.equal(h.launched.length, 1);
-});
-
-test('a thread’s own question reaches its lead with its options, and the answer goes back at once', async (t) => {
-  const { h, main, child } = await projectWithThread(t);
-  await h.ask(child.appSessionId, 'ask-1', 'Which storage format?', [
-    { label: 'JSON' },
-    { label: 'SQLite' },
+test('PLAN.md sets the tasks of the record and LEAD.md, and both survive a restart', async (t) => {
+  const p = await projects(t);
+  const { id } = await p.create();
+  await p.ok({ type: 'project.file.write', projectId: id, path: 'PLAN.md', content: PLAN });
+  assert.deepEqual(p.snapshots.at(-1)?.[0]?.tasks, [
+    { id: 'T1', title: 'Draft', state: 'planned', workers: [] },
+    { id: 'T2', title: 'Review', state: 'planned', workers: [] },
   ]);
-  await drain();
-  assert.equal(h.sent.length, 1, 'the lead is woken once, with the question');
-  assert.match(h.sent[0]?.prompt ?? '', /\(thread [^)]+, question ask-1\):\nWhich storage format/);
-  assert.match(h.sent[0]?.prompt ?? '', /- JSON/);
-  assert.equal(h.projects.list()[0]?.threads[1]?.waiting, true);
+  assert.match((await p.read(id, 'LEAD.md')).content, /T2 Review, codex, planned/);
 
-  // A blind send would sit behind the question that is blocking the thread.
-  await assert.rejects(
-    h.projects.send(main, child.appSessionId, 'Carry on'),
-    /waiting on the question/,
-  );
-  // Answering must reach the waiting harness call, not the delivery queue.
-  assert.equal(
-    (await h.projects.answer(main, child.appSessionId, 'ask-1', ['JSON'])).answered,
-    true,
-  );
-  assert.equal(h.answered.at(-1)?.requestId, 'ask-1');
-  assert.equal(h.projects.list()[0]?.threads[1]?.waiting, false);
-  assert.equal(h.projects.list()[0]?.queued, 0);
-});
-
-test('a question answered in its thread stops asking the owner, and a late answer never lands on a newer one', async (t) => {
-  const { h, main, child } = await projectWithThread(t);
-  await h.ask(child.appSessionId, 'ask-1');
-  // Mid-turn, but stopped on its question: the owner is told it is waiting.
-  assert.equal(h.projects.read(main, child.appSessionId).questionId, 'ask-1');
-  assert.equal(h.projects.read(main, child.appSessionId).state, 'waiting');
-  // The person answers in the thread itself: no event says so, and the turn
-  // carries on. The owner must stop being told to answer it.
-  h.asking.delete(child.appSessionId);
-  await h.streaming(child.appSessionId, true);
-  assert.equal(h.projects.list()[0]?.threads[1]?.waiting, false);
-  // The thread then asks something else.
-  await h.ask(child.appSessionId, 'ask-2', 'Delete the old files?');
-
-  // The lead decided the first question, so its answer must not settle the second.
-  await assert.rejects(
-    h.projects.answer(main, child.appSessionId, 'ask-1', ['JSON']),
-    /no longer waiting on that question/,
-  );
-  await assert.rejects(h.projects.answer(main, child.appSessionId, '', ['yes']), /questionId/);
-  assert.deepEqual(h.answered, []);
-  assert.equal((await h.projects.answer(main, child.appSessionId, 'ask-2', ['no'])).answered, true);
-});
-
-test('threads stopped on questions for their lead leave it a delivery slot', async (t) => {
-  const { h, main } = await idleProject(t);
-  const threads = [
-    (await h.projects.spawn(main, input)).appSessionId,
-    (await h.projects.spawn(main, input)).appSessionId,
-  ];
-  for (const id of threads) await h.finish(id);
-  await drain();
-  await h.finish(main);
-  // The lead hands both threads more work, and those two turns take both slots.
-  for (const id of threads) await h.projects.send(main, id, 'Carry on.');
-  await drain();
+  p.restart();
+  const read = await p.ok({ type: 'project.read', projectId: id });
+  assert.ok(read.type === 'project.result');
   assert.deepEqual(
-    h.sent.slice(-2).map((item) => item.id),
-    threads,
+    read.project?.tasks.map((task) => task.id),
+    ['T1', 'T2'],
   );
-  // Each stops on a question only the lead can answer, so neither runs anything.
-  for (const [index, id] of threads.entries()) await h.ask(id, `ask-${String(index)}`);
-  await drain();
-  assert.equal(h.sent.at(-1)?.id, main, 'the lead is woken to answer them');
-  assert.match(h.sent.at(-1)?.prompt ?? '', /Which format/);
+  assert.deepEqual(
+    read.project?.tasks.map((task) => task.title),
+    ['Draft', 'Review'],
+  );
 });
 
-test('an outsized harness question is bounded to what the ledger will load', async (t) => {
-  const { h, child } = await projectWithThread(t);
-  await h.projects.observe({
-    type: 'question.requested',
-    question: {
-      appSessionId: child.appSessionId,
-      requestId: 'huge',
-      questions: Array.from({ length: 40 }, (_, index) => ({
-        index: index + 1_000,
-        question: 'q'.repeat(9_000),
-        options: Array.from({ length: 40 }, () => ({ label: 'o'.repeat(4_000) })),
-      })),
+test('a failed record save restores the previous plan or its absence', async (t) => {
+  const p = await projects(t);
+  const { id } = await p.create();
+  const write = { type: 'project.file.write', projectId: id, path: 'PLAN.md', content: PLAN };
+  const failSave = async () => {
+    throw new Error('Disk full');
+  };
+  const failure = t.mock.method(ProjectStore.prototype, 'save', failSave);
+  const initial = await p.send(write);
+  assert.ok('error' in initial && initial.error === 'Disk full');
+  assert.equal(existsSync(join(p.root, 'projects', id, 'PLAN.md')), false);
+  failure.mock.restore();
+  await p.ok(write);
+  const { version } = await p.read(id, 'PLAN.md');
+  t.mock.method(ProjectStore.prototype, 'save', failSave);
+  const edit = await p.send({ ...write, baseVersion: version, content: PLAN.replace('T2', 'T3') });
+  assert.ok('error' in edit && edit.error === 'Disk full');
+  p.restart();
+  assert.equal((await p.read(id, 'PLAN.md')).content, PLAN);
+  const saved = await p.ok({ type: 'project.read', projectId: id });
+  assert.ok(saved.type === 'project.result' && saved.project?.tasks[1].id === 'T2');
+});
+
+test('a replacement lead never sees a question appear after taking over', async (t) => {
+  const p = await projects(t);
+  const { id } = await p.create();
+  const root = join(p.root, 'projects');
+  const records = join(root, 'records.json');
+  const store = new ProjectStore(records);
+  let atHandoff: ReturnType<typeof store.load> | undefined;
+  const service = await ProjectService.open(root, () => {});
+  const open = fs.open;
+  const pending = t.mock.method(fs, 'open', async (...args: Parameters<typeof open>) => {
+    const file = await open(...args);
+    if (String(args[0]).startsWith(`${records}.`) && args[1] === 'wx') {
+      const close = file.close.bind(file);
+      file.close = async () => {
+        await close();
+        atHandoff = store.load();
+        await atHandoff;
+      };
+    }
+    return file;
+  });
+  syncBuiltinESMExports();
+  t.after(() => {
+    pending.mock.restore();
+    syncBuiltinESMExports();
+  });
+  await assert.rejects(
+    service.askQuestion(id, 'Ship?', ['Yes', 'No'], undefined, () => {
+      if (atHandoff !== undefined) throw new Error('Lead replaced');
+    }),
+    /Lead replaced/,
+  );
+  assert.ok(atHandoff, 'The replacement took over after the record was staged');
+  assert.deepEqual((await atHandoff)[0].waiting, []);
+  assert.deepEqual((await store.load())[0].waiting, []);
+});
+
+test('saving a pull request keeps a rename and question queued ahead of it', async (t) => {
+  const p = await projects(t);
+  const { id } = await p.create();
+  const store = new ProjectStore(join(p.root, 'projects', 'records.json'));
+  const [record] = await store.load();
+  record.tasks = [
+    {
+      id: 'T1',
+      state: 'working',
+      workers: [{ id: 'W1', label: 'builder', harness: 'claude', state: 'working' }],
     },
-  });
-  // The ledger is validated on load, so a question stored past its limits would
-  // refuse the whole file and take every project with it.
-  const stored = h.state.saved[0]?.threads[1]?.ask;
-  assert.ok(stored);
-  assert.ok(stored.questions.length <= LEDGER_LIMITS.askQuestions);
-  for (const item of stored.questions) {
-    assert.ok(item.index <= LEDGER_LIMITS.askIndex);
-    assert.ok(item.question.length <= LEDGER_LIMITS.askQuestionText);
-    assert.ok(item.options.length <= LEDGER_LIMITS.askOptions);
-    for (const option of item.options) assert.ok(option.length <= LEDGER_LIMITS.askOptionText);
-  }
-  assert.ok((h.state.saved[0]?.pending[0]?.text.length ?? 0) <= LEDGER_LIMITS.text);
+  ];
+  await store.save([record]);
+  const service = await ProjectService.open(join(p.root, 'projects'), () => {});
+  const version = await service.writeFile(id, 'PLAN.md', PLAN);
+  const url = 'https://example.org/repo/pull/42';
+  const current = () => {};
+  await Promise.all([
+    service.rename(id, 'Launch'),
+    service.askQuestion(id, 'Ship?', ['Yes', 'No'], 'T1', current),
+    service.recordPullRequest(
+      id,
+      service.leadRecord(id).tasks[0].workers[0],
+      version,
+      url,
+      current,
+    ),
+  ]);
+  const saved = service.leadRecord(id);
+  assert.equal(saved.name, 'Launch');
+  assert.equal(saved.waiting[0].text, 'Ship?');
+  assert.equal(saved.tasks[0].state, 'waiting on you');
+  assert.equal(saved.tasks[0].workers[0].pullRequestUrl, url);
 });
 
-test('a question that dies with its turn takes its wake off the queue', async (t) => {
-  const { h, child } = await projectWithThread(t);
-  await h.ask(child.appSessionId, 'ask-dead', 'Which format?', [{ label: 'JSON' }], false);
-  assert.equal(h.projects.list()[0]?.queued, 1);
+test('reopening recovers a first or changed plan and keeps the worker through an answer', async (t) => {
+  const p = await projects(t);
+  const { id } = await p.create();
+  const root = join(p.root, 'projects');
+  const path = join(root, id, 'PLAN.md');
+  const open = () => ProjectService.open(root, () => {});
+  await writeFile(path, PLAN);
+  const first = await open();
+  assert.deepEqual(
+    first.read(id).tasks.map((task) => task.id),
+    ['T1', 'T2'],
+  );
+  assert.match((await first.readFile(id, 'LEAD.md')).content, /T2 Review, codex, planned/);
 
-  // The turn ended before anyone answered, so the thread holds no question and
-  // waking its owner to answer one would send the answer nowhere.
-  await h.projects.observe({
-    type: 'interaction.cancelled',
-    appSessionId: child.appSessionId,
-    requestId: 'ask-dead',
-  });
-  await drain();
-  assert.equal(h.projects.list()[0]?.queued, 0);
-  assert.equal(h.projects.list()[0]?.threads[1]?.waiting, false);
-  assert.equal(h.sent.length, 0);
-});
-
-test('a delivery withdrawn before dispatch holds nothing and keeps what is still wanted', async (t) => {
-  const { h, id, main } = await idleProject(t);
-  const reporter = await h.projects.spawn(main, input);
-  const asker = await h.projects.spawn(main, input);
-  const gate = deferred();
-  h.state.gate = gate.promise;
-  // A report and a question are claimed together for the lead.
-  await h.finish(reporter.appSessionId, 'Parsed the config.');
-  await h.ask(asker.appSessionId, 'ask');
-  await tick();
-  // While the lead's setup is awaited, the question is withdrawn and the user
-  // stops the lead: no turn was dispatched, so nothing is uncertain.
-  await h.projects.observe({
-    type: 'interaction.cancelled',
-    appSessionId: asker.appSessionId,
-    requestId: 'ask',
-  });
-  await h.projects.userStopped(main);
-  gate.resolve();
-  await drain();
-  const project = h.projects.list()[0];
-  assert.equal(project?.uncertain, 0);
-  assert.equal(project?.error, undefined);
-  assert.equal(project?.queued, 1, 'the report waits; the withdrawn question is gone');
-
-  await h.projects.setPaused(id, false);
-  await drain();
-  assert.match(h.sent.at(-1)?.prompt ?? '', /Parsed the config/);
-  assert.doesNotMatch(h.sent.at(-1)?.prompt ?? '', /Which format/);
-});
-
-test('a question the thread replaced during admission never reaches the owner', async (t) => {
-  const { h, child } = await projectWithThread(t);
-  const gate = deferred();
-  h.state.gate = gate.promise;
-  await h.ask(child.appSessionId, 'ask-1');
-  await tick();
-  // Answered in the thread while its wake waits, then a different question.
-  h.asking.delete(child.appSessionId);
-  await h.streaming(child.appSessionId, true);
-  await h.ask(child.appSessionId, 'ask-2', 'Delete the old files?');
-  gate.resolve();
-  await drain();
-  assert.equal(h.sent.length, 1);
-  assert.doesNotMatch(h.sent[0]?.prompt ?? '', /Which format/);
-  assert.match(h.sent[0]?.prompt ?? '', /question ask-2\):\nDelete the old files/);
-});
-
-test("permission requests and the main chat's own question stay with the user", async (t) => {
-  const { h, main } = await idleProject(t);
-  await h.projects.observe({
-    type: 'approval.requested',
-    request: {
-      appSessionId: main,
-      requestId: 'approval',
-      kind: 'exec',
-      title: 'Run?',
-      detail: 'A command',
-      canAlwaysAllow: false,
-      raw: {},
+  const store = new ProjectStore(join(root, 'records.json'));
+  const [record] = await store.load();
+  record.tasks[0] = {
+    id: 'T1',
+    state: 'working',
+    workers: [
+      {
+        id: 'W1',
+        label: 'builder',
+        harness: 'claude',
+        state: 'working',
+        appSessionId: 'writer',
+        assignmentId: 'draft',
+      },
+    ],
+  };
+  await store.save([record]);
+  const working = await open();
+  const { waitingId } = await working.askQuestion(id, 'Ship?', ['Yes', 'No'], 'T1', () => {});
+  await writeFile(path, PLAN.replace('T2', 'T3'));
+  const changed = await open();
+  assert.deepEqual(changed.read(id).tasks, [
+    {
+      id: 'T1',
+      title: 'Draft',
+      state: 'waiting on you',
+      workers: [
+        {
+          id: 'W1',
+          title: 'Draft',
+          label: 'builder',
+          harness: 'claude',
+          state: 'working',
+          appSessionId: 'writer',
+        },
+      ],
     },
-  });
-  await h.ask(main, 'question', 'User decision?', [], false);
-  await drain();
-  assert.equal(h.sent.length, 0);
+    { id: 'T3', title: 'Review', state: 'planned', workers: [] },
+  ]);
+  assert.match((await changed.readFile(id, 'LEAD.md')).content, /T3 Review, codex, planned/);
+  await changed.answer(id, waitingId, 'Yes');
+  assert.equal(changed.read(id).tasks[0].state, 'working');
 });
 
-test('a queued startup failure wakes the lead and waits for thread_send to retry', async (t) => {
-  const { h, main } = await projectWithThread(t);
-  h.state.capacity = 'busy';
-  const queued = await h.projects.spawn(main, { ...input, title: 'Queued' });
-  h.state.createFailure = 'before-bind';
-  h.state.capacity = 'free';
-  h.projects.capacityChanged();
-  await drain();
-  assert.equal(h.projects.read(main, queued.appSessionId).state, 'failed');
-  assert.equal(h.projects.list()[0].paused, false);
-  assert.match(
-    h.sent[0].prompt,
-    /Queued failed: The harness refused to start.*Continue it with thread_send/,
+test('a derived LEAD refresh failure does not refuse a committed plan', async (t) => {
+  const p = await projects(t);
+  const { id } = await p.create();
+  const lead = join(p.root, 'projects', id, 'LEAD.md');
+  await rm(lead);
+  await mkdir(lead);
+  await p.ok({ type: 'project.file.write', projectId: id, path: 'PLAN.md', content: PLAN });
+  p.restart();
+  const saved = await p.ok({ type: 'project.read', projectId: id });
+  assert.ok(saved.type === 'project.result' && saved.project?.tasks.length === 2);
+  await rm(lead, { recursive: true });
+  await p.ok({ type: 'project.rename', projectId: id, name: 'Launch' });
+  assert.match((await p.read(id, 'LEAD.md')).content, /T2 Review, codex, planned/);
+});
+
+test('a refused PLAN.md changes neither the file nor the record', async (t) => {
+  const p = await projects(t);
+  const { id } = await p.create();
+  const reply = await p.send({
+    type: 'project.file.write',
+    projectId: id,
+    path: 'PLAN.md',
+    content: PLAN.replace('harness: codex', 'harness: claude'),
+  });
+  assert.ok('ok' in reply && !reply.ok && reply.type === 'project.file.result');
+  assert.match(reply.error, /review runs on another harness/);
+  const read = await p.send({ type: 'project.file.read', projectId: id, path: 'PLAN.md' });
+  assert.ok('ok' in read && !read.ok);
+});
+
+test('rename retitles LEAD.md; archive sets and clears archivedAt', async (t) => {
+  const p = await projects(t);
+  const { id } = await p.create();
+  await p.ok({ type: 'project.rename', projectId: id, name: '  Launch  ' });
+  assert.match((await p.read(id, 'LEAD.md')).content, /^# LEAD: Launch\n/);
+
+  const archived = await p.ok({ type: 'project.archive', projectId: id, archived: true });
+  assert.ok(archived.type === 'project.result' && archived.project?.archivedAt !== undefined);
+  const restored = await p.ok({ type: 'project.archive', projectId: id, archived: false });
+  assert.ok(restored.type === 'project.result' && restored.project);
+  assert.equal('archivedAt' in restored.project, false);
+});
+
+test('a changed lead harness leads from a new chat, and a start opened for the old one does not bind', async (t) => {
+  const p = await projects(t);
+  const { id } = await p.create();
+  const service = await p.service();
+  await service.bindLead(id, 'lead-1', { provider: 'droid' });
+
+  const same = await p.ok({ type: 'project.lead.set', projectId: id, lead: { provider: 'droid' } });
+  assert.ok(same.type === 'project.result');
+  assert.equal(same.project?.lead.appSessionId, 'lead-1');
+
+  const changed = await p.ok({
+    type: 'project.lead.set',
+    projectId: id,
+    lead: { provider: 'claude', modelId: 'opus' },
+  });
+  assert.ok(changed.type === 'project.result');
+  assert.deepEqual(changed.project?.lead, { provider: 'claude', modelId: 'opus' });
+  assert.deepEqual(changed.project?.earlierLeads, [{ provider: 'droid', appSessionId: 'lead-1' }]);
+
+  await assert.rejects(
+    service.bindLead(id, 'stale', { provider: 'droid' }),
+    /lead changed while its chat was starting/,
   );
-  assert.equal(
-    h.state.saved[0].threads.find((thread) => thread.appSessionId === queued.appSessionId)
-      ?.queuedSpawn?.phase,
-    'failed',
+  await service.bindLead(id, 'lead-2', { provider: 'claude', modelId: 'opus' });
+  assert.equal(service.find(id)?.lead.appSessionId, 'lead-2');
+  assert.equal(service.find(id)?.earlierLeads?.length, 1);
+});
+
+test('delete removes the record and its folder, and later commands say it is gone', async (t) => {
+  const p = await projects(t);
+  const kept = await p.create('Kept');
+  const { id } = await p.create();
+  await p.ok({ type: 'project.delete', projectId: id });
+  assert.equal(existsSync(join(p.root, 'projects', id)), false);
+  assert.deepEqual(
+    p.snapshots.at(-1)?.map((view) => view.id),
+    [kept.id],
   );
-  h.state.createFailure = undefined;
-  await h.projects.send(main, queued.appSessionId, 'Retry opening the session.');
-  await drain();
-  assert.equal(h.projects.read(main, queued.appSessionId).state, 'working');
+  const stored = JSON.parse(await readFile(join(p.root, 'projects', 'records.json'), 'utf8'));
+  assert.deepEqual(
+    stored.map((record: { id: string }) => record.id),
+    [kept.id],
+  );
+  const reply = await p.send({ type: 'project.read', projectId: id });
+  assert.ok('ok' in reply && !reply.ok);
+  assert.match(reply.error, /no longer exists/);
+});
+
+test('a resent request gets its first reply; a reused request id with other arguments is refused', async (t) => {
+  const p = await projects(t);
+  const command = {
+    type: 'project.create',
+    requestId: 'same',
+    name: 'Once',
+    goal: 'g',
+    cwd: p.root,
+    lead: { provider: 'droid' },
+  };
+  await p.handle(command);
+  await p.handle(command);
+  const [first, second] = p.events;
+  assert.deepEqual(first, second);
+  assert.equal(p.snapshots.at(-1)?.length, 1);
+
+  await p.handle({ ...command, name: 'Twice' });
+  assert.deepEqual(p.events.at(-1), {
+    type: 'project.result',
+    requestId: 'same',
+    ok: false,
+    error: 'Request identity was reused with different arguments.',
+  });
+});
+
+test('an invalid command gets a failure of its own result type, or an error without a request id', async (t) => {
+  const p = await projects(t);
+  await p.handle({ type: 'project.file.read', requestId: 'bad', projectId: 'p' });
+  assert.deepEqual(p.events.at(-1), {
+    type: 'project.file.result',
+    requestId: 'bad',
+    ok: false,
+    error: 'Invalid Projects command.',
+  });
+  await p.handle({ type: 'project.delete' });
+  assert.deepEqual(p.events.at(-1), {
+    type: 'error',
+    code: 'project.invalid_command',
+    message: 'Invalid Projects command.',
+  });
+  assert.equal(await p.handle({ type: 'session.list' }), false);
 });
