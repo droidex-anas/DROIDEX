@@ -702,7 +702,7 @@ function WatchPreview({ args, answer }: { args: Fields; answer: Answer }) {
             'Status',
             answer.kind === 'interrupted' ? `Interrupted while ${asked.toLowerCase()}` : asked,
           ],
-          ['Pull request', number === undefined ? undefined : `PR #${number}`],
+          ['Pull request', number === undefined ? undefined : `PR #${String(number)}`],
         ]}
       />
     );
