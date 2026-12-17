@@ -77,11 +77,13 @@ function PullRequestCard({ worker }: { worker: ProjectWorkerView }) {
     <OutputCard
       label={`Open pull request ${number}`}
       icon={
-        kind ? (
-          <PrStateIcon kind={kind} size={14} checks={pr.checks} />
-        ) : (
-          <GitPullRequest aria-hidden="true" className="size-icon-sm shrink-0 text-muted" />
-        )
+        <span className="flex shrink-0 text-muted">
+          {kind ? (
+            <PrStateIcon kind={kind} size={14} checks={pr.checks} plain />
+          ) : (
+            <GitPullRequest aria-hidden="true" className="size-icon-sm" />
+          )}
+        </span>
       }
       title={title || `Pull request ${number}`}
       preview={title && kind ? `${status} · ${number}` : status}

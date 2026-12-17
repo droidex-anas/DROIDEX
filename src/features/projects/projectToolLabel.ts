@@ -110,7 +110,14 @@ function labelTool(
       return phrase(failed, CHECKED, '', pr);
     }
     case 'set_wake':
-      return phrase(failed, ['Set', 'Setting', 'set'], 'a wake', wakeObject(args, result, task));
+      if (args.kind === 'pull-request')
+        return phrase(
+          failed,
+          ['Watching', 'Watching', 'watch'],
+          '',
+          `${watchedPullRequest(args, result, task)} for checks and reviews`,
+        );
+      return phrase(failed, ['Set', 'Setting', 'set'], 'a wake', wakeObject(args, result));
     case 'ask_user':
       return args.task
         ? phrase(failed, ASKED, 'you about', task)
@@ -155,16 +162,17 @@ function labelTool(
       return phrase(failed, ['Added', 'Adding', 'add'], 'a note:', cutTitle(args.title));
   }
 }
-function wakeObject(
+function watchedPullRequest(
   args: Record<string, unknown>,
   result: Record<string, unknown>,
   task: string,
 ): string {
-  if (args.kind === 'pull-request') {
-    const pr = pullNumber(result.url);
-    if (pr) return `on PR #${pr}`;
-    return args.task ? `on the PR for ${task}` : 'on a PR';
-  }
+  const pr = pullNumber(result.url);
+  if (pr) return `PR #${pr}`;
+  return args.task ? `the PR for ${task}` : 'a PR';
+}
+
+function wakeObject(args: Record<string, unknown>, result: Record<string, unknown>): string {
   if (args.kind === 'limit-reset') {
     const harness = PROVIDER_KINDS.find((kind) => kind === args.harness);
     return harness ? `at ${PROVIDER_LABELS[harness]}'s reset` : 'at a reset';

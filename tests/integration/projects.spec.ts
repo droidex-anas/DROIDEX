@@ -345,7 +345,8 @@ test("the lead's chip and the picker it opens name the same model", async ({ pag
   });
   const chip = page.getByRole('button', { name: /GLM-5\.3/ });
   await expect(chip).toHaveText('GLM-5.3 [Z.AI Coding Plan]');
-  await expect(chip).toHaveAttribute('title', 'Lead: Droid · GLM-5.3 [Z.AI Coding Plan]');
+  await chip.hover();
+  await expect(page.getByRole('tooltip')).toHaveText('Lead: Droid · GLM-5.3 [Z.AI Coding Plan]');
 
   await chip.click();
   const picker = page.getByRole('dialog', { name: 'Lead model' });

@@ -1,10 +1,13 @@
+import type { ReactNode } from 'react';
 import { FileDiff, GitPullRequest, Worktree } from '@droidex/icons';
 import type { ProjectWorkerView, ProviderKind } from '@droidex/protocol';
 import { shallowEqual, useStoreSelector } from '../../hooks/useStore';
-import { prKind } from '../../lib/github';
+import { prKind, prKindLabel } from '../../lib/github';
+import { describeLink } from '../../lib/linkPresentation';
 import { openExternal } from '../../lib/onboarding';
 import { shortModelName } from '../../components/ModelIcon';
 import { PrStateIcon } from '../../components/environment/GithubIcons';
+import { LinkPreviewCard } from '../../components/transcript/LinkPreviewCard';
 import { Chip } from '../../components/ui/Chip';
 import { Tooltip } from '../../components/ui/Tooltip';
 import type { PrChecksRollup } from '../../types/vcs';
@@ -31,9 +34,21 @@ function pullRequestNumber(url: string): string | undefined {
   return /\/pull\/(\d+)/.exec(url)?.[1];
 }
 
+/** A pull request's own hover card, the one its link shows everywhere in the app. */
+export function PullRequestHover({ url, children }: { url: string; children: ReactNode }) {
+  const link = describeLink(url);
+  if (!link) return children;
+  return (
+    <Tooltip variant="card" placement="bottom" label={<LinkPreviewCard href={url} link={link} />}>
+      {children}
+    </Tooltip>
+  );
+}
+
 /**
  * Opens a worker's pull request on GitHub. With what its chat or watch last
- * read of it, the mark tells its state and its checks.
+ * read of it, the checks dot tells how its checks went, and a pull request
+ * that is no longer open says so.
  */
 export function PullRequestChip({
   url,
@@ -43,19 +58,13 @@ export function PullRequestChip({
   read?: { state: string | undefined; isDraft: boolean; checks?: PrChecksRollup | null };
 }) {
   const number = pullRequestNumber(url);
+  const kind = read?.state ? prKind({ ...read, state: read.state }) : undefined;
+  const shown = number ? `#${number}` : 'PR';
   return (
-    <Tooltip label={url}>
+    <PullRequestHover url={url}>
       <Chip
         icon={
-          read?.state ? (
-            <PrStateIcon
-              kind={prKind({ ...read, state: read.state })}
-              size={14}
-              checks={read.checks}
-            />
-          ) : (
-            GitPullRequest
-          )
+          kind ? <PrStateIcon kind={kind} size={14} checks={read?.checks} plain /> : GitPullRequest
         }
         aria-label={number ? `Open pull request #${number}` : 'Open pull request'}
         onClick={() => {
@@ -63,9 +72,9 @@ export function PullRequestChip({
         }}
         className="shrink-0"
       >
-        {number ? `#${number}` : 'PR'}
+        {kind && kind !== 'open' ? `${shown} · ${prKindLabel(kind)}` : shown}
       </Chip>
-    </Tooltip>
+    </PullRequestHover>
   );
 }
 

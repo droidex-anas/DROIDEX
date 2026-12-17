@@ -33,6 +33,8 @@ export const ProjectTranscript = createContext<
       AgentSteps: ComponentType<{ events: TranscriptEvent[]; live: boolean }>;
       /** A task's name for the id a tool call carries. */
       taskName: (taskId: string) => string;
+      /** Words an agent wrote, such as a wake's note, with the ids in them as names. */
+      namesIn: (text: string) => string;
       /** What list_agents found: each task by name, its workers' faces and its state in words. */
       Agents: ComponentType<{ result: Record<string, unknown> }>;
       ReplyOutputs: ComponentType<{ id: string }>;

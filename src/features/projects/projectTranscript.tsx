@@ -1,4 +1,5 @@
-import type { ProjectView } from '@droidex/protocol';
+import { Clock } from '@droidex/icons';
+import { canonicalPrUrl, type ProjectView } from '@droidex/protocol';
 import {
   PROJECT_WAKE_PREFIX,
   projectWakeNotices,
@@ -9,12 +10,12 @@ import {
   type DescribeWake,
   type ProjectNotices,
 } from '../../components/transcript/chatNoticeText';
-import { ProjectAgentAvatar } from './ProjectAgentAvatar';
+import { AvatarSlot, ProjectAgentAvatar } from './ProjectAgentAvatar';
 import { AgentsDetail } from './AgentsDetail';
 import { AgentSteps } from './AgentSteps';
-import { REPORTED, workerWake } from './leadConversation';
-import { ReportCard, WorkerQuestion } from './WorkerNotices';
-import { findTask, findWorker, leadAgent, sidecarName, taskName } from './projectNames';
+import { pullRequestChange, REPORTED, workerWake } from './leadConversation';
+import { PullRequestWake, ReportCard, WorkerQuestion } from './WorkerNotices';
+import { findTask, findWorker, leadAgent, namesIn, sidecarName, taskName } from './projectNames';
 import { ProjectUpdate, ReplyOutputs } from './ProjectUpdate';
 import { projectToolLabel } from './projectToolLabel';
 import { projectSteps } from './projectSteps';
@@ -34,9 +35,19 @@ const GOAL = /^goal: (.+?(?:[.!?](?=\s)|$))/m;
 const CONTINUES = /^(.+?): ([\s\S]*?)DROIDEX continues (.+) on (\S[^\n]*) then\.$/;
 const RETRIES = /^(.+?): DROIDEX tries again to continue (.+) after its reset\.$/;
 const LEAD_STOPPED = /^You stopped: ([\s\S]+?) Carry on from where you were\.$/;
+// Match the harness and Droid profile labels written by leadTools.ts.
+const LIMIT_RESET =
+  /^(?:Droid(?: Alt(?: 2)?)?|Claude Code|Codex|Devin|OpenCode) limit reset: ([\s\S]+)$/;
 const WAITED = 'The user chose to wait for the reset.';
 const WOKE = 'The lead woke at the time it set';
 const RESET = 'The lead woke after a limit reset';
+// How the sidecar heads a watched pull request's change (projectMessages.ts).
+const PULL_REQUEST_WAKE = 'A pull request you watch changed';
+const CLOCK = (
+  <AvatarSlot>
+    <Clock className="size-icon-sm" />
+  </AvatarSlot>
+);
 
 /**
  * All a Project's transcript reads of it: its lead's harness, and each task's
@@ -93,8 +104,14 @@ export function projectTranscriptFor(project: ProjectView) {
     };
   };
 
-  // A note the sidecar set reads with names; one it did not, or cannot be read, is only a label.
+  // A note the sidecar set reads with names; the lead's own words follow its row,
+  // and only a note of several lines opens onto the rest.
   const describeTime = (note: string): ChatNotice => {
+    const notice = timeNotice(note);
+    if (notice.body.includes('\n')) return { ...notice, mark: CLOCK };
+    return { lead: notice.lead, body: '', preview: notice.body || undefined, mark: CLOCK };
+  };
+  const timeNotice = (note: string): ChatNotice => {
     const text = note.trim();
     const continues = CONTINUES.exec(text);
     if (continues) {
@@ -118,12 +135,30 @@ export function projectTranscriptFor(project: ProjectView) {
     const stopped = LEAD_STOPPED.exec(text);
     if (stopped) return { lead: RESET, body: `The lead stopped: ${stopped[1]}` };
     if (text.startsWith(WAITED)) return { lead: RESET, body: WAITED };
-    return { lead: WOKE, body: '' };
+    const reset = LIMIT_RESET.exec(text);
+    if (reset) return { lead: RESET, body: namesIn(project, reset[1]) };
+    return { lead: WOKE, body: namesIn(project, text) };
+  };
+
+  const describePullRequest = (body: string): ChatNotice => {
+    const change = pullRequestChange(body);
+    if (!change) return { lead: 'A watched pull request changed', body: '' };
+    const url = canonicalPrUrl(change.url);
+    const worker = project.tasks
+      .flatMap((task) => task.workers)
+      .find((known) => known.pullRequestUrl && canonicalPrUrl(known.pullRequestUrl) === url);
+    const note = change.note && namesIn(project, change.note);
+    return {
+      lead: `PR #${change.number} ${change.changes.map(({ said }) => said).join(' · ')}`,
+      body: '',
+      row: <PullRequestWake project={project} worker={worker} change={{ ...change, note }} />,
+    };
   };
 
   const describeWake: DescribeWake = (head, body, wake) => {
     if (head === WORKER_WAKE) return describeReport(body, wake);
     if (head === TIME_WAKE) return describeTime(body);
+    if (head === PULL_REQUEST_WAKE) return describePullRequest(body);
     return { lead: head, body };
   };
 
@@ -166,6 +201,7 @@ export function projectTranscriptFor(project: ProjectView) {
     AgentSteps,
     ReplyOutputs,
     taskName: (taskId: string) => taskName(project, taskId),
+    namesIn: (text: string) => namesIn(project, text),
     Agents: function Agents({ result }: { result: Record<string, unknown> }) {
       return <AgentsDetail project={project} result={result} />;
     },

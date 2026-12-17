@@ -48,7 +48,8 @@ function Notice({ notice }: { notice: ChatNotice }) {
     return (
       <RowLine>
         {notice.mark ?? MARK}
-        <RowVerb className="min-w-0 truncate">{notice.lead}</RowVerb>
+        <RowVerb className={notice.preview ? undefined : 'min-w-0 truncate'}>{notice.lead}</RowVerb>
+        {notice.preview && <RowObject title={notice.preview}>{notice.preview}</RowObject>}
       </RowLine>
     );
   return (
@@ -64,7 +65,7 @@ function Notice({ notice }: { notice: ChatNotice }) {
         <RowObject>{notice.preview ?? messagePreview(notice.body)}</RowObject>
         <Caret open={open} />
       </RowToggle>
-      <RowBody open={open}>
+      <RowBody open={open} under={notice.mark ? 'avatar' : 'icon'}>
         <ToolPanel tone="quiet" className="text-prose">
           <MessageBody text={notice.body} live={false} />
         </ToolPanel>

@@ -1,5 +1,5 @@
 import { createContext } from 'react';
-import type { TranscriptEvent } from '@droidex/protocol';
+import { githubPrUrl, type TranscriptEvent } from '@droidex/protocol';
 import {
   PROJECT_WAKE_PREFIX,
   projectWakeSections,
@@ -64,6 +64,54 @@ export function workerWake(body: string): WorkerWake | undefined {
       .trim(),
     options: lines.filter(isOption).map((entry) => entry.slice(2).trim()),
     permission,
+  };
+}
+
+// How the pull request watcher words what changed (ProjectWakeQueue.changes),
+// with the note the lead set on the wake after it (ProjectService.firePullRequestWake).
+const WATCHED = /^(https:\/\/\S+?)(?:: ([\s\S]*)|\s|$)/;
+const REVIEW = 'review decision is now ';
+const REVIEW_DECISIONS = new Map([
+  ['APPROVED', 'approved'],
+  ['CHANGES_REQUESTED', 'changes requested'],
+  ['REVIEW_REQUIRED', 'review required'],
+  ['none', 'review cleared'],
+]);
+// The changes that ask someone to act.
+const NEEDS_WORK = new Set(['checks failed', 'changes requested']);
+
+export interface PullRequestChange {
+  url: string;
+  number: string;
+  changes: { said: string; warn: boolean }[];
+  note?: string;
+}
+
+/** What changed on a watched pull request, from its wake section; undefined for other words. */
+export function pullRequestChange(body: string): PullRequestChange | undefined {
+  const watched = WATCHED.exec(body.trim());
+  if (!watched) return undefined;
+  const [, url, text = ''] = watched;
+  const number = githubPrUrl.exec(url)?.[1];
+  if (!number) return undefined;
+  const note = /\. \(([\s\S]*)\)$/.exec(text);
+  const reasons = note ? text.slice(0, note.index) : text.replace(/\.$/, '');
+  const changes = reasons
+    .split('; ')
+    .filter(Boolean)
+    .map((reason) => {
+      let said = reason;
+      if (reason.startsWith(REVIEW)) {
+        const decision = reason.slice(REVIEW.length);
+        said = REVIEW_DECISIONS.get(decision) ?? decision.toLowerCase().replaceAll('_', ' ');
+      }
+      return { said, warn: NEEDS_WORK.has(said) };
+    });
+  return {
+    url,
+    number,
+    changes,
+    ...(note?.[1] && { note: note[1] }),
   };
 }
 

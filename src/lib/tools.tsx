@@ -452,10 +452,13 @@ export function prWatchLabel(
 ): ToolCallLabel {
   const watch = recordOf(result.watch);
   const pr = pullNumber(watch.prNumber) ?? pullNumber(watch.prUrl) ?? pullNumber(args.pr);
-  let verbs: Verbs = ['Enabled', 'Enabling', 'enable'];
-  if (tool === 'pr_watch_status') verbs = CHECKED;
-  else if (args.enabled === false) verbs = ['Turned off', 'Turning off', 'turn off'];
-  return phrase(failed, verbs, 'Auto-fix PR', pr ? `on PR #${pr}` : '');
+  if (tool === 'pr_watch_status')
+    return phrase(failed, CHECKED, 'Auto-fix', pr ? `on PR #${pr}` : '');
+  const verbs: Verbs =
+    args.enabled === false
+      ? ['Turned off', 'Turning off', 'turn off']
+      : ['Turned on', 'Turning on', 'turn on'];
+  return phrase(failed, verbs, 'Auto-fix', pr ? `for PR #${pr}` : '');
 }
 
 export function cutTitle(value: unknown): string {

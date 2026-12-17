@@ -1,8 +1,8 @@
-import { useContext, useState } from 'react';
-import { Check } from '@droidex/icons';
+import { Fragment, useContext, useState } from 'react';
+import { Check, GitPullRequest } from '@droidex/icons';
 import type { ProjectView, ProjectWorkerView } from '@droidex/protocol';
 import { MessageBody } from '../../components/MessageBody';
-import { Caret, firstLine } from '../../components/transcript/primitives';
+import { Caret, firstLine, openLink } from '../../components/transcript/primitives';
 import {
   RowBody,
   RowButton,
@@ -15,10 +15,17 @@ import {
 import { Button } from '../../components/ui/Button';
 import { Card } from '../../components/ui/Card';
 import { CurrentProject } from './currentProject';
-import { answerWords, argsOf, LeadThread, REPORTED, type WorkerWake } from './leadConversation';
-import { ProjectAgentAvatar } from './ProjectAgentAvatar';
+import {
+  answerWords,
+  argsOf,
+  LeadThread,
+  REPORTED,
+  type PullRequestChange,
+  type WorkerWake,
+} from './leadConversation';
+import { AvatarSlot, ProjectAgentAvatar } from './ProjectAgentAvatar';
 import { leadAgent, workerAgent } from './projectNames';
-import { FilesChip, PullRequestChip, useWorkerPullRequest } from './TaskBadges';
+import { FilesChip, PullRequestChip, PullRequestHover, useWorkerPullRequest } from './TaskBadges';
 
 type Question = Extract<WorkerWake, { kind: 'question' }>;
 type Report = Extract<WorkerWake, { kind: 'report' }>;
@@ -219,6 +226,83 @@ function ReportChips({ worker, onOpen }: { worker: ProjectWorkerView; onOpen: ()
     <div className="flex items-center gap-1 pl-3.5">
       {pullRequest && <PullRequestChip url={pullRequest.url} read={pullRequest} />}
       {files > 0 && <FilesChip count={files} onOpen={onOpen} />}
+    </div>
+  );
+}
+
+/* A watched pull request that changed: the face of the worker that opened it,
+   or the pull request mark when no worker did, "PR #12" with the pull
+   request's own hover card, and what changed in words. A worker's row opens
+   that worker. The note the lead left on the watch sits under it, on the
+   lead's line, as its answer sits under a question. */
+export function PullRequestWake({
+  project,
+  worker,
+  change,
+}: {
+  project: ProjectView;
+  worker: ProjectWorkerView | undefined;
+  change: PullRequestChange;
+}) {
+  const thread = useContext(LeadThread);
+  const opensWorker = worker !== undefined && thread !== null;
+  const label = `PR #${change.number}`;
+  const line = (
+    <>
+      {worker ? (
+        <ProjectAgentAvatar agent={workerAgent(worker)} />
+      ) : (
+        <AvatarSlot>
+          <GitPullRequest className="size-icon-sm" />
+        </AvatarSlot>
+      )}
+      <PullRequestHover url={change.url}>
+        {opensWorker ? (
+          <RowVerb>{label}</RowVerb>
+        ) : (
+          <a
+            href={change.url}
+            onClick={(event) => {
+              openLink(event, change.url);
+            }}
+            className="inline-link shrink-0 text-secondary"
+          >
+            {label}
+          </a>
+        )}
+      </PullRequestHover>
+      <span className="min-w-0 truncate text-muted">
+        {change.changes.map(({ said, warn }) => (
+          <Fragment key={said}>
+            {' · '}
+            <span className={warn ? 'text-warning' : undefined}>{said}</span>
+          </Fragment>
+        ))}
+      </span>
+    </>
+  );
+  return (
+    <div>
+      {opensWorker ? (
+        <RowButton
+          onClick={() => {
+            thread.openWorker(worker.id);
+          }}
+        >
+          {line}
+        </RowButton>
+      ) : (
+        <RowLine>{line}</RowLine>
+      )}
+      {change.note && (
+        <div className="mt-1.5 pl-6">
+          <RowLine>
+            <ProjectAgentAvatar agent={leadAgent(project)} />
+            <RowVerb>Lead&apos;s note:</RowVerb>
+            <RowObject title={change.note}>{change.note}</RowObject>
+          </RowLine>
+        </div>
+      )}
     </div>
   );
 }
