@@ -38,7 +38,11 @@ const reading = (
  * A ProjectService on a temporary profile under mocked time, a queue over it,
  * and a lead and `gh` the test controls. `restart` is an app restart.
  */
-async function wakeQueue(t: TestContext, tasks: ProjectTask[] = []) {
+async function wakeQueue(
+  t: TestContext,
+  tasks: ProjectTask[] = [],
+  autoFixWatching: (url: string) => boolean = () => false,
+) {
   t.mock.timers.enable({
     apis: ['setTimeout', 'setInterval', 'Date'],
     now: Date.UTC(2026, 11, 12, 9),
@@ -75,6 +79,7 @@ async function wakeQueue(t: TestContext, tasks: ProjectTask[] = []) {
         },
       },
       (_id, problem) => problems.push(problem),
+      autoFixWatching,
     );
     queue.start();
   };
@@ -452,6 +457,29 @@ function pollRecorded(p: Awaited<ReturnType<typeof wakeQueue>>): boolean {
   const wake = p.service.find(p.id)?.wakes[0];
   return wake?.kind === 'pull-request' && wake.seen !== undefined;
 }
+
+test('Auto-fix owns failed check wakes while the lead still hears when checks pass and review changes', async (t) => {
+  const p = await wakeQueue(t, [], (url) => url === PR);
+  await p.service.setWake(p.id, { id: 'pr', kind: 'pull-request', url: PR, note: 'n' });
+  await p.until(() => pollRecorded(p));
+
+  p.gh.next = reading('failed');
+  p.advance(POLL_MS);
+  await p.until(() => {
+    const wake = p.service.find(p.id)?.wakes[0];
+    return wake?.kind === 'pull-request' && wake.seen?.checks === 'failed';
+  });
+  assert.equal(p.service.find(p.id)?.inbox.length, 0);
+  assert.equal(p.prompts.length, 0);
+
+  p.gh.next = reading('passed', 'APPROVED');
+  p.advance(POLL_MS);
+  await p.until(() => p.service.find(p.id)?.inbox.length === 1);
+  assert.match(
+    p.service.find(p.id)?.inbox[0]?.text ?? '',
+    /checks passed; review decision is now APPROVED/,
+  );
+});
 
 for (const [name, after, said] of [
   ['failing checks', reading('failed'), /checks failed/],

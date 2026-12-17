@@ -76,6 +76,7 @@ export class ProjectWakeQueue {
     private readonly pullRequests: PullRequestPort,
     /** A problem the user should hear about: the lead cannot be woken, or a pull request cannot be read. */
     private readonly failed: (projectId: string, message: string) => void,
+    private readonly autoFixWatching: (prUrl: string) => boolean,
   ) {}
 
   /** Picks up what a restart left behind: stored wakes now due, and wakes waiting for the lead. */
@@ -331,7 +332,7 @@ export class ProjectWakeQueue {
         return;
       }
       watch.problems.delete(wakeId);
-      const reasons = changes(wake.seen, reading);
+      const reasons = changes(wake.seen, reading, this.autoFixWatching(url));
       if (reasons.length)
         await this.projects.firePullRequestWake(
           projectId,
@@ -359,17 +360,21 @@ export class ProjectWakeQueue {
 /**
  * What a poll shows that the lead asked to hear about. The first poll only
  * records the pull request's state, so a wake never fires for what was
- * already true when it was set.
+ * already true when it was set. While Auto-fix watches the pull request, the
+ * chat it wakes fixes failing checks, so the lead is not woken for them too.
  */
 function changes(
   before: PullRequestSeen | undefined,
   reading: Extract<PullRequestReading, { status: 'ok' }>,
+  autoFixWatching: boolean,
 ): string[] {
   if (reading.state !== 'OPEN') return [reading.state === 'MERGED' ? 'merged' : 'closed'];
   if (!before) return [];
   const reasons: string[] = [];
-  if (reading.checks === 'failed' && before.checks !== 'failed') reasons.push('checks failed');
-  else if (before.checks !== 'passed' && reading.checks === 'passed') reasons.push('checks passed');
+  if (reading.checks === 'failed' && before.checks !== 'failed') {
+    if (!autoFixWatching) reasons.push('checks failed');
+  } else if (before.checks !== 'passed' && reading.checks === 'passed')
+    reasons.push('checks passed');
   if (reading.review !== before.review)
     reasons.push(`review decision is now ${reading.review || 'none'}`);
   return reasons;

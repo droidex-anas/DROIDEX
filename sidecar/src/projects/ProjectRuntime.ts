@@ -22,6 +22,7 @@ import { isApprovalOutcome } from '../permissionOutcomes.js';
 import { git } from '../gitWorktrees.js';
 import type { LibraryService } from '../library/LibraryService.js';
 import type { PrWatchPort } from '../pullRequests/prWatchTools.js';
+import type { PrAutoFixService } from '../pullRequests/PrAutoFixService.js';
 import { sessionFilePath } from '../history.js';
 import { hasDroidLogin } from '../providers/droid/droidLogin.js';
 import type { ProviderApprovalRequest } from '../providers/interactions.js';
@@ -173,9 +174,15 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
     private readonly failed: (projectId: string, message: string) => void,
     private readonly portRanges = new PortRanges(),
     private readonly library?: LibraryService,
-    private readonly prAutoFix?: PrWatchPort,
+    private readonly prAutoFix?: PrWatchPort & Pick<PrAutoFixService, 'watching'>,
   ) {
-    this.queue = new ProjectWakeQueue(projects, this, pullRequests, failed);
+    this.queue = new ProjectWakeQueue(
+      projects,
+      this,
+      pullRequests,
+      failed,
+      (url) => this.prAutoFix?.watching(url) ?? false,
+    );
     manager.projectInteractions.consumeProjectGrant = this.consumeGrant;
     manager.projectInteractions.isProjectGate = this.isGate;
     manager.projectInteractions.onPermissionAnswered = this.permissionAnswered;
