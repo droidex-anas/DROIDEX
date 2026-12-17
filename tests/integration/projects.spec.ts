@@ -330,12 +330,51 @@ test('a long lead chat scrolls inside the view and keeps the composer on screen'
   await expect(page.getByTestId('project-panel')).toBeInViewport();
 });
 
-test("the lead's chip names the model its harness defaults to", async ({ page }) => {
-  const bridge = await openProject(page);
-  bridge.emit({ type: 'catalog.updated', catalog: 'models', items: [GLM] });
+test("the lead's chip and the picker it opens name the same model", async ({ page }) => {
+  const bridge = await openProject(page, {
+    project: { ...PROJECT, lead: { provider: 'droid', modelId: GLM.id } },
+  });
+  const minimax = { id: 'minimax-m3', displayName: 'MiniMax M3', isCustom: false };
+  bridge.emit({ type: 'catalog.updated', catalog: 'models', items: [GLM, minimax] });
+  const ready = { readiness: 'ready', models: [] } as const;
+  bridge.emit({
+    type: 'provider.status',
+    statuses: [
+      { provider: 'droid', ...ready },
+      { provider: 'claude', readiness: 'unauthenticated', models: [] },
+      { provider: 'codex', ...ready },
+    ],
+  });
   const chip = page.getByRole('button', { name: /GLM-5\.3/ });
-  await expect(chip).toHaveText('GLM-5.3');
+  await expect(chip).toHaveText('GLM-5.3 [Z.AI Coding Plan]');
   await expect(chip).toHaveAttribute('title', 'Lead: Droid · GLM-5.3 [Z.AI Coding Plan]');
+
+  await chip.click();
+  const picker = page.getByRole('dialog', { name: 'Lead model' });
+  await expect(picker.getByRole('option', { selected: true })).toHaveText(
+    'GLM-5.3 [Z.AI Coding Plan]',
+  );
+  // A new model restarts the lead, so the arrows only move the highlight:
+  // closing sends nothing, nor does choosing the model the lead runs on.
+  await page.keyboard.press('ArrowDown');
+  await expect(picker.getByRole('option', { selected: true })).toHaveText('MiniMax M3');
+  await page.keyboard.press('Escape');
+  await expect(picker).toBeHidden();
+  await chip.click();
+  await picker.getByRole('option', { selected: true }).click();
+  // Enter chooses the highlighted model, once.
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  await expect.poll(() => bridge.leadSets).toEqual([{ provider: 'droid', modelId: 'minimax-m3' }]);
+
+  // A harness that cannot run takes focus, so its reason can be read, and is never chosen.
+  const droid = picker.getByRole('radio', { name: 'Droid' });
+  await droid.focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(picker.getByRole('radio', { name: /Claude/ })).toBeFocused();
+  await expect(droid).toBeChecked();
+  await page.keyboard.press('ArrowRight');
+  await expect(picker.getByRole('radio', { name: 'Codex' })).toBeChecked();
 });
 
 test('Open on a handoff the lead read shows it in the Tasks panel, even when hidden', async ({

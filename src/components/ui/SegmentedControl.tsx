@@ -19,12 +19,16 @@ export interface Segment<T extends string | number> {
   /** The face of an icon-less segment, which names it; defaults to the label. */
   text?: string;
   icon?: IconComponent;
+  /** A brand mark drawn in its own colours, in place of an icon. */
+  mark?: ReactNode;
   /** Extra classes for the icon, such as a flip for a reversed direction. */
   iconClassName?: string;
   /** Tabular figures for a numeric text face. */
   numeric?: boolean;
   /** After the face, such as a count. */
   trailing?: ReactNode;
+  /** Cannot be chosen now: dimmed and skipped by the arrows, its label saying why. */
+  disabled?: boolean;
 }
 
 /** A ⋯ segment ending the row, with a menu of the choices its segments leave out. */
@@ -49,6 +53,8 @@ interface TrackProps<T extends string | number> {
   fill?: boolean;
   /** Shows the value but takes no picks, as a read-only panel does. */
   disabled?: boolean;
+  /** The chosen icon segment shows its word beside its icon, so many choices fit one row. */
+  nameChosen?: boolean;
   /** Where the segments' tooltips open: `bottom` in a top row. */
   tooltipPlacement?: Side;
   /** Layout only. */
@@ -86,6 +92,7 @@ function Track<T extends string | number>({
   fill = false,
   disabled = false,
   tooltipPlacement,
+  nameChosen = false,
   className,
   tabId,
   panelId,
@@ -98,32 +105,49 @@ function Track<T extends string | number>({
 }) {
   const trackRef = useRef<HTMLDivElement>(null);
   const groupRef = useRef<HTMLDivElement>(null);
-  // Where the thumb stood when a pick moved it; a change from elsewhere just lands.
-  const leavingRef = useRef<DOMRect | null>(null);
+  // Where the thumb and the icons stood when a pick moved them; a change from
+  // elsewhere just lands.
+  const leavingRef = useRef<{ thumb: DOMRect | undefined; faces: number[] } | null>(null);
   const current = options.findIndex((option) => option.value === value);
-  const hasIcons = options.some((option) => option.icon);
+  const hasIcons = options.some((option) => option.icon !== undefined || option.mark !== undefined);
 
   useLayoutEffect(() => {
     const from = leavingRef.current;
     leavingRef.current = null;
-    const thumb = trackRef.current?.querySelector<HTMLElement>('[data-thumb]');
-    if (!from || !thumb || prefersReducedMotion()) return;
-    const to = thumb.getBoundingClientRect();
-    const scale = from.width / to.width;
-    thumb.animate(
-      {
-        transform: [
-          `translateX(${String(from.left - to.left)}px) scaleX(${String(scale)})`,
-          'none',
-        ],
-      },
-      THUMB_SLIDE,
-    );
+    const track = trackRef.current;
+    if (!from || !track || prefersReducedMotion()) return;
+    const thumb = track.querySelector<HTMLElement>('[data-thumb]');
+    if (from.thumb && thumb) {
+      const to = thumb.getBoundingClientRect();
+      const scale = from.thumb.width / to.width;
+      thumb.animate(
+        {
+          transform: [
+            `translateX(${String(from.thumb.left - to.left)}px) scaleX(${String(scale)})`,
+            'none',
+          ],
+        },
+        THUMB_SLIDE,
+      );
+    }
+    // A named choice widens its segment, so the icons beside it glide to their new places.
+    track.querySelectorAll<HTMLElement>('[data-face]').forEach((face, index) => {
+      const shift = (from.faces[index] ?? 0) - face.getBoundingClientRect().left;
+      if (Math.abs(shift) > 0.5)
+        face.animate({ transform: [`translateX(${String(shift)}px)`, 'none'] }, THUMB_SLIDE);
+    });
+    track.querySelector('[data-word]')?.animate({ opacity: [0, 1] }, THUMB_SLIDE);
   }, [value, more?.value]);
 
   const noteThumb = () => {
-    leavingRef.current =
-      trackRef.current?.querySelector('[data-thumb]')?.getBoundingClientRect() ?? null;
+    const track = trackRef.current;
+    leavingRef.current = {
+      thumb: track?.querySelector('[data-thumb]')?.getBoundingClientRect(),
+      faces: Array.from(
+        track?.querySelectorAll('[data-face]') ?? [],
+        (face) => face.getBoundingClientRect().left,
+      ),
+    };
   };
   const choose = (next: T) => {
     noteThumb();
@@ -135,15 +159,16 @@ function Track<T extends string | number>({
       groupRef.current?.querySelectorAll<HTMLElement>(`[role="${role}"]`) ?? [],
     );
     // The arrows step from the focused segment: a shortcut may have moved the
-    // choice while focus stayed.
+    // choice while focus stayed. One that cannot be chosen only takes focus,
+    // so its reason is there to read.
     const from = current === -1 ? -1 : segments.findIndex((segment) => segment === event.target);
-    const next = stepIndex(event.key, from, options.length, role === 'radio');
-    if (next === null) return;
+    const step = stepIndex(event.key, from, options.length, role === 'radio');
+    if (step === null) return;
     event.preventDefault();
-    if (disabled) return;
-    const option = options[next];
-    if (option.value !== value) choose(option.value);
-    segments[next]?.focus();
+    const target = options.at(step);
+    if (disabled || !target) return;
+    if (!target.disabled && target.value !== value) choose(target.value);
+    segments[step]?.focus();
   };
 
   return (
@@ -166,6 +191,9 @@ function Track<T extends string | number>({
         {options.map((option, index) => {
           const chosen = index === current;
           const numeric = option.numeric ?? typeof option.value === 'number';
+          const glyph = option.icon !== undefined || option.mark !== undefined;
+          const named = glyph && nameChosen && chosen;
+          const off = disabled || option.disabled === true;
           const button = (
             <button
               type="button"
@@ -174,26 +202,27 @@ function Track<T extends string | number>({
               aria-selected={role === 'tab' ? chosen : undefined}
               id={tabId?.(option.value)}
               aria-controls={panelId}
-              aria-label={option.icon ? option.label : undefined}
-              aria-disabled={disabled || undefined}
+              aria-label={glyph ? option.label : undefined}
+              aria-disabled={off || undefined}
               tabIndex={chosen || (current === -1 && index === 0) ? 0 : -1}
               onClick={() => {
-                if (!disabled && !chosen) choose(option.value);
+                if (!off && !chosen) choose(option.value);
               }}
               className={cn(
-                segmentClass(chosen, disabled, padding(fill, option.icon !== undefined)),
+                segmentClass(chosen, off, padding(fill, glyph && !named)),
                 numeric && 'tabular-nums',
+                option.disabled && 'cursor-not-allowed opacity-40',
               )}
             >
-              {faceOf(option, fill)}
+              {faceOf(option, fill, named)}
               {option.trailing}
               {chosen && <Thumb />}
             </button>
           );
           // Icons share the row; among them a word takes only its own width.
           const width =
-            option.icon || (fill && !hasIcons) ? 'flex min-w-0 flex-1' : 'flex shrink-0';
-          return option.icon || option.text !== undefined ? (
+            (glyph && !named) || (fill && !hasIcons) ? 'flex min-w-0 flex-1' : 'flex shrink-0';
+          return glyph || option.text !== undefined ? (
             <Tooltip
               key={option.value}
               label={option.label}
@@ -298,11 +327,29 @@ function Thumb() {
   );
 }
 
-function faceOf<T extends string | number>(option: Segment<T>, fill: boolean): ReactNode {
-  if (option.icon) {
-    return <option.icon aria-hidden className={cn('size-icon-sm', option.iconClassName)} />;
-  }
+function faceOf<T extends string | number>(
+  option: Segment<T>,
+  fill: boolean,
+  named: boolean,
+): ReactNode {
   const text = option.text ?? option.label;
+  if (option.icon || option.mark) {
+    return (
+      <>
+        <span data-face className="flex shrink-0">
+          {option.mark ??
+            (option.icon && (
+              <option.icon aria-hidden className={cn('size-icon-sm', option.iconClassName)} />
+            ))}
+        </span>
+        {named && (
+          <span data-word className="truncate">
+            {text}
+          </span>
+        )}
+      </>
+    );
+  }
   // Only a shared row can squeeze a face, so only there does it need a box to truncate in.
   return fill ? <span className="truncate">{text}</span> : text;
 }
