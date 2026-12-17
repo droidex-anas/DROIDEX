@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from 'react';
+import { Tooltip } from '../ui/Tooltip';
 import { Gauge, X } from '@droidex/icons';
 
 import { DROID_PROFILE_LOGINS, PROVIDER_LABELS } from '../../features/providers/providerIdentity';
@@ -169,7 +170,9 @@ function MeterRow({ meter, stale, now }: { meter: UsageMeter; stale: boolean; no
         </span>
         <span className="flex min-w-0 items-baseline gap-1 text-muted">
           {resetsIn && meter.resetsAt !== undefined && (
-            <span title={`Resets ${formatResetTime(meter.resetsAt, now)}`}>{resetsIn}</span>
+            <Tooltip label={`Resets ${formatResetTime(meter.resetsAt, now)}`}>
+              <span>{resetsIn}</span>
+            </Tooltip>
           )}
           {resetsIn && pace && <span>·</span>}
           {pace && <span className={urgent ? 'text-secondary' : ''}>{paceLabel(pace)}</span>}

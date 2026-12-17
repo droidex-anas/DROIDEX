@@ -1,6 +1,7 @@
 import { FileText } from '@droidex/icons';
 import { attachmentDisplayName, fileKindInfo, type FileKind } from '../../lib/fileKind';
 import { ChipRemoveButton } from './ChipRemoveButton';
+import { Tooltip } from '../ui/Tooltip';
 import { useAttachmentDisplayName } from './useAttachmentDisplayName';
 
 // One shared glyph; the tile color and subtitle carry the type. Extra Lucide
@@ -38,20 +39,19 @@ export function FileChip({
   const displayName = useAttachmentDisplayName(path, name);
   const info = fileKindInfo(attachmentDisplayName(path));
   return (
-    <span
-      className="group relative flex max-w-60 items-center gap-2.5 rounded-lg bg-bg/60 py-2 pl-2 pr-2.5 text-left"
-      title={displayName}
-    >
-      <span
-        className={`flex size-control-md shrink-0 items-center justify-center rounded-md ${TILE_BY_KIND[info.kind]}`}
-      >
-        <FileText className="size-icon-md" />
+    <Tooltip label={displayName}>
+      <span className="group relative flex max-w-60 items-center gap-2.5 rounded-lg bg-bg/60 py-2 pl-2 pr-2.5 text-left">
+        <span
+          className={`flex size-control-md shrink-0 items-center justify-center rounded-md ${TILE_BY_KIND[info.kind]}`}
+        >
+          <FileText className="size-icon-md" />
+        </span>
+        <span className="min-w-0">
+          <span className="block truncate text-label text-primary">{displayName}</span>
+          <span className="block text-caption text-muted">{info.label}</span>
+        </span>
+        {onRemove && <ChipRemoveButton title="Remove file" onRemove={onRemove} />}
       </span>
-      <span className="min-w-0">
-        <span className="block truncate text-label text-primary">{displayName}</span>
-        <span className="block text-caption text-muted">{info.label}</span>
-      </span>
-      {onRemove && <ChipRemoveButton title="Remove file" onRemove={onRemove} />}
-    </span>
+    </Tooltip>
   );
 }

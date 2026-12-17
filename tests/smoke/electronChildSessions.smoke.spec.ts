@@ -226,7 +226,7 @@ test('[E2] parent-scoped child navigation and visible commands', async () => {
       })
       .toBeLessThan(1);
 
-    await chat.getByTitle('Back to primary session').click();
+    await chat.getByRole('button', { name: /^Back to / }).click();
     await expect(chat.getByText('ALPHA PRIMARY OUTPUT', { exact: true })).toBeVisible();
     await expect(chat.getByText('ALPHA CHILD TWO OUTPUT', { exact: false })).toHaveCount(0);
     await subagentsSummary.click();

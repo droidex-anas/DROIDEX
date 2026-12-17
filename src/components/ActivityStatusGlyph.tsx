@@ -55,6 +55,11 @@ const ICON: Record<GlyphStatus, IconComponent> = {
   settled: CircleCheckFilled,
 };
 
+/** The mark a status carries, for a badge that names it beside the mark. */
+export function activityIcon(status: SessionActivityStatus): IconComponent {
+  return ICON[status];
+}
+
 export function ActivityStatusGlyph({
   status,
   className = '',

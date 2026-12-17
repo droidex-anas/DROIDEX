@@ -4,6 +4,7 @@ import { Suspense } from 'react';
 import { Square, ChevronRight } from '@droidex/icons';
 import { Button } from './ui/Button';
 import { TitleSweep } from './ui/TitleSweep';
+import { Tooltip } from './ui/Tooltip';
 import { ChatTitleMenu, type ChatTitleActions } from './ChatTitleMenu';
 import { LazyAttachedChatsMenu } from '../lib/lazySurfaces';
 import { CloseTileButton, type TileChrome } from '../features/tabs/TileChrome';
@@ -46,14 +47,16 @@ function HeaderTitle({
 }) {
   if (sub)
     return (
-      <button
-        type="button"
-        onClick={sub.onBack}
-        title="Back to primary session"
-        className="truncate text-body-strong text-muted transition-colors hover:text-primary max-w-48"
-      >
-        {title}
-      </button>
+      <Tooltip label="Back to primary session" className="min-w-0">
+        <button
+          type="button"
+          aria-label={`Back to ${title}`}
+          onClick={sub.onBack}
+          className="truncate text-body-strong text-muted transition-colors hover:text-primary max-w-48"
+        >
+          {title}
+        </button>
+      </Tooltip>
     );
   if (canvas)
     return (
