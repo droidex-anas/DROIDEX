@@ -26,12 +26,19 @@ export default function TurnPullRequestCard({ item }: { item: TurnPullRequestIte
   // The watch's newer read of the PR wins over the chat's link: a merged PR offers no Auto-fix.
   const shown = shownPullRequest(undefined, metadata, watch);
   const url = shown && canonicalPrUrl(shown.pr.url);
-  // What Factory Droid's own auto-fix last said of this PR.
-  const droidNews = useStoreSelector((state) =>
-    url === undefined ? undefined : pullRequestNews(state, appSessionId).get(url),
+  // What Factory Droid's own auto-fix last said of this PR, and when.
+  const timed = useStoreSelector((state) =>
+    url === undefined || !pullRequestNews(state, appSessionId).has(url)
+      ? undefined
+      : state.pullRequestUpdates[appSessionId]?.get(url),
   );
   if (!shown) return null;
-  // Droid's news that the PR merged or closed is newer than the chat's link.
+  // Droid saying the PR merged or closed stands only over an older read of
+  // GitHub: a PR reopened since then is open, and no longer Droid's.
+  const observedAt = 'observedAt' in shown.pr ? shown.pr.observedAt : undefined;
+  const stale =
+    !!timed && prEnded(timed.update) && observedAt !== undefined && observedAt > timed.ts;
+  const droidNews = stale ? undefined : timed?.update;
   const ended = prEnded(droidNews) ? droidNews?.change.toUpperCase() : undefined;
   // While Auto-fix or Droid watches this PR the card lives in the Background
   // tab, so it folds away here and unfolds again when the watch ends.

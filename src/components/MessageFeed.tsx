@@ -297,6 +297,10 @@ export function MessageFeed({
   // subagent's replies share the chat's id but are not the chat speaking.
   let lastReplyIdx = lastIdx;
   while (lastReplyIdx >= 0 && !isOwnReply(items[lastReplyIdx])) lastReplyIdx -= 1;
+  // While a turn runs, the reply before it keeps saying what the chat has going
+  // on, such as Auto-fix fixing its pull request.
+  let settledReplyIdx = pending ? Math.min(lastReplyIdx, liveTurnFrom - 1) : lastReplyIdx;
+  while (settledReplyIdx >= 0 && !isOwnReply(items[settledReplyIdx])) settledReplyIdx -= 1;
   // Empty feeds are real (a fresh session), so the tail is genuinely optional.
   const last: FeedItem | undefined = lastIdx >= 0 ? items[lastIdx] : undefined;
   // Tool rows wear their MCP server's mark; the catalog follows this
@@ -432,7 +436,7 @@ export function MessageFeed({
                   inlineDiffs={inlineDiffs}
                   inProject={inProject}
                   isFinalResponse={isCopyableFinalResponse(item.key, finalResponseState, pending)}
-                  isLatestReply={!pending && index === lastReplyIdx}
+                  isLatestReply={index === settledReplyIdx}
                   onFork={fork ? callbacks.onFork : undefined}
                   forkPointId={fork?.forkPointId}
                   forking={fork ? forking : undefined}

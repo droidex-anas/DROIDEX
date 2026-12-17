@@ -47,7 +47,8 @@ export function BackgroundLine({ appSessionId }: { appSessionId: string }) {
   );
 }
 
-// A watch that failed to read the PR keeps watching and tries again.
+// A watch that failed to read the PR keeps trying, and says so.
 function autoFixDoing(status: PrAutoFixWatch['status']) {
+  if (status === 'error') return 'retrying';
   return status === 'fixing' || status === 'paused' ? status : 'watching';
 }
