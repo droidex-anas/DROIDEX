@@ -72,6 +72,7 @@ const worker = z
     resumeState: z.enum(['working', 'queued', 'paused']).optional(),
     worktree: text.optional(),
     branch: text.optional(),
+    baseCommit: text.regex(/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/).optional(),
     sharedWorktreeFrom: workerId.optional(),
     ...assignment,
     commandGrants: z
@@ -100,6 +101,7 @@ const worker = z
     handoffUpdatedAt: time.optional(),
     lastReport: text.optional(),
     reportedAt: time.optional(),
+    changedFiles: z.number().int().nonnegative().optional(),
     pendingQuestion: z
       .object({
         requestId: text,

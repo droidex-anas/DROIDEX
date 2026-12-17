@@ -69,6 +69,7 @@ export interface ProjectWorker extends Omit<ProjectWorkerView, 'title'> {
   started?: true;
   worktree?: string;
   branch?: string;
+  baseCommit?: string;
   queuedAt?: number;
   /** A restart may reuse the same session. */
   assignmentId?: string;

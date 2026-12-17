@@ -125,6 +125,7 @@ function isWaitingItem(value: unknown): boolean {
     Array.isArray(value.options) &&
     value.options.every((option) => typeof option === 'string') &&
     optional(value.requestId, nonEmptyString) &&
+    optional(value.command, (command) => value.kind === 'gate' && nonEmptyString(command)) &&
     finiteNumber(value.createdAt)
   );
 }
@@ -167,7 +168,11 @@ function isProjectWorker(value: unknown): value is ProjectWorkerView {
     optional(value.pullRequestUrl, nonEmptyString) &&
     optional(value.sharedWorktreeFrom, isWorkerId) &&
     optional(value.lastReport, (report) => typeof report === 'string') &&
-    optional(value.reportedAt, finiteNumber)
+    optional(value.reportedAt, finiteNumber) &&
+    optional(
+      value.changedFiles,
+      (count) => finiteNumber(count) && Number.isInteger(count) && count >= 0,
+    )
   );
 }
 
