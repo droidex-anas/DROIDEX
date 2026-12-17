@@ -48,18 +48,20 @@ export function ScrollEdgeFade({
       if (!bottomRef.current) return;
       const nextBottom =
         cachedOverflow > EDGE_THRESHOLD_PX && cachedOverflow - scrollTop > EDGE_THRESHOLD_PX;
-      if (bottomTimer !== null) {
-        clearTimeout(bottomTimer);
-        bottomTimer = null;
-      }
       // Reveal immediately when scrolling up; debounce content growth and
       // downward tail-following so live streaming does not strobe the fade.
+      // Keep an existing timer running so continuous unpinned streaming does
+      // not starve the bottom fade indefinitely.
       if (debounceBottom && nextBottom && !bottomVisible && !scrolledUp) {
-        bottomTimer = setTimeout(() => {
+        bottomTimer ??= setTimeout(() => {
           bottomTimer = null;
           sync(false);
         }, BOTTOM_DEBOUNCE_MS);
         return;
+      }
+      if (bottomTimer !== null) {
+        clearTimeout(bottomTimer);
+        bottomTimer = null;
       }
       if (nextBottom !== bottomVisible) {
         bottomVisible = nextBottom;

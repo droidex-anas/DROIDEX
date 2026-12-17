@@ -198,7 +198,7 @@ export function ProfileSharePanel({
                     <span
                       className={`inline-flex size-icon-md shrink-0 items-center justify-center ${
                         mutation === 'update'
-                          ? 'motion-safe:animate-spin will-change-transform'
+                          ? 'motion-safe:animate-spin motion-safe:will-change-transform'
                           : ''
                       }`}
                       aria-hidden="true"

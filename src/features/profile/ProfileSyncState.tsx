@@ -60,7 +60,7 @@ export function ProfileSyncState({
           icon={
             <span
               className={`inline-flex size-icon-md shrink-0 items-center justify-center ${
-                refreshing ? 'motion-safe:animate-spin will-change-transform' : ''
+                refreshing ? 'motion-safe:animate-spin motion-safe:will-change-transform' : ''
               }`}
               aria-hidden="true"
             >

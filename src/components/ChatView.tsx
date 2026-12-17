@@ -904,7 +904,9 @@ export default function ChatView({
                 {conversationContent}
               </AppBlockRepairSessionContext.Provider>
             </div>
-            <ScrollEdgeFade scrollRef={scrollRef} edges="both" color="var(--bg)" size="3rem" />
+            {Boolean(activeSession ?? startingCompose) && (
+              <ScrollEdgeFade scrollRef={scrollRef} edges="both" color="var(--bg)" size="3rem" />
+            )}
             {showTimelineRail && (
               <ConversationTimeline
                 key={visibleConversationKey}

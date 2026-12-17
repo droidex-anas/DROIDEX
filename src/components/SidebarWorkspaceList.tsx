@@ -58,9 +58,6 @@ function WorkspaceReorderItem({
 }) {
   const dragControls = useDragControls();
   const reduceMotion = useReducedMotion();
-  if (!enabled) {
-    return <div className="relative">{children(undefined)}</div>;
-  }
   return (
     <Reorder.Item
       as="div"
@@ -73,7 +70,7 @@ function WorkspaceReorderItem({
       onDragEnd={onCommit}
       className="relative"
     >
-      {children(dragControls)}
+      {children(enabled ? dragControls : undefined)}
     </Reorder.Item>
   );
 }
