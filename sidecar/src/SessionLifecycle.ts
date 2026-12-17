@@ -2582,11 +2582,12 @@ export class SessionLifecycle {
       : undefined;
   }
 
+  /** False when the session's processes could not be stopped, so nothing it holds is released. */
   private async releaseUnregisteredFailedOpen(
     mcpServers: LocalMcpResource[],
     session: ProviderSession | undefined,
     liveSession: LiveSession | undefined,
-  ): Promise<void> {
+  ): Promise<boolean> {
     if (liveSession) {
       liveSession.turn.beginFailedOpenCleanup();
       try {
@@ -2594,7 +2595,7 @@ export class SessionLifecycle {
       } catch (error) {
         liveSession.turn.reopenAfterFailedClose();
         console.warn(`Failed-open provider cleanup deferred: ${errMsg(error)}`);
-        return;
+        return false;
       }
       liveSession.unsubscribe?.();
       liveSession.catalogUnsubscribe?.();
@@ -2624,6 +2625,7 @@ export class SessionLifecycle {
         this.dependencies.forgetPendingSettings(liveSession.summary.appSessionId);
       }
     }
+    return true;
   }
 
   private async cleanupFailedOpen(
@@ -2655,10 +2657,18 @@ export class SessionLifecycle {
       await this.finishClose(liveSession);
       return;
     }
+    let stopped = true;
     try {
-      await this.releaseUnregisteredFailedOpen(mcpServers, session, liveSession);
+      stopped = await this.releaseUnregisteredFailedOpen(mcpServers, session, liveSession);
     } finally {
-      if (workerPorts) await runBestEffortAsync(workerPorts.release);
+      // A process that outlived its failed open keeps its ports until it is gone.
+      if (
+        workerPorts &&
+        stopped &&
+        (!liveSession ||
+          this.dependencies.registry.getLive(liveSession.summary.appSessionId) !== liveSession)
+      )
+        await runBestEffortAsync(workerPorts.release);
     }
   }
 

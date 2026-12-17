@@ -58,7 +58,12 @@ interface AcpSessionHooks {
   newSessionMeta?: () => Record<string, unknown> | undefined;
   afterSessionOpened?: () => void;
   onTurnStart?: () => void;
-  beforePrompt?: (autoFix: boolean, signal: AbortSignal, canSend?: CanSend) => Promise<void>;
+  /** Resolves false when the turn was refused, so it is not checked twice. */
+  beforePrompt?: (
+    autoFix: boolean,
+    signal: AbortSignal,
+    canSend?: CanSend,
+  ) => Promise<boolean | undefined>;
   afterPrompt?: (completed: boolean) => Promise<void>;
   takeInitialBackgroundEvents?: () => NormalizedEvent[];
   onInterruptStart?: () => Promise<void>;
@@ -433,8 +438,8 @@ export abstract class AcpSession implements ProviderSession {
   ): Promise<void> {
     try {
       await this.changes;
-      await this.hooks?.beforePrompt?.(autoFix, signal, canSend);
-      if (canSend && !canSend(signal)) {
+      const refused = (await this.hooks?.beforePrompt?.(autoFix, signal, canSend)) === false;
+      if (refused || (canSend && !canSend(signal))) {
         queue.close();
         return;
       }

@@ -143,13 +143,9 @@ export class DevinSession extends AcpSession {
         // A revocation can queue while a failed Auto-fix restore is being repaired.
         for (;;) {
           while (!this.permissions.isApplied) await this.permissions.synchronize();
-          if (
-            this.autoFix === autoFix ||
-            signal.aborted ||
-            this.isClosed ||
-            canSend?.(signal) === false
-          )
-            return;
+          if (this.autoFix === autoFix || signal.aborted || this.isClosed) return;
+          // Refused once is refused: the turn closes without asking again.
+          if (canSend?.(signal) === false) return false;
           await this.setAutoFix(autoFix);
         }
       },
