@@ -4,6 +4,7 @@ import { isToolsStatus } from '../../components/transcript/chatNoticeText';
 import type { ProjectSteps, QuietStep } from '../../components/transcript/projectTranscript';
 import { correlateResults } from '../../components/transcript/rows';
 import { droidexTool, loadedTool, selectedToolsOf } from '../../lib/tools';
+import { argsOf } from './leadConversation';
 import { sidecarName, splitSubject } from './projectNames';
 import { projectToolLabel } from './projectToolLabel';
 
@@ -84,6 +85,11 @@ export function projectSteps(project: ProjectView): ProjectSteps {
   };
   return {
     visibleEvents,
+    isStepRun,
+    splitSteps: (item) =>
+      item.type === 'tools' && item.events.some(isAgentStep)
+        ? splitSteps(item, visibleEvents(item.events, false))
+        : [item],
     hidesItem: (item) => {
       if (item.type === 'status') return isToolsStatus(item.event.text ?? '');
       return item.type === 'worked' && item.runningSince == null && item.items.every(emptyStep);
@@ -108,6 +114,52 @@ export function projectSteps(project: ProjectView): ProjectSteps {
       return undefined;
     },
   };
+}
+
+// What a Project lead does with its workers rather than looks up: starting one,
+// writing to it, answering it, stopping it, marking its task done.
+const AGENT_STEPS = new Set([
+  'start_agent',
+  'message_agent',
+  'answer_agent',
+  'interrupt_agent',
+  'resolve_task',
+]);
+
+function isAgentStep(event: TranscriptEvent): boolean {
+  if (event.kind !== 'tool_call') return false;
+  const tool = droidexTool(event.toolName);
+  return tool?.family === 'project' && AGENT_STEPS.has(tool.tool);
+}
+
+function isStepRun(events: readonly TranscriptEvent[]): boolean {
+  return (
+    events.some(isAgentStep) &&
+    events.every((event) => event.kind === 'tool_result' || isAgentStep(event))
+  );
+}
+
+// A lead's steps with its workers are its conversation with them, so they
+// leave the run of look-ups they were made in, in order, each call with its
+// own result. Consecutive steps stay one run.
+function splitSteps(item: FeedItem & { type: 'tools' }, events: TranscriptEvent[]): FeedItem[] {
+  const { resultByCall } = correlateResults(events);
+  const placed = new Set(resultByCall.values());
+  const runs: { step: boolean; events: TranscriptEvent[] }[] = [];
+  for (const event of events) {
+    if (placed.has(event)) continue;
+    const step = isAgentStep(event);
+    const result = resultByCall.get(event);
+    const pair = result ? [event, result] : [event];
+    const last = runs.at(-1);
+    if (last?.step === step) last.events.push(...pair);
+    else runs.push({ step, events: pair });
+  }
+  return runs.map((run, index) => ({
+    type: 'tools',
+    key: index === 0 ? item.key : `${item.key}:${run.events[0].id}`,
+    events: run.events,
+  }));
 }
 
 /** Retries target the same task, worker and named subject. */
@@ -168,10 +220,4 @@ function withoutToolHints(message: string): string {
       ?.some((word) => droidexTool(`droidex-project_${word}`)?.family === 'project'),
   );
   return (hint < 0 ? sentences : sentences.slice(0, hint)).join(' ');
-}
-
-function argsOf(call: TranscriptEvent): Record<string, unknown> {
-  return call.toolArgs && typeof call.toolArgs === 'object'
-    ? (call.toolArgs as Record<string, unknown>)
-    : {};
 }

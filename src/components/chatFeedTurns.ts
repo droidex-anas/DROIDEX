@@ -294,12 +294,16 @@ function lastAnswerCandidate(run: FeedItem[], specContent: string | undefined): 
 
 // A compaction in progress at the running turn's tail is the feed's centered
 // "Compacting…" cue, so it stays out of the fold.
-function foldLiveRun(run: FeedItem[], specContent: string | undefined) {
+function foldLiveRun(
+  run: FeedItem[],
+  specContent: string | undefined,
+  project: ProjectSteps | undefined,
+) {
   const tail = run.at(-1);
   if (tail?.type === 'status' && isCompactingStatus(tail.event.text)) {
-    return [...collapseRun(run.slice(0, -1), specContent, true), tail];
+    return [...collapseRun(run.slice(0, -1), specContent, true, project), tail];
   }
-  return collapseRun(run, specContent, true);
+  return collapseRun(run, specContent, true, project);
 }
 
 interface TurnAnswer {
@@ -389,7 +393,12 @@ function findTurnReply(run: FeedItem[], project: ProjectSteps | undefined): Turn
 // Items no fold may hide. The answer, browser pages and compaction markers are
 // placed by collapseRun itself. Once a settled lead turn has posted an update,
 // every update but its reply folds with the work.
-function staysTopLevel(it: FeedItem, turnIsLive: boolean, updatesFold: boolean): boolean {
+function staysTopLevel(
+  it: FeedItem,
+  turnIsLive: boolean,
+  updatesFold: boolean,
+  project: ProjectSteps | undefined,
+): boolean {
   // A steer is the user speaking into the turn, never a step of it.
   if (it.type === 'message' && it.event.author === 'user') return true;
   // A failed tool/result must stay visible after the turn completes instead of
@@ -398,8 +407,11 @@ function staysTopLevel(it: FeedItem, turnIsLive: boolean, updatesFold: boolean):
   // Proposals are review surfaces, and a Project lead's updates are its words
   // to the user, not hidden execution detail.
   if (it.type === 'tools')
-    return it.events.some(
-      (event) => isAutomationProposalCall(event) || (!updatesFold && isProjectUpdateCall(event)),
+    return (
+      project?.isStepRun(it.events) === true ||
+      it.events.some(
+        (event) => isAutomationProposalCall(event) || (!updatesFold && isProjectUpdateCall(event)),
+      )
     );
   // The user heard this. Folding it into "Worked for …" would hide half of the
   // conversation they just had.
@@ -462,7 +474,7 @@ function collapseRun(
       if (reply.steps) foldables.push({ index: i, item: reply.steps });
     } else if (answer?.absorbed.has(i)) {
       if (i === answer.index) survivors.push(answer.message);
-    } else if (staysTopLevel(it, running, update !== undefined)) {
+    } else if (staysTopLevel(it, running, update !== undefined, project)) {
       survivors.push(it);
     } else if (it.type === 'browser') {
       // The page the turn worked on stays in reach; its steps fold as usual.
@@ -562,6 +574,7 @@ export function groupTurns(
   changes = false,
   { foldLiveTurn = false, project }: { foldLiveTurn?: boolean; project?: ProjectSteps } = {},
 ): FeedItem[] {
+  if (project) items = items.flatMap(project.splitSteps);
   const out: FeedItem[] = [];
   const liveFrom = pending ? liveTurnStart(items) : items.length;
   let i = 0;
@@ -581,7 +594,7 @@ export function groupTurns(
       out.push(...collapseRun(run, specContent, false, project));
       if (changes) out.push(...turnChangesSummary(run));
     } else if (foldLiveTurn) {
-      out.push(...foldLiveRun(run, specContent));
+      out.push(...foldLiveRun(run, specContent, project));
     } else {
       out.push(...run);
     }

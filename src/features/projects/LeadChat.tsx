@@ -24,8 +24,12 @@ import { outputsByReply } from './projectOutputs';
 import { ProjectUpdateOutputs } from './projectUpdateOutputs';
 import { ProjectUserWords } from './projectUserWords';
 import { SessionFeed, type FeedNote, type FeedPart } from './SessionFeed';
+import { leadConversation, LeadThread, type LeadThreadValue } from './leadConversation';
 
+// The app's reading frame: the conversation keeps its own column inside it, as in any chat.
 const COLUMN = 'mx-auto w-full max-w-4xl px-10';
+// An answer kept in the chat is part of its flow: a row's step of space, not a turn's.
+const NOTE = 'mx-auto mb-4 min-w-0 max-w-transcript';
 
 /* The Project's main pane: one conversation across every lead the Project has
    had, everything that waits on the user, answered in place, and the
@@ -94,6 +98,19 @@ export function LeadChat({
     [parts, transcripts],
   );
   const latest = events.findLast((event) => !recordedAnswer(event))?.id;
+  const conversation = useMemo(() => leadConversation(events), [events]);
+  const thread = useMemo<LeadThreadValue>(
+    () => ({
+      conversation,
+      live,
+      openWorker: onOpenWorker,
+      showWaiting: () => {
+        waitingRef.current?.focus({ preventScroll: true });
+        waitingRef.current?.scrollIntoView({ block: 'start' });
+      },
+    }),
+    [conversation, live, onOpenWorker, waitingRef],
+  );
   const answered = useCallback(
     (answer: GivenAnswer) => {
       setGiven((list) => [...list, { ...answer, after: latest }]);
@@ -115,7 +132,7 @@ export function LeadChat({
             key: answer.key,
             after: answer.after,
             node: (
-              <div className="mx-auto mb-6 min-w-0 max-w-transcript">
+              <div className={NOTE}>
                 <AnsweredPrompt prompt={answer.prompt} answer={answer.answer} />
               </div>
             ),
@@ -128,7 +145,7 @@ export function LeadChat({
     const answer = recordedAnswer(event);
     return (
       answer && (
-        <div className="mx-auto mb-6 min-w-0 max-w-transcript">
+        <div className={NOTE}>
           <AnsweredPrompt prompt={answer.prompt} answer={answer.answer} />
         </div>
       )
@@ -154,23 +171,26 @@ export function LeadChat({
       {parts.length > 0 ? (
         <ProjectUpdateOutputs.Provider value={outputs}>
           <ProjectUserWords.Provider value={answerCard}>
-            <SessionFeed
-              parts={parts}
-              live={live}
-              cwd={lead?.cwd ?? project.cwd}
-              className={`${COLUMN} min-w-0 py-6`}
-              empty="The lead hasn't said anything yet."
-              notes={notes}
-              noteOf={answeredNote}
-              tail={
-                <>
-                  {!leadId && previous && !archived && (
-                    <LeadSwitch lead={project.lead} previous={previous} pending />
-                  )}
-                  {prompts}
-                </>
-              }
-            />
+            <LeadThread.Provider value={thread}>
+              <SessionFeed
+                parts={parts}
+                live={live}
+                cwd={lead?.cwd ?? project.cwd}
+                className={`${COLUMN} min-w-0 py-6`}
+                empty="The lead hasn't said anything yet."
+                notes={notes}
+                noteOf={answeredNote}
+                leaves={conversation.answersShown}
+                tail={
+                  <>
+                    {!leadId && previous && !archived && (
+                      <LeadSwitch lead={project.lead} previous={previous} pending />
+                    )}
+                    {prompts}
+                  </>
+                }
+              />
+            </LeadThread.Provider>
           </ProjectUserWords.Provider>
         </ProjectUpdateOutputs.Provider>
       ) : (
@@ -199,11 +219,10 @@ export function LeadChat({
           </p>
         )
       ) : lead ? (
-        // The composer pads its own 12px, so the column keeps the rest of the feed's inset.
-        <div className="mx-auto w-full max-w-4xl shrink-0 px-7 pb-2">
+        // The ordinary chat's composer, which lines its text up with the conversation's.
+        <div className="shrink-0 pb-2">
           <PromptInput
             appSessionId={lead.appSessionId}
-            compact
             placeholder="Message the lead"
             modelControl={<LeadModelChip project={project} />}
           />
