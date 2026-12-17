@@ -172,7 +172,8 @@ function isProjectWorker(value: unknown): value is ProjectWorkerView {
     optional(
       value.changedFiles,
       (count) => finiteNumber(count) && Number.isInteger(count) && count >= 0,
-    )
+    ) &&
+    optional(value.baseCommit, nonEmptyString)
   );
 }
 

@@ -114,7 +114,7 @@ function BinaryWorkspacePreview({
   );
 }
 
-function DiffFileContent({
+export function DiffFileContent({
   entry,
   binary,
   previewRoot,

@@ -232,7 +232,15 @@ function parseRawZ(out) {
 
 // Resolve a review scope to the `git diff` arguments, the base ref it compares
 // against, and whether untracked working-tree files should be folded in.
-async function scopeRange(root, scope, appSessionId) {
+// `since` pins the worktree scope to a commit, such as the one a Project
+// worker's checkout started from, so the list matches the count it reported.
+async function scopeRange(root, scope, appSessionId, since) {
+  if (scope === 'worktree' && since) {
+    const commit = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/.test(since)
+      ? await tryRun(root, ['rev-parse', '--verify', '--quiet', `${since}^{commit}`])
+      : null;
+    return { args: commit ? [commit] : null, base: commit, includeUntracked: true };
+  }
   if (scope === 'staged') return { args: ['--cached'], base: null, includeUntracked: false };
   if (scope === 'uncommitted') {
     // Everything not yet committed: working tree vs HEAD (staged + unstaged)
@@ -283,7 +291,7 @@ async function scopeRange(root, scope, appSessionId) {
 
 async function diffFiles(dir, options = {}) {
   const scope = normalizeScope(options.mode);
-  const root = await repoRootOf(dir);
+  const root = await repoRootOf(dir, { requireRoot: options.since !== undefined });
   if (!root) return { mode: scope, base: null, files: [] };
   const {
     args,
@@ -292,7 +300,7 @@ async function diffFiles(dir, options = {}) {
     priorUntracked,
     priorUntrackedTruncated,
     priorUntrackedNames,
-  } = await scopeRange(root, scope, options.appSessionId);
+  } = await scopeRange(root, scope, options.appSessionId, options.since);
   if (!args) return { mode: scope, base: null, files: [] };
   const [numstat, raw] = await Promise.all([
     runSoft(root, ['diff', ...args, '--numstat', '-z']).catch(() => ''),
@@ -360,7 +368,7 @@ async function fileDiff(dir, options = {}) {
   const scope = normalizeScope(options.mode);
   const file = options.path;
   const oldPath = options.oldPath || null;
-  const root = await repoRootOf(dir);
+  const root = await repoRootOf(dir, { requireRoot: options.since !== undefined });
   if (!root || !file) return { path: file || null, diff: '', binary: false };
   // Diff paths are repo-relative; anything resolving outside the root (absolute
   // path, ../ escape) would let the --no-index fallback read arbitrary files.
@@ -368,7 +376,12 @@ async function fileDiff(dir, options = {}) {
   if (!isRepoPath(file) || (oldPath && !isRepoPath(oldPath))) {
     return { path: file, diff: '', binary: false };
   }
-  const { args, includeUntracked } = await scopeRange(root, scope, options.appSessionId);
+  const { args, includeUntracked } = await scopeRange(
+    root,
+    scope,
+    options.appSessionId,
+    options.since,
+  );
   if (!args) return { path: file, diff: '', binary: false };
   const ws = options.ignoreWhitespace ? ['-w'] : [];
   // A rename restricted to just the new path can't be paired with its deleted

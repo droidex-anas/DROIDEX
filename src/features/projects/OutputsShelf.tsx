@@ -142,7 +142,7 @@ function ViewAll() {
       onClick={() => {
         dispatch({ type: 'OPEN_LIBRARY', tab: 'artifacts' });
       }}
-      className="rounded-sm text-label text-muted transition-colors hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+      className="-my-1.5 inline-flex h-control-sm items-center rounded-sm text-label text-muted transition-colors hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
     >
       View all
     </button>

@@ -1,9 +1,10 @@
 import { useCallback, useLayoutEffect, useRef } from 'react';
 import { nextPinnedState } from './conversationScrollWindow';
 
-export function useFollowLatest() {
+/** Keeps a scroller on its latest content; one that starts unpinned follows once read to the end. */
+export function useFollowLatest(startPinned = true) {
   const scrollRef = useRef<HTMLDivElement>(null);
-  const pinned = useRef(true);
+  const pinned = useRef(startPinned);
   const lastScrollTop = useRef(0);
 
   const followLatest = useCallback(() => {

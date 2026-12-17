@@ -148,6 +148,11 @@ times out, the new report clears the count. Silent handoff updates leave it
 alone. The count stays with the latest report through pause, queue, restart and
 move.
 
+The worker panel's **Changes** list and file diffs are available for a worker's
+own worktree. If that checkout is removed, the list is empty. A handoff's
+`changed` items link to matching diffs, including paths with spaces and paths
+wrapped in backticks.
+
 Only the lead can mark a task done with `resolve_task`. After at least one
 worker has run, all active workers have finished or ended, and any open
 decisions are cleared, the lead verifies the plan's done-when check and

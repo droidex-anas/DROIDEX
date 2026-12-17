@@ -7,15 +7,19 @@ import { Tooltip } from '../../components/ui/Tooltip';
 import { PaneResizeHandle } from '../../components/utility/PaneResizeHandle';
 import { ArtifactView, HandoffView } from './PanelPreviews';
 import { ProjectAgentAvatar } from './ProjectAgentAvatar';
+import { handoffPath } from './handoffFile';
 import { findWorker, taskName, workerAgent } from './projectNames';
 import { TasksHome } from './TasksHome';
 import type { ProjectRead } from './useProjectRead';
+import { ownCheckout } from './useWorkerCheckout';
+import { WorkerFileDiff } from './WorkerChanges';
 import { WorkerDetail } from './WorkerDetail';
 
 /** What the panel shows over its Tasks home; each leads back to the one under it. */
 export type PanelView =
   | { kind: 'worker'; workerId: string }
   | { kind: 'handoff'; taskId: string; path: string }
+  | { kind: 'diff'; workerId: string; path: string }
   | { kind: 'artifact'; artifact: ArtifactRecord };
 
 export const PANEL_WIDTH = { initial: 480, min: 280, max: 560 };
@@ -63,12 +67,16 @@ export function ProjectPanel({
     onOpen({ kind: 'worker', workerId });
   };
   const depth = views.length;
-  const shown = view?.kind === 'worker' ? findWorker(project, view.workerId) : undefined;
-  // The harness its chat runs on now, as the worker view's header names it.
-  const shownHarness = useStoreSelector((state) => {
+  const shown = shownWorker(project, view);
+  // Its chat as it runs now: the harness the worker view's header names, and its checkout.
+  const shownSession = useStoreSelector((state) => {
     const id = shown?.worker.appSessionId;
-    return id && id in state.sessions ? state.sessions[id].provider : undefined;
+    return id && id in state.sessions ? state.sessions[id] : undefined;
   });
+  const checkout = ownCheckout(shownSession, shown?.worker);
+  const openFile = (path: string) => {
+    if (shown) onOpen({ kind: 'diff', workerId: shown.worker.id, path });
+  };
 
   // Opening a view puts focus on the way back; coming home puts it on the heading.
   const shownDepth = useRef(depth);
@@ -105,7 +113,7 @@ export function ProjectPanel({
     if (found)
       face = (
         <ProjectAgentAvatar
-          agent={workerAgent(found.worker, shownHarness ?? found.worker.harness)}
+          agent={workerAgent(found.worker, shownSession?.provider ?? found.worker.harness)}
           size="lg"
         />
       );
@@ -113,14 +121,16 @@ export function ProjectPanel({
       <WorkerDetail
         key={found.worker.id}
         project={project}
+        taskId={found.task.id}
         worker={found.worker}
         onOpenHandoff={() => {
           onOpen({
             kind: 'handoff',
             taskId: found.task.id,
-            path: `tasks/${found.task.id}/workers/${found.worker.id}/HANDOFF.md`,
+            path: handoffPath(found.task.id, found.worker.id),
           });
         }}
+        onOpenFile={openFile}
       />
     ) : (
       <Gone />
@@ -133,7 +143,16 @@ export function ProjectPanel({
         projectId={project.id}
         version={project.updatedAt}
         path={view.path}
+        checkout={checkout}
+        onOpenFile={openFile}
       />
+    );
+  } else if (view.kind === 'diff') {
+    title = view.path.slice(view.path.lastIndexOf('/') + 1);
+    body = checkout ? (
+      <WorkerFileDiff key={view.path} checkout={checkout} path={view.path} />
+    ) : (
+      <Gone />
     );
   } else {
     const { artifact } = view;
@@ -207,6 +226,13 @@ export function ProjectPanel({
       {body}
     </aside>
   );
+}
+
+/** The worker a view is about: the one opened, or the one whose handoff or file it shows. */
+function shownWorker(project: ProjectView, view: PanelView | undefined) {
+  if (view?.kind === 'worker' || view?.kind === 'diff') return findWorker(project, view.workerId);
+  const workerId = view?.kind === 'handoff' && /\/workers\/(W[1-9][0-9]*)\//.exec(view.path)?.[1];
+  return workerId ? findWorker(project, workerId) : undefined;
 }
 
 function Gone() {

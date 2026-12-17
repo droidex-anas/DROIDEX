@@ -11,13 +11,24 @@ import { Button } from './ui/Button';
 
 const AutoFixPopover = lazy(() => import('./AutoFixPopover'));
 
+const WATCHING = 'Watching CI & comments';
+
 function watchLabel(watch: PrAutoFixWatch | undefined) {
   if (!watch?.enabled) return 'Off';
   if (watch.status === 'paused')
     return `Paused (${String(watch.wakesUsed)}/${String(watch.maxWakes)})`;
   if (watch.lastError) return watch.lastError;
   if (watch.status === 'fixing') return 'Fixing…';
-  return watch.lastCheckedAt ? 'Watching CI & comments' : 'Checking…';
+  return watch.lastCheckedAt ? WATCHING : 'Checking…';
+}
+
+// A card names what Auto-fix does until there is more to say than that it watches.
+function cardWords(label: string) {
+  const quiet = label === 'Off' || label === WATCHING;
+  return {
+    name: 'Auto-fix',
+    line: quiet ? 'Watches checks and review comments and fixes what fails' : label,
+  };
 }
 
 type Link = Pick<ChatPullRequest, 'url' | 'number' | 'isDraft' | 'checks'> & {
@@ -32,7 +43,7 @@ export function AutoFixPr({
 }: {
   appSessionId: string;
   pr?: Link;
-  surface: 'header' | 'panel' | 'toolbar';
+  surface: 'header' | 'panel' | 'toolbar' | 'card';
   /** The caller chose this PR, so a watch on another PR does not take its place. */
   keepPr?: boolean;
 }) {
@@ -62,6 +73,7 @@ export function AutoFixPr({
   const watch = watches(url) ? active : undefined;
   const paused = watch?.status === 'paused';
   const label = watchLabel(watch);
+  const words = surface === 'card' ? cardWords(label) : { name: 'Auto-fix PR', line: label };
   const set = (enabled: boolean, resetCap = false) =>
     bridge.send({
       type: 'pr_autofix.set',
@@ -74,10 +86,10 @@ export function AutoFixPr({
   const row = (
     <div className="no-drag flex min-h-control-sm items-center gap-2">
       <div className="min-w-0 flex-1">
-        <div className="whitespace-nowrap text-label text-secondary">Auto-fix PR</div>
+        <div className="whitespace-nowrap text-label text-secondary">{words.name}</div>
         {surface !== 'toolbar' && (
           <div className="text-caption tabular-nums text-muted" role="status">
-            {label}
+            {words.line}
           </div>
         )}
       </div>
@@ -94,6 +106,7 @@ export function AutoFixPr({
     </div>
   );
   if (surface === 'panel') return <div className="px-3 py-2">{row}</div>;
+  if (surface === 'card') return <div className="px-3 pb-3">{row}</div>;
   if (surface === 'toolbar') return row;
   return (
     <>

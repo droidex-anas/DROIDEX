@@ -36,7 +36,13 @@ function render(state: ProjectWorkerState, archived = false, linkedOnly = false)
         chatMetadata: linkedOnly ? { w1: { pullRequests: [{ ...link, headRefName: 'p' }] } } : {},
       },
       dispatch: () => {},
-      children: createElement(WorkerDetail, { project, worker, onOpenHandoff: () => {} }),
+      children: createElement(WorkerDetail, {
+        project,
+        taskId: 'T1',
+        worker,
+        onOpenHandoff: () => {},
+        onOpenFile: () => {},
+      }),
     }),
   );
 }

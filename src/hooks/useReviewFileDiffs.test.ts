@@ -83,7 +83,9 @@ async function setup(t: test.TestContext, fileCount = 1) {
   let diffs!: ReturnType<typeof useReviewFileDiffs>;
   function Harness() {
     review = useReviewDiff(cwd, scope, true);
-    diffs = useReviewFileDiffs(cwd, scope, ignoreWhitespace, review.fileVersions, appSessionId);
+    diffs = useReviewFileDiffs(cwd, scope, ignoreWhitespace, review.fileVersions, {
+      appSessionId,
+    });
     useEffect(() => {
       open.forEach(diffs.ensure);
       if (active) diffs.ensure(active);

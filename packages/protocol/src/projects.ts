@@ -63,6 +63,11 @@ export interface ProjectWorkerView {
   reportedAt?: number;
   /** Files changed in the worker's checkout when it last reported. */
   changedFiles?: number;
+  /**
+   * The commit the worker's own checkout started from, which `changedFiles` counts against.
+   * Present only for a worker with its own worktree.
+   */
+  baseCommit?: string;
 }
 
 export interface ProjectTaskView {

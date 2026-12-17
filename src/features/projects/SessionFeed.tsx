@@ -55,6 +55,7 @@ export function SessionFeed({
   notes,
   noteOf,
   tail,
+  head,
 }: {
   parts: readonly FeedPart[];
   /** The latest chat is taking a turn. */
@@ -71,9 +72,11 @@ export function SessionFeed({
   noteOf?: (event: TranscriptEvent) => ReactNode;
   /** Drawn after the conversation, such as a lead that takes over on its next turn. */
   tail?: ReactNode;
+  /** Drawn above the conversation in the same scroll, which then opens at the top. */
+  head?: ReactNode;
 }) {
   // Owned here, so the scroll is followed from the moment the chat appears.
-  const follow = useFollowLatest();
+  const follow = useFollowLatest(head === undefined);
   const dispatch = useStoreDispatch();
   const latest = parts.at(-1)?.appSessionId;
   const ids = parts.map((part) => part.appSessionId).join(' ');
@@ -156,6 +159,8 @@ export function SessionFeed({
           turnSteps={latest && <TurnSteps key={latest} appSessionId={latest} plan />}
           inProject
           dividers={placed.dividers}
+          initialPinned={head === undefined}
+          initialScrollOffset={head === undefined ? undefined : 0}
         />
         {failure}
       </>
@@ -163,33 +168,46 @@ export function SessionFeed({
   else if (failure) body = failure;
   else
     body = (
-      <p className="pt-6 text-center text-body text-muted">
+      // Under a head it sits on the conversation's edge, as its first line would.
+      <p className={`text-body text-muted ${head === undefined ? 'pt-6 text-center' : 'py-1'}`}>
         {last?.restore?.status === 'loading' ? 'Loading conversation…' : empty}
       </p>
     );
+
+  const column = (
+    <div className={compact ? `${className} ${COMPACT_PROSE}` : className}>
+      {oldestChat?.olderCursor && (
+        <div className="pb-2 text-center">
+          <Button
+            variant="ghost"
+            size="sm"
+            disabled={oldestChat.loadingOlder}
+            onClick={loadEarlier}
+          >
+            {oldestChat.loadingOlder ? 'Loading earlier messages…' : 'Show earlier messages'}
+          </Button>
+        </div>
+      )}
+      {body}
+      {placed.trailing}
+      {tail}
+    </div>
+  );
 
   return (
     <div ref={follow.scrollRef} className="min-h-0 flex-1 overflow-y-auto">
       {parts.map((part) => (
         <ShownChat key={part.appSessionId} appSessionId={part.appSessionId} />
       ))}
-      <div className={compact ? `${className} ${COMPACT_PROSE}` : className}>
-        {oldestChat?.olderCursor && (
-          <div className="pb-2 text-center">
-            <Button
-              variant="ghost"
-              size="sm"
-              disabled={oldestChat.loadingOlder}
-              onClick={loadEarlier}
-            >
-              {oldestChat.loadingOlder ? 'Loading earlier messages…' : 'Show earlier messages'}
-            </Button>
-          </div>
-        )}
-        {body}
-        {placed.trailing}
-        {tail}
-      </div>
+      {/* One child, which the scroll follows as it grows. */}
+      {head === undefined ? (
+        column
+      ) : (
+        <div>
+          {head}
+          {column}
+        </div>
+      )}
     </div>
   );
 }

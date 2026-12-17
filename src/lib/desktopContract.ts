@@ -419,7 +419,7 @@ export interface DroidexApi {
   gitDiffStat: (dir: string, options: { mode: DiffStatMode }) => Promise<GitDiffStat>;
   gitDiffFiles: (
     dir: string,
-    options: { mode: DiffScope; appSessionId?: string },
+    options: { mode: DiffScope; appSessionId?: string; since?: string },
   ) => Promise<DiffFileList>;
   gitFileDiff: (dir: string, options: FileDiffOptions) => Promise<FileDiffResult>;
   gitMarkTurnStart: (

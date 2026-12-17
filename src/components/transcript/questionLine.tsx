@@ -65,8 +65,10 @@ export function AnsweredLine({ question, answer }: AnsweredQuestion) {
   return (
     <RowLine>
       <Check aria-hidden="true" className="size-icon-sm shrink-0 text-muted" />
+      {/* The question starts from no width, so the answer keeps its own up to the row's
+          and only the question is cut. */}
       <span className="line-clamp-3 min-w-0 break-words text-secondary">{answer}</span>
-      <Tooltip label={question} className="block min-w-0">
+      <Tooltip label={question} className="block min-w-0 flex-1">
         <RowObject className="block">· {question}</RowObject>
       </Tooltip>
     </RowLine>
