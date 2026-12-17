@@ -95,5 +95,5 @@ test("a chat link's owner casing still finds its lowercase watch", () => {
     }),
   );
   assert.match(markup, /aria-checked="true"/);
-  assert.match(markup, /Watching CI &amp; comments/);
+  assert.match(markup, /Watching checks and review comments/);
 });

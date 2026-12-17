@@ -11,23 +11,20 @@ import { Button } from './ui/Button';
 
 const AutoFixPopover = lazy(() => import('./AutoFixPopover'));
 
-const WATCHING = 'Watching CI & comments';
-
 function watchLabel(watch: PrAutoFixWatch | undefined) {
   if (!watch?.enabled) return 'Off';
   if (watch.status === 'paused')
     return `Paused (${String(watch.wakesUsed)}/${String(watch.maxWakes)})`;
   if (watch.lastError) return watch.lastError;
   if (watch.status === 'fixing') return 'Fixing…';
-  return watch.lastCheckedAt ? WATCHING : 'Checking…';
+  return watch.lastCheckedAt ? 'Watching checks and review comments' : 'Checking…';
 }
 
-// A card names what Auto-fix does until there is more to say than that it watches.
+// A card says what Auto-fix does while it is off, and what it is doing once on.
 function cardWords(label: string) {
-  const quiet = label === 'Off' || label === WATCHING;
   return {
     name: 'Auto-fix',
-    line: quiet ? 'Fixes failing checks and review comments' : label,
+    line: label === 'Off' ? 'Fixes failing checks and review comments' : label,
   };
 }
 

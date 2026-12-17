@@ -214,6 +214,8 @@ export class PrAutoFixService {
     const userManaged =
       caller === undefined || (typeof caller === 'string' && old?.watch.enabled && old.userManaged);
     if (!enabled) {
+      // A late Off from a card for an earlier PR leaves the newer watch alone.
+      if (prUrl && old?.watch.prUrl && old.watch.prUrl !== prUrl) return this.status(id);
       await this.stop(id, false);
       return this.status(id);
     }
