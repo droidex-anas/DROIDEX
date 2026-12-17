@@ -23,7 +23,7 @@ import {
   providerModelCatalog,
 } from '../providers/providerIdentity';
 import { sessionModelDisplay } from '../providers/sessionModelDisplay';
-import { messageProject, setProjectLead, type ProjectLeadChoice } from './client';
+import { messageProject, setProjectLead, type ProjectLeadChoice } from './projectCommands';
 import { answeredWords, answerRecorded, recordedAnswer } from './givenAnswers';
 import { AnsweredCard, InlinePrompts, type GivenAnswer } from './InlinePrompts';
 import { LeadPicker } from './LeadPicker';

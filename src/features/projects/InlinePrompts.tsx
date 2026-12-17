@@ -8,7 +8,7 @@ import { Button } from '../../components/ui/Button';
 import { Card } from '../../components/ui/Card';
 import { Input } from '../../components/ui/Field';
 import { useScrolling } from '../../components/ui/useScrolling';
-import { answerProject } from './client';
+import { answerProject } from './projectCommands';
 import { wakeWords } from './givenAnswers';
 import { ProjectTaskTitles } from './projectTaskTitles';
 import { unreadable, useWaitingEntries, type WaitingEntry } from './waitingEntries';

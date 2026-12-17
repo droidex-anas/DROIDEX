@@ -12,6 +12,8 @@ import {
 } from '../lib/git';
 import { detectPullRequest } from '../lib/github';
 import { activeSessionCwds } from '../lib/sessions';
+import { readProjects } from '../features/projects/client';
+import { projectChatIds } from '../features/projects/projectActivity';
 import { selectedChats } from '../features/tabs/tabStrip';
 import { toast } from '../lib/toast';
 import { utilityTerminalCwds } from '../lib/utilityPanel';
@@ -444,8 +446,16 @@ export function WorktreesSettings() {
                             });
                           }}
                           onOpenChat={(appSessionId) => {
-                            dispatch({ type: 'SET_ACTIVE_SESSION', id: appSessionId });
-                            dispatch({ type: 'SELECT_CHILD', selection: null });
+                            // A Project's chat opens its Project, where its steps read in the Project's words.
+                            const project = readProjects().projects.find((entry) =>
+                              projectChatIds(entry).includes(appSessionId),
+                            );
+                            if (project) {
+                              dispatch({ type: 'OPEN_PROJECT', projectId: project.id });
+                            } else {
+                              dispatch({ type: 'SET_ACTIVE_SESSION', id: appSessionId });
+                              dispatch({ type: 'SELECT_CHILD', selection: null });
+                            }
                             dispatch({ type: 'TOGGLE_SETTINGS' });
                           }}
                         />

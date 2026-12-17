@@ -1,7 +1,9 @@
+import { ProjectTranscript } from './projectTranscript';
+import { projectTranscript } from '../../features/projects/projectTranscript';
 import { createProbeContainer } from '../../lib/domShim';
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createElement, Fragment } from 'react';
+import { createElement } from 'react';
 import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -30,7 +32,11 @@ const start = (task: string, failed = false) =>
   );
 
 const tree = (events: TranscriptEvent[], live = false) =>
-  createElement(Fragment, null, ...renderToolEvents(events, live));
+  createElement(
+    ProjectTranscript.Provider,
+    { value: projectTranscript },
+    ...renderToolEvents(events, live),
+  );
 const html = (events: TranscriptEvent[], live = false) => renderToStaticMarkup(tree(events, live));
 
 const SUMMARY = /Started a worker on T1, T2, T3, T4/;

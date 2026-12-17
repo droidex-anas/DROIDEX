@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { projectTranscript } from '../../features/projects/projectTranscript';
 import { chatNotices } from './chatNoticeText';
 
 test('a wake carrying several reports renders one card each, paragraphs intact', () => {
@@ -118,20 +119,23 @@ test("a worker's report or request shows in the lead's chat as one line naming t
 test("a worker's chat shows the lead's brief and direction as the lead's, and forwarded words as the user's", () => {
   // Written exactly as the sidecar's lead tools write them.
   const brief = '# T2: Write the migration\ngoal: Ship 2.4\nyour words: none\n';
-  assert.deepEqual(chatNotices(brief, true), [
+  assert.deepEqual(chatNotices(brief, projectTranscript.notices), [
     { lead: 'Brief from the lead', body: brief.trim(), from: 'agent' },
   ]);
   const restart = `You are continuing T2. Read HANDOFF.md, then run git status.\n\n${brief}`;
-  assert.equal(chatNotices(restart, true)?.[0]?.lead, 'Brief from the lead');
+  assert.equal(chatNotices(restart, projectTranscript.notices)?.[0]?.lead, 'Brief from the lead');
   const direction = 'From the lead:\n\nRebase on main.';
-  assert.deepEqual(chatNotices(direction, true), [
+  assert.deepEqual(chatNotices(direction, projectTranscript.notices), [
     { lead: 'From the lead', body: 'Rebase on main.', from: 'agent' },
   ]);
   assert.deepEqual(
-    chatNotices('Forwarded from project chat (user message m1):\n\nKeep the old flag.', true),
+    chatNotices(
+      'Forwarded from project chat (user message m1):\n\nKeep the old flag.',
+      projectTranscript.notices,
+    ),
     [{ lead: 'Forwarded from project chat', body: 'Keep the old flag.', from: 'user' }],
   );
-  assert.equal(chatNotices('# T2: notes I wrote myself', true), null);
+  assert.equal(chatNotices('# T2: notes I wrote myself', projectTranscript.notices), null);
   // The same words typed in an ordinary chat stay the user's.
   assert.equal(chatNotices(direction), null);
   assert.equal(chatNotices(brief), null);

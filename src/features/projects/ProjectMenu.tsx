@@ -7,7 +7,7 @@ import { Button } from '../../components/ui/Button';
 import { Dialog, DialogActions, DialogTitle } from '../../components/ui/Dialog';
 import { Menu } from '../../components/ui/Menu';
 import { Tooltip } from '../../components/ui/Tooltip';
-import { deleteProject } from './client';
+import { deleteProject } from './projectCommands';
 import { ProjectSettingsDialog } from './ProjectSettingsDialog';
 
 /* The Project's "…" menu: its settings, its folder on disk, and deleting it,

@@ -6,7 +6,7 @@ import { resolveNewChatCwd } from '../../lib/workspaces';
 import { Button } from '../../components/ui/Button';
 import { Dialog, DialogActions, DialogBody, DialogTitle } from '../../components/ui/Dialog';
 import { Field, Input } from '../../components/ui/Field';
-import { createProject, type ProjectLeadChoice } from './client';
+import { createProject, type ProjectLeadChoice } from './projectCommands';
 import { LeadPicker } from './LeadPicker';
 
 export function NewProjectDialog({ onClose }: { onClose: () => void }) {

@@ -1,6 +1,8 @@
+import { ProjectTranscript } from './projectTranscript';
+import { projectTranscript } from '../../features/projects/projectTranscript';
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createElement, Fragment } from 'react';
+import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { TranscriptEvent } from '@droidex/protocol';
 import { renderToolEvents } from './rows';
@@ -35,7 +37,13 @@ function pair(
 }
 
 const html = (events: TranscriptEvent[], live = false) =>
-  renderToStaticMarkup(createElement(Fragment, null, ...renderToolEvents(events, live)));
+  renderToStaticMarkup(
+    createElement(
+      ProjectTranscript.Provider,
+      { value: projectTranscript },
+      ...renderToolEvents(events, live),
+    ),
+  );
 
 const agents = () => pair('droidex-project___list_agents', {}, '{"tasks":[]}');
 const handoff = (task: string) =>

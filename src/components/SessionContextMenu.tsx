@@ -15,7 +15,7 @@ import {
 } from '@droidex/icons';
 import { Menu } from './ui/Menu';
 import type { AnchorPoint } from './ui/usePopoverPosition';
-import { toast } from '../lib/toast';
+import { copySessionLink, copyText } from '../lib/sessionClipboard';
 import { PROVIDER_LABELS, sessionResumeCommand } from '../features/providers/providerIdentity';
 import type { ProviderKind } from '@droidex/protocol';
 
@@ -26,25 +26,7 @@ const MENU_WIDTH = 220;
 // shell metacharacters) would break or execute unintended text.
 const shellQuote = (value: string) => `'${value.replace(/'/g, `'\\''`)}'`;
 
-// Where the Factory web app renders a synced session. Deep links only resolve
-// for sessions that cloud sync has uploaded (signed-in, non-airgap).
-const sessionWebLink = (providerSessionId: string) =>
-  `https://app.factory.ai/sessions/${providerSessionId}`;
-
-export function copySessionLink(providerSessionId: string): void {
-  copyText(sessionWebLink(providerSessionId), 'Session link copied.');
-}
-
-function copyText(text: string, message: string): void {
-  // The Electron renderer always exposes the clipboard API; a rejected write
-  // (e.g. window unfocused) surfaces as an error toast.
-  void navigator.clipboard
-    .writeText(text)
-    .then(() => toast.success(message))
-    .catch(() => toast.error('Could not copy to the clipboard.'));
-}
-
-export interface SessionContextMenuProps {
+interface SessionContextMenuProps {
   open: boolean;
   // The row's actions button, or the right-clicked row with the click point.
   // Either way the anchor takes focus back when the menu closes.
@@ -77,7 +59,7 @@ export interface SessionContextMenuProps {
 // Organization actions (open/pin/rename/archive) are app-level; the copy actions
 // expose the harness's own session so the user can continue it in that
 // harness's official CLI, or for Droid in the Factory web app.
-export function SessionContextMenu({
+export default function SessionContextMenu({
   open,
   anchorRef,
   anchorPoint,
