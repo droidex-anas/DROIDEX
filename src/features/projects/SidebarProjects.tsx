@@ -34,6 +34,46 @@ function selectSidebarState(state: AppState) {
   };
 }
 
+function NewProject({ open, onClose }: { open: boolean; onClose: () => void }) {
+  if (!open) return null;
+  return (
+    <Suspense
+      fallback={
+        <span role="status" className="sr-only">
+          Loading new project dialog
+        </span>
+      }
+    >
+      <NewProjectDialog onClose={onClose} />
+    </Suspense>
+  );
+}
+
+// With no Projects yet, starting one is a row among the sidebar's own
+// destinations; a heading over nothing would hold a band of empty space.
+export function SidebarNewProject() {
+  const { projects, error } = useProjects();
+  const [creating, setCreating] = useState(false);
+  if (isEmbedded() || projects.length > 0 || error) return null;
+  return (
+    <>
+      <Row
+        icon={<Project className="size-icon-md" />}
+        label="New project"
+        onClick={() => {
+          setCreating(true);
+        }}
+      />
+      <NewProject
+        open={creating}
+        onClose={() => {
+          setCreating(false);
+        }}
+      />
+    </>
+  );
+}
+
 // The sidebar's Projects: the live ones, then the archived ones folded away.
 export function SidebarProjects() {
   const dispatch = useStoreDispatch();
@@ -42,7 +82,7 @@ export function SidebarProjects() {
   const [creating, setCreating] = useState(false);
   const [showArchived, setShowArchived] = useState(false);
 
-  if (isEmbedded()) return null;
+  if (isEmbedded() || (projects.length === 0 && !error)) return null;
 
   const live = projects.filter((project) => project.archivedAt === undefined);
   const archived = projects.filter((project) => project.archivedAt !== undefined);
@@ -113,13 +153,13 @@ export function SidebarProjects() {
           watching || count > 0 ? (
             <span className="flex items-center gap-1.5">
               {watching && (
-                <span
-                  data-testid="sidebar-project-watching"
-                  title="Auto-fix PR is watching CI & comments"
-                  className="flex"
-                >
-                  <GitPullRequest aria-hidden="true" className="size-icon-sm" />
-                </span>
+                <Tooltip label="Auto-fix is watching this pull request" className="flex">
+                  <GitPullRequest
+                    data-testid="sidebar-project-watching"
+                    aria-hidden="true"
+                    className="size-icon-sm"
+                  />
+                </Tooltip>
               )}
               {count > 0 && (
                 <CountBadge size="sm" aria-hidden="true">
@@ -156,8 +196,6 @@ export function SidebarProjects() {
           </Tooltip>
         }
       />
-      {/* With no Projects yet the heading and its button are the whole
-          section, so the chats below keep their place on short windows. */}
       {error && <p className="px-3 py-1 text-caption text-danger">{error}</p>}
       {live.map(row)}
       {archived.length > 0 && (
@@ -176,21 +214,12 @@ export function SidebarProjects() {
           {showArchived && archived.map(row)}
         </>
       )}
-      {creating && (
-        <Suspense
-          fallback={
-            <span role="status" className="sr-only">
-              Loading new project dialog
-            </span>
-          }
-        >
-          <NewProjectDialog
-            onClose={() => {
-              setCreating(false);
-            }}
-          />
-        </Suspense>
-      )}
+      <NewProject
+        open={creating}
+        onClose={() => {
+          setCreating(false);
+        }}
+      />
     </section>
   );
 }
