@@ -4,7 +4,8 @@ import { canonicalPrUrl, type PullRequestUpdate, type TranscriptEvent } from '@d
 const newsByTranscript = new WeakMap<readonly TranscriptEvent[], Map<string, PullRequestUpdate>>();
 
 /** The latest news a watcher outside DROIDEX (Factory Droid's own PR auto-fix)
-    left in a chat about each pull request, by canonical URL, newest last. */
+    left in a chat about each pull request, by canonical URL, newest last. A
+    subagent's news is its own, not the chat's. */
 export function pullRequestNews(
   transcript: readonly TranscriptEvent[],
 ): ReadonlyMap<string, PullRequestUpdate> {
@@ -12,7 +13,7 @@ export function pullRequestNews(
   if (news) return news;
   news = new Map();
   for (const event of transcript) {
-    if (!event.pullRequestUpdate) continue;
+    if (!event.pullRequestUpdate || event.role !== 'primary') continue;
     const url = canonicalPrUrl(event.pullRequestUpdate.url);
     news.delete(url);
     news.set(url, event.pullRequestUpdate);

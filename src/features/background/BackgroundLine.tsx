@@ -2,11 +2,11 @@ import type { PrAutoFixWatch } from '@droidex/protocol';
 import { Button } from '../../components/ui/Button';
 import { shallowEqual, useStoreDispatch, useStoreSelector } from '../../hooks/useStore';
 import { shownPullRequest } from '../../lib/shownPullRequest';
-import { backgroundWatch, droidWatch } from './backgroundActivity';
+import { backgroundWatch, droidWatches } from './backgroundActivity';
 
 /* Beside the last reply of a chat with work going on after its turn: processes
    its commands left running, or Auto-fix or Droid's own auto-fix watching its
-   pull request, whose card moved from the chat to the Background tab. Opens
+   pull requests, whose cards moved from the chat to the Background tab. Opens
    that tab. */
 export function BackgroundLine({ appSessionId }: { appSessionId: string }) {
   const dispatch = useStoreDispatch();
@@ -16,13 +16,16 @@ export function BackgroundLine({ appSessionId }: { appSessionId: string }) {
         ? state.agentProcesses[appSessionId].length
         : 0,
       watch: backgroundWatch(state, appSessionId),
-      droid: droidWatch(state, appSessionId),
+      // A string, so a streamed token that changes nothing re-renders nothing.
+      droid: droidWatches(state, appSessionId)
+        .map((update) => `#${String(update.number)}`)
+        .join(', '),
       metadata: state.chatMetadata[appSessionId],
     }),
     shallowEqual,
   );
   const words: string[] = [];
-  if (droid) words.push(`Droid watching #${String(droid.number)}`);
+  if (droid) words.push(`Droid watching ${droid}`);
   const pr = watch && shownPullRequest(watch.prUrl, metadata, watch)?.pr;
   if (watch && pr) words.push(`Auto-fix ${autoFixDoing(watch.status)} #${String(pr.number)}`);
   if (count > 0) words.push(`${String(count)} background ${count === 1 ? 'process' : 'processes'}`);

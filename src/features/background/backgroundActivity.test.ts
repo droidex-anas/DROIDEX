@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { AgentProcess, PullRequestUpdate, TranscriptEvent } from '@droidex/protocol';
 import { initialState } from '../../hooks/useStore';
-import { commandTypedByAgent, droidWatch, finishedCommands } from './backgroundActivity';
+import { commandTypedByAgent, droidWatches, finishedCommands } from './backgroundActivity';
 
 function event(id: string, fields: Partial<TranscriptEvent>): TranscriptEvent {
   return {
@@ -83,7 +83,7 @@ test('Droid watches a pull request until its latest news is that it merged or cl
       },
     });
   const watched = (transcript: TranscriptEvent[]) =>
-    droidWatch(
+    droidWatches(
       {
         ...initialState,
         sessions: {
@@ -109,10 +109,11 @@ test('Droid watches a pull request until its latest news is that it merged or cl
         transcripts: { s1: transcript },
       },
       's1',
-    )?.number;
+    ).map((update) => update.number);
 
-  assert.equal(watched([news(31, 'comment')]), 31);
-  assert.equal(watched([news(31, 'comment'), news(31, 'merged')]), undefined);
+  assert.deepEqual(watched([news(31, 'comment')]), [31]);
+  assert.deepEqual(watched([news(31, 'comment'), news(31, 'merged')]), []);
   // Another pull request Droid still watches outlives the one that closed.
-  assert.equal(watched([news(30, 'other'), news(31, 'comment'), news(31, 'closed')]), 30);
+  assert.deepEqual(watched([news(30, 'other'), news(31, 'comment'), news(31, 'closed')]), [30]);
+  assert.deepEqual(watched([news(30, 'other'), news(31, 'comment')]), [30, 31]);
 });

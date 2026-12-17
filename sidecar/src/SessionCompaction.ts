@@ -8,7 +8,7 @@ import {
   AutoCompactionWatchdogs,
   POST_TURN_AUTO_COMPACTION_WATCHDOG_MS,
 } from './autoCompactionWatchdog.js';
-import { extractCompactionNotification } from './normalize.js';
+import { extractCompactionNotification, extractNotification } from './normalize.js';
 import { requireDroidSession } from './providers/droid/DroidProviderSession.js';
 import type { FactoryDefaultSettings, SessionInteractionMode } from '@droidex/protocol';
 import type {
@@ -19,6 +19,7 @@ import type {
 import type { LiveSession } from './SessionLifecycle.js';
 import { errMsg } from './errors.js';
 import { defaultsModeForSummary, modelDefaultForMode } from './modeDefaults.js';
+import { objectValue } from './values.js';
 import {
   SessionCompactionExecution,
   type CompactionExecutionResult,
@@ -27,10 +28,7 @@ import {
 
 export type { CompactionExecutionResult } from './sessionCompactionExecution.js';
 
-// Raw notices the SDK stream never yields, and the title Droid names a chat
-// with, which can land after the turn's stream ended. Every other type reaches
-// the event flow through the stream, and forwarding it here too would
-// duplicate it.
+// Message notices, child announcements, and title updates can arrive outside a turn.
 const PRIMARY_RAW_NOTIFICATIONS = new Set([
   'create_message',
   'child_session_available',
@@ -226,8 +224,8 @@ export class SessionCompaction {
     liveSession.unsubscribe = session.onNotification((note: Record<string, unknown>) => {
       if (!this.isCurrent(target, epoch)) return;
       if (!liveSession.compacting) this.handleAutomaticNotification(target, note);
-      const type = notificationType(note);
-      if (type && PRIMARY_RAW_NOTIFICATIONS.has(type))
+      const type = objectValue(extractNotification(note))?.type;
+      if (typeof type === 'string' && PRIMARY_RAW_NOTIFICATIONS.has(type))
         this.dependencies.onPrimaryNotification(target, note);
     });
   }
@@ -463,17 +461,6 @@ export class SessionCompaction {
   private isCurrent(target: ProviderOperationTarget, epoch: number): boolean {
     return epoch === this.epoch && target.isCurrent();
   }
-}
-
-function notificationType(notification: Record<string, unknown>): string | undefined {
-  const params = notification.params;
-  const inner =
-    params && typeof params === 'object' && !Array.isArray(params)
-      ? (params as Record<string, unknown>).notification
-      : notification.notification;
-  if (!inner || typeof inner !== 'object' || Array.isArray(inner)) return undefined;
-  const type = (inner as Record<string, unknown>).type;
-  return typeof type === 'string' ? type : undefined;
 }
 
 function limitPatch(update: CompactionTokenLimitPatch): CompactionTokenLimitPatch {

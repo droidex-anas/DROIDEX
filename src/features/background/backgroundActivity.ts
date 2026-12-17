@@ -4,7 +4,6 @@ import type { AppState } from '../../hooks/useStore';
 import { prEnded, pullRequestNews } from '../../lib/pullRequestNews';
 import { shellCommandOf, toolMeta } from '../../lib/tools';
 import {
-  canonicalPrUrl,
   type AgentProcess,
   type PrAutoFixWatch,
   type PullRequestUpdate,
@@ -16,6 +15,7 @@ import {
    that have finished, which come from the transcript every harness writes. */
 
 const NO_EVENTS: TranscriptEvent[] = [];
+const NO_UPDATES: PullRequestUpdate[] = [];
 
 export interface FinishedCommand {
   id: string;
@@ -26,23 +26,20 @@ export interface FinishedCommand {
 }
 
 /** The chat's Auto-fix watch while it is on: the chat's pull request card then
-    sits in the Background tab. A Project's sessions keep their card where it is,
-    and where Droid watches the same PR, Droid's watch stands for both. */
+    sits in the Background tab. A Project's sessions keep their card where it is. */
 export function backgroundWatch(state: AppState, appSessionId: string): PrAutoFixWatch | undefined {
   const watch = state.prAutoFixWatches[appSessionId];
-  if (!watch?.enabled || !watch.prUrl || !isNormalChat(state, appSessionId)) return undefined;
-  const droid = droidWatch(state, appSessionId);
-  return droid && canonicalPrUrl(droid.url) === canonicalPrUrl(watch.prUrl) ? undefined : watch;
+  return watch?.enabled && watch.prUrl && isNormalChat(state, appSessionId) ? watch : undefined;
 }
 
-/** The pull request Factory Droid's own auto-fix watches, whose card then sits in
-    the Background tab too. DROIDEX cannot read Droid's switch, only the news it
-    leaves in the chat: Droid watches a PR until its latest news is that it merged
-    or closed. */
-export function droidWatch(state: AppState, appSessionId: string): PullRequestUpdate | undefined {
-  if (!isNormalChat(state, appSessionId)) return undefined;
-  const news = [...pullRequestNews(state.transcripts[appSessionId] ?? NO_EVENTS).values()];
-  return news.findLast((update) => !prEnded(update));
+/** The pull requests Factory Droid's own auto-fix watches, newest news last,
+    whose cards then sit in the Background tab too. DROIDEX cannot read Droid's
+    switch, only the news it leaves in the chat: Droid watches a PR until its
+    latest news is that it merged or closed. */
+export function droidWatches(state: AppState, appSessionId: string): PullRequestUpdate[] {
+  if (!isNormalChat(state, appSessionId)) return NO_UPDATES;
+  const news = pullRequestNews(state.transcripts[appSessionId] ?? NO_EVENTS);
+  return [...news.values()].filter((update) => !prEnded(update));
 }
 
 function isNormalChat(state: AppState, appSessionId: string): boolean {

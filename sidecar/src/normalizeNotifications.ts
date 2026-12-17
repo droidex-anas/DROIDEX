@@ -1,5 +1,6 @@
 // Extracts the semantic content of Droid SDK notifications before stream normalization.
 import { convertNotificationToStreamMessage } from '@factory/droid-sdk';
+import type { SessionRole } from '@droidex/protocol';
 import type { ChildSessionSignal } from './subagentSignals.js';
 import { backgroundTaskCompletion } from './subagentSignals.js';
 import { parseSkillActivation, type SkillActivation } from './skillSignals.js';
@@ -65,9 +66,9 @@ function notificationMessages(
 }
 
 export function classifyNotification(
-  notification: Record<string, unknown>,
-): NotificationClassification {
-  const raw = extractNotification(notification);
+  raw: Record<string, unknown>,
+  role: SessionRole,
+): NotificationClassification | undefined {
   const startedChild = childSessionAvailableFrom(raw);
   if (startedChild) return { kind: 'childSession', childSession: startedChild };
   const backgroundTask = backgroundTaskCompletionFrom(raw);
@@ -84,6 +85,8 @@ export function classifyNotification(
   if (sessionTitle) return { kind: 'sessionTitle', sessionTitle };
   const skillActivation = skillActivationFromNotification(raw);
   if (skillActivation) return { kind: 'text', text: skillActivation.message };
+  // The primary turn stream already emits tool calls from these messages.
+  if (role === 'primary' && raw.type === 'create_message') return undefined;
   const converted = convertNotificationToStreamMessage(raw);
   return { kind: 'stream', messages: notificationMessages(converted) };
 }

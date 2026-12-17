@@ -404,7 +404,8 @@ export function normalizeNotification(
   notification: Record<string, unknown>,
 ): NormalizedEvent[] {
   const raw = objectValue(extractNotification(notification));
-  if (raw?.type === 'create_message') {
+  if (!raw) return [];
+  if (raw.type === 'create_message') {
     const message = objectValue(raw.message);
     const notice = droidPrAutofixNotice(
       appSessionId,
@@ -415,7 +416,8 @@ export function normalizeNotification(
     );
     if (notice) return [{ transcript: notice }];
   }
-  const classification = classifyNotification(notification);
+  const classification = classifyNotification(raw, role);
+  if (!classification) return [];
   if (classification.kind === 'childSession')
     return [{ childSession: classification.childSession }];
   if (classification.kind === 'sessionTitle')

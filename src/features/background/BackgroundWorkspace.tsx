@@ -10,10 +10,15 @@ import { sessionIsLive } from '../../lib/sessions';
 import { shownPullRequest } from '../../lib/shownPullRequest';
 import { formatRelativeTime } from '../../lib/time';
 import { formatDuration } from '../../lib/tools';
-import type { AgentProcess, PullRequestUpdate, TranscriptEvent } from '@droidex/protocol';
+import {
+  canonicalPrUrl,
+  type AgentProcess,
+  type PullRequestUpdate,
+  type TranscriptEvent,
+} from '@droidex/protocol';
 import {
   backgroundWatch,
-  droidWatch,
+  droidWatches,
   finishedCommands,
   type FinishedCommand,
 } from './backgroundActivity';
@@ -24,7 +29,7 @@ import { ProcessCard } from './ProcessCard';
    agents it started, a card says so, so a quiet chat never reads as a stopped
    one. While Auto-fix watches the chat's pull request, the PR's card moves here
    from the chat, and goes back when the switch is turned off. Droid's own
-   watch moves it the same way, until the PR merges or closes. */
+   watch moves its PRs' cards the same way, until each merges or closes. */
 
 const EARLIER_FOLD = 8;
 const STOP_SETTLE_MS = 10_000;
@@ -50,14 +55,23 @@ export function BackgroundWorkspace({ appSessionId }: { appSessionId: string }) 
           ? children.filter((child) => isWorkingAgent(child, false)).length
           : 0,
       watch: backgroundWatch(current, appSessionId),
-      droid: droidWatch(current, appSessionId),
+      droid: droidWatches(current, appSessionId),
       metadata: current.chatMetadata[appSessionId],
     };
   }, shallowEqual);
   const { processes, transcript, sleepingOnAgents, watch, droid, metadata } = state;
   const autoFixCard = watch && shownPullRequest(watch.prUrl, metadata, watch);
-  const droidCard = droid && shownPullRequest(droid.url, metadata, undefined);
-  const watched = !!autoFixCard || !!droidCard;
+  const autoFixUrl = watch?.prUrl && canonicalPrUrl(watch.prUrl);
+  // Where both watch one PR, Droid's news sits on the Auto-fix card, under its switch.
+  const droidOnAutoFix = droid.find((update) => canonicalPrUrl(update.url) === autoFixUrl);
+  const droidCards = droid
+    .filter((update) => update !== droidOnAutoFix)
+    .reverse()
+    .flatMap((update) => {
+      const shown = shownPullRequest(update.url, metadata, undefined);
+      return shown ? [{ update, pr: shown.pr }] : [];
+    });
+  const watched = !!autoFixCard || droidCards.length > 0;
   const now = useSecondClock(processes.length > 0);
   const earlier = useMemo(() => finishedCommands(transcript, processes), [transcript, processes]);
   // When each process was asked to stop. The bridge reports no outcome, so a
@@ -89,18 +103,20 @@ export function BackgroundWorkspace({ appSessionId }: { appSessionId: string }) 
       )}
       {watched && (
         <div className="space-y-2 px-3 pt-3">
-          {droid && droidCard && (
-            <PullRequestCard pr={droidCard.pr} watch={undefined}>
-              <DroidWatchRow update={droid} />
-            </PullRequestCard>
-          )}
           {autoFixCard && (
             <PullRequestCard
               pr={autoFixCard.pr}
               watch={watch}
               autoFixFor={autoFixCard.watchable ? appSessionId : undefined}
-            />
+            >
+              {droidOnAutoFix && <DroidWatchRow update={droidOnAutoFix} />}
+            </PullRequestCard>
           )}
+          {droidCards.map(({ update, pr }) => (
+            <PullRequestCard key={pr.url} pr={pr} watch={undefined}>
+              <DroidWatchRow update={update} />
+            </PullRequestCard>
+          ))}
         </div>
       )}
       {/* A watcher is what runs when no process does, so the tab is not empty. */}
