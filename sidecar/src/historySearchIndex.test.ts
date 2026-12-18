@@ -7,7 +7,10 @@ import test, { type TestContext } from 'node:test';
 import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk';
 
 import { HistorySearchIndex } from './historySearchIndex.js';
-import { sqliteFts5UnavailableSkipReason } from './historySearchSchema.js';
+import {
+  initializeHistorySearchSchema,
+  sqliteFts5UnavailableSkipReason,
+} from './historySearchSchema.js';
 import { SessionEventFlow } from './SessionEventFlow.js';
 import { ProviderTranscriptFile } from './providers/ProviderTranscriptFile.js';
 import { ClaudeEventMapper } from './providers/claude/claudeEvents.js';
@@ -601,5 +604,40 @@ test(
       ['provider-true-match'],
     );
     assert.ok(results[0]?.matches[0]?.snippet.includes('abcdef'));
+  },
+);
+
+test(
+  'initializeHistorySearchSchema enables incremental auto_vacuum on fresh and existing NONE v5 DBs',
+  needsFts5,
+  (t) => {
+    const directory = mkdtempSync(join(tmpdir(), 'droid-history-vacuum-'));
+    t.after(() => rmSync(directory, { recursive: true, force: true }));
+
+    // Fresh empty file database gets INCREMENTAL mode before creating tables.
+    const freshPath = join(directory, 'fresh.sqlite');
+    const freshDb = new DatabaseSync(freshPath);
+    try {
+      initializeHistorySearchSchema(freshDb);
+      assert.equal(freshDb.prepare('PRAGMA auto_vacuum').get()?.auto_vacuum, 2);
+    } finally {
+      freshDb.close();
+    }
+
+    // Existing canonical v5 database previously created with auto_vacuum = NONE
+    // upgrades to INCREMENTAL so incremental_vacuum can reclaim free pages.
+    const existingPath = join(directory, 'existing-none.sqlite');
+    const existingDb = new DatabaseSync(existingPath);
+    try {
+      initializeHistorySearchSchema(existingDb);
+      existingDb.exec('PRAGMA auto_vacuum = NONE');
+      existingDb.exec('VACUUM');
+      assert.equal(existingDb.prepare('PRAGMA auto_vacuum').get()?.auto_vacuum, 0);
+
+      initializeHistorySearchSchema(existingDb);
+      assert.equal(existingDb.prepare('PRAGMA auto_vacuum').get()?.auto_vacuum, 2);
+    } finally {
+      existingDb.close();
+    }
   },
 );

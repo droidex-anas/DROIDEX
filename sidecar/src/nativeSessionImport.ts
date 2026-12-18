@@ -1,16 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { existsSync, readdirSync, statSync } from 'node:fs';
-import {
-  link,
-  mkdir,
-  open,
-  readdir,
-  readFile,
-  stat,
-  unlink,
-  utimes,
-  writeFile,
-} from 'node:fs/promises';
+import { createReadStream, existsSync, readdirSync } from 'node:fs';
+import { link, mkdir, open, readdir, stat, unlink, utimes, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -40,6 +30,10 @@ const CLAUDE_HEAD_BYTES = 64 * 1024;
 const CLAUDE_TAIL_BYTES = 32 * 1024;
 const CODEX_HEAD_BYTES = 256 * 1024;
 const MAX_IMPORTED_MESSAGES = 4_000;
+const MAX_IMPORTED_BYTES = 24 * 1024 * 1024;
+const MAX_JSONL_LINE_BYTES = 16 * 1024 * 1024;
+const OPENCODE_MESSAGE_PAGE_SIZE = 500;
+const OPENCODE_PART_BATCH_SIZE = 200;
 const MAX_TOOL_RESULT_CHARS = 16_000;
 const MAX_TITLE_CHARS = 100;
 const MAX_PREVIEW_CHARS = 160;
@@ -147,19 +141,100 @@ function yieldToEventLoop(): Promise<void> {
   });
 }
 
-// Keep a rolling window of the newest messages so long agentic sessions stay
-// aligned with the tail of the native transcript without unbounded memory use.
-function pushBoundedMessage(messages: StoredMessageLine[], line: StoredMessageLine): void {
-  messages.push(line);
-  if (messages.length >= MAX_IMPORTED_MESSAGES * 2) {
-    messages.splice(0, messages.length - MAX_IMPORTED_MESSAGES);
+// Keep a rolling window of the newest messages bounded by both count and
+// serialized byte size so huge native transcripts never exhaust memory.
+class BoundedTranscriptBuffer {
+  private entries: { json: string; bytes: number; isUser: boolean }[] = [];
+  private head = 0;
+  private totalBytes = 0;
+  private userCount = 0;
+
+  constructor(
+    private readonly maxMessages = MAX_IMPORTED_MESSAGES,
+    private readonly maxBytes = MAX_IMPORTED_BYTES,
+  ) {}
+
+  push(line: StoredMessageLine): void {
+    const json = JSON.stringify(line);
+    const bytes = Buffer.byteLength(json, 'utf8') + 1;
+    const isUser = line.message?.role === 'user';
+    this.entries.push({ json, bytes, isUser });
+    this.totalBytes += bytes;
+    if (isUser) this.userCount += 1;
+
+    while (
+      this.entries.length - this.head > this.maxMessages ||
+      (this.totalBytes > this.maxBytes && this.entries.length - this.head > 1)
+    ) {
+      const dropped = this.entries[this.head];
+      this.head += 1;
+      this.totalBytes -= dropped.bytes;
+      if (dropped.isUser) this.userCount -= 1;
+    }
+
+    if (this.head >= 512 && this.head * 2 >= this.entries.length) {
+      this.entries = this.entries.slice(this.head);
+      this.head = 0;
+    }
+  }
+
+  hasUser(): boolean {
+    return this.userCount > 0;
+  }
+
+  toJsonLines(): string[] {
+    return this.entries.slice(this.head).map((entry) => entry.json);
   }
 }
 
-function trimNewestMessages(messages: StoredMessageLine[]): StoredMessageLine[] {
-  return messages.length > MAX_IMPORTED_MESSAGES
-    ? messages.slice(-MAX_IMPORTED_MESSAGES)
-    : messages;
+async function forEachJsonlLine(filePath: string, onLine: (line: string) => void): Promise<void> {
+  const stream = createReadStream(filePath, { highWaterMark: 64 * 1024 });
+  let lineParts: Buffer[] = [];
+  let lineBytes = 0;
+  let skippingOversizedLine = false;
+
+  const flushLine = () => {
+    if (!skippingOversizedLine && lineBytes > 0) {
+      const single = lineParts.length === 1 ? lineParts[0] : undefined;
+      let buf = single ?? Buffer.concat(lineParts, lineBytes);
+      if (buf.length > 0 && buf[buf.length - 1] === 0x0d) {
+        buf = buf.subarray(0, buf.length - 1);
+      }
+      if (buf.length > 0) onLine(buf.toString('utf8'));
+    }
+    lineParts = [];
+    lineBytes = 0;
+    skippingOversizedLine = false;
+  };
+
+  try {
+    for await (const rawChunk of stream) {
+      if (!(rawChunk instanceof Uint8Array)) continue;
+      const chunk = Buffer.from(rawChunk.buffer, rawChunk.byteOffset, rawChunk.byteLength);
+      let start = 0;
+      while (start < chunk.length) {
+        const nl = chunk.indexOf(0x0a, start);
+        const end = nl === -1 ? chunk.length : nl;
+        if (!skippingOversizedLine && end > start) {
+          const slice = chunk.subarray(start, end);
+          if (lineBytes + slice.length > MAX_JSONL_LINE_BYTES) {
+            skippingOversizedLine = true;
+            lineParts = [];
+            lineBytes = 0;
+          } else {
+            lineParts.push(slice);
+            lineBytes += slice.length;
+          }
+        }
+        if (nl === -1) break;
+        flushLine();
+        start = nl + 1;
+      }
+    }
+    flushLine();
+  } finally {
+    stream.destroy();
+  }
 }
 
 function compactWhitespace(text: string): string {
@@ -200,14 +275,14 @@ async function readHeadAndTailLines(
   sizeBytes: number,
   headBytes: number,
   tailBytes = 0,
-): Promise<{ headLines: string[]; tailLines: string[] }> {
+): Promise<{ headLines: string[]; tailLines: string[]; truncatedHeadLine?: string }> {
   const fh = await open(filePath, 'r');
   try {
     const headLen = Math.min(sizeBytes, headBytes);
     const headBuf = Buffer.alloc(headLen);
     const { bytesRead: readHead } = await fh.read(headBuf, 0, headLen, 0);
     const headLines = headBuf.subarray(0, readHead).toString('utf8').split(/\r?\n/);
-    if (readHead < sizeBytes) headLines.pop();
+    const truncatedHeadLine = readHead < sizeBytes ? headLines.pop() : undefined;
 
     let tailLines: string[] = [];
     if (tailBytes > 0 && sizeBytes > headLen) {
@@ -221,9 +296,54 @@ async function readHeadAndTailLines(
     return {
       headLines: headLines.filter(Boolean),
       tailLines: tailLines.filter(Boolean),
+      ...(truncatedHeadLine ? { truncatedHeadLine } : {}),
     };
   } finally {
     await fh.close();
+  }
+}
+
+function readTruncatedJsonString(
+  source: string,
+  startQuoteIndex: number,
+  maxRawChars = 2048,
+): string | undefined {
+  if (source[startQuoteIndex] !== '"') return undefined;
+  const end = Math.min(source.length, startQuoteIndex + 1 + maxRawChars);
+  let i = startQuoteIndex + 1;
+  let safeEnd = i;
+  while (i < end) {
+    const ch = source[i];
+    if (ch === '"') {
+      safeEnd = i;
+      break;
+    }
+    if (ch === '\\') {
+      if (i + 1 >= end) break;
+      const next = source[i + 1];
+      if (next === 'u') {
+        if (i + 6 > end) break;
+        if (!/^[0-9a-fA-F]{4}$/.test(source.slice(i + 2, i + 6))) break;
+        i += 6;
+      } else {
+        i += 2;
+      }
+      safeEnd = i;
+      continue;
+    }
+    const code = ch.charCodeAt(0);
+    if (code < 0x20) break;
+    if (code >= 0xd800 && code <= 0xdbff && i + 1 >= end) break;
+    i += 1;
+    safeEnd = i;
+  }
+  const raw = source.slice(startQuoteIndex + 1, safeEnd);
+  if (!raw) return undefined;
+  try {
+    const parsed: unknown = JSON.parse(`"${raw}"`);
+    return typeof parsed === 'string' ? parsed : undefined;
+  } catch {
+    return undefined;
   }
 }
 
@@ -326,7 +446,45 @@ interface ClaudeSummaryAcc {
   customTitle?: string;
   summaryTitle?: string;
   firstUserText?: string;
+  tailUserText?: string;
   modelId?: string;
+}
+
+function extractOversizedClaudeHeadPrompt(line: string): { cwd?: string; text?: string } {
+  if (!/"type"\s*:\s*"user"/.test(line) && !/"role"\s*:\s*"user"/.test(line)) return {};
+  if (/"isSidechain"\s*:\s*true/.test(line) || /"isMeta"\s*:\s*true/.test(line)) return {};
+
+  let cwd: string | undefined;
+  const cwdMatch = /"cwd"\s*:\s*"/.exec(line);
+  if (cwdMatch) {
+    cwd = readTruncatedJsonString(line, cwdMatch.index + cwdMatch[0].length - 1, 1024);
+  }
+
+  const msgMatch = /"message"\s*:\s*\{/.exec(line);
+  const slice = msgMatch ? line.slice(msgMatch.index + msgMatch[0].length) : line;
+  const contentMatch = /"content"\s*:\s*(["[])/.exec(slice);
+  let text: string | undefined;
+  if (contentMatch) {
+    const token = contentMatch[1];
+    const tokenPos = contentMatch.index + contentMatch[0].length - 1;
+    if (token === '"') {
+      text = readTruncatedJsonString(slice, tokenPos)?.trim();
+    } else if (token === '[') {
+      const arraySlice = slice.slice(tokenPos);
+      const textBlockMatch = /"type"\s*:\s*"text"[\s\S]{0,120}?"text"\s*:\s*"/.exec(arraySlice);
+      if (textBlockMatch) {
+        text = readTruncatedJsonString(
+          arraySlice,
+          textBlockMatch.index + textBlockMatch[0].length - 1,
+        )?.trim();
+      }
+    }
+  }
+
+  return {
+    ...(cwd ? { cwd } : {}),
+    ...(text && isClaudeUserPromptText(text) ? { text } : {}),
+  };
 }
 
 function inspectClaudeSummaryRecord(
@@ -350,9 +508,14 @@ function inspectClaudeSummaryRecord(
 
   const message = objectValue(record.message);
   if (!message) return;
-  if (type === 'user' && !fromTail && !acc.firstUserText) {
-    const text = extractClaudeUserText(message.content);
-    if (isClaudeUserPromptText(text)) acc.firstUserText = text;
+  if (type === 'user') {
+    if (!fromTail && !acc.firstUserText) {
+      const text = extractClaudeUserText(message.content);
+      if (isClaudeUserPromptText(text)) acc.firstUserText = text;
+    } else if (fromTail && !acc.tailUserText) {
+      const text = extractClaudeUserText(message.content);
+      if (isClaudeUserPromptText(text)) acc.tailUserText = text;
+    }
   } else if (type === 'assistant') {
     acc.modelId = isUsableClaudeModel(stringValue(message.model)) ?? acc.modelId;
   }
@@ -363,8 +526,9 @@ async function summarizeClaudeSessionFile(
 ): Promise<NativeSessionCandidate | null> {
   let headLines: string[];
   let tailLines: string[];
+  let truncatedHeadLine: string | undefined;
   try {
-    ({ headLines, tailLines } = await readHeadAndTailLines(
+    ({ headLines, tailLines, truncatedHeadLine } = await readHeadAndTailLines(
       file.path,
       file.size,
       CLAUDE_HEAD_BYTES,
@@ -379,19 +543,24 @@ async function summarizeClaudeSessionFile(
     const record = parseJsonLine(line);
     if (record) inspectClaudeSummaryRecord(acc, record, false);
   }
+  if (!acc.firstUserText && truncatedHeadLine) {
+    const extracted = extractOversizedClaudeHeadPrompt(truncatedHeadLine);
+    if (extracted.cwd && !acc.cwd) acc.cwd = extracted.cwd;
+    if (extracted.text) acc.firstUserText = extracted.text;
+  }
   for (const line of tailLines) {
     const record = parseJsonLine(line);
     if (record) inspectClaudeSummaryRecord(acc, record, true);
   }
 
-  if (!acc.firstUserText && !acc.customTitle && !acc.summaryTitle) return null;
-  if (acc.firstUserText?.startsWith(PROJECT_THREAD_BRIEF_PREFIX)) return null;
+  const openingText = acc.firstUserText ?? acc.tailUserText;
+  if (!openingText && !acc.customTitle && !acc.summaryTitle) return null;
+  if (openingText?.startsWith(PROJECT_THREAD_BRIEF_PREFIX)) return null;
 
   const fallback = `Claude ${file.id.slice(0, 8)}`;
   const title =
-    firstNonEmpty(acc.customTitle, acc.summaryTitle) ??
-    deriveTitle(acc.firstUserText ?? '', fallback);
-  const preview = acc.firstUserText ? derivePreview(acc.firstUserText) : undefined;
+    firstNonEmpty(acc.customTitle, acc.summaryTitle) ?? deriveTitle(openingText ?? '', fallback);
+  const preview = openingText ? derivePreview(openingText) : undefined;
 
   // Always list the filename ID so locateClaudeSessionFile and dedupe match the file on disk
   // even for resumed/forked transcripts whose records carry an earlier sessionId.
@@ -528,8 +697,7 @@ async function importClaudeTranscript(
 ): Promise<ImportedProviderTranscript> {
   const filePath = locateClaudeSessionFile(projectsDir, nativeSessionId);
   if (!filePath) throw new Error(`Claude Code session "${nativeSessionId}" was not found on disk.`);
-  const st = statSync(filePath);
-  const rawLines = (await readFile(filePath, 'utf8')).split(/\r?\n/).filter(Boolean);
+  const st = await stat(filePath);
 
   let cwd = '';
   let customTitle: string | undefined;
@@ -537,28 +705,28 @@ async function importClaudeTranscript(
   let firstUserText: string | undefined;
   let modelId: string | undefined;
   let latestTs = Math.round(st.mtimeMs);
-  const messages: StoredMessageLine[] = [];
+  const messages = new BoundedTranscriptBuffer();
 
   let messageSeq = 0;
-  for (const line of rawLines) {
+  await forEachJsonlLine(filePath, (line) => {
     const record = parseJsonLine(line);
-    if (!record) continue;
+    if (!record) return;
     const type = stringValue(record.type);
     const recCwd = stringValue(record.cwd);
     if (recCwd && !cwd) cwd = recCwd;
     if (type === 'custom-title') {
       customTitle = stringValue(record.customTitle) ?? customTitle;
-      continue;
+      return;
     }
     if (type === 'summary') {
       summaryTitle = stringValue(record.summary) ?? summaryTitle;
-      continue;
+      return;
     }
-    if (record.isSidechain === true || record.isMeta === true) continue;
-    if (type !== 'user' && type !== 'assistant') continue;
+    if (record.isSidechain === true || record.isMeta === true) return;
+    if (type !== 'user' && type !== 'assistant') return;
 
     const message = objectValue(record.message);
-    if (!message) continue;
+    if (!message) return;
     const ts = recordTimestampMs(record.timestamp, latestTs);
     if (ts > latestTs) latestTs = ts;
     const timestamp = new Date(ts).toISOString();
@@ -569,30 +737,29 @@ async function importClaudeTranscript(
       const converted = convertClaudeUserBlocks(message.content);
       firstUserText ??= converted.firstPromptText;
       if (converted.blocks.length > 0) {
-        pushBoundedMessage(messages, {
+        messages.push({
           type: 'message',
           id,
           timestamp,
           message: { role: 'user', content: converted.blocks },
         });
       }
-      continue;
+      return;
     }
 
     modelId = isUsableClaudeModel(stringValue(message.model)) ?? modelId;
     const blocks = convertClaudeAssistantBlocks(message.content);
     if (blocks.length > 0) {
-      pushBoundedMessage(messages, {
+      messages.push({
         type: 'message',
         id,
         timestamp,
         message: { role: 'assistant', content: blocks },
       });
     }
-  }
+  });
 
-  const boundedMessages = trimNewestMessages(messages);
-  if (!hasUserMessage(boundedMessages)) {
+  if (!messages.hasUser()) {
     throw new Error(`Claude Code session "${nativeSessionId}" has no importable messages.`);
   }
 
@@ -608,7 +775,7 @@ async function importClaudeTranscript(
     title,
     ...(modelId ? { modelId } : {}),
     updatedAt: latestTs,
-    messages: boundedMessages,
+    messageLines: messages.toJsonLines(),
   });
 }
 
@@ -866,14 +1033,14 @@ function parseCodexResponseMessage(
 }
 
 function pickCodexMessageStream(
-  responseMessages: StoredMessageLine[],
-  itemCompletedMessages: StoredMessageLine[],
-  legacyEventMessages: StoredMessageLine[],
-): StoredMessageLine[] {
+  responseMessages: BoundedTranscriptBuffer,
+  itemCompletedMessages: BoundedTranscriptBuffer,
+  legacyEventMessages: BoundedTranscriptBuffer,
+): BoundedTranscriptBuffer {
   // Some Codex CLI releases omit item_completed UserMessage entries while
   // always writing full response_item messages; prefer the complete stream.
-  if (hasUserMessage(responseMessages)) return responseMessages;
-  if (hasUserMessage(itemCompletedMessages)) return itemCompletedMessages;
+  if (responseMessages.hasUser()) return responseMessages;
+  if (itemCompletedMessages.hasUser()) return itemCompletedMessages;
   return legacyEventMessages;
 }
 
@@ -883,26 +1050,25 @@ async function importCodexTranscript(
 ): Promise<ImportedProviderTranscript> {
   const filePath = locateCodexSessionFile(sessionsDir, threadId);
   if (!filePath) throw new Error(`Codex session "${threadId}" was not found on disk.`);
-  const st = statSync(filePath);
-  const rawLines = (await readFile(filePath, 'utf8')).split(/\r?\n/).filter(Boolean);
+  const st = await stat(filePath);
 
   let resolvedThreadId = threadId;
   let cwd = '';
   let modelId: string | undefined;
   let latestTs = Math.round(st.mtimeMs);
-  const itemCompletedMessages: StoredMessageLine[] = [];
-  const legacyEventMessages: StoredMessageLine[] = [];
-  const responseMessages: StoredMessageLine[] = [];
+  const itemCompletedMessages = new BoundedTranscriptBuffer();
+  const legacyEventMessages = new BoundedTranscriptBuffer();
+  const responseMessages = new BoundedTranscriptBuffer();
   let itemSeq = 0;
   let legacySeq = 0;
   let responseSeq = 0;
   let firstUserText: string | undefined;
 
-  for (const line of rawLines) {
+  await forEachJsonlLine(filePath, (line) => {
     const record = parseJsonLine(line);
     const type = stringValue(record?.type);
     const payload = objectValue(record?.payload);
-    if (!type || !payload) continue;
+    if (!type || !payload) return;
 
     const ts = recordTimestampMs(record?.timestamp, latestTs);
     if (ts > latestTs) latestTs = ts;
@@ -919,10 +1085,10 @@ async function importCodexTranscript(
         firstUserText ??= parsed.userText;
         if (parsed.target === 'item') {
           itemSeq += 1;
-          pushBoundedMessage(itemCompletedMessages, parsed.line);
+          itemCompletedMessages.push(parsed.line);
         } else {
           legacySeq += 1;
-          pushBoundedMessage(legacyEventMessages, parsed.line);
+          legacyEventMessages.push(parsed.line);
         }
       }
     } else if (type === 'response_item') {
@@ -930,15 +1096,17 @@ async function importCodexTranscript(
       if (parsed) {
         responseSeq += 1;
         firstUserText ??= parsed.userText;
-        pushBoundedMessage(responseMessages, parsed.line);
+        responseMessages.push(parsed.line);
       }
     }
-  }
+  });
 
-  const messages = trimNewestMessages(
-    pickCodexMessageStream(responseMessages, itemCompletedMessages, legacyEventMessages),
+  const messages = pickCodexMessageStream(
+    responseMessages,
+    itemCompletedMessages,
+    legacyEventMessages,
   );
-  if (!hasUserMessage(messages)) {
+  if (!messages.hasUser()) {
     throw new Error(`Codex session "${threadId}" has no importable messages.`);
   }
 
@@ -954,7 +1122,7 @@ async function importCodexTranscript(
     title,
     ...(modelId ? { modelId } : {}),
     updatedAt: latestTs,
-    messages,
+    messageLines: messages.toJsonLines(),
   });
 }
 
@@ -1130,10 +1298,77 @@ function convertOpenCodeAssistantParts(parts: readonly OpenCodePart[]): {
   return { assistantBlocks, resultBlocks };
 }
 
-function importOpenCodeTranscript(
+function queryOpenCodeFirstUserText(db: DatabaseSync, nativeSessionId: string): string | undefined {
+  const row = db
+    .prepare(
+      `SELECT p.data AS data
+       FROM part p
+       JOIN message m ON m.id = p.message_id
+       WHERE p.session_id = ?
+         AND json_valid(m.data)
+         AND json_extract(m.data, '$.role') = 'user'
+         AND json_valid(p.data)
+         AND json_extract(p.data, '$.type') = 'text'
+         AND trim(coalesce(json_extract(p.data, '$.text'), '')) != ''
+       ORDER BY p.time_created ASC
+       LIMIT 1`,
+    )
+    .get(nativeSessionId) as { data?: unknown } | undefined;
+  const parsed = typeof row?.data === 'string' ? parseJsonLine(row.data) : null;
+  const text = stringValue(parsed?.text)?.trim();
+  return text && text.length > 0 ? text : undefined;
+}
+
+function queryNewestOpenCodeMessages(
+  db: DatabaseSync,
+  nativeSessionId: string,
+  maxMessages: number,
+): Record<string, unknown>[] {
+  const firstPage = db.prepare(
+    `SELECT id, time_created, data
+     FROM message
+     WHERE session_id = ?
+     ORDER BY time_created DESC, id DESC
+     LIMIT ?`,
+  );
+  const nextPage = db.prepare(
+    `SELECT id, time_created, data
+     FROM message
+     WHERE session_id = ?
+       AND (time_created < ? OR (time_created = ? AND id < ?))
+     ORDER BY time_created DESC, id DESC
+     LIMIT ?`,
+  );
+
+  const collected: Record<string, unknown>[] = [];
+  let cursorTime: number | undefined;
+  let cursorId: string | undefined;
+
+  while (collected.length < maxMessages) {
+    const remaining = maxMessages - collected.length;
+    const limit = Math.min(OPENCODE_MESSAGE_PAGE_SIZE, remaining);
+    const page = (
+      cursorTime === undefined || cursorId === undefined
+        ? firstPage.all(nativeSessionId, limit)
+        : nextPage.all(nativeSessionId, cursorTime, cursorTime, cursorId, limit)
+    ) as Record<string, unknown>[];
+    if (page.length === 0) break;
+    collected.push(...page);
+    if (page.length < limit) break;
+    const last = page[page.length - 1];
+    cursorTime = numberValue(last.time_created);
+    cursorId = stringValue(last.id);
+    if (cursorTime === undefined || !cursorId) break;
+  }
+
+  collected.reverse();
+  return collected;
+}
+
+async function importOpenCodeTranscript(
   dbPath: string,
   nativeSessionId: string,
-): ImportedProviderTranscript {
+): Promise<ImportedProviderTranscript> {
   if (!existsSync(dbPath)) {
     throw new Error('OpenCode session database was not found on this machine.');
   }
@@ -1150,78 +1385,92 @@ function importOpenCodeTranscript(
       throw new Error('Subagent OpenCode sessions cannot be imported as top-level chats.');
     }
 
-    const msgRows = db
-      .prepare(
-        'SELECT id, time_created, data FROM message WHERE session_id = ? ORDER BY time_created ASC',
-      )
-      .all(nativeSessionId) as Record<string, unknown>[];
-    const partRows = db
-      .prepare(
-        'SELECT id, message_id, time_created, data FROM part WHERE session_id = ? ORDER BY time_created ASC',
-      )
-      .all(nativeSessionId) as Record<string, unknown>[];
-    const partsByMessage = groupOpenCodeParts(partRows);
+    const rawTitle = stringValue(sessionRow.title) ?? '';
+    let firstUserText =
+      !rawTitle || rawTitle.startsWith('New session - ')
+        ? queryOpenCodeFirstUserText(db, nativeSessionId)
+        : undefined;
+    const msgRows = queryNewestOpenCodeMessages(db, nativeSessionId, MAX_IMPORTED_MESSAGES);
 
-    let firstUserText: string | undefined;
     let modelId: string | undefined;
     let latestTs = numberValue(sessionRow.time_updated) ?? Date.now();
-    const messages: StoredMessageLine[] = [];
+    const messages = new BoundedTranscriptBuffer();
 
-    for (const msgRow of msgRows) {
-      const msgId = stringValue(msgRow.id);
-      const rawData = stringValue(msgRow.data);
-      const data = rawData ? parseJsonLine(rawData) : null;
-      const role = stringValue(data?.role);
-      if (!msgId || !data || (role !== 'user' && role !== 'assistant')) continue;
+    for (let offset = 0; offset < msgRows.length; offset += OPENCODE_PART_BATCH_SIZE) {
+      const batch = msgRows.slice(offset, offset + OPENCODE_PART_BATCH_SIZE);
+      const batchIds = batch
+        .map((row) => stringValue(row.id))
+        .filter((id): id is string => Boolean(id));
+      const partsByMessage =
+        batchIds.length > 0
+          ? groupOpenCodeParts(
+              db
+                .prepare(
+                  `SELECT id, message_id, time_created, data
+                   FROM part
+                   WHERE session_id = ?
+                     AND message_id IN (${batchIds.map(() => '?').join(', ')})
+                   ORDER BY time_created ASC, id ASC`,
+                )
+                .all(nativeSessionId, ...batchIds),
+            )
+          : new Map<string, OpenCodePart[]>();
 
-      const ts = numberValue(msgRow.time_created) ?? latestTs;
-      if (ts > latestTs) latestTs = ts;
-      const timestamp = new Date(ts).toISOString();
-      const parts = partsByMessage.get(msgId) ?? [];
+      for (const msgRow of batch) {
+        const msgId = stringValue(msgRow.id);
+        const rawData = stringValue(msgRow.data);
+        const data = rawData ? parseJsonLine(rawData) : null;
+        const role = stringValue(data?.role);
+        if (!msgId || !data || (role !== 'user' && role !== 'assistant')) continue;
 
-      if (role === 'user') {
-        const text = parts
-          .filter((p) => stringValue(p.data.type) === 'text')
-          .map((p) => stringValue(p.data.text)?.trim() ?? '')
-          .filter(Boolean)
-          .join('\n\n');
-        if (text) {
-          firstUserText ??= text;
-          pushBoundedMessage(messages, codexMessageLine(msgId, timestamp, 'user', text));
+        const ts = numberValue(msgRow.time_created) ?? latestTs;
+        if (ts > latestTs) latestTs = ts;
+        const timestamp = new Date(ts).toISOString();
+        const parts = partsByMessage.get(msgId) ?? [];
+
+        if (role === 'user') {
+          const text = parts
+            .filter((p) => stringValue(p.data.type) === 'text')
+            .map((p) => stringValue(p.data.text)?.trim() ?? '')
+            .filter(Boolean)
+            .join('\n\n');
+          if (text) {
+            firstUserText ??= text;
+            messages.push(codexMessageLine(msgId, timestamp, 'user', text));
+          }
+          continue;
         }
-        continue;
+
+        modelId = openCodeModelIdFromMessage(data) ?? modelId;
+        const { assistantBlocks, resultBlocks } = convertOpenCodeAssistantParts(parts);
+        if (assistantBlocks.length > 0) {
+          messages.push({
+            type: 'message',
+            id: msgId,
+            timestamp,
+            message: { role: 'assistant', content: assistantBlocks },
+          });
+        }
+        if (resultBlocks.length > 0) {
+          messages.push({
+            type: 'message',
+            id: `${msgId}-results`,
+            timestamp,
+            message: { role: 'user', content: resultBlocks },
+          });
+        }
       }
 
-      modelId = openCodeModelIdFromMessage(data) ?? modelId;
-      const { assistantBlocks, resultBlocks } = convertOpenCodeAssistantParts(parts);
-      if (assistantBlocks.length > 0) {
-        pushBoundedMessage(messages, {
-          type: 'message',
-          id: msgId,
-          timestamp,
-          message: { role: 'assistant', content: assistantBlocks },
-        });
-      }
-      if (resultBlocks.length > 0) {
-        pushBoundedMessage(messages, {
-          type: 'message',
-          id: `${msgId}-results`,
-          timestamp,
-          message: { role: 'user', content: resultBlocks },
-        });
+      if (offset + OPENCODE_PART_BATCH_SIZE < msgRows.length) {
+        await yieldToEventLoop();
       }
     }
 
-    const boundedMessages = trimNewestMessages(messages);
-    if (!hasUserMessage(boundedMessages)) {
+    if (!messages.hasUser()) {
       throw new Error(`OpenCode session "${nativeSessionId}" has no importable messages.`);
     }
 
-    const title = resolveOpenCodeTitle(
-      stringValue(sessionRow.title) ?? '',
-      firstUserText ?? '',
-      nativeSessionId,
-    );
+    const title = resolveOpenCodeTitle(rawTitle, firstUserText ?? '', nativeSessionId);
     const cwd = stringValue(sessionRow.directory) ?? '';
 
     return buildTranscriptPayload({
@@ -1232,7 +1481,7 @@ function importOpenCodeTranscript(
       title,
       ...(modelId ? { modelId } : {}),
       updatedAt: latestTs,
-      messages: boundedMessages,
+      messageLines: messages.toJsonLines(),
     });
   } finally {
     db.close();
@@ -1396,10 +1645,6 @@ export function locateNativeDroidSessionFile(
 
 // ── Public API ───────────────────────────────────────────────────────
 
-function hasUserMessage(messages: readonly StoredMessageLine[]): boolean {
-  return messages.some((msg) => msg.message?.role === 'user');
-}
-
 function buildTranscriptPayload(input: {
   appSessionId: string;
   providerSessionId: string;
@@ -1409,7 +1654,7 @@ function buildTranscriptPayload(input: {
   title: string;
   modelId?: string;
   updatedAt: number;
-  messages: StoredMessageLine[];
+  messageLines: string[];
 }): ImportedProviderTranscript {
   const head = {
     type: 'session_start',
@@ -1433,7 +1678,7 @@ function buildTranscriptPayload(input: {
     title: input.title,
     ...(input.modelId ? { modelId: input.modelId } : {}),
     updatedAt: input.updatedAt,
-    lines: [JSON.stringify(head), ...input.messages.map((msg) => JSON.stringify(msg))],
+    lines: [JSON.stringify(head), ...input.messageLines],
   };
 }
 

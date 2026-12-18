@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
 
 import type { ServerEvent, SessionSummary } from '@droidex/protocol';
@@ -11,6 +12,7 @@ import {
   listNativeSessions,
   type NativeSessionSources,
 } from './nativeSessionImport.js';
+import { PROJECT_THREAD_BRIEF_PREFIX } from './projects/projectThreadBrief.js';
 import { SessionHistoryQueries } from './SessionHistoryQueries.js';
 import { sessionSummary } from './testing/sessionSummaryFixture.js';
 
@@ -257,6 +259,218 @@ test('long Claude transcripts keep the newest 4,000 messages instead of dropping
     assert.equal(transcript.title, 'User turn 0');
     assert.match(transcript.lines[1] ?? '', /User turn 10/);
     assert.match(transcript.lines[transcript.lines.length - 1] ?? '', /Assistant turn 4009/);
+  } finally {
+    cleanup();
+  }
+});
+
+test('Claude sessions with an oversized (>64 KiB) first prompt still list and stream-import cleanly', async () => {
+  const { sources, cleanup } = createFixtureRoot();
+  try {
+    const projectDir = join(sources.claudeProjectsDir, '-Users-dev-repo');
+    const hugePadding = `${'é'.repeat(2_000)}${'x'.repeat(75_000)}`;
+
+    // 1. Oversized string content user prompt (> 64 KiB) with escaped quotes and CRLF line endings.
+    const hugeStringSession = join(projectDir, 'claude-huge-string.jsonl');
+    const stringRows = [
+      {
+        type: 'user',
+        uuid: 'u-1',
+        sessionId: 'claude-huge-string',
+        cwd: '/Users/dev/repo',
+        message: { role: 'user', content: `Inspect "huge" payload\n${hugePadding}` },
+      },
+      {
+        type: 'assistant',
+        uuid: 'a-1',
+        sessionId: 'claude-huge-string',
+        cwd: '/Users/dev/repo',
+        message: {
+          role: 'assistant',
+          model: 'claude-sonnet-4-6',
+          content: [{ type: 'text', text: 'Reviewed the huge payload.' }],
+        },
+      },
+    ];
+    mkdirSync(dirname(hugeStringSession), { recursive: true });
+    writeFileSync(
+      hugeStringSession,
+      `${stringRows.map((row) => JSON.stringify(row)).join('\r\n')}\r\n`,
+      'utf8',
+    );
+    const hugeStringMtime = new Date(1_775_600_005_000);
+    utimesSync(hugeStringSession, hugeStringMtime, hugeStringMtime);
+
+    // 2. Oversized array text block prompt (> 64 KiB).
+    writeJsonl(
+      join(projectDir, 'claude-huge-array.jsonl'),
+      [
+        {
+          type: 'user',
+          uuid: 'u-arr-1',
+          sessionId: 'claude-huge-array',
+          cwd: '/Users/dev/repo',
+          message: {
+            role: 'user',
+            content: [{ type: 'text', text: `Array prompt title\n${hugePadding}` }],
+          },
+        },
+        {
+          type: 'assistant',
+          uuid: 'a-arr-1',
+          sessionId: 'claude-huge-array',
+          cwd: '/Users/dev/repo',
+          message: {
+            role: 'assistant',
+            content: [{ type: 'text', text: 'Ack.' }],
+          },
+        },
+      ],
+      1_775_600_002_000,
+    );
+
+    // 3. Oversized project-thread brief must still be filtered out.
+    writeJsonl(
+      join(projectDir, 'claude-huge-project.jsonl'),
+      [
+        {
+          type: 'user',
+          uuid: 'u-proj-1',
+          sessionId: 'claude-huge-project',
+          cwd: '/Users/dev/repo',
+          message: { role: 'user', content: `${PROJECT_THREAD_BRIEF_PREFIX}${hugePadding}` },
+        },
+        {
+          type: 'assistant',
+          uuid: 'a-proj-1',
+          sessionId: 'claude-huge-project',
+          cwd: '/Users/dev/repo',
+          message: { role: 'assistant', content: [{ type: 'text', text: 'Working on it.' }] },
+        },
+      ],
+      1_775_600_003_000,
+    );
+
+    const listed = await listNativeSessions({ provider: 'claude' }, sources);
+    assert.deepEqual(
+      listed.map((c) => [c.nativeSessionId, c.title, c.cwd]),
+      [
+        ['claude-huge-string', 'Inspect "huge" payload', '/Users/dev/repo'],
+        ['claude-huge-array', 'Array prompt title', '/Users/dev/repo'],
+      ],
+    );
+    assert.equal(listed[0]?.modelId, 'claude-sonnet-4-6');
+
+    const imported = await buildImportedProviderTranscript(
+      { provider: 'claude', nativeSessionId: 'claude-huge-string' },
+      sources,
+    );
+    assert.equal(imported.title, 'Inspect "huge" payload');
+    assert.equal(imported.lines.length, 3);
+    assert.ok(imported.lines[1]?.includes('é'.repeat(2_000)));
+  } finally {
+    cleanup();
+  }
+});
+
+test('OpenCode listing skips malformed JSON rows without hiding healthy sessions and pages long imports', async () => {
+  const { sources, cleanup } = createFixtureRoot();
+  try {
+    const db = new DatabaseSync(sources.opencodeDbPath);
+    try {
+      db.exec(`
+        CREATE TABLE session (
+          id TEXT PRIMARY KEY,
+          parent_id TEXT,
+          title TEXT,
+          directory TEXT,
+          time_created INTEGER,
+          time_updated INTEGER
+        );
+        CREATE TABLE message (
+          id TEXT PRIMARY KEY,
+          session_id TEXT NOT NULL,
+          time_created INTEGER NOT NULL,
+          data TEXT NOT NULL
+        );
+        CREATE TABLE part (
+          id TEXT PRIMARY KEY,
+          message_id TEXT NOT NULL,
+          session_id TEXT NOT NULL,
+          time_created INTEGER NOT NULL,
+          data TEXT NOT NULL
+        );
+      `);
+      // Corrupt session with malformed JSON in both message and part rows.
+      db.prepare(
+        'INSERT INTO session (id, parent_id, title, directory, time_created, time_updated) VALUES (?, NULL, ?, ?, ?, ?)',
+      ).run('oc-corrupt', 'Corrupt chat', '/Users/dev/repo', 1_775_600_000_000, 1_775_600_001_000);
+      db.prepare(
+        'INSERT INTO message (id, session_id, time_created, data) VALUES (?, ?, ?, ?)',
+      ).run('m-bad', 'oc-corrupt', 1_775_600_000_100, '{not valid json');
+      db.prepare(
+        'INSERT INTO part (id, message_id, session_id, time_created, data) VALUES (?, ?, ?, ?, ?)',
+      ).run('p-bad', 'm-bad', 'oc-corrupt', 1_775_600_000_100, '{still bad');
+
+      // Healthy long session (> 4,000 messages) with a generic title.
+      db.prepare(
+        'INSERT INTO session (id, parent_id, title, directory, time_created, time_updated) VALUES (?, NULL, ?, ?, ?, ?)',
+      ).run(
+        'oc-long',
+        'New session - 2026-04-17',
+        '/Users/dev/repo',
+        1_775_600_100_000,
+        1_775_600_200_000,
+      );
+      const insertMsg = db.prepare(
+        'INSERT INTO message (id, session_id, time_created, data) VALUES (?, ?, ?, ?)',
+      );
+      const insertPart = db.prepare(
+        'INSERT INTO part (id, message_id, session_id, time_created, data) VALUES (?, ?, ?, ?, ?)',
+      );
+      db.exec('BEGIN');
+      for (let i = 0; i < 4_020; i += 1) {
+        const msgId = `oc-m-${String(i).padStart(4, '0')}`;
+        const ts = 1_775_600_100_000 + i;
+        const role = i % 2 === 0 ? 'user' : 'assistant';
+        insertMsg.run(
+          msgId,
+          'oc-long',
+          ts,
+          JSON.stringify(
+            role === 'user'
+              ? { role: 'user' }
+              : { role: 'assistant', providerID: 'anthropic', modelID: 'claude-sonnet-4-6' },
+          ),
+        );
+        insertPart.run(
+          `oc-p-${String(i).padStart(4, '0')}`,
+          msgId,
+          'oc-long',
+          ts,
+          JSON.stringify({ type: 'text', text: `OpenCode turn ${String(i)}` }),
+        );
+      }
+      db.exec('COMMIT');
+    } finally {
+      db.close();
+    }
+
+    const listed = await listNativeSessions({ provider: 'opencode' }, sources);
+    assert.equal(listed.length, 1);
+    assert.equal(listed[0]?.nativeSessionId, 'oc-long');
+    assert.equal(listed[0]?.title, 'OpenCode turn 0');
+    assert.equal(listed[0]?.modelId, 'anthropic/claude-sonnet-4-6');
+
+    const transcript = await buildImportedProviderTranscript(
+      { provider: 'opencode', nativeSessionId: 'oc-long' },
+      sources,
+    );
+    // Generic title is still derived from turn 0 while the transcript keeps the newest 4,000 turns.
+    assert.equal(transcript.title, 'OpenCode turn 0');
+    assert.equal(transcript.lines.length, 4_001);
+    assert.match(transcript.lines[1] ?? '', /OpenCode turn 20/);
+    assert.match(transcript.lines[transcript.lines.length - 1] ?? '', /OpenCode turn 4019/);
   } finally {
     cleanup();
   }

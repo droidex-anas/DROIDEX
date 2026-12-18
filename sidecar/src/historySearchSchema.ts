@@ -139,8 +139,9 @@ export function initializeHistorySearchSchema(db: DatabaseSync): void {
     ftsSql.includes("content=''") &&
     ftsSql.includes('contentless_delete=1') &&
     ftsSql.includes("detail='none'");
+  let hadOldTables = false;
   if (!isCanonical) {
-    const hadOldTables =
+    hadOldTables =
       db
         .prepare(
           "SELECT 1 AS present FROM sqlite_schema WHERE type = 'table' AND name IN ('history_search_fts', 'history_search_rows', 'history_search_state') LIMIT 1",
@@ -152,15 +153,8 @@ export function initializeHistorySearchSchema(db: DatabaseSync): void {
       DROP TABLE IF EXISTS history_search_state;
       DROP TABLE IF EXISTS history_search_metadata;
     `);
-    if (hadOldTables) {
-      try {
-        db.exec('PRAGMA auto_vacuum = INCREMENTAL');
-        db.exec('VACUUM');
-      } catch {
-        // Best-effort space reclamation; keep search usable if VACUUM fails (e.g. low disk).
-      }
-    }
   }
+  ensureIncrementalAutoVacuum(db, hadOldTables);
   db.exec(`
     CREATE TABLE IF NOT EXISTS history_search_metadata (
       key TEXT PRIMARY KEY,
@@ -200,6 +194,27 @@ export function initializeHistorySearchSchema(db: DatabaseSync): void {
     VALUES ('version', ${String(SEARCH_INDEX_VERSION)})
     ON CONFLICT(key) DO UPDATE SET value = excluded.value;
   `);
+}
+
+function ensureIncrementalAutoVacuum(db: DatabaseSync, forceVacuum: boolean): void {
+  const autoVacuum = numberValue(
+    (db.prepare('PRAGMA auto_vacuum').get() as { auto_vacuum?: unknown } | undefined)?.auto_vacuum,
+  );
+  const needsModeSwitch = autoVacuum !== 2;
+  if (!needsModeSwitch && !forceVacuum) return;
+  try {
+    if (needsModeSwitch) db.exec('PRAGMA auto_vacuum = INCREMENTAL');
+    const pageCount =
+      numberValue(
+        (db.prepare('PRAGMA page_count').get() as { page_count?: unknown } | undefined)?.page_count,
+      ) ?? 0;
+    // Switching auto_vacuum on a populated database takes effect only after VACUUM.
+    if (forceVacuum || (needsModeSwitch && pageCount > 0)) {
+      db.exec('VACUUM');
+    }
+  } catch {
+    // Best-effort space reclamation; keep search usable if VACUUM fails (e.g. low disk).
+  }
 }
 
 export function searchHistoryMatchesSql(): string {

@@ -509,6 +509,7 @@ function setAsideDerivedStorage(path: string): string {
 function salvageSessionFileCache(path: string, damagedPath: string): void {
   const db = new DatabaseSync(path);
   try {
+    db.exec('PRAGMA auto_vacuum = INCREMENTAL');
     initializeSessionFileCacheSchema(db);
     db.prepare('ATTACH DATABASE ? AS damaged').run(damagedPath);
     // Rows written under older permission meanings are dropped, as on any open.
