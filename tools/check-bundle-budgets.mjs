@@ -275,8 +275,14 @@ import { join } from 'node:path';
 // met the Projects tool rows, inline prompts and Auto-fix PR labels: each line
 // fit its own budget, together they paint ~7KB more at first frame. The build
 // measures 1_542_715, leaving ~5KB of headroom.
+//
+// Raised to 1_557_000 for Grok Build and Copilot CLI: the provider registry,
+// capability gates, enabled-agent filtering, wire validation and first-frame
+// composer and sidebar treatment for two more harnesses add ~9.2KB. Installer
+// commands stay in the lazy Onboarding chunk and the sidecar. The build measures
+// 1_551_868, leaving ~5.1KB of headroom.
 const BUDGETS = {
-  initialRendererJsBytes: 1_548_000,
+  initialRendererJsBytes: 1_557_000,
   initialCssBytes: 122_000,
   largestLazyChunkBytes: 700_000,
   duplicatePackageMaxBytes: 120_000,
