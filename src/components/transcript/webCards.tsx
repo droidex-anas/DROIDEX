@@ -116,7 +116,7 @@ export function WebSearchCard({
         <Caret open={expanded} />
         {trailing}
       </RowToggle>
-      <RowBody open={expanded}>
+      <RowBody open={expanded} scroll>
         {expanded && (
           <LazyWebBody>
             <WebSearchBody results={results} raw={raw} images={images} error={error} />
@@ -200,7 +200,7 @@ export function WebFetchCard({
         <Caret open={expanded} />
         {trailing}
       </RowToggle>
-      <RowBody open={expanded}>
+      <RowBody open={expanded} scroll>
         {expanded && (
           <LazyWebBody>
             <WebFetchBody

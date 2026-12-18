@@ -209,7 +209,7 @@ export function CommandLine({
         <Caret open={expanded} />
         {interrupted && <InterruptedTag />}
       </RowToggle>
-      <RowBody open={expanded}>
+      <RowBody open={expanded} scroll>
         <CommandCard
           command={command}
           output={output}

@@ -84,7 +84,7 @@ test('a failed call that its retry recovered shows only the retry', () => {
   ];
   const out = html(events);
   assert.doesNotMatch(out, /Couldn/);
-  assert.equal(out.match(/handoff/gi)?.length, 1);
+  assert.equal(out.match(/>[^<>]*handoff[^<>]*</gi)?.length, 1);
 
   // While the retry is still running, the failure is not final either.
   const inFlight = [

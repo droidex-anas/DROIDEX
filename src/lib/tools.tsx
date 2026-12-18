@@ -37,8 +37,8 @@ function toolCategory(
   args: unknown,
   { file, pattern, query }: { file?: string; pattern?: string; query?: string },
 ): ToolCat {
-  if (droidexTool(name)) return 'other';
   const { server, tool } = splitToolName(name ?? '');
+  if (droidexTool(name) || DROIDEX_MCP_SERVER.test(server ?? '')) return 'other';
   const n = tool.toLowerCase();
   if (/create|write|new/.test(n)) return 'create';
   if (/edit|patch|replace|modify|update|insert/.test(n)) return 'edit';
@@ -349,12 +349,13 @@ function labelToolCall(
     return { verb: label, liveVerb: label, object, objectKind: object ? 'text' : 'none' };
   }
   if (droidex?.family === 'library') return libraryToolLabel(droidex.tool, a, outcome);
+  const { server, tool } = splitToolName(name ?? '');
+  if (DROIDEX_MCP_SERVER.test(server ?? '')) return droidexMcpLabel(tool, a, outcome);
   const loaded = loadedTools(name, a);
   if (loaded) return loaded;
   const scriptCall = describeScriptCall(name, a);
   if (scriptCall) return scriptCall;
   const objectKind = toolObjectKind(detail, a);
-  const { server, tool } = splitToolName(name ?? '');
   // Every namespaced tool names its server, categorised or not, so a GitHub
   // server's create call can wear the octocat like its uncategorised siblings.
   const source = server ? server.replace(/[_-]+/g, ' ') : undefined;
@@ -455,6 +456,91 @@ function said(
 
 export const READ: Verbs = ['Read', 'Reading', 'read'];
 export const CHECKED: Verbs = ['Checked', 'Checking', 'check'];
+
+const DROIDEX_MCP_SERVER = /^droidex-(sessions|library|automations|canvas)$/;
+const DROIDEX_ACTIONS = new Map<string, Verbs>([
+  ['add', ['Added', 'Adding', 'add']],
+  ['annotate', ['Annotated', 'Annotating', 'annotate']],
+  ['answer', ['Answered', 'Answering', 'answer']],
+  ['apply', ['Applied', 'Applying', 'apply']],
+  ['approve', ['Approved', 'Approving', 'approve']],
+  ['arrange', ['Arranged', 'Arranging', 'arrange']],
+  ['brief', ['Recorded', 'Recording', 'record']],
+  ['check', CHECKED],
+  ['configure', ['Configured', 'Configuring', 'configure']],
+  ['create', ['Created', 'Creating', 'create']],
+  ['delete', ['Deleted', 'Deleting', 'delete']],
+  ['done', ['Completed', 'Completing', 'complete']],
+  ['edit', ['Edited', 'Editing', 'edit']],
+  ['export', ['Exported', 'Exporting', 'export']],
+  ['guide', ['Guided', 'Guiding', 'guide']],
+  ['import_image', ['Imported image into', 'Importing image into', 'import image into']],
+  ['list', ['Listed', 'Listing', 'list']],
+  ['mark', ['Marked', 'Marking', 'mark']],
+  ['pause', ['Paused', 'Pausing', 'pause']],
+  ['propose', ['Proposed', 'Proposing', 'propose']],
+  ['read', READ],
+  ['remove', ['Removed', 'Removing', 'remove']],
+  ['resume', ['Resumed', 'Resuming', 'resume']],
+  ['run_now', ['Ran', 'Running', 'run']],
+  ['save', ['Saved', 'Saving', 'save']],
+  ['send', ['Messaged', 'Messaging', 'message']],
+  ['source', READ],
+  ['spawn', ['Started', 'Starting', 'start']],
+  ['stop', ['Stopped', 'Stopping', 'stop']],
+  ['update', ['Updated', 'Updating', 'update']],
+  ['view', ['Viewed', 'Viewing', 'view']],
+  ['write', ['Wrote to', 'Writing to', 'write to']],
+]);
+
+function droidexMcpTarget(args: Record<string, unknown>): string {
+  const target = firstString(args, [
+    'title',
+    'name',
+    'query',
+    'text',
+    'topic',
+    'brief',
+    'threadId',
+    'designId',
+    'id',
+    'prompt',
+  ]);
+  const model = [args.provider, args.modelId]
+    .filter((value) => typeof value === 'string')
+    .join(' ');
+  const preview = target?.replace(/\s+/g, ' ').trim() ?? '';
+  const shortened =
+    preview.length > ARG_SUMMARY_LIMIT
+      ? `${preview.slice(0, ARG_SUMMARY_LIMIT - 1).trimEnd()}…`
+      : preview;
+  return [shortened, model].filter(Boolean).join(' · ');
+}
+
+function droidexMcpLabel(
+  tool: string,
+  args: Record<string, unknown>,
+  { output, failed }: ToolCallOutcome,
+): ToolCallLabel {
+  const [, subject = '', action = ''] = /^(design_system|[^_]+)_(.+)$/.exec(tool) ?? [];
+  const noun = subject === 'todo' ? 'to-do' : subject.replaceAll('_', ' ');
+  const thing = action === 'list' || action === 'mark' ? `${noun}s` : noun;
+  const verbs = DROIDEX_ACTIONS.get(action);
+  const object = droidexMcpTarget(args);
+  const detail = object ? `· ${object}` : '';
+  if (action === 'set_enabled') {
+    const toggle: Verbs =
+      args.enabled === true ? ['Resumed', 'Resuming', 'resume'] : ['Paused', 'Pausing', 'pause'];
+    return phrase(failed, toggle, thing, detail);
+  }
+  if (action === 'approve' && args.decision === 'deny')
+    return phrase(failed, ['Denied', 'Denying', 'deny'], 'thread request', detail);
+  if (action === 'spawn' && toolResult(output).state === 'queued' && !failed)
+    return phrase(false, ['Queued', 'Starting', 'start'], 'thread', detail);
+  if (verbs) return phrase(failed, verbs, action === 'brief' ? 'project brief' : thing, detail);
+  const label = humanizeToolName(tool);
+  return said(failed, label, label, detail, `Didn't run ${label.toLowerCase()}`);
+}
 
 // A pull request's number, given as one or read from its URL.
 export function pullNumber(value: unknown): string | undefined {
@@ -913,6 +999,10 @@ function splitToolName(name: string): { server?: string; tool: string } {
   }
   const mcp = /^mcp__(.+?)__(.+)$/i.exec(name);
   if (mcp) return { server: mcp[1], tool: mcp[2] };
+  const droidex = /^(droidex-(?:sessions|library|automations|canvas))(?:__|-[a-f0-9]+_)(.+)$/.exec(
+    name,
+  );
+  if (droidex) return { server: droidex[1], tool: droidex[2] };
   return { tool: name };
 }
 

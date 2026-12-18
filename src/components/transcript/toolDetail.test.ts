@@ -115,7 +115,7 @@ test('a failure whose details came as JSON inside a string shows them as fields'
   assert.doesNotMatch(html, RAW_JSON);
 });
 
-test('a failure that says more than its words shows every detail as a field', () => {
+test('a structured failure previews its fields and offers the rest on demand', () => {
   // No arguments, so every label is the failure's own.
   const event = call('mcp__linear__get_issue', {});
   const nested = render(
@@ -159,7 +159,7 @@ test('a failure that says more than its words shows every detail as a field', ()
     true,
   );
   assert.match(wide, />Request failed</);
-  assert.match(wide, /Show 25 more · 33 left/);
+  assert.match(wide, /Show 25 more · 37 left/);
 });
 
 test('a successful result keeps text that only looks like JSON as it was written', () => {

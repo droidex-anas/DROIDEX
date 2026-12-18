@@ -1,7 +1,8 @@
-import { useState, type HTMLAttributes, type ReactNode } from 'react';
+import { useRef, useState, type HTMLAttributes, type ReactNode } from 'react';
 import { AlertTriangle } from '@droidex/icons';
 import { stripAnsi } from '../../lib/tools';
 import { cn } from '../ui/cn';
+import { useScrolling } from '../ui/useScrolling';
 import { Caret, Expand, firstLine, linkify } from './primitives';
 
 // One anatomy for the transcript's tool and step rows
@@ -165,15 +166,33 @@ const BODY_INSET = { icon: 'pl-5', avatar: 'pl-6' } as const;
 export function RowBody({
   open,
   under = 'icon',
+  scroll = false,
   children,
 }: {
   open: boolean;
   under?: keyof typeof BODY_INSET;
+  scroll?: boolean;
   children: ReactNode;
 }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useScrolling(ref, scroll && open);
   return (
     <Expand open={open}>
-      <div className={`mt-1.5 ${BODY_INSET[under]}`}>{children}</div>
+      <div className={`mt-1.5 ${BODY_INSET[under]}`}>
+        {scroll ? (
+          <div
+            ref={ref}
+            role="region"
+            aria-label="Tool details"
+            tabIndex={0}
+            className="max-h-56 overflow-y-auto overscroll-contain rounded-lg"
+          >
+            {children}
+          </div>
+        ) : (
+          children
+        )}
+      </div>
     </Expand>
   );
 }

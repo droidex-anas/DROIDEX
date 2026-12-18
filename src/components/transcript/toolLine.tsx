@@ -36,7 +36,7 @@ function ToolTarget({
 }) {
   if (call.objectKind === 'none') return null;
   if (call.objectKind !== 'path') {
-    return <RowObject>{call.object}</RowObject>;
+    return <RowObject title={call.object}>{call.object}</RowObject>;
   }
   const shown = compactPath(call.object);
   const slash = shown.lastIndexOf('/');
@@ -227,7 +227,11 @@ export function ToolLine({
         {interrupted && <InterruptedTag />}
       </RowLine>
       {summaryRow}
-      {hasBody && <RowBody open={expanded}>{body}</RowBody>}
+      {hasBody && (
+        <RowBody open={expanded} scroll>
+          {body}
+        </RowBody>
+      )}
       {inlineError && (
         <div className="mt-1.5">
           <FailureMessage text={out} />

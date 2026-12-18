@@ -201,6 +201,38 @@ test('describeToolCall categorises a namespaced tool by its bare name and keeps 
   assert.equal(issue.source, 'github');
 });
 
+test('DROIDEX MCP summaries use the call arguments and the operation', () => {
+  const args = {
+    prompt: 'Launch the current build in an isolated profile.',
+    modelId: 'gpt-6.2-sol',
+    provider: 'codex',
+    title: 'Launch merged main for the user to see',
+  };
+  const spawn = 'mcp__droidex-sessions__thread_spawn';
+  const label = describeToolCall(spawn, args);
+  assert.equal(
+    `${label.verb} ${label.object}`,
+    'Started thread · Launch merged main for the user to see · codex gpt-6.2-sol',
+  );
+  assert.equal(label.liveVerb, 'Starting thread');
+  assert.equal(
+    describeToolCall(spawn, args, { output: '{"state":"queued"}' }).verb,
+    'Queued thread',
+  );
+  assert.equal(describeToolCall(spawn, args, { failed: true }).verb, "Didn't start thread");
+  assert.equal(
+    describeToolCall('droidex-sessions-cc00cc00cc00_note_add', { text: 'Use origin/main' }).verb,
+    'Added note',
+  );
+  assert.equal(
+    describeToolCall('droidex-automations___automation_set_enabled', {
+      id: 'daily',
+      enabled: false,
+    }).verb,
+    'Paused automation',
+  );
+});
+
 test('resolve_task labels the target task on success and refusal', () => {
   const args = { task: 'T2', summary: 'Tests pass' };
   const resolved = describeToolCall(

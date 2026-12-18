@@ -114,6 +114,28 @@ function readableFailure(value: object): object {
 // Longer or multi-line text reads as its own block under the label.
 const INLINE_TEXT_CHARS = 80;
 const LIST_ITEMS_SHOWN = 8;
+const FIELDS_SHOWN = 4;
+const VALUE_PREVIEW_HEIGHT = '3lh';
+const KEY_FIELDS = [
+  'title',
+  'name',
+  'query',
+  'provider',
+  'modelId',
+  'prompt',
+  'status',
+  'state',
+  'error',
+  'message',
+  'text',
+  'summary',
+  'note',
+  'content',
+  'output',
+  'result',
+  'threadId',
+  'branch',
+];
 // Each "Show more" mounts at most this many more, so a huge list stays bounded.
 const LIST_ITEMS_PER_REVEAL = 25;
 const NESTING_SHOWN = 2;
@@ -136,7 +158,12 @@ function FieldValue({ value, depth }: { value: unknown; depth: number }) {
   const scalar = scalarText(value);
   if (scalar !== undefined) {
     return scalar.length > INLINE_TEXT_CHARS || scalar.includes('\n') ? (
-      <p className="max-h-56 overflow-auto whitespace-pre-wrap break-words">{linkify(scalar)}</p>
+      <p
+        className="overflow-auto whitespace-pre-wrap break-words"
+        style={{ maxHeight: VALUE_PREVIEW_HEIGHT }}
+      >
+        {linkify(scalar)}
+      </p>
     ) : (
       <span className="break-words tabular-nums">{linkify(scalar)}</span>
     );
@@ -146,7 +173,7 @@ function FieldValue({ value, depth }: { value: unknown; depth: number }) {
     const items = list.filter((item) => !isBlank(item));
     const scalars = items.map(scalarText);
     if (scalars.every((item) => item !== undefined))
-      return <span className="break-words">{scalars.join(', ')}</span>;
+      return <FieldValue value={scalars.join(', ')} depth={depth} />;
     return <FieldItems items={items} depth={depth} />;
   }
   if (value && typeof value === 'object') {
@@ -163,12 +190,14 @@ function RevealMore({
   total,
   count,
   setCount,
+  initialCount = LIST_ITEMS_SHOWN,
 }: {
   total: number;
   count: number;
   setCount: (count: number) => void;
+  initialCount?: number;
 }) {
-  if (total <= LIST_ITEMS_SHOWN) return null;
+  if (total <= initialCount) return null;
   const rest = Math.max(0, total - count);
   return (
     <Button
@@ -176,7 +205,7 @@ function RevealMore({
       size="sm"
       labelClassName="tabular-nums"
       onClick={() => {
-        setCount(rest > 0 ? count + LIST_ITEMS_PER_REVEAL : LIST_ITEMS_SHOWN);
+        setCount(rest > 0 ? count + LIST_ITEMS_PER_REVEAL : initialCount);
       }}
     >
       {rest === 0 && 'Show fewer'}
@@ -236,23 +265,38 @@ function FieldRow({ name, children }: { name: string; children: ReactNode }) {
 }
 
 function FieldList({ value, depth = 0 }: { value: Fields; depth?: number }) {
-  const shown = Object.entries(value).filter(([, item]) => !isBlank(item));
-  if (shown.length === 0) return null;
+  const [count, setCount] = useState(FIELDS_SHOWN);
+  const entries = Object.entries(value).filter(([, item]) => !isBlank(item));
+  if (entries.length === 0) return null;
+  const ordered = [
+    ...KEY_FIELDS.flatMap((key) => entries.filter(([name]) => name === key)),
+    ...entries.filter(([key]) => !KEY_FIELDS.includes(key)),
+  ];
   return (
-    <dl className="space-y-1">
-      {shown.map(([key, item]) => (
-        <FieldRow key={key} name={key}>
-          <FieldValue value={item} depth={depth} />
-        </FieldRow>
-      ))}
-    </dl>
+    <div className="space-y-1">
+      <dl className="space-y-1">
+        {ordered.slice(0, count).map(([key, item]) => (
+          <FieldRow key={key} name={key}>
+            <FieldValue value={item} depth={depth} />
+          </FieldRow>
+        ))}
+      </dl>
+      <RevealMore
+        total={entries.length}
+        count={count}
+        setCount={setCount}
+        initialCount={FIELDS_SHOWN}
+      />
+    </div>
   );
 }
 
 function AnswerView({ answer }: { answer: Answer }) {
   if (answer.kind === 'value') return <FieldValue value={answer.value} depth={0} />;
   if (answer.kind === 'none' || !answer.text) return null;
-  return <ToolOutput>{linkify(answer.text)}</ToolOutput>;
+  return (
+    <ToolOutput style={{ maxHeight: VALUE_PREVIEW_HEIGHT }}>{linkify(answer.text)}</ToolOutput>
+  );
 }
 
 // With no call to say what a result answered, every field it returned shows,
@@ -1059,7 +1103,7 @@ function secretRunOf(args: Fields, answer: Answer) {
 /* ── The detail ── */
 
 // A refusal reads as its words when that is all it says: plain text, or
-// `{ ok: false, error }`. One that says more shows every detail as a field.
+// `{ ok: false, error }`. One that says more opens the same field preview.
 function FailurePanel({ answer }: { answer: Answer }) {
   const value = answer.kind === 'value' ? readableFailure(answer.value) : undefined;
   // `ok: false` only repeats what the row already says.
@@ -1073,7 +1117,7 @@ function FailurePanel({ answer }: { answer: Answer }) {
   if (words !== undefined || details.length === 0) return <FailureMessage text={words ?? ''} />;
   return (
     <ToolPanel className="text-body">
-      <ResultEntries value={Array.isArray(value) ? value : Object.fromEntries(details)} />
+      <FieldValue value={Array.isArray(value) ? value : Object.fromEntries(details)} depth={0} />
     </ToolPanel>
   );
 }
