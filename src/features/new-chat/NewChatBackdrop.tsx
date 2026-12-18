@@ -6,6 +6,8 @@ import type { DitherSource } from './DitherArt';
 import { ART_PRESETS, useNewChatLook, type NewChatLook } from './newChatLook';
 import { useDraftHarness } from './useDraftHarness';
 import { useSeasonTime, winterSeason } from './winter/season';
+import { useViewportLayout } from '../../hooks/useViewportLayout';
+import { isRemoteClient } from '../../lib/desktop';
 
 const DitherArt = lazy(() =>
   import('./DitherArt').then((module) => ({ default: module.DitherArt })),
@@ -35,10 +37,13 @@ function backdropLayer(look: NewChatLook, harness: string): Layer | null {
 // Artwork behind the home of a chat that has not started. Each harness gets
 // its own layer, so switching harness cross-fades the old light into the new
 // one; the first send fades it all away. Needs an isolated, positioned parent.
+// Phones and paired browsers show the plain theme instead of artwork.
 export function NewChatBackdrop({ visible, covered }: { visible: boolean; covered: boolean }) {
   const look = useNewChatLook();
   const harness = useDraftHarness();
-  const layer = visible ? backdropLayer(look, harness) : null;
+  const { phone } = useViewportLayout();
+  const plain = phone || isRemoteClient();
+  const layer = visible && !plain ? backdropLayer(look, harness) : null;
   const time = useSeasonTime();
   const season = visible && look.snow && look.backdrop === 'none' ? winterSeason(time) : null;
   return (

@@ -82,7 +82,11 @@ export function createPushIdentity(): Promise<PushIdentity> {
   return Promise.resolve({ privateKey, publicKey: point.toString('base64url') });
 }
 
-function encryptedNotification(subscription: PushSubscriptionData, clientUrl: string): Buffer {
+function encryptedNotification(
+  subscription: PushSubscriptionData,
+  clientUrl: string,
+  kind: PushKind,
+): Buffer {
   const recipient = decodeKey(subscription.keys.p256dh, 65);
   const auth = decodeKey(subscription.keys.auth, 16);
   const sender = createECDH('prime256v1');
@@ -98,6 +102,7 @@ function encryptedNotification(subscription: PushSubscriptionData, clientUrl: st
       title: 'DROIDEX needs your attention',
       body: 'Open Remote to review a pending request.',
       url: clientUrl,
+      kind,
     }),
   );
   if (plaintext.length > 3993) throw new Error('Push notification too large');
@@ -118,6 +123,7 @@ async function sendRemotePush(
   subscription: PushSubscriptionData,
   identity: PushIdentity,
   clientUrl: string,
+  kind: PushKind,
 ): Promise<'sent' | 'expired'> {
   const validated = validatePushSubscription(subscription);
   const client = new URL(clientUrl);
@@ -144,7 +150,7 @@ async function sendRemotePush(
     key: privateKey,
     dsaEncoding: 'ieee-p1363',
   }).toString('base64url');
-  const encrypted = encryptedNotification(validated, client.href);
+  const encrypted = encryptedNotification(validated, client.href, kind);
   const response = await fetch(validated.endpoint, {
     method: 'POST',
     headers: {
@@ -165,37 +171,65 @@ async function sendRemotePush(
   return 'sent';
 }
 
+/** An agent needs the user, or a new device waits for approval. */
+export type PushKind = 'attention' | 'pairing';
+
 export function createPushNotifications(
   getState: () => Stored,
   save: () => Promise<void>,
   failed: (message: string) => void,
-): { notify(): void } {
-  let lastPushAt = 0;
+): { notify(kind: PushKind): Promise<boolean> } {
+  // Separate throttles, so a burst of agent alerts never holds back a pairing request.
+  const lastPushAt: Record<PushKind, number> = { attention: 0, pairing: 0 };
   return {
-    notify() {
+    // Resolves whether at least one push service accepted a notification, so
+    // the host only deep-links clicks that can actually happen: a throttled or
+    // undeliverable kind produces nothing to click.
+    async notify(kind) {
       const state = getState();
       const now = Date.now();
-      if (!state.settings.enabled || !state.pushIdentity || now - lastPushAt < 30_000) return;
-      lastPushAt = now;
+      if (!state.settings.enabled || !state.pushIdentity || now - lastPushAt[kind] < 30_000)
+        return false;
+      lastPushAt[kind] = now;
       const url = `${state.settings.clientUrl.replace(/\/$/, '')}/${state.settings.profile.username}`;
+      const attempts: Promise<boolean>[] = [];
       for (const device of state.devices) {
         if (device.expiresAt <= now || !Object.hasOwn(state.subscriptions, device.id)) continue;
         const subscription = state.subscriptions[device.id];
-        void sendRemotePush(subscription, state.pushIdentity, url)
-          .then(async (result) => {
-            const current = getState();
-            if (result !== 'expired' || current.subscriptions[device.id] !== subscription) return;
-            Reflect.deleteProperty(current.subscriptions, device.id);
-            try {
-              await save();
-            } catch {
-              failed('Could not save notification settings');
-            }
-          })
-          .catch(() => {
-            failed('Push delivery failed. Open the web app to reconnect.');
-          });
+        attempts.push(
+          sendRemotePush(subscription, state.pushIdentity, url, kind)
+            .then(async (result) => {
+              const current = getState();
+              if (result === 'expired' && current.subscriptions[device.id] === subscription) {
+                Reflect.deleteProperty(current.subscriptions, device.id);
+                try {
+                  await save();
+                } catch {
+                  failed('Could not save notification settings');
+                }
+              }
+              return result === 'sent';
+            })
+            .catch(() => {
+              failed('Push delivery failed. Open the web app to reconnect.');
+              return false;
+            }),
+        );
       }
+      if (attempts.length === 0) return false;
+      // The target belongs to the first accepted push, so resolve as soon as
+      // one lands; only an all-settled washout (throttled or undeliverable)
+      // means nothing can be clicked. Expired-subscription saves finish in
+      // their own time.
+      let remaining = attempts.length;
+      return new Promise<boolean>((resolve) => {
+        for (const attempt of attempts)
+          void attempt.then((sent) => {
+            if (sent) resolve(true);
+            remaining -= 1;
+            if (remaining === 0) resolve(false);
+          });
+      });
     },
   };
 }

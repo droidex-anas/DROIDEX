@@ -40,6 +40,7 @@ import SidebarSearchNotice from './SidebarSearchNotice';
 import { Kbd } from './ui/Kbd';
 import { SegmentedControl } from './ui/SegmentedControl';
 import { usePaletteNavigation } from './usePaletteNavigation';
+import { useViewportLayout } from '../hooks/useViewportLayout';
 
 interface ChatEntry {
   session: SessionSummary;
@@ -95,6 +96,8 @@ export default function CommandPalette({
   const metadata: Partial<ChatMetadataMap> = state.chatMetadata;
   const [query, setQuery] = useState('');
   const trimmed = query.trim();
+  // A touch device has no keyboard to press the shortcuts with.
+  const { touch, phone } = useViewportLayout();
   const [timeRange, setTimeRange] = useState(readSidebarSearchTimeRange);
   // Held until the range changes, so that a hover does not search again.
   const minTs = useMemo(() => sidebarSearchMinTs(timeRange, Date.now()), [timeRange]);

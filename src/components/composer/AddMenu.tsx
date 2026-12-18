@@ -129,7 +129,7 @@ export default function AddMenu({
               onOpenChange(true);
             });
           }}
-          className={`flex size-control-sm shrink-0 items-center justify-center rounded-md transition-colors ${
+          className={`touch-target flex size-control-sm shrink-0 items-center justify-center rounded-md transition-colors ${
             open ? 'bg-active text-primary' : 'text-muted hover:bg-active/60 hover:text-primary'
           }`}
           aria-label="Add files or a plugin"
@@ -139,6 +139,7 @@ export default function AddMenu({
           <Plus className="size-icon-md" aria-hidden="true" />
         </button>
       </Tooltip>
+
       <LazyBoundary
         error={inPopover(
           <Menu.Note>Prompt options unavailable. Reload the window to try again.</Menu.Note>,

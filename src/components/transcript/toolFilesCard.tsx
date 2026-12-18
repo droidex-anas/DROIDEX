@@ -99,7 +99,7 @@ function ToolFileChip({
         else if (elsewhere !== null) openFiles({ kind: 'file', path: elsewhere, name });
         else onOpen?.(file);
       }}
-      className={`${look} hover:bg-elevated hover:text-primary`}
+      className={`${look} touch-target hover:bg-elevated hover:text-primary`}
     >
       {body}
     </button>
@@ -124,7 +124,7 @@ function FoldChip({
         e.stopPropagation();
         onToggle();
       }}
-      className={`${CHIP_LOOK} tabular-nums text-muted hover:bg-elevated hover:text-secondary`}
+      className={`${CHIP_LOOK} touch-target tabular-nums text-muted hover:bg-elevated hover:text-secondary`}
     >
       {children}
     </button>

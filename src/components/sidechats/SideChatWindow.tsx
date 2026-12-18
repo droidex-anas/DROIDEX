@@ -7,6 +7,7 @@ import {
 } from 'react';
 import { ChevronDown, PanelRight } from '@droidex/icons';
 import { useStoreDispatch } from '../../hooks/useStore';
+import { useViewportLayout } from '../../hooks/useViewportLayout';
 import { SIDE_CHAT_DRAG_HANDLE, SideChatHeaderButton } from './SideChatHeader';
 import { SideChatPane } from './SideChatPane';
 
@@ -41,9 +42,46 @@ interface Gesture {
 
 /* The side chat floating over the chat: dragged by the header, resized from the
    top-left corner, minimized to a pill above the composer, or docked back into
-   the utility pane. */
+   the utility pane. A phone has no room to float a window, so there it covers
+   the screen and minimizing is the way back to the chat. */
 
 export function SideChatWindow({ sourceAppSessionId }: { sourceAppSessionId: string }) {
+  const { phone } = useViewportLayout();
+  return phone ? (
+    <SideChatScreen sourceAppSessionId={sourceAppSessionId} />
+  ) : (
+    <FloatingSideChatWindow sourceAppSessionId={sourceAppSessionId} />
+  );
+}
+
+function SideChatScreen({ sourceAppSessionId }: { sourceAppSessionId: string }) {
+  const dispatch = useStoreDispatch();
+  return (
+    <div
+      role="dialog"
+      aria-label="Side chat"
+      data-testid="side-chat-window"
+      className="fixed inset-0 z-30 flex flex-col bg-bg pb-safe pl-safe pr-safe pt-safe"
+    >
+      <SideChatPane
+        key={sourceAppSessionId}
+        sourceAppSessionId={sourceAppSessionId}
+        wide={false}
+        controls={
+          <SideChatHeaderButton
+            label="Minimize"
+            onClick={() => {
+              dispatch({ type: 'PLACE_SIDE_CHATS', sourceAppSessionId, placement: 'minimized' });
+            }}
+            icon={ChevronDown}
+          />
+        }
+      />
+    </div>
+  );
+}
+
+function FloatingSideChatWindow({ sourceAppSessionId }: { sourceAppSessionId: string }) {
   const dispatch = useStoreDispatch();
   const [geometry, setGeometry] = useState(storedGeometry);
   const gesture = useRef<Gesture | null>(null);

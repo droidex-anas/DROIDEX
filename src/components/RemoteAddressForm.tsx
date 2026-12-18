@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { HANDLE_PATTERN } from '../../packages/remote/src';
+import { HANDLE_INPUT_PATTERN, HANDLE_PATTERN } from '../../packages/remote/src';
 import type { RemoteSettings } from '../../packages/remote/src/desktop';
 import { Button } from './ui/Button';
 import { cn } from './ui/cn';
@@ -62,7 +62,7 @@ export function RemoteAddressForm({
         <Input
           leading="@"
           required
-          pattern={HANDLE_PATTERN.source.replace('-]', '\\-]')}
+          pattern={HANDLE_INPUT_PATTERN}
           minLength={3}
           maxLength={30}
           value={username}

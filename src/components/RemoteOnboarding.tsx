@@ -27,8 +27,9 @@ function onboardingStep(
   authenticatorReady: boolean,
 ): Step {
   if (!identityReady) return started ? 'handle' : 'intro';
-  if (editingIdentity) return 'handle';
-  return authenticatorReady ? 'live' : 'authenticator';
+  // A confirmed authenticator fixes the username until pairing is reset.
+  if (authenticatorReady) return 'live';
+  return editingIdentity ? 'handle' : 'authenticator';
 }
 
 const SCENE: Record<Exclude<Step, 'live'>, RemoteArtScene> = {

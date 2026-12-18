@@ -42,8 +42,9 @@ const LAZY_INTENT: Partial<Record<NavItem, (row: HTMLButtonElement | null) => ()
   library: (row) => bindLazySurfaceIntent('library', row),
 };
 
-export function SidebarNavigation() {
+export function SidebarNavigation({ onNavigate }: { onNavigate?: () => void }) {
   const dispatch = useStoreDispatch();
+
   const state = useStoreSelector((current) => {
     const activeSession = current.activeAppSessionId
       ? current.sessions[current.activeAppSessionId]
@@ -88,6 +89,7 @@ export function SidebarNavigation() {
     if (newTab) dispatch({ type: 'OPEN_TAB', page });
     dispatch(navigation);
     closeBotChat();
+    onNavigate?.();
   };
   const open: Record<NavItem, (newTab: boolean) => void> = {
     'pull-requests': (newTab) => {

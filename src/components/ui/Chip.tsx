@@ -22,7 +22,7 @@ export function Chip({
 }: ChipProps) {
   const ariaDisabled = rest['aria-disabled'] === true || rest['aria-disabled'] === 'true';
   let tone =
-    'text-secondary hover:bg-raised-hover hover:text-primary aria-expanded:bg-active aria-expanded:text-primary aria-pressed:bg-active aria-pressed:text-primary';
+    'text-secondary hover:bg-raised-hover hover:text-primary active:bg-elevated active:text-primary aria-expanded:bg-active aria-expanded:text-primary aria-pressed:bg-active aria-pressed:text-primary';
   if (rest.disabled) tone = 'cursor-not-allowed text-muted';
   else if (ariaDisabled) tone = 'cursor-default text-muted opacity-60';
 

@@ -3,6 +3,7 @@ import type { ModelInfo } from '@droidex/protocol';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { useStoreSelector } from '../hooks/useStore';
 import { uiSizePx } from '../lib/theme';
+import { useViewportLayout } from '../hooks/useViewportLayout';
 
 // The height holds whatever the list shows, so a search or another
 // harness's catalog never resizes the picker under the pointer.
@@ -26,14 +27,17 @@ export default function VirtualModelListbox({
   const selectedIndex = rows.findIndex((model) => model.id === selectedModelId);
   const rowHeight = useStoreSelector((state) => uiSizePx('control-md', state.theme.spacing));
   const { scrollRef, virtualizer } = useModelListVirtualizer(rows.length, selectedIndex, rowHeight);
+  const { phone } = useViewportLayout();
 
   return (
+    // A phone sheet asks for its full height and shrinks the list to what is
+    // left, so the sheet stands as tall as it may and holds still as well.
     <div
       ref={scrollRef}
       // The scrollbar stands in the popover's own padding, so the rows end as far
       // from its edge as they start.
-      className="scroll-fade-y -mr-1.5 [--fade-depth:theme(spacing.3)] min-h-0 overflow-y-auto overscroll-contain"
-      style={{ height: VISIBLE_ROWS * rowHeight }}
+      className="scroll-fade-y -mr-1.5 [--fade-depth:theme(spacing.3)] min-h-0 overflow-y-auto overscroll-contain phone:h-sheet"
+      style={phone ? undefined : { height: VISIBLE_ROWS * rowHeight }}
     >
       <div
         role="listbox"

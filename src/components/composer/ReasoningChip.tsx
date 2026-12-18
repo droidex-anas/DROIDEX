@@ -25,6 +25,7 @@ export function ReasoningChip({
   effort,
   ultracode,
   placement,
+  compact = false,
 }: {
   appSessionId: string | null;
   model: ModelInfo | undefined;
@@ -33,6 +34,9 @@ export function ReasoningChip({
   /** Whether the chat runs Ultracode on top of that effort. */
   ultracode: boolean;
   placement: Placement;
+  /** The phone composer's chip: only when there is a level to pick, named by
+   * the level alone, with a touch-sized hit area. */
+  compact?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const chipRef = useRef<HTMLButtonElement>(null);
@@ -41,13 +45,15 @@ export function ReasoningChip({
   const level = canPick ? (effort ?? model?.defaultReasoningEffort) : undefined;
   const levelLabel = level ? `Reasoning: ${level}` : 'Reasoning';
   const label = ultracode ? `${levelLabel}, Ultracode on` : levelLabel;
+  if (compact && !canPick) return null;
 
   return (
     <>
       <Chip
         ref={chipRef}
         className="shrink-0"
-        icon={Brain}
+        icon={compact ? undefined : Brain}
+        className={compact ? 'touch-target min-w-0' : undefined}
         aria-disabled={!canPick || undefined}
         aria-haspopup="dialog"
         aria-expanded={open}
@@ -66,7 +72,9 @@ export function ReasoningChip({
         }}
       >
         {level && (
-          <span className={`composer-level capitalize ${level === 'ultra' ? 'text-ultra' : ''}`}>
+          <span
+            className={`composer-level capitalize ${compact ? 'truncate' : ''} ${level === 'ultra' ? 'text-ultra' : ''}`}
+          >
             {level}
           </span>
         )}

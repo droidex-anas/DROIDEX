@@ -11,6 +11,7 @@ import { Row } from './ui/Row';
 import { Tooltip } from './ui/Tooltip';
 import { ScrollEdgeFade } from './ui/ScrollEdgeFade';
 import { useScrolling } from './ui/useScrolling';
+import { useViewportLayout } from '../hooks/useViewportLayout';
 import { UnreadFilterButton } from './UnreadFilterButton';
 import { buildWorkspaceSections, resolveNewChatCwd, type WorkspaceScope } from '../lib/workspaces';
 import { SidebarCustomize } from './SidebarCustomize';
@@ -113,11 +114,21 @@ function equalSidebarState(previous: SidebarState, next: SidebarState): boolean 
   );
 }
 
-export default function Sidebar({ workspaceScopes }: { workspaceScopes: WorkspaceScope[] }) {
+export default function Sidebar({
+  workspaceScopes,
+  onNavigate,
+}: {
+  workspaceScopes: WorkspaceScope[];
+  /** Called after the sidebar takes the user somewhere: the phone drawer closes. */
+  onNavigate?: () => void;
+}) {
   const dispatch = useStoreDispatch();
   const state = useStoreSelector(selectSidebarState, equalSidebarState);
   const activeSession = state.activeAppSessionId ? state.sessions[state.activeAppSessionId] : null;
   const searchShortcut = useStoreSelector((current) => current.shortcutBindings.openSearch);
+  // A touch device has no keyboard to press the chord with; a phone shows no
+  // feature announcements such as the Remote launch card.
+  const { touch, phone } = useViewportLayout();
   // The unread-only filter (Codex-style bell toggle) belongs to the sidebar,
   // not the root store.
   const [unreadOnly, setUnreadOnly] = useState(false);
@@ -175,6 +186,7 @@ export default function Sidebar({ workspaceScopes }: { workspaceScopes: Workspac
 
   const startChat = (cwd: string) => {
     dispatch({ type: 'START_CHAT', cwd, executionMode: cwd ? 'worktree' : 'local' });
+    onNavigate?.();
   };
 
   const pickAndChat = async () => {
@@ -252,8 +264,9 @@ export default function Sidebar({ workspaceScopes }: { workspaceScopes: Workspac
       // opened session is no longer unread, so keeping it would make the row
       // vanish from under the user.
       if (unreadOnly) setUnreadOnly(false);
+      onNavigate?.();
     },
-    [dispatch, unreadOnly],
+    [dispatch, unreadOnly, onNavigate],
   );
   const store = useStoreApi();
   // Opens the chat and puts the caret in its composer once the focused tile
@@ -276,8 +289,9 @@ export default function Sidebar({ workspaceScopes }: { workspaceScopes: Workspac
       dispatch({ type: 'OPEN_TAB', page: { kind: 'chat', appSessionId } });
       closeBotChat();
       if (unreadOnly) setUnreadOnly(false);
+      onNavigate?.();
     },
-    [dispatch, unreadOnly],
+    [dispatch, unreadOnly, onNavigate],
   );
 
   const rowActions = useSidebarRowActions(state.sessions, chatMetadata);
@@ -438,13 +452,14 @@ export default function Sidebar({ workspaceScopes }: { workspaceScopes: Workspac
         <Row
           icon={<Search className="size-icon-md" />}
           label="Search"
-          meta={formatChord(searchShortcut)}
+          meta={touch ? undefined : formatChord(searchShortcut)}
           aria-label="Search chats, messages, and PRs"
           onClick={() => {
             dispatch({ type: 'OPEN_SIDEBAR_SEARCH' });
+            onNavigate?.();
           }}
         />
-        <SidebarNavigation />
+        <SidebarNavigation onNavigate={onNavigate} />
         <SidebarNewProject />
       </div>
 
@@ -536,7 +551,7 @@ export default function Sidebar({ workspaceScopes }: { workspaceScopes: Workspac
           />
         )}
       </div>
-      <SidebarFooter />
+      <SidebarFooter onNavigate={onNavigate} />
 
       {menuTarget && (
         <LazyBoundary

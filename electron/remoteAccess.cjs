@@ -84,7 +84,8 @@ function createRemoteAccess(options) {
       'remote-revoke': async (id) => (await host()).revoke(id),
       'remote-reset': async () => (await host()).reset(),
       'profile-public-get': async () => (await host()).getPublishedProfile(),
-      'profile-public-publish': async (payload) => (await host()).publishPublicProfile(payload),
+      'profile-public-publish': async (value) =>
+        (await host()).publishPublicProfile(value?.currentPayload, value?.payload),
       'profile-public-revoke': async (payload) => (await host()).revokePublicProfile(payload),
       'remote-qr': qrDataUrl,
     };
@@ -94,8 +95,8 @@ function createRemoteAccess(options) {
   return {
     registerIpc,
     isEnabled: () => enabled,
-    notifyDevices() {
-      if (enabled) void host().then((remoteHost) => remoteHost.notifyDevices());
+    notifyDevices(appSessionId) {
+      if (enabled) void host().then((remoteHost) => remoteHost.notifyDevices(appSessionId));
     },
     reconnect() {
       if (enabled) void host().then((remoteHost) => remoteHost.reconnect());

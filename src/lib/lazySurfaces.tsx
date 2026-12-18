@@ -131,9 +131,16 @@ export const LazyBackgroundWorkspace = lazy(LAZY_SURFACE_LOADERS.background);
 export const LazySideChatsWorkspace = lazy(LAZY_SURFACE_LOADERS.sideChats);
 export const LazySideChatWindow = lazy(LAZY_SURFACE_LOADERS.sideChatWindow);
 
-export function RightPanelLazySurface({ onError }: { onError: () => void }) {
+export function RightPanelLazySurface({
+  onError,
+  inSheet = false,
+}: {
+  onError: () => void;
+  /** Loads into a phone's Context sheet rather than the floating card. */
+  inSheet?: boolean;
+}) {
   return (
-    <LazyBoundary onError={onError} loading={<ContextPanelSkeleton />}>
+    <LazyBoundary onError={onError} loading={<ContextPanelSkeleton inSheet={inSheet} />}>
       <LazyRightPanel />
     </LazyBoundary>
   );

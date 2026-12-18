@@ -26,6 +26,7 @@ import { diffModeToReviewScope } from '../lib/reviewScopes';
 import { uiSizePx } from '../lib/theme';
 import { Card } from './ui/Card';
 import { PanelHeader } from './ui/PanelHeader';
+import { useViewportLayout } from '../hooks/useViewportLayout';
 
 export default function RightPanel() {
   const dispatch = useStoreDispatch();
@@ -44,6 +45,8 @@ export default function RightPanel() {
   }, shallowEqual);
   const activeSession = state.activeSession;
   const cwd = useSessionWorkingDirectory(activeSession);
+  // On a phone the panel is the body of a Context sheet, which names and scrolls it.
+  const { phone } = useViewportLayout();
 
   const [diffMode, setDiffMode] = useState<DiffStatMode>('worktree');
   const git = useGitEnvironment(cwd, diffMode);
@@ -116,6 +119,95 @@ export default function RightPanel() {
     />
   ) : null;
 
+  const sections = (
+    <>
+      {/* Environment — git-backed rows only exist for folder-backed chats */}
+      {activeSession && hasFolder && (
+        <div>
+          <SectionHeader inset title="Environment" />
+          <EnvironmentSection
+            cwd={cwd}
+            env={git.env}
+            branches={git.branches}
+            worktrees={git.worktrees}
+            diffStat={git.diffStat}
+            diffMode={diffMode}
+            onDiffModeChange={setDiffMode}
+            refresh={git.refresh}
+            live={working || agentsWorking}
+            githubAvailability={githubSetup.availability}
+            githubAction={githubSetup.action}
+            githubError={githubSetup.error}
+            githubManualGuideOpened={githubSetup.manualGuideOpened}
+            githubAuthCode={githubSetup.authCode}
+            githubAuthPopoverOpen={githubSetup.isAuthPopoverOpen}
+            githubReady={githubSetup.isReady}
+            onGithubSetupAction={githubSetup.runPrimaryAction}
+            onShowGithubAuthPrompt={githubSetup.showAuthPrompt}
+            onCloseGithubAuthPrompt={githubSetup.closeAuthPrompt}
+            onCancelGithubAuthentication={githubSetup.cancelAuthentication}
+            pr={pr.pr}
+            appSessionId={activeAppSessionId}
+            onOpenPr={() => {
+              dispatch({
+                type: 'OPEN_PULL_REQUESTS',
+                cwd,
+                number: pr.pr?.number ?? null,
+              });
+            }}
+            onOpenReview={() => {
+              dispatch({ type: 'SET_REVIEW_SCOPE', scope: diffModeToReviewScope(diffMode) });
+              dispatch({ type: 'SET_REVIEW_OPEN', open: true });
+            }}
+            onPrCreated={pr.refresh}
+          />
+          {modelRow}
+        </div>
+      )}
+
+      {/* Folderless chats skip the git rows entirely — no perpetual
+              "Loading environment…" for a folder that doesn't exist. */}
+      {activeSession && !hasFolder && (
+        <div>
+          <SectionHeader inset title="Model" />
+          {modelRow}
+        </div>
+      )}
+
+      {/* Subagents — keyed by session so the popover's open state resets
+              on a session switch instead of leaking into the next session. */}
+      {activeSession && agentRows.length > 0 && (
+        <SubagentsSection key={activeSession.appSessionId} rows={agentRows} onSelect={openAgent} />
+      )}
+
+      {/* Spec — opens the full wiki reader for sessions that produced one */}
+      {activeSession && activeSpec && (
+        <div>
+          <SectionHeader inset title="Spec" />
+          <Row
+            icon={<FileText className="size-icon-md" />}
+            label={specTitle || 'Open spec'}
+            title={specTitle || undefined}
+            onClick={() => {
+              dispatch({ type: 'SPEC_OPEN_WIKI', appSessionId: activeSession.appSessionId });
+            }}
+            trailing={
+              <ChevronRight className="size-icon-sm text-muted/60 transition-colors group-hover:text-secondary" />
+            }
+          />
+        </div>
+      )}
+    </>
+  );
+
+  if (phone) {
+    return (
+      <div data-testid="right-context-panel" className="px-2 pb-3">
+        {sections}
+      </div>
+    );
+  }
+
   return (
     <div
       data-testid="right-context-panel"
@@ -136,90 +228,7 @@ export default function RightPanel() {
 
         {/* The negative margin keeps the scrollbar on the card's edge, where
             its room stands in for the right padding. */}
-        <div className="-mx-1.5 flex-1 min-h-0 overflow-y-auto pb-2 pl-1.5">
-          {/* Environment — git-backed rows only exist for folder-backed chats */}
-          {activeSession && hasFolder && (
-            <div>
-              <SectionHeader inset title="Environment" />
-              <EnvironmentSection
-                cwd={cwd}
-                env={git.env}
-                branches={git.branches}
-                worktrees={git.worktrees}
-                diffStat={git.diffStat}
-                diffMode={diffMode}
-                onDiffModeChange={setDiffMode}
-                refresh={git.refresh}
-                live={working || agentsWorking}
-                githubAvailability={githubSetup.availability}
-                githubAction={githubSetup.action}
-                githubError={githubSetup.error}
-                githubManualGuideOpened={githubSetup.manualGuideOpened}
-                githubAuthCode={githubSetup.authCode}
-                githubAuthPopoverOpen={githubSetup.isAuthPopoverOpen}
-                githubReady={githubSetup.isReady}
-                onGithubSetupAction={githubSetup.runPrimaryAction}
-                onShowGithubAuthPrompt={githubSetup.showAuthPrompt}
-                onCloseGithubAuthPrompt={githubSetup.closeAuthPrompt}
-                onCancelGithubAuthentication={githubSetup.cancelAuthentication}
-                pr={pr.pr}
-                appSessionId={activeAppSessionId}
-                onOpenPr={() => {
-                  dispatch({
-                    type: 'OPEN_PULL_REQUESTS',
-                    cwd,
-                    number: pr.pr?.number ?? null,
-                  });
-                }}
-                onOpenReview={() => {
-                  dispatch({ type: 'SET_REVIEW_SCOPE', scope: diffModeToReviewScope(diffMode) });
-                  dispatch({ type: 'SET_REVIEW_OPEN', open: true });
-                }}
-                onPrCreated={pr.refresh}
-              />
-              {modelRow}
-            </div>
-          )}
-
-          {/* Folderless chats skip the git rows entirely — no perpetual
-              "Loading environment…" for a folder that doesn't exist. */}
-          {activeSession && !hasFolder && (
-            <div>
-              <SectionHeader inset title="Model" />
-              {modelRow}
-            </div>
-          )}
-
-          {/* Subagents — keyed by session so the popover's open state resets
-              on a session switch instead of leaking into the next session. */}
-          {activeSession && agentRows.length > 0 && (
-            <div>
-              <SubagentsSection
-                key={activeSession.appSessionId}
-                rows={agentRows}
-                onSelect={openAgent}
-              />
-            </div>
-          )}
-
-          {/* Spec — opens the full wiki reader for sessions that produced one */}
-          {activeSession && activeSpec && (
-            <div>
-              <SectionHeader inset title="Spec" />
-              <Row
-                icon={<FileText className="size-icon-md" />}
-                label={specTitle || 'Open spec'}
-                title={specTitle || undefined}
-                onClick={() => {
-                  dispatch({ type: 'SPEC_OPEN_WIKI', appSessionId: activeSession.appSessionId });
-                }}
-                trailing={
-                  <ChevronRight className="size-icon-sm text-muted/60 transition-colors group-hover:text-secondary" />
-                }
-              />
-            </div>
-          )}
-        </div>
+        <div className="-mx-1.5 flex-1 min-h-0 overflow-y-auto pb-2 pl-1.5">{sections}</div>
       </Card>
     </div>
   );

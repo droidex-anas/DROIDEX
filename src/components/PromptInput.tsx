@@ -77,6 +77,8 @@ import { compactionSettingsSnapshot } from '../lib/compactionSettings';
 import { ComposerFrame } from './composer/ComposerFrame';
 import { ReasoningChip } from './composer/ReasoningChip';
 import { useMcpServersOffToast } from './composer/useMcpServersOffToast';
+import { useViewportLayout } from '../hooks/useViewportLayout';
+
 import { composerTextAfterSeed, resetComposerAfterSubmit } from '../lib/composerReset';
 import { chipRemovedByBackspace } from '../lib/composerChips';
 import { APP_TOOLS, isAppTool, promptTools } from '../lib/appTools';
@@ -118,7 +120,7 @@ import {
   type VisibleSessionTarget,
 } from '../lib/childSessions';
 import { Zap, SlidersHorizontal } from '@droidex/icons';
-import { ComposerSendButton } from './composer/ComposerSendButton';
+import { ComposerSendButton, StopBesideSend } from './composer/ComposerSendButton';
 import { useActiveUsageLimit } from './composer/useActiveUsageLimit';
 import { useQueuedPromptDelivery } from './composer/useQueuedPromptDelivery';
 import { restoreQueuedPromptAttachments } from './composer/restoreQueuedPromptAttachments';
@@ -234,7 +236,8 @@ type FieldStyle = CSSProperties &
     | '--composer-lead'
     | '--composer-trail',
     string
-  >;
+  > &
+  Partial<Record<'--composer-max-height' | '--composer-scroll-mask', string>>;
 // One line and the field's padding. The + and the send centre on it at every
 // text size.
 const ROW_HEIGHT = 'calc(var(--line-height-prose) + 20px)';
@@ -264,11 +267,26 @@ const STACKED_FIELD: FieldStyle = {
   '--composer-pad': '10px',
   '--composer-foot': '36px',
 };
-// Voice's mute and hang-up take more of the row than the send does.
-const VOICE_ROW_FIELD_INSETS = { ...ROW_FIELD_INSETS, trailPx: 84 };
-const VOICE_ROW_FIELD: FieldStyle = {
+// A phone's composer is the stacked field everywhere, its draft capped at five
+// lines (plus the padding above and below, and the foot) before it scrolls.
+const PHONE_FIELD: FieldStyle = {
+  ...STACKED_FIELD,
+  '--composer-max-height': 'calc(var(--line-height-prose) * 5 + 56px)',
+  // Scrolled text fades through the padding above and below it, not cut at the edge.
+  '--composer-scroll-mask':
+    'linear-gradient(to bottom, transparent, black 10px, black calc(100% - 10px), transparent)',
+};
+// The asks and the queue above a phone's field: at most this share of the
+// visible height (--app-height, kept above the keyboard).
+const INLINE_STACK_PHONE_STYLE: CSSProperties = {
+  maxHeight: 'calc(var(--app-height, 100dvh) * 0.45)',
+};
+// Two actions take more of the row than the send does: voice's mute and
+// hang-up, or on touch a running turn's Stop beside Send.
+const TWO_ACTION_ROW_FIELD_INSETS = { ...ROW_FIELD_INSETS, trailPx: 84 };
+const TWO_ACTION_ROW_FIELD: FieldStyle = {
   ...ROW_FIELD,
-  '--composer-trail': `${String(VOICE_ROW_FIELD_INSETS.trailPx)}px`,
+  '--composer-trail': `${String(TWO_ACTION_ROW_FIELD_INSETS.trailPx)}px`,
 };
 // The editor's own padding until its chunk loads, so the placeholder sits where the draft will.
 const FIELD_FALLBACK_STYLE: CSSProperties = {
@@ -397,6 +415,7 @@ function resolvePromptPlaceholder(options: {
   isSpecMode: boolean;
   designComposer: boolean;
   placeholder: string | undefined;
+  phone: boolean;
 }): string {
   if (options.missionPreview) {
     if (!options.hasActiveSession) return 'Describe the mission objective…';
@@ -404,11 +423,13 @@ function resolvePromptPlaceholder(options: {
       ? 'Steer the selected child session…'
       : 'Direct the orchestrator…';
   }
-  if (options.isSpecMode) return 'Describe what to build in spec mode...';
+  // A phone's line has no room for the menu hint, and no keyboard to type it.
+  if (options.isSpecMode)
+    return options.phone ? 'Describe what to build…' : 'Describe what to build in spec mode...';
   if (options.placeholder !== undefined) return options.placeholder;
-  return options.designComposer
-    ? 'Describe a change to the design…'
-    : 'What would you like to work on?  (/ for skills, @ for files)';
+  if (options.designComposer) return 'Describe a change to the design…';
+  const menuHint = options.phone ? '' : '  (/ for skills, @ for files)';
+  return `What would you like to work on?${menuHint}`;
 }
 
 function resolveSendButtonTitle(appUpdateInstalling: boolean, runtimeReady: boolean): string {
@@ -594,6 +615,7 @@ export default function PromptInput({
       ? lastRecall
       : undefined;
   const [modelsOpen, setModelsOpen] = useState(false);
+  const { phone, touch } = useViewportLayout();
   // The picker is code-split, so it opens in a transition: React finishes its
   // first render before the layer shows, rather than painting an empty layer
   // and holding the content back for Suspense's 300ms reveal throttle.
@@ -1834,8 +1856,10 @@ export default function PromptInput({
     hasTargetChild: targetChildSessionId !== null,
     isSpecMode,
     designComposer,
+    phone,
     placeholder,
   });
+
   const hasContent =
     input.trim().length > 0 ||
     pastedTexts.length > 0 ||
@@ -1995,8 +2019,10 @@ export default function PromptInput({
       title={resolveSendButtonTitle(appUpdateInstalling, runtimeReady)}
       enterSteers={enterSteers}
       hintOpen={sendHintOpen}
+      touch={touch}
       onHintOpenChange={setSendHintOpen}
       onSend={() => void handleSubmit(enterSteers ? 'steer' : 'queue')}
+      onSubmitMode={(mode) => void handleSubmit(mode)}
       onStop={() => {
         if (!activeSession) return;
         if (!targetChildSessionId)
@@ -2014,17 +2040,24 @@ export default function PromptInput({
   // Quotes stand on their own line above a one-line draft; everything else
   // attached opens the field up.
   const hasTiles = chipCount > pastedTexts.filter((pasted) => pasted.quoted).length;
+  // On touch a running turn's Stop stays beside a draft's Send.
+  const stopBesideSend = touch && isLive && hasContent && !turnStarting && !voiceHere;
+  // Two actions at the send's end leave the phone's chips less of the row.
+  const actionsWide = stopBesideSend || voiceHere;
   let fieldStyle = ROW_FIELD;
   let fieldInsets = ROW_FIELD_INSETS;
-  if (centered) {
+  if (phone) {
+    fieldStyle = PHONE_FIELD;
+    fieldInsets = HOME_FIELD_INSETS;
+  } else if (centered) {
     fieldStyle = HOME_FIELD;
     fieldInsets = HOME_FIELD_INSETS;
   } else if (hasTiles) {
     fieldStyle = STACKED_FIELD;
     fieldInsets = HOME_FIELD_INSETS;
-  } else if (voiceHere) {
-    fieldStyle = VOICE_ROW_FIELD;
-    fieldInsets = VOICE_ROW_FIELD_INSETS;
+  } else if (voiceHere || stopBesideSend) {
+    fieldStyle = TWO_ACTION_ROW_FIELD;
+    fieldInsets = TWO_ACTION_ROW_FIELD_INSETS;
   }
 
   // Autonomy: read-only for a targeted child and for a Project worker, whose
@@ -2056,6 +2089,7 @@ export default function PromptInput({
       return (
         <AutonomySelector
           placement={`${pickerSide}-start`}
+          compact={phone}
           scope="session"
           provider={activeSession.provider}
           value={state.pendingAutonomy?.autonomy ?? activeSession.autonomy}
@@ -2080,6 +2114,7 @@ export default function PromptInput({
     return (
       <AutonomySelector
         placement={`${pickerSide}-start`}
+        compact={phone}
         scope="draft"
         provider={composerProvider}
         value={draftAutonomy}
@@ -2089,6 +2124,7 @@ export default function PromptInput({
       />
     );
   })();
+
   const modelPicker = (
     <>
       <Chip
@@ -2101,7 +2137,8 @@ export default function PromptInput({
         onClick={() => {
           showModels((open) => !open);
         }}
-        className="max-w-52"
+        // On a phone it shares the row with the + and the other chips.
+        className={phone ? 'touch-target max-w-32' : 'max-w-52'}
         title={resolveModelPickerTitle(childSettingsTarget, missionPreview, selectedModelLabel)}
       >
         {(() => {
@@ -2142,7 +2179,10 @@ export default function PromptInput({
                   <DroidProxyMark size={12} />
                 </span>
               )}
-              <span className="truncate text-primary">{shortModelName(selectedModelLabel)}</span>
+              {/* A crowded phone row cuts the reasoning label before the model's. */}
+              <span className="truncate text-primary phone:min-w-10">
+                {shortModelName(selectedModelLabel)}
+              </span>
               {fastMode && offersFastMode(composerProvider) && (
                 <Zap
                   size={11}
@@ -2183,6 +2223,19 @@ export default function PromptInput({
       </Suspense>
     </>
   );
+  const reasoningChip = (
+    <ReasoningChip
+      compact={phone}
+      appSessionId={appSessionId}
+      model={chipModel}
+      effort={primaryReasoning}
+      ultracode={runsUltracode(
+        chatScoped ? chatModelSettings?.ultracode : harnessModel.ultracode,
+        chipModel,
+      )}
+      placement={`${pickerSide}-end`}
+    />
+  );
   const actionSlotContent = (() => {
     if (voiceHere) {
       return (
@@ -2218,8 +2271,25 @@ export default function PromptInput({
       </div>
     );
   })();
+  // Touch keeps Stop beside a draft's Send, side by side. A tap on either
+  // leaves the field focused, so the keyboard stays up between messages.
   const actionSlot = (
-    <div className="absolute bottom-0 right-1.5 flex items-center" style={{ height: ROW_HEIGHT }}>
+    <div
+      className="absolute bottom-0 right-1.5 flex items-center gap-2"
+      style={{ height: ROW_HEIGHT }}
+      // Pressing Send on touch must not take focus from the draft and drop the keyboard.
+      onMouseDown={(event) => {
+        if (touch) event.preventDefault();
+      }}
+    >
+      {stopBesideSend && (
+        <StopBesideSend
+          onStop={() => {
+            if (activeSession)
+              interruptVisibleSession(activeSession.appSessionId, targetChildSessionId);
+          }}
+        />
+      )}
       <div ref={scheduleAnchorRef}>{actionSlotContent}</div>
     </div>
   );
@@ -2239,7 +2309,7 @@ export default function PromptInput({
     <ComposerFrame
       centered={centered}
       // The 12px foot centres the row under the field on the sidebar's Settings row.
-      className={`w-full min-w-0 shrink-0 pb-3 pt-2 ${compact ? 'px-3' : 'px-6'}`}
+      className={`w-full min-w-0 shrink-0 pb-3 pt-2 phone:pb-2 ${compact ? 'px-3' : 'px-6 phone:px-3'}`}
       // The transcript keeps its own 24px padding inside the panel inset; the
       // composer must too, or its centre drifts 12px off the transcript's.
       style={{ paddingRight: rightInset ? 312 + 24 : undefined }}
@@ -2267,32 +2337,40 @@ export default function PromptInput({
         )}
         {/* The full voice surface covers this composer and shows the approvals
             and questions itself, so only one of the two places owns an ask at a time. */}
-        <InlineInteractions
-          appSessionId={appSessionId}
-          plans
-          permissions={!voiceCoversComposer}
-          questionsWhileWorking={!voiceCoversComposer}
-        />
+        {/* On a short phone screen the asks and the queue above the field stop
+            at a share of the visible height and scroll, so the transcript
+            keeps some room; the bleed keeps the cards' shadows unclipped. */}
+        <div
+          className="phone:-mx-3 phone:-mt-3 phone:overflow-y-auto phone:overscroll-contain phone:px-3 phone:pt-3"
+          style={phone ? INLINE_STACK_PHONE_STYLE : undefined}
+        >
+          <InlineInteractions
+            appSessionId={appSessionId}
+            plans
+            permissions={!voiceCoversComposer}
+            questionsWhileWorking={!voiceCoversComposer}
+          />
 
-        {modeLabel}
+          {modeLabel}
 
-        <QueuedPrompts
-          queue={queue}
-          usageLimit={usageLimit}
-          workspaceRoot={cwd}
-          onReorder={reorderQueue}
-          onEdit={editQueuedInComposer}
-          onRemove={removeQueued}
-        />
-        {activeSession && visibleTarget.kind === 'primary' && (
-          <Suspense fallback={null}>
-            <ScheduledPrompts
-              key={activeSession.appSessionId}
-              appSessionId={activeSession.appSessionId}
-              workspaceRoot={cwd}
-            />
-          </Suspense>
-        )}
+          <QueuedPrompts
+            queue={queue}
+            usageLimit={usageLimit}
+            workspaceRoot={cwd}
+            onReorder={reorderQueue}
+            onEdit={editQueuedInComposer}
+            onRemove={removeQueued}
+          />
+          {activeSession && visibleTarget.kind === 'primary' && (
+            <Suspense fallback={null}>
+              <ScheduledPrompts
+                key={activeSession.appSessionId}
+                appSessionId={activeSession.appSessionId}
+                workspaceRoot={cwd}
+              />
+            </Suspense>
+          )}
+        </div>
 
         {/* The usage tabs share this slot with StartInBar, which only shows
             before a chat exists and steps aside while /usage is open. */}
@@ -2447,7 +2525,9 @@ export default function PromptInput({
           )}
 
           <div
-            className="relative min-w-0"
+            // A phone's chip row reads this width to drop the autonomy label:
+            // the field's, which a running turn's Stop does not change.
+            className="relative min-w-0 phone:[container-type:inline-size]"
             style={fieldStyle}
             hidden={questionCoversField}
             onPointerDownCapture={(event) => {
@@ -2490,8 +2570,14 @@ export default function PromptInput({
                 }}
               />
             </Suspense>
+            {/* On a phone the chips share the +'s row under the draft, up to the
+                send; a narrow row drops the autonomy label first, then the
+                model name truncates. */}
             <div
-              className="absolute bottom-0 left-2 flex items-center"
+              className={cn(
+                'absolute bottom-0 left-2 flex min-w-0 items-center gap-1',
+                phone && (actionsWide ? 'right-24' : 'right-12'),
+              )}
               style={{ height: ROW_HEIGHT }}
             >
               <AddMenu
@@ -2520,6 +2606,13 @@ export default function PromptInput({
                 composerRef={editorCardRef}
                 placement={`${pickerSide}-start`}
               />
+              {phone && (
+                <>
+                  {autonomyControl}
+                  {modelControl ?? modelPicker}
+                  {!editsRoles && reasoningChip}
+                </>
+              )}
             </div>
             {actionSlot}
           </div>
@@ -2527,34 +2620,25 @@ export default function PromptInput({
 
         {/* The rest sits in one quiet row under the field that never wraps. The
             model's name gives way first, so how far the agent may act stays readable. */}
-        <div className="flex min-w-0 items-center gap-1 pl-2.5 pt-2 text-label font-normal">
-          <AccountMark profile={activeSession?.droidProfile} className="px-2" />
-          {autonomyControl}
-          {references.canvasKey && (
-            <Suspense fallback={null}>
-              <CanvasDesignSystem canvasKey={references.canvasKey} appSessionId={appSessionId} />
-            </Suspense>
-          )}
-          {designTools}
-          <div
-            ref={modelControlsRef}
-            className="composer-model-controls flex min-w-36 flex-1 items-center justify-end gap-1"
-          >
-            {modelControl ?? modelPicker}
-            {!editsRoles && (
-              <ReasoningChip
-                appSessionId={appSessionId}
-                model={chipModel}
-                effort={primaryReasoning}
-                ultracode={runsUltracode(
-                  chatScoped ? chatModelSettings?.ultracode : harnessModel.ultracode,
-                  chipModel,
-                )}
-                placement={`${pickerSide}-end`}
-              />
+        {!phone && (
+          <div className="flex min-w-0 items-center gap-1 pl-2.5 pt-2 text-label font-normal">
+            <AccountMark profile={activeSession?.droidProfile} className="px-2" />
+            {autonomyControl}
+            {references.canvasKey && (
+              <Suspense fallback={null}>
+                <CanvasDesignSystem canvasKey={references.canvasKey} appSessionId={appSessionId} />
+              </Suspense>
             )}
+            {designTools}
+            <div
+              ref={modelControlsRef}
+              className="composer-model-controls flex min-w-36 flex-1 items-center justify-end gap-1"
+            >
+              {modelControl ?? modelPicker}
+              {!editsRoles && reasoningChip}
+            </div>
           </div>
-        </div>
+        )}
       </div>
 
       <ComposerImageViewer

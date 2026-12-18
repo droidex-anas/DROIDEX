@@ -11,7 +11,7 @@ const SidebarUsage = lazy(async () => {
   return { default: module.SidebarUsage };
 });
 
-export function SidebarFooter() {
+export function SidebarFooter({ onNavigate }: { onNavigate?: () => void }) {
   const dispatch = useStoreDispatch();
   const settingsButtonRef = useRef<HTMLButtonElement>(null);
   const lineRef = useRef<HTMLDivElement>(null);
@@ -26,6 +26,7 @@ export function SidebarFooter() {
           label="Settings"
           onClick={() => {
             dispatch({ type: 'TOGGLE_SETTINGS' });
+            onNavigate?.();
           }}
           className="min-w-0 flex-1"
         />

@@ -18,7 +18,10 @@ import {
 type PendingOpen = { appSessionId: string } | null;
 
 // Faithful fake of main's pending click: reads leave it, a matching ack clears it.
-async function mountWithNotifications(t: TestContext, main: { pending: PendingOpen }) {
+async function mountWithNotifications(
+  t: TestContext,
+  main: { pending: PendingOpen; unreachable?: boolean },
+) {
   const acks: string[] = [];
   const storage = new Map<string, string>();
   const document = {
@@ -46,7 +49,10 @@ async function mountWithNotifications(t: TestContext, main: { pending: PendingOp
         push = handler;
         return () => {};
       },
-      readPendingNotificationSession: async () => main.pending,
+      readPendingNotificationSession: async () => {
+        if (main.unreachable) throw new Error('Your laptop is not connected.');
+        return main.pending;
+      },
       ackNotificationActivate: async (appSessionId: string) => {
         acks.push(appSessionId);
         if (main.pending?.appSessionId === appSessionId) main.pending = null;
@@ -181,4 +187,20 @@ test("a chat's banner opens it from behind the Bot's chat, even when it was alre
   main.pending = { appSessionId: 'open' };
   await act(async () => app.push({ appSessionId: 'open' }));
   assert.equal(isBotChatOpen(), false);
+});
+
+test('a failed read keeps a held click, which opens once its chat arrives', async (t) => {
+  const main: { pending: PendingOpen; unreachable?: boolean } = {
+    pending: { appSessionId: 'restored' },
+  };
+  const app = await mountWithNotifications(t, main);
+  main.unreachable = true;
+  await act(async () => app.push({ appSessionId: 'restored' }));
+  main.unreachable = false;
+
+  await act(async () => {
+    app.dispatch({ type: 'SESSION_LIST', sessions: [sessionSummary('restored')] });
+  });
+  assert.equal(app.getState().activeAppSessionId, 'restored');
+  assert.deepEqual(app.acks, ['restored']);
 });

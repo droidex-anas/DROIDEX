@@ -38,6 +38,11 @@ import { shouldOpenSelectedChild } from './lib/childSessions';
 import type { ChildAccess } from './hooks/storeChildSession';
 import Sidebar from './components/Sidebar';
 import EditorOpenMenu from './components/EditorOpenMenu';
+import { ContextListIcon } from './components/ContextListIcon';
+
+import { LazySheet, loadSheet } from './components/ui/LazySheet';
+import { LazyBoundary } from './components/ui/LazyBoundary';
+import { PHONE_QUERY, useViewportLayout } from './hooks/useViewportLayout';
 import Toaster from './components/ui/Toaster';
 import { OpenedFilesHost } from './components/files/OpenedFilesHost';
 import { ArtifactViewer } from './features/library/ArtifactViewer';
@@ -68,6 +73,7 @@ import { PaneResizeHandle } from './components/utility/PaneResizeHandle';
 import { ResizableSidebar } from './components/ResizableSidebar';
 import { MainPanel } from './components/MainPanel';
 import { UtilityPane } from './components/utility/UtilityPane';
+import { toolAvailable } from './components/utility/utilityToolOptions';
 import { terminalInstances, releaseTerminalInstancesExcept } from './lib/terminalInstanceRegistry';
 import {
   isExpandableTool,
@@ -146,25 +152,23 @@ const LazyRemoteApprovalPanel = lazy(() =>
   })),
 );
 const LazyBotHost = lazy(() => import('./components/bots/BotHost'));
-
-function ContextListIcon({ className }: { className?: string }) {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={2}
-      strokeLinecap="round"
-      aria-hidden="true"
-      className={className}
-    >
-      <circle cx="5" cy="8" r="1.6" />
-      <line x1="10" y1="8" x2="19" y2="8" />
-      <circle cx="5" cy="16" r="1.6" />
-      <line x1="10" y1="16" x2="19" y2="16" />
-    </svg>
-  );
+const LazyPhoneTopBar = lazy(() => import('./components/PhoneTopBar'));
+// Phones get their sheet chunk with the first paint, so the first tap never
+// waits on it; the drawer and top bar render with that paint and load with it.
+// A window that narrows into the phone arrangement never grows an on-screen
+// keyboard, so only startup phones preload.
+if (window.matchMedia(PHONE_QUERY).matches) {
+  void loadSheet();
+  void import('./lib/visibleViewport').then((module) => {
+    module.trackVisibleViewport();
+  });
 }
+const LazyPhoneNavDrawer = lazy(() => import('./components/PhoneNavDrawer'));
+const LazyPublicProfileKeeper = lazy(() =>
+  import('./features/profile/PublicProfileKeeper').then((module) => ({
+    default: module.PublicProfileKeeper,
+  })),
+);
 
 // Design's chat column is a side panel a tone off the board; scoping `--bg`
 // carries that tone to everything in it that paints the page background.
@@ -242,6 +246,9 @@ const equalShellState = shallowEqualExcept<ShellState, 'activeSession'>(
 
 export default function App() {
   useChatPullRequests();
+  // A phone arranges the same shell differently: a drawer for the sidebar, a
+  // top bar for the tab strip and window controls, full-screen layers for panes.
+  const { phone } = useViewportLayout();
   const dispatch = useStoreDispatch();
   const store = useStoreApi();
   const state = useStoreSelector(selectShellState, equalShellState);
@@ -258,10 +265,34 @@ export default function App() {
     toast.error('The specification could not be loaded. Reload the window to retry.');
   }, [dispatch]);
   const recoverRightPanel = useCallback(() => {
-    dispatch({ type: 'SET_RIGHT_PANEL', open: false });
+    // On a phone the sheet's visibility is local state; clearing the desktop's
+    // persisted panel preference would both leave the broken sheet open and
+    // close the desktop panel the next time the window widens.
+    if (phone) setPhoneContextOpen(false);
+    else dispatch({ type: 'SET_RIGHT_PANEL', open: false });
     toast.error('The context panel could not be loaded. Reload the window to retry.');
-  }, [dispatch]);
+  }, [dispatch, phone]);
+
   const embedded = isEmbedded();
+  // The drawer and the Context sheet belong to one phone session: neither reads
+  // or writes the desktop's saved sidebar and context panel state, and leaving
+  // the phone layout closes both, so coming back never reopens them. The tools
+  // sheet is different: it shares the session's utility panel state, so tools
+  // opened on a phone stay open on the desktop.
+  const [navOpen, setNavOpen] = useState(false);
+  const [navDrawerFailed, setNavDrawerFailed] = useState(false);
+  const [phoneContextOpen, setPhoneContextOpen] = useState(false);
+  const [layoutWasPhone, setLayoutWasPhone] = useState(phone);
+  if (layoutWasPhone !== phone) {
+    setLayoutWasPhone(phone);
+    setNavOpen(false);
+    setPhoneContextOpen(false);
+  }
+  const navShown = phone && navOpen && !navDrawerFailed;
+  const closeNav = useCallback(() => {
+    setNavOpen(false);
+  }, []);
+  const tabStripShown = state.tabStripShown && !phone;
   useEffect(() => {
     if (!embedded) return;
     if (state.mainView === 'automations') {
@@ -363,6 +394,7 @@ export default function App() {
   // An expanded browser or agent covers the full content row; the utility pane
   // already stays out of the full-content routes, so the expansion follows it.
   const paneExpanded =
+    !phone &&
     !!activeSession &&
     showUtilityPane &&
     isExpandableTool(activeUtilityTab?.tool) &&
@@ -374,7 +406,10 @@ export default function App() {
   // Design has no docked pane: an open canvas tab is the board beside the chat
   // column, filling the rest of the row.
   const designCanvasTab =
-    state.productMode === 'design' && showUtilityPane && activeUtilityTab?.tool === 'canvas'
+    !phone &&
+    state.productMode === 'design' &&
+    showUtilityPane &&
+    activeUtilityTab?.tool === 'canvas'
       ? activeUtilityTab
       : null;
   const canvasExpanded =
@@ -407,7 +442,7 @@ export default function App() {
     !fullContentRoute &&
     !showUtilityPane &&
     state.productMode === 'chat' &&
-    state.rightPanelOpen &&
+    (phone ? phoneContextOpen : state.rightPanelOpen) &&
     hasSessionContent;
   const closeRequestRef = useRef(0);
   const [closeConfirmation, setCloseConfirmation] = useState<{
@@ -549,11 +584,20 @@ export default function App() {
     if (rightPanelVisible) preloadLazySurface('rightPanel');
   }, [rightPanelVisible]);
 
+  const closePhoneContext = useCallback(() => {
+    setPhoneContextOpen(false);
+  }, []);
+
   const toggleRightPanel = useCallback(() => {
     const open = !state.rightPanelOpen;
     if (open) preloadLazySurface('rightPanel');
     dispatch({ type: 'SET_RIGHT_PANEL', open });
   }, [dispatch, state.rightPanelOpen]);
+
+  const closeUtilityPane = useCallback(() => {
+    setExpandedPaneAppSessionId(null);
+    dispatch({ type: 'SET_UTILITY_PANEL_OPEN', open: false });
+  }, [dispatch, setExpandedPaneAppSessionId]);
 
   const toggleUtilityPane = useCallback(() => {
     // Closing the pane also ends a full-width browser expansion, so reopening
@@ -564,6 +608,8 @@ export default function App() {
 
   const openUtilityTool = useCallback(
     (tool: UtilityTool) => {
+      // Shortcuts and the palette ask too; a phone has no terminal or Canvas.
+      if (!toolAvailable(tool, { phone, remote: isRemoteClient() })) return;
       // A side chat lives in one place at a time, so opening its tab docks it.
       const sourceAppSessionId = activeSession?.appSessionId;
       if (tool === 'side' && sourceAppSessionId) {
@@ -581,7 +627,7 @@ export default function App() {
         cwd: tool === 'terminal' ? workingDirectory : undefined,
       });
     },
-    [dispatch, workingDirectory, activeSession?.appSessionId],
+    [dispatch, workingDirectory, activeSession?.appSessionId, phone],
   );
 
   const closeTerminalTab = useCallback(
@@ -722,6 +768,7 @@ export default function App() {
   useAppKeyboardShortcuts({
     enabled: !showWizard,
     embedded,
+    phone,
     shortcutBindings: state.shortcutBindings,
     openUtilityTool,
     toggleUtilityPane,
@@ -739,12 +786,266 @@ export default function App() {
   const bannerStackRef = useRef<HTMLDivElement>(null);
   const bannerStackHeight = useMeasuredHeight(bannerStackRef);
 
+  // One pane for both layouts: a column beside the chat, or a phone's tools sheet.
+  const utilityPane = showUtilityPane ? (
+    <UtilityPane
+      panel={utilityPanel}
+      expanded={paneExpanded}
+      {...(paneExpanded && activeUtilityTab?.tool === 'canvas'
+        ? {
+            header: (
+              <Suspense fallback={<div className="min-w-0 flex-1" />}>
+                <LazyCanvasHeader
+                  appSessionId={activeSession.appSessionId}
+                  canvasId={activeUtilityTab.canvasId ?? canvasAttachment}
+                  onDock={() => {
+                    setExpandedPaneAppSessionId(null);
+                  }}
+                />
+              </Suspense>
+            ),
+          }
+        : {})}
+      width={utilityPaneWidth}
+      minWidth={utilityPaneMin}
+      maxWidth={utilityPaneMax}
+      onResize={setUtilityPaneWidth}
+      onResizeEnd={persistUtilityPaneWidth}
+      onOpenTool={openUtilityTool}
+      onActivateTab={(tabId) => {
+        const nextTab = utilityPanel.tabs.find((tab) => tab.id === tabId);
+        if (!isExpandableTool(nextTab?.tool)) setExpandedPaneAppSessionId(null);
+        dispatch({ type: 'ACTIVATE_UTILITY_TAB', tabId });
+      }}
+      onCloseTab={(tab) => {
+        const request = ++closeRequestRef.current;
+        if (tab.tool === 'terminal') {
+          const status = terminalInstances.get(tab.id)?.getState().status;
+          if (!tab.terminalId || status !== 'running') {
+            closeTerminalTab(tab);
+            return;
+          }
+          const armCloseConfirm = () => {
+            // The check may resolve after the user switched
+            // sessions or closed the pane; only arm the
+            // confirmation if this tab is still on screen.
+            const panel = visibleUtilityPanelRef.current;
+            if (!panel?.tabs.some((current) => current.id === tab.id)) {
+              return;
+            }
+            setCloseConfirmation((current) =>
+              current && current.request > request ? current : { tabId: tab.id, request },
+            );
+          };
+          void terminalHasChildren(tab.terminalId)
+            .then((busy) => {
+              if (!busy) {
+                closeTerminalTab(tab);
+                return;
+              }
+              armCloseConfirm();
+            })
+            .catch(() => {
+              // Unverifiable shell state: fall back to asking
+              // rather than silently doing nothing.
+              armCloseConfirm();
+            });
+          return;
+        }
+        // The tab's Close is the side chat's own Close; hiding
+        // the tab alone would bring the same chat back on the
+        // next `/btw`. Minimize is the way to put it away.
+        if (tab.tool === 'side') {
+          sideChatClose.requestClose(activeSession.appSessionId);
+          return;
+        }
+        if (isExpandableTool(tab.tool)) setExpandedPaneAppSessionId(null);
+        dispatch({ type: 'CLOSE_UTILITY_TAB', tabId: tab.id });
+      }}
+      onClosePane={closeUtilityPane}
+      renderTab={(tab) => {
+        if (tab.tool === 'side') {
+          return (
+            <Suspense fallback={utilityToolFallback('side')}>
+              <LazySideChatsWorkspace
+                sourceAppSessionId={activeSession.appSessionId}
+                expanded={paneExpanded}
+                onToggleExpanded={() => {
+                  setExpandedPaneAppSessionId(paneExpanded ? null : activeSession.appSessionId);
+                }}
+              />
+            </Suspense>
+          );
+        }
+        if (tab.tool === 'agents') {
+          return (
+            <Suspense fallback={utilityToolFallback('agents')}>
+              <LazyAgentsWorkspace
+                tab={tab}
+                expanded={paneExpanded}
+                onToggleExpanded={() => {
+                  setExpandedPaneAppSessionId(paneExpanded ? null : activeSession.appSessionId);
+                }}
+              />
+            </Suspense>
+          );
+        }
+        if (tab.tool === 'background') {
+          return (
+            <Suspense fallback={utilityToolFallback('background')}>
+              <LazyBackgroundWorkspace appSessionId={activeSession.appSessionId} />
+            </Suspense>
+          );
+        }
+        if (tab.tool === 'canvas') {
+          return (
+            <Suspense fallback={utilityToolFallback('canvas')}>
+              {renderCanvasWorkspace(activeSession.appSessionId, tab, paneExpanded)}
+            </Suspense>
+          );
+        }
+        if (tab.tool === 'review') {
+          return (
+            <Suspense fallback={utilityToolFallback('review')}>
+              <LazyReviewPanel cwd={workingDirectory} />
+            </Suspense>
+          );
+        }
+        if (tab.tool === 'browser') {
+          return (
+            <Suspense fallback={utilityToolFallback('browser')}>
+              <LazyBrowserFocusWorkspace
+                expanded={paneExpanded}
+                ownComposer={paneExpanded && isMissionControlView}
+                onToggleExpanded={() => {
+                  setExpandedPaneAppSessionId(paneExpanded ? null : activeSession.appSessionId);
+                }}
+              />
+            </Suspense>
+          );
+        }
+        if (tab.tool === 'pull-request') {
+          if (!tab.cwd || tab.prNumber === undefined) return null;
+          return (
+            <Suspense fallback={utilityToolFallback('pull-request')}>
+              <LazyPullRequestPane
+                appSessionId={activeSession.appSessionId}
+                cwd={tab.cwd}
+                number={tab.prNumber}
+              />
+            </Suspense>
+          );
+        }
+        if (tab.tool === 'document') {
+          if (!tab.artifactId) return null;
+          return (
+            <Suspense fallback={utilityToolFallback('document')}>
+              <LazyLibraryDocPane
+                artifactId={tab.artifactId}
+                appSessionId={activeSession.appSessionId}
+                title={tab.label}
+                expanded={paneExpanded}
+                onToggleExpanded={() => {
+                  setExpandedPaneAppSessionId(paneExpanded ? null : activeSession.appSessionId);
+                }}
+                onRename={(label) => {
+                  dispatch({
+                    type: 'UPDATE_UTILITY_TAB',
+                    tabId: tab.id,
+                    appSessionId: activeSession.appSessionId,
+                    label,
+                  });
+                }}
+                onClose={() => {
+                  setExpandedPaneAppSessionId(null);
+                  dispatch({
+                    type: 'CLOSE_UTILITY_TAB',
+                    tabId: tab.id,
+                    appSessionId: activeSession.appSessionId,
+                  });
+                }}
+              />
+            </Suspense>
+          );
+        }
+        if (tab.tool === 'file') {
+          if (!tab.opened) return null;
+          return (
+            <Suspense fallback={utilityToolFallback('file')}>
+              <LazyFilePane
+                opened={tab.opened}
+                expanded={paneExpanded}
+                onToggleExpanded={() => {
+                  setExpandedPaneAppSessionId(paneExpanded ? null : activeSession.appSessionId);
+                }}
+                onRename={(label) => {
+                  dispatch({
+                    type: 'UPDATE_UTILITY_TAB',
+                    tabId: tab.id,
+                    appSessionId: activeSession.appSessionId,
+                    label,
+                  });
+                }}
+              />
+            </Suspense>
+          );
+        }
+        if (tab.tool === 'terminal') {
+          return (
+            <Suspense fallback={utilityToolFallback('terminal')}>
+              <LazyTerminalWorkspace
+                tabId={tab.id}
+                terminalId={tab.terminalId}
+                appSessionId={activeSession.appSessionId}
+                cwd={tab.cwd ?? workingDirectory}
+                confirmClose={tab.id === confirmingTab?.id}
+                onKeepOpen={() => {
+                  setCloseConfirmation(null);
+                }}
+                onStopAndClose={() => {
+                  closeTerminalTab(tab);
+                }}
+                onCreated={(terminalId, label) => {
+                  dispatch({
+                    type: 'UPDATE_UTILITY_TAB',
+                    tabId: tab.id,
+                    appSessionId: activeSession.appSessionId,
+                    terminalId,
+                    // It stays there when the chat's folder changes.
+                    cwd: tab.cwd ?? workingDirectory,
+                    label,
+                  });
+                }}
+              />
+            </Suspense>
+          );
+        }
+        return (
+          <Suspense fallback={utilityToolFallback('files')}>
+            <LazyFilesWorkspace
+              root={workingDirectory}
+              selectedPath={tab.filePath}
+              onSelectPath={(filePath) => {
+                dispatch({
+                  type: 'UPDATE_UTILITY_TAB',
+                  tabId: tab.id,
+                  appSessionId: activeSession.appSessionId,
+                  filePath,
+                });
+              }}
+            />
+          </Suspense>
+        );
+      }}
+    />
+  ) : null;
+
   const sessionControls = fullContentRoute ? null : (
     <>
       <SnowToggle />
       {!showUtilityPane && (
         <>
-          {workingDirectory && (
+          {workingDirectory && !isRemoteClient() && (
             <EditorOpenMenu cwd={workingDirectory} hasRepo={!!repoStatus} variant="toolbar" />
           )}
           {canToggleContext && (
@@ -793,7 +1094,7 @@ export default function App() {
       <div
         id="app-root"
         inert={showWizard}
-        className="h-full w-full flex flex-col bg-bg text-primary overflow-hidden relative"
+        className="h-full w-full flex flex-col bg-bg text-primary overflow-hidden relative phone:pl-safe phone:pr-safe"
       >
         <div ref={bannerStackRef} className="shrink-0">
           {showBanner && (
@@ -812,29 +1113,31 @@ export default function App() {
           <RuntimeStatusBanner />
         </div>
         <div className="flex-1 flex min-h-0 relative">
-          <ResizableSidebar>
-            <div className="relative h-full">
-              {/* Unseen under the skeleton, whose fill is see-through when the
-                sidebar is translucent, but still there to click: Settings opens
-                before the app has connected. */}
-              <div className={showShellSkeleton ? 'h-full opacity-0' : 'h-full'}>
-                <Sidebar workspaceScopes={workspaceScopes} />
+          {!phone && (
+            <ResizableSidebar>
+              <div className="relative h-full">
+                {/* Unseen under the skeleton, whose fill is see-through when the
+sidebar is translucent, but still there to click: Settings opens
+before the app has connected. */}
+                <div className={showShellSkeleton ? 'h-full opacity-0' : 'h-full'}>
+                  <Sidebar workspaceScopes={workspaceScopes} />
+                </div>
+                <AnimatePresence initial={false}>
+                  {showShellSkeleton && (
+                    <motion.div
+                      key="sidebar-shell-skeleton"
+                      className="pointer-events-none absolute inset-0 z-10"
+                      initial={false}
+                      animate={{ opacity: 1 }}
+                      exit={shellSkeletonExit}
+                    >
+                      <SidebarShellSkeleton />
+                    </motion.div>
+                  )}
+                </AnimatePresence>
               </div>
-              <AnimatePresence initial={false}>
-                {showShellSkeleton && (
-                  <motion.div
-                    key="sidebar-shell-skeleton"
-                    className="pointer-events-none absolute inset-0 z-10"
-                    initial={false}
-                    animate={{ opacity: 1 }}
-                    exit={shellSkeletonExit}
-                  >
-                    <SidebarShellSkeleton />
-                  </motion.div>
-                )}
-              </AnimatePresence>
-            </div>
-          </ResizableSidebar>
+            </ResizableSidebar>
+          )}
 
           {/* Every view under `main` owns a drag row as its top row, so a view
             never shifts when the sidebar collapses. Collapsing only moves the
@@ -842,7 +1145,53 @@ export default function App() {
             chat header reads the collapsed state and leaves them room. With a
             second tab open, the tab strip is that row instead, level with the
             side panel's own tabs. */}
-          <MainPanel besideSidebar={!state.sidebarCollapsed}>
+          <MainPanel besideSidebar={!phone && !state.sidebarCollapsed} inert={navShown}>
+            {phone ? (
+              <LazyBoundary
+                error={
+                  <header className="flex shrink-0 items-center pt-safe">
+                    <div className="h-9" />
+                  </header>
+                }
+                loading={
+                  <header className="flex shrink-0 items-center pt-safe">
+                    <div className="h-9" />
+                  </header>
+                }
+                onError={() => {
+                  toast.error('The top bar could not be loaded. Reload the window to retry.');
+                }}
+              >
+                <LazyPhoneTopBar
+                  navOpen={navShown}
+                  {...(navDrawerFailed
+                    ? {}
+                    : {
+                        onOpenNav: () => {
+                          setNavOpen(true);
+                        },
+                      })}
+                  {...(canToggleContext &&
+                  !focused &&
+                  !fullContentRoute &&
+                  state.productMode === 'chat'
+                    ? {
+                        onOpenContext: () => {
+                          preloadLazySurface('rightPanel');
+                          setPhoneContextOpen(true);
+                        },
+                      }
+                    : {})}
+                  {...(activeSession && !fullContentRoute && !showWizard
+                    ? {
+                        onOpenUtility: () => {
+                          dispatch({ type: 'SET_UTILITY_PANEL_OPEN', open: true });
+                        },
+                      }
+                    : {})}
+                />
+              </LazyBoundary>
+            ) : null}
             <div
               ref={contentRowRef}
               className="relative flex min-h-0 min-w-0 flex-1 overflow-hidden"
@@ -850,7 +1199,7 @@ export default function App() {
               {/* An expanded browser floats the section over the row; its column
                 stays, so the pane keeps its place. */}
               <div className="flex min-w-0 flex-1 flex-col overflow-hidden" style={chatColumnStyle}>
-                {state.tabStripShown && (
+                {tabStripShown && (
                   <div inert={chatObscured}>
                     <HeaderTabs leadPx={mainRowLeadPx(state) ?? 16} controls={sessionControls} />
                   </div>
@@ -898,7 +1247,8 @@ export default function App() {
                     <motion.div
                       key="mission-control"
                       className="flex-1 min-h-0 min-w-0 flex flex-col overflow-hidden"
-                      initial={{ clipPath: 'inset(0 100% 0 0)', opacity: 0.4 }}
+                      // A phone skips the wipe: clip-path repaints the whole column each frame.
+                      initial={phone ? false : { clipPath: 'inset(0 100% 0 0)', opacity: 0.4 }}
                       animate={{ clipPath: 'inset(0 0% 0 0)', opacity: 1 }}
                       transition={{ duration: 0.6, ease: [0.16, 1, 0.3, 1] }}
                     >
@@ -909,9 +1259,9 @@ export default function App() {
                   ) : (
                     <>
                       <ChatTiles
-                        rightInset={rightPanelVisible}
+                        rightInset={rightPanelVisible && !phone}
                         isObscured={chatObscured}
-                        besidePane={showUtilityPane}
+                        besidePane={showUtilityPane && !phone}
                         underBrowser={browserExpanded}
                         composerHost={contentRowRef}
                       />
@@ -988,7 +1338,7 @@ export default function App() {
               </AnimatePresence>
 
               <AnimatePresence initial={false}>
-                {showUtilityPane && !designCanvasTab && (
+                {!phone && utilityPane && !designCanvasTab && (
                   <motion.div
                     key="utility-pane"
                     initial={{ width: 0, opacity: 0 }}
@@ -1006,282 +1356,18 @@ export default function App() {
                     transition={{ duration: 0.3, ease: [0.16, 1, 0.3, 1] }}
                     className="h-full min-w-0 shrink-0 overflow-hidden"
                   >
-                    <UtilityPane
-                      panel={utilityPanel}
-                      expanded={paneExpanded}
-                      {...(paneExpanded && activeUtilityTab?.tool === 'canvas'
-                        ? {
-                            header: (
-                              <Suspense fallback={<div className="min-w-0 flex-1" />}>
-                                <LazyCanvasHeader
-                                  appSessionId={activeSession.appSessionId}
-                                  canvasId={activeUtilityTab.canvasId ?? canvasAttachment}
-                                  onDock={() => {
-                                    setExpandedPaneAppSessionId(null);
-                                  }}
-                                />
-                              </Suspense>
-                            ),
-                          }
-                        : {})}
-                      width={utilityPaneWidth}
-                      minWidth={utilityPaneMin}
-                      maxWidth={utilityPaneMax}
-                      onResize={setUtilityPaneWidth}
-                      onResizeEnd={persistUtilityPaneWidth}
-                      onOpenTool={openUtilityTool}
-                      onActivateTab={(tabId) => {
-                        const nextTab = utilityPanel.tabs.find((tab) => tab.id === tabId);
-                        if (!isExpandableTool(nextTab?.tool)) setExpandedPaneAppSessionId(null);
-                        dispatch({ type: 'ACTIVATE_UTILITY_TAB', tabId });
-                      }}
-                      onCloseTab={(tab) => {
-                        const request = ++closeRequestRef.current;
-                        if (tab.tool === 'terminal') {
-                          const status = terminalInstances.get(tab.id)?.getState().status;
-                          if (!tab.terminalId || status !== 'running') {
-                            closeTerminalTab(tab);
-                            return;
-                          }
-                          const armCloseConfirm = () => {
-                            // The check may resolve after the user switched
-                            // sessions or closed the pane; only arm the
-                            // confirmation if this tab is still on screen.
-                            const panel = visibleUtilityPanelRef.current;
-                            if (!panel?.tabs.some((current) => current.id === tab.id)) {
-                              return;
-                            }
-                            setCloseConfirmation((current) =>
-                              current && current.request > request
-                                ? current
-                                : { tabId: tab.id, request },
-                            );
-                          };
-                          void terminalHasChildren(tab.terminalId)
-                            .then((busy) => {
-                              if (!busy) {
-                                closeTerminalTab(tab);
-                                return;
-                              }
-                              armCloseConfirm();
-                            })
-                            .catch(() => {
-                              // Unverifiable shell state: fall back to asking
-                              // rather than silently doing nothing.
-                              armCloseConfirm();
-                            });
-                          return;
-                        }
-                        // The tab's Close is the side chat's own Close; hiding
-                        // the tab alone would bring the same chat back on the
-                        // next `/btw`. Minimize is the way to put it away.
-                        if (tab.tool === 'side') {
-                          sideChatClose.requestClose(activeSession.appSessionId);
-                          return;
-                        }
-                        if (isExpandableTool(tab.tool)) setExpandedPaneAppSessionId(null);
-                        dispatch({ type: 'CLOSE_UTILITY_TAB', tabId: tab.id });
-                      }}
-                      onClosePane={() => {
-                        setExpandedPaneAppSessionId(null);
-                        dispatch({ type: 'SET_UTILITY_PANEL_OPEN', open: false });
-                      }}
-                      renderTab={(tab) => {
-                        if (tab.tool === 'side') {
-                          return (
-                            <Suspense fallback={utilityToolFallback('side')}>
-                              <LazySideChatsWorkspace
-                                sourceAppSessionId={activeSession.appSessionId}
-                                expanded={paneExpanded}
-                                onToggleExpanded={() => {
-                                  setExpandedPaneAppSessionId(
-                                    paneExpanded ? null : activeSession.appSessionId,
-                                  );
-                                }}
-                              />
-                            </Suspense>
-                          );
-                        }
-                        if (tab.tool === 'agents') {
-                          return (
-                            <Suspense fallback={utilityToolFallback('agents')}>
-                              <LazyAgentsWorkspace
-                                tab={tab}
-                                expanded={paneExpanded}
-                                onToggleExpanded={() => {
-                                  setExpandedPaneAppSessionId(
-                                    paneExpanded ? null : activeSession.appSessionId,
-                                  );
-                                }}
-                              />
-                            </Suspense>
-                          );
-                        }
-                        if (tab.tool === 'background') {
-                          return (
-                            <Suspense fallback={utilityToolFallback('background')}>
-                              <LazyBackgroundWorkspace appSessionId={activeSession.appSessionId} />
-                            </Suspense>
-                          );
-                        }
-                        if (tab.tool === 'canvas') {
-                          return (
-                            <Suspense fallback={utilityToolFallback('canvas')}>
-                              {renderCanvasWorkspace(activeSession.appSessionId, tab, paneExpanded)}
-                            </Suspense>
-                          );
-                        }
-                        if (tab.tool === 'review') {
-                          return (
-                            <Suspense fallback={utilityToolFallback('review')}>
-                              <LazyReviewPanel cwd={workingDirectory} />
-                            </Suspense>
-                          );
-                        }
-                        if (tab.tool === 'browser') {
-                          return (
-                            <Suspense fallback={utilityToolFallback('browser')}>
-                              <LazyBrowserFocusWorkspace
-                                expanded={paneExpanded}
-                                ownComposer={paneExpanded && isMissionControlView}
-                                onToggleExpanded={() => {
-                                  setExpandedPaneAppSessionId(
-                                    paneExpanded ? null : activeSession.appSessionId,
-                                  );
-                                }}
-                              />
-                            </Suspense>
-                          );
-                        }
-                        if (tab.tool === 'pull-request') {
-                          if (!tab.cwd || tab.prNumber === undefined) return null;
-                          return (
-                            <Suspense fallback={utilityToolFallback('pull-request')}>
-                              <LazyPullRequestPane
-                                appSessionId={activeSession.appSessionId}
-                                cwd={tab.cwd}
-                                number={tab.prNumber}
-                              />
-                            </Suspense>
-                          );
-                        }
-                        if (tab.tool === 'document') {
-                          if (!tab.artifactId) return null;
-                          return (
-                            <Suspense fallback={utilityToolFallback('document')}>
-                              <LazyLibraryDocPane
-                                artifactId={tab.artifactId}
-                                appSessionId={activeSession.appSessionId}
-                                title={tab.label}
-                                expanded={paneExpanded}
-                                onToggleExpanded={() => {
-                                  setExpandedPaneAppSessionId(
-                                    paneExpanded ? null : activeSession.appSessionId,
-                                  );
-                                }}
-                                onRename={(label) => {
-                                  dispatch({
-                                    type: 'UPDATE_UTILITY_TAB',
-                                    tabId: tab.id,
-                                    appSessionId: activeSession.appSessionId,
-                                    label,
-                                  });
-                                }}
-                                onClose={() => {
-                                  setExpandedPaneAppSessionId(null);
-                                  dispatch({
-                                    type: 'CLOSE_UTILITY_TAB',
-                                    tabId: tab.id,
-                                    appSessionId: activeSession.appSessionId,
-                                  });
-                                }}
-                              />
-                            </Suspense>
-                          );
-                        }
-                        if (tab.tool === 'file') {
-                          if (!tab.opened) return null;
-                          return (
-                            <Suspense fallback={utilityToolFallback('file')}>
-                              <LazyFilePane
-                                opened={tab.opened}
-                                expanded={paneExpanded}
-                                onToggleExpanded={() => {
-                                  setExpandedPaneAppSessionId(
-                                    paneExpanded ? null : activeSession.appSessionId,
-                                  );
-                                }}
-                                onRename={(label) => {
-                                  dispatch({
-                                    type: 'UPDATE_UTILITY_TAB',
-                                    tabId: tab.id,
-                                    appSessionId: activeSession.appSessionId,
-                                    label,
-                                  });
-                                }}
-                              />
-                            </Suspense>
-                          );
-                        }
-                        if (tab.tool === 'terminal') {
-                          return (
-                            <Suspense fallback={utilityToolFallback('terminal')}>
-                              <LazyTerminalWorkspace
-                                tabId={tab.id}
-                                terminalId={tab.terminalId}
-                                appSessionId={activeSession.appSessionId}
-                                cwd={tab.cwd ?? workingDirectory}
-                                confirmClose={tab.id === confirmingTab?.id}
-                                onKeepOpen={() => {
-                                  setCloseConfirmation(null);
-                                }}
-                                onStopAndClose={() => {
-                                  closeTerminalTab(tab);
-                                }}
-                                onCreated={(terminalId, label) => {
-                                  dispatch({
-                                    type: 'UPDATE_UTILITY_TAB',
-                                    tabId: tab.id,
-                                    appSessionId: activeSession.appSessionId,
-                                    terminalId,
-                                    // It stays there when the chat's folder changes.
-                                    cwd: tab.cwd ?? workingDirectory,
-                                    label,
-                                  });
-                                }}
-                              />
-                            </Suspense>
-                          );
-                        }
-                        return (
-                          <Suspense fallback={utilityToolFallback('files')}>
-                            <LazyFilesWorkspace
-                              root={workingDirectory}
-                              selectedPath={tab.filePath}
-                              onSelectPath={(filePath) => {
-                                dispatch({
-                                  type: 'UPDATE_UTILITY_TAB',
-                                  tabId: tab.id,
-                                  appSessionId: activeSession.appSessionId,
-                                  filePath,
-                                });
-                              }}
-                            />
-                          </Suspense>
-                        );
-                      }}
-                    />
+                    {utilityPane}
                   </motion.div>
                 )}
               </AnimatePresence>
-              {state.productMode === 'design' && !embedded && <DesignDropTarget />}
+              {state.productMode === 'design' && !embedded && !phone && <DesignDropTarget />}
             </div>
           </MainPanel>
 
           {/* Floating overlay — does not take flex space, so `main` keeps full
             width and its scrollbar stays at the window's right edge. */}
           <AnimatePresence initial={false}>
-            {rightPanelVisible && (
+            {rightPanelVisible && !phone && (
               <motion.div
                 key="right-panel"
                 initial={{ opacity: 0, x: 12 }}
@@ -1302,29 +1388,31 @@ export default function App() {
           would re-assert `drag` over these buttons and swallow their clicks
           (Electron #27149). They stay absolutely positioned, so paint order and
           layout are unchanged. */}
-        <div
-          data-electron-drag-region
-          className="window-strip absolute z-40 flex items-center"
-          style={{ top: bannerStackHeight, left: WINDOW_CONTROLS_INSET_PX }}
-        >
-          <Tooltip
-            label={`Toggle sidebar (${formatChord(state.shortcutBindings.toggleSidebar)})`}
-            placement="bottom"
+        {!phone && (
+          <div
+            data-electron-drag-region
+            className="window-strip absolute z-40 flex items-center"
+            style={{ top: bannerStackHeight, left: WINDOW_CONTROLS_INSET_PX }}
           >
-            <Button
-              variant="ghost"
-              size="md"
-              icon={PanelLeft}
-              onClick={() => {
-                dispatch({ type: 'TOGGLE_SIDEBAR' });
-              }}
-              aria-label="Toggle sidebar"
-            />
-          </Tooltip>
-        </div>
+            <Tooltip
+              label={`Toggle sidebar (${formatChord(state.shortcutBindings.toggleSidebar)})`}
+              placement="bottom"
+            >
+              <Button
+                variant="ghost"
+                size="md"
+                icon={PanelLeft}
+                onClick={() => {
+                  dispatch({ type: 'TOGGLE_SIDEBAR' });
+                }}
+                aria-label="Toggle sidebar"
+              />
+            </Tooltip>
+          </div>
+        )}
 
         {/* Without tabs, the session's controls float at the end of the view's own top row. */}
-        {!state.tabStripShown && !showUtilityPane && !fullContentRoute && (
+        {!phone && !tabStripShown && !showUtilityPane && !fullContentRoute && (
           <div
             data-electron-drag-region
             className="window-strip absolute right-0 z-40 flex items-center gap-1 pr-2"
@@ -1332,6 +1420,55 @@ export default function App() {
           >
             {sessionControls}
           </div>
+        )}
+
+        {phone && (
+          <>
+            <LazyBoundary
+              error={null}
+              loading={null}
+              onError={() => {
+                // A failed drawer must not strand the app behind the inert
+                // panel an open drawer would leave: close it and stop
+                // offering the button that opens it.
+                setNavOpen(false);
+                setNavDrawerFailed(true);
+                toast.error(
+                  'The navigation drawer could not be loaded. Reload the window to retry.',
+                );
+              }}
+            >
+              <LazyPhoneNavDrawer
+                open={navShown}
+                onOpen={() => {
+                  setNavOpen(true);
+                }}
+                onClose={closeNav}
+              >
+                <Sidebar workspaceScopes={workspaceScopes} onNavigate={closeNav} />
+              </LazyPhoneNavDrawer>
+            </LazyBoundary>
+            {/* The tools sit in reach of a thumb, with the chat in view above them. */}
+            <LazySheet
+              open={utilityPane !== null}
+              onClose={closeUtilityPane}
+              // A tool holds its height as tabs change; the bare tool list fits its rows.
+              size={
+                utilityPanel.tabs.some((tab) =>
+                  toolAvailable(tab.tool, { phone: true, remote: isRemoteClient() }),
+                )
+                  ? 'tall'
+                  : 'fit'
+              }
+              aria-label="Tools"
+              className="overflow-hidden"
+            >
+              {utilityPane}
+            </LazySheet>
+            <LazySheet open={rightPanelVisible} onClose={closePhoneContext} title="Context">
+              <RightPanelLazySurface onError={recoverRightPanel} inSheet />
+            </LazySheet>
+          </>
         )}
 
         {state.commandPaletteOpen && <LazyCommandPalette onOpenTool={openUtilityTool} />}

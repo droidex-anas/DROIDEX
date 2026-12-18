@@ -68,7 +68,7 @@ export default function PaletteShell({
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
-      className="fixed inset-0 z-dialog flex items-center justify-center bg-bg/60 p-4"
+      className="fixed inset-0 z-dialog flex items-center justify-center bg-bg/60 p-4 phone:items-start phone:p-0"
       onClick={onClose}
     >
       <motion.div
@@ -82,8 +82,9 @@ export default function PaletteShell({
         exit={{ opacity: 0, transition: TRANSITION.close }}
         transition={TRANSITION.open}
         // Capped at the room the backdrop's padding leaves, so the dialog
-        // scrolls inside instead of running off the window.
-        className="flex max-h-full w-full max-w-palette"
+        // scrolls inside instead of running off the window. A phone hangs it
+        // from the top edge, clear of the keyboard rising from below.
+        className="flex max-h-full w-full max-w-palette phone:pt-safe"
         onClick={(e) => {
           e.stopPropagation();
         }}

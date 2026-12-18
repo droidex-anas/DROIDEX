@@ -14,6 +14,8 @@ import {
   toWire,
   type RemoteDesktopEvent,
   type RemoteDesktopMethod,
+  type RemoteHostEvent,
+  type RemoteHostMethod,
   type RemoteMessage,
   type RemoteRequest,
 } from '../../packages/remote/src/application';
@@ -70,13 +72,16 @@ export class RemoteConnection {
   private readonly calls = new Map<number, PendingCall>();
   private readonly bridges = new Map<number, RemoteBridgeSocket>();
   private readonly terminals = new Map<string, RemoteTerminalChannel>();
-  private readonly listeners = new Map<RemoteDesktopEvent, Set<(payload: unknown) => void>>();
+  private readonly listeners = new Map<
+    RemoteDesktopEvent | RemoteHostEvent,
+    Set<(payload: unknown) => void>
+  >();
   private readonly statusListeners = new Set<(status: ConnectionStatus) => void>();
   private readonly budget = new SendBudget(BROWSER_SEND_LIMITS);
 
   constructor(
     readonly handle: string,
-    private readonly pin: string,
+    readonly pin: string,
   ) {
     window.addEventListener('online', this.resume);
     document.addEventListener('visibilitychange', this.resume);
@@ -114,7 +119,7 @@ export class RemoteConnection {
     } satisfies RemoteRequest);
   }
 
-  call(method: RemoteDesktopMethod, args: unknown[]): Promise<unknown> {
+  call(method: RemoteDesktopMethod | RemoteHostMethod, args: unknown[]): Promise<unknown> {
     return this.request((id) => ({ type: 'call', id, method, args: toWire(args) as unknown[] }));
   }
 
@@ -126,7 +131,10 @@ export class RemoteConnection {
     );
   }
 
-  listen(event: RemoteDesktopEvent, handler: (payload: unknown) => void): () => void {
+  listen(
+    event: RemoteDesktopEvent | RemoteHostEvent,
+    handler: (payload: unknown) => void,
+  ): () => void {
     let handlers = this.listeners.get(event);
     if (!handlers) {
       handlers = new Set();
@@ -188,7 +196,7 @@ export class RemoteConnection {
   };
 
   private request(build: (id: number) => RemoteRequest): Promise<unknown> {
-    if (this.status.kind !== 'ready')
+    if (this.status.kind !== 'ready' || !this.link?.tunnel)
       return Promise.reject(new Error('Your laptop is not connected.'));
     const id = this.nextId++;
     return new Promise((resolve, reject) => {

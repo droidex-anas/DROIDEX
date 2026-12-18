@@ -36,28 +36,42 @@ async function localImage(clientId, src) {
 // No session, keys, or profile payloads are cached by the service worker.
 self.addEventListener('push', (event) => {
   let url = '/__droidex_remote/app';
+  let kind = 'attention';
   try {
     const payload = event.data?.json();
     if (typeof payload?.url === 'string') {
       const requested = new URL(payload.url, self.location.origin);
       if (requested.origin === self.location.origin && /^\/[a-z][a-z0-9-]{2,29}$/.test(requested.pathname)) url = requested.pathname;
     }
+    if (payload?.kind === 'pairing') kind = 'pairing';
   } catch { /* Invalid payloads still show a generic notification. */ }
   event.waitUntil(self.registration.showNotification('DROIDEX needs your attention', {
     body: 'Open DROIDEX Remote to view your laptop.',
-    icon: '/__droidex_remote/icon.svg',
+    icon: '/__droidex_remote/icon-192.png',
     tag: 'droidex-attention',
-    data: { url },
+    data: { url, kind },
   }));
 });
+// The click is the one signal that the user asked for the pending session:
+// the page reads it only through this marker, never on a plain focus or
+// reconnect, so a browser that happens to be open never consumes a click
+// meant for another device. Same-tab focus only changes the hash, which the
+// page hears as a hashchange; a fresh navigation carries it at load.
+const ACTIVATE_HASH = '#droidex-activate';
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
+  // Only an attention tap may carry the activation marker: a pairing tap opens
+  // the same page but must not open (and ack) an unrelated pending chat.
+  const target =
+    event.notification.data.kind === 'pairing'
+      ? event.notification.data.url
+      : event.notification.data.url + ACTIVATE_HASH;
   event.waitUntil(self.clients.matchAll({ type: 'window' }).then(async (windows) => {
     const client = windows[0];
     if (client) {
-      await client.navigate(event.notification.data.url);
+      await client.navigate(target);
       return client.focus();
     }
-    return self.clients.openWindow(event.notification.data.url);
+    return self.clients.openWindow(target);
   }));
 });

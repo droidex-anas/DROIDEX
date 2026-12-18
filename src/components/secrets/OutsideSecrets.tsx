@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect, useRef } from 'react';
 import { AnimatePresence } from 'framer-motion';
 import type { OutsideSecretCard } from '@droidex/protocol';
 import { useStoreApi, useStoreSelector } from '../../hooks/useStore';
-import { notify } from '../../lib/desktop';
+import { isRemoteClient, notify } from '../../lib/desktop';
 import { OUTSIDE_SECRETS_NOTIFICATION } from '../../lib/secrets';
 
 /* Cards from agents outside DROIDEX: a Claude Code or Codex CLI in the user's
@@ -14,7 +14,8 @@ const OutsideSecretsSheet = lazy(() => import('./OutsideSecretsSheet'));
 /** Raises the banners, and loads the sheet only once a card is open in it. */
 export function OutsideSecrets() {
   const shown = useStoreSelector(
-    (state) => state.outsideSecretsShown && state.outsideSecrets.length > 0,
+    // A paired browser has no vault, so its cards could never be answered there.
+    (state) => state.outsideSecretsShown && state.outsideSecrets.length > 0 && !isRemoteClient(),
   );
   useOutsideSecretNotifications();
   return (

@@ -27,8 +27,9 @@ interface FilePreviewPaneProps {
   accessToken: string;
   relative: string;
   refreshGeneration?: number | string;
-  onOpenExternal: () => void;
-  onReveal: () => void;
+  /** Absent where the file lives on another machine (a Remote client): nothing to open it with. */
+  onOpenExternal?: () => void;
+  onReveal?: () => void;
 }
 
 type PreviewState =
@@ -136,9 +137,11 @@ export function FilePreviewPane({
           title={`Couldn't preview ${pathFileName(relative)}`}
           detail={current.message}
         >
-          <Button size="sm" icon={ExternalLink} className="mt-2" onClick={onOpenExternal}>
-            Open externally
-          </Button>
+          {onOpenExternal && (
+            <Button size="sm" icon={ExternalLink} className="mt-2" onClick={onOpenExternal}>
+              Open externally
+            </Button>
+          )}
         </PreviewProblem>
       </PreviewFrame>
     );

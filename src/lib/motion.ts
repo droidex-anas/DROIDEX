@@ -30,3 +30,14 @@ export const SPRING = {
 export function prefersReducedMotion(): boolean {
   return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 }
+
+// The phone sheet's slide: in on an iOS-sheet ease with no overshoot, out
+// faster and easing in (docs/design-system/components/Sheet.md). Duration
+// tweens, not springs: the browser can composite a tween while the sheet's
+// content still mounts, where a spring's per-frame JavaScript stalls with it.
+export const SHEET_SLIDE = {
+  openMs: 300,
+  closeMs: 200,
+  easeOpen: 'cubic-bezier(0.32, 0.72, 0, 1)',
+  easeClose: 'cubic-bezier(0.32, 0, 0.67, 0)',
+} as const;
