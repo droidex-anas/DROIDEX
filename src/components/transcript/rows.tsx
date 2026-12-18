@@ -21,6 +21,7 @@ import {
   formatDuration,
   parseTodos,
   isListingTool,
+  isFileExploration,
   isScriptTool,
   isWebSearchTool,
   isWebFetchTool,
@@ -146,7 +147,7 @@ function countToolCall(counts: ActivityCounts, e: TranscriptEvent): void {
     return;
   }
   const { cat, detail } = toolMeta(e.toolName, e.toolArgs);
-  if (cat === 'read') {
+  if (cat === 'read' && isFileExploration(e.toolName, e.toolArgs, cat)) {
     counts.file++;
     // A lone read is named only when it read a file; a directory listing
     // (LS, list_directory) is still "1 file", never "Explored src".
@@ -157,7 +158,7 @@ function countToolCall(counts: ActivityCounts, e: TranscriptEvent): void {
         counts.imagePaths.add(detail);
       }
     }
-  } else if (cat === 'search') counts.search++;
+  } else if (cat === 'search' && isFileExploration(e.toolName, e.toolArgs, cat)) counts.search++;
   else if (cat === 'exec') counts.command++;
   else if (cat === 'web') counts.page++;
   else if (cat === 'task') counts.task++;
@@ -318,7 +319,7 @@ function gatherExplorationRun(
     }
     if (next.kind !== 'tool_call' || classifyEvent(next) === 'plan_update') break;
     const { cat } = toolMeta(next.toolName, next.toolArgs);
-    if (cat !== 'read' && cat !== 'search') break;
+    if (!isFileExploration(next.toolName, next.toolArgs, cat)) break;
     run.push({ event: next, result: resultByCall.get(next) });
     end++;
   }
@@ -578,15 +579,16 @@ export function renderToolEvents(
         // a one-line row that expands to it (a live call shimmers until done).
         pushRow(
           detailed ? (
-            <CommandCard
-              key={e.id}
-              command={command}
-              output={result?.text ?? e.text}
-              images={result?.images}
-              error={isError}
-              interrupted={interrupted}
-              running={running}
-            />
+            <RowBody key={e.id} open scroll under="flush">
+              <CommandCard
+                command={command}
+                output={result?.text ?? e.text}
+                images={result?.images}
+                error={isError}
+                interrupted={interrupted}
+                running={running}
+              />
+            </RowBody>
           ) : (
             <CommandLine
               key={e.id}
@@ -601,7 +603,7 @@ export function renderToolEvents(
           ),
           step,
         );
-      } else if (cat === 'search' || cat === 'read') {
+      } else if (isFileExploration(e.toolName, e.toolArgs, cat)) {
         // A burst of consecutive reads/searches is one exploration gesture and
         // renders as a single row with every file pooled into one chip rail.
         // Keyed by the run's first call, so a live row growing into a burst

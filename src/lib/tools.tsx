@@ -31,6 +31,7 @@ export const CAT_LABEL: Record<ToolCat, string> = {
 // names a browser action for an MCP server, so it is not a head word there.
 const READ_WORDS = new Set(['read', 'cat', 'view', 'open', 'list', 'ls']);
 const READ_HEADS = new Set(['read', 'cat', 'view', 'list', 'ls']);
+const FILE_PATH_ARGS = ['file_path', 'path', 'filename', 'target_file'];
 
 function toolCategory(
   name: string | undefined,
@@ -38,7 +39,7 @@ function toolCategory(
   { file, pattern, query }: { file?: string; pattern?: string; query?: string },
 ): ToolCat {
   const { server, tool } = splitToolName(name ?? '');
-  if (droidexTool(name) || DROIDEX_MCP_SERVER.test(server ?? '')) return 'other';
+  if (DROIDEX_MCP_SERVER.test(server ?? '')) return 'other';
   const n = tool.toLowerCase();
   if (/create|write|new/.test(n)) return 'create';
   if (/edit|patch|replace|modify|update|insert/.test(n)) return 'edit';
@@ -75,7 +76,7 @@ function firstString(record: Record<string, unknown>, keys: readonly string[]): 
 
 export function toolMeta(name?: string, args?: unknown): { cat: ToolCat; detail: string } {
   const a = toolArgRecord(args);
-  const file = firstString(a, ['file_path', 'path', 'filename', 'target_file']);
+  const file = firstString(a, FILE_PATH_ARGS);
   const pattern = firstString(a, ['pattern', 'glob']);
   const query = firstString(a, ['query']);
   const detail =
@@ -95,6 +96,12 @@ export function toolMeta(name?: string, args?: unknown): { cat: ToolCat; detail:
     ]) ??
     '';
   return { cat: toolCategory(name, args, { file, pattern, query }), detail };
+}
+
+export function isFileExploration(name: string | undefined, args: unknown, cat: ToolCat): boolean {
+  if (cat !== 'read' && cat !== 'search') return false;
+  const { server } = splitToolName(name ?? '');
+  return !server || Boolean(firstString(toolArgRecord(args), FILE_PATH_ARGS));
 }
 
 export interface ToolCallLabel {
@@ -138,7 +145,7 @@ function toolObjectKind(
 ): ToolCallLabel['objectKind'] {
   const has = (keys: string[]) => keys.some((key) => typeof args[key] === 'string');
   if (!detail) return 'none';
-  if (has(['file_path', 'path', 'filename', 'target_file'])) return 'path';
+  if (has(FILE_PATH_ARGS)) return 'path';
   if (has(['command', 'cmd', 'script'])) return 'command';
   return 'text';
 }
@@ -154,9 +161,8 @@ export interface LoadedTool {
 
 // `mcp__server__tool`, `server___tool`, or Droid's `server__tool`.
 export function loadedTool(entry: string): LoadedTool {
-  let { server, tool } = splitToolName(entry);
-  const droid = server ? null : /^(.+?)__(.+)$/.exec(entry);
-  if (droid) [, server, tool] = droid;
+  const { server: source, tool } = splitToolName(entry);
+  let server = source;
   // DROIDEX's own servers go by the names the app gives them ("Library"); its
   // chats and Projects server is the app itself.
   const own = server && /^droidex[_-](.+)$/.exec(server)?.[1];
@@ -388,18 +394,20 @@ function labelToolCall(
 const DROIDEX_TOOLS = [
   {
     family: 'chat',
+    server: 'droidex-sessions',
     pattern:
-      /droidex-sessions.*?(session_(?:start|list|read|send|stop)|check_limits|secret_(?:request|run|list)|pr_watch_(?:set|status))$/,
+      /^(session_(?:list|read|send|stop)|check_limits|secret_(?:request|run|list)|pr_watch_(?:set|status))$/,
   },
   {
     family: 'project',
+    server: 'droidex-project',
     pattern:
-      /droidex-project.*?_(library_search|library_add|start_agent|route|check_limits|message_agent|answer_agent|interrupt_agent|list_agents|read_handoff|resolve_task|update_plan|remember|pr_status|pr_watch_set|pr_watch_status|set_wake|ask_user|notify_user|rescue|move_task|report|ask|read_team|write_note|request_gate|read_transcript)$/,
+      /^(library_search|library_add|start_agent|route|check_limits|message_agent|answer_agent|interrupt_agent|list_agents|read_handoff|resolve_task|update_plan|remember|pr_status|pr_watch_set|pr_watch_status|set_wake|ask_user|notify_user|rescue|move_task|report|ask|read_team|write_note|request_gate|read_transcript)$/,
   },
   {
     family: 'library',
-    pattern:
-      /droidex-library.*?_(memory_(?:search|get|note|remember|update|retire)|artifact_(?:save|search|read))$/,
+    server: 'droidex-library',
+    pattern: /^(memory_(?:search|get|note|remember|update|retire)|artifact_(?:save|search|read))$/,
   },
 ] as const;
 const STARTED_TITLE_CHARS = 24;
@@ -410,9 +418,9 @@ export interface DroidexTool {
 }
 
 export function droidexTool(name?: string): DroidexTool | undefined {
-  for (const { family, pattern } of DROIDEX_TOOLS) {
-    const tool = pattern.exec(name ?? '')?.[1];
-    if (tool) return { family, tool };
+  const { server, tool } = splitToolName(name ?? '');
+  for (const entry of DROIDEX_TOOLS) {
+    if (server === entry.server && entry.pattern.test(tool)) return { family: entry.family, tool };
   }
   return undefined;
 }
@@ -457,7 +465,7 @@ function said(
 export const READ: Verbs = ['Read', 'Reading', 'read'];
 export const CHECKED: Verbs = ['Checked', 'Checking', 'check'];
 
-const DROIDEX_MCP_SERVER = /^droidex-(sessions|library|automations|canvas)$/;
+const DROIDEX_MCP_SERVER = /^droidex-(sessions|project|library|automations|canvas)$/;
 const DROIDEX_ACTIONS = new Map<string, Verbs>([
   ['add', ['Added', 'Adding', 'add']],
   ['annotate', ['Annotated', 'Annotating', 'annotate']],
@@ -485,8 +493,10 @@ const DROIDEX_ACTIONS = new Map<string, Verbs>([
   ['run_now', ['Ran', 'Running', 'run']],
   ['save', ['Saved', 'Saving', 'save']],
   ['send', ['Messaged', 'Messaging', 'message']],
+  ['set_enabled', ['Updated', 'Updating', 'update']],
   ['source', READ],
   ['spawn', ['Started', 'Starting', 'start']],
+  ['start', ['Started', 'Starting', 'start']],
   ['stop', ['Stopped', 'Stopping', 'stop']],
   ['update', ['Updated', 'Updating', 'update']],
   ['view', ['Viewed', 'Viewing', 'view']],
@@ -494,27 +504,49 @@ const DROIDEX_ACTIONS = new Map<string, Verbs>([
 ]);
 
 function droidexMcpTarget(args: Record<string, unknown>): string {
-  const target = firstString(args, [
+  const targets = [
     'title',
     'name',
     'query',
     'text',
     'topic',
     'brief',
+    'sessionId',
     'threadId',
     'designId',
     'id',
     'prompt',
-  ]);
-  const model = [args.provider, args.modelId]
-    .filter((value) => typeof value === 'string')
+  ];
+  const target = targets.map((key) => toolArgString(args, key)).find((value) => value?.trim());
+  const model = [
+    firstString(args, ['harness', 'provider']),
+    firstString(args, ['model', 'modelId']),
+  ]
+    .filter(Boolean)
     .join(' ');
   const preview = target?.replace(/\s+/g, ' ').trim() ?? '';
   const shortened =
     preview.length > ARG_SUMMARY_LIMIT
       ? `${preview.slice(0, ARG_SUMMARY_LIMIT - 1).trimEnd()}…`
       : preview;
-  return [shortened, model].filter(Boolean).join(' · ');
+  return [shortened, model, args.report_back === true ? 'reports here' : '']
+    .filter(Boolean)
+    .join(' · ');
+}
+
+function droidexAction(
+  action: string,
+  args: Record<string, unknown>,
+  output?: string,
+): Verbs | undefined {
+  if (action === 'set_enabled' && typeof args.enabled === 'boolean')
+    return args.enabled ? ['Resumed', 'Resuming', 'resume'] : ['Paused', 'Pausing', 'pause'];
+  const verbs = DROIDEX_ACTIONS.get(action);
+  if (!verbs || !['start', 'run_now', 'spawn'].includes(action)) return verbs;
+  const result = toolResult(output);
+  return result.delivery === 'waiting' || result.status === 'queued' || result.state === 'queued'
+    ? ['Queued', verbs[1], verbs[2]]
+    : verbs;
 }
 
 function droidexMcpLabel(
@@ -523,20 +555,15 @@ function droidexMcpLabel(
   { output, failed }: ToolCallOutcome,
 ): ToolCallLabel {
   const [, subject = '', action = ''] = /^(design_system|[^_]+)_(.+)$/.exec(tool) ?? [];
-  const noun = subject === 'todo' ? 'to-do' : subject.replaceAll('_', ' ');
+  let noun = subject.replaceAll('_', ' ');
+  if (subject === 'todo') noun = 'to-do';
+  if (subject === 'session') noun = 'a chat';
   const thing = action === 'list' || action === 'mark' ? `${noun}s` : noun;
-  const verbs = DROIDEX_ACTIONS.get(action);
+  const verbs = droidexAction(action, args, output);
   const object = droidexMcpTarget(args);
   const detail = object ? `· ${object}` : '';
-  if (action === 'set_enabled') {
-    const toggle: Verbs =
-      args.enabled === true ? ['Resumed', 'Resuming', 'resume'] : ['Paused', 'Pausing', 'pause'];
-    return phrase(failed, toggle, thing, detail);
-  }
   if (action === 'approve' && args.decision === 'deny')
     return phrase(failed, ['Denied', 'Denying', 'deny'], 'thread request', detail);
-  if (action === 'spawn' && toolResult(output).state === 'queued' && !failed)
-    return phrase(false, ['Queued', 'Starting', 'start'], 'thread', detail);
   if (verbs) return phrase(failed, verbs, action === 'brief' ? 'project brief' : thing, detail);
   const label = humanizeToolName(tool);
   return said(failed, label, label, detail, `Didn't run ${label.toLowerCase()}`);
@@ -583,14 +610,6 @@ function chatToolLabel(
   const answer = toolAnswer(output);
   const title = answer.title ?? 'a chat';
   switch (tool) {
-    case 'session_start':
-      return said(
-        failed,
-        answer.delivery === 'waiting' ? 'Queued a chat' : 'Started a chat',
-        'Starting a chat',
-        startedChat(args),
-        "Didn't start a chat",
-      );
     case 'session_list':
       return phrase(failed, ['Listed', 'Listing', 'list'], 'chats');
     case 'session_read':
@@ -652,11 +671,6 @@ function sendLabel(
     object: `${title}'s question`,
     objectKind: 'text',
   };
-}
-
-function startedChat(args: Record<string, unknown>): string {
-  const cut = cutTitle(args.title);
-  return args.report_back === true && cut ? `${cut} · reports here` : cut;
 }
 
 // Done, live, and the bare verb a refusal negates: "Didn't check".
@@ -993,16 +1007,11 @@ export function parseTruncatedTail(text: string): { body: string; truncatedChars
 // Categories and labels come from the bare tool, so a namespaced fetch still
 // routes as a fetch and `droidex-browser___browser_open` is not a "read".
 function splitToolName(name: string): { server?: string; tool: string } {
-  const tri = name.lastIndexOf('___');
-  if (tri > 0 && tri + 3 < name.length) {
-    return { server: name.slice(0, tri), tool: name.slice(tri + 3) };
-  }
-  const mcp = /^mcp__(.+?)__(.+)$/i.exec(name);
-  if (mcp) return { server: mcp[1], tool: mcp[2] };
-  const droidex = /^(droidex-(?:sessions|library|automations|canvas))(?:__|-[a-f0-9]+_)(.+)$/.exec(
-    name,
-  );
-  if (droidex) return { server: droidex[1], tool: droidex[2] };
+  const qualified =
+    /^(.+?)_{2,3}(.+)$/.exec(name.replace(/^mcp__/i, '')) ??
+    /^(droidex[-_]\w+)-[a-f0-9]+_(.+)$/.exec(name);
+  if (qualified)
+    return { server: qualified[1].replace(/^droidex_/, 'droidex-'), tool: qualified[2] };
   return { tool: name };
 }
 

@@ -160,7 +160,7 @@ export function RowEnd({ children }: { children: ReactNode }) {
 }
 
 // Where a row's label starts: after an icon, or after an agent's avatar.
-const BODY_INSET = { icon: 'pl-5', avatar: 'pl-6' } as const;
+const BODY_INSET = { icon: 'mt-1.5 pl-5', avatar: 'mt-1.5 pl-6', flush: '' } as const;
 
 /** What a row opens onto, under its label column. */
 export function RowBody({
@@ -178,7 +178,7 @@ export function RowBody({
   useScrolling(ref, scroll && open);
   return (
     <Expand open={open}>
-      <div className={`mt-1.5 ${BODY_INSET[under]}`}>
+      <div className={BODY_INSET[under]}>
         {scroll ? (
           <div
             ref={ref}

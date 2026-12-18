@@ -56,6 +56,26 @@ const agents = () => pair('droidex-project___list_agents', {}, '{"tasks":[]}');
 const handoff = (task: string) =>
   pair('droidex-project___read_handoff', { task }, JSON.stringify({ task, content: 'ok' }));
 
+test('MCP reads and in-flight calls keep their details reachable', () => {
+  const read = pair('Read', { file_path: 'src/main.tsx' }, '// main');
+  const issues = pair(
+    'mcp__github__list_issues',
+    { owner: 'example', repo: 'app' },
+    '{"issues":[1]}',
+  );
+  const out = html([...read, ...issues]);
+  assert.match(out, />main\.tsx</);
+  assert.match(out, /aria-expanded="false"[^>]*>[^]*?>Read</);
+  assert.doesNotMatch(out, /1 file</);
+
+  const [update] = pair(
+    'droidex_automations___automation_update',
+    { prompt: 'Check the build' },
+    '',
+  );
+  assert.match(html([update], true), /aria-expanded="false"[^>]*>[^]*?>Updating automation</);
+});
+
 test('more than three lookups in a row fold into one line; three stay as rows', () => {
   const folded = html([...agents(), ...handoff('T1'), ...agents(), ...handoff('T2')]);
   assert.match(folded, /Checked on the workers twice, read 2 handoffs/);

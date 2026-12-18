@@ -106,7 +106,7 @@ export function ToolCallCard({
         </div>
       )}
       {shown.trim() && (
-        <ToolOutput className={cn('mt-2 first:mt-0', all && 'max-h-96')}>
+        <ToolOutput className="mt-2 max-h-none overflow-visible first:mt-0">
           {linkify(shown)}
         </ToolOutput>
       )}

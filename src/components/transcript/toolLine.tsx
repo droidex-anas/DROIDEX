@@ -123,28 +123,24 @@ export function ToolLine({
   const [open, setOpen] = useState(false);
   // A previous render can be empty while the call still awaits its output.
   const [emptyDetail, setEmptyDetail] = useState<{
+    args?: unknown;
     output?: string;
     images?: string[];
     running: boolean;
   }>();
   const detailEmpty =
     emptyDetail?.running === running &&
+    emptyDetail.args === event.toolArgs &&
     emptyDetail.output === output &&
     emptyDetail.images === images;
   const expanded = (open || forceOpen) && !detailEmpty;
-  // A row opens when there is more to see than its line: an answer, pictures,
-  // a Script's source, or the brief or message one of DROIDEX's own tools
-  // carries while it runs. Detailed density opens every call to its arguments.
+  // An in-flight call can already carry useful arguments before its result arrives.
   const collapsible =
     expandable &&
     !detailEmpty &&
     // A row that names every tool it loaded has said all there is.
     !(namesEveryLoadedTool(event.toolName, event.toolArgs) && !error) &&
-    (out.length > 0 ||
-      Boolean(images?.length) ||
-      Boolean(scriptSource) ||
-      (hasArgs && tool !== undefined));
-  const hasBody = expandable && (collapsible || (forceOpen && hasArgs));
+    (out.length > 0 || Boolean(images?.length) || Boolean(scriptSource) || hasArgs);
   // In visual-only mode a failure has no body to hide in, so it shows inline;
   // pictures always render, they are content rather than detail.
   const inlineError = !expandable && error && out.length > 0;
@@ -196,7 +192,7 @@ export function ToolLine({
           error={error}
           interrupted={interrupted}
           onEmpty={() => {
-            if (!detailEmpty) setEmptyDetail({ output, images, running });
+            if (!detailEmpty) setEmptyDetail({ args: event.toolArgs, output, images, running });
           }}
         />
       </LazyBoundary>
@@ -227,7 +223,7 @@ export function ToolLine({
         {interrupted && <InterruptedTag />}
       </RowLine>
       {summaryRow}
-      {hasBody && (
+      {collapsible && (
         <RowBody open={expanded} scroll>
           {body}
         </RowBody>

@@ -111,18 +111,18 @@ function readableFailure(value: object): object {
 
 /* ── Labelled fields: any structured value, as words ── */
 
-// Longer or multi-line text reads as its own block under the label.
-const INLINE_TEXT_CHARS = 80;
 const LIST_ITEMS_SHOWN = 8;
 const FIELDS_SHOWN = 4;
-const VALUE_PREVIEW_HEIGHT = '3lh';
 const KEY_FIELDS = [
   'title',
   'name',
   'query',
   'provider',
   'modelId',
+  'harness',
+  'model',
   'prompt',
+  'delivery',
   'status',
   'state',
   'error',
@@ -134,6 +134,7 @@ const KEY_FIELDS = [
   'output',
   'result',
   'threadId',
+  'sessionId',
   'branch',
 ];
 // Each "Show more" mounts at most this many more, so a huge list stays bounded.
@@ -154,20 +155,20 @@ function scalarText(value: unknown): string | undefined {
   return undefined;
 }
 
+function DetailValue({ children, className }: { children: ReactNode; className?: string }) {
+  return (
+    <div
+      className={cn('overflow-auto whitespace-pre-wrap break-words tabular-nums', className)}
+      style={{ maxHeight: '3lh' }}
+    >
+      {children}
+    </div>
+  );
+}
+
 function FieldValue({ value, depth }: { value: unknown; depth: number }) {
   const scalar = scalarText(value);
-  if (scalar !== undefined) {
-    return scalar.length > INLINE_TEXT_CHARS || scalar.includes('\n') ? (
-      <p
-        className="overflow-auto whitespace-pre-wrap break-words"
-        style={{ maxHeight: VALUE_PREVIEW_HEIGHT }}
-      >
-        {linkify(scalar)}
-      </p>
-    ) : (
-      <span className="break-words tabular-nums">{linkify(scalar)}</span>
-    );
-  }
+  if (scalar !== undefined) return <DetailValue>{linkify(scalar)}</DetailValue>;
   if (Array.isArray(value)) {
     const list: unknown[] = value;
     const items = list.filter((item) => !isBlank(item));
@@ -295,7 +296,7 @@ function AnswerView({ answer }: { answer: Answer }) {
   if (answer.kind === 'value') return <FieldValue value={answer.value} depth={0} />;
   if (answer.kind === 'none' || !answer.text) return null;
   return (
-    <ToolOutput style={{ maxHeight: VALUE_PREVIEW_HEIGHT }}>{linkify(answer.text)}</ToolOutput>
+    <DetailValue className="font-mono text-code text-muted">{linkify(answer.text)}</DetailValue>
   );
 }
 
@@ -385,7 +386,7 @@ function Section({ label, children }: { label: string; children: ReactNode }) {
 // controls, and a link in it never asks the host it names for an icon.
 function Prose({ text }: { text: string }) {
   return (
-    <div className="max-h-60 overflow-auto">
+    <DetailValue className="whitespace-normal text-prose">
       <RemoteLinkIconsContext.Provider value={false}>
         <ProseFileLinks>
           <Markdown allowGeneratedContent={false} allowImages={false}>
@@ -393,7 +394,7 @@ function Prose({ text }: { text: string }) {
           </Markdown>
         </ProseFileLinks>
       </RemoteLinkIconsContext.Provider>
-    </div>
+    </DetailValue>
   );
 }
 
@@ -803,7 +804,9 @@ function FieldRows({ rows }: { rows: [string, ReactNode][] }) {
       {shown.map(([label, value]) => (
         <div key={label} className="flex min-w-0 items-baseline gap-3">
           <dt className="w-28 shrink-0 truncate text-caption text-muted">{label}</dt>
-          <dd className="min-w-0 flex-1 break-words text-secondary">{value}</dd>
+          <dd className="min-w-0 flex-1 break-words text-secondary">
+            {typeof value === 'string' ? <DetailValue>{linkify(value)}</DetailValue> : value}
+          </dd>
         </div>
       ))}
     </dl>
@@ -971,13 +974,6 @@ function chatPreview(
 ): ReactNode {
   const result = answer.kind === 'value' ? fieldsOf(answer.value) : {};
   switch (tool) {
-    case 'session_start':
-      return (
-        <div className="space-y-1.5">
-          {textOf(args.title) && <p className="text-primary">{textOf(args.title)}</p>}
-          {textOf(args.prompt) && <Prose text={textOf(args.prompt) ?? ''} />}
-        </div>
-      );
     case 'session_send': {
       const answers = Array.isArray(args.answers)
         ? args.answers.flatMap((a) => textOf(a) ?? [])
