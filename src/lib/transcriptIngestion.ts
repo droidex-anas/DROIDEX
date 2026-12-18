@@ -139,24 +139,7 @@ export function ingestTranscriptEvents(
     // event per call keeps renderer and replay in agreement.
     const mergeTarget = toolCallMergeTarget(events, indexes, event);
     if (mergeTarget) {
-      const toolName = event.toolName ?? mergeTarget.existing.toolName;
-      let canvasActivity = event.canvasActivity ?? mergeTarget.existing.canvasActivity;
-      if (
-        mergeTarget.existing.canvasActivity?.designIds.length &&
-        !event.canvasActivity?.designIds.length
-      ) {
-        canvasActivity = mergeTarget.existing.canvasActivity;
-      }
-      const mergedCall: TranscriptEvent = {
-        ...mergeTarget.existing,
-        ...(toolName !== undefined ? { toolName } : {}),
-        toolArgs: mergeToolArgs(mergeTarget.existing.toolArgs, event.toolArgs),
-        ...(event.text !== undefined ? { text: event.text } : {}),
-        ...(canvasActivity ? { canvasActivity } : {}),
-        endTs: event.endTs ?? event.ts,
-      };
-      // A live-only snapshot becomes durable once the stored call joins it.
-      if (!event.transient) delete mergedCall.transient;
+      const mergedCall = mergeToolCall(mergeTarget.existing, event);
       events = replaceChunkedSequenceAt(events, mergeTarget.index, mergedCall);
       indexes = replaceIndexedEvent(indexes, mergeTarget.existing, mergedCall, writableIndexes);
       recordChange(mergeTarget.index);
@@ -507,7 +490,7 @@ function childSpawnKey(event: TranscriptEvent): string {
 
 // Scoped by source session: two sessions streaming calls that reuse the same
 // provider id must never steal each other's merge target.
-function toolCallIndexKey(sourceSessionId: string, toolUseId: string): string {
+export function toolCallIndexKey(sourceSessionId: string, toolUseId: string): string {
   return `${sourceSessionId}\n${toolUseId}`;
 }
 
@@ -562,6 +545,26 @@ function eventIdBucket(value: string): number {
     hash = Math.imul(hash, 0x01000193);
   }
   return (hash >>> 0) & (EVENT_ID_BUCKET_COUNT - 1);
+}
+
+/** A later snapshot of the same call, folded into the one already shown. */
+export function mergeToolCall(existing: TranscriptEvent, next: TranscriptEvent): TranscriptEvent {
+  const toolName = next.toolName ?? existing.toolName;
+  let canvasActivity = next.canvasActivity ?? existing.canvasActivity;
+  if (existing.canvasActivity?.designIds.length && !next.canvasActivity?.designIds.length) {
+    canvasActivity = existing.canvasActivity;
+  }
+  const merged: TranscriptEvent = {
+    ...existing,
+    ...(toolName !== undefined ? { toolName } : {}),
+    toolArgs: mergeToolArgs(existing.toolArgs, next.toolArgs),
+    ...(next.text !== undefined ? { text: next.text } : {}),
+    ...(canvasActivity ? { canvasActivity } : {}),
+    endTs: next.endTs ?? next.ts,
+  };
+  // A live-only snapshot becomes durable once the stored call joins it.
+  if (!next.transient) delete merged.transient;
+  return merged;
 }
 
 function mergeToolArgs(previous: unknown, next: unknown): unknown {

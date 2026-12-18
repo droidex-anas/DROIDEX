@@ -144,15 +144,20 @@ function assistantBlockEvent(
         : null;
     }
   }
-  if (type === 'thinking') {
+  // A progress update is a note the model wrote for the user. Droid streams it
+  // live as assistant text, so it restores as text, not as a collapsed thought.
+  const progressNote = type === 'thinking' && block.progressUpdate === true;
+  if (type === 'thinking' && !progressNote) {
     const text = trimText(
       nonEmpty(stringValue(block.thinking), stringValue(block.text)),
       MAX_TEXT_CHARS,
     );
     return text ? event(base, index, 'thinking', { text }) : null;
   }
-  if (type === 'text') {
-    const answer = nonEmpty(stringValue(block.text));
+  if (type === 'text' || progressNote) {
+    const answer = progressNote
+      ? nonEmpty(stringValue(block.thinking), stringValue(block.text))
+      : nonEmpty(stringValue(block.text));
     const text = fullText ? answer : trimAnswerText(answer);
     if (!text) return null;
     return event(base, index, 'text', { text, ...(forkPointId ? { forkPointId } : {}) });

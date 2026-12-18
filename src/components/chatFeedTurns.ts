@@ -400,6 +400,11 @@ function findTurnReply(run: FeedItem[], project: ProjectSteps | undefined): Turn
   return undefined;
 }
 
+// Inside a turn's run a user message is a steer: a prompt opens a new turn.
+function isSteer(it: FeedItem): boolean {
+  return it.type === 'message' && it.event.author === 'user';
+}
+
 // Items no fold may hide. The answer, browser pages and compaction markers are
 // placed by collapseRun itself. Once a settled lead turn has posted an update,
 // every update but its reply folds with the work.
@@ -410,7 +415,7 @@ function staysTopLevel(
   project: ProjectSteps | undefined,
 ): boolean {
   // A steer is the user speaking into the turn, never a step of it.
-  if (it.type === 'message' && it.event.author === 'user') return true;
+  if (isSteer(it)) return true;
   // A failed tool/result must stay visible after the turn completes instead of
   // being buried in a collapsed "Worked for …" group (classifier intent).
   if (it.type === 'error') return true;
@@ -470,7 +475,8 @@ function collapseRun(
   // One fold per turn: every foldable item joins the same Worked group even
   // when work continues past the last assistant text, so a turn never shatters
   // into several folds. The group renders before the turn's top-level
-  // survivors, with browser references following the final answer.
+  // survivors (below the latest steer while the turn runs), with browser
+  // references following the final answer.
   // Foldables carry their run index so compaction markers land at their
   // transcript position inside the fold.
   const foldables: { index: number; item: FeedItem }[] = [];
@@ -507,13 +513,32 @@ function collapseRun(
     return [...foldables.map(({ item }) => item), ...survivors];
   // A running fold names its latest step only while that step is the turn's
   // tail: once a note or a card follows below it, the fold is just Working.
+  // A steer does not end the step, since the running fold moves below it.
   const tail = foldables.at(-1);
-  const step = running && tail?.index === run.length - 1 ? liveStep(tail.item) : undefined;
+  const step =
+    running && tail && run.slice(tail.index + 1).every(isSteer) ? liveStep(tail.item) : undefined;
+  const fold = workedFold(
+    `worked-${firstEventId(run[0])}`,
+    [...foldables, ...markers],
+    running,
+    step,
+  );
   // Markers moved into the fold; drop their provisional top-level copies.
-  return [
-    workedFold(`worked-${run[0].key}`, [...foldables, ...markers], running, step),
-    ...survivors.filter((it) => !isCompactionMarker(it)),
-  ];
+  const rest = survivors.filter((it) => !isCompactionMarker(it));
+  // While the turn runs, its fold sits below the user's latest steer, right
+  // above whatever the agent says next.
+  const foldAt = running ? rest.findLastIndex(isSteer) + 1 : 0;
+  rest.splice(foldAt, 0, fold);
+  return rest;
+}
+
+// Keys the fold by the run's first event, not its first folded item (a note
+// that folds later would change that) nor the item's key (one edit regrouping
+// into several re-keys it), so an opened fold is never remounted closed.
+function firstEventId(item: FeedItem): string {
+  if (item.type === 'diff') return item.event.id;
+  if (item.type === 'diffs') return item.changes[0].event.id;
+  return item.key;
 }
 
 // Keyed by the turn rather than its first folded step, which changes when the

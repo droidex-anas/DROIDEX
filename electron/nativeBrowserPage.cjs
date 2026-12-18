@@ -124,12 +124,18 @@ function createNativeBrowserPage({
         // The page runs at full speed for the script, shown or not.
         const value = await unthrottled(contents, async () => {
           const ran = await devTools
-            .evaluate(contents, request.script, () => {
-              stillOpen();
-              if (Date.now() >= request.startBy || request.runEnded())
-                throw new Error('The browser page did not finish in time.');
-              navigation = observeNavigation(contents);
-            })
+            .evaluate(
+              contents,
+              request.script,
+              () => {
+                stillOpen();
+                if (Date.now() >= request.startBy || request.runEnded())
+                  throw new Error('The browser page did not finish in time.');
+              },
+              () => {
+                navigation = observeNavigation(contents);
+              },
+            )
             .then(
               (result) => ({ result }),
               (error) => ({ error }),
