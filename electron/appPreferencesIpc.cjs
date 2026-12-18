@@ -12,6 +12,7 @@ const fsp = require('node:fs/promises');
 function registerAppPreferencesIpc({
   desktopIpc,
   hardwareAccelerationPreferencePath,
+  updateWindowAppearance,
   relaunchApp,
 }) {
   desktopIpc.handle('app-version', () => {
@@ -45,6 +46,7 @@ function registerAppPreferencesIpc({
   desktopIpc.handle('app-set-icon', (payload) => {
     return setAppIcon(payload?.mode);
   });
+  desktopIpc.handle('window-appearance-set', (payload) => updateWindowAppearance(payload));
   desktopIpc.handle('open-external', ({ url }) => {
     return openExternal(url);
   });

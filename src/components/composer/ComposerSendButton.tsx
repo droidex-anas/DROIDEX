@@ -1,5 +1,6 @@
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
-import { Spinner, ArrowUp, Square } from '@droidex/icons';
+import { ArrowUp, Square } from '@droidex/icons';
+import { Spinner } from '../ui/Spinner';
 import { Button } from '../ui/Button';
 import { TRANSITION } from '../../lib/motion';
 

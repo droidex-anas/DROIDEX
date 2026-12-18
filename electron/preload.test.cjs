@@ -166,6 +166,12 @@ const invokeContract = [
   ],
   ['setAutomaticDiagnostics', [false], 'diagnostics-preference-set', { enabled: false }],
   ['setHardwareAcceleration', [false], 'hardware-acceleration-preference-set', { enabled: false }],
+  [
+    'setWindowAppearance',
+    [{ translucent: true, backgroundColor: '#0a0a0a' }],
+    'window-appearance-set',
+    { translucent: true, backgroundColor: '#0a0a0a' },
+  ],
   ['downloadAppUpdate', [], 'app-download-update', undefined],
   ['getAutomaticDiagnostics', [], 'diagnostics-preference-get', undefined],
   ['getHardwareAcceleration', [], 'hardware-acceleration-preference-get', undefined],

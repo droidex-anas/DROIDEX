@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { Check, ExternalLink, Plus, Spinner, Trash, X, Worktree } from '@droidex/icons';
+import { Check, ExternalLink, Plus, Trash, X, Worktree } from '@droidex/icons';
+import { Spinner } from '../ui/Spinner';
 import { cn } from '../ui/cn';
 import { ITEM_HIGHLIGHT, ITEM_ROW, Menu } from '../ui/Menu';
 import { Picker } from '../ui/Picker';

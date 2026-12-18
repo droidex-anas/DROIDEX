@@ -1,4 +1,5 @@
-import { Check, Download, RefreshCw, Spinner } from '@droidex/icons';
+import { Check, Download, RefreshCw } from '@droidex/icons';
+import { Spinner } from '../ui/Spinner';
 import { PROVIDER_LABELS } from '../../features/providers/providerIdentity';
 import type { InstallChannel, ProviderKind } from '@droidex/protocol';
 import { ActivityStatusGlyph } from '../ActivityStatusGlyph';

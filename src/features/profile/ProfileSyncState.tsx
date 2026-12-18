@@ -58,10 +58,14 @@ export function ProfileSyncState({
           disabled={refreshing}
           onClick={onRefresh}
           icon={
-            <RefreshCw
-              className={`size-icon-md shrink-0 ${refreshing ? 'motion-safe:animate-spin' : ''}`}
+            <span
+              className={`inline-flex size-icon-md shrink-0 items-center justify-center ${
+                refreshing ? 'motion-safe:animate-spin motion-safe:will-change-transform' : ''
+              }`}
               aria-hidden="true"
-            />
+            >
+              <RefreshCw className="block size-full" aria-hidden="true" />
+            </span>
           }
         >
           Check again

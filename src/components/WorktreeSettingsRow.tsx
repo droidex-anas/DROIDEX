@@ -1,5 +1,6 @@
 import { AnimatePresence, motion } from 'framer-motion';
-import { ChevronRight, Spinner } from '@droidex/icons';
+import { ChevronRight } from '@droidex/icons';
+import { Spinner } from './ui/Spinner';
 import { worktreeName } from '../lib/git';
 import { worktreeChatStatus } from '../lib/worktreeSettings';
 import type { SessionSummary } from '@droidex/protocol';

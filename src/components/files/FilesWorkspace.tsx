@@ -1,14 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
-import {
-  ChevronRight,
-  ExternalLink,
-  FolderOpen,
-  PanelLeft,
-  RefreshCw,
-  Spinner,
-  X,
-} from '@droidex/icons';
+import { ChevronRight, ExternalLink, FolderOpen, PanelLeft, RefreshCw, X } from '@droidex/icons';
+import { Spinner } from '../ui/Spinner';
 import { authorizeFilesRoot, listDirectory, openFileDefault, revealFile } from '../../lib/desktop';
 import type { FilesEntry, FilesListing } from '../../lib/desktopContract';
 import { pathFileName } from '../../lib/pathDisplay';

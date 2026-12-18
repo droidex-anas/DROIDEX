@@ -1,6 +1,7 @@
 import { Task } from '@droidex/icons';
 import { useRef, useEffect, useMemo, useCallback, useState, Suspense, type ReactNode } from 'react';
 import { Button } from './ui/Button';
+import { ScrollEdgeFade } from './ui/ScrollEdgeFade';
 import { ChatHeader } from './ChatHeader';
 import type { ChatTitleActions } from './ChatTitleMenu';
 import { copySessionLink } from '../lib/sessionClipboard';
@@ -487,7 +488,6 @@ export default function ChatView({
   const feedUpdateKind = composedFeed.updateKind;
   const rebuiltFromFeedItemIndex = composedFeed.rebuiltFromIndex;
 
-  const tailLen = transcript.at(-1)?.text?.length ?? 0;
   const { timelineAnchors } = useConversationTimeline({
     feedItems,
     projectionMode: timelineAnchorProjectionMode(feedUpdateKind),
@@ -523,7 +523,6 @@ export default function ChatView({
     turnHydrationVersion: turnHistory?.hydrationVersion ?? 0,
     onVisibleViewportChange,
     transcriptLength: allTranscript.length,
-    transcriptTailLength: tailLen,
     retainedTranscriptLength: allTranscript.length,
     isConversationLive: live,
     dispatch,
@@ -890,14 +889,13 @@ export default function ChatView({
             <div
               ref={scrollRef}
               onScroll={onScroll}
-              // The transcript fades out under the header and above the
-              // composer while there is more to scroll to, instead of a hard cut.
-              className={`scrollbar-gutter-both scroll-fade-y flex-1 min-h-0 min-w-0 overflow-y-auto overflow-x-hidden ${
+              className={`scrollbar-gutter-both flex-1 min-h-0 min-w-0 overflow-y-auto overflow-x-hidden ${
                 besidePane ? 'scrollbar-while-scrolling' : ''
               }`}
               style={{
                 paddingRight: rightInset ? 312 : undefined,
                 overflowAnchor: 'none',
+                contain: 'layout style paint',
               }}
             >
               <AppBlockRepairSessionContext.Provider
@@ -906,6 +904,9 @@ export default function ChatView({
                 {conversationContent}
               </AppBlockRepairSessionContext.Provider>
             </div>
+            {Boolean(activeSession ?? startingCompose) && (
+              <ScrollEdgeFade scrollRef={scrollRef} edges="both" color="var(--bg)" size="3rem" />
+            )}
             {showTimelineRail && (
               <ConversationTimeline
                 key={visibleConversationKey}
@@ -913,6 +914,7 @@ export default function ChatView({
                 viewportLayoutRef={viewportLayoutRef}
                 anchors={timelineAnchors}
                 measureRefreshRef={timelineMeasureRefreshRef}
+                isPinnedRef={isPinnedRef}
                 onJumpToAnchor={jumpToTimelineAnchor}
               />
             )}

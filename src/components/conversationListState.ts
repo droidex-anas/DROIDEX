@@ -2,7 +2,7 @@ import type { Virtualizer } from '@tanstack/react-virtual';
 import type { FeedItem } from './chatFeed';
 import { feedRowId } from '../hooks/conversationViewportAnchor';
 
-export const CONVERSATION_LIST_OVERSCAN = 8;
+export const CONVERSATION_LIST_OVERSCAN = 5;
 export const CONVERSATION_LIST_ESTIMATE_PX = 96;
 export const CONVERSATION_LIST_GAP_PX = 16;
 export const CONVERSATION_LIST_PIN_THRESHOLD_PX = 80;

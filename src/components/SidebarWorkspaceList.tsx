@@ -46,11 +46,13 @@ function Expand({ open, children }: { open: boolean; children: ReactNode }) {
 function WorkspaceReorderItem({
   cwd,
   enabled,
+  order,
   onCommit,
   children,
 }: {
   cwd: string;
   enabled: boolean;
+  order: string;
   onCommit: () => void;
   children: (dragControls: DragControls | undefined) => ReactNode;
 }) {
@@ -63,6 +65,7 @@ function WorkspaceReorderItem({
       dragListener={false}
       dragControls={dragControls}
       layout="position"
+      layoutDependency={order}
       transition={reduceMotion ? { duration: 0 } : undefined}
       onDragEnd={onCommit}
       className="relative"
@@ -150,6 +153,7 @@ export function SidebarWorkspaceList({
         return workspace ? [workspace] : [];
       })
     : workspaces;
+  const workspaceOrder = orderedWorkspaces.map((workspace) => workspace.cwd).join('\n');
   const moveWorkspace = (cwd: string, step: -1 | 1) => {
     const order = workspaces.map((workspace) => workspace.cwd);
     const from = order.indexOf(cwd);
@@ -297,6 +301,7 @@ export function SidebarWorkspaceList({
                           key={ws.cwd}
                           cwd={ws.cwd}
                           enabled={canReorder}
+                          order={workspaceOrder}
                           onCommit={commitReorder}
                         >
                           {(dragControls) => (

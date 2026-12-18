@@ -18,33 +18,30 @@ import {
 } from './remoteLaunchArtPaths';
 import { TRANSITION } from '../../lib/motion';
 
-const LOOP_SECONDS = 6;
+const ENTRANCE_SECONDS = 3.8;
 
-// One loop, as shares of LOOP_SECONDS: a packet leaves the laptop, the lock
-// settles as it passes, the packet reaches the browser and its screen fills in
-// to mirror the laptop, then everything rests and resets.
-const AT_LOCK = 0.26;
-const LOCKED = 0.34;
-const ARRIVED = 0.6;
-const RESET = 0.92;
+// One-shot entrance, as shares of ENTRANCE_SECONDS: a packet leaves the
+// laptop, the lock settles as it passes, the packet reaches the browser and its
+// screen fills in to mirror the laptop, then everything rests.
+const AT_LOCK = 0.28;
+const LOCKED = 0.37;
+const ARRIVED = 0.65;
 
 type Keyframes = { opacity: number[] } | { y: number[] };
 
-// The frame each part holds once the loop has played: the one before the reset.
 function settledFrame(frames: Keyframes): TargetAndTransition {
-  if ('opacity' in frames) return { opacity: frames.opacity[frames.opacity.length - 2] };
-  return { y: frames.y[frames.y.length - 2] };
+  if ('opacity' in frames) return { opacity: frames.opacity[frames.opacity.length - 1] };
+  return { y: frames.y[frames.y.length - 1] };
 }
 
-// Under reduced motion every part shows its settled frame and stays still.
-function useLoop() {
+// Under reduced motion every part shows its settled frame immediately.
+function useEntrance() {
   const reduceMotion = useReducedMotion();
   return (frames: Keyframes, times: number[]) => {
     if (reduceMotion) return { initial: false as const, animate: settledFrame(frames) };
     const transition: Transition = {
-      duration: LOOP_SECONDS,
+      duration: ENTRANCE_SECONDS,
       times,
-      repeat: Infinity,
       ease: 'easeInOut',
     };
     return { initial: false as const, animate: frames, transition };
@@ -52,7 +49,7 @@ function useLoop() {
 }
 
 function LaunchArt() {
-  const loop = useLoop();
+  const entrance = useEntrance();
   const reduceMotion = useReducedMotion();
   return (
     <svg
@@ -65,7 +62,7 @@ function LaunchArt() {
       className="block h-auto w-full overflow-visible"
     >
       {LAUNCH_HALO.map((d) => (
-        <path key={d} d={d} className="translate-y-1 fill-text/15 blur dark:fill-bg/90" />
+        <path key={d} d={d} className="translate-y-1 fill-text/10 dark:fill-bg/60" />
       ))}
       <Solid paths={LAUNCH_LAPTOP_BASE} />
       <Line d={LAUNCH_LAPTOP_LINES.keyboard} tone="faint" />
@@ -80,11 +77,11 @@ function LaunchArt() {
       <Line d={LAUNCH_BROWSER_LINES.dots} tone="lo" />
       <Line d={LAUNCH_BROWSER_LINES.address} tone="lo" />
       {LAUNCH_MIRROR_RULES.map((d, index) => {
-        const shown = ARRIVED + 0.03 + index * 0.035;
+        const shown = ARRIVED + 0.04 + index * 0.05;
         return (
           <motion.g
             key={d}
-            {...loop({ opacity: [0, 0, 1, 1, 0] }, [0, shown - 0.02, shown + 0.02, RESET, 1])}
+            {...entrance({ opacity: [0, 0, 1] }, [0, shown - 0.025, Math.min(1, shown + 0.025)])}
           >
             <Line d={d} tone="mid" />
           </motion.g>
@@ -94,17 +91,17 @@ function LaunchArt() {
       <g strokeDasharray="0.01 3" strokeWidth={1}>
         <Line d={LAUNCH_LINK} tone="lo" />
       </g>
-      <motion.g {...loop({ opacity: [0, 0, 1, 1, 0] }, [0, ARRIVED, ARRIVED + 0.06, RESET, 1])}>
+      <motion.g {...entrance({ opacity: [0, 0, 1] }, [0, ARRIVED, ARRIVED + 0.07])}>
         <Line d={LAUNCH_LINK} tone="success" />
       </motion.g>
 
       <Solid paths={LAUNCH_LOCK} />
       <Line d={LAUNCH_LOCK_LINES.top} tone="faint" />
-      <motion.g {...loop({ y: [-2.5, -2.5, 0, 0, -2.5] }, [0, AT_LOCK, LOCKED, RESET, 1])}>
+      <motion.g {...entrance({ y: [-2.5, -2.5, 0] }, [0, AT_LOCK, LOCKED])}>
         <Line d={LAUNCH_LOCK_LINES.shackle} tone="hi" />
       </motion.g>
       <Line d={LAUNCH_LOCK_LINES.keyhole} tone="mid" />
-      <motion.g {...loop({ opacity: [0, 0, 1, 1, 0] }, [0, AT_LOCK, LOCKED, RESET, 1])}>
+      <motion.g {...entrance({ opacity: [0, 0, 1] }, [0, AT_LOCK, LOCKED])}>
         <Line d={LAUNCH_LOCK_LINES.keyhole} tone="success" />
       </motion.g>
 
@@ -119,9 +116,8 @@ function LaunchArt() {
             opacity: [0, 1, 1, 1, 1, 0],
           }}
           transition={{
-            duration: LOOP_SECONDS,
-            times: [0, 0.04, AT_LOCK, LOCKED, ARRIVED, ARRIVED + 0.04],
-            repeat: Infinity,
+            duration: ENTRANCE_SECONDS,
+            times: [0, 0.05, AT_LOCK, LOCKED, ARRIVED, ARRIVED + 0.05],
             ease: 'easeInOut',
           }}
         />

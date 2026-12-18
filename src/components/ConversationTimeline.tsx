@@ -108,12 +108,14 @@ export const ConversationTimeline = memo(function ConversationTimeline({
   anchors,
   onJumpToAnchor,
   measureRefreshRef,
+  isPinnedRef,
 }: {
   scrollRef: RefObject<HTMLDivElement | null>;
   viewportLayoutRef: RefObject<ConversationViewportLayout | null>;
   anchors: ConversationAnchor[];
   onJumpToAnchor: (id: string, options?: { scrubbing?: boolean }) => void;
   measureRefreshRef: RefObject<() => void>;
+  isPinnedRef?: RefObject<boolean>;
 }) {
   const slots = useMemo(
     () => buildTimelineSlots(anchors.length, MAX_TIMELINE_SLOTS),
@@ -174,9 +176,10 @@ export const ConversationTimeline = memo(function ConversationTimeline({
   const latestRef = useRef({ anchors, indexById, slotCount: slots.length, previewIndex });
   latestRef.current = { anchors, indexById, slotCount: slots.length, previewIndex };
 
+  const anchorSyncRef = useRef<() => void>(() => undefined);
   useEffect(() => {
-    measureRefreshRef.current();
-  }, [anchors, slots.length, measureRefreshRef]);
+    anchorSyncRef.current();
+  }, [anchors, slots.length]);
 
   useEffect(
     () => () => {
@@ -185,8 +188,8 @@ export const ConversationTimeline = memo(function ConversationTimeline({
     [],
   );
 
-  // One rAF-coalesced scroll binding for the life of the rail; runs in
-  // useLayoutEffect so the initial active slot resolves before the first paint.
+  // One scroll binding for the life of the rail; runs in useLayoutEffect so
+  // the initial active slot resolves before the first paint.
   useLayoutEffect(() => {
     const root = scrollRef.current;
     if (!root) return undefined;
@@ -229,10 +232,41 @@ export const ConversationTimeline = memo(function ConversationTimeline({
       });
     };
     const schedule = () => {
-      if (frame) return;
+      if (frame || latestRef.current.anchors.length <= 1) return;
       frame = requestAnimationFrame(update);
     };
-    measureRefreshRef.current = schedule;
+    // Passive scroll events already fire once per frame before paint; updating
+    // directly avoids scheduling an extra trailing rAF during streaming.
+    const onScrollUpdate = () => {
+      if (latestRef.current.anchors.length <= 1) return;
+      if (frame) {
+        cancelAnimationFrame(frame);
+        frame = 0;
+      }
+      update();
+    };
+    // During pinned streaming at the latest turn, row growth cannot move the
+    // active anchor away from the final turn, so skip trailing rAFs.
+    const onMeasureRefresh = () => {
+      const list = latestRef.current.anchors;
+      if (list.length <= 1) return;
+      if (
+        jumpTargetRef.current === null &&
+        isPinnedRef?.current === true &&
+        activeIdxRef.current === list.length - 1
+      ) {
+        return;
+      }
+      schedule();
+    };
+    anchorSyncRef.current = () => {
+      if (latestRef.current.anchors.length <= 1) {
+        update();
+        return;
+      }
+      schedule();
+    };
+    measureRefreshRef.current = onMeasureRefresh;
     const onUserScroll = () => {
       jumpTargetRef.current = null;
     };
@@ -241,22 +275,23 @@ export const ConversationTimeline = memo(function ConversationTimeline({
         jumpTargetRef.current = null;
       }
     };
-    root.addEventListener('scroll', schedule, { passive: true });
+    root.addEventListener('scroll', onScrollUpdate, { passive: true });
     root.addEventListener('wheel', onUserScroll, { passive: true });
     root.addEventListener('pointerdown', onUserScroll);
     root.addEventListener('touchstart', onUserScroll, { passive: true });
     root.addEventListener('keydown', onUserKeyDown);
     update();
     return () => {
+      anchorSyncRef.current = () => undefined;
       measureRefreshRef.current = () => undefined;
-      root.removeEventListener('scroll', schedule);
+      root.removeEventListener('scroll', onScrollUpdate);
       root.removeEventListener('wheel', onUserScroll);
       root.removeEventListener('pointerdown', onUserScroll);
       root.removeEventListener('touchstart', onUserScroll);
       root.removeEventListener('keydown', onUserKeyDown);
       if (frame) cancelAnimationFrame(frame);
     };
-  }, [heightRef, measureRefreshRef, scrollRef, viewportLayoutRef]);
+  }, [heightRef, isPinnedRef, measureRefreshRef, scrollRef, viewportLayoutRef]);
 
   const isRailVisible = anchors.length >= 2 && railSize !== 'hidden';
 

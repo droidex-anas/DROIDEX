@@ -5,7 +5,8 @@ import {
   type ReactNode,
   type Ref,
 } from 'react';
-import { Spinner, type IconComponent } from '@droidex/icons';
+import { type IconComponent } from '@droidex/icons';
+import { Spinner } from './Spinner';
 import { cn } from './cn';
 
 type ButtonVariant = 'primary' | 'secondary' | 'raised' | 'ghost' | 'danger' | 'success';

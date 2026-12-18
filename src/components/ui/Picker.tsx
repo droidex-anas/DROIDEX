@@ -17,7 +17,8 @@ import {
   type ReactNode,
   type Ref,
 } from 'react';
-import { Search, Spinner, type IconComponent } from '@droidex/icons';
+import { Search, type IconComponent } from '@droidex/icons';
+import { Spinner } from './Spinner';
 import { cn } from './cn';
 import { Input } from './Field';
 import { BAND, ITEM_HIGHLIGHT, ITEM_ROW, ItemContent } from './Menu';

@@ -423,32 +423,42 @@
   .shimmer-text {
     color: var(--text);
     animation: shimmer 1.8s ease-in-out infinite;
+    will-change: opacity;
   }
 
   /* The turn's own status line ("Working", "Running a command") sweeps a
-     highlight through its words instead. Unlike the pulse this repaints the
-     line every frame, so it is kept to that one line per chat. */
+     highlight through its words via a translated dimming veil on the compositor. */
   @keyframes shimmer-sweep {
     from {
-      background-position: 200% 0;
+      transform: translate3d(-66.666%, 0, 0);
     }
     to {
-      background-position: -200% 0;
+      transform: translate3d(0%, 0, 0);
     }
   }
 
   .shimmer-sweep {
+    position: relative;
+    overflow: hidden;
+    color: var(--text);
+  }
+
+  .shimmer-sweep::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    width: 300%;
+    pointer-events: none;
     background: linear-gradient(
-      90deg,
-      var(--text-muted) 0%,
-      var(--text) 50%,
-      var(--text-muted) 100%
+      100deg,
+      color-mix(in srgb, var(--bg) 52%, transparent) 0%,
+      color-mix(in srgb, var(--bg) 52%, transparent) 38%,
+      transparent 50%,
+      color-mix(in srgb, var(--bg) 52%, transparent) 62%,
+      color-mix(in srgb, var(--bg) 52%, transparent) 100%
     );
-    background-size: 200% 100%;
-    -webkit-background-clip: text;
-    background-clip: text;
-    color: transparent;
     animation: shimmer-sweep 1.8s linear infinite;
+    will-change: transform;
   }
 
   /* Keep infinite status indicators compositor-only. */
@@ -464,22 +474,30 @@
 
   .caret-blink {
     animation: caret-blink 1s ease-in-out infinite;
+    will-change: opacity;
   }
 
-  /* Subagent avatar pixels: a diagonal shimmer sweep while the agent works.
-     Per-pixel animation-delay (set inline) moves the wave across the creature. */
-  @keyframes agent-pixel-shimmer {
+  /* Subagent avatar pixels: staggered diagonal HTML opacity bands ripple
+     across the lit cells on the compositor thread. */
+  @keyframes agent-avatar-sheen {
     0%,
+    68%,
     100% {
+      opacity: 0;
+    }
+    32% {
       opacity: 1;
     }
-    50% {
-      opacity: 0.25;
-    }
   }
 
-  .agent-avatar-pixel {
-    animation: agent-pixel-shimmer 1.4s ease-in-out infinite;
+  .agent-avatar-base {
+    opacity: 0.42;
+  }
+
+  .agent-avatar-sheen {
+    opacity: 0;
+    animation: agent-avatar-sheen 1.4s ease-in-out infinite;
+    will-change: opacity;
   }
 
   /* The top reasoning level: a slow band of brightness travelling along the
@@ -549,15 +567,20 @@
   /* Infinite status indicators must respect reduced-motion preferences. */
   @media (prefers-reduced-motion: reduce) {
     .caret-blink,
-    .shimmer-text,
-    .agent-avatar-pixel {
+    .shimmer-text {
       animation: none;
     }
 
-    .shimmer-sweep {
-      background: none;
-      color: var(--text);
-      animation: none;
+    .agent-avatar-base {
+      opacity: 1;
+    }
+
+    .agent-avatar-sheen {
+      display: none;
+    }
+
+    .shimmer-sweep::after {
+      display: none;
     }
 
     /* The grid stays, lit across the middle of the card instead of drifting. */
@@ -864,18 +887,23 @@
     animation: chip-enter 0.24s var(--ease-smooth-out) backwards;
   }
 
+  /* Rows mounted during a rapid streaming burst (or from history) stay still so
+     nested chip/tool entrances do not promote/destroy transient GPU layers. */
+  .feed-row-quiet .chip-enter,
+  .feed-row-quiet .tool-rows-live > * {
+    animation: none;
+  }
+
   /* A digit of a growing line count, or a live verb settling ("Editing" to
-     "Edit"): a short cross-fade with a slight lift and a 2px blur. */
+     "Edit"): a short compositor-only cross-fade with a slight lift. */
   @keyframes text-swap-enter {
     from {
       opacity: 0;
       transform: translateY(0.25em);
-      filter: blur(2px);
     }
     to {
       opacity: 1;
       transform: translateY(0);
-      filter: blur(0);
     }
   }
 

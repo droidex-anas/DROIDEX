@@ -267,6 +267,9 @@ export function MessageFeed({
     rebuiltFromItemIndex,
   );
   const enteredKeys = useMemo(() => new Set<string>(), [feedIdentity]);
+  // Coalesced bursts that append multiple rows together skip entrance animations
+  // so transient layers do not pile up while streaming; prompts and calm turns still animate.
+  const isBurst = animateKeys.size > 1;
   const recordEntrance = useCallback(
     (key: string) => {
       enteredKeys.add(key);
@@ -415,7 +418,10 @@ export function MessageFeed({
                 ) : null}
                 <FeedRow
                   item={item}
-                  animateOnMount={shouldAnimateFeedRow(item, animateKeys, enteredKeys)}
+                  animateOnMount={
+                    shouldAnimateFeedRow(item, animateKeys, enteredKeys) &&
+                    ((item.type === 'message' && item.event.author === 'user') || !isBurst)
+                  }
                   onEnter={recordEntrance}
                   followsTurn={index > 0 && breakTime === undefined && opensTurn(item)}
                   live={pending && index === lastIdx && !subagentPoll}

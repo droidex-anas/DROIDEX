@@ -2010,9 +2010,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     // Concurrent streams can deliver many bridge events per frame (token
     // deltas, usage and context telemetry, child updates), and every dispatch
-    // still notifies each selective subscriber. Visible work keeps the
-    // leading-edge 16ms lane; pure transcript deltas for sessions off screen
-    // coalesce on a slower lane, with every ordering barrier flushed first.
+    // still notifies each selective subscriber. Visible work keeps an
+    // immediate leading edge with a 48ms (~21Hz) coalescing lane so sustained
+    // bursts never force 60-100Hz full layout/paint/raster commits; off-screen
+    // deltas coalesce on a slower lane, with every ordering barrier flushed first.
     const dispatchBatch = (actions: Action[]) => {
       reduceDispatch({ type: 'BATCH', actions });
     };
@@ -2023,7 +2024,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       cancel: (timer) => {
         window.clearTimeout(timer);
       },
-      delayMs: 16,
+      delayMs: 48,
+      burstDelayMs: 96,
+      burstThreshold: 3,
     });
     const chatInView = (appSessionId: string) => isChatInView(stateRef.current, appSessionId);
     const batcher = createStreamingPublicationBatcher<Action, number>({

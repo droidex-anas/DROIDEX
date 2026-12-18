@@ -7,7 +7,8 @@
 
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { SecretRequest } from '@droidex/protocol';
-import { Link, Spinner } from '@droidex/icons';
+import { Link } from '@droidex/icons';
+import { Spinner } from '../../components/ui/Spinner';
 import { FigmaLogo } from '../../components/FigmaLogo';
 import { SecretRequestCard } from '../../components/secrets/SecretRequestCard';
 import { Button } from '../../components/ui/Button';

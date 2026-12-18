@@ -195,10 +195,16 @@ export function ProfileSharePanel({
                   title={updateBlocked || undefined}
                   onClick={onUpdate}
                   icon={
-                    <RefreshCw
-                      className={`size-icon-md shrink-0 ${mutation === 'update' ? 'animate-spin' : ''}`}
+                    <span
+                      className={`inline-flex size-icon-md shrink-0 items-center justify-center ${
+                        mutation === 'update'
+                          ? 'motion-safe:animate-spin motion-safe:will-change-transform'
+                          : ''
+                      }`}
                       aria-hidden="true"
-                    />
+                    >
+                      <RefreshCw className="block size-full" aria-hidden="true" />
+                    </span>
                   }
                 >
                   {mutation === 'update' ? 'Updating…' : 'Update profile'}

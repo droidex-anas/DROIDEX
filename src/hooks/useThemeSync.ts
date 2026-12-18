@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { setAppIcon } from '../lib/desktop';
+import { setAppIcon, setWindowAppearance } from '../lib/desktop';
 import { applyTheme, findPreset, resolveVariant } from '../lib/theme';
 import { useStoreDispatch, useStoreSelector } from './useStore';
 
@@ -18,6 +18,16 @@ export function useThemeSync(embedded: boolean): void {
       console.error('Failed to update app icon', error);
     });
   }, [embedded, theme.appIconMode]);
+
+  useEffect(() => {
+    if (embedded) return;
+    void setWindowAppearance({
+      translucent: theme.translucentSidebar,
+      backgroundColor: theme.bg,
+    }).catch((error: unknown) => {
+      console.error('Failed to update window appearance', error);
+    });
+  }, [embedded, theme.translucentSidebar, theme.bg]);
 
   useEffect(() => {
     if (theme.mode !== 'system') return;

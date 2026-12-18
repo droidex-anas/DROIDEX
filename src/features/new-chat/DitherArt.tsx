@@ -82,21 +82,27 @@ async function renderPixels(
   provider: ProviderKind,
   canvasColor: string,
   grid: ArtGrid,
+  cell: { cellPx: number; gapPx: number },
 ): Promise<Uint8ClampedArray<ArrayBuffer>> {
   const palette = artPalette(HARNESS_ART_COLORS[provider], canvasColor);
   const dark = isDarkCanvas(canvasColor);
   if (source.kind === 'image') {
     const brightness = await imageBrightness(source.url, grid);
-    return ditherField(imageField(brightness, grid, dark), grid, palette);
+    return ditherField(imageField(brightness, grid, dark), grid, palette, cell.cellPx, cell.gapPx);
   }
   const samples = source.preset === 'rotor' ? rasterizeMark(provider, grid, dark) : {};
-  return ditherField(artField(source.preset, grid, samples), grid, palette);
+  return ditherField(
+    artField(source.preset, grid, samples),
+    grid,
+    palette,
+    cell.cellPx,
+    cell.gapPx,
+  );
 }
 
-// Fills its positioned parent with dithered artwork. The canvas holds one
-// pixel per cell and is scaled up without smoothing; a CSS mask cuts each cell
-// down to a square dot, so a full-window render stays a few hundred thousand
-// cells instead of millions of device pixels.
+// Fills its positioned parent with dithered artwork. When gapPx > 0, each dot
+// is blitted directly into the canvas bitmap rather than applying a full-window
+// CSS mask-image/mask-composite RenderPass on every frame.
 export function DitherArt({
   source,
   provider,
@@ -137,12 +143,15 @@ export function DitherArt({
     const canvas = canvasRef.current;
     if (!canvas || !grid) return;
     let cancelled = false;
-    void renderPixels(source, provider, canvasColor, grid)
+    const stride = gapPx > 0 && cellPx > 1 ? cellPx : 1;
+    const width = grid.cols * stride;
+    const height = grid.rows * stride;
+    void renderPixels(source, provider, canvasColor, grid, { cellPx, gapPx })
       .then((pixels) => {
         if (cancelled) return;
-        canvas.width = grid.cols;
-        canvas.height = grid.rows;
-        canvas.getContext('2d')?.putImageData(new ImageData(pixels, grid.cols, grid.rows), 0, 0);
+        canvas.width = width;
+        canvas.height = height;
+        canvas.getContext('2d')?.putImageData(new ImageData(pixels, width, height), 0, 0);
       })
       .catch(() => {
         // An upload that no longer decodes just leaves the plain canvas.
@@ -153,9 +162,8 @@ export function DitherArt({
     };
     // `source` is identified by its key; the object itself is rebuilt each render.
     // eslint-disable-next-line react-hooks/exhaustive-deps -- source identity is its key, not the rebuilt object
-  }, [sourceKey, provider, canvasColor, grid]);
+  }, [sourceKey, provider, canvasColor, grid, cellPx, gapPx]);
 
-  const dot = `${String(cellPx - gapPx)}px`;
   return (
     <div ref={hostRef} className="absolute inset-0 overflow-hidden">
       <canvas
@@ -165,13 +173,6 @@ export function DitherArt({
           width: grid ? grid.cols * cellPx : '100%',
           height: grid ? grid.rows * cellPx : '100%',
           imageRendering: 'pixelated',
-          ...(gapPx > 0
-            ? {
-                maskImage: `linear-gradient(to right, #000 ${dot}, transparent ${dot}), linear-gradient(to bottom, #000 ${dot}, transparent ${dot})`,
-                maskSize: `${String(cellPx)}px ${String(cellPx)}px`,
-                maskComposite: 'intersect',
-              }
-            : {}),
         }}
       />
     </div>

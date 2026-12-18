@@ -23,6 +23,29 @@ test('an idle server batch commits at once and later batches in the frame follow
   flush?.();
 
   assert.deepEqual(dispatched, ['batch:leading-a,leading-b', 'batch:follower-a,follower-b']);
+
+  // A follower arriving right after a timer flush stays coalesced in the
+  // trailing cooldown window instead of double-firing immediately.
+  batcher.pushBridgeBatch(['burst-a']);
+  batcher.pushBridgeBatch(['burst-b']);
+  assert.deepEqual(dispatched, ['batch:leading-a,leading-b', 'batch:follower-a,follower-b']);
+  flush?.();
+  assert.deepEqual(dispatched, [
+    'batch:leading-a,leading-b',
+    'batch:follower-a,follower-b',
+    'batch:burst-a,burst-b',
+  ]);
+
+  // Once the cooldown expires with no queued events, the next batch returns
+  // to immediate leading-edge dispatch.
+  flush?.();
+  batcher.pushBridgeBatch(['fresh-leading']);
+  assert.deepEqual(dispatched, [
+    'batch:leading-a,leading-b',
+    'batch:follower-a,follower-b',
+    'batch:burst-a,burst-b',
+    'one:fresh-leading',
+  ]);
 });
 
 test('local actions flush already-received bridge followers first', () => {
@@ -60,4 +83,37 @@ test('empty batches and post-dispose batches are ignored', () => {
   batcher.pushBridgeBatch(['late']);
 
   assert.deepEqual(dispatched, []);
+});
+
+test('sustained high-rate bursts step up to burstDelayMs and return to delayMs once calm', () => {
+  const dispatched: string[] = [];
+  const scheduled: Array<{ delayMs: number; fire: () => void }> = [];
+  let nextId = 1;
+  const batcher = createOrderedActionBatcher<string, number>({
+    dispatchOne: (action) => dispatched.push(`one:${action}`),
+    dispatchBatch: (actions) => dispatched.push(`batch:${actions.join(',')}`),
+    schedule: (callback, delayMs) => {
+      scheduled.push({ delayMs, fire: callback });
+      return nextId++;
+    },
+    cancel: () => undefined,
+    delayMs: 48,
+    burstDelayMs: 96,
+    burstThreshold: 3,
+  });
+
+  batcher.pushBridgeBatch(['A']);
+  assert.equal(scheduled.at(-1)?.delayMs, 48);
+
+  batcher.pushBridgeBatch(['B1', 'B2', 'B3']);
+  scheduled.shift()?.fire();
+  assert.equal(scheduled.at(-1)?.delayMs, 96);
+
+  batcher.pushBridgeBatch(['C1']);
+  scheduled.shift()?.fire();
+  assert.equal(scheduled.at(-1)?.delayMs, 48);
+
+  scheduled.shift()?.fire();
+  batcher.pushBridgeBatch(['D']);
+  assert.deepEqual(dispatched, ['one:A', 'batch:B1,B2,B3', 'batch:C1', 'one:D']);
 });

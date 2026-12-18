@@ -1,5 +1,6 @@
 import { useId, useState } from 'react';
-import { ChevronDown, Spinner } from '@droidex/icons';
+import { ChevronDown } from '@droidex/icons';
+import { Spinner } from './ui/Spinner';
 
 import {
   applyDroidProxyFactoryModels,

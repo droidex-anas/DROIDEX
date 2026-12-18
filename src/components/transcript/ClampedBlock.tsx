@@ -49,7 +49,7 @@ export function ClampedBlock({
     if (!content) return;
     const observer = new ResizeObserver(([entry]) => {
       const lineHeight = parseFloat(getComputedStyle(content).lineHeight);
-      setContentLines(Math.ceil(entry.contentRect.height / lineHeight));
+      if (lineHeight > 0) setContentLines(Math.ceil(entry.contentRect.height / lineHeight));
     });
     observer.observe(content);
     return () => {
@@ -69,8 +69,11 @@ export function ClampedBlock({
   return (
     <div className="relative w-full min-w-0">
       <div
-        className="overflow-hidden transition-all duration-300 ease-out motion-reduce:transition-none"
-        style={maxLines === undefined ? undefined : { maxHeight: `${String(maxLines)}lh` }}
+        className="overflow-hidden duration-300 ease-out motion-reduce:transition-none"
+        style={{
+          transitionProperty: 'max-height',
+          ...(maxLines === undefined ? {} : { maxHeight: `${String(maxLines)}lh` }),
+        }}
       >
         <div ref={contentRef} className={contentClassName}>
           {children}

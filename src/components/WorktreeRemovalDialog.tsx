@@ -1,4 +1,5 @@
-import { AlertTriangle, Spinner, Trash } from '@droidex/icons';
+import { AlertTriangle, Trash } from '@droidex/icons';
+import { Spinner } from './ui/Spinner';
 import { useRef } from 'react';
 import { worktreeName } from '../lib/git';
 import type { GitWorktree } from '../types/vcs';

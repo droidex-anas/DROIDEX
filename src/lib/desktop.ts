@@ -288,6 +288,15 @@ export async function setAppIcon(mode: AppIconMode): Promise<void> {
   await api.setAppIcon(mode);
 }
 
+export async function setWindowAppearance(appearance: {
+  translucent: boolean;
+  backgroundColor: string;
+}): Promise<void> {
+  const api = desktopApi();
+  if (!api) return;
+  await api.setWindowAppearance(appearance);
+}
+
 export async function createTerminal(options: {
   appSessionId: string;
   cwd: string;

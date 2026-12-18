@@ -476,6 +476,10 @@ export interface DroidexApi {
   setHardwareAcceleration: (enabled: boolean) => Promise<{ enabled: boolean }>;
   relaunchApp: () => Promise<void>;
   setAppIcon: (mode: AppIconMode) => Promise<AppIconMode>;
+  setWindowAppearance: (appearance: {
+    translucent: boolean;
+    backgroundColor: string;
+  }) => Promise<{ translucent: boolean; backgroundColor: string }>;
   openExternal: (url: string) => Promise<void>;
   /** What a public HTTPS page says about itself, or null; never rejects. */
   linkPreview: (url: string) => Promise<LinkPreview | null>;

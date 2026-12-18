@@ -134,6 +134,15 @@ async function initializeAutomaticDiagnostics(generation: number): Promise<void>
       sendDefaultPii: false,
       maxBreadcrumbs: MAX_BREADCRUMBS,
       tracesSampleRate: 0,
+      // GlobalHandlers already captures uncaught errors and rejections;
+      // BrowserApiErrors monkey-patches every rAF/setTimeout/event listener on
+      // the hot path, and Breadcrumbs hooks DOM/console/fetch only for
+      // filterBreadcrumb to discard them.
+      integrations: (defaults) =>
+        defaults.filter(
+          (integration) =>
+            integration.name !== 'BrowserApiErrors' && integration.name !== 'Breadcrumbs',
+        ),
       beforeBreadcrumb: filterBreadcrumb,
       beforeSend: (event) => (reportingAllowed ? event : null),
     });

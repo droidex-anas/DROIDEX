@@ -7,6 +7,7 @@ const { installRendererNavigationGuard } = require('./rendererSecurity.cjs');
 const { installContextMenu } = require('./contextMenu.cjs');
 const { createRendererOomRecovery, isRendererMemoryExit } = require('./rendererOomRecovery.cjs');
 const { openExternal } = require('./externalLinks.cjs');
+const { defaultWindowAppearance, windowOptionsForAppearance } = require('./windowAppearance.cjs');
 
 const WINDOW_REVEAL_FALLBACK_MS = 1_500;
 
@@ -67,12 +68,14 @@ function createMainWindowController({
   forgetBrowserWatchers,
   cleanupClosedWindow,
   attachPowerTier,
+  getInitialWindowAppearance = defaultWindowAppearance,
 }) {
   const rendererOomRecovery = createRendererOomRecovery();
   function createMainWindow() {
     const devStartUrl = app.isPackaged ? undefined : process.env.ELECTRON_START_URL;
     const rendererFile = path.join(appRoot(), 'dist/index.html');
     const rendererEntryUrl = devStartUrl || pathToFileURL(rendererFile).toString();
+    const { backgroundColor, vibrancy } = windowOptionsForAppearance(getInitialWindowAppearance());
     mainWindow = new BrowserWindow({
       width: 1440,
       height: 900,
@@ -84,8 +87,8 @@ function createMainWindowController({
         'assets',
         process.platform === 'darwin' ? 'icon.icns' : 'icon.png',
       ),
-      backgroundColor: process.platform === 'darwin' ? '#00000000' : '#0a0a0a',
-      vibrancy: process.platform === 'darwin' ? 'under-window' : undefined,
+      backgroundColor,
+      vibrancy,
       visualEffectState: 'followWindow',
       titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
       // Centres the 14px buttons on the renderer's 36px top row.

@@ -81,9 +81,14 @@ export function ThinkingItem({
         }}
       >
         {active ? (
-          <span className="shimmer-text text-body-strong tabular-nums">{label}</span>
+          <span key="active" className="shimmer-text text-body-strong tabular-nums">
+            {label}
+          </span>
         ) : (
-          <span className="tabular-nums text-muted transition-colors group-hover:text-secondary">
+          <span
+            key="done"
+            className="tabular-nums text-muted transition-colors group-hover:text-secondary"
+          >
             {label}
           </span>
         )}

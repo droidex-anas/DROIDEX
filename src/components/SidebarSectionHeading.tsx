@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
-import { ChevronRight, Spinner } from '@droidex/icons';
+import { ChevronRight } from '@droidex/icons';
+import { Spinner } from './ui/Spinner';
 import { CountBadge } from './ui/Badge';
 
 // A collapsible sidebar section label: text with a trailing chevron, no fill.

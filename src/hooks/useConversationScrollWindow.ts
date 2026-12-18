@@ -19,7 +19,6 @@ import {
   type DisclosureAnchor,
   rememberScrollSnapshot,
   restoreConversationScrollSnapshot,
-  scrollConversationToTail,
   shouldBindConversationContentResize,
   shouldCompensateConversationContentResize,
   shouldLoadOlderHistoryAtTop,
@@ -56,7 +55,6 @@ interface ConversationScrollWindowOptions {
   turnHydrationVersion?: number;
   onVisibleViewportChange?: () => void;
   transcriptLength: number;
-  transcriptTailLength: number;
   retainedTranscriptLength: number;
   isConversationLive: boolean;
   dispatch: ScrollDispatch;
@@ -82,7 +80,6 @@ export function useConversationScrollWindow({
   turnHydrationVersion = 0,
   onVisibleViewportChange,
   transcriptLength,
-  transcriptTailLength,
   retainedTranscriptLength,
   isConversationLive,
   dispatch,
@@ -113,10 +110,12 @@ export function useConversationScrollWindow({
   const isUserScrolling = useRef(false);
   const ownsPrependAnchor = useRef(false);
   const programmaticRestoreScrollTop = useRef<number | null>(null);
+  const programmaticTailScrollTop = useRef<number | null>(null);
   const userScrollIdleTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const settledTopLoadTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastPrependCommitAt = useRef(0);
   const lastHydrationVersion = useRef(turnHydrationVersion);
+  const lastTranscriptLength = useRef(0);
   const [scrollSnapshots] = useState(() => new Map<string, ScrollSnapshot>());
   // The conversation whose reader is a screen or more above the latest output.
   const [awayKey, setAwayKey] = useState<string | null>(null);
@@ -148,6 +147,20 @@ export function useConversationScrollWindow({
     }, USER_SCROLL_IDLE_MS);
   }, []);
 
+  // Tag programmatic tail writes so the resulting scroll event skips layout
+  // reads and user-scroll detection during streaming.
+  const followTail = useCallback((element: HTMLDivElement) => {
+    const previousScrollTop = element.scrollTop;
+    const endScrollTop = Math.max(0, element.scrollHeight - element.clientHeight);
+    if (Math.abs(endScrollTop - previousScrollTop) > 1) {
+      element.scrollTop = endScrollTop;
+      lastScrollTop.current = endScrollTop;
+      programmaticTailScrollTop.current = endScrollTop;
+      return;
+    }
+    lastScrollTop.current = previousScrollTop;
+  }, []);
+
   // Restore the logical row captured when the page was requested. The scroll
   // write is tagged so the resulting scroll event cannot masquerade as user
   // input or replace that logical row with a not-yet-measured DOM row.
@@ -165,7 +178,10 @@ export function useConversationScrollWindow({
   useEffect(
     () => () => {
       cancelSettledTopLoad();
-      if (userScrollIdleTimer.current !== null) clearTimeout(userScrollIdleTimer.current);
+      if (userScrollIdleTimer.current !== null) {
+        clearTimeout(userScrollIdleTimer.current);
+        userScrollIdleTimer.current = null;
+      }
     },
     [cancelSettledTopLoad, visibleConversationKey],
   );
@@ -190,8 +206,10 @@ export function useConversationScrollWindow({
     disclosureAnchor.current = null;
     ownsPrependAnchor.current = false;
     programmaticRestoreScrollTop.current = null;
+    programmaticTailScrollTop.current = null;
     lastPrependCommitAt.current = 0;
     lastHydrationVersion.current = turnHydrationVersion;
+    lastTranscriptLength.current = 0;
     const restored = restoreConversationScrollSnapshot(
       element,
       snapshot,
@@ -336,6 +354,12 @@ export function useConversationScrollWindow({
     const noteUserInput = () => {
       yieldPrependAnchor();
       releaseDisclosure();
+      programmaticTailScrollTop.current = null;
+    };
+    const readScrollbarPointerDown = (event: PointerEvent) => {
+      if (event.target !== element) return;
+      noteUserInput();
+      markUserScrolling();
     };
     // An upward wheel is the earliest sign the reader wants to look back. Leave
     // the tail before the scroll lands, or streamed output can snap the view
@@ -348,6 +372,7 @@ export function useConversationScrollWindow({
       setPinned(false);
     };
     element.addEventListener('click', captureDisclosure, true);
+    element.addEventListener('pointerdown', readScrollbarPointerDown, { passive: true });
     element.addEventListener('wheel', readWheel, { passive: true });
     element.addEventListener('touchstart', noteUserInput, { passive: true });
     element.addEventListener('keydown', noteUserInput);
@@ -361,6 +386,7 @@ export function useConversationScrollWindow({
     inputWindow?.addEventListener('keydown', yieldPrependAnchor, true);
     return () => {
       element.removeEventListener('click', captureDisclosure, true);
+      element.removeEventListener('pointerdown', readScrollbarPointerDown);
       element.removeEventListener('wheel', readWheel);
       element.removeEventListener('touchstart', noteUserInput);
       element.removeEventListener('keydown', noteUserInput);
@@ -369,7 +395,7 @@ export function useConversationScrollWindow({
       inputWindow?.removeEventListener('touchstart', yieldPrependAnchor, true);
       inputWindow?.removeEventListener('keydown', yieldPrependAnchor, true);
     };
-  }, [scrollRef, setPinned]);
+  }, [markUserScrolling, scrollRef, setPinned, viewportLayoutRef]);
 
   const jumpToLatest = useCallback(() => {
     const element = scrollRef.current;
@@ -378,11 +404,12 @@ export function useConversationScrollWindow({
     viewportAnchor.current = null;
     ownsPrependAnchor.current = false;
     programmaticRestoreScrollTop.current = null;
+    programmaticTailScrollTop.current = null;
     lastPrependCommitAt.current = 0;
     setPinned(true);
     setAwayKey(null);
-    scrollConversationToTail(element);
-  }, [scrollRef, setPinned]);
+    followTail(element);
+  }, [followTail, scrollRef, setPinned]);
 
   // Execute a direct rail jump synchronously, leave the tail immediately, and
   // record the landed row's relative viewport offset (`targetOffset - actualTop`,
@@ -422,6 +449,22 @@ export function useConversationScrollWindow({
     const element = scrollRef.current;
     if (!element) return;
     const scrollTop = element.scrollTop;
+    const expectedTailTop = programmaticTailScrollTop.current;
+    programmaticTailScrollTop.current = null;
+    if (
+      isPinned.current &&
+      expectedTailTop !== null &&
+      Math.abs(scrollTop - expectedTailTop) <= 2
+    ) {
+      programmaticRestoreScrollTop.current = null;
+      lastScrollTop.current = scrollTop;
+      rememberScrollSnapshot(scrollSnapshots, visibleConversationKey, {
+        top: scrollTop,
+        pinned: true,
+        anchor: null,
+      });
+      return;
+    }
     const scrollHeight = element.scrollHeight;
     const clientHeight = element.clientHeight;
     const distanceFromEnd = scrollHeight - scrollTop - clientHeight;
@@ -481,7 +524,7 @@ export function useConversationScrollWindow({
     } else if (
       historyAppSessionId &&
       shouldLoadOlderHistoryAtTop({
-        scrollTop: element.scrollTop,
+        scrollTop,
         hasOlderCursor: Boolean(olderCursor),
         isLoadingOlder,
       })
@@ -609,18 +652,13 @@ export function useConversationScrollWindow({
           return;
         }
         if (isPinned.current) {
-          // Images, interactive Apps, and disclosures can grow without changing
-          // transcript length. A bottom-pinned reader follows that growth just as
-          // they follow newly appended output.
-          applyConversationContentResize(
-            element,
-            viewportAnchor.current,
-            true,
-            false,
-            viewportLayoutRef?.current,
-          );
+          // ResizeObserver already runs once per frame after layout and before
+          // paint; following the tail here avoids pushing scroll alignment into
+          // a second animation frame and second paint/raster pass.
+          followTail(element);
           return;
         }
+        updateAway(element);
         if (viewportAnchor.current === null) return;
         const ownsRestore = !isRestoringViewport.current;
         const restoreGeneration = ownsRestore
@@ -673,10 +711,10 @@ export function useConversationScrollWindow({
   });
   useEffect(() => disposeContentResizeBinding, [disposeContentResizeBinding]);
 
-  // The list measures a row that grew on its own (streamed text revealing)
-  // inside its ResizeObserver callback, and the content observer above only
-  // hears of the taller list a frame later. Following here, in the same
-  // callback, keeps a pinned tail from painting one frame short.
+  // Keep a pinned viewport aligned with virtualizer height growth in the same
+  // frame before paint. When the content ResizeObserver is bound, it fires
+  // after Blink's natural layout pass and before paint, avoiding forced
+  // synchronous layout reads inside React layout effects.
   const onListResize = useCallback(() => {
     const element = scrollRef.current;
     if (!element) return;
@@ -684,9 +722,14 @@ export function useConversationScrollWindow({
       restoreRetainedAnchor();
       return;
     }
-    if (!isPinned.current || disclosureAnchor.current) return;
-    scrollConversationToTail(element);
-  }, [restoreRetainedAnchor, scrollRef]);
+    if (!isPinned.current) {
+      updateAway(element);
+      return;
+    }
+    if (disclosureAnchor.current || isUserScrolling.current) return;
+    if (contentResizeBindingRef.current !== null) return;
+    followTail(element);
+  }, [followTail, restoreRetainedAnchor, scrollRef, updateAway]);
 
   // When a random-access turn slice hydrates into real rows (replacing
   // height-estimated skeletons above or within the viewport), lock the current
@@ -697,8 +740,7 @@ export function useConversationScrollWindow({
     const element = scrollRef.current;
     if (!element) return;
     if (isPinned.current && !isUserScrolling.current) {
-      scrollConversationToTail(element);
-      lastScrollTop.current = element.scrollTop;
+      followTail(element);
       programmaticRestoreScrollTop.current = element.scrollTop;
       return;
     }
@@ -708,24 +750,32 @@ export function useConversationScrollWindow({
     expectedRestoredScrollTop.current = null;
     ownsPrependAnchor.current = true;
     restoreRetainedAnchor();
-  }, [restoreRetainedAnchor, scrollRef, turnHydrationVersion]);
+  }, [followTail, restoreRetainedAnchor, scrollRef, turnHydrationVersion]);
 
-  // Pin the scroll element to the tail before paint so cold history restores
-  // land straight at the latest turn instead of flashing the top first;
-  // scrollConversationToTail skips subpixel writes once already at the bottom.
+  // Pin cold history restores straight to the tail before paint; once the
+  // content ResizeObserver is bound, live row growth follows the tail inside
+  // that pre-paint callback without forcing a synchronous layout here.
   useLayoutEffect(() => {
+    const previousLength = lastTranscriptLength.current;
+    lastTranscriptLength.current = transcriptLength;
     const element = scrollRef.current;
     if (!element) return;
     if (isPinned.current && !isUserScrolling.current) {
-      scrollConversationToTail(element);
-      lastScrollTop.current = element.scrollTop;
-      programmaticRestoreScrollTop.current = element.scrollTop;
+      if (
+        (previousLength === 0 && transcriptLength > 0) ||
+        contentResizeBindingRef.current === null
+      ) {
+        followTail(element);
+        if (previousLength === 0 && transcriptLength > 0) {
+          programmaticRestoreScrollTop.current = element.scrollTop;
+        }
+      }
     } else if (!isPinned.current) {
       // Output landing below a reader who is not scrolling can carry them a
       // screen away from the tail.
       updateAway(element);
     }
-  }, [scrollRef, transcriptLength, transcriptTailLength, turnHydrationVersion, updateAway]);
+  }, [followTail, scrollRef, transcriptLength, turnHydrationVersion, updateAway]);
 
   useEffect(() => {
     if (

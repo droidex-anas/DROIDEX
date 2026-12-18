@@ -112,6 +112,7 @@ function createDesktopApi({ invoke, on }) {
       invoke('hardware-acceleration-preference-set', { enabled }),
     relaunchApp: () => invoke('app-relaunch'),
     setAppIcon: (mode) => invoke('app-set-icon', { mode }),
+    setWindowAppearance: (appearance) => invoke('window-appearance-set', appearance),
     openExternal: (url) => invoke('open-external', { url }),
     linkPreview: (url) => invoke('link-preview', { url }),
 

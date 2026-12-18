@@ -1,5 +1,5 @@
 import { lazy, Suspense, useState, type MouseEvent } from 'react';
-import { Archive, GitPullRequest, Plus, Project, Spinner } from '@droidex/icons';
+import { Archive, GitPullRequest, Plus, Project } from '@droidex/icons';
 import type { ProjectView } from '@droidex/protocol';
 import {
   shallowEqual,
@@ -14,6 +14,7 @@ import { CountBadge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
 import { Row, RowCaret } from '../../components/ui/Row';
 import { SectionHeader } from '../../components/ui/SectionHeader';
+import { Spinner } from '../../components/ui/Spinner';
 import { Tooltip } from '../../components/ui/Tooltip';
 import { useProjects } from './client';
 import { projectIsBusy, projectIsWatching, projectSessionIds } from './projectActivity';

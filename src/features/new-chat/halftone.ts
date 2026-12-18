@@ -28,8 +28,10 @@ const BAYER_8 = [
 ].map((value) => (value + 0.5) / 64);
 
 function hash(x: number, y: number, seed: number): number {
-  const h = Math.sin(x * 127.1 + y * 311.7 + seed * 74.7) * 43758.5453;
-  return h - Math.floor(h);
+  let h =
+    Math.imul(x | 0, 374761393) + Math.imul(y | 0, 668265263) + Math.imul(seed | 0, 1442695041);
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
 }
 
 function valueNoise(x: number, y: number, seed: number): number {
@@ -61,6 +63,10 @@ function smoothstep(edge0: number, edge1: number, x: number): number {
   return t * t * (3 - 2 * t);
 }
 
+function dist(dx: number, dy: number): number {
+  return Math.sqrt(dx * dx + dy * dy);
+}
+
 // 1 at the center of a light, fading to 0 at `radius` (in screen-height units).
 function falloff(distance: number, radius: number, power = 1.6): number {
   return distance >= radius ? 0 : Math.pow(1 - distance / radius, power);
@@ -68,7 +74,7 @@ function falloff(distance: number, radius: number, power = 1.6): number {
 
 // Keeps the middle of the screen, where the greeting and composer sit, quiet.
 function calm(u: number, v: number, aspect: number, floor: number): number {
-  const distance = Math.hypot((u - 0.5) * aspect * 0.62, v - 0.48);
+  const distance = dist((u - 0.5) * aspect * 0.62, v - 0.48);
   return floor + (1 - floor) * smoothstep(0.1, 0.52, distance);
 }
 
@@ -76,16 +82,16 @@ function glow(u: number, v: number, aspect: number): number {
   const warpX = (fbm(u * 2.6, v * 2.6, 3) - 0.5) * 0.32;
   const warpY = (fbm(u * 2.6 + 5.2, v * 2.6 + 1.3, 7) - 0.5) * 0.32;
   const billow = 0.55 + 0.9 * fbm(u * 4.2 + warpX, v * 4.2 + warpY, 11);
-  const corner = falloff(Math.hypot((u + warpX - 1.04) * aspect, v + warpY - 1.08), 1.45, 1.35);
-  const opposite = falloff(Math.hypot((u - warpX + 0.04) * aspect, v - warpY + 0.06), 0.7, 1.8);
+  const corner = falloff(dist((u + warpX - 1.04) * aspect, v + warpY - 1.08), 1.45, 1.35);
+  const opposite = falloff(dist((u - warpX + 0.04) * aspect, v - warpY + 0.06), 0.7, 1.8);
   return (corner * 1.12 + opposite * 0.5) * billow;
 }
 
 function rotor(index: number, u: number, v: number, aspect: number, samples: ArtSamples): number {
   const shape = samples.shape?.[index] ?? 0;
   const halo = samples.halo?.[index] ?? 0;
-  const core = falloff(Math.hypot((u - 0.8) * aspect, v - 0.74), 0.75, 1.2);
-  const ambient = falloff(Math.hypot(u * aspect, v), 0.7, 2.2) * 0.32;
+  const core = falloff(dist((u - 0.8) * aspect, v - 0.74), 0.75, 1.2);
+  const ambient = falloff(dist(u * aspect, v), 0.7, 2.2) * 0.32;
   return shape * (0.45 + 0.6 * core) + halo * 0.38 + ambient;
 }
 
@@ -95,7 +101,7 @@ const SUN_U = 0.6;
 
 function ridgeline(u: number, v: number, aspect: number): number {
   const sunward = Math.exp(-Math.pow(((u - SUN_U) * aspect) / 0.55, 2));
-  const sky = falloff(Math.hypot((u - SUN_U) * aspect * 0.5, (v - HORIZON) * 1.7), 0.5, 1.8);
+  const sky = falloff(dist((u - SUN_U) * aspect * 0.5, (v - HORIZON) * 1.7), 0.5, 1.8);
   let light = v < HORIZON + 0.02 ? sky * 0.95 : 0;
   for (let ridge = 0; ridge < RIDGES; ridge++) {
     const depth = ridge / (RIDGES - 1);
@@ -117,8 +123,8 @@ function contour(u: number, v: number, aspect: number): number {
   const drift = fbm(u * 1.8, v * 1.8, 29);
   const phase = v * 13 + drift * 4.5 + Math.sin(u * aspect * 2.1) * 0.7;
   const band = Math.pow(0.5 + 0.5 * Math.cos(phase * Math.PI * 2), 9);
-  const light = falloff(Math.hypot((u - 0.06) * aspect, v - 1.04), 1.2, 1.4);
-  const counter = falloff(Math.hypot((u - 1.02) * aspect, v + 0.04), 0.55, 2);
+  const light = falloff(dist((u - 0.06) * aspect, v - 1.04), 1.2, 1.4);
+  const counter = falloff(dist((u - 1.02) * aspect, v + 0.04), 0.55, 2);
   return band * (light + counter * 0.6) * 1.15 + light * 0.16;
 }
 
@@ -200,31 +206,66 @@ export function artPalette(hue: string, canvas: string): Rgb[] {
   return tones.map(parseHex);
 }
 
-// RGBA pixels, one per cell. Level 0 stays transparent so the canvas color
-// behind the artwork shows through the sparse low end.
+function paintDot(
+  pixels: Uint8ClampedArray<ArrayBuffer>,
+  width: number,
+  startOffset: number,
+  dot: number,
+  rgb: Rgb,
+): void {
+  const [red, green, blue] = rgb;
+  const rowStride = width * 4;
+  for (let dy = 0; dy < dot; dy++) {
+    let offset = startOffset + dy * rowStride;
+    for (let dx = 0; dx < dot; dx++) {
+      pixels[offset] = red;
+      pixels[offset + 1] = green;
+      pixels[offset + 2] = blue;
+      pixels[offset + 3] = 255;
+      offset += 4;
+    }
+  }
+}
+
+// RGBA pixels for the dithered grid. When gapPx > 0, each lit cell paints a
+// (cellPx - gapPx) square dot inside a cellPx stride so the canvas renders
+// crisp halftone dots directly without a CSS mask-image RenderPass.
 export function ditherField(
   field: Float32Array,
   grid: ArtGrid,
   palette: Rgb[],
+  cellPx = 1,
+  gapPx = 0,
 ): Uint8ClampedArray<ArrayBuffer> {
-  const pixels = new Uint8ClampedArray(grid.cols * grid.rows * 4);
+  const stride = gapPx > 0 && cellPx > 1 ? cellPx : 1;
+  const dot = stride > 1 ? Math.max(1, stride - gapPx) : 1;
+  const width = grid.cols * stride;
+  const height = grid.rows * stride;
+  const pixels = new Uint8ClampedArray(width * height * 4);
   const levels = palette.length;
-  for (let index = 0; index < field.length; index++) {
-    const col = index % grid.cols;
-    const row = Math.floor(index / grid.cols);
-    const scaled = Math.min(1, Math.max(0, field[index])) * levels;
-    const base = Math.floor(scaled);
-    const level = Math.min(
-      levels,
-      base + (scaled - base > BAYER_8[(row % 8) * 8 + (col % 8)] ? 1 : 0),
-    );
-    if (level === 0) continue;
-    const [red, green, blue] = palette[level - 1];
-    const offset = index * 4;
-    pixels[offset] = red;
-    pixels[offset + 1] = green;
-    pixels[offset + 2] = blue;
-    pixels[offset + 3] = 255;
+  for (let row = 0; row < grid.rows; row++) {
+    const rowBase = row * grid.cols;
+    const bayerRow = (row & 7) * 8;
+    const yBase = row * stride;
+    for (let col = 0; col < grid.cols; col++) {
+      const scaled = Math.min(1, Math.max(0, field[rowBase + col])) * levels;
+      const base = Math.floor(scaled);
+      const level = Math.min(
+        levels,
+        base + (scaled - base > BAYER_8[bayerRow + (col & 7)] ? 1 : 0),
+      );
+      if (level === 0) continue;
+      const rgb = palette[level - 1];
+      if (stride === 1) {
+        const offset = (rowBase + col) * 4;
+        pixels[offset] = rgb[0];
+        pixels[offset + 1] = rgb[1];
+        pixels[offset + 2] = rgb[2];
+        pixels[offset + 3] = 255;
+        continue;
+      }
+      paintDot(pixels, width, (yBase * width + col * stride) * 4, dot, rgb);
+    }
   }
   return pixels;
 }

@@ -1,6 +1,7 @@
 import { useCallback, useRef, useState, type ReactNode } from 'react';
 import { motion, useReducedMotion, type DragControls } from 'framer-motion';
-import { Folder, FolderOpen, GripVertical, Minus, Spinner, SquarePen } from '@droidex/icons';
+import { Folder, FolderOpen, GripVertical, Minus, SquarePen } from '@droidex/icons';
+import { Spinner } from './ui/Spinner';
 import { Tooltip } from './ui/Tooltip';
 import { Menu } from './ui/Menu';
 import type { AnchorPoint } from './ui/usePopoverPosition';
