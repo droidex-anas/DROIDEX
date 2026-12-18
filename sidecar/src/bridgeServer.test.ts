@@ -344,7 +344,7 @@ test('the socket handshake rejects a wrong token and stale bridge protocols', as
   const harness = await bridgeServer(t);
   const wrongToken = new WebSocket(`ws://127.0.0.1:${String(harness.port)}?token=wrong`);
   assert.equal(await socketCloseCode(wrongToken), 1008);
-  for (const protocol of ['', '&bridgeProtocol=3']) {
+  for (const protocol of ['', '&bridgeProtocol=13']) {
     const socket = new WebSocket(
       `ws://127.0.0.1:${String(harness.port)}?token=${harness.token}${protocol}`,
     );

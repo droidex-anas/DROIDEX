@@ -57,6 +57,23 @@ test('a request too close to expiring is not answered', () => {
   assert.equal(result, null);
 });
 
+test('workspace discovery keeps sidebar folders whose paths differ only in case', (t) => {
+  t.mock.getter(navigator, 'userAgent', () => 'Mozilla/5.0 (Macintosh)');
+  withCleanPreferences(() => {
+    const state = sidebarState([]);
+    state.workspaceCwds = [
+      '/Volumes/CaseSensitive/App',
+      '/Volumes/CaseSensitive/app',
+      '/Volumes/CaseSensitive/App/.worktrees/feature',
+    ];
+    const result = answerSidebarRequest(request({ kind: 'rows' }), state);
+    assert.deepEqual(result?.workspaceFolders, [
+      '/Volumes/CaseSensitive/App',
+      '/Volumes/CaseSensitive/app',
+    ]);
+  });
+});
+
 test('rows are the chats the sidebar shows, with what each waits on', () => {
   withCleanPreferences(() => {
     const state = sidebarState([

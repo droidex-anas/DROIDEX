@@ -14,7 +14,7 @@ import {
   type SidebarActivityPreferences,
 } from './sidebarActivity';
 import { sidebarPreferences } from './sidebarPreferences';
-import { uniqueRepositoryWorkspaceCwds } from './workspaces';
+import { workspaceSectionCwds } from './workspaces';
 
 /* The window's answers to the sidecar's questions about the sidebar. Each
    answer comes from one read of the store and the saved preferences, so it
@@ -51,7 +51,7 @@ export function answerSidebarRequest(
     kind: 'rows',
     workspaceFolders: query.appSessionIds
       ? []
-      : uniqueRepositoryWorkspaceCwds(state.workspaceCwds).slice(0, SIDEBAR_ROW_LIMITS.rows),
+      : workspaceSectionCwds(state.workspaceCwds).slice(0, SIDEBAR_ROW_LIMITS.rows),
     ...sidebarRows(state, query.appSessionIds),
   };
 }

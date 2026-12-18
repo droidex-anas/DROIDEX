@@ -236,17 +236,16 @@ export function sessionWorkspaceContext(
   };
 }
 
+export function workspaceSectionCwds(workspaceCwds: readonly string[]): string[] {
+  return [...new Set(workspaceCwds.map(repositoryWorkspaceCwd).filter(Boolean))];
+}
+
 export function buildWorkspaceSections(
   workspaceCwds: string[],
   sessions: SessionSummary[],
   options: WorkspaceSectionOptions = {},
 ): WorkspaceSection[] {
-  const seen = new Set<string>();
-  const workspaces = workspaceCwds.map(repositoryWorkspaceCwd).filter((cwd) => {
-    if (!cwd || seen.has(cwd)) return false;
-    seen.add(cwd);
-    return true;
-  });
+  const workspaces = workspaceSectionCwds(workspaceCwds);
   // Normalize every candidate owner once and pre-sort longest-first, so the
   // longest matching execution cwd wins and each session costs one pass over
   // the owners instead of re-normalizing the whole table per session. The
