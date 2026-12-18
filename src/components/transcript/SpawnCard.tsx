@@ -14,7 +14,7 @@ import {
   sessionActivityStatus,
 } from '../../lib/sidebarActivity';
 import { spawnedChat, splitToolName, toolArgString, type SpawnedChat } from '../../lib/tools';
-import { ActivityStatusGlyph } from '../ActivityStatusGlyph';
+import { ActivityStatusGlyph, type GlyphStatus } from '../ActivityStatusGlyph';
 import { firstLine } from './primitives';
 
 /* The chats a chat started, shown where it started them: one card that names
@@ -74,13 +74,22 @@ export function SpawnCard({
       return spawned?.waiting === true && !sessions[spawned.id];
     }).length;
   });
-  const started = spawns.length - waiting;
+  // A call the turn ended before answering started nothing.
+  const missing = sessionLive ? 0 : spawns.filter(({ result }) => !result).length;
+  const started = spawns.length - waiting - missing;
+  const heading = [
+    started > 0 && `Started ${countOf(spawns, started)}`,
+    waiting > 0 &&
+      (started > 0 ? `${String(waiting)} waiting` : `Starting ${countOf(spawns, waiting)}`),
+    missing > 0 &&
+      (started + waiting > 0
+        ? `${String(missing)} didn't start`
+        : `${countOf(spawns, missing)} didn't start`),
+  ];
   return (
     <div data-testid="spawn-card">
       <p className="pb-1.5 pl-1 text-label tabular-nums text-muted">
-        {started === 0
-          ? `Starting ${countOf(spawns, waiting)}`
-          : `Started ${countOf(spawns, started)}${waiting > 0 ? ` · ${String(waiting)} waiting` : ''}`}
+        {heading.filter(Boolean).join(' · ')}
       </p>
       <div className="max-w-xl rounded-xl bg-surface/40 p-1">
         {spawns.map(({ call, result }) => (
@@ -128,7 +137,12 @@ function SpawnLine({ call, result, sessionLive }: Spawn & { sessionLive: boolean
   const prompt = stringArg(call, 'prompt');
   let detail = [latest, firstLine(prompt ?? '')].find(Boolean) ?? words.started;
   if (status && NAMED.has(status)) detail = ACTIVITY_LABELS[status];
+  const unstarted = result === undefined && !sessionLive;
+  if (unstarted) detail = "Didn't start";
   if (queued) detail = words.waiting;
+  let glyph: GlyphStatus = status ?? 'ready';
+  if (queued) glyph = 'queued';
+  if (unstarted) glyph = 'interrupted';
   if (starting) detail = words.starting;
 
   return (
@@ -149,7 +163,7 @@ function SpawnLine({ call, result, sessionLive }: Spawn & { sessionLive: boolean
             className="size-icon-sm text-primary motion-safe:animate-spin-slow"
           />
         ) : (
-          <ActivityStatusGlyph status={status ?? (queued ? 'queued' : 'ready')} />
+          <ActivityStatusGlyph status={glyph} />
         )}
       </span>
       <span className="min-w-0 flex-1">

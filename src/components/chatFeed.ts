@@ -722,19 +722,36 @@ function placeScriptSteps(state: FeedBuildState): {
   steps: Set<TranscriptEvent>;
 } {
   const { events } = state;
-  const stepsOf = scriptsIn(events);
   const steps = new Set<TranscriptEvent>();
-  if (stepsOf.size === 0) return { events, steps };
+  if (!events.some(isScriptCall)) return { events, steps };
+  // A step belongs to the latest script call with its parent id, so a script
+  // id reused in a later turn never collects the earlier script's steps.
+  const latestScript = new Map<string, TranscriptEvent>();
+  const stepsOf = new Map<TranscriptEvent, TranscriptEvent[]>();
   for (const e of events) {
-    const own = isPlainStep(state, e) ? stepsOf.get(e.parentToolUseId ?? '') : undefined;
-    if (!own) continue;
+    if (isScriptCall(e)) latestScript.set(sourceId(e, e.toolUseId), e);
+    const script = isPlainStep(state, e)
+      ? latestScript.get(sourceId(e, e.parentToolUseId))
+      : undefined;
+    if (!script) continue;
     const answer = state.relations.answerOfCall.get(e);
-    own.push(e, ...(answer ? [answer] : []));
-    steps.add(e);
-    if (answer) steps.add(answer);
+    const own = [e, ...(answer ? [answer] : [])];
+    const bucket = stepsOf.get(script);
+    if (bucket) bucket.push(...own);
+    else stepsOf.set(script, own);
+    for (const step of own) steps.add(step);
   }
   if (steps.size === 0) return { events, steps };
   return { events: withStepsAfterScripts(events, steps, stepsOf), steps };
+}
+
+function isScriptCall(e: TranscriptEvent): boolean {
+  return e.kind === 'tool_call' && Boolean(e.toolUseId) && isScriptTool(e.toolName);
+}
+
+// Tool ids are only unique within the source that issued them.
+function sourceId(e: TranscriptEvent, id: string | undefined): string {
+  return `${e.sourceSessionId}\u0000${id ?? ''}`;
 }
 
 function isPlainStep(state: FeedBuildState, e: TranscriptEvent): boolean {
@@ -744,27 +761,15 @@ function isPlainStep(state: FeedBuildState, e: TranscriptEvent): boolean {
   return classifyToolCallStep(state, e) === 'push';
 }
 
-// An empty step list per script call in view, keyed by its tool use id.
-function scriptsIn(events: readonly TranscriptEvent[]): Map<string, TranscriptEvent[]> {
-  const stepsOf = new Map<string, TranscriptEvent[]>();
-  for (const e of events) {
-    if (e.kind === 'tool_call' && e.toolUseId && isScriptTool(e.toolName))
-      stepsOf.set(e.toolUseId, []);
-  }
-  return stepsOf;
-}
-
 function withStepsAfterScripts(
   events: TranscriptEvent[],
   steps: ReadonlySet<TranscriptEvent>,
-  stepsOf: ReadonlyMap<string, TranscriptEvent[]>,
+  stepsOf: ReadonlyMap<TranscriptEvent, TranscriptEvent[]>,
 ): TranscriptEvent[] {
   const placed: TranscriptEvent[] = [];
   for (const e of events) {
     if (steps.has(e)) continue;
-    placed.push(e);
-    const own = e.toolUseId && e.kind === 'tool_call' ? stepsOf.get(e.toolUseId) : undefined;
-    if (own) placed.push(...own);
+    placed.push(e, ...(stepsOf.get(e) ?? []));
   }
   return placed;
 }

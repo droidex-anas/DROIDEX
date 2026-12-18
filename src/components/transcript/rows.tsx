@@ -530,7 +530,7 @@ export function renderToolEvents(
           <ScriptLine
             key={e.id}
             event={e}
-            steps={stepsOf.get(e.toolUseId ?? '') ?? []}
+            steps={stepsOf.get(e) ?? []}
             output={result?.text}
             images={result?.images}
             error={isError}

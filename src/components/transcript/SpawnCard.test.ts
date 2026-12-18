@@ -94,4 +94,12 @@ test('started chats read as one card that follows each chat live', () => {
     ),
   );
   assert.match(mixed, />Started 1 agent · 1 waiting</);
+  const unanswered = renderToStaticMarkup(
+    createElement(
+      StaticStoreProvider,
+      { state, dispatch: () => undefined },
+      createElement(SpawnCard, { spawns: [{ call: waiting.call }], sessionLive: false }),
+    ),
+  );
+  assert.match(unanswered, />1 agent didn&#x27;t start</);
 });

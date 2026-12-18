@@ -6,6 +6,7 @@ import { MessageFeed } from './MessageFeed';
 import { buildFeed, sameFeedEvents, type FeedItem } from './chatFeed';
 import { buildGroupedFeed, liveExecutionTurnStart, liveTurnStart } from './chatFeedTurns';
 import { summarizeTools } from './transcript/rows';
+import { splitScriptSteps } from './transcript/scriptCard';
 import type { TranscriptEvent } from '@droidex/protocol';
 
 let seq = 0;
@@ -314,6 +315,27 @@ test('a step result stays with its own call when a later call reuses the id', ()
   assert.equal(groups.length, 2);
   assert.ok(groups[0].includes(first) && !groups[0].includes(second));
   assert.ok(groups[1].includes(later) && groups[1].includes(second));
+  // In one group, and with the script's own id reused by a later script.
+  const sameGroup = splitScriptSteps([scriptCall, stepCall, first, later, second]);
+  assert.equal(sameGroup.stepsOf.get(scriptCall)?.[0].result, first);
+  assert.ok(sameGroup.shown.includes(second));
+  const again = ev({ kind: 'tool_call', toolUseId: 's3', toolName: 'Script', toolArgs: {} });
+  const againStep = ev({
+    kind: 'tool_call',
+    toolUseId: 'r2',
+    parentToolUseId: 's3',
+    toolName: 'Execute',
+    toolArgs: {},
+  });
+  const twice = splitScriptSteps([scriptCall, stepCall, first, again, againStep]);
+  assert.deepEqual(
+    twice.stepsOf.get(scriptCall)?.map((step) => step.call),
+    [stepCall],
+  );
+  assert.deepEqual(
+    twice.stepsOf.get(again)?.map((step) => step.call),
+    [againStep],
+  );
 });
 
 test('image reads count distinct pictures and keep mixed or failed reads out of Viewed', () => {

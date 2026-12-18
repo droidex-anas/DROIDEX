@@ -33,32 +33,41 @@ export interface ScriptStep {
   result?: TranscriptEvent;
 }
 
-/** The calls scripts in view made as their steps, by script, apart from the
- *  events the feed lays out as rows of their own. */
+/** The calls scripts in view made as their steps, by script call, apart from
+ *  the events the feed lays out as rows of their own. Ids pair as the feed
+ *  pairs them: a step joins the latest script call with its parent id, and a
+ *  result the latest call with its id, so a reused id never takes another
+ *  call's output. Ids are only unique within the source that issued them. */
 export function splitScriptSteps(events: TranscriptEvent[]): {
   shown: TranscriptEvent[];
-  stepsOf: Map<string, ScriptStep[]>;
+  stepsOf: Map<TranscriptEvent, ScriptStep[]>;
 } {
-  const scripts = new Set(
-    events.flatMap((e) =>
-      e.kind === 'tool_call' && e.toolUseId && isScriptTool(e.toolName) ? [e.toolUseId] : [],
-    ),
-  );
-  const stepsOf = new Map<string, ScriptStep[]>();
-  if (scripts.size === 0) return { shown: events, stepsOf };
+  const stepsOf = new Map<TranscriptEvent, ScriptStep[]>();
+  if (!events.some((e) => e.kind === 'tool_call' && isScriptTool(e.toolName)))
+    return { shown: events, stepsOf };
+  const key = (e: TranscriptEvent, id: string) => `${e.sourceSessionId}\u0000${id}`;
+  const scriptById = new Map<string, TranscriptEvent>();
   const stepById = new Map<string, ScriptStep>();
   const shown: TranscriptEvent[] = [];
   for (const e of events) {
-    const parent = e.kind === 'tool_call' ? e.parentToolUseId : undefined;
-    if (e.toolUseId && parent && scripts.has(parent)) {
+    const id = e.toolUseId ? key(e, e.toolUseId) : undefined;
+    const script =
+      e.kind === 'tool_call' && e.parentToolUseId
+        ? scriptById.get(key(e, e.parentToolUseId))
+        : undefined;
+    if (id && script) {
       const step = { call: e };
-      stepById.set(e.toolUseId, step);
-      const bucket = stepsOf.get(parent);
+      stepById.set(id, step);
+      const bucket = stepsOf.get(script);
       if (bucket) bucket.push(step);
-      else stepsOf.set(parent, [step]);
+      else stepsOf.set(script, [step]);
       continue;
     }
-    const step = e.kind === 'tool_result' && e.toolUseId ? stepById.get(e.toolUseId) : undefined;
+    if (id && e.kind === 'tool_call') {
+      stepById.delete(id);
+      if (isScriptTool(e.toolName)) scriptById.set(id, e);
+    }
+    const step = id && e.kind === 'tool_result' ? stepById.get(id) : undefined;
     if (step) step.result = e;
     else shown.push(e);
   }
