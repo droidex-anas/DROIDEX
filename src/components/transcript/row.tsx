@@ -203,6 +203,11 @@ export function ToolScroll({ active = true, children }: { active?: boolean; chil
         onDoubleClick={() => {
           if (previewing) setExpanded(true);
         }}
+        // Tabbing to a link under the fade opens the region, so focus never
+        // lands on something the preview hides.
+        onFocus={() => {
+          if (previewing) setExpanded(true);
+        }}
         className={cn(
           'rounded-lg',
           expanded ? 'max-h-56 overflow-y-auto overscroll-contain' : 'max-h-32 overflow-hidden',
@@ -220,7 +225,8 @@ export function ToolScroll({ active = true, children }: { active?: boolean; chil
           aria-expanded={expanded}
           className="mt-0.5"
           onClick={() => {
-            setExpanded((e) => !e);
+            if (expanded) ref.current?.scrollTo({ top: 0 });
+            setExpanded(!expanded);
           }}
         >
           {expanded ? 'Show less' : 'Show more'}

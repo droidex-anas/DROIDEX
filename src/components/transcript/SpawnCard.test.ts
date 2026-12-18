@@ -69,4 +69,21 @@ test('started chats read as one card that follows each chat live', () => {
   assert.match(html, /shimmer-text[^"]*">Checking the reload path\.</);
   assert.match(html, />Needs approval</);
   assert.equal(spawnedChat('Refused: no such folder.'), null);
+  const waiting = spawn('w', 'Wait for it');
+  waiting.result.text = JSON.stringify({
+    ok: true,
+    sessionId: 'w',
+    report_back: true,
+    delivery: 'waiting',
+  });
+  const queued = renderToStaticMarkup(
+    createElement(
+      StaticStoreProvider,
+      { state, dispatch: () => undefined },
+      createElement(SpawnCard, { spawns: [waiting], sessionLive: false }),
+    ),
+  );
+  assert.match(queued, /Starting 1 agent/);
+  assert.match(queued, />Waiting to start</);
+  assert.match(queued, /disabled/);
 });

@@ -136,6 +136,24 @@ export function recordsOf(value: unknown): Fields[] | undefined {
   return records.every((record) => textField(record, TITLE_KEYS)) ? records : undefined;
 }
 
+// A nested value in a hover line: a list joined, an object by its name or its
+// fields, so owners and labels stay reachable without their own rows.
+function nestedText(value: unknown): string {
+  if (Array.isArray(value)) return value.map(nestedText).filter(Boolean).join(', ');
+  if (value && typeof value === 'object') {
+    const record = fieldsOf(value);
+    const name = textField(record, TITLE_KEYS);
+    if (name) return name[1];
+    return Object.entries(record)
+      .map(([key, item]) => [humanizeToolName(key), nestedText(item)].join(' '))
+      .filter((line) => !line.endsWith(' '))
+      .join(' · ');
+  }
+  return typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean'
+    ? String(value)
+    : '';
+}
+
 export function recordLine(record: Fields, now = Date.now()): RecordLine {
   const [titleKey, title] = textField(record, TITLE_KEYS) ?? ['', ''];
   const [statusKey, status] = textField(record, STATUS_KEYS) ?? [];
@@ -144,7 +162,11 @@ export function recordLine(record: Fields, now = Date.now()): RecordLine {
   const details: string[] = [];
   for (const [key, value] of Object.entries(record)) {
     const readable = readableScalar(key, value, now);
-    if (!readable?.text) continue;
+    if (!readable?.text) {
+      const nested = nestedText(value);
+      if (nested) details.push(`${humanizeToolName(key)}: ${nested}`);
+      continue;
+    }
     details.push(`${humanizeToolName(key)}: ${readable.full ?? readable.text}`);
     if (key === titleKey || key === statusKey || isIdField(key, value)) continue;
     if (timeOf(key, value) !== undefined) time ??= readable.text;

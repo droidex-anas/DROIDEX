@@ -436,6 +436,8 @@ export interface SpawnedChat {
   id: string;
   title?: string;
   reportBack: boolean;
+  /** Accepted, but waiting for a place to run: its chat does not exist yet. */
+  waiting: boolean;
 }
 
 /** What a settled spawn started, as the tool reported it; null for a refusal. */
@@ -447,6 +449,7 @@ export function spawnedChat(text: string | undefined): SpawnedChat | null {
   return {
     id,
     reportBack: (result.report_back ?? result.reportBack) === true,
+    waiting: result.delivery === 'waiting',
     ...(typeof result.title === 'string' ? { title: result.title } : {}),
   };
 }

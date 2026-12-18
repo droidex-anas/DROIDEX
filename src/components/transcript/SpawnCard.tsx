@@ -23,8 +23,18 @@ import { firstLine } from './primitives';
    as an agent; one that does not is an ordinary sidebar chat. */
 
 const WORDS = {
-  agent: { starting: 'Starting agent', started: 'Agent', openTitle: 'Open this agent' },
-  chat: { starting: 'Starting chat', started: 'Chat', openTitle: 'Open this chat' },
+  agent: {
+    starting: 'Starting agent',
+    waiting: 'Waiting to start',
+    started: 'Agent',
+    openTitle: 'Open this agent',
+  },
+  chat: {
+    starting: 'Starting chat',
+    waiting: 'Waiting to start',
+    started: 'Chat',
+    openTitle: 'Open this chat',
+  },
 } as const;
 
 type SpawnKind = keyof typeof WORDS;
@@ -55,10 +65,19 @@ export function SpawnCard({
   /** Whether the conversation that started them is still running. */
   sessionLive: boolean;
 }) {
+  // Until one of them has a chat, none has started.
+  const pending = useStoreSelector((state) => {
+    const sessions: Partial<Record<string, SessionSummary>> = state.sessions;
+    return spawns.every(({ result }) => {
+      if (!result) return sessionLive;
+      const spawned = spawnedChat(result.text);
+      return spawned?.waiting === true && !sessions[spawned.id];
+    });
+  });
   return (
     <div data-testid="spawn-card">
       <p className="pb-1.5 pl-1 text-label tabular-nums text-muted">
-        Started {startedCount(spawns)}
+        {pending ? 'Starting' : 'Started'} {startedCount(spawns)}
       </p>
       <div className="max-w-xl rounded-xl bg-surface/40 p-1">
         {spawns.map(({ call, result }) => (
@@ -99,11 +118,14 @@ function SpawnLine({ call, result, sessionLive }: Spawn & { sessionLive: boolean
   // A turn interrupted mid-spawn never gets a result, so "starting" has to end
   // when the conversation does rather than shimmer for good.
   const starting = result === undefined && sessionLive;
+  // Accepted but not admitted yet: it opens once its chat exists.
+  const queued = spawned?.waiting === true && !session;
   const live = starting || status === 'working';
   const requested = DROID_PROFILES.find((known) => known === stringArg(call, 'profile'));
   const prompt = stringArg(call, 'prompt');
   let detail = [latest, firstLine(prompt ?? '')].find(Boolean) ?? words.started;
   if (status && NAMED.has(status)) detail = ACTIVITY_LABELS[status];
+  if (queued) detail = words.waiting;
   if (starting) detail = words.starting;
 
   return (
@@ -124,7 +146,7 @@ function SpawnLine({ call, result, sessionLive }: Spawn & { sessionLive: boolean
             className="size-icon-sm text-primary motion-safe:animate-spin-slow"
           />
         ) : (
-          <ActivityStatusGlyph status={status ?? 'ready'} />
+          <ActivityStatusGlyph status={status ?? (queued ? 'queued' : 'ready')} />
         )}
       </span>
       <span className="min-w-0 flex-1">

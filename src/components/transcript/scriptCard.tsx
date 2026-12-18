@@ -53,7 +53,9 @@ export function splitScriptSteps(events: TranscriptEvent[]): {
     if (e.toolUseId && parent && scripts.has(parent)) {
       const step = { call: e };
       stepById.set(e.toolUseId, step);
-      stepsOf.set(parent, [...(stepsOf.get(parent) ?? []), step]);
+      const bucket = stepsOf.get(parent);
+      if (bucket) bucket.push(step);
+      else stepsOf.set(parent, [step]);
       continue;
     }
     const step = e.kind === 'tool_result' && e.toolUseId ? stepById.get(e.toolUseId) : undefined;
@@ -109,6 +111,7 @@ function StepRow({
   const state = stepState(step, scriptRunning);
   const command = shellCommandOf(step.call.toolArgs);
   const output = step.result?.text ?? '';
+  const images = step.result?.images;
   const line = (
     <>
       <StepMark state={state} />
@@ -117,7 +120,7 @@ function StepRow({
       </span>
     </>
   );
-  if (!command && !output.trim()) return <RowLine>{line}</RowLine>;
+  if (!command && !output.trim() && !images?.length) return <RowLine>{line}</RowLine>;
   return (
     <div>
       <RowToggle
@@ -134,6 +137,7 @@ function StepRow({
           code={command}
           prompt={Boolean(command)}
           output={output}
+          {...(images ? { images } : {})}
           error={state === 'failed'}
           running={state === 'running'}
         />

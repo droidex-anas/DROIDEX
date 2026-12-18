@@ -241,8 +241,8 @@ function FieldList({ value, depth = 0 }: { value: Fields; depth?: number }) {
     return records ? [{ key, records }] : [];
   });
   const entries = all.filter(([key]) => !lists.some((list) => list.key === key));
-  const shown = Math.min(FIELDS_SHOWN, entries.length);
-  const [count, setCount] = useState(shown);
+  // A fixed start, not the first payload's size: a streamed call gains fields.
+  const [count, setCount] = useState(FIELDS_SHOWN);
   if (all.length === 0) return null;
   const ids = entries.filter(([key, item]) => isIdField(key, item));
   const named = entries.filter((entry) => !ids.includes(entry));
@@ -275,7 +275,7 @@ function FieldList({ value, depth = 0 }: { value: Fields; depth?: number }) {
             total={ordered.length}
             count={count}
             setCount={setCount}
-            initialCount={shown}
+            initialCount={FIELDS_SHOWN}
           />
         </div>
       )}

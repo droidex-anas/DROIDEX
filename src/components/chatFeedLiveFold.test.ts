@@ -262,6 +262,31 @@ test('a script row folds in the steps it ran and keeps its source behind a toggl
   assert.equal(summarizeTools([read(), scriptCall], false).label, 'Explored tmp/live.ts, 1 script');
 });
 
+test('a script keeps its steps across thinking and edits between them', () => {
+  const scriptCall = ev({
+    kind: 'tool_call',
+    toolUseId: 's2',
+    toolName: 'Script',
+    toolArgs: { script: '// Tidy' },
+  });
+  const step = (id: string, toolName: string, toolArgs: unknown) => [
+    ev({ kind: 'tool_call', toolUseId: id, parentToolUseId: 's2', toolName, toolArgs }),
+    ev({ kind: 'tool_result', toolUseId: id, text: 'ok' }),
+  ];
+  const events = [
+    userMsg('tidy'),
+    scriptCall,
+    ...step('a', 'Read', { file_path: '/a.ts' }),
+    ev({ kind: 'thinking', text: 'Next the edit.' }),
+    ...step('b', 'Edit', { file_path: '/a.ts', old_string: 'x', new_string: 'y' }),
+    ...step('c', 'Read', { file_path: '/b.ts' }),
+    ev({ kind: 'tool_result', toolUseId: 's2', text: 'done' }),
+  ];
+  const tools = buildFeed(events).filter((item) => item.type === 'tools');
+  assert.equal(tools.length, 1);
+  assert.equal(tools[0].type === 'tools' && tools[0].events.length, 8);
+});
+
 test('image reads count distinct pictures and keep mixed or failed reads out of Viewed', () => {
   const image = (path: string) =>
     ev({ kind: 'tool_call', toolName: 'view_image', toolArgs: { path } });
