@@ -51,6 +51,7 @@ const resultSchema = z.object({
   requestId: z.string(),
   kind: z.literal('rows'),
   rows: z.array(rowSchema).max(SIDEBAR_ROW_LIMITS.rows),
+  workspaceFolders: z.array(z.string()).max(SIDEBAR_ROW_LIMITS.rows),
   hidden: z.array(appSessionId).max(SIDEBAR_ROW_LIMITS.rows).optional(),
 }) satisfies z.ZodType<SidebarResult>;
 
@@ -73,12 +74,16 @@ export class SidebarRequests {
 
   /** The chats the sidebar shows, or those of these ids that it shows, and
       those of these ids it knows but hides. */
-  async rows(appSessionIds?: string[]): Promise<{ rows: SidebarRow[]; hidden: string[] }> {
+  async rows(appSessionIds?: string[]) {
     const result = await this.ask(
       { kind: 'rows', ...(appSessionIds ? { appSessionIds } : {}) },
       'The DROIDEX window did not answer, so archived and deleted chats could not be left out. Try again in a moment.',
     );
-    return { rows: result.rows, hidden: result.hidden ?? [] };
+    return {
+      rows: result.rows,
+      hidden: result.hidden ?? [],
+      workspaceFolders: result.workspaceFolders,
+    };
   }
 
   /** A window's answer. One for a request that is no longer waiting (late,

@@ -58,7 +58,7 @@ export function sidebarTools(caller: () => SessionCaller, sidebar: SidebarSessio
   return [
     sessionTool(
       'session_list',
-      "List other chats in the user's sidebar, most urgent first. Archived and Project chats never appear.",
+      "List other chats in the user's sidebar, most urgent first. Inside DROIDEX, also returns workspaceFolders to choose from when calling session_start. Archived and Project chats never appear.",
       listInput,
       async (input) => ({
         ok: true,

@@ -25,6 +25,7 @@ function sidebarState(sessions: SessionSummary[]): SidebarState {
   return {
     sessions: Object.fromEntries(sessions.map((session) => [session.appSessionId, session])),
     sessionOrder: sessions.map((session) => session.appSessionId),
+    workspaceCwds: ['/workspace', '/empty-workspace'],
     chatMetadata: {},
     pendingPermissions: {},
     pendingQuestions: {},
@@ -134,6 +135,7 @@ test('rows are the chats the sidebar shows, with what each waits on', () => {
       },
     ]);
     assert.deepEqual(result.hidden, []);
+    assert.deepEqual(result.workspaceFolders, ['/workspace', '/empty-workspace']);
 
     // Asked about by id, the chats it knows but hides are named; one it has not
     // loaded is in neither list.
@@ -146,5 +148,6 @@ test('rows are the chats the sidebar shows, with what each waits on', () => {
       ['asking'],
     );
     assert.deepEqual(scoped?.hidden, ['archived', 'worker']);
+    assert.deepEqual(scoped?.workspaceFolders, []);
   });
 });

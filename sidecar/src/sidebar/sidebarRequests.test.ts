@@ -32,16 +32,21 @@ test('the first readable answer wins; an answer this build cannot read rejects t
   const [request] = requests;
   assert.deepEqual(request.query, { kind: 'rows', appSessionIds: ['chat-a'] });
 
-  sidebar.answer({ requestId: 'someone-else', kind: 'rows', rows: [] });
-  sidebar.answer({ requestId: request.requestId, kind: 'rows', rows: [row] });
-  sidebar.answer({ requestId: request.requestId, kind: 'rows', rows: [] });
+  sidebar.answer({ requestId: 'someone-else', kind: 'rows', rows: [], workspaceFolders: [] });
+  sidebar.answer({ requestId: request.requestId, kind: 'rows', rows: [row], workspaceFolders: [] });
+  sidebar.answer({ requestId: request.requestId, kind: 'rows', rows: [], workspaceFolders: [] });
 
-  assert.deepEqual(await rows, { rows: [row], hidden: [] });
+  assert.deepEqual(await rows, { rows: [row], hidden: [], workspaceFolders: [] });
 
   const invalid = sidebar.rows();
   const wrongKind = sidebar.rows();
   const [, second, third] = requests;
-  sidebar.answer({ requestId: second.requestId, kind: 'rows', rows: [{ ...row, status: 'busy' }] });
+  sidebar.answer({
+    requestId: second.requestId,
+    kind: 'rows',
+    rows: [{ ...row, status: 'busy' }],
+    workspaceFolders: [],
+  });
   sidebar.answer({ requestId: third.requestId, kind: 'invalid', rows: [] });
   await assert.rejects(invalid, /cannot read/);
   await assert.rejects(wrongKind, /cannot read/);
@@ -55,7 +60,7 @@ test('a silent window fails the request at the timeout, and its late answer is i
   assert.equal(request.expiresAt, 1_000 + SIDEBAR_REQUEST_TIMEOUT_MS);
 
   t.mock.timers.tick(SIDEBAR_REQUEST_TIMEOUT_MS - 1);
-  sidebar.answer({ requestId: 'unknown', kind: 'rows', rows: [] });
+  sidebar.answer({ requestId: 'unknown', kind: 'rows', rows: [], workspaceFolders: [] });
   t.mock.timers.tick(1);
   await assert.rejects(rows, /did not answer/);
 
@@ -63,6 +68,7 @@ test('a silent window fails the request at the timeout, and its late answer is i
     sidebar.answer({
       requestId: request.requestId,
       kind: 'rows',
+      workspaceFolders: [],
       rows: [row],
     });
   });

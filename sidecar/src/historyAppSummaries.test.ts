@@ -103,6 +103,7 @@ test('a resumed Droid starter holds only pending reports after ten wakes until a
         result: {
           requestId: event.request.requestId,
           kind: 'rows',
+          workspaceFolders: [],
           rows: ['starter', 'child'].map((appSessionId) => ({
             appSessionId,
             title: appSessionId,
