@@ -425,6 +425,32 @@ export function droidexTool(name?: string): DroidexTool | undefined {
   return undefined;
 }
 
+/** A chat started from this one: session_start, or thread_spawn in chats recorded before its rename. */
+export function isSpawnCall(event: { kind?: string; toolName?: string }): boolean {
+  if (event.kind !== 'tool_call') return false;
+  const { server, tool } = splitToolName(event.toolName ?? '');
+  return server === 'droidex-sessions' && (tool === 'session_start' || tool === 'thread_spawn');
+}
+
+export interface SpawnedChat {
+  id: string;
+  title?: string;
+  reportBack: boolean;
+}
+
+/** What a settled spawn started, as the tool reported it; null for a refusal. */
+export function spawnedChat(text: string | undefined): SpawnedChat | null {
+  const result = toolResult(text);
+  // An older thread_spawn named its agent by threadId; session_start never does.
+  const id = result.threadId ?? result.sessionId;
+  if (result.ok !== true || typeof id !== 'string') return null;
+  return {
+    id,
+    reportBack: (result.report_back ?? result.reportBack) === true,
+    ...(typeof result.title === 'string' ? { title: result.title } : {}),
+  };
+}
+
 /** A lead's notify_user call: words for the user, shown as the lead's own. */
 export function isProjectUpdateCall(event: { kind?: string; toolName?: string }): boolean {
   if (event.kind !== 'tool_call') return false;

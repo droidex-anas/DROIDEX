@@ -2,7 +2,7 @@ import { lazy, memo, Suspense, useContext } from 'react';
 import { hasAppBlock } from './appBlockRuntime';
 import { isAutomationProposalCall } from '../features/automations/toolNames';
 import { ProjectTranscript } from './transcript/projectTranscript';
-import { isProjectUpdateCall } from '../lib/tools';
+import { isProjectUpdateCall, isSpawnCall, spawnedChat } from '../lib/tools';
 import type { FileChange } from '../lib/diff';
 import type { OpenReviewFileHandler } from '../lib/reviewFocus';
 import { copyTextForMessage } from '../features/transcript-reach/transcriptMessageCopy';
@@ -40,6 +40,7 @@ import { chatNotices, statusNotice } from './transcript/chatNoticeText';
 import { ChatNotices } from './transcript/ChatNotices';
 import { LazyBoundary } from './ui/LazyBoundary';
 import { ChildSessionLine } from './transcript/ChildSessionLine';
+import { SpawnCard } from './transcript/SpawnCard';
 import { BrowserCard } from './browser/BrowserCard';
 
 const GeneratedImageCard = lazy(async () => {
@@ -71,6 +72,19 @@ export function splitAutomationProposals(events: TranscriptEvent[]): {
 } {
   const { pairs, remaining } = splitCalls(events, isAutomationProposalCall);
   return { proposals: pairs, remaining };
+}
+
+/* A started chat reads as the chat itself, not as a tool call. A spawn that
+   was refused started nothing, so it stays an ordinary failed tool row. */
+function splitSpawns(events: TranscriptEvent[]): {
+  spawns: CallPair[];
+  remaining: TranscriptEvent[];
+} {
+  const spawns = splitCalls(events, isSpawnCall).pairs.filter(
+    ({ result }) => !result || spawnedChat(result.text),
+  );
+  const shown = new Set(spawns.flatMap(({ call, result }) => (result ? [call, result] : [call])));
+  return { spawns, remaining: events.filter((event) => !shown.has(event)) };
 }
 
 function splitCalls(
@@ -108,10 +122,11 @@ function ToolGroupWithCards({
   if (project?.isStepRun(visible))
     return <project.AgentSteps events={visible} live={sessionLive} />;
   const { proposals, remaining: unproposed } = splitAutomationProposals(visible);
+  const { spawns, remaining: unspawned } = splitSpawns(unproposed);
   const Update = project?.Update;
   const { pairs: updates, remaining } = Update
-    ? splitCalls(unproposed, isProjectUpdateCall)
-    : { pairs: [], remaining: unproposed };
+    ? splitCalls(unspawned, isProjectUpdateCall)
+    : { pairs: [], remaining: unspawned };
   const group = (groupEvents: TranscriptEvent[]) => (
     <ToolGroupItem
       events={groupEvents}
@@ -121,9 +136,11 @@ function ToolGroupWithCards({
       onOpenReviewFile={onOpenReviewFile}
     />
   );
-  if (proposals.length === 0 && updates.length === 0) return visible.length ? group(visible) : null;
+  if (proposals.length === 0 && spawns.length === 0 && updates.length === 0)
+    return visible.length ? group(visible) : null;
   return (
     <div className="space-y-2.5">
+      {spawns.length > 0 && <SpawnCard spawns={spawns} sessionLive={sessionLive} />}
       {proposals.map(({ call, result }) => (
         <Suspense
           key={call.id}

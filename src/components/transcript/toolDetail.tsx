@@ -4,7 +4,6 @@ import {
   droidexTool,
   humanizeToolName,
   loadedToolsOf,
-  splitToolName,
   type DroidexTool,
   type LoadedTool,
 } from '../../lib/tools';
@@ -292,52 +291,12 @@ function AnswerView({ answer }: { answer: Answer }) {
   );
 }
 
-function callPreview(name: string | undefined, args: Fields, answer: Answer): ReactNode {
-  const { server, tool } = splitToolName(name ?? '');
-  if (server === 'droidex-sessions' && tool === 'session_start')
-    return <SessionStartPreview args={args} answer={answer} />;
+function callPreview(args: Fields, answer: Answer): ReactNode {
   return (
     <>
       <FieldList value={args} />
       <AnswerView answer={answer} />
     </>
-  );
-}
-
-const START_DELIVERY = new Map([
-  ['started', 'Started'],
-  ['waiting', 'Waiting to start'],
-]);
-
-// A started chat: the task it was given, how it runs, and where. The row's
-// summary already names it; what the chat resolved wins over what was asked.
-function SessionStartPreview({ args, answer }: { args: Fields; answer: Answer }) {
-  const receipt = answer.kind === 'value' ? fieldsOf(answer.value) : {};
-  const pick = (key: string) => textOf(receipt[key]) ?? textOf(args[key]);
-  const harness = pick('harness');
-  const effort = textOf(args.effort);
-  const folder = pick('folder');
-  const reportsBack = (receipt.report_back ?? args.report_back) === true;
-  return (
-    <div className="space-y-2">
-      {textOf(args.prompt) && <Prose text={textOf(args.prompt) ?? ''} />}
-      <MetaLine
-        parts={[
-          harness && (harnessName(harness) ?? harness),
-          pick('model'),
-          effort && `${humanizeToolName(effort)} effort`,
-          reportsBack ? 'Reports back here' : undefined,
-        ]}
-      />
-      <MetaLine
-        title={folder}
-        parts={[
-          START_DELIVERY.get(textOf(receipt.delivery) ?? ''),
-          textOf(receipt.branch) ?? textOf(args.worktree),
-          folder && pathFileName(folder),
-        ]}
-      />
-    </div>
   );
 }
 
@@ -1276,7 +1235,7 @@ export default function ToolDetail({
   } else if (droidex && !error) {
     body = droidexPreview(droidex, args, answer, event, project) ?? <AnswerView answer={answer} />;
   } else if (!droidex) {
-    body = callPreview(event.toolName, args, error ? { kind: 'none' } : answer);
+    body = callPreview(args, error ? { kind: 'none' } : answer);
   }
   return (
     <div ref={ref} className="space-y-1.5">
