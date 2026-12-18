@@ -336,6 +336,7 @@ const transcriptEventSchema = z
     errorKind: z.literal('usage_limit').optional(),
     resetsAt: nonNegInt.optional(),
     pollsChildSessionId: z.string().optional(),
+    parentToolUseId: z.string().optional(),
     interrupted: z.literal(true).optional(),
     pullRequestUpdate: pullRequestUpdateSchema.optional(),
     transient: z.literal(true).optional(),

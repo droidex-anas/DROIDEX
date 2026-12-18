@@ -47,6 +47,10 @@ export interface TranscriptEvent {
   // names also read and stop background shell commands, so only the provider
   // can tell the two apart, and the feed must not guess from the name.
   pollsChildSessionId?: string;
+  // A call another call made as one of its steps, such as a Droid script's
+  // `tools.Execute(...)`: the toolUseId of that outer call. The feed shows the
+  // step inside the outer call's row, not as a call of its own.
+  parentToolUseId?: string;
   // A 'tool_result' for a call that never ran because the user stopped the
   // turn, with Stop or Send now. Reported by the harness, not inferred from the
   // text: it is not a failure and must not read as one.

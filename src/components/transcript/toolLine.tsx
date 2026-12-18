@@ -4,10 +4,8 @@ import type { TranscriptEvent } from '@droidex/protocol';
 import {
   describeToolCall,
   droidexTool,
-  isScriptTool,
   namesEveryLoadedTool,
   stripAnsi,
-  toolArgString,
   type ToolCallLabel,
 } from '../../lib/tools';
 import type { OpenReviewFileHandler } from '../../lib/reviewFocus';
@@ -15,7 +13,6 @@ import { compactPath } from '../../lib/pathDisplay';
 import { LazyBoundary } from '../ui/LazyBoundary';
 import { Caret, ChatSkeleton, InterruptedTag } from './primitives';
 import { FailedMark, FailedRow, FailureMessage, RowBody, RowLine, RowObject, RowVerb } from './row';
-import { ToolCallCard } from './commandCard';
 import { LinkBadge } from './LinkBadge';
 import { TranscriptImage } from '../media/TranscriptImage';
 import { ProjectTranscript } from './projectTranscript';
@@ -116,10 +113,6 @@ export function ToolLine({
     Object.keys(event.toolArgs).length > 0;
   const tool = droidexTool(event.toolName);
   const out = output ? stripAnsi(output, tool?.tool === 'secret_run' ? ' ' : '').trimEnd() : '';
-  // A Script call shows its JavaScript as written, beside its output.
-  const scriptSource = isScriptTool(event.toolName)
-    ? toolArgString(event.toolArgs, 'script')?.trimEnd()
-    : undefined;
   const [open, setOpen] = useState(false);
   // A previous render can be empty while the call still awaits its output.
   const [emptyDetail, setEmptyDetail] = useState<{
@@ -140,7 +133,7 @@ export function ToolLine({
     !detailEmpty &&
     // A row that names every tool it loaded has said all there is.
     !(namesEveryLoadedTool(event.toolName, event.toolArgs) && !error) &&
-    (out.length > 0 || Boolean(images?.length) || Boolean(scriptSource) || hasArgs);
+    (out.length > 0 || Boolean(images?.length) || hasArgs);
   // In visual-only mode a failure has no body to hide in, so it shows inline;
   // pictures always render, they are content rather than detail.
   const inlineError = !expandable && error && out.length > 0;
@@ -174,29 +167,25 @@ export function ToolLine({
   const toggle = () => {
     setOpen((o) => !o);
   };
-  let body: React.ReactNode;
-  if (scriptSource)
-    body = <ToolCallCard code={scriptSource} output={out} images={images} error={error} />;
-  else
-    body = (
-      <LazyBoundary
-        loading={<ChatSkeleton />}
-        error={
-          <FailureMessage text="This step's detail didn't load. Reload the window to try again." />
-        }
-      >
-        <ToolDetail
-          event={event}
-          output={out}
-          images={images}
-          error={error}
-          interrupted={interrupted}
-          onEmpty={() => {
-            if (!detailEmpty) setEmptyDetail({ args: event.toolArgs, output, images, running });
-          }}
-        />
-      </LazyBoundary>
-    );
+  const body = (
+    <LazyBoundary
+      loading={<ChatSkeleton />}
+      error={
+        <FailureMessage text="This step's detail didn't load. Reload the window to try again." />
+      }
+    >
+      <ToolDetail
+        event={event}
+        output={out}
+        images={images}
+        error={error}
+        interrupted={interrupted}
+        onEmpty={() => {
+          if (!detailEmpty) setEmptyDetail({ args: event.toolArgs, output, images, running });
+        }}
+      />
+    </LazyBoundary>
+  );
   return (
     <div>
       <RowLine>

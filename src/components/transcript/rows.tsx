@@ -42,6 +42,7 @@ import { SkillCard } from './skillCard';
 import { LazyBoundary } from '../ui/LazyBoundary';
 import { isQuestionTool, QuestionLine } from './questionLine';
 import { WebFetchCard, WebSearchCard } from './webCards';
+import { ScriptLine, splitScriptSteps } from './scriptCard';
 
 // A structured result whose call is out of view, as labelled fields.
 const ResultFields = lazy(() =>
@@ -203,6 +204,8 @@ export function summarizeTools(
   live = false,
 ): { label: string; icon: IconComponent } {
   const counts = emptyCounts();
+  // A script's steps are part of the script, not calls of their own.
+  events = splitScriptSteps(events).shown;
   for (const e of events) {
     if (e.kind === 'tool_call') countToolCall(counts, e);
   }
@@ -487,11 +490,12 @@ function foldStepRuns(rows: ToolRow[]): ReactNode[] {
 // Reads and searches render visual-only rows (file chips, no raw body), and a
 // consecutive burst of them merges into a single row.
 export function renderToolEvents(
-  events: TranscriptEvent[],
+  all: TranscriptEvent[],
   live = false,
   detailed = false,
   onOpenReviewFile?: OpenReviewFileHandler,
 ): ReactNode[] {
+  const { shown: events, stepsOf } = splitScriptSteps(all);
   const rows: ToolRow[] = [];
   const pushRow = (node: ReactElement, step?: ToolRow['step']) => {
     rows.push({ key: node.key ?? String(rows.length), node, step });
@@ -521,7 +525,22 @@ export function renderToolEvents(
       const { cat, detail } = toolMeta(e.toolName, e.toolArgs);
       // WebSearch's name matches the generic /search/ category, so route it by
       // name (not cat) to the readable result-card renderer.
-      if (isQuestionTool(e.toolName)) {
+      if (isScriptTool(e.toolName)) {
+        pushRow(
+          <ScriptLine
+            key={e.id}
+            event={e}
+            steps={stepsOf.get(e.toolUseId ?? '') ?? []}
+            output={result?.text}
+            images={result?.images}
+            error={isError}
+            interrupted={interrupted}
+            running={running}
+            forceOpen={detailed}
+          />,
+          step,
+        );
+      } else if (isQuestionTool(e.toolName)) {
         pushRow(
           <QuestionLine
             key={e.id}

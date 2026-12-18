@@ -1,8 +1,6 @@
 import { useContext, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { githubPrUrl, PROVIDER_KINDS, type TranscriptEvent } from '@droidex/protocol';
-import { PROVIDER_LABELS } from '../../features/providers/providerIdentity';
+import { githubPrUrl, type TranscriptEvent } from '@droidex/protocol';
 import {
-  describeToolCall,
   droidexTool,
   humanizeToolName,
   loadedToolsOf,
@@ -10,6 +8,7 @@ import {
   type DroidexTool,
   type LoadedTool,
 } from '../../lib/tools';
+import { pathFileName } from '../../lib/pathDisplay';
 import { Markdown } from '../Markdown';
 import { TranscriptImage } from '../media/TranscriptImage';
 import { Badge } from '../ui/Badge';
@@ -23,6 +22,15 @@ import { ProseFileLinks } from './ProseFileLink';
 import { FailedRow, FailureMessage, ToolOutput, ToolPanel, ToolScroll } from './row';
 import { ToolCallCard } from './commandCard';
 import { ToolActionsContext } from './toolActions';
+import { LIST_ITEMS_SHOWN, RecordList, RevealMore } from './toolLists';
+import {
+  fieldsOf,
+  harnessName,
+  isIdField,
+  readableScalar,
+  recordsOf,
+  type Fields,
+} from './toolValues';
 import { UsageCard } from './usageCard';
 
 /* What an expanded tool row shows: what the call was asked and what came of
@@ -30,23 +38,12 @@ import { UsageCard } from './usageCard';
    carry (a brief, a plan, a handoff); any other tool shows its arguments and
    its answer as labelled fields, never as raw JSON. Loaded on first expand. */
 
-type Fields = Record<string, unknown>;
-
-function fieldsOf(value: unknown): Fields {
-  return value && typeof value === 'object' && !Array.isArray(value) ? { ...value } : {};
-}
-
 function listOf(value: unknown): Fields[] {
   return Array.isArray(value) ? value.map(fieldsOf) : [];
 }
 
 function textOf(value: unknown): string | undefined {
   return typeof value === 'string' && value.trim() ? value.trim() : undefined;
-}
-
-function harnessName(value: unknown): string | undefined {
-  const kind = PROVIDER_KINDS.find((provider) => provider === value);
-  return kind ? PROVIDER_LABELS[kind] : undefined;
 }
 
 function clockTime(value: unknown): string | undefined {
@@ -113,14 +110,11 @@ function readableFailure(value: object): object {
 
 /* ── Labelled fields: any structured value, as words ── */
 
-const LIST_ITEMS_SHOWN = 8;
 const FIELDS_SHOWN = 4;
 const KEY_FIELDS = [
   'delivery',
   'status',
   'state',
-  'sessionId',
-  'threadId',
   'title',
   'name',
   'query',
@@ -139,8 +133,6 @@ const KEY_FIELDS = [
   'result',
   'branch',
 ];
-// Each "Show more" mounts at most this many more, so a huge list stays bounded.
-const LIST_ITEMS_PER_REVEAL = 25;
 const NESTING_SHOWN = 2;
 
 // A list or object holding only blanks says nothing either.
@@ -168,12 +160,20 @@ function DetailValue({ children, className }: { children: ReactNode; className?:
   );
 }
 
-function FieldValue({ value, depth }: { value: unknown; depth: number }) {
-  const scalar = scalarText(value);
-  if (scalar !== undefined) return <DetailValue>{linkify(scalar)}</DetailValue>;
+// `name` is the field the value sits in, which says how to read it: a time, a harness, a path.
+function FieldValue({ value, depth, name = '' }: { value: unknown; depth: number; name?: string }) {
+  const scalar = readableScalar(name, value);
+  if (scalar !== undefined)
+    return (
+      <DetailValue>
+        <span title={scalar.full}>{linkify(scalar.text)}</span>
+      </DetailValue>
+    );
   if (Array.isArray(value)) {
     const list: unknown[] = value;
     const items = list.filter((item) => !isBlank(item));
+    const records = recordsOf(items);
+    if (records) return <RecordList records={records} />;
     const scalars = items.map(scalarText);
     if (scalars.every((item) => item !== undefined))
       return <FieldValue value={scalars.join(', ')} depth={depth} />;
@@ -184,39 +184,6 @@ function FieldValue({ value, depth }: { value: unknown; depth: number }) {
     return <FieldList value={fieldsOf(value)} depth={depth + 1} />;
   }
   return null;
-}
-
-// A long list shows its first items and reveals the rest a batch at a time,
-// never cut off. The control stays where it is, so keyboard focus stays on it:
-// it shows more while any remain, then folds the list back.
-function RevealMore({
-  total,
-  count,
-  setCount,
-  initialCount = LIST_ITEMS_SHOWN,
-}: {
-  total: number;
-  count: number;
-  setCount: (count: number) => void;
-  initialCount?: number;
-}) {
-  if (total <= initialCount) return null;
-  const rest = Math.max(0, total - count);
-  return (
-    <Button
-      variant="ghost"
-      size="sm"
-      labelClassName="tabular-nums"
-      onClick={() => {
-        setCount(rest > 0 ? count + LIST_ITEMS_PER_REVEAL : initialCount);
-      }}
-    >
-      {rest === 0 && 'Show fewer'}
-      {rest > 0 && rest <= LIST_ITEMS_PER_REVEAL && `Show ${String(rest)} more`}
-      {rest > LIST_ITEMS_PER_REVEAL &&
-        `Show ${String(LIST_ITEMS_PER_REVEAL)} more · ${String(rest)} left`}
-    </Button>
-  );
 }
 
 function FieldItems({ items, depth }: { items: unknown[]; depth: number }) {
@@ -267,36 +234,55 @@ function FieldRow({ name, children }: { name: string; children: ReactNode }) {
   );
 }
 
-// `more` holds fields that only "Show more" reveals, after all of `value`.
-function FieldList({
-  value,
-  more = {},
-  depth = 0,
-}: {
-  value: Fields;
-  more?: Fields;
-  depth?: number;
-}) {
-  const entries = Object.entries(value).filter(([, item]) => !isBlank(item));
-  const hidden = Object.entries(more).filter(([, item]) => !isBlank(item));
+function FieldList({ value, depth = 0 }: { value: Fields; depth?: number }) {
+  // A plain `ok: true` only repeats that the call worked.
+  const all = Object.entries(value).filter(
+    ([key, item]) => !isBlank(item) && !(key === 'ok' && item === true),
+  );
+  // Lists of records read best across the whole panel, ahead of the fields.
+  const lists = all.flatMap(([key, item]) => {
+    const records = recordsOf(item);
+    return records ? [{ key, records }] : [];
+  });
+  const entries = all.filter(([key]) => !lists.some((list) => list.key === key));
   const shown = Math.min(FIELDS_SHOWN, entries.length);
   const [count, setCount] = useState(shown);
-  if (entries.length + hidden.length === 0) return null;
+  if (all.length === 0) return null;
+  const ids = entries.filter(([key, item]) => isIdField(key, item));
+  const named = entries.filter((entry) => !ids.includes(entry));
   const ordered = [
-    ...KEY_FIELDS.flatMap((key) => entries.filter(([name]) => name === key)),
-    ...entries.filter(([key]) => !KEY_FIELDS.includes(key)),
-    ...hidden,
+    ...KEY_FIELDS.flatMap((key) => named.filter(([name]) => name === key)),
+    ...named.filter(([key]) => !KEY_FIELDS.includes(key)),
+    ...ids,
   ];
   return (
-    <div className="space-y-1">
-      <dl className="space-y-1">
-        {ordered.slice(0, count).map(([key, item]) => (
-          <FieldRow key={key} name={key}>
-            <FieldValue value={item} depth={depth} />
-          </FieldRow>
-        ))}
-      </dl>
-      <RevealMore total={ordered.length} count={count} setCount={setCount} initialCount={shown} />
+    <div className="space-y-2.5">
+      {lists.map(({ key, records }) =>
+        lists.length === 1 ? (
+          <RecordList key={key} records={records} />
+        ) : (
+          <Section key={key} label={humanizeToolName(key)}>
+            <RecordList records={records} />
+          </Section>
+        ),
+      )}
+      {ordered.length > 0 && (
+        <div className="space-y-1">
+          <dl className="space-y-1">
+            {ordered.slice(0, count).map(([key, item]) => (
+              <FieldRow key={key} name={key}>
+                <FieldValue value={item} depth={depth} name={key} />
+              </FieldRow>
+            ))}
+          </dl>
+          <RevealMore
+            total={ordered.length}
+            count={count}
+            setCount={setCount}
+            initialCount={shown}
+          />
+        </div>
+      )}
     </div>
   );
 }
@@ -311,40 +297,50 @@ function AnswerView({ answer }: { answer: Answer }) {
 
 function callPreview(name: string | undefined, args: Fields, answer: Answer): ReactNode {
   const { server, tool } = splitToolName(name ?? '');
-  if (server !== 'droidex-sessions' || tool !== 'session_start')
-    return (
-      <>
-        <FieldList value={args} />
-        <AnswerView answer={answer} />
-      </>
-    );
-  // The one-line summary already names these, but a narrow column can clip it.
-  const summary = describeToolCall(name, args).object;
-  const summarized = ['title', 'harness', 'model'].filter((key) => {
-    const value = textOf(args[key]);
-    return value && summary.includes(value.replace(/\s+/g, ' '));
-  });
-  const more = Object.fromEntries(summarized.map((key) => [key, args[key]]));
-  const request = Object.fromEntries(
-    Object.entries(args).filter(([key]) => !summarized.includes(key)),
-  );
-  if (answer.kind !== 'value' || Array.isArray(answer.value))
-    return (
-      <>
-        <FieldList value={request} more={more} />
-        <AnswerView answer={answer} />
-      </>
-    );
-  const receipt = Object.fromEntries(
-    Object.entries(answer.value).filter(
-      ([key, value]) => !summarized.includes(key) || textOf(value) !== textOf(args[key]),
-    ),
-  );
+  if (server === 'droidex-sessions' && tool === 'session_start')
+    return <SessionStartPreview args={args} answer={answer} />;
   return (
     <>
-      <FieldList value={request} />
-      <FieldList value={receipt} more={more} depth={1} />
+      <FieldList value={args} />
+      <AnswerView answer={answer} />
     </>
+  );
+}
+
+const START_DELIVERY = new Map([
+  ['started', 'Started'],
+  ['waiting', 'Waiting to start'],
+]);
+
+// A started chat: the task it was given, how it runs, and where. The row's
+// summary already names it; what the chat resolved wins over what was asked.
+function SessionStartPreview({ args, answer }: { args: Fields; answer: Answer }) {
+  const receipt = answer.kind === 'value' ? fieldsOf(answer.value) : {};
+  const pick = (key: string) => textOf(receipt[key]) ?? textOf(args[key]);
+  const harness = pick('harness');
+  const effort = textOf(args.effort);
+  const folder = pick('folder');
+  const reportsBack = (receipt.report_back ?? args.report_back) === true;
+  return (
+    <div className="space-y-2">
+      {textOf(args.prompt) && <Prose text={textOf(args.prompt) ?? ''} />}
+      <MetaLine
+        parts={[
+          harness && (harnessName(harness) ?? harness),
+          pick('model'),
+          effort && `${humanizeToolName(effort)} effort`,
+          reportsBack ? 'Reports back here' : undefined,
+        ]}
+      />
+      <MetaLine
+        title={folder}
+        parts={[
+          START_DELIVERY.get(textOf(receipt.delivery) ?? ''),
+          textOf(receipt.branch) ?? textOf(args.worktree),
+          folder && pathFileName(folder),
+        ]}
+      />
+    </div>
   );
 }
 
@@ -360,7 +356,7 @@ function ResultEntries({ value }: { value: object }) {
       <dl className="space-y-1">
         {entries.slice(0, count).map(([key, item]) => (
           <FieldRow key={key} name={key}>
-            {isBlank(item) ? <Empty>None</Empty> : <FieldValue value={item} depth={1} />}
+            {isBlank(item) ? <Empty>None</Empty> : <FieldValue value={item} depth={1} name={key} />}
           </FieldRow>
         ))}
       </dl>
@@ -460,9 +456,13 @@ function ProseSections({ fields, labels }: { fields: Fields; labels: [string, st
   });
 }
 
-function MetaLine({ parts }: { parts: (string | undefined)[] }) {
+function MetaLine({ parts, title }: { parts: (string | undefined)[]; title?: string }) {
   const shown = parts.filter(Boolean);
-  return shown.length > 0 ? <p className="text-caption text-muted">{shown.join(' · ')}</p> : null;
+  return shown.length > 0 ? (
+    <p title={title} className="text-caption text-muted">
+      {shown.join(' · ')}
+    </p>
+  ) : null;
 }
 
 function ExternalLink({ url, children }: { url: string; children: ReactNode }) {

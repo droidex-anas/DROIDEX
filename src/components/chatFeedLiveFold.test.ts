@@ -221,19 +221,27 @@ test('a running fold names the step it ends on until a note follows it', () => {
   assert.equal(step([userMsg('go'), killCall]), 'Stopping a script');
 });
 
-test('Script tool lines render raw JavaScript instead of escaped JSON and summarize cleanly', () => {
+test('a script row folds in the steps it ran and keeps its source behind a toggle', () => {
   const scriptCall = ev({
     kind: 'tool_call',
     toolUseId: 's1',
     toolName: 'Script',
     toolArgs: { script: '// Check package versions\nconst x = "ok";' },
   });
+  const stepCall = ev({
+    kind: 'tool_call',
+    toolUseId: 's1-step-1',
+    parentToolUseId: 's1',
+    toolName: 'Execute',
+    toolArgs: { summary: 'Read the lockfile', command: 'cat package-lock.json' },
+  });
+  const stepResult = ev({ kind: 'tool_result', toolUseId: 's1-step-1', text: '{}' });
   const scriptResult = ev({
     kind: 'tool_result',
     toolUseId: 's1',
     text: 'done',
   });
-  const events = [userMsg('check configs'), scriptCall, scriptResult];
+  const events = [userMsg('check configs'), scriptCall, stepCall, stepResult, scriptResult];
   const detailed = renderToStaticMarkup(
     createElement(MessageFeed, {
       events,
@@ -244,9 +252,12 @@ test('Script tool lines render raw JavaScript instead of escaped JSON and summar
   );
   assert.match(detailed, /Ran script/);
   assert.match(detailed, /Check package versions/);
-  assert.match(detailed, /Show all/);
+  assert.match(detailed, /Read the lockfile/);
+  assert.match(detailed, />1 step</);
+  assert.match(detailed, />Script</);
+  assert.doesNotMatch(detailed, /cat package-lock\.json/, 'a step is not a command row of its own');
   assert.doesNotMatch(detailed, /\{&quot;script&quot;/);
-  assert.equal(summarizeTools([scriptCall], false).label, 'Ran 1 script');
+  assert.equal(summarizeTools([scriptCall, stepCall, stepResult], false).label, 'Ran 1 script');
   assert.equal(summarizeTools([scriptCall], true).label, 'Running 1 script');
   assert.equal(summarizeTools([read(), scriptCall], false).label, 'Explored tmp/live.ts, 1 script');
 });

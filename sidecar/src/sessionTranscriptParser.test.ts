@@ -348,6 +348,23 @@ test('a stored model-switch or usage-limit notice replays exactly as it was writ
   }
 });
 
+test('a stored script step replays naming the Script call it ran in', () => {
+  const [step] = replay({
+    role: 'assistant',
+    content: [
+      {
+        type: 'tool_use',
+        id: 'run-1-1',
+        name: 'Read',
+        input: { file_path: '/repo/a.ts' },
+        script_execution: { run_id: 'script-1', outer_tool_use_id: 'script-1' },
+      },
+    ],
+  });
+  assert.equal(step.kind, 'tool_call');
+  assert.equal(step.parentToolUseId, 'script-1');
+});
+
 test('a stored tool result keeps the pictures it was saved with', () => {
   // The app's own transcript files hold the saved paths beside the text.
   const result = replay({

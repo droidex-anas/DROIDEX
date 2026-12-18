@@ -172,6 +172,7 @@ function assistantBlockEvent(
       // (duplicate-label spawns would otherwise fall back to label match).
       toolUseId: stringValue(block.id),
       pollsChildSessionId: stringValue(block.pollsChildSessionId),
+      parentToolUseId: stringValue(objectValue(block.script_execution)?.outer_tool_use_id),
       ...(block.interrupted === true ? { interrupted: true } : {}),
       ...canvas,
       ...(canvas.canvasActivity && occurrenceId ? { id: occurrenceId } : {}),

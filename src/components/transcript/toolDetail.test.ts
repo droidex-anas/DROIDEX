@@ -94,13 +94,14 @@ test('any other tool shows its arguments and answer as labelled fields, never JS
   assert.doesNotMatch(html, RAW_JSON);
 });
 
-test('starting a chat previews the prompt and the receipt fields missing from the summary', () => {
+test('starting a chat previews the prompt, how it runs and the receipt in words', () => {
   const html = render(
     call('mcp__droidex-sessions__session_start', {
       title: 'Preview the app',
       prompt: 'Use an isolated profile.',
       harness: 'codex',
       model: 'gpt-6.2-sol',
+      effort: 'high',
     }),
     JSON.stringify({
       ok: true,
@@ -108,14 +109,38 @@ test('starting a chat previews the prompt and the receipt fields missing from th
       title: 'Preview the app',
       harness: 'codex',
       model: 'gpt-6.2-sol',
+      folder: '/Users/me/projects/app',
       delivery: 'waiting',
     }),
   );
   assert.match(html, /Use an isolated profile/);
-  assert.match(html, />s123</);
-  assert.match(html, />waiting</);
-  assert.doesNotMatch(html, />Title<|>Harness<|>Model</);
-  assert.match(html, />Show 3 more</);
+  assert.match(html, />Codex · gpt-6.2-sol · High effort</);
+  assert.match(html, /title="\/Users\/me\/projects\/app"[^>]*>Waiting to start · app</);
+  assert.doesNotMatch(html, /s123/);
+});
+
+test('a list of records reads as one line each, with ids and exact values in the hover', () => {
+  const updated = new Date(Date.now() - 2 * 24 * 3_600_000).toISOString();
+  const html = render(
+    call('mcp__droidex-sessions__session_list', {}),
+    JSON.stringify({
+      ok: true,
+      sessions: [
+        {
+          sessionId: '4594f7cf-343e-4151-b67a-fa8031e99ae0',
+          title: 'Fix the login page',
+          status: 'Working',
+          harness: 'droid',
+          folder: '/Users/me/projects/web',
+          updated,
+        },
+      ],
+    }),
+  );
+  assert.match(html, />Fix the login page</);
+  assert.match(html, />Working · Droid · web · 2d ago</);
+  assert.match(html, /title="Session id: 4594f7cf-343e-4151-b67a-fa8031e99ae0/);
+  assert.doesNotMatch(html, />4594f7cf|>Ok<|>Session id</);
 });
 
 test('a refusal shows its words, not the error object', () => {
