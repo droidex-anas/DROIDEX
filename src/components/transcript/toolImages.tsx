@@ -3,6 +3,7 @@ import type { TranscriptEvent } from '@droidex/protocol';
 import { isImagePath } from '../../lib/localImage';
 import { resolveFilePath } from '../../lib/pathDisplay';
 import { describeToolCall, isListingTool, toolMeta } from '../../lib/tools';
+import { toolCallIndexKey } from '../../lib/transcriptIngestion';
 import { ImageStrip } from '../media/ImageStrip';
 import { useProseWorkspaceRoot } from './ProseFileLink';
 
@@ -14,16 +15,16 @@ import { useProseWorkspaceRoot } from './ProseFileLink';
  * puts a file on screen.
  */
 export function toolEventImages(events: readonly TranscriptEvent[]): string[] {
-  const calls = new Map(
-    events.flatMap((event) =>
-      event.kind === 'tool_call' && event.toolUseId ? [[event.toolUseId, event] as const] : [],
-    ),
-  );
+  // As the feed pairs them: a result answers the latest call with its id from
+  // the same source.
+  const latestCall = new Map<string, TranscriptEvent>();
   const images = events.flatMap((event) => {
+    const key = event.toolUseId && toolCallIndexKey(event.sourceSessionId, event.toolUseId);
+    if (event.kind === 'tool_call' && key) latestCall.set(key, event);
     if (event.kind !== 'tool_result') return [];
     if (event.images?.length) return event.images;
-    if (event.isError || event.interrupted || !event.toolUseId) return [];
-    const call = calls.get(event.toolUseId);
+    if (event.isError || event.interrupted || !key) return [];
+    const call = latestCall.get(key);
     if (!call || isListingTool(call.toolName)) return [];
     if (toolMeta(call.toolName, call.toolArgs).cat !== 'read') return [];
     const { object, objectKind } = describeToolCall(call.toolName, call.toolArgs);

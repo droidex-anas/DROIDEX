@@ -29,6 +29,10 @@ test('a run shows the pictures its finished calls returned or read, each once', 
     event({ toolUseId: 'query', toolName: 'read_docs', toolArgs: { query: 'logo.png' } }),
     event({ kind: 'tool_result', toolUseId: 'query', text: 'No page found' }),
     event({ kind: 'tool_result', toolUseId: 'again', images: ['/store/tool-a.png'] }),
+    // A result answers the latest call with its id so far, not a later reuse.
+    read('reused', '/tmp/f.png'),
+    event({ kind: 'tool_result', toolUseId: 'reused', text: '' }),
+    read('reused', '/tmp/g.ts'),
   ];
-  assert.deepEqual(toolEventImages(events), ['/store/tool-a.png', '/tmp/b.png']);
+  assert.deepEqual(toolEventImages(events), ['/store/tool-a.png', '/tmp/b.png', '/tmp/f.png']);
 });
