@@ -58,18 +58,23 @@ export function useLibrary(): UseLibraryResult {
   const refresh = useCallback(() => loadSnapshot(true), [loadSnapshot]);
 
   useEffect(() => {
-    const unsubscribeSnapshot = subscribeLibrarySnapshot((next) => {
-      requestSeq.current += 1;
-      setSnapshotState(next);
-      if (next !== null) {
-        setLoading(false);
-        setError(null);
-      } else {
-        setLoading(true);
-        setError(null);
-        void loadSnapshot(false);
-      }
-    });
+    const unsubscribeSnapshot = subscribeLibrarySnapshot(
+      (next) => {
+        requestSeq.current += 1;
+        setSnapshotState(next);
+        if (next !== null) {
+          setLoading(false);
+          setError(null);
+        } else {
+          setLoading(true);
+          setError(null);
+          void loadSnapshot(false);
+        }
+      },
+      (cause) => {
+        setError(cause.message || 'Could not load Library.');
+      },
+    );
     const unsubscribeHttpInfo = subscribeBridgeHttpInfo((info) => {
       setHttpInfo(info);
     });
@@ -82,7 +87,10 @@ export function useLibrary(): UseLibraryResult {
     if (isLibrarySnapshotStale()) {
       void loadSnapshot(false);
     }
-    if (!getCachedBridgeHttpInfo()) {
+    const cachedInfo = getCachedBridgeHttpInfo();
+    if (cachedInfo) {
+      setHttpInfo(cachedInfo);
+    } else {
       void loadBridgeHttpInfo().catch(() => {
         /* desktop bridge unavailable */
       });

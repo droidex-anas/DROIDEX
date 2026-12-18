@@ -253,7 +253,11 @@ export class HistoryPersistence {
   }
 
   durableSessionIds(): ReadonlySet<string> {
-    return new Set(this.core.appSessionIds());
+    const ids = new Set<string>();
+    for (const id of this.core.appSessionIds()) {
+      if (!this.durability.isSummaryPendingDurability(id)) ids.add(id);
+    }
+    return ids;
   }
 
   recordEvent(event: TranscriptEvent): void {

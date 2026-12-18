@@ -40,15 +40,24 @@ let defaultSnapshotFetchSeq = 0;
 let runtimeGeneration = 0;
 let lastDirectSnapshotAt = 0;
 let changeTimer: ReturnType<typeof globalThis.setTimeout> | null = null;
+interface LibrarySnapshotSubscriber {
+  onSnapshot: (snapshot: LibrarySnapshot | null) => void;
+  onError?: (error: Error) => void;
+}
+
 let cacheSubscriptionsBound = false;
-const snapshotListeners = new Set<(snapshot: LibrarySnapshot | null) => void>();
+const snapshotListeners = new Set<LibrarySnapshotSubscriber>();
 
 function notifyHttpInfoListeners(): void {
   for (const listener of httpInfoListeners) listener(cachedHttpInfo);
 }
 
 function notifySnapshotListeners(): void {
-  for (const listener of snapshotListeners) listener(cachedSnapshot);
+  for (const listener of snapshotListeners) listener.onSnapshot(cachedSnapshot);
+}
+
+function notifySnapshotErrorListeners(error: Error): void {
+  for (const listener of snapshotListeners) listener.onError?.(error);
 }
 
 export function getCachedBridgeHttpInfo(): BridgeHttpInfo | null {
@@ -119,11 +128,16 @@ function clearCachedLibrarySnapshot(): void {
 
 export function subscribeLibrarySnapshot(
   listener: (snapshot: LibrarySnapshot | null) => void,
+  onError?: (error: Error) => void,
 ): () => void {
   ensureLibraryCacheSubscriptions();
-  snapshotListeners.add(listener);
+  const subscriber: LibrarySnapshotSubscriber = {
+    onSnapshot: listener,
+    ...(onError ? { onError } : {}),
+  };
+  snapshotListeners.add(subscriber);
   return () => {
-    snapshotListeners.delete(listener);
+    snapshotListeners.delete(subscriber);
   };
 }
 
@@ -143,8 +157,18 @@ function ensureLibraryCacheSubscriptions(): void {
         return;
       }
       if (!isLibrarySnapshotStale()) return;
-      void fetchLibrarySnapshot().catch(() => {
-        /* ignore background refresh failure; mounted views handle explicit refresh errors */
+      const startedGen = snapshotGeneration;
+      const startedRuntime = runtimeGeneration;
+      void fetchLibrarySnapshot().catch((cause: unknown) => {
+        if (
+          startedRuntime !== runtimeGeneration ||
+          startedGen !== snapshotGeneration ||
+          !isLibrarySnapshotStale()
+        ) {
+          return;
+        }
+        const error = cause instanceof Error ? cause : new Error('Could not load Library.');
+        notifySnapshotErrorListeners(error);
       });
     }, MOUNTED_CHANGE_COALESCE_MS);
   });

@@ -1,3 +1,4 @@
+import { unlink } from 'node:fs/promises';
 import type {
   ClientCommand,
   DroidProfile,
@@ -110,10 +111,10 @@ export class SessionHistoryQueries {
   async importNative(
     cmd: Extract<ClientCommand, { type: 'sessions.importNative' }>,
   ): Promise<void> {
-    const key =
-      cmd.provider === 'droid'
-        ? `${cmd.provider}:${cmd.droidProfile ?? ''}:${cmd.nativeSessionId}`
-        : `${cmd.provider}:${cmd.nativeSessionId}`;
+    // Serialize by nativeSessionId across providers and Droid profiles because
+    // Claude/OpenCode share providerSessionsDir()/<id>.jsonl and Droid profiles
+    // share session_file_cache keyed by providerSessionId.
+    const key = cmd.nativeSessionId;
     const prior = this.inFlightImports.get(key);
     const run = (async () => {
       if (prior) await prior;
@@ -188,16 +189,18 @@ export class SessionHistoryQueries {
     return summary;
   }
 
-  private async indexAndClaimImportedSession(
-    providerSessionId: string,
+  private async claimIndexedImportedSession(
     appSessionId: string,
-    path: string,
     missingMessage: string,
+    validateSummary: (summary: SessionSummary) => void,
   ): Promise<SessionSummary> {
-    await this.d.indexSessionFiles({ providerSessionId, path });
+    const indexed = this.d.resolveSummary(appSessionId);
+    if (!indexed) throw new Error(missingMessage);
+    validateSummary(indexed);
     const stored = await this.d.updateStoredSummary(appSessionId, {});
     const session = this.d.resolveSummary(stored?.appSessionId ?? appSessionId);
     if (!session) throw new Error(missingMessage);
+    validateSummary(session);
     return session;
   }
 
@@ -220,15 +223,16 @@ export class SessionHistoryQueries {
     ) {
       throw new Error('A different session with this ID is already tracked in DROIDEX.');
     }
-    const session = await this.indexAndClaimImportedSession(
+    await this.d.indexSessionFiles({ providerSessionId: nativeSessionId, path: located.path });
+    const session = await this.claimIndexedImportedSession(
       nativeSessionId,
-      nativeSessionId,
-      located.path,
       'This Droid session has no completed conversation to import.',
+      (summary) => {
+        if (summary.provider !== 'droid' || summary.droidProfile !== droidProfile) {
+          throw new Error('This Droid session belongs to a different profile.');
+        }
+      },
     );
-    if (session.provider !== 'droid' || session.droidProfile !== droidProfile) {
-      throw new Error('This Droid session belongs to a different profile.');
-    }
     return { session };
   }
 
@@ -245,16 +249,37 @@ export class SessionHistoryQueries {
       throw new Error('A session from another provider already uses this ID in DROIDEX.');
     }
     const written = await writeImportedProviderTranscriptFile(transcript);
-    const session = await this.indexAndClaimImportedSession(
-      transcript.providerSessionId,
-      transcript.appSessionId,
-      written.path,
-      'The imported session could not be indexed.',
-    );
-    if (session.provider !== provider) {
-      throw new Error('A session from another provider already uses this ID in DROIDEX.');
+    let indexed = false;
+    try {
+      await this.d.indexSessionFiles({
+        providerSessionId: transcript.providerSessionId,
+        path: written.path,
+      });
+      indexed = true;
+      const session = await this.claimIndexedImportedSession(
+        transcript.appSessionId,
+        'The imported session could not be indexed.',
+        (summary) => {
+          if (summary.provider !== provider) {
+            throw new Error('A session from another provider already uses this ID in DROIDEX.');
+          }
+        },
+      );
+      return { session, ...(written.alreadyExisted ? { alreadyImported: true } : {}) };
+    } catch (error) {
+      if (!written.alreadyExisted) {
+        await unlink(written.path).catch(() => undefined);
+        if (indexed) {
+          await this.d
+            .indexSessionFiles({
+              providerSessionId: transcript.providerSessionId,
+              path: written.path,
+            })
+            .catch(() => undefined);
+        }
+      }
+      throw error;
     }
-    return { session, ...(written.alreadyExisted ? { alreadyImported: true } : {}) };
   }
 
   // Reads the stored .jsonl files straight from disk, so the export is

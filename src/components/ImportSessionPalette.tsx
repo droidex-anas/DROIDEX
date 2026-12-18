@@ -6,7 +6,7 @@ import {
   PROVIDER_LABELS,
   PROVIDER_MARKS,
 } from '../features/providers/providerIdentity';
-import { useStoreDispatch, useStoreSelector } from '../hooks/useStore';
+import { useStoreApi, useStoreDispatch, useStoreSelector } from '../hooks/useStore';
 import { importNativeSession, listNativeSessions } from '../lib/nativeSessionImport';
 import { formatRelativeTime } from '../lib/time';
 import { toast } from '../lib/toast';
@@ -123,6 +123,8 @@ function ImportSessionRow({
 
 export default function ImportSessionPalette() {
   const dispatch = useStoreDispatch();
+  const store = useStoreApi();
+  const isOpen = useStoreSelector((current) => current.importSessionOpen);
   const activeCwd = useStoreSelector((current) => {
     const activeSession = current.activeAppSessionId
       ? current.sessions[current.activeAppSessionId]
@@ -151,6 +153,10 @@ export default function ImportSessionPalette() {
       dismissedRef.current = true;
     };
   }, []);
+
+  useEffect(() => {
+    if (!isOpen) dismissedRef.current = true;
+  }, [isOpen]);
 
   const scopedCwd = scopeToWorkspace && activeCwd ? activeCwd : undefined;
 
@@ -209,7 +215,7 @@ export default function ImportSessionPalette() {
             dispatch({ type: 'ADD_WORKSPACE', cwd: session.cwd });
           }
           dispatch({ type: 'SESSION_UPDATED', session });
-          if (!dismissedRef.current) {
+          if (mountedRef.current && !dismissedRef.current && store.getState().importSessionOpen) {
             dispatch({ type: 'SET_ACTIVE_SESSION', id: session.appSessionId });
             dispatch({ type: 'SELECT_CHILD', selection: null });
             close();
@@ -227,7 +233,7 @@ export default function ImportSessionPalette() {
           toast.error(message);
         });
     },
-    [importingKey, loading, error, dispatch, close],
+    [importingKey, loading, error, dispatch, store, close],
   );
 
   const navKey = `${providerFilter}:${scopedCwd ?? ''}:${query}`;

@@ -488,3 +488,153 @@ test('native listing filters unsafe IDs across providers, handles >256 KiB Codex
     cleanup();
   }
 });
+
+test('Droid duplicate ranking respects limit, OpenCode fallback keeps all text parts, and >16 MiB prompts import cleanly', async () => {
+  const { sources, cleanup } = createFixtureRoot();
+  try {
+    // 1. Droid: Alt A (t=30) + Main B (t=20) + Main A (t=10) with limit: 1 must return Main B, not older Main A.
+    const mainSlug = join(sources.droidMainSessionsDir, '-Users-dev-repo');
+    const altSlug = join(sources.droidAltRoots[0]!.root, '-Users-dev-repo');
+    const makeDroid = (id: string, title: string) => [
+      { type: 'session_start', id, cwd: '/Users/dev/repo', title },
+      {
+        type: 'message',
+        id: 'm1',
+        message: { role: 'user', content: [{ type: 'text', text: 'Hi' }] },
+      },
+      {
+        type: 'message',
+        id: 'm2',
+        message: { role: 'assistant', content: [{ type: 'text', text: 'Yo' }] },
+      },
+    ];
+    writeJsonl(join(altSlug, 'dup-a.jsonl'), makeDroid('dup-a', 'Alt A'), 1_775_800_030_000);
+    writeJsonl(join(mainSlug, 'only-b.jsonl'), makeDroid('only-b', 'Main B'), 1_775_800_020_000);
+    writeJsonl(join(mainSlug, 'dup-a.jsonl'), makeDroid('dup-a', 'Main A'), 1_775_800_010_000);
+
+    const top1 = await listNativeSessions({ provider: 'droid', limit: 1 }, sources);
+    assert.deepEqual(
+      top1.map((c) => [c.nativeSessionId, c.title]),
+      [['only-b', 'Main B']],
+    );
+    const top2 = await listNativeSessions({ provider: 'droid', limit: 2 }, sources);
+    assert.deepEqual(
+      top2.map((c) => [c.nativeSessionId, c.title]),
+      [
+        ['only-b', 'Main B'],
+        ['dup-a', 'Main A'],
+      ],
+    );
+
+    // 2. OpenCode fallback user message (>4,000 rows deep) with multiple text parts preserves all parts.
+    const db = createOpenCodeDb(sources.opencodeDbPath);
+    try {
+      db.prepare(
+        'INSERT INTO session (id, parent_id, title, directory, time_created, time_updated) VALUES (?, NULL, ?, ?, ?, ?)',
+      ).run('oc-multipart-fallback', 'New session - 2026', '/Users/dev/repo', 1, 1_775_800_050_000);
+      const insMsg = db.prepare(
+        'INSERT INTO message (id, session_id, time_created, data) VALUES (?, ?, ?, ?)',
+      );
+      const insPart = db.prepare(
+        'INSERT INTO part (id, message_id, session_id, time_created, data) VALUES (?, ?, ?, ?, ?)',
+      );
+      db.exec('BEGIN');
+      insMsg.run('u-0', 'oc-multipart-fallback', 1_000, JSON.stringify({ role: 'user' }));
+      insPart.run(
+        'p-0a',
+        'u-0',
+        'oc-multipart-fallback',
+        1_001,
+        JSON.stringify({ type: 'text', text: 'Part one context' }),
+      );
+      insPart.run(
+        'p-0b',
+        'u-0',
+        'oc-multipart-fallback',
+        1_002,
+        JSON.stringify({ type: 'text', text: 'Part two instructions' }),
+      );
+      for (let i = 0; i < 4_005; i += 1) {
+        const msgId = `a-${String(i).padStart(4, '0')}`;
+        const ts = 2_000 + i;
+        insMsg.run(msgId, 'oc-multipart-fallback', ts, JSON.stringify({ role: 'assistant' }));
+        insPart.run(
+          `pa-${String(i).padStart(4, '0')}`,
+          msgId,
+          'oc-multipart-fallback',
+          ts,
+          JSON.stringify({ type: 'text', text: `Reply ${String(i)}` }),
+        );
+      }
+      db.exec('COMMIT');
+    } finally {
+      db.close();
+    }
+    const ocFallback = await buildImportedProviderTranscript(
+      { provider: 'opencode', nativeSessionId: 'oc-multipart-fallback' },
+      sources,
+    );
+    const parsedFallback = JSON.parse(ocFallback.lines[1] ?? '{}') as {
+      message?: { content?: { text?: string }[] };
+    };
+    assert.equal(
+      parsedFallback.message?.content?.[0]?.text,
+      'Part one context\n\nPart two instructions',
+    );
+
+    // 3. Claude and Codex single-prompt sessions exceeding MAX_JSONL_LINE_BYTES (16 MiB) both list and import.
+    const huge17MiB = 'a'.repeat(16 * 1024 * 1024 + 4_096);
+    writeJsonl(
+      join(sources.claudeProjectsDir, '-Users-dev-repo', 'claude-17mb.jsonl'),
+      [
+        {
+          type: 'user',
+          uuid: 'u-big',
+          sessionId: 'claude-17mb',
+          cwd: '/Users/dev/repo',
+          timestamp: '2026-04-01T10:00:00.000Z',
+          message: { role: 'user', content: `Giant Claude prompt\n${huge17MiB}` },
+        },
+      ],
+      1_775_800_060_000,
+    );
+    const claudeListed = await listNativeSessions({ provider: 'claude' }, sources);
+    assert.equal(claudeListed[0]?.nativeSessionId, 'claude-17mb');
+    const claudeImported = await buildImportedProviderTranscript(
+      { provider: 'claude', nativeSessionId: 'claude-17mb' },
+      sources,
+    );
+    assert.equal(claudeImported.title, 'Giant Claude prompt');
+    assert.match(claudeImported.lines[1] ?? '', /Giant Claude prompt/);
+    assert.match(claudeImported.lines[1] ?? '', /[truncated]/);
+
+    const codexBigId = '019d0000-0000-7000-8000-000000000170';
+    writeJsonl(
+      join(sources.codexSessionsDir, '2026', '04', `rollout-${codexBigId}.jsonl`),
+      [
+        { type: 'session_meta', payload: { id: codexBigId, cwd: '/Users/dev/repo' } },
+        {
+          type: 'response_item',
+          timestamp: '2026-04-01T10:00:00.000Z',
+          payload: {
+            type: 'message',
+            role: 'user',
+            content: [{ type: 'input_text', text: `Giant Codex prompt\n${huge17MiB}` }],
+          },
+        },
+      ],
+      1_775_800_065_000,
+    );
+    const codexListed = await listNativeSessions({ provider: 'codex' }, sources);
+    assert.equal(codexListed[0]?.nativeSessionId, codexBigId);
+    const codexImported = await buildImportedProviderTranscript(
+      { provider: 'codex', nativeSessionId: codexBigId },
+      sources,
+    );
+    assert.equal(codexImported.title, 'Giant Codex prompt');
+    assert.match(codexImported.lines[1] ?? '', /Giant Codex prompt/);
+    assert.match(codexImported.lines[1] ?? '', /[truncated]/);
+  } finally {
+    cleanup();
+  }
+});

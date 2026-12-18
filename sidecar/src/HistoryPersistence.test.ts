@@ -5,7 +5,9 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import test, { type TestContext } from 'node:test';
 
-import { HistoryIndex, type PersistedChildSession } from './history.js';
+import { droidexHistoryDir } from './droidexPaths.js';
+import { HistoryIndex, SESSION_INDEX_FILENAME, type PersistedChildSession } from './history.js';
+import { HistoryPersistenceDatabase } from './historyPersistenceDatabase.js';
 import { HistoryPersistence, type HistoryPersistenceOptions } from './HistoryPersistence.js';
 import { sqliteFts5UnavailableSkipReason } from './historySearchSchema.js';
 import type { HistoryPersistenceClient, HistorySearchClient } from './HistoryWorkerClient.js';
@@ -570,4 +572,37 @@ test('the search worker starts only when warmed or first searched, never for per
   await persistence.searchSessions('needle');
   assert.equal(searchWorkersCreated, 1);
   assert.equal(searchCalls, 1);
+});
+
+test('durableSessionIds excludes a committed summary until its durability checkpoint succeeds', async (t) => {
+  let failBarrier = true;
+  const lease = { owner: 'test-lease', generation: 1, processId: process.pid };
+  const { persistence } = openPersistence(t, {
+    persistenceClient: stubPersistenceClient({
+      startPersist: (batch) => {
+        const writer = new HistoryPersistenceDatabase(
+          join(droidexHistoryDir(), SESSION_INDEX_FILENAME),
+        );
+        try {
+          writer.persist(batch, lease);
+        } finally {
+          writer.close();
+        }
+        return { promise: Promise.resolve(persistResult(batch)) };
+      },
+      startDurabilityBarrier: () => ({
+        promise: failBarrier
+          ? Promise.reject(new Error('checkpoint failed'))
+          : Promise.resolve({ durable: true } as const),
+      }),
+    }),
+    searchClient: stubSearchClient(),
+  });
+  persistence.syncSummaries([summary({ appSessionId: 'uncheckpointed-import' })]);
+  await assert.rejects(async () => await persistence.flush(), /checkpoint failed/);
+  assert.equal(persistence.durableSessionIds().has('uncheckpointed-import'), false);
+
+  failBarrier = false;
+  await persistence.flush();
+  assert.equal(persistence.durableSessionIds().has('uncheckpointed-import'), true);
 });

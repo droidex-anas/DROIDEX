@@ -6,6 +6,7 @@ import {
   fetchLibrarySnapshot,
   getCachedLibrarySnapshot,
   setCachedLibrarySnapshot,
+  subscribeLibrarySnapshot,
 } from './libraryClient';
 
 function snapshotFixture(label: string): LibrarySnapshot {
@@ -29,7 +30,7 @@ function snapshotFixture(label: string): LibrarySnapshot {
   } as unknown as LibrarySnapshot;
 }
 
-test('an older in-flight fetchLibrarySnapshot cannot overwrite a newer direct snapshot or newer forced fetch', async () => {
+test('an older in-flight fetchLibrarySnapshot cannot overwrite a newer direct snapshot or newer forced fetch', async (t) => {
   const originalSend = bridge.send;
   const originalSubscribe = bridge.subscribe;
   const listeners = new Set<(event: ServerEvent) => void>();
@@ -77,6 +78,39 @@ test('an older in-flight fetchLibrarySnapshot cannot overwrite a newer direct sn
     emitSnapshot(reqOld, snapshotFixture('older-force'));
     await olderForce;
     assert.equal(getCachedLibrarySnapshot()?.profile.name, 'newer-force');
+
+    // 3. Mounted library.changed background refresh errors propagate to subscribers.
+    const errors: string[] = [];
+    const unsubscribe = subscribeLibrarySnapshot(
+      () => undefined,
+      (error) => {
+        errors.push(error.message);
+      },
+    );
+    t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() });
+    try {
+      const sentBefore = sent.length;
+      // Advance past MOUNTED_CHANGE_COALESCE_MS * 2 (360ms) since lastDirectSnapshotAt.
+      t.mock.timers.tick(400);
+      for (const fn of listeners) fn({ type: 'library.changed' });
+      t.mock.timers.tick(200);
+      assert.equal(sent.length, sentBefore + 1);
+      const refreshReq = sent.at(-1)!.requestId;
+      for (const fn of listeners) {
+        fn({
+          type: 'library.error',
+          requestId: refreshReq,
+          message: 'Library refresh failed',
+        });
+      }
+      await new Promise<void>((resolve) => {
+        setImmediate(resolve);
+      });
+      assert.deepEqual(errors, ['Library refresh failed']);
+    } finally {
+      unsubscribe();
+      t.mock.timers.reset();
+    }
   } finally {
     bridge.send = originalSend;
     bridge.subscribe = originalSubscribe;

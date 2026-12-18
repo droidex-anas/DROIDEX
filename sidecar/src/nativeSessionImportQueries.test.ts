@@ -1,5 +1,13 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  rmSync,
+  utimesSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -7,6 +15,7 @@ import test from 'node:test';
 
 import type { ServerEvent, SessionSummary } from '@droidex/protocol';
 import { assertValidBridgeCommand } from './bridgeCommandValidation.js';
+import { providerSessionsDir } from './droidexPaths.js';
 import {
   buildImportedProviderTranscript,
   listNativeSessions,
@@ -472,6 +481,265 @@ test('OpenCode listing skips malformed JSON rows without hiding healthy sessions
     assert.match(transcript.lines[1] ?? '', /OpenCode turn 20/);
     assert.match(transcript.lines[transcript.lines.length - 1] ?? '', /OpenCode turn 4019/);
   } finally {
+    cleanup();
+  }
+});
+
+test('SessionHistoryQueries serializes colliding cross-provider and cross-profile imports and cleans up failed Codex writes', async () => {
+  const { root, sources, cleanup } = createFixtureRoot();
+  const prevUserData = process.env.DROIDEX_USER_DATA_DIR;
+  process.env.DROIDEX_USER_DATA_DIR = join(root, 'user-data');
+  try {
+    // 1. Claude + OpenCode sharing nativeSessionId "shared-ext".
+    writeJsonl(
+      join(sources.claudeProjectsDir, '-Users-dev-repo', 'shared-ext.jsonl'),
+      [
+        {
+          type: 'user',
+          uuid: 'u-1',
+          sessionId: 'shared-ext',
+          cwd: '/Users/dev/repo',
+          message: { role: 'user', content: 'Claude prompt' },
+        },
+        {
+          type: 'assistant',
+          uuid: 'a-1',
+          sessionId: 'shared-ext',
+          message: { role: 'assistant', content: [{ type: 'text', text: 'Claude reply' }] },
+        },
+      ],
+      1_775_650_000_000,
+    );
+    const db = new DatabaseSync(sources.opencodeDbPath);
+    try {
+      db.exec(`
+        CREATE TABLE session (id TEXT PRIMARY KEY, parent_id TEXT, title TEXT, directory TEXT, time_created INTEGER, time_updated INTEGER);
+        CREATE TABLE message (id TEXT PRIMARY KEY, session_id TEXT NOT NULL, time_created INTEGER NOT NULL, data TEXT NOT NULL);
+        CREATE TABLE part (id TEXT PRIMARY KEY, message_id TEXT NOT NULL, session_id TEXT NOT NULL, time_created INTEGER NOT NULL, data TEXT NOT NULL);
+      `);
+      db.prepare('INSERT INTO session VALUES (?, NULL, ?, ?, ?, ?)').run(
+        'shared-ext',
+        'OpenCode colliding',
+        '/Users/dev/repo',
+        1,
+        1_775_650_000_000,
+      );
+      db.prepare('INSERT INTO message VALUES (?, ?, ?, ?)').run(
+        'm1',
+        'shared-ext',
+        1,
+        JSON.stringify({ role: 'user' }),
+      );
+      db.prepare('INSERT INTO part VALUES (?, ?, ?, ?, ?)').run(
+        'p1',
+        'm1',
+        'shared-ext',
+        1,
+        JSON.stringify({ type: 'text', text: 'OpenCode prompt' }),
+      );
+    } finally {
+      db.close();
+    }
+
+    // 2. Droid Main + Alt sharing nativeSessionId "shared-droid".
+    const droidRows = [
+      { type: 'session_start', id: 'shared-droid', cwd: '/Users/dev/repo', title: 'Droid chat' },
+      {
+        type: 'message',
+        id: 'm1',
+        message: { role: 'user', content: [{ type: 'text', text: 'Hi' }] },
+      },
+      {
+        type: 'message',
+        id: 'm2',
+        message: { role: 'assistant', content: [{ type: 'text', text: 'Yo' }] },
+      },
+    ];
+    writeJsonl(
+      join(sources.droidMainSessionsDir, '-Users-dev-repo', 'shared-droid.jsonl'),
+      droidRows,
+      1_775_650_000_000,
+    );
+    writeJsonl(
+      join(sources.droidAltRoots[0]!.root, '-Users-dev-repo', 'shared-droid.jsonl'),
+      droidRows,
+      1_775_650_005_000,
+    );
+
+    // 3. Codex session for orphan cleanup test.
+    const codexThreadId = '019d0000-0000-7000-8000-000000000099';
+    writeJsonl(
+      join(sources.codexSessionsDir, '2026', '04', `rollout-${codexThreadId}.jsonl`),
+      [
+        { type: 'session_meta', payload: { id: codexThreadId, cwd: '/Users/dev/repo' } },
+        {
+          type: 'response_item',
+          payload: {
+            type: 'message',
+            role: 'user',
+            content: [{ type: 'input_text', text: 'Codex orphan check' }],
+          },
+        },
+      ],
+      1_775_650_000_000,
+    );
+
+    const events: ServerEvent[] = [];
+    const tracked = new Map<string, SessionSummary>();
+    const indexedPaths: string[] = [];
+    let claimCalls = 0;
+    let failNextClaim = false;
+
+    const queries = new SessionHistoryQueries({
+      searchSessions: () => Promise.resolve({ results: [], indexingIncomplete: false }),
+      resolveSummary: (id) => tracked.get(id),
+      whenBootReconciled: () => Promise.resolve(),
+      nativeSessionLookup:
+        () =>
+        ({ provider, nativeSessionId, droidProfile }) => {
+          for (const s of tracked.values()) {
+            if (
+              s.provider === provider &&
+              (provider !== 'droid' || s.droidProfile === droidProfile) &&
+              (s.appSessionId === nativeSessionId ||
+                s.providerSessionId === nativeSessionId ||
+                s.resumeId === nativeSessionId)
+            ) {
+              return s.appSessionId;
+            }
+          }
+          return undefined;
+        },
+      indexSessionFiles: async (change) => {
+        if (!change) return;
+        indexedPaths.push(change.path);
+        // Yield across a microtask boundary so concurrent imports would interleave if unlocked.
+        await Promise.resolve();
+        if (!existsSync(change.path)) {
+          tracked.delete(change.providerSessionId);
+          return;
+        }
+        if (!tracked.has(change.providerSessionId)) {
+          const isDroid = change.providerSessionId === 'shared-droid';
+          const isAlt = change.path.includes('droid-alt');
+          tracked.set(
+            change.providerSessionId,
+            sessionSummary({
+              appSessionId: change.providerSessionId,
+              providerSessionId: change.providerSessionId,
+              provider: isDroid
+                ? 'droid'
+                : change.providerSessionId === 'shared-ext'
+                  ? 'claude'
+                  : 'codex',
+              ...(isDroid && isAlt ? { droidProfile: 'alt' } : {}),
+              ...(change.providerSessionId !== 'shared-ext' && !isDroid
+                ? { resumeId: codexThreadId }
+                : {}),
+              cwd: '/Users/dev/repo',
+              title: 'Indexed',
+            }),
+          );
+        }
+      },
+      updateStoredSummary: async (id) => {
+        claimCalls += 1;
+        if (failNextClaim) {
+          failNextClaim = false;
+          tracked.delete(id);
+          throw new Error('simulated durability failure');
+        }
+        return tracked.get(id);
+      },
+      nativeSessionSources: sources,
+      emit: (event) => events.push(event),
+    });
+
+    // Cross-provider collision: Claude wins, OpenCode fails without claiming Claude's file.
+    await Promise.all([
+      queries.importNative({
+        type: 'sessions.importNative',
+        requestId: 'ext-claude',
+        provider: 'claude',
+        nativeSessionId: 'shared-ext',
+      }),
+      queries.importNative({
+        type: 'sessions.importNative',
+        requestId: 'ext-opencode',
+        provider: 'opencode',
+        nativeSessionId: 'shared-ext',
+      }),
+    ]);
+    const extClaude = events.find(
+      (e) => e.type === 'sessions.nativeImported' && e.requestId === 'ext-claude',
+    );
+    const extOpenCode = events.find(
+      (e) => e.type === 'sessions.nativeImported' && e.requestId === 'ext-opencode',
+    );
+    assert.equal(extClaude?.type === 'sessions.nativeImported' && extClaude.ok, true);
+    assert.equal(extOpenCode?.type === 'sessions.nativeImported' && extOpenCode.ok, false);
+    assert.equal(claimCalls, 1);
+
+    // Cross-profile Droid collision: Main wins, Alt rejects without indexing or claiming.
+    const indexedBeforeDroid = indexedPaths.length;
+    await Promise.all([
+      queries.importNative({
+        type: 'sessions.importNative',
+        requestId: 'droid-main',
+        provider: 'droid',
+        nativeSessionId: 'shared-droid',
+      }),
+      queries.importNative({
+        type: 'sessions.importNative',
+        requestId: 'droid-alt',
+        provider: 'droid',
+        nativeSessionId: 'shared-droid',
+        droidProfile: 'alt',
+      }),
+    ]);
+    const droidMain = events.find(
+      (e) => e.type === 'sessions.nativeImported' && e.requestId === 'droid-main',
+    );
+    const droidAlt = events.find(
+      (e) => e.type === 'sessions.nativeImported' && e.requestId === 'droid-alt',
+    );
+    assert.equal(droidMain?.type === 'sessions.nativeImported' && droidMain.ok, true);
+    assert.equal(droidAlt?.type === 'sessions.nativeImported' && droidAlt.ok, false);
+    assert.equal(indexedPaths.length - indexedBeforeDroid, 1);
+    assert.equal(claimCalls, 2);
+
+    // Failed Codex claim unlinks its newly written file so retry leaves only one Codex file.
+    const providerDir = providerSessionsDir();
+    const filesBeforeCodex = new Set(readdirSync(providerDir));
+    failNextClaim = true;
+    await queries.importNative({
+      type: 'sessions.importNative',
+      requestId: 'codex-fail',
+      provider: 'codex',
+      nativeSessionId: codexThreadId,
+    });
+    const codexFail = events.find(
+      (e) => e.type === 'sessions.nativeImported' && e.requestId === 'codex-fail',
+    );
+    assert.equal(codexFail?.type === 'sessions.nativeImported' && codexFail.ok, false);
+    const remainingAfterFail = readdirSync(providerDir).filter((f) => !filesBeforeCodex.has(f));
+    assert.deepEqual(remainingAfterFail, []);
+
+    await queries.importNative({
+      type: 'sessions.importNative',
+      requestId: 'codex-retry',
+      provider: 'codex',
+      nativeSessionId: codexThreadId,
+    });
+    const codexRetry = events.find(
+      (e) => e.type === 'sessions.nativeImported' && e.requestId === 'codex-retry',
+    );
+    assert.equal(codexRetry?.type === 'sessions.nativeImported' && codexRetry.ok, true);
+    const filesAfterRetry = readdirSync(providerDir).filter((f) => !filesBeforeCodex.has(f));
+    assert.equal(filesAfterRetry.length, 1);
+  } finally {
+    if (prevUserData === undefined) delete process.env.DROIDEX_USER_DATA_DIR;
+    else process.env.DROIDEX_USER_DATA_DIR = prevUserData;
     cleanup();
   }
 });
