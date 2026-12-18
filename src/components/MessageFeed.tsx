@@ -17,6 +17,7 @@ import { SpecRenderer } from './SpecRenderer';
 import type { FileChange } from '../lib/diff';
 import type { OpenReviewFileHandler } from '../lib/reviewFocus';
 import { ProseFileLinks } from './transcript/ProseFileLink';
+import { useGitEnvironment } from '../hooks/useGitEnvironment';
 import { useToolMarkCatalog } from './transcript/toolSourceMark';
 import {
   childSessionTargetFromEvent,
@@ -224,6 +225,11 @@ export function MessageFeed({
     [],
   );
   const stableOnOpenReviewFile = onOpenReviewFile ? callbacks.onOpenReviewFile : undefined;
+  // Review also reads from the workspace's Git worktree; the chat's link host
+  // already polls this same entry, so reading it here starts no new work.
+  const worktreeRoot =
+    useGitEnvironment(cwd && stableOnOpenReviewFile ? cwd : '', 'worktree').env?.worktreePath ??
+    undefined;
 
   // With the subagents dock, each contiguous run of spawns becomes one wave
   // item: the dock card renders right where that turn spawned its agents (live
@@ -375,7 +381,11 @@ export function MessageFeed({
     // mentions are live and open in Review, the same handler a tool row uses.
     // A mention is only a path, so it needs a workspace to be read from, unlike
     // a captured change that carries its own diff.
-    <ProseFileLinks onOpenReviewFile={cwd ? stableOnOpenReviewFile : undefined} workspaceRoot={cwd}>
+    <ProseFileLinks
+      onOpenReviewFile={cwd ? stableOnOpenReviewFile : undefined}
+      workspaceRoot={cwd}
+      worktreeRoot={worktreeRoot}
+    >
       <div className="space-y-4">
         {showSpecCard && (
           <div className="mx-auto min-w-0 max-w-transcript">

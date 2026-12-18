@@ -30,7 +30,7 @@ import { remarkImageRuns } from '../lib/remarkImageRuns';
 import { remarkInlineCodeRuns } from '../lib/remarkInlineCodeRuns';
 import { remarkPullRequestRefs } from '../lib/remarkPullRequestRefs';
 import { TranscriptImage } from './media/TranscriptImage';
-import { ImageStrip } from './media/ImageStrip';
+import { ImageStrip, type StripPicture } from './media/ImageStrip';
 import { MermaidBlock, SvgCodeBlock } from './MarkdownDiagrams';
 import { localImageFilePath } from '../lib/localImage';
 import { markdownFileLinkPath, schemelessSiteUrl } from '../lib/markdownFileLinks';
@@ -153,13 +153,17 @@ type HastElement = NonNullable<ExtraProps['node']>;
 
 // The pictures of a paragraph that holds two or more and nothing else, which
 // read as one strip rather than a column of full-size images.
-function paragraphImages(paragraph: HastElement | undefined): string[] | null {
-  const images: string[] = [];
+function paragraphImages(paragraph: HastElement | undefined): StripPicture[] | null {
+  const images: StripPicture[] = [];
   for (const child of paragraph?.children ?? []) {
     if (child.type === 'element' && child.tagName === 'img') {
-      const src = child.properties.src;
+      const { src, alt, title } = child.properties;
       if (typeof src !== 'string' || !src) return null;
-      images.push(src);
+      images.push({
+        reference: src,
+        ...(typeof alt === 'string' ? { alt } : {}),
+        ...(typeof title === 'string' ? { title } : {}),
+      });
       continue;
     }
     const blank =

@@ -13,11 +13,18 @@ import { ImageLightbox } from './ImageLightbox';
  * chat scrolls sideways instead of stacking the pictures down the transcript.
  * Each thumbnail opens the full view.
  */
+export interface StripPicture {
+  reference: string;
+  alt?: string;
+  title?: string;
+}
+
 export function ImageStrip({
   images,
   className,
 }: {
-  images: readonly string[];
+  // A bare reference, or one with the words its author gave it.
+  images: readonly (string | StripPicture)[];
   className?: string;
 }) {
   if (images.length === 0) return null;
@@ -28,22 +35,26 @@ export function ImageStrip({
         className,
       )}
     >
-      {images.map((image, index) => (
+      {images.map((image, index) => {
+        const picture = typeof image === 'string' ? { reference: image } : image;
         // One result can carry the same picture twice.
-        <StripImage key={`${String(index)}-${image}`} reference={image} />
-      ))}
+        return <StripImage key={`${String(index)}-${picture.reference}`} {...picture} />;
+      })}
     </div>
   );
 }
 
-function StripImage({ reference }: { reference: string }) {
+function StripImage({ reference, alt, title }: StripPicture) {
   const workspaceRoot = useProseWorkspaceRoot();
   const src = imageSrc(reference, workspaceRoot);
   const thumbSrc = src === null ? null : (imageThumbSrc(reference, 512, workspaceRoot) ?? src);
   // Keyed by src, so a tile handed another picture gets a fresh try.
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
-  const label = useImageName(reference);
+  const name = useImageName(reference);
+  // Markdown often carries an empty alt, which names nothing.
+  let label = name;
+  if (alt?.trim()) label = alt.trim();
   if (src === null || thumbSrc === null || failedSrc === thumbSrc) {
     return (
       <span
@@ -59,7 +70,7 @@ function StripImage({ reference }: { reference: string }) {
     <>
       <button
         type="button"
-        title={`View ${label}`}
+        title={title ?? `View ${label}`}
         onClick={() => {
           setOpen(true);
         }}

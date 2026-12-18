@@ -1,7 +1,7 @@
 import { lazy, Suspense, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { attachmentDisplayName } from '../../lib/fileKind';
-import { imageSrc, isImagePath } from '../../lib/localImage';
+import { attachmentFilePath, imageSrc, isImagePath } from '../../lib/localImage';
 import { File, Picture, Pictures } from '@droidex/icons';
 import type { TranscriptEvent } from '@droidex/protocol';
 import {
@@ -18,7 +18,8 @@ import { searchResultFiles } from '../../lib/searchResultFiles';
 import { useAttachmentDisplayName } from '../composer/useAttachmentDisplayName';
 import { ImageLightbox } from '../media/ImageLightbox';
 import { Expand } from './primitives';
-import { useProseWorkspaceRoot } from './ProseFileLink';
+import { useReviewRoots } from './ProseFileLink';
+import { toolEventImages } from './toolImages';
 import { ToolLine } from './toolLine';
 
 // The brand icons are ~30KB of SVG paths; the transcript paints at first frame,
@@ -41,25 +42,30 @@ const CHIP_LOOK =
 // Clickable chips keep the 28px hit target; a chip without a handler (the
 // settings preview) is the same pill at rest, not a disabled control. A file
 // still being read shimmers its name; `entering` gives a chip that lands while
-// the turn runs its entrance, so history renders still. Review opens only files
-// in the workspace: a picture opens in the image viewer and any other file
-// outside the workspace in the file viewer, wherever it lives.
+// the turn runs its entrance, so history renders still. Review opens files in
+// the workspace. A file the agent read opens wherever it lives: a picture in the
+// image viewer, anything else outside the workspace in the file viewer. A file
+// it only named, such as a search hit or a failed read, opens nowhere else.
 function ToolFileChip({
   path,
+  read,
   reading,
   entering,
   onOpen,
 }: {
   path: string;
+  read: boolean;
   reading: boolean;
   entering: boolean;
   onOpen?: OpenReviewFileHandler;
 }) {
-  const workspaceRoot = useProseWorkspaceRoot();
+  const roots = useReviewRoots();
   const name = useAttachmentDisplayName(path);
   const [viewing, setViewing] = useState(false);
-  const image = isImagePath(path) ? imageSrc(path, workspaceRoot) : null;
-  const elsewhere = image === null && !isWorkspaceFilePath(path, workspaceRoot);
+  const inWorkspace = isWorkspaceFilePath(path, roots);
+  const image = read && isImagePath(path) ? imageSrc(path, roots.at(0)) : null;
+  const elsewhere =
+    read && image === null && !inWorkspace ? attachmentFilePath(path, roots.at(0)) : null;
   const body = (
     <>
       <Suspense fallback={<File className="size-icon-sm shrink-0 text-muted" aria-hidden />}>
@@ -69,8 +75,8 @@ function ToolFileChip({
     </>
   );
   const look = `${CHIP_LOOK} text-secondary${entering ? ' chip-enter' : ''}`;
-  const inViewer = image !== null || elsewhere;
-  if (!onOpen && !inViewer) {
+  const inViewer = image !== null || elsewhere !== null;
+  if (!inViewer && !(onOpen && inWorkspace)) {
     return (
       <span title={path} className={look}>
         {body}
@@ -101,15 +107,15 @@ function ToolFileChip({
         />
       )}
       {viewing &&
-        elsewhere &&
+        elsewhere !== null &&
         // Portalled: a transcript row is transformed, which would pin a fixed
         // overlay inside it.
         createPortal(
           <Suspense fallback={null}>
             <FileViewer
-              path={path}
+              path={elsewhere}
               name={name}
-              fileName={attachmentDisplayName(path)}
+              fileName={attachmentDisplayName(elsewhere)}
               onClose={() => {
                 setViewing(false);
               }}
@@ -150,11 +156,13 @@ function FoldChip({
 // folding back up behind "Show less".
 function ToolFileChipRail({
   paths,
+  read,
   reading,
   live,
   onOpenReviewFile,
 }: {
   paths: string[];
+  read: Set<string>;
   reading: Set<string>;
   live: boolean;
   onOpenReviewFile?: OpenReviewFileHandler;
@@ -166,6 +174,7 @@ function ToolFileChipRail({
     <ToolFileChip
       key={path}
       path={path}
+      read={read.has(path)}
       reading={reading.has(path)}
       entering={live}
       onOpen={onOpenReviewFile}
@@ -236,13 +245,6 @@ function describeFilesCall({ event, result }: ExplorationCall) {
 
 type FilesCallMeta = ReturnType<typeof describeFilesCall>;
 
-// The pictures an image read shows: the copy its result carried, which outlives
-// the file, or the file it read while the result has not landed or carried none.
-function readImages(meta: FilesCallMeta): string[] {
-  if (meta.result?.images?.length) return meta.result.images;
-  return meta.targetFile ? [meta.targetFile] : [];
-}
-
 // A burst speaks with its shared vocabulary: a pure read run is "Read N
 // files", a pure search run keeps its patterns, a mix is "Explored". The count
 // names unique files (the chips), never calls, so the row can never claim more
@@ -291,6 +293,13 @@ export function ToolFilesCard({
   const reading = new Set(
     metas.flatMap((m) => (live && !m.result && m.targetFile ? [m.targetFile] : [])),
   );
+  const read = new Set(
+    metas.flatMap((m) =>
+      m.cat === 'read' && m.targetFile && m.result && !m.result.isError && !m.result.interrupted
+        ? [m.targetFile]
+        : [],
+    ),
+  );
   const single = metas.length === 1 ? metas[0] : null;
   const imagesRead =
     files.length > 0 &&
@@ -326,11 +335,9 @@ export function ToolFilesCard({
       icon={imagesRead?.icon}
       label={label}
       output={errorOutput}
-      images={[
-        ...new Set(
-          imagesRead ? metas.flatMap(readImages) : metas.flatMap((m) => m.result?.images ?? []),
-        ),
-      ]}
+      images={toolEventImages(
+        calls.flatMap(({ event, result }) => (result ? [event, result] : [event])),
+      )}
       error={failed.length > 0}
       interrupted={metas.some((m) => m.result?.interrupted === true)}
       running={live && metas.some((m) => !m.result)}
@@ -341,6 +348,7 @@ export function ToolFilesCard({
         <Expand open={files.length > 0 && !imagesRead}>
           <ToolFileChipRail
             paths={files}
+            read={read}
             reading={reading}
             live={live}
             onOpenReviewFile={onOpenReviewFile}

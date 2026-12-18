@@ -35,6 +35,7 @@ import { Caret, ChatSkeleton, Expand, linkify, useElapsed } from './primitives';
 import { FailedRow, RowBody, RowToggle, ToolOutput, ToolPanel, ToolScroll } from './row';
 import { CommandCard, CommandLine } from './commandCard';
 import { ImageStrip } from '../media/ImageStrip';
+import { toolEventImages } from './toolImages';
 import { ProjectTranscript } from './projectTranscript';
 import { ToolLine } from './toolLine';
 import { imageRead, ToolFilesCard, type ExplorationCall } from './toolFilesCard';
@@ -506,6 +507,21 @@ export function renderToolEvents(
   const pushRow = (node: ReactElement, step?: ToolRow['step']) => {
     rows.push({ key: node.key ?? String(rows.length), node, step });
   };
+  // A call's pictures sit under its row, never inside the row's own disclosure,
+  // so whatever a closed fold showed stays in view once it opens.
+  const pushPicturedRow = (node: ReactElement, images: string[], step?: ToolRow['step']) => {
+    pushRow(
+      images.length > 0 ? (
+        <div key={node.key}>
+          {node}
+          <ImageStrip images={images} className="mt-1.5" />
+        </div>
+      ) : (
+        node
+      ),
+      step,
+    );
+  };
   const { resultByCall, consumed } = correlateResults(events);
   const recovered = recoveredFailures(events, resultByCall, live);
   for (let i = 0; i < events.length; i++) {
@@ -517,6 +533,7 @@ export function renderToolEvents(
         continue;
       }
       const result = resultByCall.get(e);
+      const images = toolEventImages(result ? [e, result] : [e]);
       // The provider says when a call never ran because the user steered or
       // stopped the turn. That is not a failure, and must not read as one.
       const interrupted = result?.interrupted === true;
@@ -532,18 +549,18 @@ export function renderToolEvents(
       // WebSearch's name matches the generic /search/ category, so route it by
       // name (not cat) to the readable result-card renderer.
       if (isScriptTool(e.toolName)) {
-        pushRow(
+        pushPicturedRow(
           <ScriptLine
             key={e.id}
             event={e}
             steps={stepsOf.get(e) ?? []}
             output={result?.text}
-            images={result?.images}
             error={isError}
             interrupted={interrupted}
             running={running}
             forceOpen={detailed}
           />,
+          images,
           step,
         );
       } else if (isQuestionTool(e.toolName)) {
@@ -558,57 +575,56 @@ export function renderToolEvents(
           />,
         );
       } else if (isWebSearchTool(e.toolName)) {
-        pushRow(
+        pushPicturedRow(
           <WebSearchCard
             key={e.id}
             event={e}
             output={result?.text}
-            images={result?.images}
             error={isError}
             interrupted={interrupted}
             running={running}
             forceOpen={detailed}
           />,
+          images,
         );
       } else if (isWebFetchTool(e.toolName) || cat === 'web') {
         // FetchUrl / page fetches get the same source-card treatment as search.
-        pushRow(
+        pushPicturedRow(
           <WebFetchCard
             key={e.id}
             event={e}
             output={result?.text}
-            images={result?.images}
             error={isError}
             interrupted={interrupted}
             running={running}
             forceOpen={detailed}
           />,
+          images,
         );
       } else if (cat === 'skill') {
         // A skill invocation reads as the skill, not as its raw payload.
-        pushRow(
+        pushPicturedRow(
           <SkillCard
             key={e.id}
             event={e}
             output={result?.text}
-            images={result?.images}
             error={isError}
             interrupted={interrupted}
             running={running}
             forceOpen={detailed}
           />,
+          images,
         );
       } else if (cat === 'exec') {
         const command = shellCommandOf(e.toolArgs) ?? detail;
         // Detailed density shows the terminal body inline; other densities keep
         // a one-line row that expands to it (a live call shimmers until done).
-        pushRow(
+        pushPicturedRow(
           detailed ? (
             <RowBody key={e.id} open scroll under="flush">
               <CommandCard
                 command={command}
                 output={result?.text ?? e.text}
-                images={result?.images}
                 error={isError}
                 interrupted={interrupted}
                 running={running}
@@ -619,13 +635,13 @@ export function renderToolEvents(
               key={e.id}
               command={command}
               output={result?.text ?? e.text}
-              images={result?.images}
               error={isError}
               interrupted={interrupted}
               running={running}
               forceOpen={false}
             />
           ),
+          images,
           step,
         );
       } else if (isFileExploration(e.toolName, e.toolArgs, cat)) {
@@ -646,7 +662,7 @@ export function renderToolEvents(
             key={e.id}
             event={e}
             output={result?.text}
-            images={result?.images}
+            images={images}
             error={isError}
             interrupted={interrupted}
             running={running}

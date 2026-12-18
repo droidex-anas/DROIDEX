@@ -15,15 +15,13 @@ test('a picture an ACP tool returned is saved beside its result, never as text',
     update: {
       sessionUpdate: 'tool_call_update',
       toolCallId: 'call-1',
-      status: 'completed',
-      content: [
-        { type: 'content', content: { type: 'text', text: 'Captured the page.' } },
-        { type: 'content', content: { type: 'image', data: PNG, mimeType: 'image/png' } },
-      ],
+      status: 'failed',
+      content: [{ type: 'content', content: { type: 'image', data: PNG, mimeType: 'image/png' } }],
+      rawOutput: 'Could not finish exporting the chart.',
     },
   });
   assert.equal(result.transcript?.kind, 'tool_result');
-  assert.equal(result.transcript.text, 'Captured the page.');
+  assert.equal(result.transcript.text, 'Could not finish exporting the chart.');
   const images = result.transcript.images ?? [];
   assert.equal(images.length, 1);
   assert.equal(readFileSync(images[0]).toString('base64'), PNG);

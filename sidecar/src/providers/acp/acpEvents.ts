@@ -259,10 +259,10 @@ function toolParts(tool: ToolCallUpdate, withImages: boolean): ToolResultParts {
         : [],
     ),
   );
-  if (parts.text || parts.images || tool.rawOutput === undefined) return parts;
-  return {
-    text: typeof tool.rawOutput === 'string' ? tool.rawOutput : JSON.stringify(tool.rawOutput),
-  };
+  if (parts.text || tool.rawOutput === undefined) return parts;
+  if (typeof tool.rawOutput === 'string') return { ...parts, text: tool.rawOutput };
+  // Structured output beside a saved picture can hold that picture's bytes.
+  return parts.images ? parts : { text: JSON.stringify(tool.rawOutput) };
 }
 
 function tokenCount(value: unknown): number {
