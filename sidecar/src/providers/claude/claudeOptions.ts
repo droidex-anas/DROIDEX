@@ -18,6 +18,7 @@ import {
   claudePermissionMode,
 } from './claudePermissions.js';
 import { claudeCanvasHook } from './claudeCanvasHook.js';
+import { CANVAS_MCP_SERVER_NAME } from '../../canvas/canvasMcpNames.js';
 import {
   applyBackgroundPriority,
   backgroundInvocation,
@@ -37,6 +38,7 @@ export function sessionOptions(
     input.appDesignSystem,
     input.projectRole,
     input.systemPromptAppend,
+    Object.hasOwn(input.mcpServers, CANVAS_MCP_SERVER_NAME),
   );
   return {
     abortController,

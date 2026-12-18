@@ -4,11 +4,11 @@ import {
   PROVIDER_LABELS,
   PROVIDER_SIGN_IN_COMMANDS,
 } from '../../features/providers/providerIdentity';
-import type { ProviderKind } from '@droidex/protocol';
+import { PROVIDERS, type ProviderKind } from '@droidex/protocol';
 import { Expand } from '../transcript/primitives';
 import { Button } from '../ui/Button';
 import { Input } from '../ui/Field';
-import { AGENT_MAKERS, type AgentInstall, type AgentStatus } from './agents';
+import type { AgentInstall, AgentStatus } from './agents';
 import { CommandLine } from './CommandLine';
 import { recheckAgents } from './useAgentSetup';
 
@@ -107,7 +107,8 @@ export function SignIn({
   onSkip: () => void;
 }) {
   const label = PROVIDER_LABELS[agent];
-  const account = agent === 'opencode' ? 'a model provider' : `your ${AGENT_MAKERS[agent]} account`;
+  const account =
+    agent === 'opencode' ? 'a model provider' : `your ${PROVIDERS[agent].maker} account`;
   const [showKey, setShowKey] = useState(false);
   // The status the last check started from: a new status object means its
   // answer arrived, so the check is over without a flag to reset.

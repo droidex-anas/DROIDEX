@@ -9,8 +9,12 @@ export function sessionGuidance(
   appDesignSystem: DesignSystemRef | undefined,
   projectRole?: ProjectRole['role'],
   extraAppend?: string,
+  canvasTools = true,
 ): string | undefined {
-  const parts = [baseGuidance(sessionPurpose, appDesignSystem, projectRole), extraAppend?.trim()];
+  const parts = [
+    baseGuidance(sessionPurpose, appDesignSystem, projectRole, canvasTools),
+    extraAppend?.trim(),
+  ];
   return parts.filter(Boolean).join('\n\n') || undefined;
 }
 
@@ -18,12 +22,13 @@ function baseGuidance(
   sessionPurpose: SessionPurpose | undefined,
   appDesignSystem: DesignSystemRef | undefined,
   projectRole: ProjectRole['role'] | undefined,
+  canvasTools: boolean,
 ): string | undefined {
   if (projectRole === 'lead') return PROJECT_LEAD_GUIDE;
   if (projectRole === 'worker') return PROJECT_WORKER_GUIDE;
   if (projectRole === 'rescue') return PROJECT_RESCUE_GUIDE;
   if (sessionPurpose === 'design') return DESIGN_SESSION_GUIDANCE;
-  return appDesignSystem ? designSystemAppGuidance(appDesignSystem) : undefined;
+  return appDesignSystem ? designSystemAppGuidance(appDesignSystem, canvasTools) : undefined;
 }
 
 const PROJECT_LEAD_GUIDE = `You lead a DROIDEX Project. You were given its goal and you answer for the result. Work only through your droidex-project tools.
@@ -56,6 +61,13 @@ const PROJECT_RESCUE_GUIDE = `You are the rescue agent of a DROIDEX Project. A w
 - ${PROJECT_PROSE_GUIDE}`;
 
 // Not every harness reads AGENTS.md (Claude Code does not), so each is told where the rules are.
-function designSystemAppGuidance({ id, version }: DesignSystemRef): string {
-  return `This project builds on version ${String(version)} of the DROIDEX design system ${id}, which design-system.json names. Before you build UI, read AGENTS.md and DESIGN.md, or canvas-export/guidance.md, whichever are present. Build UI from the design system's primitives, imported from @droidex/design-system, and take every colour, type size, space, radius and shadow from its tokens, never raw values or Tailwind's default palette classes. When you change UI, call design_system_check (a droidex-canvas MCP tool) and fix what it finds before you reply.`;
+function designSystemAppGuidance({ id, version }: DesignSystemRef, canvasTools: boolean): string {
+  return [
+    `This project builds on version ${String(version)} of the DROIDEX design system ${id}, which design-system.json names. Before you build UI, read AGENTS.md and DESIGN.md, or canvas-export/guidance.md, whichever are present. Build UI from the design system's primitives, imported from @droidex/design-system, and take every colour, type size, space, radius and shadow from its tokens, never raw values or Tailwind's default palette classes.`,
+    ...(canvasTools
+      ? [
+          'When you change UI, call design_system_check (a droidex-canvas MCP tool) and fix what it finds before you reply.',
+        ]
+      : []),
+  ].join(' ');
 }

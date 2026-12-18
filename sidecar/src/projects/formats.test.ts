@@ -67,7 +67,7 @@ test('a plan refusal names every missing field and how to write it', () => {
   assert.deepEqual(refused, [
     'PLAN.md needs a "goal:" line with the goal in the user\'s words.',
     'T1 needs an "owner:" line naming its role, such as builder.',
-    'T1 needs a "harness:" line naming one of droid, claude, codex, devin, opencode; it has "".',
+    'T1 needs a "harness:" line naming one of droid, claude, codex, devin, opencode, grok, copilot; it has "".',
     'T1 needs an "order:" line with a whole number from 1.',
     'T1 needs a "done when:" line with a check someone can run or see.',
     'T1 needs "assumptions:" with "- " lines, or the word none.',

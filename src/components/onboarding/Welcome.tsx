@@ -1,8 +1,5 @@
-import { PROVIDER_LABELS, PROVIDER_MARKS } from '../../features/providers/providerIdentity';
 import { BrandMark } from '../BrandMark';
-import { ModelIcon } from '../ModelIcon';
 import { Button } from '../ui/Button';
-import { AGENTS } from './agents';
 
 export function Welcome({
   finishing,
@@ -39,23 +36,6 @@ export function Welcome({
         >
           Skip setup
         </Button>
-      </div>
-      <div
-        className="droid-rise mt-12 flex flex-col gap-2 text-caption"
-        style={{ animationDelay: '240ms' }}
-      >
-        <span className="whitespace-nowrap text-quiet">Works with</span>
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-muted">
-          {AGENTS.map((agent) => (
-            <span
-              key={agent}
-              className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap"
-            >
-              <ModelIcon provider={PROVIDER_MARKS[agent]} size={14} />
-              {PROVIDER_LABELS[agent]}
-            </span>
-          ))}
-        </div>
       </div>
     </div>
   );

@@ -1,19 +1,19 @@
 import type { MARK_PATHS } from '../../components/ModelIcon';
-import type {
-  DroidProfile,
-  ModelInfo,
-  ProviderKind,
-  ProviderReadiness,
-  ProviderStatus,
+import {
+  PROVIDERS,
+  PROVIDER_KINDS,
+  PROVIDER_LABELS,
+  PROVIDER_SIGN_IN_COMMANDS,
+  mapProviders,
+  type DroidProfile,
+  type ModelInfo,
+  type ProviderKind,
+  type ProviderReadiness,
+  type ProviderStatus,
 } from '@droidex/protocol';
+import { PROVIDER_VISUALS } from './providerVisuals';
 
-export const PROVIDER_LABELS: Record<ProviderKind, string> = {
-  droid: 'Droid',
-  claude: 'Claude Code',
-  codex: 'Codex',
-  devin: 'Devin',
-  opencode: 'OpenCode',
-};
+export { PROVIDER_LABELS, PROVIDER_SIGN_IN_COMMANDS };
 
 // Each Alt profile is signed in through its own wrapper command.
 export const DROID_PROFILE_LOGINS: Record<DroidProfile, { label: string; command: string }> = {
@@ -23,39 +23,20 @@ export const DROID_PROFILE_LOGINS: Record<DroidProfile, { label: string; command
 
 // Where each harness's account usage is managed: the page its own limit
 // message sends people to.
-export const PROVIDER_USAGE_URLS: Record<ProviderKind, string> = {
-  droid: 'https://app.factory.ai/settings/usage',
-  claude: 'https://claude.ai/settings/usage',
-  codex: 'https://chatgpt.com/codex/settings/usage',
-  devin: 'https://app.devin.ai',
-  opencode: 'https://opencode.ai/console',
-};
-
-// What each harness's own CLI runs to sign in, typed in a terminal.
-export const PROVIDER_SIGN_IN_COMMANDS: Record<ProviderKind, string> = {
-  droid: 'droid',
-  claude: 'claude',
-  codex: 'codex login',
-  devin: 'devin auth login',
-  opencode: 'opencode auth login',
-};
+export const PROVIDER_USAGE_URLS: Record<ProviderKind, string> = mapProviders(
+  (provider) => provider.usageUrl,
+);
 
 // Harness marks share one size across the provider pickers.
-export const PROVIDER_MARKS: Record<ProviderKind, keyof typeof MARK_PATHS> = {
-  droid: 'factory',
-  claude: 'claude',
-  codex: 'openai',
-  devin: 'devin',
-  opencode: 'opencode',
-};
+export const PROVIDER_MARKS: Record<ProviderKind, keyof typeof MARK_PATHS> = mapProviders(
+  (provider) => PROVIDER_VISUALS[provider.kind].mark,
+);
 
 // A provider whose sessions can plan before they act, so the composer offers
 // the Spec toggle for a chat on it. Mission Control and compaction remain
 // Droid's own subsystems.
-const PLANNING_PROVIDERS = new Set<ProviderKind>(['droid', 'claude', 'devin', 'opencode']);
-
 export function supportsSpecMode(provider: ProviderKind): boolean {
-  return PLANNING_PROVIDERS.has(provider);
+  return PROVIDERS[provider].capabilities.specMode;
 }
 
 const READINESS_REASONS: Record<Exclude<ProviderReadiness, 'ready'>, string> = {
@@ -65,8 +46,10 @@ const READINESS_REASONS: Record<Exclude<ProviderReadiness, 'ready'>, string> = {
   error: 'Unavailable',
 };
 
-// Why a provider cannot be picked. A ready provider needs no explanation and a
-// missing status means the sidecar has not reported yet.
+// Why a provider cannot run, for harness settings and for the project form,
+// which says the same thing before a project is started. A ready provider
+// needs no explanation and a missing status means the sidecar has not reported
+// yet.
 export function providerUnavailableReason(status: ProviderStatus | undefined): string | null {
   if (!status) return 'Checking availability…';
   if (status.readiness === 'ready') return null;
@@ -74,6 +57,26 @@ export function providerUnavailableReason(status: ProviderStatus | undefined): s
   const message = status.message?.trim();
   if (message) return message;
   return READINESS_REASONS[status.readiness];
+}
+
+export function providerEnabled(
+  provider: ProviderKind,
+  enabledAgents: readonly ProviderKind[] | undefined,
+): boolean {
+  return enabledAgents === undefined || enabledAgents.includes(provider);
+}
+
+// The harnesses a new chat can run on and the user chose in setup. Setup for
+// the rest belongs in onboarding, not in every model picker.
+export function runnableProviders(
+  statuses: ProviderStatus[],
+  enabledAgents?: readonly ProviderKind[],
+): ProviderKind[] {
+  return PROVIDER_KINDS.filter(
+    (provider) =>
+      providerEnabled(provider, enabledAgents) &&
+      statuses.find((entry) => entry.provider === provider)?.readiness === 'ready',
+  );
 }
 
 // How one harness reads in the harness picker: its name, and why it cannot be
@@ -110,17 +113,19 @@ const NO_MODELS: ModelInfo[] = [];
 
 // The models a composer offers for a provider. Droid's are the CLI catalog the
 // sidecar publishes; every other provider carries its own on its status. A
-// provider that cannot run offers none, however fresh the cache is — the rule
-// providerStatus.ts already applies to a missing CLI. A provider with no status
-// yet has not been judged, so its catalog still shows.
+// non-Droid provider that cannot run offers none, however fresh the cache is.
+// Droid's catalog is shared by its Main and Alt profiles, whose sign-ins are
+// checked when their sessions open, so the Main profile's readiness must not
+// erase it. A provider with no status yet has not been judged, so its catalog
+// still shows.
 export function providerModelCatalog(
   provider: ProviderKind,
   droidModels: ModelInfo[],
   statuses: ProviderStatus[],
 ): ModelInfo[] {
   const status = statuses.find((entry) => entry.provider === provider);
-  if (status && status.readiness !== 'ready') return NO_MODELS;
   if (provider === 'droid') return droidModels;
+  if (status && status.readiness !== 'ready') return NO_MODELS;
   return status?.models ?? NO_MODELS;
 }
 
@@ -134,9 +139,9 @@ export function providerDefaultModel(
   statuses: ProviderStatus[],
 ): ModelInfo | undefined {
   const status = statuses.find((entry) => entry.provider === provider);
-  // A provider that cannot run offers no models, so it offers no default to
-  // start on either — the same rule its catalog follows.
-  if (status && status.readiness !== 'ready') return undefined;
+  // A non-Droid provider that cannot run offers no models, so it offers no
+  // default to start on either — the same rule its catalog follows.
+  if (provider !== 'droid' && status && status.readiness !== 'ready') return undefined;
   const id = status?.defaultModelId;
   if (id)
     return catalog.find((model) => model.id === id) ?? { id, displayName: id, isCustom: false };
@@ -167,8 +172,8 @@ export function providerModelSelection(
 }
 
 // How each harness's own CLI picks a conversation back up, and the id it takes.
-// Droid, Claude Code, Devin and OpenCode resume by the session id DROIDEX pinned;
-// Codex mints its own thread id, which is the only one its CLI knows.
+// Droid, Claude Code, Devin and the ACP harnesses resume by the session id
+// DROIDEX pinned; Codex mints its own thread id, which is the only one its CLI knows.
 export function sessionResumeId(session: {
   provider: ProviderKind;
   providerSessionId?: string;
@@ -177,17 +182,6 @@ export function sessionResumeId(session: {
   return session.provider === 'codex' ? session.resumeId : session.providerSessionId;
 }
 
-export function sessionResumeCommand(provider: ProviderKind, quotedId: string): string {
-  switch (provider) {
-    case 'droid':
-      return `droid -r ${quotedId}`;
-    case 'claude':
-      return `claude --resume ${quotedId}`;
-    case 'codex':
-      return `codex resume ${quotedId}`;
-    case 'devin':
-      return `devin --resume ${quotedId}`;
-    case 'opencode':
-      return `opencode --session ${quotedId}`;
-  }
+export function sessionResumeCommand(provider: ProviderKind, quotedId: string): string | undefined {
+  return PROVIDERS[provider].resumeCommand(quotedId);
 }

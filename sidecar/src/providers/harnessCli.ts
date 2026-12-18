@@ -1,8 +1,8 @@
 import { execFile, spawn } from 'node:child_process';
-import { realpathSync } from 'node:fs';
+import { readFileSync, realpathSync } from 'node:fs';
 import { mkdtemp, open, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { basename, delimiter, join } from 'node:path';
+import { basename, delimiter, dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 
 import {
@@ -12,6 +12,7 @@ import {
   type ShellCommand,
 } from '../CliInstaller.js';
 import { isExecutable, resolveCliExecutable } from '../Environment.js';
+import { HARNESS_CLI_PROVIDER_KINDS, PROVIDER_INSTALLERS } from '@droidex/protocol';
 import type {
   ClientCommand,
   HarnessCliProvider,
@@ -23,60 +24,16 @@ import type {
 import { resolveClaudePath } from './claude/claudeExecutable.js';
 import { resolveCodexPath, wrapCodexInvocation } from './codex/codexExecutable.js';
 import { resolveOpenCodePath } from './opencode/opencodeExecutable.js';
+import { resolveAcpPath, wrapAcpInvocation } from './acp/acpExecutable.js';
+import { ACP_HARNESSES, isAcpHarnessKind, type AcpHarness } from './acp/acpAgents.js';
 import { childEnv } from '../childEnv.js';
 
-const HARNESS_CLI_PROVIDERS: readonly HarnessCliProvider[] = [
-  'claude',
-  'codex',
-  'devin',
-  'opencode',
-];
+const HARNESS_CLI_PROVIDERS = HARNESS_CLI_PROVIDER_KINDS;
 const VERSION_TIMEOUT_MS = 10_000;
 
 const execFileAsync = promisify(execFile);
 
 type HarnessCliEvent = Extract<ServerEvent, { type: `harness.cli.${string}` }>;
-
-// Each CLI's documented installers. Codex publishes no install script.
-const INSTALLERS: Record<HarnessCliProvider, Partial<Record<InstallChannel, ShellCommand>>> = {
-  claude: {
-    // Downloaded to a file first so a failed curl stops before bash runs.
-    script: {
-      command: 'sh',
-      args: [
-        '-c',
-        'f="$(mktemp)" && curl -fsSL https://claude.ai/install.sh -o "$f" && bash "$f"; r=$?; rm -f "$f"; exit $r',
-      ],
-    },
-    brew: { command: 'brew', args: ['install', '--cask', 'claude-code'] },
-    npm: { command: 'npm', args: ['install', '-g', '@anthropic-ai/claude-code'] },
-  },
-  codex: {
-    brew: { command: 'brew', args: ['install', '--cask', 'codex'] },
-    npm: { command: 'npm', args: ['install', '-g', '@openai/codex'] },
-  },
-  devin: {
-    script: {
-      command: 'sh',
-      args: [
-        '-c',
-        'f="$(mktemp)" && curl -fsSL https://cli.devin.ai/install.sh -o "$f" && bash "$f"; r=$?; rm -f "$f"; exit $r',
-      ],
-    },
-    brew: { command: 'brew', args: ['install', '--cask', 'devin-cli'] },
-  },
-  opencode: {
-    script: {
-      command: 'sh',
-      args: [
-        '-c',
-        'f="$(mktemp)" && curl -fsSL https://opencode.ai/v2/install -o "$f" && bash "$f"; r=$?; rm -f "$f"; exit $r',
-      ],
-    },
-    brew: { command: 'brew', args: ['install', 'anomalyco/tap/opencode-v2'] },
-    npm: { command: 'npm', args: ['install', '-g', '@opencode/cli'] },
-  },
-};
 
 export function buildHarnessInstallCommand(
   provider: HarnessCliProvider,
@@ -85,9 +42,9 @@ export function buildHarnessInstallCommand(
   if (!HARNESS_CLI_PROVIDERS.includes(provider)) {
     throw new Error(`No installable CLI for provider: ${provider}`);
   }
-  const command = INSTALLERS[provider][channel];
-  if (!command) throw new Error(`${provider} has no ${channel} installer.`);
-  return command;
+  const exec = PROVIDER_INSTALLERS[provider].find((spec) => spec.channel === channel)?.exec;
+  if (!exec) throw new Error(`${provider} has no ${channel} installer.`);
+  return { command: exec.command, args: [...exec.args] };
 }
 
 interface InstalledCli {
@@ -95,6 +52,24 @@ interface InstalledCli {
   source: HarnessInstallSource;
   // Null when the app that ships the CLI updates it, not DROIDEX.
   update: ShellCommand | null;
+}
+
+function npmInstall(
+  path: string,
+  bin: string,
+  npmCommand: string,
+  packageName: string,
+): InstalledCli {
+  return {
+    path,
+    source: 'npm',
+    update: {
+      command: npmCommand,
+      args: ['install', '--global', `${packageName}@latest`],
+      // npm is a Node script; the install's own Node must be the one found.
+      env: { ...process.env, PATH: [bin, process.env.PATH].filter(Boolean).join(delimiter) },
+    },
+  };
 }
 
 // The binary the provider would spawn, followed to the file it links to: that
@@ -116,21 +91,26 @@ export function locateInstall(path: string, resolvedPath: string): InstalledCli 
       },
     };
   }
-  const npm = /^(.*)\/lib\/node_modules\/((?:@[^/]+\/)?[^/]+)\//.exec(resolvedPath);
-  if (npm) {
-    const [, prefix, packageName] = npm;
+  const normalizedPath = resolvedPath.replaceAll('\\', '/');
+  const posixNpm = /^(.*)\/lib\/node_modules\/((?:@[^/]+\/)?[^/]+)\//.exec(normalizedPath);
+  if (posixNpm) {
+    const [, prefix, packageName] = posixNpm;
     const bin = join(prefix, 'bin');
     const npmPath = join(bin, 'npm');
-    return {
-      path,
-      source: 'npm',
-      update: {
-        command: isExecutable(npmPath) ? npmPath : 'npm',
-        args: ['install', '--global', `${packageName}@latest`],
-        // npm is a Node script; the install's own Node must be the one found.
-        env: { ...process.env, PATH: [bin, process.env.PATH].filter(Boolean).join(delimiter) },
-      },
-    };
+    return npmInstall(path, bin, isExecutable(npmPath) ? npmPath : 'npm', packageName);
+  }
+  const windowsNpm = /^.*?\/node_modules\/((?:@[^/]+\/)?[^/]+)\//.exec(normalizedPath);
+  if (windowsNpm) {
+    const defaultPrefix = /^(.*\/npm)\/node_modules\/(?:@[^/]+\/)?[^/]+\//.exec(
+      normalizedPath,
+    )?.[1];
+    const bin = defaultPrefix ?? dirname(path);
+    const npmPath = join(bin, 'npm.cmd');
+    // The default prefix contains only package shims until npm upgrades itself.
+    // Other Windows layouts put npm.cmd beside the package shims; project-local
+    // node_modules/.bin directories never do.
+    if (defaultPrefix || isExecutable(npmPath))
+      return npmInstall(path, bin, isExecutable(npmPath) ? npmPath : 'npm', windowsNpm[1]);
   }
   // Native installs update themselves in place. OpenCode's canonical command is
   // `upgrade`; `update` is only its alias.
@@ -151,6 +131,9 @@ function resolveHarnessPath(provider: HarnessCliProvider): string | undefined {
       return resolveCliExecutable('devin', 'DEVIN_PATH', { pathFirst: true, requireFile: true });
     case 'opencode':
       return resolveOpenCodePath();
+    case 'grok':
+    case 'copilot':
+      return resolveAcpPath(ACP_HARNESSES[provider]);
   }
 }
 
@@ -158,9 +141,23 @@ function findInstall(provider: HarnessCliProvider): InstalledCli | undefined {
   const path = resolveHarnessPath(provider);
   if (!path) return undefined;
   try {
-    return locateInstall(path, realpathSync(path));
+    return locateInstall(path, resolveInstallTarget(path));
   } catch {
     return undefined;
+  }
+}
+
+// npm's Windows bin entries are cmd shims, not symlinks. The shim text carries
+// the package target relative to its own directory, which is the path whose
+// layout names npm as the install owner.
+function resolveInstallTarget(path: string): string {
+  const resolved = realpathSync(path);
+  if (process.platform !== 'win32' || !/\.cmd$/i.test(resolved)) return resolved;
+  try {
+    const target = /"%(?:~dp0|dp0%)\\([^"]+?)"\s+%\*/.exec(readFileSync(resolved, 'utf8'))?.[1];
+    return target ? join(dirname(resolved), target) : resolved;
+  } catch {
+    return resolved;
   }
 }
 
@@ -170,15 +167,23 @@ async function installedVersion(
   provider: HarnessCliProvider,
   path: string,
 ): Promise<string | undefined> {
+  const acpHarness: AcpHarness | undefined = isAcpHarnessKind(provider)
+    ? ACP_HARNESSES[provider]
+    : undefined;
   try {
     const executableInvocation =
       provider === 'codex'
         ? wrapCodexInvocation(path, ['--version'])
-        : { execPath: path, execArgs: ['--version'], env: childEnv() };
+        : acpHarness
+          ? wrapAcpInvocation(path, ['--version'])
+          : { execPath: path, execArgs: ['--version'], env: childEnv() };
     const invocation = streamingInvocation({
       command: executableInvocation.execPath,
       args: executableInvocation.execArgs,
       env: executableInvocation.env,
+      ...(executableInvocation.windowsVerbatimArguments !== undefined
+        ? { windowsVerbatimArguments: executableInvocation.windowsVerbatimArguments }
+        : {}),
     });
     const { stdout } = await execFileAsync(invocation.command, invocation.args, {
       timeout: VERSION_TIMEOUT_MS,
@@ -342,6 +347,7 @@ export class HarnessCliInstaller {
       source: install.source,
       ...(version ? { version } : {}),
       updating: this.busy.has(provider),
+      updatable: install.update !== null,
       ...(updateError ? { updateError } : {}),
     };
   }

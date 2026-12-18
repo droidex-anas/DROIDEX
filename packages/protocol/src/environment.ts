@@ -86,7 +86,7 @@ export interface FactoryDefaultSettings {
   validatorReasoningEffort?: ReasoningEffort;
 }
 
-export type InstallChannel = 'script' | 'brew' | 'npm';
+export type InstallChannel = 'script' | 'brew' | 'npm' | 'powershell';
 
 export interface PackageManagers {
   brew: boolean;

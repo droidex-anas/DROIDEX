@@ -545,6 +545,10 @@ class FakeInAppMcpResource implements StartableLocalMcpResource {
 
 function createTestHome(defaults?: Protocol.FactoryDefaultSettings): string {
   const home = mkdtempSync(path.join(tmpdir(), 'session-manager-test-'));
+  // FakeFactoryRuntime reports cli_auth; give that mode the login marker the
+  // real CLI leaves behind.
+  mkdirSync(path.join(home, '.factory'), { recursive: true });
+  writeFileSync(path.join(home, '.factory', 'auth.v2.key'), '');
   writeDefaults(home, defaults);
   return home;
 }

@@ -17,6 +17,7 @@ import {
 } from '../lib/commands';
 import { planChildModelUpdate, type ExactChildSettingsTarget } from '../lib/exactChildSettings';
 import { effectiveProvider } from '../features/providers/providerDraft';
+import { useEnabledAgents } from '../features/providers/useEnabledAgents';
 import {
   providerDefaultModel,
   providerModelCatalog,
@@ -44,6 +45,7 @@ export default function useModelPicker({
   childTarget?: ExactChildSettingsTarget;
 }) {
   const dispatch = useStoreDispatch();
+  const enabledAgents = useEnabledAgents();
   const state = useStoreSelector((current) => {
     const activeSession = appSessionId ? current.sessions[appSessionId] : undefined;
     const activeSettings = activeSession
@@ -63,7 +65,7 @@ export default function useModelPicker({
       // the same fallback the composer applies to an unrunnable stored pick.
       provider:
         activeSession?.provider ??
-        effectiveProvider(current.draftProvider, current.providerStatuses),
+        effectiveProvider(current.draftProvider, current.providerStatuses, enabledAgents),
       providerStatuses: current.providerStatuses,
       models: current.models,
     };

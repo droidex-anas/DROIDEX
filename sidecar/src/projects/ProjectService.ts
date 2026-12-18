@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { stat } from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
+import { PROVIDER_LABELS } from '@droidex/protocol';
 import type {
   ProjectFileEntry,
   ProjectLead,
@@ -89,13 +90,7 @@ interface WorkerLaunch {
   checkCurrent: () => void;
 }
 
-export const projectHarnessNames: Record<ProviderKind, string> = {
-  claude: 'Claude Code',
-  codex: 'Codex',
-  droid: 'Droid',
-  opencode: 'OpenCode',
-  devin: 'Devin',
-};
+export const projectHarnessNames: Record<ProviderKind, string> = PROVIDER_LABELS;
 
 interface WorkerEdit {
   worker: ProjectWorker;

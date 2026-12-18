@@ -1422,6 +1422,8 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
       codex: availabilityFor('codex'),
       devin: availabilityFor('devin'),
       opencode: availabilityFor('opencode'),
+      grok: availabilityFor('grok'),
+      copilot: availabilityFor('copilot'),
     };
   }
 

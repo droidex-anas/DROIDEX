@@ -102,6 +102,8 @@ test('check_limits shares cached windows and reads each Droid login with its own
       ['codex', 'room'],
       ['devin', 'unknown'],
       ['opencode', 'unknown'],
+      ['grok', 'unknown'],
+      ['copilot', 'unknown'],
     ],
   );
   await limits.read();

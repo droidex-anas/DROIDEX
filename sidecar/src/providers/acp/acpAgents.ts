@@ -1,0 +1,110 @@
+import type { AuthenticateResponse, InitializeResponse } from '@agentclientprotocol/sdk/unstable';
+import { ACP_PROVIDER_KINDS, type AcpProviderKind, type ProviderKind } from '@droidex/protocol';
+import { openCodeEnvironment } from '../opencode/opencodePermissionConfig.js';
+import { isOpenCodeHarnessProcess } from '../opencode/opencodeHarnessProcesses.js';
+
+export type AcpHarnessKind = AcpProviderKind;
+
+export interface AcpHarness {
+  kind: AcpHarnessKind;
+  executableName: string;
+  executableEnv: string;
+  acpArgs: readonly string[];
+  installHint: string;
+  userBinDirectory?: string;
+  windowsBinDirectory?: string;
+  environment?: (base?: NodeJS.ProcessEnv) => Record<string, string>;
+  initializeMeta?: Record<string, unknown>;
+  authMethod?: (initialized: InitializeResponse) => string | undefined;
+  authAccountLabel?: (methodId: string, response: AuthenticateResponse) => string | undefined;
+  controlsHarnessProcess?: (command: string) => boolean | 'self';
+  modeValues?: { auto: readonly string[]; spec: readonly string[] };
+  scanModelEfforts?: boolean;
+  /** A binary name that distinguishes this product's install from another CLI with the same command name. */
+  installMarkerExecutable?: string;
+}
+
+function grokAuthMethod(initialized: InitializeResponse): string | undefined {
+  // Grok resolves credential precedence while building its auth methods;
+  // re-deriving it here can choose a stale credential over the refreshed one.
+  const preferred = initialized._meta?.defaultAuthMethodId;
+  return typeof preferred === 'string' &&
+    initialized.authMethods?.some((method) => method.id === preferred)
+    ? preferred
+    : undefined;
+}
+
+function grokAccountLabel(methodId: string, response: AuthenticateResponse): string {
+  const meta = response._meta ?? {};
+  const text = (key: string) => {
+    const value = meta[key];
+    return typeof value === 'string' && value.trim() ? value.trim() : undefined;
+  };
+  return (
+    text('email') ??
+    text('team_name') ??
+    text('subscription_tier') ??
+    (methodId === 'xai.api_key' ? 'API key' : 'Grok account')
+  );
+}
+
+function grokHarnessProcess(command: string): boolean | 'self' {
+  const line = command.trim();
+  if (line.startsWith('/bin/sh -c ') && /(?:^|\s)grok-agent-host-supervisor(?:\s|$)/.test(line)) {
+    return 'self';
+  }
+  if (/(?:^|\s)\S*\/host-dist\/bin\/xai-grok-agent-host\.cjs\s+--listen(?:\s|$)/.test(line)) {
+    return 'self';
+  }
+  return line.startsWith(
+    '/bin/sh -c \\012command -p cat || exit\\012command -p sleep "$stop_bound"',
+  );
+}
+
+export const ACP_HARNESSES = {
+  opencode: {
+    kind: 'opencode',
+    executableName: 'opencode',
+    executableEnv: 'OPENCODE_PATH',
+    windowsBinDirectory: 'AppData/Roaming/npm',
+    acpArgs: ['acp'],
+    installHint: 'Install OpenCode, then run opencode auth login.',
+    userBinDirectory: '.opencode/bin',
+    environment: (base) => openCodeEnvironment(base),
+    controlsHarnessProcess: isOpenCodeHarnessProcess,
+    scanModelEfforts: true,
+    modeValues: { auto: ['build', 'agent', 'default'], spec: ['plan'] },
+  },
+  grok: {
+    kind: 'grok',
+    executableName: 'grok',
+    executableEnv: 'GROK_PATH',
+    acpArgs: ['--no-auto-update', 'agent', 'stdio'],
+    userBinDirectory: '.grok/bin',
+    installMarkerExecutable: 'agent-host',
+    controlsHarnessProcess: grokHarnessProcess,
+    scanModelEfforts: true,
+    modeValues: { auto: ['default'], spec: ['plan'] },
+    installHint: 'Install Grok Build, then run grok login.',
+    initializeMeta: { clientType: 'extension', clientIdentifier: 'droidex' },
+    authMethod: grokAuthMethod,
+    authAccountLabel: grokAccountLabel,
+  },
+  copilot: {
+    kind: 'copilot',
+    executableName: 'copilot',
+    executableEnv: 'COPILOT_PATH',
+    windowsBinDirectory: 'AppData/Roaming/npm',
+    acpArgs: ['--acp'],
+    installHint: 'Install Copilot CLI, then run copilot login.',
+    scanModelEfforts: true,
+    modeValues: {
+      auto: ['https://agentclientprotocol.com/protocol/session-modes#agent'],
+      spec: ['https://agentclientprotocol.com/protocol/session-modes#plan'],
+    },
+  },
+} as const satisfies Record<AcpHarnessKind, AcpHarness>;
+
+export function isAcpHarnessKind(kind: ProviderKind): kind is AcpHarnessKind {
+  return ACP_PROVIDER_KINDS.some((value) => value === kind);
+}

@@ -99,6 +99,8 @@ export async function project(t: TestContext, initialTasks: ProjectTask[] = []) 
         codex: available,
         devin: available,
         opencode: available,
+        grok: available,
+        copilot: available,
       }),
     harness: () =>
       Promise.resolve({

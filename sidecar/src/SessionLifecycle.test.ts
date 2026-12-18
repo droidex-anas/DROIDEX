@@ -3037,6 +3037,36 @@ test('automatic creates and resumes reserve the same twenty slots while user sta
   await h.lifecycle.closeAll();
 });
 
+test('an automatic create inside registration still holds its capacity reservation', async () => {
+  const h = createHarness([]);
+  for (let index = 0; index < 19; index += 1) {
+    queueCreate(h, `resident-${index}`);
+    await h.lifecycle.createAutomatic(createCommand(), `thread-${index}`);
+  }
+  let releaseFlush: () => void = () => undefined;
+  const flushing = new Promise<void>((resolve) => {
+    releaseFlush = resolve;
+  });
+  let enteredFlush: () => void = () => undefined;
+  const insideFlush = new Promise<void>((resolve) => {
+    enteredFlush = resolve;
+  });
+  h.history.flush = () => {
+    enteredFlush();
+    return flushing;
+  };
+
+  queueCreate(h, 'twentieth-provider');
+  const opening = h.lifecycle.createAutomatic(createCommand(), 'twentieth');
+  await insideFlush;
+  assert.equal(await h.lifecycle.createAutomatic(createCommand(), 'excess'), false);
+
+  releaseFlush();
+  assert.equal(await opening, true);
+  assert.deepEqual(h.lifecycle.runtimeLoad(), { live: 20, limit: 20 });
+  await h.lifecycle.closeAll();
+});
+
 test('registration publishes each runtime without double-counting its create reservation', async () => {
   const h = createHarness();
   for (let index = 0; index < 20; index += 1) {

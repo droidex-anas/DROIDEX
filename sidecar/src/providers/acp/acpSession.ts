@@ -47,13 +47,21 @@ export interface AcpSessionConfig {
   catalogOptions: AcpCatalogOptions;
   mcpCheckCapabilities?: boolean;
   mcpAliasOwned?: boolean;
+  mcpDropUnsupportedOwned?: boolean;
   deferSeedUntilAck?: boolean;
   guidance?: string;
   projectGuidance?: string;
   prependGuidance?: boolean;
 }
 
+interface AcpMcpStartedContext {
+  resumeId?: string;
+  mcpServers: StartedAcpMcp['servers'];
+  ownedServerAliases: ReadonlyMap<string, string>;
+}
+
 interface AcpSessionHooks {
+  afterMcpStarted?: (context: AcpMcpStartedContext) => void;
   afterInitialize?: (initialized: InitializeResponse, abort: AbortSignal) => Promise<void>;
   newSessionMeta?: () => Record<string, unknown> | undefined;
   afterSessionOpened?: () => void;
@@ -88,7 +96,7 @@ export abstract class AcpSession implements ProviderSession {
   protected readonly client: AcpClient;
   protected sessionId?: string;
   protected pendingSeed?: string;
-  private pendingGuidance?: string;
+  protected pendingGuidance?: string;
   protected mapper?: AcpEvents;
   private readonly backgroundListeners = new Set<(event: NormalizedEvent) => void>();
   protected capabilities?: InitializeResponse['agentCapabilities'];
@@ -178,6 +186,11 @@ export abstract class AcpSession implements ProviderSession {
       await this.hooks?.afterInitialize?.(initialized, abort);
       this.requireOpen();
       const mcpServers = await this.startMcp();
+      this.hooks?.afterMcpStarted?.({
+        ...(resumeId ? { resumeId } : {}),
+        mcpServers,
+        ownedServerAliases: this.ownedServerAliases,
+      });
       this.requireOpen();
       const cwd = this.input.cwd ?? homedir();
       if (resumeId) await this.openResumedSession(resumeId, cwd, mcpServers);
@@ -193,10 +206,7 @@ export abstract class AcpSession implements ProviderSession {
       this.hooks?.afterSessionOpened?.();
       await this.setInteractionMode(this.interactionMode);
       this.requireOpen();
-      await this.setModel({
-        modelId: this.input.modelId,
-        reasoningEffort: this.input.reasoningEffort,
-      });
+      await this.applyInitialModelSettings(resumeId);
       this.requireOpen();
     } catch (error) {
       const failure = await this.diagnoseOpenError(error);
@@ -334,7 +344,20 @@ export abstract class AcpSession implements ProviderSession {
       value,
     });
     this.requireOpen();
-    this.configOptions = result.configOptions;
+    this.applyConfigUpdate(result.configOptions);
+  }
+
+  protected applyConfigUpdate(next: readonly SessionConfigOption[]): void {
+    this.configOptions = [...next];
+  }
+
+  protected async applyInitialModelSettings(resumeId?: string): Promise<void> {
+    // Implementations that restore a resumed session need to know which open path ran.
+    void resumeId;
+    await this.setModel({
+      modelId: this.input.modelId,
+      reasoningEffort: this.input.reasoningEffort,
+    });
   }
 
   protected change<T>(apply: () => Promise<T>): Promise<T> {
@@ -349,7 +372,8 @@ export abstract class AcpSession implements ProviderSession {
   protected handleNotification(notification: SessionNotification): void {
     if (this.isClosed || (this.sessionId && notification.sessionId !== this.sessionId)) return;
     const { update } = notification;
-    if (update.sessionUpdate === 'config_option_update') this.configOptions = update.configOptions;
+    if (update.sessionUpdate === 'config_option_update')
+      this.applyConfigUpdate(update.configOptions);
     if (update.sessionUpdate === 'available_commands_update') {
       this.catalog.update(update.availableCommands);
       if (!this.mapper) return;
@@ -422,6 +446,7 @@ export abstract class AcpSession implements ProviderSession {
       capabilities: this.capabilities?.mcpCapabilities,
       ownedServerNames: this.input.ownedMcpServerNames ?? [],
       aliasOwned: this.config.mcpAliasOwned,
+      dropUnsupportedOwned: this.config.mcpDropUnsupportedOwned,
     });
     const started = await this.mcpStart;
     this.ownedServerAliases = started.ownedServerAliases;

@@ -9,7 +9,12 @@ import {
   installHarnessCli,
   refreshProviders,
 } from '../../lib/commands';
-import type { HarnessCliProvider, InstallChannel, ProviderKind } from '@droidex/protocol';
+import {
+  HARNESS_CLI_PROVIDER_KINDS,
+  type HarnessCliProvider,
+  type InstallChannel,
+  type ProviderKind,
+} from '@droidex/protocol';
 import { droidStatus, harnessStatus, type AgentStatuses } from './agents';
 
 /** One install setup started, with its output so far. */
@@ -39,12 +44,13 @@ export function useAgentSetup(controller: OnboardingController) {
   const providerStatuses = useStoreSelector((state) => state.providerStatuses);
   const clis = useHarnessClis();
   const [droidChannel, setDroidChannel] = useState<InstallChannel | null>(null);
-  const [harnessRuns, setHarnessRuns] = useState<Record<HarnessCliProvider, InstallRun | null>>({
-    claude: null,
-    codex: null,
-    devin: null,
-    opencode: null,
-  });
+  const [harnessRuns, setHarnessRuns] = useState<Record<HarnessCliProvider, InstallRun | null>>(
+    () =>
+      Object.fromEntries(HARNESS_CLI_PROVIDER_KINDS.map((provider) => [provider, null])) as Record<
+        HarnessCliProvider,
+        InstallRun | null
+      >,
+  );
 
   useEffect(
     () =>
@@ -76,10 +82,9 @@ export function useAgentSetup(controller: OnboardingController) {
       );
     return {
       droid: droidStatus(env),
-      claude: harness('claude'),
-      codex: harness('codex'),
-      devin: harness('devin'),
-      opencode: harness('opencode'),
+      ...(Object.fromEntries(
+        HARNESS_CLI_PROVIDER_KINDS.map((provider) => [provider, harness(provider)]),
+      ) as Record<HarnessCliProvider, ReturnType<typeof harness>>),
     };
   }, [env, providerStatuses, clis]);
 

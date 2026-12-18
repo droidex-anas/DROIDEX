@@ -51,6 +51,8 @@ const availability: Input['availability'] = {
   droid: { readiness: 'ready', defaultModel: 'gpt-6-luna' },
   opencode: { readiness: 'ready', defaultModel: 'unlisted' },
   devin: { readiness: 'ready', defaultModel: 'auto', freeModel: true },
+  grok: { readiness: 'ready', defaultModel: 'grok-4.7' },
+  copilot: { readiness: 'ready', defaultModel: 'auto' },
 };
 
 function row(harness: ProviderKind, fields: Partial<Limit> = {}): Limit {

@@ -38,6 +38,89 @@ test('register persists once and resolves stable, current, and superseded identi
   assert.equal(published.length, 0);
 });
 
+test('registration and closed stored writes share one strict durability queue', async () => {
+  const stored = summary('race', { modelId: 'old/model' });
+  const { history, registry } = createHarness({ ordinary: [stored] });
+  let release: (() => void) | undefined;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  history.flush = () => gate;
+
+  const registration = registry.register(live(summary('race')));
+  while (history.persisted.length === 0) {
+    await new Promise<void>((resolve) => setImmediate(resolve));
+  }
+  const updated = registry.updateStoredSummary('race', { modelId: 'replacement/model' });
+  for (let index = 0; index < 3; index += 1) {
+    await new Promise<void>((resolve) => setImmediate(resolve));
+  }
+  assert.equal(history.persisted.length, 1);
+
+  release?.();
+  assert.equal(await updated, undefined);
+  await registration;
+  assert.equal(registry.getLive('race')?.summary.modelId, undefined);
+});
+
+test('a closed provider replacement queued behind registration does not persist over it', async () => {
+  const stored = summary('race', { providerSessionId: 'provider-old' });
+  const { history, registry } = createHarness({ ordinary: [stored] });
+  let release: (() => void) | undefined;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  history.flush = () => gate;
+
+  const registration = registry.register(
+    live(summary('race', { providerSessionId: 'provider-old' })),
+  );
+  while (history.persisted.length === 0) {
+    await new Promise<void>((resolve) => setImmediate(resolve));
+  }
+  const replacing = registry.replaceProvider('race', 'provider-next');
+  for (let index = 0; index < 3; index += 1) {
+    await new Promise<void>((resolve) => setImmediate(resolve));
+  }
+  release?.();
+
+  assert.equal(await replacing, undefined);
+  await registration;
+  assert.equal(history.persisted.length, 1);
+  assert.equal(history.persisted[0]?.providerSessionId, 'provider-old');
+  assert.equal(registry.resolveSummary('provider-next'), undefined);
+});
+
+test('registration validates a compaction that won the strict queue before persisting', async () => {
+  const stored = summary('race', { providerSessionId: 'provider-old' });
+  const { history, registry } = createHarness({ ordinary: [stored] });
+  let release: (() => void) | undefined;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  history.flush = () => gate;
+
+  const replacing = registry.replaceProvider('race', 'provider-next');
+  while (history.persisted.length === 0) {
+    await new Promise<void>((resolve) => setImmediate(resolve));
+  }
+  const registration = registry.register(
+    live(summary('race', { providerSessionId: 'provider-old' })),
+    () => {
+      if (registry.getCanonicalSummary('race')?.providerSessionId !== 'provider-old')
+        throw new Error('The target session changed while it was being resumed.');
+    },
+  );
+  release?.();
+
+  assert.equal((await replacing)?.providerSessionId, 'provider-next');
+  await assert.rejects(registration, /target session changed/);
+  assert.equal(history.persisted.length, 1);
+  assert.equal(history.persisted[0]?.providerSessionId, 'provider-next');
+  assert.equal(registry.getCanonicalSummary('race')?.providerSessionId, 'provider-next');
+  assert.equal(registry.getLive('race'), undefined);
+});
+
 test('a rejected or failed registration leaves the previous live identity intact', async () => {
   const { history, registry } = createHarness();
   const child = live(summary('child-shape'));

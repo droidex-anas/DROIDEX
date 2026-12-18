@@ -15,12 +15,23 @@ interface StartAcpMcpOptions {
   capabilities?: AgentCapabilities['mcpCapabilities'];
   ownedServerNames?: readonly string[];
   aliasOwned?: boolean;
+  dropUnsupportedOwned?: boolean;
 }
 
 export async function startAcpMcp(options: StartAcpMcpOptions): Promise<StartedAcpMcp> {
   const ownedNames = new Set(options.ownedServerNames ?? []);
-  const entries = options.configs.map((config) => ({ config, owned: ownedNames.has(config.name) }));
-  for (const server of options.servers) entries.push({ config: await server.start(), owned: true });
+  const unsupported = (config: McpServerConfig) =>
+    !('command' in config) &&
+    ((config.type === 'http' && options.capabilities?.http !== true) ||
+      (config.type === 'sse' && options.capabilities?.sse !== true));
+  const entries = options.configs
+    .map((config) => ({ config, owned: ownedNames.has(config.name) }))
+    .filter(({ config, owned }) => !(options.dropUnsupportedOwned && owned && unsupported(config)));
+  for (const server of options.servers) {
+    const config = await server.start();
+    if (!(options.dropUnsupportedOwned && unsupported(config)))
+      entries.push({ config, owned: true });
+  }
   const names = new Set<string>();
   for (const { config } of entries) {
     if (names.has(config.name))

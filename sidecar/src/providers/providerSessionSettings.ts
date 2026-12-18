@@ -2,7 +2,7 @@
 // of its own. The history scan already reads `<session>.settings.json` beside a
 // transcript and re-keys its file cache on that file's mtime, so writing one is
 // all a closed chat needs for a model change to outlive the app.
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { providerSessionsDir } from '../droidexPaths.js';
@@ -29,6 +29,31 @@ export function writeProviderSessionSettings(
   if (contextWindowTokens !== undefined) stored.contextWindowTokens = contextWindowTokens;
   mkdirSync(directory, { recursive: true });
   writeFileSync(path, JSON.stringify(stored));
+}
+
+// A verbatim capture so a failed transactional write can restore the file
+// exactly as it was, including keys the rewriter does not understand.
+export function captureProviderSessionSettings(appSessionId: string): string | undefined {
+  try {
+    return readFileSync(join(providerSessionsDir(), `${appSessionId}.settings.json`), 'utf8');
+  } catch (error) {
+    // Only genuine absence means the rollback may delete: anything else must
+    // fail the write before it starts rather than destroy unreadable settings.
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
+    throw error;
+  }
+}
+
+export function restoreProviderSessionSettings(
+  appSessionId: string,
+  captured: string | undefined,
+): void {
+  const path = join(providerSessionsDir(), `${appSessionId}.settings.json`);
+  if (captured === undefined) {
+    rmSync(path, { force: true });
+    return;
+  }
+  writeFileSync(path, captured);
 }
 
 function readSettings(path: string): Record<string, unknown> {

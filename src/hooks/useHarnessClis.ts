@@ -1,19 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
 import { PROVIDER_LABELS } from '../features/providers/providerIdentity';
 import { bridge } from '../lib/bridge';
-import { checkHarnessClis, updateHarnessCli } from '../lib/commands';
+import { checkHarnessClis, refreshProviders, updateHarnessCli } from '../lib/commands';
 import { toast } from '../lib/toast';
-import type { HarnessCliProvider, HarnessCliState } from '@droidex/protocol';
+import { HARNESS_CLI_PROVIDER_KINDS, type HarnessCliState } from '@droidex/protocol';
 
-const HARNESS_CLI_PROVIDERS: readonly HarnessCliProvider[] = [
-  'claude',
-  'codex',
-  'devin',
-  'opencode',
-];
+const HARNESS_CLI_PROVIDERS = HARNESS_CLI_PROVIDER_KINDS;
 
-// The detected harness binaries, re-checked on mount.
-export function useHarnessClis(): HarnessCliState[] | null {
+// The detected harness binaries, re-checked on mount. Readiness refresh is opt-in:
+// onboarding starts its own probe round when the wizard enters the agents step.
+export function useHarnessClis({ refreshReadiness = false } = {}): HarnessCliState[] | null {
   const [clis, setClis] = useState<HarnessCliState[] | null>(null);
 
   useEffect(() => {
@@ -21,8 +17,9 @@ export function useHarnessClis(): HarnessCliState[] | null {
       if (event.type === 'harness.cli.report') setClis(event.clis);
     });
     checkHarnessClis();
+    if (refreshReadiness) refreshProviders();
     return unsubscribe;
-  }, []);
+  }, [refreshReadiness]);
 
   return clis;
 }

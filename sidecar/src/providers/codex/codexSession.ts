@@ -172,14 +172,15 @@ export class CodexSession implements ProviderSession {
     const trimmedTitle = input.title?.trim();
     this.initialTitle = trimmedTitle && trimmedTitle.length > 0 ? trimmedTitle : undefined;
     this.disableNativeMemory = input.disableNativeMemory === true;
+    this.declaresCanvasTools = (input.inAppMcpServers ?? []).some(
+      (server) => server.name === CANVAS_MCP_SERVER_NAME,
+    );
     this.guidance = sessionGuidance(
       input.sessionPurpose,
       input.appDesignSystem,
       input.projectRole,
       input.systemPromptAppend,
-    );
-    this.declaresCanvasTools = (input.inAppMcpServers ?? []).some(
-      (server) => server.name === CANVAS_MCP_SERVER_NAME,
+      this.declaresCanvasTools,
     );
     this.permissions = new SessionAutonomy(input.autonomy, {
       write: () => {
