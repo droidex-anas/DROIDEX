@@ -51,11 +51,12 @@ export function isImageFilePath(path: string): boolean {
 
 /**
  * An image reference for a filesystem path. A bare reference ending in ?… or
- * #… reads as a cache-buster or fragment, so an absolute path with either in
- * its name goes as the droidex-img URL that carries it whole.
+ * #… reads as a cache-buster or fragment, so an absolute or home path with
+ * either in its name goes as the droidex-img URL that carries it whole.
  */
 export function fileImageReference(path: string): string {
-  return /[?#]/.test(path) && rootIsAbsolute(normalizePath(path)) ? localImageUrl(path) : path;
+  const local = rootIsAbsolute(normalizePath(path)) || path.startsWith('~/');
+  return local && /[?#]/.test(path) ? localImageUrl(path) : path;
 }
 
 /**

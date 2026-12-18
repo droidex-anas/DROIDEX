@@ -537,13 +537,20 @@ export function renderToolEvents(
     const result = resultByCall.get(call);
     return result ? [call, result] : [call];
   };
+  // A call with its result and, for a script, the steps it ran, whose pictures are its own.
+  const withSteps = (call: TranscriptEvent) => [
+    ...withResult(call),
+    ...(stepsOf.get(call) ?? []).flatMap(({ call: step, result }) =>
+      result ? [step, result] : [step],
+    ),
+  ];
   // A failed attempt its retry recovered has no row; its pictures go with the retry.
   let retried: TranscriptEvent[] = [];
   for (let i = 0; i < events.length; i++) {
     const e = events[i];
     if (e.kind === 'tool_call') {
       if (recovered.has(e)) {
-        retried.push(...withResult(e));
+        retried.push(...withSteps(e));
         continue;
       }
       if (classifyEvent(e) === 'plan_update') {
@@ -551,15 +558,7 @@ export function renderToolEvents(
         continue;
       }
       const result = resultByCall.get(e);
-      // A script's steps render inside its row, so their pictures are its own.
-      const scriptSteps = stepsOf.get(e) ?? [];
-      const images = toolEventImages([
-        ...retried,
-        ...withResult(e),
-        ...scriptSteps.flatMap(({ call, result: stepResult }) =>
-          stepResult ? [call, stepResult] : [call],
-        ),
-      ]);
+      const images = toolEventImages([...retried, ...withSteps(e)]);
       const attempts = retried;
       retried = [];
       // The provider says when a call never ran because the user steered or
@@ -581,7 +580,7 @@ export function renderToolEvents(
           <ScriptLine
             key={e.id}
             event={e}
-            steps={scriptSteps}
+            steps={stepsOf.get(e) ?? []}
             output={result?.text}
             error={isError}
             interrupted={interrupted}
