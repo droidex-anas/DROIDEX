@@ -14,6 +14,7 @@ import {
   type SidebarActivityPreferences,
 } from './sidebarActivity';
 import { sidebarPreferences } from './sidebarPreferences';
+import { workspaceSectionCwds } from './workspaces';
 
 /* The window's answers to the sidecar's questions about the sidebar. Each
    answer comes from one read of the store and the saved preferences, so it
@@ -26,6 +27,7 @@ type SidebarState = Pick<
   AppState,
   | 'sessions'
   | 'sessionOrder'
+  | 'workspaceCwds'
   | 'chatMetadata'
   | 'pendingPermissions'
   | 'pendingQuestions'
@@ -44,7 +46,14 @@ export function answerSidebarRequest(
 ): SidebarResult | null {
   if (Date.now() > request.expiresAt - EXPIRY_MARGIN_MS) return null;
   const { requestId, query } = request;
-  return { requestId, kind: 'rows', ...sidebarRows(state, query.appSessionIds) };
+  return {
+    requestId,
+    kind: 'rows',
+    workspaceFolders: query.appSessionIds
+      ? []
+      : workspaceSectionCwds(state.workspaceCwds).slice(0, SIDEBAR_ROW_LIMITS.rows),
+    ...sidebarRows(state, query.appSessionIds),
+  };
 }
 
 function sidebarRows(state: SidebarState, appSessionIds?: string[]) {

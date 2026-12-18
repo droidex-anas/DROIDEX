@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { realpath } from 'node:fs/promises';
 import { request } from 'node:http';
 import { join } from 'node:path';
 import { ProjectService } from './projects/ProjectService.js';
@@ -72,7 +73,7 @@ async function connect(t: TestContext, onEvent?: Parameters<typeof startServer>[
 }
 
 test(
-  'ordinary and outside callers start, hear back, read, send and stop chats without Projects',
+  'a folderless chat discovers a workspace and starts work there through the same session tools as other chats',
   { timeout: 15000 },
   async (t) => {
     const { h, client } = await connect(t, (event) => {
@@ -83,6 +84,7 @@ test(
         result: {
           requestId,
           kind: 'rows',
+          workspaceFolders: query.appSessionIds ? [] : [h.home],
           rows: (query.appSessionIds ?? []).map((appSessionId) => ({
             appSessionId,
             title: appSessionId,
@@ -109,6 +111,7 @@ test(
     const owner = h.provider.session('provider-1');
     await owner.waitForPrompts(1);
     await h.waitForIdle();
+    assert.equal(h.manager.sessionSummary('provider-1')?.workspaceKind, 'none');
     const tools = await h.manager.outsideSessionTools({
       clientId: 'outside',
       name: 'Agent',
@@ -126,8 +129,15 @@ test(
         assert.ok(Array.isArray(reply.content));
         const block = reply.content[0];
         assert.ok(block.type === 'text');
-        return JSON.parse(block.text) as { sessionId: string; lastReply?: string; ok: boolean };
+        return JSON.parse(block.text) as {
+          sessionId: string;
+          lastReply?: string;
+          workspaceFolders?: string[];
+          ok: boolean;
+        };
       };
+      const listing = await call('session_list', {});
+      assert.deepEqual(listing.workspaceFolders, outside ? undefined : [h.home]);
       const chat = new FakeFactorySession(outside ? 'external' : 'internal', {}, h.calls);
       queue.push(chat);
       const answer = outside ? 'Outside answer' : 'Ordinary answer';
@@ -136,10 +146,11 @@ test(
       const { sessionId } = await call('session_start', {
         title: 'Review',
         prompt: 'Check',
-        folder: h.home,
+        folder: outside ? h.home : listing.workspaceFolders?.[0],
         harness: 'codex',
         report_back: !outside,
       });
+      assert.equal(h.manager.sessionSummary(sessionId)?.cwd, await realpath(h.home));
       await chat.waitForPrompts(1);
       const reading = outside ? call('session_read', { sessionId, wait_seconds: 5 }) : undefined;
       if (outside) await h.waitForIdle();
@@ -263,6 +274,7 @@ test(
       result: {
         requestId: request.requestId,
         kind: 'rows',
+        workspaceFolders: [],
         rows: (request.query.appSessionIds ?? []).map((appSessionId) => ({
           appSessionId,
           title: appSessionId,

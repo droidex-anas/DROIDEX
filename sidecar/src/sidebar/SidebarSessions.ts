@@ -138,7 +138,7 @@ export class SidebarSessions {
   }
 
   async list(caller: SessionCaller, show: SidebarShow = 'all', limit = LIST_LIMIT) {
-    const { chats } = await this.sidebar(caller);
+    const { chats, workspaceFolders } = await this.sidebar(caller);
     const matching = chats
       .map((chat) => ({
         entry: this.entry(chat),
@@ -154,6 +154,7 @@ export class SidebarSessions {
     const more = matching.length - limit;
     return {
       sessions: matching.slice(0, limit).map((item) => item.entry),
+      ...(typeof caller === 'string' ? { workspaceFolders } : {}),
       ...(more > 0 ? { more } : {}),
       note: RECENT_NOTE,
     };
@@ -323,7 +324,7 @@ export class SidebarSessions {
    */
   private async sidebar(caller: SessionCaller, ids?: string[]) {
     const self = typeof caller === 'string' ? this.admit(caller) : undefined;
-    const { rows } = await this.requests.rows(ids);
+    const { rows, workspaceFolders } = await this.requests.rows(ids);
     const chats: SidebarChat[] = [];
     let callerTitle = self ? self.title || 'another chat' : '';
     for (const row of rows) {
@@ -336,7 +337,7 @@ export class SidebarSessions {
       if (summary?.appSessionId !== row.appSessionId) continue;
       chats.push({ row, summary });
     }
-    if (self) return { chats, callerTitle };
+    if (self) return { chats, callerTitle, workspaceFolders };
     const automated = await Promise.all(
       chats.map((chat) => this.host.isAutomationRun(chat.row.appSessionId)),
     );

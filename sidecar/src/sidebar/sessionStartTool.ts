@@ -31,7 +31,9 @@ const startInput = z.object({
     .min(1)
     .max(1_000)
     .optional()
-    .describe("Absolute folder path. Default: this chat's folder."),
+    .describe(
+      "An absolute directory path, including any path in session_list's workspaceFolders. Omit to inherit this chat's folder or start without a workspace if this chat has none.",
+    ),
   worktree: z
     .string()
     .max(80)
@@ -62,7 +64,7 @@ const outsideStartInput = startInput.extend({
 export function sessionStartTool(appSessionId: () => string, chats: SpawnedChats) {
   return sessionTool(
     'session_start',
-    "Start a separate sidebar chat for a decided task at this chat's autonomy. Ask it to report_back or use session_read. Pending reports may be lost on restart; use session_read to catch up.",
+    "Start a separate sidebar chat for a decided task at this chat's autonomy. For a task that needs a workspace, use this chat's folder or choose an absolute path from session_list's workspaceFolders. Ask it to report_back or use session_read. Pending reports may be lost on restart; use session_read to catch up.",
     startInput,
     (input) => chats.start(appSessionId(), input),
   );

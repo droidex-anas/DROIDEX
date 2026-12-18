@@ -45,6 +45,7 @@ function harness(t: TestContext, requests?: Pick<SidebarRequests, 'rows'>) {
               unread: false,
             })),
           hidden: ids.filter((id) => archived.has(id)),
+          workspaceFolders: [],
         });
       },
     },
@@ -226,6 +227,7 @@ test('reconnecting before a lost row request times out retries the report withou
   requests.answer({
     requestId: queries[1].request.requestId,
     kind: 'rows',
+    workspaceFolders: [],
     rows: ['owner', 'a'].map((appSessionId) => ({
       appSessionId,
       title: appSessionId,

@@ -56,7 +56,7 @@ function harness(options: {
       options.whileWindowAnswers?.(sessions);
       const wanted = query.appSessionIds;
       const rows = options.rows.filter((item) => !wanted || wanted.includes(item.appSessionId));
-      requests.answer({ requestId, kind: 'rows', rows });
+      requests.answer({ requestId, kind: 'rows', rows, workspaceFolders: [] });
     },
     () => true,
   );

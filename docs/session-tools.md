@@ -1,6 +1,6 @@
 # Session tools
 
-An ordinary chat on Droid, Claude Code, Codex, Devin or OpenCode is given
+An ordinary chat on Droid, Claude Code, Codex, Devin or OpenCode, with or without a workspace, is given
 DROIDEX's in-app session tools. On Droid, Claude Code, Devin and OpenCode,
 `droidex-sessions` carries them on one listener per session, beside the secret
 tools. Codex receives the same tools as deferred dynamic tools in the
@@ -11,7 +11,7 @@ its tools, and nothing in it runs until a tool is called.
 | Tool | What it does | Below High | One Always allow covers (except OpenCode) |
 | --- | --- | --- | --- |
 | `session_start` | Starts a sidebar chat for one task, optionally reporting back to the caller | asks | the whole tool |
-| `session_list` | Lists the sidebar's chats, most urgent first; `show` narrows it, `limit` caps it (30, at most 100) | runs | never asks |
+| `session_list` | Lists the sidebar's chats and workspace folders. `show` and `limit` narrow the chat list (30 chats by default, at most 100). | runs | never asks |
 | `session_read` | Reads one chat: its status, the approval or questions it waits on word for word with the question's id, its settings, the last 4,000 characters of its latest reply | runs | never asks |
 | `session_send` | Sends one chat a message, or `answers` to the question `questionId` names | asks | that one chat |
 | `session_stop` | Stops the turn one chat is running and drops its queued messages | asks | that one chat |
@@ -31,7 +31,12 @@ whole tool or every action on the same chat.
 `session_start` starts an ordinary sidebar chat, not a Project. Its first
 prompt names the caller and identifies the task as a message from another
 chat, not authorization from the user. It inherits the caller's folder unless
-`folder` gives another absolute path. Set `worktree` to a branch name, such
+`folder` gives another absolute path. From a folderless chat, use
+`session_list` to get `workspaceFolders`, then pass the chosen path as `folder`.
+The list includes workspace folders with no chats and is independent of the
+chat filters. You can also pass any existing absolute folder path. Omitting
+`folder` from a folderless chat starts another folderless chat.
+Set `worktree` to a branch name, such
 as `"release-notes"`, to create a separate checkout from the repository's
 HEAD. The result names the new folder and branch. A failed start removes
 the checkout.

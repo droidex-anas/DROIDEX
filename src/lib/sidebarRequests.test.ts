@@ -25,6 +25,7 @@ function sidebarState(sessions: SessionSummary[]): SidebarState {
   return {
     sessions: Object.fromEntries(sessions.map((session) => [session.appSessionId, session])),
     sessionOrder: sessions.map((session) => session.appSessionId),
+    workspaceCwds: ['/workspace', '/empty-workspace'],
     chatMetadata: {},
     pendingPermissions: {},
     pendingQuestions: {},
@@ -54,6 +55,23 @@ test('a request too close to expiring is not answered', () => {
     sidebarState([chat('a')]),
   );
   assert.equal(result, null);
+});
+
+test('workspace discovery keeps sidebar folders whose paths differ only in case', (t) => {
+  t.mock.getter(navigator, 'userAgent', () => 'Mozilla/5.0 (Macintosh)');
+  withCleanPreferences(() => {
+    const state = sidebarState([]);
+    state.workspaceCwds = [
+      '/Volumes/CaseSensitive/App',
+      '/Volumes/CaseSensitive/app',
+      '/Volumes/CaseSensitive/App/.worktrees/feature',
+    ];
+    const result = answerSidebarRequest(request({ kind: 'rows' }), state);
+    assert.deepEqual(result?.workspaceFolders, [
+      '/Volumes/CaseSensitive/App',
+      '/Volumes/CaseSensitive/app',
+    ]);
+  });
 });
 
 test('rows are the chats the sidebar shows, with what each waits on', () => {
@@ -134,6 +152,7 @@ test('rows are the chats the sidebar shows, with what each waits on', () => {
       },
     ]);
     assert.deepEqual(result.hidden, []);
+    assert.deepEqual(result.workspaceFolders, ['/workspace', '/empty-workspace']);
 
     // Asked about by id, the chats it knows but hides are named; one it has not
     // loaded is in neither list.
@@ -146,5 +165,6 @@ test('rows are the chats the sidebar shows, with what each waits on', () => {
       ['asking'],
     );
     assert.deepEqual(scoped?.hidden, ['archived', 'worker']);
+    assert.deepEqual(scoped?.workspaceFolders, []);
   });
 });
