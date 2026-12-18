@@ -86,4 +86,12 @@ test('started chats read as one card that follows each chat live', () => {
   assert.match(queued, /Starting 1 agent/);
   assert.match(queued, />Waiting to start</);
   assert.match(queued, /disabled/);
+  const mixed = renderToStaticMarkup(
+    createElement(
+      StaticStoreProvider,
+      { state, dispatch: () => undefined },
+      createElement(SpawnCard, { spawns: [spawn('a', 'Find it'), waiting], sessionLive: false }),
+    ),
+  );
+  assert.match(mixed, />Started 1 agent · 1 waiting</);
 });

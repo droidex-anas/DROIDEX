@@ -119,6 +119,7 @@ test('a list of records reads as one line each, with ids and exact values in the
   assert.match(html, /title="Session id: 4594f7cf-343e-4151-b67a-fa8031e99ae0/);
   assert.doesNotMatch(html, />4594f7cf|>Ok<|>Session id</);
   assert.match(html, /Owner: Ana\nLabels: bug, ui/);
+  assert.match(html, /<button type="button" aria-expanded="false"[^>]*>.*Fix the login page/);
 });
 
 test('a refusal shows its words, not the error object', () => {

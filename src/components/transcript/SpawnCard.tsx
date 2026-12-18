@@ -65,19 +65,22 @@ export function SpawnCard({
   /** Whether the conversation that started them is still running. */
   sessionLive: boolean;
 }) {
-  // Until one of them has a chat, none has started.
-  const pending = useStoreSelector((state) => {
+  // A start counts once its chat exists; the rest are still waiting for one.
+  const waiting = useStoreSelector((state) => {
     const sessions: Partial<Record<string, SessionSummary>> = state.sessions;
-    return spawns.every(({ result }) => {
+    return spawns.filter(({ result }) => {
       if (!result) return sessionLive;
       const spawned = spawnedChat(result.text);
       return spawned?.waiting === true && !sessions[spawned.id];
-    });
+    }).length;
   });
+  const started = spawns.length - waiting;
   return (
     <div data-testid="spawn-card">
       <p className="pb-1.5 pl-1 text-label tabular-nums text-muted">
-        {pending ? 'Starting' : 'Started'} {startedCount(spawns)}
+        {started === 0
+          ? `Starting ${countOf(spawns, waiting)}`
+          : `Started ${countOf(spawns, started)}${waiting > 0 ? ` · ${String(waiting)} waiting` : ''}`}
       </p>
       <div className="max-w-xl rounded-xl bg-surface/40 p-1">
         {spawns.map(({ call, result }) => (
@@ -172,9 +175,8 @@ function SpawnLine({ call, result, sessionLive }: Spawn & { sessionLive: boolean
 }
 
 /** "3 agents", or "2 chats" when none reports back; a mix is conversations. */
-function startedCount(spawns: readonly Spawn[]): string {
+function countOf(spawns: readonly Spawn[], n: number): string {
   const kinds = spawns.map(({ call, result }) => spawnKind(call, spawnedChat(result?.text)));
-  const n = spawns.length;
   if (kinds.every((kind) => kind === 'agent'))
     return `${String(n)} ${n === 1 ? 'agent' : 'agents'}`;
   if (kinds.every((kind) => kind === 'chat')) return `${String(n)} ${n === 1 ? 'chat' : 'chats'}`;

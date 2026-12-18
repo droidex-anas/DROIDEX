@@ -326,6 +326,8 @@ interface FeedRelations {
   imageResults: Map<string, TranscriptEvent>;
   callOfResult: Map<TranscriptEvent, TranscriptEvent>;
   resultOfCall: Map<TranscriptEvent, TranscriptEvent>;
+  // Every call's own result, failed ones too.
+  answerOfCall: Map<TranscriptEvent, TranscriptEvent>;
   answeredToolUseIds: Set<string>;
   browserTurns: Map<TranscriptEvent, BrowserTurn>;
   isSubagentPoll: (event: TranscriptEvent) => boolean;
@@ -362,10 +364,14 @@ function indexCardResultIds(
 function indexCallResults(
   events: readonly TranscriptEvent[],
   imageResultIds: ReadonlySet<string>,
-): Pick<FeedRelations, 'callOfResult' | 'resultOfCall' | 'answeredToolUseIds' | 'imageResults'> {
+): Pick<
+  FeedRelations,
+  'callOfResult' | 'resultOfCall' | 'answerOfCall' | 'answeredToolUseIds' | 'imageResults'
+> {
   const latestCall = new Map<string, TranscriptEvent>();
   const callOfResult = new Map<TranscriptEvent, TranscriptEvent>();
   const resultOfCall = new Map<TranscriptEvent, TranscriptEvent>();
+  const answerOfCall = new Map<TranscriptEvent, TranscriptEvent>();
   const answeredToolUseIds = new Set<string>();
   const imageResults = new Map<string, TranscriptEvent>();
   for (const e of events) {
@@ -374,11 +380,13 @@ function indexCallResults(
     answeredToolUseIds.add(e.toolUseId);
     if (imageResultIds.has(e.toolUseId)) imageResults.set(e.toolUseId, e);
     const call = latestCall.get(e.toolUseId);
-    if (e.isError || !call) continue;
+    if (!call) continue;
+    answerOfCall.set(call, e);
+    if (e.isError) continue;
     callOfResult.set(e, call);
     resultOfCall.set(call, e);
   }
-  return { callOfResult, resultOfCall, answeredToolUseIds, imageResults };
+  return { callOfResult, resultOfCall, answerOfCall, answeredToolUseIds, imageResults };
 }
 
 function resolveBrowserResultTurn(
@@ -705,26 +713,35 @@ function consumeFeedEvent(state: FeedBuildState, index: number): number {
   return tryConsumeSpecialToolCall(state, index) ?? collectToolGroup(state, index);
 }
 
-/* A Droid script's steps are the calls it made from inside it. They follow
-   their script wherever they landed, so a thinking line or an edit between
-   them never splits a script, and an edit it made stays one of its steps. */
-function placeScriptSteps(events: TranscriptEvent[]): {
+/* A Droid script's steps are the calls it made from inside it. Each step and
+   its own result follow their script wherever they landed, so a thinking line
+   between them never splits a script. A step with a surface of its own, such
+   as an edit's diff or a Canvas card, stays where it is and keeps it. */
+function placeScriptSteps(state: FeedBuildState): {
   events: TranscriptEvent[];
   steps: Set<TranscriptEvent>;
 } {
+  const { events } = state;
   const stepsOf = scriptsIn(events);
   const steps = new Set<TranscriptEvent>();
   if (stepsOf.size === 0) return { events, steps };
-  const scriptOfStep = new Map<string, string>();
   for (const e of events) {
-    const script = scriptOfEvent(e, stepsOf, scriptOfStep);
-    if (!script) continue;
-    if (e.kind === 'tool_call' && e.toolUseId) scriptOfStep.set(e.toolUseId, script);
-    stepsOf.get(script)?.push(e);
+    const own = isPlainStep(state, e) ? stepsOf.get(e.parentToolUseId ?? '') : undefined;
+    if (!own) continue;
+    const answer = state.relations.answerOfCall.get(e);
+    own.push(e, ...(answer ? [answer] : []));
     steps.add(e);
+    if (answer) steps.add(answer);
   }
   if (steps.size === 0) return { events, steps };
   return { events: withStepsAfterScripts(events, steps, stepsOf), steps };
+}
+
+function isPlainStep(state: FeedBuildState, e: TranscriptEvent): boolean {
+  if (e.kind !== 'tool_call' || !e.parentToolUseId || state.artifactCards.has(e)) return false;
+  const answer = state.relations.answerOfCall.get(e);
+  if (answer && state.artifactCards.has(answer)) return false;
+  return classifyToolCallStep(state, e) === 'push';
 }
 
 // An empty step list per script call in view, keyed by its tool use id.
@@ -752,40 +769,31 @@ function withStepsAfterScripts(
   return placed;
 }
 
-// The script a step call or its result belongs to, if any.
-function scriptOfEvent(
-  e: TranscriptEvent,
-  scripts: ReadonlyMap<string, unknown>,
-  scriptOfStep: ReadonlyMap<string, string>,
-): string | undefined {
-  if (!e.toolUseId) return undefined;
-  if (e.kind === 'tool_result') return scriptOfStep.get(e.toolUseId);
-  if (e.kind !== 'tool_call' || !e.parentToolUseId) return undefined;
-  return scripts.has(e.parentToolUseId) ? e.parentToolUseId : undefined;
-}
-
 export function buildFeed(
   events: TranscriptEvent[],
   { childSessionCards = false, groupChildSessions = false }: BuildFeedOptions = {},
 ): FeedItem[] {
   // Fold before cancellations go, so a cancelled call's result still closes it.
-  const script = placeScriptSteps(
+  const artifacts = canvasArtifactRows(
     foldRepeatedToolCalls(events).filter((e) => !isCancellationArtifact(e) && !e.pullRequestUpdate),
   );
-  const artifacts = canvasArtifactRows(script.events);
   const state: FeedBuildState = {
     events: artifacts.events,
     items: [],
     artifactCards: artifacts.cards,
     relations: indexFeedRelations(artifacts.events, childSessionCards, groupChildSessions),
     claimed: new Set(),
-    scriptSteps: script.steps,
+    scriptSteps: new Set(),
     childSessionIndex: new Map(),
     retired: new Set(),
     compacting: undefined,
     childSessionCards,
     groupChildSessions,
   };
+  // Relations pair by identity, so they hold after the steps move.
+  const script = placeScriptSteps(state);
+  state.events = script.events;
+  state.scriptSteps = script.steps;
   let index = 0;
   while (index < state.events.length) {
     index = consumeFeedEvent(state, index);

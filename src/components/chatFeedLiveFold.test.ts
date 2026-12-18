@@ -282,9 +282,38 @@ test('a script keeps its steps across thinking and edits between them', () => {
     ...step('c', 'Read', { file_path: '/b.ts' }),
     ev({ kind: 'tool_result', toolUseId: 's2', text: 'done' }),
   ];
-  const tools = buildFeed(events).filter((item) => item.type === 'tools');
+  const feed = buildFeed(events);
+  const tools = feed.filter((item) => item.type === 'tools');
   assert.equal(tools.length, 1);
-  assert.equal(tools[0].type === 'tools' && tools[0].events.length, 8);
+  assert.equal(tools[0].type === 'tools' && tools[0].events.length, 6);
+  assert.ok(
+    feed.some((item) => item.type === 'diff'),
+    'an edit the script made keeps its own diff',
+  );
+});
+
+test('a step result stays with its own call when a later call reuses the id', () => {
+  const scriptCall = ev({ kind: 'tool_call', toolUseId: 's3', toolName: 'Script', toolArgs: {} });
+  const stepCall = ev({
+    kind: 'tool_call',
+    toolUseId: 'r',
+    parentToolUseId: 's3',
+    toolName: 'Execute',
+    toolArgs: { command: 'echo one' },
+  });
+  const first = ev({ kind: 'tool_result', toolUseId: 'r', text: 'FIRST' });
+  const later = ev({
+    kind: 'tool_call',
+    toolUseId: 'r',
+    toolName: 'Execute',
+    toolArgs: { command: 'echo two' },
+  });
+  const second = ev({ kind: 'tool_result', toolUseId: 'r', text: 'SECOND' });
+  const feed = buildFeed([userMsg('a'), scriptCall, stepCall, first, userMsg('b'), later, second]);
+  const groups = feed.flatMap((item) => (item.type === 'tools' ? [item.events] : []));
+  assert.equal(groups.length, 2);
+  assert.ok(groups[0].includes(first) && !groups[0].includes(second));
+  assert.ok(groups[1].includes(later) && groups[1].includes(second));
 });
 
 test('image reads count distinct pictures and keep mixed or failed reads out of Viewed', () => {

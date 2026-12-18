@@ -156,6 +156,13 @@ function DetailValue({ children, className }: { children: ReactNode; className?:
   );
 }
 
+// An opened record line shows the record as the fields any object shows.
+function recordDetail(depth: number) {
+  return function RecordFields(record: Fields) {
+    return <FieldValue value={record} depth={depth} />;
+  };
+}
+
 // `name` is the field the value sits in, which says how to read it: a time, a harness, a path.
 function FieldValue({ value, depth, name = '' }: { value: unknown; depth: number; name?: string }) {
   const scalar = readableScalar(name, value);
@@ -169,7 +176,7 @@ function FieldValue({ value, depth, name = '' }: { value: unknown; depth: number
     const list: unknown[] = value;
     const items = list.filter((item) => !isBlank(item));
     const records = recordsOf(items);
-    if (records) return <RecordList records={records} />;
+    if (records) return <RecordList records={records} detail={recordDetail(depth)} />;
     const scalars = items.map(scalarText);
     if (scalars.every((item) => item !== undefined))
       return <FieldValue value={scalars.join(', ')} depth={depth} />;
@@ -255,10 +262,10 @@ function FieldList({ value, depth = 0 }: { value: Fields; depth?: number }) {
     <div className="space-y-2.5">
       {lists.map(({ key, records }) =>
         lists.length === 1 ? (
-          <RecordList key={key} records={records} />
+          <RecordList key={key} records={records} detail={recordDetail(depth)} />
         ) : (
           <Section key={key} label={humanizeToolName(key)}>
-            <RecordList records={records} />
+            <RecordList records={records} detail={recordDetail(depth)} />
           </Section>
         ),
       )}

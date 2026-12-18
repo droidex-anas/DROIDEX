@@ -1,7 +1,13 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Button } from '../ui/Button';
 import { cn } from '../ui/cn';
-import { recordLine, statusTone, type Fields, type StatusTone } from './toolValues';
+import {
+  recordLine,
+  statusTone,
+  type Fields,
+  type RecordLine,
+  type StatusTone,
+} from './toolValues';
 
 export const LIST_ITEMS_SHOWN = 8;
 // Each "Show more" mounts at most this many more, so a huge list stays bounded.
@@ -49,38 +55,70 @@ const DOT_TONE: Record<StatusTone, string> = {
 };
 
 /** A list of like records, one line each: a status dot, the name, and quiet
- *  meta. Ids, full paths and exact times are in each line's hover. */
-export function RecordList({ records }: { records: Fields[] }) {
+ *  meta. Ids, full paths and exact times are in each line's hover, and a line
+ *  opens onto every field of its record. */
+export function RecordList({
+  records,
+  detail,
+}: {
+  records: Fields[];
+  /** Every field of one record, for an opened line. */
+  detail: (record: Fields) => ReactNode;
+}) {
   const [count, setCount] = useState(LIST_ITEMS_SHOWN);
   const now = Date.now();
-  const lines = records.slice(0, count).map((record) => recordLine(record, now));
+  const shown = records.slice(0, count);
+  const lines = shown.map((record) => recordLine(record, now));
   const dots = lines.some((line) => line.status);
   return (
     <div className="space-y-1">
       <ul className="space-y-1.5">
         {lines.map((line, index) => (
-          <li
-            key={String(index)}
-            title={line.details}
-            className="flex min-w-0 items-center gap-2.5 text-body"
-          >
-            {dots && (
-              <span
-                aria-hidden="true"
-                className={cn(
-                  'size-1.5 shrink-0 rounded-full',
-                  line.status ? DOT_TONE[statusTone(line.status)] : 'bg-transparent',
-                )}
-              />
-            )}
-            <span className="min-w-0 flex-1 truncate text-primary">{line.title}</span>
-            <span className="min-w-0 truncate text-caption text-muted tabular-nums">
-              {[line.status, ...line.meta].filter(Boolean).join(' · ')}
-            </span>
-          </li>
+          <RecordRow key={String(index)} line={line} dots={dots}>
+            {detail(shown[index])}
+          </RecordRow>
         ))}
       </ul>
       <RevealMore total={records.length} count={count} setCount={setCount} />
     </div>
+  );
+}
+
+function RecordRow({
+  line,
+  dots,
+  children,
+}: {
+  line: RecordLine;
+  dots: boolean;
+  children: ReactNode;
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <li title={line.details}>
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => {
+          setOpen((o) => !o);
+        }}
+        className="flex w-full min-w-0 items-center gap-2.5 text-left text-body"
+      >
+        {dots && (
+          <span
+            aria-hidden="true"
+            className={cn(
+              'size-1.5 shrink-0 rounded-full',
+              line.status ? DOT_TONE[statusTone(line.status)] : 'bg-transparent',
+            )}
+          />
+        )}
+        <span className="min-w-0 flex-1 truncate text-primary">{line.title}</span>
+        <span className="min-w-0 truncate text-caption text-muted tabular-nums">
+          {[line.status, ...line.meta].filter(Boolean).join(' · ')}
+        </span>
+      </button>
+      {open && <div className={cn('mb-2 mt-1.5', dots ? 'pl-4' : 'pl-3')}>{children}</div>}
+    </li>
   );
 }
