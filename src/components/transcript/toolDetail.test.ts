@@ -115,6 +115,7 @@ test('starting a chat previews the prompt and the receipt fields missing from th
   assert.match(html, />s123</);
   assert.match(html, />waiting</);
   assert.doesNotMatch(html, />Title<|>Harness<|>Model</);
+  assert.match(html, />Show 3 more</);
 });
 
 test('a refusal shows its words, not the error object', () => {

@@ -4,6 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   describeToolCall,
+  splitToolName,
   isImageGenerationTool,
   isWebSearchTool,
   isWebFetchTool,
@@ -202,6 +203,14 @@ test('describeToolCall categorises a namespaced tool by its bare name and keeps 
   const issues = describeToolCall('acme__tools___list_issues');
   assert.equal(issues.source, 'acme tools');
   assert.equal(issues.verb, 'Read');
+  assert.deepEqual(splitToolName('acme__tools___list_issues'), {
+    server: 'acme__tools',
+    tool: 'list_issues',
+  });
+  assert.deepEqual(splitToolName('mcp__dev-tools__lookup___ticket'), {
+    server: 'dev-tools',
+    tool: 'lookup___ticket',
+  });
 });
 
 test('DROIDEX MCP summaries use the call arguments and the operation', () => {

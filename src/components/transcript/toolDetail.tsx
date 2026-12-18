@@ -267,13 +267,25 @@ function FieldRow({ name, children }: { name: string; children: ReactNode }) {
   );
 }
 
-function FieldList({ value, depth = 0 }: { value: Fields; depth?: number }) {
-  const [count, setCount] = useState(FIELDS_SHOWN);
+// `more` holds fields that only "Show more" reveals, after all of `value`.
+function FieldList({
+  value,
+  more = {},
+  depth = 0,
+}: {
+  value: Fields;
+  more?: Fields;
+  depth?: number;
+}) {
   const entries = Object.entries(value).filter(([, item]) => !isBlank(item));
-  if (entries.length === 0) return null;
+  const hidden = Object.entries(more).filter(([, item]) => !isBlank(item));
+  const shown = Math.min(FIELDS_SHOWN, entries.length);
+  const [count, setCount] = useState(shown);
+  if (entries.length + hidden.length === 0) return null;
   const ordered = [
     ...KEY_FIELDS.flatMap((key) => entries.filter(([name]) => name === key)),
     ...entries.filter(([key]) => !KEY_FIELDS.includes(key)),
+    ...hidden,
   ];
   return (
     <div className="space-y-1">
@@ -284,12 +296,7 @@ function FieldList({ value, depth = 0 }: { value: Fields; depth?: number }) {
           </FieldRow>
         ))}
       </dl>
-      <RevealMore
-        total={entries.length}
-        count={count}
-        setCount={setCount}
-        initialCount={FIELDS_SHOWN}
-      />
+      <RevealMore total={ordered.length} count={count} setCount={setCount} initialCount={shown} />
     </div>
   );
 }
@@ -304,24 +311,39 @@ function AnswerView({ answer }: { answer: Answer }) {
 
 function callPreview(name: string | undefined, args: Fields, answer: Answer): ReactNode {
   const { server, tool } = splitToolName(name ?? '');
-  if (server === 'droidex-sessions' && tool === 'session_start') {
-    const summary = describeToolCall(name, args).object;
-    const summarized = ['title', 'harness', 'model'].filter((key) => {
-      const value = textOf(args[key]);
-      return value && summary.includes(value.replace(/\s+/g, ' '));
-    });
-    if (answer.kind === 'value' && !Array.isArray(answer.value)) {
-      const entries = Object.entries(answer.value).filter(
-        ([key, value]) => !summarized.includes(key) || textOf(value) !== textOf(args[key]),
-      );
-      answer = { kind: 'value', value: Object.fromEntries(entries) };
-    }
-    args = Object.fromEntries(Object.entries(args).filter(([key]) => !summarized.includes(key)));
-  }
+  if (server !== 'droidex-sessions' || tool !== 'session_start')
+    return (
+      <>
+        <FieldList value={args} />
+        <AnswerView answer={answer} />
+      </>
+    );
+  // The one-line summary already names these, but a narrow column can clip it.
+  const summary = describeToolCall(name, args).object;
+  const summarized = ['title', 'harness', 'model'].filter((key) => {
+    const value = textOf(args[key]);
+    return value && summary.includes(value.replace(/\s+/g, ' '));
+  });
+  const more = Object.fromEntries(summarized.map((key) => [key, args[key]]));
+  const request = Object.fromEntries(
+    Object.entries(args).filter(([key]) => !summarized.includes(key)),
+  );
+  if (answer.kind !== 'value' || Array.isArray(answer.value))
+    return (
+      <>
+        <FieldList value={request} more={more} />
+        <AnswerView answer={answer} />
+      </>
+    );
+  const receipt = Object.fromEntries(
+    Object.entries(answer.value).filter(
+      ([key, value]) => !summarized.includes(key) || textOf(value) !== textOf(args[key]),
+    ),
+  );
   return (
     <>
-      <FieldList value={args} />
-      <AnswerView answer={answer} />
+      <FieldList value={request} />
+      <FieldList value={receipt} more={more} depth={1} />
     </>
   );
 }
