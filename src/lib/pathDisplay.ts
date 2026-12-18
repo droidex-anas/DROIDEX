@@ -70,3 +70,13 @@ export function relativeWorkspaceFilePath(path: string, cwd: string): string {
   }
   return target.slice(prefix.length);
 }
+
+// Whether Review's Files preview can open this path: a relative path is the
+// workspace's own, and an absolute one must sit under the workspace root.
+export function isWorkspaceFilePath(path: string, root: string | undefined): boolean {
+  if (!isAbsolutePath(normalizePath(path))) return true;
+  if (!root) return false;
+  const comparedRoot = comparablePath(withoutTrailingSlash(normalizePath(root)));
+  const prefix = comparedRoot.endsWith('/') ? comparedRoot : `${comparedRoot}/`;
+  return comparablePath(normalizePath(path)).startsWith(prefix);
+}

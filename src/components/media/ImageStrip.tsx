@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { ImageOff } from '@droidex/icons';
+import { isDurableAttachmentPath, isSavedToolImagePath } from '../../lib/fileKind';
 import { imageSrc, imageThumbSrc, pathBaseName } from '../../lib/localImage';
+import { useAttachmentDisplayName } from '../composer/useAttachmentDisplayName';
 import { useProseWorkspaceRoot } from '../transcript/ProseFileLink';
 import { cn } from '../ui/cn';
 import { ImageLightbox } from './ImageLightbox';
@@ -41,7 +43,7 @@ function StripImage({ reference }: { reference: string }) {
   // Keyed by src, so a tile handed another picture gets a fresh try.
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
-  const label = pathBaseName(reference) || 'Image';
+  const label = useImageName(reference);
   if (src === null || thumbSrc === null || failedSrc === thumbSrc) {
     return (
       <span
@@ -86,4 +88,13 @@ function StripImage({ reference }: { reference: string }) {
       )}
     </>
   );
+}
+
+// A name worth showing: an attachment's original file name, a file's own name,
+// or plain "Image" for a hash the app named the picture by.
+function useImageName(reference: string): string {
+  const attachmentName = useAttachmentDisplayName(reference);
+  if (isSavedToolImagePath(reference)) return 'Image';
+  if (isDurableAttachmentPath(reference)) return attachmentName;
+  return pathBaseName(reference) || 'Image';
 }
