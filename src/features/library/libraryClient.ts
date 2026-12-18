@@ -35,6 +35,8 @@ let cachedSnapshot: LibrarySnapshot | null = null;
 let cachedSnapshotStale = true;
 let inflightDefaultSnapshot: Promise<LibrarySnapshot> | null = null;
 let snapshotGeneration = 0;
+let directSnapshotGeneration = 0;
+let defaultSnapshotFetchSeq = 0;
 let runtimeGeneration = 0;
 let lastDirectSnapshotAt = 0;
 let changeTimer: ReturnType<typeof globalThis.setTimeout> | null = null;
@@ -99,6 +101,8 @@ export function isLibrarySnapshotStale(): boolean {
 export function setCachedLibrarySnapshot(next: LibrarySnapshot): void {
   lastDirectSnapshotAt = Date.now();
   snapshotGeneration += 1;
+  directSnapshotGeneration += 1;
+  inflightDefaultSnapshot = null;
   cachedSnapshot = next;
   cachedSnapshotStale = false;
   notifySnapshotListeners();
@@ -106,6 +110,7 @@ export function setCachedLibrarySnapshot(next: LibrarySnapshot): void {
 
 function clearCachedLibrarySnapshot(): void {
   snapshotGeneration += 1;
+  directSnapshotGeneration += 1;
   cachedSnapshot = null;
   cachedSnapshotStale = true;
   inflightDefaultSnapshot = null;
@@ -241,6 +246,8 @@ export function fetchLibrarySnapshot(options?: {
     ensureLibraryCacheSubscriptions();
     if (!options?.force && inflightDefaultSnapshot) return inflightDefaultSnapshot;
     const startedGen = snapshotGeneration;
+    const startedDirectGen = directSnapshotGeneration;
+    const startedFetchSeq = ++defaultSnapshotFetchSeq;
     const startedRuntime = runtimeGeneration;
     const promise = requestLibrary(
       (requestId) => ({ type: 'library.snapshot', requestId }),
@@ -251,12 +258,17 @@ export function fetchLibrarySnapshot(options?: {
       'Timed out loading Library.',
     )
       .then((snapshot) => {
-        if (startedRuntime === runtimeGeneration) {
+        if (
+          startedRuntime === runtimeGeneration &&
+          startedDirectGen === directSnapshotGeneration &&
+          startedFetchSeq === defaultSnapshotFetchSeq
+        ) {
           cachedSnapshot = snapshot;
           cachedSnapshotStale = snapshotGeneration !== startedGen;
           notifySnapshotListeners();
+          return snapshot;
         }
-        return snapshot;
+        return cachedSnapshot ?? snapshot;
       })
       .finally(() => {
         if (inflightDefaultSnapshot === promise) inflightDefaultSnapshot = null;

@@ -252,6 +252,10 @@ export class HistoryPersistence {
     return { patches, hiddenProviderSessionIds };
   }
 
+  durableSessionIds(): ReadonlySet<string> {
+    return new Set(this.core.appSessionIds());
+  }
+
   recordEvent(event: TranscriptEvent): void {
     if (this.closed) throw new Error('History persistence is closed.');
     this.pauseBackgroundIndexing();

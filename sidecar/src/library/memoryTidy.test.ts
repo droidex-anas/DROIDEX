@@ -38,6 +38,11 @@ describe('MemoryTidy snapshot cache invalidation', () => {
       });
       assert.equal(service.snapshot().memoryTidy.pendingCount, 2);
 
+      const notifications: Array<{ skipAutoTidy?: boolean } | undefined> = [];
+      service.onChange((info) => {
+        notifications.push(info);
+      });
+
       let midRunPendingCount = -1;
       await assert.rejects(
         service.tidy.run(async () => {
@@ -48,6 +53,7 @@ describe('MemoryTidy snapshot cache invalidation', () => {
       );
       assert.equal(midRunPendingCount, 0);
       assert.equal(service.snapshot().memoryTidy.pendingCount, 2);
+      assert.deepEqual(notifications, [{ skipAutoTidy: true }]);
     } finally {
       service.close();
     }

@@ -39,6 +39,7 @@ export class MemoryTidy {
     private readonly memory: LibraryMemory,
     private readonly changed: () => void,
     private readonly onCacheInvalidate?: () => void,
+    private readonly onRollback?: () => void,
   ) {}
 
   state(): MemoryTidyState {
@@ -88,7 +89,11 @@ export class MemoryTidy {
       });
     } catch (error) {
       this.write(before);
-      this.onCacheInvalidate?.();
+      if (this.onRollback) {
+        this.onRollback();
+      } else {
+        this.onCacheInvalidate?.();
+      }
       throw error;
     }
     this.changed();

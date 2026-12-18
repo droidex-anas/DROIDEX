@@ -33,6 +33,7 @@ export function useLibrary(): UseLibraryResult {
   const requestSeq = useRef(0);
 
   const setSnapshot = useCallback((next: LibrarySnapshot) => {
+    requestSeq.current += 1;
     setCachedLibrarySnapshot(next);
     setSnapshotState(next);
     setLoading(false);
@@ -58,12 +59,12 @@ export function useLibrary(): UseLibraryResult {
 
   useEffect(() => {
     const unsubscribeSnapshot = subscribeLibrarySnapshot((next) => {
+      requestSeq.current += 1;
       setSnapshotState(next);
       if (next !== null) {
         setLoading(false);
         setError(null);
       } else {
-        requestSeq.current += 1;
         setLoading(true);
         setError(null);
         void loadSnapshot(false);

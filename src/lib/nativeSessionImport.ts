@@ -63,14 +63,14 @@ export const importNativeSession = (input: {
       reject(new Error('Timed out while importing the session.'));
     }, 30_000);
     const unsubscribe = bridge.subscribe((event) => {
-      if (
-        event.type === 'error' &&
-        event.code === 'bridge.unsupported_command' &&
-        event.requestId === requestId
-      ) {
+      if (event.type === 'error' && event.requestId === requestId) {
         globalThis.clearTimeout(timeout);
         unsubscribe();
-        reject(Object.assign(new Error(event.message), { code: event.code }));
+        reject(
+          event.code
+            ? Object.assign(new Error(event.message), { code: event.code })
+            : new Error(event.message),
+        );
         return;
       }
       if (event.type !== 'sessions.nativeImported' || event.requestId !== requestId) return;

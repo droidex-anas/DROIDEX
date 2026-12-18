@@ -51,6 +51,7 @@ export type SessionSummaryPatch = Omit<Partial<SessionSummary>, IdentityField>;
 
 type RegistryHistory = Pick<HistoryIndex, 'summaryPatchesAndHidden'> & {
   syncSummaries(summaries: SessionSummary[]): boolean | undefined;
+  durableSessionIds?: () => ReadonlySet<string>;
   flush?: () => Promise<void>;
   forgetSession?: (appSessionId: string) => void;
   readonly revision?: number;
@@ -182,8 +183,14 @@ export class SessionRegistry<TLive extends RegisteredSession> {
       const key = keyFor(provider, id, droidProfile);
       if (!byKey.has(key)) byKey.set(key, appSessionId);
     };
+    const durableIds = this.dependencies.history.durableSessionIds?.();
     for (const summary of this.mergeCanonicalSummaries().values()) {
-      if (!this.isAppOwned(summary)) continue;
+      const durablyOwned =
+        this.sessions.has(summary.appSessionId) ||
+        (durableIds
+          ? durableIds.has(summary.appSessionId)
+          : this.hasPersistedSession(summary.appSessionId));
+      if (!durablyOwned) continue;
       const profile = summary.provider === 'droid' ? summary.droidProfile : undefined;
       add(summary.provider, summary.appSessionId, summary.appSessionId, profile);
       add(summary.provider, summary.providerSessionId, summary.appSessionId, profile);

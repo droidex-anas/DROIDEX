@@ -10,6 +10,10 @@ import { HistorySearchIndex } from './historySearchIndex.js';
 import { PERMISSION_SEMANTICS_REVISION } from './permissionSemantics.js';
 import { initializeSessionFileCacheSchema } from './sessionFileCacheSchema.js';
 import {
+  migrateCachedSessionSummary,
+  serializeCachedSessionSummary,
+} from './sessionFileSummaryCache.js';
+import {
   HistorySearchUnavailableError,
   isHistorySearchUnavailableError,
 } from './historySearchSchema.js';
@@ -526,8 +530,25 @@ function salvageSessionFileCache(path: string, damagedPath: string): void {
     const rows = db
       .prepare(`SELECT ${SALVAGED_COLUMNS} FROM damaged.session_file_cache`)
       .iterate() as Iterable<Record<string, SQLInputValue>>;
-    // Rows read before a damaged page are kept; the cache revalidates each one.
-    for (const row of rows) insert.run(...Object.values(row));
+    // Rows read before a damaged page are kept; migrate older summary versions so
+    // retained missing-transcript chats survive while on-disk files refresh on boot.
+    for (const row of rows) {
+      const migrated = migrateCachedSessionSummary(row.summary_json);
+      if (migrated) {
+        insert.run(
+          row.provider_session_id,
+          row.path,
+          row.birthtime_ms,
+          -1,
+          -1,
+          row.settings_mtime_ms,
+          serializeCachedSessionSummary(migrated),
+          row.launch_settings_json,
+        );
+      } else {
+        insert.run(...Object.values(row));
+      }
+    }
   } catch {
     // Whatever could not be read is gone from the rebuild, not from the copy.
   } finally {

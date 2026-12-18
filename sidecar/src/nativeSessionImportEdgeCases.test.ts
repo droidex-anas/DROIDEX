@@ -1,0 +1,490 @@
+import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import test from 'node:test';
+
+import {
+  buildImportedProviderTranscript,
+  listNativeSessions,
+  type NativeSessionSources,
+} from './nativeSessionImport.js';
+import { PROJECT_THREAD_BRIEF_PREFIX } from './projects/projectThreadBrief.js';
+
+function createFixtureRoot(): { root: string; sources: NativeSessionSources; cleanup: () => void } {
+  const root = mkdtempSync(join(tmpdir(), 'droidex-native-import-edge-'));
+  const claudeProjectsDir = join(root, 'claude', 'projects');
+  const codexSessionsDir = join(root, 'codex', 'sessions');
+  const opencodeDbPath = join(root, 'opencode', 'opencode.db');
+  const droidMainSessionsDir = join(root, 'droid', 'sessions');
+  const droidAltSessionsDir = join(root, 'droid-alt', 'sessions');
+  mkdirSync(claudeProjectsDir, { recursive: true });
+  mkdirSync(codexSessionsDir, { recursive: true });
+  mkdirSync(join(root, 'opencode'), { recursive: true });
+  mkdirSync(droidMainSessionsDir, { recursive: true });
+  mkdirSync(droidAltSessionsDir, { recursive: true });
+  return {
+    root,
+    sources: {
+      claudeProjectsDir,
+      codexSessionsDir,
+      opencodeDbPath,
+      droidMainSessionsDir,
+      droidAltRoots: [{ profile: 'alt', root: droidAltSessionsDir }],
+    },
+    cleanup: () => rmSync(root, { recursive: true, force: true }),
+  };
+}
+
+function writeJsonl(filePath: string, rows: unknown[], mtimeMs?: number): void {
+  mkdirSync(dirname(filePath), { recursive: true });
+  writeFileSync(filePath, `${rows.map((row) => JSON.stringify(row)).join('\n')}\n`, 'utf8');
+  if (mtimeMs !== undefined) {
+    const t = new Date(mtimeMs);
+    utimesSync(filePath, t, t);
+  }
+}
+
+function createOpenCodeDb(dbPath: string): DatabaseSync {
+  const db = new DatabaseSync(dbPath);
+  db.exec(`
+    CREATE TABLE session (
+      id TEXT PRIMARY KEY,
+      parent_id TEXT,
+      title TEXT,
+      directory TEXT,
+      time_created INTEGER,
+      time_updated INTEGER
+    );
+    CREATE TABLE message (
+      id TEXT PRIMARY KEY,
+      session_id TEXT NOT NULL,
+      time_created INTEGER NOT NULL,
+      data TEXT NOT NULL
+    );
+    CREATE TABLE part (
+      id TEXT PRIMARY KEY,
+      message_id TEXT NOT NULL,
+      session_id TEXT NOT NULL,
+      time_created INTEGER NOT NULL,
+      data TEXT NOT NULL
+    );
+  `);
+  return db;
+}
+
+test('1-prompt + >4,000-assistant transcripts preserve the opening user prompt while enforcing 24 MiB cap and rejecting tool-result-only chats', async () => {
+  const { sources, cleanup } = createFixtureRoot();
+  try {
+    // 1. Claude: 1 user prompt followed by 4,010 assistant turns.
+    const claudeDir = join(sources.claudeProjectsDir, '-Users-dev-repo');
+    const claudeRows: unknown[] = [
+      {
+        type: 'user',
+        uuid: 'u-0',
+        sessionId: 'claude-one-prompt',
+        cwd: '/Users/dev/repo',
+        message: { role: 'user', content: 'Run the whole migration' },
+      },
+    ];
+    for (let i = 0; i < 4_010; i += 1) {
+      claudeRows.push({
+        type: 'assistant',
+        uuid: `a-${String(i)}`,
+        sessionId: 'claude-one-prompt',
+        cwd: '/Users/dev/repo',
+        message: { role: 'assistant', content: [{ type: 'text', text: `Step ${String(i)}` }] },
+      });
+    }
+    writeJsonl(join(claudeDir, 'claude-one-prompt.jsonl'), claudeRows, 1_775_650_000_000);
+    const claudeImported = await buildImportedProviderTranscript(
+      { provider: 'claude', nativeSessionId: 'claude-one-prompt' },
+      sources,
+    );
+    assert.equal(claudeImported.lines.length, 4_001);
+    assert.match(claudeImported.lines[1] ?? '', /Run the whole migration/);
+    assert.match(claudeImported.lines[claudeImported.lines.length - 1] ?? '', /Step 4009/);
+
+    // 2. OpenCode: 1 user prompt + 4,005 assistant turns, tool-result-only session, and >24 MiB user message.
+    const db = createOpenCodeDb(sources.opencodeDbPath);
+    try {
+      const insSession = db.prepare(
+        'INSERT INTO session (id, parent_id, title, directory, time_created, time_updated) VALUES (?, NULL, ?, ?, ?, ?)',
+      );
+      const insMsg = db.prepare(
+        'INSERT INTO message (id, session_id, time_created, data) VALUES (?, ?, ?, ?)',
+      );
+      const insPart = db.prepare(
+        'INSERT INTO part (id, message_id, session_id, time_created, data) VALUES (?, ?, ?, ?, ?)',
+      );
+
+      insSession.run(
+        'oc-one-prompt',
+        'Long run',
+        '/Users/dev/repo',
+        1_775_650_000_000,
+        1_775_650_100_000,
+      );
+      db.exec('BEGIN');
+      insMsg.run('m-0000', 'oc-one-prompt', 1_775_650_000_000, JSON.stringify({ role: 'user' }));
+      insPart.run(
+        'p-0000',
+        'm-0000',
+        'oc-one-prompt',
+        1_775_650_000_000,
+        JSON.stringify({ type: 'text', text: 'Only user prompt' }),
+      );
+      for (let i = 1; i <= 4_005; i += 1) {
+        const msgId = `m-${String(i).padStart(4, '0')}`;
+        insMsg.run(
+          msgId,
+          'oc-one-prompt',
+          1_775_650_000_000 + i,
+          JSON.stringify({ role: 'assistant' }),
+        );
+        insPart.run(
+          `p-${String(i).padStart(4, '0')}`,
+          msgId,
+          'oc-one-prompt',
+          1_775_650_000_000 + i,
+          JSON.stringify({ type: 'text', text: `Assistant reply ${String(i)}` }),
+        );
+      }
+
+      insSession.run(
+        'oc-tool-only',
+        'Tool only',
+        '/Users/dev/repo',
+        1_775_650_200_000,
+        1_775_650_201_000,
+      );
+      insMsg.run('mt-1', 'oc-tool-only', 1_775_650_200_100, JSON.stringify({ role: 'assistant' }));
+      insPart.run(
+        'pt-1',
+        'mt-1',
+        'oc-tool-only',
+        1_775_650_200_100,
+        JSON.stringify({
+          type: 'tool',
+          tool: 'shell',
+          callID: 'c-1',
+          state: { input: { cmd: 'ls' }, output: 'file.ts' },
+        }),
+      );
+
+      insSession.run(
+        'oc-giant',
+        'Giant prompt',
+        '/Users/dev/repo',
+        1_775_650_300_000,
+        1_775_650_301_000,
+      );
+      insMsg.run('mg-1', 'oc-giant', 1_775_650_300_100, JSON.stringify({ role: 'user' }));
+      const chunk = 'a'.repeat(5 * 1024 * 1024);
+      for (let i = 0; i < 6; i += 1) {
+        insPart.run(
+          `pg-${String(i)}`,
+          'mg-1',
+          'oc-giant',
+          1_775_650_300_100 + i,
+          JSON.stringify({ type: 'text', text: chunk }),
+        );
+      }
+      db.exec('COMMIT');
+    } finally {
+      db.close();
+    }
+
+    const ocOnePrompt = await buildImportedProviderTranscript(
+      { provider: 'opencode', nativeSessionId: 'oc-one-prompt' },
+      sources,
+    );
+    assert.equal(ocOnePrompt.lines.length, 4_001);
+    assert.match(ocOnePrompt.lines[1] ?? '', /Only user prompt/);
+    assert.match(ocOnePrompt.lines[ocOnePrompt.lines.length - 1] ?? '', /Assistant reply 4005/);
+
+    await assert.rejects(
+      buildImportedProviderTranscript(
+        { provider: 'opencode', nativeSessionId: 'oc-tool-only' },
+        sources,
+      ),
+      /no importable messages/,
+    );
+
+    const ocGiant = await buildImportedProviderTranscript(
+      { provider: 'opencode', nativeSessionId: 'oc-giant' },
+      sources,
+    );
+    const bodyBytes = ocGiant.lines
+      .slice(1)
+      .reduce((sum, line) => sum + Buffer.byteLength(line, 'utf8') + 1, 0);
+    assert.ok(bodyBytes <= 24 * 1024 * 1024, `expected <= 24 MiB, got ${String(bodyBytes)}`);
+    assert.match(ocGiant.lines[1] ?? '', /\[truncated\]/);
+  } finally {
+    cleanup();
+  }
+});
+
+test('native listing filters unsafe IDs across providers, handles >256 KiB Codex prompts, OpenCode SQL edge cases, and Droid eligibility dedupe', async () => {
+  const { sources, cleanup } = createFixtureRoot();
+  try {
+    // 1. Unsafe filename ".jsonl" produces empty ID and must be skipped for Claude.
+    const claudeDir = join(sources.claudeProjectsDir, '-Users-dev-repo');
+    writeJsonl(
+      join(claudeDir, '.jsonl'),
+      [
+        {
+          type: 'user',
+          uuid: 'u-empty',
+          cwd: '/Users/dev/repo',
+          message: { role: 'user', content: 'Bad empty filename' },
+        },
+      ],
+      1_775_700_009_000,
+    );
+    writeJsonl(
+      join(claudeDir, 'claude-ok.jsonl'),
+      [
+        {
+          type: 'user',
+          uuid: 'u-ok',
+          cwd: '/Users/dev/repo',
+          message: { role: 'user', content: 'Healthy claude session' },
+        },
+      ],
+      1_775_700_001_000,
+    );
+    const claudeListed = await listNativeSessions({ provider: 'claude', limit: 1 }, sources);
+    assert.deepEqual(
+      claudeListed.map((c) => c.nativeSessionId),
+      ['claude-ok'],
+    );
+
+    // 2. Codex: unsafe thread ID rejected, >256 KiB first prompt listed, >256 KiB project brief skipped.
+    const codexDir = join(sources.codexSessionsDir, '2026', '04', '18');
+    const codexPadding = 'z'.repeat(270_000);
+    writeJsonl(
+      join(codexDir, 'rollout-bad-id.jsonl'),
+      [
+        { type: 'session_meta', payload: { id: '../escape', cwd: '/Users/dev/repo' } },
+        { type: 'event_msg', payload: { type: 'user_message', message: 'Should not list' } },
+      ],
+      1_775_700_010_000,
+    );
+    writeJsonl(
+      join(codexDir, 'rollout-big-prompt.jsonl'),
+      [
+        { type: 'session_meta', payload: { id: 'codex-big', cwd: '/Users/dev/repo' } },
+        {
+          type: 'event_msg',
+          payload: { type: 'user_message', message: `Oversized Codex prompt\n${codexPadding}` },
+        },
+      ],
+      1_775_700_008_000,
+    );
+    writeJsonl(
+      join(codexDir, 'rollout-big-brief.jsonl'),
+      [
+        { type: 'session_meta', payload: { id: 'codex-brief', cwd: '/Users/dev/repo' } },
+        {
+          type: 'response_item',
+          payload: {
+            type: 'message',
+            role: 'user',
+            content: [
+              { type: 'input_text', text: `${PROJECT_THREAD_BRIEF_PREFIX}${codexPadding}` },
+            ],
+          },
+        },
+      ],
+      1_775_700_009_000,
+    );
+    const codexListed = await listNativeSessions({ provider: 'codex' }, sources);
+    assert.deepEqual(
+      codexListed.map((c) => [c.nativeSessionId, c.title]),
+      [['codex-big', 'Oversized Codex prompt']],
+    );
+
+    // 3. OpenCode: numeric text, tab/newline-only text, and unsafe IDs skipped without consuming limit.
+    const db = createOpenCodeDb(sources.opencodeDbPath);
+    try {
+      const insSession = db.prepare(
+        'INSERT INTO session (id, parent_id, title, directory, time_created, time_updated) VALUES (?, NULL, ?, ?, ?, ?)',
+      );
+      const insMsg = db.prepare(
+        'INSERT INTO message (id, session_id, time_created, data) VALUES (?, ?, ?, ?)',
+      );
+      const insPart = db.prepare(
+        'INSERT INTO part (id, message_id, session_id, time_created, data) VALUES (?, ?, ?, ?, ?)',
+      );
+      insSession.run('oc-num', 'Numeric', '/Users/dev/repo', 1, 1_775_700_020_000);
+      insMsg.run('mn', 'oc-num', 1, JSON.stringify({ role: 'user' }));
+      insPart.run('pn', 'mn', 'oc-num', 1, JSON.stringify({ type: 'text', text: 12345 }));
+
+      insSession.run('oc-ws', 'Blank', '/Users/dev/repo', 1, 1_775_700_019_000);
+      insMsg.run('mw', 'oc-ws', 1, JSON.stringify({ role: 'user' }));
+      insPart.run('pw', 'mw', 'oc-ws', 1, JSON.stringify({ type: 'text', text: '\t\n\r ' }));
+
+      insSession.run('../bad', 'Bad ID', '/Users/dev/repo', 1, 1_775_700_018_000);
+      insMsg.run('mb', '../bad', 1, JSON.stringify({ role: 'user' }));
+      insPart.run('pb', 'mb', '../bad', 1, JSON.stringify({ type: 'text', text: 'Real prompt' }));
+
+      insSession.run('oc-valid', 'Valid', '/Users/dev/repo', 1, 1_775_700_010_000);
+      insMsg.run('mv', 'oc-valid', 1, JSON.stringify({ role: 'user' }));
+      insPart.run(
+        'pv',
+        'mv',
+        'oc-valid',
+        1,
+        JSON.stringify({ type: 'text', text: 'Valid prompt' }),
+      );
+    } finally {
+      db.close();
+    }
+    const ocListed = await listNativeSessions({ provider: 'opencode', limit: 1 }, sources);
+    assert.deepEqual(
+      ocListed.map((c) => c.nativeSessionId),
+      ['oc-valid'],
+    );
+
+    // 4. Droid: ineligible Main stub does not hide eligible Alt; eligible Main beats newer Alt;
+    //    callingToolUseId child and empty ".jsonl" are excluded.
+    const mainSlug = join(sources.droidMainSessionsDir, '-Users-dev-repo');
+    const altSlug = join(sources.droidAltRoots[0]!.root, '-Users-dev-repo');
+    writeJsonl(
+      join(mainSlug, '.jsonl'),
+      [
+        { type: 'session_start', id: '', cwd: '/Users/dev/repo', title: 'Empty' },
+        {
+          type: 'message',
+          id: 'm1',
+          message: { role: 'user', content: [{ type: 'text', text: 'Hi' }] },
+        },
+        {
+          type: 'message',
+          id: 'm2',
+          message: { role: 'assistant', content: [{ type: 'text', text: 'Yo' }] },
+        },
+      ],
+      1_775_700_030_000,
+    );
+    writeJsonl(
+      join(mainSlug, 'droid-tool-child.jsonl'),
+      [
+        {
+          type: 'session_start',
+          id: 'droid-tool-child',
+          cwd: '/Users/dev/repo',
+          title: 'Task child',
+          callingToolUseId: 'toolu_123',
+        },
+        {
+          type: 'message',
+          id: 'm1',
+          message: { role: 'user', content: [{ type: 'text', text: 'Subtask' }] },
+        },
+        {
+          type: 'message',
+          id: 'm2',
+          message: { role: 'assistant', content: [{ type: 'text', text: 'Done' }] },
+        },
+      ],
+      1_775_700_029_000,
+    );
+    writeJsonl(
+      join(mainSlug, 'shared-alt-wins.jsonl'),
+      [
+        {
+          type: 'session_start',
+          id: 'shared-alt-wins',
+          cwd: '/Users/dev/repo',
+          title: 'Incomplete Main',
+        },
+        {
+          type: 'message',
+          id: 'm1',
+          message: { role: 'user', content: [{ type: 'text', text: 'Hello' }] },
+        },
+      ],
+      1_775_700_028_000,
+    );
+    writeJsonl(
+      join(altSlug, 'shared-alt-wins.jsonl'),
+      [
+        {
+          type: 'session_start',
+          id: 'shared-alt-wins',
+          cwd: '/Users/dev/repo',
+          title: 'Eligible Alt',
+        },
+        {
+          type: 'message',
+          id: 'm1',
+          message: { role: 'user', content: [{ type: 'text', text: 'Hello' }] },
+        },
+        {
+          type: 'message',
+          id: 'm2',
+          message: { role: 'assistant', content: [{ type: 'text', text: 'Reply' }] },
+        },
+      ],
+      1_775_700_025_000,
+    );
+    writeJsonl(
+      join(mainSlug, 'shared-main-wins.jsonl'),
+      [
+        {
+          type: 'session_start',
+          id: 'shared-main-wins',
+          cwd: '/Users/dev/repo',
+          title: 'Eligible Main',
+        },
+        {
+          type: 'message',
+          id: 'm1',
+          message: { role: 'user', content: [{ type: 'text', text: 'Hi' }] },
+        },
+        {
+          type: 'message',
+          id: 'm2',
+          message: { role: 'assistant', content: [{ type: 'text', text: 'Back' }] },
+        },
+      ],
+      1_775_700_020_000,
+    );
+    writeJsonl(
+      join(altSlug, 'shared-main-wins.jsonl'),
+      [
+        {
+          type: 'session_start',
+          id: 'shared-main-wins',
+          cwd: '/Users/dev/repo',
+          title: 'Newer Alt Duplicate',
+        },
+        {
+          type: 'message',
+          id: 'm1',
+          message: { role: 'user', content: [{ type: 'text', text: 'Hi' }] },
+        },
+        {
+          type: 'message',
+          id: 'm2',
+          message: { role: 'assistant', content: [{ type: 'text', text: 'Back' }] },
+        },
+      ],
+      1_775_700_027_000,
+    );
+
+    const droidListed = await listNativeSessions({ provider: 'droid' }, sources);
+    assert.deepEqual(
+      droidListed.map((c) => [c.nativeSessionId, c.droidProfile, c.title]),
+      [
+        ['shared-alt-wins', 'alt', 'Eligible Alt'],
+        ['shared-main-wins', undefined, 'Eligible Main'],
+      ],
+    );
+  } finally {
+    cleanup();
+  }
+});

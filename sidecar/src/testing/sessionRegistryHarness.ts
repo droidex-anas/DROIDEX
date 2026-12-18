@@ -24,6 +24,7 @@ class FakeHistory {
   revision?: number;
   flush?: () => Promise<void>;
   forgetSession?: (appSessionId: string) => void;
+  durableSessionIds?: () => ReadonlySet<string>;
   private readonly patches = new Map<string, Partial<SessionSummary>>();
 
   syncSummaries(summaries: SessionSummary[]): boolean | undefined {

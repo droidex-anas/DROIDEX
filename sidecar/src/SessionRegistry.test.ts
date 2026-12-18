@@ -613,6 +613,30 @@ test('nativeSessionLookup matches droidProfile and ignores unowned Droid CLI sum
   );
 });
 
+test('nativeSessionLookup ignores pending non-durable summaries until durableSessionIds confirms persistence', async () => {
+  const { history, registry } = createHarness({
+    ordinary: [
+      summary('claude-pending', { provider: 'claude', providerSessionId: 'claude-pending' }),
+    ],
+  });
+  const durable = new Set<string>();
+  history.durableSessionIds = () => durable;
+  history.syncSummaries([
+    summary('claude-pending', { provider: 'claude', providerSessionId: 'claude-pending' }),
+  ]);
+
+  assert.equal(
+    registry.nativeSessionLookup()({ provider: 'claude', nativeSessionId: 'claude-pending' }),
+    undefined,
+  );
+
+  durable.add('claude-pending');
+  assert.equal(
+    registry.nativeSessionLookup()({ provider: 'claude', nativeSessionId: 'claude-pending' }),
+    'claude-pending',
+  );
+});
+
 test('workspace scoping applies after canonical source precedence and persisted patches', () => {
   const { history, registry } = createHarness({
     ordinary: [

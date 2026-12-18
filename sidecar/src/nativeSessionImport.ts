@@ -128,6 +128,7 @@ export function isSafeNativeSessionId(value: unknown): value is string {
     typeof value === 'string' &&
     value.length > 0 &&
     value.length <= 256 &&
+    value !== '.' &&
     !value.includes('/') &&
     !value.includes('\\') &&
     !value.includes('..') &&
@@ -141,13 +142,110 @@ function yieldToEventLoop(): Promise<void> {
   });
 }
 
+interface BufferedTranscriptEntry {
+  json: string;
+  bytes: number;
+  isUserPrompt: boolean;
+}
+
+function isUserPromptMessage(line: StoredMessageLine): boolean {
+  if (line.message?.role !== 'user') return false;
+  const content = line.message.content;
+  return (
+    Array.isArray(content) &&
+    content.some((block) => {
+      const b = objectValue(block);
+      return b?.type === 'text' && Boolean(stringValue(b.text)?.trim());
+    })
+  );
+}
+
+function truncateToUtf8Bytes(text: string, maxUtf8Bytes: number): string {
+  const suffix = '\n… [truncated]';
+  const suffixBytes = Buffer.byteLength(suffix, 'utf8');
+  if (maxUtf8Bytes <= suffixBytes) return '';
+  if (Buffer.byteLength(text, 'utf8') <= maxUtf8Bytes) return text;
+  const target = maxUtf8Bytes - suffixBytes;
+  let lo = 0;
+  let hi = Math.min(text.length, target);
+  while (lo < hi) {
+    const mid = Math.ceil((lo + hi) / 2);
+    if (Buffer.byteLength(text.slice(0, mid), 'utf8') <= target) {
+      lo = mid;
+    } else {
+      hi = mid - 1;
+    }
+  }
+  if (lo > 0) {
+    const code = text.charCodeAt(lo - 1);
+    if (code >= 0xd800 && code <= 0xdbff) lo -= 1;
+  }
+  return `${text.slice(0, lo)}${suffix}`;
+}
+
+function fitMessageLineToBudget(
+  line: StoredMessageLine,
+  maxBytes: number,
+): BufferedTranscriptEntry | null {
+  const rawJson = JSON.stringify(line);
+  const rawBytes = Buffer.byteLength(rawJson, 'utf8') + 1;
+  const isUserPrompt = isUserPromptMessage(line);
+  if (rawBytes <= maxBytes) return { json: rawJson, bytes: rawBytes, isUserPrompt };
+
+  const content = line.message?.content;
+  if (!line.message || !Array.isArray(content)) return null;
+
+  let budget = Math.max(128, Math.floor((maxBytes - 512) / 2));
+  for (let attempt = 0; attempt < 6 && budget >= 64; attempt += 1) {
+    const capped = content.slice(0, 64);
+    const perBlock = Math.max(64, Math.floor(budget / Math.max(1, capped.length)));
+    const trimmedBlocks: Record<string, unknown>[] = [];
+    for (const item of capped) {
+      const block = objectValue(item);
+      if (!block) continue;
+      const btype = stringValue(block.type);
+      if (btype === 'text' && typeof block.text === 'string') {
+        trimmedBlocks.push({ ...block, text: truncateToUtf8Bytes(block.text, perBlock) });
+      } else if (btype === 'thinking' && typeof block.thinking === 'string') {
+        trimmedBlocks.push({
+          ...block,
+          thinking: truncateToUtf8Bytes(block.thinking, perBlock),
+        });
+      } else if (btype === 'tool_result' && typeof block.content === 'string') {
+        trimmedBlocks.push({
+          ...block,
+          content: truncateToUtf8Bytes(block.content, perBlock),
+        });
+      } else if (btype === 'tool_use') {
+        trimmedBlocks.push({ ...block, input: { truncated: true } });
+      } else {
+        trimmedBlocks.push(block);
+      }
+    }
+
+    const candidate: StoredMessageLine = {
+      ...line,
+      message: { ...line.message, content: trimmedBlocks },
+    };
+    const json = JSON.stringify(candidate);
+    const bytes = Buffer.byteLength(json, 'utf8') + 1;
+    if (bytes <= maxBytes) {
+      return { json, bytes, isUserPrompt: isUserPromptMessage(candidate) };
+    }
+    budget = Math.floor(budget / 2);
+  }
+  return null;
+}
+
 // Keep a rolling window of the newest messages bounded by both count and
-// serialized byte size so huge native transcripts never exhaust memory.
+// serialized byte size so huge native transcripts never exhaust memory while
+// retaining at least one genuine user prompt whenever the session had one.
 class BoundedTranscriptBuffer {
-  private entries: { json: string; bytes: number; isUser: boolean }[] = [];
+  private entries: (BufferedTranscriptEntry | undefined)[] = [];
   private head = 0;
   private totalBytes = 0;
-  private userCount = 0;
+  private userPromptCount = 0;
+  private pinnedFirstUser: { json: string; bytes: number } | null = null;
 
   constructor(
     private readonly maxMessages = MAX_IMPORTED_MESSAGES,
@@ -155,21 +253,22 @@ class BoundedTranscriptBuffer {
   ) {}
 
   push(line: StoredMessageLine): void {
-    const json = JSON.stringify(line);
-    const bytes = Buffer.byteLength(json, 'utf8') + 1;
-    const isUser = line.message?.role === 'user';
-    this.entries.push({ json, bytes, isUser });
-    this.totalBytes += bytes;
-    if (isUser) this.userCount += 1;
+    const fitted = fitMessageLineToBudget(line, this.maxBytes);
+    if (!fitted) return;
+    if (fitted.isUserPrompt && !this.pinnedFirstUser) {
+      this.pinnedFirstUser = { json: fitted.json, bytes: fitted.bytes };
+    }
+    this.entries.push(fitted);
+    this.totalBytes += fitted.bytes;
+    if (fitted.isUserPrompt) this.userPromptCount += 1;
 
-    while (
-      this.entries.length - this.head > this.maxMessages ||
-      (this.totalBytes > this.maxBytes && this.entries.length - this.head > 1)
-    ) {
+    while (this.entries.length - this.head > this.maxMessages || this.totalBytes > this.maxBytes) {
       const dropped = this.entries[this.head];
+      this.entries[this.head] = undefined;
       this.head += 1;
+      if (!dropped) continue;
       this.totalBytes -= dropped.bytes;
-      if (dropped.isUser) this.userCount -= 1;
+      if (dropped.isUserPrompt) this.userPromptCount -= 1;
     }
 
     if (this.head >= 512 && this.head * 2 >= this.entries.length) {
@@ -178,12 +277,45 @@ class BoundedTranscriptBuffer {
     }
   }
 
+  setFallbackUserPrompt(line: StoredMessageLine): void {
+    if (this.pinnedFirstUser) return;
+    const fitted = fitMessageLineToBudget(line, this.maxBytes);
+    if (fitted?.isUserPrompt) {
+      this.pinnedFirstUser = { json: fitted.json, bytes: fitted.bytes };
+    }
+  }
+
   hasUser(): boolean {
-    return this.userCount > 0;
+    return this.userPromptCount > 0 || this.pinnedFirstUser !== null;
   }
 
   toJsonLines(): string[] {
-    return this.entries.slice(this.head).map((entry) => entry.json);
+    if (this.userPromptCount === 0 && this.pinnedFirstUser) {
+      let start = this.head;
+      let bytes = this.totalBytes;
+      while (
+        start < this.entries.length &&
+        (this.entries.length - start + 1 > this.maxMessages ||
+          bytes + this.pinnedFirstUser.bytes > this.maxBytes)
+      ) {
+        const dropped = this.entries[start];
+        start += 1;
+        if (dropped) bytes -= dropped.bytes;
+      }
+      const out = [this.pinnedFirstUser.json];
+      for (let i = start; i < this.entries.length; i += 1) {
+        const entry = this.entries[i];
+        if (entry) out.push(entry.json);
+      }
+      return out;
+    }
+
+    const out: string[] = [];
+    for (let i = this.head; i < this.entries.length; i += 1) {
+      const entry = this.entries[i];
+      if (entry) out.push(entry.json);
+    }
+    return out;
   }
 }
 
@@ -422,13 +554,15 @@ async function collectClaudeFiles(projectsDir: string): Promise<ScannedFile[]> {
     for (const fileEntry of files) {
       if (!fileEntry.isFile() || !fileEntry.name.endsWith('.jsonl')) continue;
       if (fileEntry.name.startsWith('agent-')) continue;
+      const id = fileEntry.name.slice(0, -'.jsonl'.length);
+      if (!isSafeNativeSessionId(id)) continue;
       const filePath = join(projectPath, fileEntry.name);
       try {
         const st = await stat(filePath);
         if (st.size < MIN_SESSION_FILE_BYTES) continue;
         results.push({
           path: filePath,
-          id: fileEntry.name.slice(0, -'.jsonl'.length),
+          id,
           mtimeMs: st.mtimeMs,
           size: st.size,
         });
@@ -866,12 +1000,70 @@ async function collectCodexFiles(
   return results;
 }
 
+function extractOversizedCodexHeadPrompt(line: string): string | undefined {
+  const payloadMatch = /"payload"\s*:\s*\{/.exec(line);
+  if (!payloadMatch) return undefined;
+  const header = line.slice(0, payloadMatch.index);
+  const payloadSlice = line.slice(payloadMatch.index + payloadMatch[0].length);
+
+  let text: string | undefined;
+  if (/"type"\s*:\s*"event_msg"/.test(header)) {
+    const userMsgMatch = /"type"\s*:\s*"user_message"[\s\S]{0,120}?"message"\s*:\s*"/.exec(
+      payloadSlice,
+    );
+    if (userMsgMatch) {
+      text = readTruncatedJsonString(
+        payloadSlice,
+        userMsgMatch.index + userMsgMatch[0].length - 1,
+      )?.trim();
+    } else if (
+      /"type"\s*:\s*"item_completed"/.test(payloadSlice.slice(0, 256)) &&
+      /"type"\s*:\s*"UserMessage"/.test(payloadSlice.slice(0, 512))
+    ) {
+      const contentMatch = /"content"\s*:\s*\[/.exec(payloadSlice.slice(0, 1024));
+      if (contentMatch) {
+        const arraySlice = payloadSlice.slice(contentMatch.index + contentMatch[0].length);
+        const textMatch = /"text"\s*:\s*"/.exec(arraySlice.slice(0, 512));
+        if (textMatch) {
+          text = readTruncatedJsonString(
+            arraySlice,
+            textMatch.index + textMatch[0].length - 1,
+          )?.trim();
+        }
+      }
+    }
+  } else if (
+    /"type"\s*:\s*"response_item"/.test(header) &&
+    /"type"\s*:\s*"message"/.test(payloadSlice.slice(0, 256)) &&
+    /"role"\s*:\s*"user"/.test(payloadSlice.slice(0, 256))
+  ) {
+    const contentMatch = /"content"\s*:\s*\[/.exec(payloadSlice.slice(0, 512));
+    if (contentMatch) {
+      const arraySlice = payloadSlice.slice(contentMatch.index + contentMatch[0].length);
+      const textMatch = /"text"\s*:\s*"/.exec(arraySlice.slice(0, 512));
+      if (textMatch) {
+        text = readTruncatedJsonString(
+          arraySlice,
+          textMatch.index + textMatch[0].length - 1,
+        )?.trim();
+      }
+    }
+  }
+
+  return text && !isCodexBoilerplate(text) ? text : undefined;
+}
+
 async function summarizeCodexSessionFile(
   file: ScannedCodexFile,
 ): Promise<NativeSessionCandidate | null> {
   let headLines: string[];
+  let truncatedHeadLine: string | undefined;
   try {
-    ({ headLines } = await readHeadAndTailLines(file.path, file.size, CODEX_HEAD_BYTES));
+    ({ headLines, truncatedHeadLine } = await readHeadAndTailLines(
+      file.path,
+      file.size,
+      CODEX_HEAD_BYTES,
+    ));
   } catch {
     return null;
   }
@@ -897,7 +1089,11 @@ async function summarizeCodexSessionFile(
     }
   }
 
-  if (!threadId || !firstUserText) return null;
+  if (!firstUserText && truncatedHeadLine) {
+    firstUserText = extractOversizedCodexHeadPrompt(truncatedHeadLine);
+  }
+
+  if (!isSafeNativeSessionId(threadId) || !firstUserText) return null;
   if (firstUserText.startsWith(PROJECT_THREAD_BRIEF_PREFIX)) return null;
 
   const title = deriveTitle(firstUserText, `Codex ${threadId.slice(0, 8)}`);
@@ -1148,6 +1344,15 @@ function resolveOpenCodeTitle(rawTitle: string, firstUserText: string, sessionId
   return deriveTitle(firstUserText, rawTitle || `OpenCode ${sessionId.slice(0, 8)}`);
 }
 
+const OPENCODE_NONBLANK_USER_TEXT_PREDICATE = `
+  json_valid(m.data)
+  AND json_extract(m.data, '$.role') = 'user'
+  AND json_valid(p.data)
+  AND json_extract(p.data, '$.type') = 'text'
+  AND json_type(p.data, '$.text') = 'text'
+  AND trim(json_extract(p.data, '$.text'), ' ' || char(9) || char(10) || char(13)) != ''
+`;
+
 function listOpenCodeNativeSessions(
   dbPath: string,
   scanCap: number,
@@ -1170,12 +1375,8 @@ function listOpenCodeNativeSessions(
                 FROM part p
                 JOIN message m ON m.id = p.message_id
                 WHERE p.session_id = s.id
-                  AND json_valid(m.data)
-                  AND json_extract(m.data, '$.role') = 'user'
-                  AND json_valid(p.data)
-                  AND json_extract(p.data, '$.type') = 'text'
-                  AND trim(coalesce(json_extract(p.data, '$.text'), '')) != ''
-                ORDER BY p.time_created ASC
+                  AND ${OPENCODE_NONBLANK_USER_TEXT_PREDICATE}
+                ORDER BY p.time_created ASC, p.id ASC
                 LIMIT 1) AS first_user_part,
                (SELECT m.data
                 FROM message m
@@ -1186,18 +1387,20 @@ function listOpenCodeNativeSessions(
                 LIMIT 1) AS last_assistant_msg
         FROM session s
         WHERE s.parent_id IS NULL
-          AND s.id IS NOT NULL
+          AND typeof(s.id) = 'text'
+          AND length(s.id) BETWEEN 1 AND 256
+          AND s.id != '.'
+          AND instr(s.id, '/') = 0
+          AND instr(s.id, char(92)) = 0
+          AND instr(s.id, '..') = 0
+          AND instr(s.id, char(0)) = 0
           AND s.time_updated IS NOT NULL
           AND EXISTS (
             SELECT 1
             FROM part p
             JOIN message m ON m.id = p.message_id
             WHERE p.session_id = s.id
-              AND json_valid(m.data)
-              AND json_extract(m.data, '$.role') = 'user'
-              AND json_valid(p.data)
-              AND json_extract(p.data, '$.type') = 'text'
-              AND trim(coalesce(json_extract(p.data, '$.text'), '')) != ''
+              AND ${OPENCODE_NONBLANK_USER_TEXT_PREDICATE}
           )
         ORDER BY s.time_updated DESC
         LIMIT ?
@@ -1210,12 +1413,13 @@ function listOpenCodeNativeSessions(
       if (out.length >= limit) break;
       const id = stringValue(row.id);
       const updatedAt = numberValue(row.time_updated);
-      if (!id || updatedAt === undefined) continue;
+      if (!isSafeNativeSessionId(id) || updatedAt === undefined) continue;
       const cwd = stringValue(row.directory) ?? '';
       const rawTitle = stringValue(row.title) ?? '';
       const userPart =
         typeof row.first_user_part === 'string' ? parseJsonLine(row.first_user_part) : null;
       const firstUserText = stringValue(userPart?.text)?.trim() ?? '';
+      if (!firstUserText) continue;
       const assistantData =
         typeof row.last_assistant_msg === 'string' ? parseJsonLine(row.last_assistant_msg) : null;
       const modelId = assistantData ? openCodeModelIdFromMessage(assistantData) : undefined;
@@ -1298,25 +1502,28 @@ function convertOpenCodeAssistantParts(parts: readonly OpenCodePart[]): {
   return { assistantBlocks, resultBlocks };
 }
 
-function queryOpenCodeFirstUserText(db: DatabaseSync, nativeSessionId: string): string | undefined {
+function queryOpenCodeFirstUserMessage(
+  db: DatabaseSync,
+  nativeSessionId: string,
+): { id: string; ts: number; text: string } | undefined {
   const row = db
     .prepare(
-      `SELECT p.data AS data
+      `SELECT m.id AS message_id, m.time_created AS time_created, p.data AS data
        FROM part p
        JOIN message m ON m.id = p.message_id
        WHERE p.session_id = ?
-         AND json_valid(m.data)
-         AND json_extract(m.data, '$.role') = 'user'
-         AND json_valid(p.data)
-         AND json_extract(p.data, '$.type') = 'text'
-         AND trim(coalesce(json_extract(p.data, '$.text'), '')) != ''
-       ORDER BY p.time_created ASC
+         AND ${OPENCODE_NONBLANK_USER_TEXT_PREDICATE}
+       ORDER BY p.time_created ASC, p.id ASC
        LIMIT 1`,
     )
-    .get(nativeSessionId) as { data?: unknown } | undefined;
+    .get(nativeSessionId) as
+    | { message_id?: unknown; time_created?: unknown; data?: unknown }
+    | undefined;
+  const id = stringValue(row?.message_id);
   const parsed = typeof row?.data === 'string' ? parseJsonLine(row.data) : null;
   const text = stringValue(parsed?.text)?.trim();
-  return text && text.length > 0 ? text : undefined;
+  if (!id || !text) return undefined;
+  return { id, ts: numberValue(row?.time_created) ?? 0, text };
 }
 
 function queryNewestOpenCodeMessages(
@@ -1386,10 +1593,11 @@ async function importOpenCodeTranscript(
     }
 
     const rawTitle = stringValue(sessionRow.title) ?? '';
-    let firstUserText =
+    let firstUserMessage =
       !rawTitle || rawTitle.startsWith('New session - ')
-        ? queryOpenCodeFirstUserText(db, nativeSessionId)
+        ? queryOpenCodeFirstUserMessage(db, nativeSessionId)
         : undefined;
+    let firstUserText = firstUserMessage?.text;
     const msgRows = queryNewestOpenCodeMessages(db, nativeSessionId, MAX_IMPORTED_MESSAGES);
 
     let modelId: string | undefined;
@@ -1467,6 +1675,22 @@ async function importOpenCodeTranscript(
     }
 
     if (!messages.hasUser()) {
+      firstUserMessage ??= queryOpenCodeFirstUserMessage(db, nativeSessionId);
+      if (firstUserMessage) {
+        firstUserText ??= firstUserMessage.text;
+        const ts = firstUserMessage.ts > 0 ? firstUserMessage.ts : latestTs;
+        messages.setFallbackUserPrompt(
+          codexMessageLine(
+            firstUserMessage.id,
+            new Date(ts).toISOString(),
+            'user',
+            firstUserMessage.text,
+          ),
+        );
+      }
+    }
+
+    if (!messages.hasUser()) {
       throw new Error(`OpenCode session "${nativeSessionId}" has no importable messages.`);
     }
 
@@ -1498,7 +1722,6 @@ async function collectDroidFiles(
   roots: readonly { root: string; droidProfile?: DroidProfile }[],
   preferredSlug: string | null,
 ): Promise<ScannedDroidFile[]> {
-  const seen = new Set<string>();
   const results: ScannedDroidFile[] = [];
 
   const walk = async (
@@ -1521,11 +1744,10 @@ async function collectDroidFiles(
         await walk(entryPath, depth + 1, droidProfile, nextPriority);
       } else if (entry.isFile() && entry.name.endsWith('.jsonl')) {
         const id = entry.name.slice(0, -'.jsonl'.length);
-        if (droidProfile && seen.has(id)) continue;
+        if (!isSafeNativeSessionId(id)) continue;
         try {
           const st = await stat(entryPath);
           if (st.size < MIN_SESSION_FILE_BYTES) continue;
-          seen.add(id);
           results.push({
             path: entryPath,
             id,
@@ -1544,7 +1766,12 @@ async function collectDroidFiles(
   for (const { root, droidProfile } of roots) {
     if (existsSync(root)) await walk(root, 0, droidProfile, 1);
   }
-  results.sort((a, b) => a.priority - b.priority || b.mtimeMs - a.mtimeMs);
+  results.sort(
+    (a, b) =>
+      a.priority - b.priority ||
+      b.mtimeMs - a.mtimeMs ||
+      (a.droidProfile ? 1 : 0) - (b.droidProfile ? 1 : 0),
+  );
   return results;
 }
 
@@ -1557,7 +1784,7 @@ function summarizeDroidSessionFile(file: ScannedDroidFile): NativeSessionCandida
   }
   const start = head.start;
   if (!start || !head.hasCompletedConversation || head.isProjectThread) return null;
-  if (start.callingSessionId) return null;
+  if (start.callingSessionId || start.callingToolUseId) return null;
   if (start.decompSessionType === 'worker' || start.decompSessionType === 'validator') return null;
   if (start.provider && start.provider !== 'droid') return null;
 
@@ -1585,19 +1812,54 @@ async function listDroidNativeSessions(
   ];
   const preferredSlug = canonicalCwd ? droidDirectorySlug(canonicalCwd) : null;
   const files = await collectDroidFiles(roots, preferredSlug);
+  const mainFilesById = new Map<string, ScannedDroidFile[]>();
+  for (const file of files) {
+    if (file.droidProfile) continue;
+    const bucket = mainFilesById.get(file.id) ?? [];
+    bucket.push(file);
+    mainFilesById.set(file.id, bucket);
+  }
+
   const out: NativeSessionCandidate[] = [];
+  const resolvedIds = new Set<string>();
+  const checkedPaths = new Set<string>();
   let inspected = 0;
+
+  const inspectFile = async (file: ScannedDroidFile): Promise<boolean> => {
+    if (checkedPaths.has(file.path)) return false;
+    checkedPaths.add(file.path);
+    inspected += 1;
+    if (inspected % 16 === 0) await yieldToEventLoop();
+    const candidate = summarizeDroidSessionFile(file);
+    if (!candidate || !matchesFilter(candidate, canonicalCwd, queryLower)) return false;
+    out.push(candidate);
+    resolvedIds.add(file.id);
+    return true;
+  };
 
   for (const file of files) {
     if (out.length >= limit || inspected >= scanCap) break;
+    if (resolvedIds.has(file.id) || checkedPaths.has(file.path)) continue;
     // Once we passed priority-0 matching slug dirs for a cwd filter, stop if
     // we've already checked plenty of non-matching directories.
     if (preferredSlug && file.priority > 0 && inspected >= 80 && out.length > 0) break;
-    inspected += 1;
-    if (inspected % 16 === 0) await yieldToEventLoop();
 
-    const candidate = summarizeDroidSessionFile(file);
-    if (candidate && matchesFilter(candidate, canonicalCwd, queryLower)) out.push(candidate);
+    if (file.droidProfile) {
+      const mainPeers = mainFilesById.get(file.id);
+      if (mainPeers) {
+        let matchedMain = false;
+        for (const peer of mainPeers) {
+          if (out.length >= limit || inspected >= scanCap) break;
+          if (await inspectFile(peer)) {
+            matchedMain = true;
+            break;
+          }
+        }
+        if (matchedMain || out.length >= limit || inspected >= scanCap) continue;
+      }
+    }
+
+    await inspectFile(file);
   }
   return out;
 }

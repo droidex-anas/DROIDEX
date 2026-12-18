@@ -141,11 +141,14 @@ export default function ImportSessionPalette() {
   const [reloadNonce, setReloadNonce] = useState(0);
   const requestSeqRef = useRef(0);
   const mountedRef = useRef(true);
+  const dismissedRef = useRef(false);
 
   useEffect(() => {
     mountedRef.current = true;
+    dismissedRef.current = false;
     return () => {
       mountedRef.current = false;
+      dismissedRef.current = true;
     };
   }, []);
 
@@ -186,6 +189,7 @@ export default function ImportSessionPalette() {
   }, [providerFilter, scopedCwd, query, reloadNonce]);
 
   const close = useCallback(() => {
+    dismissedRef.current = true;
     dispatch({ type: 'CLOSE_IMPORT_SESSION' });
   }, [dispatch]);
 
@@ -201,21 +205,21 @@ export default function ImportSessionPalette() {
         ...(candidate.droidProfile ? { droidProfile: candidate.droidProfile } : {}),
       })
         .then(({ session, alreadyImported }) => {
-          if (!mountedRef.current) return;
           if (session.cwd) {
             dispatch({ type: 'ADD_WORKSPACE', cwd: session.cwd });
           }
           dispatch({ type: 'SESSION_UPDATED', session });
-          dispatch({ type: 'SET_ACTIVE_SESSION', id: session.appSessionId });
-          dispatch({ type: 'SELECT_CHILD', selection: null });
-          close();
+          if (!dismissedRef.current) {
+            dispatch({ type: 'SET_ACTIVE_SESSION', id: session.appSessionId });
+            dispatch({ type: 'SELECT_CHILD', selection: null });
+            close();
+          }
           if (!alreadyImported) {
             toast.success(`Imported "${session.title}"`);
           }
         })
         .catch((err: unknown) => {
-          if (!mountedRef.current) return;
-          setImportingKey(null);
+          if (mountedRef.current) setImportingKey(null);
           const code =
             typeof err === 'object' && err !== null && 'code' in err ? err.code : undefined;
           if (code === 'bridge.unsupported_command') return;
