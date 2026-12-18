@@ -18,6 +18,9 @@ export class LibraryDatabase {
     this.db.exec('PRAGMA synchronous = NORMAL');
     this.db.exec('PRAGMA foreign_keys = ON');
     this.db.exec('PRAGMA busy_timeout = 5000');
+    this.db.exec('PRAGMA temp_store = MEMORY');
+    this.db.exec('PRAGMA cache_size = -16000');
+    this.db.exec('PRAGMA mmap_size = 67108864');
     this.initSchema();
     this.hasFts5 = this.initFts();
   }
@@ -53,6 +56,7 @@ export class LibraryDatabase {
       );
 
       CREATE INDEX IF NOT EXISTS idx_artifacts_updated ON artifacts (archived, pinned DESC, updated_at DESC);
+      CREATE INDEX IF NOT EXISTS idx_artifacts_snapshot ON artifacts (archived, kind, pinned DESC, updated_at DESC, id);
       CREATE INDEX IF NOT EXISTS idx_artifacts_source_path ON artifacts (source_path) WHERE source_path IS NOT NULL;
       CREATE INDEX IF NOT EXISTS idx_artifacts_project ON artifacts (project_id) WHERE project_id IS NOT NULL;
       CREATE INDEX IF NOT EXISTS idx_artifacts_session ON artifacts (app_session_id) WHERE app_session_id IS NOT NULL;

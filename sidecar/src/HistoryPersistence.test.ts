@@ -367,7 +367,7 @@ test('an active search cannot delay a persistence durability boundary', async (t
   const search = persistence.searchSessions('needle');
   await new Promise<void>((resolve) => setImmediate(resolve));
 
-  persistence.recordEvent(output('during-search'));
+  persistence.recordEvent({ ...output('during-search'), kind: 'compaction' });
   await persistence.flush();
 
   assert.deepEqual(
@@ -451,7 +451,7 @@ test('reconciliation drains pending commits without running a durability barrier
   let allowBarrier = false;
   const persistenceClient = stubPersistenceClient({
     startPersist: (batch) => {
-      persisted.push(batch.events.map((item) => item.id));
+      persisted.push(batch.summaries.map((item) => item.appSessionId));
       return { promise: Promise.resolve(persistResult(batch)) };
     },
     startDurabilityBarrier: () => {
@@ -467,8 +467,20 @@ test('reconciliation drains pending commits without running a durability barrier
     allowBarrier = true;
     hotPathMetrics.reset();
   });
+  allowBarrier = true;
   const { persistence } = openPersistence(t, { persistenceClient });
-  persistence.recordEvent(output('pending-before-reconcile'));
+  persistence.syncSummaries([
+    summary({ appSessionId: 'pending-before-reconcile', streaming: true }),
+  ]);
+  await persistence.flush();
+  persisted.length = 0;
+  barriers = 0;
+  allowBarrier = false;
+  hotPathMetrics.reset();
+
+  persistence.syncSummaries([
+    summary({ appSessionId: 'pending-before-reconcile', streaming: true, tokensIn: 10 }),
+  ]);
 
   await assert.doesNotReject(persistence.reconcileSessionFiles());
   assert.deepEqual(persisted, [['pending-before-reconcile']]);
@@ -518,9 +530,9 @@ test('persistence reports degraded state once and reports recovery after retaine
     searchClient: stubSearchClient(),
     onStatusChanged: (status) => statuses.push(status.state),
   });
-  persistence.recordEvent(output('one'));
+  persistence.recordEvent({ ...output('one'), kind: 'compaction' });
   await assert.rejects(async () => await persistence.flush(), /worker exited/);
-  assert.doesNotThrow(() => persistence.recordEvent(output('two')));
+  assert.doesNotThrow(() => persistence.recordEvent({ ...output('two'), kind: 'compaction' }));
   await persistence.flush();
 
   assert.deepEqual(statuses, ['degraded', 'healthy']);

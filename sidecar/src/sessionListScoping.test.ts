@@ -32,9 +32,12 @@ test.after(() => {
   rmSync(home, { recursive: true, force: true });
 });
 
+const DAY_MS = 24 * 60 * 60 * 1_000;
+const SCOPING_BASE_MS = Date.now();
+
 // A session file a Droid CLI (or any other client) left behind. `ageRank` orders
 // the folder: 0 is the newest. mtime is the recency signal the list sorts by.
-function writePreexistingSession(id: string, cwd: string, ageRank: number): string {
+function writePreexistingSession(id: string, cwd: string, ageRank: number, ageDays = 0): string {
   const dir = join(home, '.factory', 'sessions');
   mkdirSync(dir, { recursive: true });
   const path = join(dir, `${id}.jsonl`);
@@ -47,7 +50,7 @@ function writePreexistingSession(id: string, cwd: string, ageRank: number): stri
       settings: { interactionMode: 'auto' },
     }),
   );
-  const modified = new Date(Date.UTC(2026, 0, 1) + (100 - ageRank) * 60_000);
+  const modified = new Date(SCOPING_BASE_MS - ageDays * DAY_MS - (ageRank + 1) * 60_000);
   utimesSync(path, modified, modified);
   return path;
 }
@@ -56,8 +59,10 @@ const PREEXISTING_COUNT = 12;
 for (let rank = 0; rank < PREEXISTING_COUNT; rank++) {
   writePreexistingSession(`cli-${String(rank)}`, workspace, rank);
 }
-// The oldest file in the folder, but DROIDEX ran it.
-writePreexistingSession('ours-oldest', workspace, PREEXISTING_COUNT + 10);
+// An older unowned Droid CLI session (>7d) stays off the boot list until imported.
+writePreexistingSession('cli-ancient-30d', workspace, 0, 30);
+// The oldest file in the folder (30d old), kept because DROIDEX owns it.
+writePreexistingSession('ours-oldest', workspace, PREEXISTING_COUNT + 10, 30);
 const index = new HistoryIndex();
 persistTestSummaries([
   sessionSummary({ appSessionId: 'ours-oldest', cwd: workspace, workspaceKind: 'folder' }),

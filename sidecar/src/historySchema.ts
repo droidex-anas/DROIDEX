@@ -6,6 +6,7 @@ import {
   addChatPreferenceColumns,
   addChildSettledAt,
   CHILD_SESSIONS_TABLE_SCHEMA,
+  pruneNonCompactionEvents,
   rebuildChildSessionsToV4,
 } from './historySchemaMigrations.js';
 import { numberValue, stringValue } from './values.js';
@@ -32,14 +33,18 @@ export function ensureCanonicalHistorySchema(db: DatabaseSync): void {
   migrateSchemaVersion(db, version);
   if (!hasCanonicalHistorySchema(db)) throw new Error(historySchemaRecovery());
   db.exec(APP_SESSIONS_PROVIDER_INDEX);
+  pruneNonCompactionEvents(db);
+}
+
+function isLegacyHistoryVersion(version: number): version is 1 | 2 | 3 | 4 {
+  return Number.isInteger(version) && version >= 1 && version < HISTORY_SCHEMA_VERSION;
 }
 
 function migrateSchemaVersion(db: DatabaseSync, version: number): void {
   if (version === HISTORY_SCHEMA_VERSION) return;
-  if (version !== 1 && version !== 2 && version !== 3 && version !== 4) {
+  if (!isLegacyHistoryVersion(version) || !hasCanonicalHistorySchema(db, version)) {
     throw new Error(historySchemaRecovery());
   }
-  if (!hasCanonicalHistorySchema(db, version)) throw new Error(historySchemaRecovery());
   if (version === 1 || version === 2) rebuildChildSessionsToV4(db, version);
   else if (version === 3) addChildSettledAt(db);
   addChatPreferenceColumns(db);
@@ -63,6 +68,7 @@ export function historySchemaRecovery(): string {
 }
 
 function createSchema(db: DatabaseSync): void {
+  db.exec('PRAGMA auto_vacuum = INCREMENTAL');
   db.exec(`
       BEGIN;
       CREATE TABLE IF NOT EXISTS app_sessions (
@@ -300,7 +306,7 @@ function canonicalColumns(
   version: HistorySchemaVersion,
 ): readonly string[] {
   if (table === 'child_sessions') return CHILD_SESSION_COLUMNS_BY_VERSION[version];
-  if (table === 'app_sessions' && version < HISTORY_SCHEMA_VERSION) {
+  if (table === 'app_sessions' && version < 5) {
     return APP_SESSION_COLUMNS_BEFORE_V5;
   }
   return currentColumns;

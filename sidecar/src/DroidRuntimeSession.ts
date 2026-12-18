@@ -145,20 +145,37 @@ export interface FactorySession {
   ): Promise<unknown>;
 }
 
-export function sessionTerminationMessage(raw: Record<string, unknown>): string | undefined {
+export interface SessionTermination {
+  readonly message: string;
+  readonly cleanExit: boolean;
+}
+
+export function sessionTermination(raw: Record<string, unknown>): SessionTermination | undefined {
   switch (raw.type) {
     case 'session_process_exited':
-      return typeof raw.message === 'string' && raw.message.trim()
-        ? raw.message.trim()
-        : 'Droid session process exited';
+      return {
+        message:
+          typeof raw.message === 'string' && raw.message.trim()
+            ? raw.message.trim()
+            : 'Droid session process exited',
+        cleanExit: false,
+      };
     case 'session_inactivity':
-      return typeof raw.message === 'string' && raw.message.trim()
-        ? raw.message.trim()
-        : 'Droid session timed out due to inactivity';
+      return {
+        message:
+          typeof raw.message === 'string' && raw.message.trim()
+            ? raw.message.trim()
+            : 'Droid session timed out due to inactivity',
+        cleanExit: true,
+      };
     case 'session_closed':
-      return typeof raw.message === 'string' && raw.message.trim()
-        ? raw.message.trim()
-        : 'Droid session closed';
+      return {
+        message:
+          typeof raw.message === 'string' && raw.message.trim()
+            ? raw.message.trim()
+            : 'Droid session closed',
+        cleanExit: false,
+      };
     default:
       return undefined;
   }
@@ -333,9 +350,9 @@ export class RuntimeDroidSession implements FactorySession {
 
     const unsubscribe = this.onNotification((raw) => {
       if (state.done) return;
-      const terminationMessage = sessionTerminationMessage(raw);
-      if (terminationMessage !== undefined) {
-        fail(new Error(terminationMessage));
+      const termination = sessionTermination(raw);
+      if (termination !== undefined) {
+        fail(new Error(termination.message));
         return;
       }
       const completed = parseTurnCompleted(raw);

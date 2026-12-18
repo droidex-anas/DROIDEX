@@ -20,31 +20,151 @@ import type {
 } from '@droidex/protocol';
 
 const DEFAULT_TIMEOUT_MS = 12_000;
+const MOUNTED_CHANGE_COALESCE_MS = 180;
 
-interface BridgeHttpInfo {
+export interface BridgeHttpInfo {
   port: number;
   token: string;
 }
 
 let cachedHttpInfo: BridgeHttpInfo | null = null;
 let inflightHttpInfo: Promise<BridgeHttpInfo> | null = null;
+const httpInfoListeners = new Set<(info: BridgeHttpInfo | null) => void>();
 
-export function clearCachedBridgeHttpInfo(): void {
+let cachedSnapshot: LibrarySnapshot | null = null;
+let cachedSnapshotStale = true;
+let inflightDefaultSnapshot: Promise<LibrarySnapshot> | null = null;
+let snapshotGeneration = 0;
+let runtimeGeneration = 0;
+let lastDirectSnapshotAt = 0;
+let changeTimer: ReturnType<typeof globalThis.setTimeout> | null = null;
+let cacheSubscriptionsBound = false;
+const snapshotListeners = new Set<(snapshot: LibrarySnapshot | null) => void>();
+
+function notifyHttpInfoListeners(): void {
+  for (const listener of httpInfoListeners) listener(cachedHttpInfo);
+}
+
+function notifySnapshotListeners(): void {
+  for (const listener of snapshotListeners) listener(cachedSnapshot);
+}
+
+export function getCachedBridgeHttpInfo(): BridgeHttpInfo | null {
+  return cachedHttpInfo;
+}
+
+export function subscribeBridgeHttpInfo(
+  listener: (info: BridgeHttpInfo | null) => void,
+): () => void {
+  httpInfoListeners.add(listener);
+  return () => {
+    httpInfoListeners.delete(listener);
+  };
+}
+
+function clearCachedBridgeHttpInfo(): void {
   cachedHttpInfo = null;
   inflightHttpInfo = null;
+  notifyHttpInfoListeners();
 }
 
 export async function loadBridgeHttpInfo(): Promise<BridgeHttpInfo> {
   if (cachedHttpInfo) return cachedHttpInfo;
-  inflightHttpInfo ??= getBridgeInfo()
-    .then((info) => {
-      cachedHttpInfo = info;
-      return info;
-    })
-    .finally(() => {
-      inflightHttpInfo = null;
-    });
+  if (!inflightHttpInfo) {
+    const startedRuntime = runtimeGeneration;
+    const promise = getBridgeInfo()
+      .then((info) => {
+        if (startedRuntime === runtimeGeneration) {
+          cachedHttpInfo = info;
+          notifyHttpInfoListeners();
+        }
+        return info;
+      })
+      .finally(() => {
+        if (inflightHttpInfo === promise) inflightHttpInfo = null;
+      });
+    inflightHttpInfo = promise;
+  }
   return inflightHttpInfo;
+}
+
+export function getCachedLibrarySnapshot(): LibrarySnapshot | null {
+  return cachedSnapshot;
+}
+
+export function isLibrarySnapshotStale(): boolean {
+  return cachedSnapshot === null || cachedSnapshotStale;
+}
+
+export function setCachedLibrarySnapshot(next: LibrarySnapshot): void {
+  lastDirectSnapshotAt = Date.now();
+  snapshotGeneration += 1;
+  cachedSnapshot = next;
+  cachedSnapshotStale = false;
+  notifySnapshotListeners();
+}
+
+function clearCachedLibrarySnapshot(): void {
+  snapshotGeneration += 1;
+  cachedSnapshot = null;
+  cachedSnapshotStale = true;
+  inflightDefaultSnapshot = null;
+  notifySnapshotListeners();
+}
+
+export function subscribeLibrarySnapshot(
+  listener: (snapshot: LibrarySnapshot | null) => void,
+): () => void {
+  ensureLibraryCacheSubscriptions();
+  snapshotListeners.add(listener);
+  return () => {
+    snapshotListeners.delete(listener);
+  };
+}
+
+function ensureLibraryCacheSubscriptions(): void {
+  if (cacheSubscriptionsBound) return;
+  cacheSubscriptionsBound = true;
+  bridge.subscribe((event) => {
+    if (event.type !== 'library.changed') return;
+    snapshotGeneration += 1;
+    cachedSnapshotStale = true;
+    if (snapshotListeners.size === 0) return;
+    if (changeTimer) globalThis.clearTimeout(changeTimer);
+    changeTimer = globalThis.setTimeout(() => {
+      changeTimer = null;
+      if (snapshotListeners.size === 0) return;
+      if (Date.now() - lastDirectSnapshotAt < MOUNTED_CHANGE_COALESCE_MS * 2) {
+        return;
+      }
+      if (!isLibrarySnapshotStale()) return;
+      void fetchLibrarySnapshot().catch(() => {
+        /* ignore background refresh failure; mounted views handle explicit refresh errors */
+      });
+    }, MOUNTED_CHANGE_COALESCE_MS);
+  });
+  bridge.subscribeRuntimeReplaced(() => {
+    runtimeGeneration += 1;
+    if (changeTimer) {
+      globalThis.clearTimeout(changeTimer);
+      changeTimer = null;
+    }
+    clearCachedBridgeHttpInfo();
+    clearCachedLibrarySnapshot();
+    if (httpInfoListeners.size > 0) {
+      void loadBridgeHttpInfo().catch(() => undefined);
+    }
+  });
+}
+
+export function prewarmLibrarySnapshot(): void {
+  ensureLibraryCacheSubscriptions();
+  if (!cachedHttpInfo) {
+    void loadBridgeHttpInfo().catch(() => undefined);
+  }
+  if (isLibrarySnapshotStale()) {
+    void fetchLibrarySnapshot().catch(() => undefined);
+  }
 }
 
 export function buildLibraryObjectUrl(
@@ -114,9 +234,44 @@ export function fetchLibrarySnapshot(options?: {
   projectId?: string;
   workspaceKey?: string;
   provider?: ProviderKind;
+  force?: boolean;
 }): Promise<LibrarySnapshot> {
+  const isDefault = !options?.projectId && !options?.workspaceKey && !options?.provider;
+  if (isDefault) {
+    ensureLibraryCacheSubscriptions();
+    if (!options?.force && inflightDefaultSnapshot) return inflightDefaultSnapshot;
+    const startedGen = snapshotGeneration;
+    const startedRuntime = runtimeGeneration;
+    const promise = requestLibrary(
+      (requestId) => ({ type: 'library.snapshot', requestId }),
+      (event, requestId) =>
+        event.type === 'library.snapshot' && event.requestId === requestId
+          ? { matched: true, value: event.snapshot }
+          : null,
+      'Timed out loading Library.',
+    )
+      .then((snapshot) => {
+        if (startedRuntime === runtimeGeneration) {
+          cachedSnapshot = snapshot;
+          cachedSnapshotStale = snapshotGeneration !== startedGen;
+          notifySnapshotListeners();
+        }
+        return snapshot;
+      })
+      .finally(() => {
+        if (inflightDefaultSnapshot === promise) inflightDefaultSnapshot = null;
+      });
+    inflightDefaultSnapshot = promise;
+    return promise;
+  }
   return requestLibrary(
-    (requestId) => ({ type: 'library.snapshot', requestId, ...options }),
+    (requestId) => ({
+      type: 'library.snapshot',
+      requestId,
+      projectId: options.projectId,
+      workspaceKey: options.workspaceKey,
+      provider: options.provider,
+    }),
     (event, requestId) =>
       event.type === 'library.snapshot' && event.requestId === requestId
         ? { matched: true, value: event.snapshot }

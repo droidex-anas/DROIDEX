@@ -1,17 +1,24 @@
 import type { DatabaseSync, StatementSync } from 'node:sqlite';
 
-import { SUM_COLUMNS } from './UsageSchema.js';
+import { SUM_COLUMNS, type UsageStringTable } from './UsageSchema.js';
 import { dayKey } from './UsageSnapshot.js';
 import type { UsageEvent } from './types.js';
 
 /** A streamed Claude message may repeat with its final, larger usage snapshot. */
 export class ClaudeUsageUpdates {
+  private readonly strings: UsageStringTable;
   private readonly find: StatementSync;
   private readonly update: StatementSync;
   private readonly updateDaily: StatementSync;
 
-  constructor(db: DatabaseSync) {
-    this.find = db.prepare('SELECT * FROM usage_event WHERE harness_id = ? AND dedupe_key = ?');
+  constructor(db: DatabaseSync, strings: UsageStringTable) {
+    this.strings = strings;
+    this.find = db.prepare(`
+      SELECT e.*, s_mod.value AS model_name
+      FROM usage_event e
+      LEFT JOIN usage_string s_mod ON s_mod.id = e.model
+      WHERE e.harness_id = ? AND e.dedupe_key = ?
+    `);
     this.update = db.prepare(`UPDATE usage_event SET
       ${SUM_COLUMNS.map((column) => `${column} = ?`).join(',')},
       cache_write_1h_tokens = ?, pricing_version = ? WHERE id = ?`);
@@ -43,7 +50,7 @@ export class ClaudeUsageUpdates {
     this.update.run(
       ...values,
       event.cacheWrite1hTokens ?? null,
-      event.pricingVersion,
+      this.strings.internNullable(event.pricingVersion),
       Number(previous.id),
     );
     const deltas = SUM_COLUMNS.flatMap((column, index) => {
@@ -56,7 +63,7 @@ export class ClaudeUsageUpdates {
       ...deltas,
       dayKey(Number(previous.ts), timeZone),
       event.harnessId,
-      String(previous.model ?? ''),
+      String(previous.model_name ?? ''),
     );
   }
 }

@@ -1,8 +1,11 @@
 import { DatabaseSync } from 'node:sqlite';
+import { deflateRawSync, inflateRawSync } from 'node:zlib';
 
 import { numberValue, stringValue } from './values.js';
 
-const SEARCH_INDEX_VERSION = 4;
+const SEARCH_INDEX_VERSION = 5;
+const MIN_COMPRESS_BYTES = 128;
+const MAX_TRIGRAMS_PER_QUERY = 32;
 
 export class HistorySearchUnavailableError extends Error {
   readonly code = 'history.search_unavailable' as const;
@@ -49,6 +52,51 @@ export function sqliteFts5UnavailableSkipReason(): false | string {
   return sqliteSupportsFts5() ? false : SQLITE_FTS5_UNAVAILABLE_REASON;
 }
 
+export function encodeSearchAuthor(author: 'user' | 'assistant'): number {
+  return author === 'user' ? 0 : 1;
+}
+
+export function decodeSearchAuthor(value: unknown): 'user' | 'assistant' | null {
+  if (value === 0) return 'user';
+  if (value === 1) return 'assistant';
+  return null;
+}
+
+export function encodeSearchText(text: string): string | Uint8Array {
+  if (text.length < MIN_COMPRESS_BYTES) return text;
+  const raw = Buffer.from(text, 'utf8');
+  if (raw.byteLength < MIN_COMPRESS_BYTES) return text;
+  const compressed = deflateRawSync(raw, { level: 6 });
+  return compressed.byteLength < raw.byteLength ? compressed : text;
+}
+
+export function decodeSearchText(value: unknown): string | undefined {
+  if (typeof value === 'string') return value;
+  if (value instanceof Uint8Array) {
+    try {
+      return inflateRawSync(value).toString('utf8');
+    } catch {
+      return undefined;
+    }
+  }
+  return undefined;
+}
+
+// `detail='none'` drops FTS5 positional lists (saving ~85% of index size), so
+// multi-token phrase queries are unsupported. Intersecting the query's unique
+// 3-codepoint trigrams narrows candidates through the trigram index, and the
+// reader verifies the exact substring on each returned row.
+export function buildTrigramMatchQuery(queryLower: string): string | null {
+  const chars = Array.from(queryLower);
+  if (chars.length < 3) return null;
+  const trigrams = new Set<string>();
+  for (let i = 0; i <= chars.length - 3; i += 1) {
+    trigrams.add(chars.slice(i, i + 3).join(''));
+    if (trigrams.size >= MAX_TRIGRAMS_PER_QUERY) break;
+  }
+  return [...trigrams].map((tri) => `"${tri.replaceAll('"', '""')}"`).join(' AND ');
+}
+
 export function initializeHistorySearchSchema(db: DatabaseSync): void {
   // Probe before dropping existing search tables so a missing FTS5 module cannot
   // destroy a derived index that another SQLite build could still read.
@@ -66,6 +114,7 @@ export function initializeHistorySearchSchema(db: DatabaseSync): void {
   const isCanonical =
     numberValue(version?.value) === SEARCH_INDEX_VERSION &&
     hasExactColumns(db, 'history_search_state', [
+      'provider_id',
       'provider_session_id',
       'path',
       'birthtime_ms',
@@ -77,20 +126,40 @@ export function initializeHistorySearchSchema(db: DatabaseSync): void {
     ]) &&
     hasExactColumns(db, 'history_search_rows', [
       'rowid',
-      'provider_session_id',
+      'provider_id',
       'source_offset',
       'event_index',
+      'author',
+      'ts',
+      'text',
     ]) &&
-    hasExactColumns(db, 'history_search_fts', ['author', 'ts', 'text']) &&
+    hasExactColumns(db, 'history_search_fts', ['text']) &&
     ftsSql?.includes('using fts5') === true &&
-    ftsSql.includes("tokenize='trigram'");
+    ftsSql.includes("tokenize='trigram'") &&
+    ftsSql.includes("content=''") &&
+    ftsSql.includes('contentless_delete=1') &&
+    ftsSql.includes("detail='none'");
   if (!isCanonical) {
+    const hadOldTables =
+      db
+        .prepare(
+          "SELECT 1 AS present FROM sqlite_schema WHERE type = 'table' AND name IN ('history_search_fts', 'history_search_rows', 'history_search_state') LIMIT 1",
+        )
+        .get() !== undefined;
     db.exec(`
       DROP TABLE IF EXISTS history_search_fts;
       DROP TABLE IF EXISTS history_search_rows;
       DROP TABLE IF EXISTS history_search_state;
       DROP TABLE IF EXISTS history_search_metadata;
     `);
+    if (hadOldTables) {
+      try {
+        db.exec('PRAGMA auto_vacuum = INCREMENTAL');
+        db.exec('VACUUM');
+      } catch {
+        // Best-effort space reclamation; keep search usable if VACUUM fails (e.g. low disk).
+      }
+    }
   }
   db.exec(`
     CREATE TABLE IF NOT EXISTS history_search_metadata (
@@ -98,7 +167,8 @@ export function initializeHistorySearchSchema(db: DatabaseSync): void {
       value INTEGER NOT NULL
     );
     CREATE TABLE IF NOT EXISTS history_search_state (
-      provider_session_id TEXT PRIMARY KEY,
+      provider_id INTEGER PRIMARY KEY,
+      provider_session_id TEXT NOT NULL UNIQUE,
       path TEXT NOT NULL,
       birthtime_ms REAL NOT NULL,
       mtime_ms REAL NOT NULL,
@@ -109,18 +179,22 @@ export function initializeHistorySearchSchema(db: DatabaseSync): void {
     );
     CREATE TABLE IF NOT EXISTS history_search_rows (
       rowid INTEGER PRIMARY KEY,
-      provider_session_id TEXT NOT NULL,
+      provider_id INTEGER NOT NULL,
       source_offset INTEGER NOT NULL,
       event_index INTEGER NOT NULL,
-      UNIQUE (provider_session_id, source_offset, event_index)
+      author INTEGER NOT NULL,
+      ts INTEGER NOT NULL,
+      text NOT NULL,
+      UNIQUE (provider_id, source_offset, event_index)
     );
     CREATE INDEX IF NOT EXISTS history_search_rows_provider
-      ON history_search_rows (provider_session_id, rowid);
+      ON history_search_rows (provider_id, rowid);
     CREATE VIRTUAL TABLE IF NOT EXISTS history_search_fts USING fts5(
-      author UNINDEXED,
-      ts UNINDEXED,
       text,
-      tokenize='trigram'
+      tokenize='trigram',
+      content='',
+      contentless_delete=1,
+      detail='none'
     );
     INSERT INTO history_search_metadata (key, value)
     VALUES ('version', ${String(SEARCH_INDEX_VERSION)})
@@ -128,32 +202,24 @@ export function initializeHistorySearchSchema(db: DatabaseSync): void {
   `);
 }
 
-export function matchingHistoryProvidersSql(): string {
+export function searchHistoryMatchesSql(): string {
   return `
-    SELECT rows.provider_session_id, MAX(state.updated_at) AS session_updated_at
-    FROM history_search_fts AS fts
-    JOIN history_search_rows AS rows ON rows.rowid = fts.rowid
-    JOIN history_search_state AS state
-      ON state.provider_session_id = rows.provider_session_id
+    SELECT
+      r.rowid AS row_id,
+      s.provider_session_id,
+      r.author,
+      r.ts,
+      s.updated_at AS session_updated_at
+    FROM history_search_fts
+    JOIN history_search_rows AS r ON r.rowid = history_search_fts.rowid
+    JOIN history_search_state AS s ON s.provider_id = r.provider_id
     WHERE history_search_fts MATCH ?
-    GROUP BY rows.provider_session_id
-    ORDER BY session_updated_at DESC, rows.provider_session_id ASC
-    LIMIT ?
+    ORDER BY s.updated_at DESC, r.provider_id ASC, r.ts DESC
   `;
 }
 
-export function providerHistoryMatchesSql(): string {
-  return `
-    SELECT rows.provider_session_id, fts.author, fts.ts,
-           state.updated_at AS session_updated_at, fts.text
-    FROM history_search_fts AS fts
-    JOIN history_search_rows AS rows ON rows.rowid = fts.rowid
-    JOIN history_search_state AS state
-      ON state.provider_session_id = rows.provider_session_id
-    WHERE history_search_fts MATCH ? AND rows.provider_session_id = ?
-    ORDER BY CAST(fts.ts AS REAL) DESC
-    LIMIT ?
-  `;
+export function searchHistoryRowTextSql(): string {
+  return 'SELECT text FROM history_search_rows WHERE rowid = ?';
 }
 
 function probeFts5(db: DatabaseSync): void {

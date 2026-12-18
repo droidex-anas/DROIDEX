@@ -306,8 +306,7 @@ test('missing FTS5 degrades search without affecting canonical persistence', asy
       sourceSessionId: 'app',
       role: 'primary',
       ts,
-      kind: 'text',
-      text: id,
+      kind: 'compaction',
     });
   };
 

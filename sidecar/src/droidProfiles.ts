@@ -1,6 +1,6 @@
 import { existsSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { isAbsolute, join } from 'node:path';
+import { isAbsolute, join, sep } from 'node:path';
 import { DROID_PROFILES, type DroidProfile } from '@droidex/protocol';
 import { hasCliLogin } from './Environment.js';
 
@@ -54,6 +54,30 @@ export function altSessionRoots(): { profile: DroidProfile; root: string }[] {
     const home = altDroidHome(profile);
     return home ? [{ profile, root: join(home, '.factory', 'sessions') }] : [];
   });
+}
+
+/**
+ * Resolve which Alt profile owns a session file path, even if that profile's
+ * login token is temporarily expired or missing, so an Alt transcript is never
+ * misclassified as Main.
+ */
+export function droidProfileForSessionPath(filePath: string): DroidProfile | undefined {
+  const mainHome = homedir();
+  for (const profile of DROID_PROFILES) {
+    const { homeEnv, homeName } = PROFILE_LOGINS[profile];
+    const configured = process.env[homeEnv];
+    const candidates = configured
+      ? isAbsolute(configured)
+        ? [configured]
+        : []
+      : [join(mainHome, homeName)];
+    for (const home of candidates) {
+      if (home === mainHome) continue;
+      const root = join(home, '.factory', 'sessions');
+      if (filePath.startsWith(`${root}${sep}`)) return profile;
+    }
+  }
+  return undefined;
 }
 
 export function droidHome(profile?: DroidProfile): string {

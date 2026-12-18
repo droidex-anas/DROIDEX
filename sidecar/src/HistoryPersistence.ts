@@ -255,8 +255,8 @@ export class HistoryPersistence {
   recordEvent(event: TranscriptEvent): void {
     if (this.closed) throw new Error('History persistence is closed.');
     this.pauseBackgroundIndexing();
-    this.queue.enqueueEvent(event);
     if (event.kind !== 'compaction') return;
+    this.queue.enqueueEvent(event);
     this.extendBoundary();
     if (!this.durability.isBlocked) this.requestDurability();
   }

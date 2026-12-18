@@ -59,7 +59,8 @@ import {
   extractBackgroundProcessesSnapshot,
   fresherBackgroundProcesses,
   RuntimeDroidSession,
-  sessionTerminationMessage,
+  sessionTermination,
+  type SessionTermination,
   type BackgroundProcessesSnapshot,
   type FactorySession,
   type RuntimeSessionInit,
@@ -119,7 +120,11 @@ export interface FactoryRuntime {
   processIdOf(session: FactorySession): number | undefined;
   isProcessAlive(session: FactorySession): boolean;
   // Hears the daemon end outside close(), after which every request fails.
-  onProcessExit(session: FactorySession, listener: (error: Error) => void): void;
+  // cleanExit is true for expected daemon inactivity cleanup while idle.
+  onProcessExit(
+    session: FactorySession,
+    listener: (error: Error, cleanExit: boolean) => void,
+  ): void;
   steer(session: FactorySession, text: string, steerId: string): Promise<SteerOutcome>;
   withdrawSteer(session: FactorySession, steerId: string): Promise<boolean>;
   streamTurn(
@@ -138,8 +143,8 @@ interface RegisteredSession {
   session?: RuntimeDroidSession;
   permissionHandler?: ClientPermissionHandler;
   askUserHandler?: ClientAskUserHandler;
-  exitError?: Error;
-  readonly exitListeners: Set<(error: Error) => void>;
+  exit?: { readonly error: Error; readonly cleanExit: boolean };
+  readonly exitListeners: Set<(error: Error, cleanExit: boolean) => void>;
 }
 
 // Multiple handles for one provider session ID can overlap (for example a
@@ -383,9 +388,9 @@ class DaemonHost {
     const closing = this.daemon.close().catch(ignoreError);
     this.onUnexpectedExit(this, error, closing);
     for (const entry of affected) {
-      entry.exitError = error;
+      entry.exit = { error, cleanExit: false };
       entry.session?.markExited(error);
-      for (const listener of entry.exitListeners) listener(error);
+      for (const listener of entry.exitListeners) listener(error, false);
     }
   }
 
@@ -406,9 +411,9 @@ class DaemonHost {
     observed?: boolean;
   }) => {
     if (observed) return;
-    const terminationMessage = sessionTerminationMessage(notification);
-    if (terminationMessage !== undefined) {
-      this.handleSessionExit(sessionId, notification, terminationMessage);
+    const termination = sessionTermination(notification);
+    if (termination !== undefined) {
+      this.handleSessionExit(sessionId, notification, termination);
       return;
     }
     const backgroundSnapshot = extractBackgroundProcessesSnapshot(notification);
@@ -427,18 +432,18 @@ class DaemonHost {
   private handleSessionExit(
     sessionId: string,
     notification: Record<string, unknown>,
-    detail: string,
+    termination: SessionTermination,
   ): void {
     const slot = this.sessions.get(sessionId);
     if (!slot) return;
     this.sessions.delete(sessionId);
     this.unclosedSessions.delete(sessionId);
-    const error = new Error(detail);
+    const error = new Error(termination.message);
     for (const entry of slot.handles) {
-      entry.exitError = error;
+      entry.exit = { error, cleanExit: termination.cleanExit };
       entry.session?.deliverNotification(notification);
       entry.session?.markExited(error);
-      for (const listener of entry.exitListeners) listener(error);
+      for (const listener of entry.exitListeners) listener(error, termination.cleanExit);
     }
     this.onSessionExited(this);
   }
@@ -722,12 +727,18 @@ export class DroidRuntime implements FactoryRuntime {
     );
   }
 
-  onProcessExit(session: FactorySession, listener: (error: Error) => void): void {
+  onProcessExit(
+    session: FactorySession,
+    listener: (error: Error, cleanExit: boolean) => void,
+  ): void {
     const owned = this.sessionHosts.get(session);
     if (!owned) return;
-    const error = owned.entry.exitError ?? owned.host.crashError;
-    if (error) {
-      listener(error);
+    if (owned.entry.exit) {
+      listener(owned.entry.exit.error, owned.entry.exit.cleanExit);
+      return;
+    }
+    if (owned.host.crashError) {
+      listener(owned.host.crashError, false);
       return;
     }
     owned.entry.exitListeners.add(listener);
@@ -949,7 +960,7 @@ export class DroidRuntime implements FactoryRuntime {
     entry.session = session;
     if (droidProfile) this.altSessions.add(session);
     this.sessionHosts.set(session, { host, entry });
-    const existingError = entry.exitError ?? host.crashError;
+    const existingError = entry.exit?.error ?? host.crashError;
     if (existingError) {
       session.markExited(existingError);
       return;

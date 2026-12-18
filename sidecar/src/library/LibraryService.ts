@@ -275,6 +275,7 @@ export class LibraryService {
   readonly userDataDir: string;
   closed = false;
   private readonly listeners = new Set<() => void>();
+  private cachedDefaultSnapshot: LibrarySnapshot | null = null;
 
   constructor(userDataDir: string) {
     this.userDataDir = resolve(userDataDir);
@@ -282,12 +283,25 @@ export class LibraryService {
     this.outputsRootDir = join(this.rootDir, 'outputs');
     mkdirSync(this.outputsRootDir, { recursive: true, mode: 0o700 });
     this.store = new LibraryDatabase(join(this.rootDir, 'library.db'));
-    this.memory = new LibraryMemory(this.store, () => {
-      this.notifyChanged();
-    });
-    this.tidy = new MemoryTidy(this.store, this.memory, () => {
-      this.notifyChanged();
-    });
+    this.memory = new LibraryMemory(
+      this.store,
+      () => {
+        this.notifyChanged();
+      },
+      () => {
+        this.cachedDefaultSnapshot = null;
+      },
+    );
+    this.tidy = new MemoryTidy(
+      this.store,
+      this.memory,
+      () => {
+        this.notifyChanged();
+      },
+      () => {
+        this.cachedDefaultSnapshot = null;
+      },
+    );
     this.objects = new LibraryObjectStore(join(this.rootDir, 'objects'));
     try {
       this.deduplicateDesignArtifacts();
@@ -451,6 +465,7 @@ export class LibraryService {
   }
 
   private notifyChanged(): void {
+    this.cachedDefaultSnapshot = null;
     for (const listener of this.listeners) {
       try {
         listener();
@@ -1542,6 +1557,10 @@ export class LibraryService {
     projectId?: string;
     workspaceKey?: string;
   }): LibrarySnapshot {
+    const isDefault = !opts?.provider && !opts?.projectId && !opts?.workspaceKey;
+    if (isDefault && this.cachedDefaultSnapshot) {
+      return this.cachedDefaultSnapshot;
+    }
     const profile = this.getProfile();
     const personalReads = this.memory.personalReads(50);
     const memoryTidy = this.tidy.state();
@@ -1665,7 +1684,7 @@ export class LibraryService {
     }
     const memoryCounts = this.memory.counts();
 
-    return {
+    const result: LibrarySnapshot = {
       artifacts,
       memories,
       personalReads,
@@ -1681,6 +1700,8 @@ export class LibraryService {
         retiredMemories: memoryCounts.retired,
       },
     };
+    if (isDefault) this.cachedDefaultSnapshot = result;
+    return result;
   }
 
   close(): void {

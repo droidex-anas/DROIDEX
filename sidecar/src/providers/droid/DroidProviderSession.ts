@@ -156,10 +156,17 @@ export class DroidProviderSession implements ProviderSession {
     });
     // A process that ends on its own takes every later request with it, so
     // lifecycle must release this runtime and reopen the chat on its next send.
-    runtime.onProcessExit(droid, (error) => {
+    // Daemon inactivity cleanup is expected housekeeping while idle, so it
+    // releases silently instead of surfacing an error row or toast.
+    runtime.onProcessExit(droid, (error, cleanExit) => {
       this.backgroundProcesses.close();
-      if (!this.closePromise)
-        this.resolveClosed(new Error(`${error.message}. The chat reopens with your next message.`));
+      if (!this.closePromise) {
+        this.resolveClosed(
+          cleanExit
+            ? undefined
+            : new Error(`${error.message}. The chat reopens with your next message.`),
+        );
+      }
     });
   }
 

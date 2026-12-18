@@ -2,7 +2,10 @@ import { existsSync, renameSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 
-import { createHistorySessionFileCache, SESSION_SEARCH_INDEX_FILENAME } from './history.js';
+import {
+  createHistorySessionFileCache,
+  SESSION_SEARCH_INDEX_FILENAME,
+} from './historySessionFileCache.js';
 import { HistorySearchIndex } from './historySearchIndex.js';
 import { PERMISSION_SEMANTICS_REVISION } from './permissionSemantics.js';
 import { initializeSessionFileCacheSchema } from './sessionFileCacheSchema.js';
@@ -67,11 +70,20 @@ export class HistoryIndexDatabase {
   private closed = false;
 
   constructor(dbPath: string, options: HistoryIndexDatabaseOptions = {}) {
+    this.now = options.now ?? Date.now;
+    this.recentWindowMs = options.recentWindowMs ?? RECENT_HISTORY_WINDOW_MS;
+    this.recentSliceDelayMs = options.recentSliceDelayMs ?? RECENT_SLICE_DELAY_MS;
+    this.idleBackfillSliceDelayMs =
+      options.idleBackfillSliceDelayMs ?? IDLE_BACKFILL_SLICE_DELAY_MS;
+    this.schedule = options.schedule ?? scheduleTimer;
+    this.cancel = options.cancel ?? clearTimeout;
     this.canonicalDb = new DatabaseSync(dbPath, { readOnly: true });
     let derived: ReturnType<typeof openDerivedStorage>;
     try {
       const derivedPath = join(dirname(dbPath), SESSION_SEARCH_INDEX_FILENAME);
-      derived = openDerivedStorage(derivedPath, this.canonicalDb);
+      derived = openDerivedStorage(derivedPath, this.canonicalDb, {
+        now: this.now,
+      });
     } catch (error) {
       this.canonicalDb.close();
       throw error;
@@ -80,13 +92,6 @@ export class HistoryIndexDatabase {
     this.sessionFiles = derived.sessionFiles;
     this.searchIndex = derived.searchIndex;
     this.searchUnavailable = derived.searchUnavailable;
-    this.now = options.now ?? Date.now;
-    this.recentWindowMs = options.recentWindowMs ?? RECENT_HISTORY_WINDOW_MS;
-    this.recentSliceDelayMs = options.recentSliceDelayMs ?? RECENT_SLICE_DELAY_MS;
-    this.idleBackfillSliceDelayMs =
-      options.idleBackfillSliceDelayMs ?? IDLE_BACKFILL_SLICE_DELAY_MS;
-    this.schedule = options.schedule ?? scheduleTimer;
-    this.cancel = options.cancel ?? clearTimeout;
   }
 
   reconcileSessionFiles(): SessionFileReconciliation {
@@ -104,6 +109,9 @@ export class HistoryIndexDatabase {
     if (!searchIndex)
       return { ...result, searchUnavailableReason: this.searchUnavailable?.message };
     const plan = searchIndex.reconcileEntries(this.sessionFiles.searchableEntries());
+    if (plan.removedFiles > 50 || result.removedProviderSessionIds.length > 50) {
+      this.derivedDb.exec('PRAGMA incremental_vacuum(256)');
+    }
     this.hasPlannedAll = true;
     this.enqueueEntries(plan.pendingEntries, false);
     return result;
@@ -421,9 +429,13 @@ function minimumDefined(left: number | undefined, right: number | undefined): nu
 const SALVAGED_COLUMNS =
   'provider_session_id, path, birthtime_ms, mtime_ms, size_bytes, settings_mtime_ms, summary_json, launch_settings_json';
 
-function openDerivedStorage(path: string, canonicalDb: DatabaseSync) {
+function openDerivedStorage(
+  path: string,
+  canonicalDb: DatabaseSync,
+  cacheOptions: { now: () => number },
+) {
   try {
-    return createDerivedStorage(path, canonicalDb);
+    return createDerivedStorage(path, canonicalDb, cacheOptions);
   } catch (error) {
     // Missing FTS5 is a host capability gap, not a corrupt derived file.
     if (isHistorySearchUnavailableError(error) || !isDatabaseCorruption(error)) throw error;
@@ -432,19 +444,28 @@ function openDerivedStorage(path: string, canonicalDb: DatabaseSync) {
     // rebuild keeps every cached session row the damaged copy still yields.
     salvageSessionFileCache(path, setAsideDerivedStorage(path));
     try {
-      return createDerivedStorage(path, canonicalDb);
+      return createDerivedStorage(path, canonicalDb, cacheOptions);
     } catch (rebuildError) {
       throw new Error(corruptSearchStorageMessage(path), { cause: rebuildError });
     }
   }
 }
 
-function createDerivedStorage(path: string, canonicalDb: DatabaseSync) {
+function createDerivedStorage(
+  path: string,
+  canonicalDb: DatabaseSync,
+  cacheOptions: { now: () => number },
+) {
   const db = new DatabaseSync(path);
   try {
+    db.exec('PRAGMA auto_vacuum = INCREMENTAL');
     db.exec('PRAGMA journal_mode = WAL');
+    db.exec('PRAGMA synchronous = NORMAL');
     db.exec('PRAGMA busy_timeout = 5000');
-    const sessionFiles = createHistorySessionFileCache(db, canonicalDb);
+    db.exec('PRAGMA temp_store = MEMORY');
+    db.exec('PRAGMA cache_size = -32000');
+    db.exec('PRAGMA mmap_size = 134217728');
+    const sessionFiles = createHistorySessionFileCache(db, canonicalDb, cacheOptions);
     try {
       return {
         db,

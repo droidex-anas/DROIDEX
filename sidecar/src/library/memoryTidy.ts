@@ -38,6 +38,7 @@ export class MemoryTidy {
     private readonly store: LibraryDatabase,
     private readonly memory: LibraryMemory,
     private readonly changed: () => void,
+    private readonly onCacheInvalidate?: () => void,
   ) {}
 
   state(): MemoryTidyState {
@@ -79,6 +80,7 @@ export class MemoryTidy {
     const before = this.read();
     // Moved before the chat starts so a change during the launch cannot start a second one.
     this.write({ ...before, lastRunAt: Date.now(), tidiedThroughRow: this.lastRow() });
+    this.onCacheInvalidate?.();
     try {
       await startSession(buildTidyPrompt(entries), {
         provider: before.provider,
@@ -86,6 +88,7 @@ export class MemoryTidy {
       });
     } catch (error) {
       this.write(before);
+      this.onCacheInvalidate?.();
       throw error;
     }
     this.changed();

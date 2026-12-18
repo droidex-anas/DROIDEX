@@ -1,14 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { bridge } from '../../lib/bridge';
 import type { LibrarySnapshot } from '@droidex/protocol';
 import {
   buildLibraryObjectUrl,
-  clearCachedBridgeHttpInfo,
   fetchLibrarySnapshot,
+  getCachedBridgeHttpInfo,
+  getCachedLibrarySnapshot,
+  isLibrarySnapshotStale,
   loadBridgeHttpInfo,
+  setCachedLibrarySnapshot,
+  subscribeBridgeHttpInfo,
+  subscribeLibrarySnapshot,
+  type BridgeHttpInfo,
 } from './libraryClient';
-
-const CHANGE_COALESCE_MS = 180;
 
 interface UseLibraryResult {
   snapshot: LibrarySnapshot | null;
@@ -23,22 +26,23 @@ interface UseLibraryResult {
 }
 
 export function useLibrary(): UseLibraryResult {
-  const [snapshot, setSnapshotState] = useState<LibrarySnapshot | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [snapshot, setSnapshotState] = useState<LibrarySnapshot | null>(getCachedLibrarySnapshot);
+  const [loading, setLoading] = useState<boolean>(() => getCachedLibrarySnapshot() === null);
   const [error, setError] = useState<string | null>(null);
-  const [httpInfo, setHttpInfo] = useState<{ port: number; token: string } | null>(null);
+  const [httpInfo, setHttpInfo] = useState<BridgeHttpInfo | null>(getCachedBridgeHttpInfo);
   const requestSeq = useRef(0);
-  const lastDirectSetAt = useRef(0);
 
   const setSnapshot = useCallback((next: LibrarySnapshot) => {
-    lastDirectSetAt.current = Date.now();
+    setCachedLibrarySnapshot(next);
     setSnapshotState(next);
+    setLoading(false);
+    setError(null);
   }, []);
 
-  const refresh = useCallback(async () => {
+  const loadSnapshot = useCallback(async (force: boolean) => {
     const seq = ++requestSeq.current;
     try {
-      const next = await fetchLibrarySnapshot();
+      const next = await fetchLibrarySnapshot(force ? { force: true } : undefined);
       if (seq !== requestSeq.current) return;
       setSnapshotState(next);
       setError(null);
@@ -50,47 +54,44 @@ export function useLibrary(): UseLibraryResult {
     }
   }, []);
 
+  const refresh = useCallback(() => loadSnapshot(true), [loadSnapshot]);
+
   useEffect(() => {
-    let active = true;
-    setLoading(true);
-    void refresh();
-    void loadBridgeHttpInfo()
-      .then((info) => {
-        if (active) setHttpInfo(info);
-      })
-      .catch(() => {
+    const unsubscribeSnapshot = subscribeLibrarySnapshot((next) => {
+      setSnapshotState(next);
+      if (next !== null) {
+        setLoading(false);
+        setError(null);
+      } else {
+        requestSeq.current += 1;
+        setLoading(true);
+        setError(null);
+        void loadSnapshot(false);
+      }
+    });
+    const unsubscribeHttpInfo = subscribeBridgeHttpInfo((info) => {
+      setHttpInfo(info);
+    });
+
+    const cached = getCachedLibrarySnapshot();
+    if (cached !== null) {
+      setSnapshotState(cached);
+      setLoading(false);
+    }
+    if (isLibrarySnapshotStale()) {
+      void loadSnapshot(false);
+    }
+    if (!getCachedBridgeHttpInfo()) {
+      void loadBridgeHttpInfo().catch(() => {
         /* desktop bridge unavailable */
       });
+    }
 
-    let changeTimer: ReturnType<typeof globalThis.setTimeout> | null = null;
-    const unsubscribeEvents = bridge.subscribe((event) => {
-      if (event.type !== 'library.changed') return;
-      if (changeTimer) globalThis.clearTimeout(changeTimer);
-      changeTimer = globalThis.setTimeout(() => {
-        changeTimer = null;
-        // Skip the echo from a mutation that just returned a fresh snapshot directly.
-        if (Date.now() - lastDirectSetAt.current < CHANGE_COALESCE_MS * 2) return;
-        void refresh();
-      }, CHANGE_COALESCE_MS);
-    });
-    const unsubscribeReplaced = bridge.subscribeRuntimeReplaced(() => {
-      clearCachedBridgeHttpInfo();
-      void loadBridgeHttpInfo()
-        .then((info) => {
-          if (active) setHttpInfo(info);
-        })
-        .catch(() => {
-          /* ignore */
-        });
-      void refresh();
-    });
     return () => {
-      active = false;
-      if (changeTimer) globalThis.clearTimeout(changeTimer);
-      unsubscribeEvents();
-      unsubscribeReplaced();
+      unsubscribeSnapshot();
+      unsubscribeHttpInfo();
     };
-  }, [refresh]);
+  }, [loadSnapshot]);
 
   const objectUrl = useCallback(
     (artifactId: string, options?: { version?: number; download?: boolean }) => {

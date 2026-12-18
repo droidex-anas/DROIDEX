@@ -40,3 +40,32 @@ test('new and existing canonical histories index provider lookups without changi
     db.close();
   }
 });
+
+test('ensureCanonicalHistorySchema prunes legacy non-compaction events while keeping schema v5', () => {
+  const db = new DatabaseSync(':memory:');
+  try {
+    ensureCanonicalHistorySchema(db);
+    assert.equal(db.prepare('PRAGMA user_version').get()?.user_version, 5);
+    db.exec(`
+      INSERT INTO events (id, source_session_id, app_session_id, kind, ts)
+      VALUES
+        ('e-text', 's1', 's1', 'text', 1),
+        ('e-thinking', 's1', 's1', 'thinking', 2),
+        ('compaction-1', 's1', 's1', 'compaction', 3)
+    `);
+
+    ensureCanonicalHistorySchema(db);
+    ensureCanonicalHistorySchema(db);
+
+    assert.equal(db.prepare('PRAGMA user_version').get()?.user_version, 5);
+    assert.deepEqual(
+      db
+        .prepare('SELECT id, kind FROM events ORDER BY id')
+        .all()
+        .map((row) => ({ id: row.id, kind: row.kind })),
+      [{ id: 'compaction-1', kind: 'compaction' }],
+    );
+  } finally {
+    db.close();
+  }
+});

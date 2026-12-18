@@ -142,7 +142,13 @@ function applyChanges(index: HistorySearchIndex, entries: SearchableSessionFileE
 
 function rowIds(db: DatabaseSync, providerSessionId: string): number[] {
   return db
-    .prepare('SELECT rowid FROM history_search_rows WHERE provider_session_id = ? ORDER BY rowid')
+    .prepare(
+      `SELECT rows.rowid
+       FROM history_search_rows AS rows
+       JOIN history_search_state AS state ON state.provider_id = rows.provider_id
+       WHERE state.provider_session_id = ?
+       ORDER BY rows.rowid`,
+    )
     .all(providerSessionId)
     .map((row) => Number(row['rowid']));
 }
@@ -538,5 +544,62 @@ test(
     assert.equal((await index.search('needle'))[0]?.appSessionId, 'provider-recovery');
     assert.equal(db.prepare('PRAGMA user_version').get()?.['user_version'], 2);
     assert.equal((db.prepare('SELECT id FROM events').get() as { id: string }).id, 'keep-me');
+  },
+);
+
+test(
+  'search finds exact matches hidden behind newer trigram false positives',
+  needsFts5,
+  async (t) => {
+    const { directory, db } = searchDatabase(t);
+    const lines = [
+      messageLine('exact-old', 'user', 'contains exact abcdef substring', 1_000),
+      ...Array.from({ length: 15 }, (_, i) =>
+        messageLine(
+          `false-pos-${String(i)}`,
+          'assistant',
+          'abc --- bcd --- cde --- def scattered trigrams only',
+          2_000 + i,
+        ),
+      ),
+    ];
+    const entry = writeSession(directory, 'provider-fp', lines, 5_000);
+    const index = new HistorySearchIndex(db);
+    await reconcileAll(index, [entry]);
+
+    const results = index.search('abcdef');
+    assert.equal(results.length, 1);
+    assert.equal(results[0]?.appSessionId, 'provider-fp');
+    assert.equal(results[0]?.matches.length, 1);
+    assert.match(results[0]?.matches[0]?.snippet ?? '', /abcdef/);
+  },
+);
+
+test(
+  'detail=none trigram search filters out-of-order false positives and round-trips compressed text',
+  needsFts5,
+  async (t) => {
+    const { directory, db } = searchDatabase(t);
+    const falsePositive = writeMessage(
+      directory,
+      'provider-false-positive',
+      'def ... abc ... bcd ... cde — trigrams appear out of order',
+      2_000,
+    );
+    const trueMatch = writeMessage(
+      directory,
+      'provider-true-match',
+      `${'repeatable padding '.repeat(40)} exact abcdef payload here`,
+      1_000,
+    );
+    const index = new HistorySearchIndex(db);
+    await reconcileAll(index, [falsePositive, trueMatch]);
+
+    const results = index.search('abcdef');
+    assert.deepEqual(
+      results.map((r) => r.appSessionId),
+      ['provider-true-match'],
+    );
+    assert.ok(results[0]?.matches[0]?.snippet.includes('abcdef'));
   },
 );

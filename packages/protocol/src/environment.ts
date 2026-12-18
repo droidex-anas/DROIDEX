@@ -15,7 +15,7 @@ import type {
   harnessCliStateSchema,
   harnessInstallSourceSchema,
 } from './wire/bridge.js';
-import type { ProviderKind, ProviderReadiness } from './providers.js';
+import type { DroidProfile, ProviderKind, ProviderReadiness } from './providers.js';
 import type { SkillInfo } from './catalog.js';
 
 export interface ModelInfo {
@@ -167,4 +167,21 @@ export interface SessionSearchResult {
 export interface HistorySearchReply {
   results: SessionSearchResult[];
   indexingIncomplete: boolean;
+}
+
+export const NATIVE_IMPORT_PROVIDERS = ['claude', 'codex', 'droid', 'opencode'] as const;
+export type NativeImportProvider = (typeof NATIVE_IMPORT_PROVIDERS)[number];
+
+export interface NativeSessionCandidate {
+  provider: NativeImportProvider;
+  nativeSessionId: string;
+  title: string;
+  cwd: string;
+  updatedAt: number;
+  preview?: string;
+  modelId?: string;
+  droidProfile?: DroidProfile;
+  // Set when this native session is already tracked by DROIDEX so selecting it
+  // focuses the existing chat instead of creating a duplicate.
+  existingAppSessionId?: string;
 }

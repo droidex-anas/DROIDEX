@@ -1,4 +1,4 @@
-import type { DatabaseSync } from 'node:sqlite';
+import type { DatabaseSync, StatementSync } from 'node:sqlite';
 
 export const CURSOR_GUARD_BYTES = 64;
 export const SUM_COLUMNS = [
@@ -12,7 +12,8 @@ export const SUM_COLUMNS = [
   'cost_microusd',
 ] as const;
 
-const SCHEMA_VERSION = 4;
+const SCHEMA_VERSION = 5;
+const V4_SCHEMA_VERSION = 4;
 const UPDATE_TRIGGER = `CREATE TRIGGER usage_event_no_update BEFORE UPDATE ON usage_event
   WHEN OLD.harness_id <> 'claude-code' OR
     ${['id', 'dedupe_key', 'harness_id', 'source_id', 'session_id', 'project', 'session_started_at', 'ts', 'provider', 'model', 'service_tier'].map((column) => `NEW.${column} IS NOT OLD.${column}`).join(' OR ')} BEGIN
@@ -25,6 +26,8 @@ const DROIDEX_SESSION_DELETE_TRIGGER = `CREATE TRIGGER droidex_session_no_delete
   SELECT RAISE(ABORT, 'droidex_session is append-only'); END`;
 const SESSION_MODEL_INDEX =
   'CREATE INDEX usage_session_model_model ON usage_session_model(model) WHERE model IS NOT NULL';
+const SESSION_ENDED_INDEX =
+  'CREATE INDEX usage_session_ended ON usage_session(harness_id) WHERE ended_at IS NOT NULL';
 
 export function initializeUsageSchema(db: DatabaseSync, databasePath: string): void {
   db.exec(`
@@ -32,6 +35,9 @@ export function initializeUsageSchema(db: DatabaseSync, databasePath: string): v
     PRAGMA foreign_keys = ON;
     PRAGMA synchronous = NORMAL;
     PRAGMA busy_timeout = 5000;
+    PRAGMA temp_store = MEMORY;
+    PRAGMA cache_size = -16000;
+    PRAGMA mmap_size = 67108864;
   `);
   const version = pragmaNumber(db, 'PRAGMA user_version', 'user_version');
   const tableCount = pragmaNumber(
@@ -43,18 +49,15 @@ export function initializeUsageSchema(db: DatabaseSync, databasePath: string): v
     createSchema(db);
     return;
   }
-  const tables = usageTableSql();
-  if (
-    version !== SCHEMA_VERSION ||
-    Object.entries(tables).some(([name, sql]) => !hasSqlObject(db, 'table', name, sql)) ||
-    !hasSqlObject(db, 'index', 'usage_session_model_model', SESSION_MODEL_INDEX) ||
-    !hasSqlObject(db, 'trigger', 'usage_event_no_update', UPDATE_TRIGGER) ||
-    !hasSqlObject(db, 'trigger', 'usage_event_no_delete', DELETE_TRIGGER) ||
-    !hasSqlObject(db, 'trigger', 'droidex_session_no_update', DROIDEX_SESSION_UPDATE_TRIGGER) ||
-    !hasSqlObject(db, 'trigger', 'droidex_session_no_delete', DROIDEX_SESSION_DELETE_TRIGGER) ||
-    !hasSqlObject(db, 'view', 'usage_totals', usageTotalsViewSql())
-  ) {
-    throw schemaError(databasePath, version);
+  if (version === V4_SCHEMA_VERSION) {
+    if (!hasValidSchemaObjects(db, V4_SCHEMA_VERSION)) {
+      throw schemaError(databasePath, version);
+    }
+    migrateV4ToV5(db);
+  }
+  const currentVersion = pragmaNumber(db, 'PRAGMA user_version', 'user_version');
+  if (currentVersion !== SCHEMA_VERSION || !hasValidSchemaObjects(db, SCHEMA_VERSION)) {
+    throw schemaError(databasePath, currentVersion);
   }
 }
 
@@ -71,7 +74,8 @@ export function dailyUpsertSql(): string {
 }
 
 function createSchema(db: DatabaseSync): void {
-  const tables = usageTableSql();
+  db.exec('PRAGMA auto_vacuum = INCREMENTAL');
+  const tables = usageTableSql(SCHEMA_VERSION);
   const createTables = Object.values(tables)
     .map((sql) => `${sql};`)
     .join('\n');
@@ -79,6 +83,7 @@ function createSchema(db: DatabaseSync): void {
     BEGIN IMMEDIATE;
     ${createTables}
     ${SESSION_MODEL_INDEX};
+    ${SESSION_ENDED_INDEX};
     ${UPDATE_TRIGGER};
     ${DELETE_TRIGGER};
     ${DROIDEX_SESSION_UPDATE_TRIGGER};
@@ -89,7 +94,82 @@ function createSchema(db: DatabaseSync): void {
   `);
 }
 
-function usageTableSql(): Record<string, string> {
+function hasValidSchemaObjects(db: DatabaseSync, version: 4 | 5): boolean {
+  const tables = usageTableSql(version);
+  return (
+    !Object.entries(tables).some(([name, sql]) => !hasSqlObject(db, 'table', name, sql)) &&
+    hasSqlObject(db, 'index', 'usage_session_model_model', SESSION_MODEL_INDEX) &&
+    (version < 5 || hasSqlObject(db, 'index', 'usage_session_ended', SESSION_ENDED_INDEX)) &&
+    hasSqlObject(db, 'trigger', 'usage_event_no_update', UPDATE_TRIGGER) &&
+    hasSqlObject(db, 'trigger', 'usage_event_no_delete', DELETE_TRIGGER) &&
+    hasSqlObject(db, 'trigger', 'droidex_session_no_update', DROIDEX_SESSION_UPDATE_TRIGGER) &&
+    hasSqlObject(db, 'trigger', 'droidex_session_no_delete', DROIDEX_SESSION_DELETE_TRIGGER) &&
+    hasSqlObject(db, 'view', 'usage_totals', usageTotalsViewSql())
+  );
+}
+
+function migrateV4ToV5(db: DatabaseSync): void {
+  const v5Tables = usageTableSql(SCHEMA_VERSION);
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    db.exec(`
+      DROP TRIGGER usage_event_no_update;
+      DROP TRIGGER usage_event_no_delete;
+      ${v5Tables.usage_string};
+      INSERT OR IGNORE INTO usage_string (value)
+        SELECT source_id FROM usage_event WHERE source_id IS NOT NULL
+        UNION SELECT session_id FROM usage_event WHERE session_id IS NOT NULL
+        UNION SELECT project FROM usage_event WHERE project IS NOT NULL
+        UNION SELECT provider FROM usage_event WHERE provider IS NOT NULL
+        UNION SELECT model FROM usage_event WHERE model IS NOT NULL
+        UNION SELECT service_tier FROM usage_event WHERE service_tier IS NOT NULL
+        UNION SELECT pricing_version FROM usage_event WHERE pricing_version IS NOT NULL;
+      ALTER TABLE usage_event RENAME TO usage_event_v4;
+      ${v5Tables.usage_event};
+      INSERT INTO usage_event (
+        id, dedupe_key, harness_id, source_id, session_id, project, session_started_at, ts,
+        provider, model, service_tier,
+        ${SUM_COLUMNS.join(', ')},
+        pricing_version, cache_write_1h_tokens
+      )
+      SELECT
+        e.id, e.dedupe_key, e.harness_id,
+        s_src.id, s_ses.id, s_prj.id, e.session_started_at, e.ts,
+        s_prv.id, s_mod.id, s_tier.id,
+        ${SUM_COLUMNS.map((column) => `e.${column}`).join(', ')},
+        s_pv.id, e.cache_write_1h_tokens
+      FROM usage_event_v4 e
+      JOIN usage_string s_src ON s_src.value = e.source_id
+      LEFT JOIN usage_string s_ses ON s_ses.value = e.session_id
+      LEFT JOIN usage_string s_prj ON s_prj.value = e.project
+      LEFT JOIN usage_string s_prv ON s_prv.value = e.provider
+      LEFT JOIN usage_string s_mod ON s_mod.value = e.model
+      LEFT JOIN usage_string s_tier ON s_tier.value = e.service_tier
+      LEFT JOIN usage_string s_pv ON s_pv.value = e.pricing_version;
+      DROP TABLE usage_event_v4;
+      ${UPDATE_TRIGGER};
+      ${DELETE_TRIGGER};
+      ${SESSION_ENDED_INDEX};
+      PRAGMA user_version = ${String(SCHEMA_VERSION)};
+      COMMIT;
+    `);
+  } catch (error) {
+    try {
+      db.exec('ROLLBACK');
+    } catch {
+      // Preserve the original SQLite failure.
+    }
+    throw error;
+  }
+  try {
+    db.exec('PRAGMA auto_vacuum = INCREMENTAL');
+    db.exec('VACUUM');
+  } catch {
+    // Best-effort space reclamation; keep the committed v5 ledger usable if VACUUM fails.
+  }
+}
+
+function usageTableSql(version: 4 | 5): Record<string, string> {
   const nullableIntegers = SUM_COLUMNS.map(
     (name) =>
       `${name} INTEGER CHECK (${name} IS NULL OR (typeof(${name}) = 'integer' AND ${name} >= 0))`,
@@ -98,7 +178,33 @@ function usageTableSql(): Record<string, string> {
     (name) =>
       `${name} INTEGER CHECK (${name} IS NULL OR ${name} >= 0), ${name}_known_events INTEGER NOT NULL CHECK (${name}_known_events >= 0)`,
   ).join(',');
-  return {
+  const usageEventSql =
+    version === 4
+      ? `CREATE TABLE usage_event (
+      id INTEGER PRIMARY KEY, dedupe_key TEXT NOT NULL, harness_id TEXT NOT NULL REFERENCES harness(id),
+      source_id TEXT NOT NULL, session_id TEXT, project TEXT, session_started_at INTEGER,
+      ts INTEGER NOT NULL CHECK (ts >= 0),
+      provider TEXT, model TEXT, service_tier TEXT, ${nullableIntegers}, pricing_version TEXT,
+      cache_write_1h_tokens INTEGER CHECK (cache_write_1h_tokens IS NULL OR cache_write_1h_tokens >= 0),
+      UNIQUE (harness_id, dedupe_key),
+      FOREIGN KEY (harness_id, session_id) REFERENCES usage_session(harness_id, id)
+    )`
+      : `CREATE TABLE usage_event (
+      id INTEGER PRIMARY KEY, dedupe_key TEXT NOT NULL, harness_id TEXT NOT NULL REFERENCES harness(id),
+      source_id INTEGER NOT NULL REFERENCES usage_string(id),
+      session_id INTEGER REFERENCES usage_string(id),
+      project INTEGER REFERENCES usage_string(id),
+      session_started_at INTEGER,
+      ts INTEGER NOT NULL CHECK (ts >= 0),
+      provider INTEGER REFERENCES usage_string(id),
+      model INTEGER REFERENCES usage_string(id),
+      service_tier INTEGER REFERENCES usage_string(id),
+      ${nullableIntegers},
+      pricing_version INTEGER REFERENCES usage_string(id),
+      cache_write_1h_tokens INTEGER CHECK (cache_write_1h_tokens IS NULL OR cache_write_1h_tokens >= 0),
+      UNIQUE (harness_id, dedupe_key)
+    )`;
+  const tables: Record<string, string> = {
     droidex_session: 'CREATE TABLE droidex_session (id TEXT PRIMARY KEY)',
     harness: 'CREATE TABLE harness (id TEXT PRIMARY KEY, display_name TEXT NOT NULL)',
     usage_session: `CREATE TABLE usage_session (
@@ -113,15 +219,13 @@ function usageTableSql(): Record<string, string> {
       FOREIGN KEY (harness_id, session_id) REFERENCES usage_session(harness_id, id),
       CHECK ((model IS NULL AND model_key = '') OR model_key = model)
     )`,
-    usage_event: `CREATE TABLE usage_event (
-      id INTEGER PRIMARY KEY, dedupe_key TEXT NOT NULL, harness_id TEXT NOT NULL REFERENCES harness(id),
-      source_id TEXT NOT NULL, session_id TEXT, project TEXT, session_started_at INTEGER,
-      ts INTEGER NOT NULL CHECK (ts >= 0),
-      provider TEXT, model TEXT, service_tier TEXT, ${nullableIntegers}, pricing_version TEXT,
-      cache_write_1h_tokens INTEGER CHECK (cache_write_1h_tokens IS NULL OR cache_write_1h_tokens >= 0),
-      UNIQUE (harness_id, dedupe_key),
-      FOREIGN KEY (harness_id, session_id) REFERENCES usage_session(harness_id, id)
-    )`,
+    ...(version === 5
+      ? {
+          usage_string:
+            'CREATE TABLE usage_string (id INTEGER PRIMARY KEY, value TEXT NOT NULL UNIQUE)',
+        }
+      : {}),
+    usage_event: usageEventSql,
     model_price: modelPriceTableSql(),
     ingest_cursor: `CREATE TABLE ingest_cursor (
       source_path TEXT PRIMARY KEY, source_id TEXT NOT NULL, file_identity TEXT NOT NULL,
@@ -149,6 +253,7 @@ function usageTableSql(): Record<string, string> {
       CHECK (first_event_at IS NULL OR first_event_at >= 0)
     )`,
   };
+  return tables;
 }
 
 function modelPriceTableSql(): string {
@@ -194,4 +299,42 @@ function schemaError(databasePath: string, version: number): Error {
   return new Error(
     `Usage database ${databasePath} has an unsupported or incomplete schema (version ${String(version)}). Back it up, remove it, and restart DROIDEX to rebuild usage from local harness logs.`,
   );
+}
+
+const MAX_STRING_CACHE_ENTRIES = 10_000;
+
+export class UsageStringTable {
+  private readonly cache = new Map<string, number>();
+  private readonly selectId: StatementSync;
+  private readonly insertValue: StatementSync;
+
+  constructor(db: DatabaseSync) {
+    this.selectId = db.prepare('SELECT id FROM usage_string WHERE value = ?');
+    this.insertValue = db.prepare('INSERT OR IGNORE INTO usage_string (value) VALUES (?)');
+  }
+
+  intern(value: string): number {
+    const cached = this.cache.get(value);
+    if (cached !== undefined) return cached;
+    let row = this.selectId.get(value);
+    if (!row) {
+      this.insertValue.run(value);
+      row = this.selectId.get(value);
+    }
+    const id = row?.id;
+    if (typeof id !== 'number' || !Number.isSafeInteger(id)) {
+      throw new Error('Usage string dictionary is corrupt.');
+    }
+    if (this.cache.size >= MAX_STRING_CACHE_ENTRIES) this.cache.clear();
+    this.cache.set(value, id);
+    return id;
+  }
+
+  internNullable(value: string | null): number | null {
+    return value === null ? null : this.intern(value);
+  }
+
+  clear(): void {
+    this.cache.clear();
+  }
 }

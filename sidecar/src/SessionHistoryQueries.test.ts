@@ -11,6 +11,10 @@ function createQueries(
   const queries = new SessionHistoryQueries({
     searchSessions,
     resolveSummary: () => undefined,
+    whenBootReconciled: () => Promise.resolve(),
+    nativeSessionLookup: () => () => undefined,
+    indexSessionFiles: () => Promise.resolve(),
+    updateStoredSummary: () => Promise.resolve(undefined),
     emit: (event) => events.push(event),
   });
   return { queries, events };

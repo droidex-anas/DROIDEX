@@ -1,8 +1,9 @@
 import { z } from 'zod';
-import { githubPrUrl, DROID_PROFILES } from '@droidex/protocol';
+import { DROID_PROFILES, NATIVE_IMPORT_PROVIDERS, githubPrUrl } from '@droidex/protocol';
 import { assertValidInteractionResponse } from './interactionResponses.js';
 import { assertValidResponseFormat } from './appPrompt.js';
 import { assertValidMentions } from './providers/catalog.js';
+import { isSafeNativeSessionId, MAX_NATIVE_SESSION_LIST_LIMIT } from './nativeSessionImport.js';
 import { providerKind } from './providers/providerKind.js';
 
 export async function assertValidBridgeCommand(command: unknown): Promise<void> {
@@ -45,6 +46,7 @@ export async function assertValidBridgeCommand(command: unknown): Promise<void> 
   assertValidChildHistoryWatch(command);
   assertValidWorktreeCleanup(command);
   assertValidProcessStop(command);
+  assertValidNativeImportCommand(command);
 }
 
 // Optional on a send; queue actions name the steer they are for.
@@ -72,12 +74,14 @@ function assertValidChatPreferences(command: object): void {
     (command.type === 'session.create' || command.type === 'session.updateSettings');
   if ('droidProfile' in command) {
     const profile = command.droidProfile;
+    const allowsProfile =
+      'type' in command &&
+      (command.type === 'session.create' || command.type === 'sessions.importNative');
     if (
-      !('type' in command) ||
-      command.type !== 'session.create' ||
-      !DROID_PROFILES.some((known) => known === profile)
+      !allowsProfile ||
+      (profile !== undefined && !DROID_PROFILES.some((known) => known === profile))
     )
-      throw new Error('A Droid profile can only be selected when creating a session.');
+      throw new Error('A Droid profile can only be selected when creating or importing a session.');
   }
   if ('fastMode' in command) {
     if (typeof command.fastMode !== 'boolean') throw new Error('fastMode must be a boolean.');
@@ -160,5 +164,65 @@ function assertValidProcessStop(command: object): void {
   if (!('managedId' in command) || command.managedId === undefined) return;
   if (typeof command.managedId !== 'string' || !command.managedId) {
     throw new Error('Invalid managed process id.');
+  }
+}
+
+function assertValidRequestId(requestId: unknown, commandName: string): void {
+  if (typeof requestId !== 'string' || !requestId || requestId.length > 128) {
+    throw new Error(`${commandName} needs a request ID.`);
+  }
+}
+
+function assertValidListNativeCommand(cmd: Record<string, unknown>): void {
+  assertValidRequestId(cmd.requestId, 'sessions.listNative');
+  if (
+    cmd.provider !== undefined &&
+    !NATIVE_IMPORT_PROVIDERS.some((known) => known === cmd.provider)
+  ) {
+    throw new Error('sessions.listNative received an unknown provider.');
+  }
+  if (cmd.cwd !== undefined && typeof cmd.cwd !== 'string') {
+    throw new Error('sessions.listNative cwd must be a string.');
+  }
+  if (cmd.query !== undefined && typeof cmd.query !== 'string') {
+    throw new Error('sessions.listNative query must be a string.');
+  }
+  if (cmd.limit === undefined) return;
+  const validLimit =
+    typeof cmd.limit === 'number' &&
+    Number.isSafeInteger(cmd.limit) &&
+    cmd.limit >= 1 &&
+    cmd.limit <= MAX_NATIVE_SESSION_LIST_LIMIT;
+  if (!validLimit) {
+    throw new Error(
+      `sessions.listNative limit must be between 1 and ${String(MAX_NATIVE_SESSION_LIST_LIMIT)}.`,
+    );
+  }
+}
+
+function assertValidImportNativeCommand(cmd: Record<string, unknown>): void {
+  assertValidRequestId(cmd.requestId, 'sessions.importNative');
+  if (!NATIVE_IMPORT_PROVIDERS.some((known) => known === cmd.provider)) {
+    throw new Error('sessions.importNative needs a supported provider.');
+  }
+  if (!isSafeNativeSessionId(cmd.nativeSessionId)) {
+    throw new Error('sessions.importNative needs a valid native session ID.');
+  }
+  if (cmd.droidProfile !== undefined) {
+    if (cmd.provider !== 'droid') {
+      throw new Error('droidProfile only applies when importing a Droid session.');
+    }
+    if (!DROID_PROFILES.some((known) => known === cmd.droidProfile)) {
+      throw new Error('sessions.importNative received an unknown droidProfile.');
+    }
+  }
+}
+
+function assertValidNativeImportCommand(command: object): void {
+  if (!('type' in command)) return;
+  if (command.type === 'sessions.listNative') {
+    assertValidListNativeCommand(command);
+  } else if (command.type === 'sessions.importNative') {
+    assertValidImportNativeCommand(command);
   }
 }

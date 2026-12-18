@@ -382,8 +382,10 @@ test('pricing uses the exact model and effective row before updating daily rollu
   const raw = new DatabaseSync(databasePath);
   const rows = raw
     .prepare(
-      `SELECT dedupe_key, estimated_cost_microusd, pricing_version
-       FROM usage_event ORDER BY id`,
+      `SELECT e.dedupe_key, e.estimated_cost_microusd, pv.value AS pricing_version
+       FROM usage_event e
+       LEFT JOIN usage_string pv ON pv.id = e.pricing_version
+       ORDER BY e.id`,
     )
     .all()
     .map((row) => ({ ...row }));
@@ -460,8 +462,10 @@ test('rebuild reprices estimates from the current catalog without mutating event
   const rawBefore = {
     ...correction
       .prepare(
-        `SELECT estimated_cost_microusd, pricing_version FROM usage_event
-         WHERE dedupe_key = 'catalog-correction'`,
+        `SELECT e.estimated_cost_microusd, pv.value AS pricing_version
+         FROM usage_event e
+         LEFT JOIN usage_string pv ON pv.id = e.pricing_version
+         WHERE e.dedupe_key = 'catalog-correction'`,
       )
       .get(),
   };
@@ -481,8 +485,10 @@ test('rebuild reprices estimates from the current catalog without mutating event
     {
       ...verify
         .prepare(
-          `SELECT estimated_cost_microusd, pricing_version FROM usage_event
-           WHERE dedupe_key = 'catalog-correction'`,
+          `SELECT e.estimated_cost_microusd, pv.value AS pricing_version
+           FROM usage_event e
+           LEFT JOIN usage_string pv ON pv.id = e.pricing_version
+           WHERE e.dedupe_key = 'catalog-correction'`,
         )
         .get(),
     },
@@ -552,7 +558,7 @@ test('schema rejects mutation and version drift, and snapshots omit local identi
   }
 
   const raw = new DatabaseSync(databasePath);
-  assert.equal(raw.prepare('PRAGMA user_version').get()?.user_version, 4);
+  assert.equal(raw.prepare('PRAGMA user_version').get()?.user_version, 5);
   assert.equal(raw.prepare('PRAGMA journal_mode').get()?.journal_mode, 'wal');
   assert.throws(() => raw.prepare("UPDATE usage_event SET model = 'other'").run(), /append-only/);
   assert.throws(() => raw.prepare('DELETE FROM usage_event').run(), /append-only/);
@@ -562,16 +568,16 @@ test('schema rejects mutation and version drift, and snapshots omit local identi
   database.close();
   assert.throws(
     () => new UsageDatabase({ databasePath, timeZone: 'UTC' }),
-    /incomplete schema.*version 4.*remove it.*rebuild usage/i,
+    /incomplete schema.*version 5.*remove it.*rebuild usage/i,
   );
 
   const futurePath = `${databasePath}.future`;
   const future = new DatabaseSync(futurePath);
-  future.exec('PRAGMA user_version = 5');
+  future.exec('PRAGMA user_version = 6');
   future.close();
   assert.throws(
     () => new UsageDatabase({ databasePath: futurePath, timeZone: 'UTC' }),
-    /unsupported.*schema.*version 5.*remove it.*rebuild usage/i,
+    /unsupported.*schema.*version 6.*remove it.*rebuild usage/i,
   );
 });
 
@@ -584,6 +590,118 @@ test('schema rejects altered core tables even when every object still exists', (
 
   assert.throws(
     () => new UsageDatabase({ databasePath, timeZone: 'UTC' }),
+    /unsupported or incomplete schema.*version 5/i,
+  );
+});
+
+test('migrates valid v4 usage database in place to v5 with normalized strings and session index', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'droidex-usage-v4-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const databasePath = join(dir, 'usage.sqlite');
+
+  // Seed a v5 database first to reuse exact unchanged tables/views/triggers, then downgrade usage_event + version to v4.
+  const seed = new UsageDatabase({ databasePath, timeZone: 'UTC' });
+  seed.close();
+
+  const raw = new DatabaseSync(databasePath);
+  raw.exec(`
+    PRAGMA foreign_keys = OFF;
+    DROP INDEX usage_session_ended;
+    DROP TRIGGER usage_event_no_update;
+    DROP TRIGGER usage_event_no_delete;
+    DROP TABLE usage_event;
+    DROP TABLE usage_string;
+    CREATE TABLE usage_event (
+      id INTEGER PRIMARY KEY, dedupe_key TEXT NOT NULL, harness_id TEXT NOT NULL REFERENCES harness(id),
+      source_id TEXT NOT NULL, session_id TEXT, project TEXT, session_started_at INTEGER,
+      ts INTEGER NOT NULL CHECK (ts >= 0),
+      provider TEXT, model TEXT, service_tier TEXT, input_tokens INTEGER CHECK (input_tokens IS NULL OR (typeof(input_tokens) = 'integer' AND input_tokens >= 0)),output_tokens INTEGER CHECK (output_tokens IS NULL OR (typeof(output_tokens) = 'integer' AND output_tokens >= 0)),cache_write_tokens INTEGER CHECK (cache_write_tokens IS NULL OR (typeof(cache_write_tokens) = 'integer' AND cache_write_tokens >= 0)),cache_read_tokens INTEGER CHECK (cache_read_tokens IS NULL OR (typeof(cache_read_tokens) = 'integer' AND cache_read_tokens >= 0)),reasoning_tokens INTEGER CHECK (reasoning_tokens IS NULL OR (typeof(reasoning_tokens) = 'integer' AND reasoning_tokens >= 0)),provider_cost_microusd INTEGER CHECK (provider_cost_microusd IS NULL OR (typeof(provider_cost_microusd) = 'integer' AND provider_cost_microusd >= 0)),estimated_cost_microusd INTEGER CHECK (estimated_cost_microusd IS NULL OR (typeof(estimated_cost_microusd) = 'integer' AND estimated_cost_microusd >= 0)),cost_microusd INTEGER CHECK (cost_microusd IS NULL OR (typeof(cost_microusd) = 'integer' AND cost_microusd >= 0)), pricing_version TEXT,
+      cache_write_1h_tokens INTEGER CHECK (cache_write_1h_tokens IS NULL OR cache_write_1h_tokens >= 0),
+      UNIQUE (harness_id, dedupe_key),
+      FOREIGN KEY (harness_id, session_id) REFERENCES usage_session(harness_id, id)
+    );
+    CREATE TRIGGER usage_event_no_update BEFORE UPDATE ON usage_event
+      WHEN OLD.harness_id <> 'claude-code' OR
+        NEW.id IS NOT OLD.id OR NEW.dedupe_key IS NOT OLD.dedupe_key OR NEW.harness_id IS NOT OLD.harness_id OR NEW.source_id IS NOT OLD.source_id OR NEW.session_id IS NOT OLD.session_id OR NEW.project IS NOT OLD.project OR NEW.session_started_at IS NOT OLD.session_started_at OR NEW.ts IS NOT OLD.ts OR NEW.provider IS NOT OLD.provider OR NEW.model IS NOT OLD.model OR NEW.service_tier IS NOT OLD.service_tier BEGIN
+      SELECT RAISE(ABORT, 'usage_event is append-only'); END;
+    CREATE TRIGGER usage_event_no_delete BEFORE DELETE ON usage_event BEGIN
+      SELECT RAISE(ABORT, 'usage_event is append-only'); END;
+    INSERT INTO harness (id, display_name) VALUES ('claude-code', 'Claude Code');
+    INSERT INTO usage_session (harness_id, id, project, started_at, ended_at, turn_count)
+      VALUES ('claude-code', 'sess-1', '/work/repo', 1700000000000, 1700000005000, 2);
+    INSERT INTO usage_event (
+      id, dedupe_key, harness_id, source_id, session_id, project, session_started_at, ts,
+      provider, model, service_tier,
+      input_tokens, output_tokens, cache_write_tokens, cache_read_tokens, reasoning_tokens,
+      provider_cost_microusd, estimated_cost_microusd, cost_microusd,
+      pricing_version, cache_write_1h_tokens
+    ) VALUES
+      (1, 'k1', 'claude-code', 'src-a', 'sess-1', '/work/repo', 1700000000000, 1700000001000,
+       'anthropic', 'claude-sonnet-4-5', 'standard', 100, 50, 0, 0, 0, 500, 500, 500, 'v1', NULL),
+      (2, 'k2', 'claude-code', 'src-a', NULL, NULL, NULL, 1700000002000,
+       'anthropic', 'claude-sonnet-4-5', NULL, 200, 100, 0, 0, 0, NULL, NULL, NULL, NULL, NULL);
+    UPDATE rollup_state SET event_count = 0 WHERE id = 1;
+    PRAGMA user_version = 4;
+  `);
+  raw.close();
+
+  const migrated = new UsageDatabase({ databasePath, timeZone: 'UTC' });
+  t.after(() => migrated.close());
+
+  const snap = migrated.snapshot();
+  assert.equal(snap.totals.events, 2);
+  assert.equal(snap.totals.inputTokens, 300);
+  assert.equal(snap.totals.outputTokens, 150);
+  assert.equal(snap.harnesses[0]?.sessions, 1);
+
+  const inspect = new DatabaseSync(databasePath);
+  assert.equal(inspect.prepare('PRAGMA user_version').get()?.user_version, 5);
+  assert.ok(
+    inspect
+      .prepare(
+        "SELECT name FROM sqlite_schema WHERE type = 'index' AND name = 'usage_session_ended'",
+      )
+      .get(),
+  );
+  const migratedRows = inspect
+    .prepare(
+      `SELECT e.dedupe_key, s_src.value AS source_id, s_ses.value AS session_id,
+              s_mod.value AS model, s_pv.value AS pricing_version
+       FROM usage_event e
+       JOIN usage_string s_src ON s_src.id = e.source_id
+       LEFT JOIN usage_string s_ses ON s_ses.id = e.session_id
+       LEFT JOIN usage_string s_mod ON s_mod.id = e.model
+       LEFT JOIN usage_string s_pv ON s_pv.id = e.pricing_version
+       ORDER BY e.id`,
+    )
+    .all()
+    .map((r) => ({ ...r }));
+  inspect.close();
+
+  assert.deepEqual(migratedRows, [
+    {
+      dedupe_key: 'k1',
+      source_id: 'src-a',
+      session_id: 'sess-1',
+      model: 'claude-sonnet-4-5',
+      pricing_version: 'v1',
+    },
+    {
+      dedupe_key: 'k2',
+      source_id: 'src-a',
+      session_id: null,
+      model: 'claude-sonnet-4-5',
+      pricing_version: null,
+    },
+  ]);
+
+  // Also ensure a tampered v4 database is rejected rather than migrated.
+  const tamperedPath = join(dir, 'tampered-v4.sqlite');
+  const tampered = new DatabaseSync(tamperedPath);
+  tampered.exec('PRAGMA user_version = 4');
+  tampered.close();
+  assert.throws(
+    () => new UsageDatabase({ databasePath: tamperedPath, timeZone: 'UTC' }),
     /unsupported or incomplete schema.*version 4/i,
   );
 });

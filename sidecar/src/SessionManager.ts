@@ -784,6 +784,10 @@ export class SessionManager {
     this.historyQueries = new SessionHistoryQueries({
       searchSessions: (query, isStale) => this.history.searchSessions(query, isStale),
       resolveSummary: (id) => this.registry.resolveSummary(id),
+      whenBootReconciled: () => this.sessionFiles.whenBootReconciled(),
+      nativeSessionLookup: () => this.registry.nativeSessionLookup(),
+      indexSessionFiles: (change) => this.sessionFiles.indexNow(change),
+      updateStoredSummary: (id, patch) => this.registry.updateStoredSummary(id, patch),
       emit,
     });
     this.context = new SessionContext({
@@ -1689,6 +1693,8 @@ export class SessionManager {
         await this.timeline.load(cmd.appSessionId, cmd.cursor, cmd.limit, cmd.turnRange);
       },
       'sessions.search': (cmd) => this.historyQueries.search(cmd),
+      'sessions.listNative': (cmd) => this.historyQueries.listNative(cmd),
+      'sessions.importNative': (cmd) => this.historyQueries.importNative(cmd),
       'history.indexingIdle': (cmd) => this.history.setIndexingIdle(cmd.isIdle),
       'app.backgroundWork': (cmd) => {
         this.handleBackgroundWork(cmd);

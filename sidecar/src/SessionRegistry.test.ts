@@ -578,6 +578,41 @@ test('projected, patched, and caller-owned feature state cannot mutate canonical
   ]);
 });
 
+test('nativeSessionLookup matches droidProfile and ignores unowned Droid CLI summaries until claimed', async () => {
+  const { history, registry } = createHarness({
+    ordinary: [
+      summary('droid-main', { provider: 'droid', providerSessionId: 'shared-id' }),
+      summary('droid-alt', {
+        provider: 'droid',
+        droidProfile: 'alt',
+        providerSessionId: 'shared-id',
+      }),
+    ],
+  });
+  history.revision = 1;
+  // Pre-existing unowned Droid CLI summaries are not marked as already imported.
+  const beforeClaim = registry.nativeSessionLookup();
+  assert.equal(beforeClaim({ provider: 'droid', nativeSessionId: 'shared-id' }), undefined);
+  assert.equal(
+    beforeClaim({ provider: 'droid', nativeSessionId: 'shared-id', droidProfile: 'alt' }),
+    undefined,
+  );
+
+  await registry.updateStoredSummary('droid-main', {});
+  await registry.updateStoredSummary('droid-alt', {});
+
+  const afterClaim = registry.nativeSessionLookup();
+  assert.equal(afterClaim({ provider: 'droid', nativeSessionId: 'shared-id' }), 'droid-main');
+  assert.equal(
+    afterClaim({ provider: 'droid', nativeSessionId: 'shared-id', droidProfile: 'alt' }),
+    'droid-alt',
+  );
+  assert.equal(
+    afterClaim({ provider: 'droid', nativeSessionId: 'shared-id', droidProfile: 'alt2' }),
+    undefined,
+  );
+});
+
 test('workspace scoping applies after canonical source precedence and persisted patches', () => {
   const { history, registry } = createHarness({
     ordinary: [

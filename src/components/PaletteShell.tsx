@@ -23,6 +23,7 @@ export default function PaletteShell({
   inputAriaLabel,
   enterHint,
   footerRight,
+  toolbar,
   children,
 }: {
   onClose: () => void;
@@ -34,6 +35,7 @@ export default function PaletteShell({
   inputAriaLabel: string;
   enterHint: string;
   footerRight?: string;
+  toolbar?: ReactNode;
   children: ReactNode;
 }) {
   const panelRef = useRef<HTMLDivElement>(null);
@@ -108,6 +110,8 @@ export default function PaletteShell({
             <X className="size-icon-md" />
           </button>
         </div>
+
+        {toolbar && <div className="px-4 pb-2">{toolbar}</div>}
 
         {/* A fixed result height keeps the centred dialog, and so the search
             field, from moving as filtering changes the number of results. */}

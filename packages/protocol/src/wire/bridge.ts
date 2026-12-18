@@ -1,6 +1,7 @@
 import { z } from 'zod/v3';
 import { isRecord } from '../record.js';
 import type { ServerEvent, ServerWireMessage } from '../events.js';
+import { NATIVE_IMPORT_PROVIDERS } from '../environment.js';
 import { SECRET_SERVICES, SECRET_STATUSES } from '../secrets.js';
 import { automationBridgeEventSchema, automationSnapshotSchema } from './automations.js';
 import { canvasEventSchema } from './canvas.js';
@@ -754,6 +755,35 @@ const serverEventTable: Record<ServerEvent['type'], z.ZodTypeAny> = {
     results: recordArrSchema,
     indexingIncomplete: z.boolean(),
   }),
+  'sessions.nativeList': z.object({
+    requestId: z.string(),
+    sessions: z.array(
+      z.object({
+        provider: z.enum(NATIVE_IMPORT_PROVIDERS),
+        nativeSessionId: nonEmptyStr,
+        title: z.string(),
+        cwd: z.string(),
+        updatedAt: finiteNum,
+        preview: z.string().optional(),
+        modelId: z.string().optional(),
+        droidProfile: droidProfileSchema.optional(),
+        existingAppSessionId: nonEmptyStr.optional(),
+      }),
+    ),
+  }),
+  'sessions.nativeImported': z.discriminatedUnion('ok', [
+    z.object({
+      requestId: z.string(),
+      ok: z.literal(true),
+      session: sessionSummarySchema,
+      alreadyImported: z.boolean().optional(),
+    }),
+    z.object({
+      requestId: z.string(),
+      ok: z.literal(false),
+      message: z.string(),
+    }),
+  ]),
   'history.persistenceRecovered': z.object({}),
   'history.list': z.object({ sessions: z.array(sessionHistoryEntrySchema) }),
   'browser.updated': z.object({ state: browserStateSchema }),

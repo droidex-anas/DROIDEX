@@ -460,7 +460,9 @@ test('a fork of a project thread resolves the copy hidden by its inherited tag',
   if (event?.type !== 'session.forked') return assert.fail('expected session.forked');
   assert.equal(event.session.appSessionId, 'copy');
   assert.equal(event.session.title, 'Project thread copy');
+  assert.equal(event.session.projectThread, undefined);
   assert.equal(copyRegistry?.resolveSummary('copy')?.title, 'Project thread copy');
+  assert.equal(copyRegistry?.resolveSummary('copy')?.projectThread, undefined);
 });
 
 test('a same-harness side chat takes its question as the first message after the copy', async (t) => {

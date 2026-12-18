@@ -2,7 +2,11 @@ import type { DatabaseSync, StatementSync } from 'node:sqlite';
 
 import type { SearchableSessionFileEntry } from './sessionFileCache.js';
 import { HistorySearchReader } from './historySearchReader.js';
-import { initializeHistorySearchSchema } from './historySearchSchema.js';
+import {
+  encodeSearchAuthor,
+  encodeSearchText,
+  initializeHistorySearchSchema,
+} from './historySearchSchema.js';
 import {
   readSessionSearchSlice,
   sessionSearchFingerprint,
@@ -12,6 +16,7 @@ import type { SessionSearchResult } from '@droidex/protocol';
 import { numberValue, stringValue } from './values.js';
 
 interface SearchIndexState {
+  providerId: number;
   path: string;
   birthtimeMs: number;
   mtimeMs: number;
@@ -22,6 +27,7 @@ interface SearchIndexState {
 }
 
 interface SearchStateRow extends Record<string, unknown> {
+  provider_id: unknown;
   provider_session_id: unknown;
   path: unknown;
   birthtime_ms: unknown;
@@ -44,6 +50,7 @@ interface HistorySearchIndexSliceResult {
 }
 
 export class HistorySearchIndex {
+  private readonly getProviderId: StatementSync;
   private readonly deleteContent: StatementSync;
   private readonly deleteRows: StatementSync;
   private readonly deleteState: StatementSync;
@@ -51,6 +58,7 @@ export class HistorySearchIndex {
   private readonly insertContent: StatementSync;
   private readonly upsertState: StatementSync;
   private readonly stateStatement: StatementSync;
+  private readonly allStateStatement: StatementSync;
   private readonly currentFileStatement: StatementSync | null;
   private readonly reader: HistorySearchReader;
   private readonly stateByProvider = new Map<string, SearchIndexState>();
@@ -60,22 +68,26 @@ export class HistorySearchIndex {
     private readonly canonicalDb: DatabaseSync = db,
   ) {
     initializeHistorySearchSchema(db);
+    this.getProviderId = db.prepare(
+      'SELECT provider_id FROM history_search_state WHERE provider_session_id = ?',
+    );
     this.deleteContent = db.prepare(`
       DELETE FROM history_search_fts
       WHERE rowid IN (
-        SELECT rowid FROM history_search_rows WHERE provider_session_id = ?
+        SELECT rowid FROM history_search_rows WHERE provider_id = ?
       )
     `);
-    this.deleteRows = db.prepare('DELETE FROM history_search_rows WHERE provider_session_id = ?');
-    this.deleteState = db.prepare('DELETE FROM history_search_state WHERE provider_session_id = ?');
+    // contentless_delete=1 returns a 64-bit internal value in node:sqlite on
+    // DELETE that overflows JS safe integers unless BigInt reads are enabled.
+    this.deleteContent.setReadBigInts(true);
+    this.deleteRows = db.prepare('DELETE FROM history_search_rows WHERE provider_id = ?');
+    this.deleteState = db.prepare('DELETE FROM history_search_state WHERE provider_id = ?');
     this.insertRow = db.prepare(`
       INSERT OR IGNORE INTO history_search_rows (
-        provider_session_id, source_offset, event_index
-      ) VALUES (?, ?, ?)
+        provider_id, source_offset, event_index, author, ts, text
+      ) VALUES (?, ?, ?, ?, ?, ?)
     `);
-    this.insertContent = db.prepare(
-      'INSERT INTO history_search_fts (rowid, author, ts, text) VALUES (?, ?, ?, ?)',
-    );
+    this.insertContent = db.prepare('INSERT INTO history_search_fts (rowid, text) VALUES (?, ?)');
     this.upsertState = db.prepare(`
       INSERT INTO history_search_state (
         provider_session_id, path, birthtime_ms, mtime_ms, size_bytes,
@@ -89,12 +101,18 @@ export class HistorySearchIndex {
         indexed_bytes = excluded.indexed_bytes,
         updated_at = excluded.updated_at,
         tail_fingerprint = excluded.tail_fingerprint
+      RETURNING provider_id
     `);
     this.stateStatement = db.prepare(`
-      SELECT provider_session_id, path, birthtime_ms, mtime_ms,
+      SELECT provider_id, provider_session_id, path, birthtime_ms, mtime_ms,
              size_bytes, indexed_bytes, updated_at, tail_fingerprint
       FROM history_search_state
       WHERE provider_session_id = ?
+    `);
+    this.allStateStatement = db.prepare(`
+      SELECT provider_id, provider_session_id, path, birthtime_ms, mtime_ms,
+             size_bytes, indexed_bytes, updated_at, tail_fingerprint
+      FROM history_search_state
     `);
     this.reader = new HistorySearchReader(db, canonicalDb);
     this.currentFileStatement = hasTable(db, 'session_file_cache')
@@ -108,11 +126,15 @@ export class HistorySearchIndex {
   }
 
   reconcileEntries(entries: SearchableSessionFileEntry[]): HistorySearchReconciliationPlan {
+    this.loadState();
     const providerIds = new Set(entries.map((entry) => entry.providerSessionId));
     const removed = [...this.stateByProvider.keys()].filter((id) => !providerIds.has(id));
     const removedFiles = this.removeProviders(removed);
     return {
-      pendingEntries: entries.filter((entry) => this.needsIndexing(entry)),
+      pendingEntries: entries.filter((entry) => {
+        const state = this.stateByProvider.get(entry.providerSessionId);
+        return !state || !matchesCompleteState(state, entry);
+      }),
       removedFiles,
     };
   }
@@ -196,18 +218,7 @@ export class HistorySearchIndex {
         this.stateByProvider.delete(entry.providerSessionId);
         return emptySlice(false);
       }
-      let indexedRecords = 0;
-      for (const record of slice.records) {
-        const inserted = this.insertRow.run(
-          entry.providerSessionId,
-          record.sourceByteOffset,
-          record.eventIndex,
-        );
-        if (Number(inserted.changes) === 0) continue;
-        this.insertContent.run(inserted.lastInsertRowid, record.author, record.ts, record.text);
-        indexedRecords += 1;
-      }
-      this.upsertState.run(
+      const stateRow = this.upsertState.get(
         entry.providerSessionId,
         entry.path,
         entry.birthtimeMs,
@@ -216,9 +227,28 @@ export class HistorySearchIndex {
         slice.nextByteOffset,
         entry.summary.updatedAt,
         slice.tailFingerprint,
-      );
+      ) as { provider_id?: unknown } | undefined;
+      const providerId = numberValue(stateRow?.provider_id);
+      if (providerId === undefined) {
+        throw new Error(`Failed to resolve search provider_id for ${entry.providerSessionId}.`);
+      }
+      let indexedRecords = 0;
+      for (const record of slice.records) {
+        const inserted = this.insertRow.run(
+          providerId,
+          record.sourceByteOffset,
+          record.eventIndex,
+          encodeSearchAuthor(record.author),
+          record.ts,
+          encodeSearchText(record.text),
+        );
+        if (Number(inserted.changes) === 0) continue;
+        this.insertContent.run(inserted.lastInsertRowid, record.text);
+        indexedRecords += 1;
+      }
       this.db.exec('COMMIT');
       this.stateByProvider.set(entry.providerSessionId, {
+        providerId,
         path: entry.path,
         birthtimeMs: entry.birthtimeMs,
         mtimeMs: entry.mtimeMs,
@@ -290,9 +320,17 @@ export class HistorySearchIndex {
   }
 
   private deleteProvider(providerSessionId: string): void {
-    this.deleteContent.run(providerSessionId);
-    this.deleteRows.run(providerSessionId);
-    this.deleteState.run(providerSessionId);
+    const cachedId = this.stateByProvider.get(providerSessionId)?.providerId;
+    const providerId =
+      cachedId ??
+      numberValue(
+        (this.getProviderId.get(providerSessionId) as { provider_id?: unknown } | undefined)
+          ?.provider_id,
+      );
+    if (providerId === undefined) return;
+    this.deleteContent.run(providerId);
+    this.deleteRows.run(providerId);
+    this.deleteState.run(providerId);
   }
 
   private removeProviders(providerSessionIds: string[]): number {
@@ -314,26 +352,24 @@ export class HistorySearchIndex {
   }
 
   private loadState(): void {
-    const rows = this.db
-      .prepare(
-        `SELECT provider_session_id, path, birthtime_ms, mtime_ms,
-                size_bytes, indexed_bytes, updated_at, tail_fingerprint
-         FROM history_search_state`,
-      )
-      .all() as SearchStateRow[];
+    this.stateByProvider.clear();
+    const rows = this.allStateStatement.all() as SearchStateRow[];
+    const invalid: string[] = [];
     for (const row of rows) {
       const providerSessionId = stringValue(row.provider_session_id);
       const state = searchStateFromRow(row);
       if (!providerSessionId || !state) {
-        if (providerSessionId) this.removeProviders([providerSessionId]);
+        if (providerSessionId) invalid.push(providerSessionId);
         continue;
       }
       this.stateByProvider.set(providerSessionId, state);
     }
+    if (invalid.length > 0) this.removeProviders(invalid);
   }
 }
 
 function searchStateFromRow(row: SearchStateRow): SearchIndexState | undefined {
+  const providerId = numberValue(row.provider_id);
   const path = stringValue(row.path);
   const birthtimeMs = numberValue(row.birthtime_ms);
   const mtimeMs = numberValue(row.mtime_ms);
@@ -342,6 +378,9 @@ function searchStateFromRow(row: SearchStateRow): SearchIndexState | undefined {
   const updatedAt = numberValue(row.updated_at);
   const tailFingerprint = stringValue(row.tail_fingerprint);
   if (
+    providerId === undefined ||
+    !Number.isSafeInteger(providerId) ||
+    providerId <= 0 ||
     !path ||
     !nonNegativeNumber(birthtimeMs) ||
     !nonNegativeNumber(mtimeMs) ||
@@ -354,6 +393,7 @@ function searchStateFromRow(row: SearchStateRow): SearchIndexState | undefined {
     return undefined;
   }
   return {
+    providerId,
     path,
     birthtimeMs,
     mtimeMs,
