@@ -23,7 +23,6 @@ import {
   ToolScroll,
 } from './row';
 import { LinkBadge } from './LinkBadge';
-import { ImageStrip } from '../media/ImageStrip';
 import { ProjectTranscript } from './projectTranscript';
 import { useToolSourceMark } from './toolSourceMark';
 
@@ -80,13 +79,12 @@ function ToolTarget({
 //
 // `expandable: false` is the visual-only mode used by the file rows: no caret
 // and no detail, because the chips and the Review panel are the
-// detail. An error or pictures still surface inline since nothing else
-// carries them. `label` overrides the derived verb/target for a row that
-// speaks for several calls at once.
+// detail. An error still surfaces inline since nothing else carries it.
+// `label` overrides the derived verb/target for a row that speaks for several
+// calls at once.
 export function ToolLine({
   event,
   output,
-  images,
   error = false,
   interrupted = false,
   running = false,
@@ -100,7 +98,6 @@ export function ToolLine({
 }: {
   event: TranscriptEvent;
   output?: string;
-  images?: string[];
   error?: boolean;
   interrupted?: boolean;
   running?: boolean;
@@ -216,8 +213,6 @@ export function ToolLine({
         {interrupted && <InterruptedTag />}
       </RowLine>
       {summaryRow}
-      {/* Pictures are what the call showed the agent, so they stay on the row, never behind its detail. */}
-      {images && <ImageStrip images={images} className="mt-1.5" />}
       {collapsible && (
         <RowBody open={expanded} scroll>
           {body}

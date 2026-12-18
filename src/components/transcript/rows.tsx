@@ -34,8 +34,7 @@ import { StreamingCaret } from '../StreamingCaret';
 import { Caret, ChatSkeleton, Expand, linkify, useElapsed } from './primitives';
 import { FailedRow, RowBody, RowToggle, ToolOutput, ToolPanel, ToolScroll } from './row';
 import { CommandCard, CommandLine } from './commandCard';
-import { ImageStrip } from '../media/ImageStrip';
-import { toolEventImages } from './toolImages';
+import { ImageFold, RunImages, toolEventImages } from './toolImages';
 import { ProjectTranscript } from './projectTranscript';
 import { ToolLine } from './toolLine';
 import { imageRead, ToolFilesCard, type ExplorationCall } from './toolFilesCard';
@@ -392,6 +391,8 @@ interface RunStep {
 interface ToolRow {
   key: string;
   node: ReactNode;
+  // The pictures the row's call produced, shown under it or, folded, under the run.
+  images: string[];
   // Set on a call's one-line row; runs of them fold together. Only a call that
   // got through can hide behind the fold: a running, failed or interrupted one
   // stays in view, still inside its run so settling never remounts it.
@@ -435,6 +436,10 @@ function StepRun({ rows }: { rows: ToolRow[] }) {
   const folds = steps.length > RUN_ROWS_SHOWN;
   const project = useContext(ProjectTranscript);
   const summary = folds ? summarizeRun(steps, project?.labelTool) : '';
+  const folded = folds && !open;
+  const foldedImages = folded
+    ? [...new Set(rows.flatMap((row) => (row.step?.foldable ? row.images : [])))]
+    : [];
   const keepOpen = () => {
     setOpen(true);
   };
@@ -456,14 +461,20 @@ function StepRun({ rows }: { rows: ToolRow[] }) {
           <Caret open={open} />
         </RowToggle>
       )}
+      <RunImages images={foldedImages} className="pt-1.5" />
       <div onClickCapture={keepOpen} onFocusCapture={keepOpen} className={folds ? 'pl-5' : ''}>
-        {rows.map((row, index) => (
-          <Expand key={row.key} open={open || !folds || row.step?.foldable !== true}>
-            <div className={`tool-run-row ${index > 0 ? 'pt-2.5' : folds ? 'pt-1.5' : ''}`}>
-              {row.node}
-            </div>
-          </Expand>
-        ))}
+        {rows.map((row, index) => {
+          const shown = !folded || row.step?.foldable !== true;
+          return (
+            <ImageFold key={row.key} open={shown}>
+              <Expand open={shown}>
+                <div className={`tool-run-row ${index > 0 ? 'pt-2.5' : folds ? 'pt-1.5' : ''}`}>
+                  {row.node}
+                </div>
+              </Expand>
+            </ImageFold>
+          );
+        })}
       </div>
     </div>
   );
@@ -504,21 +515,19 @@ export function renderToolEvents(
 ): ReactNode[] {
   const { shown: events, stepsOf } = splitScriptSteps(all);
   const rows: ToolRow[] = [];
-  const pushRow = (node: ReactElement, step?: ToolRow['step']) => {
-    rows.push({ key: node.key ?? String(rows.length), node, step });
+  const pushRow = (node: ReactElement, images: string[] = [], step?: ToolRow['step']) => {
+    rows.push({ key: node.key ?? String(rows.length), node, images, step });
   };
-  // A call's pictures sit under its row, never inside the row's own disclosure,
-  // so whatever a closed fold showed stays in view once it opens.
-  const pushPicturedRow = (node: ReactElement, images: string[], step?: ToolRow['step']) => {
+  // A call's pictures sit under its row, never inside the row's own disclosure.
+  // Every call row has the same wrapper, so a result landing with a picture
+  // never remounts the row (an open script stays open and keeps focus).
+  const pushCallRow = (node: ReactElement, images: string[], step?: ToolRow['step']) => {
     pushRow(
-      images.length > 0 ? (
-        <div key={node.key}>
-          {node}
-          <ImageStrip images={images} className="mt-1.5" />
-        </div>
-      ) : (
-        node
-      ),
+      <div key={node.key ?? String(rows.length)}>
+        {node}
+        <RunImages images={images} className="mt-1.5" />
+      </div>,
+      images,
       step,
     );
   };
@@ -533,7 +542,15 @@ export function renderToolEvents(
         continue;
       }
       const result = resultByCall.get(e);
-      const images = toolEventImages(result ? [e, result] : [e]);
+      // A script's steps render inside its row, so their pictures are its own.
+      const scriptSteps = stepsOf.get(e) ?? [];
+      const images = toolEventImages([
+        e,
+        ...(result ? [result] : []),
+        ...scriptSteps.flatMap(({ call, result: stepResult }) =>
+          stepResult ? [call, stepResult] : [call],
+        ),
+      ]);
       // The provider says when a call never ran because the user steered or
       // stopped the turn. That is not a failure, and must not read as one.
       const interrupted = result?.interrupted === true;
@@ -549,11 +566,11 @@ export function renderToolEvents(
       // WebSearch's name matches the generic /search/ category, so route it by
       // name (not cat) to the readable result-card renderer.
       if (isScriptTool(e.toolName)) {
-        pushPicturedRow(
+        pushCallRow(
           <ScriptLine
             key={e.id}
             event={e}
-            steps={stepsOf.get(e) ?? []}
+            steps={scriptSteps}
             output={result?.text}
             error={isError}
             interrupted={interrupted}
@@ -564,7 +581,7 @@ export function renderToolEvents(
           step,
         );
       } else if (isQuestionTool(e.toolName)) {
-        pushRow(
+        pushCallRow(
           <QuestionLine
             key={e.id}
             event={e}
@@ -573,9 +590,10 @@ export function renderToolEvents(
             interrupted={interrupted}
             running={running}
           />,
+          images,
         );
       } else if (isWebSearchTool(e.toolName)) {
-        pushPicturedRow(
+        pushCallRow(
           <WebSearchCard
             key={e.id}
             event={e}
@@ -589,7 +607,7 @@ export function renderToolEvents(
         );
       } else if (isWebFetchTool(e.toolName) || cat === 'web') {
         // FetchUrl / page fetches get the same source-card treatment as search.
-        pushPicturedRow(
+        pushCallRow(
           <WebFetchCard
             key={e.id}
             event={e}
@@ -603,7 +621,7 @@ export function renderToolEvents(
         );
       } else if (cat === 'skill') {
         // A skill invocation reads as the skill, not as its raw payload.
-        pushPicturedRow(
+        pushCallRow(
           <SkillCard
             key={e.id}
             event={e}
@@ -619,7 +637,7 @@ export function renderToolEvents(
         const command = shellCommandOf(e.toolArgs) ?? detail;
         // Detailed density shows the terminal body inline; other densities keep
         // a one-line row that expands to it (a live call shimmers until done).
-        pushPicturedRow(
+        pushCallRow(
           detailed ? (
             <RowBody key={e.id} open scroll under="flush">
               <CommandCard
@@ -650,25 +668,26 @@ export function renderToolEvents(
         // Keyed by the run's first call, so a live row growing into a burst
         // keeps its chips instead of remounting.
         const { run, end } = gatherExplorationRun(events, i, resultByCall, consumed, recovered);
-        pushRow(
+        pushCallRow(
           <ToolFilesCard key={e.id} calls={run} live={live} onOpenReviewFile={onOpenReviewFile} />,
+          toolEventImages(run.flatMap(({ event, result }) => (result ? [event, result] : [event]))),
         );
         // The run's results are consumed, so the tail skip renders nothing for
         // them; landing the loop past them keeps the walk linear.
         i = end - 1;
       } else {
-        pushRow(
+        pushCallRow(
           <ToolLine
             key={e.id}
             event={e}
             output={result?.text}
-            images={images}
             error={isError}
             interrupted={interrupted}
             running={running}
             forceOpen={detailed}
             onOpenReviewFile={onOpenReviewFile}
           />,
+          images,
           step,
         );
       }
@@ -678,7 +697,7 @@ export function renderToolEvents(
     // plan result) must not also render as raw activity.
     if (e.kind === 'tool_result' && consumed.has(e)) continue;
     // A result whose call is out of view still shows the pictures it carried.
-    if (e.images?.length) pushRow(<ImageStrip key={`${e.id}-images`} images={e.images} />);
+    if (e.images?.length) pushRow(<RunImages key={`${e.id}-images`} images={e.images} />);
     const body = stripAnsi(e.text ?? safeJson(e.toolArgs)).trimEnd();
     if (!body) continue;
     // A failed result with no call to fold into (e.g. a failed edit that broke

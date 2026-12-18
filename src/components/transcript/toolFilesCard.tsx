@@ -12,14 +12,13 @@ import {
   type ToolCallLabel,
 } from '../../lib/tools';
 import type { OpenReviewFileHandler } from '../../lib/reviewFocus';
-import { isWorkspaceFilePath, pathFileName } from '../../lib/pathDisplay';
+import { isWorkspaceFilePath, pathFileName, resolveFilePath } from '../../lib/pathDisplay';
 import { namesAFileName } from '../../lib/prosePaths';
 import { searchResultFiles } from '../../lib/searchResultFiles';
 import { useAttachmentDisplayName } from '../composer/useAttachmentDisplayName';
 import { ImageLightbox } from '../media/ImageLightbox';
 import { Expand } from './primitives';
 import { useReviewRoots } from './ProseFileLink';
-import { toolEventImages } from './toolImages';
 import { ToolLine } from './toolLine';
 
 // The brand icons are ~30KB of SVG paths; the transcript paints at first frame,
@@ -62,10 +61,13 @@ function ToolFileChip({
   const roots = useReviewRoots();
   const name = useAttachmentDisplayName(path);
   const [viewing, setViewing] = useState(false);
-  const inWorkspace = isWorkspaceFilePath(path, roots);
-  const image = read && isImagePath(path) ? imageSrc(path, roots.at(0)) : null;
+  // A relative path means the folder the agent ran in, which may be below the
+  // worktree root; Review and the viewers get the file it resolves to.
+  const file = resolveFilePath(path, roots.at(0));
+  const inWorkspace = isWorkspaceFilePath(file, roots);
+  const image = read && isImagePath(file) ? imageSrc(file, roots.at(0)) : null;
   const elsewhere =
-    read && image === null && !inWorkspace ? attachmentFilePath(path, roots.at(0)) : null;
+    read && image === null && !inWorkspace ? attachmentFilePath(file, roots.at(0)) : null;
   const body = (
     <>
       <Suspense fallback={<File className="size-icon-sm shrink-0 text-muted" aria-hidden />}>
@@ -91,7 +93,7 @@ function ToolFileChip({
         onClick={(e) => {
           e.stopPropagation();
           if (inViewer) setViewing(true);
-          else onOpen?.(path);
+          else onOpen?.(file);
         }}
         className={`${look} hover:bg-elevated hover:text-primary`}
       >
@@ -335,9 +337,6 @@ export function ToolFilesCard({
       icon={imagesRead?.icon}
       label={label}
       output={errorOutput}
-      images={toolEventImages(
-        calls.flatMap(({ event, result }) => (result ? [event, result] : [event])),
-      )}
       error={failed.length > 0}
       interrupted={metas.some((m) => m.result?.interrupted === true)}
       running={live && metas.some((m) => !m.result)}

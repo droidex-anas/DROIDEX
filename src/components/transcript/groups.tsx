@@ -19,9 +19,8 @@ import { Caret, Expand, useElapsed } from './primitives';
 import { RowBody, RowEnd, RowToggle } from './row';
 import { ChangeCount } from './ChangeCount';
 import { Button } from '../ui/Button';
-import { ImageStrip } from '../media/ImageStrip';
 import { hasPendingCall, renderToolEvents, summarizeTools } from './rows';
-import { toolEventImages } from './toolImages';
+import { ImageFold, toolEventImages } from './toolImages';
 
 /* ── One run of tool calls at the configured density. Compact folds the run to
    a single aggregate line ("Explored 4 files, 1 search") that expands to the
@@ -79,21 +78,15 @@ export function ToolGroupItem({
         )}
         <Caret open={open} />
       </RowToggle>
-      <FoldedImages images={images} folded={!open} />
-      <RowBody open={open}>
-        <div className={rows}>{renderToolEvents(events, sessionLive, false, onOpenReviewFile)}</div>
-      </RowBody>
+      <ImageFold open={open} images={images}>
+        <RowBody open={open}>
+          <div className={rows}>
+            {renderToolEvents(events, sessionLive, false, onOpenReviewFile)}
+          </div>
+        </RowBody>
+      </ImageFold>
     </div>
   );
-}
-
-// A closed fold still shows the pictures inside it, as one strip under its
-// header: they are what the agent looked at, not detail. Opened, each picture
-// is on the row of the call that returned it, so the strip unmounts rather than
-// keeping a hidden second copy of every tile.
-function FoldedImages({ images, folded }: { images: string[]; folded: boolean }) {
-  if (!folded) return null;
-  return <ImageStrip images={images} className="pt-1.5" />;
 }
 
 /* ── Worked-for group: a completed turn's steps folded into one disclosure.
@@ -110,6 +103,8 @@ export function WorkedGroup({
   children: React.ReactNode;
 }) {
   const [open, setOpen] = useState(false);
+  // A closed fold still shows the pictures inside it, as one strip under its
+  // header: they are what the agent looked at, not detail.
   const images = useMemo(
     () =>
       toolEventImages(item.items.flatMap((child) => (child.type === 'tools' ? child.events : []))),
@@ -148,10 +143,11 @@ export function WorkedGroup({
           }`}
         />
       </button>
-      <FoldedImages images={images} folded={!open} />
-      <Expand open={open}>
-        <div className="mt-3 space-y-2.5 pl-5">{children}</div>
-      </Expand>
+      <ImageFold open={open} images={images}>
+        <Expand open={open}>
+          <div className="mt-3 space-y-2.5 pl-5">{children}</div>
+        </Expand>
+      </ImageFold>
     </div>
   );
 }

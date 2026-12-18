@@ -26,6 +26,8 @@ test('a run shows the pictures its finished calls returned or read, each once', 
     read('pending', '/tmp/d.png'),
     read('code', '/tmp/e.ts'),
     event({ kind: 'tool_result', toolUseId: 'code', text: 'export {}' }),
+    event({ toolUseId: 'query', toolName: 'read_docs', toolArgs: { query: 'logo.png' } }),
+    event({ kind: 'tool_result', toolUseId: 'query', text: 'No page found' }),
     event({ kind: 'tool_result', toolUseId: 'again', images: ['/store/tool-a.png'] }),
   ];
   assert.deepEqual(toolEventImages(events), ['/store/tool-a.png', '/tmp/b.png']);
