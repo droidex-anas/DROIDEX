@@ -95,7 +95,16 @@ function stepLabel(call: TranscriptEvent, running: boolean): string {
   return [running ? label.liveVerb : label.verb, label.object].filter(Boolean).join(' ');
 }
 
-function StepRow({ step, scriptRunning }: { step: ScriptStep; scriptRunning: boolean }) {
+// `scroll` when the step opens outside the script's own region, as in the live list.
+function StepRow({
+  step,
+  scriptRunning,
+  scroll,
+}: {
+  step: ScriptStep;
+  scriptRunning: boolean;
+  scroll: boolean;
+}) {
   const [open, setOpen] = useState(false);
   const state = stepState(step, scriptRunning);
   const command = shellCommandOf(step.call.toolArgs);
@@ -120,7 +129,7 @@ function StepRow({ step, scriptRunning }: { step: ScriptStep; scriptRunning: boo
         {line}
         <Caret open={open} />
       </RowToggle>
-      <RowBody open={open}>
+      <RowBody open={open} scroll={scroll}>
         <ToolCallCard
           code={command}
           prompt={Boolean(command)}
@@ -136,10 +145,12 @@ function StepRow({ step, scriptRunning }: { step: ScriptStep; scriptRunning: boo
 function StepList({
   steps,
   scriptRunning,
+  scroll = false,
   earlier = 0,
 }: {
   steps: ScriptStep[];
   scriptRunning: boolean;
+  scroll?: boolean;
   /** Steps before these that are not shown. */
   earlier?: number;
 }) {
@@ -151,7 +162,7 @@ function StepList({
         </p>
       )}
       {steps.map((step) => (
-        <StepRow key={step.call.id} step={step} scriptRunning={scriptRunning} />
+        <StepRow key={step.call.id} step={step} scriptRunning={scriptRunning} scroll={scroll} />
       ))}
     </div>
   );
@@ -249,6 +260,7 @@ export function ScriptLine({
           <StepList
             steps={shownLive}
             scriptRunning={running}
+            scroll
             earlier={steps.length - shownLive.length}
           />
         </div>

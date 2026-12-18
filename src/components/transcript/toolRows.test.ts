@@ -237,7 +237,7 @@ test('in a Project, a tool that got through later hides its failures, and one th
   );
 });
 
-test('detailed scripts, commands and stray output all open inside the capped details region', () => {
+test('detailed scripts, commands and stray output all open as a fixed-height preview', () => {
   const long = Array.from({ length: 80 }, (_, line) => `line ${String(line)}`).join('\n');
   const [, stray] = pair('Read', {}, long);
   const out = renderToStaticMarkup(
@@ -257,5 +257,5 @@ test('detailed scripts, commands and stray output all open inside the capped det
   );
   const regions = out.split('aria-label="Tool details"').length - 1;
   assert.equal(regions, 3);
-  assert.equal(out.match(/class="max-h-56 overflow-y-auto/g)?.length, regions);
+  assert.equal(out.match(/class="rounded-lg max-h-32 overflow-hidden"/g)?.length, regions);
 });

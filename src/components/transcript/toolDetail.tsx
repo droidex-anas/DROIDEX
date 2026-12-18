@@ -149,14 +149,11 @@ function scalarText(value: unknown): string | undefined {
   return undefined;
 }
 
+// A value shows in full: the region around the detail is the one place that
+// previews and scrolls, so nothing inside it scrolls on its own.
 function DetailValue({ children, className }: { children: ReactNode; className?: string }) {
   return (
-    <div
-      className={cn('overflow-auto whitespace-pre-wrap break-words tabular-nums', className)}
-      style={{ maxHeight: '3lh' }}
-    >
-      {children}
-    </div>
+    <div className={cn('whitespace-pre-wrap break-words tabular-nums', className)}>{children}</div>
   );
 }
 
@@ -389,11 +386,9 @@ function FailedResult({ answer }: { answer: Answer }) {
   const value = readableFailure(answer.value);
   return (
     <FailedRow verb="Couldn't run a tool" message={errorWords(value) ?? ''}>
-      <ToolScroll>
-        <ToolPanel className="text-body">
-          <ResultEntries value={value} />
-        </ToolPanel>
-      </ToolScroll>
+      <ToolPanel className="text-body">
+        <ResultEntries value={value} />
+      </ToolPanel>
     </FailedRow>
   );
 }
@@ -430,9 +425,14 @@ function Section({ label, children }: { label: string; children: ReactNode }) {
 // Tool text comes from models and files, not from the user: like a fetched
 // page, it never loads remote images, runs app fences, or turns paths into
 // controls, and a link in it never asks the host it names for an icon.
-function Prose({ text }: { text: string }) {
+// Quiet prose is someone else's reply quoted inside a tool row: its headings
+// read as bold lines of the same size, not as headings of this chat.
+const QUIET_PROSE =
+  'text-secondary [&_:is(h1,h2,h3,h4,h5,h6)]:mb-1 [&_:is(h1,h2,h3,h4,h5,h6)]:mt-3 [&_:is(h1,h2,h3,h4,h5,h6)]:text-prose [&_:is(h1,h2,h3,h4,h5,h6)]:font-semibold';
+
+function Prose({ text, quiet = false }: { text: string; quiet?: boolean }) {
   return (
-    <DetailValue className="whitespace-normal text-prose">
+    <DetailValue className={cn('whitespace-normal text-prose', quiet && QUIET_PROSE)}>
       <RemoteLinkIconsContext.Provider value={false}>
         <ProseFileLinks>
           <Markdown allowGeneratedContent={false} allowImages={false}>
@@ -1016,6 +1016,55 @@ function projectPreview(
   }
 }
 
+// Another chat as it stands: one line of where it is, what it waits on, and
+// the end of its last reply. Its id and exact values are in the line's hover.
+function SessionReadPreview({ result }: { result: Fields }) {
+  const harness = textOf(result.harness);
+  const effort = textOf(result.reasoningEffort);
+  const folder = textOf(result.folder);
+  const waiting = fieldsOf(result.waitingOn);
+  const questions = listOf(waiting.questions).flatMap((item) => textOf(item.question) ?? []);
+  const reply = textOf(result.lastReply);
+  const details = Object.entries(result).flatMap(([key, value]) => {
+    const readable = readableScalar(key, value);
+    return readable && key !== 'lastReply'
+      ? [`${humanizeToolName(key)}: ${readable.full ?? readable.text}`]
+      : [];
+  });
+  return (
+    <div className="space-y-2">
+      <MetaLine
+        title={details.join('\n')}
+        parts={[
+          textOf(result.status),
+          harness && (harnessName(harness) ?? harness),
+          textOf(result.modelId),
+          effort && `${humanizeToolName(effort)} effort`,
+          folder && pathFileName(folder),
+          readableScalar('updated', result.updated)?.text,
+        ]}
+      />
+      {'approval' in waiting && <p className="text-secondary">Waiting for your approval</p>}
+      {questions.map((question) => (
+        <p key={question} className="text-secondary">
+          Asks: {question}
+        </p>
+      ))}
+      {textOf(result.interrupted) && (
+        <p className="text-secondary">Interrupted: {textOf(result.interrupted)}</p>
+      )}
+      {reply && (
+        <Section
+          label={result.lastReplyTruncated === true ? 'End of its last reply' : 'Last reply'}
+        >
+          <Prose quiet text={reply} />
+        </Section>
+      )}
+      {textOf(result.transcript) && <Empty>{textOf(result.transcript)}</Empty>}
+    </div>
+  );
+}
+
 function chatPreview(
   tool: string,
   args: Fields,
@@ -1035,6 +1084,8 @@ function chatPreview(
         </div>
       );
     }
+    case 'session_read':
+      return <SessionReadPreview result={result} />;
     case 'check_limits':
       return <UsageCard result={result} readAt={event.endTs ?? event.ts} />;
     case 'pr_watch_set':

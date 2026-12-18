@@ -404,6 +404,12 @@
     scroll-padding-bottom: 1.5rem;
   }
 
+  /* A preview cut short melts its last lines into whatever is behind it, so
+     it reads as continuing without a hard edge, on any panel tone. */
+  .preview-fade {
+    mask-image: linear-gradient(to bottom, #000 calc(100% - 3rem), transparent);
+  }
+
   ::selection {
     background: color-mix(in srgb, var(--accent) 22%, transparent);
   }

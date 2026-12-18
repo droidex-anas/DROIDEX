@@ -12,7 +12,16 @@ import type { OpenReviewFileHandler } from '../../lib/reviewFocus';
 import { compactPath } from '../../lib/pathDisplay';
 import { LazyBoundary } from '../ui/LazyBoundary';
 import { Caret, ChatSkeleton, InterruptedTag } from './primitives';
-import { FailedMark, FailedRow, FailureMessage, RowBody, RowLine, RowObject, RowVerb } from './row';
+import {
+  FailedMark,
+  FailedRow,
+  FailureMessage,
+  RowBody,
+  RowLine,
+  RowObject,
+  RowVerb,
+  ToolScroll,
+} from './row';
 import { LinkBadge } from './LinkBadge';
 import { TranscriptImage } from '../media/TranscriptImage';
 import { ProjectTranscript } from './projectTranscript';
@@ -219,7 +228,9 @@ export function ToolLine({
       )}
       {inlineError && (
         <div className="mt-1.5">
-          <FailureMessage text={out} />
+          <ToolScroll>
+            <FailureMessage text={out} />
+          </ToolScroll>
         </div>
       )}
       {inlineImages.map((image, index) => (
