@@ -78,29 +78,38 @@ async function saveWindowAppearance(options) {
 }
 
 // Serializes live window updates with preference writes so overlapping theme
-// toggles commit in arrival order, and applies valid live changes even when
-// saving the startup preference fails.
-function createWindowAppearanceUpdater({ filePath, applyWindowAppearance: apply, fs }) {
+// toggles commit in arrival order, applies valid live changes even when saving
+// the startup preference fails, and caches the latest valid appearance in
+// memory so a window recreated mid-save opens with it immediately.
+function createWindowAppearanceUpdater({ filePath, applyWindowAppearance: apply, fs, syncFs }) {
+  const asyncFs = fs ?? require('node:fs/promises');
   let queue = Promise.resolve();
-  return (payload) => {
+  let current = null;
+  const update = (payload) => {
     let appearance;
     try {
       appearance = normalizeWindowAppearance(payload);
     } catch (error) {
       return Promise.reject(error);
     }
+    current = appearance;
     const run = queue.then(async () => {
       apply?.(appearance);
       return saveWindowAppearance({
         filePath,
         translucent: appearance.translucent,
         backgroundColor: appearance.backgroundColor,
-        fs,
+        fs: asyncFs,
       });
     });
     queue = run.catch(() => {});
     return run;
   };
+  update.getCurrent = () => {
+    current ??= readWindowAppearanceSync({ filePath, fs: syncFs });
+    return current;
+  };
+  return update;
 }
 
 // Opaque windows skip macOS NSVisualEffectView / WindowServer backdrop blur

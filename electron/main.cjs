@@ -76,8 +76,8 @@ const {
 } = require('./hardwareAcceleration.cjs');
 const {
   applyWindowAppearance,
+  createWindowAppearanceUpdater,
   preferenceFilePath: windowAppearancePreferenceFilePath,
-  readWindowAppearanceSync,
 } = require('./windowAppearance.cjs');
 const { closeAllDesktopNotifications } = require('./notifications.cjs');
 const {
@@ -303,6 +303,10 @@ const hardwareAccelerationPreferencePath = hardwareAccelerationPreferenceFilePat
   app.getPath('userData'),
 );
 const windowAppearancePreferencePath = windowAppearancePreferenceFilePath(app.getPath('userData'));
+const updateWindowAppearance = createWindowAppearanceUpdater({
+  filePath: windowAppearancePreferencePath,
+  applyWindowAppearance: (appearance) => applyWindowAppearance(getMainWindow(), appearance),
+});
 if (
   !readHardwareAccelerationPreferenceSync({ filePath: hardwareAccelerationPreferencePath }).enabled
 ) {
@@ -352,8 +356,7 @@ const { createMainWindow, reloadFromMenu } = createMainWindowController({
     canvasPreviewHosts.clear();
   },
   attachPowerTier: powerTier.attachWindow,
-  getInitialWindowAppearance: () =>
-    readWindowAppearanceSync({ filePath: windowAppearancePreferencePath }),
+  getInitialWindowAppearance: () => updateWindowAppearance.getCurrent(),
 });
 // Startup and activation wait for the preview guest session's network to be off.
 // An activation during startup waits here rather than racing a second window.
@@ -410,8 +413,7 @@ app.whenReady().then(async () => {
   registerAppPreferencesIpc({
     desktopIpc,
     hardwareAccelerationPreferencePath,
-    windowAppearancePreferencePath,
-    applyWindowAppearance: (appearance) => applyWindowAppearance(getMainWindow(), appearance),
+    updateWindowAppearance,
     relaunchApp,
   });
   registerFilesIpc({ desktopIpc, filesRootAccess });

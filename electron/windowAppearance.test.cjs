@@ -121,15 +121,22 @@ test('window appearance updater serializes overlapping updates and applies live 
     fs: controlledFs,
   });
 
-  // Invalid payloads reject before touching the window or disk.
+  assert.deepEqual(update.getCurrent(), defaultWindowAppearance());
+
+  // Invalid payloads reject before touching the window, cache, or disk.
   await assert.rejects(() => update({ translucent: 'yes', backgroundColor: '#0a0a0a' }));
   assert.equal(applied.length, 0);
+  assert.deepEqual(update.getCurrent(), defaultWindowAppearance());
 
-  // Overlapping updates commit strictly in arrival order even while the first write blocks.
+  // Overlapping updates commit strictly in arrival order even while the first write blocks,
+  // and getCurrent() immediately reflects the newest valid appearance for reopened windows.
   const first = update({ translucent: true, backgroundColor: '#0A0A0A' });
-  const second = update({ translucent: false, backgroundColor: '#F8F7F4' });
   await firstWriteStarted;
+  assert.deepEqual(update.getCurrent(), { translucent: true, backgroundColor: '#0a0a0a' });
   assert.deepEqual(applied, [{ translucent: true, backgroundColor: '#0a0a0a' }]);
+
+  const second = update({ translucent: false, backgroundColor: '#F8F7F4' });
+  assert.deepEqual(update.getCurrent(), { translucent: false, backgroundColor: '#f8f7f4' });
 
   releaseFirstWrite();
   await Promise.all([first, second]);

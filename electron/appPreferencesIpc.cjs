@@ -7,14 +7,12 @@ const {
   loadHardwareAccelerationPreference,
   saveHardwareAccelerationPreference,
 } = require('./hardwareAcceleration.cjs');
-const { createWindowAppearanceUpdater } = require('./windowAppearance.cjs');
 const fsp = require('node:fs/promises');
 
 function registerAppPreferencesIpc({
   desktopIpc,
   hardwareAccelerationPreferencePath,
-  windowAppearancePreferencePath,
-  applyWindowAppearance,
+  updateWindowAppearance,
   relaunchApp,
 }) {
   desktopIpc.handle('app-version', () => {
@@ -47,11 +45,6 @@ function registerAppPreferencesIpc({
   });
   desktopIpc.handle('app-set-icon', (payload) => {
     return setAppIcon(payload?.mode);
-  });
-  const updateWindowAppearance = createWindowAppearanceUpdater({
-    filePath: windowAppearancePreferencePath,
-    applyWindowAppearance,
-    fs: fsp,
   });
   desktopIpc.handle('window-appearance-set', (payload) => updateWindowAppearance(payload));
   desktopIpc.handle('open-external', ({ url }) => {
