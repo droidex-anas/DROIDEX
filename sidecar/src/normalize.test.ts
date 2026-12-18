@@ -244,6 +244,21 @@ test('stamps toolUseId on ordinary (non-subagent) tool_call and tool_result tran
   }
 });
 
+test("a script's own call names the Script call it ran in", () => {
+  const step = stream({
+    type: 'tool_call_delta',
+    toolUse: {
+      type: 'tool_use',
+      id: 'run-1-1',
+      name: 'Execute',
+      input: { command: 'ls' },
+      scriptExecution: { runId: 'run-1', outerToolUseId: 'script-1' },
+    },
+  });
+  assert.equal(step?.transcript?.toolUseId, 'run-1-1');
+  assert.equal(step?.transcript?.parentToolUseId, 'script-1');
+});
+
 test('Task progress forwards the subagent id, linking it only from a spawn', () => {
   const spawn = stream({
     type: 'tool_progress',

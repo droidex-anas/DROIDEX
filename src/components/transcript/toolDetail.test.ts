@@ -94,6 +94,34 @@ test('any other tool shows its arguments and answer as labelled fields, never JS
   assert.doesNotMatch(html, RAW_JSON);
 });
 
+test('a list of records reads as one line each, with ids and exact values in the hover', () => {
+  const updated = new Date(Date.now() - 2 * 24 * 3_600_000).toISOString();
+  const html = render(
+    call('mcp__droidex-sessions__session_list', {}),
+    JSON.stringify({
+      ok: true,
+      sessions: [
+        {
+          sessionId: '4594f7cf-343e-4151-b67a-fa8031e99ae0',
+          title: 'Fix the login page',
+          status: 'Working',
+          harness: 'droid',
+          folder: '/Users/me/projects/web',
+          updated,
+          owner: { name: 'Ana' },
+          labels: ['bug', 'ui'],
+        },
+      ],
+    }),
+  );
+  assert.match(html, />Fix the login page</);
+  assert.match(html, />Working · Droid · web · 2d ago</);
+  assert.match(html, /title="Session id: 4594f7cf-343e-4151-b67a-fa8031e99ae0/);
+  assert.doesNotMatch(html, />4594f7cf|>Ok<|>Session id</);
+  assert.match(html, /Owner: Ana\nLabels: bug, ui/);
+  assert.match(html, /<button type="button" aria-expanded="false"[^>]*>.*Fix the login page/);
+});
+
 test('a refusal shows its words, not the error object', () => {
   const html = render(
     call('droidex-project___start_agent', { task: 'T1' }),
@@ -115,7 +143,7 @@ test('a failure whose details came as JSON inside a string shows them as fields'
   assert.doesNotMatch(html, RAW_JSON);
 });
 
-test('a failure that says more than its words shows every detail as a field', () => {
+test('a structured failure previews its fields and offers the rest on demand', () => {
   // No arguments, so every label is the failure's own.
   const event = call('mcp__linear__get_issue', {});
   const nested = render(
@@ -159,7 +187,7 @@ test('a failure that says more than its words shows every detail as a field', ()
     true,
   );
   assert.match(wide, />Request failed</);
-  assert.match(wide, /Show 25 more · 33 left/);
+  assert.match(wide, /Show 25 more · 37 left/);
 });
 
 test('a successful result keeps text that only looks like JSON as it was written', () => {
@@ -252,5 +280,5 @@ test('a result with no call shows every field, empty ones as None, a batch at a 
   const large = renderToStaticMarkup(createElement(ResultFields, { output: JSON.stringify(wide) }));
   assert.equal(large.match(/<dt/g)?.length, 8);
   assert.match(large, /Show 25 more · 92 left/);
-  assert.match(large, /max-h-60 overflow-y-auto/);
+  assert.match(large, /aria-label="Tool details"/);
 });

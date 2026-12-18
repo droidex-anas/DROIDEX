@@ -70,7 +70,7 @@ export function SkillCard({
         <Caret open={expanded} />
         {tags}
       </RowToggle>
-      <RowBody open={expanded}>
+      <RowBody open={expanded} scroll>
         <ToolCallCard output={out} images={images} error={error} />
       </RowBody>
     </div>

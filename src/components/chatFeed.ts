@@ -3,7 +3,12 @@ import { browserToolOf } from '../lib/browserTools';
 import { mergeChildSessionSpawn } from '../lib/childSessions';
 import { classifyEvent } from '../lib/transcript';
 import { mergeToolCall, toolCallIndexKey } from '../lib/transcriptIngestion';
-import { hasTodoPayload, isChildSessionTool, isImageGenerationTool } from '../lib/tools';
+import {
+  hasTodoPayload,
+  isChildSessionTool,
+  isImageGenerationTool,
+  isScriptTool,
+} from '../lib/tools';
 import type { TranscriptEvent, TranscriptTurnOutline } from '@droidex/protocol';
 import { canvasArtifactRows, type CanvasArtifactItem } from './chatFeedArtifacts';
 import type { TurnChangesItem } from './TurnChangesRow';
@@ -65,7 +70,7 @@ export function isResultFor(call: TranscriptEvent, next: TranscriptEvent | undef
   // A failed result must always surface so the user sees the failure, even when
   // it correlates to the call we are otherwise hiding (e.g. a failed TodoWrite).
   if (next.isError) return false;
-  if (call.toolUseId || next.toolUseId) return call.toolUseId === next.toolUseId;
+  if (call.toolUseId || next.toolUseId) return callKey(call) === callKey(next);
   return true;
 }
 
@@ -321,6 +326,8 @@ interface FeedRelations {
   imageResults: Map<string, TranscriptEvent>;
   callOfResult: Map<TranscriptEvent, TranscriptEvent>;
   resultOfCall: Map<TranscriptEvent, TranscriptEvent>;
+  // Every call's own result, failed ones too.
+  answerOfCall: Map<TranscriptEvent, TranscriptEvent>;
   answeredToolUseIds: Set<string>;
   browserTurns: Map<TranscriptEvent, BrowserTurn>;
   isSubagentPoll: (event: TranscriptEvent) => boolean;
@@ -345,10 +352,10 @@ function indexCardResultIds(
       isSubagentPoll(e) ||
       classifyEvent(e) === 'plan_update'
     ) {
-      cardResultIds.add(e.toolUseId);
+      cardResultIds.add(toolCallIndexKey(e.sourceSessionId, e.toolUseId));
     } else if (isImageGenerationTool(e.toolName)) {
-      cardResultIds.add(e.toolUseId);
-      imageResultIds.add(e.toolUseId);
+      cardResultIds.add(toolCallIndexKey(e.sourceSessionId, e.toolUseId));
+      imageResultIds.add(toolCallIndexKey(e.sourceSessionId, e.toolUseId));
     }
   }
   return { cardResultIds, imageResultIds };
@@ -357,23 +364,31 @@ function indexCardResultIds(
 function indexCallResults(
   events: readonly TranscriptEvent[],
   imageResultIds: ReadonlySet<string>,
-): Pick<FeedRelations, 'callOfResult' | 'resultOfCall' | 'answeredToolUseIds' | 'imageResults'> {
+): Pick<
+  FeedRelations,
+  'callOfResult' | 'resultOfCall' | 'answerOfCall' | 'answeredToolUseIds' | 'imageResults'
+> {
   const latestCall = new Map<string, TranscriptEvent>();
   const callOfResult = new Map<TranscriptEvent, TranscriptEvent>();
   const resultOfCall = new Map<TranscriptEvent, TranscriptEvent>();
+  const answerOfCall = new Map<TranscriptEvent, TranscriptEvent>();
   const answeredToolUseIds = new Set<string>();
   const imageResults = new Map<string, TranscriptEvent>();
   for (const e of events) {
-    if (e.kind === 'tool_call' && e.toolUseId) latestCall.set(e.toolUseId, e);
-    if (e.kind !== 'tool_result' || !e.toolUseId) continue;
-    answeredToolUseIds.add(e.toolUseId);
-    if (imageResultIds.has(e.toolUseId)) imageResults.set(e.toolUseId, e);
-    const call = latestCall.get(e.toolUseId);
-    if (e.isError || !call) continue;
+    const key = callKey(e);
+    if (!key) continue;
+    if (e.kind === 'tool_call') latestCall.set(key, e);
+    if (e.kind !== 'tool_result') continue;
+    answeredToolUseIds.add(key);
+    if (imageResultIds.has(key)) imageResults.set(key, e);
+    const call = latestCall.get(key);
+    if (!call) continue;
+    answerOfCall.set(call, e);
+    if (e.isError) continue;
     callOfResult.set(e, call);
     resultOfCall.set(call, e);
   }
-  return { callOfResult, resultOfCall, answeredToolUseIds, imageResults };
+  return { callOfResult, resultOfCall, answerOfCall, answeredToolUseIds, imageResults };
 }
 
 function resolveBrowserResultTurn(
@@ -382,7 +397,8 @@ function resolveBrowserResultTurn(
   browserTurn: BrowserTurn | null,
   browserTurnOfCall: ReadonlyMap<string, BrowserTurn>,
 ): BrowserTurn | undefined {
-  if (event.toolUseId) return browserTurnOfCall.get(event.toolUseId);
+  const key = callKey(event);
+  if (key) return browserTurnOfCall.get(key);
   const followsBrowserCall =
     previous?.kind === 'tool_call' && Boolean(browserToolOf(previous.toolName));
   return followsBrowserCall ? (browserTurn ?? undefined) : undefined;
@@ -397,7 +413,8 @@ function recordBrowserCall(
   const turn = current ?? { events: [], ended: false };
   if (turn.events.length === 0) browserTurns.set(event, turn);
   turn.events.push(event);
-  if (event.toolUseId) browserTurnOfCall.set(event.toolUseId, turn);
+  const key = callKey(event);
+  if (key) browserTurnOfCall.set(key, turn);
   return turn;
 }
 
@@ -440,7 +457,7 @@ function indexFeedRelations(
     isSubagentPoll,
   );
   const isCardResult = (event: TranscriptEvent) =>
-    event.kind === 'tool_result' && Boolean(event.toolUseId && cardResultIds.has(event.toolUseId));
+    event.kind === 'tool_result' && cardResultIds.has(callKey(event) ?? '');
   return {
     cardResultIds,
     ...indexCallResults(events, imageResultIds),
@@ -456,6 +473,7 @@ interface FeedBuildState {
   artifactCards: ReadonlyMap<TranscriptEvent, CanvasArtifactItem>;
   relations: FeedRelations;
   claimed: Set<TranscriptEvent>;
+  scriptSteps: ReadonlySet<TranscriptEvent>;
   childSessionIndex: Map<string, number>;
   retired: Set<FeedItem>;
   compacting: FeedItem | undefined;
@@ -473,7 +491,8 @@ function collectFileEditRun(
   const changes: FeedChange[] = [];
   const addChange = (event: TranscriptEvent, change: FileChange) => {
     const entry: FeedChange = { event, change };
-    if (event.toolUseId && !relations.answeredToolUseIds.has(event.toolUseId)) entry.pending = true;
+    const key = callKey(event);
+    if (key && !relations.answeredToolUseIds.has(key)) entry.pending = true;
     changes.push(entry);
   };
   const firstEvent = events[startIndex];
@@ -556,7 +575,7 @@ function appendStatusItem(state: FeedBuildState, event: TranscriptEvent): void {
 }
 
 function appendImageGenerationItem(state: FeedBuildState, event: TranscriptEvent): void {
-  const result = event.toolUseId ? state.relations.imageResults.get(event.toolUseId) : undefined;
+  const result = state.relations.imageResults.get(callKey(event) ?? '');
   if (result) state.claimed.add(result);
   const item: FeedItem = { type: 'generated_image', key: event.id, event };
   if (result) item.result = result;
@@ -613,6 +632,7 @@ function classifyToolGroupEvent(
   event: TranscriptEvent,
   group: readonly TranscriptEvent[],
 ): ToolGroupStep {
+  if (state.scriptSteps.has(event)) return 'push';
   if (event.kind === 'tool_result') return classifyToolResultStep(state, event, group);
   if (state.artifactCards.has(event) || event.kind !== 'tool_call') return 'break';
   return classifyToolCallStep(state, event);
@@ -698,6 +718,75 @@ function consumeFeedEvent(state: FeedBuildState, index: number): number {
   return tryConsumeSpecialToolCall(state, index) ?? collectToolGroup(state, index);
 }
 
+/* A Droid script's steps are the calls it made from inside it. Each step and
+   its own result follow their script wherever they landed, so a thinking line
+   between them never splits a script. A step with a surface of its own, such
+   as an edit's diff or a Canvas card, stays where it is and keeps it. */
+function placeScriptSteps(state: FeedBuildState): {
+  events: TranscriptEvent[];
+  steps: Set<TranscriptEvent>;
+} {
+  const { events } = state;
+  const steps = new Set<TranscriptEvent>();
+  if (!events.some(isScriptCall)) return { events, steps };
+  // A step belongs to the latest script call with its parent id, so a script
+  // id reused in a later turn never collects the earlier script's steps.
+  const latestScript = new Map<string, TranscriptEvent>();
+  const stepsOf = new Map<TranscriptEvent, TranscriptEvent[]>();
+  for (const e of events) {
+    const key = isScriptCall(e) ? callKey(e) : undefined;
+    if (key) latestScript.set(key, e);
+    const script = isPlainStep(state, e) ? latestScript.get(parentKey(e)) : undefined;
+    if (!script) continue;
+    const answer = state.relations.answerOfCall.get(e);
+    const own = answer ? [e, answer] : [e];
+    appendTo(stepsOf, script, own);
+    for (const step of own) steps.add(step);
+  }
+  if (steps.size === 0) return { events, steps };
+  return { events: withStepsAfterScripts(events, steps, stepsOf), steps };
+}
+
+function isScriptCall(e: TranscriptEvent): boolean {
+  return e.kind === 'tool_call' && Boolean(e.toolUseId) && isScriptTool(e.toolName);
+}
+
+// Tool ids are only unique within the source that issued them, so every
+// pairing and lookup of a result uses this key, never the bare id.
+function callKey(e: TranscriptEvent): string | undefined {
+  return e.toolUseId ? toolCallIndexKey(e.sourceSessionId, e.toolUseId) : undefined;
+}
+
+function appendTo<K, V>(map: Map<K, V[]>, key: K, values: V[]): void {
+  const list = map.get(key);
+  if (list) list.push(...values);
+  else map.set(key, values);
+}
+
+function parentKey(e: TranscriptEvent): string {
+  return toolCallIndexKey(e.sourceSessionId, e.parentToolUseId ?? '');
+}
+
+function isPlainStep(state: FeedBuildState, e: TranscriptEvent): boolean {
+  if (e.kind !== 'tool_call' || !e.parentToolUseId || state.artifactCards.has(e)) return false;
+  const answer = state.relations.answerOfCall.get(e);
+  if (answer && state.artifactCards.has(answer)) return false;
+  return classifyToolCallStep(state, e) === 'push';
+}
+
+function withStepsAfterScripts(
+  events: TranscriptEvent[],
+  steps: ReadonlySet<TranscriptEvent>,
+  stepsOf: ReadonlyMap<TranscriptEvent, TranscriptEvent[]>,
+): TranscriptEvent[] {
+  const placed: TranscriptEvent[] = [];
+  for (const e of events) {
+    if (steps.has(e)) continue;
+    placed.push(e, ...(stepsOf.get(e) ?? []));
+  }
+  return placed;
+}
+
 export function buildFeed(
   events: TranscriptEvent[],
   { childSessionCards = false, groupChildSessions = false }: BuildFeedOptions = {},
@@ -712,12 +801,17 @@ export function buildFeed(
     artifactCards: artifacts.cards,
     relations: indexFeedRelations(artifacts.events, childSessionCards, groupChildSessions),
     claimed: new Set(),
+    scriptSteps: new Set(),
     childSessionIndex: new Map(),
     retired: new Set(),
     compacting: undefined,
     childSessionCards,
     groupChildSessions,
   };
+  // Relations pair by identity, so they hold after the steps move.
+  const script = placeScriptSteps(state);
+  state.events = script.events;
+  state.scriptSteps = script.steps;
   let index = 0;
   while (index < state.events.length) {
     index = consumeFeedEvent(state, index);

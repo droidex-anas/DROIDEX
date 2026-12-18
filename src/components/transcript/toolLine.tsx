@@ -4,18 +4,24 @@ import type { TranscriptEvent } from '@droidex/protocol';
 import {
   describeToolCall,
   droidexTool,
-  isScriptTool,
   namesEveryLoadedTool,
   stripAnsi,
-  toolArgString,
   type ToolCallLabel,
 } from '../../lib/tools';
 import type { OpenReviewFileHandler } from '../../lib/reviewFocus';
 import { compactPath } from '../../lib/pathDisplay';
 import { LazyBoundary } from '../ui/LazyBoundary';
 import { Caret, ChatSkeleton, InterruptedTag } from './primitives';
-import { FailedMark, FailedRow, FailureMessage, RowBody, RowLine, RowObject, RowVerb } from './row';
-import { ToolCallCard } from './commandCard';
+import {
+  FailedMark,
+  FailedRow,
+  FailureMessage,
+  RowBody,
+  RowLine,
+  RowObject,
+  RowVerb,
+  ToolScroll,
+} from './row';
 import { LinkBadge } from './LinkBadge';
 import { TranscriptImage } from '../media/TranscriptImage';
 import { ProjectTranscript } from './projectTranscript';
@@ -36,7 +42,7 @@ function ToolTarget({
 }) {
   if (call.objectKind === 'none') return null;
   if (call.objectKind !== 'path') {
-    return <RowObject>{call.object}</RowObject>;
+    return <RowObject title={call.object}>{call.object}</RowObject>;
   }
   const shown = compactPath(call.object);
   const slash = shown.lastIndexOf('/');
@@ -116,35 +122,27 @@ export function ToolLine({
     Object.keys(event.toolArgs).length > 0;
   const tool = droidexTool(event.toolName);
   const out = output ? stripAnsi(output, tool?.tool === 'secret_run' ? ' ' : '').trimEnd() : '';
-  // A Script call shows its JavaScript as written, beside its output.
-  const scriptSource = isScriptTool(event.toolName)
-    ? toolArgString(event.toolArgs, 'script')?.trimEnd()
-    : undefined;
   const [open, setOpen] = useState(false);
   // A previous render can be empty while the call still awaits its output.
   const [emptyDetail, setEmptyDetail] = useState<{
+    args?: unknown;
     output?: string;
     images?: string[];
     running: boolean;
   }>();
   const detailEmpty =
     emptyDetail?.running === running &&
+    emptyDetail.args === event.toolArgs &&
     emptyDetail.output === output &&
     emptyDetail.images === images;
   const expanded = (open || forceOpen) && !detailEmpty;
-  // A row opens when there is more to see than its line: an answer, pictures,
-  // a Script's source, or the brief or message one of DROIDEX's own tools
-  // carries while it runs. Detailed density opens every call to its arguments.
+  // An in-flight call can already carry useful arguments before its result arrives.
   const collapsible =
     expandable &&
     !detailEmpty &&
     // A row that names every tool it loaded has said all there is.
     !(namesEveryLoadedTool(event.toolName, event.toolArgs) && !error) &&
-    (out.length > 0 ||
-      Boolean(images?.length) ||
-      Boolean(scriptSource) ||
-      (hasArgs && tool !== undefined));
-  const hasBody = expandable && (collapsible || (forceOpen && hasArgs));
+    (out.length > 0 || Boolean(images?.length) || hasArgs);
   // In visual-only mode a failure has no body to hide in, so it shows inline;
   // pictures always render, they are content rather than detail.
   const inlineError = !expandable && error && out.length > 0;
@@ -178,29 +176,25 @@ export function ToolLine({
   const toggle = () => {
     setOpen((o) => !o);
   };
-  let body: React.ReactNode;
-  if (scriptSource)
-    body = <ToolCallCard code={scriptSource} output={out} images={images} error={error} />;
-  else
-    body = (
-      <LazyBoundary
-        loading={<ChatSkeleton />}
-        error={
-          <FailureMessage text="This step's detail didn't load. Reload the window to try again." />
-        }
-      >
-        <ToolDetail
-          event={event}
-          output={out}
-          images={images}
-          error={error}
-          interrupted={interrupted}
-          onEmpty={() => {
-            if (!detailEmpty) setEmptyDetail({ output, images, running });
-          }}
-        />
-      </LazyBoundary>
-    );
+  const body = (
+    <LazyBoundary
+      loading={<ChatSkeleton />}
+      error={
+        <FailureMessage text="This step's detail didn't load. Reload the window to try again." />
+      }
+    >
+      <ToolDetail
+        event={event}
+        output={out}
+        images={images}
+        error={error}
+        interrupted={interrupted}
+        onEmpty={() => {
+          if (!detailEmpty) setEmptyDetail({ args: event.toolArgs, output, images, running });
+        }}
+      />
+    </LazyBoundary>
+  );
   return (
     <div>
       <RowLine>
@@ -227,10 +221,16 @@ export function ToolLine({
         {interrupted && <InterruptedTag />}
       </RowLine>
       {summaryRow}
-      {hasBody && <RowBody open={expanded}>{body}</RowBody>}
+      {collapsible && (
+        <RowBody open={expanded} scroll>
+          {body}
+        </RowBody>
+      )}
       {inlineError && (
         <div className="mt-1.5">
-          <FailureMessage text={out} />
+          <ToolScroll>
+            <FailureMessage text={out} />
+          </ToolScroll>
         </div>
       )}
       {inlineImages.map((image, index) => (

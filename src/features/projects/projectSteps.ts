@@ -217,7 +217,7 @@ function withoutToolHints(message: string): string {
   const hint = sentences.findIndex((sentence) =>
     sentence
       .match(/\b[a-z]+(?:_[a-z]+)+\b/g)
-      ?.some((word) => droidexTool(`droidex-project_${word}`)?.family === 'project'),
+      ?.some((word) => droidexTool(`droidex-project___${word}`)?.family === 'project'),
   );
   return (hint < 0 ? sentences : sentences.slice(0, hint)).join(' ');
 }

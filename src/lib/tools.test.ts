@@ -4,6 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   describeToolCall,
+  splitToolName,
   isImageGenerationTool,
   isWebSearchTool,
   isWebFetchTool,
@@ -199,6 +200,64 @@ test('describeToolCall categorises a namespaced tool by its bare name and keeps 
   const issue = describeToolCall('mcp__github__create_issue', { title: 'x' });
   assert.equal(issue.verb, 'Created');
   assert.equal(issue.source, 'github');
+  const issues = describeToolCall('acme__tools___list_issues');
+  assert.equal(issues.source, 'acme tools');
+  assert.equal(issues.verb, 'Read');
+  assert.deepEqual(splitToolName('acme__tools___list_issues'), {
+    server: 'acme__tools',
+    tool: 'list_issues',
+  });
+  assert.deepEqual(splitToolName('mcp__dev-tools__lookup___ticket'), {
+    server: 'dev-tools',
+    tool: 'lookup___ticket',
+  });
+});
+
+test('DROIDEX MCP summaries use the call arguments and the operation', () => {
+  const args = {
+    prompt: 'Launch the current build in an isolated profile.',
+    model: 'gpt-6.2-sol',
+    harness: 'codex',
+    title: 'Launch merged main for the user to see',
+  };
+  const spawn = 'mcp__droidex-sessions__session_start';
+  const label = describeToolCall(spawn, args);
+  assert.equal(
+    `${label.verb} ${label.object}`,
+    'Started a chat · Launch merged main for the user to see · codex gpt-6.2-sol',
+  );
+  assert.equal(label.liveVerb, 'Starting a chat');
+  assert.equal(
+    describeToolCall(spawn, args, { output: '{"delivery":"waiting"}' }).verb,
+    'Queued a chat',
+  );
+  assert.equal(describeToolCall(spawn, args, { failed: true }).verb, "Didn't start a chat");
+  assert.equal(
+    describeToolCall('droidex-sessions-cc00cc00cc00_note_add', { text: 'Use origin/main' }).verb,
+    'Added note',
+  );
+  assert.equal(
+    describeToolCall('droidex-automations___automation_set_enabled', {
+      id: 'daily',
+      enabled: false,
+    }).verb,
+    'Paused automation',
+  );
+  const setEnabled = 'droidex_automations___automation_set_enabled';
+  assert.equal(describeToolCall(setEnabled, { id: 'daily' }).liveVerb, 'Updating automation');
+  assert.equal(
+    describeToolCall(setEnabled, { id: 'daily', enabled: 'true' }, { failed: true }).verb,
+    "Didn't update automation",
+  );
+  const update = 'droidex_automations___automation_update';
+  assert.equal(describeToolCall(update, { title: 'Daily work' }).object, '· Daily work');
+  assert.equal(describeToolCall(update, { title: ' ', id: 'daily' }).object, '· daily');
+  const run = 'droidex_automations___automation_run_now';
+  assert.equal(toolMeta(run, { id: 'daily' }).cat, 'other');
+  assert.equal(
+    describeToolCall(run, { id: 'daily' }, { output: '{"status":"queued"}' }).verb,
+    'Queued automation',
+  );
 });
 
 test('resolve_task labels the target task on success and refusal', () => {
@@ -239,7 +298,7 @@ test('the sidebar chat tools say what they did to which chat, under any harness 
   };
   assert.equal(
     tool('session_start', { title: 'Write the changelog entry for 1.8', report_back: true }),
-    'Started a chat Write the changelog ent\u2026 · reports here',
+    'Started a chat · Write the changelog entry for 1.8 · reports here',
   );
   assert.equal(tool('session_list', {}), 'Listed chats');
   assert.equal(
@@ -267,7 +326,7 @@ test('the sidebar chat tools say what they did to which chat, under any harness 
   );
   assert.equal(
     tool('session_start', { title: 'Listing' }, sent('waiting')),
-    'Queued a chat Listing',
+    'Queued a chat · Listing',
   );
   assert.equal(
     describeToolCall('droidex-sessions___session_send', {
@@ -286,7 +345,7 @@ test('the sidebar chat tools say what they did to which chat, under any harness 
   );
   assert.equal(
     tool('session_start', { title: 'Listing' }, 'harness is required', true),
-    "Didn't start a chat Listing",
+    "Didn't start a chat · Listing",
   );
 });
 

@@ -4,8 +4,6 @@ import { isCommandStillRunning, LiveProcessesContext } from './liveProcessesCont
 import { stripAnsi } from '../../lib/tools';
 import { TranscriptImage } from '../media/TranscriptImage';
 import { Button } from '../ui/Button';
-import { Tooltip } from '../ui/Tooltip';
-import { cn } from '../ui/cn';
 import { Caret, InterruptedTag, linkify } from './primitives';
 import {
   FailedMark,
@@ -23,7 +21,8 @@ function useCommandStillRunning(command: string): boolean {
 }
 
 const NO_IMAGES: string[] = [];
-const LINES_SHOWN = 12;
+// The region around the card previews and scrolls it; this only bounds what a
+// huge output mounts until it is asked for.
 const CHARS_SHOWN = 4_000;
 
 // Harnesses lead a failed command's output with its exit status: Claude's
@@ -31,9 +30,9 @@ const CHARS_SHOWN = 4_000;
 const EXIT_LINE =
   /^(?:[ \t]*\r?\n)*[ \t]*(?:error:[ \t]*)?(?:process exited with code|exit code:?)[ \t]*(-?\d+)[ \t]*(?:\r?\n|$)/i;
 
-/* ── The terminal card every call that ran something shares: what ran on one
-   line in `code` with a quiet status at its end, then what came back, clamped
-   until "Show all". Tone and space only; a failure is a status, not red. ── */
+/* ── The terminal card every call that ran something shares: what ran in
+   `code` with a quiet status at its end, then what came back. Tone and space
+   only; a failure is a status, not red. ── */
 export function ToolCallCard({
   code,
   prompt = false,
@@ -67,9 +66,8 @@ export function ToolCallCard({
   const text = output ? stripAnsi(output, preserveAnsiBreaks ? ' ' : '').trimEnd() : '';
   const exit = EXIT_LINE.exec(text);
   const out = exit ? text.slice(exit[0].length) : text;
-  const shown = all ? out : out.slice(0, CHARS_SHOWN).split('\n', LINES_SHOWN).join('\n');
-  // Code longer than a line in the chat column is cut until "Show all" too.
-  const more = !all && (shown.length < out.length || /\n|.{90}/.test(code ?? ''));
+  const shown = all ? out : out.slice(0, CHARS_SHOWN);
+  const more = shown.length < out.length;
   const failed = error || Boolean(exitCode);
   let status: ReactNode = null;
   if (running) status = <span className="shimmer-text font-medium">Running</span>;
@@ -84,16 +82,9 @@ export function ToolCallCard({
       {(code ?? status) && (
         <div className="flex min-w-0 items-baseline gap-2 font-mono">
           {prompt && <span className="select-none text-muted">$</span>}
-          <Tooltip label={code} className="block min-w-0 flex-1" disabled={!code || all}>
-            <span
-              className={cn(
-                'block text-primary',
-                all ? 'whitespace-pre-wrap break-words' : 'truncate',
-              )}
-            >
-              {all ? code : code?.split('\n')[0]}
-            </span>
-          </Tooltip>
+          <span className="min-w-0 flex-1 whitespace-pre-wrap break-words text-primary">
+            {code}
+          </span>
           {status && <span className="shrink-0 font-sans text-caption text-muted">{status}</span>}
         </div>
       )}
@@ -105,11 +96,7 @@ export function ToolCallCard({
           ))}
         </div>
       )}
-      {shown.trim() && (
-        <ToolOutput className={cn('mt-2 first:mt-0', all && 'max-h-96')}>
-          {linkify(shown)}
-        </ToolOutput>
-      )}
+      {shown.trim() && <ToolOutput className="mt-2 first:mt-0">{linkify(shown)}</ToolOutput>}
       {more && (
         <Button
           variant="ghost"
@@ -209,7 +196,7 @@ export function CommandLine({
         <Caret open={expanded} />
         {interrupted && <InterruptedTag />}
       </RowToggle>
-      <RowBody open={expanded}>
+      <RowBody open={expanded} scroll>
         <CommandCard
           command={command}
           output={output}

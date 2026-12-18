@@ -1,6 +1,5 @@
 import { useContext, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { githubPrUrl, PROVIDER_KINDS, type TranscriptEvent } from '@droidex/protocol';
-import { PROVIDER_LABELS } from '../../features/providers/providerIdentity';
+import { githubPrUrl, type TranscriptEvent } from '@droidex/protocol';
 import {
   droidexTool,
   humanizeToolName,
@@ -8,6 +7,7 @@ import {
   type DroidexTool,
   type LoadedTool,
 } from '../../lib/tools';
+import { pathFileName } from '../../lib/pathDisplay';
 import { Markdown } from '../Markdown';
 import { TranscriptImage } from '../media/TranscriptImage';
 import { Badge } from '../ui/Badge';
@@ -18,9 +18,18 @@ import { RemoteLinkIconsContext } from './LinkBadge';
 import { Caret, httpHref, linkify, openLink } from './primitives';
 import { ProjectTranscript } from './projectTranscript';
 import { ProseFileLinks } from './ProseFileLink';
-import { FailedRow, FailureMessage, ToolOutput, ToolPanel } from './row';
+import { FailedRow, FailureMessage, ToolOutput, ToolPanel, ToolScroll } from './row';
 import { ToolCallCard } from './commandCard';
 import { ToolActionsContext } from './toolActions';
+import { LIST_ITEMS_SHOWN, RecordList, RevealMore } from './toolLists';
+import {
+  fieldsOf,
+  harnessName,
+  isIdField,
+  readableScalar,
+  recordsOf,
+  type Fields,
+} from './toolValues';
 import { UsageCard } from './usageCard';
 
 /* What an expanded tool row shows: what the call was asked and what came of
@@ -28,23 +37,12 @@ import { UsageCard } from './usageCard';
    carry (a brief, a plan, a handoff); any other tool shows its arguments and
    its answer as labelled fields, never as raw JSON. Loaded on first expand. */
 
-type Fields = Record<string, unknown>;
-
-function fieldsOf(value: unknown): Fields {
-  return value && typeof value === 'object' && !Array.isArray(value) ? { ...value } : {};
-}
-
 function listOf(value: unknown): Fields[] {
   return Array.isArray(value) ? value.map(fieldsOf) : [];
 }
 
 function textOf(value: unknown): string | undefined {
   return typeof value === 'string' && value.trim() ? value.trim() : undefined;
-}
-
-function harnessName(value: unknown): string | undefined {
-  const kind = PROVIDER_KINDS.find((provider) => provider === value);
-  return kind ? PROVIDER_LABELS[kind] : undefined;
 }
 
 function clockTime(value: unknown): string | undefined {
@@ -111,11 +109,29 @@ function readableFailure(value: object): object {
 
 /* ── Labelled fields: any structured value, as words ── */
 
-// Longer or multi-line text reads as its own block under the label.
-const INLINE_TEXT_CHARS = 80;
-const LIST_ITEMS_SHOWN = 8;
-// Each "Show more" mounts at most this many more, so a huge list stays bounded.
-const LIST_ITEMS_PER_REVEAL = 25;
+const FIELDS_SHOWN = 4;
+const KEY_FIELDS = [
+  'delivery',
+  'status',
+  'state',
+  'title',
+  'name',
+  'query',
+  'provider',
+  'modelId',
+  'harness',
+  'model',
+  'prompt',
+  'error',
+  'message',
+  'text',
+  'summary',
+  'note',
+  'content',
+  'output',
+  'result',
+  'branch',
+];
 const NESTING_SHOWN = 2;
 
 // A list or object holding only blanks says nothing either.
@@ -132,21 +148,38 @@ function scalarText(value: unknown): string | undefined {
   return undefined;
 }
 
-function FieldValue({ value, depth }: { value: unknown; depth: number }) {
-  const scalar = scalarText(value);
-  if (scalar !== undefined) {
-    return scalar.length > INLINE_TEXT_CHARS || scalar.includes('\n') ? (
-      <p className="max-h-56 overflow-auto whitespace-pre-wrap break-words">{linkify(scalar)}</p>
-    ) : (
-      <span className="break-words tabular-nums">{linkify(scalar)}</span>
+// A value shows in full: the region around the detail is the one place that
+// previews and scrolls, so nothing inside it scrolls on its own.
+function DetailValue({ children, className }: { children: ReactNode; className?: string }) {
+  return (
+    <div className={cn('whitespace-pre-wrap break-words tabular-nums', className)}>{children}</div>
+  );
+}
+
+// An opened record line shows the record as the fields any object shows.
+function recordDetail(depth: number) {
+  return function RecordFields(record: Fields) {
+    return <FieldValue value={record} depth={depth} />;
+  };
+}
+
+// `name` is the field the value sits in, which says how to read it: a time, a harness, a path.
+function FieldValue({ value, depth, name = '' }: { value: unknown; depth: number; name?: string }) {
+  const scalar = readableScalar(name, value);
+  if (scalar !== undefined)
+    return (
+      <DetailValue>
+        <span title={scalar.full}>{linkify(scalar.text)}</span>
+      </DetailValue>
     );
-  }
   if (Array.isArray(value)) {
     const list: unknown[] = value;
     const items = list.filter((item) => !isBlank(item));
+    const records = recordsOf(items);
+    if (records) return <RecordList records={records} detail={recordDetail(depth)} />;
     const scalars = items.map(scalarText);
     if (scalars.every((item) => item !== undefined))
-      return <span className="break-words">{scalars.join(', ')}</span>;
+      return <FieldValue value={scalars.join(', ')} depth={depth} />;
     return <FieldItems items={items} depth={depth} />;
   }
   if (value && typeof value === 'object') {
@@ -154,37 +187,6 @@ function FieldValue({ value, depth }: { value: unknown; depth: number }) {
     return <FieldList value={fieldsOf(value)} depth={depth + 1} />;
   }
   return null;
-}
-
-// A long list shows its first items and reveals the rest a batch at a time,
-// never cut off. The control stays where it is, so keyboard focus stays on it:
-// it shows more while any remain, then folds the list back.
-function RevealMore({
-  total,
-  count,
-  setCount,
-}: {
-  total: number;
-  count: number;
-  setCount: (count: number) => void;
-}) {
-  if (total <= LIST_ITEMS_SHOWN) return null;
-  const rest = Math.max(0, total - count);
-  return (
-    <Button
-      variant="ghost"
-      size="sm"
-      labelClassName="tabular-nums"
-      onClick={() => {
-        setCount(rest > 0 ? count + LIST_ITEMS_PER_REVEAL : LIST_ITEMS_SHOWN);
-      }}
-    >
-      {rest === 0 && 'Show fewer'}
-      {rest > 0 && rest <= LIST_ITEMS_PER_REVEAL && `Show ${String(rest)} more`}
-      {rest > LIST_ITEMS_PER_REVEAL &&
-        `Show ${String(LIST_ITEMS_PER_REVEAL)} more · ${String(rest)} left`}
-    </Button>
-  );
 }
 
 function FieldItems({ items, depth }: { items: unknown[]; depth: number }) {
@@ -236,23 +238,73 @@ function FieldRow({ name, children }: { name: string; children: ReactNode }) {
 }
 
 function FieldList({ value, depth = 0 }: { value: Fields; depth?: number }) {
-  const shown = Object.entries(value).filter(([, item]) => !isBlank(item));
-  if (shown.length === 0) return null;
+  // A plain `ok: true` only repeats that the call worked.
+  const all = Object.entries(value).filter(
+    ([key, item]) => !isBlank(item) && !(key === 'ok' && item === true),
+  );
+  // Lists of records read best across the whole panel, ahead of the fields.
+  const lists = all.flatMap(([key, item]) => {
+    const records = recordsOf(item);
+    return records ? [{ key, records }] : [];
+  });
+  const entries = all.filter(([key]) => !lists.some((list) => list.key === key));
+  // A fixed start, not the first payload's size: a streamed call gains fields.
+  const [count, setCount] = useState(FIELDS_SHOWN);
+  if (all.length === 0) return null;
+  const ids = entries.filter(([key, item]) => isIdField(key, item));
+  const named = entries.filter((entry) => !ids.includes(entry));
+  const ordered = [
+    ...KEY_FIELDS.flatMap((key) => named.filter(([name]) => name === key)),
+    ...named.filter(([key]) => !KEY_FIELDS.includes(key)),
+    ...ids,
+  ];
   return (
-    <dl className="space-y-1">
-      {shown.map(([key, item]) => (
-        <FieldRow key={key} name={key}>
-          <FieldValue value={item} depth={depth} />
-        </FieldRow>
-      ))}
-    </dl>
+    <div className="space-y-2.5">
+      {lists.map(({ key, records }) =>
+        lists.length === 1 ? (
+          <RecordList key={key} records={records} detail={recordDetail(depth)} />
+        ) : (
+          <Section key={key} label={humanizeToolName(key)}>
+            <RecordList records={records} detail={recordDetail(depth)} />
+          </Section>
+        ),
+      )}
+      {ordered.length > 0 && (
+        <div className="space-y-1">
+          <dl className="space-y-1">
+            {ordered.slice(0, count).map(([key, item]) => (
+              <FieldRow key={key} name={key}>
+                <FieldValue value={item} depth={depth} name={key} />
+              </FieldRow>
+            ))}
+          </dl>
+          <RevealMore
+            total={ordered.length}
+            count={count}
+            setCount={setCount}
+            initialCount={FIELDS_SHOWN}
+          />
+        </div>
+      )}
+    </div>
   );
 }
 
 function AnswerView({ answer }: { answer: Answer }) {
   if (answer.kind === 'value') return <FieldValue value={answer.value} depth={0} />;
   if (answer.kind === 'none' || !answer.text) return null;
-  return <ToolOutput>{linkify(answer.text)}</ToolOutput>;
+  return (
+    <DetailValue className="font-mono text-code text-muted">{linkify(answer.text)}</DetailValue>
+  );
+}
+
+function callPreview(args: Fields, answer: Answer): ReactNode {
+  return (
+    <>
+      <FieldList value={args} />
+      <AnswerView answer={answer} />
+    </>
+  );
 }
 
 // With no call to say what a result answered, every field it returned shows,
@@ -267,7 +319,7 @@ function ResultEntries({ value }: { value: object }) {
       <dl className="space-y-1">
         {entries.slice(0, count).map(([key, item]) => (
           <FieldRow key={key} name={key}>
-            {isBlank(item) ? <Empty>None</Empty> : <FieldValue value={item} depth={1} />}
+            {isBlank(item) ? <Empty>None</Empty> : <FieldValue value={item} depth={1} name={key} />}
           </FieldRow>
         ))}
       </dl>
@@ -300,7 +352,7 @@ function FailedResult({ answer }: { answer: Answer }) {
   const value = readableFailure(answer.value);
   return (
     <FailedRow verb="Couldn't run a tool" message={errorWords(value) ?? ''}>
-      <ToolPanel className="max-h-60 overflow-y-auto text-body">
+      <ToolPanel className="text-body">
         <ResultEntries value={value} />
       </ToolPanel>
     </FailedRow>
@@ -313,15 +365,15 @@ export function ResultFields({ output, isError = false }: { output: string; isEr
   if (isError) return <FailedResult answer={answer} />;
   if (answer.kind !== 'value' && answer.kind !== 'text') return null;
   return (
-    <ToolPanel tone="recessed" className="text-body">
-      <div className="max-h-60 overflow-y-auto">
+    <ToolScroll>
+      <ToolPanel tone="recessed" className="text-body">
         {answer.kind === 'value' ? (
           <ResultEntries value={answer.value} />
         ) : (
           <ToolOutput tone="faint">{linkify(answer.text)}</ToolOutput>
         )}
-      </div>
-    </ToolPanel>
+      </ToolPanel>
+    </ToolScroll>
   );
 }
 
@@ -339,9 +391,14 @@ function Section({ label, children }: { label: string; children: ReactNode }) {
 // Tool text comes from models and files, not from the user: like a fetched
 // page, it never loads remote images, runs app fences, or turns paths into
 // controls, and a link in it never asks the host it names for an icon.
-function Prose({ text }: { text: string }) {
+// Quiet prose is someone else's reply quoted inside a tool row: its headings
+// read as bold lines of the same size, not as headings of this chat.
+const QUIET_PROSE =
+  'text-secondary [&_:is(h1,h2,h3,h4,h5,h6)]:mb-1 [&_:is(h1,h2,h3,h4,h5,h6)]:mt-3 [&_:is(h1,h2,h3,h4,h5,h6)]:text-prose [&_:is(h1,h2,h3,h4,h5,h6)]:font-semibold';
+
+function Prose({ text, quiet = false }: { text: string; quiet?: boolean }) {
   return (
-    <div className="max-h-60 overflow-auto">
+    <DetailValue className={cn('whitespace-normal text-prose', quiet && QUIET_PROSE)}>
       <RemoteLinkIconsContext.Provider value={false}>
         <ProseFileLinks>
           <Markdown allowGeneratedContent={false} allowImages={false}>
@@ -349,7 +406,7 @@ function Prose({ text }: { text: string }) {
           </Markdown>
         </ProseFileLinks>
       </RemoteLinkIconsContext.Provider>
-    </div>
+    </DetailValue>
   );
 }
 
@@ -365,9 +422,13 @@ function ProseSections({ fields, labels }: { fields: Fields; labels: [string, st
   });
 }
 
-function MetaLine({ parts }: { parts: (string | undefined)[] }) {
+function MetaLine({ parts, title }: { parts: (string | undefined)[]; title?: string }) {
   const shown = parts.filter(Boolean);
-  return shown.length > 0 ? <p className="text-caption text-muted">{shown.join(' · ')}</p> : null;
+  return shown.length > 0 ? (
+    <p title={title} className="text-caption text-muted">
+      {shown.join(' · ')}
+    </p>
+  ) : null;
 }
 
 function ExternalLink({ url, children }: { url: string; children: ReactNode }) {
@@ -759,7 +820,9 @@ function FieldRows({ rows }: { rows: [string, ReactNode][] }) {
       {shown.map(([label, value]) => (
         <div key={label} className="flex min-w-0 items-baseline gap-3">
           <dt className="w-28 shrink-0 truncate text-caption text-muted">{label}</dt>
-          <dd className="min-w-0 flex-1 break-words text-secondary">{value}</dd>
+          <dd className="min-w-0 flex-1 break-words text-secondary">
+            {typeof value === 'string' ? <DetailValue>{linkify(value)}</DetailValue> : value}
+          </dd>
         </div>
       ))}
     </dl>
@@ -919,6 +982,55 @@ function projectPreview(
   }
 }
 
+// Another chat as it stands: one line of where it is, what it waits on, and
+// the end of its last reply. Its id and exact values are in the line's hover.
+function SessionReadPreview({ result }: { result: Fields }) {
+  const harness = textOf(result.harness);
+  const effort = textOf(result.reasoningEffort);
+  const folder = textOf(result.folder);
+  const waiting = fieldsOf(result.waitingOn);
+  const questions = listOf(waiting.questions).flatMap((item) => textOf(item.question) ?? []);
+  const reply = textOf(result.lastReply);
+  const details = Object.entries(result).flatMap(([key, value]) => {
+    const readable = readableScalar(key, value);
+    return readable && key !== 'lastReply'
+      ? [`${humanizeToolName(key)}: ${readable.full ?? readable.text}`]
+      : [];
+  });
+  return (
+    <div className="space-y-2">
+      <MetaLine
+        title={details.join('\n')}
+        parts={[
+          textOf(result.status),
+          harness && (harnessName(harness) ?? harness),
+          textOf(result.modelId),
+          effort && `${humanizeToolName(effort)} effort`,
+          folder && pathFileName(folder),
+          readableScalar('updated', result.updated)?.text,
+        ]}
+      />
+      {'approval' in waiting && <p className="text-secondary">Waiting for your approval</p>}
+      {questions.map((question) => (
+        <p key={question} className="text-secondary">
+          Asks: {question}
+        </p>
+      ))}
+      {textOf(result.interrupted) && (
+        <p className="text-secondary">Interrupted: {textOf(result.interrupted)}</p>
+      )}
+      {reply && (
+        <Section
+          label={result.lastReplyTruncated === true ? 'End of its last reply' : 'Last reply'}
+        >
+          <Prose quiet text={reply} />
+        </Section>
+      )}
+      {textOf(result.transcript) && <Empty>{textOf(result.transcript)}</Empty>}
+    </div>
+  );
+}
+
 function chatPreview(
   tool: string,
   args: Fields,
@@ -927,13 +1039,6 @@ function chatPreview(
 ): ReactNode {
   const result = answer.kind === 'value' ? fieldsOf(answer.value) : {};
   switch (tool) {
-    case 'session_start':
-      return (
-        <div className="space-y-1.5">
-          {textOf(args.title) && <p className="text-primary">{textOf(args.title)}</p>}
-          {textOf(args.prompt) && <Prose text={textOf(args.prompt) ?? ''} />}
-        </div>
-      );
     case 'session_send': {
       const answers = Array.isArray(args.answers)
         ? args.answers.flatMap((a) => textOf(a) ?? [])
@@ -945,6 +1050,8 @@ function chatPreview(
         </div>
       );
     }
+    case 'session_read':
+      return <SessionReadPreview result={result} />;
     case 'check_limits':
       return <UsageCard result={result} readAt={event.endTs ?? event.ts} />;
     case 'pr_watch_set':
@@ -1059,7 +1166,7 @@ function secretRunOf(args: Fields, answer: Answer) {
 /* ── The detail ── */
 
 // A refusal reads as its words when that is all it says: plain text, or
-// `{ ok: false, error }`. One that says more shows every detail as a field.
+// `{ ok: false, error }`. One that says more opens the same field preview.
 function FailurePanel({ answer }: { answer: Answer }) {
   const value = answer.kind === 'value' ? readableFailure(answer.value) : undefined;
   // `ok: false` only repeats what the row already says.
@@ -1073,7 +1180,7 @@ function FailurePanel({ answer }: { answer: Answer }) {
   if (words !== undefined || details.length === 0) return <FailureMessage text={words ?? ''} />;
   return (
     <ToolPanel className="text-body">
-      <ResultEntries value={Array.isArray(value) ? value : Object.fromEntries(details)} />
+      <FieldValue value={Array.isArray(value) ? value : Object.fromEntries(details)} depth={0} />
     </ToolPanel>
   );
 }
@@ -1135,12 +1242,7 @@ export default function ToolDetail({
   } else if (droidex && !error) {
     body = droidexPreview(droidex, args, answer, event, project) ?? <AnswerView answer={answer} />;
   } else if (!droidex) {
-    body = (
-      <>
-        <FieldList value={args} />
-        {!error && <AnswerView answer={answer} />}
-      </>
-    );
+    body = callPreview(args, error ? { kind: 'none' } : answer);
   }
   return (
     <div ref={ref} className="space-y-1.5">

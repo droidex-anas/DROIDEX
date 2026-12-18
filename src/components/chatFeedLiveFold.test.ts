@@ -5,7 +5,8 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { MessageFeed } from './MessageFeed';
 import { buildFeed, sameFeedEvents, type FeedItem } from './chatFeed';
 import { buildGroupedFeed, liveExecutionTurnStart, liveTurnStart } from './chatFeedTurns';
-import { summarizeTools } from './transcript/rows';
+import { correlateResults, summarizeTools } from './transcript/rows';
+import { splitScriptSteps } from './transcript/scriptCard';
 import type { TranscriptEvent } from '@droidex/protocol';
 
 let seq = 0;
@@ -221,19 +222,27 @@ test('a running fold names the step it ends on until a note follows it', () => {
   assert.equal(step([userMsg('go'), killCall]), 'Stopping a script');
 });
 
-test('Script tool lines render raw JavaScript instead of escaped JSON and summarize cleanly', () => {
+test('a script row folds in the steps it ran and keeps its source behind a toggle', () => {
   const scriptCall = ev({
     kind: 'tool_call',
     toolUseId: 's1',
     toolName: 'Script',
     toolArgs: { script: '// Check package versions\nconst x = "ok";' },
   });
+  const stepCall = ev({
+    kind: 'tool_call',
+    toolUseId: 's1-step-1',
+    parentToolUseId: 's1',
+    toolName: 'Execute',
+    toolArgs: { summary: 'Read the lockfile', command: 'cat package-lock.json' },
+  });
+  const stepResult = ev({ kind: 'tool_result', toolUseId: 's1-step-1', text: '{}' });
   const scriptResult = ev({
     kind: 'tool_result',
     toolUseId: 's1',
     text: 'done',
   });
-  const events = [userMsg('check configs'), scriptCall, scriptResult];
+  const events = [userMsg('check configs'), scriptCall, stepCall, stepResult, scriptResult];
   const detailed = renderToStaticMarkup(
     createElement(MessageFeed, {
       events,
@@ -244,11 +253,115 @@ test('Script tool lines render raw JavaScript instead of escaped JSON and summar
   );
   assert.match(detailed, /Ran script/);
   assert.match(detailed, /Check package versions/);
-  assert.match(detailed, /Show all/);
+  assert.match(detailed, /Read the lockfile/);
+  assert.match(detailed, />1 step</);
+  assert.match(detailed, />Script</);
+  assert.doesNotMatch(detailed, /cat package-lock\.json/, 'a step is not a command row of its own');
   assert.doesNotMatch(detailed, /\{&quot;script&quot;/);
-  assert.equal(summarizeTools([scriptCall], false).label, 'Ran 1 script');
+  assert.equal(summarizeTools([scriptCall, stepCall, stepResult], false).label, 'Ran 1 script');
   assert.equal(summarizeTools([scriptCall], true).label, 'Running 1 script');
   assert.equal(summarizeTools([read(), scriptCall], false).label, 'Explored tmp/live.ts, 1 script');
+});
+
+test('a script keeps its steps across thinking and edits between them', () => {
+  const scriptCall = ev({
+    kind: 'tool_call',
+    toolUseId: 's2',
+    toolName: 'Script',
+    toolArgs: { script: '// Tidy' },
+  });
+  const step = (id: string, toolName: string, toolArgs: unknown) => [
+    ev({ kind: 'tool_call', toolUseId: id, parentToolUseId: 's2', toolName, toolArgs }),
+    ev({ kind: 'tool_result', toolUseId: id, text: 'ok' }),
+  ];
+  const events = [
+    userMsg('tidy'),
+    scriptCall,
+    ...step('a', 'Read', { file_path: '/a.ts' }),
+    ev({ kind: 'thinking', text: 'Next the edit.' }),
+    ...step('b', 'Edit', { file_path: '/a.ts', old_string: 'x', new_string: 'y' }),
+    ...step('c', 'Read', { file_path: '/b.ts' }),
+    ev({ kind: 'tool_result', toolUseId: 's2', text: 'done' }),
+  ];
+  const feed = buildFeed(events);
+  const tools = feed.filter((item) => item.type === 'tools');
+  assert.equal(tools.length, 1);
+  assert.equal(tools[0].type === 'tools' && tools[0].events.length, 6);
+  assert.ok(
+    feed.some((item) => item.type === 'diff'),
+    'an edit the script made keeps its own diff',
+  );
+});
+
+test('a step result stays with its own call when a later call reuses the id', () => {
+  const scriptCall = ev({ kind: 'tool_call', toolUseId: 's3', toolName: 'Script', toolArgs: {} });
+  const stepCall = ev({
+    kind: 'tool_call',
+    toolUseId: 'r',
+    parentToolUseId: 's3',
+    toolName: 'Execute',
+    toolArgs: { command: 'echo one' },
+  });
+  const first = ev({ kind: 'tool_result', toolUseId: 'r', text: 'FIRST' });
+  const later = ev({
+    kind: 'tool_call',
+    toolUseId: 'r',
+    toolName: 'Execute',
+    toolArgs: { command: 'echo two' },
+  });
+  const second = ev({ kind: 'tool_result', toolUseId: 'r', text: 'SECOND' });
+  const feed = buildFeed([userMsg('a'), scriptCall, stepCall, first, userMsg('b'), later, second]);
+  const groups = feed.flatMap((item) => (item.type === 'tools' ? [item.events] : []));
+  assert.equal(groups.length, 2);
+  assert.ok(groups[0].includes(first) && !groups[0].includes(second));
+  assert.ok(groups[1].includes(later) && groups[1].includes(second));
+  // In one group, and with the script's own id reused by a later script.
+  const sameGroup = splitScriptSteps([scriptCall, stepCall, first, later, second]);
+  assert.equal(sameGroup.stepsOf.get(scriptCall)?.[0].result, first);
+  assert.ok(sameGroup.shown.includes(second));
+  const again = ev({ kind: 'tool_call', toolUseId: 's3', toolName: 'Script', toolArgs: {} });
+  const againStep = ev({
+    kind: 'tool_call',
+    toolUseId: 'r2',
+    parentToolUseId: 's3',
+    toolName: 'Execute',
+    toolArgs: {},
+  });
+  const twice = splitScriptSteps([scriptCall, stepCall, first, again, againStep]);
+  assert.deepEqual(
+    twice.stepsOf.get(scriptCall)?.map((step) => step.call),
+    [stepCall],
+  );
+  assert.deepEqual(
+    twice.stepsOf.get(again)?.map((step) => step.call),
+    [againStep],
+  );
+  // A worker's command reusing a lead step's id, with a thinking row between.
+  const workerCall = ev({
+    kind: 'tool_call',
+    sourceSessionId: 'worker',
+    toolUseId: 'r',
+    toolName: 'Execute',
+    toolArgs: { command: 'echo worker' },
+  });
+  const workerResult = ev({ kind: 'tool_result', sourceSessionId: 'worker', toolUseId: 'r' });
+  const leadResult = ev({ kind: 'tool_result', toolUseId: 'r', text: 'LEAD' });
+  const mixed = buildFeed([
+    scriptCall,
+    stepCall,
+    ev({ kind: 'thinking', text: 'Meanwhile.' }),
+    workerCall,
+    workerResult,
+    leadResult,
+  ]).flatMap((item) => (item.type === 'tools' ? [item.events] : []));
+  assert.ok(mixed[0].includes(leadResult) && !mixed[0].includes(workerResult));
+  assert.ok(mixed[1].includes(workerCall) && !mixed[1].includes(leadResult));
+  // Two scripts reusing an outer id in one group each keep their own output.
+  const out1 = ev({ kind: 'tool_result', toolUseId: 's3', text: 'ONE' });
+  const out2 = ev({ kind: 'tool_result', toolUseId: 's3', text: 'TWO' });
+  const { resultByCall } = correlateResults([scriptCall, out1, again, out2]);
+  assert.equal(resultByCall.get(scriptCall), out1);
+  assert.equal(resultByCall.get(again), out2);
 });
 
 test('image reads count distinct pictures and keep mixed or failed reads out of Viewed', () => {

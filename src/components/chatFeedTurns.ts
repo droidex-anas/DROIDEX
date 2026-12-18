@@ -14,7 +14,7 @@ import {
 } from './chatFeed';
 import { liveStep } from './chatFeedLiveStep';
 import { isAutomationProposalCall } from '../features/automations/toolNames';
-import { isProjectUpdateCall, postedProjectUpdates } from '../lib/tools';
+import { isProjectUpdateCall, isSpawnCall, postedProjectUpdates } from '../lib/tools';
 import { chatNotices } from './transcript/chatNoticeText';
 import type { ProjectSteps } from './transcript/projectTranscript';
 import type { PullRequestTurn } from './pullRequestTurn';
@@ -419,13 +419,16 @@ function staysTopLevel(
   // A failed tool/result must stay visible after the turn completes instead of
   // being buried in a collapsed "Worked for …" group (classifier intent).
   if (it.type === 'error') return true;
-  // Proposals are review surfaces, and a Project lead's updates are its words
-  // to the user, not hidden execution detail.
+  // Proposals are review surfaces, a started chat is someone brought in, and a
+  // Project lead's updates are its words to the user, not hidden execution detail.
   if (it.type === 'tools')
     return (
       project?.isStepRun(it.events) === true ||
       it.events.some(
-        (event) => isAutomationProposalCall(event) || (!updatesFold && isProjectUpdateCall(event)),
+        (event) =>
+          isAutomationProposalCall(event) ||
+          isSpawnCall(event) ||
+          (!updatesFold && isProjectUpdateCall(event)),
       )
     );
   // The user heard this. Folding it into "Worked for …" would hide half of the

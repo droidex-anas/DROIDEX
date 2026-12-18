@@ -21,6 +21,7 @@ import {
   formatDuration,
   parseTodos,
   isListingTool,
+  isFileExploration,
   isScriptTool,
   isWebSearchTool,
   isWebFetchTool,
@@ -31,7 +32,7 @@ import { classifyEvent } from '../../lib/transcript';
 import { compactPath } from '../../lib/pathDisplay';
 import { StreamingCaret } from '../StreamingCaret';
 import { Caret, ChatSkeleton, Expand, linkify, useElapsed } from './primitives';
-import { FailedRow, RowBody, RowToggle, ToolOutput, ToolPanel } from './row';
+import { FailedRow, RowBody, RowToggle, ToolOutput, ToolPanel, ToolScroll } from './row';
 import { CommandCard, CommandLine } from './commandCard';
 import { TranscriptImage } from '../media/TranscriptImage';
 import { ProjectTranscript } from './projectTranscript';
@@ -41,6 +42,8 @@ import { SkillCard } from './skillCard';
 import { LazyBoundary } from '../ui/LazyBoundary';
 import { isQuestionTool, QuestionLine } from './questionLine';
 import { WebFetchCard, WebSearchCard } from './webCards';
+import { ScriptLine, splitScriptSteps } from './scriptCard';
+import { toolCallIndexKey } from '../../lib/transcriptIngestion';
 
 // A structured result whose call is out of view, as labelled fields.
 const ResultFields = lazy(() =>
@@ -151,7 +154,7 @@ function countToolCall(counts: ActivityCounts, e: TranscriptEvent): void {
     return;
   }
   const { cat, detail } = toolMeta(e.toolName, e.toolArgs);
-  if (cat === 'read') {
+  if (cat === 'read' && isFileExploration(e.toolName, e.toolArgs, cat)) {
     counts.file++;
     // A lone read is named only when it read a file; a directory listing
     // (LS, list_directory) is still "1 file", never "Explored src".
@@ -162,7 +165,7 @@ function countToolCall(counts: ActivityCounts, e: TranscriptEvent): void {
         counts.imagePaths.add(detail);
       }
     }
-  } else if (cat === 'search') counts.search++;
+  } else if (cat === 'search' && isFileExploration(e.toolName, e.toolArgs, cat)) counts.search++;
   else if (cat === 'exec') counts.command++;
   else if (cat === 'web') counts.page++;
   else if (cat === 'task') counts.task++;
@@ -207,6 +210,8 @@ export function summarizeTools(
   live = false,
 ): { label: string; icon: IconComponent } {
   const counts = emptyCounts();
+  // A script's steps are part of the script, not calls of their own.
+  events = splitScriptSteps(events).shown;
   for (const e of events) {
     if (e.kind === 'tool_call') countToolCall(counts, e);
   }
@@ -267,34 +272,39 @@ export function correlateResults(events: TranscriptEvent[]): {
 } {
   const resultByCall = new Map<TranscriptEvent, TranscriptEvent>();
   const consumed = new Set<TranscriptEvent>();
-  const resultById = new Map<string, TranscriptEvent>();
-  for (const e of events)
-    if (e.kind === 'tool_result' && e.toolUseId) resultById.set(e.toolUseId, e);
-  let unmatchedIdlessCalls = 0;
-  for (let i = 0; i < events.length; i++) {
-    const call = events[i];
-    if (call.kind === 'tool_result' && !call.toolUseId) {
-      unmatchedIdlessCalls = Math.max(0, unmatchedIdlessCalls - 1);
-    }
-    if (call.kind !== 'tool_call') continue;
-    let result: TranscriptEvent | undefined;
-    if (call.toolUseId) {
-      result = resultById.get(call.toolUseId);
-    } else {
-      unmatchedIdlessCalls++;
-      const next = events.at(i + 1);
-      // Multiple outstanding calls cannot be correlated safely without IDs.
-      if (unmatchedIdlessCalls === 1 && next?.kind === 'tool_result' && !next.toolUseId) {
-        result = next;
-      }
-    }
-    if (!result || consumed.has(result)) continue;
+  const attach = (call: TranscriptEvent, result: TranscriptEvent) => {
     // A failed plan result must surface (the checklist cannot convey a failure),
     // so it is left unconsumed. Every other result — success or failure —
     // attaches to its call so a failure folds into the tool card as an "error".
-    if (result.isError && classifyEvent(call) === 'plan_update') continue;
+    if (result.isError && classifyEvent(call) === 'plan_update') return;
+    const previous = resultByCall.get(call);
+    if (previous) consumed.delete(previous);
     if (classifyEvent(call) !== 'plan_update') resultByCall.set(call, result);
     consumed.add(result);
+  };
+  // As the feed pairs them: a result answers the latest call with its id from
+  // the same source, so a reused id never takes another call's output.
+  const latestCall = new Map<string, TranscriptEvent>();
+  let unmatchedIdlessCalls = 0;
+  for (let i = 0; i < events.length; i++) {
+    const e = events[i];
+    const key = e.toolUseId ? toolCallIndexKey(e.sourceSessionId, e.toolUseId) : undefined;
+    if (e.kind === 'tool_result') {
+      const call = key ? latestCall.get(key) : undefined;
+      if (call) attach(call, e);
+      if (!key) unmatchedIdlessCalls = Math.max(0, unmatchedIdlessCalls - 1);
+      continue;
+    }
+    if (e.kind !== 'tool_call') continue;
+    if (key) {
+      latestCall.set(key, e);
+      continue;
+    }
+    unmatchedIdlessCalls++;
+    const next = events.at(i + 1);
+    // Multiple outstanding calls cannot be correlated safely without IDs.
+    if (unmatchedIdlessCalls === 1 && next?.kind === 'tool_result' && !next.toolUseId)
+      attach(e, next);
   }
   return { resultByCall, consumed };
 }
@@ -323,7 +333,7 @@ function gatherExplorationRun(
     }
     if (next.kind !== 'tool_call' || classifyEvent(next) === 'plan_update') break;
     const { cat } = toolMeta(next.toolName, next.toolArgs);
-    if (cat !== 'read' && cat !== 'search') break;
+    if (!isFileExploration(next.toolName, next.toolArgs, cat)) break;
     run.push({ event: next, result: resultByCall.get(next) });
     end++;
   }
@@ -491,11 +501,12 @@ function foldStepRuns(rows: ToolRow[]): ReactNode[] {
 // Reads and searches render visual-only rows (file chips, no raw body), and a
 // consecutive burst of them merges into a single row.
 export function renderToolEvents(
-  events: TranscriptEvent[],
+  all: TranscriptEvent[],
   live = false,
   detailed = false,
   onOpenReviewFile?: OpenReviewFileHandler,
 ): ReactNode[] {
+  const { shown: events, stepsOf } = splitScriptSteps(all);
   const rows: ToolRow[] = [];
   const pushRow = (node: ReactElement, step?: ToolRow['step']) => {
     rows.push({ key: node.key ?? String(rows.length), node, step });
@@ -525,7 +536,22 @@ export function renderToolEvents(
       const { cat, detail } = toolMeta(e.toolName, e.toolArgs);
       // WebSearch's name matches the generic /search/ category, so route it by
       // name (not cat) to the readable result-card renderer.
-      if (isQuestionTool(e.toolName)) {
+      if (isScriptTool(e.toolName)) {
+        pushRow(
+          <ScriptLine
+            key={e.id}
+            event={e}
+            steps={stepsOf.get(e) ?? []}
+            output={result?.text}
+            images={result?.images}
+            error={isError}
+            interrupted={interrupted}
+            running={running}
+            forceOpen={detailed}
+          />,
+          step,
+        );
+      } else if (isQuestionTool(e.toolName)) {
         pushRow(
           <QuestionLine
             key={e.id}
@@ -583,15 +609,16 @@ export function renderToolEvents(
         // a one-line row that expands to it (a live call shimmers until done).
         pushRow(
           detailed ? (
-            <CommandCard
-              key={e.id}
-              command={command}
-              output={result?.text ?? e.text}
-              images={result?.images}
-              error={isError}
-              interrupted={interrupted}
-              running={running}
-            />
+            <RowBody key={e.id} open scroll under="flush">
+              <CommandCard
+                command={command}
+                output={result?.text ?? e.text}
+                images={result?.images}
+                error={isError}
+                interrupted={interrupted}
+                running={running}
+              />
+            </RowBody>
           ) : (
             <CommandLine
               key={e.id}
@@ -606,7 +633,7 @@ export function renderToolEvents(
           ),
           step,
         );
-      } else if (cat === 'search' || cat === 'read') {
+      } else if (isFileExploration(e.toolName, e.toolArgs, cat)) {
         // A burst of consecutive reads/searches is one exploration gesture and
         // renders as a single row with every file pooled into one chip rail.
         // Keyed by the run's first call, so a live row growing into a burst
@@ -650,9 +677,11 @@ export function renderToolEvents(
     const plain = failed ? (
       <FailedRow key={e.id} verb="Couldn't run a tool" message={body} />
     ) : (
-      <ToolPanel key={e.id} tone="recessed">
-        <ToolOutput tone="faint">{linkify(body)}</ToolOutput>
-      </ToolPanel>
+      <ToolScroll key={e.id}>
+        <ToolPanel tone="recessed">
+          <ToolOutput tone="faint">{linkify(body)}</ToolOutput>
+        </ToolPanel>
+      </ToolScroll>
     );
     // Only text that looks like JSON waits on the detail chunk; plain text, and
     // a log line like "[INFO] ready", shows at once.

@@ -223,6 +223,9 @@ function normalizeToolCallEvent(
 ): NormalizedEvent | null {
   const toolUse =
     ev.type === 'tool_call' ? { id: ev.toolUseId, name: ev.name, input: ev.input } : ev.toolUse;
+  // A script's own calls stream as calls too, each naming the Script call it ran in.
+  const parentToolUseId =
+    ev.type === 'tool_call_delta' ? ev.toolUse.scriptExecution?.outerToolUseId : undefined;
   const toolUseId = toolUseIdFrom(toolUse.id, metadata.eventToolUseId);
   if (!toolUseId && !toolUse.name) return null;
   const toolProvenance = canvasToolProvenance(toolUse.name, toolUseId);
@@ -240,6 +243,7 @@ function normalizeToolCallEvent(
       // collapse the many streaming deltas of one call into a single event
       // (matching the replay path, which derives one block per tool-use).
       ...(toolUseId ? { toolUseId } : {}),
+      ...(parentToolUseId ? { parentToolUseId } : {}),
     }),
     ...(toolProvenance ? { toolProvenance } : {}),
     ...(childSession ? { childSession } : {}),

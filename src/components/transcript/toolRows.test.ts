@@ -56,6 +56,26 @@ const agents = () => pair('droidex-project___list_agents', {}, '{"tasks":[]}');
 const handoff = (task: string) =>
   pair('droidex-project___read_handoff', { task }, JSON.stringify({ task, content: 'ok' }));
 
+test('MCP reads and in-flight calls keep their details reachable', () => {
+  const read = pair('Read', { file_path: 'src/main.tsx' }, '// main');
+  const issues = pair(
+    'mcp__github__list_issues',
+    { owner: 'example', repo: 'app' },
+    '{"issues":[1]}',
+  );
+  const out = html([...read, ...issues]);
+  assert.match(out, />main\.tsx</);
+  assert.match(out, /aria-expanded="false"[^>]*>[^]*?>Read</);
+  assert.doesNotMatch(out, /1 file</);
+
+  const [update] = pair(
+    'droidex_automations___automation_update',
+    { prompt: 'Check the build' },
+    '',
+  );
+  assert.match(html([update], true), /aria-expanded="false"[^>]*>[^]*?>Updating automation</);
+});
+
 test('more than three lookups in a row fold into one line; three stay as rows', () => {
   const folded = html([...agents(), ...handoff('T1'), ...agents(), ...handoff('T2')]);
   assert.match(folded, /Checked on the workers twice, read 2 handoffs/);
@@ -84,7 +104,7 @@ test('a failed call that its retry recovered shows only the retry', () => {
   ];
   const out = html(events);
   assert.doesNotMatch(out, /Couldn/);
-  assert.equal(out.match(/handoff/gi)?.length, 1);
+  assert.equal(out.match(/>[^<>]*handoff[^<>]*</gi)?.length, 1);
 
   // While the retry is still running, the failure is not final either.
   const inFlight = [
@@ -215,4 +235,27 @@ test('in a Project, a tool that got through later hides its failures, and one th
     steps(pair('ToolSearch', { query: 'select:droidex-project___report,Read,Edit' }, 'Loaded.')),
     /Loaded Read, Edit/,
   );
+});
+
+test('detailed scripts, commands and stray output all open as a fixed-height preview', () => {
+  const long = Array.from({ length: 80 }, (_, line) => `line ${String(line)}`).join('\n');
+  const [, stray] = pair('Read', {}, long);
+  const out = renderToStaticMarkup(
+    createElement(
+      ProjectTranscript.Provider,
+      { value: projectTranscript },
+      ...renderToolEvents(
+        [
+          ...pair('Script', { script: long }, long),
+          ...pair('Execute', { command: long }, long),
+          stray,
+        ],
+        false,
+        true,
+      ),
+    ),
+  );
+  const regions = out.split('aria-label="Tool details"').length - 1;
+  assert.equal(regions, 3);
+  assert.equal(out.match(/class="rounded-lg max-h-32 overflow-hidden"/g)?.length, regions);
 });

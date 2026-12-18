@@ -1,7 +1,9 @@
-import { useState, type HTMLAttributes, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type HTMLAttributes, type ReactNode } from 'react';
 import { AlertTriangle } from '@droidex/icons';
 import { stripAnsi } from '../../lib/tools';
+import { Button } from '../ui/Button';
 import { cn } from '../ui/cn';
+import { useScrolling } from '../ui/useScrolling';
 import { Caret, Expand, firstLine, linkify } from './primitives';
 
 // One anatomy for the transcript's tool and step rows
@@ -89,7 +91,7 @@ function failureWords(text: string): string {
 export function FailureMessage({ text }: { text: string }) {
   return (
     <ToolPanel>
-      <p className="max-h-56 overflow-auto whitespace-pre-wrap break-words text-body text-secondary">
+      <p className="whitespace-pre-wrap break-words text-body text-secondary">
         {linkify(failureWords(text) || 'The call failed without saying why.')}
       </p>
     </ToolPanel>
@@ -131,7 +133,9 @@ export function FailedRow({
         {line}
         <Caret open={open} />
       </RowToggle>
-      <RowBody open={open}>{more}</RowBody>
+      <RowBody open={open} scroll>
+        {more}
+      </RowBody>
     </div>
   );
 }
@@ -159,21 +163,96 @@ export function RowEnd({ children }: { children: ReactNode }) {
 }
 
 // Where a row's label starts: after an icon, or after an agent's avatar.
-const BODY_INSET = { icon: 'pl-5', avatar: 'pl-6' } as const;
+const BODY_INSET = { icon: 'mt-1.5 pl-5', avatar: 'mt-1.5 pl-6', flush: '' } as const;
+
+// An opened tool detail first shows a 128px preview that does not scroll; more
+// opens it to 224px, past which it scrolls inside itself.
+const PREVIEW_PX = 128;
+
+/** Every opened tool detail: a still preview that fades out when there is
+ *  more, then, on "Show more" or a double-click, one 224px scroll region. */
+export function ToolScroll({ active = true, children }: { active?: boolean; children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
+  const [expanded, setExpanded] = useState(false);
+  const [overflows, setOverflows] = useState(false);
+  useScrolling(ref, active && expanded);
+  // The content box reports its real height whatever the cap, including when
+  // lazy detail or an image settles later.
+  useEffect(() => {
+    const content = contentRef.current;
+    if (!content) return;
+    const observer = new ResizeObserver(([entry]) => {
+      const over = entry.contentRect.height > PREVIEW_PX;
+      setOverflows(over);
+      if (!over) setExpanded(false);
+    });
+    observer.observe(content);
+    return () => {
+      observer.disconnect();
+    };
+  }, []);
+  const previewing = overflows && !expanded;
+  return (
+    <div>
+      <div
+        ref={ref}
+        role="region"
+        aria-label="Tool details"
+        tabIndex={expanded ? 0 : undefined}
+        onDoubleClick={() => {
+          if (previewing) setExpanded(true);
+        }}
+        // Tabbing to a link under the fade opens the region, so focus never
+        // lands on something the preview hides.
+        onFocus={() => {
+          if (previewing) setExpanded(true);
+        }}
+        className={cn(
+          'rounded-lg',
+          expanded ? 'max-h-56 overflow-y-auto overscroll-contain' : 'max-h-32 overflow-hidden',
+          previewing && 'preview-fade',
+        )}
+      >
+        <div ref={contentRef} className="flow-root">
+          {children}
+        </div>
+      </div>
+      {overflows && (
+        <Button
+          variant="ghost"
+          size="sm"
+          aria-expanded={expanded}
+          className="mt-0.5"
+          onClick={() => {
+            if (expanded) ref.current?.scrollTo({ top: 0 });
+            setExpanded(!expanded);
+          }}
+        >
+          {expanded ? 'Show less' : 'Show more'}
+        </Button>
+      )}
+    </div>
+  );
+}
 
 /** What a row opens onto, under its label column. */
 export function RowBody({
   open,
   under = 'icon',
+  scroll = false,
   children,
 }: {
   open: boolean;
   under?: keyof typeof BODY_INSET;
+  scroll?: boolean;
   children: ReactNode;
 }) {
   return (
     <Expand open={open}>
-      <div className={`mt-1.5 ${BODY_INSET[under]}`}>{children}</div>
+      <div className={BODY_INSET[under]}>
+        {scroll ? <ToolScroll active={open}>{children}</ToolScroll> : children}
+      </div>
     </Expand>
   );
 }
@@ -217,7 +296,7 @@ const OUTPUT_TONE = {
   faint: 'text-muted/80',
 } as const;
 
-/** Captured text, as the tool wrote it; long output scrolls inside the panel. */
+/** Captured text, as the tool wrote it; the ToolScroll around it caps its height. */
 export function ToolOutput({
   tone = 'muted',
   command = false,
@@ -235,8 +314,8 @@ export function ToolOutput({
     <pre
       {...rest}
       className={cn(
-        'overflow-auto font-mono text-code',
-        command ? 'max-h-32 whitespace-pre' : 'max-h-56 whitespace-pre-wrap break-words',
+        'font-mono text-code',
+        command ? 'max-h-32 overflow-auto whitespace-pre' : 'whitespace-pre-wrap break-words',
         OUTPUT_TONE[tone],
         className,
       )}
