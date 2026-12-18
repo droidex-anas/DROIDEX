@@ -29,6 +29,7 @@ export default function HarnessSegments({
       label="Harness"
       fill
       nameChosen
+      reselectable
       value={provider}
       onChange={onSelect}
       options={PROVIDER_KINDS.filter((kind) => providerEnabled(kind, enabledAgents)).map(
