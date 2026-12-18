@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import type { HarnessModels } from '../hooks/persistedUiPreferences';
+import { emptyHarnessModels, type HarnessModels } from '../hooks/persistedUiPreferences';
 import {
+  effectiveSideChatSettings,
   promptWithSideChatReplies,
   sideChatPromptFromCommand,
   sideChatSettings,
@@ -26,11 +27,11 @@ const source = sessionSummary('source', {
 });
 
 const harnessModels: HarnessModels = {
+  ...emptyHarnessModels(),
   droid: { modelId: 'droid-default', reasoning: 'low' },
   claude: { modelId: 'claude-default', reasoning: 'medium' },
   codex: { modelId: 'gpt-default', reasoning: 'medium' },
-  devin: {},
-  opencode: {},
+  grok: { modelId: 'grok-default', reasoning: 'high' },
 };
 
 test('a side chat runs on its source harness and model unless another is picked', () => {
@@ -47,6 +48,25 @@ test('a side chat runs on its source harness and model unless another is picked'
   });
   const picked = { provider: 'codex' as const, modelId: 'gpt-mini' };
   assert.deepEqual(sideChatSettings(source, picked, harnessModels), picked);
+});
+
+test('a hidden side-chat default moves to a chosen runnable harness', () => {
+  const statuses = [
+    { provider: 'claude' as const, readiness: 'ready' as const, models: [] },
+    { provider: 'grok' as const, readiness: 'ready' as const, models: [] },
+  ];
+  assert.deepEqual(
+    effectiveSideChatSettings(source, undefined, harnessModels, statuses, ['grok']),
+    { provider: 'grok', modelId: 'grok-default', reasoningEffort: 'high' },
+  );
+  assert.deepEqual(
+    effectiveSideChatSettings(source, { provider: 'claude' }, harnessModels, statuses, ['grok']),
+    { provider: 'grok', modelId: 'grok-default', reasoningEffort: 'high' },
+  );
+  assert.deepEqual(
+    effectiveSideChatSettings(source, undefined, harnessModels, statuses, undefined),
+    { provider: 'claude', modelId: 'claude-opus', reasoningEffort: 'high' },
+  );
 });
 
 test('side-chat answers ride after the prompt in a block the sidecar strips on replay', () => {

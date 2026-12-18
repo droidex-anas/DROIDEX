@@ -2,6 +2,7 @@
 // actually type ("play sound", "theme", "autonomy"). Used by the settings shell
 // to filter the nav, jump to the right screen, and list matching controls.
 
+import { PROVIDERS, PROVIDER_KINDS } from '@droidex/protocol';
 import {
   FINISH_NOTIFICATION_TEST_ACTION,
   FINISH_NOTIFICATION_TOGGLES,
@@ -39,6 +40,14 @@ function e(tab: SettingsTab, label: string, keywords: string[] = []): SettingsSe
 }
 
 const SHORTCUT_KEYWORDS = ['hotkeys', 'keymap', 'bindings', 'shortcuts', 'cmd'];
+const HARNESS_MODEL_KEYWORDS = [
+  ...new Set(
+    PROVIDER_KINDS.flatMap((kind) => [
+      PROVIDERS[kind].label.toLowerCase(),
+      PROVIDERS[kind].shortLabel.toLowerCase(),
+    ]),
+  ),
+];
 
 /** Indexed settings content for every tab, plus each tab's name and common aliases. */
 const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
@@ -203,11 +212,7 @@ const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     'default model',
     'reasoning effort',
     'harness',
-    'droid',
-    'claude code',
-    'codex',
-    'devin',
-    'opencode',
+    ...HARNESS_MODEL_KEYWORDS,
     'new chat model',
   ]),
   e('Configuration', 'Tool activity', [

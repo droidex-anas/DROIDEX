@@ -77,5 +77,5 @@ test('a mode names its consequence only where the harness qualifies it', () => {
     autonomyConsequence('opencode', 'low') ?? '',
     /commands and other actions still ask/,
   );
-  assert.match(autonomyConsequence('opencode', 'high') ?? '', /mode switches still ask/);
+  assert.match(autonomyConsequence('opencode', 'high') ?? '', /other actions still ask/);
 });

@@ -6,6 +6,7 @@ import { automationBridgeEventSchema, automationSnapshotSchema } from './automat
 import { canvasEventSchema } from './canvas.js';
 import { finiteNum, nonEmptyStr, nonNegInt, plainRecord, posInt } from './primitives.js';
 import { PROJECT_TOOL_SETS } from '../projects.js';
+import { HARNESS_CLI_PROVIDER_KINDS } from '../providers.js';
 import {
   projectFileResultSchema,
   projectFilesResultSchema,
@@ -455,7 +456,7 @@ const environmentReportSchema = z.object({
   availableChannels: z.array(z.string()),
 });
 
-export const harnessCliProviderSchema = z.enum(['claude', 'codex', 'devin', 'opencode']);
+export const harnessCliProviderSchema = z.enum(HARNESS_CLI_PROVIDER_KINDS);
 export const harnessInstallSourceSchema = z.enum(['homebrew', 'npm', 'native', 'chatgpt']);
 
 export const harnessCliStateSchema = z.discriminatedUnion('installed', [
@@ -467,6 +468,7 @@ export const harnessCliStateSchema = z.discriminatedUnion('installed', [
     source: harnessInstallSourceSchema,
     version: z.string().optional(),
     updating: z.boolean(),
+    updatable: z.boolean(),
     updateError: z.string().optional(),
   }),
 ]);

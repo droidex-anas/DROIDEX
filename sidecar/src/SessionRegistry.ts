@@ -70,10 +70,10 @@ export interface SessionRegistryDependencies {
 
 export class SessionRegistry<TLive extends RegisteredSession> {
   private readonly sessions = new Map<string, TLive>();
-  // Canonical stored-summary mutations read, persist, then publish; without
-  // serialization a concurrent writer can persist a pre-reanchor cwd into the
-  // same durability boundary and silently revert the move.
-  private storedSummaryMutations: Promise<unknown> = Promise.resolve();
+  // Registration and closed-summary mutations share one strict persistence
+  // queue; overlapping writes through the same durability boundary otherwise
+  // invalidate each other before either canonical state is durable.
+  private strictSummaryMutations: Promise<unknown> = Promise.resolve();
   private readonly pendingStrictWrites = new Map<string, SessionSummary>();
   private readonly publishedLiveSummaries = new Map<string, SessionSummary>();
   private readonly summariesAwaitingDurability = new Map<
@@ -92,16 +92,23 @@ export class SessionRegistry<TLive extends RegisteredSession> {
 
   constructor(private readonly dependencies: SessionRegistryDependencies) {}
 
-  private serializeStoredSummaryMutation<T>(mutation: () => Promise<T>): Promise<T> {
-    const result = this.storedSummaryMutations.then(mutation, mutation);
-    this.storedSummaryMutations = result.then(
+  private serializeStrictSummaryMutation<T>(mutation: () => Promise<T>): Promise<T> {
+    const result = this.strictSummaryMutations.then(mutation, mutation);
+    this.strictSummaryMutations = result.then(
       () => undefined,
       () => undefined,
     );
     return result;
   }
 
-  async register(liveSession: TLive, assertCurrent?: () => void): Promise<void> {
+  // `assertCurrent` must stay pure: it also runs before durability work so a
+  // stale resume never writes its provider binding. `beforePublish` runs once
+  // the write is durable, synchronously with the live session becoming visible.
+  async register(
+    liveSession: TLive,
+    assertCurrent?: () => void,
+    beforePublish?: () => void,
+  ): Promise<void> {
     // Runtime boundary guard: live session data can carry a child role even
     // though the type forbids it, so the narrow type alone is not sufficient.
     // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- Runtime validation despite the narrow declared type.
@@ -112,19 +119,23 @@ export class SessionRegistry<TLive extends RegisteredSession> {
     // workspace scoping and the renderer can compare cwd strings directly.
     const canonicalSummary = canonicalSessionCwd(liveSession.summary);
     const previous = this.sessions.get(liveSession.summary.appSessionId);
-    await this.persistStrict(canonicalSummary);
-    assertCurrent?.();
-    if (this.sessions.get(liveSession.summary.appSessionId) !== previous) {
-      throw new Error('Session changed while registration was awaiting history durability.');
-    }
-    liveSession.summary.cwd = canonicalSummary.cwd;
-    if (previous) this.removeAliases(previous.summary);
+    await this.serializeStrictSummaryMutation(async () => {
+      assertCurrent?.();
+      await this.persistStrict(canonicalSummary);
+      assertCurrent?.();
+      if (this.sessions.get(liveSession.summary.appSessionId) !== previous) {
+        throw new Error('Session changed while registration was awaiting history durability.');
+      }
+      beforePublish?.();
+      liveSession.summary.cwd = canonicalSummary.cwd;
+      if (previous) this.removeAliases(previous.summary);
 
-    this.sessions.set(liveSession.summary.appSessionId, liveSession);
-    this.publishedLiveSummaries.set(liveSession.summary.appSessionId, liveSession.summary);
-    this.summariesAwaitingDurability.delete(liveSession.summary.appSessionId);
-    this.indexAliases(liveSession.summary);
-    this.dependencies.onLiveSetChanged?.();
+      this.sessions.set(liveSession.summary.appSessionId, liveSession);
+      this.publishedLiveSummaries.set(liveSession.summary.appSessionId, liveSession.summary);
+      this.summariesAwaitingDurability.delete(liveSession.summary.appSessionId);
+      this.indexAliases(liveSession.summary);
+      this.dependencies.onLiveSetChanged?.();
+    });
   }
 
   getLive(id: string): TLive | undefined {
@@ -204,7 +215,7 @@ export class SessionRegistry<TLive extends RegisteredSession> {
     patch: SessionSummaryPatch,
     options: { claimProjectThread?: boolean } = {},
   ): Promise<SessionSummary | undefined> {
-    return this.serializeStoredSummaryMutation(async () => {
+    return this.serializeStrictSummaryMutation(async () => {
       const current =
         this.resolveCanonicalSummary(id) ??
         (options.claimProjectThread ? this.unownedProjectThreads.get(id) : undefined);
@@ -243,7 +254,7 @@ export class SessionRegistry<TLive extends RegisteredSession> {
       if (isAbsolute(summary.cwd)) paths.set(summary.cwd, canonicalPath(summary.cwd));
     }
     return async (requireActive) =>
-      this.serializeStoredSummaryMutation(async () => {
+      this.serializeStrictSummaryMutation(async () => {
         const summaries = [...this.mergeCanonicalSummaries().values()];
         const affected = summaries.filter(
           (summary) =>
@@ -312,7 +323,7 @@ export class SessionRegistry<TLive extends RegisteredSession> {
     };
 
     if (!liveSession) {
-      return this.serializeStoredSummaryMutation(async () => {
+      return this.serializeStrictSummaryMutation(async () => {
         // Canonical state may have moved (reanchoring is serialized through
         // the same chain), so the replacement rebase starts from a fresh read.
         const stored = this.resolveCanonicalSummary(id);
@@ -326,6 +337,7 @@ export class SessionRegistry<TLive extends RegisteredSession> {
             stored.providerSessionId,
           ]),
         };
+        if (this.sessions.has(stored.appSessionId)) return undefined;
         await this.persistStrict(rebased);
         if (this.sessions.has(stored.appSessionId)) return undefined;
         this.cacheHistoricalSummary(rebased);

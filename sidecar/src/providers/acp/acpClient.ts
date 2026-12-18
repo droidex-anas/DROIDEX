@@ -25,6 +25,7 @@ interface AcpClientOptions {
   windowsVerbatimArguments?: boolean;
   filterJsonRpcStdout?: boolean;
   clientCapabilities: ClientCapabilities;
+  initializeMeta?: Record<string, unknown>;
   update: (notification: SessionNotification) => void;
   permission: (request: RequestPermissionRequest) => Promise<RequestPermissionResponse>;
   configureApp?: (app: ClientApp) => void;
@@ -38,6 +39,7 @@ export class AcpClient {
   private readonly child: ChildProcessWithoutNullStreams;
   private stderr = '';
   private stopping = false;
+  private inputFailure?: NodeJS.Timeout;
   private failure?: Error;
   private settle!: (error: Error | undefined) => void;
   private stopPromise?: Promise<void>;
@@ -72,9 +74,10 @@ export class AcpClient {
       : rawStdoutStream(this.child.stdout);
     this.connection = app.connect(ndJsonStream(Writable.toWeb(this.child.stdin), readable));
     this.child.stdin.on('error', (error) => {
-      if (this.stopping || this.isClosed) return;
-      this.connection.close(error);
-      this.child.kill('SIGKILL');
+      this.deferInputFailure(error);
+    });
+    this.child.stdin.on('close', () => {
+      this.deferInputFailure(new Error(`${options.label} closed its input.`));
     });
     this.child.on('error', (error) => {
       this.finish(error);
@@ -118,6 +121,7 @@ export class AcpClient {
           protocolVersion: 1,
           clientInfo: { name: 'droidex', version: '1.0.0' },
           clientCapabilities: this.options.clientCapabilities,
+          ...(this.options.initializeMeta ? { _meta: this.options.initializeMeta } : {}),
         },
         signal ? { cancellationSignal: signal, stopWaitingOnCancel: true } : undefined,
       );
@@ -155,9 +159,21 @@ export class AcpClient {
     return this.stopPromise;
   }
 
+  private deferInputFailure(error: Error): void {
+    if (this.isClosed || this.stopping || this.inputFailure) return;
+    // A closing process normally emits exit/close with the stderr that explains
+    // the crash. Give that path the first chance to own the failure.
+    this.inputFailure = setTimeout(() => {
+      this.child.kill('SIGKILL');
+      this.finish(error);
+    }, 500);
+    this.inputFailure.unref();
+  }
+
   private finish(error: Error | undefined): void {
     if (this.isClosed) return;
     this.isClosed = true;
+    if (this.inputFailure) clearTimeout(this.inputFailure);
     this.failure = error;
     this.connection.close(error);
     // An orphan that inherited the pipes would otherwise keep them, and the sidecar, alive.

@@ -51,6 +51,25 @@ test('each harness installs through its documented installers', () => {
     'install',
     'anomalyco/tap/opencode-v2',
   ]);
+  assert.deepEqual(buildHarnessInstallCommand('grok', 'brew').args, [
+    'install',
+    '--cask',
+    'grok-build',
+  ]);
+  assert.throws(() => buildHarnessInstallCommand('grok', 'npm'), /no npm installer/);
+  assert.deepEqual(buildHarnessInstallCommand('grok', 'powershell'), {
+    command: 'powershell',
+    args: ['-NoProfile', '-Command', 'irm https://x.ai/cli/unified/install.ps1 | iex'],
+  });
+  assert.deepEqual(buildHarnessInstallCommand('copilot', 'npm').args, [
+    'install',
+    '-g',
+    '@github/copilot',
+  ]);
+  assert.match(
+    buildHarnessInstallCommand('copilot', 'script').args[1] ?? '',
+    /curl -fsSL https:\/\/gh\.io\/copilot-install -o "\$f" && bash "\$f"/,
+  );
 });
 
 test('locateInstall picks the updater that owns the resolved binary', () => {
@@ -138,6 +157,51 @@ test('a Homebrew Devin update runs the owning brew cask updater', async (t) => {
   assert.deepEqual(JSON.parse(await readFile(output, 'utf8')), ['upgrade', '--cask', 'devin-cli']);
 });
 
+test('nvm-windows npm cmd shims resolve to the package that owns the update', async (t) => {
+  const platform = Object.getOwnPropertyDescriptor(process, 'platform');
+  if (!platform) throw new Error('process.platform cannot be controlled');
+  const base = await mkdtemp(join(tmpdir(), 'windows-npm-shim-'));
+  const bin = join(base, 'nvm', 'v22');
+  await mkdir(bin, { recursive: true });
+  const executable = join(bin, 'copilot.cmd');
+  await writeFile(join(bin, 'npm.cmd'), '@ECHO off\r\n');
+  await writeFile(
+    executable,
+    '@ECHO off\r\nendLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & "%_prog%" "%dp0%\\node_modules\\@github\\copilot\\dist\\index.js" %*\r\n',
+  );
+  const previousPath = process.env.COPILOT_PATH;
+  process.env.COPILOT_PATH = executable;
+  Object.defineProperty(process, 'platform', { value: 'win32' });
+  t.after(async () => {
+    Object.defineProperty(process, 'platform', platform);
+    if (previousPath === undefined) delete process.env.COPILOT_PATH;
+    else process.env.COPILOT_PATH = previousPath;
+    await rm(base, { recursive: true, force: true });
+  });
+  const events: ServerEvent[] = [];
+  const installer = new HarnessCliInstaller(
+    (event) => {
+      events.push(event);
+    },
+    () => Promise.resolve(),
+  );
+
+  await installer.handle({ type: 'harness.cli.check' });
+
+  const report = events.find((event) => event.type === 'harness.cli.report');
+  if (report?.type !== 'harness.cli.report') assert.fail('expected harness.cli.report');
+  const copilot = report.clis.find((cli) => cli.provider === 'copilot');
+  assert.equal(copilot?.installed, true);
+  if (copilot?.installed !== true) return;
+  assert.equal(copilot.source, 'npm');
+  const located = locateInstall(
+    executable,
+    join(bin, 'node_modules', '@github', 'copilot', 'dist', 'index.js'),
+  );
+  assert.equal(located.update?.command, join(bin, 'npm.cmd'));
+  assert.deepEqual(located.update?.args, ['install', '--global', '@github/copilot@latest']);
+});
+
 test('OpenCode status reads a bare dotted version', async (t) => {
   const dir = await mkdtemp(join(tmpdir(), 'opencode-version-'));
   const executable = join(dir, 'opencode');
@@ -166,4 +230,37 @@ test('OpenCode status reads a bare dotted version', async (t) => {
   if (opencode?.installed !== true) return;
   assert.equal(opencode.path, executable);
   assert.equal(opencode.version, '1.18.30');
+});
+
+test('a harness whose version cannot launch does not block the CLI report', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'opencode-versionless-'));
+  const launcher = join(dir, 'opencode.js');
+  const previousOpencode = process.env.OPENCODE_PATH;
+  const previousPath = process.env.PATH;
+  t.after(async () => {
+    if (previousOpencode === undefined) delete process.env.OPENCODE_PATH;
+    else process.env.OPENCODE_PATH = previousOpencode;
+    if (previousPath === undefined) delete process.env.PATH;
+    else process.env.PATH = previousPath;
+    await rm(dir, { recursive: true, force: true });
+  });
+  await writeFile(launcher, 'console.log("opencode");\n', { mode: 0o755 });
+  process.env.OPENCODE_PATH = launcher;
+  process.env.PATH = '';
+  const events: ServerEvent[] = [];
+  const installer = new HarnessCliInstaller(
+    (event) => {
+      events.push(event);
+    },
+    () => Promise.resolve(),
+  );
+
+  await installer.handle({ type: 'harness.cli.check' });
+
+  const report = events.find((event) => event.type === 'harness.cli.report');
+  if (report?.type !== 'harness.cli.report') assert.fail('expected harness.cli.report');
+  const opencode = report.clis.find((cli) => cli.provider === 'opencode');
+  assert.equal(opencode?.installed, true);
+  if (opencode?.installed !== true) return;
+  assert.equal(opencode.version, undefined);
 });

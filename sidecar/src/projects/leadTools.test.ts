@@ -101,6 +101,8 @@ test('route ranks a planned task without starting a worker or editing the Projec
       [1, 'opencode', null],
       [2, 'claude', 70],
       [3, 'devin', null],
+      [4, 'grok', null],
+      [5, 'copilot', null],
     ],
   );
   assert.match(result.options[0].reason, /TEAM.md/);
@@ -152,7 +154,7 @@ test('check_limits preserves all usage fields and filters by harness, not Droid 
   assert.equal(await call('check_limits', {}), JSON.stringify(all));
   assert.deepEqual(
     all.harnesses.map(({ harness }) => harness),
-    ['droid', 'droid', 'claude', 'codex', 'devin', 'opencode'],
+    ['droid', 'droid', 'claude', 'codex', 'devin', 'opencode', 'grok', 'copilot'],
   );
   const filtered: typeof all = JSON.parse(await call('check_limits', { harness: 'droid' }));
   assert.deepEqual(

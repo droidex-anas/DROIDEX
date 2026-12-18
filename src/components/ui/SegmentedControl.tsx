@@ -55,6 +55,9 @@ interface TrackProps<T extends string | number> {
   disabled?: boolean;
   /** The chosen icon segment shows its word beside its icon, so many choices fit one row. */
   nameChosen?: boolean;
+  /** A pick on the chosen segment still chooses it, for a picker whose shown
+  value can be an unsaved fallback the pick makes sticky. */
+  reselectable?: boolean;
   /** Where the segments' tooltips open: `bottom` in a top row. */
   tooltipPlacement?: Side;
   /** Layout only. */
@@ -93,6 +96,7 @@ function Track<T extends string | number>({
   disabled = false,
   tooltipPlacement,
   nameChosen = false,
+  reselectable = false,
   className,
   tabId,
   panelId,
@@ -206,7 +210,7 @@ function Track<T extends string | number>({
               aria-disabled={off || undefined}
               tabIndex={chosen || (current === -1 && index === 0) ? 0 : -1}
               onClick={() => {
-                if (!off && !chosen) choose(option.value);
+                if (!off && (!chosen || reselectable)) choose(option.value);
               }}
               className={cn(
                 segmentClass(chosen, off, padding(fill, glyph && !named)),

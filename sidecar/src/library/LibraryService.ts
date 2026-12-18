@@ -651,7 +651,14 @@ export class LibraryService {
   }
 
   isLibraryOnlyHarness(provider: ProviderKind): boolean {
-    if (provider === 'devin') return false;
+    if (
+      provider !== 'claude' &&
+      provider !== 'codex' &&
+      provider !== 'droid' &&
+      provider !== 'opencode'
+    ) {
+      return false;
+    }
     return this.getProfile().libraryOnlyHarnesses[provider];
   }
 

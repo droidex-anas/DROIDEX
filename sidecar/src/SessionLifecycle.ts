@@ -39,6 +39,7 @@ import type { FactorySession } from './DroidRuntime.js';
 import { droidexUserDataDir } from './droidexPaths.js';
 import { sessionFilePath } from './history.js';
 
+import { isAcpHarnessKind } from './providers/acp/acpAgents.js';
 import type { SessionRegistry } from './SessionRegistry.js';
 import type { PrimaryAutomaticCompactionTarget, SessionCompaction } from './SessionCompaction.js';
 import type { SessionEventFlow } from './SessionEventFlow.js';
@@ -61,6 +62,7 @@ import {
 } from './sessionOpening.js';
 import type { ProviderInteractions } from './providers/interactions.js';
 import { requireProviderKind } from './providers/providerKind.js';
+import { writeProviderSessionSettings } from './providers/providerSessionSettings.js';
 import { failedTurnSummary, type PrimaryTurnRequest } from './providers/primaryTurn.js';
 import { UsageLimitError, usageLimitDetails } from './providers/usageLimit.js';
 import {
@@ -284,6 +286,10 @@ export interface SessionLifecycleDependencies {
   applyPendingSettingsToSummary: (summary: SessionSummary) => SessionSummary;
   recordLineage: (appSessionId: string, lineage: SessionLineage) => void;
   applyPendingSessionSettings: (appSessionId: string) => Promise<boolean>;
+  discardPendingSettings: (
+    appSessionId: string,
+    discarded: NonNullable<ProviderSession['discardedResumeSettings']>,
+  ) => void;
   waitForSettingsMutations?: (appSessionId: string) => Promise<void>;
   runPrimaryTurn: (liveSession: LiveSession, request: PrimaryTurnRequest) => Promise<void>;
   canvasTurns: Pick<CanvasTurns, 'beginTurn' | 'endSession' | 'activeScope'>;
@@ -493,13 +499,12 @@ export class SessionLifecycle {
   private async installLiveSession(
     liveSession: LiveSession,
     registerGate: () => void,
-    afterRegister?: () => void,
+    beforePublish?: () => void,
   ): Promise<void> {
     const d = this.dependencies;
     const { appSessionId } = liveSession.summary;
     this.subscribeAutomaticCompaction(liveSession);
-    await d.registry.register(liveSession, registerGate);
-    afterRegister?.();
+    await d.registry.register(liveSession, registerGate, beforePublish);
     this.subscribeCatalog(liveSession);
     this.observeProviderClosure(liveSession);
     // Registered first, so the failed-open path that unregisters also releases it.
@@ -761,10 +766,15 @@ export class SessionLifecycle {
         this.isLiveRuntimeCurrent(liveSession, providerSession),
       );
       liveSession.createAdmission = admission;
-      await this.installLiveSession(liveSession, () => {
-        this.requireOpenAdmission();
-        releaseCreateReservation?.();
-      });
+      // The capacity reservation ends synchronously with the live session
+      // becoming visible; earlier opens a gap another create can fill.
+      await this.installLiveSession(
+        liveSession,
+        () => {
+          this.requireOpenAdmission();
+        },
+        releaseCreateReservation,
+      );
       // Commit dependent ownership before the provider can execute its first task.
       await d.beforeFirstTurn?.(summary, command.clientRef, command.canvas, admission);
       const firstPrompt = firstTurn?.prompt();
@@ -1086,7 +1096,7 @@ export class SessionLifecycle {
     appSessionId: string,
     summary: SessionSummary,
   ): void {
-    if (kind === 'claude' || kind === 'devin' || kind === 'opencode') {
+    if (kind === 'claude' || kind === 'devin' || isAcpHarnessKind(kind)) {
       this.dependencies.context.preserveUsage(appSessionId, {
         tokensIn: summary.tokensIn,
         tokensOut: summary.tokensOut,
@@ -1234,11 +1244,14 @@ export class SessionLifecycle {
         historical,
         appSessionId,
         providerSessionId,
+        discardedResumeSettings: providerSession.discardedResumeSettings,
         isCurrent: () => !d.isShutdownStarted() && pendingSession === providerSession,
       });
       // A closed settings write must settle before registration changes its target.
       await d.waitForSettingsMutations?.(appSessionId);
       requireCurrentResume();
+      if (providerSession.discardedResumeSettings)
+        d.discardPendingSettings(appSessionId, providerSession.discardedResumeSettings);
       const projectedSummary = this.projectResumedSummary(appSessionId, summary, projectTools);
       const liveSession = createLiveSession(
         projectedSummary,
@@ -1251,6 +1264,23 @@ export class SessionLifecycle {
         liveSession.restartBeforeNextTurn = true;
       pendingLiveSession = liveSession;
       await this.installLiveSession(liveSession, requireCurrentResume, () => {
+        const discarded = providerSession.discardedResumeSettings;
+        // Transcript heads are immutable; the adjacent settings file is how a
+        // reset survives later history rebuilds.
+        if (discarded) {
+          // The registry cannot yet resolve this live session inside
+          // beforePublish, and its historical overlay cannot represent a deleted
+          // model key. The durable registration summary is the base; pending
+          // projection is reread because a closed-session choice can settle
+          // while registration awaits durability.
+          const resetSummary = d.applyPendingSettingsToSummary({ ...liveSession.summary });
+          writeProviderSessionSettings(appSessionId, {
+            ...(discarded.modelId !== undefined ? { modelId: resetSummary.modelId ?? null } : {}),
+            ...(discarded.reasoningEffort !== undefined
+              ? { reasoningEffort: resetSummary.reasoningEffort ?? null }
+              : {}),
+          });
+        }
         this.preserveProviderResumeUsage(kind, appSessionId, projectedSummary);
       });
       this.publishResumedSession(appSessionId, projectedSummary, liveSession);
@@ -1277,11 +1307,17 @@ export class SessionLifecycle {
       historical: SessionSummary | undefined;
       appSessionId: string;
       providerSessionId: string;
+      discardedResumeSettings?: ProviderSession['discardedResumeSettings'];
       isCurrent: () => boolean;
       requireCurrent: () => void;
     },
   ): Promise<SessionSummary> {
-    if (!session) return buildResumedProviderSummary(input.historical, input.appSessionId);
+    if (!session)
+      return buildResumedProviderSummary(
+        input.historical,
+        input.appSessionId,
+        input.discardedResumeSettings,
+      );
     const d = this.dependencies;
     const defaults = input.historical?.droidProfile
       ? readFactoryDefaults(droidHome(input.historical.droidProfile))

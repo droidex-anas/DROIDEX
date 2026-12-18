@@ -189,6 +189,7 @@ import { SessionVoice } from './providers/SessionVoice.js';
 import { SessionModelSettings } from './SessionModelSettings.js';
 import { providerStatuses } from './providers/providerStatus.js';
 import type { Provider } from './providers/session.js';
+import type { AcpHarnessKind } from './providers/acp/acpAgents.js';
 
 type Emit = (event: ServerEvent) => void;
 
@@ -335,6 +336,16 @@ const CATALOG_REFRESH_SHUTDOWN_DRAIN_MS = 500;
 const ignoreError = (): undefined => undefined;
 
 const nextChildSessionId = () => `child-${randomUUID()}`;
+
+function lazyAcpProvider(kind: AcpHarnessKind): LazyProvider {
+  return new LazyProvider(kind, async () => {
+    const [{ AcpHarnessProvider }, { ACP_HARNESSES }] = await Promise.all([
+      import('./providers/acp/AcpHarnessProvider.js'),
+      import('./providers/acp/acpAgents.js'),
+    ]);
+    return new AcpHarnessProvider(ACP_HARNESSES[kind]);
+  });
+}
 
 // MCP settings commands run in a throwaway session; without a workspace they
 // still need a directory to read user-level configuration from. A blank cwd on
@@ -551,6 +562,8 @@ export class SessionManager {
       const { OpenCodeProvider } = await import('./providers/opencode/OpenCodeProvider.js');
       return new OpenCodeProvider();
     }),
+    lazyAcpProvider('grok'),
+    lazyAcpProvider('copilot'),
   ];
   private readonly providers: Record<ProviderKind, Provider>;
   private readonly accountUsage = new AccountUsage({
@@ -715,8 +728,8 @@ export class SessionManager {
     const droidProvider = new DroidProvider(this.runtime, (models) => {
       this.adoptSessionModels(models);
     });
-    const [claude, codex, devin, opencode] = this.lazyProviders;
-    this.providers = { droid: droidProvider, claude, codex, devin, opencode };
+    const [claude, codex, devin, opencode, grok, copilot] = this.lazyProviders;
+    this.providers = { droid: droidProvider, claude, codex, devin, opencode, grok, copilot };
 
     this.agentProcesses = createAgentProcessMonitor({
       ...deps?.agentProcessHost,
@@ -1067,6 +1080,9 @@ export class SessionManager {
         this.lineage.record(appSessionId, lineage);
       },
       applyPendingSessionSettings: (appSessionId) => this.modelSettings.applyPending(appSessionId),
+      discardPendingSettings: (appSessionId, discarded) => {
+        this.modelSettings.discardPending(appSessionId, discarded);
+      },
       waitForSettingsMutations: async (appSessionId) => {
         do {
           await Promise.all([
@@ -1954,8 +1970,10 @@ export class SessionManager {
 
   /** What each provider can run right now, for callers that must validate a choice. */
   async providerCatalog(droidDefaultModelId?: string): Promise<ProviderStatus[]> {
+    const runtimeStatus = this.runtime.status();
     return providerStatuses(
-      this.runtime.status().droidPath,
+      runtimeStatus.droidPath,
+      runtimeStatus.apiKeyConfigured || hasCliLogin(),
       await this.getModels(),
       droidDefaultModelId,
       (provider) => this.providerProbes.status(provider),
@@ -2097,8 +2115,8 @@ export class SessionManager {
     void this.emitProviderStatus();
   }
 
-  // Droid's readiness follows the resolved CLI path and the catalog this
-  // manager already caches; every other provider's comes from its last probe.
+  // Droid's readiness follows the resolved CLI path, its login state, and the
+  // catalog this manager already caches; every other provider's comes from its last probe.
   // The default model is the one a new chat would open with, resolved through
   // the very defaults the lifecycle uses, so the two can never disagree.
   private async emitProviderStatus(): Promise<void> {
@@ -2114,10 +2132,12 @@ export class SessionManager {
       this.emitError({ message: `Could not read the Droid defaults: ${errMsg(error)}` });
     }
     if (this.shutdownStarted) return;
+    const runtimeStatus = this.runtime.status();
     this.emit({
       type: 'provider.status',
       statuses: providerStatuses(
-        this.runtime.status().droidPath,
+        runtimeStatus.droidPath,
+        runtimeStatus.apiKeyConfigured || hasCliLogin(),
         this.droidModels.known(),
         modelId,
         (provider) => this.providerProbes.status(provider),

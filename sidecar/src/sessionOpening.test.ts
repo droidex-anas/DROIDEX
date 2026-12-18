@@ -3,7 +3,7 @@ import test from 'node:test';
 
 import type { SessionInitResult } from './DroidRuntime.js';
 import type { SessionSummary } from '@droidex/protocol';
-import { buildResumedSession } from './sessionOpening.js';
+import { buildResumedProviderSummary, buildResumedSession } from './sessionOpening.js';
 import { sessionSummary } from './testing/sessionSummaryFixture.js';
 
 function storedChat(overrides: Partial<SessionSummary> = {}): SessionSummary {
@@ -61,4 +61,20 @@ test('a child provider cannot be resumed as a top-level session', () => {
     () => resume({ session: { decompSessionType: 'worker' } }),
     /cannot be resumed as top-level/i,
   );
+});
+
+test('provider resume summaries drop settings the harness discarded', () => {
+  const stored = storedChat({ modelId: 'removed/model', reasoningEffort: 'high' });
+  const droppedModel = buildResumedProviderSummary(stored, 'chat-app', {
+    modelId: 'removed/model',
+    reasoningEffort: 'high',
+  });
+  assert.equal(droppedModel.modelId, undefined);
+  assert.equal(droppedModel.reasoningEffort, undefined);
+
+  const droppedEffort = buildResumedProviderSummary(stored, 'chat-app', {
+    reasoningEffort: 'high',
+  });
+  assert.equal(droppedEffort.modelId, 'removed/model');
+  assert.equal(droppedEffort.reasoningEffort, undefined);
 });

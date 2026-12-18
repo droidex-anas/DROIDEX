@@ -1,4 +1,4 @@
-import type { ProviderKind } from '@droidex/protocol';
+import { PROVIDER_LABELS, type ProviderKind } from '@droidex/protocol';
 
 import { usageLimitDetails } from '../providers/usageLimit.js';
 
@@ -25,13 +25,7 @@ export interface HarnessFailure {
   wakeAt?: number;
 }
 
-const names: Record<ProviderKind, string> = {
-  claude: 'Claude Code',
-  codex: 'Codex',
-  droid: 'Droid',
-  opencode: 'OpenCode',
-  devin: 'Devin',
-};
+const names: Record<ProviderKind, string> = PROVIDER_LABELS;
 
 function classifyText(message: string, cleanExit: boolean): HarnessFailureKind {
   const text = message.replace(/[_-]+/g, ' ');

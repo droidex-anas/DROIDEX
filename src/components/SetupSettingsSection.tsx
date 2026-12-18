@@ -54,7 +54,7 @@ export function SetupSettingsSection({ onClose }: { onClose: () => void }) {
     <div>
       <PageHeader
         title="Setup & updates"
-        description="Manage the Droid, Claude Code, and Codex CLIs, your sign-in, and app updates."
+        description="Manage the Droid and agent CLIs, your sign-in, and app updates."
       />
 
       <SectionHeader title="Droid CLI" />

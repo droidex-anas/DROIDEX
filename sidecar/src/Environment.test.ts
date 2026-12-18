@@ -37,7 +37,7 @@ test('availableChannels lists detected installers in priority order, per platfor
   );
   // Brew is a mac-only cask, and the shell script has no Windows channel.
   assert.deepEqual(availableChannels(all, 'linux'), ['script', 'npm']);
-  assert.deepEqual(availableChannels({ ...all, brew: false }, 'win32'), ['npm']);
+  assert.deepEqual(availableChannels({ ...all, brew: false }, 'win32'), ['powershell', 'npm']);
 });
 
 test('resolveDroidPath trusts an executable DROID_PATH and ignores a stale one', () => {

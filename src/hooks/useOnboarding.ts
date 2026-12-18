@@ -1,8 +1,13 @@
 import { useEffect, useSyncExternalStore } from 'react';
 import { bridge } from '../lib/bridge';
-import { connect, detectEnv, installCli, updateCli } from '../lib/commands';
+import { connect, detectEnv, installCli, refreshProviders, updateCli } from '../lib/commands';
 import { setApiKey as persistApiKey } from '../lib/desktop';
-import { getOnboarding, setOnboarding, type OnboardingState } from '../lib/onboarding';
+import {
+  getOnboarding,
+  noteOnboardingState,
+  setOnboarding,
+  type OnboardingState,
+} from '../lib/onboarding';
 import type { EnvironmentReport, InstallChannel } from '@droidex/protocol';
 
 interface RuntimeStatus {
@@ -44,6 +49,7 @@ export function resolveOnboardingRead(
 }
 
 export function publishOnboardingState(state: OnboardingState): void {
+  noteOnboardingState(state);
   publishedOnboardingState = state;
   publishedOnboardingRevision += 1;
   for (const listener of onboardingStateListeners) listener(state);
@@ -161,6 +167,7 @@ function initializeController(): void {
   void getOnboarding()
     .then((state) => {
       const currentState = resolveOnboardingRead(initialRevision, state);
+      publishOnboardingState(currentState);
       publishControllerState({ onboarding: currentState, ready: true });
       onboardingReady = true;
       deferEnvDetect = currentState.completed;
@@ -208,6 +215,7 @@ function initializeController(): void {
 
 function refreshEnv(): void {
   detectEnv();
+  refreshProviders();
 }
 
 function install(channel: InstallChannel): void {

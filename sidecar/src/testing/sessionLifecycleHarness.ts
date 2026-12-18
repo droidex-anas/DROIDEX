@@ -28,6 +28,7 @@ class TestHistory {
   readonly patches = new Map<string, Partial<SessionSummary>>();
   readonly hidden = new Set<string>();
   nextSyncError?: Error;
+  flush?: () => Promise<void>;
   constructor(private readonly calls: RecordedCall[]) {}
   syncSummaries(summaries: SessionSummary[]): boolean | undefined {
     const error = this.nextSyncError;
@@ -210,6 +211,15 @@ export function createHarness(
     applyPendingSettingsToSummary: (item) => ({ ...item, ...projection }),
     recordLineage: () => undefined,
     applyPendingSessionSettings: (appSessionId) => applyPending(appSessionId),
+    discardPendingSettings: (_appSessionId, discarded) => {
+      if (discarded.modelId !== undefined && projection.modelId === discarded.modelId)
+        delete projection.modelId;
+      if (
+        discarded.reasoningEffort !== undefined &&
+        projection.reasoningEffort === discarded.reasoningEffort
+      )
+        delete projection.reasoningEffort;
+    },
     runPrimaryTurn: async (live, { prompt, delivery }) => {
       if (delivery && !delivery.isCurrent()) return;
       for await (const event of live.session.stream(prompt)) {

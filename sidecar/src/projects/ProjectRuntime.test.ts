@@ -242,6 +242,8 @@ test('route distinguishes loading, missing and signed-out harnesses and prices t
   assert.deepEqual(result.skipped, [
     { harness: 'claude', reason: 'Claude Code (not signed in)' },
     { harness: 'opencode', reason: 'OpenCode (not installed)' },
+    { harness: 'grok', reason: 'Grok Build (status still loading)' },
+    { harness: 'copilot', reason: 'Copilot CLI (status still loading)' },
   ]);
   catalog = catalog.filter(({ provider }) => provider !== 'claude');
   const pending: ReturnType<typeof routeTask> = JSON.parse(await call('route', { task: 'T1' }));

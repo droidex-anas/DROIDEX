@@ -70,19 +70,28 @@ function hero(shape: Figure['shape'], { fill, shimmer }: AgentProgress = FULL): 
 }
 
 function row(agents: readonly ProviderKind[], look: (agent: ProviderKind) => Partial<Figure>) {
-  const width = agents.length * ROW_SIZE + (agents.length - 1) * ROW_GAP;
-  const left = BOARD_CENTER_X - width / 2;
-  return agents.map(
-    (agent, index): Figure => ({
+  const fullWidth = agents.length * ROW_SIZE + (agents.length - 1) * ROW_GAP;
+  const compact = fullWidth > 2 * (BOARD_WIDTH - BOARD_CENTER_X);
+  const size = compact ? 72 : ROW_SIZE;
+  const gap = compact ? 16 : ROW_GAP;
+  const columns = Math.min(6, agents.length);
+  const rows = Math.ceil(agents.length / columns);
+  return agents.map((agent, index): Figure => {
+    const rowIndex = Math.floor(index / columns);
+    const column = index % columns;
+    const count = rowIndex === rows - 1 ? agents.length - rowIndex * columns : columns;
+    const width = count * size + (count - 1) * gap;
+    const left = BOARD_CENTER_X - width / 2;
+    return {
       shape: agent,
-      x: left + index * (ROW_SIZE + ROW_GAP),
-      y: ROW_Y,
-      size: ROW_SIZE,
+      x: left + column * (size + gap),
+      y: ROW_Y + rowIndex * (size + gap),
+      size,
       strength: 0.9,
       ...FULL,
       ...look(agent),
-    }),
-  );
+    };
+  });
 }
 
 /** What the stage draws for each step, on the board. */

@@ -2,6 +2,7 @@ import {
   PROVIDER_LABELS,
   providerUnavailableReason,
 } from '../../features/providers/providerIdentity';
+import { PROVIDER_INSTALLERS, PROVIDER_KINDS } from '@droidex/protocol';
 import type {
   EnvironmentReport,
   HarnessCliState,
@@ -12,15 +13,7 @@ import type {
 } from '@droidex/protocol';
 
 // The agents setup offers, in the order it lists them.
-export const AGENTS: readonly ProviderKind[] = ['droid', 'claude', 'codex', 'devin', 'opencode'];
-
-export const AGENT_MAKERS: Record<ProviderKind, string> = {
-  droid: 'Factory',
-  claude: 'Anthropic',
-  codex: 'OpenAI',
-  devin: 'Cognition',
-  opencode: 'Anomaly',
-};
+export const AGENTS: readonly ProviderKind[] = PROVIDER_KINDS;
 
 export interface AgentInstall {
   path?: string;
@@ -99,6 +92,13 @@ export function needsSetup(status: AgentStatus): boolean {
 /** The agents someone ticked or unticked; the rest follow `chosenAgents`. */
 export type AgentPicks = Partial<Record<ProviderKind, boolean>>;
 
+// A rerun of setup starts from the saved choices instead of reselecting every
+// ready harness. Without saved choices, ready harnesses follow the default.
+export function initialAgentPicks(enabledAgents: readonly ProviderKind[] | undefined): AgentPicks {
+  if (!enabledAgents) return {};
+  return Object.fromEntries(AGENTS.map((agent) => [agent, enabledAgents.includes(agent)]));
+}
+
 // An agent nobody has ticked or unticked is chosen when it is Droid or this
 // Mac already has it signed in.
 export function chosenAgents(picks: AgentPicks, statuses: AgentStatuses): ProviderKind[] {
@@ -139,61 +139,14 @@ export interface InstallOption {
   command: string;
 }
 
-// Each agent's documented installers, matching the commands the sidecar runs
-// (CliInstaller for Droid, harnessCli for Claude Code and Codex). Codex
-// publishes no install script.
-const INSTALL_OPTIONS: Record<ProviderKind, InstallOption[]> = {
-  droid: [
-    {
-      channel: 'script',
-      label: 'Official installer',
-      command: 'curl -fsSL https://app.factory.ai/cli | sh',
-    },
-    { channel: 'brew', label: 'Homebrew', command: 'brew install --cask droid' },
-    { channel: 'npm', label: 'npm', command: 'npm install -g @factory/cli' },
-  ],
-  claude: [
-    {
-      channel: 'script',
-      label: 'Native installer',
-      command: 'curl -fsSL https://claude.ai/install.sh | bash',
-    },
-    { channel: 'brew', label: 'Homebrew', command: 'brew install --cask claude-code' },
-    { channel: 'npm', label: 'npm', command: 'npm install -g @anthropic-ai/claude-code' },
-  ],
-  codex: [
-    { channel: 'brew', label: 'Homebrew', command: 'brew install --cask codex' },
-    { channel: 'npm', label: 'npm', command: 'npm install -g @openai/codex' },
-  ],
-  devin: [
-    {
-      channel: 'script',
-      label: 'Official installer',
-      command: 'curl -fsSL https://cli.devin.ai/install.sh | bash',
-    },
-    { channel: 'brew', label: 'Homebrew', command: 'brew install --cask devin-cli' },
-  ],
-  opencode: [
-    {
-      channel: 'script',
-      label: 'Official installer',
-      command: 'curl -fsSL https://opencode.ai/v2/install | bash',
-    },
-    { channel: 'npm', label: 'npm', command: 'npm install -g @opencode/cli' },
-    {
-      channel: 'brew',
-      label: 'Homebrew',
-      command: 'brew install anomalyco/tap/opencode-v2',
-    },
-  ],
-};
-
 // The installers this Mac can run for an agent, in the order setup offers them.
 export function installOptions(
   agent: ProviderKind,
   available: readonly InstallChannel[],
 ): InstallOption[] {
-  return INSTALL_OPTIONS[agent].filter((option) => available.includes(option.channel));
+  return PROVIDER_INSTALLERS[agent]
+    .filter((spec) => available.includes(spec.channel))
+    .map((spec) => ({ channel: spec.channel, label: spec.label, command: spec.displayCommand }));
 }
 
 // The picked installer while it is still offered, else the first one offered.

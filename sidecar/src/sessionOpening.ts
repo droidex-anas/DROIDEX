@@ -261,10 +261,11 @@ export function buildCreatedSessionSummary(input: {
 export function buildResumedProviderSummary(
   historical: SessionSummary | undefined,
   appSessionId: string,
+  discardedResumeSettings?: { modelId?: string; reasoningEffort?: ReasoningEffort },
 ): SessionSummary {
   if (!historical)
     throw new Error(`Session ${appSessionId} has no stored transcript to reopen from.`);
-  return {
+  const summary: SessionSummary = {
     ...historical,
     appSessionId,
     providerSessionId: historical.providerSessionId ?? appSessionId,
@@ -273,6 +274,9 @@ export function buildResumedProviderSummary(
     queuedSends: 0,
     pendingSteers: [],
   };
+  if (discardedResumeSettings?.modelId !== undefined) delete summary.modelId;
+  if (discardedResumeSettings?.reasoningEffort !== undefined) delete summary.reasoningEffort;
+  return summary;
 }
 
 interface BuildResumedSessionInput {

@@ -37,6 +37,8 @@ export function buildInstallCommand(channel: InstallChannel): ShellCommand {
       return { command: 'brew', args: ['install', '--cask', 'droid'] };
     case 'npm':
       return { command: 'npm', args: ['install', '-g', '@factory/cli'] };
+    case 'powershell':
+      throw new Error('Droid has no PowerShell installer.');
   }
 }
 

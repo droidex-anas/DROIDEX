@@ -1,5 +1,10 @@
 import { shallowEqual, useStoreDispatch, useStoreSelector } from '../../hooks/useStore';
-import { MAX_RUNNING_SIDE_CHATS, sideChatPanel, sideChatSettings } from '../../lib/sideChats';
+import {
+  MAX_RUNNING_SIDE_CHATS,
+  effectiveSideChatSettings,
+  sideChatPanel,
+} from '../../lib/sideChats';
+import { useEnabledAgents } from '../../features/providers/useEnabledAgents';
 import type { SessionSummary } from '@droidex/protocol';
 import { SideChatComposer } from './SideChatComposer';
 import { SideChatHarnessPicker } from './SideChatHarnessPicker';
@@ -18,17 +23,25 @@ export function SideChatHome({
   draft: string;
 }) {
   const dispatch = useStoreDispatch();
+  const enabledAgents = useEnabledAgents();
   const askSideChat = useAskSideChat();
   const sourceAppSessionId = source.appSessionId;
   const state = useStoreSelector(
     (current) => ({
       harness: sideChatPanel(current.sideChats, sourceAppSessionId).harness,
       harnessModels: current.harnessModels,
+      providerStatuses: current.providerStatuses,
       running: runningSideChatCount(current, sourceAppSessionId),
     }),
     shallowEqual,
   );
-  const settings = sideChatSettings(source, state.harness, state.harnessModels);
+  const settings = effectiveSideChatSettings(
+    source,
+    state.harness,
+    state.harnessModels,
+    state.providerStatuses,
+    enabledAgents,
+  );
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">

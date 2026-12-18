@@ -1,5 +1,6 @@
 import type { DiffStyle } from '../hooks/persistedThemePreferences';
-import type { ProviderKind } from '@droidex/protocol';
+import { mapProviders, type ProviderKind } from '@droidex/protocol';
+import { PROVIDER_VISUALS } from '../features/providers/providerVisuals';
 import { diffPaletteForTheme } from './diffTheme';
 
 // The theme values every colour and shadow token derives from. ThemeSettings
@@ -59,13 +60,9 @@ export const ULTRA_COLORS = {
 // A new chat's artwork is lit in its harness's own hue, so the screen says which
 // harness the chat runs on before anything is typed. Brand art, not chrome: the
 // neutral accent never tints it.
-export const HARNESS_ART_COLORS: Record<ProviderKind, string> = {
-  droid: '#ee6018',
-  claude: '#d97757',
-  codex: '#6e8bff',
-  devin: '#d8d4cf',
-  opencode: '#cfcecd',
-};
+export const HARNESS_ART_COLORS: Record<ProviderKind, string> = mapProviders(
+  (provider) => PROVIDER_VISUALS[provider.kind].artColor,
+);
 
 // Hyperlinks read by hue, like skills and status do. The neutral accent governs
 // chrome and is near-white in dark themes, which left links looking like plain
