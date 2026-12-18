@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { SessionNotification, ToolCallUpdate, Usage } from '@agentclientprotocol/sdk/unstable';
 import type { NormalizedEvent } from '../../normalize.js';
+import { toolResultParts, type ToolResultParts } from '../../toolResultImages.js';
 import type { SessionRole, TranscriptEvent } from '@droidex/protocol';
 import type { AcpProviderKind } from './acpForkSeed.js';
 
@@ -182,7 +183,7 @@ export class AcpEvents {
     this.tools.set(tool.toolCallId, tool);
     if (this.completed.has(tool.toolCallId)) return [];
     const terminal = tool.status === 'completed' || tool.status === 'failed';
-    const text = toolText(tool);
+    const { text, images } = toolParts(tool, terminal);
     const events = [
       this.transcript({
         kind: 'tool_call',
@@ -200,6 +201,7 @@ export class AcpEvents {
           toolUseId: tool.toolCallId,
           toolName: this.toolName(tool),
           text,
+          ...(images ? { images } : {}),
           isError: tool.status === 'failed',
         }),
       );
@@ -245,14 +247,22 @@ export class AcpEvents {
   }
 }
 
-function toolText(tool: ToolCallUpdate): string {
-  const joined = (tool.content ?? [])
-    .flatMap((item) =>
-      item.type === 'content' && item.content.type === 'text' ? [item.content.text] : [],
-    )
-    .join('\n');
-  if (joined || tool.rawOutput === undefined) return joined;
-  return typeof tool.rawOutput === 'string' ? tool.rawOutput : JSON.stringify(tool.rawOutput);
+// The call's text and, once it has finished, the pictures it returned, such as
+// a screenshot. Each picture is saved as a file, so its bytes never reach the
+// transcript, and only the final update pays for decoding them.
+function toolParts(tool: ToolCallUpdate, withImages: boolean): ToolResultParts {
+  const parts = toolResultParts(
+    (tool.content ?? []).flatMap((item) =>
+      item.type === 'content' &&
+      (item.content.type === 'text' || (withImages && item.content.type === 'image'))
+        ? [item.content]
+        : [],
+    ),
+  );
+  if (parts.text || parts.images || tool.rawOutput === undefined) return parts;
+  return {
+    text: typeof tool.rawOutput === 'string' ? tool.rawOutput : JSON.stringify(tool.rawOutput),
+  };
 }
 
 function tokenCount(value: unknown): number {

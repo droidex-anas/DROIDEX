@@ -34,7 +34,7 @@ import { StreamingCaret } from '../StreamingCaret';
 import { Caret, ChatSkeleton, Expand, linkify, useElapsed } from './primitives';
 import { FailedRow, RowBody, RowToggle, ToolOutput, ToolPanel, ToolScroll } from './row';
 import { CommandCard, CommandLine } from './commandCard';
-import { TranscriptImage } from '../media/TranscriptImage';
+import { ImageStrip } from '../media/ImageStrip';
 import { ProjectTranscript } from './projectTranscript';
 import { ToolLine } from './toolLine';
 import { imageRead, ToolFilesCard, type ExplorationCall } from './toolFilesCard';
@@ -662,8 +662,7 @@ export function renderToolEvents(
     // plan result) must not also render as raw activity.
     if (e.kind === 'tool_result' && consumed.has(e)) continue;
     // A result whose call is out of view still shows the pictures it carried.
-    for (const [index, image] of (e.images ?? []).entries())
-      pushRow(<TranscriptImage key={`${e.id}-${String(index)}-${image}`} reference={image} />);
+    if (e.images?.length) pushRow(<ImageStrip key={`${e.id}-images`} images={e.images} />);
     const body = stripAnsi(e.text ?? safeJson(e.toolArgs)).trimEnd();
     if (!body) continue;
     // A failed result with no call to fold into (e.g. a failed edit that broke

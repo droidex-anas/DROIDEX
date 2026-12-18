@@ -19,6 +19,7 @@ import { Caret, Expand, useElapsed } from './primitives';
 import { RowBody, RowEnd, RowToggle } from './row';
 import { ChangeCount } from './ChangeCount';
 import { Button } from '../ui/Button';
+import { ImageStrip } from '../media/ImageStrip';
 import { hasPendingCall, renderToolEvents, summarizeTools } from './rows';
 
 /* ── One run of tool calls at the configured density. Compact folds the run to
@@ -48,6 +49,7 @@ export function ToolGroupItem({
     () => (density === 'compact' ? summarizeTools(events, inFlight) : null),
     [density, events, inFlight],
   );
+  const images = useMemo(() => (summary ? resultImages(events) : []), [summary, events]);
   // While the group is live each new row enters with motion (see index.css);
   // a settled group is history and renders still.
   const rows = `space-y-2.5${active ? ' tool-rows-live' : ''}`;
@@ -76,10 +78,32 @@ export function ToolGroupItem({
         )}
         <Caret open={open} />
       </RowToggle>
+      <FoldedImages images={images} folded={!open} />
       <RowBody open={open}>
         <div className={rows}>{renderToolEvents(events, sessionLive, false, onOpenReviewFile)}</div>
       </RowBody>
     </div>
+  );
+}
+
+// The pictures the tool results among these events carried, each once.
+function resultImages(events: readonly TranscriptEvent[]): string[] {
+  return [
+    ...new Set(
+      events.flatMap((event) => (event.kind === 'tool_result' ? (event.images ?? []) : [])),
+    ),
+  ];
+}
+
+// A closed fold still shows the pictures inside it, as one strip under its
+// header: they are what the agent looked at, not detail. Opened, each picture
+// is on the row of the call that returned it.
+function FoldedImages({ images, folded }: { images: string[]; folded: boolean }) {
+  if (images.length === 0) return null;
+  return (
+    <Expand open={folded}>
+      <ImageStrip images={images} className="pt-1.5" />
+    </Expand>
   );
 }
 
@@ -97,6 +121,10 @@ export function WorkedGroup({
   children: React.ReactNode;
 }) {
   const [open, setOpen] = useState(false);
+  const images = useMemo(
+    () => resultImages(item.items.flatMap((child) => (child.type === 'tools' ? child.events : []))),
+    [item.items],
+  );
   return (
     <div
       // eslint-disable-next-line design-policy/design-tokens -- rules.md lines that carry meaning: marks where the turn's work ends and its answer begins
@@ -130,6 +158,7 @@ export function WorkedGroup({
           }`}
         />
       </button>
+      <FoldedImages images={images} folded={!open} />
       <Expand open={open}>
         <div className="mt-3 space-y-2.5 pl-5">{children}</div>
       </Expand>

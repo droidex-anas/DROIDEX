@@ -26,9 +26,11 @@ import { Tooltip } from './ui/Tooltip';
 import { ChatGitHubRepoContext, interceptLinkClick, LinkActionsContext } from './linkActions';
 import { describeLink, linkTextIsUrl } from '../lib/linkPresentation';
 import { remarkGfmParse } from '../lib/remarkGfmParse';
+import { remarkImageRuns } from '../lib/remarkImageRuns';
 import { remarkInlineCodeRuns } from '../lib/remarkInlineCodeRuns';
 import { remarkPullRequestRefs } from '../lib/remarkPullRequestRefs';
 import { TranscriptImage } from './media/TranscriptImage';
+import { ImageStrip } from './media/ImageStrip';
 import { MermaidBlock, SvgCodeBlock } from './MarkdownDiagrams';
 import { localImageFilePath } from '../lib/localImage';
 import { markdownFileLinkPath, schemelessSiteUrl } from '../lib/markdownFileLinks';
@@ -148,6 +150,25 @@ function appFenceIsFinished(
 }
 
 type HastElement = NonNullable<ExtraProps['node']>;
+
+// The pictures of a paragraph that holds two or more and nothing else, which
+// read as one strip rather than a column of full-size images.
+function paragraphImages(paragraph: HastElement | undefined): string[] | null {
+  const images: string[] = [];
+  for (const child of paragraph?.children ?? []) {
+    if (child.type === 'element' && child.tagName === 'img') {
+      const src = child.properties.src;
+      if (typeof src !== 'string' || !src) return null;
+      images.push(src);
+      continue;
+    }
+    const blank =
+      (child.type === 'element' && child.tagName === 'br') ||
+      (child.type === 'text' && !child.value.trim());
+    if (!blank) return null;
+  }
+  return images.length > 1 ? images : null;
+}
 
 function hastText(node: HastElement['children'][number]): string {
   if (node.type === 'text') return node.value;
@@ -375,7 +396,10 @@ function createMarkdownComponents(specMode: boolean): Components {
     h6: ({ children }) => (
       <h6 className="text-label text-muted mt-3 first:mt-0 mb-1">{children}</h6>
     ),
-    p: ({ children }) => <p>{children}</p>,
+    p: ({ children, node }) => {
+      const images = paragraphImages(node);
+      return images ? <ImageStrip images={images} /> : <p>{children}</p>;
+    },
     ul: ({ children }) => (
       <ul
         className={`marker:text-muted ${specMode ? 'list-disc pl-6 space-y-2' : 'list-disc pl-5 space-y-2'}`}
@@ -465,7 +489,12 @@ const urlTransform: UrlTransform = (url, key) => {
 
 // Pull request numbers are marked first, so a run of them in inline code keeps
 // one link per number instead of joining into one span.
-const REMARK_PLUGINS = [remarkGfmParse, remarkPullRequestRefs, remarkInlineCodeRuns];
+const REMARK_PLUGINS = [
+  remarkGfmParse,
+  remarkPullRequestRefs,
+  remarkInlineCodeRuns,
+  remarkImageRuns,
+];
 // For text the user typed line by line (their own messages, the composer
 // preview): every Enter they pressed stays a visible break, the way GitHub
 // renders issue comments, instead of collapsing into prose paragraphs.
@@ -474,6 +503,7 @@ const REMARK_BREAKS_PLUGINS = [
   remarkBreaks,
   remarkPullRequestRefs,
   remarkInlineCodeRuns,
+  remarkImageRuns,
 ];
 const CHAT_COMPONENTS = createMarkdownComponents(false);
 const SPEC_COMPONENTS = createMarkdownComponents(true);
