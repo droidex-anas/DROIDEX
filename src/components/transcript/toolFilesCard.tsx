@@ -1,7 +1,12 @@
 import { lazy, Suspense, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { attachmentDisplayName } from '../../lib/fileKind';
-import { attachmentFilePath, imageSrc, isImagePath } from '../../lib/localImage';
+import {
+  attachmentFilePath,
+  fileImageReference,
+  imageSrc,
+  isImageFilePath,
+} from '../../lib/localImage';
 import { File, Picture, Pictures } from '@droidex/icons';
 import type { TranscriptEvent } from '@droidex/protocol';
 import {
@@ -65,7 +70,8 @@ function ToolFileChip({
   // worktree root; Review and the viewers get the file it resolves to.
   const file = resolveFilePath(path, roots.at(0));
   const inWorkspace = isWorkspaceFilePath(file, roots);
-  const image = read && isImagePath(file) ? imageSrc(file, roots.at(0)) : null;
+  const image =
+    read && isImageFilePath(file) ? imageSrc(fileImageReference(file), roots.at(0)) : null;
   const elsewhere =
     read && image === null && !inWorkspace ? attachmentFilePath(file, roots.at(0)) : null;
   const body = (
@@ -312,7 +318,7 @@ export function ToolFilesCard({
         !m.result?.interrupted &&
         m.cat === 'read' &&
         m.targetFile &&
-        isImagePath(m.targetFile),
+        isImageFilePath(m.targetFile),
     )
       ? imageRead(files.length)
       : null;

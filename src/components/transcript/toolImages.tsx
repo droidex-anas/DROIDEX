@@ -1,6 +1,6 @@
 import { createContext, useContext, type ReactNode } from 'react';
 import type { TranscriptEvent } from '@droidex/protocol';
-import { isImagePath } from '../../lib/localImage';
+import { fileImageReference, isImageFilePath } from '../../lib/localImage';
 import { resolveFilePath } from '../../lib/pathDisplay';
 import { describeToolCall, isListingTool, toolMeta } from '../../lib/tools';
 import { toolCallIndexKey } from '../../lib/transcriptIngestion';
@@ -28,7 +28,7 @@ export function toolEventImages(events: readonly TranscriptEvent[]): string[] {
     if (!call || isListingTool(call.toolName)) return [];
     if (toolMeta(call.toolName, call.toolArgs).cat !== 'read') return [];
     const { object, objectKind } = describeToolCall(call.toolName, call.toolArgs);
-    return objectKind === 'path' && isImagePath(object) ? [object] : [];
+    return objectKind === 'path' && isImageFilePath(object) ? [object] : [];
   });
   return [...new Set(images)];
 }
@@ -70,7 +70,7 @@ export function RunImages({ images, className }: { images: string[]; className?:
   // A read names its file relative to the folder the agent ran in.
   return (
     <ImageStrip
-      images={images.map((image) => resolveFilePath(image, root))}
+      images={images.map((image) => fileImageReference(resolveFilePath(image, root)))}
       className={className}
     />
   );

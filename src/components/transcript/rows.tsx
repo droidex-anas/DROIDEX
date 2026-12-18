@@ -533,10 +533,19 @@ export function renderToolEvents(
   };
   const { resultByCall, consumed } = correlateResults(events);
   const recovered = recoveredFailures(events, resultByCall, live);
+  const withResult = (call: TranscriptEvent) => {
+    const result = resultByCall.get(call);
+    return result ? [call, result] : [call];
+  };
+  // A failed attempt its retry recovered has no row; its pictures go with the retry.
+  let retried: TranscriptEvent[] = [];
   for (let i = 0; i < events.length; i++) {
     const e = events[i];
     if (e.kind === 'tool_call') {
-      if (recovered.has(e)) continue;
+      if (recovered.has(e)) {
+        retried.push(...withResult(e));
+        continue;
+      }
       if (classifyEvent(e) === 'plan_update') {
         pushRow(<TodoChecklist key={e.id} event={e} />);
         continue;
@@ -545,12 +554,14 @@ export function renderToolEvents(
       // A script's steps render inside its row, so their pictures are its own.
       const scriptSteps = stepsOf.get(e) ?? [];
       const images = toolEventImages([
-        e,
-        ...(result ? [result] : []),
+        ...retried,
+        ...withResult(e),
         ...scriptSteps.flatMap(({ call, result: stepResult }) =>
           stepResult ? [call, stepResult] : [call],
         ),
       ]);
+      const attempts = retried;
+      retried = [];
       // The provider says when a call never ran because the user steered or
       // stopped the turn. That is not a failure, and must not read as one.
       const interrupted = result?.interrupted === true;
@@ -670,7 +681,11 @@ export function renderToolEvents(
         const { run, end } = gatherExplorationRun(events, i, resultByCall, consumed, recovered);
         pushCallRow(
           <ToolFilesCard key={e.id} calls={run} live={live} onOpenReviewFile={onOpenReviewFile} />,
-          toolEventImages(run.flatMap(({ event, result }) => (result ? [event, result] : [event]))),
+          // Every call in the span is in the run or an attempt it recovered.
+          toolEventImages([
+            ...attempts,
+            ...events.slice(i, end).flatMap((x) => (x.kind === 'tool_call' ? withResult(x) : [])),
+          ]),
         );
         // The run's results are consumed, so the tail skip renders nothing for
         // them; landing the loop past them keeps the walk linear.
