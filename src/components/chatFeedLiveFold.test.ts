@@ -5,7 +5,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { MessageFeed } from './MessageFeed';
 import { buildFeed, sameFeedEvents, type FeedItem } from './chatFeed';
 import { buildGroupedFeed, liveExecutionTurnStart, liveTurnStart } from './chatFeedTurns';
-import { summarizeTools } from './transcript/rows';
+import { correlateResults, summarizeTools } from './transcript/rows';
 import { splitScriptSteps } from './transcript/scriptCard';
 import type { TranscriptEvent } from '@droidex/protocol';
 
@@ -336,6 +336,32 @@ test('a step result stays with its own call when a later call reuses the id', ()
     twice.stepsOf.get(again)?.map((step) => step.call),
     [againStep],
   );
+  // A worker's command reusing a lead step's id, with a thinking row between.
+  const workerCall = ev({
+    kind: 'tool_call',
+    sourceSessionId: 'worker',
+    toolUseId: 'r',
+    toolName: 'Execute',
+    toolArgs: { command: 'echo worker' },
+  });
+  const workerResult = ev({ kind: 'tool_result', sourceSessionId: 'worker', toolUseId: 'r' });
+  const leadResult = ev({ kind: 'tool_result', toolUseId: 'r', text: 'LEAD' });
+  const mixed = buildFeed([
+    scriptCall,
+    stepCall,
+    ev({ kind: 'thinking', text: 'Meanwhile.' }),
+    workerCall,
+    workerResult,
+    leadResult,
+  ]).flatMap((item) => (item.type === 'tools' ? [item.events] : []));
+  assert.ok(mixed[0].includes(leadResult) && !mixed[0].includes(workerResult));
+  assert.ok(mixed[1].includes(workerCall) && !mixed[1].includes(leadResult));
+  // Two scripts reusing an outer id in one group each keep their own output.
+  const out1 = ev({ kind: 'tool_result', toolUseId: 's3', text: 'ONE' });
+  const out2 = ev({ kind: 'tool_result', toolUseId: 's3', text: 'TWO' });
+  const { resultByCall } = correlateResults([scriptCall, out1, again, out2]);
+  assert.equal(resultByCall.get(scriptCall), out1);
+  assert.equal(resultByCall.get(again), out2);
 });
 
 test('image reads count distinct pictures and keep mixed or failed reads out of Viewed', () => {

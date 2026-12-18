@@ -8,6 +8,7 @@ import {
   stripAnsi,
   toolArgString,
 } from '../../lib/tools';
+import { toolCallIndexKey } from '../../lib/transcriptIngestion';
 import { highlightFence } from '../MarkdownCode';
 import { cn } from '../ui/cn';
 import { ToolCallCard } from './commandCard';
@@ -45,7 +46,7 @@ export function splitScriptSteps(events: TranscriptEvent[]): {
   const stepsOf = new Map<TranscriptEvent, ScriptStep[]>();
   if (!events.some((e) => e.kind === 'tool_call' && isScriptTool(e.toolName)))
     return { shown: events, stepsOf };
-  const key = (e: TranscriptEvent, id: string) => `${e.sourceSessionId}\u0000${id}`;
+  const key = (e: TranscriptEvent, id: string) => toolCallIndexKey(e.sourceSessionId, id);
   const scriptById = new Map<string, TranscriptEvent>();
   const stepById = new Map<string, ScriptStep>();
   const shown: TranscriptEvent[] = [];

@@ -70,7 +70,7 @@ export function isResultFor(call: TranscriptEvent, next: TranscriptEvent | undef
   // A failed result must always surface so the user sees the failure, even when
   // it correlates to the call we are otherwise hiding (e.g. a failed TodoWrite).
   if (next.isError) return false;
-  if (call.toolUseId || next.toolUseId) return call.toolUseId === next.toolUseId;
+  if (call.toolUseId || next.toolUseId) return callKey(call) === callKey(next);
   return true;
 }
 
@@ -352,10 +352,10 @@ function indexCardResultIds(
       isSubagentPoll(e) ||
       classifyEvent(e) === 'plan_update'
     ) {
-      cardResultIds.add(e.toolUseId);
+      cardResultIds.add(toolCallIndexKey(e.sourceSessionId, e.toolUseId));
     } else if (isImageGenerationTool(e.toolName)) {
-      cardResultIds.add(e.toolUseId);
-      imageResultIds.add(e.toolUseId);
+      cardResultIds.add(toolCallIndexKey(e.sourceSessionId, e.toolUseId));
+      imageResultIds.add(toolCallIndexKey(e.sourceSessionId, e.toolUseId));
     }
   }
   return { cardResultIds, imageResultIds };
@@ -375,11 +375,13 @@ function indexCallResults(
   const answeredToolUseIds = new Set<string>();
   const imageResults = new Map<string, TranscriptEvent>();
   for (const e of events) {
-    if (e.kind === 'tool_call' && e.toolUseId) latestCall.set(e.toolUseId, e);
-    if (e.kind !== 'tool_result' || !e.toolUseId) continue;
-    answeredToolUseIds.add(e.toolUseId);
-    if (imageResultIds.has(e.toolUseId)) imageResults.set(e.toolUseId, e);
-    const call = latestCall.get(e.toolUseId);
+    const key = callKey(e);
+    if (!key) continue;
+    if (e.kind === 'tool_call') latestCall.set(key, e);
+    if (e.kind !== 'tool_result') continue;
+    answeredToolUseIds.add(key);
+    if (imageResultIds.has(key)) imageResults.set(key, e);
+    const call = latestCall.get(key);
     if (!call) continue;
     answerOfCall.set(call, e);
     if (e.isError) continue;
@@ -395,7 +397,8 @@ function resolveBrowserResultTurn(
   browserTurn: BrowserTurn | null,
   browserTurnOfCall: ReadonlyMap<string, BrowserTurn>,
 ): BrowserTurn | undefined {
-  if (event.toolUseId) return browserTurnOfCall.get(event.toolUseId);
+  const key = callKey(event);
+  if (key) return browserTurnOfCall.get(key);
   const followsBrowserCall =
     previous?.kind === 'tool_call' && Boolean(browserToolOf(previous.toolName));
   return followsBrowserCall ? (browserTurn ?? undefined) : undefined;
@@ -410,7 +413,8 @@ function recordBrowserCall(
   const turn = current ?? { events: [], ended: false };
   if (turn.events.length === 0) browserTurns.set(event, turn);
   turn.events.push(event);
-  if (event.toolUseId) browserTurnOfCall.set(event.toolUseId, turn);
+  const key = callKey(event);
+  if (key) browserTurnOfCall.set(key, turn);
   return turn;
 }
 
@@ -453,7 +457,7 @@ function indexFeedRelations(
     isSubagentPoll,
   );
   const isCardResult = (event: TranscriptEvent) =>
-    event.kind === 'tool_result' && Boolean(event.toolUseId && cardResultIds.has(event.toolUseId));
+    event.kind === 'tool_result' && cardResultIds.has(callKey(event) ?? '');
   return {
     cardResultIds,
     ...indexCallResults(events, imageResultIds),
@@ -487,7 +491,8 @@ function collectFileEditRun(
   const changes: FeedChange[] = [];
   const addChange = (event: TranscriptEvent, change: FileChange) => {
     const entry: FeedChange = { event, change };
-    if (event.toolUseId && !relations.answeredToolUseIds.has(event.toolUseId)) entry.pending = true;
+    const key = callKey(event);
+    if (key && !relations.answeredToolUseIds.has(key)) entry.pending = true;
     changes.push(entry);
   };
   const firstEvent = events[startIndex];
@@ -570,7 +575,7 @@ function appendStatusItem(state: FeedBuildState, event: TranscriptEvent): void {
 }
 
 function appendImageGenerationItem(state: FeedBuildState, event: TranscriptEvent): void {
-  const result = event.toolUseId ? state.relations.imageResults.get(event.toolUseId) : undefined;
+  const result = state.relations.imageResults.get(callKey(event) ?? '');
   if (result) state.claimed.add(result);
   const item: FeedItem = { type: 'generated_image', key: event.id, event };
   if (result) item.result = result;
@@ -729,16 +734,13 @@ function placeScriptSteps(state: FeedBuildState): {
   const latestScript = new Map<string, TranscriptEvent>();
   const stepsOf = new Map<TranscriptEvent, TranscriptEvent[]>();
   for (const e of events) {
-    if (isScriptCall(e)) latestScript.set(sourceId(e, e.toolUseId), e);
-    const script = isPlainStep(state, e)
-      ? latestScript.get(sourceId(e, e.parentToolUseId))
-      : undefined;
+    const key = isScriptCall(e) ? callKey(e) : undefined;
+    if (key) latestScript.set(key, e);
+    const script = isPlainStep(state, e) ? latestScript.get(parentKey(e)) : undefined;
     if (!script) continue;
     const answer = state.relations.answerOfCall.get(e);
-    const own = [e, ...(answer ? [answer] : [])];
-    const bucket = stepsOf.get(script);
-    if (bucket) bucket.push(...own);
-    else stepsOf.set(script, own);
+    const own = answer ? [e, answer] : [e];
+    appendTo(stepsOf, script, own);
     for (const step of own) steps.add(step);
   }
   if (steps.size === 0) return { events, steps };
@@ -749,9 +751,20 @@ function isScriptCall(e: TranscriptEvent): boolean {
   return e.kind === 'tool_call' && Boolean(e.toolUseId) && isScriptTool(e.toolName);
 }
 
-// Tool ids are only unique within the source that issued them.
-function sourceId(e: TranscriptEvent, id: string | undefined): string {
-  return `${e.sourceSessionId}\u0000${id ?? ''}`;
+// Tool ids are only unique within the source that issued them, so every
+// pairing and lookup of a result uses this key, never the bare id.
+function callKey(e: TranscriptEvent): string | undefined {
+  return e.toolUseId ? toolCallIndexKey(e.sourceSessionId, e.toolUseId) : undefined;
+}
+
+function appendTo<K, V>(map: Map<K, V[]>, key: K, values: V[]): void {
+  const list = map.get(key);
+  if (list) list.push(...values);
+  else map.set(key, values);
+}
+
+function parentKey(e: TranscriptEvent): string {
+  return toolCallIndexKey(e.sourceSessionId, e.parentToolUseId ?? '');
 }
 
 function isPlainStep(state: FeedBuildState, e: TranscriptEvent): boolean {

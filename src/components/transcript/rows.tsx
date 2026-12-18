@@ -43,6 +43,7 @@ import { LazyBoundary } from '../ui/LazyBoundary';
 import { isQuestionTool, QuestionLine } from './questionLine';
 import { WebFetchCard, WebSearchCard } from './webCards';
 import { ScriptLine, splitScriptSteps } from './scriptCard';
+import { toolCallIndexKey } from '../../lib/transcriptIngestion';
 
 // A structured result whose call is out of view, as labelled fields.
 const ResultFields = lazy(() =>
@@ -266,34 +267,39 @@ export function correlateResults(events: TranscriptEvent[]): {
 } {
   const resultByCall = new Map<TranscriptEvent, TranscriptEvent>();
   const consumed = new Set<TranscriptEvent>();
-  const resultById = new Map<string, TranscriptEvent>();
-  for (const e of events)
-    if (e.kind === 'tool_result' && e.toolUseId) resultById.set(e.toolUseId, e);
-  let unmatchedIdlessCalls = 0;
-  for (let i = 0; i < events.length; i++) {
-    const call = events[i];
-    if (call.kind === 'tool_result' && !call.toolUseId) {
-      unmatchedIdlessCalls = Math.max(0, unmatchedIdlessCalls - 1);
-    }
-    if (call.kind !== 'tool_call') continue;
-    let result: TranscriptEvent | undefined;
-    if (call.toolUseId) {
-      result = resultById.get(call.toolUseId);
-    } else {
-      unmatchedIdlessCalls++;
-      const next = events.at(i + 1);
-      // Multiple outstanding calls cannot be correlated safely without IDs.
-      if (unmatchedIdlessCalls === 1 && next?.kind === 'tool_result' && !next.toolUseId) {
-        result = next;
-      }
-    }
-    if (!result || consumed.has(result)) continue;
+  const attach = (call: TranscriptEvent, result: TranscriptEvent) => {
     // A failed plan result must surface (the checklist cannot convey a failure),
     // so it is left unconsumed. Every other result — success or failure —
     // attaches to its call so a failure folds into the tool card as an "error".
-    if (result.isError && classifyEvent(call) === 'plan_update') continue;
+    if (result.isError && classifyEvent(call) === 'plan_update') return;
+    const previous = resultByCall.get(call);
+    if (previous) consumed.delete(previous);
     if (classifyEvent(call) !== 'plan_update') resultByCall.set(call, result);
     consumed.add(result);
+  };
+  // As the feed pairs them: a result answers the latest call with its id from
+  // the same source, so a reused id never takes another call's output.
+  const latestCall = new Map<string, TranscriptEvent>();
+  let unmatchedIdlessCalls = 0;
+  for (let i = 0; i < events.length; i++) {
+    const e = events[i];
+    const key = e.toolUseId ? toolCallIndexKey(e.sourceSessionId, e.toolUseId) : undefined;
+    if (e.kind === 'tool_result') {
+      const call = key ? latestCall.get(key) : undefined;
+      if (call) attach(call, e);
+      if (!key) unmatchedIdlessCalls = Math.max(0, unmatchedIdlessCalls - 1);
+      continue;
+    }
+    if (e.kind !== 'tool_call') continue;
+    if (key) {
+      latestCall.set(key, e);
+      continue;
+    }
+    unmatchedIdlessCalls++;
+    const next = events.at(i + 1);
+    // Multiple outstanding calls cannot be correlated safely without IDs.
+    if (unmatchedIdlessCalls === 1 && next?.kind === 'tool_result' && !next.toolUseId)
+      attach(e, next);
   }
   return { resultByCall, consumed };
 }
