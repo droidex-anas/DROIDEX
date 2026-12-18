@@ -32,7 +32,7 @@ import { classifyEvent } from '../../lib/transcript';
 import { compactPath } from '../../lib/pathDisplay';
 import { StreamingCaret } from '../StreamingCaret';
 import { Caret, ChatSkeleton, Expand, linkify, useElapsed } from './primitives';
-import { FailedRow, RowBody, RowToggle, ToolOutput, ToolPanel } from './row';
+import { FailedRow, RowBody, RowToggle, ToolOutput, ToolPanel, ToolScroll } from './row';
 import { CommandCard, CommandLine } from './commandCard';
 import { TranscriptImage } from '../media/TranscriptImage';
 import { ProjectTranscript } from './projectTranscript';
@@ -647,9 +647,11 @@ export function renderToolEvents(
     const plain = failed ? (
       <FailedRow key={e.id} verb="Couldn't run a tool" message={body} />
     ) : (
-      <ToolPanel key={e.id} tone="recessed">
-        <ToolOutput tone="faint">{linkify(body)}</ToolOutput>
-      </ToolPanel>
+      <ToolScroll key={e.id}>
+        <ToolPanel tone="recessed">
+          <ToolOutput tone="faint">{linkify(body)}</ToolOutput>
+        </ToolPanel>
+      </ToolScroll>
     );
     // Only text that looks like JSON waits on the detail chunk; plain text, and
     // a log line like "[INFO] ready", shows at once.

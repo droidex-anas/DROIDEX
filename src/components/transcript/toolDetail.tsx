@@ -20,7 +20,7 @@ import { RemoteLinkIconsContext } from './LinkBadge';
 import { Caret, httpHref, linkify, openLink } from './primitives';
 import { ProjectTranscript } from './projectTranscript';
 import { ProseFileLinks } from './ProseFileLink';
-import { FailedRow, FailureMessage, ToolOutput, ToolPanel } from './row';
+import { FailedRow, FailureMessage, ToolOutput, ToolPanel, ToolScroll } from './row';
 import { ToolCallCard } from './commandCard';
 import { ToolActionsContext } from './toolActions';
 import { UsageCard } from './usageCard';
@@ -393,9 +393,11 @@ function FailedResult({ answer }: { answer: Answer }) {
   const value = readableFailure(answer.value);
   return (
     <FailedRow verb="Couldn't run a tool" message={errorWords(value) ?? ''}>
-      <ToolPanel className="max-h-60 overflow-y-auto text-body">
-        <ResultEntries value={value} />
-      </ToolPanel>
+      <ToolScroll>
+        <ToolPanel className="text-body">
+          <ResultEntries value={value} />
+        </ToolPanel>
+      </ToolScroll>
     </FailedRow>
   );
 }
@@ -406,15 +408,15 @@ export function ResultFields({ output, isError = false }: { output: string; isEr
   if (isError) return <FailedResult answer={answer} />;
   if (answer.kind !== 'value' && answer.kind !== 'text') return null;
   return (
-    <ToolPanel tone="recessed" className="text-body">
-      <div className="max-h-60 overflow-y-auto">
+    <ToolScroll>
+      <ToolPanel tone="recessed" className="text-body">
         {answer.kind === 'value' ? (
           <ResultEntries value={answer.value} />
         ) : (
           <ToolOutput tone="faint">{linkify(answer.text)}</ToolOutput>
         )}
-      </div>
-    </ToolPanel>
+      </ToolPanel>
+    </ToolScroll>
   );
 }
 

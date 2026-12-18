@@ -105,11 +105,7 @@ export function ToolCallCard({
           ))}
         </div>
       )}
-      {shown.trim() && (
-        <ToolOutput className="mt-2 max-h-none overflow-visible first:mt-0">
-          {linkify(shown)}
-        </ToolOutput>
-      )}
+      {shown.trim() && <ToolOutput className="mt-2 first:mt-0">{linkify(shown)}</ToolOutput>}
       {more && (
         <Button
           variant="ghost"

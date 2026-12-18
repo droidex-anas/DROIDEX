@@ -276,5 +276,5 @@ test('a result with no call shows every field, empty ones as None, a batch at a 
   const large = renderToStaticMarkup(createElement(ResultFields, { output: JSON.stringify(wide) }));
   assert.equal(large.match(/<dt/g)?.length, 8);
   assert.match(large, /Show 25 more · 92 left/);
-  assert.match(large, /max-h-60 overflow-y-auto/);
+  assert.match(large, /aria-label="Tool details"/);
 });

@@ -162,6 +162,23 @@ export function RowEnd({ children }: { children: ReactNode }) {
 // Where a row's label starts: after an icon, or after an agent's avatar.
 const BODY_INSET = { icon: 'mt-1.5 pl-5', avatar: 'mt-1.5 pl-6', flush: '' } as const;
 
+/** The one height every opened tool detail stops at, 224px; the rest scrolls inside it. */
+export function ToolScroll({ active = true, children }: { active?: boolean; children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useScrolling(ref, active);
+  return (
+    <div
+      ref={ref}
+      role="region"
+      aria-label="Tool details"
+      tabIndex={0}
+      className="max-h-56 overflow-y-auto overscroll-contain rounded-lg"
+    >
+      {children}
+    </div>
+  );
+}
+
 /** What a row opens onto, under its label column. */
 export function RowBody({
   open,
@@ -174,24 +191,10 @@ export function RowBody({
   scroll?: boolean;
   children: ReactNode;
 }) {
-  const ref = useRef<HTMLDivElement>(null);
-  useScrolling(ref, scroll && open);
   return (
     <Expand open={open}>
       <div className={BODY_INSET[under]}>
-        {scroll ? (
-          <div
-            ref={ref}
-            role="region"
-            aria-label="Tool details"
-            tabIndex={0}
-            className="max-h-56 overflow-y-auto overscroll-contain rounded-lg"
-          >
-            {children}
-          </div>
-        ) : (
-          children
-        )}
+        {scroll ? <ToolScroll active={open}>{children}</ToolScroll> : children}
       </div>
     </Expand>
   );
@@ -236,7 +239,7 @@ const OUTPUT_TONE = {
   faint: 'text-muted/80',
 } as const;
 
-/** Captured text, as the tool wrote it; long output scrolls inside the panel. */
+/** Captured text, as the tool wrote it; the ToolScroll around it caps its height. */
 export function ToolOutput({
   tone = 'muted',
   command = false,
@@ -254,8 +257,8 @@ export function ToolOutput({
     <pre
       {...rest}
       className={cn(
-        'overflow-auto font-mono text-code',
-        command ? 'max-h-32 whitespace-pre' : 'max-h-56 whitespace-pre-wrap break-words',
+        'font-mono text-code',
+        command ? 'max-h-32 overflow-auto whitespace-pre' : 'whitespace-pre-wrap break-words',
         OUTPUT_TONE[tone],
         className,
       )}
