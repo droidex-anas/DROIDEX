@@ -1,5 +1,12 @@
 import { lazy, Suspense, useState } from 'react';
-import { isImagePath } from '../../lib/localImage';
+import { createPortal } from 'react-dom';
+import { attachmentDisplayName } from '../../lib/fileKind';
+import {
+  attachmentFilePath,
+  fileImageReference,
+  imageSrc,
+  isImageFilePath,
+} from '../../lib/localImage';
 import { File, Picture, Pictures } from '@droidex/icons';
 import type { TranscriptEvent } from '@droidex/protocol';
 import {
@@ -10,16 +17,23 @@ import {
   type ToolCallLabel,
 } from '../../lib/tools';
 import type { OpenReviewFileHandler } from '../../lib/reviewFocus';
-import { pathFileName } from '../../lib/pathDisplay';
+import { isWorkspaceFilePath, pathFileName, resolveFilePath } from '../../lib/pathDisplay';
 import { namesAFileName } from '../../lib/prosePaths';
 import { searchResultFiles } from '../../lib/searchResultFiles';
+import { useAttachmentDisplayName } from '../composer/useAttachmentDisplayName';
+import { ImageLightbox } from '../media/ImageLightbox';
 import { Expand } from './primitives';
+import { useReviewRoots } from './ProseFileLink';
 import { ToolLine } from './toolLine';
 
 // The brand icons are ~30KB of SVG paths; the transcript paints at first frame,
 // so a chip shows a plain file glyph until they load.
 const FileTypeIcon = lazy(() =>
   import('../FileTypeIcon').then((module) => ({ default: module.FileTypeIcon })),
+);
+// The viewer and its renderers (pdf.js, the document view) load on first open.
+const FileViewer = lazy(() =>
+  import('../files/FileViewer').then((module) => ({ default: module.FileViewer })),
 );
 
 // One row of chips before the rail folds the rest behind a count.
@@ -32,29 +46,45 @@ const CHIP_LOOK =
 // Clickable chips keep the 28px hit target; a chip without a handler (the
 // settings preview) is the same pill at rest, not a disabled control. A file
 // still being read shimmers its name; `entering` gives a chip that lands while
-// the turn runs its entrance, so history renders still.
+// the turn runs its entrance, so history renders still. Review opens files in
+// the workspace. A file the agent read opens wherever it lives: a picture in the
+// image viewer, anything else outside the workspace in the file viewer. A file
+// it only named, such as a search hit or a failed read, opens nowhere else.
 function ToolFileChip({
   path,
+  read,
   reading,
   entering,
   onOpen,
 }: {
   path: string;
+  read: boolean;
   reading: boolean;
   entering: boolean;
   onOpen?: OpenReviewFileHandler;
 }) {
-  const name = pathFileName(path);
+  const roots = useReviewRoots();
+  const name = useAttachmentDisplayName(path);
+  const [viewing, setViewing] = useState(false);
+  // A relative path means the folder the agent ran in, which may be below the
+  // worktree root; Review and the viewers get the file it resolves to.
+  const file = resolveFilePath(path, roots.at(0));
+  const inWorkspace = isWorkspaceFilePath(file, roots);
+  const image =
+    read && isImageFilePath(file) ? imageSrc(fileImageReference(file), roots.at(0)) : null;
+  const elsewhere =
+    read && image === null && !inWorkspace ? attachmentFilePath(file, roots.at(0)) : null;
   const body = (
     <>
       <Suspense fallback={<File className="size-icon-sm shrink-0 text-muted" aria-hidden />}>
-        <FileTypeIcon filename={name} className="size-icon-sm" />
+        <FileTypeIcon filename={attachmentDisplayName(path)} className="size-icon-sm" />
       </Suspense>
       <span className={`max-w-40 truncate${reading ? ' shimmer-text' : ''}`}>{name}</span>
     </>
   );
   const look = `${CHIP_LOOK} text-secondary${entering ? ' chip-enter' : ''}`;
-  if (!onOpen) {
+  const inViewer = image !== null || elsewhere !== null;
+  if (!inViewer && !(onOpen && inWorkspace)) {
     return (
       <span title={path} className={look}>
         {body}
@@ -62,17 +92,46 @@ function ToolFileChip({
     );
   }
   return (
-    <button
-      type="button"
-      title={`Open ${path} in Review`}
-      onClick={(e) => {
-        e.stopPropagation();
-        onOpen(path);
-      }}
-      className={`${look} hover:bg-elevated hover:text-primary`}
-    >
-      {body}
-    </button>
+    <>
+      <button
+        type="button"
+        title={inViewer ? `View ${name}` : `Open ${path} in Review`}
+        onClick={(e) => {
+          e.stopPropagation();
+          if (inViewer) setViewing(true);
+          else onOpen?.(file);
+        }}
+        className={`${look} hover:bg-elevated hover:text-primary`}
+      >
+        {body}
+      </button>
+      {viewing && image !== null && (
+        <ImageLightbox
+          src={image}
+          label={name}
+          onClose={() => {
+            setViewing(false);
+          }}
+        />
+      )}
+      {viewing &&
+        elsewhere !== null &&
+        // Portalled: a transcript row is transformed, which would pin a fixed
+        // overlay inside it.
+        createPortal(
+          <Suspense fallback={null}>
+            <FileViewer
+              path={elsewhere}
+              name={name}
+              fileName={attachmentDisplayName(elsewhere)}
+              onClose={() => {
+                setViewing(false);
+              }}
+            />
+          </Suspense>,
+          document.body,
+        )}
+    </>
   );
 }
 
@@ -105,11 +164,13 @@ function FoldChip({
 // folding back up behind "Show less".
 function ToolFileChipRail({
   paths,
+  read,
   reading,
   live,
   onOpenReviewFile,
 }: {
   paths: string[];
+  read: Set<string>;
   reading: Set<string>;
   live: boolean;
   onOpenReviewFile?: OpenReviewFileHandler;
@@ -121,6 +182,7 @@ function ToolFileChipRail({
     <ToolFileChip
       key={path}
       path={path}
+      read={read.has(path)}
       reading={reading.has(path)}
       entering={live}
       onOpen={onOpenReviewFile}
@@ -239,6 +301,13 @@ export function ToolFilesCard({
   const reading = new Set(
     metas.flatMap((m) => (live && !m.result && m.targetFile ? [m.targetFile] : [])),
   );
+  const read = new Set(
+    metas.flatMap((m) =>
+      m.cat === 'read' && m.targetFile && m.result && !m.result.isError && !m.result.interrupted
+        ? [m.targetFile]
+        : [],
+    ),
+  );
   const single = metas.length === 1 ? metas[0] : null;
   const imagesRead =
     files.length > 0 &&
@@ -249,7 +318,7 @@ export function ToolFilesCard({
         !m.result?.interrupted &&
         m.cat === 'read' &&
         m.targetFile &&
-        isImagePath(m.targetFile),
+        isImageFilePath(m.targetFile),
     )
       ? imageRead(files.length)
       : null;
@@ -274,7 +343,6 @@ export function ToolFilesCard({
       icon={imagesRead?.icon}
       label={label}
       output={errorOutput}
-      images={[...new Set(metas.flatMap((m) => m.result?.images ?? []))]}
       error={failed.length > 0}
       interrupted={metas.some((m) => m.result?.interrupted === true)}
       running={live && metas.some((m) => !m.result)}
@@ -282,9 +350,10 @@ export function ToolFilesCard({
       onOpenReviewFile={onOpenReviewFile}
       hideTarget={single?.targetFile != null && !imagesRead}
       summaryRow={
-        <Expand open={files.length > 0}>
+        <Expand open={files.length > 0 && !imagesRead}>
           <ToolFileChipRail
             paths={files}
+            read={read}
             reading={reading}
             live={live}
             onOpenReviewFile={onOpenReviewFile}

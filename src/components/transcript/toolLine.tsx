@@ -23,7 +23,6 @@ import {
   ToolScroll,
 } from './row';
 import { LinkBadge } from './LinkBadge';
-import { TranscriptImage } from '../media/TranscriptImage';
 import { ProjectTranscript } from './projectTranscript';
 import { useToolSourceMark } from './toolSourceMark';
 
@@ -80,13 +79,12 @@ function ToolTarget({
 //
 // `expandable: false` is the visual-only mode used by the file rows: no caret
 // and no detail, because the chips and the Review panel are the
-// detail. An error or pictures still surface inline since nothing else
-// carries them. `label` overrides the derived verb/target for a row that
-// speaks for several calls at once.
+// detail. An error still surfaces inline since nothing else carries it.
+// `label` overrides the derived verb/target for a row that speaks for several
+// calls at once.
 export function ToolLine({
   event,
   output,
-  images,
   error = false,
   interrupted = false,
   running = false,
@@ -100,7 +98,6 @@ export function ToolLine({
 }: {
   event: TranscriptEvent;
   output?: string;
-  images?: string[];
   error?: boolean;
   interrupted?: boolean;
   running?: boolean;
@@ -127,14 +124,12 @@ export function ToolLine({
   const [emptyDetail, setEmptyDetail] = useState<{
     args?: unknown;
     output?: string;
-    images?: string[];
     running: boolean;
   }>();
   const detailEmpty =
     emptyDetail?.running === running &&
     emptyDetail.args === event.toolArgs &&
-    emptyDetail.output === output &&
-    emptyDetail.images === images;
+    emptyDetail.output === output;
   const expanded = (open || forceOpen) && !detailEmpty;
   // An in-flight call can already carry useful arguments before its result arrives.
   const collapsible =
@@ -142,11 +137,9 @@ export function ToolLine({
     !detailEmpty &&
     // A row that names every tool it loaded has said all there is.
     !(namesEveryLoadedTool(event.toolName, event.toolArgs) && !error) &&
-    (out.length > 0 || Boolean(images?.length) || hasArgs);
-  // In visual-only mode a failure has no body to hide in, so it shows inline;
-  // pictures always render, they are content rather than detail.
+    (out.length > 0 || hasArgs);
+  // In visual-only mode a failure has no body to hide in, so it shows inline.
   const inlineError = !expandable && error && out.length > 0;
-  const inlineImages = !expandable ? (images ?? []) : [];
   // An MCP tool wears its server's mark instead of spelling its source.
   const mark = useToolSourceMark(call.source);
   // A Project says its own steps: a failure that stood as what it couldn't do and why.
@@ -186,11 +179,10 @@ export function ToolLine({
       <ToolDetail
         event={event}
         output={out}
-        images={images}
         error={error}
         interrupted={interrupted}
         onEmpty={() => {
-          if (!detailEmpty) setEmptyDetail({ args: event.toolArgs, output, images, running });
+          if (!detailEmpty) setEmptyDetail({ args: event.toolArgs, output, running });
         }}
       />
     </LazyBoundary>
@@ -233,11 +225,6 @@ export function ToolLine({
           </ToolScroll>
         </div>
       )}
-      {inlineImages.map((image, index) => (
-        <div key={`${String(index)}-${image}`} className="mt-1.5">
-          <TranscriptImage reference={image} />
-        </div>
-      ))}
     </div>
   );
 }

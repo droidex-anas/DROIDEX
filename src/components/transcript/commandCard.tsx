@@ -2,7 +2,7 @@ import { SquareTerminal } from '@droidex/icons';
 import { useContext, useState, type ReactNode } from 'react';
 import { isCommandStillRunning, LiveProcessesContext } from './liveProcessesContext';
 import { stripAnsi } from '../../lib/tools';
-import { TranscriptImage } from '../media/TranscriptImage';
+import { ImageStrip } from '../media/ImageStrip';
 import { Button } from '../ui/Button';
 import { Caret, InterruptedTag, linkify } from './primitives';
 import {
@@ -88,14 +88,7 @@ export function ToolCallCard({
           {status && <span className="shrink-0 font-sans text-caption text-muted">{status}</span>}
         </div>
       )}
-      {images.length > 0 && (
-        <div className="mt-2 first:mt-0">
-          {images.map((image, index) => (
-            // One result can carry the same picture twice.
-            <TranscriptImage key={`${String(index)}-${image}`} reference={image} />
-          ))}
-        </div>
-      )}
+      <ImageStrip images={images} className="mt-2 first:mt-0" />
       {shown.trim() && <ToolOutput className="mt-2 first:mt-0">{linkify(shown)}</ToolOutput>}
       {more && (
         <Button

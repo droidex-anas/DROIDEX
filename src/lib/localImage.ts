@@ -40,9 +40,23 @@ export function pathBaseName(reference: string): string {
 
 /** True when the path or URL ends in an image extension the app can display. */
 export function isImagePath(reference: string): boolean {
-  const withoutQuery = reference.split(/[?#]/)[0];
-  const ext = withoutQuery.slice(withoutQuery.lastIndexOf('.') + 1).toLowerCase();
-  return withoutQuery.includes('.') && LOCAL_IMAGE_EXTENSIONS.includes(ext);
+  return isImageFilePath(reference.split(/[?#]/)[0]);
+}
+
+/** isImagePath for a filesystem path, where ? and # are part of the file name. */
+export function isImageFilePath(path: string): boolean {
+  const ext = path.slice(path.lastIndexOf('.') + 1).toLowerCase();
+  return path.includes('.') && LOCAL_IMAGE_EXTENSIONS.includes(ext);
+}
+
+/**
+ * An image reference for a filesystem path. A bare reference ending in ?… or
+ * #… reads as a cache-buster or fragment, so an absolute or home path with
+ * either in its name goes as the droidex-img URL that carries it whole.
+ */
+export function fileImageReference(path: string): string {
+  const local = rootIsAbsolute(normalizePath(path)) || path.startsWith('~/');
+  return local && /[?#]/.test(path) ? localImageUrl(path) : path;
 }
 
 /**
@@ -187,7 +201,7 @@ function imageSrcWithWidth(
   }
   const filePath =
     localImageFilePath(trimmed) ?? workspaceFilePath(trimmed, workspaceRoot ?? undefined);
-  if (filePath === null || !isImagePath(filePath)) return null;
+  if (filePath === null || !isImageFilePath(filePath)) return null;
   const url = localImageUrl(filePath);
   return loadableLocalImage(width === undefined ? url : `${url}&w=${String(width)}`);
 }

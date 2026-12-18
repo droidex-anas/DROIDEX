@@ -1,4 +1,4 @@
-import { TranscriptImage } from '../media/TranscriptImage';
+import { ImageStrip } from '../media/ImageStrip';
 import { Markdown } from '../Markdown';
 import { describeLink } from '../../lib/linkPresentation';
 import { looksLikeHtml, webSourceName, type WebSearchResult } from '../../lib/webToolResults';
@@ -49,18 +49,6 @@ function WebSourceRow({
   );
 }
 
-function WebResultImages({ images }: { images: string[] }) {
-  if (images.length === 0) return null;
-  return (
-    <div className="mt-2 first:mt-0">
-      {images.map((image, index) => (
-        // One result can carry the same picture twice.
-        <TranscriptImage key={`${String(index)}-${image}`} reference={image} />
-      ))}
-    </div>
-  );
-}
-
 export function WebSearchBody({
   results,
   raw,
@@ -76,7 +64,7 @@ export function WebSearchBody({
     return (
       <>
         <FailureMessage text={raw} />
-        <WebResultImages images={images} />
+        <ImageStrip images={images} className="mt-2 first:mt-0" />
       </>
     );
   return (
@@ -100,7 +88,7 @@ export function WebSearchBody({
           </ToolPanel>
         )
       )}
-      <WebResultImages images={images} />
+      <ImageStrip images={images} className="mt-2 first:mt-0" />
     </>
   );
 }
@@ -132,11 +120,12 @@ export function WebFetchBody({
     return (
       <>
         <FailureMessage text={hasBody ? body : "The page didn't load."} />
-        <WebResultImages images={images} />
+        <ImageStrip images={images} className="mt-2 first:mt-0" />
       </>
     );
   }
-  if (!hasBody && url.length === 0) return <WebResultImages images={images} />;
+  if (!hasBody && url.length === 0)
+    return <ImageStrip images={images} className="mt-2 first:mt-0" />;
   const snippet = fetchSnippet(body);
   const showBody = body.length > 280;
   // A short body renders only as the snippet (no FetchBodyContent below), so
@@ -155,7 +144,7 @@ export function WebFetchBody({
         <WebSourceRow title={title} snippet={rowSnippet} url={url} emphasize />
         {showBody ? <FetchBodyContent body={body} /> : snippetNode}
       </div>
-      <WebResultImages images={images} />
+      <ImageStrip images={images} className="mt-2 first:mt-0" />
     </>
   );
 }

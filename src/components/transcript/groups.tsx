@@ -20,6 +20,7 @@ import { RowBody, RowEnd, RowToggle } from './row';
 import { ChangeCount } from './ChangeCount';
 import { Button } from '../ui/Button';
 import { hasPendingCall, renderToolEvents, summarizeTools } from './rows';
+import { ImageFold, toolEventImages } from './toolImages';
 
 /* ── One run of tool calls at the configured density. Compact folds the run to
    a single aggregate line ("Explored 4 files, 1 search") that expands to the
@@ -48,6 +49,7 @@ export function ToolGroupItem({
     () => (density === 'compact' ? summarizeTools(events, inFlight) : null),
     [density, events, inFlight],
   );
+  const images = useMemo(() => (summary ? toolEventImages(events) : []), [summary, events]);
   // While the group is live each new row enters with motion (see index.css);
   // a settled group is history and renders still.
   const rows = `space-y-2.5${active ? ' tool-rows-live' : ''}`;
@@ -76,9 +78,13 @@ export function ToolGroupItem({
         )}
         <Caret open={open} />
       </RowToggle>
-      <RowBody open={open}>
-        <div className={rows}>{renderToolEvents(events, sessionLive, false, onOpenReviewFile)}</div>
-      </RowBody>
+      <ImageFold open={open} images={images}>
+        <RowBody open={open}>
+          <div className={rows}>
+            {renderToolEvents(events, sessionLive, false, onOpenReviewFile)}
+          </div>
+        </RowBody>
+      </ImageFold>
     </div>
   );
 }
@@ -97,6 +103,13 @@ export function WorkedGroup({
   children: React.ReactNode;
 }) {
   const [open, setOpen] = useState(false);
+  // A closed fold still shows the pictures inside it, as one strip under its
+  // header: they are what the agent looked at, not detail.
+  const images = useMemo(
+    () =>
+      toolEventImages(item.items.flatMap((child) => (child.type === 'tools' ? child.events : []))),
+    [item.items],
+  );
   return (
     <div
       // eslint-disable-next-line design-policy/design-tokens -- rules.md lines that carry meaning: marks where the turn's work ends and its answer begins
@@ -130,9 +143,11 @@ export function WorkedGroup({
           }`}
         />
       </button>
-      <Expand open={open}>
-        <div className="mt-3 space-y-2.5 pl-5">{children}</div>
-      </Expand>
+      <ImageFold open={open} images={images}>
+        <Expand open={open}>
+          <div className="mt-3 space-y-2.5 pl-5">{children}</div>
+        </Expand>
+      </ImageFold>
     </div>
   );
 }

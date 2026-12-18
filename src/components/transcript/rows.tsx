@@ -34,7 +34,7 @@ import { StreamingCaret } from '../StreamingCaret';
 import { Caret, ChatSkeleton, Expand, linkify, useElapsed } from './primitives';
 import { FailedRow, RowBody, RowToggle, ToolOutput, ToolPanel, ToolScroll } from './row';
 import { CommandCard, CommandLine } from './commandCard';
-import { TranscriptImage } from '../media/TranscriptImage';
+import { ImageFold, RunImages, toolEventImages } from './toolImages';
 import { ProjectTranscript } from './projectTranscript';
 import { ToolLine } from './toolLine';
 import { imageRead, ToolFilesCard, type ExplorationCall } from './toolFilesCard';
@@ -396,6 +396,8 @@ interface RunStep {
 interface ToolRow {
   key: string;
   node: ReactNode;
+  // The pictures the row's call produced, shown under it or, folded, under the run.
+  images: string[];
   // Set on a call's one-line row; runs of them fold together. Only a call that
   // got through can hide behind the fold: a running, failed or interrupted one
   // stays in view, still inside its run so settling never remounts it.
@@ -439,6 +441,10 @@ function StepRun({ rows }: { rows: ToolRow[] }) {
   const folds = steps.length > RUN_ROWS_SHOWN;
   const project = useContext(ProjectTranscript);
   const summary = folds ? summarizeRun(steps, project?.labelTool) : '';
+  const folded = folds && !open;
+  const foldedImages = folded
+    ? [...new Set(rows.flatMap((row) => (row.step?.foldable ? row.images : [])))]
+    : [];
   const keepOpen = () => {
     setOpen(true);
   };
@@ -460,14 +466,20 @@ function StepRun({ rows }: { rows: ToolRow[] }) {
           <Caret open={open} />
         </RowToggle>
       )}
+      <RunImages images={foldedImages} className="pt-1.5" />
       <div onClickCapture={keepOpen} onFocusCapture={keepOpen} className={folds ? 'pl-5' : ''}>
-        {rows.map((row, index) => (
-          <Expand key={row.key} open={open || !folds || row.step?.foldable !== true}>
-            <div className={`tool-run-row ${index > 0 ? 'pt-2.5' : folds ? 'pt-1.5' : ''}`}>
-              {row.node}
-            </div>
-          </Expand>
-        ))}
+        {rows.map((row, index) => {
+          const shown = !folded || row.step?.foldable !== true;
+          return (
+            <ImageFold key={row.key} open={shown}>
+              <Expand open={shown}>
+                <div className={`tool-run-row ${index > 0 ? 'pt-2.5' : folds ? 'pt-1.5' : ''}`}>
+                  {row.node}
+                </div>
+              </Expand>
+            </ImageFold>
+          );
+        })}
       </div>
     </div>
   );
@@ -508,20 +520,52 @@ export function renderToolEvents(
 ): ReactNode[] {
   const { shown: events, stepsOf } = splitScriptSteps(all);
   const rows: ToolRow[] = [];
-  const pushRow = (node: ReactElement, step?: ToolRow['step']) => {
-    rows.push({ key: node.key ?? String(rows.length), node, step });
+  const pushRow = (node: ReactElement, images: string[] = [], step?: ToolRow['step']) => {
+    rows.push({ key: node.key ?? String(rows.length), node, images, step });
+  };
+  // A call's pictures sit under its row, never inside the row's own disclosure.
+  // Every call row has the same wrapper, so a result landing with a picture
+  // never remounts the row (an open script stays open and keeps focus).
+  const pushCallRow = (node: ReactElement, images: string[], step?: ToolRow['step']) => {
+    pushRow(
+      <div key={node.key ?? String(rows.length)}>
+        {node}
+        <RunImages images={images} className="mt-1.5" />
+      </div>,
+      images,
+      step,
+    );
   };
   const { resultByCall, consumed } = correlateResults(events);
   const recovered = recoveredFailures(events, resultByCall, live);
+  const withResult = (call: TranscriptEvent) => {
+    const result = resultByCall.get(call);
+    return result ? [call, result] : [call];
+  };
+  // A call with its result and, for a script, the steps it ran, whose pictures are its own.
+  const withSteps = (call: TranscriptEvent) => [
+    ...withResult(call),
+    ...(stepsOf.get(call) ?? []).flatMap(({ call: step, result }) =>
+      result ? [step, result] : [step],
+    ),
+  ];
+  // A failed attempt its retry recovered has no row; its pictures go with the retry.
+  let retried: TranscriptEvent[] = [];
   for (let i = 0; i < events.length; i++) {
     const e = events[i];
     if (e.kind === 'tool_call') {
-      if (recovered.has(e)) continue;
+      if (recovered.has(e)) {
+        retried.push(...withSteps(e));
+        continue;
+      }
       if (classifyEvent(e) === 'plan_update') {
         pushRow(<TodoChecklist key={e.id} event={e} />);
         continue;
       }
       const result = resultByCall.get(e);
+      const images = toolEventImages([...retried, ...withSteps(e)]);
+      const attempts = retried;
+      retried = [];
       // The provider says when a call never ran because the user steered or
       // stopped the turn. That is not a failure, and must not read as one.
       const interrupted = result?.interrupted === true;
@@ -537,22 +581,22 @@ export function renderToolEvents(
       // WebSearch's name matches the generic /search/ category, so route it by
       // name (not cat) to the readable result-card renderer.
       if (isScriptTool(e.toolName)) {
-        pushRow(
+        pushCallRow(
           <ScriptLine
             key={e.id}
             event={e}
             steps={stepsOf.get(e) ?? []}
             output={result?.text}
-            images={result?.images}
             error={isError}
             interrupted={interrupted}
             running={running}
             forceOpen={detailed}
           />,
+          images,
           step,
         );
       } else if (isQuestionTool(e.toolName)) {
-        pushRow(
+        pushCallRow(
           <QuestionLine
             key={e.id}
             event={e}
@@ -561,59 +605,59 @@ export function renderToolEvents(
             interrupted={interrupted}
             running={running}
           />,
+          images,
         );
       } else if (isWebSearchTool(e.toolName)) {
-        pushRow(
+        pushCallRow(
           <WebSearchCard
             key={e.id}
             event={e}
             output={result?.text}
-            images={result?.images}
             error={isError}
             interrupted={interrupted}
             running={running}
             forceOpen={detailed}
           />,
+          images,
         );
       } else if (isWebFetchTool(e.toolName) || cat === 'web') {
         // FetchUrl / page fetches get the same source-card treatment as search.
-        pushRow(
+        pushCallRow(
           <WebFetchCard
             key={e.id}
             event={e}
             output={result?.text}
-            images={result?.images}
             error={isError}
             interrupted={interrupted}
             running={running}
             forceOpen={detailed}
           />,
+          images,
         );
       } else if (cat === 'skill') {
         // A skill invocation reads as the skill, not as its raw payload.
-        pushRow(
+        pushCallRow(
           <SkillCard
             key={e.id}
             event={e}
             output={result?.text}
-            images={result?.images}
             error={isError}
             interrupted={interrupted}
             running={running}
             forceOpen={detailed}
           />,
+          images,
         );
       } else if (cat === 'exec') {
         const command = shellCommandOf(e.toolArgs) ?? detail;
         // Detailed density shows the terminal body inline; other densities keep
         // a one-line row that expands to it (a live call shimmers until done).
-        pushRow(
+        pushCallRow(
           detailed ? (
             <RowBody key={e.id} open scroll under="flush">
               <CommandCard
                 command={command}
                 output={result?.text ?? e.text}
-                images={result?.images}
                 error={isError}
                 interrupted={interrupted}
                 running={running}
@@ -624,13 +668,13 @@ export function renderToolEvents(
               key={e.id}
               command={command}
               output={result?.text ?? e.text}
-              images={result?.images}
               error={isError}
               interrupted={interrupted}
               running={running}
               forceOpen={false}
             />
           ),
+          images,
           step,
         );
       } else if (isFileExploration(e.toolName, e.toolArgs, cat)) {
@@ -639,25 +683,30 @@ export function renderToolEvents(
         // Keyed by the run's first call, so a live row growing into a burst
         // keeps its chips instead of remounting.
         const { run, end } = gatherExplorationRun(events, i, resultByCall, consumed, recovered);
-        pushRow(
+        pushCallRow(
           <ToolFilesCard key={e.id} calls={run} live={live} onOpenReviewFile={onOpenReviewFile} />,
+          // Every call in the span is in the run or an attempt it recovered.
+          toolEventImages([
+            ...attempts,
+            ...events.slice(i, end).flatMap((x) => (x.kind === 'tool_call' ? withResult(x) : [])),
+          ]),
         );
         // The run's results are consumed, so the tail skip renders nothing for
         // them; landing the loop past them keeps the walk linear.
         i = end - 1;
       } else {
-        pushRow(
+        pushCallRow(
           <ToolLine
             key={e.id}
             event={e}
             output={result?.text}
-            images={result?.images}
             error={isError}
             interrupted={interrupted}
             running={running}
             forceOpen={detailed}
             onOpenReviewFile={onOpenReviewFile}
           />,
+          images,
           step,
         );
       }
@@ -667,8 +716,7 @@ export function renderToolEvents(
     // plan result) must not also render as raw activity.
     if (e.kind === 'tool_result' && consumed.has(e)) continue;
     // A result whose call is out of view still shows the pictures it carried.
-    for (const [index, image] of (e.images ?? []).entries())
-      pushRow(<TranscriptImage key={`${e.id}-${String(index)}-${image}`} reference={image} />);
+    if (e.images?.length) pushRow(<RunImages key={`${e.id}-images`} images={e.images} />);
     const body = stripAnsi(e.text ?? safeJson(e.toolArgs)).trimEnd();
     if (!body) continue;
     // A failed result with no call to fold into (e.g. a failed edit that broke

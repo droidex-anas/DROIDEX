@@ -9,7 +9,6 @@ import {
 } from '../../lib/tools';
 import { pathFileName } from '../../lib/pathDisplay';
 import { Markdown } from '../Markdown';
-import { TranscriptImage } from '../media/TranscriptImage';
 import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
 import { ChoiceLetter } from '../ui/Choice';
@@ -1202,14 +1201,12 @@ function LoadedTools({ tools }: { tools: LoadedTool[] }) {
 export default function ToolDetail({
   event,
   output,
-  images = [],
   error,
   interrupted = false,
   onEmpty,
 }: {
   event: TranscriptEvent;
   output: string;
-  images?: string[];
   error: boolean;
   interrupted?: boolean;
   /** Called when the call carries nothing to show, so its row stops offering to open. */
@@ -1219,7 +1216,7 @@ export default function ToolDetail({
   // What shows is decided by many previews, so the rendered result is what is checked.
   useLayoutEffect(() => {
     const shown = ref.current;
-    if (images.length === 0 && shown && !shown.textContent.trim()) onEmpty();
+    if (shown && !shown.textContent.trim()) onEmpty();
   });
   const args = fieldsOf(event.toolArgs);
   const answer: Answer = interrupted
@@ -1246,10 +1243,6 @@ export default function ToolDetail({
   }
   return (
     <div ref={ref} className="space-y-1.5">
-      {images.map((image, index) => (
-        // One result can carry the same picture twice.
-        <TranscriptImage key={`${String(index)}-${image}`} reference={image} />
-      ))}
       {body && (
         <ToolPanel
           // Usage meters read at the width of the chat's other cards, not as a table.

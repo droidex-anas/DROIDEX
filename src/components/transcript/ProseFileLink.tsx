@@ -11,6 +11,7 @@ import type { OpenReviewFileHandler } from '../../lib/reviewFocus';
 const ProseFileContext = createContext<{
   onOpenReviewFile: OpenReviewFileHandler | null;
   workspaceRoot?: string;
+  worktreeRoot?: string;
 }>({ onOpenReviewFile: null });
 
 /**
@@ -22,21 +23,30 @@ const ProseFileContext = createContext<{
 export function ProseFileLinks({
   onOpenReviewFile,
   workspaceRoot,
+  worktreeRoot,
   children,
 }: {
   onOpenReviewFile?: OpenReviewFileHandler;
   workspaceRoot?: string;
+  // The Git worktree the workspace sits in, which Review also reads from.
+  worktreeRoot?: string;
   children: ReactNode;
 }) {
   const value = useMemo(
-    () => ({ onOpenReviewFile: onOpenReviewFile ?? null, workspaceRoot }),
-    [onOpenReviewFile, workspaceRoot],
+    () => ({ onOpenReviewFile: onOpenReviewFile ?? null, workspaceRoot, worktreeRoot }),
+    [onOpenReviewFile, workspaceRoot, worktreeRoot],
   );
   return <ProseFileContext.Provider value={value}>{children}</ProseFileContext.Provider>;
 }
 
 export function useProseWorkspaceRoot(): string | undefined {
   return useContext(ProseFileContext).workspaceRoot;
+}
+
+/** The roots Review opens files from: the workspace, then its Git worktree. */
+export function useReviewRoots(): string[] {
+  const { workspaceRoot, worktreeRoot } = useContext(ProseFileContext);
+  return [workspaceRoot, worktreeRoot].filter((root): root is string => Boolean(root));
 }
 
 export function useProseFileOpen(): OpenReviewFileHandler | null {

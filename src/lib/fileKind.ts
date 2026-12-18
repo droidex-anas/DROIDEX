@@ -143,6 +143,16 @@ export function attachmentDisplayName(path: string): string {
   return original.length > 0 ? original : base;
 }
 
+/** A picture a tool returned, as the sidecar saves it: provider-sessions/images/tool-<hash>.<ext>. */
+export function isSavedToolImagePath(path: string): boolean {
+  const parts = path.replace(/\\/g, '/').split('/');
+  return (
+    parts.at(-3) === 'provider-sessions' &&
+    parts.at(-2) === 'images' &&
+    /^tool-[0-9a-f]{32}\.[a-z0-9]{1,16}$/.test(parts.at(-1) ?? '')
+  );
+}
+
 /** Exactly userData/chat-attachments/objects/<sha256>.<ext>, POSIX or Windows separators. */
 export function isDurableAttachmentPath(path: string): boolean {
   const parts = path.replace(/\\/g, '/').split('/');

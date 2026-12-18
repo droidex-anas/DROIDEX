@@ -70,3 +70,26 @@ export function relativeWorkspaceFilePath(path: string, cwd: string): string {
   }
   return target.slice(prefix.length);
 }
+
+// A tool names a relative file from the folder it ran in, which may sit below
+// the worktree root: "../SHARED.md" is still a worktree file.
+export function resolveFilePath(path: string, cwd: string | undefined): string {
+  const file = normalizePath(path);
+  if (!cwd?.trim() || isAbsolutePath(file) || file.startsWith('~')) return path;
+  return normalizePath(`${withoutTrailingSlash(normalizePath(cwd))}/${file}`);
+}
+
+// Whether Review's Files preview can open this path: it resolves under one of
+// the roots Review reads from, by the same rule Review applies.
+export function isWorkspaceFilePath(path: string, roots: readonly string[]): boolean {
+  // Without known roots, Review resolves a relative path against its own workspace.
+  if (roots.length === 0) return !isAbsolutePath(normalizePath(path));
+  return roots.some((root) => {
+    try {
+      relativeWorkspaceFilePath(path, root);
+      return true;
+    } catch {
+      return false;
+    }
+  });
+}
