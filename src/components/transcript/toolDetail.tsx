@@ -2,9 +2,11 @@ import { useContext, useLayoutEffect, useRef, useState, type ReactNode } from 'r
 import { githubPrUrl, PROVIDER_KINDS, type TranscriptEvent } from '@droidex/protocol';
 import { PROVIDER_LABELS } from '../../features/providers/providerIdentity';
 import {
+  describeToolCall,
   droidexTool,
   humanizeToolName,
   loadedToolsOf,
+  splitToolName,
   type DroidexTool,
   type LoadedTool,
 } from '../../lib/tools';
@@ -114,6 +116,11 @@ function readableFailure(value: object): object {
 const LIST_ITEMS_SHOWN = 8;
 const FIELDS_SHOWN = 4;
 const KEY_FIELDS = [
+  'delivery',
+  'status',
+  'state',
+  'sessionId',
+  'threadId',
   'title',
   'name',
   'query',
@@ -122,9 +129,6 @@ const KEY_FIELDS = [
   'harness',
   'model',
   'prompt',
-  'delivery',
-  'status',
-  'state',
   'error',
   'message',
   'text',
@@ -133,8 +137,6 @@ const KEY_FIELDS = [
   'content',
   'output',
   'result',
-  'threadId',
-  'sessionId',
   'branch',
 ];
 // Each "Show more" mounts at most this many more, so a huge list stays bounded.
@@ -297,6 +299,30 @@ function AnswerView({ answer }: { answer: Answer }) {
   if (answer.kind === 'none' || !answer.text) return null;
   return (
     <DetailValue className="font-mono text-code text-muted">{linkify(answer.text)}</DetailValue>
+  );
+}
+
+function callPreview(name: string | undefined, args: Fields, answer: Answer): ReactNode {
+  const { server, tool } = splitToolName(name ?? '');
+  if (server === 'droidex-sessions' && tool === 'session_start') {
+    const summary = describeToolCall(name, args).object;
+    const summarized = ['title', 'harness', 'model'].filter((key) => {
+      const value = textOf(args[key]);
+      return value && summary.includes(value.replace(/\s+/g, ' '));
+    });
+    if (answer.kind === 'value' && !Array.isArray(answer.value)) {
+      const entries = Object.entries(answer.value).filter(
+        ([key, value]) => !summarized.includes(key) || textOf(value) !== textOf(args[key]),
+      );
+      answer = { kind: 'value', value: Object.fromEntries(entries) };
+    }
+    args = Object.fromEntries(Object.entries(args).filter(([key]) => !summarized.includes(key)));
+  }
+  return (
+    <>
+      <FieldList value={args} />
+      <AnswerView answer={answer} />
+    </>
   );
 }
 
@@ -1175,12 +1201,7 @@ export default function ToolDetail({
   } else if (droidex && !error) {
     body = droidexPreview(droidex, args, answer, event, project) ?? <AnswerView answer={answer} />;
   } else if (!droidex) {
-    body = (
-      <>
-        <FieldList value={args} />
-        {!error && <AnswerView answer={answer} />}
-      </>
-    );
+    body = callPreview(event.toolName, args, error ? { kind: 'none' } : answer);
   }
   return (
     <div ref={ref} className="space-y-1.5">

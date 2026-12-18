@@ -199,6 +199,9 @@ test('describeToolCall categorises a namespaced tool by its bare name and keeps 
   const issue = describeToolCall('mcp__github__create_issue', { title: 'x' });
   assert.equal(issue.verb, 'Created');
   assert.equal(issue.source, 'github');
+  const issues = describeToolCall('acme__tools___list_issues');
+  assert.equal(issues.source, 'acme tools');
+  assert.equal(issues.verb, 'Read');
 });
 
 test('DROIDEX MCP summaries use the call arguments and the operation', () => {

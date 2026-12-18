@@ -94,7 +94,7 @@ test('any other tool shows its arguments and answer as labelled fields, never JS
   assert.doesNotMatch(html, RAW_JSON);
 });
 
-test('starting a chat previews both its prompt and receipt', () => {
+test('starting a chat previews the prompt and the receipt fields missing from the summary', () => {
   const html = render(
     call('mcp__droidex-sessions__session_start', {
       title: 'Preview the app',
@@ -102,11 +102,19 @@ test('starting a chat previews both its prompt and receipt', () => {
       harness: 'codex',
       model: 'gpt-6.2-sol',
     }),
-    JSON.stringify({ ok: true, sessionId: 's123', title: 'Preview the app', delivery: 'waiting' }),
+    JSON.stringify({
+      ok: true,
+      sessionId: 's123',
+      title: 'Preview the app',
+      harness: 'codex',
+      model: 'gpt-6.2-sol',
+      delivery: 'waiting',
+    }),
   );
   assert.match(html, /Use an isolated profile/);
   assert.match(html, />s123</);
   assert.match(html, />waiting</);
+  assert.doesNotMatch(html, />Title<|>Harness<|>Model</);
 });
 
 test('a refusal shows its words, not the error object', () => {
