@@ -234,12 +234,22 @@ function parseRawZ(out) {
 // against, and whether untracked working-tree files should be folded in.
 // `since` pins the worktree scope to a commit, such as the one a Project
 // worker's checkout started from, so the list matches the count it reported.
+// A checkout that has since taken in newer default-branch commits counts from
+// where it meets that branch, so the commits it took in are not its changes.
+// Once its own work is merged there too, that point is its tip and shows nothing.
 async function scopeRange(root, scope, appSessionId, since) {
   if (scope === 'worktree' && since) {
     const commit = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/.test(since)
       ? await tryRun(root, ['rev-parse', '--verify', '--quiet', `${since}^{commit}`])
       : null;
-    return { args: commit ? [commit] : null, base: commit, includeUntracked: true };
+    if (!commit) return { args: null, base: null, includeUntracked: true };
+    const [meets, onDefault, head] = await Promise.all([
+      tryRun(root, ['merge-base', 'refs/remotes/origin/HEAD', 'HEAD']),
+      tryRun(root, ['merge-base', '--is-ancestor', commit, 'refs/remotes/origin/HEAD']),
+      tryRun(root, ['rev-parse', 'HEAD']),
+    ]);
+    const base = meets && onDefault !== null && meets !== head ? meets : commit;
+    return { args: [base], base, includeUntracked: true };
   }
   if (scope === 'staged') return { args: ['--cached'], base: null, includeUntracked: false };
   if (scope === 'uncommitted') {
