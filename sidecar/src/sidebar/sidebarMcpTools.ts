@@ -10,7 +10,7 @@ const listInput = z.object({
     .enum(['needs_you', 'working', 'all'])
     .optional()
     .describe(
-      'needs_you: blocked on the user, failed, interrupted or finished unread. working: a turn is running. all when omitted.',
+      'needs_you: blocked on the user, holding reports, failed or interrupted. working: a turn is running. all when omitted.',
     ),
   limit: z
     .number()

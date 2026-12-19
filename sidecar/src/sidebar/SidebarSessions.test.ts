@@ -2,16 +2,22 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import type { AutomationDeliveryReceipt } from '../automations/types.js';
-import type { Autonomy, SessionSummary, SidebarRow } from '@droidex/protocol';
+import type {
+  Autonomy,
+  ChatOrganization,
+  PermissionRequest,
+  SessionQuestion,
+  SessionSummary,
+} from '@droidex/protocol';
 
 import { SidebarSessions, type SidebarHost } from './SidebarSessions.js';
-import { SIDEBAR_REQUEST_TIMEOUT_MS, SidebarRequests } from './sidebarRequests.js';
 import { sessionSummary } from '../testing/sessionSummaryFixture.js';
 
 function summary(appSessionId: string, patch: Partial<SessionSummary> = {}): SessionSummary {
   return sessionSummary({
     appSessionId,
     providerSessionId: undefined,
+    title: `Chat ${appSessionId}`,
     cwd: '/work',
     autonomy: 'medium',
     phase: 'completed',
@@ -20,47 +26,48 @@ function summary(appSessionId: string, patch: Partial<SessionSummary> = {}): Ses
   });
 }
 
-function row(appSessionId: string, patch: Partial<SidebarRow> = {}): SidebarRow {
+function approval(appSessionId: string): PermissionRequest {
   return {
     appSessionId,
-    title: `Chat ${appSessionId}`,
-    status: 'ready',
-    label: 'Recent',
-    unread: false,
-    ...patch,
+    requestId: `approve-${appSessionId}`,
+    kind: 'exec',
+    title: 'Run a command',
+    detail: 'npm test',
+    canAlwaysAllow: true,
+    raw: null,
   };
 }
 
-/* A window that answers each request from its rows, the way App does, and a
-   host that records what the tools asked of the rest of the sidecar. */
+/* The sidecar's own record of its chats, with no window, and a host that
+   records what the tools asked of the rest of the sidecar. */
 function harness(options: {
-  rows: SidebarRow[];
   sessions: SessionSummary[];
-  silentWindow?: boolean;
+  organization?: Record<string, ChatOrganization>;
+  approvals?: string[];
+  questions?: Map<string, SessionQuestion>;
+  onScreen?: string[];
   runningTurns?: string[];
   projects?: string[];
   automations?: string[];
   generation?: SidebarHost['generation'];
-  // What the sidecar's own interactions say is waiting on the user.
+  // Something else, such as a secret, waits on the user.
   blocked?: string[];
-  // Changes made while the window is asked for rows, or while a delivery waits to start.
-  whileWindowAnswers?: (sessions: Map<string, SessionSummary>) => void;
+  // Changes made while a delivery waits to start.
   whileDelivering?: (sessions: Map<string, SessionSummary>) => void;
 }) {
   const sessions = new Map(options.sessions.map((item) => [item.appSessionId, item]));
+  const organization = new Map(Object.entries(options.organization ?? {}));
+  const questions = options.questions ?? new Map<string, SessionQuestion>();
   const calls: string[] = [];
-  const requests: SidebarRequests = new SidebarRequests(
-    (event) => {
-      if (event.type !== 'sidebar.request' || options.silentWindow) return;
-      const { requestId, query } = event.request;
-      options.whileWindowAnswers?.(sessions);
-      const wanted = query.appSessionIds;
-      const rows = options.rows.filter((item) => !wanted || wanted.includes(item.appSessionId));
-      requests.answer({ requestId, kind: 'rows', rows, workspaceFolders: [] });
-    },
-    () => true,
-  );
   const host: SidebarHost = {
+    listChats: () => [...sessions.values()].sort((a, b) => b.updatedAt - a.updatedAt),
+    workspaces: () => [],
+    organization: (id) => organization.get(id),
+    onScreen: (id) => !!options.onScreen?.includes(id),
+    pendingApproval: (id) => (options.approvals?.includes(id) ? approval(id) : undefined),
+    pendingQuestion: (id) => questions.get(id),
+    awaitingAnswer: (id) =>
+      !!options.approvals?.includes(id) || questions.has(id) || !!options.blocked?.includes(id),
     summary: (id) => sessions.get(id),
     generation: options.generation ?? (() => sessions),
     canOpenInBackground: (session) => session.provider !== 'droid',
@@ -69,7 +76,8 @@ function harness(options: {
     endReports: () => undefined,
     setReportWakes: () => undefined,
     isAutomationRun: (id) => Promise.resolve(!!options.automations?.includes(id)),
-    isBlocked: (id) => (options.blocked ?? []).includes(id),
+    isBlocked: (id) =>
+      !!options.approvals?.includes(id) || questions.has(id) || !!options.blocked?.includes(id),
     transcriptTail: () => Promise.resolve([]),
     steerRunningTurn: (id, prompt, isCurrent) => {
       if (!options.runningTurns?.includes(id) || !isCurrent()) return Promise.resolve(false);
@@ -95,12 +103,11 @@ function harness(options: {
       return Promise.resolve();
     },
   };
-  return { sidebar: new SidebarSessions(requests, host), calls };
+  return { sidebar: new SidebarSessions(host), calls };
 }
 
 test('Project chats are indistinguishable from missing ids for every sidebar tool', async () => {
   const { sidebar, calls } = harness({
-    rows: [row('lead'), row('worker')],
     sessions: [summary('caller'), summary('lead'), summary('worker')],
     projects: ['lead', 'worker'],
   });
@@ -117,7 +124,6 @@ test('Project chats are indistinguishable from missing ids for every sidebar too
 test('disk-only Droid chats are readable but cannot be messaged or stopped until open', async () => {
   const live = new Set(['caller']);
   const { sidebar, calls } = harness({
-    rows: [row('import', { status: 'working', label: 'Working' }), row('local')],
     sessions: [
       summary('caller'),
       summary('import', { streaming: true }),
@@ -141,33 +147,20 @@ test('disk-only Droid chats are readable but cannot be messaged or stopped until
   assert.equal((await sidebar.stop('caller', 'import')).sessionId, 'import');
 });
 
-test('read follows live work even if the window still shows the previous status', async () => {
-  const target = summary('target', { streaming: true });
-  const { sidebar } = harness({ rows: [row('target')], sessions: [summary('caller'), target] });
-  assert.equal((await sidebar.read('caller', 'target')).status, 'Working');
-  const waiting = sidebar.read('caller', 'target', 45);
-  await new Promise<void>((resolve) => setImmediate(resolve));
-  target.streaming = false;
-  sidebar.changed('target');
-  assert.equal((await waiting).status, 'Recent');
-});
-
 test('read waits only while working, returning fresh rows on a question or timeout', async (t) => {
   t.mock.timers.enable({ apis: ['Date', 'setTimeout'] });
-  const target = row('target', { status: 'working', label: 'Working' });
+  const questions = new Map<string, SessionQuestion>();
   const { sidebar } = harness({
-    rows: [target],
     sessions: [summary('caller'), summary('target', { streaming: true })],
+    questions,
   });
   const waiting = sidebar.read('caller', 'target', 45);
   await new Promise<void>((resolve) => setImmediate(resolve));
-  target.status = 'input';
-  target.label = 'Needs input';
+  questions.set('target', { appSessionId: 'target', requestId: 'ask', questions: [] });
   sidebar.changed('target');
   assert.equal((await waiting).status, 'Needs input');
   assert.equal((await sidebar.read('caller', 'target', 45)).status, 'Needs input');
-  target.status = 'working';
-  target.label = 'Working';
+  questions.clear();
   const timeout = sidebar.read('caller', 'target', 45);
   await new Promise<void>((resolve) => setImmediate(resolve));
   t.mock.timers.tick(45_000);
@@ -176,40 +169,55 @@ test('read waits only while working, returning fresh rows on a question or timeo
 
 test('stop cannot interrupt a chat above the caller’s autonomy', async () => {
   const { sidebar, calls } = harness({
-    rows: [row('target', { status: 'working' })],
-    sessions: [summary('caller'), summary('target', { autonomy: 'high' })],
+    sessions: [summary('caller'), summary('target', { autonomy: 'high', streaming: true })],
   });
   await assert.rejects(sidebar.stop('caller', 'target'), /above this chat's medium/);
   assert.deepEqual(calls, []);
 });
 
-test('the list is what the window shows, less the caller, most urgent first', async () => {
+test("the list is the sidecar's chats less the caller and hidden ones, most urgent first", async () => {
   const { sidebar } = harness({
-    rows: [
-      row('caller'),
-      row('recent'),
-      row('settled', { status: 'settled', label: 'Settled' }),
-      row('working', { status: 'working', label: 'Working' }),
-      row('asking', { status: 'approval', label: 'Needs approval' }),
-      row('review', { status: 'review', label: 'Needs review' }),
-      row('unknown'),
-    ],
     sessions: [
       summary('caller'),
-      summary('recent', { updatedAt: 5_000 }),
-      summary('settled', { updatedAt: 9_000 }),
-      summary('working', { updatedAt: 4_000 }),
+      summary('recent', { updatedAt: 5_000, title: 'Generated' }),
+      summary('archived', { updatedAt: 9_000 }),
+      summary('working', { updatedAt: 4_000, streaming: true }),
       summary('asking', { updatedAt: 3_000 }),
-      summary('review', { updatedAt: 2_000 }),
+      summary('failed', { updatedAt: 2_000, phase: 'failed' }),
+      summary('side', {
+        updatedAt: 6_000,
+        lineage: { kind: 'side', sourceAppSessionId: 'recent', forkedAt: 1 },
+      }),
     ],
+    organization: {
+      recent: { displayTitle: 'Renamed', pinnedAt: 1 },
+      archived: { archivedAt: 1 },
+    },
+    approvals: ['asking'],
   });
 
-  const { sessions, note } = await sidebar.list('caller');
+  const { sessions } = await sidebar.list('caller');
   assert.deepEqual(
-    sessions.map((item) => item.sessionId),
-    ['asking', 'review', 'working', 'recent', 'settled'],
+    sessions.map((item) => [item.sessionId, item.status]),
+    [
+      ['asking', 'Needs approval'],
+      ['failed', 'Failed'],
+      ['working', 'Working'],
+      ['recent', 'Recent'],
+    ],
   );
-  assert.match(note, /Awaiting your reply/);
+  assert.deepEqual(
+    sessions.find((item) => item.sessionId === 'recent'),
+    {
+      sessionId: 'recent',
+      title: 'Renamed',
+      status: 'Recent',
+      harness: 'droid',
+      folder: '/work',
+      updated: new Date(5_000).toISOString(),
+      pinned: true,
+    },
+  );
 
   const needsYou = await sidebar.list('caller', 'needs_you', 1);
   assert.deepEqual(
@@ -217,33 +225,13 @@ test('the list is what the window shows, less the caller, most urgent first', as
     ['asking'],
   );
   assert.equal(needsYou.more, 1);
-  await assert.rejects(sidebar.read('caller', 'unknown'), /No sidebar chat has that id/);
-  await assert.rejects(sidebar.read('caller', 'caller'), /No sidebar chat has that id/);
-});
-
-test('a silent window refuses every tool', async (t) => {
-  const { sidebar } = harness({
-    rows: [row('other')],
-    sessions: [summary('caller'), summary('other')],
-    silentWindow: true,
-  });
-
-  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
-  const listing = sidebar.list('caller');
-  const stopping = sidebar.stop('caller', 'other');
-  // Both calls reach the window before its timeout passes.
-  await new Promise<void>((resolve) => {
-    setImmediate(resolve);
-  });
-  t.mock.timers.tick(SIDEBAR_REQUEST_TIMEOUT_MS);
-  await assert.rejects(listing, /archived and deleted chats could not be left out/);
-  await assert.rejects(stopping, /archived and deleted chats could not be left out/);
+  for (const id of ['archived', 'side', 'unknown', 'caller'])
+    await assert.rejects(sidebar.read('caller', id), /No sidebar chat has that id/);
 });
 
 test('a message steers a running turn without waiting for it, and starts an idle chat', async () => {
   const { sidebar, calls } = harness({
-    rows: [row('caller', { title: 'Release notes' }), row('busy'), row('idle')],
-    sessions: [summary('caller'), summary('busy'), summary('idle')],
+    sessions: [summary('caller', { title: 'Release notes' }), summary('busy'), summary('idle')],
     runningTurns: ['busy'],
   });
 
@@ -264,16 +252,11 @@ test('a message steers a running turn without waiting for it, and starts an idle
 test('a message is refused to a chat waiting on the user, above this chat, or past the loop brake', async (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: 0 });
   const { sidebar, calls } = harness({
-    rows: [
-      row('approval', { status: 'approval', label: 'Needs approval' }),
-      row('plan', { status: 'plan', label: 'Plan waiting' }),
-      row('high'),
-      row('target'),
-    ],
+    approvals: ['approval'],
     sessions: [
       summary('caller'),
       summary('approval'),
-      summary('plan'),
+      summary('plan', { phase: 'awaiting_plan_approval' }),
       summary('high', { autonomy: 'high' }),
       summary('target'),
     ],
@@ -297,7 +280,6 @@ test('a message is refused to a chat waiting on the user, above this chat, or pa
 test('an agent outside DROIDEX sees no automation runs and sends at or below its cap', async () => {
   const outside = { clientId: 'c1', name: 'Claude Code', cap: () => 'medium' as const };
   const { sidebar, calls } = harness({
-    rows: [row('target'), row('high'), row('run')],
     sessions: [
       summary('target', { startedBy: { by: 'outside', clientId: 'c1' } }),
       summary('high', { autonomy: 'high' }),
@@ -324,7 +306,6 @@ test('an agent outside DROIDEX sees no automation runs and sends at or below its
   });
 
   const steered = harness({
-    rows: [row('target')],
     sessions: [summary('target')],
     runningTurns: ['target'],
   });
@@ -345,7 +326,6 @@ test('an outside send reads the access the user gives its agent when it reaches 
   // What the user changes while each message waits to start.
   const whileWaiting = [() => undefined, () => (grant.cap = 'low'), () => (grant.cap = undefined)];
   const { sidebar, calls } = harness({
-    rows: [row('target')],
     sessions: [summary('target')],
     whileDelivering: () => whileWaiting.shift()?.(),
   });
@@ -367,7 +347,7 @@ test('an outside read waiting on a chat returns nothing once the user takes its 
   const grant: { cap: Autonomy | undefined } = { cap: 'medium' };
   const outside = { clientId: 'c1', name: 'Claude Code', cap: () => grant.cap };
   const target = summary('target', { streaming: true });
-  const { sidebar } = harness({ rows: [row('target')], sessions: [target] });
+  const { sidebar } = harness({ sessions: [target] });
   const waiting = sidebar.read(outside, 'target', 45);
   await new Promise<void>((resolve) => setImmediate(resolve));
   grant.cap = undefined;
@@ -380,11 +360,10 @@ test('an outside read waiting on a chat returns nothing once the user takes its 
 });
 
 test("a send reads both chats' autonomy when it reaches the chat, not when it began", async () => {
-  // The caller is lowered while the window is asked for its rows.
+  // The caller is lowered while the target's delivery waits to start.
   const lowered = harness({
-    rows: [row('target')],
     sessions: [summary('caller'), summary('target')],
-    whileWindowAnswers: (sessions) => {
+    whileDelivering: (sessions) => {
       sessions.set('caller', summary('caller', { autonomy: 'low' }));
     },
   });
@@ -396,7 +375,6 @@ test("a send reads both chats' autonomy when it reaches the chat, not when it be
 
   // The target is raised while its delivery waits to start.
   const raised = harness({
-    rows: [row('target')],
     sessions: [summary('caller'), summary('target')],
     whileDelivering: (sessions) => {
       sessions.set('target', summary('target', { autonomy: 'high' }));
@@ -416,7 +394,6 @@ test('a replacement caller or target withdraws a message before dispatch', async
       ['target', {}],
     ]);
     const { sidebar, calls } = harness({
-      rows: [row('target')],
       sessions: [summary('caller'), summary('target')],
       generation: (id) => generations.get(id),
       whileDelivering: () => {
@@ -437,12 +414,8 @@ test('answers reach the question a chat waits on, and a plain message is refused
     ],
   };
   const { sidebar, calls } = harness({
-    rows: [
-      row('caller', { title: 'Release notes' }),
-      row('asking', { status: 'input', label: 'Needs input', question }),
-      row('idle'),
-    ],
-    sessions: [summary('caller'), summary('asking'), summary('idle')],
+    sessions: [summary('caller', { title: 'Release notes' }), summary('asking'), summary('idle')],
+    questions: new Map([['asking', { appSessionId: 'asking', ...question }]]),
     runningTurns: ['asking'],
   });
 
@@ -488,25 +461,19 @@ test('answers reach the question a chat waits on, and a plain message is refused
 
 test('a stop is refused to a chat waiting on the user or with no turn, and interrupts a working one', async () => {
   const { sidebar, calls } = harness({
-    rows: [
-      row('asking', { status: 'input', label: 'Needs input' }),
-      row('idle'),
-      row('working', { status: 'working', label: 'Working' }),
-      row('asked-since', { status: 'working', label: 'Working' }),
-    ],
     sessions: [
       summary('caller'),
-      summary('asking'),
+      summary('asking', { streaming: true }),
       summary('idle'),
-      summary('working'),
-      summary('asked-since'),
+      summary('working', { streaming: true }),
+      summary('secret', { streaming: true }),
     ],
-    blocked: ['asked-since'],
+    approvals: ['asking'],
+    blocked: ['secret'],
   });
   await assert.rejects(sidebar.stop('caller', 'asking'), /waiting on the user/);
   await assert.rejects(sidebar.stop('caller', 'idle'), /has no turn running/);
-  // The window still reports it working, but an approval reached it since.
-  await assert.rejects(sidebar.stop('caller', 'asked-since'), /waiting on the user/);
+  await assert.rejects(sidebar.stop('caller', 'secret'), /waiting on the user/);
   assert.deepEqual(await sidebar.stop('caller', 'working'), {
     sessionId: 'working',
     title: 'Chat working',

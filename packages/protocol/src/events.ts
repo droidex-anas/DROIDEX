@@ -37,7 +37,7 @@ import type {
   TranscriptTurnRange,
 } from './transcript.js';
 import type { BrowserState } from './browser.js';
-import type { ChatOrganizationMap, SidebarRequest } from './sidebar.js';
+import type { ChatOrganizationMap } from './sidebar.js';
 
 export type ChildUpdatedEvent =
   | {
@@ -341,7 +341,6 @@ export type ServerEvent =
   | { type: 'history.persistenceRecovered' }
   | { type: 'history.list'; sessions: SessionHistoryEntry[] }
   | { type: 'browser.updated'; state: BrowserState }
-  | { type: 'sidebar.request'; request: SidebarRequest }
   /** Every chat's organization; `imported` once a window's older saved copy was taken in. */
   | { type: 'chats.organization'; chats: ChatOrganizationMap; imported: boolean }
   | {

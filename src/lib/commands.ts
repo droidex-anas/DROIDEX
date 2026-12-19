@@ -16,7 +16,6 @@ import type {
   ResponseFormat,
   ChatOrganizationChange,
   ChatOrganizationMap,
-  SidebarResult,
   TranscriptTurnRange,
 } from '@droidex/protocol';
 
@@ -555,10 +554,6 @@ export const sendDesignPrompt = (
     ...(responseFormat ? { responseFormat } : {}),
     ...(canvasContext ? { canvasContext } : {}),
   });
-};
-
-export const sendSidebarResult = (result: SidebarResult) => {
-  bridge.send({ type: 'sidebar.result', result });
 };
 
 // The sidecar owns how chats are organized; every window, and the session

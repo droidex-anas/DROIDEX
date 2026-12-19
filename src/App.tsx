@@ -24,7 +24,6 @@ import {
   listFactoryDefaults,
   listModels,
   importChatOrganization,
-  sendSidebarResult,
   openChild,
   newChildOpenRequestId,
   updateCli,
@@ -34,7 +33,6 @@ import { archiveLegacyProjectThreads } from './lib/legacyProjectThreads';
 import { isRemoteClient, terminalHasChildren } from './lib/desktop';
 import { hasNativeBrowser } from './lib/nativeBrowser';
 import { BrowserHost } from './components/browser/BrowserHost';
-import { answerSidebarRequest } from './lib/sidebarRequests';
 import { chatOrganization } from './lib/chatMetadata';
 import { shouldOpenSelectedChild } from './lib/childSessions';
 import type { ChildAccess } from './hooks/storeChildSession';
@@ -699,14 +697,9 @@ export default function App() {
   useEffect(() => {
     if (embedded) return;
     const unsub = bridge.subscribe((event) => {
-      // Answered here rather than in the Sidebar, which unmounts when collapsed.
-      if (event.type === 'sidebar.request') {
-        const result = answerSidebarRequest(event.request, store.getState());
-        if (result) sendSidebarResult(result);
-        return;
-      }
-      // The sidecar takes in one window's older saved organization, once,
-      // and its broadcast means the bridge is open for the beta's archive too.
+      // Here rather than in the Sidebar, which unmounts when collapsed. The
+      // sidecar takes in one window's older saved organization, once, and
+      // its broadcast means the bridge is open for the beta's archive too.
       if (event.type !== 'chats.organization') return;
       archiveLegacyProjectThreads();
       if (!event.imported) importChatOrganization(chatOrganization(store.getState().chatMetadata));

@@ -8,19 +8,16 @@ import {
   type OutsideCaller,
   type SessionCaller,
 } from './sessionCaller.js';
-import type {
-  SessionSummary,
-  TranscriptEvent,
-  SessionActivityStatus,
-  SidebarRow,
-} from '@droidex/protocol';
-
-import type { SidebarRequests } from './sidebarRequests.js';
+import type { SessionSummary, TranscriptEvent, SessionActivityStatus } from '@droidex/protocol';
+import {
+  sidebarRows,
+  workspaceFolders,
+  type SidebarRow,
+  type SidebarRowsHost,
+} from './sidebarRows.js';
 
 /** What the session tools need from the rest of the sidecar. */
-export interface SidebarHost {
-  summary(appSessionId: string): SessionSummary | undefined;
-  generation(appSessionId: string): object | undefined;
+export interface SidebarHost extends SidebarRowsHost {
   canOpenInBackground(session: SessionSummary): boolean;
   isProjectSession(appSessionId: string): boolean;
   endReports(id: string, starter: string): void;
@@ -60,7 +57,7 @@ export interface SidebarHost {
 type SidebarShow = 'needs_you' | 'working' | 'all';
 type SendDelivery = 'started' | 'steered' | 'answered' | 'already-answered';
 
-/** A chat the window reported, with what the sidecar knows about it. */
+/** A chat the sidebar shows, with what the sidecar knows about it. */
 interface SidebarChat {
   row: SidebarRow;
   summary: SessionSummary;
@@ -78,9 +75,8 @@ const MESSAGE_WINDOW_MS = 5 * 60_000;
 // caller itself, so it never tells which one it was.
 const NOT_IN_SIDEBAR = 'No sidebar chat has that id. Use session_list.';
 const RECENT_NOTE =
-  'Recent includes chats the sidebar may show as Awaiting your reply or Uncommitted changes; this list does not work those out.';
+  'Recent is every idle chat. The sidebar may also show some as unread or settled; this list does not track those.';
 
-// The sidebar's Needs you group (ACTIVITY_GROUPS in src/lib/sidebarActivity.ts).
 const NEEDS_YOU = new Set<SessionActivityStatus>([
   'approval',
   'input',
@@ -88,15 +84,13 @@ const NEEDS_YOU = new Set<SessionActivityStatus>([
   'reports',
   'failed',
   'interrupted',
-  'reply',
-  'review',
 ]);
+const WAITING_ON_USER = new Set<SessionActivityStatus>(['approval', 'input', 'plan']);
 
 /**
- * The session tools' view of the user's sidebar. Which chats it shows, what
- * it calls them and what status it gives them are the window's, asked for on
- * every call and never kept; what runs in each chat is the sidecar's. Nothing
- * here runs until a tool is called.
+ * The session tools' view of the user's sidebar, read from the sidecar's own
+ * chats and their organization, so it works with no window open. Nothing here
+ * runs until a tool is called.
  */
 export class SidebarSessions {
   readonly reports: ReportBack;
@@ -104,11 +98,8 @@ export class SidebarSessions {
   /** When each chat was last sent messages by other chats, for the loop brake. */
   private readonly received = new Map<string, number[]>();
 
-  constructor(
-    private readonly requests: Pick<SidebarRequests, 'rows'>,
-    private readonly host: SidebarHost,
-  ) {
-    this.reports = new ReportBack(requests, host);
+  constructor(private readonly host: SidebarHost) {
+    this.reports = new ReportBack((ids) => sidebarRows(host, ids), host);
   }
 
   changed(id: string): void {
@@ -196,7 +187,7 @@ export class SidebarSessions {
       !!this.host.generation(id) &&
       !!this.host.summary(id)?.streaming &&
       !this.host.isBlocked(id) &&
-      !['approval', 'input', 'plan'].includes(row.status)
+      !WAITING_ON_USER.has(row.status)
     );
   }
 
@@ -261,13 +252,9 @@ export class SidebarSessions {
     const { title, status } = chat.row;
     // An interrupt cancels whatever the turn waits on, which would throw away
     // a decision that belongs to the user.
-    if (status === 'approval' || status === 'input' || status === 'plan')
+    if (WAITING_ON_USER.has(status) || this.host.isBlocked(target))
       throw new Error(`${title} is waiting on the user; tell them instead.`);
     if (status !== 'working') throw new Error(`${title} has no turn running.`);
-    // The window's status is a round trip old. The sidecar's own record, read
-    // with nothing awaited before the interrupt, says what waits on the user now.
-    if (this.host.isBlocked(target))
-      throw new Error(`${title} is waiting on the user; tell them instead.`);
     this.requireWithinAutonomy(caller, target, title);
     await this.host.interrupt(target);
     return { sessionId: target, title };
@@ -319,12 +306,12 @@ export class SidebarSessions {
   }
 
   /**
-   * The chats the window reports, less the caller. An agent outside DROIDEX
+   * The chats the sidebar shows, less the caller. An agent outside DROIDEX
    * does not see automation runs either: their automation manages them.
    */
   private async sidebar(caller: SessionCaller, ids?: string[]) {
     const self = typeof caller === 'string' ? this.admit(caller) : undefined;
-    const { rows, workspaceFolders } = await this.requests.rows(ids);
+    const { rows } = sidebarRows(this.host, ids);
     const chats: SidebarChat[] = [];
     let callerTitle = self ? self.title || 'another chat' : '';
     for (const row of rows) {
@@ -337,7 +324,12 @@ export class SidebarSessions {
       if (summary?.appSessionId !== row.appSessionId) continue;
       chats.push({ row, summary });
     }
-    if (self) return { chats, callerTitle, workspaceFolders };
+    if (self)
+      return {
+        chats,
+        callerTitle,
+        workspaceFolders: workspaceFolders(this.host, rows),
+      };
     const automated = await Promise.all(
       chats.map((chat) => this.host.isAutomationRun(chat.row.appSessionId)),
     );
@@ -382,8 +374,7 @@ export class SidebarSessions {
     return question;
   }
 
-  /* Either chat's autonomy can change while a send waits on the window or on a
-     delivery, so the rule is read fresh right before each step that reaches the
+  /* Either chat's autonomy can change while a send waits on a delivery, so the rule is read fresh right before each step that reaches the
      chat, with nothing awaited in between. */
   private autonomyRefusal(
     caller: SessionCaller,

@@ -95,26 +95,7 @@ test('chat preferences survive canonical history writes and explicit-off overwri
 });
 
 test('a resumed Droid starter holds only pending reports after ten wakes until a user sends', async (t) => {
-  const h = createSessionManagerTestContext({
-    onEvent(event) {
-      if (event.type !== 'sidebar.request') return;
-      void h.handle({
-        type: 'sidebar.result',
-        result: {
-          requestId: event.request.requestId,
-          kind: 'rows',
-          workspaceFolders: [],
-          rows: ['starter', 'child'].map((appSessionId) => ({
-            appSessionId,
-            title: appSessionId,
-            status: 'ready',
-            label: 'Recent',
-            unread: false,
-          })),
-        },
-      });
-    },
-  });
+  const h = createSessionManagerTestContext();
   let index = new HistoryIndex();
   t.after(async () => {
     await h.dispose();

@@ -537,12 +537,6 @@ const browserStateSchema = z.object({
   scroll: plainRecord,
 });
 
-const sidebarRequestSchema = z.object({
-  requestId: z.string(),
-  expiresAt: finiteNum,
-  query: z.object({ kind: z.literal('rows'), appSessionIds: z.array(z.string()).optional() }),
-});
-
 const chatOrganizationSchema = z.object({
   displayTitle: z.string().optional(),
   pinnedAt: finiteNum.optional(),
@@ -794,7 +788,6 @@ const serverEventTable: Record<ServerEvent['type'], z.ZodTypeAny> = {
   'history.persistenceRecovered': z.object({}),
   'history.list': z.object({ sessions: z.array(sessionHistoryEntrySchema) }),
   'browser.updated': z.object({ state: browserStateSchema }),
-  'sidebar.request': z.object({ request: sidebarRequestSchema }),
   'chats.organization': z.object({
     chats: z.record(z.string(), chatOrganizationSchema),
     imported: z.boolean(),

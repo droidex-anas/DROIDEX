@@ -9,7 +9,7 @@ import {
   fakeProviderSession,
 } from './testing/fakeFactoryRuntime.js';
 import test, { type TestContext } from 'node:test';
-import type { ServerEvent, SidebarRequest } from '@droidex/protocol';
+import type { ServerEvent } from '@droidex/protocol';
 import { SessionManager } from './SessionManager.js';
 import { SessionModelSettings } from './SessionModelSettings.js';
 import { CodexProvider } from './providers/codex/CodexProvider.js';
@@ -76,25 +76,7 @@ test(
   'a folderless chat discovers a workspace and starts work there through the same session tools as other chats',
   { timeout: 15000 },
   async (t) => {
-    const { h, client } = await connect(t, (event) => {
-      if (event.type !== 'sidebar.request') return;
-      const { requestId, query } = event.request;
-      void h.handle({
-        type: 'sidebar.result',
-        result: {
-          requestId,
-          kind: 'rows',
-          workspaceFolders: query.appSessionIds ? [] : [h.home],
-          rows: (query.appSessionIds ?? []).map((appSessionId) => ({
-            appSessionId,
-            title: appSessionId,
-            status: h.manager.sessionSummary(appSessionId)?.streaming ? 'working' : 'ready',
-            label: 'Recent',
-            unread: false,
-          })),
-        },
-      });
-    });
+    const { h, client } = await connect(t);
     const queue: FakeFactorySession[] = [];
     t.mock.method(h.manager, 'providerCatalog', async () => [
       { provider: 'codex', readiness: 'ready', models: [] },
@@ -117,7 +99,8 @@ test(
       name: 'Agent',
       cap: () => 'medium',
     });
-    for (const outside of [false, true]) {
+    // The outside agent starts the first chat in a folder, which the folderless chat then finds.
+    for (const outside of [true, false]) {
       const call = async (name: string, args: Record<string, unknown>) => {
         const tool = tools.find((entry) => entry.name === name);
         assert.ok(tool);
@@ -137,7 +120,7 @@ test(
         };
       };
       const listing = await call('session_list', {});
-      assert.deepEqual(listing.workspaceFolders, outside ? undefined : [h.home]);
+      assert.deepEqual(listing.workspaceFolders, outside ? undefined : [await realpath(h.home)]);
       const chat = new FakeFactorySession(outside ? 'external' : 'internal', {}, h.calls);
       queue.push(chat);
       const answer = outside ? 'Outside answer' : 'Ordinary answer';
@@ -216,7 +199,6 @@ test(
   'a Codex report contains only the turn that settled when speech overlaps a typed tail',
   { timeout: 15_000 },
   async (t) => {
-    const rows = deferred<SidebarRequest>();
     const beginning = deferred();
     const tail = deferred();
     const started = deferred();
@@ -241,7 +223,6 @@ test(
       { provider: 'codex', readiness: 'ready', models: [] },
     ]);
     const { h, client } = await connect(t, (event) => {
-      if (event.type === 'sidebar.request') rows.resolve(event.request);
       if (event.type === 'event.appended' && event.event.text === 'typed beginning ')
         beginning.resolve();
       if (event.type === 'event.appended' && event.event.text === 'typed ending') tail.resolve();
@@ -268,22 +249,6 @@ test(
     delta('spoken', 'spoken reply');
     await tail.promise;
     notify('turn/completed', { turn: { id: 'spoken', status: 'completed' } });
-    const request = await rows.promise;
-    await h.handle({
-      type: 'sidebar.result',
-      result: {
-        requestId: request.requestId,
-        kind: 'rows',
-        workspaceFolders: [],
-        rows: (request.query.appSessionIds ?? []).map((appSessionId) => ({
-          appSessionId,
-          title: appSessionId,
-          status: 'ready',
-          label: 'Recent',
-          unread: false,
-        })),
-      },
-    });
     await owner.waitForPrompts(2);
     assert.match(
       owner.prompts[1],

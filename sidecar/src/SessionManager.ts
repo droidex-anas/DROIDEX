@@ -82,7 +82,6 @@ import { appendSessionNotice } from './sessionNotices.js';
 import type { RequestBrowser } from './browser/desktopBrowserChannel.js';
 import type { SecretsChannel } from './secrets/secretsChannel.js';
 import type { SecretToolsHost } from './secrets/secretTools.js';
-import { SidebarRequests } from './sidebar/sidebarRequests.js';
 import { ChatOrganizationStore, isHidden } from './sidebar/chatOrganization.js';
 import { SidebarSessions } from './sidebar/SidebarSessions.js';
 import type { OutsideCaller } from './sidebar/sessionCaller.js';
@@ -292,7 +291,7 @@ export interface SessionManagerOptions {
   /** Finds a session's Project role; without it every session opens as an ordinary chat. */
   projectTools?: ProjectSessionTools;
   prAutoFix?: PrAutoFixService;
-  /** Whether a window is connected to answer the sidebar's questions; without it each question waits for an answer. */
+  /** Whether a window is connected, so a chat can be on screen; without it one always is. */
   windowOpen?: () => boolean;
 }
 
@@ -393,12 +392,6 @@ export class SessionManager {
   readonly sessionFiles: SessionFileServing;
   private readonly sessionBrowser: SessionBrowser;
   private readonly secretTools: SecretToolsHost;
-  private readonly sidebarRequests = new SidebarRequests(
-    (event) => {
-      this.emit(event);
-    },
-    () => this.windowOpen?.() ?? true,
-  );
   readonly chatOrganization: ChatOrganizationStore;
   private readonly windowOpen: SessionManagerOptions['windowOpen'];
   /** Opens the chats DROIDEX starts on its own; the sidecar entry feeds it events and first turns. */
@@ -451,7 +444,16 @@ export class SessionManager {
   });
   // Its host reaches the collaborators the constructor builds, and only once
   // a session tool is called.
-  private readonly sidebarSessions = new SidebarSessions(this.sidebarRequests, {
+  private readonly sidebarSessions = new SidebarSessions({
+    listChats: () =>
+      this.registry.listSummaries().sessions.filter((chat) => this.registry.isAppOwned(chat)),
+    workspaces: () => this.chatOrganization.workspaces(),
+    organization: (appSessionId) => this.chatOrganization.get(appSessionId),
+    onScreen: (appSessionId) =>
+      (this.windowOpen?.() ?? true) && !!this.context.onScreenSessions()?.has(appSessionId),
+    pendingApproval: (appSessionId) => this.interactions.pendingApproval(appSessionId),
+    pendingQuestion: (appSessionId) => this.interactions.pendingQuestion(appSessionId),
+    awaitingAnswer: (appSessionId) => this.interactions.isAwaitingAnswer(appSessionId),
     summary: (appSessionId) => this.registry.resolveSummary(appSessionId),
     canOpenInBackground: (summary) =>
       canOpenSessionInBackground(summary, this.registry, this.lineage),
@@ -1696,6 +1698,7 @@ export class SessionManager {
       },
       'pr_autofix.check': (cmd) => this.prAutoFix?.check(cmd.appSessionId),
       'sessions.list': async (cmd) => {
+        if (cmd.workspaceCwds) this.chatOrganization.rememberWorkspaces(cmd.workspaceCwds);
         await this.sessionFiles.list(cmd);
         this.emit({ type: 'sessions.processes', processes: this.agentProcesses.snapshot() });
       },
@@ -1739,10 +1742,6 @@ export class SessionManager {
       },
       'usage.refresh': (cmd) => this.accountUsage.refresh(cmd.provider, cmd),
       'catalog.skills': (cmd) => this.emitSkillCatalog(cmd.providerSessionId),
-      'sidebar.result': (cmd) => {
-        this.sidebarRequests.answer(cmd.result);
-        this.windowConnected();
-      },
       'chats.organize': (cmd) => {
         this.chatOrganization.handle(cmd);
       },
@@ -1823,7 +1822,6 @@ export class SessionManager {
 
   /** A new window starts from the chats' current organization. */
   windowConnected(): void {
-    this.sidebarSessions.reports.windowConnected();
     this.emit(this.chatOrganization.event());
   }
 
@@ -3108,7 +3106,6 @@ export class SessionManager {
     this.childHistoryWatch.close();
     this.history.onDurable = undefined;
     this.historyQueries.forget();
-    this.sidebarRequests.close();
     this.runtimeRetirement.stop();
     this.runtimeWarmUp.stop();
     this.providerProbes.cancel();

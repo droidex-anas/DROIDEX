@@ -30,7 +30,7 @@ import type {
   PermissionOutcome,
 } from './browser.js';
 import type { ConfigurableSessionRole, QuestionAnswer, TranscriptTurnRange } from './transcript.js';
-import type { ChatOrganizationChange, ChatOrganizationMap, SidebarResult } from './sidebar.js';
+import type { ChatOrganizationChange, ChatOrganizationMap } from './sidebar.js';
 
 // ── Frontend -> Sidecar ──────────────────────────────────────────────
 export type ClientCommand =
@@ -339,7 +339,6 @@ export type ClientCommand =
       // What the prompt pinned, as `session.send` carries it.
       canvasContext?: CanvasTurnContext;
     }
-  | { type: 'sidebar.result'; result: SidebarResult }
   | { type: 'chats.organize'; appSessionId: string; change: ChatOrganizationChange }
   /** The window's own saved organization, from before the sidecar kept it. Applied once. */
   | { type: 'chats.import'; chats: ChatOrganizationMap };
