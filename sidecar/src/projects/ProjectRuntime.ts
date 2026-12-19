@@ -1633,7 +1633,10 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
         modelId: input.model,
         ...(input.effort ? { reasoningEffort: input.effort } : {}),
         ...(input.profile ? { droidProfile: input.profile } : {}),
-        autonomy: 'medium',
+        // Claude's medium is its auto mode, whose model checker refuses every
+        // shell call while it is rate-limited. At full access DROIDEX's own
+        // review hook still turns gated actions into Project approvals.
+        autonomy: input.harness === 'claude' ? 'high' : 'medium',
         cwd: assignment.worktree,
         project: { projectId, role: 'worker', taskId: input.taskId, workerId: input.workerId },
       },

@@ -102,7 +102,8 @@ has a `question`. It may also carry `check`, `summary`, `changed`, `decisions`,
 
 `LEAD.md` opens with `# LEAD: <name>` and shows the status, the goal, each
 planned task with its harness, state and handoff path, what waits on the user
-and the next wake. It reminds the lead to use titles when writing for the user.
+and the next wake. A question the lead asked shows its `waiting_id`. It reminds
+the lead to use titles when writing for the user.
 
 ## Running and resolving tasks
 
@@ -123,6 +124,11 @@ In chat replies, `notify_user` updates, `ask_user` questions and options,
 Library titles and notes, name each task by its title and each worker by its
 own title or its task's title. Keep task and worker IDs and role names in
 tool arguments and file paths. Copy exact commands and paths when required.
+
+Workers run at medium autonomy, except on Claude Code: its medium is auto mode,
+whose model checker refuses every shell command while it is rate-limited, so a
+Claude Code worker runs at full access. Actions that need review still become
+Project gates.
 
 At most three workers run at once across the Project. Further workers queue
 in the order requested. Task order applies until a worker has started the task. Use
@@ -203,7 +209,11 @@ Stop at the wake cap; Approve or Deny at a gate, which goes straight to the
 worker that asked; one of a failure's choices, which DROIDEX carries out. Any
 other answer goes to the lead in the user's words and closes the item, except a
 failure without choices, which stays until the lead settles it. Words on the
-lead's own failure let that lead carry on in its chat. A gate that holds a worker's
+lead's own failure let that lead carry on in its chat. A worker's failure also
+leaves once its stopped run no longer holds the task: that worker ran again, a
+later worker took the task on, or the task is done. A question from `ask_user`
+that the user answers in chat leaves when the lead calls `close_question` with
+its `waiting_id`. A gate that holds a worker's
 own permission prompt carries that prompt's `requestId`, so the app shows the
 prompt once, as the gate. An explicit gate from `request_gate` carries its
 optional `command` separately for the approval card and keeps the same command

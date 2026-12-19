@@ -182,7 +182,15 @@ function TaskRow({
   const filesWorker = task.workers.findLast((worker) => worker.changedFiles !== undefined);
   const files = filesWorker?.changedFiles ?? 0;
   const showFiles = filesWorker && files > 0;
-  const agents = task.workers.map((worker) => workerAgent(worker));
+  // The row shows who has the task now: its running workers, else its latest.
+  // Earlier runs stay in the task's own view.
+  const running = task.workers.filter(
+    (worker) =>
+      worker.state === 'working' || worker.state === 'queued' || worker.state === 'waiting on you',
+  );
+  const agents = (running.length ? running : task.workers.slice(-1)).map((worker) =>
+    workerAgent(worker),
+  );
 
   return (
     <li data-testid="project-task">

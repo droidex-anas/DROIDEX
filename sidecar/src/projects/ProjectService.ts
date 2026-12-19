@@ -51,6 +51,7 @@ const COMMAND_GRANT_LIMIT = 8;
 
 type WorkerAdmission = ReturnType<ReturnType<typeof workerSlots>['admission']>;
 type Gate = Extract<ProjectWaiting, { kind: 'gate' }>;
+type Failure = Extract<ProjectWaiting, { kind: 'failure' }>;
 type WorkerStep = Exclude<Gate['step'], { requestId: string }>;
 
 const gateActions = {
@@ -2254,6 +2255,23 @@ function ownsGate(record: ProjectRecord, gate: Gate): boolean {
   );
 }
 
+// A worker's failure asks about one stopped run. It goes once that run no
+// longer holds the task: the worker ran again, a later worker is on the task,
+// or the task is done. A start still settling has taken nothing yet.
+function failureStands(record: ProjectRecord, item: Failure): boolean {
+  if (item.workerId === undefined) return true;
+  const task = record.tasks.find((t) => t.id === item.taskId);
+  const run = task?.workers.find((w) => w.id === item.workerId);
+  if (!task || !run) return false;
+  if (run.pendingStart) return true;
+  if (task.state === 'done' || run.state !== 'paused') return false;
+  if (item.workerAppSessionId !== undefined && run.appSessionId !== item.workerAppSessionId)
+    return false;
+  return !task.workers
+    .slice(task.workers.indexOf(run) + 1)
+    .some((w) => !w.pendingStart && w.state !== 'done' && w.state !== 'stopped');
+}
+
 function taskState(task: ProjectTask, blocked: boolean): ProjectTaskState {
   if (task.state === 'done') return 'done';
   if (blocked) return 'waiting on you';
@@ -2266,6 +2284,7 @@ function taskState(task: ProjectTask, blocked: boolean): ProjectTaskState {
 function reconcileWaiting(record: ProjectRecord, now: number): ProjectRecord {
   const waiting = record.waiting
     .filter((item) => item.kind !== 'gate' || ownsGate(record, item))
+    .filter((item) => item.kind !== 'failure' || failureStands(record, item))
     .sort((a, b) => waitingOrder[a.kind] - waitingOrder[b.kind] || a.createdAt - b.createdAt);
   const updated = mapWorkers(record.tasks, (worker) => {
     if (worker.commandGrants) {

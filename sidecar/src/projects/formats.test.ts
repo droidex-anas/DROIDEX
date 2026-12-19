@@ -270,7 +270,7 @@ test('LEAD.md shows the plan with each task state and what waits on the user', (
       '  T1 Task T1, droid, done, tasks/T1/HANDOFF.md',
       '  T2 Task T2, codex, planned, tasks/T2/HANDOFF.md',
       'waiting on you:',
-      '  - T2: Which branch?',
+      '  - T2: Which branch? (waiting_id q1)',
       'goal wakes: 0',
       'inbox: 0',
       'next wake: 2026-12-13T09:00:00.000Z (check CI)',

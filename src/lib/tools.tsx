@@ -402,7 +402,7 @@ const DROIDEX_TOOLS = [
     family: 'project',
     server: 'droidex-project',
     pattern:
-      /^(library_search|library_add|start_agent|route|check_limits|message_agent|answer_agent|interrupt_agent|list_agents|read_handoff|resolve_task|update_plan|remember|pr_status|pr_watch_set|pr_watch_status|set_wake|ask_user|notify_user|rescue|move_task|report|ask|read_team|write_note|request_gate|read_transcript)$/,
+      /^(library_search|library_add|start_agent|route|check_limits|message_agent|answer_agent|interrupt_agent|list_agents|read_handoff|resolve_task|update_plan|remember|pr_status|pr_watch_set|pr_watch_status|set_wake|ask_user|close_question|notify_user|rescue|move_task|report|ask|read_team|write_note|request_gate|read_transcript)$/,
   },
   {
     family: 'library',

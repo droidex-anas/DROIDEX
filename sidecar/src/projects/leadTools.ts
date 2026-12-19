@@ -1024,6 +1024,17 @@ export function leadTools(
       },
     ),
     define(
+      'close_question',
+      'Close a question you asked once the user has answered it in chat, so its card leaves their screen.',
+      z.object({ waiting_id: bounded(64) }),
+      async ({ waiting_id: id }, record) => {
+        if (!record.waiting.some((item) => item.id === id && item.kind === 'question'))
+          throw new Error('No question of yours is open with that waiting_id. LEAD.md lists them.');
+        await projects.settleWaiting(projectId, id);
+        return { closed: id };
+      },
+    ),
+    define(
       'notify_user',
       'Post a result, blocker or summary to Project chat. At most three per wake.',
       z.object({
