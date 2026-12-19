@@ -582,6 +582,21 @@ test('a rescue that ends its turn without a report is closed, and a move that ca
   assert.equal(worker('T1').state, 'paused');
   assert.equal(worker('T1').harness, 'codex');
 });
+test("the user's own words on a failed lead's item reach that lead in its chat", async (t) => {
+  const { id, runtime, lead, record, tap, failureItem } = await twoHarnessProject(t);
+  lead.nextStreamError = new Error('401 Unauthorized: sign in again');
+  await runtime.deliver(id, 'How is it going?', () => true);
+  const waitingId = await failureItem();
+  const chat = record().lead.appSessionId;
+  const prompts = lead.prompts.length;
+  assert.equal(await tap(waitingId, 'Signed in again, carry on'), 'ok');
+  await lead.waitForPrompts(prompts + 1);
+  assert.match(lead.prompts.at(-1) ?? '', /The user said: Signed in again, carry on/);
+  assert.equal(record().lead.appSessionId, chat);
+  assert.equal(record().heldLead, undefined);
+  assert.deepEqual(record().waiting, []);
+});
+
 test('a failed lead leaves its workers running, queues their reports, and one tap restarts it from the files', async (t) => {
   const { h, id, projects, runtime, lead, record, worker, workerTools, tap, failureItem } =
     await twoHarnessProject(t);

@@ -8,6 +8,7 @@ import type {
   Autonomy,
   ContextWindowTokens,
   DroidProfile,
+  ModelInfo,
   PermissionRequest,
   ProviderKind,
   ProviderStatus,
@@ -130,7 +131,7 @@ export class ProjectSessions implements ProjectPort {
     isCurrent: () => boolean,
   ): Promise<{ session: SessionSummary; receipt: AutomationDeliveryReceipt } | null | undefined> {
     const { project, reasoningEffort: asked, ...rest } = input;
-    const reasoningEffort = await this.effortFor(rest, asked);
+    const reasoningEffort = effortFor(await this.modelRow(rest), asked);
     // The lead may have been replaced while the catalog was read.
     if (!isCurrent()) return undefined;
     const settings = { ...rest, ...(reasoningEffort ? { reasoningEffort } : {}) };
@@ -157,28 +158,16 @@ export class ProjectSessions implements ProjectPort {
     return { session: launch.session, receipt: await receipt };
   }
 
-  /**
-   * A Project chat runs at the effort it was asked for, else high, and only at
-   * a level its model offers. Left unset, the harness would apply its own
-   * default, which the user set for some other model.
-   */
-  private async effortFor(
-    {
-      provider,
-      modelId,
-      droidProfile,
-    }: Pick<ProjectLaunch, 'provider' | 'modelId' | 'droidProfile'>,
-    asked: ReasoningEffort | undefined,
-  ): Promise<ReasoningEffort | undefined> {
+  /** The catalog row of the model a Project chat runs on, when the catalog lists it. */
+  async modelRow({
+    provider,
+    modelId,
+    droidProfile,
+  }: Pick<ProjectLaunch, 'provider' | 'modelId' | 'droidProfile'>): Promise<ModelInfo | undefined> {
     // An Alt profile can offer models the main catalog does not list.
     const alt = provider === 'droid' && droidProfile ? this.host.altModels(droidProfile) : [];
     const main = (await this.catalog()).find((status) => status.provider === provider)?.models;
-    const model = [...alt, ...(main ?? [])].find((entry) => entry.id === modelId);
-    if (!model) return asked;
-    const offered = model.supportedReasoningEfforts ?? [];
-    if (!offered.length) return asked ?? model.defaultReasoningEffort;
-    const wanted = asked ?? 'high';
-    return offered.includes(wanted) ? wanted : model.defaultReasoningEffort;
+    return [...alt, ...(main ?? [])].find((entry) => entry.id === modelId);
   }
 
   /** Null when capacity refused the start. */
@@ -258,4 +247,33 @@ export class ProjectSessions implements ProjectPort {
   ) {
     return this.host.lifecycle.steerRunningTurn(appSessionId, prompt, isCurrent, now, delivery);
   }
+}
+
+/**
+ * A Project chat runs at the effort it was asked for, else high, and only at
+ * a level its model offers. Left unset, the harness would apply its own
+ * default, which the user set for some other model.
+ */
+function effortFor(
+  model: ModelInfo | undefined,
+  asked: ReasoningEffort | undefined,
+): ReasoningEffort | undefined {
+  if (!model) return asked;
+  const offered = model.supportedReasoningEfforts ?? [];
+  if (!offered.length) return asked ?? model.defaultReasoningEffort;
+  const wanted = asked ?? 'high';
+  return offered.includes(wanted) ? wanted : model.defaultReasoningEffort;
+}
+
+/**
+ * The effort a chat takes to another model, by the same rule. A model with no
+ * levels takes none: null clears the old model's, as a chat's picker does.
+ */
+export function switchedEffort(
+  model: ModelInfo | undefined,
+  current: ReasoningEffort | undefined,
+): ReasoningEffort | null | undefined {
+  const offersNone =
+    model && !model.supportedReasoningEfforts?.length && !model.defaultReasoningEffort;
+  return offersNone && current ? null : effortFor(model, current);
 }
