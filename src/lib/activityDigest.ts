@@ -57,7 +57,7 @@ function digestTranscript(events: readonly TranscriptEvent[]): ActivityDigest | 
     at: Math.max(last.ts, last.endTs ?? 0),
     // A question earlier in the message that the model went on past is not
     // one it waits on.
-    awaitingReply: lastModel > lastUser && prose.endsWith('?'),
+    awaitingReply: lastModel > lastUser && /[?？]$/.test(prose),
     snippet: lastSentence(prose),
     // Only a tool call at the very tail is still running.
     activity: last.kind === 'tool_call' && last.role === 'primary' ? describeTool(last) : undefined,
