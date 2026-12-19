@@ -271,8 +271,8 @@ function useLeadLabel(lead: ProjectLead): string {
   return model ? `${harness} · ${shortModelName(model.displayName)}` : harness;
 }
 
-/* The composer's harness and model chip, for the lead: picking another makes
-   it the Project's lead, which takes over from a new chat. */
+/* The composer's harness and model chip, for the lead: another model carries
+   on in this chat, and another harness takes over from a new chat. */
 function LeadModelChip({ project }: { project: ProjectView }) {
   const [choice, setChoice] = useState<ProjectLeadChoice | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -296,10 +296,12 @@ function LeadModelChip({ project }: { project: ProjectView }) {
       placement="top-end"
       note={
         <>
-          <Menu.Note>
-            Picking another harness or model starts the lead in a new chat on its next turn. This
-            chat stays.
-          </Menu.Note>
+          {project.lead.appSessionId && (
+            <Menu.Note>
+              Another model carries on in this chat. Another harness starts the lead in a new chat
+              on its next turn, and this chat stays.
+            </Menu.Note>
+          )}
           {error && <Menu.Note role="alert">{error}</Menu.Note>}
         </>
       }

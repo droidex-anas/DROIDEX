@@ -496,7 +496,6 @@ test('the cap and five lead questions coexist, even when the lead repeats the ca
   assert.ok(cap);
   await ask(cap.text);
   for (const text of ['When?', 'Where?', 'Why?']) await ask(text);
-  await assert.rejects(service.answer(id, cap.id, 'Yes'), /Continue or Stop/);
   const saved = (await open()).leadRecord(id).waiting;
   assert.equal(saved.length, 6);
   assert.equal(saved.filter((item) => item.text === cap.text).length, 2);

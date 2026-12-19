@@ -184,7 +184,8 @@ a restart). From then on the lead is not woken again, and the Project shows one
 "Waiting on you" item with Continue and Stop. Held reports and time wakes stay
 held. A message from the user still goes out, and counts. Continue grants ten
 more wakes and sends what was held; Stop drops held reports and every stored
-wake, and keeps the user's messages. A wake is delivered at least once: if
+wake, and keeps the user's messages. Words the user types on the item continue
+as Continue does and reach the lead. A wake is delivered at least once: if
 DROIDEX stops after the lead took a wake and before that was recorded, the wake
 is delivered again.
 
@@ -199,8 +200,10 @@ the first plan; and `project.file.read` and `project.file.write` with
 `project.file.result`. `project.message` queues the user's message for the
 lead's next wake. `project.answer` answers a "Waiting on you" item: Continue or
 Stop at the wake cap; Approve or Deny at a gate, which goes straight to the
-worker that asked; for a question or a failure, the answer goes to the lead in
-the user's words, and a question leaves the list. A gate that holds a worker's
+worker that asked; one of a failure's choices, which DROIDEX carries out. Any
+other answer goes to the lead in the user's words and closes the item, except a
+failure without choices, which stays until the lead settles it. Words on the
+lead's own failure let that lead carry on in its chat. A gate that holds a worker's
 own permission prompt carries that prompt's `requestId`, so the app shows the
 prompt once, as the gate. An explicit gate from `request_gate` carries its
 optional `command` separately for the approval card and keeps the same command
@@ -211,8 +214,9 @@ first reply rather than running twice, and a reused id with other arguments is
 refused. Each change to a record publishes a new `projects.snapshot`.
 
 Creating a Project needs a name, a goal and an absolute path to a folder that
-exists. Changing the lead's harness or model starts the lead in a new chat on
-its next wake; the earlier chat is kept. Deleting one removes its record and folder; chats are never deleted.
+exists. Another model on the lead's harness carries on in the lead's chat.
+Another harness starts the lead in a new chat on its next wake; the earlier
+chat is kept. Deleting one removes its record and folder; chats are never deleted.
 
 ## The Projects beta
 

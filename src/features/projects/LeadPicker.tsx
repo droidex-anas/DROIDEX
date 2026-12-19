@@ -59,8 +59,8 @@ export function LeadPicker({
 }) {
   const anchor = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
-  // The arrows only move this highlight: a new model restarts the lead in a
-  // new chat, so it changes on Enter or a click alone.
+  // The arrows only move this highlight: a pick changes the lead at once, so
+  // it happens on Enter or a click alone.
   const [highlighted, setHighlighted] = useState<string>();
   const { models, statuses } = useStoreSelector(
     (state) => ({ models: state.models, statuses: state.providerStatuses }),
