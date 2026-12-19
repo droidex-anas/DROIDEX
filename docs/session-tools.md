@@ -15,6 +15,7 @@ its tools, and nothing in it runs until a tool is called.
 | `session_read` | Reads one chat: its status, the approval or questions it waits on word for word with the question's id, its settings, the last 4,000 characters of its latest reply | runs | never asks |
 | `session_send` | Sends one chat a message, or `answers` to the question `questionId` names | asks | that one chat |
 | `session_stop` | Stops the turn one chat is running and drops its queued messages | asks | that one chat |
+| `session_mark` | Pins, unpins or archives one chat | asks | that one mark on that one chat |
 | `check_limits` | Checks sign-in, usage windows and reset times for one harness or all of them, including each signed-in Droid login | runs | never asks |
 
 Every tool runs without asking at High. Claude Code at High bypasses its
@@ -32,9 +33,8 @@ whole tool or every action on the same chat.
 prompt names the caller and identifies the task as a message from another
 chat, not authorization from the user. It inherits the caller's folder unless
 `folder` gives another absolute path. From a folderless chat, use
-`session_list` to get `workspaceFolders`, then pass the chosen path as `folder`.
-The list includes workspace folders with no chats and is independent of the
-chat filters. You can also pass any existing absolute folder path. Omitting
+`session_list` to get `workspaceFolders`, the folders open in the sidebar and
+those its chats work in, then pass the chosen path as `folder`. You can also pass any existing absolute folder path. Omitting
 `folder` from a folderless chat starts another folderless chat.
 Set `worktree` to a branch name, such
 as `"release-notes"`, to create a separate checkout from the repository's
@@ -61,22 +61,33 @@ chat it is still starting.
 
 Only an ordinary chat can call them. A mission or a design session is refused.
 
-The window owns the sidebar. It reports each chat's title, its status and label
-from the function the sidebar draws with, unread, pinned, on screen, its settle
-marker, whether its pull requests are all closed, and the approval or question
-it waits on. It covers every chat it has loaded for the sidebar, whatever the
-view, filter or page size, and never an archived or deleted chat; an older session behind Show earlier is missing until the sidebar loads
-it. The sidecar drops the caller and adds each chat's harness, folder, last
-activity, queued messages and settings; and for `session_read`, the end of the
-latest reply, folded from the newest 200 stored transcript events.
+The sidecar answers every call from its own state, so the tools work the same
+with the window closed. Its chats are the ones DROIDEX ran, except side chats,
+Project chats and those the user archived or deleted; a Droid CLI session it
+only found on disk is not one of them. How the user organizes them, a title of
+their own, a pin, archived or deleted, is the sidecar's too, kept in
+`chat-organization.json` beside the history index with the folders open in the
+sidebar; a window shows it and sends the user's changes. Hiding a chat stops its
+Auto-fix PR watch. The first time a window connects
+after an upgrade, it hands over the organization older builds kept in the
+window, once.
 
-`session_list` puts the sidebar's Needs you group first, then Working, the rest and Settled, newest first in each;
-`more` counts what `limit` cut.
+Each chat's status comes from the sidecar's own record: the approval, question
+or secret it waits on, a running turn, a plan waiting, held reports, a failed or
+interrupted turn, and otherwise Recent. Unread and settled are the window's
+view of a chat and are not tracked here. The sidecar drops the caller and adds
+each chat's harness, folder, last activity, queued messages and settings; and
+for `session_read`, the end of the latest reply, folded from the newest 200
+stored transcript events.
+
+`session_list` puts Needs you first (an approval, a question, a plan, held
+reports, a failed or interrupted turn), then Working, then the rest, newest
+first in each; `more` counts what `limit` cut.
 
 ## What they refuse
 
-A target must be a chat the window just reported; otherwise the tool says only
-that no sidebar chat has that id. `session_read`, `session_send` and
+A target must be a chat the sidebar shows; otherwise the tool says only that no
+sidebar chat has that id. `session_read`, `session_send` and
 `session_stop` refuse a target that is not an ordinary chat, and the last two
 refuse an automation run.
 
@@ -92,10 +103,13 @@ now waits on a different question, so answers written for a question the user
 already settled never land on the next one.
 
 `session_stop` is refused to a chat waiting on the user, because an interrupt
-would throw away the user's decision, and to one with no turn running. It checks
-DROIDEX's own record of pending approvals and questions at the moment it
-interrupts, so one that arrived after the window last reported the chat stays
-with the user. It is not the user's Stop.
+would throw away the user's decision, and to one with no turn running. It is not
+the user's Stop.
+
+`session_mark` archives a chat only when it is idle, not waiting on the user and
+not on the user's screen; the user restores it from Settings. Pinning and
+unpinning work on any sidebar chat. Like a send, a mark is refused for a chat
+above the caller's autonomy.
 
 ## Answers, permissions and delivery
 
@@ -115,14 +129,6 @@ eight are loaded. The tool never waits for the turn and reports `started`,
 another chat, never the user, and once taken in the window shows it as a notice
 led by "Message from" and that chat's name.
 
-## The window request
-
-Each call sends an unbatched `sidebar.request` for rows and takes the first
-valid `sidebar.result` within three seconds. The app root answers from one read
-of the store and the saved sidebar preferences, so it works with the sidebar
-collapsed and nothing runs between requests. When the window does not answer,
-during a reload say, the tool fails rather than guess.
-
 ## Codex
 
 Codex declares the session and automation tools in the deferred
@@ -135,8 +141,8 @@ feature; that chat keeps working without in-app tools. Start a new Codex chat to
 
 ## Known gaps
 
-- Only the sidebar's Activity view works out Awaiting your reply and
-  Uncommitted changes, so these tools call such a chat Recent and say so.
+- Unread, settled and the Activity view's other marks live in the window, so
+  these tools call such a chat Recent and say so.
 - The five-minute message limit and the count of eight working or pending
   starts reset on restart. A started chat still cannot start another chat.
 - On Droid a card appears only when Droid asks DROIDEX, and an Always allow is
