@@ -89,7 +89,7 @@
   font: inherit;
 }
 
-.canvas-artifact-meta .canvas-sheet-title:not(.canvas-bloom-label) {
+.canvas-artifact-meta .canvas-sheet-title:not(.shimmer-text) {
   color: var(--text-secondary);
 }
 

@@ -7,7 +7,6 @@
 import { StickyNote } from '@droidex/icons';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import './canvasAnimations.css';
-import './canvasBloom.css';
 import './canvasArtifactCard.css';
 import type { CanvasArtifact } from '../../components/chatFeedArtifacts';
 import { useSessionLive } from '../../hooks/useSessionLive';

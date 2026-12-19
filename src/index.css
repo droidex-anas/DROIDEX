@@ -426,45 +426,35 @@
     }
   }
 
-  .shimmer-text {
-    color: var(--text);
-    animation: shimmer 1.8s ease-in-out infinite;
-    will-change: opacity;
-  }
-
-  /* The turn's own status line ("Working", "Running a command") sweeps a
-     highlight through its words via a translated dimming veil on the compositor. */
+  /* The one activity shimmer, wherever something works: a highlight sweeps
+     through the words, as on the chat's own "Working" line. The gradient fills
+     the glyphs, so it reads the same on any surface; a colour class beside it
+     would cover the sweep. It repaints its line each frame, so it runs only
+     while the work does. */
   @keyframes shimmer-sweep {
     from {
-      transform: translate3d(-66.666%, 0, 0);
+      background-position: 100% 0;
     }
     to {
-      transform: translate3d(0%, 0, 0);
+      background-position: 0% 0;
     }
   }
 
-  .shimmer-sweep {
-    position: relative;
-    overflow: hidden;
-    color: var(--text);
-  }
-
-  .shimmer-sweep::after {
-    content: '';
-    position: absolute;
-    inset: 0;
-    width: 300%;
-    pointer-events: none;
-    background: linear-gradient(
+  .shimmer-text {
+    --shimmer-dim: color-mix(in srgb, var(--text) 48%, var(--bg));
+    color: transparent;
+    background-image: linear-gradient(
       100deg,
-      color-mix(in srgb, var(--bg) 52%, transparent) 0%,
-      color-mix(in srgb, var(--bg) 52%, transparent) 38%,
-      transparent 50%,
-      color-mix(in srgb, var(--bg) 52%, transparent) 62%,
-      color-mix(in srgb, var(--bg) 52%, transparent) 100%
+      var(--shimmer-dim) 0%,
+      var(--shimmer-dim) 38%,
+      var(--text) 50%,
+      var(--shimmer-dim) 62%,
+      var(--shimmer-dim) 100%
     );
+    background-size: 300% 100%;
+    -webkit-background-clip: text;
+    background-clip: text;
     animation: shimmer-sweep 1.8s linear infinite;
-    will-change: transform;
   }
 
   /* Keep infinite status indicators compositor-only. */
@@ -572,9 +562,14 @@
 
   /* Infinite status indicators must respect reduced-motion preferences. */
   @media (prefers-reduced-motion: reduce) {
-    .caret-blink,
+    .caret-blink {
+      animation: none;
+    }
+
     .shimmer-text {
       animation: none;
+      background: none;
+      color: var(--text);
     }
 
     .agent-avatar-base {
@@ -582,10 +577,6 @@
     }
 
     .agent-avatar-sheen {
-      display: none;
-    }
-
-    .shimmer-sweep::after {
       display: none;
     }
 

@@ -138,16 +138,16 @@ test('a frame with no live preview says only what is true of it', () => {
   // A reserved frame shimmers as written only while an agent works on it, and
   // takes that agent's colour.
   assert.match(empty, /Empty frame/);
-  assert.equal(empty.includes('canvas-bloom-label'), false);
+  assert.equal(empty.includes('shimmer-text'), false);
   assert.equal(empty.includes('canvas-working'), false);
   assert.match(writing, /Writing/);
-  assert.match(writing, /canvas-bloom-label/);
+  assert.match(writing, /shimmer-text/);
   assert.match(writing, /--worker:var\(--presence-crimson\)/);
   assert.match(writing, /Kairo is working on this frame/);
-  assert.match(building, /canvas-bloom-label/);
+  assert.match(building, /shimmer-text/);
   assert.match(building, /Building/);
   assert.match(cancelled, /Build cancelled/);
-  assert.equal(cancelled.includes('canvas-bloom-label'), false);
+  assert.equal(cancelled.includes('shimmer-text'), false);
   // A failure with nothing older to show says where and why, and mounts no guest.
   assert.match(failed, /Didn’t build/);
   assert.match(failed, /main\.tsx · line 3/);

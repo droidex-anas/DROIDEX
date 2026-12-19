@@ -17,7 +17,7 @@ test('a busy visible frame shimmers its stage on the motion loop it was given', 
   const markup = renderToStaticMarkup(
     createElement(PendingBloom, { stage: 'building', visible: true, motion }),
   );
-  assert.match(markup, /canvas-bloom-label/);
+  assert.match(markup, /shimmer-text/);
   assert.match(markup, /animation-duration:1234ms/);
   assert.match(markup, /animation-play-state:running/);
   assert.match(markup, /Building/);
@@ -31,7 +31,7 @@ test('an offscreen frame pauses the shimmer instead of looping', () => {
 
 test('reduced motion leaves a static stage label', () => {
   const markup = render('building', true, true);
-  assert.doesNotMatch(markup, /canvas-bloom-label/);
+  assert.doesNotMatch(markup, /shimmer-text/);
   assert.doesNotMatch(markup, /animation/);
   assert.match(markup, /Building/);
 });
@@ -42,7 +42,7 @@ test('active stages shimmer and settled stages do not', () => {
     ['building', 'Building'],
   ] as const) {
     const markup = render(stage, true, false);
-    assert.match(markup, /canvas-bloom-label/, stage);
+    assert.match(markup, /shimmer-text/, stage);
     assert.match(markup, new RegExp(label));
   }
   for (const [stage, label] of [
@@ -52,7 +52,7 @@ test('active stages shimmer and settled stages do not', () => {
     ['cancelled', 'Cancelled'],
   ] as const) {
     const markup = render(stage, true, false);
-    assert.doesNotMatch(markup, /canvas-bloom-label/, stage);
+    assert.doesNotMatch(markup, /shimmer-text/, stage);
     assert.match(markup, new RegExp(label));
   }
 });
