@@ -4,9 +4,21 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 
-import type { NeedsYouItem, QuestionAnswer, SessionQuestion } from '@droidex/protocol';
+import type {
+  ChatOrganization,
+  NeedsYouItem,
+  QuestionAnswer,
+  SessionQuestion,
+} from '@droidex/protocol';
 import { createInteractionsHarness } from '../testing/sessionInteractionsSupport.js';
+import {
+  createSessionManagerTestContext,
+  errorEvents,
+  historicalSummary,
+  writeStartedDroidConversation,
+} from '../testing/sessionManagerTestContext.js';
 import { NeedsYou } from './needsYou.js';
+import { NeedsYouStore, needsYouPath } from './needsYouStore.js';
 
 /* A parent chat that started a child, the child's real request handling, and a
    Needs You whose store outlives each run of the sidecar. */
@@ -25,10 +37,11 @@ function harness() {
   };
   const published: NeedsYouItem[][] = [];
   const delivered: string[] = [];
+  const organization = new Map<string, ChatOrganization>();
   const host: ConstructorParameters<typeof NeedsYou>[0] = {
     summary: (id) => h.liveSessions.get(id)?.summary,
     isProjectSession: () => false,
-    organization: () => undefined,
+    organization: (id) => organization.get(id),
     deliver: (id, prompt, isCurrent) => {
       if (!isCurrent()) return Promise.resolve({ status: 'cancelled' });
       delivered.push(`${id}: ${prompt}`);
@@ -50,6 +63,7 @@ function harness() {
     child: h.interactions.interactionsFor({ id: 'child' }),
     published,
     delivered,
+    organization,
     get needsYou() {
       return needsYou;
     },
@@ -70,6 +84,7 @@ function approval(requestId: string) {
       kind: 'exec' as const,
       title: 'Run a command',
       detail: 'npm test',
+      diff: '@@ -1 +1 @@\n-a\n+b',
       canAlwaysAllow: false,
       raw: null,
     },
@@ -88,7 +103,12 @@ test('an approval asked with no window open is approved from Needs You, before a
     { parent: item.parentAppSessionId, source: item.sourceAppSessionId, live: item.live },
     { parent: 'parent', source: 'child', live: true },
   );
-  assert.deepEqual(item.ask, { kind: 'approval', title: 'Run a command', detail: 'npm test' });
+  assert.deepEqual(item.ask, {
+    kind: 'approval',
+    title: 'Run a command',
+    detail: 'npm test',
+    diff: '@@ -1 +1 @@\n-a\n+b',
+  });
   await s.needsYou.settle(item.id, { decision: 'approve' });
   assert.equal(await first, 'proceed_once');
   assert.deepEqual(s.published.at(-1), []);
@@ -137,5 +157,61 @@ test('answering in the child, or the child ending, clears its item', async () =>
   s.h.interactions.forgetSession('child');
   assert.deepEqual(s.needsYou.items(), []);
   assert.deepEqual(s.published.at(-1), []);
+  await s.needsYou.close();
+});
+
+test('an answer to an item from before a restart reaches the chat through the manager', async () => {
+  const h = createSessionManagerTestContext();
+  try {
+    const startedBy = { by: 'chat', appSessionId: 'parent', reportBack: true } as const;
+    h.fixture.seedHistorySummaries([
+      historicalSummary('parent', 'parent'),
+      { ...historicalSummary('child', 'child'), startedBy },
+    ]);
+    writeStartedDroidConversation(h.home, 'child');
+    const store = new NeedsYouStore(needsYouPath());
+    const itemId = store.put({
+      parent: 'parent',
+      source: 'child',
+      requestId: 'before-restart',
+      ask: { kind: 'approval', title: 'Run a command', detail: 'npm test' },
+      createdAt: Date.now(),
+    });
+    store.close();
+    await h.whenSessionHistoryReady();
+
+    await h.handle({ type: 'needsYou.settle', requestId: 'settle-1', itemId, decision: 'approve' });
+    await h.provider.waitForPrompts('child', 1);
+    assert.match(h.provider.session('child').prompts[0] ?? '', /I approve\. Go ahead\.$/);
+    assert.deepEqual(errorEvents(h.events), []);
+    const lists = h.events.flatMap((event) =>
+      event.type === 'needsYou.items' ? [event.items] : [],
+    );
+    assert.deepEqual(lists.at(-1), []);
+  } finally {
+    await h.dispose();
+  }
+});
+
+test('nothing is listed for an empty question or an archived chat, and a failed delete stays answered', async (t) => {
+  const s = harness();
+  void s.child.requestQuestion([]);
+  s.organization.set('parent', { archivedAt: 1 });
+  void s.child.requestApproval(approval('after-archive'));
+  assert.deepEqual(s.needsYou.items(), []);
+  s.organization.clear();
+
+  const asked = s.child.requestApproval(approval('locked'));
+  const [item] = s.needsYou.items();
+  assert.ok(item);
+  const remove = t.mock.method(NeedsYouStore.prototype, 'remove', () => {
+    throw new Error('database is locked');
+  });
+  await s.needsYou.settle(item.id, { decision: 'deny' });
+  assert.equal(await asked, 'refuse');
+  assert.deepEqual(s.needsYou.items(), [], 'an answered item is never offered again');
+  remove.mock.restore();
+  await s.restart();
+  assert.deepEqual(s.needsYou.items(), [], 'the delete lands once SQLite takes it');
   await s.needsYou.close();
 });

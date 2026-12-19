@@ -21,7 +21,12 @@ export interface StoredNeedsYou {
 }
 
 const askSchema: z.ZodType<NeedsYouAsk> = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('approval'), title: z.string(), detail: z.string() }),
+  z.object({
+    kind: z.literal('approval'),
+    title: z.string(),
+    detail: z.string(),
+    diff: z.string().optional(),
+  }),
   z.object({
     kind: z.literal('question'),
     questions: z.array(

@@ -415,6 +415,7 @@ export class SessionInteractions {
         kind: 'approval',
         title: request.title,
         detail: request.detail,
+        ...(request.diff ? { diff: request.diff } : {}),
       });
     });
   }

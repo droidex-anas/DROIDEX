@@ -402,7 +402,12 @@ const needsYouItemSchema = z.object({
   createdAt: finiteNum,
   live: z.boolean(),
   ask: z.discriminatedUnion('kind', [
-    z.object({ kind: z.literal('approval'), title: z.string(), detail: z.string() }),
+    z.object({
+      kind: z.literal('approval'),
+      title: z.string(),
+      detail: z.string(),
+      diff: z.string().optional(),
+    }),
     z.object({ kind: z.literal('question'), questions: sessionQuestionSchema.shape.questions }),
   ]),
 });

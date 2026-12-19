@@ -800,7 +800,6 @@ export class SessionManager {
       onSummaryUpdated: (summary) => {
         this.emit({ type: 'session.updated', session: summary });
         if (!summary.streaming) this.sidebarSessions.reports.available(summary.appSessionId);
-        else this.sidebarSessions.needsYou.turnStarted(summary.appSessionId);
         this.adoption.observeSummary(summary);
         if (summary.streaming) this.agentProcesses.noteActivity();
         this.runtimeRetirement.arm();
@@ -1055,6 +1054,7 @@ export class SessionManager {
     // A spoken turn co-pilots a chat as a typed one does.
     const userPrompted = (id: string) => {
       this.sidebarSessions.reports.userMessage(id);
+      this.sidebarSessions.needsYou.userMessage(id);
       options.onUserPrompt?.(id);
     };
     this.sessionVoice = new SessionVoice({

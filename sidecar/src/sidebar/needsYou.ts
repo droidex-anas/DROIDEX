@@ -59,6 +59,8 @@ export class NeedsYou {
   private readonly live = new Map<string, number>();
   /** Chats with rows from an earlier run, whose requests ended with it. */
   private earlier = new Set<string>();
+  /** Rows already settled whose delete failed: hidden, and deleted again on next use. */
+  private readonly retiring = new Set<number>();
   /** Answers on their way to a chat; close waits for them to retire their rows. */
   private readonly deliveries = new Set<Promise<void>>();
   private db: NeedsYouStore | undefined;
@@ -80,7 +82,14 @@ export class NeedsYou {
 
   asked(source: string, requestId: string, ask: NeedsYouAsk): void {
     const parent = this.parentOf(source);
-    if (!parent) return;
+    // A question with nothing to answer is left to the chat itself, and an
+    // archived chat on either side lists nothing.
+    if (
+      !parent ||
+      (ask.kind === 'question' && ask.questions.length === 0) ||
+      this.archived(parent, source)
+    )
+      return;
     const id = this.withStore(undefined, (store) => {
       // A chat asking anew has moved on from what it asked before a restart.
       this.dropEarlier(store, source);
@@ -98,26 +107,22 @@ export class NeedsYou {
     if (id === undefined) return;
     this.live.delete(key);
     this.withStore(undefined, (store) => {
-      store.remove(id);
+      this.retire(store, id);
     });
     this.publish();
   }
 
-  /** A turn started in this chat, so what it asked before a restart is moot. */
-  turnStarted(source: string): void {
+  /* The user wrote in this chat, so what it asked before a restart is moot.
+     Turns nobody typed, such as a restart's own continuation or the answer
+     from Needs You, leave it listed. */
+  userMessage(source: string): void {
     if (this.withStore(false, (store) => this.dropEarlier(store, source))) this.publish();
   }
 
   /** An archived or deleted chat asks nothing more, and its starter's list is gone. */
   organizationChanged(): void {
     const dropped = this.withStore(false, (store) => {
-      const gone = store
-        .all()
-        .filter(
-          (row) =>
-            isHidden(this.host.organization(row.parent)) ||
-            isHidden(this.host.organization(row.source)),
-        );
+      const gone = store.all().filter((row) => this.archived(row.parent, row.source));
       for (const row of gone) this.remove(store, row);
       return gone.length > 0;
     });
@@ -127,20 +132,22 @@ export class NeedsYou {
   items(): NeedsYouItem[] {
     const rows = this.withStore([], (store) => store.all());
     const live = new Set(this.live.values());
-    return rows.map((row) => ({
-      id: row.id,
-      parentAppSessionId: row.parent,
-      sourceAppSessionId: row.source,
-      createdAt: row.createdAt,
-      live: live.has(row.id),
-      ask: row.ask,
-    }));
+    return rows
+      .filter((row) => !this.retiring.has(row.id))
+      .map((row) => ({
+        id: row.id,
+        parentAppSessionId: row.parent,
+        sourceAppSessionId: row.source,
+        createdAt: row.createdAt,
+        live: live.has(row.id),
+        ask: row.ask,
+      }));
   }
 
   /** The user's answer, from the starter's Needs You. */
   async settle(id: number, answer: NeedsYouAnswer): Promise<void> {
     const found = this.withStore(undefined, (store) => {
-      const row = store.all().find((entry) => entry.id === id);
+      const row = store.all().find((entry) => entry.id === id && !this.retiring.has(id));
       return row && { store, row };
     });
     if (!found) throw new Error('That item was already answered.');
@@ -175,6 +182,7 @@ export class NeedsYou {
     this.closed = true;
     this.live.clear();
     await Promise.allSettled(this.deliveries);
+    if (this.db) this.retryRetiring(this.db);
     this.db?.close();
     this.db = undefined;
   }
@@ -189,12 +197,17 @@ export class NeedsYou {
     const receipt = await this.host.deliver(
       row.source,
       earlierAnswer(row.ask, answer),
-      () => !this.closed && store.has(row.id),
+      () => !this.closed && !this.retiring.has(row.id) && store.has(row.id),
     );
     if (receipt.status !== 'accepted' && receipt.status !== 'unknown')
       throw new Error(deliveryRefusal(receipt));
-    // It may have reached the chat, so it is never offered again.
-    this.remove(store, row);
+    // It may have reached the chat, so it is never offered again: a refused
+    // delete leaves the row hidden for the next use, or close, to retry.
+    try {
+      this.remove(store, row);
+    } catch (error) {
+      console.warn(`Needs You could not clear an answered item: ${errMsg(error)}`);
+    }
     this.publish();
   }
 
@@ -214,6 +227,7 @@ export class NeedsYou {
         }
         this.db = db;
       }
+      this.retryRetiring(this.db);
       return use(this.db);
     } catch (error) {
       const problem = errMsg(error);
@@ -227,14 +241,33 @@ export class NeedsYou {
     if (!this.earlier.delete(source)) return false;
     const live = new Set(this.live.values());
     for (const row of store.all())
-      if (row.source === source && !live.has(row.id)) store.remove(row.id);
+      if (row.source === source && !live.has(row.id)) this.retire(store, row.id);
     return true;
   }
 
   private remove(store: NeedsYouStore, row: StoredNeedsYou): void {
-    store.remove(row.id);
     const key = liveKey(row.source, row.requestId);
     if (this.live.get(key) === row.id) this.live.delete(key);
+    this.retire(store, row.id);
+  }
+
+  /** Deletes a settled row; if SQLite refuses, the row stays hidden until a later delete lands. */
+  private retire(store: NeedsYouStore, id: number): void {
+    this.retiring.add(id);
+    store.remove(id);
+    this.retiring.delete(id);
+  }
+
+  private retryRetiring(store: NeedsYouStore): void {
+    try {
+      for (const id of this.retiring) this.retire(store, id);
+    } catch {
+      // Still refused; the rows stay hidden and the next use tries again.
+    }
+  }
+
+  private archived(parent: string, source: string): boolean {
+    return isHidden(this.host.organization(parent)) || isHidden(this.host.organization(source));
   }
 
   private publish(): void {

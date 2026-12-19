@@ -61,6 +61,7 @@ function NeedsYouEntry({ item, now }: { item: NeedsYouItem; now: number }) {
           <ApprovalBody
             sentence={ask.title || 'The chat asks for permission'}
             {...(shownDetail(ask.title, ask.detail) && { command: ask.detail.trim() })}
+            {...(ask.diff && { request: ask })}
             busy={busy}
             archived={false}
             onAnswer={(approve) => {
@@ -71,16 +72,21 @@ function NeedsYouEntry({ item, now }: { item: NeedsYouItem; now: number }) {
         </Card>
       ) : (
         <div aria-busy={busy} className="flex flex-col gap-1">
-          <QuestionCard
-            question={{
-              appSessionId: item.sourceAppSessionId,
-              requestId: String(item.id),
-              questions: ask.questions,
-            }}
-            onAnswer={(answers) => {
-              settle({ answers });
-            }}
-          />
+          {ask.questions.length > 0 ? (
+            <QuestionCard
+              question={{
+                appSessionId: item.sourceAppSessionId,
+                requestId: String(item.id),
+                questions: ask.questions,
+              }}
+              onAnswer={(answers) => {
+                settle({ answers });
+              }}
+            />
+          ) : (
+            // Nothing here to answer; the chat itself takes the user's words.
+            <p className="px-1 text-body text-muted">Open the chat to answer it there.</p>
+          )}
           {busy && <p className="px-2 text-caption text-muted">Sending…</p>}
           {alert}
         </div>

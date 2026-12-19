@@ -98,8 +98,11 @@ The sidecar keeps the list in `needs-you.sqlite` beside the history index, so it
 survives a restart. An item from before a restart no longer has a turn waiting
 on it; answering it sends the asking chat the question and the user's answer as
 their own message. An item leaves the list when it is answered, here or in the
-asking chat, when it is cancelled or its chat closes, when the asking chat
-starts a new turn after a restart, and when either chat is archived or deleted.
+asking chat, when it is cancelled or its chat closes, when the asking chat asks
+again or the user writes in it after a restart, and when either chat is archived
+or deleted. A chat asks nothing in Needs You once either chat is archived, and a
+question with nothing to answer is left to its own chat. An edit's approval
+shows the change it would make.
 Project chats keep their gates in the Project's own Needs you list.
 
 `session_list` hands the starter its own items under `needsYou`, to read: the
@@ -114,8 +117,8 @@ sidebar chat has that id. `session_read`, `session_send` and
 refuse an automation run.
 
 `session_send` is refused to a chat waiting on an approval or a plan, to one
-started by another chat while it waits on the user in Needs You (only the user
-approves or answers it), to one at a higher autonomy than the caller, and past
+started by another chat while it waits on the user in Needs You, including what
+it asked before a restart (only the user approves or answers it), to one at a higher autonomy than the caller, and past
 ten messages to one chat in five minutes from any chats, because chats messaging
 each other in a loop would keep it busy forever. Both chats' autonomy is read
 again as the message or the answers reach the chat, and while its delivery waits
@@ -130,8 +133,8 @@ already settled never land on the next one.
 would throw away the user's decision, and to one with no turn running. It is not
 the user's Stop.
 
-`session_mark` archives a chat only when it is idle, not waiting on the user and
-not on the user's screen; the user restores it from Settings. Pinning and
+`session_mark` archives a chat only when it is idle, not waiting on the user
+(nor holding or listing a Needs You item) and not on the user's screen; the user restores it from Settings. Pinning and
 unpinning work on any sidebar chat. Like a send, a mark is refused for a chat
 above the caller's autonomy.
 

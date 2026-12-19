@@ -37,7 +37,13 @@ export interface NeedsYouItem {
 }
 
 export type NeedsYouAsk =
-  | { kind: 'approval'; title: string; detail: string }
+  | {
+      kind: 'approval';
+      title: string;
+      detail: string;
+      /** The change an edit or patch asks to make, as its own chat shows it. */
+      diff?: string;
+    }
   | { kind: 'question'; questions: SessionQuestion['questions'] };
 
 export type NeedsYouAnswer = { decision: 'approve' | 'deny' } | { answers: QuestionAnswer[] };

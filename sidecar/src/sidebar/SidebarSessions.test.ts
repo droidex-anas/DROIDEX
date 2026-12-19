@@ -502,6 +502,8 @@ test('a chat reads what the chats it started wait on the user for, but cannot ap
       summary('starter'),
       summary('approving', { startedBy }),
       summary('asking', { startedBy }),
+      // Idle: what it asked before a restart has no live request behind it.
+      summary('recovered', { startedBy }),
     ],
     approvals: ['approving'],
     questions: new Map([['asking', { appSessionId: 'asking', requestId: 'ask-1', questions }]]),
@@ -513,10 +515,11 @@ test('a chat reads what the chats it started wait on the user for, but cannot ap
     detail: 'npm test',
   });
   sidebar.needsYou.asked('asking', 'ask-1', { kind: 'question', questions });
+  sidebar.needsYou.asked('recovered', 'before-restart', { kind: 'question', questions });
   const listed = async () =>
     (await sidebar.list('starter')).needsYou?.items.map((item) => item.sessionId);
 
-  assert.deepEqual(await listed(), ['approving', 'asking']);
+  assert.deepEqual(await listed(), ['approving', 'asking', 'recovered']);
   await assert.rejects(
     sidebar.send('starter', 'approving', 'The user approves. Go ahead.'),
     /waits on the user in Needs You/,
@@ -525,8 +528,10 @@ test('a chat reads what the chats it started wait on the user for, but cannot ap
     sidebar.send('starter', 'asking', '', ['v3'], 'ask-1'),
     /waits on the user in Needs You/,
   );
+  await assert.rejects(sidebar.send('starter', 'recovered', 'Status?'), /waits on the user/);
+  await assert.rejects(sidebar.mark('starter', 'recovered', 'archived'), /waiting on the user/);
   assert.deepEqual(calls, []);
-  assert.deepEqual(await listed(), ['approving', 'asking']);
+  assert.deepEqual(await listed(), ['approving', 'asking', 'recovered']);
   await sidebar.close();
 });
 
