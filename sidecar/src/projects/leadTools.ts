@@ -390,7 +390,7 @@ export function leadTools(
         profile,
         queue,
         restart: !!previous,
-        effort: provider === 'droid' || provider === 'opencode' ? undefined : effort,
+        effort,
       },
       title: input.title?.trim(),
       previous,
