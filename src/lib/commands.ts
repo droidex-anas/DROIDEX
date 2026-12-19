@@ -14,6 +14,8 @@ import type {
   QuestionAnswer,
   ProviderMention,
   ResponseFormat,
+  ChatOrganizationChange,
+  ChatOrganizationMap,
   SidebarResult,
   TranscriptTurnRange,
 } from '@droidex/protocol';
@@ -557,4 +559,14 @@ export const sendDesignPrompt = (
 
 export const sendSidebarResult = (result: SidebarResult) => {
   bridge.send({ type: 'sidebar.result', result });
+};
+
+// The sidecar owns how chats are organized; every window, and the session
+// tools, see the change when it broadcasts the result.
+export const organizeChat = (appSessionId: string, change: ChatOrganizationChange) => {
+  bridge.send({ type: 'chats.organize', appSessionId, change });
+};
+
+export const importChatOrganization = (chats: ChatOrganizationMap) => {
+  bridge.send({ type: 'chats.import', chats });
 };

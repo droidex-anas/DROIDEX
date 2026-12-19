@@ -25,36 +25,34 @@ function stateWithSessions(...ids: string[]): AppState {
   };
 }
 
-test('chat-metadata actions write metadata only and keep the state object on a no-op', () => {
-  // A null transform must preserve the exact state reference so no re-render
-  // or storage write happens.
-  const base = stateWithSessions('s1');
-  assert.equal(reducer(base, { type: 'UNPIN_CHAT', appSessionId: 's1' }), base);
-  assert.equal(reducer(base, { type: 'RESTORE_CHAT', appSessionId: 's1' }), base);
-  assert.equal(reducer(base, { type: 'RENAME_CHAT', appSessionId: 's1', title: '' }), base);
-
-  const renamed = reducer(base, { type: 'RENAME_CHAT', appSessionId: 's1', title: 'My chat' });
-  assert.equal(renamed.chatMetadata.s1.displayTitle, 'My chat');
-  // The harness session summary is untouched: the override lives only in metadata.
-  assert.equal(renamed.sessions.s1.title, 's1');
-  assert.equal(
-    reducer(renamed, { type: 'RENAME_CHAT', appSessionId: 's1', title: 'My chat' }),
-    renamed,
-  );
-
-  const pinned = reducer(base, { type: 'PIN_CHAT', appSessionId: 's1' });
-  assert.equal(typeof pinned.chatMetadata.s1.pinnedAt, 'number');
-  assert.equal(reducer(pinned, { type: 'PIN_CHAT', appSessionId: 's1' }), pinned);
-
-  const archived = reducer(pinned, { type: 'ARCHIVE_CHAT', appSessionId: 's1' });
-  assert.equal(typeof archived.chatMetadata.s1.archivedAt, 'number');
-  assert.equal(archived.sessions.s1, pinned.sessions.s1);
-  assert.equal(reducer(archived, { type: 'ARCHIVE_CHAT', appSessionId: 's1' }), archived);
-  assert.equal(reducer(archived, { type: 'PIN_CHAT', appSessionId: 's1' }), archived);
-
-  const deleted = reducer(archived, { type: 'DELETE_CHAT', appSessionId: 's1' });
-  assert.equal(typeof deleted.chatMetadata.s1.deletedAt, 'number');
-  assert.equal(reducer(deleted, { type: 'DELETE_CHAT', appSessionId: 's1' }), deleted);
+test("the sidecar's organization replaces the window's, keeping its PR links and Design marks", () => {
+  const pr = {
+    number: 1,
+    url: 'https://github.com/o/r/pull/1',
+    title: 'PR',
+    state: 'OPEN',
+    isDraft: false,
+    headRefName: null,
+  };
+  const base: AppState = {
+    ...stateWithSessions('s1', 's2'),
+    chatMetadata: {
+      s1: { pinnedAt: 1, pullRequests: [pr] },
+      s2: { displayTitle: 'Cached', design: true },
+    },
+  };
+  // Until the sidecar has taken in this window's older copy, nothing changes.
+  assert.equal(reducer(base, { type: 'chats.organization', imported: false, chats: {} }), base);
+  const next = reducer(base, {
+    type: 'chats.organization',
+    imported: true,
+    chats: { s2: { archivedAt: 5 } },
+  });
+  assert.deepEqual(next.chatMetadata, {
+    s1: { pullRequests: [pr] },
+    s2: { design: true, archivedAt: 5 },
+  });
+  assert.equal(next.sessions, base.sessions);
 });
 
 test('SESSION_LIST prunes orphaned preferences and preserves hidden-chat tombstones', () => {

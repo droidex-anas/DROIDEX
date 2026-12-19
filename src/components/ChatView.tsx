@@ -32,7 +32,12 @@ import { PendingSteers } from './transcript/PendingSteers';
 import { JumpToLatest } from './transcript/JumpToLatest';
 import TurnSteps from './transcript/TurnSteps';
 import { usePullRequestTurn } from './pullRequestTurn';
-import { interruptChild, loadChildHistory, loadSessionHistory } from '../lib/commands';
+import {
+  interruptChild,
+  loadChildHistory,
+  loadSessionHistory,
+  organizeChat,
+} from '../lib/commands';
 import { chatDisplayTitle, linkedPr } from '../lib/chatMetadata';
 import {
   childSessionActivityForTarget,
@@ -630,7 +635,7 @@ export default function ChatView({
               }
             : {}),
           onArchive: () => {
-            dispatch({ type: 'ARCHIVE_CHAT', appSessionId: activeSession.appSessionId });
+            organizeChat(activeSession.appSessionId, { kind: 'archive' });
           },
         }
       : undefined;

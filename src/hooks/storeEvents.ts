@@ -29,6 +29,7 @@ export function adaptEvent(ev: ServerEvent): Action | null {
   switch (ev.type) {
     case 'pr_autofix.snapshot':
     case 'pr_autofix.updated':
+    case 'chats.organization':
       return ev;
     case 'connection':
       return {

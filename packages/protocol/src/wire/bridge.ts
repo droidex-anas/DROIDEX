@@ -543,6 +543,13 @@ const sidebarRequestSchema = z.object({
   query: z.object({ kind: z.literal('rows'), appSessionIds: z.array(z.string()).optional() }),
 });
 
+const chatOrganizationSchema = z.object({
+  displayTitle: z.string().optional(),
+  pinnedAt: finiteNum.optional(),
+  archivedAt: finiteNum.optional(),
+  deletedAt: finiteNum.optional(),
+});
+
 const appSessionIdOnly = z.object({ appSessionId: z.string() });
 const appAndRequestId = z.object({ appSessionId: z.string(), requestId: z.string() });
 const appAndMessage = z.object({ appSessionId: z.string(), message: z.string() });
@@ -788,6 +795,10 @@ const serverEventTable: Record<ServerEvent['type'], z.ZodTypeAny> = {
   'history.list': z.object({ sessions: z.array(sessionHistoryEntrySchema) }),
   'browser.updated': z.object({ state: browserStateSchema }),
   'sidebar.request': z.object({ request: sidebarRequestSchema }),
+  'chats.organization': z.object({
+    chats: z.record(z.string(), chatOrganizationSchema),
+    imported: z.boolean(),
+  }),
   'mcp.authRequested': z.object({ requestId: z.string() }),
   'mcp.catalog': z.object({
     requestId: z.string(),

@@ -1,4 +1,5 @@
 import { ACTIVITY_LABELS, canSettleSession } from '../lib/sidebarActivity';
+import { organizeChat } from '../lib/commands';
 import { lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useStoreDispatch, useStoreSelector, type AppState } from '../hooks/useStore';
 import { useDocumentVisible } from '../hooks/useDocumentVisible';
@@ -565,15 +566,12 @@ export default function Sidebar({
                 }
               : {})}
             onTogglePin={() => {
-              dispatch({
-                type: isChatPinned(chatMetadata[menuTarget.appSessionId])
-                  ? 'UNPIN_CHAT'
-                  : 'PIN_CHAT',
-                appSessionId: menuTarget.appSessionId,
+              organizeChat(menuTarget.appSessionId, {
+                kind: isChatPinned(chatMetadata[menuTarget.appSessionId]) ? 'unpin' : 'pin',
               });
             }}
             onArchive={() => {
-              dispatch({ type: 'ARCHIVE_CHAT', appSessionId: menuTarget.appSessionId });
+              organizeChat(menuTarget.appSessionId, { kind: 'archive' });
             }}
             onCopyMarkdown={() => {
               handleCopyMarkdown(menuTarget.appSessionId);

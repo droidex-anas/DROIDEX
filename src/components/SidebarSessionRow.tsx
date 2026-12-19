@@ -11,7 +11,7 @@ import {
 } from 'react';
 import { Ellipsis, GitFork, DesignCanvas } from '@droidex/icons';
 import { Spinner } from './ui/Spinner';
-import { MAX_CHAT_TITLE_LENGTH } from '../lib/chatMetadata';
+import { MAX_CHAT_TITLE_LENGTH } from '@droidex/protocol';
 import { pauseAnimationsWhenOffscreen } from '../lib/offscreenAnimations';
 import { formatRelativeTime } from '../lib/time';
 import { opensInNewTab } from '../lib/shortcuts';

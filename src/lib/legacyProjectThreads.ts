@@ -1,4 +1,4 @@
-import { archiveChat, type ChatMetadataMap } from './chatMetadata';
+import { organizeChat } from './commands';
 import { getLocalStorage } from './localStorage';
 
 // A profile that ran the Projects beta has the ids of the chats it ran as
@@ -6,18 +6,13 @@ import { getLocalStorage } from './localStorage';
 // list but stay restorable from Archived. Delete this two releases after it ships.
 const LEGACY_THREAD_IDS_KEY = 'droid-project-thread-ids-v1';
 
-/** The metadata with the beta's thread chats archived, or null when nothing changed. */
-export function archiveLegacyProjectThreads(
-  metadata: ChatMetadataMap,
-  now: number,
-): ChatMetadataMap | null {
+/** Asks the sidecar to archive the beta's thread chats, once. */
+export function archiveLegacyProjectThreads(): void {
   const storage = getLocalStorage();
   const stored = storage?.getItem(LEGACY_THREAD_IDS_KEY);
-  if (!storage || stored == null) return null;
-  let archived = metadata;
-  for (const id of threadIds(stored)) archived = archiveChat(archived, id, now) ?? archived;
+  if (!storage || stored == null) return;
+  for (const id of threadIds(stored)) organizeChat(id, { kind: 'archive' });
   storage.removeItem(LEGACY_THREAD_IDS_KEY);
-  return archived === metadata ? null : archived;
 }
 
 function threadIds(stored: string): string[] {
