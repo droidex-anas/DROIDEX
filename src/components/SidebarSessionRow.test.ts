@@ -50,6 +50,7 @@ function makeProps(overrides: Partial<SessionRowProps> = {}): SessionRowProps {
     onMenu: () => undefined,
     onRenameCommit: () => undefined,
     onRenameCancel: () => undefined,
+    onReply: () => undefined,
     ...overrides,
   };
 }
@@ -63,6 +64,7 @@ const STABLE = {
   onMenu: () => undefined,
   onRenameCommit: () => undefined,
   onRenameCancel: () => undefined,
+  onReply: () => undefined,
 };
 
 test('areSessionRowPropsEqual ignores unrelated session updates', () => {
@@ -221,12 +223,7 @@ test('SessionRow: inbox rows name the harness, the workspace and the reason, and
   assert.match(html, />now</);
 });
 
-test('SessionRow: an inbox row waiting on the user or working names its state instead of the time', () => {
-  const approval = render(
-    makeProps({ inbox: true, detail: 'Approve · rm', activityStatus: 'approval', now: 60_000 }),
-  );
-  assert.match(approval, />Approval</);
-  assert.doesNotMatch(approval, />now</);
+test('SessionRow: a working inbox row names its state instead of the time', () => {
   const working = render(
     makeProps({
       inbox: true,

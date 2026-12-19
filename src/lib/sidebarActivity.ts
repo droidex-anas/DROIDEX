@@ -27,6 +27,8 @@ export const ACTIVITY_LABELS: Record<ActivityStatus, string> = {
 
 export interface ActivitySignals {
   attention: SessionAttentionKind | null;
+  // The approval it waits on is a plan to review.
+  planReview?: boolean;
   unread: boolean;
   settledAt?: number;
   // Every linked pull request is merged or closed.
@@ -52,6 +54,7 @@ export function chatActivitySignals(
 ): ActivitySignals {
   const id = session.appSessionId;
   const metadata: Partial<ChatMetadataMap> = state.chatMetadata;
+  const permissionKind = state.pendingPermissions[id]?.[0]?.kind;
   return {
     attention: sessionAttention(
       id,
@@ -59,6 +62,7 @@ export function chatActivitySignals(
       state.pendingQuestions,
       state.pendingSecrets,
     ),
+    planReview: permissionKind === 'spec' || permissionKind === 'mission_plan',
     unread: sessionIsUnread(session, state.activeAppSessionId, state.sessionLastSeen[id]),
     settledAt: preferences.settled[id],
     prDone: linkedPrsDone(metadata[id]),
@@ -73,6 +77,7 @@ export function sessionActivityStatus(
   session: SessionSummary,
   signals: ActivitySignals,
 ): ActivityStatus {
+  if (signals.planReview) return 'plan';
   if (signals.attention === 'approval') return 'approval';
   if (signals.attention === 'question') return 'input';
   if (sessionIsLive(session)) return 'working';

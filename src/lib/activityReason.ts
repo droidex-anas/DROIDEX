@@ -19,23 +19,24 @@ export interface ActivityContext {
 
 // Why a chat is where it is in the inbox, for the caption under its title:
 // the command waiting for approval, the question the model asked, the file it
-// is editing, or the last thing it said.
+// is editing, or the last thing it said. The buttons under it name the step,
+// so the caption does not.
 export function activityReason(status: ActivityStatus, ctx: ActivityContext): string {
   switch (status) {
     case 'approval':
-      if (ctx.permission) return join('Approve', ctx.permission.detail || ctx.permission.title);
+      if (ctx.permission) return oneLine(ctx.permission.detail || ctx.permission.title);
       return ctx.secret ? secretAsk(ctx.secret) : '';
     case 'input':
       return ctx.question?.questions[0]?.question ?? (ctx.secret ? secretAsk(ctx.secret) : '');
     case 'plan':
-      return ctx.session.phase === 'awaiting_plan_approval'
-        ? 'Plan is ready for your approval'
-        : 'Ready to start';
+      return ctx.session.phase === 'awaiting_run_start'
+        ? 'Ready to start'
+        : 'Plan is ready for your approval';
     case 'reports':
       return `${String(REPORT_WAKE_LIMIT)} reports since your last message`;
     case 'failed':
       if (ctx.session.usageLimit) return 'Usage limit reached';
-      return join('Failed', ctx.session.interruptReason ?? ctx.digest?.snippet);
+      return oneLine(ctx.session.interruptReason ?? ctx.digest?.snippet) || 'Failed';
     case 'working':
       return ctx.digest?.activity ?? 'Thinking…';
     case 'review':
@@ -45,7 +46,6 @@ export function activityReason(status: ActivityStatus, ctx: ActivityContext): st
   }
 }
 
-function join(head: string, tail?: string): string {
-  const rest = tail?.replace(/\s+/g, ' ').trim();
-  return rest ? `${head} · ${rest}` : head;
+function oneLine(text?: string): string {
+  return text?.replace(/\s+/g, ' ').trim() ?? '';
 }

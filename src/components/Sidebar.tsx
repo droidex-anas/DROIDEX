@@ -1,7 +1,7 @@
 import { ACTIVITY_LABELS, canSettleSession } from '../lib/sidebarActivity';
 import { organizeChat } from '../lib/commands';
 import { lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useStoreDispatch, useStoreSelector, type AppState } from '../hooks/useStore';
+import { useStoreApi, useStoreDispatch, useStoreSelector, type AppState } from '../hooks/useStore';
 import { useDocumentVisible } from '../hooks/useDocumentVisible';
 import { pickDirectory } from '../lib/desktop';
 import { dismissSidebarCard, loadSidebarCardSeen } from '../lib/sidebarCards';
@@ -49,6 +49,7 @@ import { SidebarFooter } from './SidebarFooter';
 import { SidebarNavigation } from './SidebarNavigation';
 import { SidebarNewProject, SidebarProjects } from '../features/projects/SidebarProjects';
 import { useRemoteLaunchCard } from '../features/remote/useRemoteLaunchCard';
+import { activeGrid } from '../features/tabs/tabStrip';
 
 const loadSessionContextMenu = () => import('./SessionContextMenu');
 const SessionContextMenu = lazy(loadSessionContextMenu);
@@ -267,6 +268,22 @@ export default function Sidebar({
     },
     [dispatch, unreadOnly],
   );
+  const store = useStoreApi();
+  // Opens the chat and puts the caret in its composer once the focused tile
+  // shows it, as moving between tiles does.
+  const handleReply = useCallback(
+    (appSessionId: string) => {
+      handleSelectSession(appSessionId);
+      requestAnimationFrame(() => {
+        const tileId = activeGrid(store.getState().tabStrip)?.focusedTileId;
+        const tile = document.querySelector(
+          tileId ? `[data-tile-id="${CSS.escape(tileId)}"]` : '[data-tile-id]',
+        );
+        tile?.querySelector<HTMLElement>('[role="textbox"][aria-label="Prompt"]')?.focus();
+      });
+    },
+    [handleSelectSession, store],
+  );
   const handleOpenInTab = useCallback(
     (appSessionId: string) => {
       dispatch({ type: 'OPEN_TAB', page: { kind: 'chat', appSessionId } });
@@ -337,6 +354,7 @@ export default function Sidebar({
         workspace={workspaceContextForCwd(m.cwd)}
         inbox={inbox}
         detail={twoLine ? reasonFor(m, status) || ACTIVITY_LABELS[status] : undefined}
+        actionable={section === 'attention' || section === 'review'}
         // The PR view already names the PR in its group header.
         pr={
           view === 'pull-requests'
@@ -358,6 +376,7 @@ export default function Sidebar({
         onMenu={handleRowMenu}
         onRenameCommit={handleRenameCommit}
         onRenameCancel={handleRenameCancel}
+        onReply={handleReply}
         {...(inbox && canSettleSession(status) ? { onToggleSettled: toggleSettled } : {})}
       />
     );
