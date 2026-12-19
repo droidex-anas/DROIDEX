@@ -137,8 +137,8 @@ export type ModelSwitch = z.infer<typeof modelSwitchSchema>;
 export const REPORT_WAKE_LIMIT = 10;
 
 export interface SessionSummary {
-  startedBy?:
-    | { by: 'chat'; appSessionId: string; reportBack: boolean }
+  startedBy?: // coPiloted: the user has written in the chat too; its reports say so.
+    | { by: 'chat'; appSessionId: string; reportBack: boolean; coPiloted?: true }
     | { by: 'outside'; clientId: string };
   // Report wakes this starter has received since the user last messaged it.
   // Persisted with the summary so the hold survives a restart; a user message

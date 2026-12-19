@@ -114,7 +114,12 @@ const sessionSummarySchema = z
     reportsHeld: z.literal(true).optional(),
     startedBy: z
       .discriminatedUnion('by', [
-        z.object({ by: z.literal('chat'), appSessionId: z.string(), reportBack: z.boolean() }),
+        z.object({
+          by: z.literal('chat'),
+          appSessionId: z.string(),
+          reportBack: z.boolean(),
+          coPiloted: z.literal(true).optional(),
+        }),
         z.object({ by: z.literal('outside'), clientId: z.string() }),
       ])
       .optional(),

@@ -2,6 +2,7 @@ import type { AutomationDeliveryReceipt } from '../automations/types.js';
 import { AUTONOMY_ORDER } from './chatSettings.js';
 import { transcriptEnding } from './transcriptEnding.js';
 import { ReportBack } from './reportBack.js';
+import { reportBackPath } from './reportBackStore.js';
 import {
   noChatAccess,
   outsideName,
@@ -27,7 +28,8 @@ export interface SidebarHost extends SidebarRowsHost {
   organize(appSessionId: string, change: ChatOrganizationChange): void;
   canOpenInBackground(session: SessionSummary): boolean;
   isProjectSession(appSessionId: string): boolean;
-  endReports(id: string, starter: string): void;
+  /** Marks a chat that reports to `starter` as co-piloted by the user. */
+  coPilot(id: string, starter: string): void;
   reportsChanged(id: string): void;
   /** Records the starter's report wake count on its persisted summary. */
   setReportWakes(id: string, wakes: number): void;
@@ -107,7 +109,7 @@ export class SidebarSessions {
   private readonly received = new Map<string, number[]>();
 
   constructor(private readonly host: SidebarHost) {
-    this.reports = new ReportBack((ids) => sidebarRows(host, ids), host);
+    this.reports = new ReportBack((ids) => sidebarRows(host, ids), host, reportBackPath());
   }
 
   changed(id: string): void {

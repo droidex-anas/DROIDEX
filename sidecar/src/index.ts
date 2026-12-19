@@ -584,6 +584,9 @@ server.ready
     setImmediate(() => {
       if (shuttingDown) return;
       manager.sessionFiles.start();
+      void manager.resumeReports().catch((error: unknown) => {
+        console.error('Chat reports could not resume:', errMsg(error));
+      });
       void manager
         .whenSessionsKnown()
         .then(() => {

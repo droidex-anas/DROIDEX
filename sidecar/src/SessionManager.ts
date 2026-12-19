@@ -460,10 +460,16 @@ export class SessionManager {
       canOpenSessionInBackground(summary, this.registry, this.lineage),
     generation: (id) => this.chatGeneration(id),
     isProjectSession: (id) => this.isProjectSession(id),
-    endReports: (id, starter) => {
+    coPilot: (id, starter) => {
       const binding = this.sessionSummary(id)?.startedBy;
-      if (binding?.by !== 'chat' || binding.appSessionId !== starter || !binding.reportBack) return;
-      const patch = { startedBy: { ...binding, reportBack: false } };
+      if (
+        binding?.by !== 'chat' ||
+        binding.appSessionId !== starter ||
+        !binding.reportBack ||
+        binding.coPiloted
+      )
+        return;
+      const patch = { startedBy: { ...binding, coPiloted: true as const } };
       if (!this.registry.updateSummary(id, patch, { touchActivity: false }))
         void this.registry.updateStoredSummary(id, patch).catch((error: unknown) => {
           this.emitError({ appSessionId: id, message: errMsg(error) });
@@ -1029,7 +1035,7 @@ export class SessionManager {
       },
       emitError,
     });
-    // A spoken turn takes a chat over as a typed one does.
+    // A spoken turn co-pilots a chat as a typed one does.
     const userPrompted = (id: string) => {
       this.sidebarSessions.reports.userMessage(id);
       options.onUserPrompt?.(id);
@@ -1304,6 +1310,12 @@ export class SessionManager {
   /** Resolves once every stored conversation is known, without waiting for boot adoption. */
   whenSessionsKnown(): Promise<void> {
     return this.sessionFiles.whenBootReconciled();
+  }
+
+  /** Delivers the chat reports the last run left undelivered, once every chat is known. */
+  async resumeReports(): Promise<void> {
+    await this.whenSessionsKnown();
+    if (!this.shutdownStarted) this.sidebarSessions.reports.start();
   }
 
   appSessionIds(): string[] {

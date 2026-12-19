@@ -77,7 +77,7 @@ function harness(options: {
     canOpenInBackground: (session) => session.provider !== 'droid',
     isProjectSession: (id) => !!options.projects?.includes(id),
     reportsChanged: () => undefined,
-    endReports: () => undefined,
+    coPilot: () => undefined,
     setReportWakes: () => undefined,
     isAutomationRun: (id) => Promise.resolve(!!options.automations?.includes(id)),
     isBlocked: (id) =>
