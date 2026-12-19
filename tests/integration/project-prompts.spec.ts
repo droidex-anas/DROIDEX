@@ -346,6 +346,22 @@ test('a failure keeps asking until the lead settles it, once the user has told t
   await expect(page.getByTestId('project-answered')).toContainText('Wait an hour');
 });
 
+test("a failure's one-tap options also take the user's own words for the lead", async ({
+  page,
+}) => {
+  const bridge = await openProject(page);
+  const options = ['Move to Codex', 'Keep it paused'];
+  const failure = { id: 'f-2', kind: 'failure' as const, taskId: 'T2', options, createdAt: 2 };
+  const waiting = [{ ...failure, text: 'T2 stopped on Claude Code.' }];
+  bridge.emit({ type: 'projects.snapshot', projects: [{ ...PROJECT, waiting }] });
+  const prompt = page.getByTestId('project-prompt');
+  await expect(prompt).toContainText('Keep it paused');
+  await prompt.getByRole('textbox', { name: 'Tell the lead what to do' }).fill('Carry on there');
+  await page.keyboard.press('Enter');
+  await expect.poll(() => bridge.answers).toEqual([{ waitingId: 'f-2', answer: 'Carry on there' }]);
+  await expect(page.getByTestId('project-answered')).toContainText('Carry on there');
+});
+
 test('a reopened lead chat keeps each answer the user gave, as the answered prompt', async ({
   page,
 }) => {

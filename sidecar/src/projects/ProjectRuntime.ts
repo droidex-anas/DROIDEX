@@ -8,6 +8,7 @@ import type {
   PermissionRequest,
   ProjectLead,
   ProjectToolSet,
+  ProjectView,
   ProviderKind,
   ProviderStatus,
   ServerEvent,
@@ -62,6 +63,7 @@ import {
   checkReview,
   checkTaskOrder,
   projectHarnessNames as names,
+  type NewProject,
   type ProjectService,
 } from './ProjectService.js';
 import { errorMessage } from './projectTools.js';
@@ -69,7 +71,7 @@ import { ProjectWakeQueue, type LeadPort } from './ProjectWakeQueue.js';
 import type { PullRequestPort } from './pullRequests.js';
 import type { RescueToolPort } from './rescueTools.js';
 import { classifyModelCost, rankHarnesses, routeTask } from './routing.js';
-import type { ProjectSessions } from './sessions.js';
+import { switchedEffort, type ProjectSessions } from './sessions.js';
 import {
   createThreadWorkspace,
   removeThreadWorkspace,
@@ -97,6 +99,7 @@ type Manager = Pick<
   | 'altCatalog'
   | 'projectInteractions'
   | 'appendStoredStatus'
+  | 'setChatModel'
 > & {
   readonly chatLaunches: ProjectSessions;
 };
@@ -236,6 +239,34 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
   }
 
   /**
+   * Another model on the lead's harness carries on in the lead's chat, at an
+   * effort that model offers. Another harness, or a lead with no chat yet,
+   * leads from a new chat on its next wake.
+   */
+  async setLead(projectId: string, lead: NewProject['lead']): Promise<ProjectView> {
+    const { provider, modelId } = lead;
+    const chat = this.projects.find(projectId)?.lead.appSessionId;
+    const session = chat ? this.sessions.get(chat) : undefined;
+    if (!chat || !modelId || session?.provider !== provider)
+      return this.projects.setLead(projectId, lead);
+    const model = await this.sessions.modelRow({ provider, modelId });
+    if (this.projects.find(projectId)?.lead.appSessionId !== chat)
+      throw new Error("This Project's lead changed meanwhile. Pick the model again.");
+    if (provider === 'claude' && this.sessions.get(chat)?.streaming)
+      throw new Error(
+        "Claude Code changes model between turns. Pick it again once the lead's turn ends, or stop the turn first.",
+      );
+    const reasoningEffort = switchedEffort(model, session.reasoningEffort);
+    const settings = { modelId, ...(reasoningEffort === undefined ? {} : { reasoningEffort }) };
+    if (!(await this.manager.setChatModel(chat, settings)))
+      throw new Error("The lead's chat restarted or closed before its model changed. Try again.");
+    const view = await this.projects.setLeadModel(projectId, chat, modelId);
+    // A wake refused while the model changed waits for this.
+    this.queue.kick(projectId);
+    return view;
+  }
+
+  /**
    * A replaced lead's tools stop working, so its turn ends too, and with it
    * any request it waits on that the Project view no longer shows.
    */
@@ -247,11 +278,15 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
       return;
     }
     const { lead } = record;
-    // Binding the chat opened by this wake keeps the same selection.
+    // Binding the chat opened by this wake keeps the same selection, and a
+    // chat that moved to another model stays the lead.
+    const sameChat =
+      previous?.appSessionId !== undefined && previous.appSessionId === lead.appSessionId;
     const replaced =
-      previous?.provider !== lead.provider ||
-      previous.modelId !== lead.modelId ||
-      (previous.appSessionId !== undefined && lead.appSessionId === undefined);
+      !sameChat &&
+      (previous?.provider !== lead.provider ||
+        previous.modelId !== lead.modelId ||
+        (previous.appSessionId !== undefined && lead.appSessionId === undefined));
     this.leads.set(projectId, {
       lead,
       generation: this.leadGeneration(projectId) + (replaced ? 1 : 0),
@@ -1279,8 +1314,9 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
         isCurrent() &&
         this.leadGeneration(projectId) === generation &&
         selected?.provider === lead.provider &&
-        selected.modelId === lead.modelId &&
-        selected.appSessionId === owner
+        selected.appSessionId === owner &&
+        // A lead's chat may move to another model; a new chat opens on the one picked.
+        (owner !== undefined || selected.modelId === lead.modelId)
       );
     };
     const prior = owner ? this.sessions.get(owner) : undefined;
@@ -2094,18 +2130,22 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
     );
   }
 
-  /** The user's tap on one of a failure item's choices. */
+  /**
+   * The user's tap on one of a failure item's choices, or their own words,
+   * which go to the lead. Either holds the item, so a tap and words from
+   * another window cannot both act on it.
+   */
   async answerFailure(projectId: string, waitingId: string, answer: string): Promise<void> {
     const item = this.projects.leadRecord(projectId).waiting.find(({ id }) => id === waitingId);
     if (item?.kind !== 'failure' || !item.choices)
       throw new Error('That is no longer waiting on you.');
     const index = item.options.indexOf(answer);
     const choice = index < 0 ? undefined : item.choices.at(index);
-    if (!choice) throw new Error(`Pick one of: ${item.options.join(', ')}.`);
     if (this.tapping.has(waitingId)) throw new Error('That choice is already being carried out.');
     this.tapping.add(waitingId);
     try {
-      await this.carryOut(projectId, item, choice);
+      if (choice) await this.carryOut(projectId, item, choice);
+      else await this.projects.answer(projectId, waitingId, answer);
     } finally {
       this.tapping.delete(waitingId);
     }

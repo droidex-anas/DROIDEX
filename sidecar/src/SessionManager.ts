@@ -2832,6 +2832,14 @@ export class SessionManager {
     });
   }
 
+  /** Moves a chat to another model on its harness, as its model chip does; false when a restart or close interrupted it. */
+  setChatModel(
+    appSessionId: string,
+    settings: { modelId: string; reasoningEffort?: ReasoningEffort | null },
+  ): Promise<boolean> {
+    return this.modelSettings.update(appSessionId, 'primary', settings);
+  }
+
   // The renderer shows a model change before it is confirmed and holds it until
   // its latest request settles, so every outcome echoes the request id.
   private async updatePrimaryModel(

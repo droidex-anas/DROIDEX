@@ -25,6 +25,9 @@ async function projects(t: TestContext) {
     answerGate: () => Promise.reject(new Error('No gates in these tests.')),
     answerFailure: () => Promise.reject(new Error('No failure choices in these tests.')),
     recordAnswer: (...answer: string[]) => recorded.push(answer),
+    // These leads have no chat, so a new lead always waits for its next wake.
+    setLead: (...args: Parameters<ProjectService['setLead']>) =>
+      service.then((projects) => projects.setLead(...args)),
   };
   const handle = createProjectCommandHandler(
     () => service.then((projects) => ({ projects, runtime })),
@@ -229,7 +232,7 @@ test('settling a delivered batch publishes the wake count and remaining inbox in
   assert.match((await p.read(id, 'LEAD.md')).content, /goal wakes: 2\ninbox: 0\n/);
 });
 
-test('a Stop meant for an earlier wake cap cannot settle the next one', async (t) => {
+test('a Stop meant for an earlier wake cap cannot settle the next one, which own words continue', async (t) => {
   const p = await projects(t);
   const { id } = await p.create();
   const service = await p.service();
@@ -268,6 +271,13 @@ test('a Stop meant for an earlier wake cap cannot settle the next one', async (t
     service.find(id)?.inbox.map((wake) => wake.text),
     [`second ${String(WAKE_CAP - 1)}`],
   );
+  // The user's own words continue the goal and reach the lead in a wake.
+  await p.ok({ type: 'project.answer', projectId: id, waitingId: second, answer: 'Only T3' });
+  assert.equal(p.recorded.length, 1);
+  const answered = service.find(id);
+  assert.deepEqual(answered?.waiting, []);
+  assert.equal(answered?.goalWakes, 0);
+  assert.equal(answered?.inbox.at(-1)?.text, `About: ${capText}\nThe user said: Only T3`);
 });
 test('a Project needs a name, a goal and a folder that exists', async (t) => {
   const p = await projects(t);
