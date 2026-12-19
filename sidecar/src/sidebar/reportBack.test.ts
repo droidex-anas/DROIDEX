@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
@@ -20,6 +20,7 @@ function drain() {
 function harness(t: TestContext, path?: string) {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
   const dir = mkdtempSync(join(tmpdir(), 'report-back-'));
+  const store = path ?? join(dir, 'report-back.sqlite');
   const owner = sessionSummary({ appSessionId: 'owner' });
   const chats = new Map([[owner.appSessionId, owner]]);
   const messages: string[] = [];
@@ -82,7 +83,7 @@ function harness(t: TestContext, path?: string) {
         note: (_id, text) => notes.push(text),
         isProjectSession: () => false,
       },
-      path ?? join(dir, 'report-back.sqlite'),
+      store,
     );
   let reports = open();
   t.after(async () => {
@@ -148,6 +149,7 @@ function harness(t: TestContext, path?: string) {
     openable,
     delivery,
     notes,
+    store,
   };
 }
 
@@ -354,8 +356,9 @@ test('a report pending at shutdown, or cancelled by it, reaches the starter once
   assert.equal(h.messages.length, 2);
 });
 
-test('a report the starter accepted while a shutdown closed the run is not replayed after it', async (t) => {
+test('a report the starter accepted while a shutdown closed the run counts as a wake and is not replayed after it', async (t) => {
   const h = harness(t);
+  h.owner.reportWakes = 9;
   const handoff = deferred<AutomationDeliveryReceipt>();
   h.delivery.hold = handoff.promise;
   h.finish('child', 'taken at shutdown');
@@ -363,6 +366,7 @@ test('a report the starter accepted while a shutdown closed the run is not repla
   const closing = h.reports.close();
   handoff.resolve({ status: 'accepted', settled: Promise.resolve() });
   await closing;
+  assert.equal(h.owner.reportWakes, 10);
   delete h.delivery.hold;
   h.restart().start();
   await h.advance(30_000);
@@ -381,6 +385,25 @@ test('a starter that cannot take a delivery keeps its reports, without retrying,
   h.reports.userMessage('owner');
   await h.advance(1);
   assert.match(h.messages[0], /\(chat child\) finished, 1 line:\nkept$/);
+});
+
+test('a delivery the starter could not take does not stall a report that came in while it waited', async (t) => {
+  const h = harness(t);
+  const handoff = deferred<AutomationDeliveryReceipt>();
+  h.delivery.hold = handoff.promise;
+  h.finish('first', 'one');
+  await h.advance(3_000);
+  h.finish('second', 'two');
+  await h.advance(3_000);
+  delete h.delivery.hold;
+  handoff.resolve({ status: 'unavailable', error: 'Settings did not apply.' });
+  await h.advance(0);
+  assert.deepEqual(h.notes.splice(0), ['Could not deliver a chat report: Settings did not apply.']);
+  await h.advance(3_000);
+  assert.match(
+    h.messages[0],
+    /\(chat first\) finished, 1 line:\none\n\nChat second \(chat second\) finished, 1 line:\ntwo$/,
+  );
 });
 
 test('archiving a source while its report waits to dispatch withdraws the delivery', async (t) => {
@@ -405,6 +428,17 @@ test('a report store that cannot open never fails the sends, summaries and turns
   reports.start();
   await advance(3_000);
   assert.deepEqual(messages, []);
+  assert.equal(warn.mock.callCount(), 1);
+});
+
+test('a corrupt report store closes the handle each failed open takes', (t) => {
+  const warn = t.mock.method(console, 'warn', () => undefined);
+  const { reports, store } = harness(t);
+  writeFileSync(store, 'not a database\n'.repeat(100));
+  const handles = () => readdirSync('/dev/fd').length;
+  const before = handles();
+  for (let i = 0; i < 20; i += 1) reports.available('owner');
+  assert.equal(handles(), before);
   assert.equal(warn.mock.callCount(), 1);
 });
 
@@ -468,6 +502,19 @@ test('a chat that finishes while the window is closed wakes its starter in the b
   assert.deepEqual(targets, ['owner']);
   assert.equal(reports.wakesDue(), 0);
   assert.match(messages[0], /\(chat child\) finished, 1 line:\ndone while closed$/);
+});
+
+test('a report whose chat has no row waits for one without holding off idle shutdown', async (t) => {
+  const { reports, finish, advance, messages, unloaded, released, openable } = harness(t);
+  released.add('owner');
+  openable.add('owner');
+  unloaded.add('orphan');
+  finish('orphan', 'kept');
+  await advance(3_000);
+  assert.equal(reports.wakesDue(), 0);
+  unloaded.delete('orphan');
+  await advance(3_000);
+  assert.match(messages[0], /\(chat orphan\) finished, 1 line:\nkept$/);
 });
 
 test('a start stays in flight until the first turn finishes waiting for settings', async () => {

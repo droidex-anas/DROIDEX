@@ -25,6 +25,10 @@ interface Inbox {
   sending: boolean;
   /** The starter could not take a delivery; it waits for a new report or the user. */
   stalled?: boolean;
+  /** Counts new reports and user messages, so a failed delivery cannot stall one that came in meanwhile. */
+  kicks: number;
+  /** The last delivery found no row to report with; retrying for one is not a wake about to run. */
+  missingRows?: boolean;
 }
 
 function blocked(session: SessionSummary) {
@@ -75,6 +79,7 @@ export class ReportBack {
       const starter = this.host.summary(id);
       if (
         (inbox.timer || inbox.sending) &&
+        !inbox.missingRows &&
         starter &&
         (this.host.generation(id) || this.host.canOpenInBackground(starter))
       )
@@ -92,7 +97,10 @@ export class ReportBack {
       this.host.coPilot(id, starter.appSessionId);
     if (this.host.summary(id)?.reportWakes) this.host.setReportWakes(id, 0);
     const inbox = this.inboxes.get(id);
-    if (inbox) inbox.stalled = false;
+    if (inbox) {
+      inbox.stalled = false;
+      inbox.kicks += 1;
+    }
     this.available(id);
   }
 
@@ -122,6 +130,8 @@ export class ReportBack {
     const inbox = this.inbox(target);
     inbox.due = Date.now() + SETTLE_MS;
     inbox.stalled = false;
+    inbox.kicks += 1;
+    inbox.missingRows = false;
     if (first && (this.host.summary(target)?.reportWakes ?? 0) >= REPORT_WAKE_LIMIT)
       this.host.reportsChanged(target);
     this.schedule(target, inbox);
@@ -170,7 +180,7 @@ export class ReportBack {
   private inbox(id: string): Inbox {
     let inbox = this.inboxes.get(id);
     if (!inbox) {
-      inbox = { due: Date.now() + SETTLE_MS, sending: false };
+      inbox = { due: Date.now() + SETTLE_MS, sending: false, kicks: 0 };
       this.inboxes.set(id, inbox);
     }
     return inbox;
@@ -235,6 +245,7 @@ export class ReportBack {
     if (!store || inbox.sending || this.inboxes.get(id) !== inbox) return;
     inbox.sending = true;
     const generation = this.host.generation(id);
+    const kicks = inbox.kicks;
     const ready: StoredReport[] = [];
     const current = () =>
       this.inboxes.get(id) === inbox &&
@@ -278,8 +289,10 @@ export class ReportBack {
       // A missing starter row is the same gap, not a takeover.
       if (!target || !ready.length) {
         inbox.due = Date.now() + SETTLE_MS;
+        inbox.missingRows = true;
         return;
       }
+      inbox.missingRows = false;
       if (
         ['working', 'approval', 'input', 'plan'].includes(target.status) ||
         this.host.isBlocked(id)
@@ -306,17 +319,17 @@ export class ReportBack {
       // never replay it, even when a shutdown closed this run meanwhile.
       const sent = receipt.status === 'accepted' || receipt.status === 'unknown';
       if (sent) for (const report of ready) this.remove(store, report);
+      // An accepted one is a wake too, counted before a shutdown closes history.
+      if (receipt.status === 'accepted')
+        this.host.setReportWakes(id, (this.host.summary(id)?.reportWakes ?? 0) + 1);
       // Closed meanwhile: what was not sent stays stored, for the next run.
       if (this.inboxes.get(id) !== inbox) return;
       // The next batch waits its own settle window, not the one already spent.
       inbox.due = Date.now() + SETTLE_MS;
-      if (receipt.status === 'accepted') {
-        this.host.setReportWakes(id, (this.host.summary(id)?.reportWakes ?? 0) + 1);
-        return;
-      }
-      if (receipt.status === 'busy' || receipt.status === 'cancelled') return;
-      // Nothing was sent: the reports wait for a new one or the user, not a retry loop.
-      if (receipt.status === 'unavailable') inbox.stalled = true;
+      if (receipt.status !== 'unavailable' && receipt.status !== 'unknown') return;
+      // Nothing was sent: the reports wait for a new one or the user, not a
+      // retry loop, unless one of those already came while this waited.
+      if (receipt.status === 'unavailable') inbox.stalled = inbox.kicks === kicks;
       if (!generation || generation === this.host.generation(id))
         this.host.note(id, `Could not deliver a chat report: ${receipt.error}`);
     } catch (error) {

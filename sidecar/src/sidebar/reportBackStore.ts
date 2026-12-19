@@ -31,23 +31,28 @@ export class ReportBackStore {
   constructor(path: string) {
     mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
     this.db = new DatabaseSync(path);
-    chmodSync(path, 0o600);
-    this.db.exec('PRAGMA journal_mode = WAL');
-    this.db.exec('PRAGMA synchronous = NORMAL');
-    this.db.exec('PRAGMA busy_timeout = 5000');
-    this.db.exec(`
-      CREATE TABLE IF NOT EXISTS report_inbox (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        parent_id TEXT NOT NULL,
-        source_ref TEXT NOT NULL,
-        outcome TEXT NOT NULL CHECK (outcome IN ('finished', 'failed')),
-        payload TEXT NOT NULL,
-        co_piloted INTEGER NOT NULL CHECK (co_piloted IN (0, 1)),
-        created_at INTEGER NOT NULL,
-        UNIQUE (parent_id, source_ref)
-      )
-    `);
-    this.statements = prepare(this.db);
+    try {
+      chmodSync(path, 0o600);
+      this.db.exec('PRAGMA journal_mode = WAL');
+      this.db.exec('PRAGMA synchronous = NORMAL');
+      this.db.exec('PRAGMA busy_timeout = 5000');
+      this.db.exec(`
+        CREATE TABLE IF NOT EXISTS report_inbox (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          parent_id TEXT NOT NULL,
+          source_ref TEXT NOT NULL,
+          outcome TEXT NOT NULL CHECK (outcome IN ('finished', 'failed')),
+          payload TEXT NOT NULL,
+          co_piloted INTEGER NOT NULL CHECK (co_piloted IN (0, 1)),
+          created_at INTEGER NOT NULL,
+          UNIQUE (parent_id, source_ref)
+        )
+      `);
+      this.statements = prepare(this.db);
+    } catch (error) {
+      this.db.close();
+      throw error;
+    }
   }
 
   /** Queues the report, replacing the source's older one; returns its row id. */
