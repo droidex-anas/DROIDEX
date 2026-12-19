@@ -39,6 +39,8 @@ import type {
 
 /** Lead wakes per goal before the lead waits for the user. */
 export const WAKE_CAP = 10;
+/** How the first wake of a lead chat that takes over starts, which the chat reads as that (projectTranscript.tsx). */
+export const NEW_LEAD = "You are the Project's lead now";
 const STORED_WAKE_LIMIT = 5;
 export const MAX_WAKE_MINUTES = 24 * 60;
 export const WAKE_TOO_LATE =
@@ -334,37 +336,35 @@ export class ProjectService {
     });
   }
 
-  /** A different harness or model leads from a new chat, opened on the lead's next wake. */
+  /**
+   * A different harness or model leads from a new chat. One that takes over
+   * from a lead's chat starts at once, below it in the Project's conversation.
+   */
   setLead(projectId: string, lead: NewProject['lead']): Promise<ProjectView> {
     return this.change(async () => {
       const record = this.record(projectId);
       if (record.lead.provider === lead.provider && record.lead.modelId === lead.modelId)
         return this.view(record);
-      return this.view(await this.writeLeadAfter(await this.replace(withLead(record, lead))));
+      let next = withLead(withoutLeadFailure(record), lead);
+      if (record.lead.appSessionId && record.archivedAt === undefined)
+        next = this.takenOver(
+          next,
+          `${NEW_LEAD}: the user moved the lead to you from another chat, which has stopped. Carry on from LEAD.md, TEAM.md and PLAN.md above.`,
+        );
+      return this.view(await this.writeLeadAfter(await this.replace(next)));
     });
   }
 
-  /**
-   * The lead's chat moved to another model and stays the lead. A failed lead
-   * carries on in it, as a restart would, so its failure item (the one
-   * without a task) goes.
-   */
+  /** The lead's chat moved to another model and stays the lead. */
   setLeadModel(projectId: string, appSessionId: string, modelId: string): Promise<ProjectView> {
     return this.change(async () => {
       const record = this.record(projectId);
       if (record.lead.appSessionId !== appSessionId)
         throw new Error("This Project's lead changed meanwhile. Pick the model again.");
       const lead = { ...record.lead, modelId };
-      const next =
-        record.heldLead === appSessionId
-          ? {
-              ...withoutHeldLead(record),
-              waiting: record.waiting.filter(
-                (item) => item.kind !== 'failure' || item.taskId !== undefined,
-              ),
-            }
-          : record;
-      return this.view(await this.writeLeadAfter(await this.replace({ ...next, lead })));
+      return this.view(
+        await this.writeLeadAfter(await this.replace({ ...withoutLeadFailure(record), lead })),
+      );
     });
   }
 
@@ -2087,17 +2087,10 @@ export class ProjectService {
       if (!record.waiting.some((item) => item.id === waitingId))
         throw new Error('That is no longer waiting on you.');
       const waiting = record.waiting.filter((item) => item.id !== waitingId);
-      // Past the inbox limit too: the new lead must hear why it was started.
-      const inbox = [...record.inbox, this.leadWake('report', reason)];
-      // Past the wake cap too, for that one wake.
-      const goalWakes = Math.min(record.goalWakes, WAKE_CAP - 1);
       await this.writeLeadAfter(
-        await this.replace({
-          ...withLead(withoutHeldLead(record), lead),
-          waiting,
-          inbox,
-          goalWakes,
-        }),
+        await this.replace(
+          this.takenOver({ ...withLead(withoutHeldLead(record), lead), waiting }, reason),
+        ),
       );
     });
   }
@@ -2134,6 +2127,15 @@ export class ProjectService {
   }
   private leadWake(kind: LeadWake['kind'], text: string): LeadWake {
     return { id: randomUUID(), kind, text, at: this.now() };
+  }
+
+  /** A lead that takes over hears why at once: past the inbox limit, and past the wake cap for that one wake. */
+  private takenOver(record: ProjectRecord, why: string): ProjectRecord {
+    return {
+      ...record,
+      inbox: [...record.inbox, this.leadWake('report', why)],
+      goalWakes: Math.min(record.goalWakes, WAKE_CAP - 1),
+    };
   }
 
   private async fire(
@@ -2308,6 +2310,18 @@ function withoutHeldLead(record: Readonly<ProjectRecord>): ProjectRecord {
   const released = { ...record };
   delete released.heldLead;
   return released;
+}
+
+// A failed lead the user moves on from, as a restart would: its hold, its
+// failure item (the one without a task) and a reset it waits for go.
+function withoutLeadFailure(record: ProjectRecord): ProjectRecord {
+  const held = record.heldLead;
+  if (held === undefined || held !== record.lead.appSessionId) return record;
+  return {
+    ...withoutHeldLead(record),
+    waiting: record.waiting.filter((item) => item.kind !== 'failure' || item.taskId !== undefined),
+    wakes: record.wakes.filter((wake) => wake.kind !== 'time' || wake.resumes !== held),
+  };
 }
 
 // A replaced lead that had a chat stays on the record, so the Project's conversation keeps its words.
