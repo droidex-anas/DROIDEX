@@ -1,26 +1,18 @@
 import { expect, test, type Page } from '@playwright/test';
-import type { ClientCommand, ServerEvent } from '@droidex/protocol';
+import type { ChatOrganizationMap, ClientCommand, ServerEvent } from '@droidex/protocol';
 import { sessionSummary } from '../../src/test/sessionSummary';
 
 async function openArchivedChats(page: Page, count = 2) {
   let emitServerEvent: ((event: ServerEvent) => void) | undefined;
   const now = Date.UTC(2026, 5, 1, 12);
   await page.clock.install({ time: now });
-  await page.addInitScript(
-    ({ now }) => {
-      localStorage.setItem(
-        'droid-chat-metadata',
-        JSON.stringify(
-          Object.fromEntries(
-            ['first', 'second', 'third', 'fourth'].map((id, index) => [
-              id,
-              { archivedAt: now - (index + 1) * 60_000 },
-            ]),
-          ),
-        ),
-      );
-    },
-    { now },
+  // The sidecar owns which chats are archived: this bridge keeps that state and
+  // broadcasts it after each restore or delete, as the sidecar does.
+  const chats: ChatOrganizationMap = Object.fromEntries(
+    ['first', 'second', 'third', 'fourth'].map((id, index) => [
+      id,
+      { archivedAt: now - (index + 1) * 60_000 },
+    ]),
   );
   await page.routeWebSocket(
     (url) => url.searchParams.has('bridgeProtocol'),
@@ -42,7 +34,17 @@ async function openArchivedChats(page: Page, count = 2) {
       socket.onMessage((message) => {
         if (typeof message !== 'string') return;
         const command = JSON.parse(message) as ClientCommand;
-        if (command.type === 'connect') emit({ type: 'connection', status: 'connected' });
+        if (command.type === 'connect') {
+          emit({ type: 'connection', status: 'connected' });
+          emit({ type: 'chats.organization', chats, imported: true });
+        }
+        if (command.type === 'chats.organize') {
+          const chat = { ...chats[command.appSessionId] };
+          if (command.change.kind === 'restore') delete chat.archivedAt;
+          if (command.change.kind === 'delete') chat.deletedAt = now;
+          chats[command.appSessionId] = chat;
+          emit({ type: 'chats.organization', chats, imported: true });
+        }
         if (command.type === 'sessions.list')
           emit({
             type: 'sessions.list',
