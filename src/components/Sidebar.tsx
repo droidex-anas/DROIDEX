@@ -203,9 +203,8 @@ export default function Sidebar({
     (a: SessionSummary, b: SessionSummary) => compareSidebarSessions(a, b, order, chatMetadata),
     [order, chatMetadata],
   );
-  // The Activity view is an inbox, so it also drops chats that aged out of
-  // scope; the count feeds a footer pointing at Workspaces.
-  const { visibleSessions, agedOutCount } = useMemo(() => {
+  // The Activity view is an inbox, so it also drops chats that aged out of scope.
+  const visibleSessions = useMemo(() => {
     const listed = state.sessionOrder
       .map((id) => state.sessions[id])
       .filter(Boolean)
@@ -213,10 +212,7 @@ export default function Sidebar({
       .filter((m) => !isChatHidden(chatMetadata[m.appSessionId]) && (!unreadOnly || isUnread(m)))
       .filter((m) => filter === 'all' || sectionFor(m) === filter);
     const inScope = inbox ? listed.filter((m) => activity.inScope(m, now)) : listed;
-    return {
-      visibleSessions: inScope.sort(compareRows),
-      agedOutCount: listed.length - inScope.length,
-    };
+    return inScope.sort(compareRows);
   }, [
     state.sessionOrder,
     state.sessions,
@@ -467,7 +463,6 @@ export default function Sidebar({
                 sectionFor={sectionFor}
                 renderRow={renderRow}
                 limit={preferences.limit}
-                hiddenCount={agedOutCount}
               />
             ) : view === 'pull-requests' ? (
               <SidebarPullRequests

@@ -90,13 +90,12 @@ export function sessionActivityStatus(
 
 export type ActivitySection = 'attention' | 'review' | 'working' | 'ready' | 'settled';
 
-// The Activity view's sections, top to bottom.
+// The Activity view's sections, top to bottom. Recent and settled chats are
+// not shown there; the other views can still filter to them.
 export const ACTIVITY_SECTIONS: readonly { key: ActivitySection; label: string }[] = [
   { key: 'attention', label: 'Needs you' },
   { key: 'review', label: 'Ready to review' },
   { key: 'working', label: 'Working' },
-  { key: 'ready', label: 'Recent' },
-  { key: 'settled', label: 'Settled' },
 ];
 
 // Only what blocks on the user, a failure, and finished work they have not
