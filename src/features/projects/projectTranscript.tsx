@@ -35,6 +35,8 @@ const GOAL = /^goal: (.+?(?:[.!?](?=\s)|$))/m;
 const CONTINUES = /^(.+?): ([\s\S]*?)DROIDEX continues (.+) on (\S[^\n]*) then\.$/;
 const RETRIES = /^(.+?): DROIDEX tries again to continue (.+) after its reset\.$/;
 const LEAD_STOPPED = /^You stopped: ([\s\S]+?) Carry on from where you were\.$/;
+// How a lead chat that takes over is first woken (ProjectService.ts), below the divider that names it.
+const NEW_LEAD = "You are the Project's lead now";
 // Match the harness and Droid profile labels written by leadTools.ts.
 const LIMIT_RESET =
   /^(?:Droid(?: Alt(?: 2)?)?|Claude Code|Codex|Devin|OpenCode) limit reset: ([\s\S]+)$/;
@@ -83,7 +85,13 @@ export function projectTranscriptFor(project: ProjectView) {
   // joins; a worker the Project no longer has is one line by its task's name.
   const describeReport = (body: string, wake: string | undefined): ChatNotice => {
     const said = workerWake(body);
-    if (!said) return { lead: 'A worker reported', body: '' };
+    if (!said)
+      return {
+        lead: body.startsWith(NEW_LEAD)
+          ? "Carries on from the Project's notes and plan"
+          : 'A worker reported',
+        body: '',
+      };
     const worker = said.workerId ? findWorker(project, said.workerId)?.worker : undefined;
     const name = worker?.title ?? findTask(project, said.taskId)?.title ?? 'A worker';
     if (said.kind === 'report') {

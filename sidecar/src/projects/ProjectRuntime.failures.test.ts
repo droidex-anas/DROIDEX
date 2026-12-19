@@ -644,7 +644,7 @@ test('a failed lead leaves its workers running, queues their reports, and one ta
   assert.ok(restartFile && prompt.includes(await restartFile), 'LEAD.md');
   assert.ok(prompt.includes((await projects.readFile(id, 'TEAM.md')).content), 'TEAM.md');
   assert.ok(prompt.includes((await projects.readPlan(id))?.content ?? 'PLAN.md'), 'PLAN.md');
-  assert.match(prompt, /You replace the Project's lead, which stopped\./);
+  assert.match(prompt, /You are the Project's lead now, in place of a lead that stopped\./);
   assert.match(prompt, /T2 done\nThe test for the entry passes\./);
   const restarted = record().lead.appSessionId;
   assert.ok(restarted && restarted !== 'lead');

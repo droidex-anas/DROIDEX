@@ -79,6 +79,31 @@ test("another model on the lead's harness carries on in the lead's chat", async 
   assert.equal(h.runtime.createCalls.length, 1);
 });
 
+test("a lead from a new chat takes over at once, from the Project's files", async (t) => {
+  const { h, runtime, projects, id, historyLoaded } = await projectRuntime();
+  t.after(async () => {
+    runtime.close();
+    await projects.rename(id, 'Release');
+    await h.dispose();
+  });
+  const first = new FakeFactorySession('lead', {}, h.calls);
+  const second = new FakeFactorySession('lead-2', {}, h.calls);
+  h.runtime.createQueue.push(first, second);
+  await projects.queueWake(id, { kind: 'message', text: 'Ship it' });
+  historyLoaded.resolve();
+  await runtime.start();
+  await first.waitForPrompts(1);
+  const chat = projects.find(id)?.lead.appSessionId;
+
+  // As runtime.setLead hands another harness over; no other wake comes.
+  await projects.setLead(id, { provider: 'droid', modelId: 'other-model' });
+  await second.waitForPrompts(1);
+  assert.match(second.prompts[0] ?? '', /You are the Project's lead now: the user moved the lead/);
+  assert.ok(second.prompts[0].includes('LEAD.md\n'));
+  assert.equal(projects.find(id)?.earlierLeads?.at(-1)?.appSessionId, chat);
+  assert.notEqual(projects.find(id)?.lead.appSessionId, chat);
+});
+
 test('the first wake starts the lead with it as its first prompt, and later wakes reuse the chat', async (t) => {
   const { h, runtime, projects, id, historyLoaded, problems, served } = await projectRuntime();
   t.after(async () => {

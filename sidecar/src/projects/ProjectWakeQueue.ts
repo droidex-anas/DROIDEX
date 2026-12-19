@@ -227,7 +227,10 @@ export class ProjectWakeQueue {
     if (receipt.status === 'busy' || receipt.status === 'unavailable') {
       if (currentBatch) {
         if (receipt.status === 'unavailable') this.failed(projectId, receipt.error);
-        this.stall(projectId, watch, kicks);
+        // A kick during a busy delivery says the lead can take it now. A launch
+        // that failed kicks as it frees its room, and that is no reason to retry.
+        if (receipt.status === 'busy' && watch.kicks !== kicks) this.react(projectId);
+        else watch.stalled = true;
       }
     } else if (
       receipt.status === 'accepted' &&
@@ -297,11 +300,6 @@ export class ProjectWakeQueue {
       watch.turn = undefined;
       this.react(projectId);
     });
-  }
-  private stall(projectId: string, watch: Watch, kicks: number): void {
-    // A kick that arrived during the delivery already says the lead can take it.
-    if (watch.kicks === kicks) watch.stalled = true;
-    else this.react(projectId);
   }
 
   private async pollPullRequests(projectId: string): Promise<void> {

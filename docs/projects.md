@@ -215,8 +215,11 @@ refused. Each change to a record publishes a new `projects.snapshot`.
 
 Creating a Project needs a name, a goal and an absolute path to a folder that
 exists. Another model on the lead's harness carries on in the lead's chat.
-Another harness starts the lead in a new chat on its next wake; the earlier
-chat is kept. Deleting one removes its record and folder; chats are never deleted.
+Another harness takes over at once in a new chat, woken from LEAD.md, TEAM.md
+and PLAN.md; that wake goes past the wake cap, as a restart's does. The
+conversation shows the earlier chat above a divider that names the new lead,
+and words typed while that chat opens move into its composer.
+Deleting one removes its record and folder; chats are never deleted.
 
 ## The Projects beta
 
