@@ -1,0 +1,141 @@
+import assert from 'node:assert/strict';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test from 'node:test';
+
+import type { NeedsYouItem, QuestionAnswer, SessionQuestion } from '@droidex/protocol';
+import { createInteractionsHarness } from '../testing/sessionInteractionsSupport.js';
+import { NeedsYou } from './needsYou.js';
+
+/* A parent chat that started a child, the child's real request handling, and a
+   Needs You whose store outlives each run of the sidecar. */
+function harness() {
+  const path = join(mkdtempSync(join(tmpdir(), 'needs-you-')), 'needs-you.sqlite');
+  let needsYou: NeedsYou;
+  const h = createInteractionsHarness({
+    requestOpened: (id, requestId, ask) => needsYou.asked(id, requestId, ask),
+    requestClosed: (id, requestId) => needsYou.settled(id, requestId),
+  });
+  h.addLiveSession('parent');
+  h.addLiveSession('child').summary.startedBy = {
+    by: 'chat',
+    appSessionId: 'parent',
+    reportBack: true,
+  };
+  const published: NeedsYouItem[][] = [];
+  const delivered: string[] = [];
+  const host: ConstructorParameters<typeof NeedsYou>[0] = {
+    summary: (id) => h.liveSessions.get(id)?.summary,
+    isProjectSession: () => false,
+    organization: () => undefined,
+    deliver: (id, prompt, isCurrent) => {
+      if (!isCurrent()) return Promise.resolve({ status: 'cancelled' });
+      delivered.push(`${id}: ${prompt}`);
+      return Promise.resolve({ status: 'accepted', settled: Promise.resolve() });
+    },
+    respondToApproval: async (appSessionId, requestId, outcome) => {
+      await h.interactions.handle({ type: 'approval.respond', appSessionId, requestId, outcome });
+    },
+    respondToQuestion: (appSessionId, requestId, answers) => {
+      h.interactions.respondToQuestion(appSessionId, requestId, false, answers, true);
+    },
+    needsYouChanged: (items) => {
+      published.push(items);
+    },
+  };
+  needsYou = new NeedsYou(host, path);
+  return {
+    h,
+    child: h.interactions.interactionsFor({ id: 'child' }),
+    published,
+    delivered,
+    get needsYou() {
+      return needsYou;
+    },
+    // The old run's requests end with it, after its Needs You has stopped listening.
+    async restart() {
+      await needsYou.close();
+      h.interactions.forgetSession('child');
+      needsYou = new NeedsYou(host, path);
+    },
+  };
+}
+
+function approval(requestId: string) {
+  return {
+    request: {
+      appSessionId: 'child',
+      requestId,
+      kind: 'exec' as const,
+      title: 'Run a command',
+      detail: 'npm test',
+      canAlwaysAllow: false,
+      raw: null,
+    },
+    confirmationType: 'exec',
+  };
+}
+
+test('an approval asked with no window open is approved from Needs You, before and after a restart', async () => {
+  const s = harness();
+  const first = s.child.requestApproval(approval('first'));
+  // What a window receives when it opens.
+  const [item, ...rest] = s.needsYou.items();
+  assert.ok(item);
+  assert.deepEqual(rest, []);
+  assert.deepEqual(
+    { parent: item.parentAppSessionId, source: item.sourceAppSessionId, live: item.live },
+    { parent: 'parent', source: 'child', live: true },
+  );
+  assert.deepEqual(item.ask, { kind: 'approval', title: 'Run a command', detail: 'npm test' });
+  await s.needsYou.settle(item.id, { decision: 'approve' });
+  assert.equal(await first, 'proceed_once');
+  assert.deepEqual(s.published.at(-1), []);
+
+  void s.child.requestApproval(approval('second'));
+  await s.restart();
+  const [earlier] = s.needsYou.items();
+  assert.ok(earlier && !earlier.live);
+  await s.needsYou.settle(earlier.id, { decision: 'approve' });
+  assert.deepEqual(s.delivered, [
+    'child: You asked this before DROIDEX restarted:\nRun a command\nnpm test\n\nI approve. Go ahead.',
+  ]);
+  assert.deepEqual(s.needsYou.items(), []);
+  assert.deepEqual(s.published.at(-1), []);
+  await s.needsYou.close();
+});
+
+test('answering in the child, or the child ending, clears its item', async () => {
+  const s = harness();
+  const questions: SessionQuestion['questions'] = [
+    { index: 0, question: 'Which API version?', options: [{ label: 'v2' }, { label: 'v3' }] },
+  ];
+  const asked = s.child.requestQuestion(questions);
+  const event = s.h.emitted.at(-1);
+  assert.ok(event?.type === 'question.requested');
+  assert.deepEqual(
+    s.needsYou.items().map((item) => item.ask),
+    [{ kind: 'question', questions }],
+  );
+  const answers: QuestionAnswer[] = [
+    { index: 0, question: 'Which API version?', selected: ['v3'] },
+  ];
+  await s.h.interactions.handle({
+    type: 'question.respond',
+    appSessionId: 'child',
+    requestId: event.question.requestId,
+    cancelled: false,
+    answers,
+  });
+  assert.deepEqual(await asked, { cancelled: false, answers });
+  assert.deepEqual(s.needsYou.items(), []);
+  assert.deepEqual(s.published.at(-1), []);
+
+  void s.child.requestQuestion(questions);
+  assert.equal(s.needsYou.items().length, 1);
+  s.h.interactions.forgetSession('child');
+  assert.deepEqual(s.needsYou.items(), []);
+  assert.deepEqual(s.published.at(-1), []);
+  await s.needsYou.close();
+});

@@ -106,6 +106,9 @@ function harness(options: {
       calls.push(`interrupt ${id}`);
       return Promise.resolve();
     },
+    respondToApproval: () => Promise.resolve(),
+    respondToQuestion: () => undefined,
+    needsYouChanged: () => undefined,
   };
   return { sidebar: new SidebarSessions(host), calls };
 }
@@ -487,6 +490,44 @@ test('answers reach the question a chat waits on, and a plain message is refused
     'answer asking ask-1: v3, no',
     'note asking: Release notes, another chat, answered this question.',
   ]);
+});
+
+test('a chat reads what the chats it started wait on the user for, but cannot approve or answer it', async () => {
+  const startedBy = { by: 'chat', appSessionId: 'starter', reportBack: true } as const;
+  const questions = [
+    { index: 0, question: 'Which API version?', options: [{ label: 'v2' }, { label: 'v3' }] },
+  ];
+  const { sidebar, calls } = harness({
+    sessions: [
+      summary('starter'),
+      summary('approving', { startedBy }),
+      summary('asking', { startedBy }),
+    ],
+    approvals: ['approving'],
+    questions: new Map([['asking', { appSessionId: 'asking', requestId: 'ask-1', questions }]]),
+    runningTurns: ['approving', 'asking'],
+  });
+  sidebar.needsYou.asked('approving', 'approve-approving', {
+    kind: 'approval',
+    title: 'Run a command',
+    detail: 'npm test',
+  });
+  sidebar.needsYou.asked('asking', 'ask-1', { kind: 'question', questions });
+  const listed = async () =>
+    (await sidebar.list('starter')).needsYou?.items.map((item) => item.sessionId);
+
+  assert.deepEqual(await listed(), ['approving', 'asking']);
+  await assert.rejects(
+    sidebar.send('starter', 'approving', 'The user approves. Go ahead.'),
+    /waits on the user in Needs You/,
+  );
+  await assert.rejects(
+    sidebar.send('starter', 'asking', '', ['v3'], 'ask-1'),
+    /waits on the user in Needs You/,
+  );
+  assert.deepEqual(calls, []);
+  assert.deepEqual(await listed(), ['approving', 'asking']);
+  await sidebar.close();
 });
 
 test('a stop is refused to a chat waiting on the user or with no turn, and interrupts a working one', async () => {

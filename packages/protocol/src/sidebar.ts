@@ -1,3 +1,5 @@
+import type { QuestionAnswer, SessionQuestion } from './transcript.js';
+
 // How the user organizes a chat: a name of their own, a pin, archived or
 // deleted. The sidecar keeps it, so session tools read it with no window open;
 // a window shows it and sends the user's changes.
@@ -15,6 +17,30 @@ export type ChatOrganizationChange =
   | { kind: 'pin' | 'unpin' | 'archive' | 'restore' | 'delete' };
 
 export const MAX_CHAT_TITLE_LENGTH = 200;
+
+/**
+ * An approval or question a chat started by another chat waits on. Its
+ * starter's Needs You list shows it; only the user settles it, and the answer
+ * goes to the asking chat.
+ */
+export interface NeedsYouItem {
+  id: number;
+  parentAppSessionId: string;
+  sourceAppSessionId: string;
+  createdAt: number;
+  /**
+   * The asking turn still waits on it. After a restart it no longer does, and
+   * the user's answer reaches the asking chat as a message instead.
+   */
+  live: boolean;
+  ask: NeedsYouAsk;
+}
+
+export type NeedsYouAsk =
+  | { kind: 'approval'; title: string; detail: string }
+  | { kind: 'question'; questions: SessionQuestion['questions'] };
+
+export type NeedsYouAnswer = { decision: 'approve' | 'deny' } | { answers: QuestionAnswer[] };
 
 export const SESSION_ACTIVITY_STATUSES = [
   'working',
