@@ -18,7 +18,7 @@ How DROIDEX should feel: calm, quick and certain. The UI stays quiet so the agen
 
 Small cues tell people what's happening. Use words, weight and icons, not coloured dots: green and red dots scattered across rows read as noise.
 
-- **Live work.** A highlight sweeps through the turn's own status line ("Working…", "Running a command 12s"). Running rows inside the fold and the agent avatar keep a soft opacity pulse, which costs no repaints; the sweep does, so it stays on that one line. Both stop the moment the work does.
+- **Live work.** Anything working shows one shimmer, `shimmer-text`: a highlight sweeps through its words, the same on the turn's status line ("Working…", "Running a command 12s"), a running row, a sidebar chat, a title or a canvas frame. It stops the moment the work does. The agent avatar keeps its own sheen, and loading skeletons pulse their blocks.
 - **Needs you.** The row's trailing text says "Waiting" in `warning`. No dot, no toast, no bouncing.
 - **Done.** The trailing text says "Ready" in `text-muted`. Once you've opened it, it settles back to its timestamp.
 - **Unread.** The title is `body-strong` (500). Read titles are `body` (400). Weight alone carries it.
@@ -50,7 +50,7 @@ The tokens are the scale in code: see [Motion tokens](engineering.md#motion-toke
 
 - **Exits are faster than entrances.** People wait for what's arriving, not for what's leaving.
 - **Animate from the source.** A menu grows from its trigger (`transform-origin` on the anchor side), and a sheet slides from its edge.
-- **Only animate `transform` and `opacity`.** Never width, height, top or left on anything big. Use Motion `layout` when the size has to change. The one exception is the sweep on a running turn's status line, which animates a background position and repaints that one line each frame.
+- **Only animate `transform` and `opacity`.** Never width, height, top or left on anything big. Use Motion `layout` when the size has to change. The one exception is the activity shimmer, which animates a background position and repaints its line each frame while the work runs.
 - **Everything is interruptible.** People reverse halfway: they hover off, press and release, open and close. Use springs for anything that can reverse, because a spring keeps the element's current velocity instead of restarting from zero, so rapid changes stay smooth:
 
   ```tsx

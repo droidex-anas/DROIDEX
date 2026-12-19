@@ -168,7 +168,7 @@ export function SubagentsSection({
         </span>
         <span className="min-w-0 flex-1 truncate text-body tabular-nums text-secondary">
           {workingCount > 0 && (
-            <span className="shimmer-text font-medium text-primary">{workingCount} working</span>
+            <span className="shimmer-text font-medium">{workingCount} working</span>
           )}
           {workingCount > 0 && doneCount > 0 && <span className="text-muted/50"> · </span>}
           {doneCount > 0 && <span>{doneCount} done</span>}

@@ -9,7 +9,6 @@ import {
   type RefObject,
 } from 'react';
 import './canvasAnimations.css';
-import './canvasBloom.css';
 import './canvasBoard.css';
 import './canvasBoardSelection.css';
 import './canvasBoardTools.css';

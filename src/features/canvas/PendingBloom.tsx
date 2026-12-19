@@ -4,11 +4,11 @@ import { canvasActivity, type CanvasActivityStage, type CanvasMotion } from './c
 
 /**
  * The quiet bloom inside a frame the agent is still working on: its stage name
- * in the same activity shimmer the chat uses. The shimmer runs only while the
- * frame is mounted, on screen and at a stage that is genuinely busy; under
- * reduced motion the stage name stands still. The loop is a CSS animation, so
- * it owns no timer and the hidden-window rule in `index.css` pauses it with the
- * rest of the app.
+ * in the app's one activity shimmer, at the canvas's own loop speed. The
+ * shimmer runs only while the frame is mounted, on screen and at a stage that
+ * is genuinely busy; under reduced motion the stage name stands still. The loop
+ * is a CSS animation, so it owns no timer and the hidden-window rule in
+ * `index.css` pauses it with the rest of the app.
  */
 export function PendingBloom({
   stage,
@@ -24,7 +24,7 @@ export function PendingBloom({
 
   return (
     <span
-      className={`canvas-sheet-title ${animated ? 'canvas-bloom-label' : ''}`}
+      className={`canvas-sheet-title ${animated ? 'shimmer-text' : ''}`}
       style={animated ? shimmerStyle(motion.busyLoopMs, visible) : undefined}
     >
       {label}
