@@ -10,7 +10,7 @@ const listInput = z.object({
     .enum(['needs_you', 'working', 'all'])
     .optional()
     .describe(
-      'needs_you: blocked on the user, failed, interrupted or finished unread. working: a turn is running. all when omitted.',
+      'needs_you: blocked on the user, holding reports, failed or interrupted. working: a turn is running. all when omitted.',
     ),
   limit: z
     .number()
@@ -54,6 +54,13 @@ const sendInput = z.object({
 
 const stopInput = z.object({ sessionId });
 
+const markInput = z.object({
+  sessionId,
+  mark: z
+    .enum(['pinned', 'unpinned', 'archived'])
+    .describe('archived hides it; the user can restore it from Settings.'),
+});
+
 export function sidebarTools(caller: () => SessionCaller, sidebar: SidebarSessions) {
   return [
     sessionTool(
@@ -94,6 +101,15 @@ export function sidebarTools(caller: () => SessionCaller, sidebar: SidebarSessio
       'Stop a running turn and drop queued messages. A chat waiting on the user is left for the user.',
       stopInput,
       async (input) => ({ ok: true, ...(await sidebar.stop(caller(), input.sessionId)) }),
+    ),
+    sessionTool(
+      'session_mark',
+      "Pin, unpin or archive a chat in the user's sidebar. A working chat, one waiting on the user or the one on screen cannot be archived.",
+      markInput,
+      async (input) => ({
+        ok: true,
+        ...(await sidebar.mark(caller(), input.sessionId, input.mark)),
+      }),
     ),
   ];
 }

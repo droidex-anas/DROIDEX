@@ -1,6 +1,7 @@
 import { ACTIVITY_LABELS, canSettleSession } from '../lib/sidebarActivity';
+import { organizeChat } from '../lib/commands';
 import { lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useStoreDispatch, useStoreSelector, type AppState } from '../hooks/useStore';
+import { useStoreApi, useStoreDispatch, useStoreSelector, type AppState } from '../hooks/useStore';
 import { useDocumentVisible } from '../hooks/useDocumentVisible';
 import { pickDirectory } from '../lib/desktop';
 import { dismissSidebarCard, loadSidebarCardSeen } from '../lib/sidebarCards';
@@ -18,7 +19,7 @@ import { SidebarCustomize } from './SidebarCustomize';
 import { SidebarPullRequests } from './SidebarPullRequests';
 import { SidebarActivity } from './SidebarActivity';
 import { useSidebarActivity } from '../hooks/useSidebarActivity';
-import { compareSidebarSessions, matchesActivityFilter } from '../lib/sidebarActivity';
+import { compareSidebarSessions } from '../lib/sidebarActivity';
 import { SidebarWorkspaceList } from './SidebarWorkspaceList';
 import {
   chatDisplayTitle,
@@ -48,6 +49,7 @@ import { SidebarFooter } from './SidebarFooter';
 import { SidebarNavigation } from './SidebarNavigation';
 import { SidebarNewProject, SidebarProjects } from '../features/projects/SidebarProjects';
 import { useRemoteLaunchCard } from '../features/remote/useRemoteLaunchCard';
+import { activeGrid } from '../features/tabs/tabStrip';
 
 const loadSessionContextMenu = () => import('./SessionContextMenu');
 const SessionContextMenu = lazy(loadSessionContextMenu);
@@ -137,7 +139,7 @@ export default function Sidebar({
   }, [documentVisible]);
 
   const activity = useSidebarActivity(state, now);
-  const { preferences, view, statusFor, reasonFor, inScope } = activity;
+  const { preferences, view, statusFor, sectionFor, reasonFor, inScope, changesFor } = activity;
   const activeId = state.activeAppSessionId;
   const lastSeen = state.sessionLastSeen;
   const chatMetadata = state.chatMetadata;
@@ -193,35 +195,35 @@ export default function Sidebar({
   // Remote's launch card follows the welcome card into the same slot.
   const remoteLaunch = useRemoteLaunchCard(welcomeVisible);
 
+  // The Activity view sorts its sections newest first and shows every one, so
+  // the ordering and status filter apply only to the other views.
+  const inbox = view === 'activity';
+  const order = inbox ? 'recent' : preferences.order;
+  const filter = inbox ? 'all' : preferences.filter;
   const compareRows = useCallback(
-    (a: SessionSummary, b: SessionSummary) =>
-      compareSidebarSessions(a, b, preferences.order, chatMetadata),
-    [preferences.order, chatMetadata],
+    (a: SessionSummary, b: SessionSummary) => compareSidebarSessions(a, b, order, chatMetadata),
+    [order, chatMetadata],
   );
-  // The Activity view is an inbox, so it also drops chats that aged out of
-  // scope; the count feeds a footer pointing at Workspaces.
-  const { visibleSessions, agedOutCount } = useMemo(() => {
+  // The Activity view is an inbox, so it also drops chats that aged out of scope.
+  const visibleSessions = useMemo(() => {
     const listed = state.sessionOrder
       .map((id) => state.sessions[id])
       .filter(Boolean)
       .filter(isListedChat)
       .filter((m) => !isChatHidden(chatMetadata[m.appSessionId]) && (!unreadOnly || isUnread(m)))
-      .filter((m) => matchesActivityFilter(statusFor(m), preferences.filter));
-    const inScope = view === 'activity' ? listed.filter((m) => activity.inScope(m, now)) : listed;
-    return {
-      visibleSessions: inScope.sort(compareRows),
-      agedOutCount: listed.length - inScope.length,
-    };
+      .filter((m) => filter === 'all' || sectionFor(m) === filter);
+    const inScope = inbox ? listed.filter((m) => activity.inScope(m, now)) : listed;
+    return inScope.sort(compareRows);
   }, [
     state.sessionOrder,
     state.sessions,
     chatMetadata,
     unreadOnly,
     isUnread,
-    statusFor,
-    preferences.filter,
+    sectionFor,
+    filter,
     compareRows,
-    view,
+    inbox,
     inScope,
     now,
   ]);
@@ -242,7 +244,7 @@ export default function Sidebar({
         },
       )
         .map((ws) => ({ ...ws, sessions: ws.sessions.sort(compareRows) }))
-        .filter((ws) => (!unreadOnly && preferences.filter === 'all') || ws.sessions.length > 0),
+        .filter((ws) => (!unreadOnly && filter === 'all') || ws.sessions.length > 0),
     };
   }, [
     view,
@@ -252,7 +254,7 @@ export default function Sidebar({
     state.earlierSessionsByCwd,
     compareRows,
     unreadOnly,
-    preferences.filter,
+    filter,
   ]);
 
   const handleSelectSession = useCallback(
@@ -265,6 +267,22 @@ export default function Sidebar({
       if (unreadOnly) setUnreadOnly(false);
     },
     [dispatch, unreadOnly],
+  );
+  const store = useStoreApi();
+  // Opens the chat and puts the caret in its composer once the focused tile
+  // shows it, as moving between tiles does.
+  const handleReply = useCallback(
+    (appSessionId: string) => {
+      handleSelectSession(appSessionId);
+      requestAnimationFrame(() => {
+        const tileId = activeGrid(store.getState().tabStrip)?.focusedTileId;
+        const tile = document.querySelector(
+          tileId ? `[data-tile-id="${CSS.escape(tileId)}"]` : '[data-tile-id]',
+        );
+        tile?.querySelector<HTMLElement>('[role="textbox"][aria-label="Prompt"]')?.focus();
+      });
+    },
+    [handleSelectSession, store],
   );
   const handleOpenInTab = useCallback(
     (appSessionId: string) => {
@@ -310,12 +328,14 @@ export default function Sidebar({
       watching: w?.prUrl === link.url && (w.status === 'watching' || w.status === 'fixing'),
       kind: prKind(link),
       checks: link.checks ?? null,
+      number: link.number,
     };
   };
   const workspaceContextForCwd = useSessionWorkspaceContexts(workspaceScopes);
   const renderRow = (m: SessionSummary) => {
     const status = statusFor(m);
-    const inbox = view === 'activity';
+    const section = inbox ? sectionFor(m) : null;
+    const twoLine = section === 'attention' || section === 'review' || section === 'working';
     const model = sessionModelDisplay(m, {
       models: state.models,
       providerStatuses: state.providerStatuses,
@@ -333,7 +353,10 @@ export default function Sidebar({
         modelLabel={model.modelLabel}
         modelReasoningEffort={model.reasoningEffort}
         workspace={workspaceContextForCwd(m.cwd)}
-        detail={inbox ? reasonFor(m, status) || ACTIVITY_LABELS[status] : undefined}
+        inbox={inbox}
+        detail={twoLine ? reasonFor(m, status) || ACTIVITY_LABELS[status] : undefined}
+        actionable={section === 'attention' || section === 'review'}
+        changes={changesFor(m)}
         // The PR view already names the PR in its group header.
         pr={
           view === 'pull-requests'
@@ -355,6 +378,7 @@ export default function Sidebar({
         onMenu={handleRowMenu}
         onRenameCommit={handleRenameCommit}
         onRenameCancel={handleRenameCancel}
+        onReply={handleReply}
         {...(inbox && canSettleSession(status) ? { onToggleSettled: toggleSettled } : {})}
       />
     );
@@ -452,16 +476,14 @@ export default function Sidebar({
             {unreadOnly && unreadCount === 0 && (
               <div className="px-3 pt-2 pb-1 text-caption text-muted">No unread sessions.</div>
             )}
-            {view === 'activity' ? (
+            {inbox ? (
               <SidebarActivity
                 key={preferences.limit}
                 sessions={visibleSessions}
                 activeAppSessionId={state.activeAppSessionId}
-                statusFor={statusFor}
+                sectionFor={sectionFor}
                 renderRow={renderRow}
                 limit={preferences.limit}
-                showSettled={preferences.filter === 'settled'}
-                hiddenCount={agedOutCount}
               />
             ) : view === 'pull-requests' ? (
               <SidebarPullRequests
@@ -479,7 +501,7 @@ export default function Sidebar({
                 workspaces={workspaces}
                 chatSessions={chatSessions}
                 pinnedSessions={pinnedSessions}
-                isFiltered={unreadOnly || preferences.filter !== 'all'}
+                isFiltered={unreadOnly || filter !== 'all'}
                 hideEmptyChats={state.mainView === 'project'}
                 activeAppSessionId={state.activeAppSessionId}
                 renderRow={renderRow}
@@ -565,15 +587,12 @@ export default function Sidebar({
                 }
               : {})}
             onTogglePin={() => {
-              dispatch({
-                type: isChatPinned(chatMetadata[menuTarget.appSessionId])
-                  ? 'UNPIN_CHAT'
-                  : 'PIN_CHAT',
-                appSessionId: menuTarget.appSessionId,
+              organizeChat(menuTarget.appSessionId, {
+                kind: isChatPinned(chatMetadata[menuTarget.appSessionId]) ? 'unpin' : 'pin',
               });
             }}
             onArchive={() => {
-              dispatch({ type: 'ARCHIVE_CHAT', appSessionId: menuTarget.appSessionId });
+              organizeChat(menuTarget.appSessionId, { kind: 'archive' });
             }}
             onCopyMarkdown={() => {
               handleCopyMarkdown(menuTarget.appSessionId);

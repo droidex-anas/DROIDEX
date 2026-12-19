@@ -10,7 +10,11 @@ import {
 import { sessionAttention, type SessionAttentionKind } from './sessionAttention';
 import { sessionIsLive, sessionIsUnread } from './sessions';
 
-export const ACTIVITY_LABELS: Record<SessionActivityStatus, string> = {
+// Reply and ship read the chat's transcript and worktree, which only this
+// window looks at, so the sidecar's statuses leave them out.
+export type ActivityStatus = SessionActivityStatus | 'reply' | 'ship';
+
+export const ACTIVITY_LABELS: Record<ActivityStatus, string> = {
   working: 'Working',
   approval: 'Needs approval',
   input: 'Needs input',
@@ -19,7 +23,7 @@ export const ACTIVITY_LABELS: Record<SessionActivityStatus, string> = {
   failed: 'Failed',
   interrupted: 'Interrupted',
   reply: 'Awaiting your reply',
-  review: 'Needs review',
+  review: 'Ready to review',
   ship: 'Uncommitted changes',
   ready: 'Recent',
   settled: 'Settled',
@@ -27,9 +31,11 @@ export const ACTIVITY_LABELS: Record<SessionActivityStatus, string> = {
 
 export interface ActivitySignals {
   attention: SessionAttentionKind | null;
+  // The approval it waits on is a plan to review.
+  planReview?: boolean;
   unread: boolean;
   settledAt?: number;
-  // The model spoke last and the user never replied.
+  // The model's last turn ended on a question to the user.
   awaitingReply?: boolean;
   // This chat owns a worktree with uncommitted changes.
   uncommitted?: boolean;
@@ -57,6 +63,7 @@ export function chatActivitySignals(
 ): ActivitySignals {
   const id = session.appSessionId;
   const metadata: Partial<ChatMetadataMap> = state.chatMetadata;
+  const permissionKind = state.pendingPermissions[id]?.[0]?.kind;
   return {
     attention: sessionAttention(
       id,
@@ -64,6 +71,7 @@ export function chatActivitySignals(
       state.pendingQuestions,
       state.pendingSecrets,
     ),
+    planReview: permissionKind === 'spec' || permissionKind === 'mission_plan',
     unread: sessionIsUnread(session, state.activeAppSessionId, state.sessionLastSeen[id]),
     settledAt: preferences.settled[id],
     prDone: linkedPrsDone(metadata[id]),
@@ -77,7 +85,8 @@ export function chatActivitySignals(
 export function sessionActivityStatus(
   session: SessionSummary,
   signals: ActivitySignals,
-): SessionActivityStatus {
+): ActivityStatus {
+  if (signals.planReview) return 'plan';
   if (signals.attention === 'approval') return 'approval';
   if (signals.attention === 'question') return 'input';
   if (sessionIsLive(session)) return 'working';
@@ -88,28 +97,46 @@ export function sessionActivityStatus(
   if (signals.settledAt !== undefined && session.updatedAt <= signals.settledAt) return 'settled';
   if (session.phase === 'failed') return 'failed';
   if (session.interruptReason) return 'interrupted';
+  if (signals.awaitingReply) return 'reply';
   if (signals.unread) return 'review';
   if (signals.prDone && !signals.reopened) return 'settled';
-  if (signals.awaitingReply) return 'reply';
   if (signals.uncommitted) return 'ship';
   return 'ready';
 }
 
-export const ACTIVITY_GROUPS: readonly {
-  key: SidebarActivityPreferences['filter'];
-  label: string;
-  statuses: readonly SessionActivityStatus[];
-}[] = [
-  {
-    key: 'attention',
-    label: 'Needs you',
-    statuses: ['approval', 'input', 'plan', 'reports', 'failed', 'interrupted', 'reply', 'review'],
-  },
-  { key: 'working', label: 'Working', statuses: ['working'] },
-  { key: 'ship', label: 'To ship', statuses: ['ship'] },
-  { key: 'ready', label: 'Recent', statuses: ['ready'] },
-  { key: 'settled', label: 'Settled', statuses: ['settled'] },
+export type ActivitySection = 'attention' | 'review' | 'working' | 'ready' | 'settled';
+
+// The Activity view's sections, top to bottom. Recent and settled chats are
+// not shown there; the other views can still filter to them.
+export const ACTIVITY_SECTIONS: readonly { key: ActivitySection; label: string }[] = [
+  { key: 'attention', label: 'Needs you' },
+  { key: 'review', label: 'Ready to review' },
+  { key: 'working', label: 'Working' },
 ];
+
+// Only what blocks on the user, a failure, a question to answer, and finished
+// work they have not looked at or not committed rise above Working; an
+// interruption is recent.
+export function activitySection(status: ActivityStatus): ActivitySection {
+  switch (status) {
+    case 'approval':
+    case 'input':
+    case 'plan':
+    case 'reports':
+    case 'failed':
+    case 'reply':
+      return 'attention';
+    case 'review':
+    case 'working':
+    case 'settled':
+      return status;
+    case 'ship':
+      return 'review';
+    case 'interrupted':
+    case 'ready':
+      return 'ready';
+  }
+}
 
 const DAY = 86_400_000;
 
@@ -117,7 +144,7 @@ const DAY = 86_400_000;
 // always show; everything else ages out so thousands of old sessions never
 // flood the inbox (they remain reachable from the Workspaces view).
 export function inActivityScope(
-  status: SessionActivityStatus,
+  status: ActivityStatus,
   session: Pick<SessionSummary, 'updatedAt'>,
   now: number,
 ): boolean {
@@ -130,7 +157,6 @@ export function inActivityScope(
     case 'reports':
       return true;
     case 'failed':
-    case 'interrupted':
     case 'reply':
       return age <= 30 * DAY;
     case 'ship':
@@ -147,7 +173,8 @@ export interface SidebarActivityPreferences {
   // settles them. See pruneReopenedSessions for when the override ends.
   reopened: string[];
   order: 'recent' | 'oldest' | 'title';
-  filter: 'all' | 'attention' | 'working' | 'ship' | 'ready' | 'settled';
+  // Narrows the Workspace and Pull request views; Activity shows every section.
+  filter: 'all' | ActivitySection;
   limit: number;
 }
 
@@ -166,12 +193,12 @@ function isSidebarOrder(value: unknown): value is SidebarActivityPreferences['or
   return value === 'recent' || value === 'oldest' || value === 'title';
 }
 
-export function isSidebarFilter(value: unknown): value is SidebarActivityPreferences['filter'] {
+function isSidebarFilter(value: unknown): value is SidebarActivityPreferences['filter'] {
   return (
     value === 'all' ||
     value === 'attention' ||
+    value === 'review' ||
     value === 'working' ||
-    value === 'ship' ||
     value === 'ready' ||
     value === 'settled'
   );
@@ -193,11 +220,15 @@ export function loadSidebarActivity(storage: Pick<Storage, 'getItem'>): SidebarA
   ) {
     throw new Error('Invalid sidebar activity preferences.');
   }
+  // The retired "To ship" filter reads as no filter, so it cannot fail the
+  // whole load and take the settle markers with it. Delete this two releases
+  // after Activity dropped To ship.
+  const savedFilter = 'filter' in value ? value.filter : undefined;
+  const filter = savedFilter === 'ship' ? 'all' : savedFilter;
   if (
     !('order' in value) ||
     !isSidebarOrder(value.order) ||
-    !('filter' in value) ||
-    !isSidebarFilter(value.filter) ||
+    !isSidebarFilter(filter) ||
     !('limit' in value) ||
     typeof value.limit !== 'number' ||
     ![5, 10, 0].includes(value.limit)
@@ -221,7 +252,7 @@ export function loadSidebarActivity(storage: Pick<Storage, 'getItem'>): SidebarA
     settled: pruneSettledSessions(settled, {}, {}),
     reopened,
     order: value.order,
-    filter: value.filter,
+    filter,
     limit: value.limit,
   };
 }
@@ -251,15 +282,7 @@ export function compareSidebarSessions(
   );
 }
 
-export function matchesActivityFilter(
-  status: SessionActivityStatus,
-  filter: SidebarActivityPreferences['filter'],
-): boolean {
-  if (filter === 'all') return true;
-  return ACTIVITY_GROUPS.some((group) => group.key === filter && group.statuses.includes(status));
-}
-
-export function canSettleSession(status: SessionActivityStatus): boolean {
+export function canSettleSession(status: ActivityStatus): boolean {
   return !['working', 'approval', 'input', 'plan', 'reports'].includes(status);
 }
 

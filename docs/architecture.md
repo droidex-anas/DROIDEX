@@ -118,10 +118,10 @@ starting and steering other chats arrive the way the browser's and automations'
 do: the `droidex-sessions` in-app MCP server for Droid, Claude Code, Devin and
 OpenCode, or deferred dynamic tools using the same handlers for Codex. Codex
 does not start local MCP listeners, and unattended automation runs receive
-neither set. The sidebar tools never keep a copy of the sidebar: each call sends
-the window a `sidebar.request` and waits up to three seconds for its
-`sidebar.result`, which the app root answers from one read of the store, so it
-works with the sidebar collapsed. See [Session tools](session-tools.md) for the
+neither set. The sidebar tools read the sidecar's own chats and their
+organization (titles, pins, archived and deleted, owned by the sidecar and
+broadcast to windows as `chats.organization`), so they work with no window
+open. See [Session tools](session-tools.md) for the
 tool contract, and [Projects](projects.md) for the Project files.
 
 ### Child runtime residency
@@ -390,7 +390,7 @@ performance change.
 The sidecar assigns process-generation sequence numbers at the single outbound
 bridge boundary and groups ordinary events into short bounded batches. Only
 replaceable session/context telemetry can collapse, and never across a
-non-replaceable event. Approvals, questions, sidebar requests, errors,
+non-replaceable event. Approvals, questions, errors,
 lifecycle boundaries, history responses, and turn settlement flush immediately.
 Each event is serialized once at enqueue; byte accounting, batch assembly, and replay reuse that snapshot.
 

@@ -76,6 +76,7 @@ interface InteractionScope {
   pendingQuestions: Map<
     string,
     {
+      questions: SessionQuestion['questions'];
       resolve: (answers: ProviderQuestionAnswers) => void;
       validateTyped?: (index: number, answer: string) => void;
     }
@@ -432,6 +433,7 @@ export class SessionInteractions {
       };
       signal?.addEventListener('abort', cancel, { once: true });
       pendingQuestions.set(requestId, {
+        questions,
         resolve: (result) => {
           signal?.removeEventListener('abort', cancel);
           resolve(result);
@@ -593,6 +595,14 @@ export class SessionInteractions {
     const liveSession = this.dependencies.getLiveSession(appSessionId);
     const scope = liveSession ? this.scopes.get(liveSession.summary.appSessionId) : undefined;
     return scope?.pendingQuestions.has(requestId) === true;
+  }
+
+  /** The first question still waiting for an answer. */
+  pendingQuestion(appSessionId: string): SessionQuestion | undefined {
+    const liveSession = this.dependencies.getLiveSession(appSessionId);
+    const scope = liveSession ? this.scopes.get(liveSession.summary.appSessionId) : undefined;
+    const first = scope?.pendingQuestions.entries().next().value;
+    return first && { appSessionId, requestId: first[0], questions: first[1].questions };
   }
 
   /**

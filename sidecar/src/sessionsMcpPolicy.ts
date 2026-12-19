@@ -12,6 +12,7 @@ const TOOL_TITLES = new Map([
   ['session_read', 'Read a DROIDEX chat'],
   ['session_send', 'Message a DROIDEX chat'],
   ['session_stop', 'Stop a DROIDEX chat'],
+  ['session_mark', 'Organize a DROIDEX chat'],
   ['secret_request', 'Ask for a secret'],
   ['secret_run', 'Run a command with a secret'],
   ['secret_list', 'List saved secrets'],
@@ -82,6 +83,10 @@ export function sessionsToolDisplay(
       .join('\n');
     return { title: task ? `Start chat "${task}"` : title, detail };
   }
+  if (name === 'session_mark') {
+    const verb = { pinned: 'Pin', unpinned: 'Unpin', archived: 'Archive' }[firstLine('mark')];
+    return { title: verb ? `${verb} a DROIDEX chat` : title, detail: firstLine('sessionId') };
+  }
   const detail = firstLine('text') || firstLine('sessionId') || firstLine('id');
   return { title, detail };
 }
@@ -130,6 +135,11 @@ export function sessionsGrantScope(
     case 'session_send':
     case 'session_stop':
       return typeof input.sessionId === 'string' ? input.sessionId : '';
+    // Allowing a pin must not allow an archive.
+    case 'session_mark':
+      return typeof input.sessionId === 'string' && typeof input.mark === 'string'
+        ? `${input.sessionId}:${input.mark}`
+        : '';
     default:
       return undefined;
   }

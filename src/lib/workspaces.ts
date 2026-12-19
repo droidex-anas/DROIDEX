@@ -236,7 +236,7 @@ export function sessionWorkspaceContext(
   };
 }
 
-export function workspaceSectionCwds(workspaceCwds: readonly string[]): string[] {
+function workspaceSectionCwds(workspaceCwds: readonly string[]): string[] {
   return [...new Set(workspaceCwds.map(repositoryWorkspaceCwd).filter(Boolean))];
 }
 

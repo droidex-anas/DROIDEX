@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { organized } from '../test/chatOrganization';
 import { initialState, reducer, type AppState } from './useStore';
 import { activeProduct } from '../features/tabs/tabStrip';
 import { isDesignChat } from '../lib/chatMetadata';
@@ -325,14 +326,14 @@ test('a deleted chat cannot leave a pane request waiting for it', () => {
     'ref-a',
     'session-a',
   );
-  const archived = reducer(sent, { type: 'ARCHIVE_CHAT', appSessionId: 'session-a' });
+  const archived = reducer(sent, organized(sent, 'session-a', { archivedAt: 1 }));
   assert.deepEqual(archived.canvasChatRequests, {});
 });
 
 test('a deleted chat is not the one Chat returns to', () => {
   const design = reducer(onChat('session-a'), { type: 'SET_PRODUCT_MODE', mode: 'design' });
   assert.equal(design.chatModeAppSessionId, 'session-a');
-  const archived = reducer(design, { type: 'ARCHIVE_CHAT', appSessionId: 'session-a' });
+  const archived = reducer(design, organized(design, 'session-a', { archivedAt: 1 }));
   assert.equal(archived.chatModeAppSessionId, null);
   assert.equal(
     reducer(archived, { type: 'SET_PRODUCT_MODE', mode: 'chat' }).activeAppSessionId,

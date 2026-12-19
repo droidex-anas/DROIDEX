@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { organized } from '../../test/chatOrganization';
 import type { SkillInfo } from '@droidex/protocol';
 import { withLocalStorageMap } from '../../test/localStorage';
 import type { AppState } from '../../hooks/useStore';
@@ -157,7 +158,7 @@ test('hydration honors edits and removals made before the reducer applies it', (
         key: 'chat:edit',
         update: () => ({ text: 'edited before reduce' }),
       });
-      state = reducer(state, { type: 'DELETE_CHAT', appSessionId: 'removed' });
+      state = reducer(state, organized(state, 'removed', { deletedAt: 1 }));
       state = reducer(state, { type: 'COMPOSER_HYDRATE', merge });
     });
 

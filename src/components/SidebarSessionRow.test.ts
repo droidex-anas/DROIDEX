@@ -41,6 +41,7 @@ function makeProps(overrides: Partial<SessionRowProps> = {}): SessionRowProps {
     activityStatus: 'ready',
     modelLabel: 'Model Alpha',
     workspace: NO_WORKSPACE,
+    inbox: false,
     design: false,
     renaming: false,
     now: 5_000,
@@ -49,6 +50,7 @@ function makeProps(overrides: Partial<SessionRowProps> = {}): SessionRowProps {
     onMenu: () => undefined,
     onRenameCommit: () => undefined,
     onRenameCancel: () => undefined,
+    onReply: () => undefined,
     ...overrides,
   };
 }
@@ -62,6 +64,7 @@ const STABLE = {
   onMenu: () => undefined,
   onRenameCommit: () => undefined,
   onRenameCancel: () => undefined,
+  onReply: () => undefined,
 };
 
 test('areSessionRowPropsEqual ignores unrelated session updates', () => {
@@ -189,7 +192,7 @@ test('SessionRow: idle list rows lead with the linked PR, not a status glyph', (
     makeProps({
       session: makeSession({ provider: 'codex' }),
       activityStatus: 'failed',
-      pr: { kind: 'open', checks: 'fail' },
+      pr: { kind: 'open', checks: 'fail', number: 1 },
     }),
   );
   const pr = html.indexOf('aria-label="Open, checks failing"');
@@ -199,35 +202,51 @@ test('SessionRow: idle list rows lead with the linked PR, not a status glyph', (
 });
 
 test('SessionRow: a working list row puts its spinner before its PR', () => {
-  const html = render(makeProps({ running: true, pr: { kind: 'open', checks: 'pending' } }));
+  const html = render(
+    makeProps({ running: true, pr: { kind: 'open', checks: 'pending', number: 1 } }),
+  );
   const spinner = html.indexOf('aria-label="working"');
   const pr = html.indexOf('aria-label="Open, checks running"');
   assert.ok(spinner >= 0 && pr > spinner);
 });
 
-test('SessionRow: inbox rows name the harness and show the reason beside the time', () => {
-  const html = render(makeProps({ detail: 'Ready to start', activityStatus: 'plan', now: 60_000 }));
+test('SessionRow: inbox rows name the harness, the workspace and the reason, and the time', () => {
+  const html = render(
+    makeProps({
+      inbox: true,
+      detail: 'Ready to start',
+      activityStatus: 'plan',
+      workspace: { kind: 'workspace', workspaceCwd: '/repo/app', workspaceName: 'app' },
+      now: 60_000,
+    }),
+  );
   assert.match(html, /aria-label="Droid chat"/);
-  assert.match(html, />Ready to start</);
+  assert.match(html, />app · Ready to start</);
   assert.match(html, />now</);
 });
 
-test('SessionRow: a working inbox row shimmers its activity instead of the time', () => {
-  const html = render(
-    makeProps({ detail: 'Editing files', activityStatus: 'working', running: true, now: 60_000 }),
+test('SessionRow: a working inbox row names its state instead of the time', () => {
+  const working = render(
+    makeProps({
+      inbox: true,
+      detail: 'Editing files',
+      activityStatus: 'working',
+      running: true,
+      now: 60_000,
+    }),
   );
-  assert.match(html, /shimmer-text">Editing files</);
-  assert.doesNotMatch(html, />now</);
+  assert.match(working, /shimmer-text">Editing files</);
+  assert.match(working, />Working</);
+  assert.doesNotMatch(working, />now</);
 });
 
 test('activity status changes invalidate the row memo and expose readable status text', () => {
-  // Inbox rows (with a detail line) are the ones that draw a status glyph.
-  const props = makeProps({ ...STABLE, detail: 'Finished' });
+  const props = makeProps({ ...STABLE, inbox: true, detail: 'Finished' });
   assert.equal(areSessionRowPropsEqual(props, { ...props }), true);
   for (const activityStatus of ['review', 'failed'] as const) {
     const next = { ...props, activityStatus };
     assert.equal(areSessionRowPropsEqual(props, next), false);
-    const label = activityStatus === 'review' ? 'Needs review' : 'Failed';
+    const label = activityStatus === 'review' ? 'Ready to review' : 'Failed';
     const html = render(next);
     assert.ok(html.includes(`aria-label="${label}"`));
   }

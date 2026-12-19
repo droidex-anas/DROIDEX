@@ -1,4 +1,3 @@
-import { deleteChat } from '../lib/chatMetadata';
 import {
   currentSideChat,
   sideChatPanel,
@@ -17,7 +16,7 @@ export type SideChatAction =
   | { type: 'SHOW_SIDE_CHAT'; sourceAppSessionId: string; view: SideChatView }
   | { type: 'PLACE_SIDE_CHATS'; sourceAppSessionId: string; placement: SideChatPlacement }
   // Takes the side chat off screen; a side chat it names is deleted for good.
-  | { type: 'CLOSE_SIDE_CHAT'; sourceAppSessionId: string; appSessionId?: string }
+  | { type: 'CLOSE_SIDE_CHAT'; sourceAppSessionId: string }
   | { type: 'CHOOSE_SIDE_CHAT_HARNESS'; sourceAppSessionId: string; harness: SideChatHarness }
   | { type: 'ATTACH_SIDE_CHAT_REPLY'; sourceAppSessionId: string; reply: string }
   | { type: 'DETACH_SIDE_CHAT_REPLIES'; sourceAppSessionId: string; replies: readonly string[] }
@@ -44,13 +43,9 @@ export function reduceSideChats(state: AppState, action: SideChatAction): AppSta
     // A closed side chat rests docked with no tab, which is off screen; the
     // next `/side` opens it where Settings says.
     case 'CLOSE_SIDE_CHAT': {
-      const { sourceAppSessionId, appSessionId } = action;
-      const chatMetadata = appSessionId
-        ? deleteChat(state.chatMetadata, appSessionId, Date.now())
-        : null;
+      const { sourceAppSessionId } = action;
       return {
         ...state,
-        chatMetadata: chatMetadata ?? state.chatMetadata,
         sideChats: updateSideChatPanel(state.sideChats, sourceAppSessionId, {
           view: { kind: 'current' },
           placement: 'docked',

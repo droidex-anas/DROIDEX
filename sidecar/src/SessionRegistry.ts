@@ -205,7 +205,8 @@ export class SessionRegistry<TLive extends RegisteredSession> {
   }
 
   // The patch overlay has already resolved each summary's stable app identity.
-  private isAppOwned(summary: SessionSummary): boolean {
+  /** Whether DROIDEX ran this session, rather than another Droid client. */
+  isAppOwned(summary: SessionSummary): boolean {
     return (
       this.sessions.has(summary.appSessionId) || this.hasPersistedSession(summary.appSessionId)
     );
