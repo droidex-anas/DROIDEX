@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { Fragment, type ReactNode } from 'react';
 import type { PermissionOutcome, SessionQuestion } from '@droidex/protocol';
 import { useStoreDispatch, useStoreSelector } from '../hooks/useStore';
 import { isAppUpdateInstalling } from '../lib/appUpdate';
@@ -24,7 +24,7 @@ export function ActivityRowChanges({
   pr: SessionRowProps['pr'];
 }) {
   let lead: ReactNode = detail;
-  if (changes) {
+  if (changes && changes.files > 0) {
     // Renames and binary edits change files without a line delta.
     const lines = status === 'review' && changes.additions + changes.deletions > 0;
     lead = lines ? (
@@ -124,10 +124,13 @@ export function ActivityRowActions({
     </Button>
   );
   switch (status) {
+    // Only a command reads whole from its line (and its tooltip); an edit's
+    // diff is read in the chat. Keyed by request, so a button never answers
+    // a request that replaced the one shown.
     case 'approval':
-      if (!permission) return open;
+      if (permission?.kind !== 'exec') return open;
       return (
-        <>
+        <Fragment key={permission.requestId}>
           <Button
             size="sm"
             className={filled}
@@ -146,33 +149,33 @@ export function ActivityRowActions({
           >
             Deny
           </Button>
-        </>
+        </Fragment>
       );
     case 'plan':
       // A mission waiting by phase alone is approved in Mission Control.
       if (permission?.kind !== 'spec' && permission?.kind !== 'mission_plan') return open;
       return (
-        <>
+        <Fragment key={permission.requestId}>
           <Button size="sm" className={filled} onClick={approvePlan}>
             Approve plan
           </Button>
           <Button size="sm" variant="ghost" onClick={onOpen}>
             Open
           </Button>
-        </>
+        </Fragment>
       );
+    // A secret to paste, and any other answer, is given on the chat's own card.
     case 'input':
-      // A secret to paste is entered in the chat.
       if (!questions?.length) return open;
       if (!answerable) {
         return (
-          <Button size="sm" className={filled} onClick={onReply}>
+          <Button size="sm" className={filled} onClick={onOpen}>
             Reply…
           </Button>
         );
       }
       return (
-        <>
+        <Fragment key={questions[0].requestId}>
           {answerable.options.map((option) => (
             <Button
               key={option.label}
@@ -185,10 +188,10 @@ export function ActivityRowActions({
               {option.label}
             </Button>
           ))}
-          <Button size="sm" variant="ghost" onClick={onReply}>
+          <Button size="sm" variant="ghost" onClick={onOpen}>
             Reply…
           </Button>
-        </>
+        </Fragment>
       );
     case 'reply':
       return (
@@ -207,7 +210,14 @@ export function ActivityRowActions({
           <Button size="sm" className={filled} onClick={onSettle}>
             Looks good
           </Button>
-          <Button size="sm" variant="ghost" onClick={onOpen}>
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() => {
+              onOpen();
+              dispatch({ type: 'OPEN_REVIEW_AT', scope: 'uncommitted' });
+            }}
+          >
             Review changes
           </Button>
         </>

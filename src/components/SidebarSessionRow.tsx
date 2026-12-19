@@ -508,7 +508,10 @@ export const SessionRow = memo(function SessionRow({
               </span>
               {/* While the chat works, its live activity shimmers. */}
               <span className="mt-1 flex min-w-0 items-center gap-2 text-caption text-muted">
-                <span className={`min-w-0 flex-1 truncate ${working ? 'shimmer-text' : ''}`}>
+                <span
+                  className={`min-w-0 flex-1 truncate ${working ? 'shimmer-text' : ''}`}
+                  title={actionable && typeof reason === 'string' ? reason : undefined}
+                >
                   {reason}
                 </span>
                 {!actionable && prIcon}
