@@ -586,8 +586,10 @@ test('SessionHistoryQueries serializes colliding cross-provider and cross-profil
 
     const events: ServerEvent[] = [];
     const tracked = new Map<string, SessionSummary>();
+    const durable = new Set<string>();
     const indexedPaths: string[] = [];
     let claimCalls = 0;
+    let skipNextIndex = false;
     let failNextClaim = false;
 
     const queries = new SessionHistoryQueries({
@@ -595,9 +597,13 @@ test('SessionHistoryQueries serializes colliding cross-provider and cross-profil
       resolveSummary: (id) => tracked.get(id),
       whenBootReconciled: () => Promise.resolve(),
       nativeSessionLookup:
-        () =>
+        (options) =>
         ({ provider, nativeSessionId, droidProfile }) => {
           for (const s of tracked.values()) {
+            const isDurable = durable.has(s.appSessionId);
+            if (!isDurable && !(options?.includeUnclaimedExternal && s.provider !== 'droid')) {
+              continue;
+            }
             if (
               s.provider === provider &&
               (provider !== 'droid' || s.droidProfile === droidProfile) &&
@@ -617,6 +623,10 @@ test('SessionHistoryQueries serializes colliding cross-provider and cross-profil
         await Promise.resolve();
         if (!existsSync(change.path)) {
           tracked.delete(change.providerSessionId);
+          return;
+        }
+        if (skipNextIndex) {
+          skipNextIndex = false;
           return;
         }
         if (!tracked.has(change.providerSessionId)) {
@@ -646,10 +656,11 @@ test('SessionHistoryQueries serializes colliding cross-provider and cross-profil
         claimCalls += 1;
         if (failNextClaim) {
           failNextClaim = false;
-          tracked.delete(id);
           throw new Error('simulated durability failure');
         }
-        return tracked.get(id);
+        const summary = tracked.get(id);
+        if (summary) durable.add(id);
+        return summary;
       },
       nativeSessionSources: sources,
       emit: (event) => events.push(event),
@@ -708,22 +719,45 @@ test('SessionHistoryQueries serializes colliding cross-provider and cross-profil
     assert.equal(indexedPaths.length - indexedBeforeDroid, 1);
     assert.equal(claimCalls, 2);
 
-    // Failed Codex claim unlinks its newly written file so retry leaves only one Codex file.
+    // Pre-claim Codex indexing failure unlinks its newly written file.
     const providerDir = providerSessionsDir();
     const filesBeforeCodex = new Set(readdirSync(providerDir));
-    failNextClaim = true;
+    skipNextIndex = true;
     await queries.importNative({
       type: 'sessions.importNative',
-      requestId: 'codex-fail',
+      requestId: 'codex-index-fail',
       provider: 'codex',
       nativeSessionId: codexThreadId,
     });
-    const codexFail = events.find(
-      (e) => e.type === 'sessions.nativeImported' && e.requestId === 'codex-fail',
+    const codexIndexFail = events.find(
+      (e) => e.type === 'sessions.nativeImported' && e.requestId === 'codex-index-fail',
     );
-    assert.equal(codexFail?.type === 'sessions.nativeImported' && codexFail.ok, false);
-    const remainingAfterFail = readdirSync(providerDir).filter((f) => !filesBeforeCodex.has(f));
-    assert.deepEqual(remainingAfterFail, []);
+    assert.equal(codexIndexFail?.type === 'sessions.nativeImported' && codexIndexFail.ok, false);
+    assert.equal(claimCalls, 2);
+    assert.deepEqual(
+      readdirSync(providerDir).filter((f) => !filesBeforeCodex.has(f)),
+      [],
+    );
+
+    // Durability failure during updateStoredSummary keeps the written transcript so
+    // an already-accepted app_sessions row never becomes transcript-less, and retry
+    // finishes claiming that same session without writing a duplicate file.
+    failNextClaim = true;
+    await queries.importNative({
+      type: 'sessions.importNative',
+      requestId: 'codex-claim-fail',
+      provider: 'codex',
+      nativeSessionId: codexThreadId,
+    });
+    const codexClaimFail = events.find(
+      (e) => e.type === 'sessions.nativeImported' && e.requestId === 'codex-claim-fail',
+    );
+    assert.equal(codexClaimFail?.type === 'sessions.nativeImported' && codexClaimFail.ok, false);
+    const remainingAfterClaimFail = readdirSync(providerDir).filter(
+      (f) => !filesBeforeCodex.has(f),
+    );
+    assert.equal(remainingAfterClaimFail.length, 1);
+    const keptAppSessionId = remainingAfterClaimFail[0]!.slice(0, -'.jsonl'.length);
 
     await queries.importNative({
       type: 'sessions.importNative',
@@ -735,8 +769,11 @@ test('SessionHistoryQueries serializes colliding cross-provider and cross-profil
       (e) => e.type === 'sessions.nativeImported' && e.requestId === 'codex-retry',
     );
     assert.equal(codexRetry?.type === 'sessions.nativeImported' && codexRetry.ok, true);
+    if (codexRetry?.type === 'sessions.nativeImported' && codexRetry.ok) {
+      assert.equal(codexRetry.session.appSessionId, keptAppSessionId);
+    }
     const filesAfterRetry = readdirSync(providerDir).filter((f) => !filesBeforeCodex.has(f));
-    assert.equal(filesAfterRetry.length, 1);
+    assert.deepEqual(filesAfterRetry, remainingAfterClaimFail);
   } finally {
     if (prevUserData === undefined) delete process.env.DROIDEX_USER_DATA_DIR;
     else process.env.DROIDEX_USER_DATA_DIR = prevUserData;

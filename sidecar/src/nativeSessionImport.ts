@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { createReadStream, existsSync, readdirSync } from 'node:fs';
+import { createReadStream, existsSync, readdirSync, statSync } from 'node:fs';
 import { link, mkdir, open, readdir, stat, unlink, utimes, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -14,6 +14,11 @@ import { nonEmptyEnv, providerSessionsDir } from './droidexPaths.js';
 import { altSessionRoots } from './droidProfiles.js';
 import { errMsg } from './errors.js';
 import { canonicalPath } from './filesystemPaths.js';
+import {
+  hasSessionTag,
+  PROJECT_THREAD_TAG,
+  readAdjacentSessionSettings,
+} from './historySessionFileCache.js';
 import { PERMISSION_SEMANTICS_REVISION } from './permissionSemantics.js';
 import { PROJECT_THREAD_BRIEF_PREFIX } from './projects/projectThreadBrief.js';
 import { codexHome } from './providers/codex/codexHarnessProcesses.js';
@@ -55,6 +60,10 @@ export interface NativeSessionSources {
   opencodeDbPath: string;
   droidMainSessionsDir: string;
   droidAltRoots: readonly { profile: DroidProfile; root: string }[];
+}
+
+export interface NativeSessionLookupOptions {
+  includeUnclaimedExternal?: boolean;
 }
 
 export type NativeSessionLookup = (candidate: {
@@ -1681,16 +1690,21 @@ function queryNewestOpenCodeMessages(
   return collected;
 }
 
-async function importOpenCodeTranscript(
+function importOpenCodeTranscript(
   dbPath: string,
   nativeSessionId: string,
-): Promise<ImportedProviderTranscript> {
+): ImportedProviderTranscript {
   if (!existsSync(dbPath)) {
     throw new Error('OpenCode session database was not found on this machine.');
   }
   const db = new DatabaseSync(dbPath, { readOnly: true });
+  let inTransaction = false;
   try {
     db.exec('PRAGMA busy_timeout = 1000');
+    // Read session, messages, and parts in one SQLite read transaction so
+    // concurrent OpenCode writes cannot mix two revisions of a conversation.
+    db.exec('BEGIN');
+    inTransaction = true;
     const sessionRow = db
       .prepare('SELECT id, title, directory, time_updated, parent_id FROM session WHERE id = ?')
       .get(nativeSessionId) as Record<string, unknown> | undefined;
@@ -1777,10 +1791,6 @@ async function importOpenCodeTranscript(
           });
         }
       }
-
-      if (offset + OPENCODE_PART_BATCH_SIZE < msgRows.length) {
-        await yieldToEventLoop();
-      }
     }
 
     if (!messages.hasUser()) {
@@ -1798,6 +1808,9 @@ async function importOpenCodeTranscript(
         );
       }
     }
+
+    db.exec('COMMIT');
+    inTransaction = false;
 
     if (!messages.hasUser()) {
       throw new Error(`OpenCode session "${nativeSessionId}" has no importable messages.`);
@@ -1817,6 +1830,13 @@ async function importOpenCodeTranscript(
       messageLines: messages.toJsonLines(),
     });
   } finally {
+    if (inTransaction) {
+      try {
+        db.exec('ROLLBACK');
+      } catch {
+        // Ignore rollback failure while closing a read-only handle.
+      }
+    }
     db.close();
   }
 }
@@ -1879,14 +1899,22 @@ async function collectDroidFiles(
   return results;
 }
 
+function compareDroidCanonicalPeers(
+  a: Pick<ScannedDroidFile, 'mtimeMs' | 'path'>,
+  b: Pick<ScannedDroidFile, 'mtimeMs' | 'path'>,
+): number {
+  return b.mtimeMs - a.mtimeMs || a.path.localeCompare(b.path);
+}
+
 function compareDroidFiles(
-  a: Pick<ScannedDroidFile, 'priority' | 'mtimeMs' | 'droidProfile'>,
-  b: Pick<ScannedDroidFile, 'priority' | 'mtimeMs' | 'droidProfile'>,
+  a: Pick<ScannedDroidFile, 'priority' | 'mtimeMs' | 'droidProfile' | 'path'>,
+  b: Pick<ScannedDroidFile, 'priority' | 'mtimeMs' | 'droidProfile' | 'path'>,
 ): number {
   return (
     a.priority - b.priority ||
     b.mtimeMs - a.mtimeMs ||
-    (a.droidProfile ? 1 : 0) - (b.droidProfile ? 1 : 0)
+    (a.droidProfile ? 1 : 0) - (b.droidProfile ? 1 : 0) ||
+    a.path.localeCompare(b.path)
   );
 }
 
@@ -1902,6 +1930,7 @@ function summarizeDroidSessionFile(file: ScannedDroidFile): NativeSessionCandida
   if (start.callingSessionId || start.callingToolUseId) return null;
   if (start.decompSessionType === 'worker' || start.decompSessionType === 'validator') return null;
   if (start.provider && start.provider !== 'droid') return null;
+  if (hasSessionTag(readAdjacentSessionSettings(file.path), PROJECT_THREAD_TAG)) return null;
 
   const title = firstNonEmpty(start.sessionTitle, start.title) ?? `Droid ${file.id.slice(0, 8)}`;
   return {
@@ -1927,48 +1956,59 @@ async function listDroidNativeSessions(
   ];
   const preferredSlug = canonicalCwd ? droidDirectorySlug(canonicalCwd) : null;
   const files = await collectDroidFiles(roots, preferredSlug);
-  const mainFilesById = new Map<string, ScannedDroidFile[]>();
+  const peersByProfileId = new Map<string, ScannedDroidFile[]>();
+  const profileKey = (droidProfile: DroidProfile | undefined, id: string): string =>
+    `${droidProfile ?? ''}:${id}`;
   for (const file of files) {
-    if (file.droidProfile) continue;
-    const bucket = mainFilesById.get(file.id) ?? [];
+    const key = profileKey(file.droidProfile, file.id);
+    const bucket = peersByProfileId.get(key) ?? [];
     bucket.push(file);
-    mainFilesById.set(file.id, bucket);
+    peersByProfileId.set(key, bucket);
+  }
+  for (const bucket of peersByProfileId.values()) {
+    if (bucket.length > 1) bucket.sort(compareDroidCanonicalPeers);
   }
 
   const out: NativeSessionCandidate[] = [];
-  const deferredMain: {
+  const deferred: {
     priority: number;
     mtimeMs: number;
     droidProfile?: DroidProfile;
+    path: string;
     candidate: NativeSessionCandidate;
   }[] = [];
   const resolvedIds = new Set<string>();
   const checkedPaths = new Set<string>();
   let inspected = 0;
 
-  const inspectFile = async (file: ScannedDroidFile): Promise<NativeSessionCandidate | null> => {
-    if (checkedPaths.has(file.path)) return null;
-    checkedPaths.add(file.path);
-    inspected += 1;
-    if (inspected % 16 === 0) await yieldToEventLoop();
-    const candidate = summarizeDroidSessionFile(file);
-    if (!candidate || !matchesFilter(candidate, canonicalCwd, queryLower)) return null;
-    return candidate;
+  const inspectCanonicalPeer = async (
+    peers: readonly ScannedDroidFile[],
+  ): Promise<{ file: ScannedDroidFile; candidate: NativeSessionCandidate } | null> => {
+    for (const peer of peers) {
+      if (inspected >= scanCap) break;
+      if (checkedPaths.has(peer.path)) continue;
+      checkedPaths.add(peer.path);
+      inspected += 1;
+      if (inspected % 16 === 0) await yieldToEventLoop();
+      const candidate = summarizeDroidSessionFile(peer);
+      if (candidate) return { file: peer, candidate };
+    }
+    return null;
   };
 
   const drainDeferredBefore = (cursor: ScannedDroidFile | null): void => {
-    if (deferredMain.length === 0 || out.length >= limit) return;
-    deferredMain.sort(compareDroidFiles);
+    if (deferred.length === 0 || out.length >= limit) return;
+    deferred.sort(compareDroidFiles);
     let kept = 0;
-    for (const entry of deferredMain) {
+    for (const entry of deferred) {
       if (out.length < limit && (cursor === null || compareDroidFiles(entry, cursor) <= 0)) {
         out.push(entry.candidate);
       } else {
-        deferredMain[kept] = entry;
+        deferred[kept] = entry;
         kept += 1;
       }
     }
-    deferredMain.length = kept;
+    deferred.length = kept;
   };
 
   for (const file of files) {
@@ -1977,43 +2017,46 @@ async function listDroidNativeSessions(
     if (resolvedIds.has(file.id) || checkedPaths.has(file.path)) continue;
     // Once we passed priority-0 matching slug dirs for a cwd filter, stop if
     // we've already checked plenty of non-matching directories.
-    if (
-      preferredSlug &&
-      file.priority > 0 &&
-      inspected >= 80 &&
-      out.length + deferredMain.length > 0
-    ) {
+    if (preferredSlug && file.priority > 0 && inspected >= 80 && out.length + deferred.length > 0) {
       break;
     }
 
     if (file.droidProfile) {
-      const mainPeers = mainFilesById.get(file.id);
-      if (mainPeers) {
-        let matchedMain = false;
-        for (const peer of mainPeers) {
-          if (inspected >= scanCap) break;
-          const mainCandidate = await inspectFile(peer);
-          if (mainCandidate) {
-            // Defer Main to its own (priority, mtimeMs) position so an older Main
-            // peer cannot crowd out newer sessions when limit is small.
-            deferredMain.push({
-              priority: peer.priority,
-              mtimeMs: peer.mtimeMs,
-              candidate: mainCandidate,
-            });
-            resolvedIds.add(peer.id);
-            matchedMain = true;
-            break;
-          }
+      const mainPeers = peersByProfileId.get(profileKey(undefined, file.id));
+      const mainWinner = mainPeers ? await inspectCanonicalPeer(mainPeers) : null;
+      if (mainWinner) {
+        resolvedIds.add(file.id);
+        if (matchesFilter(mainWinner.candidate, canonicalCwd, queryLower)) {
+          // Defer Main to its own (priority, mtimeMs) position so an older Main
+          // peer cannot crowd out newer sessions when limit is small.
+          deferred.push({
+            priority: mainWinner.file.priority,
+            mtimeMs: mainWinner.file.mtimeMs,
+            path: mainWinner.file.path,
+            candidate: mainWinner.candidate,
+          });
         }
-        if (matchedMain || inspected >= scanCap) continue;
+        continue;
       }
+      if (inspected >= scanCap) continue;
     }
 
-    const candidate = await inspectFile(file);
-    if (candidate) {
-      out.push(candidate);
-      resolvedIds.add(file.id);
+    const peers = peersByProfileId.get(profileKey(file.droidProfile, file.id)) ?? [file];
+    const winner = await inspectCanonicalPeer(peers);
+    if (!winner) continue;
+    resolvedIds.add(file.id);
+    if (!matchesFilter(winner.candidate, canonicalCwd, queryLower)) continue;
+    const rankedEntry = {
+      priority: Math.min(file.priority, winner.file.priority),
+      mtimeMs: winner.file.mtimeMs,
+      ...(winner.file.droidProfile ? { droidProfile: winner.file.droidProfile } : {}),
+      path: winner.file.path,
+      candidate: winner.candidate,
+    };
+    if (compareDroidFiles(rankedEntry, file) <= 0) {
+      out.push(winner.candidate);
+    } else {
+      deferred.push(rankedEntry);
     }
   }
   drainDeferredBefore(null);
@@ -2034,31 +2077,52 @@ export function locateNativeDroidSessionFile(
         .map((entry) => ({ root: entry.root, droidProfile: entry.profile }))
     : [{ root: sources.droidMainSessionsDir }];
 
-  const findInDir = (dir: string, depth: number): string | null => {
-    if (depth > 4) return null;
+  const matches: ScannedDroidFile[] = [];
+  const collectMatches = (dir: string, depth: number, profile: DroidProfile | undefined): void => {
+    if (depth > 4) return;
     let entries;
     try {
       entries = readdirSync(dir, { withFileTypes: true });
     } catch {
-      return null;
+      return;
     }
     for (const entry of entries) {
       const entryPath = join(dir, entry.name);
-      if (entry.isFile() && entry.name === targetName) return entryPath;
-      if (entry.isDirectory()) {
-        const nested = findInDir(entryPath, depth + 1);
-        if (nested) return nested;
+      if (entry.isFile() && entry.name === targetName) {
+        try {
+          const st = statSync(entryPath);
+          matches.push({
+            path: entryPath,
+            id: nativeSessionId,
+            mtimeMs: st.mtimeMs,
+            size: st.size,
+            ...(profile ? { droidProfile: profile } : {}),
+            priority: 1,
+          });
+        } catch {
+          continue;
+        }
+      } else if (entry.isDirectory()) {
+        collectMatches(entryPath, depth + 1, profile);
       }
     }
-    return null;
   };
 
   for (const { root, droidProfile: profile } of roots) {
     if (!existsSync(root)) continue;
-    const found = findInDir(root, 0);
-    if (found) return { path: found, ...(profile ? { droidProfile: profile } : {}) };
+    collectMatches(root, 0, profile);
   }
-  return null;
+  if (matches.length === 0) return null;
+
+  matches.sort(compareDroidCanonicalPeers);
+  const eligible = matches.find(
+    (file) => file.size >= MIN_SESSION_FILE_BYTES && summarizeDroidSessionFile(file) !== null,
+  );
+  const chosen = eligible ?? matches[0];
+  return {
+    path: chosen.path,
+    ...(chosen.droidProfile ? { droidProfile: chosen.droidProfile } : {}),
+  };
 }
 
 // ── Public API ───────────────────────────────────────────────────────

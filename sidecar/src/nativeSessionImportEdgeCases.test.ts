@@ -1,13 +1,15 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
 
+import { PROJECT_THREAD_TAG } from './historySessionFileCache.js';
 import {
   buildImportedProviderTranscript,
   listNativeSessions,
+  locateNativeDroidSessionFile,
   type NativeSessionSources,
 } from './nativeSessionImport.js';
 import { PROJECT_THREAD_BRIEF_PREFIX } from './projects/projectThreadBrief.js';
@@ -634,6 +636,141 @@ test('Droid duplicate ranking respects limit, OpenCode fallback keeps all text p
     assert.equal(codexImported.title, 'Giant Codex prompt');
     assert.match(codexImported.lines[1] ?? '', /Giant Codex prompt/);
     assert.match(codexImported.lines[1] ?? '', /[truncated]/);
+  } finally {
+    cleanup();
+  }
+});
+
+test('Droid excludes tag-only project threads, aligns canonical duplicate location with listing, and OpenCode imports in a read-only transaction', async () => {
+  const { sources, cleanup } = createFixtureRoot();
+  try {
+    const dirA = join(sources.droidMainSessionsDir, '-Users-dev-aaa-older');
+    const dirZ = join(sources.droidMainSessionsDir, '-Users-dev-zzz-newer');
+    const makeDroid = (id: string, cwd: string, title: string) => [
+      { type: 'session_start', id, cwd, title },
+      {
+        type: 'message',
+        id: 'm1',
+        message: { role: 'user', content: [{ type: 'text', text: 'Question' }] },
+      },
+      {
+        type: 'message',
+        id: 'm2',
+        message: { role: 'assistant', content: [{ type: 'text', text: 'Answer' }] },
+      },
+    ];
+
+    // 1. Tag-only Droid project thread (no brief prefix in JSONL) is excluded.
+    const tagThreadPath = join(dirA, 'droid-tag-thread.jsonl');
+    writeJsonl(
+      tagThreadPath,
+      makeDroid('droid-tag-thread', '/Users/dev/aaa-older', 'Tag-only thread'),
+      1_775_900_050_000,
+    );
+    writeFileSync(
+      tagThreadPath.replace(/\.jsonl$/, '.settings.json'),
+      JSON.stringify({ tags: [{ name: PROJECT_THREAD_TAG }] }),
+      'utf8',
+    );
+
+    // 2. Duplicate Droid ID across workspace dirs: newer eligible copy in zzz-newer wins over older aaa-older.
+    const olderDupPath = join(dirA, 'dup-canonical.jsonl');
+    const newerDupPath = join(dirZ, 'dup-canonical.jsonl');
+    writeJsonl(
+      olderDupPath,
+      makeDroid('dup-canonical', '/Users/dev/aaa-older', 'Older copy'),
+      1_775_900_010_000,
+    );
+    writeJsonl(
+      newerDupPath,
+      makeDroid('dup-canonical', '/Users/dev/zzz-newer', 'Newer copy'),
+      1_775_900_020_000,
+    );
+
+    // 3. Duplicate Droid ID where newer copy is an ineligible tag-only project thread: older eligible copy wins.
+    const ineligibleNewerPath = join(dirA, 'dup-skip-ineligible.jsonl');
+    const eligibleOlderPath = join(dirZ, 'dup-skip-ineligible.jsonl');
+    writeJsonl(
+      ineligibleNewerPath,
+      makeDroid('dup-skip-ineligible', '/Users/dev/aaa-older', 'Ineligible newer'),
+      1_775_900_040_000,
+    );
+    writeFileSync(
+      ineligibleNewerPath.replace(/\.jsonl$/, '.settings.json'),
+      JSON.stringify({ tags: [{ name: PROJECT_THREAD_TAG }] }),
+      'utf8',
+    );
+    writeJsonl(
+      eligibleOlderPath,
+      makeDroid('dup-skip-ineligible', '/Users/dev/zzz-newer', 'Eligible older'),
+      1_775_900_015_000,
+    );
+
+    const listedAll = await listNativeSessions({ provider: 'droid' }, sources);
+    assert.deepEqual(
+      listedAll.map((c) => [c.nativeSessionId, c.title, c.cwd]),
+      [
+        ['dup-canonical', 'Newer copy', '/Users/dev/zzz-newer'],
+        ['dup-skip-ineligible', 'Eligible older', '/Users/dev/zzz-newer'],
+      ],
+    );
+    // Filtering by the older duplicate's cwd must not surface the superseded older copy.
+    const listedOlderCwd = await listNativeSessions(
+      { provider: 'droid', cwd: '/Users/dev/aaa-older' },
+      sources,
+    );
+    assert.deepEqual(listedOlderCwd, []);
+
+    assert.equal(
+      locateNativeDroidSessionFile('dup-canonical', undefined, sources)?.path,
+      newerDupPath,
+    );
+    assert.equal(
+      locateNativeDroidSessionFile('dup-skip-ineligible', undefined, sources)?.path,
+      eligibleOlderPath,
+    );
+
+    // 4. OpenCode multi-batch (>200 messages) import runs cleanly inside a read transaction on a 0o444 DB.
+    const db = createOpenCodeDb(sources.opencodeDbPath);
+    try {
+      db.exec('PRAGMA journal_mode = DELETE');
+      db.prepare(
+        'INSERT INTO session (id, parent_id, title, directory, time_created, time_updated) VALUES (?, NULL, ?, ?, ?, ?)',
+      ).run('oc-tx-ro', 'Read-only tx', '/Users/dev/repo', 1, 1_775_900_060_000);
+      const insMsg = db.prepare(
+        'INSERT INTO message (id, session_id, time_created, data) VALUES (?, ?, ?, ?)',
+      );
+      const insPart = db.prepare(
+        'INSERT INTO part (id, message_id, session_id, time_created, data) VALUES (?, ?, ?, ?, ?)',
+      );
+      db.exec('BEGIN');
+      for (let i = 0; i < 250; i += 1) {
+        const msgId = `m-${String(i).padStart(3, '0')}`;
+        const role = i % 2 === 0 ? 'user' : 'assistant';
+        insMsg.run(msgId, 'oc-tx-ro', 1_000 + i, JSON.stringify({ role }));
+        insPart.run(
+          `p-${String(i).padStart(3, '0')}`,
+          msgId,
+          'oc-tx-ro',
+          1_000 + i,
+          JSON.stringify({ type: 'text', text: `Msg ${String(i)}` }),
+        );
+      }
+      db.exec('COMMIT');
+    } finally {
+      db.close();
+    }
+    chmodSync(sources.opencodeDbPath, 0o444);
+    try {
+      const imported = await buildImportedProviderTranscript(
+        { provider: 'opencode', nativeSessionId: 'oc-tx-ro' },
+        sources,
+      );
+      assert.equal(imported.lines.length, 251);
+      assert.equal(imported.title, 'Read-only tx');
+    } finally {
+      chmodSync(sources.opencodeDbPath, 0o644);
+    }
   } finally {
     cleanup();
   }

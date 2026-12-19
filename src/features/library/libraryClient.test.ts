@@ -79,22 +79,36 @@ test('an older in-flight fetchLibrarySnapshot cannot overwrite a newer direct sn
     await olderForce;
     assert.equal(getCachedLibrarySnapshot()?.profile.name, 'newer-force');
 
-    // 3. Mounted library.changed background refresh errors propagate to subscribers.
+    // 3. Mounted library.changed immediately after setCachedLibrarySnapshot still
+    //    refreshes (e.g. concurrent edit from another window or MCP), and errors propagate.
+    const seen: Array<string | undefined> = [];
     const errors: string[] = [];
     const unsubscribe = subscribeLibrarySnapshot(
-      () => undefined,
+      (snap) => {
+        seen.push(snap?.profile.name);
+      },
       (error) => {
         errors.push(error.message);
       },
     );
     t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() });
     try {
+      setCachedLibrarySnapshot(snapshotFixture('local-mutation'));
       const sentBefore = sent.length;
-      // Advance past MOUNTED_CHANGE_COALESCE_MS * 2 (360ms) since lastDirectSnapshotAt.
-      t.mock.timers.tick(400);
       for (const fn of listeners) fn({ type: 'library.changed' });
       t.mock.timers.tick(200);
       assert.equal(sent.length, sentBefore + 1);
+      emitSnapshot(sent.at(-1)!.requestId, snapshotFixture('other-window-mutation'));
+      await new Promise<void>((resolve) => {
+        setImmediate(resolve);
+      });
+      assert.equal(getCachedLibrarySnapshot()?.profile.name, 'other-window-mutation');
+      assert.equal(seen.at(-1), 'other-window-mutation');
+
+      const sentBeforeErr = sent.length;
+      for (const fn of listeners) fn({ type: 'library.changed' });
+      t.mock.timers.tick(200);
+      assert.equal(sent.length, sentBeforeErr + 1);
       const refreshReq = sent.at(-1)!.requestId;
       for (const fn of listeners) {
         fn({

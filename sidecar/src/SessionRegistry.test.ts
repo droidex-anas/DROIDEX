@@ -597,6 +597,13 @@ test('nativeSessionLookup matches droidProfile and ignores unowned Droid CLI sum
     beforeClaim({ provider: 'droid', nativeSessionId: 'shared-id', droidProfile: 'alt' }),
     undefined,
   );
+  assert.equal(
+    registry.nativeSessionLookup({ includeUnclaimedExternal: true })({
+      provider: 'droid',
+      nativeSessionId: 'shared-id',
+    }),
+    undefined,
+  );
 
   await registry.updateStoredSummary('droid-main', {});
   await registry.updateStoredSummary('droid-alt', {});
@@ -628,6 +635,13 @@ test('nativeSessionLookup ignores pending non-durable summaries until durableSes
   assert.equal(
     registry.nativeSessionLookup()({ provider: 'claude', nativeSessionId: 'claude-pending' }),
     undefined,
+  );
+  assert.equal(
+    registry.nativeSessionLookup({ includeUnclaimedExternal: true })({
+      provider: 'claude',
+      nativeSessionId: 'claude-pending',
+    }),
+    'claude-pending',
   );
 
   durable.add('claude-pending');

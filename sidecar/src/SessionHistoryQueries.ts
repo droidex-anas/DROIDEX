@@ -16,6 +16,7 @@ import {
   locateNativeDroidSessionFile,
   writeImportedProviderTranscriptFile,
   type NativeSessionLookup,
+  type NativeSessionLookupOptions,
   type NativeSessionSources,
 } from './nativeSessionImport.js';
 import type { SessionFileChange } from './sessionFileCache.js';
@@ -28,7 +29,7 @@ export interface SessionHistoryQueriesDependencies {
   searchSessions: (query: string, isStale?: () => boolean) => Promise<HistorySearchReply>;
   resolveSummary: (appSessionId: string) => SessionSummary | undefined;
   whenBootReconciled: () => Promise<void>;
-  nativeSessionLookup: () => NativeSessionLookup;
+  nativeSessionLookup: (options?: NativeSessionLookupOptions) => NativeSessionLookup;
   indexSessionFiles: (change: SessionFileChange | null) => Promise<void>;
   updateStoredSummary: (
     id: string,
@@ -189,14 +190,21 @@ export class SessionHistoryQueries {
     return summary;
   }
 
-  private async claimIndexedImportedSession(
+  private validateIndexedImportedSession(
+    appSessionId: string,
+    missingMessage: string,
+    validateSummary: (summary: SessionSummary) => void,
+  ): void {
+    const indexed = this.d.resolveSummary(appSessionId);
+    if (!indexed) throw new Error(missingMessage);
+    validateSummary(indexed);
+  }
+
+  private async commitImportedSessionClaim(
     appSessionId: string,
     missingMessage: string,
     validateSummary: (summary: SessionSummary) => void,
   ): Promise<SessionSummary> {
-    const indexed = this.d.resolveSummary(appSessionId);
-    if (!indexed) throw new Error(missingMessage);
-    validateSummary(indexed);
     const stored = await this.d.updateStoredSummary(appSessionId, {});
     const session = this.d.resolveSummary(stored?.appSessionId ?? appSessionId);
     if (!session) throw new Error(missingMessage);
@@ -223,15 +231,18 @@ export class SessionHistoryQueries {
     ) {
       throw new Error('A different session with this ID is already tracked in DROIDEX.');
     }
+    const missingMessage = 'This Droid session has no completed conversation to import.';
+    const validateDroid = (summary: SessionSummary): void => {
+      if (summary.provider !== 'droid' || summary.droidProfile !== droidProfile) {
+        throw new Error('This Droid session belongs to a different profile.');
+      }
+    };
     await this.d.indexSessionFiles({ providerSessionId: nativeSessionId, path: located.path });
-    const session = await this.claimIndexedImportedSession(
+    this.validateIndexedImportedSession(nativeSessionId, missingMessage, validateDroid);
+    const session = await this.commitImportedSessionClaim(
       nativeSessionId,
-      'This Droid session has no completed conversation to import.',
-      (summary) => {
-        if (summary.provider !== 'droid' || summary.droidProfile !== droidProfile) {
-          throw new Error('This Droid session belongs to a different profile.');
-        }
-      },
+      missingMessage,
+      validateDroid,
     );
     return { session };
   }
@@ -240,6 +251,32 @@ export class SessionHistoryQueries {
     provider: Exclude<NativeImportProvider, 'droid'>,
     nativeSessionId: string,
   ): Promise<{ session: SessionSummary; alreadyImported?: boolean }> {
+    const missingMessage = 'The imported session could not be indexed.';
+    const validateProvider = (summary: SessionSummary): void => {
+      if (summary.provider !== provider) {
+        throw new Error('A session from another provider already uses this ID in DROIDEX.');
+      }
+    };
+
+    // If a prior attempt already wrote and indexed this transcript before a
+    // durability checkpoint failed, finish claiming that same session rather
+    // than writing a duplicate file (especially for Codex random UUIDs).
+    const unclaimedId = this.d.nativeSessionLookup({ includeUnclaimedExternal: true })({
+      provider,
+      nativeSessionId,
+    });
+    if (unclaimedId) {
+      const unclaimedSummary = this.d.resolveSummary(unclaimedId);
+      if (unclaimedSummary?.provider === provider) {
+        const session = await this.commitImportedSessionClaim(
+          unclaimedId,
+          missingMessage,
+          validateProvider,
+        );
+        return { session };
+      }
+    }
+
     const transcript = await buildImportedProviderTranscript(
       { provider, nativeSessionId },
       this.d.nativeSessionSources,
@@ -256,16 +293,11 @@ export class SessionHistoryQueries {
         path: written.path,
       });
       indexed = true;
-      const session = await this.claimIndexedImportedSession(
+      this.validateIndexedImportedSession(
         transcript.appSessionId,
-        'The imported session could not be indexed.',
-        (summary) => {
-          if (summary.provider !== provider) {
-            throw new Error('A session from another provider already uses this ID in DROIDEX.');
-          }
-        },
+        missingMessage,
+        validateProvider,
       );
-      return { session, ...(written.alreadyExisted ? { alreadyImported: true } : {}) };
     } catch (error) {
       if (!written.alreadyExisted) {
         await unlink(written.path).catch(() => undefined);
@@ -280,6 +312,17 @@ export class SessionHistoryQueries {
       }
       throw error;
     }
+
+    // Keep the written transcript once updateStoredSummary starts:
+    // HistoryPersistence may already have accepted or committed the
+    // app_sessions row, so unlinking on a checkpoint error would leave a
+    // transcript-less chat once durability succeeds.
+    const session = await this.commitImportedSessionClaim(
+      transcript.appSessionId,
+      missingMessage,
+      validateProvider,
+    );
+    return { session, ...(written.alreadyExisted ? { alreadyImported: true } : {}) };
   }
 
   // Reads the stored .jsonl files straight from disk, so the export is

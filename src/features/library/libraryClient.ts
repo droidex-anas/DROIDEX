@@ -38,7 +38,6 @@ let snapshotGeneration = 0;
 let directSnapshotGeneration = 0;
 let defaultSnapshotFetchSeq = 0;
 let runtimeGeneration = 0;
-let lastDirectSnapshotAt = 0;
 let changeTimer: ReturnType<typeof globalThis.setTimeout> | null = null;
 interface LibrarySnapshotSubscriber {
   onSnapshot: (snapshot: LibrarySnapshot | null) => void;
@@ -108,7 +107,6 @@ export function isLibrarySnapshotStale(): boolean {
 }
 
 export function setCachedLibrarySnapshot(next: LibrarySnapshot): void {
-  lastDirectSnapshotAt = Date.now();
   snapshotGeneration += 1;
   directSnapshotGeneration += 1;
   inflightDefaultSnapshot = null;
@@ -153,9 +151,6 @@ function ensureLibraryCacheSubscriptions(): void {
     changeTimer = globalThis.setTimeout(() => {
       changeTimer = null;
       if (snapshotListeners.size === 0) return;
-      if (Date.now() - lastDirectSnapshotAt < MOUNTED_CHANGE_COALESCE_MS * 2) {
-        return;
-      }
       if (!isLibrarySnapshotStale()) return;
       const startedGen = snapshotGeneration;
       const startedRuntime = runtimeGeneration;

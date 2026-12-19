@@ -6,7 +6,7 @@ import {
 } from './history.js';
 import { isAbsolute, relative, resolve } from 'node:path';
 import type { BridgeFeature, DroidProfile, SessionSummary } from '@droidex/protocol';
-import type { NativeSessionLookup } from './nativeSessionImport.js';
+import type { NativeSessionLookup, NativeSessionLookupOptions } from './nativeSessionImport.js';
 import {
   filterSessionListSummaries,
   type SessionListFilterOptions,
@@ -169,7 +169,7 @@ export class SessionRegistry<TLive extends RegisteredSession> {
     return filterSessionListSummaries(projected, options, (summary) => this.isAppOwned(summary));
   }
 
-  nativeSessionLookup(): NativeSessionLookup {
+  nativeSessionLookup(options?: NativeSessionLookupOptions): NativeSessionLookup {
     const byKey = new Map<string, string>();
     const keyFor = (provider: string, id: string, droidProfile?: DroidProfile): string =>
       provider === 'droid' ? `${provider}:${droidProfile ?? ''}:${id}` : `${provider}:${id}`;
@@ -183,6 +183,7 @@ export class SessionRegistry<TLive extends RegisteredSession> {
       const key = keyFor(provider, id, droidProfile);
       if (!byKey.has(key)) byKey.set(key, appSessionId);
     };
+    const includeUnclaimedExternal = Boolean(options?.includeUnclaimedExternal);
     const durableIds = this.dependencies.history.durableSessionIds?.();
     for (const summary of this.mergeCanonicalSummaries().values()) {
       const durablyOwned =
@@ -190,7 +191,7 @@ export class SessionRegistry<TLive extends RegisteredSession> {
         (durableIds
           ? durableIds.has(summary.appSessionId)
           : this.hasPersistedSession(summary.appSessionId));
-      if (!durablyOwned) continue;
+      if (!durablyOwned && !(includeUnclaimedExternal && summary.provider !== 'droid')) continue;
       const profile = summary.provider === 'droid' ? summary.droidProfile : undefined;
       add(summary.provider, summary.appSessionId, summary.appSessionId, profile);
       add(summary.provider, summary.providerSessionId, summary.appSessionId, profile);

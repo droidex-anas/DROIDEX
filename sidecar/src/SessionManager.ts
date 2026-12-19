@@ -785,7 +785,7 @@ export class SessionManager {
       searchSessions: (query, isStale) => this.history.searchSessions(query, isStale),
       resolveSummary: (id) => this.registry.resolveSummary(id),
       whenBootReconciled: () => this.sessionFiles.whenBootReconciled(),
-      nativeSessionLookup: () => this.registry.nativeSessionLookup(),
+      nativeSessionLookup: (options) => this.registry.nativeSessionLookup(options),
       indexSessionFiles: (change) => this.sessionFiles.indexNow(change),
       updateStoredSummary: (id, patch) => this.registry.updateStoredSummary(id, patch),
       emit,

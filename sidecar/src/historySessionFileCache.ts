@@ -42,7 +42,7 @@ export const SESSION_SEARCH_INDEX_FILENAME = 'session-search.sqlite';
 // The tag DROIDEX puts on a Droid session a project starts as a thread. Droid
 // keeps a session's tags in its settings file and copies them to its forks.
 export const DROIDEX_SESSION_TAG = 'droid-control';
-const PROJECT_THREAD_TAG = 'droidex-project-thread';
+export const PROJECT_THREAD_TAG = 'droidex-project-thread';
 
 interface HistorySessionFileCacheOptions {
   now?: () => number;
