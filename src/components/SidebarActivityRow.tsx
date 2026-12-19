@@ -143,6 +143,12 @@ export function ActivityRowActions({
           </Button>
         </>
       );
+    case 'reply':
+      return (
+        <Button size="sm" className={filled} onClick={onReply}>
+          Reply…
+        </Button>
+      );
     // A failed turn has no retry in the chat to send from here.
     case 'failed':
     case 'reports':

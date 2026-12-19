@@ -39,6 +39,7 @@ export function activityReason(status: ActivityStatus, ctx: ActivityContext): st
       return oneLine(ctx.session.interruptReason ?? ctx.digest?.snippet) || 'Failed';
     case 'working':
       return ctx.digest?.activity ?? 'Thinking…';
+    case 'reply':
     case 'review':
       return ctx.digest?.snippet ?? '';
     default:

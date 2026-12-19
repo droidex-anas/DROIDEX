@@ -15,6 +15,7 @@ const BADGE_TONE: Partial<Record<ActivityStatus, ComponentProps<typeof Badge>['t
   input: 'warning',
   plan: 'warning',
   reports: 'warning',
+  reply: 'warning',
   failed: 'danger',
   review: 'accent',
 };

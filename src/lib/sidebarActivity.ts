@@ -10,7 +10,9 @@ import {
 import { sessionAttention, type SessionAttentionKind } from './sessionAttention';
 import { sessionIsLive, sessionIsUnread } from './sessions';
 
-export type ActivityStatus = SessionActivityStatus;
+// Reply reads the chat's transcript, which only this window holds, so the
+// sidecar's statuses leave it out.
+export type ActivityStatus = SessionActivityStatus | 'reply';
 
 export const ACTIVITY_LABELS: Record<ActivityStatus, string> = {
   working: 'Working',
@@ -20,6 +22,7 @@ export const ACTIVITY_LABELS: Record<ActivityStatus, string> = {
   reports: 'Reports waiting',
   failed: 'Failed',
   interrupted: 'Interrupted',
+  reply: 'Awaiting your reply',
   review: 'Ready to review',
   ready: 'Recent',
   settled: 'Settled',
@@ -31,14 +34,17 @@ export interface ActivitySignals {
   planReview?: boolean;
   unread: boolean;
   settledAt?: number;
+  // The model's last turn ended on a question to the user.
+  awaitingReply?: boolean;
   // Every linked pull request is merged or closed.
   prDone?: boolean;
   // The user reopened the chat after its pull requests closed.
   reopened?: boolean;
 }
 
-/** The signals behind a chat's sidebar status: what the store and the saved
-    settle markers hold. */
+/** The signals behind a chat's sidebar status that the store and the saved
+    settle markers hold. The Activity view adds awaitingReply, which only it
+    works out while it is on screen. */
 export function chatActivitySignals(
   session: SessionSummary,
   state: Pick<
@@ -88,6 +94,7 @@ export function sessionActivityStatus(
   if (signals.settledAt !== undefined && session.updatedAt <= signals.settledAt) return 'settled';
   if (session.phase === 'failed') return 'failed';
   if (session.interruptReason) return 'interrupted';
+  if (signals.awaitingReply) return 'reply';
   if (signals.unread) return 'review';
   if (signals.prDone && !signals.reopened) return 'settled';
   return 'ready';
@@ -112,6 +119,7 @@ export function activitySection(status: ActivityStatus): ActivitySection {
     case 'plan':
     case 'reports':
     case 'failed':
+    case 'reply':
       return 'attention';
     case 'review':
     case 'working':
@@ -142,6 +150,7 @@ export function inActivityScope(
     case 'reports':
       return true;
     case 'failed':
+    case 'reply':
       return age <= 30 * DAY;
     default:
       return age <= 7 * DAY;

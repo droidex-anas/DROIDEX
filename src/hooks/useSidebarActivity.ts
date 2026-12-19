@@ -118,9 +118,14 @@ export function useSidebarActivity(
         },
         { settled: preferences.settled, reopened: preferences.reopened },
       );
-      return session.appSessionId === heldId ? { ...signals, unread: true } : signals;
+      return {
+        ...signals,
+        awaitingReply: freshDigest(digests, session)?.awaitingReply ?? false,
+        unread: signals.unread || session.appSessionId === heldId,
+      };
     },
     [
+      digests,
       pendingPermissions,
       pendingQuestions,
       pendingSecrets,
