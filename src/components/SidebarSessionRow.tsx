@@ -19,7 +19,8 @@ import { isEmbedded } from '../lib/embed';
 import { endPlaceDrag, startPlaceDrag } from '../features/tabs/tileDrag';
 import { reasoningEffortLabel } from '../lib/reasoningEffort';
 import type { RowMenuAnchor } from '../hooks/useSidebarRowActions';
-import type { SessionSummary, SessionActivityStatus, ReasoningEffort } from '@droidex/protocol';
+import type { SessionSummary, ReasoningEffort } from '@droidex/protocol';
+import type { ActivityStatus } from '../lib/sidebarActivity';
 import type { SessionAttentionKind } from '../lib/sessionAttention';
 import { ActivityStatusGlyph, ActivityToggleGlyph } from './ActivityStatusGlyph';
 import { TitleSweep } from './ui/TitleSweep';
@@ -55,19 +56,33 @@ const HOVER_ACTION =
 const hoverInset = 'calc(var(--size-icon-md) / 2)';
 
 // A blocked chat cannot move until the user acts, so list rows still mark it.
-const WAITING_ON_USER: ReadonlySet<SessionActivityStatus> = new Set(['approval', 'input', 'plan']);
+const WAITING_ON_USER: ReadonlySet<ActivityStatus> = new Set(['approval', 'input', 'plan']);
+
+// What a two-line inbox row says in its time slot, besides "Working", while
+// the state matters more than when it changed.
+const STATUS_WORD: Partial<Record<ActivityStatus, string>> = {
+  approval: 'Approval',
+  input: 'Input',
+  review: 'Done',
+};
 
 // Hover-swapped slots hide while the row's own hover controls take their place.
 const HIDE_ON_HOVER = 'group-hover:invisible group-focus-within:invisible';
 
-// Sits in the row's trailing slot, where the "..." menu trigger takes its
-// place on hover.
-function HarnessMark({ provider, label }: { provider: Provider; label: string }) {
+function HarnessMark({
+  provider,
+  label,
+  className = '',
+}: {
+  provider: Provider;
+  label: string;
+  className?: string;
+}) {
   return (
     <span
       role="img"
       aria-label={label}
-      className={`harness-mark flex w-icon-md shrink-0 justify-center text-muted ${HIDE_ON_HOVER}`}
+      className={`harness-mark flex w-icon-md shrink-0 justify-center text-muted ${className}`}
     >
       <ModelIcon provider={provider} size={14} />
     </span>
@@ -85,15 +100,17 @@ export interface SessionRowProps {
   // The chat's own turn is idle but at least one of its agents is still working.
   agentsWorking: boolean;
   attention: SessionAttentionKind | null;
-  activityStatus: SessionActivityStatus;
+  activityStatus: ActivityStatus;
   modelLabel: string;
   // The effort the shown model can actually run; unset stays provider-managed.
   modelReasoningEffort?: ReasoningEffort;
   workspace: SessionWorkspaceContext;
+  // Activity view: the row leads with its status mark.
+  inbox: boolean;
   // Activity view only: a second line saying why the chat is listed.
   detail?: string;
   // Linked pull request state, with its check rollup as the icon's dot. List
-  // rows lead with it; inbox rows show it beside the title.
+  // rows lead with it; inbox rows show it beside the harness mark.
   pr?: { watching?: boolean; kind: PrKind; checks?: PrChecksRollup | null };
   // A chat a design send created, which opens as a design.
   design: boolean;
@@ -126,6 +143,7 @@ export function areSessionRowPropsEqual(prev: SessionRowProps, next: SessionRowP
     prev.modelLabel === next.modelLabel &&
     prev.modelReasoningEffort === next.modelReasoningEffort &&
     prev.workspace === next.workspace &&
+    prev.inbox === next.inbox &&
     prev.detail === next.detail &&
     prev.session.droidProfile === next.session.droidProfile &&
     prev.session.reasoningEffort === next.session.reasoningEffort &&
@@ -167,6 +185,7 @@ export const SessionRow = memo(function SessionRow({
   modelLabel,
   modelReasoningEffort,
   workspace,
+  inbox,
   detail,
   pr,
   design,
@@ -200,9 +219,9 @@ export const SessionRow = memo(function SessionRow({
   }, []);
   const [marqueePx, setMarqueePx] = useState(0);
   const timeLabel = formatRelativeTime(session.updatedAt, now);
-  // Every row names the harness in the trailing slot. Inbox rows lead with
-  // their state and add a second line saying why the chat is listed.
-  const inbox = detail !== undefined;
+  // Every row names the harness. Inbox rows lead with their state, and those
+  // waiting on the user or just finished add a second line saying why.
+  const twoLine = detail !== undefined;
   // The main agent sleeps through a wave of agents and wakes when it finishes,
   // so a chat with no turn of its own in flight can still be working. It keeps
   // the spinning mark and says what is true when the label is read out.
@@ -212,11 +231,13 @@ export const SessionRow = memo(function SessionRow({
   // ultra turn, and a wave of agents, which is where that level does its work.
   const ultra = working && (agentsAlone || session.reasoningEffort === 'ultra');
   const settled = activityStatus === 'settled';
-  const hoverTop = inbox ? 'calc(10px + var(--line-height-body) / 2)' : undefined;
+  const hoverTop = twoLine ? 'calc(10px + var(--line-height-body) / 2)' : undefined;
   const harnessMark = (
     <HarnessMark
       provider={PROVIDER_MARKS[session.provider]}
       label={`${PROVIDER_LABELS[session.provider]} chat`}
+      // On one line the "..." menu trigger takes the mark's place on hover.
+      className={twoLine ? '' : HIDE_ON_HOVER}
     />
   );
   const accountMark = <AccountMark profile={session.droidProfile} />;
@@ -432,7 +453,7 @@ export const SessionRow = memo(function SessionRow({
               anchorPoint: { x: e.clientX, y: e.clientY },
             });
           }}
-          className={`flex w-full cursor-pointer ${inbox ? 'items-start py-2.5' : 'items-center py-2'} gap-2.5 rounded-md px-3 text-left transition-colors ${
+          className={`flex w-full cursor-pointer ${twoLine ? 'items-start py-2.5' : 'items-center py-2'} gap-2.5 rounded-md px-3 text-left transition-colors ${
             active ? 'bg-active' : 'hover:bg-elevated'
           }`}
         >
@@ -441,7 +462,7 @@ export const SessionRow = memo(function SessionRow({
             The ultra shimmer sits on the slot, not the spinner: it and the spin
             are both `animation` shorthands and would overwrite each other. */}
           <span
-            style={inbox ? { height: 'var(--line-height-body)' } : undefined}
+            style={twoLine ? { height: 'var(--line-height-body)' } : undefined}
             className={`flex w-icon-md shrink-0 items-center justify-center ${
               ultra ? 'effort-dot-ultra ' : ''
             }${active ? 'text-primary' : 'text-secondary group-hover:text-primary'}`}
@@ -449,7 +470,7 @@ export const SessionRow = memo(function SessionRow({
             {leadingMark()}
           </span>
           {unread && <span className="sr-only">Unread:</span>}
-          {inbox ? (
+          {twoLine ? (
             <span className="min-w-0 flex-1">
               <span
                 style={{ height: 'var(--line-height-body)' }}
@@ -460,18 +481,19 @@ export const SessionRow = memo(function SessionRow({
                 <Suspense fallback={null}>
                   <AutomationSessionBadge appSessionId={session.appSessionId} />
                 </Suspense>
-                {prIcon}
-                {harnessMark}
+                {/* The "..." menu trigger takes this slot on hover. */}
+                <span className={`shrink-0 text-caption tabular-nums ${timeTone} ${HIDE_ON_HOVER}`}>
+                  {working ? 'Working' : (STATUS_WORD[activityStatus] ?? timeLabel)}
+                </span>
               </span>
-              {/* While the chat works its live activity shimmers across the whole
-                line; otherwise the reason shares it with the time. */}
+              {/* Where the chat runs and why it is listed; while it works, its
+                live activity shimmers. */}
               <span className="mt-1 flex min-w-0 items-center gap-2 text-caption text-muted">
                 <span className={`min-w-0 flex-1 truncate ${working ? 'shimmer-text' : ''}`}>
-                  {detail}
+                  {workspace.kind === 'none' ? detail : `${workspace.workspaceName} · ${detail}`}
                 </span>
-                {!working && (
-                  <span className={`shrink-0 tabular-nums ${timeTone}`}>{timeLabel}</span>
-                )}
+                {prIcon}
+                {harnessMark}
               </span>
             </span>
           ) : (
@@ -482,6 +504,7 @@ export const SessionRow = memo(function SessionRow({
                 <AutomationSessionBadge appSessionId={session.appSessionId} />
               </Suspense>
               <span className="ml-1 flex shrink-0 items-center gap-2">
+                {inbox && prIcon}
                 <span className={`w-8 text-right text-caption tabular-nums ${timeTone}`}>
                   {timeLabel}
                 </span>

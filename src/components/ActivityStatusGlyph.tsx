@@ -1,4 +1,5 @@
 import {
+  ChatText,
   CircleAlert,
   CircleCheck,
   CircleCheckFilled,
@@ -7,20 +8,23 @@ import {
   CircleHalf,
   CirclePause,
   Clock,
+  Hierarchy,
   Plan,
   Queued,
   RotateCcw,
+  ShieldCheck,
   type IconComponent,
 } from '@droidex/icons';
-import type { SessionActivityStatus } from '@droidex/protocol';
-import { ACTIVITY_LABELS } from '../lib/sidebarActivity';
+import { ACTIVITY_LABELS, type ActivityStatus } from '../lib/sidebarActivity';
 
-export type GlyphStatus = SessionActivityStatus | 'queued' | 'waiting';
+export type GlyphStatus = ActivityStatus | 'queued' | 'waiting';
 const LABELS: Record<GlyphStatus, string> = {
   ...ACTIVITY_LABELS,
   queued: 'Queued',
   waiting: 'Waiting',
 };
+// Colour only where the user is needed or something is new: warning while a
+// chat is blocked on them, danger for a failure, accent for finished work.
 const TONE: Record<GlyphStatus, string> = {
   queued: 'text-muted',
   waiting: 'text-muted',
@@ -30,10 +34,8 @@ const TONE: Record<GlyphStatus, string> = {
   plan: 'text-warning',
   reports: 'text-warning',
   failed: 'text-danger',
-  interrupted: 'text-warning',
-  reply: 'text-accent',
+  interrupted: 'text-muted',
   review: 'text-accent',
-  ship: 'text-warning',
   ready: 'text-muted',
   settled: 'text-success',
 };
@@ -42,21 +44,19 @@ const ICON: Record<GlyphStatus, IconComponent> = {
   queued: Queued,
   waiting: Clock,
   working: CircleDot,
-  approval: Clock,
-  input: Clock,
+  approval: ShieldCheck,
+  input: ChatText,
   plan: Plan,
-  reports: Clock,
+  reports: Hierarchy,
   failed: CircleAlert,
   interrupted: CirclePause,
-  reply: CircleHalf,
   review: CircleHalf,
-  ship: CircleHalf,
   ready: CircleDashed,
   settled: CircleCheckFilled,
 };
 
 /** The mark a status carries, for a badge that names it beside the mark. */
-export function activityIcon(status: SessionActivityStatus): IconComponent {
+export function activityIcon(status: ActivityStatus): IconComponent {
   return ICON[status];
 }
 

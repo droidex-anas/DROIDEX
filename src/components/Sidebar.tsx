@@ -19,7 +19,7 @@ import { SidebarCustomize } from './SidebarCustomize';
 import { SidebarPullRequests } from './SidebarPullRequests';
 import { SidebarActivity } from './SidebarActivity';
 import { useSidebarActivity } from '../hooks/useSidebarActivity';
-import { compareSidebarSessions, matchesActivityFilter } from '../lib/sidebarActivity';
+import { compareSidebarSessions } from '../lib/sidebarActivity';
 import { SidebarWorkspaceList } from './SidebarWorkspaceList';
 import {
   chatDisplayTitle,
@@ -137,8 +137,8 @@ export default function Sidebar({
     };
   }, [documentVisible]);
 
-  const activity = useSidebarActivity(state, now);
-  const { preferences, view, statusFor, reasonFor, inScope } = activity;
+  const activity = useSidebarActivity(state);
+  const { preferences, view, statusFor, sectionFor, reasonFor, inScope } = activity;
   const activeId = state.activeAppSessionId;
   const lastSeen = state.sessionLastSeen;
   const chatMetadata = state.chatMetadata;
@@ -194,10 +194,14 @@ export default function Sidebar({
   // Remote's launch card follows the welcome card into the same slot.
   const remoteLaunch = useRemoteLaunchCard(welcomeVisible);
 
+  // The Activity view sorts its sections newest first and shows every one, so
+  // the ordering and status filter apply only to the other views.
+  const inbox = view === 'activity';
+  const order = inbox ? 'recent' : preferences.order;
+  const filter = inbox ? 'all' : preferences.filter;
   const compareRows = useCallback(
-    (a: SessionSummary, b: SessionSummary) =>
-      compareSidebarSessions(a, b, preferences.order, chatMetadata),
-    [preferences.order, chatMetadata],
+    (a: SessionSummary, b: SessionSummary) => compareSidebarSessions(a, b, order, chatMetadata),
+    [order, chatMetadata],
   );
   // The Activity view is an inbox, so it also drops chats that aged out of
   // scope; the count feeds a footer pointing at Workspaces.
@@ -207,8 +211,8 @@ export default function Sidebar({
       .filter(Boolean)
       .filter(isListedChat)
       .filter((m) => !isChatHidden(chatMetadata[m.appSessionId]) && (!unreadOnly || isUnread(m)))
-      .filter((m) => matchesActivityFilter(statusFor(m), preferences.filter));
-    const inScope = view === 'activity' ? listed.filter((m) => activity.inScope(m, now)) : listed;
+      .filter((m) => filter === 'all' || sectionFor(m) === filter);
+    const inScope = inbox ? listed.filter((m) => activity.inScope(m, now)) : listed;
     return {
       visibleSessions: inScope.sort(compareRows),
       agedOutCount: listed.length - inScope.length,
@@ -219,10 +223,10 @@ export default function Sidebar({
     chatMetadata,
     unreadOnly,
     isUnread,
-    statusFor,
-    preferences.filter,
+    sectionFor,
+    filter,
     compareRows,
-    view,
+    inbox,
     inScope,
     now,
   ]);
@@ -243,7 +247,7 @@ export default function Sidebar({
         },
       )
         .map((ws) => ({ ...ws, sessions: ws.sessions.sort(compareRows) }))
-        .filter((ws) => (!unreadOnly && preferences.filter === 'all') || ws.sessions.length > 0),
+        .filter((ws) => (!unreadOnly && filter === 'all') || ws.sessions.length > 0),
     };
   }, [
     view,
@@ -253,7 +257,7 @@ export default function Sidebar({
     state.earlierSessionsByCwd,
     compareRows,
     unreadOnly,
-    preferences.filter,
+    filter,
   ]);
 
   const handleSelectSession = useCallback(
@@ -316,7 +320,8 @@ export default function Sidebar({
   const workspaceContextForCwd = useSessionWorkspaceContexts(workspaceScopes);
   const renderRow = (m: SessionSummary) => {
     const status = statusFor(m);
-    const inbox = view === 'activity';
+    const section = inbox ? sectionFor(m) : null;
+    const twoLine = section === 'attention' || section === 'review' || section === 'working';
     const model = sessionModelDisplay(m, {
       models: state.models,
       providerStatuses: state.providerStatuses,
@@ -334,7 +339,8 @@ export default function Sidebar({
         modelLabel={model.modelLabel}
         modelReasoningEffort={model.reasoningEffort}
         workspace={workspaceContextForCwd(m.cwd)}
-        detail={inbox ? reasonFor(m, status) || ACTIVITY_LABELS[status] : undefined}
+        inbox={inbox}
+        detail={twoLine ? reasonFor(m, status) || ACTIVITY_LABELS[status] : undefined}
         // The PR view already names the PR in its group header.
         pr={
           view === 'pull-requests'
@@ -453,15 +459,14 @@ export default function Sidebar({
             {unreadOnly && unreadCount === 0 && (
               <div className="px-3 pt-2 pb-1 text-caption text-muted">No unread sessions.</div>
             )}
-            {view === 'activity' ? (
+            {inbox ? (
               <SidebarActivity
                 key={preferences.limit}
                 sessions={visibleSessions}
                 activeAppSessionId={state.activeAppSessionId}
-                statusFor={statusFor}
+                sectionFor={sectionFor}
                 renderRow={renderRow}
                 limit={preferences.limit}
-                showSettled={preferences.filter === 'settled'}
                 hiddenCount={agedOutCount}
               />
             ) : view === 'pull-requests' ? (
@@ -480,7 +485,7 @@ export default function Sidebar({
                 workspaces={workspaces}
                 chatSessions={chatSessions}
                 pinnedSessions={pinnedSessions}
-                isFiltered={unreadOnly || preferences.filter !== 'all'}
+                isFiltered={unreadOnly || filter !== 'all'}
                 hideEmptyChats={state.mainView === 'project'}
                 activeAppSessionId={state.activeAppSessionId}
                 renderRow={renderRow}

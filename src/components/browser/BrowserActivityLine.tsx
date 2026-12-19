@@ -7,8 +7,9 @@ import { browserStepLabel } from '../../lib/browserTools';
 import { transcriptEventIsVisible } from '../../lib/childSessions';
 import { wrapTabFocus } from '../../lib/focusTrap';
 import { sessionAttention } from '../../lib/sessionAttention';
-import type { SessionActivityStatus, SessionSummary, TranscriptEvent } from '@droidex/protocol';
+import type { SessionSummary, TranscriptEvent } from '@droidex/protocol';
 import { formatDuration } from '../../lib/tools';
+import type { ActivityStatus } from '../../lib/sidebarActivity';
 
 import { ActivityStatusGlyph } from '../ActivityStatusGlyph';
 import { FeedItemView } from '../chat';
@@ -49,7 +50,7 @@ export function BrowserActivityLine({ appSessionId }: { appSessionId: string }) 
   const steerCount = useStoreSelector(
     (state) => sessionOf(state.sessions, appSessionId)?.pendingSteers?.length ?? 0,
   );
-  const status = useStoreSelector((state): SessionActivityStatus => {
+  const status = useStoreSelector((state): ActivityStatus => {
     const attention = sessionAttention(
       appSessionId,
       state.pendingPermissions,

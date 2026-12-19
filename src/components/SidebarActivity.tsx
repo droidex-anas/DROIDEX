@@ -1,20 +1,26 @@
 import { useSidebarPagination } from '../hooks/useSidebarPagination';
 import { useState, type ReactNode } from 'react';
 import { LayoutGroup } from 'framer-motion';
-import type { SessionSummary, SessionActivityStatus } from '@droidex/protocol';
-import { ACTIVITY_GROUPS } from '../lib/sidebarActivity';
+import type { SessionSummary } from '@droidex/protocol';
+import { ACTIVITY_SECTIONS, type ActivitySection } from '../lib/sidebarActivity';
 import { SidebarSectionHeading } from './SidebarSectionHeading';
 import { SidebarMovingRow, SidebarSessionList, sidebarOrder } from './SidebarSessionList';
 
 interface Props {
   sessions: SessionSummary[];
   activeAppSessionId: string | null;
-  statusFor: (session: SessionSummary) => SessionActivityStatus;
+  sectionFor: (session: SessionSummary) => ActivitySection;
   renderRow: (session: SessionSummary) => ReactNode;
   limit: number;
-  showSettled: boolean;
   // Chats aged out of the inbox; they stay reachable from Workspaces.
   hiddenCount: number;
+}
+
+// Settled is out of the way until asked for. A few working chats are worth
+// watching; past that the section folds to a count.
+function startsOpen(section: ActivitySection, rows: number): boolean {
+  if (section === 'settled') return false;
+  return section !== 'working' || rows <= 3;
 }
 
 // An inbox: chats grouped by what they need from the user, most urgent first.
@@ -22,18 +28,17 @@ interface Props {
 export function SidebarActivity({
   sessions,
   activeAppSessionId,
-  statusFor,
+  sectionFor,
   renderRow,
   limit,
-  showSettled,
   hiddenCount,
 }: Props) {
   const [openGroups, setOpenGroups] = useState<Partial<Record<string, boolean>>>({});
   const { defaultVisibleCount, visibleCountFor, showMore, showLess } = useSidebarPagination(limit);
   const [shownAt] = useState(Date.now);
-  const groups = ACTIVITY_GROUPS.map((group) => ({
+  const groups = ACTIVITY_SECTIONS.map((group) => ({
     group,
-    rows: sessions.filter((session) => group.statuses.includes(statusFor(session))),
+    rows: sessions.filter((session) => sectionFor(session) === group.key),
   }));
   const order = sidebarOrder(groups.map(({ rows }) => rows));
   // A chat that changes state moves to another group. The groups are separate
@@ -59,30 +64,34 @@ export function SidebarActivity({
         )}
         {groups.map(({ group, rows }) => {
           if (rows.length === 0) return null;
-          // Settled starts folded away unless the view asks to show it.
-          const open = openGroups[group.label] ?? (group.label !== 'Settled' || showSettled);
+          // A folded group would hide the chat on screen.
+          const open =
+            openGroups[group.key] ??
+            (startsOpen(group.key, rows.length) ||
+              rows.some((session) => session.appSessionId === activeAppSessionId));
           return (
-            <section key={group.label} aria-label={group.label}>
+            <section key={group.key} aria-label={group.label}>
               <SidebarSectionHeading
                 label={group.label}
                 open={open}
                 count={rows.length}
+                working={group.key === 'working'}
                 onToggle={() => {
-                  setOpenGroups({ ...openGroups, [group.label]: !open });
+                  setOpenGroups({ ...openGroups, [group.key]: !open });
                 }}
               />
               {open && (
                 <SidebarSessionList
                   sessions={rows}
                   activeAppSessionId={activeAppSessionId}
-                  visibleCount={visibleCountFor(group.label)}
+                  visibleCount={visibleCountFor(group.key)}
                   defaultVisibleCount={defaultVisibleCount}
                   renderRow={renderMovingRow}
                   onShowMore={() => {
-                    showMore(group.label);
+                    showMore(group.key);
                   }}
                   onShowLess={() => {
-                    showLess(group.label);
+                    showLess(group.key);
                   }}
                 />
               )}

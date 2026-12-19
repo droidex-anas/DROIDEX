@@ -3,10 +3,9 @@ import {
   type PermissionRequest,
   type SessionQuestion,
   type SessionSummary,
-  type SessionActivityStatus,
 } from '@droidex/protocol';
-import type { GitDiffStat } from '../types/vcs';
 import type { ActivityDigest } from './activityDigest';
+import type { ActivityStatus } from './sidebarActivity';
 import type { PendingSecret } from '../hooks/storeSessionInteractions';
 import { secretAsk } from './secrets';
 
@@ -16,13 +15,12 @@ export interface ActivityContext {
   question?: SessionQuestion;
   secret?: PendingSecret;
   digest?: ActivityDigest;
-  diff?: GitDiffStat;
 }
 
-// One line under the title saying why a chat is where it is in the inbox:
+// Why a chat is where it is in the inbox, for the caption under its title:
 // the command waiting for approval, the question the model asked, the file it
-// is editing, or the changes sitting uncommitted.
-export function activityReason(status: SessionActivityStatus, ctx: ActivityContext): string {
+// is editing, or the last thing it said.
+export function activityReason(status: ActivityStatus, ctx: ActivityContext): string {
   switch (status) {
     case 'approval':
       if (ctx.permission) return join('Approve', ctx.permission.detail || ctx.permission.title);
@@ -38,15 +36,9 @@ export function activityReason(status: SessionActivityStatus, ctx: ActivityConte
     case 'failed':
       if (ctx.session.usageLimit) return 'Usage limit reached';
       return join('Failed', ctx.session.interruptReason ?? ctx.digest?.snippet);
-    case 'interrupted':
-      return ctx.session.interruptReason ?? 'Turn was interrupted';
     case 'working':
       return ctx.digest?.activity ?? 'Thinking…';
-    case 'ship':
-      return ctx.diff ? diffSummary(ctx.diff) : '';
-    case 'reply':
     case 'review':
-    case 'ready':
       return ctx.digest?.snippet ?? '';
     default:
       return '';
@@ -56,9 +48,4 @@ export function activityReason(status: SessionActivityStatus, ctx: ActivityConte
 function join(head: string, tail?: string): string {
   const rest = tail?.replace(/\s+/g, ' ').trim();
   return rest ? `${head} · ${rest}` : head;
-}
-
-function diffSummary(diff: GitDiffStat): string {
-  const files = `${String(diff.files)} file${diff.files === 1 ? '' : 's'} uncommitted`;
-  return `${files} · +${String(diff.additions)} −${String(diff.deletions)}`;
 }

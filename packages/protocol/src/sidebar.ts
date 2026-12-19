@@ -24,9 +24,7 @@ export const SESSION_ACTIVITY_STATUSES = [
   'reports',
   'failed',
   'interrupted',
-  'reply',
   'review',
-  'ship',
   'ready',
   'settled',
 ] as const;

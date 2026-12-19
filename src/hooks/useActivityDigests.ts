@@ -22,12 +22,7 @@ function persist(digests: Record<string, ActivityDigest> | null): void {
 }
 
 function same(x: ActivityDigest, y: ActivityDigest): boolean {
-  return (
-    x.at === y.at &&
-    x.modelSpokeLast === y.modelSpokeLast &&
-    x.snippet === y.snippet &&
-    x.activity === y.activity
-  );
+  return x.at === y.at && x.snippet === y.snippet && x.activity === y.activity;
 }
 
 // `enabled` gates the transcript walk so a hidden inbox costs nothing per

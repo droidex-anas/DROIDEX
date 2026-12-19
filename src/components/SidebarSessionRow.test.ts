@@ -41,6 +41,7 @@ function makeProps(overrides: Partial<SessionRowProps> = {}): SessionRowProps {
     activityStatus: 'ready',
     modelLabel: 'Model Alpha',
     workspace: NO_WORKSPACE,
+    inbox: false,
     design: false,
     renaming: false,
     now: 5_000,
@@ -205,29 +206,48 @@ test('SessionRow: a working list row puts its spinner before its PR', () => {
   assert.ok(spinner >= 0 && pr > spinner);
 });
 
-test('SessionRow: inbox rows name the harness and show the reason beside the time', () => {
-  const html = render(makeProps({ detail: 'Ready to start', activityStatus: 'plan', now: 60_000 }));
+test('SessionRow: inbox rows name the harness, the workspace and the reason, and the time', () => {
+  const html = render(
+    makeProps({
+      inbox: true,
+      detail: 'Ready to start',
+      activityStatus: 'plan',
+      workspace: { kind: 'workspace', workspaceCwd: '/repo/app', workspaceName: 'app' },
+      now: 60_000,
+    }),
+  );
   assert.match(html, /aria-label="Droid chat"/);
-  assert.match(html, />Ready to start</);
+  assert.match(html, />app · Ready to start</);
   assert.match(html, />now</);
 });
 
-test('SessionRow: a working inbox row shimmers its activity instead of the time', () => {
-  const html = render(
-    makeProps({ detail: 'Editing files', activityStatus: 'working', running: true, now: 60_000 }),
+test('SessionRow: an inbox row waiting on the user or working names its state instead of the time', () => {
+  const approval = render(
+    makeProps({ inbox: true, detail: 'Approve · rm', activityStatus: 'approval', now: 60_000 }),
   );
-  assert.match(html, /shimmer-text">Editing files</);
-  assert.doesNotMatch(html, />now</);
+  assert.match(approval, />Approval</);
+  assert.doesNotMatch(approval, />now</);
+  const working = render(
+    makeProps({
+      inbox: true,
+      detail: 'Editing files',
+      activityStatus: 'working',
+      running: true,
+      now: 60_000,
+    }),
+  );
+  assert.match(working, /shimmer-text">Editing files</);
+  assert.match(working, />Working</);
+  assert.doesNotMatch(working, />now</);
 });
 
 test('activity status changes invalidate the row memo and expose readable status text', () => {
-  // Inbox rows (with a detail line) are the ones that draw a status glyph.
-  const props = makeProps({ ...STABLE, detail: 'Finished' });
+  const props = makeProps({ ...STABLE, inbox: true, detail: 'Finished' });
   assert.equal(areSessionRowPropsEqual(props, { ...props }), true);
   for (const activityStatus of ['review', 'failed'] as const) {
     const next = { ...props, activityStatus };
     assert.equal(areSessionRowPropsEqual(props, next), false);
-    const label = activityStatus === 'review' ? 'Needs review' : 'Failed';
+    const label = activityStatus === 'review' ? 'Ready to review' : 'Failed';
     const html = render(next);
     assert.ok(html.includes(`aria-label="${label}"`));
   }

@@ -1,24 +1,21 @@
 import type { ComponentProps } from 'react';
 import { FolderOpen, Worktree } from '@droidex/icons';
-import type { ProviderKind, ReasoningEffort, SessionActivityStatus } from '@droidex/protocol';
+import type { ProviderKind, ReasoningEffort } from '@droidex/protocol';
 import type { SessionWorkspaceContext } from '../lib/workspaces';
 import { reasoningEffortLabel } from '../lib/reasoningEffort';
-import { ACTIVITY_LABELS } from '../lib/sidebarActivity';
+import { ACTIVITY_LABELS, type ActivityStatus } from '../lib/sidebarActivity';
 import { PROVIDER_LABELS, PROVIDER_MARKS } from '../features/providers/providerIdentity';
 import { activityIcon } from './ActivityStatusGlyph';
 import { ModelIcon } from './ModelIcon';
 import { Badge } from './ui/Badge';
 import { HoverCard, HoverCardFact } from './ui/HoverCard';
 
-const BADGE_TONE: Partial<Record<SessionActivityStatus, ComponentProps<typeof Badge>['tone']>> = {
+const BADGE_TONE: Partial<Record<ActivityStatus, ComponentProps<typeof Badge>['tone']>> = {
   approval: 'warning',
   input: 'warning',
   plan: 'warning',
   reports: 'warning',
-  interrupted: 'warning',
-  ship: 'warning',
   failed: 'danger',
-  reply: 'accent',
   review: 'accent',
 };
 
@@ -40,7 +37,7 @@ export function SidebarSessionHoverCard({
   modelLabel: string;
   reasoningEffort: ReasoningEffort | undefined;
   fastMode: boolean;
-  activityStatus: SessionActivityStatus;
+  activityStatus: ActivityStatus;
   workspace: SessionWorkspaceContext;
 }) {
   const effort = reasoningEffort && reasoningEffortLabel(reasoningEffort, provider);
