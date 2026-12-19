@@ -14,9 +14,11 @@ test('an earlier lead joins the feed only once the newer chat is read to its fir
   assert.equal(firstShownChat([loaded, paged, loaded]), 1);
 });
 
-test('a newer chat whose first page has not arrived keeps the earlier lead out', () => {
+test('a newer chat whose first page has not arrived keeps the earlier lead out, unless the feed saw it open', () => {
   assert.equal(readToStart(notYet), false);
   assert.equal(firstShownChat([loaded, notYet]), 1);
+  assert.equal(firstShownChat([loaded, { ...notYet, opened: true }]), 0);
+  assert.equal(firstShownChat([loaded, { ...paged, opened: true }]), 1);
 });
 
 test("an earlier lead's transcript counts only once the feed shows it", () => {
@@ -24,10 +26,11 @@ test("an earlier lead's transcript counts only once the feed shows it", () => {
     { id: appSessionId, appSessionId, role: 'primary', kind: 'text', text: 'Hi', ts: 1 },
   ];
   const transcripts = { old: said('old'), new: said('new') };
+  const chats = [{ appSessionId: 'old' }, { appSessionId: 'new' }];
   const paging = { transcripts, historyLoaded: { new: true }, historyCursor: { new: 'c1' } };
-  assert.deepEqual(Object.keys(shownTranscripts(paging, ['old', 'new'])), ['new']);
+  assert.deepEqual(Object.keys(shownTranscripts(paging, chats)), ['new']);
   const read = { transcripts, historyLoaded: { new: true }, historyCursor: {} };
-  assert.deepEqual(Object.keys(shownTranscripts(read, ['old', 'new'])), ['old', 'new']);
+  assert.deepEqual(Object.keys(shownTranscripts(read, chats)), ['old', 'new']);
 });
 
 test('a single chat is always shown', () => {

@@ -63,6 +63,7 @@ import {
   checkReview,
   checkTaskOrder,
   projectHarnessNames as names,
+  NEW_LEAD,
   type NewProject,
   type ProjectService,
 } from './ProjectService.js';
@@ -240,15 +241,19 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
 
   /**
    * Another model on the lead's harness carries on in the lead's chat, at an
-   * effort that model offers. Another harness, or a lead with no chat yet,
-   * leads from a new chat on its next wake.
+   * effort that model offers. Another harness leads from a new chat, which
+   * takes over at once (ProjectService.setLead).
    */
   async setLead(projectId: string, lead: NewProject['lead']): Promise<ProjectView> {
     const { provider, modelId } = lead;
     const chat = this.projects.find(projectId)?.lead.appSessionId;
     const session = chat ? this.sessions.get(chat) : undefined;
-    if (!chat || !modelId || session?.provider !== provider)
-      return this.projects.setLead(projectId, lead);
+    if (!chat || !modelId || session?.provider !== provider) {
+      const view = await this.projects.setLead(projectId, lead);
+      // A lead that could not start stalls its wakes; the new one gets its own try.
+      this.queue.kick(projectId);
+      return view;
+    }
     const model = await this.sessions.modelRow({ provider, modelId });
     if (this.projects.find(projectId)?.lead.appSessionId !== chat)
       throw new Error("This Project's lead changed meanwhile. Pick the model again.");
@@ -2191,7 +2196,7 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
           projectId,
           item.id,
           { provider: choice.harness, modelId: choice.model },
-          `You replace the Project's lead, which stopped. ${item.text} Carry on from LEAD.md, TEAM.md and PLAN.md above.`,
+          `${NEW_LEAD}, in place of a lead that stopped. ${item.text} Carry on from LEAD.md, TEAM.md and PLAN.md above.`,
         );
         this.queue.kick(projectId);
         return;

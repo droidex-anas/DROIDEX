@@ -207,12 +207,13 @@ test("a replaced lead's late receipt does not hold its replacement's wakes", asy
 
   await p.service.setLead(p.id, { provider: 'droid', modelId: 'other-model' });
   receipt.resolve({ status: 'accepted', settled: new Promise<void>(() => undefined) });
-  await p.until(() => p.service.find(p.id)?.inbox.length === 0);
+  // Only the wake the new lead takes over with is left.
+  await p.until(() => p.service.find(p.id)?.inbox.length === 1);
   p.lead.receipt = () => Promise.resolve({ status: 'accepted', settled: Promise.resolve() });
   await p.report('second');
   p.advance(COALESCE_MS);
   await p.until(() => p.prompts.length === 2);
-  assert.match(p.prompts[1] ?? '', /second/);
+  assert.match(p.prompts[1] ?? '', /lead now[\s\S]*second/);
 });
 
 test('a busy lead keeps its wakes until it is kicked, and a refused delivery does not count', async (t) => {
@@ -310,8 +311,11 @@ test('a native request retired during dispatch preparation is dropped and the re
 
 test('a lead that cannot be reached is reported once and not retried until kicked', async (t) => {
   const p = await wakeQueue(t);
-  p.lead.receipt = () =>
-    Promise.resolve({ status: 'unavailable', error: 'The lead chat is gone.' });
+  p.lead.receipt = () => {
+    // As a launch that fails frees its room, which kicks every queue.
+    p.queue.kick(p.id);
+    return Promise.resolve({ status: 'unavailable', error: 'The lead chat is gone.' });
+  };
   await p.report('T1 done');
   p.advance(COALESCE_MS);
   await p.until(() => p.problems.length === 1);

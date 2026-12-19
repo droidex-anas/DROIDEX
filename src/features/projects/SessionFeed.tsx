@@ -40,6 +40,8 @@ export interface FeedPart {
   divider?: ReactNode;
   /** The chat opened on the Project's files, ahead of its first wake. */
   takesOver?: boolean;
+  /** The chat opened while the feed showed it, so the chats before it stay while its history loads. */
+  opened?: boolean;
 }
 
 /* A Project chat's conversation: the lead's in the main pane, across every
@@ -85,7 +87,9 @@ export function SessionFeed({
   const ids = parts.map((part) => part.appSessionId).join(' ');
   const state = useStoreSelector((current) => feedState(current, ids), sameFeed);
 
-  const first = firstShownChat(state.chats);
+  const first = firstShownChat(
+    state.chats.map((chat, index) => ({ ...chat, opened: parts[index].opened })),
+  );
   const oldest = parts.at(first);
   const oldestChat = state.chats.at(first);
 
