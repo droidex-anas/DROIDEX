@@ -192,7 +192,7 @@ test('SessionRow: idle list rows lead with the linked PR, not a status glyph', (
     makeProps({
       session: makeSession({ provider: 'codex' }),
       activityStatus: 'failed',
-      pr: { kind: 'open', checks: 'fail' },
+      pr: { kind: 'open', checks: 'fail', number: 1 },
     }),
   );
   const pr = html.indexOf('aria-label="Open, checks failing"');
@@ -202,7 +202,9 @@ test('SessionRow: idle list rows lead with the linked PR, not a status glyph', (
 });
 
 test('SessionRow: a working list row puts its spinner before its PR', () => {
-  const html = render(makeProps({ running: true, pr: { kind: 'open', checks: 'pending' } }));
+  const html = render(
+    makeProps({ running: true, pr: { kind: 'open', checks: 'pending', number: 1 } }),
+  );
   const spinner = html.indexOf('aria-label="working"');
   const pr = html.indexOf('aria-label="Open, checks running"');
   assert.ok(spinner >= 0 && pr > spinner);

@@ -1,8 +1,10 @@
-import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import type { AppState } from './useStore';
 import type { SessionSummary } from '@droidex/protocol';
+import type { GitDiffStat } from '../types/vcs';
 import { linkedPrsDone } from '../lib/chatMetadata';
-import { sessionIsUnread } from '../lib/sessions';
+import { isListedChat } from '../lib/listedChats';
+import { sessionIsLive, sessionIsUnread } from '../lib/sessions';
 import { toast } from '../lib/toast';
 import { activityReason } from '../lib/activityReason';
 import {
@@ -23,6 +25,10 @@ import {
 } from '../lib/sidebarPreferences';
 import { useActivityDigests } from './useActivityDigests';
 import type { ActivityDigest } from '../lib/activityDigest';
+import { useActivityShipSignals } from './useActivityShipSignals';
+
+const SHIP_POLL_LIMIT = 12;
+const SHIP_WINDOW_MS = 14 * 86_400_000;
 
 // A persisted digest is only trusted while the chat has not moved past it.
 function freshDigest(
@@ -47,8 +53,10 @@ export function useSidebarActivity(
     | 'activeAppSessionId'
     | 'sessionLastSeen'
     | 'sessions'
+    | 'sessionOrder'
     | 'chatMetadata'
   >,
+  now: number,
 ) {
   const preferences = useSyncExternalStore(
     subscribeSidebarPreferences,
@@ -73,6 +81,41 @@ export function useSidebarActivity(
   }
 
   const digests = useActivityDigests(preferences.view === 'activity');
+
+  // Idle worktrees worth a git call: the newest chat per folder, if it is
+  // idle, unsettled and recent, capped so the poll stays cheap. Only that chat
+  // owns the folder's changes; a newer live or settled chat in the same folder
+  // claims them for nobody, so folder-mates never light up in its place.
+  const shipOwners = useMemo(() => {
+    const owners = new Map<string, string>();
+    if (preferences.view !== 'activity') return owners;
+    const claimed = new Set<string>();
+    const known: Partial<Record<string, SessionSummary>> = state.sessions;
+    const sessions = state.sessionOrder
+      .map((id) => known[id])
+      .filter(
+        (session): session is SessionSummary =>
+          session !== undefined && Boolean(session.cwd) && isListedChat(session),
+      )
+      .sort((a, b) => b.updatedAt - a.updatedAt || a.appSessionId.localeCompare(b.appSessionId));
+    for (const session of sessions) {
+      if (claimed.has(session.cwd)) continue;
+      claimed.add(session.cwd);
+      const settledAt = preferences.settled[session.appSessionId] ?? -1;
+      if (sessionIsLive(session) || settledAt >= session.updatedAt) continue;
+      if (now - session.updatedAt > SHIP_WINDOW_MS) continue;
+      owners.set(session.cwd, session.appSessionId);
+      if (owners.size >= SHIP_POLL_LIMIT) break;
+    }
+    return owners;
+  }, [preferences.view, preferences.settled, state.sessionOrder, state.sessions, now]);
+  const shipCwds = useMemo(() => [...shipOwners.keys()], [shipOwners]);
+  const diffs = useActivityShipSignals(shipCwds, preferences.view === 'activity');
+  const changesFor = useCallback(
+    (session: SessionSummary): GitDiffStat | undefined =>
+      shipOwners.get(session.cwd) === session.appSessionId ? diffs[session.cwd] : undefined,
+    [shipOwners, diffs],
+  );
 
   const {
     pendingPermissions,
@@ -121,11 +164,13 @@ export function useSidebarActivity(
       return {
         ...signals,
         awaitingReply: freshDigest(digests, session)?.awaitingReply ?? false,
+        uncommitted: (changesFor(session)?.files ?? 0) > 0,
         unread: signals.unread || session.appSessionId === heldId,
       };
     },
     [
       digests,
+      changesFor,
       pendingPermissions,
       pendingQuestions,
       pendingSecrets,
@@ -174,6 +219,7 @@ export function useSidebarActivity(
     statusFor,
     sectionFor,
     reasonFor,
+    changesFor,
     inScope,
     settle: (session: SessionSummary) => {
       const status = statusFor(session);

@@ -10,9 +10,9 @@ import {
 import { sessionAttention, type SessionAttentionKind } from './sessionAttention';
 import { sessionIsLive, sessionIsUnread } from './sessions';
 
-// Reply reads the chat's transcript, which only this window holds, so the
-// sidecar's statuses leave it out.
-export type ActivityStatus = SessionActivityStatus | 'reply';
+// Reply and ship read the chat's transcript and worktree, which only this
+// window looks at, so the sidecar's statuses leave them out.
+export type ActivityStatus = SessionActivityStatus | 'reply' | 'ship';
 
 export const ACTIVITY_LABELS: Record<ActivityStatus, string> = {
   working: 'Working',
@@ -24,6 +24,7 @@ export const ACTIVITY_LABELS: Record<ActivityStatus, string> = {
   interrupted: 'Interrupted',
   reply: 'Awaiting your reply',
   review: 'Ready to review',
+  ship: 'Uncommitted changes',
   ready: 'Recent',
   settled: 'Settled',
 };
@@ -36,6 +37,8 @@ export interface ActivitySignals {
   settledAt?: number;
   // The model's last turn ended on a question to the user.
   awaitingReply?: boolean;
+  // This chat owns a worktree with uncommitted changes.
+  uncommitted?: boolean;
   // Every linked pull request is merged or closed.
   prDone?: boolean;
   // The user reopened the chat after its pull requests closed.
@@ -43,8 +46,8 @@ export interface ActivitySignals {
 }
 
 /** The signals behind a chat's sidebar status that the store and the saved
-    settle markers hold. The Activity view adds awaitingReply, which only it
-    works out while it is on screen. */
+    settle markers hold. The Activity view adds awaitingReply and uncommitted,
+    which only it works out while it is on screen. */
 export function chatActivitySignals(
   session: SessionSummary,
   state: Pick<
@@ -97,6 +100,7 @@ export function sessionActivityStatus(
   if (signals.awaitingReply) return 'reply';
   if (signals.unread) return 'review';
   if (signals.prDone && !signals.reopened) return 'settled';
+  if (signals.uncommitted) return 'ship';
   return 'ready';
 }
 
@@ -110,8 +114,9 @@ export const ACTIVITY_SECTIONS: readonly { key: ActivitySection; label: string }
   { key: 'working', label: 'Working' },
 ];
 
-// Only what blocks on the user, a failure, and finished work they have not
-// looked at rise above Working; an interruption is recent.
+// Only what blocks on the user, a failure, a question to answer, and finished
+// work they have not looked at or not committed rise above Working; an
+// interruption is recent.
 export function activitySection(status: ActivityStatus): ActivitySection {
   switch (status) {
     case 'approval':
@@ -125,6 +130,8 @@ export function activitySection(status: ActivityStatus): ActivitySection {
     case 'working':
     case 'settled':
       return status;
+    case 'ship':
+      return 'review';
     case 'interrupted':
     case 'ready':
       return 'ready';
@@ -152,6 +159,8 @@ export function inActivityScope(
     case 'failed':
     case 'reply':
       return age <= 30 * DAY;
+    case 'ship':
+      return age <= 14 * DAY;
     default:
       return age <= 7 * DAY;
   }

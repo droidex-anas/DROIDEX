@@ -1,9 +1,56 @@
+import type { ReactNode } from 'react';
 import type { PermissionOutcome, SessionQuestion } from '@droidex/protocol';
 import { useStoreDispatch, useStoreSelector } from '../hooks/useStore';
 import { isAppUpdateInstalling } from '../lib/appUpdate';
 import { respondPermission, respondQuestion } from '../lib/commands';
 import type { ActivityStatus } from '../lib/sidebarActivity';
+import type { GitDiffStat } from '../types/vcs';
+import { PrStateIcon } from './environment/GithubIcons';
+import type { SessionRowProps } from './SidebarSessionRow';
 import { Button } from './ui/Button';
+
+// What a finished chat leaves to look at, in place of its reason: the lines
+// it changed while unread, or the files still uncommitted once read, then its
+// pull request.
+export function ActivityRowChanges({
+  status,
+  changes,
+  detail,
+  pr,
+}: {
+  status: ActivityStatus;
+  changes?: GitDiffStat;
+  detail?: string;
+  pr: SessionRowProps['pr'];
+}) {
+  let lead: ReactNode = detail;
+  if (changes) {
+    // Renames and binary edits change files without a line delta.
+    const lines = status === 'review' && changes.additions + changes.deletions > 0;
+    lead = lines ? (
+      <span className="tabular-nums">
+        <span style={{ color: 'var(--diff-add-fg)' }}>+{changes.additions}</span>{' '}
+        <span style={{ color: 'var(--diff-del-fg)' }}>−{changes.deletions}</span>
+      </span>
+    ) : (
+      `Uncommitted changes · ${String(changes.files)} file${changes.files === 1 ? '' : 's'}`
+    );
+  }
+  return (
+    <>
+      {lead}
+      {pr && (
+        <>
+          {' · '}
+          <span className="inline-flex items-center gap-1 align-top tabular-nums">
+            <PrStateIcon kind={pr.kind} checks={pr.checks} watching={pr.watching} size={12} />#
+            {pr.number}
+          </span>
+        </>
+      )}
+    </>
+  );
+}
 
 // A question the row can answer: the chat's only pending one, asking one
 // thing with at most two short options, so they fit beside Reply… on one line.
@@ -154,6 +201,7 @@ export function ActivityRowActions({
     case 'reports':
       return open;
     case 'review':
+    case 'ship':
       return (
         <>
           <Button size="sm" className={filled} onClick={onSettle}>

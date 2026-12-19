@@ -18,6 +18,7 @@ const BADGE_TONE: Partial<Record<ActivityStatus, ComponentProps<typeof Badge>['t
   reply: 'warning',
   failed: 'danger',
   review: 'accent',
+  ship: 'accent',
 };
 
 // A sidebar row's card: the full title the row truncates, and where and on

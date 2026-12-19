@@ -138,8 +138,8 @@ export default function Sidebar({
     };
   }, [documentVisible]);
 
-  const activity = useSidebarActivity(state);
-  const { preferences, view, statusFor, sectionFor, reasonFor, inScope } = activity;
+  const activity = useSidebarActivity(state, now);
+  const { preferences, view, statusFor, sectionFor, reasonFor, inScope, changesFor } = activity;
   const activeId = state.activeAppSessionId;
   const lastSeen = state.sessionLastSeen;
   const chatMetadata = state.chatMetadata;
@@ -328,6 +328,7 @@ export default function Sidebar({
       watching: w?.prUrl === link.url && (w.status === 'watching' || w.status === 'fixing'),
       kind: prKind(link),
       checks: link.checks ?? null,
+      number: link.number,
     };
   };
   const workspaceContextForCwd = useSessionWorkspaceContexts(workspaceScopes);
@@ -355,6 +356,7 @@ export default function Sidebar({
         inbox={inbox}
         detail={twoLine ? reasonFor(m, status) || ACTIVITY_LABELS[status] : undefined}
         actionable={section === 'attention' || section === 'review'}
+        changes={changesFor(m)}
         // The PR view already names the PR in its group header.
         pr={
           view === 'pull-requests'

@@ -37,6 +37,7 @@ const TONE: Record<GlyphStatus, string> = {
   interrupted: 'text-muted',
   reply: 'text-warning',
   review: 'text-accent',
+  ship: 'text-accent',
   ready: 'text-muted',
   settled: 'text-success',
 };
@@ -53,6 +54,7 @@ const ICON: Record<GlyphStatus, IconComponent> = {
   interrupted: CirclePause,
   reply: ChatText,
   review: CircleHalf,
+  ship: CircleHalf,
   ready: CircleDashed,
   settled: CircleCheckFilled,
 };

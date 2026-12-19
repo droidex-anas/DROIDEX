@@ -8,6 +8,7 @@ import {
   useRef,
   useState,
   type CSSProperties,
+  type ReactNode,
 } from 'react';
 import { Ellipsis, GitFork, DesignCanvas } from '@droidex/icons';
 import { Spinner } from './ui/Spinner';
@@ -23,7 +24,7 @@ import type { SessionSummary, ReasoningEffort } from '@droidex/protocol';
 import type { ActivityStatus } from '../lib/sidebarActivity';
 import type { SessionAttentionKind } from '../lib/sessionAttention';
 import { ActivityStatusGlyph, ActivityToggleGlyph } from './ActivityStatusGlyph';
-import { ActivityRowActions } from './SidebarActivityRow';
+import { ActivityRowActions, ActivityRowChanges } from './SidebarActivityRow';
 import { TitleSweep } from './ui/TitleSweep';
 import { Tooltip } from './ui/Tooltip';
 import { PrStateIcon } from './environment/GithubIcons';
@@ -31,7 +32,7 @@ import { ModelIcon, type Provider } from './ModelIcon';
 import { AccountMark } from '../features/providers/AccountMark';
 import { PROVIDER_LABELS, PROVIDER_MARKS } from '../features/providers/providerIdentity';
 import type { PrKind } from '../lib/github';
-import type { PrChecksRollup } from '../types/vcs';
+import type { GitDiffStat, PrChecksRollup } from '../types/vcs';
 import type { SessionWorkspaceContext } from '../lib/workspaces';
 // Fetched when the pointer first reaches a row, well before its card shows,
 // so the list itself stays light.
@@ -104,9 +105,11 @@ export interface SessionRowProps {
   detail?: string;
   // Activity view only: buttons for the chat's next step, on a line under the reason.
   actionable?: boolean;
+  // Activity view only: the uncommitted changes in the worktree this chat owns.
+  changes?: GitDiffStat;
   // Linked pull request state, with its check rollup as the icon's dot. List
   // rows lead with it; inbox rows show it beside the harness mark.
-  pr?: { watching?: boolean; kind: PrKind; checks?: PrChecksRollup | null };
+  pr?: { watching?: boolean; kind: PrKind; checks?: PrChecksRollup | null; number: number };
   // A chat a design send created, which opens as a design.
   design: boolean;
   // A fork still carrying its source's name: its place among that chat's forks.
@@ -143,12 +146,14 @@ export function areSessionRowPropsEqual(prev: SessionRowProps, next: SessionRowP
     prev.inbox === next.inbox &&
     prev.detail === next.detail &&
     prev.actionable === next.actionable &&
+    prev.changes === next.changes &&
     prev.session.droidProfile === next.session.droidProfile &&
     prev.session.reasoningEffort === next.session.reasoningEffort &&
     (prev.session.fastMode ?? false) === (next.session.fastMode ?? false) &&
     prev.pr?.kind === next.pr?.kind &&
     prev.pr?.watching === next.pr?.watching &&
     prev.pr?.checks === next.pr?.checks &&
+    prev.pr?.number === next.pr?.number &&
     prev.design === next.design &&
     prev.forkNumber === next.forkNumber &&
     prev.renaming === next.renaming &&
@@ -187,6 +192,7 @@ export const SessionRow = memo(function SessionRow({
   inbox,
   detail,
   actionable = false,
+  changes,
   pr,
   design,
   forkNumber,
@@ -304,6 +310,17 @@ export const SessionRow = memo(function SessionRow({
         />
       </div>
     );
+  }
+
+  // Line two says why the chat is listed: a finished chat with what it left to
+  // look at, and a working one after where it runs.
+  let reason: ReactNode = detail;
+  if (actionable && (activityStatus === 'review' || activityStatus === 'ship')) {
+    reason = (
+      <ActivityRowChanges status={activityStatus} changes={changes} detail={detail} pr={pr} />
+    );
+  } else if (!actionable && workspace.kind !== 'none') {
+    reason = `${workspace.workspaceName} · ${detail ?? ''}`;
   }
 
   const prIcon = pr && (
@@ -489,13 +506,10 @@ export const SessionRow = memo(function SessionRow({
                   {working ? 'Working' : timeLabel}
                 </span>
               </span>
-              {/* Why it is listed, or where a working chat runs and its live
-                activity, which shimmers. */}
+              {/* While the chat works, its live activity shimmers. */}
               <span className="mt-1 flex min-w-0 items-center gap-2 text-caption text-muted">
                 <span className={`min-w-0 flex-1 truncate ${working ? 'shimmer-text' : ''}`}>
-                  {actionable || workspace.kind === 'none'
-                    ? detail
-                    : `${workspace.workspaceName} · ${detail}`}
+                  {reason}
                 </span>
                 {!actionable && prIcon}
                 {harnessMark}
