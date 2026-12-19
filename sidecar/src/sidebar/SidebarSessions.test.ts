@@ -5,6 +5,7 @@ import type { AutomationDeliveryReceipt } from '../automations/types.js';
 import type {
   Autonomy,
   ChatOrganization,
+  ChatOrganizationChange,
   PermissionRequest,
   SessionQuestion,
   SessionSummary,
@@ -63,6 +64,9 @@ function harness(options: {
     listChats: () => [...sessions.values()].sort((a, b) => b.updatedAt - a.updatedAt),
     workspaces: () => [],
     organization: (id) => organization.get(id),
+    organize: (id, change: ChatOrganizationChange) => {
+      calls.push(`organize ${id}: ${change.kind}`);
+    },
     onScreen: (id) => !!options.onScreen?.includes(id),
     pendingApproval: (id) => (options.approvals?.includes(id) ? approval(id) : undefined),
     pendingQuestion: (id) => questions.get(id),
@@ -227,6 +231,32 @@ test("the list is the sidecar's chats less the caller and hidden ones, most urge
   assert.equal(needsYou.more, 1);
   for (const id of ['archived', 'side', 'unknown', 'caller'])
     await assert.rejects(sidebar.read('caller', id), /No sidebar chat has that id/);
+});
+
+test('a chat can be pinned or archived, but not archived while it works, waits or is on screen', async () => {
+  const { sidebar, calls } = harness({
+    sessions: [
+      summary('caller'),
+      summary('idle'),
+      summary('working', { streaming: true }),
+      summary('asking'),
+      summary('shown'),
+    ],
+    approvals: ['asking'],
+    onScreen: ['shown'],
+  });
+  assert.deepEqual(await sidebar.mark('caller', 'idle', 'pinned'), {
+    sessionId: 'idle',
+    title: 'Chat idle',
+    mark: 'pinned',
+  });
+  await sidebar.mark('caller', 'idle', 'archived');
+  await sidebar.mark('caller', 'shown', 'pinned');
+  await assert.rejects(sidebar.mark('caller', 'working', 'archived'), /stays in the sidebar/);
+  await assert.rejects(sidebar.mark('caller', 'asking', 'archived'), /stays in the sidebar/);
+  await assert.rejects(sidebar.mark('caller', 'shown', 'archived'), /on the user's screen/);
+  await assert.rejects(sidebar.mark('caller', 'caller', 'pinned'), /No sidebar chat/);
+  assert.deepEqual(calls, ['organize idle: pin', 'organize idle: archive', 'organize shown: pin']);
 });
 
 test('a message steers a running turn without waiting for it, and starts an idle chat', async () => {

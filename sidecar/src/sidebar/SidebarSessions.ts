@@ -8,7 +8,12 @@ import {
   type OutsideCaller,
   type SessionCaller,
 } from './sessionCaller.js';
-import type { SessionSummary, TranscriptEvent, SessionActivityStatus } from '@droidex/protocol';
+import type {
+  ChatOrganizationChange,
+  SessionSummary,
+  TranscriptEvent,
+  SessionActivityStatus,
+} from '@droidex/protocol';
 import {
   sidebarRows,
   workspaceFolders,
@@ -18,6 +23,8 @@ import {
 
 /** What the session tools need from the rest of the sidecar. */
 export interface SidebarHost extends SidebarRowsHost {
+  /** Changes how the user organizes a chat, as their own sidebar would. */
+  organize(appSessionId: string, change: ChatOrganizationChange): void;
   canOpenInBackground(session: SessionSummary): boolean;
   isProjectSession(appSessionId: string): boolean;
   endReports(id: string, starter: string): void;
@@ -55,6 +62,7 @@ export interface SidebarHost extends SidebarRowsHost {
 }
 
 type SidebarShow = 'needs_you' | 'working' | 'all';
+export type SidebarMark = 'pinned' | 'unpinned' | 'archived';
 type SendDelivery = 'started' | 'steered' | 'answered' | 'already-answered';
 
 /** A chat the sidebar shows, with what the sidecar knows about it. */
@@ -258,6 +266,31 @@ export class SidebarSessions {
     this.requireWithinAutonomy(caller, target, title);
     await this.host.interrupt(target);
     return { sessionId: target, title };
+  }
+
+  /** Pins, unpins or archives a chat in the user's sidebar. */
+  async mark(
+    caller: SessionCaller,
+    target: string,
+    mark: SidebarMark,
+  ): Promise<{ sessionId: string; title: string; mark: SidebarMark }> {
+    const { chat } = await this.target(caller, target);
+    requireChat(chat);
+    // Read again: the lookup can wait, and the chat may have started a turn since.
+    const row = sidebarRows(this.host, [target]).rows.at(0);
+    if (!row) throw new Error(NOT_IN_SIDEBAR);
+    const { title, status, onScreen } = row;
+    this.requireWithinAutonomy(caller, target, title);
+    if (mark === 'archived') {
+      if (status === 'working' || WAITING_ON_USER.has(status) || this.host.isBlocked(target))
+        throw new Error(`${title} is working or waiting on the user, so it stays in the sidebar.`);
+      if (onScreen)
+        throw new Error(`${title} is on the user's screen, so it stays in the sidebar.`);
+    }
+    this.host.organize(target, {
+      kind: mark === 'pinned' ? 'pin' : mark === 'unpinned' ? 'unpin' : 'archive',
+    });
+    return { sessionId: target, title, mark };
   }
 
   canRunWatch(target: string, clientId: string, cap: ReturnType<OutsideCaller['cap']>) {

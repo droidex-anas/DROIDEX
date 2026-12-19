@@ -449,6 +449,7 @@ export class SessionManager {
       this.registry.listSummaries().sessions.filter((chat) => this.registry.isAppOwned(chat)),
     workspaces: () => this.chatOrganization.workspaces(),
     organization: (appSessionId) => this.chatOrganization.get(appSessionId),
+    organize: (appSessionId, change) => this.chatOrganization.organize(appSessionId, change),
     onScreen: (appSessionId) =>
       (this.windowOpen?.() ?? true) && !!this.context.onScreenSessions()?.has(appSessionId),
     pendingApproval: (appSessionId) => this.interactions.pendingApproval(appSessionId),

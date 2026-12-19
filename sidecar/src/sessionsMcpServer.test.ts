@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { realpath } from 'node:fs/promises';
+import { readFile, realpath } from 'node:fs/promises';
 import { request } from 'node:http';
 import { join } from 'node:path';
 import { ProjectService } from './projects/ProjectService.js';
@@ -11,6 +11,7 @@ import {
 import test, { type TestContext } from 'node:test';
 import type { ServerEvent } from '@droidex/protocol';
 import { SessionManager } from './SessionManager.js';
+import { droidexHistoryDir } from './droidexPaths.js';
 import { SessionModelSettings } from './SessionModelSettings.js';
 import { CodexProvider } from './providers/codex/CodexProvider.js';
 import { codexSession, fakeClient } from './providers/codex/codexTestSupport.js';
@@ -256,6 +257,43 @@ test(
     );
   },
 );
+
+test('session tools list, pin and archive chats with no window attached', async (t) => {
+  const { h, client } = await connect(t);
+  await h.create(chatCommand('pinned', { cwd: h.home }));
+  await h.create(chatCommand('archived', { cwd: h.home }));
+  await h.waitForIdle();
+  const call = async (name: string, args: Record<string, unknown>) => {
+    const reply = await client.callTool({ name, arguments: args });
+    assert.notEqual(reply.isError, true, JSON.stringify(reply.content));
+    assert.ok(Array.isArray(reply.content) && reply.content[0].type === 'text');
+    return JSON.parse(reply.content[0].text) as {
+      sessions: { sessionId: string; title: string; pinned?: true }[];
+    };
+  };
+  const listed = async () =>
+    (await call('session_list', {})).sessions.map((chat) => [chat.title, chat.pinned ?? false]);
+  assert.deepEqual((await listed()).sort(), [
+    ['archived', false],
+    ['pinned', false],
+  ]);
+  await call('session_mark', { sessionId: 'provider-2', mark: 'pinned' });
+  await call('session_mark', { sessionId: 'provider-3', mark: 'archived' });
+  assert.deepEqual(await listed(), [['pinned', true]]);
+
+  // The sidecar owns the change: saved on disk and broadcast to any window that connects later.
+  await h.manager.chatOrganization.flush();
+  const saved = JSON.parse(
+    await readFile(join(droidexHistoryDir(), 'chat-organization.json'), 'utf8'),
+  ) as { chats: Record<string, object> };
+  assert.deepEqual(Object.keys(saved.chats).sort(), ['provider-2', 'provider-3']);
+  assert.ok(
+    h.events.some(
+      (event) =>
+        event.type === 'chats.organization' && event.chats['provider-3']?.archivedAt !== undefined,
+    ),
+  );
+});
 
 // The SDK server would strip unknown fields before the tool's own strict parse.
 test('session_start over HTTP refuses unknown and oversized inputs as one text block', async (t) => {
