@@ -282,6 +282,9 @@
 
 .canvas-sheet-title {
   @apply text-body-strong;
+}
+
+.canvas-sheet-title:not(.shimmer-text) {
   color: var(--text);
 }
 

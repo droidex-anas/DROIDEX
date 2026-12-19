@@ -19,15 +19,12 @@ import type { StatusWords } from './statusWords';
 
 /** A task's or worker's status sentence, warm while it waits on the user and shimmering while it runs. */
 export function StatusLine({ status }: { status: StatusWords }) {
-  return (
-    <span
-      className={`min-w-0 truncate ${status.tone === 'warning' ? 'text-warning' : 'text-muted'} ${
-        status.live ? 'shimmer-text' : ''
-      }`}
-    >
-      {status.text}
-    </span>
-  );
+  const tone = status.live
+    ? 'shimmer-text'
+    : status.tone === 'warning'
+      ? 'text-warning'
+      : 'text-muted';
+  return <span className={`min-w-0 truncate ${tone}`}>{status.text}</span>;
 }
 
 function pullRequestNumber(url: string): string | undefined {
