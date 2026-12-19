@@ -1386,6 +1386,11 @@ export class SessionManager {
     );
   }
 
+  /** Chats a report is about to wake. They keep a windowless sidecar running, but a quit need not ask: the reports survive it. */
+  reportWakesDue(): number {
+    return this.sidebarSessions.reports.wakesDue();
+  }
+
   async runtimeSnapshot(): Promise<BridgeRuntimeSnapshot> {
     let persistence = this.history.persistenceRecovery?.() ?? {
       durable: true,
@@ -3110,7 +3115,7 @@ export class SessionManager {
 
   private async performShutdown(): Promise<void> {
     this.spawnedChats.userStopped();
-    this.sidebarSessions.close();
+    const closingReports = this.sidebarSessions.close();
     this.startupCatalogDeferral.cancel();
     this.shutdownController.abort();
     this.factorySettingsWatch?.close();
@@ -3136,6 +3141,8 @@ export class SessionManager {
     await stoppingCleanup;
     await run(() => this.sessionFiles.close());
     await closingSessions;
+    // Closing the sessions settles any report delivery's receipt.
+    await run(() => closingReports);
     await run(() => this.childSessions.shutdown());
     await run(() => this.runtime.shutdown?.());
     // After closeAll: every session's close is what kills its processes.

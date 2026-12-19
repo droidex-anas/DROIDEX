@@ -118,9 +118,10 @@ export class SidebarSessions {
     for (const wake of readers) wake();
   }
 
-  close(): void {
-    this.reports.close();
+  close(): Promise<void> {
+    const closed = this.reports.close();
     for (const id of this.readers.keys()) this.changed(id);
+    return closed;
   }
 
   private wait(id: string, ms: number) {

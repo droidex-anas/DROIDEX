@@ -63,7 +63,8 @@ function installAppQuit({
 
   async function stopSidecarWhenIdle() {
     if (needsSidecar()) return;
-    const working = await workingSessionCount();
+    // A quit need not wait for a report wake: the report survives it. Idling out does.
+    const working = await workingSessionCount({ includeReportWakes: true });
     if (needsSidecar()) return;
     if (working !== 0) {
       clearTimeout(idleRecheck);
@@ -75,9 +76,9 @@ function installAppQuit({
   }
 
   // Null when the sidecar cannot answer yet; both callers treat that as possibly working.
-  async function workingSessionCount() {
+  async function workingSessionCount(options) {
     try {
-      return await sidecar.workingSessionCount();
+      return await sidecar.workingSessionCount(options);
     } catch (error) {
       logError('Could not ask the sidecar which agents are working', error);
       return null;

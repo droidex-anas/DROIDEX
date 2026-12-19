@@ -23,6 +23,8 @@ interface Inbox {
   due: number;
   timer?: ReturnType<typeof setTimeout>;
   sending: boolean;
+  /** The starter could not take a delivery; it waits for a new report or the user. */
+  stalled?: boolean;
 }
 
 function blocked(session: SessionSummary) {
@@ -38,7 +40,10 @@ export class ReportBack {
   private readonly inboxes = new Map<string, Inbox>();
   /** The chat runtime each source's report ran in, for reports this run made. */
   private readonly ranIn = new Map<string, { report: number; generation: object | undefined }>();
+  /** Deliveries awaiting their receipt; close waits for them to settle what they sent. */
+  private readonly flushes = new Set<Promise<void>>();
   private db: ReportBackStore | undefined;
+  private problem: string | undefined;
   private closed = false;
 
   constructor(
@@ -60,10 +65,22 @@ export class ReportBack {
   ) {}
 
   held(session: SessionSummary): boolean {
-    return (
-      (session.reportWakes ?? 0) >= REPORT_WAKE_LIMIT &&
-      !!this.store()?.hasPending(session.appSessionId)
-    );
+    return (session.reportWakes ?? 0) >= REPORT_WAKE_LIMIT && this.hasPending(session.appSessionId);
+  }
+
+  /** Starters a report is about to wake. Idle shutdown waits for them. */
+  wakesDue(): number {
+    let due = 0;
+    for (const [id, inbox] of this.inboxes) {
+      const starter = this.host.summary(id);
+      if (
+        (inbox.timer || inbox.sending) &&
+        starter &&
+        (this.host.generation(id) || this.host.canOpenInBackground(starter))
+      )
+        due += 1;
+    }
+    return due;
   }
 
   /* The user writing in a chat that reports back makes it co-piloted: its
@@ -74,15 +91,15 @@ export class ReportBack {
     if (starter?.by === 'chat' && starter.reportBack && !starter.coPiloted)
       this.host.coPilot(id, starter.appSessionId);
     if (this.host.summary(id)?.reportWakes) this.host.setReportWakes(id, 0);
+    const inbox = this.inboxes.get(id);
+    if (inbox) inbox.stalled = false;
     this.available(id);
   }
 
   turnEnded(session: SessionSummary, reply: string, error?: string): void {
     const { appSessionId: id, startedBy } = session;
     this.available(id);
-    const store = this.store();
     if (
-      !store ||
       startedBy?.by !== 'chat' ||
       !startedBy.reportBack ||
       blocked(session) ||
@@ -90,45 +107,64 @@ export class ReportBack {
     )
       return;
     const target = startedBy.appSessionId;
-    const first = !store.hasPending(target);
+    const first = !this.hasPending(target);
     const failed = Boolean(error) || session.phase === 'failed';
-    const report = store.put(target, {
-      source: id,
-      outcome: failed ? 'failed' : 'finished',
-      text: failed ? (error ?? 'The turn failed.') : reply.slice(-4_000),
-      coPiloted: startedBy.coPiloted === true,
-    });
+    const report = this.withStore(undefined, (store) =>
+      store.put(target, {
+        source: id,
+        outcome: failed ? 'failed' : 'finished',
+        text: failed ? (error ?? 'The turn failed.') : reply.slice(-4_000),
+        coPiloted: startedBy.coPiloted === true,
+      }),
+    );
+    if (report === undefined) return;
     this.ranIn.set(id, { report, generation: this.host.generation(id) });
     const inbox = this.inbox(target);
     inbox.due = Date.now() + SETTLE_MS;
+    inbox.stalled = false;
     if (first && (this.host.summary(target)?.reportWakes ?? 0) >= REPORT_WAKE_LIMIT)
       this.host.reportsChanged(target);
     this.schedule(target, inbox);
   }
 
   available(id: string): void {
-    if (this.store()?.hasPending(id)) this.schedule(id, this.inbox(id));
+    if (this.hasPending(id)) this.schedule(id, this.inbox(id));
   }
 
   /** Schedules what a previous run left undelivered, once every chat is known. */
   start(): void {
-    const store = this.store();
-    if (store) for (const parent of store.parents()) this.available(parent);
+    for (const parent of this.withStore([], (store) => store.parents())) this.available(parent);
   }
 
-  close(): void {
+  /** Stops delivering; resolves once deliveries in flight have settled what they sent. */
+  async close(): Promise<void> {
     this.closed = true;
     for (const inbox of this.inboxes.values()) clearTimeout(inbox.timer);
     this.inboxes.clear();
     this.ranIn.clear();
+    await Promise.all(this.flushes);
     this.db?.close();
     this.db = undefined;
   }
 
-  private store(): ReportBackStore | undefined {
-    if (this.closed) return undefined;
-    this.db ??= new ReportBackStore(this.path);
-    return this.db;
+  /* Reports ride on sends, summaries and turn ends that are not theirs, so a
+     SQLite failure is logged here and never fails those. */
+  private withStore<T>(fallback: T, use: (store: ReportBackStore) => T): T {
+    if (this.closed) return fallback;
+    try {
+      this.db ??= new ReportBackStore(this.path);
+      return use(this.db);
+    } catch (error) {
+      // Every summary update asks, so a lasting failure is logged once.
+      const problem = errMsg(error);
+      if (problem !== this.problem) console.warn(`Chat reports are unavailable: ${problem}`);
+      this.problem = problem;
+      return fallback;
+    }
+  }
+
+  private hasPending(id: string): boolean {
+    return this.withStore(false, (store) => store.hasPending(id));
   }
 
   private inbox(id: string): Inbox {
@@ -171,16 +207,21 @@ export class ReportBack {
   private schedule(id: string, inbox: Inbox): void {
     if (this.inboxes.get(id) !== inbox || inbox.sending) return;
     clearTimeout(inbox.timer);
-    if (!this.store()?.hasPending(id)) {
+    inbox.timer = undefined;
+    if (!this.hasPending(id)) {
       this.inboxes.delete(id);
       return;
     }
     // A starter the sidecar does not know yet waits for available().
     const target = this.host.summary(id);
-    if (!target || this.held(target) || blocked(target) || this.host.isBlocked(id)) return;
+    if (!target || inbox.stalled || this.held(target) || blocked(target) || this.host.isBlocked(id))
+      return;
     inbox.timer = setTimeout(
       () => {
-        void this.flush(id, inbox);
+        inbox.timer = undefined;
+        const flush = this.flush(id, inbox);
+        this.flushes.add(flush);
+        void flush.finally(() => this.flushes.delete(flush));
       },
       Math.max(0, inbox.due - Date.now()),
     );
@@ -190,7 +231,7 @@ export class ReportBack {
   }
 
   private async flush(id: string, inbox: Inbox): Promise<void> {
-    const store = this.store();
+    const store = this.withStore(undefined, (opened) => opened);
     if (!store || inbox.sending || this.inboxes.get(id) !== inbox) return;
     inbox.sending = true;
     const generation = this.host.generation(id);
@@ -249,6 +290,8 @@ export class ReportBack {
       // deliver reserves an idle turn atomically. Never fall back to Steer.
       const canDeliver = () => {
         if (!current()) return false;
+        // Archiving the starter or a source while this waited stops it too.
+        if (this.rows([id, ...ready.map((report) => report.source)]).hidden.length) return false;
         if (this.host.generation(id)) return true;
         const starter = this.host.summary(id);
         return !!starter && this.host.canOpenInBackground(starter);
@@ -259,19 +302,22 @@ export class ReportBack {
       }
       const head = ready.some((report) => report.coPiloted) ? `${HEAD}\n${CO_PILOTED_NOTE}` : HEAD;
       const receipt = await this.host.deliver(id, [head, ...parts].join('\n\n'), canDeliver);
-      // Closed or replaced meanwhile: the reports stay stored, for the next run.
+      // An accepted or unacknowledged dispatch may have reached the harness:
+      // never replay it, even when a shutdown closed this run meanwhile.
+      const sent = receipt.status === 'accepted' || receipt.status === 'unknown';
+      if (sent) for (const report of ready) this.remove(store, report);
+      // Closed meanwhile: what was not sent stays stored, for the next run.
       if (this.inboxes.get(id) !== inbox) return;
-      if (receipt.status === 'busy' || receipt.status === 'cancelled') {
-        inbox.due = Date.now() + SETTLE_MS;
-        return;
-      }
-      // An unacknowledged dispatch may have reached the harness. Do not replay it.
-      for (const report of ready) this.remove(store, report);
       // The next batch waits its own settle window, not the one already spent.
       inbox.due = Date.now() + SETTLE_MS;
       if (receipt.status === 'accepted') {
         this.host.setReportWakes(id, (this.host.summary(id)?.reportWakes ?? 0) + 1);
-      } else if (!generation || generation === this.host.generation(id))
+        return;
+      }
+      if (receipt.status === 'busy' || receipt.status === 'cancelled') return;
+      // Nothing was sent: the reports wait for a new one or the user, not a retry loop.
+      if (receipt.status === 'unavailable') inbox.stalled = true;
+      if (!generation || generation === this.host.generation(id))
         this.host.note(id, `Could not deliver a chat report: ${receipt.error}`);
     } catch (error) {
       if (this.inboxes.get(id) !== inbox) return;

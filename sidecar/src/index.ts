@@ -175,6 +175,7 @@ const server = startBridgeServer({
     server.broadcast({ type: 'pr_autofix.snapshot', prAutoFixWatches: prAutoFix.snapshot() });
   },
   workingSessionCount: () => manager.workingSessionCount(),
+  reportWakesDue: () => manager.reportWakesDue(),
   getProfileUsage: async () => {
     await usageSessions.queue([], true);
     return await usage.snapshot();
