@@ -1,15 +1,11 @@
 import assert from 'node:assert/strict';
 import test, { type TestContext } from 'node:test';
-import { once } from 'node:events';
-import { WebSocket } from 'ws';
-import { BRIDGE_PROTOCOL_VERSION, type ServerEvent, type SessionSummary } from '@droidex/protocol';
-import { startBridgeServer } from '../bridgeServer.js';
+import type { SessionSummary } from '@droidex/protocol';
 import { PrimaryTurnState } from '../PrimaryTurnState.js';
 import { createCommand, createHarness, queueCreate } from '../testing/sessionLifecycleHarness.js';
 import { sessionSummary } from '../testing/sessionSummaryFixture.js';
 import { deferred } from '../testing/deferred.js';
 import { ReportBack } from './reportBack.js';
-import { SidebarRequests, SIDEBAR_REQUEST_TIMEOUT_MS } from './sidebarRequests.js';
 
 const startedBy = { by: 'chat' as const, appSessionId: 'owner', reportBack: true };
 
@@ -17,7 +13,7 @@ function drain() {
   return new Promise<void>((resolve) => setImmediate(resolve));
 }
 
-function harness(t: TestContext, requests?: Pick<SidebarRequests, 'rows'>) {
+function harness(t: TestContext) {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
   const owner = sessionSummary({ appSessionId: 'owner' });
   const chats = new Map([[owner.appSessionId, owner]]);
@@ -28,26 +24,20 @@ function harness(t: TestContext, requests?: Pick<SidebarRequests, 'rows'>) {
   const blocked = new Set<string>();
   const generations = new Map<string, object>();
   const released = new Set<string>();
-  let silent = false;
   const reports = new ReportBack(
-    requests ?? {
-      rows: (ids = []) => {
-        asked += 1;
-        if (silent) return Promise.reject(new Error('Silent window'));
-        return Promise.resolve({
-          rows: ids
-            .filter((id) => !unloaded.has(id) && !archived.has(id))
-            .map((id) => ({
-              appSessionId: id,
-              title: `Chat ${id}`,
-              status: 'ready' as const,
-              label: 'Recent',
-              unread: false,
-            })),
-          hidden: ids.filter((id) => archived.has(id)),
-          workspaceFolders: [],
-        });
-      },
+    (ids) => {
+      asked += 1;
+      return {
+        rows: ids
+          .filter((id) => !unloaded.has(id) && !archived.has(id))
+          .map((id) => ({
+            appSessionId: id,
+            title: `Chat ${id}`,
+            status: 'ready' as const,
+            label: 'Recent',
+          })),
+        hidden: ids.filter((id) => archived.has(id)),
+      };
     },
     {
       summary: (id) => chats.get(id),
@@ -108,9 +98,6 @@ function harness(t: TestContext, requests?: Pick<SidebarRequests, 'rows'>) {
     blocked,
     generations,
     released,
-    silence: (value: boolean) => {
-      silent = value;
-    },
   };
 }
 
@@ -177,68 +164,6 @@ test('reports cannot cold-open a foreign starter but still reach it once open', 
   finish('child', 'another turn');
   await advance(3000);
   assert.match(messages[0], /finished, 1 line:\nanother turn$/);
-});
-
-test('a silent window waits for authenticated bridge admission before a report can wake the starter', async (t) => {
-  const { finish, advance, messages, silence, reports } = harness(t);
-  silence(true);
-  finish('a', 'reply');
-  await advance(3000);
-  silence(false);
-  await advance(6000);
-  assert.deepEqual(messages, []);
-  const bridge = startBridgeServer({
-    requestedPort: 0,
-    token: 'test-window',
-    onCommand: async () => undefined,
-    onWindowConnected: () => reports.windowConnected(),
-  });
-  await bridge.ready;
-  const socket = new WebSocket(
-    `ws://127.0.0.1:${String(bridge.port)}?token=test-window&bridgeProtocol=${String(BRIDGE_PROTOCOL_VERSION)}`,
-  );
-  t.after(async () => {
-    socket.terminate();
-    await bridge.close();
-  });
-  await once(socket, 'open');
-  await advance(1);
-  assert.match(messages[0], /finished, 1 line:\nreply$/);
-});
-
-test('reconnecting before a lost row request times out retries the report without another reconnect', async (t) => {
-  const queries: Extract<ServerEvent, { type: 'sidebar.request' }>[] = [];
-  const requests = new SidebarRequests(
-    (event) => {
-      if (event.type === 'sidebar.request') queries.push(event);
-    },
-    () => true,
-  );
-  t.after(() => requests.close());
-  const { finish, advance, reports, messages } = harness(t, requests);
-  finish('a', 'reply');
-  await advance(3000);
-  assert.equal(queries.length, 1);
-  reports.windowConnected();
-  await advance(SIDEBAR_REQUEST_TIMEOUT_MS);
-  await advance(1);
-  assert.equal(queries.length, 2);
-  assert.deepEqual(messages, []);
-  requests.answer({
-    requestId: queries[1].request.requestId,
-    kind: 'rows',
-    workspaceFolders: [],
-    rows: ['owner', 'a'].map((appSessionId) => ({
-      appSessionId,
-      title: appSessionId,
-      status: 'ready',
-      label: 'Recent',
-      unread: false,
-    })),
-  });
-  await drain();
-  assert.equal(messages.length, 1);
-  assert.match(messages[0], /finished, 1 line:\nreply$/);
 });
 
 test('reports settle for three seconds, replace older replies, and deliver the oldest five to an idle starter', async (t) => {

@@ -1,8 +1,7 @@
 import { useCallback, useEffect, useState, type RefObject } from 'react';
 import type { AnchorPoint } from '../components/ui/usePopoverPosition';
-import { useStoreDispatch } from './useStore';
 import { chatDisplayTitle, isChatHidden, type ChatMetadataMap } from '../lib/chatMetadata';
-import { exportSessionMarkdown, renameSession } from '../lib/commands';
+import { exportSessionMarkdown, renameSession, organizeChat } from '../lib/commands';
 import { toast } from '../lib/toast';
 import type { SessionSummary } from '@droidex/protocol';
 
@@ -51,19 +50,15 @@ export interface RowMenuAnchor {
   anchorPoint?: AnchorPoint;
 }
 
-// The stored displayTitle is the UI source of truth; the native harness rename
-// is a best-effort sync so other clients see the new title too. A blank title
-// means "revert to the generated title" and stays local-only.
+// The sidecar's displayTitle is the UI source of truth; the native harness
+// rename is a best-effort sync so other clients see the new title too. A blank
+// title means "revert to the generated title" and never reaches the harness.
 export function useRenameChat(): (appSessionId: string, title: string) => void {
-  const dispatch = useStoreDispatch();
-  return useCallback(
-    (appSessionId, title) => {
-      dispatch({ type: 'RENAME_CHAT', appSessionId, title });
-      const trimmed = title.trim();
-      if (trimmed) renameSession(appSessionId, trimmed);
-    },
-    [dispatch],
-  );
+  return useCallback((appSessionId, title) => {
+    organizeChat(appSessionId, { kind: 'rename', title });
+    const trimmed = title.trim();
+    if (trimmed) renameSession(appSessionId, trimmed);
+  }, []);
 }
 
 // Owns chat action targeting, inline rename settlement, and stale-target cleanup.

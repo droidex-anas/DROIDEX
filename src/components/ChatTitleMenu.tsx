@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Archive, ChevronDown, GitFork, Link, Pencil } from '@droidex/icons';
-import { MAX_CHAT_TITLE_LENGTH } from '../lib/chatMetadata';
+import { MAX_CHAT_TITLE_LENGTH } from '@droidex/protocol';
 import { Menu } from './ui/Menu';
 import { TitleSweep } from './ui/TitleSweep';
 

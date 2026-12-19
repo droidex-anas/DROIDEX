@@ -1,6 +1,10 @@
-import type { PrAutoFixWatch, PrAutoFixEvent, TimedPullRequestUpdate } from '@droidex/protocol';
+import type {
+  PrAutoFixWatch,
+  PrAutoFixEvent,
+  ServerEvent,
+  TimedPullRequestUpdate,
+} from '@droidex/protocol';
 import { withPullRequestUpdates } from '../lib/pullRequestNews';
-import { isChatHidden } from '../lib/chatMetadata';
 import type { ReactNode } from 'react';
 import {
   createContext,
@@ -128,20 +132,16 @@ import {
 } from '../lib/sessions';
 import { noteStoreCommitted, discardPendingBridgeEvent } from '../lib/rendererPerf';
 import {
-  archiveChat,
-  deleteChat,
+  isChatHidden,
   loadChatMetadata,
   linkChatsPullRequest,
   markDesignChat,
   type ChatPullRequest,
-  pinChat,
-  renameChat,
-  restoreChat,
-  unpinChat,
   type ChatMetadataMap,
+  chatOrganization,
+  withChatOrganization,
 } from '../lib/chatMetadata';
 import { createSnapshotScheduler, loadSessionSnapshot } from '../lib/sessionSnapshot';
-import { archiveLegacyProjectThreads } from '../lib/legacyProjectThreads';
 import { createComposerSeed, type ComposerSeed } from '../lib/composerReset';
 import { toast } from '../lib/toast';
 import { type DiffScope } from '../types/vcs';
@@ -565,18 +565,13 @@ export type Action =
   | { type: 'SESSION_CLOSED'; appSessionId: string }
   | { type: 'SESSION_PROCESSES'; appSessionId: string; processes: AgentProcess[] }
   | { type: 'SESSIONS_PROCESSES'; processes: Record<string, AgentProcess[]> }
-  // App-level chat organization (rename/pin/archive/delete); see lib/chatMetadata.
-  // A blank RENAME_CHAT title clears the override back to the generated title.
+  // What the app keeps per chat; see lib/chatMetadata. The user's organization
+  // arrives from the sidecar, which owns it; organizeChat sends changes.
   | { type: 'LINK_CHATS_PR'; appSessionIds: readonly string[]; cwd: string; pr: ChatPullRequest }
-  | { type: 'RENAME_CHAT'; appSessionId: string; title: string }
   | { type: 'SET_CHAT_METADATA'; chatMetadata: ChatMetadataMap }
-  | { type: 'PIN_CHAT'; appSessionId: string }
+  | Extract<ServerEvent, { type: 'chats.organization' }>
   // A chat shown through Design opens as a design from then on.
   | { type: 'MARK_DESIGN_CHAT'; appSessionId: string }
-  | { type: 'UNPIN_CHAT'; appSessionId: string }
-  | { type: 'ARCHIVE_CHAT'; appSessionId: string }
-  | { type: 'RESTORE_CHAT'; appSessionId: string }
-  | { type: 'DELETE_CHAT'; appSessionId: string }
   | { type: 'SESSION_FEATURES'; appSessionId: string; features: SessionSummary['features'] }
   | { type: 'SESSION_PROGRESS'; appSessionId: string; entries: ProgressEntry[] }
   | {
@@ -1051,14 +1046,9 @@ const TAB_STRIP_ACTIONS = [
 
 type InlineReducerAction = ActionOf<
   | 'LINK_CHATS_PR'
-  | 'RENAME_CHAT'
   | 'SET_CHAT_METADATA'
-  | 'PIN_CHAT'
+  | 'chats.organization'
   | 'MARK_DESIGN_CHAT'
-  | 'UNPIN_CHAT'
-  | 'ARCHIVE_CHAT'
-  | 'RESTORE_CHAT'
-  | 'DELETE_CHAT'
   | 'SET_CONNECTION'
   | 'FORK_REQUESTED'
   | 'SET_PENDING_COMPOSE'
@@ -1149,75 +1139,72 @@ type RemainingAction = Exclude<
 const _assertAllActionsRouted: RemainingAction extends never ? true : never = true;
 void _assertAllActionsRouted;
 
-function withChatMetadata(state: AppState, chatMetadata: ChatMetadataMap | null): AppState {
-  return chatMetadata ? { ...state, chatMetadata } : state;
+// A chat that leaves the sidebar, from this window or from a session tool,
+// leaves its panel and tabs too; a deleted one also drops its drafts.
+// SESSION_CLOSED prunes no panels, because the sidecar retires idle runtimes
+// while chats and their PTYs live on.
+function retireChat(state: AppState, appSessionId: string, deleted: boolean): AppState {
+  const utilityPanels = removeSessionPanel(state.utilityPanels, appSessionId);
+  const closed = withoutChatTabs(
+    utilityPanels === state.utilityPanels ? state : { ...state, utilityPanels },
+    appSessionId,
+  );
+  if (!deleted) return closed;
+  localSessionsAwaitingCatalog.delete(appSessionId);
+  markComposerDraftRemoved(`chat:${appSessionId}`);
+  const composerDrafts = withoutChatComposerDrafts(
+    closed.composerDrafts,
+    (id) => id === appSessionId,
+  );
+  return composerDrafts === closed.composerDrafts ? closed : { ...closed, composerDrafts };
 }
 
-function retireChatPanelAndTabs(
-  state: AppState,
-  appSessionId: string,
-  chatMetadata: ChatMetadataMap | null,
-): AppState {
-  // SESSION_CLOSED does not prune panels because sidecar retires idle runtimes while
-  // chats and their PTYs remain live; only explicit deletion/archival cleans up panels.
-  const utilityPanels = removeSessionPanel(state.utilityPanels, appSessionId);
-  const updated =
-    chatMetadata || utilityPanels !== state.utilityPanels
-      ? { ...state, chatMetadata: chatMetadata ?? state.chatMetadata, utilityPanels }
-      : state;
-  return withoutChatTabs(updated, appSessionId);
+function reduceChatOrganization(state: AppState, action: ActionOf<'chats.organization'>): AppState {
+  // An older build kept the organization in this window; App sends that copy
+  // to the sidecar, whose next broadcast says it was taken in.
+  if (!action.imported) return state;
+  const before: Partial<ChatMetadataMap> = state.chatMetadata;
+  let next: AppState = {
+    ...state,
+    chatMetadata: withChatOrganization(state.chatMetadata, action.chats),
+  };
+  for (const [id, chat] of Object.entries(action.chats)) {
+    const deleted = chat.deletedAt !== undefined && before[id]?.deletedAt === undefined;
+    if (deleted || (isChatHidden(chat) && !isChatHidden(before[id])))
+      next = retireChat(next, id, deleted);
+  }
+  return next;
 }
 
 function reduceChatOrg(state: AppState, action: Action): AppState | undefined {
   switch (action.type) {
+    // Another window's copy brings its local fields; organization comes only
+    // from the sidecar, so a late copy cannot roll it back.
     case 'SET_CHAT_METADATA':
-      return { ...state, chatMetadata: action.chatMetadata };
+      return {
+        ...state,
+        chatMetadata: withChatOrganization(
+          action.chatMetadata,
+          chatOrganization(state.chatMetadata),
+        ),
+      };
+    case 'chats.organization':
+      return reduceChatOrganization(state, action);
     case 'LINK_CHATS_PR': {
       const sessions: Partial<AppState['sessions']> = state.sessions;
       const ids = action.appSessionIds.filter((id) => sessions[id]?.cwd === action.cwd);
-      return withChatMetadata(
-        state,
-        linkChatsPullRequest(
-          state.chatMetadata,
-          ids,
-          action.pr,
-          state.activeAppSessionId,
-          state.prAutoFixWatches,
-        ),
+      const chatMetadata = linkChatsPullRequest(
+        state.chatMetadata,
+        ids,
+        action.pr,
+        state.activeAppSessionId,
+        state.prAutoFixWatches,
       );
+      return chatMetadata ? { ...state, chatMetadata } : state;
     }
-    case 'RENAME_CHAT':
-      return withChatMetadata(
-        state,
-        renameChat(state.chatMetadata, action.appSessionId, action.title),
-      );
-    case 'PIN_CHAT':
-      return withChatMetadata(state, pinChat(state.chatMetadata, action.appSessionId, Date.now()));
-    case 'MARK_DESIGN_CHAT':
-      return withChatMetadata(state, markDesignChat(state.chatMetadata, action.appSessionId));
-    case 'UNPIN_CHAT':
-      return withChatMetadata(state, unpinChat(state.chatMetadata, action.appSessionId));
-    case 'RESTORE_CHAT':
-      return withChatMetadata(state, restoreChat(state.chatMetadata, action.appSessionId));
-    case 'ARCHIVE_CHAT':
-      return retireChatPanelAndTabs(
-        state,
-        action.appSessionId,
-        archiveChat(state.chatMetadata, action.appSessionId, Date.now()),
-      );
-    case 'DELETE_CHAT': {
-      localSessionsAwaitingCatalog.delete(action.appSessionId);
-      markComposerDraftRemoved(`chat:${action.appSessionId}`);
-      const closed = retireChatPanelAndTabs(
-        state,
-        action.appSessionId,
-        deleteChat(state.chatMetadata, action.appSessionId, Date.now()),
-      );
-      const composerDrafts = withoutChatComposerDrafts(
-        closed.composerDrafts,
-        (id) => id === action.appSessionId,
-      );
-      return composerDrafts === closed.composerDrafts ? closed : { ...closed, composerDrafts };
+    case 'MARK_DESIGN_CHAT': {
+      const chatMetadata = markDesignChat(state.chatMetadata, action.appSessionId);
+      return chatMetadata ? { ...state, chatMetadata } : state;
     }
     default:
       return undefined;
@@ -1935,8 +1922,6 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const listenersRef = useRef(new Set<() => void>());
   const bridgeActionBatcherRef = useRef<StreamingPublicationBatcher<Action> | null>(null);
   const dispatch = useCallback<React.Dispatch<Action>>((action) => {
-    if (action.type === 'ARCHIVE_CHAT' || action.type === 'DELETE_CHAT')
-      bridge.send({ type: 'pr_autofix.set', appSessionId: action.appSessionId, enabled: false });
     // A bridge event received before this local action must reduce first even
     // when it is waiting in the current frame's follower batch.
     const batcher = bridgeActionBatcherRef.current;
@@ -1954,12 +1939,6 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     dispatch,
   }));
 
-  useEffect(() => {
-    for (const watch of Object.values(state.prAutoFixWatches)) {
-      if (watch?.enabled && isChatHidden(state.chatMetadata[watch.appSessionId]))
-        bridge.send({ type: 'pr_autofix.set', appSessionId: watch.appSessionId, enabled: false });
-    }
-  }, [state.prAutoFixWatches, state.chatMetadata]);
   const lifecycleStateRef = useRef(state);
   useLayoutEffect(() => {
     stateRef.current = state;
@@ -1975,13 +1954,6 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     persistStoreChanges(persistedStateRef.current, state);
     persistedStateRef.current = state;
   }, [state]);
-
-  // Dispatched rather than folded into the initial state, so the archive is
-  // saved and shared with Remote browsers like any other chat organization.
-  useEffect(() => {
-    const chatMetadata = archiveLegacyProjectThreads(stateRef.current.chatMetadata, Date.now());
-    if (chatMetadata) dispatch({ type: 'SET_CHAT_METADATA', chatMetadata });
-  }, [dispatch]);
 
   useComposerDraftStoreEffects(stateRef, dispatch);
 

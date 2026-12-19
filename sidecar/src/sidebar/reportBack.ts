@@ -1,7 +1,7 @@
 import { REPORT_WAKE_LIMIT, type SessionSummary } from '@droidex/protocol';
 import { errMsg } from '../errors.js';
 import type { SidebarHost } from './SidebarSessions.js';
-import type { SidebarRequests } from './sidebarRequests.js';
+import type { sidebarRows } from './sidebarRows.js';
 
 const SETTLE_MS = 3_000;
 const HEAD =
@@ -28,9 +28,6 @@ interface Inbox {
   due: number;
   timer?: ReturnType<typeof setTimeout>;
   sending: boolean;
-  reconnected: boolean;
-  /** The window stopped answering; no timer runs until it answers again. */
-  silent: boolean;
 }
 
 function blocked(session: SessionSummary) {
@@ -46,7 +43,7 @@ export class ReportBack {
   private readonly inboxes = new Map<string, Inbox>();
 
   constructor(
-    private readonly requests: Pick<SidebarRequests, 'rows'>,
+    private readonly rows: (appSessionIds: string[]) => ReturnType<typeof sidebarRows>,
     private readonly host: Pick<
       SidebarHost,
       | 'summary'
@@ -98,8 +95,6 @@ export class ReportBack {
       pending: new Map(),
       due: 0,
       sending: false,
-      reconnected: false,
-      silent: false,
     };
     this.inboxes.set(target, inbox);
     const first = inbox.pending.size === 0;
@@ -121,16 +116,6 @@ export class ReportBack {
   available(id: string): void {
     const inbox = this.inboxes.get(id);
     if (inbox?.pending.size) this.schedule(id, inbox);
-  }
-
-  /** The window answered again; reports held for its silence can retry. */
-  windowConnected(): void {
-    for (const [id, inbox] of this.inboxes) {
-      if (inbox.sending) inbox.reconnected = true;
-      if (!inbox.silent) continue;
-      inbox.silent = false;
-      this.schedule(id, inbox);
-    }
   }
 
   close(): void {
@@ -165,7 +150,6 @@ export class ReportBack {
       this.inboxes.delete(id);
       return;
     }
-    if (inbox.silent) return;
     const target = this.host.summary(id);
     if (target && (this.held(target) || blocked(target) || this.host.isBlocked(id))) return;
     inbox.timer = setTimeout(
@@ -188,7 +172,6 @@ export class ReportBack {
       return;
     }
     inbox.sending = true;
-    inbox.reconnected = false;
     const generation = this.host.generation(id);
     const ready: Report[] = [];
     const current = () =>
@@ -197,18 +180,9 @@ export class ReportBack {
       inbox.due <= Date.now() &&
       ready.every((report) => inbox.pending.get(report.id) === report && this.current(report, id));
     try {
-      let rows, hidden;
-      try {
-        ({ rows, hidden } = await this.requests.rows([id, ...inbox.pending.keys()]));
-      } catch {
-        // A newly connected window never saw the old request. Otherwise wait
-        // for a connection rather than retrying against a silent window.
-        inbox.silent = !inbox.reconnected;
-        return;
-      }
-      if (!current()) return;
-      // A chat the window knows but hides is archived or deleted: its reports,
-      // or every report to it, stop rather than wait for it to show.
+      const { rows, hidden } = this.rows([id, ...inbox.pending.keys()]);
+      // A chat the sidebar hides is archived or deleted: its reports, or every
+      // report to it, stop rather than wait for it to show.
       const gone = new Set(hidden);
       for (const source of [...inbox.pending.keys()])
         if (gone.has(id) || gone.has(source)) inbox.pending.delete(source);
@@ -221,14 +195,14 @@ export class ReportBack {
       const parts: string[] = [HEAD];
       for (const report of inbox.pending.values()) {
         const row = visible.get(report.id);
-        // A row the window has not loaded says nothing about the binding: skip
+        // A chat the sidecar cannot find says nothing about the binding: skip
         // the report and keep it pending rather than end reporting on it.
         if (!row) continue;
         ready.push(report);
         parts.push(reportPart(row.title, report));
         if (ready.length === 5) break;
       }
-      // A missing starter row is the same incomplete snapshot, not a takeover.
+      // A missing starter row is the same gap, not a takeover.
       if (!target || !ready.length) {
         inbox.due = Date.now() + SETTLE_MS;
         return;

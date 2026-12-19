@@ -63,8 +63,8 @@ const LIMIT: Option<SidebarActivityPreferences['limit']>[] = [
 const STATUS: Option<SidebarActivityPreferences['filter']>[] = [
   { value: 'all', label: 'Any status' },
   { value: 'attention', label: 'Needs you' },
+  { value: 'review', label: 'Ready to review' },
   { value: 'working', label: 'Working' },
-  { value: 'ship', label: 'To ship' },
   { value: 'ready', label: 'Recent' },
   { value: 'settled', label: 'Settled' },
 ];
@@ -245,6 +245,8 @@ export default function SidebarCustomizeMenu({
       setSubmenu(null);
     });
   }, [submenu]);
+  // Activity orders its own sections and shows them all.
+  const inbox = preferences.view === 'activity';
   const filtered = preferences.filter !== DEFAULT_SIDEBAR_PREFERENCES.filter;
   const customized =
     filtered ||
@@ -328,19 +330,21 @@ export default function SidebarCustomizeMenu({
           set('view', view);
         }}
       />
-      <FlyoutRow
-        id="order"
-        label="Ordering"
-        value={preferences.order}
-        options={ORDER}
-        open={submenu}
-        onOpen={setSubmenu}
-        onHover={hoverRow}
-        onSettle={settleOnFlyout}
-        onChange={(order) => {
-          set('order', order);
-        }}
-      />
+      {!inbox && (
+        <FlyoutRow
+          id="order"
+          label="Ordering"
+          value={preferences.order}
+          options={ORDER}
+          open={submenu}
+          onOpen={setSubmenu}
+          onHover={hoverRow}
+          onSettle={settleOnFlyout}
+          onChange={(order) => {
+            set('order', order);
+          }}
+        />
+      )}
       <FlyoutRow
         id="limit"
         label="Show"
@@ -355,42 +359,46 @@ export default function SidebarCustomizeMenu({
           set('limit', limit);
         }}
       />
-      <div role="separator" className="h-2" />
-      <div className="flex items-center px-2 pb-1 pt-1.5 text-label text-muted">
-        <span className="flex-1">Filters</span>
-        {customized && (
-          <button
-            className="rounded-xs transition-colors hover:text-primary"
-            onMouseEnter={closeSubmenu}
-            onClick={() => {
-              closeSubmenu();
-              onChange({
-                ...DEFAULT_SIDEBAR_PREFERENCES,
-                view: preferences.view,
-                settled: preferences.settled,
-                reopened: preferences.reopened,
-              });
+      {!inbox && (
+        <>
+          <div role="separator" className="h-2" />
+          <div className="flex items-center px-2 pb-1 pt-1.5 text-label text-muted">
+            <span className="flex-1">Filters</span>
+            {customized && (
+              <button
+                className="rounded-xs transition-colors hover:text-primary"
+                onMouseEnter={closeSubmenu}
+                onClick={() => {
+                  closeSubmenu();
+                  onChange({
+                    ...DEFAULT_SIDEBAR_PREFERENCES,
+                    view: preferences.view,
+                    settled: preferences.settled,
+                    reopened: preferences.reopened,
+                  });
+                }}
+              >
+                Reset
+              </button>
+            )}
+          </div>
+          <FlyoutRow
+            id="filter"
+            label="Status"
+            value={preferences.filter}
+            options={STATUS}
+            open={submenu}
+            onOpen={setSubmenu}
+            onHover={hoverRow}
+            onSettle={settleOnFlyout}
+            showValue={false}
+            marked={filtered}
+            onChange={(filter) => {
+              set('filter', filter);
             }}
-          >
-            Reset
-          </button>
-        )}
-      </div>
-      <FlyoutRow
-        id="filter"
-        label="Status"
-        value={preferences.filter}
-        options={STATUS}
-        open={submenu}
-        onOpen={setSubmenu}
-        onHover={hoverRow}
-        onSettle={settleOnFlyout}
-        showValue={false}
-        marked={filtered}
-        onChange={(filter) => {
-          set('filter', filter);
-        }}
-      />
+          />
+        </>
+      )}
       <div role="separator" className="h-2" />
       <button
         className={`${ROW} disabled:text-muted`}

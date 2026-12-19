@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { organized } from '../test/chatOrganization';
 import type { SkillInfo } from '@droidex/protocol';
 import { activeDraftTileId } from '../features/tabs/tabNavigation';
 import type { ComposerDraft, ComposerDraftPatch } from '../features/composer-drafts/composerDrafts';
@@ -239,9 +240,9 @@ test('closing a draft tile removes only its draft, while archive keeps a chat dr
   assert.equal(state.composerDrafts[`draft:${tileId}`], undefined);
   assert.equal(state.composerDrafts['chat:a']?.text, 'chat draft');
 
-  const archived = reducer(state, { type: 'ARCHIVE_CHAT', appSessionId: 'a' });
+  const archived = reducer(state, organized(state, 'a', { archivedAt: 1 }));
   assert.equal(archived.composerDrafts['chat:a']?.text, 'chat draft');
-  const deleted = reducer(state, { type: 'DELETE_CHAT', appSessionId: 'a' });
+  const deleted = reducer(state, organized(state, 'a', { deletedAt: 1 }));
   assert.equal(deleted.composerDrafts['chat:a'], undefined);
 });
 

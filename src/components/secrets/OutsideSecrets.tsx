@@ -1,12 +1,9 @@
-import { lazy, Suspense, useEffect, useRef, type MouseEvent } from 'react';
+import { lazy, Suspense, useEffect, useRef } from 'react';
 import { AnimatePresence } from 'framer-motion';
-import { SquareTerminal } from '@droidex/icons';
 import type { OutsideSecretCard } from '@droidex/protocol';
-import { useStoreApi, useStoreDispatch, useStoreSelector } from '../../hooks/useStore';
+import { useStoreApi, useStoreSelector } from '../../hooks/useStore';
 import { notify } from '../../lib/desktop';
 import { OUTSIDE_SECRETS_NOTIFICATION } from '../../lib/secrets';
-import { Badge } from '../ui/Badge';
-import { Row } from '../ui/Row';
 
 /* Cards from agents outside DROIDEX: a Claude Code or Codex CLI in the user's
    own terminal. They belong to no chat, so they wait behind a sidebar row and
@@ -28,34 +25,6 @@ export function OutsideSecrets() {
         </Suspense>
       )}
     </AnimatePresence>
-  );
-}
-
-/** The sidebar row that says an outside agent is waiting, and opens its cards. */
-export function OutsideSecretsRow({ onMouseDown }: { onMouseDown?: (event: MouseEvent) => void }) {
-  const dispatch = useStoreDispatch();
-  const { name, waiting } = useStoreSelector(
-    (state) => ({
-      name: state.outsideSecrets.at(0)?.agent.name,
-      waiting: state.outsideSecrets.length,
-    }),
-    (a, b) => a.name === b.name && a.waiting === b.waiting,
-  );
-  if (!name) return null;
-  return (
-    <Row
-      icon={<SquareTerminal className="size-icon-md" />}
-      label={`${name} is waiting`}
-      trailing={
-        <Badge tone="warning" className="-my-0.5 tabular-nums">
-          {waiting}
-        </Badge>
-      }
-      onClick={() => {
-        dispatch({ type: 'SHOW_OUTSIDE_SECRETS', shown: true });
-      }}
-      onMouseDown={onMouseDown}
-    />
   );
 }
 

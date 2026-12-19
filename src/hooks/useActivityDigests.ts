@@ -24,7 +24,7 @@ function persist(digests: Record<string, ActivityDigest> | null): void {
 function same(x: ActivityDigest, y: ActivityDigest): boolean {
   return (
     x.at === y.at &&
-    x.modelSpokeLast === y.modelSpokeLast &&
+    x.awaitingReply === y.awaitingReply &&
     x.snippet === y.snippet &&
     x.activity === y.activity
   );
@@ -41,7 +41,16 @@ export function useActivityDigests(enabled: boolean): Record<string, ActivityDig
       if (!enabled) return digests;
       for (const [id, events] of Object.entries(state.transcripts)) {
         const digest = digestTranscriptMemo(events);
-        if (digest) digests[id] = digest;
+        if (!digest) continue;
+        // A loaded transcript is the chat as it stands. Settling moves the
+        // chat's updatedAt past its last event, so an idle chat's digest
+        // holds as of that time, or the freshness check would drop it.
+        const sessions: Partial<typeof state.sessions> = state.sessions;
+        const session = sessions[id];
+        digests[id] =
+          session && !session.streaming && session.updatedAt > digest.at
+            ? { ...digest, at: session.updatedAt }
+            : digest;
       }
       return digests;
     },

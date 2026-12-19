@@ -45,10 +45,12 @@ export function SidebarCustomize({
   const close = useCallback(() => {
     setOpen(false);
   }, []);
+  // Activity ignores the ordering and status filter the other views keep.
   const customized =
-    preferences.filter !== DEFAULT_SIDEBAR_PREFERENCES.filter ||
-    preferences.order !== DEFAULT_SIDEBAR_PREFERENCES.order ||
-    preferences.limit !== DEFAULT_SIDEBAR_PREFERENCES.limit;
+    preferences.limit !== DEFAULT_SIDEBAR_PREFERENCES.limit ||
+    (preferences.view !== 'activity' &&
+      (preferences.filter !== DEFAULT_SIDEBAR_PREFERENCES.filter ||
+        preferences.order !== DEFAULT_SIDEBAR_PREFERENCES.order));
 
   return (
     <div className="mb-1 ml-5 mr-3.5 flex items-center gap-2">

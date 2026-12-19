@@ -3,12 +3,13 @@ import { toolMeta, type ToolCat } from './tools';
 
 // A tiny summary of where a chat's conversation stands, derived from its
 // transcript. It is what the Activity view needs to say "the model asked you
-// something" or "editing Sidebar.tsx" without holding the transcript itself,
+// something" or "Editing Sidebar.tsx" without holding the transcript itself,
 // and it is persisted so the signal survives a restart.
 export interface ActivityDigest {
   // Newest timestamp the digest reflects; stale once the session moves past it.
   at: number;
-  modelSpokeLast: boolean;
+  // The model spoke last and its final sentence is a question.
+  awaitingReply: boolean;
   // The model's last sentence, preferring a question.
   snippet: string;
   // What the model was doing when the transcript ends on a tool call.
@@ -46,19 +47,18 @@ export function digestTranscriptMemo(events: readonly TranscriptEvent[]): Activi
 
 function digestTranscript(events: readonly TranscriptEvent[]): ActivityDigest | null {
   if (events.length === 0) return null;
-  let lastUser = -1;
-  let lastModel = -1;
-  for (let i = events.length - 1; i >= 0 && (lastUser < 0 || lastModel < 0); i -= 1) {
-    const ev = events[i];
-    if (ev.role !== 'primary') continue;
-    if (ev.author === 'user') lastUser = Math.max(lastUser, i);
-    else if (ev.kind === 'text' && ev.text?.trim()) lastModel = Math.max(lastModel, i);
-  }
+  const lastUser = events.findLastIndex((ev) => ev.role === 'primary' && ev.author === 'user');
+  const lastModel = events.findLastIndex(
+    (ev) => ev.role === 'primary' && ev.author !== 'user' && ev.kind === 'text' && ev.text?.trim(),
+  );
+  const prose = proseTail(lastModel >= 0 ? (events[lastModel].text ?? '') : '');
   const last = events[events.length - 1];
   return {
     at: Math.max(last.ts, last.endTs ?? 0),
-    modelSpokeLast: lastModel > lastUser,
-    snippet: lastSentence(lastModel >= 0 ? (events[lastModel].text ?? '') : ''),
+    // A question earlier in the message that the model went on past is not
+    // one it waits on.
+    awaitingReply: lastModel > lastUser && /[?？]$/.test(prose),
+    snippet: lastSentence(prose),
     // Only a tool call at the very tail is still running.
     activity: last.kind === 'tool_call' && last.role === 'primary' ? describeTool(last) : undefined,
   };
@@ -81,9 +81,9 @@ function describeTool(ev: TranscriptEvent): string {
 const LAST_SENTENCE_RAW_WINDOW_CHARS = 49152;
 const LAST_SENTENCE_SCAN_CHARS = 8192;
 
-// The last sentence of a message, preferring its last question, with markdown
-// noise stripped so it reads well on one sidebar line.
-function lastSentence(text: string): string {
+// The end of a message as plain prose: code fences and markdown noise
+// stripped so it reads well on one sidebar line.
+function proseTail(text: string): string {
   const rawWindow =
     text.length > LAST_SENTENCE_RAW_WINDOW_CHARS
       ? text.slice(-LAST_SENTENCE_RAW_WINDOW_CHARS)
@@ -93,10 +93,14 @@ function lastSentence(text: string): string {
     unfenced.length > LAST_SENTENCE_SCAN_CHARS
       ? unfenced.slice(-LAST_SENTENCE_SCAN_CHARS)
       : unfenced;
-  const plain = scanned
+  return scanned
     .replace(/[`*_>#]+/g, '')
     .replace(/\s+/g, ' ')
     .trim();
+}
+
+// The last sentence of a message's prose, preferring its last question.
+function lastSentence(plain: string): string {
   if (!plain) return '';
   const sentences = plain.match(/[^.!?]+[.!?]+|[^.!?]+$/g) ?? [plain];
   // A period inside code or brackets ("`.` and `..`)") cuts a sentence in two,
@@ -145,11 +149,11 @@ export function saveActivityDigests(
 
 function isDigest(value: unknown): value is ActivityDigest {
   if (!value || typeof value !== 'object') return false;
-  const { at, modelSpokeLast, snippet, activity } = value as Record<string, unknown>;
+  const { at, awaitingReply, snippet, activity } = value as Record<string, unknown>;
   return (
     typeof at === 'number' &&
     Number.isFinite(at) &&
-    typeof modelSpokeLast === 'boolean' &&
+    typeof awaitingReply === 'boolean' &&
     typeof snippet === 'string' &&
     (activity === undefined || typeof activity === 'string')
   );

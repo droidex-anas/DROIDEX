@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { realpath } from 'node:fs/promises';
+import { readFile, realpath } from 'node:fs/promises';
 import { request } from 'node:http';
 import { join } from 'node:path';
 import { ProjectService } from './projects/ProjectService.js';
@@ -9,8 +9,9 @@ import {
   fakeProviderSession,
 } from './testing/fakeFactoryRuntime.js';
 import test, { type TestContext } from 'node:test';
-import type { ServerEvent, SidebarRequest } from '@droidex/protocol';
+import type { ServerEvent } from '@droidex/protocol';
 import { SessionManager } from './SessionManager.js';
+import { droidexHistoryDir } from './droidexPaths.js';
 import { SessionModelSettings } from './SessionModelSettings.js';
 import { CodexProvider } from './providers/codex/CodexProvider.js';
 import { codexSession, fakeClient } from './providers/codex/codexTestSupport.js';
@@ -76,25 +77,7 @@ test(
   'a folderless chat discovers a workspace and starts work there through the same session tools as other chats',
   { timeout: 15000 },
   async (t) => {
-    const { h, client } = await connect(t, (event) => {
-      if (event.type !== 'sidebar.request') return;
-      const { requestId, query } = event.request;
-      void h.handle({
-        type: 'sidebar.result',
-        result: {
-          requestId,
-          kind: 'rows',
-          workspaceFolders: query.appSessionIds ? [] : [h.home],
-          rows: (query.appSessionIds ?? []).map((appSessionId) => ({
-            appSessionId,
-            title: appSessionId,
-            status: h.manager.sessionSummary(appSessionId)?.streaming ? 'working' : 'ready',
-            label: 'Recent',
-            unread: false,
-          })),
-        },
-      });
-    });
+    const { h, client } = await connect(t);
     const queue: FakeFactorySession[] = [];
     t.mock.method(h.manager, 'providerCatalog', async () => [
       { provider: 'codex', readiness: 'ready', models: [] },
@@ -117,7 +100,8 @@ test(
       name: 'Agent',
       cap: () => 'medium',
     });
-    for (const outside of [false, true]) {
+    // The outside agent starts the first chat in a folder, which the folderless chat then finds.
+    for (const outside of [true, false]) {
       const call = async (name: string, args: Record<string, unknown>) => {
         const tool = tools.find((entry) => entry.name === name);
         assert.ok(tool);
@@ -137,7 +121,7 @@ test(
         };
       };
       const listing = await call('session_list', {});
-      assert.deepEqual(listing.workspaceFolders, outside ? undefined : [h.home]);
+      assert.deepEqual(listing.workspaceFolders, outside ? undefined : [await realpath(h.home)]);
       const chat = new FakeFactorySession(outside ? 'external' : 'internal', {}, h.calls);
       queue.push(chat);
       const answer = outside ? 'Outside answer' : 'Ordinary answer';
@@ -216,7 +200,6 @@ test(
   'a Codex report contains only the turn that settled when speech overlaps a typed tail',
   { timeout: 15_000 },
   async (t) => {
-    const rows = deferred<SidebarRequest>();
     const beginning = deferred();
     const tail = deferred();
     const started = deferred();
@@ -241,7 +224,6 @@ test(
       { provider: 'codex', readiness: 'ready', models: [] },
     ]);
     const { h, client } = await connect(t, (event) => {
-      if (event.type === 'sidebar.request') rows.resolve(event.request);
       if (event.type === 'event.appended' && event.event.text === 'typed beginning ')
         beginning.resolve();
       if (event.type === 'event.appended' && event.event.text === 'typed ending') tail.resolve();
@@ -268,22 +250,6 @@ test(
     delta('spoken', 'spoken reply');
     await tail.promise;
     notify('turn/completed', { turn: { id: 'spoken', status: 'completed' } });
-    const request = await rows.promise;
-    await h.handle({
-      type: 'sidebar.result',
-      result: {
-        requestId: request.requestId,
-        kind: 'rows',
-        workspaceFolders: [],
-        rows: (request.query.appSessionIds ?? []).map((appSessionId) => ({
-          appSessionId,
-          title: appSessionId,
-          status: 'ready',
-          label: 'Recent',
-          unread: false,
-        })),
-      },
-    });
     await owner.waitForPrompts(2);
     assert.match(
       owner.prompts[1],
@@ -291,6 +257,43 @@ test(
     );
   },
 );
+
+test('session tools list, pin and archive chats with no window attached', async (t) => {
+  const { h, client } = await connect(t);
+  await h.create(chatCommand('pinned', { cwd: h.home }));
+  await h.create(chatCommand('archived', { cwd: h.home }));
+  await h.waitForIdle();
+  const call = async (name: string, args: Record<string, unknown>) => {
+    const reply = await client.callTool({ name, arguments: args });
+    assert.notEqual(reply.isError, true, JSON.stringify(reply.content));
+    assert.ok(Array.isArray(reply.content) && reply.content[0].type === 'text');
+    return JSON.parse(reply.content[0].text) as {
+      sessions: { sessionId: string; title: string; pinned?: true }[];
+    };
+  };
+  const listed = async () =>
+    (await call('session_list', {})).sessions.map((chat) => [chat.title, chat.pinned ?? false]);
+  assert.deepEqual((await listed()).sort(), [
+    ['archived', false],
+    ['pinned', false],
+  ]);
+  await call('session_mark', { sessionId: 'provider-2', mark: 'pinned' });
+  await call('session_mark', { sessionId: 'provider-3', mark: 'archived' });
+  assert.deepEqual(await listed(), [['pinned', true]]);
+
+  // The sidecar owns the change: saved on disk and broadcast to any window that connects later.
+  await h.manager.chatOrganization.flush();
+  const saved = JSON.parse(
+    await readFile(join(droidexHistoryDir(), 'chat-organization.json'), 'utf8'),
+  ) as { chats: Record<string, object> };
+  assert.deepEqual(Object.keys(saved.chats).sort(), ['provider-2', 'provider-3']);
+  assert.ok(
+    h.events.some(
+      (event) =>
+        event.type === 'chats.organization' && event.chats['provider-3']?.archivedAt !== undefined,
+    ),
+  );
+});
 
 // The SDK server would strip unknown fields before the tool's own strict parse.
 test('session_start over HTTP refuses unknown and oversized inputs as one text block', async (t) => {

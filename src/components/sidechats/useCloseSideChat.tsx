@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { useStoreApi, useStoreDispatch } from '../../hooks/useStore';
-import { closeSession } from '../../lib/commands';
+import { closeSession, organizeChat } from '../../lib/commands';
 import { shownSideChat, sideChatPanel } from '../../lib/sideChats';
 import { utilityPanelForSession } from '../../lib/utilityPanel';
 import { SideChatCloseDialog } from './SideChatCloseDialog';
@@ -58,7 +58,8 @@ export function useCloseSideChat(onClosed?: () => void): {
       }}
       onConfirm={() => {
         setConfirming(null);
-        dispatch({ type: 'CLOSE_SIDE_CHAT', ...confirming });
+        dispatch({ type: 'CLOSE_SIDE_CHAT', sourceAppSessionId: confirming.sourceAppSessionId });
+        organizeChat(confirming.appSessionId, { kind: 'delete' });
         closeSession(confirming.appSessionId);
         onClosed?.();
       }}

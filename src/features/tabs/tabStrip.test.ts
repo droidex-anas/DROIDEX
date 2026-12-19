@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { organized } from '../../test/chatOrganization';
 import { initialState, reducer, type Action, type AppState } from '../../hooks/useStore';
 import { activeTabDraft, loadTabStrip, saveTabStrip } from './tabStorage';
 import { chatsOnScreen, isChatInView, livePage, tabPage, type TabPage } from './tabStrip';
@@ -204,12 +205,12 @@ test('archiving the chat a tab shows closes that tab for good', () => {
     type: 'OPEN_TAB',
     page: { kind: 'chat', appSessionId: 'b' },
   });
-  const archived = reduce(state, { type: 'ARCHIVE_CHAT', appSessionId: 'b' });
+  const archived = reduce(state, organized(state, 'b', { archivedAt: 1 }));
   assert.deepEqual(strip(archived), ['[a]']);
   assert.equal(archived.activeAppSessionId, 'a');
   assert.deepEqual(archived.tabStrip.closedTabs, []);
 
-  const last = reduce(archived, { type: 'ARCHIVE_CHAT', appSessionId: 'a' });
+  const last = reduce(archived, organized(archived, 'a', { archivedAt: 1 }));
   assert.deepEqual(strip(last), ['[new-chat]']);
   assert.equal(last.draftChat?.cwd, '/workspace');
 });
@@ -221,11 +222,11 @@ test('a deleted chat leaves the tabs and the reopen list', () => {
     { type: 'OPEN_TAB', page: { kind: 'chat', appSessionId: 'c' } },
   );
   const closedC = reduce(state, { type: 'CLOSE_TAB', tabId: tabIdShowing(state, 'c') });
-  const deleted = reduce(
-    closedC,
-    { type: 'DELETE_CHAT', appSessionId: 'a' },
-    { type: 'DELETE_CHAT', appSessionId: 'c' },
-  );
+  const deleted = reduce(closedC, {
+    type: 'chats.organization',
+    imported: true,
+    chats: { a: { deletedAt: 1 }, c: { deletedAt: 1 } },
+  });
   assert.deepEqual(strip(deleted), ['[b]']);
   assert.deepEqual(deleted.tabStrip.closedTabs, []);
 });
@@ -598,7 +599,7 @@ test('a split tab keeps its tiles when a view opens, and loses an archived chat'
   assert.deepEqual(strip(back), ['[a|b*]', 'automations']);
   assert.equal(back.activeAppSessionId, 'b');
 
-  const archived = reduce(back, { type: 'ARCHIVE_CHAT', appSessionId: 'b' });
+  const archived = reduce(back, organized(back, 'b', { archivedAt: 1 }));
   assert.deepEqual(strip(archived), ['[a]', 'automations']);
   assert.equal(archived.activeAppSessionId, 'a');
 });

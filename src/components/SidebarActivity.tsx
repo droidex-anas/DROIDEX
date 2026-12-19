@@ -1,39 +1,38 @@
 import { useSidebarPagination } from '../hooks/useSidebarPagination';
 import { useState, type ReactNode } from 'react';
 import { LayoutGroup } from 'framer-motion';
-import type { SessionSummary, SessionActivityStatus } from '@droidex/protocol';
-import { ACTIVITY_GROUPS } from '../lib/sidebarActivity';
+import type { SessionSummary } from '@droidex/protocol';
+import { CircleCheck } from '@droidex/icons';
+import { ACTIVITY_SECTIONS, type ActivitySection } from '../lib/sidebarActivity';
 import { SidebarSectionHeading } from './SidebarSectionHeading';
+import { EmptyState } from './ui/EmptyState';
 import { SidebarMovingRow, SidebarSessionList, sidebarOrder } from './SidebarSessionList';
 
 interface Props {
   sessions: SessionSummary[];
   activeAppSessionId: string | null;
-  statusFor: (session: SessionSummary) => SessionActivityStatus;
+  sectionFor: (session: SessionSummary) => ActivitySection;
   renderRow: (session: SessionSummary) => ReactNode;
   limit: number;
-  showSettled: boolean;
-  // Chats aged out of the inbox; they stay reachable from Workspaces.
-  hiddenCount: number;
 }
 
-// An inbox: chats grouped by what they need from the user, most urgent first.
-// Rows and chat actions are shared with workspace browsing.
+// An inbox the user clears: chats grouped by what they need from the user,
+// most urgent first. Recent and settled chats live in Workspaces, and Working
+// waits folded to one line. Rows and chat actions are shared with workspace
+// browsing.
 export function SidebarActivity({
   sessions,
   activeAppSessionId,
-  statusFor,
+  sectionFor,
   renderRow,
   limit,
-  showSettled,
-  hiddenCount,
 }: Props) {
   const [openGroups, setOpenGroups] = useState<Partial<Record<string, boolean>>>({});
   const { defaultVisibleCount, visibleCountFor, showMore, showLess } = useSidebarPagination(limit);
   const [shownAt] = useState(Date.now);
-  const groups = ACTIVITY_GROUPS.map((group) => ({
+  const groups = ACTIVITY_SECTIONS.map((group) => ({
     group,
-    rows: sessions.filter((session) => group.statuses.includes(statusFor(session))),
+    rows: sessions.filter((session) => sectionFor(session) === group.key),
   }));
   const order = sidebarOrder(groups.map(({ rows }) => rows));
   // A chat that changes state moves to another group. The groups are separate
@@ -52,49 +51,50 @@ export function SidebarActivity({
   return (
     <LayoutGroup id="sidebar-inbox">
       <div className="space-y-3">
-        {sessions.length === 0 && (
-          <p className="px-3 py-2 text-caption text-muted">
-            {hiddenCount > 0 ? 'Nothing to show right now.' : 'No tasks match this view.'}
-          </p>
+        {groups.every(({ rows }) => rows.length === 0) && (
+          <EmptyState
+            icon={CircleCheck}
+            title="You're all caught up"
+            description="Finished chats are in Workspaces."
+            className="py-8"
+          />
         )}
         {groups.map(({ group, rows }) => {
           if (rows.length === 0) return null;
-          // Settled starts folded away unless the view asks to show it.
-          const open = openGroups[group.label] ?? (group.label !== 'Settled' || showSettled);
+          const working = group.key === 'working';
+          // A folded group would hide the chat on screen.
+          const open =
+            openGroups[group.key] ??
+            (!working || rows.some((session) => session.appSessionId === activeAppSessionId));
           return (
-            <section key={group.label} aria-label={group.label}>
+            <section key={group.key} aria-label={group.label}>
               <SidebarSectionHeading
-                label={group.label}
+                label={working ? `${String(rows.length)} working` : group.label}
                 open={open}
-                count={rows.length}
+                count={working ? undefined : rows.length}
+                working={working}
                 onToggle={() => {
-                  setOpenGroups({ ...openGroups, [group.label]: !open });
+                  setOpenGroups({ ...openGroups, [group.key]: !open });
                 }}
               />
               {open && (
                 <SidebarSessionList
                   sessions={rows}
                   activeAppSessionId={activeAppSessionId}
-                  visibleCount={visibleCountFor(group.label)}
+                  visibleCount={visibleCountFor(group.key)}
                   defaultVisibleCount={defaultVisibleCount}
                   renderRow={renderMovingRow}
                   onShowMore={() => {
-                    showMore(group.label);
+                    showMore(group.key);
                   }}
                   onShowLess={() => {
-                    showLess(group.label);
+                    showLess(group.key);
                   }}
                 />
               )}
             </section>
           );
         })}
-        {hiddenCount > 0 && (
-          <p className="px-3 pt-1 text-caption tabular-nums text-muted/70">
-            {String(hiddenCount)} older {hiddenCount === 1 ? 'chat lives' : 'chats live'} in
-            Workspaces.
-          </p>
-        )}
       </div>
     </LayoutGroup>
   );

@@ -3,15 +3,14 @@ import assert from 'node:assert/strict';
 import type { SessionAttentionKind } from './sessionAttention';
 import type { ChatMetadata } from './chatMetadata';
 import {
+  activitySection,
   canSettleSession,
   pruneReopenedSessions,
   pruneSettledSessions,
-  isSidebarFilter,
   DEFAULT_SIDEBAR_PREFERENCES,
   loadSidebarActivity,
   saveSidebarActivity,
   sessionActivityStatus,
-  matchesActivityFilter,
   compareSidebarSessions,
 } from './sidebarActivity';
 import { sessionSummary } from '../test/sessionSummary';
@@ -58,8 +57,6 @@ test('settling survives reload, while new activity and requests return the task 
     'review',
   );
   assert.equal(sessionActivityStatus(session, { ...options, settledAt: undefined }), 'ready');
-  assert.equal(matchesActivityFilter('approval', 'attention'), true);
-  assert.equal(matchesActivityFilter('working', 'attention'), false);
   const newer = { ...session, appSessionId: 'newer-chat', updatedAt: 200 };
   assert.deepEqual(
     [session, newer]
@@ -113,14 +110,35 @@ test('held reports put a chat in Needs you until the user messages it, settled o
   const signals = { attention: null, unread: false, settledAt: held.updatedAt };
   assert.equal(sessionActivityStatus(held, signals), 'reports');
   assert.equal(sessionActivityStatus({ ...held, streaming: true }, signals), 'working');
-  assert.equal(matchesActivityFilter('reports', 'attention'), true);
+  assert.equal(activitySection('reports'), 'attention');
   assert.equal(canSettleSession('reports'), false);
 });
 
-test('Ready is a valid filter and settlement excludes work awaiting a response', () => {
-  assert.equal(isSidebarFilter('ready'), true);
-  assert.equal(matchesActivityFilter('ready', 'ready'), true);
-  assert.equal(matchesActivityFilter('review', 'ready'), false);
+test('a failure needs the user, and an interruption is only recent', () => {
+  const failed = { ...session, phase: 'failed' as const, interruptReason: 'Crashed' };
+  const status = sessionActivityStatus(failed, { attention: null, unread: false });
+  assert.equal(status, 'failed');
+  assert.equal(activitySection(status), 'attention');
+  const interrupted = { ...session, interruptReason: 'Stopped' };
+  const stopped = sessionActivityStatus(interrupted, { attention: null, unread: true });
+  assert.equal(activitySection(stopped), 'ready');
+  assert.equal(activitySection('review'), 'review');
+});
+
+test('the retired "To ship" filter loads as no filter and keeps settle markers', () => {
+  const saved = {
+    view: 'workspaces',
+    settled: { kept: 5 },
+    order: 'recent',
+    filter: 'ship',
+    limit: 5,
+  };
+  const loaded = loadSidebarActivity({ getItem: () => JSON.stringify(saved) });
+  assert.equal(loaded.filter, 'all');
+  assert.deepEqual(loaded.settled, { kept: 5 });
+});
+
+test('settlement excludes work awaiting a response', () => {
   for (const status of ['working', 'approval', 'input'] as const)
     assert.equal(canSettleSession(status), false);
   for (const status of ['ready', 'review', 'failed', 'settled'] as const)
