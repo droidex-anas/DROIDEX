@@ -177,8 +177,9 @@ test('a ready Droid can renew an enabled Alt login even when usage is unknown', 
   );
   await call('start_agent', { ...start, task: 'T2', model: 'alt-only' }, /not a Droid model/);
   h.runtime.createQueue.push(altWorker('next-alt-worker', h.calls));
-  await call('start_agent', { ...altStart, task: 'T2', model: 'alt-only' });
+  await call('start_agent', { ...altStart, task: 'T2', model: 'alt-only', effort: 'low' });
   assert.equal(h.runtime.createCalls.at(-1)?.modelId, 'alt-only');
+  assert.equal(h.runtime.createCalls.at(-1)?.reasoningEffort, 'low');
 });
 
 test('route and start_agent prefer the configured Alt model over the first live model', async (t) => {
