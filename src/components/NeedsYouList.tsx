@@ -123,7 +123,7 @@ function EntryHeading({ item, now }: { item: NeedsYouItem; now: number }) {
           dispatch({ type: 'SET_ACTIVE_SESSION', id: source });
           dispatch({ type: 'SELECT_CHILD', selection: null });
         }}
-        className="-my-0.5 flex h-control-sm min-w-0 items-center rounded-sm transition-opacity hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring disabled:hover:opacity-100"
+        className="-my-0.5 flex h-control-sm min-w-control-sm items-center rounded-sm transition-opacity hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring disabled:hover:opacity-100"
       >
         <span className="min-w-0 truncate text-body-strong text-primary">{name}</span>
       </button>
@@ -140,10 +140,11 @@ function EntryHeading({ item, now }: { item: NeedsYouItem; now: number }) {
   );
 }
 
-// A request's detail is shown when it says more than its title.
+/* A request's detail is shown unless it repeats the title: a reason that
+   mentions the command still leaves the exact command to show. */
 function shownDetail(title: string, detail: string): boolean {
   const text = detail.trim();
-  return text !== '' && text !== '{}' && !title.includes(text);
+  return text !== '' && text !== '{}' && text !== title.trim();
 }
 
 function sameItems(previous: NeedsYouItem[], next: NeedsYouItem[]): boolean {

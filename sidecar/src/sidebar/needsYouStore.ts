@@ -74,8 +74,12 @@ export class NeedsYouStore {
     }
   }
 
-  put(item: Omit<StoredNeedsYou, 'id'>): number {
+  /** Stores an item, under its own id when it is put back; an ask a later run could not read is refused. */
+  put(item: Omit<StoredNeedsYou, 'id'> & { id?: number }): number {
+    if (!askSchema.safeParse(item.ask).success)
+      throw new Error(`a ${item.ask.kind} from ${item.source} is not in a form it can keep.`);
     const { lastInsertRowid } = this.statements.insert.run(
+      item.id ?? null,
       item.parent,
       item.source,
       item.requestId,
@@ -85,13 +89,9 @@ export class NeedsYouStore {
     return Number(lastInsertRowid);
   }
 
-  /** Every item, oldest first. */
+  /** Every item, oldest first. A row whose ask cannot be read still holds its chat, with nothing to answer here. */
   all(): StoredNeedsYou[] {
-    return this.statements.all.all().map(storedItem);
-  }
-
-  has(id: number): boolean {
-    return !!this.statements.has.get(id);
+    return this.statements.all.all().flatMap(storedItem);
   }
 
   remove(id: number): void {
@@ -106,18 +106,17 @@ export class NeedsYouStore {
 function prepare(db: DatabaseSync) {
   return {
     insert: db.prepare(
-      `INSERT INTO needs_you (parent_id, source_ref, request_id, ask, created_at)
-       VALUES (?, ?, ?, ?, ?)`,
+      `INSERT INTO needs_you (id, parent_id, source_ref, request_id, ask, created_at)
+       VALUES (?, ?, ?, ?, ?, ?)`,
     ),
     all: db.prepare(
       'SELECT id, parent_id, source_ref, request_id, ask, created_at FROM needs_you ORDER BY id',
     ),
-    has: db.prepare('SELECT 1 FROM needs_you WHERE id = ?'),
     remove: db.prepare('DELETE FROM needs_you WHERE id = ?'),
   };
 }
 
-function storedItem(row: Record<string, unknown>): StoredNeedsYou {
+function storedItem(row: Record<string, unknown>): StoredNeedsYou[] {
   const {
     id,
     parent_id: parent,
@@ -131,9 +130,18 @@ function storedItem(row: Record<string, unknown>): StoredNeedsYou {
     typeof parent !== 'string' ||
     typeof source !== 'string' ||
     typeof requestId !== 'string' ||
-    typeof ask !== 'string' ||
     typeof createdAt !== 'number'
-  )
-    throw new Error('A stored Needs You item is invalid.');
-  return { id, parent, source, requestId, ask: askSchema.parse(JSON.parse(ask)), createdAt };
+  ) {
+    console.warn(`Needs You skipped an unreadable item: ${String(id)}`);
+    return [];
+  }
+  return [{ id, parent, source, requestId, ask: readAsk(ask), createdAt }];
+}
+
+function readAsk(ask: unknown): NeedsYouAsk {
+  try {
+    return askSchema.parse(JSON.parse(String(ask)));
+  } catch {
+    return { kind: 'question', questions: [] };
+  }
 }

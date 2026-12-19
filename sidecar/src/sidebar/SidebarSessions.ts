@@ -328,9 +328,8 @@ export class SidebarSessions {
         status === 'working' ||
         WAITING_ON_USER.has(status) ||
         this.host.isBlocked(target) ||
-        this.needsYou
-          .items()
-          .some((item) => item.sourceAppSessionId === target || item.parentAppSessionId === target)
+        this.needsYou.waitsOnUser(target) ||
+        this.needsYou.items().some((item) => item.parentAppSessionId === target)
       )
         throw new Error(`${title} is working or waiting on the user, so it stays in the sidebar.`);
       if (onScreen)
@@ -449,7 +448,7 @@ export class SidebarSessions {
     // What it asked before a restart waits in Needs You too, with no live request.
     if (
       (WAITING_ON_USER.has(row.status) && this.needsYou.parentOf(row.appSessionId)) ||
-      this.needsYou.items().some((item) => item.sourceAppSessionId === row.appSessionId)
+      this.needsYou.waitsOnUser(row.appSessionId)
     )
       throw new Error(
         `${row.title} waits on the user in Needs You. Only they can approve or answer it; tell them instead.`,

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { mkdtempSync } from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -60,6 +61,8 @@ function harness() {
   needsYou = new NeedsYou(host, path);
   return {
     h,
+    host,
+    path,
     child: h.interactions.interactionsFor({ id: 'child' }),
     published,
     delivered,
@@ -119,7 +122,7 @@ test('an approval asked with no window open is approved from Needs You, before a
   assert.ok(earlier && !earlier.live);
   await s.needsYou.settle(earlier.id, { decision: 'approve' });
   assert.deepEqual(s.delivered, [
-    'child: You asked this before DROIDEX restarted:\nRun a command\nnpm test\n\nI approve. Go ahead.',
+    'child: You asked this before DROIDEX restarted:\nRun a command\nnpm test\n\n```diff\n@@ -1 +1 @@\n-a\n+b\n```\n\nI approve. Go ahead.',
   ]);
   assert.deepEqual(s.needsYou.items(), []);
   assert.deepEqual(s.published.at(-1), []);
@@ -193,7 +196,7 @@ test('an answer to an item from before a restart reaches the chat through the ma
   }
 });
 
-test('nothing is listed for an empty question or an archived chat, and a failed delete stays answered', async (t) => {
+test('nothing is listed for an empty question or an archived chat, and an answer SQLite cannot record is refused', async (t) => {
   const s = harness();
   void s.child.requestQuestion([]);
   s.organization.set('parent', { archivedAt: 1 });
@@ -207,11 +210,58 @@ test('nothing is listed for an empty question or an archived chat, and a failed 
   const remove = t.mock.method(NeedsYouStore.prototype, 'remove', () => {
     throw new Error('database is locked');
   });
+  // Refused through a restart too, so the next run cannot offer the opposite answer.
+  await assert.rejects(s.needsYou.settle(item.id, { decision: 'deny' }), /could not record/);
+  assert.deepEqual(
+    s.needsYou.items().map(({ id }) => id),
+    [item.id],
+  );
+  remove.mock.restore();
   await s.needsYou.settle(item.id, { decision: 'deny' });
   assert.equal(await asked, 'refuse');
-  assert.deepEqual(s.needsYou.items(), [], 'an answered item is never offered again');
-  remove.mock.restore();
   await s.restart();
-  assert.deepEqual(s.needsYou.items(), [], 'the delete lands once SQLite takes it');
+  assert.deepEqual(s.needsYou.items(), []);
   await s.needsYou.close();
+});
+
+test('one failed delete still clears every item a user message made moot', async (t) => {
+  const s = harness();
+  void s.child.requestApproval(approval('one'));
+  void s.child.requestApproval(approval('two'));
+  await s.restart();
+  assert.equal(s.needsYou.items().length, 2);
+  const [first] = s.needsYou.items();
+  assert.ok(first);
+  const remove = t.mock.method(NeedsYouStore.prototype, 'remove', () => {
+    throw new Error('database is locked');
+  });
+  s.needsYou.userMessage('child');
+  assert.deepEqual(s.published.at(-1), []);
+  remove.mock.restore();
+  await assert.rejects(s.needsYou.settle(first.id, { decision: 'approve' }), /already answered/);
+  assert.deepEqual(s.delivered, []);
+  await s.needsYou.close();
+});
+
+test('a question the store would not read back is not stored, and an unreadable row still holds its chat', async () => {
+  const s = harness();
+  void s.child.requestApproval(approval('kept'));
+  void s.child.requestQuestion([{ index: -1, question: 'Which?', options: [] }]);
+  assert.deepEqual(
+    s.needsYou.items().map((item) => item.ask.kind),
+    ['approval'],
+  );
+  await s.needsYou.close();
+
+  const db = new DatabaseSync(s.path);
+  db.prepare('UPDATE needs_you SET ask = ?').run('{"kind":"question","questions":[{"index":-1}]}');
+  db.close();
+  const reopened = new NeedsYou(s.host, s.path);
+  assert.deepEqual(
+    reopened.items().map((item) => item.ask),
+    [{ kind: 'question', questions: [] }],
+  );
+  assert.ok(reopened.waitsOnUser('child'));
+  assert.ok(!reopened.waitsOnUser('parent'));
+  await reopened.close();
 });
