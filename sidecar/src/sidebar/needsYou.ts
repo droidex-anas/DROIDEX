@@ -6,14 +6,21 @@ import { isHidden } from './chatOrganization.js';
 import type { SidebarHost } from './SidebarSessions.js';
 import { NeedsYouStore, type StoredNeedsYou } from './needsYouStore.js';
 
+const requestId = z.string().min(1).max(128);
 const itemId = z.number().int().positive();
 export const needsYouSettleSchema = z.union([
   z
-    .object({ type: z.literal('needsYou.settle'), itemId, decision: z.enum(['approve', 'deny']) })
+    .object({
+      type: z.literal('needsYou.settle'),
+      requestId,
+      itemId,
+      decision: z.enum(['approve', 'deny']),
+    })
     .strict(),
   z
     .object({
       type: z.literal('needsYou.settle'),
+      requestId,
       itemId,
       answers: z
         .array(

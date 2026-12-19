@@ -340,6 +340,20 @@ test('child history watches validate their target and release the owning connect
   assert.equal(second.socket.readyState, WebSocket.OPEN);
 });
 
+test("a command's failure reaches its window with the command's requestId", async (t) => {
+  const harness = await bridgeServer(t, () => Promise.reject(new Error('The chat is busy.')));
+  const { socket, received } = await connect(t, harness);
+  socket.send(
+    JSON.stringify({ type: 'needsYou.settle', requestId: 'settle-1', itemId: 7, decision: 'deny' }),
+  );
+  await waitFor(() => received.length > 0);
+  assert.deepEqual(JSON.parse(received[0]), {
+    type: 'error',
+    message: 'The chat is busy.',
+    requestId: 'settle-1',
+  });
+});
+
 test('the socket handshake rejects a wrong token and stale bridge protocols', async (t) => {
   const harness = await bridgeServer(t);
   const wrongToken = new WebSocket(`ws://127.0.0.1:${String(harness.port)}?token=wrong`);

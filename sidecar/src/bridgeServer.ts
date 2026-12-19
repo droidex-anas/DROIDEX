@@ -357,9 +357,6 @@ export function startBridgeServer(options: {
   }
 
   async function handleMessage(ws: WebSocket, raw: RawData, pageId: string | null): Promise<void> {
-    const reportFailure = (error: unknown) => {
-      sendDirectWire(ws, { type: 'error', ...commandFailure(error) });
-    };
     let parsed: unknown;
     try {
       parsed = JSON.parse(messageText(raw));
@@ -367,6 +364,22 @@ export function startBridgeServer(options: {
       sendDirectWire(ws, { type: 'error', message: 'Invalid JSON command' });
       return;
     }
+    // Echoed, so a waiter rejects only for its own command and not for
+    // another one failing from the same window.
+    const requestId =
+      typeof parsed === 'object' &&
+      parsed !== null &&
+      'requestId' in parsed &&
+      typeof parsed.requestId === 'string'
+        ? parsed.requestId
+        : undefined;
+    const reportFailure = (error: unknown) => {
+      sendDirectWire(ws, {
+        type: 'error',
+        ...commandFailure(error),
+        ...(requestId !== undefined ? { requestId } : {}),
+      });
+    };
     try {
       await assertValidBridgeCommand(parsed);
       const command = parsed as ClientCommand;

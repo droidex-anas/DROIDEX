@@ -7,6 +7,7 @@ import {
   sendToSession,
   setBackgroundWork,
   setHistoryIndexingIdle,
+  settleNeedsYou,
   withdrawSteer,
 } from './commands';
 import { resetRuntimeHealthForTests, setTransportHealth } from './runtimeHealth';
@@ -257,5 +258,48 @@ test('temporary cleanup uses one expiring sidecar request and cancels on rendere
     }
   } finally {
     fake.restore();
+  }
+});
+
+test('a Needs You answer settles when its item leaves the list and fails only on its own refusal', async () => {
+  resetRuntimeHealthForTests();
+  setTransportHealth('connected');
+  const fake = fakeBridge();
+  const item = {
+    id: 7,
+    parentAppSessionId: 'parent',
+    sourceAppSessionId: 'child',
+    createdAt: 1,
+    live: true,
+    ask: { kind: 'approval' as const, title: 'Run tests', detail: 'npm test' },
+  };
+  try {
+    const refused = settleNeedsYou(7, { decision: 'approve' });
+    const sent = fake.sent[0];
+    assert.ok(sent.type === 'needsYou.settle');
+    assert.deepEqual(sent, {
+      type: 'needsYou.settle',
+      requestId: sent.requestId,
+      itemId: 7,
+      decision: 'approve',
+    });
+    // A list that still holds the item, or another command's failure, settles nothing.
+    fake.emit({ type: 'needsYou.items', items: [item] });
+    fake.emit({ type: 'error', message: 'Could not rename the chat.' });
+    fake.emit({ type: 'error', requestId: 'another', message: 'Turn failed.' });
+    fake.emit({ type: 'error', requestId: sent.requestId, message: 'The chat is busy.' });
+    await assert.rejects(refused, /^Error: The chat is busy\.$/);
+
+    const settled = settleNeedsYou(7, { decision: 'deny' });
+    fake.emit({ type: 'needsYou.items', items: [] });
+    await settled;
+
+    // Losing the connection would lose the refusal too.
+    const dropped = settleNeedsYou(7, { decision: 'deny' });
+    setTransportHealth('disconnected');
+    await assert.rejects(dropped, /connection dropped/);
+  } finally {
+    fake.restore();
+    resetRuntimeHealthForTests();
   }
 });

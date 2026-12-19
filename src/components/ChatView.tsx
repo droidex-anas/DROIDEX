@@ -29,6 +29,7 @@ import {
 } from './transcript/primitives';
 import { UserBubble } from './transcript/UserBubble';
 import { PendingSteers } from './transcript/PendingSteers';
+import NeedsYouList from './NeedsYouList';
 import { JumpToLatest } from './transcript/JumpToLatest';
 import TurnSteps from './transcript/TurnSteps';
 import { usePullRequestTurn } from './pullRequestTurn';
@@ -731,7 +732,10 @@ export default function ChatView({
               ? { createdWorktreePath }
               : {})}
             {...(!viewingChildSession
-              ? { pendingSteers: <PendingSteers appSessionId={activeSession.appSessionId} /> }
+              ? {
+                  pendingSteers: <PendingSteers appSessionId={activeSession.appSessionId} />,
+                  needsYou: <NeedsYouList parentAppSessionId={activeSession.appSessionId} />,
+                }
               : {})}
             turnSteps={
               <TurnSteps

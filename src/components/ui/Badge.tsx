@@ -45,13 +45,15 @@ export function Badge({
   );
 }
 
-type CountBadgeTone = 'subtle' | 'recessed' | 'active';
+type CountBadgeTone = 'subtle' | 'recessed' | 'active' | 'warning';
 type CountBadgeSize = 'sm' | 'md';
 
 const COUNT_TONE: Record<CountBadgeTone, string> = {
   subtle: 'bg-elevated text-secondary',
   recessed: 'bg-surface text-muted',
   active: 'bg-surface text-primary',
+  // Things that wait on the user.
+  warning: 'bg-warning-soft text-warning',
 };
 
 const COUNT_SIZE: Record<CountBadgeSize, string> = {

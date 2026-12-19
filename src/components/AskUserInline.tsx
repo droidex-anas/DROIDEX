@@ -156,7 +156,8 @@ export function QuestionCard({
   className?: string;
   surface?: QuestionSurface;
   onAnswer: (answers: QuestionAnswer[]) => void;
-  onCancel: () => void;
+  /** Offers Dismiss and Escape; a host that cannot cancel the question leaves it out. */
+  onCancel?: () => void;
 }) {
   const reduceMotion = useReducedMotion();
   const total = question.questions.length;
@@ -197,7 +198,7 @@ export function QuestionCard({
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.key === 'Escape') {
+    if (event.key === 'Escape' && onCancel) {
       // The hosts close their own surface on Escape; here it only backs out of the question.
       event.stopPropagation();
       onCancel();
@@ -311,9 +312,11 @@ export function QuestionCard({
           </Button>
         )}
         <div className="ml-auto flex items-center gap-1">
-          <Button variant="ghost" size="sm" onClick={onCancel}>
-            Dismiss
-          </Button>
+          {onCancel && (
+            <Button variant="ghost" size="sm" onClick={onCancel}>
+              Dismiss
+            </Button>
+          )}
           <Button variant="primary" size="sm" onClick={next} disabled={!advanceEnabled}>
             {isLast ? 'Submit' : 'Next'}
           </Button>

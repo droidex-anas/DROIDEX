@@ -343,4 +343,4 @@ export type ClientCommand =
   /** The window's own saved organization, from before the sidecar kept it. Applied once. */
   | { type: 'chats.import'; chats: ChatOrganizationMap }
   /** The user's answer to a Needs You item; it goes straight to the asking chat. */
-  | ({ type: 'needsYou.settle'; itemId: number } & NeedsYouAnswer);
+  | ({ type: 'needsYou.settle'; requestId: string; itemId: number } & NeedsYouAnswer);
