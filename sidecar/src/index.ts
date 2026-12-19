@@ -377,13 +377,13 @@ async function startTidySession(prompt: string, model: TidyModel): Promise<void>
   });
 }
 let libraryRefresh: NodeJS.Timeout | undefined;
-library.onChange(() => {
+library.onChange((info) => {
   // A backfill can discover hundreds of files. Each notification requests a full snapshot.
   libraryRefresh ??= setTimeout(() => {
     libraryRefresh = undefined;
     if (!shuttingDown) server.broadcast({ type: 'library.changed' });
   }, 150);
-  if (!library.tidy.due()) return;
+  if (info?.skipAutoTidy || !library.tidy.due()) return;
   library.tidy.run(startTidySession).catch((error: unknown) => {
     server.broadcast({ type: 'library.error', message: errMsg(error) });
   });

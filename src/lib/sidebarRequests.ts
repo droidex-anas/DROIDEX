@@ -118,7 +118,8 @@ function sidebarRow(
 // A chat the sidebar shows: known, listed, and not archived or deleted.
 function sidebarChat(state: SidebarState, appSessionId: string): SessionSummary | undefined {
   if (!Object.hasOwn(state.sessions, appSessionId)) return undefined;
-  if (!isListedChat(state.sessions[appSessionId])) return undefined;
+  const summary = state.sessions[appSessionId];
+  if (!isListedChat(summary)) return undefined;
   const metadata: Partial<ChatMetadataMap> = state.chatMetadata;
-  return isChatHidden(metadata[appSessionId]) ? undefined : state.sessions[appSessionId];
+  return isChatHidden(metadata[appSessionId]) ? undefined : summary;
 }

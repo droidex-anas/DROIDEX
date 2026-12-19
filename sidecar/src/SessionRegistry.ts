@@ -5,7 +5,8 @@ import {
   type HistoryIndex,
 } from './history.js';
 import { isAbsolute, relative, resolve } from 'node:path';
-import type { BridgeFeature, SessionSummary } from '@droidex/protocol';
+import type { BridgeFeature, DroidProfile, SessionSummary } from '@droidex/protocol';
+import type { NativeSessionLookup, NativeSessionLookupOptions } from './nativeSessionImport.js';
 import {
   filterSessionListSummaries,
   type SessionListFilterOptions,
@@ -50,6 +51,7 @@ export type SessionSummaryPatch = Omit<Partial<SessionSummary>, IdentityField>;
 
 type RegistryHistory = Pick<HistoryIndex, 'summaryPatchesAndHidden'> & {
   syncSummaries(summaries: SessionSummary[]): boolean | undefined;
+  durableSessionIds?: () => ReadonlySet<string>;
   flush?: () => Promise<void>;
   forgetSession?: (appSessionId: string) => void;
   readonly revision?: number;
@@ -165,6 +167,41 @@ export class SessionRegistry<TLive extends RegisteredSession> {
       .sort((left, right) => right.updatedAt - left.updatedAt);
 
     return filterSessionListSummaries(projected, options, (summary) => this.isAppOwned(summary));
+  }
+
+  nativeSessionLookup(options?: NativeSessionLookupOptions): NativeSessionLookup {
+    const byKey = new Map<string, string>();
+    const keyFor = (provider: string, id: string, droidProfile?: DroidProfile): string =>
+      provider === 'droid' ? `${provider}:${droidProfile ?? ''}:${id}` : `${provider}:${id}`;
+    const add = (
+      provider: string,
+      id: string | undefined,
+      appSessionId: string,
+      droidProfile?: DroidProfile,
+    ): void => {
+      if (!id) return;
+      const key = keyFor(provider, id, droidProfile);
+      if (!byKey.has(key)) byKey.set(key, appSessionId);
+    };
+    const includeUnclaimedExternal = Boolean(options?.includeUnclaimedExternal);
+    const durableIds = this.dependencies.history.durableSessionIds?.();
+    for (const summary of this.mergeCanonicalSummaries().values()) {
+      const durablyOwned =
+        this.sessions.has(summary.appSessionId) ||
+        (durableIds
+          ? durableIds.has(summary.appSessionId)
+          : this.hasPersistedSession(summary.appSessionId));
+      if (!durablyOwned && !(includeUnclaimedExternal && summary.provider !== 'droid')) continue;
+      const profile = summary.provider === 'droid' ? summary.droidProfile : undefined;
+      add(summary.provider, summary.appSessionId, summary.appSessionId, profile);
+      add(summary.provider, summary.providerSessionId, summary.appSessionId, profile);
+      add(summary.provider, summary.resumeId, summary.appSessionId, profile);
+      for (const oldId of summary.compactedFromProviderSessionIds ?? []) {
+        add(summary.provider, oldId, summary.appSessionId, profile);
+      }
+    }
+    return ({ provider, nativeSessionId, droidProfile }) =>
+      byKey.get(keyFor(provider, nativeSessionId, droidProfile));
   }
 
   // The patch overlay has already resolved each summary's stable app identity.
@@ -506,7 +543,9 @@ export class SessionRegistry<TLive extends RegisteredSession> {
   private project(summary: SessionSummary): SessionSummary {
     const canonical = copySummary(summary);
     const projected = this.dependencies.projectSummary(canonical);
-    return copySummary({ ...canonical, ...withoutIdentityFields(projected) });
+    const merged = copySummary({ ...canonical, ...withoutIdentityFields(projected) });
+    if (!projected.projectThread) delete merged.projectThread;
+    return merged;
   }
 
   private async persistStrict(summary: SessionSummary): Promise<void> {

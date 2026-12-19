@@ -365,6 +365,10 @@ test('session exit notifications fail only the affected session and leave siblin
             notify(sessionId, { type: 'session_closed', timestamp: Date.now() });
             return;
           }
+          if (text === 'idle-timeout') {
+            notify(sessionId, { type: 'session_inactivity', message: 'Session cleaned up after inactivity', timestamp: Date.now(), timeoutSeconds: 300 });
+            return;
+          }
           notify(sessionId, { type: 'assistant_text_delta', messageId: 'a', blockIndex: 0, textDelta: 'sibling-ok' });
           notify(sessionId, { type: 'agent_turn_completed', reason: 'completed', turnId: messageId, durationMs: 1, turnAssistantMessageCount: 1, tokenUsage: { inputTokens: 0, outputTokens: 0, cacheCreationTokens: 0, cacheReadTokens: 0, thinkingTokens: 0 } });
           return;
@@ -374,9 +378,15 @@ test('session exit notifications fail only the affected session and leave siblin
     async ({ dir, runtime }) => {
       const doomed = await runtime.createSession({ cwd: dir, interactionMode: 'auto' });
       const closed = await runtime.createSession({ cwd: dir, interactionMode: 'auto' });
+      const timedOut = await runtime.createSession({ cwd: dir, interactionMode: 'auto' });
       const sibling = await runtime.createSession({ cwd: dir, interactionMode: 'auto' });
-      const doomedExit = new Promise<Error>((resolve) => runtime.onProcessExit(doomed, resolve));
-      const closedExit = new Promise<Error>((resolve) => runtime.onProcessExit(closed, resolve));
+      const waitExit = (session: typeof doomed) =>
+        new Promise<{ error: Error; cleanExit?: boolean }>((resolve) =>
+          runtime.onProcessExit(session, (error, cleanExit) => resolve({ error, cleanExit })),
+        );
+      const doomedExit = waitExit(doomed);
+      const closedExit = waitExit(closed);
+      const timedOutExit = waitExit(timedOut);
 
       await assert.rejects(async () => {
         for await (const ev of runtime.streamTurn(doomed, 'crash-worker', {
@@ -385,7 +395,9 @@ test('session exit notifications fail only the affected session and leave siblin
           void ev;
         }
       }, /Worker exited with code 137/);
-      assert.match((await doomedExit).message, /Worker exited with code 137/);
+      const doomedResult = await doomedExit;
+      assert.match(doomedResult.error.message, /Worker exited with code 137/);
+      assert.equal(doomedResult.cleanExit, false);
       assert.equal(runtime.isProcessAlive(doomed), false);
 
       await assert.rejects(async () => {
@@ -395,8 +407,22 @@ test('session exit notifications fail only the affected session and leave siblin
           void ev;
         }
       }, /Droid session closed/);
-      assert.match((await closedExit).message, /Droid session closed/);
+      const closedResult = await closedExit;
+      assert.match(closedResult.error.message, /Droid session closed/);
+      assert.equal(closedResult.cleanExit, false);
       assert.equal(runtime.isProcessAlive(closed), false);
+
+      await assert.rejects(async () => {
+        for await (const ev of runtime.streamTurn(timedOut, 'idle-timeout', {
+          includePartialMessages: true,
+        })) {
+          void ev;
+        }
+      }, /Session cleaned up after inactivity/);
+      const timedOutResult = await timedOutExit;
+      assert.match(timedOutResult.error.message, /Session cleaned up after inactivity/);
+      assert.equal(timedOutResult.cleanExit, true);
+      assert.equal(runtime.isProcessAlive(timedOut), false);
 
       assert.equal(runtime.isProcessAlive(sibling), true);
       const siblingEvents: DroidStreamEvent[] = [];
@@ -588,7 +614,7 @@ test('daemon background processes track pre-resolve updates, untrack on exit, an
         stopRace();
         await raceSession.close();
 
-        // 2. Daemon exit via session_inactivity untracks an outliving background PID without raw kills.
+        // 2. Daemon exit via session_inactivity closes silently and untracks an outliving background PID without raw kills.
         const exited = await runtime.loadSession('exit-bg-sess');
         const provider = new DroidProviderSession('app-outlive', exited, runtime, 'off');
         const tracked = new Set<number>();
@@ -611,7 +637,8 @@ test('daemon background processes track pre-resolve updates, untrack on exit, an
           }
         });
         await monitor.scan();
-        assert.ok((await provider.closed) instanceof Error);
+        assert.equal(await provider.closed, undefined);
+        assert.equal(provider.isClosed, true);
         await monitor.scan();
         await monitor.killSession('app-outlive');
         assert.deepEqual(killed, []);

@@ -145,4 +145,24 @@ test('a session_start larger than the first scan window is still read whole', ()
   assert.equal(head.start?.sessionTitle, 'Wide start');
   assert.equal(head.start?.cwd, '/repo/app');
   assert.equal(head.hasCompletedConversation, true);
+  assert.equal(head.isProjectThread, undefined);
+});
+
+test('a session head read marks legacy untagged project threads from the opening brief', () => {
+  const path = join(workspace, 'legacy-project-thread.jsonl');
+  writeFileSync(
+    path,
+    `${[
+      JSON.stringify({ type: 'session_start', cwd: '/repo/app', sessionTitle: 'Legacy thread' }),
+      messageLine(
+        'user',
+        'You are an independent DROIDEX thread: a separate conversation started to carry one task on its own.\nDo the task.',
+      ),
+      messageLine('assistant', 'Done.'),
+    ].join('\n')}\n`,
+  );
+
+  const head = readSessionFileHead(path, statSync(path).size);
+  assert.equal(head.hasCompletedConversation, true);
+  assert.equal(head.isProjectThread, true);
 });

@@ -15,7 +15,7 @@ interface PersistedSessionFileSummary {
 }
 
 // Bump when admission or summary rules change so cached rows are rebuilt.
-export const SESSION_FILE_SUMMARY_CACHE_VERSION = 4;
+export const SESSION_FILE_SUMMARY_CACHE_VERSION = 5;
 
 export const SESSION_FILE_REASONING_EFFORTS: Record<ReasoningEffort, true> = {
   off: true,
@@ -40,6 +40,30 @@ export function parseCachedSessionSummary(raw: unknown): SessionSummary | null |
     const { cacheVersion, summary } = cached;
     if (cacheVersion !== SESSION_FILE_SUMMARY_CACHE_VERSION || !isSessionSummary(summary))
       return undefined;
+    return summary;
+  } catch {
+    return undefined;
+  }
+}
+
+// Upgrade a valid summary cached by an earlier DROIDEX version so retained
+// app-owned chats whose raw transcripts are gone survive a cache version bump.
+export function migrateCachedSessionSummary(raw: unknown): SessionSummary | undefined {
+  const text = stringValue(raw);
+  if (text === undefined) return undefined;
+  try {
+    const cached = objectValue(JSON.parse(text));
+    if (!cached) return undefined;
+    const { cacheVersion, summary } = cached;
+    if (
+      typeof cacheVersion !== 'number' ||
+      !Number.isSafeInteger(cacheVersion) ||
+      cacheVersion < 1 ||
+      cacheVersion >= SESSION_FILE_SUMMARY_CACHE_VERSION ||
+      !isSessionSummary(summary)
+    ) {
+      return undefined;
+    }
     return summary;
   } catch {
     return undefined;

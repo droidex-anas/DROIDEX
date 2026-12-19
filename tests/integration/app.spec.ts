@@ -144,6 +144,7 @@ test('command palette rows create shell and terminal tabs', async ({ page }) => 
   await expect(palette.getByRole('button').filter({ hasText: /./ })).toHaveText([
     /^New Tab/,
     /^New Terminal/,
+    /^Import Session/,
     /^Pull Requests/,
     /^Settings/,
   ]);

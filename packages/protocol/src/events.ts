@@ -21,6 +21,7 @@ import type {
   FactoryDefaultSettings,
   HarnessCliProvider,
   HarnessCliState,
+  NativeSessionCandidate,
   ProviderStatus,
   SessionHistoryEntry,
   SessionSearchResult,
@@ -318,6 +319,24 @@ export type ServerEvent =
       requestId: string;
       results: SessionSearchResult[];
       indexingIncomplete: boolean;
+    }
+  | {
+      type: 'sessions.nativeList';
+      requestId: string;
+      sessions: NativeSessionCandidate[];
+    }
+  | {
+      type: 'sessions.nativeImported';
+      requestId: string;
+      ok: true;
+      session: SessionSummary;
+      alreadyImported?: boolean;
+    }
+  | {
+      type: 'sessions.nativeImported';
+      requestId: string;
+      ok: false;
+      message: string;
     }
   | { type: 'history.persistenceRecovered' }
   | { type: 'history.list'; sessions: SessionHistoryEntry[] }

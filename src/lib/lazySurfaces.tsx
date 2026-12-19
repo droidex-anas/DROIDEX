@@ -9,97 +9,68 @@ import {
 import { LazyBoundary } from '../components/ui/LazyBoundary';
 import { pushEscapeLayer } from '../components/ui/escapeStack';
 
+const named =
+  <M, K extends keyof M>(load: () => Promise<M>, key: K) =>
+  async () => ({ default: (await load())[key] });
+
 export const LAZY_SURFACE_LOADERS = {
   settings: () => import('../components/SettingsPanel'),
   commandPalette: () => import('../components/CommandPalette'),
   sidebarSearch: () => import('../components/SidebarSearch'),
+  importSession: () => import('../components/ImportSessionPalette'),
   specWiki: () => import('../components/SpecWikiModal'),
   onboarding: () => import('../components/onboarding/OnboardingWizard'),
   missionControl: () => import('../components/MissionControl'),
-  pullRequests: async () => {
-    const module = await import('../features/pull-requests/PullRequestsView');
-    return { default: module.PullRequestsView };
+  pullRequests: named(
+    () => import('../features/pull-requests/PullRequestsView'),
+    'PullRequestsView',
+  ),
+  pullRequestPane: named(
+    () => import('../features/pull-requests/PullRequestPane'),
+    'PullRequestPane',
+  ),
+  automations: named(() => import('../features/automations/AutomationsRoute'), 'AutomationsRoute'),
+  project: named(() => import('../features/projects/ProjectRoute'), 'ProjectRoute'),
+  library: async () => {
+    const mod = await import('../features/library/LibraryRoute');
+    mod.prewarmLibrarySnapshot();
+    return { default: mod.LibraryRoute };
   },
-  pullRequestPane: async () => {
-    const module = await import('../features/pull-requests/PullRequestPane');
-    return { default: module.PullRequestPane };
-  },
-  automations: async () => {
-    const module = await import('../features/automations/AutomationsRoute');
-    return { default: module.AutomationsRoute };
-  },
-  project: async () => {
-    const module = await import('../features/projects/ProjectRoute');
-    return { default: module.ProjectRoute };
-  },
-  library: async () => ({
-    default: (await import('../features/library/LibraryRoute')).LibraryRoute,
-  }),
-  review: async () => {
-    const module = await import('../components/environment/ReviewPanel');
-    return { default: module.ReviewPanel };
-  },
+  review: named(() => import('../components/environment/ReviewPanel'), 'ReviewPanel'),
   rightPanel: () => import('../components/RightPanel'),
-  browser: async () => {
-    const module = await import('../components/browser/BrowserFocusWorkspace');
-    return { default: module.BrowserFocusWorkspace };
-  },
-  terminal: async () => {
-    const module = await import('../components/terminal/TerminalWorkspace');
-    return { default: module.TerminalWorkspace };
-  },
-  files: async () => {
-    const module = await import('../components/files/FilesWorkspace');
-    return { default: module.FilesWorkspace };
-  },
-  agents: async () => {
-    const module = await import('../components/agents/AgentsWorkspace');
-    return { default: module.AgentsWorkspace };
-  },
-  canvas: async () => {
-    const module = await import('../features/canvas/CanvasWorkspace');
-    return { default: module.CanvasWorkspace };
-  },
-  recentCanvases: async () => {
-    const module = await import('../features/canvas/DesignHome');
-    return { default: module.RecentCanvases };
-  },
-  librarySeedChip: async () => {
-    const module = await import('../features/canvas/DesignHome');
-    return { default: module.LibrarySeedChip };
-  },
-  canvasHeader: async () => {
-    const module = await import('../features/canvas/CanvasHeader');
-    return { default: module.CanvasHeader };
-  },
-  attachedChatsMenu: async () => {
-    const module = await import('../features/canvas/AttachedChatsMenu');
-    return { default: module.AttachedChatsMenu };
-  },
-  designColumnHeader: async () => {
-    const module = await import('../features/canvas/DesignColumnHeader');
-    return { default: module.DesignColumnHeader };
-  },
-  canvasTabName: async () => {
-    const module = await import('../features/canvas/CanvasTabName');
-    return { default: module.CanvasTabName };
-  },
-  canvasChatBootstrap: async () => {
-    const module = await import('../features/canvas/CanvasChatBootstrap');
-    return { default: module.CanvasChatBootstrap };
-  },
-  background: async () => {
-    const module = await import('../features/background/BackgroundWorkspace');
-    return { default: module.BackgroundWorkspace };
-  },
-  sideChats: async () => {
-    const module = await import('../components/sidechats/SideChatsWorkspace');
-    return { default: module.SideChatsWorkspace };
-  },
-  sideChatWindow: async () => {
-    const module = await import('../components/sidechats/SideChatWindow');
-    return { default: module.SideChatWindow };
-  },
+  browser: named(
+    () => import('../components/browser/BrowserFocusWorkspace'),
+    'BrowserFocusWorkspace',
+  ),
+  terminal: named(() => import('../components/terminal/TerminalWorkspace'), 'TerminalWorkspace'),
+  files: named(() => import('../components/files/FilesWorkspace'), 'FilesWorkspace'),
+  agents: named(() => import('../components/agents/AgentsWorkspace'), 'AgentsWorkspace'),
+  canvas: named(() => import('../features/canvas/CanvasWorkspace'), 'CanvasWorkspace'),
+  recentCanvases: named(() => import('../features/canvas/DesignHome'), 'RecentCanvases'),
+  librarySeedChip: named(() => import('../features/canvas/DesignHome'), 'LibrarySeedChip'),
+  canvasHeader: named(() => import('../features/canvas/CanvasHeader'), 'CanvasHeader'),
+  attachedChatsMenu: named(
+    () => import('../features/canvas/AttachedChatsMenu'),
+    'AttachedChatsMenu',
+  ),
+  designColumnHeader: named(
+    () => import('../features/canvas/DesignColumnHeader'),
+    'DesignColumnHeader',
+  ),
+  canvasTabName: named(() => import('../features/canvas/CanvasTabName'), 'CanvasTabName'),
+  canvasChatBootstrap: named(
+    () => import('../features/canvas/CanvasChatBootstrap'),
+    'CanvasChatBootstrap',
+  ),
+  background: named(
+    () => import('../features/background/BackgroundWorkspace'),
+    'BackgroundWorkspace',
+  ),
+  sideChats: named(
+    () => import('../components/sidechats/SideChatsWorkspace'),
+    'SideChatsWorkspace',
+  ),
+  sideChatWindow: named(() => import('../components/sidechats/SideChatWindow'), 'SideChatWindow'),
 };
 
 export type LazySurface = keyof typeof LAZY_SURFACE_LOADERS;
@@ -120,6 +91,7 @@ const LazyRightPanel = lazy(LAZY_SURFACE_LOADERS.rightPanel);
 // for the document's lifetime, so a recreated lazy component would replay the
 // cached rejection, and a memoized one can be discarded mid-suspension.
 const LazySidebarSearch = lazy(LAZY_SURFACE_LOADERS.sidebarSearch);
+const LazyImportSessionPalette = lazy(LAZY_SURFACE_LOADERS.importSession);
 const LazySpecWikiModal = lazy(LAZY_SURFACE_LOADERS.specWiki);
 export const LazyBrowserFocusWorkspace = lazy(LAZY_SURFACE_LOADERS.browser);
 export const LazyTerminalWorkspace = lazy(LAZY_SURFACE_LOADERS.terminal);
@@ -145,23 +117,31 @@ export function RightPanelLazySurface({ onError }: { onError: () => void }) {
   );
 }
 
-function SidebarSearchLoading({ onClose }: { onClose: () => void }) {
+function PaletteModalLoading({ label, onClose }: { label: string; onClose: () => void }) {
   useEffect(() => pushEscapeLayer(onClose), [onClose]);
-  return <CommandPaletteSkeleton label="Loading search" onBackdropClick={onClose} />;
+  return <CommandPaletteSkeleton label={label} onBackdropClick={onClose} />;
 }
 
-export function SidebarSearchLazySurface({
+export function ModalPaletteLazySurface({
+  kind,
   onClose,
   onError,
 }: {
+  kind: 'sidebarSearch' | 'importSession';
   onClose: () => void;
   onError: () => void;
 }) {
-  // A failed chunk can only be retried by reloading the window; the boundary
-  // contains the failure inside this surface instead of unmounting the app.
   return (
-    <LazyBoundary onError={onError} loading={<SidebarSearchLoading onClose={onClose} />}>
-      <LazySidebarSearch />
+    <LazyBoundary
+      onError={onError}
+      loading={
+        <PaletteModalLoading
+          label={`Loading ${kind === 'sidebarSearch' ? 'search' : 'session importer'}`}
+          onClose={onClose}
+        />
+      }
+    >
+      {kind === 'sidebarSearch' ? <LazySidebarSearch /> : <LazyImportSessionPalette />}
     </LazyBoundary>
   );
 }

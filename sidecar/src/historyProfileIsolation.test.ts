@@ -20,7 +20,7 @@ test('concurrent profiles persist history independently without competing for a 
         id: profile,
         appSessionId: profile,
         sourceSessionId: profile,
-        kind: 'text',
+        kind: 'compaction',
         role: 'primary',
         ts: 1,
       });

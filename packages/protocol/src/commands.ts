@@ -4,7 +4,12 @@ import type { ProjectCommand } from './projects.js';
 import type { AutomationBridgeCommand } from './automations.js';
 import type { LibraryCommand } from './library.js';
 import type { McpClientCommand } from './mcp.js';
-import type { DroidProxyProviderKey, HarnessCliProvider, InstallChannel } from './environment.js';
+import type {
+  DroidProxyProviderKey,
+  HarnessCliProvider,
+  InstallChannel,
+  NativeImportProvider,
+} from './environment.js';
 import type { DroidProfile, ProviderKind } from './providers.js';
 import type { ProviderMention } from './catalog.js';
 import type { CanvasTurnContext } from './canvas-state.js';
@@ -202,6 +207,21 @@ export type ClientCommand =
       turnRange?: TranscriptTurnRange;
     }
   | { type: 'sessions.search'; requestId: string; query: string }
+  | {
+      type: 'sessions.listNative';
+      requestId: string;
+      provider?: NativeImportProvider;
+      cwd?: string;
+      query?: string;
+      limit?: number;
+    }
+  | {
+      type: 'sessions.importNative';
+      requestId: string;
+      provider: NativeImportProvider;
+      nativeSessionId: string;
+      droidProfile?: DroidProfile;
+    }
   | { type: 'history.indexingIdle'; isIdle: boolean }
   | {
       type: 'app.backgroundWork';

@@ -274,7 +274,8 @@ export class LibraryService {
   private readonly objects: LibraryObjectStore;
   readonly userDataDir: string;
   closed = false;
-  private readonly listeners = new Set<() => void>();
+  private readonly listeners = new Set<(info?: { skipAutoTidy?: boolean }) => void>();
+  private cachedDefaultSnapshot: LibrarySnapshot | null = null;
 
   constructor(userDataDir: string) {
     this.userDataDir = resolve(userDataDir);
@@ -282,12 +283,28 @@ export class LibraryService {
     this.outputsRootDir = join(this.rootDir, 'outputs');
     mkdirSync(this.outputsRootDir, { recursive: true, mode: 0o700 });
     this.store = new LibraryDatabase(join(this.rootDir, 'library.db'));
-    this.memory = new LibraryMemory(this.store, () => {
-      this.notifyChanged();
-    });
-    this.tidy = new MemoryTidy(this.store, this.memory, () => {
-      this.notifyChanged();
-    });
+    this.memory = new LibraryMemory(
+      this.store,
+      () => {
+        this.notifyChanged();
+      },
+      () => {
+        this.cachedDefaultSnapshot = null;
+      },
+    );
+    this.tidy = new MemoryTidy(
+      this.store,
+      this.memory,
+      () => {
+        this.notifyChanged();
+      },
+      () => {
+        this.cachedDefaultSnapshot = null;
+      },
+      () => {
+        this.notifyChanged({ skipAutoTidy: true });
+      },
+    );
     this.objects = new LibraryObjectStore(join(this.rootDir, 'objects'));
     try {
       this.deduplicateDesignArtifacts();
@@ -443,17 +460,18 @@ export class LibraryService {
     return runWorkspaceBackfill(this, projectTitles);
   }
 
-  onChange(listener: () => void): () => void {
+  onChange(listener: (info?: { skipAutoTidy?: boolean }) => void): () => void {
     this.listeners.add(listener);
     return () => {
       this.listeners.delete(listener);
     };
   }
 
-  private notifyChanged(): void {
+  private notifyChanged(info?: { skipAutoTidy?: boolean }): void {
+    this.cachedDefaultSnapshot = null;
     for (const listener of this.listeners) {
       try {
-        listener();
+        listener(info);
       } catch {
         // Isolate listener failures from database writes.
       }
@@ -1542,6 +1560,10 @@ export class LibraryService {
     projectId?: string;
     workspaceKey?: string;
   }): LibrarySnapshot {
+    const isDefault = !opts?.provider && !opts?.projectId && !opts?.workspaceKey;
+    if (isDefault && this.cachedDefaultSnapshot) {
+      return this.cachedDefaultSnapshot;
+    }
     const profile = this.getProfile();
     const personalReads = this.memory.personalReads(50);
     const memoryTidy = this.tidy.state();
@@ -1665,7 +1687,7 @@ export class LibraryService {
     }
     const memoryCounts = this.memory.counts();
 
-    return {
+    const result: LibrarySnapshot = {
       artifacts,
       memories,
       personalReads,
@@ -1681,6 +1703,8 @@ export class LibraryService {
         retiredMemories: memoryCounts.retired,
       },
     };
+    if (isDefault) this.cachedDefaultSnapshot = result;
+    return result;
   }
 
   close(): void {

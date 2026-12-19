@@ -494,7 +494,7 @@ async function droidOverMemory() {
   const entry = {
     interactive: true,
     session: undefined as RuntimeDroidSession | undefined,
-    exitListeners: new Set<(error: Error) => void>(),
+    exitListeners: new Set<(error: Error, cleanExit: boolean) => void>(),
   };
   const sessions = new Map([[init.sessionId, { handles: new Set([entry]), opened: true }]]);
   const host = {
@@ -560,7 +560,7 @@ async function droidOverMemory() {
       host.closed = true;
       const error = new Error(message);
       host.crashError = error;
-      for (const listener of entry.exitListeners) listener(error);
+      for (const listener of entry.exitListeners) listener(error, false);
       controller.destroy();
     },
     state: (newState: string) => {

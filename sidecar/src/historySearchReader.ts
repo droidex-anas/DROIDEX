@@ -1,38 +1,54 @@
 import type { DatabaseSync, StatementSync } from 'node:sqlite';
+import { isRecord, type SessionSearchResult } from '@droidex/protocol';
 
 import { decodeProviderSessionIdList } from './historyProviderIds.js';
-import { matchingHistoryProvidersSql, providerHistoryMatchesSql } from './historySearchSchema.js';
-import type { SessionSearchResult } from '@droidex/protocol';
+import {
+  buildTrigramMatchQuery,
+  decodeSearchAuthor,
+  decodeSearchText,
+  searchHistoryMatchesSql,
+  searchHistoryRowTextSql,
+} from './historySearchSchema.js';
 import { buildSessionSearchSnippet } from './sessionSearch.js';
 import { numberValue, stringValue } from './values.js';
 
 const MIN_FTS_QUERY_LENGTH = 3;
 const MAX_RESULTS = 25;
 const MAX_MATCHES_PER_SESSION = 3;
-const MAX_PROVIDER_CANDIDATES = MAX_RESULTS * 4;
 
 interface CanonicalSessionIdentity {
   appSessionId: string;
   updatedAt: number;
+  providerCount: number;
 }
 
 interface GroupedSearchResult {
   appSessionId: string;
   updatedAt: number;
+  providerCount: number;
+  seenProviders: Set<string>;
   matches: SessionSearchResult['matches'];
 }
 
+interface ParsedSearchMatchHeader {
+  rowId: number | bigint;
+  providerSessionId: string;
+  author: 'user' | 'assistant';
+  ts: number;
+  sessionUpdatedAt: number;
+}
+
 export class HistorySearchReader {
-  private readonly matchingProviders: StatementSync;
-  private readonly providerMatches: StatementSync;
+  private readonly searchMatches: StatementSync;
+  private readonly readRowText: StatementSync;
   private readonly identityRevision: StatementSync;
   private readonly canonicalIdentityRows: StatementSync;
   private cachedIdentityRevision = -1;
   private cachedIdentities = new Map<string, CanonicalSessionIdentity>();
 
   constructor(indexDb: DatabaseSync, canonicalDb: DatabaseSync) {
-    this.matchingProviders = indexDb.prepare(matchingHistoryProvidersSql());
-    this.providerMatches = indexDb.prepare(providerHistoryMatchesSql());
+    this.searchMatches = indexDb.prepare(searchHistoryMatchesSql());
+    this.readRowText = indexDb.prepare(searchHistoryRowTextSql());
     this.identityRevision = canonicalDb.prepare(
       "SELECT value_json FROM settings WHERE scope = 'history.search_identity_revision'",
     );
@@ -46,58 +62,73 @@ export class HistorySearchReader {
   search(query: string, isStale?: () => boolean): SessionSearchResult[] {
     const queryLower = query.trim().toLowerCase();
     if (Array.from(queryLower).length < MIN_FTS_QUERY_LENGTH || isStale?.()) return [];
+    const matchQuery = buildTrigramMatchQuery(queryLower);
+    if (!matchQuery) return [];
+    const grouped = this.collectMatches(matchQuery, queryLower, isStale);
+    if (!grouped) return [];
+    return formatSearchResults(grouped);
+  }
+
+  private collectMatches(
+    matchQuery: string,
+    queryLower: string,
+    isStale?: () => boolean,
+  ): Map<string, GroupedSearchResult> | null {
     const identities = this.currentCanonicalIdentities();
     const grouped = new Map<string, GroupedSearchResult>();
-    const phrase = `"${queryLower.replaceAll('"', '""')}"`;
-    for (const provider of this.matchingProviders.all(phrase, MAX_PROVIDER_CANDIDATES)) {
-      if (isStale?.()) return [];
-      const providerSessionId = stringValue(provider.provider_session_id);
-      if (!providerSessionId) continue;
-      for (const row of this.providerMatches.all(
-        phrase,
-        providerSessionId,
-        MAX_MATCHES_PER_SESSION,
-      )) {
-        this.addSearchRow(grouped, identities, row, queryLower);
+    const finishedProviders = new Set<string>();
+    let activeProvider: string | null = null;
+
+    for (const rawRow of this.searchMatches.iterate(matchQuery)) {
+      if (isStale?.()) return null;
+      const parsed = isRecord(rawRow) ? parseSearchMatchHeader(rawRow) : null;
+      if (!parsed) continue;
+      if (
+        shouldStopAfterProvider(
+          activeProvider,
+          parsed.providerSessionId,
+          grouped,
+          finishedProviders,
+        )
+      ) {
+        break;
       }
-      if (grouped.size >= MAX_RESULTS) break;
+      activeProvider = parsed.providerSessionId;
+      this.addSearchRow(grouped, identities, parsed, queryLower);
     }
-    return [...grouped.values()]
-      .sort(
-        (left, right) =>
-          right.updatedAt - left.updatedAt || left.appSessionId.localeCompare(right.appSessionId),
-      )
-      .slice(0, MAX_RESULTS)
-      .map(({ appSessionId, matches }) => ({
-        appSessionId,
-        matches: matches.sort((left, right) => right.ts - left.ts),
-      }));
+    return grouped;
   }
 
   private addSearchRow(
     grouped: Map<string, GroupedSearchResult>,
     identities: Map<string, CanonicalSessionIdentity>,
-    row: Record<string, unknown>,
+    parsed: ParsedSearchMatchHeader,
     queryLower: string,
   ): void {
-    const providerSessionId = stringValue(row.provider_session_id);
-    const author = searchAuthor(row.author);
-    const ts = numberValue(row.ts);
-    const text = stringValue(row.text);
-    if (!providerSessionId || !author || ts === undefined || text === undefined) return;
-    const identity = identities.get(providerSessionId) ?? {
-      appSessionId: providerSessionId,
-      updatedAt: numberValue(row.session_updated_at) ?? 0,
+    const identity = identities.get(parsed.providerSessionId) ?? {
+      appSessionId: parsed.providerSessionId,
+      updatedAt: parsed.sessionUpdatedAt,
+      providerCount: 1,
     };
-    const result = grouped.get(identity.appSessionId) ?? {
+    const existing = grouped.get(identity.appSessionId);
+    if (
+      existing ? existing.matches.length >= MAX_MATCHES_PER_SESSION : grouped.size >= MAX_RESULTS
+    ) {
+      return;
+    }
+    const textRow = this.readRowText.get(parsed.rowId);
+    const text = decodeSearchText(isRecord(textRow) ? textRow.text : undefined);
+    const snippet = text === undefined ? null : buildSessionSearchSnippet(text, queryLower);
+    if (snippet === null) return;
+    const result = existing ?? {
       appSessionId: identity.appSessionId,
       updatedAt: identity.updatedAt,
+      providerCount: identity.providerCount,
+      seenProviders: new Set<string>(),
       matches: [],
     };
-    if (result.matches.length >= MAX_MATCHES_PER_SESSION) return;
-    const snippet = buildSessionSearchSnippet(text, queryLower);
-    if (snippet === null) return;
-    result.matches.push({ snippet, author, ts });
+    result.seenProviders.add(parsed.providerSessionId);
+    result.matches.push({ snippet, author: parsed.author, ts: parsed.ts });
     grouped.set(identity.appSessionId, result);
   }
 
@@ -114,18 +145,80 @@ export class HistorySearchReader {
   }
 }
 
+function shouldStopAfterProvider(
+  activeProvider: string | null,
+  nextProvider: string,
+  grouped: Map<string, GroupedSearchResult>,
+  finishedProviders: Set<string>,
+): boolean {
+  if (activeProvider === null || nextProvider === activeProvider) return false;
+  finishedProviders.add(activeProvider);
+  return grouped.size >= MAX_RESULTS && allGroupedComplete(grouped, finishedProviders);
+}
+
+function allGroupedComplete(
+  grouped: Map<string, GroupedSearchResult>,
+  finishedProviders: Set<string>,
+): boolean {
+  for (const result of grouped.values()) {
+    if (result.matches.length >= MAX_MATCHES_PER_SESSION) continue;
+    if (result.seenProviders.size < result.providerCount) return false;
+    for (const providerId of result.seenProviders) {
+      if (!finishedProviders.has(providerId)) return false;
+    }
+  }
+  return true;
+}
+
+function formatSearchResults(grouped: Map<string, GroupedSearchResult>): SessionSearchResult[] {
+  return [...grouped.values()]
+    .sort(
+      (left, right) =>
+        right.updatedAt - left.updatedAt || left.appSessionId.localeCompare(right.appSessionId),
+    )
+    .slice(0, MAX_RESULTS)
+    .map(({ appSessionId, matches }) => ({
+      appSessionId,
+      matches: matches.sort((left, right) => right.ts - left.ts),
+    }));
+}
+
+function parseSearchMatchHeader(row: Record<string, unknown>): ParsedSearchMatchHeader | null {
+  const rowId = row.row_id;
+  if (typeof rowId !== 'number' && typeof rowId !== 'bigint') return null;
+  const providerSessionId = stringValue(row.provider_session_id);
+  const author = decodeSearchAuthor(row.author);
+  const ts = numberValue(row.ts);
+  if (!providerSessionId || !author || ts === undefined) return null;
+  return {
+    rowId,
+    providerSessionId,
+    author,
+    ts,
+    sessionUpdatedAt: numberValue(row.session_updated_at) ?? 0,
+  };
+}
+
 function indexCanonicalIdentity(
   identities: Map<string, CanonicalSessionIdentity>,
   raw: Record<string, unknown>,
 ): void {
   const appSessionId = stringValue(raw.app_session_id);
   if (!appSessionId) return;
-  const identity = { appSessionId, updatedAt: numberValue(raw.updated_at) ?? 0 };
-  identities.set(appSessionId, identity);
   const providerSessionId = stringValue(raw.provider_session_id);
-  if (providerSessionId) identities.set(providerSessionId, identity);
-  for (const alias of safeProviderAliases(raw.compacted_from_provider_session_ids)) {
-    identities.set(alias, identity);
+  const aliases = safeProviderAliases(raw.compacted_from_provider_session_ids);
+  const providerIds = new Set<string>([
+    ...(providerSessionId ? [providerSessionId] : []),
+    ...aliases,
+  ]);
+  const identity: CanonicalSessionIdentity = {
+    appSessionId,
+    updatedAt: numberValue(raw.updated_at) ?? 0,
+    providerCount: Math.max(1, providerIds.size),
+  };
+  identities.set(appSessionId, identity);
+  for (const id of providerIds) {
+    identities.set(id, identity);
   }
 }
 
@@ -135,10 +228,6 @@ function safeProviderAliases(raw: unknown): string[] {
   } catch {
     return [];
   }
-}
-
-function searchAuthor(value: unknown): 'user' | 'assistant' | null {
-  return value === 'user' || value === 'assistant' ? value : null;
 }
 
 function nonNegativeSafeIntegerValue(value: unknown): number {

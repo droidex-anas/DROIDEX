@@ -115,7 +115,7 @@ import {
   LazyCanvasHeader,
   LazyCanvasWorkspace,
   LazyCommandPalette,
-  SidebarSearchLazySurface,
+  ModalPaletteLazySurface,
   LazyAgentsWorkspace,
   LazyBackgroundWorkspace,
   LazyFilesWorkspace,
@@ -188,6 +188,11 @@ function childAccessForSelection(
   return childAccess[parentAppSessionId][childSessionId];
 }
 
+function selectModalPalette(current: AppState): 'sidebarSearch' | 'importSession' | null {
+  if (current.sidebarSearchOpen) return 'sidebarSearch';
+  return current.importSessionOpen ? 'importSession' : null;
+}
+
 function selectShellState(current: AppState) {
   const activeSession = current.activeAppSessionId
     ? current.sessions[current.activeAppSessionId]
@@ -205,7 +210,7 @@ function selectShellState(current: AppState) {
     rightPanelOpen: current.rightPanelOpen,
     selectedChild: current.selectedChild,
     settingsOpen: current.settingsOpen,
-    sidebarSearchOpen: current.sidebarSearchOpen,
+    modalPalette: selectModalPalette(current),
     specWikiOpen: current.specWikiAppSessionId !== null,
     sideChatPlacement: activeSession
       ? sideChatPanel(current.sideChats, activeSession.appSessionId).placement
@@ -241,13 +246,18 @@ export default function App() {
   const dispatch = useStoreDispatch();
   const store = useStoreApi();
   const state = useStoreSelector(selectShellState, equalShellState);
-  const closeSidebarSearch = useCallback(() => {
-    dispatch({ type: 'CLOSE_SIDEBAR_SEARCH' });
-  }, [dispatch]);
-  const recoverSidebarSearch = useCallback(() => {
-    closeSidebarSearch();
-    toast.error('Search could not be loaded. Reload the window to retry.');
-  }, [closeSidebarSearch]);
+  const activeModalPalette = state.modalPalette;
+  const closeModalPalette = useCallback(() => {
+    dispatch({
+      type:
+        activeModalPalette === 'importSession' ? 'CLOSE_IMPORT_SESSION' : 'CLOSE_SIDEBAR_SEARCH',
+    });
+  }, [activeModalPalette, dispatch]);
+  const recoverModalPalette = useCallback(() => {
+    closeModalPalette();
+    const surface = activeModalPalette === 'importSession' ? 'Session importer' : 'Search';
+    toast.error(`${surface} could not be loaded. Reload the window to retry.`);
+  }, [activeModalPalette, closeModalPalette]);
   const recoverSpecWiki = useCallback(() => {
     dispatch({ type: 'SPEC_CLOSE_WIKI' });
     toast.error('The specification could not be loaded. Reload the window to retry.');
@@ -524,13 +534,16 @@ export default function App() {
         shellPaintMarked.current = true;
         noteFirstMeaningfulShellPaint();
       }
-      if (!hasActiveWork) scheduleIdleLazyWarmup(() => hasActiveSessionWork(store.getState()));
+      if (!hasActiveWork) {
+        scheduleIdleLazyWarmup(() => hasActiveSessionWork(store.getState()));
+        if (!embedded && state.connection === 'connected') preloadLazySurface('library');
+      }
     });
     return () => {
       cancelAnimationFrame(frame);
       cancelIdleLazyWarmup();
     };
-  }, [hasActiveWork, store]);
+  }, [embedded, hasActiveWork, state.connection, store]);
 
   useEffect(() => {
     if (composerStartupResolved.current) return;
@@ -1263,8 +1276,13 @@ export default function App() {
         )}
         {/* Here rather than in the sidebar, so its shortcut works while the sidebar is collapsed. */}
         <AnimatePresence>
-          {state.sidebarSearchOpen && (
-            <SidebarSearchLazySurface onClose={closeSidebarSearch} onError={recoverSidebarSearch} />
+          {activeModalPalette && (
+            <ModalPaletteLazySurface
+              key={activeModalPalette}
+              kind={activeModalPalette}
+              onClose={closeModalPalette}
+              onError={recoverModalPalette}
+            />
           )}
         </AnimatePresence>
         <SpecWikiLazySurface open={state.specWikiOpen} onError={recoverSpecWiki} />

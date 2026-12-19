@@ -34,7 +34,13 @@ export class SessionLineageStore {
 
   project(summary: SessionSummary): SessionSummary {
     const lineage = this.load().get(summary.appSessionId);
-    return lineage ? { ...summary, lineage } : summary;
+    if (!lineage) return summary;
+    const next: SessionSummary = { ...summary, lineage };
+    // Droid copies a project thread's tags and initial brief to its forks, so a
+    // claimed fork would otherwise keep reading as a project thread and stay
+    // hidden from the sidebar.
+    delete next.projectThread;
+    return next;
   }
 
   private load(): Map<string, SessionLineage> {

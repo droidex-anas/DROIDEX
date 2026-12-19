@@ -1,5 +1,6 @@
 import { closeSync, openSync, readSync } from 'node:fs';
 import { StringDecoder } from 'node:string_decoder';
+import { PROJECT_THREAD_BRIEF_PREFIX } from './projects/projectThreadBrief.js';
 
 import { isLlmOnlyMessage } from './sessionTranscriptParser.js';
 import type { StoredSessionStart } from './sessionTranscript.js';
@@ -18,7 +19,13 @@ export interface SessionFileHead {
   // prompt answered only by a stored error row is one: that is how a crashed
   // chat ended.
   hasCompletedConversation: boolean;
+  // True when the opening user prompt begins with the project-thread brief,
+  // catching legacy Droid project threads created before tags were written.
+  isProjectThread?: true;
 }
+
+// Keep matching historical project threads created before tags were written;
+// remove once pre-tag Droid transcripts age out of supported history.
 
 // A session_start plus an opening exchange almost always fits in the first few
 // kilobytes, and a folder can hold thousands of session files, so the window
@@ -34,14 +41,18 @@ export function readSessionFileHead(path: string, sizeBytes: number): SessionFil
   let startLines = 0;
   let hasPrompt = false;
   let hasAnswer = false;
+  let isProjectThread = false;
 
   for (const line of sessionLines(path, sizeBytes)) {
     if (!start && startLines < MAX_START_LINES) {
       startLines += 1;
       start = parseSessionStart(line);
     }
-    const part = exchangePart(line);
-    if (part === 'prompt') hasPrompt = true;
+    const part = exchangePart(line, !hasPrompt);
+    if (part === 'prompt' || part === 'project-thread-prompt') {
+      hasPrompt = true;
+      if (part === 'project-thread-prompt') isProjectThread = true;
+    }
     if (part === 'answer') hasAnswer = true;
     // Both answers are settled; nothing further in the file can change them.
     const startSettled = start !== undefined || startLines >= MAX_START_LINES;
@@ -52,6 +63,7 @@ export function readSessionFileHead(path: string, sizeBytes: number): SessionFil
     start,
     hasPrompt,
     hasCompletedConversation: hasPrompt && hasAnswer,
+    ...(isProjectThread ? { isProjectThread: true } : {}),
   };
 }
 
@@ -105,7 +117,10 @@ function parseSessionStart(line: string): StoredSessionStart | undefined {
 // What one stored line contributes to a settled exchange. DROIDEX's own error
 // row answers a prompt the same way an assistant message does: the turn ended
 // there, and that chat still belongs in the sidebar.
-function exchangePart(line: string): 'prompt' | 'answer' | undefined {
+function exchangePart(
+  line: string,
+  checkProjectThreadBrief: boolean,
+): 'prompt' | 'project-thread-prompt' | 'answer' | undefined {
   try {
     const parsed: unknown = JSON.parse(line);
     const record = objectValue(parsed);
@@ -114,9 +129,28 @@ function exchangePart(line: string): 'prompt' | 'answer' | undefined {
     if (record?.type !== 'message') return undefined;
     const message = objectValue(record.message);
     if (isLlmOnlyMessage(message)) return undefined;
-    if (message?.role === 'user') return 'prompt';
+    if (message?.role === 'user') {
+      if (checkProjectThreadBrief && hasProjectThreadBrief(message.content)) {
+        return 'project-thread-prompt';
+      }
+      return 'prompt';
+    }
     return message?.role === 'assistant' ? 'answer' : undefined;
   } catch {
     return undefined;
   }
+}
+
+function hasProjectThreadBrief(content: unknown): boolean {
+  if (typeof content === 'string') {
+    return content.trimStart().startsWith(PROJECT_THREAD_BRIEF_PREFIX);
+  }
+  if (!Array.isArray(content)) return false;
+  for (const item of content) {
+    const block = objectValue(item);
+    if (block?.type === 'text' && typeof block.text === 'string') {
+      return block.text.trimStart().startsWith(PROJECT_THREAD_BRIEF_PREFIX);
+    }
+  }
+  return false;
 }

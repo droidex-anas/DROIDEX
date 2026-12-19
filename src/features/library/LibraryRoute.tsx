@@ -5,6 +5,7 @@ import { resolveNewChatCwd, type WorkspaceScope } from '../../lib/workspaces';
 import { stageLibraryArtifactForNextDraft } from './stagedLibraryArtifacts';
 import { useProjects } from '../projects/client';
 import { LibraryView } from './LibraryView';
+export { prewarmLibrarySnapshot } from './libraryClient';
 
 export function LibraryRoute({ workspaceScopes }: { workspaceScopes: readonly WorkspaceScope[] }) {
   const { projects } = useProjects();

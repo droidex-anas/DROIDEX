@@ -2,7 +2,12 @@ import { chmodSync } from 'node:fs';
 import { DatabaseSync, type StatementSync } from 'node:sqlite';
 
 import type { OpaqueUsageCursor, OpaqueUsageIngestBatch } from './UsageSourceContract.js';
-import { dailyUpsertSql, initializeUsageSchema, SUM_COLUMNS } from './UsageSchema.js';
+import {
+  dailyUpsertSql,
+  initializeUsageSchema,
+  SUM_COLUMNS,
+  UsageStringTable,
+} from './UsageSchema.js';
 import {
   canonicalTimeZone,
   createUsageSnapshot,
@@ -65,6 +70,7 @@ export class UsageDatabase {
   private readonly writeRollupStateStatement: StatementSync;
   private readonly cursors: UsageCursorStore;
   private readonly pricer: UsagePricer;
+  private readonly strings: UsageStringTable;
   private readonly claudeUpdates: ClaudeUsageUpdates;
   private closed = false;
 
@@ -135,7 +141,8 @@ export class UsageDatabase {
       `);
       this.cursors = new UsageCursorStore(this.db);
       this.pricer = new UsagePricer(this.db);
-      this.claudeUpdates = new ClaudeUsageUpdates(this.db);
+      this.strings = new UsageStringTable(this.db);
+      this.claudeUpdates = new ClaudeUsageUpdates(this.db, this.strings);
       this.ensureRollup();
       secureDatabaseFiles(options.databasePath);
     } catch (error) {
@@ -165,7 +172,7 @@ export class UsageDatabase {
       this.db.exec('COMMIT');
       return { insertedEvents: inserted.count, cursor };
     } catch (error) {
-      rollback(this.db);
+      rollback(this.db, this.strings);
       throw error;
     }
   }
@@ -197,7 +204,7 @@ export class UsageDatabase {
       this.db.exec('COMMIT');
       return { insertedEvents: inserted.count, cursor };
     } catch (error) {
-      rollback(this.db);
+      rollback(this.db, this.strings);
       throw error;
     }
   }
@@ -209,7 +216,29 @@ export class UsageDatabase {
     try {
       this.db.exec('DELETE FROM usage_daily');
       this.db.exec('DELETE FROM usage_session_model');
-      const rows = this.db.prepare('SELECT * FROM usage_event ORDER BY id').iterate();
+      const rows = this.db
+        .prepare(
+          `SELECT
+            e.harness_id,
+            s_ses.value AS session_id,
+            e.ts,
+            s_mod.value AS model,
+            s_tier.value AS service_tier,
+            e.input_tokens,
+            e.output_tokens,
+            e.cache_write_tokens,
+            e.cache_read_tokens,
+            e.reasoning_tokens,
+            e.provider_cost_microusd,
+            e.estimated_cost_microusd,
+            e.cache_write_1h_tokens
+          FROM usage_event e
+          LEFT JOIN usage_string s_ses ON s_ses.id = e.session_id
+          LEFT JOIN usage_string s_mod ON s_mod.id = e.model
+          LEFT JOIN usage_string s_tier ON s_tier.id = e.service_tier
+          ORDER BY e.id`,
+        )
+        .iterate();
       let firstEventAt: number | null = null;
       for (const row of rows) {
         const event = eventFromRow(row);
@@ -222,7 +251,7 @@ export class UsageDatabase {
       this.db.exec('COMMIT');
       this.timeZone = canonical;
     } catch (error) {
-      rollback(this.db);
+      rollback(this.db, this.strings);
       throw error;
     }
   }
@@ -239,7 +268,7 @@ export class UsageDatabase {
       this.db.exec('COMMIT');
       return { insertedSessions };
     } catch (error) {
-      rollback(this.db);
+      rollback(this.db, this.strings);
       throw error;
     }
   }
@@ -292,13 +321,13 @@ export class UsageDatabase {
       const inserted = this.insertEventStatement.run(
         pricedEvent.dedupeKey,
         pricedEvent.harnessId,
-        pricedEvent.sourceId,
-        pricedEvent.sessionId,
-        pricedEvent.project,
+        this.strings.intern(pricedEvent.sourceId),
+        this.strings.internNullable(pricedEvent.sessionId),
+        this.strings.internNullable(pricedEvent.project),
         pricedEvent.sessionStartedAtMs,
         pricedEvent.tsMs,
-        pricedEvent.model,
-        pricedEvent.serviceTier,
+        this.strings.internNullable(pricedEvent.model),
+        this.strings.internNullable(pricedEvent.serviceTier),
         pricedEvent.inputTokens,
         pricedEvent.outputTokens,
         pricedEvent.cacheWriteTokens,
@@ -306,9 +335,11 @@ export class UsageDatabase {
         pricedEvent.reasoningTokens,
         pricedEvent.providerCostMicrousd,
         pricedEvent.estimatedCostMicrousd,
-        pricedEvent.pricingVersion,
+        this.strings.internNullable(pricedEvent.pricingVersion),
         pricedEvent.cacheWrite1hTokens ?? null,
-        pricedEvent.provider ?? providerForHarness(pricedEvent.harnessId),
+        this.strings.internNullable(
+          pricedEvent.provider ?? providerForHarness(pricedEvent.harnessId),
+        ),
         pricedEvent.providerCostMicrousd ?? pricedEvent.estimatedCostMicrousd,
       ).changes;
       if (Number(inserted) === 0) {
@@ -457,7 +488,8 @@ function scalarNumber(db: DatabaseSync, sql: string): number {
   return rowNumber(db.prepare(sql).get(), 'value');
 }
 
-function rollback(db: DatabaseSync): void {
+function rollback(db: DatabaseSync, strings: UsageStringTable): void {
+  strings.clear();
   try {
     db.exec('ROLLBACK');
   } catch {

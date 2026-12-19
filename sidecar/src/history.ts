@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, statSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { homedir } from 'node:os';
-import { join, sep } from 'node:path';
+import { join } from 'node:path';
 import {
   firstNonEmpty,
   normalizeAutonomy,
@@ -11,10 +11,9 @@ import {
   uniqueStrings,
 } from './values.js';
 import { reasoningValue } from './modelCatalog.js';
-import { DROID_PROFILES, PROJECT_TOOL_SETS, isProjectToolSet, isRecord } from '@droidex/protocol';
+import { DROID_PROFILES, PROJECT_TOOL_SETS, isRecord } from '@droidex/protocol';
 import type {
   SessionRole,
-  ContextWindowTokens,
   FactoryDefaultSettings,
   SessionHistoryEntry,
   SessionSummary,
@@ -28,23 +27,11 @@ import {
   normalizeCompactionTokenLimit,
   normalizeCompactionTokenLimitPerModel,
 } from './compaction.js';
-import {
-  SessionFileCache,
-  type SessionFileLaunchSettings,
-  type SessionFileReconciliation,
-  type SessionFileSnapshot,
-  type SessionFileStat,
-  type SessionFileSummary,
-} from './sessionFileCache.js';
+import type { SessionFileReconciliation, SessionFileSnapshot } from './sessionFileCache.js';
 import { SessionFileMirror } from './sessionFileMirror.js';
-import {
-  readSessionRawWindow,
-  type StoredMessageLine,
-  type StoredSessionStart,
-} from './sessionTranscript.js';
+import { readSessionRawWindow, type StoredMessageLine } from './sessionTranscript.js';
 import { decodeProviderSessionIdList } from './historyProviderIds.js';
 import { persistedChildSessionFromRow } from './persistedChildSessionRowDecoder.js';
-import { scanSessionFileTree, statSessionFile } from './historyDiscovery.js';
 import {
   loadMissionControlSession,
   missionSessionId,
@@ -59,17 +46,29 @@ import {
   ensureCanonicalHistorySchema,
   historySchemaRecovery,
 } from './historySchema.js';
-import { DEFAULT_PROVIDER, providerKind } from './providers/providerKind.js';
-import { migrateHistoryPermissions, migrateTranscriptPermissions } from './permissionSemantics.js';
-import { readSessionFileHead, readSessionStart } from './sessionFileHead.js';
+import { migrateHistoryPermissions } from './permissionSemantics.js';
+import { readSessionStart } from './sessionFileHead.js';
 import { droidexHistoryDir } from './droidexPaths.js';
-import { altSessionRoots } from './droidProfiles.js';
 import { SESSION_SETTINGS } from './historyWriteStatements.js';
 import {
   HistoryTranscriptWindow,
   type TranscriptWindow,
   type TranscriptWindowOptions,
 } from './historyTranscriptWindow.js';
+import {
+  DROIDEX_SESSION_TAG,
+  contextWindowTokensValue,
+  fastModeValue,
+  hasSessionTag,
+  readAdjacentSessionSettings,
+  sessionTitle,
+} from './historySessionFileCache.js';
+
+export {
+  DROIDEX_SESSION_TAG,
+  createHistorySessionFileCache,
+  SESSION_SEARCH_INDEX_FILENAME,
+} from './historySessionFileCache.js';
 
 const SUMMARY_ROWS_SQL = `
   SELECT app_sessions.*, p.value_json AS droid_profile_json, t.value_json AS project_tools_json,
@@ -131,7 +130,6 @@ export interface PersistedChildSession {
 }
 
 export const SESSION_INDEX_FILENAME = 'session-index.sqlite';
-export const SESSION_SEARCH_INDEX_FILENAME = 'session-search.sqlite';
 
 function rowsOf(rows: unknown[]): Record<string, unknown>[] {
   return rows.filter(isRecord);
@@ -139,12 +137,6 @@ function rowsOf(rows: unknown[]): Record<string, unknown>[] {
 
 function rowOf(row: unknown): Record<string, unknown> | undefined {
   return isRecord(row) ? row : undefined;
-}
-
-function sessionTitle(start: StoredSessionStart, providerSessionId: string): string {
-  return (
-    firstNonEmpty(start.sessionTitle, start.title) ?? `Session ${providerSessionId.slice(0, 8)}`
-  );
 }
 
 export function loadSessionHistory(): SessionHistoryEntry[] {
@@ -204,6 +196,11 @@ export class HistoryIndex {
     try {
       HistoryIndex.initializeOrValidateHistorySchema(db);
       db.exec('PRAGMA journal_mode = WAL');
+      db.exec('PRAGMA synchronous = NORMAL');
+      db.exec('PRAGMA busy_timeout = 5000');
+      db.exec('PRAGMA temp_store = MEMORY');
+      db.exec('PRAGMA cache_size = -16000');
+      db.exec('PRAGMA mmap_size = 67108864');
       this.db = db;
       sessionIndexMemo ??= this.sessionFiles.pathIndex();
     } catch (error) {
@@ -304,30 +301,6 @@ export class HistoryIndex {
     sharedHistoryConnections.delete(this.sharedConnection);
     this.db.close();
   }
-}
-
-export function createHistorySessionFileCache(
-  db: DatabaseSync,
-  canonicalDb: DatabaseSync,
-): SessionFileCache {
-  const ownedChat = canonicalDb.prepare(`
-    SELECT * FROM app_sessions WHERE provider_session_id = ?
-  `);
-  return new SessionFileCache(
-    db,
-    scanSessionFileTree,
-    summarizeSessionFile,
-    statSessionFile,
-    (summary) => {
-      if (summary.role !== 'primary' || summary.sessionPurpose !== 'chat') return false;
-      const row = ownedChat.get(summary.providerSessionId ?? summary.appSessionId);
-      return (
-        row?.session_purpose === 'chat' &&
-        stringValue(row.title) !== undefined &&
-        numberValue(row.updated_at) !== undefined
-      );
-    },
-  );
 }
 
 // Reads through the live index connection when one holds this database open —
@@ -500,7 +473,7 @@ function storedStarter(value: unknown): Pick<SessionSummary, 'startedBy'> {
 }
 
 function storedDroidProfile(value: unknown): Pick<SessionSummary, 'droidProfile'> {
-  if (value === null || value === undefined) return {};
+  if (value === null || value === undefined) return { droidProfile: undefined };
   const droidProfile = DROID_PROFILES.find((profile) => JSON.stringify(profile) === value);
   if (!droidProfile)
     throw new Error('Stored Droid profile binding is invalid. Restore the history database.');
@@ -530,7 +503,7 @@ export function applyCachedSummary(
     cached.get(summary.appSessionId);
   if (!patch) return summary;
   const defined = definedPatch(patch);
-  return {
+  const merged: SessionSummary = {
     ...summary,
     ...defined,
     updatedAt: Math.max(summary.updatedAt, defined.updatedAt ?? 0),
@@ -541,6 +514,8 @@ export function applyCachedSummary(
     interactionMode: defined.interactionMode ?? summary.interactionMode,
     role: defined.role ?? summary.role,
   };
+  if ('droidProfile' in patch && patch.droidProfile === undefined) delete merged.droidProfile;
+  return merged;
 }
 
 function definedPatch(patch: Partial<SessionSummary>): Partial<SessionSummary> {
@@ -734,223 +709,6 @@ function sessionPathIndex(): Map<string, string> {
   return sessionIndexMemo;
 }
 
-function optionalSessionSummaryFields(
-  start: StoredSessionStart,
-  filePath: string,
-  provider: SessionSummary['provider'],
-  sidecarSettings: Record<string, unknown>,
-): Partial<SessionSummary> {
-  const droidProfile = altSessionRoots().find(({ root }) =>
-    filePath.startsWith(`${root}${sep}`),
-  )?.profile;
-  return {
-    ...(droidProfile ? { droidProfile } : {}),
-    ...(start.resumeId ? { resumeId: start.resumeId } : {}),
-    // A Codex thread stored without the record started before Canvas existed,
-    // and one stored as 'at_start' started with the toolkit before v2, whose
-    // tools DROIDEX no longer answers: neither can design.
-    ...(provider === 'codex' ? { canvasTools: start.canvasTools === 'v2' ? 'v2' : 'none' } : {}),
-    ...(isProjectToolSet(start.projectTools) ? { projectTools: start.projectTools } : {}),
-    ...(hasSessionTag(sidecarSettings, PROJECT_THREAD_TAG) ? { projectThread: true } : {}),
-  };
-}
-
-// Builds the base summary and launch settings for one on-disk session file
-// from a single bounded head read. The summary is null when the file is not
-// admitted to durable top-level history. The app_sessions patch overlay is
-// applied by the caller.
-function summarizeSessionFile(
-  providerSessionId: string,
-  file: SessionFileStat,
-): SessionFileSummary {
-  const { start, hasPrompt, hasCompletedConversation } = readSessionFileHead(
-    file.path,
-    file.sizeBytes,
-  );
-  const sidecarSettings = readAdjacentSessionSettings(file.path);
-  const settings = readSessionModelSettings(start, file.path, sidecarSettings);
-  // Resuming a session needs its model even when the session never earns a
-  // sidebar row, so launch settings are cached independently of admission.
-  const launch = launchSettings(settings);
-  const cachedLaunch = launch ? { launchSettings: launch } : {};
-  if (!start) return { summary: null, ...cachedLaunch };
-  const classification = classifyStoredSession(start);
-  // A Droid file carries no binding, so it reads as Droid without migration.
-  const provider = providerKind(start.provider) ?? DEFAULT_PROVIDER;
-  // App-owned transcripts persist the prompt and provider binding before a reply.
-  const isDurable = hasCompletedConversation || (provider !== DEFAULT_PROVIDER && hasPrompt);
-  if (!classification || !isDurable) return { summary: null, ...cachedLaunch };
-  const title = sessionTitle(start, providerSessionId);
-  return {
-    summary: {
-      appSessionId: providerSessionId,
-      providerSessionId,
-      missionId: classification.missionId,
-      provider,
-      ...optionalSessionSummaryFields(start, file.path, provider, sidecarSettings),
-      sessionPurpose: classification.sessionPurpose,
-      interactionMode: classification.interactionMode,
-      role: classification.role,
-      title,
-      goal: title,
-      cwd: start.cwd ?? '',
-      workspaceKind: start.cwd ? 'folder' : 'none',
-      ...settings,
-      autonomy: settings.autonomy ?? 'low',
-      phase: 'paused',
-      streaming: false,
-      queuedSends: 0,
-      features: [],
-      tokensIn: 0,
-      tokensOut: 0,
-      contextTokens: 0,
-      createdAt: file.birthtimeMs,
-      updatedAt: file.mtimeMs,
-    },
-    ...cachedLaunch,
-  };
-}
-
-function launchSettings(settings: FactoryDefaults): SessionFileLaunchSettings | undefined {
-  if (!settings.modelId) return undefined;
-  return {
-    modelId: settings.modelId,
-    ...(settings.reasoningEffort ? { reasoningEffort: settings.reasoningEffort } : {}),
-  };
-}
-
-function classifyStoredSession(
-  start: StoredSessionStart,
-): Pick<SessionSummary, 'sessionPurpose' | 'interactionMode' | 'role' | 'missionId'> | null {
-  if (start.decompSessionType === 'worker') return null;
-  if (start.decompSessionType === 'validator') return null;
-  // Factory Task-tool children are never standalone conversations.
-  if (start.callingSessionId || start.callingToolUseId) return null;
-  const mode = sessionInteractionMode(start);
-  const missionControlId = start.decompMissionId;
-  if (start.decompSessionType === 'orchestrator' || missionControlId) {
-    return {
-      sessionPurpose: 'mission-control',
-      interactionMode: 'agi',
-      role: 'primary',
-      missionId: missionControlId,
-    };
-  }
-  if (mode === 'spec') {
-    return {
-      sessionPurpose: 'chat',
-      interactionMode: 'spec',
-      role: 'primary',
-      missionId: undefined,
-    };
-  }
-  return {
-    sessionPurpose: 'chat',
-    interactionMode: mode === 'agi' ? 'agi' : 'auto',
-    role: 'primary',
-    missionId: undefined,
-  };
-}
-
-export const DROIDEX_SESSION_TAG = 'droid-control';
-
-// The tag the Projects beta put on the Droid sessions it started as threads.
-// Droid keeps a session's tags in its settings file and copies them to its
-// forks, so another profile still sees those sessions in the shared store.
-// Nothing writes the tag now; remove this with the renderer's one-time thread
-// archive (src/lib/legacyProjectThreads.ts).
-const PROJECT_THREAD_TAG = 'droidex-project-thread';
-
-function hasSessionTag(sidecarSettings: Record<string, unknown>, name: string): boolean {
-  const { tags } = sidecarSettings;
-  return Array.isArray(tags) && tags.some((tag) => objectValue(tag)?.name === name);
-}
-
-function sessionInteractionMode(start: StoredSessionStart): string | undefined {
-  const direct = objectValue(start)?.interactionMode;
-  const settings = objectValue(objectValue(start)?.settings);
-  return stringValue(direct) ?? stringValue(settings?.interactionMode);
-}
-
-function resolveModelAndReasoning(
-  sidecarSettings: Record<string, unknown>,
-  settings: Record<string, unknown>,
-  raw: Record<string, unknown>,
-): Pick<FactoryDefaults, 'modelId' | 'reasoningEffort'> {
-  // Once the sidecar names the model the head line is history, including when
-  // it names none: that is the record of a chat reset to its provider's own
-  // default, not an absent setting to fall back from.
-  const modelId = Object.hasOwn(sidecarSettings, 'modelId')
-    ? stringValue(sidecarSettings.modelId)
-    : firstNonEmpty(
-        stringValue(sidecarSettings.model),
-        stringValue(settings.modelId),
-        stringValue(settings.model),
-        stringValue(raw.modelId),
-        stringValue(raw.model),
-      );
-  const rawReasoning = Object.hasOwn(sidecarSettings, 'reasoningEffort')
-    ? stringValue(sidecarSettings.reasoningEffort)
-    : firstNonEmpty(stringValue(settings.reasoningEffort), stringValue(raw.reasoningEffort));
-  return {
-    modelId,
-    reasoningEffort: reasoningValue(rawReasoning),
-  };
-}
-
-function readSessionModelSettings(
-  start: StoredSessionStart | undefined,
-  sessionPath: string,
-  sidecarSettings: Record<string, unknown>,
-): FactoryDefaults & Pick<SessionSummary, 'fastMode' | 'contextWindowTokens'> {
-  const raw = objectValue(start) ?? {};
-  const settings = objectValue(raw.settings) ?? objectValue(raw.sessionSettings) ?? {};
-  return {
-    fastMode: fastModeValue(
-      sidecarSettings.fastMode !== undefined ? sidecarSettings.fastMode : raw.fastMode,
-    ),
-    ...resolveModelAndReasoning(sidecarSettings, settings, raw),
-    contextWindowTokens: contextWindowTokensValue(
-      sidecarSettings.contextWindowTokens !== undefined
-        ? sidecarSettings.contextWindowTokens
-        : raw.contextWindowTokens,
-    ),
-    compactionModel: firstNonEmpty(
-      stringValue(sidecarSettings.compactionModel),
-      stringValue(settings.compactionModel),
-      stringValue(raw.compactionModel),
-    ),
-    compactionTokenLimit:
-      normalizeCompactionTokenLimit(sidecarSettings.compactionTokenLimit) ??
-      normalizeCompactionTokenLimit(settings.compactionTokenLimit) ??
-      normalizeCompactionTokenLimit(raw.compactionTokenLimit),
-    compactionTokenLimitPerModel:
-      normalizeCompactionTokenLimitPerModel(sidecarSettings.compactionTokenLimitPerModel) ??
-      normalizeCompactionTokenLimitPerModel(settings.compactionTokenLimitPerModel) ??
-      normalizeCompactionTokenLimitPerModel(raw.compactionTokenLimitPerModel),
-    autonomy: migrateTranscriptPermissions(
-      sessionPath,
-      providerKind(start?.provider) ?? DEFAULT_PROVIDER,
-      normalizeAutonomy(
-        stringValue(sidecarSettings.autonomyLevel) ??
-          stringValue(settings.autonomyLevel) ??
-          stringValue(raw.autonomyLevel),
-      ),
-      raw.permissionSemanticsRevision,
-    ),
-  };
-}
-
-function readAdjacentSessionSettings(sessionPath: string): Record<string, unknown> {
-  const settingsPath = sessionPath.replace(/\.jsonl$/, '.settings.json');
-  if (!existsSync(settingsPath)) return {};
-  try {
-    return objectValue(readJson(settingsPath)) ?? {};
-  } catch {
-    return {};
-  }
-}
-
 function countSessionMessages(path: string): number {
   const window = readSessionRawWindow(path, statSync(path).size);
   return parseJsonLines<StoredMessageLine>(window.text).filter((line) => line.type === 'message')
@@ -976,17 +734,5 @@ function sessionInteractionModeValue(
 
 function workspaceKind(value?: string): SessionSummary['workspaceKind'] | undefined {
   if (value === 'folder' || value === 'none') return value;
-  return undefined;
-}
-
-function contextWindowTokensValue(value: unknown): ContextWindowTokens | undefined {
-  if (value === 200000 || value === 1000000) return value;
-  return undefined;
-}
-
-// Stored as 0 or 1 in SQLite and as a boolean in a transcript head line.
-function fastModeValue(value: unknown): boolean | undefined {
-  if (typeof value === 'boolean') return value;
-  if (value === 0 || value === 1) return value === 1;
   return undefined;
 }

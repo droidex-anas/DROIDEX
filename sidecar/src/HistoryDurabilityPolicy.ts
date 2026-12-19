@@ -75,6 +75,10 @@ export class HistoryDurabilityPolicy {
     this.blocked = true;
   }
 
+  isSummaryPendingDurability(appSessionId: string): boolean {
+    return this.pendingSummaries.has(appSessionId);
+  }
+
   noteDurable(): void {
     this.blocked = false;
     this.pendingSummaries.clear();

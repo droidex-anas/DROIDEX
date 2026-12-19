@@ -1,7 +1,12 @@
 import type { DatabaseSync } from 'node:sqlite';
 
 import { PERMISSION_SEMANTICS_REVISION } from './permissionSemantics.js';
-import { SESSION_FILE_SUMMARY_CACHE_VERSION } from './sessionFileSummaryCache.js';
+import {
+  migrateCachedSessionSummary,
+  parseCachedSessionSummary,
+  serializeCachedSessionSummary,
+  SESSION_FILE_SUMMARY_CACHE_VERSION,
+} from './sessionFileSummaryCache.js';
 import { stringValue } from './values.js';
 
 const CACHE_COLUMNS = [
@@ -15,21 +20,34 @@ const CACHE_COLUMNS = [
   'launch_settings_json',
 ];
 
+const METADATA_COLUMNS = [
+  'id',
+  'revision',
+  'permission_semantics_revision',
+  'summary_cache_version',
+];
+
 export function initializeSessionFileCacheSchema(db: DatabaseSync): void {
-  const isCanonical =
+  const hasCanonicalStructure =
     hasExactColumns(db, 'session_file_cache', CACHE_COLUMNS) &&
-    hasExactColumns(db, 'session_file_cache_metadata', [
-      'id',
-      'revision',
-      'permission_semantics_revision',
-      'summary_cache_version',
-    ]) &&
-    db
-      .prepare('SELECT permission_semantics_revision FROM session_file_cache_metadata WHERE id = 1')
-      .get()?.permission_semantics_revision === PERMISSION_SEMANTICS_REVISION &&
-    db.prepare('SELECT summary_cache_version FROM session_file_cache_metadata WHERE id = 1').get()
-      ?.summary_cache_version === SESSION_FILE_SUMMARY_CACHE_VERSION;
-  if (!isCanonical) {
+    hasExactColumns(db, 'session_file_cache_metadata', METADATA_COLUMNS);
+  const metadata = hasCanonicalStructure
+    ? (db
+        .prepare(
+          'SELECT permission_semantics_revision, summary_cache_version FROM session_file_cache_metadata WHERE id = 1',
+        )
+        .get() as
+        | { permission_semantics_revision?: unknown; summary_cache_version?: unknown }
+        | undefined)
+    : undefined;
+  const hasCanonicalPermissions =
+    metadata?.permission_semantics_revision === PERMISSION_SEMANTICS_REVISION;
+  const hasCanonicalSummaryVersion =
+    metadata?.summary_cache_version === SESSION_FILE_SUMMARY_CACHE_VERSION;
+
+  if (hasCanonicalStructure && hasCanonicalPermissions && !hasCanonicalSummaryVersion) {
+    migrateSessionFileCacheVersion(db);
+  } else if (!hasCanonicalStructure || !hasCanonicalPermissions) {
     db.exec(`
       DROP TABLE IF EXISTS session_file_cache;
       DROP TABLE IF EXISTS session_file_cache_metadata;
@@ -55,6 +73,47 @@ export function initializeSessionFileCacheSchema(db: DatabaseSync): void {
     INSERT OR IGNORE INTO session_file_cache_metadata (id, revision, permission_semantics_revision, summary_cache_version)
       VALUES (1, 0, ${String(PERMISSION_SEMANTICS_REVISION)}, ${String(SESSION_FILE_SUMMARY_CACHE_VERSION)});
   `);
+}
+
+// Preserve valid admitted summaries across summary_cache_version bumps while
+// invalidating their file freshness keys so files still on disk refresh on boot
+// and missing-transcript owned chats stay retained.
+function migrateSessionFileCacheVersion(db: DatabaseSync): void {
+  const rows = db
+    .prepare('SELECT provider_session_id, summary_json FROM session_file_cache')
+    .all() as { provider_session_id: unknown; summary_json: unknown }[];
+  const update = db.prepare(
+    'UPDATE session_file_cache SET summary_json = ?, mtime_ms = -1, size_bytes = -1 WHERE provider_session_id = ?',
+  );
+  const remove = db.prepare('DELETE FROM session_file_cache WHERE provider_session_id = ?');
+  db.exec('BEGIN');
+  try {
+    for (const row of rows) {
+      const id = stringValue(row.provider_session_id);
+      if (!id) continue;
+      const summary =
+        parseCachedSessionSummary(row.summary_json) ??
+        migrateCachedSessionSummary(row.summary_json);
+      if (summary) {
+        update.run(serializeCachedSessionSummary(summary), id);
+      } else {
+        remove.run(id);
+      }
+    }
+    db.prepare(
+      `UPDATE session_file_cache_metadata
+       SET summary_cache_version = ?, revision = revision + 1
+       WHERE id = 1`,
+    ).run(SESSION_FILE_SUMMARY_CACHE_VERSION);
+    db.exec('COMMIT');
+  } catch (error) {
+    try {
+      db.exec('ROLLBACK');
+    } catch {
+      // Ignore rollback failure and rethrow original error.
+    }
+    throw error;
+  }
 }
 
 function hasExactColumns(db: DatabaseSync, table: string, expected: readonly string[]): boolean {

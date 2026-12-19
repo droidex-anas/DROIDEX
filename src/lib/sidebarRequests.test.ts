@@ -78,6 +78,7 @@ test('rows are the chats the sidebar shows, with what each waits on', () => {
   withCleanPreferences(() => {
     const state = sidebarState([
       chat('lead'),
+      { ...chat('legacy-thread'), projectThread: true },
       { ...chat('side'), lineage: { kind: 'side', sourceAppSessionId: 'lead', forkedAt: 2 } },
       { ...chat('worker'), projectTools: 'worker-1' },
       chat('archived'),

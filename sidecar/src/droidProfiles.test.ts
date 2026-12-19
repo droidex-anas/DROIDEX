@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { droidHome } from './droidProfiles.js';
+import { droidHome, droidProfileForSessionPath } from './droidProfiles.js';
 
 test('Alt 2 runs on its own login and refuses the one Alt uses', (t) => {
   const root = mkdtempSync(join(tmpdir(), 'droid-profiles-'));
@@ -25,4 +25,24 @@ test('Alt 2 runs on its own login and refuses the one Alt uses', (t) => {
 
   process.env.DROIDEX_ALT2_HOME = alt;
   assert.throws(() => droidHome('alt2'), /Alt 2 home must use a separate Factory login/);
+});
+
+test('droidProfileForSessionPath classifies alt and alt2 paths even without active logins', (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'droid-profile-paths-'));
+  const alt = join(root, 'alt');
+  const alt2 = join(root, 'alt2');
+  process.env.DROIDEX_ALT_HOME = alt;
+  process.env.DROIDEX_ALT2_HOME = alt2;
+  t.after(() => {
+    delete process.env.DROIDEX_ALT_HOME;
+    delete process.env.DROIDEX_ALT2_HOME;
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  assert.equal(droidProfileForSessionPath(join(alt, '.factory', 'sessions', 's1.jsonl')), 'alt');
+  assert.equal(droidProfileForSessionPath(join(alt2, '.factory', 'sessions', 's2.jsonl')), 'alt2');
+  assert.equal(
+    droidProfileForSessionPath(join(root, '.factory', 'sessions', 's3.jsonl')),
+    undefined,
+  );
 });

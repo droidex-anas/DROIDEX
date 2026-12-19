@@ -252,11 +252,19 @@ export class HistoryPersistence {
     return { patches, hiddenProviderSessionIds };
   }
 
+  durableSessionIds(): ReadonlySet<string> {
+    const ids = new Set<string>();
+    for (const id of this.core.appSessionIds()) {
+      if (!this.durability.isSummaryPendingDurability(id)) ids.add(id);
+    }
+    return ids;
+  }
+
   recordEvent(event: TranscriptEvent): void {
     if (this.closed) throw new Error('History persistence is closed.');
     this.pauseBackgroundIndexing();
-    this.queue.enqueueEvent(event);
     if (event.kind !== 'compaction') return;
+    this.queue.enqueueEvent(event);
     this.extendBoundary();
     if (!this.durability.isBlocked) this.requestDurability();
   }

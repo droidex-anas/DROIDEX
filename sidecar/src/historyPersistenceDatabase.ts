@@ -21,6 +21,9 @@ export class HistoryPersistenceDatabase {
     this.db.exec('PRAGMA journal_mode = WAL');
     this.db.exec('PRAGMA synchronous = NORMAL');
     this.db.exec('PRAGMA busy_timeout = 5000');
+    this.db.exec('PRAGMA temp_store = MEMORY');
+    this.db.exec('PRAGMA cache_size = -16000');
+    reclaimLegacyFreePages(this.db);
     this.db.exec(`
       CREATE INDEX IF NOT EXISTS events_compaction_summary
         ON events (app_session_id, source_session_id, id)
@@ -162,6 +165,29 @@ function parseWriterLease(value: unknown): HistoryWriterLease | null {
 
 function isPositiveSafeInteger(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
+}
+
+// Reclaim pages freed by legacy event pruning inside the persistence worker so
+// full-file VACUUM never stalls the sidecar startup thread.
+function reclaimLegacyFreePages(db: DatabaseSync): void {
+  try {
+    const autoVacuum = Number(
+      (db.prepare('PRAGMA auto_vacuum').get() as { auto_vacuum?: unknown } | undefined)
+        ?.auto_vacuum ?? 0,
+    );
+    const freePages = Number(
+      (db.prepare('PRAGMA freelist_count').get() as { freelist_count?: unknown } | undefined)
+        ?.freelist_count ?? 0,
+    );
+    if (autoVacuum !== 2 && freePages > 0) {
+      db.exec('PRAGMA auto_vacuum = INCREMENTAL');
+      db.exec('VACUUM');
+    } else if (autoVacuum === 2 && freePages > 1024) {
+      db.exec('PRAGMA incremental_vacuum(256)');
+    }
+  } catch {
+    // Best-effort space reclamation; keep history usable if VACUUM fails (e.g. low disk).
+  }
 }
 
 function rollback(db: DatabaseSync): void {

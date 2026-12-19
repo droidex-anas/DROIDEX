@@ -1,5 +1,12 @@
 import { useState, type ComponentType } from 'react';
-import { ArrowRight, Settings, SquarePen, SquareTerminal, GitPullRequest } from '@droidex/icons';
+import {
+  ArrowRight,
+  Download,
+  GitPullRequest,
+  Settings,
+  SquarePen,
+  SquareTerminal,
+} from '@droidex/icons';
 import { shallowEqual, useStoreApi, useStoreDispatch, useStoreSelector } from '../hooks/useStore';
 import { resolvePrWorkspaceCwd } from '../features/pull-requests/lib/prWorkspaceCwd';
 import { activeProduct } from '../features/tabs/tabStrip';
@@ -11,10 +18,11 @@ import { Kbd } from './ui/Kbd';
 import { usePaletteNavigation } from './usePaletteNavigation';
 
 interface Command {
-  id: 'new-tab' | 'new-terminal' | 'pull-requests' | 'settings';
+  id: 'new-tab' | 'import-session' | 'new-terminal' | 'pull-requests' | 'settings';
   label: string;
   icon: ComponentType<{ className?: string }>;
   shortcut?: string;
+  keywords?: string;
 }
 
 interface CommandPaletteProps {
@@ -58,6 +66,12 @@ export default function CommandPalette({ onOpenTool }: CommandPaletteProps) {
     });
   }
   commands.push(
+    {
+      id: 'import-session',
+      label: 'Import Session',
+      icon: Download,
+      keywords: 'claude code codex opencode droid cli history transcript',
+    },
     { id: 'pull-requests', label: 'Pull Requests', icon: GitPullRequest },
     {
       id: 'settings',
@@ -71,14 +85,20 @@ export default function CommandPalette({ onOpenTool }: CommandPaletteProps) {
     dispatch({ type: 'CLOSE_COMMAND_PALETTE' });
   };
 
+  const queryLower = query.toLowerCase();
   const filtered = commands.filter(
     (c) =>
-      c.label.toLowerCase().includes(query.toLowerCase()) || c.id.includes(query.toLowerCase()),
+      c.label.toLowerCase().includes(queryLower) ||
+      c.id.includes(queryLower) ||
+      (c.keywords?.includes(queryLower) ?? false),
   );
 
   const commandActions: Record<Command['id'], () => void> = {
     'new-tab': () => {
       dispatch({ type: 'OPEN_NEW_TAB', product: activeProduct(store.getState()) });
+    },
+    'import-session': () => {
+      dispatch({ type: 'OPEN_IMPORT_SESSION' });
     },
     'new-terminal': () => {
       onOpenTool('terminal');

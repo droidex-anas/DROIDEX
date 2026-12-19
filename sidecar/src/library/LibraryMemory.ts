@@ -255,6 +255,7 @@ export class LibraryMemory {
   constructor(
     private readonly store: LibraryDatabase,
     private readonly changed: () => void,
+    private readonly onRead?: () => void,
   ) {}
 
   remember(input: RememberInput): RememberResult {
@@ -641,6 +642,7 @@ export class LibraryMemory {
     if (recordReads || input.personal) {
       const loggedPersonal = this.store.transaction(() => this.recordReads(rows, input));
       if (loggedPersonal) this.changed();
+      else this.onRead?.();
     }
     return rows.map(rowToMemory);
   }
@@ -654,6 +656,7 @@ export class LibraryMemory {
     }
     const loggedPersonal = this.store.transaction(() => this.recordReads([row], reader));
     if (loggedPersonal) this.changed();
+    else this.onRead?.();
     return rowToMemory(this.rowById(row.id));
   }
 

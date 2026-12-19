@@ -402,6 +402,7 @@ export interface AppState {
   settingsRequest: SettingsRequest | null;
   commandPaletteOpen: boolean;
   sidebarSearchOpen: boolean;
+  importSessionOpen: boolean;
   theme: ThemeConfig;
   // User-saved theme presets (built-ins live in lib/theme). Persisted to
   // localStorage; the active one is referenced by theme.presetId.
@@ -657,6 +658,8 @@ export type Action =
   | { type: 'CLOSE_COMMAND_PALETTE' }
   | { type: 'OPEN_SIDEBAR_SEARCH' }
   | { type: 'CLOSE_SIDEBAR_SEARCH' }
+  | { type: 'OPEN_IMPORT_SESSION' }
+  | { type: 'CLOSE_IMPORT_SESSION' }
   | { type: 'TOGGLE_SIDEBAR' }
   | { type: 'COLLAPSE_SIDEBAR' }
   | { type: 'SET_SIDEBAR_WIDTH'; widthPx: number }
@@ -824,6 +827,7 @@ export const initialState: AppState = {
   settingsRequest: null,
   commandPaletteOpen: false,
   sidebarSearchOpen: false,
+  importSessionOpen: false,
   theme: loadTheme(initialCustomThemes),
   customThemes: initialCustomThemes,
   missionControlMode: persistedUiState.missionControlMode ?? false,
@@ -1101,6 +1105,8 @@ type InlineReducerAction = ActionOf<
   | 'CLOSE_COMMAND_PALETTE'
   | 'OPEN_SIDEBAR_SEARCH'
   | 'CLOSE_SIDEBAR_SEARCH'
+  | 'OPEN_IMPORT_SESSION'
+  | 'CLOSE_IMPORT_SESSION'
   | 'TOGGLE_SIDEBAR'
   | 'COLLAPSE_SIDEBAR'
   | 'SET_SIDEBAR_WIDTH'
@@ -1760,15 +1766,34 @@ function reduceChrome(state: AppState, action: Action): AppState | undefined {
       return state.expandedUtilityPaneAppSessionId === action.appSessionId
         ? state
         : { ...state, expandedUtilityPaneAppSessionId: action.appSessionId };
-    // The command palette and chat search are both modal; one replaces the other.
+    // The command palette, chat search, and session importer are modal; one replaces the others.
     case 'TOGGLE_COMMAND_PALETTE':
-      return { ...state, commandPaletteOpen: !state.commandPaletteOpen, sidebarSearchOpen: false };
+      return {
+        ...state,
+        commandPaletteOpen: !state.commandPaletteOpen,
+        sidebarSearchOpen: false,
+        importSessionOpen: false,
+      };
     case 'CLOSE_COMMAND_PALETTE':
       return { ...state, commandPaletteOpen: false };
     case 'OPEN_SIDEBAR_SEARCH':
-      return { ...state, sidebarSearchOpen: true, commandPaletteOpen: false };
+      return {
+        ...state,
+        sidebarSearchOpen: true,
+        commandPaletteOpen: false,
+        importSessionOpen: false,
+      };
     case 'CLOSE_SIDEBAR_SEARCH':
       return { ...state, sidebarSearchOpen: false };
+    case 'OPEN_IMPORT_SESSION':
+      return {
+        ...state,
+        importSessionOpen: true,
+        commandPaletteOpen: false,
+        sidebarSearchOpen: false,
+      };
+    case 'CLOSE_IMPORT_SESSION':
+      return { ...state, importSessionOpen: false };
     case 'TOGGLE_SIDEBAR':
       return { ...state, sidebarCollapsed: !state.sidebarCollapsed };
     case 'COLLAPSE_SIDEBAR':

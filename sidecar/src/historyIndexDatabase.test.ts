@@ -101,6 +101,13 @@ function createCanonicalDatabase(path: string): void {
       compacted_from_provider_session_ids TEXT NOT NULL DEFAULT '[]',
       updated_at INTEGER NOT NULL
     );
+    CREATE TABLE child_sessions (
+      parent_app_session_id TEXT NOT NULL,
+      child_session_id TEXT NOT NULL,
+      provider_session_id TEXT NOT NULL,
+      previous_provider_session_ids TEXT NOT NULL DEFAULT '[]',
+      PRIMARY KEY (parent_app_session_id, child_session_id)
+    );
     CREATE TABLE settings (
       scope TEXT PRIMARY KEY,
       value_json TEXT NOT NULL,
@@ -114,7 +121,22 @@ function createCanonicalDatabase(path: string): void {
  * A HistoryIndexDatabase over an empty HOME whose sessions `seed` writes first,
  * with its slices held on a manual scheduler. Closed when the test ends.
  */
-function indexDatabase(t: TestContext, seed: (sessionsDirectory: string, now: number) => void) {
+function recordOwnedSession(dbPath: string, providerSessionId: string, updatedAt: number): void {
+  const db = new DatabaseSync(dbPath);
+  try {
+    db.prepare(
+      `INSERT INTO app_sessions (app_session_id, provider_session_id, compacted_from_provider_session_ids, updated_at)
+       VALUES (?, ?, '[]', ?)`,
+    ).run(providerSessionId, providerSessionId, updatedAt);
+  } finally {
+    db.close();
+  }
+}
+
+function indexDatabase(
+  t: TestContext,
+  seed: (sessionsDirectory: string, now: number, dbPath: string) => void,
+) {
   const home = mkdtempSync(join(tmpdir(), 'droidex-progressive-index-'));
   const previousHome = process.env.HOME;
   process.env.HOME = home;
@@ -125,7 +147,7 @@ function indexDatabase(t: TestContext, seed: (sessionsDirectory: string, now: nu
   const dbPath = join(databaseDirectory, 'session-index.sqlite');
   createCanonicalDatabase(dbPath);
   const clock = { now: Date.UTC(2026, 7, 24) };
-  seed(sessionsDirectory, clock.now);
+  seed(sessionsDirectory, clock.now, dbPath);
   const slices = scheduler();
   const database = new HistoryIndexDatabase(dbPath, {
     now: () => clock.now,
@@ -145,10 +167,13 @@ function writeOldSession(
   providerSessionId: string,
   text: string,
   now: number,
+  dbPath?: string,
 ): void {
-  const path = writeSession(sessionsDirectory, providerSessionId, text, now - 30 * DAY_MS);
-  const oldDate = new Date(now - 30 * DAY_MS);
+  const ts = now - 30 * DAY_MS;
+  const path = writeSession(sessionsDirectory, providerSessionId, text, ts);
+  const oldDate = new Date(ts);
   utimesSync(path, oldDate, oldDate);
+  if (dbPath) recordOwnedSession(dbPath, providerSessionId, ts);
 }
 
 /** A transcript large enough that indexing it takes more than one slice. */
@@ -216,12 +241,13 @@ function writeSession(
 }
 
 test(
-  'recent histories index first at the active pace while old histories wait for idle slices',
+  'recent histories index first at the active pace while old owned histories wait for idle slices',
   needsFts5,
   async (t) => {
-    const { database, slices } = indexDatabase(t, (sessionsDirectory, now) => {
+    const { database, slices } = indexDatabase(t, (sessionsDirectory, now, dbPath) => {
       writeSession(sessionsDirectory, 'recent-provider', 'recent narwhal', now - DAY_MS);
-      writeOldSession(sessionsDirectory, 'old-provider', 'old albatross', now);
+      writeOldSession(sessionsDirectory, 'old-provider', 'old albatross', now, dbPath);
+      writeOldSession(sessionsDirectory, 'unowned-old-cli', 'ancient unowned pelican', now);
     });
     const reconciliation = database.reconcileSessionFiles();
     assert.equal(reconciliation.upserts.length, 2);
@@ -437,11 +463,22 @@ test(
   },
 );
 
+test('boot reconciliation skips unowned Droid sessions older than 7 days', (t) => {
+  const { database } = indexDatabase(t, (sessionsDirectory, now, dbPath) => {
+    writeSession(sessionsDirectory, 'recent-cli', 'recent work', now - 2 * DAY_MS);
+    writeOldSession(sessionsDirectory, 'owned-old', 'owned archive', now, dbPath);
+    writeOldSession(sessionsDirectory, 'unowned-old', 'stale cli work', now);
+  });
+  const reconciliation = database.reconcileSessionFiles();
+  const ids = reconciliation.upserts.map((entry) => entry.providerSessionId).sort();
+  assert.deepEqual(ids, ['owned-old', 'recent-cli']);
+});
+
 test('a newly changed recent chat preempts a pending archive timer', needsFts5, (t) => {
   const { database, slices, sessionsDirectory, clock } = indexDatabase(
     t,
-    (sessionsDirectory, now) => {
-      writeOldSession(sessionsDirectory, 'priority-old', 'old priority', now);
+    (sessionsDirectory, now, dbPath) => {
+      writeOldSession(sessionsDirectory, 'priority-old', 'old priority', now, dbPath);
     },
   );
   database.reconcileSessionFiles();

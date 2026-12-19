@@ -89,6 +89,18 @@ export function addChatPreferenceColumns(db: DatabaseSync): void {
   );
 }
 
+// Older v5 databases stored every streaming event in `events`, even though only
+// compaction rows are ever read back. Prune non-compaction rows idempotently
+// without bumping the schema version; full-file VACUUM space reclamation runs
+// off the startup thread inside HistoryPersistenceDatabase.
+export function pruneNonCompactionEvents(db: DatabaseSync): void {
+  const hasNonCompaction =
+    db.prepare("SELECT 1 AS present FROM events WHERE kind != 'compaction' LIMIT 1").get() !==
+    undefined;
+  if (!hasNonCompaction) return;
+  inMigrationTransaction(db, "DELETE FROM events WHERE kind != 'compaction';");
+}
+
 // This is the user's own chat history: a migration either lands whole or leaves
 // the index exactly as it was, so the caller's recovery message is the only
 // thing they ever see.

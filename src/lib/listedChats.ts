@@ -5,7 +5,7 @@ import { isSideChat } from './sideChats';
 // A side chat lives beside its source, and a Project's lead and workers live
 // in its Project, so none is listed.
 export function isListedChat(session: SessionSummary): boolean {
-  return !isSideChat(session) && !session.projectTools;
+  return !isSideChat(session) && !session.projectTools && !session.projectThread;
 }
 
 /** A Project's lead, whichever version of the lead's tools it started with. */

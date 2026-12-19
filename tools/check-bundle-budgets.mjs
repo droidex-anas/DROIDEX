@@ -275,8 +275,14 @@ import { join } from 'node:path';
 // met the Projects tool rows, inline prompts and Auto-fix PR labels: each line
 // fit its own budget, together they paint ~7KB more at first frame. The build
 // measures 1_542_715, leaving ~5KB of headroom.
+//
+// Raised from 1_548_000 to 1_556_000 after main's inline tool-image strip
+// (#908, 7e8ebb4c7) moved the entry from 1_543_546 (#907) to 1_548_319 (319
+// bytes over the old line) and this branch adds ~513 bytes of entry wiring
+// (ImportSessionPalette, nativeSessionImport, and libraryClient stay lazy).
+// The merged build measures 1_548_832 bytes, leaving ~7.2KB of headroom.
 const BUDGETS = {
-  initialRendererJsBytes: 1_548_000,
+  initialRendererJsBytes: 1_556_000,
   initialCssBytes: 122_000,
   largestLazyChunkBytes: 700_000,
   duplicatePackageMaxBytes: 120_000,
