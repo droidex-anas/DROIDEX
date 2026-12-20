@@ -202,13 +202,6 @@ async function approveTool(
     },
     confirmationType: CONFIRMATION_TYPES[kind],
     signal: options.signal,
-    canApproveFor: (actor) =>
-      actor.provider === 'claude' &&
-      !options.blockedPath &&
-      !options.defaultToNo &&
-      input.dangerouslyDisableSandbox !== true &&
-      ((actor.autonomy !== 'off' && ['edit', 'create'].includes(kind)) ||
-        (actor.autonomy === 'high' && kind === 'exec')),
     ...(signature ? { signature } : {}),
     ...(mcp ? { mcpTools: [permissionTarget(mcp, input)] } : {}),
   });

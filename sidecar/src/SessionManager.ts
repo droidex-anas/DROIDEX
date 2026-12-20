@@ -460,10 +460,16 @@ export class SessionManager {
       canOpenSessionInBackground(summary, this.registry, this.lineage),
     generation: (id) => this.chatGeneration(id),
     isProjectSession: (id) => this.isProjectSession(id),
-    endReports: (id, starter) => {
+    coPilot: (id, starter) => {
       const binding = this.sessionSummary(id)?.startedBy;
-      if (binding?.by !== 'chat' || binding.appSessionId !== starter || !binding.reportBack) return;
-      const patch = { startedBy: { ...binding, reportBack: false } };
+      if (
+        binding?.by !== 'chat' ||
+        binding.appSessionId !== starter ||
+        !binding.reportBack ||
+        binding.coPiloted
+      )
+        return;
+      const patch = { startedBy: { ...binding, coPiloted: true as const } };
       if (!this.registry.updateSummary(id, patch, { touchActivity: false }))
         void this.registry.updateStoredSummary(id, patch).catch((error: unknown) => {
           this.emitError({ appSessionId: id, message: errMsg(error) });
@@ -494,6 +500,20 @@ export class SessionManager {
     },
     // Not the user's Stop, so it never holds a project the way theirs does.
     interrupt: (appSessionId) => this.handle({ type: 'session.interrupt', appSessionId }),
+    respondToApproval: (appSessionId, requestId, decision) => {
+      // A plan runs at the autonomy its own card's Implement starts on.
+      const plan = this.interactions.pendingApproval(appSessionId, requestId)?.kind === 'spec';
+      const approve = plan ? 'proceed_auto_run_high' : 'proceed_once';
+      const outcome = decision === 'approve' ? approve : 'refuse';
+      return this.interactions.respondToApproval(appSessionId, requestId, outcome, true);
+    },
+    respondToQuestion: (appSessionId, requestId, answers) => {
+      if (this.interactions.respondToQuestion(appSessionId, requestId, false, answers, true))
+        this.emit({ type: 'question.answered', appSessionId, requestId });
+    },
+    needsYouChanged: (items) => {
+      this.emit({ type: 'needsYou.items', items });
+    },
   });
   private readonly sessionVoice: SessionVoice;
   private readonly historyQueries: SessionHistoryQueries;
@@ -631,6 +651,7 @@ export class SessionManager {
     this.windowOpen = options.windowOpen;
     this.chatOrganization = new ChatOrganizationStore((event) => {
       this.emit(event);
+      this.sidebarSessions.needsYou.organizationChanged();
       // A hidden chat stops its Auto-fix PR watch, with or without a window.
       for (const [appSessionId, chat] of Object.entries(event.chats)) {
         if (!isHidden(chat) || !this.prAutoFix?.status(appSessionId)?.enabled) continue;
@@ -858,6 +879,15 @@ export class SessionManager {
       },
       setAutonomy: (appSessionId, autonomy) => this.setAutonomy(appSessionId, autonomy),
       emitError,
+      requestOpened: (appSessionId, requestId, ask) => {
+        this.sidebarSessions.needsYou.asked(appSessionId, requestId, ask);
+      },
+      requestClosed: (appSessionId, requestId) => {
+        this.sidebarSessions.needsYou.settled(appSessionId, requestId);
+      },
+      requestAnswered: (appSessionId, requestId) => {
+        this.sidebarSessions.needsYou.answeredInChat(appSessionId, requestId);
+      },
     });
     this.compaction = new SessionCompaction({
       registry: this.registry,
@@ -1029,9 +1059,10 @@ export class SessionManager {
       },
       emitError,
     });
-    // A spoken turn takes a chat over as a typed one does.
+    // A spoken turn co-pilots a chat as a typed one does.
     const userPrompted = (id: string) => {
       this.sidebarSessions.reports.userMessage(id);
+      this.sidebarSessions.needsYou.userMessage(id);
       options.onUserPrompt?.(id);
     };
     this.sessionVoice = new SessionVoice({
@@ -1306,6 +1337,12 @@ export class SessionManager {
     return this.sessionFiles.whenBootReconciled();
   }
 
+  /** Delivers the chat reports the last run left undelivered, once every chat is known. */
+  async resumeReports(): Promise<void> {
+    await this.whenSessionsKnown();
+    if (!this.shutdownStarted) this.sidebarSessions.reports.start();
+  }
+
   appSessionIds(): string[] {
     return this.history.appSessionIds();
   }
@@ -1372,6 +1409,11 @@ export class SessionManager {
     return (
       sessions + this.compaction.historicalCompactionCount() + this.childSessions.counts().working
     );
+  }
+
+  /** Chats a report is about to wake. They keep a windowless sidecar running, but a quit need not ask: the reports survive it. */
+  reportWakesDue(): number {
+    return this.sidebarSessions.reports.wakesDue();
   }
 
   async runtimeSnapshot(): Promise<BridgeRuntimeSnapshot> {
@@ -1594,7 +1636,7 @@ export class SessionManager {
           cmd.mentions,
           cmd.steerId,
           cmd.canvasContext,
-          (appSessionId, kind) => this.projectTools?.heardUser(appSessionId, cmd.text, kind),
+          (appSessionId) => this.projectTools?.heardUser(appSessionId, cmd.text),
         ),
       'session.repairApp': (cmd) =>
         this.lifecycle.send(cmd.appSessionId, formatAppRepairPrompt(cmd.error, cmd.source)),
@@ -1749,6 +1791,7 @@ export class SessionManager {
       'chats.import': (cmd) => {
         this.chatOrganization.handle(cmd);
       },
+      'needsYou.settle': (cmd) => this.sidebarSessions.needsYou.settle(cmd.itemId, cmd),
     };
   }
 
@@ -1821,9 +1864,10 @@ export class SessionManager {
     });
   }
 
-  /** A new window starts from the chats' current organization. */
+  /** A new window starts from the chats' current organization and Needs You. */
   windowConnected(): void {
     this.emit(this.chatOrganization.event());
+    this.emit({ type: 'needsYou.items', items: this.sidebarSessions.needsYou.items() });
   }
 
   async automationSessionContext(appSessionId: string): Promise<{
@@ -1919,16 +1963,6 @@ export class SessionManager {
     } finally {
       if (opened) await this.timeline.releaseTranscript(appSessionId);
     }
-  }
-
-  approveFor(
-    source: string,
-    target: string,
-    requestId: string,
-    decision: 'allow' | 'deny',
-    options?: { projectLead?: boolean },
-  ) {
-    return this.interactions.approveFor(source, target, requestId, decision, options);
   }
 
   canOpenInBackground(appSessionId: string): boolean {
@@ -2815,6 +2849,14 @@ export class SessionManager {
     });
   }
 
+  /** Moves a chat to another model on its harness, as its model chip does; false when a restart or close interrupted it. */
+  setChatModel(
+    appSessionId: string,
+    settings: { modelId: string; reasoningEffort?: ReasoningEffort | null },
+  ): Promise<boolean> {
+    return this.modelSettings.update(appSessionId, 'primary', settings);
+  }
+
   // The renderer shows a model change before it is confirmed and holds it until
   // its latest request settles, so every outcome echoes the request id.
   private async updatePrimaryModel(
@@ -2876,6 +2918,12 @@ export class SessionManager {
     const liveSession = this.registry.getLive(appSessionId);
     if (!liveSession) {
       emitFailure('Autonomy can only be changed on a live session.');
+      return false;
+    }
+    // At Full access Codex and Droid stop asking, so a worker's gated steps
+    // would never reach the user. Its Project sets its autonomy.
+    if (projectToolRole(liveSession.summary) === 'worker') {
+      emitFailure("A Project worker's autonomy is set by its Project.");
       return false;
     }
     const nextAutonomy = normalizeAutonomy(autonomy);
@@ -3098,7 +3146,7 @@ export class SessionManager {
 
   private async performShutdown(): Promise<void> {
     this.spawnedChats.userStopped();
-    this.sidebarSessions.close();
+    const closingReports = this.sidebarSessions.close();
     this.startupCatalogDeferral.cancel();
     this.shutdownController.abort();
     this.factorySettingsWatch?.close();
@@ -3124,6 +3172,8 @@ export class SessionManager {
     await stoppingCleanup;
     await run(() => this.sessionFiles.close());
     await closingSessions;
+    // Closing the sessions settles any report delivery's receipt.
+    await run(() => closingReports);
     await run(() => this.childSessions.shutdown());
     await run(() => this.runtime.shutdown?.());
     // After closeAll: every session's close is what kills its processes.

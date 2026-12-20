@@ -18,7 +18,8 @@ export function toastMessageForEvent(ev: ServerEvent): string | undefined {
       ev.code === 'session.interrupted' ||
       ev.code === 'session.autonomy_update_failed' ||
       ev.code === 'session.model_update_failed' ||
-      ev.code === 'session.create_failed')
+      ev.code === 'session.create_failed' ||
+      ev.code === 'interaction.answer_unrecorded')
   ) {
     return ev.message;
   }
@@ -30,6 +31,7 @@ export function adaptEvent(ev: ServerEvent): Action | null {
     case 'pr_autofix.snapshot':
     case 'pr_autofix.updated':
     case 'chats.organization':
+    case 'needsYou.items':
       return ev;
     case 'connection':
       return {

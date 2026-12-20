@@ -66,7 +66,6 @@ test('a task with several workers lists each under it and opens the one picked',
   await task.getByRole('button', { name: 'Open Review parser changes on Claude Code' }).click();
   const detail = panel.getByTestId('project-worker-detail');
   await expect(panel.getByRole('heading', { name: 'Review parser changes' })).toBeVisible();
-  await expect(detail).toContainText('Shared withParser step 2');
   await expect(detail.getByRole('textbox', { name: 'Prompt' })).toContainText(
     'Message Review parser changes',
   );
@@ -219,16 +218,16 @@ test('a task waiting on the user keeps its workers and outputs in the panel whil
   const panel = page.getByTestId('project-panel');
   const needsYou = panel.getByTestId('project-needs-you');
   await expect(needsYou.getByTestId('project-task')).toHaveCount(1);
+  // The row shows who has the task now; the finished run's report stays in Outputs.
   const workers = needsYou.getByTestId('project-worker');
-  await expect(workers).toHaveCount(2);
+  await expect(workers).toHaveCount(1);
   await expect(
     panel
       .getByRole('region', { name: 'Outputs' })
       .getByRole('button', { name: 'Open Tokenizer report' }),
   ).toBeVisible();
-  // Faces keep the task's order of workers: the second is the one that finished.
-  await workers.nth(1).click();
-  await expect(panel.getByTestId('project-worker-detail')).toContainText('Done');
+  await workers.click();
+  await expect(panel.getByTestId('project-worker-detail')).toContainText('Waiting for you');
 });
 
 test('deleting asks first, and Cancel gives focus back to the project menu', async ({ page }) => {
@@ -328,6 +327,78 @@ test('a long lead chat scrolls inside the view and keeps the composer on screen'
   expect(composer).not.toBeNull();
   expect((composer?.y ?? 0) + (composer?.height ?? 0)).toBeLessThanOrEqual(700);
   await expect(page.getByTestId('project-panel')).toBeInViewport();
+});
+
+test("a lead on another harness carries on below the old lead's chat, which stays on screen", async ({
+  page,
+}) => {
+  const said = (appSessionId: string, id: string, text: string, author?: 'user') => ({
+    id,
+    appSessionId,
+    sourceSessionId: appSessionId,
+    role: 'primary' as const,
+    kind: 'text' as const,
+    ...(author && { author }),
+    text,
+    ts: 1,
+  });
+  const droid = { provider: 'droid' as const, appSessionId: LEAD.appSessionId };
+  const bridge = await openProject(page, {
+    project: { ...PROJECT, lead: droid },
+    lead: {
+      session: LEAD,
+      transcript: [said(LEAD.appSessionId, 'old', 'Parser step 2 is building.')],
+    },
+  });
+  const chat = page.getByRole('region', { name: 'Project chat' });
+  const old = chat.getByText('Parser step 2 is building.');
+  await expect(old).toBeVisible();
+
+  // The divider stands where the new lead will speak.
+  bridge.emit({
+    type: 'projects.snapshot',
+    projects: [{ ...PROJECT, lead: { provider: 'codex' }, earlierLeads: [droid] }],
+  });
+  const divider = chat.getByRole('separator', { name: /^Switched to Codex/ });
+  await expect(divider).toBeVisible();
+  await expect(old).toBeVisible();
+  await chat.getByRole('textbox', { name: 'Message the lead' }).fill('Keep step 2 small');
+
+  // Its chat opens, and nothing blanks while that chat's history is on its way.
+  const next = {
+    ...LEAD,
+    appSessionId: 'lead-3',
+    provider: 'codex' as const,
+    providerSessionId: 'codex-lead',
+    goal: '',
+  };
+  bridge.emit({ type: 'session.created', clientRef: 'project-lead', session: next });
+  bridge.emit({
+    type: 'projects.snapshot',
+    projects: [
+      {
+        ...PROJECT,
+        lead: { provider: 'codex', appSessionId: next.appSessionId },
+        earlierLeads: [droid],
+      },
+    ],
+  });
+  // What was typed meanwhile moves into the new lead's composer.
+  await expect(chat.getByRole('textbox', { name: 'Prompt' })).toHaveText('Keep step 2 small');
+  await expect(old).toBeVisible();
+  await expect(chat.getByText('Loading conversation…')).toHaveCount(0);
+  await expect(divider).toBeVisible();
+
+  const wake = `LEAD.md\n# Parser\n\nFrom DROIDEX, not the user: your Project woke you.\n\nA worker reported (wake 0b0e8d1c-5a7f-4c3e-9d2a-1f6b7c8d9e0f):\nYou are the Project's lead now: the user moved the lead to you from another chat, which has stopped.\n`;
+  bridge.emit({ type: 'event.appended', event: said(next.appSessionId, 'wake', wake, 'user') });
+  bridge.emit({
+    type: 'event.appended',
+    event: said(next.appSessionId, 'reply', 'Picking up step 2.'),
+  });
+  await expect(chat.getByText("Carries on from the Project's notes and plan")).toBeVisible();
+  await expect(chat.getByText('Picking up step 2.')).toBeVisible();
+  await expect(old).toBeVisible();
+  await expect(chat.getByTestId('project-lead-switch')).toHaveCount(1);
 });
 
 test("the lead's chip and the picker it opens name the same model", async ({ page }) => {

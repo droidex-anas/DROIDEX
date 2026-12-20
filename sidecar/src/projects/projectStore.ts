@@ -19,7 +19,7 @@ const gate = z
   .object({
     ...waitingItem,
     kind: z.literal('gate'),
-    taskId: text.regex(/^T[1-9]\d?$/),
+    taskId: text.regex(/^T[1-9]\d*$/),
     workerId,
     options: z.tuple([z.literal('Approve'), z.literal('Deny')]),
     appSessionId: text,
@@ -73,7 +73,6 @@ const worker = z
     worktree: text.optional(),
     branch: text.optional(),
     baseCommit: text.regex(/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/).optional(),
-    sharedWorktreeFrom: workerId.optional(),
     ...assignment,
     commandGrants: z
       .array(
@@ -87,7 +86,7 @@ const worker = z
             ...assignment,
             harness: z.enum(PROVIDER_KINDS),
             title: text.optional(),
-            state: z.enum(['paused', 'queued']),
+            state: z.enum(['paused', 'queued', 'done']),
           })
           .strict()
           .optional(),
@@ -170,7 +169,6 @@ const recordSchema = z
         })
         .strict(),
     ),
-    goalWakes: z.number().int().nonnegative(),
     wakes: z.array(
       z.discriminatedUnion('kind', [
         z
@@ -214,7 +212,7 @@ const recordSchema = z
         z
           .object({
             ...waitingItem,
-            kind: z.enum(['question', 'wake-cap']),
+            kind: z.literal('question'),
             taskId: text.optional(),
             workerId: workerId.optional(),
             options: z.array(z.string()),
@@ -269,7 +267,20 @@ export class ProjectStore {
       throw error;
     }
     // A file that fails the schema stays on disk untouched for a person to look at.
-    const records: ProjectRecord[] = recordsSchema.parse(JSON.parse(json));
+    // Drop what older records may carry and DROIDEX no longer keeps: the lead's wake
+    // count and wake-limit card, and the checkout a worker shared. Remove this when
+    // upgrades from 1.7.16 and earlier are no longer supported.
+    const records: ProjectRecord[] = recordsSchema.parse(
+      JSON.parse(json, (key, value: unknown) => {
+        if (key === 'goalWakes' || key === 'sharedWorktreeFrom') return undefined;
+        if (key !== 'waiting' || !Array.isArray(value)) return value;
+        const items: unknown[] = value;
+        return items.filter(
+          (item) =>
+            !(item && typeof item === 'object' && 'kind' in item && item.kind === 'wake-cap'),
+        );
+      }),
+    );
     return records;
   }
 

@@ -78,13 +78,23 @@ export async function countChangedFiles(
   // Pinned to the worktree's own repository, so a checkout that is gone never
   // counts the Project folder around it.
   const pinned = ['--no-optional-locks', '--git-dir=.git', '--work-tree=.'];
-  const paths = async (args: string[]) =>
-    (await git(worktree, [...pinned, ...args], CHANGE_COUNT_TIMEOUT_MS))
-      .split('\n')
-      .filter(Boolean);
+  const run = (args: string[]) => git(worktree, [...pinned, ...args], CHANGE_COUNT_TIMEOUT_MS);
+  const paths = async (args: string[]) => (await run(args)).split('\n').filter(Boolean);
   try {
+    // A checkout that took in newer default-branch commits counts from where it
+    // meets that branch, so the commits it took in are not its changes. Once
+    // its own work is merged there too, that point is its tip and shows nothing.
+    const [meets, onDefault, head] = await Promise.all([
+      run(['merge-base', 'refs/remotes/origin/HEAD', 'HEAD']).catch(() => ''),
+      run(['merge-base', '--is-ancestor', baseCommit, 'refs/remotes/origin/HEAD']).then(
+        () => true,
+        () => false,
+      ),
+      run(['rev-parse', 'HEAD']),
+    ]);
+    const since = meets && onDefault && meets !== head ? meets : baseCommit;
     const [tracked, untracked] = await Promise.all([
-      paths(['diff', '--name-only', '--no-renames', baseCommit, '--']),
+      paths(['diff', '--name-only', '--no-renames', since, '--']),
       paths(['ls-files', '--others', '--exclude-standard']),
     ]);
     // A file taken out of the index but left on disk is in both lists.

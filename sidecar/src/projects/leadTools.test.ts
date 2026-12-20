@@ -18,7 +18,6 @@ import {
 import { parseBrief, parseTeam } from './formats.js';
 import type { LeadToolPort } from './leadTools.js';
 import { readPullRequest } from './pullRequests.js';
-import { WAKE_CAP } from './ProjectService.js';
 import { ProjectFolder } from './projectFolder.js';
 import { ProjectStore } from './projectStore.js';
 import type { routeTask } from './routing.js';
@@ -193,7 +192,7 @@ test('a stale replacement returns the user edit and its version, without losing 
   const { service, id, read, call } = await project(t);
   await call('start_agent', start, /There is no PLAN.md yet/);
   await call('update_plan', { ...plan, goal: 'changed' }, /^goal:/);
-  await call('update_plan', { ...plan, tasks: tasks.slice(0, 1) }, /^tasks:/);
+  await call('update_plan', { ...plan, tasks: [] }, /^tasks:/);
   await call(
     'update_plan',
     { ...plan, tasks: [tasks[0], { ...tasks[1], reviews: 'T1' }] },
@@ -370,7 +369,7 @@ test('gated, unreadable and stale requests cannot be answered, and list_agents b
   assert.ok(
     list.includes('fifth') && !list.includes('sixth') && !list.includes(permission.summary),
   );
-  const answer = { task: 'T1', decision: 'allow' };
+  const answer = { task: 'T1', option: 'Postgres' };
   await call(
     'answer_agent',
     { ...answer, request_id: 'gate' },
@@ -378,7 +377,7 @@ test('gated, unreadable and stale requests cannot be answered, and list_agents b
   );
   await call('answer_agent', { ...answer, request_id: 'unknown' }, /can't read/);
   assert.equal(answers.mock.callCount(), 0);
-  await call('answer_agent', { task: 'T1', request_id: 'safe' }, /give decision/);
+  await call('answer_agent', { task: 'T1', request_id: 'safe' }, /already allowing/);
   await call('answer_agent', { task: 'T1', request_id: 'db', option: 'SQLite' }, /Postgres, MySQL/);
   await call('answer_agent', { ...answer, request_id: 'missing' }, /has no request/);
   port.answeredRequest = () => ({ by: 'user', at: Date.now() - 120_000 });
@@ -387,10 +386,7 @@ test('gated, unreadable and stale requests cannot be answered, and list_agents b
     { ...answer, request_id: 'old' },
     /answered by the user 2 minutes ago/,
   );
-  assert.match(
-    await call('answer_agent', { ...answer, request_id: 'safe' }),
-    /"answered_by":"lead"/,
-  );
+  assert.match(await call('answer_agent', { ...answer, request_id: 'db' }), /"answered_by":"lead"/);
   assert.equal(answers.mock.callCount(), 1);
 });
 
@@ -477,34 +473,6 @@ test('questions deduplicate at capacity, preserve a running worker, and do not s
   for (let i = 0; i < 3; i++) await call('notify_user', update);
   await call('notify_user', update, /posted 3 updates/);
   assert.equal(service.leadRecord(id).waiting.length, 5);
-});
-
-test('the cap and five lead questions coexist, even when the lead repeats the cap text', async (t) => {
-  const { service, id, call, open } = await project(t);
-  for (let i = 0; i < WAKE_CAP; i++) {
-    await service.queueWake(id, { kind: 'report', text: 'Update' });
-    const batch = await service.claimLeadWake(id);
-    await service.settleLeadWake(
-      id,
-      batch.map((wake) => wake.id),
-    );
-  }
-  await service.queueWake(id, { kind: 'report', text: 'Held' });
-  const ask = (question: string) => call('ask_user', { question, options: ['Yes', 'No'] });
-  await Promise.all([ask('Ship?'), service.claimLeadWake(id)]);
-  const cap = service.leadRecord(id).waiting.find((item) => item.kind === 'wake-cap');
-  assert.ok(cap);
-  await ask(cap.text);
-  for (const text of ['When?', 'Where?', 'Why?']) await ask(text);
-  await assert.rejects(service.answer(id, cap.id, 'Yes'), /Continue or Stop/);
-  const saved = (await open()).leadRecord(id).waiting;
-  assert.equal(saved.length, 6);
-  assert.equal(saved.filter((item) => item.text === cap.text).length, 2);
-  await service.answer(id, cap.id, 'Continue');
-  assert.deepEqual(
-    (await open()).leadRecord(id).waiting,
-    saved.filter((item) => item.id !== cap.id),
-  );
 });
 
 function replaceLeadOnSave(t: test.TestContext, port: LeadToolPort) {

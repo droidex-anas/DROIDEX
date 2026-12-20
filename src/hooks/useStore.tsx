@@ -88,6 +88,7 @@ import type {
   ProgressEntry,
   PermissionRequest,
   SessionQuestion,
+  NeedsYouItem,
   ModelInfo,
   ProviderKind,
   ProviderStatus,
@@ -238,6 +239,9 @@ export interface UnreadMark {
 
 export interface AppState {
   prAutoFixWatches: Partial<Record<string, PrAutoFixWatch>>;
+  // What chats started by other chats wait on the user for, as the sidecar
+  // lists it; each starter shows its own in a Needs You list.
+  needsYou: NeedsYouItem[];
   pullRequestUpdates: Partial<Record<string, ReadonlyMap<string, TimedPullRequestUpdate>>>;
   // Connection
   connection: 'idle' | 'connecting' | 'connected' | 'error';
@@ -570,6 +574,7 @@ export type Action =
   | { type: 'LINK_CHATS_PR'; appSessionIds: readonly string[]; cwd: string; pr: ChatPullRequest }
   | { type: 'SET_CHAT_METADATA'; chatMetadata: ChatMetadataMap }
   | Extract<ServerEvent, { type: 'chats.organization' }>
+  | Extract<ServerEvent, { type: 'needsYou.items' }>
   // A chat shown through Design opens as a design from then on.
   | { type: 'MARK_DESIGN_CHAT'; appSessionId: string }
   | { type: 'SESSION_FEATURES'; appSessionId: string; features: SessionSummary['features'] }
@@ -751,6 +756,7 @@ function createAutomationEditorRequest(automationId: string): AutomationEditorRe
 
 export const initialState: AppState = {
   prAutoFixWatches: {},
+  needsYou: [],
   pullRequestUpdates: {},
   connection: 'idle',
   sessions: sessionSnapshot?.sessions ?? {},
@@ -1083,6 +1089,7 @@ type InlineReducerAction = ActionOf<
   | 'PROJECT_FEED_SHOWN'
   | 'pr_autofix.snapshot'
   | 'pr_autofix.updated'
+  | 'needsYou.items'
   | 'OPEN_AUTOMATIONS'
   | 'CLOSE_AUTOMATIONS'
   | 'OPEN_LIBRARY'
@@ -1478,6 +1485,8 @@ function reduceSessionData(state: AppState, action: Action): AppState | undefine
       else Reflect.deleteProperty(prAutoFixWatches, action.appSessionId);
       return { ...state, prAutoFixWatches };
     }
+    case 'needsYou.items':
+      return { ...state, needsYou: action.items };
 
     case 'SESSIONS_PROCESSES':
       return { ...state, agentProcesses: action.processes };

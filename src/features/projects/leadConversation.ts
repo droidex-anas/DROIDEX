@@ -15,7 +15,7 @@ import { droidexTool, toolResult } from '../../lib/tools';
 // (ProjectService.report, workerTools.ask, ProjectRuntime.wakeForWorkerPrompt);
 // older chats name only the task.
 const WORKER_LINE =
-  /^(T[1-9][0-9]?)(?: \((W[1-9][0-9]*)[^)]*\))? (?:reported ([a-z ]+?)|(?:choice|blocker) \(request ([^)\s]+)\)|is asking (for permission|a question) \(([^)\s]+)\)): /;
+  /^(T[1-9][0-9]*)(?: \((W[1-9][0-9]*)[^)]*\))? (?:reported ([a-z ]+?)|(?:choice|blocker) \(request ([^)\s]+)\)|is asking (for permission|a question) \(([^)\s]+)\)): /;
 // What ProjectRuntime tells the lead to do about a harness's request, which is the lead's to read.
 const LEAD_HINT = 'Check list_agents';
 

@@ -51,12 +51,12 @@ export function taskName(project: ProjectView, taskId: string): string {
 // How the sidecar names a task or worker: by id ("T1", "T1/W2", "W2") in
 // Projects saved before titles went on the wire, by title with the ids beside
 // it ("Add auth tests (T1/W2)") since.
-const IDS = /^(?:(T[1-9][0-9]?)(?:\/(W[1-9][0-9]*))?|(W[1-9][0-9]*))$/;
+const IDS = /^(?:(T[1-9][0-9]*)(?:\/(W[1-9][0-9]*))?|(W[1-9][0-9]*))$/;
 const TITLED = /^(.+) \(([^()]+)\)$/;
 // A sidecar line that opens with the agent it is about: "T1/W2 wants to …",
 // "Add auth tests (T1) stopped on Codex: …".
 const SUBJECT =
-  /^(T[1-9][0-9]?(?:\/W[1-9][0-9]*)?|[^\n]+? \(T[1-9][0-9]?(?:\/W[1-9][0-9]*)?\)) (?=[a-z])/;
+  /^(T[1-9][0-9]*(?:\/W[1-9][0-9]*)?|[^\n]+? \(T[1-9][0-9]*(?:\/W[1-9][0-9]*)?\)) (?=[a-z])/;
 
 /**
  * Whom a name the sidecar wrote means, as the user calls it; undefined for
@@ -80,7 +80,7 @@ export function sidecarName(project: ProjectView, written: string): string | und
 // A Markdown link's target, a URL, or an id standing alone. The first two are
 // matched whole and left as written, so an id inside a link keeps the link working.
 const LINKS_OR_IDS =
-  /\]\((?:[^()\\]|\\.|\([^()]*\))*\)|\b[A-Za-z][A-Za-z0-9+.-]*:\/\/[^\s<>()]+|(?<!\/)\b(T[1-9][0-9]?(?:\/W[1-9][0-9]*)?|W[1-9][0-9]*)\b(?!\/)/g;
+  /\]\((?:[^()\\]|\\.|\([^()]*\))*\)|\b[A-Za-z][A-Za-z0-9+.-]*:\/\/[^\s<>()]+|(?<!\/)\b(T[1-9][0-9]*(?:\/W[1-9][0-9]*)?|W[1-9][0-9]*)\b(?!\/)/g;
 
 /** Words an agent wrote for itself, such as a wake's note, with each id it names as the user calls it. */
 export function namesIn(project: ProjectView, text: string): string {

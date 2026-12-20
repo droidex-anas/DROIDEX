@@ -6,7 +6,7 @@ import type { ProjectRecord } from './types.js';
 
 const ROLES = ['lead', 'worker', 'rescue'] as const;
 const TOOL_SETS: Record<ProjectRole['role'], ProjectToolSet> = {
-  lead: 'lead-5',
+  lead: 'lead-6',
   worker: 'worker-5',
   rescue: 'rescue-1',
 };
@@ -61,7 +61,7 @@ export interface ProjectSessionTools {
   /** Why the Project worker cannot take a manual turn. */
   refusedTurn(appSessionId: string, projectTools: ProjectToolSet): string | undefined;
   /** The user typed into a chat; a lead may pass these words on as the user's. */
-  heardUser(appSessionId: string, text: string, kind: 'turn' | 'steer'): void;
+  heardUser(appSessionId: string, text: string): void;
 }
 
 /** Archived Projects grant no tools. Their worker chats remain history-only. */

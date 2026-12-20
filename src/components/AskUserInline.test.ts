@@ -79,3 +79,13 @@ test('a header names the question and options carry their descriptions', () => {
   assert.match(html, />One file, no server</);
   assert.match(html, />Runs alongside the app</);
 });
+
+test('a busy Submit keeps a spoken name and reads as unavailable', () => {
+  const html = renderToStaticMarkup(
+    createElement(QuestionCard, { question: SINGLE, busy: true, onAnswer: () => undefined }),
+  );
+
+  const submit = html.match(/<button[^>]*aria-busy="true"[^>]*>/)?.[0] ?? '';
+  assert.match(submit, /aria-label="Sending answer"/);
+  assert.match(submit, /aria-disabled="true"/);
+});

@@ -35,7 +35,6 @@ type Projects = Pick<
   | 'firePullRequestWake'
   | 'notePullRequest'
   | 'admitAutoFix'
-  | 'recordLeadTurn'
   | 'claimLeadWake'
   | 'isLeadWakeCurrent'
   | 'settleLeadWake'
@@ -218,7 +217,7 @@ export class ProjectWakeQueue {
     let receipt: AutomationDeliveryReceipt = { status: 'cancelled' };
     if (record && wakes.length && isCurrent()) {
       try {
-        receipt = await this.lead.deliver(projectId, wakePrompt(record, wakes), isCurrent);
+        receipt = await this.lead.deliver(projectId, wakePrompt(wakes), isCurrent);
       } catch (error) {
         receipt = { status: 'unavailable', error: describe(error) };
       }
@@ -227,7 +226,10 @@ export class ProjectWakeQueue {
     if (receipt.status === 'busy' || receipt.status === 'unavailable') {
       if (currentBatch) {
         if (receipt.status === 'unavailable') this.failed(projectId, receipt.error);
-        this.stall(projectId, watch, kicks);
+        // A kick during a busy delivery says the lead can take it now. A launch
+        // that failed kicks as it frees its room, and that is no reason to retry.
+        if (receipt.status === 'busy' && watch.kicks !== kicks) this.react(projectId);
+        else watch.stalled = true;
       }
     } else if (
       receipt.status === 'accepted' &&
@@ -272,11 +274,6 @@ export class ProjectWakeQueue {
       const receipt = await this.lead.deliver(projectId, prompt, valid, true);
       if (receipt.status === 'accepted' && watch.lead === id)
         this.trackTurn(projectId, watch, receipt.settled);
-      if (receipt.status === 'accepted' || receipt.status === 'unknown') {
-        await this.projects.recordLeadTurn(projectId, id).catch((error: unknown) => {
-          this.failed(projectId, describe(error));
-        });
-      }
       return receipt;
     });
     watch.steps = attempt.then(
@@ -297,11 +294,6 @@ export class ProjectWakeQueue {
       watch.turn = undefined;
       this.react(projectId);
     });
-  }
-  private stall(projectId: string, watch: Watch, kicks: number): void {
-    // A kick that arrived during the delivery already says the lead can take it.
-    if (watch.kicks === kicks) watch.stalled = true;
-    else this.react(projectId);
   }
 
   private async pollPullRequests(projectId: string): Promise<void> {

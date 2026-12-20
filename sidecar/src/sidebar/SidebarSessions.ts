@@ -1,7 +1,10 @@
 import type { AutomationDeliveryReceipt } from '../automations/types.js';
 import { AUTONOMY_ORDER } from './chatSettings.js';
 import { transcriptEnding } from './transcriptEnding.js';
+import { NeedsYou } from './needsYou.js';
+import { needsYouPath } from './needsYouStore.js';
 import { ReportBack } from './reportBack.js';
+import { reportBackPath } from './reportBackStore.js';
 import {
   noChatAccess,
   outsideName,
@@ -10,6 +13,8 @@ import {
 } from './sessionCaller.js';
 import type {
   ChatOrganizationChange,
+  NeedsYouItem,
+  QuestionAnswer,
   SessionSummary,
   TranscriptEvent,
   SessionActivityStatus,
@@ -27,7 +32,8 @@ export interface SidebarHost extends SidebarRowsHost {
   organize(appSessionId: string, change: ChatOrganizationChange): void;
   canOpenInBackground(session: SessionSummary): boolean;
   isProjectSession(appSessionId: string): boolean;
-  endReports(id: string, starter: string): void;
+  /** Marks a chat that reports to `starter` as co-piloted by the user. */
+  coPilot(id: string, starter: string): void;
   reportsChanged(id: string): void;
   /** Records the starter's report wake count on its persisted summary. */
   setReportWakes(id: string, wakes: number): void;
@@ -59,6 +65,15 @@ export interface SidebarHost extends SidebarRowsHost {
   /** Adds a status line to that chat's transcript. */
   note(appSessionId: string, text: string): void;
   interrupt(appSessionId: string): Promise<void>;
+  /** Settles an approval as the user's click in its own chat does; false when the chat did not take it. */
+  respondToApproval(
+    appSessionId: string,
+    requestId: string,
+    decision: 'approve' | 'deny',
+  ): Promise<boolean>;
+  /** Answers a question as the user, from outside its chat. */
+  respondToQuestion(appSessionId: string, requestId: string, answers: QuestionAnswer[]): void;
+  needsYouChanged(items: NeedsYouItem[]): void;
 }
 
 type SidebarShow = 'needs_you' | 'working' | 'all';
@@ -84,6 +99,8 @@ const MESSAGE_WINDOW_MS = 5 * 60_000;
 const NOT_IN_SIDEBAR = 'No sidebar chat has that id. Use session_list.';
 const RECENT_NOTE =
   'Recent is every idle chat. The sidebar may also show some as unread or settled; this list does not track those.';
+const NEEDS_YOU_NOTE =
+  'Chats you started wait on the user for these. Only the user can approve or answer them, from Needs You in this chat; tell them what matters.';
 
 const NEEDS_YOU = new Set<SessionActivityStatus>([
   'approval',
@@ -102,12 +119,14 @@ const WAITING_ON_USER = new Set<SessionActivityStatus>(['approval', 'input', 'pl
  */
 export class SidebarSessions {
   readonly reports: ReportBack;
+  readonly needsYou: NeedsYou;
   private readonly readers = new Map<string, Set<() => void>>();
   /** When each chat was last sent messages by other chats, for the loop brake. */
   private readonly received = new Map<string, number[]>();
 
   constructor(private readonly host: SidebarHost) {
-    this.reports = new ReportBack((ids) => sidebarRows(host, ids), host);
+    this.reports = new ReportBack((ids) => sidebarRows(host, ids), host, reportBackPath());
+    this.needsYou = new NeedsYou(host, needsYouPath());
   }
 
   changed(id: string): void {
@@ -116,9 +135,10 @@ export class SidebarSessions {
     for (const wake of readers) wake();
   }
 
-  close(): void {
-    this.reports.close();
+  async close(): Promise<void> {
+    const closing = [this.reports.close(), this.needsYou.close()];
     for (const id of this.readers.keys()) this.changed(id);
+    await Promise.all(closing);
   }
 
   private wait(id: string, ms: number) {
@@ -151,11 +171,33 @@ export class SidebarSessions {
       )
       .sort((a, b) => a.group - b.group || b.updatedAt - a.updatedAt);
     const more = matching.length - limit;
+    const needsYou = typeof caller === 'string' ? this.needsYouOf(caller, chats) : undefined;
     return {
       sessions: matching.slice(0, limit).map((item) => item.entry),
       ...(typeof caller === 'string' ? { workspaceFolders } : {}),
       ...(more > 0 ? { more } : {}),
       note: RECENT_NOTE,
+      ...(needsYou ? { needsYou } : {}),
+    };
+  }
+
+  /** What the caller's own Needs You lists, to read; only the user settles it. */
+  private needsYouOf(caller: string, chats: SidebarChat[]) {
+    const titles = new Map(chats.map(({ row }) => [row.appSessionId, row.title]));
+    const items = this.needsYou
+      .items()
+      .filter((item) => item.parentAppSessionId === caller && titles.has(item.sourceAppSessionId));
+    if (!items.length) return undefined;
+    return {
+      note: NEEDS_YOU_NOTE,
+      items: items.map(({ sourceAppSessionId: sessionId, createdAt, ask }) => ({
+        sessionId,
+        title: titles.get(sessionId),
+        since: new Date(createdAt).toISOString(),
+        ...(ask.kind === 'approval'
+          ? { approval: { title: ask.title, detail: ask.detail } }
+          : { questions: ask.questions.map(({ question, options }) => ({ question, options })) }),
+      })),
     };
   }
 
@@ -282,7 +324,12 @@ export class SidebarSessions {
     const { title, status, onScreen } = row;
     this.requireWithinAutonomy(caller, target, title);
     if (mark === 'archived') {
-      if (status === 'working' || WAITING_ON_USER.has(status) || this.host.isBlocked(target))
+      if (
+        status === 'working' ||
+        WAITING_ON_USER.has(status) ||
+        this.host.isBlocked(target) ||
+        this.needsYou.involves(target)
+      )
         throw new Error(`${title} is working or waiting on the user, so it stays in the sidebar.`);
       if (onScreen)
         throw new Error(`${title} is on the user's screen, so it stays in the sidebar.`);
@@ -397,10 +444,18 @@ export class SidebarSessions {
     questionId: string | undefined,
   ) {
     const { row } = chat;
-    if (row.status === 'approval' || row.status === 'plan')
-      throw new Error(`${row.title} is waiting on the user; tell them instead.`);
+    // What it asked before a restart waits in Needs You too, with no live request.
+    const waits = this.needsYou.waitsOnUser(row.appSessionId);
+    if (waits)
+      throw new Error(
+        waits === 'listed'
+          ? `${row.title} waits on the user in Needs You. Only they can approve or answer it; tell them instead.`
+          : `${row.title} is waiting on the user; tell them instead.`,
+      );
     const question = row.status === 'input' ? row.question : undefined;
-    if (row.status === 'input' && !question)
+    // A chat that another chat started takes its answers only from the user,
+    // even one Needs You does not list, such as a secret it asks for.
+    if (WAITING_ON_USER.has(row.status) && (!question || this.needsYou.parentOf(row.appSessionId)))
       throw new Error(`${row.title} is waiting on the user; tell them instead.`);
     if (question) checkAnswers(row.title, question, answers, questionId);
     else if (answers.length) throw new Error(`${row.title} has no question waiting for an answer.`);

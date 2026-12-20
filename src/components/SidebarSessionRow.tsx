@@ -11,6 +11,7 @@ import {
   type ReactNode,
 } from 'react';
 import { Ellipsis, GitFork, DesignCanvas } from '@droidex/icons';
+import { CountBadge } from './ui/Badge';
 import { Spinner } from './ui/Spinner';
 import { MAX_CHAT_TITLE_LENGTH } from '@droidex/protocol';
 import { pauseAnimationsWhenOffscreen } from '../lib/offscreenAnimations';
@@ -94,6 +95,8 @@ export interface SessionRowProps {
   // The chat's own turn is idle but at least one of its agents is still working.
   agentsWorking: boolean;
   attention: SessionAttentionKind | null;
+  // What the chats this one started wait on the user for, listed in its Needs You.
+  needsYouCount: number;
   activityStatus: ActivityStatus;
   modelLabel: string;
   // The effort the shown model can actually run; unset stays provider-managed.
@@ -139,6 +142,7 @@ export function areSessionRowPropsEqual(prev: SessionRowProps, next: SessionRowP
     prev.running === next.running &&
     prev.agentsWorking === next.agentsWorking &&
     prev.attention === next.attention &&
+    prev.needsYouCount === next.needsYouCount &&
     prev.activityStatus === next.activityStatus &&
     prev.modelLabel === next.modelLabel &&
     prev.modelReasoningEffort === next.modelReasoningEffort &&
@@ -185,6 +189,7 @@ export const SessionRow = memo(function SessionRow({
   running,
   agentsWorking,
   attention,
+  needsYouCount,
   activityStatus,
   modelLabel,
   modelReasoningEffort,
@@ -249,6 +254,17 @@ export const SessionRow = memo(function SessionRow({
     />
   );
   const accountMark = <AccountMark profile={session.droidProfile} />;
+  const needsYouBadge = needsYouCount > 0 && (
+    <CountBadge
+      size="sm"
+      tone="warning"
+      role="img"
+      aria-label={`${String(needsYouCount)} waiting on you`}
+      data-testid="session-row-needs-you"
+    >
+      {needsYouCount}
+    </CountBadge>
+  );
   const timeTone = unread ? 'text-primary font-medium' : 'text-muted';
 
   // Return focus to the row when the inline editor closes, unless the user
@@ -497,6 +513,7 @@ export const SessionRow = memo(function SessionRow({
                 className="flex min-w-0 items-center gap-2"
               >
                 {titleLine}
+                {needsYouBadge}
                 {accountMark}
                 <Suspense fallback={null}>
                   <AutomationSessionBadge appSessionId={session.appSessionId} />
@@ -521,6 +538,7 @@ export const SessionRow = memo(function SessionRow({
           ) : (
             <>
               {titleLine}
+              {needsYouBadge}
               {accountMark}
               <Suspense fallback={null}>
                 <AutomationSessionBadge appSessionId={session.appSessionId} />

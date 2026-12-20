@@ -22,8 +22,8 @@ const USER_WAKE = 'The user sent a message';
 export const WORKER_WAKE = 'A worker reported';
 export const TIME_WAKE = 'A wake you set went off';
 // How the sidecar heads a worker's question (workerTools.ts) and its harness's own requests (ProjectRuntime.ts).
-const WORKER_ASKED = /^(T[1-9][0-9]?) (?:choice|blocker) \(request /;
-const WORKER_ASKING = /^(T[1-9][0-9]?) is asking (for permission|a question) \(/;
+const WORKER_ASKED = /^(T[1-9][0-9]*) (?:choice|blocker) \(request /;
+const WORKER_ASKING = /^(T[1-9][0-9]*) is asking (for permission|a question) \(/;
 
 // Chats saved by the Projects beta still carry its wake prompts and open with
 // its chat or thread brief. Remove with the archive migration (legacyProjectThreads).
@@ -43,8 +43,10 @@ const LEGACY_LEAD_GUIDE =
 
 const MESSAGE_HEAD = /^(.+?)\s*\((?:thread|chat) [^)]+\):\s*$/;
 const OUTSIDE_MESSAGE_HEAD = /^(Message from .+ outside DROIDEX):\s*$/;
-// "<title> (chat <id>) finished, <n> lines:" and exactly n lines of reply or error.
-const REPORT_HEAD = /^(.+) \(chat [^)]+\) (finished|failed), (\d+) lines?:$/;
+// "<title> (chat <id>) finished, <n> lines:" and exactly n lines of reply or error;
+// a chat the user also wrote in adds ", co-piloted by the user" before the count.
+const REPORT_HEAD =
+  /^(.+) \(chat [^)]+\) (finished|failed)(?:, co-piloted by the user)?, (\d+) lines?:$/;
 const CHAT_ID = / \(chat [^)]+\)$/;
 
 export interface ChatNotice {

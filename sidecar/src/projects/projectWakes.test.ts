@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
 
-import { ProjectService, WAKE_CAP } from './ProjectService.js';
+import { ProjectService } from './ProjectService.js';
 import { ProjectStore } from './projectStore.js';
 
 function settings(workerId: string) {
@@ -59,7 +59,6 @@ test('boot drops native prompt wakes and keeps ordinary reports and user message
       'Report with a request-shaped ID but no native correlation',
     ],
   );
-  assert.equal(p.service.leadRecord(p.id).goalWakes, 0);
 });
 
 const HOUR = 60 * 60_000;
@@ -124,107 +123,8 @@ async function projects(t: TestContext) {
     async restart() {
       service = await open();
     },
-    /** The lead takes whatever it is offered, once. */
-    async wakeLead(): Promise<string[]> {
-      const wakes = await service.claimLeadWake(id);
-      await service.settleLeadWake(
-        id,
-        wakes.map((wake) => wake.id),
-      );
-      return wakes.map((wake) => wake.text);
-    },
   };
 }
-
-async function reachCap(p: Awaited<ReturnType<typeof projects>>): Promise<void> {
-  for (let wake = 0; wake < WAKE_CAP; wake += 1) {
-    await p.service.queueWake(p.id, { kind: 'report', text: `report ${String(wake)}` });
-    await p.wakeLead();
-  }
-}
-
-test('after ten wakes on a goal the lead is held, and the count survives a restart', async (t) => {
-  const p = await projects(t);
-  await reachCap(p);
-  await p.restart();
-  assert.equal(p.service.find(p.id)?.goalWakes, WAKE_CAP);
-
-  await p.service.queueWake(p.id, { kind: 'report', text: 'late report' });
-  await p.service.queueWake(p.id, { kind: 'report', text: 'later report' });
-  assert.deepEqual(await p.wakeLead(), []);
-  const record = p.service.find(p.id);
-  assert.equal(record?.inbox.length, 2);
-  assert.deepEqual(
-    record?.waiting.map((item) => [item.kind, item.options]),
-    [['wake-cap', ['Continue', 'Stop']]],
-  );
-  // A lead restarted at the cap still hears why, with what was held.
-  const failed = await p.service.offerFailure(p.id, {
-    text: 'The lead stopped.',
-    options: ['Keep it paused'],
-  });
-  await p.service.restartLead(p.id, failed, { provider: 'droid' }, 'The lead was restarted.');
-  assert.deepEqual(await p.wakeLead(), ['late report', 'later report', 'The lead was restarted.']);
-  assert.deepEqual(await p.wakeLead(), []);
-});
-
-test('a message from the user still wakes the lead at the cap, and counts', async (t) => {
-  const p = await projects(t);
-  await reachCap(p);
-  await p.service.queueWake(p.id, { kind: 'report', text: 'held report' });
-  await p.service.queueWake(p.id, { kind: 'message', text: 'how is it going?' });
-  assert.deepEqual(await p.wakeLead(), ['how is it going?']);
-  assert.equal(p.service.find(p.id)?.goalWakes, WAKE_CAP + 1);
-  assert.deepEqual(
-    p.service.find(p.id)?.inbox.map((wake) => wake.text),
-    ['held report'],
-  );
-});
-
-test('a direct lead turn at the cap holds pending reports but not user messages', async (t) => {
-  const { service, id } = await projects(t);
-  await service.bindLead(id, 'lead', { provider: 'droid' });
-  for (let i = 1; i < WAKE_CAP; i++) await service.recordLeadTurn(id, 'lead');
-  await service.queueWake(id, { kind: 'report', text: 'Hold this report' });
-  await service.recordLeadTurn(id, 'lead');
-  assert.equal(service.leadRecord(id).goalWakes, WAKE_CAP);
-  assert.deepEqual(
-    service.leadRecord(id).waiting.map((item) => item.kind),
-    ['wake-cap'],
-  );
-  await service.queueWake(id, { kind: 'message', text: 'Progress?' });
-  assert.deepEqual(
-    (await service.claimLeadWake(id)).map((wake) => wake.text),
-    ['Progress?'],
-  );
-});
-
-test('Continue grants ten more wakes and releases what was held', async (t) => {
-  const p = await projects(t);
-  await reachCap(p);
-  await p.service.queueWake(p.id, { kind: 'report', text: 'held report' });
-  await p.wakeLead();
-  await p.service.continueGoal(p.id);
-  assert.equal(p.service.find(p.id)?.goalWakes, 0);
-  assert.deepEqual(p.service.find(p.id)?.waiting, []);
-  assert.deepEqual(await p.wakeLead(), ['held report']);
-});
-
-test('Stop drops held reports and the stored wakes, keeps messages from the user, and clears the item', async (t) => {
-  const p = await projects(t);
-  await reachCap(p);
-  await p.service.setWake(p.id, { id: 'w1', kind: 'time', at: p.clock.now + HOUR, note: 'look' });
-  await p.service.queueWake(p.id, { kind: 'report', text: 'held report' });
-  await p.wakeLead();
-  await p.service.queueWake(p.id, { kind: 'message', text: 'and one more thing' });
-  await p.service.stopGoal(p.id);
-  const record = p.service.find(p.id);
-  assert.deepEqual(
-    record?.inbox.map((wake) => wake.text),
-    ['and one more thing'],
-  );
-  assert.deepEqual([record?.wakes, record?.waiting], [[], []]);
-});
 
 test('a lead holds at most five wakes, none more than a day ahead, and one per pull request', async (t) => {
   const p = await projects(t);
@@ -409,16 +309,4 @@ test('a plan edit cannot take out a task that has a worker or is done', async (t
   );
   assert.equal(p.service.read(p.id).tasks[2].state, 'done');
   assert.equal(p.service.read(p.id).tasks[2].id, 'T3');
-});
-
-test('wakes that Stop cleared while the lead was taking them do not count against the goal', async (t) => {
-  const p = await projects(t);
-  await p.service.queueWake(p.id, { kind: 'report', text: 'T1 done' });
-  const claimed = await p.service.claimLeadWake(p.id);
-  await p.service.stopGoal(p.id);
-  await p.service.settleLeadWake(
-    p.id,
-    claimed.map((wake) => wake.id),
-  );
-  assert.equal(p.service.find(p.id)?.goalWakes, 0);
 });

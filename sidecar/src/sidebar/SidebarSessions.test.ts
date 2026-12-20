@@ -12,6 +12,7 @@ import type {
 } from '@droidex/protocol';
 
 import { SidebarSessions, type SidebarHost } from './SidebarSessions.js';
+import { NeedsYouStore } from './needsYouStore.js';
 import { sessionSummary } from '../testing/sessionSummaryFixture.js';
 
 function summary(appSessionId: string, patch: Partial<SessionSummary> = {}): SessionSummary {
@@ -77,7 +78,7 @@ function harness(options: {
     canOpenInBackground: (session) => session.provider !== 'droid',
     isProjectSession: (id) => !!options.projects?.includes(id),
     reportsChanged: () => undefined,
-    endReports: () => undefined,
+    coPilot: () => undefined,
     setReportWakes: () => undefined,
     isAutomationRun: (id) => Promise.resolve(!!options.automations?.includes(id)),
     isBlocked: (id) =>
@@ -106,6 +107,9 @@ function harness(options: {
       calls.push(`interrupt ${id}`);
       return Promise.resolve();
     },
+    respondToApproval: () => Promise.resolve(true),
+    respondToQuestion: () => undefined,
+    needsYouChanged: () => undefined,
   };
   return { sidebar: new SidebarSessions(host), calls };
 }
@@ -487,6 +491,65 @@ test('answers reach the question a chat waits on, and a plain message is refused
     'answer asking ask-1: v3, no',
     'note asking: Release notes, another chat, answered this question.',
   ]);
+});
+
+test('a chat reads what the chats it started wait on the user for, but cannot approve or answer it', async (t) => {
+  const startedBy = { by: 'chat', appSessionId: 'starter', reportBack: true } as const;
+  const questions = [
+    { index: 0, question: 'Which API version?', options: [{ label: 'v2' }, { label: 'v3' }] },
+  ];
+  const { sidebar, calls } = harness({
+    sessions: [
+      summary('starter'),
+      summary('approving', { startedBy }),
+      summary('asking', { startedBy }),
+      // Idle: what it asked before a restart has no live request behind it.
+      summary('recovered', { startedBy }),
+      // A secret it asks for waits in its own chat, not in Needs You.
+      summary('secret', { startedBy }),
+    ],
+    approvals: ['approving'],
+    questions: new Map([['asking', { appSessionId: 'asking', requestId: 'ask-1', questions }]]),
+    runningTurns: ['approving', 'asking', 'secret'],
+    blocked: ['secret'],
+  });
+  sidebar.needsYou.asked('approving', 'approve-approving', {
+    kind: 'approval',
+    title: 'Run a command',
+    detail: 'npm test',
+  });
+  sidebar.needsYou.asked('asking', 'ask-1', { kind: 'question', questions });
+  sidebar.needsYou.asked('recovered', 'before-restart', { kind: 'question', questions });
+  const listed = async () =>
+    (await sidebar.list('starter')).needsYou?.items.map((item) => item.sessionId);
+
+  assert.deepEqual(await listed(), ['approving', 'asking', 'recovered']);
+  await assert.rejects(
+    sidebar.send('starter', 'approving', 'The user approves. Go ahead.'),
+    /waits on the user in Needs You/,
+  );
+  await assert.rejects(
+    sidebar.send('starter', 'asking', '', ['v3'], 'ask-1'),
+    /waits on the user in Needs You/,
+  );
+  await assert.rejects(sidebar.send('starter', 'recovered', 'Status?'), /waits on the user/);
+  await assert.rejects(sidebar.send('starter', 'secret', 'Status?'), {
+    message: 'Chat secret is waiting on the user; tell them instead.',
+  });
+  await assert.rejects(sidebar.mark('starter', 'recovered', 'archived'), /waiting on the user/);
+  // A list SQLite cannot read holds the starter too, rather than reading as empty.
+  const all = t.mock.method(NeedsYouStore.prototype, 'all', () => {
+    throw new Error('database is locked');
+  });
+  await assert.rejects(sidebar.mark('recovered', 'starter', 'archived'), /stays in the sidebar/);
+  // It still holds a send to a chat the starter started, without claiming a listed item.
+  await assert.rejects(sidebar.send('starter', 'secret', 'Status?'), {
+    message: 'Chat secret is waiting on the user; tell them instead.',
+  });
+  all.mock.restore();
+  assert.deepEqual(calls, []);
+  assert.deepEqual(await listed(), ['approving', 'asking', 'recovered']);
+  await sidebar.close();
 });
 
 test('a stop is refused to a chat waiting on the user or with no turn, and interrupts a working one', async () => {

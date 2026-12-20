@@ -114,7 +114,12 @@ const sessionSummarySchema = z
     reportsHeld: z.literal(true).optional(),
     startedBy: z
       .discriminatedUnion('by', [
-        z.object({ by: z.literal('chat'), appSessionId: z.string(), reportBack: z.boolean() }),
+        z.object({
+          by: z.literal('chat'),
+          appSessionId: z.string(),
+          reportBack: z.boolean(),
+          coPiloted: z.literal(true).optional(),
+        }),
         z.object({ by: z.literal('outside'), clientId: z.string() }),
       ])
       .optional(),
@@ -388,6 +393,23 @@ const sessionQuestionSchema = z.object({
       options: z.array(z.object({ label: z.string(), description: z.string().optional() })),
     }),
   ),
+});
+
+const needsYouItemSchema = z.object({
+  id: posInt,
+  parentAppSessionId: z.string(),
+  sourceAppSessionId: z.string(),
+  createdAt: finiteNum,
+  live: z.boolean(),
+  ask: z.discriminatedUnion('kind', [
+    z.object({
+      kind: z.literal('approval'),
+      title: z.string(),
+      detail: z.string(),
+      diff: z.string().optional(),
+    }),
+    z.object({ kind: z.literal('question'), questions: sessionQuestionSchema.shape.questions }),
+  ]),
 });
 
 const secretServiceSchema = z.enum(SECRET_SERVICES);
@@ -792,6 +814,7 @@ const serverEventTable: Record<ServerEvent['type'], z.ZodTypeAny> = {
     chats: z.record(z.string(), chatOrganizationSchema),
     imported: z.boolean(),
   }),
+  'needsYou.items': z.object({ items: z.array(needsYouItemSchema) }),
   'mcp.authRequested': z.object({ requestId: z.string() }),
   'mcp.catalog': z.object({
     requestId: z.string(),

@@ -159,7 +159,7 @@ export interface ScheduledTurnOptions {
 export interface SessionPrompt {
   text: string;
   onUserAdmission?: (id: string) => void;
-  onUserDelivery?: (id: string, kind: 'turn' | 'steer') => void;
+  onUserDelivery?: (id: string) => void;
   mentions?: ProviderMention[];
   // See PrimaryTurnRequest.appStarted: set for a turn the app owes the chat.
   appStarted?: { notice?: string };
@@ -1529,7 +1529,7 @@ export class SessionLifecycle {
       outcome === 'withdrawn' ? 'withdrawn' : 'delivered',
     );
     if (outcome === true) prompt.delivery?.acknowledged?.();
-    if (outcome === true) prompt.onUserDelivery?.(appSessionId, 'steer');
+    if (outcome === true) prompt.onUserDelivery?.(appSessionId);
     // The original turn may have settled or its provider been replaced while
     // steer delivery awaited. Only that turn's handle can mint this lease.
     if (

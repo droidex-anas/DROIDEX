@@ -486,7 +486,10 @@ test('High Auto-fix denies additional Codex permissions even during Stop', async
   const h = createInteractionsHarness();
   const live = h.addLiveSession('app');
   live.summary.autonomy = 'high';
-  live.turn = { typedTurn: { identity: Symbol(), reportReply: '', autoFix: true } };
+  live.turn = {
+    typedTurn: { identity: Symbol(), reportReply: '', autoFix: true },
+    interrupting: false,
+  };
   const interactions = h.interactions.interactionsFor({ id: 'app' });
   const interrupt = deferred();
   const { client, requests, notifications } = fakeClient((method) => {
@@ -533,7 +536,6 @@ function promptHarness() {
   prompts.register(
     client,
     () => undefined,
-    () => false,
     () => false,
   );
   const elicit = requests.get('mcpServer/elicitation/request');
@@ -626,7 +628,6 @@ test('Codex grants only the requested permissions for the current turn unless re
     client,
     () => undefined,
     () => true,
-    () => false,
   );
   const approve = requests.get('item/permissions/requestApproval');
   const elicit = requests.get('mcpServer/elicitation/request');
@@ -687,7 +688,6 @@ test('Codex approvals retain file diffs and questions retain answer arrays', asy
   prompts.register(
     client,
     (id) => mapper.toolDetail(id),
-    () => false,
     () => false,
   );
   const approve = handlers.get('item/fileChange/requestApproval');

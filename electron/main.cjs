@@ -58,6 +58,7 @@ const {
 } = require('./canvasImageImport.cjs');
 const { createCanvasImageSave } = require('./canvasImageSave.cjs');
 const { createSidecarSupervisor } = require('./sidecar.cjs');
+const { loadLoginPath } = require('./loginPath.cjs');
 const { getApiKey } = require('./apiKeyStore.cjs');
 const { installAppQuit } = require('./appQuit.cjs');
 const { installApplicationMenu } = require('./applicationMenu.cjs');
@@ -167,6 +168,7 @@ const agentSecrets = createAgentSecrets({
   },
 });
 const sidecarSupervisor = createSidecarSupervisor({
+  initialEnvReady: loadLoginPath(),
   entryPath: sidecarEntry,
   canvasRuntimeDir,
   cwd: sidecarCwd,

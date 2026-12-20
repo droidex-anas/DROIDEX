@@ -55,11 +55,10 @@ test('a plan reads its tasks, with values that run over several lines', () => {
   assert.equal(parsed.tasks[1]?.reviews, 'T1');
 });
 
-test('a plan has two to six tasks', () => {
-  assert.match(problems(parsePlan(plan(task('T1'))))[0] ?? '', /has 1 tasks; a plan has 2 to 6/);
-  const seven = ['T1', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'].map((id) => task(id));
-  assert.match(problems(parsePlan(plan(...seven))).join('\n'), /has 7 tasks/);
-  value(parsePlan(plan(...seven.slice(0, 6))));
+test('a plan has at least one task and no upper limit', () => {
+  assert.match(problems(parsePlan(plan()))[0] ?? '', /needs at least one task/);
+  value(parsePlan(plan(task('T1'))));
+  value(parsePlan(plan(...Array.from({ length: 12 }, (_, i) => task(`T${String(i + 1)}`)))));
 });
 
 test('a plan refusal names every missing field and how to write it', () => {
@@ -242,7 +241,6 @@ test('LEAD.md shows the plan with each task state and what waits on the user', (
     cwd: '/work',
     lead: { provider: 'droid' },
     tasks: [{ id: 'T1', state: 'done', workers: [] }],
-    goalWakes: 0,
     wakes: [{ id: 'w1', kind: 'time', at: Date.UTC(2026, 11, 13, 9), note: 'check CI' }],
     inbox: [],
     waiting: [
@@ -270,8 +268,7 @@ test('LEAD.md shows the plan with each task state and what waits on the user', (
       '  T1 Task T1, droid, done, tasks/T1/HANDOFF.md',
       '  T2 Task T2, codex, planned, tasks/T2/HANDOFF.md',
       'waiting on you:',
-      '  - T2: Which branch?',
-      'goal wakes: 0',
+      '  - T2: Which branch? (waiting_id q1)',
       'inbox: 0',
       'next wake: 2026-12-13T09:00:00.000Z (check CI)',
       'In anything a person reads, call a task by its title and a worker by its own title or its task’s title. Ids like T1 and W2 and role names belong only in tool arguments and file paths.',

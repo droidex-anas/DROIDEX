@@ -73,13 +73,7 @@ interface Assignment {
   removeUnstartedWorktree?: () => Promise<void>;
 }
 
-type Answer =
-  | { decision: 'allow' }
-  | { decision: 'deny'; text?: string }
-  | { option: string }
-  | { text: string };
-
-export type NoteDelivery = 'delivered' | 'not_delivered' | 'unconfirmed';
+type Answer = { option: string } | { text: string };
 
 /** Bound to the launching Project and lead generation, never to a model-supplied session. */
 export interface LeadToolPort {
@@ -113,7 +107,7 @@ export interface LeadToolPort {
       taskId: string;
       workerId: string;
       label: string;
-      sharedWorktreeFrom?: string;
+      reviewBase?: string;
       queue: boolean;
     },
     bind: (assignment: Assignment) => Promise<string>,
@@ -123,11 +117,7 @@ export interface LeadToolPort {
     appSessionId: string,
     requestId: string,
   ): { by: 'user' | 'lead'; at: number } | undefined;
-  answerWorker(
-    appSessionId: string,
-    requestId: string,
-    answer: Answer,
-  ): Promise<{ noteDelivery: NoteDelivery } | undefined>;
+  answerWorker(appSessionId: string, requestId: string, answer: Answer): void;
   interruptWorker(appSessionId: string, mode: 'turn' | 'end', reason: string): Promise<void>;
   hasTranscript(appSessionId: string): Promise<boolean>;
   /** Starts a read-only rescue agent on the worker's transcript and worktree. */
@@ -139,10 +129,7 @@ export interface LeadToolPort {
   postUpdate(kind: 'result' | 'blocker' | 'summary', text: string, taskId?: string): number;
 }
 
-const task = z
-  .string()
-  .max(3)
-  .regex(/^T[1-9][0-9]?$/, 'Use a task id from T1 to T99.');
+const task = z.string().regex(/^T[1-9][0-9]*$/, 'Use a task id such as T1.');
 const line = (max: number) =>
   bounded(max)
     .min(1)
@@ -152,7 +139,7 @@ const profileInput = z.enum(['main', ...DROID_PROFILES]).optional();
 const worker = workerId.optional();
 const startInput = z.object({
   task,
-  worker: worker.describe('Restart a paused worker in place. Omit for a new worker.'),
+  worker: worker.describe('Restart a paused or done worker in place. Omit for a new worker.'),
   title: line(80)
     .refine(
       (value) => !/[\u2028\u2029]/.test(value) && /^\S+(?:\s+\S+){1,3}$/.test(value.trim()),
@@ -164,7 +151,9 @@ const startInput = z.object({
     ),
   role: line(WORKER_LABEL_LIMIT).optional(),
   harness: harness.optional(),
-  share_worktree_with: worker,
+  review_of: worker.describe(
+    'Review a worker on this task in a fresh checkout from its branch head.',
+  ),
   model: bounded(80).optional(),
   effort: z.enum(['low', 'medium', 'high']).optional(),
   profile: profileInput,
@@ -180,7 +169,6 @@ const answerInput = z.object({
   task,
   worker,
   request_id: bounded(64),
-  decision: z.enum(['allow', 'deny']).optional(),
   option: bounded(200).optional(),
   text: bounded(2_000).optional().describe(PROJECT_PROSE_GUIDE),
 });
@@ -201,15 +189,14 @@ const planInput = z.object({
           ),
           owner: text(WORKER_LABEL_LIMIT),
           harness,
-          order: z.number().int().min(1).max(6),
+          order: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER),
           reviews: task.optional(),
           done_when: text(300),
           assumptions: z.array(line(200)).max(10),
         })
         .strict(),
     )
-    .min(2)
-    .max(6),
+    .min(1),
 });
 const wakeInput = z.object({
   kind: z.enum(['time', 'pull-request', 'limit-reset']),
@@ -351,23 +338,40 @@ export function leadTools(
     if (!task.workers.some((w) => w.started)) checkTaskOrder(record.tasks, plan, spec);
     const previous = input.worker ? select(task, input.worker)?.worker : undefined;
     const provider = input.harness ?? previous?.harness ?? spec.harness;
-    const label = input.role?.trim() ?? previous?.label ?? defaultWorkerLabel(spec.owner);
+    const label =
+      input.role?.trim() ??
+      previous?.label ??
+      (input.review_of ? 'reviewer' : defaultWorkerLabel(spec.owner));
     if (previous) {
-      if (previous.state !== 'paused')
-        throw new Error(`${previous.id} is ${previous.state}. Only a paused worker can restart.`);
-      if (provider !== previous.harness || label !== previous.label || input.share_worktree_with)
+      if (previous.state !== 'paused' && previous.state !== 'done')
         throw new Error(
-          `Restart ${previous.id} in its own worktree as ${previous.label} on ${names[previous.harness]}. Omit role, harness and share_worktree_with.`,
+          `${previous.id} is ${previous.state}. Only a paused or done worker can restart.`,
+        );
+      if (provider !== previous.harness || label !== previous.label || input.review_of)
+        throw new Error(
+          `Restart ${previous.id} in its own worktree as ${previous.label} on ${names[previous.harness]}. Omit role, harness and review_of.`,
+        );
+      // A restart opens a new chat, and the PR watch the user turned on lives in the old one.
+      if (previous.appSessionId && port.prAutoFix?.status(previous.appSessionId)?.enabled)
+        throw new Error(
+          `Auto-fix is on for ${previous.id}'s pull request and fixes it in ${previous.id}'s chat. Leave the fixes to it, or ask the user to turn Auto-fix off before restarting ${previous.id}.`,
         );
     }
     const workerId = previous?.id ?? nextWorkerId(record.tasks);
-    const sharedWorktreeFrom = previous?.sharedWorktreeFrom ?? input.share_worktree_with;
-    if (sharedWorktreeFrom) {
-      const source = task.workers.find((w) => w.id === sharedWorktreeFrom);
-      if (!source?.worktree || !source.branch || source.pendingStart)
+    let reviewBase: string | undefined;
+    let reviewNote: string | undefined;
+    if (input.review_of) {
+      if (label.toLowerCase() !== 'reviewer')
+        throw new Error('review_of starts a reviewer. Omit role or set it to reviewer.');
+      const source = task.workers.find((w) => w.id === input.review_of);
+      if (!source?.branch || source.pendingStart)
         throw new Error(
-          `${sharedWorktreeFrom} has no available worktree on ${id}. Choose another worker.`,
+          `${input.review_of} has no available branch on ${id}. Choose another worker.`,
         );
+      reviewBase = `refs/heads/${source.branch}`;
+      // The reviewer's branch starts at the builder's head, so its own diff is empty.
+      const diff = source.baseCommit ? `; git diff ${source.baseCommit} shows them` : '';
+      reviewNote = `Review ${source.id}'s committed changes read-only${diff}. Report your findings. Do not commit or push.`;
     }
     checkReview(record.tasks, plan, spec, { label, harness: provider });
     const words = briefWords(input, record, port);
@@ -384,14 +388,14 @@ export function leadTools(
         taskId: id,
         workerId,
         label,
-        sharedWorktreeFrom,
         harness: provider,
         model,
         profile,
         queue,
         restart: !!previous,
-        effort: provider === 'droid' || provider === 'opencode' ? undefined : effort,
+        effort,
       },
+      reviewBase,
       title: input.title?.trim(),
       previous,
       planVersion: plan.version,
@@ -405,15 +409,7 @@ export function leadTools(
           'your words': words,
           task: input.task_text,
           'done when': spec.doneWhen,
-          context:
-            [
-              sharedWorktreeFrom
-                ? `Shared checkout with ${sharedWorktreeFrom}. Coordinate edits and preserve their changes.`
-                : undefined,
-              input.context?.trim(),
-            ]
-              .filter(Boolean)
-              .join('\n') || 'none',
+          context: [reviewNote, input.context?.trim()].filter(Boolean).join('\n') || 'none',
           'already decided': input.already_decided?.trim() ? input.already_decided : 'none',
           'may touch': input.may_touch.map((glob) => `- ${glob}`).join('\n') || 'none',
           'needs a yes': 'merge to main, deploy, delete, spend, send outside, change goal',
@@ -426,7 +422,6 @@ export function leadTools(
     return {
       task: id,
       worker: workerId,
-      shared_worktree_with: sharedWorktreeFrom ?? null,
       state: queuePosition === undefined ? 'working' : 'queued',
       harness: provider,
       model,
@@ -468,11 +463,7 @@ export function leadTools(
     const result = { task: id, request_id: requestId, kind: request.kind, answered_by: 'lead' };
     if (record.waiting.some((item) => item.id === requestId))
       throw new Error(`${id} has no request ${requestId}.`);
-    if (
-      canMessage(target.worker) &&
-      target.worker.pendingQuestion?.requestId === requestId &&
-      !('decision' in reply)
-    ) {
+    if (canMessage(target.worker) && target.worker.pendingQuestion?.requestId === requestId) {
       const answer = 'option' in reply ? reply.option : reply.text;
       if ('text' in reply && !answer.trim())
         throw new Error('This is a question; give option or text.');
@@ -482,22 +473,8 @@ export function leadTools(
       });
       return result;
     }
-    const delivery = await port.answerWorker(session, requestId, reply);
-    if (!delivery) return result;
-    if (delivery.noteDelivery === 'delivered') return { ...result, note_delivered: true };
-    if (delivery.noteDelivery === 'unconfirmed')
-      return {
-        ...result,
-        note_delivered: 'unconfirmed',
-        note_warning:
-          'The permission was denied, but delivery of the denial note could not be confirmed; it may have reached the worker.',
-      };
-    return {
-      ...result,
-      note_delivered: false,
-      note_warning:
-        'The denial note was not delivered to the live Auto-fix turn. The permission was denied.',
-    };
+    port.answerWorker(session, requestId, reply);
+    return result;
   }
 
   async function pullRequest(
@@ -636,7 +613,7 @@ export function leadTools(
     ),
     define(
       'start_agent',
-      `Start a worker with a fresh checkout, share another worker’s checkout, or restart a paused worker. Queues after three running workers. ${PROJECT_PROSE_GUIDE}`,
+      `Start a worker in a fresh checkout, review another worker’s branch, or restart a paused or done worker. Queues after three running workers. ${PROJECT_PROSE_GUIDE}`,
       startInput,
       start,
     ),
@@ -722,7 +699,7 @@ export function leadTools(
     ),
     define(
       'answer_agent',
-      'Answer a pending worker question (for a numbered form, give one non-empty line per question in text, in order) or allow once or deny a readable, ungated permission.',
+      'Answer a pending worker question (for a numbered form, give one non-empty line per question in text, in order). DROIDEX allows a worker step no gate holds; gated steps wait for the user.',
       answerInput,
       answer,
     ),
@@ -866,7 +843,11 @@ export function leadTools(
               (task?.workers ?? []).map(async (worker) => {
                 const updatedAt = await projects.handoffTime(projectId, id, worker.id);
                 current(record);
-                const stale = (await handoffStaleness(record, worker, updatedAt)) !== null;
+                // A done task's checkouts no longer matter: no git reads, and no staleness to report.
+                const stale =
+                  task?.state === 'done'
+                    ? undefined
+                    : (await handoffStaleness(record, worker, updatedAt)) !== null;
                 current(record);
                 const live = port.worker(worker.id, worker.appSessionId);
                 return {
@@ -879,7 +860,6 @@ export function leadTools(
                   app_session_id: worker.appSessionId ?? null,
                   queue_position: queued.indexOf(worker.id) + 1 || null,
                   worktree: worker.worktree ?? null,
-                  shared_worktree_with: worker.sharedWorktreeFrom ?? null,
                   pending: pendingRequests(worker, live)
                     .slice(0, 5)
                     .map((request) => ({
@@ -939,7 +919,7 @@ export function leadTools(
     ),
     define(
       'update_plan',
-      'Replace PLAN.md with two to six tasks. After the first plan, use base_version from list_agents. If the saved plan cannot be read, the change is checked against the Project record only.',
+      'Replace PLAN.md with the full task list. Keep every task that is done or has a worker; add tasks for new work at any time. After the first plan, use base_version from list_agents. If the saved plan cannot be read, the change is checked against the Project record only.',
       planInput,
       async (input) => {
         const result = await projects.updatePlan(
@@ -1006,7 +986,7 @@ export function leadTools(
     ),
     define(
       'ask_user',
-      `Ask a decision with two to four options. Never request secrets or approve a worker gate. ${PROJECT_PROSE_GUIDE}`,
+      `Ask a decision only the user can make, with two to four options. Never ask whether to fix a confirmed bug, request secrets, or approve a worker gate. ${PROJECT_PROSE_GUIDE}`,
       z.object({
         question: text(300),
         options: z.array(text(60)).min(2).max(4),
@@ -1021,6 +1001,17 @@ export function leadTools(
           );
         const { waitingId } = await projects.askQuestion(projectId, question, options, id, current);
         return { waiting_id: waitingId };
+      },
+    ),
+    define(
+      'close_question',
+      'Close a question you asked once the user has answered it in chat, so its card leaves their screen.',
+      z.object({ waiting_id: bounded(64) }),
+      async ({ waiting_id: id }, record) => {
+        if (!record.waiting.some((item) => item.id === id && item.kind === 'question'))
+          throw new Error('No question of yours is open with that waiting_id. LEAD.md lists them.');
+        await projects.settleWaiting(projectId, id);
+        return { closed: id };
       },
     ),
     define(
@@ -1047,6 +1038,7 @@ export async function launchWorker(
   start: LeadToolPort['startWorker'],
   {
     settings,
+    reviewBase,
     title,
     previous,
     skipped,
@@ -1055,7 +1047,9 @@ export async function launchWorker(
     checkCurrent,
     brief,
   }: {
-    settings: Parameters<LeadToolPort['startWorker']>[0];
+    settings: Omit<Parameters<LeadToolPort['startWorker']>[0], 'reviewBase'>;
+    /** Where a reviewer's new checkout starts; a queued one keeps the checkout it already has. */
+    reviewBase?: string;
     title?: string;
     previous?: ProjectWorker;
     skipped?: ReadonlySet<string>;
@@ -1065,14 +1059,14 @@ export async function launchWorker(
     brief: Brief;
   },
 ) {
-  const { taskId, queue, workerId, label, sharedWorktreeFrom, ...queuedLaunch } = settings;
+  const { taskId, queue, workerId, label, ...queuedLaunch } = settings;
   const handoff = settings.moved && (await projects.readHandoff(projectId, taskId, workerId));
   let queuePosition: number | undefined;
   let settle: ((outcome: 'accepted' | 'refused' | 'unknown') => Promise<void>) | undefined;
   let result: Awaited<ReturnType<LeadToolPort['startWorker']>>;
   let startFailure: { error: unknown } | undefined;
   try {
-    result = await start(settings, async (assignment) => {
+    result = await start({ ...settings, reviewBase }, async (assignment) => {
       checkCurrent();
       const admission = await projects.admitWorker(projectId, taskId, {
         appSessionId: assignment.appSessionId,
@@ -1086,7 +1080,6 @@ export async function launchWorker(
         workerId,
         title,
         label,
-        sharedWorktreeFrom,
         worktree: assignment.worktree,
         branch: assignment.branch,
         baseCommit: assignment.baseCommit,
@@ -1176,31 +1169,21 @@ export function workerModel(
 }
 
 function workerAnswer(input: z.infer<typeof answerInput>, request: Pending): Answer {
-  const { task: id, decision, option, text } = input;
-  if (request.kind === 'permission') {
-    if (request.gate === 'unreadable')
-      throw new Error(
-        `DROIDEX can't read what ${id}'s harness is asking, so it waits for the user.`,
-      );
-    if (request.gate !== 'none')
-      throw new Error(
-        `This is a gated step (${request.gate.kind}: \`${request.gate.detail}\`). It waits for the user in Waiting on you.`,
-      );
-    if (!decision) throw new Error('This is a permission request; give decision allow or deny.');
-    if (option !== undefined || (text !== undefined && decision === 'allow'))
-      throw new Error(
-        'Give only decision for a permission request, with an optional note in text for deny.',
-      );
-    return decision === 'allow' ? { decision } : { decision, text };
-  }
-  return questionAnswer(input, request.options);
+  if (request.kind === 'question') return questionAnswer(input, request.options);
+  const { gate } = request;
+  if (gate === 'unreadable')
+    throw new Error(
+      `DROIDEX can't read what ${input.task}'s harness is asking, so it waits for the user.`,
+    );
+  if (gate === 'none')
+    throw new Error('DROIDEX is already allowing this step; there is nothing to answer.');
+  throw new Error(
+    `This is a gated step (${gate.kind}: \`${gate.detail}\`). It waits for the user in Waiting on you.`,
+  );
 }
 
-function questionAnswer(
-  { decision, option, text }: z.infer<typeof answerInput>,
-  options: string[],
-): Answer {
-  if (decision !== undefined || (option !== undefined && text !== undefined))
+function questionAnswer({ option, text }: z.infer<typeof answerInput>, options: string[]): Answer {
+  if (option !== undefined && text !== undefined)
     throw new Error('This is a question; give option or text, not both.');
   if (option !== undefined) {
     if (!options.includes(option))

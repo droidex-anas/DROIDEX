@@ -23,6 +23,7 @@ import {
 import type {
   Autonomy,
   ClientCommand,
+  NeedsYouAsk,
   PermissionKind,
   PermissionOutcome,
   PermissionRequest,
@@ -86,7 +87,7 @@ interface InteractionScope {
 }
 
 export interface InteractionLiveSession {
-  turn?: Pick<PrimaryTurnState, 'typedTurn'>;
+  turn?: Pick<PrimaryTurnState, 'typedTurn' | 'interrupting'>;
   summary: SessionSummary;
   session: Pick<ProviderSession, 'autonomy' | 'isClosed'>;
   closePromise?: Promise<void>;
@@ -104,6 +105,12 @@ export interface SessionInteractionsDependencies {
   setAutonomy: (appSessionId: string, autonomy: Autonomy) => Promise<boolean>;
   emit: (event: ServerEvent) => void;
   emitError: (error: InteractionError) => void;
+  /** An approval or question starts waiting for an answer. */
+  requestOpened?: (appSessionId: string, requestId: string, ask: NeedsYouAsk) => void;
+  /** It stopped waiting: answered, cancelled, or its chat closed. */
+  requestClosed?: (appSessionId: string, requestId: string) => void;
+  /** The user answers it in its chat; throws to refuse the answer before it goes. */
+  requestAnswered?: (appSessionId: string, requestId: string) => void;
 }
 
 type InteractionCommand = Extract<ClientCommand, { type: 'approval.respond' | 'question.respond' }>;
@@ -134,6 +141,8 @@ export class SessionInteractions {
           });
           return;
         }
+        const request = { ...pending.approval.request, canAlwaysAllow: pending.canAlwaysAllow };
+        if (!this.recordAnswer(cmd, { type: 'approval.requested', request })) return;
         await this.respondToApproval(
           cmd.appSessionId,
           cmd.requestId,
@@ -143,11 +152,35 @@ export class SessionInteractions {
         );
         return;
       }
-      case 'question.respond':
+      case 'question.respond': {
+        const questions = this.pendingQuestionFor(cmd.appSessionId, cmd.requestId)?.questions;
+        if (!questions) return;
+        const question = { appSessionId: cmd.appSessionId, requestId: cmd.requestId, questions };
+        if (!this.recordAnswer(cmd, { type: 'question.requested', question })) return;
         this.respondToQuestion(cmd.appSessionId, cmd.requestId, cmd.cancelled, cmd.answers, true);
         return;
+      }
     }
     cmd satisfies never;
+  }
+
+  /* Needs You records the user's answer before it goes. When it refuses, the
+     request still waits, so its card, which the window cleared on click, comes
+     back with the reason. The chat itself is fine, hence recoverable. */
+  private recordAnswer(cmd: InteractionCommand, card: ServerEvent): boolean {
+    try {
+      this.dependencies.requestAnswered?.(cmd.appSessionId, cmd.requestId);
+      return true;
+    } catch (error) {
+      this.dependencies.emit(card);
+      this.dependencies.emitError({
+        appSessionId: cmd.appSessionId,
+        code: 'interaction.answer_unrecorded',
+        message: errMsg(error),
+        recoverable: true,
+      });
+      return false;
+    }
   }
 
   interactionsFor(ref: { id: string }): ProviderInteractions {
@@ -199,11 +232,13 @@ export class SessionInteractions {
     const appSessionId = liveSession?.summary.appSessionId ?? sessionId;
     for (const [requestId, pending] of [...scope.pendingPermissions]) {
       scope.pendingPermissions.delete(requestId);
+      this.dependencies.requestClosed?.(appSessionId, requestId);
       pending.resolve('cancel');
       this.dependencies.emit({ type: 'interaction.cancelled', appSessionId, requestId });
     }
     for (const [requestId, { resolve }] of [...scope.pendingQuestions]) {
       scope.pendingQuestions.delete(requestId);
+      this.dependencies.requestClosed?.(appSessionId, requestId);
       resolve({ cancelled: true, answers: [] });
       this.dependencies.emit({ type: 'interaction.cancelled', appSessionId, requestId });
     }
@@ -279,6 +314,10 @@ export class SessionInteractions {
   ): Promise<PermissionOutcome> {
     const liveSession = this.dependencies.getLiveSession(sessionId);
     if (!liveSession) return 'cancel';
+    // A Stop ends a worker's authority at once: a step it asks for while the
+    // provider unwinds is cancelled, not allowed or shown to the user.
+    if (projectToolRole(liveSession.summary) === 'worker' && liveSession.turn?.interrupting)
+      return 'cancel';
     const providerSession = liveSession.session;
     if (
       liveSession.turn?.typedTurn?.autoFix &&
@@ -377,6 +416,7 @@ export class SessionInteractions {
       }
       const cancel = () => {
         if (!scope.pendingPermissions.delete(request.requestId)) return;
+        this.dependencies.requestClosed?.(appSessionId, request.requestId);
         resolve('cancel');
         this.dismiss(appSessionId, request.requestId);
       };
@@ -403,6 +443,12 @@ export class SessionInteractions {
         type: 'approval.requested',
         request: { ...request, canAlwaysAllow },
       });
+      this.dependencies.requestOpened?.(appSessionId, request.requestId, {
+        kind: 'approval',
+        title: request.title,
+        detail: request.detail,
+        ...(request.diff ? { diff: request.diff } : {}),
+      });
     });
   }
 
@@ -428,6 +474,7 @@ export class SessionInteractions {
       const requestId = nextInteractionRequestId();
       const cancel = () => {
         if (!pendingQuestions.delete(requestId)) return;
+        this.dependencies.requestClosed?.(appSessionId, requestId);
         resolve({ cancelled: true, answers: [] });
         this.dismiss(appSessionId, requestId);
       };
@@ -444,6 +491,7 @@ export class SessionInteractions {
         type: 'question.requested',
         question: { appSessionId: sessionId, requestId, questions },
       });
+      this.dependencies.requestOpened?.(appSessionId, requestId, { kind: 'question', questions });
     });
   }
 
@@ -480,6 +528,7 @@ export class SessionInteractions {
       if (!isPending()) return false;
       const current = isApprovalCurrent();
       scope.pendingPermissions.delete(requestId);
+      this.dependencies.requestClosed?.(liveSession.summary.appSessionId, requestId);
       if (!current) {
         pending.resolve('cancel');
         if (sameSession()) this.dismiss(appSessionId, requestId);
@@ -515,6 +564,8 @@ export class SessionInteractions {
     // first. If it refuses, the plan is declined instead of approved into a
     // session that is still planning.
     if (pending.kind === 'spec' && isApprovalOutcome(normalized)) {
+      // A Project worker's plan runs at the autonomy its Project set.
+      if (projectToolRole(liveSession.summary) === 'worker') normalized = 'proceed_once';
       const sessionId = liveSession.summary.appSessionId;
       if (
         !(await this.leaveSpecForRun(
@@ -576,6 +627,7 @@ export class SessionInteractions {
         if (custom !== undefined) pending.validateTyped?.(index, custom);
     }
     scope.pendingQuestions.delete(requestId);
+    this.dependencies.requestClosed?.(liveSession.summary.appSessionId, requestId);
     pending.resolve({ cancelled, answers });
     if (!this.hasPending(liveSession.summary.appSessionId))
       this.dependencies.onSessionAvailable?.(liveSession.summary.appSessionId);
@@ -592,9 +644,13 @@ export class SessionInteractions {
 
   /** Whether this exact question is still waiting for an answer. */
   isQuestionPending(appSessionId: string, requestId: string): boolean {
+    return this.pendingQuestionFor(appSessionId, requestId) !== undefined;
+  }
+
+  private pendingQuestionFor(appSessionId: string, requestId: string) {
     const liveSession = this.dependencies.getLiveSession(appSessionId);
     const scope = liveSession ? this.scopes.get(liveSession.summary.appSessionId) : undefined;
-    return scope?.pendingQuestions.has(requestId) === true;
+    return scope?.pendingQuestions.get(requestId);
   }
 
   /** The first question still waiting for an answer. */
@@ -644,36 +700,6 @@ export class SessionInteractions {
       .map((pending) => pending.approval);
   }
 
-  async approveFor(
-    source: string,
-    target: string,
-    requestId: string,
-    decision: 'allow' | 'deny',
-    options?: { projectLead?: boolean },
-  ): Promise<boolean> {
-    const actor = this.dependencies.getLiveSession(source);
-    const live = this.dependencies.getLiveSession(target);
-    const scope = live ? this.scopes.get(live.summary.appSessionId) : undefined;
-    const pending = scope?.pendingPermissions.get(requestId);
-    if (!actor || actor.closePromise || !pending || pending.responding) return false;
-    if (
-      decision === 'allow' &&
-      (options?.projectLead
-        ? pending.approval.confirmationType === 'exit_spec_mode' ||
-          ['spec', 'mission_plan'].includes(pending.kind)
-        : !pending.approval.canApproveFor?.(actor.summary))
-    )
-      throw new Error(
-        'DROIDEX cannot approve this request within your autonomy. Ask the user one question to approve it in the thread.',
-      );
-    const landed = await this.respondToApproval(
-      target,
-      requestId,
-      decision === 'allow' ? 'proceed_once' : 'refuse',
-    );
-    return landed && this.dependencies.getLiveSession(target) === live;
-  }
-
   hasPending(appSessionId: string): boolean {
     const scope = this.scopes.get(appSessionId);
     return Boolean(
@@ -687,7 +713,13 @@ export class SessionInteractions {
   forgetSession(appSessionId: string): void {
     // The chat is already gone, so nothing is announced.
     this.cancelSecrets(appSessionId, false);
+    const scope = this.scopes.get(appSessionId);
     this.scopes.delete(appSessionId);
+    for (const requestId of [
+      ...(scope?.pendingPermissions.keys() ?? []),
+      ...(scope?.pendingQuestions.keys() ?? []),
+    ])
+      this.dependencies.requestClosed?.(appSessionId, requestId);
   }
 
   private scope(appSessionId: string): InteractionScope {
