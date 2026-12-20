@@ -880,6 +880,9 @@ export class SessionManager {
       requestClosed: (appSessionId, requestId) => {
         this.sidebarSessions.needsYou.settled(appSessionId, requestId);
       },
+      requestAnswered: (appSessionId, requestId) => {
+        this.sidebarSessions.needsYou.answeredInChat(appSessionId, requestId);
+      },
     });
     this.compaction = new SessionCompaction({
       registry: this.registry,

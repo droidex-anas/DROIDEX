@@ -29,6 +29,7 @@ function harness() {
   const h = createInteractionsHarness({
     requestOpened: (id, requestId, ask) => needsYou.asked(id, requestId, ask),
     requestClosed: (id, requestId) => needsYou.settled(id, requestId),
+    requestAnswered: (id, requestId) => needsYou.answeredInChat(id, requestId),
   });
   h.addLiveSession('parent');
   h.addLiveSession('child').summary.startedBy = {
@@ -212,6 +213,15 @@ test('nothing is listed for an empty question or an archived chat, and an answer
   });
   // Refused through a restart too, so the next run cannot offer the opposite answer.
   await assert.rejects(s.needsYou.settle(item.id, { decision: 'deny' }), /could not record/);
+  await assert.rejects(
+    s.h.interactions.handle({
+      type: 'approval.respond',
+      appSessionId: 'child',
+      requestId: 'locked',
+      outcome: 'refuse',
+    }),
+    /could not record/,
+  );
   assert.deepEqual(
     s.needsYou.items().map(({ id }) => id),
     [item.id],
@@ -221,6 +231,42 @@ test('nothing is listed for an empty question or an archived chat, and an answer
   assert.equal(await asked, 'refuse');
   await s.restart();
   assert.deepEqual(s.needsYou.items(), []);
+  await s.needsYou.close();
+});
+
+test('a refused answer SQLite will not take back stays listed and is kept once it can be', async (t) => {
+  const s = harness();
+  void s.child.requestApproval(approval('before'));
+  await s.restart();
+  const [item] = s.needsYou.items();
+  assert.ok(item);
+  t.mock.method(s.host, 'deliver', () =>
+    Promise.resolve({ status: 'unavailable', error: 'not running' }),
+  );
+  const put = t.mock.method(NeedsYouStore.prototype, 'put', () => {
+    throw new Error('database is locked');
+  });
+  await assert.rejects(s.needsYou.settle(item.id, { decision: 'deny' }), /could not be reached/);
+  assert.deepEqual(
+    s.published.at(-1)?.map(({ id }) => id),
+    [item.id],
+  );
+  put.mock.restore();
+  await s.restart();
+  assert.deepEqual(
+    s.needsYou.items().map(({ id }) => id),
+    [item.id],
+  );
+  await s.needsYou.close();
+});
+
+test('a child asking anew drops what it asked before a restart, even when the new ask cannot be kept', async () => {
+  const s = harness();
+  void s.child.requestApproval(approval('before'));
+  await s.restart();
+  assert.equal(s.needsYou.items().length, 1);
+  void s.child.requestQuestion([{ index: -1, question: 'Which?', options: [] }]);
+  assert.deepEqual(s.published.at(-1), []);
   await s.needsYou.close();
 });
 

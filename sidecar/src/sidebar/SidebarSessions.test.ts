@@ -12,6 +12,7 @@ import type {
 } from '@droidex/protocol';
 
 import { SidebarSessions, type SidebarHost } from './SidebarSessions.js';
+import { NeedsYouStore } from './needsYouStore.js';
 import { sessionSummary } from '../testing/sessionSummaryFixture.js';
 
 function summary(appSessionId: string, patch: Partial<SessionSummary> = {}): SessionSummary {
@@ -492,7 +493,7 @@ test('answers reach the question a chat waits on, and a plain message is refused
   ]);
 });
 
-test('a chat reads what the chats it started wait on the user for, but cannot approve or answer it', async () => {
+test('a chat reads what the chats it started wait on the user for, but cannot approve or answer it', async (t) => {
   const startedBy = { by: 'chat', appSessionId: 'starter', reportBack: true } as const;
   const questions = [
     { index: 0, question: 'Which API version?', options: [{ label: 'v2' }, { label: 'v3' }] },
@@ -530,6 +531,12 @@ test('a chat reads what the chats it started wait on the user for, but cannot ap
   );
   await assert.rejects(sidebar.send('starter', 'recovered', 'Status?'), /waits on the user/);
   await assert.rejects(sidebar.mark('starter', 'recovered', 'archived'), /waiting on the user/);
+  // A list SQLite cannot read holds the starter too, rather than reading as empty.
+  const all = t.mock.method(NeedsYouStore.prototype, 'all', () => {
+    throw new Error('database is locked');
+  });
+  await assert.rejects(sidebar.mark('recovered', 'starter', 'archived'), /stays in the sidebar/);
+  all.mock.restore();
   assert.deepEqual(calls, []);
   assert.deepEqual(await listed(), ['approving', 'asking', 'recovered']);
   await sidebar.close();

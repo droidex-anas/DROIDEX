@@ -109,6 +109,8 @@ export interface SessionInteractionsDependencies {
   requestOpened?: (appSessionId: string, requestId: string, ask: NeedsYouAsk) => void;
   /** It stopped waiting: answered, cancelled, or its chat closed. */
   requestClosed?: (appSessionId: string, requestId: string) => void;
+  /** The user answers it in its chat; throws to refuse the answer before it goes. */
+  requestAnswered?: (appSessionId: string, requestId: string) => void;
 }
 
 type InteractionCommand = Extract<ClientCommand, { type: 'approval.respond' | 'question.respond' }>;
@@ -139,6 +141,7 @@ export class SessionInteractions {
           });
           return;
         }
+        this.dependencies.requestAnswered?.(cmd.appSessionId, cmd.requestId);
         await this.respondToApproval(
           cmd.appSessionId,
           cmd.requestId,
@@ -149,6 +152,7 @@ export class SessionInteractions {
         return;
       }
       case 'question.respond':
+        this.dependencies.requestAnswered?.(cmd.appSessionId, cmd.requestId);
         this.respondToQuestion(cmd.appSessionId, cmd.requestId, cmd.cancelled, cmd.answers, true);
         return;
     }

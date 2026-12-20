@@ -17,7 +17,7 @@ import { sessionSummary } from './sessionSummaryFixture.js';
 
 interface HarnessOptions extends Pick<
   SessionInteractionsDependencies,
-  'requestOpened' | 'requestClosed'
+  'requestOpened' | 'requestClosed' | 'requestAnswered'
 > {
   autonomyUpdate?: Promise<boolean>;
   /** Holds the provider's switch out of planning until it resolves. */
@@ -84,6 +84,7 @@ export function createInteractionsHarness(options: HarnessOptions = {}) {
     },
     requestOpened: (...args) => options.requestOpened?.(...args),
     requestClosed: (...args) => options.requestClosed?.(...args),
+    requestAnswered: (...args) => options.requestAnswered?.(...args),
   });
   const handlers = (ref: { id: string }) =>
     droidInteractionHandlers(ref, interactions.interactionsFor(ref));

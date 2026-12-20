@@ -63,6 +63,8 @@ export class NeedsYou {
   private readonly retiring = new Set<number>();
   /** Rows from an earlier run taken out of the store while their answer is on its way. */
   private readonly answering = new Map<number, StoredNeedsYou>();
+  /** Rows from an earlier run whose answer was refused and SQLite would not take back yet. */
+  private readonly restoring = new Map<number, StoredNeedsYou>();
   /** Answers on their way to a chat; close waits for them to finish with the store. */
   private readonly deliveries = new Set<Promise<void>>();
   private db: NeedsYouStore | undefined;
@@ -92,13 +94,24 @@ export class NeedsYou {
       this.archived(parent, source)
     )
       return;
-    const id = this.withStore(undefined, (store) => {
-      // A chat asking anew has moved on from what it asked before a restart.
-      this.dropEarlier(store, source);
-      return store.put({ parent, source, requestId, ask, createdAt: Date.now() });
-    });
+    // A chat asking anew has moved on from what it asked before a restart,
+    // even when the new ask cannot be kept.
+    const dropped = this.withStore(false, (store) => this.dropEarlier(store, source));
+    const id = this.withStore(undefined, (store) =>
+      store.put({ parent, source, requestId, ask, createdAt: Date.now() }),
+    );
+    if (id !== undefined) this.live.set(liveKey(source, requestId), id);
+    if (dropped || id !== undefined) this.publish();
+  }
+
+  /** The user answers in the asking chat. Recorded before the answer goes, as from the list, or refused. */
+  answeredInChat(source: string, requestId: string): void {
+    const key = liveKey(source, requestId);
+    const id = this.live.get(key);
     if (id === undefined) return;
-    this.live.set(liveKey(source, requestId), id);
+    const store = this.withStore(undefined, (db) => db);
+    this.record(store, id);
+    this.live.delete(key);
     this.publish();
   }
 
@@ -124,13 +137,17 @@ export class NeedsYou {
   /** An archived or deleted chat asks nothing more, and its starter's list is gone. */
   organizationChanged(): void {
     const dropped = this.withStore(false, (store) => {
-      const gone = [...store.all(), ...this.answering.values()].filter((row) =>
-        this.archived(row.parent, row.source),
-      );
+      const gone = this.shown(store).filter((row) => this.archived(row.parent, row.source));
       for (const row of gone) this.remove(store, row);
       return gone.length > 0;
     });
     if (dropped) this.publish();
+  }
+
+  /** Whether this chat asks or lists anything; assumed so while the store cannot be read. */
+  involves(appSessionId: string): boolean {
+    const rows = this.withStore(undefined, (store) => this.shown(store));
+    return !rows || rows.some((row) => row.source === appSessionId || row.parent === appSessionId);
   }
 
   /** Whether the user, not another chat, has to answer this chat; assumed so for a child chat while the store cannot be read. */
@@ -157,7 +174,9 @@ export class NeedsYou {
   /** The user's answer, from the starter's Needs You. */
   async settle(id: number, answer: NeedsYouAnswer): Promise<void> {
     const found = this.withStore(undefined, (store) => {
-      const row = store.all().find((entry) => entry.id === id && !this.retiring.has(id));
+      const row =
+        store.all().find((entry) => entry.id === id && !this.retiring.has(id)) ??
+        this.restoring.get(id);
       return row && { store, row };
     });
     if (!found) throw new Error('That item was already answered.');
@@ -169,11 +188,7 @@ export class NeedsYou {
     if (row.ask.kind === 'question' && row.ask.questions.length === 0)
       throw new Error('Open the chat to answer it there.');
     // The answer is recorded before it goes, so a later run never offers it again.
-    try {
-      store.remove(row.id);
-    } catch (error) {
-      throw new Error(`Needs You could not record your answer: ${errMsg(error)}`);
-    }
+    if (!this.restoring.delete(row.id)) this.record(store, row.id);
     const key = liveKey(row.source, row.requestId);
     if (this.live.get(key) === row.id) {
       this.live.delete(key);
@@ -205,7 +220,7 @@ export class NeedsYou {
     this.closed = true;
     this.live.clear();
     await Promise.allSettled(this.deliveries);
-    if (this.db) this.retryRetiring(this.db);
+    if (this.db) this.retryPending(this.db);
     this.db?.close();
     this.db = undefined;
   }
@@ -242,12 +257,28 @@ export class NeedsYou {
 
   private putBack(store: NeedsYouStore, row: StoredNeedsYou): void {
     this.answering.delete(row.id);
+    this.restoring.set(row.id, row);
+    this.restore(store, row);
+    this.publish();
+  }
+
+  /** Puts a refused answer's row back; until SQLite takes it, the row stays listed and is tried again on next use. */
+  private restore(store: NeedsYouStore, row: StoredNeedsYou): void {
     try {
       store.put(row);
+      this.restoring.delete(row.id);
     } catch (error) {
-      console.warn(`Needs You could not put back an unanswered item: ${errMsg(error)}`);
+      this.warn(`could not put back an unanswered item: ${errMsg(error)}`);
     }
-    this.publish();
+  }
+
+  private record(store: NeedsYouStore | undefined, id: number): void {
+    try {
+      if (!store) throw new Error('its store is unavailable');
+      store.remove(id);
+    } catch (error) {
+      throw new Error(`Needs You could not record your answer: ${errMsg(error)}`);
+    }
   }
 
   /* Needs You rides on requests, turns and organization changes that are not
@@ -266,7 +297,7 @@ export class NeedsYou {
         }
         this.db = db;
       }
-      this.retryRetiring(this.db);
+      this.retryPending(this.db);
       return use(this.db);
     } catch (error) {
       this.warn(`is unavailable: ${errMsg(error)}`);
@@ -277,7 +308,7 @@ export class NeedsYou {
   private dropEarlier(store: NeedsYouStore, source: string): boolean {
     if (!this.earlier.delete(source)) return false;
     const live = new Set(this.live.values());
-    for (const row of [...store.all(), ...this.answering.values()])
+    for (const row of this.shown(store))
       if (row.source === source && !live.has(row.id)) this.remove(store, row);
     return true;
   }
@@ -286,7 +317,8 @@ export class NeedsYou {
     const key = liveKey(row.source, row.requestId);
     if (this.live.get(key) === row.id) this.live.delete(key);
     // An answer on its way is withdrawn; its row is already out of the store.
-    if (!this.answering.delete(row.id)) this.retire(store, row.id);
+    if (!this.answering.delete(row.id) && !this.restoring.delete(row.id))
+      this.retire(store, row.id);
   }
 
   /** Deletes a settled row; if SQLite refuses, the row stays hidden until a later delete lands. */
@@ -300,15 +332,17 @@ export class NeedsYou {
     }
   }
 
-  private retryRetiring(store: NeedsYouStore): void {
+  private retryPending(store: NeedsYouStore): void {
     for (const id of this.retiring) this.retire(store, id);
+    for (const row of this.restoring.values()) this.restore(store, row);
   }
 
-  /** What the list shows: stored rows not yet retired, and answers on their way. */
+  /** What the list shows: stored rows not yet retired, answers on their way, and refused ones not yet put back. */
   private shown(store: NeedsYouStore): StoredNeedsYou[] {
     return [
       ...store.all().filter((row) => !this.retiring.has(row.id)),
       ...this.answering.values(),
+      ...this.restoring.values(),
     ].sort((a, b) => a.id - b.id);
   }
 

@@ -328,8 +328,7 @@ export class SidebarSessions {
         status === 'working' ||
         WAITING_ON_USER.has(status) ||
         this.host.isBlocked(target) ||
-        this.needsYou.waitsOnUser(target) ||
-        this.needsYou.items().some((item) => item.parentAppSessionId === target)
+        this.needsYou.involves(target)
       )
         throw new Error(`${title} is working or waiting on the user, so it stays in the sidebar.`);
       if (onScreen)
