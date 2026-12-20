@@ -64,7 +64,7 @@ export class NeedsYou {
   private earlier = new Set<string>();
   /** Rows already settled whose delete failed: hidden, and deleted again on next use. */
   private readonly retiring = new Set<number>();
-  /** Rows from an earlier run taken out of the store while their answer is on its way. */
+  /** Rows taken out of the store while their answer is on its way. A live one is left to that answer when its request settles. */
   private readonly answering = new Map<number, StoredNeedsYou>();
   /** Rows from an earlier run whose answer was refused and SQLite would not take back yet. */
   private readonly restoring = new Map<number, StoredNeedsYou>();
@@ -111,7 +111,7 @@ export class NeedsYou {
   answeredInChat(source: string, requestId: string): void {
     const key = liveKey(source, requestId);
     const id = this.live.get(key);
-    if (id === undefined) return;
+    if (id === undefined || this.answering.has(id)) return;
     const store = this.withStore(undefined, (db) => db);
     this.record(store, id);
     this.live.delete(key);
@@ -122,7 +122,7 @@ export class NeedsYou {
   settled(source: string, requestId: string): void {
     const key = liveKey(source, requestId);
     const id = this.live.get(key);
-    if (id === undefined) return;
+    if (id === undefined || this.answering.has(id)) return;
     this.live.delete(key);
     this.withStore(undefined, (store) => {
       this.retire(store, id);
@@ -153,12 +153,11 @@ export class NeedsYou {
     return !rows || rows.some((row) => row.source === appSessionId || row.parent === appSessionId);
   }
 
-  /** Whether the user, not another chat, has to answer this chat; assumed so for a child chat while the store cannot be read. */
-  waitsOnUser(appSessionId: string): boolean {
+  /** Whether the user, not another chat, has to answer this chat: listed here, or assumed for a child chat while the store cannot be read. */
+  waitsOnUser(appSessionId: string): 'listed' | 'assumed' | false {
     const rows = this.withStore(undefined, (store) => this.shown(store));
-    return rows
-      ? rows.some((row) => row.source === appSessionId)
-      : this.parentOf(appSessionId) !== undefined;
+    if (!rows) return this.parentOf(appSessionId) === undefined ? false : 'assumed';
+    return rows.some((row) => row.source === appSessionId) ? 'listed' : false;
   }
 
   items(): NeedsYouItem[] {
@@ -196,7 +195,6 @@ export class NeedsYou {
     // The answer is recorded before it goes, so a later run never offers it again.
     if (!this.restoring.delete(row.id)) this.record(store, row.id);
     if (live) {
-      this.live.delete(key);
       await this.answerLive(row, answer);
       return;
     }
@@ -226,8 +224,11 @@ export class NeedsYou {
     this.db = undefined;
   }
 
-  /** The asking turn still waits, so the answer settles its request as a click in its chat does. */
+  /* The asking turn still waits, so the answer settles its request as a click
+     in its chat does. The item stays listed until the chat takes the answer,
+     and a refusal leaves it on screen with the reason for the next list to drop. */
   private async answerLive(row: StoredNeedsYou, answer: NeedsYouAnswer): Promise<void> {
+    this.answering.set(row.id, row);
     try {
       if ('decision' in answer) {
         // Not taken when it stopped waiting first, or a plan could not leave Spec and was declined.
@@ -236,8 +237,11 @@ export class NeedsYou {
       } else if ('answers' in answer)
         this.host.respondToQuestion(row.source, row.requestId, answer.answers);
     } finally {
-      this.publish();
+      this.answering.delete(row.id);
+      const key = liveKey(row.source, row.requestId);
+      if (this.live.get(key) === row.id) this.live.delete(key);
     }
+    this.publish();
   }
 
   /* The asking turn ended with the run that raised this, so the answer

@@ -10,6 +10,7 @@ import { createCommand, createHarness, queueCreate } from '../testing/sessionLif
 import { sessionSummary } from '../testing/sessionSummaryFixture.js';
 import { deferred } from '../testing/deferred.js';
 import { ReportBack } from './reportBack.js';
+import { ReportBackStore } from './reportBackStore.js';
 
 const startedBy = { by: 'chat' as const, appSessionId: 'owner', reportBack: true };
 
@@ -371,6 +372,24 @@ test('a report the starter accepted while a shutdown closed the run counts as a 
   h.restart().start();
   await h.advance(30_000);
   assert.deepEqual(h.messages, []);
+});
+
+test('an accepted report SQLite would not delete counts as a wake and is never sent again', async (t) => {
+  const h = harness(t);
+  const remove = t.mock.method(ReportBackStore.prototype, 'remove', () => {
+    throw new Error('database is locked');
+  });
+  t.mock.method(console, 'warn', () => undefined);
+  h.finish('child', 'sent once');
+  await h.advance(3_000);
+  assert.equal(h.owner.reportWakes, 1);
+  h.idle();
+  await h.advance(30_000);
+  remove.mock.restore();
+  await h.advance(3_000);
+  h.restart().start();
+  await h.advance(30_000);
+  assert.equal(h.messages.length, 1);
 });
 
 test('a starter that cannot take a delivery keeps its reports, without retrying, until the user writes in it', async (t) => {

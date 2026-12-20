@@ -236,6 +236,11 @@ test('nothing is listed for an empty question or an archived chat, and an answer
     s.needsYou.settle(last.id, { decision: 'approve' }),
     /did not take your answer/,
   );
+  // No list drops the item first, which a window would read as taken.
+  assert.deepEqual(
+    s.published.at(-1)?.map(({ id }) => id),
+    [last.id],
+  );
   assert.equal(await declined, 'cancel');
   await s.restart();
   assert.deepEqual(s.needsYou.items(), []);

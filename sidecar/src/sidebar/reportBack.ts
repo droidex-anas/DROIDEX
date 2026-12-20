@@ -46,6 +46,8 @@ export class ReportBack {
   private readonly ranIn = new Map<string, { report: number; generation: object | undefined }>();
   /** Deliveries awaiting their receipt; close waits for them to settle what they sent. */
   private readonly flushes = new Set<Promise<void>>();
+  /** Reports a delivery sent whose rows SQLite has not deleted yet; never sent again. */
+  private readonly delivered = new Map<number, StoredReport>();
   private db: ReportBackStore | undefined;
   private problem: string | undefined;
   private closed = false;
@@ -153,6 +155,8 @@ export class ReportBack {
     this.inboxes.clear();
     this.ranIn.clear();
     await Promise.all(this.flushes);
+    // A row left behind would be sent again by the next run.
+    if (this.db) this.removeDelivered(this.db);
     this.db?.close();
     this.db = undefined;
   }
@@ -189,6 +193,18 @@ export class ReportBack {
   private remove(store: ReportBackStore, report: StoredReport): void {
     store.remove(report.id);
     if (this.ranIn.get(report.source)?.report === report.id) this.ranIn.delete(report.source);
+  }
+
+  /** A row SQLite keeps is tried again on the next flush and holds up no other report. */
+  private removeDelivered(store: ReportBackStore): void {
+    for (const [id, report] of this.delivered) {
+      try {
+        this.remove(store, report);
+        this.delivered.delete(id);
+      } catch (error) {
+        console.warn(`Could not delete a delivered chat report: ${errMsg(error)}`);
+      }
+    }
   }
 
   /** The report's turn still owns its chat and still reports to this starter. */
@@ -253,14 +269,20 @@ export class ReportBack {
       inbox.due <= Date.now() &&
       ready.every((report) => store.has(report.id) && this.current(report, id));
     try {
+      this.removeDelivered(store);
       // A chat the sidecar cannot find says nothing about the binding: its
       // report stays.
       const pending = store.pending(id).filter((report) => {
+        if (this.delivered.has(report.id)) return false;
         if (!this.host.summary(report.source) || this.current(report, id)) return true;
         this.remove(store, report);
         return false;
       });
-      if (!pending.length) return;
+      // Rows already delivered but not yet deleted wait a settle window, not a busy loop.
+      if (!pending.length) {
+        inbox.due = Date.now() + SETTLE_MS;
+        return;
+      }
       const { rows, hidden } = this.rows([id, ...pending.map((report) => report.source)]);
       // A chat the sidebar hides is archived or deleted: its reports, or every
       // report to it, stop rather than wait for it to show.
@@ -317,11 +339,12 @@ export class ReportBack {
       const receipt = await this.host.deliver(id, [head, ...parts].join('\n\n'), canDeliver);
       // An accepted or unacknowledged dispatch may have reached the harness:
       // never replay it, even when a shutdown closed this run meanwhile.
-      const sent = receipt.status === 'accepted' || receipt.status === 'unknown';
-      if (sent) for (const report of ready) this.remove(store, report);
+      if (receipt.status === 'accepted' || receipt.status === 'unknown')
+        for (const report of ready) this.delivered.set(report.id, report);
       // An accepted one is a wake too, counted before a shutdown closes history.
       if (receipt.status === 'accepted')
         this.host.setReportWakes(id, (this.host.summary(id)?.reportWakes ?? 0) + 1);
+      this.removeDelivered(store);
       // Closed meanwhile: what was not sent stays stored, for the next run.
       if (this.inboxes.get(id) !== inbox) return;
       // The next batch waits its own settle window, not the one already spent.
