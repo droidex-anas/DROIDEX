@@ -139,6 +139,8 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
   private readonly portUsers = new Map<string, number>();
   /** Finished workers whose chat failed to close; promotion stops waiting for their ranges. */
   private readonly unclosedWorkers = new Set<string>();
+  /** Checkouts whose last worker reported but whose chat is still closing. */
+  private readonly closingCheckouts = new Map<string, Promise<void>>();
   private readonly promoting = new Map<string, { again: boolean }>();
   private unsubscribeProjects?: () => void;
   private closed = false;
@@ -1018,20 +1020,29 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
         return { ...attempt, ...(live ? { modelId: live.modelId ?? null } : {}) };
       },
       finished: ({ appSessionId, assignmentId }) => {
+        const worktree = this.findWorker(appSessionId)?.worker.worktree;
         // Let the report handler return before closing its own MCP server.
-        setImmediate(() => {
+        const closing = new Promise<void>((tick) => setImmediate(tick)).then(async () => {
           const worker = this.findWorker(appSessionId)?.worker;
           if (this.closed || worker?.assignmentId !== assignmentId) return;
-          const close =
-            worker.state === 'done'
+          try {
+            await (worker.state === 'done'
               ? this.manager.retireSession(appSessionId)
-              : this.manager.handle({ type: 'session.close', appSessionId });
-          void close.catch((error: unknown) => {
+              : this.manager.handle({ type: 'session.close', appSessionId }));
+          } catch (error) {
             this.failed(projectId, `Could not close ${workerId}: ${String(error)}`);
             this.unclosedWorkers.add(workspaceKey(projectId, workerId));
             this.promoteQueuedWorkers(projectId);
-          });
+          }
         });
+        // The next worker in this checkout starts once this one has stopped.
+        if (worktree) {
+          this.closingCheckouts.set(worktree, closing);
+          void closing.finally(() => {
+            if (this.closingCheckouts.get(worktree) === closing)
+              this.closingCheckouts.delete(worktree);
+          });
+        }
       },
       beginLeadContact: ({ appSessionId, assignmentId }) => {
         if (!appSessionId) return;
@@ -1574,6 +1585,7 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
             `${source?.id ?? input.workerId}'s worktree is gone, so it cannot be continued.`,
           );
         workspace = { worktree: source.worktree, branch: source.branch };
+        await this.closingCheckouts.get(source.worktree);
       } else {
         created = await createThreadWorkspace({
           cwd: record.cwd,

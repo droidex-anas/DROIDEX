@@ -673,11 +673,7 @@ export class ProjectService {
       // A shared checkout is handed over, never worked in by two at once: they
       // would share one index and commit each other's half-done edits.
       const holder = workers.find(
-        (w) =>
-          w !== previous &&
-          w.worktree === worktree &&
-          (w.pendingStart !== undefined ||
-            ['queued', 'working', 'waiting on you'].includes(w.resumeState ?? w.state)),
+        (w) => w !== previous && w.worktree === worktree && this.runsInCheckout(w),
       );
       if (holder)
         throw new Error(
@@ -965,11 +961,31 @@ export class ProjectService {
     return this.change(() => {
       if (!current()) return 'cancelled' as const;
       const record = this.leadRecord(projectId);
-      if (this.autoFixSlots.has(appSessionId) || !this.workerSlots(projectId, record.tasks).free)
+      const workers = workersOf(record.tasks);
+      const index = workers.findIndex((w) => w.appSessionId === appSessionId);
+      const worktree = workers[index]?.worktree;
+      const shares = (w: ProjectWorker, i: number) =>
+        i !== index && !!worktree && w.worktree === worktree;
+      // A later worker took the checkout over, so its fixes are that worker's now.
+      if (workers.some((w, i) => i > index && shares(w, i))) return 'cancelled' as const;
+      if (
+        this.autoFixSlots.has(appSessionId) ||
+        !this.workerSlots(projectId, record.tasks).free ||
+        workers.some((w, i) => shares(w, i) && this.runsInCheckout(w))
+      )
         return 'busy' as const;
       this.autoFixSlots.set(appSessionId, projectId);
       return () => this.autoFixSlots.delete(appSessionId);
     });
+  }
+
+  /** Whether this worker is, or may soon be, running in its checkout. */
+  private runsInCheckout(worker: ProjectWorker): boolean {
+    return (
+      worker.pendingStart !== undefined ||
+      ['queued', 'working', 'waiting on you'].includes(worker.resumeState ?? worker.state) ||
+      (worker.appSessionId !== undefined && this.autoFixSlots.has(worker.appSessionId))
+    );
   }
 
   readyQueuedWorkers(projectId: string, skipped?: ReadonlySet<string>): string[] {

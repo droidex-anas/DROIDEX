@@ -397,7 +397,7 @@ export function leadTools(
           context:
             [
               sharedWorktreeFrom
-                ? `You take over ${sharedWorktreeFrom}'s checkout. Keep their changes and read their handoff first.`
+                ? `You take over ${sharedWorktreeFrom}'s checkout. Keep their changes; git log and git diff show their work.`
                 : undefined,
               input.context?.trim(),
             ]
