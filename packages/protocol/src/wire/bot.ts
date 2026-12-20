@@ -1,0 +1,569 @@
+import { z } from 'zod/v3';
+import {
+  BOT_BLOCKER_KINDS,
+  BOT_CHILD_KINDS,
+  BOT_CHILD_STATES,
+  BOT_COMMITMENT_STATUSES,
+  BOT_DECISION_RESULTS,
+  BOT_DECISION_STATES,
+  BOT_DEPTHS,
+  BOT_EVIDENCE_KINDS,
+  BOT_EVIDENCE_STATES,
+  BOT_HOME_SETTING_FIELDS,
+  BOT_INSTRUCTIONS_LIMIT,
+  BOT_MESSAGE_LIMIT,
+  BOT_NAME_LIMIT,
+  BOT_PERSONALITY_LIMIT,
+  BOT_RECEIPT_STATES,
+  BOT_RESULT_CODES,
+  BOT_SETTING_STATES,
+  BOT_TIMELINE_KINDS,
+  BOT_TOOL_ROLES,
+} from '../bot.js';
+import { GATE_KINDS } from '../projects.js';
+import { githubPrUrl } from '../pullRequests.js';
+import {
+  appSessionIdSchema,
+  boundedInt,
+  finiteNum,
+  nonEmptyStr,
+  nonNegInt,
+  posInt,
+  reasoningEffortSchema,
+  wireId,
+} from './primitives.js';
+import { droidProfileSchema, providerKindSchema } from './providers.js';
+
+// Stable references: a title is never a target.
+export const commitmentIdSchema = z.string().regex(/^c_[\w-]{1,64}$/);
+export const decisionIdSchema = z.string().regex(/^d_[\w-]{1,64}$/);
+
+const chat = appSessionIdSchema;
+const revision = nonNegInt;
+const at = nonNegInt;
+const absolutePath = z
+  .string()
+  .max(4_096)
+  .regex(/^(?:\/|[A-Za-z]:[\\/])/);
+const text = (max: number) => z.string().trim().min(1).max(max);
+
+export const botLoginSchema = z
+  .object({ provider: providerKindSchema, droidProfile: droidProfileSchema.optional() })
+  .strict()
+  .refine((login) => login.droidProfile === undefined || login.provider === 'droid');
+
+export const botHomeSettingsSchema = z.object({
+  login: botLoginSchema,
+  modelId: wireId,
+  reasoningEffort: reasoningEffortSchema.optional(),
+});
+
+const settingStateSchema = z.enum(BOT_SETTING_STATES);
+const homeSettingFieldsSchema = z.record(z.enum(BOT_HOME_SETTING_FIELDS), settingStateSchema);
+
+/**
+ * A model change resets the effort to the new model's default unless the same
+ * request sets one. A login change replaces Home through a checkpoint.
+ */
+const botHomeChangesSchema = z
+  .object({
+    login: botLoginSchema.optional(),
+    modelId: wireId.optional(),
+    reasoningEffort: reasoningEffortSchema.optional(),
+  })
+  .strict()
+  .refine((changes) => Object.keys(changes).length > 0);
+
+const botHomeSchema = z.object({
+  generation: nonNegInt,
+  activeAppSessionId: chat.optional(),
+  settings: botHomeSettingsSchema,
+  settingsRevision: revision,
+  pending: z
+    .object({ requestId: wireId, changes: botHomeChangesSchema, fields: homeSettingFieldsSchema })
+    .optional(),
+  switching: z.object({ target: botHomeSettingsSchema, interrupt: z.boolean() }).optional(),
+  busy: z.boolean(),
+  queued: z.array(z.object({ messageId: wireId, text: z.string(), at })),
+});
+
+const botProfileSchema = z.object({
+  name: text(BOT_NAME_LIMIT).optional(),
+  personality: text(BOT_PERSONALITY_LIMIT).optional(),
+  appearance: text(200).optional(),
+  revision,
+});
+
+const botInstructionsSchema = z.object({
+  text: z.string().max(BOT_INSTRUCTIONS_LIMIT),
+  revision,
+});
+
+const childKindSchema = z.enum(BOT_CHILD_KINDS);
+
+const botDelegationInputSchema = z
+  .object({
+    logins: z.array(z.object({ login: botLoginSchema, enabled: z.boolean() }).strict()),
+    /** The user's choice per kind of work; it wins over routing. */
+    pins: z.array(
+      z
+        .object({
+          kind: childKindSchema,
+          login: botLoginSchema.optional(),
+          modelId: wireId.optional(),
+          reasoningEffort: reasoningEffortSchema.optional(),
+        })
+        .strict(),
+    ),
+    depthModels: z.array(
+      z.object({ login: botLoginSchema, depth: z.enum(BOT_DEPTHS), modelId: wireId }).strict(),
+    ),
+    workspaces: z.array(absolutePath),
+    /** Harnesses with no usage meters may run unattended work. */
+    unmetered: z.boolean(),
+    /** Paid extra usage past a plan's limit may be spent. */
+    extraUsage: z.boolean(),
+    /** Claude Code writers run a shell gated only by a command classifier. */
+    claudeShell: z.boolean(),
+    /** New work stops once any applicable quota window passes this percentage. */
+    quotaShare: boundedInt(1, 100),
+  })
+  .strict();
+
+export const botDelegationSchema = botDelegationInputSchema.extend({ revision });
+
+const gateKindSchema = z.enum(GATE_KINDS);
+
+const botRuleInputSchema = z
+  .object({
+    id: wireId.optional(),
+    gate: gateKindSchema,
+    workspace: absolutePath.optional(),
+    text: text(2_000),
+  })
+  .strict();
+
+export const botRuleSchema = botRuleInputSchema.extend({ id: wireId });
+
+export const botQuotaLineSchema = z.object({
+  login: botLoginSchema,
+  /** The Droid model pool the line applies to; absent for every other harness. */
+  pool: z.enum(['standard', 'core']).optional(),
+  state: z.enum(['below', 'at-line', 'stale', 'unmetered']),
+  usedPercent: finiteNum.min(0).max(100).optional(),
+  resetsAt: at.optional(),
+  observedAt: at.optional(),
+});
+
+export const botHarnessOptionSchema = z.object({
+  provider: providerKindSchema,
+  logins: z.array(z.object({ login: botLoginSchema, label: nonEmptyStr, connected: z.boolean() })),
+  /** Whether each role's capability boundary is proven on this harness, and why not. */
+  roles: z.array(
+    z.object({
+      role: z.enum(BOT_TOOL_ROLES),
+      proven: z.boolean(),
+      scope: z.string(),
+      reason: z.string().optional(),
+    }),
+  ),
+  models: z.array(
+    z.object({
+      id: wireId,
+      displayName: nonEmptyStr,
+      efforts: z.array(reasoningEffortSchema),
+      defaultEffort: reasoningEffortSchema.optional(),
+    }),
+  ),
+});
+
+const decisionSubjectSchema = z.discriminatedUnion('kind', [
+  z.object({
+    kind: z.literal('native-permission'),
+    chat,
+    requestId: wireId,
+    runtime: nonNegInt,
+    target: z.string(),
+  }),
+  z.object({
+    kind: z.literal('gate-request'),
+    chat,
+    toolCallId: wireId,
+    action: z.string(),
+    command: z.string().optional(),
+  }),
+  z.object({
+    kind: z.literal('user-choice'),
+    question: z.string(),
+    options: z.array(z.string()),
+    recommendation: z.string().optional(),
+  }),
+]);
+
+export const botDecisionChoiceSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('approve') }).strict(),
+  z.object({ kind: z.literal('deny') }).strict(),
+  z.object({ kind: z.literal('later') }).strict(),
+  z.object({ kind: z.literal('option'), option: text(2_000) }).strict(),
+  z.object({ kind: z.literal('answer'), text: text(BOT_MESSAGE_LIMIT) }).strict(),
+]);
+
+export const botDecisionSchema = z.object({
+  id: decisionIdSchema,
+  revision,
+  commitmentId: commitmentIdSchema,
+  subject: decisionSubjectSchema,
+  gate: gateKindSchema.optional(),
+  state: z.enum(BOT_DECISION_STATES),
+  settlement: z
+    .object({ by: z.enum(['user', 'rule']), choice: botDecisionChoiceSchema, at })
+    .optional(),
+  result: z.enum(BOT_DECISION_RESULTS).optional(),
+  createdAt: at,
+});
+
+export const botFileRefSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('library'), artifactId: wireId, version: posInt }).strict(),
+  z.object({ kind: z.literal('workspace'), path: absolutePath }).strict(),
+]);
+
+export const botFileRowSchema = z.object({
+  ref: botFileRefSchema,
+  title: z.string(),
+  commitmentId: commitmentIdSchema,
+  chat: chat.optional(),
+  createdAt: at,
+  availability: z.enum(['available', 'missing', 'revoked']),
+});
+
+const botCriterionSchema = z.object({
+  id: wireId,
+  text: z.string(),
+  evidence: z.enum(BOT_EVIDENCE_KINDS),
+  state: z.enum(BOT_EVIDENCE_STATES),
+  /** The fact the sidecar read and what it is bound to: a head SHA, `artifactId@version` or a decision id. */
+  fact: z
+    .object({ evidenceId: wireId, boundTo: z.string(), summary: z.string(), readAt: at })
+    .optional(),
+  addedAfterDispatch: z.literal(true).optional(),
+});
+
+/** An action valid at the row's revision, with its exact target. */
+const botActionSchema = z.discriminatedUnion('command', [
+  z.object({
+    command: z.enum([
+      'bot.commitment.cancel',
+      'bot.commitment.pause',
+      'bot.commitment.resume',
+      'bot.commitment.steer',
+    ]),
+    commitmentId: commitmentIdSchema,
+    revision,
+  }),
+  z.object({ command: z.literal('bot.chat.stop'), chat, epoch: nonNegInt }),
+  z.object({ command: z.literal('bot.decision.settle'), decisionId: decisionIdSchema, revision }),
+]);
+
+export const botActivityRowSchema = z.object({
+  commitmentId: commitmentIdSchema,
+  revision,
+  title: z.string(),
+  sourceMessageId: wireId,
+  status: z.enum(BOT_COMMITMENT_STATUSES),
+  /** Written by the sidecar from events, never by the model. */
+  preview: z.string(),
+  criteria: z.array(botCriterionSchema),
+  blocker: z
+    .object({
+      kind: z.enum(BOT_BLOCKER_KINDS),
+      text: z.string(),
+      decisionId: decisionIdSchema.optional(),
+      chat: chat.optional(),
+    })
+    .optional(),
+  changedAt: at,
+  actions: z.array(botActionSchema),
+  outputs: z.array(botFileRefSchema),
+});
+
+export const botActivityDetailSchema = botActivityRowSchema.extend({
+  source: z.object({ text: z.string(), at }),
+  timeline: z.array(
+    z.object({ at, kind: z.enum(BOT_TIMELINE_KINDS), text: z.string(), chat: chat.optional() }),
+  ),
+  children: z.array(
+    z.object({
+      chat,
+      epoch: nonNegInt,
+      role: z.enum(['reader', 'writer']),
+      kind: childKindSchema,
+      login: botLoginSchema,
+      modelId: wireId,
+      reasoningEffort: reasoningEffortSchema.optional(),
+      state: z.enum(BOT_CHILD_STATES),
+      title: z.string(),
+      branch: nonEmptyStr.optional(),
+    }),
+  ),
+  pullRequests: z.array(
+    z.object({
+      url: z.string().regex(githubPrUrl),
+      head: nonEmptyStr,
+      state: z.enum(['open', 'merged', 'closed']),
+      ci: z.enum(['passed', 'failed', 'pending', 'unknown']),
+      owner: chat.optional(),
+    }),
+  ),
+  decisions: z.array(botDecisionSchema),
+});
+
+export const botHomeMessageSchema = z.discriminatedUnion('kind', [
+  z.object({
+    kind: z.literal('user'),
+    id: wireId,
+    at,
+    text: z.string(),
+    delivery: z.enum(BOT_RECEIPT_STATES),
+  }),
+  z.object({ kind: z.literal('bot'), id: wireId, at, text: z.string(), segment: chat }),
+  /** Where a new Home segment begins, with the settings it started on. */
+  z.object({
+    kind: z.literal('divider'),
+    id: wireId,
+    at,
+    segment: chat,
+    settings: botHomeSettingsSchema,
+  }),
+]);
+
+export const botSnapshotSchema = z.object({
+  botId: wireId,
+  seq: nonNegInt,
+  paused: z.boolean(),
+  profile: botProfileSchema,
+  instructions: botInstructionsSchema,
+  home: botHomeSchema,
+  delegation: botDelegationSchema,
+  rules: z.object({ items: z.array(botRuleSchema), revision }),
+  quota: z.array(botQuotaLineSchema),
+  customize: z.array(botHarnessOptionSchema),
+  /** Open and deferred decisions. */
+  decisions: z.array(botDecisionSchema),
+  activity: z.array(botActivityRowSchema),
+});
+
+export const botEventSchema = z.discriminatedUnion('kind', [
+  z.object({
+    kind: z.literal('changed'),
+    changes: botSnapshotSchema
+      .pick({
+        paused: true,
+        profile: true,
+        instructions: true,
+        home: true,
+        delegation: true,
+        rules: true,
+        quota: true,
+        customize: true,
+      })
+      .partial(),
+  }),
+  z.object({ kind: z.literal('activityChanged'), row: botActivityRowSchema }),
+  z.object({ kind: z.literal('activityRemoved'), commitmentId: commitmentIdSchema }),
+  z.object({ kind: z.literal('homeMessage'), message: botHomeMessageSchema }),
+  z.object({ kind: z.literal('decisionChanged'), decision: botDecisionSchema }),
+  z.object({ kind: z.literal('filesChanged'), rows: z.array(botFileRowSchema) }),
+]);
+
+const request = { requestId: wireId };
+const commitment = { ...request, commitmentId: commitmentIdSchema, revision };
+const expected = { ...request, expectedRevision: revision };
+const optionalText = (max: number) => text(max).nullable().optional();
+
+export const botCommandSchema = z.discriminatedUnion('type', [
+  /** Creates the Bot on the first call. */
+  z.object({ type: z.literal('bot.open'), ...request }).strict(),
+  z.object({ type: z.literal('bot.snapshot'), ...request }).strict(),
+  z.object({ type: z.literal('bot.home.read'), ...request, before: wireId.optional() }).strict(),
+  z
+    .object({ type: z.literal('bot.home.send'), ...request, text: text(BOT_MESSAGE_LIMIT) })
+    .strict(),
+  z.object({ type: z.literal('bot.home.stop'), ...request }).strict(),
+  z
+    .object({
+      type: z.literal('bot.home.updateSettings'),
+      ...expected,
+      expectedGeneration: nonNegInt,
+      changes: botHomeChangesSchema,
+      /** Interrupts a running Home turn instead of waiting for it to end. */
+      interrupt: z.boolean().optional(),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal('bot.activity.list'),
+      ...request,
+      status: z.array(z.enum(BOT_COMMITMENT_STATUSES)).optional(),
+    })
+    .strict(),
+  z
+    .object({ type: z.literal('bot.activity.read'), ...request, commitmentId: commitmentIdSchema })
+    .strict(),
+  z.object({ type: z.literal('bot.files.list'), ...request }).strict(),
+  z.object({ type: z.literal('bot.files.open'), ...request, ref: botFileRefSchema }).strict(),
+  /** A string sets a field, null resets it to the default, and an absent field stays. */
+  z
+    .object({
+      type: z.literal('bot.profile.update'),
+      ...expected,
+      changes: z
+        .object({
+          name: optionalText(BOT_NAME_LIMIT),
+          personality: optionalText(BOT_PERSONALITY_LIMIT),
+          appearance: optionalText(200),
+        })
+        .strict()
+        .refine((changes) => Object.keys(changes).length > 0),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal('bot.instructions.update'),
+      ...expected,
+      text: z.string().max(BOT_INSTRUCTIONS_LIMIT),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal('bot.delegation.update'),
+      ...expected,
+      delegation: botDelegationInputSchema,
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal('bot.rules.update'),
+      ...expected,
+      rules: z.array(botRuleInputSchema),
+    })
+    .strict(),
+  z.object({ type: z.literal('bot.pause'), ...request }).strict(),
+  z.object({ type: z.literal('bot.resume'), ...request }).strict(),
+  z.object({ type: z.literal('bot.commitment.cancel'), ...commitment }).strict(),
+  z.object({ type: z.literal('bot.commitment.pause'), ...commitment }).strict(),
+  z.object({ type: z.literal('bot.commitment.resume'), ...commitment }).strict(),
+  z
+    .object({
+      type: z.literal('bot.commitment.steer'),
+      ...commitment,
+      text: text(BOT_MESSAGE_LIMIT),
+    })
+    .strict(),
+  /** A user stop, which Bot never resumes. */
+  z.object({ type: z.literal('bot.chat.stop'), ...request, chat, epoch: nonNegInt }).strict(),
+  z
+    .object({
+      type: z.literal('bot.decision.settle'),
+      ...request,
+      decisionId: decisionIdSchema,
+      revision,
+      choice: botDecisionChoiceSchema,
+    })
+    .strict(),
+]);
+
+const reply = { requestId: wireId };
+
+const botResultSchema = z.discriminatedUnion('ok', [
+  z.object({ type: z.literal('bot.result'), ...reply, ok: z.literal(true), seq: nonNegInt }),
+  z.object({
+    type: z.literal('bot.result'),
+    ...reply,
+    ok: z.literal(false),
+    code: z.enum(BOT_RESULT_CODES),
+    message: nonEmptyStr,
+    /** What a stale request should have named; nothing changed. */
+    current: z
+      .object({
+        revision: revision.optional(),
+        epoch: nonNegInt.optional(),
+        generation: nonNegInt.optional(),
+        text: z.string().optional(),
+      })
+      .optional(),
+  }),
+]);
+
+const fileOpenedBase = { type: z.literal('bot.files.opened'), ...reply, ref: botFileRefSchema };
+
+/** Replies to `bot.*` commands, and `bot.batch`: one per store commit, `seq` up by exactly one. */
+export const botServerEventTable = {
+  'bot.snapshot': z.object({
+    type: z.literal('bot.snapshot'),
+    ...reply,
+    snapshot: botSnapshotSchema,
+  }),
+  'bot.home.page': z.object({
+    type: z.literal('bot.home.page'),
+    ...reply,
+    messages: z.array(botHomeMessageSchema),
+    nextCursor: wireId.optional(),
+  }),
+  'bot.home.queued': z.object({ type: z.literal('bot.home.queued'), ...reply, messageId: wireId }),
+  'bot.home.settings': z.object({
+    type: z.literal('bot.home.settings'),
+    ...reply,
+    fields: homeSettingFieldsSchema,
+    confirmed: botHomeSettingsSchema,
+  }),
+  'bot.activity.rows': z.object({
+    type: z.literal('bot.activity.rows'),
+    ...reply,
+    seq: nonNegInt,
+    rows: z.array(botActivityRowSchema),
+  }),
+  'bot.activity.detail': z.object({
+    type: z.literal('bot.activity.detail'),
+    ...reply,
+    seq: nonNegInt,
+    detail: botActivityDetailSchema,
+  }),
+  'bot.files.rows': z.object({
+    type: z.literal('bot.files.rows'),
+    ...reply,
+    seq: nonNegInt,
+    rows: z.array(botFileRowSchema),
+  }),
+  'bot.files.opened': z.discriminatedUnion('availability', [
+    z.object({
+      ...fileOpenedBase,
+      availability: z.literal('available'),
+      /** The file to open, for a workspace ref; a Library ref opens by its id and version. */
+      path: absolutePath.optional(),
+      /** The workspace file differs from what Bot recorded. */
+      changedSince: z.literal(true).optional(),
+    }),
+    z.object({ ...fileOpenedBase, availability: z.literal('missing') }),
+    z.object({ ...fileOpenedBase, availability: z.literal('revoked') }),
+  ]),
+  'bot.result': botResultSchema,
+  'bot.batch': z.object({
+    type: z.literal('bot.batch'),
+    botId: wireId,
+    seq: posInt,
+    events: z.array(botEventSchema).min(1),
+  }),
+};
+
+export const botServerEventSchema = z.union([
+  botServerEventTable['bot.snapshot'],
+  botServerEventTable['bot.home.page'],
+  botServerEventTable['bot.home.queued'],
+  botServerEventTable['bot.home.settings'],
+  botServerEventTable['bot.activity.rows'],
+  botServerEventTable['bot.activity.detail'],
+  botServerEventTable['bot.files.rows'],
+  botServerEventTable['bot.files.opened'],
+  botServerEventTable['bot.result'],
+  botServerEventTable['bot.batch'],
+]);

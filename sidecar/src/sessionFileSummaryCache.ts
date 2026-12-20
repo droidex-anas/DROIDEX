@@ -92,7 +92,7 @@ function hasRequiredSummaryFields(summary: Record<string, unknown>): boolean {
     // A row cached before the provider binding existed is rebuilt from its
     // session file rather than published without one.
     oneOf(provider, PROVIDER_KINDS) &&
-    oneOf(sessionPurpose, ['chat', 'design', 'mission-control']) &&
+    oneOf(sessionPurpose, ['chat', 'design', 'mission-control', 'bot']) &&
     oneOf(interactionMode, ['auto', 'spec', 'agi']) &&
     oneOf(role, ['primary', 'user']) &&
     oneOf(autonomy, ['off', 'low', 'medium', 'high']) &&

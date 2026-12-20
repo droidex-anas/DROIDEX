@@ -470,6 +470,16 @@ function storedStarter(value: unknown): Pick<SessionSummary, 'startedBy'> {
       };
     if (starter.by === 'outside' && 'clientId' in starter && typeof starter.clientId === 'string')
       return { startedBy: { by: 'outside', clientId: starter.clientId } };
+    if (
+      starter.by === 'bot' &&
+      'botId' in starter &&
+      typeof starter.botId === 'string' &&
+      'commitmentId' in starter &&
+      typeof starter.commitmentId === 'string'
+    )
+      return {
+        startedBy: { by: 'bot', botId: starter.botId, commitmentId: starter.commitmentId },
+      };
   }
   throw new Error('Stored chat starter is invalid. Restore the history database.');
 }
@@ -723,7 +733,8 @@ function contextAccuracy(value: unknown): SessionSummary['contextAccuracy'] | un
 }
 
 function sessionPurpose(value?: string): SessionSummary['sessionPurpose'] | undefined {
-  if (value === 'chat' || value === 'design' || value === 'mission-control') return value;
+  if (value === 'chat' || value === 'design' || value === 'mission-control' || value === 'bot')
+    return value;
   return undefined;
 }
 

@@ -4,8 +4,10 @@ import type { ServerEvent, ServerWireMessage } from '../events.js';
 import { NATIVE_IMPORT_PROVIDERS } from '../environment.js';
 import { SECRET_SERVICES, SECRET_STATUSES } from '../secrets.js';
 import { automationBridgeEventSchema, automationSnapshotSchema } from './automations.js';
+import { isBotToolSet, type BotToolSet } from '../bot.js';
+import { botServerEventTable, commitmentIdSchema } from './bot.js';
 import { canvasEventSchema } from './canvas.js';
-import { finiteNum, nonEmptyStr, nonNegInt, plainRecord, posInt } from './primitives.js';
+import { finiteNum, nonEmptyStr, nonNegInt, plainRecord, posInt, wireId } from './primitives.js';
 import { PROJECT_TOOL_SETS } from '../projects.js';
 import {
   projectFileResultSchema,
@@ -111,6 +113,7 @@ const sessionSummarySchema = z
     resumeId: z.string().optional(),
     canvasTools: z.enum(['v2', 'none']).optional(),
     projectTools: z.enum(PROJECT_TOOL_SETS).optional(),
+    botTools: z.custom<BotToolSet>(isBotToolSet).optional(),
     reportsHeld: z.literal(true).optional(),
     startedBy: z
       .discriminatedUnion('by', [
@@ -121,6 +124,7 @@ const sessionSummarySchema = z
           coPiloted: z.literal(true).optional(),
         }),
         z.object({ by: z.literal('outside'), clientId: z.string() }),
+        z.object({ by: z.literal('bot'), botId: wireId, commitmentId: commitmentIdSchema }),
       ])
       .optional(),
     projectThread: z.literal(true).optional(),
@@ -138,7 +142,18 @@ const sessionSummarySchema = z
     (s) =>
       s.droidProfile === undefined ||
       (s.provider === 'droid' && droidProfileSchema.safeParse(s.droidProfile).success),
-  );
+  )
+  .refine((s) => s.botTools === undefined || botToolsMatchSession(s.botTools, s));
+
+// Home tools belong to a Bot Home segment; reader and writer tools to a chat the Bot started.
+function botToolsMatchSession(
+  tools: BotToolSet,
+  session: { sessionPurpose: string; startedBy?: { by: string } | undefined },
+): boolean {
+  if (tools.startsWith('home-'))
+    return session.sessionPurpose === 'bot' && session.startedBy === undefined;
+  return session.startedBy?.by === 'bot';
+}
 
 const childSessionSummarySchema = z.object({
   parentAppSessionId: z.string(),
@@ -348,6 +363,8 @@ const transcriptEventSchema = z
     transient: z.literal(true).optional(),
     forkPointId: z.string().optional(),
     steerId: z.string().optional(),
+    deliveryId: wireId.optional(),
+    answeredBy: z.object({ kind: z.literal('bot'), homeGeneration: nonNegInt }).optional(),
     sideChatReplies: z.array(z.string()).optional(),
     canvasFrames: z.array(z.string()).optional(),
     canvasComponents: z.array(z.string()).optional(),
@@ -366,7 +383,9 @@ const transcriptEventSchema = z
           typeof e.text === 'string' &&
           e.author === undefined &&
           (e.spoken === undefined || e.spoken === false))),
-  );
+  )
+  // A Bot delivery id or a Bot answer marks a user row only.
+  .refine((e) => (e.deliveryId === undefined && e.answeredBy === undefined) || e.author === 'user');
 
 const permissionRequestSchema = z
   .object({
@@ -839,6 +858,7 @@ const serverEventTable: Record<ServerEvent['type'], z.ZodTypeAny> = {
     defaultVoice: z.string().optional(),
   }),
   'voice.error': appAndMessage,
+  ...botServerEventTable,
   ...libraryEventTable,
 };
 

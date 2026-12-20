@@ -240,7 +240,9 @@ function outsideStarter(caller: OutsideCaller, requested: ChatStartInput): Start
 /** An outside agent counts as one starter across all its terminals: they share one token. */
 function sameStarter(a: StartedBy, b: StartedBy): boolean {
   if (a.by === 'chat') return b.by === 'chat' && a.appSessionId === b.appSessionId;
-  return b.by === 'outside' && a.clientId === b.clientId;
+  if (a.by === 'outside') return b.by === 'outside' && a.clientId === b.clientId;
+  // The Bot counts its own children; sidebar delegation never does.
+  return false;
 }
 
 async function cutWorktree(cwd: string, title: string, branch: string) {

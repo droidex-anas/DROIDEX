@@ -166,6 +166,24 @@ test('a chat keeps its starter across restart and takeover only turns off report
   }
 });
 
+test('a Bot child keeps its starter and a Home segment its purpose across restart', () => {
+  const startedBy = { by: 'bot' as const, botId: 'bot-1', commitmentId: 'c_1' };
+  const first = new HistoryIndex();
+  persistTestSummaries([
+    { ...summary('bot-child', ''), startedBy },
+    { ...summary('bot-home', ''), sessionPurpose: 'bot' },
+  ]);
+  first.close();
+  const reopened = new HistoryIndex();
+  try {
+    const { patches } = reopened.summaryPatchesAndHidden();
+    assert.deepEqual(patches.get('bot-child')?.startedBy, startedBy);
+    assert.equal(patches.get('bot-home')?.sessionPurpose, 'bot');
+  } finally {
+    reopened.close();
+  }
+});
+
 test('profile bindings survive restart and provider replacement and cannot switch accounts', () => {
   const stored = summary('alt-bound-chat', join(home, 'workspace-alt'));
   const first = new HistoryIndex();
