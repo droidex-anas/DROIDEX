@@ -355,6 +355,11 @@ export function leadTools(
         throw new Error(
           `Restart ${previous.id} in its own worktree as ${previous.label} on ${names[previous.harness]}. Omit role, harness and review_of.`,
         );
+      // A restart opens a new chat, and the PR watch the user turned on lives in the old one.
+      if (previous.appSessionId && port.prAutoFix?.status(previous.appSessionId)?.enabled)
+        throw new Error(
+          `Auto-fix is on for ${previous.id}'s pull request and fixes it in ${previous.id}'s chat. Leave the fixes to it, or ask the user to turn Auto-fix off before restarting ${previous.id}.`,
+        );
     }
     const workerId = previous?.id ?? nextWorkerId(record.tasks);
     let reviewBase: string | undefined;

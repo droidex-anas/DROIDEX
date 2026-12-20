@@ -42,7 +42,7 @@ test('a conflicting workspace or an edited brief prevents binding a new session'
     await bind(assignment);
     return assignment;
   };
-  await call('start_agent', { ...start, task: 'T2' }, /already uses this worktree/);
+  await call('start_agent', { ...start, task: 'T2' }, /still working in this checkout/);
   assert.equal(service.read(id).tasks[1].state, 'planned');
   await call('interrupt_agent', { task: 'T1', mode: 'end', reason: 'Edit brief' });
   const edit = first.content.replace('Implement the change', 'Revise notes');

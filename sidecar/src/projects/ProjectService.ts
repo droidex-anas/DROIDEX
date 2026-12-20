@@ -643,10 +643,18 @@ export class ProjectService {
           workers.some((w) => w !== previous && w.appSessionId === appSessionId))
       )
         throw new Error(`${taskId} needs a worker session of its own.`);
-      const other = workers.find((w) => w !== previous && w.worktree === worktree);
+      // Only Projects from before one checkout per worker share a checkout; its workers take turns.
+      const other = workers.find(
+        (w) =>
+          w !== previous &&
+          w.worktree === worktree &&
+          (w.pendingStart !== undefined ||
+            (w.state !== 'done' && w.state !== 'paused' && w.state !== 'stopped') ||
+            (w.appSessionId !== undefined && this.autoFixSlots.has(w.appSessionId))),
+      );
       if (other)
         throw new Error(
-          `${other.id} already uses this worktree. Start ${taskId} in its own worktree.`,
+          `${other.id} is still working in this checkout. Start ${workerId} once it is done.`,
         );
       const admission = this.workerSlots(projectId, tasks, launch.skipped).admission(workerId);
       if ((admission.state === 'working') !== (appSessionId !== undefined))
