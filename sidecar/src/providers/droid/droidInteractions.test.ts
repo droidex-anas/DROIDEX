@@ -201,10 +201,8 @@ test('a Droid script of Canvas calls proceeds, and one with a command asks once'
   assert.equal(approvalRequests(harness.emitted).length, 2);
 });
 
-test('a Droid script uses its nested calls for edits-only and lead approval', async () => {
+test('a Droid script uses its nested calls for edits-only approval', async () => {
   const harness = createInteractionsHarness();
-  const lead = harness.addLiveSession('lead');
-  lead.summary.autonomy = 'high';
   harness.addLiveSession('worker').summary.autonomy = 'low';
   const workerRef = { id: 'worker', autonomy: 'low' as const };
   const lowAsk = harness.permissionHandler(workerRef);
@@ -219,14 +217,11 @@ test('a Droid script uses its nested calls for edits-only and lead approval', as
   assert.equal(unexpected, undefined);
   assert.equal(await automatic, ToolConfirmationOutcome.ProceedOnce);
 
-  const delegated = Promise.resolve(harness.permissionHandler({ id: 'worker' })(editOnly));
+  const asked = Promise.resolve(harness.permissionHandler({ id: 'worker' })(editOnly));
   const editRequest = latestApprovalRequest(harness.emitted);
   assert.equal(editRequest.kind, 'edit');
-  assert.equal(
-    await harness.interactions.approveFor('lead', 'worker', editRequest.requestId, 'allow'),
-    true,
-  );
-  assert.equal(await delegated, ToolConfirmationOutcome.ProceedOnce);
+  await harness.interactions.respondToApproval('worker', editRequest.requestId, 'proceed_once');
+  assert.equal(await asked, ToolConfirmationOutcome.ProceedOnce);
 
   const command = scriptCall('Execute', { type: 'exec', fullCommand: 'ls', command: 'ls' });
   const mixed = Promise.resolve(lowAsk(droidScriptPermission([edit, command])));

@@ -71,7 +71,6 @@ function selectAcpPermissionOption(
 }
 
 interface AcpPermissionApprovalOptions {
-  provider: AcpProviderKind;
   appSessionId: string;
   toolCall: RequestPermissionRequest['toolCall'];
   options: RequestPermissionRequest['options'];
@@ -83,7 +82,6 @@ interface AcpPermissionApprovalOptions {
   signature?: string;
   mcpTools?: ProviderApprovalRequest['mcpTools'];
   autoApprove?: boolean;
-  allows?: (autonomy: Autonomy) => boolean;
   interactions: ProviderInteractions;
   signal: AbortSignal;
 }
@@ -112,9 +110,6 @@ export async function resolveAcpPermissionApproval(
         ...(canAlwaysAllow && params.signature ? { signature: params.signature } : {}),
         ...(params.mcpTools ? { mcpTools: params.mcpTools } : {}),
         signal: params.signal,
-        canApproveFor: (actor) =>
-          actor.provider === params.provider &&
-          (params.allows?.(actor.autonomy) ?? acpAutonomyAllows(params.kind, actor.autonomy)),
       });
   if (isCancelled() || outcome === 'cancel') return ACP_CANCELLED_PERMISSION;
   return selectAcpPermissionOption(

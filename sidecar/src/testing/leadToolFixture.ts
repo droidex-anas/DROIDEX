@@ -138,7 +138,7 @@ export async function project(t: TestContext, initialTasks: ProjectTask[] = []) 
       return Promise.resolve('now');
     },
     answeredRequest: () => undefined,
-    answerWorker: () => Promise.resolve(undefined),
+    answerWorker: () => undefined,
     interruptWorker(appSessionId, mode) {
       if (mode === 'end') {
         for (const [workerId, worker] of workers) {

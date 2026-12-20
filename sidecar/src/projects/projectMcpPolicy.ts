@@ -26,6 +26,7 @@ export const LEAD_TOOL_NAMES = [
   'pr_watch_status',
   'set_wake',
   'ask_user',
+  'close_question',
   'notify_user',
   'rescue',
   'move_task',

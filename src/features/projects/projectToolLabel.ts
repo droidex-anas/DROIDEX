@@ -122,6 +122,8 @@ function labelTool(
       return args.task
         ? phrase(failed, ASKED, 'you about', task)
         : phrase(failed, ASKED, 'you a question');
+    case 'close_question':
+      return phrase(failed, ['Closed', 'Closing', 'close'], 'a question you answered');
     case 'notify_user':
       if (args.kind === 'blocker')
         return phrase(failed, ['Flagged', 'Flagging', 'flag'], 'a blocker on', task);

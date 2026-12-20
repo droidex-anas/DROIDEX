@@ -21,7 +21,7 @@ test('only the worker can request a user gate', () => {
 });
 
 test('new chats use current Project tools while persisted versions retain their role', () => {
-  assert.equal(projectToolSet('lead'), 'lead-5');
+  assert.equal(projectToolSet('lead'), 'lead-6');
   assert.equal(projectToolSet('worker'), 'worker-5');
   assert.equal(projectToolSet('rescue'), 'rescue-1');
   for (const projectTools of PROJECT_TOOL_SETS)

@@ -50,6 +50,7 @@ function createSidecarSupervisor(options) {
   let bridgeInfo = null;
   let canvasExportToken = null;
   let pendingStart = null;
+  let initialEnvReady = options.initialEnvReady;
   let activeRun = null;
   let lifecycle = 'stopped';
   let processAlive = false;
@@ -155,6 +156,17 @@ function createSidecarSupervisor(options) {
     if (bridgeInfo && isLiveChild(child)) return Promise.resolve(bridgeInfo);
     cancelRestart?.();
     cancelRestart = null;
+    if (initialEnvReady) {
+      const queuedStart = initialEnvReady.then(() => {
+        initialEnvReady = null;
+        if (pendingStart !== queuedStart) throw new Error('Sidecar startup was cancelled.');
+        pendingStart = null;
+        return spawnSidecar();
+      });
+      pendingStart = queuedStart;
+      setLifecycle('starting');
+      return queuedStart;
+    }
     return spawnSidecar();
   }
 

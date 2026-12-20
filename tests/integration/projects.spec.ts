@@ -219,16 +219,16 @@ test('a task waiting on the user keeps its workers and outputs in the panel whil
   const panel = page.getByTestId('project-panel');
   const needsYou = panel.getByTestId('project-needs-you');
   await expect(needsYou.getByTestId('project-task')).toHaveCount(1);
+  // The row shows who has the task now; the finished run's report stays in Outputs.
   const workers = needsYou.getByTestId('project-worker');
-  await expect(workers).toHaveCount(2);
+  await expect(workers).toHaveCount(1);
   await expect(
     panel
       .getByRole('region', { name: 'Outputs' })
       .getByRole('button', { name: 'Open Tokenizer report' }),
   ).toBeVisible();
-  // Faces keep the task's order of workers: the second is the one that finished.
-  await workers.nth(1).click();
-  await expect(panel.getByTestId('project-worker-detail')).toContainText('Done');
+  await workers.click();
+  await expect(panel.getByTestId('project-worker-detail')).toContainText('Waiting for you');
 });
 
 test('deleting asks first, and Cancel gives focus back to the project menu', async ({ page }) => {

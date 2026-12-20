@@ -128,7 +128,7 @@ test('the first wake starts the lead with it as its first prompt, and later wake
   const leadId = projects.find(id)?.lead.appSessionId;
   assert.ok(leadId);
   assert.equal(h.manager.sessionSummary(leadId)?.autonomy, 'high');
-  assert.equal(h.manager.sessionSummary(leadId)?.projectTools, 'lead-5');
+  assert.equal(h.manager.sessionSummary(leadId)?.projectTools, 'lead-6');
   assert.deepEqual(served.get('lead')?.caller, { projectId: id, role: 'lead' });
 
   const [project] = h.runtime.createCalls[0]?.mcpServers ?? [];

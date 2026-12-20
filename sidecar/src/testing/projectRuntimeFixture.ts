@@ -83,7 +83,6 @@ export async function projectRuntime(
       handle: (command) => h.handle(command),
       retireSession: (id) => h.manager.retireSession(id),
       interruptProjectTurn: (id) => h.manager.interruptProjectTurn(id),
-      approveFor: (...args) => h.manager.approveFor(...args),
       answerQuestion: (...args) => h.manager.answerQuestion(...args),
       setChatModel: (...args) => h.manager.setChatModel(...args),
       whenSessionsKnown: () => historyLoaded.promise.then(() => h.manager.whenSessionsKnown()),

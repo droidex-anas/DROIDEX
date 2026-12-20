@@ -81,23 +81,17 @@ test('a gated working worker accepts a manual turn but cannot automatically cont
   await flush();
 });
 
-test('a readable worker permission wakes the lead, which can allow once or deny', async (t) => {
-  const { call, record, ask, flush } = await gateWorker(t);
-  for (const decision of ['allow', 'deny']) {
-    const pending = ask(decision, 'git status');
-    await flush();
-    assert.equal(record().inbox[0]?.nativeRequest?.requestId, decision);
-    assert.deepEqual(record().waiting, []);
-    assert.match(await call('list_agents', {}), /"gated":false/);
-    await call('answer_agent', { task: 'T1', request_id: decision, decision });
-    assert.equal(await pending, decision === 'allow' ? 'proceed_once' : 'refuse');
-    await flush();
-    assert.deepEqual(record().inbox, []);
-  }
+test('a worker step no gate holds runs once without waking the lead', async (t) => {
+  const { record, ask, flush, runtime } = await gateWorker(t);
+  const wake = t.mock.method(runtime['projects'], 'notifyWorkerPrompt');
+  assert.equal(await ask('inspect', 'git status'), 'proceed_once');
+  await flush();
+  assert.equal(wake.mock.callCount(), 0);
+  assert.deepEqual(record().waiting, []);
 });
 
 test('only the user can answer gated and opaque prompts, including pushes to origin HEAD', async (t) => {
-  const { call, record, ask, flush, answer, runtime, id, appSessionId } = await gateWorker(t);
+  const { call, record, ask, flush, answer, runtime, id } = await gateWorker(t);
   for (const [kind, command, decision] of [
     ['deploy', 'vercel --prod', 'Approve'],
     ['merge-to-main', 'git push origin trunk', 'Deny'],
@@ -114,7 +108,7 @@ test('only the user can answer gated and opaque prompts, including pushes to ori
     assert.match(await call('list_agents', {}), /"gated":true/);
     const refusal = await call(
       'answer_agent',
-      { task: 'T1', request_id: kind, decision: 'allow' },
+      { task: 'T1', request_id: kind, option: 'Approve' },
       /waits for the user/,
     );
     assert.equal(
@@ -122,10 +116,6 @@ test('only the user can answer gated and opaque prompts, including pushes to ori
       command
         ? `This is a gated step (${kind}: \`${command}\`). It waits for the user in Waiting on you.`
         : "DROIDEX can't read what T1's harness is asking, so it waits for the user.",
-    );
-    await assert.rejects(
-      runtime['answerWorker']('lead', appSessionId, kind, { decision: 'deny' }, () => true),
-      /waits for the user/,
     );
     await answer(decision);
     assert.equal(await pending, decision === 'Approve' ? 'proceed_once' : 'refuse');

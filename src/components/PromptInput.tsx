@@ -130,6 +130,7 @@ import { Tooltip } from './ui/Tooltip';
 import { Popover } from './ui/Popover';
 import { LazyBoundary } from './ui/LazyBoundary';
 import { AUTONOMY_LABELS, missionStartAllowed } from '../lib/autonomy';
+import { isProjectWorker } from '../lib/listedChats';
 import {
   buildVisibleChildSettingsTarget,
   childSettingsReadinessLabel,
@@ -369,6 +370,17 @@ function resolvePromptPlaceholder(options: {
 function resolveSendButtonTitle(appUpdateInstalling: boolean, runtimeReady: boolean): string {
   if (appUpdateInstalling) return 'Installing DROIDEX update';
   return runtimeReady ? 'This child transcript is read-only' : 'Agent runtime is unavailable';
+}
+
+// An autonomy the user cannot change from this composer, shown in place of the picker.
+function ReadOnlyAutonomy({ label, tooltip }: { label: string; tooltip: string }) {
+  return (
+    <Tooltip label={tooltip}>
+      <span className="flex h-control-sm shrink-0 items-center px-2.5 text-label text-muted">
+        {label}
+      </span>
+    </Tooltip>
+  );
 }
 
 function resolveModelPickerTitle(
@@ -1849,22 +1861,28 @@ export default function PromptInput({
     fieldInsets = VOICE_ROW_FIELD_INSETS;
   }
 
-  // Autonomy: read-only for a targeted child, live control for an open session,
-  // draft override before a session exists.
+  // Autonomy: read-only for a targeted child and for a Project worker, whose
+  // Project sets it; live control for an open session, draft override before a
+  // session exists.
   const autonomyControl = (() => {
     if (targetChild) {
       return (
-        <Tooltip
-          label={
+        <ReadOnlyAutonomy
+          label={targetChild.autonomy ? AUTONOMY_LABELS[targetChild.autonomy] : 'Provider managed'}
+          tooltip={
             targetChild.autonomy
               ? `Child session autonomy: ${AUTONOMY_LABELS[targetChild.autonomy]}`
               : 'Child autonomy is managed by the provider until the session is opened'
           }
-        >
-          <span className="flex h-control-sm shrink-0 items-center px-2.5 text-label text-muted">
-            {targetChild.autonomy ? AUTONOMY_LABELS[targetChild.autonomy] : 'Provider managed'}
-          </span>
-        </Tooltip>
+        />
+      );
+    }
+    if (activeSession && isProjectWorker(activeSession)) {
+      return (
+        <ReadOnlyAutonomy
+          label={AUTONOMY_LABELS[activeSession.autonomy]}
+          tooltip="Routine steps run on their own. Merging to main, deploying, deleting outside its worktree, payments and messages outside the team wait for you."
+        />
       );
     }
     if (!showsAutonomy) return null;

@@ -39,13 +39,7 @@ import {
   type ApprovalGate,
 } from './gateApproval.js';
 import { classifyHarnessFailure, type HarnessFailure } from './harnessFailures.js';
-import {
-  launchWorker,
-  staleReason,
-  workerModel,
-  type LeadToolPort,
-  type NoteDelivery,
-} from './leadTools.js';
+import { launchWorker, staleReason, workerModel, type LeadToolPort } from './leadTools.js';
 import { parsePortRange, portRangeEnv, PortRanges, type PortRange } from './portRanges.js';
 import type { ProjectRole } from './projectMcpPolicy.js';
 import { createProjectMcpServer } from './projectMcpServer.js';
@@ -93,7 +87,6 @@ type Manager = Pick<
   | 'retireSession'
   | 'interruptProjectTurn'
   | 'chatGeneration'
-  | 'approveFor'
   | 'answerQuestion'
   | 'whenSessionsKnown'
   | 'harnessLimits'
@@ -677,12 +670,14 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
     );
     if (!permission) return;
     const { gate, summary, requestId } = permission;
+    // No gate holds this step. The gate check was its review, so it runs once
+    // without waking the lead.
     if (gate === 'none') {
-      this.wakeForWorkerPrompt(
-        appSessionId,
-        requestId,
-        `is asking for permission (${requestId}): ${summary}\nCheck list_agents and reply with answer_agent.`,
-      );
+      void this.manager.projectInteractions
+        .respondToApproval(appSessionId, requestId, 'proceed_once')
+        .catch((error: unknown) => {
+          console.error(`Could not allow ${appSessionId}'s request ${requestId}:`, error);
+        });
       return;
     }
     const worker = this.findWorker(appSessionId);
@@ -1419,8 +1414,9 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
       },
       answeredRequest: (appSessionId, requestId) =>
         this.answered.get(`${appSessionId}/${requestId}`),
-      answerWorker: (appSessionId, requestId, answer) =>
-        this.answerWorker(session.id, appSessionId, requestId, answer, isCurrent),
+      answerWorker: (appSessionId, requestId, answer) => {
+        this.answerWorker(appSessionId, requestId, answer, isCurrent);
+      },
       interruptWorker: (appSessionId, mode) => this.interruptWorker(appSessionId, mode, isCurrent),
       hasTranscript: (appSessionId) => this.hasTranscript(appSessionId),
       rescue: (taskId, worker) => this.startRescue(projectId, taskId, worker, undefined, isCurrent),
@@ -1633,7 +1629,10 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
         modelId: input.model,
         ...(input.effort ? { reasoningEffort: input.effort } : {}),
         ...(input.profile ? { droidProfile: input.profile } : {}),
-        autonomy: 'medium',
+        // Claude's medium is its auto mode, whose model checker refuses every
+        // shell call while it is rate-limited. At full access DROIDEX's own
+        // review hook still turns gated actions into Project approvals.
+        autonomy: input.harness === 'claude' ? 'high' : 'medium',
         cwd: assignment.worktree,
         project: { projectId, role: 'worker', taskId: input.taskId, workerId: input.workerId },
       },
@@ -1676,85 +1675,44 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
     );
   }
 
-  private async answerWorker(
-    lead: string,
+  private answerWorker(
     appSessionId: string,
     requestId: string,
     answer: Answer,
     isCurrent: () => boolean,
-  ): Promise<{ noteDelivery: NoteDelivery } | undefined> {
+  ): void {
     if (!isCurrent()) throw new Error('This lead was replaced. Nothing was answered.');
-    const generation = this.manager.chatGeneration(appSessionId);
-    let landed: boolean;
-    if ('decision' in answer) {
-      const permission = this.permissions(appSessionId).find(
-        (item) => item.requestId === requestId,
-      );
-      if (!permission) throw new Error('That request was already answered.');
-      if (permission.gate !== 'none') throw new Error('That step waits for the user.');
-      landed = await this.manager.approveFor(lead, appSessionId, requestId, answer.decision, {
-        projectLead: true,
-      });
-    } else {
-      const asked = this.questions.get(appSessionId)?.get(requestId)?.questions;
-      if (!asked?.length) throw new Error('That question is no longer waiting.');
-      const words = 'option' in answer ? answer.option : answer.text;
-      const replies = asked.length === 1 ? [words] : words.split(/\r?\n/);
-      if (
-        replies.length > asked.length ||
-        asked.some((field, i) => {
-          if ('optional' in field && field.optional) return false;
-          const reply = replies.at(i);
-          return (
-            reply === undefined ||
-            (!reply.trim() && !field.options.some((opt) => opt.label === reply))
-          );
-        })
-      )
-        throw new Error('Give one non-empty line per required question in text, in order.');
-      landed = this.manager.answerQuestion(
-        appSessionId,
-        requestId,
-        replies.map((reply, i) => {
-          const { index, question, options } = asked[i];
-          return {
-            index,
-            question,
-            answer: options.length || asked.length === 1 ? reply : reply.trim(),
-          };
-        }),
-      );
-      this.questions.get(appSessionId)?.delete(requestId);
-    }
+    const asked = this.questions.get(appSessionId)?.get(requestId)?.questions;
+    if (!asked?.length) throw new Error('That question is no longer waiting.');
+    const words = 'option' in answer ? answer.option : answer.text;
+    const replies = asked.length === 1 ? [words] : words.split(/\r?\n/);
+    if (
+      replies.length > asked.length ||
+      asked.some((field, i) => {
+        if ('optional' in field && field.optional) return false;
+        const reply = replies.at(i);
+        return (
+          reply === undefined ||
+          (!reply.trim() && !field.options.some((opt) => opt.label === reply))
+        );
+      })
+    )
+      throw new Error('Give one non-empty line per required question in text, in order.');
+    const landed = this.manager.answerQuestion(
+      appSessionId,
+      requestId,
+      replies.map((reply, i) => {
+        const { index, question, options } = asked[i];
+        return {
+          index,
+          question,
+          answer: options.length || asked.length === 1 ? reply : reply.trim(),
+        };
+      }),
+    );
+    this.questions.get(appSessionId)?.delete(requestId);
     if (!landed) throw new Error('That request was already answered.');
     this.noteAnswer(appSessionId, requestId, 'lead');
-    if ('decision' in answer && answer.decision === 'deny' && answer.text) {
-      const message = `From the lead:\n\n${answer.text}`;
-      if (this.findWorker(appSessionId)?.worker.state === 'done') {
-        // Admission precedes the provider response. Only an acknowledgement confirms delivery.
-        let noteDelivery: NoteDelivery = 'not_delivered';
-        const admitted = await this.sessions.steer(
-          appSessionId,
-          message,
-          () => isCurrent() && this.manager.chatGeneration(appSessionId) === generation,
-          false,
-          {
-            accepted: () => {
-              noteDelivery = 'unconfirmed';
-            },
-            declined: () => {
-              noteDelivery = 'not_delivered';
-            },
-            acknowledged: () => {
-              noteDelivery = 'delivered';
-            },
-          },
-        );
-        return { noteDelivery: admitted ? noteDelivery : 'not_delivered' };
-      }
-      await this.messageWorker(appSessionId, message, isCurrent);
-    }
-    return undefined;
   }
 
   /** Settles a gate the user answered from the lead's chat; resolves to what the answer is kept under. */

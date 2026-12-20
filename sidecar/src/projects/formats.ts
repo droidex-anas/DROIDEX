@@ -585,9 +585,10 @@ export function renderLead(record: ProjectRecord, plan: ProjectPlan | undefined)
       : ['  none']),
     `waiting on you: ${record.waiting.length ? '' : 'none'}`.trimEnd(),
     ...record.waiting.map((item) => {
-      if (item.kind === 'gate' || !item.taskId) return `  - ${item.text}`;
+      const asked = item.kind === 'question' ? ` (waiting_id ${item.id})` : '';
+      if (item.kind === 'gate' || !item.taskId) return `  - ${item.text}${asked}`;
       const target = item.workerId ? `${item.taskId}/${item.workerId}` : item.taskId;
-      return `  - ${target}: ${item.text}`;
+      return `  - ${target}: ${item.text}${asked}`;
     }),
     `goal wakes: ${String(record.goalWakes)}`,
     `inbox: ${String(record.inbox.length)}`,
