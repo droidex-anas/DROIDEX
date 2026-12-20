@@ -397,7 +397,7 @@ export function leadTools(
           context:
             [
               sharedWorktreeFrom
-                ? `Shared checkout with ${sharedWorktreeFrom}. Coordinate edits and preserve their changes.`
+                ? `You take over ${sharedWorktreeFrom}'s checkout. Keep their changes and read their handoff first.`
                 : undefined,
               input.context?.trim(),
             ]
@@ -607,7 +607,7 @@ export function leadTools(
     ),
     define(
       'start_agent',
-      `Start a worker with a fresh checkout, share another worker’s checkout, or restart a paused worker. Queues after three running workers. ${PROJECT_PROSE_GUIDE}`,
+      `Start a worker with a fresh checkout, take over the checkout of a worker that has stopped running, or restart a paused worker. Queues after three running workers. ${PROJECT_PROSE_GUIDE}`,
       startInput,
       start,
     ),

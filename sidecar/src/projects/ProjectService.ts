@@ -670,6 +670,19 @@ export class ProjectService {
             `${other.id} already uses this worktree. Start ${taskId} in its own worktree.`,
           );
       }
+      // A shared checkout is handed over, never worked in by two at once: they
+      // would share one index and commit each other's half-done edits.
+      const holder = workers.find(
+        (w) =>
+          w !== previous &&
+          w.worktree === worktree &&
+          (w.pendingStart !== undefined ||
+            ['queued', 'working', 'waiting on you'].includes(w.resumeState ?? w.state)),
+      );
+      if (holder)
+        throw new Error(
+          `${holder.id} is still running in this checkout. Start ${workerId} after it reports.`,
+        );
       const admission = this.workerSlots(projectId, tasks, launch.skipped).admission(workerId);
       if ((admission.state === 'working') !== (appSessionId !== undefined))
         throw new Error('Worker availability changed. Try starting the task again.');

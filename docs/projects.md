@@ -113,9 +113,9 @@ four words on one line, up to 80 characters. With no title, a new worker takes
 its task's `PLAN.md` title and a paused worker keeps its current title on restart.
 Use plain words that make sense on a button for both plan and worker titles.
 For example, use “Add auth tests” in place of “T2 tests” or “tester”.
-To run in another worker's checkout on the same task,
-pass `share_worktree_with`, for example `W1`. Workers sharing a checkout still
-have independent port blocks while running. Use `list_agents` to find a
+To continue in another worker's checkout on the same task,
+pass `share_worktree_with`, for example `W1`. A checkout is handed over, never
+shared at once: DROIDEX refuses the start while any worker still runs in it. Use `list_agents` to find a
 task's workers. Pass `worker` to tools such as `message_agent`, `read_handoff`
 or `set_wake` when more than one worker or branch matches.
 

@@ -88,7 +88,7 @@ test('a refused new checkout survives failed rollback and is removed after commi
   }
 });
 
-test('shared checkout uses two runs, separate files and ports, surviving a failed launch and a completed review', async (t) => {
+test('shared checkout uses two runs and separate files, surviving a failed launch and a completed review', async (t) => {
   const { h, runtime, projects, id, served, historyLoaded } = await projectRuntime();
   t.after(async () => {
     runtime.close();
@@ -116,6 +116,22 @@ test('shared checkout uses two runs, separate files and ports, surviving a faile
   const builder = JSON.parse(await call('start_agent', start));
   assert.equal(builder.worker, 'W1');
   assert.equal(builder.shared_worktree_with, null);
+  await call(
+    'start_agent',
+    reviewer,
+    /^W1 is still running in this checkout\. Start W2 after it reports\.$/,
+  );
+  const read = async (path: string) => (await projects.readFile(id, `tasks/T1/${path}`)).content;
+  const serve = async (session: string) => {
+    const result = await runtime.serve({ id: session, isCurrent: () => true });
+    assert.ok(result);
+    return toolCaller(result.server);
+  };
+  const builderCall = await serve(builder.app_session_id);
+  assert.match(await builderCall('read_team', { file: 'brief' }), /Implement the change/);
+  await builderCall('report', { status: 'working', summary: 'Draft' });
+  await builderCall('report', { status: 'done' });
+
   const fail = t.mock.method(chats, 'open', async () => {
     throw new Error('unavailable');
   });
@@ -127,29 +143,17 @@ test('shared checkout uses two runs, separate files and ports, surviving a faile
   assert.equal(review.shared_worktree_with, 'W1');
   assert.equal(review.worktree, builder.worktree);
   assert.equal(review.branch, builder.branch);
-  assert.notEqual(review.ports, builder.ports);
-  const read = async (path: string) => (await projects.readFile(id, `tasks/T1/${path}`)).content;
   const first = await read('workers/W1/BRIEF.md');
   const second = await read('workers/W2/BRIEF.md');
   assert.match(first, /Implement the change/);
-  assert.match(second, /Shared checkout with W1/);
+  assert.match(second, /You take over W1's checkout/);
   assert.equal(await read('BRIEF.md'), second);
-  const serve = async (session: string) => {
-    const result = await runtime.serve({ id: session, isCurrent: () => true });
-    assert.ok(result);
-    return toolCaller(result.server);
-  };
-  const a = await serve(builder.app_session_id);
-  const b = await serve(review.app_session_id);
-  assert.match(await a('read_team', { file: 'brief' }), /Implement the change/);
-  assert.match(await b('read_team', { file: 'brief' }), /Review the diff/);
-  await Promise.all([
-    a('report', { status: 'working', summary: 'Draft' }),
-    b('report', { status: 'working', summary: 'Reviewed' }),
-  ]);
+  const reviewerCall = await serve(review.app_session_id);
+  assert.match(await reviewerCall('read_team', { file: 'brief' }), /Review the diff/);
+  await reviewerCall('report', { status: 'working', summary: 'Reviewed' });
   assert.match(await read('workers/W1/HANDOFF.md'), /summary: Draft/);
   assert.match(await read('workers/W2/HANDOFF.md'), /summary: Reviewed/);
-  await b('report', { status: 'done', message: 'T1 done\nLooks good.' });
+  await reviewerCall('report', { status: 'done', message: 'T1 done\nLooks good.' });
   assert.equal(await read('HANDOFF.md'), await read('workers/W2/HANDOFF.md'));
   assert.ok((await stat(builder.worktree)).isDirectory());
   const other = JSON.parse(await call('start_agent', { ...start, harness: 'devin' }));
@@ -232,7 +236,7 @@ test('ending an explicitly selected queued worker unblocks task resolution', asy
 });
 
 test('review separation follows actual workers in both directions, with strict ids and same-task sharing', async (t) => {
-  const { call, record } = await lead(t);
+  const { call, record, worker } = await lead(t);
   await call('start_agent', { ...start, role: 'x'.repeat(41) }, /^role:/);
   for (const title of [
     'Build',
@@ -246,6 +250,7 @@ test('review separation follows actual workers in both directions, with strict i
   await call('start_agent', start);
   await call('start_agent', { ...start, role: 'tester', harness: 'claude' });
   await call('start_agent', { ...reviewer, harness: 'codex' }, /different harnesses/);
+  await worker(1)('report', { status: 'done' });
   await call('start_agent', { ...reviewer, share_worktree_with: 'W2' });
   await call('start_agent', { ...reviewer, share_worktree_with: 'W9' }, /no available worktree/);
   await call('start_agent', { ...start, harness: 'claude' }, /different harnesses/);
@@ -360,8 +365,9 @@ test('lead tools choose only matching workers and name every ambiguous target', 
 });
 
 test('PR wakes watch a shared branch once or use the named worker on distinct branches', async (t) => {
-  const { call, pullRequests } = await lead(t);
+  const { call, pullRequests, worker } = await lead(t);
   await call('start_agent', start);
+  await worker(0)('report', { status: 'done' });
   await call('start_agent', reviewer);
   const lookup = t.mock.method(pullRequests, 'view', async (branch: string) =>
     readPullRequest(
@@ -403,19 +409,20 @@ test('direct brief and handoff edits sync only the matching task and worker file
   const secondHandoff = 'tasks/T1/workers/W2/HANDOFF.md';
   await edit(brief, 'Implement the change', 'Build it');
   assert.deepEqual(await read(firstBrief), await read(brief));
+  const summary = 'Tests are current';
+  await worker(0)('report', { status: 'done', summary });
   await call('start_agent', reviewer);
   await edit(secondBrief, 'Review the diff', 'Review the tests');
   assert.deepEqual(await read(secondBrief), await read(brief));
   assert.match((await read(firstBrief)).content, /Build it/);
 
   // The same words from both workers: the task's copy still follows the last to report.
-  await worker(1)('report', { status: 'working', summary: 'Builder is current' });
-  await worker(0)('report', { status: 'working', summary: 'Builder is current' });
-  await edit(handoff, 'Builder is current', 'Tests pass');
-  assert.deepEqual(await read(firstHandoff), await read(handoff));
-  await edit(secondHandoff, 'Builder is current', 'Reviewed');
+  await worker(1)('report', { status: 'working', summary });
+  await edit(handoff, summary, 'Tests pass');
+  assert.deepEqual(await read(secondHandoff), await read(handoff));
+  await edit(firstHandoff, summary, 'Built');
   assert.match((await read(handoff)).content, /Tests pass/);
-  assert.match((await read(secondHandoff)).content, /Reviewed/);
+  assert.match((await read(firstHandoff)).content, /Built/);
 });
 
 test('a quiet handoff update keeps the time the worker last reported', async (t) => {
@@ -432,50 +439,68 @@ test('a quiet handoff update keeps the time the worker last reported', async (t)
 
 test('shared workers own independent questions, gates and one-shot grants across reload', async (t) => {
   const { call, record, worker, id, service, open } = await lead(t);
-  await call('start_agent', start);
-  await call('start_agent', reviewer);
   const gate = { kind: 'deploy', what: 'Release', command: 'vercel --prod', why: 'Ready' };
   const ask = { kind: 'choice', question: 'Proceed?', options: [] };
-  const a = worker(0),
-    b = worker(1);
-  await Promise.all([a('ask', ask), b('ask', ask)]);
-  const [first, second] = record().tasks[0].workers;
-  assert.ok(first.pendingQuestion && second.pendingQuestion);
+  await call('start_agent', start);
+  const builderCall = worker(0);
+  await builderCall('ask', ask);
+  const [builder] = record().tasks[0].workers;
+  assert.ok(builder.pendingQuestion);
   await call('answer_agent', {
     task: 'T1',
-    request_id: first.pendingQuestion.requestId,
+    request_id: builder.pendingQuestion.requestId,
     text: 'Yes',
   });
   assert.equal(record().tasks[0].workers[0].pendingQuestion, undefined);
-  assert.deepEqual(record().tasks[0].workers[1].pendingQuestion, second.pendingQuestion);
-  await Promise.all([a('request_gate', gate), b('request_gate', gate)]);
-  const waiting = record().waiting;
-  assert.deepEqual(waiting.map((g) => g.workerId).sort(), ['W1', 'W2']);
+  await builderCall('request_gate', gate);
+  const builderWaiting = record().waiting;
+  assert.deepEqual(
+    builderWaiting.map((g) => g.workerId),
+    ['W1'],
+  );
   assert.match(
     (await service.readFile(id, 'LEAD.md')).content,
     /- Build T1 \(T1\/W1\) wants to deploy/,
+  );
+  await service.answerGate(
+    id,
+    builderWaiting[0].id,
+    'Approve',
+    async () => true,
+    () => builder.worktree,
+  );
+  assert.ok(record().tasks[0].workers[0].commandGrants?.[0]);
+  await builderCall('report', { status: 'done' });
+
+  await call('start_agent', reviewer);
+  const reviewerCall = worker(1);
+  await reviewerCall('ask', ask);
+  const review = record().tasks[0].workers[1];
+  assert.ok(review.pendingQuestion);
+  await reviewerCall('request_gate', gate);
+  const reviewerWaiting = record().waiting;
+  assert.deepEqual(
+    reviewerWaiting.map((g) => g.workerId),
+    ['W2'],
   );
   assert.match(
     (await service.readFile(id, 'LEAD.md')).content,
     /- Build T1 \(T1\/W2\) wants to deploy/,
   );
   assert.equal(record().tasks[0].state, 'waiting on you');
-  for (const item of waiting)
-    await service.answerGate(
-      id,
-      item.id,
-      'Approve',
-      async () => true,
-      () => first.worktree,
-    );
+  await service.answerGate(
+    id,
+    reviewerWaiting[0].id,
+    'Approve',
+    async () => true,
+    () => review.worktree,
+  );
   const restored = await open();
-  const [w1, w2] = restored.leadRecord(id).tasks[0].workers;
-  const grant = w1.commandGrants?.[0];
-  assert.ok(grant && w2.commandGrants?.length === 1);
-  assert.equal(await restored.consumeCommandGrant(id, 'W2', grant), false);
-  assert.equal(await restored.consumeCommandGrant(id, 'W1', grant), true);
-  assert.equal(restored.leadRecord(id).tasks[0].workers[1].commandGrants?.length, 1);
-  await service.openPromptGate(id, 'T1', second, 'native', 'unreadable', 'Unrecognized action');
+  const grants = restored.leadRecord(id).tasks[0].workers[1].commandGrants;
+  assert.ok(grants?.length === 1);
+  assert.equal(await restored.consumeCommandGrant(id, 'W1', grants[0]), false);
+  assert.equal(await restored.consumeCommandGrant(id, 'W2', grants[0]), true);
+  await service.openPromptGate(id, 'T1', review, 'native', 'unreadable', 'Unrecognized action');
   assert.match(record().waiting[0]?.text ?? '', /^Build T1 \(T1\/W2\) needs your approval/);
   assert.match(
     (await service.readFile(id, 'LEAD.md')).content,
@@ -483,20 +508,22 @@ test('shared workers own independent questions, gates and one-shot grants across
   );
 });
 
-test('ending a worker removes only its pending question from the lead inbox', async (t) => {
+test('ending a worker clears its pending question before checkout handover', async (t) => {
   const { call, record, worker } = await lead(t);
   await call('start_agent', start);
-  await call('start_agent', reviewer);
   await worker(0)('ask', { kind: 'choice', question: 'Continue building?', options: [] });
-  await worker(1)('ask', { kind: 'choice', question: 'Continue reviewing?', options: [] });
-  const requests = record().tasks[0].workers.map((w) => w.pendingQuestion?.requestId);
-  assert.ok(requests[0] && requests[1]);
+  assert.ok(record().tasks[0].workers[0].pendingQuestion?.requestId);
   await call('interrupt_agent', { ...end, worker: 'W1' });
+  assert.equal(record().tasks[0].workers[0].pendingQuestion, undefined);
+
+  await call('start_agent', reviewer);
+  await worker(1)('ask', { kind: 'choice', question: 'Continue reviewing?', options: [] });
+  const requestId = record().tasks[0].workers[1].pendingQuestion?.requestId;
+  assert.ok(requestId);
   assert.deepEqual(
     record().inbox.map((wake) => wake.id),
-    [requests[1]],
+    [requestId],
   );
-  assert.equal(record().tasks[0].workers[0].pendingQuestion, undefined);
 });
 
 test(
