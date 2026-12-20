@@ -49,9 +49,13 @@ function harness() {
       delivered.push(`${id}: ${prompt}`);
       return Promise.resolve({ status: 'accepted', settled: Promise.resolve() });
     },
-    respondToApproval: async (appSessionId, requestId, outcome) => {
-      await h.interactions.handle({ type: 'approval.respond', appSessionId, requestId, outcome });
-    },
+    respondToApproval: (appSessionId, requestId, decision) =>
+      h.interactions.respondToApproval(
+        appSessionId,
+        requestId,
+        decision === 'approve' ? 'proceed_once' : 'refuse',
+        true,
+      ),
     respondToQuestion: (appSessionId, requestId, answers) => {
       h.interactions.respondToQuestion(appSessionId, requestId, false, answers, true);
     },
@@ -197,7 +201,7 @@ test('an answer to an item from before a restart reaches the chat through the ma
   }
 });
 
-test('nothing is listed for an empty question or an archived chat, and an answer SQLite cannot record is refused', async (t) => {
+test('nothing is listed for an empty question or an archived chat, and an answer SQLite cannot record or the chat does not take is refused', async (t) => {
   const s = harness();
   void s.child.requestQuestion([]);
   s.organization.set('parent', { archivedAt: 1 });
@@ -221,6 +225,18 @@ test('nothing is listed for an empty question or an archived chat, and an answer
   remove.mock.restore();
   await s.needsYou.settle(item.id, { decision: 'deny' });
   assert.equal(await asked, 'refuse');
+
+  // Like a plan that cannot leave Spec, an approval its chat declines is not taken in silence.
+  const declined = s.child.requestApproval(approval('declined'));
+  const [last] = s.needsYou.items();
+  const child = s.h.liveSessions.get('child');
+  assert.ok(last && child);
+  child.closePromise = Promise.resolve();
+  await assert.rejects(
+    s.needsYou.settle(last.id, { decision: 'approve' }),
+    /did not take your answer/,
+  );
+  assert.equal(await declined, 'cancel');
   await s.restart();
   assert.deepEqual(s.needsYou.items(), []);
   await s.needsYou.close();

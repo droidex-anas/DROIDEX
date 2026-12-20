@@ -91,7 +91,8 @@ the starter's Needs You, below its conversation, with the asking chat's name
 (which opens it), what it asks and when. The starter's sidebar row counts them.
 Only the user answers there: Approve or Deny, or the question's choices and
 their own words. The answer goes straight to the asking chat, as if given in
-it, and the item leaves the list. A refused answer, such as one the chat
+it, and the item leaves the list. A plan approved there runs at High autonomy,
+as its own card's Implement does by default. A refused answer, such as one the chat
 already took, stays listed with the reason.
 
 The sidecar keeps the list in `needs-you.sqlite` beside the history index, so it

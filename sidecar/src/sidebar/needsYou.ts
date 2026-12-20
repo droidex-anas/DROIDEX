@@ -229,13 +229,11 @@ export class NeedsYou {
   /** The asking turn still waits, so the answer settles its request as a click in its chat does. */
   private async answerLive(row: StoredNeedsYou, answer: NeedsYouAnswer): Promise<void> {
     try {
-      if ('decision' in answer)
-        await this.host.respondToApproval(
-          row.source,
-          row.requestId,
-          answer.decision === 'approve' ? 'proceed_once' : 'refuse',
-        );
-      else if ('answers' in answer)
+      if ('decision' in answer) {
+        // Not taken when it stopped waiting first, or a plan could not leave Spec and was declined.
+        if (!(await this.host.respondToApproval(row.source, row.requestId, answer.decision)))
+          throw new Error('The chat did not take your answer. Open it to see why.');
+      } else if ('answers' in answer)
         this.host.respondToQuestion(row.source, row.requestId, answer.answers);
     } finally {
       this.publish();

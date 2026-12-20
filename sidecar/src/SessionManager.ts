@@ -500,8 +500,13 @@ export class SessionManager {
     },
     // Not the user's Stop, so it never holds a project the way theirs does.
     interrupt: (appSessionId) => this.handle({ type: 'session.interrupt', appSessionId }),
-    respondToApproval: (appSessionId, requestId, outcome) =>
-      this.interactions.handle({ type: 'approval.respond', appSessionId, requestId, outcome }),
+    respondToApproval: (appSessionId, requestId, decision) => {
+      // A plan runs at the autonomy its own card's Implement starts on.
+      const plan = this.interactions.pendingApproval(appSessionId, requestId)?.kind === 'spec';
+      const approve = plan ? 'proceed_auto_run_high' : 'proceed_once';
+      const outcome = decision === 'approve' ? approve : 'refuse';
+      return this.interactions.respondToApproval(appSessionId, requestId, outcome, true);
+    },
     respondToQuestion: (appSessionId, requestId, answers) => {
       if (this.interactions.respondToQuestion(appSessionId, requestId, false, answers, true))
         this.emit({ type: 'question.answered', appSessionId, requestId });

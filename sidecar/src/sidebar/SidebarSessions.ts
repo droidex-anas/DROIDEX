@@ -65,12 +65,12 @@ export interface SidebarHost extends SidebarRowsHost {
   /** Adds a status line to that chat's transcript. */
   note(appSessionId: string, text: string): void;
   interrupt(appSessionId: string): Promise<void>;
-  /** Settles an approval as the user's click in its own chat does. */
+  /** Settles an approval as the user's click in its own chat does; false when the chat did not take it. */
   respondToApproval(
     appSessionId: string,
     requestId: string,
-    outcome: 'proceed_once' | 'refuse',
-  ): Promise<void>;
+    decision: 'approve' | 'deny',
+  ): Promise<boolean>;
   /** Answers a question as the user, from outside its chat. */
   respondToQuestion(appSessionId: string, requestId: string, answers: QuestionAnswer[]): void;
   needsYouChanged(items: NeedsYouItem[]): void;
