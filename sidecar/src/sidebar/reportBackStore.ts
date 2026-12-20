@@ -71,7 +71,11 @@ export class ReportBackStore {
       this.db.exec('COMMIT');
       return Number(lastInsertRowid);
     } catch (error) {
-      this.db.exec('ROLLBACK');
+      try {
+        this.db.exec('ROLLBACK');
+      } catch {
+        // SQLite already rolled back after a disk or corruption error; keep that error.
+      }
       throw error;
     }
   }
