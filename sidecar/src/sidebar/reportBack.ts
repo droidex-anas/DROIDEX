@@ -197,13 +197,13 @@ export class ReportBack {
 
   /** A row SQLite keeps is tried again on the next flush and holds up no other report. */
   private removeDelivered(store: ReportBackStore): void {
-    try {
-      for (const [id, report] of this.delivered) {
+    for (const [id, report] of this.delivered) {
+      try {
         this.remove(store, report);
         this.delivered.delete(id);
+      } catch (error) {
+        console.warn(`Could not delete a delivered chat report: ${errMsg(error)}`);
       }
-    } catch (error) {
-      console.warn(`Could not delete a delivered chat report: ${errMsg(error)}`);
     }
   }
 
