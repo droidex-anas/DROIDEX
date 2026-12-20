@@ -36,7 +36,7 @@ export function projectFinalResponseKeys(
     if (item.type === 'message' && item.event.author === 'user') {
       if (pendingKey) settledKeys.add(pendingKey);
       pendingKey = undefined;
-    } else if (item.type === 'message' && item.event.author !== 'user') {
+    } else if (isResponse(item)) {
       pendingKey = item.key;
     }
   }
@@ -93,9 +93,14 @@ function finalResponseKeysInRange(items: FeedItem[], start: number): ReadonlySet
   for (let index = Math.max(0, start); index < items.length; index += 1) {
     const item = items.at(index);
     if (!item) continue;
-    if (item.type === 'message' && item.event.author !== 'user') finalKey = item.key;
+    if (isResponse(item)) finalKey = item.key;
   }
   return finalKey ? new Set([finalKey]) : new Set();
+}
+
+// A clamped report is a step of its turn, never the response a steer ends.
+function isResponse(item: FeedItem): boolean {
+  return item.type === 'message' && item.event.author !== 'user' && !item.clamped;
 }
 
 export function appendedFeedItemKeysFromProjection(

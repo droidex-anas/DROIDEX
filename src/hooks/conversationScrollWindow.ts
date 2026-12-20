@@ -291,15 +291,17 @@ const DISCLOSURE_SETTLE_MS = 400;
  * A toggle under what it opens (a Show more) names that content with
  * `aria-controls`, and the content's top holds, so it grows and shrinks below
  * what the reader is looking at. Closing content whose top is scrolled away
- * holds the toggle instead, so the reader stays where they were.
+ * holds the toggle instead, so the reader stays where they were. A keyboard
+ * press also holds the toggle, which has focus, so focus never leaves the screen.
  */
 export function captureDisclosureAnchor(
   container: HTMLElement,
   button: HTMLElement | null,
   now: number,
+  byKeyboard = false,
 ): DisclosureAnchor | null {
   if (!button || !container.contains(button)) return null;
-  const element = heldContent(container, button) ?? button;
+  const element = (byKeyboard ? null : heldContent(container, button)) ?? button;
   return {
     element,
     viewportTop: topWithin(container, element),

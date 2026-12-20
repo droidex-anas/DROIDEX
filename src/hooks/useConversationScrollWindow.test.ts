@@ -495,6 +495,8 @@ test('a Show more holds the content it controls unless it closes content scrolle
   } as unknown as HTMLElement;
   assert.equal(captureDisclosureAnchor(container, toggle('false'), 0)?.element, content);
   assert.equal(captureDisclosureAnchor(container, toggle('true'), 0)?.element, content);
+  // A key press holds the focused toggle.
+  assert.equal(captureDisclosureAnchor(container, toggle('false'), 0, true)?.viewportTop, 200);
   contentTop = 40;
   // Holds the toggle: its top 300 sits 200 below the container's 100.
   assert.equal(captureDisclosureAnchor(container, toggle('true'), 0)?.viewportTop, 200);

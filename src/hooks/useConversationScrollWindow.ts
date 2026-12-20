@@ -334,7 +334,8 @@ export function useConversationScrollWindow({
         event.target instanceof Element
           ? event.target.closest<HTMLElement>('button[aria-expanded]')
           : null;
-      const anchor = captureDisclosureAnchor(element, button, Date.now());
+      const byKeyboard = event.detail === 0;
+      const anchor = captureDisclosureAnchor(element, button, Date.now(), byKeyboard);
       if (!anchor) return;
       disclosureAnchor.current = anchor;
       if (!isPinned.current) return;
