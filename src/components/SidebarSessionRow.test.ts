@@ -38,6 +38,7 @@ function makeProps(overrides: Partial<SessionRowProps> = {}): SessionRowProps {
     running: false,
     agentsWorking: false,
     attention: null,
+    needsYouCount: 0,
     activityStatus: 'ready',
     modelLabel: 'Model Alpha',
     workspace: NO_WORKSPACE,
@@ -93,6 +94,7 @@ test('areSessionRowPropsEqual detects every row-visible prop change', () => {
     [{ unread: false }, { unread: true }],
     [{ running: false }, { running: true }],
     [{ attention: null }, { attention: 'approval' }],
+    [{ needsYouCount: 0 }, { needsYouCount: 2 }],
     [{ modelLabel: 'Model Alpha' }, { modelLabel: 'Model Beta' }],
     [{}, { modelReasoningEffort: 'high' }],
     [{}, { session: makeSession({ fastMode: true }) }],
@@ -146,6 +148,11 @@ test('SessionRow: the active row exposes aria-current, an unread row exposes a h
   assert.doesNotMatch(render(makeProps({ active: false })), /aria-current/);
   assert.match(render(makeProps({ unread: true })), /sr-only">Unread:</);
   assert.doesNotMatch(render(makeProps({ unread: false })), /Unread:/);
+});
+
+test('SessionRow counts what the chats it started wait on the user for', () => {
+  assert.match(render(makeProps({ needsYouCount: 2 })), /role="img" aria-label="2 waiting on you"/);
+  assert.doesNotMatch(render(makeProps()), /waiting on you/);
 });
 
 test('SessionRow: the leading mark names in words what is working, and keeps the time', () => {

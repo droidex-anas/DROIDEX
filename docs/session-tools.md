@@ -11,7 +11,7 @@ its tools, and nothing in it runs until a tool is called.
 | Tool | What it does | Below High | One Always allow covers (except OpenCode) |
 | --- | --- | --- | --- |
 | `session_start` | Starts a sidebar chat for one task, optionally reporting back to the caller | asks | the whole tool |
-| `session_list` | Lists the sidebar's chats and workspace folders. `show` and `limit` narrow the chat list (30 chats by default, at most 100). | runs | never asks |
+| `session_list` | Lists the sidebar's chats and workspace folders, and what the chats the caller started wait on the user for. `show` and `limit` narrow the chat list (30 chats by default, at most 100). | runs | never asks |
 | `session_read` | Reads one chat: its status, the approval or questions it waits on word for word with the question's id, its settings, the last 4,000 characters of its latest reply | runs | never asks |
 | `session_send` | Sends one chat a message, or `answers` to the question `questionId` names | asks | that one chat |
 | `session_stop` | Stops the turn one chat is running and drops its queued messages | asks | that one chat |
@@ -84,6 +84,34 @@ stored transcript events.
 reports, a failed or interrupted turn), then Working, then the rest, newest
 first in each; `more` counts what `limit` cut.
 
+## Needs You
+
+An approval or a question from a chat that another chat started is listed in
+the starter's Needs You, below its conversation, with the asking chat's name
+(which opens it), what it asks and when. The starter's sidebar row counts them.
+Only the user answers there: Approve or Deny, or the question's choices and
+their own words. The answer goes straight to the asking chat, as if given in
+it, and the item leaves the list. A plan approved there runs at High autonomy,
+as its own card's Implement does by default. A refused answer, such as one the chat
+already took, stays listed with the reason.
+
+The sidecar keeps the list in `needs-you.sqlite` beside the history index, so it
+survives a restart. An item from before a restart no longer has a turn waiting
+on it; approving or answering it sends the asking chat the question and the
+user's answer as their own message, while Deny, or Dismiss on a question, clears
+it and sends nothing, so a chat that is gone or cannot open never pins the list.
+An item leaves the list when it is answered, here or in the
+asking chat, when it is cancelled or its chat closes, when the asking chat asks
+again or the user writes in it after a restart, and when either chat is archived
+or deleted. A chat asks nothing in Needs You once either chat is archived, and a
+question with nothing to answer is left to its own chat. An edit's approval
+shows the change it would make.
+Project chats keep their gates in the Project's own Needs you list.
+
+`session_list` hands the starter its own items under `needsYou`, to read: the
+asking chat, when, and the approval or the questions word for word. The
+starter's model cannot settle them and should tell the user what matters.
+
 ## What they refuse
 
 A target must be a chat the sidebar shows; otherwise the tool says only that no
@@ -91,12 +119,14 @@ sidebar chat has that id. `session_read`, `session_send` and
 `session_stop` refuse a target that is not an ordinary chat, and the last two
 refuse an automation run.
 
-`session_send` is refused to a chat waiting on an approval or a plan, to one at
-a higher autonomy than the caller, and past ten messages to one chat in five
-minutes from any chats, because chats messaging each other in a loop would keep
-it busy forever. Both chats' autonomy is read again as the message or the
-answers reach the chat, and while its delivery waits to start, so lowering the
-caller or raising the target during the call still refuses it. A chat waiting on its own question needs answers, one per
+`session_send` is refused to a chat waiting on an approval or a plan, to one
+started by another chat while it waits on the user in Needs You, including what
+it asked before a restart (only the user approves or answers it), to one at a higher autonomy than the caller, and past
+ten messages to one chat in five minutes from any chats, because chats messaging
+each other in a loop would keep it busy forever. Both chats' autonomy is read
+again as the message or the answers reach the chat, and while its delivery waits
+to start, so lowering the caller or raising the target during the call still
+refuses it. A chat waiting on its own question needs answers, one per
 question in order, and answers where no question waits are refused. Answers
 carry the `questionId` that `session_read` gave, and are refused when the chat
 now waits on a different question, so answers written for a question the user
@@ -106,8 +136,8 @@ already settled never land on the next one.
 would throw away the user's decision, and to one with no turn running. It is not
 the user's Stop.
 
-`session_mark` archives a chat only when it is idle, not waiting on the user and
-not on the user's screen; the user restores it from Settings. Pinning and
+`session_mark` archives a chat only when it is idle, not waiting on the user
+(nor holding or listing a Needs You item) and not on the user's screen; the user restores it from Settings. Pinning and
 unpinning work on any sidebar chat. Like a send, a mark is refused for a chat
 above the caller's autonomy.
 
@@ -118,7 +148,8 @@ card below High, none at High. The answers reach the waiting call at once, after
 any words sent with them, so a failed delivery leaves the question open. The
 answered chat's transcript names the chat that answered, and the window stops
 showing the question. Sidebar-chat permission requests stay with the user, and
-`session_read` shows them word for word.
+`session_read` shows them word for word. A question from a chat the caller
+started is the user's to answer in Needs You, not the caller's.
 
 A message to a chat running a turn reaches it as the user's Steer does: the
 harness takes it in at its own next step, and one the turn cannot take waits

@@ -8,10 +8,17 @@ import {
 
 import type { ServerEvent } from '@droidex/protocol';
 import { droidInteractionHandlers } from '../providers/droid/droidInteractions.js';
-import { SessionInteractions, type InteractionLiveSession } from '../SessionInteractions.js';
+import {
+  SessionInteractions,
+  type InteractionLiveSession,
+  type SessionInteractionsDependencies,
+} from '../SessionInteractions.js';
 import { sessionSummary } from './sessionSummaryFixture.js';
 
-interface HarnessOptions {
+interface HarnessOptions extends Pick<
+  SessionInteractionsDependencies,
+  'requestOpened' | 'requestClosed' | 'requestAnswered'
+> {
   autonomyUpdate?: Promise<boolean>;
   /** Holds the provider's switch out of planning until it resolves. */
   providerExit?: Promise<void>;
@@ -75,6 +82,9 @@ export function createInteractionsHarness(options: HarnessOptions = {}) {
       trace.push(`error:${error.code ?? ''}`);
       errors.push(error);
     },
+    requestOpened: (...args) => options.requestOpened?.(...args),
+    requestClosed: (...args) => options.requestClosed?.(...args),
+    requestAnswered: (...args) => options.requestAnswered?.(...args),
   });
   const handlers = (ref: { id: string }) =>
     droidInteractionHandlers(ref, interactions.interactionsFor(ref));

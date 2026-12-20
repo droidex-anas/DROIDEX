@@ -66,6 +66,7 @@ function selectSidebarState(current: AppState) {
     agentsWorkingByParent: current.agentsWorkingByParent,
     chatMetadata: current.chatMetadata,
     prAutoFixWatches: current.prAutoFixWatches,
+    needsYou: current.needsYou,
     draftChat: current.draftChat,
     earlierSessionsByCwd: current.earlierSessionsByCwd,
     mainView: current.mainView,
@@ -93,6 +94,7 @@ function equalSidebarState(previous: SidebarState, next: SidebarState): boolean 
     Object.is(previous.agentsWorkingByParent, next.agentsWorkingByParent) &&
     Object.is(previous.chatMetadata, next.chatMetadata) &&
     previous.prAutoFixWatches === next.prAutoFixWatches &&
+    previous.needsYou === next.needsYou &&
     Object.is(previous.draftChat, next.draftChat) &&
     Object.is(previous.earlierSessionsByCwd, next.earlierSessionsByCwd) &&
     previous.mainView === next.mainView &&
@@ -332,6 +334,12 @@ export default function Sidebar({
     };
   };
   const workspaceContextForCwd = useSessionWorkspaceContexts(workspaceScopes);
+  const needsYouCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const item of state.needsYou)
+      counts.set(item.parentAppSessionId, (counts.get(item.parentAppSessionId) ?? 0) + 1);
+    return counts;
+  }, [state.needsYou]);
   const renderRow = (m: SessionSummary) => {
     const status = statusFor(m);
     const section = inbox ? sectionFor(m) : null;
@@ -365,6 +373,7 @@ export default function Sidebar({
         }
         design={isDesignChat(chatMetadata[m.appSessionId])}
         forkNumber={forkNumberById.get(m.appSessionId)}
+        needsYouCount={needsYouCounts.get(m.appSessionId) ?? 0}
         attention={sessionAttention(
           m.appSessionId,
           state.pendingPermissions,

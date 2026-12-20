@@ -500,6 +500,20 @@ export class SessionManager {
     },
     // Not the user's Stop, so it never holds a project the way theirs does.
     interrupt: (appSessionId) => this.handle({ type: 'session.interrupt', appSessionId }),
+    respondToApproval: (appSessionId, requestId, decision) => {
+      // A plan runs at the autonomy its own card's Implement starts on.
+      const plan = this.interactions.pendingApproval(appSessionId, requestId)?.kind === 'spec';
+      const approve = plan ? 'proceed_auto_run_high' : 'proceed_once';
+      const outcome = decision === 'approve' ? approve : 'refuse';
+      return this.interactions.respondToApproval(appSessionId, requestId, outcome, true);
+    },
+    respondToQuestion: (appSessionId, requestId, answers) => {
+      if (this.interactions.respondToQuestion(appSessionId, requestId, false, answers, true))
+        this.emit({ type: 'question.answered', appSessionId, requestId });
+    },
+    needsYouChanged: (items) => {
+      this.emit({ type: 'needsYou.items', items });
+    },
   });
   private readonly sessionVoice: SessionVoice;
   private readonly historyQueries: SessionHistoryQueries;
@@ -637,6 +651,7 @@ export class SessionManager {
     this.windowOpen = options.windowOpen;
     this.chatOrganization = new ChatOrganizationStore((event) => {
       this.emit(event);
+      this.sidebarSessions.needsYou.organizationChanged();
       // A hidden chat stops its Auto-fix PR watch, with or without a window.
       for (const [appSessionId, chat] of Object.entries(event.chats)) {
         if (!isHidden(chat) || !this.prAutoFix?.status(appSessionId)?.enabled) continue;
@@ -864,6 +879,15 @@ export class SessionManager {
       },
       setAutonomy: (appSessionId, autonomy) => this.setAutonomy(appSessionId, autonomy),
       emitError,
+      requestOpened: (appSessionId, requestId, ask) => {
+        this.sidebarSessions.needsYou.asked(appSessionId, requestId, ask);
+      },
+      requestClosed: (appSessionId, requestId) => {
+        this.sidebarSessions.needsYou.settled(appSessionId, requestId);
+      },
+      requestAnswered: (appSessionId, requestId) => {
+        this.sidebarSessions.needsYou.answeredInChat(appSessionId, requestId);
+      },
     });
     this.compaction = new SessionCompaction({
       registry: this.registry,
@@ -1038,6 +1062,7 @@ export class SessionManager {
     // A spoken turn co-pilots a chat as a typed one does.
     const userPrompted = (id: string) => {
       this.sidebarSessions.reports.userMessage(id);
+      this.sidebarSessions.needsYou.userMessage(id);
       options.onUserPrompt?.(id);
     };
     this.sessionVoice = new SessionVoice({
@@ -1766,6 +1791,7 @@ export class SessionManager {
       'chats.import': (cmd) => {
         this.chatOrganization.handle(cmd);
       },
+      'needsYou.settle': (cmd) => this.sidebarSessions.needsYou.settle(cmd.itemId, cmd),
     };
   }
 
@@ -1838,9 +1864,10 @@ export class SessionManager {
     });
   }
 
-  /** A new window starts from the chats' current organization. */
+  /** A new window starts from the chats' current organization and Needs You. */
   windowConnected(): void {
     this.emit(this.chatOrganization.event());
+    this.emit({ type: 'needsYou.items', items: this.sidebarSessions.needsYou.items() });
   }
 
   async automationSessionContext(appSessionId: string): Promise<{

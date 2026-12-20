@@ -65,7 +65,7 @@ export function sidebarTools(caller: () => SessionCaller, sidebar: SidebarSessio
   return [
     sessionTool(
       'session_list',
-      "List other chats in the user's sidebar, most urgent first. Inside DROIDEX, also returns workspaceFolders to choose from when calling session_start. Archived and Project chats never appear.",
+      "List other chats in the user's sidebar, most urgent first. Inside DROIDEX, also returns workspaceFolders to choose from when calling session_start, and needsYou: what chats you started wait on the user for, which only the user settles. Archived and Project chats never appear.",
       listInput,
       async (input) => ({
         ok: true,
@@ -83,7 +83,7 @@ export function sidebarTools(caller: () => SessionCaller, sidebar: SidebarSessio
     ),
     sessionTool(
       'session_send',
-      'Message another sidebar chat. Starts a turn or steers a running one. Answer a question with its questionId and answers in order. Approvals stay with the user.',
+      'Message another sidebar chat. Starts a turn or steers a running one. Answer a question with its questionId and answers in order. Approvals, and questions from chats another chat started, stay with the user.',
       sendInput,
       async (input) => ({
         ok: true,
