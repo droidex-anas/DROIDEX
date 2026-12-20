@@ -281,8 +281,15 @@ import { join } from 'node:path';
 // bytes over the old line) and this branch adds ~513 bytes of entry wiring
 // (ImportSessionPalette, nativeSessionImport, and libraryClient stay lazy).
 // The merged build measures 1_548_832 bytes, leaving ~7.2KB of headroom.
+//
+// Raised from 1_556_000 to 1_560_000 on 2026-12-20 for Needs You (#919).
+// Main (#910, 2ecf77048) measures 1_555_027. The list loads lazily with the
+// question and approval cards it reuses (~13.5KB off the entry). What stays on
+// the entry is ~1.4KB: the store's needsYou slice, the sidebar row's count
+// badge and the settleNeedsYou command. The merged build measures 1_556_446,
+// leaving ~3.5KB of headroom.
 const BUDGETS = {
-  initialRendererJsBytes: 1_556_000,
+  initialRendererJsBytes: 1_560_000,
   initialCssBytes: 122_000,
   largestLazyChunkBytes: 700_000,
   duplicatePackageMaxBytes: 120_000,

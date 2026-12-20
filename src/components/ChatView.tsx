@@ -1,5 +1,14 @@
 import { Task } from '@droidex/icons';
-import { useRef, useEffect, useMemo, useCallback, useState, Suspense, type ReactNode } from 'react';
+import {
+  lazy,
+  useRef,
+  useEffect,
+  useMemo,
+  useCallback,
+  useState,
+  Suspense,
+  type ReactNode,
+} from 'react';
 import { Button } from './ui/Button';
 import { ScrollEdgeFade } from './ui/ScrollEdgeFade';
 import { ChatHeader } from './ChatHeader';
@@ -29,7 +38,6 @@ import {
 } from './transcript/primitives';
 import { UserBubble } from './transcript/UserBubble';
 import { PendingSteers } from './transcript/PendingSteers';
-import NeedsYouList from './NeedsYouList';
 import { JumpToLatest } from './transcript/JumpToLatest';
 import TurnSteps from './transcript/TurnSteps';
 import { usePullRequestTurn } from './pullRequestTurn';
@@ -81,6 +89,10 @@ import type { TileChrome } from '../features/tabs/TileChrome';
 import { SESSION_CONTROLS_TRAIL_PX } from '../lib/windowChrome';
 
 const NO_LIVE_PROCESSES: readonly AgentProcess[] = [];
+
+// Shown only once a chat this one started asks the user something, so the list
+// and the question and approval cards it reuses stay off the entry.
+const NeedsYouList = lazy(() => import('./NeedsYouList'));
 
 // The loaded feed's two boxes: a padded max-w-4xl frame holding max-w-transcript
 // rows. Placeholders sit in the same boxes so content lands where they were.
@@ -734,7 +746,11 @@ export default function ChatView({
             {...(!viewingChildSession
               ? {
                   pendingSteers: <PendingSteers appSessionId={activeSession.appSessionId} />,
-                  needsYou: <NeedsYouList parentAppSessionId={activeSession.appSessionId} />,
+                  needsYou: (
+                    <Suspense fallback={null}>
+                      <NeedsYouList parentAppSessionId={activeSession.appSessionId} />
+                    </Suspense>
+                  ),
                 }
               : {})}
             turnSteps={
