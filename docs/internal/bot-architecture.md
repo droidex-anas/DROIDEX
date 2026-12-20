@@ -1,12 +1,12 @@
 # DROIDEX Bot: architecture blueprint and implementation plan
 
-Status: design, not yet built. Revision 2, written against `origin/main` at
-`48a95606d` (Release DROIDEX v1.7.17). Revision 2 answers the architecture
-review (Library: "DROIDEX Bot architecture review and complete slice
-schedule"); section 9 maps each finding to the change it caused. The product
-specification is the Library document "DROIDEX beta: one autonomous bot"
-(`plan.md`); this file keeps its direction, records where the code says
-otherwise, and cuts what the beta does not need.
+Status: design, not yet built. Revision 3, written against `origin/main` at
+`48a95606d` (Release DROIDEX v1.7.17). Revision 3 answers the re-review of
+Revision 2 (Library: "DROIDEX Bot Revision 2 re-review and schedule
+verdict"); section 9 maps each finding to the change it caused and the code
+that was checked. The product specification is the Library document "DROIDEX
+beta: one autonomous bot" (`plan.md`); this file keeps its direction, records
+where the code says otherwise, and cuts what the beta does not need.
 
 New files are written as plain text, for example sidecar/src/bot/BotService.ts
 (new), because the docs check only resolves paths in inline code to files that
@@ -48,10 +48,22 @@ revisions; factual continuity; the current input, with user messages kept
 apart from typed background events). Revisions delivered per live runtime;
 renames replace, never append.
 
+### 1.1 Where the beta deliberately differs from the specification
+
+These are product scope choices. Each is the smaller safe default; the lead
+confirms them with the user before the release slice.
+
+| Specification | Beta | Why |
+| --- | --- | --- |
+| Home and children at maximum autonomy | Home and review/write children run read-only; only `implement` children write, and on Codex only by default (4.3) | DROIDEX has no OS sandbox for Claude Code, and a command classifier is not a boundary. Claude Code implement children need the user's explicit "classifier-gated shell" grant. |
+| Budget | A quota stop line (4.10); daily spend caps and reservations deferred | A reading is an aggregate per account; no harness reports per-turn cost in advance. |
+| Rename from Home or Customize | Customize only; in Home, Bot points to Customize | Settings change only through authenticated bridge commands (4.4). |
+| `verify_run` and local check evidence | Sidecar-read facts only: CI at head, PR state, artifact version, user answer (4.8) | No contained runner; a child's reported exit code is a claim. |
+
 ## 2. Git state
 
 ```text
-branch        thread/project-52df726f-t1-w1 (revision 1 at e2a70b9b9)
+branch        thread/project-52df726f-t1-w1 (revision 1 e2a70b9b9, revision 2 29009edd1)
 origin/main   48a95606d0b93987622158433db2c7cd1d368802  (fetched 2026-12-21)
 ```
 
@@ -68,73 +80,87 @@ owner for that job.
 
 | Symbol | File | Verdict |
 | --- | --- | --- |
-| `ProjectSessions.create`, `ChatLaunch` | `sidecar/src/projects/sessions.ts` | **Extend.** Bot children launch through it with an explicit `appSessionId` and the Bot role, recorded on the summary before the first turn. Today it hardcodes purpose and mode and carries the role only for Projects (`launch`, around line 173). |
-| `classifyApproval`, `worktreeGateContext`, `requestsSandboxAccess` | `sidecar/src/projects/gateApproval.ts` | **Reuse as is.** This is classification only. Interception (`SessionInteractions`) and settlement (`ProjectRuntime.routePermission`) are separate policies with separate owners; revision 1's "extract one rule" conflated them and is dropped. |
+| `ProjectSessions.create`, `ChatLaunch` | `sidecar/src/projects/sessions.ts` | **Extend.** Bot children launch through it with an explicit `appSessionId` and the Bot role, recorded on the summary before the first turn. |
+| `classifyApproval`, `worktreeGateContext`, `requestsSandboxAccess` | `sidecar/src/projects/gateApproval.ts` | **Reuse as is** for classification only. Classification is not containment (4.3). |
 | `classifyGatePrompt`, `GateKind` | `sidecar/src/projects/gateNet.ts` | **Reuse.** |
-| `ProjectCommandGrant`, `consumeCommandGrant` | `sidecar/src/projects/types.ts`, `sidecar/src/projects/ProjectService.ts` | **Pattern.** An approval whose native callback died becomes an exact, expiring, one-shot grant for that command in that worktree for that assignment; the re-asked command consumes it. Bot keeps its own grants in its store. |
-| `rankHarnesses`, `classifyModelCost` | `sidecar/src/projects/routing.ts` | **Not used for ranking.** Bot reuses the facts it reads (catalog, `HarnessLimits`) but not the price-led ranking; see 4.9. |
-| `createThreadWorkspace`, `removeThreadWorkspace` | `sidecar/src/projects/threadWorkspace.ts` | **Reuse** for isolated child worktrees at a path Bot records before creating it. |
+| `ProjectCommandGrant`, `consumeCommandGrant` | `sidecar/src/projects/types.ts`, `sidecar/src/projects/ProjectService.ts` | **Pattern** for Bot's one-shot grants, with the eligibility rules in 4.4. |
+| `rankHarnesses`, `classifyModelCost` | `sidecar/src/projects/routing.ts` | **Not used for ranking**; see 4.9. |
+| `createThreadWorkspace`, `removeThreadWorkspace` | `sidecar/src/projects/threadWorkspace.ts` | **Extend.** Today it picks the branch and path during creation (`freeBranch`, `freeWorktreePath`, lines 38 to 63). Bot allocates both in its launch intent first, so creation takes an exact branch and path and fails if either is taken by anything else. |
 | port ranges | `sidecar/src/projects/portRanges.ts` | **Reuse.** |
-| harness failure parsing | `sidecar/src/projects/harnessFailures.ts` | **Reuse** the parsing (limit, sign-out, reset time). Move offers are not used: Bot never moves a child. |
-| `ProjectWakeQueue` | `sidecar/src/projects/ProjectWakeQueue.ts` | **Pattern** for claim, deliver, settle and one timer. Not its receipt rule: it settles an `unknown` receipt as consumed (around line 247); Bot reconciles it instead (4.6). |
+| harness failure parsing | `sidecar/src/projects/harnessFailures.ts` | **Reuse** the parsing (limit, sign-out, reset time). Bot never moves a child. |
+| `ProjectWakeQueue` | `sidecar/src/projects/ProjectWakeQueue.ts` | **Pattern** for claim, deliver, settle. Not its receipt rule: it settles `unknown` as consumed; Bot reconciles by delivery id (4.6). |
 | `setLead`, `stopReplacedLead`, `leadGeneration` | `sidecar/src/projects/ProjectRuntime.ts` | **Pattern** for Home replacement. |
 | `report`, `ask`, `request_gate` | `sidecar/src/projects/workerTools.ts` | **Pattern** for the child manifest. |
-| `projectToolSet`, `projectToolRole` | `sidecar/src/projects/projectSessionTools.ts` | **Pattern.** A versioned tool set recorded on the summary, checked on resume; Bot gets `botTools` beside `projectTools`. |
-| request replay map | `sidecar/src/projects/bridge.ts` | **Pattern for bridge commands only.** It is process-local (128 entries, lines 91 to 113), so it cannot dedupe effects across restarts; Bot's effect ledger (4.6) does that. |
-| `ProjectService`, `ProjectRuntime` as classes | `sidecar/src/projects/` | **Not reused.** Keyed by project, task and worker; caps, PLAN.md grammar and a lead that never works. Bot is not a Project. |
+| `projectToolSet`, `projectToolRole` | `sidecar/src/projects/projectSessionTools.ts` | **Pattern.** A tool set recorded on the summary and checked on resume. |
+| `ProjectRole` (`lead`, `rescue`) | `sidecar/src/projects/projectMcpPolicy.ts` | **Extend.** The provider launch seam already has two contained scopes keyed by it: `lead` has no built-in tools, `rescue` is read-only. Bot's read-only roles share the `rescue` scope (4.3). |
+| request replay map | `sidecar/src/projects/bridge.ts` | **Pattern for bridge commands only.** Process-local; Bot's effect ledger (4.6) dedupes effects. |
+| `ProjectService`, `ProjectRuntime` as classes | `sidecar/src/projects/` | **Not reused.** Bot is not a Project. |
 
 ### Sessions
 
 | Symbol | File | Verdict |
 | --- | --- | --- |
 | `SessionManager.whenSessionsKnown` | `sidecar/src/SessionManager.ts` | **Reuse** as the boot gate before reconciling Bot state. |
-| `isProjectSession` | `sidecar/src/SessionManager.ts` | **Extend** into `isOwnedSession` (Project or Bot, including one still being bound). It is the one predicate that keeps sidebar tools, ReportBack, Needs You and `SpawnedChats` away from owned chats. |
+| `isProjectSession` | `sidecar/src/SessionManager.ts` | **Extend** into `isOwnedSession` (Project, Bot, or an id Bot has reserved in a launch intent). |
+| generic commands `approval.respond`, `question.respond`, `session.send`, `session.updateSettings`, `chats.organize` | `sidecar/src/SessionManager.ts` (command table, lines 1601 to 1795) | **Extend.** They target any `appSessionId`; for a Bot-owned session they are refused and the reply names the `bot.*` command to use (4.2). |
 | `startLocalMcpServers` | `sidecar/src/SessionManager.ts` | **Extend.** A session with `botTools` gets the Bot server for its role and not the ordinary session tools. |
-| `SessionLifecycle` create, resume, send, steer, withdraw, interrupt, close | `sidecar/src/SessionLifecycle.ts` | **Reuse**, with the Codex tool-set check on resume (around line 1193) extended to `botTools`. |
-| `session.updateSettings`, `SessionModelSettings` | `sidecar/src/SessionModelSettings.ts` | **Reuse** for in-place changes with field-level applied and failed acknowledgements. |
-| `SessionInteractions` | `sidecar/src/SessionInteractions.ts` | **Extend.** Today only a Project worker gets gate review, Stop cancellation, grant consumption and once-only allows (lines 186 to 205, 319, 385, 568). Those checks become "a delegated child" (Project worker or Bot child) through one predicate, so Bot children get the same adapter-level enforcement. |
-| `claudeAutoFixHook` | `sidecar/src/providers/claude/claudePermissions.ts` | **Reuse.** At `high` it asks exactly when `requiresApprovalReview` is true, so the predicate change above is what makes Claude Code enforce gates for Bot. |
-| `codexAutonomy` | `sidecar/src/providers/codex/codexApprovals.ts` | **Reuse.** `medium` is `on-request` with a `workspace-write` sandbox and no network. |
-| OpenCode permission policies | `sidecar/src/providers/opencode/opencodePermissionConfig.ts` | **Reuse.** The session policy asks for every non-read action. |
-| Devin modes | `sidecar/src/providers/devin/devinSession.ts` | **Unproven for Bot** until an adapter test shows a gated command asks at the chosen mode. |
-| `SessionPurpose`, `SessionSummary.startedBy` | `packages/protocol/src/sessions.ts`, `packages/protocol/src/wire/bridge.ts` | **Extend** with purpose `'bot'`, starter `{ by: 'bot', botId, commitmentId }` and `botTools`. The wire schema (lines 115 to 125) rejects the new starter today, so both change in one commit. |
-| runtime retirement and adoption | `sidecar/src/sessionRuntimeRetirement.ts`, `sidecar/src/sessionAdoption.ts` | **Reuse.** Idle Home and children release processes; Bot state lives in its store. |
+| `SessionLifecycle` create, resume, send, steer, withdraw, interrupt, close | `sidecar/src/SessionLifecycle.ts` | **Extend.** Resume consults Bot the way it consults Projects (`mayContinue`, `SessionManager.ts` line 1239): a non-active Home segment or a stopped child does not resume. |
+| `deliverScheduledMessage`, `dispatchTurn` | `sidecar/src/sessionAutomationDelivery.ts` | **Extend** with a delivery id written on the delivered user row (4.6). Today it takes prompt text only (line 22). |
+| transcript user row `steerId` | `packages/protocol/src/transcript.ts`, `sidecar/src/SessionTimeline.ts` | **Pattern.** A row already links to its pending steer by id; a Bot delivery links the same way with `deliveryId`, and a bot answer carries typed `answeredBy`. |
+| `session.updateSettings`, `SessionModelSettings` | `sidecar/src/SessionModelSettings.ts` | **Reuse** for in-place changes with field-level acknowledgements. |
+| `SessionInteractions` | `sidecar/src/SessionInteractions.ts` | **Extend.** Gate review, Stop cancellation, grant consumption and once-only allows apply to Project workers only (`projectToolRole(...) === 'worker'` at lines 199, 318, 386, 568). They move to one `isGatedAgent` predicate covering Project workers, Bot Home and Bot children. |
+| `claudeOptions` | `sidecar/src/providers/claude/claudeOptions.ts` | **Extend.** It loads user, project and local settings (line 62) and restricts tools and MCP servers only for Project `lead` and `rescue` (lines 66 to 72). Every Bot role gets `strictMcpConfig` and an explicit tool list. |
+| `claudeAutoFixHook` | `sidecar/src/providers/claude/claudePermissions.ts` | **Reuse** to ask on gated classifications. It is a classifier over tool input, not a boundary. |
+| `codexAutonomy`, `RESCUE` | `sidecar/src/providers/codex/codexApprovals.ts` | **Extend.** `medium` is `on-request` with `workspace-write` and no network (line 29); `rescue` is `read-only` with `never` (line 35). Bot read-only roles use the rescue scope. |
+| `outsideServersOff` | `sidecar/src/providers/codex/appServer.ts` | **Reuse** with `everyServer` for every Bot role, as rescue does (`codexSession.ts` line 294). |
+| Codex `thread/start` declarations | `sidecar/src/providers/codex/codexSession.ts` | **Constraint.** Dynamic tools are sent only on `thread/start` (lines 302 to 312), so a manifest is frozen per thread (4.12). |
+| OpenCode, Droid, Devin permission modes | `sidecar/src/providers/opencode/opencodePermissionConfig.ts`, `sidecar/src/providers/devin/devinSession.ts` | **Unproven for Bot** until the adapter slice proves a role's entry paths. |
+| `SessionPurpose`, `SessionSummary.startedBy` | `packages/protocol/src/sessions.ts`, `packages/protocol/src/wire/bridge.ts` | **Extend** with purpose `'bot'`, starter `{ by: 'bot', botId, commitmentId }` and `botTools`. The wire schema rejects the new starter today, so both change in one commit. |
+| runtime retirement and adoption | `sidecar/src/sessionRuntimeRetirement.ts`, `sidecar/src/sessionAdoption.ts` | **Reuse.** |
 | `ChildSessions` | `sidecar/src/ChildSessions.ts` | **Not used**; see 4.2. |
+
+### Renderer
+
+| Symbol | File | Verdict |
+| --- | --- | --- |
+| `isListedChat` | `src/lib/listedChats.ts` | **Extend.** It feeds the sidebar, its search and its counts, and filters side chats and Project threads only (line 7). A summary with `botTools` or a Bot starter is not listed. |
 
 ### ReportBack, Needs You and sidebar delegation
 
 | Symbol | File | Verdict |
 | --- | --- | --- |
-| `SpawnedChats.start` | `sidecar/src/sidebar/spawnedChats.ts` | **Not used for Bot.** It allocates the id late and keeps its capacity retry in memory (lines 70 to 124, 188 to 199). Bot reuses `chatSettings` and `ProjectSessions.create` behind its own durable launch intent. |
+| `SpawnedChats.start` | `sidecar/src/sidebar/spawnedChats.ts` | **Not used for Bot.** It allocates the id late and retries in memory. Bot reuses `chatSettings` and `ProjectSessions.create` behind its own durable launch intent. |
 | `chatSettings`, `AUTONOMY_ORDER` | `sidecar/src/sidebar/chatSettings.ts` | **Reuse** to resolve harness, model, effort and folder against the live catalog. |
-| `ReportBack` | `sidecar/src/sidebar/reportBack.ts` | **Not used for delivery** (starter-keyed inbox, wake limit). Its `turnEnded` observation point and `transcriptEnding` are reused for "ended without a report". |
-| `NeedsYou` | `sidecar/src/sidebar/needsYou.ts` | **Not used for Bot.** It keys a request by parent chat, keeps one live request per source, holds callbacks in memory and redelivers restored rows as a user message (lines 83 to 249). Bot keeps typed decisions (4.4) and settles live requests through `SessionInteractions` directly. `parentOf` already ignores Bot starters, so nothing leaks into the sidebar list. |
+| `ReportBack` | `sidecar/src/sidebar/reportBack.ts` | **Not used for delivery.** Its `turnEnded` observation point and `transcriptEnding` are reused for "ended without a report". |
+| `NeedsYou` | `sidecar/src/sidebar/needsYou.ts` | **Not used for Bot.** Parent-keyed, one live request per source, callbacks in memory. Bot keeps typed decisions (4.4) and settles live requests through `SessionInteractions`. |
 | `SidebarSessions.read` | `sidecar/src/sidebar/SidebarSessions.ts` | **Reuse** its status and tail folding for `chat_read`. Its filters change to `isOwnedSession`. |
+| `ChatOrganizationStore` | `sidecar/src/sidebar/chatOrganization.ts` | **Guarded.** Archive, delete and organize refuse a Bot-owned id. |
 | `session_*` tools | `sidecar/src/sidebar/sidebarMcpTools.ts`, `sidecar/src/sessionsMcpServer.ts` | **Not given to Bot sessions.** |
 
 ### Library
 
 | Symbol | File | Verdict |
 | --- | --- | --- |
-| `LibraryService.saveArtifact`, `readArtifact` | `sidecar/src/library/LibraryService.ts` | **Reuse.** Versioned, local. |
-| `artifact_save`, `artifact_read` | `sidecar/src/library/libraryMcpServer.ts` | **Extend for Bot roles.** Today `artifact_save` checks source paths and versions any artifact id (lines 528 to 570). For a Bot session the server is served in a scoped mode: `artifact_read`, and `artifact_save` that creates a new artifact or versions one this Bot made, never a user's artifact; memory write tools are withheld. The saved `(artifactId, version)` is recorded against the commitment at save time. |
+| `LibraryService.saveArtifact` | `sidecar/src/library/LibraryService.ts` | **Extend.** It picks the artifact to version by id, then design link, then source path (lines 728 to 746), so a save with no id can version a user's artifact that has the same source path. It also honours a caller-chosen id for a new artifact (line 879). The destination check goes here, after the existing row is resolved (4.6). |
+| `artifact_save`, `artifact_read` | `sidecar/src/library/libraryMcpServer.ts` | **Extend.** It validates source paths and then delegates (lines 528 to 570). For a Bot session the server passes Bot's destination to `saveArtifact` and withholds the memory write tools. |
 | memory header | `sidecar/src/library/memoryHeader.ts` | **Reuse** for the continuity layer's permitted notes. |
 
 ### Routing and limits
 
 | Symbol | File | Verdict |
 | --- | --- | --- |
-| `HarnessLimits.read` | `sidecar/src/providers/harnessLimits.ts` | **Reuse** for facts. Readings are aggregated per account and cached for a minute (lines 119 to 124), so they are an admission input, not a hold. |
+| `HarnessLimits.read` | `sidecar/src/providers/harnessLimits.ts` | **Extend.** Rows drop the observation time (lines 81 to 127); login reads are cached a minute. The row gains `observedAt` so admission can tell a new sample from a reread (4.10). |
+| `AccountUsage.limits`, `refresh` | `sidecar/src/providers/accountUsage.ts` | **Reuse.** Meters carry `updatedAt`; `refresh` with `immediate` skips the read gap. |
 | `UsageLimitError`, `usageLimitDetails` | `sidecar/src/providers/usageLimit.ts` | **Reuse.** |
-| model catalog, efforts | `sidecar/src/modelCatalog.ts`, `sidecar/src/providers/catalog.ts` | **Reuse** for the efforts a model advertises and its default. |
+| model catalog, efforts | `sidecar/src/modelCatalog.ts`, `sidecar/src/providers/catalog.ts` | **Reuse** for a login's default model, the efforts it advertises and its default effort. The catalog has no strongest or lightest flag (4.9). |
 
 ### PR automation
 
 | Symbol | File | Verdict |
 | --- | --- | --- |
-| `PrAutoFixService` | `sidecar/src/pullRequests/PrAutoFixService.ts` | **Extend.** It already has one canonical owner per PR (`owner`, `claim`, lines 140 to 171), seen-item baselines, fast polling while checks are pending and an `unknown` receipt that pauses. Bot adds: a Bot-owned watch without `maxWakes`, a typed signal callback, and delivery through Bot admission. |
-| `deliver` wiring | `sidecar/src/index.ts` | **Extend.** Lines 214 to 237 deliver a fix prompt to any chat outside Bot admission; a Bot child's delivery goes through `BotRuntime` instead. |
-| `readPrSnapshot` | `sidecar/src/pullRequests/prSnapshot.ts` | **Extend.** An empty rollup reads as `passed` (lines 73 to 115); CI evidence needs "no checks" and "required check missing" told apart. |
+| `PrAutoFixService` | `sidecar/src/pullRequests/PrAutoFixService.ts` | **Extend.** One canonical owner per PR, seen-item baselines, fast polling while checks are pending, `unknown` receipts that pause. Bot adds a Bot-owned watch without `maxWakes`, a typed signal callback and delivery through Bot admission. |
+| `watchFolder`, `deliver` wiring | `sidecar/src/index.ts` | **Extend.** Lines 198 to 237 resolve the folder and deliver a fix prompt to any chat; a Bot-owned chat is refused there until the PR slice routes it through `BotRuntime`. |
+| `viewPr`, `readPrSnapshot` | `sidecar/src/pullRequests/prSnapshot.ts` | **Extend.** `viewPr` reads `statusCheckRollup` (line 158) with no required set, and an empty rollup reads as passed. Required checks come from `gh pr checks --required` (4.8). |
 | `prWatchTools` | `sidecar/src/pullRequests/prWatchTools.ts` | **Extend** with an owner check so an ordinary chat cannot set a watch on a Bot chat. |
 
 ## 4. Decisions, and where the specification is changed
@@ -142,285 +168,345 @@ owner for that job.
 ### 4.1 Shape: one Bot owner over existing seams
 
 `BotService` is the only writer of Bot state and owns its store; they ship
-together. Every mutation runs through one serialized queue and publishes its
-event only after the write commits. `BotRuntime` holds live orchestration
-(observing sessions, delivery, Home replacement) and never writes the store
-except through `BotService`. Bot is not a Project and no shared worker core
-is extracted; the only shared change is the delegated-child predicate in
-`SessionInteractions`, landed with its first Bot consumer.
+together. Every mutation runs through one serialized queue and publishes one
+event batch only after the write commits. `BotRuntime` holds live
+orchestration (observing sessions, delivery, Home replacement) and writes
+only through `BotService`. Bot is not a Project and no shared worker core is
+extracted.
 
-### 4.2 Children are Bot-owned top-level threads
+Bot is behind a sidecar flag (`DROIDEX_BOT=1`) that no build sets until the
+release slice. No Bot session starts, even in development, before the slice
+that freezes its role's full manifest and proves its entry paths (4.3, 4.12).
 
-Native subagents (`ChildSessions`) run inside the parent's runtime and die
-with it. Bot children run on any harness, own a worktree, a PR watch and
-approvals, and outlive a Home replacement, so each is a top-level app session
-(stable `appSessionId`) with `startedBy: { by: 'bot', botId, commitmentId }`
-and `botTools: 'child-1'`. `AGENTS.md` says workers are not top-level
-navigation sessions: Bot threads are addressable from Home and Activity and
-hidden from the main chat list, as Project threads are. Sidebar visibility is
-the user's UI call; the contract lets the client tell them apart.
+### 4.2 Children are Bot-owned top-level threads, hidden and guarded
+
+Native subagents (`ChildSessions`) die with their parent's runtime. Bot
+children run on any harness, own a worktree, a PR watch and approvals, and
+outlive a Home replacement, so each is a top-level app session with
+`startedBy: { by: 'bot', botId, commitmentId }` and `botTools` naming its
+role and manifest. Home segments and children are hidden from the main chat
+list (decided) and reached from Home and Activity.
 
 The `startedBy` tag is descriptive. Authority lives in Bot's store: a
-`ChildBinding` keyed by `appSessionId` with its commitment and an assignment
-epoch. Every effect checks the binding, never the tag.
+`ChildBinding` keyed by `appSessionId` with its commitment, role and an
+assignment epoch. Every effect checks the binding, never the tag.
 
-Boundaries closed in one change (slice S3):
+One predicate, `isOwnedSession(id)`, is true for a Project session, any
+summary with `botTools`, and any id reserved in a pending Bot launch intent
+(so a session still being created is covered). It guards every entry point:
 
-- `isProjectSession` becomes `isOwnedSession`, so ordinary and outside chat
-  tools, ReportBack, Needs You and `SpawnedChats` neither list nor target a
-  Bot thread, including one still being created.
-- `prWatchTools` and automation targets refuse owned chats.
-- A user's archive or delete of a Bot thread is a user stop: Bot records a
-  blocker on the commitment and never reopens it. Bot never archives.
-- History adoption and runtime retirement keep `startedBy` and `botTools`.
+| Entry point | File | Behaviour for a Bot-owned id |
+| --- | --- | --- |
+| Sidebar list, search, counts | `src/lib/listedChats.ts` | Not listed (summary check, so restored sessions are covered). |
+| Ordinary and outside chat tools | `sidecar/src/sidebar/SidebarSessions.ts`, `sidecar/src/sidebar/spawnedChats.ts`, `sidecar/src/sidebar/reportBack.ts`, `sidecar/src/sidebar/needsYou.ts` | Neither listed nor targeted. |
+| `approval.respond`, `question.respond`, `session.send`, `session.updateSettings` | `sidecar/src/SessionManager.ts` | Refused; the reply names `bot.decision.settle`, `bot.commitment.steer` or `bot.home.updateSettings`. |
+| `chats.organize` archive, delete, rename | `sidecar/src/SessionManager.ts`, `sidecar/src/sidebar/chatOrganization.ts` | Refused. A user stops a child with `bot.chat.stop` (5.5). |
+| PR watch set, folder, delivery | `sidecar/src/pullRequests/prWatchTools.ts`, `sidecar/src/index.ts` | Refused until the PR slice delivers through `BotRuntime`. |
+| Resume | `sidecar/src/SessionLifecycle.ts` | Only the active Home segment and a running child resume (4.12). |
 
-The role reaches the provider before the first turn: `ProjectSessions.create`
-takes the role, the summary records `botTools` at creation, and
-`startLocalMcpServers`, autonomy and tool manifests are chosen from it on
-create and resume.
+Bot never archives. History adoption and runtime retirement keep `startedBy`
+and `botTools`.
 
-### 4.3 Enforcement is proven per harness before any delegation
+### 4.3 Each role has a provable capability boundary
 
-A setting is not a gate. A Bot session may run on a harness only where an
-adapter-level test shows a gated action is stopped before it runs. The
-matrix is data in the router, and a harness without a proven row is shown as
-"not available to Bot" with the reason.
+A setting is not a gate and a classifier is not a boundary. Each Bot role
+runs with the narrowest tool surface the provider launch seam can actually
+enforce, and an operation the adapter cannot prove contained is rejected, not
+classified and hoped for.
 
-| Harness | Autonomy Bot uses | What stops a gated action | Status at design time |
+| Role | Claude Code | Codex | Effects it can cause |
 | --- | --- | --- | --- |
-| Claude Code | `high` | PreToolUse hook asks when `requiresApprovalReview` is true; the predicate covers Bot sessions | Provable once S6 lands |
-| Codex | `medium` | `workspace-write` sandbox with no network: push, `gh`, deploys and writes outside the worktree must escalate, and the escalation is classified | Provable once S6 lands |
-| Droid | `medium` | Droid's own risk-level asks, classified | Projects rely on it; needs a Bot adapter test |
-| OpenCode | session policy | Every non-read action asks; ACP children cannot ask, so `task`, `subagent` and `execute` are denied | Needs a Bot adapter test |
-| Devin | mode for `medium` | Unverified | Excluded until proven |
+| Home | `tools: ['Read', 'Glob', 'Grep']`, `strictMcpConfig`, servers: droidex-bot (Home) and scoped Library | `rescue` scope: `read-only`, `never`; `outsideServersOff(config, true)`; Home declarations | Only Bot tools, each checked by the sidecar before its effect |
+| Read-only child (`review`, `investigate`, `write`) | as Home, with the child manifest | as Home, with the child manifest | Child tools and scoped Library save |
+| Writer child (`implement`) | Not enabled by default. Enabled only by the user's "classifier-gated shell" grant, which runs at `high` with `claudeAutoFixHook` asking on gated classifications and says so in Customize | `medium`: `workspace-write` in its own worktree, no network, `on-request`; `outsideServersOff(config, true)` | Writes inside its worktree; anything leaving the sandbox escalates |
 
-Rules:
+Codex writer escalations, handled in `SessionInteractions` for
+`isGatedAgent` sessions:
 
-- The beta ships with Claude Code and Codex proven; Droid, OpenCode and Devin
-  join one at a time (slice S16). Customize shows the effective autonomy and
-  any restriction, not "full access", when a harness runs lower.
-- No-gate asks are allowed once by the sidecar and wake nobody; sandbox or
-  writable-root requests and gated asks go to the user.
-- A user cap on a child or the delegation policy is stored on the binding and
-  reapplied on correction, restart, resume and model downgrade. Nothing
-  raises it; `chat_update_settings` can only lower autonomy.
-- Home follows the same matrix. Its own gated asks appear as approval cards
-  in Home, where the user already is.
+- **Allowed once, no wake:** a parsed command with no shell operators that is
+  one of `git fetch`, `git push` of the binding's own branch to its own
+  remote, `gh pr view|checks|diff`, `gh pr create` with the binding's branch
+  as head, or a package install from the lockfile. The sandbox reapplies on
+  the next command.
+- **Gated** (classifier says merge, deploy, publish, outside repository): a
+  decision for the user (4.4).
+- **Anything else** that leaves the sandbox: a decision for the user,
+  labelled "cannot be checked", not allowed by Bot.
 
-### 4.4 Decisions and questions have a typed owner
+`isGatedAgent(summary)` (worker, Bot Home or Bot child) replaces the four
+`projectToolRole(...) === 'worker'` checks in `SessionInteractions`, so gate
+review, Stop cancellation (`decideApproval`), grant consumption and
+once-only allows reach Home and children through one predicate. The launch
+role reaches the provider at create and at every resume: `botTools` on the
+summary selects the scope in `claudeOptions`, `codexAutonomy` and
+`codexSession`, so a resumed review child is still read-only and a user cap
+still applies.
 
-Bot keeps one `Decision` per exact native request:
+Other harnesses (Droid, OpenCode, Devin) stay "not available to Bot" in
+Customize until the adapter slice proves each role's entry paths on the real
+adapter: built-in tools, user-configured MCP servers, and approval routes.
+
+**Acceptance, per enabled harness and role, before that role starts a real
+turn:** a review child's harmless write (`touch` in its worktree) is refused;
+a Home shell or write attempt is refused; a writer child's gated command
+(`gh pr merge` against the scratch repo) becomes a decision and does not run
+until approved; a user-configured MCP server is absent from every Bot role;
+the same holds after resume and after a model change.
+
+### 4.4 Decisions have a typed, durable owner
 
 ```ts
+type DecisionSubject =
+  | { kind: 'native-permission'; chat: string; requestId: string; runtime: number; target: string }
+  | { kind: 'gate-request'; chat: string; toolCallId: string; action: string; command?: string }
+  | { kind: 'user-choice'; commitmentId: string; question: string; options: string[]; recommendation?: string };
+
 interface Decision {
   id: string;                 // d_…
-  chat: string;               // child appSessionId
-  requestId: string;          // native request
-  runtime: number;            // the child's provider runtime generation that issued it
-  gate: GateKind;
-  target: string;             // exact command or action, with its worktree
-  ruleRevision: number;       // standing rules at classification
-  state: 'open' | 'approved' | 'denied' | 'stale' | 'expired';
-  result?: 'applied' | 'refused' | 'grant-issued' | 'grant-used' | 'grant-expired';
+  revision: number;
+  subject: DecisionSubject;
+  gate?: GateKind;
+  bindingEpoch?: number;      // child binding epoch when opened
+  policyRevision: number;     // delegation and rules revision at classification
+  state: 'open' | 'deferred' | 'settling' | 'approved' | 'denied' | 'stale' | 'expired';
+  settlement?: { by: 'user' | 'rule'; eventId: string; choice: string; at: number };
+  result?: 'callback-settled' | 'callback-gone' | 'grant-issued' | 'grant-used' | 'grant-expired' | 'refused';
 }
 ```
 
-- **Gated request, callback live.** Bot lists it in one Home bundle. The
-  user's choice (`bot.decision.settle`, a bridge command only the renderer
-  can send) calls `respondToApproval` and records the acknowledged result.
-  A standing rule written by the user settles a matching request the same way,
-  with the rule's revision recorded.
-- **Callback died** (restart, runtime retired, Stop). The decision turns
-  `stale` and stays listed with "the chat will ask again". Approving it issues
-  a one-shot grant for that exact command in that worktree and assignment
-  epoch, with an expiry (the Projects pattern), and tells the child to retry;
-  `SessionInteractions` consumes the grant when the same command is asked.
-  Denying it tells the child, and nothing else is sent.
-- **Never through the model.** No Bot tool settles a permission. `chat_message`
-  text is never read as consent, and a child's answer is never consent.
-- **Child questions** (the `ask` tool or a native question) go to Bot's inbox
-  with the `requestId` and runtime. `chat_message { questionId }` answers a
-  live native question through `respondToQuestion` and adds one history
-  marker, "answered by the bot". If the question went stale, the outcome is
-  `stale` and Bot's answer is sent as a framed message, not as the answer.
+- **Settle is intent first.** `bot.decision.settle { decisionId, revision,
+  choice }` (renderer only) writes `settling` with the bridge request id as
+  `eventId`, then calls `respondToApproval` for a live native request, then
+  records the result. `respondToApproval` returning true means the callback
+  was settled, not that the action ran; the result says
+  `callback-settled`. A crash in `settling` is resolved at boot from the
+  recorded choice: the callback is gone, so an approval becomes a grant
+  (below) and a denial is recorded.
+- **Partial settle and deferral.** A bundle's items settle one by one;
+  `choice: 'later'` moves an item to `deferred` and out of the bundle notice.
+- **Stale and grants.** A native request whose callback died turns `stale`.
+  Approving it issues a one-shot grant for that exact command, worktree,
+  binding and epoch, with an expiry. A grant is eligible only while the
+  binding epoch, the commitment state (not stopped, cancelled or paused by
+  the user) and the policy revision still match; it is checked again when
+  `SessionInteractions` consumes it. Stop, cancel, revoke and a user pause
+  bump the binding epoch, so every grant for that binding expires at once
+  and stopped work stays stopped.
+- **Never through the model.** No Bot tool settles a permission or a gate.
+  `chat_message` text is never consent.
+- **Child questions.** The `ask` tool and native questions both go to Bot's
+  inbox with the `requestId` and runtime. `chat_message { chat, questionId }`
+  answers a live native question through `respondToQuestion` or an `ask`
+  call through its tool result. Both paths write a typed
+  `answeredBy: { kind: 'bot', homeGeneration }` on the history row, shown as
+  "answered by the bot". A stale question returns `stale`, and Bot's answer
+  goes as a framed message.
+- **User choices.** `ask_user` opens `user-choice` decisions; the user picks
+  one of the listed options or writes an answer; the settled choice reaches
+  Home as a typed inbox item.
 - **User-only settings.** Profile, Instructions, delegation, rules and quota
-  change only through bridge commands. Home has no tool that writes them; if
-  the user asks Bot in Home to rename itself, Bot points to Customize.
+  change only through bridge commands.
 
 ### 4.5 One intake for Home
 
-Every user message to Home goes through `BotService` first: it is stored
-durably as an inbox item, then delivered to the active segment ahead of any
-background item. A message is never consumed by a candidate segment that
-fails. Stop, pause and cancellation apply before the next background
-delivery, and they cancel unadmitted starts, waits and deliveries for their
-scope.
+Every user message to Home goes through `BotService` first: stored durably
+as an inbox item, then delivered to the active segment ahead of any
+background item. A candidate segment never receives input. Stop, pause and
+cancellation apply before the next background delivery and cancel
+unadmitted starts, waits and deliveries for their scope.
 
 ### 4.6 Intent first, then effect, then receipt
 
-Every effect Bot causes is written as intent before it runs and settled
-from its receipt:
-
-- **Effect identity.** `(operation, authority, target, fingerprint)`, where
-  `fingerprint` hashes the canonical input. The same identity returns the
-  first result; the same key with a changed input is refused. Bot derives the
-  identity itself; the model passes no key.
-- **Child launch.** The intent records the child `appSessionId` (allocated
-  before anything else), worktree path, branch and settings, then creates
-  the worktree, then the session. On restart: a session with that id is
-  adopted; a worktree without a session is reused for a fresh launch; neither
-  means the launch never started and is retried once, then blocked.
-- **Deliveries** (inbox to Home, Bot to child, PR fix prompts). `accepted`
-  settles. `declined` is retried. `unknown` is reconciled against the target
-  session's history; if the text is there it settles, otherwise the
-  commitment shows a blocker. Bot never treats `unknown` as consumed.
-- **PRs, artifacts, notifications.** The intent names the expected output;
-  reconciliation looks for it (the branch's PR, the artifact version, the
-  notification id) before retrying.
-- Mutations revalidate the binding, generation and revision after every
-  await and immediately before the effect.
+- **Identity.** Each effect has an `actionId` derived by Bot from
+  `(operation, commitmentId, target, trigger revision)` and a separate
+  `fingerprint` of its canonical input. The same `actionId` and fingerprint
+  returns the first result; the same `actionId` with a different fingerprint
+  is refused as a conflict. The model passes no key.
+- **One receipt vocabulary**, used by tools, the ledger and events:
+  `queued`, `delivered`, `not-delivered` (retryable), `cancelled`, `refused`
+  (policy), `failed` (unrecoverable preparation), `unknown`.
+- **Deliveries** (inbox to Home, Bot to child, PR fix prompts) carry a
+  `deliveryId`. `deliverScheduledMessage` takes it and the timeline writes it
+  on the user row before the runtime is handed the prompt, as `steerId`
+  links a steer today. `unknown` is reconciled by id: a row with that id
+  means `delivered`; no row means the runtime never received it and the
+  delivery is `not-delivered`. Matching text is never used, so an earlier
+  identical message cannot be mistaken for this one.
+- **Child launch.** The intent records the child `appSessionId`, the exact
+  branch and worktree path, and settings, before anything runs. Then the
+  worktree (`createThreadWorkspace` with that exact branch and path), then
+  the session. On restart: a session with that id is adopted; a worktree at
+  that path on that branch is reused for a fresh launch; neither means it
+  never started.
+- **Library save.** The intent records the destination: a new artifact with
+  an id Bot allocated, or a version of an artifact on this commitment's
+  outputs with its expected current version. `saveArtifact` checks the
+  resolved row after id, design link and source-path lookup: a new
+  destination must resolve to no existing row; a version destination must
+  resolve to that id at that version. Anything else is refused. On restart,
+  reading the allocated id at the expected version settles the intent, so a
+  save that committed before Bot recorded its receipt is found, not
+  repeated.
+- **What cannot be correlated.** OS notifications are at-most-once: an
+  `unknown` notification is not resent. PR creation and pushes are the
+  writer child's native effects under 4.3; Bot finds the result by branch
+  (`gh pr list --head`), never repeats it. Anything else ambiguous blocks the
+  commitment with "check and resume".
+- Mutations revalidate the binding, epoch, generation and revision after
+  every await and immediately before the effect.
 
 ### 4.7 Fewer tools, with the semantics fixed
 
 | Kept | Folded, deferred or dropped |
 | --- | --- |
 | `item_save`, `item_list`, `item_finish` | |
-| `chat_start`, `chat_list`, `chat_read`, `chat_message`, `chat_update_settings`, `chat_stop` | `chat_send_now` is `chat_message { now: true }`; `chat_resume` is `chat_message`; withdraw, fork, compact, rename are user controls; archive is dropped (4.2) |
+| `chat_start`, `chat_list`, `chat_read`, `chat_message`, `chat_update_settings`, `chat_stop` | `chat_send_now` is `chat_message { now: true }`; `chat_resume` is `chat_message`; withdraw, fork, compact, rename are user controls; archive is dropped |
 | `route` (includes limits) | `check_limits` |
 | `pr_status`, `watch_set`, `watch_cancel` | |
-| `ask_user` (human choices only) | |
-| Library `artifact_read`, scoped `artifact_save` | Bot copies; `source_list` and `source_read` (Home reads natively) |
+| `ask_user` (typed human choices) | |
+| Library `artifact_read`, scoped `artifact_save` | Bot copies; `source_list`, `source_read` (Home reads natively) |
 | | `verify_run` dropped; see 4.8 |
 
 Fourteen Bot verbs plus two Library verbs. Children get `report`, `ask` and
 `request_gate`, plus the scoped Library server. Fast mode, context window and
-interaction mode are not exposed to Bot in the beta; `chat_read` reports them
-as read-only. Source watches, quiet hours and watch expiry are deferred; the
-only watch kinds are `pr` and `time`.
+interaction mode are read-only in the beta. Source watches, quiet hours and
+watch expiry are deferred; the only watch kinds are `pr` and `time`.
 
-### 4.8 Evidence the sidecar can retrieve, without running model commands
+### 4.8 Completion is bound to the user's outcome and to facts the sidecar reads
 
-Revision 1 had Node run a model-supplied command. Gate classification is not
-a sandbox, and DROIDEX has no contained runner, so `verify_run` is dropped.
-Each evidence kind is read by the sidecar from its owner:
+**Criteria are the user's.** `item_save` writes criteria from the user's
+message, and they are shown on the Activity row. Once the first child starts,
+criteria are append-only: removing or weakening one opens a `user-choice`
+decision. `item_finish` checks the commitment revision it was called against
+and every criterion in the current set.
+
+**Evidence** is read by the sidecar from its owner. A child's report of an
+exit code, SHA or "tests pass" is a claim, shown in the timeline and never
+evidence.
 
 | Kind | Read by the sidecar | Bound to |
 | --- | --- | --- |
-| `ci` | `gh` for the PR's current head; requires a non-empty rollup, every required check present and passed, none pending. Missing, draft or unknown is not green. | head SHA |
+| `ci` | `gh pr checks --required` at the PR's current head: every required check present and passed, none pending. When the repository has no required checks, the full rollup must be non-empty and all passed, and the evidence says "no required checks configured". A failed read is unknown, never green. | head SHA |
 | `pr` | PR state, mergeability and review decision at the current head | head SHA |
-| `review` | A child report from a chat other than the author, naming findings and the head it read | head SHA |
-| `check` | A child report of a check it ran (command, exit code, output tail) in its own sandbox, from a chat other than the author | worktree fingerprint |
+| `review` | A review saved to the Library or posted on the PR by a read-only child that is not the author, read back by the sidecar | head SHA and artifact version or comment id |
 | `artifact` | `readArtifact` of the exact version | `(artifactId, version)` |
 | `answer` | The user's settled decision | decision id |
 
-The worktree fingerprint is `HEAD` plus a tree hash of the working tree
-including untracked files (a temporary index and `git write-tree`), so two
-different dirty states never match. `item_finish` rereads each bound fact and
-marks evidence stale when the head or fingerprint moved. "Independently
-verified" means a different chat (usually on a different harness) produced
-the check or review, and the sidecar confirmed the binding.
+`item_finish` rereads each bound fact; a head that moved makes `ci`, `pr` and
+`review` evidence stale. Local checks are not verifiable in the beta; a
+criterion that only a local check could prove is reported as "not verified"
+and the commitment ends `needs-user`, not `verified`.
 
 ### 4.9 Routing: capability, then fit, then quota; the user's pins first
 
 `route { commitmentId, kind, depth, prefer? }`; `kind` is `implement`,
 `review`, `investigate` or `write`; `depth` is `deep`, `standard` or `light`,
-judged by the model from the task. Node never guesses difficulty.
+judged by the model from the task.
 
-1. **Eligible.** Harness enabled and proven (4.3); login enabled; the tools
-   the kind needs (worktree and shell for `implement`, PR access for
-   `review`); quota line not crossed (4.10).
-2. **User pins** win outright: a pinned harness, login, model or effort per
-   kind.
-3. **Model and effort.** `standard` uses the login's default model at its
-   default effort. `deep` uses the login's catalog-flagged strongest model
-   at its highest advertised effort below `max`; `light` uses the login's
-   lightest listed model at its lowest advertised effort. When the catalog
-   does not flag strongest or lightest, the default is used and the result
-   says so. No price tiers and no per-model taxonomy.
+1. **Eligible.** The role for `kind` is proven on the harness (4.3); login
+   enabled; quota line not crossed for the login and pool (4.10).
+2. **User pins** win: a pinned harness, login, model or effort per kind.
+3. **Model and effort.** The catalog has no strongest or lightest flag, so
+   depth maps to effort on the login's default model: `standard` uses its
+   default effort, `deep` the highest advertised effort below `max`, `light`
+   the lowest advertised effort. A user can set a model per depth in
+   Delegation; nothing else changes the model.
 4. **Order.** `prefer` (review on a different harness from the author);
-   continuity (the commitment's existing child); headroom on the binding
-   window; earliest reset; spread across logins.
-5. **Droid pools.** Standard blocked with `afterStandard: droid_core` keeps
-   Core models eligible on the Core window; `extra_usage` is eligible only
-   with the user's spend grant; `refused` skips the login with its reset.
-   Main, Alt and Alt 2 are separate accounts.
+   continuity; headroom on the binding window; earliest reset; spread across
+   logins.
+5. **Droid pools.** See 4.10.
 
 The result lists up to five candidates with a reason each and the skipped
-logins with theirs. `chat_start` re-checks the chosen candidate at the
-dispatch boundary and returns the fresh ranking if it went stale. A running
-child never moves harness or login; it waits for the reset or Bot lowers its
-model within the same login.
+logins with theirs. `chat_start` rechecks the candidate at admission. A
+running child never moves harness or login.
 
-### 4.10 A quota stop line, not a budget
+### 4.10 A quota stop line, with one admission path
 
-A reading is an aggregate per account, cached for a minute, and a turn's
-cost is unknown in advance, so the beta does not promise a hard budget. It
-promises a stop line:
+The beta promises a stop line, not a budget:
 
 - **One admission path.** Child starts, later sends, retries, PR fix
   deliveries and Bot's own background wakes all pass `BotService.admit`,
-  serialized, so two dispatches never read the same headroom.
-- **Rule.** Admit to a login only while every window it reports is below the
-  user's share (default 90%), the reading is fresh (refreshed if older than a
-  minute) and no admitted turn on that login has started since the reading.
-  The overshoot is bounded by turns already running when the line is crossed.
-- **Stale or missing meters** are treated as at the line. Harnesses with no
-  meters (OpenCode, Devin, Droid with an API key) get unattended work only
-  with the user's unmetered grant. Droid extra usage needs a spend grant.
-- **Accounting.** In-flight Bot turns per login are in the store so a restart
-  keeps them; usage is attributed to Bot by session, the quota pool to the
-  account.
-- **At the line.** Pause new dispatch, notify once per window, keep recording
-  reports and results, recheck at the reported reset. The user's own Home
-  messages, Stop and Customize always work.
+  serialized. It lands before any unattended turn exists.
+- **Applicable windows.** Claude Code and Codex: every window the account
+  reports. Droid: the windows of the pool the chosen model draws from
+  (Standard or Core) plus the account's shared windows. Standard over the
+  line with `afterStandard: droid_core` leaves Core models admissible on the
+  Core window. `extra_usage` needs the user's spend grant; `refused` skips
+  the login until its reset. Main, Alt and Alt 2 are separate accounts.
+- **Fresh sample per admission.** `HarnessLimits` rows carry `observedAt`
+  (the meters' `updatedAt`, or the login read time). Bot stores per login the
+  time of its last admission. An admission needs a sample observed after
+  that time with every applicable window below the user's share (default
+  90%); otherwise Bot requests `refresh` with `immediate` and waits. A
+  reread of a cached value or a restart therefore never replenishes
+  admission. Overshoot is bounded by turns already running when the line is
+  crossed.
+- **Recovery.** A dispatch that comes back `not-delivered` or `busy` frees
+  nothing and needs a new sample to retry. A stale or missing reading counts
+  as at the line. Harnesses with no meters get unattended work only with the
+  user's unmetered grant.
+- **At the line.** Pause new dispatch, notify once per window, keep
+  recording reports and results, recheck at the reported reset. A user's own
+  Home message is delivered even over the line: the user is present and has
+  seen the notice. Stop and Customize always work.
 
-### 4.11 PR work: one writer, many readers
+### 4.11 PR work: one writer, bound watches
 
-- **One fix owner per PR**, as `PrAutoFixService` already enforces. A
-  commitment that needs a fix sets the watch on the child that owns the
-  branch. Other commitments observe the same PR through `pr_status` and
-  signals, without a watch.
-- **Read and fix are separate authorities.** A review child reads the PR and
-  reports; it never gets the watch and runs in a read-only worktree.
-- **One writer per branch.** `chat_start` refuses a second writer child on a
-  repository branch that an owned child already writes.
-- **Admission.** A fix prompt for a Bot child is delivered by `BotRuntime`
-  through admission, generation, pause and cancellation checks. A paused
-  delivery stays pending with its feedback and is sent on resume.
-- **Stop.** The watch ends when its commitment settles, its child is stopped,
+- **One fix owner per PR**, as `PrAutoFixService` enforces, and one watch
+  slot per chat. A second `watch_set` on a chat with a live watch is refused.
+- **Binding checked at set, dispatch and stop:** canonical repository (from
+  the child's worktree remote), PR number, head branch equal to the binding's
+  branch, owner chat equal to the binding, and the repository inside the
+  commitment's authorized workspaces.
+- **Read and fix are separate authorities.** A read-only child never gets a
+  watch. `chat_start` refuses a second writer on a branch an owned child
+  writes.
+- **Delivery.** A fix prompt for a Bot child goes through `BotRuntime`:
+  admission, epoch, pause and cancellation checks, with a `deliveryId`. A
+  paused delivery is stored with its feedback and sent on resume.
+- **End.** The watch ends when its commitment settles, its child is stopped,
   or the PR merges or closes.
 
 ### 4.12 Home segments, settings and replacement
 
-Home is an ordered list of segments, each an app session with purpose `bot`
-and `botTools: 'home-1'`. Three numbers stay distinct: the Home generation
-(bumps on a committed replacement), each live runtime's generation, and each
-child binding's assignment epoch.
+Home is an ordered list of segments, each an app session with purpose `bot`.
+Three numbers stay distinct: the Home generation (bumps on a committed
+replacement), each live runtime's generation, and each child binding's
+epoch.
+
+**First open.** The first `bot.open` creates the Bot with name **Bot** and
+Home on the first harness, in the order Codex then Claude Code, that is
+signed in and proven for Home, at the login's default model and default
+effort.
 
 **Same harness, model or effort.** `bot.home.updateSettings` with
 `expectedGeneration` and `expectedRevision` becomes `session.updateSettings`
 on the active segment. Each field settles from its own acknowledgement; a
-restrictive change applies first; dependent sends hold until every field
-settles; a failure keeps the confirmed value.
+model change resets effort to the new model's default unless the same
+request sets an effort that model advertises; dependent sends hold until
+every field settles.
 
-**Other harness or account.** Serialized, one at a time:
+**Other harness or account.** Serialized, one at a time. Nothing is
+cancelled before the point of no return:
 
 1. **Prepare.** Validate the target with the catalog, the proven matrix and
-   `HarnessLimits`. Never call the outgoing model.
-2. **Fence.** Hold background delivery. Let the running Home turn finish or
-   stop it on the user's request. Cancel the old segment's open native
-   requests and record their decisions as `stale`.
-3. **Candidate.** Open a new segment with the Home manifest registered before
-   its first native start. The candidate has no authority and receives no
-   user input until commit.
-4. **Commit.** One store write: segment active, generation + 1, settings
-   confirmed. Then close the old runtime; a late result from it is refused by
-   generation.
+   `HarnessLimits`. Never call the outgoing model. Hold background delivery;
+   user messages keep queueing.
+2. **Candidate.** Open the new segment with the full Home manifest frozen
+   before its first native start. It has no authority: admission refuses
+   any delivery to a segment that is not active, and the ownership guard
+   refuses generic sends. If it fails, it is closed and the old Home resumes
+   delivery untouched.
+3. **Wait or interrupt.** Wait for the running Home turn to end, or interrupt
+   it only when the user's switch request said so.
+4. **Commit.** Recheck the settings revision, the destination's delegation
+   grant and the candidate's liveness, then one store write: segment active,
+   generation + 1, settings confirmed. Open native questions on the old
+   segment become `stale`; Bot-tool decisions live in the store and are
+   unaffected. Then close the old runtime; a late result or tool call from
+   it is refused by generation.
 5. **Continue.** Deliver the checkpoint, then queued user messages, then the
    inbox.
-
-A failed candidate is closed; the old segment stays active and nothing in
-the inbox was consumed.
 
 **Checkpoint.** Built from `BotRecord` only: profile at its revision, open
 commitments with criteria and evidence state, live children, PR heads, open
@@ -428,19 +514,19 @@ decisions, next actions, and the user's messages since the last verified
 result in their own words, bounded to 8,000 characters (oldest first out).
 No provider ids, secrets or data outside the destination's grant.
 
-**Tool manifests.** Codex freezes declarations at thread start. Both
-manifests carry a version (`home-1`, `child-1`) stored on the summary.
-Resuming a Codex thread whose version differs is refused, as for Projects;
-Bot then replaces Home through the steps above, or replaces a child on the
+**Tool manifests.** Codex freezes declarations at `thread/start`. Every Bot
+role's full declaration set (Home, read-only child, writer child) is written
+in one slice before any Bot session starts; later slices fill handlers, and
+a handler not built yet returns a typed refusal. `botTools` records the role
+and a hash of the declarations (`home-3f9a1c2e`), so any later change is
+detected automatically. Resuming a Codex thread whose hash differs is
+refused; Bot replaces Home through the steps above, replaces a child on the
 same harness in the same worktree with a checkpoint of its assignment, or
-shows the child as paused when replacement is not possible. Its decisions go
-`stale`.
+shows the child paused.
 
 **Profile and Instructions.** They reach a runtime as the role layer at
 launch, resume, compaction and replacement, and as a "From DROIDEX, not the
 user" settings block on the next delivered turn when the revision changed.
-The delivered revision is stored per live runtime, so a replacement always
-starts current.
 
 ## 5. Architecture
 
@@ -448,43 +534,42 @@ starts current.
 
 ```text
 packages/protocol/src/bot.ts            Bot types: profile, home, commitments, evidence, decisions, activity, files, customize, events
-packages/protocol/src/wire/bot.ts       Zod schemas for bot.* commands and events
+packages/protocol/src/wire/bot.ts       Zod schemas for bot.* commands and event batches
 packages/protocol/src/sessions.ts       purpose 'bot'; startedBy { by: 'bot' }; botTools
-packages/protocol/src/wire/bridge.ts    summary schema for the new members; bot event validation
+packages/protocol/src/transcript.ts     deliveryId and answeredBy on the user row
+packages/protocol/src/wire/bridge.ts    summary schema for the new members; bot batch validation
 packages/protocol/src/commands.ts       BotCommand in the command union
-packages/protocol/src/events.ts         BotEvent in the event union
-packages/protocol/src/index.ts          export bot.ts
-packages/protocol/src/wire.ts           export wire/bot.ts
+packages/protocol/src/events.ts         BotEventBatch in the event union
 sidecar/src/bot/botStore.ts             versioned JSON document, atomic writes
 sidecar/src/bot/BotService.ts           sole writer; serialized mutations; effect ledger; admission; snapshot
 sidecar/src/bot/BotRuntime.ts           session observation, delivery, child bindings
-sidecar/src/bot/botInbox.ts             durable inbox, claim, deliver, reconcile, digest
-sidecar/src/bot/childLaunch.ts          launch intent, worktree, create, adopt on restart
-sidecar/src/bot/decisions.ts            decisions, grants, question routing
+sidecar/src/bot/botInbox.ts             durable inbox, claim, deliver, reconcile by deliveryId, digest
+sidecar/src/bot/botTimers.ts            one timer, recomputed from the store after each commit and at boot
+sidecar/src/bot/childLaunch.ts          launch intent, exact worktree, create, adopt on restart
+sidecar/src/bot/decisions.ts            typed decisions, settlement, grants, question routing
 sidecar/src/bot/homeSwitch.ts           in-place settings and cross-harness replacement
-sidecar/src/bot/botTools.ts             Home tools
-sidecar/src/bot/childTools.ts           child tools
-sidecar/src/bot/botMcpServer.ts         droidex-bot server and Codex declarations per manifest
+sidecar/src/bot/botTools.ts             Home tool handlers
+sidecar/src/bot/childTools.ts           child tool handlers
+sidecar/src/bot/botMcpServer.ts         role manifests (full declarations), hash, droidex-bot server
 sidecar/src/bot/botGuidance.ts          Home and child guides, user layer, checkpoint text
-sidecar/src/bot/botRouter.ts            route (4.9) and the enforcement matrix (4.3)
+sidecar/src/bot/botRouter.ts            route (4.9) and the per-role harness matrix (4.3)
 sidecar/src/bot/evidence.ts             evidence reads and item_finish checks
 sidecar/src/bot/views.ts                Activity and Files projections
-sidecar/src/bot/bridge.ts               bot.* command validation and replies
+sidecar/src/bot/bridge.ts               bot.* command handlers and replies
 src/features/bot/client.ts              renderer client and store for the contracts (no UI)
 ```
 
 ### 5.2 Store
 
 One JSON document, `bot/bot.json` under the history directory, version 1,
-written atomically; an unknown version is refused, never overwritten. One
-Bot today; the record is keyed by `botId` so more Bots later is additive.
-There is no archive file: settled commitments stay in the document until
-measured growth says otherwise.
+written atomically; an unknown version is refused, never overwritten. Keyed
+by `botId` so more Bots later is additive. Settled commitments stay in the
+document until measured growth says otherwise.
 
 ```ts
 interface BotRecord {
   botId: string;
-  seq: number;                          // advances with every committed visible change
+  seq: number;                          // one per committed visible change
   profile: { name?: string; personality?: string; appearance?: string; instructions?: string; revision: number };
   home: {
     segments: { appSessionId: string; provider: ProviderKind; droidProfile?: DroidProfile; manifest: string; startedAt: number }[];
@@ -492,24 +577,27 @@ interface BotRecord {
     generation: number;
     settings: { provider; droidProfile?; modelId; reasoningEffort?: ReasoningEffort; revision: number };
     pending?: { requestId: string; settings; fields: Record<string, 'pending' | 'applied' | 'rejected'> };
-    deliveredProfileRevision: Record<string, number>;   // per live runtime
+    switching?: { candidate: string; target; interrupt: boolean };
+    deliveredProfileRevision: Record<string, number>;
     paused: boolean;
   };
-  delegation: { harnesses: HarnessGrant[]; pins: RoutePin[]; workspaces: string[]; unmetered: boolean; spend: boolean; quotaShare: number; revision: number };
+  delegation: { harnesses: HarnessGrant[]; pins: RoutePin[]; depthModels?: DepthModels; workspaces: string[];
+                unmetered: boolean; spend: boolean; claudeShell: boolean; quotaShare: number; revision: number };
   rules: StandingRule[];                // user-written only
   commitments: Commitment[];
-  children: ChildBinding[];             // appSessionId, commitmentId, epoch, provider, login, worktree, branch, writes, autonomyCap, manifest
-  intents: Intent[];                    // effect identity, state: pending | done | unknown | failed, result
-  inbox: InboxItem[];                   // durable; claimed, delivered, settled
+  children: ChildBinding[];             // appSessionId, commitmentId, role, epoch, provider, login, worktree, branch, autonomyCap, manifest, stoppedBy?
+  intents: Intent[];                    // actionId, fingerprint, state (receipt vocabulary), destination, result
+  inbox: InboxItem[];
   decisions: Decision[];
-  grants: Grant[];                      // one-shot, exact, expiring
-  watches: Watch[];                     // pr and time, with their commitment and condition
-  admission: { inFlight: Record<string, number>; lineCrossed?: Record<string, number> };
+  grants: Grant[];                      // exact, one-shot, expiring, bound to binding epoch and policy revision
+  watches: Watch[];
+  admission: { lastAdmittedAt: Record<string, number>; inFlight: Record<string, number>; lineCrossed?: Record<string, number> };
 }
 
 interface Commitment {
   id: string; title: string; goal: string; scope: string;
-  criteria: { id: string; text: string; evidence: EvidenceKind; satisfiedBy?: string }[];
+  criteria: { id: string; text: string; evidence: EvidenceKind; satisfiedBy?: string; addedAfterDispatch?: boolean }[];
+  criteriaFrozenAt?: number;            // revision when the first child started
   status: 'waiting' | 'ready' | 'running' | 'needs-user' | 'paused' | 'verified' | 'failed' | 'cancelled';
   preview: string;                      // written by the sidecar from events, never by the model
   blocker?: { kind: BlockerKind; text: string; decisionId?: string; chat?: string };
@@ -528,313 +616,334 @@ flowchart LR
   Home -- droidex-bot tools --> BotService
   BotService -->|admit, intent| Launch[childLaunch] --> Children[Bot children]
   Children -- report / ask / request_gate --> BotService
-  Children -- native asks --> SI[SessionInteractions] -->|no gate| Allow[allow once]
-  SI -->|gated| Decisions --> User
+  Children -- native asks --> SI[SessionInteractions] -->|allow-listed| Allow[allow once]
+  SI -->|gated or unreadable| Decisions --> User
   PrAutoFixService -- signal --> BotService
-  PrAutoFixService -- fix prompt, via admission --> Children
-  BotService -- ordered events --> Renderer
+  BotService -- fix prompt, admitted --> Children
+  BotService -- one batch per commit --> Renderer
 ```
 
 ### 5.4 Lifecycle hooks, mapped to code
 
 | Moment | Where it hooks | What happens |
 | --- | --- | --- |
-| Boot | `whenSessionsKnown`, then `BotService.open` | Reconcile intents, claimed inbox items, decisions (live callbacks are gone, so open ones go `stale`), due timers and in-flight counts. Nothing dispatches until this ends. |
-| Home or child created or resumed | `startLocalMcpServers` by `botTools`; `SessionLifecycle` resume check | Role manifest, guide, current profile revision; a Codex manifest mismatch is refused and handled by 4.12. |
-| User message to Home | bridge `bot.home.send` | Stored, then delivered before background items. |
-| Child report, ask, gate | child tools; `SessionInteractions` | Inbox item; native asks classified; gated asks become decisions. |
-| Child turn ends | session observer, `transcriptEnding` | With a report: settled by the report. Without one: one inbox item "ended without a report" with the tail. Never treated as done. |
-| PR change | `PrAutoFixService` signal | Update the PR record and evidence; wake Home only for the kinds in 5.8. |
-| Timer due | one timer for the earliest due item | |
-| Home turn ends | observer | Deliver the next batch if any; otherwise nothing. |
-| Before a tool effect | `botTools` handler | Caller is the active segment at the current generation; target binding owned and current; revisions checked; checked again before the effect. |
-| Stop, revoke, shutdown | `BotService.close`, `homeSwitch` | Invalidate authority before awaiting cleanup; keep inbox, intents and decisions. |
+| Boot | `whenSessionsKnown`, then `BotService.open` | Reconcile intents (deliveries by id, launches, Library saves), claimed inbox items, `settling` decisions, open native decisions to `stale`, in-flight counts, then `botTimers`. Nothing dispatches until this ends. |
+| Home or child created or resumed | `startLocalMcpServers` and the provider options by `botTools`; `SessionLifecycle` resume asks Bot | Role scope and manifest, guide, current profile revision; only the active Home and running children resume; a Codex hash mismatch goes to 4.12. |
+| User message to Home | bridge `bot.home.send` | Stored, then delivered before background items, even over the quota line. |
+| Child report, ask, gate | child tools; `SessionInteractions` | Inbox item; escalations allow-listed, gated or "cannot be checked" per 4.3. |
+| Child turn ends | session observer, `transcriptEnding` | With a report: settled by the report. Without one: one inbox item "ended without a report". Never treated as done. |
+| PR change | `PrAutoFixService` signal | Update the PR record and evidence; wake Home only for the kinds in 5.7. |
+| Timer due | `botTimers` | Stalls, resets, `time` watches; the next deadline is recomputed from the store after every commit. |
+| Home turn ends | observer | Deliver the next batch if any. |
+| Before a tool effect | `botTools` handler | Caller is the active segment at the current generation; binding owned at its epoch; revisions checked; checked again before the effect. |
+| Stop, revoke, user pause | `BotService`, `decisions` | Bump the binding epoch first (grants expire), then await cleanup. |
 
 ### 5.5 Wire contracts
 
-Every command carries `requestId`. Replays within a run return the first
-reply (`sidecar/src/projects/bridge.ts` pattern); effects are deduped by the effect
-ledger, not by this map.
+Commands are validated in `sidecar/src/bridgeCommandValidation.ts` and carry
+`requestId`. Replays within a run return the first reply; effects are deduped
+by the ledger.
 
 | Command | Reply |
 | --- | --- |
+| `bot.open` | `bot.snapshot`; creates the Bot on first call (4.12) |
 | `bot.snapshot` | `bot.snapshot` (below) |
-| `bot.home.read { before? }` | `bot.home.page { messages, nextCursor }` across segments, with segment dividers |
-| `bot.home.send { text, attachments? }` | `bot.home.queued { messageId }`; later `bot.home.delivered { messageId, segment }` |
+| `bot.home.read { before? }` | `bot.home.page { messages, nextCursor }` across segments, with dividers |
+| `bot.home.send { text, attachments? }` | `bot.home.queued { messageId }`; later the message's delivery state in a batch |
 | `bot.home.stop` | `bot.result` |
-| `bot.home.updateSettings { expectedGeneration, expectedRevision, changes }` | `bot.home.settings { requestId, fields: { [field]: 'pending' or 'applied' or 'rejected', reason? }, confirmed }`, then one event per settled field |
-| `bot.activity.list { cursor?, filter? }` | `bot.activity.page { rows, nextCursor }` |
-| `bot.activity.read { commitmentId }` | `bot.activity.detail` |
-| `bot.files.list { cursor? }` | `bot.files.page { rows, nextCursor }` |
-| `bot.files.open { ref }` | `bot.files.opened { path or artifactId, version }` or `{ unavailable: 'missing' or 'revoked' }` |
+| `bot.home.updateSettings { expectedGeneration, expectedRevision, changes, interrupt? }` | `bot.home.settings { requestId, fields, confirmed }`, then field settles in batches |
+| `bot.activity.list { filter? }` | `bot.activity.list { seq, rows }`, every row, no pagination in the beta |
+| `bot.activity.read { commitmentId }` | `bot.activity.detail { seq, … }` |
+| `bot.files.list` | `bot.files.list { seq, rows }` |
+| `bot.files.open { ref }` | `bot.files.opened { path or artifactId, version, changedSince? }` or `{ unavailable: 'missing' or 'revoked' }` |
 | `bot.profile.update { expectedRevision, name?, personality?, appearance?, reset? }` | `bot.result` |
 | `bot.instructions.update { expectedRevision, text }` | `bot.result`; a conflict returns the current text and revision |
-| `bot.delegation.update`, `bot.rules.update` | `bot.result` |
-| `bot.pause`, `bot.resume`, `bot.commitment.cancel`, `bot.commitment.pause`, `bot.commitment.resume`, `bot.commitment.steer { text }` | `bot.result` |
-| `bot.decision.settle { decisionId, revision, choice }` | `bot.result` with the decision's new state and result |
+| `bot.delegation.update`, `bot.rules.update` (each with `expectedRevision`) | `bot.result` |
+| `bot.pause`, `bot.resume` | `bot.result` |
+| `bot.commitment.cancel`, `.pause`, `.resume`, `.steer { text }` with `{ commitmentId, revision }` | `bot.result` |
+| `bot.chat.stop { chat, epoch }` | `bot.result`; a user stop that Bot never resumes |
+| `bot.decision.settle { decisionId, revision, choice: 'approve' or 'deny' or 'later' or an option }` | `bot.result` with the decision's state and result |
 
 `bot.result` is `{ ok: true, seq } | { ok: false, code, message, current? }`.
+A stale `revision` or `epoch` returns `current` and changes nothing.
 
 **Snapshot.** `botId`, `seq`, profile with revision and instruction limit,
-Home (generation, active segment, confirmed and pending settings, paused,
-busy, queued messages), Customize options per harness (proven or not and
-why, effective autonomy, models with advertised efforts and default, logins
-and their connection state), delegation and rules with revisions, quota line
-state per login, open decisions with ids and revisions, and the first
-Activity page.
+Home (generation, active segment, confirmed and pending settings, switching,
+paused, busy, queued messages), Customize options per harness and role
+(proven or not and why, effective scope, models with advertised efforts and
+default, logins and their connection state), delegation and rules with
+revisions, quota line state per login and pool, open decisions with ids and
+revisions, and all Activity rows.
 
-**Events.** One ordered envelope: `{ type: 'bot.event', botId, seq, event }`,
-where `event` is `changed` (snapshot fields), `activityChanged { row }`,
-`activityRemoved { commitmentId }`, `homeMessage`, `homeSettings`,
-`decisionChanged` or `filesChanged { ref }`. Several events may share a
-`seq` when one commit changed several things; the client applies them all.
-A client that sees a gap, or reconnects, requests `bot.snapshot` and refreshes
-any open detail; the snapshot's `seq` is the watermark and older events are
-dropped.
+**Events.** One batch per store commit:
+`{ type: 'bot.batch', botId, seq, events }`, with `seq` advancing by exactly
+one per commit over the existing ordered bridge transport. `events` are
+`changed` (snapshot fields), `activityChanged { row }`, `activityRemoved`,
+`homeMessage`, `homeSettings`, `decisionChanged`, `filesChanged`. A client
+buffers batches while a snapshot is in flight, then applies those with `seq`
+above the snapshot's. A gap (`seq` not previous + 1) or a reconnect fetches a
+new snapshot and refreshes any open detail.
 
-**Activity row.** `{ commitmentId, title, sourceMessageId, status, preview,
-blocker?, changedAt, revision, actions, outputs }`. The client maps `status`
-to its label; only `verified` maps to Completed. `actions` are the commands
-valid at this revision. Cursors are keyset `(changedAt, commitmentId)` so a
-row moving to the top while paging is neither lost nor shown twice.
+**Activity row.** `{ commitmentId, revision, title, sourceMessageId, status,
+preview, criteria, blocker?, changedAt, actions, outputs }`. Only `verified`
+maps to Completed. `actions` are `{ command, commitmentId, revision }` or, for
+a child, `{ command, chat, epoch }`, valid at this revision.
 
 **Activity detail.** The row plus criteria with evidence state (verified,
-stale, missing) and the bound fact, the timeline, children with harness,
-model and status, PRs with head and CI state, open decisions, and the
-source message.
+stale, missing, not verifiable) and the bound fact, the timeline, children
+with harness, model, role and status, PRs with head and CI state, open
+decisions, and the source message.
 
 **Files row.** `{ ref, title, kind, version, commitmentId, chat, createdAt,
-available | unavailable: 'missing' or 'revoked' }`. Only outputs Bot
-recorded on a commitment are listed, not every file a child touched.
+available | unavailable }`. Only outputs Bot recorded on a commitment. Open
+checks: the output is recorded; a Library ref reads that exact version; a
+workspace ref is inside a workspace still in the delegation grant (else
+`revoked`) and exists (else `missing`), and `changedSince` is set when its
+content hash differs from the one recorded.
 
 ### 5.6 Tool contracts
 
 - **Stable references.** Commitments `c_…`, children by `appSessionId`,
   decisions `d_…`, questions by `requestId`. Titles are never targets.
 - **Typed inputs, small outputs.** Zod objects with enums; short JSON results
-  with the fields the next call needs and `next` when there is an obvious
-  next step. Reads are bounded and indexed: `chat_read` returns at most the
-  last reply's final 4,000 characters, the open question word for word and
-  the settings; `item_list` returns one line per commitment with a change
-  cursor.
-- **Receipts.** Every effect returns its state: `queued`, `accepted`,
-  `unknown` or `withdrawn`, with a stable delivery id.
+  with `next` when there is an obvious next step. `chat_read` returns at most
+  the last reply's final 4,000 characters, the open question word for word
+  and the settings.
+- **Receipts** use the vocabulary in 4.6, with a stable id.
 - **Refusals teach** in one sentence with the rule and the fix.
 
 | Tool | Input | Result |
 | --- | --- | --- |
-| `item_save` | `{ id?, title, goal, scope, criteria: [{ text, evidence: 'ci' or 'pr' or 'review' or 'check' or 'artifact' or 'answer' }], expectedRevision? }` | `{ id, revision, status }` |
+| `item_save` | `{ id?, title, goal, scope, criteria: [{ text, evidence: 'ci' or 'pr' or 'review' or 'artifact' or 'answer' }], expectedRevision? }` | `{ id, revision, status }`; removing a frozen criterion opens a decision |
 | `item_list` | `{ status?, since? }` | rows and `cursor` |
-| `item_finish` | `{ id, claims: [{ criterionId, evidenceId }], summary }` | `{ status: 'verified' }` or `{ status: 'unverified', missing, stale }` |
-| `chat_start` | `{ commitmentId, brief, doneWhen, workspace, writes: 'branch' or 'read-only', route: candidate or 'auto', kind, depth }` | `{ chat, harness, login, model, effort, autonomy, branch?, delivery }` or a refusal with the fresh ranking |
-| `chat_list` | `{ commitmentId? }` | owned chats with status (working, waiting on Bot, waiting on user, idle, failed, limited until …) |
-| `chat_read` | `{ chat }` | status, open question, reply tail, branch, head, fingerprint, settings with each option and how it applies, PR |
+| `item_finish` | `{ id, revision, claims: [{ criterionId, evidenceId }], summary }` | `{ status: 'verified' }` or `{ status: 'unverified', missing, stale, notVerifiable }` |
+| `chat_start` | `{ commitmentId, brief, doneWhen, workspace, kind, depth, route: candidate or 'auto' }` | `{ chat, harness, login, model, effort, role, branch?, delivery }` or a refusal with the fresh ranking |
+| `chat_list` | `{ commitmentId? }` | owned chats with status |
+| `chat_read` | `{ chat }` | status, open question, reply tail, branch, head, settings, PR |
 | `chat_message` | `{ chat, text, questionId?, now? }` | `{ deliveryId, state }`; with `questionId`, `answered` or `stale` |
-| `chat_update_settings` | `{ chat, expectedRevision, model?, effort?, autonomy? }` | per field `applied`, `pending` or `rejected` with reason; autonomy only lowers |
-| `chat_stop` | `{ chat }` | `{ stopped: true }`; a user stop blocks automatic resumption |
+| `chat_update_settings` | `{ chat, expectedRevision, model?, effort?, autonomy? }` | per field `applied`, `pending` or `rejected`; autonomy only lowers |
+| `chat_stop` | `{ chat }` | `{ stopped: true, epoch }` |
 | `route` | `{ commitmentId, kind, depth, prefer? }` | candidates and skipped logins (4.9) |
-| `pr_status` | `{ pr }` | head, required and other checks at that head, review decision, unresolved threads, mergeable, owner chat |
-| `watch_set` | `{ commitmentId, kind: 'pr' or 'time', pr?, chat?, at?, until: condition, reason }` | `{ watchId }` |
+| `pr_status` | `{ pr }` | head, required checks at that head, review decision, unresolved threads, mergeable, owner chat |
+| `watch_set` | `{ commitmentId, kind: 'pr' or 'time', pr?, chat?, at?, until, reason }` | `{ watchId }` or a binding refusal (4.11) |
 | `watch_cancel` | `{ watchId }` | `{ cancelled: true }` |
-| `ask_user` | `{ items: [{ commitmentId, question, options, recommendation, sourceRef }] }` | `{ decisionId }`; the answer arrives as an inbox item |
+| `ask_user` | `{ items: [{ commitmentId, question, options, recommendation }] }` | `{ decisionIds }`; answers arrive as typed inbox items |
 
 Child tools: `report { status: 'working' or 'done' or 'blocked' or
-'needs-input', summary, evidence?: [{ kind: 'check' or 'review', command?,
-exitCode?, head, findings? }], next }`, `ask { question, options? }` (answered
-by Bot) and `request_gate { action, command?, reason }` (answered by the
-user).
+'needs-input', summary, head?, artifacts?, next }` (claims, shown in the
+timeline), `ask { question, options? }` (answered by Bot) and
+`request_gate { action, command?, reason }` (a `gate-request` decision for
+the user).
 
 ### 5.7 Polling and signal
-
-Node watches, compares and summarises; a model turn starts only when Bot has
-something to decide.
 
 | Source | Mechanism | Cadence |
 | --- | --- | --- |
 | Children | Session events (turn ended, question, permission, failure, limit). | event |
-| Pull requests | `PrAutoFixService` only: one watch per PR, seen-item baselines per head, fast polling while checks are pending. | its existing cadence; nothing without a watch |
-| Quota resets | One timer at the earliest reset Bot waits on. | reset time |
-| Stalls | One timer at the earliest stall deadline, rearmed by events. | deadline |
-| Due watches | One timer at the earliest `time` watch. | deadline |
+| Pull requests | `PrAutoFixService` only: one watch per PR, seen-item baselines per head, fast polling while checks are pending. | its existing cadence |
+| Quota resets, stalls, `time` watches | `botTimers`: one timer at the earliest deadline in the store. | deadline |
 
 **PR signals to Bot** (typed `{ pr, head, kind, checks, unresolved }`):
 green at a new head, ready to merge, merged or closed, the child's fix turn
 failed, the watch errored persistently, or the same check failed at a new
-head after the child already attempted that fix (a plateau). CI failures,
-review comments and conflicts go to the owning child, not to Bot. Signals
-are deduped by `(pr, head, kind)` with backoff per source.
+head after the child attempted that fix (a plateau). CI failures, review
+comments and conflicts go to the owning child. Signals are deduped by
+`(pr, head, kind, binding epoch, source revision)`, where the source
+revision is the seen-item baseline, so a new comment at the same head is a
+new signal.
 
-**Stalls.** A child is classified when its deadline passes: turn failed or
-ended without a report (one inbox item), intentionally waiting (no item),
-running a long command with recent output (no item), or silent with no
-output (one assessment item). A further item comes only with new evidence
-or at a recovery deadline Bot set.
+**Stalls.** A child is classified when its deadline passes: failed or ended
+without a report (one item), intentionally waiting (none), running a long
+command with recent output (none), silent (one assessment item). A further
+item needs new evidence or a recovery deadline Bot set.
 
 **One digest per wake.** Items coalesce while Home is busy or within half a
-second, grouped by commitment with ids:
+second, grouped by commitment:
 
 ```text
 From DROIDEX, not the user. 3 updates.
-c_1 Fix the auth test: chat_a reported done at 4f2c1e0; CI green at 4f2c1e0 (6/6 required). Next: verify and finish.
+c_1 Fix the auth test: chat_a reported done at 4f2c1e0; required checks green at 4f2c1e0 (6/6). Next: verify and finish.
 c_2 Review PR 904: chat_b asks q_7 "Treat the token refresh race as in scope?" (options: yes, no).
 c_3 Draft release notes: the user approved d_2.
 ```
 
-Superseded reports collapse to the latest ("and 2 earlier"). Questions and
-decisions are never collapsed or dropped, and the latest evidence reference
-is kept. An item that changes nothing Bot can act on settles without a turn.
+Superseded reports collapse to the latest. Questions and decisions are never
+collapsed or dropped. An item that changes nothing Bot can act on settles
+without a turn.
 
 ## 6. Risks
 
 | Risk | Mitigation |
 | --- | --- |
-| A harness runs a gated effect unasked | Matrix in 4.3, adapter-proven per harness before delegation; unproven harnesses refused. |
-| Approval acted on after its callback died | Decisions go `stale`; approval issues an exact, expiring, one-shot grant. |
-| Duplicate child, PR or comment after a crash | Intent before effect; effect identity with fingerprint; reconcile `unknown`. |
-| Home replacement races | Fence, generation on every tool call and delivery, single-write commit, stale results refused. |
-| Quota overrun | Serialized admission, fresh readings, stale treated as at the line; overshoot bounded by running turns. |
-| Two writers on one branch or PR | One writer per branch at `chat_start`; one fix owner per PR. |
-| False green | Required checks present and passed at the current head; empty rollup is not green. |
-| Codex frozen tools | Versioned manifests on the summary; mismatch refused and replaced. |
-| Bot threads reached by ordinary tools | `isOwnedSession` at every boundary. |
-| Protocol drift | One contract slice exporting types, schemas, unions and validation together; one real bridge round trip. |
-| Noisy wakes | 5.7. |
+| A Bot role causes an effect it should not | Per-role scope the launch seam enforces (4.3); unprovable escalations go to the user; other harnesses refused until proven. |
+| A Claude Code writer runs an indirect gated command | Off by default; enabled only by the user's explicit grant, labelled classifier-gated. |
+| Approval acted on after Stop or revoke | Epoch bump expires grants; grants rechecked at consumption (4.4). |
+| Duplicate child, delivery or artifact after a crash | Intent before effect; delivery and artifact ids reconciled by id, never by text (4.6). |
+| Bot writes over a user's Library artifact | Destination checked in `saveArtifact` after resolution (4.6). |
+| Home replacement loses state | Nothing cancelled before commit; failed candidate closed, old Home untouched (4.12). |
+| Quota overrun | One admission per fresh sample per login; restart does not replenish (4.10). |
+| False green | Required checks at head; empty rollup and failed read are not green (4.8). |
+| Codex frozen tools | Full declarations before any start; hash on the summary (4.12). |
+| Bot threads reached by ordinary paths | One `isOwnedSession` predicate at every entry point in 4.2, including the renderer list. |
+| Lost UI events | One batch per commit with consecutive `seq`; snapshot buffering (5.5). |
 
 ## 7. Implementation slices
 
 Each slice is one reviewable PR with one owner. A file has one owner at a
-time; where two slices touch one file, the later slice depends on the
-earlier. Every slice runs `npm run typecheck`, `npm run sidecar:typecheck`,
+time; where two slices touch one file, the later depends on the earlier.
+Every slice runs `npm run typecheck`, `npm run sidecar:typecheck`,
 `npm run lint`, its focused tests, and `npm run docs:check` when docs change.
 Nobody touches `sidecar/regression/`. Each PR gets the GPT-6.2 Sol review
 `CLAUDE.md` requires.
+
+Abbreviations: P/ is packages/protocol/src, S/ is sidecar/src, B/ is
+sidecar/src/bot (new).
 
 ### 7.1 Slices
 
 | # | Slice | Files | After | Done when |
 | --- | --- | --- | --- | --- |
-| S1 | Contracts | packages/protocol/src/bot.ts, packages/protocol/src/wire/bot.ts, `packages/protocol/src/sessions.ts`, `packages/protocol/src/wire/bridge.ts`, `packages/protocol/src/commands.ts`, `packages/protocol/src/events.ts`, `packages/protocol/src/index.ts`, `packages/protocol/src/wire.ts` | none | Both typechecks pass; a summary with the Bot starter and `botTools` and every `bot.*` command and event parse through the bridge schemas; every consumer of `SessionPurpose` and `startedBy` handles the new members. |
-| S2 | Store and BotService | sidecar/src/bot/botStore.ts, sidecar/src/bot/BotService.ts | S1 | Serialized mutations publish after commit; revisions on profile, instructions, delegation, rules; effect ledger with fingerprint; admission (4.10); snapshot. |
-| S3 | Owned-session boundary | `sidecar/src/SessionManager.ts`, `sidecar/src/sidebar/SidebarSessions.ts`, `sidecar/src/sidebar/reportBack.ts`, `sidecar/src/sidebar/needsYou.ts`, `sidecar/src/sidebar/spawnedChats.ts`, `sidecar/src/pullRequests/prWatchTools.ts` | S1 | `isOwnedSession` replaces `isProjectSession`; ordinary and outside tools neither list nor target a Bot thread; PR watch on a Bot thread refused. |
-| S4 | Home session and manifest | `sidecar/src/SessionManager.ts`, `sidecar/src/SessionLifecycle.ts`, `sidecar/src/sessionGuidance.ts`, `sidecar/src/index.ts` (BotService start and stop), sidecar/src/bot/botMcpServer.ts, sidecar/src/bot/botGuidance.ts, sidecar/src/bot/botTools.ts (`item_*`) | S2, S3 | Home opens and resumes with purpose `bot`, `home-1` registered before the first native start, guide and profile revision; a Codex manifest mismatch is refused; ordinary session tools are absent. |
-| S5 | Inbox and Home intake | sidecar/src/bot/botInbox.ts, sidecar/src/bot/BotRuntime.ts | S4 | User messages stored then delivered first; claim, deliver, reconcile `unknown` against history; digest; target resolved at delivery. |
-| S6 | Children on Claude Code and Codex | sidecar/src/bot/childLaunch.ts, sidecar/src/bot/childTools.ts, `sidecar/src/projects/sessions.ts`, `sidecar/src/SessionInteractions.ts`, `sidecar/src/library/libraryMcpServer.ts` (scoped mode), sidecar/src/bot/botTools.ts (`chat_*`) | S5 | Launch intent and restart adoption; child at `high` on Claude Code and `medium` on Codex with `child-1`; a gated command is asked and a no-gate one allowed once at the real adapter; autonomy cap survives resume; one writer per branch. |
-| S7 | Decisions and questions | sidecar/src/bot/decisions.ts, sidecar/src/bot/BotRuntime.ts, sidecar/src/bot/botTools.ts (`ask_user`, `questionId`) | S6 | Bundled decisions; live settle applies once; restart turns them `stale`; approving a stale one issues a grant the re-ask consumes; Bot's answer never settles a permission. |
-| S8 | Router | sidecar/src/bot/botRouter.ts, sidecar/src/bot/botTools.ts (`route`) | S2 (logic), S7 (tool file) | Matrix, pins, defaults, Droid pools; stale candidate refused at `chat_start`. |
-| S9 | Admission everywhere | sidecar/src/bot/BotRuntime.ts, `sidecar/src/index.ts` (fix delivery for Bot children) | S8 | Starts, sends, retries, fix deliveries and background wakes pass one admission; line crossed pauses and notifies once; Home user messages still deliver. |
-| S10 | PR ownership and signals | `sidecar/src/pullRequests/PrAutoFixService.ts`, `sidecar/src/pullRequests/prSnapshot.ts`, sidecar/src/bot/botTools.ts (`pr_status`, `watch_*`) | S9 | Bot-owned watch without `maxWakes`; typed signals per 5.7; required checks distinguished from an empty rollup; paused delivery kept. |
-| S11 | Evidence and finish | sidecar/src/bot/evidence.ts, sidecar/src/bot/botTools.ts (`item_finish`) | S10 | Every kind in 4.8 read from its owner; fingerprint detects a second dirty state; stale evidence refused. |
-| S12 | Home settings and replacement | sidecar/src/bot/homeSwitch.ts | S7 | Field-level settle; fence, candidate, single-write commit; failed candidate leaves Home and inbox intact; stale results refused. |
-| S13 | Activity and Files views | sidecar/src/bot/views.ts | S11 | Rows, detail, files with keyset cursors and availability. |
-| S14 | Bridge | sidecar/src/bot/bridge.ts, `sidecar/src/index.ts` (command routing) | S12, S13 | Every command in 5.5; ordered envelope; one real round trip with reconnect. |
-| S15 | Renderer client | src/features/bot/client.ts | S14 | Validated snapshot and events; gap or reconnect refetches; open detail refreshed. No UI. |
-| S16 | Droid, OpenCode, Devin | the adapter file for each harness, sidecar/src/bot/botRouter.ts (matrix row) | S6 | Per harness, an adapter test shows a gated action asked; only then is its row proven. |
-| S17 | Real-harness verification | isolated profile, scratch repository | S15 (S16 per harness) | Section 8. |
+| S1 | Contracts | P/bot.ts, P/wire/bot.ts (new); `packages/protocol/src/sessions.ts`, `packages/protocol/src/transcript.ts`, `packages/protocol/src/wire/bridge.ts`, `packages/protocol/src/commands.ts`, `packages/protocol/src/events.ts`, `packages/protocol/src/index.ts`, `packages/protocol/src/wire.ts` | none | Both typechecks pass; a summary with the Bot starter and `botTools`, every `bot.*` command and a `bot.batch` parse through the real codecs; every consumer of `SessionPurpose` and `startedBy` handles the new members. |
+| S2 | Store and BotService | B/botStore.ts, B/BotService.ts | S1 | Serialized commits publish one batch with consecutive `seq`; revisions; effect ledger with `actionId` and fingerprint; typed decision records; admission rule as a pure function. |
+| S3 | Owned-session boundary | `sidecar/src/SessionManager.ts` (predicate, generic command guards), `sidecar/src/sidebar/SidebarSessions.ts`, `sidecar/src/sidebar/reportBack.ts`, `sidecar/src/sidebar/needsYou.ts`, `sidecar/src/sidebar/spawnedChats.ts`, `sidecar/src/sidebar/chatOrganization.ts`, `sidecar/src/pullRequests/prWatchTools.ts`, `sidecar/src/index.ts` (PR folder and delivery refusal), `src/lib/listedChats.ts` | S1 | A Bot summary, a restored one and a reserved id are absent from `isListedChat` and ordinary tools; `approval.respond`, `session.send`, `session.updateSettings`, `chats.organize` and PR watch/delivery on them are refused. |
+| S4 | Role boundaries and manifests | `sidecar/src/SessionInteractions.ts` (`isGatedAgent`, escalation allow-list), `sidecar/src/providers/claude/claudeOptions.ts`, `sidecar/src/providers/codex/codexApprovals.ts`, `sidecar/src/providers/codex/codexSession.ts`, `sidecar/src/projects/projectMcpPolicy.ts`, B/botMcpServer.ts (every role's full declarations, hash, stub handlers) | S2, S3 | Section 4.3 acceptance on the real Claude Code and Codex adapters, including after resume; declaration hash recorded and a mismatch refused. |
+| S5 | Admission and delivery receipts | `sidecar/src/providers/harnessLimits.ts` (`observedAt`), B/BotService.ts (admit wiring), `sidecar/src/sessionAutomationDelivery.ts`, `sidecar/src/SessionTimeline.ts`, `sidecar/src/SessionLifecycle.ts` (`deliveryId`) | S4 | One admission per fresh sample per login survives restart; `deliveryId` is on the row before the runtime gets the prompt; two identical texts reconcile separately. |
+| S6 | Home session, intake and inbox | `sidecar/src/SessionManager.ts` (`startLocalMcpServers`, resume hook), `sidecar/src/SessionLifecycle.ts` (resume consult), `sidecar/src/sessionGuidance.ts`, `sidecar/src/index.ts` (BotService start and stop, flag), B/botGuidance.ts, B/botInbox.ts, B/botTimers.ts, B/BotRuntime.ts, B/botTools.ts (`item_*`) | S5 | `bot.open` creates Home on the default harness; user messages stored then delivered first; `unknown` reconciled by id; non-active segments do not resume. |
+| S7 | Scoped Library save | `sidecar/src/library/LibraryService.ts` (destination check after resolution), `sidecar/src/library/libraryMcpServer.ts` (Bot mode) | S4 | Authorized new save reads back at its id and version; a foreign destination chosen by id or by source path is refused; a crash after the save settles one version on restart. |
+| S8 | Child launch | B/childLaunch.ts, B/childTools.ts, `sidecar/src/projects/sessions.ts`, `sidecar/src/projects/threadWorkspace.ts` (exact branch and path), `sidecar/src/SessionManager.ts`, `sidecar/src/SessionLifecycle.ts`, B/BotRuntime.ts, B/botTools.ts (`chat_*`) | S6 | Launch intent before effects; crash at each step adopts or relaunches exactly one child; read-only and writer children start with their scopes; one writer per branch. |
+| S9 | Decisions and questions | B/decisions.ts, `sidecar/src/SessionInteractions.ts` (Bot routing, grant consumption), `sidecar/src/SessionTimeline.ts` (`answeredBy`), B/BotRuntime.ts, B/botTools.ts (`ask_user`, `questionId`) | S7, S8 | Settle is intent first; crash in `settling` recovers; stale approval issues a grant the re-ask uses once; Stop before consumption expires it; Bot's answer never settles a permission. |
+| S10 | Router | B/botRouter.ts, B/botTools.ts (`route`) | S9 | Pins, depth to effort, Droid pools, proven roles only; stale candidate refused at admission. |
+| S11 | Additional harness adapters | the adapter file for each of Droid, OpenCode, Devin, B/botRouter.ts (matrix rows) | S10 | Per harness and role, 4.3 acceptance on the real adapter; only then is its row enabled. |
+| S12 | PR signals and watches | `sidecar/src/pullRequests/PrAutoFixService.ts`, `sidecar/src/pullRequests/prSnapshot.ts` (required checks), `sidecar/src/index.ts` (Bot delivery through BotRuntime), B/BotRuntime.ts, B/botTimers.ts, B/botTools.ts (`pr_status`, `watch_*`) | S10 | Watch binding checked at set, dispatch and stop; one slot per chat; typed signals deduped by source revision; paused delivery kept and sent on resume. |
+| S13 | Evidence and finish | B/evidence.ts, B/botTools.ts (`item_finish`) | S12 | Each kind in 4.8 read from its owner; a new head stales evidence; a never-run required check is not green; frozen criteria enforced. |
+| S14 | Home settings and replacement | B/homeSwitch.ts, B/BotRuntime.ts (turn gate, segment activation), `sidecar/src/SessionModelSettings.ts` (field acks for the active segment) | S12 | Field-level settle with effort reset; failed candidate leaves old Home, its questions and queued input intact; commit rechecks revision and grant; late results refused. |
+| S15 | Activity and Files views | B/views.ts | S13, S14 | Rows with criteria and exact action targets; detail; Files open with revoked, missing and changed. |
+| S16 | Bridge | B/bridge.ts, `sidecar/src/bridgeCommandValidation.ts`, `sidecar/src/index.ts` (command routing) | S15 | Every command in 5.5 over the production route; a multi-change commit arrives as one batch; a real round trip with reconnect across a commit. |
+| S17 | Renderer client | src/features/bot/client.ts | S16 | Validated snapshot and batches; buffer during snapshot; gap or reconnect refetches; stale action returns `current`. No UI. |
+| S18 | Real-harness verification | isolated profile, scratch repository | S17, and S11 per extra harness | Section 8. |
 
-**Lanes.** S1, then S2 and S3 in parallel, then S4 → S5 → S6 → S7. After S7:
-S8 → S9 → S10 → S11 in one lane, S12 and S16 in others. S13 after S11; S14
-after S12 and S13; S15; S17. `botTools.ts`, `BotRuntime.ts` and `index.ts`
-are touched by several slices in dependency order only.
+**Order.** S1; then S2 and S3 in parallel (no shared files); S4; S5; S6;
+then S7 and S8 in parallel (Library files only versus launch files); S9;
+S10; then S11 and S12 in parallel (`botRouter.ts` only versus PR files);
+then S13 and S14 in parallel (`evidence.ts` and `botTools.ts` versus
+`homeSwitch.ts`, `BotRuntime.ts` and settings); S15; S16; S17; S18. Shared
+files and their owners in order: `botTools.ts` S6 → S8 → S9 → S10 → S12 →
+S13; `BotRuntime.ts` S6 → S8 → S9 → S12 → S14; `SessionLifecycle.ts` S5 →
+S6 → S8; `SessionManager.ts` S3 → S6 → S8; `SessionInteractions.ts` S4 → S9;
+`index.ts` S3 → S6 → S12 → S16; `botRouter.ts` S10 → S11.
 
 **Mapping to the Project's tasks.** "Build Bot runtime, persistence and
-continuity": S1 to S5 and S12. "Build autonomous orchestration and routing":
-S6 to S11 and S16. "Build Activity, Files and Customize contracts": S13 to
-S15. "Verify Bot end-to-end on real harnesses": S17.
+continuity": S1 to S7 and S14. "Build autonomous orchestration and routing":
+S8 to S13. "Build Activity, Files and Customize contracts": S15 to S17.
+"Verify Bot end-to-end on real harnesses": S18.
 
 ### 7.2 Tests worth writing
 
 Tests sit at the owner's boundary and prove an invariant, not a setting. No
-snapshot tests of prompt text, no mocks calling mocks, no type restatements.
+snapshot tests of prompt text, no mocks calling mocks.
 
 | Slice | Test | Guards |
 | --- | --- | --- |
-| S1 | A real sidecar snapshot and every event round-trip through the bridge schemas | contract |
-| S2 | A write interrupted before rename leaves the previous document readable; an unknown version is refused | crash safety |
-| S2 | Concurrent edits with one stale `expectedRevision` change nothing for the stale one | conflicts |
-| S2 | The same effect twice returns the first result; the same effect with a changed input is refused; both survive restart | effect identity |
-| S3 | An ordinary chat's `session_list` and `session_message` neither see nor reach a Bot thread, including one being created | ownership boundary |
-| S4 | A rename reaches a resumed runtime as the new revision with one name | profile delivery |
-| S5 | An `unknown` delivery found in history settles; one not found becomes a blocker | receipt reconcile |
-| S5 | A user message queued behind background items is delivered first | intake priority |
-| S5 | A long run of child reports is all delivered with no user message, and a duplicate state settles without a turn | no cap, no noise |
-| S6 | On each proven adapter, a gated command from a Bot child is asked and a no-gate command allowed once | enforcement |
-| S6 | A crash after the launch intent and before create adopts or relaunches exactly one child | launch intent |
-| S7 | After restart, approving a stale decision lets exactly the re-asked command run once | approval recovery |
-| S7 | Bot's answer to a question never settles a permission | consent boundary |
-| S8 | A user pin wins; Droid Standard blocked with `droid_core` keeps Core eligible, with `refused` skips with its reset | routing |
-| S9 | Two concurrent dispatches at the line admit at most one; a stale reading admits none | admission |
-| S10 | A failing check reaches the owner child and Bot gets no signal; a repeated failure after a fix attempt gives one plateau signal | signal routing |
-| S10 | An empty rollup or a missing required check is not green | false green |
-| S11 | A second dirty edit after a check makes its evidence stale | fingerprint |
-| S12 | A tool call or late result from the replaced segment is refused; a failed candidate consumes no input | replacement |
-| S12 | Overlapping settings requests settle per field without an earlier ack overwriting a later request | settings race |
-| S14 | Reconnect after missed events: snapshot watermark, refreshed detail, no duplicate rows | reconnect |
+| S1 | A real summary with the Bot starter, every command and a batch round-trip through the codecs | contract |
+| S2 | An interrupted write leaves the previous document readable; an unknown version is refused | crash safety |
+| S2 | Same `actionId` and input returns the first result; same `actionId` with altered input is refused; both survive restart | effect identity |
+| S3 | Bot, restored Bot and reserved ids are absent from `isListedChat` and ordinary tools; generic commands on them are refused | ownership boundary |
+| S4 | Per adapter and role: review write refused, Home shell refused, writer `gh pr merge` held for a decision, user MCP servers absent; same after resume | capability boundary |
+| S5 | Simultaneous starts on one login admit one; a reread or restart admits none; Standard over line keeps Core eligible | admission |
+| S5 | Two identical-text deliveries, one lost: only the lost one is resent | receipt identity |
+| S6 | A user message queued behind background items is delivered first | intake priority |
+| S7 | Save by source path matching a user's artifact is refused; crash after save settles one version | Library destination |
+| S8 | A crash after the launch intent, after the worktree and after create gives exactly one child at the exact branch | launch intent |
+| S9 | After restart, an approved stale decision lets the re-asked command run once; Stop before re-ask expires it | approval recovery |
+| S9 | Bot's answer settles no permission and its row carries `answeredBy` | consent boundary |
+| S12 | A failing check reaches the owner child only; a new comment at the same head is one new signal | signal routing |
+| S12 | An empty rollup, a missing required check and a failed read are not green | false green |
+| S13 | Evidence goes stale after a new head; weakening a frozen criterion opens a decision | completion binding |
+| S14 | A failed candidate keeps old Home's open question and queued input; a late result from a replaced segment is refused | replacement |
+| S16 | A commit with three changes crosses a reconnect: the client sees one batch or a snapshot, never a partial | reconnect |
 
-Timer behaviour is tested with a fake clock at admission. Existing Projects,
-ReportBack and Needs You tests stay unchanged except where a slice names the
-assertion it changes.
+Timers are tested with a fake clock, including zero model calls while idle.
+Existing Projects, ReportBack and Needs You tests stay unchanged except where
+a slice names the assertion it changes.
 
 ## 8. Real-harness verification
 
 Isolated profile (seeded `HOME`, isolated `DROIDEX_USER_DATA_DIR`, ports
-4100 to 4109), a scratch GitHub repository the user owns, authorized model
-accounts, and a bridge script before any UI exists. Every model prompt goes
-to the cheapest eligible model unless the step tests routing.
+4100 to 4109), a scratch GitHub repository the user owns with one required
+check, authorized model accounts, and a bridge script before any UI exists.
+Every model prompt goes to the cheapest eligible model unless the step tests
+routing.
 
-1. Start with no setup: Home is **Bot** on the recommended proven harness.
-2. Give the three-outcome request against a scratch repo with a failing auth
-   test, an open PR to review and a release-notes task. Three commitments,
-   three children on at least two harnesses, started concurrently.
+1. `bot.open` with no setup: Home is **Bot** on the default proven harness.
+2. The three-outcome request against the scratch repo: fix the failing auth
+   test (writer child on Codex), review an open PR (read-only child on
+   Claude Code, review saved to the Library), and draft release notes and
+   publish them as a draft GitHub release (read-only child for the draft;
+   publishing is a gate the outcome requires). Three commitments, three
+   children on two harnesses, started concurrently.
 3. A child asks through `ask` and through its native question tool; Bot
-   answers both; the history shows "answered by the bot"; no approval was
-   settled.
-4. A gate that none of the three outcomes needs (a workflow dispatch on the
-   scratch repo) and a second unrelated gate arrive as one bundle. Restart
-   with both pending: both show `stale`. Approve one, deny one; the approved
-   command runs once on re-ask, the denied one never.
-5. Push a fix with a failing required check, then a review comment. The
-   owning child fixes both; a different chat's `check` evidence and CI are
-   bound to the new head.
-6. One final Home message links the fix PR, the reviewed PR and the Library
-   brief at its version. Nothing merged, deployed or published.
-7. Sibling scenario: deny a gate an outcome needs. That commitment ends
-   `needs-user` with the reason; the others verify.
-8. Rename to Scout and set a personality while children run; restart;
-   replace Home Claude Code → Codex and back; reset each field. Same `botId`,
-   commitments, children (harness, model, worktree unchanged), decisions.
-9. Change Reasoning during a live Home turn: applied next turn; an
-   unsupported effort refused; no child changed.
-10. Lower the quota line below current use: one notice, no new dispatch,
-    reports still recorded; raising it resumes dispatch.
-11. Kill the sidecar after a launch intent, after a delivery and after a PR
-    creation: no duplicate children, comments, PRs or rows.
-12. Activity, Files and Customize through the bridge: three stable rows, an
+   answers both; both rows carry `answeredBy`; no approval was settled.
+4. The publish gate and the fix child's attempt to merge its own PR arrive as
+   one bundle. Restart with both pending: both `stale`. Approve publish, deny
+   merge; the publish command runs once on re-ask, the merge never.
+5. The writer child's attempt to version a Library artifact the user made is
+   refused without a prompt; its new artifact is saved under the standing
+   grant and reads back at its version.
+6. Push a fix with the required check failing, then a review comment. The
+   owning child fixes both; CI evidence is bound to the new head.
+7. One final Home message links the fix PR, the review and the draft release
+   at their versions. Nothing merged or deployed; the only publish is the
+   approved draft release.
+8. Sibling scenario (separate run): deny the publish gate. That commitment
+   ends `needs-user` with the reason; the other two verify.
+9. Rename to Scout and set a personality in Customize while children run;
+   restart; replace Home Codex → Claude Code and back, once with a forced
+   candidate failure. Same `botId`, commitments, children, decisions; the
+   failed attempt leaves Home and queued messages intact.
+10. Change Reasoning during a live Home turn: applied next turn; an
+    unsupported effort refused; no child changed.
+11. Lower the quota line below current use: one notice, no new dispatch,
+    reports recorded, a user message to Home still delivered; raising it
+    resumes dispatch.
+12. Kill the sidecar after a launch intent, after a delivery, after a Library
+    save and after a PR creation: no duplicates.
+13. Activity, Files and Customize through the bridge: three stable rows, an
     actionable blocker, a verified row, versioned files, an Instructions
-    conflict, reconnect after missed events, continuity across replacement.
-13. Measured over a short idle window with nothing pending: zero model calls
-    (the long idle case is covered by the fake-clock tests).
+    conflict, reconnect across a commit.
 14. Ordinary chats and a Project behave as before (`npm run test:ci`, the
     Projects tests, one live Project task).
 
-Record per harness what ran live, what only ran in tests, and what is
-unsupported, including enforcement, compaction and restart, live settings
-and stop races.
+Record per harness and role what ran live, what only ran in tests, and what
+is unsupported.
 
 ## 9. Review findings and what changed
 
-| Finding | Verified in code | Change |
+### 9.1 Revision 2 re-review
+
+| Finding | Checked in code | Change |
 | --- | --- | --- |
-| P0 Autonomy settings do not enforce gates | Yes: review is Project-worker only in `SessionInteractions` | 4.3 matrix, adapter-proven per harness; predicate extended in S6; unproven harnesses refused |
-| P0 `verify_run` and Library writes | Yes: no contained runner; `artifact_save` versions any id | `verify_run` dropped (4.8); scoped Library mode for Bot roles |
-| P1 Approval recovery and provenance | Yes: Needs You keys by parent, one live request per source, callbacks in memory | Typed decisions with runtime and target; stale and grants (4.4); Needs You not used |
-| P1 Top-level boundaries | Yes: wire rejects the starter; sidebar filters Projects only | `isOwnedSession`, wire change in S1, role through create (4.2) |
-| P1 Home switch fencing and one intake | Agreed | Fence, candidate without input, single commit, intake through `BotService` (4.5, 4.12) |
-| P1 Codex freezes both manifests | Yes: declarations only at `thread/start` | `home-1` and `child-1` versioned and checked on resume (4.12) |
-| P1 Intent and unknown receipts | Yes: Projects settle `unknown` as consumed; `SpawnedChats` retries in memory | Intent ledger, effect identity, reconcile (4.6); `childLaunch` replaces `SpawnedChats` for Bot |
-| P1 PR ownership and proof | Yes: empty rollup reads passed; fix delivery outside admission | One writer, read and fix split, admission, required checks, fingerprint (4.8, 4.11) |
-| P1 Quota without holds | Yes: aggregated, cached readings | Renamed a stop line with serialized admission and stated overshoot (4.10) |
-| P1 UI contract gaps | Agreed | Home commands, field settles, envelope, watermark, keyset cursors, files open (5.5) |
-| P2 Tool semantics | Agreed | Receipts, bounded reads, archive dropped, deferrals named (4.7, 5.6) |
-| P2 Wakes | Agreed | Plateau signal, stall classes, dedupe and backoff, decisions never dropped (5.7) |
-| P2 Price as fit | Agreed | Capability and fit before quota; pins first; provider defaults (4.9) |
-| P2 Tests and schedule | Agreed | Consolidated boundary tests; slices reordered with one owner per file (7) |
+| P0 Role containment; predicate missed Home | Yes: worker-only checks at `SessionInteractions.ts` 199, 318, 386, 568; Claude loads user settings and restricts only lead and rescue (`claudeOptions.ts` 62 to 72); Codex `medium` is `workspace-write` with `on-request` | Per-role scopes on the existing `rescue` seam, `strictMcpConfig` and `outsideServersOff` for every role; Claude writers off by default; escalation allow-list; `isGatedAgent` covers Home; acceptance per role before start (4.3, S4) |
+| P0 Library destination | Yes: `saveArtifact` resolves by id, design link or source path (728 to 746) | Destination check in `LibraryService` after resolution; preallocated id; restart readback (4.6, S7) |
+| P1 Durable decisions and receipts | Yes: `respondToApproval` settles the callback only (498); `deliverScheduledMessage` takes text (22); `createThreadWorkspace` picks branch late (38 to 63) | Typed decision kinds with revision and settlement intent; grant eligibility; `actionId` apart from fingerprint; one receipt vocabulary; `deliveryId` on the row; exact worktree target (4.4, 4.6) |
+| P1 Generic paths and renderer list | Yes: `src/lib/listedChats.ts` line 7; generic commands in the `SessionManager.ts` table; PR delivery in `index.ts` 198 to 237 | Entry-point table in 4.2, all in S3 |
+| P1 Stale grants after Stop | Yes: grant eligibility not stated | Epoch bump on Stop, cancel, revoke, user pause; recheck at consumption (4.4) |
+| P1 Destructive pre-commit fence | Yes: Revision 2 cancelled requests before prepare | Nothing cancelled before commit; Home has no native effect requests by scope; questions go stale at commit (4.12) |
+| P1 Codex manifest changes | Yes: declarations only on `thread/start` (`codexSession.ts` 302 to 312) | Full declarations for every role in S4 before any start; hash on the summary (4.12) |
+| P1 Text-only receipt recovery | Yes | Reconcile by `deliveryId`, never text (4.6) |
+| P1 PR and completion proof | Yes: `viewPr` reads the rollup only (158) | Required checks from `gh pr checks --required`; watch binding; frozen criteria; child claims are not evidence; local checks not verifiable (4.8, 4.11) |
+| P1 Quota samples and pools | Yes: `HarnessLimits` rows drop observation time; meters carry `updatedAt` | Pool-applicable windows; one admission per fresh sample, persisted; user Home message exception; admission before unattended turns (4.10, S5) |
+| P1 Same-seq reconnect gaps and moving pages | Yes | One batch per commit with consecutive `seq`; snapshot buffering; no pagination for Activity and Files in the beta; exact action targets; Files open checks (5.5) |
+| P2 Tool semantics | Agreed | Typed `user-choice`, `questionId` targeting, one receipt vocabulary |
+| P2 Wakes | Agreed | `botTimers` recomputed from the store; dedupe by source revision and epoch (5.7) |
+| P2 Price versus fit | Yes: no strongest or lightest flag | Depth maps to effort on the default model; per-depth model only by user setting (4.9) |
+| Schedule | Agreed | Router before adapters on `botRouter.ts`; BotRuntime and settings in Home replacement; `listedChats.ts` and generic commands in the boundary slice; Library mutation owner; scheduler owner; reconnect test in Bridge; admission and receipts before any unattended turn; per-file owner order (7.1) |
+| Release fixture | Agreed | Publish gate required by an outcome; separate denied merge; Library grant plus refused foreign version; sibling partial denial kept (8) |
+
+### 9.2 Revision 1 review
+
+Revision 2 answered the first review (Library: "DROIDEX Bot architecture
+review and complete slice schedule") by dropping `verify_run`, the shared gate
+rule extraction, Needs You and `SpawnedChats` for Bot, price tiers and the
+archive file, and by adding typed decisions, the intent ledger and the
+reordered slices. Revision 3 keeps those decisions except where 9.1 replaces
+them.
