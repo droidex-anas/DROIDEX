@@ -129,7 +129,11 @@ export class ProjectSessions implements ProjectPort {
     bind: (session: SessionSummary) => Promise<string>,
     isCurrent: () => boolean,
   ): Promise<{ session: SessionSummary; receipt: AutomationDeliveryReceipt } | null | undefined> {
-    const { project, ...settings } = input;
+    const { project, reasoningEffort: asked, ...rest } = input;
+    const reasoningEffort = await this.effortFor(rest, asked);
+    // The lead may have been replaced while the catalog was read.
+    if (!isCurrent()) return undefined;
+    const settings = { ...rest, ...(reasoningEffort ? { reasoningEffort } : {}) };
     let prompt: string | undefined;
     let receipt: Promise<AutomationDeliveryReceipt> | undefined;
     const launch: Launch = {
@@ -151,6 +155,30 @@ export class ProjectSessions implements ProjectPort {
     // Admission closed between the bind and the first turn; the chat never ran.
     if (!launch.session || !receipt) return undefined;
     return { session: launch.session, receipt: await receipt };
+  }
+
+  /**
+   * A Project chat runs at the effort it was asked for, else high, and only at
+   * a level its model offers. Left unset, the harness would apply its own
+   * default, which the user set for some other model.
+   */
+  private async effortFor(
+    {
+      provider,
+      modelId,
+      droidProfile,
+    }: Pick<ProjectLaunch, 'provider' | 'modelId' | 'droidProfile'>,
+    asked: ReasoningEffort | undefined,
+  ): Promise<ReasoningEffort | undefined> {
+    // An Alt profile can offer models the main catalog does not list.
+    const alt = provider === 'droid' && droidProfile ? this.host.altModels(droidProfile) : [];
+    const main = (await this.catalog()).find((status) => status.provider === provider)?.models;
+    const model = [...alt, ...(main ?? [])].find((entry) => entry.id === modelId);
+    if (!model) return asked;
+    const offered = model.supportedReasoningEfforts ?? [];
+    if (!offered.length) return asked ?? model.defaultReasoningEffort;
+    const wanted = asked ?? 'high';
+    return offered.includes(wanted) ? wanted : model.defaultReasoningEffort;
   }
 
   /** Null when capacity refused the start. */
