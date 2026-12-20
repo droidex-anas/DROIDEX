@@ -109,8 +109,6 @@ function field(key: string, value: string): string {
 // PLAN.md
 
 const PLAN_KEYS = ['owner', 'harness', 'order', 'reviews', 'done when', 'assumptions'] as const;
-const MIN_TASKS = 2;
-const MAX_TASKS = 6;
 
 export function renderPlan(plan: ProjectPlan): string {
   return [
@@ -138,10 +136,7 @@ export function parsePlan(text: string): Parsed<ProjectPlan> {
   const { before, found } = sections(rest);
   const goal = fields(before, ['goal'] as const, 'PLAN.md', problems).get('goal');
   if (!goal) problems.push('PLAN.md needs a "goal:" line with the goal in the user\'s words.');
-  if (found.length < MIN_TASKS || found.length > MAX_TASKS)
-    problems.push(
-      `PLAN.md has ${String(found.length)} tasks; a plan has ${String(MIN_TASKS)} to ${String(MAX_TASKS)}. Split or merge tasks.`,
-    );
+  if (!found.length) problems.push('PLAN.md needs at least one task.');
   const tasks: ProjectPlanTask[] = [];
   for (const section of found) {
     const heading = /^## (T[1-9]\d*): (.+)$/.exec(section.heading.text);

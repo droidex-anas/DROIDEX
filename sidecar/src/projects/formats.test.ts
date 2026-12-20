@@ -55,11 +55,10 @@ test('a plan reads its tasks, with values that run over several lines', () => {
   assert.equal(parsed.tasks[1]?.reviews, 'T1');
 });
 
-test('a plan has two to six tasks', () => {
-  assert.match(problems(parsePlan(plan(task('T1'))))[0] ?? '', /has 1 tasks; a plan has 2 to 6/);
-  const seven = ['T1', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'].map((id) => task(id));
-  assert.match(problems(parsePlan(plan(...seven))).join('\n'), /has 7 tasks/);
-  value(parsePlan(plan(...seven.slice(0, 6))));
+test('a plan has at least one task and no upper limit', () => {
+  assert.match(problems(parsePlan(plan()))[0] ?? '', /needs at least one task/);
+  value(parsePlan(plan(task('T1'))));
+  value(parsePlan(plan(...Array.from({ length: 12 }, (_, i) => task(`T${String(i + 1)}`)))));
 });
 
 test('a plan refusal names every missing field and how to write it', () => {

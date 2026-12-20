@@ -192,7 +192,7 @@ test('a stale replacement returns the user edit and its version, without losing 
   const { service, id, read, call } = await project(t);
   await call('start_agent', start, /There is no PLAN.md yet/);
   await call('update_plan', { ...plan, goal: 'changed' }, /^goal:/);
-  await call('update_plan', { ...plan, tasks: tasks.slice(0, 1) }, /^tasks:/);
+  await call('update_plan', { ...plan, tasks: [] }, /^tasks:/);
   await call(
     'update_plan',
     { ...plan, tasks: [tasks[0], { ...tasks[1], reviews: 'T1' }] },

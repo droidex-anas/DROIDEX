@@ -19,7 +19,7 @@ const gate = z
   .object({
     ...waitingItem,
     kind: z.literal('gate'),
-    taskId: text.regex(/^T[1-9]\d?$/),
+    taskId: text.regex(/^T[1-9]\d*$/),
     workerId,
     options: z.tuple([z.literal('Approve'), z.literal('Deny')]),
     appSessionId: text,

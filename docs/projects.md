@@ -21,7 +21,7 @@ the agents read and write:
 | File                                       | Written by            | Holds                                                                   |
 | ------------------------------------------ | --------------------- | ----------------------------------------------------------------------- |
 | `TEAM.md`                                  | the user and the lead | Rules, decisions and routing that carry across tasks                    |
-| `PLAN.md`                                  | the lead              | The goal and two to six tasks                                           |
+| `PLAN.md`                                  | the lead              | The goal and its tasks                                                  |
 | `LEAD.md`                                  | DROIDEX only          | The lead's view of the record, rewritten whenever what it shows changes |
 | `tasks/T<n>/BRIEF.md`                      | the lead              | The latest worker brief for the task                                    |
 | `tasks/T<n>/HANDOFF.md`                    | the worker            | The latest worker handoff for the task                                  |
@@ -55,7 +55,9 @@ over the following lines; a continuation line that could be read as a key is
 indented by two spaces. A list field is `- ` lines, or the word `none` when it
 is empty. Unknown keys and text outside a field are refused.
 
-`PLAN.md` has a `goal:` line and two to six task sections. Each task names its
+`PLAN.md` has a `goal:` line and one or more task sections, with no upper
+limit. Done tasks stay in the plan, and the lead adds tasks whenever the user
+brings more work, so a Project can run for days. Each task names its
 owner role, its harness, an order (tasks with the same order may run at once),
 a check for when it is done and its assumptions. A task may review another,
 on a different harness:
