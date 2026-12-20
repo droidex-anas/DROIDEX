@@ -165,6 +165,18 @@ test('shared checkout uses two runs and separate files, surviving a failed launc
   );
 });
 
+test('a done worker loses Auto-fix after another worker takes over its checkout', async (t) => {
+  const { call, worker, record, service, id } = await lead(t);
+  await call('start_agent', start);
+  await worker(0)('report', { status: 'done' });
+  await call('start_agent', reviewer);
+  await worker(1)('report', { status: 'done' });
+  const [builder, review] = record().tasks[0].workers;
+  assert.ok(builder.appSessionId && builder.worktree);
+  assert.equal(review.worktree, builder.worktree);
+  assert.equal(await service.reserveAutoFix(id, builder.appSessionId, () => true), 'cancelled');
+});
+
 test('only lead verification resolves the task, unblocks later orders and persists without a wake', async (t) => {
   const { call, worker, record, service, id, open, read } = await lead(t);
   await call('resolve_task', { ...resolve, task: 'T9' }, /not in PLAN/);
@@ -437,92 +449,102 @@ test('a quiet handoff update keeps the time the worker last reported', async (t)
   assert.equal(service.read(id).tasks[0].workers[0].reportedAt, sentAt);
 });
 
-test('shared workers own independent questions, gates and one-shot grants across reload', async (t) => {
+test('concurrent workers keep questions, gates and grants isolated across reload', async (t) => {
   const { call, record, worker, id, service, open } = await lead(t);
   const gate = { kind: 'deploy', what: 'Release', command: 'vercel --prod', why: 'Ready' };
   const ask = { kind: 'choice', question: 'Proceed?', options: [] };
   await call('start_agent', start);
+  await call('start_agent', {
+    ...start,
+    role: 'reviewer',
+    harness: 'claude',
+    task_text: 'Review the diff',
+  });
+  const [builderStart, reviewerStart] = record().tasks[0].workers;
+  assert.deepEqual([builderStart.state, reviewerStart.state], ['working', 'working']);
+  assert.ok(builderStart.worktree && reviewerStart.worktree);
+  assert.notEqual(builderStart.worktree, reviewerStart.worktree);
+
   const builderCall = worker(0);
+  const reviewerCall = worker(1);
   await builderCall('ask', ask);
-  const [builder] = record().tasks[0].workers;
-  assert.ok(builder.pendingQuestion);
+  await reviewerCall('ask', ask);
+  const [builder, review] = record().tasks[0].workers;
+  assert.ok(builder.pendingQuestion && review.pendingQuestion);
   await call('answer_agent', {
     task: 'T1',
     request_id: builder.pendingQuestion.requestId,
     text: 'Yes',
   });
-  assert.equal(record().tasks[0].workers[0].pendingQuestion, undefined);
+  const [answered, stillWaiting] = record().tasks[0].workers;
+  assert.equal(answered.pendingQuestion, undefined);
+  assert.deepEqual(stillWaiting.pendingQuestion, review.pendingQuestion);
   await builderCall('request_gate', gate);
-  const builderWaiting = record().waiting;
+  await reviewerCall('request_gate', gate);
+  const waiting = record().waiting;
   assert.deepEqual(
-    builderWaiting.map((g) => g.workerId),
-    ['W1'],
+    waiting.map((g) => g.workerId),
+    ['W1', 'W2'],
   );
-  assert.match(
-    (await service.readFile(id, 'LEAD.md')).content,
-    /- Build T1 \(T1\/W1\) wants to deploy/,
-  );
+  const inbox = (await service.readFile(id, 'LEAD.md')).content;
+  assert.match(inbox, /- Build T1 \(T1\/W1\) wants to deploy/);
+  assert.match(inbox, /- Build T1 \(T1\/W2\) wants to deploy/);
   await service.answerGate(
     id,
-    builderWaiting[0].id,
+    waiting[0].id,
     'Approve',
     async () => true,
     () => builder.worktree,
   );
-  assert.ok(record().tasks[0].workers[0].commandGrants?.[0]);
-  await builderCall('report', { status: 'done' });
 
-  await call('start_agent', reviewer);
-  const reviewerCall = worker(1);
-  await reviewerCall('ask', ask);
-  const review = record().tasks[0].workers[1];
-  assert.ok(review.pendingQuestion);
-  await reviewerCall('request_gate', gate);
-  const reviewerWaiting = record().waiting;
-  assert.deepEqual(
-    reviewerWaiting.map((g) => g.workerId),
-    ['W2'],
-  );
-  assert.match(
-    (await service.readFile(id, 'LEAD.md')).content,
-    /- Build T1 \(T1\/W2\) wants to deploy/,
-  );
-  assert.equal(record().tasks[0].state, 'waiting on you');
-  await service.answerGate(
+  const afterApproval = await open();
+  const reloaded = afterApproval.leadRecord(id);
+  assert.equal(reloaded.tasks[0].workers[0].pendingQuestion, undefined);
+  assert.deepEqual(reloaded.tasks[0].workers[1].pendingQuestion, review.pendingQuestion);
+  assert.equal(reloaded.tasks[0].state, 'waiting on you');
+  assert.deepEqual(reloaded.waiting, [waiting[1]]);
+  await afterApproval.answerGate(
     id,
-    reviewerWaiting[0].id,
+    waiting[1].id,
     'Approve',
     async () => true,
     () => review.worktree,
   );
   const restored = await open();
-  const grants = restored.leadRecord(id).tasks[0].workers[1].commandGrants;
-  assert.ok(grants?.length === 1);
-  assert.equal(await restored.consumeCommandGrant(id, 'W1', grants[0]), false);
-  assert.equal(await restored.consumeCommandGrant(id, 'W2', grants[0]), true);
-  await service.openPromptGate(id, 'T1', review, 'native', 'unreadable', 'Unrecognized action');
-  assert.match(record().waiting[0]?.text ?? '', /^Build T1 \(T1\/W2\) needs your approval/);
+  const [builderWithGrant, reviewerWithGrant] = restored.leadRecord(id).tasks[0].workers;
+  assert.equal(builderWithGrant.commandGrants?.length, 1);
+  assert.equal(reviewerWithGrant.commandGrants?.length, 1);
+  const [builderGrant] = builderWithGrant.commandGrants;
+  const [reviewerGrant] = reviewerWithGrant.commandGrants;
+  assert.equal(await restored.consumeCommandGrant(id, 'W1', reviewerGrant), false);
+  assert.equal(await restored.consumeCommandGrant(id, 'W1', builderGrant), true);
+  assert.equal(await restored.consumeCommandGrant(id, 'W1', builderGrant), false);
+  assert.equal(await restored.consumeCommandGrant(id, 'W2', reviewerGrant), true);
+  await restored.openPromptGate(id, 'T1', review, 'native', 'unreadable', 'Unrecognized action');
   assert.match(
-    (await service.readFile(id, 'LEAD.md')).content,
+    restored.leadRecord(id).waiting[0]?.text ?? '',
+    /^Build T1 \(T1\/W2\) needs your approval/,
+  );
+  assert.match(
+    (await restored.readFile(id, 'LEAD.md')).content,
     /- Build T1 \(T1\/W2\) needs your approval/,
   );
 });
 
-test('ending a worker clears its pending question before checkout handover', async (t) => {
+test('ending a worker removes only its pending question from the lead inbox', async (t) => {
   const { call, record, worker } = await lead(t);
   await call('start_agent', start);
+  await call('start_agent', start);
   await worker(0)('ask', { kind: 'choice', question: 'Continue building?', options: [] });
-  assert.ok(record().tasks[0].workers[0].pendingQuestion?.requestId);
+  await worker(1)('ask', { kind: 'choice', question: 'Continue testing?', options: [] });
+  const [first, second] = record().tasks[0].workers;
+  assert.ok(first.pendingQuestion && second.pendingQuestion);
   await call('interrupt_agent', { ...end, worker: 'W1' });
   assert.equal(record().tasks[0].workers[0].pendingQuestion, undefined);
-
-  await call('start_agent', reviewer);
-  await worker(1)('ask', { kind: 'choice', question: 'Continue reviewing?', options: [] });
-  const requestId = record().tasks[0].workers[1].pendingQuestion?.requestId;
-  assert.ok(requestId);
+  assert.deepEqual(record().tasks[0].workers[1].pendingQuestion, second.pendingQuestion);
   assert.deepEqual(
     record().inbox.map((wake) => wake.id),
-    [requestId],
+    [second.pendingQuestion.requestId],
   );
 });
 
