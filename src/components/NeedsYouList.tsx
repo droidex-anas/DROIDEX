@@ -45,11 +45,12 @@ function NeedsYouEntry({ item, now }: { item: NeedsYouItem; now: number }) {
     });
   };
   const { ask } = item;
-  const alert = error && (
-    <p role="alert" className="px-2 pb-1 pt-0.5 text-caption text-danger">
-      {error}
-    </p>
-  );
+  const alert = (inset: string) =>
+    error && (
+      <p role="alert" className={`${inset} text-caption text-danger`}>
+        {error}
+      </p>
+    );
   return (
     <div
       data-testid="needs-you-item"
@@ -68,7 +69,7 @@ function NeedsYouEntry({ item, now }: { item: NeedsYouItem; now: number }) {
               settle({ decision: approve ? 'approve' : 'deny' });
             }}
           />
-          {alert}
+          {alert('px-2 pb-1 pt-0.5')}
         </Card>
       ) : (
         <div aria-busy={busy} className="flex flex-col gap-1">
@@ -79,6 +80,7 @@ function NeedsYouEntry({ item, now }: { item: NeedsYouItem; now: number }) {
                 requestId: String(item.id),
                 questions: ask.questions,
               }}
+              busy={busy}
               onAnswer={(answers) => {
                 settle({ answers });
               }}
@@ -87,8 +89,7 @@ function NeedsYouEntry({ item, now }: { item: NeedsYouItem; now: number }) {
             // Nothing here to answer; the chat itself takes the user's words.
             <p className="px-1 text-body text-muted">Open the chat to answer it there.</p>
           )}
-          {busy && <p className="px-2 text-caption text-muted">Sending…</p>}
-          {alert}
+          {alert('px-1')}
         </div>
       )}
       {!item.live && (
@@ -115,18 +116,21 @@ function EntryHeading({ item, now }: { item: NeedsYouItem; now: number }) {
   return (
     <div className="flex h-6 min-w-0 items-center gap-2 px-1 text-body">
       <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-warning" />
-      <button
-        type="button"
-        aria-label={`Open ${name}`}
-        disabled={title === undefined}
-        onClick={() => {
-          dispatch({ type: 'SET_ACTIVE_SESSION', id: source });
-          dispatch({ type: 'SELECT_CHILD', selection: null });
-        }}
-        className="-my-0.5 flex h-control-sm min-w-control-sm items-center rounded-sm transition-opacity hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring disabled:hover:opacity-100"
-      >
+      {title === undefined ? (
         <span className="min-w-0 truncate text-body-strong text-primary">{name}</span>
-      </button>
+      ) : (
+        <button
+          type="button"
+          title={`Open ${name}`}
+          onClick={() => {
+            dispatch({ type: 'SET_ACTIVE_SESSION', id: source });
+            dispatch({ type: 'SELECT_CHILD', selection: null });
+          }}
+          className="inline-link -my-0.5 flex h-control-sm min-w-control-sm items-center rounded-sm text-body-strong text-primary"
+        >
+          <span className="truncate">{name}</span>
+        </button>
+      )}
       {/* Laid out by the gap; the space keeps the words apart when read as text. */}{' '}
       <span className="shrink-0 text-muted">
         {item.ask.kind === 'approval' ? 'asks for approval' : 'asks you'}

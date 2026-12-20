@@ -149,12 +149,15 @@ export function QuestionCard({
   question,
   className,
   surface = 'card',
+  busy,
   onAnswer,
   onCancel,
 }: {
   question: SessionQuestion;
   className?: string;
   surface?: QuestionSurface;
+  /** The answer is on its way: Submit shows it and sends nothing more. */
+  busy?: boolean;
   onAnswer: (answers: QuestionAnswer[]) => void;
   /** Offers Dismiss and Escape; a host that cannot cancel the question leaves it out. */
   onCancel?: () => void;
@@ -192,7 +195,7 @@ export function QuestionCard({
   };
 
   const next = () => {
-    if (!advanceEnabled) return;
+    if (!advanceEnabled || busy) return;
     if (isLast) onAnswer(submissionAnswers(question.questions, stepper));
     else dispatchStep({ type: 'forward' });
   };
@@ -317,7 +320,13 @@ export function QuestionCard({
               Dismiss
             </Button>
           )}
-          <Button variant="primary" size="sm" onClick={next} disabled={!advanceEnabled}>
+          <Button
+            variant="primary"
+            size="sm"
+            onClick={next}
+            disabled={!advanceEnabled}
+            loading={busy === true}
+          >
             {isLast ? 'Submit' : 'Next'}
           </Button>
         </div>

@@ -52,8 +52,9 @@ const COUNT_TONE: Record<CountBadgeTone, string> = {
   subtle: 'bg-elevated text-secondary',
   recessed: 'bg-surface text-muted',
   active: 'bg-surface text-primary',
-  // Things that wait on the user.
-  warning: 'bg-warning-soft text-warning',
+  // Things that wait on the user. An amber number on the recessed chip, which
+  // keeps it readable on a hovered or selected row too.
+  warning: 'bg-surface text-warning',
 };
 
 const COUNT_SIZE: Record<CountBadgeSize, string> = {
