@@ -82,6 +82,7 @@ interface WorkerLaunch {
   branch: string;
   baseCommit?: string;
   removeUnstartedWorktree?: () => Promise<void>;
+  closing?: (workerId: string) => boolean;
   queuedLaunch?: ProjectWorker['queuedLaunch'];
   brief: Brief;
   baseVersion?: string;
@@ -118,6 +119,28 @@ export interface NewProject {
   goal: string;
   cwd: string;
   lead: { provider: ProviderKind; modelId?: string };
+}
+
+/** A worker that runs, or is about to run, in its checkout. */
+function runsIn(worker: ProjectWorker): boolean {
+  return (
+    worker.pendingStart !== undefined ||
+    ['queued', 'working', 'waiting on you'].includes(worker.resumeState ?? worker.state)
+  );
+}
+
+/**
+ * Another worker runs in this worker's checkout, or reported there after it.
+ * PR feedback for the checkout is then that worker's, not this one's.
+ */
+export function supersededInCheckout(tasks: readonly ProjectTask[], worker: ProjectWorker) {
+  return workersOf(tasks).some(
+    (w) =>
+      w !== worker &&
+      w.worktree !== undefined &&
+      w.worktree === worker.worktree &&
+      (runsIn(w) || (w.reportedAt ?? 0) > (worker.reportedAt ?? 0)),
+  );
 }
 
 /**
@@ -673,11 +696,16 @@ export class ProjectService {
       // A shared checkout is handed over, never worked in by two at once: they
       // would share one index and commit each other's half-done edits.
       const holder = workers.find(
-        (w) => w !== previous && w.worktree === worktree && this.runsInCheckout(w),
+        (w) =>
+          w !== previous &&
+          w.worktree === worktree &&
+          (runsIn(w) ||
+            (w.appSessionId !== undefined && this.autoFixSlots.has(w.appSessionId)) ||
+            launch.closing?.(w.id)),
       );
       if (holder)
         throw new Error(
-          `${holder.id} is still running in this checkout. Start ${workerId} after it reports.`,
+          `${holder.id} is still running in this checkout. Start ${workerId} once it has stopped.`,
         );
       const admission = this.workerSlots(projectId, tasks, launch.skipped).admission(workerId);
       if ((admission.state === 'working') !== (appSessionId !== undefined))
@@ -961,31 +989,13 @@ export class ProjectService {
     return this.change(() => {
       if (!current()) return 'cancelled' as const;
       const record = this.leadRecord(projectId);
-      const workers = workersOf(record.tasks);
-      const index = workers.findIndex((w) => w.appSessionId === appSessionId);
-      const worktree = workers[index]?.worktree;
-      const shares = (w: ProjectWorker, i: number) =>
-        i !== index && !!worktree && w.worktree === worktree;
-      // A later worker took the checkout over, so its fixes are that worker's now.
-      if (workers.some((w, i) => i > index && shares(w, i))) return 'cancelled' as const;
-      if (
-        this.autoFixSlots.has(appSessionId) ||
-        !this.workerSlots(projectId, record.tasks).free ||
-        workers.some((w, i) => shares(w, i) && this.runsInCheckout(w))
-      )
+      const worker = workersOf(record.tasks).find((w) => w.appSessionId === appSessionId);
+      if (worker && supersededInCheckout(record.tasks, worker)) return 'cancelled' as const;
+      if (this.autoFixSlots.has(appSessionId) || !this.workerSlots(projectId, record.tasks).free)
         return 'busy' as const;
       this.autoFixSlots.set(appSessionId, projectId);
       return () => this.autoFixSlots.delete(appSessionId);
     });
-  }
-
-  /** Whether this worker is, or may soon be, running in its checkout. */
-  private runsInCheckout(worker: ProjectWorker): boolean {
-    return (
-      worker.pendingStart !== undefined ||
-      ['queued', 'working', 'waiting on you'].includes(worker.resumeState ?? worker.state) ||
-      (worker.appSessionId !== undefined && this.autoFixSlots.has(worker.appSessionId))
-    );
   }
 
   readyQueuedWorkers(projectId: string, skipped?: ReadonlySet<string>): string[] {

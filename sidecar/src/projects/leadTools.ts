@@ -71,6 +71,8 @@ interface Assignment {
   ports: string | null;
   appSessionId?: string;
   removeUnstartedWorktree?: () => Promise<void>;
+  /** Whether a finished worker's provider is still closing, or failed to close. */
+  closing?: (workerId: string) => boolean;
 }
 
 type Answer = { option: string } | { text: string };
@@ -1073,6 +1075,7 @@ export async function launchWorker(
         branch: assignment.branch,
         baseCommit: assignment.baseCommit,
         removeUnstartedWorktree: assignment.removeUnstartedWorktree,
+        closing: assignment.closing,
         harness: settings.harness,
         model: settings.model,
         moved: settings.moved,

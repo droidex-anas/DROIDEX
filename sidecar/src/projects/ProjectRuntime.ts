@@ -54,6 +54,7 @@ import {
 import { workerFolder } from './projectFolder.js';
 import {
   workersOf,
+  supersededInCheckout,
   checkReview,
   checkTaskOrder,
   projectHarnessNames as names,
@@ -139,8 +140,6 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
   private readonly portUsers = new Map<string, number>();
   /** Finished workers whose chat failed to close; promotion stops waiting for their ranges. */
   private readonly unclosedWorkers = new Set<string>();
-  /** Checkouts whose last worker reported but whose chat is still closing. */
-  private readonly closingCheckouts = new Map<string, Promise<void>>();
   private readonly promoting = new Map<string, { again: boolean }>();
   private unsubscribeProjects?: () => void;
   private closed = false;
@@ -1020,29 +1019,20 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
         return { ...attempt, ...(live ? { modelId: live.modelId ?? null } : {}) };
       },
       finished: ({ appSessionId, assignmentId }) => {
-        const worktree = this.findWorker(appSessionId)?.worker.worktree;
         // Let the report handler return before closing its own MCP server.
-        const closing = new Promise<void>((tick) => setImmediate(tick)).then(async () => {
+        setImmediate(() => {
           const worker = this.findWorker(appSessionId)?.worker;
           if (this.closed || worker?.assignmentId !== assignmentId) return;
-          try {
-            await (worker.state === 'done'
+          const close =
+            worker.state === 'done'
               ? this.manager.retireSession(appSessionId)
-              : this.manager.handle({ type: 'session.close', appSessionId }));
-          } catch (error) {
+              : this.manager.handle({ type: 'session.close', appSessionId });
+          void close.catch((error: unknown) => {
             this.failed(projectId, `Could not close ${workerId}: ${String(error)}`);
             this.unclosedWorkers.add(workspaceKey(projectId, workerId));
             this.promoteQueuedWorkers(projectId);
-          }
-        });
-        // The next worker in this checkout starts once this one has stopped.
-        if (worktree) {
-          this.closingCheckouts.set(worktree, closing);
-          void closing.finally(() => {
-            if (this.closingCheckouts.get(worktree) === closing)
-              this.closingCheckouts.delete(worktree);
           });
-        }
+        });
       },
       beginLeadContact: ({ appSessionId, assignmentId }) => {
         if (!appSessionId) return;
@@ -1079,7 +1069,10 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
     if (!worker || worker.pendingStart !== undefined) return;
     const working = worker.state === 'working' && (worker.resumeState ?? 'working') === 'working';
     const waiting = worker.state === 'waiting on you' && worker.resumeState === 'working';
-    const done = worker.state === 'done' && worker.resumeState === undefined;
+    const done =
+      worker.state === 'done' &&
+      worker.resumeState === undefined &&
+      !supersededInCheckout(record.tasks, worker);
     if (!working && !waiting && !done) return;
     return {
       role: 'worker',
@@ -1571,6 +1564,11 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
         ...assignment,
         baseCommit: created?.baseCommit ?? source?.baseCommit,
         ...(created && { removeUnstartedWorktree }),
+        // A finished worker holds its ports until its provider and processes close,
+        // and stays unclosed when closing it failed.
+        closing: (id) =>
+          this.portUsers.has(workspaceKey(projectId, id)) ||
+          this.unclosedWorkers.has(workspaceKey(projectId, id)),
       });
     this.startingWorkers.add(key);
     try {
@@ -1585,7 +1583,6 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
             `${source?.id ?? input.workerId}'s worktree is gone, so it cannot be continued.`,
           );
         workspace = { worktree: source.worktree, branch: source.branch };
-        await this.closingCheckouts.get(source.worktree);
       } else {
         created = await createThreadWorkspace({
           cwd: record.cwd,

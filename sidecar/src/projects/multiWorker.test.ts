@@ -119,7 +119,7 @@ test('shared checkout uses two runs and separate files, surviving a failed launc
   await call(
     'start_agent',
     reviewer,
-    /^W1 is still running in this checkout\. Start W2 after it reports\.$/,
+    /^W1 is still running in this checkout\. Start W2 once it has stopped\.$/,
   );
   const read = async (path: string) => (await projects.readFile(id, `tasks/T1/${path}`)).content;
   const serve = async (session: string) => {
