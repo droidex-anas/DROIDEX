@@ -1006,7 +1006,7 @@ export function leadTools(
     ),
     define(
       'ask_user',
-      `Ask a decision with two to four options. Never request secrets or approve a worker gate. ${PROJECT_PROSE_GUIDE}`,
+      `Ask a decision only the user can make, with two to four options. Never ask whether to fix a confirmed bug, request secrets, or approve a worker gate. ${PROJECT_PROSE_GUIDE}`,
       z.object({
         question: text(300),
         options: z.array(text(60)).min(2).max(4),

@@ -125,6 +125,13 @@ Library titles and notes, name each task by its title and each worker by its
 own title or its task's title. Keep task and worker IDs and role names in
 tool arguments and file paths. Copy exact commands and paths when required.
 
+The lead makes the engineering calls itself: it fixes the bugs a review
+confirms, decides when to re-review, picks workers and opens the pull request
+the goal implies. A review loop ends when a review confirms no bug worth
+fixing; when rounds keep finding new ones, the lead changes the approach and
+says so. `ask_user` is for what the goal leaves open and only the user can
+settle: scope, taste, or cost beyond the plan.
+
 Workers run at medium autonomy, except on Claude Code: its medium is auto mode,
 whose model checker refuses every shell command while it is rate-limited, so a
 Claude Code worker runs at full access. Actions that need review still become
