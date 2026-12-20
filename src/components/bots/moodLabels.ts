@@ -1,0 +1,12 @@
+import type { BotMood } from '@droidex/protocol';
+
+/** How each mood is said in words: an avatar's label, and beside it in lists. */
+export const MOOD_LABEL: Record<BotMood, string> = {
+  idle: 'available',
+  working: 'working',
+  scouting: 'looking around',
+  waiting: 'waiting',
+  needs_you: 'waiting on you',
+  done: 'finished',
+  asleep: 'asleep',
+};

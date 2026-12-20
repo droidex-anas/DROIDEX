@@ -56,3 +56,15 @@ export const SideChat = createIcon(
     />
   </>,
 );
+
+// Add a reaction: a smiling face, open at its top right where the plus sits.
+export const SmilePlus = createIcon(
+  'smile-plus',
+  <>
+    <path d="M11.5 4a8.5 8.5 0 1 0 8.5 8.5" />
+    <path d="M8.5 15q3 2.75 6 0" />
+    <circle cx="9" cy="10.5" r="1" fill="currentColor" stroke="none" />
+    <circle cx="14" cy="10.5" r="1" fill="currentColor" stroke="none" />
+    <path d="M19 2.5v5M16.5 5h5" />
+  </>,
+);

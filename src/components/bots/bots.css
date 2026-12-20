@@ -1,0 +1,450 @@
+/* Bot characters. Each nested group owns one source of movement, and every
+   loop animates only transform or opacity, so a sidebar of bots runs on the
+   compositor:
+     .bot-squish     a press, from CSS :active
+     .bot-react      one-off reactions (Web Animations)
+     .bot-body       the mood's body loop
+     .bot-look       pointer follow, from --bot-look-x / --bot-look-y
+     .bot-face-react one-off face reactions (Web Animations)
+     .bot-gaze       the mood's gaze, which is also its still pose
+     .bot-blink      blinking
+   --bot-phase is a negative delay from the bot's id, so a list of bots never
+   breathes or blinks in unison. */
+
+.bot {
+  --bot-hue-deep: color-mix(in srgb, var(--bot-hue) 66%, var(--bot-ink));
+  --bot-blush: color-mix(
+    in srgb,
+    color-mix(in srgb, var(--bot-rose) 78%, var(--bot-ink)) 60%,
+    transparent
+  );
+  --bot-talk: 0;
+}
+
+.bot > svg {
+  display: block;
+  overflow: visible;
+}
+
+.bot-squish,
+.bot-react,
+.bot-body {
+  transform-origin: 24px 44px;
+}
+
+.bot-blink,
+.bot-mouth,
+.bot-z {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.bot-body,
+.bot-gaze,
+.bot-blink,
+.bot-stalk,
+.bot-z {
+  animation-delay: var(--bot-phase);
+  animation-iteration-count: infinite;
+  animation-timing-function: ease-in-out;
+}
+
+/* Pointer follow. */
+.bot-look {
+  transform: translate(calc(var(--bot-look-x, 0) * 1px), calc(var(--bot-look-y, 0) * 1px));
+  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* A press squashes the bot; letting go springs it back past round. */
+.bot-squish {
+  transition: transform 460ms cubic-bezier(0.34, 1.8, 0.64, 1);
+}
+.bot[data-pressable]:active .bot-squish,
+:is(button, a, [role='button']):active .bot[data-pressable] .bot-squish {
+  transform: scale(1.1, 0.86);
+  transition: transform 90ms ease-out;
+}
+
+/* Talking: a mouth that opens to a rhythm, or to a live voice level. */
+.bot-mouth {
+  opacity: 0;
+  transform: scaleY(0.2);
+  transition: opacity 120ms ease-out;
+}
+.bot[data-talking] .bot-mouth {
+  opacity: 1;
+}
+.bot[data-talking='level'] .bot-mouth {
+  transform: scaleY(calc(0.2 + var(--bot-talk) * 0.8));
+}
+.bot[data-talking='rhythm'] .bot-mouth {
+  animation: bot-talk 0.9s ease-in-out infinite;
+}
+
+/* Antennae and sprouts sway on their own, faster when the bot works. */
+.bot-stalk {
+  animation-name: bot-stalk;
+  animation-duration: 3.4s;
+}
+.bot[data-mood='working'] .bot-stalk {
+  animation-duration: 1.3s;
+}
+
+/* Idle: slow breathing, a blink every few seconds, now and then a look round. */
+.bot[data-mood='idle'] .bot-body {
+  animation-name: bot-breathe;
+  animation-duration: 3.6s;
+}
+.bot[data-mood='idle'] .bot-gaze {
+  animation-name: bot-gaze-idle;
+  animation-duration: 11s;
+}
+
+/* Working: eyes down on the work, glancing across it; quicker breathing. */
+.bot[data-mood='working'] .bot-body {
+  animation-name: bot-breathe-quick;
+  animation-duration: 1.6s;
+}
+.bot[data-mood='working'] .bot-gaze {
+  transform: translate(0, 2.4px);
+  animation-name: bot-gaze-work;
+  animation-duration: 3.2s;
+}
+
+/* Scouting: peeking up, scanning slowly from side to side. */
+.bot[data-mood='scouting'] .bot-body {
+  transform: translateY(-1px);
+  animation-name: bot-peek;
+  animation-duration: 2.4s;
+}
+.bot[data-mood='scouting'] .bot-gaze {
+  transform: translate(0, -1px);
+  animation-name: bot-gaze-scan;
+  animation-duration: 5s;
+}
+
+/* Waiting on someone else: looking off to the side, patient and still. */
+.bot[data-mood='waiting'] .bot-body {
+  animation-name: bot-shift;
+  animation-duration: 8s;
+}
+.bot[data-mood='waiting'] .bot-gaze {
+  transform: translate(-3.2px, -0.6px);
+  animation-name: bot-gaze-wait;
+  animation-duration: 7s;
+}
+
+/* Waiting on you: looking up at you, nudging every few seconds. */
+.bot[data-mood='needs_you'] .bot-body {
+  animation-name: bot-nudge;
+  animation-duration: 3s;
+}
+.bot[data-mood='needs_you'] .bot-gaze {
+  transform: translate(0, -2.8px);
+  animation-name: bot-gaze-up;
+  animation-duration: 3s;
+}
+
+/* Done: smiling, swaying contentedly. */
+.bot[data-mood='done'] .bot-body {
+  animation-name: bot-sway;
+  animation-duration: 4s;
+}
+
+/* Asleep: eyes shut, deep slow breaths, a drifting z. */
+.bot[data-mood='asleep'] .bot-body {
+  animation-name: bot-breathe-deep;
+  animation-duration: 4.8s;
+}
+.bot[data-mood='asleep'] .bot-gaze {
+  transform: translate(0, 1px);
+}
+.bot-z {
+  opacity: 0;
+  animation-name: bot-z;
+  animation-duration: 3.2s;
+  animation-timing-function: ease-out;
+}
+.bot-z + .bot-z {
+  animation-delay: calc(var(--bot-phase) + 1.6s);
+}
+
+.bot:is([data-mood='idle'], [data-mood='working'], [data-mood='scouting'], [data-mood='needs_you'])
+  .bot-blink {
+  animation-name: bot-blink;
+  animation-duration: 5.2s;
+  animation-timing-function: linear;
+}
+.bot[data-mood='waiting'] .bot-blink {
+  animation-name: bot-blink-slow;
+  animation-duration: 6.5s;
+  animation-timing-function: linear;
+}
+
+/* A hidden window holds every bot still. */
+.bot[data-paused],
+.bot[data-paused] * {
+  animation-play-state: paused !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bot,
+  .bot * {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+@keyframes bot-breathe {
+  0%,
+  100% {
+    transform: scale(1, 1);
+  }
+  50% {
+    transform: scale(0.99, 1.03);
+  }
+}
+@keyframes bot-breathe-quick {
+  0%,
+  100% {
+    transform: scale(1, 1);
+  }
+  50% {
+    transform: scale(0.992, 1.024);
+  }
+}
+@keyframes bot-breathe-deep {
+  0%,
+  100% {
+    transform: scale(1, 1);
+  }
+  50% {
+    transform: scale(1.02, 1.05);
+  }
+}
+@keyframes bot-peek {
+  0%,
+  100% {
+    transform: translateY(-1px) scale(0.99, 1.03);
+  }
+  50% {
+    transform: translateY(-2.2px) scale(0.985, 1.045);
+  }
+}
+@keyframes bot-shift {
+  0%,
+  40%,
+  70%,
+  100% {
+    transform: rotate(0deg);
+  }
+  48%,
+  60% {
+    transform: rotate(2.4deg);
+  }
+}
+@keyframes bot-nudge {
+  0%,
+  68%,
+  100% {
+    transform: rotate(0deg);
+  }
+  76% {
+    transform: rotate(-4deg);
+  }
+  84% {
+    transform: rotate(3.5deg);
+  }
+  92% {
+    transform: rotate(-1.5deg);
+  }
+}
+@keyframes bot-sway {
+  0%,
+  100% {
+    transform: rotate(-2.5deg);
+  }
+  50% {
+    transform: rotate(2.5deg);
+  }
+}
+@keyframes bot-gaze-idle {
+  0%,
+  58%,
+  88%,
+  100% {
+    transform: translate(0, 0);
+  }
+  62%,
+  70% {
+    transform: translate(-2.4px, -0.4px);
+  }
+  74%,
+  84% {
+    transform: translate(2.4px, -0.4px);
+  }
+}
+@keyframes bot-gaze-work {
+  0%,
+  30% {
+    transform: translate(0, 2.4px);
+  }
+  40%,
+  70% {
+    transform: translate(2.5px, 2.4px);
+  }
+  80%,
+  100% {
+    transform: translate(-2px, 2.4px);
+  }
+}
+@keyframes bot-gaze-scan {
+  0%,
+  15%,
+  90%,
+  100% {
+    transform: translate(-3px, -1px);
+  }
+  45%,
+  60% {
+    transform: translate(3px, -1px);
+  }
+}
+@keyframes bot-gaze-wait {
+  0%,
+  78%,
+  100% {
+    transform: translate(-3.2px, -0.6px);
+  }
+  84%,
+  92% {
+    transform: translate(0, 0);
+  }
+}
+@keyframes bot-gaze-up {
+  0%,
+  100% {
+    transform: translate(0, -2.8px);
+  }
+  50% {
+    transform: translate(0, -3.4px);
+  }
+}
+@keyframes bot-blink {
+  0%,
+  93%,
+  100% {
+    transform: scaleY(1);
+  }
+  96% {
+    transform: scaleY(0.1);
+  }
+}
+@keyframes bot-blink-slow {
+  0%,
+  86%,
+  100% {
+    transform: scaleY(1);
+  }
+  90%,
+  94% {
+    transform: scaleY(0.1);
+  }
+}
+@keyframes bot-stalk {
+  0%,
+  100% {
+    transform: rotate(-5deg);
+  }
+  50% {
+    transform: rotate(5deg);
+  }
+}
+@keyframes bot-talk {
+  0%,
+  100% {
+    transform: scaleY(0.25);
+  }
+  20% {
+    transform: scaleY(1);
+  }
+  40% {
+    transform: scaleY(0.45);
+  }
+  60% {
+    transform: scaleY(0.9);
+  }
+  80% {
+    transform: scaleY(0.35);
+  }
+}
+@keyframes bot-z {
+  0% {
+    opacity: 0;
+    transform: translate(0, 0) scale(0.6);
+  }
+  20% {
+    opacity: 0.85;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(4px, -9px) scale(1);
+  }
+}
+
+/* The typing bubble's dots: each rises and brightens in turn, like Messages. */
+.bot-typing-dot {
+  opacity: 0.35;
+  animation: bot-typing 1.2s ease-in-out infinite;
+}
+
+@keyframes bot-typing {
+  0%,
+  60%,
+  100% {
+    opacity: 0.35;
+    transform: translateY(0);
+  }
+  30% {
+    opacity: 0.9;
+    transform: translateY(-2px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bot-typing-dot {
+    animation: none;
+    opacity: 0.6;
+  }
+}
+
+/* A picked answer blinks once before it settles, like a menu item confirming a click. */
+.bot-choice-blink {
+  animation: bot-choice-blink 180ms steps(1, end);
+}
+
+@keyframes bot-choice-blink {
+  0% {
+    background-color: transparent;
+  }
+  50% {
+    background-color: var(--active);
+  }
+}
+
+/* A message the panel or a reply points at swells once, like Messages. */
+.bot-item-flash {
+  animation: bot-item-flash 420ms var(--ease-smooth-out);
+}
+
+@keyframes bot-item-flash {
+  40% {
+    transform: scale(1.04);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bot-item-flash {
+    animation: none;
+  }
+}

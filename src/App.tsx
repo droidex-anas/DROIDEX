@@ -131,12 +131,14 @@ import {
   utilityToolFallback,
 } from './lib/lazySurfaces';
 import { noteComposerNotApplicable, noteFirstMeaningfulShellPaint } from './lib/rendererPerf';
+import { useBotChatRoute } from './components/bots/botPreview';
 
 const LazyRemoteApprovalPanel = lazy(() =>
   import('./components/RemoteApprovalPanel').then((module) => ({
     default: module.RemoteApprovalPanel,
   })),
 );
+const LazyBotChat = lazy(() => import('./components/bots/chat/BotChat'));
 const LazyComputerUsePictureInPicture = lazy(() =>
   import('./components/computer-use/ComputerUsePictureInPicture').then((module) => ({
     default: module.ComputerUsePictureInPicture,
@@ -246,6 +248,7 @@ export default function App() {
   const dispatch = useStoreDispatch();
   const store = useStoreApi();
   const state = useStoreSelector(selectShellState, equalShellState);
+  const botChatOpen = useBotChatRoute();
   const activeModalPalette = state.modalPalette;
   const closeModalPalette = useCallback(() => {
     dispatch({
@@ -361,7 +364,8 @@ export default function App() {
   // the visit and it comes back with the chat.
   const fullContentRoute =
     !embedded &&
-    (state.mainView === 'pull-requests' ||
+    (botChatOpen ||
+      state.mainView === 'pull-requests' ||
       state.mainView === 'automations' ||
       state.mainView === 'project' ||
       state.mainView === 'library');
@@ -865,7 +869,11 @@ export default function App() {
                     : `relative flex-1 ${chatObscured ? 'pointer-events-none' : ''}`
                 }`}
               >
-                {!embedded && state.mainView === 'pull-requests' ? (
+                {!embedded && botChatOpen ? (
+                  <Suspense fallback={null}>
+                    <LazyBotChat />
+                  </Suspense>
+                ) : !embedded && state.mainView === 'pull-requests' ? (
                   <Suspense fallback={<PullRequestsSkeleton />}>
                     <LazyPullRequestsView />
                   </Suspense>
