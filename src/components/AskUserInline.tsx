@@ -142,6 +142,12 @@ function StepDots({
   );
 }
 
+// The spinner hides Submit's label while the answer sends, so the button names
+// itself and reads as unavailable. It keeps focus; next() ignores repeat clicks.
+function sendingProps(busy: boolean | undefined) {
+  return busy === true ? { 'aria-label': 'Sending answer', 'aria-disabled': true } : {};
+}
+
 // One ask-user request as a stepper: a row per option plus a type-your-own row,
 // Back/Next across questions, Submit on the last one. Answers are held per
 // question, so stepping back and forward never loses one.
@@ -326,6 +332,7 @@ export function QuestionCard({
             onClick={next}
             disabled={!advanceEnabled}
             loading={busy === true}
+            {...sendingProps(busy)}
           >
             {isLast ? 'Submit' : 'Next'}
           </Button>
