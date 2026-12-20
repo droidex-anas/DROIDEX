@@ -213,15 +213,7 @@ test('nothing is listed for an empty question or an archived chat, and an answer
   });
   // Refused through a restart too, so the next run cannot offer the opposite answer.
   await assert.rejects(s.needsYou.settle(item.id, { decision: 'deny' }), /could not record/);
-  await assert.rejects(
-    s.h.interactions.handle({
-      type: 'approval.respond',
-      appSessionId: 'child',
-      requestId: 'locked',
-      outcome: 'refuse',
-    }),
-    /could not record/,
-  );
+  assert.equal(s.h.interactions.pendingApproval('child', 'locked')?.kind, 'exec');
   assert.deepEqual(
     s.needsYou.items().map(({ id }) => id),
     [item.id],
@@ -231,6 +223,84 @@ test('nothing is listed for an empty question or an archived chat, and an answer
   assert.equal(await asked, 'refuse');
   await s.restart();
   assert.deepEqual(s.needsYou.items(), []);
+  await s.needsYou.close();
+});
+
+test('an answer in the child that SQLite cannot record puts its card back with the reason', async (t) => {
+  const s = harness();
+  const approved = s.child.requestApproval(approval('locked'));
+  const questions: SessionQuestion['questions'] = [
+    { index: 0, question: 'Which API version?', options: [{ label: 'v2' }, { label: 'v3' }] },
+  ];
+  void s.child.requestQuestion(questions);
+  const asked = s.h.emitted.at(-1);
+  assert.ok(asked?.type === 'question.requested');
+  const items = s.needsYou.items().map(({ id }) => id);
+  const remove = t.mock.method(NeedsYouStore.prototype, 'remove', () => {
+    throw new Error('database is locked');
+  });
+  s.h.emitted.length = 0;
+
+  await s.h.interactions.handle({
+    type: 'approval.respond',
+    appSessionId: 'child',
+    requestId: 'locked',
+    outcome: 'refuse',
+  });
+  await s.h.interactions.handle({
+    type: 'question.respond',
+    appSessionId: 'child',
+    requestId: asked.question.requestId,
+    cancelled: true,
+    answers: [],
+  });
+  assert.deepEqual(
+    s.h.emitted.map((event) => event.type),
+    ['approval.requested', 'question.requested'],
+  );
+  // A toast with the reason; the chat itself has not failed.
+  assert.deepEqual(
+    s.h.errors.map(({ appSessionId, code, recoverable }) => [appSessionId, code, recoverable]),
+    [
+      ['child', 'interaction.answer_unrecorded', true],
+      ['child', 'interaction.answer_unrecorded', true],
+    ],
+  );
+  assert.match(s.h.errors[0]?.message ?? '', /could not record/);
+  assert.equal(s.h.interactions.isQuestionPending('child', asked.question.requestId), true);
+  assert.deepEqual(
+    s.needsYou.items().map(({ id }) => id),
+    items,
+  );
+
+  remove.mock.restore();
+  await s.h.interactions.handle({
+    type: 'approval.respond',
+    appSessionId: 'child',
+    requestId: 'locked',
+    outcome: 'refuse',
+  });
+  assert.equal(await approved, 'refuse');
+  await s.needsYou.close();
+});
+
+test('a question reply naming an approval leaves the approval and its item waiting', async () => {
+  const s = harness();
+  void s.child.requestApproval(approval('approval'));
+  const [item] = s.needsYou.items();
+  assert.ok(item);
+  await s.h.interactions.handle({
+    type: 'question.respond',
+    appSessionId: 'child',
+    requestId: 'approval',
+    cancelled: true,
+    answers: [],
+  });
+  assert.equal(s.h.interactions.pendingApproval('child', 'approval')?.kind, 'exec');
+  assert.deepEqual(
+    s.needsYou.items().map(({ id }) => id),
+    [item.id],
+  );
   await s.needsYou.close();
 });
 

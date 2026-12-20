@@ -141,7 +141,8 @@ export class SessionInteractions {
           });
           return;
         }
-        this.dependencies.requestAnswered?.(cmd.appSessionId, cmd.requestId);
+        const request = { ...pending.approval.request, canAlwaysAllow: pending.canAlwaysAllow };
+        if (!this.recordAnswer(cmd, { type: 'approval.requested', request })) return;
         await this.respondToApproval(
           cmd.appSessionId,
           cmd.requestId,
@@ -151,12 +152,35 @@ export class SessionInteractions {
         );
         return;
       }
-      case 'question.respond':
-        this.dependencies.requestAnswered?.(cmd.appSessionId, cmd.requestId);
+      case 'question.respond': {
+        const questions = this.pendingQuestionFor(cmd.appSessionId, cmd.requestId)?.questions;
+        if (!questions) return;
+        const question = { appSessionId: cmd.appSessionId, requestId: cmd.requestId, questions };
+        if (!this.recordAnswer(cmd, { type: 'question.requested', question })) return;
         this.respondToQuestion(cmd.appSessionId, cmd.requestId, cmd.cancelled, cmd.answers, true);
         return;
+      }
     }
     cmd satisfies never;
+  }
+
+  /* Needs You records the user's answer before it goes. When it refuses, the
+     request still waits, so its card, which the window cleared on click, comes
+     back with the reason. The chat itself is fine, hence recoverable. */
+  private recordAnswer(cmd: InteractionCommand, card: ServerEvent): boolean {
+    try {
+      this.dependencies.requestAnswered?.(cmd.appSessionId, cmd.requestId);
+      return true;
+    } catch (error) {
+      this.dependencies.emit(card);
+      this.dependencies.emitError({
+        appSessionId: cmd.appSessionId,
+        code: 'interaction.answer_unrecorded',
+        message: errMsg(error),
+        recoverable: true,
+      });
+      return false;
+    }
   }
 
   interactionsFor(ref: { id: string }): ProviderInteractions {
@@ -614,9 +638,13 @@ export class SessionInteractions {
 
   /** Whether this exact question is still waiting for an answer. */
   isQuestionPending(appSessionId: string, requestId: string): boolean {
+    return this.pendingQuestionFor(appSessionId, requestId) !== undefined;
+  }
+
+  private pendingQuestionFor(appSessionId: string, requestId: string) {
     const liveSession = this.dependencies.getLiveSession(appSessionId);
     const scope = liveSession ? this.scopes.get(liveSession.summary.appSessionId) : undefined;
-    return scope?.pendingQuestions.has(requestId) === true;
+    return scope?.pendingQuestions.get(requestId);
   }
 
   /** The first question still waiting for an answer. */
