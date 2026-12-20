@@ -36,15 +36,17 @@ function turnFailure(subtype: string, errors: string[]): string {
 // The failure a result settles its turn with, if any. The CLI marks a request
 // it could not run (logged out, API down) is_error on a 'success' result: a
 // failed turn, not an answer. It also marks a turn the model finished when a
-// side call failed, such as a rate-limited auto-mode checker; unless sign-in
-// failed, a turn that says it completed is answered by its text.
+// side call failed, such as a rate-limited auto-mode checker; a turn that says
+// it completed, with no API error status and no failed sign-in, is answered
+// by its text.
 export function resultFailure(
   message: Extract<SDKMessage, { type: 'result' }>,
   authFailure?: string,
 ): Error | undefined {
   if (message.subtype !== 'success') return new Error(turnFailure(message.subtype, message.errors));
   if (!message.is_error) return undefined;
-  if (message.terminal_reason === 'completed' && !authFailure) return undefined;
+  if (message.terminal_reason === 'completed' && !message.api_error_status && !authFailure)
+    return undefined;
   return new Error(authFailure ?? message.result);
 }
 

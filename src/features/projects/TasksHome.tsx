@@ -159,10 +159,11 @@ function Group({
 
 /* A task in three lines at most: its state's mark and its name with its
    workers' faces, one status sentence, then its pull request and changed
-   files when there are any. The row opens the task's latest worker, each face
-   its own worker; a task that waits on the user shows its card in the lead's
-   chat instead. A task no worker has started opens nothing and only shows its
-   card. */
+   files when there are any. The row shows who has the task now, describes the
+   newest of them and opens the newest with a chat; each face opens its own
+   worker. Earlier runs open from the lead's chat. A task that waits on the user
+   shows its card in the lead's chat instead. A task no worker has started opens
+   nothing and only shows its card. */
 function TaskRow({
   task,
   spec,
@@ -175,27 +176,19 @@ function TaskRow({
   need: NeedingYou | undefined;
   onOpenWorker: (workerId: string) => void;
 }) {
-  const latest = task.workers.findLast((worker) => worker.appSessionId);
-  const { status, open, opens } = useRowAction(task, need, latest, onOpenWorker);
-  const reporter = task.workers.findLast((worker) => worker.pullRequestUrl) ?? latest;
+  const { shown, current } = rowWorkers(task);
+  const { status, open, opens } = useRowAction(task, need, current, onOpenWorker);
+  const reporter = task.workers.findLast((worker) => worker.pullRequestUrl) ?? current;
   const pullRequest = useWorkerPullRequest(reporter);
   const filesWorker = task.workers.findLast((worker) => worker.changedFiles !== undefined);
   const files = filesWorker?.changedFiles ?? 0;
   const showFiles = filesWorker && files > 0;
-  // The row shows who has the task now: its running workers, else its latest.
-  // Earlier runs stay in the task's own view.
-  const running = task.workers.filter(
-    (worker) =>
-      worker.state === 'working' || worker.state === 'queued' || worker.state === 'waiting on you',
-  );
-  const agents = (running.length ? running : task.workers.slice(-1)).map((worker) =>
-    workerAgent(worker),
-  );
+  const agents = shown.map((worker) => workerAgent(worker));
 
   return (
     <li data-testid="project-task">
       <Tooltip
-        label={<TaskCard task={task} spec={spec} />}
+        label={<TaskCard task={task} spec={spec} worker={shown.at(-1)} />}
         variant="card"
         placement="left-start"
         className="block min-w-0"
@@ -260,13 +253,27 @@ function TaskRow({
   );
 }
 
+/* Who has the task now: its running workers, else its latest. The row opens
+   the newest of them with a chat, else the newest worker that has one. */
+function rowWorkers(task: ProjectTaskView) {
+  const running = task.workers.filter(
+    (worker) =>
+      worker.state === 'working' || worker.state === 'queued' || worker.state === 'waiting on you',
+  );
+  const shown = running.length ? running : task.workers.slice(-1);
+  const current =
+    shown.findLast((worker) => worker.appSessionId) ??
+    task.workers.findLast((worker) => worker.appSessionId);
+  return { shown, current };
+}
+
 /* What a row says and what it opens. A task that waits on the user shows its
    card in the lead's chat, and says the same as the card while the answer is
-   on its way; any other opens its latest worker. */
+   on its way; any other opens the row's current worker. */
 function useRowAction(
   task: ProjectTaskView,
   need: NeedingYou | undefined,
-  latest: ProjectWorkerView | undefined,
+  current: ProjectWorkerView | undefined,
   onOpenWorker: (workerId: string) => void,
 ) {
   const answers = useAnswers();
@@ -292,9 +299,9 @@ function useRowAction(
   }
   return {
     status: taskStatus(task, undefined, activity),
-    open: latest
+    open: current
       ? () => {
-          onOpenWorker(latest.id);
+          onOpenWorker(current.id);
         }
       : undefined,
     opens: 'Open',
@@ -303,8 +310,15 @@ function useRowAction(
 
 /* What a row leaves out: who works on the task and on what, then what
    finishes it, what verified it, and what it takes for granted. */
-function TaskCard({ task, spec }: { task: ProjectTaskView; spec: ProjectPlanTask | undefined }) {
-  const worker = task.workers.at(-1);
+function TaskCard({
+  task,
+  spec,
+  worker,
+}: {
+  task: ProjectTaskView;
+  spec: ProjectPlanTask | undefined;
+  worker: ProjectWorkerView | undefined;
+}) {
   const notes = [
     { label: 'Done when', text: spec?.doneWhen ?? '' },
     { label: 'Verified', text: task.resolvedSummary ?? '' },
