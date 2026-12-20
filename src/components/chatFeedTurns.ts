@@ -400,6 +400,17 @@ function findTurnReply(run: FeedItem[], project: ProjectSteps | undefined): Turn
   return undefined;
 }
 
+// A mid-turn note long enough to be a report rather than narration: findings,
+// a question, a plan. Folding it would hide what the user needed to read, so
+// it stays in the chat as a short preview that opens in place.
+// "Running the tests now." folds, however many paragraphs it runs to.
+const REPORT_MIN_CHARS = 280;
+
+function isReportNote(it: FeedItem): it is Extract<FeedItem, { type: 'message' }> {
+  if (it.type !== 'message' || it.event.author === 'user' || isSpokenLine(it)) return false;
+  return (it.event.text ?? '').trim().length >= REPORT_MIN_CHARS;
+}
+
 // Inside a turn's run a user message is a steer: a prompt opens a new turn.
 function isSteer(it: FeedItem): boolean {
   return it.type === 'message' && it.event.author === 'user';
@@ -495,6 +506,11 @@ function collapseRun(
       if (i === answer.index) survivors.push(answer.message);
     } else if (staysTopLevel(it, running, update !== undefined, project)) {
       survivors.push(it);
+    } else if (it.type === 'message' && isSpecBody(it.event.text, specContent)) {
+      // The pinned spec card already shows it.
+      continue;
+    } else if (!project && isReportNote(it)) {
+      survivors.push({ ...it, clamped: true });
     } else if (it.type === 'browser') {
       // The page the turn worked on stays in reach; its steps fold as usual.
       if (final) browserCards.push(it);
@@ -503,7 +519,7 @@ function collapseRun(
       // Provisional: the marker moves into the fold when the run has real work.
       markers.push({ index: i, item: it });
       survivors.push(it);
-    } else if (!(it.type === 'message' && isSpecBody(it.event.text, specContent))) {
+    } else {
       foldables.push({ index: i, item: it });
     }
   }
