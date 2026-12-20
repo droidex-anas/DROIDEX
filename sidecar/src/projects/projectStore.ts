@@ -169,7 +169,6 @@ const recordSchema = z
         })
         .strict(),
     ),
-    goalWakes: z.number().int().nonnegative(),
     wakes: z.array(
       z.discriminatedUnion('kind', [
         z
@@ -213,7 +212,7 @@ const recordSchema = z
         z
           .object({
             ...waitingItem,
-            kind: z.enum(['question', 'wake-cap']),
+            kind: z.literal('question'),
             taskId: text.optional(),
             workerId: workerId.optional(),
             options: z.array(z.string()),
@@ -268,9 +267,18 @@ export class ProjectStore {
       throw error;
     }
     // A file that fails the schema stays on disk untouched for a person to look at.
-    // Records saved while workers could share a checkout may carry sharedWorktreeFrom; drop it.
+    // Drop what older records may carry and DROIDEX no longer keeps: the lead's wake
+    // count and wake-limit card, and the checkout a worker shared.
     const records: ProjectRecord[] = recordsSchema.parse(
-      JSON.parse(json, (key, value: unknown) => (key === 'sharedWorktreeFrom' ? undefined : value)),
+      JSON.parse(json, (key, value: unknown) => {
+        if (key === 'goalWakes' || key === 'sharedWorktreeFrom') return undefined;
+        if (key !== 'waiting' || !Array.isArray(value)) return value;
+        const items: unknown[] = value;
+        return items.filter(
+          (item) =>
+            !(item && typeof item === 'object' && 'kind' in item && item.kind === 'wake-cap'),
+        );
+      }),
     );
     return records;
   }

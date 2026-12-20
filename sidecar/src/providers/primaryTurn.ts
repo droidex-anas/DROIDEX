@@ -29,7 +29,7 @@ export interface PrimaryTurnDependencies {
 export interface PrimaryTurnRequest {
   prompt: string;
   refuseTurn: () => boolean;
-  onTurnStart?: (id: string, kind: 'turn') => void;
+  onTurnStart?: (id: string) => void;
   autoFix?: boolean;
   mentions?: ProviderMention[];
   delivery?: ScheduledTurnDelivery;
@@ -151,7 +151,7 @@ export async function runPrimaryTurn(
           phase: liveSession.summary.sessionPurpose === 'mission-control' ? 'planning' : 'running',
         });
       delegatedTurn = liveSession.turn.delegatedTurn;
-      if (!started) request.onTurnStart?.(appSessionId, 'turn');
+      if (!started) request.onTurnStart?.(appSessionId);
       started = true;
       if (ownership) ownership.autoFix = request.autoFix;
       // A provider-started turn can also arrive during native settings writes.

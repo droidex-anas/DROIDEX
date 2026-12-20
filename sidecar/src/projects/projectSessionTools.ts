@@ -61,7 +61,7 @@ export interface ProjectSessionTools {
   /** Why the Project worker cannot take a manual turn. */
   refusedTurn(appSessionId: string, projectTools: ProjectToolSet): string | undefined;
   /** The user typed into a chat; a lead may pass these words on as the user's. */
-  heardUser(appSessionId: string, text: string, kind: 'turn' | 'steer'): void;
+  heardUser(appSessionId: string, text: string): void;
 }
 
 /** Archived Projects grant no tools. Their worker chats remain history-only. */

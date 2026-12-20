@@ -761,7 +761,6 @@ test('native worker interactions wake the lead once and retire unanswered delive
   assert.deepEqual(inbox(), []);
   await projects.settleLeadWake(id, [wake.id], false);
   assert.deepEqual(await projects.claimLeadWake(id), []);
-  assert.equal(projects.leadRecord(id).goalWakes, 0);
 
   // A provider that closes without individual cancellation events still
   // invalidates every request tied to that worker chat.

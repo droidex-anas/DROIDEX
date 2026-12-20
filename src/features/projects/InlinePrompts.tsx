@@ -135,9 +135,6 @@ function asked(entry: WaitingEntry): Asked {
         replyPlaceholder: 'Something else',
       };
     case 'failure':
-    case 'wake-cap':
-      // A failure's options are what DROIDEX can do about it, and the cap's
-      // are Continue and Stop; the user's own words go to the lead instead.
       return {
         text: item.text,
         approval: false,

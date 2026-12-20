@@ -36,8 +36,6 @@ function promptPhrase(entry: WaitingEntry): string {
       return 'asked you a question';
     case 'failure':
       return 'needs a decision';
-    case 'wake-cap':
-      return 'paused and waits for you';
   }
 }
 

@@ -203,15 +203,8 @@ what `ProjectService` has saved, so a restart picks up where it stopped.
 - A Project with nothing to wait for has no timer, no poll and makes no model
   call.
 
-The lead is woken ten times per goal (`goalWakes` in the record, which survives
-a restart). From then on the lead is not woken again, and the Project shows one
-"Waiting on you" item with Continue and Stop. Held reports and time wakes stay
-held. A message from the user still goes out, and counts. Continue grants ten
-more wakes and sends what was held; Stop drops held reports and every stored
-wake, and keeps the user's messages. Words the user types on the item continue
-as Continue does and reach the lead. A wake is delivered at least once: if
-DROIDEX stops after the lead took a wake and before that was recorded, the wake
-is delivered again.
+A wake is delivered at least once. If DROIDEX stops after the lead took a wake
+and before that was recorded, the wake is delivered again.
 
 ## Bridge commands
 
@@ -222,11 +215,11 @@ with `project.result`; `project.files.list` with `project.files.result`;
 `project.plan.read` with `project.plan.result`, PLAN.md parsed or null before
 the first plan; and `project.file.read` and `project.file.write` with
 `project.file.result`. `project.message` queues the user's message for the
-lead's next wake. `project.answer` answers a "Waiting on you" item: Continue or
-Stop at the wake cap; Approve or Deny at a gate, which goes straight to the
-worker that asked; one of a failure's choices, which DROIDEX carries out. Any
-other answer goes to the lead in the user's words and closes the item, except a
-failure without choices, which stays until the lead settles it. Words on the
+lead's next wake. `project.answer` answers a "Waiting on you" item. Approve or
+Deny goes straight to the worker that asked for approval. DROIDEX carries out
+the selected choice on a failure. Any other answer goes to the lead in the
+user's words and closes the item, except a failure without choices, which
+stays until the lead settles it. Words on the
 lead's own failure let that lead carry on in its chat. A worker's failure also
 leaves once its stopped run no longer holds the task: that worker ran again, a
 later worker took the task on, or the task is done. A question from `ask_user`
@@ -244,9 +237,8 @@ refused. Each change to a record publishes a new `projects.snapshot`.
 Creating a Project needs a name, a goal and an absolute path to a folder that
 exists. Another model on the lead's harness carries on in the lead's chat.
 Another harness takes over at once in a new chat, woken from LEAD.md, TEAM.md
-and PLAN.md; that wake goes past the wake cap, as a restart's does. The
-conversation shows the earlier chat above a divider that names the new lead,
-and words typed while that chat opens move into its composer.
+and PLAN.md. The conversation shows the earlier chat above a divider that names
+the new lead, and words typed while that chat opens move into its composer.
 Deleting one removes its record and folder; chats are never deleted.
 
 ## The Projects beta

@@ -242,7 +242,6 @@ test('LEAD.md shows the plan with each task state and what waits on the user', (
     cwd: '/work',
     lead: { provider: 'droid' },
     tasks: [{ id: 'T1', state: 'done', workers: [] }],
-    goalWakes: 0,
     wakes: [{ id: 'w1', kind: 'time', at: Date.UTC(2026, 11, 13, 9), note: 'check CI' }],
     inbox: [],
     waiting: [
@@ -271,7 +270,6 @@ test('LEAD.md shows the plan with each task state and what waits on the user', (
       '  T2 Task T2, codex, planned, tasks/T2/HANDOFF.md',
       'waiting on you:',
       '  - T2: Which branch? (waiting_id q1)',
-      'goal wakes: 0',
       'inbox: 0',
       'next wake: 2026-12-13T09:00:00.000Z (check CI)',
       'In anything a person reads, call a task by its title and a worker by its own title or its task’s title. Ids like T1 and W2 and role names belong only in tool arguments and file paths.',

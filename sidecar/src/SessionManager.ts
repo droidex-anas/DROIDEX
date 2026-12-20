@@ -1611,7 +1611,7 @@ export class SessionManager {
           cmd.mentions,
           cmd.steerId,
           cmd.canvasContext,
-          (appSessionId, kind) => this.projectTools?.heardUser(appSessionId, cmd.text, kind),
+          (appSessionId) => this.projectTools?.heardUser(appSessionId, cmd.text),
         ),
       'session.repairApp': (cmd) =>
         this.lifecycle.send(cmd.appSessionId, formatAppRepairPrompt(cmd.error, cmd.source)),

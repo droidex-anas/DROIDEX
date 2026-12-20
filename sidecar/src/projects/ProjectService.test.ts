@@ -8,7 +8,7 @@ import test, { type TestContext } from 'node:test';
 import type { ProjectEvent, ProjectView, ServerEvent } from '@droidex/protocol';
 
 import { createProjectCommandHandler } from './bridge.js';
-import { ProjectService, WAKE_CAP } from './ProjectService.js';
+import { ProjectService } from './ProjectService.js';
 import { ProjectStore } from './projectStore.js';
 
 /** The bridge over a ProjectService in a temporary profile, as the window reaches it. */
@@ -20,11 +20,10 @@ async function projects(t: TestContext) {
   const open = () => ProjectService.open(join(root, 'projects'), (list) => snapshots.push(list));
   let service = open();
   // These Projects have no workers, so nothing here opens a gate.
-  const recorded: string[][] = [];
   const runtime = {
     answerGate: () => Promise.reject(new Error('No gates in these tests.')),
     answerFailure: () => Promise.reject(new Error('No failure choices in these tests.')),
-    recordAnswer: (...answer: string[]) => recorded.push(answer),
+    recordAnswer: () => undefined,
     // These leads have no chat, so a new lead always waits for its next wake.
     setLead: (...args: Parameters<ProjectService['setLead']>) =>
       service.then((projects) => projects.setLead(...args)),
@@ -69,7 +68,6 @@ async function projects(t: TestContext) {
     root,
     handle,
     events,
-    recorded,
     snapshots,
     send,
     ok,
@@ -197,22 +195,20 @@ test('an answer is never lost with its question, whichever save fails', async (t
     }
   }
 });
-test('LEAD.md reflects queued wakes and direct lead turns before delivery', async (t) => {
+
+test('LEAD.md reflects queued wakes before delivery', async (t) => {
   const p = await projects(t);
   const { id } = await p.create();
   const service = await p.service();
-  await service.bindLead(id, 'lead', { provider: 'droid' });
   await service.queueWake(id, { kind: 'report', text: 'Ready' });
   assert.deepEqual(
     service.leadRecord(id).inbox.map((wake) => wake.kind),
     ['message', 'report'],
   );
-  assert.match((await p.read(id, 'LEAD.md')).content, /goal wakes: 0\ninbox: 2\n/);
-  await service.recordLeadTurn(id, 'lead');
-  assert.match((await p.read(id, 'LEAD.md')).content, /goal wakes: 1\ninbox: 2\n/);
+  assert.match((await p.read(id, 'LEAD.md')).content, /^inbox: 2$/m);
 });
 
-test('settling a delivered batch publishes the wake count and remaining inbox in LEAD.md', async (t) => {
+test('settling a delivered batch publishes the remaining inbox count in LEAD.md', async (t) => {
   const p = await projects(t);
   const { id } = await p.create();
   const service = await p.service();
@@ -223,62 +219,37 @@ test('settling a delivered batch publishes the wake count and remaining inbox in
     id,
     batch.map((wake) => wake.id),
   );
-  assert.match((await p.read(id, 'LEAD.md')).content, /goal wakes: 1\ninbox: 1\n/);
+  assert.match((await p.read(id, 'LEAD.md')).content, /^inbox: 1$/m);
   const remaining = await service.claimLeadWake(id);
   await service.settleLeadWake(
     id,
     remaining.map((wake) => wake.id),
   );
-  assert.match((await p.read(id, 'LEAD.md')).content, /goal wakes: 2\ninbox: 0\n/);
+  assert.match((await p.read(id, 'LEAD.md')).content, /^inbox: 0$/m);
 });
 
-test('a Stop meant for an earlier wake cap cannot settle the next one, which own words continue', async (t) => {
+test('Project records load with old wake-cap data removed and other state intact', async (t) => {
   const p = await projects(t);
   const { id } = await p.create();
   const service = await p.service();
-  const reachCap = async (label: string) => {
-    for (let i = 0; i < WAKE_CAP; i++) {
-      const wakes = await service.claimLeadWake(id);
-      await service.settleLeadWake(
-        id,
-        wakes.map((wake) => wake.id),
-      );
-      await service.queueWake(id, { kind: 'report', text: `${label} ${String(i)}` });
-    }
-    assert.deepEqual(await service.claimLeadWake(id), []);
-    const cap = service.find(id)?.waiting.find((item) => item.kind === 'wake-cap');
-    assert.ok(cap);
-    return cap.id;
+  await service.askQuestion(id, 'Ship?', ['Yes', 'No'], undefined, () => {});
+  const path = join(p.root, 'projects', 'records.json');
+  const store = new ProjectStore(path);
+  const [record] = await store.load();
+  const cap = {
+    id: 'old-cap',
+    kind: 'wake-cap',
+    text: 'Continue or stop?',
+    options: ['Continue', 'Stop'],
+    createdAt: record.createdAt,
   };
-  const answer = (waitingId: string, words: string) =>
-    p.send({ type: 'project.answer', projectId: id, waitingId, answer: words });
-
-  const first = await reachCap('first');
-  const capText = service.find(id)?.waiting.find((item) => item.id === first)?.text;
-  assert.ok(capText);
-  await p.ok({ type: 'project.answer', projectId: id, waitingId: first, answer: 'Continue' });
-  // The lead's chat keeps the user's choice, since no wake carries it.
-  assert.deepEqual(p.recorded, [[id, capText, 'Continue']]);
-  const second = await reachCap('second');
-  const stale = await answer(first, 'Stop');
-  assert.ok('error' in stale && /no longer waiting/.test(stale.error));
-  assert.equal(p.recorded.length, 1);
-  assert.deepEqual(
-    service.find(id)?.waiting.map((item) => item.id),
-    [second],
+  await writeFile(
+    path,
+    JSON.stringify([{ ...record, goalWakes: 10, waiting: [...record.waiting, cap] }]),
   );
-  assert.deepEqual(
-    service.find(id)?.inbox.map((wake) => wake.text),
-    [`second ${String(WAKE_CAP - 1)}`],
-  );
-  // The user's own words continue the goal and reach the lead in a wake.
-  await p.ok({ type: 'project.answer', projectId: id, waitingId: second, answer: 'Only T3' });
-  assert.equal(p.recorded.length, 1);
-  const answered = service.find(id);
-  assert.deepEqual(answered?.waiting, []);
-  assert.equal(answered?.goalWakes, 0);
-  assert.equal(answered?.inbox.at(-1)?.text, `About: ${capText}\nThe user said: Only T3`);
+  assert.deepEqual(await store.load(), [record]);
 });
+
 test('a Project needs a name, a goal and a folder that exists', async (t) => {
   const p = await projects(t);
   const base = {

@@ -37,8 +37,6 @@ import type {
   WakeRequest,
 } from './types.js';
 
-/** Lead wakes per goal before the lead waits for the user. */
-export const WAKE_CAP = 10;
 /** How the first wake of a lead chat that takes over starts, which the chat reads as that (projectTranscript.tsx). */
 export const NEW_LEAD = "You are the Project's lead now";
 const STORED_WAKE_LIMIT = 5;
@@ -303,7 +301,6 @@ export class ProjectService {
         cwd: input.cwd,
         lead: input.lead,
         tasks: [],
-        goalWakes: 0,
         wakes: [],
         inbox: [],
         waiting: [],
@@ -380,7 +377,6 @@ export class ProjectService {
           const { pendingQuestion, ...rest } = task;
           return pendingQuestion ? rest : task;
         });
-        next.waiting = withoutCapItem(next);
       } else delete next.archivedAt;
       const saved = await this.replace(next);
       if (archived) this.claimedWakeIds.delete(projectId);
@@ -1749,7 +1745,7 @@ export class ProjectService {
 
   private appendWake(record: ProjectRecord, wake: LeadWake) {
     if (!wake.text.trim()) throw new Error('A wake needs text.');
-    // The user's own messages are never refused, even when held reports fill the inbox.
+    // The user's own messages are never refused, even when reports fill the inbox.
     if (wake.kind === 'report' && record.inbox.length >= INBOX_LIMIT)
       throw new Error(
         `The lead already has ${String(INBOX_LIMIT)} wakes waiting. Try again once it has read them.`,
@@ -1810,24 +1806,16 @@ export class ProjectService {
     });
   }
 
-  /**
-   * The wakes the lead should be woken with now: all of them, or only the
-   * user's messages once the goal's cap is reached. Anything held back raises
-   * the one "Waiting on you" item.
-   */
+  /** Claims pending wakes for the lead unless its chat is held after a failure. */
   claimLeadWake(projectId: string): Promise<LeadWake[]> {
-    return this.change(async () => {
+    return this.change(() => {
       const record = this.find(projectId);
       if (!record || record.archivedAt !== undefined) return [];
+      if (record.heldLead !== undefined && record.heldLead === record.lead.appSessionId) return [];
       const claimed = this.claimedWakeIds.get(projectId) ?? new Map<string, 'live' | 'retired'>();
-      const inbox = record.inbox.filter(
+      const wakes = record.inbox.filter(
         (wake) => !this.sentWakes.has(wake.id) && claimed.get(wake.id) !== 'retired',
       );
-      if (record.heldLead !== undefined && record.heldLead === record.lead.appSessionId) return [];
-      const wakes =
-        record.goalWakes < WAKE_CAP ? inbox : inbox.filter((wake) => wake.kind === 'message');
-      const heldBack = inbox.length > wakes.length;
-      if (heldBack) await this.showWakeCap(record);
       if (wakes.length) {
         for (const wake of wakes) claimed.set(wake.id, 'live');
         this.claimedWakeIds.set(projectId, claimed);
@@ -1837,7 +1825,7 @@ export class ProjectService {
   }
 
   admitAutoFix(projectId: string, id: string, current: () => boolean): Promise<boolean> {
-    return this.change(async () => {
+    return this.change(() => {
       const record = this.find(projectId);
       if (
         !record ||
@@ -1848,41 +1836,10 @@ export class ProjectService {
         record.inbox.length
       )
         return false;
-      if (record.goalWakes < WAKE_CAP) return true;
-      await this.showWakeCap(record);
-      return false;
+      return true;
     });
   }
 
-  recordLeadTurn(projectId: string, id: string): Promise<void> {
-    return this.change(async () => {
-      const record = this.find(projectId);
-      if (record?.lead.appSessionId !== id || record.archivedAt !== undefined) return;
-      const next = await this.writeLeadAfter(
-        await this.replace({ ...record, goalWakes: record.goalWakes + 1 }),
-      );
-      if (
-        next.goalWakes >= WAKE_CAP &&
-        next.inbox.some((wake) => wake.kind !== 'message' && !this.sentWakes.has(wake.id))
-      )
-        await this.showWakeCap(next);
-    });
-  }
-  private async showWakeCap(record: ProjectRecord) {
-    if (!record.waiting.some((item) => item.kind === 'wake-cap')) {
-      // Each cap is its own item, so an answer to an earlier one cannot settle it.
-      const item = {
-        id: randomUUID(),
-        kind: 'wake-cap' as const,
-        text: `The lead has been woken ${String(WAKE_CAP)} times on this goal. Continue for ${String(WAKE_CAP)} more wakes, or stop?`,
-        options: ['Continue', 'Stop'],
-        createdAt: this.now(),
-      };
-      await this.writeLeadAfter(
-        await this.replace({ ...record, waiting: [...record.waiting, item] }),
-      );
-    }
-  }
   isLeadWakeCurrent(projectId: string, wakeId: string): boolean {
     return (
       this.claimedWakeIds.get(projectId)?.get(wakeId) === 'live' &&
@@ -1890,10 +1847,7 @@ export class ProjectService {
     );
   }
 
-  /**
-   * Wakes the lead took or may have taken leave the inbox and count once against the goal.
-   * Retired wakes and wakes that were cleared meanwhile do not count.
-   */
+  /** Removes retired wakes and wakes the lead took or may have taken from the inbox. */
   settleLeadWake(projectId: string, wakeIds: readonly string[], sent = true): Promise<void> {
     const claimed = this.claimedWakeIds.get(projectId);
     if (sent) for (const id of wakeIds) if (claimed?.get(id) !== 'retired') this.sentWakes.add(id);
@@ -1907,20 +1861,13 @@ export class ProjectService {
         const taken = record.inbox.filter(
           ({ id }) => wakeIds.includes(id) && wasSent(id) && !retired(id),
         );
-        const delivered = taken.length > 0;
         const inbox = record.inbox.filter(
           ({ id }) => !wasSent(id) && !(wakeIds.includes(id) && retired(id)),
         );
-        if (delivered)
+        if (taken.length)
           this.leadBatches.set(projectId, { lead: record.lead.appSessionId, wakes: taken });
-        if (inbox.length !== record.inbox.length) {
-          const saved = await this.replace({
-            ...record,
-            inbox,
-            goalWakes: record.goalWakes + Number(delivered),
-          });
-          await this.writeLeadAfter(saved);
-        }
+        if (inbox.length !== record.inbox.length)
+          await this.writeLeadAfter(await this.replace({ ...record, inbox }));
         for (const { id } of record.inbox)
           if (wasSent(id) && this.sentWakes.delete(id)) claimed?.delete(id);
       }
@@ -1933,25 +1880,11 @@ export class ProjectService {
     });
   }
 
-  /** The user's "Continue" at the cap: ten more wakes, and what was held goes out. */
-  continueGoal(projectId: string): Promise<void> {
-    return this.change(() => this.continued(this.leadRecord(projectId)));
-  }
-
-  /** The user's "Stop" at the cap: held reports and every stored wake are dropped; the user's messages stay. */
-  stopGoal(projectId: string): Promise<void> {
-    return this.change(() => this.stopped(this.leadRecord(projectId)));
-  }
-
   /**
-   * The user's answer to a "Waiting on you" item, in their own words unless
-   * it is the wake cap's Continue or Stop. The words reach the lead and close
-   * the item, except on a failure without choices, which stays until the
-   * lead settles it. Words at the wake cap continue the goal, and words on
-   * the lead's own failure let it carry on in its chat. A gate is not
-   * answered here: ProjectRuntime.answerGate delivers it to the worker that
-   * asked. Closing the item and queueing the answer are one save, so neither
-   * is lost without the other.
+   * Queues the user's words for the lead and closes the item in one save.
+   * A failure without choices stays until the lead settles it. Words on the
+   * lead's own failure let it carry on in its chat.
+   * ProjectRuntime.answerGate delivers gate answers to the worker that asked.
    */
   answer(projectId: string, waitingId: string, answer: string): Promise<void> {
     return this.change(async () => {
@@ -1960,10 +1893,6 @@ export class ProjectService {
       const item = record.waiting.find(({ id }) => id === waitingId);
       if (!item) throw new Error('That is no longer waiting on you.');
       if (item.kind === 'gate') throw new Error('A gate goes back to its worker, not the lead.');
-      if (item.kind === 'wake-cap') {
-        if (answer === 'Continue') return this.continued(record);
-        if (answer === 'Stop') return this.stopped(record);
-      }
       const text =
         item.kind === 'question'
           ? `You asked: ${item.text}\nThe user answered: ${answer}`
@@ -1974,7 +1903,6 @@ export class ProjectService {
         ...record,
         waiting: stays ? record.waiting : record.waiting.filter((entry) => entry !== item),
         inbox: this.appendWake(record, this.leadWake('message', text)),
-        goalWakes: item.kind === 'wake-cap' ? 0 : record.goalWakes,
       };
       const leadFailure = item.kind === 'failure' && item.taskId === undefined;
       await this.writeLeadAfter(
@@ -2082,46 +2010,15 @@ export class ProjectService {
     });
   }
 
-  private async continued(record: ProjectRecord): Promise<void> {
-    await this.writeLeadAfter(
-      await this.replace({ ...record, goalWakes: 0, waiting: withoutCapItem(record) }),
-    );
-  }
-
-  onGoalStop?: (id: string) => Promise<void>;
-
-  private async stopped(record: ProjectRecord): Promise<void> {
-    if (record.lead.appSessionId) await this.onGoalStop?.(record.lead.appSessionId);
-    const claimed = this.claimedWakeIds.get(record.id);
-    const dropped = new Set(
-      record.inbox
-        .filter((wake) => wake.kind === 'report' && !claimed?.has(wake.id))
-        .map((wake) => wake.id),
-    );
-    const tasks = mapWorkers(record.tasks, (worker) => {
-      const { pendingQuestion, ...rest } = worker;
-      return pendingQuestion && dropped.has(pendingQuestion.requestId) ? rest : worker;
-    });
-    await this.writeLeadAfter(
-      await this.replace({
-        ...record,
-        tasks,
-        inbox: record.inbox.filter((wake) => wake.kind === 'message'),
-        wakes: [],
-        waiting: withoutCapItem(record),
-      }),
-    );
-  }
   private leadWake(kind: LeadWake['kind'], text: string): LeadWake {
     return { id: randomUUID(), kind, text, at: this.now() };
   }
 
-  /** A lead that takes over hears why at once: past the inbox limit, and past the wake cap for that one wake. */
+  /** A lead that takes over hears why even if the inbox is full. */
   private takenOver(record: ProjectRecord, why: string): ProjectRecord {
     return {
       ...record,
       inbox: [...record.inbox, this.leadWake('report', why)],
-      goalWakes: Math.min(record.goalWakes, WAKE_CAP - 1),
     };
   }
 
@@ -2210,7 +2107,6 @@ const waitingOrder: Record<ProjectWaiting['kind'], number> = {
   gate: 0,
   failure: 1,
   question: 2,
-  'wake-cap': 3,
 };
 
 export function workersOf(tasks: readonly ProjectTask[]) {
@@ -2349,10 +2245,6 @@ export function unsettledStartText(taskId: string, workerId: string, title?: str
 
 function startItemId(task: ProjectWorker): string {
   return `start-${task.assignmentId ?? task.id}`;
-}
-
-function withoutCapItem(record: Readonly<ProjectRecord>): ProjectRecord['waiting'] {
-  return record.waiting.filter((item) => item.kind !== 'wake-cap');
 }
 
 function holdsSlot(task: ProjectWorker): boolean {
