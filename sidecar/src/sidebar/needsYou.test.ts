@@ -304,7 +304,7 @@ test('a question reply naming an approval leaves the approval and its item waiti
   await s.needsYou.close();
 });
 
-test('a refused answer SQLite will not take back stays listed and is kept once it can be', async (t) => {
+test('a refused answer SQLite will not take back stays listed and is kept once it can be, until Deny clears it', async (t) => {
   const s = harness();
   void s.child.requestApproval(approval('before'));
   await s.restart();
@@ -316,7 +316,7 @@ test('a refused answer SQLite will not take back stays listed and is kept once i
   const put = t.mock.method(NeedsYouStore.prototype, 'put', () => {
     throw new Error('database is locked');
   });
-  await assert.rejects(s.needsYou.settle(item.id, { decision: 'deny' }), /could not be reached/);
+  await assert.rejects(s.needsYou.settle(item.id, { decision: 'approve' }), /could not be reached/);
   assert.deepEqual(
     s.published.at(-1)?.map(({ id }) => id),
     [item.id],
@@ -327,6 +327,9 @@ test('a refused answer SQLite will not take back stays listed and is kept once i
     s.needsYou.items().map(({ id }) => id),
     [item.id],
   );
+  // The chat no longer waits on it, so Deny sends nothing and a chat that cannot open never pins it.
+  await s.needsYou.settle(item.id, { decision: 'deny' });
+  assert.deepEqual(s.needsYou.items(), []);
   await s.needsYou.close();
 });
 

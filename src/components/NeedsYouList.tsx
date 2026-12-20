@@ -84,6 +84,11 @@ function NeedsYouEntry({ item, now }: { item: NeedsYouItem; now: number }) {
               onAnswer={(answers) => {
                 settle({ answers });
               }}
+              {...(!item.live && {
+                onCancel: () => {
+                  settle({ dismissed: true });
+                },
+              })}
             />
           ) : (
             // Nothing here to answer; the chat itself takes the user's words.
@@ -94,7 +99,10 @@ function NeedsYouEntry({ item, now }: { item: NeedsYouItem; now: number }) {
       )}
       {!item.live && (
         <p className="px-1 text-caption text-muted">
-          Asked before DROIDEX restarted. Your answer reaches the chat as your message.
+          Asked before DROIDEX restarted.{' '}
+          {ask.kind === 'approval'
+            ? 'Approving reaches the chat as your message; Deny just clears it.'
+            : 'Your answer reaches the chat as your message; Dismiss just clears it.'}
         </p>
       )}
     </div>

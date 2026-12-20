@@ -96,8 +96,10 @@ already took, stays listed with the reason.
 
 The sidecar keeps the list in `needs-you.sqlite` beside the history index, so it
 survives a restart. An item from before a restart no longer has a turn waiting
-on it; answering it sends the asking chat the question and the user's answer as
-their own message. An item leaves the list when it is answered, here or in the
+on it; approving or answering it sends the asking chat the question and the
+user's answer as their own message, while Deny, or Dismiss on a question, clears
+it and sends nothing, so a chat that is gone or cannot open never pins the list.
+An item leaves the list when it is answered, here or in the
 asking chat, when it is cancelled or its chat closes, when the asking chat asks
 again or the user writes in it after a restart, and when either chat is archived
 or deleted. A chat asks nothing in Needs You once either chat is archived, and a

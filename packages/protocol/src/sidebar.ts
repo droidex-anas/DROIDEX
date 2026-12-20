@@ -46,7 +46,11 @@ export type NeedsYouAsk =
     }
   | { kind: 'question'; questions: SessionQuestion['questions'] };
 
-export type NeedsYouAnswer = { decision: 'approve' | 'deny' } | { answers: QuestionAnswer[] };
+/** Dismissed lets go of a question asked before a restart without answering it. */
+export type NeedsYouAnswer =
+  | { decision: 'approve' | 'deny' }
+  | { answers: QuestionAnswer[] }
+  | { dismissed: true };
 
 export const SESSION_ACTIVITY_STATUSES = [
   'working',

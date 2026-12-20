@@ -1,4 +1,4 @@
-import type { NeedsYouAnswer, NeedsYouAsk, NeedsYouItem } from '@droidex/protocol';
+import type { NeedsYouAnswer, NeedsYouAsk, NeedsYouItem, QuestionAnswer } from '@droidex/protocol';
 import { z } from 'zod';
 import type { AutomationDeliveryReceipt } from '../automations/types.js';
 import { errMsg } from '../errors.js';
@@ -35,6 +35,9 @@ export const needsYouSettleSchema = z.union([
         )
         .min(1),
     })
+    .strict(),
+  z
+    .object({ type: z.literal('needsYou.settle'), requestId, itemId, dismissed: z.literal(true) })
     .strict(),
 ]);
 
@@ -187,25 +190,23 @@ export class NeedsYou {
       );
     if (row.ask.kind === 'question' && row.ask.questions.length === 0)
       throw new Error('Open the chat to answer it there.');
+    const key = liveKey(row.source, row.requestId);
+    const live = this.live.get(key) === row.id;
+    if (live && 'dismissed' in answer) throw new Error('The chat still waits on this; answer it.');
     // The answer is recorded before it goes, so a later run never offers it again.
     if (!this.restoring.delete(row.id)) this.record(store, row.id);
-    const key = liveKey(row.source, row.requestId);
-    if (this.live.get(key) === row.id) {
+    if (live) {
       this.live.delete(key);
-      try {
-        if ('decision' in answer)
-          await this.host.respondToApproval(
-            row.source,
-            row.requestId,
-            answer.decision === 'approve' ? 'proceed_once' : 'refuse',
-          );
-        else this.host.respondToQuestion(row.source, row.requestId, answer.answers);
-      } finally {
-        this.publish();
-      }
+      await this.answerLive(row, answer);
       return;
     }
-    const delivery = this.deliverEarlier(store, row, answer);
+    // The chat stopped waiting on this with the restart, so turning it down
+    // sends nothing, and a chat that is gone or cannot open never pins it.
+    if ('dismissed' in answer || ('decision' in answer && answer.decision === 'deny')) {
+      this.publish();
+      return;
+    }
+    const delivery = this.deliverEarlier(store, row, 'answers' in answer ? answer.answers : []);
     this.deliveries.add(delivery);
     try {
       await delivery;
@@ -225,20 +226,36 @@ export class NeedsYou {
     this.db = undefined;
   }
 
+  /** The asking turn still waits, so the answer settles its request as a click in its chat does. */
+  private async answerLive(row: StoredNeedsYou, answer: NeedsYouAnswer): Promise<void> {
+    try {
+      if ('decision' in answer)
+        await this.host.respondToApproval(
+          row.source,
+          row.requestId,
+          answer.decision === 'approve' ? 'proceed_once' : 'refuse',
+        );
+      else if ('answers' in answer)
+        this.host.respondToQuestion(row.source, row.requestId, answer.answers);
+    } finally {
+      this.publish();
+    }
+  }
+
   /* The asking turn ended with the run that raised this, so the answer
      reaches the chat as the user's own message. The row, already out of the
      store, is listed until the answer lands and put back if it does not. */
   private async deliverEarlier(
     store: NeedsYouStore,
     row: StoredNeedsYou,
-    answer: NeedsYouAnswer,
+    answers: QuestionAnswer[],
   ): Promise<void> {
     this.answering.set(row.id, row);
     let receipt: AutomationDeliveryReceipt;
     try {
       receipt = await this.host.deliver(
         row.source,
-        earlierAnswer(row.ask, answer),
+        earlierAnswer(row.ask, answers),
         () => !this.closed && this.answering.has(row.id),
       );
     } catch (error) {
@@ -364,10 +381,10 @@ function liveKey(source: string, requestId: string): string {
   return `${source}\n${requestId}`;
 }
 
-function earlierAnswer(ask: NeedsYouAsk, answer: NeedsYouAnswer): string {
+/** The user's approval of an earlier ask, or their answers to its questions. */
+function earlierAnswer(ask: NeedsYouAsk, answers: QuestionAnswer[]): string {
   const head = 'You asked this before DROIDEX restarted:';
-  if (ask.kind === 'approval') {
-    const approved = 'decision' in answer && answer.decision === 'approve';
+  if (ask.kind === 'approval')
     return [
       head,
       ask.title,
@@ -375,10 +392,8 @@ function earlierAnswer(ask: NeedsYouAsk, answer: NeedsYouAnswer): string {
       // The change itself tells apart two edits with the same title.
       ...(ask.diff ? ['', '```diff', ask.diff, '```'] : []),
       '',
-      approved ? 'I approve. Go ahead.' : 'I deny it. Do not do it.',
+      'I approve. Go ahead.',
     ].join('\n');
-  }
-  const answers = 'answers' in answer ? answer.answers : [];
   return [
     head,
     ...ask.questions.flatMap(({ index, question }) => {
