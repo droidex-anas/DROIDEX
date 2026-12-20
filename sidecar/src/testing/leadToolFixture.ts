@@ -110,16 +110,15 @@ export async function project(t: TestContext, initialTasks: ProjectTask[] = []) 
     worker: (workerId) => workers.get(workerId),
     workerChanges: (worktree) =>
       Promise.resolve([...workers.values()].find((worker) => worker.worktree === worktree)),
-    async startWorker({ workerId, sharedWorktreeFrom, harness, model, queue }, bind) {
-      const from = sharedWorktreeFrom ?? workerId;
-      const branch = `projects/${from}`;
+    async startWorker({ workerId, harness, model, queue }, bind) {
+      const branch = `projects/${workerId}`;
       const first = 5000 + Number(workerId.slice(1)) * 10;
       const workspace = {
-        worktree: join(root, from),
+        worktree: join(root, workerId),
         branch,
         ports: `${String(first)}-${String(first + 9)}`,
       };
-      if (!sharedWorktreeFrom) await mkdir(workspace.worktree, { recursive: true });
+      await mkdir(workspace.worktree, { recursive: true });
       const assignment = queue ? workspace : { ...workspace, appSessionId: `worker-${workerId}` };
       await bind(assignment);
       workers.set(workerId, {

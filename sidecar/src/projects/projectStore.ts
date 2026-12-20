@@ -73,7 +73,6 @@ const worker = z
     worktree: text.optional(),
     branch: text.optional(),
     baseCommit: text.regex(/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/).optional(),
-    sharedWorktreeFrom: workerId.optional(),
     ...assignment,
     commandGrants: z
       .array(
@@ -87,7 +86,7 @@ const worker = z
             ...assignment,
             harness: z.enum(PROVIDER_KINDS),
             title: text.optional(),
-            state: z.enum(['paused', 'queued']),
+            state: z.enum(['paused', 'queued', 'done']),
           })
           .strict()
           .optional(),
@@ -269,7 +268,10 @@ export class ProjectStore {
       throw error;
     }
     // A file that fails the schema stays on disk untouched for a person to look at.
-    const records: ProjectRecord[] = recordsSchema.parse(JSON.parse(json));
+    // Records saved while workers could share a checkout may carry sharedWorktreeFrom; drop it.
+    const records: ProjectRecord[] = recordsSchema.parse(
+      JSON.parse(json, (key, value: unknown) => (key === 'sharedWorktreeFrom' ? undefined : value)),
+    );
     return records;
   }
 

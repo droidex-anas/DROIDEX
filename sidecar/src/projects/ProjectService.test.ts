@@ -419,6 +419,21 @@ test('saving a pull request keeps a rename and question queued ahead of it', asy
   assert.equal(saved.tasks[0].workers[0].pullRequestUrl, url);
 });
 
+test('the project store loads a worker with the retired checkout-sharing field', async (t) => {
+  const p = await projects(t);
+  await p.create();
+  const path = join(p.root, 'projects', 'records.json');
+  const store = new ProjectStore(path);
+  const [record] = await store.load();
+  const worker = { id: 'W2', label: 'reviewer', harness: 'claude', state: 'done' };
+  const tasks = [
+    { id: 'T1', state: 'working', workers: [{ ...worker, sharedWorktreeFrom: 'W1' }] },
+  ];
+  await writeFile(path, JSON.stringify([{ ...record, tasks }]));
+  const [loaded] = await store.load();
+  assert.deepEqual(loaded.tasks[0].workers, [worker]);
+});
+
 test('reopening recovers a first or changed plan and keeps the worker through an answer', async (t) => {
   const p = await projects(t);
   const { id } = await p.create();

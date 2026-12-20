@@ -54,7 +54,6 @@ export const PROJECT: ProjectView = {
           harness: 'claude',
           appSessionId: 'worker-3',
           state: 'working',
-          sharedWorktreeFrom: 'W2',
           pullRequestUrl: 'https://github.com/o/r/pull/7',
         },
       ],

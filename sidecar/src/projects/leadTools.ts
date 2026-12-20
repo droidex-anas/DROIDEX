@@ -71,8 +71,6 @@ interface Assignment {
   ports: string | null;
   appSessionId?: string;
   removeUnstartedWorktree?: () => Promise<void>;
-  /** Whether a finished worker's provider is still closing, or failed to close. */
-  closing?: (workerId: string) => boolean;
 }
 
 type Answer = { option: string } | { text: string };
@@ -109,7 +107,7 @@ export interface LeadToolPort {
       taskId: string;
       workerId: string;
       label: string;
-      sharedWorktreeFrom?: string;
+      reviewBase?: string;
       queue: boolean;
     },
     bind: (assignment: Assignment) => Promise<string>,
@@ -144,7 +142,7 @@ const profileInput = z.enum(['main', ...DROID_PROFILES]).optional();
 const worker = workerId.optional();
 const startInput = z.object({
   task,
-  worker: worker.describe('Restart a paused worker in place. Omit for a new worker.'),
+  worker: worker.describe('Restart a paused or done worker in place. Omit for a new worker.'),
   title: line(80)
     .refine(
       (value) => !/[\u2028\u2029]/.test(value) && /^\S+(?:\s+\S+){1,3}$/.test(value.trim()),
@@ -156,7 +154,9 @@ const startInput = z.object({
     ),
   role: line(WORKER_LABEL_LIMIT).optional(),
   harness: harness.optional(),
-  share_worktree_with: worker,
+  review_of: worker.describe(
+    'Review a worker on this task in a fresh checkout from its branch head.',
+  ),
   model: bounded(80).optional(),
   effort: z.enum(['low', 'medium', 'high']).optional(),
   profile: profileInput,
@@ -342,23 +342,35 @@ export function leadTools(
     if (!task.workers.some((w) => w.started)) checkTaskOrder(record.tasks, plan, spec);
     const previous = input.worker ? select(task, input.worker)?.worker : undefined;
     const provider = input.harness ?? previous?.harness ?? spec.harness;
-    const label = input.role?.trim() ?? previous?.label ?? defaultWorkerLabel(spec.owner);
+    const label =
+      input.role?.trim() ??
+      previous?.label ??
+      (input.review_of ? 'reviewer' : defaultWorkerLabel(spec.owner));
     if (previous) {
-      if (previous.state !== 'paused')
-        throw new Error(`${previous.id} is ${previous.state}. Only a paused worker can restart.`);
-      if (provider !== previous.harness || label !== previous.label || input.share_worktree_with)
+      if (previous.state !== 'paused' && previous.state !== 'done')
         throw new Error(
-          `Restart ${previous.id} in its own worktree as ${previous.label} on ${names[previous.harness]}. Omit role, harness and share_worktree_with.`,
+          `${previous.id} is ${previous.state}. Only a paused or done worker can restart.`,
+        );
+      if (provider !== previous.harness || label !== previous.label || input.review_of)
+        throw new Error(
+          `Restart ${previous.id} in its own worktree as ${previous.label} on ${names[previous.harness]}. Omit role, harness and review_of.`,
         );
     }
     const workerId = previous?.id ?? nextWorkerId(record.tasks);
-    const sharedWorktreeFrom = previous?.sharedWorktreeFrom ?? input.share_worktree_with;
-    if (sharedWorktreeFrom) {
-      const source = task.workers.find((w) => w.id === sharedWorktreeFrom);
-      if (!source?.worktree || !source.branch || source.pendingStart)
+    let reviewBase: string | undefined;
+    let reviewNote: string | undefined;
+    if (input.review_of) {
+      if (label.toLowerCase() !== 'reviewer')
+        throw new Error('review_of starts a reviewer. Omit role or set it to reviewer.');
+      const source = task.workers.find((w) => w.id === input.review_of);
+      if (!source?.branch || source.pendingStart)
         throw new Error(
-          `${sharedWorktreeFrom} has no available worktree on ${id}. Choose another worker.`,
+          `${input.review_of} has no available branch on ${id}. Choose another worker.`,
         );
+      reviewBase = `refs/heads/${source.branch}`;
+      // The reviewer's branch starts at the builder's head, so its own diff is empty.
+      const diff = source.baseCommit ? `; git diff ${source.baseCommit} shows them` : '';
+      reviewNote = `Review ${source.id}'s committed changes read-only${diff}. Report your findings. Do not commit or push.`;
     }
     checkReview(record.tasks, plan, spec, { label, harness: provider });
     const words = briefWords(input, record, port);
@@ -375,7 +387,6 @@ export function leadTools(
         taskId: id,
         workerId,
         label,
-        sharedWorktreeFrom,
         harness: provider,
         model,
         profile,
@@ -383,6 +394,7 @@ export function leadTools(
         restart: !!previous,
         effort,
       },
+      reviewBase,
       title: input.title?.trim(),
       previous,
       planVersion: plan.version,
@@ -396,15 +408,7 @@ export function leadTools(
           'your words': words,
           task: input.task_text,
           'done when': spec.doneWhen,
-          context:
-            [
-              sharedWorktreeFrom
-                ? `You take over ${sharedWorktreeFrom}'s checkout. Keep their changes; git log and git diff show their work.`
-                : undefined,
-              input.context?.trim(),
-            ]
-              .filter(Boolean)
-              .join('\n') || 'none',
+          context: [reviewNote, input.context?.trim()].filter(Boolean).join('\n') || 'none',
           'already decided': input.already_decided?.trim() ? input.already_decided : 'none',
           'may touch': input.may_touch.map((glob) => `- ${glob}`).join('\n') || 'none',
           'needs a yes': 'merge to main, deploy, delete, spend, send outside, change goal',
@@ -417,7 +421,6 @@ export function leadTools(
     return {
       task: id,
       worker: workerId,
-      shared_worktree_with: sharedWorktreeFrom ?? null,
       state: queuePosition === undefined ? 'working' : 'queued',
       harness: provider,
       model,
@@ -609,7 +612,7 @@ export function leadTools(
     ),
     define(
       'start_agent',
-      `Start a worker with a fresh checkout, take over the checkout of a worker that has stopped running, or restart a paused worker. Queues after three running workers. ${PROJECT_PROSE_GUIDE}`,
+      `Start a worker in a fresh checkout, review another worker’s branch, or restart a paused or done worker. Queues after three running workers. ${PROJECT_PROSE_GUIDE}`,
       startInput,
       start,
     ),
@@ -852,7 +855,6 @@ export function leadTools(
                   app_session_id: worker.appSessionId ?? null,
                   queue_position: queued.indexOf(worker.id) + 1 || null,
                   worktree: worker.worktree ?? null,
-                  shared_worktree_with: worker.sharedWorktreeFrom ?? null,
                   pending: pendingRequests(worker, live)
                     .slice(0, 5)
                     .map((request) => ({
@@ -1031,6 +1033,7 @@ export async function launchWorker(
   start: LeadToolPort['startWorker'],
   {
     settings,
+    reviewBase,
     title,
     previous,
     skipped,
@@ -1039,7 +1042,9 @@ export async function launchWorker(
     checkCurrent,
     brief,
   }: {
-    settings: Parameters<LeadToolPort['startWorker']>[0];
+    settings: Omit<Parameters<LeadToolPort['startWorker']>[0], 'reviewBase'>;
+    /** Where a reviewer's new checkout starts; a queued one keeps the checkout it already has. */
+    reviewBase?: string;
     title?: string;
     previous?: ProjectWorker;
     skipped?: ReadonlySet<string>;
@@ -1049,14 +1054,14 @@ export async function launchWorker(
     brief: Brief;
   },
 ) {
-  const { taskId, queue, workerId, label, sharedWorktreeFrom, ...queuedLaunch } = settings;
+  const { taskId, queue, workerId, label, ...queuedLaunch } = settings;
   const handoff = settings.moved && (await projects.readHandoff(projectId, taskId, workerId));
   let queuePosition: number | undefined;
   let settle: ((outcome: 'accepted' | 'refused' | 'unknown') => Promise<void>) | undefined;
   let result: Awaited<ReturnType<LeadToolPort['startWorker']>>;
   let startFailure: { error: unknown } | undefined;
   try {
-    result = await start(settings, async (assignment) => {
+    result = await start({ ...settings, reviewBase }, async (assignment) => {
       checkCurrent();
       const admission = await projects.admitWorker(projectId, taskId, {
         appSessionId: assignment.appSessionId,
@@ -1070,12 +1075,10 @@ export async function launchWorker(
         workerId,
         title,
         label,
-        sharedWorktreeFrom,
         worktree: assignment.worktree,
         branch: assignment.branch,
         baseCommit: assignment.baseCommit,
         removeUnstartedWorktree: assignment.removeUnstartedWorktree,
-        closing: assignment.closing,
         harness: settings.harness,
         model: settings.model,
         moved: settings.moved,

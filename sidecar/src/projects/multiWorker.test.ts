@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { stat } from 'node:fs/promises';
 import test, { type TestContext } from 'node:test';
 
+import { git } from '../gitWorktrees.js';
 import { FakeFactorySession } from '../testing/fakeFactoryRuntime.js';
 import { end, plan, project, start, tasks, toolCaller } from '../testing/leadToolFixture.js';
 import {
@@ -19,7 +20,7 @@ const reviewer = {
   ...start,
   role: 'reviewer',
   harness: 'claude',
-  share_worktree_with: 'W1',
+  review_of: 'W1',
   task_text: 'Review the diff',
 };
 const resolve = { task: 'T1', summary: 'Verified the tests and reviewed the diff.' };
@@ -88,7 +89,7 @@ test('a refused new checkout survives failed rollback and is removed after commi
   }
 });
 
-test('shared checkout uses two runs and separate files, surviving a failed launch and a completed review', async (t) => {
+test('review_of starts a read-only review in a fresh worktree at the builder branch head', async (t) => {
   const { h, runtime, projects, id, served, historyLoaded } = await projectRuntime();
   t.after(async () => {
     runtime.close();
@@ -105,76 +106,79 @@ test('shared checkout uses two runs and separate files, surviving a failed launc
   const chats = h.manager.chatLaunches;
   mockWorkerChats(t, chats);
   t.mock.method(chats, 'catalog', async () =>
-    ['codex', 'claude', 'devin'].map((provider) => ({
+    ['codex', 'claude'].map((provider) => ({
       provider,
       readiness: 'ready',
       defaultModelId: 'test',
       models: [],
     })),
   );
+  t.mock.method(PortRanges.prototype, 'allocate', async () => ({ start: 4100, end: 4109 }));
   await call('update_plan', plan);
-  const builder = JSON.parse(await call('start_agent', start));
-  assert.equal(builder.worker, 'W1');
-  assert.equal(builder.shared_worktree_with, null);
-  await call(
-    'start_agent',
-    reviewer,
-    /^W1 is still running in this checkout\. Start W2 once it has stopped\.$/,
-  );
-  const read = async (path: string) => (await projects.readFile(id, `tasks/T1/${path}`)).content;
-  const serve = async (session: string) => {
-    const result = await runtime.serve({ id: session, isCurrent: () => true });
-    assert.ok(result);
-    return toolCaller(result.server);
-  };
-  const builderCall = await serve(builder.app_session_id);
-  assert.match(await builderCall('read_team', { file: 'brief' }), /Implement the change/);
-  await builderCall('report', { status: 'working', summary: 'Draft' });
-  await builderCall('report', { status: 'done' });
+  await call('start_agent', start);
+  const [builder] = projects.leadRecord(id).tasks[0].workers;
+  assert.ok(builder.worktree && builder.appSessionId);
+  const tree = await git(builder.worktree, ['rev-parse', 'HEAD^{tree}']);
+  const head = await git(builder.worktree, [
+    '-c',
+    'user.name=Project Fixture',
+    '-c',
+    'user.email=test@example.invalid',
+    'commit-tree',
+    tree,
+    '-p',
+    'HEAD',
+    '-m',
+    'Builder changes',
+  ]);
+  await git(builder.worktree, ['update-ref', 'HEAD', head]);
+  const worker = await runtime.serve({ id: builder.appSessionId, isCurrent: () => true });
+  assert.ok(worker);
+  await toolCaller(worker.server)('report', { status: 'done' });
 
-  const fail = t.mock.method(chats, 'open', async () => {
-    throw new Error('unavailable');
-  });
-  await call('start_agent', reviewer, /unavailable/);
-  fail.mock.restore();
-  assert.ok((await stat(builder.worktree)).isDirectory());
-  const review = JSON.parse(await call('start_agent', reviewer));
-  assert.equal(review.worker, 'W2');
-  assert.equal(review.shared_worktree_with, 'W1');
-  assert.equal(review.worktree, builder.worktree);
-  assert.equal(review.branch, builder.branch);
-  const first = await read('workers/W1/BRIEF.md');
-  const second = await read('workers/W2/BRIEF.md');
-  assert.match(first, /Implement the change/);
-  assert.match(second, /You take over W1's checkout/);
-  assert.equal(await read('BRIEF.md'), second);
-  const reviewerCall = await serve(review.app_session_id);
-  assert.match(await reviewerCall('read_team', { file: 'brief' }), /Review the diff/);
-  await reviewerCall('report', { status: 'working', summary: 'Reviewed' });
-  assert.match(await read('workers/W1/HANDOFF.md'), /summary: Draft/);
-  assert.match(await read('workers/W2/HANDOFF.md'), /summary: Reviewed/);
-  await reviewerCall('report', { status: 'done', message: 'T1 done\nLooks good.' });
-  assert.equal(await read('HANDOFF.md'), await read('workers/W2/HANDOFF.md'));
-  assert.ok((await stat(builder.worktree)).isDirectory());
-  const other = JSON.parse(await call('start_agent', { ...start, harness: 'devin' }));
-  assert.notEqual(other.worktree, builder.worktree);
-  assert.notEqual(other.branch, builder.branch);
-  assert.deepEqual(
-    projects.read(id).tasks[0].workers.map((w) => w.id),
-    ['W1', 'W2', 'W3'],
+  await call('start_agent', reviewer);
+  const review = projects.leadRecord(id).tasks[0].workers[1];
+  assert.ok(review.worktree && review.branch);
+  assert.notEqual(review.worktree, builder.worktree);
+  assert.notEqual(review.branch, builder.branch);
+  assert.equal(await git(review.worktree, ['branch', '--show-current']), review.branch);
+  assert.equal(await git(review.worktree, ['rev-parse', 'HEAD']), head);
+  assert.equal(review.baseCommit, head);
+  const brief = await projects.readBrief(id, 'T1', review.id);
+  assert.match(
+    brief?.content ?? '',
+    /Review W1's committed changes read-only; git diff [0-9a-f]+ shows them\. Report your findings\. Do not commit or push\./,
   );
 });
 
-test('a done worker loses Auto-fix after another worker takes over its checkout', async (t) => {
-  const { call, worker, record, service, id } = await lead(t);
+test('a done builder restarts in its own worktree and survives a refused restart', async (t) => {
+  const { call, worker, record, port, read } = await lead(t);
   await call('start_agent', start);
-  await worker(0)('report', { status: 'done' });
-  await call('start_agent', reviewer);
-  await worker(1)('report', { status: 'done' });
-  const [builder, review] = record().tasks[0].workers;
-  assert.ok(builder.appSessionId && builder.worktree);
-  assert.equal(review.worktree, builder.worktree);
-  assert.equal(await service.reserveAutoFix(id, builder.appSessionId, () => true), 'cancelled');
+  await worker(0)('report', { status: 'done', summary: 'Implemented the change' });
+  const [builder] = record().tasks[0].workers;
+  const brief = await read('tasks/T1/workers/W1/BRIEF.md');
+  const launch = port.startWorker;
+  const refused = t.mock.method(port, 'startWorker', async (...args: Parameters<typeof launch>) => {
+    await launch(...args);
+    return null;
+  });
+  const restart = { ...start, worker: 'W1', task_text: 'Fix the review findings' };
+  await call('start_agent', restart, /was not admitted/);
+  const [kept] = record().tasks[0].workers;
+  assert.equal(kept.state, 'done');
+  assert.equal(kept.assignmentId, builder.assignmentId);
+  assert.deepEqual(await read('tasks/T1/workers/W1/BRIEF.md'), brief);
+  refused.mock.restore();
+
+  await call('start_agent', restart);
+  const [restarted] = record().tasks[0].workers;
+  assert.equal(record().tasks[0].workers.length, 1);
+  assert.equal(restarted.id, builder.id);
+  assert.equal(restarted.worktree, builder.worktree);
+  assert.equal(restarted.branch, builder.branch);
+  assert.notEqual(restarted.assignmentId, builder.assignmentId);
+  assert.equal(restarted.state, 'working');
+  assert.match(await worker(0)('read_team', { file: 'handoff' }), /Implemented the change/);
 });
 
 test('only lead verification resolves the task, unblocks later orders and persists without a wake', async (t) => {
@@ -247,8 +251,8 @@ test('ending an explicitly selected queued worker unblocks task resolution', asy
   await call('resolve_task', resolve);
 });
 
-test('review separation follows actual workers in both directions, with strict ids and same-task sharing', async (t) => {
-  const { call, record, worker } = await lead(t);
+test('review separation follows actual workers in both directions, with strict ids and same-task review targets', async (t) => {
+  const { call, record } = await lead(t);
   await call('start_agent', { ...start, role: 'x'.repeat(41) }, /^role:/);
   for (const title of [
     'Build',
@@ -258,13 +262,12 @@ test('review separation follows actual workers in both directions, with strict i
   ])
     await call('start_agent', { ...start, title }, /^title:/);
   await call('start_agent', { ...start, worker: 'W0' }, /^worker:/);
-  await call('start_agent', { ...start, share_worktree_with: 'T1' }, /^share_worktree_with:/);
+  await call('start_agent', { ...start, review_of: 'T1' }, /^review_of:/);
   await call('start_agent', start);
   await call('start_agent', { ...start, role: 'tester', harness: 'claude' });
   await call('start_agent', { ...reviewer, harness: 'codex' }, /different harnesses/);
-  await worker(1)('report', { status: 'done' });
-  await call('start_agent', { ...reviewer, share_worktree_with: 'W2' });
-  await call('start_agent', { ...reviewer, share_worktree_with: 'W9' }, /no available worktree/);
+  await call('start_agent', { ...reviewer, role: undefined });
+  await call('start_agent', { ...reviewer, review_of: 'W9' }, /no available branch/);
   await call('start_agent', { ...start, harness: 'claude' }, /different harnesses/);
   assert.equal(record().tasks[0].workers.length, 3);
   const p = await project(t);
@@ -274,11 +277,7 @@ test('review separation follows actual workers in both directions, with strict i
   });
   await p.call('start_agent', { ...start, harness: 'droid' });
   await p.call('start_agent', { ...start, task: 'T2', harness: 'droid' }, /different harnesses/);
-  await p.call(
-    'start_agent',
-    { ...start, task: 'T2', share_worktree_with: 'W1' },
-    /no available worktree/,
-  );
+  await p.call('start_agent', { ...reviewer, task: 'T2' }, /no available branch/);
   await p.call('start_agent', { ...start, task: 'T2', harness: 'devin' });
   await p.call('start_agent', { ...start, harness: 'devin' }, /different harnesses/);
 });
@@ -376,10 +375,9 @@ test('lead tools choose only matching workers and name every ambiguous target', 
   assert.equal((await open()).read(id).tasks[0].workers[1].title, 'Check the fixes');
 });
 
-test('PR wakes watch a shared branch once or use the named worker on distinct branches', async (t) => {
-  const { call, pullRequests, worker } = await lead(t);
+test('PR wakes use the named worker when a task has distinct branches', async (t) => {
+  const { call, pullRequests } = await lead(t);
   await call('start_agent', start);
-  await worker(0)('report', { status: 'done' });
   await call('start_agent', reviewer);
   const lookup = t.mock.method(pullRequests, 'view', async (branch: string) =>
     readPullRequest(
@@ -396,13 +394,9 @@ test('PR wakes watch a shared branch once or use the named worker on distinct br
   );
   const wake = { kind: 'pull-request', task: 'T1', note: 'Watch CI' };
   await call('set_wake', { ...wake, worker: 'W0' }, /^worker:/);
-  const shared = await call('set_wake', wake);
-  assert.match(shared, /W1\/pull/);
+  await call('set_wake', wake, /W1 \(Codex\), W2 \(Claude Code\)/);
+  assert.match(await call('set_wake', { ...wake, worker: 'W2' }), /W2\/pull/);
   assert.equal(lookup.mock.callCount(), 1);
-  assert.equal(await call('set_wake', { ...wake, worker: 'W2' }), shared);
-  await call('start_agent', { ...start, role: 'tester' });
-  await call('set_wake', wake, /W1 \(Codex\), W3 \(Codex\)/);
-  assert.match(await call('set_wake', { ...wake, worker: 'W3' }), /W3\/pull/);
 });
 
 test('direct brief and handoff edits sync only the matching task and worker files', async (t) => {
@@ -421,20 +415,20 @@ test('direct brief and handoff edits sync only the matching task and worker file
   const secondHandoff = 'tasks/T1/workers/W2/HANDOFF.md';
   await edit(brief, 'Implement the change', 'Build it');
   assert.deepEqual(await read(firstBrief), await read(brief));
-  const summary = 'Tests are current';
-  await worker(0)('report', { status: 'done', summary });
   await call('start_agent', reviewer);
   await edit(secondBrief, 'Review the diff', 'Review the tests');
   assert.deepEqual(await read(secondBrief), await read(brief));
   assert.match((await read(firstBrief)).content, /Build it/);
 
   // The same words from both workers: the task's copy still follows the last to report.
+  const summary = 'Tests are current';
   await worker(1)('report', { status: 'working', summary });
+  await worker(0)('report', { status: 'working', summary });
   await edit(handoff, summary, 'Tests pass');
-  assert.deepEqual(await read(secondHandoff), await read(handoff));
-  await edit(firstHandoff, summary, 'Built');
+  assert.deepEqual(await read(firstHandoff), await read(handoff));
+  await edit(secondHandoff, summary, 'Reviewed');
   assert.match((await read(handoff)).content, /Tests pass/);
-  assert.match((await read(firstHandoff)).content, /Built/);
+  assert.match((await read(secondHandoff)).content, /Reviewed/);
 });
 
 test('a quiet handoff update keeps the time the worker last reported', async (t) => {

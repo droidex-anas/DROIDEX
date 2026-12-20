@@ -88,7 +88,7 @@ export interface ProjectWorker extends Omit<ProjectWorkerView, 'title'> {
       | 'queuedLaunch'
       | 'title'
     > & {
-      state: 'paused' | 'queued';
+      state: 'paused' | 'queued' | 'done';
     };
     previousBrief?: string;
     previousCanonical?: string;

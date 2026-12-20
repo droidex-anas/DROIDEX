@@ -14,7 +14,6 @@ export const projectWorkerViewSchema = z.object({
   appSessionId: nonEmptyStr.optional(),
   state: z.enum(PROJECT_WORKER_STATES),
   pullRequestUrl: nonEmptyStr.optional(),
-  sharedWorktreeFrom: workerId.optional(),
   lastReport: z.string().optional(),
   reportedAt: finiteNum.optional(),
   changedFiles: nonNegInt.optional(),

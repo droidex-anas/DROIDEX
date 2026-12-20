@@ -215,7 +215,7 @@ test('a failed confirmation keeps the accepted worker and its brief until settle
   await call(
     'start_agent',
     { ...start, worker: 'W1', task_text: 'Do not launch this' },
-    /Only a paused worker can restart/,
+    /Only a paused or done worker can restart/,
   );
   assert.deepEqual(await read(briefPath), brief);
   await call('interrupt_agent', end);
@@ -520,7 +520,7 @@ test('queued workers keep their order without live sessions and a stop frees onl
   await call(
     'start_agent',
     { ...start, task: 'T5', worker: 'W4' },
-    /Only a paused worker can restart/,
+    /Only a paused or done worker can restart/,
   );
   const list = await call('list_agents', {});
   assert.match(list, /"running":3/);
