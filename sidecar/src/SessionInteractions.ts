@@ -86,7 +86,7 @@ interface InteractionScope {
 }
 
 export interface InteractionLiveSession {
-  turn?: Pick<PrimaryTurnState, 'typedTurn'>;
+  turn?: Pick<PrimaryTurnState, 'typedTurn' | 'interrupting'>;
   summary: SessionSummary;
   session: Pick<ProviderSession, 'autonomy' | 'isClosed'>;
   closePromise?: Promise<void>;
@@ -279,6 +279,10 @@ export class SessionInteractions {
   ): Promise<PermissionOutcome> {
     const liveSession = this.dependencies.getLiveSession(sessionId);
     if (!liveSession) return 'cancel';
+    // A Stop ends a worker's authority at once: a step it asks for while the
+    // provider unwinds is cancelled, not allowed or shown to the user.
+    if (projectToolRole(liveSession.summary) === 'worker' && liveSession.turn?.interrupting)
+      return 'cancel';
     const providerSession = liveSession.session;
     if (
       liveSession.turn?.typedTurn?.autoFix &&
@@ -515,6 +519,8 @@ export class SessionInteractions {
     // first. If it refuses, the plan is declined instead of approved into a
     // session that is still planning.
     if (pending.kind === 'spec' && isApprovalOutcome(normalized)) {
+      // A Project worker's plan runs at the autonomy its Project set.
+      if (projectToolRole(liveSession.summary) === 'worker') normalized = 'proceed_once';
       const sessionId = liveSession.summary.appSessionId;
       if (
         !(await this.leaveSpecForRun(

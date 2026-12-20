@@ -184,6 +184,12 @@ test('only deleted paths in Codex changes and Droid patches need to be inside th
   assert.equal(gate(approval('apply_patch', { toolUses: [{ details }] })), 'delete');
 });
 
+test('a Codex change that asks for a writable root waits for the user', () => {
+  const changes = [{ kind: { type: 'update' }, path: 'README.md' }];
+  assert.equal(gate(approval('edit', { changes, grantRoot: '/' })), 'unreadable');
+  assert.equal(gate(approval('edit', { changes, grantRoot: null })), 'none');
+});
+
 test('relative deletes use the execution directory but stay bounded by the worktree', () => {
   assert.equal(gate(approval('exec', { command: 'rm foo', cwd: '/outside' })), 'delete');
   assert.equal(gate(approval('exec', { command: 'rm ../foo', cwd: '/work/build' })), 'none');

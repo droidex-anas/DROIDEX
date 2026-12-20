@@ -82,10 +82,11 @@ test('a gated working worker accepts a manual turn but cannot automatically cont
 });
 
 test('a worker step no gate holds runs once without waking the lead', async (t) => {
-  const { record, ask, flush } = await gateWorker(t);
+  const { record, ask, flush, runtime } = await gateWorker(t);
+  const wake = t.mock.method(runtime['projects'], 'notifyWorkerPrompt');
   assert.equal(await ask('inspect', 'git status'), 'proceed_once');
   await flush();
-  assert.ok(!record().inbox.some((wake) => wake.nativeRequest?.requestId === 'inspect'));
+  assert.equal(wake.mock.callCount(), 0);
   assert.deepEqual(record().waiting, []);
 });
 

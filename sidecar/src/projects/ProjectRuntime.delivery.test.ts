@@ -575,10 +575,11 @@ test('an open PR can wake a done worker, but stops on archive or worker stop', a
     assert.equal(await gated, 'refuse');
     await flush();
   });
-  await t.test('a step no gate holds runs once without waking the lead', async () => {
+  await t.test('a step no gate holds runs once without waking the lead', async (t) => {
+    const wake = t.mock.method(runtime['projects'], 'notifyWorkerPrompt');
     assert.equal(await ask('inspect', 'git status'), 'proceed_once');
     await flush();
-    assert.ok(!record().inbox.some((wake) => wake.nativeRequest?.requestId === 'inspect'));
+    assert.equal(wake.mock.callCount(), 0);
   });
   await t.test(
     'a done worker’s Auto-fix form wakes the lead and accepts answer_agent',

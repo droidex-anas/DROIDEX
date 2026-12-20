@@ -254,11 +254,14 @@ export function singleShellCommand(
   return command;
 }
 
+// Access that outlives the step: a sandbox permissions request, or a Codex
+// change that asks for a writable root for the rest of the session.
 export function requestsSandboxAccess(
   kind: GateApproval['request']['kind'],
   raw: unknown,
 ): boolean {
-  return kind === 'other' && !!objectValue(objectValue(raw)?.permissions);
+  const request = objectValue(raw);
+  return (kind === 'other' && !!objectValue(request?.permissions)) || request?.grantRoot != null;
 }
 
 export function worktreeGateContext(worktree: string): GateContext {

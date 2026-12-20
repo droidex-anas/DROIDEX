@@ -14,6 +14,6 @@ export function isProjectLead(session: SessionSummary): boolean {
 }
 
 /** A Project's worker, whichever version of the worker's tools it started with. */
-export function isProjectWorker(session: SessionSummary): boolean {
-  return session.projectTools?.startsWith('worker-') === true;
+export function isProjectWorker(session: SessionSummary | undefined): boolean {
+  return session?.projectTools?.startsWith('worker-') === true;
 }
