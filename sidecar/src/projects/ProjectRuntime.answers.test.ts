@@ -30,8 +30,15 @@ async function askingWorker(t: test.TestContext) {
   return { ...context, ask, respond };
 }
 
+/** A worker its Project stopped, whose chat the user goes on answering. */
+async function stoppedWorker(t: test.TestContext) {
+  const context = await askingWorker(t);
+  await context.projects.releaseWorker(context.id, 'W1', 'stopped');
+  return context;
+}
+
 test('the lead can replay which native action each answer covered', async (t) => {
-  const { h, id, projects, ask, respond, flush, appSessionId } = await askingWorker(t);
+  const { h, id, projects, ask, respond, flush, appSessionId } = await stoppedWorker(t);
   const lead = projects.leadRecord(id).lead.appSessionId;
   assert.ok(lead);
   for (const [command, outcome] of [
@@ -75,7 +82,7 @@ test('the lead can replay which native action each answer covered', async (t) =>
 });
 
 test('each answer to a change of the same file keeps the change it covered', async (t) => {
-  const { h, id, projects, respond, flush, appSessionId } = await askingWorker(t);
+  const { h, id, projects, respond, flush, appSessionId } = await stoppedWorker(t);
   const lead = projects.leadRecord(id).lead.appSessionId;
   assert.ok(lead);
   const interactions = h.manager['interactions'].interactionsFor({ id: appSessionId });
@@ -115,8 +122,8 @@ test('each answer to a change of the same file keeps the change it covered', asy
   );
 });
 
-test('long changes and gated changes to one file each replay with the whole change, once', async (t) => {
-  const { h, id, runtime, projects, respond, flush, appSessionId } = await askingWorker(t);
+test('long gated changes to one file each replay with the whole change, once', async (t) => {
+  const { h, id, runtime, projects, flush, appSessionId } = await askingWorker(t);
   const lead = projects.leadRecord(id).lead.appSessionId;
   assert.ok(lead);
   const interactions = h.manager['interactions'].interactionsFor({ id: appSessionId });
@@ -135,15 +142,6 @@ test('long changes and gated changes to one file each replay with the whole chan
       confirmationType: 'apply_patch',
     });
   const shared = `@@ -1 +1 @@\n-${'x'.repeat(600)}\n`;
-  for (const [requestId, ending] of [
-    ['long-1', '+one'],
-    ['long-2', '+two'],
-  ]) {
-    const pending = askPatch(requestId, 'example.ts', shared + ending, { filePath: 'example.ts' });
-    await flush();
-    await respond(requestId, 'refuse');
-    assert.equal(await pending, 'refuse');
-  }
   const handle = createProjectCommandHandler(
     () => Promise.resolve({ projects, runtime }),
     () => undefined,
@@ -151,8 +149,8 @@ test('long changes and gated changes to one file each replay with the whole chan
   const outside = '/outside/example.ts';
   const gated: string[] = [];
   for (const [requestId, diff] of [
-    ['gate-1', '-first line'],
-    ['gate-2', '-second line'],
+    ['gate-1', `${shared}+one`],
+    ['gate-2', `${shared}+two`],
   ]) {
     const pending = askPatch(requestId, outside, diff, {
       changes: [{ path: outside, kind: { type: 'delete' } }],
@@ -177,14 +175,10 @@ test('long changes and gated changes to one file each replay with the whole chan
   const prompts = readSessionNotices(lead, summary.providerSessionId ?? lead, 'primary').map(
     (notice) => /^Asked: ([\s\S]+)\nAnswered: Deny$/.exec(notice.text ?? '')?.[1],
   );
-  assert.deepEqual(prompts, [
-    `Apply patch: example.ts\n${shared}+one`,
-    `Apply patch: example.ts\n${shared}+two`,
-    ...gated,
-  ]);
+  assert.deepEqual(prompts, gated);
 });
 test('two changes that differ only in trailing spaces replay apart', async (t) => {
-  const { h, id, projects, respond, flush, appSessionId } = await askingWorker(t);
+  const { h, id, projects, respond, flush, appSessionId } = await stoppedWorker(t);
   const lead = projects.leadRecord(id).lead.appSessionId;
   assert.ok(lead);
   const interactions = h.manager['interactions'].interactionsFor({ id: appSessionId });
@@ -265,11 +259,10 @@ test("the lead's stored chat keeps each answer the user gave, and none that was 
   });
   assert.equal(await gated, 'refuse');
   assert.deepEqual(kept(), [`Asked: ${gate.text}\nAnswered: Deny`]);
-  const native = ask('status', 'git status');
+  // A step no gate holds runs on its own: the user gave no answer to keep.
+  assert.equal(await ask('status', 'git status'), 'proceed_once');
   await flush();
-  await respond('status', 'proceed_once');
-  assert.equal(await native, 'proceed_once');
-  assert.equal(kept().at(-1), 'Asked: Run: git status\nAnswered: Allow once');
+  assert.equal(kept().length, 1);
   // A gate answered in the worker's own chat reads as the gate it settles.
   const approved = ask('again', 'vercel --prod');
   await flush();
@@ -285,7 +278,7 @@ test("the lead's stored chat keeps each answer the user gave, and none that was 
     h.events.slice(before).filter((event) => event.type === 'interaction.cancelled'),
     [{ type: 'interaction.cancelled', appSessionId, requestId: 'status' }],
   );
-  assert.equal(kept().length, 3);
+  assert.equal(kept().length, 2);
   const summary = h.manager.sessionSummary(lead);
   assert.ok(summary);
   const stored = readSessionNotices(lead, summary.providerSessionId ?? lead, 'primary');

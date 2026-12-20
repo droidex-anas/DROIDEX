@@ -159,7 +159,8 @@ test('done Auto-fix and start_agent share three slots and release ports to the q
 
 test('archiving during the Droid Auto-fix permission write prevents dispatch and restores access', async (t) => {
   const { h, runtime, worker, projects, id, appSessionId } = await runningWorker(t);
-  await h.handle({ type: 'session.updateSettings', appSessionId, autonomy: 'high' });
+  // A worker raised to Full access before its Project set worker autonomy.
+  await h.manager['registry'].getLive(appSessionId)?.session.setAutonomy('high');
   const settings = worker.settings.length;
   const gate = worker.deferNextUpdateSettings();
   const wake = runtime.autoFix(appSessionId, 'Fix CI', () => true);
@@ -569,76 +570,15 @@ test('an open PR can wake a done worker, but stops on archive or worker stop', a
     const gated = ask('release', 'gh pr comment 2');
     await flush();
     assert.equal(record().waiting[0]?.kind, 'gate');
-    await call('answer_agent', { task: 'T1', request_id: 'release', decision: 'allow' }, /user/);
+    await call('answer_agent', { task: 'T1', request_id: 'release', option: 'Approve' }, /user/);
     await runtime.answerGate(id, record().waiting[0].id, 'Deny');
     assert.equal(await gated, 'refuse');
     await flush();
   });
-  await t.test('a full-access worker asks the lead for ungated permissions', async () => {
-    const pending = ask('inspect', 'git status');
+  await t.test('a step no gate holds runs once without waking the lead', async () => {
+    assert.equal(await ask('inspect', 'git status'), 'proceed_once');
     await flush();
-    assert.ok(record().inbox.some((wake) => wake.nativeRequest?.requestId === 'inspect'));
-    assert.match(await call('list_agents', {}), /"request_id":"inspect".*"gated":false/);
-    await call('answer_agent', { task: 'T1', request_id: 'inspect', decision: 'allow' });
-    assert.equal(await pending, 'proceed_once');
-  });
-  await t.test('answer_agent reports whether a denial note reached the live turn', async () => {
-    const denied = ask('revise', 'git diff');
-    await flush();
-    const steer = t.mock.method(h.runtime, 'steer', async () => {
-      await new Promise<void>((resolve) => setImmediate(resolve));
-      return true;
-    });
-    const accepted = await call('answer_agent', {
-      task: 'T1',
-      request_id: 'revise',
-      decision: 'deny',
-      text: 'Use a smaller fix.',
-    });
-    assert.equal(await denied, 'refuse');
-    await flush();
-    assert.equal(steer.mock.calls.at(-1)?.arguments[0], resumed);
-    assert.equal(steer.mock.calls.at(-1)?.arguments[1], 'From the lead:\n\nUse a smaller fix.');
-    steer.mock.mockImplementation(async () => false);
-    const declined = ask('retry', 'git diff');
-    await flush();
-    const result = await call('answer_agent', {
-      task: 'T1',
-      request_id: 'retry',
-      decision: 'deny',
-      text: 'Try another approach.',
-    });
-    assert.equal(await declined, 'refuse');
-    assert.match(result, /"note_delivered":false/);
-    assert.match(result, /"note_warning":".*not delivered/);
-    assert.match(accepted, /"note_delivered":true/);
-    for (const outcome of ['unconfirmed', 'error'] as const) {
-      t.mock.method(
-        live.session,
-        'steer',
-        async () => {
-          if (outcome === 'error') throw new Error('Timed out');
-          return outcome;
-        },
-        { times: 1 },
-      );
-      const uncertain = ask(outcome, 'git diff');
-      await flush();
-      const reply = await call('answer_agent', {
-        task: 'T1',
-        request_id: outcome,
-        decision: 'deny',
-        text: 'Try another approach.',
-      });
-      assert.equal(await uncertain, 'refuse');
-      assert.match(reply, /"note_delivered":"unconfirmed"/);
-      assert.match(
-        reply,
-        /delivery of the denial note could not be confirmed; it may have reached the worker/,
-      );
-    }
-    assert.equal(live.turn.pendingSends.length, 0);
-    steer.mock.restore();
+    assert.ok(!record().inbox.some((wake) => wake.nativeRequest?.requestId === 'inspect'));
   });
   await t.test(
     'a done worker’s Auto-fix form wakes the lead and accepts answer_agent',
@@ -719,7 +659,6 @@ test('Codex worker escalations reach a gate and MCP questions reach the lead', a
     client,
     () => undefined,
     () => true,
-    () => false,
   );
   const approve = requests.get('item/permissions/requestApproval');
   const elicit = requests.get('mcpServer/elicitation/request');

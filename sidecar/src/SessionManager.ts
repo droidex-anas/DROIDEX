@@ -1938,16 +1938,6 @@ export class SessionManager {
     }
   }
 
-  approveFor(
-    source: string,
-    target: string,
-    requestId: string,
-    decision: 'allow' | 'deny',
-    options?: { projectLead?: boolean },
-  ) {
-    return this.interactions.approveFor(source, target, requestId, decision, options);
-  }
-
   canOpenInBackground(appSessionId: string): boolean {
     const summary = this.registry.getCanonicalSummary(appSessionId);
     return (
@@ -2901,6 +2891,12 @@ export class SessionManager {
     const liveSession = this.registry.getLive(appSessionId);
     if (!liveSession) {
       emitFailure('Autonomy can only be changed on a live session.');
+      return false;
+    }
+    // At Full access Codex and Droid stop asking, so a worker's gated steps
+    // would never reach the user. Its Project sets its autonomy.
+    if (projectToolRole(liveSession.summary) === 'worker') {
+      emitFailure("A Project worker's autonomy is set by its Project.");
       return false;
     }
     const nextAutonomy = normalizeAutonomy(autonomy);

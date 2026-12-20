@@ -370,7 +370,7 @@ test('gated, unreadable and stale requests cannot be answered, and list_agents b
   assert.ok(
     list.includes('fifth') && !list.includes('sixth') && !list.includes(permission.summary),
   );
-  const answer = { task: 'T1', decision: 'allow' };
+  const answer = { task: 'T1', option: 'Postgres' };
   await call(
     'answer_agent',
     { ...answer, request_id: 'gate' },
@@ -378,7 +378,7 @@ test('gated, unreadable and stale requests cannot be answered, and list_agents b
   );
   await call('answer_agent', { ...answer, request_id: 'unknown' }, /can't read/);
   assert.equal(answers.mock.callCount(), 0);
-  await call('answer_agent', { task: 'T1', request_id: 'safe' }, /give decision/);
+  await call('answer_agent', { task: 'T1', request_id: 'safe' }, /already allowing/);
   await call('answer_agent', { task: 'T1', request_id: 'db', option: 'SQLite' }, /Postgres, MySQL/);
   await call('answer_agent', { ...answer, request_id: 'missing' }, /has no request/);
   port.answeredRequest = () => ({ by: 'user', at: Date.now() - 120_000 });
@@ -387,10 +387,7 @@ test('gated, unreadable and stale requests cannot be answered, and list_agents b
     { ...answer, request_id: 'old' },
     /answered by the user 2 minutes ago/,
   );
-  assert.match(
-    await call('answer_agent', { ...answer, request_id: 'safe' }),
-    /"answered_by":"lead"/,
-  );
+  assert.match(await call('answer_agent', { ...answer, request_id: 'db' }), /"answered_by":"lead"/);
   assert.equal(answers.mock.callCount(), 1);
 });
 

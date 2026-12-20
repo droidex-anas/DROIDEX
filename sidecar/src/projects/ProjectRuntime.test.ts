@@ -667,13 +667,6 @@ test('native worker interactions wake the lead once and retire unanswered delive
   const flush = () => projects.readFile(id, 'TEAM.md');
   const inbox = () => projects.leadRecord(id).inbox;
   const worker = new FakeFactorySession('worker', {}, h.calls);
-  const chat = {
-    cwd: h.home,
-    goal: '',
-    interactionMode: 'auto',
-    sessionPurpose: 'chat',
-    autonomy: 'medium',
-  } as const;
   h.runtime.loadQueue.set(worker.sessionId, [worker]);
   await h.handle({ type: 'session.resume', appSessionId: 'worker' });
   assert.ok(h.manager.isSessionLive('worker'));
@@ -720,6 +713,13 @@ test('native worker interactions wake the lead once and retire unanswered delive
   assert.equal((await pending).cancelled, false);
   await flush();
   assert.deepEqual(inbox(), []);
+  assert.equal(
+    runtime['leadToolPort'](id, { id: 'lead', isCurrent: () => true }).answeredRequest(
+      'worker',
+      requestId,
+    )?.by,
+    'user',
+  );
 
   const permission: PermissionRequest = {
     appSessionId: 'worker',
@@ -730,32 +730,13 @@ test('native worker interactions wake the lead once and retire unanswered delive
     canAlwaysAllow: false,
     raw: null,
   };
-  update(true);
-  const approval = interactions.requestApproval({ request: permission, confirmationType: 'exec' });
-  update(false);
-  runtime.observe({ type: 'approval.requested', request: permission });
-  await flush();
-  assert.deepEqual(
-    inbox().map(({ nativeRequest }) => nativeRequest?.requestId),
-    [permission.requestId],
+  // A step no gate holds runs once and wakes no one.
+  assert.equal(
+    await interactions.requestApproval({ request: permission, confirmationType: 'exec' }),
+    'proceed_once',
   );
-  assert.match(inbox()[0].text, /T1 \(W1\) is asking for permission .*Run check: pwd/);
-  await h.handle({
-    type: 'approval.respond',
-    appSessionId: 'worker',
-    requestId: permission.requestId,
-    outcome: 'proceed_once',
-  });
-  assert.equal(await approval, 'proceed_once');
   await flush();
   assert.deepEqual(inbox(), []);
-  assert.equal(
-    runtime['leadToolPort'](id, { id: 'lead', isCurrent: () => true }).answeredRequest(
-      'worker',
-      permission.requestId,
-    )?.by,
-    'user',
-  );
 
   const unclaimed = interactions.requestQuestion([question]);
   interactions.cancelPending();
@@ -782,31 +763,10 @@ test('native worker interactions wake the lead once and retire unanswered delive
   assert.deepEqual(await projects.claimLeadWake(id), []);
   assert.equal(projects.leadRecord(id).goalWakes, 0);
 
-  const lead = new FakeFactorySession('lead', {}, h.calls);
-  h.runtime.createQueue.push(lead);
-  await h.create({ ...chat, title: 'Lead', clientRef: 'lead-test' });
-  const leadApproval = interactions.requestApproval({
-    request: { ...permission, requestId: 'lead-approval' },
-    confirmationType: 'exec',
-  });
-  await runtime['answerWorker'](
-    'lead',
-    'worker',
-    'lead-approval',
-    { decision: 'allow' },
-    () => true,
-  );
-  assert.equal(await leadApproval, 'proceed_once');
-  await flush();
-  assert.deepEqual(inbox(), []);
-
   // A provider that closes without individual cancellation events still
   // invalidates every request tied to that worker chat.
-  for (const requestId of ['closing-approval-1', 'closing-approval-2'])
-    void interactions.requestApproval({
-      request: { ...permission, requestId },
-      confirmationType: 'exec',
-    });
+  void interactions.requestQuestion([question]);
+  void interactions.requestQuestion([{ ...question, question: 'Which color?' }]);
   await flush();
   assert.equal(inbox().length, 2);
   await h.handle({ type: 'session.close', appSessionId: 'worker' });

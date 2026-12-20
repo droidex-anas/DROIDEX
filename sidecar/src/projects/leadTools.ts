@@ -73,13 +73,7 @@ interface Assignment {
   removeUnstartedWorktree?: () => Promise<void>;
 }
 
-type Answer =
-  | { decision: 'allow' }
-  | { decision: 'deny'; text?: string }
-  | { option: string }
-  | { text: string };
-
-export type NoteDelivery = 'delivered' | 'not_delivered' | 'unconfirmed';
+type Answer = { option: string } | { text: string };
 
 /** Bound to the launching Project and lead generation, never to a model-supplied session. */
 export interface LeadToolPort {
@@ -123,11 +117,7 @@ export interface LeadToolPort {
     appSessionId: string,
     requestId: string,
   ): { by: 'user' | 'lead'; at: number } | undefined;
-  answerWorker(
-    appSessionId: string,
-    requestId: string,
-    answer: Answer,
-  ): Promise<{ noteDelivery: NoteDelivery } | undefined>;
+  answerWorker(appSessionId: string, requestId: string, answer: Answer): void;
   interruptWorker(appSessionId: string, mode: 'turn' | 'end', reason: string): Promise<void>;
   hasTranscript(appSessionId: string): Promise<boolean>;
   /** Starts a read-only rescue agent on the worker's transcript and worktree. */
@@ -180,7 +170,6 @@ const answerInput = z.object({
   task,
   worker,
   request_id: bounded(64),
-  decision: z.enum(['allow', 'deny']).optional(),
   option: bounded(200).optional(),
   text: bounded(2_000).optional().describe(PROJECT_PROSE_GUIDE),
 });
@@ -468,11 +457,7 @@ export function leadTools(
     const result = { task: id, request_id: requestId, kind: request.kind, answered_by: 'lead' };
     if (record.waiting.some((item) => item.id === requestId))
       throw new Error(`${id} has no request ${requestId}.`);
-    if (
-      canMessage(target.worker) &&
-      target.worker.pendingQuestion?.requestId === requestId &&
-      !('decision' in reply)
-    ) {
+    if (canMessage(target.worker) && target.worker.pendingQuestion?.requestId === requestId) {
       const answer = 'option' in reply ? reply.option : reply.text;
       if ('text' in reply && !answer.trim())
         throw new Error('This is a question; give option or text.');
@@ -482,22 +467,8 @@ export function leadTools(
       });
       return result;
     }
-    const delivery = await port.answerWorker(session, requestId, reply);
-    if (!delivery) return result;
-    if (delivery.noteDelivery === 'delivered') return { ...result, note_delivered: true };
-    if (delivery.noteDelivery === 'unconfirmed')
-      return {
-        ...result,
-        note_delivered: 'unconfirmed',
-        note_warning:
-          'The permission was denied, but delivery of the denial note could not be confirmed; it may have reached the worker.',
-      };
-    return {
-      ...result,
-      note_delivered: false,
-      note_warning:
-        'The denial note was not delivered to the live Auto-fix turn. The permission was denied.',
-    };
+    port.answerWorker(session, requestId, reply);
+    return result;
   }
 
   async function pullRequest(
@@ -722,7 +693,7 @@ export function leadTools(
     ),
     define(
       'answer_agent',
-      'Answer a pending worker question (for a numbered form, give one non-empty line per question in text, in order) or allow once or deny a readable, ungated permission.',
+      'Answer a pending worker question (for a numbered form, give one non-empty line per question in text, in order). DROIDEX allows a worker step no gate holds; gated steps wait for the user.',
       answerInput,
       answer,
     ),
@@ -1187,31 +1158,21 @@ export function workerModel(
 }
 
 function workerAnswer(input: z.infer<typeof answerInput>, request: Pending): Answer {
-  const { task: id, decision, option, text } = input;
-  if (request.kind === 'permission') {
-    if (request.gate === 'unreadable')
-      throw new Error(
-        `DROIDEX can't read what ${id}'s harness is asking, so it waits for the user.`,
-      );
-    if (request.gate !== 'none')
-      throw new Error(
-        `This is a gated step (${request.gate.kind}: \`${request.gate.detail}\`). It waits for the user in Waiting on you.`,
-      );
-    if (!decision) throw new Error('This is a permission request; give decision allow or deny.');
-    if (option !== undefined || (text !== undefined && decision === 'allow'))
-      throw new Error(
-        'Give only decision for a permission request, with an optional note in text for deny.',
-      );
-    return decision === 'allow' ? { decision } : { decision, text };
-  }
-  return questionAnswer(input, request.options);
+  if (request.kind === 'question') return questionAnswer(input, request.options);
+  const { gate } = request;
+  if (gate === 'unreadable')
+    throw new Error(
+      `DROIDEX can't read what ${input.task}'s harness is asking, so it waits for the user.`,
+    );
+  if (gate === 'none')
+    throw new Error('DROIDEX is already allowing this step; there is nothing to answer.');
+  throw new Error(
+    `This is a gated step (${gate.kind}: \`${gate.detail}\`). It waits for the user in Waiting on you.`,
+  );
 }
 
-function questionAnswer(
-  { decision, option, text }: z.infer<typeof answerInput>,
-  options: string[],
-): Answer {
-  if (decision !== undefined || (option !== undefined && text !== undefined))
+function questionAnswer({ option, text }: z.infer<typeof answerInput>, options: string[]): Answer {
+  if (option !== undefined && text !== undefined)
     throw new Error('This is a question; give option or text, not both.');
   if (option !== undefined) {
     if (!options.includes(option))

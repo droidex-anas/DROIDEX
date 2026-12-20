@@ -644,36 +644,6 @@ export class SessionInteractions {
       .map((pending) => pending.approval);
   }
 
-  async approveFor(
-    source: string,
-    target: string,
-    requestId: string,
-    decision: 'allow' | 'deny',
-    options?: { projectLead?: boolean },
-  ): Promise<boolean> {
-    const actor = this.dependencies.getLiveSession(source);
-    const live = this.dependencies.getLiveSession(target);
-    const scope = live ? this.scopes.get(live.summary.appSessionId) : undefined;
-    const pending = scope?.pendingPermissions.get(requestId);
-    if (!actor || actor.closePromise || !pending || pending.responding) return false;
-    if (
-      decision === 'allow' &&
-      (options?.projectLead
-        ? pending.approval.confirmationType === 'exit_spec_mode' ||
-          ['spec', 'mission_plan'].includes(pending.kind)
-        : !pending.approval.canApproveFor?.(actor.summary))
-    )
-      throw new Error(
-        'DROIDEX cannot approve this request within your autonomy. Ask the user one question to approve it in the thread.',
-      );
-    const landed = await this.respondToApproval(
-      target,
-      requestId,
-      decision === 'allow' ? 'proceed_once' : 'refuse',
-    );
-    return landed && this.dependencies.getLiveSession(target) === live;
-  }
-
   hasPending(appSessionId: string): boolean {
     const scope = this.scopes.get(appSessionId);
     return Boolean(

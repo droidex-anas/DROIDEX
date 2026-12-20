@@ -1,12 +1,7 @@
 // How DROIDEX's autonomy levels and approval cards meet Codex's approval
 // protocol: the sandbox a thread and a turn run under, the decision sent back
 // for an approval request, and the answers sent back for a mid-turn question.
-import type {
-  Autonomy,
-  PermissionKind,
-  PermissionOutcome,
-  SessionSummary,
-} from '@droidex/protocol';
+import type { Autonomy, PermissionKind, PermissionOutcome } from '@droidex/protocol';
 import type { ProjectRole } from '../../projects/projectMcpPolicy.js';
 import { nextInteractionRequestId, type ProviderInteractions } from '../interactions.js';
 import { objectValue } from '../../values.js';
@@ -77,7 +72,6 @@ export interface CodexApproval {
   // ineligible for one.
   signature?: string;
   raw: CommandApproval | FileChangeApproval | PermissionsApproval;
-  canApproveFor?: (actor: SessionSummary) => boolean;
 }
 
 interface PermissionsApproval {
@@ -168,7 +162,6 @@ async function decideApproval(
     },
     confirmationType: approval.kind,
     ...(approval.signature ? { signature: approval.signature } : {}),
-    ...(approval.canApproveFor ? { canApproveFor: approval.canApproveFor } : {}),
   });
   return approvalDecision(outcome);
 }
@@ -231,7 +224,6 @@ export class OpenPrompts {
     client: Pick<AppServerClient, 'onRequest' | 'onNotification'>,
     fileDetail: (itemId: string) => FileChangeDetail | undefined,
     canAutoApprove: (approval: CodexApproval) => boolean,
-    ownerCanApproveEdits: (request: FileChangeApproval, actor: SessionSummary) => boolean,
   ): void {
     client.onNotification('serverRequest/resolved', (params) => {
       const id = objectValue(params)?.requestId;
@@ -252,11 +244,9 @@ export class OpenPrompts {
     }));
     client.onRequest('item/fileChange/requestApproval', async (params, id) => {
       const request = params as FileChangeApproval;
-      const decision = await decide(id, {
-        ...fileChangeApproval(request, fileDetail(request.itemId)),
-        canApproveFor: (actor) => request.grantRoot == null && ownerCanApproveEdits(request, actor),
-      });
-      return { decision };
+      return {
+        decision: await decide(id, fileChangeApproval(request, fileDetail(request.itemId))),
+      };
     });
     client.onRequest('item/permissions/requestApproval', async (params, id) => {
       const request = params as PermissionsApproval;

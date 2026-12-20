@@ -135,7 +135,11 @@ settle: scope, taste, or cost beyond the plan.
 Workers run at medium autonomy, except on Claude Code: its medium is auto mode,
 whose model checker refuses every shell command while it is rate-limited, so a
 Claude Code worker runs at full access. Actions that need review still become
-Project gates.
+Project gates. When a worker's harness asks permission for a step no gate holds,
+DROIDEX allows it once and wakes no one; the gate check is the review. The
+lead answers worker questions, never permissions. A worker's composer shows its autonomy read-only, and the sidecar refuses to
+change it: at full access Codex and Droid stop asking, so gated steps would no
+longer reach the user.
 
 At most three workers run at once across the Project. Further workers queue
 in the order requested. Task order applies until a worker has started the task. Use

@@ -534,7 +534,6 @@ function promptHarness() {
     client,
     () => undefined,
     () => false,
-    () => false,
   );
   const elicit = requests.get('mcpServer/elicitation/request');
   assert.ok(elicit);
@@ -626,7 +625,6 @@ test('Codex grants only the requested permissions for the current turn unless re
     client,
     () => undefined,
     () => true,
-    () => false,
   );
   const approve = requests.get('item/permissions/requestApproval');
   const elicit = requests.get('mcpServer/elicitation/request');
@@ -687,7 +685,6 @@ test('Codex approvals retain file diffs and questions retain answer arrays', asy
   prompts.register(
     client,
     (id) => mapper.toolDetail(id),
-    () => false,
     () => false,
   );
   const approve = handlers.get('item/fileChange/requestApproval');
