@@ -107,17 +107,22 @@ the lead to use titles when writing for the user.
 
 ## Running and resolving tasks
 
-The lead uses `start_agent` to give each run a worker ID and a fresh Git
-worktree and branch. Pass `title` to give the worker a display name of two to
+The lead uses `start_agent` to give each new worker its own ID, Git worktree
+and branch. Pass `title` to give the worker a display name of two to
 four words on one line, up to 80 characters. With no title, a new worker takes
-its task's `PLAN.md` title and a paused worker keeps its current title on restart.
+its task's `PLAN.md` title and a restarted worker keeps its current title on restart.
 Use plain words that make sense on a button for both plan and worker titles.
 For example, use “Add auth tests” in place of “T2 tests” or “tester”.
-To run in another worker's checkout on the same task,
-pass `share_worktree_with`, for example `W1`. Workers sharing a checkout still
-have independent port blocks while running. Use `list_agents` to find a
-task's workers. Pass `worker` to tools such as `message_agent`, `read_handoff`
-or `set_wake` when more than one worker or branch matches.
+For a review, pass `review_of` with the builder's worker ID on the same task,
+such as `W1`, and choose a different harness. The reviewer gets a fresh worktree
+and branch at the builder's branch head. Builders commit their changes before
+reporting done. Reviewers work read-only and report their findings without
+committing or pushing. For fixes, pass `worker` with the builder's ID to restart
+the paused or done builder in its existing worktree.
+
+Use `list_agents` to find a task's workers. Pass `worker` to tools such as
+`message_agent`, `read_handoff` or `set_wake` when more than one worker or
+branch matches.
 
 In chat replies, `notify_user` updates, `ask_user` questions and options,
 `request_gate` explanations, worker reports, `resolve_task` summaries, and
@@ -161,8 +166,7 @@ Each sent report also samples the worker's checkout for the panel's file count
 (`changedFiles`). It counts paths that differ from the worktree's creation
 commit, including committed, uncommitted and untracked changes. Ignored
 untracked files are excluded. A worker started before the creation commit was
-recorded has no count. Workers sharing a worktree
-each report that checkout's count when they send a report. Zero is published
+recorded has no count. Zero is published
 when no paths differ from the base. If the checkout is missing or Git fails or
 times out, the new report clears the count. Silent handoff updates leave it
 alone. The count stays with the latest report through pause, queue, restart and

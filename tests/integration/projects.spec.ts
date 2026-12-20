@@ -66,7 +66,6 @@ test('a task with several workers lists each under it and opens the one picked',
   await task.getByRole('button', { name: 'Open Review parser changes on Claude Code' }).click();
   const detail = panel.getByTestId('project-worker-detail');
   await expect(panel.getByRole('heading', { name: 'Review parser changes' })).toBeVisible();
-  await expect(detail).toContainText('Shared withParser step 2');
   await expect(detail.getByRole('textbox', { name: 'Prompt' })).toContainText(
     'Message Review parser changes',
   );

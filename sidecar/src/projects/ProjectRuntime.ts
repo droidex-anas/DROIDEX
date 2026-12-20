@@ -909,7 +909,6 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
               taskId: id,
               workerId,
               label: task.label,
-              sharedWorktreeFrom: task.sharedWorktreeFrom,
               queue: false,
             },
             previous: task,
@@ -1537,7 +1536,6 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
       throw new Error(`Close ${input.taskId}'s previous worker chat before restarting.`);
     const task = record.tasks.find((t) => t.id === input.taskId);
     const existing = task?.workers.find((w) => w.id === input.workerId);
-    const source = existing ?? task?.workers.find((w) => w.id === input.sharedWorktreeFrom);
     let created: ThreadWorkspace | undefined;
     let started = false;
     const removeUnstartedWorktree = async () => {
@@ -1558,26 +1556,27 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
     const bindWorkspace: Bind = (assignment) =>
       bind({
         ...assignment,
-        baseCommit: created?.baseCommit ?? source?.baseCommit,
+        baseCommit: created?.baseCommit ?? existing?.baseCommit,
         ...(created && { removeUnstartedWorktree }),
       });
     this.startingWorkers.add(key);
     try {
       let workspace;
-      if (source || input.restart || input.sharedWorktreeFrom) {
+      if (existing || input.restart) {
         if (
-          !source?.worktree ||
-          !source.branch ||
-          !(await stat(source.worktree).catch(() => undefined))?.isDirectory()
+          !existing?.worktree ||
+          !existing.branch ||
+          !(await stat(existing.worktree).catch(() => undefined))?.isDirectory()
         )
           throw new Error(
-            `${source?.id ?? input.workerId}'s worktree is gone, so it cannot be continued.`,
+            `${existing?.id ?? input.workerId}'s worktree is gone, so it cannot be continued.`,
           );
-        workspace = { worktree: source.worktree, branch: source.branch };
+        workspace = { worktree: existing.worktree, branch: existing.branch };
       } else {
         created = await createThreadWorkspace({
           cwd: record.cwd,
           title: input.taskId,
+          base: input.reviewBase,
           branch: `project-${projectId.slice(0, 8)}-${input.taskId}-${input.workerId}`,
         });
         workspace = { worktree: created.cwd, branch: created.branch };
@@ -1951,7 +1950,6 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
           taskId,
           workerId,
           label: worker.label,
-          sharedWorktreeFrom: worker.sharedWorktreeFrom,
           ...launch,
           queue: this.projects.workerSlots(projectId, tasks).admission(workerId).state === 'queued',
           restart: true,

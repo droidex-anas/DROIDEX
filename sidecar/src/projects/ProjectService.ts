@@ -77,7 +77,6 @@ interface WorkerLaunch {
   label: string;
   harness: ProviderKind;
   model: string;
-  sharedWorktreeFrom?: string;
   worktree: string;
   branch: string;
   baseCommit?: string;
@@ -613,18 +612,8 @@ export class ProjectService {
       const spec = plan.tasks.find((t) => t.id === taskId);
       if (!task || !spec || task.state === 'done' || task.pendingQuestion)
         throw new Error(`${taskId} is not ready to start.`);
-      const {
-        workerId,
-        label,
-        harness,
-        model,
-        sharedWorktreeFrom,
-        worktree,
-        branch,
-        baseCommit,
-        appSessionId,
-        ports,
-      } = launch;
+      const { workerId, label, harness, model, worktree, branch, baseCommit, appSessionId, ports } =
+        launch;
       const previous = task.workers.find((w) => w.id === workerId);
       if (previous) this.assertWorkerSettled(previous);
       // Here, in the same change as the binding, so a concurrent move or start cannot slip past it.
@@ -635,7 +624,7 @@ export class ProjectService {
       if (previous !== launch.expectedWorker || (!previous && nextWorkerId(tasks) !== workerId))
         throw new Error('Worker availability changed. Try starting the task again.');
       if (previous) {
-        if (previous.state !== 'paused' && previous.state !== 'queued')
+        if (previous.state !== 'paused' && previous.state !== 'queued' && previous.state !== 'done')
           throw new Error(`${workerId} is not ready to start.`);
         if (
           (previous.harness !== harness && !launch.moved) ||
@@ -643,6 +632,9 @@ export class ProjectService {
           previous.branch !== branch
         )
           throw new Error(`${workerId} must restart on the same harness in its own worktree.`);
+        // Auto-fix may run in a done worker's chat; reserving it shares this queue.
+        if (previous.appSessionId && this.autoFixSlots.has(previous.appSessionId))
+          throw new Error(`${workerId} is fixing its pull request. Restart it once that is done.`);
       }
       const workers = workersOf(tasks);
       if (
@@ -651,25 +643,19 @@ export class ProjectService {
           workers.some((w) => w !== previous && w.appSessionId === appSessionId))
       )
         throw new Error(`${taskId} needs a worker session of its own.`);
-      if (sharedWorktreeFrom) {
-        const source = task.workers.find((w) => w.id === sharedWorktreeFrom);
-        if (
-          !source ||
-          source.pendingStart ||
-          source.worktree !== worktree ||
-          source.branch !== branch ||
-          !(await isDirectory(worktree))
-        )
-          throw new Error(
-            `${sharedWorktreeFrom} has no available worktree on ${taskId}. Choose another worker.`,
-          );
-      } else if (!previous) {
-        const other = workers.find((w) => w.worktree === worktree);
-        if (other)
-          throw new Error(
-            `${other.id} already uses this worktree. Start ${taskId} in its own worktree.`,
-          );
-      }
+      // Only Projects from before one checkout per worker share a checkout; its workers take turns.
+      const other = workers.find(
+        (w) =>
+          w !== previous &&
+          w.worktree === worktree &&
+          (w.pendingStart !== undefined ||
+            (w.state !== 'done' && w.state !== 'paused' && w.state !== 'stopped') ||
+            (w.appSessionId !== undefined && this.autoFixSlots.has(w.appSessionId))),
+      );
+      if (other)
+        throw new Error(
+          `${other.id} is still working in this checkout. Start ${workerId} once it is done.`,
+        );
       const admission = this.workerSlots(projectId, tasks, launch.skipped).admission(workerId);
       if ((admission.state === 'working') !== (appSessionId !== undefined))
         throw new Error('Worker availability changed. Try starting the task again.');
@@ -683,7 +669,6 @@ export class ProjectService {
         worktree,
         branch,
         baseCommit,
-        sharedWorktreeFrom,
         appSessionId: appSessionId ?? previous?.appSessionId,
         ports,
         state: admission.state,
@@ -734,7 +719,8 @@ export class ProjectService {
     const previous = launch.expectedWorker;
     bound.pendingStart = {
       previous:
-        previous && (previous.state === 'paused' || previous.state === 'queued')
+        previous &&
+        (previous.state === 'paused' || previous.state === 'queued' || previous.state === 'done')
           ? {
               state: previous.state,
               harness: previous.harness,
@@ -2536,7 +2522,6 @@ function view(record: ProjectRecord, folder: string): ProjectView {
             modelId,
             appSessionId,
             pullRequestUrl,
-            sharedWorktreeFrom,
             lastReport,
             reportedAt,
             changedFiles,
@@ -2551,11 +2536,10 @@ function view(record: ProjectRecord, folder: string): ProjectView {
             ...(modelId && { modelId }),
             ...(appSessionId && { appSessionId }),
             ...(pullRequestUrl && { pullRequestUrl }),
-            ...(sharedWorktreeFrom && { sharedWorktreeFrom }),
             ...(lastReport && { lastReport }),
             ...(reportedAt !== undefined && { reportedAt }),
             ...(changedFiles !== undefined && { changedFiles }),
-            ...(worktree && baseCommit && !sharedWorktreeFrom && { baseCommit }),
+            ...(worktree && baseCommit && { baseCommit }),
           }),
         ),
       };
