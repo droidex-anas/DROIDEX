@@ -505,10 +505,13 @@ test('a chat reads what the chats it started wait on the user for, but cannot ap
       summary('asking', { startedBy }),
       // Idle: what it asked before a restart has no live request behind it.
       summary('recovered', { startedBy }),
+      // A secret it asks for waits in its own chat, not in Needs You.
+      summary('secret', { startedBy }),
     ],
     approvals: ['approving'],
     questions: new Map([['asking', { appSessionId: 'asking', requestId: 'ask-1', questions }]]),
-    runningTurns: ['approving', 'asking'],
+    runningTurns: ['approving', 'asking', 'secret'],
+    blocked: ['secret'],
   });
   sidebar.needsYou.asked('approving', 'approve-approving', {
     kind: 'approval',
@@ -530,6 +533,9 @@ test('a chat reads what the chats it started wait on the user for, but cannot ap
     /waits on the user in Needs You/,
   );
   await assert.rejects(sidebar.send('starter', 'recovered', 'Status?'), /waits on the user/);
+  await assert.rejects(sidebar.send('starter', 'secret', 'Status?'), {
+    message: 'Chat secret is waiting on the user; tell them instead.',
+  });
   await assert.rejects(sidebar.mark('starter', 'recovered', 'archived'), /waiting on the user/);
   // A list SQLite cannot read holds the starter too, rather than reading as empty.
   const all = t.mock.method(NeedsYouStore.prototype, 'all', () => {
