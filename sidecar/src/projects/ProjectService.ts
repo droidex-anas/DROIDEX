@@ -344,6 +344,30 @@ export class ProjectService {
     });
   }
 
+  /**
+   * The lead's chat moved to another model and stays the lead. A failed lead
+   * carries on in it, as a restart would, so its failure item (the one
+   * without a task) goes.
+   */
+  setLeadModel(projectId: string, appSessionId: string, modelId: string): Promise<ProjectView> {
+    return this.change(async () => {
+      const record = this.record(projectId);
+      if (record.lead.appSessionId !== appSessionId)
+        throw new Error("This Project's lead changed meanwhile. Pick the model again.");
+      const lead = { ...record.lead, modelId };
+      const next =
+        record.heldLead === appSessionId
+          ? {
+              ...withoutHeldLead(record),
+              waiting: record.waiting.filter(
+                (item) => item.kind !== 'failure' || item.taskId !== undefined,
+              ),
+            }
+          : record;
+      return this.view(await this.writeLeadAfter(await this.replace({ ...next, lead })));
+    });
+  }
+
   archive(projectId: string, archived: boolean): Promise<ProjectView> {
     return this.change(async () => {
       const next = { ...this.record(projectId) };
@@ -1933,12 +1957,14 @@ export class ProjectService {
   }
 
   /**
-   * The user's answer to a "Waiting on you" item. The wake cap takes Continue
-   * or Stop; a question goes back to the lead in the user's words. A failure
-   * stays until the lead settles it, so the answer only reaches the lead. A
-   * gate is not answered here: ProjectRuntime.answerGate delivers it to the
-   * worker that asked. Closing the item and queueing the answer are one save,
-   * so neither is lost without the other.
+   * The user's answer to a "Waiting on you" item, in their own words unless
+   * it is the wake cap's Continue or Stop. The words reach the lead and close
+   * the item, except on a failure without choices, which stays until the
+   * lead settles it. Words at the wake cap continue the goal, and words on
+   * the lead's own failure let it carry on in its chat. A gate is not
+   * answered here: ProjectRuntime.answerGate delivers it to the worker that
+   * asked. Closing the item and queueing the answer are one save, so neither
+   * is lost without the other.
    */
   answer(projectId: string, waitingId: string, answer: string): Promise<void> {
     return this.change(async () => {
@@ -1950,19 +1976,23 @@ export class ProjectService {
       if (item.kind === 'wake-cap') {
         if (answer === 'Continue') return this.continued(record);
         if (answer === 'Stop') return this.stopped(record);
-        throw new Error('Answer Continue or Stop.');
       }
       const text =
         item.kind === 'question'
           ? `You asked: ${item.text}\nThe user answered: ${answer}`
           : `About: ${item.text}\nThe user said: ${answer}`;
       // Saving reconciles the task, which resumes once nothing else holds it.
-      const waiting =
-        item.kind === 'question'
-          ? record.waiting.filter((entry) => entry !== item)
-          : record.waiting;
-      const inbox = this.appendWake(record, this.leadWake('message', text));
-      await this.writeLeadAfter(await this.replace({ ...record, waiting, inbox }));
+      const stays = item.kind === 'failure' && !item.choices;
+      const answered = {
+        ...record,
+        waiting: stays ? record.waiting : record.waiting.filter((entry) => entry !== item),
+        inbox: this.appendWake(record, this.leadWake('message', text)),
+        goalWakes: item.kind === 'wake-cap' ? 0 : record.goalWakes,
+      };
+      const leadFailure = item.kind === 'failure' && item.taskId === undefined;
+      await this.writeLeadAfter(
+        await this.replace(leadFailure ? withoutHeldLead(answered) : answered),
+      );
     });
   }
 

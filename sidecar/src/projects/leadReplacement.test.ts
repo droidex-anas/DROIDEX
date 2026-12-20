@@ -50,6 +50,35 @@ test('a wake meant for a lead replaced mid-delivery goes to its replacement, not
   assert.ok(h.calls.some((call) => call.method === 'interrupt' && call.args[0] === 'lead'));
 });
 
+test("another model on the lead's harness carries on in the lead's chat", async (t) => {
+  const { h, runtime, projects, id, historyLoaded } = await projectRuntime();
+  t.after(async () => {
+    runtime.close();
+    await projects.rename(id, 'Release');
+    await h.dispose();
+  });
+  const lead = new FakeFactorySession('lead', {}, h.calls);
+  h.runtime.createQueue.push(lead);
+  await projects.queueWake(id, { kind: 'message', text: 'Ship it' });
+  historyLoaded.resolve();
+  await runtime.start();
+  await lead.waitForPrompts(1);
+  const chat = projects.find(id)?.lead.appSessionId;
+  assert.ok(chat);
+
+  await runtime.setLead(id, { provider: 'droid', modelId: 'other-model' });
+  assert.deepEqual(projects.find(id)?.lead, {
+    provider: 'droid',
+    modelId: 'other-model',
+    appSessionId: chat,
+  });
+  assert.equal(h.manager.sessionSummary(chat)?.modelId, 'other-model');
+  await projects.queueWake(id, { kind: 'message', text: 'Also the changelog' });
+  await lead.waitForPrompts(2);
+  assert.match(lead.prompts[1] ?? '', /Also the changelog/);
+  assert.equal(h.runtime.createCalls.length, 1);
+});
+
 test('the first wake starts the lead with it as its first prompt, and later wakes reuse the chat', async (t) => {
   const { h, runtime, projects, id, historyLoaded, problems, served } = await projectRuntime();
   t.after(async () => {

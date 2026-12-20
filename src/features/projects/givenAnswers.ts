@@ -1,11 +1,12 @@
-import type { TranscriptEvent } from '@droidex/protocol';
+import type { ProjectWaiting, TranscriptEvent } from '@droidex/protocol';
 
-// How the sidecar passes the user's answer to a question or failure on to the
-// lead (ProjectService.answer); the two must stay in step.
+// How the sidecar passes the user's answer to a question, or their own words
+// on any other item, on to the lead (ProjectService.answer); the two must stay
+// in step.
 const ANSWERED = /^(?:You asked|About): ([\s\S]+?)\nThe user (?:answered|said): ([\s\S]+)$/;
 
 /** The words a wake passes the user's answer on to the lead in. */
-export function wakeWords(kind: 'question' | 'failure', prompt: string, answer: string): string {
+export function wakeWords(kind: ProjectWaiting['kind'], prompt: string, answer: string): string {
   return kind === 'question'
     ? `You asked: ${prompt}\nThe user answered: ${answer}`
     : `About: ${prompt}\nThe user said: ${answer}`;
