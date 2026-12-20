@@ -1,9 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { NeedsYouAnswer, NeedsYouItem } from '@droidex/protocol';
 import { ApprovalBody } from '../features/projects/ApprovalBody';
 import { useStoreDispatch, useStoreSelector, type AppState } from '../hooks/useStore';
 import { chatDisplayTitle } from '../lib/chatMetadata';
 import { settleNeedsYou } from '../lib/commands';
+import { FOCUSABLE_SELECTOR } from '../lib/focusTrap';
 import { formatRelativeTime } from '../lib/time';
 import { QuestionCard } from './AskUserInline';
 import { Card } from './ui/Card';
@@ -17,25 +18,69 @@ export default function NeedsYouList({ parentAppSessionId }: { parentAppSessionI
     sameItems,
   );
   const now = useMinuteClock();
+  const sectionRef = useRef<HTMLElement>(null);
+  const previousItems = useRef(items);
+  // An item answered while focus was in the list, and the tile around it.
+  const answered = useRef<{ id: number; tile: Element | null }>(undefined);
+  // Its entry leaves with the control that had focus, so focus moves to the
+  // entry now in its place, or the last one, or the composer; never back to
+  // the page. Focus the user moved elsewhere meanwhile stays where it is.
+  useEffect(() => {
+    const before = previousItems.current;
+    previousItems.current = items;
+    const left = answered.current;
+    if (!left || items.some((item) => item.id === left.id)) return;
+    answered.current = undefined;
+    const active = document.activeElement;
+    if (active && active !== document.body) return;
+    const index = Math.min(
+      before.findIndex((item) => item.id === left.id),
+      items.length - 1,
+    );
+    const next = sectionRef.current?.children[index];
+    const target = next
+      ? next.querySelector<HTMLElement>(FOCUSABLE_SELECTOR)
+      : left.tile?.querySelector<HTMLElement>('[role="textbox"][aria-label="Prompt"]');
+    target?.focus();
+  }, [items]);
   if (items.length === 0) return null;
   return (
     <section
+      ref={sectionRef}
       aria-label="Needs you"
       data-testid="needs-you"
       className="mx-auto flex min-w-0 max-w-transcript flex-col gap-6 pt-6"
     >
       {items.map((item) => (
-        <NeedsYouEntry key={item.id} item={item} now={now} />
+        <NeedsYouEntry
+          key={item.id}
+          item={item}
+          now={now}
+          onSettle={() => {
+            const section = sectionRef.current;
+            if (section?.contains(document.activeElement))
+              answered.current = { id: item.id, tile: section.closest('[data-tile-id]') };
+          }}
+        />
       ))}
     </section>
   );
 }
 
-function NeedsYouEntry({ item, now }: { item: NeedsYouItem; now: number }) {
+function NeedsYouEntry({
+  item,
+  now,
+  onSettle,
+}: {
+  item: NeedsYouItem;
+  now: number;
+  onSettle: () => void;
+}) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const settle = (answer: NeedsYouAnswer) => {
     if (busy) return;
+    onSettle();
     setBusy(true);
     setError(undefined);
     // On success the item leaves the list, and this entry with it.
