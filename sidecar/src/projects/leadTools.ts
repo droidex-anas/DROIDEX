@@ -189,7 +189,7 @@ const planInput = z.object({
           ),
           owner: text(WORKER_LABEL_LIMIT),
           harness,
-          order: z.number().int().min(1),
+          order: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER),
           reviews: task.optional(),
           done_when: text(300),
           assumptions: z.array(line(200)).max(10),
@@ -843,10 +843,11 @@ export function leadTools(
               (task?.workers ?? []).map(async (worker) => {
                 const updatedAt = await projects.handoffTime(projectId, id, worker.id);
                 current(record);
-                // A done task's checkouts no longer matter, so skip their git reads.
+                // A done task's checkouts no longer matter: no git reads, and no staleness to report.
                 const stale =
-                  task?.state !== 'done' &&
-                  (await handoffStaleness(record, worker, updatedAt)) !== null;
+                  task?.state === 'done'
+                    ? undefined
+                    : (await handoffStaleness(record, worker, updatedAt)) !== null;
                 current(record);
                 const live = port.worker(worker.id, worker.appSessionId);
                 return {

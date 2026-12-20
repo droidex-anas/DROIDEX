@@ -268,7 +268,8 @@ export class ProjectStore {
     }
     // A file that fails the schema stays on disk untouched for a person to look at.
     // Drop what older records may carry and DROIDEX no longer keeps: the lead's wake
-    // count and wake-limit card, and the checkout a worker shared.
+    // count and wake-limit card, and the checkout a worker shared. Remove this when
+    // upgrades from 1.7.16 and earlier are no longer supported.
     const records: ProjectRecord[] = recordsSchema.parse(
       JSON.parse(json, (key, value: unknown) => {
         if (key === 'goalWakes' || key === 'sharedWorktreeFrom') return undefined;

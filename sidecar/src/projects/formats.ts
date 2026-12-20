@@ -160,7 +160,7 @@ export function parsePlan(text: string): Parsed<ProjectPlan> {
       problems.push(
         `${id} needs a "harness:" line naming one of ${PROVIDER_KINDS.join(', ')}; it has "${values.get('harness') ?? ''}".`,
       );
-    if (!order || !/^[1-9]\d*$/.test(order))
+    if (!order || !/^[1-9]\d*$/.test(order) || !Number.isSafeInteger(Number(order)))
       problems.push(`${id} needs an "order:" line with a whole number from 1.`);
     if (reviews !== undefined && !TASK_ID.test(reviews))
       problems.push(`${id}: "reviews:" names one task id, such as T1.`);
