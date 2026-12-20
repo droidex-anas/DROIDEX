@@ -153,12 +153,11 @@ export class NeedsYou {
     return !rows || rows.some((row) => row.source === appSessionId || row.parent === appSessionId);
   }
 
-  /** Whether the user, not another chat, has to answer this chat; assumed so for a child chat while the store cannot be read. */
-  waitsOnUser(appSessionId: string): boolean {
+  /** Whether the user, not another chat, has to answer this chat: listed here, or assumed for a child chat while the store cannot be read. */
+  waitsOnUser(appSessionId: string): 'listed' | 'assumed' | false {
     const rows = this.withStore(undefined, (store) => this.shown(store));
-    return rows
-      ? rows.some((row) => row.source === appSessionId)
-      : this.parentOf(appSessionId) !== undefined;
+    if (!rows) return this.parentOf(appSessionId) === undefined ? false : 'assumed';
+    return rows.some((row) => row.source === appSessionId) ? 'listed' : false;
   }
 
   items(): NeedsYouItem[] {

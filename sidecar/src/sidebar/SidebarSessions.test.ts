@@ -542,6 +542,10 @@ test('a chat reads what the chats it started wait on the user for, but cannot ap
     throw new Error('database is locked');
   });
   await assert.rejects(sidebar.mark('recovered', 'starter', 'archived'), /stays in the sidebar/);
+  // It still holds a send to a chat the starter started, without claiming a listed item.
+  await assert.rejects(sidebar.send('starter', 'secret', 'Status?'), {
+    message: 'Chat secret is waiting on the user; tell them instead.',
+  });
   all.mock.restore();
   assert.deepEqual(calls, []);
   assert.deepEqual(await listed(), ['approving', 'asking', 'recovered']);

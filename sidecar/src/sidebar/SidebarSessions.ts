@@ -445,9 +445,12 @@ export class SidebarSessions {
   ) {
     const { row } = chat;
     // What it asked before a restart waits in Needs You too, with no live request.
-    if (this.needsYou.waitsOnUser(row.appSessionId))
+    const waits = this.needsYou.waitsOnUser(row.appSessionId);
+    if (waits)
       throw new Error(
-        `${row.title} waits on the user in Needs You. Only they can approve or answer it; tell them instead.`,
+        waits === 'listed'
+          ? `${row.title} waits on the user in Needs You. Only they can approve or answer it; tell them instead.`
+          : `${row.title} is waiting on the user; tell them instead.`,
       );
     const question = row.status === 'input' ? row.question : undefined;
     // A chat that another chat started takes its answers only from the user,
