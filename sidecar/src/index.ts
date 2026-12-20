@@ -175,6 +175,7 @@ const server = startBridgeServer({
     server.broadcast({ type: 'pr_autofix.snapshot', prAutoFixWatches: prAutoFix.snapshot() });
   },
   workingSessionCount: () => manager.workingSessionCount(),
+  reportWakesDue: () => manager.reportWakesDue(),
   getProfileUsage: async () => {
     await usageSessions.queue([], true);
     return await usage.snapshot();
@@ -584,6 +585,9 @@ server.ready
     setImmediate(() => {
       if (shuttingDown) return;
       manager.sessionFiles.start();
+      void manager.resumeReports().catch((error: unknown) => {
+        console.error('Chat reports could not resume:', errMsg(error));
+      });
       void manager
         .whenSessionsKnown()
         .then(() => {

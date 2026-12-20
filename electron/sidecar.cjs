@@ -125,7 +125,8 @@ function createSidecarSupervisor(options) {
     return stopping !== null;
   }
 
-  async function workingSessionCount() {
+  // A windowless sidecar also waits for the chats a report is about to wake.
+  async function workingSessionCount({ includeReportWakes = false } = {}) {
     // A sidecar coming up may resume the agents an earlier run left working.
     if (lifecycle === 'starting' || lifecycle === 'restarting') {
       throw new Error('The sidecar is starting and cannot report its work yet.');
@@ -139,11 +140,11 @@ function createSidecarSupervisor(options) {
       timeoutMs: heartbeatTimeoutMs,
     });
     if (activeRun !== run) throw new Error('The sidecar stopped before reporting its work.');
-    const count = health?.workingSessions;
-    if (!Number.isSafeInteger(count) || count < 0) {
+    const counts = [health?.workingSessions, includeReportWakes ? health?.reportWakesDue : 0];
+    if (!counts.every((count) => Number.isSafeInteger(count) && count >= 0)) {
       throw new Error('Sidecar health did not report its working sessions.');
     }
-    return count;
+    return counts[0] + counts[1];
   }
 
   function start() {

@@ -460,10 +460,16 @@ export class SessionManager {
       canOpenSessionInBackground(summary, this.registry, this.lineage),
     generation: (id) => this.chatGeneration(id),
     isProjectSession: (id) => this.isProjectSession(id),
-    endReports: (id, starter) => {
+    coPilot: (id, starter) => {
       const binding = this.sessionSummary(id)?.startedBy;
-      if (binding?.by !== 'chat' || binding.appSessionId !== starter || !binding.reportBack) return;
-      const patch = { startedBy: { ...binding, reportBack: false } };
+      if (
+        binding?.by !== 'chat' ||
+        binding.appSessionId !== starter ||
+        !binding.reportBack ||
+        binding.coPiloted
+      )
+        return;
+      const patch = { startedBy: { ...binding, coPiloted: true as const } };
       if (!this.registry.updateSummary(id, patch, { touchActivity: false }))
         void this.registry.updateStoredSummary(id, patch).catch((error: unknown) => {
           this.emitError({ appSessionId: id, message: errMsg(error) });
@@ -1029,7 +1035,7 @@ export class SessionManager {
       },
       emitError,
     });
-    // A spoken turn takes a chat over as a typed one does.
+    // A spoken turn co-pilots a chat as a typed one does.
     const userPrompted = (id: string) => {
       this.sidebarSessions.reports.userMessage(id);
       options.onUserPrompt?.(id);
@@ -1306,6 +1312,12 @@ export class SessionManager {
     return this.sessionFiles.whenBootReconciled();
   }
 
+  /** Delivers the chat reports the last run left undelivered, once every chat is known. */
+  async resumeReports(): Promise<void> {
+    await this.whenSessionsKnown();
+    if (!this.shutdownStarted) this.sidebarSessions.reports.start();
+  }
+
   appSessionIds(): string[] {
     return this.history.appSessionIds();
   }
@@ -1372,6 +1384,11 @@ export class SessionManager {
     return (
       sessions + this.compaction.historicalCompactionCount() + this.childSessions.counts().working
     );
+  }
+
+  /** Chats a report is about to wake. They keep a windowless sidecar running, but a quit need not ask: the reports survive it. */
+  reportWakesDue(): number {
+    return this.sidebarSessions.reports.wakesDue();
   }
 
   async runtimeSnapshot(): Promise<BridgeRuntimeSnapshot> {
@@ -3098,7 +3115,7 @@ export class SessionManager {
 
   private async performShutdown(): Promise<void> {
     this.spawnedChats.userStopped();
-    this.sidebarSessions.close();
+    const closingReports = this.sidebarSessions.close();
     this.startupCatalogDeferral.cancel();
     this.shutdownController.abort();
     this.factorySettingsWatch?.close();
@@ -3124,6 +3141,8 @@ export class SessionManager {
     await stoppingCleanup;
     await run(() => this.sessionFiles.close());
     await closingSessions;
+    // Closing the sessions settles any report delivery's receipt.
+    await run(() => closingReports);
     await run(() => this.childSessions.shutdown());
     await run(() => this.runtime.shutdown?.());
     // After closeAll: every session's close is what kills its processes.

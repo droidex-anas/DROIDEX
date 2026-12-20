@@ -43,8 +43,10 @@ const LEGACY_LEAD_GUIDE =
 
 const MESSAGE_HEAD = /^(.+?)\s*\((?:thread|chat) [^)]+\):\s*$/;
 const OUTSIDE_MESSAGE_HEAD = /^(Message from .+ outside DROIDEX):\s*$/;
-// "<title> (chat <id>) finished, <n> lines:" and exactly n lines of reply or error.
-const REPORT_HEAD = /^(.+) \(chat [^)]+\) (finished|failed), (\d+) lines?:$/;
+// "<title> (chat <id>) finished, <n> lines:" and exactly n lines of reply or error;
+// a chat the user also wrote in adds ", co-piloted by the user" before the count.
+const REPORT_HEAD =
+  /^(.+) \(chat [^)]+\) (finished|failed)(?:, co-piloted by the user)?, (\d+) lines?:$/;
 const CHAT_ID = / \(chat [^)]+\)$/;
 
 export interface ChatNotice {

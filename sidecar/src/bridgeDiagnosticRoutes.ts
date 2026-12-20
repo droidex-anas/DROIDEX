@@ -8,6 +8,7 @@ interface BridgeDiagnosticRouteOptions {
   port: number;
   transport: () => { generation: string; lastSeq: number };
   workingSessionCount: () => number;
+  reportWakesDue: () => number;
 }
 
 /** Token-gated process diagnostics served beside the bridge websocket. */
@@ -36,6 +37,7 @@ function serveHealth(
       lastSeq: transport.lastSeq,
       eventLoopDelayMs: hotPathMetrics.eventLoopMeanMs(),
       workingSessions: options.workingSessionCount(),
+      reportWakesDue: options.reportWakesDue(),
     }),
   );
   return true;

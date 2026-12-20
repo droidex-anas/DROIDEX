@@ -77,6 +77,8 @@ export function startBridgeServer(options: {
   getSnapshot?: () => Promise<BridgeRuntimeSnapshot> | BridgeRuntimeSnapshot;
   // Electron reads it from /health to warn before a quit stops working agents.
   workingSessionCount?: () => number;
+  // Electron keeps a windowless sidecar running for these too.
+  reportWakesDue?: () => number;
   getProfileUsage?: () => unknown;
   library?: LibraryService;
   onChildHistoryWatch?: (
@@ -123,6 +125,7 @@ export function startBridgeServer(options: {
           return { generation: queue.generation, lastSeq: queue.lastSeq };
         },
         workingSessionCount: () => options.workingSessionCount?.() ?? 0,
+        reportWakesDue: () => options.reportWakesDue?.() ?? 0,
       })
     )
       return;
