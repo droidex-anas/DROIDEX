@@ -139,7 +139,7 @@ export type ProjectWaiting = {
   createdAt: number;
 } & (
   | {
-      kind: 'question' | 'wake-cap';
+      kind: 'question';
       taskId?: string;
       workerId?: string;
       options: string[];
@@ -169,15 +169,13 @@ export interface ProjectRecord {
   /** A UUID, which also names the Project folder. */
   id: string;
   name: string;
-  /** The user's words, verbatim. A new goal resets `goalWakes`. */
+  /** The user's words, verbatim. */
   goal: string;
   cwd: string;
   lead: ProjectLead;
   /** Replaced leads that had a chat, oldest first. */
   earlierLeads?: StartedLead[];
   tasks: ProjectTask[];
-  /** Lead wakes spent on the current goal. */
-  goalWakes: number;
   /** Wakes the lead set, which fire into `inbox`. */
   wakes: ProjectWake[];
   /** Wakes waiting for a lead turn, oldest first. */

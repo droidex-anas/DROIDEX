@@ -163,8 +163,6 @@ test('the first wake starts the lead with it as its first prompt, and later wake
   await sent;
   await h.waitForIdle();
   assert.equal(lead.prompts.length, 3);
-  await projects.readFile(id, 'TEAM.md');
-  assert.equal(projects.leadRecord(id).goalWakes, 3);
   assert.equal(h.runtime.createCalls.length, 1);
   assert.deepEqual(problems, []);
 });

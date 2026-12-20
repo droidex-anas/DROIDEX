@@ -65,8 +65,7 @@ export type ProjectWorkerView = z.infer<typeof projectWorkerViewSchema>;
 
 export type ProjectTaskView = z.infer<typeof projectTaskViewSchema>;
 
-/** `wake-cap` is the one item the lead's wake cap raises; it takes Continue, Stop or the user's words. */
-export const PROJECT_WAITING_KINDS = ['question', 'gate', 'failure', 'wake-cap'] as const;
+export const PROJECT_WAITING_KINDS = ['question', 'gate', 'failure'] as const;
 
 /** Something the Project cannot move past without the user. */
 export type ProjectWaiting = z.infer<typeof projectWaitingSchema>;

@@ -35,7 +35,6 @@ type Projects = Pick<
   | 'firePullRequestWake'
   | 'notePullRequest'
   | 'admitAutoFix'
-  | 'recordLeadTurn'
   | 'claimLeadWake'
   | 'isLeadWakeCurrent'
   | 'settleLeadWake'
@@ -218,7 +217,7 @@ export class ProjectWakeQueue {
     let receipt: AutomationDeliveryReceipt = { status: 'cancelled' };
     if (record && wakes.length && isCurrent()) {
       try {
-        receipt = await this.lead.deliver(projectId, wakePrompt(record, wakes), isCurrent);
+        receipt = await this.lead.deliver(projectId, wakePrompt(wakes), isCurrent);
       } catch (error) {
         receipt = { status: 'unavailable', error: describe(error) };
       }
@@ -275,11 +274,6 @@ export class ProjectWakeQueue {
       const receipt = await this.lead.deliver(projectId, prompt, valid, true);
       if (receipt.status === 'accepted' && watch.lead === id)
         this.trackTurn(projectId, watch, receipt.settled);
-      if (receipt.status === 'accepted' || receipt.status === 'unknown') {
-        await this.projects.recordLeadTurn(projectId, id).catch((error: unknown) => {
-          this.failed(projectId, describe(error));
-        });
-      }
       return receipt;
     });
     watch.steps = attempt.then(

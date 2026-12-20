@@ -247,7 +247,6 @@ test("the lead's chat shows a wake's answer as the answered question, not as the
   };
   const wake = [
     'From DROIDEX, not the user: your Project woke you.',
-    'This is wake 2 of 30 on the current goal.',
     '',
     'The user sent a message (wake 0b6adf21-0000-4000-8000-000000000001):',
     'You asked: Which tokenizer?',
@@ -385,18 +384,16 @@ test('a reopened lead chat keeps each answer the user gave, as the answered prom
         { ...base, id: 'ask', kind: 'text', author: 'user', text: 'Rewrite the parser', ts: 1 },
         { ...base, id: 'reply', kind: 'text', text: 'Starting T2.', ts: 2 },
         kept('gate', 'T2/W2 wants to deploy: vercel --prod', 'Approve', 3),
-        kept('cap', 'The lead woke 30 times on this goal.', 'Continue', 4),
-        { ...base, id: 'wake', kind: 'text', author: 'user', text: 'Carry on', ts: 5 },
-        kept('run', 'Run a shell command', 'Allow once', 6),
+        { ...base, id: 'wake', kind: 'text', author: 'user', text: 'Carry on', ts: 4 },
+        kept('run', 'Run a shell command', 'Allow once', 5),
       ],
     },
   });
   const chat = page.getByRole('region', { name: 'Project chat' });
   const answered = chat.getByTestId('project-answered');
-  await expect(answered).toHaveCount(3);
+  await expect(answered).toHaveCount(2);
   await expect(answered.nth(0)).toContainText('Parser step 2· Approved');
-  await expect(answered.nth(1)).toContainText('Continue');
-  await expect(answered.nth(2)).toContainText('Approved');
+  await expect(answered.nth(1)).toContainText('Approved');
   await answered.nth(0).getByRole('button').click();
   await expect(answered.nth(0)).toContainText('Deploy vercel --prod');
   await expect(chat.getByText(/^Asked:/)).toHaveCount(0);

@@ -45,8 +45,8 @@ export async function projectRuntime(
       refusedTurn(appSessionId, projectTools) {
         return observer.runtime?.refusedTurn(appSessionId, projectTools);
       },
-      heardUser(appSessionId, text, kind) {
-        observer.runtime?.heardUser(appSessionId, text, kind);
+      heardUser(appSessionId, text) {
+        observer.runtime?.heardUser(appSessionId, text);
       },
     },
     onEvent: (event) => {

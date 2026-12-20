@@ -1042,13 +1042,9 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
   }
 
   /** What the user types to the lead are their words too, as a wake's messages are. */
-  heardUser(appSessionId: string, text: string, kind: 'turn' | 'steer'): void {
+  heardUser(appSessionId: string, text: string): void {
     const projectId = this.ledBy(appSessionId);
     if (!projectId || this.projects.find(projectId)?.archivedAt !== undefined) return;
-    if (kind === 'turn')
-      void this.projects.recordLeadTurn(projectId, appSessionId).catch((error: unknown) => {
-        this.failed(projectId, `Could not count the lead turn: ${errorMessage(error)}`);
-      });
     const wake = this.wakes.get(projectId) ?? { messages: [], posted: 0 };
     this.wakes.set(projectId, {
       ...wake,

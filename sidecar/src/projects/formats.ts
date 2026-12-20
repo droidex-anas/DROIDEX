@@ -109,8 +109,6 @@ function field(key: string, value: string): string {
 // PLAN.md
 
 const PLAN_KEYS = ['owner', 'harness', 'order', 'reviews', 'done when', 'assumptions'] as const;
-const MIN_TASKS = 2;
-const MAX_TASKS = 6;
 
 export function renderPlan(plan: ProjectPlan): string {
   return [
@@ -138,10 +136,7 @@ export function parsePlan(text: string): Parsed<ProjectPlan> {
   const { before, found } = sections(rest);
   const goal = fields(before, ['goal'] as const, 'PLAN.md', problems).get('goal');
   if (!goal) problems.push('PLAN.md needs a "goal:" line with the goal in the user\'s words.');
-  if (found.length < MIN_TASKS || found.length > MAX_TASKS)
-    problems.push(
-      `PLAN.md has ${String(found.length)} tasks; a plan has ${String(MIN_TASKS)} to ${String(MAX_TASKS)}. Split or merge tasks.`,
-    );
+  if (!found.length) problems.push('PLAN.md needs at least one task.');
   const tasks: ProjectPlanTask[] = [];
   for (const section of found) {
     const heading = /^## (T[1-9]\d*): (.+)$/.exec(section.heading.text);
@@ -165,7 +160,7 @@ export function parsePlan(text: string): Parsed<ProjectPlan> {
       problems.push(
         `${id} needs a "harness:" line naming one of ${PROVIDER_KINDS.join(', ')}; it has "${values.get('harness') ?? ''}".`,
       );
-    if (!order || !/^[1-9]\d*$/.test(order))
+    if (!order || !/^[1-9]\d*$/.test(order) || !Number.isSafeInteger(Number(order)))
       problems.push(`${id} needs an "order:" line with a whole number from 1.`);
     if (reviews !== undefined && !TASK_ID.test(reviews))
       problems.push(`${id}: "reviews:" names one task id, such as T1.`);
@@ -590,7 +585,6 @@ export function renderLead(record: ProjectRecord, plan: ProjectPlan | undefined)
       const target = item.workerId ? `${item.taskId}/${item.workerId}` : item.taskId;
       return `  - ${target}: ${item.text}${asked}`;
     }),
-    `goal wakes: ${String(record.goalWakes)}`,
     `inbox: ${String(record.inbox.length)}`,
     `next wake: ${nextWake(record.wakes)}`,
     PROJECT_PROSE_GUIDE,

@@ -26,8 +26,8 @@ const FROM_LEAD = 'From the lead:\n\n';
 // A restarted worker's brief opens with the sidecar's word to it (leadTools.ts),
 // which the user has no use for.
 const CONTINUING = /^You are continuing T[1-9][^\n]*\n\n/;
-const BRIEF = /^# T[1-9][0-9]?: [^\n]*\ngoal: /;
-const BRIEF_HEADING = /^# T[1-9][0-9]?: /;
+const BRIEF = /^# T[1-9][0-9]*: [^\n]*\ngoal: /;
+const BRIEF_HEADING = /^# T[1-9][0-9]*: /;
 // A brief's goal line, to its first full stop.
 const GOAL = /^goal: (.+?(?:[.!?](?=\s)|$))/m;
 // The notes the sidecar sets on its own time wakes (ProjectRuntime.ts), in

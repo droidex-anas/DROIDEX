@@ -81,9 +81,6 @@ function loadProjectRuntime(): Promise<{ projects: ProjectService; runtime: Proj
     const projects = await ProjectService.open(join(droidexUserDataDir(), 'projects'), (views) => {
       server.broadcast({ type: 'projects.snapshot', projects: views });
     });
-    projects.onGoalStop = async (appSessionId) => {
-      await prAutoFix.set({ type: 'pr_autofix.set', appSessionId, enabled: false });
-    };
     const runtime = new ProjectRuntime(
       projects,
       manager,
@@ -299,9 +296,9 @@ manager = new SessionManager(
         ) ?? false,
       refusedTurn: (appSessionId, projectTools) =>
         openProjectRuntime?.refusedTurn(appSessionId, projectTools),
-      heardUser: (appSessionId, text, kind) => {
+      heardUser: (appSessionId, text) => {
         whenProjectsOpen((runtime) => {
-          runtime.heardUser(appSessionId, text, kind);
+          runtime.heardUser(appSessionId, text);
         });
       },
     },

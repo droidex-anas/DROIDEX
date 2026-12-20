@@ -129,10 +129,7 @@ export interface LeadToolPort {
   postUpdate(kind: 'result' | 'blocker' | 'summary', text: string, taskId?: string): number;
 }
 
-const task = z
-  .string()
-  .max(3)
-  .regex(/^T[1-9][0-9]?$/, 'Use a task id from T1 to T99.');
+const task = z.string().regex(/^T[1-9][0-9]*$/, 'Use a task id such as T1.');
 const line = (max: number) =>
   bounded(max)
     .min(1)
@@ -192,15 +189,14 @@ const planInput = z.object({
           ),
           owner: text(WORKER_LABEL_LIMIT),
           harness,
-          order: z.number().int().min(1).max(6),
+          order: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER),
           reviews: task.optional(),
           done_when: text(300),
           assumptions: z.array(line(200)).max(10),
         })
         .strict(),
     )
-    .min(2)
-    .max(6),
+    .min(1),
 });
 const wakeInput = z.object({
   kind: z.enum(['time', 'pull-request', 'limit-reset']),
@@ -847,7 +843,11 @@ export function leadTools(
               (task?.workers ?? []).map(async (worker) => {
                 const updatedAt = await projects.handoffTime(projectId, id, worker.id);
                 current(record);
-                const stale = (await handoffStaleness(record, worker, updatedAt)) !== null;
+                // A done task's checkouts no longer matter: no git reads, and no staleness to report.
+                const stale =
+                  task?.state === 'done'
+                    ? undefined
+                    : (await handoffStaleness(record, worker, updatedAt)) !== null;
                 current(record);
                 const live = port.worker(worker.id, worker.appSessionId);
                 return {
@@ -919,7 +919,7 @@ export function leadTools(
     ),
     define(
       'update_plan',
-      'Replace PLAN.md with two to six tasks. After the first plan, use base_version from list_agents. If the saved plan cannot be read, the change is checked against the Project record only.',
+      'Replace PLAN.md with the full task list. Keep every task that is done or has a worker; add tasks for new work at any time. After the first plan, use base_version from list_agents. If the saved plan cannot be read, the change is checked against the Project record only.',
       planInput,
       async (input) => {
         const result = await projects.updatePlan(

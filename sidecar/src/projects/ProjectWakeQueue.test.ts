@@ -6,7 +6,7 @@ import test, { type TestContext } from 'node:test';
 
 import type { AutomationDeliveryReceipt } from '../automations/types.js';
 import { deferred } from '../testing/deferred.js';
-import { ProjectService, WAKE_CAP } from './ProjectService.js';
+import { ProjectService } from './ProjectService.js';
 import { ProjectWakeQueue } from './ProjectWakeQueue.js';
 import { ProjectStore } from './projectStore.js';
 import type { PullRequestReading } from './pullRequests.js';
@@ -139,7 +139,7 @@ test('wakes that arrive together reach the lead in one turn that says whose word
   await p.service.queueWake(p.id, { kind: 'message', text: 'ship it on Friday' });
   await p.report('T2 done');
   p.advance(COALESCE_MS);
-  await p.until(() => p.service.find(p.id)?.goalWakes === 1);
+  await p.until(() => p.service.find(p.id)?.inbox.length === 0);
 
   assert.equal(p.prompts.length, 1);
   const [prompt] = p.prompts;
@@ -166,7 +166,7 @@ test('nothing is delivered into a running lead turn; what arrived meanwhile goes
 
   p.lead.receipt = () => Promise.resolve({ status: 'accepted', settled: Promise.resolve() });
   turn.resolve();
-  await p.until(() => p.service.find(p.id)?.goalWakes === 1);
+  await p.until(() => p.service.find(p.id)?.inbox.length === 2);
   p.advance(COALESCE_MS);
   await p.until(() => p.prompts.length === 2);
   assert.match(p.prompts[1] ?? '', /second[\s\S]*third/);
@@ -216,7 +216,7 @@ test("a replaced lead's late receipt does not hold its replacement's wakes", asy
   assert.match(p.prompts[1] ?? '', /lead now[\s\S]*second/);
 });
 
-test('a busy lead keeps its wakes until it is kicked, and a refused delivery does not count', async (t) => {
+test('a busy lead keeps its wakes until it is kicked', async (t) => {
   const p = await wakeQueue(t);
   p.lead.receipt = () => Promise.resolve({ status: 'busy', retryOn: 'target' });
   await p.report('T1 done');
@@ -226,16 +226,15 @@ test('a busy lead keeps its wakes until it is kicked, and a refused delivery doe
   p.advance(10 * COALESCE_MS);
   await p.until(() => p.service.find(p.id)?.inbox.length === 2);
   assert.equal(p.prompts.length, 1);
-  assert.equal(p.service.find(p.id)?.goalWakes, 0);
 
   p.lead.receipt = () => Promise.resolve({ status: 'accepted', settled: Promise.resolve() });
   p.queue.kick(p.id);
   p.advance(COALESCE_MS);
-  await p.until(() => p.service.find(p.id)?.goalWakes === 1);
+  await p.until(() => p.service.find(p.id)?.inbox.length === 0);
   assert.match(p.prompts[1] ?? '', /T1 done[\s\S]*T2 done/);
 });
 
-test('a native request answered after claim is not dispatched or counted', async (t) => {
+test('a native request answered after claim is not dispatched', async (t) => {
   const p = await wakeQueue(t, [
     {
       id: 'T1',
@@ -260,11 +259,10 @@ test('a native request answered after claim is not dispatched or counted', async
   p.advance(COALESCE_MS);
   await p.until(() => p.service.find(p.id)?.inbox.length === 0);
   assert.deepEqual(p.prompts, []);
-  assert.equal(p.service.find(p.id)?.goalWakes, 0);
 
   await p.report('Unrelated report');
   p.advance(COALESCE_MS);
-  await p.until(() => p.service.find(p.id)?.goalWakes === 1);
+  await p.until(() => p.service.find(p.id)?.inbox.length === 0);
   assert.equal(p.prompts.length, 1);
   assert.match(p.prompts[0], /Unrelated report/);
 });
@@ -297,13 +295,11 @@ test('a native request retired during dispatch preparation is dropped and the re
   await entered.promise;
   try {
     await p.service.clearWorkerPromptWake('worker', 'question');
-    assert.equal(p.service.find(p.id)?.goalWakes, 0);
   } finally {
     proceed.resolve();
   }
   p.advance(COALESCE_MS);
   await p.until(() => p.service.find(p.id)?.inbox.length === 0);
-  assert.equal(p.service.find(p.id)?.goalWakes, 1);
   assert.equal(p.prompts.length, 1);
   assert.match(p.prompts[0], /Keep this report/);
   assert.doesNotMatch(p.prompts[0], /Which format/);
@@ -364,32 +360,6 @@ test('a wake the lead may have taken is not sent again when its removal fails to
   await p.until(() => p.prompts.length === 2);
   assert.doesNotMatch(p.prompts[1] ?? '', /ship it on Friday/);
   await p.until(() => p.service.find(p.id)?.inbox.length === 0);
-});
-
-test('at the cap the lead is held, one item asks the user, and Continue sends what was held', async (t) => {
-  const p = await wakeQueue(t);
-  for (let wake = 0; wake < WAKE_CAP; wake += 1) {
-    await p.report(`report ${String(wake)}`);
-    p.advance(COALESCE_MS);
-    await p.until(() => p.service.find(p.id)?.goalWakes === wake + 1);
-  }
-  await p.report('held one');
-  p.advance(COALESCE_MS);
-  await p.until(() => p.service.find(p.id)?.waiting.length === 1);
-  await p.report('held two');
-  p.advance(10 * COALESCE_MS);
-  await p.until(() => p.service.find(p.id)?.inbox.length === 2);
-  assert.equal(p.prompts.length, WAKE_CAP);
-  assert.deepEqual(
-    p.service.find(p.id)?.waiting.map((item) => item.kind),
-    ['wake-cap'],
-  );
-
-  await p.service.continueGoal(p.id);
-  p.advance(COALESCE_MS);
-  await p.until(() => p.prompts.length === WAKE_CAP + 1);
-  assert.match(p.prompts.at(-1) ?? '', /held one[\s\S]*held two/);
-  assert.match(p.prompts.at(-1) ?? '', /wake 1 of 10/);
 });
 
 test('a time wake fires at its time, once, and a restart catches up on one that came due while closed', async (t) => {
@@ -553,7 +523,7 @@ test('a kick that lands while a delivery awaits its busy receipt is not lost', a
   receipt.resolve({ status: 'busy', retryOn: 'target' });
   await p.until(() => p.service.find(p.id)?.inbox.length === 1);
   p.advance(COALESCE_MS);
-  await p.until(() => p.service.find(p.id)?.goalWakes === 1);
+  await p.until(() => p.service.find(p.id)?.inbox.length === 0);
   assert.equal(p.prompts.length, 2);
 });
 
@@ -603,21 +573,11 @@ test('a second pull request is read as soon as it is watched, not at the next po
   );
 });
 
-test('Auto-fix targets only the bound lead and consumes Project goal wakes', async (t) => {
+test('Auto-fix targets only the bound lead', async (t) => {
   const p = await wakeQueue(t);
   await p.service.bindLead(p.id, 'lead-a', { provider: 'droid' });
   const send = (id: string) => p.queue.autoFix(p.id, id, 'Fix CI', () => true);
   assert.equal((await send('old-lead')).status, 'cancelled');
-  for (let i = 0; i < WAKE_CAP; i++) assert.equal((await send('lead-a')).status, 'accepted');
-  assert.equal((await send('lead-a')).status, 'busy');
-  assert.equal(p.prompts.length, WAKE_CAP);
-  const cap = p.service.find(p.id)?.waiting.find((w) => w.kind === 'wake-cap');
-  assert.ok(cap);
-  let watching = 'lead-a';
-  p.service.onGoalStop = async (id) => {
-    if (watching === id) watching = '';
-  };
-  await p.service.answer(p.id, cap.id, 'Stop');
-  assert.equal(watching, '');
-  assert.equal(p.service.find(p.id)?.waiting.length, 0);
+  assert.equal((await send('lead-a')).status, 'accepted');
+  assert.deepEqual(p.prompts, ['Fix CI']);
 });
