@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { Button } from '../ui/Button';
 import { cn } from '../ui/cn';
 
@@ -20,6 +20,7 @@ export function ReportClamp({ id, children }: { id: string; children: ReactNode 
   const contentRef = useRef<HTMLDivElement>(null);
   const [expanded, setExpanded] = useState(() => opened.has(id));
   const [overflows, setOverflows] = useState<boolean | null>(null);
+  const previewId = useId();
   useEffect(() => {
     const content = contentRef.current;
     if (!content) return;
@@ -42,6 +43,7 @@ export function ReportClamp({ id, children }: { id: string; children: ReactNode 
   return (
     <div className="text-prose">
       <div
+        id={previewId}
         // Tabbing to a link under the fade opens the report, so focus never
         // lands on something the preview hides.
         onFocus={() => {
@@ -59,6 +61,7 @@ export function ReportClamp({ id, children }: { id: string; children: ReactNode 
           variant="ghost"
           size="sm"
           aria-expanded={expanded}
+          aria-controls={previewId}
           className="-ml-1.5 mt-0.5"
           onClick={() => {
             toggle(!expanded);

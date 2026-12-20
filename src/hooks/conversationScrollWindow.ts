@@ -285,9 +285,13 @@ const DISCLOSURE_SETTLE_MS = 400;
 
 /**
  * A disclosure the reader just clicked owns the viewport while it opens or
- * closes: the header they aimed at stays put instead of the feed snapping to
- * the tail or restoring a prose anchor behind their back. Captured during the
+ * closes: what they aimed at stays put instead of the feed snapping to the
+ * tail or restoring a prose anchor behind their back. Captured during the
  * click's capture phase, before React applies the toggle.
+ * A toggle under what it opens (a Show more) names that content with
+ * `aria-controls`, and the content's top holds, so it grows and shrinks below
+ * what the reader is looking at. Closing content whose top is scrolled away
+ * holds the toggle instead, so the reader stays where they were.
  */
 export function captureDisclosureAnchor(
   container: HTMLElement,
@@ -295,11 +299,25 @@ export function captureDisclosureAnchor(
   now: number,
 ): DisclosureAnchor | null {
   if (!button || !container.contains(button)) return null;
+  const element = heldContent(container, button) ?? button;
   return {
-    element: button,
-    viewportTop: button.getBoundingClientRect().top - container.getBoundingClientRect().top,
+    element,
+    viewportTop: topWithin(container, element),
     expiresAt: now + DISCLOSURE_ANCHOR_MS,
   };
+}
+
+function heldContent(container: HTMLElement, button: HTMLElement): HTMLElement | null {
+  const id = button.getAttribute('aria-controls');
+  const content = id ? button.ownerDocument.getElementById(id) : null;
+  if (!content || !container.contains(content)) return null;
+  const closingScrolledAway =
+    button.getAttribute('aria-expanded') === 'true' && topWithin(container, content) < 0;
+  return closingScrolledAway ? null : content;
+}
+
+function topWithin(container: HTMLElement, element: HTMLElement): number {
+  return element.getBoundingClientRect().top - container.getBoundingClientRect().top;
 }
 
 export type DisclosureAnchorAction =
@@ -314,9 +332,8 @@ export function touchDisclosureAnchor(anchor: DisclosureAnchor, now: number): vo
 }
 
 /**
- * The scrollTop adjustment that keeps the clicked disclosure's header at its
- * captured viewport position. `hold` when the header did not move (growth
- * landed below it), `release` when the anchor expired or its element left the
+ * The scrollTop adjustment that keeps the held element at its captured
+ * viewport position. `hold` when it did not move (growth landed below it), `release` when the anchor expired or its element left the
  * DOM, `adjust` with the pixel delta otherwise.
  */
 export function disclosureAnchorDelta(
@@ -325,9 +342,7 @@ export function disclosureAnchorDelta(
   now: number,
 ): DisclosureAnchorAction {
   if (now > anchor.expiresAt || !anchor.element.isConnected) return { mode: 'release' };
-  const viewportTop =
-    anchor.element.getBoundingClientRect().top - container.getBoundingClientRect().top;
-  const delta = viewportTop - anchor.viewportTop;
+  const delta = topWithin(container, anchor.element) - anchor.viewportTop;
   return Math.abs(delta) <= 0.5 ? { mode: 'hold' } : { mode: 'adjust', delta };
 }
 
