@@ -15,6 +15,7 @@ import {
 import { uniqueStrings } from './values.js';
 import { canonicalPath, pathWithin } from './filesystemPaths.js';
 import { isBotSummary } from './ownedSession.js';
+import type { SessionFileNativeBinding } from './sessionFileCache.js';
 import type { SessionLineageStore } from './sessionLineage.js';
 
 export interface RegisteredSession {
@@ -53,6 +54,7 @@ export type SessionSummaryPatch = Omit<Partial<SessionSummary>, IdentityField>;
 type RegistryHistory = Pick<HistoryIndex, 'summaryPatchesAndHidden'> & {
   syncSummaries(summaries: SessionSummary[]): boolean | undefined;
   durableSessionIds?: () => ReadonlySet<string>;
+  sessionNativeBindings?: () => ReadonlyMap<string, SessionFileNativeBinding>;
   flush?: () => Promise<void>;
   forgetSession?: (appSessionId: string) => void;
   readonly revision?: number;
@@ -88,6 +90,7 @@ export class SessionRegistry<TLive extends RegisteredSession> {
   private historicalSummaries = new Map<string, SessionSummary>();
   private ordinaryHistoricalSummaries = new Map<string, SessionSummary>();
   private historicalPatches = new Map<string, Partial<SessionSummary>>();
+  private historicalNativeBindings: ReadonlyMap<string, SessionFileNativeBinding> = new Map();
   private historicalBotAliases = new Set<string>();
   private hiddenHistoricalProviderSessionIds = new Set<string>();
   private readonly unownedProjectThreads = new Map<string, SessionSummary>();
@@ -211,6 +214,16 @@ export class SessionRegistry<TLive extends RegisteredSession> {
       add(summary.provider, summary.resumeId, summary.appSessionId, profile);
       for (const oldId of summary.compactedFromProviderSessionIds ?? []) {
         add(summary.provider, oldId, summary.appSessionId, profile);
+      }
+    }
+    if (includeUnclaimedExternal) {
+      for (const [providerSessionId, binding] of this.historicalNativeBindings) {
+        if (!binding.botOwned && !this.historicalBotAliases.has(providerSessionId)) continue;
+        const appSessionId =
+          this.historicalPatches.get(providerSessionId)?.appSessionId ?? providerSessionId;
+        const profile = binding.provider === 'droid' ? binding.droidProfile : undefined;
+        add(binding.provider, providerSessionId, appSessionId, profile);
+        add(binding.provider, binding.resumeId, appSessionId, profile);
       }
     }
     return ({ provider, nativeSessionId, droidProfile }) =>
@@ -499,8 +512,14 @@ export class SessionRegistry<TLive extends RegisteredSession> {
       canonicalCwds,
     );
 
+    const nativeBindings = this.dependencies.history.sessionNativeBindings?.() ?? new Map();
     this.historicalPatches = patches;
-    this.historicalBotAliases = collectBotAliases(patches.values(), summaries.values());
+    this.historicalNativeBindings = nativeBindings;
+    this.historicalBotAliases = collectBotAliases(
+      patches.values(),
+      summaries.values(),
+      nativeBindings,
+    );
     this.hiddenHistoricalProviderSessionIds = hiddenProviderSessionIds;
     this.ordinaryHistoricalSummaries = ordinarySummaries;
     this.historicalSummaries = summaries;
@@ -631,6 +650,7 @@ function addBotAliases(target: Set<string>, summary: Partial<SessionSummary>): v
 function collectBotAliases(
   patches: Iterable<Partial<SessionSummary>>,
   summaries: Iterable<SessionSummary>,
+  nativeBindings: ReadonlyMap<string, SessionFileNativeBinding>,
 ): Set<string> {
   const aliases = new Set<string>();
   for (const patch of patches) {
@@ -638,6 +658,12 @@ function collectBotAliases(
   }
   for (const summary of summaries) {
     if (isBotSummary(summary)) addBotAliases(aliases, summary);
+  }
+  for (const [providerSessionId, binding] of nativeBindings) {
+    if (binding.botOwned || aliases.has(providerSessionId)) {
+      aliases.add(providerSessionId);
+      if (binding.resumeId) aliases.add(binding.resumeId);
+    }
   }
   return aliases;
 }

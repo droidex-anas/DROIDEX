@@ -18,6 +18,7 @@ const CACHE_COLUMNS = [
   'settings_mtime_ms',
   'summary_json',
   'launch_settings_json',
+  'native_binding_json',
 ];
 
 const METADATA_COLUMNS = [
@@ -62,7 +63,8 @@ export function initializeSessionFileCacheSchema(db: DatabaseSync): void {
       size_bytes INTEGER NOT NULL,
       settings_mtime_ms REAL,
       summary_json TEXT,
-      launch_settings_json TEXT
+      launch_settings_json TEXT,
+      native_binding_json TEXT
     );
     CREATE TABLE IF NOT EXISTS session_file_cache_metadata (
       id INTEGER PRIMARY KEY CHECK (id = 1),

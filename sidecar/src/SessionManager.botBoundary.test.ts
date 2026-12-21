@@ -3,10 +3,10 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import type { ClientCommand, PrAutoFixWatch, ServerEvent } from '@droidex/protocol';
-import { droidexUserDataDir } from './droidexPaths.js';
+import { droidexUserDataDir, providerSessionsDir } from './droidexPaths.js';
 import { HistoryIndex } from './history.js';
 import { LiveRuntimeJournal, liveRuntimeJournalPath } from './liveRuntimeJournal.js';
-import { ordinaryEvent } from './ownedSession.js';
+import { ordinaryEvent, prWatchesWhenSessionsKnown } from './ownedSession.js';
 import { persistTestSummaries } from './testing/historyPersistenceFixture.js';
 import {
   chatCommand,
@@ -418,4 +418,130 @@ test('a live Bot session neither emits Bot-scoped skill updates nor lends its ru
     ),
     false,
   );
+});
+
+test('a restored Codex Bot transcript with a distinct native resumeId and no display summary is skipped in native discovery and refused before indexing on import', async (t) => {
+  const previousCodexHome = process.env.CODEX_HOME;
+  delete process.env.CODEX_HOME;
+  const h = createSessionManagerTestContext();
+  t.after(async () => {
+    await h.dispose();
+    if (previousCodexHome === undefined) delete process.env.CODEX_HOME;
+    else process.env.CODEX_HOME = previousCodexHome;
+  });
+
+  const botTranscriptUuid = 'bot-codex-transcript-uuid';
+  const botResumeId = '019d0000-0000-7000-8000-000000000b07';
+  const ordinaryResumeId = '019d0000-0000-7000-8000-000000000001';
+
+  const codexDir = path.join(h.home, '.codex', 'sessions', '2026', '04');
+  mkdirSync(codexDir, { recursive: true });
+  for (const [id, promptText] of [
+    [botResumeId, 'Secret Bot Codex Thread'],
+    [ordinaryResumeId, 'Ordinary Codex Thread'],
+  ] as const) {
+    writeFileSync(
+      path.join(codexDir, `rollout-${id}.jsonl`),
+      `${JSON.stringify({ type: 'session_meta', payload: { id, cwd: '/tmp' } })}\n` +
+        `${JSON.stringify({
+          type: 'response_item',
+          payload: {
+            type: 'message',
+            role: 'user',
+            content: [{ type: 'input_text', text: promptText }],
+          },
+        })}\n`,
+    );
+  }
+
+  // Restored Codex Bot transcript with a distinct resumeId and no prompt, so it has no display summary.
+  const sessionsDir = providerSessionsDir();
+  mkdirSync(sessionsDir, { recursive: true });
+  writeFileSync(
+    path.join(sessionsDir, `${botTranscriptUuid}.jsonl`),
+    `${JSON.stringify({
+      type: 'session_start',
+      id: botTranscriptUuid,
+      provider: 'codex',
+      resumeId: botResumeId,
+      title: 'Restored Codex Bot',
+      cwd: '/tmp',
+      sessionPurpose: 'bot',
+    })}\n`,
+  );
+
+  await h.whenSessionHistoryReady();
+
+  assert.equal(h.manager.sessionSummary(botTranscriptUuid), undefined);
+  assert.equal(h.manager.sessionSummary(botResumeId), undefined);
+  assert.equal(h.manager.isBotSession(botTranscriptUuid), true);
+  assert.equal(h.manager.isBotSession(botResumeId), true);
+
+  await h.handle({ type: 'sessions.listNative', requestId: 'native-list-bot', provider: 'codex' });
+  const listed = h.events.findLast(
+    (event) => event.type === 'sessions.nativeList' && event.requestId === 'native-list-bot',
+  );
+  assert.ok(listed?.type === 'sessions.nativeList');
+  assert.deepEqual(
+    listed.sessions.map((session) => session.nativeSessionId),
+    [ordinaryResumeId],
+  );
+  assert.equal(
+    listed.sessions.some((session) => session.title.includes('Secret Bot Codex Thread')),
+    false,
+  );
+
+  await h.handle({
+    type: 'sessions.importNative',
+    requestId: 'native-import-bot',
+    provider: 'codex',
+    nativeSessionId: botResumeId,
+  });
+  const imported = h.events.findLast(
+    (event) => event.type === 'sessions.nativeImported' && event.requestId === 'native-import-bot',
+  );
+  assert.ok(imported?.type === 'sessions.nativeImported');
+  assert.equal(imported.ok, false);
+  assert.match(imported.message, /Bot manages this chat/);
+  assert.deepEqual(h.history.targetedReconcileCalls, []);
+});
+
+test('startup and reconnect PR watch snapshot paths publish only after successful boot reconciliation', async () => {
+  const sampleWatch: PrAutoFixWatch = {
+    appSessionId: 'chat',
+    repoCwd: '/tmp/repo',
+    enabled: true,
+    prUrl: 'https://github.com/org/repo/pull/1',
+    prNumber: 1,
+    status: 'watching',
+    wakesUsed: 0,
+    maxWakes: 3,
+  };
+
+  let snapshotReads = 0;
+  const readSnapshot = (): PrAutoFixWatch[] => {
+    snapshotReads += 1;
+    return [sampleWatch];
+  };
+
+  // Failed history reconciliation: neither reconnect (getSnapshot) nor startup (onWindowConnected) publishes.
+  const failedReconcile = () => Promise.reject(new Error('boot reconcile failed'));
+  const reconnectAfterFailure = await prWatchesWhenSessionsKnown(failedReconcile, readSnapshot);
+  const startupAfterFailure = await prWatchesWhenSessionsKnown(failedReconcile, readSnapshot);
+  assert.equal(reconnectAfterFailure, undefined);
+  assert.equal(startupAfterFailure, undefined);
+  assert.equal(snapshotReads, 0);
+
+  // Successful history reconciliation: both paths read and publish PR watches only after boot settles.
+  let releaseBoot!: () => void;
+  const bootGate = new Promise<void>((resolve) => {
+    releaseBoot = resolve;
+  });
+  const pendingReconnect = prWatchesWhenSessionsKnown(() => bootGate, readSnapshot);
+  const pendingStartup = prWatchesWhenSessionsKnown(() => bootGate, readSnapshot);
+  assert.equal(snapshotReads, 0);
+  releaseBoot();
+  assert.deepEqual(await pendingReconnect, [sampleWatch]);
+  assert.deepEqual(await pendingStartup, [sampleWatch]);
+  assert.equal(snapshotReads, 2);
 });

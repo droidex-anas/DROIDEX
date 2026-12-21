@@ -5,7 +5,13 @@
  * derived database directly.
  */
 import type { DatabaseSync, StatementSync } from 'node:sqlite';
-import type { ReasoningEffort, SessionSummary } from '@droidex/protocol';
+import {
+  DROID_PROFILES,
+  PROVIDER_KINDS,
+  type DroidProfile,
+  type ReasoningEffort,
+  type SessionSummary,
+} from '@droidex/protocol';
 import {
   parseCachedSessionSummary,
   SESSION_FILE_REASONING_EFFORTS,
@@ -18,6 +24,13 @@ import { initializeSessionFileCacheSchema } from './sessionFileCacheSchema.js';
 export interface SessionFileLaunchSettings {
   modelId: string;
   reasoningEffort?: ReasoningEffort;
+}
+
+export interface SessionFileNativeBinding {
+  provider: SessionSummary['provider'];
+  resumeId?: string;
+  droidProfile?: DroidProfile;
+  botOwned?: true;
 }
 
 export interface SessionFileStat {
@@ -51,6 +64,7 @@ export interface SessionFileCacheEntry extends SessionFileStat {
   // history, so reconciles skip it until its freshness key changes.
   summary: SessionSummary | null;
   launchSettings?: SessionFileLaunchSettings;
+  nativeBinding?: SessionFileNativeBinding;
 }
 
 // Everything one session file contributes to the cache. Summary and launch
@@ -60,6 +74,7 @@ export interface SessionFileCacheEntry extends SessionFileStat {
 export interface SessionFileSummary {
   summary: SessionSummary | null;
   launchSettings?: SessionFileLaunchSettings;
+  nativeBinding?: SessionFileNativeBinding;
 }
 
 export interface SessionFileReconciliation {
@@ -98,14 +113,15 @@ interface StoredSessionFileRow extends Record<string, unknown> {
   settings_mtime_ms: unknown;
   summary_json: unknown;
   launch_settings_json: unknown;
+  native_binding_json: unknown;
 }
 
 const UPSERT_SESSION_FILE = `
   INSERT INTO session_file_cache (
     provider_session_id, path, birthtime_ms, mtime_ms, size_bytes, settings_mtime_ms,
-    summary_json, launch_settings_json
+    summary_json, launch_settings_json, native_binding_json
   )
-  VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
   ON CONFLICT(provider_session_id) DO UPDATE SET
     path = excluded.path,
     birthtime_ms = excluded.birthtime_ms,
@@ -113,7 +129,8 @@ const UPSERT_SESSION_FILE = `
     size_bytes = excluded.size_bytes,
     settings_mtime_ms = excluded.settings_mtime_ms,
     summary_json = excluded.summary_json,
-    launch_settings_json = excluded.launch_settings_json
+    launch_settings_json = excluded.launch_settings_json,
+    native_binding_json = excluded.native_binding_json
 `;
 const REMOVE_SESSION_FILE = 'DELETE FROM session_file_cache WHERE provider_session_id = ?';
 const READ_REVISION = 'SELECT revision FROM session_file_cache_metadata WHERE id = 1';
@@ -314,11 +331,13 @@ export class SessionFileCache {
         ? this.files.get(providerSessionId)
         : undefined;
     const launchSettings = parsed.launchSettings ?? retained?.launchSettings;
+    const nativeBinding = parsed.nativeBinding ?? retained?.nativeBinding;
     return {
       providerSessionId,
       ...file,
       summary: parsed.summary ?? retained?.summary ?? null,
       ...(launchSettings ? { launchSettings } : {}),
+      ...(nativeBinding ? { nativeBinding } : {}),
     };
   }
 
@@ -440,7 +459,7 @@ export class SessionFileCache {
     const rows = this.db
       .prepare(
         `SELECT provider_session_id, path, birthtime_ms, mtime_ms, size_bytes,
-                settings_mtime_ms, summary_json, launch_settings_json
+                settings_mtime_ms, summary_json, launch_settings_json, native_binding_json
          FROM session_file_cache`,
       )
       .all() as StoredSessionFileRow[];
@@ -458,7 +477,8 @@ export class SessionFileCache {
       }
       const summary = parseCachedSessionSummary(record.summary_json);
       const launchSettings = parseLaunchSettings(record.launch_settings_json);
-      if (summary === undefined || launchSettings === null) {
+      const nativeBinding = parseNativeBinding(record.native_binding_json);
+      if (summary === undefined || launchSettings === null || nativeBinding === null) {
         // An unparseable row is dropped so the next reconcile rebuilds it.
         invalidIds.push(id);
         continue;
@@ -472,6 +492,7 @@ export class SessionFileCache {
         settingsMtimeMs: numberValue(record.settings_mtime_ms) ?? null,
         summary,
         ...(launchSettings ? { launchSettings } : {}),
+        ...(nativeBinding ? { nativeBinding } : {}),
       });
     }
     if (invalidIds.length === 0) return;
@@ -499,7 +520,37 @@ function writeCacheEntry(statement: StatementSync, entry: SessionFileCacheEntry)
     entry.settingsMtimeMs,
     serializeCachedSessionSummary(entry.summary),
     entry.launchSettings ? JSON.stringify(entry.launchSettings) : null,
+    entry.nativeBinding ? JSON.stringify(entry.nativeBinding) : null,
   );
+}
+
+function isMember<T extends string>(list: readonly T[], value: unknown): value is T {
+  return typeof value === 'string' && (list as readonly string[]).includes(value);
+}
+
+function parseNativeBinding(raw: unknown): SessionFileNativeBinding | null | undefined {
+  if (raw === null) return undefined;
+  const serialized = stringValue(raw);
+  if (serialized === undefined) return null;
+  try {
+    const value = JSON.parse(serialized) as Record<string, unknown>;
+    const provider: unknown = Reflect.get(value, 'provider');
+    if (!isMember(PROVIDER_KINDS, provider)) return null;
+    const resumeId = stringValue(Reflect.get(value, 'resumeId'));
+    if (Reflect.get(value, 'resumeId') !== undefined && resumeId === undefined) return null;
+    const rawProfile: unknown = Reflect.get(value, 'droidProfile');
+    if (rawProfile !== undefined && !isMember(DROID_PROFILES, rawProfile)) return null;
+    const botOwned: unknown = Reflect.get(value, 'botOwned');
+    if (botOwned !== undefined && botOwned !== true) return null;
+    return {
+      provider,
+      ...(resumeId ? { resumeId } : {}),
+      ...(rawProfile ? { droidProfile: rawProfile } : {}),
+      ...(botOwned ? { botOwned: true as const } : {}),
+    };
+  } catch {
+    return null;
+  }
 }
 
 function parseLaunchSettings(raw: unknown): SessionFileLaunchSettings | null | undefined {

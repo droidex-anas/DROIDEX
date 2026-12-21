@@ -35,7 +35,11 @@ import {
   normalizeCompactionTokenLimit,
   normalizeCompactionTokenLimitPerModel,
 } from './compaction.js';
-import type { SessionFileReconciliation, SessionFileSnapshot } from './sessionFileCache.js';
+import type {
+  SessionFileNativeBinding,
+  SessionFileReconciliation,
+  SessionFileSnapshot,
+} from './sessionFileCache.js';
 import { SessionFileMirror } from './sessionFileMirror.js';
 import { readSessionRawWindow, type StoredMessageLine } from './sessionTranscript.js';
 import { decodeProviderSessionIdList } from './historyProviderIds.js';
@@ -244,6 +248,10 @@ export class HistoryIndex {
     providerSessionId: string,
   ): Pick<FactoryDefaults, 'modelId' | 'reasoningEffort'> | undefined {
     return this.sessionFiles.sessionLaunchSettings(providerSessionId);
+  }
+
+  sessionNativeBindings(): Map<string, SessionFileNativeBinding> {
+    return this.sessionFiles.nativeBindings();
   }
 
   listHistoricalSessions(options: HistoricalSummaryFilter = {}): HistoricalSession[] {

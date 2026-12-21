@@ -169,6 +169,10 @@ export class HistoryPersistence {
     return this.core.sessionLaunchSettings(providerSessionId);
   }
 
+  sessionNativeBindings(): ReturnType<HistoryIndex['sessionNativeBindings']> {
+    return this.core.sessionNativeBindings();
+  }
+
   listHistoricalSessions(options: HistoricalSummaryFilter = {}): HistoricalSession[] {
     const patches = new Map<string, Partial<SessionSummary>>();
     const hidden = new Set<string>();

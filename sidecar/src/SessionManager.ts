@@ -221,6 +221,7 @@ type SessionHistoryBase = Pick<
   upsertChildSession(child: PersistedChildSession): boolean | undefined;
   recordEvent(event: TranscriptEvent): void;
   flush?: () => Promise<void>;
+  sessionNativeBindings?: () => ReturnType<HistoryIndex['sessionNativeBindings']>;
   persistenceRecovery?(): PersistenceRecovery;
 };
 

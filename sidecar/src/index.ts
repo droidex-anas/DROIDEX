@@ -32,7 +32,7 @@ import { UsageSessionQueue } from './usage/usageSessionQueue.js';
 import { requestFactoryApiKey } from './factoryApiKeyHandoff.js';
 import { errMsg } from './errors.js';
 import { LibraryService } from './library/LibraryService.js';
-import { ordinaryEvent } from './ownedSession.js';
+import { ordinaryEvent, prWatchesWhenSessionsKnown } from './ownedSession.js';
 import { captureRecentHistory } from './library/libraryHistory.js';
 import { buildAgentImportPrompt, createLibraryCommandHandler } from './library/libraryBridge.js';
 import {
@@ -167,26 +167,29 @@ const server = startBridgeServer({
   },
   getSnapshot: async () => {
     const runtime = await manager.runtimeSnapshot();
-    await manager.whenSessionsKnown().catch(() => undefined);
+    const prAutoFixWatches = await prWatchesWhenSessionsKnown(
+      () => manager.whenSessionsKnown(),
+      () => prAutoFix.snapshot(),
+    );
     return {
       ...runtime,
-      prAutoFixWatches: prAutoFix.snapshot(),
+      ...(prAutoFixWatches ? { prAutoFixWatches } : {}),
     };
   },
   visibleEvent: (event) => ordinaryEvent(event, (id) => manager.isBotSession(id)),
   onWindowConnected: () => {
     manager.windowConnected();
-    void manager
-      .whenSessionsKnown()
-      .catch(() => undefined)
-      .then(() => {
-        if (!shuttingDown) {
-          server.broadcast({
-            type: 'pr_autofix.snapshot',
-            prAutoFixWatches: prAutoFix.snapshot(),
-          });
-        }
-      });
+    void prWatchesWhenSessionsKnown(
+      () => manager.whenSessionsKnown(),
+      () => prAutoFix.snapshot(),
+    ).then((prAutoFixWatches) => {
+      if (prAutoFixWatches && !shuttingDown) {
+        server.broadcast({
+          type: 'pr_autofix.snapshot',
+          prAutoFixWatches,
+        });
+      }
+    });
   },
   workingSessionCount: () => manager.workingSessionCount(),
   reportWakesDue: () => manager.reportWakesDue(),
