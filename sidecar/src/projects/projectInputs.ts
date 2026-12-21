@@ -1,3 +1,4 @@
+import { GATE_KINDS } from '@droidex/protocol';
 import { z } from 'zod';
 
 export const WORKER_LABEL_LIMIT = 40;
@@ -28,7 +29,7 @@ export const workerId = z
 
 export const gateInput = z
   .object({
-    kind: z.enum(['merge-to-main', 'deploy', 'delete', 'spend', 'send-outside', 'change-goal']),
+    kind: z.enum(GATE_KINDS),
     what: text(300),
     command: text(500).optional(),
     why: text(300),

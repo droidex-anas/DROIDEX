@@ -4,8 +4,11 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { SessionSummary } from '@droidex/protocol';
+import { isServerEvent } from '@droidex/protocol/wire';
 import { persistTestEvent, persistTestSummaries } from './testing/historyPersistenceFixture.js';
 import { sessionSummary } from './testing/sessionSummaryFixture.js';
+import { reconciledHistorySessions } from './testing/historyCharacterizationSupport.js';
+import { ProviderTranscriptFile } from './providers/ProviderTranscriptFile.js';
 import { assistantTextDelta } from './testing/fakeFactoryRuntime.js';
 import {
   createSessionManagerTestContext,
@@ -166,22 +169,37 @@ test('a chat keeps its starter across restart and takeover only turns off report
   }
 });
 
-test('a Bot child keeps its starter and a Home segment its purpose across restart', () => {
+test('Bot Home and children restart whole, and a file with half a Bot record is not listed', async () => {
   const startedBy = { by: 'bot' as const, botId: 'bot-1', commitmentId: 'c_1' };
-  const first = new HistoryIndex();
-  persistTestSummaries([
-    { ...summary('bot-child', ''), startedBy },
-    { ...summary('bot-home', ''), sessionPurpose: 'bot' },
-  ]);
-  first.close();
-  const reopened = new HistoryIndex();
-  try {
-    const { patches } = reopened.summaryPatchesAndHidden();
-    assert.deepEqual(patches.get('bot-child')?.startedBy, startedBy);
-    assert.equal(patches.get('bot-home')?.sessionPurpose, 'bot');
-  } finally {
-    reopened.close();
+  const bot = (appSessionId: string, patch: Partial<SessionSummary>): SessionSummary => ({
+    ...summary(appSessionId, ''),
+    provider: 'codex',
+    ...patch,
+  });
+  const home = bot('bot-home', { sessionPurpose: 'bot', botTools: 'home-0b1c2d3e' });
+  const child = bot('bot-child', { startedBy, botTools: 'writer-3f9a1c2e' });
+  const fileOnly = bot('bot-file-child', { startedBy, botTools: 'reader-3f9a1c2e' });
+  const halfRecord = bot('bot-half', { botTools: 'reader-3f9a1c2e' });
+  for (const session of [home, child, fileOnly, halfRecord]) {
+    const file = new ProviderTranscriptFile(session.appSessionId, () => session);
+    await file.appendPrompt('Fix the auth test');
+    await file.flush();
   }
+  persistTestSummaries([home, child]);
+
+  const restored = new Map(
+    reconciledHistorySessions().map(({ summary: row }) => [row.appSessionId, row]),
+  );
+  for (const expected of [home, child, fileOnly]) {
+    const row = restored.get(expected.appSessionId);
+    assert.ok(row, expected.appSessionId);
+    assert.deepEqual(
+      [row.sessionPurpose, row.startedBy, row.botTools],
+      [expected.sessionPurpose, expected.startedBy, expected.botTools],
+    );
+    assert.equal(isServerEvent({ type: 'session.updated', session: row }), true);
+  }
+  assert.equal(restored.has('bot-half'), false);
 });
 
 test('profile bindings survive restart and provider replacement and cannot switch accounts', () => {

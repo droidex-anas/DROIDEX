@@ -1,10 +1,12 @@
 import type { z } from 'zod/v3';
+import { isRecord } from './record.js';
 import type {
   botActivityDetailSchema,
   botActivityRowSchema,
   botCommandSchema,
   botDecisionChoiceSchema,
-  botDecisionSchema,
+  botDecisionSettledSchema,
+  botDecisionViewSchema,
   botDelegationSchema,
   botEventSchema,
   botFileRefSchema,
@@ -12,6 +14,7 @@ import type {
   botHarnessOptionSchema,
   botHomeMessageSchema,
   botHomeSettingsSchema,
+  botHomeSettingsRequestSchema,
   botLoginSchema,
   botQuotaLineSchema,
   botRuleSchema,
@@ -49,6 +52,51 @@ const BOT_TOOL_SET = /^(home|reader|writer)-[0-9a-f]{8}$/;
 
 export function isBotToolSet(value: unknown): value is BotToolSet {
   return typeof value === 'string' && BOT_TOOL_SET.test(value);
+}
+
+// Stable references: a title is never a target.
+export const BOT_ID = /^[\w-]{1,128}$/;
+export const BOT_COMMITMENT_ID = /^c_[\w-]{1,64}$/;
+export const BOT_DECISION_ID = /^d_[\w-]{1,64}$/;
+/** One recorded workspace output; the same path recorded twice gets two ids. */
+export const BOT_OUTPUT_ID = /^o_[\w-]{1,64}$/;
+
+/** The starter of a chat the Bot opened for one commitment. */
+export interface BotStarter {
+  by: 'bot';
+  botId: string;
+  commitmentId: string;
+}
+
+export function isBotStarter(value: unknown): value is BotStarter {
+  if (!isRecord(value)) return false;
+  const { by, botId, commitmentId } = value;
+  return (
+    by === 'bot' &&
+    typeof botId === 'string' &&
+    BOT_ID.test(botId) &&
+    typeof commitmentId === 'string' &&
+    BOT_COMMITMENT_ID.test(commitmentId)
+  );
+}
+
+/**
+ * Whether a session's Bot metadata is whole: a Home segment has purpose 'bot',
+ * no starter and Home tools; a Bot child has a Bot starter and reader or
+ * writer tools; every other session has no Bot tools. A Bot session missing
+ * its tools could otherwise be resumed as a plain chat.
+ */
+export function botSessionMetadataValid(session: {
+  sessionPurpose?: unknown;
+  startedBy?: unknown;
+  botTools?: unknown;
+}): boolean {
+  const { sessionPurpose, startedBy, botTools } = session;
+  if (sessionPurpose === 'bot')
+    return startedBy === undefined && isBotToolSet(botTools) && botTools.startsWith('home-');
+  if (isRecord(startedBy) && startedBy.by === 'bot')
+    return isBotStarter(startedBy) && isBotToolSet(botTools) && !botTools.startsWith('home-');
+  return botTools === undefined;
 }
 
 /** What a child is asked to do. Only `implement` gets a writer. */
@@ -141,7 +189,6 @@ export const BOT_TIMELINE_KINDS = [
 
 /** The Home settings that settle one by one after `bot.home.updateSettings`. */
 export const BOT_HOME_SETTING_FIELDS = ['login', 'modelId', 'reasoningEffort'] as const;
-export const BOT_SETTING_STATES = ['pending', 'applied', 'rejected'] as const;
 
 /** Why a command changed nothing. `stale` carries the current revision, epoch or generation. */
 export const BOT_RESULT_CODES = [
@@ -155,12 +202,15 @@ export const BOT_RESULT_CODES = [
 /** A harness account. Droid's Main login has no profile; Alt and Alt 2 are separate accounts. */
 export type BotLogin = z.infer<typeof botLoginSchema>;
 export type BotHomeSettings = z.infer<typeof botHomeSettingsSchema>;
+export type BotHomeSettingsRequest = z.infer<typeof botHomeSettingsRequestSchema>;
 export type BotDelegation = z.infer<typeof botDelegationSchema>;
 /** A user-written standing rule that allows one gate kind, optionally in one workspace. */
 export type BotRule = z.infer<typeof botRuleSchema>;
 export type BotQuotaLine = z.infer<typeof botQuotaLineSchema>;
 export type BotHarnessOption = z.infer<typeof botHarnessOptionSchema>;
-export type BotDecision = z.infer<typeof botDecisionSchema>;
+/** What the renderer sees of a decision. The Store keeps the durable record. */
+export type BotDecisionView = z.infer<typeof botDecisionViewSchema>;
+export type BotDecisionSettled = z.infer<typeof botDecisionSettledSchema>;
 export type BotDecisionChoice = z.infer<typeof botDecisionChoiceSchema>;
 export type BotFileRef = z.infer<typeof botFileRefSchema>;
 export type BotFileRow = z.infer<typeof botFileRowSchema>;
@@ -171,3 +221,5 @@ export type BotSnapshot = z.infer<typeof botSnapshotSchema>;
 export type BotEvent = z.infer<typeof botEventSchema>;
 export type BotCommand = z.infer<typeof botCommandSchema>;
 export type BotServerEvent = z.infer<typeof botServerEventSchema>;
+/** A direct reply to one `bot.*` request; `bot.batch` travels only on the ordered stream. */
+export type BotReply = Exclude<BotServerEvent, { type: 'bot.batch' }>;

@@ -1,5 +1,5 @@
 import type { z } from 'zod/v3';
-import type { BotToolSet } from './bot.js';
+import type { BotStarter, BotToolSet } from './bot.js';
 import type { ProjectToolSet } from './projects.js';
 import type { DroidProfile, ProviderKind } from './providers.js';
 import type {
@@ -32,7 +32,8 @@ export type FeatureStatus = 'pending' | 'in_progress' | 'completed' | 'cancelled
 export type SessionRole = 'primary' | 'worker' | 'validator';
 
 // 'bot' is a Bot Home segment. Bot children are chats started by the Bot.
-export type SessionPurpose = 'chat' | 'design' | 'mission-control' | 'bot';
+export const SESSION_PURPOSES = ['chat', 'design', 'mission-control', 'bot'] as const;
+export type SessionPurpose = (typeof SESSION_PURPOSES)[number];
 
 export type SessionInteractionMode = 'auto' | 'spec' | 'agi';
 
@@ -143,7 +144,7 @@ export interface SessionSummary {
     | { by: 'chat'; appSessionId: string; reportBack: boolean; coPiloted?: true }
     | { by: 'outside'; clientId: string }
     // Descriptive only: the Bot's own record of the child decides what it may do.
-    | { by: 'bot'; botId: string; commitmentId: string };
+    | BotStarter;
   // Report wakes this starter has received since the user last messaged it.
   // Persisted with the summary so the hold survives a restart; a user message
   // resets it to zero.

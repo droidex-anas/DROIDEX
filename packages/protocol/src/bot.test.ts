@@ -80,7 +80,7 @@ const row = {
 } as const;
 
 const fileRow = {
-  ref: { kind: 'workspace', path: '/repo/NOTES.md' },
+  ref: { kind: 'workspace', outputId: 'o_1', path: '/repo/NOTES.md' },
   title: 'Release notes',
   commitmentId: 'c_1',
   createdAt: 7,
@@ -106,16 +106,16 @@ const snapshot = {
   seq: 9,
   paused: false,
   profile: { name: 'Scout', revision: 1 },
-  instructions: { text: 'Prefer small PRs.', revision: 3 },
+  instructions: { text: 'Prefer small PRs.', limit: 4_000, revision: 3 },
   home: {
     generation: 2,
     activeAppSessionId: 'home-1',
     settings,
     settingsRevision: 5,
-    pending: {
+    request: {
       requestId: 'r1',
-      changes: { reasoningEffort: 'xhigh' },
-      fields: { reasoningEffort: 'pending' },
+      changes: { modelId: 'gpt-6.2-sol', reasoningEffort: null },
+      fields: { modelId: { state: 'applied' }, reasoningEffort: { state: 'pending' } },
     },
     busy: true,
     queued: [{ messageId: 'm_2', text: 'Also bump the version.', at: 8 }],
@@ -191,7 +191,11 @@ const replies: Record<BotServerEvent['type'], object> = {
     nextCursor: 'cursor-0',
   },
   'bot.home.queued': { requestId: 'r1', messageId: 'm_2' },
-  'bot.home.settings': { requestId: 'r1', fields: { login: 'pending' }, confirmed: settings },
+  'bot.home.settings': {
+    requestId: 'r1',
+    fields: { login: { state: 'pending' } },
+    confirmed: settings,
+  },
   'bot.activity.rows': { requestId: 'r1', seq: 9, rows: [row] },
   'bot.activity.detail': {
     requestId: 'r1',
@@ -232,6 +236,17 @@ const replies: Record<BotServerEvent['type'], object> = {
     availability: 'available',
     path: '/repo/NOTES.md',
     changedSince: true,
+  },
+  'bot.decision.settled': {
+    requestId: 'r1',
+    seq: 11,
+    decision: {
+      ...decision,
+      revision: 3,
+      state: 'approved',
+      settlement: { by: 'user', choice: { kind: 'approve' }, at: 10 },
+      result: 'callback-settled',
+    },
   },
   'bot.result': {
     requestId: 'r1',
@@ -286,20 +301,48 @@ test('Bot commands refuse titles as targets, unknown fields and empty changes', 
     ],
     ['bot.profile.update', { expectedRevision: 1, changes: {} }],
     ['bot.chat.stop', { chat: 'chat-1' }],
+    ['bot.files.open', { ref: { kind: 'workspace', path: '/repo/NOTES.md' } }],
   ];
   for (const [type, fields] of refused)
     assert.equal(parseCommand(type, fields), false, `${type} ${JSON.stringify(fields)}`);
 });
 
-test('every Bot reply and the Bot batch pass the bridge event codec', () => {
+const overTheWire = (message: object): unknown => JSON.parse(JSON.stringify(message));
+
+test('Bot replies reach the asking client directly and bot.batch only on the ordered stream', () => {
   assert.deepEqual(Object.keys(replies).sort(), Object.keys(botServerEventTable).sort());
-  const kinds = replies['bot.batch'] as { events: { kind: string }[] };
+  const { events } = replies['bot.batch'] as { events: { kind: string }[] };
   assert.deepEqual(
-    kinds.events.map((event) => event.kind).sort(),
+    events.map((event) => event.kind).sort(),
     [...botEventSchema.optionsMap.keys()].sort(),
   );
-  for (const [type, fields] of Object.entries(replies))
-    assert.equal(isServerEvent({ type, ...fields }), true, type);
+  for (const [type, fields] of Object.entries(replies)) {
+    if (type === 'bot.batch') continue;
+    assert.notEqual(serverWireMessage(overTheWire({ type, ...fields })), null, type);
+  }
+
+  const batch = { type: 'bot.batch', ...replies['bot.batch'] };
+  assert.equal(serverWireMessage(overTheWire(batch)), null);
+  const envelope = overTheWire({
+    type: 'events.batch',
+    generation: 'g1',
+    firstSeq: 4,
+    lastSeq: 5,
+    events: [
+      { seq: 4, event: batch },
+      {
+        seq: 5,
+        event: { ...batch, seq: 11, events: [{ kind: 'activityRemoved', commitmentId: 'c_3' }] },
+      },
+    ],
+  });
+  const received = serverWireMessage(envelope);
+  assert.equal(received?.type, 'events.batch');
+  if (received?.type !== 'events.batch') return;
+  assert.deepEqual(
+    received.events.map(({ event }) => isServerEvent(event) && (event as { seq: number }).seq),
+    [10, 11],
+  );
 });
 
 test('a Bot batch must advance seq and carry known events', () => {
@@ -313,6 +356,66 @@ test('a Bot batch must advance seq and carry known events', () => {
   assert.equal(isServerEvent({ ...batch, seq: 0 }), false);
   assert.equal(isServerEvent({ ...batch, events: [] }), false);
   assert.equal(isServerEvent({ ...batch, events: [{ kind: 'progress' }] }), false);
+});
+
+test('Home settings reset effort alone and keep each field outcome after settling', () => {
+  const update = (changes: object) =>
+    parseCommand('bot.home.updateSettings', {
+      expectedGeneration: 2,
+      expectedRevision: 5,
+      changes,
+    });
+  assert.equal(update({ reasoningEffort: null }), true);
+
+  const settled = (request: object) =>
+    isServerEvent({
+      type: 'bot.batch',
+      botId: 'bot-1',
+      seq: 12,
+      events: [{ kind: 'changed', changes: { home: { ...snapshot.home, request } } }],
+    });
+  const changes = { modelId: 'claude-opus-5-5', reasoningEffort: 'max' };
+  assert.equal(
+    settled({
+      requestId: 'r1',
+      changes,
+      fields: {
+        modelId: { state: 'applied' },
+        reasoningEffort: { state: 'rejected', reason: 'Claude Opus 5.5 has no max effort.' },
+      },
+    }),
+    true,
+  );
+  assert.equal(
+    settled({ requestId: 'r1', changes, fields: { reasoningEffort: { state: 'rejected' } } }),
+    false,
+  );
+  assert.equal(
+    settled({ requestId: 'r1', changes, fields: { modelId: { state: 'applied' } } }),
+    false,
+  );
+});
+
+test('a decision view never carries the durable record', () => {
+  const durable = { ...decision, policyRevision: 1, bindingEpoch: 2 };
+  const changed = (value: object) =>
+    isServerEvent({
+      type: 'bot.batch',
+      botId: 'bot-1',
+      seq: 12,
+      events: [{ kind: 'decisionChanged', decision: value }],
+    });
+  assert.equal(changed(decision), true);
+  assert.equal(changed(durable), false);
+});
+
+test('Home text keeps its indentation', () => {
+  const text = '  keep\n    this indented\n';
+  assert.deepEqual(botCommandSchema.parse({ type: 'bot.home.send', requestId: 'r1', text }), {
+    type: 'bot.home.send',
+    requestId: 'r1',
+    text,
+  });
 });
 
 test('Bot Home and Bot child summaries pass the session codecs', () => {
@@ -339,9 +442,14 @@ test('Bot Home and Bot child summaries pass the session codecs', () => {
   assert.equal(isServerEvent(listed), true);
 });
 
-test('Bot tools must match the session that holds them', () => {
+test('Bot ownership must be whole and match the session that holds it', () => {
   const mismatched = [
     summary({ botTools: 'reader-3f9a1c2e' }),
+    { ...home, botTools: undefined },
+    { ...child, botTools: undefined },
+    { ...home, startedBy: { by: 'chat', appSessionId: 'chat-1', reportBack: true } },
+    { ...child, sessionPurpose: 'bot' },
+    { ...child, sessionPurpose: 'assistant' },
     { ...child, botTools: 'home-3f9a1c2e' },
     { ...home, sessionPurpose: 'chat' },
     { ...child, botTools: 'writer-xyz' },

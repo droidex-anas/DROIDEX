@@ -4,8 +4,9 @@ import type { ServerEvent, ServerWireMessage } from '../events.js';
 import { NATIVE_IMPORT_PROVIDERS } from '../environment.js';
 import { SECRET_SERVICES, SECRET_STATUSES } from '../secrets.js';
 import { automationBridgeEventSchema, automationSnapshotSchema } from './automations.js';
-import { isBotToolSet, type BotToolSet } from '../bot.js';
-import { botServerEventTable, commitmentIdSchema } from './bot.js';
+import { botSessionMetadataValid, isBotToolSet, type BotToolSet } from '../bot.js';
+import { SESSION_PURPOSES } from '../sessions.js';
+import { botIdSchema, botReplyTable, botServerEventTable, commitmentIdSchema } from './bot.js';
 import { canvasEventSchema } from './canvas.js';
 import { finiteNum, nonEmptyStr, nonNegInt, plainRecord, posInt, wireId } from './primitives.js';
 import { PROJECT_TOOL_SETS } from '../projects.js';
@@ -95,7 +96,7 @@ const sessionSummarySchema = z
   .object({
     appSessionId: z.string(),
     provider: providerKindSchema,
-    sessionPurpose: z.string(),
+    sessionPurpose: z.enum(SESSION_PURPOSES),
     interactionMode: z.string(),
     role: z.string(),
     title: z.string(),
@@ -124,7 +125,7 @@ const sessionSummarySchema = z
           coPiloted: z.literal(true).optional(),
         }),
         z.object({ by: z.literal('outside'), clientId: z.string() }),
-        z.object({ by: z.literal('bot'), botId: wireId, commitmentId: commitmentIdSchema }),
+        z.object({ by: z.literal('bot'), botId: botIdSchema, commitmentId: commitmentIdSchema }),
       ])
       .optional(),
     projectThread: z.literal(true).optional(),
@@ -143,17 +144,7 @@ const sessionSummarySchema = z
       s.droidProfile === undefined ||
       (s.provider === 'droid' && droidProfileSchema.safeParse(s.droidProfile).success),
   )
-  .refine((s) => s.botTools === undefined || botToolsMatchSession(s.botTools, s));
-
-// Home tools belong to a Bot Home segment; reader and writer tools to a chat the Bot started.
-function botToolsMatchSession(
-  tools: BotToolSet,
-  session: { sessionPurpose: string; startedBy?: { by: string } | undefined },
-): boolean {
-  if (tools.startsWith('home-'))
-    return session.sessionPurpose === 'bot' && session.startedBy === undefined;
-  return session.startedBy?.by === 'bot';
-}
+  .refine(botSessionMetadataValid);
 
 const childSessionSummarySchema = z.object({
   parentAppSessionId: z.string(),
@@ -277,18 +268,21 @@ const libraryEventTable = {
   'library.error': z.object({ type: z.literal('library.error'), message: z.string() }),
 };
 
-const libraryEventSchemas = new Map<string, z.ZodTypeAny>(Object.entries(libraryEventTable));
+// Library and Bot replies go straight to the client that asked, outside events.batch.
+const directReplySchemas = new Map<string, z.ZodTypeAny>(
+  Object.entries({ ...libraryEventTable, ...botReplyTable }),
+);
 
-function isLibraryWireMessage(
+function isDirectReply(
   value: unknown,
-): value is Extract<ServerWireMessage, { type: `library.${string}` }> {
+): value is Extract<ServerWireMessage, { type: `library.${string}` | `bot.${string}` }> {
   if (!isRecord(value) || typeof value['type'] !== 'string') return false;
-  return libraryEventSchemas.get(value['type'])?.safeParse(value).success === true;
+  return directReplySchemas.get(value['type'])?.safeParse(value).success === true;
 }
 
 export function serverWireMessage(value: unknown): ServerWireMessage | null {
   if (isServerWireMessage(value)) return value;
-  return isLibraryWireMessage(value) ? value : null;
+  return isDirectReply(value) ? value : null;
 }
 
 const kitActivitySchema = z.object({

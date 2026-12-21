@@ -5,6 +5,8 @@ import {
   DROID_PROFILES,
   PROJECT_TOOL_SETS,
   PROVIDER_KINDS,
+  SESSION_PURPOSES,
+  botSessionMetadataValid,
 } from '@droidex/protocol';
 
 import { objectValue, stringValue } from './values.js';
@@ -92,7 +94,7 @@ function hasRequiredSummaryFields(summary: Record<string, unknown>): boolean {
     // A row cached before the provider binding existed is rebuilt from its
     // session file rather than published without one.
     oneOf(provider, PROVIDER_KINDS) &&
-    oneOf(sessionPurpose, ['chat', 'design', 'mission-control', 'bot']) &&
+    oneOf(sessionPurpose, SESSION_PURPOSES) &&
     oneOf(interactionMode, ['auto', 'spec', 'agi']) &&
     oneOf(role, ['primary', 'user']) &&
     oneOf(autonomy, ['off', 'low', 'medium', 'high']) &&
@@ -135,6 +137,7 @@ function hasOptionalSummaryFields(summary: Record<string, unknown>): boolean {
     optionalRecordOneOf(summary, 'workspaceKind', ['folder', 'none']) &&
     optionalRecordOneOf(summary, 'canvasTools', ['v2', 'none']) &&
     optionalRecordOneOf(summary, 'projectTools', PROJECT_TOOL_SETS) &&
+    botSessionMetadataValid(summary) &&
     optionalRecordOneOf(summary, 'droidProfile', DROID_PROFILES) &&
     optionalFiniteNumber(summary, [
       'queuedSends',

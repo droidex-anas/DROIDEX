@@ -1,6 +1,10 @@
 import { z } from 'zod/v3';
 import {
   BOT_BLOCKER_KINDS,
+  BOT_COMMITMENT_ID,
+  BOT_DECISION_ID,
+  BOT_ID,
+  BOT_OUTPUT_ID,
   BOT_CHILD_KINDS,
   BOT_CHILD_STATES,
   BOT_COMMITMENT_STATUSES,
@@ -16,7 +20,6 @@ import {
   BOT_PERSONALITY_LIMIT,
   BOT_RECEIPT_STATES,
   BOT_RESULT_CODES,
-  BOT_SETTING_STATES,
   BOT_TIMELINE_KINDS,
   BOT_TOOL_ROLES,
 } from '../bot.js';
@@ -34,9 +37,9 @@ import {
 } from './primitives.js';
 import { droidProfileSchema, providerKindSchema } from './providers.js';
 
-// Stable references: a title is never a target.
-export const commitmentIdSchema = z.string().regex(/^c_[\w-]{1,64}$/);
-export const decisionIdSchema = z.string().regex(/^d_[\w-]{1,64}$/);
+export const botIdSchema = z.string().regex(BOT_ID);
+export const commitmentIdSchema = z.string().regex(BOT_COMMITMENT_ID);
+export const decisionIdSchema = z.string().regex(BOT_DECISION_ID);
 
 const chat = appSessionIdSchema;
 const revision = nonNegInt;
@@ -45,7 +48,12 @@ const absolutePath = z
   .string()
   .max(4_096)
   .regex(/^(?:\/|[A-Za-z]:[\\/])/);
-const text = (max: number) => z.string().trim().min(1).max(max);
+// Non-blank, and kept exactly as written: indentation in a message can matter.
+const text = (max: number) =>
+  z
+    .string()
+    .max(max)
+    .refine((value) => /\S/.test(value));
 
 export const botLoginSchema = z
   .object({ provider: providerKindSchema, droidProfile: droidProfileSchema.optional() })
@@ -58,30 +66,46 @@ export const botHomeSettingsSchema = z.object({
   reasoningEffort: reasoningEffortSchema.optional(),
 });
 
-const settingStateSchema = z.enum(BOT_SETTING_STATES);
-const homeSettingFieldsSchema = z.record(z.enum(BOT_HOME_SETTING_FIELDS), settingStateSchema);
+const homeSettingFieldsSchema = z.record(
+  z.enum(BOT_HOME_SETTING_FIELDS),
+  z.discriminatedUnion('state', [
+    z.object({ state: z.literal('pending') }).strict(),
+    z.object({ state: z.literal('applied') }).strict(),
+    z.object({ state: z.literal('rejected'), reason: nonEmptyStr }).strict(),
+  ]),
+);
 
 /**
  * A model change resets the effort to the new model's default unless the same
- * request sets one. A login change replaces Home through a checkpoint.
+ * request sets one; a null effort resets it alone. A login change replaces
+ * Home through a checkpoint.
  */
 const botHomeChangesSchema = z
   .object({
     login: botLoginSchema.optional(),
     modelId: wireId.optional(),
-    reasoningEffort: reasoningEffortSchema.optional(),
+    reasoningEffort: reasoningEffortSchema.nullable().optional(),
   })
   .strict()
   .refine((changes) => Object.keys(changes).length > 0);
 
+/**
+ * The latest settings request and how each changed field ended. It stays
+ * after every field settles, until the next request, so a client that
+ * reconnects still reads its own outcome.
+ */
+export const botHomeSettingsRequestSchema = z
+  .object({ requestId: wireId, changes: botHomeChangesSchema, fields: homeSettingFieldsSchema })
+  .strict()
+  .refine(({ changes, fields }) => Object.keys(changes).every((field) => field in fields));
+
 const botHomeSchema = z.object({
   generation: nonNegInt,
   activeAppSessionId: chat.optional(),
-  settings: botHomeSettingsSchema,
+  /** Absent until a signed-in harness is proven for Home; `customize` says why each is not. */
+  settings: botHomeSettingsSchema.optional(),
   settingsRevision: revision,
-  pending: z
-    .object({ requestId: wireId, changes: botHomeChangesSchema, fields: homeSettingFieldsSchema })
-    .optional(),
+  request: botHomeSettingsRequestSchema.optional(),
   switching: z.object({ target: botHomeSettingsSchema, interrupt: z.boolean() }).optional(),
   busy: z.boolean(),
   queued: z.array(z.object({ messageId: wireId, text: z.string(), at })),
@@ -96,6 +120,7 @@ const botProfileSchema = z.object({
 
 const botInstructionsSchema = z.object({
   text: z.string().max(BOT_INSTRUCTIONS_LIMIT),
+  limit: z.literal(BOT_INSTRUCTIONS_LIMIT),
   revision,
 });
 
@@ -208,23 +233,38 @@ export const botDecisionChoiceSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('answer'), text: text(BOT_MESSAGE_LIMIT) }).strict(),
 ]);
 
-export const botDecisionSchema = z.object({
-  id: decisionIdSchema,
-  revision,
-  commitmentId: commitmentIdSchema,
-  subject: decisionSubjectSchema,
-  gate: gateKindSchema.optional(),
-  state: z.enum(BOT_DECISION_STATES),
-  settlement: z
-    .object({ by: z.enum(['user', 'rule']), choice: botDecisionChoiceSchema, at })
-    .optional(),
-  result: z.enum(BOT_DECISION_RESULTS).optional(),
-  createdAt: at,
-});
+/**
+ * The public view of a decision. Strict, so the Store's durable record, which
+ * also holds the binding epoch, policy revision and settling event, can never
+ * pass for a view with those fields silently dropped.
+ */
+export const botDecisionViewSchema = z
+  .object({
+    id: decisionIdSchema,
+    revision,
+    commitmentId: commitmentIdSchema,
+    subject: decisionSubjectSchema,
+    gate: gateKindSchema.optional(),
+    state: z.enum(BOT_DECISION_STATES),
+    settlement: z
+      .object({ by: z.enum(['user', 'rule']), choice: botDecisionChoiceSchema, at })
+      .strict()
+      .optional(),
+    result: z.enum(BOT_DECISION_RESULTS).optional(),
+    createdAt: at,
+  })
+  .strict();
 
+/** A workspace output is the path as recorded on one commitment, which may since have changed. */
 export const botFileRefSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('library'), artifactId: wireId, version: posInt }).strict(),
-  z.object({ kind: z.literal('workspace'), path: absolutePath }).strict(),
+  z
+    .object({
+      kind: z.literal('workspace'),
+      outputId: z.string().regex(BOT_OUTPUT_ID),
+      path: absolutePath,
+    })
+    .strict(),
 ]);
 
 export const botFileRowSchema = z.object({
@@ -314,7 +354,7 @@ export const botActivityDetailSchema = botActivityRowSchema.extend({
       owner: chat.optional(),
     }),
   ),
-  decisions: z.array(botDecisionSchema),
+  decisions: z.array(botDecisionViewSchema),
 });
 
 export const botHomeMessageSchema = z.discriminatedUnion('kind', [
@@ -337,7 +377,7 @@ export const botHomeMessageSchema = z.discriminatedUnion('kind', [
 ]);
 
 export const botSnapshotSchema = z.object({
-  botId: wireId,
+  botId: botIdSchema,
   seq: nonNegInt,
   paused: z.boolean(),
   profile: botProfileSchema,
@@ -348,7 +388,7 @@ export const botSnapshotSchema = z.object({
   quota: z.array(botQuotaLineSchema),
   customize: z.array(botHarnessOptionSchema),
   /** Open and deferred decisions. */
-  decisions: z.array(botDecisionSchema),
+  decisions: z.array(botDecisionViewSchema),
   activity: z.array(botActivityRowSchema),
 });
 
@@ -371,7 +411,7 @@ export const botEventSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('activityChanged'), row: botActivityRowSchema }),
   z.object({ kind: z.literal('activityRemoved'), commitmentId: commitmentIdSchema }),
   z.object({ kind: z.literal('homeMessage'), message: botHomeMessageSchema }),
-  z.object({ kind: z.literal('decisionChanged'), decision: botDecisionSchema }),
+  z.object({ kind: z.literal('decisionChanged'), decision: botDecisionViewSchema }),
   z.object({ kind: z.literal('filesChanged'), rows: z.array(botFileRowSchema) }),
 ]);
 
@@ -496,8 +536,16 @@ const botResultSchema = z.discriminatedUnion('ok', [
 
 const fileOpenedBase = { type: z.literal('bot.files.opened'), ...reply, ref: botFileRefSchema };
 
-/** Replies to `bot.*` commands, and `bot.batch`: one per store commit, `seq` up by exactly one. */
-export const botServerEventTable = {
+/** The decision as settling left it, replayed unchanged for a repeated request. */
+export const botDecisionSettledSchema = z.object({
+  type: z.literal('bot.decision.settled'),
+  ...reply,
+  seq: nonNegInt,
+  decision: botDecisionViewSchema,
+});
+
+/** Replies to `bot.*` commands, sent straight to the client that asked. */
+export const botReplyTable = {
   'bot.snapshot': z.object({
     type: z.literal('bot.snapshot'),
     ...reply,
@@ -546,14 +594,19 @@ export const botServerEventTable = {
     z.object({ ...fileOpenedBase, availability: z.literal('missing') }),
     z.object({ ...fileOpenedBase, availability: z.literal('revoked') }),
   ]),
+  'bot.decision.settled': botDecisionSettledSchema,
   'bot.result': botResultSchema,
-  'bot.batch': z.object({
-    type: z.literal('bot.batch'),
-    botId: wireId,
-    seq: posInt,
-    events: z.array(botEventSchema).min(1),
-  }),
 };
+
+/** One per store commit, `seq` up by exactly one, on the ordered event stream only. */
+const botBatchSchema = z.object({
+  type: z.literal('bot.batch'),
+  botId: botIdSchema,
+  seq: posInt,
+  events: z.array(botEventSchema).min(1),
+});
+
+export const botServerEventTable = { ...botReplyTable, 'bot.batch': botBatchSchema };
 
 export const botServerEventSchema = z.union([
   botServerEventTable['bot.snapshot'],
@@ -564,6 +617,7 @@ export const botServerEventSchema = z.union([
   botServerEventTable['bot.activity.detail'],
   botServerEventTable['bot.files.rows'],
   botServerEventTable['bot.files.opened'],
+  botServerEventTable['bot.decision.settled'],
   botServerEventTable['bot.result'],
   botServerEventTable['bot.batch'],
 ]);

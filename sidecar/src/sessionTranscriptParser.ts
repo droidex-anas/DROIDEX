@@ -63,6 +63,9 @@ export interface StoredSessionStart {
   resumeId?: string;
   canvasTools?: string;
   projectTools?: string;
+  // A Bot session's role and tools, and for a Bot child its starter.
+  botTools?: string;
+  startedBy?: unknown;
   // Droid only loads a session from the Factory organization it was created in.
   organizationId?: string;
   decompSessionType?: string;
