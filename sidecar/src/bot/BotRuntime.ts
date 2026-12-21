@@ -11,7 +11,7 @@ import {
 import type { AutomationDeliveryReceipt } from '../automations/types.js';
 import { droidexUserDataDir } from '../droidexPaths.js';
 import { errMsg } from '../errors.js';
-import { resolveSessionChain, sessionFilePath } from '../history.js';
+import { storedSessionChain, sessionFilePath } from '../history.js';
 import { codexBotSignedIn } from '../providers/codex/CodexProvider.js';
 import { reconcileDelivery, type DeliveryReconciliation } from '../sessionAutomationDelivery.js';
 import type { AutomaticSessionLaunch, SessionCreateCommand } from '../SessionLifecycle.js';
@@ -83,7 +83,8 @@ export function sessionManagerHomeHost(manager: SessionManager): BotHomeHost {
 /**
  * Reads every transcript the segment's persisted row names, since a Bot
  * transcript can outlive its display summary. Only a segment with no session,
- * row or transcript at all surely never had the delivery.
+ * row or transcript at all surely never had the delivery; otherwise every
+ * provider transcript in its chain must be read before "not delivered" holds.
  */
 async function reconcileSegment(
   manager: SessionManager,
@@ -91,16 +92,20 @@ async function reconcileSegment(
   deliveryId: string,
 ): Promise<DeliveryReconciliation> {
   const current = manager.sessionSummary(appSessionId)?.providerSessionId ?? appSessionId;
-  const transcripts = resolveSessionChain(appSessionId, current);
-  if (transcripts.length === 0) {
+  const chain = storedSessionChain(appSessionId, current).map((id) => ({
+    id,
+    path: sessionFilePath(id),
+  }));
+  const paths = chain.flatMap(({ path }) => (path ? [path] : []));
+  if (paths.length === 0) {
     return manager.isBotSession(appSessionId) ? 'unknown' : 'not-delivered';
   }
-  const found = await Promise.all(
-    transcripts.map((id) => {
-      const path = sessionFilePath(id);
-      return path ? reconcileDelivery(path, deliveryId) : Promise.resolve('unknown' as const);
-    }),
-  );
+  // The app id names a transcript only when it is the current one; a missing provider transcript may have held the delivery.
+  const newest = chain.at(-1)?.id;
+  if (chain.some(({ id, path }) => !path && (id !== appSessionId || id === newest))) {
+    return 'unknown';
+  }
+  const found = await Promise.all(paths.map((path) => reconcileDelivery(path, deliveryId)));
   if (found.includes('delivered')) return 'delivered';
   return found.includes('unknown') ? 'unknown' : 'not-delivered';
 }

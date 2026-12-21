@@ -793,7 +793,8 @@ export class BotService {
    * Settles the in-flight Home delivery. Delivered input leaves the queues and
    * Home stays busy until its turn ends; held input stays queued for
    * `retryAt`. Input that may or may not have arrived is never sent again:
-   * its user messages move to `unconfirmed` for the user to check.
+   * its user messages move to `unconfirmed` for the user to check, and its
+   * background items to `unconfirmedItems`.
    */
   async settleHomeDelivery(
     deliveryId: string,
@@ -812,10 +813,12 @@ export class BotService {
       const messages = new Set(delivery.messageIds);
       const items = new Set(delivery.itemIds);
       const sent = draft.home.queued.filter(({ messageId }) => messages.has(messageId));
+      const sentItems = draft.inbox.filter(({ id }) => items.has(id));
       draft.home.queued = draft.home.queued.filter(({ messageId }) => !messages.has(messageId));
       draft.inbox = draft.inbox.filter(({ id }) => !items.has(id));
       if (outcome === 'unknown') {
         draft.unconfirmed.push(...sent);
+        draft.unconfirmedItems.push(...sentItems);
         draft.home.busy = false;
         return;
       }

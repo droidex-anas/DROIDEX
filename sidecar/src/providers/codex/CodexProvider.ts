@@ -239,7 +239,12 @@ export class CodexProvider implements Provider {
 export async function codexBotSignedIn(): Promise<boolean> {
   const executable = resolveCodexPath();
   if (!executable) return false;
-  const client = new AppServerClient(executable, tmpdir(), { CODEX_HOME: await botCodexHome() });
+  const home = await botCodexHome().catch((error: unknown) => {
+    console.error('Bot could not prepare its Codex home', error);
+    return undefined;
+  });
+  if (!home) return false;
+  const client = new AppServerClient(executable, tmpdir(), { CODEX_HOME: home });
   const timer = setTimeout(() => void client.close(), PROBE_TIMEOUT_MS);
   try {
     await initialize(client);

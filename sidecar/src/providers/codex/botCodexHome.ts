@@ -1,4 +1,5 @@
-import { mkdir, readlink, symlink, unlink } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+import { mkdir, readlink, rename, symlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { droidexUserDataDir } from '../../droidexPaths.js';
 import { codexHome } from './codexHarnessProcesses.js';
@@ -28,9 +29,9 @@ async function linkInto(home: string, name: string): Promise<void> {
   const link = join(home, name);
   const target = join(codexHome(), name);
   if ((await readlink(link).catch(() => undefined)) === target) return;
-  // Our own link, or a file Codex left in our home: either way it is replaced.
-  await unlink(link).catch((error: unknown) => {
-    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
-  });
-  await symlink(target, link);
+  // Our own old link, or a file Codex left in our home, is replaced in one
+  // rename, so two chats opening at once never collide on it.
+  const staged = `${link}.${randomUUID()}`;
+  await symlink(target, staged);
+  await rename(staged, link);
 }

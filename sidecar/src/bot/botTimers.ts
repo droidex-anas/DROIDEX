@@ -1,13 +1,21 @@
 import type { BotRecord } from './botStore.js';
 
-/** The earliest time Bot must act without an event to wake it. Later deadlines join here. */
-export function nextBotDeadline(bot: Pick<BotRecord, 'retryAt' | 'inboxAt'>): number | undefined {
-  const deadlines = [bot.retryAt, bot.inboxAt].filter((at) => at !== undefined);
-  return deadlines.length > 0 ? Math.min(...deadlines) : undefined;
+/**
+ * When Bot can next deliver without an event to wake it. Queued user messages
+ * wait only for `retryAt`; background items wait for it and for `inboxAt`.
+ * A deadline with nothing behind it is no reason to wake.
+ */
+export function nextBotDeadline(
+  bot: Pick<BotRecord, 'retryAt' | 'inboxAt' | 'inbox' | 'home'>,
+): number | undefined {
+  const retryAt = bot.retryAt ?? 0;
+  if (bot.home.queued.length > 0) return retryAt;
+  if (bot.inbox.length > 0) return Math.max(retryAt, bot.inboxAt ?? 0);
+  return undefined;
 }
 
 /**
- * One timer at the earliest deadline in the store, rescheduled after every
+ * One timer at the next deadline in the store, rescheduled after every
  * commit and at boot. Idle, it holds nothing: no deadline means no timer and
  * no model call.
  */

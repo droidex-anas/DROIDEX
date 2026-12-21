@@ -60,7 +60,8 @@ test("a Bot chat's Codex home shares the user's login and its write lock, and no
     await writeFile(join(user, 'hooks.json'), '{}');
     process.env.CODEX_HOME = user;
 
-    const home = await botCodexHome();
+    // Chats that open at once all get the same home.
+    const [home] = await Promise.all([botCodexHome(), botCodexHome(), botCodexHome()]);
     assert.deepEqual((await readdir(home)).sort(), ['auth.json', 'auth.lock']);
     assert.equal(await readFile(join(home, 'auth.json'), 'utf8'), `{"account":"${account}"}`);
     // Codex locks auth.lock in its home to write auth.json, so both homes take one lock.
@@ -81,4 +82,8 @@ test('Bot runs on Codex only when its own home is signed in, not on a keyring-on
   assert.equal(await codexBotSignedIn(), false);
   await writeFile(join(user, 'auth.json'), '{"account":"file"}');
   assert.equal(await codexBotSignedIn(), true);
+
+  // A home DROIDEX cannot prepare means Bot is not signed in there, not a failed open.
+  process.env.DROIDEX_USER_DATA_DIR = join(user, 'auth.json');
+  assert.equal(await codexBotSignedIn(), false);
 });

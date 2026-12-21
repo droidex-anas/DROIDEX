@@ -198,6 +198,8 @@ const recordSchema = botSnapshotSchema
     delivery: homeDeliverySchema.optional(),
     /** User messages whose delivery could not be confirmed. They are never sent again; the user checks them. */
     unconfirmed: z.array(queuedMessageSchema),
+    /** Background items Home may or may not have heard. They are never sent again either. */
+    unconfirmedItems: z.array(inboxItemSchema),
     /** Every Home delivery waits until this time after a held one. A user message clears it. */
     retryAt: counter.optional(),
     /** Background items alone wait until this time: their coalescing window or a quota hold. */
@@ -240,6 +242,7 @@ export function newBotRecord(): BotRecord {
     segments: [],
     inbox: [],
     unconfirmed: [],
+    unconfirmedItems: [],
   };
 }
 
