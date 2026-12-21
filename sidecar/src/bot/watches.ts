@@ -636,6 +636,26 @@ export class BotWatches {
     });
   }
 
+  /** True when the PR is still OPEN at `feedback.head` and the watch may still dispatch. */
+  private async headStillCurrent(
+    reg: BotPrWatchRegistration,
+    feedback: BotPrFeedbackBatch,
+    current: () => boolean,
+  ): Promise<boolean> {
+    if (!this.prAutoFix) return current();
+    const confirmed = await this.prAutoFix.confirmPrHead(reg.repoCwd, {
+      url: reg.prUrl,
+      number: reg.prNumber,
+      headRefOid: feedback.head,
+    });
+    return (
+      confirmed !== undefined &&
+      current() &&
+      (await this.verifyBinding(reg, confirmed)) &&
+      this.syncDispatchAllowed(this.service.readRecord(), reg) !== undefined
+    );
+  }
+
   private async deliverFix(
     reg: BotPrWatchRegistration,
     feedback: BotPrFeedbackBatch,
@@ -709,28 +729,18 @@ export class BotWatches {
     }
     if (!this.syncDispatchAllowed(latestBeforeSend, reg)) return { status: 'cancelled' };
 
-    // Confirm the PR head is still current and OPEN right before handover (after admission).
-    if (this.prAutoFix) {
-      const confirmed = await this.prAutoFix.confirmPrHead(reg.repoCwd, {
-        url: reg.prUrl,
-        number: reg.prNumber,
-        headRefOid: feedback.head,
-      });
-      if (!confirmed || !current() || !(await this.verifyBinding(reg, confirmed))) {
-        return { status: 'cancelled' };
-      }
-      if (!this.syncDispatchAllowed(this.service.readRecord(), reg)) return { status: 'cancelled' };
-    }
-
     // Persist the delivery intent + consumed poller state BEFORE handover so a crash reconciles by deliveryId.
     await this.persistDeliveryIntent(reg.watchId, deliveryId, 'queued', feedback);
 
-    const receipt = await this.host.deliver(
-      reg.chat,
-      feedback.prompt,
-      () => current() && this.syncDispatchAllowed(this.service.readRecord(), reg) !== undefined,
-      deliveryId,
-    );
+    // Confirm the head after the intent write so a push during it cannot hand over stale work.
+    const receipt: AutomationDeliveryReceipt = (await this.headStillCurrent(reg, feedback, current))
+      ? await this.host.deliver(
+          reg.chat,
+          feedback.prompt,
+          () => current() && this.syncDispatchAllowed(this.service.readRecord(), reg) !== undefined,
+          deliveryId,
+        )
+      : { status: 'cancelled' };
     if (receipt.status === 'accepted' || receipt.status === 'unknown') {
       // Never convert a post-handover store write failure into unavailable: keep queued intent for reconciliation.
       try {

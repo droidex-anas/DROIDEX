@@ -1328,11 +1328,14 @@ export class BotService {
       watch.lastHead = signal.head;
       watch.lastCheckStatus = signal.checks.status;
       watch.lastUnresolved = signal.unresolved;
+      // A green or terminal PR makes a held fix moot, but a queued delivery may already
+      // be with the child: only its receipt or reconciliation may settle that record.
       if (
-        signal.kind === 'green' ||
-        signal.kind === 'ready-to-merge' ||
-        signal.kind === 'merged' ||
-        signal.kind === 'closed'
+        (signal.kind === 'green' ||
+          signal.kind === 'ready-to-merge' ||
+          signal.kind === 'merged' ||
+          signal.kind === 'closed') &&
+        watch.pendingDelivery?.state !== 'queued'
       ) {
         delete watch.pendingDelivery;
       }

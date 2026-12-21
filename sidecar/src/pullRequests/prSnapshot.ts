@@ -600,16 +600,10 @@ function evaluateAuthoritativeHeadChecks(
   const latest = deduplicateHeadContexts(nodes);
   const specMap = new Map<string, RequiredCheckSpec>();
   const configuredNames = new Set<string>();
-  const integrationIdsByContext = new Map<string, Set<number>>();
   for (const spec of configuredRequired) {
     const key = JSON.stringify([spec.context, spec.integrationId ?? null]);
     specMap.set(key, spec);
     configuredNames.add(spec.context);
-    if (spec.integrationId !== undefined) {
-      const ids = integrationIdsByContext.get(spec.context) ?? new Set<number>();
-      ids.add(spec.integrationId);
-      integrationIdsByContext.set(spec.context, ids);
-    }
   }
   for (const node of latest) {
     const name = nodeName(node);
@@ -694,24 +688,15 @@ function evaluateAuthoritativeHeadChecks(
     const requiredMatches = latest.filter(
       (node) => nodeName(node) === spec.context && node.isRequired === true,
     );
-    let matches: HeadContextNode[];
-    if (spec.integrationId !== undefined) {
-      const ambiguousStatus = (integrationIdsByContext.get(spec.context)?.size ?? 0) > 1;
-      const checkRunMatches = requiredMatches.filter(
-        (node) => node.__typename === 'CheckRun' && nodeAppId(node) === spec.integrationId,
-      );
-      const statusMatches = requiredMatches.filter((node) => node.__typename === 'StatusContext');
-      if (checkRunMatches.length > 0) {
-        matches = checkRunMatches;
-      } else if (statusMatches.length > 0 && ambiguousStatus) {
-        unrecognized = true;
-        continue;
-      } else {
-        matches = statusMatches;
-      }
-    } else {
-      matches = requiredMatches;
-    }
+    // A commit status carries no GitHub App identity, so for a pinned rule it can
+    // block (fail or pending) but only a CheckRun from the pinned app can satisfy it.
+    const pinned = spec.integrationId !== undefined;
+    const matches = pinned
+      ? requiredMatches.filter(
+          (node) => node.__typename === 'StatusContext' || nodeAppId(node) === spec.integrationId,
+        )
+      : requiredMatches;
+    const appEvidence = !pinned || matches.some((node) => node.__typename === 'CheckRun');
 
     if (matches.length === 0) {
       pending += 1;
@@ -729,7 +714,7 @@ function evaluateAuthoritativeHeadChecks(
       if (classified.some((c) => c.state === 'EXPECTED') && missing.length < 10) {
         missing.push(spec.context);
       }
-    } else if (classified.some((c) => c.bucket === 'unknown')) {
+    } else if (!appEvidence || classified.some((c) => c.bucket === 'unknown')) {
       unrecognized = true;
     } else {
       passed += 1;

@@ -460,4 +460,119 @@ test('receipt write failure after child handover does not replay fix, and head d
   const writerDeliveries = h.host.delivered.filter((d) => d.id === WRITER_CHAT);
   assert.equal(writerDeliveries.length, 2);
   assert.match(writerDeliveries[1].prompt, /ffff6666/);
+
+  // Part C: the head advances while the queued intent is being written -> no stale handover,
+  // and the refused intent settles as undelivered so the new head is fixed on the next poll.
+  h.view.headRefOid = 'gggg7777';
+  const origSave = h.service.saveWatchPendingDelivery.bind(h.service);
+  h.service.saveWatchPendingDelivery = async (watchId, delivery) => {
+    if (delivery?.state === 'queued' && delivery.head === 'gggg7777')
+      h.view.headRefOid = 'hhhh8888';
+    return origSave(watchId, delivery);
+  };
+  await h.prAutoFix.checkBotWatch(WRITER_CHAT);
+  assert.equal(h.host.delivered.filter((d) => d.id === WRITER_CHAT).length, 2);
+  const settled = h.service.readRecord().watches.find((w) => w.watchId === 'w_receipt_fail');
+  assert.equal(settled?.kind === 'pr' ? settled.pendingDelivery : 'missing', undefined);
+
+  await h.prAutoFix.checkBotWatch(WRITER_CHAT);
+  const afterDrift = h.host.delivered.filter((d) => d.id === WRITER_CHAT);
+  assert.equal(afterDrift.length, 3);
+  assert.match(afterDrift[2].prompt, /hhhh8888/);
+});
+
+test('a ready-to-merge signal keeps an unreconciled queued fix delivery so restart reconciles it instead of replaying', async (t) => {
+  const h = await setupWatchHarness(t);
+  await h.reserveChild(WRITER_CHAT, 'implement', 'bot/ship');
+  const review = { id: 'c_review', body: 'rename it', updatedAt: 'now', author: { login: 'rev' } };
+  h.comments.push(review);
+  const pollerState = {
+    baseline: true,
+    seenFailedChecks: [],
+    seenCommentIds: [],
+    seenReviewIds: [],
+    seenThreadIds: [],
+    attemptedChecks: {},
+  };
+  await h.service.createWatch({
+    watchId: 'w_ready',
+    kind: 'pr',
+    commitmentId: 'c_1',
+    pr: h.prUrl,
+    prNumber: 42,
+    repo: 'github.com/o/r',
+    chat: WRITER_CHAT,
+    bindingEpoch: 1,
+    branch: 'bot/ship',
+    until: Date.now() + 60_000,
+    reason: 'land it',
+    state: 'active',
+    createdAt: Date.now(),
+    pollerState,
+    // The child took the review prompt, answered unknown, and the receipt write failed.
+    pendingDelivery: {
+      deliveryId: 'del-review',
+      state: 'queued',
+      head: 'aaaa1111',
+      summary: 'Review: rename it',
+      prompt: 'Address rename it',
+      sourceRevision: 'rev-review',
+      failedCheckKeys: [],
+      consumed: { ...pollerState, seenCommentIds: [review.id] },
+      queuedAt: Date.now(),
+    },
+    emittedSignals: [],
+  });
+  await h.service.recordPrSignal(
+    {
+      watchId: 'w_ready',
+      commitmentId: 'c_1',
+      chat: WRITER_CHAT,
+      bindingEpoch: 1,
+      pr: h.prUrl,
+      head: 'aaaa1111',
+      kind: 'ready-to-merge',
+      checks: {
+        status: 'passed',
+        head: 'aaaa1111',
+        passed: 1,
+        failed: 0,
+        pending: 0,
+        total: 1,
+        failing: [],
+        missing: [],
+        checks: [],
+      },
+      unresolved: 0,
+      sourceRevision: 'rev-ready',
+      summary: 'PR #42 is ready to merge',
+    },
+    Date.now(),
+    Date.now(),
+  );
+  const kept = h.service.readRecord().watches.find((w) => w.watchId === 'w_ready');
+  assert.equal(kept?.kind === 'pr' ? kept.pendingDelivery?.deliveryId : undefined, 'del-review');
+  h.runtime.stop();
+
+  const w2 = createWaiter();
+  const svc2 = await BotService.open(h.dir, () => w2.progressed(), h.limits as never);
+  const prSvc2 = h.makePrService();
+  t.after(() => prSvc2.close());
+  const f2 = fakeHost(w2.progressed, {
+    reconcile: async (_id, deliveryId) =>
+      deliveryId === 'del-review' ? 'delivered' : 'not-delivered',
+  });
+  f2.exists.add(WRITER_CHAT);
+  f2.live.add(WRITER_CHAT);
+  const rt2 = new BotRuntime(svc2, f2.host, undefined, undefined, prSvc2);
+  t.after(() => rt2.stop());
+  await rt2.start();
+  await prSvc2.checkBotWatch(WRITER_CHAT);
+
+  assert.equal(f2.delivered.filter((d) => d.id === WRITER_CHAT).length, 0);
+  const reconciled = svc2.readRecord().watches.find((w) => w.watchId === 'w_ready');
+  assert.deepEqual(reconciled?.kind === 'pr' ? reconciled.pollerState?.seenCommentIds : [], [
+    review.id,
+  ]);
+  rt2.stop();
 });

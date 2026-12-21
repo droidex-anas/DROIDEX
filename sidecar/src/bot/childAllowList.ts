@@ -57,7 +57,7 @@ const UNSAFE_GH_ENV_VARS = new Set([
   'GH_PATH',
 ]);
 
-const GIT_CONFIG_INDEXED_VAR = /^GIT_CONFIG_(?:KEY|VALUE)_d+$/;
+const GIT_CONFIG_INDEXED_VAR = /^GIT_CONFIG_(?:KEY|VALUE)_\d+$/;
 
 function isUnsafeGitGhEnvVar(key: string): boolean {
   return (
@@ -388,9 +388,11 @@ function normalizeGhRepo(value: string): string | undefined {
   return undefined;
 }
 
+// gh resolves an `OWNER/REPO` without a host through its own default host, which may be
+// an Enterprise server, so only an exact `HOST/OWNER/REPO` pins the destination.
 function matchesBindingRepo(repoFlag: string, bindingRepo: string | undefined): boolean {
   if (!bindingRepo) return false;
-  return normalizeGhRepo(repoFlag) === bindingRepo.toLowerCase();
+  return repoFlag.trim().toLowerCase() === bindingRepo.toLowerCase();
 }
 
 function allowGit(args: string[], binding: BotChildAllowBinding): boolean {
@@ -672,9 +674,7 @@ function allowGhPrCreate(args: string[], binding: BotChildAllowBinding): boolean
 }
 
 function allowGh(args: string[], binding: BotChildAllowBinding): boolean {
-  if (binding.envSafe === false || (binding.envSafe !== true && hasUnsafeGitGhEnv(process.env))) {
-    return false;
-  }
+  if (binding.envSafe !== true) return false;
   if (args[0] !== 'pr') return false;
   const sub = args[1];
   const rest = args.slice(2);

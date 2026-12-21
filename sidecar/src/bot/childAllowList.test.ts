@@ -86,11 +86,11 @@ test('Section 4.3 writer child allow-list permits fully qualified safe commands 
     `git push origin ${fullBranch}:${fullBranch}`,
     `git push -u origin HEAD:${fullBranch}`,
     `git push --set-upstream origin ${fullBranch}:${fullBranch}`,
-    'gh pr view -R o/r 42 --json state,headRefOid',
+    'gh pr view -R github.com/o/r 42 --json state,headRefOid',
     'gh pr view https://github.com/o/r/pull/42 --json state,headRefOid',
     'gh pr checks --repo github.com/o/r 42 --required',
-    'gh pr diff -R o/r 42',
-    `gh pr create -R o/r --title "Ship" --head ${branch} --body "summary"`,
+    'gh pr diff -R GitHub.com/o/r 42',
+    `gh pr create -R github.com/o/r --title "Ship" --head ${branch} --body "summary"`,
     `gh pr create --repo=github.com/o/r --head=${branch} --body-file ${worktree}/pr.md`,
     'npm ci',
     'pnpm install --frozen-lockfile',
@@ -129,14 +129,19 @@ test('Section 4.3 writer child allow-list permits fully qualified safe commands 
     'gh pr checks 42 --required',
     'gh pr diff 42',
     `gh pr create --title "Ship" --head ${branch} --body "summary"`,
-    `gh pr create -R o/r -R evil/other --head ${branch}`,
-    `gh pr create -R o/r --head ${branch} --head main`,
+    `gh pr create -R github.com/o/r -R evil/other --head ${branch}`,
+    `gh pr create -R github.com/o/r --head ${branch} --head main`,
     'gh pr merge 42 --squash',
     'gh pr close 42',
-    'gh pr create -R o/r --head main --body "wrong branch"',
-    `gh pr create -R o/r --head ${branch} --body-file /etc/passwd`,
-    'gh pr create -R o/r --body "missing head"',
+    'gh pr create -R github.com/o/r --head main --body "wrong branch"',
+    `gh pr create -R github.com/o/r --head ${branch} --body-file /etc/passwd`,
+    'gh pr create -R github.com/o/r --body "missing head"',
     'gh pr view https://github.com/other/repo/pull/42',
+    // A repository without a host resolves through gh's own default host:
+    'gh pr view -R o/r 42',
+    `gh pr create -R o/r --head ${branch}`,
+    'gh pr checks --repo=o/r 42',
+    'gh pr view -R ghe.example.com/o/r 42',
     'npm install lodash',
     'pnpm install',
     'yarn add react',
@@ -177,12 +182,22 @@ test('Section 4.3 writer child allow-list permits fully qualified safe commands 
     false,
   );
   assert.equal(
-    isAllowListedBotCommand(`gh pr create -R o/r --head ${branch}`, {
+    isAllowListedBotCommand(`gh pr create -R github.com/o/r --head ${branch}`, {
       worktree,
       branch,
       checkedOut: branch,
       repo: verifiedRepo,
       envSafe: false,
+    }),
+    false,
+  );
+  // gh needs a verified environment, not just an ambient one that looks clean.
+  assert.equal(
+    isAllowListedBotCommand('gh pr view -R github.com/o/r 42', {
+      worktree,
+      branch,
+      checkedOut: branch,
+      repo: verifiedRepo,
     }),
     false,
   );
@@ -364,9 +379,12 @@ test('SessionInteractions verifies effective git remote in a controlled env, blo
       assert.equal(
         await decisions.allowStep(
           chatId,
-          shellApproval(`gh pr create -R o/r --head ${branch} --title "Ship" --body "hi"`, {
-            cwd: ws.worktree,
-          }),
+          shellApproval(
+            `gh pr create -R github.com/o/r --head ${branch} --title "Ship" --body "hi"`,
+            {
+              cwd: ws.worktree,
+            },
+          ),
         ),
         false,
         `expected gh pr create refused when ${envKey} is set`,
@@ -376,7 +394,7 @@ test('SessionInteractions verifies effective git remote in a controlled env, blo
     }
   }
 
-  // Implicit gh pr create without -R/--repo is refused even in a clean env; explicit -R o/r is allowed.
+  // Implicit gh pr create without -R/--repo is refused even in a clean env; explicit -R github.com/o/r is allowed.
   assert.equal(
     await decisions.allowStep(
       chatId,
@@ -389,7 +407,7 @@ test('SessionInteractions verifies effective git remote in a controlled env, blo
   assert.equal(
     await decisions.allowStep(
       chatId,
-      shellApproval(`gh pr create -R o/r --head ${branch} --title "Ship" --body "hi"`, {
+      shellApproval(`gh pr create -R github.com/o/r --head ${branch} --title "Ship" --body "hi"`, {
         cwd: ws.worktree,
       }),
     ),

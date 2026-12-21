@@ -535,6 +535,32 @@ test('required checks enforce paginated branch rules, integration_id, isRequired
   assert.equal(validApp.passed, 1);
   assert.equal(validApp.total, 1);
 
+  // A failed required commit status with the pinned name blocks even beside a passing pinned run.
+  const pinnedRun = {
+    __typename: 'CheckRun',
+    name: 'ci',
+    status: 'COMPLETED',
+    conclusion: 'SUCCESS',
+    isRequired: true,
+    checkSuite: { app: { databaseId: 15368 } },
+  };
+  const failedStatus = { __typename: 'StatusContext', context: 'ci', isRequired: true };
+  const maskedFailure = await readRequiredChecks(
+    makePaginatedRunner([pinnedRun, { ...failedStatus, state: 'FAILURE' }]),
+    '/repo',
+    prBase,
+  );
+  assert.equal(maskedFailure.status, 'failed');
+  assert.deepEqual(maskedFailure.failing, ['ci']);
+
+  // A passing commit status cannot prove the pinned app identity on its own.
+  const statusOnly = await readRequiredChecks(
+    makePaginatedRunner([{ ...failedStatus, state: 'SUCCESS' }]),
+    '/repo',
+    prBase,
+  );
+  assert.equal(statusOnly.status, 'unknown');
+
   // Branch rules overflowing pagination limit (>20 full pages) fail closed to unknown.
   const overflowPages = Object.fromEntries(
     Array.from({ length: 21 }, (_, idx) => [idx + 1, page1Rules]),
