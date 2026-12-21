@@ -216,6 +216,187 @@ test('background Home refresh preserves loaded older pages and homeNextCursor ac
   client.dispose();
 });
 
+test('older Home pagination started before a seq gap is ignored and retried against the recovered state', async () => {
+  const { transport, client } = await openClient({ seq: 9 });
+
+  const latest = client.readHome();
+  transport.emitReply({
+    type: 'bot.home.page',
+    requestId: transport.lastCommand('bot.home.read').requestId,
+    messages: [{ kind: 'user', id: 'm_2', at: 2, text: 'Second', delivery: 'delivered' }],
+    nextCursor: 'cursor-1',
+  });
+  await latest;
+
+  const staleOlder = client.readHome({ before: 'cursor-1' });
+  const staleRequestId = transport.lastCommand('bot.home.read').requestId;
+
+  transport.emitBatch(12, [{ kind: 'changed', changes: { paused: true } }]);
+  transport.emitReply({
+    type: 'bot.home.page',
+    requestId: staleRequestId,
+    messages: [{ kind: 'user', id: 'm_1', at: 1, text: 'First', delivery: 'queued' }],
+    nextCursor: 'cursor-0',
+  });
+  await staleOlder;
+
+  assert.deepEqual(
+    client.getState().homeMessages.map((message) => message.id),
+    ['m_2'],
+  );
+  assert.equal(client.getState().homeNextCursor, 'cursor-1');
+
+  transport.replySnapshot('bot.snapshot', { seq: 12 });
+  await flush();
+
+  const homeCommands = transport.sent.filter((command) => command.type === 'bot.home.read');
+  const recoveredLatest = homeCommands.at(-2);
+  const recoveredOlder = homeCommands.at(-1);
+  assert.equal(recoveredLatest?.before, undefined);
+  assert.equal(recoveredOlder?.before, 'cursor-1');
+
+  assert.ok(recoveredLatest);
+  assert.ok(recoveredOlder);
+  transport.emitReply({
+    type: 'bot.home.page',
+    requestId: recoveredLatest.requestId,
+    messages: [
+      { kind: 'user', id: 'm_2', at: 2, text: 'Second', delivery: 'delivered' },
+      { kind: 'bot', id: 'm_3', at: 3, text: 'Recovered.', segment: 'home-1' },
+    ],
+    nextCursor: 'cursor-1',
+  });
+  transport.emitReply({
+    type: 'bot.home.page',
+    requestId: recoveredOlder.requestId,
+    messages: [{ kind: 'user', id: 'm_1', at: 1, text: 'First', delivery: 'delivered' }],
+    nextCursor: 'cursor-0',
+  });
+  await flush();
+
+  const state = client.getState();
+  assert.deepEqual(
+    state.homeMessages.map((message) => message.id),
+    ['m_1', 'm_2', 'm_3'],
+  );
+  assert.equal(
+    state.homeMessages[0]?.kind === 'user' ? state.homeMessages[0].delivery : undefined,
+    'delivered',
+  );
+  assert.equal(state.homeNextCursor, 'cursor-0');
+
+  const lateOlder = client.readHome({ before: 'cursor-0' });
+  const lateRequestId = transport.lastCommand('bot.home.read').requestId;
+  transport.emitBatch(15, [{ kind: 'changed', changes: { paused: false } }]);
+  transport.replySnapshot('bot.snapshot', { seq: 15 });
+  await flush();
+
+  const retryOlder = transport.sent
+    .filter((command) => command.type === 'bot.home.read' && command.before === 'cursor-0')
+    .at(-1);
+  assert.ok(retryOlder);
+  assert.notEqual(retryOlder.requestId, lateRequestId);
+
+  transport.emitReply({
+    type: 'bot.home.page',
+    requestId: lateRequestId,
+    messages: [{ kind: 'user', id: 'm_0', at: 0, text: 'Zero', delivery: 'queued' }],
+    nextCursor: 'cursor-stale',
+  });
+  await lateOlder;
+
+  assert.deepEqual(
+    client.getState().homeMessages.map((message) => message.id),
+    ['m_1', 'm_2', 'm_3'],
+  );
+  assert.equal(client.getState().homeNextCursor, 'cursor-0');
+
+  transport.emitReply({
+    type: 'bot.home.page',
+    requestId: retryOlder.requestId,
+    messages: [{ kind: 'user', id: 'm_0', at: 0, text: 'Zero', delivery: 'delivered' }],
+  });
+  await flush();
+
+  assert.deepEqual(
+    client.getState().homeMessages.map((message) => message.id),
+    ['m_0', 'm_1', 'm_2', 'm_3'],
+  );
+  assert.equal(
+    client.getState().homeMessages[0]?.kind === 'user'
+      ? client.getState().homeMessages[0].delivery
+      : undefined,
+    'delivered',
+  );
+  assert.equal(client.getState().homeNextCursor, undefined);
+  client.dispose();
+});
+
+test('a live update to an older Home message during refresh updates it in place without resetting pagination', async () => {
+  const { transport, client } = await openClient({ seq: 9 });
+
+  const latest = client.readHome();
+  transport.emitReply({
+    type: 'bot.home.page',
+    requestId: transport.lastCommand('bot.home.read').requestId,
+    messages: [{ kind: 'user', id: 'm_2', at: 2, text: 'Second', delivery: 'queued' }],
+    nextCursor: 'cursor-1',
+  });
+  await latest;
+
+  const older = client.readHome({ before: 'cursor-1' });
+  transport.emitReply({
+    type: 'bot.home.page',
+    requestId: transport.lastCommand('bot.home.read').requestId,
+    messages: [{ kind: 'user', id: 'm_1', at: 1, text: 'First', delivery: 'queued' }],
+    nextCursor: 'cursor-0',
+  });
+  await older;
+
+  transport.triggerReconnect();
+  transport.replySnapshot('bot.snapshot', { seq: 11 });
+  await flush();
+
+  const refreshRequestId = transport.lastCommand('bot.home.read').requestId;
+  transport.emitBatch(12, [
+    {
+      kind: 'homeMessage',
+      message: { kind: 'user', id: 'm_1', at: 1, text: 'First', delivery: 'delivered' },
+    },
+    {
+      kind: 'homeMessage',
+      message: { kind: 'bot', id: 'm_4', at: 4, text: 'Live tail.', segment: 'home-1' },
+    },
+  ]);
+
+  transport.emitReply({
+    type: 'bot.home.page',
+    requestId: refreshRequestId,
+    messages: [
+      { kind: 'user', id: 'm_2', at: 2, text: 'Second', delivery: 'delivered' },
+      { kind: 'bot', id: 'm_3', at: 3, text: 'Missed while offline.', segment: 'home-1' },
+    ],
+    nextCursor: 'cursor-1',
+  });
+  await flush();
+
+  const state = client.getState();
+  assert.deepEqual(
+    state.homeMessages.map((message) => message.id),
+    ['m_1', 'm_2', 'm_3', 'm_4'],
+  );
+  assert.equal(
+    state.homeMessages[0]?.kind === 'user' ? state.homeMessages[0].delivery : undefined,
+    'delivered',
+  );
+  assert.equal(
+    state.homeMessages[1]?.kind === 'user' ? state.homeMessages[1].delivery : undefined,
+    'delivered',
+  );
+  assert.equal(state.homeNextCursor, 'cursor-0');
+  client.dispose();
+});
+
 test('a first Files read started before a seq gap cannot install stale rows and is refetched on recovery', async () => {
   const { transport, client } = await openClient({ seq: 9 });
 
@@ -313,7 +494,15 @@ test('snapshot and Activity detail both keep only open and deferred decisions', 
       ],
     }),
   });
-  await detail;
+  const detailResult = await detail;
+  assert.equal(detailResult.ok, true);
+  assert.deepEqual(
+    detailResult.detail.decisions.map(({ id, state }) => ({ id, state })),
+    [
+      { id: 'd_1', state: 'open' },
+      { id: 'd_2', state: 'deferred' },
+    ],
+  );
 
   assert.deepEqual(
     client.getState().activityDetails.c_1?.decisions.map(({ id, state }) => ({ id, state })),
@@ -394,13 +583,85 @@ test('a late Activity detail reply behind the current seq cannot restore a decis
       decisions: [makeDecision({ id: 'd_1', revision: 2, state: 'open' })],
     }),
   });
-  await refresh;
+  const outcome = await refresh;
+  assert.equal(outcome.ok, true);
+  assert.equal(outcome.seq, 12);
+  assert.deepEqual(outcome.detail.decisions, []);
+  assert.equal(outcome.detail.status, 'running');
+  assert.equal(outcome.detail.blocker, undefined);
 
   const detail = client.getState().activityDetails.c_1;
   assert.ok(detail);
   assert.deepEqual(detail.decisions, []);
   assert.equal(detail.status, 'running');
   assert.equal(detail.blocker, undefined);
+  client.dispose();
+});
+
+test('invalidated or removed Activity detail reads return an explicit failure instead of obsolete decisions', async () => {
+  const { transport, client } = await openClient({
+    seq: 9,
+    decisions: [makeDecision({ id: 'd_1', revision: 2, state: 'open' })],
+  });
+
+  const duringResync = client.readActivity('c_1');
+  const duringResyncId = transport.lastCommand('bot.activity.read').requestId;
+  const afterResync = client.readActivity('c_1');
+  const afterResyncId = transport.lastCommand('bot.activity.read').requestId;
+
+  transport.emitBatch(12, [{ kind: 'changed', changes: { paused: true } }]);
+
+  transport.emitReply({
+    type: 'bot.activity.detail',
+    requestId: duringResyncId,
+    seq: 9,
+    detail: makeActivityDetail({
+      decisions: [makeDecision({ id: 'd_1', revision: 2, state: 'open' })],
+    }),
+  });
+  const duringResult = await duringResync;
+  assert.equal(duringResult.ok, false);
+  assert.equal(duringResult.code, 'stale');
+  assert.equal(client.getState().activityDetails.c_1, undefined);
+
+  transport.replySnapshot('bot.snapshot', { seq: 12, decisions: [] });
+  await flush();
+
+  transport.emitReply({
+    type: 'bot.activity.detail',
+    requestId: afterResyncId,
+    seq: 9,
+    detail: makeActivityDetail({
+      decisions: [makeDecision({ id: 'd_1', revision: 2, state: 'open' })],
+    }),
+  });
+  const afterResult = await afterResync;
+  assert.equal(afterResult.ok, false);
+  assert.equal(afterResult.code, 'stale');
+  assert.equal(client.getState().activityDetails.c_1, undefined);
+
+  transport.emitReply({
+    type: 'bot.activity.detail',
+    requestId: transport.lastCommand('bot.activity.read').requestId,
+    seq: 12,
+    detail: makeActivityDetail({ decisions: [] }),
+  });
+  await flush();
+  assert.deepEqual(client.getState().activityDetails.c_1?.decisions, []);
+
+  const removedRead = client.readActivity('c_1');
+  const removedReadId = transport.lastCommand('bot.activity.read').requestId;
+  transport.emitBatch(13, [{ kind: 'activityRemoved', commitmentId: 'c_1' }]);
+  transport.emitReply({
+    type: 'bot.activity.detail',
+    requestId: removedReadId,
+    seq: 12,
+    detail: makeActivityDetail({ decisions: [makeDecision()] }),
+  });
+  const removedResult = await removedRead;
+  assert.equal(removedResult.ok, false);
+  assert.equal(removedResult.code, 'not-found');
+  assert.equal(client.getState().activityDetails.c_1, undefined);
   client.dispose();
 });
 

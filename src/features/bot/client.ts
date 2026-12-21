@@ -249,26 +249,40 @@ function upsertHomeMessage(
   return [...messages.slice(0, index), message, ...messages.slice(index + 1)];
 }
 
+interface LiveHomeMessage {
+  message: BotHomeMessage;
+  existed: boolean;
+}
+
+interface LiveHomeDuringRead {
+  messages: BotHomeMessage[];
+  addedIds: Set<string>;
+}
+
+const EMPTY_LIVE_HOME: LiveHomeDuringRead = {
+  messages: [],
+  addedIds: new Set(),
+};
+
 function mergeLatestHomePage(
   state: BotClientState,
   replyMessages: readonly BotHomeMessage[],
   replyNextCursor: string | undefined,
-  liveDuring: readonly BotHomeMessage[],
+  liveDuring: LiveHomeDuringRead,
 ): { homeMessages: BotHomeMessage[]; homeNextCursor: string | undefined } {
   let merged: BotHomeMessage[];
   let homeNextCursor = replyNextCursor;
   if (state.homeLoaded) {
     const replyIds = new Set(replyMessages.map((msg) => msg.id));
-    const liveIds = new Set(liveDuring.map((msg) => msg.id));
     const preservedOlder = state.homeMessages.filter(
-      (msg) => !replyIds.has(msg.id) && !liveIds.has(msg.id),
+      (msg) => !replyIds.has(msg.id) && !liveDuring.addedIds.has(msg.id),
     );
     merged = [...preservedOlder, ...replyMessages];
     if (preservedOlder.length > 0) homeNextCursor = state.homeNextCursor;
   } else {
     merged = [...replyMessages];
   }
-  for (const msg of liveDuring) merged = upsertHomeMessage(merged, msg);
+  for (const msg of liveDuring.messages) merged = upsertHomeMessage(merged, msg);
   return { homeMessages: merged, homeNextCursor };
 }
 
@@ -350,7 +364,7 @@ interface BatchApplyResult {
   filesUpdated: boolean;
   activityChangedIds: string[];
   activityRemovedIds: string[];
-  homeMessagesReceived: BotHomeMessage[];
+  homeMessagesReceived: LiveHomeMessage[];
 }
 
 function applyBatch(state: BotClientState, base: BotSnapshot, batch: BotBatch): BatchApplyResult {
@@ -360,7 +374,7 @@ function applyBatch(state: BotClientState, base: BotSnapshot, batch: BotBatch): 
   const details = new Map(Object.entries(state.activityDetails));
   const activityChangedIds: string[] = [];
   const activityRemovedIds: string[] = [];
-  const homeMessagesReceived: BotHomeMessage[] = [];
+  const homeMessagesReceived: LiveHomeMessage[] = [];
 
   for (const event of batch.events) {
     switch (event.kind) {
@@ -381,10 +395,12 @@ function applyBatch(state: BotClientState, base: BotSnapshot, batch: BotBatch): 
         activityRemovedIds.push(event.commitmentId);
         details.delete(event.commitmentId);
         break;
-      case 'homeMessage':
+      case 'homeMessage': {
+        const existed = homeMessages.some((entry) => entry.id === event.message.id);
         homeMessages = upsertHomeMessage(homeMessages, event.message);
-        homeMessagesReceived.push(event.message);
+        homeMessagesReceived.push({ message: event.message, existed });
         break;
+      }
       case 'decisionChanged': {
         snapshot.decisions = applyOpenDecision(snapshot.decisions, event.decision);
         const detail = details.get(event.decision.commitmentId);
@@ -457,7 +473,10 @@ export class BotClient {
   private filesResyncPending = false;
   private latestHomeReadOrder = 0;
   private homeResyncPending = false;
-  private liveHomeDuringRead = new Map<number, BotHomeMessage[]>();
+  private readonly liveHomeDuringRead = new Map<number, LiveHomeDuringRead>();
+  private readonly olderHomeReadOrder = new Map<string, number>();
+  private readonly olderHomeInFlight = new Map<string, number>();
+  private readonly olderHomeResyncPending = new Set<string>();
 
   constructor(
     private readonly transport: BotTransport,
@@ -524,6 +543,9 @@ export class BotClient {
     this.settleSnapshotWaiters({ ok: false, error });
     this.bufferedBatches = [];
     this.liveHomeDuringRead.clear();
+    this.olderHomeReadOrder.clear();
+    this.olderHomeInFlight.clear();
+    this.olderHomeResyncPending.clear();
     this.homeResyncPending = false;
     this.filesResyncPending = false;
     this.activityRowSeq.clear();
@@ -547,40 +569,65 @@ export class BotClient {
     });
   }
 
-  async readHome(options?: { before?: string }): Promise<BotCommandOutcome<BotHomePage>> {
-    const commandInput: CommandInput<'bot.home.read'> = {};
-    if (options?.before !== undefined) commandInput.before = options.before;
-    const isLatestPage = options?.before === undefined;
-    const generation = this.syncGeneration;
-    const readOrder = isLatestPage ? ++this.latestHomeReadOrder : 0;
-    if (isLatestPage) this.liveHomeDuringRead.set(readOrder, []);
+  readHome(options?: { before?: string }): Promise<BotCommandOutcome<BotHomePage>> {
+    return options?.before === undefined
+      ? this.readLatestHome()
+      : this.readOlderHome(options.before);
+  }
 
+  private async readLatestHome(): Promise<BotCommandOutcome<BotHomePage>> {
+    const generation = this.syncGeneration;
+    const readOrder = ++this.latestHomeReadOrder;
+    this.liveHomeDuringRead.set(readOrder, { messages: [], addedIds: new Set() });
     try {
-      const reply = await this.sendCommand('bot.home.read', commandInput, 'bot.home.page');
+      const reply = await this.sendCommand('bot.home.read', {}, 'bot.home.page');
       if (reply.type === 'bot.result') return toFailureOutcome(reply);
       const page: BotHomePage = { messages: reply.messages };
       if (reply.nextCursor !== undefined) page.nextCursor = reply.nextCursor;
 
-      if (isLatestPage) {
-        if (this.snapshotInFlight?.resync) {
-          this.homeResyncPending = true;
-        } else if (generation === this.syncGeneration && readOrder === this.latestHomeReadOrder) {
-          const liveDuring = this.liveHomeDuringRead.get(readOrder) ?? [];
-          const { homeMessages, homeNextCursor } = mergeLatestHomePage(
-            this.state,
-            reply.messages,
-            reply.nextCursor,
-            liveDuring,
-          );
-          this.homeResyncPending = false;
-          this.publish({
-            ...this.state,
-            homeMessages,
-            homeLoaded: true,
-            homeNextCursor,
-          });
-        }
-      } else {
+      if (this.snapshotInFlight?.resync) {
+        this.homeResyncPending = true;
+      } else if (generation === this.syncGeneration && readOrder === this.latestHomeReadOrder) {
+        const liveDuring = this.liveHomeDuringRead.get(readOrder) ?? EMPTY_LIVE_HOME;
+        const { homeMessages, homeNextCursor } = mergeLatestHomePage(
+          this.state,
+          reply.messages,
+          reply.nextCursor,
+          liveDuring,
+        );
+        this.homeResyncPending = false;
+        this.publish({
+          ...this.state,
+          homeMessages,
+          homeLoaded: true,
+          homeNextCursor,
+        });
+      }
+
+      return { ok: true, ...page };
+    } finally {
+      this.liveHomeDuringRead.delete(readOrder);
+    }
+  }
+
+  private async readOlderHome(before: string): Promise<BotCommandOutcome<BotHomePage>> {
+    const generation = this.syncGeneration;
+    const readOrder = (this.olderHomeReadOrder.get(before) ?? 0) + 1;
+    this.olderHomeReadOrder.set(before, readOrder);
+    this.olderHomeInFlight.set(before, (this.olderHomeInFlight.get(before) ?? 0) + 1);
+    try {
+      const reply = await this.sendCommand('bot.home.read', { before }, 'bot.home.page');
+      if (reply.type === 'bot.result') return toFailureOutcome(reply);
+      const page: BotHomePage = { messages: reply.messages };
+      if (reply.nextCursor !== undefined) page.nextCursor = reply.nextCursor;
+
+      if (this.snapshotInFlight?.resync) {
+        this.olderHomeResyncPending.add(before);
+      } else if (
+        generation === this.syncGeneration &&
+        readOrder === (this.olderHomeReadOrder.get(before) ?? 0)
+      ) {
+        this.olderHomeResyncPending.delete(before);
         const existingIds = new Set(this.state.homeMessages.map((msg) => msg.id));
         const older = reply.messages.filter((msg) => !existingIds.has(msg.id));
         this.publish({
@@ -593,7 +640,13 @@ export class BotClient {
 
       return { ok: true, ...page };
     } finally {
-      if (isLatestPage) this.liveHomeDuringRead.delete(readOrder);
+      const count = this.olderHomeInFlight.get(before) ?? 0;
+      if (count <= 1) {
+        this.olderHomeInFlight.delete(before);
+        this.olderHomeReadOrder.delete(before);
+      } else {
+        this.olderHomeInFlight.set(before, count - 1);
+      }
     }
   }
 
@@ -657,8 +710,13 @@ export class BotClient {
         return toFailureOutcome(reply);
       }
 
-      this.applyActivityDetail(commitmentId, generation, fetchOrder, reply.seq, reply.detail);
-      return { ok: true, seq: reply.seq, detail: reply.detail };
+      return this.applyActivityDetail(
+        commitmentId,
+        generation,
+        fetchOrder,
+        reply.seq,
+        reply.detail,
+      );
     } finally {
       const count = this.detailInFlight.get(commitmentId) ?? 0;
       if (count <= 1) this.detailInFlight.delete(commitmentId);
@@ -980,14 +1038,22 @@ export class BotClient {
     fetchOrder: number,
     seq: number,
     detail: BotActivityDetail,
-  ): void {
+  ): BotCommandOutcome<{ seq: number; detail: BotActivityDetail }> {
     if (this.snapshotInFlight?.resync) {
       this.detailResyncPending.add(commitmentId);
-      return;
+      return {
+        ok: false,
+        code: 'stale',
+        message: 'Activity detail read was invalidated by a Bot resync.',
+      };
     }
     const previousSeq = this.detailReadSeq.get(commitmentId) ?? -1;
     if (!this.isCurrentDetailRead(commitmentId, generation, fetchOrder) || seq < previousSeq) {
-      return;
+      return {
+        ok: false,
+        code: 'stale',
+        message: 'Activity detail read was superseded by a newer Bot state.',
+      };
     }
     const reconciled = reconcileDetailWithSnapshot(
       detail,
@@ -995,19 +1061,33 @@ export class BotClient {
       seq,
       this.activityRowSeq.get(commitmentId) ?? -1,
     );
-    if (!reconciled) return;
+    if (!reconciled) {
+      return {
+        ok: false,
+        code: 'not-found',
+        message: 'Commitment is no longer present in the current Bot state.',
+      };
+    }
     this.detailReadSeq.set(commitmentId, seq);
     this.detailResyncPending.delete(commitmentId);
     this.publish({
       ...this.state,
       activityDetails: { ...this.state.activityDetails, [commitmentId]: reconciled },
     });
+    return {
+      ok: true,
+      seq: Math.max(seq, this.state.snapshot?.seq ?? seq),
+      detail: reconciled,
+    };
   }
 
   /** Invalidates in-flight view reads so pre-resync replies cannot populate the cache. */
   private beginResync(): void {
     this.syncGeneration += 1;
     if (this.liveHomeDuringRead.size > 0) this.homeResyncPending = true;
+    for (const before of this.olderHomeInFlight.keys()) {
+      this.olderHomeResyncPending.add(before);
+    }
     if (this.filesInFlight > 0) this.filesResyncPending = true;
     for (const commitmentId of this.detailInFlight.keys()) {
       this.detailResyncPending.add(commitmentId);
@@ -1051,6 +1131,14 @@ export class BotClient {
       this.homeResyncPending = false;
       void this.readHome().catch(() => undefined);
     }
+    const olderCursors = new Set<string>([
+      ...this.olderHomeInFlight.keys(),
+      ...this.olderHomeResyncPending,
+    ]);
+    this.olderHomeResyncPending.clear();
+    for (const before of olderCursors) {
+      void this.readHome({ before }).catch(() => undefined);
+    }
     if (this.state.filesLoaded || this.filesInFlight > 0 || this.filesResyncPending) {
       this.filesResyncPending = false;
       void this.listFiles().catch(() => undefined);
@@ -1068,9 +1156,14 @@ export class BotClient {
     }
   }
 
-  private recordLiveHomeMessages(messages: readonly BotHomeMessage[]): void {
+  private recordLiveHomeMessages(messages: readonly LiveHomeMessage[]): void {
     if (messages.length === 0 || this.liveHomeDuringRead.size === 0) return;
-    for (const bucket of this.liveHomeDuringRead.values()) bucket.push(...messages);
+    for (const bucket of this.liveHomeDuringRead.values()) {
+      for (const entry of messages) {
+        bucket.messages.push(entry.message);
+        if (!entry.existed) bucket.addedIds.add(entry.message.id);
+      }
+    }
   }
 
   private triggerResync(seedBatches?: readonly BotBatch[]): void {
