@@ -5,6 +5,7 @@ import { Bridge } from '../../lib/bridge';
 import { BotClient, BotClientError, type BotClientErrorCode } from './client';
 import {
   FakeBotTransport,
+  FakeSocket,
   makeActivityDetail,
   makeActivityRow,
   makeDecision,
@@ -327,6 +328,102 @@ test('older Home pagination started before a seq gap is ignored and retried agai
       ? client.getState().homeMessages[0].delivery
       : undefined,
     'delivered',
+  );
+  assert.equal(client.getState().homeNextCursor, undefined);
+  client.dispose();
+});
+
+test('a second seq gap after an older Home retry and final page complete does not retry or restore a satisfied cursor', async () => {
+  const { transport, client } = await openClient({ seq: 9 });
+  const user = (
+    id: string,
+    at: number,
+    text: string,
+    delivery: 'queued' | 'delivered' = 'delivered',
+  ) => ({ kind: 'user', id, at, text, delivery }) as const;
+  const bot = (id: string, at: number, text: string) =>
+    ({ kind: 'bot', id, at, text, segment: 'home-1' }) as const;
+  const replyPage = (
+    requestId: string,
+    messages: (ReturnType<typeof user> | ReturnType<typeof bot>)[],
+    nextCursor?: string,
+  ) =>
+    transport.emitReply(
+      nextCursor === undefined
+        ? { type: 'bot.home.page', requestId, messages }
+        : { type: 'bot.home.page', requestId, messages, nextCursor },
+    );
+
+  const latest = client.readHome();
+  replyPage(
+    transport.lastCommand('bot.home.read').requestId,
+    [user('m_2', 2, 'Second')],
+    'cursor-1',
+  );
+  await latest;
+
+  // Leave the original older-page request pending across both sequence gaps.
+  const originalOlder = client.readHome({ before: 'cursor-1' });
+  const originalRequestId = transport.lastCommand('bot.home.read').requestId;
+
+  transport.emitBatch(12, [{ kind: 'changed', changes: { paused: true } }]);
+  transport.replySnapshot('bot.snapshot', { seq: 12 });
+  await flush();
+
+  const readsAfterGap1 = transport.sent.filter((command) => command.type === 'bot.home.read');
+  const recoveredLatest1 = readsAfterGap1.at(-2);
+  const recoveredOlder1 = readsAfterGap1.at(-1);
+  assert.equal(recoveredLatest1?.before, undefined);
+  assert.equal(recoveredOlder1?.before, 'cursor-1');
+  assert.notEqual(recoveredOlder1?.requestId, originalRequestId);
+  assert.ok(recoveredLatest1 && recoveredOlder1);
+
+  replyPage(
+    recoveredLatest1.requestId,
+    [user('m_2', 2, 'Second'), bot('m_3', 3, 'Gap 1')],
+    'cursor-1',
+  );
+  replyPage(recoveredOlder1.requestId, [user('m_1', 1, 'First')], 'cursor-0');
+  await flush();
+  assert.equal(client.getState().homeNextCursor, 'cursor-0');
+
+  const finalPage = client.readHome({ before: 'cursor-0' });
+  replyPage(transport.lastCommand('bot.home.read').requestId, [user('m_0', 0, 'Zero')]);
+  await finalPage;
+  assert.equal(client.getState().homeNextCursor, undefined);
+
+  const homeReadsBeforeGap2 = sentCount(transport, 'bot.home.read');
+  transport.emitBatch(15, [{ kind: 'changed', changes: { paused: false } }]);
+  transport.replySnapshot('bot.snapshot', { seq: 15 });
+  await flush();
+
+  const readsAfterGap2 = transport.sent
+    .filter((command) => command.type === 'bot.home.read')
+    .slice(homeReadsBeforeGap2);
+  assert.equal(readsAfterGap2.length, 1);
+  assert.equal(readsAfterGap2[0]?.before, undefined);
+
+  replyPage(
+    readsAfterGap2[0].requestId,
+    [user('m_2', 2, 'Second'), bot('m_3', 3, 'Gap 1'), bot('m_4', 4, 'Gap 2')],
+    'cursor-1',
+  );
+  await flush();
+
+  // Neither the unresolved original request nor a stale-cursor call may restore a cursor.
+  replyPage(originalRequestId, [user('m_1', 1, 'First', 'queued')], 'cursor-0');
+  await originalOlder;
+  const staleCursorRead = client.readHome({ before: 'cursor-1' });
+  replyPage(
+    transport.lastCommand('bot.home.read').requestId,
+    [user('m_1', 1, 'First')],
+    'cursor-0',
+  );
+  await staleCursorRead;
+
+  assert.deepEqual(
+    client.getState().homeMessages.map((message) => message.id),
+    ['m_0', 'm_1', 'm_2', 'm_3', 'm_4'],
   );
   assert.equal(client.getState().homeNextCursor, undefined);
   client.dispose();
@@ -728,33 +825,6 @@ test('refuses an invalid outgoing command without sending it', async () => {
 });
 
 test('over the real Bridge, a malformed reply fails its request at once and a request sent before the first answer survives a runtime replacement', async () => {
-  class FakeSocket {
-    static readonly OPEN = 1;
-    static instances: FakeSocket[] = [];
-    readyState = 0;
-    sent: string[] = [];
-    onopen: (() => void) | null = null;
-    onclose: (() => void) | null = null;
-    onmessage: ((event: { data: string }) => void) | null = null;
-    onerror: (() => void) | null = null;
-    constructor() {
-      FakeSocket.instances.push(this);
-    }
-    send(value: string): void {
-      this.sent.push(value);
-    }
-    open(): void {
-      this.readyState = FakeSocket.OPEN;
-      this.onopen?.();
-    }
-    receive(payload: unknown): void {
-      this.onmessage?.({ data: JSON.stringify(payload) });
-    }
-    close(): void {
-      this.readyState = 3;
-      this.onclose?.();
-    }
-  }
   const requestIdOf = (socket: FakeSocket, type: string): string => {
     const raw = socket.sent.find((value) => (JSON.parse(value) as { type: string }).type === type);
     assert.ok(raw, `${type} was not sent`);

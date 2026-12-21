@@ -474,9 +474,10 @@ export class BotClient {
   private latestHomeReadOrder = 0;
   private homeResyncPending = false;
   private readonly liveHomeDuringRead = new Map<number, LiveHomeDuringRead>();
-  private readonly olderHomeReadOrder = new Map<string, number>();
-  private readonly olderHomeInFlight = new Map<string, number>();
-  private readonly olderHomeResyncPending = new Set<string>();
+  private olderHomeReadOrder = 0;
+  private readonly olderHomeLatestOrder = new Map<string, number>();
+  private readonly olderHomeInFlight = new Map<number, string>();
+  private olderHomeResyncPending: string | null = null;
 
   constructor(
     private readonly transport: BotTransport,
@@ -543,9 +544,9 @@ export class BotClient {
     this.settleSnapshotWaiters({ ok: false, error });
     this.bufferedBatches = [];
     this.liveHomeDuringRead.clear();
-    this.olderHomeReadOrder.clear();
+    this.olderHomeLatestOrder.clear();
     this.olderHomeInFlight.clear();
-    this.olderHomeResyncPending.clear();
+    this.olderHomeResyncPending = null;
     this.homeResyncPending = false;
     this.filesResyncPending = false;
     this.activityRowSeq.clear();
@@ -596,6 +597,7 @@ export class BotClient {
           liveDuring,
         );
         this.homeResyncPending = false;
+        if (this.olderHomeResyncPending !== homeNextCursor) this.olderHomeResyncPending = null;
         this.publish({
           ...this.state,
           homeMessages,
@@ -612,9 +614,9 @@ export class BotClient {
 
   private async readOlderHome(before: string): Promise<BotCommandOutcome<BotHomePage>> {
     const generation = this.syncGeneration;
-    const readOrder = (this.olderHomeReadOrder.get(before) ?? 0) + 1;
-    this.olderHomeReadOrder.set(before, readOrder);
-    this.olderHomeInFlight.set(before, (this.olderHomeInFlight.get(before) ?? 0) + 1);
+    const readOrder = ++this.olderHomeReadOrder;
+    this.olderHomeLatestOrder.set(before, readOrder);
+    this.olderHomeInFlight.set(readOrder, before);
     try {
       const reply = await this.sendCommand('bot.home.read', { before }, 'bot.home.page');
       if (reply.type === 'bot.result') return toFailureOutcome(reply);
@@ -622,12 +624,15 @@ export class BotClient {
       if (reply.nextCursor !== undefined) page.nextCursor = reply.nextCursor;
 
       if (this.snapshotInFlight?.resync) {
-        this.olderHomeResyncPending.add(before);
+        if (generation === this.syncGeneration && before === this.state.homeNextCursor) {
+          this.olderHomeResyncPending = before;
+        }
       } else if (
         generation === this.syncGeneration &&
-        readOrder === (this.olderHomeReadOrder.get(before) ?? 0)
+        readOrder === (this.olderHomeLatestOrder.get(before) ?? 0) &&
+        before === this.state.homeNextCursor
       ) {
-        this.olderHomeResyncPending.delete(before);
+        this.clearOlderHomeTracking(before);
         const existingIds = new Set(this.state.homeMessages.map((msg) => msg.id));
         const older = reply.messages.filter((msg) => !existingIds.has(msg.id));
         this.publish({
@@ -640,13 +645,8 @@ export class BotClient {
 
       return { ok: true, ...page };
     } finally {
-      const count = this.olderHomeInFlight.get(before) ?? 0;
-      if (count <= 1) {
-        this.olderHomeInFlight.delete(before);
-        this.olderHomeReadOrder.delete(before);
-      } else {
-        this.olderHomeInFlight.set(before, count - 1);
-      }
+      this.olderHomeInFlight.delete(readOrder);
+      if (!this.hasOlderHomeInFlight(before)) this.olderHomeLatestOrder.delete(before);
     }
   }
 
@@ -1081,13 +1081,33 @@ export class BotClient {
     };
   }
 
+  private hasOlderHomeInFlight(cursor: string): boolean {
+    for (const before of this.olderHomeInFlight.values()) {
+      if (before === cursor) return true;
+    }
+    return false;
+  }
+
+  private clearOlderHomeTracking(cursor: string): void {
+    this.olderHomeLatestOrder.delete(cursor);
+    for (const [readOrder, before] of this.olderHomeInFlight.entries()) {
+      if (before === cursor) this.olderHomeInFlight.delete(readOrder);
+    }
+    if (this.olderHomeResyncPending === cursor) this.olderHomeResyncPending = null;
+  }
+
   /** Invalidates in-flight view reads so pre-resync replies cannot populate the cache. */
   private beginResync(): void {
     this.syncGeneration += 1;
     if (this.liveHomeDuringRead.size > 0) this.homeResyncPending = true;
-    for (const before of this.olderHomeInFlight.keys()) {
-      this.olderHomeResyncPending.add(before);
-    }
+    const currentHomeCursor = this.state.homeNextCursor;
+    const retryOlderHome =
+      currentHomeCursor !== undefined &&
+      (this.olderHomeResyncPending === currentHomeCursor ||
+        this.hasOlderHomeInFlight(currentHomeCursor));
+    this.olderHomeResyncPending = retryOlderHome ? currentHomeCursor : null;
+    this.olderHomeInFlight.clear();
+    this.olderHomeLatestOrder.clear();
     if (this.filesInFlight > 0) this.filesResyncPending = true;
     for (const commitmentId of this.detailInFlight.keys()) {
       this.detailResyncPending.add(commitmentId);
@@ -1131,13 +1151,13 @@ export class BotClient {
       this.homeResyncPending = false;
       void this.readHome().catch(() => undefined);
     }
-    const olderCursors = new Set<string>([
-      ...this.olderHomeInFlight.keys(),
-      ...this.olderHomeResyncPending,
-    ]);
-    this.olderHomeResyncPending.clear();
-    for (const before of olderCursors) {
-      void this.readHome({ before }).catch(() => undefined);
+    const olderCursor = this.state.homeNextCursor;
+    const retryOlderHome =
+      olderCursor !== undefined &&
+      (this.olderHomeResyncPending === olderCursor || this.hasOlderHomeInFlight(olderCursor));
+    this.olderHomeResyncPending = null;
+    if (retryOlderHome) {
+      void this.readHome({ before: olderCursor }).catch(() => undefined);
     }
     if (this.state.filesLoaded || this.filesInFlight > 0 || this.filesResyncPending) {
       this.filesResyncPending = false;

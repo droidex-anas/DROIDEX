@@ -279,6 +279,34 @@ export class FakeBotTransport implements BotTransport {
   }
 }
 
+export class FakeSocket {
+  static readonly OPEN = 1;
+  static instances: FakeSocket[] = [];
+  readyState = 0;
+  sent: string[] = [];
+  onopen: (() => void) | null = null;
+  onclose: (() => void) | null = null;
+  onmessage: ((event: { data: string }) => void) | null = null;
+  onerror: (() => void) | null = null;
+  constructor() {
+    FakeSocket.instances.push(this);
+  }
+  send(value: string): void {
+    this.sent.push(value);
+  }
+  open(): void {
+    this.readyState = FakeSocket.OPEN;
+    this.onopen?.();
+  }
+  receive(payload: unknown): void {
+    this.onmessage?.({ data: JSON.stringify(payload) });
+  }
+  close(): void {
+    this.readyState = 3;
+    this.onclose?.();
+  }
+}
+
 export async function openClient(
   snapshotPatch: Partial<BotSnapshot> = {},
   options?: BotClientOptions,
