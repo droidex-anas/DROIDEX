@@ -17,7 +17,6 @@ import type {
   ServerEvent,
 } from '@droidex/protocol';
 import { botCommandSchema, botReplyTable } from '@droidex/protocol/wire';
-import { bridge } from '../../lib/bridge';
 
 const DEFAULT_REQUEST_TIMEOUT_MS = 15_000;
 const MAX_STALLED_GAP_REFETCHES = 2;
@@ -1352,11 +1351,4 @@ export class BotClient {
       }
     });
   }
-}
-
-let defaultBotClient: BotClient | null = null;
-
-export function getBotClient(): BotClient {
-  defaultBotClient ??= new BotClient(bridge);
-  return defaultBotClient;
 }

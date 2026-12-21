@@ -14,10 +14,10 @@ import type {
 import { botCommandSchema, isServerEvent, serverWireMessage } from '@droidex/protocol/wire';
 import { BotClient, type BotClientOptions, type BotTransport } from './client';
 
-export const CODEX_LOGIN = { provider: 'codex' } as const;
+const CODEX_LOGIN = { provider: 'codex' } as const;
 const DROID_ALT_LOGIN = { provider: 'droid', droidProfile: 'alt' } as const;
 
-export const HOME_SETTINGS: BotHomeSettings = {
+const HOME_SETTINGS: BotHomeSettings = {
   login: CODEX_LOGIN,
   modelId: 'gpt-6.2-sol',
   reasoningEffort: 'high',
