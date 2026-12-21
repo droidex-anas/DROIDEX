@@ -9,6 +9,10 @@ const execFileAsync = promisify(execFile);
 const reading = z.object({
   headRefOid: z.string().optional(),
   headRefName: z.string().optional(),
+  baseRefName: z.string().min(1).optional(),
+  headRepository: z.object({ name: z.string().min(1) }).nullish(),
+  headRepositoryOwner: z.object({ login: z.string().min(1) }).nullish(),
+  isCrossRepository: z.boolean().optional(),
   author: z.object({ login: z.string() }).nullish(),
   number: z.number().int().optional(),
   url: z.string().min(1).optional(),
@@ -156,7 +160,7 @@ export function viewPr(run: GhRunner, target?: string, cwd?: string, signal?: Ab
       'view',
       ...(target ? [target] : []),
       '--json',
-      'number,url,state,isDraft,mergeable,reviewDecision,statusCheckRollup,author,headRefOid,headRefName',
+      'number,url,state,isDraft,mergeable,reviewDecision,statusCheckRollup,author,headRefOid,headRefName,baseRefName,headRepository,headRepositoryOwner,isCrossRepository',
     ],
     cwd,
     signal,
@@ -226,8 +230,18 @@ export async function readPrSnapshot(
 
 export async function enrichPr(run: GhRunner, cwd: string, json: string, signal?: AbortSignal) {
   const raw = fullReading.parse(JSON.parse(json));
-  const { statusCheckRollup, ...metadata } = raw;
-  const snapshot = { ...metadata, ...rollup(statusCheckRollup) };
+  const { statusCheckRollup, headRepository, headRepositoryOwner, ...metadata } = raw;
+  const headOwner = headRepositoryOwner?.login.trim();
+  const headName = headRepository?.name.trim();
+  const headRepo =
+    headOwner && headName
+      ? `${new URL(raw.url).hostname.toLowerCase()}/${headOwner.toLowerCase()}/${headName.toLowerCase()}`
+      : undefined;
+  const snapshot = {
+    ...metadata,
+    ...(headRepo ? { headRepo } : {}),
+    ...rollup(statusCheckRollup),
+  };
   if (raw.state !== 'OPEN') return { ...snapshot, comments: [], reviews: [], threads: [] };
   const { hostname, pathname } = new URL(raw.url);
   const [, owner, repo] = pathname.split('/');
@@ -338,20 +352,25 @@ export function pollError(error: unknown): string {
   return 'Could not read this PR from GitHub. Retrying later.';
 }
 
-const requiredCheckSchema = z.object({
-  name: z.string().min(1),
-  state: z.string(),
-  bucket: z.enum(['pass', 'fail', 'pending', 'skipping', 'cancel']),
-  workflow: z.string().optional(),
-  link: z.string().optional(),
-});
-const requiredChecksSchema = z.array(requiredCheckSchema);
+const CHECK_RUN_PENDING = new Set(['QUEUED', 'IN_PROGRESS', 'WAITING', 'REQUESTED', 'PENDING']);
 
-type RequiredCheck = z.infer<typeof requiredCheckSchema>;
+interface RequiredCheck {
+  name: string;
+  state: string;
+  bucket: 'pass' | 'fail' | 'pending' | 'skipping' | 'unknown';
+  workflow?: string;
+  link?: string;
+}
 
 export interface RequiredChecksEvaluation {
-  /** 'passed' only when required checks are present and all passed, or when no required checks are configured and the full rollup is non-empty and all passed. */
+  /**
+   * 'passed' only when authoritative requirements and check results for the exact
+   * observed head confirm every required check passed (or, when authoritatively
+   * confirmed that zero required checks are configured, the observed head's rollup
+   * is non-empty and every reported check explicitly passed).
+   */
   status: 'passed' | 'failed' | 'pending' | 'empty' | 'unknown';
+  head: string;
   requiredConfigured?: boolean;
   passed: number;
   failed: number;
@@ -363,98 +382,184 @@ export interface RequiredChecksEvaluation {
   note?: string;
 }
 
-function evaluateRollupFallback(counts: PrSnapshot['counts']): RequiredChecksEvaluation {
-  const total = counts.passed + counts.failed + counts.pending;
-  if (total === 0) {
-    return {
-      status: 'empty',
-      requiredConfigured: false,
-      passed: 0,
-      failed: 0,
-      pending: 0,
-      total: 0,
-      failing: [],
-      missing: [],
-      checks: [],
-      note: 'no required checks configured; status check rollup is empty',
-    };
-  }
-  const status = counts.failed > 0 ? 'failed' : counts.pending > 0 ? 'pending' : 'passed';
-  return {
-    status,
-    requiredConfigured: false,
-    passed: counts.passed,
-    failed: counts.failed,
-    pending: counts.pending,
-    total,
-    failing: [...counts.failing],
-    missing: [],
-    checks: [],
-    note: 'no required checks configured',
-  };
+const headCheckRunSchema = z.object({
+  __typename: z.literal('CheckRun'),
+  name: z.string().min(1),
+  status: z.string(),
+  conclusion: z.string().nullable(),
+  startedAt: z.string().nullish(),
+  detailsUrl: z.string().nullish(),
+  isRequired: z.boolean().optional(),
+  checkSuite: z
+    .object({
+      workflowRun: z
+        .object({ workflow: z.object({ name: z.string().optional() }).nullish() })
+        .nullish(),
+    })
+    .nullish(),
+});
+
+const headStatusContextSchema = z.object({
+  __typename: z.literal('StatusContext'),
+  context: z.string().min(1),
+  state: z.string(),
+  targetUrl: z.string().nullish(),
+  isRequired: z.boolean().optional(),
+});
+
+const headContextNodeSchema = z.union([headCheckRunSchema, headStatusContextSchema]);
+type HeadContextNode = z.infer<typeof headContextNodeSchema>;
+
+const headChecksResponseSchema = z.object({
+  data: z.object({
+    repository: z.object({
+      pullRequest: z
+        .object({
+          headRefOid: z.string().min(1),
+          baseRefName: z.string().min(1),
+          baseRef: z
+            .object({
+              refUpdateRule: z
+                .object({
+                  requiredStatusCheckContexts: z.array(z.string().min(1)).nullable().optional(),
+                })
+                .nullable()
+                .optional(),
+            })
+            .nullable(),
+          commits: z.object({
+            nodes: z.array(
+              z.object({
+                commit: z.object({
+                  oid: z.string().min(1),
+                  statusCheckRollup: z
+                    .object({
+                      state: z.string().optional(),
+                      contexts: z.object({
+                        pageInfo: z
+                          .object({
+                            hasNextPage: z.boolean(),
+                            endCursor: z.string().nullable(),
+                          })
+                          .optional(),
+                        nodes: z.array(headContextNodeSchema),
+                      }),
+                    })
+                    .nullable(),
+                }),
+              }),
+            ),
+          }),
+        })
+        .nullable(),
+    }),
+  }),
+});
+
+const branchRulesSchema = z.array(
+  z.object({
+    type: z.string(),
+    parameters: z
+      .object({
+        required_status_checks: z
+          .array(
+            z.object({
+              context: z.string().min(1),
+              integration_id: z.number().nullable().optional(),
+            }),
+          )
+          .optional(),
+      })
+      .optional(),
+  }),
+);
+
+const headChecksQuery = `query($owner:String!,$repo:String!,$number:Int!,$after:String){
+ repository(owner:$owner,name:$repo){pullRequest(number:$number){
+ headRefOid baseRefName
+ baseRef{refUpdateRule{requiredStatusCheckContexts}}
+ commits(last:1){nodes{commit{oid statusCheckRollup{state contexts(first:100,after:$after){
+ pageInfo{hasNextPage endCursor}
+ nodes{__typename
+ ... on CheckRun{name status conclusion startedAt detailsUrl isRequired(pullRequestNumber:$number) checkSuite{workflowRun{workflow{name}}}}
+ ... on StatusContext{context state targetUrl isRequired(pullRequestNumber:$number)}
+ }}}}}}
+ }}}`;
+
+function nodeWorkflowName(node: HeadContextNode): string | undefined {
+  return node.__typename === 'CheckRun'
+    ? (node.checkSuite?.workflowRun?.workflow?.name ?? undefined)
+    : undefined;
 }
 
-function evaluateRequiredList(
-  checks: RequiredCheck[],
-  fallbackCounts: PrSnapshot['counts'],
-): RequiredChecksEvaluation {
-  if (checks.length === 0) return evaluateRollupFallback(fallbackCounts);
-  let passed = 0;
-  let failed = 0;
-  let pending = 0;
-  let unrecognized = false;
-  const failing: string[] = [];
-  const missing: string[] = [];
-  for (const check of checks) {
-    const upper = check.state.toUpperCase();
-    const isFailed = check.bucket === 'fail' || check.bucket === 'cancel' || FAILED.has(upper);
-    const isPending =
-      !isFailed &&
-      (check.bucket === 'pending' ||
-        PENDING.has(upper) ||
-        upper === 'QUEUED' ||
-        upper === 'IN_PROGRESS' ||
-        upper === 'WAITING' ||
-        upper === 'REQUESTED');
-    const isPassed =
-      !isFailed && !isPending && (check.bucket === 'pass' || check.bucket === 'skipping');
-    if (isFailed) {
-      failed += 1;
-      if (failing.length < 10) failing.push(check.name);
-    } else if (isPending) {
-      pending += 1;
-      if ((upper === 'EXPECTED' || upper === 'MISSING') && missing.length < 10)
-        missing.push(check.name);
-    } else if (isPassed) {
-      passed += 1;
-    } else {
-      unrecognized = true;
+function nodeName(node: HeadContextNode): string {
+  return node.__typename === 'CheckRun' ? node.name : node.context;
+}
+
+function nodeLink(node: HeadContextNode): string | undefined {
+  return (node.__typename === 'CheckRun' ? node.detailsUrl : node.targetUrl) ?? undefined;
+}
+
+function deduplicateHeadContexts(nodes: readonly HeadContextNode[]): HeadContextNode[] {
+  const latest = new Map<string, HeadContextNode>();
+  const started = (node: HeadContextNode) => {
+    const raw = node.__typename === 'CheckRun' ? (node.startedAt ?? '') : '';
+    return raw.startsWith('0001-01-01') ? '' : raw;
+  };
+  const undatedActive = (node: HeadContextNode) =>
+    node.__typename === 'CheckRun' && node.status.toUpperCase() !== 'COMPLETED' && !started(node);
+  for (const node of nodes) {
+    const identity = JSON.stringify(
+      node.__typename === 'StatusContext'
+        ? ['status', node.context]
+        : ['check', nodeWorkflowName(node) ?? '', node.name],
+    );
+    const prior = latest.get(identity);
+    if (
+      !prior ||
+      undatedActive(node) ||
+      (!undatedActive(prior) && started(node) >= started(prior))
+    ) {
+      latest.set(identity, node);
     }
   }
-  const status =
-    failed > 0
-      ? 'failed'
-      : pending > 0
-        ? 'pending'
-        : !unrecognized && passed > 0 && passed === checks.length
-          ? 'passed'
-          : 'unknown';
-  return {
-    status,
-    requiredConfigured: true,
-    passed,
-    failed,
-    pending,
-    total: checks.length,
-    failing,
-    missing,
-    checks,
-  };
+  return [...latest.values()];
 }
 
-function unknownChecks(note: string): RequiredChecksEvaluation {
+function classifyHeadContext(node: HeadContextNode): RequiredCheck {
+  const name = nodeName(node);
+  const workflow = nodeWorkflowName(node);
+  const link = nodeLink(node);
+  const base = { name, ...(workflow && { workflow }), ...(link && { link }) };
+  if (node.__typename === 'StatusContext') {
+    const state = node.state.toUpperCase();
+    if (state === 'SUCCESS') return { ...base, state, bucket: 'pass' };
+    if (FAILED.has(state)) return { ...base, state, bucket: 'fail' };
+    if (PENDING.has(state)) return { ...base, state, bucket: 'pending' };
+    return { ...base, state, bucket: 'unknown' };
+  }
+  const status = node.status.toUpperCase();
+  if (status !== 'COMPLETED') {
+    if (CHECK_RUN_PENDING.has(status)) return { ...base, state: status, bucket: 'pending' };
+    return { ...base, state: status, bucket: 'unknown' };
+  }
+  const conclusion = (node.conclusion ?? '').toUpperCase();
+  if (conclusion === 'SUCCESS' || conclusion === 'NEUTRAL') {
+    return { ...base, state: conclusion, bucket: 'pass' };
+  }
+  if (conclusion === 'SKIPPED') {
+    return { ...base, state: conclusion, bucket: 'skipping' };
+  }
+  if (FAILED.has(conclusion) || conclusion === 'STALE') {
+    return { ...base, state: conclusion, bucket: 'fail' };
+  }
+  return { ...base, state: conclusion || 'UNKNOWN', bucket: 'unknown' };
+}
+
+function unknownChecks(head: string, note: string): RequiredChecksEvaluation {
   return {
     status: 'unknown',
+    head,
     passed: 0,
     failed: 0,
     pending: 0,
@@ -466,48 +571,55 @@ function unknownChecks(note: string): RequiredChecksEvaluation {
   };
 }
 
-/**
- * Reads required PR checks strictly via `gh pr checks --required`.
- * Empty rollups, missing/pending required checks, and failed reads are never green.
- */
-export async function readRequiredChecks(
-  run: GhRunner,
-  cwd: string | undefined,
-  target: string | undefined,
-  fallbackCounts: PrSnapshot['counts'],
-  signal?: AbortSignal,
-): Promise<RequiredChecksEvaluation> {
-  signal?.throwIfAborted();
-  let json: string;
-  try {
-    json = await run(
-      [
-        'pr',
-        'checks',
-        ...(target ? [target] : []),
-        '--required',
-        '--json',
-        'name,state,bucket,workflow,link',
-      ],
-      cwd,
-      signal,
-    );
-  } catch (error) {
-    if (signal?.aborted) throw error;
-    const stdout = error instanceof Error && 'stdout' in error ? String(error.stdout).trim() : '';
-    const stderr = error instanceof Error && 'stderr' in error ? String(error.stderr) : '';
-    const code = error instanceof Error && 'code' in error ? error.code : undefined;
-    if ((code === 1 || code === 8) && stdout.startsWith('[')) {
-      try {
-        return evaluateRequiredList(requiredChecksSchema.parse(JSON.parse(stdout)), fallbackCounts);
-      } catch {
-        return unknownChecks(pollError(error));
-      }
-    }
-    if (/no required checks/i.test(stderr)) return evaluateRollupFallback(fallbackCounts);
-    if (/no checks reported/i.test(stderr)) {
+function evaluateClosedRollup(
+  head: string,
+  counts: PrSnapshot['counts'],
+): RequiredChecksEvaluation {
+  const total = counts.passed + counts.failed + counts.pending;
+  if (total === 0) {
+    return {
+      status: 'empty',
+      head,
+      passed: 0,
+      failed: 0,
+      pending: 0,
+      total: 0,
+      failing: [],
+      missing: [],
+      checks: [],
+      note: 'status check rollup is empty',
+    };
+  }
+  const status = counts.failed > 0 ? 'failed' : counts.pending > 0 ? 'pending' : 'passed';
+  return {
+    status,
+    head,
+    passed: counts.passed,
+    failed: counts.failed,
+    pending: counts.pending,
+    total,
+    failing: [...counts.failing],
+    missing: [],
+    checks: [],
+  };
+}
+
+function evaluateAuthoritativeHeadChecks(
+  head: string,
+  configuredRequired: readonly string[],
+  nodes: readonly HeadContextNode[],
+): RequiredChecksEvaluation {
+  const latest = deduplicateHeadContexts(nodes);
+  const requiredNames = new Set<string>(configuredRequired);
+  for (const node of latest) {
+    if (node.isRequired === true) requiredNames.add(nodeName(node));
+  }
+
+  if (requiredNames.size === 0) {
+    if (latest.length === 0) {
       return {
         status: 'empty',
+        head,
         requiredConfigured: false,
         passed: 0,
         failed: 0,
@@ -516,15 +628,226 @@ export async function readRequiredChecks(
         failing: [],
         missing: [],
         checks: [],
-        note: 'no checks reported',
+        note: 'no required checks configured; status check rollup is empty',
       };
     }
-    return unknownChecks(pollError(error));
+    let passed = 0;
+    let failed = 0;
+    let pending = 0;
+    let unrecognized = false;
+    const failing: string[] = [];
+    const missing: string[] = [];
+    const checks: RequiredCheck[] = [];
+    for (const node of latest) {
+      const check = classifyHeadContext(node);
+      checks.push(check);
+      if (check.bucket === 'fail') {
+        failed += 1;
+        if (failing.length < 10) failing.push(check.name);
+      } else if (check.bucket === 'pending') {
+        pending += 1;
+        if (check.state === 'EXPECTED' && missing.length < 10) missing.push(check.name);
+      } else if (check.bucket === 'pass' || check.bucket === 'skipping') {
+        passed += 1;
+      } else {
+        unrecognized = true;
+      }
+    }
+    const status =
+      failed > 0
+        ? 'failed'
+        : pending > 0
+          ? 'pending'
+          : !unrecognized && passed > 0 && passed === latest.length
+            ? 'passed'
+            : 'unknown';
+    return {
+      status,
+      head,
+      requiredConfigured: false,
+      passed,
+      failed,
+      pending,
+      total: latest.length,
+      failing,
+      missing,
+      checks,
+      note: 'no required checks configured',
+    };
   }
+
+  let passed = 0;
+  let failed = 0;
+  let pending = 0;
+  let unrecognized = false;
+  const failing: string[] = [];
+  const missing: string[] = [];
+  const checks: RequiredCheck[] = [];
+
+  for (const requiredName of requiredNames) {
+    const allMatches = latest.filter((node) => nodeName(node) === requiredName);
+    const flagged = allMatches.filter((node) => node.isRequired === true);
+    const matches = flagged.length > 0 ? flagged : allMatches;
+    if (matches.length === 0) {
+      pending += 1;
+      if (missing.length < 10) missing.push(requiredName);
+      checks.push({ name: requiredName, state: 'MISSING', bucket: 'pending' });
+      continue;
+    }
+    const classified = matches.map(classifyHeadContext);
+    checks.push(...classified);
+    if (classified.some((c) => c.bucket === 'fail')) {
+      failed += 1;
+      if (failing.length < 10) failing.push(requiredName);
+    } else if (classified.some((c) => c.bucket === 'pending')) {
+      pending += 1;
+      if (classified.some((c) => c.state === 'EXPECTED') && missing.length < 10) {
+        missing.push(requiredName);
+      }
+    } else if (classified.some((c) => c.bucket === 'unknown')) {
+      unrecognized = true;
+    } else {
+      passed += 1;
+    }
+  }
+
+  const total = requiredNames.size;
+  const status =
+    failed > 0
+      ? 'failed'
+      : pending > 0
+        ? 'pending'
+        : !unrecognized && passed > 0 && passed === total
+          ? 'passed'
+          : 'unknown';
+  return {
+    status,
+    head,
+    requiredConfigured: true,
+    passed,
+    failed,
+    pending,
+    total,
+    failing,
+    missing,
+    checks,
+  };
+}
+
+/**
+ * Reads authoritative required check requirements (branch protection refUpdateRule +
+ * active repository rulesets for the base branch) and head-bound status check contexts
+ * for the exact observed `headRefOid`. Missing required checks, head drift, empty
+ * rollups, unknown conclusions, and failed reads are never green.
+ */
+export async function readRequiredChecks(
+  run: GhRunner,
+  cwd: string | undefined,
+  pr: Pick<PrSnapshot, 'url' | 'number' | 'headRefOid'>,
+  signal?: AbortSignal,
+): Promise<RequiredChecksEvaluation> {
+  signal?.throwIfAborted();
+  const parsed = URL.parse(pr.url);
+  if (!parsed) return unknownChecks(pr.headRefOid, 'Invalid pull request URL.');
+  const hostname = parsed.hostname;
+  const parts = parsed.pathname.split('/').filter(Boolean);
+  if (parts.length < 4 || parts[2] !== 'pull') {
+    return unknownChecks(pr.headRefOid, 'Invalid pull request URL.');
+  }
+  const [owner, repo] = parts;
+
+  const nodes: HeadContextNode[] = [];
+  let cursor: string | undefined;
+  let baseRefName: string | undefined;
+  let refUpdateContexts: string[] = [];
+
   try {
-    return evaluateRequiredList(requiredChecksSchema.parse(JSON.parse(json)), fallbackCounts);
+    for (let page = 0; page < 5; page += 1) {
+      signal?.throwIfAborted();
+      const json = await run(
+        [
+          'api',
+          'graphql',
+          '--hostname',
+          hostname,
+          '-f',
+          `query=${headChecksQuery}`,
+          '-f',
+          `owner=${owner}`,
+          '-f',
+          `repo=${repo}`,
+          '-F',
+          `number=${String(pr.number)}`,
+          ...(cursor ? ['-f', `after=${cursor}`] : []),
+        ],
+        cwd,
+        signal,
+      );
+      const pullRequest = headChecksResponseSchema.parse(JSON.parse(json)).data.repository
+        .pullRequest;
+      if (!pullRequest) return unknownChecks(pr.headRefOid, 'Pull request could not be resolved.');
+      if (pullRequest.headRefOid !== pr.headRefOid) {
+        return unknownChecks(pr.headRefOid, 'PR head changed while reading checks.');
+      }
+      if (!pullRequest.baseRef) {
+        return unknownChecks(pr.headRefOid, 'Base branch rules could not be verified.');
+      }
+      const headCommit = pullRequest.commits.nodes.at(-1)?.commit;
+      if (headCommit?.oid !== pr.headRefOid) {
+        return unknownChecks(pr.headRefOid, 'PR head commit changed while reading checks.');
+      }
+      baseRefName = pullRequest.baseRefName;
+      if (page === 0) {
+        refUpdateContexts = pullRequest.baseRef.refUpdateRule?.requiredStatusCheckContexts ?? [];
+      }
+      const rollupData = headCommit.statusCheckRollup;
+      if (rollupData) {
+        nodes.push(...rollupData.contexts.nodes);
+        const info = rollupData.contexts.pageInfo;
+        if (info?.hasNextPage && info.endCursor) {
+          cursor = info.endCursor;
+          if (page === 4) {
+            return unknownChecks(
+              pr.headRefOid,
+              'Status check contexts exceeded pagination limit; cannot verify all checks.',
+            );
+          }
+          continue;
+        }
+      }
+      break;
+    }
+
+    if (!baseRefName) {
+      return unknownChecks(pr.headRefOid, 'Base branch could not be resolved.');
+    }
+
+    signal?.throwIfAborted();
+    const rulesJson = await run(
+      [
+        'api',
+        '--hostname',
+        hostname,
+        `repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/rules/branches/${encodeURIComponent(baseRefName)}`,
+      ],
+      cwd,
+      signal,
+    );
+    const rules = branchRulesSchema.parse(JSON.parse(rulesJson));
+    const rulesetContexts = rules.flatMap((rule) =>
+      rule.type === 'required_status_checks'
+        ? (rule.parameters?.required_status_checks ?? []).map((entry) => entry.context)
+        : [],
+    );
+
+    return evaluateAuthoritativeHeadChecks(
+      pr.headRefOid,
+      [...refUpdateContexts, ...rulesetContexts],
+      nodes,
+    );
   } catch (error) {
-    return unknownChecks(pollError(error));
+    if (signal?.aborted) throw error;
+    return unknownChecks(pr.headRefOid, pollError(error));
   }
 }
 
@@ -537,8 +860,8 @@ export async function readPrStatus(
   const snapshot = await enrichPr(run, cwd ?? '', await viewPr(run, target, cwd, signal), signal);
   const requiredChecks =
     snapshot.state === 'OPEN'
-      ? await readRequiredChecks(run, cwd, snapshot.url, snapshot.counts, signal)
-      : evaluateRollupFallback(snapshot.counts);
+      ? await readRequiredChecks(run, cwd, snapshot, signal)
+      : evaluateClosedRollup(snapshot.headRefOid, snapshot.counts);
   return { snapshot, requiredChecks };
 }
 

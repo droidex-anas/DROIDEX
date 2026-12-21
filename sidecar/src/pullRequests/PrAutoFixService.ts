@@ -46,6 +46,17 @@ export interface BotPrSignal {
   failingChecks?: string[];
 }
 
+interface BotPrWatchPollerState {
+  baseline: boolean;
+  seenFailedChecks: string[];
+  seenCommentIds: string[];
+  seenReviewIds: string[];
+  seenThreadIds: string[];
+  pendingConflictSha?: string;
+  attemptedChecks: Record<string, string>;
+  lastGreenHead?: string;
+}
+
 export interface BotPrWatchRegistration {
   watchId: string;
   commitmentId: string;
@@ -56,6 +67,8 @@ export interface BotPrWatchRegistration {
   repoCwd: string;
   branch: string;
   until: number;
+  initialState?: BotPrWatchPollerState;
+  emittedSignals?: readonly string[];
 }
 
 export interface BotPrFeedbackBatch {
@@ -64,6 +77,7 @@ export interface BotPrFeedbackBatch {
   head: string;
   sourceRevision: string;
   failedCheckKeys: string[];
+  consumed: BotPrWatchPollerState;
 }
 
 export interface BotPrHost {
@@ -73,6 +87,8 @@ export interface BotPrHost {
     feedback: BotPrFeedbackBatch,
     current: () => boolean,
   ) => Promise<AutomationDeliveryReceipt>;
+  saveWatchState?: (watchId: string, state: BotPrWatchPollerState) => Promise<void> | void;
+  clearPendingDelivery?: (watchId: string, head: string) => Promise<void> | void;
   onSignal: (signal: BotPrSignal) => void;
   onWatchEnded?: (
     watchId: string,
@@ -99,8 +115,25 @@ interface BotWatchState extends SeenItems {
   lastRequiredChecks?: RequiredChecksEvaluation;
   lastUnresolved?: number;
   lastWokeAt?: number;
-  deferredFeedback?: Pick<PrSnapshot, 'comments' | 'reviews' | 'threads'>;
-  lastDeferredAccept?: () => void;
+  deferredFeedback?: {
+    head: string;
+    feedback: Pick<PrSnapshot, 'comments' | 'reviews' | 'threads'>;
+  };
+}
+
+function snapshotPollerState(state: BotWatchState): BotPrWatchPollerState {
+  return {
+    baseline: state.baseline,
+    seenFailedChecks: [...new Set(state.seenFailedChecks)],
+    seenCommentIds: [...new Set(state.seenCommentIds)],
+    seenReviewIds: [...new Set(state.seenReviewIds)],
+    seenThreadIds: [...new Set(state.seenThreadIds)],
+    ...(state.pendingConflictSha !== undefined && {
+      pendingConflictSha: state.pendingConflictSha,
+    }),
+    attemptedChecks: Object.fromEntries(state.attemptedChecks),
+    ...(state.lastGreenHead !== undefined && { lastGreenHead: state.lastGreenHead }),
+  };
 }
 
 const PERSISTENT_ERROR_THRESHOLD = 3;
@@ -109,8 +142,9 @@ function checkIdentity(check: Pick<PrSnapshot['failures'][number], 'workflowName
   return JSON.stringify([check.workflowName ?? '', check.name]);
 }
 
-function unknownChecksEvaluation(note?: string): RequiredChecksEvaluation {
+function unknownChecksEvaluation(head: string, note?: string): RequiredChecksEvaluation {
   return {
+    head,
     status: 'unknown',
     passed: 0,
     failed: 0,
@@ -248,6 +282,7 @@ export class PrAutoFixService {
   private botWatches = new Map<string, BotWatchState>();
   private botTimers = new Map<string, NodeJS.Timeout>();
   private botPolling = new Map<string, { controller: AbortController; done: Promise<void> }>();
+  private botPollRequested = new Set<string>();
   private botHost?: BotPrHost;
   // A delivery and its turn belong to the PR even if the watch moves to another chat.
   private readonly activeWakes = new Set<string>();
@@ -276,6 +311,7 @@ export class PrAutoFixService {
     for (const timer of this.botTimers.values()) clearTimeout(timer);
     this.timers.clear();
     this.botTimers.clear();
+    this.botPollRequested.clear();
     await Promise.all([
       ...Array.from(this.polling.values(), (poll) => poll.done),
       ...Array.from(this.botPolling.values(), (poll) => poll.done),
@@ -324,15 +360,20 @@ export class PrAutoFixService {
         'Another chat already owns a live watch on this pull request; only one fix owner per pull request is allowed.',
       );
     }
+    const initial = reg.initialState;
     const state: BotWatchState = {
       reg,
-      baseline: false,
-      seenFailedChecks: [],
-      seenCommentIds: [],
-      seenReviewIds: [],
-      seenThreadIds: [],
-      attemptedChecks: new Map(),
-      emittedSignals: new Set(),
+      baseline: initial?.baseline ?? false,
+      seenFailedChecks: [...(initial?.seenFailedChecks ?? [])],
+      seenCommentIds: [...(initial?.seenCommentIds ?? [])],
+      seenReviewIds: [...(initial?.seenReviewIds ?? [])],
+      seenThreadIds: [...(initial?.seenThreadIds ?? [])],
+      ...(initial?.pendingConflictSha !== undefined && {
+        pendingConflictSha: initial.pendingConflictSha,
+      }),
+      attemptedChecks: new Map(Object.entries(initial?.attemptedChecks ?? {})),
+      emittedSignals: new Set(reg.emittedSignals ?? []),
+      ...(initial?.lastGreenHead !== undefined && { lastGreenHead: initial.lastGreenHead }),
       consecutiveErrors: 0,
     };
     this.botWatches.set(reg.chat, state);
@@ -343,18 +384,25 @@ export class PrAutoFixService {
     if (!state) return;
     if (watchId !== undefined && state.reg.watchId !== watchId) return;
     this.botWatches.delete(chat);
+    this.botPollRequested.delete(chat);
     clearTimeout(this.botTimers.get(chat));
     this.botTimers.delete(chat);
     this.botPolling.get(chat)?.controller.abort();
   }
-  acceptBotFix(chat: string, accepted: { head: string; failedCheckKeys: readonly string[] }): void {
+  /** Triggers an immediate poll on this Bot watch through the single fenced poller path. */
+  requestBotPoll(chat: string): Promise<void> {
     const state = this.botWatches.get(chat);
-    if (!state) return;
-    state.lastWokeAt = Date.now();
-    state.deferredFeedback = undefined;
-    state.lastDeferredAccept?.();
-    state.lastDeferredAccept = undefined;
-    for (const key of accepted.failedCheckKeys) state.attemptedChecks.set(key, accepted.head);
+    if (!state || this.closed) return Promise.resolve();
+    const active = this.botPolling.get(chat);
+    if (active) {
+      this.botPollRequested.add(chat);
+      return active.done.then(() =>
+        this.botCurrent(state) && this.botPollRequested.delete(chat)
+          ? this.checkBotWatch(chat)
+          : undefined,
+      );
+    }
+    return this.checkBotWatch(chat);
   }
   status(id: string) {
     const w = this.records.get(id)?.watch;
@@ -369,11 +417,9 @@ export class PrAutoFixService {
     for (const record of this.records.values())
       if (record.watch.enabled && record.watch.prUrl === prUrl && !this.bot(record)) return record;
   }
-  /** Whether a watch on the PR will still wake its chat for a failing check. */
+  /** Whether an ordinary watch on the PR will still wake its chat for a failing check. */
   watching(prUrl: string): boolean {
-    const canonical = canonicalPrUrl(prUrl);
-    if (this.botOwner(canonical)) return true;
-    const status = this.owner(canonical)?.watch.status;
+    const status = this.owner(canonicalPrUrl(prUrl))?.watch.status;
     return status === 'watching' || status === 'fixing';
   }
   private claim(record: StoredWatch, resetCap = false) {
@@ -809,6 +855,10 @@ export class PrAutoFixService {
     const done = this.pollBotWatch(state, controller.signal).finally(() => {
       this.botPolling.delete(chat);
       if (!this.botCurrent(state) || controller.signal.aborted) return;
+      if (this.botPollRequested.delete(chat)) {
+        void this.checkBotWatch(chat);
+        return;
+      }
       const fast =
         state.deferredFeedback !== undefined ||
         state.lastRequiredChecks?.status === 'pending' ||
@@ -881,12 +931,16 @@ export class PrAutoFixService {
         return;
       }
 
+      let stateChanged = false;
       if (!state.baseline) {
         state.seenCommentIds = [
           ...new Set([...state.seenCommentIds, ...pr.comments.map((c) => c.id)]),
         ];
-        state.seenReviewIds = pr.reviews.map((c) => c.id);
+        state.seenReviewIds = [
+          ...new Set([...state.seenReviewIds, ...pr.reviews.map((c) => c.id)]),
+        ];
         state.baseline = true;
+        stateChanged = true;
       }
 
       // Plateau: the same check failed at a new head after the child attempted that fix.
@@ -901,8 +955,13 @@ export class PrAutoFixService {
         for (const [key, attemptedAt] of [...state.attemptedChecks]) {
           if (attemptedAt !== pr.headRefOid && !failingKeys.has(key)) {
             state.attemptedChecks.delete(key);
+            stateChanged = true;
           }
         }
+      }
+      if (stateChanged) {
+        await host.saveWatchState?.(reg.watchId, snapshotPollerState(state));
+        if (!this.botCurrent(state, signal)) return;
       }
       if (plateauChecks.length > 0) {
         const sourceRevision = computeSourceRevision(state, pr, requiredChecks);
@@ -930,6 +989,8 @@ export class PrAutoFixService {
         const sourceRevision = computeSourceRevision(state, pr, requiredChecks);
         if (state.lastGreenHead !== pr.headRefOid) {
           state.lastGreenHead = pr.headRefOid;
+          await host.saveWatchState?.(reg.watchId, snapshotPollerState(state));
+          if (!this.botCurrent(state, signal)) return;
           const note = requiredChecks.note ? ` (${requiredChecks.note})` : '';
           this.emitBotSignal(state, {
             watchId: reg.watchId,
@@ -979,7 +1040,7 @@ export class PrAutoFixService {
       const permanent = reason === 'no-gh' || reason === 'signed-out';
       if (permanent || state.consecutiveErrors >= PERSISTENT_ERROR_THRESHOLD) {
         const message = pollError(error);
-        const checks = unknownChecksEvaluation(message);
+        const checks = unknownChecksEvaluation(state.lastHead ?? '', message);
         const sourceRevision = createHash('sha256')
           .update(JSON.stringify(['watch-error', state.lastHead ?? '', message]))
           .digest('hex')
@@ -1011,19 +1072,24 @@ export class PrAutoFixService {
     const host = this.botHost;
     if (!host) return;
     if (state.deferredFeedback) {
-      const merge = <T>(older: T[], latest: T[], key: (item: T) => string) => [
-        ...new Map([...older, ...latest].map((item) => [key(item), item])).values(),
-      ];
-      pr.comments = merge(state.deferredFeedback.comments, pr.comments, (c) => c.id);
-      pr.reviews = merge(state.deferredFeedback.reviews, pr.reviews, (c) => c.id);
+      if (state.deferredFeedback.head === pr.headRefOid) {
+        const merge = <T>(older: T[], latest: T[], key: (item: T) => string) => [
+          ...new Map([...older, ...latest].map((item) => [key(item), item])).values(),
+        ];
+        pr.comments = merge(state.deferredFeedback.feedback.comments, pr.comments, (c) => c.id);
+        pr.reviews = merge(state.deferredFeedback.feedback.reviews, pr.reviews, (c) => c.id);
+      } else {
+        state.deferredFeedback = undefined;
+      }
     }
     const batch = triggers(state, pr);
     if (!batch.summary) {
       state.deferredFeedback = undefined;
+      await host.clearPendingDelivery?.(state.reg.watchId, pr.headRefOid);
       return;
     }
     if (this.activeWakes.has(pr.url)) {
-      state.deferredFeedback = batch.feedback;
+      state.deferredFeedback = { head: pr.headRefOid, feedback: batch.feedback };
       return;
     }
     await attachFailureLogs(this.run, state.reg.repoCwd, pr.url, batch.failures, signal);
@@ -1037,6 +1103,31 @@ export class PrAutoFixService {
 
     const sourceRevision = computeSourceRevision(state, pr, requiredChecks);
     const failedCheckKeys = [...new Set(batch.failures.map(checkIdentity))];
+    const consumedSeen: SeenItems = {
+      seenFailedChecks: [...state.seenFailedChecks],
+      seenCommentIds: [...state.seenCommentIds],
+      seenReviewIds: [...state.seenReviewIds],
+      seenThreadIds: [...state.seenThreadIds],
+      ...(state.pendingConflictSha !== undefined && {
+        pendingConflictSha: state.pendingConflictSha,
+      }),
+    };
+    batch.accept(consumedSeen);
+    const attemptedAfter = Object.fromEntries(state.attemptedChecks);
+    for (const key of failedCheckKeys) attemptedAfter[key] = pr.headRefOid;
+    const consumed: BotPrWatchPollerState = {
+      baseline: true,
+      seenFailedChecks: [...new Set(consumedSeen.seenFailedChecks)],
+      seenCommentIds: [...new Set(consumedSeen.seenCommentIds)],
+      seenReviewIds: [...new Set(consumedSeen.seenReviewIds)],
+      seenThreadIds: [...new Set(consumedSeen.seenThreadIds)],
+      ...(consumedSeen.pendingConflictSha !== undefined && {
+        pendingConflictSha: consumedSeen.pendingConflictSha,
+      }),
+      attemptedChecks: attemptedAfter,
+      ...(state.lastGreenHead !== undefined && { lastGreenHead: state.lastGreenHead }),
+    };
+
     let receipt: AutomationDeliveryReceipt;
     this.activeWakes.add(pr.url);
     try {
@@ -1048,6 +1139,7 @@ export class PrAutoFixService {
           head: pr.headRefOid,
           sourceRevision,
           failedCheckKeys,
+          consumed,
         },
         current,
       );
@@ -1060,17 +1152,18 @@ export class PrAutoFixService {
     if (receipt.status === 'busy' || receipt.status === 'cancelled') {
       this.activeWakes.delete(pr.url);
       if (this.botCurrent(state, signal)) {
-        state.deferredFeedback = batch.feedback;
-        state.lastDeferredAccept = () => {
-          batch.accept(state);
-        };
+        state.deferredFeedback = { head: pr.headRefOid, feedback: batch.feedback };
       }
       return;
     }
     if (receipt.status === 'unavailable' || receipt.status === 'unknown') {
       this.activeWakes.delete(pr.url);
-      if (receipt.status === 'unknown') batch.accept(state);
-      else state.deferredFeedback = batch.feedback;
+      if (receipt.status === 'unknown') {
+        batch.accept(state);
+        for (const key of failedCheckKeys) state.attemptedChecks.set(key, pr.headRefOid);
+      } else {
+        state.deferredFeedback = { head: pr.headRefOid, feedback: batch.feedback };
+      }
       this.emitBotSignal(state, {
         watchId: state.reg.watchId,
         commitmentId: state.reg.commitmentId,
@@ -1089,7 +1182,6 @@ export class PrAutoFixService {
     }
     // Accepted: mark seen items and record attempted checks for plateau detection.
     state.deferredFeedback = undefined;
-    state.lastDeferredAccept = undefined;
     batch.accept(state);
     state.lastWokeAt = Date.now();
     for (const key of failedCheckKeys) state.attemptedChecks.set(key, pr.headRefOid);

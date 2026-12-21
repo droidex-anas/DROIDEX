@@ -25,7 +25,13 @@ const failure = {
   detailsUrl: 'https://github.com/o/r/actions/runs/32/job/1',
 };
 
-test('Bot PR watches share the single poller, enforce one fix owner per PR, route failures only to the owner child, and emit deduped typed signals', async (t) => {
+function isChecksGraphql(args: string[]): boolean {
+  return (
+    args[0] === 'api' && args[1] === 'graphql' && args.some((a) => a.includes('refUpdateRule'))
+  );
+}
+
+test('Bot PR watches share the single poller, enforce one fix owner per PR, keep ordinary Project alerts independent, and emit deduped typed signals', async (t) => {
   const dir = await mkdtemp(join(tmpdir(), 'pr-bot-watch-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
 
@@ -39,6 +45,10 @@ test('Bot PR watches share the single poller, enforce one fix owner per PR, rout
     isDraft: boolean;
     headRefOid: string;
     headRefName: string;
+    baseRefName: string;
+    isCrossRepository: boolean;
+    headRepository: { name: string };
+    headRepositoryOwner: { login: string };
     reviewDecision: string | null;
     statusCheckRollup: Array<Record<string, unknown>>;
   } = {
@@ -50,15 +60,23 @@ test('Bot PR watches share the single poller, enforce one fix owner per PR, rout
     isDraft: false,
     headRefOid: 'aaaa1111',
     headRefName: 'bot/fix',
+    baseRefName: 'main',
+    isCrossRepository: false,
+    headRepository: { name: 'r' },
+    headRepositoryOwner: { login: 'o' },
     reviewDecision: 'APPROVED',
     statusCheckRollup: [failure],
   };
-  let requiredChecksReply: () => string = () => {
-    throw Object.assign(new Error('fail'), {
-      code: 1,
-      stdout: JSON.stringify([{ name: 'lint', state: 'FAILURE', bucket: 'fail' }]),
-    });
-  };
+  let requiredContexts: string[] = ['lint'];
+  let headContexts: Array<Record<string, unknown>> = [
+    {
+      __typename: 'CheckRun',
+      name: 'lint',
+      status: 'COMPLETED',
+      conclusion: 'FAILURE',
+      isRequired: true,
+    },
+  ];
   let pollFailure: Error | undefined;
   const comments: Array<{
     id: string;
@@ -88,7 +106,36 @@ test('Bot PR watches share the single poller, enforce one fix owner per PR, rout
     async (args) => {
       if (pollFailure) throw pollFailure;
       if (args[0] === 'pr' && args[1] === 'view') return JSON.stringify(view);
-      if (args[0] === 'pr' && args[1] === 'checks') return requiredChecksReply();
+      if (args[0] === 'api' && args.some((a) => a.includes('/rules/branches/')))
+        return JSON.stringify([]);
+      if (isChecksGraphql(args)) {
+        return JSON.stringify({
+          data: {
+            repository: {
+              pullRequest: {
+                headRefOid: view.headRefOid,
+                baseRefName: view.baseRefName,
+                baseRef: { refUpdateRule: { requiredStatusCheckContexts: requiredContexts } },
+                commits: {
+                  nodes: [
+                    {
+                      commit: {
+                        oid: view.headRefOid,
+                        statusCheckRollup: {
+                          contexts: {
+                            nodes: headContexts,
+                            pageInfo: { hasNextPage: false, endCursor: null },
+                          },
+                        },
+                      },
+                    },
+                  ],
+                },
+              },
+            },
+          },
+        });
+      }
       if (args[0] === 'api') {
         return JSON.stringify({
           data: {
@@ -138,10 +185,12 @@ test('Bot PR watches share the single poller, enforce one fix owner per PR, rout
   };
   service.registerBotWatch(reg, { pollNow: false });
 
-  // Hidden from ordinary views, and blocks ordinary + second Bot owners and second slot on same chat.
+  // Hidden from ordinary views; does NOT suppress ordinary Project CI alerts (`watching()` stays false),
+  // while `hasPrOwner()` still enforces single fix owner across Bot and ordinary chats.
   assert.equal(service.status('bot-writer'), null);
   assert.deepEqual(service.snapshot(), []);
-  assert.equal(service.watching(prUrl), true);
+  assert.equal(service.watching(prUrl), false);
+  assert.equal(service.hasPrOwner(prUrl), true);
   assert.throws(() => service.registerBotWatch({ ...reg, watchId: 'w_2' }), /already has a live/);
   assert.throws(
     () => service.registerBotWatch({ ...reg, watchId: 'w_2', chat: 'bot-other' }),
@@ -167,24 +216,46 @@ test('Bot PR watches share the single poller, enforce one fix owner per PR, rout
   assert.equal(signals.filter((s) => s.kind === 'plateau').length, 1);
   assert.deepEqual(signals[0].failingChecks, ['lint']);
 
-  // 3. Empty rollup is never green.
+  // 3. Empty rollup (even with zero required checks) is never green.
   view.headRefOid = 'cccc3333';
   view.statusCheckRollup = [];
-  requiredChecksReply = () => {
-    throw Object.assign(new Error('empty'), { code: 1, stderr: 'no required checks reported' });
-  };
+  requiredContexts = [];
+  headContexts = [];
   await service.checkBotWatch('bot-writer');
   assert.equal(signals.filter((s) => s.kind === 'green').length, 0);
 
-  // 4. All required checks pass -> emits green and ready-to-merge once; repeat poll dedupes.
+  // 4. Missing required check (not yet reported) is never green even when another check passes.
+  requiredContexts = ['lint', 'security'];
+  headContexts = [
+    {
+      __typename: 'CheckRun',
+      name: 'lint',
+      status: 'COMPLETED',
+      conclusion: 'SUCCESS',
+      isRequired: true,
+    },
+  ];
+  await service.checkBotWatch('bot-writer');
+  assert.equal(signals.filter((s) => s.kind === 'green').length, 0);
+
+  // 5. All required checks pass -> emits green and ready-to-merge once; repeat poll dedupes.
+  requiredContexts = ['lint'];
   view.statusCheckRollup = [{ name: 'lint', status: 'COMPLETED', conclusion: 'SUCCESS' }];
-  requiredChecksReply = () => JSON.stringify([{ name: 'lint', state: 'SUCCESS', bucket: 'pass' }]);
+  headContexts = [
+    {
+      __typename: 'CheckRun',
+      name: 'lint',
+      status: 'COMPLETED',
+      conclusion: 'SUCCESS',
+      isRequired: true,
+    },
+  ];
   await service.checkBotWatch('bot-writer');
   await service.checkBotWatch('bot-writer');
   assert.equal(signals.filter((s) => s.kind === 'green').length, 1);
   assert.equal(signals.filter((s) => s.kind === 'ready-to-merge').length, 1);
 
-  // 5. New comment at the same head wakes owner child, suppresses ready-to-merge while active,
+  // 6. New comment at the same head wakes owner child, suppresses ready-to-merge while active,
   // then emits one new ready-to-merge signal after the fix turn finishes (different sourceRevision).
   holdSettle = deferred<void>();
   comments.push(comment('c_new'));
@@ -199,21 +270,21 @@ test('Bot PR watches share the single poller, enforce one fix owner per PR, rout
   await service.checkBotWatch('bot-writer');
   assert.equal(signals.filter((s) => s.kind === 'ready-to-merge').length, 2);
 
-  // 6. Failed fix delivery emits fix-failed.
+  // 7. Failed fix delivery emits fix-failed.
   deliverMode = 'unavailable';
   comments.push(comment('c_fail'));
   await service.checkBotWatch('bot-writer');
   assert.equal(signals.filter((s) => s.kind === 'fix-failed').length, 1);
 
-  // 7. Merged PR emits merged signal and ends the watch without waking child.
+  // 8. Merged PR emits merged signal and ends the watch without waking child.
   deliverMode = 'accepted';
   view.state = 'MERGED';
   await service.checkBotWatch('bot-writer');
   assert.equal(signals.filter((s) => s.kind === 'merged').length, 1);
   assert.deepEqual(ended, [{ watchId: 'w_1', reason: 'merged' }]);
-  assert.equal(service.watching(prUrl), false);
+  assert.equal(service.hasPrOwner(prUrl), false);
 
-  // 8. Persistent poll errors emit watch-error after 3 consecutive failures, and invalid binding ends watch.
+  // 9. Persistent poll errors emit watch-error after 3 consecutive failures, and invalid binding ends watch.
   view.state = 'OPEN';
   service.registerBotWatch({ ...reg, watchId: 'w_err', bindingEpoch: 2 }, { pollNow: false });
   pollFailure = new Error('network error');

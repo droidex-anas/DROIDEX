@@ -1,6 +1,4 @@
-import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { promisify } from 'node:util';
 import { canonicalPrUrl } from '@droidex/protocol';
 import type { AutomationDeliveryReceipt } from '../automations/types.js';
 import type {
@@ -11,7 +9,6 @@ import type {
 } from '../pullRequests/PrAutoFixService.js';
 import {
   canonicalPrRepo,
-  canonicalRemoteRepo,
   pollError,
   type PrSnapshot,
   type RequiredChecksEvaluation,
@@ -19,9 +16,9 @@ import {
 import type { BotHomeHost } from './BotRuntime.js';
 import type { BotService } from './BotService.js';
 import { activeChild, type BotChildLaunch, type BotPrWatch, type BotRecord } from './botStore.js';
+import { readControlledWorktreeRepo } from './childAllowList.js';
 import { checkChildWorkspace, requireChildDispatch } from './childLaunch.js';
 
-const execFileAsync = promisify(execFile);
 const COALESCE_MS = 500;
 const CLOSED_COMMITMENTS = new Set(['verified', 'failed', 'cancelled']);
 
@@ -36,10 +33,7 @@ export interface BotPrWatchService {
   hasPrOwner: (prUrl: string, excludeChat?: string) => boolean;
   registerBotWatch: (registration: BotPrWatchRegistration, options?: { pollNow?: boolean }) => void;
   unregisterBotWatch: (chat: string, watchId?: string) => void;
-  acceptBotFix: (
-    chat: string,
-    accepted: { head: string; failedCheckKeys: readonly string[] },
-  ) => void;
+  requestBotPoll: (chat: string) => Promise<void>;
 }
 
 export interface WatchSetInput {
@@ -62,18 +56,7 @@ export interface WatchCancelInput {
 
 export interface BotWatchOptions {
   /** Override git remote repo resolution in tests. */
-  readRepo?: (cwd: string) => Promise<string | undefined>;
-}
-
-async function readWorktreeRepo(cwd: string): Promise<string | undefined> {
-  try {
-    const { stdout } = await execFileAsync('git', ['-C', cwd, 'remote', 'get-url', 'origin'], {
-      timeout: 5_000,
-    });
-    return canonicalRemoteRepo(stdout);
-  } catch {
-    return undefined;
-  }
+  readRepo?: (cwd: string, expectedRoot?: string) => Promise<string | undefined>;
 }
 
 function parsePrNumber(prUrl: string): number | undefined {
@@ -102,6 +85,8 @@ function registrationOf(watch: BotPrWatch, cwd: string): BotPrWatchRegistration 
     repoCwd: cwd,
     branch: watch.branch,
     until: watch.until,
+    ...(watch.pollerState && { initialState: watch.pollerState }),
+    emittedSignals: watch.emittedSignals,
   };
 }
 
@@ -110,9 +95,9 @@ function registrationOf(watch: BotPrWatch, cwd: string): BotPrWatchRegistration 
  * the single `PrAutoFixService` poller; time watches ride Bot's single timer.
  */
 export class BotWatches {
-  private readonly readRepo: (cwd: string) => Promise<string | undefined>;
+  private readonly readRepo: (cwd: string, expectedRoot?: string) => Promise<string | undefined>;
   private readonly registered = new Map<string, string>();
-  private flushing?: Promise<void>;
+  private resuming?: Promise<void>;
 
   constructor(
     private readonly service: BotService,
@@ -122,15 +107,20 @@ export class BotWatches {
     private readonly isStopped: () => boolean,
     options?: BotWatchOptions,
   ) {
-    this.readRepo = options?.readRepo ?? readWorktreeRepo;
+    this.readRepo = options?.readRepo ?? readControlledWorktreeRepo;
   }
 
-  /** Attaches the Bot PR host to `PrAutoFixService` and re-registers active PR watches. */
+  /**
+   * Attaches the Bot PR host to `PrAutoFixService`, reconciles any in-flight PR
+   * fix deliveries against child transcripts, and re-registers active PR watches.
+   */
   async attach(): Promise<void> {
     if (!this.prAutoFix || this.isStopped()) return;
     this.prAutoFix.setBotHost({
       verifyBinding: (watch, snapshot) => this.verifyBinding(watch, snapshot),
       deliverFix: (watch, feedback, current) => this.deliverFix(watch, feedback, current),
+      saveWatchState: (watchId, state) => this.service.saveWatchPollerState(watchId, state),
+      clearPendingDelivery: (watchId) => this.service.saveWatchPendingDelivery(watchId, undefined),
       onSignal: (signal) => {
         void this.handleSignal(signal).catch((error: unknown) => {
           console.error('Bot could not record PR signal', error);
@@ -142,31 +132,42 @@ export class BotWatches {
         });
       },
     });
-    const bot = this.service.readRecord();
-    for (const watch of bot.watches) {
+    const initialBot = this.service.readRecord();
+    for (const watch of initialBot.watches) {
       if (watch.kind !== 'pr' || watch.state !== 'active') continue;
-      const child = activeChild(bot, watch.chat);
-      const commitment = bot.commitments.find((item) => item.commitmentId === watch.commitmentId);
+      if (watch.pendingDelivery?.state === 'queued' && watch.pendingDelivery.deliveryId) {
+        await this.reconcileQueuedDelivery(watch);
+      }
+      if (this.isStopped()) return;
+      const bot = this.service.readRecord();
+      const updated = bot.watches.find(
+        (item): item is BotPrWatch =>
+          item.kind === 'pr' && item.watchId === watch.watchId && item.state === 'active',
+      );
+      if (!updated) continue;
+      const child = activeChild(bot, updated.chat);
+      const commitment = bot.commitments.find((item) => item.commitmentId === updated.commitmentId);
       if (
         child?.kind !== 'implement' ||
-        child.epoch !== watch.bindingEpoch ||
-        child.workspace.branch !== watch.branch ||
+        child.epoch !== updated.bindingEpoch ||
+        child.workspace.branch !== updated.branch ||
+        !bot.delegation.workspaces.includes(child.workspaceGrant) ||
         !commitment ||
         CLOSED_COMMITMENTS.has(commitment.status) ||
-        watch.until <= Date.now()
+        updated.until <= Date.now()
       ) {
         await this.service.endWatch(
-          watch.watchId,
-          watch.until <= Date.now() ? 'expired' : 'binding-invalid',
+          updated.watchId,
+          updated.until <= Date.now() ? 'expired' : 'binding-invalid',
         );
         continue;
       }
-      const reg = registrationOf(watch, child.workspace.cwd);
+      const reg = registrationOf(updated, child.workspace.cwd);
       try {
         this.prAutoFix.registerBotWatch(reg, { pollNow: true });
-        this.registered.set(watch.watchId, watch.chat);
+        this.registered.set(updated.watchId, updated.chat);
       } catch {
-        await this.service.endWatch(watch.watchId, 'binding-invalid');
+        await this.service.endWatch(updated.watchId, 'binding-invalid');
       }
     }
   }
@@ -183,8 +184,8 @@ export class BotWatches {
 
   /**
    * Synchronizes `PrAutoFixService` with store commits: unregisters watches
-   * ended by `chat_stop`, commitment settlement, or `watch_cancel`, and flushes
-   * paused PR fix deliveries as soon as Bot and the commitment are unpaused.
+   * ended by `chat_stop`, commitment settlement, or `watch_cancel`, and triggers
+   * a fresh fenced poll on `PrAutoFixService` when paused PR watches resume.
    */
   syncFromStore(): void {
     if (this.isStopped()) return;
@@ -201,12 +202,12 @@ export class BotWatches {
         this.registered.delete(watchId);
       }
     }
-    if (!bot.paused && this.hasFlushablePendingDelivery(bot)) {
-      void this.flushPendingDeliveries();
+    if (!bot.paused && this.hasResumablePausedDelivery(bot)) {
+      void this.triggerResumedPolls();
     }
   }
 
-  /** Fires due time watches, expires past-deadline watches, and flushes unpaused PR deliveries. */
+  /** Fires due time watches, expires past-deadline watches, and polls resumed PR watches. */
   async fireDue(): Promise<void> {
     if (this.isStopped()) return;
     const { expiredPrChats } = await this.service.fireDueWatches(Date.now());
@@ -214,8 +215,8 @@ export class BotWatches {
       for (const chat of expiredPrChats) this.prAutoFix.unregisterBotWatch(chat);
     }
     const bot = this.service.readRecord();
-    if (!bot.paused && this.hasFlushablePendingDelivery(bot)) {
-      await this.flushPendingDeliveries();
+    if (!bot.paused && this.hasResumablePausedDelivery(bot)) {
+      await this.triggerResumedPolls();
     }
   }
 
@@ -224,12 +225,13 @@ export class BotWatches {
     requireCurrent();
     if (!this.prAutoFix) throw new Error('Pull request status is unavailable.');
     const prInput = input.pr.trim();
-    if (!prInput) throw new Error('Pass a GitHub pull request URL to pr_status.');
+    const prRepo = canonicalPrRepo(prInput);
+    if (!prRepo) throw new Error('Pass a full GitHub pull request URL to pr_status.');
     const bot = this.service.readRecord();
-    const cwd = await this.resolvePrReadCwd(bot, prInput);
+    const cwd = await this.resolvePrReadCwd(bot, prRepo);
     if (!cwd) {
       throw new Error(
-        'Grant a repository in Bot delegation settings before checking pull request status.',
+        'Grant this repository in Bot delegation settings before checking pull request status.',
       );
     }
     let result: { snapshot: PrSnapshot; requiredChecks: RequiredChecksEvaluation };
@@ -240,6 +242,9 @@ export class BotWatches {
     }
     requireCurrent();
     const { snapshot, requiredChecks } = result;
+    if (canonicalPrRepo(snapshot.url) !== prRepo) {
+      throw new Error('The pull request returned by GitHub does not match the granted repository.');
+    }
     const unresolved = new Set(snapshot.threads.map((thread) => thread.threadId)).size;
     return {
       pr: snapshot.url,
@@ -346,7 +351,7 @@ export class BotWatches {
       );
     }
 
-    const worktreeRepo = await this.readRepo(child.workspace.cwd);
+    const worktreeRepo = await this.readRepo(child.workspace.cwd, child.workspace.root);
     if (!worktreeRepo || worktreeRepo !== prRepo) {
       throw new Error(
         'That pull request belongs to a different repository than the writer child worktree.',
@@ -364,6 +369,11 @@ export class BotWatches {
     const liveRepo = canonicalPrRepo(status.snapshot.url);
     if (status.snapshot.number !== prNumber || liveRepo !== prRepo) {
       throw new Error('The pull request URL did not match the pull request returned by GitHub.');
+    }
+    if (status.snapshot.isCrossRepository === true || status.snapshot.headRepo !== worktreeRepo) {
+      throw new Error(
+        'That pull request comes from a fork or different head repository than the writer child worktree.',
+      );
     }
     if (!status.snapshot.headRefName || status.snapshot.headRefName !== child.workspace.branch) {
       throw new Error(
@@ -386,6 +396,14 @@ export class BotWatches {
         reason: input.reason,
         state: 'active',
         createdAt: now,
+        pollerState: {
+          baseline: true,
+          seenFailedChecks: [],
+          seenCommentIds: [...new Set(status.snapshot.comments.map((comment) => comment.id))],
+          seenReviewIds: [...new Set(status.snapshot.reviews.map((review) => review.id))],
+          seenThreadIds: [],
+          attemptedChecks: {},
+        },
         emittedSignals: [],
       },
       requireCurrent,
@@ -423,9 +441,35 @@ export class BotWatches {
     return { watchId: watch.watchId, kind: watch.kind, state: watch.state };
   }
 
-  private async resolvePrReadCwd(bot: BotRecord, prInput: string): Promise<string | undefined> {
-    const prRepo = canonicalPrRepo(prInput);
-    const candidates: string[] = [];
+  private async reconcileQueuedDelivery(watch: BotPrWatch): Promise<void> {
+    const pending = watch.pendingDelivery;
+    if (!pending?.deliveryId || pending.state !== 'queued') return;
+    const outcome = await this.host.reconcile(watch.chat, pending.deliveryId);
+    if (this.isStopped()) return;
+    if (outcome === 'delivered') {
+      await this.service.commitWatchDelivery(watch.watchId, pending.deliveryId, pending.consumed);
+      return;
+    }
+    if (outcome === 'not-delivered') {
+      await this.service.saveWatchPendingDelivery(watch.watchId, undefined);
+      return;
+    }
+    const now = Date.now();
+    const queued = await this.service.commitWatchDelivery(
+      watch.watchId,
+      pending.deliveryId,
+      pending.consumed,
+      {
+        text: `PR #${String(watch.prNumber)} fix delivery ${pending.deliveryId} to ${watch.chat} could not be confirmed after restart; not replaying automatically.`,
+        now,
+        coalesceUntil: now + COALESCE_MS,
+      },
+    );
+    if (queued) this.wake();
+  }
+
+  private async resolvePrReadCwd(bot: BotRecord, prRepo: string): Promise<string | undefined> {
+    const checked = new Set<string>();
     for (const intent of bot.intents) {
       const child = intent.child;
       if (
@@ -433,18 +477,21 @@ export class BotWatches {
         intent.state !== 'cancelled' &&
         intent.state !== 'failed' &&
         intent.state !== 'refused' &&
-        bot.delegation.workspaces.includes(child.workspaceGrant)
+        bot.delegation.workspaces.includes(child.workspaceGrant) &&
+        !checked.has(child.workspace.cwd)
       ) {
-        candidates.push(child.workspace.cwd);
+        checked.add(child.workspace.cwd);
+        if ((await this.readRepo(child.workspace.cwd, child.workspace.root)) === prRepo) {
+          return child.workspace.cwd;
+        }
       }
     }
-    for (const workspace of bot.delegation.workspaces) candidates.push(workspace);
-    const unique = [...new Set(candidates)];
-    if (!prRepo) return unique.at(0);
-    for (const cwd of unique) {
-      if ((await this.readRepo(cwd)) === prRepo) return cwd;
+    for (const workspace of bot.delegation.workspaces) {
+      if (checked.has(workspace)) continue;
+      checked.add(workspace);
+      if ((await this.readRepo(workspace)) === prRepo) return workspace;
     }
-    return unique.at(0);
+    return undefined;
   }
 
   private syncBindingValid(
@@ -480,6 +527,24 @@ export class BotWatches {
     return child;
   }
 
+  private syncDispatchAllowed(
+    bot: BotRecord,
+    reg: BotPrWatchRegistration,
+  ): BotChildLaunch | undefined {
+    if (bot.paused) return undefined;
+    const child = this.syncBindingValid(bot, reg);
+    if (!child) return undefined;
+    const commitment = bot.commitments.find((item) => item.commitmentId === reg.commitmentId);
+    if (!commitment || commitment.status === 'paused') return undefined;
+    return child;
+  }
+
+  private isPaused(bot: BotRecord, commitmentId: string): boolean {
+    if (bot.paused) return true;
+    const commitment = bot.commitments.find((item) => item.commitmentId === commitmentId);
+    return commitment?.status === 'paused';
+  }
+
   private async verifyBinding(
     reg: BotPrWatchRegistration,
     snapshot?: PrSnapshot,
@@ -491,14 +556,49 @@ export class BotWatches {
       (item): item is BotPrWatch => item.kind === 'pr' && item.watchId === reg.watchId,
     );
     if (!watch) return false;
-    const worktreeRepo = await this.readRepo(child.workspace.cwd);
+    const worktreeRepo = await this.readRepo(child.workspace.cwd, child.workspace.root);
     if (!worktreeRepo || worktreeRepo !== watch.repo) return false;
     if (snapshot) {
       const snapRepo = canonicalPrRepo(snapshot.url);
       if (snapshot.number !== reg.prNumber || snapRepo !== watch.repo) return false;
-      if (snapshot.headRefName && snapshot.headRefName !== reg.branch) return false;
+      if (snapshot.isCrossRepository === true || snapshot.headRepo !== watch.repo) return false;
+      if (snapshot.headRefName !== reg.branch) return false;
     }
     return true;
+  }
+
+  private stableDeliveryId(bot: BotRecord, watchId: string, feedback: BotPrFeedbackBatch): string {
+    const watch = bot.watches.find(
+      (item): item is BotPrWatch => item.kind === 'pr' && item.watchId === watchId,
+    );
+    const existing = watch?.pendingDelivery;
+    if (
+      existing?.deliveryId &&
+      existing.head === feedback.head &&
+      existing.sourceRevision === feedback.sourceRevision
+    ) {
+      return existing.deliveryId;
+    }
+    return randomUUID();
+  }
+
+  private async persistDeliveryIntent(
+    watchId: string,
+    deliveryId: string,
+    state: 'paused' | 'queued',
+    feedback: BotPrFeedbackBatch,
+  ): Promise<void> {
+    await this.service.saveWatchPendingDelivery(watchId, {
+      deliveryId,
+      state,
+      head: feedback.head,
+      summary: feedback.summary,
+      prompt: feedback.prompt,
+      sourceRevision: feedback.sourceRevision,
+      failedCheckKeys: [...feedback.failedCheckKeys],
+      consumed: feedback.consumed,
+      queuedAt: Date.now(),
+    });
   }
 
   private async deliverFix(
@@ -510,19 +610,11 @@ export class BotWatches {
     const bot = this.service.readRecord();
     const child = this.syncBindingValid(bot, reg);
     if (!child) return { status: 'cancelled' };
-    const commitment = bot.commitments.find((item) => item.commitmentId === reg.commitmentId);
-    if (!commitment) return { status: 'cancelled' };
+    const deliveryId = this.stableDeliveryId(bot, reg.watchId, feedback);
 
-    // Hold PR fix deliveries while Bot or the commitment is paused; flush on resume.
-    if (bot.paused || commitment.status === 'paused') {
-      await this.service.saveWatchPendingDelivery(reg.watchId, {
-        head: feedback.head,
-        summary: feedback.summary,
-        prompt: feedback.prompt,
-        sourceRevision: feedback.sourceRevision,
-        failedCheckKeys: [...feedback.failedCheckKeys],
-        queuedAt: Date.now(),
-      });
+    // Hold PR fix deliveries while Bot or the commitment is paused; re-poll on resume.
+    if (this.isPaused(bot, reg.commitmentId)) {
+      await this.persistDeliveryIntent(reg.watchId, deliveryId, 'paused', feedback);
       return { status: 'busy', retryOn: 'target' };
     }
 
@@ -538,28 +630,49 @@ export class BotWatches {
       };
     }
 
-    if ((await this.service.admit(child.settings.login)) !== 'admitted') {
-      return { status: 'busy', retryOn: 'capacity' };
-    }
+    const admission = await this.service.admit(child.settings.login);
     if (!current() || !(await this.verifyBinding(reg))) return { status: 'cancelled' };
 
-    const deliveryId = randomUUID();
+    const latestBeforeSend = this.service.readRecord();
+    if (admission === 'paused' || this.isPaused(latestBeforeSend, reg.commitmentId)) {
+      await this.persistDeliveryIntent(reg.watchId, deliveryId, 'paused', feedback);
+      return { status: 'busy', retryOn: 'target' };
+    }
+    if (admission !== 'admitted') {
+      return { status: 'busy', retryOn: 'capacity' };
+    }
+    if (!this.syncDispatchAllowed(latestBeforeSend, reg)) return { status: 'cancelled' };
+
+    // Persist the delivery intent + consumed poller state BEFORE handover so a crash reconciles by deliveryId.
+    await this.persistDeliveryIntent(reg.watchId, deliveryId, 'queued', feedback);
+
     const receipt = await this.host.deliver(
       reg.chat,
       feedback.prompt,
-      () => current() && this.syncBindingValid(this.service.readRecord(), reg) !== undefined,
+      () => current() && this.syncDispatchAllowed(this.service.readRecord(), reg) !== undefined,
       deliveryId,
     );
-    if (receipt.status === 'accepted') {
+    if (receipt.status === 'accepted' || receipt.status === 'unknown') {
+      await this.service.commitWatchDelivery(reg.watchId, deliveryId, feedback.consumed);
+    } else if (this.isPaused(this.service.readRecord(), reg.commitmentId)) {
+      await this.persistDeliveryIntent(reg.watchId, deliveryId, 'paused', feedback);
+    } else {
       await this.service.saveWatchPendingDelivery(reg.watchId, undefined);
     }
     return receipt;
   }
 
-  private hasFlushablePendingDelivery(bot: BotRecord): boolean {
+  private hasResumablePausedDelivery(bot: BotRecord): boolean {
     if (bot.paused) return false;
     return bot.watches.some((watch) => {
-      if (watch.kind !== 'pr' || watch.state !== 'active' || !watch.pendingDelivery) return false;
+      if (
+        watch.kind !== 'pr' ||
+        watch.state !== 'active' ||
+        !watch.pendingDelivery ||
+        watch.pendingDelivery.state === 'queued'
+      ) {
+        return false;
+      }
       const commitment = bot.commitments.find((item) => item.commitmentId === watch.commitmentId);
       return (
         commitment !== undefined &&
@@ -569,47 +682,38 @@ export class BotWatches {
     });
   }
 
-  private flushPendingDeliveries(): Promise<void> {
-    this.flushing ??= this.runFlushPendingDeliveries().finally(() => {
-      this.flushing = undefined;
+  private triggerResumedPolls(): Promise<void> {
+    this.resuming ??= this.runResumedPolls().finally(() => {
+      this.resuming = undefined;
     });
-    return this.flushing;
+    return this.resuming;
   }
 
-  private async runFlushPendingDeliveries(): Promise<void> {
+  private async runResumedPolls(): Promise<void> {
     const bot = this.service.readRecord();
-    if (bot.paused || this.isStopped()) return;
+    const prAutoFix = this.prAutoFix;
+    if (bot.paused || this.isStopped() || !prAutoFix) return;
+    const chats: string[] = [];
     for (const watch of bot.watches) {
-      if (watch.kind !== 'pr' || watch.state !== 'active' || !watch.pendingDelivery) continue;
+      if (
+        watch.kind !== 'pr' ||
+        watch.state !== 'active' ||
+        !watch.pendingDelivery ||
+        watch.pendingDelivery.state === 'queued'
+      ) {
+        continue;
+      }
       const commitment = bot.commitments.find((item) => item.commitmentId === watch.commitmentId);
       if (
         !commitment ||
         commitment.status === 'paused' ||
         CLOSED_COMMITMENTS.has(commitment.status)
-      )
+      ) {
         continue;
-      const child = activeChild(bot, watch.chat);
-      if (!child) continue;
-      const reg = registrationOf(watch, child.workspace.cwd);
-      const pending = watch.pendingDelivery;
-      const receipt = await this.deliverFix(
-        reg,
-        {
-          head: pending.head,
-          summary: pending.summary,
-          prompt: pending.prompt,
-          sourceRevision: pending.sourceRevision,
-          failedCheckKeys: pending.failedCheckKeys,
-        },
-        () => !this.isStopped(),
-      );
-      if (receipt.status === 'accepted') {
-        this.prAutoFix?.acceptBotFix(watch.chat, {
-          head: pending.head,
-          failedCheckKeys: pending.failedCheckKeys,
-        });
       }
+      chats.push(watch.chat);
     }
+    await Promise.allSettled(chats.map((chat) => prAutoFix.requestBotPoll(chat)));
   }
 
   private async handleSignal(signal: BotPrSignal): Promise<void> {

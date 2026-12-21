@@ -205,13 +205,29 @@ const grantSchema = z
 
 export type BotGrant = z.infer<typeof grantSchema>;
 
+const prWatchPollerStateSchema = z
+  .object({
+    baseline: z.boolean(),
+    seenFailedChecks: z.array(z.string()),
+    seenCommentIds: z.array(z.string()),
+    seenReviewIds: z.array(z.string()),
+    seenThreadIds: z.array(z.string()),
+    pendingConflictSha: z.string().optional(),
+    attemptedChecks: z.record(z.string()),
+    lastGreenHead: z.string().optional(),
+  })
+  .strict();
+
 const pendingPrDeliverySchema = z
   .object({
+    deliveryId: z.string().min(1).optional(),
+    state: z.enum(['paused', 'queued']).optional(),
     head: z.string(),
     summary: z.string(),
     prompt: z.string(),
     sourceRevision: z.string(),
     failedCheckKeys: z.array(z.string()),
+    consumed: prWatchPollerStateSchema.optional(),
     queuedAt: counter,
   })
   .strict();
@@ -232,6 +248,7 @@ const prWatchSchema = z
     state: z.enum(['active', 'cancelled', 'ended']),
     endedReason: z.string().optional(),
     createdAt: counter,
+    pollerState: prWatchPollerStateSchema.optional(),
     pendingDelivery: pendingPrDeliverySchema.optional(),
     emittedSignals: z.array(z.string()).default([]),
     lastHead: z.string().optional(),
@@ -255,6 +272,7 @@ const timeWatchSchema = z
 
 const watchSchema = z.discriminatedUnion('kind', [prWatchSchema, timeWatchSchema]);
 
+export type BotPrWatchPollerStateRecord = z.infer<typeof prWatchPollerStateSchema>;
 export type BotPendingPrDelivery = z.infer<typeof pendingPrDeliverySchema>;
 export type BotPrWatch = z.infer<typeof prWatchSchema>;
 export type BotWatch = z.infer<typeof watchSchema>;

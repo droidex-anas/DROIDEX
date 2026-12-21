@@ -41,6 +41,7 @@ import {
   type BotInboxItem,
   type BotIntent,
   type BotPendingPrDelivery,
+  type BotPrWatchPollerStateRecord,
   type BotRecord,
   type BotWatch,
 } from './botStore.js';
@@ -1198,6 +1199,46 @@ export class BotService {
       if (payload === undefined) delete watch.pendingDelivery;
       else watch.pendingDelivery = payload;
     });
+  }
+
+  async saveWatchPollerState(watchId: string, state: BotPrWatchPollerStateRecord): Promise<void> {
+    const payload = structuredClone(state);
+    await this.mutate((draft) => {
+      const watch = draft.watches.find(
+        (item) => item.watchId === watchId && item.kind === 'pr' && item.state === 'active',
+      );
+      if (watch?.kind !== 'pr') return;
+      watch.pollerState = payload;
+    });
+  }
+
+  async commitWatchDelivery(
+    watchId: string,
+    deliveryId: string,
+    consumed: BotPrWatchPollerStateRecord | undefined,
+    unconfirmedNotice?: { text: string; now: number; coalesceUntil: number },
+  ): Promise<boolean> {
+    const payload = structuredClone(consumed);
+    const { value } = await this.mutate((draft) => {
+      const watch = draft.watches.find((item) => item.watchId === watchId && item.kind === 'pr');
+      if (watch?.kind !== 'pr') return false;
+      if (watch.pendingDelivery?.deliveryId === deliveryId) delete watch.pendingDelivery;
+      if (payload) watch.pollerState = payload;
+      if (unconfirmedNotice) {
+        draft.inbox.push({
+          id: randomUUID(),
+          source: 'pr',
+          commitmentId: watch.commitmentId,
+          key: `pr:${watch.pr}:unconfirmed:${deliveryId}`,
+          text: unconfirmedNotice.text,
+          at: unconfirmedNotice.now,
+        });
+        draft.inboxAt = Math.max(draft.inboxAt ?? 0, unconfirmedNotice.coalesceUntil);
+        return true;
+      }
+      return false;
+    });
+    return value;
   }
 
   /**

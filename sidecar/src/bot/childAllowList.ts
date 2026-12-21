@@ -1,24 +1,220 @@
+import { execFile } from 'node:child_process';
+import { realpathSync } from 'node:fs';
 import { isAbsolute, relative, resolve, sep } from 'node:path';
+import { promisify } from 'node:util';
 import type { ProviderKind } from '@droidex/protocol';
 import {
-  checkedOutBranch,
   classifyApproval,
   requestsSandboxAccess,
   singleShellCommand,
   worktreeGateContext,
 } from '../projects/gateApproval.js';
 import type { ProviderApprovalRequest } from '../providers/interactions.js';
-import { canonicalPrRepo } from '../pullRequests/prSnapshot.js';
+import { canonicalPrRepo, canonicalRemoteRepo } from '../pullRequests/prSnapshot.js';
+
+const execFileAsync = promisify(execFile);
+
+const STRIPPED_GIT_ENV_VARS = new Set([
+  'GIT_DIR',
+  'GIT_WORK_TREE',
+  'GIT_INDEX_FILE',
+  'GIT_OBJECT_DIRECTORY',
+  'GIT_ALTERNATE_OBJECT_DIRECTORIES',
+  'GIT_COMMON_DIR',
+  'GIT_CONFIG',
+  'GIT_CONFIG_PARAMETERS',
+  'GIT_CONFIG_COUNT',
+  'GIT_CONFIG_GLOBAL',
+  'GIT_CONFIG_SYSTEM',
+  'GIT_CONFIG_NOSYSTEM',
+  'GIT_SSH',
+  'GIT_SSH_COMMAND',
+  'GIT_ASKPASS',
+  'GIT_EXEC_PATH',
+  'GIT_TEMPLATE_DIR',
+  'GIT_NAMESPACE',
+  'GIT_PREFIX',
+  'GIT_CEILING_DIRECTORIES',
+  'GIT_DISCOVERY_ACROSS_FILESYSTEM',
+]);
+
+/** Clean process env for verifying git worktree/remote identity without ambient GIT_* overrides. */
+function controlledGitEnv(): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = {};
+  for (const [key, value] of Object.entries(process.env)) {
+    if (value !== undefined && !STRIPPED_GIT_ENV_VARS.has(key)) env[key] = value;
+  }
+  env.GIT_TERMINAL_PROMPT = '0';
+  env.GIT_ALLOW_PROTOCOL = 'https:ssh';
+  return env;
+}
+
+async function runControlledGit(cwd: string, args: string[]): Promise<string | undefined> {
+  try {
+    const { stdout } = await execFileAsync('git', ['-C', cwd, ...args], {
+      timeout: 5_000,
+      env: controlledGitEnv(),
+    });
+    return stdout;
+  } catch {
+    return undefined;
+  }
+}
+
+function canonicalSingleRepo(output: string | undefined): string | undefined {
+  if (!output) return undefined;
+  const urls = output
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+  if (urls.length === 0) return undefined;
+  const repos = new Set<string>();
+  for (const url of urls) {
+    const canonical = canonicalRemoteRepo(url);
+    if (!canonical) return undefined;
+    repos.add(canonical);
+  }
+  return repos.size === 1 ? [...repos][0] : undefined;
+}
+
+function normalizeRealpath(dir: string): string {
+  try {
+    return realpathSync(dir);
+  } catch {
+    return resolve(dir);
+  }
+}
+
+export interface ResolvedWorktreeGitBinding {
+  remote: string;
+  repo?: string;
+  pushRepo?: string;
+  checkedOut?: string;
+  defaultBranch?: string;
+  branchRemote?: string;
+  ghRepoSafe: boolean;
+}
+
+/**
+ * Verifies a worktree's effective git remote (fetch and push URLs, including pushurl
+ * and insteadOf rewrites), checked-out branch, and gh-resolved config in a controlled
+ * git execution environment. Fails closed (repo = undefined) if URLs diverge or cannot
+ * be proven to resolve to one canonical repository matching `expectedRoot`.
+ */
+export async function resolveWorktreeGitBinding(
+  worktree: string,
+  expectedRoot?: string,
+  remote = 'origin',
+): Promise<ResolvedWorktreeGitBinding> {
+  const topLevel = (await runControlledGit(worktree, ['rev-parse', '--show-toplevel']))?.trim();
+  if (!topLevel || normalizeRealpath(topLevel) !== normalizeRealpath(worktree)) {
+    return { remote, ghRepoSafe: false };
+  }
+
+  const checkedOut = (
+    await runControlledGit(worktree, ['symbolic-ref', '--quiet', '--short', 'HEAD'])
+  )?.trim();
+  const fetchRepo = canonicalSingleRepo(
+    await runControlledGit(worktree, ['remote', 'get-url', '--all', remote]),
+  );
+  const pushRepo = canonicalSingleRepo(
+    await runControlledGit(worktree, ['remote', 'get-url', '--all', '--push', remote]),
+  );
+  let repo = fetchRepo && pushRepo && fetchRepo === pushRepo ? fetchRepo : undefined;
+
+  if (repo && expectedRoot) {
+    const rootFetch = canonicalSingleRepo(
+      await runControlledGit(expectedRoot, ['remote', 'get-url', '--all', remote]),
+    );
+    const rootPush = canonicalSingleRepo(
+      await runControlledGit(expectedRoot, ['remote', 'get-url', '--all', '--push', remote]),
+    );
+    if (!rootFetch || !rootPush || rootFetch !== repo || rootPush !== repo) {
+      repo = undefined;
+    }
+  }
+
+  const remoteHead = (
+    await runControlledGit(worktree, [
+      'symbolic-ref',
+      '--quiet',
+      '--short',
+      `refs/remotes/${remote}/HEAD`,
+    ])
+  )?.trim();
+  const prefix = `${remote}/`;
+  const defaultBranch = remoteHead?.startsWith(prefix)
+    ? remoteHead.slice(prefix.length)
+    : undefined;
+
+  const branchRemote = checkedOut
+    ? (await runControlledGit(worktree, ['config', '--get', `branch.${checkedOut}.remote`]))?.trim()
+    : undefined;
+
+  let ghRepoSafe = repo !== undefined;
+  if (ghRepoSafe && repo) {
+    const ghResolved = await runControlledGit(worktree, [
+      'config',
+      '--get-regexp',
+      '^remote\\..*\\.gh-resolved$',
+    ]);
+    if (ghResolved) {
+      for (const line of ghResolved.split(/\r?\n/).filter(Boolean)) {
+        const match = /^remote\.([^.\s]+)\.gh-resolved\s+(.+)$/.exec(line.trim());
+        if (!match) {
+          ghRepoSafe = false;
+          break;
+        }
+        const [, resolvedRemote, resolvedValue] = match;
+        if (resolvedRemote !== remote) {
+          ghRepoSafe = false;
+          break;
+        }
+        const val = resolvedValue.trim();
+        if (val !== 'base' && normalizeGhRepo(val) !== repo.toLowerCase()) {
+          ghRepoSafe = false;
+          break;
+        }
+      }
+    }
+  }
+
+  return {
+    remote,
+    ...(repo && { repo, pushRepo: repo }),
+    ...(checkedOut && { checkedOut }),
+    ...(defaultBranch && { defaultBranch }),
+    ...(branchRemote && { branchRemote }),
+    ghRepoSafe,
+  };
+}
+
+/** Controlled-environment canonical `host/owner/repo` check for a worktree or repository root. */
+export async function readControlledWorktreeRepo(
+  cwd: string,
+  expectedRoot?: string,
+  remote = 'origin',
+): Promise<string | undefined> {
+  const resolved = await resolveWorktreeGitBinding(cwd, expectedRoot, remote);
+  return resolved.repo;
+}
 
 export interface BotChildAllowBinding {
   worktree: string;
   branch: string;
   remote?: string;
   checkedOut?: string;
-  /** Canonical `host/owner/repo` of the worktree remote, lowercased. */
+  /** Canonical `host/owner/repo` verified from the effective worktree remote, lowercased. */
   repo?: string;
+  /** Effective canonical push repo when checked separately (must match `repo`). */
+  pushRepo?: string;
+  /** Default branch of the remote (e.g. `main`, `develop`); pushes targeting it are refused. */
+  defaultBranch?: string;
+  /** Configured `branch.<checkedOut>.remote`, if any. */
+  branchRemote?: string;
+  /** Whether `gh` default repository resolution in this worktree is verified safe. */
+  ghRepoSafe?: boolean;
 }
-
 const FORBIDDEN_UNQUOTED = new Set([
   ';',
   '|',
@@ -158,7 +354,6 @@ const FETCH_BOOL_FLAGS = new Set([
   '--quiet',
   '-v',
   '--verbose',
-  '--all',
   '--atomic',
   '--refetch',
   '--no-auto-gc',
@@ -166,6 +361,7 @@ const FETCH_BOOL_FLAGS = new Set([
 ]);
 
 function allowGitFetch(args: string[], binding: BotChildAllowBinding): boolean {
+  if (!binding.repo) return false;
   const operands: string[] = [];
   for (let i = 0; i < args.length; i += 1) {
     const arg = args[i];
@@ -189,7 +385,11 @@ function allowGitFetch(args: string[], binding: BotChildAllowBinding): boolean {
   const expectedRemote = binding.remote ?? 'origin';
   const remote = operands.at(0);
   const refspec = operands.at(1);
-  if (remote !== undefined && remote !== expectedRemote) return false;
+  if (remote === undefined) {
+    if (binding.branchRemote !== undefined && binding.branchRemote !== expectedRemote) return false;
+  } else if (remote !== expectedRemote) {
+    return false;
+  }
   if (refspec !== undefined) {
     // Reject refspecs with `:` or leading `+` so fetch cannot overwrite local branches.
     if (refspec.includes(':') || refspec.startsWith('+') || refspec.startsWith('-')) {
@@ -212,6 +412,8 @@ const PUSH_BOOL_FLAGS = new Set([
 ]);
 
 function allowGitPush(args: string[], binding: BotChildAllowBinding): boolean {
+  const effectivePushRepo = binding.pushRepo ?? binding.repo;
+  if (!binding.repo || !effectivePushRepo || effectivePushRepo !== binding.repo) return false;
   const operands: string[] = [];
   for (let i = 0; i < args.length; i += 1) {
     const arg = args[i];
@@ -225,33 +427,21 @@ function allowGitPush(args: string[], binding: BotChildAllowBinding): boolean {
     }
     operands.push(arg);
   }
-  if (operands.length > 2) return false;
+  // Require both an explicit verified remote and an explicit fully qualified destination refspec.
+  if (operands.length !== 2) return false;
   const expectedRemote = binding.remote ?? 'origin';
-  const current = binding.checkedOut ?? checkedOutBranch(binding.worktree);
-  const fullBranch = `refs/heads/${binding.branch}`;
-
-  if (operands.length === 0) return current === binding.branch;
   if (operands[0] !== expectedRemote) return false;
-  if (operands.length === 1) return current === binding.branch;
 
   const refspec = operands[1];
   if (!refspec || refspec.startsWith('+') || refspec.startsWith(':') || refspec.endsWith(':')) {
     return false;
   }
   const parts = refspec.split(':');
-  if (parts.length > 2) return false;
-  if (parts.length === 1) {
-    return (
-      refspec === binding.branch ||
-      refspec === fullBranch ||
-      (refspec === 'HEAD' && current === binding.branch)
-    );
-  }
+  if (parts.length !== 2) return false;
   const [src, dst] = parts;
-  const dstOk = dst === binding.branch || dst === fullBranch;
-  const srcOk =
-    src === binding.branch || src === fullBranch || (src === 'HEAD' && current === binding.branch);
-  return dstOk && srcOk;
+  const fullBranch = `refs/heads/${binding.branch}`;
+  if (dst !== fullBranch) return false;
+  return src === fullBranch || (src === 'HEAD' && binding.checkedOut === binding.branch);
 }
 
 const GH_READ_BOOL_FLAGS = new Set([
@@ -265,6 +455,7 @@ const GH_READ_BOOL_FLAGS = new Set([
 const GH_READ_VALUE_FLAGS = new Set(['--json', '-q', '--jq', '-t', '--template', '--color']);
 
 function allowGhPrRead(args: string[], binding: BotChildAllowBinding): boolean {
+  if (!binding.repo || binding.ghRepoSafe === false) return false;
   const operands: string[] = [];
   for (let i = 0; i < args.length; i += 1) {
     const arg = args[i];
@@ -296,7 +487,7 @@ function allowGhPrRead(args: string[], binding: BotChildAllowBinding): boolean {
   if (operands.length > 1) return false;
   if (operands[0] && /^https?:\/\//i.test(operands[0])) {
     const prRepo = canonicalPrRepo(operands[0]);
-    if (!prRepo || (binding.repo && prRepo !== binding.repo.toLowerCase())) return false;
+    if (!prRepo || prRepo !== binding.repo.toLowerCase()) return false;
   }
   return true;
 }
@@ -338,6 +529,7 @@ function headMatchesBinding(head: string, binding: BotChildAllowBinding): boolea
 }
 
 function allowGhPrCreate(args: string[], binding: BotChildAllowBinding): boolean {
+  if (!binding.repo || binding.ghRepoSafe === false) return false;
   let explicitHead: string | undefined;
   for (let i = 0; i < args.length; i += 1) {
     const arg = args[i];
@@ -379,9 +571,8 @@ function allowGhPrCreate(args: string[], binding: BotChildAllowBinding): boolean
     }
     return false;
   }
-  if (explicitHead !== undefined) return headMatchesBinding(explicitHead, binding);
-  const current = binding.checkedOut ?? checkedOutBranch(binding.worktree);
-  return current === binding.branch;
+  // Require an explicit --head matching the bound branch rather than relying on git tracking config.
+  return explicitHead !== undefined && headMatchesBinding(explicitHead, binding);
 }
 
 function allowGh(args: string[], binding: BotChildAllowBinding): boolean {
@@ -477,8 +668,17 @@ const BUN_FLAGS = new Set([
  * own remote, `gh pr view|checks|diff`, `gh pr create` with the binding's
  * branch as head, or a lockfile package install.
  */
+const INVALID_BRANCH = /[\s\0~^:?*[\]\\]|\.\.|^[-/]|\/$/;
+
 export function isAllowListedBotCommand(command: string, binding: BotChildAllowBinding): boolean {
-  if (!binding.branch || DEFAULT_BRANCHES.has(binding.branch)) return false;
+  if (
+    !binding.branch ||
+    INVALID_BRANCH.test(binding.branch) ||
+    DEFAULT_BRANCHES.has(binding.branch) ||
+    (binding.defaultBranch !== undefined && binding.branch === binding.defaultBranch)
+  ) {
+    return false;
+  }
   const argv = parseSimpleShellCommand(command);
   if (!argv) return false;
   const [tool, ...args] = argv;

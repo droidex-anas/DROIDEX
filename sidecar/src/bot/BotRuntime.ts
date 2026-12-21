@@ -319,8 +319,8 @@ export class BotRuntime {
   }
 
   /** Section 4.3 writer child allow-list: safe single commands allowed once with no wake or decision. */
-  allowStep(chat: string, approval: ProviderApprovalRequest): boolean {
-    return this.decisions?.allowStep(chat, approval) ?? false;
+  allowStep(chat: string, approval: ProviderApprovalRequest): Promise<boolean> {
+    return this.decisions ? this.decisions.allowStep(chat, approval) : Promise.resolve(false);
   }
 
   /** Before a writer child's step waits on the user, a grant the user issued may let it run once. */

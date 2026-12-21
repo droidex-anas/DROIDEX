@@ -127,94 +127,239 @@ test('transient and rate limit errors are quiet and do not expose stderr', () =>
   assert.match(pollError(new Error('offline')), /Retrying/);
 });
 
-test('empty rollup, pending/missing required checks, and failed reads are never green', async () => {
-  const emptyCounts = { passed: 0, pending: 0, failed: 0, failing: [] };
-  const passCounts = { passed: 2, pending: 0, failed: 0, failing: [] };
-
-  const noRequiredEmpty = await readRequiredChecks(
-    async () => {
-      throw Object.assign(new Error('no required'), {
-        code: 1,
-        stderr: 'no required checks reported on the branch',
-      });
-    },
-    '/repo',
+test('authoritative head-bound required checks never treat missing, empty, drifted, or unreadable checks as green', async () => {
+  const prBase = {
     url,
-    emptyCounts,
-  );
-  assert.equal(noRequiredEmpty.status, 'empty');
+    number: 1,
+    headRefOid: 'aaaa1111',
+    baseRefName: 'main',
+  };
 
-  const noChecks = await readRequiredChecks(
-    async () => {
-      throw Object.assign(new Error('none'), {
-        code: 1,
-        stderr: 'no checks reported on the branch',
-      });
-    },
+  const makeRunner = (opts: {
+    graphqlHead?: string;
+    commitOid?: string;
+    refUpdateContexts?: string[] | null;
+    rulesets?: unknown[] | Error;
+    contexts?: Array<Record<string, unknown>>;
+    graphqlError?: Error;
+  }) => {
+    return async (args: string[]) => {
+      if (args[0] === 'api' && args[1] === 'graphql') {
+        if (opts.graphqlError) throw opts.graphqlError;
+        return JSON.stringify({
+          data: {
+            repository: {
+              pullRequest: {
+                headRefOid: opts.graphqlHead ?? prBase.headRefOid,
+                baseRefName: prBase.baseRefName,
+                baseRef:
+                  opts.refUpdateContexts === null
+                    ? null
+                    : {
+                        refUpdateRule:
+                          opts.refUpdateContexts === undefined
+                            ? null
+                            : { requiredStatusCheckContexts: opts.refUpdateContexts },
+                      },
+                commits: {
+                  nodes: [
+                    {
+                      commit: {
+                        oid: opts.commitOid ?? prBase.headRefOid,
+                        statusCheckRollup:
+                          opts.contexts === undefined
+                            ? null
+                            : {
+                                contexts: {
+                                  nodes: opts.contexts,
+                                  pageInfo: { hasNextPage: false, endCursor: null },
+                                },
+                              },
+                      },
+                    },
+                  ],
+                },
+              },
+            },
+          },
+        });
+      }
+      if (args[0] === 'api' && args.some((a) => a.includes('/rules/branches/'))) {
+        if (opts.rulesets instanceof Error) throw opts.rulesets;
+        return JSON.stringify(opts.rulesets ?? []);
+      }
+      throw new Error(`unexpected args: ${args.join(' ')}`);
+    };
+  };
+
+  // 1. Unreported required check from branch protection refUpdateRule -> pending + missing, NEVER green.
+  const missingFromProtection = await readRequiredChecks(
+    makeRunner({
+      refUpdateContexts: ['build', 'security'],
+      contexts: [
+        {
+          __typename: 'CheckRun',
+          name: 'build',
+          status: 'COMPLETED',
+          conclusion: 'SUCCESS',
+          isRequired: true,
+        },
+      ],
+    }),
     '/repo',
-    url,
-    passCounts,
+    prBase,
   );
-  assert.equal(noChecks.status, 'empty');
+  assert.equal(missingFromProtection.status, 'pending');
+  assert.equal(missingFromProtection.head, 'aaaa1111');
+  assert.equal(missingFromProtection.passed, 1);
+  assert.equal(missingFromProtection.pending, 1);
+  assert.deepEqual(missingFromProtection.missing, ['security']);
 
-  const pendingRequired = await readRequiredChecks(
-    async () => {
-      throw Object.assign(new Error('pending'), {
-        code: 8,
-        stdout: JSON.stringify([
-          { name: 'build', state: 'SUCCESS', bucket: 'pass' },
-          { name: 'e2e', state: 'PENDING', bucket: 'pending' },
-          { name: 'security', state: 'EXPECTED', bucket: 'pending' },
-        ]),
-      });
-    },
+  // 2. Unreported required check from repository rulesets -> pending + missing, NEVER green.
+  const missingFromRuleset = await readRequiredChecks(
+    makeRunner({
+      refUpdateContexts: [],
+      rulesets: [
+        {
+          type: 'required_status_checks',
+          parameters: {
+            required_status_checks: [{ context: 'lint' }, { context: 'e2e' }],
+          },
+        },
+      ],
+      contexts: [
+        {
+          __typename: 'CheckRun',
+          name: 'lint',
+          status: 'COMPLETED',
+          conclusion: 'SUCCESS',
+          isRequired: false,
+        },
+      ],
+    }),
     '/repo',
-    url,
-    passCounts,
+    prBase,
   );
-  assert.equal(pendingRequired.status, 'pending');
-  assert.equal(pendingRequired.pending, 2);
-  assert.deepEqual(pendingRequired.missing, ['security']);
+  assert.equal(missingFromRuleset.status, 'pending');
+  assert.deepEqual(missingFromRuleset.missing, ['e2e']);
 
+  // 3. Head drift between snapshot and GraphQL commit rollup -> unknown, NEVER green.
+  const headDrifted = await readRequiredChecks(
+    makeRunner({
+      graphqlHead: 'bbbb2222',
+      commitOid: 'bbbb2222',
+      refUpdateContexts: ['build'],
+      contexts: [
+        {
+          __typename: 'CheckRun',
+          name: 'build',
+          status: 'COMPLETED',
+          conclusion: 'SUCCESS',
+          isRequired: true,
+        },
+      ],
+    }),
+    '/repo',
+    prBase,
+  );
+  assert.equal(headDrifted.status, 'unknown');
+  assert.equal(headDrifted.head, 'aaaa1111');
+
+  // 4. Empty rollup with zero required checks -> empty, NEVER green.
+  const emptyRollup = await readRequiredChecks(
+    makeRunner({
+      refUpdateContexts: [],
+      rulesets: [],
+      contexts: [],
+    }),
+    '/repo',
+    prBase,
+  );
+  assert.equal(emptyRollup.status, 'empty');
+
+  // 5. Failed required check -> failed.
   const failedRequired = await readRequiredChecks(
-    async () => {
-      throw Object.assign(new Error('failed'), {
-        code: 1,
-        stdout: JSON.stringify([{ name: 'unit', state: 'FAILURE', bucket: 'fail' }]),
-      });
-    },
+    makeRunner({
+      refUpdateContexts: ['unit'],
+      contexts: [
+        {
+          __typename: 'CheckRun',
+          name: 'unit',
+          status: 'COMPLETED',
+          conclusion: 'FAILURE',
+          isRequired: true,
+        },
+      ],
+    }),
     '/repo',
-    url,
-    passCounts,
+    prBase,
   );
   assert.equal(failedRequired.status, 'failed');
   assert.deepEqual(failedRequired.failing, ['unit']);
 
-  const readFailed = await readRequiredChecks(
-    async () => {
-      throw Object.assign(new Error('offline'), { code: 1, stderr: 'network timeout' });
-    },
+  // 6. Ruleset or GraphQL read failure -> unknown, NEVER green.
+  const rulesetError = await readRequiredChecks(
+    makeRunner({
+      refUpdateContexts: [],
+      rulesets: Object.assign(new Error('forbidden'), { code: 1, stderr: 'HTTP 403' }),
+      contexts: [
+        {
+          __typename: 'CheckRun',
+          name: 'build',
+          status: 'COMPLETED',
+          conclusion: 'SUCCESS',
+          isRequired: true,
+        },
+      ],
+    }),
     '/repo',
-    url,
-    passCounts,
+    prBase,
   );
-  assert.equal(readFailed.status, 'unknown');
+  assert.equal(rulesetError.status, 'unknown');
 
-  const emptyArray = await readRequiredChecks(async () => '[]', '/repo', url, emptyCounts);
-  assert.equal(emptyArray.status, 'empty');
-
-  const green = await readRequiredChecks(
-    async () =>
-      JSON.stringify([
-        { name: 'build', state: 'SUCCESS', bucket: 'pass' },
-        { name: 'docs', state: 'SKIPPED', bucket: 'skipping' },
-      ]),
+  const graphqlError = await readRequiredChecks(
+    makeRunner({
+      graphqlError: Object.assign(new Error('offline'), { code: 1, stderr: 'network timeout' }),
+    }),
     '/repo',
-    url,
-    emptyCounts,
+    prBase,
+  );
+  assert.equal(graphqlError.status, 'unknown');
+
+  // 7. All authoritative required checks pass for exact head -> passed.
+  const green = await readRequiredChecks(
+    makeRunner({
+      refUpdateContexts: ['build'],
+      rulesets: [
+        {
+          type: 'required_status_checks',
+          parameters: { required_status_checks: [{ context: 'docs' }] },
+        },
+      ],
+      contexts: [
+        {
+          __typename: 'CheckRun',
+          name: 'build',
+          status: 'COMPLETED',
+          conclusion: 'SUCCESS',
+          isRequired: true,
+        },
+        {
+          __typename: 'CheckRun',
+          name: 'docs',
+          status: 'COMPLETED',
+          conclusion: 'SKIPPED',
+          isRequired: true,
+        },
+      ],
+    }),
+    '/repo',
+    prBase,
   );
   assert.equal(green.status, 'passed');
+  assert.equal(green.head, 'aaaa1111');
   assert.equal(green.passed, 2);
+  assert.equal(green.total, 2);
 });
 
 test('canonicalPrRepo and canonicalRemoteRepo normalize HTTPS, SSH, and SCP git remotes', () => {

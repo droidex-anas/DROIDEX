@@ -9,7 +9,7 @@ import {
 import type { ProviderApprovalRequest } from '../providers/interactions.js';
 import type { BotService } from './BotService.js';
 import { activeChild, type BotDecision, type BotGrant, type BotRecord } from './botStore.js';
-import { allowBotChildStep } from './childAllowList.js';
+import { allowBotChildStep, resolveWorktreeGitBinding } from './childAllowList.js';
 import { childInScope } from './childLaunch.js';
 
 // Typed decisions (docs/internal/bot-architecture.md 4.4). The functions below
@@ -560,9 +560,8 @@ export class BotDecisions {
     }
   }
 
-  /** Section 4.3 writer child allow-list: safe single commands allowed once with no wake or decision. */
-  allowStep(chat: string, approval: ProviderApprovalRequest): boolean {
-    const child = this.service.peek((bot) => {
+  private activeWriterChild(chat: string) {
+    return this.service.peek((bot) => {
       if (bot.paused) return undefined;
       const current = authorizedChild(bot, chat);
       if (current?.kind !== 'implement') return undefined;
@@ -577,11 +576,20 @@ export class BotDecisions {
       }
       return current;
     });
+  }
+
+  /** Section 4.3 writer child allow-list: safe single commands allowed once with no wake or decision. */
+  async allowStep(chat: string, approval: ProviderApprovalRequest): Promise<boolean> {
+    const child = this.activeWriterChild(chat);
     if (!child) return false;
+    const gitBinding = await resolveWorktreeGitBinding(child.workspace.cwd, child.workspace.root);
+    const current = this.activeWriterChild(chat);
+    if (current?.epoch !== child.epoch) return false;
     return allowBotChildStep(approval, {
-      worktree: child.workspace.cwd,
-      branch: child.workspace.branch,
-      provider: child.settings.login.provider,
+      worktree: current.workspace.cwd,
+      branch: current.workspace.branch,
+      provider: current.settings.login.provider,
+      ...gitBinding,
     });
   }
 

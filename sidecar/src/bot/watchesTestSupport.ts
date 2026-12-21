@@ -1,0 +1,386 @@
+import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
+import { mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { TestContext } from 'node:test';
+import { promisify } from 'node:util';
+import type { AutomationDeliveryReceipt } from '../automations/types.js';
+import { PrAutoFixService } from '../pullRequests/PrAutoFixService.js';
+import { PrAutoFixStore } from '../pullRequests/prAutoFixStore.js';
+import { botToolSet } from './botMcpServer.js';
+import { BotRuntime, type BotHomeHost } from './BotRuntime.js';
+import { BotService } from './BotService.js';
+
+const execFileAsync = promisify(execFile);
+
+export const WRITER_CHAT = '11111111-1111-4111-8111-111111111111';
+export const READER_CHAT = '22222222-2222-4222-8222-222222222222';
+export const WRITER_TWO = '33333333-3333-4333-8333-333333333333';
+
+function isChecksGraphql(args: string[]): boolean {
+  return (
+    args[0] === 'api' && args[1] === 'graphql' && args.some((a) => a.includes('refUpdateRule'))
+  );
+}
+
+async function makeGitRepo(
+  t: TestContext,
+  branch: string,
+): Promise<{ repo: string; worktree: string }> {
+  const raw = await mkdtemp(join(tmpdir(), 'bot-watch-repo-'));
+  const repo = await realpath(raw);
+  t.after(() => rm(repo, { recursive: true, force: true }));
+  await execFileAsync('git', ['init', '-b', 'main'], { cwd: repo });
+  await execFileAsync('git', ['config', 'user.email', 'bot@example.com'], { cwd: repo });
+  await execFileAsync('git', ['config', 'user.name', 'Bot'], { cwd: repo });
+  await writeFile(join(repo, 'README.md'), 'hello\n');
+  await execFileAsync('git', ['add', 'README.md'], { cwd: repo });
+  await execFileAsync('git', ['commit', '-m', 'init'], { cwd: repo });
+  await execFileAsync('git', ['remote', 'add', 'origin', 'https://github.com/o/r.git'], {
+    cwd: repo,
+  });
+  const worktree = join(repo, '.bot-wt');
+  await execFileAsync('git', ['worktree', 'add', '-b', branch, worktree], { cwd: repo });
+  return { repo, worktree };
+}
+
+export function createWaiter() {
+  const waiting: (() => void)[] = [];
+  const progressed = () => {
+    for (const resume of waiting.splice(0)) resume();
+  };
+  const waitFor = async (condition: () => boolean) => {
+    while (!condition()) {
+      await new Promise<void>((resume) => {
+        waiting.push(resume);
+      });
+    }
+  };
+  return { progressed, waitFor };
+}
+
+export function fakeHost(
+  progressed: () => void,
+  options: {
+    reconcile?: (
+      id: string,
+      deliveryId: string,
+    ) => Promise<'delivered' | 'not-delivered' | 'unknown'>;
+    deliverSettle?: () => Promise<void>;
+  } = {},
+) {
+  const delivered: { id: string; prompt: string; deliveryId: string }[] = [];
+  const exists = new Set<string>();
+  const live = new Set<string>();
+  const host: BotHomeHost = {
+    whenSessionsKnown: () => Promise.resolve(),
+    catalog: () =>
+      Promise.resolve([
+        {
+          provider: 'codex',
+          readiness: 'ready',
+          defaultModelId: 'gpt-5',
+          models: [{ id: 'gpt-5', displayName: 'GPT-5', defaultReasoningEffort: 'medium' }],
+        } as never,
+      ]),
+    canRunHome: () => Promise.resolve(true),
+    homeFolder: () => Promise.resolve(tmpdir()),
+    reserve: () => () => undefined,
+    exists: (id) => exists.has(id),
+    isLive: (id) => live.has(id),
+    create: (_cmd, id, launch) => {
+      exists.add(id);
+      live.add(id);
+      if (launch.firstTurn) {
+        const prompt = launch.firstTurn.prompt() ?? '';
+        delivered.push({ id, prompt, deliveryId: launch.firstTurn.deliveryId ?? '' });
+        progressed();
+        launch.firstTurn.dispatched(
+          Promise.resolve<AutomationDeliveryReceipt>({
+            status: 'accepted',
+            settled: Promise.resolve(),
+          }),
+        );
+      }
+      return Promise.resolve(true);
+    },
+    resume: (id) => {
+      live.add(id);
+      return Promise.resolve();
+    },
+    stop: (id) => {
+      live.delete(id);
+      return Promise.resolve();
+    },
+    interrupt: () => Promise.resolve(),
+    deliver: (id, prompt, isCurrent, deliveryId) => {
+      if (!isCurrent()) return Promise.resolve({ status: 'cancelled' });
+      delivered.push({ id, prompt, deliveryId });
+      progressed();
+      return Promise.resolve({
+        status: 'accepted',
+        settled: options.deliverSettle?.() ?? Promise.resolve(),
+      });
+    },
+    reconcile: options.reconcile ?? (() => Promise.resolve('not-delivered')),
+  };
+  return { host, delivered, exists, live };
+}
+
+export async function setupWatchHarness(t: TestContext, branch = 'bot/ship') {
+  const dir = await mkdtemp(join(tmpdir(), 'bot-watch-store-'));
+  const { repo, worktree } = await makeGitRepo(t, branch);
+  const botSessions = new Set<string>([WRITER_CHAT, READER_CHAT, WRITER_TWO]);
+  const { progressed, waitFor } = createWaiter();
+
+  const prUrl = 'https://github.com/o/r/pull/42';
+  const view: {
+    url: string;
+    number: number;
+    author: { login: string };
+    state: string;
+    mergeable: string;
+    isDraft: boolean;
+    headRefOid: string;
+    headRefName: string;
+    baseRefName: string;
+    isCrossRepository: boolean;
+    headRepository: { name: string };
+    headRepositoryOwner: { login: string };
+    reviewDecision: string | null;
+    statusCheckRollup: Record<string, unknown>[];
+  } = {
+    url: prUrl,
+    number: 42,
+    author: { login: 'owner' },
+    state: 'OPEN',
+    mergeable: 'MERGEABLE',
+    isDraft: false,
+    headRefOid: 'aaaa1111',
+    headRefName: branch,
+    baseRefName: 'main',
+    isCrossRepository: false,
+    headRepository: { name: 'r' },
+    headRepositoryOwner: { login: 'o' },
+    reviewDecision: 'APPROVED',
+    statusCheckRollup: [{ name: 'ci', status: 'COMPLETED', conclusion: 'SUCCESS' }],
+  };
+  let requiredContexts: string[] = ['ci'];
+  let headContexts: Record<string, unknown>[] = [
+    {
+      __typename: 'CheckRun',
+      name: 'ci',
+      status: 'COMPLETED',
+      conclusion: 'SUCCESS',
+      isRequired: true,
+    },
+  ];
+  const comments: {
+    id: string;
+    body: string;
+    updatedAt: string;
+    author: { login: string };
+  }[] = [];
+  let onViewPr: (() => Promise<void> | void) | undefined;
+
+  const ghRun = async (args: string[]) => {
+    if (args[0] === 'pr' && args[1] === 'view') {
+      await onViewPr?.();
+      return JSON.stringify(view);
+    }
+    if (args[0] === 'api' && args.some((a) => a.includes('/rules/branches/'))) {
+      return JSON.stringify([]);
+    }
+    if (isChecksGraphql(args)) {
+      return JSON.stringify({
+        data: {
+          repository: {
+            pullRequest: {
+              headRefOid: view.headRefOid,
+              baseRefName: view.baseRefName,
+              baseRef: { refUpdateRule: { requiredStatusCheckContexts: requiredContexts } },
+              commits: {
+                nodes: [
+                  {
+                    commit: {
+                      oid: view.headRefOid,
+                      statusCheckRollup: {
+                        contexts: {
+                          nodes: headContexts,
+                          pageInfo: { hasNextPage: false, endCursor: null },
+                        },
+                      },
+                    },
+                  },
+                ],
+              },
+            },
+          },
+        },
+      });
+    }
+    if (args[0] === 'api') {
+      return JSON.stringify({
+        data: {
+          repository: {
+            pullRequest: {
+              comments: { nodes: comments },
+              reviews: { nodes: [] },
+              reviewThreads: { nodes: [] },
+            },
+          },
+        },
+      });
+    }
+    return '';
+  };
+
+  const makePrService = () =>
+    new PrAutoFixService(
+      new PrAutoFixStore(dir),
+      {
+        cwd: () => repo,
+        isBotSession: (id) => botSessions.has(id),
+        emit: () => undefined,
+        canRunOutsideWatch: () => true,
+        deliver: () => Promise.reject(new Error('Ordinary delivery must not run for Bot PR watch')),
+      },
+      ghRun,
+    );
+
+  const prAutoFix = makePrService();
+
+  let onLimitsRead: (() => Promise<void> | void) | undefined;
+  const limits = {
+    read: async () => {
+      await onLimitsRead?.();
+      return {
+        harnesses: [
+          {
+            harness: 'codex',
+            signed_in: true,
+            windows: [{ used_pct: 5, resets_at: null, pool: null, observedAt: Date.now() - 1 }],
+          },
+        ],
+      };
+    },
+  };
+  const holder: { runtime?: BotRuntime } = {};
+  const service = await BotService.open(
+    dir,
+    () => {
+      holder.runtime?.committed();
+      progressed();
+    },
+    limits as never,
+  );
+  const { revision, ...delegation } = service.readRecord().delegation;
+  await service.updateDelegation(revision, {
+    ...delegation,
+    workspaces: [repo],
+    logins: [{ login: { provider: 'codex' }, enabled: true }],
+  });
+  let deliverSettleFn: (() => Promise<void>) | undefined;
+  const f = fakeHost(progressed, {
+    deliverSettle: () => deliverSettleFn?.() ?? Promise.resolve(),
+  });
+  const runtime = new BotRuntime(service, f.host, undefined, undefined, prAutoFix);
+  holder.runtime = runtime;
+  t.after(async () => {
+    runtime.stop();
+    await prAutoFix.close();
+    await rm(dir, { recursive: true, force: true });
+  });
+  await runtime.start();
+  await runtime.open();
+  const homeId = service.readRecord().home.activeAppSessionId;
+  assert.ok(homeId, 'expected active Bot Home session');
+  botSessions.add(homeId);
+  await service.createCommitment(
+    { actionId: 'c_act', fingerprint: 'c_fp' },
+    {
+      commitmentId: 'c_1',
+      title: 'Ship PR',
+      goal: 'Land PR #42',
+      scope: 'repo',
+      sourceMessageId: 'm1',
+      status: 'running',
+      preview: 'Running',
+      criteria: [{ id: 'k1', text: 'Green CI', evidence: 'ci', state: 'missing' }],
+      outputs: [],
+      changedAt: 1,
+      createdAt: 1,
+    },
+  );
+  const { stdout: headSha } = await execFileAsync('git', ['rev-parse', 'HEAD'], { cwd: repo });
+  const reserveChild = async (
+    chat: string,
+    kind: 'implement' | 'investigate',
+    childBranch: string,
+    commitmentId = 'c_1',
+  ) => {
+    await service.reserveChild(
+      { actionId: `start:${chat}`, fingerprint: `fp:${chat}` },
+      {
+        appSessionId: chat,
+        commitmentId,
+        kind,
+        title: chat,
+        workspaceGrant: repo,
+        policyRevision: service.readRecord().delegation.revision,
+        depth: 'standard',
+        brief: 'Work',
+        doneWhen: 'Done',
+        route: 'auto',
+        manifest: botToolSet(kind === 'implement' ? 'writer' : 'reader'),
+        settings: { login: { provider: 'codex' }, modelId: 'gpt-5', reasoningEffort: 'medium' },
+        workspace: { root: repo, cwd: worktree, branch: childBranch, baseCommit: headSha.trim() },
+        epoch: 1,
+        prompt: 'Work',
+      },
+      () => undefined,
+    );
+    await service.recordEffect(
+      { actionId: `start:${chat}`, fingerprint: `fp:${chat}` },
+      'queued',
+      'delivered',
+    );
+    f.exists.add(chat);
+    f.live.add(chat);
+  };
+
+  const served = runtime.serve(homeId, 'home');
+  return {
+    dir,
+    repo,
+    worktree,
+    prUrl,
+    view,
+    comments,
+    setChecks: (required: string[], contexts: Record<string, unknown>[]) => {
+      requiredContexts = required;
+      headContexts = contexts;
+    },
+    setOnViewPr: (fn: (() => Promise<void> | void) | undefined) => {
+      onViewPr = fn;
+    },
+    setOnLimitsRead: (fn: (() => Promise<void> | void) | undefined) => {
+      onLimitsRead = fn;
+    },
+    setDeliverSettle: (fn: (() => Promise<void>) | undefined) => {
+      deliverSettleFn = fn;
+    },
+    makePrService,
+    prAutoFix,
+    limits,
+    service,
+    runtime,
+    homeId,
+    served,
+    host: f,
+    reserveChild,
+    waitFor,
+    progressed,
+  };
+}
