@@ -18,7 +18,7 @@ import {
 } from '../projects/threadWorkspace.js';
 import type { BotHomeHost } from './BotRuntime.js';
 import { botToolSet } from './botMcpServer.js';
-import type { BotService } from './BotService.js';
+import { isActiveChildIntent, type BotService } from './BotService.js';
 import type { BotChildLaunch, BotIntent, BotRecord } from './botStore.js';
 import { childBrief } from './botGuidance.js';
 
@@ -172,6 +172,23 @@ function selectModel(
   return { modelId: model.id, ...(reasoningEffort && { reasoningEffort }) };
 }
 
+function normalizeRoute(route: ChildStartInput['route']): ChildStartInput['route'] {
+  return route === 'auto'
+    ? 'auto'
+    : {
+        login: {
+          provider: route.login.provider,
+          ...(route.login.droidProfile && { droidProfile: route.login.droidProfile }),
+        },
+        modelId: route.modelId,
+        ...(route.reasoningEffort && { reasoningEffort: route.reasoningEffort }),
+      };
+}
+
+function assignmentKey(commitmentId: string, workspace: string, kind: BotChildKind): string {
+  return digest([commitmentId, workspace, kind]);
+}
+
 export class BotChildLauncher {
   private readonly launching = new Map<
     string,
@@ -185,31 +202,35 @@ export class BotChildLauncher {
   ) {}
 
   start(input: ChildStartInput, requireHome: () => void) {
-    const route =
-      input.route === 'auto'
-        ? 'auto'
-        : {
-            provider: input.route.login.provider,
-            droidProfile: input.route.login.droidProfile,
-            modelId: input.route.modelId,
-            reasoningEffort: input.route.reasoningEffort,
-          };
-    const key = {
-      actionId: `chat_start:${digest([input.commitmentId, input.workspace, input.kind, input.doneWhen])}`,
-      fingerprint: digest([
-        input.commitmentId,
-        input.workspace,
-        input.kind,
-        input.depth,
-        input.doneWhen,
-        input.brief,
-        route,
-      ]),
-    };
-    return this.once(key, async () => {
+    const route = normalizeRoute(input.route);
+    const assignment = assignmentKey(input.commitmentId, input.workspace, input.kind);
+    const fingerprint = digest([
+      input.commitmentId,
+      input.workspace,
+      input.kind,
+      input.depth,
+      input.doneWhen,
+      input.brief,
+      route,
+    ]);
+    return this.once(assignment, fingerprint, async () => {
       requireHome();
       const bot = this.service.readRecord();
-      if (bot.intents.some(({ actionId }) => actionId === key.actionId)) return this.launch(key);
+      const existing = bot.intents.find(
+        (intent) =>
+          isActiveChildIntent(intent) &&
+          intent.child?.commitmentId === input.commitmentId &&
+          intent.child.workspaceGrant === input.workspace &&
+          intent.child.kind === input.kind,
+      );
+      if (existing?.child) {
+        if (existing.fingerprint !== fingerprint) {
+          throw new Error(
+            `Child ${existing.child.appSessionId} (${existing.state}) is already active for this commitment, workspace and role with a different brief, stopping condition, depth or route. Inspect it with chat_read to retry with its exact inputs, or cancel it with chat_stop before starting a replacement.`,
+          );
+        }
+        return this.launch(existing);
+      }
 
       const item = bot.commitments.find(({ commitmentId }) => commitmentId === input.commitmentId);
       if (!item || !['ready', 'running'].includes(item.status))
@@ -235,6 +256,10 @@ export class BotChildLauncher {
         commitmentId: item.commitmentId,
         title,
         kind: input.kind,
+        depth: input.depth,
+        route,
+        brief: input.brief,
+        doneWhen: input.doneWhen,
         settings,
         workspace,
         manifest: botToolSet(childRole(input.kind)),
@@ -243,22 +268,37 @@ export class BotChildLauncher {
         epoch: 0,
         prompt: childBrief(item, input, workspace),
       };
-      await this.service.reserveChild(key, child, () => {
-        requireHome();
-        const current = this.service.peek((record) =>
-          record.commitments.find(({ commitmentId }) => commitmentId === item.commitmentId),
-        );
-        if (
-          current?.goal !== item.goal ||
-          current.scope !== item.scope ||
-          !isDeepStrictEqual(current.criteria, item.criteria)
-        )
-          throw new Error(
-            'The assignment changed. Re-read the commitment before starting a child.',
+      const reserved = await this.service.reserveChild(
+        { actionId: `chat_start:${appSessionId}`, fingerprint },
+        child,
+        () => {
+          requireHome();
+          const current = this.service.peek((record) =>
+            record.commitments.find(({ commitmentId }) => commitmentId === item.commitmentId),
           );
-      });
-      return this.launch(key);
+          if (
+            current?.goal !== item.goal ||
+            current.scope !== item.scope ||
+            !isDeepStrictEqual(current.criteria, item.criteria)
+          )
+            throw new Error(
+              'The assignment changed. Re-read the commitment before starting a child.',
+            );
+        },
+      );
+      return this.launch(reserved);
     });
+  }
+
+  async stop(chat: string, requireHome: () => void) {
+    this.requireRunning();
+    requireHome();
+    const stopped = await this.service.cancelChild(chat, () => {
+      this.requireRunning();
+      requireHome();
+    });
+    await this.host.stop(chat);
+    return stopped;
   }
 
   /** Recovery uses the original target, settings and delivery identity, even on a different Home. */
@@ -272,26 +312,52 @@ export class BotChildLauncher {
     );
     for (const { intent, child } of pending) {
       try {
-        await this.once(intent, () => this.launch(intent));
+        this.requireRunning();
+      } catch {
+        return;
+      }
+      const assignment = assignmentKey(child.commitmentId, child.workspaceGrant, child.kind);
+      try {
+        await this.once(assignment, intent.fingerprint, () => this.launch(intent));
       } catch (error) {
-        await onBlocked(child, error);
+        const stillQueued = this.service.peek(
+          ({ intents }) =>
+            intents.find(({ actionId }) => actionId === intent.actionId)?.state === 'queued',
+        );
+        if (!stillQueued) continue;
+        try {
+          await onBlocked(child, error);
+        } catch (noticeError) {
+          console.error(
+            `Bot could not record blocked-launch notice for child ${child.appSessionId}`,
+            noticeError,
+          );
+        }
       }
     }
   }
 
-  private once(key: LaunchKey, run: () => Promise<ReturnType<typeof result>>) {
-    const active = this.launching.get(key.actionId);
+  private once(
+    assignment: string,
+    fingerprint: string,
+    run: () => Promise<ReturnType<typeof result>>,
+  ) {
+    const active = this.launching.get(assignment);
     if (active) {
-      if (active.fingerprint !== key.fingerprint)
-        throw new Error('That child launch already has a different brief or route.');
+      if (active.fingerprint !== fingerprint)
+        throw new Error(
+          'A child launch for this commitment, workspace and role is already in flight with a different brief, stopping condition, depth or route.',
+        );
       return active.outcome;
     }
     const outcome = Promise.resolve()
       .then(run)
       .finally(() => {
-        this.launching.delete(key.actionId);
+        if (this.launching.get(assignment)?.outcome === outcome) {
+          this.launching.delete(assignment);
+        }
       });
-    this.launching.set(key.actionId, { fingerprint: key.fingerprint, outcome });
+    this.launching.set(assignment, { fingerprint, outcome });
     return outcome;
   }
 
@@ -309,6 +375,9 @@ export class BotChildLauncher {
     const requireCurrent = () => {
       this.requireRunning();
       this.service.peek((bot) => {
+        const current = bot.intents.find(({ actionId }) => actionId === key.actionId);
+        if (current?.state !== 'queued' || current.child?.epoch !== child.epoch)
+          throw new Error('This child launch was cancelled.');
         requireChildScope(bot, child);
         requireChildDispatch(bot, child);
         const pin = bot.delegation.pins.find(({ kind }) => kind === child.kind);
@@ -340,7 +409,7 @@ export class BotChildLauncher {
     requireCurrent();
     if (admission !== 'admitted')
       throw new Error(
-        `Child launch awaits quota admission (${admission}); retry the same assignment after capacity returns.`,
+        `Child launch ${id} awaits quota admission (${admission}); retry with the exact inputs from chat_read after capacity returns, or cancel it with chat_stop.`,
       );
     const receipt = await this.dispatch(child, exists, requireCurrent, isCurrent);
     if (receipt?.status === 'accepted') return settle('delivered');

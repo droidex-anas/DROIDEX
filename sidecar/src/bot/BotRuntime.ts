@@ -62,6 +62,7 @@ export interface BotHomeHost {
     launch: AutomaticSessionLaunch,
   ) => Promise<boolean>;
   resume: (appSessionId: string) => Promise<void>;
+  stop: (appSessionId: string) => Promise<void>;
   deliver: (
     appSessionId: string,
     prompt: string,
@@ -92,6 +93,13 @@ export function sessionManagerHomeHost(manager: SessionManager): BotHomeHost {
         : manager.lifecycle.createAutomatic(command, id, launch),
     resume: async (id) => {
       await manager.lifecycle.resume(id, true);
+    },
+    stop: async (id) => {
+      try {
+        await manager.lifecycle.interrupt(id);
+      } finally {
+        await manager.lifecycle.close(id);
+      }
     },
     deliver: (id, prompt, isCurrent, deliveryId) =>
       manager.lifecycle.deliverScheduled(id, prompt, isCurrent, { deliveryId }),

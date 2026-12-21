@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import {
   BOT_COMMITMENT_ID,
   BOT_CHILD_KINDS,
+  BOT_DEPTHS,
   BOT_INSTRUCTIONS_LIMIT,
   BOT_RECEIPT_STATES,
   type BotActivityRow,
@@ -130,6 +131,10 @@ const childLaunchSchema = z
     appSessionId: z.string().uuid(),
     commitmentId: z.string().regex(BOT_COMMITMENT_ID),
     kind: z.enum(BOT_CHILD_KINDS),
+    depth: z.enum(BOT_DEPTHS),
+    route: z.union([z.literal('auto'), botHomeSettingsSchema]),
+    brief: z.string(),
+    doneWhen: z.string(),
     settings: botHomeSettingsSchema,
     manifest: z.string(),
     workspaceGrant: z.string(),

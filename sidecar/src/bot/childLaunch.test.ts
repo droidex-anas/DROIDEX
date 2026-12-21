@@ -83,6 +83,7 @@ async function fixture(t: TestContext) {
     changedAt: 1,
   });
   const accepted = new Map<string, string>();
+  const stopped: string[] = [];
   const host: BotHomeHost = {
     catalog: () =>
       Promise.resolve([
@@ -100,6 +101,10 @@ async function fixture(t: TestContext) {
     exists: (id) => accepted.has(id),
     isLive: (id) => accepted.has(id),
     resume: () => Promise.resolve(),
+    stop: (id) => {
+      stopped.push(id);
+      return Promise.resolve();
+    },
     create: (_command, id, launch) => {
       const first = launch.firstTurn;
       const prompt = first?.prompt();
@@ -119,7 +124,12 @@ async function fixture(t: TestContext) {
   const start = (bot?: BotService) => launcher(bot).start(input, () => undefined);
   const recover = async () => {
     const restored = await open();
-    await launcher(restored).recover((_child, error) => Promise.reject(error));
+    const errors: unknown[] = [];
+    await launcher(restored).recover((_child, error) => {
+      errors.push(error);
+      return Promise.resolve();
+    });
+    if (errors.length > 0) throw errors[0];
     return restored;
   };
   const reserved = () => {
@@ -127,7 +137,20 @@ async function fixture(t: TestContext) {
     assert.ok(child);
     return child;
   };
-  return { host, service, dir, quota, input, accepted, launcher, start, open, recover, reserved };
+  return {
+    host,
+    service,
+    dir,
+    quota,
+    input,
+    accepted,
+    stopped,
+    launcher,
+    start,
+    open,
+    recover,
+    reserved,
+  };
 }
 
 test('a reserved launch survives restart before creating a checkout', async (t) => {
@@ -210,7 +233,9 @@ test('Home opens during child reconciliation and keeps a single notice for an un
   assert.equal(inbox[0]?.source, 'child');
   assert.equal(inbox[0]?.commitmentId, child.commitmentId);
   assert.ok(inbox[0]?.text.includes(child.appSessionId));
-  assert.match(inbox[0].text, /chat_read.*resume/);
+  assert.match(inbox[0].text, /chat_read/);
+  assert.match(inbox[0].text, /chat_stop/);
+  assert.doesNotMatch(inbox[0].text, /chat_message|resume that assignment/);
 });
 
 test('recovers the exact worktree and then adopts an accepted child after a lost receipt', async (t) => {
@@ -324,4 +349,152 @@ test('owned child tools deduplicate progress and scope exact Library versions to
   await f.service.updateDelegation(revision, { ...policy, workspaces: [] });
   await assert.rejects(handlers.report(progress), /workspace grant/);
   assert.throws(() => runtime.serve(chat, 'reader'), /workspace grant/);
+});
+
+test('chat_read exposes reserved launch inputs, reworded retries do not duplicate, and chat_stop enables replacement', async (t) => {
+  const f = await fixture(t);
+  let turn = { deliveryId: 'delivery-1', sourceMessageId: 'user-1' };
+  const handlers = homeToolHandlers({
+    service: f.service,
+    children: f.launcher(),
+    requireCurrent: () => undefined,
+    turn: () => turn,
+  });
+  const runtime = new BotRuntime(f.service, f.host);
+  t.after(() => runtime.stop());
+
+  f.quota.signed_in = false;
+  await assert.rejects(handlers.chat_start({ ...f.input }), /awaits quota admission/);
+  const child = f.reserved();
+
+  const readQueued = (await handlers.chat_read({ chat: child.appSessionId })) as Record<
+    string,
+    unknown
+  >;
+  assert.equal(readQueued.chat, child.appSessionId);
+  assert.equal(readQueued.brief, f.input.brief);
+  assert.equal(readQueued.doneWhen, f.input.doneWhen);
+  assert.equal(readQueued.depth, f.input.depth);
+  assert.deepEqual(readQueued.route, f.input.route);
+  assert.equal(readQueued.workspace, f.input.workspace);
+  assert.equal(readQueued.delivery, 'queued');
+
+  turn = { deliveryId: 'delivery-2', sourceMessageId: 'user-2' };
+  f.quota.signed_in = true;
+  // Rewording doneWhen or brief must not create a second child for the same assignment.
+  await assert.rejects(
+    handlers.chat_start({ ...f.input, doneWhen: 'Reworded stopping condition.' }),
+    new RegExp(`${child.appSessionId}.*chat_read.*chat_stop`),
+  );
+  await assert.rejects(
+    handlers.chat_start({ ...f.input, brief: 'Reworded brief.' }),
+    new RegExp(`${child.appSessionId}.*chat_read.*chat_stop`),
+  );
+  assert.equal(f.service.readRecord().intents.length, 1);
+
+  // Retrying with the exact reserved inputs from chat_read launches the reserved child.
+  const launched = await handlers.chat_start({
+    commitmentId: readQueued.commitmentId,
+    workspace: readQueued.workspace,
+    kind: readQueued.kind,
+    depth: readQueued.depth,
+    brief: readQueued.brief,
+    doneWhen: readQueued.doneWhen,
+    route: readQueued.route,
+  });
+  assert.equal((launched as { chat: string }).chat, child.appSessionId);
+  assert.equal(f.accepted.size, 1);
+
+  // A live (delivered) child also blocks a duplicate launch for the same assignment.
+  await assert.rejects(
+    handlers.chat_start({ ...f.input, doneWhen: 'Another pass on the same assignment.' }),
+    new RegExp(`${child.appSessionId}.*delivered`),
+  );
+  assert.equal(f.accepted.size, 1);
+
+  // Open a pending child decision so we verify chat_stop expires it and revokes the child binding.
+  await f.service.openDecision({
+    id: 'd_child_gate',
+    commitmentId: child.commitmentId,
+    bindingEpoch: child.epoch,
+    subject: {
+      kind: 'gate-request',
+      chat: child.appSessionId,
+      toolCallId: 'd_child_gate',
+      action: 'git push',
+    },
+  });
+  const stopped = (await handlers.chat_stop({ chat: child.appSessionId })) as {
+    chat: string;
+    delivery: string;
+    stopped: boolean;
+  };
+  assert.deepEqual(stopped, { chat: child.appSessionId, delivery: 'cancelled', stopped: true });
+  assert.deepEqual(f.stopped, [child.appSessionId]);
+  assert.equal(f.service.readRecord().decisions[0]?.state, 'expired');
+  assert.throws(() => runtime.serve(child.appSessionId, 'reader'), /no longer active/);
+
+  // After chat_stop cancels the previous child, a replacement with new inputs starts cleanly.
+  const replacement = (await handlers.chat_start({
+    ...f.input,
+    doneWhen: 'Revised draft is saved.',
+    brief: 'Rewrite release notes with migration guide.',
+  })) as { chat: string; delivery: string };
+  assert.notEqual(replacement.chat, child.appSessionId);
+  assert.equal(replacement.delivery, 'delivered');
+  assert.equal(f.accepted.size, 2);
+});
+
+test('recovery isolates a failing blocked-launch notice so subsequent queued launches still recover', async (t) => {
+  const f = await fixture(t);
+  f.quota.signed_in = false;
+  await assert.rejects(f.start(), /awaits quota admission/);
+  const firstChild = f.reserved();
+  await assert.rejects(
+    f
+      .launcher()
+      .start(
+        { ...f.input, kind: 'review', doneWhen: 'Review findings are reported.' },
+        () => undefined,
+      ),
+    /awaits quota admission/,
+  );
+  const secondChild = f.service.readRecord().intents[1]?.child;
+  assert.ok(secondChild);
+
+  // Sabotage only the first child's branch so its launch fails while the second can succeed.
+  await git(f.dir, [
+    '-c',
+    'user.name=Bot Test',
+    '-c',
+    'user.email=bot@example.com',
+    'commit',
+    '--allow-empty',
+    '-m',
+    'diverged',
+  ]);
+  await git(f.dir, ['branch', firstChild.workspace.branch, 'HEAD']);
+
+  f.quota.signed_in = true;
+  const restored = await f.open();
+  const notified: string[] = [];
+  await f.launcher(restored).recover((child) => {
+    notified.push(child.appSessionId);
+    return Promise.reject(new Error('transient inbox write error'));
+  });
+
+  assert.deepEqual(notified, [firstChild.appSessionId]);
+  assert.equal(
+    restored
+      .readRecord()
+      .intents.find(({ child }) => child?.appSessionId === firstChild.appSessionId)?.state,
+    'queued',
+  );
+  assert.equal(
+    restored
+      .readRecord()
+      .intents.find(({ child }) => child?.appSessionId === secondChild.appSessionId)?.state,
+    'delivered',
+  );
+  assert.deepEqual([...f.accepted.keys()], [secondChild.appSessionId]);
 });

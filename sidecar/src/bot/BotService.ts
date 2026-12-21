@@ -300,6 +300,13 @@ function advancePolicyRevision(bot: BotRecord): void {
   }
 }
 
+export function isActiveChildIntent(intent: BotIntent): boolean {
+  return (
+    intent.child !== undefined &&
+    (intent.state === 'queued' || intent.state === 'delivered' || intent.state === 'unknown')
+  );
+}
+
 function findIntent(bot: BotRecord, key: EffectKey): BotIntent | undefined {
   const intent = bot.intents.find((item) => item.actionId === key.actionId);
   if (intent && intent.fingerprint !== key.fingerprint) {
@@ -524,10 +531,25 @@ export class BotService {
     key: EffectKey,
     child: BotChildLaunch,
     requireCurrent: () => void,
-  ): Promise<void> {
-    await this.mutate((draft) => {
+  ): Promise<BotIntent> {
+    const { value } = await this.mutate((draft) => {
       requireCurrent();
-      if (findIntent(draft, key)) return;
+      const existing = draft.intents.find(
+        (intent) =>
+          isActiveChildIntent(intent) &&
+          intent.child?.commitmentId === child.commitmentId &&
+          intent.child.workspaceGrant === child.workspaceGrant &&
+          intent.child.kind === child.kind,
+      );
+      if (existing?.child) {
+        if (existing.fingerprint === key.fingerprint) return existing;
+        throw new BotMutationError(
+          'refused',
+          `Child ${existing.child.appSessionId} (${existing.state}) is already active for this commitment, workspace and role with a different brief, stopping condition, depth or route. Inspect it with chat_read to retry with its exact inputs, or cancel it with chat_stop before starting a replacement.`,
+        );
+      }
+      const byAction = findIntent(draft, key);
+      if (byAction) return byAction;
       const commitment = draft.commitments.find((item) => item.commitmentId === child.commitmentId);
       if (
         !commitment ||
@@ -549,7 +571,42 @@ export class BotService {
         commitment.changedAt = Date.now();
         commitment.revision += 1;
       }
+      return intent;
     });
+    return value;
+  }
+
+  async cancelChild(
+    appSessionId: string,
+    requireCurrent?: () => void,
+  ): Promise<{ chat: string; delivery: BotIntent['state']; stopped: boolean }> {
+    const { value } = await this.mutate((draft) => {
+      requireCurrent?.();
+      const intent = draft.intents.find(({ child }) => child?.appSessionId === appSessionId);
+      if (!intent?.child) {
+        throw new BotMutationError('not-found', 'Choose an owned child from chat_list.');
+      }
+      if (isActiveChildIntent(intent)) {
+        intent.state = 'cancelled';
+        intent.child.epoch += 1;
+        for (const decision of draft.decisions) {
+          if (
+            decision.subject.kind !== 'user-choice' &&
+            decision.subject.chat === appSessionId &&
+            (decision.state === 'open' || decision.state === 'deferred')
+          ) {
+            decision.state = 'expired';
+            decision.revision += 1;
+          }
+        }
+      }
+      return {
+        chat: appSessionId,
+        delivery: intent.state,
+        stopped: intent.state === 'cancelled',
+      };
+    });
+    return value;
   }
 
   async recordEffect(
@@ -576,7 +633,7 @@ export class BotService {
           at: Date.now(),
           source: 'child',
           commitmentId,
-          text: `Delivery of the first brief to child ${appSessionId} could not be confirmed. Check the existing child with chat_read and resume that assignment when safe.`,
+          text: `Delivery of the first brief to child ${appSessionId} could not be confirmed (delivery: unknown), so it was not resent. Inspect its reserved assignment and branch with chat_read, wait for a report if it started, or stop it with chat_stop before starting a replacement.`,
         });
       }
       return intent;

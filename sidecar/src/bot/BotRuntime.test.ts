@@ -123,6 +123,7 @@ function fakeHost(sessions = new Set<string>(), opened: (id: string) => void = (
       resumed.push(id);
       return Promise.resolve();
     },
+    stop: () => Promise.resolve(),
     deliver: (id, prompt, _isCurrent, deliveryId) => accept(id, prompt, deliveryId),
     reconcile: () => Promise.resolve(reconciliation),
   };

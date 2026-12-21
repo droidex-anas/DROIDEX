@@ -51,6 +51,7 @@ export function homeToolHandlers(context: HomeToolContext): Record<string, BotTo
     chat_start: (input) => startChild(context, input as unknown as ChildStartInput),
     chat_list: (input) => Promise.resolve(listChildren(context, input.commitmentId)),
     chat_read: (input) => Promise.resolve(readChild(context, input.chat)),
+    chat_stop: (input) => stopChild(context, input.chat),
   };
 }
 
@@ -66,6 +67,14 @@ async function startChild(context: HomeToolContext, input: ChildStartInput) {
   });
 }
 
+async function stopChild(context: HomeToolContext, chat: unknown) {
+  const { requireCurrent, children } = context;
+  requireCurrent();
+  if (!children) throw new Error('Child controls are unavailable.');
+  if (typeof chat !== 'string') throw new Error('Choose an owned child from chat_list.');
+  return children.stop(chat, requireCurrent);
+}
+
 function listChildren({ service, requireCurrent }: HomeToolContext, commitmentId: unknown) {
   requireCurrent();
   return service.peek(({ intents }) =>
@@ -77,6 +86,7 @@ function listChildren({ service, requireCurrent }: HomeToolContext, commitmentId
               title: child.title,
               commitmentId: child.commitmentId,
               kind: child.kind,
+              workspace: child.workspaceGrant,
               settings: child.settings,
               branch: child.workspace.branch,
               delivery: state,
@@ -87,10 +97,27 @@ function listChildren({ service, requireCurrent }: HomeToolContext, commitmentId
   );
 }
 
-function readChild(context: HomeToolContext, chat: unknown) {
-  const child = listChildren(context, undefined).find((item) => item.chat === chat);
+function readChild({ service, requireCurrent }: HomeToolContext, chat: unknown) {
+  requireCurrent();
+  const intent = service.peek(({ intents }) =>
+    intents.find(({ child }) => child?.appSessionId === chat),
+  );
+  const child = intent?.child;
   if (!child) throw new Error('Choose an owned child from chat_list.');
-  return child;
+  return {
+    chat: child.appSessionId,
+    title: child.title,
+    commitmentId: child.commitmentId,
+    kind: child.kind,
+    workspace: child.workspaceGrant,
+    depth: child.depth,
+    brief: child.brief,
+    doneWhen: child.doneWhen,
+    route: child.route,
+    settings: child.settings,
+    branch: child.workspace.branch,
+    delivery: intent.state,
+  };
 }
 
 function newCriterion({ text, evidence }: CriterionInput, afterDispatch: boolean): Criterion {

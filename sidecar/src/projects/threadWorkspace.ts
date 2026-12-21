@@ -98,15 +98,41 @@ export async function openThreadWorkspace(
   await ensureWorktreeDirectoryIgnored(root);
   await requireRealDirectoryPath(root, cwd, OUTSIDE_REPOSITORY);
   requireCurrent();
+  const branchRef = `refs/heads/${branch}`;
+  const existingCommit = await git(root, ['rev-parse', '--verify', '--quiet', branchRef]).catch(
+    (error: unknown) => {
+      if (error instanceof Error && 'code' in error && error.code === 1) return '';
+      throw error;
+    },
+  );
+  requireCurrent();
+  const args = ['-c', 'core.hooksPath=/dev/null', 'worktree', 'add'];
+  if (existingCommit) {
+    const registered = await git(root, ['worktree', 'list', '--porcelain', '-z']);
+    requireCurrent();
+    const checkedOut = registered
+      .split('\0\0')
+      .some((record) => record.split('\0').includes(`branch ${branchRef}`));
+    if (checkedOut) {
+      throw new Error(
+        `The reserved branch ${branch} is already checked out elsewhere. Restore the exact checkout before retrying.`,
+      );
+    }
+    if (existingCommit !== baseCommit) {
+      throw new Error(
+        `The reserved branch ${branch} already exists at a different commit. Restore or remove it before retrying.`,
+      );
+    }
+    // An interrupted `worktree add -b` removes the partial checkout but keeps the branch at baseCommit.
+    args.push(cwd, branch);
+  } else {
+    // A reserved branch must be new. Git refuses collisions instead of renumbering it.
+    args.push('-b', branch, cwd, baseCommit);
+  }
   await mkdir(dirname(cwd), { recursive: true });
   requireCurrent();
-  // A reserved branch must be new. Git refuses collisions instead of renumbering it.
   // Opening an unattended checkout must not run the repository's post-checkout hook.
-  await git(
-    root,
-    ['-c', 'core.hooksPath=/dev/null', 'worktree', 'add', '-b', branch, cwd, baseCommit],
-    90_000,
-  );
+  await git(root, args, 90_000);
   requireCurrent();
   if (!(await hasThreadWorkspace(target))) throw new Error('The reserved worktree disappeared.');
 }
