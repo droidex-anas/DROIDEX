@@ -11,6 +11,7 @@ import type {
 import { botServerEventTable } from '@droidex/protocol/wire';
 import { STANDARD_POOL } from '../providers/droid/factoryUsage.js';
 import type { HarnessLimitRow, HarnessLimits } from '../providers/harnessLimits.js';
+import { objectValue } from '../values.js';
 import {
   activityRow,
   BotStore,
@@ -18,6 +19,9 @@ import {
   newBotRecord,
   type BotCommitment,
   type BotDecision,
+  type BotHomeDelivery,
+  type BotHomeSegment,
+  type BotInboxItem,
   type BotIntent,
   type BotRecord,
 } from './botStore.js';
@@ -376,6 +380,11 @@ export class BotService {
     return structuredClone(this.bot);
   }
 
+  /** Reads the committed record without copying it, for checks that run often. */
+  peek<T>(read: (bot: Readonly<BotRecord>) => T): T {
+    return read(this.bot);
+  }
+
   private mutate<T>(apply: (draft: BotRecord) => T): Promise<{ value: T; seq: number }> {
     const operation = this.tail.then(async () => {
       const before = this.bot;
@@ -705,6 +714,130 @@ export class BotService {
       decision.result = result;
       decision.revision += 1;
       return decision;
+    });
+    return value;
+  }
+
+  /** Makes a new segment Home's active one before its session exists, so its id survives a crash. */
+  async startHomeSegment(
+    segment: BotHomeSegment,
+    settings: NonNullable<BotRecord['home']['settings']>,
+  ): Promise<void> {
+    const input = structuredClone({ segment, settings });
+    await this.mutate((draft) => {
+      if (draft.home.activeAppSessionId !== undefined) {
+        throw new BotMutationError('refused', 'Home already has an active segment.');
+      }
+      draft.segments.push(input.segment);
+      draft.home.activeAppSessionId = input.segment.appSessionId;
+      draft.home.settings = input.settings;
+    });
+  }
+
+  /** Stores the user's message for Home. The user is present, so nothing held waits for it. */
+  async queueHomeMessage(text: string): Promise<string> {
+    const messageId = randomUUID();
+    await this.mutate((draft) => {
+      draft.home.queued.push({ messageId, text, at: Date.now() });
+      delete draft.retryAt;
+    });
+    return messageId;
+  }
+
+  /** Stores a background update, replacing an unclaimed one with the same key, and opens a short coalescing window. */
+  async queueInboxItem(
+    item: Omit<BotInboxItem, 'id' | 'at'>,
+    coalesceUntil: number,
+  ): Promise<string> {
+    const queued = { ...structuredClone(item), id: randomUUID(), at: Date.now() };
+    await this.mutate((draft) => {
+      const claimed = new Set(draft.delivery?.itemIds);
+      draft.inbox = draft.inbox.filter(
+        ({ id, key }) => queued.key === undefined || key !== queued.key || claimed.has(id),
+      );
+      draft.inbox.push(queued);
+      draft.retryAt = Math.max(draft.retryAt ?? 0, coalesceUntil);
+    });
+    return queued.id;
+  }
+
+  /** Records the Home turn about to be handed over. One is in flight at a time. */
+  async claimHomeDelivery(delivery: BotHomeDelivery): Promise<void> {
+    const claim = structuredClone(delivery);
+    await this.mutate((draft) => {
+      if (draft.delivery) throw new BotMutationError('refused', 'A Home delivery is in flight.');
+      if (draft.home.activeAppSessionId !== claim.segment) {
+        throw new BotMutationError('stale', 'That Home segment is no longer active.');
+      }
+      draft.delivery = claim;
+      draft.home.busy = true;
+      delete draft.retryAt;
+    });
+  }
+
+  /**
+   * Settles the in-flight Home delivery. Delivered input leaves the queues and
+   * Home stays busy until its turn ends; held input stays queued for `retryAt`.
+   */
+  async settleHomeDelivery(
+    deliveryId: string,
+    outcome: 'delivered' | 'held',
+    retryAt?: number,
+  ): Promise<void> {
+    await this.mutate((draft) => {
+      const delivery = draft.delivery;
+      if (delivery?.deliveryId !== deliveryId) return;
+      delete draft.delivery;
+      if (outcome === 'held') {
+        draft.home.busy = false;
+        if (retryAt !== undefined) draft.retryAt = Math.max(draft.retryAt ?? 0, retryAt);
+        return;
+      }
+      const messages = new Set(delivery.messageIds);
+      const items = new Set(delivery.itemIds);
+      draft.home.queued = draft.home.queued.filter(({ messageId }) => !messages.has(messageId));
+      draft.inbox = draft.inbox.filter(({ id }) => !items.has(id));
+      const lastMessage = delivery.messageIds.at(-1);
+      if (lastMessage !== undefined) draft.lastUserMessageId = lastMessage;
+    });
+  }
+
+  /** Holds Home deliveries until `retryAt`, as when a background wake was not admitted. */
+  async holdHome(retryAt: number): Promise<void> {
+    await this.mutate((draft) => {
+      draft.retryAt = Math.max(draft.retryAt ?? 0, retryAt);
+    });
+  }
+
+  async endHomeTurn(): Promise<void> {
+    await this.mutate(({ home }) => {
+      home.busy = false;
+    });
+  }
+
+  /**
+   * Creates a commitment once per effect: the same key and input return the
+   * first commitment's id, and the same key with another input is refused.
+   */
+  async createCommitment(
+    key: EffectKey,
+    commitment: Omit<BotCommitment, 'revision'>,
+  ): Promise<{ commitmentId: string; created: boolean }> {
+    const saved: BotCommitment = { ...structuredClone(commitment), revision: 0 };
+    const { value } = await this.mutate((draft) => {
+      const existing = findIntent(draft, key);
+      const firstId = objectValue(existing?.result)?.commitmentId;
+      if (typeof firstId === 'string') return { commitmentId: firstId, created: false };
+      if (draft.commitments.some((item) => item.commitmentId === saved.commitmentId)) {
+        throw new BotMutationError('refused', 'That Bot commitment already exists.');
+      }
+      draft.commitments.push(saved);
+      draft.intents.push({
+        ...key,
+        state: 'delivered',
+        result: { commitmentId: saved.commitmentId },
+      });
+      return { commitmentId: saved.commitmentId, created: true };
     });
     return value;
   }

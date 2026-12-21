@@ -298,28 +298,43 @@ export function createBotMcpServer(
   );
 }
 
+/** What a Bot session opens with: its system prompt and its tools' handlers. */
+export interface BotSessionServe {
+  guidance: string;
+  handlers: Partial<Record<string, BotToolHandler>>;
+}
+
+/** Bot's answer to a session opening: what it serves, or a throw when that session may not open. */
+export type ServeBotSession = (appSessionId: string, role: BotToolRole) => BotSessionServe;
+
 /**
  * Starts the one server a Bot session gets: its role's Bot tools and nothing
  * else, no in-app chat, automation, Library, browser or Canvas server, and none
  * the user configured. A Bot chat that lost its role is refused rather than
- * opened with ordinary tools. Only Claude Code and Codex contain a Bot role so far.
+ * opened with ordinary tools, and a chat Bot refuses to serve (no Bot running,
+ * or a Home segment no longer active) does not open. Only Claude Code and Codex
+ * contain a Bot role so far.
  */
 export async function startBotSessionMcp(
-  botTools: BotToolSet | undefined,
+  ref: { id: string; botTools?: BotToolSet },
   kind: ProviderKind,
   startListeners: (servers: SdkMcpServer[]) => Promise<StartedLocalMcpResources>,
+  serve: ServeBotSession | undefined,
 ): Promise<StartedLocalMcpResources> {
+  const { botTools } = ref;
   if (!botTools) throw new Error('This Bot chat has no Bot role, so it was not opened.');
   const role = botToolRole(botTools);
   if (!role) throw new Error(`Unknown Bot tool set ${botTools}.`);
   if (kind !== 'claude' && kind !== 'codex')
     throw new Error(`A Bot chat runs on Claude Code or Codex, not ${kind}.`);
-  const server = createBotMcpServer(role);
+  if (!serve) throw new Error('Bot is not running, so this Bot chat was not opened.');
+  const { guidance, handlers } = serve(ref.id, role);
+  const server = createBotMcpServer(role, handlers);
   const started =
     kind === 'codex'
       ? { servers: [], configs: [], inAppServers: [server] }
       : await startListeners([server]);
-  return { ...started, botTools };
+  return { ...started, botTools, guidance };
 }
 
 // The codes are the Bot result codes; a handler that threw has none.

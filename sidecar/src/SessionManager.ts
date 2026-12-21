@@ -1,5 +1,6 @@
 import type { PrAutoFixService } from './pullRequests/PrAutoFixService.js';
 import { botRefusal, commandTarget, isBotSummary, MANAGED_BY_BOT } from './ownedSession.js';
+import type { ServeBotSession } from './bot/botMcpServer.js';
 import { TemporaryWorktreeCleanup } from './TemporaryWorktreeCleanup.js';
 import {
   clearRemovalIntent,
@@ -425,8 +426,8 @@ export class SessionManager {
     return !!live?.createAdmission && live.summary.projectTools !== undefined;
   }
 
-  /** Ids the Bot holds for chats it is still launching. */
-  private readonly botReservations = new Set<string>();
+  private readonly botReservations = new Set<string>(); // Ids of Bot chats still launching.
+  serveBot?: ServeBotSession; // Set once Bot runs; without it no Bot chat opens.
 
   /** Holds `id` as the Bot's before its session exists; the returned call lets it go. */
   reserveBotSession(id: string): () => void {
@@ -2178,7 +2179,7 @@ export class SessionManager {
     );
   }
 
-  private async chatProviderCatalog(): Promise<ProviderStatus[]> {
+  async chatProviderCatalog(): Promise<ProviderStatus[]> {
     const catalog = await this.providerCatalog(
       modelDefaultForMode('auto', await this.getFactoryDefaults()),
     );
@@ -2419,7 +2420,7 @@ export class SessionManager {
   ): Promise<StartedLocalMcpResources> {
     if (ref.botTools || (ref.id && this.isBotSession(ref.id))) {
       const { startBotSessionMcp } = await import('./bot/botMcpServer.js');
-      return startBotSessionMcp(ref.botTools, kind, (servers) => this.startListeners(servers, []));
+      return startBotSessionMcp(ref, kind, (mcp) => this.startListeners(mcp, []), this.serveBot);
     }
     const project = await this.projectTools?.serve(ref);
     if (project) {

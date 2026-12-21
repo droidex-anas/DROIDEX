@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
+  BOT_COMMITMENT_ID,
   BOT_INSTRUCTIONS_LIMIT,
   BOT_RECEIPT_STATES,
   type BotActivityRow,
@@ -10,6 +11,7 @@ import {
 import {
   botActivityRowSchema,
   botDecisionViewSchema,
+  botLoginSchema,
   botSnapshotSchema,
 } from '@droidex/protocol/wire';
 import { z } from 'zod/v3';
@@ -133,6 +135,48 @@ const intentSchema = z
 
 export type BotIntent = z.infer<typeof intentSchema>;
 
+/** One Home conversation. Only the active segment ever opens; the others are history. */
+const segmentSchema = z
+  .object({
+    appSessionId: z.string().min(1),
+    login: botLoginSchema,
+    botTools: z.string().min(1),
+    startedAt: counter,
+  })
+  .strict();
+
+export type BotHomeSegment = z.infer<typeof segmentSchema>;
+
+/** A background update for Home. A later item with the same key replaces an unclaimed one. */
+const inboxItemSchema = z
+  .object({
+    id: z.string().min(1),
+    source: z.enum(['child', 'timer', 'pr', 'decision']),
+    text: z.string().min(1),
+    at: counter,
+    commitmentId: z.string().regex(BOT_COMMITMENT_ID).optional(),
+    key: z.string().min(1).optional(),
+  })
+  .strict();
+
+export type BotInboxItem = z.infer<typeof inboxItemSchema>;
+
+/**
+ * The Home turn being handed over, written before the runtime sees it. Its
+ * messages and items stay queued until the receipt settles, so a crash
+ * reconciles them by `deliveryId` instead of losing or repeating them.
+ */
+const homeDeliverySchema = z
+  .object({
+    deliveryId: z.string().min(1),
+    segment: z.string().min(1),
+    messageIds: z.array(z.string()),
+    itemIds: z.array(z.string()),
+  })
+  .strict();
+
+export type BotHomeDelivery = z.infer<typeof homeDeliverySchema>;
+
 const recordSchema = botSnapshotSchema
   .omit({
     activity: true,
@@ -147,6 +191,13 @@ const recordSchema = botSnapshotSchema
     decisions: z.array(decisionSchema),
     intents: z.array(intentSchema),
     admission: z.object({ lastAdmittedAt: z.record(counter) }).strict(),
+    segments: z.array(segmentSchema).default([]),
+    inbox: z.array(inboxItemSchema).default([]),
+    delivery: homeDeliverySchema.optional(),
+    /** Home deliveries wait until this time: a held delivery's retry, or the inbox's coalescing window. */
+    retryAt: counter.optional(),
+    /** The user message Home heard last, which a commitment saved in its turn answers. */
+    lastUserMessageId: z.string().min(1).optional(),
   })
   .strict();
 
@@ -180,6 +231,8 @@ export function newBotRecord(): BotRecord {
     decisions: [],
     intents: [],
     admission: { lastAdmittedAt: {} },
+    segments: [],
+    inbox: [],
   };
 }
 

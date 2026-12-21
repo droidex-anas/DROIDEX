@@ -402,6 +402,8 @@ test('a live Bot session neither emits Bot-scoped skill updates nor lends its ru
     if (priorCodexPath === undefined) delete process.env.CODEX_PATH;
     else process.env.CODEX_PATH = priorCodexPath;
   });
+  // A Bot session opens only when Bot serves it.
+  h.manager.serveBot = () => ({ guidance: 'Bot Home.', handlers: {} });
 
   await h.manager.lifecycle.createAutomatic(
     {

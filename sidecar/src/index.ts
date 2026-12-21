@@ -22,7 +22,8 @@ import { createDesktopBrowserChannel } from './browser/desktopBrowserChannel.js'
 import { startOutsideEndpoint } from './secrets/outsideEndpoint.js';
 import { createSecretsChannel } from './secrets/secretsChannel.js';
 import { createDesktopImageChannel } from './canvas/desktopImageChannel.js';
-import { canvasDir, droidexUserDataDir } from './droidexPaths.js';
+import { canvasDir, droidexHistoryDir, droidexUserDataDir } from './droidexPaths.js';
+import type { BotRuntime } from './bot/BotRuntime.js';
 import { readRemovalIntents } from './worktreeRemovalIntents.js';
 import { canvasShutdownReply, shutdownCanvas, shutdownSidecar } from './shutdown.js';
 import type { ClientCommand } from '@droidex/protocol';
@@ -640,9 +641,40 @@ const outsideSecrets = startOutsideEndpoint(
   (caller) => manager.outsideSessionTools(caller),
 );
 
+// Bot runs only behind its flag until its release slice. At boot it settles
+// what the last run left in flight and keeps queued work moving with Home
+// closed; the bridge's bot.* commands reach `botRuntime` once they are wired.
+let botRuntime: BotRuntime | undefined;
+if (process.env.DROIDEX_BOT === '1') {
+  void startBot().catch((error: unknown) => {
+    console.error('Bot did not start:', error);
+  });
+}
+
+async function startBot(): Promise<void> {
+  const [{ BotService }, { BotRuntime, sessionManagerHomeHost }] = await Promise.all([
+    import('./bot/BotService.js'),
+    import('./bot/BotRuntime.js'),
+  ]);
+  const service = await BotService.open(
+    droidexHistoryDir(),
+    (batch) => {
+      server.broadcast(batch);
+      botRuntime?.committed();
+    },
+    manager.harnessLimits,
+  );
+  if (shuttingDown) return;
+  const runtime = new BotRuntime(service, sessionManagerHomeHost(manager));
+  botRuntime = runtime;
+  manager.serveBot = (appSessionId, role) => runtime.serve(appSessionId, role);
+  await runtime.start();
+}
+
 async function shutdown(): Promise<void> {
   if (shuttingDown) return;
   shuttingDown = true;
+  botRuntime?.stop();
   const savedWatches = prAutoFix.close();
   stopReconciliationTimer();
   void outsideSecrets.close();

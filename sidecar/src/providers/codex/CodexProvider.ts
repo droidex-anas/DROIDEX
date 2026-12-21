@@ -18,6 +18,7 @@ import type {
 } from '../session.js';
 import { AppServerClient, effectiveConfig, outsideServersOff } from './appServer.js';
 import { CodexCatalog } from './codexCatalog.js';
+import { botCodexHome } from './botCodexHome.js';
 import { codexHome } from './codexHarnessProcesses.js';
 import { CodexRateLimits } from './codexRateLimits.js';
 import { resolveCodexPath } from './codexExecutable.js';
@@ -201,7 +202,9 @@ export class CodexProvider implements Provider {
     resumeId?: string,
     forkClient?: AppServerClient,
   ): Promise<ProviderSession> {
-    const client = forkClient ?? new AppServerClient(requireCodexExecutable(), input.cwd, extraEnv);
+    // A Bot chat runs in DROIDEX's rule-free Codex home, signed in as the user.
+    const env = input.botTools ? { ...extraEnv, CODEX_HOME: await botCodexHome() } : extraEnv;
+    const client = forkClient ?? new AppServerClient(requireCodexExecutable(), input.cwd, env);
     // New clients need handlers before initialize; a fork client has already
     // initialized and keeps its process for the copy's resume.
     const session = new CodexSession({
