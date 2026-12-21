@@ -2413,10 +2413,14 @@ export class SessionManager {
   }
 
   private async startLocalMcpServers(
-    ref: ProjectSessionRef & { purpose?: SessionPurpose },
+    ref: ProjectSessionRef & Pick<SessionSummary, 'botTools'> & { purpose?: SessionPurpose },
     kind: ProviderKind,
     cwd?: string,
   ): Promise<StartedLocalMcpResources> {
+    if (ref.botTools || (ref.id && this.isBotSession(ref.id))) {
+      const { startBotSessionMcp } = await import('./bot/botMcpServer.js');
+      return startBotSessionMcp(ref.botTools, kind, (servers) => this.startListeners(servers, []));
+    }
     const project = await this.projectTools?.serve(ref);
     if (project) {
       const mcp = await this.startProjectMcpServers(

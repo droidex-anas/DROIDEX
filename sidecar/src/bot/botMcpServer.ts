@@ -1,0 +1,329 @@
+import { createHash } from 'node:crypto';
+import type { DroidTool, SdkMcpServer } from '@factory/droid-sdk/node';
+import { z } from 'zod';
+import { zodToJsonSchema } from 'zod-to-json-schema';
+import {
+  BOT_CHILD_KINDS,
+  BOT_COMMITMENT_ID,
+  BOT_DEPTHS,
+  BOT_EVIDENCE_KINDS,
+  BOT_MESSAGE_LIMIT,
+  BOT_TOOL_ROLES,
+  type BotToolRole,
+  type BotToolSet,
+  type PermissionKind,
+  type ProviderKind,
+} from '@droidex/protocol';
+import { autonomySchema, botLoginSchema, reasoningEffortSchema } from '@droidex/protocol/wire';
+
+import { normalizeMcpServerName, splitNamespacedTool } from '../automations/permissionPolicy.js';
+import { RawArgsMcpServer, toolInputFailure } from '../mcpToolUtils.js';
+import type { StartedLocalMcpResources } from '../SessionLifecycle.js';
+import { objectValue } from '../values.js';
+
+// Every Bot role's full tool declarations. Codex freezes a thread's tools at
+// `thread/start`, so each role's set is declared whole before any Bot session
+// starts, and its hash travels on the summary as `botTools` (`home-3f9a1c2e`).
+// A later change to any field Codex receives changes the hash, and a
+// Codex thread declared under the old one is refused on resume.
+
+export const BOT_MCP_SERVER_NAME = 'droidex-bot';
+/** Codex shows a deferred namespace by this line alone, and freezes it with the tools. */
+export const BOT_MCP_DESCRIPTION =
+  'DROIDEX Bot: your commitments, the child chats working on them, their pull requests and the decisions only the user can make.';
+
+const text = (max: number) => z.string().trim().min(1).max(max);
+const commitmentId = z.string().regex(BOT_COMMITMENT_ID);
+const chat = text(128).describe('The child chat, by the appSessionId chat_start returned.');
+const revision = z.number().int().min(0);
+
+interface BotToolDeclaration {
+  name: string;
+  description: string;
+  input: z.ZodObject<z.ZodRawShape>;
+}
+
+function declare(name: string, description: string, shape: z.ZodRawShape): BotToolDeclaration {
+  return { name, description, input: z.object(shape).strict() };
+}
+
+const HOME_TOOLS = [
+  declare(
+    'item_save',
+    'Create or revise a commitment: the outcome you own for the user, with the criteria that prove it done.',
+    {
+      id: commitmentId.optional(),
+      title: text(200),
+      goal: text(4_000),
+      scope: text(4_000),
+      criteria: z
+        .array(z.object({ text: text(1_000), evidence: z.enum(BOT_EVIDENCE_KINDS) }).strict())
+        .min(1)
+        .max(20),
+      expectedRevision: revision.optional(),
+    },
+  ),
+  declare('item_list', 'List commitments, newest change first.', {
+    status: text(40).optional(),
+    since: text(200).optional().describe('The cursor a previous item_list returned.'),
+  }),
+  declare(
+    'item_finish',
+    'Finish a commitment by pointing each criterion at evidence DROIDEX read. A child report is a claim, not evidence.',
+    {
+      id: commitmentId,
+      revision,
+      claims: z
+        .array(z.object({ criterionId: text(64), evidenceId: text(64) }).strict())
+        .min(1)
+        .max(20),
+      summary: text(4_000),
+    },
+  ),
+  declare('chat_start', 'Start a child chat that works on one commitment.', {
+    commitmentId,
+    brief: text(BOT_MESSAGE_LIMIT),
+    doneWhen: text(2_000),
+    workspace: text(4_096).describe('The repository folder the child works in.'),
+    kind: z.enum(BOT_CHILD_KINDS),
+    depth: z.enum(BOT_DEPTHS),
+    route: z.union([
+      z.literal('auto'),
+      z
+        .object({
+          login: botLoginSchema,
+          modelId: text(200),
+          reasoningEffort: reasoningEffortSchema.optional(),
+        })
+        .strict(),
+    ]),
+  }),
+  declare('chat_list', 'List the chats you started, with their status.', {
+    commitmentId: commitmentId.optional(),
+  }),
+  declare(
+    'chat_read',
+    "Read a child chat's status, open question, the tail of its last reply, branch, head, settings and PR.",
+    { chat },
+  ),
+  declare(
+    'chat_message',
+    'Send a child chat a message. With questionId it answers that open question.',
+    {
+      chat,
+      text: text(BOT_MESSAGE_LIMIT),
+      questionId: text(128).optional(),
+      now: z.boolean().optional().describe('Interrupt the running turn instead of queueing.'),
+    },
+  ),
+  declare(
+    'chat_update_settings',
+    "Change a child chat's model, reasoning or autonomy. Autonomy can only be lowered.",
+    {
+      chat,
+      expectedRevision: revision,
+      modelId: text(200).optional(),
+      reasoningEffort: reasoningEffortSchema.optional(),
+      autonomy: autonomySchema.optional(),
+    },
+  ),
+  declare('chat_stop', 'Stop a child chat. Its pending approvals expire.', { chat }),
+  declare('route', 'Rank the harnesses, logins and models that can take a piece of work now.', {
+    commitmentId,
+    kind: z.enum(BOT_CHILD_KINDS),
+    depth: z.enum(BOT_DEPTHS),
+    prefer: text(200).optional(),
+  }),
+  declare(
+    'pr_status',
+    "Read a pull request's head, required checks at that head, review decision, threads and owner chat.",
+    { pr: text(500).describe('A pull request URL.') },
+  ),
+  declare('watch_set', 'Wake when a pull request changes or at a time, for one commitment.', {
+    commitmentId,
+    kind: z.enum(['pr', 'time']),
+    pr: text(500).optional(),
+    chat: chat.optional(),
+    at: text(64).optional().describe('An ISO 8601 time, for a time watch.'),
+    until: text(64).describe('An ISO 8601 time when the watch ends.'),
+    reason: text(500),
+  }),
+  declare('watch_cancel', 'Cancel a watch.', { watchId: text(64) }),
+  declare('ask_user', 'Ask the user what only they can decide, with your recommendation.', {
+    items: z
+      .array(
+        z
+          .object({
+            commitmentId,
+            question: text(2_000),
+            options: z.array(text(200)).min(2).max(4),
+            recommendation: text(200),
+          })
+          .strict(),
+      )
+      .min(1)
+      .max(8),
+  }),
+];
+
+const REPORT = declare(
+  'report',
+  'Report to Bot what you did, what is verified and what is next. Done is a claim Bot checks.',
+  {
+    status: z.enum(['working', 'done', 'blocked', 'needs-input']),
+    summary: text(4_000),
+    head: text(64).optional().describe('The commit your work is at.'),
+    artifacts: z.array(text(200)).max(20).optional(),
+    next: text(1_000),
+  },
+);
+const ASK = declare('ask', 'Ask Bot a question about your assignment.', {
+  question: text(2_000),
+  options: z.array(text(200)).min(2).max(4).optional(),
+});
+const REQUEST_GATE = declare(
+  'request_gate',
+  'Ask the user to allow an action that leaves your worktree, such as a merge, deploy or publish.',
+  { action: text(200), command: text(2_000).optional(), reason: text(1_000) },
+);
+
+// A reader runs read-only, so a gate it asked for could never run.
+const MANIFESTS: Record<BotToolRole, readonly BotToolDeclaration[]> = {
+  home: HOME_TOOLS,
+  reader: [REPORT, ASK],
+  writer: [REPORT, ASK, REQUEST_GATE],
+};
+
+/** The tool set `declaration` hashes to for `role`: every field of it, as sent. */
+export function botToolSetOf(role: BotToolRole, declaration: unknown): BotToolSet {
+  const digest = createHash('sha256').update(JSON.stringify(declaration)).digest('hex');
+  return `${role}-${digest.slice(0, 8)}`;
+}
+
+// Hashed as Codex receives them at `thread/start`, every wire field included:
+// a deferred namespace whose strict inputs are JSON Schema 7.
+const TOOL_SETS = Object.fromEntries(
+  BOT_TOOL_ROLES.map((role) => [
+    role,
+    botToolSetOf(role, {
+      type: 'namespace',
+      name: BOT_MCP_SERVER_NAME.replaceAll('-', '_'),
+      description: BOT_MCP_DESCRIPTION,
+      tools: MANIFESTS[role].map(({ name, description, input }) => ({
+        type: 'function',
+        name,
+        description,
+        inputSchema: zodToJsonSchema(input, { target: 'jsonSchema7', $refStrategy: 'none' }),
+        deferLoading: true,
+      })),
+    }),
+  ]),
+) as Record<BotToolRole, BotToolSet>;
+
+/** The tool set a Bot session of this role launches with now. */
+export function botToolSet(role: BotToolRole): BotToolSet {
+  return TOOL_SETS[role];
+}
+
+/** The role a Bot session was launched with, read from its summary's `botTools`. */
+export function botToolRole(botTools: BotToolSet | undefined): BotToolRole | undefined {
+  return BOT_TOOL_ROLES.find((role) => botTools?.startsWith(`${role}-`));
+}
+
+/** Whether `botTools` is the set its role launches with now. */
+export function isCurrentBotToolSet(botTools: BotToolSet): boolean {
+  const role = botToolRole(botTools);
+  return role !== undefined && TOOL_SETS[role] === botTools;
+}
+
+// Claude Code's read tools: the only built-in tools a Bot session is given.
+export const BOT_READ_TOOLS = ['Read', 'Glob', 'Grep'];
+
+/**
+ * Whether a Bot session's native step runs without review. Only its reads do.
+ * Everything else, a Bot tool included, goes through review: there a Bot tool
+ * of the session's own role runs without a card, and any other step (every
+ * Codex escalation, a command, a write) waits for a decision that allows it
+ * once at most.
+ */
+export function botStepRunsUnreviewed(kind: PermissionKind, raw: unknown): boolean {
+  const toolName = objectValue(raw)?.toolName;
+  return kind === 'other' && typeof toolName === 'string' && BOT_READ_TOOLS.includes(toolName);
+}
+
+/** Only the caller's own role's Bot tools run without a card. */
+export function shouldAutoApproveBotTool(
+  serverName: string,
+  toolName: string,
+  role: BotToolRole,
+): boolean {
+  const split = splitNamespacedTool(toolName.trim(), serverName);
+  if (normalizeMcpServerName(serverName || split.serverName) !== BOT_MCP_SERVER_NAME) return false;
+  if (split.serverName && normalizeMcpServerName(split.serverName) !== BOT_MCP_SERVER_NAME)
+    return false;
+  return MANIFESTS[role].some(({ name }) => name === split.toolName);
+}
+
+export type BotToolHandler = (input: Record<string, unknown>) => Promise<object>;
+
+/**
+ * The droidex-bot server for one role. Every declaration is served; a tool
+ * whose handler a later slice has not built yet answers with a typed refusal.
+ */
+export function createBotMcpServer(
+  role: BotToolRole,
+  handlers: Partial<Record<string, BotToolHandler>> = {},
+): SdkMcpServer {
+  const tools: DroidTool[] = MANIFESTS[role].map(({ name, description, input }) => ({
+    name,
+    description,
+    inputSchema: input.shape,
+    async handler(raw) {
+      const parsed = input.safeParse(raw);
+      if (!parsed.success) return refusal('invalid', toolInputFailure(parsed.error, raw));
+      const handler = handlers[name];
+      if (!handler)
+        return refusal('unavailable', `${name} is not available yet. Nothing was changed.`);
+      try {
+        return { content: [{ type: 'text', text: JSON.stringify(await handler(parsed.data)) }] };
+      } catch (error) {
+        return refusal(undefined, error instanceof Error ? error.message : String(error));
+      }
+    },
+  }));
+  return new RawArgsMcpServer({ name: BOT_MCP_SERVER_NAME, tools }, (toolName) =>
+    MANIFESTS.home.some(({ name }) => name === toolName) && role !== 'home'
+      ? `${toolName} is a Bot Home tool; this chat is a Bot ${role} child.`
+      : `Unknown Bot tool "${toolName}".`,
+  );
+}
+
+/**
+ * Starts the one server a Bot session gets: its role's Bot tools and nothing
+ * else, no in-app chat, automation, Library, browser or Canvas server, and none
+ * the user configured. A Bot chat that lost its role is refused rather than
+ * opened with ordinary tools. Only Claude Code and Codex contain a Bot role so far.
+ */
+export async function startBotSessionMcp(
+  botTools: BotToolSet | undefined,
+  kind: ProviderKind,
+  startListeners: (servers: SdkMcpServer[]) => Promise<StartedLocalMcpResources>,
+): Promise<StartedLocalMcpResources> {
+  if (!botTools) throw new Error('This Bot chat has no Bot role, so it was not opened.');
+  const role = botToolRole(botTools);
+  if (!role) throw new Error(`Unknown Bot tool set ${botTools}.`);
+  if (kind !== 'claude' && kind !== 'codex')
+    throw new Error(`A Bot chat runs on Claude Code or Codex, not ${kind}.`);
+  const server = createBotMcpServer(role);
+  const started =
+    kind === 'codex'
+      ? { servers: [], configs: [], inAppServers: [server] }
+      : await startListeners([server]);
+  return { ...started, botTools };
+}
+
+// The codes are the Bot result codes; a handler that threw has none.
+function refusal(code: 'invalid' | 'unavailable' | undefined, error: string) {
+  const result = code ? { ok: false, code, error } : { ok: false, error };
+  return { isError: true, content: [{ type: 'text' as const, text: JSON.stringify(result) }] };
+}

@@ -1,5 +1,6 @@
 import { isDesignPrompt } from '../browser/designPromptPacks.js';
 import type { ServerEvent, SessionSummary, ProviderMention } from '@droidex/protocol';
+import type { NormalizedEvent } from '../normalize.js';
 import type { LiveOperationTarget, SessionContext } from '../SessionContext.js';
 import type { SessionEventFlow } from '../SessionEventFlow.js';
 import { errMsg, isUserCancellation } from '../errors.js';
@@ -15,7 +16,8 @@ export interface PrimaryTurnDependencies {
   timeline: Pick<
     SessionTimeline,
     'recordPrompt' | 'announcePrompt' | 'settleStreaming' | 'appendStatus' | 'appendError'
-  >;
+  > &
+    Partial<Pick<SessionTimeline, 'hasTranscript' | 'recordDeliveryAccepted'>>;
   // Absent for a provider without Droid's context accounting.
   contextTarget: (liveSession: LiveSession) => LiveOperationTarget | undefined;
   isCurrent: (liveSession: LiveSession) => boolean;
@@ -44,6 +46,8 @@ export interface PrimaryTurnRequest {
   announce?: true;
   // Retained when a refused steer starts its own turn so its pending row can reconcile.
   steerId?: string;
+  // Written on the user prompt row before provider dispatch so receipts reconcile by id.
+  deliveryId?: string;
   // A message from another chat stops here once its sender may no longer send
   // it, even after the transcript row is written.
   stillAllowed?: () => boolean;
@@ -55,6 +59,7 @@ export async function runPrimaryTurn(
   request: PrimaryTurnRequest,
 ): Promise<void> {
   const { prompt, mentions, delivery, appStarted, announce, steerId, stillAllowed } = request;
+  const deliveryId = request.deliveryId ?? delivery?.deliveryId;
   const appSessionId = liveSession.summary.appSessionId;
   const providerSession = liveSession.session;
   const ownership = liveSession.turn.typedTurn;
@@ -65,15 +70,20 @@ export async function runPrimaryTurn(
   // A Stop that lands before the provider has a turn to interrupt. A Send now
   // in the same window is left alone: its prompt is queued behind this one,
   // and the agent needs this one to make sense of it.
-  const stoppedBeforeStart = () => liveSession.turn.interrupting;
+  const stoppedBeforeStart = () =>
+    liveSession.turn.interrupting || (delivery?.wasStopped?.() ?? false);
   let delegatedTurn = liveSession.turn.delegatedTurn;
   const context = turnContext(d, d.contextTarget(liveSession));
-  const decline = (reason: 'failed' | 'stale') => {
+  const decline = (reason: 'failed' | 'stale' | 'stopped') => {
     if (ownership) ownership.refused = true;
     delivery?.declined(reason);
   };
   if (!isCurrent()) {
     decline('stale');
+    return;
+  }
+  if (delivery && stoppedBeforeStart()) {
+    decline('stopped');
     return;
   }
   // A scheduled delivery that cannot go ahead must leave no trace, and
@@ -82,6 +92,10 @@ export async function runPrimaryTurn(
   const preflight = delivery
     ? await d.applyDesignToolPolicy(liveSession, isDesignPrompt(prompt))
     : undefined;
+  if (delivery && stoppedBeforeStart()) {
+    decline('stopped');
+    return;
+  }
   if (delivery && (!isCurrent() || !preflight || !delivery.isCurrent())) {
     decline(isCurrent() && delivery.isCurrent() ? 'failed' : 'stale');
     return;
@@ -90,8 +104,17 @@ export async function runPrimaryTurn(
   // A provider-started turn is running: the delivery goes back to its project
   // and comes again, rather than holding the project's claim while it waits.
   // Checked before the prompt row is written, so a retry never writes it twice.
-  if (delivery && (liveSession.turn.delegatedTurnSettled || stoppedBeforeStart())) {
+  if (delivery && (providerSession.isClosed || liveSession.turn.delegatedTurnSettled)) {
     decline('stale');
+    return;
+  }
+  // Receipted deliveries must persist their deliveryId durably before dispatch;
+  // harnesses without a durable transcript writer (such as Droid) fail closed.
+  if (
+    deliveryId &&
+    (appStarted || !prompt || (d.timeline.hasTranscript && !d.timeline.hasTranscript(appSessionId)))
+  ) {
+    decline('failed');
     return;
   }
   d.eventFlow.beginTurn(appSessionId, appSessionId);
@@ -99,19 +122,33 @@ export async function runPrimaryTurn(
     if (appStarted.notice) d.timeline.appendStatus(appSessionId, appStarted.notice);
   } else {
     const writing = announce
-      ? d.timeline.announcePrompt(appSessionId, prompt, false, steerId)
-      : d.timeline.recordPrompt(appSessionId, prompt);
-    if (writing) await writing;
+      ? d.timeline.announcePrompt(appSessionId, prompt, false, steerId, deliveryId)
+      : d.timeline.recordPrompt(appSessionId, prompt, false, deliveryId);
+    if (deliveryId) {
+      if (!writing) {
+        decline('failed');
+        return;
+      }
+      try {
+        await writing;
+      } catch {
+        decline(stoppedBeforeStart() ? 'stopped' : 'failed');
+        return;
+      }
+    } else if (writing) {
+      await writing;
+    }
   }
   const canDispatch = (signal?: AbortSignal) => {
+    const stopped = stoppedBeforeStart();
     if (
       signal?.aborted ||
       providerSession.isClosed ||
       !isCurrent() ||
-      stoppedBeforeStart() ||
+      stopped ||
       (delivery && !delivery.isCurrent())
     ) {
-      settleWrittenDelivery(delivery, stoppedBeforeStart() && !request.autoFix);
+      settleWrittenDelivery(delivery, stopped, Boolean(request.autoFix), Boolean(deliveryId));
       if (ownership) ownership.refused = true;
       return false;
     }
@@ -120,6 +157,22 @@ export async function runPrimaryTurn(
   if (!canDispatch()) return;
   d.context.beginTurn(appSessionId);
   context.startPolling();
+  let deliveryAccepted = false;
+  const acceptDelivery = async () => {
+    if (deliveryAccepted) return;
+    deliveryAccepted = true;
+    if (deliveryId && d.timeline.recordDeliveryAccepted) {
+      const writing = d.timeline.recordDeliveryAccepted(appSessionId, deliveryId);
+      if (writing) {
+        try {
+          await writing;
+        } catch {
+          // The runtime already accepted the prompt; acknowledge without aborting the turn.
+        }
+      }
+    }
+    delivery?.accepted();
+  };
   let turnError: unknown;
   let reportedError = false;
   let reportedUsageLimit = false;
@@ -136,6 +189,7 @@ export async function runPrimaryTurn(
     // A typed prompt keeps its row and queue reservation, and waits for that
     // turn's final rows before sending.
     let started = false;
+    const streamExit = { refused: false, early: false };
     for (;;) {
       if (!canDispatch()) {
         context.stopPolling();
@@ -161,21 +215,31 @@ export async function runPrimaryTurn(
         mentions,
         request.autoFix,
         (signal) => {
-          if (!canDispatch(signal)) return false;
+          if (!canDispatch(signal)) {
+            streamExit.refused = true;
+            return false;
+          }
           if (!liveSession.turn.delegatedTurnSettled) {
             delegatedTurn = liveSession.turn.delegatedTurn;
             if (ownership) ownership.autoFix = request.autoFix;
             return true;
           }
-          if (delivery) decline('stale');
-          else attempt.retry = true;
+          if (delivery) {
+            streamExit.refused = true;
+            decline('stale');
+          } else {
+            attempt.retry = true;
+          }
           return false;
         },
       )) {
-        // The runtime answered, so the prompt is accepted even if this turn stops
-        // applying events; acknowledgement must never depend on the turn's outcome.
-        delivery?.accepted();
-        if (!isCurrent()) break;
+        // Only provider-backed events prove the runtime accepted the prompt;
+        // local adapter status notices before native output must not.
+        if (isProviderAck(normalized)) await acceptDelivery();
+        if (!isCurrent()) {
+          streamExit.early = true;
+          break;
+        }
         // Codex can end this turn and start one of its own in the same batch.
         // Once any turn has begun since this one, this turn's end is stale: the
         // source is that turn's, and whoever finishes last closes it.
@@ -191,12 +255,13 @@ export async function runPrimaryTurn(
       }
       if (!attempt.retry) break;
     }
-    if (ownership?.refused) {
+    if (ownership?.refused || streamExit.refused || streamExit.early || !isCurrent()) {
       context.stopPolling();
       return;
     }
-    // A dispatched stream that ends without a single event still ran to completion.
-    delivery?.accepted();
+    // Receipted deliveries require an explicit provider-backed acknowledgement;
+    // non-receipted streams that finish without events still ran to completion.
+    if (!deliveryId) await acceptDelivery();
   } catch (err) {
     turnError = err;
   } finally {
@@ -235,12 +300,41 @@ export async function runPrimaryTurn(
   void context.refresh();
 }
 
+// A bare status row can be emitted locally by an adapter (such as Claude's
+// permission notice) before the provider acknowledges the prompt.
+function isProviderAck(event: NormalizedEvent): boolean {
+  if (event.done) return true;
+  if (event.transcript && event.transcript.kind !== 'status') return true;
+  return (
+    event.tokens !== undefined ||
+    event.progress !== undefined ||
+    event.missionState !== undefined ||
+    event.missionChild !== undefined ||
+    event.childSession !== undefined ||
+    event.harnessModelSwitch !== undefined ||
+    event.sessionTitle !== undefined ||
+    event.failedMcpServers !== undefined ||
+    event.features !== undefined
+  );
+}
+
 /* A delivery whose prompt row is already written cannot be sent again without
-   writing it twice. A Stop drops it, as Stop drops the rest of the chat's
-   queue; anything else hands it back to be sent to the chat as it is now. */
-function settleWrittenDelivery(delivery: ScheduledTurnDelivery | undefined, stopped: boolean) {
-  if (stopped) delivery?.accepted();
-  else delivery?.declined('stale');
+   writing it twice. A receipted delivery declines as stopped so callers cancel
+   without reporting acceptance or busy; an ordinary scheduled delivery drops on
+   Stop as Stop drops the chat's queue; anything else hands it back. */
+function settleWrittenDelivery(
+  delivery: ScheduledTurnDelivery | undefined,
+  stopped: boolean,
+  autoFix: boolean,
+  hasDeliveryId: boolean,
+) {
+  if (stopped) {
+    if (hasDeliveryId) delivery?.declined('stopped');
+    else if (!autoFix) delivery?.accepted();
+    else delivery?.declined('stale');
+  } else {
+    delivery?.declined('stale');
+  }
 }
 
 function settleTurnFailure(

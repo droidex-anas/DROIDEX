@@ -1814,6 +1814,67 @@ test('scheduled delivery resumes the exact historical provider and waits for a r
   await harness.lifecycle.closeAll();
 });
 
+test('deliverScheduled forwards deliveryId into the primary turn request and scheduled delivery handle', async () => {
+  const seen: { requestId?: string; handleId?: string }[] = [];
+  const harness = createHarness([summary('scheduled-del', 'scheduled-del')], undefined, {
+    runPrimaryTurn: (_live, request) => {
+      seen.push({ requestId: request.deliveryId, handleId: request.delivery?.deliveryId });
+      request.delivery?.accepted();
+      return Promise.resolve();
+    },
+  });
+  queueLoad(harness, 'scheduled-del');
+  const receipt = await harness.lifecycle.deliverScheduled(
+    'scheduled-del',
+    'check status',
+    () => true,
+    { deliveryId: 'del-lifecycle-1' },
+  );
+  assert.equal(receipt.status, 'accepted');
+  if (receipt.status === 'accepted') await receipt.settled;
+  assert.deepEqual(seen, [{ requestId: 'del-lifecycle-1', handleId: 'del-lifecycle-1' }]);
+  await harness.lifecycle.closeAll();
+});
+
+test('deliverScheduled cancels when Stop completes during pending settings or settings mutations before dispatch', async () => {
+  for (const stage of ['applyPending', 'waitMutations'] as const) {
+    const id = `stop-during-${stage}`;
+    const harness = createHarness([summary(id, id, { provider: 'claude' })]);
+    const provider = new FakeFactorySession(id, {}, harness.calls);
+    harness.setProvider(harnessResumeProvider(harness, provider, 'claude'));
+    await harness.lifecycle.resume(id);
+
+    let releaseSettings: () => void = () => undefined;
+    if (stage === 'applyPending') {
+      harness.setPendingApply(
+        () =>
+          new Promise<boolean>((resolve) => {
+            releaseSettings = () => resolve(true);
+          }),
+      );
+    } else {
+      harness.setSettingsWait(
+        () =>
+          new Promise<void>((resolve) => {
+            releaseSettings = resolve;
+          }),
+      );
+    }
+
+    const pending = harness.lifecycle.deliverScheduled(id, 'must not run after Stop', () => true, {
+      deliveryId: `del-${id}`,
+    });
+    await new Promise((resolve) => setImmediate(resolve));
+    // Interrupt starts and finishes before settings settle, so live.turn.interrupting is cleared again.
+    await harness.lifecycle.interrupt(id);
+    releaseSettings();
+
+    assert.deepEqual(await pending, { status: 'cancelled' }, stage);
+    assert.deepEqual(provider.prompts, [], stage);
+    await harness.lifecycle.closeAll();
+  }
+});
+
 test('scheduled delivery waits outside pendingSends for turns, compaction, interactions and ready user sends', async () => {
   const harness = createHarness([
     summary('scheduled-busy', 'scheduled-busy', { provider: 'claude' }),

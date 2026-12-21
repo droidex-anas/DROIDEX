@@ -248,6 +248,7 @@ function codexSessionInput(
     autonomy: input.autonomy ?? 'off',
     sessionPurpose: input.sessionPurpose,
     projectRole: input.projectRole,
+    botTools: input.botTools,
     extraEnv: input.extraEnv,
     appDesignSystem: input.appDesignSystem,
     ...(input.systemPromptAppend ? { systemPromptAppend: input.systemPromptAppend } : {}),

@@ -15,6 +15,11 @@ import { shouldAutoApproveSessionsTool } from './sessionsMcpPolicy.js';
 import { shouldAutoApproveProjectTool } from './projects/projectMcpPolicy.js';
 import { projectToolRole } from './projects/projectSessionTools.js';
 import {
+  botStepRunsUnreviewed,
+  botToolRole,
+  shouldAutoApproveBotTool,
+} from './bot/botMcpServer.js';
+import {
   isAlwaysOutcome,
   isApprovalOutcome,
   normalizePermissionOutcome,
@@ -194,9 +199,11 @@ export class SessionInteractions {
     return {
       isBlockedDuringAutoFix,
       requiresApprovalReview: (kind, raw) => {
-        if (requestsSandboxAccess(kind, raw) || isBlockedDuringAutoFix(kind, raw)) return true;
         const live = this.dependencies.getLiveSession(ref.id);
-        if (!live || projectToolRole(live.summary) !== 'worker') return false;
+        // A Bot session's unreviewed steps are a fixed list, not what a classifier lets by.
+        if (live?.summary.botTools) return !botStepRunsUnreviewed(kind, raw);
+        if (requestsSandboxAccess(kind, raw) || isBlockedDuringAutoFix(kind, raw)) return true;
+        if (!live || !isGatedAgent(live.summary)) return false;
         return (
           classifyApproval(
             { request: { kind, raw }, confirmationType: kind },
@@ -314,10 +321,9 @@ export class SessionInteractions {
   ): Promise<PermissionOutcome> {
     const liveSession = this.dependencies.getLiveSession(sessionId);
     if (!liveSession) return 'cancel';
-    // A Stop ends a worker's authority at once: a step it asks for while the
-    // provider unwinds is cancelled, not allowed or shown to the user.
-    if (projectToolRole(liveSession.summary) === 'worker' && liveSession.turn?.interrupting)
-      return 'cancel';
+    // A Stop ends a gated agent's authority at once: a step it asks for while
+    // the provider unwinds is cancelled, not allowed or shown to the user.
+    if (isGatedAgent(liveSession.summary) && liveSession.turn?.interrupting) return 'cancel';
     const providerSession = liveSession.session;
     if (
       liveSession.turn?.typedTurn?.autoFix &&
@@ -333,7 +339,7 @@ export class SessionInteractions {
     if (
       liveSession.turn?.typedTurn?.autoFix &&
       providerSession.autonomy === 'high' &&
-      projectToolRole(liveSession.summary) !== 'worker'
+      !isGatedAgent(liveSession.summary)
     )
       return liveSession.closePromise || approval.signal?.aborted ? 'cancel' : 'proceed_once';
     const tools = approval.mcpTools ?? [];
@@ -345,11 +351,12 @@ export class SessionInteractions {
       if (!isCurrent() || liveSession.closePromise) return false;
       const autonomy = liveSession.session.autonomy;
       const projectRole = projectToolRole(liveSession.summary);
-      return (
-        tools.length > 0 &&
-        tools.every(
-          (tool) =>
-            shouldAutoApproveAutomationTool(tool.serverName, tool.toolName, autonomy, unattended) ||
+      const botRole = botToolRole(liveSession.summary.botTools);
+      // A Bot session runs its own role's tools without a card, nothing else.
+      const allowed = (tool: (typeof tools)[number]) =>
+        botRole
+          ? shouldAutoApproveBotTool(tool.serverName, tool.toolName, botRole)
+          : shouldAutoApproveAutomationTool(tool.serverName, tool.toolName, autonomy, unattended) ||
             shouldAutoApproveSessionsTool(
               tool.serverName,
               tool.toolName,
@@ -361,9 +368,8 @@ export class SessionInteractions {
             shouldAutoApproveCanvasTool(tool.serverName, tool.toolName) ||
             (projectRole
               ? shouldAutoApproveProjectTool(tool.serverName, tool.toolName, projectRole)
-              : shouldAutoApproveLibraryTool(tool.serverName, tool.toolName)),
-        )
-      );
+              : shouldAutoApproveLibraryTool(tool.serverName, tool.toolName));
+      return tools.length > 0 && tools.every(allowed);
     };
     const safeForUnattended = autoApproved(true);
     const safeForInteractive = autoApproved(false);
@@ -382,7 +388,7 @@ export class SessionInteractions {
     const grantCurrent = () =>
       isCurrent() &&
       !liveSession.closePromise &&
-      projectToolRole(liveSession.summary) === 'worker' &&
+      isGatedAgent(liveSession.summary) &&
       scope.generation === generation &&
       this.scopes.get(appSessionId) === scope;
     if (grantCurrent()) {
@@ -406,9 +412,11 @@ export class SessionInteractions {
     }
     return await new Promise<PermissionOutcome>((resolve) => {
       const { request, signature } = approval;
+      // A Bot session's approvals are one-shot: its owner decides each step again.
       const canAlwaysAllow =
         request.canAlwaysAllow &&
         Boolean(signature) &&
+        liveSession.summary.botTools === undefined &&
         !this.isProjectGate?.(appSessionId, approval);
       if (canAlwaysAllow && signature && scope.permissionGrants.has(signature)) {
         resolve('proceed_always');
@@ -564,8 +572,8 @@ export class SessionInteractions {
     // first. If it refuses, the plan is declined instead of approved into a
     // session that is still planning.
     if (pending.kind === 'spec' && isApprovalOutcome(normalized)) {
-      // A Project worker's plan runs at the autonomy its Project set.
-      if (projectToolRole(liveSession.summary) === 'worker') normalized = 'proceed_once';
+      // A gated agent's plan runs at the autonomy its owner set.
+      if (isGatedAgent(liveSession.summary)) normalized = 'proceed_once';
       const sessionId = liveSession.summary.appSessionId;
       if (
         !(await this.leaveSpecForRun(
@@ -781,4 +789,13 @@ export class SessionInteractions {
       message: `Could not switch spec session to Auto before run: ${errMsg(error)}`,
     });
   }
+}
+
+/**
+ * A Project worker or a Bot session: an agent that runs for an owner, not the
+ * user. Its gated steps are reviewed, a Stop ends its authority, and a grant
+ * its owner issued can let one step run.
+ */
+function isGatedAgent(summary: Pick<SessionSummary, 'projectTools' | 'botTools'>): boolean {
+  return projectToolRole(summary) === 'worker' || summary.botTools !== undefined;
 }
