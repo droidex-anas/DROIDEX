@@ -217,8 +217,8 @@ export class BotRuntime {
   }
 
   /**
-   * At boot, before anything is delivered: settles what the last run left in
-   * flight, then schedules the next deadline and delivers what is queued.
+   * At boot, reconciles the previous Home delivery before dispatching its
+   * queue. Child recovery can run while Home accepts and delivers messages.
    */
   async start(): Promise<void> {
     this.recovery ??= this.recover();
@@ -362,17 +362,22 @@ export class BotRuntime {
       );
     }
     await this.service.endHomeTurn();
-    await this.children.recover(async (child, error) => {
-      if (this.stopped) return;
-      await this.notify({
-        source: 'child',
-        commitmentId: child.commitmentId,
-        key: `launch:${child.appSessionId}`,
-        text: `Child ${child.appSessionId} could not resume its launch. ${errMsg(error)}`,
-      });
-    });
     this.recovered = true;
     this.committed();
+    if (this.stopped) return;
+    void this.children
+      .recover(async (child, error) => {
+        if (this.stopped) return;
+        await this.notify({
+          source: 'child',
+          commitmentId: child.commitmentId,
+          key: `launch:${child.appSessionId}`,
+          text: `Child ${child.appSessionId} could not resume its launch. ${errMsg(error)}`,
+        });
+      })
+      .catch((error: unknown) => {
+        console.error('Bot could not recover child launches', error);
+      });
   }
 
   private async startSegment(): Promise<string | undefined> {

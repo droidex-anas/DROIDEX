@@ -6,6 +6,9 @@ import { test, type TestContext } from 'node:test';
 import { git } from '../gitWorktrees.js';
 import { LibraryService } from '../library/LibraryService.js';
 import type { HarnessLimitRow } from '../providers/harnessLimits.js';
+import type { DeliveryReconciliation } from '../sessionAutomationDelivery.js';
+import { deferred } from '../testing/deferred.js';
+import { homeToolHandlers } from './botTools.js';
 import { BotRuntime, type BotHomeHost } from './BotRuntime.js';
 import { BotService } from './BotService.js';
 import { BotChildLauncher, type ChildStartInput } from './childLaunch.js';
@@ -40,8 +43,8 @@ async function fixture(t: TestContext) {
     extra: null,
     note: null,
   };
-  const open = () =>
-    BotService.open(join(dir, 'history'), () => undefined, {
+  const open = (publish: Parameters<typeof BotService.open>[1] = () => undefined) =>
+    BotService.open(join(dir, 'history'), publish, {
       read: () => Promise.resolve({ harnesses: [quota] }),
     });
   const service = await open();
@@ -113,7 +116,7 @@ async function fixture(t: TestContext) {
       Promise.resolve(accepted.has(deliveryId) ? 'delivered' : 'unknown'),
   };
   const launcher = (bot: BotService = service) => new BotChildLauncher(bot, host, () => undefined);
-  const start = (bot?: BotService) => launcher(bot).start(input, 'user-1', () => undefined);
+  const start = (bot?: BotService) => launcher(bot).start(input, () => undefined);
   const recover = async () => {
     const restored = await open();
     await launcher(restored).recover((_child, error) => Promise.reject(error));
@@ -124,7 +127,7 @@ async function fixture(t: TestContext) {
     assert.ok(child);
     return child;
   };
-  return { host, service, dir, quota, input, accepted, launcher, start, recover, reserved };
+  return { host, service, dir, quota, input, accepted, launcher, start, open, recover, reserved };
 }
 
 test('a reserved launch survives restart before creating a checkout', async (t) => {
@@ -145,6 +148,69 @@ test('a reserved launch survives restart before creating a checkout', async (t) 
   assert.deepEqual(prompt.match(/<\/?droidex>/g), ['<droidex>', '</droidex>']);
   assert.match(prompt, /Scope: Notes only/);
   assert.match(prompt, /Read back the draft \(artifact\)/);
+});
+
+test('retrying chat_start after a quota refusal in a new Home turn reuses the reserved child', async (t) => {
+  const f = await fixture(t);
+  let turn = { deliveryId: 'delivery-1', sourceMessageId: 'user-1' };
+  const { chat_start } = homeToolHandlers({
+    service: f.service,
+    children: f.launcher(),
+    requireCurrent: () => undefined,
+    turn: () => turn,
+  });
+  f.quota.signed_in = false;
+  await assert.rejects(chat_start({ ...f.input }), /awaits quota admission/);
+  const child = f.reserved();
+
+  turn = { deliveryId: 'delivery-2', sourceMessageId: 'user-2' };
+  f.quota.signed_in = true;
+  const retried = await chat_start({ ...f.input });
+  const replayed = await f.start(await f.recover());
+  assert.equal(replayed.chat, child.appSessionId);
+  assert.deepEqual(retried, replayed);
+  assert.deepEqual([...f.accepted.keys()], [child.appSessionId]);
+  assert.equal(
+    await git(child.workspace.cwd, ['branch', '--show-current']),
+    child.workspace.branch,
+  );
+});
+
+test('Home opens during child reconciliation and keeps a single notice for an uncertain brief', async (t) => {
+  const f = await fixture(t);
+  f.quota.signed_in = false;
+  await assert.rejects(f.start(), /awaits quota admission/);
+  const child = f.reserved();
+  const reconciling = deferred();
+  const receipt = deferred<DeliveryReconciliation>();
+  f.host.exists = (id) => id === child.appSessionId;
+  f.host.reconcile = () => {
+    reconciling.resolve();
+    return receipt.promise;
+  };
+  f.host.create = () => assert.fail('An existing child with uncertain delivery must not relaunch');
+
+  const changed = deferred();
+  const service = await f.open(() => {
+    if (service.readRecord().intents.some(({ state }) => state === 'unknown')) changed.resolve();
+  });
+  const runtime = new BotRuntime(service, f.host);
+  t.after(() => runtime.stop());
+  const opening = runtime.open();
+  await reconciling.promise;
+  assert.ok((await opening).home.activeAppSessionId);
+  receipt.resolve('unknown');
+  await changed.promise;
+  const restored = await f.recover();
+  const replayed = await f.start(restored);
+  assert.equal(replayed.chat, child.appSessionId);
+  assert.equal(replayed.delivery, 'unknown');
+  const inbox = restored.readRecord().inbox;
+  assert.equal(inbox.length, 1);
+  assert.equal(inbox[0]?.source, 'child');
+  assert.equal(inbox[0]?.commitmentId, child.commitmentId);
+  assert.ok(inbox[0]?.text.includes(child.appSessionId));
+  assert.match(inbox[0].text, /chat_read.*resume/);
 });
 
 test('recovers the exact worktree and then adopts an accepted child after a lost receipt', async (t) => {
@@ -183,7 +249,7 @@ test('recovery refuses a worktree on a different branch', async (t) => {
 test('concurrent retries share a child and conflicting briefs are refused', async (t) => {
   const f = await fixture(t);
   const launcher = f.launcher();
-  const start = (input: ChildStartInput) => launcher.start(input, 'user-1', () => undefined);
+  const start = (input: ChildStartInput) => launcher.start(input, () => undefined);
   const first = start(f.input);
   const second = start(f.input);
   assert.throws(() => start({ ...f.input, brief: 'Different work' }), /different brief/);

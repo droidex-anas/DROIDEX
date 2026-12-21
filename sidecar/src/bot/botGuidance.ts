@@ -43,9 +43,9 @@ export function childBrief(
 // background update nor a settings change is read as the user speaking or
 // consenting, and the user's words beside it stay theirs.
 
-/** Wraps what DROIDEX adds to a turn. Tags inside it are dropped, so a child's report cannot close the block and speak as the user. */
+/** Encode markup in the payload so only the wrapper can delimit the block. */
 function fromDroidex(text: string): string {
-  return `<droidex>\n${text.replace(/<\/?droidex>/gi, '')}\n</droidex>`;
+  return `<droidex>\n${text.replaceAll('&', '&amp;').replaceAll('<', '&lt;')}\n</droidex>`;
 }
 
 const HOME_GUIDE = `You are the user's DROIDEX Bot. You own the outcomes they give you until each is verified, so they never have to manage the work themselves.

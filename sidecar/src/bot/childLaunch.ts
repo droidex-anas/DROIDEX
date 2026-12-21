@@ -184,7 +184,7 @@ export class BotChildLauncher {
     private readonly requireRunning: () => void,
   ) {}
 
-  start(input: ChildStartInput, trigger: string, requireHome: () => void) {
+  start(input: ChildStartInput, requireHome: () => void) {
     const route =
       input.route === 'auto'
         ? 'auto'
@@ -195,7 +195,7 @@ export class BotChildLauncher {
             reasoningEffort: input.route.reasoningEffort,
           };
     const key = {
-      actionId: `chat_start:${digest([input.commitmentId, trigger, input.workspace, input.kind, input.doneWhen])}`,
+      actionId: `chat_start:${digest([input.commitmentId, input.workspace, input.kind, input.doneWhen])}`,
       fingerprint: digest([
         input.commitmentId,
         input.workspace,
@@ -209,8 +209,7 @@ export class BotChildLauncher {
     return this.once(key, async () => {
       requireHome();
       const bot = this.service.readRecord();
-      const existing = bot.intents.find(({ actionId }) => actionId === key.actionId);
-      if (existing) return this.launch(key, existing);
+      if (bot.intents.some(({ actionId }) => actionId === key.actionId)) return this.launch(key);
 
       const item = bot.commitments.find(({ commitmentId }) => commitmentId === input.commitmentId);
       if (!item || !['ready', 'running'].includes(item.status))
@@ -244,7 +243,7 @@ export class BotChildLauncher {
         epoch: 0,
         prompt: childBrief(item, input, workspace),
       };
-      const intent = await this.service.reserveChild(key, child, () => {
+      await this.service.reserveChild(key, child, () => {
         requireHome();
         const current = this.service.peek((record) =>
           record.commitments.find(({ commitmentId }) => commitmentId === item.commitmentId),
@@ -258,7 +257,7 @@ export class BotChildLauncher {
             'The assignment changed. Re-read the commitment before starting a child.',
           );
       });
-      return this.launch(key, intent);
+      return this.launch(key);
     });
   }
 
@@ -273,7 +272,7 @@ export class BotChildLauncher {
     );
     for (const { intent, child } of pending) {
       try {
-        await this.once(intent, () => this.launch(intent, intent));
+        await this.once(intent, () => this.launch(intent));
       } catch (error) {
         await onBlocked(child, error);
       }
@@ -296,8 +295,12 @@ export class BotChildLauncher {
     return outcome;
   }
 
-  private async launch(key: LaunchKey, intent: BotIntent): Promise<ReturnType<typeof result>> {
-    const child = intent.child;
+  private async launch(key: LaunchKey): Promise<ReturnType<typeof result>> {
+    this.requireRunning();
+    const intent = this.service.peek(({ intents }) =>
+      intents.find(({ actionId }) => actionId === key.actionId),
+    );
+    const child = intent?.child;
     if (!child || key.fingerprint !== intent.fingerprint)
       throw new Error('That child launch already has a different brief or route.');
     if (intent.state !== 'queued') return result(child, intent.state);
@@ -322,6 +325,7 @@ export class BotChildLauncher {
       }
     };
     const settle = async (state: 'delivered' | 'unknown' | 'cancelled') => {
+      this.requireRunning();
       await this.service.recordEffect(key, 'queued', state);
       return result(child, state);
     };

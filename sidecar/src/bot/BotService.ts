@@ -520,11 +520,14 @@ export class BotService {
     return value;
   }
 
-  async reserveChild(key: EffectKey, child: BotChildLaunch, requireCurrent: () => void) {
-    const { value } = await this.mutate((draft) => {
+  async reserveChild(
+    key: EffectKey,
+    child: BotChildLaunch,
+    requireCurrent: () => void,
+  ): Promise<void> {
+    await this.mutate((draft) => {
       requireCurrent();
-      const existing = findIntent(draft, key);
-      if (existing) return existing;
+      if (findIntent(draft, key)) return;
       const commitment = draft.commitments.find((item) => item.commitmentId === child.commitmentId);
       if (
         !commitment ||
@@ -546,9 +549,7 @@ export class BotService {
         commitment.changedAt = Date.now();
         commitment.revision += 1;
       }
-      return intent;
     });
-    return value;
   }
 
   async recordEffect(
@@ -568,6 +569,16 @@ export class BotService {
       intent.state = state;
       if (input.result === undefined) delete intent.result;
       else intent.result = input.result;
+      if (state === 'unknown' && intent.child) {
+        const { appSessionId, commitmentId } = intent.child;
+        draft.inbox.push({
+          id: randomUUID(),
+          at: Date.now(),
+          source: 'child',
+          commitmentId,
+          text: `Delivery of the first brief to child ${appSessionId} could not be confirmed. Check the existing child with chat_read and resume that assignment when safe.`,
+        });
+      }
       return intent;
     });
     return value;

@@ -59,7 +59,7 @@ async function startChild(context: HomeToolContext, input: ChildStartInput) {
   requireCurrent();
   const turn = context.turn();
   if (!children || !turn) throw new Error('Start a child from an active Home turn.');
-  return children.start(input, turn.sourceMessageId ?? turn.deliveryId, () => {
+  return children.start(input, () => {
     requireCurrent();
     if (context.turn()?.deliveryId !== turn.deliveryId)
       throw new Error('The Home turn ended before the child was reserved.');
