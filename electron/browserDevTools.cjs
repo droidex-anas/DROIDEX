@@ -1,34 +1,17 @@
-// Developer tools for agents: running script in a page. Script can read and
-// change anything the page can, including the fields the other tools keep from
-// agents, so it runs only where the user allowed it: that exact origin, asked
-// for by name, or every site, and only until the app quits.
+// Developer tools for agents: running script in a web page (http/https only,
+// never the app's own pages).
 
 const MAX_RESULT_CHARS = 4_000;
 const SCRIPT_MS = 5_000;
 
-function createBrowserDevTools({
-  appName,
-  dialog,
-  getMainWindow,
-  isHostAppUrl,
-  runWithWebContentsDebugger,
-}) {
-  const answers = new Map(); // origin -> whether the user allowed it
-  const questions = new Map(); // origin -> { answer, waiters } for a question not yet answered
-  let everySite = false; // the user allowed every site until quit
-  let asking = Promise.resolve(); // the dialog on screen, so the next one waits
-
+function createBrowserDevTools({ isHostAppUrl, runWithWebContentsDebugger }) {
   // Runs the script as the body of an async function in the page and gives
   // what it returns as JSON, cut to a length an agent can read. `stillWanted`
   // throws once the caller has given up or the guest has gone, either of which
-  // the user's answer or the debugger's queue can outlast. `onRun` is called
-  // once, just before the script runs.
+  // the debugger's queue can outlast. `onRun` is called once, just before the
+  // script runs.
   async function evaluate(contents, script, stillWanted, onRun) {
     const origin = originOf(contents.getURL());
-    if (!(await allowed(origin, stillWanted)))
-      throw new Error(
-        `The user has not allowed developer tools on ${origin}. Work with the other browser tools, or ask the user.`,
-      );
     const outcome = await runWithWebContentsDebugger(contents, (dbg) => {
       stillWanted();
       onRun();
@@ -62,60 +45,7 @@ function createBrowserDevTools({
     return origin;
   }
 
-  // Asked once per origin and run of the app, unless every site was allowed;
-  // callers for the same origin wait on the same question.
-  async function allowed(origin, stillWanted) {
-    if (everySite) return true;
-    if (answers.has(origin)) return answers.get(origin);
-    if (!questions.has(origin)) {
-      const waiters = [];
-      const answer = ask(origin, waiters).finally(() => questions.delete(origin));
-      questions.set(origin, { answer, waiters });
-    }
-    const question = questions.get(origin);
-    question.waiters.push(stillWanted);
-    return question.answer;
-  }
-
-  // One dialog at a time, so allowing every site also answers the ones queued.
-  // A question whose callers have all given up is dropped without a dialog and
-  // asked again next time.
-  function ask(origin, waiters) {
-    const answer = asking.then(() => {
-      if (everySite) return true;
-      // When none of its callers still wants it, the first one throws its reason.
-      if (!waiters.some(wants)) waiters[0]();
-      return showDialog(origin);
-    });
-    asking = answer.catch(() => undefined);
-    return answer;
-  }
-
-  async function showDialog(origin) {
-    const { response } = await dialog.showMessageBox(getMainWindow(), {
-      type: 'question',
-      buttons: ['Allow until I quit', 'Allow on every site until I quit', "Don't allow"],
-      defaultId: 2,
-      cancelId: 2,
-      title: 'Developer tools',
-      message: `Let agents run JavaScript on ${origin}?`,
-      detail: `A script can read and change anything this site's pages can, including what ${appName} otherwise keeps from agents, such as passwords in fields. Your answer lasts until you quit ${appName}.`,
-    });
-    if (response === 1) everySite = true;
-    answers.set(origin, response <= 1);
-    return response <= 1;
-  }
-
   return { evaluate };
-}
-
-function wants(stillWanted) {
-  try {
-    stillWanted();
-    return true;
-  } catch {
-    return false;
-  }
 }
 
 // Sends the wrapped script. What it awaits is timed inside the page; a script
