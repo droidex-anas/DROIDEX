@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, statSync } from 'node:fs';
-import { basename, join, resolve } from 'node:path';
+import { basename, isAbsolute, join, resolve } from 'node:path';
 import type {
   ArtifactAuthorKind,
   ArtifactChangeLink,
@@ -42,6 +42,14 @@ import {
   MAX_ARTIFACT_FILE_BYTES,
   type ArtifactOrigin,
 } from './libraryCapture.js';
+import {
+  LibraryAuthorizationError,
+  realOrResolved,
+  resolveAndReadAllowedArtifactPath,
+  URL_SCHEME_PATTERN,
+} from './librarySourcePath.js';
+
+export { LibraryAuthorizationError };
 
 const MAX_READ_TEXT_BYTES = 512 * 1024;
 const SNAPSHOT_ARTIFACT_LIMIT = 1000;
@@ -68,6 +76,33 @@ interface SessionContextRecord {
   createdAt: number;
 }
 
+export type BotArtifactDestination =
+  | {
+      kind: 'new';
+      artifactId: string;
+      writeKey?: string;
+      allowedSourceRoots?: readonly string[];
+    }
+  | {
+      kind: 'version';
+      artifactId: string;
+      expectedVersion: number;
+      writeKey?: string;
+      allowedSourceRoots?: readonly string[];
+    };
+
+export interface BotArtifactMutationAuth {
+  artifactId: string;
+  expectedVersion?: number;
+  writeKey?: string;
+}
+
+export interface BotWriteReceipt {
+  artifact: ArtifactRecord;
+  version: number;
+  contentHash?: string;
+}
+
 export interface SaveArtifactInput {
   capturedAt?: number;
   id?: string;
@@ -88,6 +123,7 @@ export interface SaveArtifactInput {
   designLink?: ArtifactDesignLink;
   changeLink?: ArtifactChangeLink;
   note?: string;
+  botDestination?: BotArtifactDestination;
 }
 
 // A file the user attached to a chat, as captured from the attachments manifest.
@@ -97,6 +133,218 @@ const PROJECT_FILE_SQL = `tags_json LIKE '%"project"%'`;
 const PROJECT_SOURCE_PREFIX = 'capture:artifact:';
 // A folded repeat's id points at the card it joined, so chat cards saved with it still open.
 const FOLDED_PREFIX = 'folded:artifact:';
+const BOT_WRITE_PREFIX = 'bot:write:';
+
+interface RecordedBotWrite {
+  artifactId: string;
+  version: number;
+  contentHash: string | null;
+  fingerprint: string;
+}
+
+function assertNonEmptyId(value: string, label: string): void {
+  if (value.length === 0 || value.trim() !== value) {
+    throw new LibraryAuthorizationError(
+      'invalid-destination',
+      `Bot Library ${label} must be a non-empty identifier without surrounding whitespace.`,
+    );
+  }
+}
+
+function readLocalArtifactFile(filePath: string): Buffer {
+  const stat = statSync(filePath);
+  if (!stat.isFile()) throw new Error('Artifact source path must be a regular file.');
+  if (stat.size > MAX_ARTIFACT_FILE_BYTES) {
+    throw new Error(
+      `File exceeds the ${String(Math.round(MAX_ARTIFACT_FILE_BYTES / (1024 * 1024)))} MB Library artifact limit.`,
+    );
+  }
+  return readFileSync(filePath);
+}
+
+function resolveBotSourceInput(
+  rawSourcePath: string | undefined,
+  allowedSourceRoots: readonly string[] | undefined,
+  needsBytes: boolean,
+): { sourcePath?: string; bytes: Buffer | null } {
+  if (!rawSourcePath) return { bytes: null };
+  if (URL_SCHEME_PATTERN.test(rawSourcePath) || !isAbsolute(rawSourcePath)) {
+    throw new LibraryAuthorizationError(
+      'outside-root',
+      'Access denied: Bot artifact source path must be an absolute local file path.',
+    );
+  }
+  if (allowedSourceRoots !== undefined) {
+    const validated = resolveAndReadAllowedArtifactPath(
+      rawSourcePath,
+      allowedSourceRoots,
+      needsBytes,
+    );
+    return {
+      sourcePath: validated.sourcePath,
+      bytes: needsBytes && validated.bytes !== undefined ? validated.bytes : null,
+    };
+  }
+  const canonical = realOrResolved(rawSourcePath);
+  return {
+    sourcePath: canonical,
+    bytes: needsBytes && existsSync(canonical) ? readLocalArtifactFile(canonical) : null,
+  };
+}
+
+function assertPositiveVersion(value: number, label: string): void {
+  if (!Number.isSafeInteger(value) || value < 1) {
+    throw new LibraryAuthorizationError(
+      'invalid-destination',
+      `Bot Library ${label} must be a positive integer.`,
+    );
+  }
+}
+
+function validateBotDestination(
+  destination: BotArtifactDestination,
+  input: Pick<SaveArtifactInput, 'id' | 'projectId'>,
+): void {
+  assertNonEmptyId(destination.artifactId, 'artifactId');
+  if (destination.writeKey !== undefined) {
+    assertNonEmptyId(destination.writeKey, 'writeKey');
+  }
+  if (destination.kind === 'version') {
+    assertPositiveVersion(destination.expectedVersion, 'expectedVersion');
+  }
+  if (input.id !== undefined && input.id !== destination.artifactId) {
+    throw new LibraryAuthorizationError(
+      'foreign-destination',
+      `Refused Bot Library save: requested artifact "${input.id}" does not match authorized destination "${destination.artifactId}".`,
+    );
+  }
+  if (input.projectId !== undefined) {
+    throw new LibraryAuthorizationError(
+      'foreign-destination',
+      'Refused Bot Library save: Bot writes cannot target a Project Library scope.',
+    );
+  }
+}
+
+function assertNewBotDestinationFree(
+  artifactId: string,
+  rowById: ArtifactRow | undefined,
+  rowByDesign: ArtifactRow | undefined,
+  rowsBySourcePath: readonly ArtifactRow[],
+): void {
+  if (rowById) {
+    throw new LibraryAuthorizationError(
+      'foreign-destination',
+      `Refused Bot Library save: artifact "${artifactId}" already exists.`,
+    );
+  }
+  if (rowByDesign) {
+    throw new LibraryAuthorizationError(
+      'foreign-destination',
+      `Refused Bot Library save: design link resolves to existing artifact "${rowByDesign.id}".`,
+    );
+  }
+  if (rowsBySourcePath.length > 0) {
+    throw new LibraryAuthorizationError(
+      'foreign-destination',
+      `Refused Bot Library save: source path resolves to existing artifact "${rowsBySourcePath[0].id}".`,
+    );
+  }
+}
+
+function assertVersionBotDestinationOwned(
+  destination: Extract<BotArtifactDestination, { kind: 'version' }>,
+  rowById: ArtifactRow | undefined,
+  rowByDesign: ArtifactRow | undefined,
+  rowsBySourcePath: readonly ArtifactRow[],
+): ArtifactRow {
+  if (!rowById) {
+    throw new LibraryAuthorizationError(
+      'foreign-destination',
+      `Refused Bot Library save: authorized artifact "${destination.artifactId}" does not exist.`,
+    );
+  }
+  if (rowById.archived === 1) {
+    throw new LibraryAuthorizationError(
+      'foreign-destination',
+      `Refused Bot Library save: artifact "${destination.artifactId}" is archived.`,
+    );
+  }
+  if (rowById.project_id !== null) {
+    throw new LibraryAuthorizationError(
+      'foreign-destination',
+      `Refused Bot Library save: artifact "${destination.artifactId}" belongs to a Project.`,
+    );
+  }
+  if (rowByDesign && rowByDesign.id !== destination.artifactId) {
+    throw new LibraryAuthorizationError(
+      'foreign-destination',
+      `Refused Bot Library save: design link resolves to foreign artifact "${rowByDesign.id}".`,
+    );
+  }
+  const foreignSource = rowsBySourcePath.find((row) => row.id !== destination.artifactId);
+  if (foreignSource) {
+    throw new LibraryAuthorizationError(
+      'foreign-destination',
+      `Refused Bot Library save: source path resolves to foreign artifact "${foreignSource.id}".`,
+    );
+  }
+  if (
+    rowById.current_version !== destination.expectedVersion ||
+    rowById.version_count !== destination.expectedVersion
+  ) {
+    throw new LibraryAuthorizationError(
+      'stale-version',
+      `Refused Bot Library save: artifact "${destination.artifactId}" is at version ${String(rowById.current_version)}, expected ${String(destination.expectedVersion)}.`,
+    );
+  }
+  return rowById;
+}
+
+function validateBotMutationAuth(auth: BotArtifactMutationAuth): void {
+  assertNonEmptyId(auth.artifactId, 'artifactId');
+  if (auth.expectedVersion !== undefined) {
+    assertPositiveVersion(auth.expectedVersion, 'expectedVersion');
+  }
+  if (auth.writeKey !== undefined) {
+    assertNonEmptyId(auth.writeKey, 'writeKey');
+  }
+}
+
+function botWriteFingerprint(params: {
+  destination: BotArtifactDestination;
+  kind: ArtifactKind;
+  title: string;
+  ext: string;
+  mimeType: string;
+  contentHash: string | null;
+  sourcePath: string | undefined;
+  tags: readonly string[] | undefined;
+  note: string | undefined;
+  designLink: ArtifactDesignLink | undefined;
+  changeLink: ArtifactChangeLink | undefined;
+}): string {
+  return createHash('sha256')
+    .update(
+      JSON.stringify({
+        destinationKind: params.destination.kind,
+        artifactId: params.destination.artifactId,
+        expectedVersion:
+          params.destination.kind === 'version' ? params.destination.expectedVersion : null,
+        kind: params.kind,
+        title: params.title,
+        ext: params.ext,
+        mimeType: params.mimeType,
+        contentHash: params.contentHash,
+        sourcePath: params.sourcePath ?? null,
+        tags: params.tags !== undefined ? normalizeTags(params.tags) : null,
+        note: params.note?.trim() ?? null,
+        designLink: params.designLink ?? null,
+        changeLink: params.changeLink ?? null,
+      }),
+    )
+    .digest('hex');
+}
 
 // A capture's state for one path, kept per owner so each Project deletes only its own card.
 function captureFileKey(path: string, projectId?: string): string {
@@ -675,30 +923,180 @@ export class LibraryService {
 
   // ── Artifacts ──
 
+  private findSourcePathConflicts(
+    rawSourcePath: string,
+    canonicalSourcePath: string,
+  ): ArtifactRow[] {
+    const resolvedRaw = resolve(rawSourcePath);
+    const candidates =
+      resolvedRaw === canonicalSourcePath
+        ? [canonicalSourcePath]
+        : [resolvedRaw, canonicalSourcePath];
+    const matched = new Map<string, ArtifactRow>();
+    const byDirect =
+      candidates.length === 1
+        ? (this.store.db
+            .prepare('SELECT * FROM artifacts WHERE source_path = ? AND archived = 0')
+            .all(candidates[0]) as unknown as ArtifactRow[])
+        : (this.store.db
+            .prepare('SELECT * FROM artifacts WHERE source_path IN (?, ?) AND archived = 0')
+            .all(candidates[0], candidates[1]) as unknown as ArtifactRow[]);
+    for (const row of byDirect) matched.set(row.id, row);
+
+    const foldedSources = this.store.db
+      .prepare('SELECT key, value FROM library_meta WHERE key GLOB ?')
+      .all(`${PROJECT_SOURCE_PREFIX}*`) as unknown as { key: string; value: string }[];
+    for (const { key, value } of foldedSources) {
+      const recordedPath = key.slice(PROJECT_SOURCE_PREFIX.length);
+      if (
+        !candidates.includes(recordedPath) &&
+        realOrResolved(recordedPath) !== canonicalSourcePath
+      ) {
+        continue;
+      }
+      const liveOwner = this.liveId(value);
+      if (matched.has(liveOwner)) continue;
+      const ownerRow = this.store.db
+        .prepare('SELECT * FROM artifacts WHERE id = ? AND archived = 0')
+        .get(liveOwner) as ArtifactRow | undefined;
+      if (ownerRow) matched.set(ownerRow.id, ownerRow);
+    }
+
+    // Catch symlink or platform-alias (e.g. /var vs /private/var) paths that resolve to the same file.
+    const withSource = this.store.db
+      .prepare('SELECT * FROM artifacts WHERE source_path IS NOT NULL AND archived = 0')
+      .all() as unknown as ArtifactRow[];
+    for (const row of withSource) {
+      if (matched.has(row.id) || !row.source_path) continue;
+      if (realOrResolved(row.source_path) === canonicalSourcePath) {
+        matched.set(row.id, row);
+      }
+    }
+    return [...matched.values()];
+  }
+
+  private resolveAndAuthorizeBotDestination(
+    destination: BotArtifactDestination,
+    input: SaveArtifactInput,
+    rawSourcePath: string | undefined,
+    canonicalSourcePath: string | undefined,
+  ): ArtifactRow | undefined {
+    const liveTargetId = this.liveId(destination.artifactId);
+    if (liveTargetId !== destination.artifactId) {
+      throw new LibraryAuthorizationError(
+        'foreign-destination',
+        `Refused Bot Library save: artifact "${destination.artifactId}" resolves to folded artifact "${liveTargetId}".`,
+      );
+    }
+
+    const rowById = this.store.db
+      .prepare('SELECT * FROM artifacts WHERE id = ?')
+      .get(destination.artifactId) as ArtifactRow | undefined;
+    const rawDesignRow = input.designLink ? this.designRow(input.designLink) : undefined;
+    const rowByDesign = rawDesignRow && !rawDesignRow.archived ? rawDesignRow : undefined;
+    const rowsBySourcePath =
+      rawSourcePath && canonicalSourcePath
+        ? this.findSourcePathConflicts(rawSourcePath, canonicalSourcePath)
+        : [];
+
+    if (destination.kind === 'new') {
+      assertNewBotDestinationFree(destination.artifactId, rowById, rowByDesign, rowsBySourcePath);
+      return undefined;
+    }
+    return assertVersionBotDestinationOwned(destination, rowById, rowByDesign, rowsBySourcePath);
+  }
+
+  reconcileBotWrite(destination: BotArtifactDestination): BotWriteReceipt | undefined {
+    validateBotDestination(destination, {});
+    if (destination.writeKey !== undefined) {
+      const recorded = parseJson<RecordedBotWrite | undefined>(
+        this.metaValue(`${BOT_WRITE_PREFIX}${destination.writeKey}`),
+        undefined,
+      );
+      if (!recorded) return undefined;
+      if (recorded.artifactId !== destination.artifactId) {
+        throw new LibraryAuthorizationError(
+          'conflict',
+          `Bot writeKey "${destination.writeKey}" belongs to artifact "${recorded.artifactId}", not "${destination.artifactId}".`,
+        );
+      }
+      const row = this.store.db
+        .prepare('SELECT * FROM artifacts WHERE id = ?')
+        .get(recorded.artifactId) as ArtifactRow | undefined;
+      const versionRow = this.store.db
+        .prepare(
+          'SELECT version, content_hash FROM artifact_versions WHERE artifact_id = ? AND version = ?',
+        )
+        .get(recorded.artifactId, recorded.version) as
+        | { version: number; content_hash: string | null }
+        | undefined;
+      if (!row || !versionRow) return undefined;
+      const contentHash = versionRow.content_hash ?? recorded.contentHash;
+      return {
+        artifact: rowToArtifact(row),
+        version: recorded.version,
+        ...(contentHash ? { contentHash } : {}),
+      };
+    }
+
+    if (this.liveId(destination.artifactId) !== destination.artifactId) return undefined;
+    const targetVersion = destination.kind === 'new' ? 1 : destination.expectedVersion + 1;
+    const row = this.store.db
+      .prepare('SELECT * FROM artifacts WHERE id = ? AND project_id IS NULL')
+      .get(destination.artifactId) as ArtifactRow | undefined;
+    if (!row) return undefined;
+    const versionRow = this.store.db
+      .prepare(
+        'SELECT version, content_hash FROM artifact_versions WHERE artifact_id = ? AND version = ?',
+      )
+      .get(destination.artifactId, targetVersion) as
+      | { version: number; content_hash: string | null }
+      | undefined;
+    if (!versionRow) return undefined;
+    return {
+      artifact: rowToArtifact(row),
+      version: targetVersion,
+      ...(versionRow.content_hash ? { contentHash: versionRow.content_hash } : {}),
+    };
+  }
+
   saveArtifact(
     input: SaveArtifactInput,
     knownHash?: string,
     projectCapture = false,
   ): ArtifactRecord {
+    const botDestination = input.botDestination;
+    if (botDestination) {
+      validateBotDestination(botDestination, input);
+    }
+
     const now = input.capturedAt ?? Date.now();
     let bytes: Buffer | null = null;
     const rawSourcePath = input.sourcePath?.trim();
-    const normalizedSourcePath =
-      rawSourcePath && !/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(rawSourcePath)
-        ? resolve(rawSourcePath)
-        : undefined;
+    let normalizedSourcePath: string | undefined;
 
-    if (input.content !== undefined) {
-      bytes = Buffer.isBuffer(input.content) ? input.content : Buffer.from(input.content, 'utf8');
-    } else if (normalizedSourcePath && existsSync(normalizedSourcePath)) {
-      const stat = statSync(normalizedSourcePath);
-      if (!stat.isFile()) throw new Error('Artifact source path must be a regular file.');
-      if (stat.size > MAX_ARTIFACT_FILE_BYTES) {
-        throw new Error(
-          `File exceeds the ${String(Math.round(MAX_ARTIFACT_FILE_BYTES / (1024 * 1024)))} MB Library artifact limit.`,
-        );
+    if (botDestination) {
+      const resolvedBotSource = resolveBotSourceInput(
+        rawSourcePath,
+        botDestination.allowedSourceRoots,
+        input.content === undefined,
+      );
+      normalizedSourcePath = resolvedBotSource.sourcePath;
+      bytes = resolvedBotSource.bytes;
+      if (input.content !== undefined) {
+        bytes = Buffer.isBuffer(input.content) ? input.content : Buffer.from(input.content, 'utf8');
       }
-      bytes = readFileSync(normalizedSourcePath);
+    } else {
+      normalizedSourcePath =
+        rawSourcePath && !URL_SCHEME_PATTERN.test(rawSourcePath)
+          ? resolve(rawSourcePath)
+          : undefined;
+
+      if (input.content !== undefined) {
+        bytes = Buffer.isBuffer(input.content) ? input.content : Buffer.from(input.content, 'utf8');
+      } else if (normalizedSourcePath && existsSync(normalizedSourcePath)) {
+        bytes = readLocalArtifactFile(normalizedSourcePath);
+      }
     }
 
     const kind: ArtifactKind =
@@ -717,32 +1115,15 @@ export class LibraryService {
     const mimeType = inferred.mimeType;
     const ext = input.ext ?? inferred.ext;
 
-    const stored = bytes ? this.objects.put(bytes, ext, knownHash) : null;
+    const contentHash = bytes
+      ? (knownHash ?? createHash('sha256').update(bytes).digest('hex'))
+      : null;
     const previewText = bytes
       ? buildPreviewText(bytes, mimeType, ext)
       : input.designLink
         ? `${input.designLink.frameName}${input.designLink.revision ? ` (${input.designLink.revision})` : ''}`
         : (input.changeLink?.summary ?? input.changeLink?.branch ?? '');
-    const sizeBytes = stored?.sizeBytes ?? 0;
-
-    // Locate existing artifact to add a new version if saving to same id, same Canvas frame, or same sourcePath.
-    let existing: ArtifactRow | undefined;
-    if (input.id) {
-      existing = this.store.db.prepare('SELECT * FROM artifacts WHERE id = ?').get(input.id) as
-        | ArtifactRow
-        | undefined;
-    }
-    if (!existing && input.designLink) {
-      existing = this.designRow(input.designLink);
-      if (existing?.archived) existing = undefined;
-    }
-    if (!existing && normalizedSourcePath) {
-      existing = this.store.db
-        .prepare(
-          'SELECT * FROM artifacts WHERE source_path = ? AND project_id IS ? AND archived = 0 ORDER BY updated_at DESC LIMIT 1',
-        )
-        .get(normalizedSourcePath, input.projectId ?? null) as ArtifactRow | undefined;
-    }
+    const sizeBytes = bytes?.byteLength ?? 0;
 
     const title = (
       input.title || (normalizedSourcePath ? basename(normalizedSourcePath) : 'Untitled')
@@ -750,15 +1131,123 @@ export class LibraryService {
       .trim()
       .slice(0, 160);
     const authorKind: ArtifactAuthorKind = input.authorKind ?? 'user';
+    const writeFingerprint =
+      botDestination?.writeKey !== undefined
+        ? botWriteFingerprint({
+            destination: botDestination,
+            kind,
+            title,
+            ext,
+            mimeType,
+            contentHash,
+            sourcePath: normalizedSourcePath,
+            tags: input.tags,
+            note: input.note,
+            designLink: input.designLink,
+            changeLink: input.changeLink,
+          })
+        : undefined;
 
     const saved = this.store.transaction(() => {
+      let existing: ArtifactRow | undefined;
+      if (botDestination) {
+        if (botDestination.writeKey !== undefined) {
+          const recorded = parseJson<RecordedBotWrite | undefined>(
+            this.metaValue(`${BOT_WRITE_PREFIX}${botDestination.writeKey}`),
+            undefined,
+          );
+          if (recorded) {
+            if (
+              recorded.artifactId !== botDestination.artifactId ||
+              recorded.fingerprint !== writeFingerprint
+            ) {
+              throw new LibraryAuthorizationError(
+                'conflict',
+                `Refused Bot Library save: writeKey "${botDestination.writeKey}" was already committed for a different write.`,
+              );
+            }
+            const committedRow = this.store.db
+              .prepare('SELECT * FROM artifacts WHERE id = ?')
+              .get(recorded.artifactId) as ArtifactRow | undefined;
+            const committedVersion = this.store.db
+              .prepare(
+                'SELECT version FROM artifact_versions WHERE artifact_id = ? AND version = ?',
+              )
+              .get(recorded.artifactId, recorded.version);
+            if (
+              !committedRow ||
+              !committedVersion ||
+              committedRow.current_version !== recorded.version
+            ) {
+              throw new LibraryAuthorizationError(
+                'stale-version',
+                `Refused Bot Library retry: committed artifact "${recorded.artifactId}" is no longer at version ${String(recorded.version)}.`,
+              );
+            }
+            return { artifact: rowToArtifact(committedRow), replayed: true };
+          }
+        }
+        existing = this.resolveAndAuthorizeBotDestination(
+          botDestination,
+          input,
+          rawSourcePath,
+          normalizedSourcePath,
+        );
+      } else {
+        // Locate existing artifact to add a new version if saving to same id, same Canvas frame, or same sourcePath.
+        if (input.id) {
+          existing = this.store.db.prepare('SELECT * FROM artifacts WHERE id = ?').get(input.id) as
+            | ArtifactRow
+            | undefined;
+        }
+        if (!existing && input.designLink) {
+          existing = this.designRow(input.designLink);
+          if (existing?.archived) existing = undefined;
+        }
+        if (!existing && normalizedSourcePath) {
+          existing = this.store.db
+            .prepare(
+              'SELECT * FROM artifacts WHERE source_path = ? AND project_id IS ? AND archived = 0 ORDER BY updated_at DESC LIMIT 1',
+            )
+            .get(normalizedSourcePath, input.projectId ?? null) as ArtifactRow | undefined;
+        }
+      }
+
+      const inheritedType =
+        existing &&
+        input.kind === undefined &&
+        input.mimeType === undefined &&
+        input.ext === undefined &&
+        !normalizedSourcePath
+          ? { mimeType: existing.mime_type, ext: existing.ext }
+          : undefined;
+      const effectiveMimeType = inheritedType?.mimeType ?? mimeType;
+      const effectiveExt = inheritedType?.ext ?? ext;
+      const effectivePreviewText =
+        inheritedType && bytes
+          ? buildPreviewText(bytes, effectiveMimeType, effectiveExt)
+          : previewText;
+
+      const stored = bytes ? this.objects.put(bytes, effectiveExt, contentHash ?? undefined) : null;
+      const recordBotWrite = (artifact: ArtifactRecord) => {
+        if (botDestination?.writeKey !== undefined && writeFingerprint !== undefined) {
+          const receipt: RecordedBotWrite = {
+            artifactId: artifact.id,
+            version: artifact.currentVersion,
+            contentHash: artifact.contentHash ?? null,
+            fingerprint: writeFingerprint,
+          };
+          this.setMetaKey(`${BOT_WRITE_PREFIX}${botDestination.writeKey}`, JSON.stringify(receipt));
+        }
+      };
+
       if (existing) {
         // Avoid redundant duplicate version when content hash & design revision are identical.
         const existingDesign = parseJson<ArtifactDesignLink | undefined>(
           existing.design_link_json,
           undefined,
         );
-        const nextExt = stored !== null ? ext : existing.ext;
+        const nextExt = stored !== null ? effectiveExt : existing.ext;
         const unchangedBytes =
           stored !== null &&
           existing.content_hash !== null &&
@@ -782,7 +1271,9 @@ export class LibraryService {
             .prepare('SELECT * FROM artifacts WHERE id = ?')
             .get(existing.id) as unknown as ArtifactRow;
           this.syncArtifactFts(refreshed);
-          return rowToArtifact(refreshed);
+          const artifact = rowToArtifact(refreshed);
+          recordBotWrite(artifact);
+          return { artifact, replayed: false };
         }
 
         const nextVersion = existing.version_count + 1;
@@ -815,9 +1306,9 @@ export class LibraryService {
             nextVersion,
             stored?.contentHash ?? null,
             sizeBytes,
-            mimeType,
-            ext,
-            previewText,
+            effectiveMimeType,
+            effectiveExt,
+            effectivePreviewText,
             input.designLink ? JSON.stringify(input.designLink) : existing.design_link_json,
             input.changeLink ? JSON.stringify(input.changeLink) : existing.change_link_json,
             input.note?.trim() ?? null,
@@ -832,7 +1323,9 @@ export class LibraryService {
           this.store.db
             .prepare('UPDATE artifacts SET version_count = ? WHERE id = ?')
             .run(nextVersion, existing.id);
-          return rowToArtifact({ ...existing, version_count: nextVersion });
+          const artifact = rowToArtifact({ ...existing, version_count: nextVersion });
+          recordBotWrite(artifact);
+          return { artifact, replayed: false };
         }
 
         this.store.db
@@ -848,12 +1341,12 @@ export class LibraryService {
           )
           .run(
             title || existing.title,
-            mimeType,
+            effectiveMimeType,
             nextExt,
             sizeBytes,
             stored?.contentHash ?? existing.content_hash,
             JSON.stringify(mergedTags),
-            previewText,
+            effectivePreviewText,
             input.designLink ? JSON.stringify(input.designLink) : existing.design_link_json,
             input.changeLink ? JSON.stringify(input.changeLink) : existing.change_link_json,
             nextVersion,
@@ -873,10 +1366,12 @@ export class LibraryService {
           .prepare('SELECT * FROM artifacts WHERE id = ?')
           .get(existing.id) as unknown as ArtifactRow;
         this.syncArtifactFts(refreshed);
-        return rowToArtifact(refreshed);
+        const artifact = rowToArtifact(refreshed);
+        recordBotWrite(artifact);
+        return { artifact, replayed: false };
       }
 
-      const id = input.id ?? randomUUID();
+      const id = botDestination?.artifactId ?? input.id ?? randomUUID();
       const tags = normalizeTags(input.tags);
       const designJson = input.designLink ? JSON.stringify(input.designLink) : null;
       const changeJson = input.changeLink ? JSON.stringify(input.changeLink) : null;
@@ -939,11 +1434,13 @@ export class LibraryService {
         .prepare('SELECT * FROM artifacts WHERE id = ?')
         .get(id) as unknown as ArtifactRow;
       this.syncArtifactFts(created);
-      return rowToArtifact(created);
+      const artifact = rowToArtifact(created);
+      recordBotWrite(artifact);
+      return { artifact, replayed: false };
     });
 
-    this.notifyChanged();
-    return saved;
+    if (!saved.replayed) this.notifyChanged();
+    return saved.artifact;
   }
 
   captureSource(path: string, signature: string, input: SaveArtifactInput) {
@@ -1212,12 +1709,56 @@ export class LibraryService {
     archived?: boolean;
     note?: string;
     restoreVersion?: number;
+    botAuthorization?: BotArtifactMutationAuth;
   }): ArtifactRecord {
-    input = { ...input, id: this.liveId(input.id) };
+    const botAuth = input.botAuthorization;
+    const requestedId = input.id;
+    const resolvedId = this.liveId(requestedId);
+    if (botAuth) {
+      validateBotMutationAuth(botAuth);
+      if (resolvedId !== requestedId || resolvedId !== botAuth.artifactId) {
+        throw new LibraryAuthorizationError(
+          'foreign-destination',
+          `Refused Bot Library update: artifact "${requestedId}" does not match authorized artifact "${botAuth.artifactId}".`,
+        );
+      }
+    }
+    input = { ...input, id: resolvedId };
     const existing = this.store.db.prepare('SELECT * FROM artifacts WHERE id = ?').get(input.id) as
       | ArtifactRow
       | undefined;
-    if (!existing) throw new Error('Artifact not found.');
+    if (!existing) {
+      if (botAuth) {
+        throw new LibraryAuthorizationError(
+          'foreign-destination',
+          `Refused Bot Library update: artifact "${input.id}" does not exist.`,
+        );
+      }
+      throw new Error('Artifact not found.');
+    }
+    if (botAuth) {
+      if (existing.project_id !== null) {
+        throw new LibraryAuthorizationError(
+          'foreign-destination',
+          `Refused Bot Library update: artifact "${existing.id}" belongs to a Project.`,
+        );
+      }
+      if (existing.archived === 1) {
+        throw new LibraryAuthorizationError(
+          'foreign-destination',
+          `Refused Bot Library update: artifact "${existing.id}" is archived.`,
+        );
+      }
+    }
+
+    const versionBotDestination: BotArtifactDestination | undefined = botAuth
+      ? {
+          kind: 'version',
+          artifactId: botAuth.artifactId,
+          expectedVersion: botAuth.expectedVersion ?? existing.current_version,
+          ...(botAuth.writeKey !== undefined ? { writeKey: botAuth.writeKey } : {}),
+        }
+      : undefined;
 
     if (input.restoreVersion !== undefined) {
       const target = this.store.db
@@ -1239,9 +1780,10 @@ export class LibraryService {
         content: restoredBytes ?? undefined,
         mimeType: target.mime_type,
         ext: targetExt,
-        authorKind: 'user',
+        authorKind: botAuth ? 'agent' : 'user',
         note: `Restored from v${String(target.version)}`,
         tags: input.tags,
+        ...(versionBotDestination ? { botDestination: versionBotDestination } : {}),
       });
     }
 
@@ -1253,29 +1795,51 @@ export class LibraryService {
         content: input.content,
         mimeType: existing.mime_type,
         ext: existing.ext,
-        authorKind: 'user',
+        authorKind: botAuth ? 'agent' : 'user',
         note: input.note ?? 'Edited in Library',
         tags: input.tags,
+        ...(versionBotDestination ? { botDestination: versionBotDestination } : {}),
       });
     }
 
     const now = Date.now();
-    const nextTitle = input.title !== undefined ? input.title.trim().slice(0, 160) : existing.title;
-    const nextTags =
-      input.tags !== undefined ? JSON.stringify(normalizeTags(input.tags)) : existing.tags_json;
-    const nextPinned = input.pinned !== undefined ? (input.pinned ? 1 : 0) : existing.pinned;
-    const nextArchived =
-      input.archived !== undefined ? (input.archived ? 1 : 0) : existing.archived;
-
     const updated = this.store.transaction(() => {
+      const current = this.store.db
+        .prepare('SELECT * FROM artifacts WHERE id = ?')
+        .get(existing.id) as ArtifactRow | undefined;
+      if (!current) throw new Error('Artifact not found.');
+      if (botAuth) {
+        if (current.project_id !== null || current.archived === 1) {
+          throw new LibraryAuthorizationError(
+            'foreign-destination',
+            `Refused Bot Library update: artifact "${current.id}" is not writable by Bot.`,
+          );
+        }
+        if (
+          botAuth.expectedVersion !== undefined &&
+          current.current_version !== botAuth.expectedVersion
+        ) {
+          throw new LibraryAuthorizationError(
+            'stale-version',
+            `Refused Bot Library update: artifact "${current.id}" is at version ${String(current.current_version)}, expected ${String(botAuth.expectedVersion)}.`,
+          );
+        }
+      }
+      const nextTitle =
+        input.title !== undefined ? input.title.trim().slice(0, 160) : current.title;
+      const nextTags =
+        input.tags !== undefined ? JSON.stringify(normalizeTags(input.tags)) : current.tags_json;
+      const nextPinned = input.pinned !== undefined ? (input.pinned ? 1 : 0) : current.pinned;
+      const nextArchived =
+        input.archived !== undefined ? (input.archived ? 1 : 0) : current.archived;
       this.store.db
         .prepare(
           `UPDATE artifacts SET title = ?, tags_json = ?, pinned = ?, archived = ?, updated_at = ? WHERE id = ?`,
         )
-        .run(nextTitle || existing.title, nextTags, nextPinned, nextArchived, now, existing.id);
+        .run(nextTitle || current.title, nextTags, nextPinned, nextArchived, now, current.id);
       const row = this.store.db
         .prepare('SELECT * FROM artifacts WHERE id = ?')
-        .get(existing.id) as unknown as ArtifactRow;
+        .get(current.id) as unknown as ArtifactRow;
       this.syncArtifactFts(row);
       return rowToArtifact(row);
     });
@@ -1283,11 +1847,48 @@ export class LibraryService {
     return updated;
   }
 
-  deleteArtifact(id: string): boolean {
+  deleteArtifact(id: string, botAuthorization?: BotArtifactMutationAuth): boolean {
+    if (botAuthorization) {
+      validateBotMutationAuth(botAuthorization);
+    }
     const deleted = this.store.transaction(() => {
+      if (botAuthorization) {
+        const resolvedId = this.liveId(id);
+        if (resolvedId !== id || resolvedId !== botAuthorization.artifactId) {
+          throw new LibraryAuthorizationError(
+            'foreign-destination',
+            `Refused Bot Library delete: artifact "${id}" does not match authorized artifact "${botAuthorization.artifactId}".`,
+          );
+        }
+      }
       const row = this.store.db
-        .prepare('SELECT source_path, project_id, design_link_json FROM artifacts WHERE id = ?')
+        .prepare(
+          'SELECT source_path, project_id, design_link_json, current_version FROM artifacts WHERE id = ?',
+        )
         .get(id);
+      if (botAuthorization) {
+        if (!row) {
+          throw new LibraryAuthorizationError(
+            'foreign-destination',
+            `Refused Bot Library delete: artifact "${id}" does not exist.`,
+          );
+        }
+        if (typeof row.project_id === 'string') {
+          throw new LibraryAuthorizationError(
+            'foreign-destination',
+            `Refused Bot Library delete: artifact "${id}" belongs to a Project.`,
+          );
+        }
+        if (
+          botAuthorization.expectedVersion !== undefined &&
+          row.current_version !== botAuthorization.expectedVersion
+        ) {
+          throw new LibraryAuthorizationError(
+            'stale-version',
+            `Refused Bot Library delete: artifact "${id}" is at version ${String(row.current_version)}, expected ${String(botAuthorization.expectedVersion)}.`,
+          );
+        }
+      }
       const projectId = typeof row?.project_id === 'string' ? row.project_id : undefined;
       if (typeof row?.source_path === 'string')
         this.setMetaKey(captureFileKey(row.source_path, projectId), 'deleted');
@@ -1404,6 +2005,9 @@ export class LibraryService {
 
     const targetVersionNum = version ?? row.current_version;
     const targetVersionRow = versionRows.find((v) => v.version === targetVersionNum);
+    if (version !== undefined && !targetVersionRow) {
+      throw new Error(`Version v${String(version)} not found.`);
+    }
 
     const hash = targetVersionRow?.content_hash ?? row.content_hash;
     const mimeType = targetVersionRow?.mime_type ?? row.mime_type;
@@ -1458,6 +2062,7 @@ export class LibraryService {
             .prepare('SELECT * FROM artifact_versions WHERE artifact_id = ? AND version = ?')
             .get(id, version) as ArtifactVersionRow | undefined)
         : undefined;
+    if (version !== undefined && !targetRow) return null;
     const hash = targetRow?.content_hash ?? row.content_hash;
     if (!hash) return null;
     const ext = versionExt(targetRow, row);
