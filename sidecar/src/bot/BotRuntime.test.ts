@@ -89,7 +89,11 @@ interface Turn {
 
 // Sessions as SessionManager would give them: each delivery is accepted and
 // its turn runs until the test ends it.
-function fakeHost(sessions = new Set<string>(), opened: (id: string) => void = () => undefined) {
+function fakeHost(
+  sessions = new Set<string>(),
+  opened: (id: string) => void = () => undefined,
+  providers = catalog,
+) {
   const turns: Turn[] = [];
   const created: { command: SessionCreateCommand; id: string; launch: AutomaticSessionLaunch }[] =
     [];
@@ -104,7 +108,7 @@ function fakeHost(sessions = new Set<string>(), opened: (id: string) => void = (
   };
   const host: BotHomeHost = {
     whenSessionsKnown: () => Promise.resolve(),
-    catalog: () => Promise.resolve(catalog),
+    catalog: () => Promise.resolve(providers),
     canRunHome: () => Promise.resolve(true),
     homeFolder: () => Promise.resolve('/bot-home'),
     reserve: () => () => undefined,
@@ -190,6 +194,41 @@ test('bot.open gives Home a segment on the first signed-in harness without a mod
   assert.equal(turns[2]?.prompt, 'Thanks');
   turns[2]?.end();
   await until(() => !service.snapshot().home.busy && service.snapshot().home.queued.length === 0);
+});
+
+test('with only Droid signed in, bot.open gives Home a Droid segment and the first message launches it', async (t) => {
+  const { service } = await openService(t);
+  const droidOnly: ProviderStatus[] = [
+    { ...catalog[0], readiness: 'unauthenticated' },
+    { ...catalog[1], readiness: 'unauthenticated' },
+    {
+      provider: 'droid',
+      readiness: 'ready',
+      defaultModelId: 'glm-5',
+      models: [{ id: 'glm-5', displayName: 'GLM 5', isCustom: false }],
+    },
+  ];
+  const { host, turns, created } = fakeHost(
+    undefined,
+    (id) => runtime.serve(id, 'home'),
+    droidOnly,
+  );
+  const runtime = new BotRuntime(service, host);
+  t.after(() => {
+    runtime.stop();
+  });
+
+  const { home } = await runtime.open();
+  assert.deepEqual(home.settings, { login: { provider: 'droid' }, modelId: 'glm-5' });
+  assert.ok(home.activeAppSessionId);
+
+  await runtime.send('Check the release notes');
+  await until(() => turns.length === 1);
+  assert.equal(created[0]?.id, home.activeAppSessionId);
+  assert.equal(created[0].command.provider, 'droid');
+  assert.equal(created[0].launch.botTools, botToolSet('home'));
+  turns[0]?.end();
+  await until(() => !service.snapshot().home.busy);
 });
 
 test("the user's messages go before background updates, each in a turn of its own", async (t) => {

@@ -684,7 +684,8 @@ export class SessionLifecycle {
       primary: launch.primary,
       compactionModel: launch.compactionModel,
       agents: launch.agents,
-      autonomy: launch.autonomy,
+      // What the provider runs with: a Droid Bot session is held at Off whatever was asked.
+      autonomy: providerSession.autonomy,
       provider: launch.kind,
       ...(providerSession.resumeId ? { resumeId: providerSession.resumeId } : {}),
       ...(providerSession.canvasTools ? { canvasTools: providerSession.canvasTools } : {}),

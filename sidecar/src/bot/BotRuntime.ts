@@ -40,7 +40,7 @@ import {
 import { childToolHandlers } from './childTools.js';
 
 /** Home runs on the first of these that is signed in, in this order. */
-const HOME_HARNESSES = ['codex', 'claude'] as const;
+const HOME_HARNESSES = ['codex', 'claude', 'droid'] as const;
 const COALESCE_MS = 500;
 const BUSY_RETRY_MS = 5_000;
 const UNAVAILABLE_RETRY_MS = 30_000;

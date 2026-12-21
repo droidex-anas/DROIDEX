@@ -20,6 +20,7 @@ import { SessionModelSettings } from './SessionModelSettings.js';
 import type {
   DelegatedTurnEnd,
   Provider,
+  ProviderOpenInput,
   ProviderResumeInput,
   ProviderProcess,
 } from './providers/session.js';
@@ -3020,6 +3021,21 @@ test('a steer pending across provider adoption cannot lease the replacement turn
   assert.equal(h.canvasTurns.activeScope('adopted-steer')?.scopeId, next.scopeId);
   nextGate.resolve();
   await sending;
+});
+
+test('a new chat is recorded at the autonomy its provider confirmed, not the one asked for', async () => {
+  const h = createHarness();
+  queueCreate(h, 'held-off');
+  // As Droid does for a Bot session: whatever is asked, it runs at Off.
+  const droid = new DroidProvider(h.runtime, () => undefined);
+  h.setProvider(
+    Object.assign(Object.create(droid) as DroidProvider, {
+      create: (input: ProviderOpenInput) => droid.create({ ...input, autonomy: 'off' }),
+    }),
+  );
+  await h.lifecycle.create({ ...createCommand(), autonomy: 'high' });
+  assert.equal(h.registry.getCanonicalSummary('held-off')?.autonomy, 'off');
+  await h.lifecycle.closeAll();
 });
 
 test("delegated notifications preserve a running typed turn's leases and interrupt state", async () => {

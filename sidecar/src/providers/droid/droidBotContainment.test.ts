@@ -94,7 +94,8 @@ test('a Bot reader on Droid Alt opens fenced and contained on create and on resu
   };
   const contained = { restrictToolIds: DROID_BOT_TOOL_IDS };
 
-  await open('reader');
+  // Asked for High, the session reports the Off it runs with.
+  assert.equal((await open('reader')).autonomy, 'off');
   const created = runtime.createCalls[0];
   assert.equal(created?.autonomyLevel, 'off');
   assert.equal(created.fencedFolder, cwd);
