@@ -1351,7 +1351,8 @@ function ensurePersistedSystemPromptAppend(home: string, sessionId: string, appe
 // and to hold a session to its restricted tools across loads.
 const FOLDER_TRUST_DROID = '1.38.0';
 
-async function requireFolderTrustDroid(): Promise<void> {
+/** Whether the installed Droid can hold a Bot chat to its folder and tools. */
+export async function droidRunsBot(): Promise<boolean> {
   const { execPath, execArgs } = buildDroidInvocation(['--version']);
   const stdout = await new Promise<string>((done) => {
     execFile(execPath, execArgs, { timeout: 8000, env: childEnv() }, (_error, out) => {
@@ -1359,7 +1360,13 @@ async function requireFolderTrustDroid(): Promise<void> {
     });
   });
   const version = /\d+\.\d+\.\d+/.exec(stdout)?.[0];
-  if (!version || version.localeCompare(FOLDER_TRUST_DROID, 'en', { numeric: true }) < 0)
+  return (
+    version !== undefined && version.localeCompare(FOLDER_TRUST_DROID, 'en', { numeric: true }) >= 0
+  );
+}
+
+async function requireFolderTrustDroid(): Promise<void> {
+  if (!(await droidRunsBot()))
     throw new Error(
       `A Bot chat on Droid needs Droid ${FOLDER_TRUST_DROID} or later. Update Droid and retry.`,
     );

@@ -11,6 +11,7 @@ import type { HarnessLimitRow } from '../providers/harnessLimits.js';
 import type { ProviderResumeInput } from '../providers/session.js';
 import type { DeliveryReconciliation } from '../sessionAutomationDelivery.js';
 import type { AutomaticSessionLaunch, SessionCreateCommand } from '../SessionLifecycle.js';
+import type { SessionManager } from '../SessionManager.js';
 import { persistTestSummaries } from '../testing/historyPersistenceFixture.js';
 import { createHarness, summary } from '../testing/sessionLifecycleHarness.js';
 import {
@@ -35,6 +36,17 @@ const catalog: ProviderStatus[] = [
       { id: 'sonnet', displayName: 'Sonnet', isCustom: false },
       { id: 'opus', displayName: 'Opus', isCustom: false, defaultReasoningEffort: 'high' },
     ],
+  },
+];
+
+const droidOnly: ProviderStatus[] = [
+  { ...catalog[0], readiness: 'unauthenticated' },
+  { ...catalog[1], readiness: 'unauthenticated' },
+  {
+    provider: 'droid',
+    readiness: 'ready',
+    defaultModelId: 'glm-5',
+    models: [{ id: 'glm-5', displayName: 'GLM 5', isCustom: false }],
   },
 ];
 
@@ -198,16 +210,6 @@ test('bot.open gives Home a segment on the first signed-in harness without a mod
 
 test('with only Droid signed in, bot.open gives Home a Droid segment and the first message launches it', async (t) => {
   const { service } = await openService(t);
-  const droidOnly: ProviderStatus[] = [
-    { ...catalog[0], readiness: 'unauthenticated' },
-    { ...catalog[1], readiness: 'unauthenticated' },
-    {
-      provider: 'droid',
-      readiness: 'ready',
-      defaultModelId: 'glm-5',
-      models: [{ id: 'glm-5', displayName: 'GLM 5', isCustom: false }],
-    },
-  ];
   const { host, turns, created } = fakeHost(
     undefined,
     (id) => runtime.serve(id, 'home'),
@@ -229,6 +231,34 @@ test('with only Droid signed in, bot.open gives Home a Droid segment and the fir
   assert.equal(created[0].launch.botTools, botToolSet('home'));
   turns[0]?.end();
   await until(() => !service.snapshot().home.busy);
+});
+
+test('Home passes over a Droid older than 1.38.0, which cannot hold a Bot chat to its folder', async (t) => {
+  const folder = await mkdtemp(join(tmpdir(), 'droidex-old-droid-'));
+  const droid = join(folder, 'droid');
+  const previous = process.env.DROID_PATH;
+  process.env.DROID_PATH = droid;
+  t.after(async () => {
+    if (previous === undefined) delete process.env.DROID_PATH;
+    else process.env.DROID_PATH = previous;
+    await rm(folder, { recursive: true, force: true });
+  });
+  const { canRunHome } = sessionManagerHomeHost({} as SessionManager);
+
+  for (const [version, opensHome] of [
+    ['1.37.9', false],
+    ['1.38.0', true],
+  ] as const) {
+    writeFileSync(droid, `#!/bin/sh\necho ${version}\n`, { mode: 0o755 });
+    const { service } = await openService(t);
+    const runtime = new BotRuntime(service, {
+      ...fakeHost(undefined, undefined, droidOnly).host,
+      canRunHome,
+    });
+    const { home } = await runtime.open();
+    runtime.stop();
+    assert.equal(home.settings?.login.provider === 'droid', opensHome, version);
+  }
 });
 
 test("the user's messages go before background updates, each in a turn of its own", async (t) => {
