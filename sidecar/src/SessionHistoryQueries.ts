@@ -10,6 +10,7 @@ import type {
 import { loadSessionTranscriptWindow, resolveSessionChain } from './history.js';
 import { isHistorySearchUnavailableError } from './historySearchSchema.js';
 import { errMsg } from './errors.js';
+import { MANAGED_BY_BOT } from './ownedSession.js';
 import {
   buildImportedProviderTranscript,
   listNativeSessions,
@@ -28,6 +29,8 @@ type Emit = (event: ServerEvent) => void;
 export interface SessionHistoryQueriesDependencies {
   searchSessions: (query: string, isStale?: () => boolean) => Promise<HistorySearchReply>;
   resolveSummary: (appSessionId: string) => SessionSummary | undefined;
+  /** Bot chats stay out of ordinary search, native listing and import. */
+  isBotSession: (appSessionId: string) => boolean;
   whenBootReconciled: () => Promise<void>;
   nativeSessionLookup: (options?: NativeSessionLookupOptions) => NativeSessionLookup;
   indexSessionFiles: (change: SessionFileChange | null) => Promise<void>;
@@ -58,7 +61,7 @@ export class SessionHistoryQueries {
         this.d.emit({
           type: 'sessions.searchResults',
           requestId: cmd.requestId,
-          results: reply.results,
+          results: reply.results.filter((result) => !this.d.isBotSession(result.appSessionId)),
           indexingIncomplete: reply.indexingIncomplete,
         });
       }
@@ -95,7 +98,9 @@ export class SessionHistoryQueries {
       this.d.emit({
         type: 'sessions.nativeList',
         requestId: cmd.requestId,
-        sessions,
+        sessions: sessions.filter(
+          ({ existingAppSessionId: id }) => id === undefined || !this.d.isBotSession(id),
+        ),
       });
     } catch (error) {
       console.error(`Native session listing failed: ${errMsg(error)}`);
@@ -139,6 +144,7 @@ export class SessionHistoryQueries {
     try {
       await this.d.whenBootReconciled();
       const existing = this.resolveExistingNativeSession(cmd);
+      if (existing && this.d.isBotSession(existing.appSessionId)) throw new Error(MANAGED_BY_BOT);
       if (existing) {
         this.d.emit({
           type: 'sessions.nativeImported',
@@ -154,6 +160,7 @@ export class SessionHistoryQueries {
         cmd.provider === 'droid'
           ? await this.importDroidNativeSession(cmd.nativeSessionId, cmd.droidProfile)
           : await this.importExternalNativeSession(cmd.provider, cmd.nativeSessionId);
+      if (this.d.isBotSession(result.session.appSessionId)) throw new Error(MANAGED_BY_BOT);
 
       this.d.emit({
         type: 'sessions.nativeImported',

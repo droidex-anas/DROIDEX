@@ -15,9 +15,9 @@ export function isBotSummary(
   );
 }
 
-const MANAGED_BY_BOT = 'Bot manages this chat.';
+export const MANAGED_BY_BOT = 'Bot manages this chat.';
 
-/** The ordinary commands a Bot chat refuses, each with what to use instead. */
+/** Where to go instead, for the ordinary commands a person is likeliest to try on a Bot chat. */
 const BOT_REFUSALS: Partial<Record<ClientCommand['type'], string>> = {
   'approval.respond': `${MANAGED_BY_BOT} Settle its decision with bot.decision.settle.`,
   'question.respond': `${MANAGED_BY_BOT} Settle its decision with bot.decision.settle.`,
@@ -25,14 +25,18 @@ const BOT_REFUSALS: Partial<Record<ClientCommand['type'], string>> = {
   'session.updateSettings': `${MANAGED_BY_BOT} Change Bot's settings with bot.home.updateSettings.`,
   'session.interrupt': `${MANAGED_BY_BOT} Stop it with bot.home.stop or bot.chat.stop.`,
   'session.close': `${MANAGED_BY_BOT} Stop it with bot.home.stop or bot.chat.stop.`,
-  'session.repairApp': MANAGED_BY_BOT,
-  'session.compact': MANAGED_BY_BOT,
-  'session.fork': MANAGED_BY_BOT,
-  'session.rename': MANAGED_BY_BOT,
-  'chats.organize': MANAGED_BY_BOT,
 };
 
-/** Why `command` is refused on a Bot chat, or undefined when it may run. */
-export function botRefusal(command: ClientCommand): string | undefined {
-  return Object.hasOwn(BOT_REFUSALS, command.type) ? BOT_REFUSALS[command.type] : undefined;
+/** Why an ordinary command is refused on a Bot chat. Every one is: the Bot reaches its chats itself. */
+export function botRefusal(command: ClientCommand): string {
+  return BOT_REFUSALS[command.type] ?? MANAGED_BY_BOT;
+}
+
+/** The chat an ordinary command acts on: its own, or for a native child, its parent's. */
+export function commandTarget(command: ClientCommand): string | undefined {
+  if ('appSessionId' in command && typeof command.appSessionId === 'string')
+    return command.appSessionId;
+  if ('parentAppSessionId' in command && typeof command.parentAppSessionId === 'string')
+    return command.parentAppSessionId;
+  return undefined;
 }

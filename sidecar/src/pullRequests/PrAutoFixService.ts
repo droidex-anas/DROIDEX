@@ -5,6 +5,7 @@ import {
   type PrAutoFixWatch,
 } from '@droidex/protocol';
 import type { AutomationDeliveryReceipt } from '../automations/types.js';
+import { MANAGED_BY_BOT } from '../ownedSession.js';
 import type { SessionCaller } from '../sidebar/sessionCaller.js';
 import type { PrAutoFixStore, StoredWatch } from './prAutoFixStore.js';
 import {
@@ -18,6 +19,8 @@ import {
 
 interface Host {
   cwd: (id: string) => string | null;
+  /** Bot chats keep no ordinary watch: none is set, polled or shown for them. */
+  isBotSession: (id: string) => boolean;
   canRunOutsideWatch: (id: string, clientId: string | undefined) => boolean | undefined;
   deliver: (
     id: string,
@@ -132,10 +135,12 @@ export class PrAutoFixService {
   }
   status(id: string) {
     const w = this.records.get(id)?.watch;
-    return w ? { ...w } : null;
+    return w && !this.host.isBotSession(id) ? { ...w } : null;
   }
   snapshot() {
-    return Array.from(this.records.values(), (r) => ({ ...r.watch }));
+    return Array.from(this.records.values(), (r) => ({ ...r.watch })).filter(
+      (watch) => !this.host.isBotSession(watch.appSessionId),
+    );
   }
   private owner(prUrl: string) {
     for (const record of this.records.values())
@@ -208,7 +213,7 @@ export class PrAutoFixService {
     this.polling.get(id)?.controller.abort();
   }
   async reconcile() {
-    const stale = this.snapshot().filter(
+    const stale = Array.from(this.records.values(), (r) => r.watch).filter(
       (w) => w.enabled && this.host.cwd(w.appSessionId) !== w.repoCwd,
     );
     await Promise.all(stale.map((w) => this.remove(w.appSessionId)));
@@ -255,6 +260,7 @@ export class PrAutoFixService {
   }
   async set(input: PrAutoFixSet, caller?: SessionCaller, assertCurrent?: () => void) {
     const { appSessionId: id, enabled, prNumber, resetCap } = input;
+    if (this.host.isBotSession(id)) throw new Error(MANAGED_BY_BOT);
     const prUrl = input.prUrl && canonicalPrUrl(input.prUrl);
     while (this.stopping.has(id)) await this.stopping.get(id);
     if (this.closed) throw new Error('Auto-fix PR is shutting down.');
@@ -329,7 +335,7 @@ export class PrAutoFixService {
   }
   async check(id: string): Promise<PrAutoFixWatch | null> {
     const record = this.records.get(id);
-    if (!record?.watch.enabled || this.closed) return this.status(id);
+    if (!record?.watch.enabled || this.closed || this.host.isBotSession(id)) return this.status(id);
     const active = this.polling.get(id);
     if (active) {
       await active.done;

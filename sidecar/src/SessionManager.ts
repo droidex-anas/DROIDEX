@@ -1,5 +1,5 @@
 import type { PrAutoFixService } from './pullRequests/PrAutoFixService.js';
-import { botRefusal, isBotSummary } from './ownedSession.js';
+import { botRefusal, commandTarget, isBotSummary, MANAGED_BY_BOT } from './ownedSession.js';
 import { TemporaryWorktreeCleanup } from './TemporaryWorktreeCleanup.js';
 import {
   clearRemovalIntent,
@@ -424,11 +424,15 @@ export class SessionManager {
     return () => this.botReservations.delete(id);
   }
 
-  /** A Bot Home segment or child, live or restored, or an id the Bot has reserved. */
+  /** A Bot Home segment or child, live or restored, or an id the Bot has reserved, by any alias. */
   isBotSession(id: string): boolean {
     if (this.botReservations.has(id)) return true;
     const summary = this.sessionSummary(id);
-    return summary !== undefined && isBotSummary(summary);
+    return summary !== undefined && this.isBotOwned(summary);
+  }
+
+  private isBotOwned(summary: SessionSummary): boolean {
+    return isBotSummary(summary) || this.botReservations.has(summary.appSessionId);
   }
 
   /** A session a Project or the Bot owns: ordinary chats and tools neither list nor reach it. */
@@ -846,6 +850,7 @@ export class SessionManager {
     this.historyQueries = new SessionHistoryQueries({
       searchSessions: (query, isStale) => this.history.searchSessions(query, isStale),
       resolveSummary: (id) => this.registry.resolveSummary(id),
+      isBotSession: (id) => this.isBotSession(id),
       whenBootReconciled: () => this.sessionFiles.whenBootReconciled(),
       nativeSessionLookup: (options) => this.registry.nativeSessionLookup(options),
       indexSessionFiles: (change) => this.sessionFiles.indexNow(change),
@@ -1032,7 +1037,11 @@ export class SessionManager {
       onSessionFileWrite: (providerSessionId) => {
         this.childHistoryWatch.fileWritten(providerSessionId);
       },
-      listSummaries: (listOptions) => this.registry.listSummaries(listOptions),
+      // Bot chats are always app-owned, so dropping them leaves the withheld counts right.
+      listSummaries: (listOptions) => {
+        const page = this.registry.listSummaries(listOptions);
+        return { ...page, sessions: page.sessions.filter((chat) => !this.isBotOwned(chat)) };
+      },
       emitList: ({ sessions, earlierSessionsByCwd, catalogComplete }) => {
         emit({
           type: 'sessions.list',
@@ -1242,8 +1251,9 @@ export class SessionManager {
       idleMs: limits.sessionRuntimeIdleMs,
       now: Date.now,
     });
+    // Focus warm-up and crash adoption never reopen a Bot chat: only the Bot does.
     const canOpenInBackground = (summary: SessionSummary): boolean =>
-      canOpenSessionInBackground(summary, this.registry, this.lineage);
+      !this.isBotOwned(summary) && canOpenSessionInBackground(summary, this.registry, this.lineage);
     this.runtimeWarmUp = new SessionRuntimeWarmUp({
       ready: whenBootReconciled,
       waitForPendingClose: (id) => this.lifecycle.waitForPendingClose(id),
@@ -1321,8 +1331,12 @@ export class SessionManager {
       emit,
       framePrompt: (appSessionId, text, responseFormat) =>
         this.sessionPrompt(appSessionId, text, responseFormat),
-      sendPrompt: (appSessionId, prompt, mentions, canvasContext) =>
-        this.lifecycle.send(appSessionId, prompt, mentions, undefined, canvasContext),
+      sendPrompt: async (appSessionId, prompt, mentions, canvasContext) => {
+        // Checked again once stored chats are known, as the send itself waits for them.
+        await this.sessionFiles.whenBootReconciled();
+        if (this.isBotSession(appSessionId)) throw new Error(MANAGED_BY_BOT);
+        await this.lifecycle.send(appSessionId, prompt, mentions, undefined, canvasContext);
+      },
       waitForPendingClose: (appSessionId) => this.lifecycle.waitForPendingClose(appSessionId),
       requestBrowser:
         options.requestBrowser ??
@@ -1344,7 +1358,11 @@ export class SessionManager {
     command: Extract<ClientCommand, { type: 'child.watchHistory' }>,
   ): void {
     if (this.shutdownStarted) return;
-    this.childHistoryWatch.set(owner, command);
+    const parent = command.target?.parentAppSessionId;
+    this.childHistoryWatch.set(
+      owner,
+      parent && this.isBotSession(parent) ? { ...command, target: null } : command,
+    );
   }
 
   /**
@@ -1450,13 +1468,19 @@ export class SessionManager {
       await this.adoption.adopt();
       persistence = this.history.persistenceRecovery?.() ?? persistence;
     }
+    const ordinary = (id: string) => !this.isBotSession(id);
     return buildRuntimeSnapshot({
       runtime: this.runtime.status(),
-      sessions: this.registry.liveSessionsSnapshot().map((live) => ({ ...live.summary })),
-      children: this.childSessions.liveChildSummaries(),
+      sessions: this.registry
+        .liveSessionsSnapshot()
+        .filter((live) => !this.isBotOwned(live.summary))
+        .map((live) => ({ ...live.summary })),
+      children: this.childSessions
+        .liveChildSummaries()
+        .filter((child) => ordinary(child.parentAppSessionId)),
       processes: this.agentProcesses.snapshot(),
       persistence,
-      interrupted: [...this.adoption.records()],
+      interrupted: [...this.adoption.records()].filter((record) => ordinary(record.appSessionId)),
     });
   }
 
@@ -1480,6 +1504,8 @@ export class SessionManager {
     fromCwd: string,
     requireActive: () => void,
   ): Promise<boolean> {
+    // A Bot chat's checkout is the Bot's to release or move.
+    if (this.registry.summariesWithin(fromCwd).some((chat) => this.isBotOwned(chat))) return false;
     const root = canonicalPath(fromCwd);
     for (const live of this.registry.liveSessionsSnapshot()) {
       if (!live.summary.cwd || !pathWithin(root, canonicalPath(live.summary.cwd))) continue;
@@ -1586,9 +1612,14 @@ export class SessionManager {
       this.handleUnknownCommand(cmd);
       return;
     }
-    const refusal = botRefusal(cmd);
-    if (refusal && 'appSessionId' in cmd && cmd.appSessionId && this.isBotSession(cmd.appSessionId))
-      throw new Error(refusal);
+    const target = commandTarget(cmd);
+    if (target !== undefined) {
+      // A chat restored only from its transcript is known once boot reconciles.
+      // A browser can open beside a chat not created yet, so it does not wait.
+      if (!this.sessionSummary(target) && !cmd.type.startsWith('browser.'))
+        await this.sessionFiles.whenBootReconciled();
+      if (this.isBotSession(target)) throw new Error(botRefusal(cmd));
+    }
     const fn = this.commandHandlers[cmd.type as HandledCommand['type']] as (
       command: ClientCommand,
     ) => unknown;
@@ -1816,7 +1847,8 @@ export class SessionManager {
         this.chatOrganization.handle(cmd);
       },
       'chats.import': (cmd) => {
-        this.chatOrganization.handle(cmd);
+        const chats = Object.entries(cmd.chats).filter(([id]) => !this.isBotSession(id));
+        this.chatOrganization.handle({ ...cmd, chats: Object.fromEntries(chats) });
       },
       'needsYou.settle': (cmd) => this.sidebarSessions.needsYou.settle(cmd.itemId, cmd),
     };

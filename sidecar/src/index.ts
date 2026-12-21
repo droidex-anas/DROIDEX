@@ -214,6 +214,7 @@ function reconcileWatches() {
 }
 const prAutoFix = new PrAutoFixService(new PrAutoFixStore(droidexUserDataDir()), {
   cwd: watchFolder,
+  isBotSession: (id) => manager.isBotSession(id),
   canRunOutsideWatch: (id, clientId) =>
     manager.canRunOutsideWatch(id, clientId, (client) => outsideSecrets.chatCap(client)),
   emit: (event) => {

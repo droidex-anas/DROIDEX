@@ -96,6 +96,7 @@ test('SessionHistoryQueries deduplicates, serializes concurrent imports, and rep
     const queries = new SessionHistoryQueries({
       searchSessions: () => Promise.resolve({ results: [], indexingIncomplete: false }),
       resolveSummary: (id) => tracked.get(id),
+      isBotSession: () => false,
       whenBootReconciled: async () => {
         if (bootGate) await bootGate;
       },
@@ -595,6 +596,7 @@ test('SessionHistoryQueries serializes colliding cross-provider and cross-profil
     const queries = new SessionHistoryQueries({
       searchSessions: () => Promise.resolve({ results: [], indexingIncomplete: false }),
       resolveSummary: (id) => tracked.get(id),
+      isBotSession: () => false,
       whenBootReconciled: () => Promise.resolve(),
       nativeSessionLookup:
         (options) =>
