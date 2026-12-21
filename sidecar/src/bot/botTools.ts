@@ -1,0 +1,175 @@
+import { createHash, randomUUID } from 'node:crypto';
+import type { BotEvidenceKind } from '@droidex/protocol';
+import type { BotToolHandler } from './botMcpServer.js';
+import type { BotService } from './BotService.js';
+import type { BotCommitment } from './botStore.js';
+
+// Home's tool handlers. Inputs arrive already checked against the declarations
+// in botMcpServer.ts; a handler checks authority and state, then acts through
+// BotService. A refusal is one sentence that names the fix.
+
+export interface HomeToolContext {
+  service: BotService;
+  /** Throws when the calling segment is no longer Home's active one. */
+  requireCurrent: () => void;
+  /**
+   * The Home turn calling: its delivery, so a call the model repeats in that
+   * turn is one effect, and the user message it answers.
+   */
+  turn: () => { deliveryId: string; sourceMessageId?: string } | undefined;
+}
+
+interface CriterionInput {
+  text: string;
+  evidence: BotEvidenceKind;
+}
+
+interface ItemSaveInput {
+  id?: string;
+  title: string;
+  goal: string;
+  scope: string;
+  criteria: CriterionInput[];
+  expectedRevision?: number;
+}
+
+interface ItemListInput {
+  status?: string;
+  since?: string;
+}
+
+type Criterion = BotCommitment['criteria'][number];
+
+const CLOSED = new Set<BotCommitment['status']>(['verified', 'failed', 'cancelled']);
+
+export function homeToolHandlers(context: HomeToolContext): Record<string, BotToolHandler> {
+  return {
+    item_save: (input) => saveItem(context, input as unknown as ItemSaveInput),
+    item_list: (input) => Promise.resolve(listItems(context, input as ItemListInput)),
+  };
+}
+
+function newCriterion({ text, evidence }: CriterionInput, afterDispatch: boolean): Criterion {
+  return {
+    id: `k_${randomUUID().slice(0, 8)}`,
+    text,
+    evidence,
+    state: 'missing',
+    ...(afterDispatch && { addedAfterDispatch: true as const }),
+  };
+}
+
+/** Keeps each unchanged criterion with its evidence. Once work started, criteria are only added to. */
+function reviseCriteria(current: BotCommitment, inputs: readonly CriterionInput[]): Criterion[] {
+  const frozen = current.criteriaFrozenAt !== undefined;
+  const unused = [...current.criteria];
+  const criteria = inputs.map((input) => {
+    const index = unused.findIndex(
+      ({ text, evidence }) => text === input.text && evidence === input.evidence,
+    );
+    if (index === -1) return newCriterion(input, frozen);
+    return unused.splice(index, 1)[0];
+  });
+  if (frozen && unused.length > 0) {
+    throw new Error(
+      'Criteria are fixed once work starts: add criteria, or ask the user with ask_user before dropping or changing one.',
+    );
+  }
+  return criteria;
+}
+
+async function saveItem(context: HomeToolContext, input: ItemSaveInput) {
+  const { service, requireCurrent } = context;
+  requireCurrent();
+  const now = Date.now();
+  const { title, goal, scope } = input;
+  if (input.id === undefined) {
+    const turn = context.turn();
+    const sourceMessageId = turn?.sourceMessageId;
+    if (!turn || !sourceMessageId) {
+      throw new Error('A commitment answers something the user asked; save one after they ask.');
+    }
+    const fingerprint = createHash('sha256')
+      .update(JSON.stringify({ title, goal, scope, criteria: input.criteria }))
+      .digest('hex');
+    const { commitmentId } = await service.createCommitment(
+      { actionId: `item_save:${turn.deliveryId}:${title.toLowerCase()}`, fingerprint },
+      {
+        commitmentId: `c_${randomUUID()}`,
+        title,
+        goal,
+        scope,
+        sourceMessageId,
+        status: 'ready',
+        preview: 'Not started.',
+        criteria: input.criteria.map((criterion) => newCriterion(criterion, false)),
+        outputs: [],
+        changedAt: now,
+        createdAt: now,
+      },
+    );
+    return savedResult(service, commitmentId);
+  }
+
+  const id = input.id;
+  const current = service.readRecord().commitments.find((item) => item.commitmentId === id);
+  if (!current) throw new Error(`There is no commitment ${id}; item_list shows yours.`);
+  if (input.expectedRevision === undefined) {
+    throw new Error(`Pass expectedRevision from item_list to revise ${id}.`);
+  }
+  if (CLOSED.has(current.status)) {
+    throw new Error(`${id} is ${current.status}; save a new commitment for new work.`);
+  }
+  const criteria = reviseCriteria(current, input.criteria);
+  requireCurrent();
+  await service.saveCommitment(input.expectedRevision, {
+    ...current,
+    title,
+    goal,
+    scope,
+    criteria,
+    changedAt: now,
+  });
+  return savedResult(service, id);
+}
+
+function savedResult(service: BotService, commitmentId: string) {
+  const saved = service.peek((bot) =>
+    bot.commitments.find((item) => item.commitmentId === commitmentId),
+  );
+  if (!saved) throw new Error(`Commitment ${commitmentId} was not saved.`);
+  return { id: commitmentId, revision: saved.revision, status: saved.status };
+}
+
+function listItems({ service }: HomeToolContext, input: ItemListInput) {
+  const since = input.since === undefined ? undefined : Number(input.since);
+  if (since !== undefined && !Number.isSafeInteger(since)) {
+    throw new Error('since takes the cursor a previous item_list returned.');
+  }
+  const rows = service.peek((bot) =>
+    bot.commitments
+      .filter(
+        (item) =>
+          (input.status === undefined || item.status === input.status) &&
+          (since === undefined || item.changedAt > since),
+      )
+      .map((item) => ({
+        id: item.commitmentId,
+        title: item.title,
+        status: item.status,
+        revision: item.revision,
+        preview: item.preview,
+        criteria: item.criteria.map(({ id, text, evidence, state }) => ({
+          id,
+          text,
+          evidence,
+          state,
+        })),
+        ...(item.blocker && { blocker: item.blocker.text }),
+        changedAt: item.changedAt,
+      })),
+  );
+  rows.sort((left, right) => right.changedAt - left.changedAt);
+  const cursor = Math.max(since ?? 0, ...rows.map((row) => row.changedAt));
+  return { items: rows, cursor: String(cursor) };
+}

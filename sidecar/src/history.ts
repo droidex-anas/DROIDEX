@@ -630,18 +630,25 @@ export async function hydrateHistoricalSession(
   return { progress, transcripts: window.events, olderCursor: window.olderCursor };
 }
 
-// Resolve the compaction chain (oldest -> newest backing session ids) from the
-// persisted app-session row, filtered to session files that still exist.
-export function resolveSessionChain(appSessionId: string, providerSessionId: string): string[] {
+// The provider session ids (oldest -> newest) the persisted app-session row
+// names, whether or not their session files still exist.
+export function storedProviderSessionIds(
+  appSessionId: string,
+  providerSessionId: string,
+): string[] {
   const patch = readCanonicalHistory(undefined, (db) =>
     storedChainPatch(db, appSessionId, providerSessionId),
   );
   const currentSession = patch?.providerSessionId ?? providerSessionId;
-  const sessionFiles = sessionPathIndex();
   const compactedFrom = patch?.compactedFromProviderSessionIds ?? [];
-  return uniqueStrings([appSessionId, ...compactedFrom, currentSession]).filter((id) =>
-    sessionFiles.has(id),
-  );
+  return uniqueStrings([...compactedFrom, currentSession]);
+}
+
+// The compaction chain, filtered to session files that still exist.
+export function resolveSessionChain(appSessionId: string, providerSessionId: string): string[] {
+  const sessionFiles = sessionPathIndex();
+  const providerIds = storedProviderSessionIds(appSessionId, providerSessionId);
+  return uniqueStrings([appSessionId, ...providerIds]).filter((id) => sessionFiles.has(id));
 }
 
 const transcriptWindow = new HistoryTranscriptWindow();

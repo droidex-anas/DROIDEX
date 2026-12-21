@@ -138,6 +138,8 @@ export interface StartedLocalMcpResources {
   projectRole?: ProjectRole['role'];
   /** Set for a Bot session: the role and tool set its one server was started for. */
   botTools?: BotToolSet;
+  /** Set for a Bot session: the system prompt Bot gives it. */
+  guidance?: string;
   retainWorkerPorts?: () => Promise<WorkerPortUse | undefined>;
 }
 /**
@@ -148,6 +150,8 @@ interface FirstTurn {
   prompt: () => string | undefined;
   isCurrent: () => boolean;
   dispatched: (receipt: Promise<AutomationDeliveryReceipt>) => void;
+  /** Written on the prompt's row, so a lost receipt reconciles by id. */
+  deliveryId?: string;
 }
 
 export type AutomaticSessionLaunch = (
@@ -734,7 +738,7 @@ export class SessionLifecycle {
       // Project and Bot roles receive their own tools and guidance instead of Library memory.
       const launchContext =
         mcp.projectRole || mcp.botTools
-          ? undefined
+          ? roleLaunchContext(mcp)
           : d.prepareSessionLaunch?.({
               appSessionId: requestedAppSessionId,
               provider: launch.kind,
@@ -811,12 +815,17 @@ export class SessionLifecycle {
       };
       if (firstTurn && firstPrompt) {
         publish();
+        const { deliveryId } = firstTurn;
         firstTurn.dispatched(
           dispatchTurn(
             (delivery) =>
               this.driveInBackground(
                 appSessionId,
-                { ...sessionPrompt(firstPrompt), announce: true },
+                {
+                  ...sessionPrompt(firstPrompt),
+                  announce: true,
+                  ...(deliveryId && { deliveryId }),
+                },
                 delivery,
               ),
             firstTurn.isCurrent,
@@ -827,6 +836,7 @@ export class SessionLifecycle {
               liveSession.session === providerSession &&
               !liveSession.turn.closeMode &&
               !liveSession.turn.interrupting,
+            deliveryId,
           ),
         );
         return;
@@ -1247,7 +1257,7 @@ export class SessionLifecycle {
       requireCurrentResume();
       const restoredContext =
         mcp.projectRole || mcp.botTools
-          ? undefined
+          ? roleLaunchContext(mcp)
           : d.restoreSessionLaunch?.({
               appSessionId,
               provider: kind,
@@ -3212,6 +3222,15 @@ function validateCreateCommand(command: SessionCreateCommand): {
   if (command.contextWindowTokens !== undefined && kind !== 'claude')
     throw new Error('Context window selection is only supported for Claude Code chats.');
   return { autonomy, kind };
+}
+
+// A Project or Bot role's only system prompt addition is the guidance its servers came with.
+function roleLaunchContext({
+  guidance,
+}: StartedLocalMcpResources):
+  | ReturnType<NonNullable<SessionLifecycleDependencies['prepareSessionLaunch']>>
+  | undefined {
+  return guidance ? { systemPromptAppend: guidance } : undefined;
 }
 
 function assertTranscriptReadable(transcriptPath: string | undefined): void {

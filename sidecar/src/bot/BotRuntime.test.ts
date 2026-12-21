@@ -1,0 +1,524 @@
+import assert from 'node:assert/strict';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test, type TestContext } from 'node:test';
+import type { ProviderStatus } from '@droidex/protocol';
+import type { AutomationDeliveryReceipt } from '../automations/types.js';
+import { HistoryIndex } from '../history.js';
+import type { HarnessLimitRow } from '../providers/harnessLimits.js';
+import type { ProviderResumeInput } from '../providers/session.js';
+import type { DeliveryReconciliation } from '../sessionAutomationDelivery.js';
+import type { AutomaticSessionLaunch, SessionCreateCommand } from '../SessionLifecycle.js';
+import { persistTestSummaries } from '../testing/historyPersistenceFixture.js';
+import { createHarness, summary } from '../testing/sessionLifecycleHarness.js';
+import {
+  createSessionManagerTestContext,
+  historicalSummary,
+} from '../testing/sessionManagerTestContext.js';
+import { botToolSet, startBotSessionMcp } from './botMcpServer.js';
+import { BotRuntime, sessionManagerHomeHost, type BotHomeHost } from './BotRuntime.js';
+import { BotService } from './BotService.js';
+
+const catalog: ProviderStatus[] = [
+  {
+    provider: 'codex',
+    readiness: 'unauthenticated',
+    models: [{ id: 'gpt-x', displayName: 'GPT X', isCustom: false }],
+  },
+  {
+    provider: 'claude',
+    readiness: 'ready',
+    defaultModelId: 'opus',
+    models: [
+      { id: 'sonnet', displayName: 'Sonnet', isCustom: false },
+      { id: 'opus', displayName: 'Opus', isCustom: false, defaultReasoningEffort: 'high' },
+    ],
+  },
+];
+
+// One fresh, low reading per read, so a background wake is admitted.
+const limits = {
+  read: () =>
+    Promise.resolve({
+      harnesses: [
+        {
+          harness: 'claude',
+          signed_in: true,
+          windows: [{ used_pct: 5, resets_at: null, pool: null, observedAt: Date.now() - 1 }],
+        } as unknown as HarnessLimitRow,
+      ],
+    }),
+};
+
+// Every store commit and every turn the host takes is progress the tests wait on.
+const waiting: (() => void)[] = [];
+function progressed(): void {
+  for (const resume of waiting.splice(0)) resume();
+}
+
+async function until(condition: () => boolean): Promise<void> {
+  while (!condition()) {
+    await new Promise<void>((resume) => waiting.push(resume));
+  }
+}
+
+async function openService(t: TestContext, directory?: string) {
+  const path = directory ?? (await mkdtemp(join(tmpdir(), 'droidex-bot-runtime-')));
+  if (!directory) t.after(() => rm(path, { recursive: true, force: true }));
+  // As at boot, a runtime given here hears every commit and keeps its timer on the next deadline.
+  const wired: { runtime?: BotRuntime } = {};
+  const service = await BotService.open(
+    path,
+    () => {
+      wired.runtime?.committed();
+      progressed();
+    },
+    limits,
+  );
+  return { path, service, wired };
+}
+
+interface Turn {
+  appSessionId: string;
+  prompt: string;
+  deliveryId: string;
+  end: () => void;
+}
+
+// Sessions as SessionManager would give them: each delivery is accepted and
+// its turn runs until the test ends it.
+function fakeHost(sessions = new Set<string>(), opened: (id: string) => void = () => undefined) {
+  const turns: Turn[] = [];
+  const created: { command: SessionCreateCommand; id: string; launch: AutomaticSessionLaunch }[] =
+    [];
+  const resumed: string[] = [];
+  let reconciliation: DeliveryReconciliation = 'unknown';
+  const accept = (appSessionId: string, prompt: string, deliveryId: string) => {
+    const settled = new Promise<void>((resolve) => {
+      turns.push({ appSessionId, prompt, deliveryId, end: resolve });
+    });
+    progressed();
+    return Promise.resolve<AutomationDeliveryReceipt>({ status: 'accepted', settled });
+  };
+  const host: BotHomeHost = {
+    whenSessionsKnown: () => Promise.resolve(),
+    catalog: () => Promise.resolve(catalog),
+    canRunHome: () => Promise.resolve(true),
+    homeFolder: () => Promise.resolve('/bot-home'),
+    reserve: () => () => undefined,
+    exists: (id) => sessions.has(id),
+    isLive: (id) => sessions.has(id),
+    create: (command, id, launch) => {
+      created.push({ command, id, launch });
+      sessions.add(id);
+      opened(id);
+      const first = launch.firstTurn;
+      assert.ok(first?.deliveryId);
+      first.dispatched(accept(id, first.prompt() ?? '', first.deliveryId));
+      return Promise.resolve(true);
+    },
+    resume: (id) => {
+      resumed.push(id);
+      return Promise.resolve();
+    },
+    deliver: (id, prompt, _isCurrent, deliveryId) => accept(id, prompt, deliveryId),
+    reconcile: () => Promise.resolve(reconciliation),
+  };
+  return {
+    host,
+    turns,
+    created,
+    resumed,
+    reconcileAs: (value: DeliveryReconciliation) => {
+      reconciliation = value;
+    },
+  };
+}
+
+test('bot.open gives Home a segment on the first signed-in harness without a model turn, and the first message opens it', async (t) => {
+  const { service } = await openService(t);
+  // Opening a session serves it, as SessionManager's server start does.
+  const { host, turns, created } = fakeHost(undefined, (id) => runtime.serve(id, 'home'));
+  const runtime = new BotRuntime(service, host);
+  t.after(() => {
+    runtime.stop();
+  });
+
+  const { home } = await runtime.open();
+  assert.deepEqual(home.settings, {
+    login: { provider: 'claude' },
+    modelId: 'opus',
+    reasoningEffort: 'high',
+  });
+  assert.ok(home.activeAppSessionId);
+  assert.equal(created.length, 0);
+
+  await runtime.send('Fix the auth test');
+  await until(() => turns.length === 1);
+  const [launch] = created;
+  assert.equal(launch?.id, home.activeAppSessionId);
+  assert.equal(launch.command.sessionPurpose, 'bot');
+  assert.equal(launch.command.provider, 'claude');
+  assert.equal(launch.launch.botTools, botToolSet('home'));
+  assert.equal(turns[0]?.prompt, 'Fix the auth test');
+  assert.equal(launch.launch.firstTurn?.deliveryId, turns[0].deliveryId);
+  await until(() => service.snapshot().home.queued.length === 0);
+
+  turns[0].end();
+  await until(() => !service.snapshot().home.busy);
+  // Reopening resumes the segment it already has, never a new one.
+  const reopened = await runtime.open();
+  assert.equal(reopened.home.activeAppSessionId, home.activeAppSessionId);
+  assert.equal(created.length, 1);
+
+  // A rename reaches the live runtime once, ahead of the next message.
+  await service.updateProfile(0, { name: 'Scout' });
+  await runtime.send('Status?');
+  await until(() => turns.length === 2);
+  // The notice is DROIDEX's, in its own block; the user's words after it stay theirs.
+  assert.match(
+    turns[1]?.prompt ?? '',
+    /^<droidex>\nThe user changed your settings.*Your name is Scout\.\n<\/droidex>\n\nStatus\?$/s,
+  );
+  turns[1]?.end();
+  await until(() => !service.snapshot().home.busy);
+  await runtime.send('Thanks');
+  await until(() => turns.length === 3);
+  assert.equal(turns[2]?.prompt, 'Thanks');
+  turns[2]?.end();
+  await until(() => !service.snapshot().home.busy && service.snapshot().home.queued.length === 0);
+});
+
+test("the user's messages go before background updates, each in a turn of its own", async (t) => {
+  // The test owns the coalescing window's clock, so it never waits on a real timer.
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() });
+  const { service, wired } = await openService(t);
+  const { host, turns } = fakeHost();
+  const runtime = new BotRuntime(service, host);
+  wired.runtime = runtime;
+  t.after(() => {
+    runtime.stop();
+  });
+  await runtime.open();
+  await runtime.send('Review PR 904');
+  await until(() => turns.length === 1);
+
+  await runtime.notify({ source: 'child', text: 'The review child reported done.' });
+  await runtime.send('Also draft the release notes');
+  turns[0]?.end();
+  await until(() => turns.length === 2);
+  assert.equal(turns[1]?.prompt, 'Also draft the release notes');
+
+  turns[1]?.end();
+  await until(() => !service.snapshot().home.busy);
+  t.mock.timers.runAll();
+  await until(() => turns.length === 3);
+  assert.equal(
+    turns[2]?.prompt,
+    '<droidex>\n1 update.\nThe review child reported done.\n</droidex>',
+  );
+  await until(() => service.readRecord().inbox.length === 0);
+});
+
+test('a held Home turn is retried at its own deadline, even when a background deadline comes first', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_000_000 });
+  const { service, wired } = await openService(t);
+  const segment = 'home-1';
+  await service.startHomeSegment(
+    {
+      appSessionId: segment,
+      login: { provider: 'claude' },
+      botTools: botToolSet('home'),
+      startedAt: 1,
+    },
+    { login: { provider: 'claude' }, modelId: 'opus' },
+  );
+  const messageId = await service.queueHomeMessage('Ship it');
+  await service.claimHomeDelivery({
+    deliveryId: 'held',
+    segment,
+    messageIds: [messageId],
+    itemIds: [],
+  });
+  await service.settleHomeDelivery('held', 'held', Date.now() + 5_000);
+  await service.queueInboxItem(
+    { source: 'child', text: 'A child reported done.' },
+    Date.now() + 500,
+  );
+
+  const { host, turns } = fakeHost(new Set([segment]));
+  const runtime = new BotRuntime(service, host);
+  wired.runtime = runtime;
+  t.after(() => {
+    runtime.stop();
+  });
+  // Each wake finishes before the clock moves on, so only a timer can deliver.
+  const settled = () => new Promise((resolve) => setImmediate(resolve));
+  await runtime.start();
+  await settled();
+  // The background deadline passes first, then the held turn's own.
+  t.mock.timers.tick(500);
+  await settled();
+  t.mock.timers.tick(4_500);
+  await until(() => turns.length === 1);
+  assert.equal(turns[0]?.prompt, 'Ship it');
+  await until(() => service.readRecord().home.queued.length === 0);
+});
+
+test('a delivery a crash left in flight is sent again only when its transcript proves it never arrived', async (t) => {
+  for (const [found, resent] of [
+    ['not-delivered', true],
+    ['unknown', false],
+    ['delivered', false],
+  ] as const) {
+    const { path, service } = await openService(t);
+    const segment = 'home-1';
+    await service.startHomeSegment(
+      {
+        appSessionId: segment,
+        login: { provider: 'claude' },
+        botTools: botToolSet('home'),
+        startedAt: 1,
+      },
+      { login: { provider: 'claude' }, modelId: 'opus' },
+    );
+    const messageId = await service.queueHomeMessage('Ship it');
+    await service.claimHomeDelivery({
+      deliveryId: 'lost',
+      segment,
+      messageIds: [messageId],
+      itemIds: [],
+    });
+
+    const restarted = await openService(t, path);
+    const { host, turns, reconcileAs } = fakeHost(new Set([segment]));
+    reconcileAs(found);
+    const runtime = new BotRuntime(restarted.service, host);
+    await runtime.start();
+    const bot = restarted.service.readRecord();
+    if (resent) {
+      await until(() => turns.length === 1);
+      assert.equal(turns[0]?.prompt, 'Ship it');
+      assert.notEqual(turns[0]?.deliveryId, 'lost');
+      await until(() => restarted.service.readRecord().home.queued.length === 0);
+    } else {
+      assert.deepEqual(turns, []);
+      assert.deepEqual(bot.home.queued, []);
+      // A message that may not have arrived is kept for the user to check, never credited.
+      assert.deepEqual(
+        bot.unconfirmed.map(({ text }) => text),
+        found === 'unknown' ? ['Ship it'] : [],
+      );
+      assert.equal(bot.lastUserMessageId, found === 'delivered' ? messageId : undefined);
+    }
+    runtime.stop();
+  }
+});
+
+async function withSegment(service: BotService, segment = 'home-1'): Promise<string> {
+  await service.startHomeSegment(
+    {
+      appSessionId: segment,
+      login: { provider: 'claude' },
+      botTools: botToolSet('home'),
+      startedAt: 1,
+    },
+    { login: { provider: 'claude' }, modelId: 'opus' },
+  );
+  return segment;
+}
+
+test('a user message sent while a background wake waits on quota goes first, and no quota hold delays it', async (t) => {
+  for (const outcome of ['admitted', 'at-line'] as const) {
+    const { service } = await openService(t);
+    const segment = await withSegment(service);
+    await service.queueInboxItem({ source: 'child', text: 'The child finished.' }, 0);
+    let answer: (value: string) => void = () => undefined;
+    const admit = t.mock.method(service, 'admit', () =>
+      admit.mock.callCount() === 0
+        ? new Promise((resolve) => {
+            answer = resolve;
+            progressed();
+          })
+        : Promise.resolve('admitted'),
+    );
+    const { host, turns } = fakeHost(new Set([segment]));
+    const runtime = new BotRuntime(service, host);
+    await runtime.start();
+    await until(() => admit.mock.callCount() === 1);
+    await runtime.send('Stop that and fix the build');
+    answer(outcome);
+
+    await until(() => turns.length === 1);
+    assert.equal(turns[0]?.prompt, 'Stop that and fix the build');
+    await until(() => service.readRecord().home.queued.length === 0);
+    if (outcome === 'at-line') {
+      // The hold covers background items only.
+      assert.ok((service.readRecord().inboxAt ?? 0) > Date.now());
+    } else {
+      turns[0]?.end();
+      await until(() => turns.length === 2);
+      assert.match(turns[1]?.prompt ?? '', /The child finished\./);
+      await until(() => service.readRecord().inbox.length === 0);
+    }
+    runtime.stop();
+  }
+});
+
+test('a Home launch that fails before its first turn leaves Home free, and the next message opens it', async (t) => {
+  const { service } = await openService(t);
+  const { host, turns, created } = fakeHost();
+  const homeFolder = t.mock.method(host, 'homeFolder', () =>
+    homeFolder.mock.callCount() === 0
+      ? Promise.reject(new Error('disk full'))
+      : Promise.resolve('/bot-home'),
+  );
+  t.mock.method(console, 'error', () => undefined);
+  const runtime = new BotRuntime(service, host);
+  t.after(() => {
+    runtime.stop();
+  });
+  await runtime.open();
+  await runtime.send('Fix the auth test');
+  await until(() => service.readRecord().retryAt !== undefined);
+  const held = service.readRecord();
+  assert.equal(held.delivery, undefined);
+  assert.equal(held.home.busy, false);
+  assert.equal(created.length, 0);
+
+  await runtime.send('And the lint error');
+  await until(() => turns.length === 1);
+  assert.equal(turns[0]?.prompt, 'Fix the auth test\n\nAnd the lint error');
+  await until(() => service.readRecord().home.queued.length === 0);
+});
+
+test('a hand-over whose arrival cannot be confirmed is kept and never resent', async (t) => {
+  const { service } = await openService(t);
+  const segment = await withSegment(service);
+  const { host, turns, reconcileAs } = fakeHost(new Set([segment]));
+  const deliver = host.deliver;
+  t.mock.method(host, 'deliver', (...args: Parameters<BotHomeHost['deliver']>) =>
+    args[1] === 'Deploy the fix' || args[1].includes('The deploy child reported done.')
+      ? Promise.resolve({ status: 'unknown', error: 'runtime exited' })
+      : deliver(...args),
+  );
+  reconcileAs('unknown');
+  const runtime = new BotRuntime(service, host);
+  t.after(() => {
+    runtime.stop();
+  });
+  await service.queueInboxItem({ source: 'child', text: 'The deploy child reported done.' }, 0);
+  await runtime.start();
+  await until(() => service.readRecord().unconfirmedItems.length === 1);
+  assert.deepEqual(service.readRecord().inbox, []);
+
+  await runtime.send('Deploy the fix');
+  await until(() => service.readRecord().unconfirmed.length === 1);
+  const bot = service.readRecord();
+  assert.deepEqual(bot.home.queued, []);
+  assert.equal(bot.home.busy, false);
+  assert.equal(bot.lastUserMessageId, undefined);
+
+  await runtime.send('Status?');
+  await until(() => turns.length === 1);
+  assert.equal(turns[0]?.prompt, 'Status?');
+  await until(() => service.readRecord().home.queued.length === 0);
+});
+
+test('a Home transcript kept without its display summary still decides whether a delivery arrived', async (t) => {
+  const h = createSessionManagerTestContext();
+  const index = new HistoryIndex();
+  t.after(async () => {
+    await h.dispose();
+    index.close();
+  });
+  t.mock.method(h.history, 'summaryPatchesAndHidden', () => index.summaryPatchesAndHidden());
+  const sessions = join(h.home, '.factory', 'sessions');
+  mkdirSync(sessions, { recursive: true });
+  // A Home segment whose runtime wrote the prompt row but never finished the turn.
+  writeFileSync(
+    join(sessions, 'home-provider.jsonl'),
+    `${JSON.stringify({ type: 'session_start', id: 'home-provider', title: 'Home', cwd: '/tmp' })}\n` +
+      `${JSON.stringify({ type: 'message', id: 'u1', deliveryId: 'sent', message: { role: 'user', content: [{ type: 'text', text: 'Ship it' }] } })}\n`,
+  );
+  const bot = { sessionPurpose: 'bot' as const, botTools: botToolSet('home') };
+  persistTestSummaries([
+    { ...historicalSummary('home', 'home-provider'), ...bot },
+    // Compacted from that transcript into one that is gone: the delivery may have been in it.
+    {
+      ...historicalSummary('home-compacted', 'home-gone'),
+      ...bot,
+      compactedFromProviderSessionIds: ['home-provider'],
+    },
+    // Its app id was also its first provider id, and that transcript is gone.
+    {
+      ...historicalSummary('home-reused', 'home-provider'),
+      ...bot,
+      compactedFromProviderSessionIds: ['home-reused'],
+    },
+  ]);
+  await h.whenSessionHistoryReady();
+  assert.equal(h.manager.sessionSummary('home'), undefined);
+
+  const host = sessionManagerHomeHost(h.manager);
+  assert.equal(host.exists('home'), true);
+  assert.equal(await host.reconcile('home', 'sent'), 'unknown');
+  assert.equal(await host.reconcile('home', 'other'), 'not-delivered');
+  assert.equal(await host.reconcile('never-created', 'sent'), 'not-delivered');
+  assert.equal(await host.reconcile('home-compacted', 'other'), 'unknown');
+  assert.equal(await host.reconcile('home-reused', 'other'), 'unknown');
+});
+
+test('only the active Home segment opens, and it opens with what the user set in Customize', async (t) => {
+  const { service } = await openService(t);
+  const { host } = fakeHost();
+  const runtime = new BotRuntime(service, host);
+  await service.startHomeSegment(
+    {
+      appSessionId: 'home-active',
+      login: { provider: 'codex' },
+      botTools: botToolSet('home'),
+      startedAt: 1,
+    },
+    { login: { provider: 'codex' }, modelId: 'gpt-x' },
+  );
+  await service.updateProfile(0, { name: 'Scout' });
+  await service.updateInstructions(0, 'Keep pull requests small.');
+
+  const segment = (id: string) =>
+    summary(id, id, { provider: 'codex', sessionPurpose: 'bot', botTools: botToolSet('home') });
+  const opened: ProviderResumeInput[] = [];
+  const h = createHarness([segment('home-old'), segment('home-active')], undefined, {
+    startLocalMcpServers: (ref, kind) =>
+      startBotSessionMcp(
+        ref,
+        kind,
+        () => Promise.resolve({ servers: [], configs: [] }),
+        (id, role) => runtime.serve(id, role),
+      ),
+  });
+  h.setProvider({
+    kind: 'codex',
+    create: () => Promise.reject(new Error('unexpected create')),
+    resume: (_id, input) => {
+      opened.push(input);
+      return Promise.reject(new Error('stopped after open'));
+    },
+    fork: () => Promise.reject(new Error('unexpected fork')),
+    readUsage: () => Promise.reject(new Error('unexpected usage read')),
+  });
+
+  await h.lifecycle.resume('home-old');
+  assert.equal(opened.length, 0);
+  assert.ok(
+    h.events.some((event) => event.type === 'error' && /no longer active/.test(event.message)),
+  );
+
+  await h.lifecycle.resume('home-active');
+  assert.equal(opened.length, 1);
+  assert.equal(opened[0]?.botTools, botToolSet('home'));
+  assert.match(opened[0]?.systemPromptAppend ?? '', /Your name is Scout\./);
+  assert.match(opened[0]?.systemPromptAppend ?? '', /Keep pull requests small\./);
+});
