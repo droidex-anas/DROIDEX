@@ -195,7 +195,7 @@ export interface BotRouteInput {
   readonly now?: number;
 }
 
-export interface BotRouteCandidate {
+interface BotRouteCandidate {
   readonly rank: number;
   readonly login: BotLogin;
   readonly label: string;
