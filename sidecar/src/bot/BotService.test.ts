@@ -4,6 +4,7 @@ import { mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from 'node:f
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test, type TestContext } from 'node:test';
+import type { BotServerEvent } from '@droidex/protocol';
 import { botSnapshotSchema } from '@droidex/protocol/wire';
 import { z } from 'zod/v3';
 import { BotService, checkAdmission } from './BotService.js';
@@ -65,6 +66,9 @@ test('concurrent writes publish one batch each after persistence with consecutiv
   await assert.rejects(bot.updateInstructions(0, 'Stale draft'), {
     code: 'stale',
     current: { revision: 1, text: 'Verify the outcome.' },
+  });
+  await assert.rejects(bot.updateInstructions(1, 'x'.repeat(snapshot.instructions.limit + 1)), {
+    code: 'invalid',
   });
   const restored = await BotService.open(directory, (batch) => {
     observed.push({ published: batch.seq, persisted: batch.seq });
@@ -237,6 +241,136 @@ test('decisions persist intent before a callback and publish only their public v
     const serialized = JSON.stringify(view);
     assert.doesNotMatch(serialized, /bindingEpoch|policyRevision|eventId/);
   }
+});
+
+test('delegation and rules publish stale permissions in the policy update batch', async (t) => {
+  const batches: Extract<BotServerEvent, { type: 'bot.batch' }>[] = [];
+  const bot = await BotService.open(await history(t), (batch) => batches.push(batch));
+  await bot.saveCommitment(undefined, commitment);
+  const userChoice = await bot.openDecision({
+    id: 'd_choice',
+    commitmentId: commitment.commitmentId,
+    subject: {
+      kind: 'user-choice',
+      question: 'Where should the draft go?',
+      options: ['Library'],
+    },
+  });
+  const { revision, ...delegation } = bot.snapshot().delegation;
+  const policyUpdates = [
+    () => bot.updateDelegation(revision, { ...delegation, quotaShare: 75 }),
+    () => bot.updateRules(0, []),
+  ];
+  for (const [index, update] of policyUpdates.entries()) {
+    const permission = {
+      commitmentId: commitment.commitmentId,
+      subject: { kind: 'gate-request', chat: 'child', toolCallId: 'call', action: 'save draft' },
+      bindingEpoch: 1,
+    } as const;
+    const open = await bot.openDecision({ ...permission, id: `d_open_${index}` });
+    const pending = await bot.openDecision({ ...permission, id: `d_later_${index}` });
+    const { decision: deferred } = await bot.beginDecisionSettlement(
+      pending.id,
+      pending.revision,
+      { by: 'user', eventId: 'defer' },
+      { kind: 'later' },
+    );
+
+    const before = batches.length;
+    const seq = await update();
+    assert.equal(batches.length, before + 1);
+    const batch = batches.at(-1);
+    assert.equal(batch?.seq, seq);
+    assert.deepEqual(
+      batch?.events.flatMap((event) =>
+        event.kind === 'decisionChanged'
+          ? [
+              {
+                id: event.decision.id,
+                state: event.decision.state,
+                revision: event.decision.revision,
+              },
+            ]
+          : [],
+      ),
+      [open, deferred].map(({ id, revision }) => ({ id, state: 'stale', revision: revision + 1 })),
+    );
+    assert.deepEqual(
+      bot.snapshot().decisions.map(({ id, state, revision }) => ({ id, state, revision })),
+      [{ id: userChoice.id, state: 'open', revision: userChoice.revision }],
+    );
+    await assert.rejects(
+      bot.beginDecisionSettlement(
+        open.id,
+        open.revision + 1,
+        { by: 'user', eventId: 'approve' },
+        {
+          kind: 'approve',
+        },
+      ),
+      { code: 'stale' },
+    );
+  }
+});
+
+test('a stale native decision deferred across restart can settle by grant', async (t) => {
+  const directory = await history(t);
+  const bot = await BotService.open(directory, () => {});
+  await bot.saveCommitment(undefined, commitment);
+  const open = await bot.openDecision({
+    id: 'd_native',
+    commitmentId: commitment.commitmentId,
+    subject: {
+      kind: 'native-permission',
+      chat: 'child',
+      requestId: 'native-request',
+      runtime: 1,
+      target: 'draft',
+    },
+    bindingEpoch: 1,
+  });
+  // Seed the state written by recovery after the issuing runtime disappears.
+  const record = bot.readRecord();
+  const stale = { ...open, state: 'stale' as const, revision: open.revision + 1 };
+  record.decisions = [stale];
+  await new BotStore(directory).save(record);
+
+  const recovered = await BotService.open(directory, () => {});
+  const { decision: deferred } = await recovered.beginDecisionSettlement(
+    stale.id,
+    stale.revision,
+    { by: 'user', eventId: 'defer' },
+    { kind: 'later' },
+  );
+  assert.equal(deferred.state, 'deferred');
+  const restored = await BotService.open(directory, () => {});
+  const authority = { by: 'user', eventId: 'approve' } as const;
+  const { decision } = await restored.beginDecisionSettlement(
+    deferred.id,
+    deferred.revision,
+    authority,
+    {
+      kind: 'approve',
+    },
+  );
+  assert.equal(decision.callbackGone, true);
+  await assert.rejects(
+    restored.finishDecisionSettlement(
+      decision.id,
+      decision.revision,
+      authority.eventId,
+      'callback-settled',
+    ),
+    { code: 'refused' },
+  );
+  const approved = await restored.finishDecisionSettlement(
+    decision.id,
+    decision.revision,
+    authority.eventId,
+    'grant-issued',
+  );
+  assert.equal(approved.state, 'approved');
+  assert.equal(approved.result, 'grant-issued');
 });
 
 test('concurrent admissions consume one sample per login across restart', async (t) => {

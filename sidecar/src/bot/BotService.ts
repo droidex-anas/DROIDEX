@@ -144,6 +144,19 @@ function findDecision(bot: BotRecord, id: string): BotDecision {
   return decision;
 }
 
+function advancePolicyRevision(bot: BotRecord): void {
+  bot.policyRevision += 1;
+  for (const decision of bot.decisions) {
+    if (
+      decision.subject.kind !== 'user-choice' &&
+      (decision.state === 'open' || decision.state === 'deferred')
+    ) {
+      decision.state = 'stale';
+      decision.revision += 1;
+    }
+  }
+}
+
 function findIntent(bot: BotRecord, key: EffectKey): BotIntent | undefined {
   const intent = bot.intents.find((item) => item.actionId === key.actionId);
   if (intent && intent.fingerprint !== key.fingerprint) {
@@ -273,6 +286,12 @@ export class BotService {
   async updateInstructions(expectedRevision: number, text: string): Promise<number> {
     const { seq } = await this.mutate(({ instructions }) => {
       checkRevision(expectedRevision, { revision: instructions.revision, text: instructions.text });
+      if (text.length > instructions.limit) {
+        throw new BotMutationError(
+          'invalid',
+          `Instructions must be at most ${String(instructions.limit)} characters.`,
+        );
+      }
       instructions.text = text;
       instructions.revision += 1;
     });
@@ -284,7 +303,7 @@ export class BotService {
     const { seq } = await this.mutate((draft) => {
       checkRevision(expectedRevision, { revision: draft.delegation.revision });
       draft.delegation = { ...input, revision: expectedRevision + 1 };
-      draft.policyRevision += 1;
+      advancePolicyRevision(draft);
     });
     return seq;
   }
@@ -297,7 +316,7 @@ export class BotService {
         throw new BotMutationError('invalid', 'Each standing rule must have a distinct ID.');
       }
       draft.rules = { items, revision: expectedRevision + 1 };
-      draft.policyRevision += 1;
+      advancePolicyRevision(draft);
     });
     return seq;
   }
@@ -448,9 +467,22 @@ export class BotService {
       ) {
         throw new BotMutationError('refused', 'That Bot decision can no longer be answered.');
       }
-      decision.state = settlementState(decision, draft.policyRevision, by, selected);
+      const state = settlementState(decision, draft.policyRevision, by, selected);
       decision.settlement = { by, eventId, choice: selected, at: Date.now() };
       decision.revision += 1;
+      if (decision.state === 'stale') {
+        // Policy invalidation cannot revive a deferred permission or imply callback loss.
+        if (state === 'deferred' && decision.policyRevision !== draft.policyRevision) {
+          return { decision, started: true };
+        }
+        if (
+          decision.subject.kind === 'native-permission' &&
+          decision.policyRevision === draft.policyRevision
+        ) {
+          decision.callbackGone = true;
+        }
+      }
+      decision.state = state;
       return { decision, started: true };
     });
     return value;
@@ -476,6 +508,9 @@ export class BotService {
         (settlement.choice.kind !== 'approve' || decision.policyRevision !== draft.policyRevision)
       ) {
         throw new BotMutationError('refused', 'Issuing a grant requires a current approval.');
+      }
+      if (result === 'callback-settled' && decision.callbackGone) {
+        throw new BotMutationError('refused', 'The native approval callback is gone.');
       }
       decision.state = settlement.choice.kind === 'deny' ? 'denied' : 'approved';
       decision.result = result;

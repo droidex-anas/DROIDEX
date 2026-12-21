@@ -22,6 +22,8 @@ const decisionSchema = botDecisionViewSchema
   .extend({
     policyRevision: counter,
     bindingEpoch: counter.optional(),
+    // Recovery uses the grant path when the native callback is gone, even after deferral.
+    callbackGone: z.literal(true).optional(),
     settlement: botDecisionViewSchema.shape.settlement
       .unwrap()
       .extend({ eventId: z.string().min(1) })
