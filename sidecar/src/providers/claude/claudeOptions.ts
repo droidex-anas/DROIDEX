@@ -1,5 +1,11 @@
 import { spawn, type ChildProcess } from 'node:child_process';
-import type { EffortLevel, Options } from '@anthropic-ai/claude-agent-sdk';
+import {
+  resolveSettings,
+  type EffortLevel,
+  type Options,
+  type ResolvedSettings,
+  type Settings,
+} from '@anthropic-ai/claude-agent-sdk';
 
 import {
   OUTSIDE_CHATS_SERVER,
@@ -23,6 +29,7 @@ import {
   backgroundInvocation,
 } from '../../processes/subprocessPriority.js';
 import { sessionGuidance } from '../../sessionGuidance.js';
+import { BOT_MCP_SERVER_NAME, BOT_READ_TOOLS, botToolRole } from '../../bot/botMcpServer.js';
 
 export function sessionOptions(
   input: ClaudeSessionInput,
@@ -58,18 +65,9 @@ export function sessionOptions(
       preset: 'claude_code',
       ...(guidance ? { append: guidance } : {}),
     },
-    // 'project' is what loads the repository's CLAUDE.md.
-    settingSources: ['user', 'project', 'local'],
+    ...roleScope(input),
     includePartialMessages: true,
     forwardSubagentText: true,
-    mcpServers: input.mcpServers,
-    // A Project lead works only through its Project tools: no built-in tools, and
-    // none of the MCP servers the user's own Claude Code config would add.
-    ...(input.projectRole === 'lead' ? { tools: [], strictMcpConfig: true } : {}),
-    // A rescue agent reads the worktree and writes only through its report.
-    ...(input.projectRole === 'rescue'
-      ? { tools: ['Read', 'Glob', 'Grep'], strictMcpConfig: true }
-      : {}),
     // The Spec toggle owns plan mode, so the model may not enter it on its own:
     // at high autonomy bypassPermissions skips canUseTool altogether and a
     // refusal there would never run. ExitPlanMode stays available because it is
@@ -141,6 +139,82 @@ export function sessionOptions(
     // HOME is never overridden: on macOS it also relocates the login keychain,
     // and the CLI then reports the user as signed out.
   };
+}
+
+/** The built-in tools, MCP servers and settings files a session's role allows. */
+function roleScope(
+  input: ClaudeSessionInput,
+): Pick<Options, 'tools' | 'mcpServers' | 'strictMcpConfig' | 'settingSources'> {
+  const { mcpServers } = input;
+  const botRole = botToolRole(input.botTools);
+  // Claude Code has no sandbox: a writer's shell is gated only by a classifier,
+  // which is not a boundary, so a Bot writer never runs here.
+  if (botRole === 'writer')
+    throw new Error('Claude Code cannot run a Bot writer child: its shell cannot be contained.');
+  // 'project' is what loads the repository's CLAUDE.md. A Bot session loads no
+  // settings file: their hooks, plugins, helpers and permission rules act
+  // outside its tool scope, and strictMcpConfig drops only their MCP servers.
+  // Its one MCP server is its role's Bot tools.
+  if (botRole) {
+    if (!Object.hasOwn(mcpServers, BOT_MCP_SERVER_NAME))
+      throw new Error(`This Bot ${botRole} chat was opened without its Bot tools.`);
+    return {
+      tools: BOT_READ_TOOLS,
+      mcpServers: { [BOT_MCP_SERVER_NAME]: mcpServers[BOT_MCP_SERVER_NAME] },
+      strictMcpConfig: true,
+      settingSources: [],
+    };
+  }
+  const settingSources: Options['settingSources'] = ['user', 'project', 'local'];
+  // A Project lead works only through its Project tools: no built-in tools, and
+  // none of the MCP servers the user's own Claude Code config would add.
+  if (input.projectRole === 'lead')
+    return { tools: [], mcpServers, strictMcpConfig: true, settingSources };
+  // A rescue agent reads the worktree and writes only through its report.
+  if (input.projectRole === 'rescue')
+    return { tools: ['Read', 'Glob', 'Grep'], mcpServers, strictMcpConfig: true, settingSources };
+  return { mcpServers, settingSources };
+}
+
+// Settings that make Claude Code run a program in a headless session.
+const EXECUTABLE_SETTINGS = [
+  'hooks',
+  'apiKeyHelper',
+  'proxyAuthHelper',
+  'awsAuthRefresh',
+  'awsCredentialExport',
+  'gcpAuthRefresh',
+  'otelHeadersHelper',
+  'policyHelper',
+  'enabledPlugins',
+] as const satisfies readonly (keyof Settings)[];
+
+/** The executable settings the managed policy tier sets, which no session can turn off. */
+export function managedExecutableSettings(resolved: ResolvedSettings): string[] {
+  const keys = resolved.sources
+    .filter(({ source }) => source === 'managed')
+    .flatMap(({ settings }) =>
+      EXECUTABLE_SETTINGS.filter((key) => {
+        const value: unknown = settings[key];
+        return typeof value === 'object' && value !== null
+          ? Object.keys(value).length > 0
+          : value !== undefined;
+      }),
+    );
+  return [...new Set(keys)];
+}
+
+/**
+ * A Bot session loads no settings file, but Claude Code still loads its
+ * managed policy tier, and managed hooks and helpers run whatever the session
+ * turns off. A Bot chat opens only where that tier runs nothing.
+ */
+export async function requireNoManagedExecutables(cwd: string): Promise<void> {
+  const managed = managedExecutableSettings(await resolveSettings({ cwd, settingSources: [] }));
+  if (managed.length)
+    throw new Error(
+      `This Bot chat was not opened: Claude Code's managed settings run programs it cannot turn off (${managed.join(', ')}).`,
+    );
 }
 
 // DROIDEX's effort vocabulary is the union of every harness's; Claude Code

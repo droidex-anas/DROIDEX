@@ -140,6 +140,113 @@ test('check_limits refreshes after one minute and names a harness switch at the 
   assert.equal(reads, 2);
 });
 
+test('HarnessLimits exposes observedAt, afterStandard, unmetered status and supports immediate refresh', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'] });
+  t.mock.timers.setTime(10_000);
+  let codexReads = 0;
+  let droidReads = 0;
+  const usage = new AccountUsage({
+    liveSession: () => undefined,
+    readWithoutSession: (provider) => {
+      if (provider === 'codex') {
+        codexReads += 1;
+        return Promise.resolve({
+          meters: [{ id: 'five', window: 'five_hour', usedPercent: 10 * codexReads }],
+        });
+      }
+      droidReads += 1;
+      return Promise.resolve({
+        afterStandard: 'droid_core',
+        meters: [
+          { id: 'standard_weekly', window: 'weekly', usedPercent: 100 },
+          { id: 'core_weekly', window: 'weekly', model: 'Droid Core', usedPercent: 25 },
+        ],
+      });
+    },
+    emit: () => undefined,
+  });
+  t.after(() => usage.close());
+  const limits = new HarnessLimits(
+    usage,
+    (provider) => provider === 'codex' || provider === 'opencode',
+    () => true,
+  );
+
+  const first = (await limits.read('codex')).harnesses[0];
+  assert.equal(first.observedAt, 10_000);
+  assert.equal(first.windows[0]?.observedAt, 10_000);
+
+  // Rereading within one minute preserves the original observation timestamp.
+  t.mock.timers.tick(5_000);
+  const cached = (await limits.read('codex')).harnesses[0];
+  assert.equal(cached.observedAt, 10_000);
+  assert.equal(codexReads, 1);
+
+  // Immediate refresh forces a fresh sample without touching other harnesses.
+  const immediate = (await limits.read('codex', { immediate: true })).harnesses[0];
+  assert.equal(immediate.observedAt, 15_000);
+  assert.equal(immediate.five_hour_used_pct, 20);
+  assert.equal(codexReads, 2);
+  assert.equal(droidReads, 0);
+
+  const droid = (await limits.read('droid', { profile: 'main' })).harnesses;
+  assert.equal(droid.length, 1);
+  assert.equal(droid[0]?.afterStandard, 'droid_core');
+  assert.equal(droid[0]?.observedAt, 15_000);
+
+  const opencode = (await limits.read('opencode')).harnesses[0];
+  assert.equal(opencode.unavailable, 'no_plan_limits');
+  const devin = (await limits.read('devin')).harnesses[0];
+  assert.equal(devin.signed_in, false);
+  assert.equal(devin.unavailable, undefined);
+});
+
+test('HarnessLimits omits observedAt on cached Claude readings and preserves shared Droid meters as pool null', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'] });
+  t.mock.timers.setTime(50_000);
+  const usage = new AccountUsage({
+    liveSession: () => undefined,
+    readWithoutSession: (provider) => {
+      if (provider === 'claude') {
+        return Promise.resolve({
+          meters: [{ id: 'five_hour', window: 'five_hour', usedPercent: 12 }],
+          covers: ['five_hour', 'seven_day'],
+        });
+      }
+      return Promise.resolve({
+        afterStandard: 'extra_usage',
+        extra: { kind: 'extra_balance', cents: 400 },
+        meters: [
+          { id: 'standard_fiveHour', window: 'five_hour', usedPercent: 100 },
+          { id: 'core_weekly', window: 'weekly', model: 'Droid Core', usedPercent: 20 },
+          { id: 'account_monthly', window: 'monthly', usedPercent: 95 },
+        ],
+      });
+    },
+    emit: () => undefined,
+  });
+  t.after(() => usage.close());
+  const limits = new HarnessLimits(
+    usage,
+    (provider) => provider === 'claude',
+    () => true,
+  );
+
+  const claude = (await limits.read('claude', { immediate: true })).harnesses[0];
+  assert.equal(claude.observedAt, undefined);
+  assert.equal(claude.windows[0]?.observedAt, undefined);
+
+  const droid = (await limits.read('droid', { profile: 'main', immediate: true })).harnesses[0];
+  assert.deepEqual(
+    droid.windows.map(({ pool, window, used_pct }) => [pool, window, used_pct]),
+    [
+      ['Standard', 'five_hour', 100],
+      ['Droid Core', 'weekly', 20],
+      [null, 'monthly', 95],
+    ],
+  );
+});
+
 // A login sealed the way Droid seals one beside its key file.
 async function signIn(
   t: TestContext,

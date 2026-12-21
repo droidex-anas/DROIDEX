@@ -441,8 +441,17 @@ export class SessionTimeline {
   }
 
   // The renderer already showed the prompt; only persist it here.
-  recordPrompt(appSessionId: string, prompt: string, steered = false): void | Promise<void> {
-    return this.transcripts.recordPrompt(appSessionId, prompt, steered);
+  recordPrompt(
+    appSessionId: string,
+    prompt: string,
+    steered = false,
+    deliveryId?: string,
+  ): void | Promise<void> {
+    return this.transcripts.recordPrompt(appSessionId, prompt, steered, deliveryId);
+  }
+
+  recordDeliveryAccepted(appSessionId: string, deliveryId: string): void | Promise<void> {
+    return this.transcripts.recordDeliveryAccepted(appSessionId, deliveryId);
   }
 
   append(event: TranscriptEvent): void {
@@ -609,22 +618,34 @@ export class SessionTimeline {
     prompt: string,
     steered = false,
     steerId?: string,
+    deliveryId?: string,
   ): void | Promise<void> {
     const ts = this.clock();
-    this.streaming.flushSource(appSessionId, appSessionId);
-    this.emitRecordedEvent({
-      id: this.noticeId('prompt', ts),
-      appSessionId,
-      sourceSessionId: 'user',
-      role: 'primary',
-      ts,
-      kind: 'text',
-      author: 'user',
-      ...userPromptDisplay(prompt),
-      ...(steered ? { steered: true } : {}),
-      ...(steerId ? { steerId } : {}),
-    });
-    return this.recordPrompt(appSessionId, prompt, steered);
+    const emitPrompt = () => {
+      this.streaming.flushSource(appSessionId, appSessionId);
+      this.emitRecordedEvent({
+        id: this.noticeId('prompt', ts),
+        appSessionId,
+        sourceSessionId: 'user',
+        role: 'primary',
+        ts,
+        kind: 'text',
+        author: 'user',
+        ...userPromptDisplay(prompt),
+        ...(steered ? { steered: true } : {}),
+        ...(steerId ? { steerId } : {}),
+        ...(deliveryId ? { deliveryId } : {}),
+      });
+    };
+    if (deliveryId) {
+      const writing = this.recordPrompt(appSessionId, prompt, steered, deliveryId);
+      if (!writing) return undefined;
+      return writing.then(() => {
+        emitPrompt();
+      });
+    }
+    emitPrompt();
+    return this.recordPrompt(appSessionId, prompt, steered, deliveryId);
   }
 
   // A status row that is only true right now — a CLI booting, a turn stopping

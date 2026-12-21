@@ -92,7 +92,7 @@ export class ProviderTranscriptFile {
 
   // A turn's prompt. The renderer already showed it, so it is persisted here
   // rather than replayed as a live event.
-  appendPrompt(text: string, steered = false): Promise<void> {
+  appendPrompt(text: string, steered = false, deliveryId?: string): Promise<void> {
     if (!text) return this.writes;
     const ts = Date.now();
     return this.sealThenWrite(
@@ -101,8 +101,19 @@ export class ProviderTranscriptFile {
         [{ type: 'text', text }],
         `${steered ? STEER_MESSAGE_PREFIX : 'prompt-'}${this.nextPromptId(ts)}`,
         ts,
+        { deliveryId },
       ),
     );
+  }
+
+  // Correlated acceptance marker for a receipted delivery, ignored by UI replay.
+  appendDeliveryAccepted(deliveryId: string): Promise<void> {
+    if (!deliveryId) return this.writes;
+    return this.writeLine({
+      type: 'delivery_accepted',
+      deliveryId,
+      timestamp: new Date().toISOString(),
+    });
   }
 
   append(event: TranscriptEvent): void | Promise<void> {
@@ -115,6 +126,7 @@ export class ProviderTranscriptFile {
           [{ type: 'text', text: event.text ?? '' }],
           event.steered ? `${STEER_MESSAGE_PREFIX}${event.id}` : event.id,
           event.ts,
+          { deliveryId: event.deliveryId },
         ),
       );
     }
@@ -131,7 +143,9 @@ export class ProviderTranscriptFile {
     const result = toolResultBlock(event);
     if (!result) return;
     // A result belongs after the call that produced it.
-    return this.sealThenWrite(messageLine('user', [result], event.id, event.ts, event.forkPointId));
+    return this.sealThenWrite(
+      messageLine('user', [result], event.id, event.ts, { forkPointId: event.forkPointId }),
+    );
   }
 
   // Called when a turn settles and when the session closes. Settles once
@@ -179,7 +193,9 @@ export class ProviderTranscriptFile {
     if (!message) return undefined;
     this.pending = null;
     return this.writeLine(
-      messageLine('assistant', message.blocks, message.id, message.ts, message.forkPointId),
+      messageLine('assistant', message.blocks, message.id, message.ts, {
+        forkPointId: message.forkPointId,
+      }),
     );
   }
 
@@ -284,14 +300,15 @@ function messageLine(
   content: ContentBlock[],
   id: string,
   ts: number,
-  forkPointId?: string,
+  meta?: { forkPointId?: string; deliveryId?: string },
 ): StoredMessageLine {
   return {
     type: 'message',
     id,
     timestamp: new Date(ts).toISOString(),
     message: { role, content },
-    ...(forkPointId ? { forkPointId } : {}),
+    ...(meta?.forkPointId ? { forkPointId: meta.forkPointId } : {}),
+    ...(meta?.deliveryId ? { deliveryId: meta.deliveryId } : {}),
   };
 }
 

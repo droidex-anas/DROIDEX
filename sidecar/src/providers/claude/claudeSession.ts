@@ -14,6 +14,7 @@ import { randomUUID } from 'node:crypto';
 import type { NormalizedEvent } from '../../normalize.js';
 import type {
   Autonomy,
+  BotToolSet,
   ContextWindowTokens,
   DesignSystemRef,
   ProviderMention,
@@ -60,6 +61,7 @@ export interface ClaudeSessionInput {
   sessionPurpose?: SessionPurpose;
   appDesignSystem?: DesignSystemRef;
   projectRole?: ProjectRole['role'];
+  botTools?: BotToolSet;
   systemPromptAppend?: string;
   extraEnv?: Readonly<Record<string, string>>;
   modelId?: string;
@@ -308,8 +310,7 @@ export class ClaudeSession implements ProviderSession {
       this.startingTurnId = undefined;
     }
     try {
-      const notice = this.permissions.takeNotice();
-      if (notice) yield this.mapper.statusEvent(notice);
+      let noticeEmitted = false;
       for (;;) {
         const next = await turnQueue.next();
         // An exhausted stream is a failure, unless Stop closed it on a turn
@@ -322,6 +323,13 @@ export class ClaudeSession implements ProviderSession {
           return;
         }
         const { message, events } = next.value;
+        // Emit local permission notices only after the CLI sends a message for
+        // this turn so a pre-ack exit never looks like provider acceptance.
+        if (!noticeEmitted && message) {
+          noticeEmitted = true;
+          const notice = this.permissions.takeNotice();
+          if (notice) yield this.mapper.statusEvent(notice);
+        }
         refusal ??= next.value.refusal;
         authFailure ??= next.value.authFailure;
         if (message?.type === 'result') resultTaken = true;
