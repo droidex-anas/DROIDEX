@@ -37,7 +37,8 @@ import {
 import type { ProjectExports } from './canvas/projectExports.js';
 import type { FactorySession } from './DroidRuntime.js';
 import { droidexUserDataDir } from './droidexPaths.js';
-import { sessionFilePath } from './history.js';
+import { isBotTranscriptFile, sessionFilePath } from './history.js';
+import { MANAGED_BY_BOT } from './ownedSession.js';
 
 import type { SessionRegistry } from './SessionRegistry.js';
 import type { PrimaryAutomaticCompactionTarget, SessionCompaction } from './SessionCompaction.js';
@@ -1159,7 +1160,11 @@ export class SessionLifecycle {
           'Start a new chat; for an existing canvas, choose New chat with this canvas.',
       );
     }
-    assertTranscriptReadable(sessionFilePath(providerSessionId));
+    const path = sessionFilePath(providerSessionId);
+    assertTranscriptReadable(path);
+    if (!historical && path && isBotTranscriptFile(providerSessionId)) {
+      throw new Error(MANAGED_BY_BOT);
+    }
   }
 
   private async resumeOnce(

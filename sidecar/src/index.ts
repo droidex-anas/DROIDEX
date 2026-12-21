@@ -165,14 +165,28 @@ const server = startBridgeServer({
       return;
     await manager.handle(command);
   },
-  getSnapshot: async () => ({
-    ...(await manager.runtimeSnapshot()),
-    prAutoFixWatches: prAutoFix.snapshot(),
-  }),
+  getSnapshot: async () => {
+    const runtime = await manager.runtimeSnapshot();
+    await manager.whenSessionsKnown().catch(() => undefined);
+    return {
+      ...runtime,
+      prAutoFixWatches: prAutoFix.snapshot(),
+    };
+  },
   visibleEvent: (event) => ordinaryEvent(event, (id) => manager.isBotSession(id)),
   onWindowConnected: () => {
     manager.windowConnected();
-    server.broadcast({ type: 'pr_autofix.snapshot', prAutoFixWatches: prAutoFix.snapshot() });
+    void manager
+      .whenSessionsKnown()
+      .catch(() => undefined)
+      .then(() => {
+        if (!shuttingDown) {
+          server.broadcast({
+            type: 'pr_autofix.snapshot',
+            prAutoFixWatches: prAutoFix.snapshot(),
+          });
+        }
+      });
   },
   workingSessionCount: () => manager.workingSessionCount(),
   reportWakesDue: () => manager.reportWakesDue(),

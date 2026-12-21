@@ -54,6 +54,7 @@ import {
   ensureCanonicalHistorySchema,
   historySchemaRecovery,
 } from './historySchema.js';
+import { isBotTranscriptStart } from './ownedSession.js';
 import { migrateHistoryPermissions } from './permissionSemantics.js';
 import { readSessionStart } from './sessionFileHead.js';
 import { droidexHistoryDir } from './droidexPaths.js';
@@ -153,6 +154,7 @@ export function loadSessionHistory(): SessionHistoryEntry[] {
   for (const [providerSessionId, path] of sessionPathIndex()) {
     const stat = statSync(path);
     const start = readSessionStart(path, stat.size);
+    if (isBotTranscriptStart(start)) continue;
     rows.push({
       providerSessionId,
       title: sessionTitle(start, providerSessionId),
@@ -167,6 +169,20 @@ export function loadSessionHistory(): SessionHistoryEntry[] {
 
 export function sessionFilePath(providerSessionId: string): string | undefined {
   return sessionPathIndex().get(providerSessionId);
+}
+
+/**
+ * Whether an indexed transcript file's head line carries any Bot mark, even
+ * when the file has no admitted display summary.
+ */
+export function isBotTranscriptFile(providerSessionId: string): boolean {
+  const path = sessionFilePath(providerSessionId);
+  if (!path) return false;
+  try {
+    return isBotTranscriptStart(readSessionStart(path, statSync(path).size));
+  } catch {
+    return false;
+  }
 }
 
 export function wasStartedByDroidex(providerSessionId: string): boolean {

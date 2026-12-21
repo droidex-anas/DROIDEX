@@ -59,6 +59,8 @@ export class SessionHistoryQueries {
     this.latestSearchRequestId = cmd.requestId;
     const isStale = (): boolean => this.latestSearchRequestId !== cmd.requestId;
     try {
+      await this.d.whenBootReconciled();
+      if (isStale()) return;
       const reply = await this.d.searchSessions(cmd.query, isStale);
       if (!isStale()) {
         this.d.emit({
@@ -87,6 +89,7 @@ export class SessionHistoryQueries {
       await this.d.whenBootReconciled();
 
       const findExistingAppSessionId = this.d.nativeSessionLookup();
+      const findAnyAppSessionId = this.d.nativeSessionLookup({ includeUnclaimedExternal: true });
       // Room for every Bot chat, dropped below, so none crowds out an ordinary one.
       const limit = cmd.limit ?? NATIVE_LIST_LIMIT;
       const sessions = await listNativeSessions(
@@ -104,7 +107,7 @@ export class SessionHistoryQueries {
         type: 'sessions.nativeList',
         requestId: cmd.requestId,
         sessions: sessions
-          .filter(({ existingAppSessionId: id }) => id === undefined || !this.d.isBotSession(id))
+          .filter((candidate) => !this.isBotNativeCandidate(candidate, findAnyAppSessionId))
           .slice(0, limit),
       });
     } catch (error) {
@@ -148,6 +151,7 @@ export class SessionHistoryQueries {
   ): Promise<void> {
     try {
       await this.d.whenBootReconciled();
+      if (this.isBotNativeCandidate(cmd)) throw new Error(MANAGED_BY_BOT);
       const existing = this.resolveExistingNativeSession(cmd);
       if (existing) {
         this.refuseBot(existing.appSessionId);
@@ -200,6 +204,32 @@ export class SessionHistoryQueries {
       return undefined;
     }
     return summary;
+  }
+
+  /** Whether a native session is reserved by or belongs to a Bot chat, claimed or unclaimed. */
+  private isBotNativeCandidate(
+    candidate: {
+      provider: NativeImportProvider;
+      nativeSessionId: string;
+      droidProfile?: DroidProfile;
+      existingAppSessionId?: string;
+    },
+    findAnyAppSessionId: NativeSessionLookup = this.d.nativeSessionLookup({
+      includeUnclaimedExternal: true,
+    }),
+  ): boolean {
+    if (this.d.isBotSession(candidate.nativeSessionId)) return true;
+    if (
+      candidate.existingAppSessionId !== undefined &&
+      this.d.isBotSession(candidate.existingAppSessionId)
+    )
+      return true;
+    const mappedId = findAnyAppSessionId({
+      provider: candidate.provider,
+      nativeSessionId: candidate.nativeSessionId,
+      ...(candidate.droidProfile ? { droidProfile: candidate.droidProfile } : {}),
+    });
+    return mappedId !== undefined && this.d.isBotSession(mappedId);
   }
 
   /** Import never writes, indexes or claims a chat the Bot holds, checked again after each wait. */
@@ -286,6 +316,7 @@ export class SessionHistoryQueries {
       nativeSessionId,
     });
     if (unclaimedId) {
+      this.refuseBot(unclaimedId);
       const unclaimedSummary = this.d.resolveSummary(unclaimedId);
       if (unclaimedSummary?.provider === provider) {
         const session = await this.commitImportedSessionClaim(
@@ -306,6 +337,11 @@ export class SessionHistoryQueries {
       throw new Error('A session from another provider already uses this ID in DROIDEX.');
     }
     this.refuseBot(transcript.appSessionId);
+    if (
+      transcript.resumeId &&
+      this.isBotNativeCandidate({ provider, nativeSessionId: transcript.resumeId })
+    )
+      throw new Error(MANAGED_BY_BOT);
     const written = await writeImportedProviderTranscriptFile(transcript);
     let indexed = false;
     try {

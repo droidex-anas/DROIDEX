@@ -65,7 +65,12 @@ import { detectEnvironment, hasCliLogin } from './Environment.js';
 import { droidHome } from './droidProfiles.js';
 import { hasDroidLogin } from './providers/droid/droidLogin.js';
 import { buildInstallCommand, buildUpdateCommand, runStreaming } from './CliInstaller.js';
-import { type HistoryIndex, type PersistedChildSession, readFactoryDefaults } from './history.js';
+import {
+  type HistoryIndex,
+  isBotTranscriptFile,
+  type PersistedChildSession,
+  readFactoryDefaults,
+} from './history.js';
 import { loadMissionControlSessions } from './historyMissions.js';
 import { HistoryPersistence } from './HistoryPersistence.js';
 import { serverEventForHistoryStatus } from './historyStatusEvents.js';
@@ -428,22 +433,26 @@ export class SessionManager {
     return () => this.botReservations.delete(id);
   }
 
-  /** A Bot Home segment or child, live or restored, or an id the Bot has reserved, by any alias. */
+  /** A Bot Home segment or child, live or restored (with or without a display summary), or a reserved id. */
   isBotSession(id: string): boolean {
     if (this.botReservations.has(id)) return true;
     const summary = this.sessionSummary(id);
-    return summary !== undefined && this.isBotOwned(summary);
+    if (summary !== undefined) return this.isBotOwned(summary);
+    if (this.registry.isPersistedBotSession(id)) return true;
+    return isBotTranscriptFile(id);
   }
 
-  /** Every id a Bot chat answers to, so ordinary search skips them before its result limit. */
+  /** Every id a Bot chat answers to, so ordinary search and native listing skip them before limits. */
   private botSessionAliases(): string[] {
-    const ids = [...this.botReservations];
+    const ids = new Set<string>([...this.botReservations, ...this.registry.persistedBotAliases()]);
     for (const chat of this.registry.listSummaries().sessions) {
       if (!this.isBotOwned(chat)) continue;
-      ids.push(chat.appSessionId, ...(chat.compactedFromProviderSessionIds ?? []));
-      if (chat.providerSessionId) ids.push(chat.providerSessionId);
+      ids.add(chat.appSessionId);
+      if (chat.providerSessionId) ids.add(chat.providerSessionId);
+      if (chat.resumeId) ids.add(chat.resumeId);
+      for (const oldId of chat.compactedFromProviderSessionIds ?? []) ids.add(oldId);
     }
-    return ids;
+    return [...ids];
   }
 
   /** An ordinary send or resume's guard: it is dropped wherever it waits once the chat is the Bot's. */
@@ -1246,7 +1255,11 @@ export class SessionManager {
       appendSteer: (appSessionId, text, steerId) =>
         this.timeline.announcePrompt(appSessionId, text, true, steerId),
       catalogUpdated: (liveSession, items) => {
-        if (this.registry.getLive(liveSession.summary.appSessionId) !== liveSession) return;
+        if (
+          this.registry.getLive(liveSession.summary.appSessionId) !== liveSession ||
+          this.isBotOwned(liveSession.summary)
+        )
+          return;
         emit({
           type: 'catalog.updated',
           catalog: 'skills',
@@ -3216,7 +3229,9 @@ export class SessionManager {
     if (!freshSession) {
       const first = this.registry
         .liveSessionsSnapshot()
-        .find((entry) => entry.summary.droidProfile === undefined);
+        .find(
+          (entry) => entry.summary.droidProfile === undefined && !this.isBotOwned(entry.summary),
+        );
       const live = providerSessionId
         ? this.registry.getLive(providerSessionId)?.droid
         : first?.droid;
@@ -3235,6 +3250,9 @@ export class SessionManager {
   }
 
   private async emitSkillCatalog(providerSessionId?: string): Promise<void> {
+    const isBotTarget = (): boolean =>
+      providerSessionId !== undefined && this.isBotSession(providerSessionId);
+    if (isBotTarget()) return;
     const liveSession = providerSessionId ? this.registry.getLive(providerSessionId) : undefined;
     const provider = providerSessionId ? this.sessionProvider(providerSessionId) : DEFAULT_PROVIDER;
     if (provider !== DEFAULT_PROVIDER) {
@@ -3242,6 +3260,7 @@ export class SessionManager {
       const items = session?.catalogItems
         ? await session.catalogItems()
         : (this.providerProbes.status(provider)?.items ?? []);
+      if (isBotTarget()) return;
       if (
         liveSession &&
         (this.registry.getLive(liveSession.summary.appSessionId) !== liveSession ||
@@ -3259,6 +3278,7 @@ export class SessionManager {
     const { session, close } = await this.catalogSession(providerSessionId);
     try {
       const [skills, commands] = await Promise.all([session.listSkills(), session.listCommands()]);
+      if (isBotTarget()) return;
       this.emit({
         type: 'catalog.updated',
         catalog: 'skills',

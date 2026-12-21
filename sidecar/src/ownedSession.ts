@@ -1,4 +1,9 @@
-import type { ClientCommand, ServerEvent, SessionSummary } from '@droidex/protocol';
+import {
+  isRecord,
+  type ClientCommand,
+  type ServerEvent,
+  type SessionSummary,
+} from '@droidex/protocol';
 
 /**
  * A Bot Home segment or a Bot child, read from its summary so a restored one
@@ -6,12 +11,29 @@ import type { ClientCommand, ServerEvent, SessionSummary } from '@droidex/protoc
  * the Bot's, never an ordinary chat.
  */
 export function isBotSummary(
-  summary: Pick<SessionSummary, 'sessionPurpose' | 'startedBy' | 'botTools'>,
+  summary: Partial<Pick<SessionSummary, 'sessionPurpose' | 'startedBy' | 'botTools'>>,
 ): boolean {
   return (
     summary.sessionPurpose === 'bot' ||
     summary.startedBy?.by === 'bot' ||
     summary.botTools !== undefined
+  );
+}
+
+/**
+ * Whether a transcript head line carries any Bot mark, whole or partial.
+ * Checked apart from display admission so an undelivered or incomplete Bot
+ * transcript stays out of ordinary history and resume.
+ */
+export function isBotTranscriptStart(start: {
+  sessionPurpose?: unknown;
+  startedBy?: unknown;
+  botTools?: unknown;
+}): boolean {
+  return (
+    start.sessionPurpose === 'bot' ||
+    start.botTools !== undefined ||
+    (isRecord(start.startedBy) && start.startedBy.by === 'bot')
   );
 }
 
@@ -48,9 +70,14 @@ function namedChats(event: ServerEvent): string[] {
   const ids: string[] = [];
   for (const value of [event, ...Object.values(event as Record<string, unknown>)]) {
     if (!value || typeof value !== 'object' || Array.isArray(value)) continue;
-    const record = value as { appSessionId?: unknown; parentAppSessionId?: unknown };
+    const record = value as {
+      appSessionId?: unknown;
+      parentAppSessionId?: unknown;
+      providerSessionId?: unknown;
+    };
     if (typeof record.appSessionId === 'string') ids.push(record.appSessionId);
     if (typeof record.parentAppSessionId === 'string') ids.push(record.parentAppSessionId);
+    if (typeof record.providerSessionId === 'string') ids.push(record.providerSessionId);
   }
   return ids;
 }
@@ -80,6 +107,11 @@ export function ordinaryEvent(
         items: event.items.filter(
           (item) => ordinary(item.parentAppSessionId) && ordinary(item.sourceAppSessionId),
         ),
+      };
+    case 'pr_autofix.snapshot':
+      return {
+        ...event,
+        prAutoFixWatches: event.prAutoFixWatches.filter((watch) => ordinary(watch.appSessionId)),
       };
     default:
       return namedChats(event).every(ordinary) ? event : undefined;

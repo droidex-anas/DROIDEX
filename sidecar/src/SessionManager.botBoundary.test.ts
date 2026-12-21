@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
 import test from 'node:test';
-import type { ClientCommand, ServerEvent } from '@droidex/protocol';
+import type { ClientCommand, PrAutoFixWatch, ServerEvent } from '@droidex/protocol';
 import { droidexUserDataDir } from './droidexPaths.js';
 import { HistoryIndex } from './history.js';
 import { LiveRuntimeJournal, liveRuntimeJournalPath } from './liveRuntimeJournal.js';
@@ -272,4 +274,148 @@ test('an ordinary resume still opening stops once the Bot claims its chat', asyn
   gate.resolve();
   await resuming;
   assert.equal(h.manager.registry.getLive('chat'), undefined);
+});
+
+test('a restored Bot transcript with a path but no display summary is omitted from history and refused on load or resume', async (t) => {
+  const h = createSessionManagerTestContext();
+  const index = new HistoryIndex();
+  t.after(async () => {
+    await h.dispose();
+    index.close();
+  });
+  t.mock.method(h.history, 'summaryPatchesAndHidden', () => index.summaryPatchesAndHidden());
+
+  const sessionsDir = path.join(h.home, '.factory', 'sessions');
+  mkdirSync(sessionsDir, { recursive: true });
+
+  // 1. Persisted Bot row whose Droid transcript never finished a turn, so it has a path
+  //    in the file index but no admitted display summary.
+  const incompleteProvider = provider('bot-incomplete');
+  writeFileSync(
+    path.join(sessionsDir, `${incompleteProvider}.jsonl`),
+    `${JSON.stringify({ type: 'session_start', id: incompleteProvider, title: 'Incomplete Bot', cwd: '/tmp' })}\n` +
+      `${JSON.stringify({ type: 'message', id: 'u1', message: { role: 'user', content: [{ type: 'text', text: 'Only prompt' }] } })}\n`,
+  );
+  persistTestSummaries([
+    {
+      ...stored('bot-incomplete'),
+      sessionPurpose: 'bot' as const,
+      botTools: 'home-0123abcd' as const,
+    },
+    stored('chat'),
+  ]);
+
+  // 2. Unpersisted transcript whose session_start carries a Bot mark directly.
+  const markedOnly = 'bot-marked-only-provider';
+  writeFileSync(
+    path.join(sessionsDir, `${markedOnly}.jsonl`),
+    `${JSON.stringify({ type: 'session_start', id: markedOnly, title: 'Marked Bot', cwd: '/tmp', sessionPurpose: 'bot' })}\n` +
+      `${JSON.stringify({ type: 'message', id: 'u1', message: { role: 'user', content: [{ type: 'text', text: 'Hi' }] } })}\n`,
+  );
+  writeStartedDroidConversation(h.home, provider('chat'));
+
+  await h.whenSessionHistoryReady();
+
+  assert.equal(h.manager.sessionSummary('bot-incomplete'), undefined);
+  assert.equal(h.manager.sessionSummary(markedOnly), undefined);
+  assert.equal(h.manager.isBotSession('bot-incomplete'), true);
+  assert.equal(h.manager.isBotSession(incompleteProvider), true);
+  assert.equal(h.manager.isBotSession(markedOnly), true);
+
+  await h.handle({ type: 'history.list' });
+  const history = h.events.findLast((event) => event.type === 'history.list');
+  assert.ok(history);
+  // loadSessionHistory skips Bot-marked files directly; ordinaryEvent omits persisted-only Bot rows.
+  assert.equal(
+    history.sessions.some((entry) => entry.providerSessionId === markedOnly),
+    false,
+  );
+  const shown = ordinaryEvent(history, (id) => h.manager.isBotSession(id));
+  assert.ok(shown?.type === 'history.list');
+  assert.deepEqual(
+    shown.sessions.map((entry) => entry.providerSessionId),
+    [provider('chat')],
+  );
+
+  for (const target of ['bot-incomplete', incompleteProvider, markedOnly]) {
+    await assert.rejects(
+      refused(h, { type: 'session.loadHistory', appSessionId: target }),
+      /^Error: Bot manages this chat\./,
+    );
+    await assert.rejects(
+      refused(h, { type: 'session.resume', appSessionId: target }),
+      /^Error: Bot manages this chat\./,
+    );
+  }
+});
+
+test('ordinaryEvent filters Bot PR watches and drops Bot-scoped skill catalog updates', () => {
+  const isBot = (id: string) => id === 'bot';
+  const shown = (event: ServerEvent) => ordinaryEvent(event, isBot);
+
+  const watch = (appSessionId: string): PrAutoFixWatch => ({
+    appSessionId,
+    repoCwd: '/tmp/repo',
+    enabled: true,
+    prUrl: 'https://github.com/org/repo/pull/1',
+    prNumber: 1,
+    status: 'watching',
+    wakesUsed: 0,
+    maxWakes: 3,
+  });
+  const prSnapshot = shown({
+    type: 'pr_autofix.snapshot',
+    prAutoFixWatches: [watch('bot'), watch('chat')],
+  });
+  assert.deepEqual(prSnapshot, {
+    type: 'pr_autofix.snapshot',
+    prAutoFixWatches: [watch('chat')],
+  });
+
+  assert.equal(
+    shown({
+      type: 'catalog.updated',
+      catalog: 'skills',
+      items: [],
+      providerSessionId: 'bot',
+    }),
+    undefined,
+  );
+  const globalSkills: ServerEvent = {
+    type: 'catalog.updated',
+    catalog: 'skills',
+    items: [],
+    providerSessionId: null,
+  };
+  assert.equal(shown(globalSkills), globalSkills);
+});
+
+test('a live Bot session neither emits Bot-scoped skill updates nor lends its runtime to global catalog.skills', async (t) => {
+  const h = createSessionManagerTestContext();
+  t.after(() => h.dispose());
+
+  await h.create(chatCommand('bot-live', { sessionPurpose: 'bot' }));
+  await h.waitForIdle();
+  const created = h.events.find((event) => event.type === 'session.created');
+  assert.ok(created?.type === 'session.created' && created.session.providerSessionId);
+  const botProviderId = created.session.providerSessionId;
+  const botRuntimeSession = h.runtime.sessions.get(botProviderId);
+  assert.ok(botRuntimeSession);
+  let botListSkillsCalls = 0;
+  t.mock.method(botRuntimeSession, 'listSkills', () => {
+    botListSkillsCalls += 1;
+    return Promise.resolve({ skills: [] });
+  });
+
+  // Global catalog.skills must open a fresh non-Bot session rather than querying the live Bot session.
+  const createsBefore = h.runtime.createCalls.length;
+  await h.handle({ type: 'catalog.skills' }).catch(() => undefined);
+  assert.equal(botListSkillsCalls, 0);
+  assert.equal(h.runtime.createCalls.length, createsBefore + 1);
+  assert.equal(
+    h.events.some(
+      (event) => event.type === 'catalog.updated' && event.providerSessionId === botProviderId,
+    ),
+    false,
+  );
 });

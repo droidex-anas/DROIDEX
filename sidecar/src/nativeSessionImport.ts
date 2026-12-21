@@ -19,6 +19,7 @@ import {
   PROJECT_THREAD_TAG,
   readAdjacentSessionSettings,
 } from './historySessionFileCache.js';
+import { isBotTranscriptStart } from './ownedSession.js';
 import { PERMISSION_SEMANTICS_REVISION } from './permissionSemantics.js';
 import { PROJECT_THREAD_BRIEF_PREFIX } from './projects/projectThreadBrief.js';
 import { codexHome } from './providers/codex/codexHarnessProcesses.js';
@@ -1927,6 +1928,7 @@ function summarizeDroidSessionFile(file: ScannedDroidFile): NativeSessionCandida
   }
   const start = head.start;
   if (!start || !head.hasCompletedConversation || head.isProjectThread) return null;
+  if (isBotTranscriptStart(start)) return null;
   if (start.callingSessionId || start.callingToolUseId) return null;
   if (start.decompSessionType === 'worker' || start.decompSessionType === 'validator') return null;
   if (start.provider && start.provider !== 'droid') return null;

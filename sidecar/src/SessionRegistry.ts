@@ -14,6 +14,7 @@ import {
 } from './sessionListFilter.js';
 import { uniqueStrings } from './values.js';
 import { canonicalPath, pathWithin } from './filesystemPaths.js';
+import { isBotSummary } from './ownedSession.js';
 import type { SessionLineageStore } from './sessionLineage.js';
 
 export interface RegisteredSession {
@@ -87,6 +88,7 @@ export class SessionRegistry<TLive extends RegisteredSession> {
   private historicalSummaries = new Map<string, SessionSummary>();
   private ordinaryHistoricalSummaries = new Map<string, SessionSummary>();
   private historicalPatches = new Map<string, Partial<SessionSummary>>();
+  private historicalBotAliases = new Set<string>();
   private hiddenHistoricalProviderSessionIds = new Set<string>();
   private readonly unownedProjectThreads = new Map<string, SessionSummary>();
   private historicalRevision: number | undefined;
@@ -154,6 +156,17 @@ export class SessionRegistry<TLive extends RegisteredSession> {
   hasPersistedSession(id: string): boolean {
     this.ensureHistoricalSummaries();
     return this.historicalPatches.has(id);
+  }
+
+  /** Whether canonical history marks `id` as Bot-owned, even without an admitted summary. */
+  isPersistedBotSession(id: string): boolean {
+    this.ensureHistoricalSummaries();
+    return this.historicalBotAliases.has(id);
+  }
+
+  persistedBotAliases(): string[] {
+    this.ensureHistoricalSummaries();
+    return [...this.historicalBotAliases];
   }
 
   resolveSummary(id: string): SessionSummary | undefined {
@@ -487,6 +500,7 @@ export class SessionRegistry<TLive extends RegisteredSession> {
     );
 
     this.historicalPatches = patches;
+    this.historicalBotAliases = collectBotAliases(patches.values(), summaries.values());
     this.hiddenHistoricalProviderSessionIds = hiddenProviderSessionIds;
     this.ordinaryHistoricalSummaries = ordinarySummaries;
     this.historicalSummaries = summaries;
@@ -603,7 +617,29 @@ export class SessionRegistry<TLive extends RegisteredSession> {
     for (const providerSessionId of providerIds(cached)) {
       this.historicalPatches.set(providerSessionId, cached);
     }
+    if (isBotSummary(cached)) addBotAliases(this.historicalBotAliases, cached);
   }
+}
+
+function addBotAliases(target: Set<string>, summary: Partial<SessionSummary>): void {
+  if (summary.appSessionId) target.add(summary.appSessionId);
+  if (summary.providerSessionId) target.add(summary.providerSessionId);
+  if (summary.resumeId) target.add(summary.resumeId);
+  for (const oldId of summary.compactedFromProviderSessionIds ?? []) target.add(oldId);
+}
+
+function collectBotAliases(
+  patches: Iterable<Partial<SessionSummary>>,
+  summaries: Iterable<SessionSummary>,
+): Set<string> {
+  const aliases = new Set<string>();
+  for (const patch of patches) {
+    if (isBotSummary(patch)) addBotAliases(aliases, patch);
+  }
+  for (const summary of summaries) {
+    if (isBotSummary(summary)) addBotAliases(aliases, summary);
+  }
+  return aliases;
 }
 
 function canonicalSessionCwd(
