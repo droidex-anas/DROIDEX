@@ -106,6 +106,16 @@ export class ProviderTranscriptFile {
     );
   }
 
+  // Correlated acceptance marker for a receipted delivery, ignored by UI replay.
+  appendDeliveryAccepted(deliveryId: string): Promise<void> {
+    if (!deliveryId) return this.writes;
+    return this.writeLine({
+      type: 'delivery_accepted',
+      deliveryId,
+      timestamp: new Date().toISOString(),
+    });
+  }
+
   append(event: TranscriptEvent): void | Promise<void> {
     if (event.transient) return;
     if (event.role !== 'primary' && !this.parentAppSessionId) return this.appendToChild(event);

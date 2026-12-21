@@ -11,6 +11,7 @@ import { ProviderTranscriptFile } from './providers/ProviderTranscriptFile.js';
 import {
   deliverScheduledMessage,
   reconcileDelivery,
+  reconcileDeliveryFromJsonl,
   type DeliveryReconciliation,
 } from './sessionAutomationDelivery.js';
 import type { LiveSession, SessionLifecycleDependencies } from './SessionLifecycle.js';
@@ -159,9 +160,19 @@ test('deliveryId is persisted on the user transcript row before runtime dispatch
     ),
   );
 
-  // Simulate restart with a fresh timeline reading only the persisted transcript file.
+  // Simulate restart reading only the persisted transcript file; UI replay ignores delivery_accepted.
   const restarted = await loadOpenTranscriptTail(summary.appSessionId, transcript.path, 20);
-  const reconciled: DeliveryReconciliation = reconcileDelivery(restarted, 'del-before-dispatch');
+  assert.deepEqual(
+    restarted.map((row) => [row.author ?? 'assistant', row.text]),
+    [
+      ['user', 'Check CI'],
+      ['assistant', 'Checked.'],
+    ],
+  );
+  const reconciled: DeliveryReconciliation = await reconcileDelivery(
+    transcript.path,
+    'del-before-dispatch',
+  );
   assert.equal(reconciled, 'delivered');
 });
 
@@ -287,12 +298,11 @@ test('two identical-text deliveries reconcile strictly by deliveryId: only known
   assert.equal(third.status, 'unknown');
   await timeline.releaseTranscript(summary.appSessionId);
 
-  // Across restart: reconcile all three identical-text deliveries strictly by deliveryId.
-  const replayed = await loadOpenTranscriptTail(summary.appSessionId, transcript.path, 50);
-  assert.equal(reconcileDelivery(replayed, 'del-1'), 'delivered');
-  assert.equal(reconcileDelivery(replayed, 'del-2'), 'not-delivered');
+  // Across restart: reconcile all three identical-text deliveries strictly by correlated deliveryId.
+  assert.equal(await reconcileDelivery(transcript.path, 'del-1'), 'delivered');
+  assert.equal(await reconcileDelivery(transcript.path, 'del-2'), 'not-delivered');
   // del-3 proves persistence before dispatch, NOT provider acceptance -> remains unknown (never duplicated).
-  assert.equal(reconcileDelivery(replayed, 'del-3'), 'unknown');
+  assert.equal(await reconcileDelivery(transcript.path, 'del-3'), 'unknown');
 
   // Retry only known non-delivery (`not-delivered`); never resend accepted (`del-1`) or ambiguous (`del-3`).
   mode = 'respond';
@@ -309,7 +319,7 @@ test('two identical-text deliveries reconcile strictly by deliveryId: only known
 
   const resent: string[] = [];
   for (const id of ['del-1', 'del-2', 'del-3']) {
-    if (reconcileDelivery(replayed, id) === 'not-delivered') {
+    if ((await reconcileDelivery(transcript.path, id)) === 'not-delivered') {
       resent.push(id);
       const retry = await send(id);
       assert.equal(retry.status, 'accepted');
@@ -320,10 +330,9 @@ test('two identical-text deliveries reconcile strictly by deliveryId: only known
   await freshTimeline.releaseTranscript(summary.appSessionId);
 
   // After del-2 finishes, del-3's earlier persisted row still must NOT borrow del-2's reply.
-  const afterRetry = await loadOpenTranscriptTail(summary.appSessionId, freshTranscript.path, 50);
-  assert.equal(reconcileDelivery(afterRetry, 'del-1'), 'delivered');
-  assert.equal(reconcileDelivery(afterRetry, 'del-2'), 'delivered');
-  assert.equal(reconcileDelivery(afterRetry, 'del-3'), 'unknown');
+  assert.equal(await reconcileDelivery(freshTranscript.path, 'del-1'), 'delivered');
+  assert.equal(await reconcileDelivery(freshTranscript.path, 'del-2'), 'delivered');
+  assert.equal(await reconcileDelivery(freshTranscript.path, 'del-3'), 'unknown');
 });
 
 test('a Stop during prompt persistence declines a deliveryId turn instead of reporting accepted', async () => {
@@ -381,5 +390,247 @@ test('a Stop during prompt persistence declines a deliveryId turn instead of rep
   await turn;
 
   assert.deepEqual(streamed, []);
-  assert.deepEqual(outcomes, ['stale']);
+  assert.deepEqual(outcomes, ['stopped']);
+});
+
+test('deliveryId turns fail closed before dispatch when no durable transcript exists (Droid) or prompt write fails', async () => {
+  for (const mode of ['no-transcript', 'write-error'] as const) {
+    const summary = sessionSummary({
+      appSessionId: `bot-${mode}`,
+      provider: mode === 'no-transcript' ? 'droid' : 'codex',
+    });
+    const emitted: ServerEvent[] = [];
+    const timeline = createTimeline(summary, emitted);
+    if (mode === 'write-error') {
+      timeline.useTranscript(summary.appSessionId, {
+        path: '/nonexistent/transcript.jsonl',
+        appendPrompt: () => Promise.reject(new Error('EACCES: read-only disk')),
+        append: () => undefined,
+        flush: () => Promise.resolve(),
+        written: () => Promise.resolve(),
+        read: () => Promise.resolve(''),
+      });
+    }
+    const streamed: string[] = [];
+    const liveSession = {
+      summary,
+      turn: new PrimaryTurnState(),
+      session: {
+        isClosed: false,
+        // eslint-disable-next-line require-yield -- fail-closed turn must never dispatch
+        stream: async function* (prompt: string) {
+          streamed.push(prompt);
+        },
+      },
+    } as unknown as LiveSession;
+    const turnDeps: PrimaryTurnDependencies = {
+      eventFlow: { beginTurn: () => undefined, apply: () => undefined },
+      context: {
+        beginTurn: () => undefined,
+        startPolling: () => undefined,
+        stopPolling: () => undefined,
+        refresh: () => Promise.resolve(),
+      },
+      timeline,
+      contextTarget: () => undefined,
+      isCurrent: () => true,
+      applyDesignToolPolicy: () => Promise.resolve(true),
+      updateSummary: () => undefined,
+      emitError: () => undefined,
+    };
+    const lifecycleDeps = {
+      isShutdownStarted: () => false,
+      registry: {
+        getCanonicalSummary: (id: string) => (id === summary.appSessionId ? summary : undefined),
+        getLive: (id: string) => (id === summary.appSessionId ? liveSession : undefined),
+      },
+      applyPendingSessionSettings: () => Promise.resolve(true),
+      hasPendingInteractions: () => false,
+      hasActiveSettingsChanges: () => false,
+    } as unknown as SessionLifecycleDependencies;
+
+    const receipt = await deliverScheduledMessage(
+      {
+        dependencies: lifecycleDeps,
+        canResume: () => true,
+        makeRoom: () => Promise.resolve(false),
+        resume: () => Promise.resolve(liveSession),
+        start: async (_id, text, delivery, deliveryId) => {
+          const ownership = liveSession.turn.beginTypedTurn();
+          try {
+            await runPrimaryTurn(turnDeps, liveSession, {
+              prompt: text,
+              announce: true,
+              delivery,
+              deliveryId,
+              refuseTurn: () => false,
+            });
+          } finally {
+            liveSession.turn.endTypedTurn(ownership);
+            liveSession.turn.settle();
+          }
+        },
+      },
+      summary.appSessionId,
+      'Must persist before dispatch',
+      () => true,
+      `del-${mode}`,
+    );
+
+    assert.equal(receipt.status, 'unavailable', mode);
+    assert.deepEqual(streamed, [], mode);
+    assert.deepEqual(emitted, [], mode);
+  }
+});
+
+test('unrelated provider output after a persist-only delivery never turns unknown into delivered, and full-file reconciliation handles deep transcripts and corrupt lines', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'droidex-delivery-correlated-'));
+  const previousHome = process.env.DROIDEX_USER_DATA_DIR;
+  process.env.DROIDEX_USER_DATA_DIR = dir;
+  t.after(async () => {
+    if (previousHome === undefined) delete process.env.DROIDEX_USER_DATA_DIR;
+    else process.env.DROIDEX_USER_DATA_DIR = previousHome;
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  const summary = sessionSummary({ appSessionId: 'bot-correlated', provider: 'codex' });
+  const transcript = new ProviderTranscriptFile(summary.appSessionId, () => summary);
+
+  // Accepted early delivery followed by >25 subsequent turns so it falls outside a bounded tail.
+  await transcript.appendPrompt('Early check', false, 'del-early');
+  await transcript.appendDeliveryAccepted('del-early');
+  for (let i = 0; i < 30; i += 1) {
+    await transcript.appendPrompt(`Turn ${String(i)}`);
+    transcript.append({
+      id: `a-${String(i)}`,
+      appSessionId: summary.appSessionId,
+      sourceSessionId: summary.appSessionId,
+      role: 'primary',
+      ts: Date.now() + i,
+      kind: 'text',
+      text: `Reply ${String(i)}`,
+    });
+    await transcript.flush();
+  }
+
+  // Persist-only delivery followed immediately by unrelated assistant/delegated/continueTurn rows.
+  await transcript.appendPrompt('Ambiguous check', false, 'del-unacked');
+  transcript.append({
+    id: 'unrelated-delegated',
+    appSessionId: summary.appSessionId,
+    sourceSessionId: summary.appSessionId,
+    role: 'primary',
+    ts: Date.now() + 100,
+    kind: 'text',
+    text: 'Delegated output from an unrelated turn',
+  });
+  await transcript.flush();
+
+  // Bounded tail drops del-early, but full-file reconciliation still finds it as delivered.
+  const boundedTail = await loadOpenTranscriptTail(summary.appSessionId, transcript.path, 10);
+  assert.equal(
+    boundedTail.some((row) => row.deliveryId === 'del-early'),
+    false,
+  );
+  assert.equal(await reconcileDelivery(transcript.path, 'del-early'), 'delivered');
+  // Unrelated assistant output without delivery_accepted keeps del-unacked unknown.
+  assert.equal(await reconcileDelivery(transcript.path, 'del-unacked'), 'unknown');
+  // Missing deliveryId on a clean file is not-delivered; a corrupt truncated line fails closed to unknown.
+  assert.equal(await reconcileDelivery(transcript.path, 'del-never-written'), 'not-delivered');
+  const raw = await transcript.read();
+  assert.equal(
+    reconcileDeliveryFromJsonl(
+      `${raw}\n{"type":"message","deliveryId":"del-trun`,
+      'del-never-written',
+    ),
+    'unknown',
+  );
+});
+
+test('a Stop that finishes during prompt persistence cancels a deliveryId turn instead of returning busy', async () => {
+  let finishWrite: () => void = () => undefined;
+  let stops = 0;
+  const streamed: string[] = [];
+  const summary = sessionSummary({ appSessionId: 'app-stop-persist', provider: 'codex' });
+  const liveSession = {
+    summary,
+    turn: new PrimaryTurnState(),
+    session: {
+      isClosed: false,
+      // eslint-disable-next-line require-yield -- must never reach stream
+      stream: async function* (prompt: string) {
+        streamed.push(prompt);
+      },
+    },
+  } as unknown as LiveSession;
+  const turnDeps: PrimaryTurnDependencies = {
+    eventFlow: { beginTurn: () => undefined, apply: () => undefined },
+    context: {
+      beginTurn: () => undefined,
+      startPolling: () => undefined,
+      stopPolling: () => undefined,
+      refresh: () => Promise.resolve(),
+    },
+    timeline: {
+      hasTranscript: () => true,
+      recordPrompt: () => new Promise<void>((resolve) => (finishWrite = resolve)),
+      announcePrompt: () => new Promise<void>((resolve) => (finishWrite = resolve)),
+      settleStreaming: () => Promise.resolve(),
+      appendStatus: () => undefined,
+      appendError: () => undefined,
+    },
+    contextTarget: () => undefined,
+    isCurrent: () => true,
+    applyDesignToolPolicy: () => Promise.resolve(true),
+    updateSummary: () => undefined,
+    emitError: () => undefined,
+  };
+  const lifecycleDeps = {
+    isShutdownStarted: () => false,
+    registry: {
+      getCanonicalSummary: (id: string) => (id === summary.appSessionId ? summary : undefined),
+      getLive: (id: string) => (id === summary.appSessionId ? liveSession : undefined),
+    },
+    applyPendingSessionSettings: () => Promise.resolve(true),
+    hasPendingInteractions: () => false,
+    hasActiveSettingsChanges: () => false,
+  } as unknown as SessionLifecycleDependencies;
+
+  const pending = deliverScheduledMessage(
+    {
+      dependencies: lifecycleDeps,
+      canResume: () => true,
+      makeRoom: () => Promise.resolve(false),
+      resume: () => Promise.resolve(liveSession),
+      stopCount: () => stops,
+      start: async (_id, text, delivery, deliveryId) => {
+        const ownership = liveSession.turn.beginTypedTurn();
+        try {
+          await runPrimaryTurn(turnDeps, liveSession, {
+            prompt: text,
+            announce: true,
+            delivery,
+            deliveryId,
+            refuseTurn: () => false,
+          });
+        } finally {
+          liveSession.turn.endTypedTurn(ownership);
+          liveSession.turn.settle();
+        }
+      },
+    },
+    summary.appSessionId,
+    'deliver me',
+    () => true,
+    'del-stop-persist',
+  );
+  await new Promise((resolve) => setImmediate(resolve));
+  // Simulate interrupt() starting and finishing while prompt write is still pending.
+  stops += 1;
+  liveSession.turn.requestStop();
+  liveSession.turn.clearStop();
+  finishWrite();
+
+  assert.deepEqual(await pending, { status: 'cancelled' });
+  assert.deepEqual(streamed, []);
 });

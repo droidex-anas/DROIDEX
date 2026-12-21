@@ -90,7 +90,9 @@ function windows(harness: ProviderKind, reading?: LimitReading) {
 function meterWindow(harness: ProviderKind, meter: LimitMeter) {
   const observedAt = meterObservedAt(meter);
   return {
-    pool: meter.model ?? (harness === 'droid' ? STANDARD_POOL : null),
+    pool:
+      meter.model ??
+      (harness === 'droid' && meter.id.startsWith('standard_') ? STANDARD_POOL : null),
     window: meter.window ?? null,
     used_pct: meter.usedPercent,
     resets_at: isoTime(meter.resetsAt),

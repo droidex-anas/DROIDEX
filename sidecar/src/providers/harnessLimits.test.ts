@@ -201,6 +201,52 @@ test('HarnessLimits exposes observedAt, afterStandard, unmetered status and supp
   assert.equal(devin.unavailable, undefined);
 });
 
+test('HarnessLimits omits observedAt on cached Claude readings and preserves shared Droid meters as pool null', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'] });
+  t.mock.timers.setTime(50_000);
+  const usage = new AccountUsage({
+    liveSession: () => undefined,
+    readWithoutSession: (provider) => {
+      if (provider === 'claude') {
+        return Promise.resolve({
+          meters: [{ id: 'five_hour', window: 'five_hour', usedPercent: 12 }],
+          covers: ['five_hour', 'seven_day'],
+        });
+      }
+      return Promise.resolve({
+        afterStandard: 'extra_usage',
+        extra: { kind: 'extra_balance', cents: 400 },
+        meters: [
+          { id: 'standard_fiveHour', window: 'five_hour', usedPercent: 100 },
+          { id: 'core_weekly', window: 'weekly', model: 'Droid Core', usedPercent: 20 },
+          { id: 'account_monthly', window: 'monthly', usedPercent: 95 },
+        ],
+      });
+    },
+    emit: () => undefined,
+  });
+  t.after(() => usage.close());
+  const limits = new HarnessLimits(
+    usage,
+    (provider) => provider === 'claude',
+    () => true,
+  );
+
+  const claude = (await limits.read('claude', { immediate: true })).harnesses[0];
+  assert.equal(claude.observedAt, undefined);
+  assert.equal(claude.windows[0]?.observedAt, undefined);
+
+  const droid = (await limits.read('droid', { profile: 'main', immediate: true })).harnesses[0];
+  assert.deepEqual(
+    droid.windows.map(({ pool, window, used_pct }) => [pool, window, used_pct]),
+    [
+      ['Standard', 'five_hour', 100],
+      ['Droid Core', 'weekly', 20],
+      [null, 'monthly', 95],
+    ],
+  );
+});
+
 // A login sealed the way Droid seals one beside its key file.
 async function signIn(
   t: TestContext,

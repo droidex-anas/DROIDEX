@@ -54,6 +54,9 @@ interface Account {
   outstanding: boolean;
   // The windows pushed since the last read began, which are newer than its answer.
   pushedDuringRead: Set<string>;
+  // Windows whose latest values came from a partial/cached read (e.g., Claude Code's
+  // own cache), so their observation time is unverified for fresh-sample admission.
+  cachedMeters: Set<string>;
 }
 
 type UsageSource = (signal: AbortSignal) => Promise<UsageReading>;
@@ -74,7 +77,10 @@ export class AccountUsage {
       await this.read(provider, true, false);
     const account = this.accounts.get(provider);
     if (!account?.usage || account.usage.stale) return undefined;
-    return { ...account.usage, afterStandard: account.afterStandard };
+    const meters = account.usage.meters.map((meter) =>
+      account.cachedMeters.has(meter.id) ? withoutUpdatedAt(meter) : meter,
+    );
+    return { ...account.usage, meters, afterStandard: account.afterStandard };
   }
 
   refresh(
@@ -115,7 +121,10 @@ export class AccountUsage {
       ...(current.extra ? { extra: current.extra } : {}),
     };
     account.usage = usage;
-    for (const meter of meters) account.pushedDuringRead.add(meter.id);
+    for (const meter of meters) {
+      account.pushedDuringRead.add(meter.id);
+      account.cachedMeters.delete(meter.id);
+    }
     if (changed || recovered || now - account.emittedAt >= MIN_READ_GAP_MS)
       this.publish(account, usage);
   }
@@ -152,7 +161,15 @@ export class AccountUsage {
     // Before the gap check: a chat opening just after a read still needs the
     // light reads that follow.
     this.startTimer();
-    const resting = !immediate && now - account.lastReadAt < MIN_READ_GAP_MS;
+    // Claude Code serves repeat reads within MIN_READ_GAP_MS from its own cache;
+    // keep the prior verified timestamp rather than re-stamping a cached reply.
+    const claudeCacheActive =
+      provider === 'claude' &&
+      account.usage !== undefined &&
+      !account.usage.stale &&
+      account.cachedMeters.size === 0 &&
+      now - account.lastReadAt < MIN_READ_GAP_MS;
+    const resting = claudeCacheActive || (!immediate && now - account.lastReadAt < MIN_READ_GAP_MS);
     if (account.outstanding || resting || now < account.retryAt) return undefined;
     account.lastReadAt = now;
     account.outstanding = true;
@@ -191,15 +208,32 @@ export class AccountUsage {
     try {
       const { meters, extra, unavailable, covers, afterStandard } = await answer;
       account.afterStandard = afterStandard;
+      const now = this.now();
+      const previous = account.usage?.meters ?? [];
+      const previousById = new Map(previous.map((meter) => [meter.id, meter]));
       const listed = new Set(meters.map((meter) => meter.id));
-      const kept = (account.usage?.meters ?? []).filter(
+      const kept = previous.filter(
         (meter) =>
           account.pushedDuringRead.has(meter.id) ||
           (covers !== undefined && !covers.includes(meter.id) && !listed.has(meter.id)),
       );
+      const incoming =
+        covers !== undefined
+          ? meters.map((meter) => ({
+              ...meter,
+              updatedAt: previousById.get(meter.id)?.updatedAt ?? now,
+            }))
+          : stamped(meters, now);
+      if (covers !== undefined) {
+        for (const meter of meters) {
+          if (!account.pushedDuringRead.has(meter.id)) account.cachedMeters.add(meter.id);
+        }
+      } else {
+        account.cachedMeters.clear();
+      }
       usage = {
         provider,
-        meters: mergeMeters(stamped(meters, this.now()), kept),
+        meters: mergeMeters(incoming, kept),
         ...(extra ? { extra } : {}),
         ...(unavailable ? { unavailable } : {}),
       };
@@ -228,6 +262,7 @@ export class AccountUsage {
         emittedAt: 0,
         outstanding: false,
         pushedDuringRead: new Set(),
+        cachedMeters: new Set(),
       };
       this.accounts.set(provider, account);
     }
@@ -255,6 +290,15 @@ export class AccountUsage {
 
 function stamped(meters: ReportedMeter[], updatedAt: number): UsageMeter[] {
   return meters.map((meter) => ({ ...meter, updatedAt }));
+}
+
+function withoutUpdatedAt(meter: UsageMeter): ReportedMeter {
+  const result: ReportedMeter = { id: meter.id, usedPercent: meter.usedPercent };
+  if (meter.window !== undefined) result.window = meter.window;
+  if (meter.model !== undefined) result.model = meter.model;
+  if (meter.resetsAt !== undefined) result.resetsAt = meter.resetsAt;
+  if (meter.durationMs !== undefined) result.durationMs = meter.durationMs;
+  return result;
 }
 
 // Each incoming window replaces the one with its id; the rest keep their place.

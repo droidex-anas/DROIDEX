@@ -120,11 +120,11 @@ export function checkAdmission(
   if (sample.kind === 'unavailable' || !isFreshMeteredSample(sample, lastAdmittedAt, now)) {
     return 'stale';
   }
-  if (sample.requiresExtraUsage && !policy.extraUsage) return 'extra-usage';
-  const bounding =
-    sample.requiresExtraUsage && sample.extraUsageWindows
-      ? sample.extraUsageWindows
-      : sample.windows;
+  if (sample.requiresExtraUsage) {
+    if (!policy.extraUsage) return 'extra-usage';
+    if (!sample.extraUsageWindows) return 'stale';
+  }
+  const bounding = sample.requiresExtraUsage ? (sample.extraUsageWindows ?? []) : sample.windows;
   return bounding.some(({ usedPercent }) => usedPercent >= policy.quotaShare)
     ? 'at-line'
     : 'admitted';
@@ -177,17 +177,25 @@ function extraUsageForRow(
     row.afterStandard === 'extra_usage' &&
     poolWindows.some((window) => window.usedPercent >= 100)
   ) {
-    return { requiresExtraUsage: true, extraUsageWindows: toSampleWindows(sharedWindows) };
+    if (row.extra?.kind !== 'extra_balance' || row.extra.cents <= 0) {
+      return { requiresExtraUsage: true };
+    }
+    const remaining = poolWindows.filter((window) => window.usedPercent < 100);
+    return {
+      requiresExtraUsage: true,
+      extraUsageWindows: toSampleWindows([...remaining, ...sharedWindows]),
+    };
   }
   if (
     row.harness === 'claude' &&
     row.extra?.kind === 'extra_usage' &&
     allWindows.some((window) => window.usedPercent >= 100)
   ) {
+    if (row.extra.usedPercent === undefined) return { requiresExtraUsage: true };
+    const remaining = allWindows.filter((window) => window.usedPercent < 100);
     return {
       requiresExtraUsage: true,
-      extraUsageWindows:
-        row.extra.usedPercent !== undefined ? [{ usedPercent: row.extra.usedPercent }] : [],
+      extraUsageWindows: [...toSampleWindows(remaining), { usedPercent: row.extra.usedPercent }],
     };
   }
   return {};

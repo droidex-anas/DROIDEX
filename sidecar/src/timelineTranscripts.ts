@@ -8,6 +8,7 @@ export interface TimelineTranscript {
   /** The file it writes, which the history index learns of when the session closes. */
   readonly path: string;
   appendPrompt(text: string, steered?: boolean, deliveryId?: string): Promise<void>;
+  appendDeliveryAccepted?(deliveryId: string): Promise<void>;
   append(event: TranscriptEvent): void | Promise<void>;
   flush(): Promise<void>;
   // Every line queued so far is on disk; the message still streaming stays open.
@@ -44,6 +45,10 @@ export class TimelineTranscripts {
     deliveryId?: string,
   ): void | Promise<void> {
     return this.byId.get(appSessionId)?.appendPrompt(prompt, steered, deliveryId);
+  }
+
+  recordDeliveryAccepted(appSessionId: string, deliveryId: string): void | Promise<void> {
+    return this.byId.get(appSessionId)?.appendDeliveryAccepted?.(deliveryId);
   }
 
   // After coalescing, so one stored block is one settled run of output. A write

@@ -1393,6 +1393,7 @@ export class SessionLifecycle {
         canResume: () => !automatic || this.canStartAutomaticRuntime(),
         makeRoom: (id) => this.dependencies.releaseRuntimeForCapacity(id),
         resume: (id) => this.resume(id, automatic),
+        stopCount: (id) => this.stopCount(id),
         start: (id, text, delivery, idForDelivery) =>
           this.driveInBackground(
             id,
@@ -2791,8 +2792,12 @@ export class SessionLifecycle {
     }
     if (liveSession.summary.provider === 'claude' && !liveSession.turn.closeMode) {
       await d.waitForSettingsMutations?.(appSessionId);
-      if (d.isShutdownStarted() || this.stopCount(appSessionId) !== stops) {
+      if (d.isShutdownStarted()) {
         delivery?.declined('stale');
+        return;
+      }
+      if (this.stopCount(appSessionId) !== stops) {
+        delivery?.declined('stopped');
         return;
       }
     }

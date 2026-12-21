@@ -450,6 +450,10 @@ export class SessionTimeline {
     return this.transcripts.recordPrompt(appSessionId, prompt, steered, deliveryId);
   }
 
+  recordDeliveryAccepted(appSessionId: string, deliveryId: string): void | Promise<void> {
+    return this.transcripts.recordDeliveryAccepted(appSessionId, deliveryId);
+  }
+
   append(event: TranscriptEvent): void {
     // Non-streaming appends (status lines, compaction dividers, replay) must
     // never overtake their own source's buffered delta run.
@@ -617,20 +621,30 @@ export class SessionTimeline {
     deliveryId?: string,
   ): void | Promise<void> {
     const ts = this.clock();
-    this.streaming.flushSource(appSessionId, appSessionId);
-    this.emitRecordedEvent({
-      id: this.noticeId('prompt', ts),
-      appSessionId,
-      sourceSessionId: 'user',
-      role: 'primary',
-      ts,
-      kind: 'text',
-      author: 'user',
-      ...userPromptDisplay(prompt),
-      ...(steered ? { steered: true } : {}),
-      ...(steerId ? { steerId } : {}),
-      ...(deliveryId ? { deliveryId } : {}),
-    });
+    const emitPrompt = () => {
+      this.streaming.flushSource(appSessionId, appSessionId);
+      this.emitRecordedEvent({
+        id: this.noticeId('prompt', ts),
+        appSessionId,
+        sourceSessionId: 'user',
+        role: 'primary',
+        ts,
+        kind: 'text',
+        author: 'user',
+        ...userPromptDisplay(prompt),
+        ...(steered ? { steered: true } : {}),
+        ...(steerId ? { steerId } : {}),
+        ...(deliveryId ? { deliveryId } : {}),
+      });
+    };
+    if (deliveryId) {
+      const writing = this.recordPrompt(appSessionId, prompt, steered, deliveryId);
+      if (!writing) return undefined;
+      return writing.then(() => {
+        emitPrompt();
+      });
+    }
+    emitPrompt();
     return this.recordPrompt(appSessionId, prompt, steered, deliveryId);
   }
 

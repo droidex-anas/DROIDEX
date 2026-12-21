@@ -8,6 +8,7 @@ import type { BotServerEvent } from '@droidex/protocol';
 import { botSnapshotSchema } from '@droidex/protocol/wire';
 import { z } from 'zod/v3';
 import { AccountUsage, UsageReadError } from '../providers/accountUsage.js';
+import { readClaudeUsage } from '../providers/claude/claudeRateLimits.js';
 import { HarnessLimits } from '../providers/harnessLimits.js';
 import { BotMutationError, BotService, checkAdmission } from './BotService.js';
 import { BotStore, type BotCommitment } from './botStore.js';
@@ -518,4 +519,188 @@ test('wired quota admission serializes simultaneous logins, refuses reread/resta
   const { revision: nextRev, ...rest } = current;
   await restored.updateDelegation(nextRev, { ...rest, unmetered: false });
   assert.equal(await restored.admit({ provider: 'opencode' }), 'unmetered');
+});
+
+test('Claude cached readings never admit twice across immediate refresh or sidecar restart', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'] });
+  t.mock.timers.setTime(200_000);
+  const directory = await history(t);
+  const resetsAt = new Date(300_000).toISOString();
+  let cachedFromCli = false;
+
+  const query = {
+    usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET: () =>
+      Promise.resolve({
+        session: {
+          total_cost_usd: 0,
+          total_api_duration_ms: 0,
+          total_duration_ms: 0,
+          total_lines_added: 0,
+          total_lines_removed: 0,
+          model_usage: {},
+        },
+        subscription_type: 'max',
+        rate_limits_available: true,
+        rate_limits: {
+          five_hour: { utilization: 25, resets_at: resetsAt },
+          seven_day: { utilization: 40, resets_at: resetsAt },
+          ...(cachedFromCli ? {} : { model_scoped: [] }),
+        },
+        behaviors: null,
+      }),
+  } as unknown as Parameters<typeof readClaudeUsage>[0];
+
+  const openStack = async () => {
+    const usage = new AccountUsage({
+      liveSession: () => undefined,
+      readWithoutSession: () => readClaudeUsage(query),
+      emit: () => undefined,
+    });
+    t.after(() => usage.close());
+    const limits = new HarnessLimits(
+      usage,
+      (provider) => provider === 'claude',
+      () => false,
+    );
+    const bot = await BotService.open(directory, () => {}, limits);
+    return { bot };
+  };
+
+  const claude = { provider: 'claude' } as const;
+  const first = await openStack();
+  assert.equal(await first.bot.admit(claude), 'admitted');
+
+  // Immediate refresh within Claude's 60s cache window refuses a second admission.
+  t.mock.timers.tick(5_000);
+  assert.equal(await first.bot.admit(claude), 'stale');
+
+  // After reopening both BotService and AccountUsage, a cached CLI answer (model_scoped absent) fails closed.
+  cachedFromCli = true;
+  t.mock.timers.tick(5_000);
+  const reopened = await openStack();
+  assert.equal(await reopened.bot.admit(claude), 'stale');
+
+  // Once the Claude endpoint answers fresh again (model_scoped present), admission succeeds.
+  cachedFromCli = false;
+  t.mock.timers.tick(5_000);
+  assert.equal(await reopened.bot.admit(claude), 'admitted');
+});
+
+test('extra_usage still enforces unexhausted plan windows, shared Droid meters, and measured Claude paid usage', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'] });
+  t.mock.timers.setTime(300_000);
+  const directory = await history(t);
+  const resetsAt = 1_000_000;
+
+  let claudeScenario: 'remaining-at-line' | 'missing-paid-pct' | 'paid-at-line' | 'paid-room' =
+    'remaining-at-line';
+  let droidScenario: 'remaining-at-line' | 'shared-at-line' | 'room' = 'remaining-at-line';
+
+  const usage = new AccountUsage({
+    liveSession: () => undefined,
+    readWithoutSession: (provider) => {
+      if (provider === 'claude') {
+        if (claudeScenario === 'remaining-at-line') {
+          return Promise.resolve({
+            meters: [
+              { id: 'five_hour', window: 'five_hour', usedPercent: 100, resetsAt },
+              { id: 'seven_day', window: 'weekly', usedPercent: 95, resetsAt },
+            ],
+            extra: { kind: 'extra_usage' as const, usedPercent: 10 },
+          });
+        }
+        if (claudeScenario === 'missing-paid-pct') {
+          return Promise.resolve({
+            meters: [
+              { id: 'five_hour', window: 'five_hour', usedPercent: 100, resetsAt },
+              { id: 'seven_day', window: 'weekly', usedPercent: 40, resetsAt },
+            ],
+            extra: { kind: 'extra_usage' as const },
+          });
+        }
+        return Promise.resolve({
+          meters: [
+            { id: 'five_hour', window: 'five_hour', usedPercent: 100, resetsAt },
+            { id: 'seven_day', window: 'weekly', usedPercent: 40, resetsAt },
+          ],
+          extra: {
+            kind: 'extra_usage' as const,
+            usedPercent: claudeScenario === 'paid-at-line' ? 90 : 15,
+          },
+        });
+      }
+      return Promise.resolve({
+        afterStandard: 'extra_usage' as const,
+        extra: { kind: 'extra_balance' as const, cents: 500 },
+        meters:
+          droidScenario === 'remaining-at-line'
+            ? [
+                { id: 'standard_fiveHour', window: 'five_hour', usedPercent: 100, resetsAt },
+                { id: 'standard_weekly', window: 'weekly', usedPercent: 95, resetsAt },
+              ]
+            : droidScenario === 'shared-at-line'
+              ? [
+                  { id: 'standard_fiveHour', window: 'five_hour', usedPercent: 100, resetsAt },
+                  {
+                    id: 'core_weekly',
+                    window: 'weekly',
+                    model: 'Droid Core',
+                    usedPercent: 20,
+                    resetsAt,
+                  },
+                  { id: 'account_monthly', window: 'monthly', usedPercent: 95, resetsAt },
+                ]
+              : [
+                  { id: 'standard_fiveHour', window: 'five_hour', usedPercent: 100, resetsAt },
+                  { id: 'standard_weekly', window: 'weekly', usedPercent: 40, resetsAt },
+                  { id: 'account_monthly', window: 'monthly', usedPercent: 30, resetsAt },
+                ],
+      });
+    },
+    emit: () => undefined,
+  });
+  t.after(() => usage.close());
+  const limits = new HarnessLimits(
+    usage,
+    (provider) => provider === 'claude',
+    () => true,
+  );
+  const bot = await BotService.open(directory, () => {}, limits);
+  const { revision, ...delegation } = bot.snapshot().delegation;
+  await bot.updateDelegation(revision, { ...delegation, quotaShare: 90, extraUsage: true });
+
+  const claude = { provider: 'claude' } as const;
+  const droid = { provider: 'droid' } as const;
+
+  // Claude: unexhausted weekly window at 95% still blocks admission under extra_usage.
+  assert.equal(await bot.admit(claude), 'at-line');
+
+  // Claude: missing paid extra_usage utilization fails closed to stale instead of admitting.
+  claudeScenario = 'missing-paid-pct';
+  t.mock.timers.tick(65_000);
+  assert.equal(await bot.admit(claude), 'stale');
+
+  // Claude: paid usage at/above quotaShare blocks; below quotaShare admits.
+  claudeScenario = 'paid-at-line';
+  t.mock.timers.tick(65_000);
+  assert.equal(await bot.admit(claude), 'at-line');
+
+  claudeScenario = 'paid-room';
+  t.mock.timers.tick(65_000);
+  assert.equal(await bot.admit(claude), 'admitted');
+
+  // Droid: unexhausted Standard window at 95% still blocks under extra_usage.
+  assert.equal(await bot.admit(droid, { pool: 'standard' }), 'at-line');
+
+  // Droid: shared account meter at 95% blocks both Standard extra_usage and Core.
+  droidScenario = 'shared-at-line';
+  t.mock.timers.tick(65_000);
+  assert.equal(await bot.admit(droid, { pool: 'standard' }), 'at-line');
+  t.mock.timers.tick(65_000);
+  assert.equal(await bot.admit(droid, { pool: 'core' }), 'at-line');
+
+  // Droid: once remaining Standard and shared meters are below quotaShare, extra_usage admits.
+  droidScenario = 'room';
+  t.mock.timers.tick(65_000);
+  assert.equal(await bot.admit(droid, { pool: 'standard' }), 'admitted');
 });
