@@ -32,7 +32,8 @@ type CommandInput<Type extends BotCommand['type']> = Omit<
   'type' | 'requestId'
 >;
 
-// Mirrors BotService.snapshot(): the snapshot lists only decisions still awaiting the user.
+// Mirrors BotService.snapshot() and the Activity detail contract: both views
+// list only decisions still awaiting the user.
 const OPEN_DECISION_STATES = new Set<BotDecisionView['state']>(['open', 'deferred']);
 
 export type BotClientStatus = 'idle' | 'loading' | 'ready' | 'error';
@@ -227,7 +228,11 @@ function upsertDecision(
   return [...decisions.slice(0, index), decision, ...decisions.slice(index + 1)];
 }
 
-function applySnapshotDecision(
+function openDecisionsOnly(decisions: readonly BotDecisionView[]): BotDecisionView[] {
+  return decisions.filter((decision) => OPEN_DECISION_STATES.has(decision.state));
+}
+
+function applyOpenDecision(
   decisions: readonly BotDecisionView[],
   decision: BotDecisionView,
 ): BotDecisionView[] {
@@ -242,6 +247,29 @@ function upsertHomeMessage(
   const index = messages.findIndex((entry) => entry.id === message.id);
   if (index === -1) return [...messages, message];
   return [...messages.slice(0, index), message, ...messages.slice(index + 1)];
+}
+
+function mergeLatestHomePage(
+  state: BotClientState,
+  replyMessages: readonly BotHomeMessage[],
+  replyNextCursor: string | undefined,
+  liveDuring: readonly BotHomeMessage[],
+): { homeMessages: BotHomeMessage[]; homeNextCursor: string | undefined } {
+  let merged: BotHomeMessage[];
+  let homeNextCursor = replyNextCursor;
+  if (state.homeLoaded) {
+    const replyIds = new Set(replyMessages.map((msg) => msg.id));
+    const liveIds = new Set(liveDuring.map((msg) => msg.id));
+    const preservedOlder = state.homeMessages.filter(
+      (msg) => !replyIds.has(msg.id) && !liveIds.has(msg.id),
+    );
+    merged = [...preservedOlder, ...replyMessages];
+    if (preservedOlder.length > 0) homeNextCursor = state.homeNextCursor;
+  } else {
+    merged = [...replyMessages];
+  }
+  for (const msg of liveDuring) merged = upsertHomeMessage(merged, msg);
+  return { homeMessages: merged, homeNextCursor };
 }
 
 function mergeRowOntoDetail(detail: BotActivityDetail, row: BotActivityRow): BotActivityDetail {
@@ -269,16 +297,49 @@ function omitActivityDetail(
   return Object.fromEntries(Object.entries(details).filter(([id]) => id !== commitmentId));
 }
 
+function reconcileDetailWithSnapshot(
+  detail: BotActivityDetail,
+  snapshot: BotSnapshot | null,
+  detailSeq: number,
+  rowUpdatedSeq: number,
+): BotActivityDetail | null {
+  if (!snapshot || detailSeq >= snapshot.seq) {
+    return { ...detail, decisions: openDecisionsOnly(detail.decisions) };
+  }
+  const row = snapshot.activity.find((entry) => entry.commitmentId === detail.commitmentId);
+  if (!row) return null;
+  const merged =
+    row.revision > detail.revision || rowUpdatedSeq > detailSeq
+      ? mergeRowOntoDetail(detail, row)
+      : detail;
+  return {
+    ...merged,
+    decisions: openDecisionsOnly(snapshot.decisions).filter(
+      (decision) => decision.commitmentId === detail.commitmentId,
+    ),
+  };
+}
+
 function pruneActivityDetails(
   details: Readonly<Record<string, BotActivityDetail>>,
-  activity: readonly BotActivityRow[],
+  snapshot: BotSnapshot,
+  detailReadSeq: ReadonlyMap<string, number>,
 ): Record<string, BotActivityDetail> {
-  const rowsById = new Map(activity.map((row) => [row.commitmentId, row]));
+  const rowsById = new Map(snapshot.activity.map((row) => [row.commitmentId, row]));
+  const openDecisions = openDecisionsOnly(snapshot.decisions);
   const next: Record<string, BotActivityDetail> = {};
   for (const [commitmentId, detail] of Object.entries(details)) {
     const row = rowsById.get(commitmentId);
     if (!row) continue;
-    next[commitmentId] = row.revision > detail.revision ? mergeRowOntoDetail(detail, row) : detail;
+    const detailSeq = detailReadSeq.get(commitmentId) ?? -1;
+    const merged = row.revision > detail.revision ? mergeRowOntoDetail(detail, row) : detail;
+    next[commitmentId] = {
+      ...merged,
+      decisions:
+        detailSeq <= snapshot.seq
+          ? openDecisions.filter((decision) => decision.commitmentId === commitmentId)
+          : openDecisionsOnly(detail.decisions),
+    };
   }
   return next;
 }
@@ -287,6 +348,8 @@ interface BatchApplyResult {
   state: BotClientState;
   snapshot: BotSnapshot;
   filesUpdated: boolean;
+  activityChangedIds: string[];
+  activityRemovedIds: string[];
   homeMessagesReceived: BotHomeMessage[];
 }
 
@@ -295,6 +358,8 @@ function applyBatch(state: BotClientState, base: BotSnapshot, batch: BotBatch): 
   let { homeMessages, files, filesLoaded } = state;
   let filesUpdated = false;
   const details = new Map(Object.entries(state.activityDetails));
+  const activityChangedIds: string[] = [];
+  const activityRemovedIds: string[] = [];
   const homeMessagesReceived: BotHomeMessage[] = [];
 
   for (const event of batch.events) {
@@ -304,6 +369,7 @@ function applyBatch(state: BotClientState, base: BotSnapshot, batch: BotBatch): 
         break;
       case 'activityChanged': {
         snapshot.activity = upsertActivityRow(snapshot.activity, event.row);
+        activityChangedIds.push(event.row.commitmentId);
         const detail = details.get(event.row.commitmentId);
         if (detail) details.set(event.row.commitmentId, mergeRowOntoDetail(detail, event.row));
         break;
@@ -312,6 +378,7 @@ function applyBatch(state: BotClientState, base: BotSnapshot, batch: BotBatch): 
         snapshot.activity = snapshot.activity.filter(
           (row) => row.commitmentId !== event.commitmentId,
         );
+        activityRemovedIds.push(event.commitmentId);
         details.delete(event.commitmentId);
         break;
       case 'homeMessage':
@@ -319,12 +386,12 @@ function applyBatch(state: BotClientState, base: BotSnapshot, batch: BotBatch): 
         homeMessagesReceived.push(event.message);
         break;
       case 'decisionChanged': {
-        snapshot.decisions = applySnapshotDecision(snapshot.decisions, event.decision);
+        snapshot.decisions = applyOpenDecision(snapshot.decisions, event.decision);
         const detail = details.get(event.decision.commitmentId);
         if (detail) {
           details.set(event.decision.commitmentId, {
             ...detail,
-            decisions: upsertDecision(detail.decisions, event.decision),
+            decisions: applyOpenDecision(detail.decisions, event.decision),
           });
         }
         break;
@@ -348,6 +415,8 @@ function applyBatch(state: BotClientState, base: BotSnapshot, batch: BotBatch): 
     },
     snapshot,
     filesUpdated,
+    activityChangedIds,
+    activityRemovedIds,
     homeMessagesReceived,
   };
 }
@@ -367,20 +436,27 @@ export class BotClient {
   private readonly pending = new Map<string, PendingRequest>();
   private readonly trackedDetails = new Map<string, number>();
   private readonly detailReadSeq = new Map<string, number>();
+  private readonly activityRowSeq = new Map<string, number>();
   private readonly detailFetchOrder = new Map<string, number>();
+  private readonly detailInFlight = new Map<string, number>();
+  private readonly detailResyncPending = new Set<string>();
   private readonly unsubscribers: (() => void)[] = [];
 
   private state: BotClientState = INITIAL_STATE;
   private disposed = false;
   private hasOpened = false;
   private snapshotToken = 0;
+  private syncGeneration = 0;
   private snapshotInFlight: SnapshotRequest | null = null;
   private snapshotWaiters: SnapshotWaiter[] = [];
   private bufferedBatches: BotBatch[] = [];
   private stalledGapRefetches = 0;
   private filesSeq = -1;
   private filesFetchOrder = 0;
+  private filesInFlight = 0;
+  private filesResyncPending = false;
   private latestHomeReadOrder = 0;
+  private homeResyncPending = false;
   private liveHomeDuringRead = new Map<number, BotHomeMessage[]>();
 
   constructor(
@@ -448,6 +524,11 @@ export class BotClient {
     this.settleSnapshotWaiters({ ok: false, error });
     this.bufferedBatches = [];
     this.liveHomeDuringRead.clear();
+    this.homeResyncPending = false;
+    this.filesResyncPending = false;
+    this.activityRowSeq.clear();
+    this.detailInFlight.clear();
+    this.detailResyncPending.clear();
     this.trackedDetails.clear();
     this.listeners.clear();
   }
@@ -470,6 +551,7 @@ export class BotClient {
     const commandInput: CommandInput<'bot.home.read'> = {};
     if (options?.before !== undefined) commandInput.before = options.before;
     const isLatestPage = options?.before === undefined;
+    const generation = this.syncGeneration;
     const readOrder = isLatestPage ? ++this.latestHomeReadOrder : 0;
     if (isLatestPage) this.liveHomeDuringRead.set(readOrder, []);
 
@@ -480,15 +562,22 @@ export class BotClient {
       if (reply.nextCursor !== undefined) page.nextCursor = reply.nextCursor;
 
       if (isLatestPage) {
-        if (readOrder === this.latestHomeReadOrder) {
-          let merged: readonly BotHomeMessage[] = reply.messages;
+        if (this.snapshotInFlight?.resync) {
+          this.homeResyncPending = true;
+        } else if (generation === this.syncGeneration && readOrder === this.latestHomeReadOrder) {
           const liveDuring = this.liveHomeDuringRead.get(readOrder) ?? [];
-          for (const msg of liveDuring) merged = upsertHomeMessage(merged, msg);
+          const { homeMessages, homeNextCursor } = mergeLatestHomePage(
+            this.state,
+            reply.messages,
+            reply.nextCursor,
+            liveDuring,
+          );
+          this.homeResyncPending = false;
           this.publish({
             ...this.state,
-            homeMessages: merged,
+            homeMessages,
             homeLoaded: true,
-            homeNextCursor: reply.nextCursor,
+            homeNextCursor,
           });
         }
       } else {
@@ -544,62 +633,67 @@ export class BotClient {
   async readActivity(
     commitmentId: string,
   ): Promise<BotCommandOutcome<{ seq: number; detail: BotActivityDetail }>> {
+    const generation = this.syncGeneration;
     const fetchOrder = (this.detailFetchOrder.get(commitmentId) ?? 0) + 1;
     this.detailFetchOrder.set(commitmentId, fetchOrder);
-    const reply = await this.sendCommand(
-      'bot.activity.read',
-      { commitmentId },
-      'bot.activity.detail',
-    );
-    if (reply.type === 'bot.result') {
-      if (reply.code === 'not-found' && Object.hasOwn(this.state.activityDetails, commitmentId)) {
-        this.publish({
-          ...this.state,
-          activityDetails: omitActivityDetail(this.state.activityDetails, commitmentId),
-        });
-      }
-      return toFailureOutcome(reply);
-    }
-
-    const latestOrder = this.detailFetchOrder.get(commitmentId) ?? 0;
-    const previousSeq = this.detailReadSeq.get(commitmentId) ?? -1;
-    if (fetchOrder === latestOrder && reply.seq >= previousSeq) {
-      const snapshotRow = this.state.snapshot?.activity.find(
-        (row) => row.commitmentId === commitmentId,
+    this.detailInFlight.set(commitmentId, (this.detailInFlight.get(commitmentId) ?? 0) + 1);
+    try {
+      const reply = await this.sendCommand(
+        'bot.activity.read',
+        { commitmentId },
+        'bot.activity.detail',
       );
-      const removedAfterReply =
-        this.state.snapshot !== null && reply.seq < this.state.snapshot.seq && !snapshotRow;
-      if (!removedAfterReply) {
-        this.detailReadSeq.set(commitmentId, reply.seq);
-        const detail =
-          snapshotRow && snapshotRow.revision > reply.detail.revision
-            ? mergeRowOntoDetail(reply.detail, snapshotRow)
-            : reply.detail;
-        this.publish({
-          ...this.state,
-          activityDetails: { ...this.state.activityDetails, [commitmentId]: detail },
-        });
+      if (reply.type === 'bot.result') {
+        if (
+          reply.code === 'not-found' &&
+          this.isCurrentDetailRead(commitmentId, generation, fetchOrder) &&
+          Object.hasOwn(this.state.activityDetails, commitmentId)
+        ) {
+          this.publish({
+            ...this.state,
+            activityDetails: omitActivityDetail(this.state.activityDetails, commitmentId),
+          });
+        }
+        return toFailureOutcome(reply);
       }
-    }
 
-    return { ok: true, seq: reply.seq, detail: reply.detail };
+      this.applyActivityDetail(commitmentId, generation, fetchOrder, reply.seq, reply.detail);
+      return { ok: true, seq: reply.seq, detail: reply.detail };
+    } finally {
+      const count = this.detailInFlight.get(commitmentId) ?? 0;
+      if (count <= 1) this.detailInFlight.delete(commitmentId);
+      else this.detailInFlight.set(commitmentId, count - 1);
+    }
   }
 
   async listFiles(): Promise<BotCommandOutcome<{ seq: number; rows: BotFileRow[] }>> {
+    const generation = this.syncGeneration;
     const fetchOrder = ++this.filesFetchOrder;
-    const reply = await this.sendCommand('bot.files.list', {}, 'bot.files.rows');
-    if (reply.type === 'bot.result') return toFailureOutcome(reply);
+    this.filesInFlight += 1;
+    try {
+      const reply = await this.sendCommand('bot.files.list', {}, 'bot.files.rows');
+      if (reply.type === 'bot.result') return toFailureOutcome(reply);
 
-    if (fetchOrder === this.filesFetchOrder && reply.seq >= this.filesSeq) {
-      this.filesSeq = reply.seq;
-      this.publish({
-        ...this.state,
-        files: reply.rows,
-        filesLoaded: true,
-      });
+      if (this.snapshotInFlight?.resync) {
+        this.filesResyncPending = true;
+      } else if (
+        generation === this.syncGeneration &&
+        fetchOrder === this.filesFetchOrder &&
+        reply.seq >= this.filesSeq
+      ) {
+        this.filesSeq = reply.seq;
+        this.filesResyncPending = false;
+        this.publish({
+          ...this.state,
+          files: reply.rows,
+          filesLoaded: true,
+        });
+      }
+
+      return { ok: true, seq: reply.seq, rows: reply.rows };
+    } finally {
+      this.filesInFlight -= 1;
     }
-
-    return { ok: true, seq: reply.seq, rows: reply.rows };
   }
 
   async openFile(ref: BotFileRef): Promise<BotCommandOutcome<BotFileOpenResult>> {
@@ -755,7 +849,10 @@ export class BotClient {
     const previous = this.snapshotInFlight;
     if (previous && !options.force) {
       if (options.seedBatches) this.bufferedBatches.push(...options.seedBatches);
-      if (options.resync) previous.resync = true;
+      if (options.resync && !previous.resync) {
+        previous.resync = true;
+        this.beginResync();
+      }
       return callerPromise;
     }
 
@@ -768,10 +865,12 @@ export class BotClient {
     }
     const requestId = `bot-${crypto.randomUUID()}`;
     this.bufferedBatches = options.seedBatches ? [...options.seedBatches] : [];
+    const resync = options.resync || (previous?.resync ?? false);
+    if (resync) this.beginResync();
     this.snapshotInFlight = {
       token,
       requestId,
-      resync: options.resync || (previous?.resync ?? false),
+      resync,
     };
 
     this.publish({
@@ -818,14 +917,22 @@ export class BotClient {
     this.snapshotInFlight = null;
     this.bufferedBatches = [];
 
-    const snapshot: BotSnapshot = { ...received, activity: sortActivityRows(received.activity) };
+    const snapshot: BotSnapshot = {
+      ...received,
+      activity: sortActivityRows(received.activity),
+      decisions: openDecisionsOnly(received.decisions),
+    };
     const applied = this.applyBatches(
       {
         ...this.state,
         status: 'ready',
         syncing: false,
         snapshot,
-        activityDetails: pruneActivityDetails(this.state.activityDetails, snapshot.activity),
+        activityDetails: pruneActivityDetails(
+          this.state.activityDetails,
+          snapshot,
+          this.detailReadSeq,
+        ),
         error: null,
       },
       snapshot,
@@ -849,9 +956,62 @@ export class BotClient {
     }
 
     this.stalledGapRefetches = 0;
+    if (resync) this.filesSeq = Math.max(this.filesSeq, snapshot.seq);
     this.publish({ ...applied.state, error });
     this.settleSnapshotWaiters({ ok: true, snapshot: applied.snapshot });
     if (resync) this.refreshLoadedViews();
+  }
+
+  private isCurrentDetailRead(
+    commitmentId: string,
+    generation: number,
+    fetchOrder: number,
+  ): boolean {
+    return (
+      !this.snapshotInFlight?.resync &&
+      generation === this.syncGeneration &&
+      fetchOrder === (this.detailFetchOrder.get(commitmentId) ?? 0)
+    );
+  }
+
+  private applyActivityDetail(
+    commitmentId: string,
+    generation: number,
+    fetchOrder: number,
+    seq: number,
+    detail: BotActivityDetail,
+  ): void {
+    if (this.snapshotInFlight?.resync) {
+      this.detailResyncPending.add(commitmentId);
+      return;
+    }
+    const previousSeq = this.detailReadSeq.get(commitmentId) ?? -1;
+    if (!this.isCurrentDetailRead(commitmentId, generation, fetchOrder) || seq < previousSeq) {
+      return;
+    }
+    const reconciled = reconcileDetailWithSnapshot(
+      detail,
+      this.state.snapshot,
+      seq,
+      this.activityRowSeq.get(commitmentId) ?? -1,
+    );
+    if (!reconciled) return;
+    this.detailReadSeq.set(commitmentId, seq);
+    this.detailResyncPending.delete(commitmentId);
+    this.publish({
+      ...this.state,
+      activityDetails: { ...this.state.activityDetails, [commitmentId]: reconciled },
+    });
+  }
+
+  /** Invalidates in-flight view reads so pre-resync replies cannot populate the cache. */
+  private beginResync(): void {
+    this.syncGeneration += 1;
+    if (this.liveHomeDuringRead.size > 0) this.homeResyncPending = true;
+    if (this.filesInFlight > 0) this.filesResyncPending = true;
+    for (const commitmentId of this.detailInFlight.keys()) {
+      this.detailResyncPending.add(commitmentId);
+    }
   }
 
   /**
@@ -874,17 +1034,35 @@ export class BotClient {
       next = applied.state;
       current = applied.snapshot;
       if (applied.filesUpdated) this.filesSeq = Math.max(this.filesSeq, batch.seq);
+      for (const commitmentId of applied.activityChangedIds) {
+        this.activityRowSeq.set(commitmentId, batch.seq);
+      }
+      for (const commitmentId of applied.activityRemovedIds) {
+        this.activityRowSeq.delete(commitmentId);
+      }
       this.recordLiveHomeMessages(applied.homeMessagesReceived);
     }
     return { state: next, snapshot: current, remaining: [] };
   }
 
-  /** Refetches every loaded view whose events may have been missed. */
+  /** Refetches every loaded or invalidated in-flight view whose events may have been missed. */
   private refreshLoadedViews(): void {
-    if (this.state.homeLoaded) void this.readHome().catch(() => undefined);
-    if (this.state.filesLoaded) void this.listFiles().catch(() => undefined);
+    if (this.state.homeLoaded || this.liveHomeDuringRead.size > 0 || this.homeResyncPending) {
+      this.homeResyncPending = false;
+      void this.readHome().catch(() => undefined);
+    }
+    if (this.state.filesLoaded || this.filesInFlight > 0 || this.filesResyncPending) {
+      this.filesResyncPending = false;
+      void this.listFiles().catch(() => undefined);
+    }
     const activeIds = new Set(this.state.snapshot?.activity.map((row) => row.commitmentId) ?? []);
-    for (const commitmentId of this.trackedDetails.keys()) {
+    const detailIds = new Set<string>([
+      ...this.trackedDetails.keys(),
+      ...this.detailInFlight.keys(),
+      ...this.detailResyncPending,
+    ]);
+    this.detailResyncPending.clear();
+    for (const commitmentId of detailIds) {
       if (!activeIds.has(commitmentId)) continue;
       void this.readActivity(commitmentId).catch(() => undefined);
     }

@@ -167,7 +167,129 @@ test('stops refetching after a bounded number of snapshots that never close a se
   client.dispose();
 });
 
-test('the snapshot keeps only open and deferred decisions while an open detail keeps every state', async () => {
+test('background Home refresh preserves loaded older pages and homeNextCursor across reconnect', async () => {
+  const { transport, client } = await openClient({ seq: 9 });
+
+  const latest = client.readHome();
+  transport.emitReply({
+    type: 'bot.home.page',
+    requestId: transport.lastCommand('bot.home.read').requestId,
+    messages: [{ kind: 'user', id: 'm_2', at: 2, text: 'Second', delivery: 'queued' }],
+    nextCursor: 'cursor-1',
+  });
+  await latest;
+
+  const older = client.readHome({ before: 'cursor-1' });
+  transport.emitReply({
+    type: 'bot.home.page',
+    requestId: transport.lastCommand('bot.home.read').requestId,
+    messages: [{ kind: 'user', id: 'm_1', at: 1, text: 'First', delivery: 'delivered' }],
+    nextCursor: 'cursor-0',
+  });
+  await older;
+
+  transport.triggerReconnect();
+  transport.replySnapshot('bot.snapshot', { seq: 11 });
+  await flush();
+
+  transport.emitReply({
+    type: 'bot.home.page',
+    requestId: transport.lastCommand('bot.home.read').requestId,
+    messages: [
+      { kind: 'user', id: 'm_2', at: 2, text: 'Second', delivery: 'delivered' },
+      { kind: 'bot', id: 'm_3', at: 3, text: 'Missed while offline.', segment: 'home-1' },
+    ],
+    nextCursor: 'cursor-1',
+  });
+  await flush();
+
+  const state = client.getState();
+  assert.deepEqual(
+    state.homeMessages.map((message) => message.id),
+    ['m_1', 'm_2', 'm_3'],
+  );
+  assert.equal(
+    state.homeMessages[1]?.kind === 'user' ? state.homeMessages[1].delivery : undefined,
+    'delivered',
+  );
+  assert.equal(state.homeNextCursor, 'cursor-0');
+  client.dispose();
+});
+
+test('a first Files read started before a seq gap cannot install stale rows and is refetched on recovery', async () => {
+  const { transport, client } = await openClient({ seq: 9 });
+
+  const staleRead = client.listFiles();
+  const staleRequestId = transport.lastCommand('bot.files.list').requestId;
+
+  transport.emitBatch(12, [{ kind: 'changed', changes: { paused: true } }]);
+  transport.replySnapshot('bot.snapshot', { seq: 12 });
+  await flush();
+
+  assert.equal(sentCount(transport, 'bot.files.list'), 2);
+  const freshRequestId = transport.lastCommand('bot.files.list').requestId;
+
+  transport.emitReply({
+    type: 'bot.files.rows',
+    requestId: staleRequestId,
+    seq: 9,
+    rows: [makeFileRow({ title: 'Stale pre-gap file' })],
+  });
+  await staleRead;
+
+  assert.equal(client.getState().filesLoaded, false);
+  assert.deepEqual(client.getState().files, []);
+
+  transport.emitReply({
+    type: 'bot.files.rows',
+    requestId: freshRequestId,
+    seq: 12,
+    rows: [makeFileRow({ title: 'Fresh post-gap file', availability: 'revoked' })],
+  });
+  await flush();
+
+  assert.equal(client.getState().filesLoaded, true);
+  assert.equal(client.getState().files[0]?.title, 'Fresh post-gap file');
+  assert.equal(client.getState().files[0]?.availability, 'revoked');
+  client.dispose();
+});
+
+test('a first Files read that finishes while a resync snapshot is in flight stays uncached until recovery refetches', async () => {
+  const { transport, client } = await openClient({ seq: 9 });
+
+  const staleRead = client.listFiles();
+  const staleRequestId = transport.lastCommand('bot.files.list').requestId;
+
+  transport.emitBatch(12, [{ kind: 'changed', changes: { paused: true } }]);
+  transport.emitReply({
+    type: 'bot.files.rows',
+    requestId: staleRequestId,
+    seq: 9,
+    rows: [makeFileRow({ title: 'Stale during resync' })],
+  });
+  await staleRead;
+
+  assert.equal(client.getState().filesLoaded, false);
+  assert.deepEqual(client.getState().files, []);
+
+  transport.replySnapshot('bot.snapshot', { seq: 12 });
+  await flush();
+
+  assert.equal(sentCount(transport, 'bot.files.list'), 2);
+  transport.emitReply({
+    type: 'bot.files.rows',
+    requestId: transport.lastCommand('bot.files.list').requestId,
+    seq: 12,
+    rows: [makeFileRow({ title: 'Recovered file' })],
+  });
+  await flush();
+
+  assert.equal(client.getState().filesLoaded, true);
+  assert.equal(client.getState().files[0]?.title, 'Recovered file');
+  client.dispose();
+});
+
+test('snapshot and Activity detail both keep only open and deferred decisions', async () => {
   const { transport, client } = await openClient({
     seq: 9,
     decisions: [makeDecision(), makeDecision({ id: 'd_2', state: 'deferred' })],
@@ -178,9 +300,28 @@ test('the snapshot keeps only open and deferred decisions while an open detail k
     type: 'bot.activity.detail',
     requestId: transport.lastCommand('bot.activity.read').requestId,
     seq: 9,
-    detail: makeActivityDetail(),
+    detail: makeActivityDetail({
+      decisions: [
+        makeDecision(),
+        makeDecision({ id: 'd_2', state: 'deferred' }),
+        makeDecision({
+          id: 'd_3',
+          state: 'approved',
+          settlement: { by: 'user', choice: { kind: 'approve' }, at: 8 },
+          result: 'callback-settled',
+        }),
+      ],
+    }),
   });
   await detail;
+
+  assert.deepEqual(
+    client.getState().activityDetails.c_1?.decisions.map(({ id, state }) => ({ id, state })),
+    [
+      { id: 'd_1', state: 'open' },
+      { id: 'd_2', state: 'deferred' },
+    ],
+  );
 
   transport.emitBatch(10, [
     {
@@ -197,7 +338,69 @@ test('the snapshot keeps only open and deferred decisions while an open detail k
     client.getState().snapshot?.decisions.map(({ id, state }) => ({ id, state })),
     [{ id: 'd_2', state: 'deferred' }],
   );
-  assert.equal(client.getState().activityDetails.c_1?.decisions[0]?.state, 'settling');
+  assert.deepEqual(
+    client.getState().activityDetails.c_1?.decisions.map(({ id, state }) => ({ id, state })),
+    [{ id: 'd_2', state: 'deferred' }],
+  );
+
+  transport.emitBatch(11, [
+    {
+      kind: 'decisionChanged',
+      decision: makeDecision({
+        id: 'd_2',
+        revision: 3,
+        state: 'denied',
+        settlement: { by: 'user', choice: { kind: 'deny' }, at: 11 },
+        result: 'callback-settled',
+      }),
+    },
+  ]);
+
+  assert.deepEqual(client.getState().snapshot?.decisions, []);
+  assert.deepEqual(client.getState().activityDetails.c_1?.decisions, []);
+  client.dispose();
+});
+
+test('a late Activity detail reply behind the current seq cannot restore a decision settled by a newer batch', async () => {
+  const { transport, client } = await openClient({
+    seq: 11,
+    decisions: [makeDecision({ id: 'd_1', revision: 2, state: 'open' })],
+  });
+  client.trackActivityDetail('c_1');
+
+  const refresh = client.readActivity('c_1');
+  const readRequestId = transport.lastCommand('bot.activity.read').requestId;
+
+  const updatedRow = makeActivityRow({ revision: 4, status: 'running', preview: 'Settling.' });
+  delete updatedRow.blocker;
+  transport.emitBatch(12, [
+    {
+      kind: 'decisionChanged',
+      decision: makeDecision({
+        id: 'd_1',
+        revision: 3,
+        state: 'settling',
+        settlement: { by: 'user', choice: { kind: 'approve' }, at: 12 },
+      }),
+    },
+    { kind: 'activityChanged', row: updatedRow },
+  ]);
+
+  transport.emitReply({
+    type: 'bot.activity.detail',
+    requestId: readRequestId,
+    seq: 11,
+    detail: makeActivityDetail({
+      decisions: [makeDecision({ id: 'd_1', revision: 2, state: 'open' })],
+    }),
+  });
+  await refresh;
+
+  const detail = client.getState().activityDetails.c_1;
+  assert.ok(detail);
+  assert.deepEqual(detail.decisions, []);
+  assert.equal(detail.status, 'running');
+  assert.equal(detail.blocker, undefined);
   client.dispose();
 });
 
