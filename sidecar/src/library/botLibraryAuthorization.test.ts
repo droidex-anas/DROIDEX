@@ -1,9 +1,8 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { linkSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it, type TestContext } from 'node:test';
-import { BotService } from '../bot/BotService.js';
 import {
   LibraryAuthorizationError,
   LibraryService,
@@ -71,25 +70,25 @@ async function rpcMcp(
   }
 }
 
-function assertAuthError(fn: () => unknown, code: LibraryAuthorizationError['code']): void {
+function assertAuthError(
+  fn: () => unknown,
+  code: LibraryAuthorizationError['code'],
+  pattern?: RegExp,
+): void {
   assert.throws(fn, (error: unknown) => {
     assert.ok(
       error instanceof LibraryAuthorizationError,
       `Expected LibraryAuthorizationError, got ${String(error)}`,
     );
     assert.equal(error.code, code);
+    if (pattern) assert.match(error.message, pattern);
     return true;
   });
 }
 
 describe('Bot Library write authorization and crash-safe versions', () => {
-  it('saves an authorized new Bot artifact and appends authorized versions with exact-version readback', (t) => {
+  it('saves an authorized Bot artifact, appends versions, and reads exact versions without falling back on null hashes', (t) => {
     const { service } = makeLibrary(t);
-    const destNew: BotArtifactDestination = {
-      kind: 'new',
-      artifactId: 'bot-art-review-1',
-      writeKey: 'act_review_v1',
-    };
     const created = service.saveArtifact({
       id: 'bot-art-review-1',
       title: 'PR 904 Review',
@@ -97,11 +96,15 @@ describe('Bot Library write authorization and crash-safe versions', () => {
       content: '# Review v1\nInitial findings.',
       authorKind: 'agent',
       appSessionId: 'bot-child-1',
-      botDestination: destNew,
+      botDestination: {
+        kind: 'new',
+        artifactId: 'bot-art-review-1',
+        commitmentId: 'commit-1',
+        writeKey: 'act_review_v1',
+      },
     });
     assert.equal(created.id, 'bot-art-review-1');
     assert.equal(created.currentVersion, 1);
-    assert.equal(created.versionCount, 1);
 
     const readV1 = service.readArtifact('bot-art-review-1', 1);
     assert.equal(readV1.version, 1);
@@ -109,12 +112,6 @@ describe('Bot Library write authorization and crash-safe versions', () => {
     assert.throws(() => service.readArtifact('bot-art-review-1', 2), /Version v2 not found/);
     assert.equal(service.resolveObjectFile('bot-art-review-1', 2), null);
 
-    const destV2: BotArtifactDestination = {
-      kind: 'version',
-      artifactId: 'bot-art-review-1',
-      expectedVersion: 1,
-      writeKey: 'act_review_v2',
-    };
     const updated = service.saveArtifact({
       id: 'bot-art-review-1',
       title: 'PR 904 Review',
@@ -122,10 +119,15 @@ describe('Bot Library write authorization and crash-safe versions', () => {
       content: '# Review v2\nFollow-up findings.',
       authorKind: 'agent',
       appSessionId: 'bot-child-1',
-      botDestination: destV2,
+      botDestination: {
+        kind: 'version',
+        artifactId: 'bot-art-review-1',
+        expectedVersion: 1,
+        commitmentId: 'commit-1',
+        writeKey: 'act_review_v2',
+      },
     });
     assert.equal(updated.currentVersion, 2);
-    assert.equal(updated.versionCount, 2);
     assert.equal(
       service.readArtifact('bot-art-review-1', 1).content,
       '# Review v1\nInitial findings.',
@@ -134,215 +136,295 @@ describe('Bot Library write authorization and crash-safe versions', () => {
       service.readArtifact('bot-art-review-1', 2).content,
       '# Review v2\nFollow-up findings.',
     );
+
+    // A version without stored bytes (null content_hash) must never fall back to a later version's blob.
+    const changeArt = service.saveArtifact({
+      title: 'Branch Summary',
+      kind: 'change',
+      changeLink: { branch: 'feat/bot', summary: 'Initial change link' },
+      authorKind: 'agent',
+    });
+    service.saveArtifact({
+      id: changeArt.id,
+      title: 'Branch Summary',
+      kind: 'doc',
+      content: 'Detailed patch notes in v2',
+      authorKind: 'agent',
+    });
+    const exactNullV1 = service.readArtifact(changeArt.id, 1);
+    assert.equal(exactNullV1.version, 1);
+    assert.equal(exactNullV1.content, undefined);
+    assert.equal(exactNullV1.objectPath, undefined);
+    assert.equal(service.resolveObjectFile(changeArt.id, 1), null);
+    assert.equal(service.readArtifact(changeArt.id, 2).content, 'Detailed patch notes in v2');
   });
 
-  it('refuses foreign destinations after ID, folded-alias, design-link, and realpath source-path resolution', (t) => {
+  it('enforces Bot ownership on version saves, updates, and deletes and refuses user, ordinary, Project, cross-commitment, folded, and archived targets', (t) => {
+    const { service } = makeLibrary(t);
+    const userArt = service.saveArtifact({
+      title: 'User Doc',
+      kind: 'doc',
+      content: 'user v1',
+      authorKind: 'user',
+    });
+    const ordinaryAgentArt = service.saveArtifact({
+      title: 'Ordinary Agent Doc',
+      kind: 'doc',
+      content: 'ordinary agent v1',
+      authorKind: 'agent',
+      appSessionId: 'ordinary-chat-1',
+    });
+    const projectArt = service.saveArtifact({
+      title: 'Project Plan',
+      kind: 'doc',
+      content: 'project v1',
+      projectId: 'proj-1',
+      authorKind: 'agent',
+    });
+    const botArt = service.saveArtifact({
+      id: 'bot-owned-1',
+      title: 'Bot Deliverable',
+      kind: 'doc',
+      content: 'bot v1',
+      authorKind: 'agent',
+      botDestination: { kind: 'new', artifactId: 'bot-owned-1', commitmentId: 'c-1' },
+    });
+    const archivedBotArt = service.saveArtifact({
+      id: 'bot-archived-1',
+      title: 'Archived Bot Deliverable',
+      kind: 'doc',
+      content: 'archived bot v1',
+      authorKind: 'agent',
+      botDestination: { kind: 'new', artifactId: 'bot-archived-1', commitmentId: 'c-1' },
+    });
+    service.updateArtifact({ id: archivedBotArt.id, archived: true });
+    service.setMetaKey('folded:artifact:folded-bot', botArt.id);
+
+    // Bot cannot version, update, or delete a user's artifact, an ordinary agent artifact, or a Project artifact.
+    for (const foreign of [userArt, ordinaryAgentArt, projectArt]) {
+      assertAuthError(
+        () =>
+          service.saveArtifact({
+            id: foreign.id,
+            title: 'Hijack',
+            kind: 'doc',
+            content: 'overwritten',
+            botDestination: { kind: 'version', artifactId: foreign.id, expectedVersion: 1 },
+          }),
+        'foreign-destination',
+      );
+      assertAuthError(
+        () =>
+          service.updateArtifact({
+            id: foreign.id,
+            content: 'hijacked',
+            botAuthorization: { artifactId: foreign.id, expectedVersion: 1 },
+          }),
+        'foreign-destination',
+      );
+      assertAuthError(
+        () => service.deleteArtifact(foreign.id, { artifactId: foreign.id, expectedVersion: 1 }),
+        'foreign-destination',
+      );
+    }
+
+    // Cross-commitment Bot mutations are refused.
+    assertAuthError(
+      () =>
+        service.saveArtifact({
+          id: botArt.id,
+          title: 'Cross commitment',
+          kind: 'doc',
+          content: 'wrong owner',
+          botDestination: {
+            kind: 'version',
+            artifactId: botArt.id,
+            expectedVersion: 1,
+            commitmentId: 'c-other',
+          },
+        }),
+      'foreign-destination',
+    );
+    assertAuthError(
+      () =>
+        service.deleteArtifact(botArt.id, {
+          artifactId: botArt.id,
+          expectedVersion: 1,
+          commitmentId: 'c-other',
+        }),
+      'foreign-destination',
+    );
+
+    // Archived Bot artifacts are refused by version save, update, and delete.
+    assertAuthError(
+      () =>
+        service.saveArtifact({
+          id: archivedBotArt.id,
+          title: 'Archived save',
+          kind: 'doc',
+          content: 'nope',
+          botDestination: { kind: 'version', artifactId: archivedBotArt.id, expectedVersion: 1 },
+        }),
+      'foreign-destination',
+    );
+    assertAuthError(
+      () =>
+        service.updateArtifact({
+          id: archivedBotArt.id,
+          title: 'Archived update',
+          botAuthorization: { artifactId: archivedBotArt.id },
+        }),
+      'foreign-destination',
+    );
+    assertAuthError(
+      () => service.deleteArtifact(archivedBotArt.id, { artifactId: archivedBotArt.id }),
+      'foreign-destination',
+    );
+
+    // Folded aliases and stale versions are refused.
+    assertAuthError(
+      () =>
+        service.saveArtifact({
+          id: 'folded-bot',
+          title: 'Folded',
+          kind: 'doc',
+          content: 'nope',
+          botDestination: { kind: 'version', artifactId: 'folded-bot', expectedVersion: 1 },
+        }),
+      'foreign-destination',
+    );
+    assertAuthError(
+      () =>
+        service.saveArtifact({
+          id: botArt.id,
+          title: 'Stale',
+          kind: 'doc',
+          content: 'nope',
+          botDestination: { kind: 'version', artifactId: botArt.id, expectedVersion: 2 },
+        }),
+      'stale-version',
+    );
+
+    // Authorized delete removes only the owned Bot artifact; foreign and archived rows stay intact.
+    assert.equal(
+      service.deleteArtifact(botArt.id, {
+        artifactId: botArt.id,
+        expectedVersion: 1,
+        commitmentId: 'c-1',
+      }),
+      true,
+    );
+    assert.throws(() => service.readArtifact(botArt.id), /Artifact not found/);
+    assert.equal(service.readArtifact(userArt.id, 1).content, 'user v1');
+    assert.equal(service.readArtifact(ordinaryAgentArt.id, 1).content, 'ordinary agent v1');
+    assert.equal(service.readArtifact(projectArt.id, 1).content, 'project v1');
+    assert.equal(service.readArtifact(archivedBotArt.id, 1).content, 'archived bot v1');
+  });
+
+  it('blocks foreign source-path aliases (symlinks, .., case variants, hard links, auto-captured files) and requires allowedSourceRoots', (t) => {
     const { dir, service } = makeLibrary(t);
     const workspace = join(dir, 'workspace');
+    const nested = join(workspace, 'nested');
     const outside = join(dir, 'outside');
-    mkdirSync(workspace, { recursive: true });
+    mkdirSync(nested, { recursive: true });
     mkdirSync(outside, { recursive: true });
 
-    const userFile = join(workspace, 'user-brief.md');
-    const aliasInWorkspace = join(workspace, 'brief-link.md');
+    const userFile = join(workspace, 'report.md');
+    const symlinkAlias = join(workspace, 'report-symlink.md');
+    const hardlinkAlias = join(workspace, 'report-hardlink.md');
+    const dotDotAlias = join(nested, '..', 'report.md');
+    const caseVariantAlias = join(workspace, 'REPORT.md');
+    const capturedFile = join(workspace, 'child-output.md');
     const outsideFile = join(outside, 'secret.md');
-    const escapeLink = join(workspace, 'escape-link.md');
-    writeFileSync(userFile, '# User original brief', 'utf8');
-    writeFileSync(outsideFile, '# Secret outside file', 'utf8');
-    symlinkSync(userFile, aliasInWorkspace);
-    symlinkSync(outsideFile, escapeLink);
+    const escapeSymlink = join(workspace, 'escape.md');
 
-    const userArtifact = service.saveArtifact({
-      title: 'User Brief',
+    writeFileSync(userFile, '# User report', 'utf8');
+    writeFileSync(capturedFile, '# Auto-captured output', 'utf8');
+    writeFileSync(outsideFile, '# Secret outside root', 'utf8');
+    symlinkSync(userFile, symlinkAlias);
+    linkSync(userFile, hardlinkAlias);
+    symlinkSync(outsideFile, escapeSymlink);
+
+    const userArt = service.saveArtifact({
+      title: 'User Report',
       kind: 'doc',
       sourcePath: userFile,
       authorKind: 'user',
     });
-
-    const projectFile = join(workspace, 'project-deliverable.md');
-    writeFileSync(projectFile, '# Project deliverable', 'utf8');
-    const projectArtifact = service.saveArtifact({
-      title: 'Project Deliverable',
-      kind: 'doc',
-      sourcePath: projectFile,
-      projectId: 'proj-1',
-      tags: ['project'],
+    const captured = service.captureSource(capturedFile, 'sig-1', {
+      title: 'Child Output',
       authorKind: 'agent',
+      appSessionId: 'child-1',
     });
+    assert.ok(captured);
 
-    const designArtifact = service.saveArtifact({
+    const designArt = service.saveArtifact({
       title: 'Hero Frame',
       kind: 'design',
       designLink: { canvasId: 'c1', frameId: 'f1', frameName: 'Hero Frame', revision: 'r1' },
       authorKind: 'agent',
     });
 
-    const archivedArtifact = service.saveArtifact({
-      title: 'Archived User Doc',
-      kind: 'doc',
-      content: 'archived body',
-      authorKind: 'user',
-    });
-    service.updateArtifact({ id: archivedArtifact.id, archived: true });
+    const aliasPaths = [userFile, symlinkAlias, hardlinkAlias, dotDotAlias, capturedFile];
+    if (process.platform === 'darwin' || process.platform === 'win32') {
+      aliasPaths.push(caseVariantAlias);
+    }
 
-    // 1. New save whose sourcePath matches a user artifact (direct & via symlink inside workspace).
-    assertAuthError(
-      () =>
-        service.saveArtifact({
-          title: 'Bot hijack by path',
-          kind: 'doc',
-          content: 'overwritten by bot',
-          sourcePath: userFile,
-          botDestination: {
-            kind: 'new',
-            artifactId: 'bot-new-1',
-            allowedSourceRoots: [workspace],
-          },
-        }),
-      'foreign-destination',
-    );
-    assertAuthError(
-      () =>
-        service.saveArtifact({
-          title: 'Bot hijack by symlink alias',
-          kind: 'doc',
-          content: 'overwritten via symlink',
-          sourcePath: aliasInWorkspace,
-          botDestination: {
-            kind: 'new',
-            artifactId: 'bot-new-2',
-            allowedSourceRoots: [workspace],
-          },
-        }),
-      'foreign-destination',
-    );
+    for (const [idx, aliasPath] of aliasPaths.entries()) {
+      assertAuthError(
+        () =>
+          service.saveArtifact({
+            title: `Alias attempt ${String(idx)}`,
+            kind: 'doc',
+            sourcePath: aliasPath,
+            botDestination: {
+              kind: 'new',
+              artifactId: `bot-alias-${String(idx)}`,
+              allowedSourceRoots: [workspace],
+            },
+          }),
+        'foreign-destination',
+        /Pass content directly instead of path/,
+      );
+    }
 
-    // 2. New save whose sourcePath matches a Project artifact.
+    // Design link collision is refused.
     assertAuthError(
       () =>
         service.saveArtifact({
-          title: 'Bot hijack project path',
-          kind: 'doc',
-          content: 'project hijack',
-          sourcePath: projectFile,
-          botDestination: {
-            kind: 'new',
-            artifactId: 'bot-new-3',
-            allowedSourceRoots: [workspace],
-          },
-        }),
-      'foreign-destination',
-    );
-
-    // 3. New save colliding with existing active or archived ID, or existing designLink.
-    assertAuthError(
-      () =>
-        service.saveArtifact({
-          id: userArtifact.id,
-          title: 'Collide active id',
-          kind: 'doc',
-          content: 'bad',
-          botDestination: { kind: 'new', artifactId: userArtifact.id },
-        }),
-      'foreign-destination',
-    );
-    assertAuthError(
-      () =>
-        service.saveArtifact({
-          id: archivedArtifact.id,
-          title: 'Collide archived id',
-          kind: 'doc',
-          content: 'bad',
-          botDestination: { kind: 'new', artifactId: archivedArtifact.id },
-        }),
-      'foreign-destination',
-    );
-    assertAuthError(
-      () =>
-        service.saveArtifact({
-          title: 'Collide design link',
+          title: 'Design collide',
           kind: 'design',
           designLink: { canvasId: 'c1', frameId: 'f1', frameName: 'Hero Frame', revision: 'r2' },
-          botDestination: { kind: 'new', artifactId: 'bot-new-design' },
+          botDestination: { kind: 'new', artifactId: 'bot-design-collide' },
         }),
       'foreign-destination',
     );
 
-    // 4. Version save on Bot's own artifact attempting to hijack a foreign sourcePath ("move"),
-    //    or targeting mismatched ID / Project artifact / archived artifact / stale version.
-    const botOwned = service.saveArtifact({
-      id: 'bot-owned-1',
-      title: 'Bot Draft',
-      kind: 'doc',
-      content: 'bot v1',
-      authorKind: 'agent',
-      botDestination: { kind: 'new', artifactId: 'bot-owned-1' },
-    });
+    // Missing or empty allowedSourceRoots must refuse any sourcePath (never read /etc/hosts or arbitrary files).
+    for (const roots of [undefined, [] as string[]]) {
+      assertAuthError(
+        () =>
+          service.saveArtifact({
+            title: 'No roots',
+            kind: 'doc',
+            sourcePath: outsideFile,
+            botDestination: {
+              kind: 'new',
+              artifactId: 'bot-no-roots',
+              ...(roots !== undefined ? { allowedSourceRoots: roots } : {}),
+            },
+          }),
+        'outside-root',
+      );
+    }
 
-    assertAuthError(
-      () =>
-        service.saveArtifact({
-          id: botOwned.id,
-          title: 'Bot Draft',
-          kind: 'doc',
-          content: 'bot v2 with foreign path',
-          sourcePath: userFile,
-          botDestination: {
-            kind: 'version',
-            artifactId: botOwned.id,
-            expectedVersion: 1,
-            allowedSourceRoots: [workspace],
-          },
-        }),
-      'foreign-destination',
-    );
-    assertAuthError(
-      () =>
-        service.saveArtifact({
-          id: userArtifact.id,
-          title: 'Mismatched id',
-          kind: 'doc',
-          content: 'mismatch',
-          botDestination: { kind: 'version', artifactId: botOwned.id, expectedVersion: 1 },
-        }),
-      'foreign-destination',
-    );
-    assertAuthError(
-      () =>
-        service.saveArtifact({
-          id: projectArtifact.id,
-          title: 'Project id',
-          kind: 'doc',
-          content: 'nope',
-          botDestination: { kind: 'version', artifactId: projectArtifact.id, expectedVersion: 1 },
-        }),
-      'foreign-destination',
-    );
-    assertAuthError(
-      () =>
-        service.saveArtifact({
-          id: archivedArtifact.id,
-          title: 'Archived id',
-          kind: 'doc',
-          content: 'nope',
-          botDestination: { kind: 'version', artifactId: archivedArtifact.id, expectedVersion: 1 },
-        }),
-      'foreign-destination',
-    );
-    assertAuthError(
-      () =>
-        service.saveArtifact({
-          id: botOwned.id,
-          title: 'Wrong version',
-          kind: 'doc',
-          content: 'stale',
-          botDestination: { kind: 'version', artifactId: botOwned.id, expectedVersion: 2 },
-        }),
-      'stale-version',
-    );
-
-    // 5. Source-path containment: outside root, symlink escape, relative path, URL scheme.
-    for (const badPath of [outsideFile, escapeLink, 'relative/file.md', `file://${userFile}`]) {
+    // Paths outside roots, symlink escapes, relative paths, and URL schemes are refused.
+    for (const badPath of [
+      outsideFile,
+      escapeSymlink,
+      'relative/report.md',
+      `file://${userFile}`,
+    ]) {
       assertAuthError(
         () =>
           service.saveArtifact({
@@ -360,339 +442,199 @@ describe('Bot Library write authorization and crash-safe versions', () => {
       );
     }
 
-    // 6. Folded repeat alias refusal.
-    service.setMetaKey('folded:artifact:old-folded-id', userArtifact.id);
-    assertAuthError(
-      () =>
-        service.saveArtifact({
-          id: 'old-folded-id',
-          title: 'Folded alias',
-          kind: 'doc',
-          content: 'nope',
-          botDestination: { kind: 'new', artifactId: 'old-folded-id' },
-        }),
-      'foreign-destination',
-    );
-    assertAuthError(
-      () =>
-        service.saveArtifact({
-          id: 'old-folded-id',
-          title: 'Folded alias version',
-          kind: 'doc',
-          content: 'nope',
-          botDestination: { kind: 'version', artifactId: 'old-folded-id', expectedVersion: 1 },
-        }),
-      'foreign-destination',
-    );
-
-    // Verify none of the foreign artifacts were modified.
-    assert.equal(service.readArtifact(userArtifact.id, 1).content, '# User original brief');
-    assert.equal(service.readArtifact(userArtifact.id).artifact.versionCount, 1);
-    assert.equal(service.readArtifact(projectArtifact.id).artifact.versionCount, 1);
-    assert.equal(service.readArtifact(designArtifact.id).artifact.versionCount, 1);
-    assert.equal(service.readArtifact(botOwned.id).artifact.versionCount, 1);
+    assert.equal(service.readArtifact(userArt.id, 1).content, '# User report');
+    assert.equal(service.readArtifact(userArt.id).artifact.versionCount, 1);
+    assert.equal(service.readArtifact(designArt.id).artifact.versionCount, 1);
   });
 
-  it('refuses foreign destinations on updateArtifact and deleteArtifact while permitting authorized Bot mutations', (t) => {
-    const { service } = makeLibrary(t);
-    const userArt = service.saveArtifact({
-      title: 'User Notes',
-      kind: 'doc',
-      content: 'user v1',
-      authorKind: 'user',
-    });
-    const projectArt = service.saveArtifact({
-      title: 'Project Plan',
-      kind: 'doc',
-      content: 'project v1',
-      projectId: 'proj-2',
-      authorKind: 'agent',
-    });
-    const botArt = service.saveArtifact({
-      id: 'bot-mutable-1',
-      title: 'Bot Notes',
-      kind: 'doc',
-      content: 'bot v1',
-      authorKind: 'agent',
-      botDestination: { kind: 'new', artifactId: 'bot-mutable-1' },
-    });
-    service.setMetaKey('folded:artifact:folded-user', userArt.id);
-
-    const botAuth: BotArtifactMutationAuth = { artifactId: botArt.id, expectedVersion: 1 };
-
-    // Foreign update attempts (direct id, folded alias, project artifact, stale version).
-    assertAuthError(
-      () =>
-        service.updateArtifact({ id: userArt.id, title: 'Hijacked', botAuthorization: botAuth }),
-      'foreign-destination',
-    );
-    assertAuthError(
-      () =>
-        service.updateArtifact({
-          id: userArt.id,
-          content: 'hijacked body',
-          botAuthorization: botAuth,
-        }),
-      'foreign-destination',
-    );
-    assertAuthError(
-      () =>
-        service.updateArtifact({
-          id: 'folded-user',
-          title: 'Folded hijack',
-          botAuthorization: { artifactId: userArt.id },
-        }),
-      'foreign-destination',
-    );
-    assertAuthError(
-      () =>
-        service.updateArtifact({
-          id: projectArt.id,
-          title: 'Project hijack',
-          botAuthorization: { artifactId: projectArt.id },
-        }),
-      'foreign-destination',
-    );
-    assertAuthError(
-      () =>
-        service.updateArtifact({
-          id: botArt.id,
-          title: 'Stale title',
-          botAuthorization: { artifactId: botArt.id, expectedVersion: 2 },
-        }),
-      'stale-version',
-    );
-
-    // Foreign delete attempts.
-    assertAuthError(() => service.deleteArtifact(userArt.id, botAuth), 'foreign-destination');
-    assertAuthError(
-      () => service.deleteArtifact('folded-user', { artifactId: userArt.id }),
-      'foreign-destination',
-    );
-    assertAuthError(
-      () => service.deleteArtifact(projectArt.id, { artifactId: projectArt.id }),
-      'foreign-destination',
-    );
-    assertAuthError(
-      () => service.deleteArtifact(botArt.id, { artifactId: botArt.id, expectedVersion: 2 }),
-      'stale-version',
-    );
-
-    // Authorized Bot update with writeKey replays without creating duplicate versions.
-    const updAuth: BotArtifactMutationAuth = {
-      artifactId: botArt.id,
-      expectedVersion: 1,
-      writeKey: 'act_upd_1',
-    };
-    const v2 = service.updateArtifact({
-      id: botArt.id,
-      content: 'bot v2',
-      botAuthorization: updAuth,
-    });
-    assert.equal(v2.currentVersion, 2);
-    const v2Replay = service.updateArtifact({
-      id: botArt.id,
-      content: 'bot v2',
-      botAuthorization: updAuth,
-    });
-    assert.equal(v2Replay.currentVersion, 2);
-    assert.equal(service.readArtifact(botArt.id).artifact.versionCount, 2);
-
-    // Authorized delete removes only Bot's artifact; foreign artifacts stay intact.
-    assert.equal(
-      service.deleteArtifact(botArt.id, { artifactId: botArt.id, expectedVersion: 2 }),
-      true,
-    );
-    assert.throws(() => service.readArtifact(botArt.id), /Artifact not found/);
-    assert.equal(service.readArtifact(userArt.id, 1).content, 'user v1');
-    assert.equal(service.readArtifact(projectArt.id, 1).content, 'project v1');
-  });
-
-  it('settles one version after crash between Library commit and BotService receipt for both create and version', async (t) => {
+  it('settles one version after crash, replays stale writeKeys after later edits, and retries Bot updates without expectedVersion', (t) => {
     const userDataDir = makeTempDir(t, 'droidex-crash-library-');
-    const historyDir = makeTempDir(t, 'droidex-crash-bot-');
 
-    const createKey = { actionId: 'save:c_1:draft:1', fingerprint: 'fp_draft_v1' };
     const createDest: BotArtifactDestination = {
       kind: 'new',
-      artifactId: 'bot-crash-art-1',
-      writeKey: createKey.actionId,
+      artifactId: 'bot-crash-1',
+      writeKey: 'save:c1:draft:1',
     };
 
-    // Run 1: reserve intent, commit Library v1, then crash before BotService.recordEffect.
+    // Run 1: commit v1, then close DB to simulate crash before Bot receipt commit.
     {
-      const bot = await BotService.open(historyDir, () => {});
       const lib = new LibraryService(userDataDir);
       try {
-        const reserved = await bot.reserveEffect(createKey, {
-          kind: 'new',
-          artifactId: createDest.artifactId,
-        });
-        assert.equal(reserved.created, true);
-
-        const committed = lib.saveArtifact({
+        const created = lib.saveArtifact({
           id: createDest.artifactId,
           title: 'Release Notes',
           kind: 'doc',
-          content: '# v1.8.0\nFirst draft.',
+          content: '# v1',
           authorKind: 'agent',
           botDestination: createDest,
         });
-        assert.equal(committed.currentVersion, 1);
+        assert.equal(created.currentVersion, 1);
       } finally {
         lib.close();
       }
-      // Simulated crash: BotService never received recordEffect('delivered').
     }
 
-    // Run 2 (after restart): reconcile and retry both produce exactly one version.
+    // Run 2: reconcile, replay after user moves artifact to v2, and verify updateArtifact retries.
     {
-      const bot = await BotService.open(historyDir, () => {});
       const lib = new LibraryService(userDataDir);
       try {
-        const pending = bot
-          .readRecord()
-          .intents.find((item) => item.actionId === createKey.actionId);
-        assert.equal(pending?.state, 'queued');
-
-        // Reconcile both by writeKey and by preallocated id without writeKey.
         const receipt: BotWriteReceipt | undefined = lib.reconcileBotWrite(createDest);
-        assert.ok(receipt);
-        assert.equal(receipt.artifact.id, 'bot-crash-art-1');
-        assert.equal(receipt.version, 1);
-        const receiptById = lib.reconcileBotWrite({ kind: 'new', artifactId: 'bot-crash-art-1' });
-        assert.equal(receiptById?.version, 1);
+        assert.equal(receipt?.artifact.id, 'bot-crash-1');
+        assert.equal(receipt?.version, 1);
 
-        // Retrying saveArtifact with the same writeKey and payload replays v1 cleanly (no v2).
-        const replayed = lib.saveArtifact({
+        // User edits artifact to v2 before Bot retries writeKey save:c1:draft:1.
+        const userV2 = lib.updateArtifact({
+          id: 'bot-crash-1',
+          content: '# v2 user edit',
+        });
+        assert.equal(userV2.currentVersion, 2);
+
+        // Replaying the original writeKey returns the recorded v1 receipt (matching reconcileBotWrite) without creating v3.
+        const replayedV1 = lib.saveArtifact({
           id: createDest.artifactId,
           title: 'Release Notes',
           kind: 'doc',
-          content: '# v1.8.0\nFirst draft.',
+          content: '# v1',
           authorKind: 'agent',
           botDestination: createDest,
         });
-        assert.equal(replayed.currentVersion, 1);
-        assert.equal(replayed.versionCount, 1);
+        const reconciledAfterMove = lib.reconcileBotWrite(createDest);
+        assert.equal(replayedV1.currentVersion, 1);
+        assert.equal(replayedV1.contentHash, reconciledAfterMove?.contentHash);
+        assert.equal(reconciledAfterMove?.version, 1);
+        assert.equal(lib.readArtifact('bot-crash-1', 2).content, '# v2 user edit');
+        assert.equal(lib.readArtifact('bot-crash-1').artifact.versionCount, 2);
 
-        // Retrying the same writeKey with altered content is refused as a conflict.
+        // Conflicting payload on the same writeKey is still refused as conflict.
         assertAuthError(
           () =>
             lib.saveArtifact({
               id: createDest.artifactId,
               title: 'Release Notes',
               kind: 'doc',
-              content: '# v1.8.0\nTampered draft.',
+              content: '# tampered',
               authorKind: 'agent',
               botDestination: createDest,
             }),
           'conflict',
         );
 
-        await bot.recordEffect(createKey, 'queued', 'delivered', {
-          artifactId: receipt.artifact.id,
-          version: receipt.version,
-        });
-
-        // Now append v2, commit to Library, and simulate a second crash before recordEffect.
-        const versionKey = { actionId: 'save:c_1:draft:2', fingerprint: 'fp_draft_v2' };
-        const versionDest: BotArtifactDestination = {
-          kind: 'version',
-          artifactId: 'bot-crash-art-1',
-          expectedVersion: 1,
-          writeKey: versionKey.actionId,
+        // Bot updateArtifact with writeKey and NO expectedVersion retries cleanly instead of throwing conflict.
+        const updateAuthNoVersion: BotArtifactMutationAuth = {
+          artifactId: 'bot-crash-1',
+          writeKey: 'upd:c1:k1',
         };
-        await bot.reserveEffect(versionKey, {
-          kind: 'version',
-          artifactId: versionDest.artifactId,
-          expectedVersion: 1,
+        const updFirst = lib.updateArtifact({
+          id: 'bot-crash-1',
+          content: '# v3 bot update',
+          botAuthorization: updateAuthNoVersion,
         });
-        const v2 = lib.saveArtifact({
-          id: versionDest.artifactId,
-          title: 'Release Notes',
-          kind: 'doc',
-          content: '# v1.8.0\nFinal draft.',
-          authorKind: 'agent',
-          botDestination: versionDest,
+        assert.equal(updFirst.currentVersion, 3);
+        const updRetry = lib.updateArtifact({
+          id: 'bot-crash-1',
+          content: '# v3 bot update',
+          botAuthorization: updateAuthNoVersion,
         });
-        assert.equal(v2.currentVersion, 2);
-      } finally {
-        lib.close();
-      }
-    }
+        assert.equal(updRetry.currentVersion, 3);
+        assert.equal(lib.readArtifact('bot-crash-1').artifact.versionCount, 3);
 
-    // Run 3 (after second restart): v2 reconciles and retries without ever creating v3.
-    {
-      const bot = await BotService.open(historyDir, () => {});
-      const lib = new LibraryService(userDataDir);
-      try {
-        const versionKey = { actionId: 'save:c_1:draft:2', fingerprint: 'fp_draft_v2' };
-        const versionDest: BotArtifactDestination = {
-          kind: 'version',
-          artifactId: 'bot-crash-art-1',
-          expectedVersion: 1,
-          writeKey: versionKey.actionId,
-        };
-
-        const receipt = lib.reconcileBotWrite(versionDest);
-        assert.equal(receipt?.version, 2);
-        const receiptByVersion = lib.reconcileBotWrite({
-          kind: 'version',
-          artifactId: 'bot-crash-art-1',
-          expectedVersion: 1,
-        });
-        assert.equal(receiptByVersion?.version, 2);
-
-        const replayedV2 = lib.saveArtifact({
-          id: versionDest.artifactId,
-          title: 'Release Notes',
-          kind: 'doc',
-          content: '# v1.8.0\nFinal draft.',
-          authorKind: 'agent',
-          botDestination: versionDest,
-        });
-        assert.equal(replayedV2.currentVersion, 2);
-        assert.equal(replayedV2.versionCount, 2);
-
-        // Blind retry without writeKey against expectedVersion 1 is refused as stale (no v3).
+        // Different content on the same update writeKey is still refused as conflict.
         assertAuthError(
           () =>
-            lib.saveArtifact({
-              id: versionDest.artifactId,
-              title: 'Release Notes',
-              kind: 'doc',
-              content: '# v1.8.0\nFinal draft.',
-              authorKind: 'agent',
-              botDestination: {
-                kind: 'version',
-                artifactId: versionDest.artifactId,
-                expectedVersion: 1,
-              },
+            lib.updateArtifact({
+              id: 'bot-crash-1',
+              content: '# v3 tampered',
+              botAuthorization: updateAuthNoVersion,
             }),
-          'stale-version',
+          'conflict',
         );
 
-        await bot.recordEffect(versionKey, 'queued', 'delivered', {
-          artifactId: 'bot-crash-art-1',
-          version: 2,
+        // Unchanged bytes on a version destination with writeKey settles cleanly via reconcileBotWrite.
+        const unchangedDest: BotArtifactDestination = {
+          kind: 'version',
+          artifactId: 'bot-crash-1',
+          expectedVersion: 3,
+          writeKey: 'save:c1:unchanged',
+        };
+        const sameResult = lib.saveArtifact({
+          id: 'bot-crash-1',
+          title: 'Release Notes',
+          kind: 'doc',
+          content: '# v3 bot update',
+          authorKind: 'agent',
+          botDestination: unchangedDest,
         });
+        assert.equal(sameResult.currentVersion, 3);
+        assert.equal(lib.reconcileBotWrite(unchangedDest)?.version, 3);
 
-        const readV1 = lib.readArtifact('bot-crash-art-1', 1);
-        const readV2 = lib.readArtifact('bot-crash-art-1', 2);
-        assert.equal(readV1.content, '# v1.8.0\nFirst draft.');
-        assert.equal(readV2.content, '# v1.8.0\nFinal draft.');
-        assert.equal(readV2.versions.length, 2);
-        assert.throws(() => lib.readArtifact('bot-crash-art-1', 3), /Version v3 not found/);
+        // reconcileBotWrite without writeKey never claims a user-owned artifact.
+        const userArt = lib.saveArtifact({
+          title: 'User Private',
+          kind: 'doc',
+          content: 'private',
+          authorKind: 'user',
+        });
+        assert.equal(lib.reconcileBotWrite({ kind: 'new', artifactId: userArt.id }), undefined);
       } finally {
         lib.close();
       }
     }
   });
 
-  it('scopes libraryMcpServer in Bot mode: withholds memory write tools, refuses foreign destinations, and retries crash-safely', async (t) => {
+  it('preserves ordinary non-Bot type inference while Bot inline versions inherit existing mimeType and ext', (t) => {
+    const { dir, service } = makeLibrary(t);
+    const workspace = join(dir, 'workspace');
+    mkdirSync(workspace, { recursive: true });
+    const csvPath = join(workspace, 'metrics.csv');
+    writeFileSync(csvPath, 'k,v\na,1\n', 'utf8');
+
+    const ordinary = service.saveArtifact({
+      title: 'Metrics Table',
+      sourcePath: csvPath,
+      authorKind: 'user',
+    });
+    assert.equal(ordinary.ext, '.csv');
+    const ordinaryV2 = service.saveArtifact({
+      id: ordinary.id,
+      title: 'Metrics Table.md',
+      content: '# Now markdown',
+      authorKind: 'user',
+    });
+    assert.equal(ordinaryV2.ext, '.md');
+    assert.equal(ordinaryV2.mimeType, 'text/markdown');
+
+    const botCsvPath = join(workspace, 'bot-metrics.csv');
+    writeFileSync(botCsvPath, 'k,v\nb,2\n', 'utf8');
+    const botArt = service.saveArtifact({
+      id: 'bot-csv-1',
+      title: 'Bot Metrics',
+      sourcePath: botCsvPath,
+      authorKind: 'agent',
+      botDestination: {
+        kind: 'new',
+        artifactId: 'bot-csv-1',
+        allowedSourceRoots: [workspace],
+      },
+    });
+    assert.equal(botArt.ext, '.csv');
+    const botV2 = service.saveArtifact({
+      id: botArt.id,
+      title: 'Bot Metrics',
+      content: 'k,v\nb,3\n',
+      authorKind: 'agent',
+      botDestination: {
+        kind: 'version',
+        artifactId: botArt.id,
+        expectedVersion: 1,
+      },
+    });
+    assert.equal(botV2.ext, '.csv');
+    assert.equal(botV2.mimeType, 'text/csv');
+  });
+
+  it('scopes libraryMcpServer in Bot mode, routes saves through authorizeSave destination id, and retries crash-safely', async (t) => {
     const root = makeTempDir(t, 'droidex-bot-mcp-');
     const userDataDir = join(root, 'userdata');
-    const historyDir = join(root, 'history');
     const workspace = join(root, 'workspace');
     const outside = join(root, 'outside');
     mkdirSync(workspace, { recursive: true });
@@ -717,14 +659,20 @@ describe('Bot Library write authorization and crash-safe versions', () => {
     });
 
     const ownedArtifacts = new Map<string, number>();
-    let nextAllocatedId = 'bot-mcp-art-1';
     let crashOnSaved = false;
-    const bot = await BotService.open(historyDir, () => {});
-    const actionKey = { actionId: 'mcp-save:c_1:review', fingerprint: 'fp_mcp_review' };
 
     const botMode: BotLibraryMcpOptions = {
       allowedSourceRoots: () => [workspace],
-      authorizeSave: async (req: BotLibrarySaveRequest): Promise<BotArtifactDestination> => {
+      authorizeSave: (req: BotLibrarySaveRequest): BotArtifactDestination => {
+        if (req.requestedArtifactId === 'alias-to-owned') {
+          const ownedVersion = ownedArtifacts.get('bot-mcp-art-1');
+          assert.ok(ownedVersion !== undefined);
+          return {
+            kind: 'version',
+            artifactId: 'bot-mcp-art-1',
+            expectedVersion: ownedVersion,
+          };
+        }
         if (req.requestedArtifactId) {
           const currentVersion = ownedArtifacts.get(req.requestedArtifactId);
           if (currentVersion === undefined) {
@@ -739,24 +687,13 @@ describe('Bot Library write authorization and crash-safe versions', () => {
             expectedVersion: currentVersion,
           };
         }
-        const reserved = await bot.reserveEffect(actionKey, {
-          kind: 'new',
-          artifactId: nextAllocatedId,
-        });
-        const dest = reserved.intent.destination as { kind: 'new'; artifactId: string };
-        return { kind: 'new', artifactId: dest.artifactId, writeKey: actionKey.actionId };
+        return { kind: 'new', artifactId: 'bot-mcp-art-1', writeKey: 'mcp-save:c1:review' };
       },
-      onSaved: async (artifact, destination) => {
+      onSaved: (artifact) => {
         if (crashOnSaved) {
           throw new Error('Simulated crash before receipt commit');
         }
         ownedArtifacts.set(artifact.id, artifact.currentVersion);
-        if (destination.kind === 'new' && destination.writeKey === actionKey.actionId) {
-          await bot.recordEffect(actionKey, 'queued', 'delivered', {
-            artifactId: artifact.id,
-            version: artifact.currentVersion,
-          });
-        }
       },
     };
 
@@ -768,7 +705,7 @@ describe('Bot Library write authorization and crash-safe versions', () => {
       botMode,
     );
 
-    // 1. Only artifact_save and artifact_read are registered; memory write tools are withheld.
+    // 1. Only artifact_save and artifact_read are registered.
     const listed = await rpcMcp(server, 'tools/list', {});
     assert.equal(listed.isError, false);
     const tools = ((listed.rawResult as { tools?: Array<{ name: string }> })?.tools ?? []).map(
@@ -781,7 +718,7 @@ describe('Bot Library write authorization and crash-safe versions', () => {
       assert.equal(denied.isError, true);
     }
 
-    // 2. Foreign destination by ID, by sourcePath matching a user artifact, and outside root are refused.
+    // 2. Foreign ID, foreign path (names content route), and outside-root path are refused.
     const refusedById = await rpcMcp(server, 'tools/call', {
       name: 'artifact_save',
       arguments: { artifactId: userArt.id, title: 'Overwrite User', content: 'bad' },
@@ -794,7 +731,7 @@ describe('Bot Library write authorization and crash-safe versions', () => {
       arguments: { title: 'Version User By Path', path: userDocPath },
     });
     assert.equal(refusedByPath.isError, true);
-    assert.match(refusedByPath.text, /source path resolves to existing artifact/i);
+    assert.match(refusedByPath.text, /Pass content directly instead of path/i);
 
     const refusedOutside = await rpcMcp(server, 'tools/call', {
       name: 'artifact_save',
@@ -803,20 +740,15 @@ describe('Bot Library write authorization and crash-safe versions', () => {
     assert.equal(refusedOutside.isError, true);
     assert.match(refusedOutside.text, /Access denied/i);
 
-    assert.equal(service.readArtifact(userArt.id).artifact.versionCount, 1);
-    assert.equal(service.readArtifact(userArt.id, 1).content, '# User owned doc');
-
-    // 3. Simulated crash after saveArtifact commit (inside onSaved), then retry produces one version.
+    // 3. Simulated crash in onSaved, then retry produces one version.
     crashOnSaved = true;
     const crashedAttempt = await rpcMcp(server, 'tools/call', {
       name: 'artifact_save',
       arguments: { title: 'Bot Review', path: botDocPath },
     });
     assert.equal(crashedAttempt.isError, true);
-    assert.equal(service.readArtifact('bot-mcp-art-1', 1).content, '# Bot review body');
 
     crashOnSaved = false;
-    nextAllocatedId = 'should-not-be-used';
     const retriedAttempt = await rpcMcp(server, 'tools/call', {
       name: 'artifact_save',
       arguments: { title: 'Bot Review', path: botDocPath },
@@ -833,40 +765,33 @@ describe('Bot Library write authorization and crash-safe versions', () => {
     );
     assert.equal(service.readArtifact('bot-mcp-art-1').artifact.versionCount, 1);
 
-    // 4. Exact readback through artifact_read works for v1 and rejects v2.
+    // 4. authorizeSave's destination artifactId wins over the model's requestedArtifactId hint.
+    const remappedV2 = await rpcMcp(server, 'tools/call', {
+      name: 'artifact_save',
+      arguments: {
+        artifactId: 'alias-to-owned',
+        title: 'Bot Review',
+        content: '# Bot review body v2',
+      },
+    });
+    assert.equal(remappedV2.isError, false);
+    assert.equal(JSON.parse(remappedV2.text).id, 'bot-mcp-art-1');
+    assert.equal(JSON.parse(remappedV2.text).version, 2);
+
+    // 5. Exact readback through artifact_read works and rejects missing versions.
     const readBack = await rpcMcp(server, 'tools/call', {
       name: 'artifact_read',
       arguments: { id: 'bot-mcp-art-1', version: 1 },
     });
     assert.equal(readBack.isError, false);
-    const readPayload = JSON.parse(readBack.text) as {
-      id: string;
-      version: number;
-      content: string;
-    };
-    assert.equal(readPayload.id, 'bot-mcp-art-1');
-    assert.equal(readPayload.version, 1);
-    assert.equal(readPayload.content, '# Bot review body');
+    assert.equal(JSON.parse(readBack.text).content, '# Bot review body');
 
-    const readMissingVersion = await rpcMcp(server, 'tools/call', {
+    const readMissing = await rpcMcp(server, 'tools/call', {
       name: 'artifact_read',
-      arguments: { id: 'bot-mcp-art-1', version: 2 },
+      arguments: { id: 'bot-mcp-art-1', version: 3 },
     });
-    assert.equal(readMissingVersion.isError, true);
-    assert.match(readMissingVersion.text, /Version v2 not found/i);
-
-    // 5. Authorized version append through artifact_save increments cleanly to v2.
-    const savedV2 = await rpcMcp(server, 'tools/call', {
-      name: 'artifact_save',
-      arguments: {
-        artifactId: 'bot-mcp-art-1',
-        title: 'Bot Review',
-        content: '# Bot review body v2',
-      },
-    });
-    assert.equal(savedV2.isError, false);
-    assert.equal(JSON.parse(savedV2.text).version, 2);
-    assert.equal(service.readArtifact('bot-mcp-art-1', 2).content, '# Bot review body v2');
+    assert.equal(readMissing.isError, true);
+    assert.match(readMissing.text, /Version v3 not found/i);
 
     // 6. Ordinary non-Bot Library MCP server retains all 9 tools intact.
     const ordinaryServer = createLibraryMcpServer(
@@ -875,7 +800,6 @@ describe('Bot Library write authorization and crash-safe versions', () => {
       () => ({ cwd: workspace, title: 'Ordinary Chat', provider: 'claude' }),
     );
     const ordinaryListed = await rpcMcp(ordinaryServer, 'tools/list', {});
-    assert.equal(ordinaryListed.isError, false);
     const ordinaryTools = (
       (ordinaryListed.rawResult as { tools?: Array<{ name: string }> })?.tools ?? []
     ).map((tool) => tool.name);

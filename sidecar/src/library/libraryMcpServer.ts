@@ -257,14 +257,16 @@ export function createLibraryMcpServer(
         }
         const contentHash = bytes ? createHash('sha256').update(bytes).digest('hex') : undefined;
         const saveRequest: BotLibrarySaveRequest = {
-          appSessionId: info.appSessionId,
-          requestedArtifactId,
           title: args.title,
-          kind: args.kind,
-          sourcePath: validatedSource?.sourcePath,
-          contentHash,
-          tags: args.tags,
-          note: args.note,
+          ...(info.appSessionId !== undefined ? { appSessionId: info.appSessionId } : {}),
+          ...(requestedArtifactId !== undefined ? { requestedArtifactId } : {}),
+          ...(args.kind !== undefined ? { kind: args.kind } : {}),
+          ...(validatedSource?.sourcePath !== undefined
+            ? { sourcePath: validatedSource.sourcePath }
+            : {}),
+          ...(contentHash !== undefined ? { contentHash } : {}),
+          ...(args.tags !== undefined ? { tags: args.tags } : {}),
+          ...(args.note !== undefined ? { note: args.note } : {}),
         };
         const destination = await botMode.authorizeSave(saveRequest);
         const effectiveDestination: BotArtifactDestination =
@@ -273,19 +275,21 @@ export function createLibraryMcpServer(
             : destination;
         const artifact = library.saveArtifact(
           {
-            id: requestedArtifactId ?? effectiveDestination.artifactId,
+            id: effectiveDestination.artifactId,
             title: args.title,
-            kind: args.kind,
-            content,
-            sourcePath: validatedSource?.sourcePath,
             authorKind: 'agent',
-            appSessionId: info.appSessionId,
-            provider: info.provider,
-            modelId: info.modelId,
-            threadTitle: info.sessionTitle,
-            tags: args.tags,
-            note: args.note,
             botDestination: effectiveDestination,
+            ...(args.kind !== undefined ? { kind: args.kind } : {}),
+            ...(content !== undefined ? { content } : {}),
+            ...(validatedSource?.sourcePath !== undefined
+              ? { sourcePath: validatedSource.sourcePath }
+              : {}),
+            ...(info.appSessionId !== undefined ? { appSessionId: info.appSessionId } : {}),
+            ...(info.provider !== undefined ? { provider: info.provider } : {}),
+            ...(info.modelId !== undefined ? { modelId: info.modelId } : {}),
+            ...(info.sessionTitle !== undefined ? { threadTitle: info.sessionTitle } : {}),
+            ...(args.tags !== undefined ? { tags: args.tags } : {}),
+            ...(args.note !== undefined ? { note: args.note } : {}),
           },
           contentHash,
         );

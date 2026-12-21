@@ -7,6 +7,7 @@ import {
   readlinkSync,
   readSync,
   realpathSync,
+  statSync,
 } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { MAX_ARTIFACT_FILE_BYTES } from './libraryCapture.js';
@@ -34,10 +35,37 @@ const DARWIN_O_NOFOLLOW_ANY = 0x20000000;
 
 export const URL_SCHEME_PATTERN = /^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//;
 
+export const CASE_INSENSITIVE_PATHS = process.platform === 'darwin' || process.platform === 'win32';
+
+export interface FileIdentity {
+  dev: number;
+  ino: number;
+}
+
+function nativeRealpath(targetPath: string): string {
+  return typeof realpathSync.native === 'function'
+    ? realpathSync.native(targetPath)
+    : realpathSync(targetPath);
+}
+
+export function statFileIdentity(targetPath: string): FileIdentity | undefined {
+  try {
+    const stat = statSync(targetPath);
+    return { dev: stat.dev, ino: stat.ino };
+  } catch {
+    return undefined;
+  }
+}
+
+export function pathsMatch(a: string, b: string): boolean {
+  if (a === b) return true;
+  return CASE_INSENSITIVE_PATHS && a.toLowerCase() === b.toLowerCase();
+}
+
 export function realOrResolved(path: string): string {
   const abs = resolve(path);
   try {
-    return realpathSync(abs);
+    return nativeRealpath(abs);
   } catch {
     const trailing: string[] = [];
     let cursor = abs;
@@ -47,7 +75,7 @@ export function realOrResolved(path: string): string {
       trailing.unshift(basename(cursor));
       cursor = parent;
       try {
-        return join(realpathSync(cursor), ...trailing);
+        return join(nativeRealpath(cursor), ...trailing);
       } catch {
         // Keep walking up to the nearest existing ancestor.
       }
@@ -106,7 +134,10 @@ function readBoundedFd(fd: number, expectedSize: number): Buffer {
     chunks.push(buf.subarray(0, n));
     chunkSize = 64 * 1024;
   }
-  return chunks.length === 1 ? chunks[0] : Buffer.concat(chunks, total);
+  const firstChunk = chunks.at(0);
+  return chunks.length === 1 && firstChunk !== undefined
+    ? firstChunk
+    : Buffer.concat(chunks, total);
 }
 
 /**
@@ -119,7 +150,7 @@ export function resolveAndReadAllowedArtifactPath(
   rawPath: string,
   allowedRoots: readonly string[],
   readFileBytes: boolean,
-): { sourcePath: string; bytes?: Buffer } {
+): { sourcePath: string; bytes?: Buffer; fileIdentity?: FileIdentity } {
   if (URL_SCHEME_PATTERN.test(rawPath)) {
     throw new LibraryAuthorizationError(
       'outside-root',
@@ -146,12 +177,16 @@ export function resolveAndReadAllowedArtifactPath(
         'Access denied: artifact_save path must stay inside the session workspace or DROIDEX_OUTPUTS folder.',
       );
     }
-    return { sourcePath: resolvedTarget };
+    const fileIdentity = statFileIdentity(resolvedTarget);
+    return {
+      sourcePath: resolvedTarget,
+      ...(fileIdentity ? { fileIdentity } : {}),
+    };
   }
 
   let resolvedTarget: string;
   try {
-    resolvedTarget = realpathSync(absTarget);
+    resolvedTarget = nativeRealpath(absTarget);
   } catch {
     throw new Error('Artifact source path does not exist or cannot be accessed.');
   }
@@ -215,7 +250,7 @@ export function resolveAndReadAllowedArtifactPath(
     let verifiedPath: string;
     let verifiedStat: ReturnType<typeof lstatSync>;
     try {
-      verifiedPath = realpathSync(resolvedTarget);
+      verifiedPath = nativeRealpath(resolvedTarget);
       verifiedStat = lstatSync(verifiedPath);
     } catch {
       throw new LibraryAuthorizationError(
@@ -234,7 +269,11 @@ export function resolveAndReadAllowedArtifactPath(
       );
     }
     const bytes = readBoundedFd(fd, fdStat.size);
-    return { sourcePath: verifiedPath, bytes };
+    return {
+      sourcePath: verifiedPath,
+      bytes,
+      fileIdentity: { dev: fdStat.dev, ino: fdStat.ino },
+    };
   } finally {
     closeSync(fd);
   }
