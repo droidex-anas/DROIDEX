@@ -1814,6 +1814,28 @@ test('scheduled delivery resumes the exact historical provider and waits for a r
   await harness.lifecycle.closeAll();
 });
 
+test('deliverScheduled forwards deliveryId into the primary turn request and scheduled delivery handle', async () => {
+  const seen: { requestId?: string; handleId?: string }[] = [];
+  const harness = createHarness([summary('scheduled-del', 'scheduled-del')], undefined, {
+    runPrimaryTurn: (_live, request) => {
+      seen.push({ requestId: request.deliveryId, handleId: request.delivery?.deliveryId });
+      request.delivery?.accepted();
+      return Promise.resolve();
+    },
+  });
+  queueLoad(harness, 'scheduled-del');
+  const receipt = await harness.lifecycle.deliverScheduled(
+    'scheduled-del',
+    'check status',
+    () => true,
+    { deliveryId: 'del-lifecycle-1' },
+  );
+  assert.equal(receipt.status, 'accepted');
+  if (receipt.status === 'accepted') await receipt.settled;
+  assert.deepEqual(seen, [{ requestId: 'del-lifecycle-1', handleId: 'del-lifecycle-1' }]);
+  await harness.lifecycle.closeAll();
+});
+
 test('scheduled delivery waits outside pendingSends for turns, compaction, interactions and ready user sends', async () => {
   const harness = createHarness([
     summary('scheduled-busy', 'scheduled-busy', { provider: 'claude' }),

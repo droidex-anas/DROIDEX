@@ -9,6 +9,8 @@ import type {
   BotSnapshot,
 } from '@droidex/protocol';
 import { botServerEventTable } from '@droidex/protocol/wire';
+import { STANDARD_POOL } from '../providers/droid/factoryUsage.js';
+import type { HarnessLimitRow, HarnessLimits } from '../providers/harnessLimits.js';
 import {
   activityRow,
   BotStore,
@@ -19,6 +21,13 @@ import {
   type BotIntent,
   type BotRecord,
 } from './botStore.js';
+
+const DROID_CORE_POOL = 'Droid Core';
+const SAMPLE_MAX_AGE_MS = 60_000;
+
+export type BotDroidPool = 'standard' | 'core';
+export type BotQuotaReader = Pick<HarnessLimits, 'read'>;
+export type BotAdmissionOutcome = ReturnType<typeof checkAdmission> | 'paused';
 
 type BotBatch = Extract<BotServerEvent, { type: 'bot.batch' }>;
 type ProfileChanges = Extract<BotCommand, { type: 'bot.profile.update' }>['changes'];
@@ -58,6 +67,8 @@ export type BotAdmissionSample =
       // The quota reader supplies the selected pool's windows and any shared windows.
       windows: readonly { usedPercent: number; resetsAt?: number }[];
       requiresExtraUsage?: boolean;
+      // Windows that still bound admission when paid extra usage covers an exhausted plan pool.
+      extraUsageWindows?: readonly { usedPercent: number; resetsAt?: number }[];
     };
 
 function currentWindow(window: { usedPercent: number; resetsAt?: number }, now: number): boolean {
@@ -80,6 +91,25 @@ function currentSampleTime(observedAt: number, expiresAt: number, now: number): 
   );
 }
 
+type MeteredSample = Extract<BotAdmissionSample, { kind: 'metered' }>;
+interface ParsedLimitWindow {
+  usedPercent: number;
+  resetsAt?: number;
+  observedAt: number;
+}
+
+function isFreshMeteredSample(
+  sample: MeteredSample,
+  lastAdmittedAt: number | undefined,
+  now: number,
+): boolean {
+  if (!currentSampleTime(sample.observedAt, sample.expiresAt, now)) return false;
+  if (lastAdmittedAt !== undefined && sample.observedAt <= lastAdmittedAt) return false;
+  if (sample.windows.length === 0) return false;
+  if (!sample.windows.every((window) => currentWindow(window, now))) return false;
+  return sample.extraUsageWindows?.every((window) => currentWindow(window, now)) ?? true;
+}
+
 export function checkAdmission(
   policy: Pick<BotRecord['delegation'], 'quotaShare' | 'unmetered' | 'extraUsage'>,
   sample: BotAdmissionSample,
@@ -87,19 +117,118 @@ export function checkAdmission(
   now: number,
 ): 'admitted' | 'stale' | 'at-line' | 'unmetered' | 'extra-usage' {
   if (sample.kind === 'unmetered') return policy.unmetered ? 'admitted' : 'unmetered';
-  if (
-    sample.kind === 'unavailable' ||
-    !currentSampleTime(sample.observedAt, sample.expiresAt, now) ||
-    (lastAdmittedAt !== undefined && sample.observedAt <= lastAdmittedAt) ||
-    sample.windows.length === 0 ||
-    !sample.windows.every((window) => currentWindow(window, now))
-  ) {
+  if (sample.kind === 'unavailable' || !isFreshMeteredSample(sample, lastAdmittedAt, now)) {
     return 'stale';
   }
   if (sample.requiresExtraUsage && !policy.extraUsage) return 'extra-usage';
-  return sample.windows.some(({ usedPercent }) => usedPercent >= policy.quotaShare)
+  const bounding =
+    sample.requiresExtraUsage && sample.extraUsageWindows
+      ? sample.extraUsageWindows
+      : sample.windows;
+  return bounding.some(({ usedPercent }) => usedPercent >= policy.quotaShare)
     ? 'at-line'
     : 'admitted';
+}
+
+function parseLimitWindow(
+  window: HarnessLimitRow['windows'][number],
+  fallbackObservedAt: number | undefined,
+): ParsedLimitWindow | undefined {
+  const observedAt = window.observedAt ?? fallbackObservedAt;
+  if (observedAt === undefined || !Number.isSafeInteger(observedAt) || observedAt < 0) {
+    return undefined;
+  }
+  if (window.resets_at === null) return { usedPercent: window.used_pct, observedAt };
+  const resetsAt = Date.parse(window.resets_at);
+  if (!Number.isSafeInteger(resetsAt)) return undefined;
+  return { usedPercent: window.used_pct, resetsAt, observedAt };
+}
+
+function parseAllLimitWindows(
+  rows: readonly HarnessLimitRow['windows'][number][],
+  fallbackObservedAt: number | undefined,
+): ParsedLimitWindow[] | undefined {
+  const parsed: ParsedLimitWindow[] = [];
+  for (const row of rows) {
+    const window = parseLimitWindow(row, fallbackObservedAt);
+    if (!window) return undefined;
+    parsed.push(window);
+  }
+  return parsed;
+}
+
+function toSampleWindows(windows: readonly ParsedLimitWindow[]) {
+  return windows.map(({ usedPercent, resetsAt }) => ({
+    usedPercent,
+    ...(resetsAt !== undefined ? { resetsAt } : {}),
+  }));
+}
+
+function extraUsageForRow(
+  row: HarnessLimitRow,
+  pool: BotDroidPool,
+  poolWindows: readonly ParsedLimitWindow[],
+  allWindows: readonly ParsedLimitWindow[],
+  sharedWindows: readonly ParsedLimitWindow[],
+): Pick<MeteredSample, 'requiresExtraUsage' | 'extraUsageWindows'> {
+  if (
+    row.harness === 'droid' &&
+    pool !== 'core' &&
+    row.afterStandard === 'extra_usage' &&
+    poolWindows.some((window) => window.usedPercent >= 100)
+  ) {
+    return { requiresExtraUsage: true, extraUsageWindows: toSampleWindows(sharedWindows) };
+  }
+  if (
+    row.harness === 'claude' &&
+    row.extra?.kind === 'extra_usage' &&
+    allWindows.some((window) => window.usedPercent >= 100)
+  ) {
+    return {
+      requiresExtraUsage: true,
+      extraUsageWindows:
+        row.extra.usedPercent !== undefined ? [{ usedPercent: row.extra.usedPercent }] : [],
+    };
+  }
+  return {};
+}
+
+function admissionSampleFromLimitRow(
+  row: HarnessLimitRow | undefined,
+  pool: BotDroidPool = 'standard',
+): BotAdmissionSample {
+  if (!row?.signed_in) return { kind: 'unavailable' };
+  if (row.unavailable === 'no_plan_limits') return { kind: 'unmetered' };
+  if (row.unavailable !== undefined) return { kind: 'unavailable' };
+
+  const targetPool = pool === 'core' ? DROID_CORE_POOL : STANDARD_POOL;
+  const poolRows =
+    row.harness === 'droid'
+      ? row.windows.filter((window) => window.pool === targetPool)
+      : row.windows;
+  const sharedRows =
+    row.harness === 'droid' ? row.windows.filter((window) => window.pool === null) : [];
+  if (poolRows.length === 0) return { kind: 'unavailable' };
+
+  const poolWindows = parseAllLimitWindows(poolRows, row.observedAt);
+  const sharedWindows = parseAllLimitWindows(sharedRows, row.observedAt);
+  if (!poolWindows || !sharedWindows) return { kind: 'unavailable' };
+
+  const allWindows = [...poolWindows, ...sharedWindows];
+  const observedAt = Math.min(...allWindows.map((window) => window.observedAt));
+  return {
+    kind: 'metered',
+    observedAt,
+    expiresAt: observedAt + SAMPLE_MAX_AGE_MS,
+    windows: toSampleWindows(allWindows),
+    ...extraUsageForRow(row, pool, poolWindows, allWindows, sharedWindows),
+  };
+}
+
+function loginKey(login: BotLogin): string {
+  return login.droidProfile === undefined
+    ? login.provider
+    : `${login.provider}:${login.droidProfile}`;
 }
 
 function snapshotFields(bot: BotRecord) {
@@ -197,20 +326,23 @@ function settlementState(
 /** Owns the committed record. Mutation callbacks run synchronously on an isolated draft. */
 export class BotService {
   private tail = Promise.resolve();
+  private readonly pendingQuotaReads = new Map<string, Promise<HarnessLimitRow | undefined>>();
 
   private constructor(
     private readonly store: BotStore,
     private readonly publish: (batch: BotBatch) => void,
     private bot: BotRecord,
+    private readonly limits?: BotQuotaReader,
   ) {}
 
   static async open(
     historyDirectory: string,
     publish: (batch: BotBatch) => void,
+    limits?: BotQuotaReader,
   ): Promise<BotService> {
     const store = new BotStore(historyDirectory);
     const saved = await store.load();
-    const service = new BotService(store, publish, saved ?? newBotRecord());
+    const service = new BotService(store, publish, saved ?? newBotRecord(), limits);
     if (!saved) await service.commit(undefined, service.bot);
     return service;
   }
@@ -391,11 +523,22 @@ export class BotService {
 
   async admit(
     login: BotLogin,
-    sample: BotAdmissionSample,
-  ): Promise<ReturnType<typeof checkAdmission> | 'paused'> {
-    const key =
-      login.droidProfile === undefined ? login.provider : `${login.provider}:${login.droidProfile}`;
-    const reading = structuredClone(sample);
+    input?: BotAdmissionSample | { pool?: BotDroidPool },
+  ): Promise<BotAdmissionOutcome> {
+    const key = loginKey(login);
+    if (input !== undefined && 'kind' in input) {
+      return this.commitAdmission(key, structuredClone(input));
+    }
+    if (this.bot.paused) return 'paused';
+    const pool = input?.pool ?? 'standard';
+    const row = await this.readQuotaRow(login, key, pool);
+    return this.commitAdmission(key, admissionSampleFromLimitRow(row, pool));
+  }
+
+  private async commitAdmission(
+    key: string,
+    reading: BotAdmissionSample,
+  ): Promise<BotAdmissionOutcome> {
     const { value } = await this.mutate((draft) => {
       if (draft.paused) return 'paused';
       const now = Date.now();
@@ -407,6 +550,44 @@ export class BotService {
       return outcome;
     });
     return value;
+  }
+
+  // Coalesce concurrent quota reads on the same login so simultaneous callers
+  // evaluate the same sample and only the first serialized commit admits.
+  private readQuotaRow(
+    login: BotLogin,
+    key: string,
+    pool: BotDroidPool,
+  ): Promise<HarnessLimitRow | undefined> {
+    if (!this.limits) return Promise.resolve(undefined);
+    const active = this.pendingQuotaReads.get(key);
+    if (active) return active;
+    const profile = login.provider === 'droid' ? (login.droidProfile ?? 'main') : undefined;
+    const fetchRow = async (immediate: boolean): Promise<HarnessLimitRow | undefined> => {
+      const result = await this.limits?.read(login.provider, {
+        ...(immediate ? { immediate: true } : {}),
+        ...(profile ? { profile } : {}),
+      });
+      return result?.harnesses.find((row) =>
+        login.provider === 'droid'
+          ? row.harness === 'droid' && row.profile === profile
+          : row.harness === login.provider,
+      );
+    };
+    const reading = (async () => {
+      const cached = await fetchRow(false);
+      const sample = admissionSampleFromLimitRow(cached, pool);
+      if (sample.kind === 'unmetered') return cached;
+      const lastAdmittedAt = this.bot.admission.lastAdmittedAt[key];
+      if (checkAdmission(this.bot.delegation, sample, lastAdmittedAt, Date.now()) !== 'stale') {
+        return cached;
+      }
+      return fetchRow(true);
+    })().finally(() => {
+      if (this.pendingQuotaReads.get(key) === reading) this.pendingQuotaReads.delete(key);
+    });
+    this.pendingQuotaReads.set(key, reading);
+    return reading;
   }
 
   async openDecision(

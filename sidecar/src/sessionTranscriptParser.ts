@@ -49,6 +49,8 @@ export interface StoredMessageLine {
   // Where the provider can fork the conversation after this message. Written by
   // DROIDEX's own transcript; a Droid file's message id is already that point.
   forkPointId?: string;
+  // Written on a user prompt row before dispatch so delivery receipts reconcile by id.
+  deliveryId?: string;
 }
 
 export interface StoredSessionStart {
@@ -379,6 +381,8 @@ export function parseSessionLineEvents(
     if (parsed) {
       if (parsed.author === 'user' && line.id?.startsWith(STEER_MESSAGE_PREFIX))
         parsed.steered = true;
+      if (parsed.author === 'user' && typeof line.deliveryId === 'string' && line.deliveryId)
+        parsed.deliveryId = line.deliveryId;
       events.push(parsed);
     }
   });

@@ -441,8 +441,13 @@ export class SessionTimeline {
   }
 
   // The renderer already showed the prompt; only persist it here.
-  recordPrompt(appSessionId: string, prompt: string, steered = false): void | Promise<void> {
-    return this.transcripts.recordPrompt(appSessionId, prompt, steered);
+  recordPrompt(
+    appSessionId: string,
+    prompt: string,
+    steered = false,
+    deliveryId?: string,
+  ): void | Promise<void> {
+    return this.transcripts.recordPrompt(appSessionId, prompt, steered, deliveryId);
   }
 
   append(event: TranscriptEvent): void {
@@ -609,6 +614,7 @@ export class SessionTimeline {
     prompt: string,
     steered = false,
     steerId?: string,
+    deliveryId?: string,
   ): void | Promise<void> {
     const ts = this.clock();
     this.streaming.flushSource(appSessionId, appSessionId);
@@ -623,8 +629,9 @@ export class SessionTimeline {
       ...userPromptDisplay(prompt),
       ...(steered ? { steered: true } : {}),
       ...(steerId ? { steerId } : {}),
+      ...(deliveryId ? { deliveryId } : {}),
     });
-    return this.recordPrompt(appSessionId, prompt, steered);
+    return this.recordPrompt(appSessionId, prompt, steered, deliveryId);
   }
 
   // A status row that is only true right now — a CLI booting, a turn stopping

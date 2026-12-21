@@ -7,6 +7,8 @@ import { test, type TestContext } from 'node:test';
 import type { BotServerEvent } from '@droidex/protocol';
 import { botSnapshotSchema } from '@droidex/protocol/wire';
 import { z } from 'zod/v3';
+import { AccountUsage, UsageReadError } from '../providers/accountUsage.js';
+import { HarnessLimits } from '../providers/harnessLimits.js';
 import { BotMutationError, BotService, checkAdmission } from './BotService.js';
 import { BotStore, type BotCommitment } from './botStore.js';
 
@@ -422,4 +424,98 @@ test('every applicable quota window must be current and below the line', () => {
     'stale',
   );
   assert.equal(checkAdmission(policy, { kind: 'unmetered' }, undefined, 150), 'unmetered');
+});
+
+test('wired quota admission serializes simultaneous logins, refuses reread/restart without a fresh sample, and handles Droid pools and grants', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'] });
+  t.mock.timers.setTime(100_000);
+  const directory = await history(t);
+  const futureReset = 200_000;
+  let codexBlocked = false;
+  let droidMode: 'droid_core' | 'extra_usage' | 'refused' = 'droid_core';
+
+  const usage = new AccountUsage({
+    liveSession: () => undefined,
+    readWithoutSession: (provider) => {
+      if (provider === 'codex') {
+        if (codexBlocked) return Promise.reject(new UsageReadError('rate limited', 60_000));
+        return Promise.resolve({
+          meters: [{ id: 'five', window: 'five_hour', usedPercent: 25, resetsAt: futureReset }],
+        });
+      }
+      if (provider === 'droid') {
+        return Promise.resolve({
+          afterStandard: droidMode,
+          ...(droidMode === 'extra_usage'
+            ? { extra: { kind: 'extra_balance' as const, cents: 500 } }
+            : {}),
+          meters: [
+            { id: 'standard_weekly', window: 'weekly', usedPercent: 100, resetsAt: futureReset },
+            {
+              id: 'core_weekly',
+              window: 'weekly',
+              model: 'Droid Core',
+              usedPercent: 22,
+              resetsAt: futureReset,
+            },
+          ],
+        });
+      }
+      return Promise.resolve({ meters: [], unavailable: 'no_plan_limits' });
+    },
+    emit: () => undefined,
+  });
+  t.after(() => usage.close());
+  const limits = new HarnessLimits(
+    usage,
+    (provider) => provider === 'codex' || provider === 'opencode',
+    () => true,
+  );
+
+  const bot = await BotService.open(directory, () => {}, limits);
+  const codex = { provider: 'codex' } as const;
+
+  // Simultaneous admissions on one login share the reading and admit only one.
+  assert.deepEqual(await Promise.all([bot.admit(codex), bot.admit(codex)]), ['admitted', 'stale']);
+
+  // A reread at the same timestamp or while refresh is unavailable admits none, even after restart.
+  assert.equal(await bot.admit(codex), 'stale');
+  t.mock.timers.tick(5_000);
+  codexBlocked = true;
+  const restored = await BotService.open(directory, () => {}, limits);
+  assert.equal(await restored.admit(codex), 'stale');
+
+  // Once a fresh sample arrives after lastAdmittedAt, admission succeeds again.
+  codexBlocked = false;
+  t.mock.timers.tick(65_000);
+  assert.equal(await restored.admit(codex), 'admitted');
+
+  // Droid Standard over the line with afterStandard: droid_core blocks Standard but keeps Core eligible.
+  const droid = { provider: 'droid' } as const;
+  assert.equal(await restored.admit(droid, { pool: 'standard' }), 'at-line');
+  assert.equal(await restored.admit(droid, { pool: 'core' }), 'admitted');
+  // Consuming the Droid login's sample blocks a second immediate Core admission without a fresher sample.
+  assert.equal(await restored.admit(droid, { pool: 'core' }), 'stale');
+
+  // Droid Standard with afterStandard: extra_usage requires the user's extraUsage grant.
+  droidMode = 'extra_usage';
+  t.mock.timers.tick(1_000);
+  assert.equal(await restored.admit(droid, { pool: 'standard' }), 'extra-usage');
+  const { revision, ...delegation } = restored.snapshot().delegation;
+  await restored.updateDelegation(revision, { ...delegation, extraUsage: true, unmetered: true });
+  t.mock.timers.tick(1_000);
+  assert.equal(await restored.admit(droid, { pool: 'standard' }), 'admitted');
+
+  // Droid Standard with afterStandard: refused skips the login even when extraUsage is enabled.
+  droidMode = 'refused';
+  t.mock.timers.tick(1_000);
+  assert.equal(await restored.admit(droid, { pool: 'standard' }), 'at-line');
+
+  // Unmetered harnesses require the unmetered grant; unsigned-in harnesses never admit.
+  assert.equal(await restored.admit({ provider: 'opencode' }), 'admitted');
+  assert.equal(await restored.admit({ provider: 'devin' }), 'stale');
+  const current = restored.snapshot().delegation;
+  const { revision: nextRev, ...rest } = current;
+  await restored.updateDelegation(nextRev, { ...rest, unmetered: false });
+  assert.equal(await restored.admit({ provider: 'opencode' }), 'unmetered');
 });

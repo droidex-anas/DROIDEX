@@ -1,5 +1,8 @@
+import type { TranscriptEvent } from '@droidex/protocol';
 import type { AutomationDeliveryReceipt } from './automations/types.js';
 import type { LiveSession, SessionLifecycleDependencies } from './SessionLifecycle.js';
+
+export type DeliveryReconciliation = 'delivered' | 'not-delivered' | 'unknown';
 
 interface DeliveryContext {
   dependencies: SessionLifecycleDependencies;
@@ -7,15 +10,57 @@ interface DeliveryContext {
   /** Releases an idle runtime that is safe to release; false when none is. */
   makeRoom: (appSessionId: string) => Promise<boolean>;
   resume: (appSessionId: string) => Promise<LiveSession | undefined>;
-  start: (appSessionId: string, prompt: string, delivery: ScheduledTurnDelivery) => Promise<void>;
+  start: (
+    appSessionId: string,
+    prompt: string,
+    delivery: ScheduledTurnDelivery,
+    deliveryId?: string,
+  ) => Promise<void>;
 }
 
 export interface ScheduledTurnDelivery {
+  readonly deliveryId?: string;
   isCurrent: () => boolean;
   accepted: () => void;
   /** 'stale' and 'failed' decline dispatch; 'unknown' requires review because
       the runtime may have consumed the prompt without acknowledging it. */
   declined: (reason: 'stale' | 'failed' | 'unknown') => void;
+}
+
+function isProviderResponse(event: TranscriptEvent): boolean {
+  return (
+    event.author !== 'user' &&
+    (event.kind === 'text' ||
+      event.kind === 'thinking' ||
+      event.kind === 'tool_call' ||
+      event.kind === 'tool_result')
+  );
+}
+
+/**
+ * Reconciles an unacknowledged delivery strictly by `deliveryId`, never by text.
+ * Absent means the prompt was never persisted before dispatch (`not-delivered`,
+ * safe to retry). Present proves persistence before dispatch, not provider
+ * acceptance: only a subsequent provider response before the next user row
+ * confirms `delivered`; without one, it stays `unknown` so callers never
+ * duplicate an ambiguous turn.
+ */
+export function reconcileDelivery(
+  events: readonly TranscriptEvent[],
+  deliveryId: string,
+): DeliveryReconciliation {
+  let matched = false;
+  for (let i = 0; i < events.length; i += 1) {
+    const row = events[i];
+    if (row.author !== 'user' || row.deliveryId !== deliveryId) continue;
+    matched = true;
+    for (let j = i + 1; j < events.length; j += 1) {
+      const next = events[j];
+      if (next.author === 'user') break;
+      if (isProviderResponse(next)) return 'delivered';
+    }
+  }
+  return matched ? 'unknown' : 'not-delivered';
 }
 
 /** Acceptance requires a runtime stream response, not merely a reserved turn. */
@@ -24,6 +69,7 @@ export async function deliverScheduledMessage(
   appSessionId: string,
   prompt: string,
   isCurrent: () => boolean,
+  deliveryId?: string,
 ): Promise<AutomationDeliveryReceipt> {
   const d = context.dependencies;
   // Until the runtime is given the prompt, a caller that withdrew the delivery
@@ -67,13 +113,14 @@ export async function deliverScheduledMessage(
     return { status: 'unavailable', error: 'Could not apply the target session settings.' };
   if (isBusy(live, d)) return { status: 'busy', retryOn: 'target' };
   return await dispatchTurn(
-    (delivery) => context.start(appSessionId, prompt, delivery),
+    (delivery) => context.start(appSessionId, prompt, delivery, deliveryId),
     isCurrent,
     () =>
       current() &&
       !captured.turn.interrupting &&
       !captured.turn.interruptingToSend &&
       !d.hasActiveSettingsChanges(appSessionId),
+    deliveryId,
   );
 }
 
@@ -82,6 +129,7 @@ export async function dispatchTurn(
   start: (delivery: ScheduledTurnDelivery) => Promise<void>,
   isCurrent: () => boolean,
   turnIsCurrent: () => boolean,
+  deliveryId?: string,
 ): Promise<AutomationDeliveryReceipt> {
   let acknowledge: (outcome: 'accepted' | 'stale' | 'failed' | 'unknown') => void = () => undefined;
   const acknowledgement = new Promise<'accepted' | 'stale' | 'failed' | 'unknown'>((resolve) => {
@@ -89,6 +137,7 @@ export async function dispatchTurn(
   });
   // Reserve synchronously, then wait for the runtime, not async provider setup.
   const settled = start({
+    ...(deliveryId ? { deliveryId } : {}),
     isCurrent: turnIsCurrent,
     accepted: () => {
       acknowledge('accepted');

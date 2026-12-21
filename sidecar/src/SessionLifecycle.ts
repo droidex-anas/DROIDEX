@@ -164,6 +164,7 @@ export type AutomaticSessionLaunch = (
 export interface ScheduledTurnOptions {
   wakingProjectLead?: boolean;
   autoFix?: boolean;
+  deliveryId?: string;
 }
 
 export interface SessionPrompt {
@@ -176,6 +177,8 @@ export interface SessionPrompt {
   // A typed steer is listed as pending until the model
   // takes it in, whether the harness holds it or it waits on the queue.
   steerId?: string;
+  // Written on the user prompt row before provider dispatch so receipts reconcile by id.
+  deliveryId?: string;
   // When it was sent, relative to the chat's other prompts.
   order: number;
   // Nobody typed it (a scheduled delivery, a message from another chat), so
@@ -1380,7 +1383,7 @@ export class SessionLifecycle {
     appSessionId: string,
     prompt: string,
     isCurrent: () => boolean,
-    { wakingProjectLead, autoFix }: ScheduledTurnOptions = {},
+    { wakingProjectLead, autoFix, deliveryId }: ScheduledTurnOptions = {},
   ): Promise<AutomationDeliveryReceipt> {
     // Lead wakes bypass the soft cap so workers waiting on the lead cannot deadlock.
     const automatic = !wakingProjectLead;
@@ -1390,12 +1393,22 @@ export class SessionLifecycle {
         canResume: () => !automatic || this.canStartAutomaticRuntime(),
         makeRoom: (id) => this.dependencies.releaseRuntimeForCapacity(id),
         resume: (id) => this.resume(id, automatic),
-        start: (id, text, delivery) =>
-          this.driveInBackground(id, { ...sessionPrompt(text), announce: true, autoFix }, delivery),
+        start: (id, text, delivery, idForDelivery) =>
+          this.driveInBackground(
+            id,
+            {
+              ...sessionPrompt(text),
+              announce: true,
+              autoFix,
+              ...(idForDelivery ? { deliveryId: idForDelivery } : {}),
+            },
+            delivery,
+          ),
       },
       appSessionId,
       prompt,
       isCurrent,
+      deliveryId,
     );
   }
 
@@ -2820,6 +2833,7 @@ export class SessionLifecycle {
       ...(prompt.appStarted ? { appStarted: prompt.appStarted } : {}),
       ...(prompt.steerId || prompt.announce ? { announce: true as const } : {}),
       ...(prompt.steerId ? { steerId: prompt.steerId } : {}),
+      ...(prompt.deliveryId ? { deliveryId: prompt.deliveryId } : {}),
       ...(prompt.isCurrent ? { stillAllowed: prompt.isCurrent } : {}),
     };
   }

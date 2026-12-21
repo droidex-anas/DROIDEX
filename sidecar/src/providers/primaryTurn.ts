@@ -44,6 +44,8 @@ export interface PrimaryTurnRequest {
   announce?: true;
   // Retained when a refused steer starts its own turn so its pending row can reconcile.
   steerId?: string;
+  // Written on the user prompt row before provider dispatch so receipts reconcile by id.
+  deliveryId?: string;
   // A message from another chat stops here once its sender may no longer send
   // it, even after the transcript row is written.
   stillAllowed?: () => boolean;
@@ -55,6 +57,7 @@ export async function runPrimaryTurn(
   request: PrimaryTurnRequest,
 ): Promise<void> {
   const { prompt, mentions, delivery, appStarted, announce, steerId, stillAllowed } = request;
+  const deliveryId = request.deliveryId ?? delivery?.deliveryId;
   const appSessionId = liveSession.summary.appSessionId;
   const providerSession = liveSession.session;
   const ownership = liveSession.turn.typedTurn;
@@ -90,7 +93,10 @@ export async function runPrimaryTurn(
   // A provider-started turn is running: the delivery goes back to its project
   // and comes again, rather than holding the project's claim while it waits.
   // Checked before the prompt row is written, so a retry never writes it twice.
-  if (delivery && (liveSession.turn.delegatedTurnSettled || stoppedBeforeStart())) {
+  if (
+    delivery &&
+    (providerSession.isClosed || liveSession.turn.delegatedTurnSettled || stoppedBeforeStart())
+  ) {
     decline('stale');
     return;
   }
@@ -99,8 +105,8 @@ export async function runPrimaryTurn(
     if (appStarted.notice) d.timeline.appendStatus(appSessionId, appStarted.notice);
   } else {
     const writing = announce
-      ? d.timeline.announcePrompt(appSessionId, prompt, false, steerId)
-      : d.timeline.recordPrompt(appSessionId, prompt);
+      ? d.timeline.announcePrompt(appSessionId, prompt, false, steerId, deliveryId)
+      : d.timeline.recordPrompt(appSessionId, prompt, false, deliveryId);
     if (writing) await writing;
   }
   const canDispatch = (signal?: AbortSignal) => {
@@ -111,7 +117,7 @@ export async function runPrimaryTurn(
       stoppedBeforeStart() ||
       (delivery && !delivery.isCurrent())
     ) {
-      settleWrittenDelivery(delivery, stoppedBeforeStart() && !request.autoFix);
+      settleWrittenDelivery(delivery, stoppedBeforeStart() && !request.autoFix && !deliveryId);
       if (ownership) ownership.refused = true;
       return false;
     }
