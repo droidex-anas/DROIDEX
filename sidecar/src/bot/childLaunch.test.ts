@@ -118,7 +118,6 @@ async function fixture(t: TestContext) {
       return Promise.resolve(true);
     },
     interrupt: () => Promise.resolve(),
-    endedMidTurn: () => Promise.resolve(false),
     deliver: () => assert.fail('The first prompt has already been accepted'),
     reconcile: (_id, deliveryId) =>
       Promise.resolve(accepted.has(deliveryId) ? 'delivered' : 'unknown'),

@@ -59,15 +59,20 @@ function loginEnabled(
   );
 }
 
-export function requireChildScope(bot: Readonly<BotRecord>, child: BotChildLaunch): void {
+/** Whether the user's delegation still covers this child: its open commitment, workspace, login and tools. */
+export function childInScope(bot: Readonly<BotRecord>, child: BotChildLaunch): boolean {
   const commitment = bot.commitments.find((item) => item.commitmentId === child.commitmentId);
-  if (
-    !commitment ||
-    ['verified', 'failed', 'cancelled'].includes(commitment.status) ||
-    !bot.delegation.workspaces.includes(child.workspaceGrant) ||
-    !loginEnabled(bot, child.kind, child.settings.login) ||
-    child.manifest !== botToolSet(childRole(child.kind))
-  )
+  return (
+    commitment !== undefined &&
+    !['verified', 'failed', 'cancelled'].includes(commitment.status) &&
+    bot.delegation.workspaces.includes(child.workspaceGrant) &&
+    loginEnabled(bot, child.kind, child.settings.login) &&
+    child.manifest === botToolSet(childRole(child.kind))
+  );
+}
+
+export function requireChildScope(bot: Readonly<BotRecord>, child: BotChildLaunch): void {
+  if (!childInScope(bot, child))
     throw new Error('This child no longer has an active assignment and workspace grant.');
 }
 

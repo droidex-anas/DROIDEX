@@ -22,6 +22,7 @@ import {
   recoverDecisions,
   refreshBlockers,
   spendGrant,
+  type CallbackOutcome,
 } from './decisions.js';
 import {
   activityRow,
@@ -839,13 +840,14 @@ export class BotService {
 
   /**
    * Records what settling did: `settled` when the native request was answered
-   * in place, `gone` when nothing waited on it (decisions.ts finishSettlement).
+   * in place, `gone` when nothing waited on it, `uncertain` when the hand-over
+   * may have reached it (decisions.ts finishSettlement).
    */
   async finishDecisionSettlement(
     id: string,
     revision: number,
     eventId: string,
-    callback: 'settled' | 'gone',
+    callback: CallbackOutcome,
   ): Promise<BotDecision> {
     const { value } = await this.mutate((draft) => {
       const decision = findDecision(draft, id);

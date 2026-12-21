@@ -21,7 +21,6 @@ import { droidRunsBot } from '../DroidRuntime.js';
 import { reconcileDelivery, type DeliveryReconciliation } from '../sessionAutomationDelivery.js';
 import type { AutomaticSessionLaunch, SessionCreateCommand } from '../SessionLifecycle.js';
 import type { SessionManager } from '../SessionManager.js';
-import { transcriptEnding } from '../sidebar/transcriptEnding.js';
 import { botToolSet, type BotSessionServe } from './botMcpServer.js';
 import {
   childGuidance,
@@ -42,7 +41,7 @@ import {
   requireChildDispatch,
   requireChildScope,
 } from './childLaunch.js';
-import { recoverChildMessages } from './childMessages.js';
+import { awaitsReport, recoverChildMessages } from './childMessages.js';
 import { childToolHandlers } from './childTools.js';
 import { BotDecisions, type BotInteractionPort } from './decisions.js';
 
@@ -72,8 +71,6 @@ export interface BotHomeHost {
   stop: (appSessionId: string) => Promise<void>;
   /** Ends a running turn so a message can go now. */
   interrupt: (appSessionId: string) => Promise<void>;
-  /** Whether the chat's last turn ended on a prompt it never answered, as a crash leaves one. */
-  endedMidTurn: (appSessionId: string) => Promise<boolean>;
   deliver: (
     appSessionId: string,
     prompt: string,
@@ -117,8 +114,6 @@ export function sessionManagerHomeHost(manager: SessionManager): BotHomeHost {
       }
     },
     interrupt: (id) => manager.lifecycle.interrupt(id),
-    endedMidTurn: async (id) =>
-      transcriptEnding(await manager.timeline.tail(id, 40, true)).last === 'prompt',
     deliver: (id, prompt, isCurrent, deliveryId) =>
       manager.lifecycle.deliverScheduled(id, prompt, isCurrent, { deliveryId }),
     reconcile: (id, deliveryId) => reconcileSegment(manager, id, deliveryId),
@@ -489,9 +484,9 @@ export class BotRuntime {
   }
 
   /**
-   * A stopped child that is still open is closed. A running child whose turn a
-   * crash cut short ended on a prompt it never answered; Home hears it once,
-   * by key, and decides whether to message it or stop it.
+   * A stopped child that is still open is closed. A running child that had not
+   * reported since its last brief or message may have had its turn cut short;
+   * Home hears it once, by key, and decides whether to message it or stop it.
    */
   private async recoverChildren(): Promise<void> {
     const { intents, commitments } = this.service.readRecord();
@@ -512,13 +507,13 @@ export class BotRuntime {
         if (intent.state !== 'delivered' || !open.has(child.commitmentId)) continue;
         const key = `restart:${chat}`;
         if (this.service.peek(({ inbox }) => inbox.some((item) => item.key === key))) continue;
-        if (!this.host.exists(chat) || !(await this.host.endedMidTurn(chat))) continue;
+        if (!this.host.exists(chat) || !awaitsReport(intents, chat)) continue;
         await this.service.queueInboxItem(
           {
             source: 'child',
             commitmentId: child.commitmentId,
             key,
-            text: `Child ${chat} was working when DROIDEX stopped, so its turn ended without a reply or report. Read it with chat_read, then continue it with chat_message or stop it with chat_stop.`,
+            text: `Child ${chat} had not reported since its last brief or message when DROIDEX stopped, so its turn may have ended early. Read it with chat_read, then continue it with chat_message or stop it with chat_stop.`,
           },
           Date.now() + COALESCE_MS,
         );

@@ -5,6 +5,7 @@ import { singleShellCommand } from '../projects/gateApproval.js';
 import type { ProviderApprovalRequest } from '../providers/interactions.js';
 import type { BotService } from './BotService.js';
 import { activeChild, type BotDecision, type BotGrant, type BotRecord } from './botStore.js';
+import { childInScope } from './childLaunch.js';
 
 // Typed decisions (docs/internal/bot-architecture.md 4.4). The functions below
 // are the store's rules, applied by BotService inside one commit; BotDecisions
@@ -23,6 +24,17 @@ export function awaitsUser(decision: BotDecision, policyRevision: number): boole
     decision.subject.kind === 'native-permission' &&
     decision.policyRevision === policyRevision
   );
+}
+
+/** The child that may act in `chat` now: still bound, and still inside the user's delegation. */
+function authorizedChild(bot: Readonly<BotRecord>, chat: string) {
+  const child = activeChild(bot, chat);
+  return child && childInScope(bot, child) ? child : undefined;
+}
+
+/** Whether `chat` is a child Bot started, whether or not it may still act. */
+function isBotChild(bot: Readonly<BotRecord>, chat: string): boolean {
+  return bot.intents.some(({ child }) => child?.appSessionId === chat);
 }
 
 function asked({ subject }: BotDecision): string {
@@ -108,7 +120,7 @@ function issueGrant(draft: BotRecord, decision: BotDecision, now: number): BotGr
   const { subject } = decision;
   const command = grantCommand(decision);
   if (subject.kind === 'user-choice' || !command) return undefined;
-  const child = activeChild(draft, subject.chat);
+  const child = authorizedChild(draft, subject.chat);
   if (
     !child ||
     child.epoch !== decision.bindingEpoch ||
@@ -129,16 +141,24 @@ function issueGrant(draft: BotRecord, decision: BotDecision, now: number): BotGr
 }
 
 /**
+ * What answering a native request in place did: `settled` it answered,
+ * `gone` nothing waited on it so nothing was sent, `uncertain` it may have
+ * reached the provider (a crash or an error mid hand-over).
+ */
+export type CallbackOutcome = 'settled' | 'gone' | 'uncertain';
+
+/**
  * Records what settling a permission or gate did. A native request answered in
- * place is `callback-settled`. An approval whose request is gone becomes a
- * one-shot grant for its exact command, or `refused` when its child no longer
- * holds that binding or the request was not one exact command. Home hears every
- * outcome its child cannot simply carry on from.
+ * place is `callback-settled`. An approval whose request is surely gone becomes
+ * a one-shot grant for its exact command, or `refused` when its child no longer
+ * holds that binding or the request was not one exact command. An approval that
+ * may already have run never becomes a grant. Home hears every outcome its
+ * child cannot simply carry on from.
  */
 export function finishSettlement(
   draft: BotRecord,
   decision: BotDecision,
-  callback: 'settled' | 'gone',
+  callback: CallbackOutcome,
   now: number,
 ): void {
   const approved = decision.settlement?.choice.kind === 'approve';
@@ -152,6 +172,16 @@ export function finishSettlement(
   if (!approved) {
     decision.result = native ? 'callback-gone' : 'callback-settled';
     notifyHome(draft, decision, `The user denied ${decision.id}: ${asked(decision)}.`, now);
+    return;
+  }
+  if (callback === 'uncertain') {
+    decision.result = 'callback-gone';
+    notifyHome(
+      draft,
+      decision,
+      `The user approved ${decision.id}: ${asked(decision)}, but handing the approval over was interrupted, so it may or may not have run. Check with chat_read; if it did not run and the work still needs it, have the child ask again.`,
+      now,
+    );
     return;
   }
   const grant = issueGrant(draft, decision, now);
@@ -198,7 +228,7 @@ function settleGrant(draft: BotRecord, grant: BotGrant, state: 'used' | 'expired
  * user has not paused, cancelled or closed.
  */
 export function spendGrant(draft: BotRecord, chat: string, command: string, now: number): boolean {
-  const child = activeChild(draft, chat);
+  const child = authorizedChild(draft, chat);
   const commitment = draft.commitments.find(
     ({ commitmentId }) => commitmentId === child?.commitmentId,
   );
@@ -244,15 +274,20 @@ export function markCallbackGone(decision: BotDecision): void {
 /**
  * At boot every native callback an earlier run held is gone. A settlement
  * interrupted between its recorded choice and its result finishes from the
- * choice; open requests turn stale; grants past their time expire. Requests
- * this run already raised keep their callbacks.
+ * choice: one whose callback was already gone surely sent nothing, while one
+ * whose callback was live may have been answered before the crash, so it is
+ * never granted again. Open requests turn stale; grants past their time
+ * expire. Requests this run already raised keep their callbacks.
  */
 export function recoverDecisions(draft: BotRecord, now: number, runId: number): void {
   for (const decision of draft.decisions) {
-    if (decision.subject.kind === 'native-permission' && decision.subject.runtime === runId)
-      continue;
-    if (decision.state === 'settling') finishSettlement(draft, decision, 'gone', now);
-    else markCallbackGone(decision);
+    const { subject } = decision;
+    const native = subject.kind === 'native-permission';
+    if (native && subject.runtime === runId) continue;
+    if (decision.state === 'settling') {
+      const callback = native && !decision.callbackGone ? 'uncertain' : 'gone';
+      finishSettlement(draft, decision, callback, now);
+    } else markCallbackGone(decision);
   }
   expireGrants(draft, now);
   refreshBlockers(draft, now);
@@ -295,8 +330,9 @@ export class BotDecisions {
     const approval = this.interactions
       .pendingApprovals(chat)
       .find(({ request }) => request.requestId === requestId);
-    if (!approval) return;
-    const child = this.service.peek((bot) => activeChild(bot, chat));
+    // Ordinary chats and Project workers answer their own requests.
+    if (!approval || !this.service.peek((bot) => isBotChild(bot, chat))) return;
+    const child = this.service.peek((bot) => authorizedChild(bot, chat));
     if (!child) {
       await this.interactions.respondToApproval(chat, requestId, 'cancel');
       return;
@@ -321,21 +357,24 @@ export class BotDecisions {
         ...(command && { command }),
       },
       () => {
-        if (this.service.peek((bot) => activeChild(bot, chat))?.epoch !== child.epoch)
-          throw new Error('This Bot child was stopped before its request was recorded.');
+        if (this.service.peek((bot) => authorizedChild(bot, chat))?.epoch !== child.epoch)
+          throw new Error(
+            'This Bot child was stopped or lost its delegation before its request was recorded.',
+          );
       },
     );
   }
 
-  /** A request stopped waiting: answered, cancelled with its turn, or its chat closed. */
+  /**
+   * A request stopped waiting: answered, cancelled with its turn, or its chat
+   * closed. It queues behind the commit that may still be opening its decision.
+   */
   async requestClosed(chat: string, requestId: string): Promise<void> {
-    this.questions.delete(requestId);
-    const decisionId = nativeDecisionId(chat, this.runId, requestId);
-    if (this.service.peek(({ decisions }) => decisions.some(({ id }) => id === decisionId)))
-      await this.service.requestGone(decisionId);
+    if (!this.service.peek((bot) => isBotChild(bot, chat))) return;
+    await this.service.requestGone(nativeDecisionId(chat, this.runId, requestId));
   }
 
-  /** Remembers a child's native question until Bot answers it with chat_message. */
+  /** Remembers a child's native question for this run, so a late or repeated answer reads as stale. */
   questionAsked(question: SessionQuestion): string | undefined {
     const child = this.service.peek((bot) => activeChild(bot, question.appSessionId));
     if (!child) return undefined;
@@ -344,11 +383,11 @@ export class BotDecisions {
   }
 
   /**
-   * Bot's answer to its child's open question: `answered`, or `not-pending`
-   * when nothing waits on it any more. A permission request is never a
-   * question, so naming one is refused and it keeps waiting for the user.
+   * Whether `questionId` is a native question `chat` asked this run, answered
+   * or not. A permission request is never a question, so naming one is
+   * refused and it keeps waiting for the user; another chat's question is too.
    */
-  answerQuestion(chat: string, questionId: string, text: string): 'answered' | 'not-pending' {
+  isNativeQuestion(chat: string, questionId: string): boolean {
     const permission =
       this.interactions.pendingApprovals(chat).some((a) => a.request.requestId === questionId) ||
       this.service.peek(({ decisions }) =>
@@ -362,17 +401,23 @@ export class BotDecisions {
       throw new Error(
         `${questionId} is a permission request; only the user can answer it, and it waits for them as a decision.`,
       );
+    const asker = this.questions.get(questionId)?.appSessionId;
+    if (asker !== undefined && asker !== chat)
+      throw new Error(`${questionId} is ${asker}'s question, not ${chat}'s.`);
+    return asker !== undefined;
+  }
+
+  /** Answers `chat`'s native question in place; false when nothing waits on it any more. */
+  answerQuestion(chat: string, questionId: string, text: string): boolean {
     const question = this.questions.get(questionId);
     if (question?.appSessionId !== chat || !this.interactions.isQuestionPending(chat, questionId))
-      return 'not-pending';
+      return false;
     const answers = question.questions.map(({ index, question: asked }) => ({
       index,
       question: asked,
       answer: text,
     }));
-    if (!this.interactions.answerQuestion(chat, questionId, answers)) return 'not-pending';
-    this.questions.delete(questionId);
-    return 'answered';
+    return this.interactions.answerQuestion(chat, questionId, answers);
   }
 
   /** The user's choice, recorded before anything it decides runs; a repeated event replays its result. */
@@ -393,7 +438,7 @@ export class BotDecisions {
     return this.service.finishDecisionSettlement(decisionId, decision.revision, eventId, callback);
   }
 
-  private async answerInPlace(decision: BotDecision): Promise<'settled' | 'gone'> {
+  private async answerInPlace(decision: BotDecision): Promise<CallbackOutcome> {
     const { subject } = decision;
     if (
       subject.kind !== 'native-permission' ||
@@ -403,7 +448,7 @@ export class BotDecisions {
       return 'gone';
     const approve = decision.settlement?.choice.kind === 'approve';
     const bound = this.service.peek(
-      (bot) => activeChild(bot, subject.chat)?.epoch === decision.bindingEpoch,
+      (bot) => authorizedChild(bot, subject.chat)?.epoch === decision.bindingEpoch,
     );
     try {
       if (approve && !bound) {
@@ -418,14 +463,15 @@ export class BotDecisions {
       );
       return settled ? 'settled' : 'gone';
     } catch (error) {
+      // It may have reached the provider before it failed, so it never becomes a grant.
       console.error(`Bot could not answer ${subject.chat}'s request ${subject.requestId}`, error);
-      return 'gone';
+      return 'uncertain';
     }
   }
 
   /** SessionInteractions asks before a writer child's step waits on the user: a grant may let it run once. */
   consumeGrant(chat: string, approval: ProviderApprovalRequest): Promise<boolean> | undefined {
-    const child = this.service.peek((bot) => activeChild(bot, chat));
+    const child = this.service.peek((bot) => authorizedChild(bot, chat));
     if (!child) return undefined;
     const command = singleShellCommand(approval, {
       worktree: child.workspace.cwd,

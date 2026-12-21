@@ -141,7 +141,6 @@ function fakeHost(
     },
     stop: () => Promise.resolve(),
     interrupt: () => Promise.resolve(),
-    endedMidTurn: () => Promise.resolve(false),
     deliver: (id, prompt, _isCurrent, deliveryId) => accept(id, prompt, deliveryId),
     reconcile: () => Promise.resolve(reconciliation),
   };
