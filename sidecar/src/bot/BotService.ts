@@ -1,0 +1,522 @@
+import { randomUUID } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
+import type {
+  BotCommand,
+  BotDecisionChoice,
+  BotEvent,
+  BotLogin,
+  BotServerEvent,
+  BotSnapshot,
+} from '@droidex/protocol';
+import { botServerEventTable } from '@droidex/protocol/wire';
+import {
+  activityRow,
+  BotStore,
+  decisionView,
+  newBotRecord,
+  type BotCommitment,
+  type BotDecision,
+  type BotIntent,
+  type BotRecord,
+} from './botStore.js';
+
+type BotBatch = Extract<BotServerEvent, { type: 'bot.batch' }>;
+type ProfileChanges = Extract<BotCommand, { type: 'bot.profile.update' }>['changes'];
+type DelegationUpdate = Extract<BotCommand, { type: 'bot.delegation.update' }>['delegation'];
+type RulesUpdate = Extract<BotCommand, { type: 'bot.rules.update' }>['rules'];
+type DecisionSettlement = NonNullable<BotDecision['settlement']>;
+type DecisionResult = Extract<
+  BotDecision['result'],
+  'callback-settled' | 'callback-gone' | 'grant-issued' | 'refused'
+>;
+type EffectKey = Pick<BotIntent, 'actionId' | 'fingerprint'>;
+type SnapshotOptions = Pick<BotSnapshot, 'quota' | 'customize'>;
+
+export class BotMutationError extends Error {
+  constructor(
+    readonly code: 'stale' | 'not-found' | 'refused' | 'invalid',
+    message: string,
+    readonly current?: { revision: number; text?: string },
+  ) {
+    super(message);
+  }
+}
+
+function checkRevision(expected: number, current: { revision: number; text?: string }): void {
+  if (expected !== current.revision) {
+    throw new BotMutationError('stale', 'The Bot record has changed. Read it and retry.', current);
+  }
+}
+
+export type BotAdmissionSample =
+  | { kind: 'unavailable' }
+  | { kind: 'unmetered' }
+  | {
+      kind: 'metered';
+      observedAt: number;
+      expiresAt: number;
+      // The quota reader supplies the selected pool's windows and any shared windows.
+      windows: readonly { usedPercent: number; resetsAt?: number }[];
+      requiresExtraUsage?: boolean;
+    };
+
+function currentWindow(window: { usedPercent: number; resetsAt?: number }, now: number): boolean {
+  const { usedPercent, resetsAt } = window;
+  return (
+    Number.isFinite(usedPercent) &&
+    usedPercent >= 0 &&
+    usedPercent <= 100 &&
+    (resetsAt === undefined || (Number.isSafeInteger(resetsAt) && resetsAt > now))
+  );
+}
+
+function currentSampleTime(observedAt: number, expiresAt: number, now: number): boolean {
+  return (
+    Number.isSafeInteger(observedAt) &&
+    observedAt >= 0 &&
+    observedAt <= now &&
+    Number.isSafeInteger(expiresAt) &&
+    expiresAt > now
+  );
+}
+
+export function checkAdmission(
+  policy: Pick<BotRecord['delegation'], 'quotaShare' | 'unmetered' | 'extraUsage'>,
+  sample: BotAdmissionSample,
+  lastAdmittedAt: number | undefined,
+  now: number,
+): 'admitted' | 'stale' | 'at-line' | 'unmetered' | 'extra-usage' {
+  if (sample.kind === 'unmetered') return policy.unmetered ? 'admitted' : 'unmetered';
+  if (
+    sample.kind === 'unavailable' ||
+    !currentSampleTime(sample.observedAt, sample.expiresAt, now) ||
+    (lastAdmittedAt !== undefined && sample.observedAt <= lastAdmittedAt) ||
+    sample.windows.length === 0 ||
+    !sample.windows.every((window) => currentWindow(window, now))
+  ) {
+    return 'stale';
+  }
+  if (sample.requiresExtraUsage && !policy.extraUsage) return 'extra-usage';
+  return sample.windows.some(({ usedPercent }) => usedPercent >= policy.quotaShare)
+    ? 'at-line'
+    : 'admitted';
+}
+
+function snapshotFields(bot: BotRecord) {
+  return {
+    paused: bot.paused,
+    profile: bot.profile,
+    instructions: bot.instructions,
+    home: bot.home,
+    delegation: bot.delegation,
+    rules: bot.rules,
+  };
+}
+
+function commitEvents(before: BotRecord | undefined, after: BotRecord): BotEvent[] {
+  const previous = new Map(before && Object.entries(snapshotFields(before)));
+  const changes = Object.fromEntries(
+    Object.entries(snapshotFields(after)).filter(
+      ([key, value]) => !isDeepStrictEqual(previous.get(key), value),
+    ),
+  );
+  const events: BotEvent[] = [];
+  if (Object.keys(changes).length > 0) events.push({ kind: 'changed', changes });
+  const previousCommitments = new Map(before?.commitments.map((item) => [item.commitmentId, item]));
+  for (const item of after.commitments) {
+    if (!isDeepStrictEqual(previousCommitments.get(item.commitmentId), item)) {
+      events.push({ kind: 'activityChanged', row: activityRow(item) });
+    }
+  }
+  const previousDecisions = new Map(before?.decisions.map((decision) => [decision.id, decision]));
+  for (const decision of after.decisions) {
+    if (!isDeepStrictEqual(previousDecisions.get(decision.id), decision)) {
+      events.push({ kind: 'decisionChanged', decision: decisionView(decision) });
+    }
+  }
+  // Internal commits still advance the cursor even when no snapshot fields change.
+  return events.length ? events : [{ kind: 'changed', changes: {} }];
+}
+
+function findDecision(bot: BotRecord, id: string): BotDecision {
+  const decision = bot.decisions.find((item) => item.id === id);
+  if (!decision) throw new BotMutationError('not-found', 'That Bot decision does not exist.');
+  return decision;
+}
+
+function advancePolicyRevision(bot: BotRecord): void {
+  bot.policyRevision += 1;
+  for (const decision of bot.decisions) {
+    if (
+      decision.subject.kind !== 'user-choice' &&
+      (decision.state === 'open' || decision.state === 'deferred')
+    ) {
+      decision.state = 'stale';
+      decision.revision += 1;
+    }
+  }
+}
+
+function findIntent(bot: BotRecord, key: EffectKey): BotIntent | undefined {
+  const intent = bot.intents.find((item) => item.actionId === key.actionId);
+  if (intent && intent.fingerprint !== key.fingerprint) {
+    throw new BotMutationError('refused', 'That Bot action already has a different input.');
+  }
+  return intent;
+}
+
+function settlementState(
+  decision: BotDecision,
+  policyRevision: number,
+  by: DecisionSettlement['by'],
+  choice: BotDecisionChoice,
+): 'deferred' | 'approved' | 'settling' {
+  if (decision.subject.kind === 'user-choice') {
+    if (
+      by !== 'user' ||
+      choice.kind === 'approve' ||
+      choice.kind === 'deny' ||
+      (choice.kind === 'option' && !decision.subject.options.includes(choice.option))
+    ) {
+      throw new BotMutationError('invalid', 'Choose a listed option or write an answer.');
+    }
+    return choice.kind === 'later' ? 'deferred' : 'approved';
+  }
+  if (choice.kind === 'answer' || choice.kind === 'option') {
+    throw new BotMutationError('invalid', 'Permission decisions require an approval or denial.');
+  }
+  if (by === 'rule' && choice.kind !== 'approve') {
+    throw new BotMutationError('invalid', 'Standing rules can only authorize approvals.');
+  }
+  if (choice.kind === 'approve' && decision.policyRevision !== policyRevision) {
+    throw new BotMutationError('stale', 'Bot policy changed. Request the permission again.');
+  }
+  return choice.kind === 'later' ? 'deferred' : 'settling';
+}
+
+/** Owns the committed record. Mutation callbacks run synchronously on an isolated draft. */
+export class BotService {
+  private tail = Promise.resolve();
+
+  private constructor(
+    private readonly store: BotStore,
+    private readonly publish: (batch: BotBatch) => void,
+    private bot: BotRecord,
+  ) {}
+
+  static async open(
+    historyDirectory: string,
+    publish: (batch: BotBatch) => void,
+  ): Promise<BotService> {
+    const store = new BotStore(historyDirectory);
+    const saved = await store.load();
+    const service = new BotService(store, publish, saved ?? newBotRecord());
+    if (!saved) await service.commit(undefined, service.bot);
+    return service;
+  }
+
+  snapshot(options: SnapshotOptions = { customize: [], quota: [] }): BotSnapshot {
+    const bot = this.bot;
+    const activity = bot.commitments.map(activityRow);
+    activity.sort((left, right) => right.changedAt - left.changedAt);
+    return structuredClone({
+      ...snapshotFields(bot),
+      ...options,
+      botId: bot.botId,
+      seq: bot.seq,
+      decisions: bot.decisions
+        .filter(({ state }) => state === 'open' || state === 'deferred')
+        .map(decisionView),
+      activity,
+    });
+  }
+
+  /** Durable recovery data for sidecar callers. Use snapshot() at the bridge. */
+  readRecord(): BotRecord {
+    return structuredClone(this.bot);
+  }
+
+  private mutate<T>(apply: (draft: BotRecord) => T): Promise<{ value: T; seq: number }> {
+    const operation = this.tail.then(async () => {
+      const before = this.bot;
+      const draft = structuredClone(before);
+      const value = apply(draft);
+      if (!isDeepStrictEqual(before, draft)) await this.commit(before, draft);
+      return { value: structuredClone(value), seq: this.bot.seq };
+    });
+    this.tail = operation.then(
+      () => undefined,
+      () => undefined,
+    );
+    return operation;
+  }
+
+  private async commit(before: BotRecord | undefined, draft: BotRecord): Promise<void> {
+    draft.seq += 1;
+    const batch = botServerEventTable['bot.batch'].parse({
+      type: 'bot.batch',
+      botId: draft.botId,
+      seq: draft.seq,
+      events: commitEvents(before, draft),
+    });
+    this.bot = await this.store.save(draft);
+    try {
+      this.publish(batch);
+    } catch (error) {
+      // A transport failure cannot undo a committed action. Reconnect reads the committed snapshot.
+      console.error('Could not publish Bot batch', batch.seq, error);
+    }
+  }
+
+  async updateProfile(expectedRevision: number, changes: ProfileChanges): Promise<number> {
+    const { name, appearance, personality } = changes;
+    const { seq } = await this.mutate(({ profile }) => {
+      checkRevision(expectedRevision, { revision: profile.revision });
+      if (name === null) delete profile.name;
+      else if (name !== undefined) profile.name = name;
+      if (appearance === null) delete profile.appearance;
+      else if (appearance !== undefined) profile.appearance = appearance;
+      if (personality === null) delete profile.personality;
+      else if (personality !== undefined) profile.personality = personality;
+      profile.revision += 1;
+    });
+    return seq;
+  }
+
+  async updateInstructions(expectedRevision: number, text: string): Promise<number> {
+    const { seq } = await this.mutate(({ instructions }) => {
+      checkRevision(expectedRevision, { revision: instructions.revision, text: instructions.text });
+      if (text.length > instructions.limit) {
+        throw new BotMutationError(
+          'invalid',
+          `Instructions must be at most ${String(instructions.limit)} characters.`,
+        );
+      }
+      instructions.text = text;
+      instructions.revision += 1;
+    });
+    return seq;
+  }
+
+  async updateDelegation(expectedRevision: number, delegation: DelegationUpdate): Promise<number> {
+    const input = structuredClone(delegation);
+    const { seq } = await this.mutate((draft) => {
+      checkRevision(expectedRevision, { revision: draft.delegation.revision });
+      draft.delegation = { ...input, revision: expectedRevision + 1 };
+      advancePolicyRevision(draft);
+    });
+    return seq;
+  }
+
+  async updateRules(expectedRevision: number, rules: RulesUpdate): Promise<number> {
+    const items = rules.map((rule) => ({ ...rule, id: rule.id ?? randomUUID() }));
+    const { seq } = await this.mutate((draft) => {
+      checkRevision(expectedRevision, { revision: draft.rules.revision });
+      if (new Set(items.map((rule) => rule.id)).size !== items.length) {
+        throw new BotMutationError('invalid', 'Each standing rule must have a distinct ID.');
+      }
+      draft.rules = { items, revision: expectedRevision + 1 };
+      advancePolicyRevision(draft);
+    });
+    return seq;
+  }
+
+  async saveCommitment(
+    expectedRevision: number | undefined,
+    commitment: Omit<BotCommitment, 'revision'>,
+  ): Promise<number> {
+    const saved = { ...structuredClone(commitment), revision: 0 };
+    const { seq } = await this.mutate(({ commitments }) => {
+      const index = commitments.findIndex((item) => item.commitmentId === saved.commitmentId);
+      const current = index === -1 ? undefined : commitments.at(index);
+      if (current !== undefined) {
+        if (expectedRevision === undefined) {
+          throw new BotMutationError('stale', 'That Bot commitment already exists.', {
+            revision: current.revision,
+          });
+        }
+        checkRevision(expectedRevision, { revision: current.revision });
+        saved.revision = current.revision + 1;
+        commitments[index] = saved;
+      } else {
+        if (expectedRevision !== undefined) {
+          throw new BotMutationError('not-found', 'That Bot commitment does not exist.');
+        }
+        commitments.push(saved);
+      }
+    });
+    return seq;
+  }
+
+  async reserveEffect(
+    key: EffectKey,
+    destination?: BotIntent['destination'],
+  ): Promise<{ intent: BotIntent; created: boolean }> {
+    const intent: BotIntent = {
+      actionId: key.actionId,
+      fingerprint: key.fingerprint,
+      state: 'queued',
+      ...(destination !== undefined && { destination: structuredClone(destination) }),
+    };
+    const { value } = await this.mutate((draft) => {
+      const existing = findIntent(draft, intent);
+      if (existing) return { intent: existing, created: false };
+      draft.intents.push(intent);
+      return { intent, created: true };
+    });
+    return value;
+  }
+
+  async recordEffect(
+    key: EffectKey,
+    expectedState: 'queued' | 'unknown',
+    state: Exclude<BotIntent['state'], 'queued'>,
+    result?: BotIntent['result'],
+  ): Promise<BotIntent> {
+    const input = { ...key, result: structuredClone(result) };
+    const { value } = await this.mutate((draft) => {
+      const intent = findIntent(draft, input);
+      if (!intent) throw new BotMutationError('not-found', 'That Bot action has no saved intent.');
+      if (intent.state === state && isDeepStrictEqual(intent.result, input.result)) return intent;
+      if (intent.state !== expectedState || (expectedState === 'unknown' && state === 'unknown')) {
+        throw new BotMutationError('stale', 'That Bot action already has a different receipt.');
+      }
+      intent.state = state;
+      if (input.result === undefined) delete intent.result;
+      else intent.result = input.result;
+      return intent;
+    });
+    return value;
+  }
+
+  async admit(
+    login: BotLogin,
+    sample: BotAdmissionSample,
+  ): Promise<ReturnType<typeof checkAdmission> | 'paused'> {
+    const key =
+      login.droidProfile === undefined ? login.provider : `${login.provider}:${login.droidProfile}`;
+    const reading = structuredClone(sample);
+    const { value } = await this.mutate((draft) => {
+      if (draft.paused) return 'paused';
+      const now = Date.now();
+      const lastAdmittedAt = draft.admission.lastAdmittedAt[key];
+      const outcome = checkAdmission(draft.delegation, reading, lastAdmittedAt, now);
+      if (outcome === 'admitted' && reading.kind === 'metered') {
+        draft.admission.lastAdmittedAt[key] = now;
+      }
+      return outcome;
+    });
+    return value;
+  }
+
+  async openDecision(
+    input: Pick<BotDecision, 'id' | 'commitmentId' | 'subject' | 'gate' | 'bindingEpoch'>,
+  ): Promise<BotDecision> {
+    const { id, commitmentId, subject, gate, bindingEpoch } = structuredClone(input);
+    const { value } = await this.mutate((draft) => {
+      if (draft.decisions.some((item) => item.id === id)) {
+        throw new BotMutationError('refused', 'That Bot decision already exists.');
+      }
+      if (!draft.commitments.some((item) => item.commitmentId === commitmentId)) {
+        throw new BotMutationError('not-found', 'That Bot commitment does not exist.');
+      }
+      const decision: BotDecision = {
+        id,
+        commitmentId,
+        subject,
+        ...(gate !== undefined && { gate }),
+        ...(bindingEpoch !== undefined && { bindingEpoch }),
+        revision: 0,
+        state: 'open',
+        createdAt: Date.now(),
+        policyRevision: draft.policyRevision,
+      };
+      draft.decisions.push(decision);
+      return decision;
+    });
+    return value;
+  }
+
+  async beginDecisionSettlement(
+    id: string,
+    revision: number,
+    authority: Pick<DecisionSettlement, 'by' | 'eventId'>,
+    choice: BotDecisionChoice,
+  ): Promise<{ decision: BotDecision; started: boolean }> {
+    const { by, eventId } = authority;
+    const selected = structuredClone(choice);
+    const { value } = await this.mutate((draft) => {
+      const decision = findDecision(draft, id);
+      if (decision.settlement?.eventId === eventId) {
+        if (
+          by === decision.settlement.by &&
+          isDeepStrictEqual(selected, decision.settlement.choice)
+        ) {
+          return { decision, started: false };
+        }
+        throw new BotMutationError(
+          'refused',
+          'That decision event already recorded a different choice.',
+        );
+      }
+      checkRevision(revision, { revision: decision.revision });
+      if (
+        decision.state !== 'open' &&
+        decision.state !== 'deferred' &&
+        decision.state !== 'stale'
+      ) {
+        throw new BotMutationError('refused', 'That Bot decision can no longer be answered.');
+      }
+      const state = settlementState(decision, draft.policyRevision, by, selected);
+      decision.settlement = { by, eventId, choice: selected, at: Date.now() };
+      decision.revision += 1;
+      if (decision.state === 'stale') {
+        // Policy invalidation cannot revive a deferred permission or imply callback loss.
+        if (state === 'deferred' && decision.policyRevision !== draft.policyRevision) {
+          return { decision, started: true };
+        }
+        if (
+          decision.subject.kind === 'native-permission' &&
+          decision.policyRevision === draft.policyRevision
+        ) {
+          decision.callbackGone = true;
+        }
+      }
+      decision.state = state;
+      return { decision, started: true };
+    });
+    return value;
+  }
+
+  async finishDecisionSettlement(
+    id: string,
+    revision: number,
+    eventId: string,
+    result: DecisionResult,
+  ): Promise<BotDecision> {
+    const { value } = await this.mutate((draft) => {
+      const decision = findDecision(draft, id);
+      checkRevision(revision, { revision: decision.revision });
+      const settlement = decision.settlement;
+      if (decision.state !== 'settling' || settlement?.eventId !== eventId) {
+        throw new BotMutationError('stale', 'That Bot settlement is no longer current.', {
+          revision: decision.revision,
+        });
+      }
+      if (
+        result === 'grant-issued' &&
+        (settlement.choice.kind !== 'approve' || decision.policyRevision !== draft.policyRevision)
+      ) {
+        throw new BotMutationError('refused', 'Issuing a grant requires a current approval.');
+      }
+      if (result === 'callback-settled' && decision.callbackGone) {
+        throw new BotMutationError('refused', 'The native approval callback is gone.');
+      }
+      decision.state = settlement.choice.kind === 'deny' ? 'denied' : 'approved';
+      decision.result = result;
+      decision.revision += 1;
+      return decision;
+    });
+    return value;
+  }
+}
