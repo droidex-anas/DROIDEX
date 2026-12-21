@@ -195,9 +195,10 @@ const canvasTurns = new CanvasTurns(
   (appSessionId) => canvasStorage.workspace?.attachedCanvasId(appSessionId) ?? null,
 );
 
+// Bot chats are refused until the Bot delivers their PR fixes itself.
 function watchFolder(id: string) {
   const summary = manager.sessionSummary(id);
-  if (summary?.appSessionId !== id) return null;
+  if (summary?.appSessionId !== id || manager.isBotSession(id)) return null;
   if (
     openProjects &&
     (summary.projectTools || openProjects.hasSession(id)) &&
@@ -222,7 +223,8 @@ const prAutoFix = new PrAutoFixService(new PrAutoFixStore(droidexUserDataDir()),
     const { projects, runtime } = await loadProjectRuntime();
     const summary = manager.sessionSummary(id);
     if (!current() || shuttingDown) return { status: 'cancelled' };
-    if (summary?.appSessionId !== id) return { status: 'unavailable', error: 'Chat unavailable.' };
+    if (summary?.appSessionId !== id || manager.isBotSession(id))
+      return { status: 'unavailable', error: 'Chat unavailable.' };
     if (projects.hasSession(id) || summary.projectTools)
       return runtime.autoFix(id, prompt, current);
     if (!manager.canOpenInBackground(id))

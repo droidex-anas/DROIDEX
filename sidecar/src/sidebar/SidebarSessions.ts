@@ -31,7 +31,8 @@ export interface SidebarHost extends SidebarRowsHost {
   /** Changes how the user organizes a chat, as their own sidebar would. */
   organize(appSessionId: string, change: ChatOrganizationChange): void;
   canOpenInBackground(session: SessionSummary): boolean;
-  isProjectSession(appSessionId: string): boolean;
+  /** A Project or Bot session, which the sidebar tools neither list nor reach. */
+  isOwnedSession(appSessionId: string): boolean;
   /** Marks a chat that reports to `starter` as co-piloted by the user. */
   coPilot(id: string, starter: string): void;
   reportsChanged(id: string): void;
@@ -344,7 +345,7 @@ export class SidebarSessions {
     const chat = this.host.summary(target);
     return (
       chat?.appSessionId === target &&
-      !this.host.isProjectSession(target) &&
+      !this.host.isOwnedSession(target) &&
       chat.startedBy?.by === 'outside' &&
       chat.startedBy.clientId === clientId &&
       cap !== undefined &&
@@ -369,18 +370,18 @@ export class SidebarSessions {
       typeof caller !== 'string' ||
       (source !== undefined &&
         source === this.host.generation(caller) &&
-        !this.host.isProjectSession(caller));
+        !this.host.isOwnedSession(caller));
     // Only scheduled delivery may wake a previously released runtime.
     return (resume = false) =>
       callerCurrent() &&
       ((resume && !recipient) || recipient === this.host.generation(target)) &&
-      !this.host.isProjectSession(target);
+      !this.host.isOwnedSession(target);
   }
 
   private admit(caller: string): SessionSummary {
     const summary = this.host.summary(caller);
     if (!summary) throw new Error('Session is no longer available.');
-    if (summary.sessionPurpose !== 'chat' || this.host.isProjectSession(caller))
+    if (summary.sessionPurpose !== 'chat' || this.host.isOwnedSession(caller))
       throw new Error('Only chats can manage other chats.');
     return summary;
   }
@@ -399,7 +400,7 @@ export class SidebarSessions {
         callerTitle = row.title || callerTitle;
         continue;
       }
-      if (this.host.isProjectSession(row.appSessionId)) continue;
+      if (this.host.isOwnedSession(row.appSessionId)) continue;
       const summary = this.host.summary(row.appSessionId);
       if (summary?.appSessionId !== row.appSessionId) continue;
       chats.push({ row, summary });

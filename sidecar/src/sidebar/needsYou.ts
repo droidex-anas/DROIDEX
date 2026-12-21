@@ -44,7 +44,7 @@ export const needsYouSettleSchema = z.union([
 type Host = Pick<
   SidebarHost,
   | 'summary'
-  | 'isProjectSession'
+  | 'isOwnedSession'
   | 'organization'
   | 'deliver'
   | 'respondToApproval'
@@ -82,7 +82,7 @@ export class NeedsYou {
   /** The chat whose Needs You lists what this chat asks: the chat that started it. */
   parentOf(appSessionId: string): string | undefined {
     const startedBy = this.host.summary(appSessionId)?.startedBy;
-    return startedBy?.by === 'chat' && !this.host.isProjectSession(appSessionId)
+    return startedBy?.by === 'chat' && !this.host.isOwnedSession(appSessionId)
       ? startedBy.appSessionId
       : undefined;
   }

@@ -1,4 +1,5 @@
 import type { PrAutoFixService } from './pullRequests/PrAutoFixService.js';
+import { botRefusal, isBotSummary } from './ownedSession.js';
 import { TemporaryWorktreeCleanup } from './TemporaryWorktreeCleanup.js';
 import {
   clearRemovalIntent,
@@ -414,6 +415,27 @@ export class SessionManager {
     return !!live?.createAdmission && live.summary.projectTools !== undefined;
   }
 
+  /** Ids the Bot holds for chats it is still launching. */
+  private readonly botReservations = new Set<string>();
+
+  /** Holds `id` as the Bot's before its session exists; the returned call lets it go. */
+  reserveBotSession(id: string): () => void {
+    this.botReservations.add(id);
+    return () => this.botReservations.delete(id);
+  }
+
+  /** A Bot Home segment or child, live or restored, or an id the Bot has reserved. */
+  isBotSession(id: string): boolean {
+    if (this.botReservations.has(id)) return true;
+    const summary = this.sessionSummary(id);
+    return summary !== undefined && isBotSummary(summary);
+  }
+
+  /** A session a Project or the Bot owns: ordinary chats and tools neither list nor reach it. */
+  private isOwnedSession(id: string): boolean {
+    return this.isProjectSession(id) || this.isBotSession(id);
+  }
+
   altCatalog(profile: DroidProfile) {
     const home = droidHome(profile);
     return {
@@ -434,7 +456,7 @@ export class SessionManager {
   }
 
   private readonly spawnedChats = new SpawnedChats({
-    get: (id) => (this.isProjectSession(id) ? undefined : this.sessionSummary(id)),
+    get: (id) => (this.isOwnedSession(id) ? undefined : this.sessionSummary(id)),
     live: () => this.registry.liveSessionsSnapshot().map((live) => live.summary),
     altModels: (profile) => this.altModels(profile).map((model) => model.id),
     generation: (id) => this.chatGeneration(id),
@@ -461,7 +483,7 @@ export class SessionManager {
     canOpenInBackground: (summary) =>
       canOpenSessionInBackground(summary, this.registry, this.lineage),
     generation: (id) => this.chatGeneration(id),
-    isProjectSession: (id) => this.isProjectSession(id),
+    isOwnedSession: (id) => this.isOwnedSession(id),
     coPilot: (id, starter) => {
       const binding = this.sessionSummary(id)?.startedBy;
       if (
@@ -1564,6 +1586,9 @@ export class SessionManager {
       this.handleUnknownCommand(cmd);
       return;
     }
+    const refusal = botRefusal(cmd);
+    if (refusal && 'appSessionId' in cmd && cmd.appSessionId && this.isBotSession(cmd.appSessionId))
+      throw new Error(refusal);
     const fn = this.commandHandlers[cmd.type as HandledCommand['type']] as (
       command: ClientCommand,
     ) => unknown;
@@ -1980,6 +2005,7 @@ export class SessionManager {
     clientId: string | undefined,
     chatCap: (client: string) => Autonomy | 'pending' | undefined,
   ) {
+    if (this.isBotSession(id)) return false;
     if (!clientId) {
       const starter = this.sessionSummary(id)?.startedBy;
       if (starter?.by !== 'outside') return true;
@@ -2315,8 +2341,7 @@ export class SessionManager {
     // run has nobody watching, and only an ordinary chat may call them, so no
     // other session carries their schemas.
     const ordinary = attended && (ref.purpose === undefined || ref.purpose === 'chat');
-    const managesChats =
-      ordinary && (await this.projectsKnown()) && !this.projects?.hasSession(ref.id);
+    const managesChats = ordinary && (await this.projectsKnown()) && !this.isOwnedSession(ref.id);
     const canvas = await this.canvasMcpServer(kind, ref);
     const makeSessionsServer = () =>
       createSessionsMcpServer(

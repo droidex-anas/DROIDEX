@@ -82,7 +82,7 @@ function harness(t: TestContext, path?: string) {
           return Promise.resolve({ status: 'accepted', settled: Promise.resolve() });
         },
         note: (_id, text) => notes.push(text),
-        isProjectSession: () => false,
+        isOwnedSession: () => false,
       },
       store,
     );
