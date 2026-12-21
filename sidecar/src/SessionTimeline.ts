@@ -23,6 +23,7 @@ import type {
 import type { CompactType } from './compaction.js';
 import { errMsg } from './errors.js';
 import { StreamingDeltaCoalescer, streamingEventOwner } from './streamingDeltaCoalescer.js';
+import { answeredByOf } from './bot/answeredBy.js';
 import { userPromptDisplay } from './sessionTranscriptParser.js';
 import { hotPathMetrics } from './telemetry/hotPathMetrics.js';
 
@@ -634,7 +635,7 @@ export class SessionTimeline {
         ...userPromptDisplay(prompt),
         ...(steered ? { steered: true } : {}),
         ...(steerId ? { steerId } : {}),
-        ...(deliveryId ? { deliveryId } : {}),
+        ...(deliveryId ? { deliveryId, ...answeredByOf(deliveryId) } : {}),
       });
     };
     if (deliveryId) {

@@ -14,9 +14,20 @@ import { STANDARD_POOL } from '../providers/droid/factoryUsage.js';
 import type { HarnessLimitRow, HarnessLimits } from '../providers/harnessLimits.js';
 import { objectValue } from '../values.js';
 import {
+  answerReachesHome,
+  awaitsUser,
+  expireGrants,
+  finishSettlement,
+  markCallbackGone,
+  recoverDecisions,
+  refreshBlockers,
+  spendGrant,
+} from './decisions.js';
+import {
   activityRow,
   BotStore,
   decisionView,
+  isActiveChildIntent,
   newBotRecord,
   type BotCommitment,
   type BotChildLaunch,
@@ -40,10 +51,6 @@ type ProfileChanges = Extract<BotCommand, { type: 'bot.profile.update' }>['chang
 type DelegationUpdate = Extract<BotCommand, { type: 'bot.delegation.update' }>['delegation'];
 type RulesUpdate = Extract<BotCommand, { type: 'bot.rules.update' }>['rules'];
 type DecisionSettlement = NonNullable<BotDecision['settlement']>;
-type DecisionResult = Extract<
-  BotDecision['result'],
-  'callback-settled' | 'callback-gone' | 'grant-issued' | 'refused'
->;
 type EffectKey = Pick<BotIntent, 'actionId' | 'fingerprint'>;
 type SnapshotOptions = Pick<BotSnapshot, 'quota' | 'customize'>;
 
@@ -298,13 +305,7 @@ function advancePolicyRevision(bot: BotRecord): void {
       decision.revision += 1;
     }
   }
-}
-
-export function isActiveChildIntent(intent: BotIntent): boolean {
-  return (
-    intent.child !== undefined &&
-    (intent.state === 'queued' || intent.state === 'delivered' || intent.state === 'unknown')
-  );
+  refreshBlockers(bot, Date.now());
 }
 
 function findIntent(bot: BotRecord, key: EffectKey): BotIntent | undefined {
@@ -378,7 +379,7 @@ export class BotService {
       botId: bot.botId,
       seq: bot.seq,
       decisions: bot.decisions
-        .filter(({ state }) => state === 'open' || state === 'deferred')
+        .filter((decision) => awaitsUser(decision, bot.policyRevision))
         .map(decisionView),
       activity,
     });
@@ -554,7 +555,7 @@ export class BotService {
       if (
         !commitment ||
         draft.paused ||
-        !['ready', 'running'].includes(commitment.status) ||
+        !['ready', 'running', 'needs-user'].includes(commitment.status) ||
         child.policyRevision !== draft.delegation.revision
       ) {
         throw new BotMutationError(
@@ -587,18 +588,22 @@ export class BotService {
         throw new BotMutationError('not-found', 'Choose an owned child from chat_list.');
       }
       if (isActiveChildIntent(intent)) {
+        // The epoch moves first: every approval and grant of this binding ends with it.
         intent.state = 'cancelled';
         intent.child.epoch += 1;
+        const now = Date.now();
         for (const decision of draft.decisions) {
           if (
             decision.subject.kind !== 'user-choice' &&
             decision.subject.chat === appSessionId &&
-            (decision.state === 'open' || decision.state === 'deferred')
+            ['open', 'deferred', 'stale'].includes(decision.state)
           ) {
             decision.state = 'expired';
             decision.revision += 1;
           }
         }
+        expireGrants(draft, now, appSessionId);
+        refreshBlockers(draft, now);
       }
       return {
         chat: appSessionId,
@@ -736,10 +741,13 @@ export class BotService {
   }
 
   async openDecision(
-    input: Pick<BotDecision, 'id' | 'commitmentId' | 'subject' | 'gate' | 'bindingEpoch'>,
+    input: Pick<
+      BotDecision,
+      'id' | 'commitmentId' | 'subject' | 'gate' | 'bindingEpoch' | 'command'
+    >,
     requireCurrent?: () => void,
   ): Promise<BotDecision> {
-    const { id, commitmentId, subject, gate, bindingEpoch } = structuredClone(input);
+    const { id, commitmentId, subject, gate, bindingEpoch, command } = structuredClone(input);
     const { value } = await this.mutate((draft) => {
       requireCurrent?.();
       const existing = draft.decisions.find((item) => item.id === id);
@@ -763,12 +771,14 @@ export class BotService {
         subject,
         ...(gate !== undefined && { gate }),
         ...(bindingEpoch !== undefined && { bindingEpoch }),
+        ...(command !== undefined && { command }),
         revision: 0,
         state: 'open',
         createdAt: Date.now(),
         policyRevision: draft.policyRevision,
       };
       draft.decisions.push(decision);
+      refreshBlockers(draft, decision.createdAt);
       return decision;
     });
     return value;
@@ -820,41 +830,63 @@ export class BotService {
         }
       }
       decision.state = state;
+      answerReachesHome(draft, decision, decision.settlement.at);
+      refreshBlockers(draft, decision.settlement.at);
       return { decision, started: true };
     });
     return value;
   }
 
+  /**
+   * Records what settling did: `settled` when the native request was answered
+   * in place, `gone` when nothing waited on it (decisions.ts finishSettlement).
+   */
   async finishDecisionSettlement(
     id: string,
     revision: number,
     eventId: string,
-    result: DecisionResult,
+    callback: 'settled' | 'gone',
   ): Promise<BotDecision> {
     const { value } = await this.mutate((draft) => {
       const decision = findDecision(draft, id);
       checkRevision(revision, { revision: decision.revision });
-      const settlement = decision.settlement;
-      if (decision.state !== 'settling' || settlement?.eventId !== eventId) {
+      if (decision.state !== 'settling' || decision.settlement?.eventId !== eventId) {
         throw new BotMutationError('stale', 'That Bot settlement is no longer current.', {
           revision: decision.revision,
         });
       }
-      if (
-        result === 'grant-issued' &&
-        (settlement.choice.kind !== 'approve' || decision.policyRevision !== draft.policyRevision)
-      ) {
-        throw new BotMutationError('refused', 'Issuing a grant requires a current approval.');
-      }
-      if (result === 'callback-settled' && decision.callbackGone) {
+      if (callback === 'settled' && decision.callbackGone) {
         throw new BotMutationError('refused', 'The native approval callback is gone.');
       }
-      decision.state = settlement.choice.kind === 'deny' ? 'denied' : 'approved';
-      decision.result = result;
-      decision.revision += 1;
+      const now = Date.now();
+      finishSettlement(draft, decision, callback, now);
+      refreshBlockers(draft, now);
       return decision;
     });
     return value;
+  }
+
+  /** A native request whose callback ended before the user answered it. */
+  async requestGone(decisionId: string): Promise<void> {
+    await this.mutate((draft) => {
+      const decision = draft.decisions.find(({ id }) => id === decisionId);
+      if (!decision) return;
+      markCallbackGone(decision);
+      refreshBlockers(draft, Date.now());
+    });
+  }
+
+  /** Spends a child's grant for this exact command; false when none is still eligible. */
+  async spendGrant(chat: string, command: string): Promise<boolean> {
+    const { value } = await this.mutate((draft) => spendGrant(draft, chat, command, Date.now()));
+    return value;
+  }
+
+  /** At boot, before anything dispatches: settles what the last run left mid-decision. */
+  async recoverDecisions(runId: number): Promise<void> {
+    await this.mutate((draft) => {
+      recoverDecisions(draft, Date.now(), runId);
+    });
   }
 
   /** Makes a new segment Home's active one before its session exists, so its id survives a crash. */

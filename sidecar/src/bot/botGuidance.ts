@@ -37,6 +37,13 @@ export function childBrief(
   );
 }
 
+/** Bot's message to its child. Framed, so the child never reads it as the user's words or consent. */
+export function childMessage(text: string, questionId?: string): string {
+  return fromDroidex(
+    questionId ? `Bot answers your question ${questionId}:\n${text}` : `Message from Bot:\n${text}`,
+  );
+}
+
 // Home's prompt comes in layers: the stable role below, then what the user set
 // in Customize, then each turn's input. User messages arrive as the user's own
 // words; everything DROIDEX adds is wrapped in a <droidex> block, so neither a

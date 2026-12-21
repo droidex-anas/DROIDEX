@@ -18,8 +18,13 @@ import {
 } from '../projects/threadWorkspace.js';
 import type { BotHomeHost } from './BotRuntime.js';
 import { botToolSet } from './botMcpServer.js';
-import { isActiveChildIntent, type BotService } from './BotService.js';
-import type { BotChildLaunch, BotIntent, BotRecord } from './botStore.js';
+import type { BotService } from './BotService.js';
+import {
+  isActiveChildIntent,
+  type BotChildLaunch,
+  type BotIntent,
+  type BotRecord,
+} from './botStore.js';
 import { childBrief } from './botGuidance.js';
 
 export interface ChildStartInput {
@@ -236,7 +241,8 @@ export class BotChildLauncher {
       }
 
       const item = bot.commitments.find(({ commitmentId }) => commitmentId === input.commitmentId);
-      if (!item || !['ready', 'running'].includes(item.status))
+      // A commitment waiting on the user's decision can still delegate its other work.
+      if (!item || !['ready', 'running', 'needs-user'].includes(item.status))
         throw new Error('Start a child from a ready or running commitment.');
       if (!isAbsolute(input.workspace) || !bot.delegation.workspaces.includes(input.workspace))
         throw new Error(

@@ -3,10 +3,12 @@ import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
   BOT_DEFAULT_NAME,
+  type BotDecisionChoice,
   type BotHomeSettings,
   type BotSnapshot,
   type BotToolRole,
   type ProviderStatus,
+  type ServerEvent,
 } from '@droidex/protocol';
 import type { AutomationDeliveryReceipt } from '../automations/types.js';
 import { droidexUserDataDir } from '../droidexPaths.js';
@@ -14,10 +16,12 @@ import { errMsg } from '../errors.js';
 import type { LibraryService } from '../library/LibraryService.js';
 import { storedProviderSessionIds, sessionFilePath } from '../history.js';
 import { codexBotSignedIn } from '../providers/codex/CodexProvider.js';
+import type { ProviderApprovalRequest } from '../providers/interactions.js';
 import { droidRunsBot } from '../DroidRuntime.js';
 import { reconcileDelivery, type DeliveryReconciliation } from '../sessionAutomationDelivery.js';
 import type { AutomaticSessionLaunch, SessionCreateCommand } from '../SessionLifecycle.js';
 import type { SessionManager } from '../SessionManager.js';
+import { transcriptEnding } from '../sidebar/transcriptEnding.js';
 import { botToolSet, type BotSessionServe } from './botMcpServer.js';
 import {
   childGuidance,
@@ -28,7 +32,7 @@ import {
   userTurn,
 } from './botGuidance.js';
 import type { BotService } from './BotService.js';
-import type { BotInboxItem, BotRecord } from './botStore.js';
+import { isActiveChildIntent, type BotInboxItem, type BotRecord } from './botStore.js';
 import { BotTimer, nextBotDeadline } from './botTimers.js';
 import { homeToolHandlers } from './botTools.js';
 import {
@@ -38,7 +42,9 @@ import {
   requireChildDispatch,
   requireChildScope,
 } from './childLaunch.js';
+import { recoverChildMessages } from './childMessages.js';
 import { childToolHandlers } from './childTools.js';
+import { BotDecisions, type BotInteractionPort } from './decisions.js';
 
 /** Home runs on the first of these that is signed in, in this order. */
 const HOME_HARNESSES = ['codex', 'claude', 'droid'] as const;
@@ -64,6 +70,10 @@ export interface BotHomeHost {
   ) => Promise<boolean>;
   resume: (appSessionId: string) => Promise<void>;
   stop: (appSessionId: string) => Promise<void>;
+  /** Ends a running turn so a message can go now. */
+  interrupt: (appSessionId: string) => Promise<void>;
+  /** Whether the chat's last turn ended on a prompt it never answered, as a crash leaves one. */
+  endedMidTurn: (appSessionId: string) => Promise<boolean>;
   deliver: (
     appSessionId: string,
     prompt: string,
@@ -106,9 +116,24 @@ export function sessionManagerHomeHost(manager: SessionManager): BotHomeHost {
         await manager.lifecycle.close(id);
       }
     },
+    interrupt: (id) => manager.lifecycle.interrupt(id),
+    endedMidTurn: async (id) =>
+      transcriptEnding(await manager.timeline.tail(id, 40, true)).last === 'prompt',
     deliver: (id, prompt, isCurrent, deliveryId) =>
       manager.lifecycle.deliverScheduled(id, prompt, isCurrent, { deliveryId }),
     reconcile: (id, deliveryId) => reconcileSegment(manager, id, deliveryId),
+  };
+}
+
+/** Bot's side of SessionInteractions: its children's open requests, answered on the user's or Bot's word. */
+export function sessionManagerInteractions(manager: SessionManager): BotInteractionPort {
+  const interactions = manager.projectInteractions;
+  return {
+    pendingApprovals: (id) => interactions.pendingApprovals(id),
+    respondToApproval: (id, requestId, outcome) =>
+      interactions.respondToApproval(id, requestId, outcome, true),
+    isQuestionPending: (id, requestId) => interactions.isQuestionPending(id, requestId),
+    answerQuestion: (id, requestId, answers) => manager.answerQuestion(id, requestId, answers),
   };
 }
 
@@ -218,15 +243,20 @@ export class BotRuntime {
   private turn?: HomeTurn;
   private stopped = false;
   private readonly children: BotChildLauncher;
+  private readonly decisions?: BotDecisions;
+  /** This sidecar run, which holds the native callbacks of the decisions it opens. */
+  private readonly runId = Date.now();
 
   constructor(
     private readonly service: BotService,
     private readonly host: BotHomeHost,
     private readonly library?: LibraryService,
+    interactions?: BotInteractionPort,
   ) {
     this.children = new BotChildLauncher(service, host, () => {
       if (this.stopped) throw new Error('Bot is shutting down.');
     });
+    if (interactions) this.decisions = new BotDecisions(service, interactions, this.runId);
   }
 
   /**
@@ -261,6 +291,63 @@ export class BotRuntime {
     return id;
   }
 
+  /** `bot.decision.settle`: the user's choice, recorded before the request it answers is settled. */
+  async settleDecision(
+    decisionId: string,
+    revision: number,
+    choice: BotDecisionChoice,
+    eventId: string,
+  ) {
+    if (!this.decisions) throw new Error('Bot decisions are unavailable.');
+    await this.start();
+    return this.decisions.settle(decisionId, revision, choice, eventId);
+  }
+
+  /** Before a writer child's step waits on the user, a grant the user issued may let it run once. */
+  consumeGrant(chat: string, approval: ProviderApprovalRequest): Promise<boolean> | undefined {
+    return this.decisions?.consumeGrant(chat, approval);
+  }
+
+  /** Session events: a child's native request becomes a decision; its question reaches Home. */
+  observe(event: ServerEvent): void {
+    const decisions = this.decisions;
+    if (!decisions || this.stopped) return;
+    const failed = (error: unknown) => {
+      console.error('Bot could not route a child request', error);
+    };
+    switch (event.type) {
+      case 'approval.requested': {
+        const { appSessionId, requestId } = event.request;
+        decisions.approvalRequested(appSessionId, requestId).catch(failed);
+        return;
+      }
+      case 'question.requested': {
+        const { question } = event;
+        const commitmentId = decisions.questionAsked(question);
+        if (!commitmentId) return;
+        const asked = question.questions
+          .map(({ question: text, options }) =>
+            options.length
+              ? `${text} (options: ${options.map(({ label }) => label).join(', ')})`
+              : text,
+          )
+          .join(' ');
+        this.notify({
+          source: 'child',
+          commitmentId,
+          text: `Child ${question.appSessionId} asks ${question.requestId}: ${asked} Answer it with chat_message and questionId ${question.requestId}.`,
+        }).catch(failed);
+        return;
+      }
+      case 'interaction.cancelled':
+      case 'question.answered':
+        decisions.requestClosed(event.appSessionId, event.requestId).catch(failed);
+        return;
+      default:
+        return;
+    }
+  }
+
   /** Called after every store commit: the next deadline may have moved. */
   committed(): void {
     this.timer.schedule(this.service.peek(nextBotDeadline));
@@ -285,6 +372,8 @@ export class BotRuntime {
       handlers: homeToolHandlers({
         service: this.service,
         children: this.children,
+        host: this.host,
+        decisions: this.decisions,
         requireCurrent: () => {
           if (this.stopped || this.activeSegment() !== appSessionId) {
             throw new Error('This Home segment is no longer active; nothing was changed.');
@@ -361,8 +450,11 @@ export class BotRuntime {
   }
 
   /**
-   * Settles a delivery a previous run left in flight by its transcript: one
-   * the runtime surely never had is sent again; one it may have had never is.
+   * Settles what a previous run left in flight before anything dispatches. A
+   * Home delivery is settled by its transcript: one the runtime surely never
+   * had is sent again; one it may have had never is. Then decisions, messages
+   * to children and the children themselves. Each step reads the store, so a
+   * second boot finds nothing left to do.
    */
   private async recover(): Promise<void> {
     await this.host.whenSessionsKnown();
@@ -375,6 +467,9 @@ export class BotRuntime {
       );
     }
     await this.service.endHomeTurn();
+    await this.service.recoverDecisions(this.runId);
+    await recoverChildMessages(this.service, this.host);
+    await this.recoverChildren();
     this.recovered = true;
     this.committed();
     if (this.stopped) return;
@@ -391,6 +486,46 @@ export class BotRuntime {
       .catch((error: unknown) => {
         console.error('Bot could not recover child launches', error);
       });
+  }
+
+  /**
+   * A stopped child that is still open is closed. A running child whose turn a
+   * crash cut short ended on a prompt it never answered; Home hears it once,
+   * by key, and decides whether to message it or stop it.
+   */
+  private async recoverChildren(): Promise<void> {
+    const { intents, commitments } = this.service.readRecord();
+    const open = new Set(
+      commitments
+        .filter(({ status }) => !['verified', 'failed', 'cancelled'].includes(status))
+        .map(({ commitmentId }) => commitmentId),
+    );
+    for (const intent of intents) {
+      const child = intent.child;
+      if (!child || this.stopped) continue;
+      const chat = child.appSessionId;
+      try {
+        if (!isActiveChildIntent(intent)) {
+          if (this.host.isLive(chat)) await this.host.stop(chat);
+          continue;
+        }
+        if (intent.state !== 'delivered' || !open.has(child.commitmentId)) continue;
+        const key = `restart:${chat}`;
+        if (this.service.peek(({ inbox }) => inbox.some((item) => item.key === key))) continue;
+        if (!this.host.exists(chat) || !(await this.host.endedMidTurn(chat))) continue;
+        await this.service.queueInboxItem(
+          {
+            source: 'child',
+            commitmentId: child.commitmentId,
+            key,
+            text: `Child ${chat} was working when DROIDEX stopped, so its turn ended without a reply or report. Read it with chat_read, then continue it with chat_message or stop it with chat_stop.`,
+          },
+          Date.now() + COALESCE_MS,
+        );
+      } catch (error) {
+        console.error(`Bot could not recover child ${chat}`, error);
+      }
+    }
   }
 
   private async startSegment(): Promise<string | undefined> {

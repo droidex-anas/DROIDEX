@@ -55,6 +55,7 @@ const library = new LibraryService(droidexUserDataDir());
 // eslint-disable-next-line prefer-const -- assigned once after the canvas boot closure exists.
 let manager: SessionManager;
 let automationManager: AutomationManager | null = null;
+let botRuntime: BotRuntime | undefined;
 const usage = new UsageWorkerClient({
   workerUrl: new URL(
     import.meta.url.endsWith('.ts') ? './usage/usageWorkerLoader.mjs' : './usageWorker.mjs',
@@ -267,6 +268,7 @@ manager = new SessionManager(
   (event) => {
     if (event.type === 'session.created') void usageSessions.queue([event.session.appSessionId]);
     manager.chatLaunches.observe(event);
+    botRuntime?.observe(event);
     whenProjectsOpen((runtime) => {
       runtime.observe(event);
     });
@@ -644,7 +646,6 @@ const outsideSecrets = startOutsideEndpoint(
 // Bot runs only behind its flag until its release slice. At boot it settles
 // what the last run left in flight and keeps queued work moving with Home
 // closed; the bridge's bot.* commands reach `botRuntime` once they are wired.
-let botRuntime: BotRuntime | undefined;
 if (process.env.DROIDEX_BOT === '1') {
   void startBot().catch((error: unknown) => {
     console.error('Bot did not start:', error);
@@ -652,10 +653,8 @@ if (process.env.DROIDEX_BOT === '1') {
 }
 
 async function startBot(): Promise<void> {
-  const [{ BotService }, { BotRuntime, sessionManagerHomeHost }] = await Promise.all([
-    import('./bot/BotService.js'),
-    import('./bot/BotRuntime.js'),
-  ]);
+  const [{ BotService }, { BotRuntime, sessionManagerHomeHost, sessionManagerInteractions }] =
+    await Promise.all([import('./bot/BotService.js'), import('./bot/BotRuntime.js')]);
   const service = await BotService.open(
     droidexHistoryDir(),
     (batch) => {
@@ -665,9 +664,16 @@ async function startBot(): Promise<void> {
     manager.harnessLimits,
   );
   if (shuttingDown) return;
-  const runtime = new BotRuntime(service, sessionManagerHomeHost(manager), library);
+  const runtime = new BotRuntime(
+    service,
+    sessionManagerHomeHost(manager),
+    library,
+    sessionManagerInteractions(manager),
+  );
   botRuntime = runtime;
   manager.serveBot = (appSessionId, role) => runtime.serve(appSessionId, role);
+  manager.projectInteractions.consumeBotGrant = (chat, approval) =>
+    runtime.consumeGrant(chat, approval);
   await runtime.start();
 }
 

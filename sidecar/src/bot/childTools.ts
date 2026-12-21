@@ -6,6 +6,7 @@ import { objectValue } from '../values.js';
 import type { BotToolHandler } from './botMcpServer.js';
 import type { BotService } from './BotService.js';
 import type { BotChildLaunch, BotInboxItem, BotRecord } from './botStore.js';
+import { askQuestionId } from './childMessages.js';
 
 interface ChildToolContext {
   service: BotService;
@@ -94,7 +95,7 @@ export function childToolHandlers(context: ChildToolContext): Record<string, Bot
     ask: checked(async (input, requireCurrent) => {
       const { question, options } = input as unknown as AskInput;
       const key = scopeEffect(child, 'ask', [question, options]);
-      const questionId = `q_${hash(key.actionId).slice(0, 32)}`;
+      const questionId = askQuestionId(key.actionId);
       const text = `Child ${child.appSessionId} asked (${questionId}): ${question}${options ? ` Options: ${options.join(' / ')}.` : ''}`;
       await queue(context, text, key, requireCurrent);
       return { questionId, state: 'queued' };

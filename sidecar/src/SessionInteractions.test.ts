@@ -497,7 +497,7 @@ test('Canvas tools proceed without a card at autonomy off under either harness n
   assert.equal(await removal, 'cancel');
 });
 
-test('a Bot session runs only its own role tools without a card at every autonomy, and Library tools are not its own', async () => {
+test('Bot Home runs only its own role tools at every autonomy and refuses any other step without a card', async () => {
   for (const autonomy of ['off', 'low', 'medium', 'high'] as const) {
     const harness = createInteractionsHarness();
     const home = harness.addLiveSession('home');
@@ -519,14 +519,16 @@ test('a Bot session runs only its own role tools without a card at every autonom
         mcpTools: [{ serverName, toolName }],
       });
     assert.equal(await ask('droidex-bot', 'item_save'), 'proceed_once');
-    // A child's tool, an ordinary chat tool and the Library are not Home's.
-    void ask('droidex-bot', 'report');
-    void ask('droidex-sessions', 'session_list');
-    void ask('droidex-library', 'memory_search');
+    // A child's tool, an ordinary chat tool and the Library are not Home's, and nobody could answer a card.
     assert.deepEqual(
-      approvalRequests(harness.emitted).map((event) => event.request.requestId),
-      ['report', 'session_list', 'memory_search'],
+      await Promise.all([
+        ask('droidex-bot', 'report'),
+        ask('droidex-sessions', 'session_list'),
+        ask('droidex-library', 'memory_search'),
+      ]),
+      ['refuse', 'refuse', 'refuse'],
     );
+    assert.equal(approvalRequests(harness.emitted).length, 0);
   }
 });
 
