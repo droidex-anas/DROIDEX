@@ -10,6 +10,7 @@ export const SESSION_SETTINGS = {
   projectTools: 'session.project-tools:',
   startedBy: 'session.started-by:',
   reportWakes: 'session.report-wakes:',
+  botTools: 'session.bot-tools:',
 };
 
 const summaryColumns = [
@@ -135,7 +136,15 @@ export class HistoryWriteStatements {
   }
 
   writeSummary(summary: SessionSummary): boolean {
-    const { appSessionId, updatedAt, droidProfile, projectTools, startedBy, reportWakes } = summary;
+    const {
+      appSessionId,
+      updatedAt,
+      droidProfile,
+      projectTools,
+      botTools,
+      startedBy,
+      reportWakes,
+    } = summary;
     const profileJson = droidProfile ? JSON.stringify(droidProfile) : null;
     const providerSessionId = summary.providerSessionId ?? appSessionId;
     const providerAliases = JSON.stringify(summary.compactedFromProviderSessionIds ?? []);
@@ -188,10 +197,13 @@ export class HistoryWriteStatements {
       projectTools: toolsScope,
       startedBy: starterScope,
       reportWakes: wakesScope,
+      botTools: botToolsScope,
     } = SESSION_SETTINGS;
     if (profileJson) this.saveSetting.run(profileScope + appSessionId, profileJson, updatedAt, 0);
     if (projectTools)
       this.saveSetting.run(toolsScope + appSessionId, JSON.stringify(projectTools), updatedAt, 0);
+    if (botTools)
+      this.saveSetting.run(botToolsScope + appSessionId, JSON.stringify(botTools), updatedAt, 0);
     if (startedBy)
       this.saveSetting.run(starterScope + appSessionId, JSON.stringify(startedBy), updatedAt, 1);
     if (reportWakes !== undefined)

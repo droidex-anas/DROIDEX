@@ -2,6 +2,7 @@ import type { PrAutoFixSet } from './pullRequests.js';
 import type { CanvasCommand } from './canvas.js';
 import type { ProjectCommand } from './projects.js';
 import type { AutomationBridgeCommand } from './automations.js';
+import type { BotCommand } from './bot.js';
 import type { LibraryCommand } from './library.js';
 import type { McpClientCommand } from './mcp.js';
 import type {
@@ -39,6 +40,7 @@ export type ClientCommand =
   | PrAutoFixSet
   | { type: 'pr_autofix.check'; appSessionId: string }
   | AutomationBridgeCommand
+  | BotCommand
   | LibraryCommand
   | McpClientCommand
   | { type: 'connect'; apiKey?: string }

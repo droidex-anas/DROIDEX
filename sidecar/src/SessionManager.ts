@@ -24,6 +24,7 @@ import { tmpdir } from 'node:os';
 import { isRecord, OUTSIDE_CHATS_SERVER, OUTSIDE_SECRETS_SERVER } from '@droidex/protocol';
 import type {
   AutomationBridgeCommand,
+  BotCommand,
   CanvasCommand,
   LibraryCommand,
   ProjectCommand,
@@ -342,6 +343,7 @@ const nextChildSessionId = () => `child-${randomUUID()}`;
 const mcpSettingsCwd = (cwd?: string): string => (cwd === undefined || cwd === '' ? tmpdir() : cwd);
 
 type UpstreamCommand =
+  | BotCommand
   | CanvasCommand
   | LibraryCommand
   | ProjectCommand
