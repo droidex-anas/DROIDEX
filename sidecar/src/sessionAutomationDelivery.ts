@@ -26,9 +26,10 @@ export interface ScheduledTurnDelivery {
   /** True once a Stop landed for the target chat after this delivery began. */
   wasStopped?: () => boolean;
   accepted: () => void;
-  /** 'stale' and 'failed' decline dispatch; 'stopped' cancels because a Stop
-      landed before dispatch; 'unknown' requires review because the runtime may
-      have consumed the prompt without acknowledging it. */
+  /** 'stale' and 'failed' decline dispatch; 'stopped' declines because a Stop
+      landed before dispatch (cancels receipted deliveries, reports target busy
+      to ordinary callers unless they withdrew); 'unknown' requires review
+      because the runtime may have consumed the prompt without acknowledging it. */
   declined: (reason: 'stale' | 'failed' | 'stopped' | 'unknown') => void;
 }
 
@@ -120,7 +121,8 @@ export async function deliverScheduledMessage(
     live = d.registry.getLive(appSessionId);
     if (live?.summary.providerSessionId !== (historical.providerSessionId ?? appSessionId))
       return refusal();
-    if (stopped()) return { status: 'cancelled' };
+    if (stopped())
+      return deliveryId ? { status: 'cancelled' } : { status: 'busy', retryOn: 'target' };
   }
   const captured = live;
   const provider = live.session;
@@ -132,7 +134,8 @@ export async function deliverScheduledMessage(
   if (isBusy(live, d)) return { status: 'busy', retryOn: 'target' };
   const settingsApplied = await d.applyPendingSessionSettings(appSessionId);
   if (!current()) return refusal();
-  if (stopped() || captured.turn.interrupting) return { status: 'cancelled' };
+  if (stopped() || captured.turn.interrupting)
+    return deliveryId ? { status: 'cancelled' } : { status: 'busy', retryOn: 'target' };
   if (!settingsApplied)
     return { status: 'unavailable', error: 'Could not apply the target session settings.' };
   if (isBusy(live, d)) return { status: 'busy', retryOn: 'target' };
@@ -185,7 +188,10 @@ export async function dispatchTurn(
   );
   const outcome = await acknowledgement;
   if (outcome === 'accepted') return { status: 'accepted', settled };
-  if (outcome === 'stopped') return { status: 'cancelled' };
+  if (outcome === 'stopped')
+    return deliveryId || !isCurrent()
+      ? { status: 'cancelled' }
+      : { status: 'busy', retryOn: 'target' };
   if (outcome !== 'unknown' && !isCurrent()) return { status: 'cancelled' };
   // The recipient changed under the delivery; it waits for that recipient.
   if (outcome === 'stale') return { status: 'busy', retryOn: 'target' };
