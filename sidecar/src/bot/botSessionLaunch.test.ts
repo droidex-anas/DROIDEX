@@ -45,8 +45,8 @@ test('a Bot session opens its servers and harness with its role on create and on
       { ...createCommand(), sessionPurpose: 'bot' },
       { firstTurn: homeTurn, botTools: botToolSet('home') },
     ],
-    [createCommand(), { startedBy: starter, botTools: botToolSet('reader') }],
-    [createCommand(), { startedBy: starter, botTools: botToolSet('writer') }],
+    [createCommand(), { startedBy: starter, firstTurn: homeTurn, botTools: botToolSet('reader') }],
+    [createCommand(), { startedBy: starter, firstTurn: homeTurn, botTools: botToolSet('writer') }],
   ];
   for (const [command, launch] of launches) {
     const { h, served, opened } = launchHarness();

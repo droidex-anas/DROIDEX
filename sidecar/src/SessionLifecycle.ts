@@ -140,6 +140,8 @@ export interface StartedLocalMcpResources {
   botTools?: BotToolSet;
   /** Set for a Bot session: the system prompt Bot gives it. */
   guidance?: string;
+  /** Bot child workspace and authority check, after MCP setup and before provider open. */
+  validateWorkspace?: (cwd: string) => Promise<void>;
   retainWorkerPorts?: () => Promise<WorkerPortUse | undefined>;
 }
 /**
@@ -155,7 +157,11 @@ interface FirstTurn {
 }
 
 export type AutomaticSessionLaunch = (
-  | { firstTurn: FirstTurn; startedBy?: never; checkStarter?: never }
+  | {
+      firstTurn: FirstTurn;
+      startedBy?: Extract<SessionSummary['startedBy'], { by: 'bot' }>;
+      checkStarter?: never;
+    }
   | {
       firstTurn?: never;
       startedBy: NonNullable<SessionSummary['startedBy']>;
@@ -732,6 +738,7 @@ export class SessionLifecycle {
       this.requireOpenAdmission();
       const mcp = await d.startLocalMcpServers(ref, launch.kind, appCwd);
       pendingMcpServers = mcp.servers;
+      if (mcp.validateWorkspace) await mcp.validateWorkspace(appCwd);
       this.requireOpenAdmission();
       workerPorts = await mcp.retainWorkerPorts?.();
       this.requireOpenAdmission();
@@ -797,6 +804,7 @@ export class SessionLifecycle {
       });
       // Commit dependent ownership before the provider can execute its first task.
       await d.beforeFirstTurn?.(summary, command.clientRef, command.canvas, admission);
+      if (mcp.validateWorkspace) await mcp.validateWorkspace(appCwd);
       const firstPrompt = firstTurn?.prompt();
       if (firstTurn && !firstPrompt?.trim())
         throw new Error('This chat opened without its first prompt.');
@@ -1236,6 +1244,7 @@ export class SessionLifecycle {
       const kind = requireProviderKind(historical?.provider);
       const mcp = await d.startLocalMcpServers(ref, kind, historical?.cwd);
       pendingMcpServers = mcp.servers;
+      if (mcp.validateWorkspace) await mcp.validateWorkspace(historical?.cwd ?? '');
       const projectTools = mcp.projectRole && projectToolSet(mcp.projectRole);
       // A Codex thread keeps the tools it started with, even after its Project
       // is archived or deleted; with another set it would act on the Project
@@ -1289,6 +1298,7 @@ export class SessionLifecycle {
       });
       // A closed settings write must settle before registration changes its target.
       await d.waitForSettingsMutations?.(appSessionId);
+      if (mcp.validateWorkspace) await mcp.validateWorkspace(historical?.cwd ?? '');
       requireCurrentResume();
       const projectedSummary = this.projectResumedSummary(appSessionId, summary, projectTools);
       const liveSession = createLiveSession(

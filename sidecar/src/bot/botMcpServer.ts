@@ -186,12 +186,32 @@ const REQUEST_GATE = declare(
   'Ask the user to allow an action that leaves your worktree, such as a merge, deploy or publish.',
   { action: text(200), command: text(2_000).optional(), reason: text(1_000) },
 );
+const CHILD_ARTIFACT_SAVE = declare(
+  'artifact_save',
+  'Save an output for this commitment in the Library. Pass content or an absolute workspace path. To add a version, pass both artifactId and expectedVersion.',
+  {
+    title: text(200),
+    kind: z.enum(['doc', 'table', 'image', 'file', 'change']).optional(),
+    content: z.string().min(1).max(200_000).optional(),
+    path: text(4_096).optional(),
+    artifactId: text(200).optional(),
+    expectedVersion: z.number().int().positive().optional(),
+  },
+);
+const CHILD_ARTIFACT_READ = declare(
+  'artifact_read',
+  'Read an exact Library output version belonging to your commitment.',
+  {
+    artifactId: text(200),
+    version: z.number().int().positive(),
+  },
+);
 
 // A reader runs read-only, so a gate it asked for could never run.
 const MANIFESTS: Record<BotToolRole, readonly BotToolDeclaration[]> = {
   home: HOME_TOOLS,
-  reader: [REPORT, ASK],
-  writer: [REPORT, ASK, REQUEST_GATE],
+  reader: [REPORT, ASK, CHILD_ARTIFACT_SAVE, CHILD_ARTIFACT_READ],
+  writer: [REPORT, ASK, REQUEST_GATE, CHILD_ARTIFACT_SAVE, CHILD_ARTIFACT_READ],
 };
 
 /** The tool set `declaration` hashes to for `role`: every field of it, as sent. */
@@ -264,7 +284,10 @@ export function shouldAutoApproveBotTool(
   return MANIFESTS[role].some(({ name }) => name === split.toolName);
 }
 
-export type BotToolHandler = (input: Record<string, unknown>) => Promise<object>;
+export type BotToolHandler = (
+  input: Record<string, unknown>,
+  requireRuntime?: () => void,
+) => Promise<object>;
 
 /**
  * The droidex-bot server for one role. Every declaration is served; a tool
@@ -302,6 +325,7 @@ export function createBotMcpServer(
 export interface BotSessionServe {
   guidance: string;
   handlers: Partial<Record<string, BotToolHandler>>;
+  validateWorkspace?: (cwd: string) => Promise<void>;
 }
 
 /** Bot's answer to a session opening: what it serves, or a throw when that session may not open. */
@@ -316,7 +340,7 @@ export type ServeBotSession = (appSessionId: string, role: BotToolRole) => BotSe
  * contain a Bot role so far.
  */
 export async function startBotSessionMcp(
-  ref: { id: string; botTools?: BotToolSet },
+  ref: { id: string; botTools?: BotToolSet; isCurrent?: () => boolean },
   kind: ProviderKind,
   startListeners: (servers: SdkMcpServer[]) => Promise<StartedLocalMcpResources>,
   serve: ServeBotSession | undefined,
@@ -325,16 +349,31 @@ export async function startBotSessionMcp(
   if (!botTools) throw new Error('This Bot chat has no Bot role, so it was not opened.');
   const role = botToolRole(botTools);
   if (!role) throw new Error(`Unknown Bot tool set ${botTools}.`);
+  if (role !== 'home' && !isCurrentBotToolSet(botTools))
+    throw new Error(
+      'This Bot child uses a different tool set. Open a new assignment with the current tools.',
+    );
   if (kind !== 'claude' && kind !== 'codex')
     throw new Error(`A Bot chat runs on Claude Code or Codex, not ${kind}.`);
   if (!serve) throw new Error('Bot is not running, so this Bot chat was not opened.');
-  const { guidance, handlers } = serve(ref.id, role);
-  const server = createBotMcpServer(role, handlers);
+  const { guidance, handlers, validateWorkspace } = serve(ref.id, role);
+  const requireRuntime = () => {
+    if (ref.isCurrent && !ref.isCurrent()) throw new Error('This Bot runtime is no longer active.');
+  };
+  const currentHandlers: Partial<Record<string, BotToolHandler>> = {};
+  for (const [name, handler] of Object.entries(handlers)) {
+    if (!handler) continue;
+    currentHandlers[name] = (input) => {
+      requireRuntime();
+      return handler(input, requireRuntime);
+    };
+  }
+  const server = createBotMcpServer(role, currentHandlers);
   const started =
     kind === 'codex'
       ? { servers: [], configs: [], inAppServers: [server] }
       : await startListeners([server]);
-  return { ...started, botTools, guidance };
+  return { ...started, botTools, guidance, validateWorkspace };
 }
 
 // The codes are the Bot result codes; a handler that threw has none.

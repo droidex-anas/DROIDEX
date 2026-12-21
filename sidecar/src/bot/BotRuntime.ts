@@ -11,17 +11,33 @@ import {
 import type { AutomationDeliveryReceipt } from '../automations/types.js';
 import { droidexUserDataDir } from '../droidexPaths.js';
 import { errMsg } from '../errors.js';
+import type { LibraryService } from '../library/LibraryService.js';
 import { storedProviderSessionIds, sessionFilePath } from '../history.js';
 import { codexBotSignedIn } from '../providers/codex/CodexProvider.js';
 import { reconcileDelivery, type DeliveryReconciliation } from '../sessionAutomationDelivery.js';
 import type { AutomaticSessionLaunch, SessionCreateCommand } from '../SessionLifecycle.js';
 import type { SessionManager } from '../SessionManager.js';
 import { botToolSet, type BotSessionServe } from './botMcpServer.js';
-import { homeGuidance, inboxDigest, settingsKey, settingsNotice, userTurn } from './botGuidance.js';
+import {
+  childGuidance,
+  homeGuidance,
+  inboxDigest,
+  settingsKey,
+  settingsNotice,
+  userTurn,
+} from './botGuidance.js';
 import type { BotService } from './BotService.js';
 import type { BotInboxItem, BotRecord } from './botStore.js';
 import { BotTimer, nextBotDeadline } from './botTimers.js';
 import { homeToolHandlers } from './botTools.js';
+import {
+  BotChildLauncher,
+  checkChildWorkspace,
+  childRole,
+  requireChildDispatch,
+  requireChildScope,
+} from './childLaunch.js';
+import { childToolHandlers } from './childTools.js';
 
 /** Home runs on the first of these that is signed in, in this order. */
 const HOME_HARNESSES = ['codex', 'claude'] as const;
@@ -70,7 +86,10 @@ export function sessionManagerHomeHost(manager: SessionManager): BotHomeHost {
     exists: (id) =>
       manager.sessionSummary(id) !== undefined || manager.registry.hasPersistedSession(id),
     isLive: (id) => manager.registry.getLive(id) !== undefined,
-    create: (command, id, launch) => manager.lifecycle.createAutomatic(command, id, launch),
+    create: (command, id, launch) =>
+      launch.startedBy?.by === 'bot'
+        ? manager.chatLaunches.createBotChild(command, id, launch)
+        : manager.lifecycle.createAutomatic(command, id, launch),
     resume: async (id) => {
       await manager.lifecycle.resume(id, true);
     },
@@ -185,11 +204,17 @@ export class BotRuntime {
   private pending = false;
   private turn?: HomeTurn;
   private stopped = false;
+  private readonly children: BotChildLauncher;
 
   constructor(
     private readonly service: BotService,
     private readonly host: BotHomeHost,
-  ) {}
+    private readonly library?: LibraryService,
+  ) {
+    this.children = new BotChildLauncher(service, host, () => {
+      if (this.stopped) throw new Error('Bot is shutting down.');
+    });
+  }
 
   /**
    * At boot, before anything is delivered: settles what the last run left in
@@ -236,7 +261,7 @@ export class BotRuntime {
 
   /** What a Bot session opens with. Only Home's active segment opens, on create or resume. */
   serve(appSessionId: string, role: BotToolRole): BotSessionServe {
-    if (role !== 'home') throw new Error('Bot child chats are not available yet.');
+    if (role !== 'home') return this.serveChild(appSessionId, role);
     const bot = this.service.readRecord();
     if (bot.home.activeAppSessionId !== appSessionId) {
       throw new Error('This Bot Home segment is no longer active, so it was not opened.');
@@ -246,12 +271,64 @@ export class BotRuntime {
       guidance: homeGuidance(bot),
       handlers: homeToolHandlers({
         service: this.service,
+        children: this.children,
         requireCurrent: () => {
           if (this.stopped || this.activeSegment() !== appSessionId) {
             throw new Error('This Home segment is no longer active; nothing was changed.');
           }
         },
         turn: () => (this.turn?.segment === appSessionId ? this.turn : undefined),
+      }),
+    };
+  }
+
+  private serveChild(appSessionId: string, role: Exclude<BotToolRole, 'home'>): BotSessionServe {
+    const binding = () =>
+      this.service.peek(({ intents }) =>
+        intents.find(({ child }) => child?.appSessionId === appSessionId),
+      );
+    const child = binding()?.child;
+    if (!child || childRole(child.kind) !== role)
+      throw new Error('This chat has no owned Bot child binding for its tool role.');
+    const requireCurrent = () => {
+      const current = binding();
+      if (
+        this.stopped ||
+        current?.child?.epoch !== child.epoch ||
+        current.state === 'cancelled' ||
+        current.state === 'failed' ||
+        current.state === 'refused'
+      ) {
+        throw new Error('This Bot child binding is no longer active.');
+      }
+      this.service.peek((bot) => {
+        requireChildScope(bot, child);
+      });
+    };
+    requireCurrent();
+    const checkWorkspace = async () => {
+      await checkChildWorkspace(child);
+      requireCurrent();
+    };
+    return {
+      guidance: childGuidance(role),
+      validateWorkspace: async (cwd) => {
+        if (cwd !== child.workspace.cwd)
+          throw new Error('This Bot child can open only in its reserved worktree.');
+        await checkWorkspace();
+        this.service.peek((bot) => {
+          requireChildDispatch(bot, child);
+        });
+      },
+      handlers: childToolHandlers({
+        service: this.service,
+        library: this.library,
+        child,
+        requireCurrent,
+        checkWorkspace,
+        wake: () => {
+          this.wake();
+        },
       }),
     };
   }
@@ -285,6 +362,15 @@ export class BotRuntime {
       );
     }
     await this.service.endHomeTurn();
+    await this.children.recover(async (child, error) => {
+      if (this.stopped) return;
+      await this.notify({
+        source: 'child',
+        commitmentId: child.commitmentId,
+        key: `launch:${child.appSessionId}`,
+        text: `Child ${child.appSessionId} could not resume its launch. ${errMsg(error)}`,
+      });
+    });
     this.recovered = true;
     this.committed();
   }

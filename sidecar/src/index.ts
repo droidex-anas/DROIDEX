@@ -665,7 +665,7 @@ async function startBot(): Promise<void> {
     manager.harnessLimits,
   );
   if (shuttingDown) return;
-  const runtime = new BotRuntime(service, sessionManagerHomeHost(manager));
+  const runtime = new BotRuntime(service, sessionManagerHomeHost(manager), library);
   botRuntime = runtime;
   manager.serveBot = (appSessionId, role) => runtime.serve(appSessionId, role);
   await runtime.start();

@@ -4,6 +4,7 @@ import type {
   BotCommand,
   BotDecisionChoice,
   BotEvent,
+  BotFileRef,
   BotLogin,
   BotServerEvent,
   BotSnapshot,
@@ -18,6 +19,7 @@ import {
   decisionView,
   newBotRecord,
   type BotCommitment,
+  type BotChildLaunch,
   type BotDecision,
   type BotHomeDelivery,
   type BotHomeSegment,
@@ -500,6 +502,7 @@ export class BotService {
   async reserveEffect(
     key: EffectKey,
     destination?: BotIntent['destination'],
+    requireCurrent?: () => void,
   ): Promise<{ intent: BotIntent; created: boolean }> {
     const intent: BotIntent = {
       actionId: key.actionId,
@@ -508,10 +511,42 @@ export class BotService {
       ...(destination !== undefined && { destination: structuredClone(destination) }),
     };
     const { value } = await this.mutate((draft) => {
+      requireCurrent?.();
       const existing = findIntent(draft, intent);
       if (existing) return { intent: existing, created: false };
       draft.intents.push(intent);
       return { intent, created: true };
+    });
+    return value;
+  }
+
+  async reserveChild(key: EffectKey, child: BotChildLaunch, requireCurrent: () => void) {
+    const { value } = await this.mutate((draft) => {
+      requireCurrent();
+      const existing = findIntent(draft, key);
+      if (existing) return existing;
+      const commitment = draft.commitments.find((item) => item.commitmentId === child.commitmentId);
+      if (
+        !commitment ||
+        draft.paused ||
+        !['ready', 'running'].includes(commitment.status) ||
+        child.policyRevision !== draft.delegation.revision
+      ) {
+        throw new BotMutationError(
+          'stale',
+          'The commitment or delegation policy changed. Check it before starting a child.',
+        );
+      }
+      const intent: BotIntent = { ...key, state: 'queued', child: structuredClone(child) };
+      draft.intents.push(intent);
+      commitment.criteriaFrozenAt ??= commitment.revision;
+      if (commitment.status === 'ready') {
+        commitment.status = 'running';
+        commitment.preview = 'Child launch queued.';
+        commitment.changedAt = Date.now();
+        commitment.revision += 1;
+      }
+      return intent;
     });
     return value;
   }
@@ -538,25 +573,50 @@ export class BotService {
     return value;
   }
 
+  async recordChildArtifact(
+    key: EffectKey,
+    commitmentId: string,
+    ref: Extract<BotFileRef, { kind: 'library' }>,
+  ): Promise<void> {
+    await this.mutate((draft) => {
+      const intent = findIntent(draft, key);
+      const item = draft.commitments.find((entry) => entry.commitmentId === commitmentId);
+      if (!intent || !item)
+        throw new Error('The Bot artifact has no saved destination or commitment.');
+      if (intent.state === 'delivered' && isDeepStrictEqual(intent.result, ref)) return;
+      if (intent.state !== 'queued')
+        throw new Error('The Bot artifact already has another receipt.');
+      intent.state = 'delivered';
+      intent.result = ref;
+      if (item.outputs.some((output) => isDeepStrictEqual(output, ref))) return;
+      item.outputs.push(ref);
+      item.revision += 1;
+      item.changedAt = Date.now();
+    });
+  }
+
   async admit(
     login: BotLogin,
     input?: BotAdmissionSample | { pool?: BotDroidPool },
+    requireCurrent?: () => void,
   ): Promise<BotAdmissionOutcome> {
     const key = loginKey(login);
     if (input !== undefined && 'kind' in input) {
-      return this.commitAdmission(key, structuredClone(input));
+      return this.commitAdmission(key, structuredClone(input), requireCurrent);
     }
     if (this.bot.paused) return 'paused';
     const pool = input?.pool ?? 'standard';
     const row = await this.readQuotaRow(login, key, pool);
-    return this.commitAdmission(key, admissionSampleFromLimitRow(row, pool));
+    return this.commitAdmission(key, admissionSampleFromLimitRow(row, pool), requireCurrent);
   }
 
   private async commitAdmission(
     key: string,
     reading: BotAdmissionSample,
+    requireCurrent?: () => void,
   ): Promise<BotAdmissionOutcome> {
     const { value } = await this.mutate((draft) => {
+      requireCurrent?.();
       if (draft.paused) return 'paused';
       const now = Date.now();
       const lastAdmittedAt = draft.admission.lastAdmittedAt[key];
@@ -609,10 +669,21 @@ export class BotService {
 
   async openDecision(
     input: Pick<BotDecision, 'id' | 'commitmentId' | 'subject' | 'gate' | 'bindingEpoch'>,
+    requireCurrent?: () => void,
   ): Promise<BotDecision> {
     const { id, commitmentId, subject, gate, bindingEpoch } = structuredClone(input);
     const { value } = await this.mutate((draft) => {
-      if (draft.decisions.some((item) => item.id === id)) {
+      requireCurrent?.();
+      const existing = draft.decisions.find((item) => item.id === id);
+      if (existing) {
+        if (
+          requireCurrent &&
+          existing.commitmentId === commitmentId &&
+          existing.bindingEpoch === bindingEpoch &&
+          existing.gate === gate &&
+          isDeepStrictEqual(existing.subject, subject)
+        )
+          return existing;
         throw new BotMutationError('refused', 'That Bot decision already exists.');
       }
       if (!draft.commitments.some((item) => item.commitmentId === commitmentId)) {
@@ -748,17 +819,23 @@ export class BotService {
   async queueInboxItem(
     item: Omit<BotInboxItem, 'id' | 'at'>,
     coalesceUntil: number,
+    effect?: { key: EffectKey; requireCurrent: () => void },
   ): Promise<string> {
     const queued = { ...structuredClone(item), id: randomUUID(), at: Date.now() };
-    await this.mutate((draft) => {
+    const { value } = await this.mutate((draft) => {
+      effect?.requireCurrent();
+      const existing = effect && findIntent(draft, effect.key)?.result;
+      if (typeof existing === 'string') return existing;
       const claimed = new Set(draft.delivery?.itemIds);
       draft.inbox = draft.inbox.filter(
         ({ id, key }) => queued.key === undefined || key !== queued.key || claimed.has(id),
       );
       draft.inbox.push(queued);
       draft.inboxAt = Math.max(draft.inboxAt ?? 0, coalesceUntil);
+      if (effect) draft.intents.push({ ...effect.key, state: 'delivered', result: queued.id });
+      return queued.id;
     });
-    return queued.id;
+    return value;
   }
 
   /**

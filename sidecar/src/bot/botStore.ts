@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
   BOT_COMMITMENT_ID,
+  BOT_CHILD_KINDS,
   BOT_INSTRUCTIONS_LIMIT,
   BOT_RECEIPT_STATES,
   type BotActivityRow,
@@ -11,6 +12,7 @@ import {
 import {
   botActivityRowSchema,
   botDecisionViewSchema,
+  botHomeSettingsSchema,
   botLoginSchema,
   botSnapshotSchema,
 } from '@droidex/protocol/wire';
@@ -123,6 +125,31 @@ const json: z.ZodType<Json> = z.lazy(() =>
   z.union([z.null(), z.boolean(), z.number().finite(), z.string(), z.array(json), z.record(json)]),
 );
 
+const childLaunchSchema = z
+  .object({
+    appSessionId: z.string().uuid(),
+    commitmentId: z.string().regex(BOT_COMMITMENT_ID),
+    kind: z.enum(BOT_CHILD_KINDS),
+    settings: botHomeSettingsSchema,
+    manifest: z.string(),
+    workspaceGrant: z.string(),
+    policyRevision: counter,
+    epoch: counter,
+    workspace: z
+      .object({
+        root: z.string(),
+        cwd: z.string(),
+        branch: z.string(),
+        baseCommit: z.string(),
+      })
+      .strict(),
+    title: z.string(),
+    prompt: z.string(),
+  })
+  .strict();
+
+export type BotChildLaunch = z.infer<typeof childLaunchSchema>;
+
 const intentSchema = z
   .object({
     actionId: z.string().min(1),
@@ -130,6 +157,7 @@ const intentSchema = z
     state: z.enum(BOT_RECEIPT_STATES),
     destination: json.optional(),
     result: json.optional(),
+    child: childLaunchSchema.optional(),
   })
   .strict();
 
