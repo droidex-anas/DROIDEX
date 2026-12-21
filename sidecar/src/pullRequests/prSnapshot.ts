@@ -379,6 +379,7 @@ export interface RequiredChecksEvaluation {
   failing: string[];
   missing: string[];
   checks: RequiredCheck[];
+  headChanged?: boolean;
   note?: string;
 }
 
@@ -392,6 +393,7 @@ const headCheckRunSchema = z.object({
   isRequired: z.boolean().optional(),
   checkSuite: z
     .object({
+      app: z.object({ databaseId: z.number().int().nullable().optional() }).nullish(),
       workflowRun: z
         .object({ workflow: z.object({ name: z.string().optional() }).nullish() })
         .nullish(),
@@ -481,7 +483,7 @@ const headChecksQuery = `query($owner:String!,$repo:String!,$number:Int!,$after:
  commits(last:1){nodes{commit{oid statusCheckRollup{state contexts(first:100,after:$after){
  pageInfo{hasNextPage endCursor}
  nodes{__typename
- ... on CheckRun{name status conclusion startedAt detailsUrl isRequired(pullRequestNumber:$number) checkSuite{workflowRun{workflow{name}}}}
+ ... on CheckRun{name status conclusion startedAt detailsUrl isRequired(pullRequestNumber:$number) checkSuite{app{databaseId} workflowRun{workflow{name}}}}
  ... on StatusContext{context state targetUrl isRequired(pullRequestNumber:$number)}
  }}}}}}
  }}}`;
@@ -490,6 +492,12 @@ function nodeWorkflowName(node: HeadContextNode): string | undefined {
   return node.__typename === 'CheckRun'
     ? (node.checkSuite?.workflowRun?.workflow?.name ?? undefined)
     : undefined;
+}
+
+function nodeAppId(node: HeadContextNode): number | undefined {
+  if (node.__typename !== 'CheckRun') return undefined;
+  const id = node.checkSuite?.app?.databaseId;
+  return typeof id === 'number' && id > 0 ? id : undefined;
 }
 
 function nodeName(node: HeadContextNode): string {
@@ -512,7 +520,7 @@ function deduplicateHeadContexts(nodes: readonly HeadContextNode[]): HeadContext
     const identity = JSON.stringify(
       node.__typename === 'StatusContext'
         ? ['status', node.context]
-        : ['check', nodeWorkflowName(node) ?? '', node.name],
+        : ['check', nodeAppId(node) ?? '', nodeWorkflowName(node) ?? '', node.name],
     );
     const prior = latest.get(identity);
     if (
@@ -556,7 +564,19 @@ function classifyHeadContext(node: HeadContextNode): RequiredCheck {
   return { ...base, state: conclusion || 'UNKNOWN', bucket: 'unknown' };
 }
 
-function unknownChecks(head: string, note: string): RequiredChecksEvaluation {
+const RULES_PER_PAGE = 100;
+const MAX_RULE_PAGES = 20;
+
+interface RequiredCheckSpec {
+  context: string;
+  integrationId?: number;
+}
+
+function unknownChecks(
+  head: string,
+  note: string,
+  options?: { headChanged?: boolean },
+): RequiredChecksEvaluation {
   return {
     status: 'unknown',
     head,
@@ -567,55 +587,39 @@ function unknownChecks(head: string, note: string): RequiredChecksEvaluation {
     failing: [],
     missing: [],
     checks: [],
+    ...(options?.headChanged && { headChanged: true }),
     note,
-  };
-}
-
-function evaluateClosedRollup(
-  head: string,
-  counts: PrSnapshot['counts'],
-): RequiredChecksEvaluation {
-  const total = counts.passed + counts.failed + counts.pending;
-  if (total === 0) {
-    return {
-      status: 'empty',
-      head,
-      passed: 0,
-      failed: 0,
-      pending: 0,
-      total: 0,
-      failing: [],
-      missing: [],
-      checks: [],
-      note: 'status check rollup is empty',
-    };
-  }
-  const status = counts.failed > 0 ? 'failed' : counts.pending > 0 ? 'pending' : 'passed';
-  return {
-    status,
-    head,
-    passed: counts.passed,
-    failed: counts.failed,
-    pending: counts.pending,
-    total,
-    failing: [...counts.failing],
-    missing: [],
-    checks: [],
   };
 }
 
 function evaluateAuthoritativeHeadChecks(
   head: string,
-  configuredRequired: readonly string[],
+  configuredRequired: readonly RequiredCheckSpec[],
   nodes: readonly HeadContextNode[],
 ): RequiredChecksEvaluation {
   const latest = deduplicateHeadContexts(nodes);
-  const requiredNames = new Set<string>(configuredRequired);
-  for (const node of latest) {
-    if (node.isRequired === true) requiredNames.add(nodeName(node));
+  const specMap = new Map<string, RequiredCheckSpec>();
+  const configuredNames = new Set<string>();
+  const integrationIdsByContext = new Map<string, Set<number>>();
+  for (const spec of configuredRequired) {
+    const key = JSON.stringify([spec.context, spec.integrationId ?? null]);
+    specMap.set(key, spec);
+    configuredNames.add(spec.context);
+    if (spec.integrationId !== undefined) {
+      const ids = integrationIdsByContext.get(spec.context) ?? new Set<number>();
+      ids.add(spec.integrationId);
+      integrationIdsByContext.set(spec.context, ids);
+    }
   }
+  for (const node of latest) {
+    const name = nodeName(node);
+    if (node.isRequired === true && !configuredNames.has(name)) {
+      specMap.set(JSON.stringify([name, null]), { context: name });
+    }
+  }
+  const requiredSpecs = [...specMap.values()];
 
-  if (requiredNames.size === 0) {
+  if (requiredSpecs.length === 0) {
     if (latest.length === 0) {
       return {
         status: 'empty',
@@ -684,25 +688,46 @@ function evaluateAuthoritativeHeadChecks(
   const missing: string[] = [];
   const checks: RequiredCheck[] = [];
 
-  for (const requiredName of requiredNames) {
-    const allMatches = latest.filter((node) => nodeName(node) === requiredName);
-    const flagged = allMatches.filter((node) => node.isRequired === true);
-    const matches = flagged.length > 0 ? flagged : allMatches;
+  for (const spec of requiredSpecs) {
+    // Only checks GitHub marks as required for this PR can satisfy a configured rule;
+    // when a ruleset pins an integration_id, CheckRuns must also match that GitHub App.
+    const requiredMatches = latest.filter(
+      (node) => nodeName(node) === spec.context && node.isRequired === true,
+    );
+    let matches: HeadContextNode[];
+    if (spec.integrationId !== undefined) {
+      const ambiguousStatus = (integrationIdsByContext.get(spec.context)?.size ?? 0) > 1;
+      const checkRunMatches = requiredMatches.filter(
+        (node) => node.__typename === 'CheckRun' && nodeAppId(node) === spec.integrationId,
+      );
+      const statusMatches = requiredMatches.filter((node) => node.__typename === 'StatusContext');
+      if (checkRunMatches.length > 0) {
+        matches = checkRunMatches;
+      } else if (statusMatches.length > 0 && ambiguousStatus) {
+        unrecognized = true;
+        continue;
+      } else {
+        matches = statusMatches;
+      }
+    } else {
+      matches = requiredMatches;
+    }
+
     if (matches.length === 0) {
       pending += 1;
-      if (missing.length < 10) missing.push(requiredName);
-      checks.push({ name: requiredName, state: 'MISSING', bucket: 'pending' });
+      if (missing.length < 10) missing.push(spec.context);
+      checks.push({ name: spec.context, state: 'MISSING', bucket: 'pending' });
       continue;
     }
     const classified = matches.map(classifyHeadContext);
     checks.push(...classified);
     if (classified.some((c) => c.bucket === 'fail')) {
       failed += 1;
-      if (failing.length < 10) failing.push(requiredName);
+      if (failing.length < 10) failing.push(spec.context);
     } else if (classified.some((c) => c.bucket === 'pending')) {
       pending += 1;
       if (classified.some((c) => c.state === 'EXPECTED') && missing.length < 10) {
-        missing.push(requiredName);
+        missing.push(spec.context);
       }
     } else if (classified.some((c) => c.bucket === 'unknown')) {
       unrecognized = true;
@@ -711,7 +736,7 @@ function evaluateAuthoritativeHeadChecks(
     }
   }
 
-  const total = requiredNames.size;
+  const total = requiredSpecs.length;
   const status =
     failed > 0
       ? 'failed'
@@ -734,11 +759,22 @@ function evaluateAuthoritativeHeadChecks(
   };
 }
 
+function parsePrCoordinates(
+  prUrl: string,
+): { hostname: string; owner: string; repo: string } | undefined {
+  const parsed = URL.parse(prUrl);
+  if (!parsed) return undefined;
+  const parts = parsed.pathname.split('/').filter(Boolean);
+  if (parts.length < 4 || parts[2] !== 'pull') return undefined;
+  return { hostname: parsed.hostname, owner: parts[0], repo: parts[1] };
+}
+
 /**
  * Reads authoritative required check requirements (branch protection refUpdateRule +
- * active repository rulesets for the base branch) and head-bound status check contexts
- * for the exact observed `headRefOid`. Missing required checks, head drift, empty
- * rollups, unknown conclusions, and failed reads are never green.
+ * all pages of active repository rulesets for the base branch) and head-bound status
+ * check contexts for the exact observed `headRefOid`. Missing required checks, wrong
+ * GitHub App source, head drift, empty rollups, unknown conclusions, and failed reads
+ * are never green.
  */
 export async function readRequiredChecks(
   run: GhRunner,
@@ -747,14 +783,9 @@ export async function readRequiredChecks(
   signal?: AbortSignal,
 ): Promise<RequiredChecksEvaluation> {
   signal?.throwIfAborted();
-  const parsed = URL.parse(pr.url);
-  if (!parsed) return unknownChecks(pr.headRefOid, 'Invalid pull request URL.');
-  const hostname = parsed.hostname;
-  const parts = parsed.pathname.split('/').filter(Boolean);
-  if (parts.length < 4 || parts[2] !== 'pull') {
-    return unknownChecks(pr.headRefOid, 'Invalid pull request URL.');
-  }
-  const [owner, repo] = parts;
+  const coords = parsePrCoordinates(pr.url);
+  if (!coords) return unknownChecks(pr.headRefOid, 'Invalid pull request URL.');
+  const { hostname, owner, repo } = coords;
 
   const nodes: HeadContextNode[] = [];
   let cursor: string | undefined;
@@ -787,14 +818,18 @@ export async function readRequiredChecks(
         .pullRequest;
       if (!pullRequest) return unknownChecks(pr.headRefOid, 'Pull request could not be resolved.');
       if (pullRequest.headRefOid !== pr.headRefOid) {
-        return unknownChecks(pr.headRefOid, 'PR head changed while reading checks.');
+        return unknownChecks(pr.headRefOid, 'PR head changed while reading checks.', {
+          headChanged: true,
+        });
       }
       if (!pullRequest.baseRef) {
         return unknownChecks(pr.headRefOid, 'Base branch rules could not be verified.');
       }
       const headCommit = pullRequest.commits.nodes.at(-1)?.commit;
       if (headCommit?.oid !== pr.headRefOid) {
-        return unknownChecks(pr.headRefOid, 'PR head commit changed while reading checks.');
+        return unknownChecks(pr.headRefOid, 'PR head commit changed while reading checks.', {
+          headChanged: true,
+        });
       }
       baseRefName = pullRequest.baseRefName;
       if (page === 0) {
@@ -822,29 +857,54 @@ export async function readRequiredChecks(
       return unknownChecks(pr.headRefOid, 'Base branch could not be resolved.');
     }
 
-    signal?.throwIfAborted();
-    const rulesJson = await run(
-      [
-        'api',
-        '--hostname',
-        hostname,
-        `repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/rules/branches/${encodeURIComponent(baseRefName)}`,
-      ],
-      cwd,
-      signal,
-    );
-    const rules = branchRulesSchema.parse(JSON.parse(rulesJson));
-    const rulesetContexts = rules.flatMap((rule) =>
-      rule.type === 'required_status_checks'
-        ? (rule.parameters?.required_status_checks ?? []).map((entry) => entry.context)
-        : [],
-    );
+    const rules: z.infer<typeof branchRulesSchema> = [];
+    for (let page = 1; page <= MAX_RULE_PAGES; page += 1) {
+      signal?.throwIfAborted();
+      const rulesJson = await run(
+        [
+          'api',
+          '--hostname',
+          hostname,
+          `repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/rules/branches/${encodeURIComponent(baseRefName)}?per_page=${String(RULES_PER_PAGE)}&page=${String(page)}`,
+        ],
+        cwd,
+        signal,
+      );
+      const pageRules = branchRulesSchema.parse(JSON.parse(rulesJson));
+      rules.push(...pageRules);
+      if (pageRules.length < RULES_PER_PAGE) break;
+      if (page === MAX_RULE_PAGES) {
+        return unknownChecks(
+          pr.headRefOid,
+          'Branch rules exceeded pagination limit; cannot verify all required checks.',
+        );
+      }
+    }
 
-    return evaluateAuthoritativeHeadChecks(
-      pr.headRefOid,
-      [...refUpdateContexts, ...rulesetContexts],
-      nodes,
-    );
+    const rulesetSpecs: RequiredCheckSpec[] = [];
+    for (const rule of rules) {
+      if (rule.type !== 'required_status_checks') continue;
+      const entries = rule.parameters?.required_status_checks;
+      if (!Array.isArray(entries)) {
+        return unknownChecks(pr.headRefOid, 'Required status check rules could not be verified.');
+      }
+      for (const entry of entries) {
+        const integrationId =
+          typeof entry.integration_id === 'number' && entry.integration_id > 0
+            ? entry.integration_id
+            : undefined;
+        rulesetSpecs.push({
+          context: entry.context,
+          ...(integrationId !== undefined && { integrationId }),
+        });
+      }
+    }
+
+    const configured: RequiredCheckSpec[] = [
+      ...refUpdateContexts.map((context) => ({ context })),
+      ...rulesetSpecs,
+    ];
+    return evaluateAuthoritativeHeadChecks(pr.headRefOid, configured, nodes);
   } catch (error) {
     if (signal?.aborted) throw error;
     return unknownChecks(pr.headRefOid, pollError(error));
@@ -858,11 +918,74 @@ export async function readPrStatus(
   signal?: AbortSignal,
 ): Promise<{ snapshot: PrSnapshot; requiredChecks: RequiredChecksEvaluation }> {
   const snapshot = await enrichPr(run, cwd ?? '', await viewPr(run, target, cwd, signal), signal);
-  const requiredChecks =
-    snapshot.state === 'OPEN'
-      ? await readRequiredChecks(run, cwd, snapshot, signal)
-      : evaluateClosedRollup(snapshot.headRefOid, snapshot.counts);
+  const requiredChecks = await readRequiredChecks(run, cwd, snapshot, signal);
   return { snapshot, requiredChecks };
+}
+
+/**
+ * Revalidates the live PR metadata and authoritative GraphQL head commit right before
+ * handing off a fix turn. Returns the live PR snapshot metadata when still OPEN at
+ * `expectedHead`, or `undefined` if the head drifted, the PR is no longer open, or
+ * GitHub could not confirm the head.
+ */
+export async function confirmPrHead(
+  run: GhRunner,
+  cwd: string | undefined,
+  pr: Pick<PrSnapshot, 'url' | 'number' | 'headRefOid'>,
+  signal?: AbortSignal,
+): Promise<PrSnapshot | undefined> {
+  signal?.throwIfAborted();
+  const coords = parsePrCoordinates(pr.url);
+  if (!coords) return undefined;
+  try {
+    const raw = fullReading.parse(JSON.parse(await viewPr(run, pr.url, cwd, signal)));
+    if (raw.state !== 'OPEN' || raw.number !== pr.number || raw.headRefOid !== pr.headRefOid) {
+      return undefined;
+    }
+    signal?.throwIfAborted();
+    const json = await run(
+      [
+        'api',
+        'graphql',
+        '--hostname',
+        coords.hostname,
+        '-f',
+        `query=${headChecksQuery}`,
+        '-f',
+        `owner=${coords.owner}`,
+        '-f',
+        `repo=${coords.repo}`,
+        '-F',
+        `number=${String(pr.number)}`,
+      ],
+      cwd,
+      signal,
+    );
+    const pullRequest = headChecksResponseSchema.parse(JSON.parse(json)).data.repository
+      .pullRequest;
+    const headCommit = pullRequest?.commits.nodes.at(-1)?.commit;
+    if (pullRequest?.headRefOid !== pr.headRefOid || headCommit?.oid !== pr.headRefOid) {
+      return undefined;
+    }
+    const { statusCheckRollup, headRepository, headRepositoryOwner, ...metadata } = raw;
+    const headOwner = headRepositoryOwner?.login.trim();
+    const headName = headRepository?.name.trim();
+    const headRepo =
+      headOwner && headName
+        ? `${new URL(raw.url).hostname.toLowerCase()}/${headOwner.toLowerCase()}/${headName.toLowerCase()}`
+        : undefined;
+    return {
+      ...metadata,
+      ...(headRepo ? { headRepo } : {}),
+      ...rollup(statusCheckRollup),
+      comments: [],
+      reviews: [],
+      threads: [],
+    };
+  } catch (error) {
+    if (signal?.aborted) throw error;
+    return undefined;
+  }
 }
 
 /** Canonical `host/owner/repo` extracted from a GitHub PR URL, lowercased. */

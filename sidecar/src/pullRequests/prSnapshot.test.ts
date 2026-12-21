@@ -4,10 +4,13 @@ import {
   attachFailureLogs,
   canonicalPrRepo,
   canonicalRemoteRepo,
+  confirmPrHead,
   pollError,
   readPrSnapshot,
+  readPrStatus,
   readRequiredChecks,
   type FailedCheck,
+  type GhRunner,
 } from './prSnapshot.js';
 
 const url = 'https://github.com/o/r/pull/1';
@@ -233,7 +236,7 @@ test('authoritative head-bound required checks never treat missing, empty, drift
           name: 'lint',
           status: 'COMPLETED',
           conclusion: 'SUCCESS',
-          isRequired: false,
+          isRequired: true,
         },
       ],
     }),
@@ -369,4 +372,230 @@ test('canonicalPrRepo and canonicalRemoteRepo normalize HTTPS, SSH, and SCP git 
   assert.equal(canonicalRemoteRepo('https://github.com/Owner/Repo.git'), prRepo);
   assert.equal(canonicalRemoteRepo('ssh://git@github.com/Owner/Repo.git'), prRepo);
   assert.equal(canonicalRemoteRepo('https://github.com/other/repo.git'), 'github.com/other/repo');
+});
+
+test('required checks enforce paginated branch rules, integration_id, isRequired, closed PRs, and headChanged/confirmPrHead', async () => {
+  const prBase = {
+    number: 42,
+    url: 'https://github.com/o/r/pull/42',
+    headRefOid: 'aaaa1111',
+  };
+
+  // 1a. Paginated /rules/branches/{branch}: page 1 has 100 unrelated rules, page 2 has required_status_checks.
+  const page1Rules = Array.from({ length: 100 }, () => ({ type: 'deletion' }));
+  const page2Rules = [
+    {
+      type: 'required_status_checks',
+      parameters: {
+        required_status_checks: [{ context: 'ci', integration_id: 15368 }],
+      },
+    },
+  ];
+  const makePaginatedRunner = (
+    contexts: Record<string, unknown>[],
+    options: {
+      pages?: Record<number, unknown[]>;
+      graphqlHead?: string;
+      prState?: 'OPEN' | 'CLOSED' | 'MERGED';
+      refUpdateContexts?: string[];
+    } = {},
+  ): GhRunner => {
+    const pages = options.pages ?? { 1: page1Rules, 2: page2Rules };
+    const graphqlHead = options.graphqlHead ?? 'aaaa1111';
+    return async (args) => {
+      if (args[0] === 'pr' && args[1] === 'view') {
+        return JSON.stringify({
+          number: 42,
+          url: prBase.url,
+          author: { login: 'me' },
+          state: options.prState ?? 'OPEN',
+          mergeable: 'MERGEABLE',
+          isDraft: false,
+          headRefOid: 'aaaa1111',
+          headRefName: 'bot/ship',
+          baseRefName: 'main',
+          isCrossRepository: false,
+          headRepository: { name: 'r' },
+          headRepositoryOwner: { login: 'o' },
+          reviewDecision: 'APPROVED',
+          statusCheckRollup: [{ name: 'optional', status: 'COMPLETED', conclusion: 'SUCCESS' }],
+        });
+      }
+      if (args[0] === 'api' && args.some((a) => a.includes('/rules/branches/'))) {
+        const endpoint = args.find((a) => a.includes('/rules/branches/')) ?? '';
+        const pageMatch = /[?&]page=(\d+)/.exec(endpoint);
+        const page = pageMatch ? Number(pageMatch[1]) : 1;
+        return JSON.stringify(pages[page] ?? []);
+      }
+      if (
+        args[0] === 'api' &&
+        args[1] === 'graphql' &&
+        args.some((a) => a.includes('refUpdateRule'))
+      ) {
+        return JSON.stringify({
+          data: {
+            repository: {
+              pullRequest: {
+                headRefOid: graphqlHead,
+                baseRefName: 'main',
+                baseRef: {
+                  refUpdateRule: {
+                    requiredStatusCheckContexts: options.refUpdateContexts ?? [],
+                  },
+                },
+                commits: {
+                  nodes: [
+                    {
+                      commit: {
+                        oid: graphqlHead,
+                        statusCheckRollup: {
+                          contexts: {
+                            nodes: contexts,
+                            pageInfo: { hasNextPage: false, endCursor: null },
+                          },
+                        },
+                      },
+                    },
+                  ],
+                },
+              },
+            },
+          },
+        });
+      }
+      if (args[0] === 'api' && args[1] === 'graphql') {
+        return JSON.stringify({
+          data: {
+            repository: {
+              pullRequest: {
+                comments: { nodes: [] },
+                reviews: { nodes: [] },
+                reviewThreads: { nodes: [] },
+              },
+            },
+          },
+        });
+      }
+      throw new Error(`unexpected gh call: ${args.join(' ')}`);
+    };
+  };
+
+  // Same-name check from WRONG GitHub App (integration_id 99999 !== 15368) must NOT satisfy ruleset.
+  const wrongApp = await readRequiredChecks(
+    makePaginatedRunner([
+      {
+        __typename: 'CheckRun',
+        name: 'ci',
+        status: 'COMPLETED',
+        conclusion: 'SUCCESS',
+        isRequired: true,
+        checkSuite: { app: { databaseId: 99999 } },
+      },
+    ]),
+    '/repo',
+    prBase,
+  );
+  assert.equal(wrongApp.status, 'pending');
+  assert.deepEqual(wrongApp.missing, ['ci']);
+
+  // Same-name check with matching integration_id but isRequired: false must NOT satisfy ruleset.
+  const notRequired = await readRequiredChecks(
+    makePaginatedRunner([
+      {
+        __typename: 'CheckRun',
+        name: 'ci',
+        status: 'COMPLETED',
+        conclusion: 'SUCCESS',
+        isRequired: false,
+        checkSuite: { app: { databaseId: 15368 } },
+      },
+    ]),
+    '/repo',
+    prBase,
+  );
+  assert.equal(notRequired.status, 'pending');
+  assert.deepEqual(notRequired.missing, ['ci']);
+
+  // Matching integration_id AND isRequired: true on page 2 ruleset -> passed.
+  const validApp = await readRequiredChecks(
+    makePaginatedRunner([
+      {
+        __typename: 'CheckRun',
+        name: 'ci',
+        status: 'COMPLETED',
+        conclusion: 'SUCCESS',
+        isRequired: true,
+        checkSuite: { app: { databaseId: 15368 } },
+      },
+    ]),
+    '/repo',
+    prBase,
+  );
+  assert.equal(validApp.status, 'passed');
+  assert.equal(validApp.passed, 1);
+  assert.equal(validApp.total, 1);
+
+  // Branch rules overflowing pagination limit (>20 full pages) fail closed to unknown.
+  const overflowPages = Object.fromEntries(
+    Array.from({ length: 21 }, (_, idx) => [idx + 1, page1Rules]),
+  );
+  const overflowed = await readRequiredChecks(
+    makePaginatedRunner([], { pages: overflowPages }),
+    '/repo',
+    prBase,
+  );
+  assert.equal(overflowed.status, 'unknown');
+
+  // Closed PRs still run readRequiredChecks and never report false green from optional rollup checks.
+  const closedStatus = await readPrStatus(
+    makePaginatedRunner(
+      [
+        {
+          __typename: 'CheckRun',
+          name: 'optional',
+          status: 'COMPLETED',
+          conclusion: 'SUCCESS',
+          isRequired: false,
+        },
+      ],
+      { prState: 'CLOSED', pages: { 1: [] }, refUpdateContexts: ['build'] },
+    ),
+    '/repo',
+    prBase.url,
+  );
+  assert.equal(closedStatus.snapshot.state, 'CLOSED');
+  assert.equal(closedStatus.requiredChecks.status, 'pending');
+  assert.deepEqual(closedStatus.requiredChecks.missing, ['build']);
+
+  // Head drift sets headChanged: true and confirmPrHead returns undefined on moved head or closed PR.
+  const drifted = await readRequiredChecks(
+    makePaginatedRunner([], { graphqlHead: 'bbbb2222', pages: { 1: [] } }),
+    '/repo',
+    prBase,
+  );
+  assert.equal(drifted.status, 'unknown');
+  assert.equal(drifted.headChanged, true);
+
+  assert.equal(
+    await confirmPrHead(
+      makePaginatedRunner([], { graphqlHead: 'bbbb2222', pages: { 1: [] } }),
+      '/repo',
+      prBase,
+    ),
+    undefined,
+  );
+  assert.equal(
+    await confirmPrHead(
+      makePaginatedRunner([], { prState: 'CLOSED', pages: { 1: [] } }),
+      '/repo',
+      prBase,
+    ),
+    undefined,
+  );
+  const confirmed = await confirmPrHead(
+    makePaginatedRunner([], { pages: { 1: [] } }),
+    '/repo',
+    prBase,
+  );
+  assert.equal(confirmed?.headRefOid, 'aaaa1111');
 });

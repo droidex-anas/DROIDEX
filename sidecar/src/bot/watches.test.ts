@@ -340,3 +340,120 @@ test('PR signals reach Home inbox and deduplicate across sidecar restart by (pr,
   );
   restartedRuntime.stop();
 });
+
+test('pr_status rejects when repository grant is revoked mid-request, and green signal atomically commits lastGreenHead with Home wake', async (t) => {
+  const h = await setupWatchHarness(t);
+  await h.reserveChild(WRITER_CHAT, 'implement', 'bot/ship');
+  const prStatusHandler = h.served.handlers.pr_status;
+  assert.ok(prStatusHandler);
+
+  // Finding 5: revoke workspace grant while readPrStatus is in flight -> pr_status must reject.
+  let releaseView!: () => void;
+  let viewEntered!: () => void;
+  const entered = new Promise<void>((resolve) => {
+    viewEntered = resolve;
+  });
+  h.setOnViewPr(async () => {
+    viewEntered();
+    await new Promise<void>((resolve) => {
+      releaseView = resolve;
+    });
+  });
+
+  const pendingStatus = prStatusHandler({ pr: h.prUrl });
+  await entered;
+  const { revision, ...delegation } = h.service.readRecord().delegation;
+  await h.service.updateDelegation(revision, { ...delegation, workspaces: [] });
+  releaseView();
+  await assert.rejects(pendingStatus, /Grant this repository/);
+  h.setOnViewPr(undefined);
+
+  // Restore grant for Finding 6b atomic green commit check.
+  const rev2 = h.service.readRecord().delegation.revision;
+  await h.service.updateDelegation(rev2, { ...delegation, workspaces: [h.repo] });
+
+  const until = Date.now() + 60_000;
+  await h.service.createWatch({
+    watchId: 'w_atomic_green',
+    kind: 'pr',
+    commitmentId: 'c_1',
+    pr: h.prUrl,
+    prNumber: 42,
+    repo: 'github.com/o/r',
+    chat: WRITER_CHAT,
+    bindingEpoch: 1,
+    branch: 'bot/ship',
+    until,
+    reason: 'watch green atomically',
+    state: 'active',
+    createdAt: Date.now(),
+    pollerState: {
+      baseline: true,
+      seenFailedChecks: [],
+      seenCommentIds: [],
+      seenReviewIds: [],
+      seenThreadIds: [],
+      attemptedChecks: {},
+    },
+    emittedSignals: [],
+  });
+  h.prAutoFix.registerBotWatch(
+    {
+      watchId: 'w_atomic_green',
+      commitmentId: 'c_1',
+      chat: WRITER_CHAT,
+      bindingEpoch: 1,
+      prUrl: h.prUrl,
+      prNumber: 42,
+      repoCwd: h.worktree,
+      branch: 'bot/ship',
+      until,
+      initialState: {
+        baseline: true,
+        seenFailedChecks: [],
+        seenCommentIds: [],
+        seenReviewIds: [],
+        seenThreadIds: [],
+        attemptedChecks: {},
+      },
+    },
+    { pollNow: false },
+  );
+
+  // Inject one failure in recordPrSignal -> lastGreenHead must NOT advance on disk or suppress retry.
+  const origRecordPrSignal = h.service.recordPrSignal.bind(h.service);
+  let failOnce = true;
+  h.service.recordPrSignal = async (...args) => {
+    if (args[0].kind === 'green' && failOnce) {
+      failOnce = false;
+      throw new Error('simulated disk failure');
+    }
+    return origRecordPrSignal(...args);
+  };
+
+  await h.prAutoFix.checkBotWatch(WRITER_CHAT);
+  const watchAfterFailure = h.service
+    .readRecord()
+    .watches.find((w) => w.watchId === 'w_atomic_green');
+  assert.equal(
+    watchAfterFailure?.kind === 'pr' ? watchAfterFailure.pollerState?.lastGreenHead : undefined,
+    undefined,
+  );
+  assert.equal(h.service.readRecord().inbox.filter((item) => item.source === 'pr').length, 0);
+
+  // Next poll succeeds: lastGreenHead AND green inbox item commit together atomically.
+  await h.prAutoFix.checkBotWatch(WRITER_CHAT);
+  const watchAfterSuccess = h.service
+    .readRecord()
+    .watches.find((w) => w.watchId === 'w_atomic_green');
+  assert.equal(
+    watchAfterSuccess?.kind === 'pr' ? watchAfterSuccess.pollerState?.lastGreenHead : undefined,
+    'aaaa1111',
+  );
+  assert.equal(
+    h.service
+      .readRecord()
+      .inbox.filter((item) => item.source === 'pr' && item.key?.includes(':green:')).length,
+    1,
+  );
+});

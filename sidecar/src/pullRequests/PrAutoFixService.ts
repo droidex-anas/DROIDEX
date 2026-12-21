@@ -11,6 +11,7 @@ import type { SessionCaller } from '../sidebar/sessionCaller.js';
 import type { PrAutoFixStore, StoredWatch } from './prAutoFixStore.js';
 import {
   attachFailureLogs,
+  confirmPrHead,
   ghFailure,
   ghRunner,
   pollError,
@@ -46,7 +47,7 @@ export interface BotPrSignal {
   failingChecks?: string[];
 }
 
-interface BotPrWatchPollerState {
+export interface BotPrWatchPollerState {
   baseline: boolean;
   seenFailedChecks: string[];
   seenCommentIds: string[];
@@ -89,7 +90,7 @@ export interface BotPrHost {
   ) => Promise<AutomationDeliveryReceipt>;
   saveWatchState?: (watchId: string, state: BotPrWatchPollerState) => Promise<void> | void;
   clearPendingDelivery?: (watchId: string, head: string) => Promise<void> | void;
-  onSignal: (signal: BotPrSignal) => void;
+  onSignal: (signal: BotPrSignal, pollerState?: BotPrWatchPollerState) => Promise<void> | void;
   onWatchEnded?: (
     watchId: string,
     reason: 'merged' | 'closed' | 'expired' | 'binding-invalid',
@@ -323,6 +324,13 @@ export class PrAutoFixService {
   }
   readPrStatus(cwd: string | undefined, target?: string, signal?: AbortSignal) {
     return readPrStatus(this.run, cwd, target, signal);
+  }
+  confirmPrHead(
+    cwd: string | undefined,
+    pr: Pick<PrSnapshot, 'url' | 'number' | 'headRefOid'>,
+    signal?: AbortSignal,
+  ) {
+    return confirmPrHead(this.run, cwd, pr, signal);
   }
   private botOwner(prUrl: string, excludeChat?: string) {
     const canonical = canonicalPrUrl(prUrl);
@@ -826,7 +834,11 @@ export class PrAutoFixService {
   private botCurrent(state: BotWatchState, signal?: AbortSignal): boolean {
     return !signal?.aborted && !this.closed && this.botWatches.get(state.reg.chat) === state;
   }
-  private emitBotSignal(state: BotWatchState, signal: BotPrSignal): void {
+  private async emitBotSignal(
+    state: BotWatchState,
+    signal: BotPrSignal,
+    pollerState?: BotPrWatchPollerState,
+  ): Promise<boolean> {
     const key = JSON.stringify([
       signal.pr,
       signal.head,
@@ -834,9 +846,12 @@ export class PrAutoFixService {
       signal.bindingEpoch,
       signal.sourceRevision,
     ]);
-    if (state.emittedSignals.has(key)) return;
+    if (state.emittedSignals.has(key)) return false;
+    const host = this.botHost;
+    if (!host) return false;
+    await host.onSignal(signal, pollerState);
     state.emittedSignals.add(key);
-    this.botHost?.onSignal(signal);
+    return true;
   }
   async checkBotWatch(chat: string): Promise<void> {
     const state = this.botWatches.get(chat);
@@ -862,6 +877,7 @@ export class PrAutoFixService {
       const fast =
         state.deferredFeedback !== undefined ||
         state.lastRequiredChecks?.status === 'pending' ||
+        state.lastRequiredChecks?.headChanged === true ||
         (state.lastWokeAt !== undefined && Date.now() - state.lastWokeAt < 180_000);
       const remaining = Math.max(0, state.reg.until - Date.now());
       const delay = Math.min(fast ? 60_000 : 180_000, remaining);
@@ -906,15 +922,19 @@ export class PrAutoFixService {
       }
       if (!this.botCurrent(state, signal)) return;
       state.consecutiveErrors = 0;
+      state.lastRequiredChecks = requiredChecks;
+      if (requiredChecks.headChanged) {
+        // Head moved while reading required checks; wait for a fresh poll instead of acting on a superseded head.
+        return;
+      }
       const unresolved = new Set(pr.threads.map((t) => t.threadId)).size;
       state.lastHead = pr.headRefOid;
-      state.lastRequiredChecks = requiredChecks;
       state.lastUnresolved = unresolved;
 
       if (pr.state !== 'OPEN') {
         const kind = pr.state === 'MERGED' ? 'merged' : 'closed';
         const sourceRevision = computeSourceRevision(state, pr, requiredChecks);
-        this.emitBotSignal(state, {
+        await this.emitBotSignal(state, {
           watchId: reg.watchId,
           commitmentId: reg.commitmentId,
           chat: reg.chat,
@@ -927,6 +947,7 @@ export class PrAutoFixService {
           sourceRevision,
           summary: `PR #${String(pr.number)} was ${kind} at ${pr.headRefOid.slice(0, 8)}.`,
         });
+        if (!this.botCurrent(state, signal)) return;
         this.endBotWatch(state, kind);
         return;
       }
@@ -965,7 +986,7 @@ export class PrAutoFixService {
       }
       if (plateauChecks.length > 0) {
         const sourceRevision = computeSourceRevision(state, pr, requiredChecks);
-        this.emitBotSignal(state, {
+        await this.emitBotSignal(state, {
           watchId: reg.watchId,
           commitmentId: reg.commitmentId,
           chat: reg.chat,
@@ -979,6 +1000,7 @@ export class PrAutoFixService {
           failingChecks: plateauChecks,
           summary: `PR #${String(pr.number)} hit a fix plateau at ${pr.headRefOid.slice(0, 8)}: ${plateauChecks.join(', ')} still failing after an attempted fix.`,
         });
+        if (!this.botCurrent(state, signal)) return;
       }
 
       await this.wakeBotChild(state, pr, requiredChecks, unresolved, signal);
@@ -988,23 +1010,30 @@ export class PrAutoFixService {
       if (requiredChecks.status === 'passed') {
         const sourceRevision = computeSourceRevision(state, pr, requiredChecks);
         if (state.lastGreenHead !== pr.headRefOid) {
-          state.lastGreenHead = pr.headRefOid;
-          await host.saveWatchState?.(reg.watchId, snapshotPollerState(state));
-          if (!this.botCurrent(state, signal)) return;
+          const nextPollerState: BotPrWatchPollerState = {
+            ...snapshotPollerState(state),
+            lastGreenHead: pr.headRefOid,
+          };
           const note = requiredChecks.note ? ` (${requiredChecks.note})` : '';
-          this.emitBotSignal(state, {
-            watchId: reg.watchId,
-            commitmentId: reg.commitmentId,
-            chat: reg.chat,
-            bindingEpoch: reg.bindingEpoch,
-            pr: pr.url,
-            head: pr.headRefOid,
-            kind: 'green',
-            checks: requiredChecks,
-            unresolved,
-            sourceRevision,
-            summary: `PR #${String(pr.number)} checks are green at ${pr.headRefOid.slice(0, 8)} (${String(requiredChecks.passed)}/${String(requiredChecks.total)})${note}.`,
-          });
+          await this.emitBotSignal(
+            state,
+            {
+              watchId: reg.watchId,
+              commitmentId: reg.commitmentId,
+              chat: reg.chat,
+              bindingEpoch: reg.bindingEpoch,
+              pr: pr.url,
+              head: pr.headRefOid,
+              kind: 'green',
+              checks: requiredChecks,
+              unresolved,
+              sourceRevision,
+              summary: `PR #${String(pr.number)} checks are green at ${pr.headRefOid.slice(0, 8)} (${String(requiredChecks.passed)}/${String(requiredChecks.total)})${note}.`,
+            },
+            nextPollerState,
+          );
+          if (!this.botCurrent(state, signal)) return;
+          state.lastGreenHead = pr.headRefOid;
         }
         const reviewClear =
           pr.reviewDecision === 'APPROVED' ||
@@ -1018,7 +1047,7 @@ export class PrAutoFixService {
           !this.activeWakes.has(pr.url) &&
           !state.deferredFeedback
         ) {
-          this.emitBotSignal(state, {
+          await this.emitBotSignal(state, {
             watchId: reg.watchId,
             commitmentId: reg.commitmentId,
             chat: reg.chat,
@@ -1045,7 +1074,7 @@ export class PrAutoFixService {
           .update(JSON.stringify(['watch-error', state.lastHead ?? '', message]))
           .digest('hex')
           .slice(0, 16);
-        this.emitBotSignal(state, {
+        await this.emitBotSignal(state, {
           watchId: reg.watchId,
           commitmentId: reg.commitmentId,
           chat: reg.chat,
@@ -1058,7 +1087,7 @@ export class PrAutoFixService {
           sourceRevision,
           error: message,
           summary: `PR watch ${reg.watchId} errored persistently: ${message}`,
-        });
+        }).catch(() => undefined);
       }
     }
   }
@@ -1164,7 +1193,7 @@ export class PrAutoFixService {
       } else {
         state.deferredFeedback = { head: pr.headRefOid, feedback: batch.feedback };
       }
-      this.emitBotSignal(state, {
+      await this.emitBotSignal(state, {
         watchId: state.reg.watchId,
         commitmentId: state.reg.commitmentId,
         chat: state.reg.chat,
@@ -1191,7 +1220,7 @@ export class PrAutoFixService {
       if (failedError !== undefined) {
         const message =
           failedError instanceof Error ? failedError.message : 'The child fix turn failed.';
-        this.emitBotSignal(state, {
+        void this.emitBotSignal(state, {
           watchId: state.reg.watchId,
           commitmentId: state.reg.commitmentId,
           chat: state.reg.chat,
@@ -1204,6 +1233,8 @@ export class PrAutoFixService {
           sourceRevision,
           error: message,
           summary: `PR #${String(pr.number)} fix turn in ${state.reg.chat} failed: ${message}`,
+        }).catch((error: unknown) => {
+          console.error('Bot could not record PR fix failure signal', error);
         });
       }
       if (state.deferredFeedback) void this.checkBotWatch(state.reg.chat);

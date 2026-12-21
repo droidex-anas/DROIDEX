@@ -38,6 +38,50 @@ const STRIPPED_GIT_ENV_VARS = new Set([
   'GIT_DISCOVERY_ACROSS_FILESYSTEM',
 ]);
 
+const UNSAFE_EXTRA_GIT_ENV_VARS = new Set([
+  'GIT_ALLOW_PROTOCOL',
+  'GIT_PROTOCOL',
+  'GIT_PROXY_COMMAND',
+  'GIT_UPLOAD_PACK',
+  'GIT_RECEIVE_PACK',
+  'GIT_EXTERNAL_DIFF',
+  'GIT_SSL_NO_VERIFY',
+  'GIT_HTTP_PROXY_AUTHMETHOD',
+]);
+
+const UNSAFE_GH_ENV_VARS = new Set([
+  'GH_REPO',
+  'GH_HOST',
+  'GH_CONFIG_DIR',
+  'GH_ENTERPRISE_TOKEN',
+  'GH_PATH',
+]);
+
+const GIT_CONFIG_INDEXED_VAR = /^GIT_CONFIG_(?:KEY|VALUE)_d+$/;
+
+function isUnsafeGitGhEnvVar(key: string): boolean {
+  return (
+    STRIPPED_GIT_ENV_VARS.has(key) ||
+    UNSAFE_EXTRA_GIT_ENV_VARS.has(key) ||
+    UNSAFE_GH_ENV_VARS.has(key) ||
+    GIT_CONFIG_INDEXED_VAR.test(key)
+  );
+}
+
+/**
+ * Returns true when `env` contains any Git or GitHub CLI override variable that
+ * could redirect execution away from the worktree binding verified by DROIDEX.
+ */
+function hasUnsafeGitGhEnv(env: Readonly<Record<string, unknown>> = process.env): boolean {
+  for (const [key, value] of Object.entries(env)) {
+    if (!isUnsafeGitGhEnvVar(key)) continue;
+    if (typeof value === 'string' ? value.length > 0 : value !== undefined && value !== null) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /** Clean process env for verifying git worktree/remote identity without ambient GIT_* overrides. */
 function controlledGitEnv(): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = {};
@@ -92,6 +136,8 @@ export interface ResolvedWorktreeGitBinding {
   checkedOut?: string;
   defaultBranch?: string;
   branchRemote?: string;
+  /** True only when process.env and repo config have no Git/GH redirection overrides. */
+  envSafe: boolean;
   ghRepoSafe: boolean;
 }
 
@@ -106,9 +152,10 @@ export async function resolveWorktreeGitBinding(
   expectedRoot?: string,
   remote = 'origin',
 ): Promise<ResolvedWorktreeGitBinding> {
+  const ambientEnvSafe = !hasUnsafeGitGhEnv(process.env);
   const topLevel = (await runControlledGit(worktree, ['rev-parse', '--show-toplevel']))?.trim();
   if (!topLevel || normalizeRealpath(topLevel) !== normalizeRealpath(worktree)) {
-    return { remote, ghRepoSafe: false };
+    return { remote, envSafe: false, ghRepoSafe: false };
   }
 
   const checkedOut = (
@@ -151,13 +198,34 @@ export async function resolveWorktreeGitBinding(
     ? (await runControlledGit(worktree, ['config', '--get', `branch.${checkedOut}.remote`]))?.trim()
     : undefined;
 
-  let ghRepoSafe = repo !== undefined;
+  let gitConfigSafe = true;
+  for (const key of [
+    'core.hooksPath',
+    'core.sshCommand',
+    'core.fsmonitor',
+    `remote.${remote}.receivepack`,
+    `remote.${remote}.uploadpack`,
+  ]) {
+    const configured = (await runControlledGit(worktree, ['config', '--get-all', key]))?.trim();
+    if (configured) {
+      gitConfigSafe = false;
+      break;
+    }
+  }
+
+  let ghRepoSafe = repo !== undefined && ambientEnvSafe;
   if (ghRepoSafe && repo) {
-    const ghResolved = await runControlledGit(worktree, [
-      'config',
-      '--get-regexp',
-      '^remote\\..*\\.gh-resolved$',
-    ]);
+    const remotesRaw = await runControlledGit(worktree, ['remote']);
+    const remoteNames = (remotesRaw ?? '')
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter(Boolean);
+    if (remoteNames.some((name) => name !== remote)) {
+      ghRepoSafe = false;
+    }
+    const ghResolved = ghRepoSafe
+      ? await runControlledGit(worktree, ['config', '--get-regexp', '^remote\\..*\\.gh-resolved$'])
+      : undefined;
     if (ghResolved) {
       for (const line of ghResolved.split(/\r?\n/).filter(Boolean)) {
         const match = /^remote\.([^.\s]+)\.gh-resolved\s+(.+)$/.exec(line.trim());
@@ -185,6 +253,7 @@ export async function resolveWorktreeGitBinding(
     ...(checkedOut && { checkedOut }),
     ...(defaultBranch && { defaultBranch }),
     ...(branchRemote && { branchRemote }),
+    envSafe: ambientEnvSafe && gitConfigSafe,
     ghRepoSafe,
   };
 }
@@ -212,6 +281,8 @@ export interface BotChildAllowBinding {
   defaultBranch?: string;
   /** Configured `branch.<checkedOut>.remote`, if any. */
   branchRemote?: string;
+  /** Whether process env and repo config are free of Git/GH redirection overrides. */
+  envSafe?: boolean;
   /** Whether `gh` default repository resolution in this worktree is verified safe. */
   ghRepoSafe?: boolean;
 }
@@ -323,6 +394,9 @@ function matchesBindingRepo(repoFlag: string, bindingRepo: string | undefined): 
 }
 
 function allowGit(args: string[], binding: BotChildAllowBinding): boolean {
+  if (binding.envSafe === false || (binding.envSafe !== true && hasUnsafeGitGhEnv(process.env))) {
+    return false;
+  }
   let index = 0;
   // Only allow `-C <exact-worktree>` before the subcommand; reject `-c`, `--git-dir`, etc.
   while (args[index]?.startsWith('-')) {
@@ -386,6 +460,7 @@ function allowGitFetch(args: string[], binding: BotChildAllowBinding): boolean {
   const remote = operands.at(0);
   const refspec = operands.at(1);
   if (remote === undefined) {
+    if (binding.checkedOut !== binding.branch) return false;
     if (binding.branchRemote !== undefined && binding.branchRemote !== expectedRemote) return false;
   } else if (remote !== expectedRemote) {
     return false;
@@ -455,8 +530,9 @@ const GH_READ_BOOL_FLAGS = new Set([
 const GH_READ_VALUE_FLAGS = new Set(['--json', '-q', '--jq', '-t', '--template', '--color']);
 
 function allowGhPrRead(args: string[], binding: BotChildAllowBinding): boolean {
-  if (!binding.repo || binding.ghRepoSafe === false) return false;
+  if (!binding.repo) return false;
   const operands: string[] = [];
+  let explicitRepo: string | undefined;
   for (let i = 0; i < args.length; i += 1) {
     const arg = args[i];
     if (arg === '--') {
@@ -466,12 +542,17 @@ function allowGhPrRead(args: string[], binding: BotChildAllowBinding): boolean {
     if (arg.startsWith('-')) {
       if (GH_READ_BOOL_FLAGS.has(arg)) continue;
       if (arg === '-R' || arg === '--repo') {
+        if (explicitRepo !== undefined) return false;
         const repo = args[++i];
         if (!repo || !matchesBindingRepo(repo, binding.repo)) return false;
+        explicitRepo = repo;
         continue;
       }
       if (arg.startsWith('--repo=')) {
-        if (!matchesBindingRepo(arg.slice('--repo='.length), binding.repo)) return false;
+        if (explicitRepo !== undefined) return false;
+        const repo = arg.slice('--repo='.length);
+        if (!repo || !matchesBindingRepo(repo, binding.repo)) return false;
+        explicitRepo = repo;
         continue;
       }
       const eq = arg.indexOf('=');
@@ -485,11 +566,14 @@ function allowGhPrRead(args: string[], binding: BotChildAllowBinding): boolean {
     operands.push(arg);
   }
   if (operands.length > 1) return false;
+  let explicitUrl = false;
   if (operands[0] && /^https?:\/\//i.test(operands[0])) {
     const prRepo = canonicalPrRepo(operands[0]);
     if (!prRepo || prRepo !== binding.repo.toLowerCase()) return false;
+    explicitUrl = true;
   }
-  return true;
+  // Never rely on gh's implicit BaseRepo() remote/fork-network lookup; require explicit -R or full PR URL.
+  return explicitRepo !== undefined || explicitUrl;
 }
 
 const GH_CREATE_BOOL_FLAGS = new Set([
@@ -529,18 +613,21 @@ function headMatchesBinding(head: string, binding: BotChildAllowBinding): boolea
 }
 
 function allowGhPrCreate(args: string[], binding: BotChildAllowBinding): boolean {
-  if (!binding.repo || binding.ghRepoSafe === false) return false;
+  if (!binding.repo) return false;
   let explicitHead: string | undefined;
+  let explicitRepo: string | undefined;
   for (let i = 0; i < args.length; i += 1) {
     const arg = args[i];
     if (!arg.startsWith('-')) return false;
     if (GH_CREATE_BOOL_FLAGS.has(arg)) continue;
     if (arg === '-H' || arg === '--head') {
+      if (explicitHead !== undefined) return false;
       explicitHead = args[++i];
       if (!explicitHead) return false;
       continue;
     }
     if (arg.startsWith('--head=')) {
+      if (explicitHead !== undefined) return false;
       explicitHead = arg.slice('--head='.length);
       if (!explicitHead) return false;
       continue;
@@ -555,12 +642,17 @@ function allowGhPrCreate(args: string[], binding: BotChildAllowBinding): boolean
       continue;
     }
     if (arg === '-R' || arg === '--repo') {
+      if (explicitRepo !== undefined) return false;
       const repo = args[++i];
       if (!repo || !matchesBindingRepo(repo, binding.repo)) return false;
+      explicitRepo = repo;
       continue;
     }
     if (arg.startsWith('--repo=')) {
-      if (!matchesBindingRepo(arg.slice('--repo='.length), binding.repo)) return false;
+      if (explicitRepo !== undefined) return false;
+      const repo = arg.slice('--repo='.length);
+      if (!repo || !matchesBindingRepo(repo, binding.repo)) return false;
+      explicitRepo = repo;
       continue;
     }
     const eq = arg.indexOf('=');
@@ -571,11 +663,18 @@ function allowGhPrCreate(args: string[], binding: BotChildAllowBinding): boolean
     }
     return false;
   }
-  // Require an explicit --head matching the bound branch rather than relying on git tracking config.
-  return explicitHead !== undefined && headMatchesBinding(explicitHead, binding);
+  // Require both explicit -R/--repo and explicit -H/--head bound to the verified repo and branch.
+  return (
+    explicitRepo !== undefined &&
+    explicitHead !== undefined &&
+    headMatchesBinding(explicitHead, binding)
+  );
 }
 
 function allowGh(args: string[], binding: BotChildAllowBinding): boolean {
+  if (binding.envSafe === false || (binding.envSafe !== true && hasUnsafeGitGhEnv(process.env))) {
+    return false;
+  }
   if (args[0] !== 'pr') return false;
   const sub = args[1];
   const rest = args.slice(2);
@@ -728,6 +827,22 @@ function requestsCommandSandboxExpansion(raw: unknown): boolean {
   return false;
 }
 
+function hasUnsafeRawEnv(raw: unknown): boolean {
+  if (!raw || typeof raw !== 'object') return false;
+  const check = (obj: Record<string, unknown>): boolean => {
+    if (obj.env && typeof obj.env === 'object') {
+      return hasUnsafeGitGhEnv(obj.env as Record<string, unknown>);
+    }
+    return false;
+  };
+  const record = raw as Record<string, unknown>;
+  if (check(record)) return true;
+  if (record.input && typeof record.input === 'object') {
+    if (check(record.input as Record<string, unknown>)) return true;
+  }
+  return false;
+}
+
 export function allowBotChildStep(
   approval: ProviderApprovalRequest,
   binding: BotChildAllowBinding & { provider: ProviderKind },
@@ -744,5 +859,8 @@ export function allowBotChildStep(
   });
   if (!command) return false;
   if (classifyApproval(approval, worktreeGateContext(binding.worktree)) !== 'none') return false;
-  return isAllowListedBotCommand(command, binding);
+  const effectiveBinding = hasUnsafeRawEnv(approval.request.raw)
+    ? { ...binding, envSafe: false }
+    : binding;
+  return isAllowListedBotCommand(command, effectiveBinding);
 }

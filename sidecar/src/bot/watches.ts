@@ -5,6 +5,7 @@ import type {
   BotPrFeedbackBatch,
   BotPrHost,
   BotPrSignal,
+  BotPrWatchPollerState,
   BotPrWatchRegistration,
 } from '../pullRequests/PrAutoFixService.js';
 import {
@@ -30,6 +31,11 @@ export interface BotPrWatchService {
     target?: string,
     signal?: AbortSignal,
   ) => Promise<{ snapshot: PrSnapshot; requiredChecks: RequiredChecksEvaluation }>;
+  confirmPrHead: (
+    cwd: string | undefined,
+    pr: Pick<PrSnapshot, 'url' | 'number' | 'headRefOid'>,
+    signal?: AbortSignal,
+  ) => Promise<PrSnapshot | undefined>;
   hasPrOwner: (prUrl: string, excludeChat?: string) => boolean;
   registerBotWatch: (registration: BotPrWatchRegistration, options?: { pollNow?: boolean }) => void;
   unregisterBotWatch: (chat: string, watchId?: string) => void;
@@ -120,12 +126,8 @@ export class BotWatches {
       verifyBinding: (watch, snapshot) => this.verifyBinding(watch, snapshot),
       deliverFix: (watch, feedback, current) => this.deliverFix(watch, feedback, current),
       saveWatchState: (watchId, state) => this.service.saveWatchPollerState(watchId, state),
-      clearPendingDelivery: (watchId) => this.service.saveWatchPendingDelivery(watchId, undefined),
-      onSignal: (signal) => {
-        void this.handleSignal(signal).catch((error: unknown) => {
-          console.error('Bot could not record PR signal', error);
-        });
-      },
+      clearPendingDelivery: (watchId) => this.clearPendingDelivery(watchId),
+      onSignal: (signal, pollerState) => this.handleSignal(signal, pollerState),
       onWatchEnded: (watchId, reason) => {
         void this.service.endWatch(watchId, reason).catch((error: unknown) => {
           console.error('Bot could not end PR watch', error);
@@ -228,19 +230,30 @@ export class BotWatches {
     const prRepo = canonicalPrRepo(prInput);
     if (!prRepo) throw new Error('Pass a full GitHub pull request URL to pr_status.');
     const bot = this.service.readRecord();
-    const cwd = await this.resolvePrReadCwd(bot, prRepo);
-    if (!cwd) {
+    const resolved = await this.resolvePrReadCwd(bot, prRepo);
+    if (!resolved) {
+      throw new Error(
+        'Grant this repository in Bot delegation settings before checking pull request status.',
+      );
+    }
+    requireCurrent();
+    if (!this.service.readRecord().delegation.workspaces.includes(resolved.grant)) {
       throw new Error(
         'Grant this repository in Bot delegation settings before checking pull request status.',
       );
     }
     let result: { snapshot: PrSnapshot; requiredChecks: RequiredChecksEvaluation };
     try {
-      result = await this.prAutoFix.readPrStatus(cwd, prInput);
+      result = await this.prAutoFix.readPrStatus(resolved.cwd, prInput);
     } catch (error) {
       throw new Error(pollError(error));
     }
     requireCurrent();
+    if (!this.service.readRecord().delegation.workspaces.includes(resolved.grant)) {
+      throw new Error(
+        'Grant this repository in Bot delegation settings before checking pull request status.',
+      );
+    }
     const { snapshot, requiredChecks } = result;
     if (canonicalPrRepo(snapshot.url) !== prRepo) {
       throw new Error('The pull request returned by GitHub does not match the granted repository.');
@@ -441,18 +454,20 @@ export class BotWatches {
     return { watchId: watch.watchId, kind: watch.kind, state: watch.state };
   }
 
-  private async reconcileQueuedDelivery(watch: BotPrWatch): Promise<void> {
+  private async reconcileQueuedDelivery(
+    watch: BotPrWatch,
+  ): Promise<'delivered' | 'not-delivered' | 'unknown' | 'none'> {
     const pending = watch.pendingDelivery;
-    if (!pending?.deliveryId || pending.state !== 'queued') return;
+    if (!pending?.deliveryId || pending.state !== 'queued') return 'none';
     const outcome = await this.host.reconcile(watch.chat, pending.deliveryId);
-    if (this.isStopped()) return;
+    if (this.isStopped()) return outcome;
     if (outcome === 'delivered') {
       await this.service.commitWatchDelivery(watch.watchId, pending.deliveryId, pending.consumed);
-      return;
+      return outcome;
     }
     if (outcome === 'not-delivered') {
       await this.service.saveWatchPendingDelivery(watch.watchId, undefined);
-      return;
+      return outcome;
     }
     const now = Date.now();
     const queued = await this.service.commitWatchDelivery(
@@ -460,15 +475,33 @@ export class BotWatches {
       pending.deliveryId,
       pending.consumed,
       {
-        text: `PR #${String(watch.prNumber)} fix delivery ${pending.deliveryId} to ${watch.chat} could not be confirmed after restart; not replaying automatically.`,
+        text: `PR #${String(watch.prNumber)} fix delivery ${pending.deliveryId} to ${watch.chat} could not be confirmed; not replaying automatically.`,
         now,
         coalesceUntil: now + COALESCE_MS,
       },
     );
     if (queued) this.wake();
+    return outcome;
   }
 
-  private async resolvePrReadCwd(bot: BotRecord, prRepo: string): Promise<string | undefined> {
+  private async clearPendingDelivery(watchId: string): Promise<void> {
+    const bot = this.service.readRecord();
+    const watch = bot.watches.find(
+      (item): item is BotPrWatch =>
+        item.kind === 'pr' && item.watchId === watchId && item.state === 'active',
+    );
+    if (!watch?.pendingDelivery) return;
+    if (watch.pendingDelivery.state === 'queued' && watch.pendingDelivery.deliveryId) {
+      await this.reconcileQueuedDelivery(watch);
+      return;
+    }
+    await this.service.saveWatchPendingDelivery(watchId, undefined);
+  }
+
+  private async resolvePrReadCwd(
+    bot: BotRecord,
+    prRepo: string,
+  ): Promise<{ cwd: string; grant: string } | undefined> {
     const checked = new Set<string>();
     for (const intent of bot.intents) {
       const child = intent.child;
@@ -482,14 +515,16 @@ export class BotWatches {
       ) {
         checked.add(child.workspace.cwd);
         if ((await this.readRepo(child.workspace.cwd, child.workspace.root)) === prRepo) {
-          return child.workspace.cwd;
+          return { cwd: child.workspace.cwd, grant: child.workspaceGrant };
         }
       }
     }
     for (const workspace of bot.delegation.workspaces) {
       if (checked.has(workspace)) continue;
       checked.add(workspace);
-      if ((await this.readRepo(workspace)) === prRepo) return workspace;
+      if ((await this.readRepo(workspace)) === prRepo) {
+        return { cwd: workspace, grant: workspace };
+      }
     }
     return undefined;
   }
@@ -607,7 +642,38 @@ export class BotWatches {
     current: () => boolean,
   ): Promise<AutomationDeliveryReceipt> {
     if (!current() || !(await this.verifyBinding(reg))) return { status: 'cancelled' };
-    const bot = this.service.readRecord();
+    let bot = this.service.readRecord();
+    const existingWatch = bot.watches.find(
+      (item): item is BotPrWatch =>
+        item.kind === 'pr' && item.watchId === reg.watchId && item.state === 'active',
+    );
+    if (
+      existingWatch?.pendingDelivery?.state === 'queued' &&
+      existingWatch.pendingDelivery.deliveryId
+    ) {
+      const prior = existingWatch.pendingDelivery;
+      let outcome: 'delivered' | 'not-delivered' | 'unknown' | 'none';
+      try {
+        outcome = await this.reconcileQueuedDelivery(existingWatch);
+      } catch (error) {
+        console.error('Bot could not reconcile queued PR watch delivery', error);
+        return { status: 'busy', retryOn: 'target' };
+      }
+      if (!current() || !(await this.verifyBinding(reg))) return { status: 'cancelled' };
+      if (prior.head === feedback.head && prior.sourceRevision === feedback.sourceRevision) {
+        if (outcome === 'delivered') {
+          return { status: 'accepted', settled: Promise.resolve() };
+        }
+        if (outcome === 'unknown') {
+          return {
+            status: 'unknown',
+            error: 'Prior PR fix delivery could not be confirmed; not replaying automatically.',
+          };
+        }
+      }
+      bot = this.service.readRecord();
+    }
+
     const child = this.syncBindingValid(bot, reg);
     if (!child) return { status: 'cancelled' };
     const deliveryId = this.stableDeliveryId(bot, reg.watchId, feedback);
@@ -643,6 +709,19 @@ export class BotWatches {
     }
     if (!this.syncDispatchAllowed(latestBeforeSend, reg)) return { status: 'cancelled' };
 
+    // Confirm the PR head is still current and OPEN right before handover (after admission).
+    if (this.prAutoFix) {
+      const confirmed = await this.prAutoFix.confirmPrHead(reg.repoCwd, {
+        url: reg.prUrl,
+        number: reg.prNumber,
+        headRefOid: feedback.head,
+      });
+      if (!confirmed || !current() || !(await this.verifyBinding(reg, confirmed))) {
+        return { status: 'cancelled' };
+      }
+      if (!this.syncDispatchAllowed(this.service.readRecord(), reg)) return { status: 'cancelled' };
+    }
+
     // Persist the delivery intent + consumed poller state BEFORE handover so a crash reconciles by deliveryId.
     await this.persistDeliveryIntent(reg.watchId, deliveryId, 'queued', feedback);
 
@@ -653,11 +732,22 @@ export class BotWatches {
       deliveryId,
     );
     if (receipt.status === 'accepted' || receipt.status === 'unknown') {
-      await this.service.commitWatchDelivery(reg.watchId, deliveryId, feedback.consumed);
-    } else if (this.isPaused(this.service.readRecord(), reg.commitmentId)) {
-      await this.persistDeliveryIntent(reg.watchId, deliveryId, 'paused', feedback);
-    } else {
-      await this.service.saveWatchPendingDelivery(reg.watchId, undefined);
+      // Never convert a post-handover store write failure into unavailable: keep queued intent for reconciliation.
+      try {
+        await this.service.commitWatchDelivery(reg.watchId, deliveryId, feedback.consumed);
+      } catch (error) {
+        console.error('Bot could not commit PR watch delivery receipt', error);
+      }
+      return receipt;
+    }
+    try {
+      if (this.isPaused(this.service.readRecord(), reg.commitmentId)) {
+        await this.persistDeliveryIntent(reg.watchId, deliveryId, 'paused', feedback);
+      } else {
+        await this.service.saveWatchPendingDelivery(reg.watchId, undefined);
+      }
+    } catch (error) {
+      console.error('Bot could not update PR watch pending delivery state', error);
     }
     return receipt;
   }
@@ -716,10 +806,13 @@ export class BotWatches {
     await Promise.allSettled(chats.map((chat) => prAutoFix.requestBotPoll(chat)));
   }
 
-  private async handleSignal(signal: BotPrSignal): Promise<void> {
+  private async handleSignal(
+    signal: BotPrSignal,
+    pollerState?: BotPrWatchPollerState,
+  ): Promise<void> {
     if (this.isStopped()) return;
     const now = Date.now();
-    const queued = await this.service.recordPrSignal(signal, now, now + COALESCE_MS);
+    const queued = await this.service.recordPrSignal(signal, now, now + COALESCE_MS, pollerState);
     if (queued) this.wake();
   }
 }

@@ -313,3 +313,151 @@ test('crash recovery reconciles queued PR fix deliveryId (no replay on delivered
   assert.match(writerDelivered3[0].prompt, /dddd4444/);
   rt3.stop();
 });
+
+test('receipt write failure after child handover does not replay fix, and head drift during admission cancels stale handover', async (t) => {
+  // Part A (Finding 3): commitWatchDelivery throws after host.deliver returns accepted -> no replay, reconciles on next poll.
+  const h = await setupWatchHarness(t);
+  await h.reserveChild(WRITER_CHAT, 'implement', 'bot/ship');
+  h.host.exists.add(WRITER_CHAT);
+  h.host.live.add(WRITER_CHAT);
+  h.view.statusCheckRollup = [{ name: 'ci', status: 'COMPLETED', conclusion: 'FAILURE' }];
+  h.setChecks(
+    ['ci'],
+    [
+      {
+        __typename: 'CheckRun',
+        name: 'ci',
+        status: 'COMPLETED',
+        conclusion: 'FAILURE',
+        isRequired: true,
+      },
+    ],
+  );
+  const deliveredIds = new Set<string>();
+  const origDeliver = h.host.host.deliver;
+  h.host.host.deliver = (id, prompt, isCurrent, deliveryId) => {
+    deliveredIds.add(deliveryId);
+    return origDeliver(id, prompt, isCurrent, deliveryId);
+  };
+  h.host.host.reconcile = async (_id, deliveryId) =>
+    deliveredIds.has(deliveryId) ? 'delivered' : 'not-delivered';
+
+  const origCommit = h.service.commitWatchDelivery.bind(h.service);
+  let failCommitOnce = true;
+  h.service.commitWatchDelivery = async (...args) => {
+    if (failCommitOnce) {
+      failCommitOnce = false;
+      throw new Error('transient receipt write failure');
+    }
+    return origCommit(...args);
+  };
+
+  const until = Date.now() + 60_000;
+  await h.service.createWatch({
+    watchId: 'w_receipt_fail',
+    kind: 'pr',
+    commitmentId: 'c_1',
+    pr: h.prUrl,
+    prNumber: 42,
+    repo: 'github.com/o/r',
+    chat: WRITER_CHAT,
+    bindingEpoch: 1,
+    branch: 'bot/ship',
+    until,
+    reason: 'fix CI',
+    state: 'active',
+    createdAt: Date.now(),
+    pollerState: {
+      baseline: true,
+      seenFailedChecks: [],
+      seenCommentIds: [],
+      seenReviewIds: [],
+      seenThreadIds: [],
+      attemptedChecks: {},
+    },
+    emittedSignals: [],
+  });
+  h.prAutoFix.registerBotWatch(
+    {
+      watchId: 'w_receipt_fail',
+      commitmentId: 'c_1',
+      chat: WRITER_CHAT,
+      bindingEpoch: 1,
+      prUrl: h.prUrl,
+      prNumber: 42,
+      repoCwd: h.worktree,
+      branch: 'bot/ship',
+      until,
+    },
+    { pollNow: false },
+  );
+
+  await h.prAutoFix.checkBotWatch(WRITER_CHAT);
+  await new Promise(setImmediate);
+  assert.equal(h.host.delivered.filter((d) => d.id === WRITER_CHAT).length, 1);
+  // Receipt write failed -> pendingDelivery stays queued on disk, no fix-failed signal emitted.
+  const watchBeforeReconcile = h.service
+    .readRecord()
+    .watches.find((w) => w.watchId === 'w_receipt_fail');
+  assert.equal(
+    watchBeforeReconcile?.kind === 'pr' ? watchBeforeReconcile.pendingDelivery?.state : undefined,
+    'queued',
+  );
+  assert.equal(
+    h.service.readRecord().inbox.filter((item) => item.key?.includes(':fix-failed:')).length,
+    0,
+  );
+
+  // Next poll before any restart must NOT replay the fix, and reconciles the queued receipt cleanly.
+  await h.prAutoFix.checkBotWatch(WRITER_CHAT);
+  assert.equal(h.host.delivered.filter((d) => d.id === WRITER_CHAT).length, 1);
+  const watchAfterReconcile = h.service
+    .readRecord()
+    .watches.find((w) => w.watchId === 'w_receipt_fail');
+  assert.equal(
+    watchAfterReconcile?.kind === 'pr' ? watchAfterReconcile.pendingDelivery : 'missing',
+    undefined,
+  );
+  assert.equal(
+    watchAfterReconcile?.kind === 'pr'
+      ? watchAfterReconcile.pollerState?.seenFailedChecks.length
+      : 0,
+    1,
+  );
+
+  // Part B (Finding 4b): PR head moves while service.admit() is waiting -> stale head is NOT delivered.
+  h.view.headRefOid = 'eeee5555';
+  let admitEntered!: () => void;
+  let releaseAdmit!: () => void;
+  const admitGate = new Promise<void>((resolve) => {
+    admitEntered = resolve;
+  });
+  const origAdmit = h.service.admit.bind(h.service);
+  let holdAdmitOnce = true;
+  h.service.admit = async (login) => {
+    if (holdAdmitOnce) {
+      holdAdmitOnce = false;
+      admitEntered();
+      await new Promise<void>((resolve) => {
+        releaseAdmit = resolve;
+      });
+    }
+    return origAdmit(login);
+  };
+
+  const pollPromise = h.prAutoFix.checkBotWatch(WRITER_CHAT);
+  await admitGate;
+  // Advance PR head on GitHub while deliverFix is awaiting service.admit().
+  h.view.headRefOid = 'ffff6666';
+  releaseAdmit();
+  await pollPromise;
+
+  // Superseded head eeee5555 must NEVER reach host.deliver.
+  assert.equal(h.host.delivered.filter((d) => d.id === WRITER_CHAT).length, 1);
+
+  // Next poll delivers cleanly for the new head ffff6666.
+  await h.prAutoFix.checkBotWatch(WRITER_CHAT);
+  const writerDeliveries = h.host.delivered.filter((d) => d.id === WRITER_CHAT);
+  assert.equal(writerDeliveries.length, 2);
+  assert.match(writerDeliveries[1].prompt, /ffff6666/);
+});

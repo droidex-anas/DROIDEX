@@ -11,6 +11,7 @@ import {
   type BotPrWatchRegistration,
 } from './PrAutoFixService.js';
 import { PrAutoFixStore } from './prAutoFixStore.js';
+import type { GhRunner } from './prSnapshot.js';
 
 const comment = (id: string, login = 'bot') => ({
   id,
@@ -298,4 +299,153 @@ test('Bot PR watches share the single poller, enforce one fix owner per PR, keep
   bindingValid = false;
   await service.checkBotWatch('bot-writer');
   assert.deepEqual(ended.at(-1), { watchId: 'w_err', reason: 'binding-invalid' });
+});
+
+test('pollBotWatch skips wake when required checks observe headChanged, and retries green signal if onSignal fails', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'pr-bot-head-green-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+
+  const prUrl = 'https://github.com/o/r/pull/77';
+  let graphqlHead = 'bbbb2222';
+  const view = {
+    number: 77,
+    url: prUrl,
+    author: { login: 'owner' },
+    state: 'OPEN',
+    mergeable: 'MERGEABLE',
+    isDraft: false,
+    headRefOid: 'aaaa1111',
+    headRefName: 'bot/fix',
+    baseRefName: 'main',
+    isCrossRepository: false,
+    headRepository: { name: 'r' },
+    headRepositoryOwner: { login: 'o' },
+    reviewDecision: 'APPROVED',
+    statusCheckRollup: [{ name: 'ci', status: 'COMPLETED', conclusion: 'FAILURE' }],
+  };
+  let headContexts: Record<string, unknown>[] = [];
+  const run: GhRunner = async (args) => {
+    if (args[0] === 'pr' && args[1] === 'view') return JSON.stringify(view);
+    if (args[0] === 'api' && args.some((a) => a.includes('/rules/branches/'))) {
+      return JSON.stringify([]);
+    }
+    if (
+      args[0] === 'api' &&
+      args[1] === 'graphql' &&
+      args.some((a) => a.includes('refUpdateRule'))
+    ) {
+      return JSON.stringify({
+        data: {
+          repository: {
+            pullRequest: {
+              headRefOid: graphqlHead,
+              baseRefName: 'main',
+              baseRef: { refUpdateRule: { requiredStatusCheckContexts: ['ci'] } },
+              commits: {
+                nodes: [
+                  {
+                    commit: {
+                      oid: graphqlHead,
+                      statusCheckRollup: {
+                        contexts: {
+                          nodes: headContexts,
+                          pageInfo: { hasNextPage: false, endCursor: null },
+                        },
+                      },
+                    },
+                  },
+                ],
+              },
+            },
+          },
+        },
+      });
+    }
+    if (args[0] === 'api') {
+      return JSON.stringify({
+        data: {
+          repository: {
+            pullRequest: {
+              comments: { nodes: [] },
+              reviews: { nodes: [] },
+              reviewThreads: { nodes: [] },
+            },
+          },
+        },
+      });
+    }
+    return '';
+  };
+
+  const service = new PrAutoFixService(
+    new PrAutoFixStore(dir),
+    {
+      cwd: () => '/repo',
+      isBotSession: (id) => id === 'bot-writer',
+      canRunOutsideWatch: () => true,
+      deliver: () => Promise.reject(new Error('unexpected ordinary delivery')),
+      emit: () => undefined,
+    },
+    run,
+  );
+  t.after(() => service.close());
+
+  let fixDeliveries = 0;
+  let failGreenSignal = true;
+  const recordedSignals: { signal: BotPrSignal; lastGreenHead?: string }[] = [];
+  service.setBotHost({
+    verifyBinding: async () => true,
+    deliverFix: async () => {
+      fixDeliveries += 1;
+      return { status: 'accepted', settled: Promise.resolve() };
+    },
+    onSignal: async (signal, pollerState) => {
+      if (signal.kind === 'green' && failGreenSignal) {
+        failGreenSignal = false;
+        throw new Error('transient store write error');
+      }
+      recordedSignals.push({ signal, lastGreenHead: pollerState?.lastGreenHead });
+    },
+  });
+
+  service.registerBotWatch(
+    {
+      watchId: 'w_head_green',
+      commitmentId: 'c_1',
+      chat: 'bot-writer',
+      bindingEpoch: 1,
+      prUrl,
+      prNumber: 77,
+      repoCwd: '/repo',
+      branch: 'bot/fix',
+      until: Date.now() + 60_000,
+    },
+    { pollNow: false },
+  );
+
+  // 1. Head moved while reading required checks -> must NOT wake child with superseded head aaaa1111.
+  await service.checkBotWatch('bot-writer');
+  assert.equal(fixDeliveries, 0);
+  assert.equal(recordedSignals.length, 0);
+
+  // 2. Green check arrives at bbbb2222, first onSignal throws -> next poll MUST retry green with lastGreenHead.
+  view.headRefOid = 'bbbb2222';
+  graphqlHead = 'bbbb2222';
+  view.statusCheckRollup = [{ name: 'ci', status: 'COMPLETED', conclusion: 'SUCCESS' }];
+  headContexts = [
+    {
+      __typename: 'CheckRun',
+      name: 'ci',
+      status: 'COMPLETED',
+      conclusion: 'SUCCESS',
+      isRequired: true,
+    },
+  ];
+  await service.checkBotWatch('bot-writer');
+  assert.equal(recordedSignals.filter((r) => r.signal.kind === 'green').length, 0);
+
+  await service.checkBotWatch('bot-writer');
+  const greens = recordedSignals.filter((r) => r.signal.kind === 'green');
+  assert.equal(greens.length, 1);
+  assert.equal(greens[0].lastGreenHead, 'bbbb2222');
 });

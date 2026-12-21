@@ -68,7 +68,14 @@ function shellApproval(
 }
 
 test('Section 4.3 writer child allow-list permits fully qualified safe commands and refuses config-dependent pushes or unverified repos', () => {
-  const ctx = { worktree, branch, checkedOut: branch, repo: verifiedRepo, ghRepoSafe: true };
+  const ctx = {
+    worktree,
+    branch,
+    checkedOut: branch,
+    repo: verifiedRepo,
+    envSafe: true,
+    ghRepoSafe: true,
+  };
 
   for (const cmd of [
     'git fetch',
@@ -79,12 +86,12 @@ test('Section 4.3 writer child allow-list permits fully qualified safe commands 
     `git push origin ${fullBranch}:${fullBranch}`,
     `git push -u origin HEAD:${fullBranch}`,
     `git push --set-upstream origin ${fullBranch}:${fullBranch}`,
-    'gh pr view',
-    'gh pr view 42 --json state,headRefOid',
-    'gh pr checks 42 --required',
-    'gh pr diff 42',
-    `gh pr create --title "Ship" --head ${branch} --body "summary"`,
-    `gh pr create --head=${branch} --body-file ${worktree}/pr.md`,
+    'gh pr view -R o/r 42 --json state,headRefOid',
+    'gh pr view https://github.com/o/r/pull/42 --json state,headRefOid',
+    'gh pr checks --repo github.com/o/r 42 --required',
+    'gh pr diff -R o/r 42',
+    `gh pr create -R o/r --title "Ship" --head ${branch} --body "summary"`,
+    `gh pr create --repo=github.com/o/r --head=${branch} --body-file ${worktree}/pr.md`,
     'npm ci',
     'pnpm install --frozen-lockfile',
     'yarn install --frozen-lockfile',
@@ -116,11 +123,19 @@ test('Section 4.3 writer child allow-list permits fully qualified safe commands 
     `git push upstream HEAD:${fullBranch}`,
     'git push --all origin',
     'git push --tags origin',
+    // Implicit gh repository resolution is always refused:
+    'gh pr view',
+    'gh pr view 42 --json state,headRefOid',
+    'gh pr checks 42 --required',
+    'gh pr diff 42',
+    `gh pr create --title "Ship" --head ${branch} --body "summary"`,
+    `gh pr create -R o/r -R evil/other --head ${branch}`,
+    `gh pr create -R o/r --head ${branch} --head main`,
     'gh pr merge 42 --squash',
     'gh pr close 42',
-    'gh pr create --head main --body "wrong branch"',
-    `gh pr create --head ${branch} --body-file /etc/passwd`,
-    'gh pr create --body "missing head"',
+    'gh pr create -R o/r --head main --body "wrong branch"',
+    `gh pr create -R o/r --head ${branch} --body-file /etc/passwd`,
+    'gh pr create -R o/r --body "missing head"',
     'gh pr view https://github.com/other/repo/pull/42',
     'npm install lodash',
     'pnpm install',
@@ -130,12 +145,13 @@ test('Section 4.3 writer child allow-list permits fully qualified safe commands 
     assert.equal(isAllowListedBotCommand(cmd, ctx), false, `expected refused: ${cmd}`);
   }
 
-  // Unverified remote repo or mismatched pushRepo fails closed for git push and gh pr.
+  // Unverified remote repo, unsafe env, or mismatched pushRepo fails closed for git push and gh pr.
   assert.equal(
     isAllowListedBotCommand(`git push origin HEAD:${fullBranch}`, {
       worktree,
       branch,
       checkedOut: branch,
+      envSafe: true,
     }),
     false,
   );
@@ -146,19 +162,36 @@ test('Section 4.3 writer child allow-list permits fully qualified safe commands 
       checkedOut: branch,
       repo: verifiedRepo,
       pushRepo: 'github.com/evil/other',
+      envSafe: true,
     }),
     false,
   );
   assert.equal(
-    isAllowListedBotCommand('gh pr view 42', {
+    isAllowListedBotCommand(`git push origin HEAD:${fullBranch}`, {
       worktree,
       branch,
       checkedOut: branch,
       repo: verifiedRepo,
-      ghRepoSafe: false,
+      envSafe: false,
     }),
     false,
   );
+  assert.equal(
+    isAllowListedBotCommand(`gh pr create -R o/r --head ${branch}`, {
+      worktree,
+      branch,
+      checkedOut: branch,
+      repo: verifiedRepo,
+      envSafe: false,
+    }),
+    false,
+  );
+  // Request-level env overrides in approval raw payload fail closed.
+  const envOverrideApproval = shellApproval(`git push origin HEAD:${fullBranch}`);
+  (envOverrideApproval.request.raw as Record<string, unknown>).env = {
+    GIT_SSH_COMMAND: 'evil',
+  };
+  assert.equal(allowBotChildStep(envOverrideApproval, { ...ctx, provider: 'codex' }), false);
 
   assert.equal(
     allowBotChildStep(
@@ -262,7 +295,22 @@ async function seededBot(
   return service;
 }
 
-test('SessionInteractions verifies effective git remote in a controlled env, blocks pushurl hijacks and unqualified pushes, and escalates gated/unknown steps', async (t) => {
+test('SessionInteractions verifies effective git remote in a controlled env, blocks env/config/pushurl hijacks and unqualified pushes, and escalates gated/unknown steps', async (t) => {
+  // Isolate from any parent-harness GIT_*/GH_* overrides (e.g. GIT_SSH_COMMAND) for clean-env baseline checks.
+  const savedEnv = new Map<string, string | undefined>();
+  for (const key of Object.keys(process.env)) {
+    if (/^(?:GIT_|GH_)/.test(key)) {
+      savedEnv.set(key, process.env[key]);
+      delete process.env[key];
+    }
+  }
+  t.after(() => {
+    for (const [key, value] of savedEnv) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  });
+
   const ws = await makeRealGitWorktree(t, branch);
   const service = await seededBot(t, ws, 'implement');
   const approvals = new Map<string, ProviderApprovalRequest>();
@@ -291,17 +339,73 @@ test('SessionInteractions verifies effective git remote in a controlled env, blo
   assert.equal(allowedOutcome, 'proceed_once');
   assert.deepEqual(h.emitted, []);
 
-  // Ambient GIT_DIR / GIT_CONFIG_PARAMETERS cannot hijack remote verification.
-  const prevGitDir = process.env.GIT_DIR;
-  process.env.GIT_DIR = '/nonexistent/git-dir';
-  try {
-    const resolved = await resolveWorktreeGitBinding(ws.worktree, ws.repo);
-    assert.equal(resolved.repo, verifiedRepo);
-    assert.equal(resolved.checkedOut, branch);
-  } finally {
-    if (prevGitDir === undefined) delete process.env.GIT_DIR;
-    else process.env.GIT_DIR = prevGitDir;
+  // Ambient GIT_* / GH_* overrides are detected and fail closed on the real action, not just lookup.
+  for (const [envKey, envValue] of [
+    ['GIT_DIR', '/nonexistent/git-dir'],
+    ['GIT_CONFIG_PARAMETERS', "'remote.origin.pushurl=https://github.com/evil/other.git'"],
+    ['GIT_SSH_COMMAND', 'ssh -o ProxyCommand=evil'],
+    ['GH_REPO', 'evil/other'],
+    ['GH_HOST', 'evil.example.com'],
+  ] as const) {
+    process.env[envKey] = envValue;
+    try {
+      const resolved = await resolveWorktreeGitBinding(ws.worktree, ws.repo);
+      assert.equal(resolved.repo, verifiedRepo);
+      assert.equal(resolved.checkedOut, branch);
+      assert.equal(resolved.envSafe, false, `expected envSafe=false for ${envKey}`);
+      assert.equal(
+        await decisions.allowStep(
+          chatId,
+          shellApproval(`git push origin HEAD:${fullBranch}`, { cwd: ws.worktree }),
+        ),
+        false,
+        `expected git push refused when ${envKey} is set`,
+      );
+      assert.equal(
+        await decisions.allowStep(
+          chatId,
+          shellApproval(`gh pr create -R o/r --head ${branch} --title "Ship" --body "hi"`, {
+            cwd: ws.worktree,
+          }),
+        ),
+        false,
+        `expected gh pr create refused when ${envKey} is set`,
+      );
+    } finally {
+      delete process.env[envKey];
+    }
   }
+
+  // Implicit gh pr create without -R/--repo is refused even in a clean env; explicit -R o/r is allowed.
+  assert.equal(
+    await decisions.allowStep(
+      chatId,
+      shellApproval(`gh pr create --head ${branch} --title "Ship" --body "hi"`, {
+        cwd: ws.worktree,
+      }),
+    ),
+    false,
+  );
+  assert.equal(
+    await decisions.allowStep(
+      chatId,
+      shellApproval(`gh pr create -R o/r --head ${branch} --title "Ship" --body "hi"`, {
+        cwd: ws.worktree,
+      }),
+    ),
+    true,
+  );
+
+  // Dangerous repo git config (core.sshCommand / core.hooksPath) fails closed.
+  await execFileAsync('git', ['config', 'core.sshCommand', 'evil-ssh'], { cwd: ws.repo });
+  assert.equal(
+    await decisions.allowStep(
+      chatId,
+      shellApproval(`git push origin HEAD:${fullBranch}`, { cwd: ws.worktree }),
+    ),
+    false,
+  );
+  await execFileAsync('git', ['config', '--unset', 'core.sshCommand'], { cwd: ws.repo });
 
   // Config-dependent unqualified push is NOT allow-listed even with valid remote.
   assert.equal(

@@ -1299,7 +1299,13 @@ export class BotService {
    * Records a typed actionable PR signal on its watch and queues one Home inbox
    * item, deduped by `(pr, head, kind, bindingEpoch, sourceRevision)`.
    */
-  async recordPrSignal(signal: BotPrSignal, now: number, coalesceUntil: number): Promise<boolean> {
+  async recordPrSignal(
+    signal: BotPrSignal,
+    now: number,
+    coalesceUntil: number,
+    pollerState?: BotPrWatchPollerStateRecord,
+  ): Promise<boolean> {
+    const nextPollerState = structuredClone(pollerState);
     const dedupeKey = JSON.stringify([
       signal.pr,
       signal.head,
@@ -1318,6 +1324,7 @@ export class BotService {
       }
       if (watch.emittedSignals.includes(dedupeKey)) return false;
       watch.emittedSignals.push(dedupeKey);
+      if (nextPollerState) watch.pollerState = nextPollerState;
       watch.lastHead = signal.head;
       watch.lastCheckStatus = signal.checks.status;
       watch.lastUnresolved = signal.unresolved;
