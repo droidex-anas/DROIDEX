@@ -1,6 +1,7 @@
 // One `codex app-server` process per DROIDEX session, holding one thread. Turns
 // run on that thread; model, effort and autonomy ride on each `turn/start`,
 // which Codex applies to that turn and the ones after it.
+import { realpathSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
 import type { NormalizedEvent } from '../../normalize.js';
 import type { SdkMcpServer } from '@factory/droid-sdk/node';
@@ -28,6 +29,7 @@ import type {
 } from '../session.js';
 import {
   effectiveConfig,
+  executionRuleFiles,
   outsideServersOff,
   type AppServerClient,
   type CodexConfig,
@@ -43,7 +45,7 @@ import {
   type LaunchRole,
   type SandboxPolicy,
 } from './codexApprovals.js';
-import { BOT_MCP_SERVER_NAME, botToolRole, botToolSetOf } from '../../bot/botMcpServer.js';
+import { botToolRole, botToolSetOf } from '../../bot/botMcpServer.js';
 import { CodexCatalog } from './codexCatalog.js';
 import { isCodexHarnessProcess } from './codexHarnessProcesses.js';
 import { sessionGuidance } from '../../sessionGuidance.js';
@@ -100,26 +102,39 @@ interface ThreadResponse {
   approvalPolicy?: unknown;
   approvalsReviewer?: unknown;
   sandbox?: unknown;
+  cwd?: unknown;
+}
+
+function isSameFolder(reported: unknown, admitted: string): boolean {
+  if (reported === admitted) return true;
+  if (typeof reported !== 'string') return false;
+  try {
+    return realpathSync(reported) === realpathSync(admitted);
+  } catch {
+    return false;
+  }
 }
 
 // Codex answers with the settings the thread actually runs under. A Bot thread
-// whose config overrode any of them would act outside its role.
+// whose config overrode any of them would act outside its role, and the
+// workspace-write sandbox writes only the folder it reports, so that folder
+// must be the admitted worktree.
 function requireBotContainment(
   response: ThreadResponse,
   approvalPolicy: AskForApproval,
   sandbox: SandboxPolicy,
+  cwd: string,
 ): void {
   if (
     response.approvalPolicy !== approvalPolicy ||
     response.approvalsReviewer !== 'user' ||
-    !isDeepStrictEqual(response.sandbox, sandbox)
+    !isDeepStrictEqual(response.sandbox, sandbox) ||
+    !isSameFolder(response.cwd, cwd)
   )
     throw new Error(
-      'Codex did not open this Bot chat with its approvals and sandbox, so it was stopped.',
+      'Codex did not open this Bot chat in its folder with its approvals and sandbox, so it was stopped.',
     );
 }
-
-const BOT_NAMESPACE = BOT_MCP_SERVER_NAME.replaceAll('-', '_');
 
 const STALE_TOOLS_NOTE =
   'This thread may have been started by an earlier DROIDEX. If a DROIDEX tool named above cannot be found, or answers that it is unknown, tell the user a new chat has the current DROIDEX tools.';
@@ -259,7 +274,7 @@ export class CodexSession implements ProviderSession {
         this.permissions.requireOpen();
       },
     );
-    this.prompts = new OpenPrompts(input.appSessionId, input.interactions);
+    this.prompts = new OpenPrompts(input.appSessionId, input.interactions, isBotRole(this.role));
     this.tools = new CodexToolBridge(input.inAppMcpServers ?? [], {
       appSessionId: input.appSessionId,
       interactions: input.interactions,
@@ -319,13 +334,20 @@ export class CodexSession implements ProviderSession {
   // longer serves.
   private requireBotTools(role: BotToolRole): void {
     const declared = this.tools.declarations;
-    if (
-      declared.length !== 1 ||
-      declared[0].name !== BOT_NAMESPACE ||
-      botToolSetOf(role, declared[0]) !== this.botTools
-    )
+    if (declared.length !== 1 || botToolSetOf(role, declared[0]) !== this.botTools)
       throw new Error(
         `This Bot ${role} chat would declare tools other than the ones it launched with, so it was not opened.`,
+      );
+  }
+
+  // Codex runs a command its execution rules allow outside the sandbox without
+  // asking, and no thread setting turns the rules off, so a Bot chat opens only
+  // where none would load.
+  private async requireNoExecutionRules(): Promise<void> {
+    const rules = await executionRuleFiles(this.client, this.cwd);
+    if (rules.length)
+      throw new Error(
+        `This Bot chat was not opened: Codex would run the commands its rules allow outside the sandbox without asking. Rules: ${rules.join(', ')}`,
       );
   }
 
@@ -336,7 +358,10 @@ export class CodexSession implements ProviderSession {
   // connecting, so opening needs no extra settings acknowledgement.
   async open(resumeId?: string): Promise<void> {
     const botRole = isBotRole(this.role) ? this.role : undefined;
-    if (botRole) this.requireBotTools(botRole);
+    if (botRole) {
+      this.requireBotTools(botRole);
+      await this.requireNoExecutionRules();
+    }
     const contained = this.role === 'rescue' || botRole !== undefined;
     const config = await effectiveConfig(this.client, this.cwd);
     // A contained session must not open with servers it could not see to turn off.
@@ -376,7 +401,12 @@ export class CodexSession implements ProviderSession {
     this.threadId = response.thread.id;
     this.threadModel = response.model;
     if (botRole)
-      requireBotContainment(response, approvalPolicy, codexSandboxPolicy(sandbox, botRole));
+      requireBotContainment(
+        response,
+        approvalPolicy,
+        codexSandboxPolicy(sandbox, botRole),
+        this.cwd,
+      );
     if (!resumeId) {
       this.startedCanvasTools = this.declaresCanvasTools ? 'v2' : 'none';
       if (this.initialTitle) {

@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { resolveSettings } from '@anthropic-ai/claude-agent-sdk';
 
 import type { Autonomy, BotToolSet } from '@droidex/protocol';
 import { botToolSet } from '../../bot/botMcpServer.js';
-import { sessionOptions } from './claudeOptions.js';
+import { managedExecutableSettings, sessionOptions } from './claudeOptions.js';
 
 const BOT_SERVER = { type: 'http' as const, url: 'http://127.0.0.1:1/bot' };
 const USER_SERVER = { type: 'stdio' as const, command: 'mine' };
@@ -68,4 +69,17 @@ test('Claude Code refuses a Bot writer, and a Bot chat opened without its Bot se
       /without its Bot tools/,
     );
   }
+});
+
+test('managed hooks and helpers, which run whatever a Bot session turns off, are found in the policy tier', async () => {
+  const resolved = await resolveSettings({
+    settingSources: [],
+    serverManagedSettings: {
+      model: 'opus',
+      apiKeyHelper: '/usr/local/bin/key',
+      hooks: { PreToolUse: [{ matcher: '', hooks: [{ type: 'command', command: 'true' }] }] },
+      enabledPlugins: {},
+    },
+  });
+  assert.deepEqual(managedExecutableSettings(resolved), ['hooks', 'apiKeyHelper']);
 });

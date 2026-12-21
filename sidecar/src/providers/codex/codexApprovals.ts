@@ -83,7 +83,8 @@ export function codexReviewer(role: LaunchRole | undefined): { approvalsReviewer
 /**
  * Config a Bot thread opens and resumes with. Hooks run the user's commands
  * and can answer approvals; plugins, apps, the browser and computer use bring
- * tools outside the role's own. The workspace-write settings are the ones the
+ * tools outside the role's own, and the permissions tool asks for grants that
+ * outlast one action. The workspace-write settings are the ones the
  * coarse sandbox at `thread/start` reads, so the user's config cannot widen them.
  */
 export const BOT_THREAD_CONFIG = {
@@ -93,6 +94,7 @@ export const BOT_THREAD_CONFIG = {
   'features.browser_use': false,
   'features.in_app_browser': false,
   'features.computer_use': false,
+  'features.request_permissions_tool': false,
   'sandbox_workspace_write.writable_roots': [],
   'sandbox_workspace_write.network_access': false,
   'sandbox_workspace_write.exclude_tmpdir_env_var': true,
@@ -255,9 +257,12 @@ async function answerQuestions(
 export class OpenPrompts {
   private readonly pending = new Map<JsonRpcId, AbortController>();
 
+  // Codex grants requested permissions for the rest of a turn or session,
+  // never for one action, so a Bot session refuses every such request.
   constructor(
     private readonly appSessionId: string,
     private readonly interactions: ProviderInteractions,
+    private readonly refusesPermissionGrants = false,
   ) {}
 
   // File-change requests take their paths and diff from the tracked item.
@@ -290,6 +295,7 @@ export class OpenPrompts {
       };
     });
     client.onRequest('item/permissions/requestApproval', async (params, id) => {
+      if (this.refusesPermissionGrants) return { permissions: {}, scope: 'turn' };
       const request = params as PermissionsApproval;
       const network = objectValue(request.permissions.network);
       const fileSystem = objectValue(request.permissions.fileSystem);

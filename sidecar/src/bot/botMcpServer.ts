@@ -22,7 +22,7 @@ import { objectValue } from '../values.js';
 // Every Bot role's full tool declarations. Codex freezes a thread's tools at
 // `thread/start`, so each role's set is declared whole before any Bot session
 // starts, and its hash travels on the summary as `botTools` (`home-3f9a1c2e`).
-// A later change to any name, description or schema changes the hash, and a
+// A later change to any field Codex receives changes the hash, and a
 // Codex thread declared under the old one is refused on resume.
 
 export const BOT_MCP_SERVER_NAME = 'droidex-bot';
@@ -192,35 +192,27 @@ const MANIFESTS: Record<BotToolRole, readonly BotToolDeclaration[]> = {
   writer: [REPORT, ASK, REQUEST_GATE],
 };
 
-/** A Bot tool set as a harness declares it: the namespace's line and each tool. */
-export interface BotToolDeclarations {
-  description: string;
-  tools: readonly { name: string; description: string; inputSchema: unknown }[];
-}
-
-/** The tool set `declared` hashes to for `role`, the same way it is launched. */
-export function botToolSetOf(role: BotToolRole, declared: BotToolDeclarations): BotToolSet {
-  const tools = declared.tools.map(({ name, description, inputSchema }) => ({
-    name,
-    description,
-    inputSchema,
-  }));
-  const digest = createHash('sha256')
-    .update(JSON.stringify({ description: declared.description, tools }))
-    .digest('hex');
+/** The tool set `declaration` hashes to for `role`: every field of it, as sent. */
+export function botToolSetOf(role: BotToolRole, declaration: unknown): BotToolSet {
+  const digest = createHash('sha256').update(JSON.stringify(declaration)).digest('hex');
   return `${role}-${digest.slice(0, 8)}`;
 }
 
-// Hashed as Codex receives them: each strict input as JSON Schema 7.
+// Hashed as Codex receives them at `thread/start`, every wire field included:
+// a deferred namespace whose strict inputs are JSON Schema 7.
 const TOOL_SETS = Object.fromEntries(
   BOT_TOOL_ROLES.map((role) => [
     role,
     botToolSetOf(role, {
+      type: 'namespace',
+      name: BOT_MCP_SERVER_NAME.replaceAll('-', '_'),
       description: BOT_MCP_DESCRIPTION,
       tools: MANIFESTS[role].map(({ name, description, input }) => ({
+        type: 'function',
         name,
         description,
         inputSchema: zodToJsonSchema(input, { target: 'jsonSchema7', $refStrategy: 'none' }),
+        deferLoading: true,
       })),
     }),
   ]),

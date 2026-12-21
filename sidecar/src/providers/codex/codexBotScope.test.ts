@@ -1,9 +1,12 @@
 import assert from 'node:assert/strict';
+import { mkdir, mkdtemp, rmdir, unlink, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import test from 'node:test';
 
 import { SdkMcpServer } from '@factory/droid-sdk/node';
 import type { Autonomy, BotToolRole, BotToolSet } from '@droidex/protocol';
-import { botToolSet, createBotMcpServer } from '../../bot/botMcpServer.js';
+import { botToolSet, botToolSetOf, createBotMcpServer } from '../../bot/botMcpServer.js';
 import { BOT_THREAD_CONFIG } from './codexApprovals.js';
 import { CodexSession } from './codexSession.js';
 import { fakeClient } from './codexTestSupport.js';
@@ -25,6 +28,7 @@ function nativeSettings(params: Record<string, unknown>) {
   const pinned = (key: string, fallback: unknown) =>
     config[`sandbox_workspace_write.${key}`] ?? fallback;
   return {
+    cwd: params.cwd,
     approvalPolicy: params.approvalPolicy,
     approvalsReviewer: params.approvalsReviewer ?? 'auto_review',
     sandbox:
@@ -47,12 +51,17 @@ function botSession(
     botTools?: BotToolSet;
     servers?: SdkMcpServer[];
     answer?: (params: Record<string, unknown>) => object;
+    layers?: object[];
   } = {},
 ) {
   const sent: { method: string; params: Record<string, unknown> }[] = [];
   let asked = 0;
   const { client, notifications, requests } = fakeClient((method, params) => {
-    if (method === 'config/read') return { config: { mcp_servers: { mine: { command: 'x' } } } };
+    if (method === 'config/read')
+      return {
+        config: { mcp_servers: { mine: { command: 'x' } } },
+        layers: params.includeLayers ? (options.layers ?? []) : null,
+      };
     if (method === 'turn/start') {
       sent.push({ method, params });
       return { turn: { id: 'turn-1' } };
@@ -128,7 +137,7 @@ test('every Bot role opens contained on start and resume, at every autonomy', as
     }
 });
 
-test('a Bot thread Codex reports opening with another reviewer or a wider sandbox is refused', async () => {
+test('a Bot thread Codex reports opening with another reviewer, a wider sandbox or another folder is refused', async () => {
   const answers = [
     (params: Record<string, unknown>) => ({
       ...nativeSettings(params),
@@ -138,6 +147,7 @@ test('a Bot thread Codex reports opening with another reviewer or a wider sandbo
       ...nativeSettings(params),
       sandbox: { ...WORKTREE_ONLY, networkAccess: true },
     }),
+    (params: Record<string, unknown>) => ({ ...nativeSettings(params), cwd: '/elsewhere' }),
   ];
   for (const answer of answers)
     for (const resumeId of [undefined, 'thread-1']) {
@@ -162,6 +172,52 @@ test('a Bot thread opens only while it declares exactly the tool set it launched
       await assert.rejects(session.open(resumeId), /other than the ones it launched with/);
       assert.deepEqual(sent, []);
     }
+});
+
+test("a Bot tool set's hash covers every field Codex receives", async () => {
+  const { session, sent } = botSession('reader', 'medium');
+  await session.open();
+  const [declared] = sent[0]?.params.dynamicTools as { tools: object[] }[];
+  const eager = {
+    ...declared,
+    tools: declared.tools.map((tool) => ({ ...tool, deferLoading: false })),
+  };
+  assert.notEqual(botToolSetOf('reader', eager), botToolSet('reader'));
+});
+
+test('a Bot chat does not open where Codex would load execution rules', async (t) => {
+  const home = await mkdtemp(join(tmpdir(), 'bot-rules-'));
+  const rules = join(home, 'rules', 'default.rules');
+  await mkdir(join(home, 'rules'));
+  await writeFile(rules, 'prefix_rule(pattern=["git"], decision="allow")\n');
+  t.after(async () => {
+    await unlink(rules);
+    await rmdir(join(home, 'rules'));
+    await rmdir(home);
+  });
+  const layers = [
+    { name: { type: 'project', dotCodexFolder: join(home, 'no-rules') } },
+    { name: { type: 'user', file: join(home, 'config.toml'), profile: null } },
+  ];
+  for (const resumeId of [undefined, 'thread-1']) {
+    const { session, sent } = botSession('reader', 'medium', { layers });
+    await assert.rejects(session.open(resumeId), (error: Error) => error.message.includes(rules));
+    assert.deepEqual(sent, []);
+  }
+});
+
+test('a Bot session refuses a permissions grant without asking: Codex would keep it past one action', async () => {
+  const bot = botSession('writer', 'medium');
+  await bot.session.open('thread-1');
+  const reply = await bot.requests.get('item/permissions/requestApproval')?.({
+    threadId: 'thread-1',
+    turnId: 'turn-1',
+    itemId: 'grant',
+    permissions: { network: { enabled: true } },
+  });
+  assert.deepEqual(reply, { permissions: {}, scope: 'turn' });
+  assert.equal(bot.asked(), 0);
+  await bot.session.close();
 });
 
 test("Codex never accepts a Bot session's escalation on its own, at any autonomy", async () => {

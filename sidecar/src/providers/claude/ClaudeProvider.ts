@@ -43,6 +43,8 @@ import {
 } from './claudeModels.js';
 import { readClaudeUsage } from './claudeRateLimits.js';
 import { ClaudeSession, type ClaudeSessionInput } from './claudeSession.js';
+import { requireNoManagedExecutables } from './claudeOptions.js';
+import { botToolRole } from '../../bot/botMcpServer.js';
 
 const PROBE_TIMEOUT_MS = 25_000;
 const PROBE_CANCELLED = 'Claude Code was not checked.';
@@ -111,6 +113,7 @@ export class ClaudeProvider implements Provider {
       this.models,
       this.defaultModel,
     );
+    if (botToolRole(input.botTools)) await requireNoManagedExecutables(input.cwd);
     const session = new ClaudeSession({
       ...input,
       modelId,

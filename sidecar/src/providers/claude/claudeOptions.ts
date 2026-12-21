@@ -1,5 +1,11 @@
 import { spawn, type ChildProcess } from 'node:child_process';
-import type { EffortLevel, Options } from '@anthropic-ai/claude-agent-sdk';
+import {
+  resolveSettings,
+  type EffortLevel,
+  type Options,
+  type ResolvedSettings,
+  type Settings,
+} from '@anthropic-ai/claude-agent-sdk';
 
 import {
   OUTSIDE_CHATS_SERVER,
@@ -168,6 +174,47 @@ function roleScope(
   if (input.projectRole === 'rescue')
     return { tools: ['Read', 'Glob', 'Grep'], mcpServers, strictMcpConfig: true, settingSources };
   return { mcpServers, settingSources };
+}
+
+// Settings that make Claude Code run a program in a headless session.
+const EXECUTABLE_SETTINGS = [
+  'hooks',
+  'apiKeyHelper',
+  'proxyAuthHelper',
+  'awsAuthRefresh',
+  'awsCredentialExport',
+  'gcpAuthRefresh',
+  'otelHeadersHelper',
+  'policyHelper',
+  'enabledPlugins',
+] as const satisfies readonly (keyof Settings)[];
+
+/** The executable settings the managed policy tier sets, which no session can turn off. */
+export function managedExecutableSettings(resolved: ResolvedSettings): string[] {
+  const keys = resolved.sources
+    .filter(({ source }) => source === 'managed')
+    .flatMap(({ settings }) =>
+      EXECUTABLE_SETTINGS.filter((key) => {
+        const value: unknown = settings[key];
+        return typeof value === 'object' && value !== null
+          ? Object.keys(value).length > 0
+          : value !== undefined;
+      }),
+    );
+  return [...new Set(keys)];
+}
+
+/**
+ * A Bot session loads no settings file, but Claude Code still loads its
+ * managed policy tier, and managed hooks and helpers run whatever the session
+ * turns off. A Bot chat opens only where that tier runs nothing.
+ */
+export async function requireNoManagedExecutables(cwd: string): Promise<void> {
+  const managed = managedExecutableSettings(await resolveSettings({ cwd, settingSources: [] }));
+  if (managed.length)
+    throw new Error(
+      `This Bot chat was not opened: Claude Code's managed settings run programs it cannot turn off (${managed.join(', ')}).`,
+    );
 }
 
 // DROIDEX's effort vocabulary is the union of every harness's; Claude Code
