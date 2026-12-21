@@ -1,6 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { attachFailureLogs, pollError, readPrSnapshot, type FailedCheck } from './prSnapshot.js';
+import {
+  attachFailureLogs,
+  canonicalPrRepo,
+  canonicalRemoteRepo,
+  pollError,
+  readPrSnapshot,
+  readRequiredChecks,
+  type FailedCheck,
+} from './prSnapshot.js';
 
 const url = 'https://github.com/o/r/pull/1';
 test('combines status contexts and runs, omitting outdated, resolved and author-only feedback', async () => {
@@ -117,4 +125,103 @@ test('transient and rate limit errors are quiet and do not expose stderr', () =>
     /rate limit/,
   );
   assert.match(pollError(new Error('offline')), /Retrying/);
+});
+
+test('empty rollup, pending/missing required checks, and failed reads are never green', async () => {
+  const emptyCounts = { passed: 0, pending: 0, failed: 0, failing: [] };
+  const passCounts = { passed: 2, pending: 0, failed: 0, failing: [] };
+
+  const noRequiredEmpty = await readRequiredChecks(
+    async () => {
+      throw Object.assign(new Error('no required'), {
+        code: 1,
+        stderr: 'no required checks reported on the branch',
+      });
+    },
+    '/repo',
+    url,
+    emptyCounts,
+  );
+  assert.equal(noRequiredEmpty.status, 'empty');
+
+  const noChecks = await readRequiredChecks(
+    async () => {
+      throw Object.assign(new Error('none'), {
+        code: 1,
+        stderr: 'no checks reported on the branch',
+      });
+    },
+    '/repo',
+    url,
+    passCounts,
+  );
+  assert.equal(noChecks.status, 'empty');
+
+  const pendingRequired = await readRequiredChecks(
+    async () => {
+      throw Object.assign(new Error('pending'), {
+        code: 8,
+        stdout: JSON.stringify([
+          { name: 'build', state: 'SUCCESS', bucket: 'pass' },
+          { name: 'e2e', state: 'PENDING', bucket: 'pending' },
+          { name: 'security', state: 'EXPECTED', bucket: 'pending' },
+        ]),
+      });
+    },
+    '/repo',
+    url,
+    passCounts,
+  );
+  assert.equal(pendingRequired.status, 'pending');
+  assert.equal(pendingRequired.pending, 2);
+  assert.deepEqual(pendingRequired.missing, ['security']);
+
+  const failedRequired = await readRequiredChecks(
+    async () => {
+      throw Object.assign(new Error('failed'), {
+        code: 1,
+        stdout: JSON.stringify([{ name: 'unit', state: 'FAILURE', bucket: 'fail' }]),
+      });
+    },
+    '/repo',
+    url,
+    passCounts,
+  );
+  assert.equal(failedRequired.status, 'failed');
+  assert.deepEqual(failedRequired.failing, ['unit']);
+
+  const readFailed = await readRequiredChecks(
+    async () => {
+      throw Object.assign(new Error('offline'), { code: 1, stderr: 'network timeout' });
+    },
+    '/repo',
+    url,
+    passCounts,
+  );
+  assert.equal(readFailed.status, 'unknown');
+
+  const emptyArray = await readRequiredChecks(async () => '[]', '/repo', url, emptyCounts);
+  assert.equal(emptyArray.status, 'empty');
+
+  const green = await readRequiredChecks(
+    async () =>
+      JSON.stringify([
+        { name: 'build', state: 'SUCCESS', bucket: 'pass' },
+        { name: 'docs', state: 'SKIPPED', bucket: 'skipping' },
+      ]),
+    '/repo',
+    url,
+    emptyCounts,
+  );
+  assert.equal(green.status, 'passed');
+  assert.equal(green.passed, 2);
+});
+
+test('canonicalPrRepo and canonicalRemoteRepo normalize HTTPS, SSH, and SCP git remotes', () => {
+  const prRepo = canonicalPrRepo('https://github.com/Owner/Repo/pull/42?tab=checks#top');
+  assert.equal(prRepo, 'github.com/owner/repo');
+  assert.equal(canonicalRemoteRepo('git@github.com:Owner/Repo.git\n'), prRepo);
+  assert.equal(canonicalRemoteRepo('https://github.com/Owner/Repo.git'), prRepo);
+  assert.equal(canonicalRemoteRepo('ssh://git@github.com/Owner/Repo.git'), prRepo);
+  assert.equal(canonicalRemoteRepo('https://github.com/other/repo.git'), 'github.com/other/repo');
 });

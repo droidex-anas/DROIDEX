@@ -8,6 +8,7 @@ const execFileAsync = promisify(execFile);
 
 const reading = z.object({
   headRefOid: z.string().optional(),
+  headRefName: z.string().optional(),
   author: z.object({ login: z.string() }).nullish(),
   number: z.number().int().optional(),
   url: z.string().min(1).optional(),
@@ -155,7 +156,7 @@ export function viewPr(run: GhRunner, target?: string, cwd?: string, signal?: Ab
       'view',
       ...(target ? [target] : []),
       '--json',
-      'number,url,state,isDraft,mergeable,reviewDecision,statusCheckRollup,author,headRefOid',
+      'number,url,state,isDraft,mergeable,reviewDecision,statusCheckRollup,author,headRefOid,headRefName',
     ],
     cwd,
     signal,
@@ -335,4 +336,236 @@ export function pollError(error: unknown): string {
   if (error instanceof Error && 'stderr' in error && /rate limit/i.test(String(error.stderr)))
     return 'GitHub rate limit reached. Retrying later.';
   return 'Could not read this PR from GitHub. Retrying later.';
+}
+
+const requiredCheckSchema = z.object({
+  name: z.string().min(1),
+  state: z.string(),
+  bucket: z.enum(['pass', 'fail', 'pending', 'skipping', 'cancel']),
+  workflow: z.string().optional(),
+  link: z.string().optional(),
+});
+const requiredChecksSchema = z.array(requiredCheckSchema);
+
+type RequiredCheck = z.infer<typeof requiredCheckSchema>;
+
+export interface RequiredChecksEvaluation {
+  /** 'passed' only when required checks are present and all passed, or when no required checks are configured and the full rollup is non-empty and all passed. */
+  status: 'passed' | 'failed' | 'pending' | 'empty' | 'unknown';
+  requiredConfigured?: boolean;
+  passed: number;
+  failed: number;
+  pending: number;
+  total: number;
+  failing: string[];
+  missing: string[];
+  checks: RequiredCheck[];
+  note?: string;
+}
+
+function evaluateRollupFallback(counts: PrSnapshot['counts']): RequiredChecksEvaluation {
+  const total = counts.passed + counts.failed + counts.pending;
+  if (total === 0) {
+    return {
+      status: 'empty',
+      requiredConfigured: false,
+      passed: 0,
+      failed: 0,
+      pending: 0,
+      total: 0,
+      failing: [],
+      missing: [],
+      checks: [],
+      note: 'no required checks configured; status check rollup is empty',
+    };
+  }
+  const status = counts.failed > 0 ? 'failed' : counts.pending > 0 ? 'pending' : 'passed';
+  return {
+    status,
+    requiredConfigured: false,
+    passed: counts.passed,
+    failed: counts.failed,
+    pending: counts.pending,
+    total,
+    failing: [...counts.failing],
+    missing: [],
+    checks: [],
+    note: 'no required checks configured',
+  };
+}
+
+function evaluateRequiredList(
+  checks: RequiredCheck[],
+  fallbackCounts: PrSnapshot['counts'],
+): RequiredChecksEvaluation {
+  if (checks.length === 0) return evaluateRollupFallback(fallbackCounts);
+  let passed = 0;
+  let failed = 0;
+  let pending = 0;
+  let unrecognized = false;
+  const failing: string[] = [];
+  const missing: string[] = [];
+  for (const check of checks) {
+    const upper = check.state.toUpperCase();
+    const isFailed = check.bucket === 'fail' || check.bucket === 'cancel' || FAILED.has(upper);
+    const isPending =
+      !isFailed &&
+      (check.bucket === 'pending' ||
+        PENDING.has(upper) ||
+        upper === 'QUEUED' ||
+        upper === 'IN_PROGRESS' ||
+        upper === 'WAITING' ||
+        upper === 'REQUESTED');
+    const isPassed =
+      !isFailed && !isPending && (check.bucket === 'pass' || check.bucket === 'skipping');
+    if (isFailed) {
+      failed += 1;
+      if (failing.length < 10) failing.push(check.name);
+    } else if (isPending) {
+      pending += 1;
+      if ((upper === 'EXPECTED' || upper === 'MISSING') && missing.length < 10)
+        missing.push(check.name);
+    } else if (isPassed) {
+      passed += 1;
+    } else {
+      unrecognized = true;
+    }
+  }
+  const status =
+    failed > 0
+      ? 'failed'
+      : pending > 0
+        ? 'pending'
+        : !unrecognized && passed > 0 && passed === checks.length
+          ? 'passed'
+          : 'unknown';
+  return {
+    status,
+    requiredConfigured: true,
+    passed,
+    failed,
+    pending,
+    total: checks.length,
+    failing,
+    missing,
+    checks,
+  };
+}
+
+function unknownChecks(note: string): RequiredChecksEvaluation {
+  return {
+    status: 'unknown',
+    passed: 0,
+    failed: 0,
+    pending: 0,
+    total: 0,
+    failing: [],
+    missing: [],
+    checks: [],
+    note,
+  };
+}
+
+/**
+ * Reads required PR checks strictly via `gh pr checks --required`.
+ * Empty rollups, missing/pending required checks, and failed reads are never green.
+ */
+export async function readRequiredChecks(
+  run: GhRunner,
+  cwd: string | undefined,
+  target: string | undefined,
+  fallbackCounts: PrSnapshot['counts'],
+  signal?: AbortSignal,
+): Promise<RequiredChecksEvaluation> {
+  signal?.throwIfAborted();
+  let json: string;
+  try {
+    json = await run(
+      [
+        'pr',
+        'checks',
+        ...(target ? [target] : []),
+        '--required',
+        '--json',
+        'name,state,bucket,workflow,link',
+      ],
+      cwd,
+      signal,
+    );
+  } catch (error) {
+    if (signal?.aborted) throw error;
+    const stdout = error instanceof Error && 'stdout' in error ? String(error.stdout).trim() : '';
+    const stderr = error instanceof Error && 'stderr' in error ? String(error.stderr) : '';
+    const code = error instanceof Error && 'code' in error ? error.code : undefined;
+    if ((code === 1 || code === 8) && stdout.startsWith('[')) {
+      try {
+        return evaluateRequiredList(requiredChecksSchema.parse(JSON.parse(stdout)), fallbackCounts);
+      } catch {
+        return unknownChecks(pollError(error));
+      }
+    }
+    if (/no required checks/i.test(stderr)) return evaluateRollupFallback(fallbackCounts);
+    if (/no checks reported/i.test(stderr)) {
+      return {
+        status: 'empty',
+        requiredConfigured: false,
+        passed: 0,
+        failed: 0,
+        pending: 0,
+        total: 0,
+        failing: [],
+        missing: [],
+        checks: [],
+        note: 'no checks reported',
+      };
+    }
+    return unknownChecks(pollError(error));
+  }
+  try {
+    return evaluateRequiredList(requiredChecksSchema.parse(JSON.parse(json)), fallbackCounts);
+  } catch (error) {
+    return unknownChecks(pollError(error));
+  }
+}
+
+export async function readPrStatus(
+  run: GhRunner,
+  cwd: string | undefined,
+  target?: string,
+  signal?: AbortSignal,
+): Promise<{ snapshot: PrSnapshot; requiredChecks: RequiredChecksEvaluation }> {
+  const snapshot = await enrichPr(run, cwd ?? '', await viewPr(run, target, cwd, signal), signal);
+  const requiredChecks =
+    snapshot.state === 'OPEN'
+      ? await readRequiredChecks(run, cwd, snapshot.url, snapshot.counts, signal)
+      : evaluateRollupFallback(snapshot.counts);
+  return { snapshot, requiredChecks };
+}
+
+/** Canonical `host/owner/repo` extracted from a GitHub PR URL, lowercased. */
+export function canonicalPrRepo(prUrl: string): string | undefined {
+  if (!githubPrUrl.test(prUrl)) return undefined;
+  const parsed = URL.parse(canonicalPrUrl(prUrl));
+  if (!parsed) return undefined;
+  const parts = parsed.pathname.split('/').filter(Boolean);
+  if (parts.length < 4 || parts[2] !== 'pull') return undefined;
+  return `${parsed.hostname.toLowerCase()}/${parts[0].toLowerCase()}/${parts[1].toLowerCase()}`;
+}
+
+/** Canonical `host/owner/repo` extracted from an HTTPS, SSH, or SCP-style git remote URL. */
+export function canonicalRemoteRepo(remoteUrl: string): string | undefined {
+  const trimmed = remoteUrl.trim();
+  if (!trimmed) return undefined;
+  const scp = /^[^@\s/]+@([^:\s/]+):(.+?)(?:\.git)?\/?$/i.exec(trimmed);
+  if (scp) {
+    const parts = scp[2].replace(/^\/+/, '').split('/').filter(Boolean);
+    if (parts.length !== 2) return undefined;
+    return `${scp[1].toLowerCase()}/${parts[0].toLowerCase()}/${parts[1].toLowerCase()}`;
+  }
+  const parsed = URL.parse(trimmed);
+  if (!parsed?.hostname) return undefined;
+  const cleaned = parsed.pathname.replace(/\/+$/, '').replace(/\.git$/i, '');
+  const parts = cleaned.split('/').filter(Boolean);
+  if (parts.length !== 2) return undefined;
+  return `${parsed.hostname.toLowerCase()}/${parts[0].toLowerCase()}/${parts[1].toLowerCase()}`;
 }

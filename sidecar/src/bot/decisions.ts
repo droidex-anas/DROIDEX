@@ -1,10 +1,15 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import type { BotDecisionChoice, SessionQuestion } from '@droidex/protocol';
-import { singleShellCommand } from '../projects/gateApproval.js';
+import {
+  classifyApproval,
+  singleShellCommand,
+  worktreeGateContext,
+} from '../projects/gateApproval.js';
 import type { ProviderApprovalRequest } from '../providers/interactions.js';
 import type { BotService } from './BotService.js';
 import { activeChild, type BotDecision, type BotGrant, type BotRecord } from './botStore.js';
+import { allowBotChildStep } from './childAllowList.js';
 import { childInScope } from './childLaunch.js';
 
 // Typed decisions (docs/internal/bot-architecture.md 4.4). The functions below
@@ -371,18 +376,24 @@ export class BotDecisions {
       worktree: child.workspace.cwd,
       provider: child.settings.login.provider,
     });
+    const classified = classifyApproval(approval, worktreeGateContext(child.workspace.cwd));
+    const gate = typeof classified === 'object' ? classified.kind : undefined;
     const { title, detail } = approval.request;
+    const baseTarget = command ?? (detail.trim() ? `${title}: ${detail.trim()}` : title);
+    // Section 4.3: an escalation that is neither allow-listed nor a recognized gate is labelled "cannot be checked".
+    const target = gate ? baseTarget : `${baseTarget} (cannot be checked)`;
     await this.service.openDecision(
       {
         id: nativeDecisionId(chat, this.runId, requestId),
         commitmentId: child.commitmentId,
         bindingEpoch: child.epoch,
+        ...(gate && { gate }),
         subject: {
           kind: 'native-permission',
           chat,
           requestId,
           runtime: this.runId,
-          target: command ?? (detail.trim() ? `${title}: ${detail.trim()}` : title),
+          target,
         },
         ...(command && { command }),
       },
@@ -547,6 +558,31 @@ export class BotDecisions {
       console.error(`Bot could not answer ${subject.chat}'s request ${subject.requestId}`, error);
       return 'uncertain';
     }
+  }
+
+  /** Section 4.3 writer child allow-list: safe single commands allowed once with no wake or decision. */
+  allowStep(chat: string, approval: ProviderApprovalRequest): boolean {
+    const child = this.service.peek((bot) => {
+      if (bot.paused) return undefined;
+      const current = authorizedChild(bot, chat);
+      if (current?.kind !== 'implement') return undefined;
+      const commitment = bot.commitments.find(
+        ({ commitmentId }) => commitmentId === current.commitmentId,
+      );
+      if (
+        !commitment ||
+        ['paused', 'verified', 'failed', 'cancelled'].includes(commitment.status)
+      ) {
+        return undefined;
+      }
+      return current;
+    });
+    if (!child) return false;
+    return allowBotChildStep(approval, {
+      worktree: child.workspace.cwd,
+      branch: child.workspace.branch,
+      provider: child.settings.login.provider,
+    });
   }
 
   /** SessionInteractions asks before a writer child's step waits on the user: a grant may let it run once. */

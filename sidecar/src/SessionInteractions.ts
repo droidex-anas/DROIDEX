@@ -126,6 +126,8 @@ export class SessionInteractions {
     appSessionId: string,
     approval: ProviderApprovalRequest,
   ) => Promise<boolean> | undefined;
+  /** Section 4.3 writer child allow-list: safe single commands allowed once with no wake. */
+  allowBotStep?: (appSessionId: string, approval: ProviderApprovalRequest) => boolean;
   /** A Bot child's one-shot grant for this exact step, which the user approved. */
   consumeBotGrant?: (
     appSessionId: string,
@@ -390,6 +392,14 @@ export class SessionInteractions {
     // Bot Home and its readers have nothing to ask for; only a writer's step can become a decision.
     if (botRole && botRole !== 'writer') return 'refuse';
     const { appSessionId } = liveSession.summary;
+    if (
+      botRole === 'writer' &&
+      isCurrent() &&
+      !liveSession.closePromise &&
+      this.allowBotStep?.(appSessionId, approval)
+    ) {
+      return 'proceed_once';
+    }
     const scope = this.scope(appSessionId);
     const generation = scope.generation;
     const grantCurrent = () =>
@@ -805,6 +815,7 @@ export type OwnerInteractions = Pick<
   | 'pendingApprovals'
   | 'respondToApproval'
   | 'isQuestionPending'
+  | 'allowBotStep'
   | 'consumeProjectGrant'
   | 'consumeBotGrant'
   | 'isProjectGate'

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import {
   canonicalPrUrl,
   type PrAutoFixEvent,
@@ -10,12 +11,150 @@ import type { SessionCaller } from '../sidebar/sessionCaller.js';
 import type { PrAutoFixStore, StoredWatch } from './prAutoFixStore.js';
 import {
   attachFailureLogs,
+  ghFailure,
   ghRunner,
   pollError,
   readPrSnapshot,
+  readPrStatus,
   type GhRunner,
   type PrSnapshot,
+  type RequiredChecksEvaluation,
 } from './prSnapshot.js';
+
+type BotPrSignalKind =
+  | 'green'
+  | 'ready-to-merge'
+  | 'merged'
+  | 'closed'
+  | 'fix-failed'
+  | 'watch-error'
+  | 'plateau';
+
+export interface BotPrSignal {
+  watchId: string;
+  commitmentId: string;
+  chat: string;
+  bindingEpoch: number;
+  pr: string;
+  head: string;
+  kind: BotPrSignalKind;
+  checks: RequiredChecksEvaluation;
+  unresolved: number;
+  sourceRevision: string;
+  summary: string;
+  error?: string;
+  failingChecks?: string[];
+}
+
+export interface BotPrWatchRegistration {
+  watchId: string;
+  commitmentId: string;
+  chat: string;
+  bindingEpoch: number;
+  prUrl: string;
+  prNumber: number;
+  repoCwd: string;
+  branch: string;
+  until: number;
+}
+
+export interface BotPrFeedbackBatch {
+  prompt: string;
+  summary: string;
+  head: string;
+  sourceRevision: string;
+  failedCheckKeys: string[];
+}
+
+export interface BotPrHost {
+  verifyBinding: (watch: BotPrWatchRegistration, snapshot?: PrSnapshot) => Promise<boolean>;
+  deliverFix: (
+    watch: BotPrWatchRegistration,
+    feedback: BotPrFeedbackBatch,
+    current: () => boolean,
+  ) => Promise<AutomationDeliveryReceipt>;
+  onSignal: (signal: BotPrSignal) => void;
+  onWatchEnded?: (
+    watchId: string,
+    reason: 'merged' | 'closed' | 'expired' | 'binding-invalid',
+  ) => void;
+}
+
+interface SeenItems {
+  seenFailedChecks: string[];
+  seenCommentIds: string[];
+  seenReviewIds: string[];
+  seenThreadIds: string[];
+  pendingConflictSha?: string;
+}
+
+interface BotWatchState extends SeenItems {
+  reg: BotPrWatchRegistration;
+  baseline: boolean;
+  attemptedChecks: Map<string, string>;
+  emittedSignals: Set<string>;
+  consecutiveErrors: number;
+  lastGreenHead?: string;
+  lastHead?: string;
+  lastRequiredChecks?: RequiredChecksEvaluation;
+  lastUnresolved?: number;
+  lastWokeAt?: number;
+  deferredFeedback?: Pick<PrSnapshot, 'comments' | 'reviews' | 'threads'>;
+  lastDeferredAccept?: () => void;
+}
+
+const PERSISTENT_ERROR_THRESHOLD = 3;
+
+function checkIdentity(check: Pick<PrSnapshot['failures'][number], 'workflowName' | 'name'>) {
+  return JSON.stringify([check.workflowName ?? '', check.name]);
+}
+
+function unknownChecksEvaluation(note?: string): RequiredChecksEvaluation {
+  return {
+    status: 'unknown',
+    passed: 0,
+    failed: 0,
+    pending: 0,
+    total: 0,
+    failing: [],
+    missing: [],
+    checks: [],
+    ...(note && { note }),
+  };
+}
+
+function computeSourceRevision(
+  seen: SeenItems,
+  pr: PrSnapshot,
+  checks: RequiredChecksEvaluation,
+): string {
+  const sorted = (values: readonly string[]) => [...new Set(values)].sort();
+  return createHash('sha256')
+    .update(
+      JSON.stringify({
+        head: pr.headRefOid,
+        state: pr.state,
+        mergeable: pr.mergeable,
+        reviewDecision: pr.reviewDecision ?? '',
+        isDraft: pr.isDraft,
+        checksStatus: checks.status,
+        checksPassed: checks.passed,
+        checksFailed: checks.failed,
+        checksPending: checks.pending,
+        failures: pr.failures.map((c) => `${checkIdentity(c)}:${c.conclusion}`).sort(),
+        comments: pr.comments.map((c) => `${c.id}:${c.updatedAt}`).sort(),
+        reviews: pr.reviews.map((r) => `${r.id}:${r.updatedAt}`).sort(),
+        threads: pr.threads.map((t) => `${t.threadId}:${t.commentId}:${t.updatedAt}`).sort(),
+        seenFailedChecks: sorted(seen.seenFailedChecks),
+        seenCommentIds: sorted(seen.seenCommentIds),
+        seenReviewIds: sorted(seen.seenReviewIds),
+        seenThreadIds: sorted(seen.seenThreadIds),
+        pendingConflictSha: seen.pendingConflictSha ?? '',
+      }),
+    )
+    .digest('hex')
+    .slice(0, 16);
+}
 
 interface Host {
   cwd: (id: string) => string | null;
@@ -30,7 +169,7 @@ interface Host {
   emit: (event: PrAutoFixEvent) => void;
 }
 
-function triggers(record: StoredWatch, pr: PrSnapshot) {
+function triggers(record: SeenItems, pr: PrSnapshot) {
   const key = (c: PrSnapshot['failures'][number]) =>
     JSON.stringify([pr.headRefOid, c.workflowName, c.name, c.conclusion]);
   const failures = pr.failures.filter((c) => !record.seenFailedChecks.includes(key(c)));
@@ -72,7 +211,7 @@ Inspect the current PR and verify each issue, including any omitted from these e
 ${summary}
 ${data}`;
     },
-    accept(record: StoredWatch) {
+    accept(record: SeenItems) {
       record.seenFailedChecks.push(...new Set(failures.map(key)));
       record.seenCommentIds.push(...comments.map((c) => c.id), ...threads.map((c) => c.commentId));
       record.seenReviewIds.push(...reviews.map((c) => c.id));
@@ -106,6 +245,10 @@ export class PrAutoFixService {
   private polling = new Map<string, { controller: AbortController; done: Promise<void> }>();
   private stopping = new Map<string, Promise<void>>();
   private deferred = new Map<string, Pick<PrSnapshot, 'comments' | 'reviews' | 'threads'>>();
+  private botWatches = new Map<string, BotWatchState>();
+  private botTimers = new Map<string, NodeJS.Timeout>();
+  private botPolling = new Map<string, { controller: AbortController; done: Promise<void> }>();
+  private botHost?: BotPrHost;
   // A delivery and its turn belong to the PR even if the watch moves to another chat.
   private readonly activeWakes = new Set<string>();
   private closed = false;
@@ -128,10 +271,90 @@ export class PrAutoFixService {
   async close() {
     this.closed = true;
     for (const poll of this.polling.values()) poll.controller.abort();
+    for (const poll of this.botPolling.values()) poll.controller.abort();
     for (const timer of this.timers.values()) clearTimeout(timer);
+    for (const timer of this.botTimers.values()) clearTimeout(timer);
     this.timers.clear();
-    await Promise.all(Array.from(this.polling.values(), (poll) => poll.done));
+    this.botTimers.clear();
+    await Promise.all([
+      ...Array.from(this.polling.values(), (poll) => poll.done),
+      ...Array.from(this.botPolling.values(), (poll) => poll.done),
+    ]);
     await this.store.flush();
+  }
+  setBotHost(host: BotPrHost | undefined) {
+    this.botHost = host;
+  }
+  readPrStatus(cwd: string | undefined, target?: string, signal?: AbortSignal) {
+    return readPrStatus(this.run, cwd, target, signal);
+  }
+  private botOwner(prUrl: string, excludeChat?: string) {
+    const canonical = canonicalPrUrl(prUrl);
+    for (const state of this.botWatches.values()) {
+      if (state.reg.prUrl === canonical && state.reg.chat !== excludeChat) return state;
+    }
+    return undefined;
+  }
+  hasPrOwner(prUrl: string, excludeChat?: string): boolean {
+    const canonical = canonicalPrUrl(prUrl);
+    const ordinary = this.owner(canonical);
+    if (ordinary && ordinary.watch.appSessionId !== excludeChat) return true;
+    return this.botOwner(canonical, excludeChat) !== undefined;
+  }
+  botWatchForChat(chat: string): BotPrWatchRegistration | undefined {
+    const state = this.botWatches.get(chat);
+    return state ? { ...state.reg } : undefined;
+  }
+  registerBotWatch(
+    registration: BotPrWatchRegistration,
+    options: { pollNow?: boolean } = {},
+  ): void {
+    if (this.closed) throw new Error('Auto-fix PR is shutting down.');
+    const reg: BotPrWatchRegistration = {
+      ...registration,
+      prUrl: canonicalPrUrl(registration.prUrl),
+    };
+    if (this.botWatches.has(reg.chat)) {
+      throw new Error(
+        'This child already has a live pull request watch; cancel it with watch_cancel before setting another.',
+      );
+    }
+    if (this.hasPrOwner(reg.prUrl, reg.chat)) {
+      throw new Error(
+        'Another chat already owns a live watch on this pull request; only one fix owner per pull request is allowed.',
+      );
+    }
+    const state: BotWatchState = {
+      reg,
+      baseline: false,
+      seenFailedChecks: [],
+      seenCommentIds: [],
+      seenReviewIds: [],
+      seenThreadIds: [],
+      attemptedChecks: new Map(),
+      emittedSignals: new Set(),
+      consecutiveErrors: 0,
+    };
+    this.botWatches.set(reg.chat, state);
+    if (options.pollNow !== false) void this.checkBotWatch(reg.chat);
+  }
+  unregisterBotWatch(chat: string, watchId?: string): void {
+    const state = this.botWatches.get(chat);
+    if (!state) return;
+    if (watchId !== undefined && state.reg.watchId !== watchId) return;
+    this.botWatches.delete(chat);
+    clearTimeout(this.botTimers.get(chat));
+    this.botTimers.delete(chat);
+    this.botPolling.get(chat)?.controller.abort();
+  }
+  acceptBotFix(chat: string, accepted: { head: string; failedCheckKeys: readonly string[] }): void {
+    const state = this.botWatches.get(chat);
+    if (!state) return;
+    state.lastWokeAt = Date.now();
+    state.deferredFeedback = undefined;
+    state.lastDeferredAccept?.();
+    state.lastDeferredAccept = undefined;
+    for (const key of accepted.failedCheckKeys) state.attemptedChecks.set(key, accepted.head);
   }
   status(id: string) {
     const w = this.records.get(id)?.watch;
@@ -148,7 +371,9 @@ export class PrAutoFixService {
   }
   /** Whether a watch on the PR will still wake its chat for a failing check. */
   watching(prUrl: string): boolean {
-    const status = this.owner(canonicalPrUrl(prUrl))?.watch.status;
+    const canonical = canonicalPrUrl(prUrl);
+    if (this.botOwner(canonical)) return true;
+    const status = this.owner(canonical)?.watch.status;
     return status === 'watching' || status === 'fixing';
   }
   private claim(record: StoredWatch, resetCap = false) {
@@ -284,6 +509,8 @@ export class PrAutoFixService {
       await this.stop(id, false);
       return this.status(id);
     }
+    if (prUrl && this.botOwner(prUrl))
+      throw new Error('Bot already owns a live watch on this pull request.');
     const repoCwd = this.host.cwd(id);
     if (!repoCwd || (input.cwd && input.cwd !== repoCwd))
       throw new Error('Open the chat in its repository before enabling Auto-fix PR.');
@@ -341,6 +568,9 @@ export class PrAutoFixService {
   }
   available(id?: string) {
     for (const target of this.deferred.keys()) if (!id || target === id) void this.check(target);
+    for (const [chat, state] of this.botWatches) {
+      if ((!id || chat === id) && state.deferredFeedback) void this.checkBotWatch(chat);
+    }
   }
   async check(id: string): Promise<PrAutoFixWatch | null> {
     const record = this.records.get(id);
@@ -415,24 +645,32 @@ export class PrAutoFixService {
       w.headRefOid = pr.headRefOid;
       w.checks = pr.counts;
       w.unresolvedThreads = new Set(pr.threads.map((t) => t.threadId)).size;
-      if (pr.state === 'OPEN') this.claim(record);
-      if (pr.state !== 'OPEN') {
+      if (pr.state === 'OPEN' && this.botOwner(pr.url)) {
         this.deferred.delete(id);
         w.status = 'stopped';
         w.enabled = false;
         w.pausedReason = undefined;
-      } else if (w.status !== 'paused') {
-        if (w.status !== 'fixing') w.status = 'watching';
-        // The first successful poll baselines conversation only, never active inline feedback.
-        if (!record.baseline) {
-          record.seenCommentIds = [
-            ...new Set([...record.seenCommentIds, ...pr.comments.map((c) => c.id)]),
-          ];
-          record.seenReviewIds = pr.reviews.map((c) => c.id);
-          record.baseline = true;
+        w.lastError = 'Bot already owns a live watch on this pull request.';
+      } else if (pr.state !== 'OPEN') {
+        this.deferred.delete(id);
+        w.status = 'stopped';
+        w.enabled = false;
+        w.pausedReason = undefined;
+      } else {
+        this.claim(record);
+        if (w.status !== 'paused') {
+          if (w.status !== 'fixing') w.status = 'watching';
+          // The first successful poll baselines conversation only, never active inline feedback.
+          if (!record.baseline) {
+            record.seenCommentIds = [
+              ...new Set([...record.seenCommentIds, ...pr.comments.map((c) => c.id)]),
+            ];
+            record.seenReviewIds = pr.reviews.map((c) => c.id);
+            record.baseline = true;
+          }
+          if (w.wakesUsed >= w.maxWakes) pause(w);
+          else await this.wake(record, pr, signal);
         }
-        if (w.wakesUsed >= w.maxWakes) pause(w);
-        else await this.wake(record, pr, signal);
       }
     } catch (error) {
       if (!this.current(record, signal)) return;
@@ -538,5 +776,353 @@ export class PrAutoFixService {
         void receipt.settled.then(finish, finish);
       } else this.activeWakes.delete(pr.url);
     }
+  }
+  private botCurrent(state: BotWatchState, signal?: AbortSignal): boolean {
+    return !signal?.aborted && !this.closed && this.botWatches.get(state.reg.chat) === state;
+  }
+  private emitBotSignal(state: BotWatchState, signal: BotPrSignal): void {
+    const key = JSON.stringify([
+      signal.pr,
+      signal.head,
+      signal.kind,
+      signal.bindingEpoch,
+      signal.sourceRevision,
+    ]);
+    if (state.emittedSignals.has(key)) return;
+    state.emittedSignals.add(key);
+    this.botHost?.onSignal(signal);
+  }
+  async checkBotWatch(chat: string): Promise<void> {
+    const state = this.botWatches.get(chat);
+    if (!state || this.closed) return;
+    const active = this.botPolling.get(chat);
+    if (active) {
+      await active.done;
+      if (active.controller.signal.aborted && this.botCurrent(state)) {
+        await this.checkBotWatch(chat);
+      }
+      return;
+    }
+    clearTimeout(this.botTimers.get(chat));
+    this.botTimers.delete(chat);
+    const controller = new AbortController();
+    const done = this.pollBotWatch(state, controller.signal).finally(() => {
+      this.botPolling.delete(chat);
+      if (!this.botCurrent(state) || controller.signal.aborted) return;
+      const fast =
+        state.deferredFeedback !== undefined ||
+        state.lastRequiredChecks?.status === 'pending' ||
+        (state.lastWokeAt !== undefined && Date.now() - state.lastWokeAt < 180_000);
+      const remaining = Math.max(0, state.reg.until - Date.now());
+      const delay = Math.min(fast ? 60_000 : 180_000, remaining);
+      const timer = setTimeout(() => void this.checkBotWatch(chat), delay);
+      this.botTimers.set(chat, timer.unref());
+    });
+    this.botPolling.set(chat, { controller, done });
+    await done;
+  }
+  private endBotWatch(
+    state: BotWatchState,
+    reason: 'merged' | 'closed' | 'expired' | 'binding-invalid',
+  ): void {
+    if (this.botWatches.get(state.reg.chat) !== state) return;
+    this.unregisterBotWatch(state.reg.chat, state.reg.watchId);
+    this.botHost?.onWatchEnded?.(state.reg.watchId, reason);
+  }
+  private async pollBotWatch(state: BotWatchState, signal: AbortSignal): Promise<void> {
+    const { reg } = state;
+    const host = this.botHost;
+    if (!host) return;
+    if (Date.now() >= reg.until) {
+      this.endBotWatch(state, 'expired');
+      return;
+    }
+    try {
+      if (!(await host.verifyBinding(reg))) {
+        this.endBotWatch(state, 'binding-invalid');
+        return;
+      }
+      if (!this.botCurrent(state, signal)) return;
+      const { snapshot: pr, requiredChecks } = await readPrStatus(
+        this.run,
+        reg.repoCwd,
+        reg.prUrl,
+        signal,
+      );
+      if (!this.botCurrent(state, signal)) return;
+      if (!(await host.verifyBinding(reg, pr))) {
+        this.endBotWatch(state, 'binding-invalid');
+        return;
+      }
+      if (!this.botCurrent(state, signal)) return;
+      state.consecutiveErrors = 0;
+      const unresolved = new Set(pr.threads.map((t) => t.threadId)).size;
+      state.lastHead = pr.headRefOid;
+      state.lastRequiredChecks = requiredChecks;
+      state.lastUnresolved = unresolved;
+
+      if (pr.state !== 'OPEN') {
+        const kind = pr.state === 'MERGED' ? 'merged' : 'closed';
+        const sourceRevision = computeSourceRevision(state, pr, requiredChecks);
+        this.emitBotSignal(state, {
+          watchId: reg.watchId,
+          commitmentId: reg.commitmentId,
+          chat: reg.chat,
+          bindingEpoch: reg.bindingEpoch,
+          pr: pr.url,
+          head: pr.headRefOid,
+          kind,
+          checks: requiredChecks,
+          unresolved,
+          sourceRevision,
+          summary: `PR #${String(pr.number)} was ${kind} at ${pr.headRefOid.slice(0, 8)}.`,
+        });
+        this.endBotWatch(state, kind);
+        return;
+      }
+
+      if (!state.baseline) {
+        state.seenCommentIds = [
+          ...new Set([...state.seenCommentIds, ...pr.comments.map((c) => c.id)]),
+        ];
+        state.seenReviewIds = pr.reviews.map((c) => c.id);
+        state.baseline = true;
+      }
+
+      // Plateau: the same check failed at a new head after the child attempted that fix.
+      const failingKeys = new Set(pr.failures.map(checkIdentity));
+      const plateauChecks: string[] = [];
+      for (const failure of pr.failures) {
+        const key = checkIdentity(failure);
+        const attemptedAt = state.attemptedChecks.get(key);
+        if (attemptedAt && attemptedAt !== pr.headRefOid) plateauChecks.push(failure.name);
+      }
+      if (requiredChecks.status === 'passed' || requiredChecks.status === 'failed') {
+        for (const [key, attemptedAt] of [...state.attemptedChecks]) {
+          if (attemptedAt !== pr.headRefOid && !failingKeys.has(key)) {
+            state.attemptedChecks.delete(key);
+          }
+        }
+      }
+      if (plateauChecks.length > 0) {
+        const sourceRevision = computeSourceRevision(state, pr, requiredChecks);
+        this.emitBotSignal(state, {
+          watchId: reg.watchId,
+          commitmentId: reg.commitmentId,
+          chat: reg.chat,
+          bindingEpoch: reg.bindingEpoch,
+          pr: pr.url,
+          head: pr.headRefOid,
+          kind: 'plateau',
+          checks: requiredChecks,
+          unresolved,
+          sourceRevision,
+          failingChecks: plateauChecks,
+          summary: `PR #${String(pr.number)} hit a fix plateau at ${pr.headRefOid.slice(0, 8)}: ${plateauChecks.join(', ')} still failing after an attempted fix.`,
+        });
+      }
+
+      await this.wakeBotChild(state, pr, requiredChecks, unresolved, signal);
+      if (!this.botCurrent(state, signal)) return;
+
+      // Strict green checks: never green on empty rollup, missing/pending required checks, or failed reads.
+      if (requiredChecks.status === 'passed') {
+        const sourceRevision = computeSourceRevision(state, pr, requiredChecks);
+        if (state.lastGreenHead !== pr.headRefOid) {
+          state.lastGreenHead = pr.headRefOid;
+          const note = requiredChecks.note ? ` (${requiredChecks.note})` : '';
+          this.emitBotSignal(state, {
+            watchId: reg.watchId,
+            commitmentId: reg.commitmentId,
+            chat: reg.chat,
+            bindingEpoch: reg.bindingEpoch,
+            pr: pr.url,
+            head: pr.headRefOid,
+            kind: 'green',
+            checks: requiredChecks,
+            unresolved,
+            sourceRevision,
+            summary: `PR #${String(pr.number)} checks are green at ${pr.headRefOid.slice(0, 8)} (${String(requiredChecks.passed)}/${String(requiredChecks.total)})${note}.`,
+          });
+        }
+        const reviewClear =
+          pr.reviewDecision === 'APPROVED' ||
+          pr.reviewDecision === null ||
+          pr.reviewDecision === '';
+        if (
+          !pr.isDraft &&
+          pr.mergeable === 'MERGEABLE' &&
+          unresolved === 0 &&
+          reviewClear &&
+          !this.activeWakes.has(pr.url) &&
+          !state.deferredFeedback
+        ) {
+          this.emitBotSignal(state, {
+            watchId: reg.watchId,
+            commitmentId: reg.commitmentId,
+            chat: reg.chat,
+            bindingEpoch: reg.bindingEpoch,
+            pr: pr.url,
+            head: pr.headRefOid,
+            kind: 'ready-to-merge',
+            checks: requiredChecks,
+            unresolved,
+            sourceRevision,
+            summary: `PR #${String(pr.number)} is ready to merge at ${pr.headRefOid.slice(0, 8)} (${String(requiredChecks.passed)}/${String(requiredChecks.total)} checks passed, mergeable, 0 unresolved threads).`,
+          });
+        }
+      }
+    } catch (error) {
+      if (!this.botCurrent(state, signal)) return;
+      state.consecutiveErrors += 1;
+      const reason = ghFailure(error);
+      const permanent = reason === 'no-gh' || reason === 'signed-out';
+      if (permanent || state.consecutiveErrors >= PERSISTENT_ERROR_THRESHOLD) {
+        const message = pollError(error);
+        const checks = unknownChecksEvaluation(message);
+        const sourceRevision = createHash('sha256')
+          .update(JSON.stringify(['watch-error', state.lastHead ?? '', message]))
+          .digest('hex')
+          .slice(0, 16);
+        this.emitBotSignal(state, {
+          watchId: reg.watchId,
+          commitmentId: reg.commitmentId,
+          chat: reg.chat,
+          bindingEpoch: reg.bindingEpoch,
+          pr: reg.prUrl,
+          head: state.lastHead ?? '',
+          kind: 'watch-error',
+          checks,
+          unresolved: state.lastUnresolved ?? 0,
+          sourceRevision,
+          error: message,
+          summary: `PR watch ${reg.watchId} errored persistently: ${message}`,
+        });
+      }
+    }
+  }
+  private async wakeBotChild(
+    state: BotWatchState,
+    pr: PrSnapshot,
+    requiredChecks: RequiredChecksEvaluation,
+    unresolved: number,
+    signal: AbortSignal,
+  ): Promise<void> {
+    const host = this.botHost;
+    if (!host) return;
+    if (state.deferredFeedback) {
+      const merge = <T>(older: T[], latest: T[], key: (item: T) => string) => [
+        ...new Map([...older, ...latest].map((item) => [key(item), item])).values(),
+      ];
+      pr.comments = merge(state.deferredFeedback.comments, pr.comments, (c) => c.id);
+      pr.reviews = merge(state.deferredFeedback.reviews, pr.reviews, (c) => c.id);
+    }
+    const batch = triggers(state, pr);
+    if (!batch.summary) {
+      state.deferredFeedback = undefined;
+      return;
+    }
+    if (this.activeWakes.has(pr.url)) {
+      state.deferredFeedback = batch.feedback;
+      return;
+    }
+    await attachFailureLogs(this.run, state.reg.repoCwd, pr.url, batch.failures, signal);
+    if (!this.botCurrent(state, signal)) return;
+    if (!(await host.verifyBinding(state.reg, pr))) {
+      this.endBotWatch(state, 'binding-invalid');
+      return;
+    }
+    const current = () => this.botCurrent(state, signal) && Date.now() < state.reg.until;
+    if (!current()) return;
+
+    const sourceRevision = computeSourceRevision(state, pr, requiredChecks);
+    const failedCheckKeys = [...new Set(batch.failures.map(checkIdentity))];
+    let receipt: AutomationDeliveryReceipt;
+    this.activeWakes.add(pr.url);
+    try {
+      receipt = await host.deliverFix(
+        state.reg,
+        {
+          prompt: batch.prompt(),
+          summary: batch.summary,
+          head: pr.headRefOid,
+          sourceRevision,
+          failedCheckKeys,
+        },
+        current,
+      );
+    } catch (error) {
+      receipt = {
+        status: 'unavailable',
+        error: error instanceof Error ? error.message : 'Could not deliver the PR fix prompt.',
+      };
+    }
+    if (receipt.status === 'busy' || receipt.status === 'cancelled') {
+      this.activeWakes.delete(pr.url);
+      if (this.botCurrent(state, signal)) {
+        state.deferredFeedback = batch.feedback;
+        state.lastDeferredAccept = () => {
+          batch.accept(state);
+        };
+      }
+      return;
+    }
+    if (receipt.status === 'unavailable' || receipt.status === 'unknown') {
+      this.activeWakes.delete(pr.url);
+      if (receipt.status === 'unknown') batch.accept(state);
+      else state.deferredFeedback = batch.feedback;
+      this.emitBotSignal(state, {
+        watchId: state.reg.watchId,
+        commitmentId: state.reg.commitmentId,
+        chat: state.reg.chat,
+        bindingEpoch: state.reg.bindingEpoch,
+        pr: pr.url,
+        head: pr.headRefOid,
+        kind: 'fix-failed',
+        checks: requiredChecks,
+        unresolved,
+        sourceRevision,
+        error: receipt.error,
+        summary: `PR #${String(pr.number)} fix delivery to ${state.reg.chat} failed (${receipt.status}): ${receipt.error}`,
+      });
+      return;
+    }
+    // Accepted: mark seen items and record attempted checks for plateau detection.
+    state.deferredFeedback = undefined;
+    state.lastDeferredAccept = undefined;
+    batch.accept(state);
+    state.lastWokeAt = Date.now();
+    for (const key of failedCheckKeys) state.attemptedChecks.set(key, pr.headRefOid);
+    const finish = (failedError?: unknown) => {
+      this.activeWakes.delete(pr.url);
+      if (!this.botCurrent(state)) return;
+      if (failedError !== undefined) {
+        const message =
+          failedError instanceof Error ? failedError.message : 'The child fix turn failed.';
+        this.emitBotSignal(state, {
+          watchId: state.reg.watchId,
+          commitmentId: state.reg.commitmentId,
+          chat: state.reg.chat,
+          bindingEpoch: state.reg.bindingEpoch,
+          pr: pr.url,
+          head: pr.headRefOid,
+          kind: 'fix-failed',
+          checks: state.lastRequiredChecks ?? requiredChecks,
+          unresolved: state.lastUnresolved ?? unresolved,
+          sourceRevision,
+          error: message,
+          summary: `PR #${String(pr.number)} fix turn in ${state.reg.chat} failed: ${message}`,
+        });
+      }
+      if (state.deferredFeedback) void this.checkBotWatch(state.reg.chat);
+    };
+    void receipt.settled.then(
+      () => {
+        finish();
+      },
+      (err: unknown) => {
+        finish(err);
+      },
+    );
   }
 }

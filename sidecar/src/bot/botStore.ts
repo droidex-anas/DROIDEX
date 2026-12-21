@@ -205,6 +205,60 @@ const grantSchema = z
 
 export type BotGrant = z.infer<typeof grantSchema>;
 
+const pendingPrDeliverySchema = z
+  .object({
+    head: z.string(),
+    summary: z.string(),
+    prompt: z.string(),
+    sourceRevision: z.string(),
+    failedCheckKeys: z.array(z.string()),
+    queuedAt: counter,
+  })
+  .strict();
+
+const prWatchSchema = z
+  .object({
+    watchId: z.string().min(1),
+    kind: z.literal('pr'),
+    commitmentId: z.string().regex(BOT_COMMITMENT_ID),
+    pr: z.string().min(1),
+    prNumber: z.number().int().positive(),
+    repo: z.string().min(1),
+    chat: z.string().min(1),
+    bindingEpoch: counter,
+    branch: z.string().min(1),
+    until: counter,
+    reason: z.string().min(1),
+    state: z.enum(['active', 'cancelled', 'ended']),
+    endedReason: z.string().optional(),
+    createdAt: counter,
+    pendingDelivery: pendingPrDeliverySchema.optional(),
+    emittedSignals: z.array(z.string()).default([]),
+    lastHead: z.string().optional(),
+    lastCheckStatus: z.enum(['passed', 'failed', 'pending', 'empty', 'unknown']).optional(),
+    lastUnresolved: counter.optional(),
+  })
+  .strict();
+
+const timeWatchSchema = z
+  .object({
+    watchId: z.string().min(1),
+    kind: z.literal('time'),
+    commitmentId: z.string().regex(BOT_COMMITMENT_ID),
+    at: counter,
+    until: counter,
+    reason: z.string().min(1),
+    state: z.enum(['active', 'fired', 'cancelled', 'ended']),
+    createdAt: counter,
+  })
+  .strict();
+
+const watchSchema = z.discriminatedUnion('kind', [prWatchSchema, timeWatchSchema]);
+
+export type BotPendingPrDelivery = z.infer<typeof pendingPrDeliverySchema>;
+export type BotPrWatch = z.infer<typeof prWatchSchema>;
+export type BotWatch = z.infer<typeof watchSchema>;
+
 /** One Home conversation. Only the active segment ever opens; the others are history. */
 const segmentSchema = z
   .object({
@@ -262,8 +316,9 @@ const recordSchema = botSnapshotSchema
     commitments: z.array(commitmentSchema),
     decisions: z.array(decisionSchema),
     intents: z.array(intentSchema),
-    // Stores written before grants existed load with none.
+    // Stores written before grants or watches existed load with none.
     grants: z.array(grantSchema).default([]),
+    watches: z.array(watchSchema).default([]),
     admission: z.object({ lastAdmittedAt: z.record(counter) }).strict(),
     segments: z.array(segmentSchema),
     inbox: z.array(inboxItemSchema),
@@ -311,6 +366,7 @@ export function newBotRecord(): BotRecord {
     decisions: [],
     intents: [],
     grants: [],
+    watches: [],
     admission: { lastAdmittedAt: {} },
     segments: [],
     inbox: [],
