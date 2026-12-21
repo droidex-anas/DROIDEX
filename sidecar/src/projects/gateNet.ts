@@ -1,13 +1,8 @@
 import { homedir } from 'node:os';
 import { basename, isAbsolute, relative, resolve, sep } from 'node:path';
+import type { GateKind } from '@droidex/protocol';
 
-export type GateKind =
-  | 'merge-to-main'
-  | 'deploy'
-  | 'delete'
-  | 'spend'
-  | 'send-outside'
-  | 'change-goal';
+export type { GateKind };
 type PromptGate = Exclude<GateKind, 'change-goal'> | 'git-risk';
 export type GateClassification =
   | { kind: GateKind | 'git-risk' | 'unreadable'; reason: string }

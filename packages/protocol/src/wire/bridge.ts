@@ -4,8 +4,11 @@ import type { ServerEvent, ServerWireMessage } from '../events.js';
 import { NATIVE_IMPORT_PROVIDERS } from '../environment.js';
 import { SECRET_SERVICES, SECRET_STATUSES } from '../secrets.js';
 import { automationBridgeEventSchema, automationSnapshotSchema } from './automations.js';
+import { botSessionMetadataValid, isBotToolSet, type BotToolSet } from '../bot.js';
+import { SESSION_PURPOSES } from '../sessions.js';
+import { botIdSchema, botReplyTable, botServerEventTable, commitmentIdSchema } from './bot.js';
 import { canvasEventSchema } from './canvas.js';
-import { finiteNum, nonEmptyStr, nonNegInt, plainRecord, posInt } from './primitives.js';
+import { finiteNum, nonEmptyStr, nonNegInt, plainRecord, posInt, wireId } from './primitives.js';
 import { PROJECT_TOOL_SETS } from '../projects.js';
 import {
   projectFileResultSchema,
@@ -93,7 +96,7 @@ const sessionSummarySchema = z
   .object({
     appSessionId: z.string(),
     provider: providerKindSchema,
-    sessionPurpose: z.string(),
+    sessionPurpose: z.enum(SESSION_PURPOSES),
     interactionMode: z.string(),
     role: z.string(),
     title: z.string(),
@@ -111,6 +114,7 @@ const sessionSummarySchema = z
     resumeId: z.string().optional(),
     canvasTools: z.enum(['v2', 'none']).optional(),
     projectTools: z.enum(PROJECT_TOOL_SETS).optional(),
+    botTools: z.custom<BotToolSet>(isBotToolSet).optional(),
     reportsHeld: z.literal(true).optional(),
     startedBy: z
       .discriminatedUnion('by', [
@@ -121,6 +125,7 @@ const sessionSummarySchema = z
           coPiloted: z.literal(true).optional(),
         }),
         z.object({ by: z.literal('outside'), clientId: z.string() }),
+        z.object({ by: z.literal('bot'), botId: botIdSchema, commitmentId: commitmentIdSchema }),
       ])
       .optional(),
     projectThread: z.literal(true).optional(),
@@ -138,7 +143,8 @@ const sessionSummarySchema = z
     (s) =>
       s.droidProfile === undefined ||
       (s.provider === 'droid' && droidProfileSchema.safeParse(s.droidProfile).success),
-  );
+  )
+  .refine(botSessionMetadataValid);
 
 const childSessionSummarySchema = z.object({
   parentAppSessionId: z.string(),
@@ -262,18 +268,21 @@ const libraryEventTable = {
   'library.error': z.object({ type: z.literal('library.error'), message: z.string() }),
 };
 
-const libraryEventSchemas = new Map<string, z.ZodTypeAny>(Object.entries(libraryEventTable));
+// Library and Bot replies go straight to the client that asked, outside events.batch.
+const directReplySchemas = new Map<string, z.ZodTypeAny>(
+  Object.entries({ ...libraryEventTable, ...botReplyTable }),
+);
 
-function isLibraryWireMessage(
+function isDirectReply(
   value: unknown,
-): value is Extract<ServerWireMessage, { type: `library.${string}` }> {
+): value is Extract<ServerWireMessage, { type: `library.${string}` | `bot.${string}` }> {
   if (!isRecord(value) || typeof value['type'] !== 'string') return false;
-  return libraryEventSchemas.get(value['type'])?.safeParse(value).success === true;
+  return directReplySchemas.get(value['type'])?.safeParse(value).success === true;
 }
 
 export function serverWireMessage(value: unknown): ServerWireMessage | null {
   if (isServerWireMessage(value)) return value;
-  return isLibraryWireMessage(value) ? value : null;
+  return isDirectReply(value) ? value : null;
 }
 
 const kitActivitySchema = z.object({
@@ -348,6 +357,8 @@ const transcriptEventSchema = z
     transient: z.literal(true).optional(),
     forkPointId: z.string().optional(),
     steerId: z.string().optional(),
+    deliveryId: wireId.optional(),
+    answeredBy: z.object({ kind: z.literal('bot'), homeGeneration: nonNegInt }).optional(),
     sideChatReplies: z.array(z.string()).optional(),
     canvasFrames: z.array(z.string()).optional(),
     canvasComponents: z.array(z.string()).optional(),
@@ -366,7 +377,9 @@ const transcriptEventSchema = z
           typeof e.text === 'string' &&
           e.author === undefined &&
           (e.spoken === undefined || e.spoken === false))),
-  );
+  )
+  // A Bot delivery id or a Bot answer marks a user row only.
+  .refine((e) => (e.deliveryId === undefined && e.answeredBy === undefined) || e.author === 'user');
 
 const permissionRequestSchema = z
   .object({
@@ -839,6 +852,7 @@ const serverEventTable: Record<ServerEvent['type'], z.ZodTypeAny> = {
     defaultVoice: z.string().optional(),
   }),
   'voice.error': appAndMessage,
+  ...botServerEventTable,
   ...libraryEventTable,
 };
 
