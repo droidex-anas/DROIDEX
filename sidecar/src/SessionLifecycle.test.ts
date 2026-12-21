@@ -33,6 +33,7 @@ import { DevinProvider } from './providers/devin/DevinProvider.js';
 import { devinAcpCli, writeDevinTestCredentials } from './testing/devinAcpCli.js';
 import { SessionContext } from './SessionContext.js';
 import { providerIdentityCli } from './testing/providerIdentityCli.js';
+import { botToolSet } from './bot/botMcpServer.js';
 import { DroidProvider } from './providers/droid/DroidProvider.js';
 import { DroidProviderSession } from './providers/droid/DroidProviderSession.js';
 import {
@@ -3023,7 +3024,7 @@ test('a steer pending across provider adoption cannot lease the replacement turn
   await sending;
 });
 
-test('a new chat is recorded at the autonomy its provider confirmed, not the one asked for', async () => {
+test('a Bot chat is recorded at the autonomy its provider holds it to, not the one asked for', async () => {
   const h = createHarness();
   queueCreate(h, 'held-off');
   // As Droid does for a Bot session: whatever is asked, it runs at Off.
@@ -3033,8 +3034,19 @@ test('a new chat is recorded at the autonomy its provider confirmed, not the one
       create: (input: ProviderOpenInput) => droid.create({ ...input, autonomy: 'off' }),
     }),
   );
-  await h.lifecycle.create({ ...createCommand(), autonomy: 'high' });
-  assert.equal(h.registry.getCanonicalSummary('held-off')?.autonomy, 'off');
+  const command = {
+    ...createCommand(),
+    sessionPurpose: 'bot' as const,
+    autonomy: 'medium' as const,
+  };
+  assert.equal(
+    await h.lifecycle.createAutomatic(command, 'bot-home', {
+      firstTurn: { prompt: () => 'hello', isCurrent: () => true, dispatched: () => undefined },
+      botTools: botToolSet('home'),
+    }),
+    true,
+  );
+  assert.equal(h.registry.getCanonicalSummary('bot-home')?.autonomy, 'off');
   await h.lifecycle.closeAll();
 });
 
