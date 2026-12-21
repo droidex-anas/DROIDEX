@@ -420,6 +420,47 @@ test('the same report after a new message is a new report, and a repeated call i
   assert.equal(awaitedDelivery(restored.readRecord().intents, chat), undefined);
 });
 
+test('a gate asked while a Rules save is queued opens once, under the policy that holds it', async (t) => {
+  const { service } = await seeded(t);
+  const call = childTools(service);
+  const gate = { action: 'Merge PR 7', command: merge, reason: 'CI is green.' };
+  const saving = service.updateRules(0, []);
+  await assert.rejects(call('request_gate', gate), /policy changed/);
+  await saving;
+
+  const opened = await call('request_gate', gate);
+  assert.equal((await call('request_gate', gate)).decisionId, opened.decisionId);
+  assert.deepEqual(
+    service.snapshot().decisions.map(({ id }) => id),
+    [opened.decisionId],
+  );
+});
+
+test('a report sent while its message is still being handed over answers that message', async (t) => {
+  const { service } = await seeded(t);
+  const report = { status: 'done', summary: 'The build passed.', next: 'Nothing.' };
+  const call = childTools(service);
+  const first = await call('report', report);
+
+  let during: Record<string, string> | undefined;
+  const host = {
+    // The child's turn starts, and reports, before the receipt is saved.
+    deliver: async () => {
+      during = await call('report', report);
+      return { status: 'accepted' as const, settled: Promise.resolve() };
+    },
+    reconcile: () => Promise.resolve('unknown' as const),
+    interrupt: () => Promise.resolve(),
+  };
+  const context = { service, host, requireCurrent: () => undefined };
+  await messageChild(context, 'turn-2', { chat, text: 'Run the build again.' });
+
+  assert.ok(during);
+  assert.notEqual(during.reportId, first.reportId);
+  assert.equal((await call('report', report)).reportId, during.reportId);
+  assert.equal(awaitedDelivery(service.readRecord().intents, chat), undefined);
+});
+
 test("ask_user's answer reaches Home as an update and releases the commitment", async (t) => {
   const { service } = await seeded(t);
   const tools = homeToolHandlers({

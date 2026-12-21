@@ -737,12 +737,17 @@ export class BotService {
     input: Pick<
       BotDecision,
       'id' | 'commitmentId' | 'subject' | 'gate' | 'bindingEpoch' | 'command'
-    >,
+    > & { policyRevision?: number },
     requireCurrent?: () => void,
   ): Promise<BotDecision> {
-    const { id, commitmentId, subject, gate, bindingEpoch, command } = structuredClone(input);
+    const { id, commitmentId, subject, gate, bindingEpoch, command, policyRevision } =
+      structuredClone(input);
     const { value } = await this.mutate((draft) => {
       requireCurrent?.();
+      // An id derived from one policy never opens a decision under another.
+      if (policyRevision !== undefined && policyRevision !== draft.policyRevision) {
+        throw new BotMutationError('stale', 'Bot policy changed. Request the permission again.');
+      }
       const existing = draft.decisions.find((item) => item.id === id);
       if (existing) {
         if (

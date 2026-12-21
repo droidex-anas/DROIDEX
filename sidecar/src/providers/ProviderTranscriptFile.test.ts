@@ -84,7 +84,7 @@ test('a write that fails halfway does not break the replies after it', async (t)
   assert.deepEqual(await savedTexts(file), ['two', 'three']);
 });
 
-test("Bot's in-place answer is stored as its row and counts as delivered only once handed over", async (t) => {
+test("Bot's in-place answer is shown and stored only once handed over", async (t) => {
   const { file } = transcriptFile(t);
   const { timeline, emitted } = createSessionTimelineHarness({ liveAppSessionIds: ['chat'] });
   timeline.useTranscript('chat', file);
@@ -94,13 +94,16 @@ test("Bot's in-place answer is stored as its row and counts as delivered only on
   const missed = botAnswerDeliveryId(3);
   assert.equal(await timeline.recordAnswer('chat', 'Merge.', missed, () => false), false);
 
-  const row = emitted.find(
-    (event) => event.type === 'event.appended' && event.event.deliveryId === landed,
+  const rows = emitted.flatMap((event) =>
+    event.type === 'event.appended' && event.event.deliveryId ? [event.event] : [],
   );
-  assert.ok(row?.type === 'event.appended');
-  assert.deepEqual(row.event.answeredBy, { kind: 'bot', homeGeneration: 3 });
-  assert.equal(row.event.steered, true, 'an answer stays inside the turn that asked');
+  assert.deepEqual(
+    rows.map(({ deliveryId }) => deliveryId),
+    [landed],
+  );
+  assert.deepEqual(rows[0].answeredBy, { kind: 'bot', homeGeneration: 3 });
+  assert.equal(rows[0].steered, true, 'an answer stays inside the turn that asked');
   const stored = await file.read();
   assert.equal(reconcileDeliveryFromJsonl(stored, landed), 'delivered');
-  assert.equal(reconcileDeliveryFromJsonl(stored, missed), 'unknown');
+  assert.equal(reconcileDeliveryFromJsonl(stored, missed), 'not-delivered');
 });

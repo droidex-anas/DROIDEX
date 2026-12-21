@@ -124,6 +124,7 @@ export function childToolHandlers(context: ChildToolContext): Record<string, Bot
       const decision = await service.openDecision(
         {
           id: decisionId,
+          policyRevision,
           commitmentId: child.commitmentId,
           bindingEpoch: child.epoch,
           subject: {

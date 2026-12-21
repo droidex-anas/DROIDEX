@@ -281,17 +281,26 @@ export async function recoverChildMessages(
   }
 }
 
-/** The brief or arrived message Bot last handed `chat`, which its next report answers. */
+/**
+ * The brief or message Bot last handed `chat`, which its next report answers.
+ * A message still being handed over counts: its receipt is saved only after
+ * the child's turn may have started reporting.
+ */
 export function lastDelivery(intents: readonly BotIntent[], chat: string): BotIntent | undefined {
-  return intents.findLast((intent) => isDeliveryTo(intent, chat));
+  return intents.findLast(
+    (intent) =>
+      isDeliveryTo(intent, chat) || (intent.state === 'queued' && isMessageTo(intent, chat)),
+  );
 }
 
-function isDeliveryTo({ actionId, child, destination, state }: BotIntent, chat: string): boolean {
+function isMessageTo({ actionId, destination }: BotIntent, chat: string): boolean {
+  return actionId.startsWith(`${ACTION}:`) && objectValue(destination)?.chat === chat;
+}
+
+function isDeliveryTo(intent: BotIntent, chat: string): boolean {
   return (
-    child?.appSessionId === chat ||
-    (actionId.startsWith(`${ACTION}:`) &&
-      objectValue(destination)?.chat === chat &&
-      (state === 'delivered' || state === 'unknown'))
+    intent.child?.appSessionId === chat ||
+    (isMessageTo(intent, chat) && (intent.state === 'delivered' || intent.state === 'unknown'))
   );
 }
 

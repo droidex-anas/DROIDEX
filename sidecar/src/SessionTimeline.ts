@@ -650,22 +650,18 @@ export class SessionTimeline {
   }
 
   // Bot's answer to a question the chat is waiting on, which the waiting tool
-  // call takes in, so it is never a turn of its own. The row is stored first and
-  // the delivery marked accepted once `land` hands the answer over, so a
-  // restart reads it as Bot's and knows whether it surely arrived.
+  // call takes in, so it is never a turn of its own. Only an answer `land`
+  // handed over is shown and stored, as Bot's, with its delivery accepted; one
+  // that missed leaves no row, so a fallback under the same id is the only one.
   async recordAnswer(
     appSessionId: string,
     answer: string,
     deliveryId: string,
     land: () => boolean,
   ): Promise<boolean> {
-    try {
-      await this.announcePrompt(appSessionId, answer, true, undefined, deliveryId);
-    } catch {
-      return false;
-    }
     if (!land()) return false;
     try {
+      await this.announcePrompt(appSessionId, answer, true, undefined, deliveryId);
       await this.recordDeliveryAccepted(appSessionId, deliveryId);
     } catch {
       // It was handed over; a restart reads the answer as unknown and never sends it again.
