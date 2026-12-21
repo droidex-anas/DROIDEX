@@ -174,7 +174,7 @@ export async function messageChild(
     await service.recordEffect(key, 'queued', 'cancelled');
     return reply('cancelled');
   }
-  if (kind === 'native' && answeredInPlace(context, chat, questionId, text)) {
+  if (kind === 'native' && (await answeredInPlace(context, input, deliveryId, isCurrent))) {
     await service.recordEffect(key, 'queued', 'delivered', 'answered-in-place');
     return reply('delivered', 'answered');
   }
@@ -198,14 +198,17 @@ export async function messageChild(
   return reply(state, question);
 }
 
-/** Answers a native question in place while its callback still waits. */
-function answeredInPlace(
+/** Answers a native question in place while its callback still waits, as one delivery its history records. */
+async function answeredInPlace(
   { decisions }: ChildMessageContext,
-  chat: string,
-  questionId: string | undefined,
-  text: string,
-): boolean {
-  return questionId !== undefined && decisions?.answerQuestion(chat, questionId, text) === true;
+  { chat, text, questionId }: ChildMessageInput,
+  deliveryId: string,
+  isCurrent: () => boolean,
+): Promise<boolean> {
+  return (
+    questionId !== undefined &&
+    (await decisions?.answerQuestion(chat, questionId, text, deliveryId, isCurrent)) === true
+  );
 }
 
 async function deliver(
@@ -261,7 +264,7 @@ export async function recoverChildMessages(
     const { chat, deliveryId, commitmentId, native } = destination ?? {};
     if (typeof chat !== 'string' || typeof deliveryId !== 'string') continue;
     const reconciled = await host.reconcile(chat, deliveryId);
-    // An answer to a native question may have landed in place, which no transcript records.
+    // A chat with no transcript of its own (Droid) cannot show that an in-place answer never landed.
     const found = native === true && reconciled !== 'delivered' ? 'unknown' : reconciled;
     if (found !== 'delivered') {
       await service.queueInboxItem(
@@ -278,6 +281,20 @@ export async function recoverChildMessages(
   }
 }
 
+/** The brief or arrived message Bot last handed `chat`, which its next report answers. */
+export function lastDelivery(intents: readonly BotIntent[], chat: string): BotIntent | undefined {
+  return intents.findLast((intent) => isDeliveryTo(intent, chat));
+}
+
+function isDeliveryTo({ actionId, child, destination, state }: BotIntent, chat: string): boolean {
+  return (
+    child?.appSessionId === chat ||
+    (actionId.startsWith(`${ACTION}:`) &&
+      objectValue(destination)?.chat === chat &&
+      (state === 'delivered' || state === 'unknown'))
+  );
+}
+
 /**
  * The brief or arrived message Bot last handed `chat`, when the child has not
  * reported since. Read from the store, so a crash cannot hide it: the child's
@@ -291,12 +308,7 @@ export function awaitedDelivery(
   const isReport = (actionId: string) =>
     actionId.startsWith(own) && /^\d+:report:/.test(actionId.slice(own.length));
   const last = intents.findLast(
-    ({ actionId, child, destination, state }) =>
-      child?.appSessionId === chat ||
-      isReport(actionId) ||
-      (actionId.startsWith(`${ACTION}:`) &&
-        objectValue(destination)?.chat === chat &&
-        (state === 'delivered' || state === 'unknown')),
+    (intent) => isReport(intent.actionId) || isDeliveryTo(intent, chat),
   );
   return last && !isReport(last.actionId) ? last : undefined;
 }

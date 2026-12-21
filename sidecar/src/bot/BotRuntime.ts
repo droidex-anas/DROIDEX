@@ -128,7 +128,13 @@ export function sessionManagerInteractions(manager: SessionManager): BotInteract
     respondToApproval: (id, requestId, outcome) =>
       interactions.respondToApproval(id, requestId, outcome, true),
     isQuestionPending: (id, requestId) => interactions.isQuestionPending(id, requestId),
-    answerQuestion: (id, requestId, answers) => manager.answerQuestion(id, requestId, answers),
+    answerQuestion: (id, requestId, answers, deliveryId, isCurrent) =>
+      manager.timeline.recordAnswer(
+        id,
+        answers[0]?.answer ?? '',
+        deliveryId,
+        () => isCurrent() && manager.answerQuestion(id, requestId, answers),
+      ),
   };
 }
 

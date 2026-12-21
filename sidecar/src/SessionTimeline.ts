@@ -649,6 +649,30 @@ export class SessionTimeline {
     return this.recordPrompt(appSessionId, prompt, steered, deliveryId);
   }
 
+  // Bot's answer to a question the chat is waiting on, which the waiting tool
+  // call takes in, so it is never a turn of its own. The row is stored first and
+  // the delivery marked accepted once `land` hands the answer over, so a
+  // restart reads it as Bot's and knows whether it surely arrived.
+  async recordAnswer(
+    appSessionId: string,
+    answer: string,
+    deliveryId: string,
+    land: () => boolean,
+  ): Promise<boolean> {
+    try {
+      await this.announcePrompt(appSessionId, answer, true, undefined, deliveryId);
+    } catch {
+      return false;
+    }
+    if (!land()) return false;
+    try {
+      await this.recordDeliveryAccepted(appSessionId, deliveryId);
+    } catch {
+      // It was handed over; a restart reads the answer as unknown and never sends it again.
+    }
+    return true;
+  }
+
   // A status row that is only true right now — a CLI booting, a turn stopping
   // to send now. Shown live, never stored.
   appendProgress(appSessionId: string, text: string): void {

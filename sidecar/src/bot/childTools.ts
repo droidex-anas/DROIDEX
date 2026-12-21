@@ -6,7 +6,7 @@ import { objectValue } from '../values.js';
 import type { BotToolHandler } from './botMcpServer.js';
 import type { BotService } from './BotService.js';
 import type { BotChildLaunch, BotInboxItem, BotRecord } from './botStore.js';
-import { askQuestionId } from './childMessages.js';
+import { askQuestionId, lastDelivery } from './childMessages.js';
 
 interface ChildToolContext {
   service: BotService;
@@ -82,7 +82,16 @@ export function childToolHandlers(context: ChildToolContext): Record<string, Bot
       ]
         .filter(Boolean)
         .join(' ');
-      const key = scopeEffect(child, 'report', [status, summary, next, head, artifacts]);
+      // The same words after a new message are a new report; a repeated call is not.
+      const answering = service.peek(({ intents }) => lastDelivery(intents, child.appSessionId));
+      const key = scopeEffect(child, 'report', [
+        status,
+        summary,
+        next,
+        head,
+        artifacts,
+        answering?.actionId,
+      ]);
       const reportId = await queue(
         context,
         text,
@@ -108,7 +117,9 @@ export function childToolHandlers(context: ChildToolContext): Record<string, Bot
         command?: string;
         reason: string;
       };
-      const key = scopeEffect(child, 'gate', [action, command, reason]);
+      // A policy edit withdraws an open gate, so asking again under the new policy is a new gate.
+      const policyRevision = service.peek((bot) => bot.policyRevision);
+      const key = scopeEffect(child, 'gate', [action, command, reason, policyRevision]);
       const decisionId = `d_${hash(key.actionId).slice(0, 32)}`;
       const decision = await service.openDecision(
         {

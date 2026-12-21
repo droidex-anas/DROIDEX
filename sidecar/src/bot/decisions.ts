@@ -319,11 +319,14 @@ export interface BotInteractionPort {
   pendingApprovals(appSessionId: string): ProviderApprovalRequest[];
   respondToApproval(appSessionId: string, requestId: string, outcome: string): Promise<boolean>;
   isQuestionPending(appSessionId: string, requestId: string): boolean;
+  /** Records the answer in the chat's history as Bot's `deliveryId`, then hands it over if still current. */
   answerQuestion(
     appSessionId: string,
     requestId: string,
     answers: { index: number; question: string; answer: string }[],
-  ): boolean;
+    deliveryId: string,
+    isCurrent: () => boolean,
+  ): Promise<boolean>;
 }
 
 /** The durable record that `chat` asked native question `requestId`, written with Home's notice of it. */
@@ -461,7 +464,13 @@ export class BotDecisions {
   }
 
   /** Answers `chat`'s native question in place; false when nothing waits on it any more. */
-  answerQuestion(chat: string, questionId: string, text: string): boolean {
+  async answerQuestion(
+    chat: string,
+    questionId: string,
+    text: string,
+    deliveryId: string,
+    isCurrent: () => boolean,
+  ): Promise<boolean> {
     const question = this.questions.get(questionId);
     if (question?.appSessionId !== chat || !this.interactions.isQuestionPending(chat, questionId))
       return false;
@@ -470,7 +479,7 @@ export class BotDecisions {
       question: asked,
       answer: text,
     }));
-    return this.interactions.answerQuestion(chat, questionId, answers);
+    return await this.interactions.answerQuestion(chat, questionId, answers, deliveryId, isCurrent);
   }
 
   /** Cancels each live request a policy edit withdrew, so no child stays blocked on it. */
