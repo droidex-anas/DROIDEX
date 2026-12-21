@@ -212,7 +212,7 @@ async function tempHistory(t: TestContext): Promise<string> {
   return directory;
 }
 
-test('default capability matrix gates unproven adapters and Claude writer grant', () => {
+test('default capability matrix gates unproven adapters, Droid writers and Claude writer grant', () => {
   assert.equal(botRoleForChildKind('implement'), 'writer');
   assert.equal(botRoleForChildKind('review'), 'reader');
   assert.equal(botRoleForChildKind('investigate'), 'reader');
@@ -225,11 +225,20 @@ test('default capability matrix gates unproven adapters and Claude writer grant'
   assert.equal(claudeWriterOff.enabled, false);
   assert.equal(claudeWriterOff.blockReason, 'claude-shell-disabled');
 
-  for (const provider of ['droid', 'opencode', 'devin'] as const) {
+  for (const provider of ['opencode', 'devin'] as const) {
     const check = isBotRoleEnabled(provider, 'reader', off);
     assert.equal(check.enabled, false);
     assert.equal(check.blockReason, 'adapter-unproven');
   }
+  // Droid contains Home and readers, never a writer (droidBotContainment.ts).
+  assert.deepEqual(
+    botHarnessRoles('droid', delegation({ claudeShell: true })).map((r) => [r.role, r.proven]),
+    [
+      ['home', true],
+      ['reader', true],
+      ['writer', false],
+    ],
+  );
 
   assert.equal(botHarnessRoles('claude', off).find((r) => r.role === 'writer')?.proven, false);
   assert.equal(
@@ -258,7 +267,7 @@ test('default capability matrix gates unproven adapters and Claude writer grant'
   }
 });
 
-test('selectDefaultHome picks Codex then Claude Code among proven signed-in harnesses', () => {
+test('selectDefaultHome picks Codex, then Claude Code, then Droid among proven signed-in harnesses', () => {
   const avail = availability();
   assert.deepEqual(
     selectDefaultHome({
@@ -284,13 +293,13 @@ test('selectDefaultHome picks Codex then Claude Code among proven signed-in harn
     { login: { provider: 'claude' }, modelId: CLAUDE_OPUS.id, reasoningEffort: 'high' },
   );
 
-  assert.equal(
+  assert.deepEqual(
     selectDefaultHome({
       delegation: delegation(),
       limits: [limitRow({ harness: 'droid', observedAt: FRESH_AT })],
       availability: { droid: avail.droid },
     }),
-    undefined,
+    { login: { provider: 'droid' }, modelId: DROID_NEON.id, reasoningEffort: 'high' },
   );
 });
 
@@ -808,7 +817,7 @@ test('admitRouteCandidate integrates with BotService admission, rechecks policy,
 
   // Unproven adapter is refused at admission before touching quota.
   await updateDelegation({ pins: [] });
-  const unprovenResult = await admit('review', {
+  const unprovenResult = await admit('implement', {
     login: { provider: 'droid' },
     modelId: DROID_NEON.id,
     reasoningEffort: 'high',

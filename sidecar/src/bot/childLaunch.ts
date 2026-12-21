@@ -44,8 +44,11 @@ function loginEnabled(
   login: BotHomeSettings['login'],
 ) {
   const { provider } = login;
-  // Only the Codex adapter currently contains writer tools.
-  if (provider !== 'codex' && (provider !== 'claude' || kind === 'implement')) return false;
+  // Only the Codex adapter currently contains writer tools; Claude Code and Droid contain readers.
+  const contained =
+    provider === 'codex' ||
+    (kind !== 'implement' && (provider === 'claude' || provider === 'droid'));
+  if (!contained) return false;
   return bot.delegation.logins.some(
     (grant) => grant.enabled && isDeepStrictEqual(grant.login, login),
   );

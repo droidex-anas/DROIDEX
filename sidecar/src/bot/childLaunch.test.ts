@@ -8,10 +8,11 @@ import { LibraryService } from '../library/LibraryService.js';
 import type { HarnessLimitRow } from '../providers/harnessLimits.js';
 import type { DeliveryReconciliation } from '../sessionAutomationDelivery.js';
 import { deferred } from '../testing/deferred.js';
+import { botToolSet } from './botMcpServer.js';
 import { homeToolHandlers } from './botTools.js';
 import { BotRuntime, type BotHomeHost } from './BotRuntime.js';
 import { BotService } from './BotService.js';
-import { BotChildLauncher, type ChildStartInput } from './childLaunch.js';
+import { BotChildLauncher, requireChildScope, type ChildStartInput } from './childLaunch.js';
 
 async function fixture(t: TestContext) {
   const dir = await realpath(await mkdtemp(join(tmpdir(), 'droidex-bot-child-')));
@@ -152,6 +153,21 @@ async function fixture(t: TestContext) {
     reserved,
   };
 }
+
+test('a Droid login keeps a reader child in scope but never a writer', async (t) => {
+  const f = await fixture(t);
+  await f.start();
+  const bot = f.service.readRecord();
+  const droid = { provider: 'droid' } as const;
+  const record = {
+    ...bot,
+    delegation: { ...bot.delegation, logins: [{ login: droid, enabled: true }] },
+  };
+  const reader = { ...f.reserved(), settings: { ...f.reserved().settings, login: droid } };
+  requireChildScope(record, reader);
+  const writer = { ...reader, kind: 'implement' as const, manifest: botToolSet('writer') };
+  assert.throws(() => requireChildScope(record, writer), /no longer has an active assignment/);
+});
 
 test('a reserved launch survives restart before creating a checkout', async (t) => {
   const f = await fixture(t);

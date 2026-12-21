@@ -684,7 +684,8 @@ export class SessionLifecycle {
       primary: launch.primary,
       compactionModel: launch.compactionModel,
       agents: launch.agents,
-      autonomy: launch.autonomy,
+      // A Bot session runs at what its provider holds it to: Droid keeps it at Off.
+      autonomy: botTools ? providerSession.autonomy : launch.autonomy,
       provider: launch.kind,
       ...(providerSession.resumeId ? { resumeId: providerSession.resumeId } : {}),
       ...(providerSession.canvasTools ? { canvasTools: providerSession.canvasTools } : {}),
@@ -1121,16 +1122,25 @@ export class SessionLifecycle {
   private projectResumedSummary(
     appSessionId: string,
     summary: SessionSummary,
-    projectTools: SessionSummary['projectTools'],
+    launched: {
+      projectTools: SessionSummary['projectTools'];
+      botTools: BotToolSet | undefined;
+      autonomy: SessionSummary['autonomy'];
+    },
   ): SessionSummary {
+    const { projectTools, botTools } = launched;
     // A relaunching chat is still held on the limit its last turn was refused on.
     const usageLimit = this.relaunches.get(appSessionId)?.usageLimit;
     const current = { ...summary };
     delete current.projectTools;
+    delete current.botTools;
     return this.dependencies.applyPendingSettingsToSummary({
       ...current,
       ...(usageLimit ? { usageLimit } : {}),
       ...(projectTools ? { projectTools } : {}),
+      // A Bot chat keeps the tool set its launch validated, which its approvals
+      // depend on, and runs at what its provider holds it to, as on create.
+      ...(botTools ? { botTools, autonomy: launched.autonomy } : {}),
     });
   }
 
@@ -1300,7 +1310,11 @@ export class SessionLifecycle {
       await d.waitForSettingsMutations?.(appSessionId);
       if (mcp.validateWorkspace) await mcp.validateWorkspace(historical?.cwd ?? '');
       requireCurrentResume();
-      const projectedSummary = this.projectResumedSummary(appSessionId, summary, projectTools);
+      const projectedSummary = this.projectResumedSummary(appSessionId, summary, {
+        projectTools,
+        botTools: mcp.botTools,
+        autonomy: providerSession.autonomy,
+      });
       const liveSession = createLiveSession(
         projectedSummary,
         providerSession,

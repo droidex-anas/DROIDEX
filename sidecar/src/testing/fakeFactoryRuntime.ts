@@ -534,6 +534,10 @@ export class FakeFactoryRuntime implements FactoryRuntime {
     return Promise.resolve(this.contextBreakdowns.get(session.sessionId));
   }
 
+  readCoreModelId(): Promise<string | undefined> {
+    return Promise.resolve(undefined);
+  }
+
   processIdOf(session: FactorySession): number | undefined {
     return this.processIds.get(session.sessionId);
   }

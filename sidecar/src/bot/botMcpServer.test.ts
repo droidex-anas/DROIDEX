@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { BOT_TOOL_ROLES, botSessionMetadataValid } from '@droidex/protocol';
-import { botToolSet, createBotMcpServer } from './botMcpServer.js';
+import type { SdkMcpServer } from '@factory/droid-sdk/node';
+import { botToolSet, createBotMcpServer, startBotSessionMcp } from './botMcpServer.js';
 
 test('every Bot role launches with its own hashed tool set the session contract accepts', () => {
   const sets = BOT_TOOL_ROLES.map(botToolSet);
@@ -33,4 +34,27 @@ test('a Bot tool refuses extra fields, and one without a handler yet refuses wit
   assert.equal(text(unbuilt).code, 'unavailable');
   // A reader child is served only its own tools.
   assert.equal(await call('reader', 'chat_stop', { chat: 'child-1' }), undefined);
+});
+
+test('a Bot chat on Droid opens with the live Bot serving its role, never on an unproven harness', async () => {
+  const listened: SdkMcpServer[] = [];
+  const listen = (servers: SdkMcpServer[]) => {
+    listened.push(...servers);
+    return Promise.resolve({ servers: [], configs: [] });
+  };
+  const ref = { id: 'bot-droid', botTools: botToolSet('home') };
+  const started = await startBotSessionMcp(ref, 'droid', listen, (id, role) => ({
+    guidance: `${role} ${id}`,
+    handlers: { chat_stop: async ({ chat }) => ({ stopped: chat }) },
+  }));
+  assert.equal(started.guidance, 'home bot-droid');
+  const stop = listened[0]?.tools.find((tool) => tool.name === 'chat_stop');
+  const result = await stop?.handler({ chat: 'child-1' });
+  assert.deepEqual(result, { content: [{ type: 'text', text: '{"stopped":"child-1"}' }] });
+
+  await assert.rejects(startBotSessionMcp(ref, 'droid', listen, undefined), /Bot is not running/);
+  await assert.rejects(
+    startBotSessionMcp(ref, 'opencode', listen, () => ({ guidance: '', handlers: {} })),
+    /runs on Claude Code, Codex or Droid, not opencode/,
+  );
 });

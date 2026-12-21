@@ -20,6 +20,7 @@ import { SessionModelSettings } from './SessionModelSettings.js';
 import type {
   DelegatedTurnEnd,
   Provider,
+  ProviderOpenInput,
   ProviderResumeInput,
   ProviderProcess,
 } from './providers/session.js';
@@ -32,6 +33,7 @@ import { DevinProvider } from './providers/devin/DevinProvider.js';
 import { devinAcpCli, writeDevinTestCredentials } from './testing/devinAcpCli.js';
 import { SessionContext } from './SessionContext.js';
 import { providerIdentityCli } from './testing/providerIdentityCli.js';
+import { botToolRole, botToolSet } from './bot/botMcpServer.js';
 import { DroidProvider } from './providers/droid/DroidProvider.js';
 import { DroidProviderSession } from './providers/droid/DroidProviderSession.js';
 import {
@@ -3020,6 +3022,47 @@ test('a steer pending across provider adoption cannot lease the replacement turn
   assert.equal(h.canvasTurns.activeScope('adopted-steer')?.scopeId, next.scopeId);
   nextGate.resolve();
   await sending;
+});
+
+test('a Bot chat is recorded at the autonomy its provider holds it to, not the one asked for', async () => {
+  const h = createHarness();
+  queueCreate(h, 'held-off');
+  // As Droid does for a Bot session: whatever is asked, it runs at Off.
+  const droid = new DroidProvider(h.runtime, () => undefined);
+  h.setProvider(
+    Object.assign(Object.create(droid) as DroidProvider, {
+      create: (input: ProviderOpenInput) => droid.create({ ...input, autonomy: 'off' }),
+    }),
+  );
+  const command = {
+    ...createCommand(),
+    sessionPurpose: 'bot' as const,
+    autonomy: 'medium' as const,
+  };
+  assert.equal(
+    await h.lifecycle.createAutomatic(command, 'bot-home', {
+      firstTurn: { prompt: () => 'hello', isCurrent: () => true, dispatched: () => undefined },
+      botTools: botToolSet('home'),
+    }),
+    true,
+  );
+  assert.equal(h.registry.getCanonicalSummary('bot-home')?.autonomy, 'off');
+  await h.lifecycle.closeAll();
+});
+
+test('a resumed Droid Bot chat keeps its tool set, which its approvals key on, and runs at Off', async () => {
+  for (const role of ['home', 'reader'] as const) {
+    const botTools = botToolSet(role);
+    const h = createHarness([
+      summary(`bot-${role}`, `provider-${role}`, { sessionPurpose: 'bot', botTools }),
+    ]);
+    queueLoad(h, `provider-${role}`);
+    assert.ok(await h.lifecycle.resume(`bot-${role}`));
+    const live = requireLive(h, `bot-${role}`);
+    assert.equal(botToolRole(live.summary.botTools), role);
+    assert.equal(live.summary.autonomy, 'off');
+    await h.lifecycle.closeAll();
+  }
 });
 
 test("delegated notifications preserve a running typed turn's leases and interrupt state", async () => {

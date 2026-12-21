@@ -217,6 +217,10 @@ export class ReplayFactoryRuntime implements FactoryRuntime {
     return Promise.resolve(undefined);
   }
 
+  readCoreModelId(): Promise<string | undefined> {
+    return Promise.resolve(undefined);
+  }
+
   processIdOf(): number | undefined {
     return undefined;
   }

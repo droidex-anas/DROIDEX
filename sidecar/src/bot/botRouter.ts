@@ -91,8 +91,9 @@ function unprovenAdapter(name: string): Readonly<Record<BotToolRole, BotRoleCapa
 
 /**
  * Per-harness, per-role containment matrix (docs/internal/bot-architecture.md 4.3).
- * Only Claude Code and Codex have proven Bot containment; Droid, OpenCode and
- * Devin remain gated here until their adapter containment checks pass.
+ * Claude Code and Codex contain every role; Droid contains Home and readers
+ * (providers/droid/droidBotContainment.ts) but has no sandbox for a writer.
+ * OpenCode and Devin stay gated until their adapter containment checks pass.
  */
 const BOT_ADAPTER_CAPABILITIES: BotAdapterCapabilityMatrix = {
   claude: {
@@ -119,7 +120,21 @@ const BOT_ADAPTER_CAPABILITIES: BotAdapterCapabilityMatrix = {
       scope: 'Workspace-write sandbox in worktree, no network, on-request approvals',
     },
   },
-  droid: unprovenAdapter('Droid'),
+  droid: {
+    home: {
+      proven: true,
+      scope: 'Read/Grep/Glob/LS, autonomy off, Bot-only Factory home (droidex-bot home)',
+    },
+    reader: {
+      proven: true,
+      scope: 'Read/Grep/Glob/LS, autonomy off, Bot-only Factory home (droidex-bot reader)',
+    },
+    writer: {
+      proven: false,
+      scope: 'Unavailable',
+      reason: 'Droid has no sandbox that keeps a writer inside its worktree.',
+    },
+  },
   opencode: unprovenAdapter('OpenCode'),
   devin: unprovenAdapter('Devin'),
 };
@@ -162,7 +177,7 @@ const BLOCK_PRIORITY: readonly BotRouteBlockReason[] = [
 export interface BotLoginCatalog {
   readonly models: readonly ModelInfo[];
   readonly defaultModelId?: string;
-  /** From Droid daemon `droidCoreModelFallback`, when reported by the login's catalog. */
+  /** The Core model Droid falls back to, as the login's daemon reports it (DroidRuntime `readCoreModelId`). */
   readonly defaultCoreModelId?: string;
 }
 
@@ -613,10 +628,11 @@ function isLoginEnabled(login: BotLogin, delegation: Pick<BotDelegation, 'logins
   return entry ? entry.enabled : true;
 }
 
+// An Alt login routes only on its own catalog: Main's would offer models and a
+// Core default the Alt account may not have.
 function catalogForLogin(login: BotLogin, provider: BotProviderAvailability): BotLoginCatalog {
-  return login.provider === 'droid' && login.droidProfile
-    ? (provider.profileCatalogs?.[login.droidProfile] ?? provider)
-    : provider;
+  if (login.provider !== 'droid' || !login.droidProfile) return provider;
+  return provider.profileCatalogs?.[login.droidProfile] ?? { models: [] };
 }
 
 function defaultModelOf(catalog: BotLoginCatalog): ModelInfo | undefined {

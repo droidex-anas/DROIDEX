@@ -14,6 +14,7 @@ import { errMsg } from '../errors.js';
 import type { LibraryService } from '../library/LibraryService.js';
 import { storedProviderSessionIds, sessionFilePath } from '../history.js';
 import { codexBotSignedIn } from '../providers/codex/CodexProvider.js';
+import { droidRunsBot } from '../DroidRuntime.js';
 import { reconcileDelivery, type DeliveryReconciliation } from '../sessionAutomationDelivery.js';
 import type { AutomaticSessionLaunch, SessionCreateCommand } from '../SessionLifecycle.js';
 import type { SessionManager } from '../SessionManager.js';
@@ -40,7 +41,7 @@ import {
 import { childToolHandlers } from './childTools.js';
 
 /** Home runs on the first of these that is signed in, in this order. */
-const HOME_HARNESSES = ['codex', 'claude'] as const;
+const HOME_HARNESSES = ['codex', 'claude', 'droid'] as const;
 const COALESCE_MS = 500;
 const BUSY_RETRY_MS = 5_000;
 const UNAVAILABLE_RETRY_MS = 30_000;
@@ -76,7 +77,11 @@ export function sessionManagerHomeHost(manager: SessionManager): BotHomeHost {
   return {
     whenSessionsKnown: () => manager.whenSessionsKnown(),
     catalog: () => manager.chatProviderCatalog(),
-    canRunHome: (provider) => (provider === 'codex' ? codexBotSignedIn() : Promise.resolve(true)),
+    canRunHome: (provider) => {
+      if (provider === 'codex') return codexBotSignedIn();
+      if (provider === 'droid') return droidRunsBot();
+      return Promise.resolve(true);
+    },
     homeFolder: async () => {
       const folder = join(droidexUserDataDir(), 'bot', 'home');
       await mkdir(folder, { recursive: true });
