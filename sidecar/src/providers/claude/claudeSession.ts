@@ -14,6 +14,7 @@ import { randomUUID } from 'node:crypto';
 import type { NormalizedEvent } from '../../normalize.js';
 import type {
   Autonomy,
+  BotToolSet,
   ContextWindowTokens,
   DesignSystemRef,
   ProviderMention,
@@ -60,6 +61,7 @@ export interface ClaudeSessionInput {
   sessionPurpose?: SessionPurpose;
   appDesignSystem?: DesignSystemRef;
   projectRole?: ProjectRole['role'];
+  botTools?: BotToolSet;
   systemPromptAppend?: string;
   extraEnv?: Readonly<Record<string, string>>;
   modelId?: string;

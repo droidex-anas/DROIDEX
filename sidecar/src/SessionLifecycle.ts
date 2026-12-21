@@ -13,17 +13,19 @@ import { accessSync, constants } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { canonicalPath, pathWithin } from './filesystemPaths.js';
-import type {
-  CanvasTurnContext,
-  ClientCommand,
-  FactoryDefaultSettings,
-  ProviderMention,
-  ServerEvent,
-  SessionLineage,
-  SessionPurpose,
-  SessionSummary,
-  SkillInfo,
-  ProviderKind,
+import {
+  botSessionMetadataValid,
+  type BotToolSet,
+  type CanvasTurnContext,
+  type ClientCommand,
+  type FactoryDefaultSettings,
+  type ProviderMention,
+  type ServerEvent,
+  type SessionLineage,
+  type SessionPurpose,
+  type SessionSummary,
+  type SkillInfo,
+  type ProviderKind,
 } from '@droidex/protocol';
 import type { CanvasTurnLeases, CanvasTurns } from './canvas/canvasTurnContext.js';
 import { readDesignSystemManifest } from './canvas/designSystemManifest.js';
@@ -39,6 +41,7 @@ import type { FactorySession } from './DroidRuntime.js';
 import { droidexUserDataDir } from './droidexPaths.js';
 import { isBotTranscriptFile, sessionFilePath } from './history.js';
 import { MANAGED_BY_BOT } from './ownedSession.js';
+import { isCurrentBotToolSet } from './bot/botMcpServer.js';
 
 import type { SessionRegistry } from './SessionRegistry.js';
 import type { PrimaryAutomaticCompactionTarget, SessionCompaction } from './SessionCompaction.js';
@@ -133,6 +136,8 @@ export interface StartedLocalMcpResources {
   ownedMcpServerNames?: readonly string[];
   /** Set for a Project session: the role its servers were chosen for. */
   projectRole?: ProjectRole['role'];
+  /** Set for a Bot session: the role and tool set its one server was started for. */
+  botTools?: BotToolSet;
   retainWorkerPorts?: () => Promise<WorkerPortUse | undefined>;
 }
 /**
@@ -145,13 +150,17 @@ interface FirstTurn {
   dispatched: (receipt: Promise<AutomationDeliveryReceipt>) => void;
 }
 
-export type AutomaticSessionLaunch =
+export type AutomaticSessionLaunch = (
   | { firstTurn: FirstTurn; startedBy?: never; checkStarter?: never }
   | {
       firstTurn?: never;
       startedBy: NonNullable<SessionSummary['startedBy']>;
       checkStarter?: () => void;
-    };
+    }
+) & {
+  /** A Bot session's role and tool set, which decide its servers and harness scope. */
+  botTools?: BotToolSet;
+};
 export interface ScheduledTurnOptions {
   wakingProjectLead?: boolean;
   autoFix?: boolean;
@@ -267,7 +276,7 @@ export interface SessionLifecycleDependencies {
   getFactoryDefaults: () => Promise<FactoryDefaultSettings>;
   maxContextTokensForModel: (modelId?: string) => number | undefined;
   startLocalMcpServers: (
-    ref: ProjectSessionRef & { purpose?: SessionPurpose },
+    ref: ProjectSessionRef & { purpose?: SessionPurpose; botTools?: BotToolSet },
     kind: ProviderKind,
     cwd?: string,
   ) => Promise<StartedLocalMcpResources>;
@@ -568,6 +577,7 @@ export class SessionLifecycle {
       sessionPurpose: command.sessionPurpose,
       appDesignSystem: input.appDesignSystem,
       projectRole: mcp.projectRole,
+      ...(mcp.botTools ? { botTools: mcp.botTools } : {}),
       ...(launchContext?.systemPromptAppend
         ? { systemPromptAppend: launchContext.systemPromptAppend }
         : {}),
@@ -636,6 +646,7 @@ export class SessionLifecycle {
     autoCompactionArmed: boolean;
     startedBy?: SessionSummary['startedBy'];
     projectTools?: SessionSummary['projectTools'];
+    botTools?: BotToolSet;
     branch?: SessionBranch;
   }): SessionSummary {
     const {
@@ -646,6 +657,7 @@ export class SessionLifecycle {
       autoCompactionArmed,
       startedBy,
       projectTools,
+      botTools,
       branch,
     } = input;
     const maxContextTokens =
@@ -670,6 +682,7 @@ export class SessionLifecycle {
     });
     created.providerSessionId = providerSession.providerSessionId;
     if (startedBy) created.startedBy = startedBy;
+    if (botTools) created.botTools = botTools;
     if (!branch) return created;
     this.dependencies.recordLineage(appSessionId, branch.lineage);
     return { ...created, lineage: branch.lineage };
@@ -682,7 +695,7 @@ export class SessionLifecycle {
     releaseCreateReservation?: () => void,
     launch?: AutomaticSessionLaunch,
   ): Promise<void> {
-    const { firstTurn, startedBy, checkStarter } = launch ?? {};
+    const { firstTurn, startedBy, checkStarter, botTools } = launch ?? {};
     if (command.canvas) command = { ...command, sessionPurpose: 'design' };
     const d = this.dependencies;
     d.ensureConnected();
@@ -692,6 +705,7 @@ export class SessionLifecycle {
       id: requestedAppSessionId ?? '',
       clientRef: command.clientRef,
       purpose: command.sessionPurpose,
+      botTools,
       isCurrent: () => this.isCurrentToolSession(ref.id, pendingLiveSession),
     };
     let pendingMcpServers: LocalMcpResource[] = [];
@@ -699,6 +713,12 @@ export class SessionLifecycle {
     let workerPorts: WorkerPortUse | undefined;
 
     try {
+      // A Bot session opens with its role's current tools; no other session has any.
+      if (
+        !botSessionMetadataValid({ sessionPurpose: command.sessionPurpose, startedBy, botTools }) ||
+        (botTools && !isCurrentBotToolSet(botTools))
+      )
+        throw new Error('A Bot chat opens only with its role and current Bot tools.');
       const launch = await this.prepareCreateLaunch(command);
       const runtimeCwd = await sessionRuntimeCwd(appCwd);
       const appDesignSystem = appCwd ? await readDesignSystemManifest(appCwd) : undefined;
@@ -708,14 +728,15 @@ export class SessionLifecycle {
       this.requireOpenAdmission();
       workerPorts = await mcp.retainWorkerPorts?.();
       this.requireOpenAdmission();
-      // Project roles receive their own tools and guidance instead of Library memory.
-      const launchContext = mcp.projectRole
-        ? undefined
-        : d.prepareSessionLaunch?.({
-            appSessionId: requestedAppSessionId,
-            provider: launch.kind,
-            cwd: appCwd || runtimeCwd,
-          });
+      // Project and Bot roles receive their own tools and guidance instead of Library memory.
+      const launchContext =
+        mcp.projectRole || mcp.botTools
+          ? undefined
+          : d.prepareSessionLaunch?.({
+              appSessionId: requestedAppSessionId,
+              provider: launch.kind,
+              cwd: appCwd || runtimeCwd,
+            });
       const providerSession = await launch.provider.create(
         this.buildProviderCreateOptions({
           ...launch,
@@ -753,6 +774,7 @@ export class SessionLifecycle {
         autoCompactionArmed,
         startedBy: startedBy,
         projectTools: mcp.projectRole && projectToolSet(mcp.projectRole),
+        botTools: mcp.botTools,
         branch,
       });
       ref.id = appSessionId;
@@ -1053,6 +1075,8 @@ export class SessionLifecycle {
     return {
       appSessionId,
       projectRole: mcp.projectRole,
+      // A resumed Bot session keeps its launch role's scope.
+      ...(mcp.botTools ? { botTools: mcp.botTools } : {}),
       appDesignSystem: input.appDesignSystem,
       ...(restoredContext?.systemPromptAppend
         ? { systemPromptAppend: restoredContext.systemPromptAppend }
@@ -1188,6 +1212,7 @@ export class SessionLifecycle {
     const ref = {
       id: appSessionId,
       purpose: historical?.sessionPurpose,
+      botTools: historical?.botTools,
       isCurrent: () => this.isCurrentToolSession(appSessionId, pendingLiveSession),
     };
     try {
@@ -1217,13 +1242,14 @@ export class SessionLifecycle {
       requireCurrentResume();
       workerPorts = await mcp.retainWorkerPorts?.();
       requireCurrentResume();
-      const restoredContext = mcp.projectRole
-        ? undefined
-        : d.restoreSessionLaunch?.({
-            appSessionId,
-            provider: kind,
-            cwd: historical?.cwd && historical.cwd.length > 0 ? historical.cwd : runtimeCwd,
-          });
+      const restoredContext =
+        mcp.projectRole || mcp.botTools
+          ? undefined
+          : d.restoreSessionLaunch?.({
+              appSessionId,
+              provider: kind,
+              cwd: historical?.cwd && historical.cwd.length > 0 ? historical.cwd : runtimeCwd,
+            });
       const providerSession = await d.provider(kind).resume(
         providerSessionId,
         this.buildProviderResumeOptions({
