@@ -70,7 +70,7 @@ export async function hasThreadWorkspace(target: ReservedThreadWorkspace): Promi
       return (
         path === `worktree ${cwd}` &&
         ref === `branch ${branchRef}` &&
-        !flags.some((flag) => flag.startsWith('prunable'))
+        !flags.some((flag) => flag.startsWith('prunable') || flag.startsWith('locked'))
       );
     }) ||
     (await repositoryRoot(cwd)) !== cwd ||
@@ -79,7 +79,7 @@ export async function hasThreadWorkspace(target: ReservedThreadWorkspace): Promi
       (await git(root, ['rev-parse', '--path-format=absolute', '--git-common-dir']))
   ) {
     throw new Error(
-      `The reserved worktree is occupied or is no longer on ${branch}. Restore the exact checkout before retrying.`,
+      `The reserved worktree is occupied, locked, or is no longer on ${branch}. Restore the exact checkout before retrying.`,
     );
   }
   return true;

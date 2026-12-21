@@ -71,3 +71,30 @@ test('openThreadWorkspace refuses a reserved branch already checked out elsewher
   );
   assert.equal(await hasThreadWorkspace(target), false);
 });
+
+test('hasThreadWorkspace and openThreadWorkspace fail closed on locked worktrees', async (t) => {
+  const { root, baseCommit } = await gitRepo(t);
+  const target = threadWorkspaceTarget(root, '44444444-4444-4444-8444-444444444444', baseCommit);
+  await openThreadWorkspace(target, () => undefined);
+  assert.equal(await hasThreadWorkspace(target), true);
+
+  // Hard-killed `git worktree add` leaves the partial checkout registered as `locked initializing`.
+  await git(root, ['worktree', 'lock', '--reason', 'initializing', target.cwd]);
+  await assert.rejects(hasThreadWorkspace(target), /occupied, locked, or is no longer/);
+  await assert.rejects(
+    openThreadWorkspace(target, () => undefined),
+    /occupied, locked, or is no longer/,
+  );
+
+  // A bare `locked` worktree flag (without a reason) must also fail closed.
+  await git(root, ['worktree', 'unlock', target.cwd]);
+  await git(root, ['worktree', 'lock', target.cwd]);
+  await assert.rejects(hasThreadWorkspace(target), /occupied, locked, or is no longer/);
+  await assert.rejects(
+    openThreadWorkspace(target, () => undefined),
+    /occupied, locked, or is no longer/,
+  );
+
+  await git(root, ['worktree', 'unlock', target.cwd]);
+  assert.equal(await hasThreadWorkspace(target), true);
+});
