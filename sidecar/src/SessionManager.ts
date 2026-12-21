@@ -220,7 +220,11 @@ type SessionHistoryBase = Pick<
 };
 
 type SessionHistory = SessionHistoryBase & {
-  searchSessions(query: string, isStale?: () => boolean): Promise<HistorySearchReply>;
+  searchSessions(
+    query: string,
+    isStale?: () => boolean,
+    hidden?: readonly string[],
+  ): Promise<HistorySearchReply>;
   setIndexingIdle(isIdle: boolean): Promise<void>;
   reconcileSessionFiles(): Promise<number>;
   reconcileSessionFilePaths(changes: SessionFileChange[]): Promise<number>;
@@ -431,6 +435,22 @@ export class SessionManager {
     return summary !== undefined && this.isBotOwned(summary);
   }
 
+  /** Every id a Bot chat answers to, so ordinary search skips them before its result limit. */
+  private botSessionAliases(): string[] {
+    const ids = [...this.botReservations];
+    for (const chat of this.registry.listSummaries().sessions) {
+      if (!this.isBotOwned(chat)) continue;
+      ids.push(chat.appSessionId, ...(chat.compactedFromProviderSessionIds ?? []));
+      if (chat.providerSessionId) ids.push(chat.providerSessionId);
+    }
+    return ids;
+  }
+
+  /** An ordinary send or resume's guard: it is dropped wherever it waits once the chat is the Bot's. */
+  private stillOrdinary(id: string): () => boolean {
+    return () => !this.isBotSession(id);
+  }
+
   private isBotOwned(summary: SessionSummary): boolean {
     return isBotSummary(summary) || this.botReservations.has(summary.appSessionId);
   }
@@ -488,6 +508,7 @@ export class SessionManager {
       canOpenSessionInBackground(summary, this.registry, this.lineage),
     generation: (id) => this.chatGeneration(id),
     isOwnedSession: (id) => this.isOwnedSession(id),
+    whenChatsKnown: () => this.sessionFiles.whenBootReconciled(),
     coPilot: (id, starter) => {
       const binding = this.sessionSummary(id)?.startedBy;
       if (
@@ -540,7 +561,7 @@ export class SessionManager {
         this.emit({ type: 'question.answered', appSessionId, requestId });
     },
     needsYouChanged: (items) => {
-      this.emit({ type: 'needsYou.items', items });
+      this.emitStored(() => ({ type: 'needsYou.items', items }));
     },
   });
   private readonly sessionVoice: SessionVoice;
@@ -656,6 +677,7 @@ export class SessionManager {
       // still retire the intent, permanently stranding chats on the deleted
       // directory — the same ordering the removal path enforces.
       await this.sessionFiles.whenBootReconciled();
+      if (this.botWorksIn(cwd)) return false;
       try {
         await this.registry.prepareCwdReanchor(cwd, root)();
         // The crash may have come after the chats moved but before their
@@ -678,7 +700,7 @@ export class SessionManager {
     this.loadProjects = options.loadProjects;
     this.windowOpen = options.windowOpen;
     this.chatOrganization = new ChatOrganizationStore((event) => {
-      this.emit(event);
+      this.emitStored(() => event);
       this.sidebarSessions.needsYou.organizationChanged();
       // A hidden chat stops its Auto-fix PR watch, with or without a window.
       for (const [appSessionId, chat] of Object.entries(event.chats)) {
@@ -848,9 +870,11 @@ export class SessionManager {
       now: Date.now,
     });
     this.historyQueries = new SessionHistoryQueries({
-      searchSessions: (query, isStale) => this.history.searchSessions(query, isStale),
+      searchSessions: (query, isStale) =>
+        this.history.searchSessions(query, isStale, this.botSessionAliases()),
       resolveSummary: (id) => this.registry.resolveSummary(id),
       isBotSession: (id) => this.isBotSession(id),
+      botSessionAliases: () => this.botSessionAliases(),
       whenBootReconciled: () => this.sessionFiles.whenBootReconciled(),
       nativeSessionLookup: (options) => this.registry.nativeSessionLookup(options),
       indexSessionFiles: (change) => this.sessionFiles.indexNow(change),
@@ -1014,6 +1038,7 @@ export class SessionManager {
     this.childHistoryWatch = new ChildHistoryWatch({
       fileHistorySource: (identity, limit) => this.childSessions.fileHistorySource(identity, limit),
       whenHistoryReady: whenBootReconciled,
+      isBotSession: (id) => this.isBotSession(id),
       reportError: ({ parentAppSessionId, childSessionId }, error) => {
         emit({
           type: 'session.history.error',
@@ -1335,7 +1360,9 @@ export class SessionManager {
         // Checked again once stored chats are known, as the send itself waits for them.
         await this.sessionFiles.whenBootReconciled();
         if (this.isBotSession(appSessionId)) throw new Error(MANAGED_BY_BOT);
-        await this.lifecycle.send(appSessionId, prompt, mentions, undefined, canvasContext);
+        await this.lifecycle.send(appSessionId, prompt, mentions, undefined, canvasContext, {
+          isCurrent: this.stillOrdinary(appSessionId),
+        });
       },
       waitForPendingClose: (appSessionId) => this.lifecycle.waitForPendingClose(appSessionId),
       requestBrowser:
@@ -1478,7 +1505,9 @@ export class SessionManager {
       children: this.childSessions
         .liveChildSummaries()
         .filter((child) => ordinary(child.parentAppSessionId)),
-      processes: this.agentProcesses.snapshot(),
+      processes: Object.fromEntries(
+        Object.entries(this.agentProcesses.snapshot()).filter(([id]) => ordinary(id)),
+      ),
       persistence,
       interrupted: [...this.adoption.records()].filter((record) => ordinary(record.appSessionId)),
     });
@@ -1504,8 +1533,7 @@ export class SessionManager {
     fromCwd: string,
     requireActive: () => void,
   ): Promise<boolean> {
-    // A Bot chat's checkout is the Bot's to release or move.
-    if (this.registry.summariesWithin(fromCwd).some((chat) => this.isBotOwned(chat))) return false;
+    if (this.botWorksIn(fromCwd)) return false;
     const root = canonicalPath(fromCwd);
     for (const live of this.registry.liveSessionsSnapshot()) {
       if (!live.summary.cwd || !pathWithin(root, canonicalPath(live.summary.cwd))) continue;
@@ -1520,7 +1548,12 @@ export class SessionManager {
     // Processes can work in a different checkout from the chat that owns them.
     const inUse = await this.processUsesWorktree(fromCwd);
     requireActive();
-    return !inUse;
+    return !inUse && !this.botWorksIn(fromCwd);
+  }
+
+  /** A Bot chat's checkout is the Bot's to release or move, checked again after every wait. */
+  private botWorksIn(cwd: string): boolean {
+    return this.registry.summariesWithin(cwd).some((chat) => this.isBotOwned(chat));
   }
 
   private async processUsesWorktree(cwd: string): Promise<boolean> {
@@ -1606,20 +1639,31 @@ export class SessionManager {
     return { ...settled, reanchored: true };
   }
 
+  /**
+   * Throws when a command from a window or ordinary tool names a Bot chat: the
+   * Bot reaches its chats itself. Synchronous for a known chat, so the
+   * command's own effect starts in the same tick.
+   */
+  refuseBotTarget(cmd: ClientCommand): Promise<void> | undefined {
+    const target = commandTarget(cmd);
+    if (target === undefined) return;
+    const refuse = () => {
+      if (this.isBotSession(target)) throw new Error(botRefusal(cmd));
+    };
+    // A chat restored only from its transcript is known once boot reconciles.
+    // A browser can open beside a chat not created yet, so it does not wait.
+    if (this.sessionSummary(target) || cmd.type.startsWith('browser.')) refuse();
+    else return this.sessionFiles.whenBootReconciled().then(refuse);
+  }
+
   async handle(cmd: ClientCommand): Promise<void> {
     if (this.shutdownStarted) throw new Error('Session manager is shutting down.');
     if (!Object.hasOwn(this.commandHandlers, cmd.type)) {
       this.handleUnknownCommand(cmd);
       return;
     }
-    const target = commandTarget(cmd);
-    if (target !== undefined) {
-      // A chat restored only from its transcript is known once boot reconciles.
-      // A browser can open beside a chat not created yet, so it does not wait.
-      if (!this.sessionSummary(target) && !cmd.type.startsWith('browser.'))
-        await this.sessionFiles.whenBootReconciled();
-      if (this.isBotSession(target)) throw new Error(botRefusal(cmd));
-    }
+    const refusing = this.refuseBotTarget(cmd);
+    if (refusing) await refusing;
     const fn = this.commandHandlers[cmd.type as HandledCommand['type']] as (
       command: ClientCommand,
     ) => unknown;
@@ -1671,7 +1715,11 @@ export class SessionManager {
         await stoppingVoice;
       },
       'browser.open': browser,
-      'browser.restore': browser,
+      'browser.restore': async (cmd) => {
+        await this.sessionFiles.whenBootReconciled();
+        const browsers = cmd.browsers.filter((entry) => !this.isBotSession(entry.appSessionId));
+        await browser({ ...cmd, browsers });
+      },
       'browser.reload': browser,
       'browser.resizeViewport': browser,
       'browser.design.addReference': browser,
@@ -1694,10 +1742,20 @@ export class SessionManager {
           cmd.mentions,
           cmd.steerId,
           cmd.canvasContext,
-          (appSessionId) => this.projectTools?.heardUser(appSessionId, cmd.text),
+          {
+            onUserDelivery: (appSessionId) => this.projectTools?.heardUser(appSessionId, cmd.text),
+            isCurrent: this.stillOrdinary(cmd.appSessionId),
+          },
         ),
       'session.repairApp': (cmd) =>
-        this.lifecycle.send(cmd.appSessionId, formatAppRepairPrompt(cmd.error, cmd.source)),
+        this.lifecycle.send(
+          cmd.appSessionId,
+          formatAppRepairPrompt(cmd.error, cmd.source),
+          undefined,
+          undefined,
+          undefined,
+          { isCurrent: this.stillOrdinary(cmd.appSessionId) },
+        ),
       'session.sendNow': (cmd) => this.lifecycle.sendNow(cmd.appSessionId, cmd.steerId),
       'session.withdrawSteer': async (cmd) => {
         const prompt = await this.lifecycle.withdrawSteer(cmd.appSessionId, cmd.steerId);
@@ -1718,7 +1776,8 @@ export class SessionManager {
           this.lifecycle.interrupt(cmd.appSessionId),
         ]);
       },
-      'session.resume': (cmd) => this.lifecycle.resume(cmd.appSessionId),
+      'session.resume': (cmd) =>
+        this.lifecycle.resume(cmd.appSessionId, false, this.stillOrdinary(cmd.appSessionId)),
       'session.close': async (cmd) => {
         await Promise.all([
           this.prAutoFix?.remove(cmd.appSessionId),
@@ -1803,7 +1862,8 @@ export class SessionManager {
         await this.sessionFiles.list(cmd);
         this.emit({ type: 'sessions.processes', processes: this.agentProcesses.snapshot() });
       },
-      'history.list': () => {
+      'history.list': async () => {
+        await this.sessionFiles.whenBootReconciled();
         this.timeline.list();
       },
       'session.loadHistory': async (cmd) => {
@@ -1846,11 +1906,15 @@ export class SessionManager {
       'chats.organize': (cmd) => {
         this.chatOrganization.handle(cmd);
       },
-      'chats.import': (cmd) => {
+      'chats.import': async (cmd) => {
+        await this.sessionFiles.whenBootReconciled();
         const chats = Object.entries(cmd.chats).filter(([id]) => !this.isBotSession(id));
         this.chatOrganization.handle({ ...cmd, chats: Object.fromEntries(chats) });
       },
-      'needsYou.settle': (cmd) => this.sidebarSessions.needsYou.settle(cmd.itemId, cmd),
+      'needsYou.settle': async (cmd) => {
+        await this.sessionFiles.whenBootReconciled();
+        await this.sidebarSessions.needsYou.settle(cmd.itemId, cmd);
+      },
     };
   }
 
@@ -1858,6 +1922,8 @@ export class SessionManager {
     cmd: Extract<ClientCommand, { type: 'sessions.reanchorCwd' }>,
   ): Promise<void> {
     try {
+      // Which chats here are the Bot's is known once boot reconciles.
+      await this.sessionFiles.whenBootReconciled();
       const fromCwd = resolve(cmd.fromCwd);
       let cancelled = false;
       const reservation = this.lifecycle.reserveWorktreeRemoval(fromCwd, () => {
@@ -1868,6 +1934,7 @@ export class SessionManager {
       const requireActive = () => {
         if (cancelled || this.shutdownStarted)
           throw new Error('A session opened during cleanup. Try again.');
+        if (this.botWorksIn(fromCwd)) throw new Error(MANAGED_BY_BOT);
       };
       let sessions: SessionSummary[];
       try {
@@ -1925,8 +1992,21 @@ export class SessionManager {
 
   /** A new window starts from the chats' current organization and Needs You. */
   windowConnected(): void {
-    this.emit(this.chatOrganization.event());
-    this.emit({ type: 'needsYou.items', items: this.sidebarSessions.needsYou.items() });
+    this.emitStored(() => this.chatOrganization.event());
+    this.emitStored(() => ({
+      type: 'needsYou.items',
+      items: this.sidebarSessions.needsYou.items(),
+    }));
+  }
+
+  /** Publishes stored organization or Needs You once boot knows every chat the Bot owns. */
+  private emitStored(event: () => ServerEvent): void {
+    void this.sessionFiles
+      .whenBootReconciled()
+      .catch(() => undefined)
+      .then(() => {
+        if (!this.shutdownStarted) this.emit(event());
+      });
   }
 
   async automationSessionContext(appSessionId: string): Promise<{
@@ -1967,6 +2047,7 @@ export class SessionManager {
     // A closed chat keeps its summary, and its exports were already ended.
     const liveSession = this.registry.getLive(appSessionId);
     if (!liveSession || liveSession.turn.closeMode === 'discard-pending') return null;
+    if (this.isBotSession(appSessionId)) return null;
     const folder = this.projectFolder(appSessionId);
     return folder === null ? null : this.projectExports.admit(appSessionId, folder);
   }

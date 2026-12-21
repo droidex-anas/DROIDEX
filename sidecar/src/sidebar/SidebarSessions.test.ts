@@ -77,6 +77,7 @@ function harness(options: {
     generation: options.generation ?? (() => sessions),
     canOpenInBackground: (session) => session.provider !== 'droid',
     isOwnedSession: (id) => !!options.projects?.includes(id),
+    whenChatsKnown: () => Promise.resolve(),
     reportsChanged: () => undefined,
     coPilot: () => undefined,
     setReportWakes: () => undefined,

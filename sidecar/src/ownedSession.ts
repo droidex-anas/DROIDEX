@@ -1,4 +1,4 @@
-import type { ClientCommand, SessionSummary } from '@droidex/protocol';
+import type { ClientCommand, ServerEvent, SessionSummary } from '@droidex/protocol';
 
 /**
  * A Bot Home segment or a Bot child, read from its summary so a restored one
@@ -32,11 +32,56 @@ export function botRefusal(command: ClientCommand): string {
   return BOT_REFUSALS[command.type] ?? MANAGED_BY_BOT;
 }
 
-/** The chat an ordinary command acts on: its own, or for a native child, its parent's. */
+/** The chat an ordinary command acts on: its own, its provider session's, or for a native child, its parent's. */
 export function commandTarget(command: ClientCommand): string | undefined {
   if ('appSessionId' in command && typeof command.appSessionId === 'string')
     return command.appSessionId;
   if ('parentAppSessionId' in command && typeof command.parentAppSessionId === 'string')
     return command.parentAppSessionId;
+  if ('providerSessionId' in command && typeof command.providerSessionId === 'string')
+    return command.providerSessionId;
   return undefined;
+}
+
+/** The chats an event names, on itself or on the record it carries. */
+function namedChats(event: ServerEvent): string[] {
+  const ids: string[] = [];
+  for (const value of [event, ...Object.values(event as Record<string, unknown>)]) {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) continue;
+    const record = value as { appSessionId?: unknown; parentAppSessionId?: unknown };
+    if (typeof record.appSessionId === 'string') ids.push(record.appSessionId);
+    if (typeof record.parentAppSessionId === 'string') ids.push(record.parentAppSessionId);
+  }
+  return ids;
+}
+
+/**
+ * An event as an ordinary window may see it: nothing about a Bot chat, and
+ * lists without their Bot entries. The Bot's own views travel as `bot.*` events.
+ */
+export function ordinaryEvent(
+  event: ServerEvent,
+  isBot: (id: string) => boolean,
+): ServerEvent | undefined {
+  if (event.type.startsWith('bot.')) return event;
+  const ordinary = (id: string) => !isBot(id);
+  const ordinaryKeys = <T>(map: Record<string, T>) =>
+    Object.fromEntries(Object.entries(map).filter(([id]) => ordinary(id)));
+  switch (event.type) {
+    case 'sessions.processes':
+      return { ...event, processes: ordinaryKeys(event.processes) };
+    case 'history.list':
+      return { ...event, sessions: event.sessions.filter((s) => ordinary(s.providerSessionId)) };
+    case 'chats.organization':
+      return { ...event, chats: ordinaryKeys(event.chats) };
+    case 'needsYou.items':
+      return {
+        ...event,
+        items: event.items.filter(
+          (item) => ordinary(item.parentAppSessionId) && ordinary(item.sourceAppSessionId),
+        ),
+      };
+    default:
+      return namedChats(event).every(ordinary) ? event : undefined;
+  }
 }

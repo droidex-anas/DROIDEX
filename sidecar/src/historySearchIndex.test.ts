@@ -326,6 +326,26 @@ test(
   },
 );
 
+test(
+  'hidden sessions are skipped before the result limit, so they cannot crowd out others',
+  needsFts5,
+  async (t) => {
+    const { directory, db } = searchDatabase(t);
+    const hidden = Array.from({ length: 25 }, (_, index) => `provider-bot-${String(index)}`);
+    const files = hidden.map((id, index) =>
+      writeMessage(directory, id, 'crowded marker', 9_000 + index),
+    );
+    files.push(writeMessage(directory, 'provider-ordinary', 'crowded marker', 1_000));
+    const index = new HistorySearchIndex(db);
+    await reconcileAll(index, files);
+
+    assert.deepEqual(
+      index.search('crowded marker', undefined, hidden).map((result) => result.appSessionId),
+      ['provider-ordinary'],
+    );
+  },
+);
+
 test('one high-volume provider cannot starve another matching session', needsFts5, async (t) => {
   const { directory, db } = searchDatabase(t);
   const noisy = writeSession(

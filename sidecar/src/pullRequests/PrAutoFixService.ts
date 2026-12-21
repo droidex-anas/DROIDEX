@@ -144,7 +144,7 @@ export class PrAutoFixService {
   }
   private owner(prUrl: string) {
     for (const record of this.records.values())
-      if (record.watch.enabled && record.watch.prUrl === prUrl) return record;
+      if (record.watch.enabled && record.watch.prUrl === prUrl && !this.bot(record)) return record;
   }
   /** Whether a watch on the PR will still wake its chat for a failing check. */
   watching(prUrl: string): boolean {
@@ -155,7 +155,8 @@ export class PrAutoFixService {
     const w = record.watch;
     for (const old of this.records.values()) {
       const watch = old.watch;
-      if (old === record || !watch.enabled || watch.prUrl !== w.prUrl) continue;
+      // A Bot chat's watch is never taken over or stopped from an ordinary chat.
+      if (old === record || !watch.enabled || watch.prUrl !== w.prUrl || this.bot(old)) continue;
       const id = watch.appSessionId;
       this.clear(id);
       const pending = this.deferred.get(id);
@@ -189,9 +190,16 @@ export class PrAutoFixService {
       this.host.emit({ type: 'pr_autofix.updated', appSessionId: id, watch: this.status(id) });
     }
   }
+  /** A watch whose chat is now the Bot's: an ordinary poll or claim leaves it as it is. */
+  private bot(record: StoredWatch) {
+    return this.host.isBotSession(record.watch.appSessionId);
+  }
   private current(record: StoredWatch, signal?: AbortSignal) {
     return (
-      !signal?.aborted && !this.closed && this.records.get(record.watch.appSessionId) === record
+      !signal?.aborted &&
+      !this.closed &&
+      this.records.get(record.watch.appSessionId) === record &&
+      !this.bot(record)
     );
   }
   private async save(id: string) {
@@ -213,10 +221,11 @@ export class PrAutoFixService {
     this.polling.get(id)?.controller.abort();
   }
   async reconcile() {
-    const stale = Array.from(this.records.values(), (r) => r.watch).filter(
-      (w) => w.enabled && this.host.cwd(w.appSessionId) !== w.repoCwd,
+    const stale = Array.from(this.records.values()).filter(
+      (r) =>
+        r.watch.enabled && !this.bot(r) && this.host.cwd(r.watch.appSessionId) !== r.watch.repoCwd,
     );
-    await Promise.all(stale.map((w) => this.remove(w.appSessionId)));
+    await Promise.all(stale.map((r) => this.remove(r.watch.appSessionId)));
   }
   remove(id: string) {
     return this.stop(id, true);
@@ -260,11 +269,11 @@ export class PrAutoFixService {
   }
   async set(input: PrAutoFixSet, caller?: SessionCaller, assertCurrent?: () => void) {
     const { appSessionId: id, enabled, prNumber, resetCap } = input;
-    if (this.host.isBotSession(id)) throw new Error(MANAGED_BY_BOT);
     const prUrl = input.prUrl && canonicalPrUrl(input.prUrl);
     while (this.stopping.has(id)) await this.stopping.get(id);
     if (this.closed) throw new Error('Auto-fix PR is shutting down.');
     assertCurrent?.();
+    if (this.host.isBotSession(id)) throw new Error(MANAGED_BY_BOT);
     const old = this.records.get(id);
     const outsideClientId = typeof caller === 'string' ? old?.outsideClientId : caller?.clientId;
     const userManaged =

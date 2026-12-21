@@ -14,6 +14,7 @@ import { MANAGED_BY_BOT } from './ownedSession.js';
 import {
   buildImportedProviderTranscript,
   listNativeSessions,
+  NATIVE_LIST_LIMIT,
   locateNativeDroidSessionFile,
   writeImportedProviderTranscriptFile,
   type NativeSessionLookup,
@@ -31,6 +32,8 @@ export interface SessionHistoryQueriesDependencies {
   resolveSummary: (appSessionId: string) => SessionSummary | undefined;
   /** Bot chats stay out of ordinary search, native listing and import. */
   isBotSession: (appSessionId: string) => boolean;
+  /** Every id a Bot chat answers to. */
+  botSessionAliases: () => readonly string[];
   whenBootReconciled: () => Promise<void>;
   nativeSessionLookup: (options?: NativeSessionLookupOptions) => NativeSessionLookup;
   indexSessionFiles: (change: SessionFileChange | null) => Promise<void>;
@@ -84,12 +87,14 @@ export class SessionHistoryQueries {
       await this.d.whenBootReconciled();
 
       const findExistingAppSessionId = this.d.nativeSessionLookup();
+      // Room for every Bot chat, dropped below, so none crowds out an ordinary one.
+      const limit = cmd.limit ?? NATIVE_LIST_LIMIT;
       const sessions = await listNativeSessions(
         {
           ...(cmd.provider ? { provider: cmd.provider } : {}),
           ...(cmd.cwd ? { cwd: cmd.cwd } : {}),
           ...(cmd.query ? { query: cmd.query } : {}),
-          ...(cmd.limit !== undefined ? { limit: cmd.limit } : {}),
+          limit: limit + this.d.botSessionAliases().length,
           findExistingAppSessionId,
         },
         this.d.nativeSessionSources,
@@ -98,9 +103,9 @@ export class SessionHistoryQueries {
       this.d.emit({
         type: 'sessions.nativeList',
         requestId: cmd.requestId,
-        sessions: sessions.filter(
-          ({ existingAppSessionId: id }) => id === undefined || !this.d.isBotSession(id),
-        ),
+        sessions: sessions
+          .filter(({ existingAppSessionId: id }) => id === undefined || !this.d.isBotSession(id))
+          .slice(0, limit),
       });
     } catch (error) {
       console.error(`Native session listing failed: ${errMsg(error)}`);
@@ -144,8 +149,8 @@ export class SessionHistoryQueries {
     try {
       await this.d.whenBootReconciled();
       const existing = this.resolveExistingNativeSession(cmd);
-      if (existing && this.d.isBotSession(existing.appSessionId)) throw new Error(MANAGED_BY_BOT);
       if (existing) {
+        this.refuseBot(existing.appSessionId);
         this.d.emit({
           type: 'sessions.nativeImported',
           requestId: cmd.requestId,
@@ -160,7 +165,7 @@ export class SessionHistoryQueries {
         cmd.provider === 'droid'
           ? await this.importDroidNativeSession(cmd.nativeSessionId, cmd.droidProfile)
           : await this.importExternalNativeSession(cmd.provider, cmd.nativeSessionId);
-      if (this.d.isBotSession(result.session.appSessionId)) throw new Error(MANAGED_BY_BOT);
+      this.refuseBot(result.session.appSessionId);
 
       this.d.emit({
         type: 'sessions.nativeImported',
@@ -197,11 +202,17 @@ export class SessionHistoryQueries {
     return summary;
   }
 
+  /** Import never writes, indexes or claims a chat the Bot holds, checked again after each wait. */
+  private refuseBot(appSessionId: string): void {
+    if (this.d.isBotSession(appSessionId)) throw new Error(MANAGED_BY_BOT);
+  }
+
   private validateIndexedImportedSession(
     appSessionId: string,
     missingMessage: string,
     validateSummary: (summary: SessionSummary) => void,
   ): void {
+    this.refuseBot(appSessionId);
     const indexed = this.d.resolveSummary(appSessionId);
     if (!indexed) throw new Error(missingMessage);
     validateSummary(indexed);
@@ -212,6 +223,7 @@ export class SessionHistoryQueries {
     missingMessage: string,
     validateSummary: (summary: SessionSummary) => void,
   ): Promise<SessionSummary> {
+    this.refuseBot(appSessionId);
     const stored = await this.d.updateStoredSummary(appSessionId, {});
     const session = this.d.resolveSummary(stored?.appSessionId ?? appSessionId);
     if (!session) throw new Error(missingMessage);
@@ -238,6 +250,7 @@ export class SessionHistoryQueries {
     ) {
       throw new Error('A different session with this ID is already tracked in DROIDEX.');
     }
+    this.refuseBot(nativeSessionId);
     const missingMessage = 'This Droid session has no completed conversation to import.';
     const validateDroid = (summary: SessionSummary): void => {
       if (summary.provider !== 'droid' || summary.droidProfile !== droidProfile) {
@@ -292,6 +305,7 @@ export class SessionHistoryQueries {
     if (conflicting && conflicting.provider !== provider) {
       throw new Error('A session from another provider already uses this ID in DROIDEX.');
     }
+    this.refuseBot(transcript.appSessionId);
     const written = await writeImportedProviderTranscriptFile(transcript);
     let indexed = false;
     try {

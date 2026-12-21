@@ -33,6 +33,8 @@ export interface SidebarHost extends SidebarRowsHost {
   canOpenInBackground(session: SessionSummary): boolean;
   /** A Project or Bot session, which the sidebar tools neither list nor reach. */
   isOwnedSession(appSessionId: string): boolean;
+  /** Settles once every stored chat, and so every owned one, is known. */
+  whenChatsKnown(): Promise<void>;
   /** Marks a chat that reports to `starter` as co-piloted by the user. */
   coPilot(id: string, starter: string): void;
   reportsChanged(id: string): void;
@@ -392,6 +394,7 @@ export class SidebarSessions {
    * does not see automation runs either: their automation manages them.
    */
   private async sidebar(caller: SessionCaller, ids?: string[]) {
+    await this.host.whenChatsKnown();
     const self = typeof caller === 'string' ? this.admit(caller) : undefined;
     // Folders come from these rows too, so a Bot or Project checkout never shows.
     const rows = sidebarRows(this.host, ids).rows.filter(

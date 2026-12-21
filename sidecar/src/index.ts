@@ -32,6 +32,7 @@ import { UsageSessionQueue } from './usage/usageSessionQueue.js';
 import { requestFactoryApiKey } from './factoryApiKeyHandoff.js';
 import { errMsg } from './errors.js';
 import { LibraryService } from './library/LibraryService.js';
+import { ordinaryEvent } from './ownedSession.js';
 import { captureRecentHistory } from './library/libraryHistory.js';
 import { buildAgentImportPrompt, createLibraryCommandHandler } from './library/libraryBridge.js';
 import {
@@ -155,6 +156,7 @@ const server = startBridgeServer({
   onCommand: async (command, pageId, reply) => {
     if (await handleLibraryCommand(command, reply)) return;
     if (await handleProjectCommand(command)) return;
+    await manager.refuseBotTarget(command);
     if (await handleCanvasCommand(command, pageId)) return;
     if (
       command.type.startsWith('automations.') &&
@@ -167,6 +169,7 @@ const server = startBridgeServer({
     ...(await manager.runtimeSnapshot()),
     prAutoFixWatches: prAutoFix.snapshot(),
   }),
+  visibleEvent: (event) => ordinaryEvent(event, (id) => manager.isBotSession(id)),
   onWindowConnected: () => {
     manager.windowConnected();
     server.broadcast({ type: 'pr_autofix.snapshot', prAutoFixWatches: prAutoFix.snapshot() });

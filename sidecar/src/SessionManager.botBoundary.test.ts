@@ -4,11 +4,13 @@ import type { ClientCommand, ServerEvent } from '@droidex/protocol';
 import { droidexUserDataDir } from './droidexPaths.js';
 import { HistoryIndex } from './history.js';
 import { LiveRuntimeJournal, liveRuntimeJournalPath } from './liveRuntimeJournal.js';
+import { ordinaryEvent } from './ownedSession.js';
 import { persistTestSummaries } from './testing/historyPersistenceFixture.js';
 import {
   chatCommand,
   createSessionManagerTestContext,
   historicalSummary,
+  type SessionManagerTestContext,
   writeStartedDroidConversation,
 } from './testing/sessionManagerTestContext.js';
 
@@ -58,7 +60,15 @@ function ordinaryCommands(appSessionId: string): ClientCommand[] {
     { type: 'pr_autofix.set', appSessionId, enabled: false },
     { type: 'pr_autofix.check', appSessionId },
     { type: 'chats.organize', appSessionId, change: { kind: 'archive' } },
+    { type: 'catalog.skills', providerSessionId: appSessionId },
+    { type: 'canvas.detach', requestId: 'r', appSessionId },
   ];
+}
+
+/** As the bridge routes a window's command: Canvas commands go past the session manager. */
+async function refused(h: SessionManagerTestContext, command: ClientCommand): Promise<void> {
+  await h.manager.refuseBotTarget(command);
+  if (!command.type.startsWith('canvas.')) await h.handle(command);
 }
 
 const listedIds = (events: ServerEvent[]) =>
@@ -117,6 +127,33 @@ test('ordinary commands, tools, history and startup can neither list nor reach a
 
   await h.handle({ type: 'sessions.list' });
   assert.deepEqual(listedIds(h.events), ['chat']);
+  await h.handle({ type: 'history.list' });
+  const history = h.events.findLast((event) => event.type === 'history.list');
+  assert.ok(history);
+  const shown = ordinaryEvent(history, (id) => h.manager.isBotSession(id));
+  assert.ok(shown?.type === 'history.list');
+  assert.deepEqual(
+    shown.sessions.map((entry) => entry.providerSessionId),
+    [provider('chat')],
+  );
+
+  const restored: string[] = [];
+  t.mock.method(h.browsers, 'restore', (browsers: { appSessionId: string }[]) => {
+    restored.push(...browsers.map((browser) => browser.appSessionId));
+    return [];
+  });
+  const viewport = { width: 800, height: 600, deviceScaleFactor: 1 };
+  await h.handle({
+    type: 'browser.restore',
+    browsers: ['bot-home', 'chat'].map((appSessionId) => ({
+      appSessionId,
+      browserSessionId: `browser-${appSessionId}`,
+      url: 'https://example.test',
+      viewport,
+      viewportMode: 'fit' as const,
+    })),
+  });
+  assert.deepEqual(restored, ['chat']);
   await h.handle({ type: 'chats.import', chats: { 'bot-home': { pinnedAt: 1 }, chat: {} } });
   assert.equal(h.manager.chatOrganization.get('bot-home'), undefined);
 
@@ -130,7 +167,7 @@ test('ordinary commands, tools, history and startup can neither list nor reach a
       false,
     );
     for (const command of ordinaryCommands(sessionId))
-      await assert.rejects(h.handle(command), /^Error: Bot manages this chat\./, command.type);
+      await assert.rejects(refused(h, command), /^Error: Bot manages this chat\./, command.type);
   }
   for (const id of BOT_IDS) assert.equal(h.manager.chatOrganization.get(id), undefined);
   assert.equal(h.calls.length, calls);
@@ -151,6 +188,88 @@ test('a live chat the Bot claims leaves the runtime snapshot and every ordinary 
   assert.deepEqual(snapshot.sessions, []);
   const calls = h.calls.length;
   for (const command of ordinaryCommands(providerSessionId))
-    await assert.rejects(h.handle(command), /^Error: Bot manages this chat\./, command.type);
+    await assert.rejects(refused(h, command), /^Error: Bot manages this chat\./, command.type);
   assert.equal(h.calls.length, calls);
+});
+
+test('an ordinary message waiting behind a compaction is dropped once the Bot claims its chat', async (t) => {
+  const h = createSessionManagerTestContext();
+  t.after(() => h.dispose());
+  await h.create(chatCommand('live'));
+  await h.waitForIdle();
+  const created = h.events.find((event) => event.type === 'session.created');
+  assert.ok(created?.type === 'session.created' && created.session.providerSessionId);
+  const { appSessionId, providerSessionId } = created.session;
+  const provider = h.provider.session(providerSessionId);
+  const gate = provider.deferNextCompaction();
+  const compacting = h.handle({ type: 'session.compact', appSessionId });
+  const sending = h.handle({ type: 'session.send', appSessionId, text: 'Later' });
+  await h.waitForIdle();
+  t.after(h.manager.reserveBotSession(appSessionId));
+  gate.resolve();
+  await Promise.all([compacting, sending]);
+  await h.waitForIdle();
+  assert.equal(provider.prompts.includes('Later'), false);
+});
+
+test('a window sees no event about a Bot chat, and lists without their Bot entries', () => {
+  const isBot = (id: string) => id === 'bot';
+  const shown = (event: ServerEvent) => ordinaryEvent(event, isBot);
+  const summary = (appSessionId: string) => historicalSummary(appSessionId, appSessionId);
+  for (const event of [
+    { type: 'session.updated', session: summary('bot') },
+    { type: 'session.closed', appSessionId: 'bot' },
+    {
+      type: 'child.updated',
+      parentAppSessionId: 'bot',
+      childSessionId: 'c',
+      requestId: 'r',
+      access: 'history',
+    },
+    { type: 'question.answered', appSessionId: 'bot', requestId: 'r' },
+  ] satisfies ServerEvent[])
+    assert.equal(shown(event), undefined, event.type);
+  const ordinary: ServerEvent = { type: 'session.updated', session: summary('chat') };
+  assert.equal(shown(ordinary), ordinary);
+
+  const processes = shown({ type: 'sessions.processes', processes: { bot: [], chat: [] } });
+  assert.deepEqual(processes, { type: 'sessions.processes', processes: { chat: [] } });
+  const organization = shown({
+    type: 'chats.organization',
+    chats: { bot: { pinnedAt: 1 }, chat: {} },
+    imported: true,
+  });
+  assert.deepEqual(organization, {
+    type: 'chats.organization',
+    chats: { chat: {} },
+    imported: true,
+  });
+  const ask = { kind: 'question' as const, questions: [] };
+  const item = (parentAppSessionId: string, sourceAppSessionId: string) => ({
+    id: 1,
+    parentAppSessionId,
+    sourceAppSessionId,
+    createdAt: 0,
+    live: true,
+    ask,
+  });
+  const needsYou = shown({
+    type: 'needsYou.items',
+    items: [item('bot', 'chat'), item('chat', 'bot'), item('chat', 'other')],
+  });
+  assert.deepEqual(needsYou, { type: 'needsYou.items', items: [item('chat', 'other')] });
+});
+
+test('an ordinary resume still opening stops once the Bot claims its chat', async (t) => {
+  const h = createSessionManagerTestContext();
+  t.after(() => h.dispose());
+  h.fixture.seedHistorySummaries([stored('chat')]);
+  writeStartedDroidConversation(h.home, provider('chat'));
+  const gate = h.runtime.deferNextLoad();
+  const resuming = h.handle({ type: 'session.resume', appSessionId: 'chat' });
+  while (h.runtime.loadCalls.length === 0) await h.waitForIdle();
+  t.after(h.manager.reserveBotSession('chat'));
+  gate.resolve();
+  await resuming;
+  assert.equal(h.manager.registry.getLive('chat'), undefined);
 });

@@ -12,6 +12,7 @@ function createQueries(
     searchSessions,
     resolveSummary: () => undefined,
     isBotSession: () => false,
+    botSessionAliases: () => [],
     whenBootReconciled: () => Promise.resolve(),
     nativeSessionLookup: () => () => undefined,
     indexSessionFiles: () => Promise.resolve(),

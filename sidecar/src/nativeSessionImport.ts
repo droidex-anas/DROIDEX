@@ -27,7 +27,7 @@ import type { StoredMessageLine } from './sessionTranscriptParser.js';
 import { openCodeDataRoots } from './usage/OpenCodeIngest.js';
 import { dateMs, firstNonEmpty, numberValue, objectValue, stringValue } from './values.js';
 
-const DEFAULT_LIST_LIMIT = 60;
+export const NATIVE_LIST_LIMIT = 60;
 export const MAX_NATIVE_SESSION_LIST_LIMIT = 150;
 const DEFAULT_SCAN_CAP_PER_PROVIDER = 800;
 const FILTERED_SCAN_CAP_PER_PROVIDER = 2_000;
@@ -2169,7 +2169,7 @@ export async function listNativeSessions(
   overrides?: Partial<NativeSessionSources>,
 ): Promise<NativeSessionCandidate[]> {
   const sources = resolveSources(overrides);
-  const limit = options.limit ?? DEFAULT_LIST_LIMIT;
+  const limit = options.limit ?? NATIVE_LIST_LIMIT;
   const canonicalCwd = options.cwd ? canonicalPath(options.cwd) : null;
   const queryLower = (options.query ?? '').trim().toLowerCase();
   const hasFilter = canonicalCwd !== null || queryLower.length > 0;
