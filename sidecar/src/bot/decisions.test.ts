@@ -461,6 +461,34 @@ test('a report sent while its message is still being handed over answers that me
   assert.equal(awaitedDelivery(service.readRecord().intents, chat), undefined);
 });
 
+test('a report the interrupted turn sends on its way out does not answer the message waiting to go', async (t) => {
+  const { service } = await seeded(t);
+  const report = { status: 'done', summary: 'The build passed.', next: 'Nothing.' };
+  const call = childTools(service);
+
+  let running = true;
+  let old: Record<string, string> | undefined;
+  let fresh: Record<string, string> | undefined;
+  const host = {
+    deliver: async () => {
+      if (running) return { status: 'busy' as const, retryOn: 'target' as const };
+      fresh = await call('report', report);
+      return { status: 'accepted' as const, settled: Promise.resolve() };
+    },
+    reconcile: () => Promise.resolve('unknown' as const),
+    interrupt: async () => {
+      old = await call('report', report);
+      running = false;
+    },
+  };
+  const context = { service, host, requireCurrent: () => undefined };
+  await messageChild(context, 'turn-2', { chat, text: 'Rebase first.', now: true });
+
+  assert.ok(old && fresh);
+  assert.notEqual(fresh.reportId, old.reportId);
+  assert.equal(awaitedDelivery(service.readRecord().intents, chat), undefined);
+});
+
 test("ask_user's answer reaches Home as an update and releases the commitment", async (t) => {
   const { service } = await seeded(t);
   const tools = homeToolHandlers({

@@ -83,7 +83,7 @@ export function childToolHandlers(context: ChildToolContext): Record<string, Bot
         .filter(Boolean)
         .join(' ');
       // The same words after a new message are a new report; a repeated call is not.
-      const answering = service.peek(({ intents }) => lastDelivery(intents, child.appSessionId));
+      const answering = lastDelivery(service, child.appSessionId);
       const key = scopeEffect(child, 'report', [
         status,
         summary,

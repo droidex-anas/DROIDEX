@@ -18,6 +18,15 @@ import type { BotDecisions } from './decisions.js';
 const ACTION = 'chat_message';
 const COALESCE_MS = 500;
 
+/** Messages whose hand-over has started and whose receipt is not saved yet, by actionId. */
+const handingOver = new WeakMap<BotService, Set<string>>();
+
+function handoversOf(service: BotService): Set<string> {
+  let started = handingOver.get(service);
+  if (!started) handingOver.set(service, (started = new Set()));
+  return started;
+}
+
 export interface ChildMessageInput {
   chat: string;
   text: string;
@@ -174,28 +183,38 @@ export async function messageChild(
     await service.recordEffect(key, 'queued', 'cancelled');
     return reply('cancelled');
   }
-  if (kind === 'native' && (await answeredInPlace(context, input, deliveryId, isCurrent))) {
-    await service.recordEffect(key, 'queued', 'delivered', 'answered-in-place');
-    return reply('delivered', 'answered');
-  }
-  // A native question nothing waits on any more gets its answer as a framed message.
-  const question = kind && ({ native: 'stale', ask: 'answered' } as const)[kind];
+  // From here the child's turn may report before the receipt is saved, and that report answers this message.
+  const started = handoversOf(service);
+  started.add(key.actionId);
+  try {
+    if (kind === 'native' && (await answeredInPlace(context, input, deliveryId, isCurrent))) {
+      await service.recordEffect(key, 'queued', 'delivered', 'answered-in-place');
+      return reply('delivered', 'answered');
+    }
+    // A native question nothing waits on any more gets its answer as a framed message.
+    const question = kind && ({ native: 'stale', ask: 'answered' } as const)[kind];
 
-  const prompt = childMessage(text, questionId);
-  let receipt = await deliver(host, chat, prompt, isCurrent, deliveryId);
-  if (receipt.status === 'busy' && now && isCurrent()) {
-    await host.interrupt(chat);
-    receipt = await deliver(host, chat, prompt, isCurrent, deliveryId);
+    const prompt = childMessage(text, questionId);
+    let receipt = await deliver(host, chat, prompt, isCurrent, deliveryId);
+    if (receipt.status === 'busy' && now && isCurrent()) {
+      // The turn being interrupted may report on its way out; that report answers the earlier message.
+      started.delete(key.actionId);
+      await host.interrupt(chat);
+      started.add(key.actionId);
+      receipt = await deliver(host, chat, prompt, isCurrent, deliveryId);
+    }
+    const state = await receiptState(host, chat, deliveryId, receipt);
+    await service.recordEffect(key, 'queued', state);
+    if (state === 'not-delivered' && receipt.status === 'busy')
+      return reply(
+        state,
+        question,
+        `${chat} is mid-turn. Wait for its report, or send again with now: true.`,
+      );
+    return reply(state, question);
+  } finally {
+    started.delete(key.actionId);
   }
-  const state = await receiptState(host, chat, deliveryId, receipt);
-  await service.recordEffect(key, 'queued', state);
-  if (state === 'not-delivered' && receipt.status === 'busy')
-    return reply(
-      state,
-      question,
-      `${chat} is mid-turn. Wait for its report, or send again with now: true.`,
-    );
-  return reply(state, question);
 }
 
 /** Answers a native question in place while its callback still waits, as one delivery its history records. */
@@ -283,13 +302,18 @@ export async function recoverChildMessages(
 
 /**
  * The brief or message Bot last handed `chat`, which its next report answers.
- * A message still being handed over counts: its receipt is saved only after
- * the child's turn may have started reporting.
+ * A message whose hand-over has started counts: its receipt is saved only
+ * after the child's turn may have started reporting. One merely reserved does
+ * not, so the turn it interrupts cannot report against it.
  */
-export function lastDelivery(intents: readonly BotIntent[], chat: string): BotIntent | undefined {
-  return intents.findLast(
-    (intent) =>
-      isDeliveryTo(intent, chat) || (intent.state === 'queued' && isMessageTo(intent, chat)),
+export function lastDelivery(service: BotService, chat: string): BotIntent | undefined {
+  const started = handingOver.get(service);
+  return service.peek(({ intents }) =>
+    intents.findLast(
+      (intent) =>
+        isDeliveryTo(intent, chat) ||
+        (intent.state === 'queued' && started?.has(intent.actionId) && isMessageTo(intent, chat)),
+    ),
   );
 }
 
