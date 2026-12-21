@@ -1354,15 +1354,16 @@ const FOLDER_TRUST_DROID = '1.38.0';
 /** Whether the installed Droid can hold a Bot chat to its folder and tools. */
 export async function droidRunsBot(): Promise<boolean> {
   const { execPath, execArgs } = buildDroidInvocation(['--version']);
-  const stdout = await new Promise<string>((done) => {
-    execFile(execPath, execArgs, { timeout: 8000, env: childEnv() }, (_error, out) => {
-      done(out);
+  const stdout = await new Promise<string | undefined>((done) => {
+    execFile(execPath, execArgs, { timeout: 8000, env: childEnv() }, (error, out) => {
+      done(error ? undefined : out);
     });
   });
-  const version = /\d+\.\d+\.\d+/.exec(stdout)?.[0];
-  return (
-    version !== undefined && version.localeCompare(FOLDER_TRUST_DROID, 'en', { numeric: true }) >= 0
-  );
+  const [, core, prerelease] = /(\d+\.\d+\.\d+)(-\S+)?/.exec(stdout ?? '') ?? [];
+  if (!core) return false;
+  const order = core.localeCompare(FOLDER_TRUST_DROID, 'en', { numeric: true });
+  // A prerelease sorts below its own stable version, so 1.38.0-rc.1 is too old.
+  return order > 0 || (order === 0 && !prerelease);
 }
 
 async function requireFolderTrustDroid(): Promise<void> {

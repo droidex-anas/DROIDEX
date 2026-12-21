@@ -245,11 +245,14 @@ test('Home passes over a Droid older than 1.38.0, which cannot hold a Bot chat t
   });
   const { canRunHome } = sessionManagerHomeHost({} as SessionManager);
 
-  for (const [version, opensHome] of [
-    ['1.37.9', false],
-    ['1.38.0', true],
+  for (const [versionScript, opensHome] of [
+    ['echo 1.37.9', false],
+    ['echo 1.38.0-rc.1', false],
+    ['echo 1.38.0; exit 1', false],
+    ['echo 1.38.0', true],
+    ['echo 1.39.0-rc.1', true],
   ] as const) {
-    writeFileSync(droid, `#!/bin/sh\necho ${version}\n`, { mode: 0o755 });
+    writeFileSync(droid, `#!/bin/sh\n${versionScript}\n`, { mode: 0o755 });
     const { service } = await openService(t);
     const runtime = new BotRuntime(service, {
       ...fakeHost(undefined, undefined, droidOnly).host,
@@ -257,7 +260,7 @@ test('Home passes over a Droid older than 1.38.0, which cannot hold a Bot chat t
     });
     const { home } = await runtime.open();
     runtime.stop();
-    assert.equal(home.settings?.login.provider === 'droid', opensHome, version);
+    assert.equal(home.settings?.login.provider === 'droid', opensHome, versionScript);
   }
 });
 
