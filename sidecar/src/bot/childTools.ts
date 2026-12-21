@@ -1,0 +1,279 @@
+import { createHash, randomUUID } from 'node:crypto';
+import { isAbsolute } from 'node:path';
+import type { ArtifactKind } from '@droidex/protocol';
+import type { BotArtifactDestination, LibraryService } from '../library/LibraryService.js';
+import { objectValue } from '../values.js';
+import type { BotToolHandler } from './botMcpServer.js';
+import type { BotService } from './BotService.js';
+import type { BotChildLaunch, BotInboxItem, BotRecord } from './botStore.js';
+
+interface ChildToolContext {
+  service: BotService;
+  library?: Pick<LibraryService, 'saveArtifact' | 'readArtifact' | 'reconcileBotWrite'>;
+  child: BotChildLaunch;
+  requireCurrent: () => void;
+  checkWorkspace: () => Promise<void>;
+  wake: () => void;
+}
+
+interface ReportInput {
+  status: 'working' | 'done' | 'blocked' | 'needs-input';
+  summary: string;
+  next: string;
+  head?: string;
+  artifacts?: string[];
+}
+
+interface AskInput {
+  question: string;
+  options?: string[];
+}
+
+interface SaveInput {
+  title: string;
+  kind?: ArtifactKind;
+  content?: string;
+  path?: string;
+  artifactId?: string;
+  expectedVersion?: number;
+}
+
+interface ReadInput {
+  artifactId: string;
+  version: number;
+}
+
+function hash(value: unknown): string {
+  return createHash('sha256').update(JSON.stringify(value)).digest('hex');
+}
+
+function scopeEffect(child: BotChildLaunch, name: string, payload: readonly unknown[]) {
+  const fingerprint = hash(payload);
+  return {
+    actionId: `child:${child.appSessionId}:${String(child.epoch)}:${name}:${fingerprint}`,
+    fingerprint,
+  };
+}
+
+export function childToolHandlers(context: ChildToolContext): Record<string, BotToolHandler> {
+  const { child, service } = context;
+  const checked =
+    (
+      handler: (input: Record<string, unknown>, requireCurrent: () => void) => Promise<object>,
+    ): BotToolHandler =>
+    async (input, requireRuntime) => {
+      const requireCurrent = () => {
+        requireRuntime?.();
+        context.requireCurrent();
+      };
+      requireCurrent();
+      return await handler(input, requireCurrent);
+    };
+
+  return {
+    report: checked(async (input, requireCurrent) => {
+      const { status, summary, next, head, artifacts } = input as unknown as ReportInput;
+      const text = [
+        `Child ${child.appSessionId} reported ${status}: ${summary}`,
+        head && `Reported head: ${head}.`,
+        artifacts?.length && `Reported artifacts: ${artifacts.join(', ')}.`,
+        `Next: ${next}`,
+      ]
+        .filter(Boolean)
+        .join(' ');
+      const key = scopeEffect(child, 'report', [status, summary, next, head, artifacts]);
+      const reportId = await queue(
+        context,
+        text,
+        key,
+        requireCurrent,
+        status === 'working' ? `progress:${child.appSessionId}` : undefined,
+      );
+      return { reportId };
+    }),
+    ask: checked(async (input, requireCurrent) => {
+      const { question, options } = input as unknown as AskInput;
+      const key = scopeEffect(child, 'ask', [question, options]);
+      const questionId = `q_${hash(key.actionId).slice(0, 32)}`;
+      const text = `Child ${child.appSessionId} asked (${questionId}): ${question}${options ? ` Options: ${options.join(' / ')}.` : ''}`;
+      await queue(context, text, key, requireCurrent);
+      return { questionId, state: 'queued' };
+    }),
+    request_gate: checked(async (input, requireCurrent) => {
+      if (child.kind !== 'implement')
+        throw new Error('This assignment cannot request a write gate.');
+      const { action, command, reason } = input as {
+        action: string;
+        command?: string;
+        reason: string;
+      };
+      const key = scopeEffect(child, 'gate', [action, command, reason]);
+      const decisionId = `d_${hash(key.actionId).slice(0, 32)}`;
+      const decision = await service.openDecision(
+        {
+          id: decisionId,
+          commitmentId: child.commitmentId,
+          bindingEpoch: child.epoch,
+          subject: {
+            kind: 'gate-request',
+            chat: child.appSessionId,
+            toolCallId: decisionId,
+            action,
+            ...(command && { command }),
+          },
+        },
+        requireCurrent,
+      );
+      const item: Omit<BotInboxItem, 'id' | 'at'> = {
+        source: 'decision',
+        commitmentId: child.commitmentId,
+        text: `Child ${child.appSessionId} requested a user decision (${decisionId}) for "${action}": ${reason}`,
+      };
+      await service.queueInboxItem(item, Date.now() + 500, { key, requireCurrent });
+      context.wake();
+      return { decisionId, state: decision.state };
+    }),
+    artifact_save: checked((input, requireCurrent) =>
+      saveArtifact(context, input as unknown as SaveInput, requireCurrent),
+    ),
+    artifact_read: checked((input) => {
+      const { artifactId, version } = input as unknown as ReadInput;
+      if (!service.peek((bot) => ownsArtifact(bot, child, artifactId, version)))
+        throw new Error('Only exact Library versions recorded on this commitment can be read.');
+      const value = readVersion(libraryFor(context), artifactId, version);
+      const { title, kind } = value.artifact;
+      return Promise.resolve({
+        artifactId,
+        version,
+        title,
+        kind,
+        content: value.content,
+        truncated: value.truncated,
+      });
+    }),
+  };
+}
+
+async function queue(
+  { child, service, wake }: ChildToolContext,
+  text: string,
+  effectKey: ReturnType<typeof scopeEffect>,
+  requireCurrent: () => void,
+  key?: string,
+): Promise<string> {
+  const id = await service.queueInboxItem(
+    {
+      source: 'child',
+      commitmentId: child.commitmentId,
+      text,
+      ...(key && { key }),
+    },
+    Date.now() + 500,
+    { key: effectKey, requireCurrent },
+  );
+  wake();
+  return id;
+}
+
+function libraryFor({ library }: ChildToolContext) {
+  if (!library) throw new Error('Library is unavailable for this child.');
+  return library;
+}
+
+function readVersion(library: ReturnType<typeof libraryFor>, artifactId: string, version: number) {
+  const result = library.readArtifact(artifactId, version);
+  if (result.artifact.id !== artifactId || result.artifact.archived || result.version !== version)
+    throw new Error('That exact Library output is unavailable.');
+  return result;
+}
+
+function ownsArtifact(
+  bot: Readonly<BotRecord>,
+  child: BotChildLaunch,
+  artifactId: string,
+  version: number,
+) {
+  return (
+    bot.commitments
+      .find(({ commitmentId }) => commitmentId === child.commitmentId)
+      ?.outputs.some(
+        (ref) => ref.kind === 'library' && ref.artifactId === artifactId && ref.version === version,
+      ) ?? false
+  );
+}
+
+async function saveArtifact(
+  context: ChildToolContext,
+  input: SaveInput,
+  requireCurrent: () => void,
+) {
+  const { child, service } = context;
+  const library = libraryFor(context);
+  const { title, kind, content, path, artifactId, expectedVersion } = input;
+  if ((content === undefined) === (path === undefined) || (path !== undefined && !isAbsolute(path)))
+    throw new Error(
+      'Provide either inline content or an absolute file path inside the child worktree.',
+    );
+  if ((artifactId === undefined) !== (expectedVersion === undefined))
+    throw new Error('To add a version, pass both artifactId and expectedVersion.');
+  const key = scopeEffect(child, 'artifact_save', [
+    title,
+    kind,
+    content,
+    path,
+    artifactId,
+    expectedVersion,
+  ]);
+  const { intent } = await service.reserveEffect(
+    key,
+    { artifactId: artifactId ?? randomUUID() },
+    () => {
+      requireCurrent();
+      if (
+        artifactId !== undefined &&
+        expectedVersion !== undefined &&
+        !service.peek((bot) => ownsArtifact(bot, child, artifactId, expectedVersion))
+      )
+        throw new Error(
+          'Only this commitment’s recorded Library outputs can receive a new version.',
+        );
+    },
+  );
+  const target = objectValue(intent.destination);
+  if (typeof target?.artifactId !== 'string')
+    throw new Error('The Library write has no saved destination.');
+  const fixed = {
+    artifactId: target.artifactId,
+    commitmentId: child.commitmentId,
+    writeKey: key.actionId,
+    allowedSourceRoots: [child.workspace.cwd],
+  };
+  const destination: BotArtifactDestination =
+    expectedVersion === undefined
+      ? { ...fixed, kind: 'new' }
+      : { ...fixed, kind: 'version', expectedVersion };
+  if (path) await context.checkWorkspace();
+  requireCurrent();
+  // Library commits the bytes and write key together. A missing Bot receipt
+  // can therefore be repaired even if the source file subsequently changed.
+  const recorded = library.reconcileBotWrite(destination);
+  const version =
+    recorded?.version ??
+    library.saveArtifact({
+      title,
+      kind,
+      content,
+      sourcePath: path,
+      botDestination: destination,
+      authorKind: 'agent',
+      appSessionId: child.appSessionId,
+      provider: child.settings.login.provider,
+      modelId: child.settings.modelId,
+      threadTitle: child.title,
+    }).currentVersion;
+  if (!readVersion(library, fixed.artifactId, version).objectPath)
+    throw new Error('Library could not verify the saved output.');
+  const ref = { kind: 'library' as const, artifactId: fixed.artifactId, version };
+  await service.recordChildArtifact(key, child.commitmentId, ref);
+  return ref;
+}

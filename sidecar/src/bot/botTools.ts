@@ -3,6 +3,7 @@ import type { BotEvidenceKind } from '@droidex/protocol';
 import type { BotToolHandler } from './botMcpServer.js';
 import type { BotService } from './BotService.js';
 import type { BotCommitment } from './botStore.js';
+import type { BotChildLauncher, ChildStartInput } from './childLaunch.js';
 
 // Home's tool handlers. Inputs arrive already checked against the declarations
 // in botMcpServer.ts; a handler checks authority and state, then acts through
@@ -10,6 +11,7 @@ import type { BotCommitment } from './botStore.js';
 
 export interface HomeToolContext {
   service: BotService;
+  children?: BotChildLauncher;
   /** Throws when the calling segment is no longer Home's active one. */
   requireCurrent: () => void;
   /**
@@ -46,6 +48,75 @@ export function homeToolHandlers(context: HomeToolContext): Record<string, BotTo
   return {
     item_save: (input) => saveItem(context, input as unknown as ItemSaveInput),
     item_list: (input) => Promise.resolve(listItems(context, input as ItemListInput)),
+    chat_start: (input) => startChild(context, input as unknown as ChildStartInput),
+    chat_list: (input) => Promise.resolve(listChildren(context, input.commitmentId)),
+    chat_read: (input) => Promise.resolve(readChild(context, input.chat)),
+    chat_stop: (input) => stopChild(context, input.chat),
+  };
+}
+
+async function startChild(context: HomeToolContext, input: ChildStartInput) {
+  const { requireCurrent, children } = context;
+  requireCurrent();
+  const turn = context.turn();
+  if (!children || !turn) throw new Error('Start a child from an active Home turn.');
+  return children.start(input, () => {
+    requireCurrent();
+    if (context.turn()?.deliveryId !== turn.deliveryId)
+      throw new Error('The Home turn ended before the child was reserved.');
+  });
+}
+
+async function stopChild(context: HomeToolContext, chat: unknown) {
+  const { requireCurrent, children } = context;
+  requireCurrent();
+  if (!children) throw new Error('Child controls are unavailable.');
+  if (typeof chat !== 'string') throw new Error('Choose an owned child from chat_list.');
+  return children.stop(chat, requireCurrent);
+}
+
+function listChildren({ service, requireCurrent }: HomeToolContext, commitmentId: unknown) {
+  requireCurrent();
+  return service.peek(({ intents }) =>
+    intents.flatMap(({ child, state }) =>
+      child && (commitmentId === undefined || child.commitmentId === commitmentId)
+        ? [
+            {
+              chat: child.appSessionId,
+              title: child.title,
+              commitmentId: child.commitmentId,
+              kind: child.kind,
+              workspace: child.workspaceGrant,
+              settings: child.settings,
+              branch: child.workspace.branch,
+              delivery: state,
+            },
+          ]
+        : [],
+    ),
+  );
+}
+
+function readChild({ service, requireCurrent }: HomeToolContext, chat: unknown) {
+  requireCurrent();
+  const intent = service.peek(({ intents }) =>
+    intents.find(({ child }) => child?.appSessionId === chat),
+  );
+  const child = intent?.child;
+  if (!child) throw new Error('Choose an owned child from chat_list.');
+  return {
+    chat: child.appSessionId,
+    title: child.title,
+    commitmentId: child.commitmentId,
+    kind: child.kind,
+    workspace: child.workspaceGrant,
+    depth: child.depth,
+    brief: child.brief,
+    doneWhen: child.doneWhen,
+    route: child.route,
+    settings: child.settings,
+    branch: child.workspace.branch,
+    delivery: intent.state,
   };
 }
 

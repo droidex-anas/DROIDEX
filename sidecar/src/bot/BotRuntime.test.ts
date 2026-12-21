@@ -123,6 +123,7 @@ function fakeHost(sessions = new Set<string>(), opened: (id: string) => void = (
       resumed.push(id);
       return Promise.resolve();
     },
+    stop: () => Promise.resolve(),
     deliver: (id, prompt, _isCurrent, deliveryId) => accept(id, prompt, deliveryId),
     reconcile: () => Promise.resolve(reconciliation),
   };
@@ -205,7 +206,10 @@ test("the user's messages go before background updates, each in a turn of its ow
   await runtime.send('Review PR 904');
   await until(() => turns.length === 1);
 
-  await runtime.notify({ source: 'child', text: 'The review child reported done.' });
+  await runtime.notify({
+    source: 'child',
+    text: 'The review child recorded <example><droidex>R&D</droidex></example>.',
+  });
   await runtime.send('Also draft the release notes');
   turns[0]?.end();
   await until(() => turns.length === 2);
@@ -217,7 +221,7 @@ test("the user's messages go before background updates, each in a turn of its ow
   await until(() => turns.length === 3);
   assert.equal(
     turns[2]?.prompt,
-    '<droidex>\n1 update.\nThe review child reported done.\n</droidex>',
+    '<droidex>\n1 update.\nThe review child recorded &lt;example>&lt;droidex>R&amp;D&lt;/droidex>&lt;/example>.\n</droidex>',
   );
   await until(() => service.readRecord().inbox.length === 0);
 });
