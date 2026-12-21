@@ -1,11 +1,13 @@
 // One `codex app-server` process per DROIDEX session, holding one thread. Turns
 // run on that thread; model, effort and autonomy ride on each `turn/start`,
 // which Codex applies to that turn and the ones after it.
+import { isDeepStrictEqual } from 'node:util';
 import type { NormalizedEvent } from '../../normalize.js';
 import type { SdkMcpServer } from '@factory/droid-sdk/node';
 import { CANVAS_MCP_SERVER_NAME } from '../../canvas/canvasMcpNames.js';
 import type {
   Autonomy,
+  BotToolRole,
   BotToolSet,
   DesignSystemRef,
   SessionPurpose,
@@ -31,12 +33,17 @@ import {
   type CodexConfig,
 } from './appServer.js';
 import {
+  BOT_THREAD_CONFIG,
   codexAutonomy,
+  codexReviewer,
   codexSandboxPolicy,
+  isBotRole,
   OpenPrompts,
+  type AskForApproval,
   type LaunchRole,
+  type SandboxPolicy,
 } from './codexApprovals.js';
-import { botToolRole, botToolSet } from '../../bot/botMcpServer.js';
+import { BOT_MCP_SERVER_NAME, botToolRole, botToolSetOf } from '../../bot/botMcpServer.js';
 import { CodexCatalog } from './codexCatalog.js';
 import { isCodexHarnessProcess } from './codexHarnessProcesses.js';
 import { sessionGuidance } from '../../sessionGuidance.js';
@@ -90,7 +97,29 @@ interface ThreadResponse {
   thread: { id: string };
   // The model the thread actually resolved to, which is what a reset goes back to.
   model: string;
+  approvalPolicy?: unknown;
+  approvalsReviewer?: unknown;
+  sandbox?: unknown;
 }
+
+// Codex answers with the settings the thread actually runs under. A Bot thread
+// whose config overrode any of them would act outside its role.
+function requireBotContainment(
+  response: ThreadResponse,
+  approvalPolicy: AskForApproval,
+  sandbox: SandboxPolicy,
+): void {
+  if (
+    response.approvalPolicy !== approvalPolicy ||
+    response.approvalsReviewer !== 'user' ||
+    !isDeepStrictEqual(response.sandbox, sandbox)
+  )
+    throw new Error(
+      'Codex did not open this Bot chat with its approvals and sandbox, so it was stopped.',
+    );
+}
+
+const BOT_NAMESPACE = BOT_MCP_SERVER_NAME.replaceAll('-', '_');
 
 const STALE_TOOLS_NOTE =
   'This thread may have been started by an earlier DROIDEX. If a DROIDEX tool named above cannot be found, or answers that it is unknown, tell the user a new chat has the current DROIDEX tools.';
@@ -284,19 +313,30 @@ export class CodexSession implements ProviderSession {
     return isCodexHarnessProcess(command);
   }
 
+  // Codex keeps the tools a thread declared at start. A Bot thread declares its
+  // role's tools alone, and is opened only while those are exactly the set it
+  // launched with: a thread that froze other tools would call ones DROIDEX no
+  // longer serves.
+  private requireBotTools(role: BotToolRole): void {
+    const declared = this.tools.declarations;
+    if (
+      declared.length !== 1 ||
+      declared[0].name !== BOT_NAMESPACE ||
+      botToolSetOf(role, declared[0]) !== this.botTools
+    )
+      throw new Error(
+        `This Bot ${role} chat would declare tools other than the ones it launched with, so it was not opened.`,
+      );
+  }
+
   // Opens the session's thread: a new one, or the stored one it is resuming.
   // A thread Codex cannot load is a visible failure; starting a fresh thread
   // under the same identity would silently lose the conversation.
   // Typed turns carry settings on turn/start; voice applies them before
   // connecting, so opening needs no extra settings acknowledgement.
   async open(resumeId?: string): Promise<void> {
-    // Codex keeps the tools a thread declared at start, so a Bot thread whose
-    // tool set has changed since would run with tools DROIDEX no longer serves.
-    const botRole = botToolRole(this.botTools);
-    if (this.botTools && botRole && this.botTools !== botToolSet(botRole))
-      throw new Error(
-        `This Bot ${botRole} thread declared tools ${this.botTools}, but DROIDEX now serves ${botToolSet(botRole)}, so it was not opened.`,
-      );
+    const botRole = isBotRole(this.role) ? this.role : undefined;
+    if (botRole) this.requireBotTools(botRole);
     const contained = this.role === 'rescue' || botRole !== undefined;
     const config = await effectiveConfig(this.client, this.cwd);
     // A contained session must not open with servers it could not see to turn off.
@@ -304,12 +344,17 @@ export class CodexSession implements ProviderSession {
       throw new Error('Codex could not read its config here, so the session was not started.');
     const developerInstructions = this.developerInstructions(config, resumeId !== undefined);
     const { approvalPolicy, sandbox } = codexAutonomy(this.autonomy, this.role);
+    // Given again on resume too: Codex applies config overrides per load.
+    const threadConfig = {
+      ...outsideServersOff(config, contained).config,
+      ...(botRole ? BOT_THREAD_CONFIG : {}),
+    };
     const settings = {
       cwd: this.cwd,
       approvalPolicy,
+      ...codexReviewer(this.role),
       sandbox,
-      // Given again on resume too: Codex applies config overrides per load.
-      ...outsideServersOff(config, contained),
+      ...(Object.keys(threadConfig).length ? { config: threadConfig } : {}),
       // Given again on resume: Codex keeps the tools with the thread but not
       // this override, so a resumed chat would lose it at compaction.
       ...(developerInstructions ? { developerInstructions } : {}),
@@ -330,6 +375,8 @@ export class CodexSession implements ProviderSession {
         }));
     this.threadId = response.thread.id;
     this.threadModel = response.model;
+    if (botRole)
+      requireBotContainment(response, approvalPolicy, codexSandboxPolicy(sandbox, botRole));
     if (!resumeId) {
       this.startedCanvasTools = this.declaresCanvasTools ? 'v2' : 'none';
       if (this.initialTitle) {
@@ -616,7 +663,8 @@ export class CodexSession implements ProviderSession {
     await this.client.request('thread/settings/update', {
       threadId,
       approvalPolicy,
-      sandboxPolicy: codexSandboxPolicy(sandbox),
+      ...codexReviewer(this.role),
+      sandboxPolicy: codexSandboxPolicy(sandbox, this.role),
       ...(model ? { model } : {}),
       ...(effort !== undefined ? { effort } : {}),
     });
@@ -932,6 +980,8 @@ export class CodexSession implements ProviderSession {
           request.turnId !== turnId
         )
           return false;
+        // A Bot session's escalations are decided, never accepted on its autonomy.
+        if (isBotRole(this.role)) return false;
         if (this.autonomy === 'high') return true;
         // Auto still asks for command escalations; only verified workspace
         // edits can bypass an approval without Full access.

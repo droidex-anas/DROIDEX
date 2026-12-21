@@ -33,6 +33,10 @@ const AUTONOMY: Record<Autonomy, { approvalPolicy: AskForApproval; sandbox: Sand
 /** The role a session launched with, which bounds what its autonomy can reach. */
 export type LaunchRole = ProjectRole['role'] | BotToolRole;
 
+export function isBotRole(role: LaunchRole | undefined): role is BotToolRole {
+  return role === 'home' || role === 'reader' || role === 'writer';
+}
+
 // A Project rescue, Bot Home and a Bot reader only read, whatever autonomy the
 // chat shows: they never ask to leave the read-only sandbox, so nothing can
 // approve a write.
@@ -52,18 +56,48 @@ export function codexAutonomy(
 }
 
 // `thread/start` takes the coarse sandbox enum; `turn/start` takes this richer
-// union for the same intent, so each call site gets the shape it accepts.
-export function codexSandboxPolicy(sandbox: SandboxMode): SandboxPolicy {
+// union for the same intent, so each call site gets the shape it accepts. A Bot
+// writer writes its worktree alone, not the temporary folders.
+export function codexSandboxPolicy(sandbox: SandboxMode, role?: LaunchRole): SandboxPolicy {
   if (sandbox === 'danger-full-access') return { type: 'dangerFullAccess' };
   if (sandbox === 'read-only') return { type: 'readOnly', networkAccess: false };
+  const worktreeOnly = isBotRole(role);
   return {
     type: 'workspaceWrite',
     writableRoots: [],
     networkAccess: false,
-    excludeTmpdirEnvVar: false,
-    excludeSlashTmp: false,
+    excludeTmpdirEnvVar: worktreeOnly,
+    excludeSlashTmp: worktreeOnly,
   };
 }
+
+/**
+ * Who answers a Bot session's approvals: the user, through Bot's decisions.
+ * Codex would otherwise let its own reviewer model approve eligible
+ * escalations. Other chats keep the reviewer the user configured.
+ */
+export function codexReviewer(role: LaunchRole | undefined): { approvalsReviewer?: 'user' } {
+  return isBotRole(role) ? { approvalsReviewer: 'user' } : {};
+}
+
+/**
+ * Config a Bot thread opens and resumes with. Hooks run the user's commands
+ * and can answer approvals; plugins, apps, the browser and computer use bring
+ * tools outside the role's own. The workspace-write settings are the ones the
+ * coarse sandbox at `thread/start` reads, so the user's config cannot widen them.
+ */
+export const BOT_THREAD_CONFIG = {
+  'features.hooks': false,
+  'features.plugins': false,
+  'features.apps': false,
+  'features.browser_use': false,
+  'features.in_app_browser': false,
+  'features.computer_use': false,
+  'sandbox_workspace_write.writable_roots': [],
+  'sandbox_workspace_write.network_access': false,
+  'sandbox_workspace_write.exclude_tmpdir_env_var': true,
+  'sandbox_workspace_write.exclude_slash_tmp': true,
+} as const;
 
 // `decline` lets the turn continue with something else; `cancel` ends it. They
 // are not synonyms, and mapping every refusal to `cancel` would abort turns the

@@ -4,7 +4,12 @@ import type { NormalizedEvent } from '../../normalize.js';
 import type { Autonomy, ProviderMention } from '@droidex/protocol';
 
 import type { ProviderModelSettings, SteerOutcome } from '../session.js';
-import { codexAutonomy, codexSandboxPolicy, type LaunchRole } from './codexApprovals.js';
+import {
+  codexAutonomy,
+  codexReviewer,
+  codexSandboxPolicy,
+  type LaunchRole,
+} from './codexApprovals.js';
 
 export interface TurnSettings {
   autonomy: Autonomy;
@@ -30,7 +35,8 @@ export function turnStartParams(
     serviceTier: settings.model.fastMode ? 'priority' : 'default',
     input: turnInput(prompt, mentions),
     approvalPolicy,
-    sandboxPolicy: codexSandboxPolicy(sandbox),
+    ...codexReviewer(settings.role),
+    sandboxPolicy: codexSandboxPolicy(sandbox, settings.role),
     ...(model ? { model } : {}),
     ...(settings.model.reasoningEffort ? { effort: settings.model.reasoningEffort } : {}),
     // Codex reports no reasoning at all until a turn asks for a summary: the

@@ -11,11 +11,13 @@ import {
   BOT_TOOL_ROLES,
   type BotToolRole,
   type BotToolSet,
+  type PermissionKind,
 } from '@droidex/protocol';
 import { autonomySchema, botLoginSchema, reasoningEffortSchema } from '@droidex/protocol/wire';
 
 import { normalizeMcpServerName, splitNamespacedTool } from '../automations/permissionPolicy.js';
 import { RawArgsMcpServer, toolInputFailure } from '../mcpToolUtils.js';
+import { objectValue } from '../values.js';
 
 // Every Bot role's full tool declarations. Codex freezes a thread's tools at
 // `thread/start`, so each role's set is declared whole before any Bot session
@@ -190,28 +192,38 @@ const MANIFESTS: Record<BotToolRole, readonly BotToolDeclaration[]> = {
   writer: [REPORT, ASK, REQUEST_GATE],
 };
 
-function inputSchema(input: BotToolDeclaration['input']) {
-  return zodToJsonSchema(input, { target: 'jsonSchema7', $refStrategy: 'none' });
+/** A Bot tool set as a harness declares it: the namespace's line and each tool. */
+export interface BotToolDeclarations {
+  description: string;
+  tools: readonly { name: string; description: string; inputSchema: unknown }[];
 }
 
+/** The tool set `declared` hashes to for `role`, the same way it is launched. */
+export function botToolSetOf(role: BotToolRole, declared: BotToolDeclarations): BotToolSet {
+  const tools = declared.tools.map(({ name, description, inputSchema }) => ({
+    name,
+    description,
+    inputSchema,
+  }));
+  const digest = createHash('sha256')
+    .update(JSON.stringify({ description: declared.description, tools }))
+    .digest('hex');
+  return `${role}-${digest.slice(0, 8)}`;
+}
+
+// Hashed as Codex receives them: each strict input as JSON Schema 7.
 const TOOL_SETS = Object.fromEntries(
-  BOT_TOOL_ROLES.map((role) => {
-    const manifest = MANIFESTS[role].map(({ name, description, input }) => ({
-      name,
-      description,
-      inputSchema: inputSchema(input),
-    }));
-    const digest = createHash('sha256')
-      .update(
-        JSON.stringify({
-          server: BOT_MCP_SERVER_NAME,
-          description: BOT_MCP_DESCRIPTION,
-          tools: manifest,
-        }),
-      )
-      .digest('hex');
-    return [role, `${role}-${digest.slice(0, 8)}`];
-  }),
+  BOT_TOOL_ROLES.map((role) => [
+    role,
+    botToolSetOf(role, {
+      description: BOT_MCP_DESCRIPTION,
+      tools: MANIFESTS[role].map(({ name, description, input }) => ({
+        name,
+        description,
+        inputSchema: zodToJsonSchema(input, { target: 'jsonSchema7', $refStrategy: 'none' }),
+      })),
+    }),
+  ]),
 ) as Record<BotToolRole, BotToolSet>;
 
 /** The tool set a Bot session of this role launches with now. */
@@ -222,6 +234,27 @@ export function botToolSet(role: BotToolRole): BotToolSet {
 /** The role a Bot session was launched with, read from its summary's `botTools`. */
 export function botToolRole(botTools: BotToolSet | undefined): BotToolRole | undefined {
   return BOT_TOOL_ROLES.find((role) => botTools?.startsWith(`${role}-`));
+}
+
+/** Whether `botTools` is the set its role launches with now. */
+export function isCurrentBotToolSet(botTools: BotToolSet): boolean {
+  const role = botToolRole(botTools);
+  return role !== undefined && TOOL_SETS[role] === botTools;
+}
+
+// Claude Code's read tools: the only built-in tools a Bot session is given.
+export const BOT_READ_TOOLS = ['Read', 'Glob', 'Grep'];
+
+/**
+ * Whether a Bot session's native step runs without review. Only its reads do.
+ * Everything else, a Bot tool included, goes through review: there a Bot tool
+ * of the session's own role runs without a card, and any other step (every
+ * Codex escalation, a command, a write) waits for a decision that allows it
+ * once at most.
+ */
+export function botStepRunsUnreviewed(kind: PermissionKind, raw: unknown): boolean {
+  const toolName = objectValue(raw)?.toolName;
+  return kind === 'other' && typeof toolName === 'string' && BOT_READ_TOOLS.includes(toolName);
 }
 
 /** Only the caller's own role's Bot tools run without a card. */

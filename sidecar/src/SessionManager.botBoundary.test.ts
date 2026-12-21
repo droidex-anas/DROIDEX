@@ -8,6 +8,8 @@ import { HistoryIndex } from './history.js';
 import { LiveRuntimeJournal, liveRuntimeJournalPath } from './liveRuntimeJournal.js';
 import { ordinaryEvent, prWatchesWhenSessionsKnown } from './ownedSession.js';
 import { persistTestSummaries } from './testing/historyPersistenceFixture.js';
+import { providerIdentityCli } from './testing/providerIdentityCli.js';
+import { botToolSet } from './bot/botMcpServer.js';
 import {
   chatCommand,
   createSessionManagerTestContext,
@@ -391,33 +393,45 @@ test('ordinaryEvent filters Bot PR watches and drops Bot-scoped skill catalog up
 });
 
 test('a live Bot session neither emits Bot-scoped skill updates nor lends its runtime to global catalog.skills', async (t) => {
+  const { executable } = await providerIdentityCli(t);
+  const priorCodexPath = process.env.CODEX_PATH;
+  process.env.CODEX_PATH = executable;
   const h = createSessionManagerTestContext();
-  t.after(() => h.dispose());
-
-  await h.create(chatCommand('bot-live', { sessionPurpose: 'bot' }));
-  await h.waitForIdle();
-  const created = h.events.find((event) => event.type === 'session.created');
-  assert.ok(created?.type === 'session.created' && created.session.providerSessionId);
-  const botProviderId = created.session.providerSessionId;
-  const botRuntimeSession = h.runtime.sessions.get(botProviderId);
-  assert.ok(botRuntimeSession);
-  let botListSkillsCalls = 0;
-  t.mock.method(botRuntimeSession, 'listSkills', () => {
-    botListSkillsCalls += 1;
-    return Promise.resolve({ skills: [] });
+  t.after(async () => {
+    await h.dispose();
+    if (priorCodexPath === undefined) delete process.env.CODEX_PATH;
+    else process.env.CODEX_PATH = priorCodexPath;
   });
 
-  // Global catalog.skills must open a fresh non-Bot session rather than querying the live Bot session.
-  const createsBefore = h.runtime.createCalls.length;
-  await h.handle({ type: 'catalog.skills' }).catch(() => undefined);
-  assert.equal(botListSkillsCalls, 0);
-  assert.equal(h.runtime.createCalls.length, createsBefore + 1);
-  assert.equal(
+  await h.manager.lifecycle.createAutomatic(
+    {
+      type: 'session.create',
+      ...chatCommand('bot-live', { provider: 'codex', sessionPurpose: 'bot' }),
+    },
+    'bot-live',
+    {
+      firstTurn: { prompt: () => 'hello', isCurrent: () => true, dispatched: () => undefined },
+      botTools: botToolSet('home'),
+    },
+  );
+  await h.waitForIdle();
+  const created = h.events.find((event) => event.type === 'session.created');
+  assert.ok(created?.type === 'session.created');
+  const botProviderId = created.session.providerSessionId;
+  const botCatalog = () =>
     h.events.some(
       (event) => event.type === 'catalog.updated' && event.providerSessionId === botProviderId,
-    ),
-    false,
-  );
+    );
+  // The live Bot session's own catalog never reaches an ordinary window.
+  await h.manager.registry.getLive(created.session.appSessionId)?.session.catalogItems?.();
+  await h.waitForIdle();
+  assert.equal(botCatalog(), false);
+
+  // Global catalog.skills opens a fresh non-Bot session rather than querying the live Bot session.
+  const createsBefore = h.runtime.createCalls.length;
+  await h.handle({ type: 'catalog.skills' }).catch(() => undefined);
+  assert.equal(h.runtime.createCalls.length, createsBefore + 1);
+  assert.equal(botCatalog(), false);
 });
 
 test('a restored Codex Bot transcript with a distinct native resumeId and no display summary is skipped in native discovery and refused before indexing on import', async (t) => {

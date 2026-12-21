@@ -14,7 +14,11 @@ import { shouldAutoApproveLibraryTool } from './library/libraryMcpPolicy.js';
 import { shouldAutoApproveSessionsTool } from './sessionsMcpPolicy.js';
 import { shouldAutoApproveProjectTool } from './projects/projectMcpPolicy.js';
 import { projectToolRole } from './projects/projectSessionTools.js';
-import { botToolRole, shouldAutoApproveBotTool } from './bot/botMcpServer.js';
+import {
+  botStepRunsUnreviewed,
+  botToolRole,
+  shouldAutoApproveBotTool,
+} from './bot/botMcpServer.js';
 import {
   isAlwaysOutcome,
   isApprovalOutcome,
@@ -195,8 +199,10 @@ export class SessionInteractions {
     return {
       isBlockedDuringAutoFix,
       requiresApprovalReview: (kind, raw) => {
-        if (requestsSandboxAccess(kind, raw) || isBlockedDuringAutoFix(kind, raw)) return true;
         const live = this.dependencies.getLiveSession(ref.id);
+        // A Bot session's unreviewed steps are a fixed list, not what a classifier lets by.
+        if (live?.summary.botTools) return !botStepRunsUnreviewed(kind, raw);
+        if (requestsSandboxAccess(kind, raw) || isBlockedDuringAutoFix(kind, raw)) return true;
         if (!live || !isGatedAgent(live.summary)) return false;
         return (
           classifyApproval(
@@ -346,11 +352,10 @@ export class SessionInteractions {
       const autonomy = liveSession.session.autonomy;
       const projectRole = projectToolRole(liveSession.summary);
       const botRole = botToolRole(liveSession.summary.botTools);
-      // A Bot session runs its own role's tools and the Library, nothing else.
+      // A Bot session runs its own role's tools without a card, nothing else.
       const allowed = (tool: (typeof tools)[number]) =>
         botRole
-          ? shouldAutoApproveBotTool(tool.serverName, tool.toolName, botRole) ||
-            shouldAutoApproveLibraryTool(tool.serverName, tool.toolName)
+          ? shouldAutoApproveBotTool(tool.serverName, tool.toolName, botRole)
           : shouldAutoApproveAutomationTool(tool.serverName, tool.toolName, autonomy, unattended) ||
             shouldAutoApproveSessionsTool(
               tool.serverName,
@@ -407,9 +412,11 @@ export class SessionInteractions {
     }
     return await new Promise<PermissionOutcome>((resolve) => {
       const { request, signature } = approval;
+      // A Bot session's approvals are one-shot: its owner decides each step again.
       const canAlwaysAllow =
         request.canAlwaysAllow &&
         Boolean(signature) &&
+        liveSession.summary.botTools === undefined &&
         !this.isProjectGate?.(appSessionId, approval);
       if (canAlwaysAllow && signature && scope.permissionGrants.has(signature)) {
         resolve('proceed_always');

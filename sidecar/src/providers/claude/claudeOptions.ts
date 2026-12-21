@@ -23,7 +23,7 @@ import {
   backgroundInvocation,
 } from '../../processes/subprocessPriority.js';
 import { sessionGuidance } from '../../sessionGuidance.js';
-import { botToolRole } from '../../bot/botMcpServer.js';
+import { BOT_MCP_SERVER_NAME, BOT_READ_TOOLS, botToolRole } from '../../bot/botMcpServer.js';
 
 export function sessionOptions(
   input: ClaudeSessionInput,
@@ -62,7 +62,6 @@ export function sessionOptions(
     ...roleScope(input),
     includePartialMessages: true,
     forwardSubagentText: true,
-    mcpServers: input.mcpServers,
     // The Spec toggle owns plan mode, so the model may not enter it on its own:
     // at high autonomy bypassPermissions skips canUseTool altogether and a
     // refusal there would never run. ExitPlanMode stays available because it is
@@ -139,7 +138,8 @@ export function sessionOptions(
 /** The built-in tools, MCP servers and settings files a session's role allows. */
 function roleScope(
   input: ClaudeSessionInput,
-): Pick<Options, 'tools' | 'strictMcpConfig' | 'settingSources'> {
+): Pick<Options, 'tools' | 'mcpServers' | 'strictMcpConfig' | 'settingSources'> {
+  const { mcpServers } = input;
   const botRole = botToolRole(input.botTools);
   // Claude Code has no sandbox: a writer's shell is gated only by a classifier,
   // which is not a boundary, so a Bot writer never runs here.
@@ -148,16 +148,26 @@ function roleScope(
   // 'project' is what loads the repository's CLAUDE.md. A Bot session loads no
   // settings file: their hooks, plugins, helpers and permission rules act
   // outside its tool scope, and strictMcpConfig drops only their MCP servers.
-  if (botRole)
-    return { tools: ['Read', 'Glob', 'Grep'], strictMcpConfig: true, settingSources: [] };
+  // Its one MCP server is its role's Bot tools.
+  if (botRole) {
+    if (!Object.hasOwn(mcpServers, BOT_MCP_SERVER_NAME))
+      throw new Error(`This Bot ${botRole} chat was opened without its Bot tools.`);
+    return {
+      tools: BOT_READ_TOOLS,
+      mcpServers: { [BOT_MCP_SERVER_NAME]: mcpServers[BOT_MCP_SERVER_NAME] },
+      strictMcpConfig: true,
+      settingSources: [],
+    };
+  }
   const settingSources: Options['settingSources'] = ['user', 'project', 'local'];
   // A Project lead works only through its Project tools: no built-in tools, and
   // none of the MCP servers the user's own Claude Code config would add.
-  if (input.projectRole === 'lead') return { tools: [], strictMcpConfig: true, settingSources };
+  if (input.projectRole === 'lead')
+    return { tools: [], mcpServers, strictMcpConfig: true, settingSources };
   // A rescue agent reads the worktree and writes only through its report.
   if (input.projectRole === 'rescue')
-    return { tools: ['Read', 'Glob', 'Grep'], strictMcpConfig: true, settingSources };
-  return { settingSources };
+    return { tools: ['Read', 'Glob', 'Grep'], mcpServers, strictMcpConfig: true, settingSources };
+  return { mcpServers, settingSources };
 }
 
 // DROIDEX's effort vocabulary is the union of every harness's; Claude Code
