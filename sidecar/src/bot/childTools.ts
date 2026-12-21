@@ -5,7 +5,7 @@ import type { BotArtifactDestination, LibraryService } from '../library/LibraryS
 import { objectValue } from '../values.js';
 import type { BotToolHandler } from './botMcpServer.js';
 import type { BotService } from './BotService.js';
-import type { BotChildLaunch, BotInboxItem, BotRecord } from './botStore.js';
+import type { BotChildLaunch, BotInboxItem, BotIntent, BotRecord } from './botStore.js';
 import { askQuestionId, lastDelivery } from './childMessages.js';
 
 interface ChildToolContext {
@@ -92,13 +92,10 @@ export function childToolHandlers(context: ChildToolContext): Record<string, Bot
         artifacts,
         answering?.actionId,
       ]);
-      const reportId = await queue(
-        context,
-        text,
-        key,
-        requireCurrent,
-        status === 'working' ? `progress:${child.appSessionId}` : undefined,
-      );
+      const reportId = await queue(context, text, key, requireCurrent, {
+        ...(status === 'working' && { key: `progress:${child.appSessionId}` }),
+        ...(answering && { destination: { answers: answering.actionId } }),
+      });
       return { reportId };
     }),
     ask: checked(async (input, requireCurrent) => {
@@ -172,7 +169,7 @@ async function queue(
   text: string,
   effectKey: ReturnType<typeof scopeEffect>,
   requireCurrent: () => void,
-  key?: string,
+  { key, destination }: { key?: string; destination?: BotIntent['destination'] } = {},
 ): Promise<string> {
   const id = await service.queueInboxItem(
     {
@@ -182,7 +179,7 @@ async function queue(
       ...(key && { key }),
     },
     Date.now() + 500,
-    { key: effectKey, requireCurrent },
+    { key: effectKey, requireCurrent, destination },
   );
   wake();
   return id;

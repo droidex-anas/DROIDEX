@@ -145,7 +145,7 @@ export async function messageChild(
   input: ChildMessageInput,
 ) {
   const { service, host, requireCurrent } = context;
-  const { chat, text, questionId, now = false } = input;
+  const { chat, text, questionId } = input;
   requireCurrent();
   const child = service.peek((bot) => activeChild(bot, chat));
   if (!child) throw new Error('Message an unstopped child from chat_list.');
@@ -196,7 +196,7 @@ export async function messageChild(
 
     const prompt = childMessage(text, questionId);
     let receipt = await deliver(host, chat, prompt, isCurrent, deliveryId);
-    if (receipt.status === 'busy' && now && isCurrent()) {
+    if (receipt.status === 'busy' && input.now === true && isCurrent()) {
       // The turn being interrupted may report on its way out; that report answers the earlier message.
       started.delete(key.actionId);
       await host.interrupt(chat);
@@ -204,6 +204,8 @@ export async function messageChild(
       receipt = await deliver(host, chat, prompt, isCurrent, deliveryId);
     }
     const state = await receiptState(host, chat, deliveryId, receipt);
+    // A message that surely did not arrive answers no report, even one sent while its receipt is saved.
+    if (state === 'not-delivered' || state === 'cancelled') started.delete(key.actionId);
     await service.recordEffect(key, 'queued', state);
     if (state === 'not-delivered' && receipt.status === 'busy')
       return reply(
@@ -329,19 +331,21 @@ function isDeliveryTo(intent: BotIntent, chat: string): boolean {
 }
 
 /**
- * The brief or arrived message Bot last handed `chat`, when the child has not
- * reported since. Read from the store, so a crash cannot hide it: the child's
- * turn may have ended without a report. Asking or saving is not reporting.
+ * The brief or arrived message Bot last handed `chat`, when no report answers
+ * it. Read from the store, so a crash cannot hide it: the child's turn may have
+ * ended without a report. A report answers the delivery it recorded, so one the
+ * interrupted turn sent on its way out does not answer its replacement.
  */
 export function awaitedDelivery(
   intents: readonly BotIntent[],
   chat: string,
 ): BotIntent | undefined {
-  const own = `child:${chat}:`;
-  const isReport = (actionId: string) =>
-    actionId.startsWith(own) && /^\d+:report:/.test(actionId.slice(own.length));
-  const last = intents.findLast(
-    (intent) => isReport(intent.actionId) || isDeliveryTo(intent, chat),
+  const last = intents.findLast((intent) => isDeliveryTo(intent, chat));
+  const answered = intents.some(
+    ({ actionId, destination }) =>
+      actionId.startsWith(`child:${chat}:`) &&
+      actionId.includes(':report:') &&
+      objectValue(destination)?.answers === last?.actionId,
   );
-  return last && !isReport(last.actionId) ? last : undefined;
+  return answered ? undefined : last;
 }

@@ -918,7 +918,11 @@ export class BotService {
   async queueInboxItem(
     item: Omit<BotInboxItem, 'id' | 'at'>,
     coalesceUntil: number,
-    effect?: { key: EffectKey; requireCurrent?: () => void },
+    effect?: {
+      key: EffectKey;
+      requireCurrent?: () => void;
+      destination?: BotIntent['destination'];
+    },
   ): Promise<string> {
     const queued = { ...structuredClone(item), id: randomUUID(), at: Date.now() };
     const { value } = await this.mutate((draft) => {
@@ -931,7 +935,15 @@ export class BotService {
       );
       draft.inbox.push(queued);
       draft.inboxAt = Math.max(draft.inboxAt ?? 0, coalesceUntil);
-      if (effect) draft.intents.push({ ...effect.key, state: 'delivered', result: queued.id });
+      if (effect) {
+        const { key, destination } = effect;
+        draft.intents.push({
+          ...key,
+          state: 'delivered',
+          result: queued.id,
+          ...(destination !== undefined && { destination: structuredClone(destination) }),
+        });
+      }
       return queued.id;
     });
     return value;

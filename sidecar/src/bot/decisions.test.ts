@@ -489,6 +489,57 @@ test('a report the interrupted turn sends on its way out does not answer the mes
   assert.equal(awaitedDelivery(service.readRecord().intents, chat), undefined);
 });
 
+test('a report the interrupted turn sends does not stand in for its replacement after a restart', async (t) => {
+  const { service } = await seeded(t);
+  const call = childTools(service);
+  let running = true;
+  const host = {
+    deliver: () =>
+      Promise.resolve(
+        running
+          ? { status: 'busy' as const, retryOn: 'target' as const }
+          : { status: 'accepted' as const, settled: Promise.resolve() },
+      ),
+    reconcile: () => Promise.resolve('unknown' as const),
+    interrupt: async () => {
+      await call('report', { status: 'done', summary: 'Stopped.', next: 'Nothing.' });
+      running = false;
+    },
+  };
+  const context = { service, host, requireCurrent: () => undefined };
+  await messageChild(context, 'turn-2', { chat, text: 'Rebase first.', now: true });
+
+  // The replacement turn never reported, so a restart still owes Home a notice for it.
+  assert.match(
+    awaitedDelivery(service.readRecord().intents, chat)?.actionId ?? '',
+    /^chat_message:/,
+  );
+});
+
+test('a report sent while a refused message is settled answers the earlier brief', async (t) => {
+  const { service } = await seeded(t);
+  const call = childTools(service);
+  const recordEffect = service.recordEffect.bind(service);
+  let during: Record<string, string> | undefined;
+  service.recordEffect = async (...args: Parameters<BotService['recordEffect']>) => {
+    if (args[2] === 'not-delivered')
+      during = await call('report', { status: 'done', summary: 'Done.', next: 'Nothing.' });
+    return recordEffect(...args);
+  };
+  const host = {
+    deliver: () => Promise.resolve({ status: 'busy' as const, retryOn: 'target' as const }),
+    reconcile: () => Promise.resolve('unknown' as const),
+    interrupt: () => Promise.resolve(),
+  };
+  const context = { service, host, requireCurrent: () => undefined };
+  await messageChild(context, 'turn-2', { chat, text: 'Rebase first.' });
+
+  assert.ok(during);
+  const reported = service.readRecord().intents.find(({ result }) => result === during?.reportId);
+  assert.deepEqual(reported?.destination, { answers: 'launch' });
+  assert.equal(awaitedDelivery(service.readRecord().intents, chat), undefined);
+});
+
 test("ask_user's answer reaches Home as an update and releases the commitment", async (t) => {
   const { service } = await seeded(t);
   const tools = homeToolHandlers({
@@ -551,7 +602,12 @@ test('boot recovery settles messages and children from the store, and Home hears
         state: 'delivered',
         child: { ...child, appSessionId: reported, kind: 'review', manifest: botToolSet('reader') },
       },
-      { actionId: `child:${reported}:0:report:r`, fingerprint: 'r', state: 'delivered' },
+      {
+        actionId: `child:${reported}:0:report:r`,
+        fingerprint: 'r',
+        state: 'delivered',
+        destination: { answers: 'launch-reported' },
+      },
       {
         actionId: 'chat_message:turn-1:def',
         fingerprint: 'def',
