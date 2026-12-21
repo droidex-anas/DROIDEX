@@ -30,7 +30,7 @@ function dispatchNotification(
   }
 }
 
-import type { Autonomy, DroidProfile, ReasoningEffort } from '@droidex/protocol';
+import type { Autonomy, ReasoningEffort } from '@droidex/protocol';
 import { mapAutonomy } from '../DroidRuntime.js';
 import type {
   CreateRuntimeSessionOptions,
@@ -472,8 +472,6 @@ export class FakeFactoryRuntime implements FactoryRuntime {
   readonly sessions = new Map<string, FakeFactorySession>();
   readonly contextBreakdowns = new Map<string, unknown>();
   readonly contextBreakdownErrors = new Map<string, Error>();
-  // What the daemon reports as each login's Droid Core model, by profile ('main' for Main).
-  readonly coreModelIds = new Map<string, string>();
   // Provider process ids by session id, so tests can give a fake session the
   // root pid the agent-process monitor tracks.
   readonly processIds = new Map<string, number>();
@@ -536,8 +534,8 @@ export class FakeFactoryRuntime implements FactoryRuntime {
     return Promise.resolve(this.contextBreakdowns.get(session.sessionId));
   }
 
-  readCoreModelId(droidProfile?: DroidProfile): Promise<string | undefined> {
-    return Promise.resolve(this.coreModelIds.get(droidProfile ?? 'main'));
+  readCoreModelId(): Promise<string | undefined> {
+    return Promise.resolve(undefined);
   }
 
   processIdOf(session: FactorySession): number | undefined {

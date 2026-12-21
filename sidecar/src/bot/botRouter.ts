@@ -177,7 +177,7 @@ const BLOCK_PRIORITY: readonly BotRouteBlockReason[] = [
 export interface BotLoginCatalog {
   readonly models: readonly ModelInfo[];
   readonly defaultModelId?: string;
-  /** The Core model Droid falls back to, from the login's daemon (droidModels.ts `droidLoginCatalog`). */
+  /** The Core model Droid falls back to, as the login's daemon reports it (DroidRuntime `readCoreModelId`). */
   readonly defaultCoreModelId?: string;
 }
 
@@ -628,10 +628,11 @@ function isLoginEnabled(login: BotLogin, delegation: Pick<BotDelegation, 'logins
   return entry ? entry.enabled : true;
 }
 
+// An Alt login routes only on its own catalog: Main's would offer models and a
+// Core default the Alt account may not have.
 function catalogForLogin(login: BotLogin, provider: BotProviderAvailability): BotLoginCatalog {
-  return login.provider === 'droid' && login.droidProfile
-    ? (provider.profileCatalogs?.[login.droidProfile] ?? provider)
-    : provider;
+  if (login.provider !== 'droid' || !login.droidProfile) return provider;
+  return provider.profileCatalogs?.[login.droidProfile] ?? { models: [] };
 }
 
 function defaultModelOf(catalog: BotLoginCatalog): ModelInfo | undefined {

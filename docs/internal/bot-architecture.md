@@ -114,7 +114,7 @@ owner for that job.
 | `codexAutonomy`, `RESCUE` | `sidecar/src/providers/codex/codexApprovals.ts` | **Extend.** `medium` is `on-request` with `workspace-write` and no network (line 29); `rescue` is `read-only` with `never` (line 35). Bot read-only roles use the rescue scope. |
 | `outsideServersOff` | `sidecar/src/providers/codex/appServer.ts` | **Reuse** with `everyServer` for every Bot role, as rescue does (`codexSession.ts` line 294). |
 | Codex `thread/start` declarations | `sidecar/src/providers/codex/codexSession.ts` | **Constraint.** Dynamic tools are sent only on `thread/start` (lines 302 to 312), so a manifest is frozen per thread (4.12). |
-| OpenCode, Droid, Devin permission modes | `sidecar/src/providers/opencode/opencodePermissionConfig.ts`, `sidecar/src/providers/devin/devinSession.ts` | **Unproven for Bot** until the adapter slice proves a role's entry paths. |
+| OpenCode, Devin permission modes | `sidecar/src/providers/opencode/opencodePermissionConfig.ts`, `sidecar/src/providers/devin/devinSession.ts` | **Unproven for Bot** until the adapter slice proves a role's entry paths. Droid Home and readers are contained (4.3). |
 | `SessionPurpose`, `SessionSummary.startedBy` | `packages/protocol/src/sessions.ts`, `packages/protocol/src/wire/bridge.ts` | **Extend** with purpose `'bot'`, starter `{ by: 'bot', botId, commitmentId }` and `botTools`. The wire schema rejects the new starter today, so both change in one commit. |
 | runtime retirement and adoption | `sidecar/src/sessionRuntimeRetirement.ts`, `sidecar/src/sessionAdoption.ts` | **Reuse.** |
 | `ChildSessions` | `sidecar/src/ChildSessions.ts` | **Not used**; see 4.2. |
@@ -242,9 +242,40 @@ summary selects the scope in `claudeOptions`, `codexAutonomy` and
 `codexSession`, so a resumed review child is still read-only and a user cap
 still applies.
 
-Other harnesses (Droid, OpenCode, Devin) stay "not available to Bot" in
-Customize until the adapter slice proves each role's entry paths on the real
-adapter: built-in tools, user-configured MCP servers, and approval routes.
+Droid runs Home and read-only children; a Droid writer is refused, because
+Droid has no sandbox that keeps one inside its worktree
+(`providers/droid/droidBotContainment.ts`). Checked live on Droid 1.38.0:
+
+- **Startup config.** The Bot daemon runs with `FACTORY_REQUIRE_FOLDER_TRUST`
+  and trusts no folder, so Droid itself skips the hooks, MCP servers, skills
+  and AGENTS.md of the working folder and every folder above it, the user's
+  real `~/.factory` included, before the session starts. A settings scan
+  cannot do this: the files can change between the check and the daemon's
+  read. Before Droid opens or loads the session, `DroidRuntime` asks the
+  daemon (`checkFolderTrust`) about the folder Droid will open. A load uses
+  the folder Droid's own transcript started in, and is refused when that
+  folder is missing or differs from the chat's. A Droid older than 1.38.0
+  never starts a Bot daemon.
+- **User config.** `FACTORY_HOME_OVERRIDE` points at a Bot-only Factory home
+  per login profile. On every open, its `settings.json` is reset to
+  `cloudConfigSync: false` and its credential links are rebound to the
+  selected login. It may not hold `settings.local.json` or `mcp.json`.
+  Transcripts stay in the login's home (`FACTORY_SESSIONS_HOME`), where history
+  reads them.
+- **Tools.** `restrictToolIds` names Read, Grep, Glob, LS and `mcp:droidex-bot`
+  on create and on every load. The daemon keeps the list with the session and
+  reports it back after a load. The list is by name because Droid's `read`
+  category also holds connector tools that write.
+- **Approval.** Autonomy is off, so every other step asks and
+  `SessionInteractions` decides.
+
+The Droid Core model a login falls back to comes from its daemon
+(`DroidRuntime.readCoreModelId`), because the catalog carries no tier. An Alt
+login routes only on its own catalog, never on Main's.
+
+OpenCode and Devin stay "not available to Bot" in Customize until the adapter
+slice proves each role's entry paths on the real adapter: built-in tools,
+user-configured MCP servers, and approval routes.
 
 **Acceptance, per enabled harness and role, before that role starts a real
 turn:** a review child's harmless write (`touch` in its worktree) is refused;

@@ -1,3 +1,4 @@
+import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import {
   chmodSync,
@@ -5,8 +6,10 @@ import {
   lstatSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   renameSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from 'node:fs';
 import { homedir } from 'node:os';
@@ -54,6 +57,7 @@ import { spawnDroidDaemon, type SpawnedDroidDaemon } from './DroidTransport.js';
 import { buildDroidInvocation, resolveDroidPath } from './Environment.js';
 import { DROIDEX_SESSION_TAG, sessionFilePath, sessionOrganizationId } from './history.js';
 import { readDroidLogin } from './providers/droid/droidLogin.js';
+import { readSessionStart } from './sessionFileHead.js';
 import { DroidTurn } from './DroidTurn.js';
 import {
   extractBackgroundProcessesSnapshot,
@@ -78,6 +82,11 @@ export interface RuntimeHandlers {
   systemPromptAppend?: string;
   extraEnv?: Readonly<Record<string, string>>;
   droidProfile?: DroidProfile;
+  /**
+   * A Bot session's folder. The session opens only if Droid will open it in
+   * this folder and its daemon does not trust it (droidBotContainment.ts).
+   */
+  fencedFolder?: string;
 }
 
 export interface CreateRuntimeSessionOptions extends RuntimeHandlers {
@@ -829,7 +838,7 @@ export class DroidRuntime implements FactoryRuntime {
   }
 
   async loadSession(sessionId: string, handlers: RuntimeHandlers = {}): Promise<FactorySession> {
-    const host = await this.acquireHostForSession(handlers);
+    const host = await this.acquireHostForSession(handlers, sessionId);
     const entry: RegisteredSession = {
       interactive: Boolean(handlers.permissionHandler ?? handlers.askUserHandler),
       permissionHandler: handlers.permissionHandler,
@@ -945,10 +954,10 @@ export class DroidRuntime implements FactoryRuntime {
     void this.closeHostIfEmpty(host);
   }
 
-  private async acquireHostForSession({
-    droidProfile,
-    extraEnv,
-  }: RuntimeHandlers): Promise<DaemonHost> {
+  private async acquireHostForSession(
+    { droidProfile, extraEnv, fencedFolder }: RuntimeHandlers,
+    loadSessionId?: string,
+  ): Promise<DaemonHost> {
     // The Library output path is supplied in Droid's session prompt.
     const daemonEnv = { ...extraEnv };
     delete daemonEnv.DROIDEX_OUTPUTS;
@@ -957,7 +966,32 @@ export class DroidRuntime implements FactoryRuntime {
       if (this.disposed) throw new Error('Droid runtime has shut down.');
       if (host.closed) continue;
       host.beginAdmission();
+      if (fencedFolder) await this.requireFencedFolder(host, fencedFolder, loadSessionId);
       return host;
+    }
+  }
+
+  // Asked before the session starts, about the folder Droid will really open:
+  // a load reopens the folder its own transcript started in, whatever the app
+  // recorded. A Bot daemon trusts no folder unless org policy says so.
+  private async requireFencedFolder(
+    host: DaemonHost,
+    expected: string,
+    loadSessionId: string | undefined,
+  ): Promise<void> {
+    try {
+      const folder = loadSessionId ? nativeSessionCwd(host.home, loadSessionId) : expected;
+      if (!folder || !sameFolder(folder, expected))
+        throw new Error(`Droid would not open this Bot chat in ${expected}, so it was not opened.`);
+      const trust = await host.controller.checkFolderTrust(folder);
+      if (trust.isTrusted)
+        throw new Error(
+          `Droid trusts ${trust.trustRootPath} and would run its hooks and MCP servers, so this Bot chat was not opened.`,
+        );
+    } catch (error) {
+      host.endAdmission();
+      this.retireHostIfEmpty(host);
+      throw error;
     }
   }
 
@@ -1012,6 +1046,7 @@ export class DroidRuntime implements FactoryRuntime {
   ): Promise<DaemonHost> {
     const home = droidProfile ? droidHome(droidProfile) : homedir();
     const apiKey = droidProfile ? undefined : this.explicitApiKey || undefined;
+    if (extraEnv?.FACTORY_REQUIRE_FOLDER_TRUST) await requireFolderTrustDroid();
     const { execPath, execArgs } = buildDroidInvocation([]);
 
     const daemon = await spawnDroidDaemon({
@@ -1309,6 +1344,41 @@ function ensurePersistedSystemPromptAppend(home: string, sessionId: string, appe
     }
   } catch {
     // Best-effort backfill: never block session loading on missing or read-only files.
+  }
+}
+
+// The first Droid checked to skip an untrusted folder's hooks and MCP servers
+// and to hold a session to its restricted tools across loads.
+const FOLDER_TRUST_DROID = '1.38.0';
+
+async function requireFolderTrustDroid(): Promise<void> {
+  const { execPath, execArgs } = buildDroidInvocation(['--version']);
+  const stdout = await new Promise<string>((done) => {
+    execFile(execPath, execArgs, { timeout: 8000, env: childEnv() }, (_error, out) => {
+      done(out);
+    });
+  });
+  const version = /\d+\.\d+\.\d+/.exec(stdout)?.[0];
+  if (!version || version.localeCompare(FOLDER_TRUST_DROID, 'en', { numeric: true }) < 0)
+    throw new Error(
+      `A Bot chat on Droid needs Droid ${FOLDER_TRUST_DROID} or later. Update Droid and retry.`,
+    );
+}
+
+function nativeSessionCwd(home: string, sessionId: string): string | undefined {
+  const path = findProfileSessionFile(resolve(home, '.factory', 'sessions'), sessionId);
+  try {
+    return path ? readSessionStart(path, statSync(path).size).cwd : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function sameFolder(left: string, right: string): boolean {
+  try {
+    return realpathSync(left) === realpathSync(right);
+  } catch {
+    return false;
   }
 }
 

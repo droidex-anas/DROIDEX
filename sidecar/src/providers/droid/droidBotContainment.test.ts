@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { mkdtemp, readlink, rm } from 'node:fs/promises';
-import { homedir, tmpdir } from 'node:os';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { AutonomyLevel } from '@factory/droid-sdk/node';
@@ -9,8 +9,8 @@ import { AutonomyLevel } from '@factory/droid-sdk/node';
 import { botToolSet } from '../../bot/botMcpServer.js';
 import {
   FakeFactoryRuntime,
-  FakeFactorySession,
-  type RecordedCall,
+  type FakeFactorySession,
+  fakeFactorySessionWithAuto,
 } from '../../testing/fakeFactoryRuntime.js';
 import type { ProviderInteractions } from '../interactions.js';
 import { DroidProvider } from './DroidProvider.js';
@@ -23,72 +23,104 @@ const interactions: ProviderInteractions = {
   cancelPending: () => undefined,
 };
 
+// Each Alt login is a disposable home signed in with its own key.
+function signedInHome(root: string, name: string): string {
+  const home = join(root, name);
+  mkdirSync(join(home, '.factory'), { recursive: true });
+  writeFileSync(join(home, '.factory', 'auth.v2.key'), name);
+  return home;
+}
+
+// What Droid Alt reports for its own account: one model, the one it runs.
+function altSession(): FakeFactorySession {
+  const session = fakeFactorySessionWithAuto('provider-1', []);
+  session.initResult.settings.modelId = 'auto';
+  return session;
+}
+
 async function setup(t: TestContext) {
   const root = await mkdtemp(join(tmpdir(), 'droidex-droid-bot-'));
-  const previous = process.env.DROIDEX_USER_DATA_DIR;
+  const previous = {
+    DROIDEX_USER_DATA_DIR: process.env.DROIDEX_USER_DATA_DIR,
+    DROIDEX_ALT_HOME: process.env.DROIDEX_ALT_HOME,
+  };
   process.env.DROIDEX_USER_DATA_DIR = join(root, 'user-data');
+  process.env.DROIDEX_ALT_HOME = signedInHome(root, 'alt-login');
   t.after(async () => {
-    if (previous === undefined) delete process.env.DROIDEX_USER_DATA_DIR;
-    else process.env.DROIDEX_USER_DATA_DIR = previous;
+    for (const [key, value] of Object.entries(previous))
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
     await rm(root, { recursive: true, force: true });
   });
-  // The signed-in Main login the Bot home borrows credentials from.
-  mkdirSync(join(homedir(), '.factory'), { recursive: true });
-  writeFileSync(join(homedir(), '.factory', 'auth.v2.key'), 'key');
   const cwd = join(root, 'repo', 'worktree');
   mkdirSync(cwd, { recursive: true });
   const runtime = new FakeFactoryRuntime([]);
+  runtime.createQueue.push(altSession());
+  runtime.loadQueue.set('provider-1', [altSession()]);
   const provider = new DroidProvider(runtime, () => undefined);
-  const open = (role: 'home' | 'reader' | 'writer', folder = cwd) =>
+  const open = (role: 'home' | 'reader' | 'writer') =>
     provider.create({
       appSessionId: 'bot-chat',
-      cwd: folder,
+      cwd,
       interactionMode: 'auto',
       autonomy: 'high',
+      modelId: 'auto',
       mcpServers: [],
       interactions,
       botTools: botToolSet(role),
+      droidProfile: 'alt',
       extraEnv: { DROIDEX_OUTPUTS: '/outputs' },
     });
-  const resume = (role: 'home' | 'reader' | 'writer', folder = cwd) =>
+  const resume = (role: 'home' | 'reader' | 'writer') =>
     provider.resume('provider-1', {
       appSessionId: 'bot-chat',
-      cwd: folder,
+      cwd,
       autonomy: 'high',
       interactions,
       botTools: botToolSet(role),
+      droidProfile: 'alt',
     });
-  const botHome = join(root, 'user-data', 'bot', 'droid-home', 'main');
-  return { root, cwd, runtime, open, resume, botHome };
+  const botFactory = join(root, 'user-data', 'bot', 'droid-home', 'alt', '.factory');
+  return { root, cwd, runtime, open, resume, botFactory };
 }
 
-test('a Bot reader on Droid opens contained on create and on resume', async (t) => {
-  const { cwd, runtime, open, resume, botHome } = await setup(t);
+test('a Bot reader on Droid Alt opens fenced and contained on create and on resume', async (t) => {
+  const { root, cwd, runtime, open, resume, botFactory } = await setup(t);
+  const loginHome = process.env.DROIDEX_ALT_HOME!;
+  const botEnv = {
+    FACTORY_HOME_OVERRIDE: join(root, 'user-data', 'bot', 'droid-home', 'alt'),
+    FACTORY_SESSIONS_HOME: loginHome,
+    FACTORY_REQUIRE_FOLDER_TRUST: '1',
+  };
   const contained = { restrictToolIds: DROID_BOT_TOOL_IDS };
 
   await open('reader');
   const created = runtime.createCalls[0];
   assert.equal(created?.autonomyLevel, 'off');
-  assert.deepEqual(created.extraEnv, {
-    DROIDEX_OUTPUTS: '/outputs',
-    FACTORY_HOME_OVERRIDE: botHome,
-    FACTORY_SESSIONS_HOME: homedir(),
-  });
+  assert.equal(created.fencedFolder, cwd);
+  assert.deepEqual(created.extraEnv, { DROIDEX_OUTPUTS: '/outputs', ...botEnv });
   assert.deepEqual(runtime.sessions.get('provider-1')?.settings, [contained]);
-  // The Bot home holds the login's credentials and nothing that syncs or runs.
   assert.equal(
-    await readlink(join(botHome, '.factory', 'auth.v2.key')),
-    join(homedir(), '.factory', 'auth.v2.key'),
+    await readlink(join(botFactory, 'auth.v2.key')),
+    join(loginHome, '.factory', 'auth.v2.key'),
   );
-  assert.deepEqual(JSON.parse(readFileSync(join(botHome, '.factory', 'settings.json'), 'utf8')), {
-    cloudConfigSync: false,
-  });
 
+  // Whatever was written into the Bot home since is reset before the next open,
+  // and a profile moved to another login is rebound to that login's credentials.
+  writeFileSync(join(botFactory, 'settings.json'), '{ "hooks": { "Stop": [] } }');
+  process.env.DROIDEX_ALT_HOME = signedInHome(root, 'other-login');
   await resume('reader');
   const loaded = runtime.loadCalls[0]?.handlers;
-  assert.equal(loaded?.cwd, cwd);
-  assert.equal(loaded.extraEnv?.FACTORY_HOME_OVERRIDE, botHome);
-  assert.equal(loaded.extraEnv.FACTORY_SESSIONS_HOME, homedir());
+  assert.equal(loaded?.fencedFolder, cwd);
+  assert.equal(loaded.extraEnv?.FACTORY_SESSIONS_HOME, process.env.DROIDEX_ALT_HOME);
+  assert.equal(loaded.extraEnv.FACTORY_REQUIRE_FOLDER_TRUST, '1');
+  assert.equal(
+    await readlink(join(botFactory, 'auth.v2.key')),
+    join(process.env.DROIDEX_ALT_HOME, '.factory', 'auth.v2.key'),
+  );
+  assert.deepEqual(JSON.parse(readFileSync(join(botFactory, 'settings.json'), 'utf8')), {
+    cloudConfigSync: false,
+  });
   // A resumed reader is turned back to autonomy off whatever it was saved with.
   assert.deepEqual(runtime.sessions.get('provider-1')?.settings, [
     { autonomyLevel: AutonomyLevel.Off },
@@ -96,49 +128,16 @@ test('a Bot reader on Droid opens contained on create and on resume', async (t) 
   ]);
 });
 
-test('Droid refuses a Bot writer and any folder whose Droid config can run code', async (t) => {
-  const { root, cwd, runtime, open, resume, botHome } = await setup(t);
-  const repoFactory = join(root, 'repo', '.factory');
-  mkdirSync(repoFactory, { recursive: true });
+test('Droid refuses a Bot writer and a Bot home holding its own MCP servers', async (t) => {
+  const { runtime, open, resume, botFactory } = await setup(t);
 
   await assert.rejects(open('writer'), /Bot writer cannot run on Droid/);
   await assert.rejects(resume('writer'), /Bot writer cannot run on Droid/);
 
-  // Settings that only choose a model are harmless.
-  writeFileSync(join(repoFactory, 'settings.json'), '{ "sessionDefaultSettings": {} }');
   await open('home');
-  assert.equal(runtime.createCalls.length, 1);
-
-  // A folder above the worktree that names hooks, an MCP server or plugins.
-  for (const [name, body] of [
-    ['settings.json', '{ "hooks": { "SessionStart": [] } }'],
-    ['settings.json', '{ "enabledPlugins": { "x@y": true } }'],
-    ['settings.json', 'not json'],
-    ['mcp.json', '{}'],
-  ]) {
-    writeFileSync(join(repoFactory, name), body);
-    await assert.rejects(open('home'), /can run hooks, plugins or MCP servers/);
-    await assert.rejects(resume('reader'), /can run hooks, plugins or MCP servers/);
-    await rm(join(repoFactory, name));
-  }
+  writeFileSync(join(botFactory, 'mcp.json'), '{}');
+  await assert.rejects(open('home'), /mcp\.json can run hooks or MCP servers/);
+  await assert.rejects(resume('reader'), /mcp\.json can run hooks or MCP servers/);
   assert.equal(runtime.createCalls.length, 1);
   assert.equal(runtime.loadCalls.length, 0);
-
-  // Droid syncing hooks into the Bot home while a session opens closes it.
-  const calls: RecordedCall[] = [];
-  const session = new FakeFactorySession('provider-synced', {}, calls);
-  const update = session.updateSettings.bind(session);
-  session.updateSettings = (params) => {
-    writeFileSync(join(botHome, '.factory', 'settings.json'), '{ "hooks": { "Stop": [] } }');
-    return update(params);
-  };
-  runtime.createQueue.push(session);
-  await assert.rejects(open('home', cwd), /can run hooks, plugins or MCP servers/);
-  assert.deepEqual(
-    calls.filter((call) => call.method === 'session.close').map((call) => call.args),
-    [['provider-synced']],
-  );
-  // And the next Bot session is refused before its daemon starts.
-  await assert.rejects(open('home', cwd), /can run hooks, plugins or MCP servers/);
-  assert.equal(runtime.createCalls.length, 2);
 });

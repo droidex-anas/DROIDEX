@@ -90,6 +90,7 @@ export class DroidProvider implements Provider {
       ...droidLaunch,
       droidProfile,
       extraEnv,
+      ...(botEnv && { fencedFolder: cwd }),
       ...droidInteractionHandlers(ref, interactions),
     });
     try {
@@ -105,7 +106,7 @@ export class DroidProvider implements Provider {
         ])
           if (model) requireAltDroidModel(session, model, droidProfile);
       } else this.onAvailableModels(session.initResult.availableModels ?? []);
-      if (botEnv) await containDroidBotSession(session, botEnv);
+      if (botEnv) await containDroidBotSession(session);
       else if (projectRole === 'lead' || projectRole === 'rescue')
         await removeBuiltInTools(session, projectRole);
       ref.id = appSessionId ?? session.sessionId;
@@ -169,6 +170,7 @@ export class DroidProvider implements Provider {
       })(),
       droidProfile,
       extraEnv,
+      ...(botEnv && { fencedFolder: cwd }),
       ...droidInteractionHandlers(ref, interactions),
     });
     try {
@@ -186,7 +188,7 @@ export class DroidProvider implements Provider {
       await providerSession.setAutonomy(
         autonomy ?? normalizeAutonomy(session.initResult.settings.autonomyLevel) ?? 'off',
       );
-      if (botEnv) await containDroidBotSession(session, botEnv);
+      if (botEnv) await containDroidBotSession(session);
       else if (projectRole === 'lead' || projectRole === 'rescue')
         await removeBuiltInTools(session, projectRole);
       return providerSession;
