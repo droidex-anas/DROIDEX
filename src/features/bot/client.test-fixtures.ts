@@ -6,7 +6,7 @@ import type {
   BotEvent,
   BotFileRow,
   BotHomeSettings,
-  BotServerEvent,
+  BotReply,
   BotSnapshot,
   ClientCommand,
   ServerEvent,
@@ -202,17 +202,12 @@ export class FakeBotTransport implements BotTransport {
     };
   }
 
-  emitReply(reply: Exclude<BotServerEvent, { type: 'bot.batch' }>): void {
-    const wire = serverWireMessage(wireRoundTrip(reply));
-    if (
-      !wire ||
-      wire.type === 'events.batch' ||
-      wire.type === 'bridge.reset' ||
-      wire.type === 'bridge.snapshot'
-    ) {
+  /** Emits a direct reply after the same check the Bridge runs on it. */
+  emitReply(reply: BotReply): void {
+    if (serverWireMessage(wireRoundTrip(reply)) === null) {
       throw new Error(`Reply failed serverWireMessage: ${JSON.stringify(reply)}`);
     }
-    this.emitRaw(wire);
+    this.emit(reply);
   }
 
   emitBatch(seq: number, events: BotEvent[], botId = 'bot-1'): void {
@@ -233,7 +228,7 @@ export class FakeBotTransport implements BotTransport {
       if (!isServerEvent(entry.event)) {
         throw new Error(`Batch entry failed isServerEvent at seq ${String(seq)}`);
       }
-      this.emitRaw(entry.event);
+      this.emit(entry.event);
     }
   }
 
@@ -260,9 +255,9 @@ export class FakeBotTransport implements BotTransport {
     });
   }
 
-  emitRaw(event: unknown): void {
+  emit(event: ServerEvent): void {
     for (const listener of this.eventListeners) {
-      listener(event as ServerEvent);
+      listener(event);
     }
   }
 
@@ -270,14 +265,6 @@ export class FakeBotTransport implements BotTransport {
     this.connected = true;
     for (const listener of this.reconnectListeners) {
       listener();
-    }
-  }
-
-  triggerRuntimeReplaced(resentRequestIds: readonly string[]): void {
-    const resent = new Set(resentRequestIds);
-    const live = new Set<string>();
-    for (const listener of this.runtimeReplacedListeners) {
-      listener(live, resent);
     }
   }
 
@@ -289,12 +276,6 @@ export class FakeBotTransport implements BotTransport {
       }
     }
     throw new Error(`No ${type} command sent.`);
-  }
-
-  listenerCount(): number {
-    return (
-      this.eventListeners.size + this.reconnectListeners.size + this.runtimeReplacedListeners.size
-    );
   }
 }
 

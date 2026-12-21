@@ -1,23 +1,22 @@
-import {
-  isRecord,
-  type BotActivityDetail,
-  type BotActivityRow,
-  type BotCommand,
-  type BotCommitmentStatus,
-  type BotDecisionChoice,
-  type BotDecisionView,
-  type BotEvent,
-  type BotFileRef,
-  type BotFileRow,
-  type BotHomeMessage,
-  type BotHomeSettings,
-  type BotReply,
-  type BotServerEvent,
-  type BotSnapshot,
-  type ClientCommand,
-  type ServerEvent,
+import type {
+  BotActivityDetail,
+  BotActivityRow,
+  BotCommand,
+  BotCommitmentStatus,
+  BotDecisionChoice,
+  BotDecisionView,
+  BotEvent,
+  BotFileRef,
+  BotFileRow,
+  BotHomeMessage,
+  BotHomeSettings,
+  BotReply,
+  BotServerEvent,
+  BotSnapshot,
+  ClientCommand,
+  ServerEvent,
 } from '@droidex/protocol';
-import { botCommandSchema, botReplyTable, botServerEventTable } from '@droidex/protocol/wire';
+import { botCommandSchema, botReplyTable } from '@droidex/protocol/wire';
 import { bridge } from '../../lib/bridge';
 
 const DEFAULT_REQUEST_TIMEOUT_MS = 15_000;
@@ -27,17 +26,14 @@ type BotBatch = Extract<BotServerEvent, { type: 'bot.batch' }>;
 type BotResultFailureReply = Extract<BotReply, { type: 'bot.result'; ok: false }>;
 type BotHomeSettingsReply = Extract<BotReply, { type: 'bot.home.settings' }>;
 type BotChangedFields = Extract<BotEvent, { kind: 'changed' }>['changes'];
+type BridgeErrorEvent = Extract<ServerEvent, { type: 'error' }>;
 type CommandInput<Type extends BotCommand['type']> = Omit<
   Extract<BotCommand, { type: Type }>,
   'type' | 'requestId'
 >;
 
-const ACTIVE_DECISION_STATES = new Set<BotDecisionView['state']>([
-  'open',
-  'deferred',
-  'settling',
-  'stale',
-]);
+// Mirrors BotService.snapshot(): the snapshot lists only decisions still awaiting the user.
+const OPEN_DECISION_STATES = new Set<BotDecisionView['state']>(['open', 'deferred']);
 
 export type BotClientStatus = 'idle' | 'loading' | 'ready' | 'error';
 
@@ -50,6 +46,11 @@ export type BotClientErrorCode =
   | 'runtime-replaced'
   | 'disposed'
   | 'command-failed';
+
+const BRIDGE_ERROR_CODES: Partial<Record<string, BotClientErrorCode>> = {
+  'bridge.unsupported_command': 'unsupported-command',
+  'bridge.invalid_reply': 'invalid-response',
+};
 
 export class BotClientError extends Error {
   readonly code: BotClientErrorCode;
@@ -113,6 +114,10 @@ export interface BotClientState {
   error: string | null;
 }
 
+/**
+ * The Bridge validates every reply and event before it reaches subscribers, so
+ * a transport only ever delivers wire-checked `ServerEvent`s.
+ */
 export interface BotTransport {
   send(command: ClientCommand): boolean;
   sendIfConnected?(command: ClientCommand): boolean;
@@ -128,7 +133,6 @@ export interface BotTransport {
 
 export interface BotClientOptions {
   requestTimeoutMs?: number;
-  onValidationError?: (message: string, raw: unknown) => void;
 }
 
 interface PendingRequest {
@@ -148,13 +152,13 @@ interface SnapshotWaiter {
 interface SnapshotRequest {
   token: number;
   requestId: string;
-  kind: SnapshotCommandType;
-  refreshTrackedDetails: boolean;
+  /** Set when events may have been missed, so loaded views refetch after commit. */
+  resync: boolean;
 }
 
 interface SnapshotFetchOptions {
   force: boolean;
-  refreshTrackedDetails: boolean;
+  resync: boolean;
   seedBatches?: readonly BotBatch[];
 }
 
@@ -170,6 +174,10 @@ const INITIAL_STATE: BotClientState = {
   activityDetails: {},
   error: null,
 };
+
+function isBotReply(event: ServerEvent): event is BotReply {
+  return event.type in botReplyTable;
+}
 
 function fileRefKey(ref: BotFileRef): string {
   return ref.kind === 'library'
@@ -210,18 +218,21 @@ function applyChangedFields(snapshot: BotSnapshot, changes: BotChangedFields): B
   return next;
 }
 
-function applyDecisionToList(
+function upsertDecision(
   decisions: readonly BotDecisionView[],
   decision: BotDecisionView,
-  keepTerminal: boolean,
 ): BotDecisionView[] {
   const index = decisions.findIndex((entry) => entry.id === decision.id);
-  if (!keepTerminal && !ACTIVE_DECISION_STATES.has(decision.state)) {
-    if (index === -1) return [...decisions];
-    return [...decisions.slice(0, index), ...decisions.slice(index + 1)];
-  }
   if (index === -1) return [...decisions, decision];
   return [...decisions.slice(0, index), decision, ...decisions.slice(index + 1)];
+}
+
+function applySnapshotDecision(
+  decisions: readonly BotDecisionView[],
+  decision: BotDecisionView,
+): BotDecisionView[] {
+  if (OPEN_DECISION_STATES.has(decision.state)) return upsertDecision(decisions, decision);
+  return decisions.filter((entry) => entry.id !== decision.id);
 }
 
 function upsertHomeMessage(
@@ -255,7 +266,6 @@ function omitActivityDetail(
   details: Readonly<Record<string, BotActivityDetail>>,
   commitmentId: string,
 ): Record<string, BotActivityDetail> {
-  if (!Object.hasOwn(details, commitmentId)) return { ...details };
   return Object.fromEntries(Object.entries(details).filter(([id]) => id !== commitmentId));
 }
 
@@ -274,34 +284,17 @@ function pruneActivityDetails(
 }
 
 interface BatchApplyResult {
+  state: BotClientState;
   snapshot: BotSnapshot;
-  homeMessages: readonly BotHomeMessage[];
-  files: readonly BotFileRow[];
-  filesLoaded: boolean;
   filesUpdated: boolean;
-  activityDetails: Readonly<Record<string, BotActivityDetail>>;
   homeMessagesReceived: BotHomeMessage[];
 }
 
-interface BatchApplyBase {
-  readonly homeMessages: readonly BotHomeMessage[];
-  readonly files: readonly BotFileRow[];
-  readonly filesLoaded: boolean;
-  readonly activityDetails: Readonly<Record<string, BotActivityDetail>>;
-}
-
-function applyBatchToState(
-  base: BatchApplyBase,
-  baseSnapshot: BotSnapshot,
-  batch: BotBatch,
-): BatchApplyResult {
-  let snapshot: BotSnapshot = { ...baseSnapshot, seq: batch.seq };
-  let homeMessages = base.homeMessages;
-  let files = base.files;
-  let filesLoaded = base.filesLoaded;
+function applyBatch(state: BotClientState, base: BotSnapshot, batch: BotBatch): BatchApplyResult {
+  let snapshot: BotSnapshot = { ...base, seq: batch.seq };
+  let { homeMessages, files, filesLoaded } = state;
   let filesUpdated = false;
-  const detailMap = new Map(Object.entries(base.activityDetails));
-  let detailsChanged = false;
+  const details = new Map(Object.entries(state.activityDetails));
   const homeMessagesReceived: BotHomeMessage[] = [];
 
   for (const event of batch.events) {
@@ -311,32 +304,28 @@ function applyBatchToState(
         break;
       case 'activityChanged': {
         snapshot.activity = upsertActivityRow(snapshot.activity, event.row);
-        const detail = detailMap.get(event.row.commitmentId);
-        if (detail) {
-          detailMap.set(event.row.commitmentId, mergeRowOntoDetail(detail, event.row));
-          detailsChanged = true;
-        }
+        const detail = details.get(event.row.commitmentId);
+        if (detail) details.set(event.row.commitmentId, mergeRowOntoDetail(detail, event.row));
         break;
       }
       case 'activityRemoved':
         snapshot.activity = snapshot.activity.filter(
           (row) => row.commitmentId !== event.commitmentId,
         );
-        if (detailMap.delete(event.commitmentId)) detailsChanged = true;
+        details.delete(event.commitmentId);
         break;
       case 'homeMessage':
         homeMessages = upsertHomeMessage(homeMessages, event.message);
         homeMessagesReceived.push(event.message);
         break;
       case 'decisionChanged': {
-        snapshot.decisions = applyDecisionToList(snapshot.decisions, event.decision, false);
-        const detail = detailMap.get(event.decision.commitmentId);
+        snapshot.decisions = applySnapshotDecision(snapshot.decisions, event.decision);
+        const detail = details.get(event.decision.commitmentId);
         if (detail) {
-          detailMap.set(event.decision.commitmentId, {
+          details.set(event.decision.commitmentId, {
             ...detail,
-            decisions: applyDecisionToList(detail.decisions, event.decision, true),
+            decisions: upsertDecision(detail.decisions, event.decision),
           });
-          detailsChanged = true;
         }
         break;
       }
@@ -349,32 +338,31 @@ function applyBatchToState(
   }
 
   return {
+    state: {
+      ...state,
+      snapshot,
+      homeMessages,
+      files,
+      filesLoaded,
+      activityDetails: Object.fromEntries(details),
+    },
     snapshot,
-    homeMessages,
-    files,
-    filesLoaded,
     filesUpdated,
-    activityDetails: detailsChanged ? Object.fromEntries(detailMap) : base.activityDetails,
     homeMessagesReceived,
   };
-}
-
-function isBotReplyType(type: string): type is BotReply['type'] {
-  return type in botReplyTable;
 }
 
 function formatZodIssue(error: {
   issues: { path: (string | number)[]; message: string }[];
 }): string {
   const first = error.issues.at(0);
-  if (!first) return 'Invalid Bot wire payload.';
+  if (!first) return 'Invalid Bot command.';
   const path = first.path.length > 0 ? `${first.path.join('.')}: ` : '';
   return `${path}${first.message}`;
 }
 
 export class BotClient {
   private readonly requestTimeoutMs: number;
-  private readonly onValidationError: ((message: string, raw: unknown) => void) | undefined;
   private readonly listeners = new Set<() => void>();
   private readonly pending = new Map<string, PendingRequest>();
   private readonly trackedDetails = new Map<string, number>();
@@ -385,12 +373,10 @@ export class BotClient {
   private state: BotClientState = INITIAL_STATE;
   private disposed = false;
   private hasOpened = false;
-  private sawDisconnect = false;
   private snapshotToken = 0;
   private snapshotInFlight: SnapshotRequest | null = null;
   private snapshotWaiters: SnapshotWaiter[] = [];
   private bufferedBatches: BotBatch[] = [];
-  private invalidBatchDuringSync = false;
   private stalledGapRefetches = 0;
   private filesSeq = -1;
   private filesFetchOrder = 0;
@@ -402,7 +388,6 @@ export class BotClient {
     options: BotClientOptions = {},
   ) {
     this.requestTimeoutMs = options.requestTimeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS;
-    this.onValidationError = options.onValidationError;
     this.unsubscribers.push(
       this.transport.subscribe((event) => {
         this.handleServerEvent(event);
@@ -458,11 +443,7 @@ export class BotClient {
     for (const unsubscribe of this.unsubscribers) unsubscribe();
     this.unsubscribers.length = 0;
     const error = new BotClientError('disposed', 'Bot client was disposed.');
-    for (const waiter of this.pending.values()) {
-      globalThis.clearTimeout(waiter.timeout);
-      waiter.reject(error);
-    }
-    this.pending.clear();
+    for (const requestId of [...this.pending.keys()]) this.rejectPending(requestId, error);
     this.snapshotInFlight = null;
     this.settleSnapshotWaiters({ ok: false, error });
     this.bufferedBatches = [];
@@ -474,16 +455,14 @@ export class BotClient {
   open(): Promise<BotSnapshot> {
     this.assertNotDisposed();
     this.hasOpened = true;
-    return this.fetchSnapshot('bot.open', { force: false, refreshTrackedDetails: false });
+    return this.fetchSnapshot('bot.open', { force: false, resync: false });
   }
 
   refresh(options?: { force?: boolean }): Promise<BotSnapshot> {
     this.assertNotDisposed();
-    const kind: SnapshotCommandType =
-      this.state.snapshot === null && this.hasOpened ? 'bot.open' : 'bot.snapshot';
-    return this.fetchSnapshot(kind, {
+    return this.fetchSnapshot(this.snapshotCommandType(), {
       force: options?.force ?? true,
-      refreshTrackedDetails: true,
+      resync: true,
     });
   }
 
@@ -743,11 +722,12 @@ export class BotClient {
     });
   }
 
-  private cancelPendingRequest(requestId: string): void {
+  private rejectPending(requestId: string, error: Error): void {
     const waiter = this.pending.get(requestId);
     if (!waiter) return;
     globalThis.clearTimeout(waiter.timeout);
     this.pending.delete(requestId);
+    waiter.reject(error);
   }
 
   private settleSnapshotWaiters(
@@ -761,33 +741,38 @@ export class BotClient {
     }
   }
 
+  private snapshotCommandType(): SnapshotCommandType {
+    return this.state.snapshot === null && this.hasOpened ? 'bot.open' : 'bot.snapshot';
+  }
+
   private fetchSnapshot(
     kind: SnapshotCommandType,
     options: SnapshotFetchOptions,
   ): Promise<BotSnapshot> {
-    if (!options.force && this.snapshotInFlight) {
-      if (options.seedBatches) this.bufferedBatches.push(...options.seedBatches);
-      if (options.refreshTrackedDetails) this.snapshotInFlight.refreshTrackedDetails = true;
-      return new Promise<BotSnapshot>((resolve, reject) => {
-        this.snapshotWaiters.push({ resolve, reject });
-      });
-    }
-
-    const previousInFlight = this.snapshotInFlight;
-    const refreshTrackedDetails =
-      options.refreshTrackedDetails || (previousInFlight?.refreshTrackedDetails ?? false);
-    if (previousInFlight) this.cancelPendingRequest(previousInFlight.requestId);
-
-    const token = ++this.snapshotToken;
-    const requestId = `bot-${crypto.randomUUID()}`;
-    const command: BotCommand = { type: kind, requestId };
-    this.bufferedBatches = options.seedBatches ? [...options.seedBatches] : [];
-    this.invalidBatchDuringSync = false;
-    this.snapshotInFlight = { token, requestId, kind, refreshTrackedDetails };
-
     const callerPromise = new Promise<BotSnapshot>((resolve, reject) => {
       this.snapshotWaiters.push({ resolve, reject });
     });
+    const previous = this.snapshotInFlight;
+    if (previous && !options.force) {
+      if (options.seedBatches) this.bufferedBatches.push(...options.seedBatches);
+      if (options.resync) previous.resync = true;
+      return callerPromise;
+    }
+
+    const token = ++this.snapshotToken;
+    if (previous) {
+      this.rejectPending(
+        previous.requestId,
+        new BotClientError('command-failed', 'A newer Bot snapshot request replaced this one.'),
+      );
+    }
+    const requestId = `bot-${crypto.randomUUID()}`;
+    this.bufferedBatches = options.seedBatches ? [...options.seedBatches] : [];
+    this.snapshotInFlight = {
+      token,
+      requestId,
+      resync: options.resync || (previous?.resync ?? false),
+    };
 
     this.publish({
       ...this.state,
@@ -796,7 +781,7 @@ export class BotClient {
       error: null,
     });
 
-    void this.dispatchRawCommand(command, 'bot.snapshot', true)
+    void this.dispatchCommand({ type: kind, requestId }, 'bot.snapshot', true)
       .then((reply) => {
         if (reply.type === 'bot.result') {
           throw new BotClientError('command-failed', reply.message);
@@ -807,7 +792,6 @@ export class BotClient {
         if (this.snapshotToken !== token || this.disposed) return;
         this.snapshotInFlight = null;
         this.bufferedBatches = [];
-        this.invalidBatchDuringSync = false;
         this.stalledGapRefetches = 0;
         const error =
           cause instanceof Error
@@ -826,121 +810,79 @@ export class BotClient {
   }
 
   private commitSnapshot(token: number, received: BotSnapshot): void {
-    if (this.disposed || token !== this.snapshotToken) return;
+    if (this.disposed || token !== this.snapshotToken || !this.snapshotInFlight) return;
 
     const previousSeq = this.state.snapshot?.seq ?? -1;
-    const refreshTrackedDetails = this.snapshotInFlight?.refreshTrackedDetails ?? false;
+    const { resync } = this.snapshotInFlight;
     const buffered = this.bufferedBatches;
-    const sawInvalidBatch = this.invalidBatchDuringSync;
     this.snapshotInFlight = null;
     this.bufferedBatches = [];
-    this.invalidBatchDuringSync = false;
 
-    const baseSnapshot: BotSnapshot = {
-      ...received,
-      activity: sortActivityRows(received.activity),
-    };
-    const baseState: BotClientState = {
-      ...this.state,
-      status: 'ready',
-      syncing: false,
-      snapshot: baseSnapshot,
-      activityDetails: pruneActivityDetails(this.state.activityDetails, baseSnapshot.activity),
-      error: null,
-    };
+    const snapshot: BotSnapshot = { ...received, activity: sortActivityRows(received.activity) };
+    const applied = this.applyBatches(
+      {
+        ...this.state,
+        status: 'ready',
+        syncing: false,
+        snapshot,
+        activityDetails: pruneActivityDetails(this.state.activityDetails, snapshot.activity),
+        error: null,
+      },
+      snapshot,
+      buffered,
+    );
 
-    const drained = this.drainBufferedBatches(baseState, baseSnapshot, buffered);
-    const needsResync = sawInvalidBatch || drained.remainingBatches.length > 0;
-    if (needsResync) {
-      this.finishStalledOrResyncSnapshot(
-        drained.state,
-        drained.snapshot,
-        previousSeq,
-        drained.remainingBatches,
-      );
-      return;
+    let error: string | null = null;
+    if (applied.remaining.length > 0) {
+      const progressed = applied.snapshot.seq > previousSeq;
+      this.stalledGapRefetches = progressed ? 0 : this.stalledGapRefetches + 1;
+      if (this.stalledGapRefetches <= MAX_STALLED_GAP_REFETCHES) {
+        this.publish(applied.state);
+        void this.fetchSnapshot('bot.snapshot', {
+          force: true,
+          resync: true,
+          seedBatches: applied.remaining,
+        }).catch(() => undefined);
+        return;
+      }
+      error = 'Bot event stream sequence gap could not be resolved.';
     }
 
     this.stalledGapRefetches = 0;
-    this.publish(drained.state);
-    this.settleSnapshotWaiters({ ok: true, snapshot: drained.snapshot });
-    if (refreshTrackedDetails) this.refreshTrackedActivityDetails();
+    this.publish({ ...applied.state, error });
+    this.settleSnapshotWaiters({ ok: true, snapshot: applied.snapshot });
+    if (resync) this.refreshLoadedViews();
   }
 
-  private drainBufferedBatches(
-    initialState: BotClientState,
-    initialSnapshot: BotSnapshot,
-    buffered: readonly BotBatch[],
-  ): { state: BotClientState; snapshot: BotSnapshot; remainingBatches: BotBatch[] } {
-    let snapshot = initialSnapshot;
-    let homeMessages = initialState.homeMessages;
-    let files = initialState.files;
-    let filesLoaded = initialState.filesLoaded;
-    let activityDetails = initialState.activityDetails;
-    let remainingBatches: BotBatch[] = [];
-
-    for (const [index, batch] of buffered.entries()) {
-      if (batch.botId !== snapshot.botId) {
-        remainingBatches = buffered.slice(index);
-        break;
+  /**
+   * Applies consecutive batches for the snapshot's bot. Stops at the first
+   * batch that skips a seq or names another bot and returns it with the rest.
+   */
+  private applyBatches(
+    state: BotClientState,
+    snapshot: BotSnapshot,
+    batches: readonly BotBatch[],
+  ): { state: BotClientState; snapshot: BotSnapshot; remaining: BotBatch[] } {
+    let next = state;
+    let current = snapshot;
+    for (const [index, batch] of batches.entries()) {
+      if (batch.botId === current.botId && batch.seq <= current.seq) continue;
+      if (batch.botId !== current.botId || batch.seq !== current.seq + 1) {
+        return { state: next, snapshot: current, remaining: batches.slice(index) };
       }
-      if (batch.seq <= snapshot.seq) continue;
-      if (batch.seq !== snapshot.seq + 1) {
-        remainingBatches = buffered.slice(index);
-        break;
-      }
-      const applied = applyBatchToState(
-        { homeMessages, files, filesLoaded, activityDetails },
-        snapshot,
-        batch,
-      );
-      snapshot = applied.snapshot;
-      homeMessages = applied.homeMessages;
-      files = applied.files;
-      filesLoaded = applied.filesLoaded;
-      activityDetails = applied.activityDetails;
+      const applied = applyBatch(next, current, batch);
+      next = applied.state;
+      current = applied.snapshot;
       if (applied.filesUpdated) this.filesSeq = Math.max(this.filesSeq, batch.seq);
       this.recordLiveHomeMessages(applied.homeMessagesReceived);
     }
-
-    const state: BotClientState = {
-      ...initialState,
-      snapshot,
-      homeMessages,
-      files,
-      filesLoaded,
-      activityDetails,
-    };
-    return { state, snapshot, remainingBatches };
+    return { state: next, snapshot: current, remaining: [] };
   }
 
-  private finishStalledOrResyncSnapshot(
-    state: BotClientState,
-    snapshot: BotSnapshot,
-    previousSeq: number,
-    remainingBatches: readonly BotBatch[],
-  ): void {
-    const progressed = snapshot.seq > previousSeq;
-    this.stalledGapRefetches = progressed ? 0 : this.stalledGapRefetches + 1;
-    if (this.stalledGapRefetches > MAX_STALLED_GAP_REFETCHES) {
-      this.stalledGapRefetches = 0;
-      this.publish({
-        ...state,
-        error: 'Bot event stream sequence gap could not be resolved.',
-      });
-      this.settleSnapshotWaiters({ ok: true, snapshot });
-      return;
-    }
-    this.publish(state);
-    const refetchOptions: SnapshotFetchOptions = {
-      force: true,
-      refreshTrackedDetails: true,
-    };
-    if (remainingBatches.length > 0) refetchOptions.seedBatches = remainingBatches;
-    void this.fetchSnapshot('bot.snapshot', refetchOptions).catch(() => undefined);
-  }
-
-  private refreshTrackedActivityDetails(): void {
+  /** Refetches every loaded view whose events may have been missed. */
+  private refreshLoadedViews(): void {
+    if (this.state.homeLoaded) void this.readHome().catch(() => undefined);
+    if (this.state.filesLoaded) void this.listFiles().catch(() => undefined);
     const activeIds = new Set(this.state.snapshot?.activity.map((row) => row.commitmentId) ?? []);
     for (const commitmentId of this.trackedDetails.keys()) {
       if (!activeIds.has(commitmentId)) continue;
@@ -956,171 +898,87 @@ export class BotClient {
   private triggerResync(seedBatches?: readonly BotBatch[]): void {
     if (this.disposed) return;
     if (this.state.snapshot === null && !this.hasOpened && this.snapshotInFlight === null) return;
-    const kind: SnapshotCommandType =
-      this.state.snapshot === null && this.hasOpened ? 'bot.open' : 'bot.snapshot';
-    const options: SnapshotFetchOptions = {
-      force: true,
-      refreshTrackedDetails: true,
-    };
+    const options: SnapshotFetchOptions = { force: true, resync: true };
     if (seedBatches && seedBatches.length > 0) options.seedBatches = seedBatches;
-    void this.fetchSnapshot(kind, options).catch(() => undefined);
+    void this.fetchSnapshot(this.snapshotCommandType(), options).catch(() => undefined);
   }
 
   private handleReconnect(): void {
     if (this.disposed) return;
-    this.sawDisconnect = false;
-    // Direct replies travel only on the socket that sent the command; any
-    // non-snapshot request still pending came from the previous socket.
+    // Direct replies travel only on the socket that sent the command. The
+    // snapshot request is left for triggerResync to replace.
     const snapshotRequestId = this.snapshotInFlight?.requestId;
     const error = new BotClientError(
       'disconnected',
       'Connection was lost before DROIDEX answered.',
     );
-    for (const [requestId, waiter] of this.pending.entries()) {
-      if (requestId === snapshotRequestId) continue;
-      globalThis.clearTimeout(waiter.timeout);
-      this.pending.delete(requestId);
-      waiter.reject(error);
+    for (const requestId of [...this.pending.keys()]) {
+      if (requestId !== snapshotRequestId) this.rejectPending(requestId, error);
     }
     this.triggerResync();
   }
 
   private handleRuntimeReplaced(resentRequestIds: ReadonlySet<string>): void {
     if (this.disposed) return;
+    const snapshotRequestId = this.snapshotInFlight?.requestId;
     const error = new BotClientError(
       'runtime-replaced',
       'The DROIDEX runtime restarted before answering.',
     );
-    for (const [requestId, waiter] of this.pending.entries()) {
-      if (resentRequestIds.has(requestId)) continue;
-      globalThis.clearTimeout(waiter.timeout);
-      this.pending.delete(requestId);
-      waiter.reject(error);
+    for (const requestId of [...this.pending.keys()]) {
+      if (requestId !== snapshotRequestId && !resentRequestIds.has(requestId)) {
+        this.rejectPending(requestId, error);
+      }
     }
-
-    if (this.snapshotInFlight && resentRequestIds.has(this.snapshotInFlight.requestId)) {
-      return;
+    if (snapshotRequestId === undefined || !resentRequestIds.has(snapshotRequestId)) {
+      this.triggerResync();
     }
-    this.snapshotInFlight = null;
-    this.triggerResync();
   }
 
-  private handleServerEvent(rawEvent: ServerEvent): void {
+  private handleServerEvent(event: ServerEvent): void {
     if (this.disposed) return;
-    const raw: unknown = rawEvent;
-    if (!isRecord(raw) || typeof raw.type !== 'string') return;
-    const type = raw.type;
-
-    if (type === 'connection') {
-      this.handleConnectionEvent(rawEvent);
+    if (event.type === 'connection') {
+      if (event.status === 'connected' && this.snapshotInFlight === null) this.triggerResync();
       return;
     }
-    if (type === 'error') {
-      this.handleBridgeErrorEvent(rawEvent);
+    if (event.type === 'error') {
+      this.handleBridgeError(event);
       return;
     }
-    if (type === 'bot.batch') {
-      this.handleBotBatch(raw);
+    if (event.type === 'bot.batch') {
+      this.handleBotBatch(event);
       return;
     }
-    if (isBotReplyType(type)) {
-      this.handleBotReply(type, raw);
-    }
+    if (isBotReply(event)) this.handleBotReply(event);
   }
 
-  private handleConnectionEvent(event: ServerEvent): void {
-    if (event.type !== 'connection') return;
-    if (event.status === 'error') {
-      this.sawDisconnect = true;
-      return;
-    }
-    const shouldRefetch =
-      (this.state.snapshot !== null || this.sawDisconnect) && this.snapshotInFlight === null;
-    this.sawDisconnect = false;
-    if (shouldRefetch) this.triggerResync();
-  }
-
-  private handleBridgeErrorEvent(event: ServerEvent): void {
-    if (event.type !== 'error') return;
+  private handleBridgeError(event: BridgeErrorEvent): void {
     if (event.code === 'bridge.resync_required') {
       this.triggerResync();
       return;
     }
     if (!event.requestId) return;
-    const waiter = this.pending.get(event.requestId);
-    if (!waiter) return;
-    globalThis.clearTimeout(waiter.timeout);
-    this.pending.delete(event.requestId);
-    const code: BotClientErrorCode =
-      event.code === 'bridge.unsupported_command' ? 'unsupported-command' : 'command-failed';
-    waiter.reject(new BotClientError(code, event.message));
+    const code = BRIDGE_ERROR_CODES[event.code ?? ''] ?? 'command-failed';
+    this.rejectPending(event.requestId, new BotClientError(code, event.message));
   }
 
-  private handleBotBatch(raw: unknown): void {
-    const parsed = botServerEventTable['bot.batch'].safeParse(raw);
-    if (!parsed.success) {
-      const reason = `Invalid bot.batch payload: ${formatZodIssue(parsed.error)}`;
-      this.onValidationError?.(reason, raw);
-      if (this.snapshotInFlight) {
-        this.invalidBatchDuringSync = true;
-      } else if (this.state.snapshot !== null) {
-        this.triggerResync();
-      }
-      return;
-    }
-
-    const batch = parsed.data;
+  private handleBotBatch(batch: BotBatch): void {
     if (this.snapshotInFlight) {
       this.bufferedBatches.push(batch);
       return;
     }
-
     const current = this.state.snapshot;
     if (!current) return;
-    if (batch.botId !== current.botId) {
-      this.triggerResync([batch]);
-      return;
-    }
-    if (batch.seq <= current.seq) return;
-    if (batch.seq !== current.seq + 1) {
-      this.triggerResync([batch]);
-      return;
-    }
-
-    const applied = applyBatchToState(this.state, current, batch);
-    if (applied.filesUpdated) this.filesSeq = Math.max(this.filesSeq, batch.seq);
-    this.recordLiveHomeMessages(applied.homeMessagesReceived);
-    this.publish({
-      ...this.state,
-      snapshot: applied.snapshot,
-      homeMessages: applied.homeMessages,
-      files: applied.files,
-      filesLoaded: applied.filesLoaded,
-      activityDetails: applied.activityDetails,
-    });
+    const applied = this.applyBatches(this.state, current, [batch]);
+    if (applied.state !== this.state) this.publish(applied.state);
+    if (applied.remaining.length > 0) this.triggerResync(applied.remaining);
   }
 
-  private handleBotReply(type: BotReply['type'], raw: unknown): void {
-    const requestId = isRecord(raw) && typeof raw.requestId === 'string' ? raw.requestId : null;
-    const waiter = requestId ? this.pending.get(requestId) : undefined;
-
-    const parsed = botReplyTable[type].safeParse(raw);
-    if (!parsed.success) {
-      const reason = `Invalid ${type} reply: ${formatZodIssue(parsed.error)}`;
-      this.onValidationError?.(reason, raw);
-      if (waiter && requestId) {
-        globalThis.clearTimeout(waiter.timeout);
-        this.pending.delete(requestId);
-        waiter.reject(new BotClientError('invalid-response', reason));
-      }
-      return;
-    }
-
-    if (!waiter || !requestId) return;
-    const reply: BotReply = parsed.data;
+  private handleBotReply(reply: BotReply): void {
+    const waiter = this.pending.get(reply.requestId);
+    if (!waiter) return;
     globalThis.clearTimeout(waiter.timeout);
-    this.pending.delete(requestId);
-
+    this.pending.delete(reply.requestId);
     if (reply.type === waiter.expectedReply || (reply.type === 'bot.result' && !reply.ok)) {
       waiter.resolve(reply);
       return;
@@ -1148,9 +1006,11 @@ export class BotClient {
     expectedReply: Expected,
   ): Promise<Extract<BotReply, { type: Expected }> | BotResultFailureReply> {
     this.assertNotDisposed();
-    const requestId = `bot-${crypto.randomUUID()}`;
-    const candidate = { ...input, type, requestId };
-    const validated = botCommandSchema.safeParse(candidate);
+    const validated = botCommandSchema.safeParse({
+      ...input,
+      type,
+      requestId: `bot-${crypto.randomUUID()}`,
+    });
     if (!validated.success) {
       return Promise.reject(
         new BotClientError(
@@ -1159,10 +1019,10 @@ export class BotClient {
         ),
       );
     }
-    return this.dispatchRawCommand(validated.data, expectedReply, false);
+    return this.dispatchCommand(validated.data, expectedReply, false);
   }
 
-  private dispatchRawCommand<Expected extends BotReply['type']>(
+  private dispatchCommand<Expected extends BotReply['type']>(
     command: BotCommand,
     expectedReply: Expected,
     allowOfflineQueue: boolean,
@@ -1194,9 +1054,10 @@ export class BotClient {
           : this.transport.sendIfConnected(command);
 
       if (!sent) {
-        globalThis.clearTimeout(timeout);
-        this.pending.delete(command.requestId);
-        reject(new BotClientError('disconnected', 'DROIDEX is not connected.'));
+        this.rejectPending(
+          command.requestId,
+          new BotClientError('disconnected', 'DROIDEX is not connected.'),
+        );
       }
     });
   }
