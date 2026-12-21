@@ -405,6 +405,7 @@ test('Home settings reset effort alone and keep each field outcome after settlin
     );
   assert.notEqual(firstReceipt({ state: 'pending' }), null);
   assert.notEqual(firstReceipt({ state: 'rejected', reason: 'Codex is not signed in.' }), null);
+  assert.equal(firstReceipt({ state: 'applied' }), null);
 });
 
 test('a settled reply names how the decision settled, and an open one is refused', () => {

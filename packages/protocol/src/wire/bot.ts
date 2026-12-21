@@ -566,13 +566,18 @@ export const botReplyTable = {
     nextCursor: wireId.optional(),
   }),
   'bot.home.queued': z.object({ type: z.literal('bot.home.queued'), ...reply, messageId: wireId }),
-  'bot.home.settings': z.object({
-    type: z.literal('bot.home.settings'),
-    ...reply,
-    fields: homeSettingFieldsSchema,
-    /** Absent until Home's first settings are confirmed. */
-    confirmed: botHomeSettingsSchema.optional(),
-  }),
+  'bot.home.settings': z
+    .object({
+      type: z.literal('bot.home.settings'),
+      ...reply,
+      fields: homeSettingFieldsSchema,
+      /** Absent until Home's first settings are confirmed; an applied field confirms them. */
+      confirmed: botHomeSettingsSchema.optional(),
+    })
+    .refine(
+      ({ fields, confirmed }) =>
+        confirmed !== undefined || !Object.values(fields).some((f) => f.state === 'applied'),
+    ),
   'bot.activity.rows': z.object({
     type: z.literal('bot.activity.rows'),
     ...reply,
