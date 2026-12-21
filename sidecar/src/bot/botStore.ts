@@ -177,6 +177,8 @@ const homeDeliverySchema = z
 
 export type BotHomeDelivery = z.infer<typeof homeDeliverySchema>;
 
+const queuedMessageSchema = botSnapshotSchema.shape.home.shape.queued.element;
+
 const recordSchema = botSnapshotSchema
   .omit({
     activity: true,
@@ -191,11 +193,15 @@ const recordSchema = botSnapshotSchema
     decisions: z.array(decisionSchema),
     intents: z.array(intentSchema),
     admission: z.object({ lastAdmittedAt: z.record(counter) }).strict(),
-    segments: z.array(segmentSchema).default([]),
-    inbox: z.array(inboxItemSchema).default([]),
+    segments: z.array(segmentSchema),
+    inbox: z.array(inboxItemSchema),
     delivery: homeDeliverySchema.optional(),
-    /** Home deliveries wait until this time: a held delivery's retry, or the inbox's coalescing window. */
+    /** User messages whose delivery could not be confirmed. They are never sent again; the user checks them. */
+    unconfirmed: z.array(queuedMessageSchema),
+    /** Every Home delivery waits until this time after a held one. A user message clears it. */
     retryAt: counter.optional(),
+    /** Background items alone wait until this time: their coalescing window or a quota hold. */
+    inboxAt: counter.optional(),
     /** The user message Home heard last, which a commitment saved in its turn answers. */
     lastUserMessageId: z.string().min(1).optional(),
   })
@@ -233,6 +239,7 @@ export function newBotRecord(): BotRecord {
     admission: { lastAdmittedAt: {} },
     segments: [],
     inbox: [],
+    unconfirmed: [],
   };
 }
 

@@ -756,32 +756,48 @@ export class BotService {
         ({ id, key }) => queued.key === undefined || key !== queued.key || claimed.has(id),
       );
       draft.inbox.push(queued);
-      draft.retryAt = Math.max(draft.retryAt ?? 0, coalesceUntil);
+      draft.inboxAt = Math.max(draft.inboxAt ?? 0, coalesceUntil);
     });
     return queued.id;
   }
 
-  /** Records the Home turn about to be handed over. One is in flight at a time. */
-  async claimHomeDelivery(delivery: BotHomeDelivery): Promise<void> {
+  /**
+   * Records the Home turn about to be handed over, one at a time. False when
+   * the selection went stale while it was chosen: a background turn yields to
+   * any queued user message, and every claimed item must still be queued.
+   */
+  async claimHomeDelivery(delivery: BotHomeDelivery): Promise<boolean> {
     const claim = structuredClone(delivery);
-    await this.mutate((draft) => {
+    const { value } = await this.mutate((draft) => {
       if (draft.delivery) throw new BotMutationError('refused', 'A Home delivery is in flight.');
       if (draft.home.activeAppSessionId !== claim.segment) {
         throw new BotMutationError('stale', 'That Home segment is no longer active.');
       }
+      const queued = new Set(draft.home.queued.map(({ messageId }) => messageId));
+      const items = new Set(draft.inbox.map(({ id }) => id));
+      const current =
+        claim.messageIds.length > 0
+          ? claim.messageIds.every((id) => queued.has(id))
+          : queued.size === 0 && claim.itemIds.every((id) => items.has(id));
+      if (!current) return false;
       draft.delivery = claim;
       draft.home.busy = true;
       delete draft.retryAt;
+      if (claim.itemIds.length > 0) delete draft.inboxAt;
+      return true;
     });
+    return value;
   }
 
   /**
    * Settles the in-flight Home delivery. Delivered input leaves the queues and
-   * Home stays busy until its turn ends; held input stays queued for `retryAt`.
+   * Home stays busy until its turn ends; held input stays queued for
+   * `retryAt`. Input that may or may not have arrived is never sent again:
+   * its user messages move to `unconfirmed` for the user to check.
    */
   async settleHomeDelivery(
     deliveryId: string,
-    outcome: 'delivered' | 'held',
+    outcome: 'delivered' | 'held' | 'unknown',
     retryAt?: number,
   ): Promise<void> {
     await this.mutate((draft) => {
@@ -795,17 +811,23 @@ export class BotService {
       }
       const messages = new Set(delivery.messageIds);
       const items = new Set(delivery.itemIds);
+      const sent = draft.home.queued.filter(({ messageId }) => messages.has(messageId));
       draft.home.queued = draft.home.queued.filter(({ messageId }) => !messages.has(messageId));
       draft.inbox = draft.inbox.filter(({ id }) => !items.has(id));
+      if (outcome === 'unknown') {
+        draft.unconfirmed.push(...sent);
+        draft.home.busy = false;
+        return;
+      }
       const lastMessage = delivery.messageIds.at(-1);
       if (lastMessage !== undefined) draft.lastUserMessageId = lastMessage;
     });
   }
 
-  /** Holds Home deliveries until `retryAt`, as when a background wake was not admitted. */
-  async holdHome(retryAt: number): Promise<void> {
+  /** Holds background items until `until`, as when a background wake was not admitted. */
+  async holdInbox(until: number): Promise<void> {
     await this.mutate((draft) => {
-      draft.retryAt = Math.max(draft.retryAt ?? 0, retryAt);
+      draft.inboxAt = Math.max(draft.inboxAt ?? 0, until);
     });
   }
 

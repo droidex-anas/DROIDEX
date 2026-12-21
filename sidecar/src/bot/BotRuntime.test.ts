@@ -1,17 +1,24 @@
 import assert from 'node:assert/strict';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import type { ProviderStatus } from '@droidex/protocol';
 import type { AutomationDeliveryReceipt } from '../automations/types.js';
+import { HistoryIndex } from '../history.js';
 import type { HarnessLimitRow } from '../providers/harnessLimits.js';
 import type { ProviderResumeInput } from '../providers/session.js';
 import type { DeliveryReconciliation } from '../sessionAutomationDelivery.js';
 import type { AutomaticSessionLaunch, SessionCreateCommand } from '../SessionLifecycle.js';
+import { persistTestSummaries } from '../testing/historyPersistenceFixture.js';
 import { createHarness, summary } from '../testing/sessionLifecycleHarness.js';
+import {
+  createSessionManagerTestContext,
+  historicalSummary,
+} from '../testing/sessionManagerTestContext.js';
 import { botToolSet, startBotSessionMcp } from './botMcpServer.js';
-import { BotRuntime, type BotHomeHost } from './BotRuntime.js';
+import { BotRuntime, sessionManagerHomeHost, type BotHomeHost } from './BotRuntime.js';
 import { BotService } from './BotService.js';
 
 const catalog: ProviderStatus[] = [
@@ -60,7 +67,17 @@ async function until(condition: () => boolean): Promise<void> {
 async function openService(t: TestContext, directory?: string) {
   const path = directory ?? (await mkdtemp(join(tmpdir(), 'droidex-bot-runtime-')));
   if (!directory) t.after(() => rm(path, { recursive: true, force: true }));
-  return { path, service: await BotService.open(path, progressed, limits) };
+  // As at boot, a runtime given here hears every commit and keeps its timer on the next deadline.
+  const wired: { runtime?: BotRuntime } = {};
+  const service = await BotService.open(
+    path,
+    () => {
+      wired.runtime?.committed();
+      progressed();
+    },
+    limits,
+  );
+  return { path, service, wired };
 }
 
 interface Turn {
@@ -88,6 +105,7 @@ function fakeHost(sessions = new Set<string>(), opened: (id: string) => void = (
   const host: BotHomeHost = {
     whenSessionsKnown: () => Promise.resolve(),
     catalog: () => Promise.resolve(catalog),
+    canRunHome: () => Promise.resolve(true),
     homeFolder: () => Promise.resolve('/bot-home'),
     reserve: () => () => undefined,
     exists: (id) => sessions.has(id),
@@ -159,21 +177,25 @@ test('bot.open gives Home a segment on the first signed-in harness without a mod
   await service.updateProfile(0, { name: 'Scout' });
   await runtime.send('Status?');
   await until(() => turns.length === 2);
+  // The notice is DROIDEX's, in its own block; the user's words after it stay theirs.
   assert.match(
     turns[1]?.prompt ?? '',
-    /^From DROIDEX, not the user\. .*\n\nYour name is Scout\.\n\nStatus\?$/s,
+    /^<droidex>\nThe user changed your settings.*Your name is Scout\.\n<\/droidex>\n\nStatus\?$/s,
   );
   turns[1]?.end();
   await until(() => !service.snapshot().home.busy);
   await runtime.send('Thanks');
   await until(() => turns.length === 3);
   assert.equal(turns[2]?.prompt, 'Thanks');
+  turns[2]?.end();
+  await until(() => !service.snapshot().home.busy && service.snapshot().home.queued.length === 0);
 });
 
 test("the user's messages go before background updates, each in a turn of its own", async (t) => {
-  const { service } = await openService(t);
+  const { service, wired } = await openService(t);
   const { host, turns } = fakeHost();
   const runtime = new BotRuntime(service, host);
+  wired.runtime = runtime;
   t.after(() => {
     runtime.stop();
   });
@@ -191,12 +213,12 @@ test("the user's messages go before background updates, each in a turn of its ow
   await until(() => turns.length === 3);
   assert.equal(
     turns[2]?.prompt,
-    'From DROIDEX, not the user. 1 update.\nThe review child reported done.',
+    '<droidex>\n1 update.\nThe review child reported done.\n</droidex>',
   );
   await until(() => service.readRecord().inbox.length === 0);
 });
 
-test('a delivery a crash left in flight is sent again only when its row is missing', async (t) => {
+test('a delivery a crash left in flight is sent again only when its transcript proves it never arrived', async (t) => {
   for (const [found, resent] of [
     ['not-delivered', true],
     ['unknown', false],
@@ -226,16 +248,163 @@ test('a delivery a crash left in flight is sent again only when its row is missi
     reconcileAs(found);
     const runtime = new BotRuntime(restarted.service, host);
     await runtime.start();
+    const bot = restarted.service.readRecord();
     if (resent) {
       await until(() => turns.length === 1);
       assert.equal(turns[0]?.prompt, 'Ship it');
       assert.notEqual(turns[0]?.deliveryId, 'lost');
+      await until(() => restarted.service.readRecord().home.queued.length === 0);
     } else {
       assert.deepEqual(turns, []);
-      assert.deepEqual(restarted.service.snapshot().home.queued, []);
+      assert.deepEqual(bot.home.queued, []);
+      // A message that may not have arrived is kept for the user to check, never credited.
+      assert.deepEqual(
+        bot.unconfirmed.map(({ text }) => text),
+        found === 'unknown' ? ['Ship it'] : [],
+      );
+      assert.equal(bot.lastUserMessageId, found === 'delivered' ? messageId : undefined);
     }
     runtime.stop();
   }
+});
+
+async function withSegment(service: BotService, segment = 'home-1'): Promise<string> {
+  await service.startHomeSegment(
+    {
+      appSessionId: segment,
+      login: { provider: 'claude' },
+      botTools: botToolSet('home'),
+      startedAt: 1,
+    },
+    { login: { provider: 'claude' }, modelId: 'opus' },
+  );
+  return segment;
+}
+
+test('a user message sent while a background wake waits on quota goes first, and no quota hold delays it', async (t) => {
+  for (const outcome of ['admitted', 'at-line'] as const) {
+    const { service } = await openService(t);
+    const segment = await withSegment(service);
+    await service.queueInboxItem({ source: 'child', text: 'The child finished.' }, 0);
+    let answer: (value: string) => void = () => undefined;
+    const admit = t.mock.method(service, 'admit', () =>
+      admit.mock.callCount() === 0
+        ? new Promise((resolve) => {
+            answer = resolve;
+            progressed();
+          })
+        : Promise.resolve('admitted'),
+    );
+    const { host, turns } = fakeHost(new Set([segment]));
+    const runtime = new BotRuntime(service, host);
+    await runtime.start();
+    await until(() => admit.mock.callCount() === 1);
+    await runtime.send('Stop that and fix the build');
+    answer(outcome);
+
+    await until(() => turns.length === 1);
+    assert.equal(turns[0]?.prompt, 'Stop that and fix the build');
+    await until(() => service.readRecord().home.queued.length === 0);
+    if (outcome === 'at-line') {
+      // The hold covers background items only.
+      assert.ok((service.readRecord().inboxAt ?? 0) > Date.now());
+    } else {
+      turns[0]?.end();
+      await until(() => turns.length === 2);
+      assert.match(turns[1]?.prompt ?? '', /The child finished\./);
+      await until(() => service.readRecord().inbox.length === 0);
+    }
+    runtime.stop();
+  }
+});
+
+test('a Home launch that fails before its first turn leaves Home free, and the next message opens it', async (t) => {
+  const { service } = await openService(t);
+  const { host, turns, created } = fakeHost();
+  const homeFolder = t.mock.method(host, 'homeFolder', () =>
+    homeFolder.mock.callCount() === 0
+      ? Promise.reject(new Error('disk full'))
+      : Promise.resolve('/bot-home'),
+  );
+  t.mock.method(console, 'error', () => undefined);
+  const runtime = new BotRuntime(service, host);
+  t.after(() => {
+    runtime.stop();
+  });
+  await runtime.open();
+  await runtime.send('Fix the auth test');
+  await until(() => service.readRecord().retryAt !== undefined);
+  const held = service.readRecord();
+  assert.equal(held.delivery, undefined);
+  assert.equal(held.home.busy, false);
+  assert.equal(created.length, 0);
+
+  await runtime.send('And the lint error');
+  await until(() => turns.length === 1);
+  assert.equal(turns[0]?.prompt, 'Fix the auth test\n\nAnd the lint error');
+  await until(() => service.readRecord().home.queued.length === 0);
+});
+
+test('a hand-over whose arrival cannot be confirmed is kept for the user and never resent', async (t) => {
+  const { service } = await openService(t);
+  const segment = await withSegment(service);
+  const { host, turns, reconcileAs } = fakeHost(new Set([segment]));
+  const deliver = host.deliver;
+  t.mock.method(host, 'deliver', (...args: Parameters<BotHomeHost['deliver']>) =>
+    args[1] === 'Deploy the fix'
+      ? Promise.resolve({ status: 'unknown', error: 'runtime exited' })
+      : deliver(...args),
+  );
+  reconcileAs('unknown');
+  const runtime = new BotRuntime(service, host);
+  t.after(() => {
+    runtime.stop();
+  });
+  await runtime.start();
+  await runtime.send('Deploy the fix');
+  await until(() => service.readRecord().unconfirmed.length === 1);
+  const bot = service.readRecord();
+  assert.deepEqual(bot.home.queued, []);
+  assert.equal(bot.home.busy, false);
+  assert.equal(bot.lastUserMessageId, undefined);
+
+  await runtime.send('Status?');
+  await until(() => turns.length === 1);
+  assert.equal(turns[0]?.prompt, 'Status?');
+  await until(() => service.readRecord().home.queued.length === 0);
+});
+
+test('a Home transcript kept without its display summary still decides whether a delivery arrived', async (t) => {
+  const h = createSessionManagerTestContext();
+  const index = new HistoryIndex();
+  t.after(async () => {
+    await h.dispose();
+    index.close();
+  });
+  t.mock.method(h.history, 'summaryPatchesAndHidden', () => index.summaryPatchesAndHidden());
+  const sessions = join(h.home, '.factory', 'sessions');
+  mkdirSync(sessions, { recursive: true });
+  // A Home segment whose runtime wrote the prompt row but never finished the turn.
+  writeFileSync(
+    join(sessions, 'home-provider.jsonl'),
+    `${JSON.stringify({ type: 'session_start', id: 'home-provider', title: 'Home', cwd: '/tmp' })}\n` +
+      `${JSON.stringify({ type: 'message', id: 'u1', deliveryId: 'sent', message: { role: 'user', content: [{ type: 'text', text: 'Ship it' }] } })}\n`,
+  );
+  persistTestSummaries([
+    {
+      ...historicalSummary('home', 'home-provider'),
+      sessionPurpose: 'bot' as const,
+      botTools: botToolSet('home'),
+    },
+  ]);
+  await h.whenSessionHistoryReady();
+  assert.equal(h.manager.sessionSummary('home'), undefined);
+
+  const host = sessionManagerHomeHost(h.manager);
+  assert.equal(host.exists('home'), true);
+  assert.equal(await host.reconcile('home', 'sent'), 'unknown');
+  assert.equal(await host.reconcile('home', 'other'), 'not-delivered');
+  assert.equal(await host.reconcile('never-created', 'sent'), 'not-delivered');
 });
 
 test('only the active Home segment opens, and it opens with what the user set in Customize', async (t) => {

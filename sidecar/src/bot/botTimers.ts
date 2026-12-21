@@ -1,8 +1,9 @@
 import type { BotRecord } from './botStore.js';
 
 /** The earliest time Bot must act without an event to wake it. Later deadlines join here. */
-export function nextBotDeadline(bot: Pick<BotRecord, 'retryAt'>): number | undefined {
-  return bot.retryAt;
+export function nextBotDeadline(bot: Pick<BotRecord, 'retryAt' | 'inboxAt'>): number | undefined {
+  const deadlines = [bot.retryAt, bot.inboxAt].filter((at) => at !== undefined);
+  return deadlines.length > 0 ? Math.min(...deadlines) : undefined;
 }
 
 /**

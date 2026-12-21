@@ -231,6 +231,28 @@ export class CodexProvider implements Provider {
   }
 }
 
+/**
+ * Whether Codex is signed in inside the Bot home, where Bot chats run. The
+ * user's own Codex can be ready on a login Bot cannot use, such as one kept
+ * only in the keyring.
+ */
+export async function codexBotSignedIn(): Promise<boolean> {
+  const executable = resolveCodexPath();
+  if (!executable) return false;
+  const client = new AppServerClient(executable, tmpdir(), { CODEX_HOME: await botCodexHome() });
+  const timer = setTimeout(() => void client.close(), PROBE_TIMEOUT_MS);
+  try {
+    await initialize(client);
+    const { account } = await client.request<AccountResponse>('account/read', {});
+    return account !== null;
+  } catch {
+    return false;
+  } finally {
+    clearTimeout(timer);
+    await client.close();
+  }
+}
+
 // The gate comes first: an unsupported CLI is reported as such, not as
 // whatever its account call happens to say about a protocol this build does
 // not speak.

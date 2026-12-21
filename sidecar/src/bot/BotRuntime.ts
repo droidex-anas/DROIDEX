@@ -10,7 +10,9 @@ import {
 } from '@droidex/protocol';
 import type { AutomationDeliveryReceipt } from '../automations/types.js';
 import { droidexUserDataDir } from '../droidexPaths.js';
-import { sessionFilePath } from '../history.js';
+import { errMsg } from '../errors.js';
+import { resolveSessionChain, sessionFilePath } from '../history.js';
+import { codexBotSignedIn } from '../providers/codex/CodexProvider.js';
 import { reconcileDelivery, type DeliveryReconciliation } from '../sessionAutomationDelivery.js';
 import type { AutomaticSessionLaunch, SessionCreateCommand } from '../SessionLifecycle.js';
 import type { SessionManager } from '../SessionManager.js';
@@ -32,6 +34,8 @@ const QUOTA_RETRY_MS = 60_000;
 export interface BotHomeHost {
   whenSessionsKnown: () => Promise<void>;
   catalog: () => Promise<readonly ProviderStatus[]>;
+  /** Whether Bot chats can sign in to this ready harness, which may differ from the user's own chats. */
+  canRunHome: (provider: BotHomeSettings['login']['provider']) => Promise<boolean>;
   homeFolder: () => Promise<string>;
   reserve: (appSessionId: string) => () => void;
   exists: (appSessionId: string) => boolean;
@@ -55,13 +59,16 @@ export function sessionManagerHomeHost(manager: SessionManager): BotHomeHost {
   return {
     whenSessionsKnown: () => manager.whenSessionsKnown(),
     catalog: () => manager.chatProviderCatalog(),
+    canRunHome: (provider) => (provider === 'codex' ? codexBotSignedIn() : Promise.resolve(true)),
     homeFolder: async () => {
       const folder = join(droidexUserDataDir(), 'bot', 'home');
       await mkdir(folder, { recursive: true });
       return folder;
     },
     reserve: (id) => manager.reserveBotSession(id),
-    exists: (id) => manager.sessionSummary(id) !== undefined,
+    // Its persisted row counts too, but not a launch's reservation, which is still creating it.
+    exists: (id) =>
+      manager.sessionSummary(id) !== undefined || manager.registry.hasPersistedSession(id),
     isLive: (id) => manager.registry.getLive(id) !== undefined,
     create: (command, id, launch) => manager.lifecycle.createAutomatic(command, id, launch),
     resume: async (id) => {
@@ -69,21 +76,44 @@ export function sessionManagerHomeHost(manager: SessionManager): BotHomeHost {
     },
     deliver: (id, prompt, isCurrent, deliveryId) =>
       manager.lifecycle.deliverScheduled(id, prompt, isCurrent, { deliveryId }),
-    reconcile: (id, deliveryId) => {
-      const path = sessionFilePath(manager.sessionSummary(id)?.providerSessionId ?? id);
-      return path ? reconcileDelivery(path, deliveryId) : Promise.resolve('unknown');
-    },
+    reconcile: (id, deliveryId) => reconcileSegment(manager, id, deliveryId),
   };
 }
 
-/** Home's first settings: the first signed-in harness, on its default model and effort. */
-function defaultHomeSettings(catalog: readonly ProviderStatus[]): BotHomeSettings | undefined {
+/**
+ * Reads every transcript the segment's persisted row names, since a Bot
+ * transcript can outlive its display summary. Only a segment with no session,
+ * row or transcript at all surely never had the delivery.
+ */
+async function reconcileSegment(
+  manager: SessionManager,
+  appSessionId: string,
+  deliveryId: string,
+): Promise<DeliveryReconciliation> {
+  const current = manager.sessionSummary(appSessionId)?.providerSessionId ?? appSessionId;
+  const transcripts = resolveSessionChain(appSessionId, current);
+  if (transcripts.length === 0) {
+    return manager.isBotSession(appSessionId) ? 'unknown' : 'not-delivered';
+  }
+  const found = await Promise.all(
+    transcripts.map((id) => {
+      const path = sessionFilePath(id);
+      return path ? reconcileDelivery(path, deliveryId) : Promise.resolve('unknown' as const);
+    }),
+  );
+  if (found.includes('delivered')) return 'delivered';
+  return found.includes('unknown') ? 'unknown' : 'not-delivered';
+}
+
+/** Home's first settings: the first harness Bot is signed in to, on its default model and effort. */
+async function defaultHomeSettings(host: BotHomeHost): Promise<BotHomeSettings | undefined> {
+  const catalog = await host.catalog();
   for (const provider of HOME_HARNESSES) {
     const status = catalog.find((item) => item.provider === provider);
     if (status?.readiness !== 'ready') continue;
     const model =
       status.models.find((item) => item.id === status.defaultModelId) ?? status.models.at(0);
-    if (!model) continue;
+    if (!model || !(await host.canRunHome(provider))) continue;
     const effort = model.defaultReasoningEffort;
     return { login: { provider }, modelId: model.id, ...(effort && { reasoningEffort: effort }) };
   }
@@ -108,8 +138,11 @@ function homeCommand(settings: BotHomeSettings, cwd: string, title: string): Ses
   };
 }
 
-/** The user's queued messages go first, together; background items wait for a turn of their own. */
-function nextHomeInput(bot: BotRecord) {
+/**
+ * The user's queued messages go first, together, past any background hold;
+ * background items wait for a turn of their own, after their window.
+ */
+function nextHomeInput(bot: BotRecord, now: number) {
   if (bot.home.queued.length > 0) {
     return {
       messageIds: bot.home.queued.map(({ messageId }) => messageId),
@@ -117,7 +150,7 @@ function nextHomeInput(bot: BotRecord) {
       text: userTurn(bot.home.queued),
     };
   }
-  if (bot.inbox.length === 0) return undefined;
+  if (bot.inbox.length === 0 || (bot.inboxAt ?? 0) > now) return undefined;
   return {
     messageIds: [],
     itemIds: bot.inbox.map(({ id }) => id),
@@ -235,19 +268,17 @@ export class BotRuntime {
   }
 
   /**
-   * Settles a delivery a previous run left in flight by its id: no row means
-   * the runtime never had it, so it is sent again; anything else is not.
+   * Settles a delivery a previous run left in flight by its transcript: one
+   * the runtime surely never had is sent again; one it may have had never is.
    */
   private async recover(): Promise<void> {
     await this.host.whenSessionsKnown();
     const { delivery } = this.service.readRecord();
     if (delivery) {
-      const found = this.host.exists(delivery.segment)
-        ? await this.host.reconcile(delivery.segment, delivery.deliveryId)
-        : 'not-delivered';
+      const found = await this.host.reconcile(delivery.segment, delivery.deliveryId);
       await this.service.settleHomeDelivery(
         delivery.deliveryId,
-        found === 'not-delivered' ? 'held' : 'delivered',
+        found === 'not-delivered' ? 'held' : found,
       );
     }
     await this.service.endHomeTurn();
@@ -257,7 +288,7 @@ export class BotRuntime {
 
   private async startSegment(): Promise<string | undefined> {
     // With no signed-in harness Home has no segment yet; Customize says why.
-    const settings = defaultHomeSettings(await this.host.catalog());
+    const settings = await defaultHomeSettings(this.host);
     if (!settings) return undefined;
     const appSessionId = randomUUID();
     await this.service.startHomeSegment(
@@ -292,8 +323,9 @@ export class BotRuntime {
     const bot = this.service.readRecord();
     const { activeAppSessionId: segment, settings } = bot.home;
     if (!segment || !settings || bot.delivery) return;
-    if (bot.retryAt !== undefined && bot.retryAt > Date.now()) return;
-    const input = nextHomeInput(bot);
+    const now = Date.now();
+    if ((bot.retryAt ?? 0) > now) return;
+    const input = nextHomeInput(bot, now);
     if (!input) return;
     // Background wakes pass admission; the user's own messages always go.
     if (input.messageIds.length === 0 && !(await this.admitBackground(bot, settings.login))) {
@@ -301,12 +333,17 @@ export class BotRuntime {
     }
     const key = settingsKey(bot);
     const deliveryId = randomUUID();
-    await this.service.claimHomeDelivery({
+    const claimed = await this.service.claimHomeDelivery({
       deliveryId,
       segment,
       messageIds: input.messageIds,
       itemIds: input.itemIds,
     });
+    if (!claimed) {
+      // A user message or a newer item arrived while this one was chosen: choose again.
+      this.pending = true;
+      return;
+    }
     const isCurrent = () =>
       !this.stopped &&
       this.service.peek(
@@ -317,17 +354,33 @@ export class BotRuntime {
     const sourceMessageId = input.messageIds.at(-1) ?? bot.lastUserMessageId;
     this.turn = { segment, deliveryId, ...(sourceMessageId && { sourceMessageId }) };
     const prompt = this.withSettingsNotice(bot, segment, input.text);
-    const receipt = this.host.exists(segment)
-      ? await this.host.deliver(segment, prompt, isCurrent, deliveryId)
-      : await this.createSegment(bot, segment, prompt, deliveryId, isCurrent);
+    const receipt = await this.handOver(bot, segment, prompt, deliveryId, isCurrent);
     if (receipt.status !== 'accepted') this.turn = undefined;
     await this.settle(segment, deliveryId, receipt, key);
+  }
+
+  /** A hand-over that throws may have reached the runtime, so its transcript decides. */
+  private async handOver(
+    bot: BotRecord,
+    segment: string,
+    prompt: string,
+    deliveryId: string,
+    isCurrent: () => boolean,
+  ): Promise<AutomationDeliveryReceipt> {
+    try {
+      return this.host.exists(segment)
+        ? await this.host.deliver(segment, prompt, isCurrent, deliveryId)
+        : await this.createSegment(bot, segment, prompt, deliveryId, isCurrent);
+    } catch (error) {
+      console.error('Bot could not hand Home its turn', error);
+      return { status: 'unknown', error: errMsg(error) };
+    }
   }
 
   private async admitBackground(bot: BotRecord, login: BotHomeSettings['login']): Promise<boolean> {
     if (bot.paused) return false;
     if ((await this.service.admit(login)) === 'admitted') return true;
-    await this.service.holdHome(Date.now() + QUOTA_RETRY_MS);
+    await this.service.holdInbox(Date.now() + QUOTA_RETRY_MS);
     return false;
   }
 
@@ -368,6 +421,9 @@ export class BotRuntime {
         },
       });
       if (!started) return { status: 'busy', retryOn: 'capacity' };
+    } catch (error) {
+      // Before its first turn was handed over, a failed launch surely delivered nothing.
+      if (!first.receipt) return { status: 'unavailable', error: errMsg(error) };
     } finally {
       release();
     }
@@ -400,11 +456,10 @@ export class BotRuntime {
         return;
       case 'unknown': {
         // The runtime may have the prompt, so only a delivery it surely never had is sent again.
-        if ((await this.host.reconcile(segment, deliveryId)) === 'not-delivered') {
-          return hold(BUSY_RETRY_MS);
-        }
-        await this.service.settleHomeDelivery(deliveryId, 'delivered');
-        await this.service.endHomeTurn();
+        const found = await this.host.reconcile(segment, deliveryId);
+        if (found === 'not-delivered') return hold(BUSY_RETRY_MS);
+        await this.service.settleHomeDelivery(deliveryId, found);
+        if (found === 'delivered') await this.service.endHomeTurn();
         return;
       }
       case 'busy':
