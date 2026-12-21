@@ -262,7 +262,8 @@ const recordSchema = botSnapshotSchema
     commitments: z.array(commitmentSchema),
     decisions: z.array(decisionSchema),
     intents: z.array(intentSchema),
-    grants: z.array(grantSchema),
+    // Stores written before grants existed load with none.
+    grants: z.array(grantSchema).default([]),
     admission: z.object({ lastAdmittedAt: z.record(counter) }).strict(),
     segments: z.array(segmentSchema),
     inbox: z.array(inboxItemSchema),

@@ -7,12 +7,13 @@ import { childMessage } from './botGuidance.js';
 import type { BotHomeHost } from './BotRuntime.js';
 import type { BotService } from './BotService.js';
 import { activeChild, type BotIntent } from './botStore.js';
+import { requireChildDispatch, requireChildScope } from './childLaunch.js';
 import type { BotDecisions } from './decisions.js';
 
 // chat_message: Home's message to its child, recorded before the runtime gets
 // it and settled from the receipt, so a crash reconciles it by deliveryId and
-// never sends it twice. An answer to an open native question goes in place,
-// under the same record, so a repeated call never answers it twice.
+// never sends it twice. A question takes one answer, whichever turn sends it:
+// in place while its native callback waits, otherwise as a framed message.
 
 const ACTION = 'chat_message';
 const COALESCE_MS = 500;
@@ -59,6 +60,75 @@ function questionKind(
   );
 }
 
+/** A question takes one answer: refused when another call's answer arrived or may have. */
+function requireUnanswered(
+  intents: readonly BotIntent[],
+  chat: string,
+  questionId: string,
+  ownActionId: string,
+): void {
+  const answer = intents.find(({ actionId, destination, state }) => {
+    const sent = objectValue(destination);
+    return (
+      actionId.startsWith(`${ACTION}:`) &&
+      actionId !== ownActionId &&
+      sent?.chat === chat &&
+      sent.questionId === questionId &&
+      state !== 'not-delivered' &&
+      state !== 'cancelled'
+    );
+  });
+  if (answer)
+    throw new Error(
+      `${questionId} already has an answer (${answer.state}). Read ${chat} with chat_read, and send without questionId to add to it.`,
+    );
+}
+
+/**
+ * Checked again at every hand-over: the user may have stopped the child,
+ * revoked its workspace or login, or paused or closed its commitment.
+ */
+function requireBinding(service: BotService, chat: string, epoch: number): void {
+  service.peek((bot) => {
+    const current = activeChild(bot, chat);
+    if (current?.epoch !== epoch) throw new Error(`${chat} was stopped; nothing was sent.`);
+    requireChildScope(bot, current);
+    requireChildDispatch(bot, current);
+  });
+}
+
+/** Records a message before it is handed over, under a key its turn's repeated call finds again. */
+async function reserveMessage(
+  service: BotService,
+  turnKey: string,
+  { chat, text, questionId, now = false }: ChildMessageInput,
+  { commitmentId, native }: { commitmentId: string; native: boolean },
+  requireBound: () => void,
+) {
+  const fingerprint = createHash('sha256')
+    .update(JSON.stringify([chat, text, questionId ?? null, now]))
+    .digest('hex');
+  const key = { actionId: `${turnKey}:${fingerprint}`, fingerprint };
+  const generation = service.peek(({ home }) => home.generation);
+  const reserved = await service.reserveEffect(
+    key,
+    {
+      chat,
+      commitmentId,
+      deliveryId: questionId ? botAnswerDeliveryId(generation) : randomUUID(),
+      ...(questionId !== undefined && { questionId, native }),
+    },
+    () => {
+      requireBound();
+      if (questionId !== undefined)
+        service.peek(({ intents }) => {
+          requireUnanswered(intents, chat, questionId, key.actionId);
+        });
+    },
+  );
+  return { key, ...reserved };
+}
+
 /** `turnId` is the calling Home turn's delivery, so a call it repeats is one message. */
 export async function messageChild(
   context: ChildMessageContext,
@@ -70,26 +140,17 @@ export async function messageChild(
   requireCurrent();
   const child = service.peek((bot) => activeChild(bot, chat));
   if (!child) throw new Error('Message an unstopped child from chat_list.');
-  const kind = questionKind(context, chat, questionId);
-
-  const requireBinding = () => {
+  const requireBound = () => {
     requireCurrent();
-    if (service.peek((bot) => activeChild(bot, chat))?.epoch !== child.epoch)
-      throw new Error(`${chat} was stopped; nothing was sent.`);
+    requireBinding(service, chat, child.epoch);
   };
-  const fingerprint = createHash('sha256')
-    .update(JSON.stringify([chat, text, questionId ?? null, now]))
-    .digest('hex');
-  const key = { actionId: `${ACTION}:${turnId}:${fingerprint}`, fingerprint };
-  const generation = service.peek(({ home }) => home.generation);
-  const { intent, created } = await service.reserveEffect(
-    key,
-    {
-      chat,
-      commitmentId: child.commitmentId,
-      deliveryId: questionId ? botAnswerDeliveryId(generation) : randomUUID(),
-    },
-    requireBinding,
+  const kind = questionKind(context, chat, questionId);
+  const { key, intent, created } = await reserveMessage(
+    service,
+    `${ACTION}:${turnId}`,
+    input,
+    { commitmentId: child.commitmentId, native: kind === 'native' },
+    requireBound,
   );
   const deliveryId = String(objectValue(intent.destination)?.deliveryId);
   const reply = (state: BotReceiptState, question?: 'answered' | 'stale', next?: string) => ({
@@ -101,19 +162,25 @@ export async function messageChild(
   });
   // Another call is handing it over, or recovery will settle it.
   if (!created) return reply(intent.state);
-  if (kind === 'native' && (await answeredInPlace(context, key, chat, questionId, text)))
-    return reply('delivered', 'answered');
-  // A native question nothing waits on any more gets its answer as a framed message.
-  const question = kind && ({ native: 'stale', ask: 'answered' } as const)[kind];
-
   const isCurrent = () => {
     try {
-      requireBinding();
+      requireBound();
       return true;
     } catch {
       return false;
     }
   };
+  if (!isCurrent()) {
+    await service.recordEffect(key, 'queued', 'cancelled');
+    return reply('cancelled');
+  }
+  if (kind === 'native' && answeredInPlace(context, chat, questionId, text)) {
+    await service.recordEffect(key, 'queued', 'delivered', 'answered-in-place');
+    return reply('delivered', 'answered');
+  }
+  // A native question nothing waits on any more gets its answer as a framed message.
+  const question = kind && ({ native: 'stale', ask: 'answered' } as const)[kind];
+
   const prompt = childMessage(text, questionId);
   let receipt = await deliver(host, chat, prompt, isCurrent, deliveryId);
   if (receipt.status === 'busy' && now && isCurrent()) {
@@ -131,17 +198,14 @@ export async function messageChild(
   return reply(state, question);
 }
 
-/** Answers a child's native question in place, under the record its call reserved. */
-async function answeredInPlace(
-  { service, decisions }: ChildMessageContext,
-  key: Pick<BotIntent, 'actionId' | 'fingerprint'>,
+/** Answers a native question in place while its callback still waits. */
+function answeredInPlace(
+  { decisions }: ChildMessageContext,
   chat: string,
   questionId: string | undefined,
   text: string,
-): Promise<boolean> {
-  if (questionId === undefined || !decisions?.answerQuestion(chat, questionId, text)) return false;
-  await service.recordEffect(key, 'queued', 'delivered');
-  return true;
+): boolean {
+  return questionId !== undefined && decisions?.answerQuestion(chat, questionId, text) === true;
 }
 
 async function deliver(
@@ -194,9 +258,11 @@ export async function recoverChildMessages(
   );
   for (const intent of pending) {
     const destination = objectValue(intent.destination);
-    const { chat, deliveryId, commitmentId } = destination ?? {};
+    const { chat, deliveryId, commitmentId, native } = destination ?? {};
     if (typeof chat !== 'string' || typeof deliveryId !== 'string') continue;
-    const found = await host.reconcile(chat, deliveryId);
+    const reconciled = await host.reconcile(chat, deliveryId);
+    // An answer to a native question may have landed in place, which no transcript records.
+    const found = native === true && reconciled !== 'delivered' ? 'unknown' : reconciled;
     if (found !== 'delivered') {
       await service.queueInboxItem(
         {
@@ -213,19 +279,24 @@ export async function recoverChildMessages(
 }
 
 /**
- * Whether Bot last handed `chat` work, its brief or a message that arrived,
- * and the child has called none of its tools since. Read from the store, so a
- * crash cannot hide it: the child's turn may have ended without a report.
+ * The brief or arrived message Bot last handed `chat`, when the child has not
+ * reported since. Read from the store, so a crash cannot hide it: the child's
+ * turn may have ended without a report. Asking or saving is not reporting.
  */
-export function awaitsReport(intents: readonly BotIntent[], chat: string): boolean {
+export function awaitedDelivery(
+  intents: readonly BotIntent[],
+  chat: string,
+): BotIntent | undefined {
   const own = `child:${chat}:`;
+  const isReport = (actionId: string) =>
+    actionId.startsWith(own) && /^\d+:report:/.test(actionId.slice(own.length));
   const last = intents.findLast(
     ({ actionId, child, destination, state }) =>
       child?.appSessionId === chat ||
-      actionId.startsWith(own) ||
+      isReport(actionId) ||
       (actionId.startsWith(`${ACTION}:`) &&
         objectValue(destination)?.chat === chat &&
         (state === 'delivered' || state === 'unknown')),
   );
-  return last !== undefined && !last.actionId.startsWith(own);
+  return last && !isReport(last.actionId) ? last : undefined;
 }

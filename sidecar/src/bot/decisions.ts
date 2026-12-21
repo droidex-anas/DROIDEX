@@ -262,10 +262,31 @@ export function expireGrants(draft: BotRecord, now: number, chat?: string): void
   }
 }
 
+/**
+ * A policy edit takes every open request from the user: what was asked under
+ * the old policy is asked again under the new one. A live native request is
+ * cancelled by BotDecisions.releaseStale, so its child is not left blocked.
+ */
+export function stalePolicyDecisions(draft: BotRecord, now: number): void {
+  for (const decision of draft.decisions) {
+    if (decision.subject.kind === 'user-choice') continue;
+    if (decision.state !== 'open' && decision.state !== 'deferred') continue;
+    decision.state = 'stale';
+    decision.revision += 1;
+    notifyHome(
+      draft,
+      decision,
+      `Bot's policy changed, so ${decision.id} (${asked(decision)}) was withdrawn from the user. If the work still needs it, have the child ask again.`,
+      now,
+    );
+  }
+  refreshBlockers(draft, now);
+}
+
 /** A native request nothing waits on any more: it can only be approved as a grant now. */
 export function markCallbackGone(decision: BotDecision): void {
   if (decision.subject.kind !== 'native-permission' || decision.callbackGone) return;
-  if (decision.state !== 'open' && decision.state !== 'deferred') return;
+  if (!['open', 'deferred', 'stale'].includes(decision.state)) return;
   if (decision.state === 'open') decision.state = 'stale';
   decision.callbackGone = true;
   decision.revision += 1;
@@ -303,6 +324,12 @@ export interface BotInteractionPort {
     requestId: string,
     answers: { index: number; question: string; answer: string }[],
   ): boolean;
+}
+
+/** The durable record that `chat` asked native question `requestId`, written with Home's notice of it. */
+function nativeQuestionKey(chat: string, requestId: string) {
+  const actionId = `question:${chat}:${requestId}`;
+  return { actionId, fingerprint: actionId };
 }
 
 function nativeDecisionId(chat: string, runId: number, requestId: string): string {
@@ -374,18 +401,39 @@ export class BotDecisions {
     await this.service.requestGone(nativeDecisionId(chat, this.runId, requestId));
   }
 
-  /** Remembers a child's native question for this run, so a late or repeated answer reads as stale. */
-  questionAsked(question: SessionQuestion): string | undefined {
-    const child = this.service.peek((bot) => activeChild(bot, question.appSessionId));
-    if (!child) return undefined;
-    this.questions.set(question.requestId, question);
-    return child.commitmentId;
+  /**
+   * Tells Home a child's native question and holds it for this run's answer.
+   * Who asked it is stored with the notice, so a late answer after a restart
+   * still reaches its child, as a framed message. False for any other chat.
+   */
+  async questionAsked(question: SessionQuestion): Promise<boolean> {
+    const { appSessionId: chat, requestId } = question;
+    const child = this.service.peek((bot) => activeChild(bot, chat));
+    if (!child) return false;
+    this.questions.set(requestId, question);
+    const asked = question.questions
+      .map(({ question: text, options }) =>
+        options.length
+          ? `${text} (options: ${options.map(({ label }) => label).join(', ')})`
+          : text,
+      )
+      .join(' ');
+    await this.service.queueInboxItem(
+      {
+        source: 'child',
+        commitmentId: child.commitmentId,
+        text: `Child ${chat} asks ${requestId}: ${asked} Answer it with chat_message and questionId ${requestId}.`,
+      },
+      Date.now() + NOTICE_WINDOW_MS,
+      { key: nativeQuestionKey(chat, requestId) },
+    );
+    return true;
   }
 
   /**
-   * Whether `questionId` is a native question `chat` asked this run, answered
-   * or not. A permission request is never a question, so naming one is
-   * refused and it keeps waiting for the user; another chat's question is too.
+   * Whether `questionId` is a native question `chat` asked, answered or not.
+   * A permission request is never a question, so naming one is refused and it
+   * keeps waiting for the user; another chat's question is too.
    */
   isNativeQuestion(chat: string, questionId: string): boolean {
     const permission =
@@ -401,10 +449,15 @@ export class BotDecisions {
       throw new Error(
         `${questionId} is a permission request; only the user can answer it, and it waits for them as a decision.`,
       );
-    const asker = this.questions.get(questionId)?.appSessionId;
-    if (asker !== undefined && asker !== chat)
-      throw new Error(`${questionId} is ${asker}'s question, not ${chat}'s.`);
-    return asker !== undefined;
+    const own = nativeQuestionKey(chat, questionId).actionId;
+    const asked = this.service.peek(({ intents }) =>
+      intents.find(
+        ({ actionId }) => actionId.startsWith('question:') && actionId.endsWith(`:${questionId}`),
+      ),
+    );
+    if (asked && asked.actionId !== own)
+      throw new Error(`${questionId} is another chat's question, not ${chat}'s.`);
+    return asked !== undefined;
   }
 
   /** Answers `chat`'s native question in place; false when nothing waits on it any more. */
@@ -418,6 +471,24 @@ export class BotDecisions {
       answer: text,
     }));
     return this.interactions.answerQuestion(chat, questionId, answers);
+  }
+
+  /** Cancels each live request a policy edit withdrew, so no child stays blocked on it. */
+  async releaseStale(): Promise<void> {
+    const withdrawn = this.service.peek(({ decisions }) =>
+      decisions.flatMap(({ id, state, callbackGone, subject }) =>
+        state === 'stale' &&
+        !callbackGone &&
+        subject.kind === 'native-permission' &&
+        subject.runtime === this.runId
+          ? [{ id, chat: subject.chat, requestId: subject.requestId }]
+          : [],
+      ),
+    );
+    for (const { id, chat, requestId } of withdrawn) {
+      await this.interactions.respondToApproval(chat, requestId, 'cancel');
+      await this.service.requestGone(id);
+    }
   }
 
   /** The user's choice, recorded before anything it decides runs; a repeated event replays its result. */

@@ -22,6 +22,7 @@ import {
   recoverDecisions,
   refreshBlockers,
   spendGrant,
+  stalePolicyDecisions,
   type CallbackOutcome,
 } from './decisions.js';
 import {
@@ -297,16 +298,7 @@ function findDecision(bot: BotRecord, id: string): BotDecision {
 
 function advancePolicyRevision(bot: BotRecord): void {
   bot.policyRevision += 1;
-  for (const decision of bot.decisions) {
-    if (
-      decision.subject.kind !== 'user-choice' &&
-      (decision.state === 'open' || decision.state === 'deferred')
-    ) {
-      decision.state = 'stale';
-      decision.revision += 1;
-    }
-  }
-  refreshBlockers(bot, Date.now());
+  stalePolicyDecisions(bot, Date.now());
 }
 
 function findIntent(bot: BotRecord, key: EffectKey): BotIntent | undefined {
@@ -921,11 +913,11 @@ export class BotService {
   async queueInboxItem(
     item: Omit<BotInboxItem, 'id' | 'at'>,
     coalesceUntil: number,
-    effect?: { key: EffectKey; requireCurrent: () => void },
+    effect?: { key: EffectKey; requireCurrent?: () => void },
   ): Promise<string> {
     const queued = { ...structuredClone(item), id: randomUUID(), at: Date.now() };
     const { value } = await this.mutate((draft) => {
-      effect?.requireCurrent();
+      effect?.requireCurrent?.();
       const existing = effect && findIntent(draft, effect.key)?.result;
       if (typeof existing === 'string') return existing;
       const claimed = new Set(draft.delivery?.itemIds);

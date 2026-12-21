@@ -227,8 +227,8 @@ test("Bot leaves ordinary chats' requests alone and cancels a child's once the u
   assert.deepEqual(service.snapshot().decisions, []);
 });
 
-test("Bot answers its child's question but never a permission, and its answer row reads as Bot's", async (t) => {
-  const { service } = await seeded(t);
+test("Bot answers its child's question once, never a permission, and its answer row reads as Bot's", async (t) => {
+  const { directory, service } = await seeded(t);
   const live = interactions();
   live.approvals.set('r1', shell('r1', merge));
   const decisions = new BotDecisions(service, live.port, 1);
@@ -241,7 +241,7 @@ test("Bot answers its child's question but never a permission, and its answer ro
 
   for (const requestId of ['q1', 'q2']) {
     live.questions.add(requestId);
-    decisions.questionAsked({
+    await decisions.questionAsked({
       appSessionId: chat,
       requestId,
       questions: [{ index: 0, question: 'Squash or merge?', options: [] }],
@@ -262,10 +262,11 @@ test("Bot answers its child's question but never a permission, and its answer ro
     interrupt: () => Promise.resolve(),
   };
   const context = { service, host, decisions, requireCurrent: () => undefined };
-  const answer = (questionId: string) =>
-    messageChild(context, 'turn-1', { chat, text: 'Squash.', questionId });
+  const answer = (questionId: string, turn = 'turn-1', text = 'Squash.') =>
+    messageChild(context, turn, { chat, text, questionId });
   assert.equal((await answer('q1')).question, 'answered');
   assert.equal((await answer('q1')).state, 'delivered');
+  await assert.rejects(answer('q1', 'turn-2', 'Merge.'), /already has an answer/);
   assert.deepEqual(live.responses, ['q1:answered']);
   await assert.rejects(answer('q9'), /not a question/);
   const sent = await answer('q2');
@@ -287,6 +288,71 @@ test("Bot answers its child's question but never a permission, and its answer ro
   );
   assert.deepEqual(row.answeredBy, { kind: 'bot', homeGeneration: 0 });
   assert.deepEqual(answeredByOf('ordinary-delivery'), {});
+
+  // After a restart the question's callback is gone, but who asked it is not.
+  live.questions.add('q3');
+  await decisions.questionAsked({
+    appSessionId: chat,
+    requestId: 'q3',
+    questions: [{ index: 0, question: 'Tag it?', options: [] }],
+  });
+  const restored = await BotService.open(directory, () => undefined);
+  const late = await messageChild(
+    {
+      ...context,
+      service: restored,
+      decisions: new BotDecisions(restored, interactions().port, 2),
+    },
+    'turn-3',
+    { chat, text: 'Yes.', questionId: 'q3' },
+  );
+  assert.deepEqual([late.state, late.question], ['delivered', 'stale']);
+});
+
+test('a message to a child is refused once the user revokes its workspace or pauses its work', async (t) => {
+  const { service } = await seeded(t);
+  const delivered: string[] = [];
+  const host = {
+    deliver: (_id: string, prompt: string) => {
+      delivered.push(prompt);
+      return Promise.resolve<AutomationDeliveryReceipt>({
+        status: 'accepted',
+        settled: Promise.resolve(),
+      });
+    },
+    reconcile: () => Promise.resolve('unknown' as const),
+    interrupt: () => Promise.resolve(),
+  };
+  const send = (turn: string) =>
+    messageChild({ service, host, requireCurrent: () => undefined }, turn, {
+      chat,
+      text: 'Rebase first.',
+    });
+  const commitment = service.readRecord().commitments[0];
+  await service.saveCommitment(commitment.revision, { ...commitment, status: 'paused' });
+  await assert.rejects(send('turn-1'), /Resume the commitment/);
+  await service.saveCommitment(commitment.revision + 1, commitment);
+  const { revision, ...delegation } = service.snapshot().delegation;
+  await service.updateDelegation(revision, { ...delegation, workspaces: [] });
+  await assert.rejects(send('turn-2'), /no longer has an active assignment/);
+  assert.deepEqual(delivered, []);
+});
+
+test("a policy edit withdraws a child's live request and cancels it, so the child is not left blocked", async (t) => {
+  const { service } = await seeded(t);
+  const live = interactions();
+  live.approvals.set('r1', shell('r1', merge));
+  const decisions = new BotDecisions(service, live.port, 1);
+  await decisions.approvalRequested(chat, 'r1');
+  await service.updateRules(0, []);
+  await decisions.releaseStale();
+  assert.deepEqual(live.responses, ['r1:cancel']);
+  assert.deepEqual(service.snapshot().decisions, []);
+  assert.equal(service.readRecord().decisions[0].callbackGone, true);
+  assert.equal(service.snapshot().activity[0].status, 'running');
+  assert.match(service.readRecord().inbox.at(-1)?.text ?? '', /policy changed/);
+  await decisions.releaseStale();
+  assert.deepEqual(live.responses, ['r1:cancel']);
 });
 
 test("ask_user's answer reaches Home as an update and releases the commitment", async (t) => {
@@ -327,9 +393,10 @@ test("ask_user's answer reaches Home as an update and releases the commitment", 
   assert.match(update.text, /answered .* "Ship v2 today or wait for QA\?": Wait/);
 });
 
-test('boot recovery settles messages and children from the store, and a second boot changes nothing', async (t) => {
+test('boot recovery settles messages and children from the store, and Home hears each once', async (t) => {
   const stopped = '22222222-2222-4222-8222-222222222222';
   const reported = '44444444-4444-4444-8444-444444444444';
+  const asker = '66666666-6666-4666-8666-666666666666';
   const { directory } = await seeded(t, (intents) => {
     intents.push(
       {
@@ -351,6 +418,25 @@ test('boot recovery settles messages and children from the store, and a second b
         child: { ...child, appSessionId: reported, kind: 'review', manifest: botToolSet('reader') },
       },
       { actionId: `child:${reported}:0:report:r`, fingerprint: 'r', state: 'delivered' },
+      {
+        actionId: 'chat_message:turn-1:def',
+        fingerprint: 'def',
+        state: 'queued',
+        destination: {
+          chat,
+          commitmentId: child.commitmentId,
+          deliveryId: 'm2',
+          questionId: 'q1',
+          native: true,
+        },
+      },
+      {
+        actionId: 'launch-asker',
+        fingerprint: 'f',
+        state: 'delivered',
+        child: { ...child, appSessionId: asker, kind: 'review', manifest: botToolSet('reader') },
+      },
+      { actionId: `child:${asker}:0:ask:a`, fingerprint: 'a', state: 'delivered' },
     );
   });
 
@@ -382,16 +468,24 @@ test('boot recovery settles messages and children from the store, and a second b
   };
 
   const first = await boot();
-  assert.equal(
-    first.intents.find(({ actionId }) => actionId.startsWith('chat_message'))?.state,
-    'not-delivered',
+  assert.deepEqual(
+    first.intents
+      .filter(({ actionId }) => actionId.startsWith('chat_message'))
+      .map(({ state }) => state),
+    ['not-delivered', 'unknown'],
   );
   assert.deepEqual(closed, [stopped]);
   assert.deepEqual(
     first.inbox.map(({ key }) => key),
-    ['message:m1', `restart:${chat}`],
+    ['message:m1', 'message:m2', `restart:${chat}`, `restart:${asker}`],
   );
+  assert.match(first.inbox[1].text, /may not have arrived/);
   const second = await boot();
   assert.equal(second.seq, first.seq);
   assert.deepEqual(closed, [stopped]);
+
+  // Home heard the notices; a later boot does not raise them again.
+  await new BotStore(directory).save({ ...second, inbox: [] });
+  const third = await boot();
+  assert.deepEqual(third.inbox, []);
 });

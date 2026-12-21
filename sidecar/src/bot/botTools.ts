@@ -71,7 +71,16 @@ async function sendToChild(context: HomeToolContext, input: ChildMessageInput) {
   requireCurrent();
   const turn = context.turn();
   if (!host || !turn) throw new Error('Message a child from an active Home turn.');
-  return messageChild({ service, host, decisions, requireCurrent }, turn.deliveryId, input);
+  const requireTurn = () => {
+    requireCurrent();
+    if (context.turn()?.deliveryId !== turn.deliveryId)
+      throw new Error('The Home turn ended before the message was sent; nothing was sent.');
+  };
+  return messageChild(
+    { service, host, decisions, requireCurrent: requireTurn },
+    turn.deliveryId,
+    input,
+  );
 }
 
 /** Opens one decision per question; the user's answers come back to Home as inbox items. */

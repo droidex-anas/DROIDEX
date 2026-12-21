@@ -41,7 +41,7 @@ import {
   requireChildDispatch,
   requireChildScope,
 } from './childLaunch.js';
-import { awaitsReport, recoverChildMessages } from './childMessages.js';
+import { awaitedDelivery, recoverChildMessages } from './childMessages.js';
 import { childToolHandlers } from './childTools.js';
 import { BotDecisions, type BotInteractionPort } from './decisions.js';
 
@@ -316,24 +316,14 @@ export class BotRuntime {
         decisions.approvalRequested(appSessionId, requestId).catch(failed);
         return;
       }
-      case 'question.requested': {
-        const { question } = event;
-        const commitmentId = decisions.questionAsked(question);
-        if (!commitmentId) return;
-        const asked = question.questions
-          .map(({ question: text, options }) =>
-            options.length
-              ? `${text} (options: ${options.map(({ label }) => label).join(', ')})`
-              : text,
-          )
-          .join(' ');
-        this.notify({
-          source: 'child',
-          commitmentId,
-          text: `Child ${question.appSessionId} asks ${question.requestId}: ${asked} Answer it with chat_message and questionId ${question.requestId}.`,
-        }).catch(failed);
+      case 'question.requested':
+        decisions
+          .questionAsked(event.question)
+          .then((asked) => {
+            if (asked) this.wake();
+          })
+          .catch(failed);
         return;
-      }
       case 'interaction.cancelled':
       case 'question.answered':
         decisions.requestClosed(event.appSessionId, event.requestId).catch(failed);
@@ -346,6 +336,9 @@ export class BotRuntime {
   /** Called after every store commit: the next deadline may have moved. */
   committed(): void {
     this.timer.schedule(this.service.peek(nextBotDeadline));
+    this.decisions?.releaseStale().catch((error: unknown) => {
+      console.error('Bot could not release a withdrawn request', error);
+    });
   }
 
   /** At shutdown: no timer fires and nothing more is delivered. */
@@ -486,7 +479,8 @@ export class BotRuntime {
   /**
    * A stopped child that is still open is closed. A running child that had not
    * reported since its last brief or message may have had its turn cut short;
-   * Home hears it once, by key, and decides whether to message it or stop it.
+   * Home hears it once per such delivery, and decides whether to message it
+   * or stop it.
    */
   private async recoverChildren(): Promise<void> {
     const { intents, commitments } = this.service.readRecord();
@@ -505,17 +499,19 @@ export class BotRuntime {
           continue;
         }
         if (intent.state !== 'delivered' || !open.has(child.commitmentId)) continue;
-        const key = `restart:${chat}`;
-        if (this.service.peek(({ inbox }) => inbox.some((item) => item.key === key))) continue;
-        if (!this.host.exists(chat) || !awaitsReport(intents, chat)) continue;
+        const awaited = awaitedDelivery(intents, chat);
+        if (!awaited || !this.host.exists(chat)) continue;
+        // Keyed by the delivery, so a later boot does not repeat a notice Home already heard.
+        const notice = `restart:${awaited.actionId}`;
         await this.service.queueInboxItem(
           {
             source: 'child',
             commitmentId: child.commitmentId,
-            key,
+            key: `restart:${chat}`,
             text: `Child ${chat} had not reported since its last brief or message when DROIDEX stopped, so its turn may have ended early. Read it with chat_read, then continue it with chat_message or stop it with chat_stop.`,
           },
           Date.now() + COALESCE_MS,
+          { key: { actionId: notice, fingerprint: notice } },
         );
       } catch (error) {
         console.error(`Bot could not recover child ${chat}`, error);
