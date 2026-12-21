@@ -22,8 +22,8 @@ import {
   type BotRecord,
 } from './botStore.js';
 
-const DROID_CORE_POOL = 'Droid Core';
-const SAMPLE_MAX_AGE_MS = 60_000;
+export const DROID_CORE_POOL = 'Droid Core';
+export const SAMPLE_MAX_AGE_MS = 60_000;
 
 export type BotDroidPool = 'standard' | 'core';
 export type BotQuotaReader = Pick<HarnessLimits, 'read'>;
@@ -201,7 +201,7 @@ function extraUsageForRow(
   return {};
 }
 
-function admissionSampleFromLimitRow(
+export function admissionSampleFromLimitRow(
   row: HarnessLimitRow | undefined,
   pool: BotDroidPool = 'standard',
 ): BotAdmissionSample {
@@ -233,7 +233,7 @@ function admissionSampleFromLimitRow(
   };
 }
 
-function loginKey(login: BotLogin): string {
+export function loginKey(login: BotLogin): string {
   return login.droidProfile === undefined
     ? login.provider
     : `${login.provider}:${login.droidProfile}`;

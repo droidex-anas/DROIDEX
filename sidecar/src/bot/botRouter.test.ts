@@ -4,32 +4,24 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
 
-import type {
-  BotLogin,
-  DroidProfile,
-  ModelInfo,
-  ProviderKind,
-  ProviderReadiness,
-} from '@droidex/protocol';
+import type { BotLogin, DroidProfile, ModelInfo, ProviderKind } from '@droidex/protocol';
 import { AccountUsage } from '../providers/accountUsage.js';
 import { STANDARD_POOL, type AfterStandard } from '../providers/droid/factoryUsage.js';
 import { HarnessLimits, type HarnessLimitRow } from '../providers/harnessLimits.js';
-import { BotService } from './BotService.js';
+import { BotService, SAMPLE_MAX_AGE_MS, loginKey } from './BotService.js';
 import {
-  BOT_QUOTA_SAMPLE_MAX_AGE_MS,
-  DEFAULT_BOT_ADAPTER_CAPABILITIES,
   admitRouteCandidate,
   botHarnessRoles,
-  botLoginKey,
   botRoleForChildKind,
   droidModelPool,
   effortForDepth,
   evaluateLoginQuota,
   isBotRoleEnabled,
+  resolveLoginQuota,
   routeWork,
   selectDefaultHome,
-  type BotAdapterCapabilityRegistry,
   type BotDelegationPolicy,
+  type BotLoginCatalog,
   type BotProviderAvailability,
   type BotRouteBlockReason,
   type BotRouteInput,
@@ -47,13 +39,14 @@ const model = (
   provider: string,
   efforts: NonNullable<ModelInfo['supportedReasoningEfforts']>,
   defaultEffort: NonNullable<ModelInfo['defaultReasoningEffort']>,
-  isDefault = false,
+  options: { isDefault?: boolean; costTier?: string } = {},
 ): ModelInfo => ({
   id,
   displayName,
   provider,
   isCustom: false,
-  ...(isDefault ? { isDefault: true } : {}),
+  ...(options.isDefault ? { isDefault: true } : {}),
+  ...(options.costTier !== undefined ? { costTier: options.costTier } : {}),
   supportedReasoningEfforts: efforts,
   defaultReasoningEffort: defaultEffort,
 });
@@ -64,7 +57,7 @@ const CLAUDE_OPUS = model(
   'anthropic',
   ['low', 'medium', 'high', 'xhigh', 'max'],
   'high',
-  true,
+  { isDefault: true },
 );
 const CLAUDE_SONNET = model(
   'claude-sonnet-5',
@@ -79,7 +72,7 @@ const CODEX_SOL = model(
   'openai',
   ['minimal', 'low', 'medium', 'high', 'xhigh'],
   'medium',
-  true,
+  { isDefault: true },
 );
 const DROID_NEON = model(
   'gemini-4-neon',
@@ -87,17 +80,23 @@ const DROID_NEON = model(
   'google',
   ['low', 'medium', 'high'],
   'high',
-  true,
+  { isDefault: true, costTier: 'standard' },
 );
-const DROID_CORE = model(
-  'droid-core',
-  'Droid Core',
+const DROID_GLM_OVERAGE = model(
+  'glm-5.3',
+  'GLM-5.3',
   'factory',
   ['low', 'medium', 'high'],
-  'medium',
+  'high',
+  {
+    costTier: 'overage',
+  },
 );
-const DROID_KIMI_CORE = model(
-  'kimi-k2.7-code',
+const DROID_KIMI_OVERAGE = model('kimi-k3', 'Kimi K3', 'factory', ['low', 'medium'], 'medium', {
+  costTier: 'overage',
+});
+const DROID_LOOKALIKE_STANDARD = model(
+  'droid-core',
   'Kimi K2.7 Code (Droid Core)',
   'factory',
   ['low', 'medium'],
@@ -188,24 +187,11 @@ const availability = (
   droid: {
     readiness: 'ready',
     defaultModelId: DROID_NEON.id,
-    models: [DROID_NEON, DROID_CORE, DROID_KIMI_CORE],
+    defaultCoreModelId: DROID_GLM_OVERAGE.id,
+    models: [DROID_NEON, DROID_GLM_OVERAGE, DROID_KIMI_OVERAGE],
   },
   ...overrides,
 });
-
-const capabilitiesWith = (providers: readonly ProviderKind[]): BotAdapterCapabilityRegistry => {
-  const next: Record<ProviderKind, BotAdapterCapabilityRegistry[ProviderKind]> = {
-    ...DEFAULT_BOT_ADAPTER_CAPABILITIES,
-  };
-  for (const p of providers) {
-    next[p] = {
-      home: { proven: true, scope: `${p} home proven` },
-      reader: { proven: true, scope: `${p} reader proven` },
-      writer: { proven: true, scope: `${p} writer proven` },
-    };
-  }
-  return next;
-};
 
 const route = (overrides: Partial<BotRouteInput> & Pick<BotRouteInput, 'limits'>) =>
   routeWork({
@@ -216,6 +202,9 @@ const route = (overrides: Partial<BotRouteInput> & Pick<BotRouteInput, 'limits'>
     now: NOW,
     ...overrides,
   });
+
+const candidateProviders = (result: ReturnType<typeof routeWork>) =>
+  result.candidates.map((c) => c.login.provider);
 
 async function tempHistory(t: TestContext): Promise<string> {
   const directory = await mkdtemp(join(tmpdir(), 'droidex-bot-router-'));
@@ -259,10 +248,7 @@ test('default capability matrix gates unproven adapters and Claude writer grant'
       limitRow({ harness: 'droid', observedAt: FRESH_AT }),
     ],
   });
-  assert.deepEqual(
-    result.candidates.map((c) => c.login.provider),
-    ['codex'],
-  );
+  assert.deepEqual(candidateProviders(result), ['codex']);
   const expectedSkipped: Record<string, BotRouteBlockReason> = {
     claude: 'claude-shell-disabled',
     droid: 'adapter-unproven',
@@ -413,17 +399,14 @@ test('user pins, depthModels, and disabled logins override routing without silen
     delegation: delegation({ logins: [{ login: { provider: 'codex' }, enabled: false }] }),
     limits,
   });
-  assert.deepEqual(
-    disabled.candidates.map((c) => c.login.provider),
-    ['claude'],
-  );
+  assert.deepEqual(candidateProviders(disabled), ['claude']);
   assert.equal(
     disabled.skipped.find((s) => s.login.provider === 'codex')?.blockReason,
     'login-disabled',
   );
 });
 
-test('ranking honors prefer, independent review harness, work-kind preferences, continuity, headroom, reset, and spread', () => {
+test('ranking honors prefer, independent review harness, continuity, headroom, reset, and spread', () => {
   const twoHarnesses = [
     limitRow({ harness: 'codex', observedAt: FRESH_AT, windows: [win(10, RESET_1H)] }),
     limitRow({ harness: 'claude', observedAt: FRESH_AT, windows: [win(45, RESET_2H)] }),
@@ -431,195 +414,169 @@ test('ranking honors prefer, independent review harness, work-kind preferences, 
 
   // Independent review harness via authorHarness and via natural-language prefer.
   const review = route({ depth: 'deep', authorHarness: 'codex', limits: twoHarnesses });
-  assert.deepEqual(
-    review.candidates.map((c) => c.login.provider),
-    ['claude', 'codex'],
-  );
+  assert.deepEqual(candidateProviders(review), ['claude', 'codex']);
   assert.equal(review.candidates[0]?.reasoningEffort, 'xhigh');
-
-  const preferAvoid = route({ prefer: 'different from codex', limits: twoHarnesses });
   assert.deepEqual(
-    preferAvoid.candidates.map((c) => c.login.provider),
+    candidateProviders(route({ prefer: 'different from codex', limits: twoHarnesses })),
     ['claude', 'codex'],
   );
 
-  // Work-kind preference orders harnesses before headroom.
-  const kindPrefs = route({
-    kind: 'implement',
-    workKindPreferences: { implement: ['claude', 'codex'] },
-    delegation: delegation({ claudeShell: true }),
-    limits: twoHarnesses,
-  });
+  // Continuity beats higher headroom; otherwise higher headroom wins.
   assert.deepEqual(
-    kindPrefs.candidates.map((c) => c.login.provider),
+    candidateProviders(
+      route({
+        kind: 'investigate',
+        continuityLogins: [{ provider: 'claude' }],
+        limits: twoHarnesses,
+      }),
+    ),
     ['claude', 'codex'],
   );
+  assert.deepEqual(candidateProviders(route({ kind: 'investigate', limits: twoHarnesses })), [
+    'codex',
+    'claude',
+  ]);
 
-  // Continuity -> headroom -> earliest reset -> active spread, capped at 5 candidates.
-  const ordered = route({
+  // Earlier reset wins on tied headroom; lower active count spreads work on tied reset.
+  assert.deepEqual(
+    candidateProviders(
+      route({
+        kind: 'investigate',
+        limits: [
+          limitRow({ harness: 'codex', observedAt: FRESH_AT, windows: [win(40, RESET_2H)] }),
+          limitRow({ harness: 'claude', observedAt: FRESH_AT, windows: [win(40, RESET_1H)] }),
+        ],
+      }),
+    ),
+    ['claude', 'codex'],
+  );
+  const spread = route({
     kind: 'investigate',
-    delegation: delegation({ unmetered: true }),
-    continuityLogins: [{ provider: 'droid', droidProfile: 'alt2' }],
     activeCounts: new Map([
       ['codex', 2],
       ['claude', 0],
     ]),
     limits: [
-      limitRow({
-        harness: 'droid',
-        profile: 'alt2',
-        observedAt: FRESH_AT,
-        windows: [win(70, RESET_1D, 'five_hour', STANDARD_POOL)],
-      }),
-      limitRow({
-        harness: 'droid',
-        profile: 'alt',
-        observedAt: FRESH_AT,
-        windows: [win(15, RESET_1D, 'five_hour', STANDARD_POOL)],
-      }),
-      limitRow({
-        harness: 'droid',
-        profile: 'main',
-        observedAt: FRESH_AT,
-        windows: [win(40, RESET_1D, 'five_hour', STANDARD_POOL)],
-      }),
       limitRow({ harness: 'codex', observedAt: FRESH_AT, windows: [win(40, RESET_1H)] }),
       limitRow({ harness: 'claude', observedAt: FRESH_AT, windows: [win(40, RESET_1H)] }),
-      limitRow({ harness: 'opencode', unavailable: 'no_plan_limits', windows: [] }),
     ],
-    availability: availability({
-      opencode: {
-        readiness: 'ready',
-        defaultModelId: 'oc-1',
-        models: [{ id: 'oc-1', displayName: 'OC-1', isCustom: false }],
-      },
-    }),
-    capabilities: capabilitiesWith(['droid', 'opencode']),
   });
+  assert.deepEqual(candidateProviders(spread), ['claude', 'codex']);
   assert.deepEqual(
-    ordered.candidates.map((c) => botLoginKey(c.login)),
-    ['droid:alt2', 'droid:alt', 'claude', 'codex', 'droid'],
-  );
-  assert.deepEqual(
-    ordered.candidates.map((c) => c.rank),
-    [1, 2, 3, 4, 5],
+    spread.candidates.map((c) => c.rank),
+    [1, 2],
   );
 });
 
-test('Droid Standard to Core fallback honors afterStandard, shared windows, pins, and extraUsage', () => {
-  const caps = capabilitiesWith(['droid']);
-  const droidOnly = { droid: availability().droid };
-  const routeDroid = (overrides: Partial<BotRouteInput> & Pick<BotRouteInput, 'limits'>) =>
-    route({ availability: droidOnly, capabilities: caps, ...overrides });
-
-  assert.equal(droidModelPool(DROID_CORE), 'core');
-  assert.equal(droidModelPool(DROID_KIMI_CORE), 'core');
+test('Droid Core detection uses catalog metadata (never regex) and Standard-to-Core fallback honors policy', () => {
+  // Real catalog metadata (`costTier: 'overage'`, `Droid Core`, or `defaultCoreModelId`) identifies Core.
+  assert.equal(droidModelPool(DROID_GLM_OVERAGE), 'core');
+  assert.equal(droidModelPool({ id: 'm1', costTier: 'Droid Core' }), 'core');
   assert.equal(droidModelPool(DROID_NEON), 'standard');
-  assert.equal(droidModelPool(DROID_NEON, [DROID_NEON.id]), 'core');
+  assert.equal(droidModelPool(DROID_NEON, DROID_NEON.id), 'core');
+  // A model whose id/displayName mentions "Droid Core" without Core catalog metadata stays Standard.
+  assert.equal(droidModelPool(DROID_LOOKALIKE_STANDARD), 'standard');
 
-  // Main falls back to Core while Alt stays on Standard and ranks ahead.
-  const fallback = routeDroid({
-    limits: [
-      limitRow({
-        harness: 'droid',
-        profile: 'main',
-        observedAt: FRESH_AT,
-        afterStandard: 'droid_core',
-        windows: [
-          win(100, RESET_2H, 'weekly', STANDARD_POOL),
-          win(15, RESET_1D, 'weekly', 'Droid Core'),
-        ],
-      }),
-      limitRow({
-        harness: 'droid',
-        profile: 'alt',
-        observedAt: FRESH_AT,
-        afterStandard: 'droid_core',
-        windows: [
-          win(55, RESET_1D, 'weekly', STANDARD_POOL),
-          win(10, RESET_1D, 'weekly', 'Droid Core'),
-        ],
-      }),
+  const droidLogin: BotLogin = { provider: 'droid' };
+  const catalogWithCore: BotLoginCatalog = {
+    defaultModelId: DROID_NEON.id,
+    defaultCoreModelId: DROID_KIMI_OVERAGE.id,
+    models: [DROID_NEON, DROID_GLM_OVERAGE, DROID_KIMI_OVERAGE],
+  };
+  const resolveDroid = (
+    row: HarnessLimitRow,
+    overrides: Partial<Parameters<typeof resolveLoginQuota>[0]> = {},
+  ) =>
+    resolveLoginQuota({
+      login: droidLogin,
+      label: 'Droid',
+      row,
+      catalog: catalogWithCore,
+      model: DROID_NEON,
+      explicitModel: false,
+      delegation: delegation(),
+      lastAdmittedAt: undefined,
+      now: NOW,
+      ...overrides,
+    });
+
+  const droidCoreFallbackRow = limitRow({
+    harness: 'droid',
+    observedAt: FRESH_AT,
+    afterStandard: 'droid_core',
+    windows: [
+      win(100, RESET_2H, 'weekly', STANDARD_POOL),
+      win(15, RESET_1D, 'weekly', 'Droid Core'),
     ],
   });
-  assert.equal(botLoginKey(fallback.candidates[0]!.login), 'droid:alt');
-  assert.equal(fallback.candidates[0]?.pool, 'standard');
-  assert.equal(botLoginKey(fallback.candidates[1]!.login), 'droid');
-  assert.equal(fallback.candidates[1]?.pool, 'core');
-  assert.equal(fallback.candidates[1]?.fallbackFrom, 'standard');
-  assert.equal(fallback.candidates[1]?.modelId, DROID_CORE.id);
+
+  // Standard at-line with afterStandard: droid_core falls back to defaultCoreModelId on the Core pool.
+  const fallback = resolveDroid(droidCoreFallbackRow);
+  assert.equal(fallback.ok, true);
+  assert.equal(fallback.pool, 'core');
+  assert.equal(fallback.fallbackFrom, 'standard');
+  assert.equal(fallback.model.id, DROID_KIMI_OVERAGE.id);
+
+  // Without defaultCoreModelId, first model with overage costTier is chosen; lookalike names without metadata fail closed.
+  const overageFallback = resolveDroid(droidCoreFallbackRow, {
+    catalog: {
+      defaultModelId: DROID_NEON.id,
+      models: [DROID_NEON, DROID_LOOKALIKE_STANDARD, DROID_GLM_OVERAGE],
+    },
+  });
+  assert.equal(overageFallback.ok, true);
+  assert.equal(overageFallback.model.id, DROID_GLM_OVERAGE.id);
+
+  const noCoreMetadata = resolveDroid(droidCoreFallbackRow, {
+    catalog: {
+      defaultModelId: DROID_NEON.id,
+      models: [DROID_NEON, DROID_LOOKALIKE_STANDARD],
+    },
+  });
+  assert.equal(noCoreMetadata.ok, false);
+  assert.equal(noCoreMetadata.skipped.blockReason, 'at-line');
+  assert.equal(noCoreMetadata.skipped.resetsAt, RESET_2H);
 
   // afterStandard: refused blocks without Core fallback.
-  const refused = routeDroid({
-    limits: [
-      limitRow({
-        harness: 'droid',
-        observedAt: FRESH_AT,
-        afterStandard: 'refused',
-        windows: [
-          win(100, RESET_2H, 'weekly', STANDARD_POOL),
-          win(10, RESET_1D, 'weekly', 'Droid Core'),
-        ],
-      }),
-    ],
-  });
-  assert.equal(refused.candidates.length, 0);
-  assert.equal(refused.blockReason, 'at-line');
-  assert.equal(refused.earliestResetsAt, RESET_2H);
+  const refused = resolveDroid({ ...droidCoreFallbackRow, afterStandard: 'refused' });
+  assert.equal(refused.ok, false);
+  assert.equal(refused.skipped.blockReason, 'at-line');
+  assert.equal(refused.skipped.resetsAt, RESET_2H);
 
-  // Pinned Standard model is never swapped to Core.
-  const pinnedStandard = routeDroid({
-    delegation: delegation({
-      pins: [{ kind: 'review', login: { provider: 'droid' }, modelId: DROID_NEON.id }],
-    }),
-    limits: [
-      limitRow({
-        harness: 'droid',
-        observedAt: FRESH_AT,
-        afterStandard: 'droid_core',
-        windows: [
-          win(100, RESET_2H, 'weekly', STANDARD_POOL),
-          win(10, RESET_1D, 'weekly', 'Droid Core'),
-        ],
-      }),
-    ],
-  });
-  assert.equal(pinnedStandard.candidates.length, 0);
-  assert.equal(pinnedStandard.blockReason, 'at-line');
+  // Pinned or depthModels-selected Standard model is never swapped to Core.
+  const explicitStandard = resolveDroid(droidCoreFallbackRow, { explicitModel: true });
+  assert.equal(explicitStandard.ok, false);
+  assert.equal(explicitStandard.skipped.blockReason, 'at-line');
 
   // Shared account window blocks both Standard and Core; independent blocked pools report earliest reset.
-  const sharedBlocked = routeDroid({
-    limits: [
-      limitRow({
-        harness: 'droid',
-        observedAt: FRESH_AT,
-        afterStandard: 'droid_core',
-        windows: [
-          win(100, RESET_2H, 'weekly', STANDARD_POOL),
-          win(10, RESET_1H, 'weekly', 'Droid Core'),
-          win(95, RESET_1D, 'monthly', null),
-        ],
-      }),
-    ],
-  });
-  assert.equal(sharedBlocked.candidates.length, 0);
-  assert.equal(sharedBlocked.earliestResetsAt, RESET_1D);
+  const sharedBlocked = resolveDroid(
+    limitRow({
+      harness: 'droid',
+      observedAt: FRESH_AT,
+      afterStandard: 'droid_core',
+      windows: [
+        win(100, RESET_2H, 'weekly', STANDARD_POOL),
+        win(10, RESET_1H, 'weekly', 'Droid Core'),
+        win(95, RESET_1D, 'monthly', null),
+      ],
+    }),
+  );
+  assert.equal(sharedBlocked.ok, false);
+  assert.equal(sharedBlocked.skipped.resetsAt, RESET_1D);
 
-  const bothBlocked = routeDroid({
-    limits: [
-      limitRow({
-        harness: 'droid',
-        observedAt: FRESH_AT,
-        afterStandard: 'droid_core',
-        windows: [
-          win(100, RESET_1D, 'weekly', STANDARD_POOL),
-          win(95, RESET_1H, 'five_hour', 'Droid Core'),
-        ],
-      }),
-    ],
-  });
-  assert.equal(bothBlocked.candidates.length, 0);
-  assert.equal(bothBlocked.earliestResetsAt, RESET_1H);
+  const bothBlocked = resolveDroid(
+    limitRow({
+      harness: 'droid',
+      observedAt: FRESH_AT,
+      afterStandard: 'droid_core',
+      windows: [
+        win(100, RESET_1D, 'weekly', STANDARD_POOL),
+        win(95, RESET_1H, 'five_hour', 'Droid Core'),
+      ],
+    }),
+  );
+  assert.equal(bothBlocked.ok, false);
+  assert.equal(bothBlocked.skipped.resetsAt, RESET_1H);
 
   // afterStandard: extra_usage requires delegation.extraUsage === true.
   const extraRow = limitRow({
@@ -632,53 +589,51 @@ test('Droid Standard to Core fallback honors afterStandard, shared windows, pins
       win(30, RESET_1D, 'weekly', STANDARD_POOL),
     ],
   });
-  const extraOff = routeDroid({
-    delegation: delegation({ extraUsage: false }),
-    limits: [extraRow],
-  });
-  assert.equal(extraOff.blockReason, 'extra-usage-disabled');
-  assert.equal(extraOff.earliestResetsAt, RESET_2H);
+  const extraOff = resolveDroid(extraRow, { delegation: delegation({ extraUsage: false }) });
+  assert.equal(extraOff.ok, false);
+  assert.equal(extraOff.skipped.blockReason, 'extra-usage-disabled');
+  assert.equal(extraOff.skipped.resetsAt, RESET_2H);
 
-  const extraOn = routeDroid({ delegation: delegation({ extraUsage: true }), limits: [extraRow] });
-  assert.equal(extraOn.candidates[0]?.usesExtraUsage, true);
-  assert.equal(extraOn.candidates[0]?.headroomPercent, 70);
+  const extraOn = resolveDroid(extraRow, { delegation: delegation({ extraUsage: true }) });
+  assert.equal(extraOn.ok, true);
+  assert.equal(extraOn.quota.usage, 'metered');
+  if (extraOn.quota.usage === 'metered') {
+    assert.equal(extraOn.quota.usesExtraUsage, true);
+    assert.equal(extraOn.quota.headroomPercent, 70);
+  }
 });
 
 test('refuses stale quota samples, consumed admissions, pause, and unmetered without grant, returning earliest resetsAt', () => {
-  const policy = delegation();
+  const evalCodex = (row: HarnessLimitRow, lastAdmittedAt?: number) =>
+    evaluateLoginQuota({
+      row,
+      pool: 'standard',
+      delegation: delegation(),
+      lastAdmittedAt,
+      now: NOW,
+    });
 
-  const expired = evaluateLoginQuota({
-    row: limitRow({
+  const expired = evalCodex(
+    limitRow({
       harness: 'codex',
-      observedAt: NOW - BOT_QUOTA_SAMPLE_MAX_AGE_MS,
+      observedAt: NOW - SAMPLE_MAX_AGE_MS,
       windows: [win(10, RESET_1H)],
     }),
-    pool: 'standard',
-    delegation: policy,
-    lastAdmittedAt: undefined,
-    now: NOW,
-  });
+  );
   assert.equal(expired.eligible, false);
   assert.equal(expired.blockReason, 'stale-quota');
 
-  const pastReset = evaluateLoginQuota({
-    row: limitRow({ harness: 'codex', observedAt: FRESH_AT, windows: [win(10, NOW - 1_000)] }),
-    pool: 'standard',
-    delegation: policy,
-    lastAdmittedAt: undefined,
-    now: NOW,
-  });
+  const pastReset = evalCodex(
+    limitRow({ harness: 'codex', observedAt: FRESH_AT, windows: [win(10, NOW - 1_000)] }),
+  );
   assert.equal(pastReset.eligible, false);
   assert.equal(pastReset.blockReason, 'stale-quota');
   assert.equal(pastReset.resetsAt, undefined);
 
-  const consumed = evaluateLoginQuota({
-    row: limitRow({ harness: 'codex', observedAt: FRESH_AT, windows: [win(10, RESET_1H)] }),
-    pool: 'standard',
-    delegation: policy,
-    lastAdmittedAt: FRESH_AT,
-    now: NOW,
-  });
+  const consumed = evalCodex(
+    limitRow({ harness: 'codex', observedAt: FRESH_AT, windows: [win(10, RESET_1H)] }),
+    FRESH_AT,
+  );
   assert.equal(consumed.eligible, false);
   assert.equal(consumed.blockReason, 'admission-consumed');
 
@@ -707,16 +662,9 @@ test('refuses stale quota samples, consumed admissions, pause, and unmetered wit
   });
   assert.equal(paused.blockReason, 'paused');
 
-  // Unmetered harness blocked without grant, admitted with grant.
-  const unmeteredAvail: Partial<Record<ProviderKind, BotProviderAvailability>> = {
-    opencode: {
-      readiness: 'ready' as ProviderReadiness,
-      defaultModelId: 'oc-1',
-      models: [{ id: 'oc-1', displayName: 'OC-1', isCustom: false }],
-    },
-  };
+  // Unmetered login blocked without grant, admitted with grant.
   const unmeteredRow = limitRow({
-    harness: 'opencode',
+    harness: 'codex',
     unavailable: 'no_plan_limits',
     windows: [],
   });
@@ -724,8 +672,7 @@ test('refuses stale quota samples, consumed admissions, pause, and unmetered wit
     route({
       delegation: delegation({ unmetered: false }),
       limits: [unmeteredRow],
-      availability: unmeteredAvail,
-      capabilities: capabilitiesWith(['opencode']),
+      availability: { codex: availability().codex },
     }).blockReason,
     'unmetered',
   );
@@ -733,33 +680,50 @@ test('refuses stale quota samples, consumed admissions, pause, and unmetered wit
     route({
       delegation: delegation({ unmetered: true }),
       limits: [unmeteredRow],
-      availability: unmeteredAvail,
-      capabilities: capabilitiesWith(['opencode']),
+      availability: { codex: availability().codex },
     }).candidates[0]?.usage,
     'unmetered',
   );
 });
 
-test('admitRouteCandidate integrates with BotService admission and prevents double-spend on one sample', async (t) => {
+test('admitRouteCandidate integrates with BotService admission, rechecks policy, and returns blocking recovery reset', async (t) => {
   t.mock.timers.enable({ apis: ['Date'] });
   t.mock.timers.setTime(500_000);
   const directory = await tempHistory(t);
-  const resetsAt = 900_000;
+  const reset5h = 900_000;
+  const resetWeekly = 5_000_000;
+
+  let codexWeeklyPct = 40;
+  let codexWeeklyReset: number | undefined = resetWeekly;
+  let claudeReadHook: (() => Promise<void>) | undefined;
 
   const usage = new AccountUsage({
     liveSession: () => undefined,
-    readWithoutSession: (provider) => {
+    readWithoutSession: async (provider) => {
       if (provider === 'codex') {
-        return Promise.resolve({
-          meters: [{ id: 'five', window: 'five_hour', usedPercent: 20, resetsAt }],
-        });
+        return {
+          meters: [
+            { id: 'five', window: 'five_hour', usedPercent: 20, resetsAt: reset5h },
+            {
+              id: 'week',
+              window: 'weekly',
+              usedPercent: codexWeeklyPct,
+              ...(codexWeeklyReset !== undefined ? { resetsAt: codexWeeklyReset } : {}),
+            },
+          ],
+        };
       }
       if (provider === 'claude') {
-        return Promise.resolve({
-          meters: [{ id: 'five', window: 'five_hour', usedPercent: 45, resetsAt }],
-        });
+        if (claudeReadHook) {
+          const hook = claudeReadHook;
+          claudeReadHook = undefined;
+          await hook();
+        }
+        return {
+          meters: [{ id: 'five', window: 'five_hour', usedPercent: 45, resetsAt: reset5h }],
+        };
       }
-      return Promise.resolve({ meters: [] });
+      return { meters: [] };
     },
     emit: () => undefined,
   });
@@ -772,9 +736,12 @@ test('admitRouteCandidate integrates with BotService admission and prevents doub
   );
   const service = await BotService.open(directory, () => {}, limits);
   const avail = { codex: availability().codex, claude: availability().claude };
-  const routeFromService = (rows: readonly HarnessLimitRow[]) =>
+  const routeFromService = (
+    rows: readonly HarnessLimitRow[],
+    kind: BotRouteInput['kind'] = 'review',
+  ) =>
     routeWork({
-      kind: 'review',
+      kind,
       depth: 'standard',
       delegation: service.readRecord().delegation,
       lastAdmittedAt: service.readRecord().admission.lastAdmittedAt,
@@ -783,42 +750,111 @@ test('admitRouteCandidate integrates with BotService admission and prevents doub
       now: Date.now(),
     });
 
+  const updateDelegation = async (changes: Partial<BotDelegationPolicy>) => {
+    const current = service.readRecord().delegation;
+    const { revision, ...policy } = current;
+    await service.updateDelegation(revision, { ...policy, ...changes });
+  };
+
+  const admit = (
+    kind: BotRouteInput['kind'],
+    candidate: Parameters<typeof admitRouteCandidate>[0]['candidate'],
+  ) => admitRouteCandidate({ service, limits, kind, candidate });
+
+  // Enable claudeShell so routeWork produces a Claude writer candidate, then revoke it before admission.
+  await updateDelegation({ claudeShell: true });
   const firstRead = await limits.read(undefined, { immediate: true });
-  const initial = routeFromService(firstRead.harnesses);
-  assert.deepEqual(
-    initial.candidates.map((c) => c.login.provider),
-    ['codex', 'claude'],
+  const claudeWriter = routeFromService(firstRead.harnesses, 'implement').candidates.find(
+    (c) => c.login.provider === 'claude',
   );
+  assert.ok(claudeWriter);
 
-  assert.deepEqual(await admitRouteCandidate(service, initial.candidates[0]!, Date.now()), {
-    admitted: true,
+  await updateDelegation({ claudeShell: false });
+  const revokedShell = await admit('implement', claudeWriter);
+  assert.equal(revokedShell.admitted, false);
+  assert.equal(revokedShell.blockReason, 'claude-shell-disabled');
+  // Refusal happened before quota admission, so Claude's sample was NOT consumed.
+  assert.equal(service.readRecord().admission.lastAdmittedAt['claude'], undefined);
+
+  // Disabling a login or changing pins between route and admission refuses without consuming the sample.
+  const codexCandidate = routeFromService(firstRead.harnesses, 'review').candidates.find(
+    (c) => c.login.provider === 'codex',
+  );
+  assert.ok(codexCandidate);
+
+  await updateDelegation({ logins: [{ login: { provider: 'codex' }, enabled: false }] });
+  const disabledResult = await admit('review', codexCandidate);
+  assert.equal(disabledResult.admitted, false);
+  assert.equal(disabledResult.blockReason, 'login-disabled');
+  assert.equal(service.readRecord().admission.lastAdmittedAt['codex'], undefined);
+
+  for (const pins of [
+    [{ kind: 'review' as const, login: { provider: 'claude' as const } }],
+    [{ kind: 'review' as const, login: { provider: 'codex' as const }, modelId: 'other-model' }],
+    [
+      {
+        kind: 'review' as const,
+        login: { provider: 'codex' as const },
+        reasoningEffort: 'xhigh' as const,
+      },
+    ],
+  ]) {
+    await updateDelegation({ logins: [], pins });
+    const pinRefused = await admit('review', codexCandidate);
+    assert.equal(pinRefused.admitted, false);
+    assert.equal(pinRefused.blockReason, 'not-pinned');
+  }
+  assert.equal(service.readRecord().admission.lastAdmittedAt['codex'], undefined);
+
+  // Unproven adapter is refused at admission before touching quota.
+  await updateDelegation({ pins: [] });
+  const unprovenResult = await admit('review', {
+    login: { provider: 'droid' },
+    modelId: DROID_NEON.id,
+    reasoningEffort: 'high',
+    pool: 'standard',
   });
+  assert.equal(unprovenResult.admitted, false);
+  assert.equal(unprovenResult.blockReason, 'adapter-unproven');
 
-  // Immediate reuse of the same sample fails closed as admission-consumed.
-  const second = await admitRouteCandidate(service, initial.candidates[0]!, Date.now());
+  // Revoking claudeShell while service.admit awaits a quota refresh still refuses launch.
+  await updateDelegation({ claudeShell: true });
+  claudeReadHook = async () => {
+    await updateDelegation({ claudeShell: false });
+  };
+  t.mock.timers.tick(SAMPLE_MAX_AGE_MS + 5_000);
+  const midFlightRevoked = await admit('implement', claudeWriter);
+  assert.equal(midFlightRevoked.admitted, false);
+  assert.equal(midFlightRevoked.blockReason, 'claude-shell-disabled');
+
+  // Fresh sample admits Codex once, then refuses immediate reuse as admission-consumed.
+  t.mock.timers.tick(5_000);
+  const freshRead = await limits.read(undefined, { immediate: true });
+  const initial = routeFromService(freshRead.harnesses, 'review');
+  assert.equal(initial.candidates[0]?.login.provider, 'codex');
+  assert.equal(initial.candidates[0]?.resetsAt, reset5h);
+
+  assert.deepEqual(await admit('review', initial.candidates[0]!), { admitted: true });
+  const second = await admit('review', initial.candidates[0]!);
   assert.equal(second.admitted, false);
   assert.equal(second.blockReason, 'admission-consumed');
 
-  // Re-routing against BotService's persisted lastAdmittedAt skips Codex and promotes Claude.
-  const rerouted = routeFromService(firstRead.harnesses);
-  assert.deepEqual(
-    rerouted.candidates.map((c) => c.login.provider),
-    ['claude'],
-  );
-  assert.equal(
-    rerouted.skipped.find((s) => s.login.provider === 'codex')?.blockReason,
-    'admission-consumed',
-  );
-
-  // Fresh sample past lastAdmittedAt re-enables Codex.
+  // Weekly crosses the stop line while 5h stays under: at-line refusal returns weekly recovery reset, NOT candidate's 5h reset.
   t.mock.timers.tick(5_000);
-  const refreshed = await limits.read(undefined, { immediate: true });
-  const afterRefresh = routeFromService(refreshed.harnesses);
-  assert.equal(afterRefresh.candidates[0]?.login.provider, 'codex');
-  assert.deepEqual(await admitRouteCandidate(service, afterRefresh.candidates[0]!, Date.now()), {
-    admitted: true,
-  });
+  codexWeeklyPct = 95;
+  const atLine = await admit('review', initial.candidates[0]!);
+  assert.equal(atLine.admitted, false);
+  assert.equal(atLine.blockReason, 'at-line');
+  assert.equal(atLine.resetsAt, resetWeekly);
+
+  // If the blocking weekly window has no reset timestamp, at-line refusal omits resetsAt instead of returning the 5h reset.
+  t.mock.timers.tick(SAMPLE_MAX_AGE_MS + 5_000);
+  codexWeeklyReset = undefined;
+  const unknownRecovery = await admit('review', initial.candidates[0]!);
+  assert.equal(unknownRecovery.admitted, false);
+  assert.equal(unknownRecovery.blockReason, 'at-line');
+  assert.equal(unknownRecovery.resetsAt, undefined);
 
   const altLogin: BotLogin = { provider: 'droid', droidProfile: 'alt' };
-  assert.equal(botLoginKey(altLogin), 'droid:alt');
+  assert.equal(loginKey(altLogin), 'droid:alt');
 });
