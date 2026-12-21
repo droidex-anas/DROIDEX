@@ -99,7 +99,7 @@ The app has no traditional user authentication; it is a single-user desktop appl
 - **Main -> Sidecar:** The token is injected into the sidecar's env via `BRIDGE_TOKEN`. In dev mode, `BRIDGE_ALLOW_LOCAL_NO_TOKEN='1'` bypasses the check entirely.
 - **Files root access:** `createRootAccessRegistry` issues a 32-byte random token per authorized root; token-scoped `files-*` operations require it. Legacy `read-file`/`list-files` do not.
 - **Credential consent:** Browser credential autofill requires explicit user consent (`browser-credentials.consent` state machine: `unset` -> `enabled`/`disabled`).
-- **Developer-tools scope:** The agent tool `browser_evaluate` runs script in `http:`/`https:` browser pages (`browserDevTools.cjs`), never on non-web schemes or the app's own pages. The origin is checked inside the same evaluated step as the script, with a 5-second timeout and 4,000-character output cap.
+- **Developer-tools scope:** The agent tool `browser_evaluate` runs script in `http:`/`https:` browser pages (`browserDevTools.cjs`) without a modal consent prompt, never on non-web schemes or the app's own pages. The origin is checked inside the same evaluated step as the script, with a 5-second timeout, 4,000-character output cap, and redaction of saved login values (`savedSecretsFor`, raw and JSON-escaped forms) from results and errors before leaving main. Because script executes in the page's main world, an adversarial script could still transform or encode autofilled DOM values to bypass substring redaction.
 
 **Critical Security Controls:**
 
@@ -107,7 +107,7 @@ The app has no traditional user authentication; it is a single-user desktop appl
 - `safeStorage` encryption for FACTORY_API_KEY and browser credentials (OS keychain)
 - Multi-layer path confinement in `filesPathSecurity.cjs` (lexical + realpath + symlink-walk + TOCTOU + token gate)
 - Array-form `execFile`/`spawn` everywhere (no shell-form `exec`)
-- Agent-blind credential model (values injected in the preload's isolated world; the agent gets only the page's usual outcome)
+- Agent-blind credential model (values injected in the preload's isolated world; page reads mask sensitive fields and `browser_evaluate` redacts saved login values from results and errors, subject to the main-world script caveat above)
 - `setDevicePermissionHandler(() => false)` blocks WebHID/WebUSB
 - `validateUrl` blocks `javascript:`, `data:`, `chrome-extension:` schemes in browser pane
 - `openExternal` validates `http(s)` only
@@ -194,7 +194,7 @@ The system accepts untrusted input from:
 - **BRIDGE_TOKEN** - Per-session WebSocket auth token (16 random bytes hex)
   - **Protection:** Generated in-process via `crypto.randomBytes(16)`, not persisted. Passed to sidecar via env. Re-exposed to renderer via `bridgeInfo()` for WebSocket URL construction. Appears in URL query strings (logs, process listings).
 - **Browser credentials** - Saved login username/password pairs for autofill
-  - **Protection:** Encrypted via `safeStorage` at `userData/browser-credentials.enc` with mode 0o600. Consent-gated (explicit user opt-in). Agent-blind: values injected in the preload's isolated world; the agent gets only the page's usual outcome, never the credential. Never sent to the sidecar.
+  - **Protection:** Encrypted via `safeStorage` at `userData/browser-credentials.enc` with mode 0o600. Consent-gated (explicit user opt-in). Values are injected in the preload's isolated world and never sent to the sidecar; page reads mask sensitive fields and `browser_evaluate` redacts saved login values from results and errors (subject to the main-world script caveat in Section 2).
 - **Files root access tokens** - 32-byte random tokens per authorized directory root
   - **Protection:** Generated via `crypto.randomBytes(32).toString('base64url')`. Required for all `files-*` operations. Not persisted; lost on app restart.
 - **Droid auth state** - `~/.factory/auth.v2.file` (OAuth token from `droid login`)

@@ -4,7 +4,11 @@
 const MAX_RESULT_CHARS = 4_000;
 const SCRIPT_MS = 5_000;
 
-function createBrowserDevTools({ isHostAppUrl, runWithWebContentsDebugger }) {
+function createBrowserDevTools({
+  isHostAppUrl,
+  runWithWebContentsDebugger,
+  savedSecretsFor = () => [],
+}) {
   // Runs the script as the body of an async function in the page and gives
   // what it returns as JSON, cut to a length an agent can read. `stillWanted`
   // throws once the caller has given up or the guest has gone, either of which
@@ -19,19 +23,20 @@ function createBrowserDevTools({ isHostAppUrl, runWithWebContentsDebugger }) {
     });
     // No answer at all: the guest was gone before its turn came.
     if (!outcome) throw new Error('The browser page closed.');
+    const secrets = await savedSecretsFor(origin);
     const { result, exceptionDetails } = outcome;
     if (exceptionDetails) {
       // The first line says what went wrong; the rest is a stack through the wrapper.
       const [what] = String(exceptionDetails.exception?.description ?? exceptionDetails.text).split(
         '\n',
       );
-      throw new Error(`The script failed: ${what}`.slice(0, 1000));
+      throw new Error(redactSecrets(`The script failed: ${what}`, secrets).slice(0, 1000));
     }
     // The page hands over the start of the JSON and how long the whole was. It
     // is the page's own word, so neither is trusted to be what it should be.
     const [start, length] = Array.isArray(result.value) ? result.value : [];
     if (typeof start !== 'string') return 'undefined';
-    const json = start.slice(0, MAX_RESULT_CHARS);
+    const json = redactSecrets(start.slice(0, MAX_RESULT_CHARS), secrets);
     return Number(length) > MAX_RESULT_CHARS
       ? `${json}… (${String(Number(length))} characters; return less)`
       : json;
@@ -83,6 +88,24 @@ function guarded(origin, script) {
   const json = JSON.stringify(await Promise.race([run(), late]));
   return typeof json === 'string' ? [json.slice(0, max), json.length] : [];
 })(${JSON.stringify(origin)}, ${String(SCRIPT_MS)}, ${String(MAX_RESULT_CHARS)}, ${JSON.stringify(script)})`;
+}
+
+// Redact saved login values (both raw and JSON-escaped forms) before script
+// output or error text leaves main.
+function redactSecrets(text, secrets) {
+  if (!text || !Array.isArray(secrets) || secrets.length === 0) return text;
+  const needles = new Set();
+  for (const raw of secrets) {
+    if (typeof raw !== 'string' || !raw) continue;
+    needles.add(raw);
+    const escaped = JSON.stringify(raw).slice(1, -1);
+    if (escaped) needles.add(escaped);
+  }
+  let output = text;
+  for (const needle of [...needles].sort((a, b) => b.length - a.length)) {
+    output = output.replaceAll(needle, '[redacted]');
+  }
+  return output;
 }
 
 module.exports = { createBrowserDevTools };

@@ -2,7 +2,12 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { createBrowserDevTools } = require('./browserDevTools.cjs');
 
-function setup({ url = 'http://localhost:5191/app', isHostAppUrl = () => false, outcome } = {}) {
+function setup({
+  url = 'http://localhost:5191/app',
+  isHostAppUrl = () => false,
+  savedSecretsFor = () => [],
+  outcome,
+} = {}) {
   const commands = [];
   let debuggerCalls = 0;
   const dbg = {
@@ -17,6 +22,7 @@ function setup({ url = 'http://localhost:5191/app', isHostAppUrl = () => false, 
       debuggerCalls += 1;
       return fn(dbg);
     },
+    savedSecretsFor,
   });
   const contents = { getURL: () => url };
   return { devTools, contents, commands, getDebuggerCalls: () => debuggerCalls };
@@ -146,5 +152,40 @@ test('evaluate formats undefined, truncated output, closed pages, and script err
       () => {},
     ),
     /^Error: The script failed: ReferenceError: x is not defined$/,
+  );
+});
+
+test('evaluate redacts saved login secrets in raw and JSON-escaped forms from results and errors', async () => {
+  const secret = 'p@ss"w\\ord$1';
+  const payload = JSON.stringify({ user: 'alice@example.com', password: secret });
+  const ok = setup({
+    url: 'https://login.example.com/signin',
+    savedSecretsFor: () => ['alice@example.com', secret, ''],
+    outcome: { result: { value: [payload, payload.length] } },
+  });
+
+  const value = await ok.devTools.evaluate(
+    ok.contents,
+    'return {}',
+    () => {},
+    () => {},
+  );
+  assert.equal(value, '{"user":"[redacted]","password":"[redacted]"}');
+
+  const thrown = setup({
+    url: 'https://login.example.com/signin',
+    savedSecretsFor: () => ['alice@example.com', secret],
+    outcome: {
+      exceptionDetails: { exception: { description: `Error: leaked ${secret}\n    at eval` } },
+    },
+  });
+  await assert.rejects(
+    thrown.devTools.evaluate(
+      thrown.contents,
+      'throw new Error()',
+      () => {},
+      () => {},
+    ),
+    /^Error: The script failed: Error: leaked \[redacted\]$/,
   );
 });

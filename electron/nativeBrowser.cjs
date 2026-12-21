@@ -60,6 +60,7 @@ function createNativeBrowserManager(options) {
   const devTools = createBrowserDevTools({
     isHostAppUrl: urls.isHostAppUrl,
     runWithWebContentsDebugger,
+    savedSecretsFor: (url) => credentials.savedSecretsFor(url),
   });
   const page = createNativeBrowserPage({
     appName: options.appName,
