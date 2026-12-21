@@ -38,6 +38,14 @@ export async function assertValidBridgeCommand(command: unknown): Promise<void> 
   if ('type' in command && (command.type === 'chats.organize' || command.type === 'chats.import'))
     chatsCommandSchema.parse(command);
   if ('type' in command && command.type === 'needsYou.settle') needsYouSettleSchema.parse(command);
+  // Only the Bot opens its Home segments.
+  if (
+    'type' in command &&
+    command.type === 'session.create' &&
+    'sessionPurpose' in command &&
+    command.sessionPurpose === 'bot'
+  )
+    throw new Error('Bot sessions are opened by the Bot, not by session.create.');
   assertValidSteerId(command);
   assertValidInteractionResponse(command);
   assertValidChatPreferences(command);

@@ -74,6 +74,12 @@ export interface TranscriptEvent {
   steered?: boolean;
   // Links the delivered user row to its pending steer, including ordinary-turn fallback.
   steerId?: string;
+  // On a user row the Bot delivered: the delivery's id, written before the
+  // runtime gets the prompt, so a lost receipt is settled by id, never by text.
+  deliveryId?: string;
+  // On a user row that answers a child's question: the Bot answered it, not
+  // the user. Never consent to a permission or a gate.
+  answeredBy?: { kind: 'bot'; homeGeneration: number };
   // Set on a row whose text was said out loud in a voice conversation.
   spoken?: boolean;
   compactType?: 'auto' | 'manual';
