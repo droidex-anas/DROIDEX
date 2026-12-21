@@ -415,6 +415,7 @@ async function watchedWorker(t: Parameters<typeof runningWorker>[0]) {
     store,
     {
       cwd: (target) => (runtime.autoFixTarget(target) ? h.manager.projectFolder(target) : null),
+      isBotSession: (target) => h.manager.isBotSession(target),
       canRunOutsideWatch: () => true,
       emit: () => undefined,
       deliver: (target, prompt, current) => runtime.autoFix(target, prompt, current),

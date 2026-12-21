@@ -37,7 +37,8 @@ import {
 import type { ProjectExports } from './canvas/projectExports.js';
 import type { FactorySession } from './DroidRuntime.js';
 import { droidexUserDataDir } from './droidexPaths.js';
-import { sessionFilePath } from './history.js';
+import { isBotTranscriptFile, sessionFilePath } from './history.js';
+import { MANAGED_BY_BOT } from './ownedSession.js';
 
 import type { SessionRegistry } from './SessionRegistry.js';
 import type { PrimaryAutomaticCompactionTarget, SessionCompaction } from './SessionCompaction.js';
@@ -937,7 +938,12 @@ export class SessionLifecycle {
     };
   }
 
-  async resume(requestedAppSessionId: string, automatic = false): Promise<LiveSession | undefined> {
+  /** `isCurrent` turning false while it opens, such as the chat becoming the Bot's, cancels it. */
+  async resume(
+    requestedAppSessionId: string,
+    automatic = false,
+    isCurrent?: () => boolean,
+  ): Promise<LiveSession | undefined> {
     const cwd = this.dependencies.registry.getCanonicalSummary(requestedAppSessionId)?.cwd;
     if (!this.admitWorktreeOpen(cwd)) {
       if (!automatic)
@@ -948,7 +954,7 @@ export class SessionLifecycle {
       return undefined;
     }
     const opening: { cwd: string | undefined } = { cwd: undefined };
-    const operation = this.resumeOperation(requestedAppSessionId, automatic, opening);
+    const operation = this.resumeOperation(requestedAppSessionId, automatic, opening, isCurrent);
     this.pendingOpenOperations.set(operation, opening);
     try {
       return await operation;
@@ -961,9 +967,11 @@ export class SessionLifecycle {
     requestedAppSessionId: string,
     automatic: boolean,
     opening: { cwd: string | undefined },
+    isCurrent: () => boolean = () => true,
   ): Promise<LiveSession | undefined> {
     const d = this.dependencies;
-    const isAdmitted = this.captureCloseAdmission(requestedAppSessionId);
+    const closeAdmitted = this.captureCloseAdmission(requestedAppSessionId);
+    const isAdmitted = (appSessionId: string) => closeAdmitted(appSessionId) && isCurrent();
     // Resolve the stable identity only after the native history overlay is ready.
     await d.whenSessionHistoryReady();
     if (!isAdmitted(requestedAppSessionId)) return undefined;
@@ -1152,7 +1160,11 @@ export class SessionLifecycle {
           'Start a new chat; for an existing canvas, choose New chat with this canvas.',
       );
     }
-    assertTranscriptReadable(sessionFilePath(providerSessionId));
+    const path = sessionFilePath(providerSessionId);
+    assertTranscriptReadable(path);
+    if (!historical && path && isBotTranscriptFile(providerSessionId)) {
+      throw new Error(MANAGED_BY_BOT);
+    }
   }
 
   private async resumeOnce(
@@ -1440,12 +1452,12 @@ export class SessionLifecycle {
     mentions?: ProviderMention[],
     steerId?: string,
     canvasContext?: CanvasTurnContext,
-    onUserDelivery?: SessionPrompt['onUserDelivery'],
+    sender?: Pick<SessionPrompt, 'onUserDelivery' | 'isCurrent'>,
   ): Promise<void> {
     await this.sendPrompt(requestedAppSessionId, {
       ...sessionPrompt(text, mentions, steerId, canvasContext),
       onUserAdmission: this.dependencies.onUserPrompt,
-      onUserDelivery,
+      ...sender,
     });
   }
 

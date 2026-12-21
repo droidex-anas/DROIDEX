@@ -22,6 +22,8 @@ interface Selection {
 interface Dependencies {
   fileHistorySource(identity: ChildIdentity, limit?: number): ChildFileHistorySource | undefined;
   whenHistoryReady(): Promise<void>;
+  /** A Bot parent's children are never watched for an ordinary pane, even if it became the Bot's later. */
+  isBotSession(parentAppSessionId: string): boolean;
   reportError(identity: ChildIdentity, error: unknown): void;
 }
 
@@ -141,7 +143,9 @@ export class ChildHistoryWatch {
 
   private isCurrent(selection: Selection): boolean {
     return (
-      this.selections.get(selection.owner) === selection && selection.source?.isCurrent() === true
+      this.selections.get(selection.owner) === selection &&
+      selection.source?.isCurrent() === true &&
+      !this.dependencies.isBotSession(selection.identity.parentAppSessionId)
     );
   }
 

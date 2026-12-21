@@ -31,7 +31,10 @@ export interface SidebarHost extends SidebarRowsHost {
   /** Changes how the user organizes a chat, as their own sidebar would. */
   organize(appSessionId: string, change: ChatOrganizationChange): void;
   canOpenInBackground(session: SessionSummary): boolean;
-  isProjectSession(appSessionId: string): boolean;
+  /** A Project or Bot session, which the sidebar tools neither list nor reach. */
+  isOwnedSession(appSessionId: string): boolean;
+  /** Settles once every stored chat, and so every owned one, is known. */
+  whenChatsKnown(): Promise<void>;
   /** Marks a chat that reports to `starter` as co-piloted by the user. */
   coPilot(id: string, starter: string): void;
   reportsChanged(id: string): void;
@@ -318,9 +321,10 @@ export class SidebarSessions {
   ): Promise<{ sessionId: string; title: string; mark: SidebarMark }> {
     const { chat } = await this.target(caller, target);
     requireChat(chat);
-    // Read again: the lookup can wait, and the chat may have started a turn since.
+    // Read again: the lookup can wait, and the chat may have started a turn or changed hands since.
     const row = sidebarRows(this.host, [target]).rows.at(0);
-    if (!row) throw new Error(NOT_IN_SIDEBAR);
+    const callerOwned = typeof caller === 'string' && this.host.isOwnedSession(caller);
+    if (!row || callerOwned || this.host.isOwnedSession(target)) throw new Error(NOT_IN_SIDEBAR);
     const { title, status, onScreen } = row;
     this.requireWithinAutonomy(caller, target, title);
     if (mark === 'archived') {
@@ -344,7 +348,7 @@ export class SidebarSessions {
     const chat = this.host.summary(target);
     return (
       chat?.appSessionId === target &&
-      !this.host.isProjectSession(target) &&
+      !this.host.isOwnedSession(target) &&
       chat.startedBy?.by === 'outside' &&
       chat.startedBy.clientId === clientId &&
       cap !== undefined &&
@@ -369,18 +373,18 @@ export class SidebarSessions {
       typeof caller !== 'string' ||
       (source !== undefined &&
         source === this.host.generation(caller) &&
-        !this.host.isProjectSession(caller));
+        !this.host.isOwnedSession(caller));
     // Only scheduled delivery may wake a previously released runtime.
     return (resume = false) =>
       callerCurrent() &&
       ((resume && !recipient) || recipient === this.host.generation(target)) &&
-      !this.host.isProjectSession(target);
+      !this.host.isOwnedSession(target);
   }
 
   private admit(caller: string): SessionSummary {
     const summary = this.host.summary(caller);
     if (!summary) throw new Error('Session is no longer available.');
-    if (summary.sessionPurpose !== 'chat' || this.host.isProjectSession(caller))
+    if (summary.sessionPurpose !== 'chat' || this.host.isOwnedSession(caller))
       throw new Error('Only chats can manage other chats.');
     return summary;
   }
@@ -390,8 +394,12 @@ export class SidebarSessions {
    * does not see automation runs either: their automation manages them.
    */
   private async sidebar(caller: SessionCaller, ids?: string[]) {
+    await this.host.whenChatsKnown();
     const self = typeof caller === 'string' ? this.admit(caller) : undefined;
-    const { rows } = sidebarRows(this.host, ids);
+    // Folders come from these rows too, so a Bot or Project checkout never shows.
+    const rows = sidebarRows(this.host, ids).rows.filter(
+      (row) => !this.host.isOwnedSession(row.appSessionId),
+    );
     const chats: SidebarChat[] = [];
     let callerTitle = self ? self.title || 'another chat' : '';
     for (const row of rows) {
@@ -399,7 +407,6 @@ export class SidebarSessions {
         callerTitle = row.title || callerTitle;
         continue;
       }
-      if (this.host.isProjectSession(row.appSessionId)) continue;
       const summary = this.host.summary(row.appSessionId);
       if (summary?.appSessionId !== row.appSessionId) continue;
       chats.push({ row, summary });
@@ -413,7 +420,13 @@ export class SidebarSessions {
     const automated = await Promise.all(
       chats.map((chat) => this.host.isAutomationRun(chat.row.appSessionId)),
     );
-    return { chats: chats.filter((_, index) => !automated[index]), callerTitle };
+    // Ownership is read again: the automation lookup can wait.
+    return {
+      chats: chats.filter(
+        (chat, index) => !automated[index] && !this.host.isOwnedSession(chat.row.appSessionId),
+      ),
+      callerTitle,
+    };
   }
 
   private async target(caller: SessionCaller, target: string) {

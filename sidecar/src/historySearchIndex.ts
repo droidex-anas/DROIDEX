@@ -268,8 +268,12 @@ export class HistorySearchIndex {
     }
   }
 
-  search(query: string, isStale?: () => boolean): SessionSearchResult[] {
-    return this.reader.search(query, isStale);
+  search(
+    query: string,
+    isStale?: () => boolean,
+    hidden?: readonly string[],
+  ): SessionSearchResult[] {
+    return this.reader.search(query, isStale, hidden);
   }
 
   private refreshProviderState(providerSessionId: string): SearchIndexState | undefined {

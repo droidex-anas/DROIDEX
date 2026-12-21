@@ -25,11 +25,13 @@ import {
 import { decodeProviderSessionIdList } from './historyProviderIds.js';
 import { readJson } from './jsonFiles.js';
 import { reasoningValue } from './modelCatalog.js';
+import { isBotTranscriptStart } from './ownedSession.js';
 import { migrateTranscriptPermissions } from './permissionSemantics.js';
 import { DEFAULT_PROVIDER, providerKind } from './providers/providerKind.js';
 import {
   SessionFileCache,
   type SessionFileLaunchSettings,
+  type SessionFileNativeBinding,
   type SessionFileStat,
   type SessionFileSummary,
 } from './sessionFileCache.js';
@@ -175,13 +177,29 @@ function summarizeSessionFile(
   const launch = launchSettings(settings);
   const cachedLaunch = launch ? { launchSettings: launch } : {};
   if (!start) return { summary: null, ...cachedLaunch };
-  const classification = classifyStoredSession(start);
-  const bot = botOwnership(start);
   // A Droid file carries no binding, so it reads as Droid without migration.
   const provider = providerKind(start.provider) ?? DEFAULT_PROVIDER;
+  const botOwned = isBotTranscriptStart(start);
+  const resumeId = stringValue(start.resumeId);
+  const droidProfile = provider === 'droid' ? droidProfileForSessionPath(file.path) : undefined;
+  const nativeBinding: SessionFileNativeBinding | undefined =
+    botOwned || resumeId
+      ? {
+          provider,
+          ...(resumeId ? { resumeId } : {}),
+          ...(droidProfile ? { droidProfile } : {}),
+          ...(botOwned ? { botOwned: true as const } : {}),
+        }
+      : undefined;
+  const cachedMeta = {
+    ...cachedLaunch,
+    ...(nativeBinding ? { nativeBinding } : {}),
+  };
+  const classification = classifyStoredSession(start);
+  const bot = botOwnership(start);
   // App-owned transcripts persist the prompt and provider binding before a reply.
   const isDurable = hasCompletedConversation || (provider !== DEFAULT_PROVIDER && hasPrompt);
-  if (!classification || !bot || !isDurable) return { summary: null, ...cachedLaunch };
+  if (!classification || !bot || !isDurable) return { summary: null, ...cachedMeta };
   const title = sessionTitle(start, providerSessionId);
   return {
     summary: {
@@ -216,7 +234,7 @@ function summarizeSessionFile(
       createdAt: file.birthtimeMs,
       updatedAt: file.mtimeMs,
     },
-    ...cachedLaunch,
+    ...cachedMeta,
   };
 }
 

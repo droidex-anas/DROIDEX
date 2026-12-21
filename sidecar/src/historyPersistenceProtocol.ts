@@ -61,7 +61,7 @@ export type HistoryWorkerRequest =
       changes: SessionFileChange[];
     }
   | { type: 'indexing-idle'; isIdle: boolean }
-  | { type: 'search'; query: string }
+  | { type: 'search'; query: string; hidden: readonly string[] }
   | { type: 'close' };
 
 export type HistoryWorkerValue =
