@@ -1,5 +1,6 @@
 import { isDesignPrompt } from '../browser/designPromptPacks.js';
 import type { ServerEvent, SessionSummary, ProviderMention } from '@droidex/protocol';
+import type { NormalizedEvent } from '../normalize.js';
 import type { LiveOperationTarget, SessionContext } from '../SessionContext.js';
 import type { SessionEventFlow } from '../SessionEventFlow.js';
 import { errMsg, isUserCancellation } from '../errors.js';
@@ -131,7 +132,7 @@ export async function runPrimaryTurn(
       try {
         await writing;
       } catch {
-        decline('failed');
+        decline(stoppedBeforeStart() ? 'stopped' : 'failed');
         return;
       }
     } else if (writing) {
@@ -224,9 +225,9 @@ export async function runPrimaryTurn(
           return false;
         },
       )) {
-        // The runtime answered, so the prompt is accepted even if this turn stops
-        // applying events; acknowledgement must never depend on the turn's outcome.
-        await acceptDelivery();
+        // Only provider-backed events prove the runtime accepted the prompt;
+        // local adapter status notices before native output must not.
+        if (isProviderAck(normalized)) await acceptDelivery();
         if (!isCurrent()) break;
         // Codex can end this turn and start one of its own in the same batch.
         // Once any turn has begun since this one, this turn's end is stale: the
@@ -285,6 +286,24 @@ export async function runPrimaryTurn(
   // busy meanwhile, holding back what is queued for it. A newer turn's
   // refresh supersedes this one (SessionContext).
   void context.refresh();
+}
+
+// A bare status row can be emitted locally by an adapter (such as Claude's
+// permission notice) before the provider acknowledges the prompt.
+function isProviderAck(event: NormalizedEvent): boolean {
+  if (event.done) return true;
+  if (event.transcript && event.transcript.kind !== 'status') return true;
+  return (
+    event.tokens !== undefined ||
+    event.progress !== undefined ||
+    event.missionState !== undefined ||
+    event.missionChild !== undefined ||
+    event.childSession !== undefined ||
+    event.harnessModelSwitch !== undefined ||
+    event.sessionTitle !== undefined ||
+    event.failedMcpServers !== undefined ||
+    event.features !== undefined
+  );
 }
 
 /* A delivery whose prompt row is already written cannot be sent again without

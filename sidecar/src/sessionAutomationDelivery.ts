@@ -77,10 +77,7 @@ export async function reconcileDelivery(
   if (!deliveryId) return 'unknown';
   try {
     return reconcileDeliveryFromJsonl(await readFile(transcriptPath, 'utf8'), deliveryId);
-  } catch (error) {
-    if (error instanceof Error && 'code' in error && error.code === 'ENOENT') {
-      return 'not-delivered';
-    }
+  } catch {
     return 'unknown';
   }
 }

@@ -634,3 +634,95 @@ test('a Stop that finishes during prompt persistence cancels a deliveryId turn i
   assert.deepEqual(await pending, { status: 'cancelled' });
   assert.deepEqual(streamed, []);
 });
+
+test('reconcileDelivery returns unknown when the transcript file is missing (ENOENT)', async () => {
+  const missingPath = join(tmpdir(), 'droidex-missing-transcript-never-exists', 'missing.jsonl');
+  assert.equal(await reconcileDelivery(missingPath, 'del-missing-file'), 'unknown');
+});
+
+test('a Stop that wins while prompt append is pending and rejects returns cancelled instead of unavailable', async () => {
+  let rejectWrite: (error: Error) => void = () => undefined;
+  let stops = 0;
+  const streamed: string[] = [];
+  const summary = sessionSummary({ appSessionId: 'app-stop-reject', provider: 'codex' });
+  const liveSession = {
+    summary,
+    turn: new PrimaryTurnState(),
+    session: {
+      isClosed: false,
+      // eslint-disable-next-line require-yield -- must never reach stream
+      stream: async function* (prompt: string) {
+        streamed.push(prompt);
+      },
+    },
+  } as unknown as LiveSession;
+  const turnDeps: PrimaryTurnDependencies = {
+    eventFlow: { beginTurn: () => undefined, apply: () => undefined },
+    context: {
+      beginTurn: () => undefined,
+      startPolling: () => undefined,
+      stopPolling: () => undefined,
+      refresh: () => Promise.resolve(),
+    },
+    timeline: {
+      hasTranscript: () => true,
+      recordPrompt: () => new Promise<void>((_resolve, reject) => (rejectWrite = reject)),
+      announcePrompt: () => new Promise<void>((_resolve, reject) => (rejectWrite = reject)),
+      settleStreaming: () => Promise.resolve(),
+      appendStatus: () => undefined,
+      appendError: () => undefined,
+    },
+    contextTarget: () => undefined,
+    isCurrent: () => true,
+    applyDesignToolPolicy: () => Promise.resolve(true),
+    updateSummary: () => undefined,
+    emitError: () => undefined,
+  };
+  const lifecycleDeps = {
+    isShutdownStarted: () => false,
+    registry: {
+      getCanonicalSummary: (id: string) => (id === summary.appSessionId ? summary : undefined),
+      getLive: (id: string) => (id === summary.appSessionId ? liveSession : undefined),
+    },
+    applyPendingSessionSettings: () => Promise.resolve(true),
+    hasPendingInteractions: () => false,
+    hasActiveSettingsChanges: () => false,
+  } as unknown as SessionLifecycleDependencies;
+
+  const pending = deliverScheduledMessage(
+    {
+      dependencies: lifecycleDeps,
+      canResume: () => true,
+      makeRoom: () => Promise.resolve(false),
+      resume: () => Promise.resolve(liveSession),
+      stopCount: () => stops,
+      start: async (_id, text, delivery, deliveryId) => {
+        const ownership = liveSession.turn.beginTypedTurn();
+        try {
+          await runPrimaryTurn(turnDeps, liveSession, {
+            prompt: text,
+            announce: true,
+            delivery,
+            deliveryId,
+            refuseTurn: () => false,
+          });
+        } finally {
+          liveSession.turn.endTypedTurn(ownership);
+          liveSession.turn.settle();
+        }
+      },
+    },
+    summary.appSessionId,
+    'deliver me',
+    () => true,
+    'del-stop-reject',
+  );
+  await new Promise((resolve) => setImmediate(resolve));
+  stops += 1;
+  liveSession.turn.requestStop();
+  liveSession.turn.clearStop();
+  rejectWrite(new Error('transcript closed on stop'));
+
+  assert.deepEqual(await pending, { status: 'cancelled' });
+  assert.deepEqual(streamed, []);
+});
