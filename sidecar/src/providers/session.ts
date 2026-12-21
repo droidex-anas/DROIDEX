@@ -4,6 +4,7 @@ import type { NormalizedEvent } from '../normalize.js';
 import type { PersistedChildSpawnLink } from '../history.js';
 import type {
   Autonomy,
+  BotToolSet,
   ContextWindowTokens,
   DesignSystemRef,
   ChildRole,
@@ -54,6 +55,8 @@ export interface ProviderOpenInput {
   inAppMcpServers?: SdkMcpServer[];
   /** Set for a Project session; decides its harness tools, autonomy and guide. */
   projectRole?: ProjectRole['role'];
+  /** Set for a Bot session; its role decides the harness tools and sandbox. */
+  botTools?: BotToolSet;
   /** Claude's session-local PreToolUse binds each Canvas call to this turn's lease. */
   canvasActiveScope?: () => string | undefined;
   interactions: ProviderInteractions;
@@ -80,6 +83,7 @@ export interface ProviderResumeInput {
   ownedMcpServerNames?: readonly string[];
   inAppMcpServers?: SdkMcpServer[];
   projectRole?: ProjectRole['role'];
+  botTools?: BotToolSet;
   canvasActiveScope?: () => string | undefined;
   // The stored launch settings, for a provider that keeps no session file of
   // its own and therefore cannot read them back. Droid reads its own.

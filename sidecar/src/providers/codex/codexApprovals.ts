@@ -1,7 +1,7 @@
 // How DROIDEX's autonomy levels and approval cards meet Codex's approval
 // protocol: the sandbox a thread and a turn run under, the decision sent back
 // for an approval request, and the answers sent back for a mid-turn question.
-import type { Autonomy, PermissionKind, PermissionOutcome } from '@droidex/protocol';
+import type { Autonomy, BotToolRole, PermissionKind, PermissionOutcome } from '@droidex/protocol';
 import type { ProjectRole } from '../../projects/projectMcpPolicy.js';
 import { nextInteractionRequestId, type ProviderInteractions } from '../interactions.js';
 import { objectValue } from '../../values.js';
@@ -30,18 +30,25 @@ const AUTONOMY: Record<Autonomy, { approvalPolicy: AskForApproval; sandbox: Sand
   high: { approvalPolicy: 'never', sandbox: 'danger-full-access' },
 };
 
-// A Project rescue agent only reads, whatever autonomy the chat shows: it never
-// asks to leave the read-only sandbox, so nothing can approve a write.
-const RESCUE = { approvalPolicy: 'never', sandbox: 'read-only' } as const;
+/** The role a session launched with, which bounds what its autonomy can reach. */
+export type LaunchRole = ProjectRole['role'] | BotToolRole;
+
+// A Project rescue, Bot Home and a Bot reader only read, whatever autonomy the
+// chat shows: they never ask to leave the read-only sandbox, so nothing can
+// approve a write.
+const READ_ONLY = { approvalPolicy: 'never', sandbox: 'read-only' } as const;
 
 export function codexAutonomy(
   autonomy: Autonomy,
-  projectRole?: ProjectRole['role'],
+  role?: LaunchRole,
 ): {
   approvalPolicy: AskForApproval;
   sandbox: SandboxMode;
 } {
-  return projectRole === 'rescue' ? RESCUE : AUTONOMY[autonomy];
+  if (role === 'rescue' || role === 'home' || role === 'reader') return READ_ONLY;
+  // A Bot writer stays in its worktree and asks to leave it; a lower user cap still applies.
+  if (role === 'writer' && autonomy === 'high') return AUTONOMY.medium;
+  return AUTONOMY[autonomy];
 }
 
 // `thread/start` takes the coarse sandbox enum; `turn/start` takes this richer

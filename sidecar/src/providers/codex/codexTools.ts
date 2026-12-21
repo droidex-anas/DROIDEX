@@ -14,6 +14,7 @@ import { canvasToolFailure } from '../../canvas/canvasMcpValidation.js';
 import { CANVAS_MCP_SERVER_NAME } from '../../canvas/canvasMcpNames.js';
 import { PROJECT_MCP_SERVER_NAME } from '../../projects/projectMcpPolicy.js';
 import { LIBRARY_MCP_SERVER_NAME, libraryToolDisplay } from '../../library/libraryMcpPolicy.js';
+import { BOT_MCP_DESCRIPTION, BOT_MCP_SERVER_NAME } from '../../bot/botMcpServer.js';
 import type { OpenPrompts } from './codexApprovals.js';
 import type { JsonRpcId } from './appServer.js';
 
@@ -69,6 +70,7 @@ const NAMESPACE_DESCRIPTIONS = new Map([
     LIBRARY_MCP_SERVER_NAME,
     'DROIDEX Library: search and read shared memory across harnesses, record verified facts, propose standing rules, and save, search, or read versioned artifacts.',
   ],
+  [BOT_MCP_SERVER_NAME, BOT_MCP_DESCRIPTION],
 ]);
 
 function isChatTool(server: string, name: string) {

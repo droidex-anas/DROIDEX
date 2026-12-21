@@ -1043,6 +1043,8 @@ export class SessionLifecycle {
       ? {
           sessionPurpose: historical.sessionPurpose,
           ...(historical.droidProfile ? { droidProfile: historical.droidProfile } : {}),
+          // A resumed Bot session keeps its launch role's scope.
+          ...(historical.botTools ? { botTools: historical.botTools } : {}),
           reasoningEffort: historical.reasoningEffort,
           fastMode: historical.fastMode,
           contextWindowTokens: historical.contextWindowTokens,

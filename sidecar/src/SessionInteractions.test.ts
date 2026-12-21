@@ -15,6 +15,7 @@ import type { ServerEvent } from '@droidex/protocol';
 import { writeProviderConversation } from './testing/historyCharacterizationSupport.js';
 import { createSessionManagerTestContext } from './testing/sessionManagerTestContext.js';
 import { deferred } from './testing/deferred.js';
+import { botToolSet } from './bot/botMcpServer.js';
 import { sessionSummary } from './testing/sessionSummaryFixture.js';
 import {
   approvalRequests,
@@ -494,6 +495,42 @@ test('Canvas tools proceed without a card at autonomy off under either harness n
   assert.equal(card.requestId, 'canvas-canvas_remove');
   await harness.interactions.respondToApproval('design', card.requestId, 'cancel');
   assert.equal(await removal, 'cancel');
+});
+
+test('a Bot session runs only its own role tools without a card, and its gated steps are reviewed', async () => {
+  const harness = createInteractionsHarness();
+  const home = harness.addLiveSession('home');
+  home.summary.autonomy = 'high';
+  home.summary.botTools = botToolSet('home');
+  const interactions = harness.interactions.interactionsFor({ id: 'home' });
+  const ask = (serverName: string, toolName: string) =>
+    interactions.requestApproval({
+      request: {
+        appSessionId: 'home',
+        requestId: toolName,
+        kind: 'mcp',
+        canAlwaysAllow: true,
+        title: toolName,
+        detail: '{}',
+        raw: {},
+      },
+      confirmationType: 'mcp_tool',
+      mcpTools: [{ serverName, toolName }],
+    });
+  assert.equal(await ask('droidex-bot', 'item_save'), 'proceed_once');
+  // A child's tool and an ordinary chat tool are not Home's, even at Full access.
+  void ask('droidex-bot', 'report');
+  void ask('droidex-sessions', 'session_list');
+  assert.deepEqual(
+    approvalRequests(harness.emitted).map((event) => event.request.requestId),
+    ['report', 'session_list'],
+  );
+
+  const merge = permissionInput('merge', 'gh pr merge 7');
+  assert.equal(interactions.requiresApprovalReview?.('exec', merge), true);
+  harness.addLiveSession('chat');
+  const ordinary = harness.interactions.interactionsFor({ id: 'chat' });
+  assert.equal(ordinary.requiresApprovalReview?.('exec', merge), false);
 });
 
 // SessionManager wiring: the module tests above own settlement rules; these

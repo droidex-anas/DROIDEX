@@ -6,6 +6,7 @@ import type { SdkMcpServer } from '@factory/droid-sdk/node';
 import { CANVAS_MCP_SERVER_NAME } from '../../canvas/canvasMcpNames.js';
 import type {
   Autonomy,
+  BotToolSet,
   DesignSystemRef,
   SessionPurpose,
   SessionSummary,
@@ -29,7 +30,13 @@ import {
   type AppServerClient,
   type CodexConfig,
 } from './appServer.js';
-import { codexAutonomy, codexSandboxPolicy, OpenPrompts } from './codexApprovals.js';
+import {
+  codexAutonomy,
+  codexSandboxPolicy,
+  OpenPrompts,
+  type LaunchRole,
+} from './codexApprovals.js';
+import { botToolRole, botToolSet } from '../../bot/botMcpServer.js';
 import { CodexCatalog } from './codexCatalog.js';
 import { isCodexHarnessProcess } from './codexHarnessProcesses.js';
 import { sessionGuidance } from '../../sessionGuidance.js';
@@ -70,6 +77,7 @@ export interface CodexSessionInput {
   sessionPurpose?: SessionPurpose;
   appDesignSystem?: DesignSystemRef;
   projectRole?: ProjectRole['role'];
+  botTools?: BotToolSet;
   systemPromptAppend?: string;
   disableNativeMemory?: boolean;
   model: ProviderModelSettings;
@@ -138,7 +146,8 @@ export class CodexSession implements ProviderSession {
   private effortCleared = false;
   private readonly prompts: OpenPrompts;
   private readonly tools: CodexToolBridge;
-  private readonly projectRole?: ProjectRole['role'];
+  private readonly role?: LaunchRole;
+  private readonly botTools?: BotToolSet;
   private readonly backgroundListeners = new Set<(event: NormalizedEvent) => void>();
   private readonly heldBackgroundEvents: NormalizedEvent[] = [];
   private readonly delegatedListeners = new Set<
@@ -168,7 +177,8 @@ export class CodexSession implements ProviderSession {
     this.client = input.client;
     this.usage = new CodexRateLimits(this.client, input.onUsage);
     this.cwd = input.cwd;
-    this.projectRole = input.projectRole;
+    this.role = botToolRole(input.botTools) ?? input.projectRole;
+    this.botTools = input.botTools;
     const trimmedTitle = input.title?.trim();
     this.initialTitle = trimmedTitle && trimmedTitle.length > 0 ? trimmedTitle : undefined;
     this.disableNativeMemory = input.disableNativeMemory === true;
@@ -280,18 +290,26 @@ export class CodexSession implements ProviderSession {
   // Typed turns carry settings on turn/start; voice applies them before
   // connecting, so opening needs no extra settings acknowledgement.
   async open(resumeId?: string): Promise<void> {
+    // Codex keeps the tools a thread declared at start, so a Bot thread whose
+    // tool set has changed since would run with tools DROIDEX no longer serves.
+    const botRole = botToolRole(this.botTools);
+    if (this.botTools && botRole && this.botTools !== botToolSet(botRole))
+      throw new Error(
+        `This Bot ${botRole} thread declared tools ${this.botTools}, but DROIDEX now serves ${botToolSet(botRole)}, so it was not opened.`,
+      );
+    const contained = this.role === 'rescue' || botRole !== undefined;
     const config = await effectiveConfig(this.client, this.cwd);
-    // A rescue must not open with servers it could not see to turn off.
-    if (!config && this.projectRole === 'rescue')
-      throw new Error('Codex could not read its config here, so the rescue was not started.');
+    // A contained session must not open with servers it could not see to turn off.
+    if (!config && contained)
+      throw new Error('Codex could not read its config here, so the session was not started.');
     const developerInstructions = this.developerInstructions(config, resumeId !== undefined);
-    const { approvalPolicy, sandbox } = codexAutonomy(this.autonomy, this.projectRole);
+    const { approvalPolicy, sandbox } = codexAutonomy(this.autonomy, this.role);
     const settings = {
       cwd: this.cwd,
       approvalPolicy,
       sandbox,
       // Given again on resume too: Codex applies config overrides per load.
-      ...outsideServersOff(config, this.projectRole === 'rescue'),
+      ...outsideServersOff(config, contained),
       // Given again on resume: Codex keeps the tools with the thread but not
       // this override, so a resumed chat would lose it at compaction.
       ...(developerInstructions ? { developerInstructions } : {}),
@@ -453,7 +471,7 @@ export class CodexSession implements ProviderSession {
             'turn/start',
             turnStartParams(threadId, prompt, mentions, {
               autonomy,
-              projectRole: this.projectRole,
+              role: this.role,
               model: this.model,
               ...(this.threadModel ? { threadModel: this.threadModel } : {}),
             }),
@@ -587,7 +605,7 @@ export class CodexSession implements ProviderSession {
     // leaving the field out keeps whatever it had.
     const effort = reasoningEffort ?? (this.effortCleared ? null : undefined);
     this.permissions.requireOpen();
-    const { approvalPolicy, sandbox } = codexAutonomy(autonomy, this.projectRole);
+    const { approvalPolicy, sandbox } = codexAutonomy(autonomy, this.role);
     // A failed hang-up leaves Codex holding the conversation, so once voice has
     // started, every escalation can still reach a handoff.
     if (this.voice.isLive() || this.delegatedAutonomyCeiling !== undefined) {

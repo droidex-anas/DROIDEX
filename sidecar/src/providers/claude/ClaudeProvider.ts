@@ -319,6 +319,7 @@ function claudeSessionInput(
     interactionMode: input.interactionMode ?? 'auto',
     sessionPurpose: input.sessionPurpose,
     projectRole: input.projectRole,
+    botTools: input.botTools,
     appDesignSystem: input.appDesignSystem,
     ...(input.systemPromptAppend ? { systemPromptAppend: input.systemPromptAppend } : {}),
     ...(input.extraEnv ? { extraEnv: input.extraEnv } : {}),
