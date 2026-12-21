@@ -228,17 +228,21 @@ function launchSettings(settings: FactoryDefaultSettings): SessionFileLaunchSett
   };
 }
 
-// A Bot session file names its role. One whose record does not add up is not
-// listed, so it can never be resumed as a plain chat.
+// A Bot session file names its role. One whose record does not add up, read
+// as written, is not listed, so it can never be resumed as a plain chat.
 function botOwnership(
   start: StoredSessionStart,
 ): Partial<Pick<SessionSummary, 'sessionPurpose' | 'startedBy' | 'botTools'>> | null {
-  if (start.botTools === undefined && start.startedBy === undefined) return {};
-  if (!isBotToolSet(start.botTools)) return null;
+  const { botTools, startedBy } = start;
+  const sessionPurpose: SessionSummary['sessionPurpose'] =
+    start.sessionPurpose === 'bot' ? 'bot' : 'chat';
+  if (sessionPurpose === 'chat' && botTools === undefined && startedBy === undefined) return {};
+  if (startedBy !== undefined && !isBotStarter(startedBy)) return null;
+  if (botTools !== undefined && !isBotToolSet(botTools)) return null;
   const ownership = {
-    sessionPurpose: start.botTools.startsWith('home-') ? ('bot' as const) : ('chat' as const),
-    ...(isBotStarter(start.startedBy) ? { startedBy: start.startedBy } : {}),
-    botTools: start.botTools,
+    sessionPurpose,
+    ...(startedBy ? { startedBy } : {}),
+    ...(botTools ? { botTools } : {}),
   };
   return botSessionMetadataValid(ownership) ? ownership : null;
 }

@@ -394,6 +394,37 @@ test('Home settings reset effort alone and keep each field outcome after settlin
     settled({ requestId: 'r1', changes, fields: { modelId: { state: 'applied' } } }),
     false,
   );
+
+  const firstReceipt = (outcome: object) =>
+    serverWireMessage(
+      overTheWire({
+        type: 'bot.home.settings',
+        requestId: 'r1',
+        fields: { login: outcome, modelId: outcome },
+      }),
+    );
+  assert.notEqual(firstReceipt({ state: 'pending' }), null);
+  assert.notEqual(firstReceipt({ state: 'rejected', reason: 'Codex is not signed in.' }), null);
+});
+
+test('a settled reply names how the decision settled, and an open one is refused', () => {
+  const settled = (patch: object) =>
+    serverWireMessage(
+      overTheWire({
+        type: 'bot.decision.settled',
+        requestId: 'r1',
+        seq: 11,
+        decision: { ...decision, revision: 3, ...patch },
+      }),
+    );
+  const deferred = {
+    state: 'deferred',
+    settlement: { by: 'user', choice: { kind: 'later' }, at: 10 },
+  };
+  assert.notEqual(settled(deferred), null);
+  assert.equal(settled({}), null);
+  assert.equal(settled({ ...deferred, state: 'open' }), null);
+  assert.equal(settled({ ...deferred, state: 'approved' }), null);
 });
 
 test('a decision view never carries the durable record', () => {

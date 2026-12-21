@@ -536,12 +536,20 @@ const botResultSchema = z.discriminatedUnion('ok', [
 
 const fileOpenedBase = { type: z.literal('bot.files.opened'), ...reply, ref: botFileRefSchema };
 
-/** The decision as settling left it, replayed unchanged for a repeated request. */
+/**
+ * The decision as settling left it, replayed unchanged for a repeated request:
+ * deferred by `later`, otherwise denied by `deny` or approved by any other choice.
+ */
 export const botDecisionSettledSchema = z.object({
   type: z.literal('bot.decision.settled'),
   ...reply,
   seq: nonNegInt,
-  decision: botDecisionViewSchema,
+  decision: botDecisionViewSchema.refine(({ state, settlement }) => {
+    if (!settlement) return false;
+    const { kind } = settlement.choice;
+    if (kind === 'later') return state === 'deferred';
+    return state === (kind === 'deny' ? 'denied' : 'approved');
+  }),
 });
 
 /** Replies to `bot.*` commands, sent straight to the client that asked. */
@@ -562,7 +570,8 @@ export const botReplyTable = {
     type: z.literal('bot.home.settings'),
     ...reply,
     fields: homeSettingFieldsSchema,
-    confirmed: botHomeSettingsSchema,
+    /** Absent until Home's first settings are confirmed. */
+    confirmed: botHomeSettingsSchema.optional(),
   }),
   'bot.activity.rows': z.object({
     type: z.literal('bot.activity.rows'),

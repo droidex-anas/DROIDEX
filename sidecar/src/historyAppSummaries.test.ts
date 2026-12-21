@@ -180,7 +180,14 @@ test('Bot Home and children restart whole, and a file with half a Bot record is 
   const child = bot('bot-child', { startedBy, botTools: 'writer-3f9a1c2e' });
   const fileOnly = bot('bot-file-child', { startedBy, botTools: 'reader-3f9a1c2e' });
   const halfRecord = bot('bot-half', { botTools: 'reader-3f9a1c2e' });
-  for (const session of [home, child, fileOnly, halfRecord]) {
+  const homeWithoutTools = bot('bot-home-no-tools', { sessionPurpose: 'bot' });
+  const homeWithBadStarter = bot('bot-home-bad-starter', {
+    sessionPurpose: 'bot',
+    botTools: 'home-0b1c2d3e',
+    startedBy: { by: 'bot', botId: 'bot-1' } as unknown as SessionSummary['startedBy'],
+  });
+  const broken = [halfRecord, homeWithoutTools, homeWithBadStarter];
+  for (const session of [home, child, fileOnly, ...broken]) {
     const file = new ProviderTranscriptFile(session.appSessionId, () => session);
     await file.appendPrompt('Fix the auth test');
     await file.flush();
@@ -199,7 +206,7 @@ test('Bot Home and children restart whole, and a file with half a Bot record is 
     );
     assert.equal(isServerEvent({ type: 'session.updated', session: row }), true);
   }
-  assert.equal(restored.has('bot-half'), false);
+  for (const { appSessionId } of broken) assert.equal(restored.has(appSessionId), false);
 });
 
 test('profile bindings survive restart and provider replacement and cannot switch accounts', () => {

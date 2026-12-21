@@ -410,6 +410,7 @@ function headLine(summary: SessionSummary): ProviderSessionStart {
     ...(summary.resumeId ? { resumeId: summary.resumeId } : {}),
     ...(summary.canvasTools ? { canvasTools: summary.canvasTools } : {}),
     ...(summary.projectTools ? { projectTools: summary.projectTools } : {}),
+    ...(summary.sessionPurpose === 'bot' ? { sessionPurpose: 'bot' } : {}),
     ...(summary.botTools ? { botTools: summary.botTools } : {}),
     ...(summary.startedBy?.by === 'bot' ? { startedBy: summary.startedBy } : {}),
     ...(summary.modelId ? { modelId: summary.modelId } : {}),
