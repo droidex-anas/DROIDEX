@@ -336,8 +336,9 @@ export type ServeBotSession = (appSessionId: string, role: BotToolRole) => BotSe
  * else, no in-app chat, automation, Library, browser or Canvas server, and none
  * the user configured. A Bot chat that lost its role is refused rather than
  * opened with ordinary tools, and a chat Bot refuses to serve (no Bot running,
- * or a Home segment no longer active) does not open. Only Claude Code and Codex
- * contain a Bot role so far.
+ * or a Home segment no longer active) does not open. Claude Code, Codex and
+ * Droid contain a Bot role; Droid's provider refuses the roles it cannot
+ * (droidBotContainment.ts).
  */
 export async function startBotSessionMcp(
   ref: { id: string; botTools?: BotToolSet; isCurrent?: () => boolean },
@@ -353,8 +354,8 @@ export async function startBotSessionMcp(
     throw new Error(
       'This Bot child uses a different tool set. Open a new assignment with the current tools.',
     );
-  if (kind !== 'claude' && kind !== 'codex')
-    throw new Error(`A Bot chat runs on Claude Code or Codex, not ${kind}.`);
+  if (kind !== 'claude' && kind !== 'codex' && kind !== 'droid')
+    throw new Error(`A Bot chat runs on Claude Code, Codex or Droid, not ${kind}.`);
   if (!serve) throw new Error('Bot is not running, so this Bot chat was not opened.');
   const { guidance, handlers, validateWorkspace } = serve(ref.id, role);
   const requireRuntime = () => {

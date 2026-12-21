@@ -21,6 +21,7 @@ import { droidInteractionHandlers } from './droidInteractions.js';
 import { readFactoryUsage } from './factoryUsage.js';
 import { DroidProviderSession, droidSessionOf } from './DroidProviderSession.js';
 import { requireAltDroidModel } from './droidModels.js';
+import { containDroidBotSession, droidBotEnvironment } from './droidBotContainment.js';
 
 export class DroidProvider implements Provider {
   readonly kind = 'droid' as const;
@@ -47,8 +48,13 @@ export class DroidProvider implements Provider {
     systemPromptAppend,
     droidProfile,
     projectRole,
-    extraEnv,
+    botTools,
+    extraEnv: launchEnv,
   }: ProviderOpenInput): Promise<ProviderSession> {
+    const botEnv = droidBotEnvironment(botTools, cwd, droidProfile);
+    const extraEnv = botEnv ? { ...launchEnv, ...botEnv } : launchEnv;
+    // A Bot session never runs a step unasked.
+    if (botEnv) autonomy = 'off';
     const sessionAppend = droidSessionAppend(systemPromptAppend, extraEnv?.DROIDEX_OUTPUTS);
     const guidance = sessionGuidance(sessionPurpose, appDesignSystem, projectRole);
     // Ordinary chats adopt Droid's id; queued threads bring their own. The daemon
@@ -99,7 +105,8 @@ export class DroidProvider implements Provider {
         ])
           if (model) requireAltDroidModel(session, model, droidProfile);
       } else this.onAvailableModels(session.initResult.availableModels ?? []);
-      if (projectRole === 'lead' || projectRole === 'rescue')
+      if (botEnv) await containDroidBotSession(session, botEnv);
+      else if (projectRole === 'lead' || projectRole === 'rescue')
         await removeBuiltInTools(session, projectRole);
       ref.id = appSessionId ?? session.sessionId;
       if (title?.trim()) {
@@ -131,9 +138,13 @@ export class DroidProvider implements Provider {
       systemPromptAppend,
       droidProfile,
       projectRole,
-      extraEnv,
+      botTools,
+      extraEnv: launchEnv,
     }: ProviderResumeInput,
   ): Promise<ProviderSession> {
+    const botEnv = droidBotEnvironment(botTools, cwd, droidProfile);
+    const extraEnv = botEnv ? { ...launchEnv, ...botEnv } : launchEnv;
+    if (botEnv) autonomy = 'off';
     const sessionAppend = droidSessionAppend(systemPromptAppend, extraEnv?.DROIDEX_OUTPUTS);
     // Droid resumes by session id, so the generic resume handle is not needed.
     let providerSession: DroidProviderSession | undefined = undefined;
@@ -175,7 +186,8 @@ export class DroidProvider implements Provider {
       await providerSession.setAutonomy(
         autonomy ?? normalizeAutonomy(session.initResult.settings.autonomyLevel) ?? 'off',
       );
-      if (projectRole === 'lead' || projectRole === 'rescue')
+      if (botEnv) await containDroidBotSession(session, botEnv);
+      else if (projectRole === 'lead' || projectRole === 'rescue')
         await removeBuiltInTools(session, projectRole);
       return providerSession;
     } catch (error) {

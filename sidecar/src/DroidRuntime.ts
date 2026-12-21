@@ -117,6 +117,7 @@ export interface FactoryRuntime {
   createSession(options: CreateRuntimeSessionOptions): Promise<FactorySession>;
   loadSession(providerSessionId: string, handlers?: RuntimeHandlers): Promise<FactorySession>;
   readContextBreakdown(session: FactorySession): Promise<unknown>;
+  readCoreModelId(droidProfile?: DroidProfile): Promise<string | undefined>;
   processIdOf(session: FactorySession): number | undefined;
   isProcessAlive(session: FactorySession): boolean;
   // Hears the daemon end outside close(), after which every request fails.
@@ -709,6 +710,15 @@ export class DroidRuntime implements FactoryRuntime {
     } catch {
       return undefined;
     }
+  }
+
+  // The Droid Core model a login falls back to when Standard runs out: its own
+  // choice, else Factory's default. Only the daemon knows the latter; the model
+  // catalog carries no tier.
+  async readCoreModelId(droidProfile?: DroidProfile): Promise<string | undefined> {
+    const host = await this.getDaemon(droidProfile);
+    const settings = await host.controller.getDefaultSettings();
+    return settings.droidCoreModel ?? settings.droidCoreModelFallback;
   }
 
   // Sessions multiplex on a shared daemon process; returning undefined prevents
