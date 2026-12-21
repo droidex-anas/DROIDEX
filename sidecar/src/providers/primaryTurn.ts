@@ -189,6 +189,7 @@ export async function runPrimaryTurn(
     // A typed prompt keeps its row and queue reservation, and waits for that
     // turn's final rows before sending.
     let started = false;
+    const streamExit = { refused: false, early: false };
     for (;;) {
       if (!canDispatch()) {
         context.stopPolling();
@@ -214,21 +215,31 @@ export async function runPrimaryTurn(
         mentions,
         request.autoFix,
         (signal) => {
-          if (!canDispatch(signal)) return false;
+          if (!canDispatch(signal)) {
+            streamExit.refused = true;
+            return false;
+          }
           if (!liveSession.turn.delegatedTurnSettled) {
             delegatedTurn = liveSession.turn.delegatedTurn;
             if (ownership) ownership.autoFix = request.autoFix;
             return true;
           }
-          if (delivery) decline('stale');
-          else attempt.retry = true;
+          if (delivery) {
+            streamExit.refused = true;
+            decline('stale');
+          } else {
+            attempt.retry = true;
+          }
           return false;
         },
       )) {
         // Only provider-backed events prove the runtime accepted the prompt;
         // local adapter status notices before native output must not.
         if (isProviderAck(normalized)) await acceptDelivery();
-        if (!isCurrent()) break;
+        if (!isCurrent()) {
+          streamExit.early = true;
+          break;
+        }
         // Codex can end this turn and start one of its own in the same batch.
         // Once any turn has begun since this one, this turn's end is stale: the
         // source is that turn's, and whoever finishes last closes it.
@@ -244,12 +255,13 @@ export async function runPrimaryTurn(
       }
       if (!attempt.retry) break;
     }
-    if (ownership?.refused) {
+    if (ownership?.refused || streamExit.refused || streamExit.early || !isCurrent()) {
       context.stopPolling();
       return;
     }
-    // A dispatched stream that ends without a single event still ran to completion.
-    await acceptDelivery();
+    // Receipted deliveries require an explicit provider-backed acknowledgement;
+    // non-receipted streams that finish without events still ran to completion.
+    if (!deliveryId) await acceptDelivery();
   } catch (err) {
     turnError = err;
   } finally {
