@@ -12,11 +12,13 @@ import {
   type BotToolRole,
   type BotToolSet,
   type PermissionKind,
+  type ProviderKind,
 } from '@droidex/protocol';
 import { autonomySchema, botLoginSchema, reasoningEffortSchema } from '@droidex/protocol/wire';
 
 import { normalizeMcpServerName, splitNamespacedTool } from '../automations/permissionPolicy.js';
 import { RawArgsMcpServer, toolInputFailure } from '../mcpToolUtils.js';
+import type { StartedLocalMcpResources } from '../SessionLifecycle.js';
 import { objectValue } from '../values.js';
 
 // Every Bot role's full tool declarations. Codex freezes a thread's tools at
@@ -294,6 +296,30 @@ export function createBotMcpServer(
       ? `${toolName} is a Bot Home tool; this chat is a Bot ${role} child.`
       : `Unknown Bot tool "${toolName}".`,
   );
+}
+
+/**
+ * Starts the one server a Bot session gets: its role's Bot tools and nothing
+ * else, no in-app chat, automation, Library, browser or Canvas server, and none
+ * the user configured. A Bot chat that lost its role is refused rather than
+ * opened with ordinary tools. Only Claude Code and Codex contain a Bot role so far.
+ */
+export async function startBotSessionMcp(
+  botTools: BotToolSet | undefined,
+  kind: ProviderKind,
+  startListeners: (servers: SdkMcpServer[]) => Promise<StartedLocalMcpResources>,
+): Promise<StartedLocalMcpResources> {
+  if (!botTools) throw new Error('This Bot chat has no Bot role, so it was not opened.');
+  const role = botToolRole(botTools);
+  if (!role) throw new Error(`Unknown Bot tool set ${botTools}.`);
+  if (kind !== 'claude' && kind !== 'codex')
+    throw new Error(`A Bot chat runs on Claude Code or Codex, not ${kind}.`);
+  const server = createBotMcpServer(role);
+  const started =
+    kind === 'codex'
+      ? { servers: [], configs: [], inAppServers: [server] }
+      : await startListeners([server]);
+  return { ...started, botTools };
 }
 
 // The codes are the Bot result codes; a handler that threw has none.

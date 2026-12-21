@@ -26,7 +26,6 @@ import { isRecord, OUTSIDE_CHATS_SERVER, OUTSIDE_SECRETS_SERVER } from '@droidex
 import type {
   AutomationBridgeCommand,
   BotCommand,
-  BotToolSet,
   CanvasCommand,
   LibraryCommand,
   ProjectCommand,
@@ -2414,14 +2413,14 @@ export class SessionManager {
   }
 
   private async startLocalMcpServers(
-    ref: ProjectSessionRef & { purpose?: SessionPurpose; botTools?: BotToolSet },
+    ref: ProjectSessionRef & Pick<SessionSummary, 'botTools'> & { purpose?: SessionPurpose },
     kind: ProviderKind,
     cwd?: string,
   ): Promise<StartedLocalMcpResources> {
-    if (ref.botTools) return this.startBotMcpServer(ref.botTools, kind);
-    // A Bot chat that lost its role must not open with ordinary tools.
-    if (ref.id && this.isBotSession(ref.id))
-      throw new Error('This Bot chat has no Bot role, so it was not opened.');
+    if (ref.botTools || (ref.id && this.isBotSession(ref.id))) {
+      const { startBotSessionMcp } = await import('./bot/botMcpServer.js');
+      return startBotSessionMcp(ref.botTools, kind, (servers) => this.startListeners(servers, []));
+    }
     const project = await this.projectTools?.serve(ref);
     if (project) {
       const mcp = await this.startProjectMcpServers(
@@ -2511,25 +2510,6 @@ export class SessionManager {
       );
     }
     return this.startListeners(servers, this.configuredMcpServers(cwd));
-  }
-
-  /**
-   * A Bot session gets its role's Bot tools and nothing else: no in-app chat,
-   * automation, Library, browser or Canvas server, and none the user configured.
-   * Only Claude Code and Codex contain a Bot role so far.
-   */
-  private async startBotMcpServer(
-    botTools: BotToolSet,
-    kind: ProviderKind,
-  ): Promise<StartedLocalMcpResources> {
-    const { botToolRole, createBotMcpServer } = await import('./bot/botMcpServer.js');
-    const role = botToolRole(botTools);
-    if (!role) throw new Error(`Unknown Bot tool set ${botTools}.`);
-    if (kind !== 'claude' && kind !== 'codex')
-      throw new Error(`A Bot chat runs on Claude Code or Codex, not ${kind}.`);
-    const server = createBotMcpServer(role);
-    if (kind === 'codex') return { servers: [], configs: [], inAppServers: [server], botTools };
-    return { ...(await this.startListeners([server], [])), botTools };
   }
 
   /**
