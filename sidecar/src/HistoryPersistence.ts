@@ -190,11 +190,15 @@ export class HistoryPersistence {
     return this.core.appSessionIds();
   }
 
-  async searchSessions(query: string, isStale?: () => boolean): Promise<HistorySearchReply> {
+  async searchSessions(
+    query: string,
+    isStale?: () => boolean,
+    hidden: readonly string[] = [],
+  ): Promise<HistorySearchReply> {
     this.pauseBackgroundIndexing();
     if (isStale?.()) return { results: [], indexingIncomplete: false };
     const runtimeAliases = searchAliases(this.runtimeSummaries.values());
-    const reply = await this.withSearchClient((client) => client.search(query));
+    const reply = await this.withSearchClient((client) => client.search(query, hidden));
     if (isStale?.()) return { results: [], indexingIncomplete: reply.indexingIncomplete };
     for (const [providerSessionId, appSessionId] of searchAliases(this.runtimeSummaries.values())) {
       runtimeAliases.set(providerSessionId, appSessionId);

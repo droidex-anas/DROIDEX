@@ -32,6 +32,7 @@ import { UsageSessionQueue } from './usage/usageSessionQueue.js';
 import { requestFactoryApiKey } from './factoryApiKeyHandoff.js';
 import { errMsg } from './errors.js';
 import { LibraryService } from './library/LibraryService.js';
+import { ordinaryEvent } from './ownedSession.js';
 import { captureRecentHistory } from './library/libraryHistory.js';
 import { buildAgentImportPrompt, createLibraryCommandHandler } from './library/libraryBridge.js';
 import {
@@ -155,6 +156,7 @@ const server = startBridgeServer({
   onCommand: async (command, pageId, reply) => {
     if (await handleLibraryCommand(command, reply)) return;
     if (await handleProjectCommand(command)) return;
+    await manager.refuseBotTarget(command);
     if (await handleCanvasCommand(command, pageId)) return;
     if (
       command.type.startsWith('automations.') &&
@@ -167,6 +169,7 @@ const server = startBridgeServer({
     ...(await manager.runtimeSnapshot()),
     prAutoFixWatches: prAutoFix.snapshot(),
   }),
+  visibleEvent: (event) => ordinaryEvent(event, (id) => manager.isBotSession(id)),
   onWindowConnected: () => {
     manager.windowConnected();
     server.broadcast({ type: 'pr_autofix.snapshot', prAutoFixWatches: prAutoFix.snapshot() });
@@ -195,9 +198,10 @@ const canvasTurns = new CanvasTurns(
   (appSessionId) => canvasStorage.workspace?.attachedCanvasId(appSessionId) ?? null,
 );
 
+// Bot chats are refused until the Bot delivers their PR fixes itself.
 function watchFolder(id: string) {
   const summary = manager.sessionSummary(id);
-  if (summary?.appSessionId !== id) return null;
+  if (summary?.appSessionId !== id || manager.isBotSession(id)) return null;
   if (
     openProjects &&
     (summary.projectTools || openProjects.hasSession(id)) &&
@@ -213,6 +217,7 @@ function reconcileWatches() {
 }
 const prAutoFix = new PrAutoFixService(new PrAutoFixStore(droidexUserDataDir()), {
   cwd: watchFolder,
+  isBotSession: (id) => manager.isBotSession(id),
   canRunOutsideWatch: (id, clientId) =>
     manager.canRunOutsideWatch(id, clientId, (client) => outsideSecrets.chatCap(client)),
   emit: (event) => {
@@ -222,7 +227,8 @@ const prAutoFix = new PrAutoFixService(new PrAutoFixStore(droidexUserDataDir()),
     const { projects, runtime } = await loadProjectRuntime();
     const summary = manager.sessionSummary(id);
     if (!current() || shuttingDown) return { status: 'cancelled' };
-    if (summary?.appSessionId !== id) return { status: 'unavailable', error: 'Chat unavailable.' };
+    if (summary?.appSessionId !== id || manager.isBotSession(id))
+      return { status: 'unavailable', error: 'Chat unavailable.' };
     if (projects.hasSession(id) || summary.projectTools)
       return runtime.autoFix(id, prompt, current);
     if (!manager.canOpenInBackground(id))

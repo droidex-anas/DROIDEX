@@ -65,7 +65,7 @@ export class ReportBack {
       | 'canOpenInBackground'
       | 'deliver'
       | 'note'
-      | 'isProjectSession'
+      | 'isOwnedSession'
     >,
     private readonly path: string,
   ) {}
@@ -225,8 +225,8 @@ export class ReportBack {
       starter?.by === 'chat' &&
       starter.reportBack &&
       starter.appSessionId === target &&
-      !this.host.isProjectSession(id) &&
-      !this.host.isProjectSession(target)
+      !this.host.isOwnedSession(id) &&
+      !this.host.isOwnedSession(target)
     );
   }
 

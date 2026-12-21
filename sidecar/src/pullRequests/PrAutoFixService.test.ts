@@ -68,6 +68,7 @@ async function fixture(
   const prompts: string[] = [];
   const state = {
     target: id,
+    botIds: new Set<string>(),
     busy: false,
     unknown: false,
     offline: false,
@@ -83,6 +84,7 @@ async function fixture(
       new PrAutoFixStore(dir),
       {
         cwd: () => dir,
+        isBotSession: (target) => state.botIds.has(target),
         canRunOutsideWatch,
         emit: () => {},
         async deliver(target, prompt, current) {
@@ -668,6 +670,42 @@ test('settled watches poll every three minutes, pending checks every minute, dis
   assert.equal(p.prompts.length, 0);
 });
 
+test('a chat the Bot now owns keeps its watch out of reach: not shown, polled or changed', async (t) => {
+  const p = await fixture(t);
+  await p.service.set(enable);
+  const reads = p.state.reads;
+  p.state.botIds.add(id);
+  assert.equal(p.service.status(id), null);
+  assert.deepEqual(p.service.snapshot(), []);
+  assert.equal(await p.service.check(id), null);
+  assert.equal(p.state.reads, reads);
+  await assert.rejects(p.service.set({ ...enable, enabled: false }), /Bot manages this chat/);
+});
+
+test('a poll in flight and a claim from another chat leave a watch alone once the Bot owns its chat', async (t) => {
+  const p = await fixture(t);
+  await p.service.set(enable);
+  const checkedAt = p.service.status(id)?.lastCheckedAt;
+  const read = deferred();
+  p.state.beforeRead = read.promise;
+  p.view.statusCheckRollup = [failure];
+  const reads = p.state.reads;
+  const polling = p.service.check(id);
+  while (p.state.reads === reads) await new Promise(setImmediate);
+  p.state.botIds.add(id);
+  read.resolve();
+  await polling;
+
+  p.state.target = 'other';
+  await p.service.set({ ...enable, appSessionId: 'other' });
+  p.state.botIds.clear();
+  const watch = p.service.status(id);
+  assert.ok(watch);
+  assert.equal(watch.enabled, true);
+  assert.equal(watch.lastCheckedAt, checkedAt);
+  assert.equal(watch.wakesUsed, 0);
+});
+
 test('unreadable watch data cannot crash startup or get overwritten by a new watch', async (t) => {
   const dir = await mkdtemp(join(tmpdir(), 'pr-watch-invalid-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
@@ -677,6 +715,7 @@ test('unreadable watch data cannot crash startup or get overwritten by a new wat
     new PrAutoFixStore(dir),
     {
       cwd: () => dir,
+      isBotSession: () => false,
       emit: () => {},
       canRunOutsideWatch: () => assert.fail('No outside watch'),
       deliver: async () => assert.fail('No delivery'),

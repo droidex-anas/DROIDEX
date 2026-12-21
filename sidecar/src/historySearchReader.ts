@@ -59,12 +59,16 @@ export class HistorySearchReader {
     `);
   }
 
-  search(query: string, isStale?: () => boolean): SessionSearchResult[] {
+  search(
+    query: string,
+    isStale?: () => boolean,
+    hidden: readonly string[] = [],
+  ): SessionSearchResult[] {
     const queryLower = query.trim().toLowerCase();
     if (Array.from(queryLower).length < MIN_FTS_QUERY_LENGTH || isStale?.()) return [];
     const matchQuery = buildTrigramMatchQuery(queryLower);
     if (!matchQuery) return [];
-    const grouped = this.collectMatches(matchQuery, queryLower, isStale);
+    const grouped = this.collectMatches(matchQuery, queryLower, new Set(hidden), isStale);
     if (!grouped) return [];
     return formatSearchResults(grouped);
   }
@@ -72,6 +76,7 @@ export class HistorySearchReader {
   private collectMatches(
     matchQuery: string,
     queryLower: string,
+    hidden: ReadonlySet<string>,
     isStale?: () => boolean,
   ): Map<string, GroupedSearchResult> | null {
     const identities = this.currentCanonicalIdentities();
@@ -94,7 +99,8 @@ export class HistorySearchReader {
         break;
       }
       activeProvider = parsed.providerSessionId;
-      this.addSearchRow(grouped, identities, parsed, queryLower);
+      if (!isHidden(parsed.providerSessionId, identities, hidden))
+        this.addSearchRow(grouped, identities, parsed, queryLower);
     }
     return grouped;
   }
@@ -143,6 +149,16 @@ export class HistorySearchReader {
     this.cachedIdentities = identities;
     return identities;
   }
+}
+
+/** A session ordinary search leaves out, such as a Bot chat, by its provider or app id. */
+function isHidden(
+  providerSessionId: string,
+  identities: Map<string, CanonicalSessionIdentity>,
+  hidden: ReadonlySet<string>,
+): boolean {
+  const appSessionId = identities.get(providerSessionId)?.appSessionId ?? providerSessionId;
+  return hidden.has(providerSessionId) || hidden.has(appSessionId);
 }
 
 function shouldStopAfterProvider(

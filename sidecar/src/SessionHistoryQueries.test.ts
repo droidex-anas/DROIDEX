@@ -11,6 +11,8 @@ function createQueries(
   const queries = new SessionHistoryQueries({
     searchSessions,
     resolveSummary: () => undefined,
+    isBotSession: () => false,
+    botSessionAliases: () => [],
     whenBootReconciled: () => Promise.resolve(),
     nativeSessionLookup: () => () => undefined,
     indexSessionFiles: () => Promise.resolve(),
