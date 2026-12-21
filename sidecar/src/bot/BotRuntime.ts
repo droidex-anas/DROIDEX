@@ -11,7 +11,7 @@ import {
 import type { AutomationDeliveryReceipt } from '../automations/types.js';
 import { droidexUserDataDir } from '../droidexPaths.js';
 import { errMsg } from '../errors.js';
-import { storedSessionChain, sessionFilePath } from '../history.js';
+import { storedProviderSessionIds, sessionFilePath } from '../history.js';
 import { codexBotSignedIn } from '../providers/codex/CodexProvider.js';
 import { reconcileDelivery, type DeliveryReconciliation } from '../sessionAutomationDelivery.js';
 import type { AutomaticSessionLaunch, SessionCreateCommand } from '../SessionLifecycle.js';
@@ -92,7 +92,8 @@ async function reconcileSegment(
   deliveryId: string,
 ): Promise<DeliveryReconciliation> {
   const current = manager.sessionSummary(appSessionId)?.providerSessionId ?? appSessionId;
-  const chain = storedSessionChain(appSessionId, current).map((id) => ({
+  const providerIds = storedProviderSessionIds(appSessionId, current);
+  const chain = [...new Set([appSessionId, ...providerIds])].map((id) => ({
     id,
     path: sessionFilePath(id),
   }));
@@ -100,11 +101,8 @@ async function reconcileSegment(
   if (paths.length === 0) {
     return manager.isBotSession(appSessionId) ? 'unknown' : 'not-delivered';
   }
-  // The app id names a transcript only when it is the current one; a missing provider transcript may have held the delivery.
-  const newest = chain.at(-1)?.id;
-  if (chain.some(({ id, path }) => !path && (id !== appSessionId || id === newest))) {
-    return 'unknown';
-  }
+  // The app id may name no transcript, unless the row also records it as a provider id; a missing provider transcript may have held the delivery.
+  if (chain.some(({ id, path }) => !path && providerIds.includes(id))) return 'unknown';
   const found = await Promise.all(paths.map((path) => reconcileDelivery(path, deliveryId)));
   if (found.includes('delivered')) return 'delivered';
   return found.includes('unknown') ? 'unknown' : 'not-delivered';

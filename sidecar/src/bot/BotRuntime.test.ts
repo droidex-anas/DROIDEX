@@ -452,6 +452,12 @@ test('a Home transcript kept without its display summary still decides whether a
       ...bot,
       compactedFromProviderSessionIds: ['home-provider'],
     },
+    // Its app id was also its first provider id, and that transcript is gone.
+    {
+      ...historicalSummary('home-reused', 'home-provider'),
+      ...bot,
+      compactedFromProviderSessionIds: ['home-reused'],
+    },
   ]);
   await h.whenSessionHistoryReady();
   assert.equal(h.manager.sessionSummary('home'), undefined);
@@ -462,6 +468,7 @@ test('a Home transcript kept without its display summary still decides whether a
   assert.equal(await host.reconcile('home', 'other'), 'not-delivered');
   assert.equal(await host.reconcile('never-created', 'sent'), 'not-delivered');
   assert.equal(await host.reconcile('home-compacted', 'other'), 'unknown');
+  assert.equal(await host.reconcile('home-reused', 'other'), 'unknown');
 });
 
 test('only the active Home segment opens, and it opens with what the user set in Customize', async (t) => {
