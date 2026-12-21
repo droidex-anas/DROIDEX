@@ -7,7 +7,7 @@ import { test, type TestContext } from 'node:test';
 import type { BotServerEvent } from '@droidex/protocol';
 import { botSnapshotSchema } from '@droidex/protocol/wire';
 import { z } from 'zod/v3';
-import { BotService, checkAdmission } from './BotService.js';
+import { BotMutationError, BotService, checkAdmission } from './BotService.js';
 import { BotStore, type BotCommitment } from './botStore.js';
 
 async function history(t: TestContext): Promise<string> {
@@ -63,9 +63,11 @@ test('concurrent writes publish one batch each after persistence with consecutiv
   assert.equal(snapshot.instructions.text, 'Verify the outcome.');
   assert.equal(snapshot.instructions.revision, 1);
 
-  await assert.rejects(bot.updateInstructions(0, 'Stale draft'), {
-    code: 'stale',
-    current: { revision: 1, text: 'Verify the outcome.' },
+  await assert.rejects(bot.updateInstructions(0, 'Stale draft'), (error: unknown) => {
+    assert.ok(error instanceof BotMutationError);
+    assert.equal(error.code, 'stale');
+    assert.deepEqual(error.current, { revision: 1, text: 'Verify the outcome.' });
+    return true;
   });
   await assert.rejects(bot.updateInstructions(1, 'x'.repeat(snapshot.instructions.limit + 1)), {
     code: 'invalid',
