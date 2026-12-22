@@ -1,7 +1,9 @@
 import {
   DROID_PROFILES,
   PROVIDER_KINDS,
+  catalogModel,
   type DroidProfile,
+  type ModelInfo,
   type ProviderKind,
 } from '@droidex/protocol';
 import { z } from 'zod';
@@ -94,7 +96,7 @@ export interface LeadToolPort {
       overLimit: boolean;
     } & (
       | { available: false }
-      | { available: true; models: readonly string[]; defaultModel: string }
+      | { available: true; models: readonly ModelInfo[]; defaultModel: string }
     )
   >;
   worker(workerId: string, appSessionId?: string): Worker | undefined;
@@ -1168,10 +1170,13 @@ export function workerModel(
       `${name} is past its usage limit${until}. Ask route for another harness, or set_wake for the reset.`,
     );
   }
-  const model = requested ?? info.defaultModel;
-  if (!info.models.includes(model))
-    throw new Error(`${model} is not a ${name} model here. Models: ${info.models.join(', ')}.`);
-  return model;
+  if (requested === undefined || requested === info.defaultModel) return info.defaultModel;
+  const model = catalogModel(info.models, requested);
+  if (!model) {
+    const offered = info.models.map(({ id }) => id).join(', ') || info.defaultModel;
+    throw new Error(`${requested} is not a ${name} model here. Models: ${offered}.`);
+  }
+  return model.id;
 }
 
 function workerAnswer(input: z.infer<typeof answerInput>, request: Pending): Answer {

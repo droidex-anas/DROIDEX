@@ -15,65 +15,84 @@ import {
 // for a model of its own.
 const RECOMMENDED = 'default';
 
-// The family names the CLI accepts on its command line. It publishes some of
-// them as catalog rows and some not, so a configured default may name one that
-// the picker would otherwise have no row for.
-const FAMILY_ALIASES = ['opus', 'sonnet', 'haiku'];
+// The exact versions the picker offers beside the CLI's current lineup. `[1m]`
+// marks a version that runs the 1M window, which the CLI's own rows never say.
+// Left out: versions the API refuses (claude-mythos-5, claude-sonnet-4-5) or
+// answers with another model (claude-opus-4-1), and Sonnet 4.6's 1M window,
+// which needs paid usage credits.
+const VERSIONS = [
+  'claude-mythos-5-2[1m]',
+  'claude-mythos-5-1[1m]',
+  'claude-fable-5-2[1m]',
+  'claude-fable-5-1[1m]',
+  'claude-fable-5[1m]',
+  'claude-opus-5-6[1m]',
+  'claude-opus-5-5[1m]',
+  'claude-opus-5[1m]',
+  'claude-opus-4-8[1m]',
+  'claude-opus-4-7[1m]',
+  'claude-opus-4-6[1m]',
+  'claude-opus-4-5',
+  'claude-sonnet-5-6[1m]',
+  'claude-sonnet-5-5[1m]',
+  'claude-sonnet-5[1m]',
+  'claude-sonnet-4-6',
+  'claude-haiku-5-5[1m]',
+  'claude-haiku-4-5',
+];
+const DATE = /-\d{8}$/;
+const LISTED_BY_DROIDEX = 'Listed by DROIDEX';
 
-// The rows a picker can show: the recommendation is resolved into a model of
-// its own by claudeDefaultModel, so it is never listed as one.
-export function claudeModelRows(
-  catalog: ClaudeModelInfo[],
-  configuredEffort: ReasoningEffort | undefined,
-  defaultModel: ClaudeDefaultModel | undefined,
-): ModelInfo[] {
-  const rows = catalog
-    .filter((model) => model.value !== RECOMMENDED)
-    .flatMap((model) => providerModel(model, configuredEffort, catalog));
-  const alias = aliasRow(defaultModel, catalog, rows);
-  return alias ? [alias, ...rows] : rows;
+/** Asks the CLI to describe each version after its own lineup; it drops the ones it already lists. */
+export const CLAUDE_MODEL_PICKER = {
+  options: VERSIONS.map((model) => ({ model, description: LISTED_BY_DROIDEX })),
+};
+
+// A gateway the CLI is pointed at can add its own models (GPT, Grok) to the
+// catalog under `claude-` ids. The Claude harness lists Anthropic's models only.
+// Cloud ids (`us.anthropic.…`) carry no `claude-` prefix.
+const ANTHROPIC_MODEL = /^claude-(?:\d+-)*(opus|sonnet|haiku|fable|mythos)\b/;
+
+/** A CLI row named by its exact version, with `resolvedModel` spelling its 1M id when it has one. */
+export interface ClaudeCatalogRow extends ClaudeModelInfo {
+  alias?: string;
 }
 
-// A default that names a family alias rather than a catalog row still has to be
-// a row the picker lists and selects. The entry says only what the app knows:
-// the alias and the window its suffix asks for, never a version. Its
-// capabilities come from the newest row of the same family, or none at all.
-function aliasRow(
-  defaultModel: ClaudeDefaultModel | undefined,
-  catalog: ClaudeModelInfo[],
-  rows: ModelInfo[],
-): ModelInfo | undefined {
-  if (defaultModel?.aliasFamily === undefined) return undefined;
-  const prefix = `claude-${defaultModel.aliasFamily}-`;
-  const relative = catalog.find(
-    (model) =>
-      model.value !== RECOMMENDED &&
-      (model.value.startsWith(prefix) ||
-        withoutExtendedContext(model.resolvedModel).startsWith(prefix)),
-  );
-  const capabilities = rows.find((row) => row.id === relative?.value);
-  return {
-    id: defaultModel.modelId,
-    displayName: defaultModel.aliasFamily.replace(/^./, (first) => first.toUpperCase()),
-    // What ModelIcon reads to draw the Anthropic mark.
-    provider: 'anthropic',
-    isCustom: false,
-    // The suffix on the user's own setting is the only evidence there is: the
-    // catalog has no row for the alias, so nothing else spells a 1M id for it.
-    maxContextTokens: hasExtendedContext(defaultModel.modelId) ? 1_000_000 : 200_000,
-    ...(capabilities?.supportsFastMode !== undefined
-      ? { supportsFastMode: capabilities.supportsFastMode }
-      : {}),
-    ...(capabilities?.supportedReasoningEfforts
-      ? {
-          supportedReasoningEfforts: capabilities.supportedReasoningEfforts,
-          ...(capabilities.defaultReasoningEffort
-            ? { defaultReasoningEffort: capabilities.defaultReasoningEffort }
-            : {}),
-        }
-      : {}),
-  };
+/** The CLI's rows as DROIDEX lists them: one per exact version, in the CLI's order. */
+export function claudeCatalog(
+  models: ClaudeModelInfo[],
+  apiProvider: string | undefined,
+): ClaudeCatalogRow[] {
+  const extendedIds = [
+    ...VERSIONS,
+    ...models.flatMap((model) => [model.value, model.resolvedModel]),
+  ].filter(hasExtendedContext);
+  const catalog = new Map<string, ClaudeCatalogRow>();
+  for (const model of models) {
+    const version = withoutExtendedContext(model.resolvedModel ?? model.value);
+    if (model.value === RECOMMENDED || catalog.has(version)) continue;
+    if (version.startsWith('claude-') && !ANTHROPIC_MODEL.test(version)) continue;
+    // A cloud names its models itself and cannot run Anthropic's own ids.
+    if (apiProvider !== 'firstParty' && model.description === LISTED_BY_DROIDEX) continue;
+    // A cloud's current row can carry its family in the name alone.
+    const alias = [withoutExtendedContext(model.value), model.displayName.toLowerCase()].find(
+      (name) => /^[a-z]+$/.test(name),
+    );
+    catalog.set(version, {
+      ...model,
+      value: version,
+      resolvedModel: extendedIds.find((id) => withoutExtendedContext(id) === version) ?? version,
+      ...(alias ? { alias } : {}),
+    });
+  }
+  return [...catalog.values()];
 }
+
+/** The versions DROIDEX lists, standing in for the catalog until the CLI has answered. */
+export const LISTED_VERSIONS = claudeCatalog(
+  VERSIONS.map((value) => ({ value, displayName: value, description: LISTED_BY_DROIDEX })),
+  'firstParty',
+);
 
 export interface ClaudeDefaultModel {
   // The catalog row the picker lists and the composer names.
@@ -82,51 +101,49 @@ export interface ClaudeDefaultModel {
   launchModelId: string;
   // Set when the CLI's own default runs that model at its extended window.
   contextWindowTokens?: ContextWindowTokens;
-  // Set when `modelId` names a family alias instead of a catalog row, so the
-  // picker is given an entry for it.
-  aliasFamily?: string;
 }
 
-// The model a new Claude Code session starts on, named the way the catalog names
-// it: the CLI's own `model` setting when the user configured one, otherwise the
-// row it recommends. Either can name a model by alias or by wire id, and either
-// can carry the extended-context suffix, which the catalog spells inside
-// `resolvedModel` instead of publishing as a row. The suffix is therefore set
-// aside to find the row the picker lists and kept for what reaches the CLI.
+// The model a new Claude Code session starts on: the CLI's own `model` setting
+// when the user configured one, otherwise the row it recommends. Either can name
+// a model by alias or by wire id, and either can carry the extended-context
+// suffix, which no row's id does. The suffix is therefore set aside to find the
+// row the picker lists and kept for what reaches the CLI.
 export function claudeDefaultModel(
-  catalog: ClaudeModelInfo[],
+  models: ClaudeModelInfo[],
+  catalog: ClaudeCatalogRow[],
   configured: string | undefined,
 ): ClaudeDefaultModel | undefined {
-  const recommended = catalog.find((model) => model.value === RECOMMENDED);
-  const recommendation = recommended?.resolvedModel ?? recommended?.value;
   // A setting of `default` is the CLI's own word for "whatever is recommended",
   // not a model, so it resolves the same way an absent setting does.
-  const wanted = configured === RECOMMENDED ? recommendation : (configured ?? recommendation);
+  const wanted =
+    configured === undefined || configured === RECOMMENDED
+      ? models.find((model) => model.value === RECOMMENDED)?.resolvedModel
+      : configured;
   if (!wanted) return undefined;
-  const named = withoutExtendedContext(wanted);
   const row = catalogRow(catalog, wanted);
+  const modelId = row?.value ?? wanted;
+  if (!hasExtendedContext(wanted)) return { modelId, launchModelId: modelId };
   return {
-    modelId: row?.value ?? wanted,
-    launchModelId: wanted,
-    ...(row === undefined && FAMILY_ALIASES.includes(named) ? { aliasFamily: named } : {}),
-    ...(hasExtendedContext(wanted) ? { contextWindowTokens: 1_000_000 as const } : {}),
+    modelId,
+    launchModelId: (row && claudeExtendedContextId(row)) ?? wanted,
+    contextWindowTokens: 1_000_000,
   };
 }
 
 // The catalog row a model the CLI names by alias or by wire id is listed under.
-function catalogRow(catalog: ClaudeModelInfo[], id: string): ClaudeModelInfo | undefined {
+function catalogRow(catalog: ClaudeCatalogRow[], id: string): ClaudeCatalogRow | undefined {
   const named = withoutExtendedContext(id);
-  return catalog.find(
-    (model) =>
-      model.value !== RECOMMENDED &&
-      (withoutExtendedContext(model.value) === named ||
-        withoutExtendedContext(model.resolvedModel) === named),
-  );
+  return catalog.find((model) => sameVersion(model.value, named) || model.alias === named);
+}
+
+// Older models also go by a dated id: claude-haiku-4-5-20251001.
+function sameVersion(id: string, other: string): boolean {
+  return id.replace(DATE, '') === other.replace(DATE, '');
 }
 
 // A model the CLI reports, named the way the picker names it. An id no row
 // covers is kept as it is.
-export function claudeCatalogModelId(id: string, catalog: ClaudeModelInfo[]): string {
+export function claudeCatalogModelId(id: string, catalog: ClaudeCatalogRow[]): string {
   return catalogRow(catalog, id)?.value ?? id;
 }
 
@@ -144,13 +161,20 @@ export function claudeLaunchModel(
   return claudeContextModel(modelId ?? defaultModel?.launchModelId, window, catalog);
 }
 
-// A catalog entry missing its id or label cannot be selected or shown, so it is
-// dropped rather than published as a blank row. A model the CLI gives no effort
-// levels for — Haiku — offers none here either, and its rows show no stepper.
+// The rows a picker can show. A catalog entry missing its id or label cannot be
+// selected or shown, so it is dropped rather than published as a blank row. A
+// model the CLI gives no effort levels for — Haiku 4.5 — offers none here
+// either, and its rows show no stepper.
+export function claudeModelRows(
+  catalog: ClaudeCatalogRow[],
+  configuredEffort: ReasoningEffort | undefined,
+): ModelInfo[] {
+  return catalog.flatMap((model) => providerModel(model, configuredEffort));
+}
+
 function providerModel(
-  model: ClaudeModelInfo,
+  model: ClaudeCatalogRow,
   configured: ReasoningEffort | undefined,
-  catalog: ClaudeModelInfo[],
 ): ModelInfo[] {
   const id = model.value.trim();
   const displayName = versionedDisplayName(model.displayName.trim(), model.description);
@@ -170,9 +194,10 @@ function providerModel(
     {
       id,
       displayName,
+      ...(model.alias ? { alias: model.alias } : {}),
       provider: 'anthropic',
       // The ceiling the window menu offers, by the one catalog-evidence rule.
-      maxContextTokens: claudeExtendedContextId(model, catalog) ? 1_000_000 : 200_000,
+      maxContextTokens: claudeExtendedContextId(model) ? 1_000_000 : 200_000,
       ...(model.supportsFastMode !== undefined ? { supportsFastMode: model.supportsFastMode } : {}),
       isCustom: false,
       ...(efforts.length > 0
@@ -186,12 +211,12 @@ function providerModel(
 }
 
 // The CLI labels a model by its alias ("Opus") and leads its description with
-// the versioned name ("Opus 5 with 1M context · …"); the picker shows the version.
-function versionedDisplayName(displayName: string, description: string | undefined): string {
-  const match = /^(\S+) (\d+(?:\.\d+)*)\b/.exec(description ?? '');
-  if (!match || !displayName.startsWith(match[1]) || /^\S+ \d/.test(displayName))
-    return displayName;
-  return `${match[1]} ${match[2]}${displayName.slice(match[1].length)}`;
+// the versioned name ("Opus 5 with 1M context · …"); the picker shows the version
+// alone, since the window is a choice of its own.
+function versionedDisplayName(label: string, description: string | undefined): string {
+  const displayName = label.replace(/ \(1M context\)$/i, '');
+  const versioned = /^\S+ \d+(?:\.\d+)*\b/.exec(description ?? '')?.[0];
+  return versioned?.startsWith(`${displayName} `) ? versioned : displayName;
 }
 
 // The level a chat on this model starts on: the CLI's own configured effort
@@ -222,8 +247,8 @@ export function planningModelNotice(
 }
 
 function matchesModel(selected: string, actual: string): boolean {
-  const model = selected.replace(/\[1m\]$/i, '');
-  if (model === actual) return true;
-  // The picker also publishes CLI aliases, while assistant frames carry wire ids.
+  const model = withoutExtendedContext(selected);
+  if (sameVersion(model, actual)) return true;
+  // A chat opened before the catalog arrived can still run on a CLI alias.
   return !model.startsWith('claude-') && actual.startsWith(`claude-${model}-`);
 }

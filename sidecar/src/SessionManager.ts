@@ -21,7 +21,12 @@ import type { DroidTool } from '@factory/droid-sdk/node';
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { isRecord, OUTSIDE_CHATS_SERVER, OUTSIDE_SECRETS_SERVER } from '@droidex/protocol';
+import {
+  catalogModel,
+  isRecord,
+  OUTSIDE_CHATS_SERVER,
+  OUTSIDE_SECRETS_SERVER,
+} from '@droidex/protocol';
 import type {
   AutomationBridgeCommand,
   CanvasCommand,
@@ -187,7 +192,7 @@ import {
 } from './providers/ProviderTranscriptFile.js';
 import { SessionVoice } from './providers/SessionVoice.js';
 import { SessionModelSettings } from './SessionModelSettings.js';
-import { providerStatuses } from './providers/providerStatus.js';
+import { modelToRun, providerStatuses } from './providers/providerStatus.js';
 import type { Provider } from './providers/session.js';
 
 type Emit = (event: ServerEvent) => void;
@@ -1028,17 +1033,24 @@ export class SessionManager {
     this.modelSettings = new SessionModelSettings({
       validateModelSettings: async (summary, settings) => {
         if (settings.contextWindowTokens !== undefined)
-          await this.providers[summary.provider].validateModelSettings?.(settings);
+          await this.providers[summary.provider].validateModelSettings?.({
+            ...settings,
+            modelId: modelToRun(this.providerProbes.status(summary.provider), {
+              modelId: settings.modelId ?? undefined,
+            }).modelId,
+          });
       },
       registry: this.registry,
       runtime: this.runtime,
       getFactoryDefaults,
       providerDefaultModelId: (provider) => this.providerProbes.status(provider)?.defaultModelId,
       knownModel: (provider, modelId) =>
-        (provider === DEFAULT_PROVIDER
-          ? this.droidModels.known()
-          : (this.providerProbes.status(provider)?.models ?? [])
-        ).find((model) => model.id === modelId),
+        catalogModel(
+          provider === DEFAULT_PROVIDER
+            ? this.droidModels.known()
+            : (this.providerProbes.status(provider)?.models ?? []),
+          modelId,
+        ),
       maxContextTokensForModel,
       isShutdownStarted,
       refreshPrimary: async (live, modelChanged) => {
@@ -1097,7 +1109,7 @@ export class SessionManager {
       },
       beforeFirstTurn: options.beforeFirstTurn,
       provider: (kind) => this.providers[kind],
-      providerDefaultModelId: (kind) => this.providerProbes.status(kind)?.defaultModelId,
+      providerStatus: (kind) => this.providerProbes.status(kind),
       prepareSessionLaunch: ({ appSessionId, provider, cwd }) =>
         this.prepareSessionLaunch(appSessionId, provider, cwd),
       restoreSessionLaunch: ({ appSessionId, provider, cwd }) =>

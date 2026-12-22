@@ -2,7 +2,6 @@ import {
   forkSession,
   getSessionMessages,
   query,
-  type ModelInfo as ClaudeModelInfo,
   type McpServerConfig as SdkMcpServerConfig,
   type Query,
   type SDKUserMessage,
@@ -36,9 +35,12 @@ import { claudeCatalogItems } from './claudeCatalog.js';
 import { childEnv } from '../../childEnv.js';
 import { claudeContextEnv } from './claudeContextWindow.js';
 import {
+  CLAUDE_MODEL_PICKER,
+  claudeCatalog,
   claudeDefaultModel,
   claudeLaunchModel,
   claudeModelRows,
+  LISTED_VERSIONS,
   type ClaudeDefaultModel,
 } from './claudeModels.js';
 import { readClaudeUsage } from './claudeRateLimits.js';
@@ -51,7 +53,7 @@ const INSTALL_HINT = 'Claude Code CLI not found. Install it, then refresh.';
 
 export class ClaudeProvider implements Provider {
   readonly kind = 'claude' as const;
-  private models: ClaudeModelInfo[] = [];
+  private models = LISTED_VERSIONS;
   // The model a chat that pins none runs on: the row published for it and the
   // CLI's own name for it, suffix included.
   private defaultModel?: ClaudeDefaultModel;
@@ -154,12 +156,13 @@ export class ClaudeProvider implements Provider {
     try {
       const init = await probe.initializationResult();
       const account = accountLabel(init.account);
-      const [catalog, commands] = await Promise.all([
+      const [models, commands] = await Promise.all([
         probe.supportedModels(),
         probe.supportedCommands(),
       ]);
+      const catalog = claudeCatalog(models, init.account.apiProvider);
       const settings = claudeSettings();
-      const defaultModel = claudeDefaultModel(catalog, settings.model);
+      const defaultModel = claudeDefaultModel(models, catalog, settings.model);
       this.models = catalog;
       this.defaultModel = defaultModel;
       return {
@@ -170,7 +173,7 @@ export class ClaudeProvider implements Provider {
         ...(defaultModel?.contextWindowTokens !== undefined
           ? { defaultContextWindowTokens: defaultModel.contextWindowTokens }
           : {}),
-        models: claudeModelRows(catalog, settings.effortLevel, defaultModel),
+        models: claudeModelRows(catalog, settings.effortLevel),
         items: claudeCatalogItems(commands),
       };
     } catch (error) {
@@ -362,7 +365,7 @@ function idleQuery(executable: string, abort: AbortController, env: NodeJS.Proce
       mcpServers: {},
       strictMcpConfig: true,
       settingSources: ['user'],
-      settings: { disableAllHooks: true },
+      settings: { disableAllHooks: true, modelPicker: CLAUDE_MODEL_PICKER },
     },
   });
 }

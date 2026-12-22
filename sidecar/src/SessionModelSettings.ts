@@ -18,6 +18,7 @@ import type {
 } from '@droidex/protocol';
 import { errMsg } from './errors.js';
 import { defaultsModeForSummary, modelDefaultForMode } from './modeDefaults.js';
+import { hasExtendedContext } from './providers/claude/claudeContextWindow.js';
 import { DEFAULT_PROVIDER } from './providers/providerKind.js';
 import { writeProviderSessionSettings } from './providers/providerSessionSettings.js';
 import type { ProviderModelSettings } from './providers/session.js';
@@ -152,7 +153,7 @@ export class SessionModelSettings {
           (summary.provider !== 'claude' || agent !== 'primary')
         )
           throw new Error('Context window selection is only supported for Claude Code chats.');
-        const changes = withoutCurrentPreferences(settings, summary);
+        const changes = this.acceptedChanges(summary, settings);
         if (Object.keys(changes).length === 0) return true;
         const selected = mergeSettings(this.pending.get(appSessionId)?.[agent], changes);
         const runtimeSettings = await this.runtimeSettings(summary, agent, selected);
@@ -176,6 +177,10 @@ export class SessionModelSettings {
         const change = await this.primaryModelChange(current, next, agent, changes);
         if (!isCurrent()) return false;
         if (!restart) await this.applyProvider(summary, live, agent, runtimeSettings, isCurrent);
+        // A scheduled prompt runs on this runtime before any restart, so it takes the
+        // new model now. An id at 200K runs there whatever window it was launched with.
+        else if (selected.modelId !== undefined && next.contextWindowTokens === 200_000)
+          await live.session.setModel({ ...runtimeSettings, contextWindowTokens: 200_000 });
         if (!isCurrent()) return false;
         await this.persistAccepted(summary, live, agent, selection);
         if (!isCurrent()) return false;
@@ -203,14 +208,16 @@ export class SessionModelSettings {
     if (!live || live.summary.modelId === harnessSwitch.to) return;
     const { from, to, cause } = harnessSwitch;
     const provider = live.summary.provider;
-    const settings: ProviderModelSettings = {
+    const settings = this.acceptedChanges(live.summary, {
       modelId: to,
       ...effortAfterSwitch(
         harnessSwitch.reasoningEffort,
         live.summary.reasoningEffort,
         this.d.knownModel(provider, to),
       ),
-    };
+    });
+    // The runtime still holds the window the new model cannot run.
+    if (settings.contextWindowTokens !== undefined) live.restartBeforeNextTurn = true;
     this.d.registry.updateSummary(appSessionId, this.summaryPatch('primary', settings, provider));
     // The divider is recorded and the context limit re-armed for the new model
     // before the settings file is written, which can throw.
@@ -381,6 +388,27 @@ export class SessionModelSettings {
     });
   }
 
+  // A Claude chat saves the exact version it moves to and keeps its window, or the
+  // one an old `[1m]` id names. A version that cannot run that window brings 200K,
+  // so it is never refused over a window picked for another model.
+  private acceptedChanges(
+    summary: SessionSummary,
+    settings: ProviderModelSettings,
+  ): ProviderModelSettings {
+    const { modelId } = settings;
+    const model =
+      summary.provider === 'claude' && modelId ? this.d.knownModel('claude', modelId) : undefined;
+    if (!modelId || !model) return withoutCurrentPreferences(settings, summary);
+    const window =
+      summary.contextWindowTokens ?? (hasExtendedContext(modelId) ? 1_000_000 : undefined);
+    const tooLarge = window !== undefined && window > (model.maxContextTokens ?? window);
+    const contextWindowTokens = settings.contextWindowTokens ?? (tooLarge ? 200_000 : window);
+    return withoutCurrentPreferences(
+      { ...settings, modelId: model.id, contextWindowTokens },
+      summary,
+    );
+  }
+
   private remember(
     appSessionId: string,
     agent: ConfigurableSessionRole,
@@ -413,7 +441,8 @@ export class SessionModelSettings {
   }
 
   private async effectiveModelId(summary: SessionSummary): Promise<string | undefined> {
-    if (summary.modelId) return summary.modelId;
+    if (summary.modelId)
+      return this.d.knownModel(summary.provider, summary.modelId)?.id ?? summary.modelId;
     if (summary.provider !== DEFAULT_PROVIDER)
       return this.d.providerDefaultModelId(summary.provider);
     const defaults = summary.droidProfile

@@ -4,17 +4,18 @@ import { randomUUID } from 'node:crypto';
 import type { SessionManager } from '../SessionManager.js';
 import type { ScheduledTurnOptions } from '../SessionLifecycle.js';
 import type { ProjectRole } from './projectMcpPolicy.js';
-import type {
-  Autonomy,
-  ContextWindowTokens,
-  DroidProfile,
-  ModelInfo,
-  PermissionRequest,
-  ProviderKind,
-  ProviderStatus,
-  ReasoningEffort,
-  ServerEvent,
-  SessionSummary,
+import {
+  catalogModel,
+  type Autonomy,
+  type ContextWindowTokens,
+  type DroidProfile,
+  type ModelInfo,
+  type PermissionRequest,
+  type ProviderKind,
+  type ProviderStatus,
+  type ReasoningEffort,
+  type ServerEvent,
+  type SessionSummary,
 } from '@droidex/protocol';
 
 /** Everything a chat DROIDEX starts on its own is opened with. */
@@ -167,7 +168,7 @@ export class ProjectSessions implements ProjectPort {
     // An Alt profile can offer models the main catalog does not list.
     const alt = provider === 'droid' && droidProfile ? this.host.altModels(droidProfile) : [];
     const main = (await this.catalog()).find((status) => status.provider === provider)?.models;
-    return [...alt, ...(main ?? [])].find((entry) => entry.id === modelId);
+    return catalogModel([...alt, ...(main ?? [])], modelId);
   }
 
   /** Null when capacity refused the start. */
