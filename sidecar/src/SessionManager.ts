@@ -30,6 +30,7 @@ import {
 import type {
   AutomationBridgeCommand,
   CanvasCommand,
+  ComputerUsePictureEvent,
   LibraryCommand,
   ProjectCommand,
   Autonomy,
@@ -356,7 +357,7 @@ type UpstreamCommand =
   | LibraryCommand
   | ProjectCommand
   | AutomationBridgeCommand
-  | Extract<ClientCommand, { type: 'child.watchHistory' }>;
+  | Extract<ClientCommand, { type: 'child.watchHistory' | 'computerUse.picture' }>;
 
 type HandledCommand = Exclude<ClientCommand, UpstreamCommand>;
 type CommandHandlers = {
@@ -1329,12 +1330,7 @@ export class SessionManager {
     if (agentDesktop)
       this.computerUse = new ComputerUse(agentDesktop, {
         interactionsFor: (id) => this.interactions.interactionsFor({ id }),
-        agentName: (id) => {
-          const chat = this.sessionSummary(id);
-          if (!chat) return 'Agent';
-          const live = this.registry.liveSessionsSnapshot().map(({ summary }) => summary);
-          return agentName(chat, live, harnessNames[chat.provider]);
-        },
+        agentName: (id) => this.cursorName(id),
         changed: () => {
           this.emitComputerUseApps().catch((error: unknown) => {
             console.error('Could not list the apps for computer use:', error);
@@ -1585,6 +1581,27 @@ export class SessionManager {
     return { ...settled, reanchored: true };
   }
 
+  /** What a chat's agent is called beside its cursor. */
+  private cursorName(appSessionId: string): string {
+    const chat = this.sessionSummary(appSessionId);
+    if (!chat) return 'Agent';
+    const live = this.registry.liveSessionsSnapshot().map(({ summary }) => summary);
+    return agentName(chat, live, harnessNames[chat.provider]);
+  }
+
+  async computerUsePicture({
+    appSessionId,
+    app,
+  }: Extract<ClientCommand, { type: 'computerUse.picture' }>): Promise<ComputerUsePictureEvent> {
+    return {
+      type: 'computerUse.picture',
+      appSessionId,
+      app,
+      agent: this.cursorName(appSessionId),
+      picture: (await this.computerUse?.picture(appSessionId, app)) ?? null,
+    };
+  }
+
   async handle(cmd: ClientCommand): Promise<void> {
     if (this.shutdownStarted) throw new Error('Session manager is shutting down.');
     if (!Object.hasOwn(this.commandHandlers, cmd.type)) {
@@ -1823,10 +1840,6 @@ export class SessionManager {
       'computerUse.list': () => this.emitComputerUseApps(),
       'computerUse.setLevel': (cmd) => this.computerUse?.setLevel(cmd.app),
       'computerUse.dismiss': (cmd) => this.computerUse?.dismiss(cmd.bundleId),
-      'computerUse.picture': async ({ appSessionId }) => {
-        const picture = await this.computerUse?.picture(appSessionId);
-        if (picture) this.emit(picture);
-      },
       'needsYou.settle': (cmd) => this.sidebarSessions.needsYou.settle(cmd.itemId, cmd),
     };
   }

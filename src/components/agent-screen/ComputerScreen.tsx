@@ -25,9 +25,12 @@ function fitted({ width, height }: { width: number; height: number }): CSSProper
  */
 export function ComputerScreen({
   events,
+  app,
   working,
 }: {
   events: TranscriptEvent[];
+  /** The app the agent is in, where DROIDEX can picture it. */
+  app?: string;
   working: boolean;
 }) {
   const appSessionId = events[0].appSessionId;
@@ -38,23 +41,28 @@ export function ComputerScreen({
   useEffect(
     () =>
       bridge.subscribe((event) => {
-        if (event.type === 'computerUse.picture' && event.appSessionId === appSessionId)
+        if (
+          event.type === 'computerUse.picture' &&
+          event.appSessionId === appSessionId &&
+          event.app === app
+        )
           setLatest(event);
       }),
-    [appSessionId],
+    [appSessionId, app],
   );
   useEffect(() => {
-    requestComputerUsePicture(appSessionId);
-  }, [appSessionId, results.length]);
+    if (app) requestComputerUsePicture(appSessionId, app);
+  }, [appSessionId, app, results.length]);
 
   const sent = results.findLast((event) => event.images?.length)?.images?.at(-1);
-  const picture = latest?.picture;
-  const image = latest ? picture?.image : sent;
+  const picture = latest?.app === app ? latest?.picture : null;
+  const image = app ? picture?.image : sent;
+  const isDue = working || (app !== undefined && latest?.app !== app);
   const src = image ? imageSrc(image) : null;
   if (!src)
     return (
       <ScreenNotice icon={<ComputerUse className="size-icon-lg" aria-hidden="true" />}>
-        {latest ? 'No picture of this app right now.' : 'Waiting for the app…'}
+        {isDue ? 'Waiting for the app…' : 'No picture of this app right now.'}
       </ScreenNotice>
     );
   return (
@@ -70,7 +78,7 @@ export function ComputerScreen({
         <span className="relative" style={picture ? fitted(picture) : FILL}>
           <img
             src={src}
-            alt={latest ? `${latest.app} now` : 'The agent’s latest screenshot'}
+            alt={app ? `${app} now` : 'The agent’s latest screenshot'}
             draggable={false}
             className="h-full w-full select-none object-contain"
           />
