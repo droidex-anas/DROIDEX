@@ -194,7 +194,7 @@ export function ProjectPanel({
       />
       <header
         data-electron-drag-region
-        className={`flex h-9 shrink-0 items-center gap-1 pr-1.5 ${view ? 'pl-2' : 'pl-4'}`}
+        className={`flex h-9 shrink-0 items-center gap-1 pr-2 ${view ? 'pl-2' : 'pl-5'}`}
       >
         {view && (
           <Button
