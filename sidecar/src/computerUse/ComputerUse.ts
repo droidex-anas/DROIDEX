@@ -135,7 +135,7 @@ export class ComputerUse {
   private readonly lastSteps = new Map<string, Pick<Step, 'app' | 'ref'>>();
   /** The user's answers to steps above an app's level, asked for and not used yet. */
   private readonly cards = new Map<string, Promise<PermissionOutcome>>();
-  /** What agents asked for and the user has not answered, by bundle ID. */
+  /** What each chat asked for and the user has not answered, by its card. */
   private readonly requests = new Map<
     string,
     { proposal: ComputerUseProposal; settled: AbortController }
@@ -159,7 +159,12 @@ export class ComputerUse {
     return {
       type: 'computerUse.apps',
       apps,
-      proposed: [...this.requests.values()].map(({ proposal }) => proposal),
+      proposed: [
+        // An app has one row, for what was asked last.
+        ...new Map(
+          [...this.requests.values()].map(({ proposal }) => [proposal.bundleId, proposal]),
+        ).values(),
+      ],
       running,
     };
   }
@@ -167,13 +172,22 @@ export class ComputerUse {
   async setLevel(app: ComputerUseApp): Promise<void> {
     if (isUserOnlyApp(app.bundleId)) throw new Error(`Agents can never use ${app.name}.`);
     await this.levels.set(app);
-    this.dismiss(app.bundleId);
+    this.settle(
+      ({ bundleId, level }) => bundleId === app.bundleId && levelAllows(app.level, level),
+    );
   }
 
-  /** Settles what was asked for in an app, in Settings and in the chat that asked. */
   dismiss(bundleId: string): void {
-    this.requests.get(bundleId)?.settled.abort();
-    this.requests.delete(bundleId);
+    this.settle((proposal) => proposal.bundleId === bundleId);
+  }
+
+  /** Takes what the user answered out of Settings, and closes the cards that ask it. */
+  private settle(isAnswered: (proposal: ComputerUseProposal) => boolean): void {
+    for (const [key, { proposal, settled }] of this.requests) {
+      if (!isAnswered(proposal)) continue;
+      this.requests.delete(key);
+      settled.abort();
+    }
     this.host.changed();
   }
 
@@ -188,10 +202,9 @@ export class ComputerUse {
     const key = JSON.stringify([chat, app.bundleId, level]);
     let card = this.cards.get(key);
     if (!card) {
-      this.dismiss(app.bundleId);
       const settled = new AbortController();
       const proposal = { ...app, level, reason, agent: this.host.agentName(chat) };
-      this.requests.set(app.bundleId, { proposal, settled });
+      this.requests.set(key, { proposal, settled });
       this.host.changed();
       card = this.openCard(chat, key, {
         app,
@@ -202,7 +215,7 @@ export class ComputerUse {
         input: { action: 'request_access', app: app.name, level },
         signal: settled.signal,
         answered: async (answer) => {
-          if (answer === 'refuse') this.dismiss(app.bundleId);
+          if (answer === 'refuse') this.settle((asked) => asked === proposal);
           // An Allow once, such as a Project's own, says nothing about later chats.
           if (answer === 'proceed_always' && !isAllowed()) await this.setLevel({ ...app, level });
         },
@@ -352,8 +365,10 @@ export class ComputerUse {
         signature: requestId,
       })
       .then(async (outcome) => {
-        await answered(outcome);
-        return outcome;
+        // Answered in Settings: a no, unless the level now allows it.
+        const answer = signal?.aborted ? 'refuse' : outcome;
+        await answered(answer);
+        return answer;
       });
     this.cards.set(key, card);
     const forget = () => {

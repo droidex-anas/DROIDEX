@@ -62,7 +62,7 @@ export function ScreenCard({
           <button
             type="button"
             aria-expanded={open}
-            className={`${row} hover:[&_svg]:text-primary`}
+            className={`${row} hover:[&_svg]:text-primary focus-visible:-outline-offset-2`}
             onClick={() => {
               setOpen(!open);
             }}

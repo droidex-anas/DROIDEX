@@ -162,6 +162,9 @@ test('access answered in Settings closes the card in the chat', async (t) => {
   let [proposal] = (await computerUse.apps()).proposed;
   while (!proposal) [proposal] = (await computerUse.apps()).proposed;
   assert.equal(proposal.agent, 'Claude Code');
+  // Less than was asked for leaves the question open.
+  await computerUse.setLevel({ bundleId: proposal.bundleId, name: 'Notes', level: 'read' });
+  assert.deepEqual((await computerUse.apps()).proposed, [proposal]);
   await computerUse.setLevel({ bundleId: proposal.bundleId, name: 'Notes', level: 'click' });
   assert.equal(await asked, 'Notes now allows this, in every chat.');
   assert.deepEqual((await computerUse.apps()).proposed, []);

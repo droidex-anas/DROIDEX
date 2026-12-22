@@ -94,7 +94,7 @@ function MacPermissions() {
           onClick={() => {
             setChoice(!open);
           }}
-          className="group flex w-full items-center gap-2 px-4 py-3.5 text-left transition-colors hover:bg-elevated/40"
+          className="group flex w-full items-center gap-2 px-4 py-3.5 text-left transition-colors hover:bg-elevated/40 focus-visible:-outline-offset-2"
         >
           <span className="min-w-0 flex-1 truncate text-body text-primary">
             {allWork ? 'DROIDEX has every permission it needs' : 'What macOS lets DROIDEX do'}
