@@ -140,8 +140,8 @@ export interface BotChildAllowBinding {
 
 /** Programs Git starts for a file as it reads, adds or merges it. */
 const FILE_PROGRAMS = String.raw`^(filter\..*\.(clean|smudge|process)|merge\..*\.driver)$`;
-/** One the repository sets up for itself. Git LFS is installed, and `true` does nothing. */
-const OWN_PROGRAM = /^(?:local|worktree)\t(\S+) (?!git-lfs |true$)/m;
+/** One the repository sets up for itself. Git LFS alone is installed, and `true` does nothing. */
+const OWN_PROGRAM = /^(?:local|worktree)\t(\S+) (?!git-lfs [\w\s%-]*$|true$)/m;
 
 /** Refuses a repository whose Git config runs a program of its own, which the child could have changed. */
 export async function requireNoOwnPrograms(cwd: string): Promise<void> {

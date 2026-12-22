@@ -175,6 +175,7 @@ test('a branch gets one pull request, and a reply reaches only its own threads',
   assert.equal(await opened('next'), OTHER);
   await assert.rejects(opened(), /into main, and one into next/);
   assert.equal(await opened(undefined, PR), PR);
+  await assert.rejects(opened('next', PR), /into main\. A chat has one/);
   assert.equal(calls.filter(([, verb]) => verb === 'create').length, 1);
 
   await assert.rejects(
