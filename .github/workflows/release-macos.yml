@@ -71,6 +71,8 @@ jobs:
     timeout-minutes: 45
     environment: macos-release
     strategy:
+      # One Mac failing to start must not throw away the other's finished build.
+      fail-fast: false
       matrix:
         arch: [arm64, x64]
     env:
@@ -167,6 +169,12 @@ jobs:
           # anywhere else stay 'local' and are excluded from install counts.
           DROIDEX_DISTRIBUTION_CHANNEL: release
         run: npm run "dist:mac:$ARCH"
+
+      # The build rewrites tracked images, and the packages must match the tag.
+      - name: Check that the build left the source unchanged
+        run: |
+          git status --porcelain
+          test -z "$(git status --porcelain)"
 
       # Sparkle builds binary deltas against the last few published ZIPs. Users on
       # those versions download only the changed bytes; anyone further behind (or
