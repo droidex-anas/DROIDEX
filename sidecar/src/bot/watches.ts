@@ -20,6 +20,7 @@ import type { BotHomeHost } from './BotRuntime.js';
 import type { BotService } from './BotService.js';
 import {
   activeChild,
+  chatProvider,
   isPaused,
   type BotChildLaunch,
   type BotPrWatch,
@@ -514,7 +515,8 @@ export class BotWatches {
   ): Promise<'delivered' | 'not-delivered' | 'unknown' | 'none'> {
     const pending = watch.pendingDelivery;
     if (!pending?.deliveryId || pending.state !== 'queued') return 'none';
-    const outcome = await this.host.reconcile(watch.chat, pending.deliveryId);
+    const provider = this.service.peek((bot) => chatProvider(bot, watch.chat));
+    const outcome = await this.host.reconcile(watch.chat, pending.deliveryId, provider);
     if (this.isStopped()) return outcome;
     if (outcome === 'delivered') {
       await this.service.commitWatchDelivery(watch.watchId, pending.deliveryId, pending.consumed);

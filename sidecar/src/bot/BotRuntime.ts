@@ -10,6 +10,7 @@ import {
   type BotLogin,
   type BotSnapshot,
   type BotToolRole,
+  type ProviderKind,
   type ProviderStatus,
   type ServerEvent,
 } from '@droidex/protocol';
@@ -42,7 +43,12 @@ import {
   type BotHomeSettingsCommand,
   type BotService,
 } from './BotService.js';
-import { isActiveChildIntent, type BotInboxItem, type BotRecord } from './botStore.js';
+import {
+  chatProvider,
+  isActiveChildIntent,
+  type BotInboxItem,
+  type BotRecord,
+} from './botStore.js';
 import { BotTimer, nextBotDeadline } from './botTimers.js';
 import { homeToolHandlers } from './botTools.js';
 import {
@@ -114,7 +120,12 @@ export interface BotHomeHost {
     isCurrent: () => boolean,
     deliveryId: string,
   ) => Promise<AutomationDeliveryReceipt>;
-  reconcile: (appSessionId: string, deliveryId: string) => Promise<DeliveryReconciliation>;
+  /** Settles a delivery from what the chat's own harness, `provider`, keeps of it. */
+  reconcile: (
+    appSessionId: string,
+    deliveryId: string,
+    provider: ProviderKind | undefined,
+  ) => Promise<DeliveryReconciliation>;
 }
 
 export function sessionManagerHomeHost(manager: SessionManager): BotHomeHost {
@@ -159,7 +170,11 @@ export function sessionManagerHomeHost(manager: SessionManager): BotHomeHost {
     interrupt: (id) => manager.lifecycle.interrupt(id),
     deliver: (id, prompt, isCurrent, deliveryId) =>
       manager.lifecycle.deliverScheduled(id, prompt, isCurrent, { deliveryId }),
-    reconcile: (id, deliveryId) => reconcileSegment(manager, id, deliveryId),
+    // Droid's own transcript does not show whether a prompt arrived, so DROIDEX keeps a record of its own.
+    reconcile: (id, deliveryId, provider) =>
+      provider === 'droid'
+        ? reconcileDroidDelivery(id, deliveryId)
+        : reconcileSegment(manager, id, deliveryId),
   };
 }
 
@@ -209,8 +224,7 @@ export function sessionManagerInteractions(manager: SessionManager): BotInteract
 }
 
 /**
- * A Droid chat's deliveries are read from DROIDEX's own record of them. For any
- * other, reads every transcript the segment's persisted row names, since a Bot
+ * Reads every transcript the segment's persisted row names, since a Bot
  * transcript can outlive its display summary. Only a segment with no session,
  * row or transcript at all surely never had the delivery; otherwise every
  * provider transcript in its chain must be read before "not delivered" holds.
@@ -220,10 +234,7 @@ async function reconcileSegment(
   appSessionId: string,
   deliveryId: string,
 ): Promise<DeliveryReconciliation> {
-  const summary = manager.sessionSummary(appSessionId);
-  const recorded = await reconcileDroidDelivery(appSessionId, deliveryId);
-  if (recorded !== 'not-delivered' || summary?.provider === 'droid') return recorded;
-  const current = summary?.providerSessionId ?? appSessionId;
+  const current = manager.sessionSummary(appSessionId)?.providerSessionId ?? appSessionId;
   const providerIds = storedProviderSessionIds(appSessionId, current);
   const chain = [...new Set([appSessionId, ...providerIds])].map((id) => ({
     id,
@@ -758,7 +769,7 @@ export class BotRuntime {
       });
     const { delivery } = this.service.readRecord();
     if (delivery) {
-      const found = await this.host.reconcile(delivery.segment, delivery.deliveryId);
+      const found = await this.reconcileHome(delivery.segment, delivery.deliveryId);
       await this.service.settleHomeDelivery(
         delivery.deliveryId,
         found === 'not-delivered' ? 'held' : found,
@@ -996,6 +1007,11 @@ export class BotRuntime {
     return (await first.receipt) ?? { status: 'unavailable', error: 'Home did not open.' };
   }
 
+  private reconcileHome(segment: string, deliveryId: string) {
+    const provider = this.service.peek((bot) => chatProvider(bot, segment));
+    return this.host.reconcile(segment, deliveryId, provider);
+  }
+
   private async settle(
     segment: string,
     deliveryId: string,
@@ -1022,7 +1038,7 @@ export class BotRuntime {
         return;
       case 'unknown': {
         // The runtime may have the prompt, so only a delivery it surely never had is sent again.
-        const found = await this.host.reconcile(segment, deliveryId);
+        const found = await this.reconcileHome(segment, deliveryId);
         if (found === 'not-delivered') return hold(BUSY_RETRY_MS);
         await this.service.settleHomeDelivery(deliveryId, found);
         if (found === 'delivered') await this.service.endHomeTurn();

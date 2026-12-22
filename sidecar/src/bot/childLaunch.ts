@@ -422,9 +422,10 @@ export class BotChildLauncher {
       return result(child, state);
     };
 
+    const { provider } = child.settings.login;
     const exists = this.host.exists(id);
     if (exists) {
-      const receipt = await this.host.reconcile(id, deliveryId);
+      const receipt = await this.host.reconcile(id, deliveryId, provider);
       if (receipt !== 'not-delivered') return settle(receipt);
     }
     requireCurrent();
@@ -438,7 +439,7 @@ export class BotChildLauncher {
     if (receipt?.status === 'accepted') return settle('delivered');
     if (receipt?.status === 'cancelled') return settle('cancelled');
     if (receipt?.status === 'unknown') {
-      const found = await this.host.reconcile(id, deliveryId);
+      const found = await this.host.reconcile(id, deliveryId, provider);
       if (found !== 'not-delivered') return settle(found);
     }
     return result(child, 'not-delivered');

@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import type { ProviderKind, ProviderStatus } from '@droidex/protocol';
 import type { AutomationDeliveryReceipt } from '../automations/types.js';
+import { droidexUserDataDir } from '../droidexPaths.js';
 import { HistoryIndex } from '../history.js';
 import type { HarnessLimitRow } from '../providers/harnessLimits.js';
 import type { ProviderProbe } from '../providers/providerProbes.js';
@@ -577,11 +578,14 @@ test('a Home transcript kept without its display summary still decides whether a
 
   const host = sessionManagerHomeHost(h.manager);
   assert.equal(host.exists('home'), true);
-  assert.equal(await host.reconcile('home', 'sent'), 'unknown');
-  assert.equal(await host.reconcile('home', 'other'), 'not-delivered');
-  assert.equal(await host.reconcile('never-created', 'sent'), 'not-delivered');
-  assert.equal(await host.reconcile('home-compacted', 'other'), 'unknown');
-  assert.equal(await host.reconcile('home-reused', 'other'), 'unknown');
+  // An unreadable Droid record says nothing about a chat on another harness.
+  mkdirSync(droidexUserDataDir(), { recursive: true });
+  writeFileSync(join(droidexUserDataDir(), 'droid-deliveries'), 'not a folder');
+  assert.equal(await host.reconcile('home', 'sent', 'claude'), 'unknown');
+  assert.equal(await host.reconcile('home', 'other', 'claude'), 'not-delivered');
+  assert.equal(await host.reconcile('never-created', 'sent', 'claude'), 'not-delivered');
+  assert.equal(await host.reconcile('home-compacted', 'other', 'claude'), 'unknown');
+  assert.equal(await host.reconcile('home-reused', 'other', 'claude'), 'unknown');
 });
 
 test('only the active Home segment opens, and it opens with what the user set in Customize', async (t) => {

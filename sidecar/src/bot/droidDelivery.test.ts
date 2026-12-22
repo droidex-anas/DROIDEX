@@ -59,21 +59,21 @@ for (const chat of ['home', 'child'] as const) {
     const { host, receipt, droid } = await openDroidBotChat(t, chat);
     assert.equal(receipt?.status, 'accepted');
     await receipt.settled;
-    assert.equal(await host.reconcile(chat, 'first'), 'delivered');
+    assert.equal(await host.reconcile(chat, 'first', 'droid'), 'delivered');
 
     const answer = droid.deferNextStream();
     const next = host.deliver(chat, 'Second', () => true, 'second');
     await droid.waitForPrompts(2);
     // A crash here leaves only what is on disk: Droid has the prompt and has not answered.
-    assert.equal(await host.reconcile(chat, 'second'), 'unknown');
+    assert.equal(await host.reconcile(chat, 'second', 'droid'), 'unknown');
     answer.resolve();
     const accepted = await next;
     assert.equal(accepted.status, 'accepted');
     await accepted.settled;
-    assert.equal(await host.reconcile(chat, 'second'), 'delivered');
+    assert.equal(await host.reconcile(chat, 'second', 'droid'), 'delivered');
     assert.deepEqual(droid.prompts, ['First', 'Second']);
     // One claimed but never handed over is safe to send again.
-    assert.equal(await host.reconcile(chat, 'third'), 'not-delivered');
+    assert.equal(await host.reconcile(chat, 'third', 'droid'), 'not-delivered');
   });
 }
 
@@ -90,7 +90,7 @@ test('a prompt Droid hands back is never recorded as delivered', async (t) => {
   droid.queueStreamEvents([failure]);
   const receipt = await host.deliver('home', 'Second', () => true, 'second');
   assert.equal(receipt.status, 'unknown');
-  assert.equal(await host.reconcile('home', 'second'), 'unknown');
+  assert.equal(await host.reconcile('home', 'second', 'droid'), 'unknown');
 });
 
 test('a Bot chat on Droid is sent nothing while its delivery cannot be recorded', async (t) => {

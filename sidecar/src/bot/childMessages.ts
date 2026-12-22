@@ -6,7 +6,7 @@ import { botAnswerDeliveryId } from './answeredBy.js';
 import { childMessage } from './botGuidance.js';
 import type { BotHomeHost } from './BotRuntime.js';
 import type { BotService } from './BotService.js';
-import { activeChild, type BotIntent } from './botStore.js';
+import { activeChild, chatProvider, type BotChildLaunch, type BotIntent } from './botStore.js';
 import { requireChildDispatch, requireChildScope } from './childLaunch.js';
 import type { BotDecisions } from './decisions.js';
 
@@ -205,7 +205,7 @@ export async function messageChild(
       started.add(key.actionId);
       receipt = await deliver(host, chat, prompt, isCurrent, deliveryId);
     }
-    const state = await receiptState(host, chat, deliveryId, receipt);
+    const state = await receiptState(host, child, deliveryId, receipt);
     // A message that surely did not arrive answers no report, even one sent while its receipt is saved.
     if (state === 'not-delivered' || state === 'cancelled') started.delete(key.actionId);
     await service.recordEffect(key, 'queued', state, undefined, sent);
@@ -251,7 +251,7 @@ async function deliver(
 
 async function receiptState(
   host: ChildMessageContext['host'],
-  chat: string,
+  { appSessionId, settings }: BotChildLaunch,
   deliveryId: string,
   receipt: AutomationDeliveryReceipt,
 ): Promise<Exclude<BotReceiptState, 'queued'>> {
@@ -264,7 +264,7 @@ async function receiptState(
     case 'unavailable':
       return 'not-delivered';
     case 'unknown':
-      return host.reconcile(chat, deliveryId);
+      return host.reconcile(appSessionId, deliveryId, settings.login.provider);
   }
 }
 
@@ -286,7 +286,8 @@ export async function recoverChildMessages(
     const destination = objectValue(intent.destination);
     const { chat, deliveryId, commitmentId, native } = destination ?? {};
     if (typeof chat !== 'string' || typeof deliveryId !== 'string') continue;
-    const reconciled = await host.reconcile(chat, deliveryId);
+    const provider = service.peek((bot) => chatProvider(bot, chat));
+    const reconciled = await host.reconcile(chat, deliveryId, provider);
     // A chat with no transcript of its own (Droid) cannot show that an in-place answer never landed.
     const found = native === true && reconciled !== 'delivered' ? 'unknown' : reconciled;
     if (found !== 'delivered') {
