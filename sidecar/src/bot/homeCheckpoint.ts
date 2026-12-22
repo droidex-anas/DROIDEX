@@ -31,14 +31,22 @@ export function recentMessages(messages: readonly HomeMessage[]): HomeMessage[] 
 
 /**
  * What a new Home segment is told before its first turn, read from the store
- * alone: the outgoing model is never asked for a summary. Work in a workspace
- * the user no longer grants is named without its details. Undefined when there
- * is nothing to carry over.
+ * alone: the outgoing model is never asked for a summary. A commitment with work
+ * in a workspace the user no longer grants is named without its details, since
+ * any of its text may describe that workspace. Undefined when there is nothing
+ * to carry over.
  */
 export function homeCheckpoint(bot: BotRecord): string | undefined {
   const open = bot.commitments
     .filter(isOpenCommitment)
     .sort((left, right) => right.changedAt - left.changedAt);
+  const withheld = new Set(
+    bot.intents.flatMap(({ child }) =>
+      child && !bot.delegation.workspaces.includes(child.workspaceGrant)
+        ? [child.commitmentId]
+        : [],
+    ),
+  );
   const openIds = new Set(open.map(({ commitmentId }) => commitmentId));
   const lastVerified = Math.max(
     0,
@@ -53,15 +61,22 @@ export function homeCheckpoint(bot: BotRecord): string | undefined {
       .sort((left, right) => left.at - right.at),
   );
   const state = withinRoom([
-    ['Open commitments, latest first:', open.map(commitmentEntry)],
+    [
+      'Open commitments, latest first:',
+      open.map((item) => commitmentEntry(item, withheld.has(item.commitmentId))),
+    ],
     ['Children still assigned:', childEntries(bot, openIds)],
     [
       'Decisions waiting on the user:',
       bot.decisions
         .filter((decision) => awaitsUser(decision, bot.policyRevision))
-        .map((decision) => `- ${decision.id} for ${decision.commitmentId}: ${asked(decision)}`),
+        .map((decision) => {
+          const { id, commitmentId } = decision;
+          const details = withheld.has(commitmentId) ? 'details left out' : asked(decision);
+          return `- ${id} for ${commitmentId}: ${details}`;
+        }),
     ],
-    ['Active watches:', watchEntries(bot)],
+    ['Active watches:', watchEntries(bot, withheld)],
   ]);
   const heard = messages.map(({ messageId, text }) =>
     unconfirmed.has(messageId) ? `- (may never have been read) ${text}` : `- ${text}`,
@@ -82,9 +97,13 @@ export function homeCheckpoint(bot: BotRecord): string | undefined {
   );
 }
 
-function commitmentEntry(item: BotCommitment): string {
+function commitmentEntry(item: BotCommitment, withheld: boolean): string {
+  const named = `- ${item.commitmentId} (revision ${String(item.revision)}, ${item.status}): ${item.title}`;
+  if (withheld) {
+    return `${named}\n  Its details are left out: it has work in a workspace that is no longer granted.`;
+  }
   return [
-    `- ${item.commitmentId} (revision ${String(item.revision)}, ${item.status}): ${item.title}`,
+    named,
     `  Goal: ${item.goal}`,
     `  Scope: ${item.scope}`,
     ...item.criteria.map(({ id, text, evidence, state, fact }) => {
@@ -118,7 +137,7 @@ function childEntries(bot: BotRecord, openIds: ReadonlySet<string>): string[] {
   });
 }
 
-function watchEntries(bot: BotRecord): string[] {
+function watchEntries(bot: BotRecord, withheld: ReadonlySet<string>): string[] {
   return bot.watches.flatMap((watch) => {
     if (watch.state !== 'active') return [];
     if (watch.kind === 'pr' && !isGranted(bot, watch.chat)) return [];
@@ -126,7 +145,8 @@ function watchEntries(bot: BotRecord): string[] {
       watch.kind === 'pr'
         ? `${watch.pr} at head ${watch.lastHead ?? 'not read yet'}, checks ${watch.lastCheckStatus ?? 'not read yet'}`
         : `due ${new Date(watch.at).toISOString()}`;
-    return [`- ${watch.watchId} for ${watch.commitmentId}: ${subject}. ${watch.reason}`];
+    const reason = withheld.has(watch.commitmentId) ? 'Reason left out.' : watch.reason;
+    return [`- ${watch.watchId} for ${watch.commitmentId}: ${subject}. ${reason}`];
   });
 }
 

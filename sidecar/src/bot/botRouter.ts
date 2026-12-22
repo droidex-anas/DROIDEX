@@ -366,11 +366,16 @@ export function botHarnessRoles(
   });
 }
 
+/**
+ * Droid Core is the models Factory serves itself. Droid lists each with
+ * Factory as its provider and, as of 1.39, without a tier.
+ */
 export function droidModelPool(
-  model: Pick<ModelInfo, 'id' | 'costTier'>,
+  model: Pick<ModelInfo, 'id' | 'provider' | 'costTier'>,
   defaultCoreModelId?: string,
 ): BotDroidPool {
   if (defaultCoreModelId !== undefined && model.id === defaultCoreModelId) return 'core';
+  if (model.provider === 'factory') return 'core';
   const tier = model.costTier?.trim().toLowerCase();
   if (tier !== undefined && DROID_CORE_COST_TIERS.has(tier)) return 'core';
   return 'standard';

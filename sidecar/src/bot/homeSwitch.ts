@@ -454,17 +454,10 @@ export class BotHomeSwitch {
       if (!this.host.isLive(segment.appSessionId)) {
         ({ segment, settings } = await this.openCandidate(target, changes));
       }
-      const replaced = await this.service.commitHomeSwitch(
+      await this.service.commitHomeSwitch(
         { requestId, replaces: previous, segment, settings, interrupted },
         requireReady,
       );
-      // It may have closed while the switch was being saved. The old Home is still open, so it takes over again.
-      if (!this.host.isLive(segment.appSessionId)) {
-        const reason = 'The new Home closed before it could take over.';
-        await this.persist('return to the old Home', () =>
-          this.service.undoHomeSwitch(segment.appSessionId, replaced, reason),
-        );
-      }
     } finally {
       const { candidate } = this;
       if (candidate !== undefined && candidate !== this.activeSegment()) {

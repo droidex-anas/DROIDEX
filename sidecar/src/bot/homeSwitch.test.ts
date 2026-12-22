@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import type { BotHomeSettings, BotSnapshot, ModelInfo } from '@droidex/protocol';
 import type { AutomationDeliveryReceipt } from '../automations/types.js';
+import { mergeModelCatalog } from '../modelCatalog.js';
 import { STANDARD_POOL } from '../providers/droid/factoryUsage.js';
 import type { HarnessLimitRow } from '../providers/harnessLimits.js';
 import type { SessionManager } from '../SessionManager.js';
@@ -529,7 +530,7 @@ test('a requested interrupt spares the old Home when the candidate already canno
 });
 
 test('a candidate lost while its switch is being saved hands Home back to the old one', async (t) => {
-  const { service, runtime, turns, created, calls, live, update } = await home(t);
+  const { service, runtime, commits, turns, created, calls, live, update } = await home(t);
   await runtime.send('Review PR 904');
   await until(() => turns.length === 1 && service.readRecord().heard.length === 1);
   duringSave(t, ({ home }) => {
@@ -540,6 +541,8 @@ test('a candidate lost while its switch is being saved hands Home back to the ol
   const { home: after, segments, handoffTo } = service.readRecord();
   assert.equal(after.activeAppSessionId, OLD_HOME);
   assert.equal(after.request?.fields.login?.state, 'rejected');
+  // The switch never read as applied on the way there.
+  assert.ok(commits.every(({ request }) => request?.fields.login?.state !== 'applied'));
   assert.deepEqual(after.settings, start);
   assert.deepEqual(
     segments.map(({ appSessionId }) => appSessionId),
@@ -550,6 +553,31 @@ test('a candidate lost while its switch is being saved hands Home back to the ol
   // Its turn was interrupted for nothing, so it is told to finish that work.
   assert.equal(turns[1]?.segment, OLD_HOME);
   assert.match(turns[1]?.prompt ?? '', /the move failed\. Carry on/);
+});
+
+test('a shutdown that closes the candidate while its switch is being saved leaves the old Home', async (t) => {
+  const { directory, service, runtime, commits, created, live, update } = await home(t);
+  let saved = false;
+  duringSave(t, ({ home }) => {
+    if (home.activeAppSessionId !== created[0]) return;
+    live.clear();
+    runtime.stop();
+    saved = true;
+    progressed();
+  });
+  await update(toCodex);
+  await until(() => saved);
+  // Runs behind the switch's own commit.
+  await service.endHomeTurn();
+  assert.ok(commits.every(({ request }) => request?.fields.login?.state !== 'applied'));
+
+  const restarted = await home(t, { directory });
+  await restarted.runtime.start();
+  const { home: after, segments } = restarted.service.readRecord();
+  assert.equal(after.activeAppSessionId, OLD_HOME);
+  assert.deepEqual(after.settings, start);
+  assert.equal(after.request?.fields.login?.state, 'rejected');
+  assert.equal(segments.length, 1);
 });
 
 test("a quota hold on the old account does not delay the new Home's background work", async (t) => {
@@ -578,12 +606,21 @@ test("background work on a Droid Core model keeps to the user's line for the Cor
     settings: { login: { provider: 'droid' }, modelId: 'glm', reasoningEffort: 'medium' },
     limits: { read: () => Promise.resolve({ harnesses: [row] }) },
   });
-  t.mock.method(host, 'loginStatus', () =>
-    Promise.resolve({
-      readiness: 'ready',
-      models: [{ ...model('glm', ['medium']), costTier: 'overage' }],
-    }),
-  );
+  // Droid's own row, through the catalog and host the app runs: it names no quota pool.
+  const models = mergeModelCatalog([
+    {
+      id: 'glm',
+      displayName: 'GLM',
+      modelProvider: 'factory',
+      tokenMultiplier: 0.56,
+      supportedReasoningEfforts: ['medium'],
+      defaultReasoningEffort: 'medium',
+    },
+  ]);
+  const { loginStatus } = sessionManagerHomeHost({
+    chatProviderCatalog: () => Promise.resolve([{ provider: 'droid', readiness: 'ready', models }]),
+  } as unknown as SessionManager);
+  t.mock.method(host, 'loginStatus', loginStatus);
   await service.queueInboxItem({ source: 'child', text: 'The child reported.' }, 0);
   await runtime.start();
   await until(() => turns.length > 0 || (service.readRecord().inboxAt ?? 0) > Date.now());

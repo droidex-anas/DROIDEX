@@ -399,11 +399,6 @@ function activateHomeSegment(draft: BotRecord, segment: BotHomeSegment): void {
   home.generation += 1;
 }
 
-/** The inbox item that tells a new Home it replaced another. */
-function homeMovedKey(segment: string): string {
-  return `home-moved:${segment}`;
-}
-
 /** Puts a fresh segment in place of one that can never take another turn. */
 function renewActiveSegment(draft: BotRecord, segment: BotHomeSegment): void {
   const replaced = draft.home.activeAppSessionId;
@@ -413,10 +408,6 @@ function renewActiveSegment(draft: BotRecord, segment: BotHomeSegment): void {
   }
   activateHomeSegment(draft, segment);
 }
-
-/** What a switch replaced, for undoing it if the new Home is lost while the switch is saved. */
-type ReplacedHome = Pick<BotRecord['home'], 'activeAppSessionId' | 'settings'> &
-  Pick<BotRecord, 'handoffTo'>;
 
 /** Owns the committed record. Mutation callbacks run synchronously on an isolated draft. */
 export class BotService {
@@ -468,12 +459,16 @@ export class BotService {
     return read(this.bot);
   }
 
-  private mutate<T>(apply: (draft: BotRecord) => T): Promise<{ value: T; seq: number }> {
+  /** `requireSaved` rechecks, once the draft is on disk, what may have changed while it was written. */
+  private mutate<T>(
+    apply: (draft: BotRecord) => T,
+    requireSaved?: () => void,
+  ): Promise<{ value: T; seq: number }> {
     const operation = this.tail.then(async () => {
       const before = this.bot;
       const draft = structuredClone(before);
       const value = apply(draft);
-      if (!isDeepStrictEqual(before, draft)) await this.commit(before, draft);
+      if (!isDeepStrictEqual(before, draft)) await this.commit(before, draft, requireSaved);
       return { value: structuredClone(value), seq: this.bot.seq };
     });
     this.tail = operation.then(
@@ -483,7 +478,11 @@ export class BotService {
     return operation;
   }
 
-  private async commit(before: BotRecord | undefined, draft: BotRecord): Promise<void> {
+  private async commit(
+    before: BotRecord | undefined,
+    draft: BotRecord,
+    requireSaved?: () => void,
+  ): Promise<void> {
     draft.seq += 1;
     const batch = botServerEventTable['bot.batch'].parse({
       type: 'bot.batch',
@@ -491,7 +490,15 @@ export class BotService {
       seq: draft.seq,
       events: commitEvents(before, draft),
     });
-    this.bot = await this.store.save(draft);
+    const saved = await this.store.save(draft);
+    try {
+      requireSaved?.();
+    } catch (error) {
+      // Nobody has read the draft yet, so the record it replaced goes back as if it was never saved.
+      if (before) await this.store.save(before);
+      throw error;
+    }
+    this.bot = saved;
     try {
       this.publish(batch);
     } catch (error) {
@@ -1086,8 +1093,8 @@ export class BotService {
 
   /**
    * Moves Home to an open candidate in one write: before it the old segment is
-   * Home, after it the candidate is. `requireCurrent` rechecks what only the
-   * running sidecar knows, in the same transaction.
+   * Home, after it the candidate is. `requireCurrent` checks what only the
+   * running sidecar knows, before the write and again before it takes effect.
    */
   async commitHomeSwitch(
     change: {
@@ -1098,19 +1105,14 @@ export class BotService {
       interrupted: boolean;
     },
     requireCurrent: () => void,
-  ): Promise<ReplacedHome> {
+  ): Promise<void> {
     const { requestId, replaces, segment, settings, interrupted } = structuredClone(change);
-    const { value } = await this.mutate((draft) => {
+    await this.mutate((draft) => {
       requireCurrent();
       const { home } = draft;
       if (home.activeAppSessionId !== replaces || home.busy || draft.delivery) {
         throw new BotMutationError('stale', 'Home changed while the new one was opening.');
       }
-      const replaced: ReplacedHome = {
-        activeAppSessionId: replaces,
-        settings: home.settings,
-        handoffTo: draft.handoffTo,
-      };
       settleHomeFields(home, requestId, { state: 'applied' });
       home.settings = settings;
       home.settingsRevision += 1;
@@ -1123,34 +1125,11 @@ export class BotService {
         draft.inbox.push({
           id: randomUUID(),
           source: 'home',
-          key: homeMovedKey(segment.appSessionId),
           text: 'The user moved you to another harness or account. Carry on from the checkpoint.',
           at: Date.now(),
         });
       }
-      return replaced;
-    });
-    return value;
-  }
-
-  /** The new Home was lost before it took a turn, while the one it replaced is still open: Home goes back to it. */
-  async undoHomeSwitch(lost: string, replaced: ReplacedHome, reason: string): Promise<void> {
-    const { activeAppSessionId, settings, handoffTo } = structuredClone(replaced);
-    await this.mutate((draft) => {
-      const { home } = draft;
-      if (home.activeAppSessionId !== lost) return;
-      home.activeAppSessionId = activeAppSessionId;
-      home.settings = settings;
-      home.settingsRevision += 1;
-      home.generation += 1;
-      draft.handoffTo = handoffTo;
-      draft.segments = draft.segments.filter(({ appSessionId }) => appSessionId !== lost);
-      draft.inbox = draft.inbox.filter(({ key }) => key !== homeMovedKey(lost));
-      const fields = home.request?.fields ?? {};
-      for (const field of BOT_HOME_SETTING_FIELDS) {
-        if (fields[field]?.state === 'applied') fields[field] = { state: 'rejected', reason };
-      }
-    });
+    }, requireCurrent);
   }
 
   /** Replaces a closed segment that can never open again, unless Home has moved on or is taking a turn. */
