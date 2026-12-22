@@ -421,7 +421,7 @@ function createBrowserActions({
     const notes = [];
     if (snapshot.url !== urlBefore) notes.push('The page went to a new address.');
     if (contents.isLoadingMainFrame()) notes.push('The page is still loading.');
-    notes.push(...(await interruptions.told(entry)));
+    notes.push(...(await interruptions.told(entry, request.startBy)));
     const errors = entry.errorTimes.filter((at) => at >= since).length;
     if (errors)
       notes.push(

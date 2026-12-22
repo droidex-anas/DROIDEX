@@ -25,8 +25,8 @@ function createBrowserFiles({ reading, runWithWebContentsDebugger }) {
           await send(dbg, sessionId, 'Page.setInterceptFileChooserDialog', { enabled });
         }
       });
-    await intercept(true);
     try {
+      await intercept(true);
       await run();
     } finally {
       await intercept(false).catch(() => undefined);

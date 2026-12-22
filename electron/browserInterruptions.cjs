@@ -11,6 +11,7 @@ const { basename, join } = require('node:path');
 const AFTERMATH_MS = 5_000;
 const DOWNLOAD_WAIT_MS = 8_000;
 const DOWNLOAD_START_MS = 100;
+const ANSWER_MARGIN_MS = 1_000;
 const MAX_QUOTE = 300;
 // A page can ask the same thing in a loop.
 const MAX_NOTES = 10;
@@ -22,20 +23,38 @@ function createBrowserInterruptions({ findEntry, askToLeave, onStayed, redactUrl
   // navigation without one is the user's own.
   async function during(entry, { action, confirm }, run) {
     const isNavigation = NAVIGATIONS.has(action);
-    // Waiting belongs to the step before it, whose answer to the page stands.
+    const isWait = action === 'wait';
+    // Waiting does nothing to the page: what comes up belongs to the step
+    // before it, whose answer stands, or else to the user.
     const current =
-      action === 'wait' && isAgents(entry)
+      isWait && isAgents(entry)
         ? entry.action
-        : { isNavigation, isAgents: !isNavigation || confirm !== undefined, confirm };
-    Object.assign(current, { until: Infinity, refusal: undefined, downloaded: false });
+        : {
+            isNavigation,
+            isAgents: !isWait && (!isNavigation || confirm !== undefined),
+            confirm,
+          };
+    Object.assign(current, {
+      acts: !isWait,
+      until: Infinity,
+      refusal: undefined,
+      downloaded: false,
+    });
     entry.action = current;
     try {
       const outcome = await run();
       if (current.refusal) throw new Error(current.refusal);
       return outcome;
     } finally {
+      current.acts = false;
       current.until = Date.now() + AFTERMATH_MS;
     }
+  }
+
+  // The user did something on the page, so what it raises next is theirs. While
+  // a step acts on the page, its input cannot be told from theirs.
+  function userActed(entry) {
+    if (entry.action && !entry.action.acts) entry.action.isAgents = false;
   }
 
   function isAgents(entry) {
@@ -43,6 +62,10 @@ function createBrowserInterruptions({ findEntry, askToLeave, onStayed, redactUrl
   }
 
   function watch(entry, contents) {
+    contents.on('before-mouse-event', (_event, { type }) => {
+      if (type === 'mouseDown') userActed(entry);
+    });
+    contents.on('before-input-event', () => userActed(entry));
     // Electron shows a page's boxes from this listener of its own, and has no
     // public way to answer one. Without it they show as they always did.
     const [show] = contents.listeners('-run-dialog');
@@ -61,7 +84,7 @@ function createBrowserInterruptions({ findEntry, askToLeave, onStayed, redactUrl
       }
       if (isAgents(entry)) {
         const stayed = `The page stayed open, since leaving it would lose changes made on it. To leave it, ${AGAIN}.`;
-        if (entry.action.isNavigation) entry.action.refusal = stayed;
+        if (entry.action.isNavigation && entry.action.acts) entry.action.refusal = stayed;
         else tell(entry, stayed);
       }
       onStayed(entry);
@@ -121,21 +144,26 @@ function createBrowserInterruptions({ findEntry, askToLeave, onStayed, redactUrl
     return Boolean(entry.action?.downloaded);
   }
 
-  // What came up since the agent's last answer, once a download had time to
-  // finish. The user's own navigations leave it for the agent.
-  async function told(entry) {
+  // What came up since the agent's last answer, once a new download had time to
+  // finish before the agent stops waiting (`startBy`). The user's own
+  // navigations leave it for the agent.
+  async function told(entry, startBy) {
     if (!isAgents(entry)) return [];
-    const downloads = [...entry.downloads.values()];
-    if (downloads.length) {
+    const waitMs = Math.min(DOWNLOAD_WAIT_MS, startBy - Date.now() - ANSWER_MARGIN_MS);
+    const fresh = [...entry.downloads.values()].filter((download) => !download.isTold);
+    if (fresh.length && waitMs > 0) {
       let timer;
       const late = new Promise((resolve) => {
-        timer = setTimeout(resolve, DOWNLOAD_WAIT_MS);
+        timer = setTimeout(resolve, waitMs);
       });
-      await Promise.race([Promise.all(downloads.map(({ done }) => done)), late]);
+      await Promise.race([Promise.all(fresh.map(({ done }) => done)), late]);
       clearTimeout(timer);
     }
-    for (const { name } of entry.downloads.values())
-      tell(entry, `${name} is still downloading; a later answer says when it is there.`);
+    for (const download of entry.downloads.values()) {
+      if (download.isTold) continue;
+      download.isTold = true;
+      tell(entry, `${download.name} is still downloading; a later answer says when it is there.`);
+    }
     return entry.notes.splice(0);
   }
 
@@ -144,7 +172,7 @@ function createBrowserInterruptions({ findEntry, askToLeave, onStayed, redactUrl
     return entry.notes.splice(0);
   }
 
-  return { during, watch, watchDownloads, refusePopup, becameDownload, told, toldLate };
+  return { during, userActed, watch, watchDownloads, refusePopup, becameDownload, told, toldLate };
 }
 
 // Keeps a line for the agent's next answer, which may be the next step's.

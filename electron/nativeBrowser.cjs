@@ -271,6 +271,7 @@ function createNativeBrowserManager(options) {
     const contents = nativeBrowsers.get(entry.browserSessionId) === entry && liveContents(entry);
     if (!contents) throw new Error(`${options.appName} browser is not open.`);
     before?.();
+    interruptions.userActed(entry);
     entry.crashed = false;
     const pendingUrl = entry.loadingUrl === entry.targetUrl ? entry.loadingUrl : null;
     const retryUrl = entry.failedRestoreUrl ?? pendingUrl;
@@ -290,6 +291,7 @@ function createNativeBrowserManager(options) {
     if (!contents) throw new Error(`${options.appName} browser is not open.`);
     const history = contents.navigationHistory;
     if (!history) return false;
+    interruptions.userActed(entry);
     if (direction === 'back') {
       if (!history.canGoBack()) return false;
       before?.();
@@ -316,7 +318,7 @@ function createNativeBrowserManager(options) {
     return browserSessionId ? nativeBrowsers.get(browserSessionId) : undefined;
   }
 
-  function emitNativeBrowserLoaded(entry, url) {
+  function emitNativeBrowserLoaded(entry, url, { isSamePage = false } = {}) {
     const history = liveContents(entry)?.navigationHistory;
     const event = {
       browserSessionId: entry.browserSessionId,
@@ -325,7 +327,8 @@ function createNativeBrowserManager(options) {
       canGoForward: history?.canGoForward() ?? false,
     };
     options.sendToRenderer('native-browser-loaded', event);
-    for (const settle of [...(loadWaiters.get(entry.browserSessionId) ?? [])]) settle(event);
+    for (const settle of [...(loadWaiters.get(entry.browserSessionId) ?? [])])
+      settle(event, isSamePage);
   }
 
   // The next page load in a session, once there is a page to read, or undefined
@@ -336,12 +339,13 @@ function createNativeBrowserManager(options) {
       const waiters = loadWaiters.get(id) ?? new Set();
       loadWaiters.set(id, waiters);
       const timer = setTimeout(() => settle(undefined), timeoutMs);
-      function settle(event) {
+      function settle(event, isSamePage) {
         clearTimeout(timer);
         waiters.delete(settle);
         if (waiters.size === 0 && loadWaiters.get(id) === waiters) loadWaiters.delete(id);
         const contents = liveContents(nativeBrowsers.get(id));
-        resolve(event && contents ? loaded(contents).then(() => event) : event);
+        const isNewPage = event && !isSamePage && contents;
+        resolve(isNewPage ? loaded(contents).then(() => event) : event);
       }
       waiters.add(settle);
     });
@@ -468,8 +472,13 @@ async function loadPage(contents, url) {
 
 function stopLoading(contents) {
   return new Promise((resolve) => {
-    contents.once('did-stop-loading', resolve);
-    contents.once('destroyed', resolve);
+    function done() {
+      contents.removeListener('did-stop-loading', done);
+      contents.removeListener('destroyed', done);
+      resolve();
+    }
+    contents.once('did-stop-loading', done);
+    contents.once('destroyed', done);
     contents.stop();
   });
 }

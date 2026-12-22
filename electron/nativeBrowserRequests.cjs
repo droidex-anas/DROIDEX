@@ -254,6 +254,7 @@ function createNativeBrowserRequests({ manager, notifyRenderer }) {
         action: 'snapshot',
         // New console errors count from when the request came.
         receivedAt: request.receivedAt,
+        startBy: request.startBy,
       })
       .catch(() => undefined);
     return outcome?.ok && outcome.snapshot

@@ -182,7 +182,7 @@ function createNativeBrowserViewFactory({
     contents.on('did-navigate-in-page', (_event, nextUrl, isMainFrame) => {
       if (!current() || !isMainFrame) return;
       entry.targetUrl = nextUrl;
-      emitLoaded(entry, nextUrl);
+      emitLoaded(entry, nextUrl, { isSamePage: true });
       if (entry.state.designMode && entry.shown) applyDesignState(entry);
     });
     contents.on('render-process-gone', (_event, details) => {
