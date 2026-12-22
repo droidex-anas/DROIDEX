@@ -92,6 +92,8 @@ export class WatchedPrs {
     for (const { id, pr, isPaused } of active) {
       const live = this.live.get(id) ?? this.follow(id, pr);
       if (live.isPaused && !isPaused) isResumed = true;
+      // What was on its way before the pause goes only if GitHub still says so after it.
+      if (isPaused && !live.isPaused) live.pr = undefined;
       live.isPaused = isPaused;
     }
     if (isResumed) void this.polls.check();

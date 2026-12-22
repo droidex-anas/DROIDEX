@@ -139,10 +139,12 @@ export class PrWatchService {
     );
   }
 
-  /** Whether a failing check on the PR will still wake a chat. */
+  /** Whether a failing check on the PR will still wake a chat, or one is fixing it now. */
   watching(prUrl: string): boolean {
-    const watch = this.watches.get(canonicalPrUrl(prUrl));
-    return !!watch && isOpen(watch) && !!watch.saved.autoFix && !watch.saved.autoFix.pausedReason;
+    const url = canonicalPrUrl(prUrl);
+    const watch = this.watches.get(url);
+    const fix = watch && isOpen(watch) ? watch.saved.autoFix : undefined;
+    return this.waking.has(url) || (!!fix && !fix.pausedReason);
   }
 
   async set(

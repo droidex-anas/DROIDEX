@@ -28,8 +28,7 @@ async function fixture(t: TestContext) {
     'user.email=bot@example.com',
     'commit',
     '--allow-empty',
-    '-m',
-    'base',
+    '-mbase',
   ]);
   const quota: HarnessLimitRow = {
     harness: 'codex',
