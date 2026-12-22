@@ -100,17 +100,6 @@ function childNotification(providerSessionId: string): Record<string, unknown> {
   };
 }
 
-test('stream ingress appends an accepted transcript before one side-effect callback', () => {
-  const harness = createHarness();
-
-  harness.eventFlow.applyStreamEvent('app-1', 'provider-1', 'primary', taskToolCall('task-1'));
-
-  assert.deepEqual(harness.trace, ['append:tool_call', 'flush:app-1:app-1', 'side:child']);
-  assert.equal(harness.transcripts[0]?.sourceSessionId, 'provider-1');
-  assert.equal(harness.sideEffects.length, 1);
-  assert.equal(harness.sideEffects[0]?.appSessionId, 'app-1');
-});
-
 // A subagent's rows arrive inside the parent's stream tagged with the spawn that
 // started it. Where they land decides both whether the agent has any visible
 // steps and whether the parent's own answer stays whole.

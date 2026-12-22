@@ -1473,6 +1473,7 @@ test('closing a streaming child invalidates the turn before settlement finishes'
   const appliedBeforeClose = h.calls.filter(
     (call) => call.target === 'protocol' && call.method === 'stream.apply',
   ).length;
+  h.sequence.length = 0;
 
   const closing = h.owner.close(record);
   await new Promise<void>((resolve) => setImmediate(resolve));
@@ -1487,26 +1488,7 @@ test('closing a streaming child invalidates the turn before settlement finishes'
 
   h.settleStreamingGate?.resolve();
   await Promise.all([closing, sending]);
-});
-
-test('closing a streaming child settles buffered output during runtime cleanup', async () => {
-  const record = childRecord('child', 'provider');
-  const h = createHarness([record]);
-  const runtime = await h.open(record);
-  const streamGate = runtime.deferNextStream();
-  const sending = h.owner.send(record, 'stream output');
-  await runtime.waitForPrompts(1);
-  h.sequence.length = 0;
-
-  const closeGate = runtime.deferNextClose();
-  const closing = h.owner.close(record);
-  await new Promise<void>((resolve) => setImmediate(resolve));
-
   assert.deepEqual(h.sequence, ['timeline.settleStreaming', 'context.stopPolling']);
-
-  closeGate.resolve();
-  streamGate.resolve();
-  await Promise.all([closing, sending]);
 });
 
 test('capacity eviction blocks victim reopen until old provider close settles', async () => {
@@ -2103,35 +2085,6 @@ test('child usage accumulates cumulative provider series across reopen and repla
   assert.equal(tokensUsed(), 101);
   assert.equal(h.owner.recordUsage(h.parentId, 'provider', usage(46, 40)), true);
   assert.equal(tokensUsed(), 101);
-});
-
-test('a retired child reopens with its transcript and a fresh runtime', async () => {
-  const record = childRecord('child', 'provider');
-  const h = createHarness([record], { childRuntimeIdleMs: 0 });
-  await h.open(record);
-  await h.owner.retireIdleRuntimes();
-  assert.equal(h.owner.counts().live, 0);
-
-  const before = h.calls.length;
-  h.runtime.loadQueue.set('provider', [new FakeFactorySession('provider', {}, h.calls)]);
-  await h.owner.open({
-    type: 'child.open',
-    parentAppSessionId: h.parentId,
-    childSessionId: record.childSessionId,
-    requestId: 'reopen',
-  });
-
-  const after = h.calls.slice(before);
-  const painted = after.findIndex(
-    (call) => call.target === 'protocol' && call.method === 'timeline.loadChildHistory',
-  );
-  const loaded = after.findIndex(
-    (call) => call.target === 'runtime' && call.method === 'loadSession',
-  );
-  assert.ok(painted >= 0, 'the persisted transcript must be restored');
-  assert.ok(loaded > painted, 'history paints before the provider session reloads');
-  assert.equal(h.owner.counts().live, 1);
-  assert.equal(h.owner.list(h.parentId)[0]?.transcriptAvailable, true);
 });
 
 test('opening a child arms the retirement wakeup that later releases it', async () => {

@@ -229,20 +229,6 @@ test('cancelling during Homebrew discovery never starts installation', async () 
   assert.equal(installationStarted, false);
 });
 
-test('installation verifies gh even when Homebrew exits successfully', async () => {
-  const result = await install({
-    resolveBrew: async () => '/opt/homebrew/bin/brew',
-    execute: async () => ({ code: 0, timedOut: false }),
-    resolveGh: async () => null,
-  });
-
-  assert.deepEqual(result, {
-    ok: false,
-    reason: 'verification_failed',
-    message: 'GitHub CLI was not found after installation.',
-  });
-});
-
 test('cancelling during post-install verification cannot report success', async () => {
   const verification = heldStep();
   const pending = install({
@@ -262,7 +248,7 @@ test('cancelling during post-install verification cannot report success', async 
   });
 });
 
-test('installation reports a missing Homebrew, its failure, and its timeout without raw output', async () => {
+test('installation reports a missing Homebrew, its failure, its timeout, and a missing gh without raw output', async () => {
   assert.deepEqual(await install({ resolveBrew: async () => null }), {
     ok: false,
     reason: 'installer_missing',
@@ -287,6 +273,16 @@ test('installation reports a missing Homebrew, its failure, and its timeout with
     ok: false,
     reason: 'timeout',
     message: 'GitHub CLI installation timed out.',
+  });
+  const unverified = await install({
+    resolveBrew: async () => '/opt/homebrew/bin/brew',
+    execute: async () => ({ code: 0, timedOut: false }),
+    resolveGh: async () => null,
+  });
+  assert.deepEqual(unverified, {
+    ok: false,
+    reason: 'verification_failed',
+    message: 'GitHub CLI was not found after installation.',
   });
 });
 

@@ -30,28 +30,6 @@ function temporaryCheckout() {
   };
 }
 
-test('foreign-owned temporary worktrees are fenced from this instance', () => {
-  const t = temporaryCheckout();
-  try {
-    t.mark('11111111-2222-3333-4444-555555555555');
-    assert.equal(temporaryWorktreeAdmissionBlocked(path.join(t.checkout, 'src')), true);
-    assert.equal(temporaryWorktreeAdmissionBlocked(t.checkout), true);
-  } finally {
-    t.cleanup();
-  }
-});
-
-test('own and ownerless temporary worktrees are not foreign', () => {
-  const t = temporaryCheckout();
-  try {
-    t.mark(instanceIdentity());
-    assert.equal(temporaryWorktreeAdmissionBlocked(path.join(t.checkout, 'src')), false);
-    fs.rmSync(path.join(t.checkout, '.git', '..', 'droidex-temporary'), { force: true });
-  } finally {
-    t.cleanup();
-  }
-});
-
 test('missing or malformed metadata is not foreign-owned', () => {
   const t = temporaryCheckout();
   try {
@@ -93,10 +71,13 @@ test('admission refusal is continuous while deletion can still be in flight', ()
   const t = temporaryCheckout();
   try {
     t.mark('11111111-2222-3333-4444-555555555555');
+    const inside = path.join(t.checkout, 'src');
     assert.equal(temporaryWorktreeAdmissionBlocked(t.checkout), true, 'foreign-owned refuses');
+    assert.equal(temporaryWorktreeAdmissionBlocked(inside), true, 'a path inside it refuses too');
 
     t.mark(instanceIdentity());
     assert.equal(temporaryWorktreeAdmissionBlocked(t.checkout), false, 'own checkout opens');
+    assert.equal(temporaryWorktreeAdmissionBlocked(inside), false, 'a path inside it opens too');
 
     // Git unlinks the .git pointer mid-deletion while the tree still exists:
     // refusal must survive the handoff from owned to unreadable metadata.
