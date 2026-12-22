@@ -66,7 +66,7 @@ const HOME_TOOLS = [
               target: z
                 .object({
                   pr: text(500).optional(),
-                  prState: z.enum(prStates).optional(),
+                  prState: z.enum(prStates).optional().describe('Required for every PR criterion.'),
                   localCheck: z.literal(true).optional(),
                 })
                 .strict()

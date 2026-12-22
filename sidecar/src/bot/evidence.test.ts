@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { writeFile } from 'node:fs/promises';
+import { mkdir, readFile, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { promisify } from 'node:util';
@@ -11,6 +11,7 @@ import { homeToolHandlers } from './botTools.js';
 import { childToolHandlers } from './childTools.js';
 import { BotWatches } from './watches.js';
 import { READER_CHAT, setupWatchHarness, WRITER_CHAT } from './watchesTestSupport.js';
+import { readWorktreeEvidence } from './worktreeEvidence.js';
 
 const git = promisify(execFile);
 const id = 'c_1';
@@ -42,7 +43,7 @@ function item(service: BotService) {
 }
 
 async function setup(t: TestContext) {
-  const h = await setupWatchHarness(t);
+  const h = await setupWatchHarness(t, undefined, true);
   const library = new LibraryService(h.dir);
   t.after(() => library.close());
   const requireCurrent = () => undefined;
@@ -194,7 +195,7 @@ test('exact Library versions and independent reviews stay bound across restart a
     criterion('review', 'review', { pr: h.prUrl }),
     criterion('artifact', 'artifact'),
   );
-  await h.reserveChild(READER_CHAT, 'review', h.view.headRefName);
+  await h.reserveChild(READER_CHAT, 'review', h.readerBranch);
   const claim = await h.finish()();
   assert.equal(claim.evidence.length, 0);
   await assert.rejects(
@@ -207,7 +208,7 @@ test('exact Library versions and independent reviews stay bound across restart a
     content: '# Findings\nNo correctness issues found.',
     review: { pr: h.prUrl, head: h.view.headRefOid },
   };
-  await writeFile(join(h.worktree, 'notes.md'), 'draft one');
+  await writeFile(join(h.readerWorktree, 'notes.md'), 'draft one');
   const saved = await h.saveOutput(args);
   const reopened = await BotService.open(h.dir, () => undefined);
   const finish = h.finish(reopened);
@@ -216,11 +217,296 @@ test('exact Library versions and independent reviews stay bound across restart a
   assert.match(discovered.evidence[0]?.summary ?? '', /No correctness issues found/);
   assert.match(discovered.evidence[0]?.boundTo ?? '', new RegExp(`^${h.view.headRefOid}:`));
   assert.deepEqual(await h.saveOutput(args), saved);
-  await writeFile(join(h.worktree, 'notes.md'), 'draft two');
+  await writeFile(join(h.readerWorktree, 'notes.md'), 'draft two');
   assert.equal((await finish(discovered.evidence)).stale.length, 2);
-  await writeFile(join(h.worktree, 'notes.md'), 'draft one');
+  await writeFile(join(h.readerWorktree, 'notes.md'), 'draft one');
   h.view.headRefOid = 'bbbb2222';
   assert.equal((await finish(discovered.evidence)).stale.length, 2);
+});
+
+test('a review without a PR and a review of an untargeted PR cannot verify a writer outcome', async (t) => {
+  const h = await setup(t);
+  const finish = h.finish();
+  await h.setCriteria(criterion('review', 'review'));
+  await h.reserveChild(WRITER_CHAT, 'implement', h.view.headRefName);
+  await h.reserveChild(READER_CHAT, 'review', h.readerBranch);
+  await h.saveOutput({ title: 'Local review', kind: 'doc', content: 'This checkout looks fine.' });
+  await writeFile(join(h.worktree, 'README.md'), 'new writer change\n');
+  await git('git', ['commit', '-am', 'change after review'], { cwd: h.worktree });
+  await writeFile(join(h.worktree, 'README.md'), 'more uncommitted work\n');
+  assert.deepEqual((await finish()).evidence, []);
+
+  h.view.headRefOid = await h.head();
+  await h.saveOutput({
+    title: 'Unbound PR review',
+    content: 'Reviewed the PR.',
+    review: { pr: h.prUrl, head: h.view.headRefOid },
+  });
+  assert.deepEqual((await finish()).evidence, []);
+
+  const setWatch = h.tools().watch_set;
+  await setWatch({
+    commitmentId: id,
+    kind: 'pr',
+    pr: h.prUrl,
+    chat: WRITER_CHAT,
+    until: new Date(Date.now() + 60_000).toISOString(),
+    reason: 'Own the reviewed PR',
+  });
+  assert.deepEqual((await finish()).evidence, []);
+  await git('git', ['restore', 'README.md'], { cwd: h.worktree });
+  const clean = await finish();
+  assert.equal(clean.evidence.length, 1);
+  await writeFile(join(h.worktree, 'README.md'), 'edited again after discovery\n');
+  assert.equal((await finish(clean.evidence)).status, 'unverified');
+});
+
+test('an exact approved replacement repairs a frozen PR criterion without supplying answer evidence', async (t) => {
+  const h = await setup(t);
+  const save = h.tools().item_save;
+  const pr = { text: 'PR is merged', evidence: 'pr' };
+  const answer = { text: 'User picks', evidence: 'answer' };
+  const fields = { title: 'Ship PR', goal: 'Land PR #42', scope: 'repo' };
+  await assert.rejects(save({ ...fields, criteria: [pr] }), /required PR state/);
+  await h.setCriteria(criterion(pr.text, 'pr'), criterion(answer.text, 'answer'));
+  await h.reserveChild(WRITER_CHAT, 'implement', h.view.headRefName);
+  h.view.headRefOid = await h.head();
+  await h.tools().watch_set({
+    commitmentId: id,
+    kind: 'pr',
+    pr: h.prUrl,
+    chat: WRITER_CHAT,
+    until: new Date(Date.now() + 60_000).toISOString(),
+    reason: 'Own the merge PR',
+  });
+  const update = (goal = fields.goal) =>
+    save({
+      ...fields,
+      goal,
+      id,
+      expectedRevision: item(h.service).revision,
+      criteria: [{ ...pr, target: { pr: h.prUrl, prState: 'merged' } }, answer],
+    });
+  await update();
+  const [decision] = h.service.readRecord().decisions;
+  assert.ok(decision?.subject.kind === 'user-choice');
+  const approval = decision.subject.options[1];
+  assert.ok(approval);
+  await h.service.beginDecisionSettlement(
+    decision.id,
+    decision.revision,
+    { by: 'user', eventId: 'approval-event' },
+    { kind: 'option', option: approval },
+  );
+  assert.deepEqual((await h.finish()()).evidence, []);
+  await update('A different outcome');
+  const different = h.service.readRecord().decisions.find(({ id }) => id !== decision.id);
+  assert.ok(different?.subject.kind === 'user-choice');
+  await h.service.beginDecisionSettlement(
+    different.id,
+    different.revision,
+    { by: 'user', eventId: 'keep-original-event' },
+    { kind: 'option', option: 'Keep original commitment' },
+  );
+  assert.equal(item(h.service).criteria[0]?.target, undefined);
+  await update();
+  assert.equal(item(h.service).criteria[0]?.target?.prState, 'merged');
+  assert.equal(item(h.service).criteria[1]?.id, answer.text);
+  h.view.state = 'MERGED';
+  const { evidence } = await h.finish()();
+  assert.equal(evidence.length, 1);
+  assert.equal(evidence[0]?.criterionId, item(h.service).criteria[0]?.id);
+  assert.deepEqual(
+    (await h.finish()(evidence)).missing.map(({ criterionId }) => criterionId),
+    [answer.text],
+  );
+  await h.tools().ask_user({
+    items: [
+      { commitmentId: id, question: 'Which option?', options: ['A', 'B'], recommendation: 'A' },
+    ],
+  });
+  const choice = h.service.readRecord().decisions.at(-1);
+  assert.ok(choice);
+  await h.service.beginDecisionSettlement(
+    choice.id,
+    choice.revision,
+    { by: 'user', eventId: 'answer-event' },
+    { kind: 'option', option: 'A' },
+  );
+  assert.equal((await h.finish()((await h.finish()()).evidence)).status, 'verified');
+});
+
+test('a failed file save can retry and an identical output can refresh its worktree evidence', async (t) => {
+  const h = await setup(t);
+  await h.setCriteria(criterion('artifact', 'artifact'));
+  await h.reserveChild(READER_CHAT, 'review', h.readerBranch);
+  const path = join(h.readerWorktree, 'draft.md');
+  const args = { title: 'Draft', path };
+  await assert.rejects(h.saveOutput(args));
+  await writeFile(path, 'verified draft\n');
+  const saved = await h.saveOutput(args);
+  assert.deepEqual(await h.saveOutput(args), saved);
+  const first = await h.finish()();
+  assert.equal(first.evidence.length, 1);
+  await writeFile(join(h.readerWorktree, 'README.md'), 'unrelated edit\n');
+  assert.equal((await h.finish()(first.evidence)).status, 'unverified');
+  assert.deepEqual(await h.saveOutput(args), saved);
+  const fresh = await h.finish()();
+  assert.equal(fresh.evidence.length, 1);
+  assert.notEqual(fresh.evidence[0]?.evidenceId, first.evidence[0]?.evidenceId);
+  assert.equal((await h.finish()(fresh.evidence)).status, 'verified');
+});
+
+test('a committed Library write is reconciled after receipt failure even if the source changed', async (t) => {
+  const h = await setup(t);
+  await h.setCriteria(criterion('artifact', 'artifact'));
+  await h.reserveChild(READER_CHAT, 'review', h.readerBranch);
+  const path = join(h.readerWorktree, 'draft.md');
+  const args = { title: 'Draft', path };
+  await writeFile(path, 'original contents\n');
+  const save = BotStore.prototype.save;
+  const interrupted = t.mock.method(
+    BotStore.prototype,
+    'save',
+    function (this: BotStore, draft: BotRecord) {
+      if (draft.commitments.some(({ outputs }) => outputs.length))
+        return Promise.reject(new Error('interrupted before the Bot receipt'));
+      return save.call(this, draft);
+    },
+  );
+  await assert.rejects(h.saveOutput(args), /before the Bot receipt/);
+  interrupted.mock.restore();
+  await writeFile(path, 'changed contents\n');
+  const recovered = item(h.service).outputs;
+  assert.equal(recovered.length, 0);
+  await h.saveOutput(args);
+  const [ref] = item(h.service).outputs;
+  assert.ok(ref?.kind === 'library');
+  assert.equal(h.library.readArtifact(ref.artifactId, ref.version).content, 'original contents\n');
+  assert.equal((await h.finish()()).stale[0]?.criterionId, 'artifact');
+  await h.saveOutput(args);
+  const outputs = item(h.service).outputs;
+  assert.deepEqual(outputs, [ref, { ...ref, version: ref.version + 1 }]);
+  assert.equal((await h.finish()()).evidence.length, 1);
+});
+
+test('finish prefers a renewed PR watch and ignores unrelated poll bookkeeping', async (t) => {
+  const h = await setup(t);
+  await h.setCriteria(criterion('ci', 'ci', { pr: h.prUrl }));
+  await h.reserveChild(WRITER_CHAT, 'implement', h.view.headRefName);
+  h.view.headRefOid = await h.head();
+  const now = Date.now();
+  const addWatch = (watchId: string, until: number) =>
+    h.service.createWatch({
+      watchId,
+      kind: 'pr',
+      commitmentId: id,
+      pr: h.prUrl,
+      prNumber: h.view.number,
+      repo: 'github.com/o/r',
+      chat: WRITER_CHAT,
+      bindingEpoch: 1,
+      branch: h.view.headRefName,
+      state: 'active',
+      reason: 'Track CI',
+      createdAt: now,
+      until,
+      emittedSignals: [],
+    });
+  const old = await addWatch('w_old', now + 1000);
+  await h.service.fireDueWatches(old.until);
+  const renewed = await addWatch('w_renewed', now + 60_000);
+  const { evidence } = await h.finish()();
+  assert.equal(evidence.length, 1);
+  h.setOnViewPr(async () => {
+    h.setOnViewPr(undefined);
+    await h.service.saveWatchPollerState(renewed.watchId, {
+      baseline: true,
+      seenFailedChecks: [],
+      seenCommentIds: ['new comment'],
+      seenReviewIds: [],
+      seenThreadIds: [],
+      attemptedChecks: {},
+    });
+  });
+  assert.equal((await h.finish()(evidence)).status, 'verified');
+  assert.equal(item(h.service).preview, 'All completion criteria verified.');
+});
+
+test('clean CRLF and submodule checkouts retain PR and Library evidence', async (t) => {
+  const h = await setup(t);
+  const run = (cwd: string, ...args: string[]) => git('git', args, { cwd });
+  const sub = join(h.dir, 'sub');
+  await mkdir(sub);
+  await run(sub, 'init', '-b', 'main');
+  await writeFile(join(sub, 'code.txt'), 'first revision\n');
+  await run(sub, 'add', 'code.txt');
+  await run(
+    sub,
+    '-c',
+    'user.name=Bot',
+    '-c',
+    'user.email=bot@example.com',
+    'commit',
+    '-m',
+    'initial',
+  );
+  await run(h.worktree, '-c', 'protocol.file.allow=always', 'submodule', 'add', sub, 'vendor/sub');
+  await writeFile(join(h.worktree, '.gitattributes'), 'README.md text eol=crlf\n');
+  await run(h.worktree, 'add', '.gitattributes', 'README.md');
+  await run(h.worktree, 'commit', '-m', 'add submodule and line endings');
+  await unlink(join(h.worktree, 'README.md'));
+  await run(h.worktree, 'checkout-index', '--force', '--index', 'README.md');
+  assert.equal(await readFile(join(h.worktree, 'README.md'), 'utf8'), 'hello\r\n');
+  assert.equal((await run(h.worktree, 'status', '--porcelain')).stdout, '');
+  await run(h.readerWorktree, 'cherry-pick', await h.head());
+  // A linked worktree can legitimately leave its submodule uninitialized.
+  assert.equal((await run(h.readerWorktree, 'status', '--porcelain')).stdout, '');
+  await h.setCriteria(criterion('ci', 'ci'), criterion('artifact', 'artifact'));
+  await h.reserveChild(WRITER_CHAT, 'implement', h.view.headRefName);
+  await h.reserveChild(READER_CHAT, 'review', h.readerBranch);
+  h.view.headRefOid = await h.head();
+  await h.tools().watch_set({
+    commitmentId: id,
+    kind: 'pr',
+    pr: h.prUrl,
+    chat: WRITER_CHAT,
+    until: new Date(Date.now() + 60_000).toISOString(),
+    reason: 'Track submodule PR',
+  });
+  await h.saveOutput({ title: 'Deliverable', content: 'Contents.' });
+  const { evidence } = await h.finish()();
+  assert.equal(evidence.length, 2);
+  const dirty = join(h.worktree, 'vendor/sub/code.txt');
+  await writeFile(dirty, 'first uncommitted submodule edit\n');
+  const before = await readWorktreeEvidence(h.worktree, h.view.headRefName);
+  assert.equal(before?.clean, false);
+  await writeFile(dirty, 'second uncommitted submodule edit\n');
+  const after = await readWorktreeEvidence(h.worktree, h.view.headRefName);
+  assert.ok(after && after.worktree !== before.worktree);
+  assert.equal((await h.finish()(evidence)).stale[0]?.criterionId, 'ci');
+});
+
+test('a worktree with 12,000 tracked files yields a current fingerprint', async (t) => {
+  const h = await setup(t);
+  for (let batch = 0; batch < 120; batch++) {
+    await Promise.all(
+      Array.from({ length: 100 }, (_, index) =>
+        writeFile(
+          join(
+            h.worktree,
+            `a-long-but-ordinary-generated-file-name-for-the-test-${batch}-${index}.txt`,
+          ),
+          'contents\n',
+        ),
+      ),
+    );
+  }
+  await git('git', ['add', '.'], { cwd: h.worktree });
+  await git('git', ['commit', '-qm', 'add 12000 files'], { cwd: h.worktree });
+  const local = await readWorktreeEvidence(h.worktree, h.view.headRefName);
+  assert.equal(local?.head, await h.head());
+  assert.equal(local?.clean, true);
 });
 
 test('an open human decision, unknown local results and fabricated evidence cannot finish an item', async (t) => {

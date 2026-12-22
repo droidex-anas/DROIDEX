@@ -7,7 +7,6 @@ import {
   activeChild,
   type BotChildLaunch,
   type BotCommitment,
-  type BotPrWatch,
   type BotRecord,
 } from './botStore.js';
 import { BotMutationError, type BotService } from './BotService.js';
@@ -124,20 +123,41 @@ interface Candidates {
   state?: 'stale' | 'not-verifiable';
 }
 
+function evidenceWatches(bot: BotRecord, item: BotCommitment) {
+  return bot.watches.flatMap((watch) => {
+    if (
+      watch.kind !== 'pr' ||
+      watch.commitmentId !== item.commitmentId ||
+      watch.state === 'cancelled' ||
+      ['binding-invalid', 'registration-failed', 'child-stopped'].includes(watch.endedReason ?? '')
+    )
+      return [];
+    const child = activeChild(bot, watch.chat);
+    if (
+      child?.kind !== 'implement' ||
+      child.commitmentId !== item.commitmentId ||
+      child.epoch !== watch.bindingEpoch ||
+      child.workspace.branch !== watch.branch ||
+      !bot.delegation.workspaces.includes(child.workspaceGrant)
+    )
+      return [];
+    const { watchId, pr, repo, branch, chat, bindingEpoch, state } = watch;
+    return [{ watchId, pr, repo, branch, chat, bindingEpoch, state }];
+  });
+}
+
 function collector(
   bot: BotRecord,
   item: BotCommitment,
   sources: EvidenceSources,
   requireCurrent: () => void,
 ) {
-  const watches = bot.watches.filter(
-    (watch): watch is BotPrWatch =>
-      watch.kind === 'pr' &&
-      watch.commitmentId === item.commitmentId &&
-      watch.state !== 'cancelled' &&
-      watch.endedReason !== 'binding-invalid' &&
-      watch.endedReason !== 'registration-failed',
-  );
+  const watches = evidenceWatches(bot, item);
+  const findWatch = (target?: string) => {
+    const matches = target ? watches.filter(({ pr }) => samePr(pr, target)) : watches;
+    const active = matches.filter(({ state }) => state === 'active');
+    return { watch: active.at(0) ?? matches.at(-1), ambiguous: active.length > 1 };
+  };
   const prReads = new Map<string, Promise<PrRead | undefined>>();
   const trees = new Map<string, Promise<Worktree | undefined>>();
   const tree = (child: BotChildLaunch) => {
@@ -164,12 +184,33 @@ function collector(
     return read;
   };
 
+  const writerReads = new Map<string, Promise<Worktree | undefined>>();
+  function readWriter(watch: (typeof watches)[number], snapshot: PrRead['snapshot']) {
+    if (
+      snapshot.headRepo !== watch.repo ||
+      snapshot.headRefName !== watch.branch ||
+      snapshot.isCrossRepository === true
+    )
+      return Promise.resolve(undefined);
+    const child = activeChild(bot, watch.chat);
+    if (!child) return Promise.resolve(undefined);
+    let read = writerReads.get(watch.watchId);
+    if (!read) {
+      read = readControlledWorktreeRepo(child.workspace.cwd, child.workspace.root).then((repo) =>
+        repo === watch.repo ? tree(child) : undefined,
+      );
+      writerReads.set(watch.watchId, read);
+    }
+    return read.then((local) =>
+      local?.clean && local.head === snapshot.headRefOid ? local : undefined,
+    );
+  }
+
   async function pullRequest(criterion: Criterion): Promise<Candidates> {
     const target = criterion.target?.pr;
-    const matches = watches.filter((watch) => !target || samePr(watch.pr, target));
-    const watch = matches.length === 1 ? matches[0] : undefined;
+    const { watch, ambiguous } = findWatch(target);
     const url = target ?? watch?.pr;
-    if (!url || matches.length > 1)
+    if (!url || ambiguous)
       return {
         facts: [],
         reason: 'Set an exact PR target or bind one PR watch to this commitment.',
@@ -188,31 +229,12 @@ function collector(
       return { facts: [], reason: 'GitHub did not return the requested PR, branch and head.' };
     let worktree: string | undefined;
     if (watch) {
-      const child = activeChild(bot, watch.chat);
-      if (
-        child?.epoch !== watch.bindingEpoch ||
-        snapshot.headRepo !== watch.repo ||
-        snapshot.headRefName !== watch.branch ||
-        snapshot.isCrossRepository === true
-      )
+      const local = await readWriter(watch, snapshot);
+      if (!local)
         return {
           facts: [],
           state: 'stale',
-          reason: 'The PR no longer matches its writer binding.',
-        };
-      const repo = await readControlledWorktreeRepo(child.workspace.cwd, child.workspace.root);
-      if (repo !== watch.repo)
-        return {
-          facts: [],
-          state: 'stale',
-          reason: 'The writer worktree is no longer bound to the PR repository.',
-        };
-      const local = await tree(child);
-      if (!local?.clean || local.head !== snapshot.headRefOid)
-        return {
-          facts: [],
-          state: 'stale',
-          reason: 'The writer worktree has edits or is not at the current PR head.',
+          reason: 'The writer worktree is unbound, has edits or is not at the current PR head.',
         };
       worktree = local.worktree;
     }
@@ -272,37 +294,46 @@ function collector(
     if (!library) return { facts: [], reason: 'Library is unavailable.' };
     const facts: Fact[] = [];
     let stale = false;
-    for (const ref of item.outputs) {
-      if (ref.kind !== 'library') continue;
-      const receipt = bot.intents.find(
-        (intent) =>
-          intent.state === 'delivered' &&
-          intent.artifactOrigin &&
-          isDeepStrictEqual(intent.result, ref),
+    const isReview = criterion.evidence === 'review';
+    const target = criterion.target?.pr;
+    const bound = findWatch(target);
+    const reviewPr = target ?? bound.watch?.pr;
+    if (isReview && (!reviewPr || bound.ambiguous))
+      return { facts, reason: 'Set an exact PR target or bind one PR watch for review evidence.' };
+    for (const receipt of bot.intents) {
+      const origin = receipt.artifactOrigin;
+      if (receipt.state !== 'delivered' || !origin) continue;
+      const ref = item.outputs.find(
+        (ref): ref is LibraryRef =>
+          ref.kind === 'library' && isDeepStrictEqual(receipt.result, ref),
       );
-      const origin = receipt?.artifactOrigin;
-      if (!origin) continue;
+      if (!ref) continue;
       const child = bot.intents.find((intent) => intent.child?.appSessionId === origin.chat)?.child;
       if (child?.commitmentId !== item.commitmentId) continue;
-      const isReview = criterion.evidence === 'review';
-      if (isReview && child.kind !== 'review') continue;
       if (
         isReview &&
-        criterion.target?.pr &&
-        (!origin.reviewPr || !samePr(criterion.target.pr, origin.reviewPr))
+        (child.kind !== 'review' ||
+          !reviewPr ||
+          !origin.reviewPr ||
+          !origin.reviewedHead ||
+          !samePr(reviewPr, origin.reviewPr))
       )
         continue;
+      let writerTree: string | undefined;
       if (origin.reviewPr) {
         const pr = await readPr(origin.reviewPr);
-        if (
-          !pr ||
-          pr.snapshot.headRefOid !== origin.reviewedHead ||
-          watches.some(
-            (watch) => samePr(watch.pr, origin.reviewPr ?? '') && watch.chat === origin.chat,
-          )
-        ) {
+        const { watch, ambiguous } = findWatch(origin.reviewPr);
+        if (!pr || pr.snapshot.headRefOid !== origin.reviewedHead || ambiguous) {
           stale = true;
           continue;
+        }
+        if (watch) {
+          const writer = await readWriter(watch, pr.snapshot);
+          if (!writer) {
+            stale = true;
+            continue;
+          }
+          writerTree = writer.worktree;
         }
       }
       const current = await tree(child);
@@ -316,13 +347,13 @@ function collector(
         continue;
       }
       const boundTo = `${ref.artifactId}@${String(ref.version)}`;
-      facts.push(
-        fact(
-          [item.commitmentId, criterion.id, ref, origin, read.versionId, read.content],
-          isReview && origin.reviewedHead ? `${origin.reviewedHead}:${boundTo}` : boundTo,
-          `${read.title} (v${String(ref.version)})${read.content ? `: ${read.content.slice(0, 400)}` : ''}`,
-        ),
+      const candidate = fact(
+        [item.commitmentId, criterion.id, ref, origin, writerTree, read.versionId, read.content],
+        isReview && origin.reviewedHead ? `${origin.reviewedHead}:${boundTo}` : boundTo,
+        `${read.title} (v${String(ref.version)})${read.content ? `: ${read.content.slice(0, 400)}` : ''}`,
       );
+      if (!facts.some(({ evidenceId }) => evidenceId === candidate.evidenceId))
+        facts.push(candidate);
     }
     return {
       facts,
@@ -354,6 +385,7 @@ function collector(
             const settlement = decision.settlement;
             if (
               decision.commitmentId !== item.commitmentId ||
+              decision.criteriaChange ||
               decision.subject.kind !== 'user-choice' ||
               decision.state !== 'approved' ||
               settlement?.by !== 'user'
@@ -515,10 +547,7 @@ export async function finishItem(
         pendingDecisions(draft, input.id),
         blockers.filter((blocker) => blocker.kind === 'decision'),
       ) ||
-      !isDeepStrictEqual(
-        draft.watches.filter((watch) => watch.commitmentId === input.id),
-        bot.watches.filter((watch) => watch.commitmentId === input.id),
-      ) ||
+      !isDeepStrictEqual(evidenceWatches(draft, current), evidenceWatches(bot, item)) ||
       !isDeepStrictEqual(
         draft.intents.filter(({ child }) => child?.commitmentId === input.id),
         bot.intents.filter(({ child }) => child?.commitmentId === input.id),
@@ -531,7 +560,7 @@ export async function finishItem(
     if (!discovery && !blockers.length && !diagnostics.length) {
       current.criteria = criteria;
       current.status = 'verified';
-      current.preview = input.summary;
+      current.preview = 'All completion criteria verified.';
       delete current.blocker;
       current.finish = { revision: input.revision, request };
       current.revision += 1;

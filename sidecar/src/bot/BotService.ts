@@ -720,8 +720,7 @@ export class BotService {
         throw new Error('The Bot artifact already has another receipt.');
       intent.state = 'delivered';
       intent.result = ref;
-      if (item.outputs.some((output) => isDeepStrictEqual(output, ref))) return;
-      item.outputs.push(ref);
+      if (!item.outputs.some((output) => isDeepStrictEqual(output, ref))) item.outputs.push(ref);
       item.revision += 1;
       item.changedAt = Date.now();
     });
@@ -802,12 +801,20 @@ export class BotService {
   async openDecision(
     input: Pick<
       BotDecision,
-      'id' | 'commitmentId' | 'subject' | 'gate' | 'bindingEpoch' | 'command'
+      'id' | 'commitmentId' | 'subject' | 'gate' | 'bindingEpoch' | 'command' | 'criteriaChange'
     > & { policyRevision?: number },
     requireCurrent?: () => void,
   ): Promise<BotDecision> {
-    const { id, commitmentId, subject, gate, bindingEpoch, command, policyRevision } =
-      structuredClone(input);
+    const {
+      id,
+      commitmentId,
+      subject,
+      gate,
+      bindingEpoch,
+      command,
+      policyRevision,
+      criteriaChange,
+    } = structuredClone(input);
     const { value } = await this.mutate((draft) => {
       requireCurrent?.();
       // An id derived from one policy never opens a decision under another.
@@ -821,6 +828,7 @@ export class BotService {
           existing.commitmentId === commitmentId &&
           existing.bindingEpoch === bindingEpoch &&
           existing.gate === gate &&
+          existing.criteriaChange === criteriaChange &&
           isDeepStrictEqual(existing.subject, subject)
         )
           return existing;
@@ -837,6 +845,7 @@ export class BotService {
         ...(gate !== undefined && { gate }),
         ...(bindingEpoch !== undefined && { bindingEpoch }),
         ...(command !== undefined && { command }),
+        ...(criteriaChange && { criteriaChange }),
         revision: 0,
         state: 'open',
         createdAt: Date.now(),

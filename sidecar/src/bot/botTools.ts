@@ -59,6 +59,7 @@ interface ItemListInput {
 type Criterion = BotCommitment['criteria'][number];
 
 const CLOSED = new Set<BotCommitment['status']>(['verified', 'failed', 'cancelled']);
+const APPROVE_REPLACEMENT = 'Approve proposed change';
 
 export function homeToolHandlers(context: HomeToolContext): Record<string, BotToolHandler> {
   return {
@@ -283,6 +284,8 @@ async function saveItem(
       throw new Error('Use a full GitHub pull request URL only with a CI, PR or review criterion.');
     if (target?.prState && evidence !== 'pr')
       throw new Error('Only a PR criterion has a required PR state.');
+    if (evidence === 'pr' && !target?.prState)
+      throw new Error('Set the required PR state on every PR criterion.');
     if (target?.localCheck && (evidence !== 'ci' || target.pr))
       throw new Error('Only a CI criterion without a PR can be marked local-only.');
   }
@@ -331,26 +334,43 @@ async function saveItem(
     current.criteriaFrozenAt !== undefined &&
     (removed.length || goal !== current.goal || scope !== current.scope)
   ) {
+    const describeCriterion = ({ text, evidence, target }: CriterionInput) =>
+      [text, evidence, target?.pr, target?.prState, target?.localCheck && 'local only']
+        .filter(Boolean)
+        .join(' | ');
     const question = [
-      'Work already started. Should Bot keep the original commitment or should you give it a replacement outcome?',
-      ...removed.map((criterion) => `Original criterion: ${criterion.text}`),
+      'Work already started. Should Bot keep the original commitment or apply this proposed change?',
+      ...removed.map((criterion) => `Original criterion: ${describeCriterion(criterion)}`),
+      `Proposed title: ${title}`,
       `Proposed outcome: ${goal}`,
       `Proposed scope: ${scope}`,
-      ...input.criteria.map((criterion) => `Proposed criterion: ${criterion.text}`),
-    ]
-      .join('\n')
-      .slice(0, 4_000);
+      ...input.criteria.map((criterion) => `Proposed criterion: ${describeCriterion(criterion)}`),
+    ].join('\n');
+    if (question.length > 4_000)
+      throw new Error('Shorten the proposed change so the user can review it in full.');
     const key = createHash('sha256')
-      .update(JSON.stringify([id, input.goal, input.scope, input.criteria]))
+      .update(
+        JSON.stringify([
+          id,
+          current.goal,
+          current.scope,
+          current.criteria.map(({ id }) => id),
+          title,
+          goal,
+          scope,
+          input.criteria,
+        ]),
+      )
       .digest('hex');
     const decision = await service.openDecision(
       {
         id: `d_${key.slice(0, 32)}`,
         commitmentId: id,
+        criteriaChange: true,
         subject: {
           kind: 'user-choice',
           question,
-          options: ['Keep original commitment', 'Provide replacement outcome'],
+          options: ['Keep original commitment', APPROVE_REPLACEMENT],
           recommendation: 'Keep original commitment',
         },
       },
@@ -364,11 +384,17 @@ async function saveItem(
           throw new Error('The commitment changed; read item_list before revising it.');
       },
     );
-    return {
-      ...savedResult(service, id),
-      decisionId: decision.id,
-      next: 'The original criteria remain in force.',
-    };
+    if (
+      decision.state !== 'approved' ||
+      decision.settlement?.by !== 'user' ||
+      decision.settlement.choice.kind !== 'option' ||
+      decision.settlement.choice.option !== APPROVE_REPLACEMENT
+    )
+      return {
+        ...savedResult(service, id),
+        decisionId: decision.id,
+        next: 'The original criteria remain in force until the user approves this exact change. Resubmit it with the current revision after approval.',
+      };
   }
   await service.saveCommitment(
     input.expectedRevision,

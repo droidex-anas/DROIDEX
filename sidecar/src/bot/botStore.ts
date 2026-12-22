@@ -31,6 +31,7 @@ const counter = z.number().int().nonnegative().safe();
 const decisionSchema = botDecisionViewSchema
   .extend({
     policyRevision: counter,
+    criteriaChange: z.literal(true).optional(),
     bindingEpoch: counter.optional(),
     // Recovery uses the grant path when the native callback is gone, even after deferral.
     callbackGone: z.literal(true).optional(),

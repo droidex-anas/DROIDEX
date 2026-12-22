@@ -129,9 +129,19 @@ export function fakeHost(
   return { host, delivered, exists, live };
 }
 
-export async function setupWatchHarness(t: TestContext, branch = 'bot/ship') {
+export async function setupWatchHarness(
+  t: TestContext,
+  branch = 'bot/ship',
+  separateReader = false,
+) {
   const dir = await mkdtemp(join(tmpdir(), 'bot-watch-store-'));
   const { repo, worktree } = await makeGitRepo(t, branch);
+  const readerBranch = separateReader ? 'bot/review' : branch;
+  const readerWorktree = separateReader ? join(repo, '.bot-review') : worktree;
+  if (separateReader)
+    await execFileAsync('git', ['worktree', 'add', '-b', readerBranch, readerWorktree], {
+      cwd: repo,
+    });
   const botSessions = new Set<string>([WRITER_CHAT, READER_CHAT, WRITER_TWO]);
   const { progressed, waitFor } = createWaiter();
 
@@ -348,7 +358,12 @@ export async function setupWatchHarness(t: TestContext, branch = 'bot/ship') {
         route: 'auto',
         manifest: botToolSet(kind === 'implement' ? 'writer' : 'reader'),
         settings: { login: { provider: 'codex' }, modelId: 'gpt-5', reasoningEffort: 'medium' },
-        workspace: { root: repo, cwd: worktree, branch: childBranch, baseCommit: headSha.trim() },
+        workspace: {
+          root: repo,
+          cwd: chat === READER_CHAT ? readerWorktree : worktree,
+          branch: childBranch,
+          baseCommit: headSha.trim(),
+        },
         epoch: 1,
         prompt: 'Work',
       },
@@ -368,6 +383,8 @@ export async function setupWatchHarness(t: TestContext, branch = 'bot/ship') {
     dir,
     repo,
     worktree,
+    readerWorktree,
+    readerBranch,
     prUrl,
     view,
     comments,

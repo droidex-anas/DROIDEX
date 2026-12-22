@@ -51,7 +51,7 @@ test('item_save makes one commitment per turn and title, and criteria only grow 
     revision: 2,
     status: 'needs-user',
     decisionId: decision.id,
-    next: 'The original criteria remain in force.',
+    next: 'The original criteria remain in force until the user approves this exact change. Resubmit it with the current revision after approval.',
   });
   assert.deepEqual(service.readRecord().commitments[0]?.criteria, saved.criteria);
   await itemSave({ ...save, id, expectedRevision: 2, criteria: [criterion, added] });

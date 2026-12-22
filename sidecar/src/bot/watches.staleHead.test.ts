@@ -269,7 +269,11 @@ test('restart reconciling a delivered fix keeps the plateau already on record', 
   await h.prAutoFix.checkBotWatch(WRITER_CHAT);
   assert.equal(failedOnce, true);
   assert.equal(writerPrompts(h).length, 1);
-  assert.equal(plateauTexts(h).length, 1);
+  const saved = h.service
+    .readRecord()
+    .watches.find(({ watchId }) => watchId === 'w_restart_plateau');
+  assert.ok(saved?.kind === 'pr' && saved.pendingDelivery);
+  assert.equal(saved.emittedSignals.length, 1);
   h.runtime.stop();
 
   const waiter = createWaiter();
@@ -284,6 +288,12 @@ test('restart reconciling a delivered fix keeps the plateau already on record', 
   await runtime.start();
   await prAutoFix.checkBotWatch(WRITER_CHAT);
 
-  assert.equal(host.delivered.length, 0);
-  assert.equal(plateauTexts({ service } as Harness).length, 1);
+  assert.equal(
+    host.delivered.some(({ id }) => id === WRITER_CHAT),
+    false,
+  );
+  const restored = service.readRecord().watches.find(({ watchId }) => watchId === saved.watchId);
+  assert.ok(restored?.kind === 'pr');
+  assert.equal(restored.pendingDelivery, undefined);
+  assert.deepEqual(restored.emittedSignals, saved.emittedSignals);
 });
