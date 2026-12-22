@@ -2386,7 +2386,7 @@ export class SessionManager {
     }
     const servers: StartableLocalMcpResource[] = [
       canvas,
-      ...(await this.localAgentToolServers(appSessionId)),
+      ...(await this.localAgentToolServers(kind, appSessionId)),
       ...(libraryServer ? [libraryServer] : []),
     ];
     if (attended) {
@@ -2428,7 +2428,7 @@ export class SessionManager {
         inAppServers: [project, canvas, ...(await this.agentToolServers(appSessionId))],
         projectRole: role,
       };
-    const servers = [project, canvas, ...(await this.localAgentToolServers(appSessionId))];
+    const servers = [project, canvas, ...(await this.localAgentToolServers(kind, appSessionId))];
     return {
       ...(await this.startListeners(servers, this.configuredMcpServers(cwd))),
       projectRole: role,
@@ -2450,11 +2450,15 @@ export class SessionManager {
   }
 
   private async localAgentToolServers(
+    kind: ProviderKind,
     appSessionId: () => string,
   ): Promise<StartableLocalMcpResource[]> {
-    return this.createLocalMcpResource
-      ? [this.createLocalMcpResource(appSessionId)]
-      : this.agentToolServers(appSessionId);
+    if (this.createLocalMcpResource) return [this.createLocalMcpResource(appSessionId)];
+    const servers = await this.agentToolServers(appSessionId);
+    // Every other harness loads tool definitions only when a chat needs them.
+    if (kind !== 'opencode') return servers;
+    const { OnDemandMcpServer } = await import('./onDemandMcpServer.js');
+    return servers.map((server) => new OnDemandMcpServer(server));
   }
 
   private async canvasMcpServer(kind: ProviderKind, ref: { id: string; purpose?: SessionPurpose }) {

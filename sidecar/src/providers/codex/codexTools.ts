@@ -5,17 +5,16 @@ import {
   permissionTarget,
   automationToolDisplayTitle,
 } from '../../automations/permissionPolicy.js';
+import { MCP_SERVER_DESCRIPTIONS } from '../../deferredTools.js';
 import { mcpGrantSignature } from '../../mcpGrant.js';
 import { toolInputFailure } from '../../mcpToolUtils.js';
 import { nextInteractionRequestId, type ProviderInteractions } from '../interactions.js';
 import { SESSIONS_MCP_SERVER_NAME, sessionsToolDisplay } from '../../sessionsMcpPolicy.js';
 import { objectValue } from '../../values.js';
 import { canvasToolFailure } from '../../canvas/canvasMcpValidation.js';
-import { BROWSER_MCP_SERVER_NAME } from '../../browser/browserMcpName.js';
 import { CANVAS_MCP_SERVER_NAME } from '../../canvas/canvasMcpNames.js';
 import { PROJECT_MCP_SERVER_NAME } from '../../projects/projectMcpPolicy.js';
-import { COMPUTER_USE_MCP_SERVER_NAME } from '../../computerUse/computerUsePolicy.js';
-import { LIBRARY_MCP_SERVER_NAME, libraryToolDisplay } from '../../library/libraryMcpPolicy.js';
+import { libraryToolDisplay } from '../../library/libraryMcpPolicy.js';
 import type { OpenPrompts } from './codexApprovals.js';
 import type { JsonRpcId } from './appServer.js';
 
@@ -54,32 +53,6 @@ export interface CodexToolSession {
 const TOOL_NAME = /^[a-zA-Z0-9_-]+$/;
 const AUTOMATIONS_DESCRIPTION =
   'DROIDEX automations: schedule a prompt or a recurring task, and list, change, pause, run now or remove scheduled ones.';
-const NAMESPACE_DESCRIPTIONS = new Map([
-  [
-    SESSIONS_MCP_SERVER_NAME,
-    'DROIDEX app tools: start, list, read, message or stop ordinary sidebar chats, request reports and check harness usage limits.',
-  ],
-  [
-    CANVAS_MCP_SERVER_NAME,
-    'DROIDEX Canvas: make exploration, comparison, and visualization interactive. Read the attached canvas and frame source, create, write, edit, view, arrange and remove frames, annotate the board, export and import images, read, save or apply design systems, and check the app’s code against its design system.',
-  ],
-  [
-    PROJECT_MCP_SERVER_NAME,
-    'DROIDEX Project: plan the goal, start and steer workers, check pull requests, set wakes, and ask or tell the user.',
-  ],
-  [
-    BROWSER_MCP_SERVER_NAME,
-    'DROIDEX browser: open, read, click, fill in and check web pages in the browser the user sees, and read what they picked in Design Mode.',
-  ],
-  [
-    COMPUTER_USE_MCP_SERVER_NAME,
-    "DROIDEX computer use: read, click and type in the user's Mac apps in the background.",
-  ],
-  [
-    LIBRARY_MCP_SERVER_NAME,
-    'DROIDEX Library: search and read shared memory across harnesses, record verified facts, propose standing rules, and save, search, or read versioned artifacts.',
-  ],
-]);
 
 function isChatTool(server: string, name: string) {
   return server === SESSIONS_MCP_SERVER_NAME && !name.startsWith('secret_');
@@ -128,7 +101,7 @@ export class CodexToolBridge {
         type: 'namespace',
         name: namespace,
         // The only text the model sees before it looks a deferred tool up.
-        description: NAMESPACE_DESCRIPTIONS.get(server.name) ?? AUTOMATIONS_DESCRIPTION,
+        description: MCP_SERVER_DESCRIPTIONS.get(server.name) ?? AUTOMATIONS_DESCRIPTION,
         tools,
       };
     });

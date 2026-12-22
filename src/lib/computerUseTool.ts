@@ -1,9 +1,9 @@
-// How the computer_use tool reads in the transcript, whichever way the harness
-// spells its server: `mcp__droidex-computer__computer_use`, or the bare name.
-const COMPUTER_USE_TOOL = /^(?:(?:mcp__)?droidex[-_]computer_{2,3})?computer_use$/i;
+import { splitToolName } from './toolNames';
 
+// How the computer_use tool reads in the transcript. Some harnesses drop its server.
 export function isComputerUseTool(name?: string): boolean {
-  return COMPUTER_USE_TOOL.test(name ?? '');
+  const { server, tool } = splitToolName(name ?? '');
+  return tool === 'computer_use' && (!server || server === 'droidex-computer');
 }
 
 type Verbs = [done: string, live: string, base: string];
