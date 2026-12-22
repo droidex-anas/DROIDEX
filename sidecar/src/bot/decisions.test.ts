@@ -155,7 +155,7 @@ test('an approval whose request died with its run lets the exact command run onc
   assert.equal(decisions.consumeGrant(chat, shell('r5', merge)), undefined);
   assert.equal(restored.readRecord().decisions[0].result, 'grant-used');
 
-  next.approvals.set('r6', shell('r6', 'git push origin bot/ship'));
+  next.approvals.set('r6', shell('r6', 'docker push ship'));
   await decisions.approvalRequested(chat, 'r6');
   next.approvals.delete('r6');
   await decisions.requestClosed(chat, 'r6');
@@ -171,7 +171,7 @@ test('an approval whose request died with its run lets the exact command run onc
     ['used', 'expired'],
   );
   assert.equal(settled[1].result, 'grant-expired');
-  assert.equal(decisions.consumeGrant(chat, shell('r7', 'git push origin bot/ship')), undefined);
+  assert.equal(decisions.consumeGrant(chat, shell('r7', 'docker push ship')), undefined);
 });
 
 test('a choice that may have reached its callback is never granted again; one that surely did not becomes a grant', async (t) => {
@@ -180,7 +180,7 @@ test('a choice that may have reached its callback is never granted again; one th
   for (const [id, command] of [
     ['r1', merge],
     ['r2', 'npm publish'],
-    ['r3', 'git push origin bot/ship'],
+    ['r3', 'docker push ship'],
   ])
     live.approvals.set(id, shell(id, command));
   const decisions = new BotDecisions(service, live.port, 1);
@@ -216,6 +216,31 @@ test('a choice that may have reached its callback is never granted again; one th
   const again = await BotService.open(directory, () => undefined);
   await again.recoverDecisions(3);
   assert.equal(again.readRecord().seq, after.seq);
+});
+
+test('a child is sent to its own Git tools, and Home hears why it asks for anything else', async (t) => {
+  const { service } = await seeded(t);
+  const live = interactions();
+  const decisions = new BotDecisions(service, live.port, 1);
+  const ask = async (requestId: string, command: string, title: string) => {
+    const approval = shell(requestId, command);
+    live.approvals.set(requestId, { ...approval, request: { ...approval.request, title } });
+    await decisions.approvalRequested(chat, requestId);
+  };
+  await ask('r1', 'git push origin HEAD', 'Push the fix');
+  assert.deepEqual(live.responses, ['r1:refuse']);
+  assert.deepEqual(service.snapshot().decisions, []);
+
+  await ask('r2', 'git push --force origin HEAD', 'Rewrite the branch');
+  await ask('r3', 'curl https://example.com', 'Read the API docs');
+  const [force, unsorted] = service.snapshot().decisions;
+  assert.equal(force.gate, 'merge-to-main');
+  assert.equal(unsorted.gate, undefined);
+  assert.equal(
+    unsorted.subject.kind === 'native-permission' && unsorted.subject.reason,
+    'Read the API docs',
+  );
+  assert.match(service.readRecord().inbox[1].text, /curl[^,]*, because: Read the API docs/);
 });
 
 test("Bot leaves ordinary chats' requests alone and cancels a child's once the user revokes its workspace", async (t) => {
@@ -400,6 +425,7 @@ function childTools(service: BotService) {
     child,
     requireCurrent: () => undefined,
     checkWorkspace: () => Promise.resolve(),
+    requireDispatch: () => undefined,
     wake: () => undefined,
   });
   return (name: string, input: Record<string, unknown>) =>

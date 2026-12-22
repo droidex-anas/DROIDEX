@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import {
+  COALESCE_MS,
   activeChild,
   isOpenCommitment,
   type BotChildLaunch,
@@ -8,6 +9,7 @@ import {
   type BotPrWatch,
   type BotRecord,
 } from './botStore.js';
+import { pushBranch } from './childBase.js';
 import { endPrWatch, queueForHome } from './commitments.js';
 import { FIX_ACTION } from './childMessages.js';
 import { showEvent } from './timeline.js';
@@ -15,7 +17,6 @@ import { showEvent } from './timeline.js';
 // What a pull request watch records, as changes to a store draft. BotService
 // commits them; WatchedPrs decides when.
 
-const COALESCE_MS = 500;
 /** Green, ready and ended take each other's place, so Home hears only the last. */
 const STATUS = 'status';
 
@@ -65,7 +66,7 @@ export function requireWriter(
 /** One watch per writer and one per PR. Watching the same PR again only moves its end. */
 export function addPrWatch(draft: BotRecord, next: BotPrWatch): BotPrWatch {
   const child = requireWriter(draft, next.commitmentId, next.chat);
-  if (child.epoch !== next.bindingEpoch || child.workspace.branch !== next.branch)
+  if (child.epoch !== next.bindingEpoch || pushBranch(child) !== next.branch)
     throw new Error('The writer child changed while its pull request was read. Try again.');
   const watching = draft.watches.find(
     (item): item is BotPrWatch =>
@@ -97,10 +98,10 @@ export function noticePr(draft: BotRecord, watch: BotPrWatch, notice: PrNotice):
   return true;
 }
 
-/** Tells Home that a child opened a PR, which is watched from now on. */
+/** Tells Home that a child has a PR, which is watched from now on. */
 export function tellPrOpened(draft: BotRecord, { chat, commitmentId, pr, watchId }: BotPrWatch) {
   const at = Date.now();
-  const text = `${chat} opened ${pr}. DROIDEX watches it (${watchId}).`;
+  const text = `${chat} works on ${pr}. DROIDEX watches it (${watchId}).`;
   const key = prKey(pr, 'opened');
   queueForHome(draft, { id: randomUUID(), source: 'pr', commitmentId, key, text, at }, at);
 }

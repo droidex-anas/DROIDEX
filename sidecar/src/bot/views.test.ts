@@ -67,7 +67,13 @@ test('an Activity row offers each exact action, and its detail follows the child
     id: 'd_deploy',
     commitmentId: 'c_1',
     bindingEpoch: 1,
-    subject: { kind: 'gate-request', chat: WRITER_CHAT, toolCallId: 'd_deploy', action: 'deploy' },
+    subject: {
+      kind: 'gate-request',
+      chat: WRITER_CHAT,
+      toolCallId: 'd_deploy',
+      action: 'deploy',
+      reason: 'It is green',
+    },
   });
   const waiting = h.detail();
   assert.equal(waiting.status, 'needs-user');
@@ -85,7 +91,7 @@ test('an Activity row offers each exact action, and its detail follows the child
       .map(({ kind, text }) => [kind, text]),
     [
       ['question', 'Which base branch?'],
-      ['decision', `${WRITER_CHAT} asks to deploy`],
+      ['decision', 'A child asks to deploy'],
       ['report', 'Shipped it.'],
     ],
   );

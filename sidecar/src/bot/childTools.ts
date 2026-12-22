@@ -7,6 +7,7 @@ import { objectValue } from '../values.js';
 import type { BotToolHandler } from './botMcpServer.js';
 import type { BotService } from './BotService.js';
 import {
+  COALESCE_MS,
   activeChild,
   type BotChildLaunch,
   type BotInboxItem,
@@ -14,19 +15,29 @@ import {
   type BotRecord,
 } from './botStore.js';
 import { readChanges } from './childBase.js';
+import {
+  commitWork,
+  pushWork,
+  updateBranch,
+  type PrOpenInput,
+  type PrReplyInput,
+} from './childGit.js';
 import { askQuestionId, lastDelivery } from './childMessages.js';
 import { recordOutput } from './commitments.js';
-import { captureArtifactOrigin, type EvidenceSources } from './evidence.js';
+import { captureArtifactOrigin } from './evidence.js';
 import { showEvent } from './timeline.js';
+import type { BotWatches } from './watches.js';
 import { readWorkspaceFile, reservedWorktree, type WorkspaceFile } from './workspaceFiles.js';
 
 interface ChildToolContext {
   service: BotService;
   library?: Pick<LibraryService, 'saveArtifact' | 'readArtifact' | 'reconcileBotWrite'>;
-  watches?: EvidenceSources['watches'];
+  watches?: BotWatches;
   child: BotChildLaunch;
   requireCurrent: () => void;
   checkWorkspace: () => Promise<void>;
+  /** Throws while the child may not be given work, as a pause has it. */
+  requireDispatch: () => void;
   wake: () => void;
 }
 
@@ -111,6 +122,24 @@ export function childToolHandlers(context: ChildToolContext): Record<string, Bot
       return await handler(input, requireCurrent);
     };
 
+  /** A step on the child's branch or pull request, for a child that may work on now. */
+  const works = (
+    step: (input: Record<string, unknown>, requireCurrent: () => void) => Promise<object>,
+  ) =>
+    checked(async (input, requireCurrent) => {
+      const requireWork = () => {
+        requireCurrent();
+        context.requireDispatch();
+      };
+      requireWork();
+      await context.checkWorkspace();
+      return step(input, requireWork);
+    });
+  const pullRequests = () => {
+    if (!context.watches) throw new Error('Pull requests are unavailable here.');
+    return context.watches;
+  };
+
   return {
     changes_read: checked(async (input) => {
       await context.checkWorkspace();
@@ -166,6 +195,20 @@ export function childToolHandlers(context: ChildToolContext): Record<string, Bot
       });
       return { questionId, state: 'queued' };
     }),
+    commit: works((input, requireWork) =>
+      commitWork(child, input as { message: string; paths?: string[] }, requireWork),
+    ),
+    branch_update: works((input, requireWork) =>
+      updateBranch(child, input.base as string | undefined, requireWork),
+    ),
+    push: works((_input, requireWork) => pushWork(child, requireWork)),
+    pr_open: works((input, requireWork) =>
+      pullRequests().openPr(child, input as unknown as PrOpenInput, requireWork),
+    ),
+    pr_update: works((input, requireWork) => pullRequests().updatePr(child, input, requireWork)),
+    pr_reply: works((input, requireWork) =>
+      pullRequests().replyOnPr(child, input as unknown as PrReplyInput, requireWork),
+    ),
     request_gate: checked(async (input, requireCurrent) => {
       if (child.kind !== 'implement')
         throw new Error('This assignment cannot request a write gate.');
@@ -197,6 +240,7 @@ export function childToolHandlers(context: ChildToolContext): Record<string, Bot
             toolCallId: decisionId,
             action,
             ...(command && { command }),
+            reason,
           },
         },
         requireCurrent,
@@ -206,7 +250,7 @@ export function childToolHandlers(context: ChildToolContext): Record<string, Bot
         commitmentId: child.commitmentId,
         text: `Child ${child.appSessionId} requested a user decision (${decisionId}) for "${action}": ${reason}`,
       };
-      await service.queueInboxItem(item, Date.now() + 500, { key, requireCurrent });
+      await service.queueInboxItem(item, Date.now() + COALESCE_MS, { key, requireCurrent });
       context.wake();
       return { decisionId, state: decision.state };
     }),
@@ -253,7 +297,7 @@ async function queue(
       text,
       ...(key && { key }),
     },
-    Date.now() + 500,
+    Date.now() + COALESCE_MS,
     { key: effectKey, requireCurrent, destination, record },
   );
   wake();

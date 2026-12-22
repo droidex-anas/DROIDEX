@@ -53,6 +53,7 @@ import {
   type BotService,
 } from './BotService.js';
 import {
+  COALESCE_MS,
   chatProvider,
   isActiveChildIntent,
   type BotInboxItem,
@@ -89,7 +90,6 @@ import { BotWatches, type BotPrWatchService, type BotWatchOptions } from './watc
 
 /** Home runs on the first of these that is signed in, in this order. */
 const HOME_HARNESSES = ['codex', 'claude', 'droid'] as const;
-const COALESCE_MS = 500;
 /** How far back a chat's last reply is looked for, and how much of its end Home reads. */
 const READ_EVENTS = 200;
 const LAST_REPLY_CHARS = 4_000;
@@ -421,13 +421,22 @@ export class BotRuntime {
     prWatch?: BotPrWatchService,
     watchOptions?: BotWatchOptions,
   ) {
+    this.watches = new BotWatches(
+      service,
+      host,
+      prWatch,
+      () => {
+        this.wake();
+      },
+      watchOptions,
+    );
     this.children = new BotChildLauncher(
       service,
       host,
       () => {
         if (this.stopped) throw new Error('Bot is shutting down.');
       },
-      async (url, requireCurrent) => (await this.watches.readPr(url, requireCurrent)).snapshot,
+      this.watches,
     );
     service.projections.projectFiles = (bot) => fileRows(bot, library);
     service.projections.projectHarnesses = (delegation) =>
@@ -446,15 +455,6 @@ export class BotRuntime {
         this.launchedWith.delete(segment);
       },
     });
-    this.watches = new BotWatches(
-      service,
-      host,
-      prWatch,
-      () => {
-        this.wake();
-      },
-      watchOptions,
-    );
   }
 
   /**
@@ -685,14 +685,6 @@ export class BotRuntime {
       });
   }
 
-  /** A Bot chat opened a pull request, so nobody has to ask for it to be watched. */
-  pullRequestOpened(chat: string, url: string): void {
-    if (this.stopped) return;
-    this.watches.prOpened(chat, url).catch((error: unknown) => {
-      console.error('Bot could not watch a pull request its child opened', error);
-    });
-  }
-
   private observeHome(event: ServerEvent): void {
     if (event.type === 'event.appended') {
       const row = event.event;
@@ -800,15 +792,18 @@ export class BotRuntime {
       await checkChildWorkspace(child);
       requireCurrent();
     };
+    const requireDispatch = () => {
+      this.service.peek((bot) => {
+        requireChildDispatch(bot, child);
+      });
+    };
     return {
       guidance: childGuidance(role),
       validateWorkspace: async (cwd) => {
         if (cwd !== child.workspace.cwd)
           throw new Error('This Bot child can open only in its reserved worktree.');
         await checkWorkspace();
-        this.service.peek((bot) => {
-          requireChildDispatch(bot, child);
-        });
+        requireDispatch();
       },
       handlers: childToolHandlers({
         service: this.service,
@@ -817,6 +812,7 @@ export class BotRuntime {
         child,
         requireCurrent,
         checkWorkspace,
+        requireDispatch,
         wake: () => {
           this.wake();
         },
@@ -922,6 +918,7 @@ export class BotRuntime {
     await this.service.endHomeTurn();
     await this.homeSwitch.recover();
     await this.service.recoverDecisions(this.runId);
+    await this.service.retireChildren();
     await recoverChildMessages(this.service, this.host);
     await this.recoverChildren();
     this.recovered = true;
@@ -943,7 +940,8 @@ export class BotRuntime {
   }
 
   /**
-   * A stopped child that is still open is closed. A running child that had not
+   * A stopped child that is still open is closed, and so is one from before
+   * its tools changed, which can never go on. A running child that had not
    * reported since its last brief, message or fix may have had its turn cut
    * short, which Home hears once per such delivery.
    */

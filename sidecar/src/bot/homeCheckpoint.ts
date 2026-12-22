@@ -6,7 +6,8 @@ import {
   type BotCommitment,
   type BotRecord,
 } from './botStore.js';
-import { asked, awaitsUser } from './decisions.js';
+import { pushBranch } from './childBase.js';
+import { askedBy, awaitsUser } from './decisions.js';
 import { localTime } from './reminders.js';
 
 const CHECKPOINT_MESSAGE_CHARS = 8_000;
@@ -70,7 +71,7 @@ export function homeCheckpoint(bot: BotRecord): string | undefined {
         .filter((decision) => awaitsUser(decision, bot.policyRevision))
         .map((decision) => {
           const { id, commitmentId } = decision;
-          const details = withheld.has(commitmentId) ? 'details left out' : asked(decision);
+          const details = withheld.has(commitmentId) ? 'details left out' : askedBy(decision);
           return `- ${id} for ${commitmentId}: ${details}`;
         }),
     ],
@@ -131,7 +132,7 @@ function childEntries(bot: BotRecord, openIds: ReadonlySet<string>): string[] {
     if (!isGranted(bot, appSessionId))
       return [`${assigned}. Its workspace is no longer granted, so stop it with chat_stop.`];
     return [
-      `${assigned} on ${settings.login.provider} ${settings.modelId}, branch ${workspace.branch}, workspace ${workspace.cwd}`,
+      `${assigned} on ${settings.login.provider} ${settings.modelId}, branch ${pushBranch(child)}, workspace ${workspace.cwd}`,
     ];
   });
 }

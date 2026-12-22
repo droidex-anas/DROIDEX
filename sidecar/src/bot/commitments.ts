@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import {
+  COALESCE_MS,
   isActiveChildIntent,
   type BotChildLaunch,
   type BotCommitment,
@@ -19,8 +20,6 @@ import { addEvent } from './timeline.js';
 // The user's controls over a commitment, and what ends with it
 // (docs/internal/bot-architecture.md 4.4 and 5.5). These are the store's rules,
 // applied by BotService inside one commit.
-
-const NOTICE_WINDOW_MS = 500;
 
 /** Records an output on its commitment, once per ref. */
 export function recordOutput(draft: BotRecord, output: BotOutput): void {
@@ -95,7 +94,7 @@ export function tellHome(
     text,
     ...(commitmentId && { commitmentId }),
   };
-  queueForHome(draft, item, now + NOTICE_WINDOW_MS);
+  queueForHome(draft, item, now + COALESCE_MS);
 }
 
 /** The answer that lets another child take the place of one the user stopped. Nothing else does. */

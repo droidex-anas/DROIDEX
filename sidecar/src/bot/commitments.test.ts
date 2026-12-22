@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import type { BotService } from './BotService.js';
 import { homeToolHandlers } from './botTools.js';
 import { BotChildLauncher } from './childLaunch.js';
-import { noPr } from './childLaunchTestSupport.js';
+import { noPrs } from './childLaunchTestSupport.js';
 import { READER_CHAT, setupWatchHarness, WRITER_CHAT, WRITER_TWO } from './watchesTestSupport.js';
 
 function commitment(service: BotService) {
@@ -21,6 +21,7 @@ const deploy = {
     chat: WRITER_CHAT,
     toolCallId: 'd_deploy',
     action: 'deploy',
+    reason: 'It is green',
     command: 'npm run deploy',
   },
 };
@@ -177,7 +178,7 @@ test('only the user’s own answer lets another child take the role of one they 
   let sourceMessageId = status;
   const { chat_start: chatStart } = homeToolHandlers({
     service,
-    children: new BotChildLauncher(service, host.host, () => undefined, noPr),
+    children: new BotChildLauncher(service, host.host, () => undefined, noPrs),
     requireCurrent: () => undefined,
     turn: () => ({ deliveryId: 'turn', sourceMessageId, memoryRevision: 0 }),
   });

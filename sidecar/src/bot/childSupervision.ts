@@ -1,5 +1,11 @@
 import { randomUUID } from 'node:crypto';
-import { activeChild, isOpenCommitment, type BotCommitment, type BotRecord } from './botStore.js';
+import {
+  activeChild,
+  COALESCE_MS,
+  isOpenCommitment,
+  type BotCommitment,
+  type BotRecord,
+} from './botStore.js';
 import { awaitedDelivery, isAnswered, openQuestion } from './childMessages.js';
 import { queueForHome } from './commitments.js';
 import { awaitsUser, decisionsOf } from './decisions.js';
@@ -8,7 +14,6 @@ import { showEvent } from './timeline.js';
 // Nothing Bot started may stop without Home hearing of it: neither a child that
 // ends its turn and says nothing, nor a commitment that nobody works on any more.
 
-const COALESCE_MS = 500;
 const LAST_WORDS_CHARS = 600;
 /** How long an open commitment may wait before Home looks at it: on Home alone, and on a child at work. */
 const STANDSTILL_MS = 15 * 60_000;

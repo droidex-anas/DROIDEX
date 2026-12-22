@@ -354,7 +354,8 @@ export async function setupWatchHarness(
     for (const run of runs) run.runtime.stop();
     await prWatch.close();
     for (const run of runs) await run.service.idle();
-    await rm(dir, { recursive: true, force: true });
+    // Bot may still be saving how its last delivery ended, so a folder that fills again is retried.
+    await rm(dir, { recursive: true, force: true, maxRetries: 5 });
   });
   await runtime.start();
   await runtime.open();

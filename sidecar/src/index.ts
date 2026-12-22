@@ -254,12 +254,9 @@ const prWatch = new PrWatchService(new PrWatchStore(droidexUserDataDir()), {
   },
 });
 const followOpened = openedPullRequests((appSessionId, prUrl) => {
-  if (manager.isBotSession(appSessionId)) {
-    openBot?.runtime.pullRequestOpened(appSessionId, prUrl);
+  // A Project shows its workers' PRs itself, and Bot follows its writers'.
+  if (manager.isBotSession(appSessionId) || manager.sessionSummary(appSessionId)?.projectTools)
     return;
-  }
-  // A Project shows its workers' PRs itself.
-  if (manager.sessionSummary(appSessionId)?.projectTools) return;
   prWatch.set({ appSessionId, mode: 'notify', prUrl }).catch((error: unknown) => {
     console.error(`Could not follow the PR a chat opened: ${errMsg(error)}`);
   });

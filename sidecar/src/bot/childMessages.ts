@@ -6,7 +6,13 @@ import { botAnswerDeliveryId } from './answeredBy.js';
 import { childMessage } from './botGuidance.js';
 import type { BotHomeHost } from './BotRuntime.js';
 import type { BotService } from './BotService.js';
-import { activeChild, chatProvider, type BotChildLaunch, type BotIntent } from './botStore.js';
+import {
+  activeChild,
+  chatProvider,
+  COALESCE_MS,
+  type BotChildLaunch,
+  type BotIntent,
+} from './botStore.js';
 import { requireChildDispatch, requireChildScope } from './childScope.js';
 import { applyPendingSettings, type ChildSettingsHost } from './childSettings.js';
 import type { BotDecisions } from './decisions.js';
@@ -17,7 +23,6 @@ import type { BotDecisions } from './decisions.js';
 // in place while its native callback waits, otherwise as a framed message.
 
 const ACTION = 'chat_message';
-const COALESCE_MS = 500;
 
 /** Names a fix for the chat's own pull request, which DROIDEX hands over by itself. */
 export const FIX_ACTION = 'pr_fix';
@@ -303,7 +308,7 @@ export async function recoverChildMessages(
     const reconciled = await host.reconcile(chat, deliveryId, provider);
     // A chat with no transcript of its own (Droid) cannot show that an in-place answer never landed.
     const found = native === true && reconciled !== 'delivered' ? 'unknown' : reconciled;
-    if (found !== 'delivered') {
+    if (found !== 'delivered' && service.peek((bot) => activeChild(bot, chat))) {
       await service.queueInboxItem(
         {
           source: 'child',

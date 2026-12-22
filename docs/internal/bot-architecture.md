@@ -224,14 +224,32 @@ Codex writer escalations, handled in `SessionInteractions` for
 `isGatedAgent` sessions:
 
 - **Allowed once, no wake:** a parsed command with no shell operators that is
-  one of `git fetch`, `git push` of the binding's own branch to its own
-  remote, `gh pr view|checks|diff`, `gh pr create` with the binding's branch
-  as head, or a package install from the lockfile. The sandbox reapplies on
+  `gh pr view|checks|diff` on its own repository, or a package install from
+  the lockfile. An install runs programs the checkout names, even without its
+  scripts, so it is allowed only while the worktree still is the commit the
+  child started from, with no ignored files either. The sandbox reapplies on
   the next command.
+- **Refused, nobody asked:** an ungated Git or pull request step the child has
+  a tool for, and a wait for CI.
 - **Gated** (classifier says merge, deploy, publish, outside repository): a
   decision for the user (4.4).
-- **Anything else** that leaves the sandbox: a decision for the user,
-  labelled "cannot be checked", not allowed by Bot.
+- **Anything else** that leaves the sandbox: a decision for the user, without
+  a `gate` because nothing sorted it, and with the child's own reason. Home
+  hears of every one, so it can explain it or send the child another way.
+
+A writer works with Git and GitHub through its tools (`childGit.ts`):
+`commit`, `branch_update`, `push`, `pr_open`, `pr_update` and `pr_reply`. The
+sandbox keeps the repository's Git folder and the network from its shell, and a
+shell command allowed to leave it would also run hooks the child can edit. So
+the sidecar runs these steps with hooks off, only on the child's own branch,
+never forced, and only while the child may be given work, which it checks again
+before each write. It refuses to add or merge files in a repository whose own
+Git config names a filter or merge driver, Git LFS aside. `chat_start` with
+`continue` has a writer add to the branch or pull request in `from`: it still
+works in its own worktree on its own branch, and its pushes go to that one. A
+fork's branch, a closed pull request, the default branch and one GitHub protects
+are refused.
+`pr_open` returns the open pull request when the branch has one, and watches it.
 
 `isGatedAgent(summary)` (worker, Bot Home or Bot child) replaces the four
 `projectToolRole(...) === 'worker'` checks in `SessionInteractions`, so gate
@@ -411,7 +429,8 @@ unadmitted starts, waits and deliveries for their scope.
 | | `verify_run` dropped; see 4.8 |
 
 Nineteen Bot verbs plus two Library verbs. Children get `report`, `ask` and
-`request_gate`, readers `changes_read`, plus the scoped Library server. Fast mode, context window and
+`request_gate`, readers `changes_read`, writers the Git and pull request tools of
+4.3, plus the scoped Library server. Fast mode, context window and
 interaction mode are read-only in the beta. Source watches, quiet hours and
 watch expiry are deferred; the only watch kinds are `pr` and `time`.
 
@@ -579,9 +598,9 @@ in one slice before any Bot session starts; later slices fill handlers, and
 a handler not built yet returns a typed refusal. `botTools` records the role
 and a hash of the declarations (`home-3f9a1c2e`), so any later change is
 detected automatically. Resuming a Codex thread whose hash differs is
-refused; Bot replaces Home through the steps above, replaces a child on the
-same harness in the same worktree with a checkpoint of its assignment, or
-shows the child paused.
+refused. Bot replaces Home through the steps above. It closes a child at the
+next start, keeps its worktree, and tells Home which branch holds the work, so
+Home can have another child continue it.
 
 **Profile and Instructions.** They reach a runtime as the role layer at
 launch, resume, compaction and replacement, and as a "From DROIDEX, not the
@@ -815,7 +834,7 @@ content hash differs from the one recorded.
 | `item_save` | `{ id?, title, goal, scope, criteria: [{ text, evidence: 'ci' or 'pr' or 'review' or 'artifact' or 'answer' }], expectedRevision? }` | `{ id, revision, status }`; removing a frozen criterion opens a decision |
 | `item_list` | `{ status?, since? }` | rows and `cursor` |
 | `item_finish` | `{ id, revision, claims: [{ criterionId, evidenceId }], summary }` | `{ status: 'verified' }` or `{ status: 'unverified', missing, stale, notVerifiable }` |
-| `chat_start` | `{ commitmentId, brief, doneWhen, workspace, from?, kind, depth, route: candidate or 'auto' }` | `{ chat, harness, login, model, effort, role, branch?, startsAt, delivery }` or a refusal with the fresh ranking |
+| `chat_start` | `{ commitmentId, brief, doneWhen, workspace, from?, continue?, kind, depth, route: candidate or 'auto' }` | `{ chat, harness, login, model, effort, role, branch?, startsAt, delivery }` or a refusal with the fresh ranking |
 | `chat_list` | `{ commitmentId? }` | owned chats with status |
 | `chat_read` | `{ chat }` | state, open question, decisions that wait for the user, last report, reply tail, settings with `settingsRevision`, PR, and what Git says of its checkout now: head, commits, uncommitted files |
 | `chat_message` | `{ chat, text, questionId?, now? }` | `{ deliveryId, state }`; with `questionId`, `answered` or `stale` |
@@ -835,7 +854,17 @@ Child tools: `report { status: 'working' or 'done' or 'blocked' or
 timeline), `ask { question, options? }` (answered by Bot) and
 `request_gate { action, command?, reason }` (a `gate-request` decision for
 the user). A reader also has `changes_read { path? }`: the files changed by the
-work it was given, or the patch of one, since not every harness gives it Git.
+work it was given, or the patch of one, since not every harness gives it Git. A
+writer also has (4.3):
+
+| Tool | Input | Result |
+| --- | --- | --- |
+| `commit` | `{ message, paths? }` | `{ branch, head }`; refused while a file holds conflict markers |
+| `branch_update` | `{ base? }` | `{ merged: true, head }`, or `{ merged: false, conflicts }` for it to settle and commit |
+| `push` | none | `{ branch, head }`; refused, never forced, when origin has commits it lacks |
+| `pr_open` | `{ title, body, base?, draft? }` | `{ pr, branch }`; pushes first, and starts the watch |
+| `pr_update` | `{ title?, body?, draft? }` | `{ pr }`; its watched pull request only |
+| `pr_reply` | `{ body, threadId?, resolve? }` | `{ pr }`; its watched pull request only |
 
 **What a child starts from.** Its worktree starts at the newest commit of the
 branch the granted folder is on: origin's copy when that only adds to the local

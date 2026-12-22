@@ -211,7 +211,7 @@ type GateApproval = Pick<ProviderApprovalRequest, 'confirmationType' | 'mcpTools
   request: Pick<ProviderApprovalRequest['request'], 'kind' | 'raw'> & { detail?: string };
 };
 
-function gatePrompts(approval: GateApproval): ApprovalPrompt[] {
+export function gatePrompts(approval: GateApproval): ApprovalPrompt[] {
   const { request, confirmationType, mcpTools } = approval;
   if (userOnly.has(request.kind) || userOnly.has(confirmationType)) return [{}];
   const raw = objectValue(request.raw) ?? {};

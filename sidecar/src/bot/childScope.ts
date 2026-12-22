@@ -22,6 +22,11 @@ export function mayLaunch(
   return logins.some((grant) => grant.enabled && isDeepStrictEqual(grant.login, login));
 }
 
+/** Whether a child was opened with the tools it would get now. A chat keeps the ones it started with. */
+export function hasCurrentTools({ kind, manifest }: BotChildLaunch): boolean {
+  return manifest === botToolSet(childRole(kind));
+}
+
 /** Whether the user's delegation still covers this child: its open commitment, workspace, login and tools. */
 export function childInScope(bot: Readonly<BotRecord>, child: BotChildLaunch): boolean {
   const commitment = bot.commitments.find((item) => item.commitmentId === child.commitmentId);
@@ -30,7 +35,7 @@ export function childInScope(bot: Readonly<BotRecord>, child: BotChildLaunch): b
     !['verified', 'failed', 'cancelled'].includes(commitment.status) &&
     bot.delegation.workspaces.includes(child.workspaceGrant) &&
     mayLaunch(bot.delegation, childRole(child.kind), child.settings.login) &&
-    child.manifest === botToolSet(childRole(child.kind))
+    hasCurrentTools(child)
   );
 }
 

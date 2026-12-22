@@ -24,6 +24,7 @@ import {
   type BotPrWatch,
   type BotRecord,
 } from './botStore.js';
+import { pushBranch } from './childBase.js';
 import { childRole } from './childScope.js';
 import { isWaiting } from './childSupervision.js';
 import { asked, awaitsUser } from './decisions.js';
@@ -126,7 +127,7 @@ export function activityDetail(
           ...(reasoningEffort && { reasoningEffort }),
           state: childState(bot, intent, child.appSessionId, isWorking),
           title: child.title,
-          branch: child.workspace.branch,
+          branch: pushBranch(child),
         },
       ];
     }),

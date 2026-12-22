@@ -26,6 +26,7 @@ import {
   type BotPrWatch,
   type BotRecord,
 } from './botStore.js';
+import { pushBranch } from './childBase.js';
 import { checkChildWorkspace } from './childLaunch.js';
 import { deliver, handoversOf, receiptState, requireBinding } from './childMessages.js';
 import type { ChildSettingsHost } from './childSettings.js';
@@ -392,7 +393,7 @@ interface Bound {
 function writerOf(bot: Readonly<BotRecord>, watch: BotPrWatch): BotChildLaunch | undefined {
   const child = activeChild(bot, watch.chat);
   return child?.epoch === watch.bindingEpoch &&
-    child.workspace.branch === watch.branch &&
+    pushBranch(child) === watch.branch &&
     bot.delegation.workspaces.includes(child.workspaceGrant)
     ? child
     : undefined;

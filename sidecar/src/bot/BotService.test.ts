@@ -280,7 +280,13 @@ test('delegation and rules publish stale permissions in the policy update batch'
   for (const [index, update] of policyUpdates.entries()) {
     const permission = {
       commitmentId: commitment.commitmentId,
-      subject: { kind: 'gate-request', chat: 'child', toolCallId: 'call', action: 'save draft' },
+      subject: {
+        kind: 'gate-request',
+        chat: 'child',
+        toolCallId: 'call',
+        action: 'save draft',
+        reason: 'It is green',
+      },
       bindingEpoch: 1,
     } as const;
     const open = await bot.openDecision({ ...permission, id: `d_open_${index}` });

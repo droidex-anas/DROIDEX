@@ -51,7 +51,10 @@ async function setup(t: TestContext) {
       .map(({ text }) => text);
   const fixes = () => h.host.delivered.filter(({ id }) => id === WRITER_CHAT);
   const opened = async () => {
-    h.runtime.pullRequestOpened(WRITER_CHAT, h.prUrl);
+    const watches = new BotWatches(h.service, h.host.host, h.prWatch, now, { run: h.ghRun });
+    const child = h.service.readRecord().intents.find((intent) => intent.child)?.child;
+    assert.ok(child);
+    await watches.followPr(child, h.prUrl);
     await h.waitFor(() => watch()?.lastHead !== undefined);
   };
   /** Another run of DROIDEX on the same store. */
