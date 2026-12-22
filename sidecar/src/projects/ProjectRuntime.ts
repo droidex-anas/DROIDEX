@@ -234,8 +234,9 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
 
   /**
    * Another model on the lead's harness carries on in the lead's chat, at an
-   * effort that model offers. Another harness leads from a new chat, which
-   * takes over at once (ProjectService.setLead).
+   * effort that model offers, from the lead's next turn when its harness
+   * changes model between turns (SessionModelSettings.update). Another harness
+   * leads from a new chat, which takes over at once (ProjectService.setLead).
    */
   async setLead(projectId: string, lead: NewProject['lead']): Promise<ProjectView> {
     const { provider, modelId } = lead;
@@ -250,10 +251,6 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
     const model = await this.sessions.modelRow({ provider, modelId });
     if (this.projects.find(projectId)?.lead.appSessionId !== chat)
       throw new Error("This Project's lead changed meanwhile. Pick the model again.");
-    if (provider === 'claude' && this.sessions.get(chat)?.streaming)
-      throw new Error(
-        "Claude Code changes model between turns. Pick it again once the lead's turn ends, or stop the turn first.",
-      );
     const reasoningEffort = switchedEffort(model, session.reasoningEffort);
     const settings = { modelId, ...(reasoningEffort === undefined ? {} : { reasoningEffort }) };
     if (!(await this.manager.setChatModel(chat, settings)))

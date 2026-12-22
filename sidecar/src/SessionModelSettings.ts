@@ -122,8 +122,10 @@ export class SessionModelSettings {
     return this.serialize(
       requestedId,
       async (appSessionId, live, isCurrent) => {
-        if (agent === 'primary' && live?.summary.provider === 'claude' && live.turn.turnPromise)
-          await live.turn.turnPromise.catch(() => undefined);
+        if (agent === 'primary' && live?.summary.provider === 'claude') {
+          await live.turn.turnPromise?.catch(() => undefined);
+          await live.turn.delegatedTurnSettled;
+        }
         if (!isCurrent()) return false;
         const summary = this.d.registry.getCanonicalSummary(appSessionId);
         if (agent !== 'primary' && summary && summary.sessionPurpose !== 'mission-control') {

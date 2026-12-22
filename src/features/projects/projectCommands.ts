@@ -30,13 +30,14 @@ export async function renameProject(projectId: string, name: string): Promise<vo
   }));
 }
 
+// A model on the lead's own harness may apply only after the lead's turn, so
+// the answer can take as long as that turn.
 export async function setProjectLead(projectId: string, lead: ProjectLeadChoice): Promise<void> {
-  await requestProject('project.result', (requestId) => ({
-    type: 'project.lead.set',
-    requestId,
-    projectId,
-    lead,
-  }));
+  await requestProject(
+    'project.result',
+    (requestId) => ({ type: 'project.lead.set', requestId, projectId, lead }),
+    null,
+  );
 }
 
 export async function archiveProject(projectId: string, archived: boolean): Promise<void> {

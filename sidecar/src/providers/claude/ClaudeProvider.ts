@@ -43,6 +43,7 @@ import {
 } from './claudeModels.js';
 import { readClaudeUsage } from './claudeRateLimits.js';
 import { ClaudeSession, type ClaudeSessionInput } from './claudeSession.js';
+import { hasClaudeTranscript } from './claudeTranscriptReanchor.js';
 
 const PROBE_TIMEOUT_MS = 25_000;
 const PROBE_CANCELLED = 'Claude Code was not checked.';
@@ -71,10 +72,14 @@ export class ClaudeProvider implements Provider {
     return this.open(claudeSessionInput(input.appSessionId ?? randomUUID(), input));
   }
 
+  // Claude Code saves a conversation once it reads the first prompt. One closed
+  // before then, such as a CLI stopped while it booted, has nothing to resume:
+  // it starts again under the same id instead of failing every later prompt.
   resume(providerSessionId: string, input: ProviderResumeInput): Promise<ProviderSession> {
     return this.open({
       ...claudeSessionInput(input.appSessionId, input),
       resumeId: providerSessionId,
+      ...(hasClaudeTranscript(providerSessionId) ? {} : { resumeUnsaved: true }),
     });
   }
 

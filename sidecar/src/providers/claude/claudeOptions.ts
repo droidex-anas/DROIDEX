@@ -52,7 +52,9 @@ export function sessionOptions(
       ...(effort ? { ultracode: effort.ultracode } : {}),
       fastMode: input.fastMode ?? false,
     },
-    ...(input.resumeId ? { resume: input.resumeId } : { sessionId: input.appSessionId }),
+    ...(input.resumeId && !input.resumeUnsaved
+      ? { resume: input.resumeId }
+      : { sessionId: input.resumeId ?? input.appSessionId }),
     systemPrompt: {
       type: 'preset',
       preset: 'claude_code',

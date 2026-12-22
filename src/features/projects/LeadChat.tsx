@@ -3,6 +3,7 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type Dispatch,
   type RefObject,
@@ -246,7 +247,7 @@ export function LeadChat({
           <PromptInput
             appSessionId={lead.appSessionId}
             placeholder="Message the lead"
-            modelControl={<LeadModelChip project={project} />}
+            modelControl={<LeadModelChip project={project} leadBusy={lead.streaming} />}
           />
         </div>
       ) : (
@@ -299,20 +300,34 @@ function useLeadLabel(lead: ProjectLead): string {
 
 /* The composer's harness and model chip, for the lead: another model carries
    on in this chat, and another harness takes over below it at once. */
-function LeadModelChip({ project }: { project: ProjectView }) {
+function LeadModelChip({
+  project,
+  leadBusy = false,
+}: {
+  project: ProjectView;
+  /** The lead's chat is running a turn. */
+  leadBusy?: boolean;
+}) {
   const [choice, setChoice] = useState<ProjectLeadChoice | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const latestChoice = useRef<ProjectLeadChoice | null>(null);
+  // A model on the same harness may wait for the lead's turn to end.
+  const waiting = choice?.provider === project.lead.provider && leadBusy;
 
   const choose = async (next: ProjectLeadChoice) => {
+    latestChoice.current = next;
     setChoice(next);
     setError(null);
+    let problem: string | null = null;
     try {
       await setProjectLead(project.id, next);
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : String(failure));
-    } finally {
-      setChoice(null);
+      problem = failure instanceof Error ? failure.message : String(failure);
     }
+    // A later pick shows its own outcome.
+    if (latestChoice.current !== next) return;
+    setError(problem);
+    setChoice(null);
   };
 
   return (
@@ -328,6 +343,7 @@ function LeadModelChip({ project }: { project: ProjectView }) {
               from the Project&apos;s notes and plan.
             </Menu.Note>
           )}
+          {waiting && <Menu.Note role="status">Applies after this turn.</Menu.Note>}
           {error && <Menu.Note role="alert">{error}</Menu.Note>}
         </>
       }
