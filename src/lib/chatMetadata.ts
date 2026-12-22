@@ -20,7 +20,7 @@ import {
   MAX_CHAT_TITLE_LENGTH,
   type ChatOrganization,
   type ChatOrganizationMap,
-  type PrAutoFixWatch,
+  type PrWatch,
   type SessionSummary,
 } from '@droidex/protocol';
 import { markdownToPlainText } from './markdownText';
@@ -324,24 +324,6 @@ function sameRead(a: ChatPullRequest, b: ChatPullRequest): boolean {
   );
 }
 
-/* Whether a chat's watch read the PR otherwise after the saved link's stamp:
-   a fresh read that matches the saved link is then still news, so a PR that
-   closed and reopened between two discovery reads shows open again. A failed
-   poll moves lastCheckedAt without reading the PR. */
-function watchReadOtherwise(
-  watch: PrAutoFixWatch | undefined,
-  saved: ChatPullRequest,
-  read: ChatPullRequest,
-): boolean {
-  if (!watch?.prUrl || !watch.prState || watch.lastCheckedAt === undefined) return false;
-  if (watch.status === 'error' || watch.lastError) return false;
-  return (
-    canonicalPrUrl(watch.prUrl) === canonicalPrUrl(saved.url) &&
-    watch.prState !== read.state.toUpperCase() &&
-    watch.lastCheckedAt > (saved.observedAt ?? 0)
-  );
-}
-
 function isChecksRollup(value: unknown): value is PrChecksRollup {
   return value === 'pass' || value === 'fail' || value === 'pending';
 }
@@ -349,13 +331,12 @@ function isChecksRollup(value: unknown): value is PrChecksRollup {
 // Keep previous PR links when a worktree changes branches. A fresh detection
 // updates the same PR's saved status for every chat already linked to it; one
 // that reads the same as the saved link changes nothing, not even its stamp,
-// unless the saved link has no stamp yet or the chat's watch read otherwise since.
+// unless the saved link has no stamp yet.
 export function linkChatsPullRequest(
   map: ChatMetadataMap,
   appSessionIds: readonly string[],
   detected: ChatPullRequest,
   activeAppSessionId: string | null = null,
-  watches: Partial<Record<string, PrAutoFixWatch>> = {},
 ): ChatMetadataMap | null {
   const pr = sanitizePullRequest(detected);
   const targets = new Set(appSessionIds.filter((id) => !isChatHidden(map[id])));
@@ -367,8 +348,7 @@ export function linkChatsPullRequest(
     const unchanged =
       current &&
       sameRead(current, pr) &&
-      (current.observedAt !== undefined || pr.observedAt === undefined) &&
-      !watchReadOtherwise(watches[id], current, pr);
+      (current.observedAt !== undefined || pr.observedAt === undefined);
     if ((!targets.has(id) && !current) || unchanged) {
       return [id, meta];
     }
@@ -401,6 +381,51 @@ export function linkChatsPullRequest(
     changed = true;
   }
   return changed ? Object.fromEntries(entries) : null;
+}
+
+/**
+ * Writes what watches last read of their PRs to every chat linked to them. A
+ * link read since then stands, though nothing reopens a merged PR. The same map
+ * when they say nothing new.
+ */
+export function refreshPullRequestLinks(
+  map: ChatMetadataMap,
+  watches: readonly PrWatch[],
+): ChatMetadataMap {
+  const watchOn = new Map(watches.map((watch) => [watch.prUrl, watch]));
+  const refresh = (link: ChatPullRequest): ChatPullRequest => {
+    const watch = watchOn.get(canonicalPrUrl(link.url));
+    const observedAt = watch?.lastCheckedAt;
+    // Discovery saves states in lower case; the same read must not look like another.
+    const state = watch?.prState?.toLowerCase();
+    if (!watch || !state || observedAt === undefined || prKind(link) === 'merged') return link;
+    if (state !== 'merged' && (link.observedAt ?? 0) > observedAt) return link;
+    const read = {
+      ...link,
+      title: watch.title ?? link.title,
+      state,
+      isDraft: watch.isDraft ?? link.isDraft,
+      checks: checksRollup(watch.checks),
+      observedAt,
+    };
+    return sameRead(link, read) ? link : read;
+  };
+  const refreshed = Object.entries(map).flatMap(([id, meta]) => {
+    const links = meta.pullRequests ?? [];
+    const pullRequests = links.map(refresh);
+    return pullRequests.some((link, index) => link !== links[index])
+      ? [[id, { ...meta, pullRequests }] as const]
+      : [];
+  });
+  return refreshed.length > 0 ? { ...map, ...Object.fromEntries(refreshed) } : map;
+}
+
+/** The checks a watch counted, as the one state a pull request's icon shows. */
+export function checksRollup(checks: PrWatch['checks']): PrChecksRollup | undefined {
+  if (!checks) return undefined;
+  if (checks.failed > 0) return 'fail';
+  if (checks.pending > 0) return 'pending';
+  return checks.passed > 0 ? 'pass' : undefined;
 }
 
 export function chatMatchesPullRequest(meta: ChatMetadata | undefined, query: string): boolean {

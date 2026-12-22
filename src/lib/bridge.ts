@@ -432,11 +432,8 @@ function eventsFromSnapshot(message: BridgeSnapshotMessage): ServerEvent[] {
       recoverable: false,
     });
   }
-  if (message.snapshot.prAutoFixWatches)
-    events.push({
-      type: 'pr_autofix.snapshot',
-      prAutoFixWatches: message.snapshot.prAutoFixWatches,
-    });
+  if (message.snapshot.prWatches)
+    events.push({ type: 'pr_watch.snapshot', prWatches: message.snapshot.prWatches });
   for (const session of message.snapshot.sessions) {
     events.push({ type: 'session.updated', session });
   }

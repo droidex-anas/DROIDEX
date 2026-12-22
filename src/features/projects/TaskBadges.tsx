@@ -12,7 +12,7 @@ import { Chip } from '../../components/ui/Chip';
 import { Tooltip } from '../../components/ui/Tooltip';
 import type { PrChecksRollup } from '../../types/vcs';
 import { PROVIDER_LABELS, providerModelCatalog } from '../providers/providerIdentity';
-import { shownPullRequest } from '../../lib/shownPullRequest';
+import { chatPrUrls, shownPullRequest } from '../../lib/shownPullRequest';
 import type { StatusWords } from './statusWords';
 
 /** A task's or worker's status sentence, warm while it waits on the user and shimmering while it runs. */
@@ -73,16 +73,16 @@ export function PullRequestChip({
   );
 }
 
-/** A worker's pull request as its chat and its Auto-fix watch last read it. */
+/** A worker's pull request as DROIDEX last read it. */
 export function useWorkerPullRequest(worker: ProjectWorkerView | undefined) {
   const id = worker?.appSessionId;
   const metadata = useStoreSelector((state) =>
     id && id in state.chatMetadata ? state.chatMetadata[id] : undefined,
   );
-  const watch = useStoreSelector((state) =>
-    id && id in state.prAutoFixWatches ? state.prAutoFixWatches[id] : undefined,
-  );
-  return worker ? shownPullRequest(worker.pullRequestUrl, metadata, watch)?.pr : undefined;
+  const watches = useStoreSelector((state) => state.prWatches);
+  // The one it reported, or else its chat's.
+  const url = worker?.pullRequestUrl ?? (id && chatPrUrls(metadata, watches, id)[0]);
+  return url ? shownPullRequest(url, metadata, watches) : undefined;
 }
 
 /** How many files a worker's checkout changed, when it last reported; opens the worker. */

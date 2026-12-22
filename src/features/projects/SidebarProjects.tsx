@@ -28,7 +28,7 @@ function selectSidebarState(state: AppState) {
   return {
     sessions: state.sessions,
     pendingPermissions: state.pendingPermissions,
-    prAutoFixWatches: state.prAutoFixWatches,
+    prWatches: state.prWatches,
     sessionLastSeen: state.sessionLastSeen,
     projectFeeds: state.projectFeeds,
     activeProjectId: state.mainView === 'project' ? state.activeProjectId : null,
@@ -103,7 +103,7 @@ export function SidebarProjects() {
         (request) => !gated.has(request.requestId),
       ).length;
     const busy = projectIsBusy(projectSessionIds(project), state.sessions);
-    const watching = projectIsWatching(project, state.prAutoFixWatches);
+    const watching = projectIsWatching(project, state.prWatches);
     const leadId = project.lead.appSessionId;
     const lead = leadId ? state.sessions[leadId] : undefined;
     // The lead posted since the user last looked at it.
@@ -146,7 +146,7 @@ export function SidebarProjects() {
             {unread && <span className="sr-only">Unread: </span>}
             {project.name}
             {waiting > 0 && <span className="sr-only">, {waiting} waiting on you</span>}
-            {watching && <span className="sr-only">, Auto-fix PR watching</span>}
+            {watching && <span className="sr-only">, Auto-fix on</span>}
           </>
         }
         labelClassName={unread ? 'font-semibold' : undefined}

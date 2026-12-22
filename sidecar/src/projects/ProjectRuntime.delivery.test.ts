@@ -5,8 +5,8 @@ import { deferred } from '../testing/deferred.js';
 import { OpenPrompts } from '../providers/codex/codexApprovals.js';
 import { fakeClient } from '../providers/codex/codexTestSupport.js';
 import { mcpElicitation } from '../providers/mcpElicitation.js';
-import { PrAutoFixService } from '../pullRequests/PrAutoFixService.js';
-import { PrAutoFixStore } from '../pullRequests/prAutoFixStore.js';
+import { PrWatchService } from '../pullRequests/PrWatchService.js';
+import { PrWatchStore } from '../pullRequests/prWatchStore.js';
 import { FakeFactorySession } from '../testing/fakeFactoryRuntime.js';
 import { writeProviderConversation } from '../testing/historyCharacterizationSupport.js';
 import { end, plan, start, testLimits, toolCaller } from '../testing/leadToolFixture.js';
@@ -405,30 +405,36 @@ async function watchedWorker(t: Parameters<typeof runningWorker>[0]) {
     reviewDecision: null,
     statusCheckRollup: [],
   };
-  const pullRequest = {
+  const answer = () => ({
+    ...view,
     comments: { nodes: [] },
     reviews: { nodes: [] },
     reviewThreads: { nodes: [] },
-  };
-  const store = new PrAutoFixStore(h.home);
-  const watches = new PrAutoFixService(
-    store,
+  });
+  const github = { answers: Promise.resolve() };
+  const watches = new PrWatchService(
+    new PrWatchStore(h.home),
     {
       cwd: (target) => (runtime.autoFixTarget(target) ? h.manager.projectFolder(target) : null),
       canRunOutsideWatch: () => true,
+      isAutoFixTurn: (target) => h.manager.isAutoFixTurn(target),
       emit: () => undefined,
       deliver: (target, prompt, current) => runtime.autoFix(target, prompt, current),
     },
-    async ([command]) =>
-      JSON.stringify(command === 'api' ? { data: { repository: { pullRequest } } } : view),
+    async ([command]) => {
+      await github.answers;
+      if (command !== 'api') return JSON.stringify(view);
+      const repository = { pullRequest: answer() };
+      return JSON.stringify({ data: { repository, p0: repository } });
+    },
   );
-  Object.assign(h.manager, { prAutoFix: watches });
-  Object.assign(runtime, { prAutoFix: watches });
+  Object.assign(h.manager, { prWatch: watches });
+  Object.assign(runtime, { prWatch: watches });
   t.after(() => watches.close());
-  const enable = () =>
-    watches.set({ type: 'pr_autofix.set', enabled: true, appSessionId, prUrl: view.url });
-  assert.equal((await enable())?.prState, 'OPEN');
-  return { ...fixture, watches, store, view, enable };
+  const enable = () => watches.set({ mode: 'fix', appSessionId, prUrl: view.url });
+  await enable();
+  assert.equal(watches.status(appSessionId)[0]?.prState, 'OPEN');
+  return { ...fixture, watches, github, view, enable };
 }
 
 test('a working worker keeps its PR watch but cannot receive Auto-fix while awaiting approval', async (t) => {
@@ -450,8 +456,8 @@ test('a working worker keeps its PR watch but cannot receive Auto-fix while awai
   const worker = () => record().tasks[0].workers[0];
   assert.equal(worker().state, 'waiting on you');
   assert.equal(worker().resumeState, 'working');
-  await watches.reconcile();
-  assert.equal(watches.status(appSessionId)?.enabled, true);
+  watches.reconcile();
+  assert.ok(watches.autoFixes(appSessionId));
   assert.deepEqual(await runtime.autoFix(appSessionId, 'Fix CI', () => true), {
     status: 'busy',
     retryOn: 'target',
@@ -460,12 +466,12 @@ test('a working worker keeps its PR watch but cannot receive Auto-fix while awai
   assert.equal(await pending, 'refuse');
   await flush();
   assert.equal(worker().state, 'working');
-  await watches.reconcile();
-  assert.equal(watches.status(appSessionId)?.enabled, true);
+  watches.reconcile();
+  assert.ok(watches.autoFixes(appSessionId));
 });
 
-test('a done worker cannot re-enable its watch after retiring during a disable', async (t) => {
-  const { h, worker, runtime, server, served, appSessionId, watches, store } =
+test('a done worker cannot watch its PR again once it has retired', async (t) => {
+  const { h, worker, runtime, server, served, appSessionId, watches, github } =
     await watchedWorker(t);
   writeProviderConversation(h.home, worker.sessionId, 'Ship it');
   const closing = worker.deferNextClose();
@@ -480,19 +486,10 @@ test('a done worker cannot re-enable its watch after retiring during a disable',
   await resumed.waitForPrompts(1);
   const leased = served.get('worker')?.server;
   assert.ok(leased);
+  await watches.set({ appSessionId, mode: 'off' });
   const release = deferred();
-  const save = store.save.bind(store);
-  t.mock.method(
-    store,
-    'save',
-    async (...args: Parameters<typeof save>) => {
-      await release.promise;
-      return save(...args);
-    },
-    { times: 1 },
-  );
-  const disable = watches.set({ type: 'pr_autofix.set', appSessionId, enabled: false });
-  const enable = toolCaller(leased)('pr_watch_set', { enabled: true }, /no longer the worker/);
+  github.answers = release.promise;
+  const enable = toolCaller(leased)('pr_watch_set', { mode: 'notify' }, /no longer the worker/);
   turn.resolve();
   try {
     const receipt = await wake;
@@ -502,9 +499,8 @@ test('a done worker cannot re-enable its watch after retiring during a disable',
   } finally {
     release.resolve();
   }
-  await Promise.all([disable, enable]);
-  assert.equal(watches.status(appSessionId)?.enabled, false);
-  assert.equal(store.load()[0]?.watch.enabled, false);
+  await enable;
+  assert.deepEqual(watches.status(appSessionId), []);
 });
 
 test('an open PR can wake a done worker, but stops on archive or worker stop', async (t) => {
@@ -532,14 +528,13 @@ test('an open PR can wake a done worker, but stops on archive or worker stop', a
   await h.manager['lifecycle'].waitForPendingClose(appSessionId);
   assert.equal(h.manager.isSessionLive(appSessionId), false);
   assert.ok(runtime.autoFixTarget(appSessionId));
-  assert.equal(h.manager.projectFolder(appSessionId), watches.status(appSessionId)?.repoCwd);
-  await watches.reconcile();
-  assert.equal(watches.status(appSessionId)?.enabled, true);
+  watches.reconcile();
+  assert.ok(watches.autoFixes(appSessionId));
   const resumed = new FakeFactorySession(worker.sessionId, {}, h.calls);
   h.runtime.loadQueue.set(worker.sessionId, [resumed]);
   view.mergeable = 'CONFLICTING';
   const turn = resumed.deferNextStream();
-  const check = watches.check(appSessionId);
+  await watches.check();
   await resumed.waitForPrompts(1);
   const resumedServer = served.get('worker')?.server;
   assert.ok(resumedServer);
@@ -623,29 +618,29 @@ test('an open PR can wake a done worker, but stops on archive or worker stop', a
     },
   );
   turn.resolve();
-  const updated = await check;
-  assert.equal(updated?.wakesUsed, 1, JSON.stringify(updated));
   await h.waitForIdle();
   await workerCall('pr_watch_status', {}, /no longer the worker/);
   assert.equal(resumed.prompts.length, 1);
   assert.match(resumed.prompts[0], /Merge conflict/);
-  assert.equal(watches.status(appSessionId)?.enabled, true);
+  assert.equal(watches.status(appSessionId)[0]?.autoFix?.wakesUsed, 1);
   assert.deepEqual(errorEvents(h.events), []);
   await h.handle({ type: 'session.send', appSessionId, text: 'One more change' });
   assert.match(errorEvents(h.events).at(-1)?.message ?? '', /W1 has finished/);
   assert.equal(resumed.prompts.length, 1);
   await h.handle({ type: 'session.close', appSessionId });
-  assert.equal(watches.status(appSessionId), null);
+  assert.deepEqual(watches.status(appSessionId), []);
   view.mergeable = 'UNKNOWN';
-  assert.equal((await enable())?.enabled, true);
+  await enable();
+  assert.ok(watches.autoFixes(appSessionId));
   await projects.archive(id, true);
-  await watches.reconcile();
-  assert.equal(watches.status(appSessionId), null);
+  watches.reconcile();
+  assert.deepEqual(watches.status(appSessionId), []);
   await projects.archive(id, false);
-  assert.equal((await enable())?.enabled, true);
+  await enable();
+  assert.ok(watches.autoFixes(appSessionId));
   await projects.releaseWorker(id, 'W1', 'stopped');
-  await watches.reconcile();
-  assert.equal(watches.status(appSessionId), null);
+  watches.reconcile();
+  assert.deepEqual(watches.status(appSessionId), []);
   assert.deepEqual(await runtime.autoFix(appSessionId, 'Fix CI', () => true), {
     status: 'cancelled',
   });

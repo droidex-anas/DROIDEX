@@ -1,11 +1,13 @@
-import { githubPrUrl } from '@droidex/protocol';
+import { githubPrUrl, PR_WATCH_MODES, type PrWatch } from '@droidex/protocol';
 import { z } from 'zod';
 import { sessionTool } from '../mcpToolUtils.js';
 import type { SessionCaller } from '../sidebar/sessionCaller.js';
 import type { SidebarSessions } from '../sidebar/SidebarSessions.js';
-import type { PrAutoFixService } from './PrAutoFixService.js';
+import type { PrWatchService } from './PrWatchService.js';
 
-export type PrWatchPort = Pick<PrAutoFixService, 'set' | 'check' | 'status'>;
+export type PrWatchPort = Pick<PrWatchService, 'set' | 'check' | 'status' | 'autoFixes'>;
+
+const SET = `Watch a GitHub pull request for this chat. Modes: "notify" keeps its live card in the chat and never wakes you; "fix" (Auto-fix) also wakes you, once checks and reviewers are done, with failing or stuck checks, review comments, conflicts and passing checks; "once" wakes you one time when its checks finish; "off" stops watching. Use "fix" only when the user asked you to keep fixing or handling the PR, "once" when they asked to hear when CI finishes, and "notify" when they say to stop fixing it. The watch outlives your turn, so never start a CI watch, a polling loop, a scheduled check or another PR watcher of your own.`;
 
 export function prWatchTools(
   caller: () => SessionCaller,
@@ -15,24 +17,22 @@ export function prWatchTools(
 ) {
   const sessionId = z.string().min(1).optional();
   const resolveTarget = (from: SessionCaller, id?: string) => {
-    if (!service) throw new Error('Auto-fix PR is unavailable.');
+    if (!service) throw new Error('Watching pull requests is unavailable.');
     if (typeof from === 'string') {
-      if (id && id !== from)
-        throw new Error("Auto-fix PR tools can only control this chat's own watch.");
+      if (id && id !== from) throw new Error("PR watch tools only control this chat's own PRs.");
       return { appSessionId: from, service };
     }
-    if (!sidebar) throw new Error('Auto-fix PR is unavailable.');
+    if (!sidebar) throw new Error('Watching pull requests is unavailable.');
     if (!id) throw new Error('Specify the DROIDEX sessionId.');
     return { appSessionId: id, service, authorization: sidebar.watchTarget(from, id) };
   };
-  const scope = sidebar ? 'in this chat or a chat you started outside DROIDEX' : 'for this session';
   return [
     sessionTool(
       'pr_watch_set',
-      `Enable or disable Auto-fix PR ${scope}. Omit pr for the current branch, or supply a GitHub PR URL or number. Resume a paused watch with reset_cap. While it is on, DROIDEX wakes you when checks fail or reviewers comment; do not start your own CI watch.`,
+      `${SET} Omit pr for the current branch's PR; "off" and "notify" without pr reach every PR the chat follows. A paused Auto-fix resumes with reset_cap.${sidebar ? ' Works on this chat or one you started outside DROIDEX.' : ''}`,
       z.object({
         sessionId,
-        enabled: z.boolean(),
+        mode: z.enum(PR_WATCH_MODES),
         // Refine the union as a whole so Codex gets a flat schema instead of anyOf.
         pr: z
           .union([z.string(), z.number()])
@@ -50,40 +50,63 @@ export function prWatchTools(
         async run(from, input) {
           const { appSessionId, service, authorization } = resolveTarget(from, input.sessionId);
           if (authorization) await authorization;
-          return {
-            watch: await service.set(
-              {
-                type: 'pr_autofix.set',
-                appSessionId,
-                enabled: input.enabled,
-                prUrl: typeof input.pr === 'string' ? input.pr : undefined,
-                prNumber: typeof input.pr === 'number' ? input.pr : undefined,
-                maxWakes: input.max_wakes,
-                resetCap: input.reset_cap,
-              },
-              from,
-              assertCurrent,
-            ),
-          };
+          const watches = await service.set(
+            {
+              appSessionId,
+              mode: input.mode,
+              prUrl: typeof input.pr === 'string' ? input.pr : undefined,
+              prNumber: typeof input.pr === 'number' ? input.pr : undefined,
+              maxWakes: input.max_wakes,
+              resetCap: input.reset_cap,
+            },
+            from,
+            assertCurrent,
+          );
+          return { watches: watches.map((watch) => report(watch, appSessionId)) };
         },
       },
     ),
     sessionTool(
       'pr_watch_status',
-      'Inspect Auto-fix PR, checks, unresolved threads and remaining wakes. Check now polls an enabled watch.',
+      'The pull requests this chat watches: checks, unresolved comments, and whether Auto-fix is on. check_now reads GitHub first.',
       z.object({ sessionId, check_now: z.boolean().optional() }),
       {
         caller,
         async run(from, input) {
-          const { appSessionId: id, service, authorization } = resolveTarget(from, input.sessionId);
+          const { appSessionId, service, authorization } = resolveTarget(from, input.sessionId);
           if (authorization) await authorization;
-          const watch = input.check_now ? await service.check(id) : service.status(id);
+          if (input.check_now) await service.check();
           return {
-            watch,
-            wakesRemaining: watch ? Math.max(0, watch.maxWakes - watch.wakesUsed) : 0,
+            watches: service.status(appSessionId).map((watch) => report(watch, appSessionId)),
           };
         },
       },
     ),
   ];
+}
+
+/** A watch as one chat may see it: whether it is that chat's to fix, and never which others follow. */
+function report({ autoFix, ...watch }: PrWatch, appSessionId: string) {
+  const pr = {
+    prUrl: watch.prUrl,
+    prNumber: watch.prNumber,
+    title: watch.title,
+    prState: watch.prState,
+    isDraft: watch.isDraft,
+    headRefOid: watch.headRefOid,
+    checks: watch.checks,
+    unresolvedThreads: watch.unresolvedThreads,
+    lastCheckedAt: watch.lastCheckedAt,
+    lastError: watch.lastError,
+  };
+  if (autoFix?.appSessionId !== appSessionId) return { ...pr, mode: 'notify' };
+  const { status, once, maxWakes, wakesUsed, pausedReason, error } = autoFix;
+  return {
+    ...pr,
+    mode: once ? 'once' : 'fix',
+    status,
+    wakesRemaining: maxWakes - wakesUsed,
+    pausedReason,
+    error,
+  };
 }

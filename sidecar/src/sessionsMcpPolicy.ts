@@ -4,8 +4,8 @@ import { normalizeMcpServerName, splitNamespacedTool } from './automations/permi
 export const SESSIONS_MCP_SERVER_NAME = 'droidex-sessions';
 
 const TOOL_TITLES = new Map([
-  ['pr_watch_status', 'Check Auto-fix PR'],
-  ['pr_watch_set', 'Change Auto-fix PR'],
+  ['pr_watch_status', 'Check watched PRs'],
+  ['pr_watch_set', 'Change PR watch'],
   ['session_start', 'Start a DROIDEX chat'],
   ['check_limits', 'Check usage limits'],
   ['session_list', 'List DROIDEX chats'],
@@ -16,6 +16,13 @@ const TOOL_TITLES = new Map([
   ['secret_request', 'Ask for a secret'],
   ['secret_run', 'Run a command with a secret'],
   ['secret_list', 'List saved secrets'],
+]);
+
+const PR_WATCH_TITLES = new Map([
+  ['off', 'Stop watching a PR'],
+  ['notify', 'Watch a PR'],
+  ['fix', 'Turn on Auto-fix for a PR'],
+  ['once', 'Report when a PR finishes its checks'],
 ]);
 
 // Reading the sidebar or the accounts' usage changes nothing.
@@ -46,29 +53,17 @@ export function sessionsToolDisplay(
   const firstLine = (key: string) =>
     typeof input[key] === 'string' ? input[key].trim().split(/\r?\n/, 1)[0].slice(0, 200) : '';
   if (name === 'pr_watch_set') {
-    const disabling = input.enabled === false;
-    const pr = disabling
-      ? ''
-      : typeof input.pr === 'number'
-        ? `#${String(input.pr)}`
-        : firstLine('pr');
+    const mode = firstLine('mode');
+    const pr = typeof input.pr === 'number' ? `#${String(input.pr)}` : firstLine('pr');
     const detail = [
       firstLine('sessionId'),
       pr && `PR: ${pr}`,
-      !disabling && typeof input.max_wakes === 'number' && `Max wakes: ${String(input.max_wakes)}`,
-      !disabling &&
-        typeof input.reset_cap === 'boolean' &&
-        `Reset cap: ${input.reset_cap ? 'yes' : 'no'}`,
+      typeof input.max_wakes === 'number' && `Max wakes: ${String(input.max_wakes)}`,
+      input.reset_cap === true && 'Starts its wake count over',
     ]
       .filter(Boolean)
       .join('\n');
-    return {
-      title:
-        typeof input.enabled === 'boolean'
-          ? `${input.enabled ? 'Enable' : 'Disable'} Auto-fix PR`
-          : title,
-      detail,
-    };
+    return { title: PR_WATCH_TITLES.get(mode) ?? title, detail };
   }
   if (name === 'session_start') {
     const task = firstLine('title');
