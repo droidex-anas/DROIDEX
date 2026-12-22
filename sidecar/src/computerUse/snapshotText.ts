@@ -29,7 +29,7 @@ const nodeSchema: z.ZodType<Node> = z.lazy(() =>
 );
 const snapshotSchema = z.object({
   snapshot_id: z.string(),
-  window: z.object({ id: z.string(), title: z.string().nullish() }).nullish(),
+  window: z.object({ id: z.string() }).nullish(),
   tree: nodeSchema,
 });
 
@@ -46,7 +46,7 @@ export interface Snapshot {
 export function readSnapshot(data: unknown, surface?: string): Snapshot {
   const { snapshot_id: id, window, tree } = snapshotSchema.parse(data);
   const labels = new Map<string, string>();
-  const lines = window?.title ? [`Window: ${window.title}`] : [];
+  const lines: string[] = [];
   const add = (node: Node, depth: number) => {
     // Every app's menu bar holds the Apple menu, which can lock, restart and log out the Mac.
     if (surface === 'menubar' && node.name === 'Apple') return;

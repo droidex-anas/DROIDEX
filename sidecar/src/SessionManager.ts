@@ -1598,7 +1598,7 @@ export class SessionManager {
       appSessionId,
       app,
       agent: this.cursorName(appSessionId),
-      picture: (await this.computerUse?.picture(appSessionId, app)) ?? null,
+      ...((await this.computerUse?.picture(appSessionId, app)) ?? { picture: null }),
     };
   }
 
