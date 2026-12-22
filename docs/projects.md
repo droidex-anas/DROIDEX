@@ -13,7 +13,7 @@ folder, and one folder beside it, `projects/<id>/`. The sidecar's
 startup so pending wakes can resume.
 
 The record holds what DROIDEX tracks at run time: the name, the goal in the
-user's words, the working folder, the lead's harness and model, each task's
+user's words, the working folder and its integration branch, the lead's harness and model, each task's
 state and title from `PLAN.md`, its workers with their display titles and chats,
 timed and pull-request wakes, and what waits on the user. The folder holds what
 the agents read and write:
@@ -102,7 +102,7 @@ done, blocked, needs input or stopped) and `updated`; a handoff that needs input
 has a `question`. It may also carry `check`, `summary`, `changed`, `decisions`,
 `tried and dropped`, `left` and `gotchas`.
 
-`LEAD.md` opens with `# LEAD: <name>` and shows the status, the goal, each
+`LEAD.md` opens with `# LEAD: <name>` and shows the status, the goal, the integration branch when there is one, each
 planned task with its harness, state and handoff path, what waits on the user
 and the next wake. A question the lead asked shows its `waiting_id`. It reminds
 the lead to use titles when writing for the user.
@@ -237,7 +237,25 @@ first reply rather than running twice, and a reused id with other arguments is
 refused. Each change to a record publishes a new `projects.snapshot`.
 
 Creating a Project needs a name, a goal and an absolute path to a folder that
-exists. Another model on the lead's harness carries on in the lead's chat.
+exists. When that folder is in a Git repository, DROIDEX creates the branch
+`integration/<project-name>` (numbered `-2`, `-3`... past a name already taken)
+from the folder's current commit, and a worktree for it at
+`<repo>/.worktrees/integration-<project-name>/<repo>`, the place worker
+worktrees go. The chosen folder inside that worktree becomes the Project's
+working folder, so the lead runs there and workers branch from it. A folder the
+commit does not hold (ignored or never committed) is used as it is. Creates run
+one at a time, so two never pick the same branch. `LEAD.md` names the branch:
+the lead pushes it to origin before the first pull request, workers open their
+pull requests against it (their brief names it) and merge them there, and only
+its final merge into main involves the user.
+Before a new builder's worktree is cut, DROIDEX fetches the branch from origin
+and fast-forwards the Project's worktree to it, skipping quietly when offline or
+before the first push. A checkout Git cannot fast-forward, such as one with
+local commits, refuses the worker with Git's reason, for the lead to settle. If the branch or worktree cannot be made, creating the
+Project fails and what that attempt made is removed. A folder outside Git is
+used as it is, and Projects made before this keep their folder.
+
+Another model on the lead's harness carries on in the lead's chat.
 Another harness takes over at once in a new chat, woken from LEAD.md, TEAM.md
 and PLAN.md. The conversation shows the earlier chat above a divider that names
 the new lead, and words typed while that chat opens move into its composer.

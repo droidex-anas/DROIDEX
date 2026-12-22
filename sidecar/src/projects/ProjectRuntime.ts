@@ -70,6 +70,7 @@ import { switchedEffort, type ProjectSessions } from './sessions.js';
 import {
   createThreadWorkspace,
   removeThreadWorkspace,
+  updateIntegrationCheckout,
   type ThreadWorkspace,
 } from './threadWorkspace.js';
 import type {
@@ -1569,6 +1570,8 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
           );
         workspace = { worktree: existing.worktree, branch: existing.branch };
       } else {
+        if (record.integrationBranch && !input.reviewBase)
+          await updateIntegrationCheckout(record.cwd, record.integrationBranch);
         created = await createThreadWorkspace({
           cwd: record.cwd,
           title: input.taskId,

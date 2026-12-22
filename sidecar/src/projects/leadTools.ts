@@ -374,6 +374,9 @@ export function leadTools(
       reviewNote = `Review ${source.id}'s committed changes read-only${diff}. Report your findings. Do not commit or push.`;
     }
     checkReview(record.tasks, plan, spec, { label, harness: provider });
+    const pullRequestNote =
+      record.integrationBranch &&
+      `Open pull requests against ${record.integrationBranch}, the Project's integration branch.`;
     const words = briefWords(input, record, port);
     const profile = launchProfile(provider, input.profile);
     const info = await port.harness(provider, profile);
@@ -409,7 +412,9 @@ export function leadTools(
           'your words': words,
           task: input.task_text,
           'done when': spec.doneWhen,
-          context: [reviewNote, input.context?.trim()].filter(Boolean).join('\n') || 'none',
+          context:
+            [reviewNote, pullRequestNote, input.context?.trim()].filter(Boolean).join('\n') ||
+            'none',
           'already decided': input.already_decided?.trim() ? input.already_decided : 'none',
           'may touch': input.may_touch.map((glob) => `- ${glob}`).join('\n') || 'none',
           'needs a yes': 'merge to main, deploy, delete, spend, send outside, change goal',

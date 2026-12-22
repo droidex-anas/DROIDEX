@@ -100,7 +100,10 @@ export function NewProjectDialog({ onClose }: { onClose: () => void }) {
             />
           </Field>
 
-          <Field label="Workspace folder" hint="Workers branch from this repository.">
+          <Field
+            label="Workspace folder"
+            hint="In a Git repository, DROIDEX gives this Project its own integration branch and worktree."
+          >
             <Input
               value={cwd}
               placeholder="/path/to/repository"

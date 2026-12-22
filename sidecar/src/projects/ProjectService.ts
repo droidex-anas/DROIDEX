@@ -23,7 +23,11 @@ import {
 import { fileVersion, ProjectFolder, workerFolder } from './projectFolder.js';
 import type { ApprovalGate } from './gateApproval.js';
 import { ProjectStore } from './projectStore.js';
-import { countChangedFiles } from './threadWorkspace.js';
+import {
+  countChangedFiles,
+  createIntegrationWorkspace,
+  removeThreadWorkspace,
+} from './threadWorkspace.js';
 import type {
   LeadWake,
   ProjectCommandGrant,
@@ -124,6 +128,7 @@ export interface NewProject {
  */
 export class ProjectService {
   private changing: Promise<unknown> = Promise.resolve();
+  private checkingOut: Promise<unknown> = Promise.resolve();
   private readonly listeners = new Set<(projectId: string) => void>();
   private readonly autoFixSlots = new Map<string, string>();
   /** This process's worker starts by assignment; a pending start missing here was left by an earlier run. */
@@ -286,19 +291,29 @@ export class ProjectService {
     return parsed.value;
   }
 
-  create(input: NewProject): Promise<ProjectView> {
+  /** In a Git repository the Project works on its own integration branch, in a worktree cut for it. */
+  async create(input: NewProject): Promise<ProjectView> {
+    const name = input.name.trim();
+    if (!name) throw new Error('A Project needs a name.');
+    if (!input.goal.trim()) throw new Error('A Project needs a goal.');
+    if (!isAbsolute(input.cwd) || !(await isDirectory(input.cwd)))
+      throw new Error(`${input.cwd} is not a folder on this computer.`);
+    // One at a time, so two creates never pick the same branch, but outside the
+    // change queue: a large checkout must not hold up the other Projects.
+    const checkout = this.checkingOut.then(() => createIntegrationWorkspace(input.cwd, name));
+    this.checkingOut = checkout.catch(() => undefined);
+    const integration = await checkout.catch((error: unknown) => {
+      const reason = error instanceof Error ? error.message : String(error);
+      throw new Error(`Could not create the Project's integration branch and worktree: ${reason}`);
+    });
     return this.change(async () => {
-      const name = input.name.trim();
-      if (!name) throw new Error('A Project needs a name.');
-      if (!input.goal.trim()) throw new Error('A Project needs a goal.');
-      if (!isAbsolute(input.cwd) || !(await isDirectory(input.cwd)))
-        throw new Error(`${input.cwd} is not a folder on this computer.`);
       const time = this.now();
       const record: ProjectRecord = {
         id: randomUUID(),
         name,
         goal: input.goal,
-        cwd: input.cwd,
+        cwd: integration?.folder ?? input.cwd,
+        ...(integration && { integrationBranch: integration.branch }),
         lead: input.lead,
         tasks: [],
         wakes: [],
@@ -316,6 +331,7 @@ export class ProjectService {
         await this.folder.put(record.id, 'LEAD.md', renderLead(record, undefined));
         await this.save([record, ...this.records], record.id);
       } catch (error) {
+        if (integration) await removeThreadWorkspace(input.cwd, integration).catch(() => undefined);
         await this.folder.remove(record.id);
         throw error;
       }
