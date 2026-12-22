@@ -213,17 +213,20 @@ export class ClaudeProvider implements Provider {
   }
 }
 
-// The claude.ai sign-in or configured key the CLI reports. The CLI reports
-// 'none' for a source it does not have, so a blank or 'none' value is no
-// sign-in. That does not block a session: the CLI may reach its models through
-// a gateway its own settings configure, and it reports its own auth failures.
+// The claude.ai sign-in or configured key the CLI reports, or the backend it is
+// signed in to instead, such as Bedrock. The CLI reports 'none' for a source it
+// does not have, so a blank or 'none' value is no sign-in. That does not block
+// a session: the CLI may reach its models through a gateway its own settings
+// configure, and it reports its own auth failures.
 function accountLabel(account: {
   email?: string;
   organization?: string;
   tokenSource?: string;
   apiKeySource?: string;
+  apiProvider?: string;
 }): string | undefined {
-  return [account.email, account.organization, account.tokenSource, account.apiKeySource]
+  const backend = account.apiProvider === 'firstParty' ? undefined : account.apiProvider;
+  return [account.email, account.organization, account.tokenSource, account.apiKeySource, backend]
     .map((value) => value?.trim() ?? '')
     .find((value) => value !== '' && value.toLowerCase() !== 'none');
 }

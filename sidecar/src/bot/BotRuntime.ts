@@ -23,6 +23,7 @@ import { codexBotSignedIn } from '../providers/codex/CodexProvider.js';
 import { reconcileDroidDelivery } from '../providers/droid/droidDeliveries.js';
 import type { ProviderApprovalRequest } from '../providers/interactions.js';
 import { droidRunsBot } from '../DroidRuntime.js';
+import { isSignedIn } from '../providers/providerProbes.js';
 import { reconcileDelivery, type DeliveryReconciliation } from '../sessionAutomationDelivery.js';
 import type { AutomaticSessionLaunch, SessionCreateCommand } from '../SessionLifecycle.js';
 import type { SessionManager } from '../SessionManager.js';
@@ -119,7 +120,7 @@ export interface BotHomeHost {
 export function sessionManagerHomeHost(manager: SessionManager): BotHomeHost {
   return {
     whenSessionsKnown: () => manager.whenSessionsKnown(),
-    catalog: () => manager.chatProviderCatalog(),
+    catalog: () => botCatalog(manager),
     canRunHome: (provider) => {
       if (provider === 'codex') return codexBotSignedIn();
       if (provider === 'droid') return droidRunsBot();
@@ -162,12 +163,21 @@ export function sessionManagerHomeHost(manager: SessionManager): BotHomeHost {
   };
 }
 
+/** What Bot may start on its own: a chat can open on a harness that names no account, but Bot needs one signed in. */
+async function botCatalog(manager: SessionManager): Promise<ProviderStatus[]> {
+  return (await manager.chatProviderCatalog()).map((status) =>
+    status.readiness === 'ready' && !isSignedIn(status)
+      ? { ...status, readiness: 'unauthenticated' }
+      : status,
+  );
+}
+
 async function loginStatus(
   manager: SessionManager,
   { provider, droidProfile }: BotLogin,
 ): Promise<HomeLoginStatus | undefined> {
   await manager.whenHarnessChecked(provider);
-  const status = (await manager.chatProviderCatalog()).find((item) => item.provider === provider);
+  const status = (await botCatalog(manager)).find((item) => item.provider === provider);
   if (!status || !droidProfile) return status;
   if (!enabledDroidProfiles().includes(droidProfile)) return undefined;
   const alt = manager.altCatalog(droidProfile);

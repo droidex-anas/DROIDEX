@@ -651,7 +651,13 @@ test('a Home moved to another harness opens idle and takes the next message as i
     whenSessionsKnown: () => Promise.resolve(),
     whenHarnessChecked: () => Promise.resolve(),
     chatProviderCatalog: () =>
-      Promise.resolve(catalog.map((status) => ({ ...status, readiness: 'ready' }))),
+      Promise.resolve(
+        catalog.map((status) => ({
+          ...status,
+          readiness: 'ready',
+          accountLabel: 'you@example.com',
+        })),
+      ),
     reserveBotSession: () => () => undefined,
     sessionSummary: (id: string) => h.registry.resolveSummary(id),
     setChatModel: () => Promise.resolve(true),
@@ -707,7 +713,12 @@ for (const claude of ['ready', 'unauthenticated'] as const) {
         provider,
         async () => {
           await answered.promise;
-          return { ...catalog.find((item) => item.provider === provider), provider, readiness };
+          return {
+            ...catalog.find((item) => item.provider === provider),
+            provider,
+            readiness,
+            ...(readiness === 'ready' && { accountLabel: 'you@example.com' }),
+          };
         },
       ] as [ProviderKind, ProviderProbe];
     const h = createSessionManagerTestContext({
@@ -766,4 +777,41 @@ test('a tracked first prompt withdrawn before its turn leaves the chat ready for
   await h.manager.lifecycle.create({ ...command, clientRef: 'unspoken' }, undefined, 'unspoken');
   const unasked = await h.deliverScheduledMessage('unspoken', 'Check CI', () => true);
   assert.deepEqual(unasked, { status: 'busy', retryOn: 'target' });
+});
+
+test('with nothing signed in, bot.open keeps no login and shows none connected, then picks one up after the user signs in', async (t) => {
+  // As their CLIs answer: signed out they still start and list models, but name no account.
+  let signedIn = false;
+  const answer = (provider: 'claude' | 'codex', accountLabel?: string) =>
+    Promise.resolve<ProviderStatus>({
+      provider,
+      readiness: 'ready',
+      models: catalog.find((item) => item.provider === provider)?.models ?? [],
+      ...(accountLabel && { accountLabel }),
+    });
+  const h = createSessionManagerTestContext({
+    providerProbes: new Map<ProviderKind, ProviderProbe>([
+      ['claude', () => answer('claude', signedIn ? 'you@example.com' : undefined)],
+      ['codex', () => answer('codex')],
+    ]),
+  });
+  t.after(() => h.dispose());
+  const { service } = await openService(t);
+  const host = { ...sessionManagerHomeHost(h.manager), canRunHome: () => Promise.resolve(true) };
+  const runtime = new BotRuntime(service, host);
+  t.after(() => {
+    runtime.stop();
+  });
+
+  const signedOut = await runtime.open();
+  assert.equal(signedOut.home.settings, undefined);
+  assert.equal(signedOut.home.activeAppSessionId, undefined);
+  assert.deepEqual(
+    signedOut.customize.flatMap(({ logins }) => logins.filter((item) => item.connected)),
+    [],
+  );
+
+  signedIn = true;
+  const { home } = await runtime.open();
+  assert.equal(home.settings?.login.provider, 'claude');
 });

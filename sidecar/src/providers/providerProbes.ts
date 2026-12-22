@@ -15,6 +15,15 @@ export type ProviderProbeMap = ReadonlyMap<ProviderKind, ProviderProbe>;
 // writing after the harness has removed it.
 export const NO_PROVIDER_PROBES: ProviderProbeMap = new Map();
 
+// Claude Code and Codex start and list their models without a sign-in, since
+// their own config may name a gateway, so ready alone does not mean signed in:
+// one that is names its account.
+export function isSignedIn(status: ProviderStatus | undefined): boolean {
+  if (status?.readiness !== 'ready') return false;
+  const namesAccount = status.provider === 'claude' || status.provider === 'codex';
+  return !namesAccount || status.accountLabel !== undefined;
+}
+
 // One bounded piece of startup work. `schedule` arms the timer; `request` marks
 // that the work is actually needed, so a timer can be owned at connect without
 // promising that its expensive callback will run.
@@ -62,7 +71,7 @@ export class ProviderProbes {
     void this.requestRound(true);
   });
   private inFlight?: Promise<void>;
-  /** Each provider's own answer in the newest round, which can come long before its siblings'. */
+  /** The newest check of each provider still being asked, which can end long before its siblings'. */
   private readonly checks = new Map<ProviderKind, Promise<void>>();
   private queued?: Promise<void>;
   // The live round's controller, kept past its answers: a probe's catalog can
@@ -84,13 +93,18 @@ export class ProviderProbes {
   }
 
   /**
-   * Resolves once this provider's first check has ended, asking now if none
-   * runs. One that failed leaves no status, and is asked again next time.
+   * Resolves once this provider is known to be signed in, or a check has ended
+   * without that. The user may have signed in since the last answer, so any
+   * other answer is asked for again.
    */
   async whenChecked(provider: ProviderKind): Promise<void> {
-    if (this.latest.has(provider)) return;
-    if (!this.inFlight) void this.requestRound(true);
-    await this.checks.get(provider);
+    if (isSignedIn(this.latest.get(provider))) return;
+    if (!this.inFlight && !this.latest.has(provider)) void this.requestRound(true);
+    const probe = this.probes.get(provider);
+    if (!probe || !this.abort) return;
+    // Asked alone, so a catalog another provider is still streaming is not cut off.
+    const check = this.checks.get(provider) ?? this.check(provider, probe, this.abort.signal);
+    await check.catch(() => undefined);
   }
 
   // Startup discovery must not race the first chat. When it fires it runs
@@ -133,44 +147,8 @@ export class ProviderProbes {
     this.abort?.abort();
     const abort = new AbortController();
     this.abort = abort;
-    const generation = ++this.generation;
-    const checks = probes.map(async ([provider, probe]) => {
-      let status: ProviderStatus | undefined;
-      let items: SkillInfo[] | undefined;
-      let models: ModelInfo[] | undefined;
-      const publishItems = (rows: SkillInfo[]): void => {
-        if (generation !== this.generation) return;
-        items = rows;
-        // Rows that beat the status ride on it when it lands.
-        if (!status) return;
-        status = { ...status, items: rows };
-        this.latest.set(provider, status);
-        this.onStatus(provider);
-      };
-      const publishModels = (rows: ModelInfo[]): void => {
-        if (generation !== this.generation) return;
-        models = rows;
-        if (!status) return;
-        status = { ...status, models: rows };
-        this.latest.set(provider, status);
-        this.onStatus(provider);
-      };
-      const answered = await probe(abort.signal, publishItems, publishModels);
-      if (generation !== this.generation) return;
-      status = {
-        ...answered,
-        ...(items ? { items } : {}),
-        ...(models ? { models } : {}),
-      };
-      this.latest.set(provider, status);
-      this.onStatus(provider);
-    });
-    probes.forEach(([provider], index) => {
-      this.checks.set(
-        provider,
-        checks[index].catch(() => undefined),
-      );
-    });
+    this.generation += 1;
+    const checks = probes.map(([provider, probe]) => this.check(provider, probe, abort.signal));
     // Settled, not all: a provider whose probe rejects must not end the round
     // for its siblings or clear `inFlight` while they are still running.
     const round = Promise.allSettled(checks)
@@ -180,6 +158,51 @@ export class ProviderProbes {
       });
     this.inFlight = round;
     return round;
+  }
+
+  private check(provider: ProviderKind, probe: ProviderProbe, signal: AbortSignal): Promise<void> {
+    const check = this.ask(provider, probe, signal).finally(() => {
+      if (this.checks.get(provider) === check) this.checks.delete(provider);
+    });
+    this.checks.set(provider, check);
+    return check;
+  }
+
+  private async ask(
+    provider: ProviderKind,
+    probe: ProviderProbe,
+    signal: AbortSignal,
+  ): Promise<void> {
+    const { generation } = this;
+    let status: ProviderStatus | undefined;
+    let items: SkillInfo[] | undefined;
+    let models: ModelInfo[] | undefined;
+    const publishItems = (rows: SkillInfo[]): void => {
+      if (generation !== this.generation) return;
+      items = rows;
+      // Rows that beat the status ride on it when it lands.
+      if (!status) return;
+      status = { ...status, items: rows };
+      this.latest.set(provider, status);
+      this.onStatus(provider);
+    };
+    const publishModels = (rows: ModelInfo[]): void => {
+      if (generation !== this.generation) return;
+      models = rows;
+      if (!status) return;
+      status = { ...status, models: rows };
+      this.latest.set(provider, status);
+      this.onStatus(provider);
+    };
+    const answered = await probe(signal, publishItems, publishModels);
+    if (generation !== this.generation) return;
+    status = {
+      ...answered,
+      ...(items ? { items } : {}),
+      ...(models ? { models } : {}),
+    };
+    this.latest.set(provider, status);
+    this.onStatus(provider);
   }
 
   // Shutdown: a probe still waiting on a CLI, or still streaming its catalog,
