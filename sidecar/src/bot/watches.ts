@@ -98,8 +98,8 @@ export class BotWatches {
       const answer = await this.run(['api', '--hostname', hostname, path, '--jq', '.protected']);
       return answer.trim() === 'true';
     } catch (error) {
-      // One that is not on origin yet is not found.
-      if (String(objectValue(error)?.stderr).includes('HTTP 404')) return false;
+      // Not on origin yet. A repository this login cannot see answers otherwise.
+      if (String(objectValue(error)?.stderr).includes('Branch not found')) return false;
       throw new Error(`GitHub did not say whether ${branch} is protected. ${pollError(error)}`);
     }
   }

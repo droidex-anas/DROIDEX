@@ -43,6 +43,7 @@ export async function commitWork(
   requireCurrent();
   // A merge is committed whole. Anything else takes only what is named, whatever an earlier call left staged.
   if (!merging) await runGit(cwd, ['reset', '--quiet']);
+  requireCurrent();
   await runGit(cwd, ['--literal-pathspecs', 'add', '--all', '--', ...paths]);
   requireCurrent();
   await runGit(cwd, ['commit', '--quiet', '-m', message]);
@@ -121,7 +122,7 @@ interface OpenPr {
   isCrossRepository: boolean;
 }
 
-/** The open pull request of this branch, `own` before others and into `base` when that is named, opened now unless it has one. */
+/** The open pull request of this branch: `own`, else the one into `base`, opened now unless there is one. */
 export async function openPullRequest(
   gh: GhRunner,
   repo: string,
@@ -134,11 +135,14 @@ export async function openPullRequest(
   const fields = 'url,baseRefName,isCrossRepository';
   const listed = await runGh(gh, ['pr', 'list', ...target, '--state', 'open', '--json', fields]);
   const open = (JSON.parse(listed) as OpenPr[]).filter((pr) => !pr.isCrossRepository);
+  const mine = open.find(({ url }) => canonicalPrUrl(url) === own);
+  if (mine && base !== undefined && mine.baseRefName !== base)
+    throw new Error(`Your pull request is ${mine.url}, into ${mine.baseRefName}. A chat has one.`);
   const found =
-    base === undefined
-      ? (open.find(({ url }) => canonicalPrUrl(url) === own) ??
-        (open.length === 1 ? open[0] : undefined))
-      : open.find((pr) => pr.baseRefName === base);
+    mine ??
+    (base === undefined && open.length === 1
+      ? open[0]
+      : open.find((pr) => pr.baseRefName === base));
   if (found) return found.url;
   if (open.length > 0)
     throw new Error(
