@@ -1,3 +1,5 @@
+import type { SessionSummary } from './sessions.js';
+
 /**
  * What agents may do in one Mac app. `ask` waits for the user's OK each time;
  * every later level includes the ones before it.
@@ -29,4 +31,22 @@ export interface ComputerUseAppsEvent {
   apps: ComputerUseApp[];
   proposed: ComputerUseProposal[];
   running: { bundleId: string; name: string }[];
+}
+
+/**
+ * What a chat's agent is called beside its cursor: its harness, or the chat's
+ * title while another chat of the same harness is also working.
+ */
+export function agentName(
+  chat: SessionSummary,
+  chats: readonly SessionSummary[],
+  harness: string,
+): string {
+  const isShared = chats.some(
+    (other) =>
+      other.streaming &&
+      other.provider === chat.provider &&
+      other.appSessionId !== chat.appSessionId,
+  );
+  return (isShared && chat.title) || harness;
 }

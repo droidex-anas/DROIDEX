@@ -75,7 +75,8 @@ interface Target {
 /** What computer use needs from the chats it works for. */
 export interface ComputerUseHost {
   interactionsFor: (chat: string) => ProviderInteractions;
-  agentOf: (chat: string) => { harness: string; title: string };
+  /** Who works in a chat, as its cursor says it. */
+  agentName: (chat: string) => string;
   /** A level or a proposal changed, so Settings is out of date. */
   changed: () => void;
 }
@@ -99,9 +100,7 @@ export class ComputerUse {
     private readonly levels = new AppLevels(),
     stateFolder = join(droidexUserDataDir(), 'computer-use'),
   ) {
-    this.desktop = new AgentDesktop(binary, stateFolder, (chat, chats) =>
-      this.agentName(chat, chats),
-    );
+    this.desktop = new AgentDesktop(binary, stateFolder, host.agentName);
   }
 
   async apps(): Promise<ComputerUseAppsEvent> {
@@ -132,7 +131,7 @@ export class ComputerUse {
   ): Promise<string> {
     const app = await this.resolve(asked, { installed: true });
     if (levelAllows(this.levels.of(app.bundleId), level)) return `${app.name} already allows this.`;
-    this.proposals.set(app.bundleId, { ...app, level, reason, agent: this.agentName(chat) });
+    this.proposals.set(app.bundleId, { ...app, level, reason, agent: this.host.agentName(chat) });
     this.host.changed();
     return `Suggested in DROIDEX Settings > Computer use. Until the user accepts, they are asked in the chat for each step ${app.name} does not allow yet.`;
   }
@@ -167,13 +166,6 @@ export class ComputerUse {
 
   close(): Promise<void> {
     return this.desktop.close();
-  }
-
-  // Its harness, or its chat's title once two chats of one harness are at work.
-  private agentName(chat: string, chats: string[] = []): string {
-    const { harness, title } = this.host.agentOf(chat);
-    const shared = chats.some((id) => id !== chat && this.host.agentOf(id).harness === harness);
-    return (shared && title) || harness;
   }
 
   private async openApps(): Promise<Target[]> {

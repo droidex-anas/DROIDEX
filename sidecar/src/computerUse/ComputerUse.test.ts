@@ -51,7 +51,7 @@ console.log(JSON.stringify({ ok: true, data: answers[args[0]] ?? {} }));
     binary,
     {
       interactionsFor: () => interactions as ProviderInteractions,
-      agentOf: (chat) => ({ harness: 'Claude Code', title: `Title of ${chat}` }),
+      agentName: () => 'Claude Code',
       changed: () => undefined,
     },
     new AppLevels(join(folder, 'levels.json')),

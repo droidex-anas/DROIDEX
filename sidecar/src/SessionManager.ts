@@ -21,7 +21,12 @@ import type { DroidTool } from '@factory/droid-sdk/node';
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { isRecord, OUTSIDE_CHATS_SERVER, OUTSIDE_SECRETS_SERVER } from '@droidex/protocol';
+import {
+  agentName,
+  isRecord,
+  OUTSIDE_CHATS_SERVER,
+  OUTSIDE_SECRETS_SERVER,
+} from '@droidex/protocol';
 import type {
   AutomationBridgeCommand,
   CanvasCommand,
@@ -1324,12 +1329,11 @@ export class SessionManager {
     if (agentDesktop)
       this.computerUse = new ComputerUse(agentDesktop, {
         interactionsFor: (id) => this.interactions.interactionsFor({ id }),
-        agentOf: (id) => {
-          const summary = this.sessionSummary(id);
-          return {
-            harness: harnessNames[summary?.provider ?? DEFAULT_PROVIDER],
-            title: summary?.title ?? '',
-          };
+        agentName: (id) => {
+          const chat = this.sessionSummary(id);
+          if (!chat) return 'Agent';
+          const live = this.registry.liveSessionsSnapshot().map(({ summary }) => summary);
+          return agentName(chat, live, harnessNames[chat.provider]);
         },
         changed: () => void this.emitComputerUseApps(),
       });

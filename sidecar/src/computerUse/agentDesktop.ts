@@ -72,8 +72,7 @@ export class AgentDesktop {
   constructor(
     private readonly binary: string,
     private readonly home: string,
-    /** What a chat's cursor says while these chats have one. */
-    private readonly cursorName: (chat: string, chats: string[]) => string,
+    private readonly cursorName: (chat: string) => string,
   ) {}
 
   /** Runs one command for a chat. Text goes in through `input`, never as an argument other programs can list. */
@@ -82,9 +81,11 @@ export class AgentDesktop {
     clearTimeout(session.idle);
     try {
       const id = await session.id;
-      if (session.cursorName === undefined) await this.nameCursors();
+      await this.nameCursor(chat, session);
       return await this.exec(args, { session: id, input });
     } finally {
+      // Calls can overlap: only the last one to finish starts the wait.
+      clearTimeout(session.idle);
       if (this.sessions.get(chat) === session)
         session.idle = setTimeout(() => void this.end(chat), IDLE_MS).unref();
     }
@@ -124,7 +125,6 @@ export class AgentDesktop {
     try {
       await this.exec(['session', 'end', await session.id]);
       await this.exec(['session', 'gc', '--ended']);
-      await this.nameCursors();
     } catch (error) {
       console.error('Could not end a computer use session:', error);
     }
@@ -146,18 +146,12 @@ export class AgentDesktop {
     return session;
   }
 
-  // A cursor's name can depend on who else has one, so each change names them all.
-  private async nameCursors(): Promise<void> {
-    const chats = [...this.sessions.keys()];
-    await Promise.all(
-      [...this.sessions].map(async ([chat, session]) => {
-        const name = this.cursorName(chat, chats);
-        if (session.cursorName === name) return;
-        session.cursorName = name;
-        const label = [`--label=${name}`, '--max-words', '12'];
-        await this.exec(['cursor-overlay', 'enable', ...label], { session: await session.id });
-      }),
-    );
+  private async nameCursor(chat: string, session: Session): Promise<void> {
+    const name = this.cursorName(chat);
+    if (session.cursorName === name) return;
+    session.cursorName = name;
+    const label = [`--label=${name}`, '--max-words', '12'];
+    await this.exec(['cursor-overlay', 'enable', ...label], { session: await session.id });
   }
 
   private async startSession(): Promise<string> {
