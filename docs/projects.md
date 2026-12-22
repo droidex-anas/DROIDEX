@@ -219,6 +219,21 @@ chat could not reopen, or whose turn had ended without a report. A worker that
 waits on the user or on its limit reset is left to that. The Tasks panel says
 "Working" only while a worker's turn runs, and "Idle" otherwise.
 
+## In the sidebar
+
+The sidebar lists every Project under a Projects heading that folds like the
+other sidebar sections; the fold survives a restart. New project sits beside the
+heading, outside the fold. Archived Projects fold away under Archived, closed by
+default. A Project's worker chats stay in its Tasks panel.
+
+Each Project row has the same menu as the open Project's "…" button: a "…"
+button on hover or keyboard focus, or a right-click on the row. It opens the
+settings (the name), the project folder, Archive (Unarchive on an archived row)
+and Delete. Archive, Unarchive and Delete ask first. Archiving or deleting a
+Project stops its lead and workers. Archiving also drops the wakes and messages
+the lead has not read yet; the plan, notes and chats stay. Once a Project leaves
+its row, focus moves to the next row, else the previous one, else New project.
+
 ## Bridge commands
 
 `projects.list` answers with a `projects.snapshot`. `project.create`,
@@ -270,7 +285,8 @@ Another model on the lead's harness carries on in the lead's chat.
 Another harness takes over at once in a new chat, woken from LEAD.md, TEAM.md
 and PLAN.md. The conversation shows the earlier chat above a divider that names
 the new lead, and words typed while that chat opens move into its composer.
-Deleting one removes its record and folder; chats are never deleted.
+Deleting one removes its record and folder; its chats, branches, worktrees and
+pull requests stay.
 
 ## The Projects beta
 

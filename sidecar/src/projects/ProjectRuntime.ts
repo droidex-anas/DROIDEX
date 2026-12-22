@@ -303,6 +303,48 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
     return view;
   }
 
+  /** An archived Project's agents stop. Their chats stay. */
+  async archive(projectId: string, archived: boolean): Promise<ProjectView> {
+    const agents = this.agentChats(projectId);
+    const view = await this.projects.archive(projectId, archived);
+    if (archived) this.stopAgents(projectId, agents);
+    return view;
+  }
+
+  /** A deleted Project's agents stop. Their chats stay. */
+  async delete(projectId: string): Promise<void> {
+    const agents = this.agentChats(projectId);
+    try {
+      await this.projects.delete(projectId);
+    } finally {
+      // The Project is gone even when its folder could not be removed.
+      if (!this.projects.find(projectId)) this.stopAgents(projectId, agents);
+    }
+  }
+
+  private agentChats(projectId: string): string[] {
+    const record = this.projects.find(projectId);
+    if (!record) return [];
+    return [
+      record.lead.appSessionId,
+      ...record.tasks.flatMap(({ workers, rescue }) => [
+        ...workers.map((worker) => worker.appSessionId),
+        rescue?.appSessionId,
+      ]),
+    ].filter((appSessionId) => appSessionId !== undefined);
+  }
+
+  private stopAgents(projectId: string, appSessionIds: string[]): void {
+    for (const appSessionId of appSessionIds)
+      if (this.sessions.isLive(appSessionId)) this.stopAgent(projectId, appSessionId);
+  }
+
+  private stopAgent(projectId: string, appSessionId: string): void {
+    this.manager.handle({ type: 'session.interrupt', appSessionId }).catch((error: unknown) => {
+      this.failed(projectId, `Could not stop the chat ${appSessionId}: ${errorMessage(error)}`);
+    });
+  }
+
   /**
    * A replaced lead's tools stop working, so its turn ends too, and with it
    * any request it waits on that the Project view no longer shows.
@@ -329,14 +371,7 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
       generation: this.leadGeneration(projectId) + (replaced ? 1 : 0),
     });
     if (!previous?.appSessionId || previous.appSessionId === lead.appSessionId) return;
-    this.manager
-      .handle({ type: 'session.interrupt', appSessionId: previous.appSessionId })
-      .catch((error: unknown) => {
-        this.failed(
-          projectId,
-          `The previous lead could not be stopped: ${error instanceof Error ? error.message : String(error)}`,
-        );
-      });
+    this.stopAgent(projectId, previous.appSessionId);
   }
 
   private releaseUnusedRange(key: string, assigned: boolean): void {
@@ -608,7 +643,8 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
 
   private readonly stopWorkerGates = async (appSessionId: string) => {
     this.markWorkerInterrupted(appSessionId);
-    if (this.findWorker(appSessionId)) await this.projects.clearWorkerGates(appSessionId, 'stop');
+    if (this.projects.projectForSession(appSessionId))
+      await this.projects.clearWorkerGates(appSessionId, 'stop');
   };
 
   private markWorkerInterrupted(appSessionId: string): void {

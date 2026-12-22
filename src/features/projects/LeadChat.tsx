@@ -224,7 +224,7 @@ export function LeadChat({
               title={archived ? 'This project is archived' : 'The lead is getting ready'}
               description={
                 archived
-                  ? 'Unarchive it in settings to wake the lead again.'
+                  ? 'Unarchive it from its menu to wake the lead again.'
                   : 'It reads the goal and writes a plan first. Anything you send reaches it then.'
               }
             />

@@ -243,6 +243,46 @@ test('deleting asks first, and Cancel gives focus back to the project menu', asy
   await expect(options).toBeFocused();
 });
 
+test('a Project deleted from its sidebar row asks first, then hands focus to the next row', async ({
+  page,
+}) => {
+  const bridge = await openProject(page);
+  const next: ProjectView = { ...PROJECT, id: 'project-2', name: 'Docs refresh' };
+  bridge.emit({ type: 'projects.snapshot', projects: [PROJECT, next] });
+  await page.getByRole('button', { name: 'Options for Parser rewrite' }).click();
+  await page.getByRole('menuitem', { name: 'Delete project…' }).click();
+  const dialog = page.getByRole('alertdialog');
+  bridge.hold('project.delete');
+  const confirm = dialog.getByRole('button', { name: 'Delete project' });
+  await confirm.click();
+  // The row goes before the reply arrives.
+  await expect(page.getByTestId('sidebar-project')).toHaveCount(1);
+  await page.keyboard.press('Tab');
+  await expect(confirm).toBeFocused();
+  bridge.release();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByText('This project no longer exists')).toHaveCount(0);
+  await expect(
+    page.getByTestId('sidebar-project').filter({ hasText: 'Docs refresh' }),
+  ).toBeFocused();
+});
+
+test('deleting the last Project keeps its dialog busy until the reply, then focuses New project', async ({
+  page,
+}) => {
+  const bridge = await openProject(page);
+  await page.getByRole('button', { name: 'Options for Parser rewrite' }).click();
+  await page.getByRole('menuitem', { name: 'Delete project…' }).click();
+  const dialog = page.getByRole('alertdialog');
+  bridge.hold('project.delete');
+  await dialog.getByRole('button', { name: 'Delete project' }).click();
+  await expect(page.getByTestId('sidebar-project')).toHaveCount(0);
+  await expect(dialog).toHaveAttribute('aria-busy', 'true');
+  bridge.release();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'New project' })).toBeFocused();
+});
+
 test('a task no worker has started shows what done means from the keyboard', async ({ page }) => {
   const bridge = await openProject(page);
   bridge.emit({

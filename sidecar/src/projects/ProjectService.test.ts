@@ -29,6 +29,9 @@ async function projects(t: TestContext) {
     // These leads have no chat, so a new lead always waits for its next wake.
     setLead: (...args: Parameters<ProjectService['setLead']>) =>
       service.then((projects) => projects.setLead(...args)),
+    archive: (...args: Parameters<ProjectService['archive']>) =>
+      service.then((projects) => projects.archive(...args)),
+    delete: (projectId: string) => service.then((projects) => projects.delete(projectId)),
   };
   const handle = createProjectCommandHandler(
     () => service.then((projects) => ({ projects, runtime })),

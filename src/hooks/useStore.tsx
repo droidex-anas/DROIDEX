@@ -381,6 +381,7 @@ export interface AppState {
   diffView: DiffViewMode;
   sidebarCollapsed: boolean;
   sidebarWidth: number;
+  sidebarProjectsCollapsed: boolean;
   mainView: MainView;
   // The Project the 'project' view shows; kept while another view is in front.
   activeProjectId: string | null;
@@ -663,6 +664,7 @@ export type Action =
   | { type: 'TOGGLE_SIDEBAR' }
   | { type: 'COLLAPSE_SIDEBAR' }
   | { type: 'SET_SIDEBAR_WIDTH'; widthPx: number }
+  | { type: 'TOGGLE_SIDEBAR_PROJECTS' }
   | { type: 'TOGGLE_SETTINGS' }
   | { type: 'OPEN_SETTINGS'; request: SettingsRequest }
   | { type: 'OPEN_AUTOMATIONS'; automationId?: string }
@@ -813,6 +815,7 @@ export const initialState: AppState = {
   chatModeAppSessionId: null,
   sidebarCollapsed: persistedUiState.sidebarCollapsed ?? false,
   sidebarWidth: persistedUiState.sidebarWidth ?? SIDEBAR_DEFAULT_WIDTH_PX,
+  sidebarProjectsCollapsed: persistedUiState.sidebarProjectsCollapsed ?? false,
   mainView: persistedUiState.mainView ?? 'session',
   activeProjectId: persistedUiState.activeProjectId ?? null,
   projectFeeds: [],
@@ -1107,6 +1110,7 @@ type InlineReducerAction = ActionOf<
   | 'TOGGLE_SIDEBAR'
   | 'COLLAPSE_SIDEBAR'
   | 'SET_SIDEBAR_WIDTH'
+  | 'TOGGLE_SIDEBAR_PROJECTS'
   | 'TOGGLE_SETTINGS'
   | 'OPEN_SETTINGS'
   | 'ADD_WORKSPACE'
@@ -1796,6 +1800,8 @@ function reduceChrome(state: AppState, action: Action): AppState | undefined {
       return { ...state, sidebarCollapsed: true };
     case 'SET_SIDEBAR_WIDTH':
       return { ...state, sidebarWidth: clampSidebarWidth(action.widthPx) };
+    case 'TOGGLE_SIDEBAR_PROJECTS':
+      return { ...state, sidebarProjectsCollapsed: !state.sidebarProjectsCollapsed };
     case 'TOGGLE_SETTINGS':
       return { ...state, settingsOpen: !state.settingsOpen, settingsRequest: null };
     case 'OPEN_SETTINGS':
