@@ -75,14 +75,12 @@ function AppRequest({
   step: string;
   provider: string;
 }) {
-  let caption = canAlwaysAllow && `Always allow applies to ${app.name} in every chat`;
-  if (access) {
-    const risk =
-      access.level === 'click' || access.level === 'full'
-        ? ', which can change or delete things'
-        : '';
-    caption = `${MEANING[access.level]} in every chat${risk}. You can change this in Settings.`;
-  }
+  const risk =
+    app.level === 'click' || app.level === 'full' ? ', which can change or delete things' : '';
+  let caption =
+    canAlwaysAllow && `Always allow gives ${levelLabel(app.level)} in every chat${risk}.`;
+  if (access)
+    caption = `${MEANING[app.level]} in every chat${risk}. You can change this in Settings.`;
   return (
     <div className="px-4 pb-3 pt-3.5">
       <div className="text-body-strong text-primary">
@@ -101,7 +99,7 @@ function AppRequest({
           </div>
           {caption && <div className="mt-0.5 text-pretty text-caption text-muted">{caption}</div>}
         </div>
-        {access && <Badge>{levelLabel(access.level)}</Badge>}
+        {access && <Badge>{levelLabel(app.level)}</Badge>}
       </div>
     </div>
   );

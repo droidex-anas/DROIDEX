@@ -48,7 +48,7 @@ const computerUsePictureSchema = z.object({
       image: z.string(),
       width: z.number(),
       height: z.number(),
-      cursor: z.object({ x: z.number(), y: z.number() }).nullable(),
+      cursor: z.object({ x: z.number(), y: z.number(), look: z.enum(AGENT_CURSORS) }).nullable(),
     })
     .nullable(),
 });
@@ -192,7 +192,7 @@ const permissionRequestSchema = z
     title: z.string(),
     detail: z.string(),
     canAlwaysAllow: z.boolean(),
-    app: z.object({ bundleId: z.string(), name: z.string() }).optional(),
+    app: computerUseAppSchema.optional(),
     access: computerAccessSchema.optional(),
     diff: z.string().optional(),
     raw: z.unknown(),

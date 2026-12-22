@@ -41,6 +41,7 @@ import type {
   FactoryDefaultSettings,
   InstallChannel,
   HistorySearchReply,
+  PermissionOutcome,
   PersistenceRecovery,
   ProviderStatus,
   SessionSummary,
@@ -519,9 +520,12 @@ export class SessionManager {
     // Not the user's Stop, so it never holds a project the way theirs does.
     interrupt: (appSessionId) => this.handle({ type: 'session.interrupt', appSessionId }),
     respondToApproval: (appSessionId, requestId, decision) => {
+      const request = this.interactions.pendingApproval(appSessionId, requestId);
+      let approve: PermissionOutcome = 'proceed_once';
       // A plan runs at the autonomy its own card's Implement starts on.
-      const plan = this.interactions.pendingApproval(appSessionId, requestId)?.kind === 'spec';
-      const approve = plan ? 'proceed_auto_run_high' : 'proceed_once';
+      if (request?.kind === 'spec') approve = 'proceed_auto_run_high';
+      // Access to an app is for good, as its own card's Allow gives it.
+      if (request?.access) approve = 'proceed_always';
       const outcome = decision === 'approve' ? approve : 'refuse';
       return this.interactions.respondToApproval(appSessionId, requestId, outcome, true);
     },

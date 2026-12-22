@@ -7,7 +7,12 @@ import { COMPUTER_USE_MCP_SERVER_NAME, COMPUTER_USE_TOOL } from './computerUsePo
 
 const inputShape = {
   action: z.enum(['apps', 'request_access', ...APP_ACTIONS]),
-  app: z.string().min(1).max(255).optional().describe('Name or bundle ID. Needed except for apps.'),
+  app: z
+    .string()
+    .min(1)
+    .max(255)
+    .optional()
+    .describe('Its name, or its bundle ID when two share a name. Needed except for apps.'),
   ref: z
     .string()
     .regex(/^e\d+$/)
