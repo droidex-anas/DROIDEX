@@ -9,6 +9,7 @@ import { jsonResult, safeTool } from '../mcpToolUtils.js';
 import {
   browserActs,
   clickShape,
+  confirmShape,
   fillShape,
   MAX_BATCH_STEPS,
   pointShape,
@@ -23,16 +24,29 @@ import { consoleText, inspectionText, networkText } from './browserDebugText.js'
 
 const viewportModeSchema = z.enum(['fit', 'desktop', 'laptop', 'tablet', 'mobile']);
 
+// The part of a long page to read.
+const rangeShape = {
+  max_chars: z
+    .number()
+    .int()
+    .min(500)
+    .max(100_000)
+    .optional()
+    .describe('Longest answer to return. Defaults to 12000 characters.'),
+  offset: z.number().int().min(0).optional().describe('Read on from here, as a cut answer says.'),
+};
+
 export function createBrowserMcpServer(
   manager: BrowserSessionManager,
   appSessionIdForTool: () => string | undefined,
+  projectFolder: (appSessionId: string) => string | null,
 ) {
   const appSessionId = () => {
     const id = appSessionIdForTool();
     if (!id) throw new Error('Browser tools are not attached to a live DROIDEX session yet.');
     return id;
   };
-  const { act, batch } = browserActs(manager);
+  const { act, batch } = browserActs(manager, projectFolder);
 
   // What browser_viewport says once a size is in place.
   async function useSize(size: BrowserViewportMode): Promise<string> {
@@ -70,18 +84,26 @@ export function createBrowserMcpServer(
             .enum(['back', 'forward', 'reload'])
             .optional()
             .describe('Go back, forward or reload instead of opening a URL.'),
+          ...confirmShape,
         },
         safeTool(async (input) => {
           const id = appSessionId();
+          const { confirm = false } = input;
           if (input.action === 'back')
-            return said({ done: 'Went back.', outcome: await manager.goBack(id) });
+            return said({ done: 'Went back.', outcome: await manager.goBack(id, { confirm }) });
           if (input.action === 'forward')
-            return said({ done: 'Went forward.', outcome: await manager.goForward(id) });
+            return said({
+              done: 'Went forward.',
+              outcome: await manager.goForward(id, { confirm }),
+            });
           if (input.action === 'reload')
-            return said({ done: 'Reloaded the page.', outcome: await manager.reload(id) });
+            return said({
+              done: 'Reloaded the page.',
+              outcome: await manager.reload(id, { confirm }),
+            });
           if (!input.url) throw new Error('Pass a url, or an action: back, forward or reload.');
           // A browser the agent starts is on Fit, so the page takes the pane's size.
-          const outcome = await manager.open({ appSessionId: id, url: input.url });
+          const outcome = await manager.open({ appSessionId: id, url: input.url, confirm });
           return said({ done: 'Opened the page.', outcome });
         }),
       ),
@@ -101,19 +123,14 @@ export function createBrowserMcpServer(
             .describe(
               'interactive lists only controls; all (default) includes text and structure.',
             ),
-          max_chars: z
-            .number()
-            .int()
-            .min(500)
-            .max(100_000)
-            .optional()
-            .describe('Longest answer to return. Defaults to 12000 characters.'),
+          ...rangeShape,
         },
         safeTool(async (input) =>
           manager.readPage(appSessionId(), {
             ref: input.ref,
             filter: input.filter,
             maxChars: input.max_chars,
+            offset: input.offset,
           }),
         ),
       ),
@@ -125,15 +142,11 @@ export function createBrowserMcpServer(
           'Field values are left out. Ends with [Title · url].',
         ].join(' '),
         {
-          max_chars: z
-            .number()
-            .int()
-            .min(500)
-            .max(100_000)
-            .optional()
-            .describe('Longest answer to return. Defaults to 12000 characters.'),
+          ...rangeShape,
         },
-        safeTool(async (input) => manager.readText(appSessionId(), input.max_chars)),
+        safeTool(async (input) =>
+          manager.readText(appSessionId(), { maxChars: input.max_chars, offset: input.offset }),
+        ),
       ),
       tool(
         'browser_find',
@@ -205,7 +218,7 @@ export function createBrowserMcpServer(
       tool(
         'browser_fill',
         [
-          'Set a field by ref in one step: text, a select option (its value or visible label), a checkbox or radio (true or false), or a date (YYYY-MM-DD).',
+          'Set a field by ref in one step: text, a select option (its value or visible label), a checkbox or radio (true or false), a date (YYYY-MM-DD), or a file of the project folder by its path.',
           'Frameworks see the change as typed input. To type into the focused element use browser_type; for keys, browser_press.',
         ].join(' '),
         fillShape,

@@ -2,6 +2,7 @@ const { createBrowserReading } = require('./browserReading.cjs');
 const { createBrowserScreenshot } = require('./browserScreenshot.cjs');
 const { redactBrowserPageUrl } = require('./browserDiagnostics.cjs');
 const { createBrowserActions } = require('./browserActions.cjs');
+const { createBrowserFiles } = require('./browserFiles.cjs');
 const { createBrowserWait } = require('./browserWait.cjs');
 const { observeNavigation, NAVIGATION_GRACE_MS } = require('./browserNavigation.cjs');
 const { callPageScript } = require('./browserPageScript.cjs');
@@ -17,13 +18,13 @@ function createNativeBrowserPage({
   restoreForAction,
   liveContents,
   credentials,
+  interruptions,
   devTools,
   runWithWebContentsDebugger,
   sendToRenderer,
   isWatched,
   findEntryForContents,
   nativeImage,
-  clipboard,
 }) {
   const operationsOn = new WeakMap(); // guest contents -> { count, generation }
   const reading = createBrowserReading({
@@ -40,9 +41,10 @@ function createNativeBrowserPage({
     reading,
     runWithWebContentsDebugger,
     credentials,
+    interruptions,
+    files: createBrowserFiles({ reading, runWithWebContentsDebugger }),
     unthrottled,
     redactUrl: redactBrowserPageUrl,
-    clipboard,
     // Input waits for the cursor only while someone can see it. Says if it did.
     onPoint: async ({ browserSessionId, shown }, look, { x, y }) => {
       sendToRenderer('native-browser-agent-point', { browserSessionId, look, x, y });
@@ -98,19 +100,28 @@ function createNativeBrowserPage({
     if (Date.now() >= request.startBy) throw new Error('The browser page did not finish in time.');
     if (request.action === 'find') {
       const found = await reading.find(contents, entry, request.query);
-      return { requestId: request.requestId, ok: true, ...found };
+      return {
+        requestId: request.requestId,
+        ok: true,
+        ...found,
+        text: withNews(entry, found.text),
+      };
     }
     if (request.action === 'readPage') {
       const text = await reading.readPage(contents, entry, {
         ref: request.ref,
         filter: request.filter,
         maxChars: request.maxChars,
+        offset: request.offset,
       });
-      return { requestId: request.requestId, ok: true, text };
+      return { requestId: request.requestId, ok: true, text: withNews(entry, text) };
     }
     if (request.action === 'readText') {
-      const text = await reading.readText(contents, { maxChars: request.maxChars });
-      return { requestId: request.requestId, ok: true, text };
+      const text = await reading.readText(contents, {
+        maxChars: request.maxChars,
+        offset: request.offset,
+      });
+      return { requestId: request.requestId, ok: true, text: withNews(entry, text) };
     }
     if (request.action === 'screenshot') {
       // Capturing needs the page to keep producing frames.
@@ -175,6 +186,10 @@ function createNativeBrowserPage({
       return actions.act(contents, entry, { ...request, action: 'snapshot' });
     }
     return actions.act(contents, entry, request);
+  }
+
+  function withNews(entry, text) {
+    return [...interruptions.toldLate(entry), text].join('\n');
   }
 
   // Reading the logs or recording the viewport or scheme never needs the page

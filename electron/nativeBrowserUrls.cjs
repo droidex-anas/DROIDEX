@@ -47,6 +47,16 @@ function createNativeBrowserUrlPolicy({ appName, getHostAppUrl }) {
     }
   }
 
+  function isAllowedUrl(url) {
+    try {
+      rejectHostAppUrl(url);
+      validateUrl(url);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   function isChromeErrorUrl(url) {
     return String(url || '').startsWith('chrome-error://');
   }
@@ -130,6 +140,7 @@ function createNativeBrowserUrlPolicy({ appName, getHostAppUrl }) {
     rememberFailedRestoreUrl,
     normalizeNativeBrowserUrl,
     rejectHostAppUrl,
+    isAllowedUrl,
     isChromeErrorUrl,
     isLoadAbortError,
     isHostAppUrl,

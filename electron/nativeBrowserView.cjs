@@ -11,6 +11,7 @@ function createNativeBrowserViewFactory({
   redactBrowserDiagnosticUrl,
   urls,
   loadUrl,
+  interruptions,
   emitLoaded,
   emitLoadFailed,
   applyDesignState,
@@ -42,6 +43,7 @@ function createNativeBrowserViewFactory({
     });
     ses.webRequest.onCompleted(pages, recordNetworkEvent);
     ses.webRequest.onErrorOccurred(pages, recordNetworkEvent);
+    interruptions.watchDownloads(ses);
     browserSessionConfigured = true;
   }
 
@@ -90,6 +92,11 @@ function createNativeBrowserViewFactory({
       networkEvents: [],
       consoleEvents: [],
       errorTimes: [],
+      // The action running on the page or just done, what the page raised since
+      // the agent was last told, and the agent's downloads under way, by path.
+      action: undefined,
+      notes: [],
+      downloads: new Map(),
     };
   }
 
@@ -98,8 +105,14 @@ function createNativeBrowserViewFactory({
     entry.contents = contents;
     entry.crashed = false;
     const current = () => entry.contents === contents && !contents.isDestroyed();
-    contents.setWindowOpenHandler(({ url: nextUrl }) => {
-      if (current()) void loadUrl(entry, nextUrl);
+    interruptions.watch(entry, contents);
+    // The browser has one page, so a link to a new tab opens in it. A pop-up
+    // window, or one the page fills in itself, has nothing to open here.
+    contents.setWindowOpenHandler(({ url: nextUrl, disposition, postBody }) => {
+      if (!current()) return { action: 'deny' };
+      const isTab = disposition !== 'new-window' && !postBody && !nextUrl.startsWith('about:');
+      if (isTab && urls.isAllowedUrl(nextUrl)) void loadUrl(entry, nextUrl);
+      else interruptions.refusePopup(entry, nextUrl);
       return { action: 'deny' };
     });
     // Only the page the browser shows forwards app shortcuts, not one let go,
@@ -169,7 +182,7 @@ function createNativeBrowserViewFactory({
     contents.on('did-navigate-in-page', (_event, nextUrl, isMainFrame) => {
       if (!current() || !isMainFrame) return;
       entry.targetUrl = nextUrl;
-      emitLoaded(entry, nextUrl);
+      emitLoaded(entry, nextUrl, { isSamePage: true });
       if (entry.state.designMode && entry.shown) applyDesignState(entry);
     });
     contents.on('render-process-gone', (_event, details) => {
