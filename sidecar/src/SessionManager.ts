@@ -514,8 +514,7 @@ export class SessionManager {
       return this.interactions.respondToApproval(appSessionId, requestId, outcome, true);
     },
     respondToQuestion: (appSessionId, requestId, answers) => {
-      if (this.interactions.respondToQuestion(appSessionId, requestId, false, answers, true))
-        this.emit({ type: 'question.answered', appSessionId, requestId });
+      this.interactions.respondToQuestion(appSessionId, requestId, false, answers, true);
     },
     needsYouChanged: (items) => {
       this.emit({ type: 'needsYou.items', items });
@@ -1452,6 +1451,7 @@ export class SessionManager {
       processes: this.agentProcesses.snapshot(),
       persistence,
       interrupted: [...this.adoption.records()],
+      ...this.interactions.waiting(),
     });
   }
 
@@ -1949,7 +1949,7 @@ export class SessionManager {
     | 'pendingApprovals'
     | 'respondToApproval'
     | 'consumeProjectGrant'
-    | 'isProjectGate'
+    | 'projectGate'
     | 'onPermissionAnswered'
   > {
     return this.interactions;
@@ -2939,8 +2939,8 @@ export class SessionManager {
       emitFailure('Autonomy can only be changed on a live session.');
       return false;
     }
-    // At Full access Codex and Droid stop asking, so a worker's gated steps
-    // would never reach the user. Its Project sets its autonomy.
+    // At Full access Codex stops asking, so a worker's gated steps would never
+    // reach the user. Its Project sets its autonomy.
     if (projectToolRole(liveSession.summary) === 'worker') {
       emitFailure("A Project worker's autonomy is set by its Project.");
       return false;

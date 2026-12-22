@@ -18,7 +18,7 @@ import { Tooltip } from '../../components/ui/Tooltip';
 import { PROVIDER_LABELS } from '../providers/providerIdentity';
 import { OutputsShelf } from './OutputsShelf';
 import { ProjectAgentAvatar, ProjectAgentStack } from './ProjectAgentAvatar';
-import { workerIsRunning } from './projectActivity';
+import { leadIsRunning, workerIsRunning } from './projectActivity';
 import { workerAgent } from './projectNames';
 import { SENDING, SENT, taskStatus } from './statusWords';
 import {
@@ -26,7 +26,7 @@ import {
   PullRequestChip,
   StatusLine,
   useModelName,
-  useWorkerPullRequest,
+  useTaskPullRequest,
 } from './TaskBadges';
 import { groupTasks } from './taskGroups';
 import type { ProjectRead } from './useProjectRead';
@@ -59,6 +59,7 @@ export function TasksHome({
   onOpenArtifact: (artifact: ArtifactRecord) => void;
 }) {
   const needsYou = useTasksNeedingYou(project);
+  const leadRunning = useStoreSelector((state) => leadIsRunning(project, state.sessions));
   const specs = new Map(plan.value?.tasks.map((task) => [task.id, task]) ?? []);
   const tasks = [...project.tasks].sort(
     (a, b) => (specs.get(a.id)?.order ?? 0) - (specs.get(b.id)?.order ?? 0),
@@ -78,6 +79,7 @@ export function TasksHome({
         task={task}
         spec={specs.get(task.id)}
         need={needsYou.get(task.id)}
+        leadRunning={leadRunning}
         onOpenWorker={onOpenWorker}
       />
     ));
@@ -169,18 +171,29 @@ function TaskRow({
   task,
   spec,
   need,
+  leadRunning,
   onOpenWorker,
 }: {
   task: ProjectTaskView;
   spec: ProjectPlanTask | undefined;
   /** What the task waits on the user for, asked in the lead's chat. */
   need: NeedingYou | undefined;
+  leadRunning: boolean;
   onOpenWorker: (workerId: string) => void;
 }) {
   const { shown, current } = rowWorkers(task);
-  const { status, open, opens } = useRowAction(task, need, current, onOpenWorker);
-  const reporter = task.workers.findLast((worker) => worker.pullRequestUrl) ?? current;
-  const pullRequest = useWorkerPullRequest(reporter);
+  const reporters = task.workers.filter((worker) => worker.pullRequestUrl);
+  // With none reported, the current worker's chat may still link one.
+  if (!reporters.length && current) reporters.push(current);
+  const { pullRequest, pullRequestOpen } = useTaskPullRequest(reporters);
+  const { status, open, opens } = useRowAction({
+    task,
+    need,
+    current,
+    leadRunning,
+    pullRequestOpen,
+    onOpenWorker,
+  });
   const filesWorker = task.workers.findLast((worker) => worker.changedFiles !== undefined);
   const files = filesWorker?.changedFiles ?? 0;
   const showFiles = filesWorker && files > 0;
@@ -271,12 +284,21 @@ function rowWorkers(task: ProjectTaskView) {
 /* What a row says and what it opens. A task that waits on the user shows its
    card in the lead's chat, and says the same as the card while the answer is
    on its way; any other opens the row's current worker. */
-function useRowAction(
-  task: ProjectTaskView,
-  need: NeedingYou | undefined,
-  current: ProjectWorkerView | undefined,
-  onOpenWorker: (workerId: string) => void,
-) {
+function useRowAction({
+  task,
+  need,
+  current,
+  leadRunning,
+  pullRequestOpen,
+  onOpenWorker,
+}: {
+  task: ProjectTaskView;
+  need: NeedingYou | undefined;
+  current: ProjectWorkerView | undefined;
+  leadRunning: boolean;
+  pullRequestOpen: boolean;
+  onOpenWorker: (workerId: string) => void;
+}) {
   const answers = useAnswers();
   const runner = useStoreSelector((state) =>
     task.workers.findLast((worker) => workerIsRunning(worker, state.sessions)),
@@ -287,9 +309,9 @@ function useRowAction(
       ? digestTranscriptMemo(state.transcripts[id])?.activity
       : undefined;
   });
+  let status = taskStatus(task, need?.waited, { runner, activity, leadRunning, pullRequestOpen });
   if (need) {
     const { busy, sent } = answers.answering(need.key);
-    let status = taskStatus(task, need.waited, runner);
     if (busy) status = SENDING;
     else if (sent) status = SENT;
     return {
@@ -301,7 +323,7 @@ function useRowAction(
     };
   }
   return {
-    status: taskStatus(task, undefined, runner, activity),
+    status,
     open: current
       ? () => {
           onOpenWorker(current.id);

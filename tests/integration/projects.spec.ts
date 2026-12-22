@@ -111,6 +111,62 @@ test('a task with several workers lists each under it and opens the one picked',
   await expect(page.getByTestId('sidebar-project-watching')).toHaveCount(0);
 });
 
+test('a task whose workers finished says what it waits for while the lead sleeps', async ({
+  page,
+}) => {
+  const [done, building] = PROJECT.tasks;
+  const pullRequest = (number: number) => `https://github.com/o/r/pull/${String(number)}`;
+  const project: ProjectView = {
+    ...PROJECT,
+    lead: { provider: 'droid', appSessionId: LEAD.appSessionId },
+    tasks: [
+      done,
+      {
+        ...building,
+        workers: building.workers.map((worker, index) => ({
+          ...worker,
+          state: 'done',
+          pullRequestUrl: pullRequest(7 + index),
+        })),
+      },
+    ],
+  };
+  const bridge = await openProject(page, { project, lead: { session: LEAD, transcript: [] } });
+  const row = page.getByTestId('project-task').filter({ hasText: 'Parser step 2' });
+  const readPullRequest = (worker: number, prState: 'MERGED' | 'CLOSED') => {
+    const appSessionId = `worker-${String(worker)}`;
+    bridge.emit({
+      type: 'pr_autofix.updated',
+      appSessionId,
+      watch: {
+        appSessionId,
+        repoCwd: '/repo',
+        prUrl: pullRequest(worker + 5),
+        prNumber: worker + 5,
+        prState,
+        enabled: false,
+        status: 'stopped',
+        maxWakes: 10,
+        wakesUsed: 0,
+      },
+    });
+  };
+  // The row keeps to the pull request still open, whichever worker's merged first.
+  await expect(row).toContainText('Waiting on its pull request');
+  await expect(row).toContainText('#8');
+  readPullRequest(3, 'MERGED');
+  await expect(row).toContainText('#7');
+  await expect(row).toContainText('Waiting on its pull request');
+  await expect(row.locator('.shimmer-text')).toHaveCount(0);
+  readPullRequest(2, 'CLOSED');
+  await expect(row).toContainText('Waiting for the lead');
+  await expect(row).toContainText('#8 · Merged');
+
+  const lead = { ...LEAD, phase: 'running' as const, streaming: true };
+  bridge.emit({ type: 'session.updated', session: lead });
+  await expect(row.locator('.shimmer-text')).toHaveText('The lead is checking the result');
+});
+
 test('a lead question about a paused task asks in the chat, and the panel only marks the task', async ({
   page,
 }) => {

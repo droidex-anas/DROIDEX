@@ -42,17 +42,34 @@ export function projectIsBusy(
   });
 }
 
-/**
- * Whether a worker on its task has a turn in flight. One whose chat is still
- * opening or loading counts, so it never reads as idle on the way in.
- */
+// A chat that is still opening or loading counts as running, so its agent
+// never reads as idle on the way in.
+function chatIsRunning(
+  appSessionId: string | undefined,
+  sessions: Partial<Record<string, SessionSummary>>,
+): boolean {
+  const session = appSessionId ? sessions[appSessionId] : undefined;
+  return !session || sessionIsLive(session);
+}
+
+/** Whether the Project's lead has a turn in flight. One with no chat yet has not started. */
+export function leadIsRunning(
+  { lead, archivedAt }: ProjectView,
+  sessions: Partial<Record<string, SessionSummary>>,
+): boolean {
+  return (
+    archivedAt === undefined &&
+    lead.appSessionId !== undefined &&
+    chatIsRunning(lead.appSessionId, sessions)
+  );
+}
+
+/** Whether a worker on its task has a turn in flight. */
 export function workerIsRunning(
   { state, appSessionId }: ProjectWorkerView,
   sessions: Partial<Record<string, SessionSummary>>,
 ): boolean {
-  if (state !== 'working') return false;
-  const session = appSessionId ? sessions[appSessionId] : undefined;
-  return !session || sessionIsLive(session);
+  return state === 'working' && chatIsRunning(appSessionId, sessions);
 }
 
 /**

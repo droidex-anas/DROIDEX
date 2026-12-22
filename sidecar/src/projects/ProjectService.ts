@@ -39,6 +39,7 @@ import type {
   ProjectWake,
   PullRequestSeen,
   WakeRequest,
+  WorkerRequest,
 } from './types.js';
 
 /** How the first wake of a lead chat that takes over starts, which the chat reads as that (projectTranscript.tsx). */
@@ -54,7 +55,7 @@ const COMMAND_GRANT_LIMIT = 8;
 type WorkerAdmission = ReturnType<ReturnType<typeof workerSlots>['admission']>;
 type Gate = Extract<ProjectWaiting, { kind: 'gate' }>;
 type Failure = Extract<ProjectWaiting, { kind: 'failure' }>;
-type WorkerStep = Exclude<Gate['step'], { requestId: string }>;
+type WorkerStep = Exclude<Gate['step'], WorkerRequest>;
 
 const gateActions = {
   'merge-to-main': 'merge to main',
@@ -383,7 +384,8 @@ export class ProjectService {
 
   archive(projectId: string, archived: boolean): Promise<ProjectView> {
     return this.change(async () => {
-      const next = { ...this.record(projectId) };
+      const record = this.record(projectId);
+      const next = { ...(archived ? withoutLeadFailure(record) : record) };
       if (archived) {
         next.archivedAt = this.now();
         // An archived Project wakes no one.
@@ -1110,7 +1112,7 @@ export class ProjectService {
     projectId: string,
     taskId: string,
     worker: ProjectWorker,
-    requestId: string,
+    { requestId, detail, diff }: WorkerRequest,
     gate: Exclude<ApprovalGate, 'none'>,
     summary: string,
   ) {
@@ -1141,7 +1143,7 @@ export class ProjectService {
         workerId,
         appSessionId,
         assignmentId,
-        step: { requestId },
+        step: { requestId, detail, ...(diff && { diff }) },
         text,
       });
     });
@@ -1935,6 +1937,8 @@ export class ProjectService {
     return this.change(async () => {
       const record = this.find(projectId);
       if (record?.lead.appSessionId !== appSessionId || record.heldLead === appSessionId) return;
+      // Archiving cleared the lead's failure, and nothing would lift a hold set after it.
+      if (record.archivedAt !== undefined) return;
       const batch = this.leadBatches.get(projectId);
       this.leadBatches.delete(projectId);
       const lost =
@@ -2452,7 +2456,7 @@ function view(record: ProjectRecord, folder: string): ProjectView {
         ),
       };
     }),
-    // A gate exposes only the request ID or command from its step.
+    // A gate exposes the worker's request it holds, or only the command from its step.
     waiting: record.waiting.map((item) => ({
       id: item.id,
       kind: item.kind,
@@ -2460,9 +2464,7 @@ function view(record: ProjectRecord, folder: string): ProjectView {
       ...(item.workerId ? { workerId: item.workerId } : {}),
       text: item.text,
       options: item.options,
-      ...(item.kind === 'gate' && 'requestId' in item.step
-        ? { requestId: item.step.requestId }
-        : {}),
+      ...(item.kind === 'gate' && 'requestId' in item.step ? { request: item.step } : {}),
       ...(item.kind === 'gate' && 'command' in item.step && item.step.command
         ? { command: item.step.command }
         : {}),

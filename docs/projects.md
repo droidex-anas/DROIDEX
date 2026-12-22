@@ -115,6 +115,9 @@ and branch. Pass `title` to give the worker a display name on one line of up to
 its task's `PLAN.md` title and a restarted worker keeps its current title on restart.
 Use plain words that make sense on a button for both plan and worker titles.
 For example, use “Add auth tests” in place of “T2 tests” or “tester”.
+Pass `effort` to set the reasoning level; without it a worker runs at high.
+`start_agent` refuses a level the model does not list, and `check_limits` with a
+harness lists each model's levels.
 For a review, pass `review_of` with the builder's worker ID on the same task,
 such as `W1`, and choose a different harness. The reviewer gets a fresh worktree
 and branch at the builder's branch head. Builders commit their changes before
@@ -142,18 +145,20 @@ settle: scope, taste, or cost beyond the plan.
 Workers run at medium autonomy, except on Claude Code: its medium is auto mode,
 whose model checker refuses every shell command while it is rate-limited, so a
 Claude Code worker runs at full access. Actions that need review still become
-Project gates. When a worker's harness asks permission for a step no gate holds,
-DROIDEX allows it once and wakes no one; the gate check is the review. Sandbox
-access and a Codex writable root outlast the step, so they wait for the user,
-and a step asked for after Stop is cancelled. A worker's lone
-`gh pr merge <number>` runs once without the user when `gh pr view` shows
-the pull request's base is not `main`, `master` or the repository's default
-branch, such as the Project's integration branch; a merge into one of those, or
-one whose base cannot be read, stays a gate. The lead answers worker
-questions, never permissions. A worker's composer shows its autonomy
-read-only, its plan card offers no autonomy choice, and the sidecar refuses to
-change it: at full access Codex and Droid stop asking, so gated steps would no
-longer reach the user.
+Project gates. Droid at medium, and Devin in its smart mode, run the commands
+their own model calls safe, so a Droid or Devin worker's session is set to ask
+first. When a worker's
+harness asks permission for a step no gate holds, DROIDEX allows it once and
+wakes no one; the gate check is the review. Sandbox access and a Codex writable
+root outlast the step, so they wait for the user, and a step asked for after
+Stop is cancelled. A worker's `gh pr merge <number>`, alone or followed after
+`&&` or `;` by steps no gate holds, runs once without the user when `gh pr view`
+shows the pull request's base is not `main`, `master` or the repository's
+default branch, such as the Project's integration branch; a merge into one of
+those, or one whose base cannot be read, stays a gate. The lead answers worker
+questions, never permissions. A worker's composer shows its autonomy read-only,
+its plan card offers no autonomy choice, and the sidecar refuses to change it:
+at full access Codex stops asking, so gated steps would no longer reach the user.
 
 At most three workers run at once across the Project. Further workers queue
 in the order requested. Task order applies until a worker has started the task. Use
@@ -285,8 +290,8 @@ Another model on the lead's harness carries on in the lead's chat.
 Another harness takes over at once in a new chat, woken from LEAD.md, TEAM.md
 and PLAN.md. The conversation shows the earlier chat above a divider that names
 the new lead, and words typed while that chat opens move into its composer.
-Deleting one removes its record and folder; its chats, branches, worktrees and
-pull requests stay.
+Deleting one removes its record and folder. Its branches, worktrees and pull
+requests stay; its chats stay in the history but are listed nowhere.
 
 ## The Projects beta
 

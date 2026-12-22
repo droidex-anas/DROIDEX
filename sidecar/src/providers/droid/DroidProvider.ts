@@ -67,7 +67,7 @@ export class DroidProvider implements Provider {
       interactionMode,
       ...(modelId !== undefined ? { modelId } : {}),
       ...(reasoningEffort !== undefined ? { reasoningEffort } : {}),
-      autonomyLevel: autonomy,
+      autonomyLevel: projectRole === 'worker' ? 'off' : autonomy,
       mcpServers,
       // Design's guidance and Library memory append ride the process, which every
       // load passes again; a chat's guidance is kept with the session.
@@ -112,6 +112,7 @@ export class DroidProvider implements Provider {
         this.runtime,
         autonomy,
         droidProfile,
+        projectRole,
       );
       return providerSession;
     } catch (error) {
@@ -171,6 +172,7 @@ export class DroidProvider implements Provider {
         this.runtime,
         autonomy ?? 'off',
         droidProfile,
+        projectRole,
       );
       // The SDK's stored level cannot distinguish Supervised from edits-only.
       await providerSession.setAutonomy(

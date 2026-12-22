@@ -155,6 +155,33 @@ const childSessionSummarySchema = z.object({
   tokensUsed: nonNegInt.optional(),
 });
 
+const permissionRequestSchema = z
+  .object({
+    appSessionId: z.string(),
+    requestId: z.string(),
+    kind: z.enum(['edit', 'exec', 'create', 'apply_patch', 'mcp', 'spec', 'mission_plan', 'other']),
+    title: z.string(),
+    detail: z.string(),
+    canAlwaysAllow: z.boolean(),
+    diff: z.string().optional(),
+    raw: z.unknown(),
+  })
+  .refine((value) => 'raw' in value);
+
+const sessionQuestionSchema = z.object({
+  appSessionId: z.string(),
+  requestId: z.string(),
+  questions: z.array(
+    z.object({
+      index: finiteNum,
+      question: z.string(),
+      header: z.string().optional(),
+      multiSelect: z.boolean().optional(),
+      options: z.array(z.object({ label: z.string(), description: z.string().optional() })),
+    }),
+  ),
+});
+
 const runtimeSnapshotSchema = z.object({
   runtime: runtimeStatusSchema,
   sessions: z.array(sessionSummarySchema),
@@ -163,6 +190,8 @@ const runtimeSnapshotSchema = z.object({
   processes: processSnapshotSchema,
   persistence: persistenceRecoverySchema,
   interrupted: z.array(interruptedRecordSchema),
+  approvals: z.array(permissionRequestSchema),
+  questions: z.array(sessionQuestionSchema),
 });
 
 function hasOrderedBatchEntries(
@@ -367,33 +396,6 @@ const transcriptEventSchema = z
           e.author === undefined &&
           (e.spoken === undefined || e.spoken === false))),
   );
-
-const permissionRequestSchema = z
-  .object({
-    appSessionId: z.string(),
-    requestId: z.string(),
-    kind: z.enum(['edit', 'exec', 'create', 'apply_patch', 'mcp', 'spec', 'mission_plan', 'other']),
-    title: z.string(),
-    detail: z.string(),
-    canAlwaysAllow: z.boolean(),
-    diff: z.string().optional(),
-    raw: z.unknown(),
-  })
-  .refine((value) => 'raw' in value);
-
-const sessionQuestionSchema = z.object({
-  appSessionId: z.string(),
-  requestId: z.string(),
-  questions: z.array(
-    z.object({
-      index: finiteNum,
-      question: z.string(),
-      header: z.string().optional(),
-      multiSelect: z.boolean().optional(),
-      options: z.array(z.object({ label: z.string(), description: z.string().optional() })),
-    }),
-  ),
-});
 
 const needsYouItemSchema = z.object({
   id: posInt,

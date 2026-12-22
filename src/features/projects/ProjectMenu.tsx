@@ -153,7 +153,7 @@ function confirmation(project: ProjectView, kind: 'archive' | 'delete') {
   if (kind === 'delete')
     return {
       title: `Delete ${project.name}?`,
-      body: 'Its lead and workers stop, and its plan, briefs, handoffs and notes are deleted. Its chats, branches, worktrees and pull requests stay.',
+      body: 'Its lead and workers stop, its chats no longer show in DROIDEX, and its plan, briefs, handoffs and notes are deleted. Its branches, worktrees and pull requests stay.',
       action: 'Delete project',
       run: () => deleteProject(project.id),
     };

@@ -202,7 +202,8 @@ function retryOf(call: TranscriptEvent): string | undefined {
   if (tool?.family !== 'project') return undefined;
   if (tool.tool === 'update_plan' || tool.tool === 'notify_user') return tool.tool;
   const { task, worker, role, review_of: reviewOf, title, name, path } = argsOf(call);
-  const who = worker ?? title ?? role ?? (reviewOf ? 'reviewer' : undefined);
+  const review = typeof reviewOf === 'string' ? `review of ${reviewOf}` : undefined;
+  const who = worker ?? title ?? review ?? role;
   return JSON.stringify(
     [tool.tool, task, who, name, path].map((part) =>
       typeof part === 'string' ? part.trim() || null : null,

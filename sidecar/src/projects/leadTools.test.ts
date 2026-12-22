@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import test from 'node:test';
+import type { ReasoningEffort } from '@droidex/protocol';
 
 import {
   enableAlt,
@@ -161,9 +162,10 @@ test('check_limits preserves all usage fields and filters by harness, not Droid 
       ['alt', false],
     ],
   );
+  const [codex] = (await port.limits('codex')).harnesses;
   assert.equal(
     await call('check_limits', { harness: 'codex' }),
-    JSON.stringify(await port.limits('codex')),
+    JSON.stringify({ harnesses: [{ ...codex, models: [{ id: 'test' }] }] }),
   );
   await call('check_limits', { harness: 'other' }, /^harness:/);
 });
@@ -296,6 +298,29 @@ test('a start respects order, model, provenance and the three-worker limit even 
   await call('message_agent', { task: 'T4', sender: 'lead', text: 'Hi' }, /queued behind 3/);
 });
 
+test('a worker runs at the level it was asked for, and only at one its model lists', async (t) => {
+  const { call, open, port, id } = await project(t);
+  const info = await port.harness('codex');
+  assert.ok(info.available);
+  const supportedReasoningEfforts: ReasoningEffort[] = ['low', 'medium', 'high', 'xhigh'];
+  const models = [{ ...info.models[0], supportedReasoningEfforts }];
+  port.harness = () => Promise.resolve({ ...info, models });
+  const limits = JSON.parse(await call('check_limits', { harness: 'codex' }));
+  assert.deepEqual(limits.harnesses[0].models, [{ id: 'test', levels: supportedReasoningEfforts }]);
+  await call('update_plan', plan);
+  await call(
+    'start_agent',
+    { ...start, effort: 'max' },
+    /^test has no reasoning level max\. Its levels: low, medium, high, xhigh\. If the user asked for max, /,
+  );
+  assert.match(await call('start_agent', start), /"effort":"high"/);
+  for (const task of ['T2', 'T3']) await call('start_agent', { ...start, task });
+  const queued = await call('start_agent', { ...start, task: 'T4', effort: 'xhigh' });
+  assert.match(queued, /"state":"queued".*"effort":"xhigh"/);
+  const [worker] = (await open()).leadRecord(id).tasks[3].workers;
+  assert.equal(worker.queuedLaunch?.effort, 'xhigh');
+});
+
 test('only a whole original message is forwarded as the user; ending pauses without discarding the brief', async (t) => {
   const { call, messages, service, id, read, root } = await project(t);
   await call('update_plan', plan);
@@ -367,10 +392,10 @@ test('gated, unreadable and stale requests cannot be answered, and list_agents b
   worker.pending = [
     { ...permission, requestId: 'gate', gate: { kind: 'deploy', detail: 'vercel --prod' } },
     { ...permission, requestId: 'unknown', gate: 'unreadable' },
-    { ...permission, requestId: 'safe', gate: 'none' },
+    { ...permission, requestId: 'safe', gate: 'unreadable' },
     { kind: 'question', requestId: 'db', summary: 'Database?', options: ['Postgres', 'MySQL'] },
-    { ...permission, requestId: 'fifth', gate: 'none' },
-    { ...permission, requestId: 'sixth', gate: 'none' },
+    { ...permission, requestId: 'fifth', gate: 'unreadable' },
+    { ...permission, requestId: 'sixth', gate: 'unreadable' },
   ];
   const list = await call('list_agents', {});
   assert.ok(
@@ -384,7 +409,6 @@ test('gated, unreadable and stale requests cannot be answered, and list_agents b
   );
   await call('answer_agent', { ...answer, request_id: 'unknown' }, /can't read/);
   assert.equal(answers.mock.callCount(), 0);
-  await call('answer_agent', { task: 'T1', request_id: 'safe' }, /already allowing/);
   await call('answer_agent', { task: 'T1', request_id: 'db', option: 'SQLite' }, /Postgres, MySQL/);
   await call('answer_agent', { ...answer, request_id: 'missing' }, /has no request/);
   port.answeredRequest = () => ({ by: 'user', at: Date.now() - 120_000 });
