@@ -149,6 +149,16 @@ function snapshotPollerState(state: BotWatchState): BotPrWatchPollerState {
 
 const PERSISTENT_ERROR_THRESHOLD = 3;
 
+function botSignalKey(signal: BotPrSignal) {
+  return JSON.stringify([
+    signal.pr,
+    signal.head,
+    signal.kind,
+    signal.bindingEpoch,
+    signal.sourceRevision,
+  ]);
+}
+
 function checkIdentity(check: Pick<PrSnapshot['failures'][number], 'workflowName' | 'name'>) {
   return JSON.stringify([check.workflowName ?? '', check.name]);
 }
@@ -214,9 +224,20 @@ interface Host {
   emit: (event: PrAutoFixEvent) => void;
 }
 
+/** The same check failed at a new head after the child attempted that fix. */
+function plateauFailures(state: BotWatchState, pr: PrSnapshot) {
+  return pr.failures.filter((failure) => {
+    const attemptedAt = state.attemptedChecks.get(checkIdentity(failure));
+    return attemptedAt !== undefined && attemptedAt !== pr.headRefOid;
+  });
+}
+
+function seenFailureKey(head: string, check: PrSnapshot['failures'][number]) {
+  return JSON.stringify([head, check.workflowName, check.name, check.conclusion]);
+}
+
 function triggers(record: SeenItems, pr: PrSnapshot) {
-  const key = (c: PrSnapshot['failures'][number]) =>
-    JSON.stringify([pr.headRefOid, c.workflowName, c.name, c.conclusion]);
+  const key = (c: PrSnapshot['failures'][number]) => seenFailureKey(pr.headRefOid, c);
   const failures = pr.failures.filter((c) => !record.seenFailedChecks.includes(key(c)));
   const comments = pr.comments.filter((c) => !record.seenCommentIds.includes(c.id));
   const reviews = pr.reviews.filter((c) => !record.seenReviewIds.includes(c.id));
@@ -849,13 +870,7 @@ export class PrAutoFixService {
     signal: BotPrSignal,
     pollerState?: BotPrWatchPollerState,
   ): Promise<boolean> {
-    const key = JSON.stringify([
-      signal.pr,
-      signal.head,
-      signal.kind,
-      signal.bindingEpoch,
-      signal.sourceRevision,
-    ]);
+    const key = botSignalKey(signal);
     if (state.emittedSignals.has(key)) return false;
     const host = this.botHost;
     if (!host) return false;
@@ -974,14 +989,8 @@ export class PrAutoFixService {
         stateChanged = true;
       }
 
-      // Plateau: the same check failed at a new head after the child attempted that fix.
       const failingKeys = new Set(pr.failures.map(checkIdentity));
-      const plateauChecks: string[] = [];
-      for (const failure of pr.failures) {
-        const key = checkIdentity(failure);
-        const attemptedAt = state.attemptedChecks.get(key);
-        if (attemptedAt && attemptedAt !== pr.headRefOid) plateauChecks.push(failure.name);
-      }
+      const plateau = plateauFailures(state, pr);
       if (requiredChecks.status === 'passed' || requiredChecks.status === 'failed') {
         for (const [key, attemptedAt] of [...state.attemptedChecks]) {
           if (attemptedAt !== pr.headRefOid && !failingKeys.has(key)) {
@@ -998,28 +1007,21 @@ export class PrAutoFixService {
       const plateauRevision = computeSourceRevision(state, pr, requiredChecks);
       const wake = await this.wakeBotChild(state, pr, requiredChecks, unresolved, signal);
       if (!this.botCurrent(state, signal)) return;
-      if (wake) {
-        // Signal nothing from an unconfirmed head. Poll again now only when GitHub showed
-        // a new head; an unreadable GitHub waits for the normal poll delay.
-        if (wake === 'stale-head') this.botPollRequested.add(reg.chat);
-        return;
-      }
-      if (plateauChecks.length > 0) {
-        await this.emitBotSignal(state, {
-          watchId: reg.watchId,
-          commitmentId: reg.commitmentId,
-          chat: reg.chat,
-          bindingEpoch: reg.bindingEpoch,
-          pr: pr.url,
-          head: pr.headRefOid,
-          kind: 'plateau',
-          checks: requiredChecks,
-          unresolved,
+      let headMiss = wake === 'handed-over' ? undefined : wake;
+      if (!headMiss && plateau.length > 0) {
+        headMiss = await this.publishPlateau(state, pr, requiredChecks, unresolved, {
+          failures: plateau,
           sourceRevision: plateauRevision,
-          failingChecks: plateauChecks,
-          summary: `PR #${String(pr.number)} hit a fix plateau at ${pr.headRefOid.slice(0, 8)}: ${plateauChecks.join(', ')} still failing after an attempted fix.`,
+          headConfirmed: wake === 'handed-over',
+          signal,
         });
         if (!this.botCurrent(state, signal)) return;
+      }
+      if (headMiss) {
+        // Signal nothing from an unconfirmed head. Poll again now only when GitHub showed
+        // a new head; an unreadable GitHub waits for the normal poll delay.
+        if (headMiss === 'stale-head') this.botPollRequested.add(reg.chat);
+        return;
       }
 
       // Strict green checks: never green on empty rollup, missing/pending required checks, or failed reads.
@@ -1107,13 +1109,67 @@ export class PrAutoFixService {
       }
     }
   }
+  /** Publish a plateau for a confirmed head; the same write records the attempts it consumed. */
+  private async publishPlateau(
+    state: BotWatchState,
+    pr: PrSnapshot,
+    requiredChecks: RequiredChecksEvaluation,
+    unresolved: number,
+    plateau: {
+      failures: PrSnapshot['failures'];
+      sourceRevision: string;
+      headConfirmed: boolean;
+      signal: AbortSignal;
+    },
+  ): Promise<BotPrHeadMiss | undefined> {
+    const { reg } = state;
+    const names = plateau.failures.map((failure) => failure.name);
+    const plateauSignal: BotPrSignal = {
+      watchId: reg.watchId,
+      commitmentId: reg.commitmentId,
+      chat: reg.chat,
+      bindingEpoch: reg.bindingEpoch,
+      pr: pr.url,
+      head: pr.headRefOid,
+      kind: 'plateau',
+      checks: requiredChecks,
+      unresolved,
+      sourceRevision: plateau.sourceRevision,
+      failingChecks: names,
+      summary: `PR #${String(pr.number)} hit a fix plateau at ${pr.headRefOid.slice(0, 8)}: ${names.join(', ')} still failing after an attempted fix.`,
+    };
+    // Without a handover at this head, nothing has confirmed it since the poll read it.
+    if (!plateau.headConfirmed && !state.emittedSignals.has(botSignalKey(plateauSignal))) {
+      try {
+        if (!(await this.confirmPrHead(reg.repoCwd, pr, plateau.signal))) return 'stale-head';
+      } catch (error) {
+        console.error('Bot could not confirm the PR head before a plateau signal', error);
+        return 'head-unverified';
+      }
+      if (!this.botCurrent(state, plateau.signal)) return;
+    }
+    // A check already handed over at this head counts as attempted here once the plateau is on record.
+    const attempted = plateau.failures
+      .filter((failure) => state.seenFailedChecks.includes(seenFailureKey(pr.headRefOid, failure)))
+      .map(checkIdentity);
+    const pollerState = snapshotPollerState(state);
+    for (const key of attempted) pollerState.attemptedChecks[key] = pr.headRefOid;
+    const sent = await this.emitBotSignal(
+      state,
+      plateauSignal,
+      attempted.length > 0 ? pollerState : undefined,
+    );
+    if (!this.botCurrent(state, plateau.signal) || attempted.length === 0) return;
+    if (!sent) await this.botHost?.saveWatchState?.(reg.watchId, pollerState);
+    for (const key of attempted) state.attemptedChecks.set(key, pr.headRefOid);
+  }
   private async wakeBotChild(
     state: BotWatchState,
     pr: PrSnapshot,
     requiredChecks: RequiredChecksEvaluation,
     unresolved: number,
     signal: AbortSignal,
-  ): Promise<BotPrHeadMiss | undefined> {
+  ): Promise<BotPrHeadMiss | 'handed-over' | undefined> {
     const host = this.botHost;
     if (!host) return;
     if (state.deferredFeedback) {
@@ -1148,6 +1204,9 @@ export class PrAutoFixService {
 
     const sourceRevision = computeSourceRevision(state, pr, requiredChecks);
     const failedCheckKeys = [...new Set(batch.failures.map(checkIdentity))];
+    // A plateau check keeps its earlier attempt until the plateau signal is written.
+    const plateauKeys = new Set(plateauFailures(state, pr).map(checkIdentity));
+    const attemptedKeys = failedCheckKeys.filter((key) => !plateauKeys.has(key));
     const consumedSeen: SeenItems = {
       seenFailedChecks: [...state.seenFailedChecks],
       seenCommentIds: [...state.seenCommentIds],
@@ -1159,7 +1218,7 @@ export class PrAutoFixService {
     };
     batch.accept(consumedSeen);
     const attemptedAfter = Object.fromEntries(state.attemptedChecks);
-    for (const key of failedCheckKeys) attemptedAfter[key] = pr.headRefOid;
+    for (const key of attemptedKeys) attemptedAfter[key] = pr.headRefOid;
     const consumed: BotPrWatchPollerState = {
       baseline: true,
       seenFailedChecks: [...new Set(consumedSeen.seenFailedChecks)],
@@ -1209,7 +1268,7 @@ export class PrAutoFixService {
       this.activeWakes.delete(pr.url);
       if (receipt.status === 'unknown') {
         batch.accept(state);
-        for (const key of failedCheckKeys) state.attemptedChecks.set(key, pr.headRefOid);
+        for (const key of attemptedKeys) state.attemptedChecks.set(key, pr.headRefOid);
       } else {
         state.deferredFeedback = { head: pr.headRefOid, feedback: batch.feedback };
       }
@@ -1227,13 +1286,13 @@ export class PrAutoFixService {
         error: receipt.error,
         summary: `PR #${String(pr.number)} fix delivery to ${state.reg.chat} failed (${receipt.status}): ${receipt.error}`,
       });
-      return;
+      return receipt.status === 'unknown' ? 'handed-over' : undefined;
     }
     // Accepted: mark seen items and record attempted checks for plateau detection.
     state.deferredFeedback = undefined;
     batch.accept(state);
     state.lastWokeAt = Date.now();
-    for (const key of failedCheckKeys) state.attemptedChecks.set(key, pr.headRefOid);
+    for (const key of attemptedKeys) state.attemptedChecks.set(key, pr.headRefOid);
     const finish = (failedError?: unknown) => {
       this.activeWakes.delete(pr.url);
       if (!this.botCurrent(state)) return;
@@ -1267,5 +1326,6 @@ export class PrAutoFixService {
         finish(err);
       },
     );
+    return 'handed-over';
   }
 }

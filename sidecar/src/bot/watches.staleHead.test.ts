@@ -191,3 +191,61 @@ test('a head commit missing from GitHub at confirmation waits for the next sched
   assert.equal(h.readRepoCalls(), readsAtConfirmation);
   assert.deepEqual(writerPrompts(h), []);
 });
+
+const ciAttemptedEarlier = { [JSON.stringify(['', 'ci'])]: '0000aaaa' };
+const plateauTexts = (h: Harness) =>
+  h.service
+    .readRecord()
+    .inbox.filter((item) => item.source === 'pr' && item.key?.includes(':plateau:'))
+    .map((item) => item.text);
+
+test('a push while quota holds the fix back publishes no plateau for the old head', async (t) => {
+  const h = await setupWatchHarness(t);
+  await h.reserveChild(WRITER_CHAT, 'implement', 'bot/ship');
+  h.view.statusCheckRollup = [{ name: 'ci', status: 'COMPLETED', conclusion: 'FAILURE' }];
+  h.setChecks(['ci'], [failingCi]);
+  const read = h.limits.read;
+  h.limits.read = async () => {
+    const reading = await read();
+    reading.harnesses[0].windows[0].used_pct = 100;
+    h.view.headRefOid = 'bbbb2222';
+    return reading;
+  };
+  await watchPr(h, 'w_busy_push', ciAttemptedEarlier);
+
+  await h.prAutoFix.checkBotWatch(WRITER_CHAT);
+  await h.waitFor(() => plateauTexts(h).length > 0);
+
+  assert.deepEqual(writerPrompts(h), []);
+  const texts = plateauTexts(h);
+  assert.equal(texts.length, 1);
+  assert.match(texts[0], /bbbb2222/);
+});
+
+test('a plateau write that fails after handover is sent on the next poll', async (t) => {
+  const h = await setupWatchHarness(t);
+  await h.reserveChild(WRITER_CHAT, 'implement', 'bot/ship');
+  h.view.statusCheckRollup = [{ name: 'ci', status: 'COMPLETED', conclusion: 'FAILURE' }];
+  h.setChecks(['ci'], [failingCi]);
+  const record = h.service.recordPrSignal.bind(h.service);
+  let failedOnce = false;
+  h.service.recordPrSignal = (signal, ...rest) => {
+    if (signal.kind === 'plateau' && !failedOnce) {
+      failedOnce = true;
+      return Promise.reject(new Error('disk full'));
+    }
+    return record(signal, ...rest);
+  };
+  await watchPr(h, 'w_plateau_retry', ciAttemptedEarlier);
+
+  await h.prAutoFix.checkBotWatch(WRITER_CHAT);
+  assert.equal(failedOnce, true);
+  assert.deepEqual(plateauTexts(h), []);
+  await h.prAutoFix.checkBotWatch(WRITER_CHAT);
+
+  assert.equal(writerPrompts(h).length, 1);
+  assert.equal(plateauTexts(h).length, 1);
+  const watch = h.service.readRecord().watches.find((w) => w.watchId === 'w_plateau_retry');
+  const attempted = watch?.kind === 'pr' ? watch.pollerState?.attemptedChecks : undefined;
+  assert.deepEqual(attempted, { [JSON.stringify(['', 'ci'])]: 'aaaa1111' });
+});
