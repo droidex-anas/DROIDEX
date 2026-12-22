@@ -1222,8 +1222,16 @@ export class BotService {
     const { value } = await this.mutate((draft) => {
       const watch = draft.watches.find((item) => item.watchId === watchId && item.kind === 'pr');
       if (watch?.kind !== 'pr') return false;
-      if (watch.pendingDelivery?.deliveryId === deliveryId) delete watch.pendingDelivery;
-      if (payload) watch.pollerState = payload;
+      const pending =
+        watch.pendingDelivery?.deliveryId === deliveryId ? watch.pendingDelivery : undefined;
+      if (pending) delete watch.pendingDelivery;
+      if (payload) {
+        // A plateau committed after handover marks checks attempted at the delivery head; keep it.
+        for (const [key, head] of Object.entries(watch.pollerState?.attemptedChecks ?? {})) {
+          if (head === pending?.head) payload.attemptedChecks[key] = head;
+        }
+        watch.pollerState = payload;
+      }
       if (unconfirmedNotice) {
         draft.inbox.push({
           id: randomUUID(),

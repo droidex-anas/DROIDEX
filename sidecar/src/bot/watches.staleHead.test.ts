@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import test from 'node:test';
 import { promisify } from 'node:util';
-import { setupWatchHarness, WRITER_CHAT } from './watchesTestSupport.js';
+import { BotRuntime } from './BotRuntime.js';
+import { BotService } from './BotService.js';
+import { createWaiter, fakeHost, setupWatchHarness, WRITER_CHAT } from './watchesTestSupport.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -248,4 +250,40 @@ test('a plateau write that fails after handover is sent on the next poll', async
   const watch = h.service.readRecord().watches.find((w) => w.watchId === 'w_plateau_retry');
   const attempted = watch?.kind === 'pr' ? watch.pollerState?.attemptedChecks : undefined;
   assert.deepEqual(attempted, { [JSON.stringify(['', 'ci'])]: 'aaaa1111' });
+});
+
+test('restart reconciling a delivered fix keeps the plateau already on record', async (t) => {
+  const h = await setupWatchHarness(t);
+  await h.reserveChild(WRITER_CHAT, 'implement', 'bot/ship');
+  h.view.statusCheckRollup = [{ name: 'ci', status: 'COMPLETED', conclusion: 'FAILURE' }];
+  h.setChecks(['ci'], [failingCi]);
+  const commit = h.service.commitWatchDelivery.bind(h.service);
+  let failedOnce = false;
+  h.service.commitWatchDelivery = (...args) => {
+    if (failedOnce) return commit(...args);
+    failedOnce = true;
+    return Promise.reject(new Error('disk full'));
+  };
+  await watchPr(h, 'w_restart_plateau', ciAttemptedEarlier);
+
+  await h.prAutoFix.checkBotWatch(WRITER_CHAT);
+  assert.equal(failedOnce, true);
+  assert.equal(writerPrompts(h).length, 1);
+  assert.equal(plateauTexts(h).length, 1);
+  h.runtime.stop();
+
+  const waiter = createWaiter();
+  const service = await BotService.open(h.dir, () => waiter.progressed(), h.limits as never);
+  const prAutoFix = h.makePrService();
+  t.after(() => prAutoFix.close());
+  const host = fakeHost(waiter.progressed, { reconcile: async () => 'delivered' });
+  host.exists.add(WRITER_CHAT);
+  host.live.add(WRITER_CHAT);
+  const runtime = new BotRuntime(service, host.host, undefined, undefined, prAutoFix);
+  t.after(() => runtime.stop());
+  await runtime.start();
+  await prAutoFix.checkBotWatch(WRITER_CHAT);
+
+  assert.equal(host.delivered.length, 0);
+  assert.equal(plateauTexts({ service } as Harness).length, 1);
 });
