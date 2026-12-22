@@ -19,6 +19,7 @@ export type SettingsTab =
   | 'Configuration'
   | 'Keyboard shortcuts'
   | 'Privacy & diagnostics'
+  | 'Computer use'
   | 'MCP servers'
   | 'Secrets'
   | 'DroidProxy'
@@ -287,6 +288,13 @@ const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
 
   // ── Tab names and common aliases ─────────────────────────────────────────
   e('Profile', 'Profile', ['account', 'user', 'avatar', 'identity']),
+  e('Computer use', 'Computer use', [
+    'macos permissions',
+    'accessibility',
+    'screen recording',
+    'full disk access',
+    'control my mac',
+  ]),
   e('MCP servers', 'MCP servers', ['mcp', 'tools server', 'model context protocol']),
   e('Secrets', 'Secrets', [
     'secrets',

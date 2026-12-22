@@ -68,6 +68,8 @@ import type {
   PushOptions,
 } from '../types/vcs';
 
+export type MacPermission = 'accessibility' | 'screenRecording' | 'fullDiskAccess';
+
 /** Errors are sentences to show the user. */
 export type SecretResult = { ok: true } | { ok: false; error: string };
 
@@ -494,6 +496,12 @@ export interface DroidexApi {
   terminalHasChildren: (id: string) => Promise<boolean>;
   terminalList: (appSessionId: string) => Promise<TerminalSessionInfo[]>;
   terminalSubscribe: (id: string) => TerminalDataChannel;
+  /** macOS permissions. Absent in a paired browser and used only on a Mac. */
+  macPermissions?: {
+    /** What macOS allows right now, whatever the switches in System Settings show. */
+    status: () => Promise<Record<MacPermission, boolean>>;
+    request: (name: MacPermission) => Promise<void>;
+  };
   /**
    * Agent secrets. Values go to main only; nothing here ever returns one.
    * Absent in a paired browser: secrets are handled only in the laptop's own window.
