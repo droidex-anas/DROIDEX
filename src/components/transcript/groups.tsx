@@ -78,7 +78,7 @@ export function ToolGroupItem({
         )}
         <Caret open={open} />
       </RowToggle>
-      <ImageFold open={open} images={images}>
+      <ImageFold images={images}>
         <RowBody open={open}>
           <div className={rows}>
             {renderToolEvents(events, sessionLive, false, onOpenReviewFile)}
@@ -103,8 +103,8 @@ export function WorkedGroup({
   children: React.ReactNode;
 }) {
   const [open, setOpen] = useState(false);
-  // A closed fold still shows the pictures inside it, as one strip under its
-  // header: they are what the agent looked at, not detail.
+  // The fold shows the pictures inside it as one strip under its header, open
+  // or closed: they are what the agent looked at, not detail.
   const images = useMemo(
     () =>
       toolEventImages(item.items.flatMap((child) => (child.type === 'tools' ? child.events : []))),
@@ -143,7 +143,7 @@ export function WorkedGroup({
           }`}
         />
       </button>
-      <ImageFold open={open} images={images}>
+      <ImageFold images={images}>
         <Expand open={open}>
           <div className="mt-3 space-y-2.5 pl-5">{children}</div>
         </Expand>
