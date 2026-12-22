@@ -80,7 +80,7 @@ function compare(seen, lines) {
     lines.filter(({ ref }) => ref && !before.has(ref)).map(({ text }) => withoutRef(text)),
   );
   // Text that gave way to other text shows as the new text.
-  const rewritten = new Set(fresh.map((line) => parentOf.get(line)?.ref));
+  const rewritten = new Set(fresh.filter(({ ref }) => !ref).map((line) => parentOf.get(line)?.ref));
   const parentBefore = parentsOf(seen.lines);
   const gone = outermost(parentBefore, seen.lines, (line) => {
     if (line.ref) return !now.has(line.ref) && !redrawn.has(withoutRef(line.text));
