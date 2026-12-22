@@ -31,9 +31,9 @@ const datadog = {
   distributionChannel: process.env.DROIDEX_DISTRIBUTION_CHANNEL === 'release' ? 'release' : 'local',
 };
 const hasSigningCredentials = Boolean(process.env.CSC_LINK || process.env.APPLE_SIGNING_IDENTITY);
-const selfSignedIdentity = isUnsignedReleaseBuild ? process.env.DROIDEX_SELF_SIGNED_IDENTITY : '';
+const selfSignedIdentity = isReleaseBuild ? '' : process.env.DROIDEX_SELF_SIGNED_IDENTITY;
 let identity = process.env.APPLE_SIGNING_IDENTITY || (process.env.CSC_LINK ? undefined : '-');
-if (isUnsignedReleaseBuild) identity = selfSignedIdentity || '-';
+if (isUnsignedReleaseBuild || selfSignedIdentity) identity = selfSignedIdentity || '-';
 const hasApiKeyCredentials = Boolean(
   process.env.APPLE_API_KEY &&
   path.isAbsolute(process.env.APPLE_API_KEY) &&
@@ -91,6 +91,9 @@ module.exports = {
     datadog,
     sparkleFeedUrl,
     updateInstallMode: isReleaseBuild ? 'automatic' : 'sparkle',
+    // An ad-hoc signature is new in every build, so macOS permissions granted to
+    // one never carry over (see electron/macPermissions.cjs).
+    hasStableSignature: identity !== '-',
   },
   directories: {
     output: 'release',
@@ -172,7 +175,7 @@ module.exports = {
     // Every build runs hardened, so no other program can inject code into the
     // app or attach a debugger to it and act under its Keychain identity.
     hardenedRuntime: true,
-    timestamp: isUnsignedReleaseBuild ? 'none' : undefined,
+    timestamp: isUnsignedReleaseBuild || selfSignedIdentity ? 'none' : undefined,
     entitlements: 'assets/brand/entitlements.mac.plist',
     entitlementsInherit: 'assets/brand/entitlements.mac.plist',
     target: [{ target: 'dmg' }, { target: 'zip' }],

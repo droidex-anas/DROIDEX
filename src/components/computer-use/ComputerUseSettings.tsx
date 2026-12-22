@@ -1,0 +1,113 @@
+import { Check } from '@droidex/icons';
+import { useEffect, useState } from 'react';
+import type { MacPermission } from '../../lib/desktopContract';
+import { SettingRow } from '../settingsKit';
+import { Badge } from '../ui/Badge';
+import { Button } from '../ui/Button';
+import { Card } from '../ui/Card';
+import { PageHeader } from '../ui/Page';
+import { SectionHeader } from '../ui/SectionHeader';
+
+const PERMISSIONS: { name: MacPermission; label: string; description: string }[] = [
+  {
+    name: 'accessibility',
+    label: 'Accessibility',
+    description: 'Lets agents read what is in an app’s window and click or type there.',
+  },
+  {
+    name: 'screenRecording',
+    label: 'Screen Recording',
+    description:
+      'Lets agents take screenshots of apps. macOS applies it after DROIDEX is restarted.',
+  },
+  {
+    name: 'fullDiskAccess',
+    label: 'Full Disk Access',
+    description: 'Lets agents open files anywhere on this Mac without macOS asking each time.',
+  },
+];
+
+export function ComputerUseSettings() {
+  return (
+    <div>
+      <PageHeader
+        title="Computer use"
+        description="What agents need from macOS to work in your other apps."
+      />
+      <MacPermissions />
+    </div>
+  );
+}
+
+function MacPermissions() {
+  const [status, setStatus] = useState<Record<MacPermission, boolean> | null>(null);
+  const [error, setError] = useState('');
+  const permissions = window.droidex?.macPermissions;
+
+  // Permissions change in System Settings, so coming back is the moment to look.
+  useEffect(() => {
+    if (!permissions) return;
+    let active = true;
+    const refresh = () => {
+      permissions.status().then(
+        (next) => {
+          if (!active) return;
+          setStatus(next);
+          setError('');
+        },
+        () => {
+          if (active) setError('Could not check the macOS permissions.');
+        },
+      );
+    };
+    refresh();
+    window.addEventListener('focus', refresh);
+    return () => {
+      active = false;
+      window.removeEventListener('focus', refresh);
+    };
+  }, [permissions]);
+
+  const allow = (name: MacPermission) => {
+    setError('');
+    permissions?.request(name).catch(() => {
+      setError('Could not ask macOS for this permission. Try again.');
+    });
+  };
+
+  return (
+    <>
+      <SectionHeader title="macOS permissions" />
+      <Card>
+        {PERMISSIONS.map(({ name, label, description }) => (
+          <SettingRow key={name} label={label} description={description}>
+            {status?.[name] === true && (
+              <Badge tone="success" icon={Check}>
+                Working
+              </Badge>
+            )}
+            {status?.[name] === false && (
+              <Button
+                size="sm"
+                onClick={() => {
+                  allow(name);
+                }}
+              >
+                Allow
+              </Button>
+            )}
+          </SettingRow>
+        ))}
+      </Card>
+      <p className="mt-3 text-body text-muted">
+        DROIDEX tests each one when you open this page, so this can differ from the switches in
+        System Settings.
+      </p>
+      {error && (
+        <p role="alert" className="mt-3 text-body text-danger">
+          {error}
+        </p>
+      )}
+    </>
+  );
+}

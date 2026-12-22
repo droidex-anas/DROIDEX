@@ -35,6 +35,7 @@ function readBuildMetadata() {
       sentryDsn: process.env.SENTRY_DSN || '',
       sparkleFeedUrl: process.env.SPARKLE_FEED_URL || '',
       updateInstallMode: 'sparkle',
+      hasStableSignature: false,
       datadog: readDatadogMetadata(process.env),
     };
   }
@@ -44,6 +45,7 @@ function readBuildMetadata() {
       sentryDsn: typeof metadata.sentryDsn === 'string' ? metadata.sentryDsn : '',
       sparkleFeedUrl: typeof metadata.sparkleFeedUrl === 'string' ? metadata.sparkleFeedUrl : '',
       updateInstallMode: metadata.updateInstallMode === 'automatic' ? 'automatic' : 'sparkle',
+      hasStableSignature: metadata.hasStableSignature === true,
       datadog: readDatadogMetadata(metadata.datadog || {}),
     };
   } catch {
@@ -51,6 +53,7 @@ function readBuildMetadata() {
       sentryDsn: '',
       sparkleFeedUrl: '',
       updateInstallMode: 'sparkle',
+      hasStableSignature: false,
       datadog: readDatadogMetadata({}),
     };
   }

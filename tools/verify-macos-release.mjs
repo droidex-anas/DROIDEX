@@ -1,6 +1,7 @@
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { createHash, createPublicKey, verify } from 'node:crypto';
 import {
+  existsSync,
   mkdtempSync,
   readFileSync,
   readdirSync,
@@ -21,6 +22,7 @@ const releaseDirectory = resolve(process.argv[2] || 'release');
 const requireSignedArtifacts = process.argv.includes('--signed');
 const selfSignedIdentity = process.env.DROIDEX_SELF_SIGNED_IDENTITY;
 const signingCertificateSha256 = process.env.DROIDEX_SIGNING_CERT_SHA256;
+const previousReleasesDirectory = process.env.SPARKLE_PREVIOUS_RELEASES_DIR;
 const writeChecksums = process.argv.includes('--write-checksums');
 const packageJson = JSON.parse(readFileSync(resolve('package.json'), 'utf8'));
 const appName = 'DROIDEX.app';
@@ -276,7 +278,7 @@ function verifyFreeReleaseApp(appPath, label) {
       hashFile(leafPath, 'sha256', 'hex') === signingCertificateSha256,
       `${label} signing leaf does not match DROIDEX_SIGNING_CERT_SHA256; restore the pinned certificate`,
     );
-    const requirement = signature.match(/^designated => (.+)$/m)?.[1];
+    const requirement = designatedRequirement(signature);
     const requirementLeafSha1 = requirement?.match(
       /^identifier "app\.droidex" and certificate leaf = H"([0-9a-fA-F]{40})"$/,
     )?.[1];
@@ -287,6 +289,35 @@ function verifyFreeReleaseApp(appPath, label) {
     );
   } finally {
     rmSync(certificateDirectory, { recursive: true, force: true });
+  }
+}
+
+function designatedRequirement(signature) {
+  return signature.match(/^designated => (.+)$/m)?.[1];
+}
+
+// macOS saves an app's designated requirement with each permission the user
+// grants and checks every later build against it, so an update keeps the
+// grants only while the requirement stays the same.
+function verifyPermissionsCarryOver(appPath, architecture) {
+  if (!previousReleasesDirectory) return;
+  const readRequirement = (path) =>
+    designatedRequirement(runWithDiagnostics('/usr/bin/codesign', ['-d', '-r-', path]));
+  const requirement = readRequirement(appPath);
+  for (const tag of readdirSync(previousReleasesDirectory)) {
+    const archive = join(previousReleasesDirectory, tag, `droidex-${architecture}.zip`);
+    if (!existsSync(archive)) continue;
+    const directory = mkdtempSync(join(tmpdir(), 'droidex-previous-'));
+    try {
+      run('/usr/bin/ditto', ['-x', '-k', archive, directory]);
+      assert(
+        readRequirement(join(directory, appName)) === requirement,
+        `updating from ${tag} (${architecture}) would lose the user's macOS permissions: the designated requirement changed`,
+      );
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+    process.stdout.write(`${architecture}: macOS permissions carry over from ${tag}.\n`);
   }
 }
 
@@ -630,6 +661,7 @@ for (const architecture of architectures) {
   if (requireSignedArtifacts) verifyDeveloperIdApp(appPath, `${name} staged app`);
   else verifyFreeReleaseApp(appPath, `${name} staged app`);
   await verifyLockedRuntime(appPath, `${name} staged app`);
+  if (process.env.DROIDEX_ALLOW_AD_HOC_RELEASE !== 'true') verifyPermissionsCarryOver(appPath, name);
 }
 
 for (const architecture of architectures) {
