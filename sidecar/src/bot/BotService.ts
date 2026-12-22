@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import {
   BOT_HOME_SETTING_FIELDS,
+  BOT_MEMORY_LIMIT,
   type BotCommand,
   type BotDecisionChoice,
   type BotEvent,
@@ -40,8 +41,16 @@ import {
   type CallbackOutcome,
 } from './decisions.js';
 import { recentMessages } from './homeCheckpoint.js';
-import { addDivider, addHomeMessage, markDelivery } from './homeConversation.js';
+import { editedMemory, forget, remember } from './botMemory.js';
+import {
+  addDivider,
+  addHomeMessage,
+  markDelivery,
+  reactToBot,
+  reactToUser,
+} from './homeConversation.js';
 import { activePrWatch, addPrWatch, closePrWatch } from './prWatchRecord.js';
+import { localTime, nextOccurrence, reminderRows } from './reminders.js';
 import { addEvent, recordStatusChanges, showEvent } from './timeline.js';
 import { activityDetail, activityRow, activityRows } from './views.js';
 import type { ArtifactOrigin } from './evidenceSchema.js';
@@ -369,9 +378,11 @@ function snapshotFields(bot: BotRecord) {
     paused: bot.paused,
     profile: bot.profile,
     instructions: bot.instructions,
+    memory: bot.memory,
     home: bot.home,
     delegation: bot.delegation,
     rules: bot.rules,
+    reminders: reminderRows(bot),
   };
 }
 
@@ -686,6 +697,48 @@ export class BotService {
       instructions.revision += 1;
     });
     return seq;
+  }
+
+  /** The user's own edit of what Bot remembers. Home hears of it with its next turn, as of any setting. */
+  async updateMemory(
+    expectedRevision: number,
+    edits: readonly { id?: string; text: string }[],
+  ): Promise<number> {
+    const { seq } = await this.mutate(({ memory }) => {
+      checkRevision(expectedRevision, { revision: memory.revision });
+      const items = editedMemory(memory, edits, Date.now());
+      if (!items)
+        throw new BotMutationError(
+          'invalid',
+          `Everything Bot remembers must fit in ${String(BOT_MEMORY_LIMIT)} characters.`,
+        );
+      if (new Set(items.map(({ id }) => id)).size !== items.length)
+        throw new BotMutationError('invalid', 'Each memory must have a distinct ID.');
+      memory.items = items;
+      memory.revision += 1;
+      memory.userRevision += 1;
+    });
+    return seq;
+  }
+
+  /** Home's own note. Returns its id. */
+  async remember(
+    text: string,
+    id: string | undefined,
+    requireCurrent: () => void,
+  ): Promise<string> {
+    const { value } = await this.mutate(({ memory }) => {
+      requireCurrent();
+      return remember(memory, text, id, Date.now());
+    });
+    return value;
+  }
+
+  async forget(id: string, requireCurrent: () => void): Promise<void> {
+    await this.mutate(({ memory }) => {
+      requireCurrent();
+      forget(memory, id);
+    });
   }
 
   async updateDelegation(
@@ -1445,6 +1498,27 @@ export class BotService {
     });
   }
 
+  /** Bot's reaction to a message the user sent. */
+  async reactToUser(
+    messageId: string,
+    reaction: string,
+    requireCurrent: () => void,
+  ): Promise<void> {
+    await this.mutate((draft) => {
+      requireCurrent();
+      reactToUser(draft, messageId, reaction);
+    });
+  }
+
+  /** The user's reaction to a message Bot wrote. */
+  async reactToBot(messageId: string, reaction: string | null): Promise<number> {
+    const { seq } = await this.mutate((draft) => {
+      if (!reactToBot(draft, messageId, reaction, Date.now()))
+        throw new BotMutationError('not-found', 'That is not a message Bot wrote.');
+    });
+    return seq;
+  }
+
   /** Stores a background update, replacing an unclaimed one with the same key, and opens a short coalescing window. */
   async queueInboxItem(
     item: Omit<BotInboxItem, 'id' | 'at'>,
@@ -1630,8 +1704,9 @@ export class BotService {
   ): Promise<void> {
     await this.mutate((draft) => {
       requireCurrent?.();
-      if (!isOpenCommitment(findCommitment(draft, watch.commitmentId)))
-        throw new BotMutationError('refused', `${watch.commitmentId} is no longer open.`);
+      const { commitmentId } = watch;
+      if (commitmentId && !isOpenCommitment(findCommitment(draft, commitmentId)))
+        throw new BotMutationError('refused', `${commitmentId} is no longer open.`);
       draft.watches.push(structuredClone(watch));
     });
   }
@@ -1656,6 +1731,20 @@ export class BotService {
       return watch;
     });
     return value;
+  }
+
+  /** The user takes a reminder away. */
+  async cancelReminder(watchId: string): Promise<number> {
+    const { seq } = await this.mutate((draft) => {
+      const watch = draft.watches.find((item) => item.watchId === watchId);
+      if (watch?.kind !== 'time' || watch.state !== 'active')
+        throw new BotMutationError('not-found', 'That reminder is no longer set.');
+      watch.state = 'cancelled';
+      const { commitmentId, reason } = watch;
+      const text = `The user removed your reminder "${reason}". Set it again only if they ask.`;
+      tellHome(draft, watchId, text, Date.now(), commitmentId);
+    });
+    return seq;
   }
 
   /** Changes a PR watch while it is live. Undefined when it has ended. */
@@ -1686,16 +1775,17 @@ export class BotService {
           continue;
         }
         if (watch.at > now) continue;
-        watch.state = 'fired';
-        const { watchId, commitmentId, reason } = watch;
+        const { watchId, commitmentId, reason, at, repeat } = watch;
+        if (repeat) watch.at = nextOccurrence(at, repeat, now);
+        else watch.state = 'fired';
         queueForHome(
           draft,
           {
             id: randomUUID(),
             source: 'timer',
-            commitmentId,
+            ...(commitmentId && { commitmentId }),
             key: `watch:${watchId}`,
-            text: `Time watch ${watchId} is due: ${reason}`,
+            text: `Your reminder ${watchId} was due ${localTime(at)}: ${reason}`,
             at: now,
           },
           now,

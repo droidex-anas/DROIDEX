@@ -107,6 +107,8 @@ const snapshot = {
   paused: false,
   profile: { name: 'Scout', revision: 1 },
   instructions: { text: 'Prefer small PRs.', limit: 4_000, revision: 3 },
+  memory: { items: [{ id: 'm_1', text: 'Reviews happen on Fridays.', at: 4 }], revision: 2 },
+  reminders: [{ id: 'w_1', at: 9, repeat: 'weekdays', text: 'Morning summary' }],
   home: {
     generation: 2,
     activeAppSessionId: 'home-1',
@@ -152,6 +154,7 @@ const commands: Record<BotCommand['type'], object> = {
   'bot.home.read': { before: 'cursor-1' },
   'bot.home.send': { text: 'Fix the auth test, review PR 904, draft release notes.' },
   'bot.home.stop': {},
+  'bot.home.react': { messageId: 'm_4', reaction: '❤️' },
   'bot.home.updateSettings': {
     expectedGeneration: 2,
     expectedRevision: 5,
@@ -164,6 +167,11 @@ const commands: Record<BotCommand['type'], object> = {
   'bot.files.open': { ref: { kind: 'library', artifactId: 'a1', version: 2 } },
   'bot.profile.update': { expectedRevision: 1, changes: { name: 'Scout', personality: null } },
   'bot.instructions.update': { expectedRevision: 3, text: '' },
+  'bot.memory.update': {
+    expectedRevision: 2,
+    items: [{ id: 'm_1', text: 'Fridays.' }, { text: 'x' }],
+  },
+  'bot.reminder.cancel': { reminderId: 'w_1' },
   'bot.delegation.update': {
     expectedRevision: 1,
     delegation,
@@ -184,7 +192,14 @@ const replies: Record<BotServerEvent['type'], object> = {
   'bot.home.page': {
     requestId: 'r1',
     messages: [
-      { kind: 'user', id: 'm_1', at: 1, text: 'Fix the auth test', delivery: 'delivered' },
+      {
+        kind: 'user',
+        id: 'm_1',
+        at: 1,
+        text: 'Fix the auth test',
+        delivery: 'delivered',
+        reaction: '👍',
+      },
       { kind: 'divider', id: 'm_3', at: 2, segment: 'home-1', settings },
       { kind: 'bot', id: 'm_4', at: 3, text: 'On it.', segment: 'home-1' },
     ],

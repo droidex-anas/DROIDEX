@@ -7,6 +7,7 @@ import {
   BOT_DEPTHS,
   BOT_INSTRUCTIONS_LIMIT,
   BOT_RECEIPT_STATES,
+  BOT_REMINDER_REPEATS,
   BOT_TIMELINE_KINDS,
   type BotDecisionView,
 } from '@droidex/protocol';
@@ -275,8 +276,11 @@ const timeWatchSchema = z
   .object({
     watchId: z.string().min(1),
     kind: z.literal('time'),
-    commitmentId: z.string().regex(BOT_COMMITMENT_ID),
+    /** Absent for a reminder to the user, which serves no commitment. */
+    commitmentId: z.string().regex(BOT_COMMITMENT_ID).optional(),
     at: counter,
+    /** It comes back at the same local time, until it is cancelled. */
+    repeat: z.enum(BOT_REMINDER_REPEATS).optional(),
     reason: z.string().min(1),
     state: z.enum(['active', 'fired', 'cancelled', 'ended']),
     createdAt: counter,
@@ -367,6 +371,7 @@ const recordSchema = botSnapshotSchema
     decisions: true,
     quota: true,
     customize: true,
+    reminders: true,
   })
   .extend({
     seq: counter,
@@ -374,7 +379,11 @@ const recordSchema = botSnapshotSchema
     commitments: z.array(commitmentSchema),
     decisions: z.array(decisionSchema),
     intents: z.array(intentSchema),
-    // Stores written before one of these four existed load with none.
+    /** `userRevision` counts the user's own edits, which a running Home has not seen. */
+    memory: botSnapshotSchema.shape.memory
+      .extend({ userRevision: counter })
+      .default({ items: [], revision: 0, userRevision: 0 }),
+    // Stores written before memory or one of these four existed load with none.
     grants: z.array(grantSchema).default([]),
     watches: z.array(watchSchema).default([]),
     timeline: z.array(timelineEventSchema).default([]),
@@ -419,6 +428,7 @@ export function newBotRecord(): BotRecord {
     paused: false,
     profile: { revision: 0 },
     instructions: { revision: 0, text: '', limit: BOT_INSTRUCTIONS_LIMIT },
+    memory: { items: [], revision: 0, userRevision: 0 },
     home: { generation: 0, settingsRevision: 0, busy: false, queued: [] },
     delegation: {
       revision: 0,

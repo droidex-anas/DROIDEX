@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
-import type { BotEvidenceKind } from '@droidex/protocol';
+import { isBotReaction, type BotEvidenceKind } from '@droidex/protocol';
 import { canonicalPrRepo } from '../pullRequests/prRepo.js';
 import type { BotToolHandler } from './botMcpServer.js';
 import type { BotRouteInput } from './botRouter.js';
@@ -29,9 +29,12 @@ export interface HomeToolContext extends EvidenceSources {
   requireCurrent: () => void;
   /**
    * The Home turn calling: its delivery, so a call the model repeats in that
-   * turn is one effect, and the user message it answers.
+   * turn is one effect, the user's messages it answers, if any, and the one a
+   * new commitment comes from.
    */
-  turn: () => { deliveryId: string; sourceMessageId?: string } | undefined;
+  turn: () =>
+    | { deliveryId: string; messageIds?: readonly string[]; sourceMessageId?: string }
+    | undefined;
 }
 
 interface CriterionInput {
@@ -93,8 +96,30 @@ export function homeToolHandlers(context: HomeToolContext): Record<string, BotTo
     pr_status: (input) => readPrStatusTool(context, input as unknown as { pr: string }),
     watch_set: (input) => setWatchTool(context, input as unknown as WatchSetInput),
     watch_cancel: (input) => cancelWatchTool(context, input as unknown as { watchId: string }),
+    react: (input) => react(context, input as { emoji: string }),
+    memory_list: () => {
+      context.requireCurrent();
+      return Promise.resolve(context.service.peek(({ memory }) => memory.items));
+    },
+    memory_save: async (input) => {
+      const { text, id } = input as { text: string; id?: string };
+      return { id: await context.service.remember(text, id, context.requireCurrent) };
+    },
+    memory_forget: async (input) => {
+      const { id } = input as { id: string };
+      await context.service.forget(id, context.requireCurrent);
+      return { id, forgotten: true };
+    },
     ask_user: (input) => askUser(context, input as unknown as AskUserInput),
   };
+}
+
+async function react(context: HomeToolContext, { emoji }: { emoji: string }) {
+  if (!isBotReaction(emoji)) throw new Error('React with exactly one emoji.');
+  const messageId = context.turn()?.messageIds?.at(-1);
+  if (!messageId) throw new Error('This turn answers no message from the user.');
+  await context.service.reactToUser(messageId, emoji, context.requireCurrent);
+  return { reacted: emoji };
 }
 
 function itemTurn(context: HomeToolContext, requireRuntime?: () => void) {

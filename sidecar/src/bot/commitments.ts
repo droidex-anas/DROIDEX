@@ -73,6 +73,12 @@ export function isControlNotice({ key }: Pick<BotInboxItem, 'key'>): boolean {
   return key?.startsWith(controlKey('')) ?? false;
 }
 
+/** Takes back what the user did before Home heard of it. */
+export function withdrawNotice(draft: BotRecord, subject: string): void {
+  const claimed = new Set(draft.delivery?.itemIds);
+  draft.inbox = draft.inbox.filter(({ id, key }) => key !== controlKey(subject) || claimed.has(id));
+}
+
 /** Tells Home what the user did with a control, the latest one per subject. */
 export function tellHome(
   draft: BotRecord,

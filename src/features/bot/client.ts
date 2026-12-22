@@ -210,9 +210,11 @@ function applyChangedFields(snapshot: BotSnapshot, changes: BotChangedFields): B
   if (changes.paused !== undefined) next.paused = changes.paused;
   if (changes.profile !== undefined) next.profile = changes.profile;
   if (changes.instructions !== undefined) next.instructions = changes.instructions;
+  if (changes.memory !== undefined) next.memory = changes.memory;
   if (changes.home !== undefined) next.home = changes.home;
   if (changes.delegation !== undefined) next.delegation = changes.delegation;
   if (changes.rules !== undefined) next.rules = changes.rules;
+  if (changes.reminders !== undefined) next.reminders = changes.reminders;
   if (changes.quota !== undefined) next.quota = changes.quota;
   if (changes.customize !== undefined) next.customize = changes.customize;
   return next;
@@ -674,6 +676,12 @@ export class BotClient {
     return this.sendResultCommand('bot.home.stop', {});
   }
 
+  reactToMessage(
+    input: CommandInput<'bot.home.react'>,
+  ): Promise<BotCommandOutcome<{ seq: number }>> {
+    return this.sendResultCommand('bot.home.react', input);
+  }
+
   async updateHomeSettings(
     input: CommandInput<'bot.home.updateSettings'>,
   ): Promise<BotCommandOutcome<BotHomeSettingsReceipt>> {
@@ -803,6 +811,16 @@ export class BotClient {
     input: CommandInput<'bot.instructions.update'>,
   ): Promise<BotCommandOutcome<{ seq: number }>> {
     return this.sendResultCommand('bot.instructions.update', input);
+  }
+
+  updateMemory(
+    input: CommandInput<'bot.memory.update'>,
+  ): Promise<BotCommandOutcome<{ seq: number }>> {
+    return this.sendResultCommand('bot.memory.update', input);
+  }
+
+  cancelReminder(reminderId: string): Promise<BotCommandOutcome<{ seq: number }>> {
+    return this.sendResultCommand('bot.reminder.cancel', { reminderId });
   }
 
   updateDelegation(

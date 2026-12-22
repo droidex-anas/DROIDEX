@@ -35,6 +35,14 @@ const noNativeRequests = {
   answerQuestion: () => Promise.resolve(false),
 };
 
+const REMINDER = {
+  watchId: 'w_stretch',
+  kind: 'time',
+  reason: 'Stretch',
+  state: 'active',
+  createdAt: 1,
+} as const;
+
 /** Bot behind the production bridge server, with one running writer on commitment c_1. */
 async function bridgedBot(t: TestContext) {
   const h = await setupWatchHarness(t, undefined, true);
@@ -155,6 +163,9 @@ test('every bot.* command is answered over the bridge, and the commits behind th
   const page = await ask({ type: 'bot.home.read' }, 'bot.home.page');
   assert.ok(page.messages.some((message) => message.kind === 'user' && message.id === messageId));
   await commit({ type: 'bot.home.stop' });
+  await h.service.recordHomeReply(snapshot.home.activeAppSessionId ?? '', 'All quiet.');
+  const said = h.runtime.homeMessages().messages.at(-1)?.id ?? '';
+  await commit({ type: 'bot.home.react', messageId: said, reaction: '👍' });
   const settings = await ask(
     {
       type: 'bot.home.updateSettings',
@@ -178,6 +189,9 @@ test('every bot.* command is answered over the bridge, and the commits behind th
   await ask({ type: 'bot.files.list' }, 'bot.files.rows');
   await commit({ type: 'bot.profile.update', expectedRevision: 0, changes: { name: 'Scout' } });
   await commit({ type: 'bot.instructions.update', expectedRevision: 0, text: 'Small PRs.' });
+  await commit({ type: 'bot.memory.update', expectedRevision: 0, items: [{ text: 'Night owl.' }] });
+  await h.service.addTimeWatch({ ...REMINDER, at: Date.now() + 60_000 });
+  await commit({ type: 'bot.reminder.cancel', reminderId: REMINDER.watchId });
   const { revision: expectedRevision, ...delegation } = snapshot.delegation;
   await commit({
     type: 'bot.delegation.update',
@@ -354,7 +368,11 @@ test('no command sent again after a restart changes what Bot saved', async (t) =
     commitmentId: 'c_1',
     subject: { kind: 'user-choice', question: 'Which base?', options: ['main', 'next'] },
   });
-  const { home, delegation, profile, instructions, rules } = h.service.readRecord();
+  await h.service.recordHomeReply(h.homeId, 'All quiet.');
+  await h.service.addTimeWatch({ ...REMINDER, at: Date.now() + 60_000 });
+  const { home, delegation, profile, instructions, memory, rules, conversation } =
+    h.service.readRecord();
+  const messageId = conversation.at(-1)?.id ?? '';
   const { revision: expectedRevision, ...grants } = delegation;
   const revision = () => h.runtime.commitment('c_1').detail.revision;
   const commitment = () => ({ commitmentId: 'c_1', revision: revision() });
@@ -363,6 +381,13 @@ test('no command sent again after a restart changes what Bot saved', async (t) =
     () => ({ type: 'bot.open' }),
     () => ({ type: 'bot.home.send', text: 'Ship it' }),
     () => ({ type: 'bot.home.stop' }),
+    () => ({ type: 'bot.home.react', messageId, reaction: '👍' }),
+    () => ({ type: 'bot.reminder.cancel', reminderId: REMINDER.watchId }),
+    () => ({
+      type: 'bot.memory.update',
+      expectedRevision: memory.revision,
+      items: [{ text: 'Night owl.' }],
+    }),
     () => ({
       type: 'bot.home.updateSettings',
       expectedGeneration: home.generation,

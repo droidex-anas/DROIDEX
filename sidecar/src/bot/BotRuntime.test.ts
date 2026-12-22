@@ -23,6 +23,7 @@ import {
 import { botToolSet, startBotSessionMcp } from './botMcpServer.js';
 import { BotRuntime, sessionManagerHomeHost, type BotHomeHost } from './BotRuntime.js';
 import { BotService } from './BotService.js';
+import { withoutClock } from './watchesTestSupport.js';
 
 const catalog: ProviderStatus[] = [
   {
@@ -115,7 +116,8 @@ function fakeHost(
   let reconciliation: DeliveryReconciliation = 'unknown';
   const accept = (appSessionId: string, prompt: string, deliveryId: string) => {
     const settled = new Promise<void>((resolve) => {
-      turns.push({ appSessionId, prompt, deliveryId, end: resolve });
+      assert.match(prompt, /^<droidex>\nIt is \w+, \d+ \w+ \d{4} at \d\d:\d\d \(/);
+      turns.push({ appSessionId, prompt: withoutClock(prompt), deliveryId, end: resolve });
     });
     progressed();
     return Promise.resolve<AutomationDeliveryReceipt>({ status: 'accepted', settled });
@@ -513,7 +515,7 @@ test('a hand-over whose arrival cannot be confirmed is kept and never resent', a
   const { host, turns, reconcileAs } = fakeHost(new Set([segment]));
   const deliver = host.deliver;
   t.mock.method(host, 'deliver', (...args: Parameters<BotHomeHost['deliver']>) =>
-    args[1] === 'Deploy the fix' || args[1].includes('The deploy child reported done.')
+    args[1].endsWith('Deploy the fix') || args[1].includes('The deploy child reported done.')
       ? Promise.resolve({ status: 'unknown', error: 'runtime exited' })
       : deliver(...args),
   );

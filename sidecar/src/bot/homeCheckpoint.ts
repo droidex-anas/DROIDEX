@@ -7,6 +7,7 @@ import {
   type BotRecord,
 } from './botStore.js';
 import { asked, awaitsUser } from './decisions.js';
+import { localTime } from './reminders.js';
 
 const CHECKPOINT_MESSAGE_CHARS = 8_000;
 /** What the recorded state may take beside the user's messages, and any one entry of it. */
@@ -142,9 +143,11 @@ function watchEntries(bot: BotRecord, withheld: ReadonlySet<string>): string[] {
     const subject =
       watch.kind === 'pr'
         ? `${watch.pr} at head ${watch.lastHead ?? 'not read yet'}, checks ${watch.lastCheckStatus ?? 'not read yet'}`
-        : `due ${new Date(watch.at).toISOString()}`;
-    const reason = withheld.has(watch.commitmentId) ? 'Reason left out.' : watch.reason;
-    return [`- ${watch.watchId} for ${watch.commitmentId}: ${subject}. ${reason}`];
+        : `due ${localTime(watch.at)}${watch.repeat ? `, ${watch.repeat}` : ''}`;
+    const { commitmentId } = watch;
+    const reason = commitmentId && withheld.has(commitmentId) ? 'Reason left out.' : watch.reason;
+    const owner = commitmentId ? ` for ${commitmentId}` : '';
+    return [`- ${watch.watchId}${owner}: ${subject}. ${reason}`];
   });
 }
 

@@ -3,8 +3,14 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
-import type { BotEvent, BotHomeMessage, TranscriptEvent } from '@droidex/protocol';
+import {
+  BOT_MEMORY_ITEM_LIMIT,
+  type BotEvent,
+  type BotHomeMessage,
+  type TranscriptEvent,
+} from '@droidex/protocol';
 import type { AutomationDeliveryReceipt } from '../automations/types.js';
+import { homeGuidance } from './botGuidance.js';
 import { botToolSet } from './botMcpServer.js';
 import { createBotCommandHandler } from './bridge.js';
 import { BotRuntime } from './BotRuntime.js';
@@ -109,6 +115,66 @@ test('Home streams become whole messages in the conversation, which survives a r
 
   const reopened = await h.open();
   assert.deepEqual(new BotRuntime(reopened, h.host).homeMessages().messages, messages);
+});
+
+test('Bot and the user react to each other, and a reaction taken back in time is never heard', async (t) => {
+  const h = await talking(t);
+  const { handlers } = h.runtime.serve(h.segment, 'home');
+  const reactions = () =>
+    h.runtime
+      .homeMessages()
+      .messages.flatMap((message) => ('reaction' in message ? [message.reaction] : []));
+  await h.runtime.send('Thanks!');
+  await h.waitFor(() => h.delivered.length === 2);
+  await assert.rejects(Promise.resolve(handlers.react?.({ emoji: 'nice' })), /one emoji/);
+  await handlers.react?.({ emoji: '❤️' });
+  h.say({ text: 'Shall I draft the notes too?' });
+  h.endTurn();
+  await h.waitFor(() => !h.service.snapshot().home.busy);
+
+  const id = h.runtime.homeMessages().messages.at(-1)?.id ?? '';
+  await h.service.reactToBot(id, '👎');
+  await h.service.reactToBot(id, null);
+  assert.deepEqual(h.service.readRecord().inbox, []);
+  await h.service.reactToBot(id, '👍');
+  assert.deepEqual(reactions(), ['❤️', '👍']);
+  await assert.rejects(Promise.resolve(handlers.react?.({ emoji: '👀' })), /answers no message/);
+  await assert.rejects(h.service.reactToBot('gone', '👍'), { code: 'not-found' });
+  await h.runtime.send('And tag it');
+  await h.waitFor(() => h.delivered.length === 3);
+  assert.match(
+    h.delivered[2].prompt,
+    /reacted 👍 to your message "Shall I draft the notes too\?"[\s\S]*And tag it$/,
+  );
+  h.endTurn();
+});
+
+test('what Bot remembers leads every later Home, and the user has the last word on it', async (t) => {
+  const h = await talking(t);
+  const { handlers } = h.runtime.serve(h.segment, 'home');
+  const { id } = (await handlers.memory_save?.({ text: 'Likes short answers.' })) as { id: string };
+  await handlers.memory_save?.({ id, text: 'Likes short, blunt answers.' });
+  const guide = () => homeGuidance(h.service.readRecord());
+  assert.match(guide(), /Likes short, blunt answers\./);
+  assert.doesNotMatch(guide(), /Likes short answers\./);
+  await h.runtime.send('Hi');
+  await h.waitFor(() => h.delivered.length === 2);
+  assert.equal(h.delivered[1].prompt, 'Hi');
+  h.endTurn();
+
+  const { memory } = h.service.snapshot();
+  await h.service.updateMemory(memory.revision, [{ id, text: 'Likes long answers.' }]);
+  await h.runtime.send('Hi again');
+  await h.waitFor(() => h.delivered.length === 3);
+  assert.match(h.delivered[2].prompt, /Likes long answers/);
+  await assert.rejects(h.service.updateMemory(memory.revision, []), { code: 'stale' });
+
+  const full = Array.from({ length: 24 }, (_, index) => ({
+    text: String(index).padEnd(BOT_MEMORY_ITEM_LIMIT, '.'),
+  }));
+  await h.service.updateMemory(memory.revision + 1, full);
+  await assert.rejects(Promise.resolve(handlers.memory_save?.({ text: 'More' })), /memory is full/);
+  h.endTurn();
 });
 
 test('older pages join the newest without a gap or a repeat, and an unknown cursor is refused', async (t) => {

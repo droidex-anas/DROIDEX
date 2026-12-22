@@ -30,6 +30,7 @@ import type { SessionManager } from '../SessionManager.js';
 import { botToolSet, type BotSessionServe } from './botMcpServer.js';
 import {
   childGuidance,
+  fromDroidex,
   homeGuidance,
   inboxDigest,
   settingsKey,
@@ -66,6 +67,7 @@ import {
   newHomeSegment,
   type HomeLoginStatus,
 } from './homeSwitch.js';
+import { localTime } from './reminders.js';
 import { activityDetail, activityRows, fileRows, openFile } from './views.js';
 import { BotWatches, type BotPrWatchService, type BotWatchOptions } from './watches.js';
 
@@ -944,13 +946,15 @@ export class BotRuntime {
   }
 
   /**
-   * Leads a turn with what its runtime does not know. One that resumes is given
+   * Leads a turn with what its runtime does not know: the time, since Home's
+   * conversation spans days, and changed settings. One that resumes is given
    * the current settings; a live one launched on older ones is told. A segment
    * that replaced another first hears the checkpoint.
    */
   private withContext(bot: BotRecord, segment: string, text: string): string {
     const launched = this.host.isLive(segment) ? this.launchedWith.get(segment) : undefined;
     return [
+      fromDroidex(`It is ${localTime(Date.now())}.`),
       launched !== undefined && launched !== settingsKey(bot) ? settingsNotice(bot) : undefined,
       bot.handoffTo === segment ? homeCheckpoint(bot) : undefined,
       text,

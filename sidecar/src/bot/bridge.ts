@@ -94,6 +94,8 @@ async function run({ runtime, service }: OpenBot, command: BotCommand): Promise<
       };
     case 'bot.home.stop':
       return committed(runtime.stopHome(requestId));
+    case 'bot.home.react':
+      return committed(service.reactToBot(command.messageId, command.reaction));
     case 'bot.home.updateSettings':
       return { type: 'bot.home.settings', ...(await runtime.updateHomeSettings(command)) };
     case 'bot.activity.list':
@@ -112,6 +114,10 @@ async function run({ runtime, service }: OpenBot, command: BotCommand): Promise<
       return committed(service.updateProfile(command.expectedRevision, command.changes));
     case 'bot.instructions.update':
       return committed(service.updateInstructions(command.expectedRevision, command.text));
+    case 'bot.memory.update':
+      return committed(service.updateMemory(command.expectedRevision, command.items));
+    case 'bot.reminder.cancel':
+      return committed(service.cancelReminder(command.reminderId));
     case 'bot.delegation.update':
       return committed(runtime.updateDelegation(command.expectedRevision, command.delegation));
     case 'bot.rules.update':
