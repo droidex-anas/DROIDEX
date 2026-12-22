@@ -38,6 +38,7 @@ import {
   singleShellCommand,
   type ApprovalGate,
 } from './gateApproval.js';
+import { pullRequestMergeTarget } from './gateNet.js';
 import { classifyHarnessFailure, type HarnessFailure } from './harnessFailures.js';
 import { launchWorker, staleReason, workerModel, type LeadToolPort } from './leadTools.js';
 import { parsePortRange, portRangeEnv, PortRanges, type PortRange } from './portRanges.js';
@@ -704,6 +705,12 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
     const pending = () =>
       this.currentAssignment(appSessionId, assignmentId, true) &&
       interactions.pendingApprovals(appSessionId).includes(approval);
+    const merge = gate !== 'unreadable' && gate.kind === 'merge-to-main';
+    const otherBranch = merge ? this.mergesIntoOtherBranch(approval) : undefined;
+    if (otherBranch && (await otherBranch)) {
+      if (pending()) await interactions.respondToApproval(appSessionId, requestId, 'proceed_once');
+      return;
+    }
     for (let attempt = 0; pending(); attempt++) {
       try {
         await this.projects.openPromptGate(projectId, taskId, task, requestId, gate, summary);
@@ -718,6 +725,31 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
         await delay(25 * (attempt + 1));
       }
     }
+  }
+
+  /**
+   * Whether a lone `gh pr merge` targets a branch other than `main`, `master` or
+   * the repository's default, such as the Project's integration branch, so it
+   * needs no user. Undefined when there is nothing to look up, so every other
+   * gate opens at once.
+   */
+  private mergesIntoOtherBranch(approval: ProviderApprovalRequest): Promise<boolean> | undefined {
+    const { appSessionId } = approval.request;
+    const worker = this.findWorker(appSessionId);
+    const provider = this.sessions.get(appSessionId)?.provider;
+    if (!worker || !provider) return;
+    const command = singleShellCommand(approval, { worktree: worker.worktree, provider });
+    const target = command && pullRequestMergeTarget(command);
+    const defaultBranch = this.defaultBranches.get(worker.cwd);
+    if (!target || !defaultBranch) return;
+    return this.pullRequests.view(target, worker.worktree).then(
+      (pr) => {
+        const base = pr.status === 'ok' && 'baseRefName' in pr ? pr.baseRefName : undefined;
+        return !!base && ![defaultBranch, 'main', 'master'].includes(base);
+      },
+      // A failed lookup leaves the merge with the user.
+      () => false,
+    );
   }
 
   private wakeForWorkerPrompt(appSessionId: string, requestId: string, text: string): void {

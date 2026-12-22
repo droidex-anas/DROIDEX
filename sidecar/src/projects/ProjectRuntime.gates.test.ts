@@ -90,6 +90,26 @@ test('a worker step no gate holds runs once without waking the lead', async (t) 
   assert.deepEqual(record().waiting, []);
 });
 
+test('a worker merges into a non-default branch on its own but a merge into the default branch waits', async (t) => {
+  const { runtime, record, ask, flush } = await gateWorker(t);
+  const bases: Record<string, string> = { '7': 'project/integration', '8': 'trunk' };
+  t.mock.method(runtime['pullRequests'], 'view', (target: string) =>
+    Promise.resolve({
+      status: 'ok',
+      state: 'OPEN',
+      checks: 'passed',
+      review: '',
+      baseRefName: bases[target],
+    }),
+  );
+  const integration = ask('integration', 'gh pr merge 7 --squash');
+  void ask('main', 'gh pr merge 8 --squash');
+  while (!record().waiting.length) await flush();
+  assert.equal(record().waiting.length, 1);
+  assert.match(record().waiting[0].text, /gh pr merge 8/);
+  assert.equal(await integration, 'proceed_once');
+});
+
 test('only the user can answer gated and opaque prompts, including pushes to origin HEAD', async (t) => {
   const { call, record, ask, flush, answer, runtime, id } = await gateWorker(t);
   for (const [kind, command, decision] of [
