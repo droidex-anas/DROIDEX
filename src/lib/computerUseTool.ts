@@ -10,7 +10,7 @@ type Verbs = [done: string, live: string, base: string];
 
 const STEPS: Record<string, Verbs> = {
   apps: ['Listed open apps', 'Listing open apps', 'list open apps'],
-  propose: ['Suggested a level for', 'Suggesting a level for', 'suggest a level for'],
+  request_access: ['Asked for access to', 'Asking for access to', 'ask for access to'],
   read: ['Read', 'Reading', 'read'],
   screenshot: ['Took a screenshot of', 'Taking a screenshot of', 'take a screenshot of'],
   launch: ['Opened', 'Opening', 'open'],
@@ -23,10 +23,10 @@ const STEPS: Record<string, Verbs> = {
   press: ['Pressed a key in', 'Pressing a key in', 'press a key in'],
 };
 
-/** Whether a call only listed apps or suggested a level, and so worked in none. */
+/** Whether a call only listed apps or asked for access, and so worked in none. */
 export function isInNoApp(args: unknown): boolean {
   if (!args || typeof args !== 'object' || !('action' in args)) return false;
-  return args.action === 'apps' || args.action === 'propose';
+  return args.action === 'apps' || args.action === 'request_access';
 }
 
 // Names the app and the kind of step only: typed text may be something the

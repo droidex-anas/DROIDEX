@@ -121,6 +121,10 @@ export interface PermissionRequest {
   title: string;
   detail: string; // Concrete command, file path, or tool input.
   canAlwaysAllow: boolean;
+  /** The Mac app it is about. */
+  app?: { bundleId: string; name: string };
+  /** An Allow holds from now on, so there is no allowing once. */
+  isLasting?: boolean;
   diff?: string;
   plan?: string; // full plan/spec body (exit_spec_mode)
   options?: string[]; // custom option names offered by the tool

@@ -11,6 +11,7 @@ import type {
   ComputerUsePictureEvent,
   ComputerUseProposal,
   PermissionOutcome,
+  PermissionRequest,
 } from '@droidex/protocol';
 import { droidexUserDataDir } from '../droidexPaths.js';
 import type { ToolHandlerResult } from '../mcpToolUtils.js';
@@ -88,6 +89,20 @@ interface Target {
   bundleId: string;
 }
 
+/** What a level lets agents do, as the card that asks for it says. */
+const GRANTS: Record<ComputerUseLevel, string> = {
+  ask: 'ask first in',
+  read: 'read',
+  click: 'read and click in',
+  full: 'read, click and type in',
+};
+
+/** What a card asks, and what its answer changes before the agent hears it. */
+interface Question extends Pick<PermissionRequest, 'title' | 'detail' | 'app' | 'isLasting'> {
+  input: unknown;
+  answered: (outcome: PermissionOutcome) => Promise<void>;
+}
+
 /** One call, tied to the element it named when it was made, whatever is read later. */
 interface Step {
   app: Target;
@@ -150,16 +165,35 @@ export class ComputerUse {
     this.host.changed();
   }
 
-  /** Puts a level the agent would like in Settings, where only the user can give it. */
-  async propose(
+  /** Asks the user for a level in an app, kept for every chat. Until they answer it also waits in Settings. */
+  async requestAccess(
     chat: string,
     { app: asked, level, reason }: { app: string; level: ComputerUseLevel; reason: string },
   ): Promise<string> {
     const app = await this.resolve(asked, { installed: true });
-    if (levelAllows(this.levels.of(app.bundleId), level)) return `${app.name} already allows this.`;
+    const isAllowed = () => levelAllows(this.levels.of(app.bundleId), level);
+    if (isAllowed()) return `${app.name} already allows this.`;
     this.proposals.set(app.bundleId, { ...app, level, reason, agent: this.host.agentName(chat) });
     this.host.changed();
-    return `Suggested in DROIDEX Settings > Computer use. Until the user accepts, they are asked in the chat for each step ${app.name} does not allow yet.`;
+    const key = JSON.stringify([chat, app.bundleId, level]);
+    const card =
+      this.cards.get(key) ??
+      this.openCard(chat, key, {
+        app,
+        isLasting: true,
+        title: 'For every chat, until you change it in Settings > Computer use',
+        detail: [`Let agents ${GRANTS[level]} ${app.name}`, reason].filter(Boolean).join('\n'),
+        input: { action: 'request_access', app: app.name, level },
+        answered: async (answer) => {
+          if (answer === 'refuse') this.dismiss(app.bundleId);
+          if (answer.startsWith('proceed') && !isAllowed()) await this.setLevel({ ...app, level });
+        },
+      });
+    const outcome = await within(APPROVAL_WAIT_MS, card);
+    if (isAllowed()) return `${app.name} now allows this, in every chat.`;
+    return outcome === undefined
+      ? 'The user has not answered yet. Go on: they are asked for each step until they do.'
+      : `The user did not allow this. They are asked for each step ${app.name} does not allow.`;
   }
 
   async listForAgent(): Promise<string> {
@@ -250,7 +284,18 @@ export class ComputerUse {
     const isAllowed = () => levelAllows(this.levels.of(app.bundleId), needed);
     if (isAllowed()) return undefined;
     const key = JSON.stringify([chat, step]);
-    const card = this.cards.get(key) ?? this.openCard(chat, step, key);
+    const card =
+      this.cards.get(key) ??
+      this.openCard(chat, key, {
+        app,
+        title: `Always allow applies to ${app.name} in every chat`,
+        detail: this.describe(chat, step),
+        input: request,
+        answered: async (answer) => {
+          if (answer === 'proceed_always' && !isAllowed())
+            await this.setLevel({ ...app, level: needed });
+        },
+      });
     const outcome = await within(APPROVAL_WAIT_MS, card);
     if (outcome === undefined)
       return 'Still waiting for the user to allow this. Call again with the same arguments to keep waiting.';
@@ -264,9 +309,12 @@ export class ComputerUse {
       : 'The user allowed this once, for another call. Call again to ask them again.';
   }
 
-  /** Asks the user. The answer is kept a while for the call that repeats this step. */
-  private openCard(chat: string, step: Step, key: string): Promise<PermissionOutcome> {
-    const { app, request } = step;
+  /** Asks the user. The answer is kept a while for the call that asks the same again. */
+  private openCard(
+    chat: string,
+    key: string,
+    { input, answered, ...shown }: Question,
+  ): Promise<PermissionOutcome> {
     const requestId = nextInteractionRequestId();
     const card = this.host
       .interactionsFor(chat)
@@ -275,20 +323,16 @@ export class ComputerUse {
           appSessionId: chat,
           requestId,
           kind: 'mcp',
-          title: `Always allow applies to ${app.name} in every chat`,
-          detail: this.describe(chat, step),
           canAlwaysAllow: true,
-          raw: { toolName: COMPUTER_USE_TOOL, input: request },
+          raw: { toolName: COMPUTER_USE_TOOL, input },
+          ...shown,
         },
         confirmationType: COMPUTER_USE_CONFIRMATION,
-        // The level keeps an Always allow, so a chat's own grant must never match again.
+        // The level keeps a lasting answer, so a chat's own grant must never match again.
         signature: requestId,
       })
       .then(async (outcome) => {
-        const { level } = ACTIONS[request.action];
-        // An app may have been given more while the card was open.
-        if (outcome === 'proceed_always' && !levelAllows(this.levels.of(app.bundleId), level))
-          await this.setLevel({ ...app, level });
+        await answered(outcome);
         return outcome;
       });
     this.cards.set(key, card);

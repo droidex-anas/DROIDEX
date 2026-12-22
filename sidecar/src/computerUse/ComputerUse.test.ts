@@ -104,7 +104,7 @@ test('DROIDEX itself is refused without a card, by name or bundle ID', async (t)
   const droidex = { bundleId: 'app.droidex', name: 'DROIDEX', level: 'full' } as const;
   await assert.rejects(computerUse.setLevel(droidex), /never use/);
   await assert.rejects(
-    computerUse.propose(CHAT, { app: 'DROIDEX', level: 'full', reason: '' }),
+    computerUse.requestAccess(CHAT, { app: 'DROIDEX', level: 'full', reason: '' }),
     /never use/,
   );
   assert.deepEqual([cards, acted()], [[], []]);
@@ -133,9 +133,24 @@ test('a read names the other windows and stays with the one the agent chose', as
   await assert.rejects(read('com.apple.Notes'), /no window com\.apple\.Notes/);
 });
 
-test('a proposal waits in Settings and changes nothing until the user accepts it', async (t) => {
-  const { computerUse, cards } = setup(t);
-  await computerUse.propose(CHAT, { app: 'Notes', level: 'click', reason: 'Tidy the notes' });
+test('access the user allows is kept for every chat, and a refusal changes nothing', async (t) => {
+  const access = { app: 'Notes', level: 'click', reason: 'Tidy the notes' } as const;
+  const no = setup(t);
+  await no.computerUse.requestAccess(CHAT, access);
+  assert.deepEqual((await no.computerUse.apps()).proposed, []);
+  await no.computerUse.run(CHAT, { action: 'read', app: 'Notes' });
+  assert.equal(no.cards.length, 2);
+
+  const yes = setup(t, 'proceed_always');
+  await yes.computerUse.requestAccess(CHAT, access);
+  await yes.computerUse.run('chat-2', { action: 'read', app: 'Notes' });
+  await yes.computerUse.run('chat-2', { action: 'click', app: 'Notes', ref: 'e1' });
+  assert.deepEqual(yes.cards, ['Let agents read and click in Notes\nTidy the notes']);
+});
+
+test('access asked for in a stopped turn waits in Settings', async (t) => {
+  const { computerUse } = setup(t, 'cancel');
+  await computerUse.requestAccess(CHAT, { app: 'Notes', level: 'click', reason: 'Tidy the notes' });
   const [proposal] = (await computerUse.apps()).proposed;
   // Settings sends an accepted app back as it came, and nothing more is saved.
   assert.deepEqual(proposal, {
@@ -145,10 +160,6 @@ test('a proposal waits in Settings and changes nothing until the user accepts it
     reason: 'Tidy the notes',
     agent: 'Claude Code',
   });
-  await computerUse.run(CHAT, { action: 'read', app: 'Notes' });
-  assert.equal(cards.length, 1);
   await computerUse.setLevel({ bundleId: 'com.apple.Notes', name: 'Notes', level: 'click' });
-  await computerUse.run(CHAT, { action: 'read', app: 'Notes' });
-  assert.equal(cards.length, 1);
   assert.deepEqual((await computerUse.apps()).proposed, []);
 });
