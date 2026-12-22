@@ -87,6 +87,7 @@ import { SessionBrowser, type SessionBrowsers } from './SessionBrowser.js';
 import { appendSessionNotice } from './sessionNotices.js';
 import type { RequestBrowser } from './browser/desktopBrowserChannel.js';
 import { ComputerUse } from './computerUse/ComputerUse.js';
+import type { AgentDesktopFiles } from './computerUse/agentDesktop.js';
 import type { SecretsChannel } from './secrets/secretsChannel.js';
 import type { SecretToolsHost } from './secrets/secretTools.js';
 import { ChatOrganizationStore, isHidden } from './sidebar/chatOrganization.js';
@@ -299,6 +300,7 @@ export interface SessionManagerOptions {
   requestBrowser?: RequestBrowser;
   /** The desktop app's secrets channel; without one, secret tools fail. */
   secretsChannel?: SecretsChannel;
+  agentDesktop?: AgentDesktopFiles | undefined;
   /** Finds a session's Project role; without it every session opens as an ordinary chat. */
   projectTools?: ProjectSessionTools;
   prAutoFix?: PrAutoFixService;
@@ -1326,9 +1328,8 @@ export class SessionManager {
       projectFolder: (appSessionId) => this.projectFolder(appSessionId),
       emit,
     };
-    const agentDesktop = process.env.DROIDEX_AGENT_DESKTOP;
-    if (agentDesktop)
-      this.computerUse = new ComputerUse(agentDesktop, {
+    if (options.agentDesktop)
+      this.computerUse = new ComputerUse(options.agentDesktop, {
         interactionsFor: (id) => this.interactions.interactionsFor({ id }),
         agentName: (id) => this.cursorName(id),
         changed: () => {

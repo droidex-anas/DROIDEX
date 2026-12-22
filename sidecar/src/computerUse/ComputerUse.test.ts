@@ -55,7 +55,7 @@ console.log(JSON.stringify({ ok: true, data: answers[args[0]] ?? {} }));
     },
   };
   const computerUse = new ComputerUse(
-    binary,
+    { program: binary, cursors: folder },
     {
       interactionsFor: () => interactions as ProviderInteractions,
       agentName: () => 'Claude Code',

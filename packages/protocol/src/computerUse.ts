@@ -7,15 +7,9 @@ import type { SessionSummary } from './sessions.js';
 export const COMPUTER_USE_LEVELS = ['ask', 'read', 'click', 'full'] as const;
 export type ComputerUseLevel = (typeof COMPUTER_USE_LEVELS)[number];
 
-/** The arrows an agent's cursor can be over the user's apps, besides DROIDEX's own. */
-export const AGENT_CURSOR_ARROWS = {
-  lavender: { fill: '#bbccff', rim: '#111318' },
-  blue: { fill: '#4299ff', rim: '#111318' },
-  light: { fill: '#508bff', rim: '#ffffff' },
-} as const;
 /**
- * Every look, in the order that agents at work together take them. `droidex` is
- * the glowing cursor of DROIDEX's browser.
+ * The looks an agent's cursor can have over the user's apps, in the order that
+ * agents at work together take them. `droidex` is the cursor of DROIDEX's browser.
  */
 export const AGENT_CURSORS = ['droidex', 'blue', 'lavender', 'light'] as const;
 export type AgentCursorLook = (typeof AGENT_CURSORS)[number];

@@ -20,6 +20,7 @@ import { nextInteractionRequestId, type ProviderInteractions } from '../provider
 import {
   AgentDesktop,
   AgentDesktopError,
+  type AgentDesktopFiles,
   type AppWindow,
   type RunningApp,
 } from './agentDesktop.js';
@@ -147,12 +148,12 @@ export class ComputerUse {
   private readonly requests = new Map<string, ComputerUseProposal>();
 
   constructor(
-    binary: string,
+    files: AgentDesktopFiles,
     private readonly host: ComputerUseHost,
     private readonly levels = new AppLevels(),
     stateFolder = join(droidexUserDataDir(), 'computer-use'),
   ) {
-    this.desktop = new AgentDesktop(binary, stateFolder, (chat) => ({
+    this.desktop = new AgentDesktop(files, stateFolder, (chat) => ({
       name: host.agentName(chat),
       look: levels.cursor,
     }));

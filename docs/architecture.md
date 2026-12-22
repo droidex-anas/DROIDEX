@@ -272,11 +272,11 @@ the front one. It lists the app's other windows by ID.
 
 A chat's first call starts its `agent-desktop` session, which holds its snapshots
 and draws the agent's cursor. The cursor carries the harness's name, or the chat's
-title while another chat of that harness is working. It looks like the browser's
-cursor (`agentCursor.png`, drawn from `browserAgentCursorDesign.json`) unless the
-user picks one of the program's own arrows in Settings. Chats that work at the
-same time each take the next look. The session ends after five
-idle minutes or with the chat.
+title while another chat of that harness is working. Its looks are the
+pictures in `src/components/computer-use/cursors`, which Settings shows and the
+sidecar build copies: the user picks one, `droidex` (the browser's cursor) at
+first, and chats that work at the same time each take the next. The session ends
+after five idle minutes or with the chat.
 
 ### Agent screens in the chat
 

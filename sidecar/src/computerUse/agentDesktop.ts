@@ -2,9 +2,8 @@ import { execFile, type ExecFileException } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import { AGENT_CURSOR_ARROWS, AGENT_CURSORS, type AgentCursorLook } from '@droidex/protocol';
+import { AGENT_CURSORS, type AgentCursorLook } from '@droidex/protocol';
 import { z } from 'zod';
 import { childEnv } from '../childEnv.js';
 
@@ -12,12 +11,6 @@ const execFileAsync = promisify(execFile);
 const IDLE_MS = 5 * 60_000;
 const CALL_TIMEOUT_MS = 60_000;
 const CURSOR_NAME_CHARS = 60;
-// The browser's cursor (browserAgentCursorDesign.json), drawn at twice its size
-// so that it stays sharp. The build puts it beside the bundle.
-const DROIDEX_CURSOR = [
-  ...['--image', fileURLToPath(new URL('./agentCursor.png', import.meta.url))],
-  ...['--hotspot', '41.7,34.75', '--size', '0.5', '--accent', '#508bff'],
-];
 const MAX_OUTPUT_BYTES = 32 * 1024 * 1024;
 /** The long edge of a screenshot, the size models read without rescaling it. */
 const SCREENSHOT_EDGE_PX = 1568;
@@ -54,6 +47,13 @@ const appsSchema = z.object({
     }),
   ),
 });
+
+/** What DROIDEX ships for computer use. */
+export interface AgentDesktopFiles {
+  program: string;
+  /** A picture of each cursor look, all with the tip at the same place. */
+  cursors: string;
+}
 
 export class AgentDesktopError extends Error {
   constructor(
@@ -100,7 +100,7 @@ export class AgentDesktop {
   private ready?: Promise<void>;
 
   constructor(
-    private readonly binary: string,
+    private readonly files: AgentDesktopFiles,
     private readonly home: string,
     private readonly cursor: (chat: string) => { name: string; look: AgentCursorLook },
   ) {}
@@ -207,9 +207,14 @@ export class AgentDesktop {
     const look = AGENT_CURSORS[turn % AGENT_CURSORS.length];
     const cursor = `${look} ${name}`;
     if (session.cursor === cursor) return;
+    // As a picture, a cursor appears without the program's own greeting.
+    const style = [
+      ...['--image', join(this.files.cursors, `${look}.png`), '--hotspot', '41.7,34.75'],
+      ...['--size', '0.5', '--accent', '#508bff'],
+    ];
     const label = [`--label=${name.slice(0, CURSOR_NAME_CHARS)}`, '--max-words', '12'];
     try {
-      await this.exec(['cursor-overlay', 'enable', ...label, ...cursorStyle(look)], {
+      await this.exec(['cursor-overlay', 'enable', ...label, ...style], {
         session: await session.id,
       });
       session.cursor = cursor;
@@ -230,7 +235,7 @@ export class AgentDesktop {
     args: string[],
     { session, input }: { session?: string; input?: string } = {},
   ): Promise<unknown> {
-    const running = execFileAsync(this.binary, args, {
+    const running = execFileAsync(this.files.program, args, {
       env: {
         ...childEnv(),
         AGENT_DESKTOP_HOME: this.home,
@@ -250,10 +255,4 @@ export class AgentDesktop {
     if (response.ok) return response.data;
     throw new AgentDesktopError(response.error.code, response.error.message);
   }
-}
-
-function cursorStyle(look: AgentCursorLook): string[] {
-  if (look === 'droidex') return DROIDEX_CURSOR;
-  const { fill, rim } = AGENT_CURSOR_ARROWS[look];
-  return ['--size', '0.6', '--fill', fill, '--rim', rim, '--accent', fill];
 }

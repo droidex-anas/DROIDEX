@@ -1,6 +1,5 @@
-import { AGENT_CURSOR_ARROWS, AGENT_CURSORS, type AgentCursorLook } from '@droidex/protocol';
+import { AGENT_CURSORS, type AgentCursorLook } from '@droidex/protocol';
 import { setAgentCursor } from '../../lib/commands';
-import design from '../browser/browserAgentCursorDesign.json';
 import { SettingRow } from '../settingsKit';
 import { Card } from '../ui/Card';
 import { SectionHeader } from '../ui/SectionHeader';
@@ -15,7 +14,14 @@ const LABELS: Record<AgentCursorLook, string> = {
 const LOOKS = AGENT_CURSORS.map((value) => ({
   value,
   label: LABELS[value],
-  mark: <CursorMark look={value} />,
+  // The very picture the sidecar puts over the apps, with its empty edge tucked in.
+  mark: (
+    <img
+      src={new URL(`./cursors/${value}.png`, import.meta.url).href}
+      alt=""
+      className="-m-2 size-9 max-w-none"
+    />
+  ),
 }));
 
 /** How the agents' cursor looks over the user's apps. */
@@ -38,22 +44,5 @@ export function CursorLook({ value }: { value: AgentCursorLook }) {
         </SettingRow>
       </Card>
     </section>
-  );
-}
-
-function CursorMark({ look }: { look: AgentCursorLook }) {
-  const glow = design.styles.droidex;
-  const { fill, rim } =
-    look === 'droidex' ? { fill: glow.fill, rim: glow.stroke } : AGENT_CURSOR_ARROWS[look];
-  return (
-    <svg
-      viewBox={`0 0 ${String(design.viewBoxSize)} ${String(design.viewBoxSize)}`}
-      width={18}
-      height={18}
-      aria-hidden
-      style={{ filter: look === 'droidex' ? glow.iconFilter : undefined }}
-    >
-      <path d={design.path} fill={fill} stroke={rim} strokeWidth={design.strokeWidth} />
-    </svg>
   );
 }
