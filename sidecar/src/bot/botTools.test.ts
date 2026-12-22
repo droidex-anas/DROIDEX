@@ -42,11 +42,19 @@ test('item_save makes one commitment per turn and title, and criteria only grow 
   await service.saveCommitment(revision, { ...rest, criteriaFrozenAt: 1 });
   const added = { text: 'A review is saved to the Library', evidence: 'review' as const };
   const id = saved.commitmentId;
-  await assert.rejects(
-    itemSave({ ...save, id, expectedRevision: 1, criteria: [added] }),
-    /Criteria are fixed/,
-  );
-  await itemSave({ ...save, id, expectedRevision: 1, criteria: [criterion, added] });
+  const blocked = await itemSave({ ...save, id, expectedRevision: 1, criteria: [added] });
+  const [decision] = service.readRecord().decisions;
+  assert.ok(decision);
+  assert.equal(decision.subject.kind, 'user-choice');
+  assert.deepEqual(blocked, {
+    id,
+    revision: 2,
+    status: 'needs-user',
+    decisionId: decision.id,
+    next: 'The original criteria remain in force until the user approves this exact change. Resubmit it with the current revision after approval.',
+  });
+  assert.deepEqual(service.readRecord().commitments[0]?.criteria, saved.criteria);
+  await itemSave({ ...save, id, expectedRevision: 2, criteria: [criterion, added] });
   const criteria = service.readRecord().commitments[0]?.criteria;
   assert.equal(criteria?.[0]?.id, saved.criteria[0]?.id);
   assert.equal(criteria?.[1]?.addedAfterDispatch, true);

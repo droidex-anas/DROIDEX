@@ -26,6 +26,7 @@ import {
   type CallbackOutcome,
 } from './decisions.js';
 import type { BotPrSignal } from '../pullRequests/PrAutoFixService.js';
+import type { ArtifactOrigin } from './evidenceSchema.js';
 import {
   activeChild,
   activityRow,
@@ -481,12 +482,16 @@ export class BotService {
   async saveCommitment(
     expectedRevision: number | undefined,
     commitment: Omit<BotCommitment, 'revision'>,
+    requireCurrent?: () => void,
   ): Promise<number> {
     const saved = { ...structuredClone(commitment), revision: 0 };
     const { seq } = await this.mutate((draft) => {
+      requireCurrent?.();
       const { commitments } = draft;
       const index = commitments.findIndex((item) => item.commitmentId === saved.commitmentId);
       const current = index === -1 ? undefined : commitments.at(index);
+      if (saved.status === 'verified' && current?.status !== 'verified')
+        throw new BotMutationError('refused', 'Use item_finish to verify a Bot commitment.');
       if (current !== undefined) {
         if (expectedRevision === undefined) {
           throw new BotMutationError('stale', 'That Bot commitment already exists.', {
@@ -502,30 +507,51 @@ export class BotService {
         }
         commitments.push(saved);
       }
-      if (['verified', 'failed', 'cancelled'].includes(saved.status)) {
-        for (const watch of draft.watches) {
-          if (watch.commitmentId !== saved.commitmentId || watch.state !== 'active') continue;
-          watch.state = 'ended';
-          if (watch.kind === 'pr') {
-            watch.endedReason = 'commitment-settled';
-            delete watch.pendingDelivery;
-          }
-        }
-      }
+      if (['verified', 'failed', 'cancelled'].includes(saved.status))
+        this.endCommitmentWatches(draft, saved.commitmentId);
     });
     return seq;
+  }
+
+  private endCommitmentWatches(draft: BotRecord, commitmentId: string): void {
+    for (const watch of draft.watches) {
+      if (watch.commitmentId !== commitmentId || watch.state !== 'active') continue;
+      watch.state = 'ended';
+      if (watch.kind === 'pr') {
+        watch.endedReason = 'commitment-settled';
+        if (watch.pendingDelivery?.state !== 'queued') delete watch.pendingDelivery;
+      }
+    }
+  }
+
+  async applyFinish<T>(
+    id: string,
+    revision: number,
+    apply: (draft: BotRecord, item: BotCommitment) => T,
+  ): Promise<T> {
+    const { value } = await this.mutate((draft) => {
+      const item = draft.commitments.find(({ commitmentId }) => commitmentId === id);
+      if (!item) throw new BotMutationError('not-found', 'That Bot commitment does not exist.');
+      if (item.status !== 'verified') checkRevision(revision, item);
+      const result = apply(draft, item);
+      if (item.status === 'verified') this.endCommitmentWatches(draft, id);
+      return result;
+    });
+    return value;
   }
 
   async reserveEffect(
     key: EffectKey,
     destination?: BotIntent['destination'],
     requireCurrent?: () => void,
+    artifactOrigin?: ArtifactOrigin,
   ): Promise<{ intent: BotIntent; created: boolean }> {
     const intent: BotIntent = {
       actionId: key.actionId,
       fingerprint: key.fingerprint,
       state: 'queued',
       ...(destination !== undefined && { destination: structuredClone(destination) }),
+      ...(artifactOrigin !== undefined && { artifactOrigin: structuredClone(artifactOrigin) }),
     };
     const { value } = await this.mutate((draft) => {
       requireCurrent?.();
@@ -681,8 +707,10 @@ export class BotService {
     key: EffectKey,
     commitmentId: string,
     ref: Extract<BotFileRef, { kind: 'library' }>,
+    requireCurrent?: () => void,
   ): Promise<void> {
     await this.mutate((draft) => {
+      requireCurrent?.();
       const intent = findIntent(draft, key);
       const item = draft.commitments.find((entry) => entry.commitmentId === commitmentId);
       if (!intent || !item)
@@ -692,8 +720,7 @@ export class BotService {
         throw new Error('The Bot artifact already has another receipt.');
       intent.state = 'delivered';
       intent.result = ref;
-      if (item.outputs.some((output) => isDeepStrictEqual(output, ref))) return;
-      item.outputs.push(ref);
+      if (!item.outputs.some((output) => isDeepStrictEqual(output, ref))) item.outputs.push(ref);
       item.revision += 1;
       item.changedAt = Date.now();
     });
@@ -774,12 +801,20 @@ export class BotService {
   async openDecision(
     input: Pick<
       BotDecision,
-      'id' | 'commitmentId' | 'subject' | 'gate' | 'bindingEpoch' | 'command'
+      'id' | 'commitmentId' | 'subject' | 'gate' | 'bindingEpoch' | 'command' | 'criteriaChange'
     > & { policyRevision?: number },
     requireCurrent?: () => void,
   ): Promise<BotDecision> {
-    const { id, commitmentId, subject, gate, bindingEpoch, command, policyRevision } =
-      structuredClone(input);
+    const {
+      id,
+      commitmentId,
+      subject,
+      gate,
+      bindingEpoch,
+      command,
+      policyRevision,
+      criteriaChange,
+    } = structuredClone(input);
     const { value } = await this.mutate((draft) => {
       requireCurrent?.();
       // An id derived from one policy never opens a decision under another.
@@ -793,14 +828,16 @@ export class BotService {
           existing.commitmentId === commitmentId &&
           existing.bindingEpoch === bindingEpoch &&
           existing.gate === gate &&
+          existing.criteriaChange === criteriaChange &&
           isDeepStrictEqual(existing.subject, subject)
         )
           return existing;
         throw new BotMutationError('refused', 'That Bot decision already exists.');
       }
-      if (!draft.commitments.some((item) => item.commitmentId === commitmentId)) {
-        throw new BotMutationError('not-found', 'That Bot commitment does not exist.');
-      }
+      const item = draft.commitments.find((item) => item.commitmentId === commitmentId);
+      if (!item) throw new BotMutationError('not-found', 'That Bot commitment does not exist.');
+      if (['verified', 'failed', 'cancelled'].includes(item.status))
+        throw new BotMutationError('refused', 'That Bot commitment is already closed.');
       const decision: BotDecision = {
         id,
         commitmentId,
@@ -808,6 +845,7 @@ export class BotService {
         ...(gate !== undefined && { gate }),
         ...(bindingEpoch !== undefined && { bindingEpoch }),
         ...(command !== undefined && { command }),
+        ...(criteriaChange && { criteriaChange }),
         revision: 0,
         state: 'open',
         createdAt: Date.now(),
@@ -1073,9 +1111,13 @@ export class BotService {
   async createCommitment(
     key: EffectKey,
     commitment: Omit<BotCommitment, 'revision'>,
+    requireCurrent?: () => void,
   ): Promise<{ commitmentId: string; created: boolean }> {
     const saved: BotCommitment = { ...structuredClone(commitment), revision: 0 };
     const { value } = await this.mutate((draft) => {
+      requireCurrent?.();
+      if (saved.status === 'verified')
+        throw new BotMutationError('refused', 'Use item_finish to verify a Bot commitment.');
       const existing = findIntent(draft, key);
       const firstId = objectValue(existing?.result)?.commitmentId;
       if (typeof firstId === 'string') return { commitmentId: firstId, created: false };

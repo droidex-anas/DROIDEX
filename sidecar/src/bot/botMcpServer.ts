@@ -20,6 +20,7 @@ import { normalizeMcpServerName, splitNamespacedTool } from '../automations/perm
 import { RawArgsMcpServer, toolInputFailure } from '../mcpToolUtils.js';
 import type { StartedLocalMcpResources } from '../SessionLifecycle.js';
 import { objectValue } from '../values.js';
+import { prStates } from './evidenceSchema.js';
 
 // Every Bot role's full tool declarations. Codex freezes a thread's tools at
 // `thread/start`, so each role's set is declared whole before any Bot session
@@ -57,7 +58,22 @@ const HOME_TOOLS = [
       goal: text(4_000),
       scope: text(4_000),
       criteria: z
-        .array(z.object({ text: text(1_000), evidence: z.enum(BOT_EVIDENCE_KINDS) }).strict())
+        .array(
+          z
+            .object({
+              text: text(1_000),
+              evidence: z.enum(BOT_EVIDENCE_KINDS),
+              target: z
+                .object({
+                  pr: text(500).optional(),
+                  prState: z.enum(prStates).optional().describe('Required for every PR criterion.'),
+                  localCheck: z.literal(true).optional(),
+                })
+                .strict()
+                .optional(),
+            })
+            .strict(),
+        )
         .min(1)
         .max(20),
       expectedRevision: revision.optional(),
@@ -69,14 +85,11 @@ const HOME_TOOLS = [
   }),
   declare(
     'item_finish',
-    'Finish a commitment by pointing each criterion at evidence DROIDEX read. A child report is a claim, not evidence.',
+    'Call with claims: [] to discover current evidence, then submit the evidenceId for every criterion. DROIDEX rereads the facts before finishing. A child report is not evidence.',
     {
       id: commitmentId,
       revision,
-      claims: z
-        .array(z.object({ criterionId: text(64), evidenceId: text(64) }).strict())
-        .min(1)
-        .max(20),
+      claims: z.array(z.object({ criterionId: text(64), evidenceId: text(64) }).strict()).max(20),
       summary: text(4_000),
     },
   ),
@@ -196,6 +209,16 @@ const CHILD_ARTIFACT_SAVE = declare(
     path: text(4_096).optional(),
     artifactId: text(200).optional(),
     expectedVersion: z.number().int().positive().optional(),
+    review: z
+      .object({
+        pr: text(500),
+        head: text(64),
+      })
+      .strict()
+      .optional()
+      .describe(
+        'For a PR review: the exact PR URL and head you reviewed. DROIDEX verifies the head before binding the saved review.',
+      ),
   },
 );
 const CHILD_ARTIFACT_READ = declare(

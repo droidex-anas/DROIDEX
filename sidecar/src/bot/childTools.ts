@@ -7,10 +7,12 @@ import type { BotToolHandler } from './botMcpServer.js';
 import type { BotService } from './BotService.js';
 import type { BotChildLaunch, BotInboxItem, BotIntent, BotRecord } from './botStore.js';
 import { askQuestionId, lastDelivery } from './childMessages.js';
+import { captureArtifactOrigin, type EvidenceSources } from './evidence.js';
 
 interface ChildToolContext {
   service: BotService;
   library?: Pick<LibraryService, 'saveArtifact' | 'readArtifact' | 'reconcileBotWrite'>;
+  watches?: EvidenceSources['watches'];
   child: BotChildLaunch;
   requireCurrent: () => void;
   checkWorkspace: () => Promise<void>;
@@ -37,6 +39,7 @@ interface SaveInput {
   path?: string;
   artifactId?: string;
   expectedVersion?: number;
+  review?: { pr: string; head: string };
 }
 
 interface ReadInput {
@@ -219,59 +222,101 @@ async function saveArtifact(
 ) {
   const { child, service } = context;
   const library = libraryFor(context);
-  const { title, kind, content, path, artifactId, expectedVersion } = input;
+  const { title, kind, content, path, artifactId, expectedVersion, review } = input;
   if ((content === undefined) === (path === undefined) || (path !== undefined && !isAbsolute(path)))
     throw new Error(
       'Provide either inline content or an absolute file path inside the child worktree.',
     );
   if ((artifactId === undefined) !== (expectedVersion === undefined))
     throw new Error('To add a version, pass both artifactId and expectedVersion.');
-  const key = scopeEffect(child, 'artifact_save', [
+  const request = scopeEffect(child, 'artifact_save', [
     title,
     kind,
     content,
     path,
     artifactId,
     expectedVersion,
+    ...(review ? [review] : []),
   ]);
+  const prior = service.peek(({ intents }) =>
+    intents
+      .filter(
+        ({ actionId }) =>
+          actionId === request.actionId || actionId.startsWith(`${request.actionId}:`),
+      )
+      .reverse(),
+  );
+  const destinationFor = (intent: BotIntent): BotArtifactDestination => {
+    const target = objectValue(intent.destination);
+    if (typeof target?.artifactId !== 'string')
+      throw new Error('The Library write has no saved destination.');
+    const fixed = {
+      artifactId: target.artifactId,
+      commitmentId: child.commitmentId,
+      writeKey: intent.actionId,
+      allowedSourceRoots: [child.workspace.cwd],
+    };
+    const base =
+      typeof target.expectedVersion === 'number' ? target.expectedVersion : expectedVersion;
+    return base === undefined
+      ? { ...fixed, kind: 'new' }
+      : { ...fixed, kind: 'version', expectedVersion: base };
+  };
+  const record = async (
+    intent: BotIntent,
+    destination: BotArtifactDestination,
+    version: number,
+  ) => {
+    if (!readVersion(library, destination.artifactId, version).objectPath)
+      throw new Error('Library could not verify the saved output.');
+    const ref = { kind: 'library' as const, artifactId: destination.artifactId, version };
+    await service.recordChildArtifact(intent, child.commitmentId, ref, requireCurrent);
+    return ref;
+  };
+  // Settle a Library write that survived an interrupted Bot receipt before making another write.
+  let previousVersion: { artifactId: string; version: number } | undefined;
+  for (const intent of prior) {
+    const destination = destinationFor(intent);
+    const saved = library.reconcileBotWrite(destination);
+    if (!saved) continue;
+    if (intent.state === 'queued') return record(intent, destination, saved.version);
+    previousVersion ??= { artifactId: destination.artifactId, version: saved.version };
+  }
+  if (path) await context.checkWorkspace();
+  requireCurrent();
+  const observed = await captureArtifactOrigin(context, child, review, requireCurrent);
+  const fingerprint = hash([request.fingerprint, observed]);
+  const key = { actionId: `${request.actionId}:${fingerprint}`, fingerprint };
+  const baseVersion = expectedVersion ?? previousVersion?.version;
+  const targetId = artifactId ?? previousVersion?.artifactId ?? randomUUID();
   const { intent } = await service.reserveEffect(
     key,
-    { artifactId: artifactId ?? randomUUID() },
+    { artifactId: targetId, ...(baseVersion !== undefined && { expectedVersion: baseVersion }) },
     () => {
       requireCurrent();
       if (
-        artifactId !== undefined &&
-        expectedVersion !== undefined &&
-        !service.peek((bot) => ownsArtifact(bot, child, artifactId, expectedVersion))
+        baseVersion !== undefined &&
+        !service.peek((bot) => ownsArtifact(bot, child, targetId, baseVersion))
       )
         throw new Error(
           'Only this commitment’s recorded Library outputs can receive a new version.',
         );
     },
+    observed,
   );
-  const target = objectValue(intent.destination);
-  if (typeof target?.artifactId !== 'string')
-    throw new Error('The Library write has no saved destination.');
-  const fixed = {
-    artifactId: target.artifactId,
-    commitmentId: child.commitmentId,
-    writeKey: key.actionId,
-    allowedSourceRoots: [child.workspace.cwd],
-  };
-  const destination: BotArtifactDestination =
-    expectedVersion === undefined
-      ? { ...fixed, kind: 'new' }
-      : { ...fixed, kind: 'version', expectedVersion };
-  if (path) await context.checkWorkspace();
   requireCurrent();
-  // Library commits the bytes and write key together. A missing Bot receipt
-  // can therefore be repaired even if the source file subsequently changed.
-  const recorded = library.reconcileBotWrite(destination);
+  const destination = destinationFor(intent);
+  const replay = library.reconcileBotWrite(destination);
+  if (replay) return record(intent, destination, replay.version);
+  const current = await captureArtifactOrigin(context, child, review, requireCurrent);
+  if (hash([request.fingerprint, current]) !== fingerprint)
+    throw new Error('The worktree or reviewed head changed before the artifact was saved; retry.');
+  requireCurrent();
   const version =
-    recorded?.version ??
+    library.reconcileBotWrite(destination)?.version ??
     library.saveArtifact({
       title,
-      kind,
+      kind: kind ?? (review ? 'doc' : undefined),
       content,
       sourcePath: path,
       botDestination: destination,
@@ -281,9 +326,5 @@ async function saveArtifact(
       modelId: child.settings.modelId,
       threadTitle: child.title,
     }).currentVersion;
-  if (!readVersion(library, fixed.artifactId, version).objectPath)
-    throw new Error('Library could not verify the saved output.');
-  const ref = { kind: 'library' as const, artifactId: fixed.artifactId, version };
-  await service.recordChildArtifact(key, child.commitmentId, ref);
-  return ref;
+  return record(intent, destination, version);
 }

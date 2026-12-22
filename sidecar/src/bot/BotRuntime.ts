@@ -390,6 +390,7 @@ export class BotRuntime {
         host: this.host,
         decisions: this.decisions,
         watches: this.watches,
+        library: this.library,
         requireCurrent: () => {
           if (this.stopped || this.activeSegment() !== appSessionId) {
             throw new Error('This Home segment is no longer active; nothing was changed.');
@@ -441,6 +442,7 @@ export class BotRuntime {
       handlers: childToolHandlers({
         service: this.service,
         library: this.library,
+        watches: this.watches,
         child,
         requireCurrent,
         checkWorkspace,

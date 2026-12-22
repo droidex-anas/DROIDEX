@@ -93,11 +93,16 @@ function controlledGitEnv(): NodeJS.ProcessEnv {
   return env;
 }
 
-async function runControlledGit(cwd: string, args: string[]): Promise<string | undefined> {
+export async function runControlledGit(
+  cwd: string,
+  args: string[],
+  maxBuffer?: number,
+): Promise<string | undefined> {
   try {
     const { stdout } = await execFileAsync('git', ['-C', cwd, ...args], {
       timeout: 5_000,
       env: controlledGitEnv(),
+      ...(maxBuffer !== undefined && { maxBuffer }),
     });
     return stdout;
   } catch {

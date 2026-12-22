@@ -232,9 +232,40 @@ export class BotWatches {
 
   /** Home tool: `pr_status`. Reads live PR status + strict required checks through `PrAutoFixService`. */
   async prStatus(input: PrStatusInput, requireCurrent: () => void) {
+    const { snapshot, requiredChecks } = await this.readPr(input.pr, requireCurrent, false);
+    const unresolved = new Set(snapshot.threads.map((thread) => thread.threadId)).size;
+    return {
+      pr: snapshot.url,
+      number: snapshot.number,
+      state: snapshot.state,
+      draft: snapshot.isDraft,
+      head: snapshot.headRefOid,
+      ...(snapshot.headRefName && { branch: snapshot.headRefName }),
+      checks: {
+        status: requiredChecks.status,
+        green: requiredChecks.status === 'passed',
+        passed: requiredChecks.passed,
+        failed: requiredChecks.failed,
+        pending: requiredChecks.pending,
+        total: requiredChecks.total,
+        failing: requiredChecks.failing,
+        missing: requiredChecks.missing,
+        ...(requiredChecks.note && { note: requiredChecks.note }),
+      },
+      unresolvedThreads: unresolved,
+      mergeable: snapshot.mergeable,
+      reviewDecision: snapshot.reviewDecision,
+    };
+  }
+
+  readEvidencePr(pr: string, requireCurrent: () => void) {
+    return this.readPr(pr, requireCurrent, true);
+  }
+
+  private async readPr(pr: string, requireCurrent: () => void, confirm: boolean) {
     requireCurrent();
     if (!this.prAutoFix) throw new Error('Pull request status is unavailable.');
-    const prInput = input.pr.trim();
+    const prInput = pr.trim();
     const prRepo = canonicalPrRepo(prInput);
     if (!prRepo) throw new Error('Pass a full GitHub pull request URL to pr_status.');
     const bot = this.service.readRecord();
@@ -262,33 +293,40 @@ export class BotWatches {
         'Grant this repository in Bot delegation settings before checking pull request status.',
       );
     }
-    const { snapshot, requiredChecks } = result;
+    const { snapshot } = result;
     if (canonicalPrRepo(snapshot.url) !== prRepo) {
       throw new Error('The pull request returned by GitHub does not match the granted repository.');
     }
-    const unresolved = new Set(snapshot.threads.map((thread) => thread.threadId)).size;
-    return {
-      pr: snapshot.url,
-      number: snapshot.number,
-      state: snapshot.state,
-      draft: snapshot.isDraft,
-      head: snapshot.headRefOid,
-      ...(snapshot.headRefName && { branch: snapshot.headRefName }),
-      checks: {
-        status: requiredChecks.status,
-        green: requiredChecks.status === 'passed',
-        passed: requiredChecks.passed,
-        failed: requiredChecks.failed,
-        pending: requiredChecks.pending,
-        total: requiredChecks.total,
-        failing: requiredChecks.failing,
-        missing: requiredChecks.missing,
-        ...(requiredChecks.note && { note: requiredChecks.note }),
-      },
-      unresolvedThreads: unresolved,
-      mergeable: snapshot.mergeable,
-      reviewDecision: snapshot.reviewDecision,
-    };
+    if (
+      parsePrNumber(prInput) !== snapshot.number ||
+      parsePrNumber(snapshot.url) !== snapshot.number
+    ) {
+      throw new Error('GitHub returned a different pull request.');
+    }
+    if (confirm && snapshot.state === 'OPEN') {
+      const confirmed = await this.prAutoFix.confirmPrHead(resolved.cwd, snapshot);
+      requireCurrent();
+      if (
+        !confirmed ||
+        confirmed.headRefName !== snapshot.headRefName ||
+        confirmed.headRepo !== snapshot.headRepo ||
+        confirmed.reviewDecision !== snapshot.reviewDecision ||
+        confirmed.mergeable !== snapshot.mergeable ||
+        confirmed.isDraft !== snapshot.isDraft
+      ) {
+        throw new Error('Pull request changed while checking evidence. Read it again.');
+      }
+    }
+    if (confirm) {
+      const repo = await this.readRepo(resolved.cwd, resolved.root);
+      requireCurrent();
+      if (
+        repo !== prRepo ||
+        !this.service.readRecord().delegation.workspaces.includes(resolved.grant)
+      )
+        throw new Error('The granted repository changed while checking evidence.');
+    }
+    return result;
   }
 
   /** Home tool: `watch_set`. Creates a bound PR watch (on `PrAutoFixService`) or a time watch. */
@@ -509,7 +547,7 @@ export class BotWatches {
   private async resolvePrReadCwd(
     bot: BotRecord,
     prRepo: string,
-  ): Promise<{ cwd: string; grant: string } | undefined> {
+  ): Promise<{ cwd: string; grant: string; root?: string } | undefined> {
     const checked = new Set<string>();
     for (const intent of bot.intents) {
       const child = intent.child;
@@ -523,7 +561,11 @@ export class BotWatches {
       ) {
         checked.add(child.workspace.cwd);
         if ((await this.readRepo(child.workspace.cwd, child.workspace.root)) === prRepo) {
-          return { cwd: child.workspace.cwd, grant: child.workspaceGrant };
+          return {
+            cwd: child.workspace.cwd,
+            grant: child.workspaceGrant,
+            root: child.workspace.root,
+          };
         }
       }
     }
