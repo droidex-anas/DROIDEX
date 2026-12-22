@@ -13,9 +13,10 @@ export class OnDemandMcpServer extends RawArgsMcpServer {
   constructor(server: SdkMcpServer) {
     // The SDK's tools throw on a bad argument; here that has to be an answer.
     const tools = server.tools.map((entry) => ({ ...entry, handler: safeTool(entry.handler) }));
-    super(
-      { name: server.name, version: server.version, tools },
-      (toolName) => `${toolName} is not listed. ${LOAD_TOOLS} lists this server's tools.`,
+    super({ name: server.name, version: server.version, tools }, (toolName) =>
+      toolName === LOAD_TOOLS
+        ? 'These tools are already loaded.'
+        : `${toolName} is not loaded. Call ${LOAD_TOOLS} first.`,
     );
     this.listed = [
       {
