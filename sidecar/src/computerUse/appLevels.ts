@@ -2,7 +2,9 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { z } from 'zod';
 import {
+  AGENT_CURSORS,
   COMPUTER_USE_LEVELS,
+  type AgentCursorLook,
   type ComputerUseApp,
   type ComputerUseCommand,
   type ComputerUseLevel,
@@ -18,7 +20,11 @@ const appSchema = z
   })
   .strict();
 const fileSchema = z
-  .object({ others: z.enum(COMPUTER_USE_LEVELS), apps: z.array(appSchema) })
+  .object({
+    others: z.enum(COMPUTER_USE_LEVELS),
+    cursor: z.enum(AGENT_CURSORS),
+    apps: z.array(appSchema),
+  })
   .strict();
 
 export const computerUseCommandSchema = z.discriminatedUnion('type', [
@@ -27,6 +33,7 @@ export const computerUseCommandSchema = z.discriminatedUnion('type', [
   z
     .object({ type: z.literal('computerUse.setOthers'), level: z.enum(COMPUTER_USE_LEVELS) })
     .strict(),
+  z.object({ type: z.literal('computerUse.setCursor'), cursor: z.enum(AGENT_CURSORS) }).strict(),
   z
     .object({
       type: z.literal('computerUse.picture'),
@@ -87,21 +94,26 @@ export function levelAllows(level: ComputerUseLevel, needed: ComputerUseLevel): 
   return COMPUTER_USE_LEVELS.indexOf(level) >= COMPUTER_USE_LEVELS.indexOf(needed);
 }
 
-interface Levels {
+interface Saved {
   /** Every app that has no level of its own. */
   others: ComputerUseLevel;
+  cursor: AgentCursorLook;
   apps: Map<string, ComputerUseApp>;
 }
 
-/** The level the user gave each app. The sidecar is its one owner. */
+/** The level the user gave each app, and the look of the agents' cursor. The sidecar is their one owner. */
 export class AppLevels {
-  private levels: Levels | null = null;
+  private saved: Saved | null = null;
   private writes: Promise<void> = Promise.resolve();
 
   constructor(private readonly file = join(droidexUserDataDir(), 'computer-use.json')) {}
 
   get others(): ComputerUseLevel {
     return this.load().others;
+  }
+
+  get cursor(): AgentCursorLook {
+    return this.load().cursor;
   }
 
   /** The apps with a level of their own: the user's, or the one they start with. */
@@ -135,9 +147,15 @@ export class AppLevels {
     return this.save();
   }
 
+  /** Applies at once; resolves when it is saved. */
+  setCursor(cursor: AgentCursorLook): Promise<void> {
+    this.load().cursor = cursor;
+    return this.save();
+  }
+
   private save(): Promise<void> {
-    const { others, apps } = this.load();
-    const content = `${JSON.stringify({ others, apps: [...apps.values()] }, null, 2)}\n`;
+    const saved = this.load();
+    const content = `${JSON.stringify({ ...saved, apps: [...saved.apps.values()] }, null, 2)}\n`;
     const write = this.writes.then(() => writeFileAtomically(this.file, content));
     this.writes = write.catch(() => undefined);
     return write;
@@ -145,9 +163,9 @@ export class AppLevels {
 
   // A file that cannot be read stops computer use rather than reopening apps
   // the user had restricted.
-  private load(): Levels {
-    if (this.levels) return this.levels;
-    let saved: z.infer<typeof fileSchema> = { others: 'ask', apps: [] };
+  private load(): Saved {
+    if (this.saved) return this.saved;
+    let saved: z.infer<typeof fileSchema> = { others: 'ask', cursor: 'droidex', apps: [] };
     try {
       saved = fileSchema.parse(JSON.parse(readFileSync(this.file, 'utf8')));
     } catch (error) {
@@ -156,10 +174,10 @@ export class AppLevels {
           cause: error,
         });
     }
-    this.levels = {
-      others: saved.others,
+    this.saved = {
+      ...saved,
       apps: new Map(saved.apps.map((app) => [app.bundleId.toLowerCase(), app] as const)),
     };
-    return this.levels;
+    return this.saved;
   }
 }

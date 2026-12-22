@@ -2,7 +2,9 @@ import { execFile, type ExecFileException } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
+import { AGENT_CURSOR_ARROWS, AGENT_CURSORS, type AgentCursorLook } from '@droidex/protocol';
 import { z } from 'zod';
 import { childEnv } from '../childEnv.js';
 
@@ -10,6 +12,12 @@ const execFileAsync = promisify(execFile);
 const IDLE_MS = 5 * 60_000;
 const CALL_TIMEOUT_MS = 60_000;
 const CURSOR_NAME_CHARS = 60;
+// The browser's cursor (browserAgentCursorDesign.json), drawn at twice its size
+// so that it stays sharp. The build puts it beside the bundle.
+const DROIDEX_CURSOR = [
+  ...['--image', fileURLToPath(new URL('./agentCursor.png', import.meta.url))],
+  ...['--hotspot', '41.7,34.75', '--size', '0.5', '--accent', '#508bff'],
+];
 const MAX_OUTPUT_BYTES = 32 * 1024 * 1024;
 /** The long edge of a screenshot, the size models read without rescaling it. */
 const SCREENSHOT_EDGE_PX = 1568;
@@ -74,8 +82,10 @@ interface Screenshot {
 
 interface Session {
   id: Promise<string>;
-  /** What its cursor says now. */
-  cursorName?: string;
+  /** Its place among the chats at work, which picks its cursor's look. */
+  place: number;
+  /** How its cursor was last set up. */
+  cursor?: string;
   idle?: NodeJS.Timeout;
 }
 
@@ -92,7 +102,7 @@ export class AgentDesktop {
   constructor(
     private readonly binary: string,
     private readonly home: string,
-    private readonly cursorName: (chat: string) => string,
+    private readonly cursor: (chat: string) => { name: string; look: AgentCursorLook },
   ) {}
 
   /** Runs one command for a chat. Text goes in through `input`, never as an argument other programs can list. */
@@ -101,7 +111,7 @@ export class AgentDesktop {
     clearTimeout(session.idle);
     try {
       const id = await session.id;
-      await this.nameCursor(chat, session);
+      await this.setUpCursor(chat, session);
       return await this.exec(args, { session: id, input });
     } finally {
       // Calls can overlap: only the last one to finish starts the wait.
@@ -178,7 +188,10 @@ export class AgentDesktop {
   private session(chat: string): Session {
     const current = this.sessions.get(chat);
     if (current) return current;
-    const session: Session = { id: this.startSession() };
+    const places = [...this.sessions.values()].map(({ place }) => place);
+    let place = 0;
+    while (places.includes(place)) place += 1;
+    const session: Session = { id: this.startSession(), place };
     this.sessions.set(chat, session);
     // A start that failed is tried again by the next call.
     session.id.catch(() => {
@@ -187,15 +200,21 @@ export class AgentDesktop {
     return session;
   }
 
-  private async nameCursor(chat: string, session: Session): Promise<void> {
-    const name = this.cursorName(chat);
-    if (session.cursorName === name) return;
+  private async setUpCursor(chat: string, session: Session): Promise<void> {
+    const { name, look: first } = this.cursor(chat);
+    // The first chat has the look the user chose, the ones beside it the next.
+    const turn = AGENT_CURSORS.indexOf(first) + session.place;
+    const look = AGENT_CURSORS[turn % AGENT_CURSORS.length];
+    const cursor = `${look} ${name}`;
+    if (session.cursor === cursor) return;
     const label = [`--label=${name.slice(0, CURSOR_NAME_CHARS)}`, '--max-words', '12'];
     try {
-      await this.exec(['cursor-overlay', 'enable', ...label], { session: await session.id });
-      session.cursorName = name;
+      await this.exec(['cursor-overlay', 'enable', ...label, ...cursorStyle(look)], {
+        session: await session.id,
+      });
+      session.cursor = cursor;
     } catch (error) {
-      console.error('Could not name an agent cursor:', error);
+      console.error('Could not set up an agent cursor:', error);
     }
   }
 
@@ -231,4 +250,10 @@ export class AgentDesktop {
     if (response.ok) return response.data;
     throw new AgentDesktopError(response.error.code, response.error.message);
   }
+}
+
+function cursorStyle(look: AgentCursorLook): string[] {
+  if (look === 'droidex') return DROIDEX_CURSOR;
+  const { fill, rim } = AGENT_CURSOR_ARROWS[look];
+  return ['--size', '0.6', '--fill', fill, '--rim', rim, '--accent', fill];
 }

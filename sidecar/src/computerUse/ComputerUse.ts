@@ -5,6 +5,7 @@ import { basename, join } from 'node:path';
 import { promisify } from 'node:util';
 import { z } from 'zod';
 import type {
+  AgentCursorLook,
   ComputerUseApp,
   ComputerUseAppsEvent,
   ComputerUseLevel,
@@ -151,7 +152,10 @@ export class ComputerUse {
     private readonly levels = new AppLevels(),
     stateFolder = join(droidexUserDataDir(), 'computer-use'),
   ) {
-    this.desktop = new AgentDesktop(binary, stateFolder, host.agentName);
+    this.desktop = new AgentDesktop(binary, stateFolder, (chat) => ({
+      name: host.agentName(chat),
+      look: levels.cursor,
+    }));
   }
 
   async apps(): Promise<ComputerUseAppsEvent> {
@@ -164,6 +168,7 @@ export class ComputerUse {
       type: 'computerUse.apps',
       apps,
       others: this.levels.others,
+      cursor: this.levels.cursor,
       // An app has one row, for what was asked last.
       proposed: [...new Map([...this.requests.values()].map((it) => [it.bundleId, it])).values()],
       running,
@@ -180,6 +185,12 @@ export class ComputerUse {
   async setOthers(level: ComputerUseLevel): Promise<void> {
     await this.levels.setOthers(level);
     this.settleAllowed();
+  }
+
+  /** Gives every agent's cursor another look, from its next step on. */
+  async setCursor(cursor: AgentCursorLook): Promise<void> {
+    await this.levels.setCursor(cursor);
+    this.host.changed();
   }
 
   dismiss(bundleId: string): void {

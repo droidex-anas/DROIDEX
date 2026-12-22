@@ -18,6 +18,7 @@ import type {
   ChatOrganizationChange,
   ComputerUseApp,
   ComputerUseLevel,
+  AgentCursorLook,
   ChatOrganizationMap,
   TranscriptTurnRange,
 } from '@droidex/protocol';
@@ -574,6 +575,9 @@ export const setComputerUseLevel = (app: ComputerUseApp) =>
 /** Sets the level of every app without one of its own. */
 export const setOtherAppsLevel = (level: ComputerUseLevel) =>
   bridge.send({ type: 'computerUse.setOthers', level });
+
+export const setAgentCursor = (cursor: AgentCursorLook) =>
+  bridge.send({ type: 'computerUse.setCursor', cursor });
 
 /** Asks for an app a chat's agent is in, as it looks now; the answer comes as `computerUse.picture`. */
 export const requestComputerUsePicture = (appSessionId: string, app: string) =>

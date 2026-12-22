@@ -20,6 +20,7 @@ import { Card } from '../ui/Card';
 import { Menu } from '../ui/Menu';
 import { SectionHeader } from '../ui/SectionHeader';
 import { Select } from '../ui/Select';
+import { CursorLook } from './CursorLook';
 
 type OpenApp = ComputerUseAppsEvent['running'][number];
 
@@ -85,6 +86,7 @@ export function AppLevels() {
           />
         </Card>
       </section>
+      <CursorLook value={listing.cursor} />
     </div>
   );
 }
