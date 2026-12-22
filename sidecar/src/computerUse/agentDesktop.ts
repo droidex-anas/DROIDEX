@@ -9,6 +9,7 @@ import { childEnv } from '../childEnv.js';
 const execFileAsync = promisify(execFile);
 const IDLE_MS = 5 * 60_000;
 const CALL_TIMEOUT_MS = 60_000;
+const CURSOR_NAME_CHARS = 60;
 const MAX_OUTPUT_BYTES = 32 * 1024 * 1024;
 /** The long edge of a screenshot, the size models read without rescaling it. */
 const SCREENSHOT_EDGE_PX = 1568;
@@ -149,9 +150,13 @@ export class AgentDesktop {
   private async nameCursor(chat: string, session: Session): Promise<void> {
     const name = this.cursorName(chat);
     if (session.cursorName === name) return;
-    session.cursorName = name;
-    const label = [`--label=${name}`, '--max-words', '12'];
-    await this.exec(['cursor-overlay', 'enable', ...label], { session: await session.id });
+    const label = [`--label=${name.slice(0, CURSOR_NAME_CHARS)}`, '--max-words', '12'];
+    try {
+      await this.exec(['cursor-overlay', 'enable', ...label], { session: await session.id });
+      session.cursorName = name;
+    } catch (error) {
+      console.error('Could not name an agent cursor:', error);
+    }
   }
 
   private async startSession(): Promise<string> {

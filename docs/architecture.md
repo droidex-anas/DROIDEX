@@ -228,7 +228,8 @@ focused window stay the user's. Electron passes the program's path as
 
 - A call names its app. The sidecar resolves the name to a bundle ID among the
   running apps and passes only that on. Refs are looked up in that app's own
-  snapshot, so one can never reach another app.
+  snapshot before the user is asked, so one can never reach another app, or
+  another element than the card named.
 - `AppLevels` keeps what the user allows in each app without being asked: `ask`,
   `read`, `click` or `full`. Browsers start at `read`, everything else at `ask`.
   Anything above the level raises the ordinary approval card. Always allow saves

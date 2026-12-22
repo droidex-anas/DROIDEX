@@ -1335,7 +1335,11 @@ export class SessionManager {
           const live = this.registry.liveSessionsSnapshot().map(({ summary }) => summary);
           return agentName(chat, live, harnessNames[chat.provider]);
         },
-        changed: () => void this.emitComputerUseApps(),
+        changed: () => {
+          this.emitComputerUseApps().catch((error: unknown) => {
+            console.error('Could not list the apps for computer use:', error);
+          });
+        },
       });
     this.commandHandlers = this.buildCommandHandlers();
   }

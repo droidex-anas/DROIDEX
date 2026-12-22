@@ -76,7 +76,7 @@ test('a browser can be read without asking, and clicking in it needs the user', 
   assert.deepEqual(cards, []);
   const refused = await computerUse.run(CHAT, { action: 'click', app: 'Safari', ref: 'e1' });
   assert.match(String(refused), /did not allow/);
-  assert.deepEqual(cards, ['Click “Send” in Safari']);
+  assert.deepEqual(cards, ['Click "Send" in Safari']);
   assert.equal(acted().length, 1);
 });
 
@@ -112,7 +112,7 @@ test('a ref only reaches the app the call names', async (t) => {
   await computerUse.run(CHAT, { action: 'read', app: 'Safari' });
   await assert.rejects(
     computerUse.run(CHAT, { action: 'click', app: 'Notes', ref: 'e1' }),
-    /Read Notes first/,
+    /not in the latest read of Notes/,
   );
   await computerUse.run(CHAT, { action: 'read', app: 'Notes' });
   await computerUse.run(CHAT, { action: 'click', app: 'Notes', ref: 'e1' });
@@ -123,7 +123,14 @@ test('a proposal waits in Settings and changes nothing until the user accepts it
   const { computerUse, cards } = setup(t);
   await computerUse.propose(CHAT, { app: 'Notes', level: 'click', reason: 'Tidy the notes' });
   const [proposal] = (await computerUse.apps()).proposed;
-  assert.deepEqual([proposal.name, proposal.agent], ['Notes', 'Claude Code']);
+  // Settings sends an accepted app back as it came, and nothing more is saved.
+  assert.deepEqual(proposal, {
+    bundleId: 'com.apple.Notes',
+    name: 'Notes',
+    level: 'click',
+    reason: 'Tidy the notes',
+    agent: 'Claude Code',
+  });
   await computerUse.run(CHAT, { action: 'read', app: 'Notes' });
   assert.equal(cards.length, 1);
   await computerUse.setLevel({ bundleId: 'com.apple.Notes', name: 'Notes', level: 'click' });
