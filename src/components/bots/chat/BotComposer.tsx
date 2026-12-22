@@ -30,7 +30,6 @@ function NotYet({ icon, label }: { icon: typeof Plus; label: string }) {
 export function BotComposer({ chat }: { chat: BotChatState }) {
   const [text, setText] = useState('');
   const field = useRef<HTMLTextAreaElement>(null);
-  const naming = chat.facts.nameMode;
   const replyingTo = chat.items.find((item) => item.id === chat.replyTo);
   const repliedName =
     replyingTo?.kind === 'text' && replyingTo.from === 'you' ? 'yourself' : chat.name;
@@ -58,9 +57,9 @@ export function BotComposer({ chat }: { chat: BotChatState }) {
       layout="position"
       layoutDependency={chat.panel.open}
       transition={SPRING.panel}
-      className="mx-auto w-full max-w-page-reading shrink-0 px-8 pb-4"
+      className="bot-measure shrink-0 pb-4"
     >
-      <div className="flex min-h-control-sm flex-wrap justify-end gap-1.5 pb-2">
+      <div className="flex min-h-control-sm flex-wrap justify-end gap-2 pb-2.5">
         <AnimatePresence initial={false}>
           {chat.chips.map((chip, index) => (
             <motion.div
@@ -118,13 +117,13 @@ export function BotComposer({ chat }: { chat: BotChatState }) {
             ref={field}
             value={text}
             rows={1}
-            aria-label={naming ? 'Type a name' : `Message ${chat.name}`}
-            placeholder={naming ? 'Type a name' : `Message ${chat.name}`}
+            aria-label={`Message ${chat.name}`}
+            placeholder={`Message ${chat.name}`}
             onChange={(event) => {
               setText(event.target.value);
             }}
             onKeyDown={onKeyDown}
-            className="field-sizing-content max-h-32 min-h-control-md min-w-0 flex-1 resize-none bg-transparent px-1 py-1.5 text-body-lg text-primary placeholder:text-muted focus-visible:outline-none"
+            className="field-sizing-content max-h-32 min-h-control-md min-w-0 flex-1 resize-none bg-transparent px-1 py-1.5 text-prose text-primary placeholder:text-muted focus-visible:outline-none"
           />
           <NotYet icon={Mic} label="Voice" />
           <Button

@@ -19,11 +19,14 @@ export const BOT_FACE_EXTRAS = ['round-glasses', 'square-glasses', 'blush'] as c
 
 /**
  * `needs_you` waits on the user; `waiting` waits on anyone or anything else.
- * `scouting` is an unprompted, read-only look around.
+ * `scouting` is an unprompted, read-only look around. `stuck` means something
+ * is in its way and it is trying another way round, before it asks you.
  */
 export const BOT_MOODS = [
   'idle',
+  'thinking',
   'working',
+  'stuck',
   'scouting',
   'waiting',
   'needs_you',

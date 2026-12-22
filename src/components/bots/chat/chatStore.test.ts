@@ -3,12 +3,14 @@ import { afterEach, beforeEach, mock, test } from 'node:test';
 import {
   botChatSnapshot,
   loadSampleDay,
-  pickChoice,
-  sendBotEvent,
+  meetBot,
   sendChip,
   sendText,
   startOver,
 } from './chatStore';
+import type { ChatItem, ItemOf } from './types';
+import { handBack, saveMemory, startPlan, stopAgent, takeOver, undoMemory } from './workActions';
+import { BROWSE_CHIP, FIX_CHIP } from './workFlows';
 
 beforeEach(() => {
   mock.timers.enable({ apis: ['setTimeout', 'Date'] });
@@ -21,56 +23,28 @@ afterEach(() => {
 
 /** Lets the bot finish everything it has queued. */
 function drain() {
-  for (let step = 0; step < 300; step += 1) mock.timers.tick(100);
+  for (let step = 0; step < 400; step += 1) mock.timers.tick(100);
 }
 
-function choice(prompt: string) {
-  const item = botChatSnapshot().items.find(
-    (candidate) => candidate.kind === 'choice' && candidate.prompt === prompt,
-  );
-  assert.ok(item?.kind === 'choice', `no question "${prompt}"`);
-  return item;
+function latest<K extends ChatItem['kind']>(kind: K): ItemOf<K> {
+  const item = botChatSnapshot().items.findLast((candidate) => candidate.kind === kind);
+  assert.ok(item, `no ${kind} in the chat`);
+  return item as ItemOf<K>;
 }
 
-function yourText(text: string) {
-  const item = botChatSnapshot().items.find(
-    (candidate) => candidate.kind === 'text' && candidate.from === 'you' && candidate.text === text,
-  );
-  assert.ok(item, `no text "${text}"`);
-  return item;
+const has = (kind: ChatItem['kind']) => botChatSnapshot().items.some((item) => item.kind === kind);
+
+function meet() {
+  const { name, look, areas, connected, checkIn, startPolicy, instructions } = botChatSnapshot();
+  meetBot({ name, look, areas, connected, checkIn, startPolicy, instructions });
+  drain();
 }
-
-function meetUpToName() {
-  sendBotEvent({ type: 'wake' });
-  drain();
-  pickChoice(choice('First, do you like how I look?').id, 'Keep this look');
-}
-
-test('typing the name before tapping an answer closes the name question', () => {
-  meetUpToName();
-  sendText('Atlas');
-  drain();
-  assert.notEqual(choice('What should I go by?').picked, null);
-  assert.equal(botChatSnapshot().name, 'Atlas');
-});
-
-test('the bot reacts to the text it read, not to a later one', () => {
-  meetUpToName();
-  drain();
-  pickChoice(choice('What should I go by?').id, 'Something else');
-  drain();
-  sendText('Atlas');
-  sendText('Thanks');
-  drain();
-  assert.deepEqual(yourText('Atlas').tapbacks, [{ from: 'bot', tapback: '❤️' }]);
-  assert.equal(yourText('Thanks').tapbacks, undefined);
-});
 
 test('a suggestion sends once, however fast it is pressed', () => {
   loadSampleDay();
   sendText('hello');
   drain();
-  const chip = 'Plan my day';
+  const [chip] = botChatSnapshot().chips;
   sendChip(chip);
   sendChip(chip);
   drain();
@@ -78,4 +52,46 @@ test('a suggestion sends once, however fast it is pressed', () => {
     (item) => item.kind === 'text' && item.from === 'you' && item.text === chip,
   );
   assert.equal(sent.length, 1);
+});
+
+test('stopping every agent ends the work before a pull request appears', () => {
+  meet();
+  sendText(FIX_CHIP);
+  drain();
+  startPlan(latest('plan'));
+  mock.timers.tick(1000);
+  for (const { chat } of latest('team').agents) stopAgent(latest('team'), chat);
+  drain();
+  assert.ok(!has('pull-request'));
+});
+
+test('taking over holds the bot where it is, and handing back lets it finish', () => {
+  meet();
+  sendText(BROWSE_CHIP);
+  for (let step = 0; step < 80; step += 1) mock.timers.tick(100);
+  assert.notEqual(latest('browser').browser.mood, 'needs_you');
+  takeOver(latest('browser'));
+  drain();
+  assert.notEqual(latest('browser').browser.mood, 'needs_you');
+  handBack(latest('browser'));
+  drain();
+  assert.equal(latest('browser').browser.mood, 'needs_you');
+  takeOver(latest('browser'));
+  handBack(latest('browser'));
+  drain();
+  assert.equal(latest('browser').browser.mood, 'done');
+  assert.ok(has('before-after'));
+});
+
+test('undoing a saved memory leaves the instructions as they were', () => {
+  meet();
+  const before = botChatSnapshot().instructions;
+  sendText(FIX_CHIP);
+  drain();
+  const plan = latest('plan');
+  // Any item can carry the test's memory; the store only needs its id.
+  saveMemory(plan.id, 'Squash small fixes');
+  assert.equal(botChatSnapshot().instructions, `${before}\nSquash small fixes`);
+  undoMemory({ ...plan, kind: 'memory', text: 'Squash small fixes', saved: true });
+  assert.equal(botChatSnapshot().instructions, before);
 });

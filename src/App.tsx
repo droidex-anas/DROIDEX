@@ -132,7 +132,7 @@ import {
   utilityToolFallback,
 } from './lib/lazySurfaces';
 import { noteComposerNotApplicable, noteFirstMeaningfulShellPaint } from './lib/rendererPerf';
-import { useBotChatRoute } from './components/bots/botPreview';
+import { BOT_PREVIEW_ENABLED, useBotChatRoute } from './components/bots/botPreview';
 
 const LazyRemoteApprovalPanel = lazy(() =>
   import('./components/RemoteApprovalPanel').then((module) => ({
@@ -140,6 +140,7 @@ const LazyRemoteApprovalPanel = lazy(() =>
   })),
 );
 const LazyBotChat = lazy(() => import('./components/bots/chat/BotChat'));
+const LazyBrowserAwayLayer = lazy(() => import('./components/bots/chat/BrowserAwayLayer'));
 const LazyComputerUsePictureInPicture = lazy(() =>
   import('./components/computer-use/ComputerUsePictureInPicture').then((module) => ({
     default: module.ComputerUsePictureInPicture,
@@ -842,6 +843,11 @@ export default function App() {
               </AnimatePresence>
             </div>
           </ResizableSidebar>
+          {!embedded && BOT_PREVIEW_ENABLED && (
+            <Suspense fallback={null}>
+              <LazyBrowserAwayLayer />
+            </Suspense>
+          )}
 
           {/* Every view under `main` owns a drag row as its top row, so a view
             never shifts when the sidebar collapses. Collapsing only moves the

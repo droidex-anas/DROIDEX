@@ -100,6 +100,29 @@
   animation-duration: 11s;
 }
 
+/* Thinking: head tipped, eyes up and wandering as it works it out. */
+.bot[data-mood='thinking'] .bot-body {
+  transform: rotate(-3deg);
+  animation-name: bot-ponder;
+  animation-duration: 3.8s;
+}
+.bot[data-mood='thinking'] .bot-gaze {
+  transform: translate(2.4px, -2.6px);
+  animation-name: bot-gaze-think;
+  animation-duration: 3.8s;
+}
+
+/* Stuck: worried brows, looking from side to side for another way round. */
+.bot[data-mood='stuck'] .bot-body {
+  animation-name: bot-fidget;
+  animation-duration: 2.6s;
+}
+.bot[data-mood='stuck'] .bot-gaze {
+  transform: translate(0, 1.4px);
+  animation-name: bot-gaze-stuck;
+  animation-duration: 2.6s;
+}
+
 /* Working: eyes down on the work, glancing across it; quicker breathing. */
 .bot[data-mood='working'] .bot-body {
   animation-name: bot-breathe-quick;
@@ -169,7 +192,14 @@
   animation-delay: calc(var(--bot-phase) + 1.6s);
 }
 
-.bot:is([data-mood='idle'], [data-mood='working'], [data-mood='scouting'], [data-mood='needs_you'])
+.bot:is(
+    [data-mood='idle'],
+    [data-mood='thinking'],
+    [data-mood='working'],
+    [data-mood='stuck'],
+    [data-mood='scouting'],
+    [data-mood='needs_you']
+  )
   .bot-blink {
   animation-name: bot-blink;
   animation-duration: 5.2s;
@@ -284,6 +314,52 @@
     transform: translate(2.4px, -0.4px);
   }
 }
+@keyframes bot-ponder {
+  0%,
+  100% {
+    transform: rotate(-3deg) scale(1, 1);
+  }
+  50% {
+    transform: rotate(-4.5deg) scale(0.99, 1.03);
+  }
+}
+@keyframes bot-gaze-think {
+  0%,
+  38%,
+  100% {
+    transform: translate(2.4px, -2.6px);
+  }
+  50%,
+  88% {
+    transform: translate(-2.4px, -2.8px);
+  }
+}
+@keyframes bot-fidget {
+  0%,
+  56%,
+  100% {
+    transform: translateX(0);
+  }
+  64%,
+  80% {
+    transform: translateX(-0.9px);
+  }
+  72%,
+  88% {
+    transform: translateX(0.9px);
+  }
+}
+@keyframes bot-gaze-stuck {
+  0%,
+  22%,
+  100% {
+    transform: translate(-2.6px, 1.4px);
+  }
+  36%,
+  84% {
+    transform: translate(2.6px, 1.4px);
+  }
+}
 @keyframes bot-gaze-work {
   0%,
   30% {
@@ -389,6 +465,189 @@
   100% {
     opacity: 0;
     transform: translate(4px, -9px) scale(1);
+  }
+}
+
+/* Columns that fit the pane rather than the window, so cards keep a readable
+   width with the sidebar open or closed. */
+.bot-columns,
+.bot-columns-xs,
+.bot-columns-checks {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(var(--bot-column), 1fr));
+}
+.bot-columns {
+  --bot-column: 21rem;
+}
+.bot-columns-xs {
+  --bot-column: 7.5rem;
+}
+.bot-columns-checks {
+  --bot-column: 10rem;
+}
+/* Six across, so the twelve looks always fill their rows. */
+.bot-columns-looks {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+}
+
+/* The chat fits its own pane, not the window: the sidebar and the side panel
+   both change how much room it really has. */
+.bot-pane {
+  container: bot-pane / inline-size;
+}
+.bot-measure {
+  width: 100%;
+  max-width: 44rem;
+  margin-inline: auto;
+  padding-inline: 1rem;
+}
+.bot-bubble {
+  max-width: 86%;
+}
+.bot-work {
+  width: 100%;
+  max-width: 32rem;
+}
+.bot-time {
+  display: none;
+}
+@container bot-pane (min-width: 36rem) {
+  .bot-measure {
+    padding-inline: 2rem;
+  }
+  .bot-bubble {
+    max-width: 74%;
+  }
+  .bot-time {
+    display: inline;
+  }
+}
+@container bot-pane (min-width: 68rem) {
+  .bot-measure {
+    max-width: 52rem;
+  }
+  .bot-work {
+    max-width: 36rem;
+  }
+}
+
+/* A card drops its side notes and its indent when it gets thin. */
+.bot-card {
+  container: bot-card / inline-size;
+}
+.bot-card-indent {
+  margin-left: 1.25rem;
+}
+.bot-card-aside {
+  display: none;
+}
+@container bot-card (min-width: 24rem) {
+  .bot-card-indent {
+    /* Past the tile, so the details line up under the title. */
+    margin-left: 4.375rem;
+  }
+  .bot-card-aside {
+    display: inline;
+  }
+}
+
+/* A live step is there to be read, so its shimmer never dims as far as a status label's. */
+.bot-step.shimmer-text {
+  --shimmer-dim: color-mix(in srgb, var(--text) 68%, var(--bg));
+}
+
+/* The small mark beside a bot's name: what it is up to, without a word. */
+.bot-mark {
+  gap: 2px;
+}
+.bot-mark > i {
+  display: block;
+  width: 3px;
+  height: 3px;
+  border-radius: 99px;
+}
+.bot-mark[data-mark='thinking'] > i {
+  animation: bot-typing 1.2s ease-in-out infinite;
+}
+.bot-mark[data-mark='working'] > i {
+  height: 11px;
+  animation: bot-mark-bar 0.9s ease-in-out infinite;
+}
+.bot-mark > i:nth-child(2) {
+  animation-delay: 0.15s !important;
+}
+.bot-mark > i:nth-child(3) {
+  animation-delay: 0.3s !important;
+}
+.bot-mark[data-mark='needs_you'] > i {
+  position: relative;
+  width: 7px;
+  height: 7px;
+}
+.bot-mark[data-mark='needs_you'] > i::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 99px;
+  background: inherit;
+  animation: bot-mark-ping 1.8s ease-out infinite;
+}
+.bot-mark:is([data-mark='stuck'], [data-mark='waiting'], [data-mark='scouting']) > i {
+  width: 9px;
+  height: 9px;
+  border: 2px solid currentColor;
+}
+.bot-mark[data-mark='stuck'] > i {
+  animation: bot-mark-tap 1.6s ease-in-out infinite;
+}
+.bot-mark[data-mark='scouting'] > i {
+  animation: bot-mark-scan 2.4s ease-in-out infinite;
+}
+@keyframes bot-mark-bar {
+  0%,
+  100% {
+    transform: scaleY(0.35);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+@keyframes bot-mark-ping {
+  70%,
+  100% {
+    opacity: 0;
+    transform: scale(2.4);
+  }
+}
+@keyframes bot-mark-tap {
+  0%,
+  50%,
+  100% {
+    transform: translateX(0);
+  }
+  58%,
+  74% {
+    transform: translateX(-1.5px);
+  }
+  66%,
+  82% {
+    transform: translateX(1.5px);
+  }
+}
+@keyframes bot-mark-scan {
+  0%,
+  100% {
+    transform: translateX(-2.5px);
+  }
+  50% {
+    transform: translateX(2.5px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .bot-mark > i,
+  .bot-mark > i::after {
+    animation: none !important;
   }
 }
 

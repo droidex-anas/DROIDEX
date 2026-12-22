@@ -5,12 +5,13 @@ import { Row } from '../ui/Row';
 import { BotAvatar } from './BotAvatar';
 import { openBotChat, useBotChatOpen } from './botChatOpen';
 import { reactBot } from './botReactions';
+import { MoodMark } from './kit/MoodMark';
 import { BOT_ID, useBotChat } from './chat/chatStore';
 
 /**
  * The bot's own row, right under New chat: its live face, its name, and the
- * one cue that matters (new to meet, how many texts you haven't read, or that
- * it is still waiting on your answer).
+ * one cue that matters (new to meet, how many texts you haven't read, or what it
+ * is up to while you are elsewhere).
  */
 export function SidebarBotRow() {
   const chat = useBotChat();
@@ -18,14 +19,14 @@ export function SidebarBotRow() {
   const unread = chat.unread > 0;
 
   let meta: ReactNode;
-  if (chat.facts.stage === 'asleep') meta = 'New';
+  if (!chat.met) meta = 'New';
   else if (unread) {
     meta = (
       <CountBadge size="sm" tone="active">
         {chat.unread}
       </CountBadge>
     );
-  } else if (chat.waitingOnYou && !open) meta = <span className="text-warning">Waiting</span>;
+  } else if (!open) meta = <MoodMark mood={chat.mood} />;
 
   return (
     <Row

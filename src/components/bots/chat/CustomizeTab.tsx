@@ -1,18 +1,28 @@
 import { useRef, useState, type ReactNode } from 'react';
-import { Bell, ChatText, Moon, Notebook, Palette, Remote } from '@droidex/icons';
+import { Bell, ChatText, Hierarchy, Moon, Notebook, Palette, Remote } from '@droidex/icons';
 import { useStoreDispatch } from '../../../hooks/useStore';
 import { Menu } from '../../ui/Menu';
 import { Row, RowCaret } from '../../ui/Row';
 import { BotAppMark } from '../BotAppMark';
-import { connectApp, openDialog, setCheckIn, setQuietHours, type BotChatState } from './chatStore';
+import { START_POLICIES } from '../kit/DelegationCard';
+import {
+  connectApp,
+  openDialog,
+  setAreas,
+  setCheckIn,
+  setQuietHours,
+  setStartPolicy,
+  type BotChatState,
+} from './chatStore';
+import { AreaPicker, toggled } from './AreaPicker';
 import { APP_NAMES, CHECK_INS, type BotApp } from './types';
 
 const APPS = Object.keys(APP_NAMES) as BotApp[];
 const APPS_SHOWN = 3;
 
 const QUIET_HOURS = [
-  { id: 'off', label: 'Off' },
-  { id: 'night', label: '10pm – 8am' },
+  { value: 'off', label: 'Off' },
+  { value: 'night', label: '10pm – 8am' },
 ] as const;
 
 /** How the bot works for you, as plain rows: what it can use, who it is, when it texts, how to reach it. */
@@ -24,6 +34,17 @@ export function CustomizeTab({ chat }: { chat: BotChatState }) {
 
   return (
     <div className="flex flex-col gap-5 pt-1">
+      <Group title="Looks after">
+        <div className="px-3 pt-1">
+          <AreaPicker
+            value={chat.areas}
+            onToggle={(area) => {
+              setAreas(toggled(chat.areas, area));
+            }}
+          />
+        </div>
+      </Group>
+
       <Group title="Can use">
         {apps.map((app) =>
           chat.connected.includes(app) ? (
@@ -73,6 +94,13 @@ export function CustomizeTab({ chat }: { chat: BotChatState }) {
           onClick={() => {
             openDialog('instructions');
           }}
+        />
+        <MenuRow
+          icon={<Hierarchy />}
+          label="Starting agents"
+          value={chat.startPolicy}
+          options={START_POLICIES}
+          onChange={setStartPolicy}
         />
         <MenuRow
           icon={<Bell />}
@@ -125,12 +153,12 @@ function MenuRow<T extends string>({
   icon: ReactNode;
   label: string;
   value: T;
-  options: readonly { id: T; label: string }[];
+  options: readonly { value: T; label: string }[];
   onChange: (value: T) => void;
 }) {
   const anchor = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
-  const current = options.find((option) => option.id === value);
+  const current = options.find((option) => option.value === value);
   return (
     <>
       <Row
@@ -157,10 +185,10 @@ function MenuRow<T extends string>({
       >
         {options.map((option) => (
           <Menu.Item
-            key={option.id}
-            checked={option.id === value}
+            key={option.value}
+            checked={option.value === value}
             onSelect={() => {
-              onChange(option.id);
+              onChange(option.value);
             }}
           >
             {option.label}

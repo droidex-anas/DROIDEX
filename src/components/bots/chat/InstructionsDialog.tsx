@@ -2,8 +2,8 @@ import { useState } from 'react';
 import { Button } from '../../ui/Button';
 import { Dialog, DialogActions, DialogBody, DialogTitle } from '../../ui/Dialog';
 import { openDialog, saveInstructions, type BotChatState } from './chatStore';
+import { INSTRUCTIONS_LIMIT } from './types';
 
-const LIMIT = 8000;
 const COUNT = new Intl.NumberFormat();
 
 /** Your standing rules for the bot, in your own words, as in Dots. */
@@ -18,14 +18,14 @@ export function InstructionsDialog({ chat }: { chat: BotChatState }) {
       <div className="flex items-baseline justify-between gap-4">
         <DialogTitle>Instructions</DialogTitle>
         <p className="text-caption tabular-nums text-muted" aria-live="polite">
-          {COUNT.format(text.length)} / {COUNT.format(LIMIT)}
+          {COUNT.format(text.length)} / {COUNT.format(INSTRUCTIONS_LIMIT)}
         </p>
       </div>
       <DialogBody>
         <textarea
           value={text}
           rows={14}
-          maxLength={LIMIT}
+          maxLength={INSTRUCTIONS_LIMIT}
           aria-label="Instructions"
           placeholder="Tell it how you like things done."
           onChange={(event) => {

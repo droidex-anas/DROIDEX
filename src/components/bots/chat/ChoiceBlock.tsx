@@ -85,7 +85,6 @@ export function ChoiceBlock({
     >
       <div className="px-2.5 pb-2.5 pt-1.5">
         <p className="text-prose">{item.prompt}</p>
-        {item.note && <p className="mt-0.5 text-caption text-muted">{item.note}</p>}
       </div>
       <div
         role={open ? 'group' : undefined}

@@ -57,6 +57,20 @@ export function BotEyesArt({ eyes, pose }: { eyes: BotEyes; pose: EyePose }) {
   );
 }
 
+/** Worried brows, raised in the middle, while the bot is stuck. */
+export function BotBrows({ eyes }: { eyes: BotEyes }) {
+  const [left, right] = eyeCentres(eyes);
+  const y = EYE_Y - 7;
+  return (
+    <path
+      d={svg`M${left - 2.6} ${y + 1.6}l5 -2.2M${right + 2.6} ${y + 1.6}l-5 -2.2`}
+      fill="none"
+      strokeWidth={1.9}
+      strokeLinecap="round"
+    />
+  );
+}
+
 /** Shown only while the bot talks; its openness follows --bot-talk. */
 export function BotMouth() {
   return <ellipse className="bot-mouth" cx={24} cy={EYE_Y + 7.5} rx={2.4} ry={2.1} stroke="none" />;

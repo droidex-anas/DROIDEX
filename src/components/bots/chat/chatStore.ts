@@ -3,19 +3,14 @@
 // out over time, one beat after another, the way a person texts.
 
 import { useSyncExternalStore } from 'react';
-import { lookFromId, type BotLook, type BotMood, type BotReaction } from '@droidex/protocol';
+import type { BotLook, BotMood, BotReaction } from '@droidex/protocol';
 import { isBotChatOpen } from '../botChatOpen';
-import { sameLook } from './curatedLooks';
+import { CURATED_LOOKS, sameLook } from './curatedLooks';
 import { sampleDay } from './sampleDay';
 import { reactBot } from '../botReactions';
-import {
-  MEETING_START,
-  respond,
-  typingMs,
-  type Beat,
-  type MeetingFacts,
-  type ScriptEvent,
-} from './botScript';
+import type { StartPolicy } from '../kit/contract';
+import type { BotArea } from './botAreas';
+import { respond, typingMs, type Beat, type ScriptEvent } from './botScript';
 import {
   APP_NAMES,
   type ActivityEntry,
@@ -27,26 +22,30 @@ import {
   type Tapback,
 } from './types';
 
-export const BOT_ID = 'chief-of-staff';
-export const DEFAULT_NAME = 'Chief of Staff';
-export const DEFAULT_INSTRUCTIONS = 'Ask before you send, merge or delete anything.';
+export const BOT_ID = 'bot';
 
 /** The pause between two texts in a row, before the bot starts typing the next. */
 const BETWEEN_TEXTS_MS = 250;
 /** How long your text sits "Delivered" before the bot reads it. */
 const READ_MS = 700;
 
+/** More prompts than this read as a menu, not a hint. */
+const MOST_CHIPS = 3;
+
 export type PanelTab = 'activity' | 'files' | 'customize';
+/** What the panel beside the chat shows: the bot itself, or its browser. */
+export type PanelView = 'about' | 'browser';
 
 export interface BotChatState {
-  facts: MeetingFacts;
+  /** You have set it up; before that, the chat is the setup. */
+  met: boolean;
+  /** What it looks after for you. */
+  areas: BotArea[];
   items: ChatItem[];
   typing: boolean;
   chips: string[];
   mood: BotMood;
   unread: number;
-  /** A question in the chat is waiting for your answer. */
-  waitingOnYou: boolean;
   /** When the bot read your latest text; null while it is only delivered. */
   readAt: number | null;
   /** The message your next text replies to. */
@@ -59,47 +58,53 @@ export interface BotChatState {
   files: BotFile[];
   connected: BotApp[];
   instructions: string;
+  startPolicy: StartPolicy;
   checkIn: CheckIn;
   quietHours: 'off' | 'night';
-  panel: { open: boolean; tab: PanelTab };
+  panel: { open: boolean; view: PanelView; tab: PanelTab };
   dialog: 'character' | 'instructions' | null;
+  /** The components on their own, for reviewing the design. */
+  gallery: boolean;
 }
 
-type Settable = Omit<BotChatState, 'mood' | 'waitingOnYou'>;
+type Settable = Omit<BotChatState, 'mood'>;
 
 function fresh(): Settable {
   return {
-    facts: MEETING_START,
+    met: false,
+    areas: ['reviews', 'crashes'],
     items: [],
     typing: false,
     chips: [],
     unread: 0,
     readAt: null,
     replyTo: null,
-    look: lookFromId(BOT_ID),
+    look: CURATED_LOOKS[0],
     yours: [],
-    name: DEFAULT_NAME,
+    name: 'Bot',
     activity: [],
     files: [],
     connected: [],
-    instructions: DEFAULT_INSTRUCTIONS,
+    instructions: 'Ask before you send, merge or delete anything.',
+    startPolicy: 'ask',
     checkIn: 'needs',
     quietHours: 'off',
-    panel: { open: false, tab: 'activity' },
+    panel: { open: false, view: 'about', tab: 'activity' },
     dialog: null,
+    gallery: false,
   };
 }
 
 let moodOverride: BotMood | null = null;
 
 function derive(base: Settable): BotChatState {
-  const waitingOnYou = base.items.some((item) => item.kind === 'choice' && item.picked === null);
   let mood: BotMood = 'idle';
-  if (base.facts.stage === 'asleep') mood = 'asleep';
+  if (!base.met) mood = 'asleep';
   else if (moodOverride) mood = moodOverride;
   else if (base.typing) mood = 'working';
-  else if (waitingOnYou) mood = 'needs_you';
-  return { ...base, mood, waitingOnYou };
+  else if (base.items.some((item) => item.kind === 'choice' && item.picked === null))
+    mood = 'needs_you';
+  return { ...base, mood };
 }
 
 let state = derive(fresh());
@@ -131,7 +136,8 @@ type Step = Beat | { type: 'read'; itemId: string };
 let queue: Step[] = [];
 let timer: ReturnType<typeof setTimeout> | undefined;
 let moodTimer: ReturnType<typeof setTimeout> | undefined;
-let awaitingCharacter = false;
+/** You took over its browser: the bot stops after what it is doing now. */
+let held = false;
 /** The text the bot read last: its reactions go there, even if you have sent more since. */
 let readItemId: string | null = null;
 
@@ -150,20 +156,35 @@ export function excerpt(item: NewItem): string {
     case 'choice':
       return item.prompt;
     case 'checklist':
-      return item.intro ?? item.lines.map((line) => line.label).join(' ');
+      return item.title;
     case 'file':
       return item.name;
-    case 'connection':
-      return `Connected ${APP_NAMES[item.app]}`;
+    case 'suggestions':
+      return 'Worth doing next';
+    case 'plan':
+      return 'A plan to start agents';
+    case 'team':
+      return 'Agents at work';
+    case 'talk':
+      return item.task;
+    case 'pull-request':
+      return `#${String(item.pr.number)} ${item.pr.title}`;
+    case 'memory':
+      return item.text;
+    case 'browser':
+      return item.browser.url;
+    case 'before-after':
+      return item.title;
   }
 }
 
 function play() {
+  if (held) return;
   const beat = queue.shift();
   if (!beat) return;
   if (beat.type === 'say') {
     set({ typing: true });
-    wait(typingMs(beat.item.kind === 'connection' ? '' : excerpt(beat.item)), () => {
+    wait(typingMs(excerpt(beat.item)), () => {
       set({ typing: false });
       add(beat.item);
       if (queue[0]?.type === 'say') wait(BETWEEN_TEXTS_MS, play);
@@ -177,8 +198,10 @@ function play() {
   }
   if (beat.type === 'read') {
     readItemId = beat.itemId;
-    set({ readAt: Date.now() });
-  } else if (beat.type !== 'facts') apply(beat);
+    // You may have texted again since: only your latest text carries the receipt.
+    const latest = state.items.findLast((item) => item.kind === 'text' && item.from === 'you');
+    if (latest?.id === beat.itemId) set({ readAt: Date.now() });
+  } else apply(beat);
   play();
 }
 
@@ -204,10 +227,13 @@ function holdMood(mood: BotMood, ms?: number) {
   set({});
 }
 
-function apply(beat: Exclude<Beat, { type: 'say' | 'pause' | 'facts' }>) {
+const alreadySaid = (text: string) =>
+  state.items.some((item) => item.kind === 'text' && item.from === 'you' && item.text === text);
+
+function apply(beat: Exclude<Beat, { type: 'say' | 'pause' }>) {
   switch (beat.type) {
     case 'chips':
-      set({ chips: beat.chips });
+      set({ chips: beat.chips.filter((chip) => !alreadySaid(chip)).slice(0, MOST_CHIPS) });
       return;
     case 'mood':
       holdMood(beat.mood, beat.ms);
@@ -234,41 +260,34 @@ function apply(beat: Exclude<Beat, { type: 'say' | 'pause' | 'facts' }>) {
     case 'connect':
       if (!state.connected.includes(beat.app)) set({ connected: [...state.connected, beat.app] });
       return;
-    case 'open-character':
-      awaitingCharacter = true;
-      set({ dialog: 'character' });
+    case 'change': {
+      const latest = state.items.findLast((item) => item.kind === beat.kind);
+      if (latest) changeItem(latest.id, beat.update);
       return;
-    case 'name':
-      // A typed name answers the name question, even when you typed before tapping.
-      set({
-        name: beat.name,
-        items: state.items.map((item) =>
-          item.kind === 'choice' && item.picked === null ? { ...item, picked: beat.name } : item,
-        ),
-      });
-      return;
-    case 'check-in':
-      set({ checkIn: beat.checkIn });
-      return;
+    }
     case 'tapback':
       if (readItemId) set({ items: withTapback(readItemId, 'bot', beat.tapback) });
       return;
   }
 }
 
-/** Facts are the script's own memory, so they change at once; everything else plays in turn. */
+export function changeItem(id: string, update: (item: ChatItem) => ChatItem): void {
+  set({ items: state.items.map((item) => (item.id === id ? update(item) : item)) });
+}
+
+export function removeItem(id: string): void {
+  set({ items: state.items.filter((item) => item.id !== id) });
+}
+
 function enqueue(beats: Step[]) {
-  for (const beat of beats) {
-    if (beat.type === 'facts')
-      state = derive({ ...state, facts: { ...state.facts, ...beat.patch } });
-    else queue.push(beat);
-  }
-  set({});
+  queue.push(...beats);
   if (timer === undefined) play();
 }
 
 export function sendBotEvent(event: ScriptEvent): void {
-  enqueue(respond(state.facts, event));
+  // The chat has moved on, so the prompts that fitted it before no longer do.
+  if (event.type !== 'new-look') set({ chips: [] });
+  enqueue(respond(event));
 }
 
 export function sendText(text: string): void {
@@ -281,7 +300,7 @@ export function sendText(text: string): void {
   enqueue([
     { type: 'pause', ms: READ_MS },
     { type: 'read', itemId: yours.id },
-    ...respond(state.facts, { type: 'send', text: trimmed }),
+    ...respond({ type: 'send', text: trimmed, policy: state.startPolicy }),
   ]);
 }
 
@@ -320,26 +339,56 @@ export function cancelReply(): void {
 export function pickChoice(itemId: string, option: string): void {
   const item = state.items.find((candidate) => candidate.id === itemId);
   if (item?.kind !== 'choice' || item.picked !== null) return;
-  set({
-    items: state.items.map((candidate) =>
-      candidate.id === itemId && candidate.kind === 'choice'
-        ? { ...candidate, picked: option }
-        : candidate,
-    ),
-  });
+  changeItem(itemId, () => ({ ...item, picked: option }));
   reactBot(BOT_ID, { kind: 'nod' });
   sendBotEvent({ type: 'pick', option });
 }
 
-export function startOver(): void {
+export function hold(): void {
+  held = true;
+}
+
+export function resume(): void {
+  held = false;
+  if (timer === undefined) play();
+}
+
+/** Lets go of a mood the script was holding, so the face follows the chat again. */
+export function releaseMood(): void {
+  clearTimeout(moodTimer);
+  moodOverride = null;
+  set({});
+}
+
+/** Drops the work the bot still had queued, mid-text included, but not its answer to a text it has yet to read. */
+export function halt(): void {
   clearTimeout(timer);
   clearTimeout(moodTimer);
   timer = undefined;
-  queue = [];
+  const unread = queue.findIndex((step) => step.type === 'read');
+  queue = unread === -1 ? [] : queue.slice(unread);
+  held = false;
   moodOverride = null;
-  awaitingCharacter = false;
+  set({ typing: false });
+}
+
+export function startOver(): void {
+  halt();
+  queue = [];
   readItemId = null;
   set(fresh());
+}
+
+export type BotSetupChoices = Pick<
+  BotChatState,
+  'areas' | 'name' | 'look' | 'connected' | 'checkIn' | 'startPolicy' | 'instructions'
+>;
+
+/** Setup is done: the bot gets up and says hello. */
+export function meetBot(choices: BotSetupChoices): void {
+  set({ ...choices, met: true });
+  reactBot(BOT_ID, { kind: 'hop' });
+  sendBotEvent({ type: 'met', name: choices.name, checkIn: choices.checkIn });
 }
 
 /** Replaces the chat with a lived-in day, for reviewing the design. */
@@ -353,32 +402,32 @@ export function setPanel(patch: Partial<BotChatState['panel']>): void {
 }
 
 export function openDialog(dialog: BotChatState['dialog']): void {
-  // Closing the look picker without saving still answers the meeting's look question.
-  if (dialog === null && state.dialog === 'character' && awaitingCharacter) {
-    awaitingCharacter = false;
-    set({ dialog });
-    sendBotEvent({ type: 'character-kept' });
-    return;
-  }
   set({ dialog });
 }
 
 /** A look you built (not picked) joins "Yours", so you can come back to it. */
 export function saveCharacter(look: BotLook, name: string, built = false): void {
-  const wasAwaiting = awaitingCharacter;
   const newLook = !sameLook(look, state.look);
-  awaitingCharacter = false;
   const kept = state.yours.filter((mine) => !sameLook(mine, look));
   set({ look, name, dialog: null, yours: built ? [look, ...kept] : state.yours });
   reactBot(BOT_ID, { kind: 'hop' });
-  // The meeting waits on this answer; later, only a new look is worth a text.
-  if (wasAwaiting || (newLook && state.facts.stage === 'ready')) {
-    sendBotEvent({ type: 'character-saved' });
-  }
+  if (newLook) sendBotEvent({ type: 'new-look' });
 }
 
 export function saveInstructions(instructions: string): void {
   set({ instructions, dialog: null });
+}
+
+export function setGallery(gallery: boolean): void {
+  set({ gallery });
+}
+
+export function setAreas(areas: BotArea[]): void {
+  set({ areas });
+}
+
+export function setStartPolicy(startPolicy: StartPolicy): void {
+  set({ startPolicy });
 }
 
 export function setCheckIn(checkIn: CheckIn): void {

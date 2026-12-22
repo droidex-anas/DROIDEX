@@ -4,7 +4,7 @@ import { Clock } from '@droidex/icons';
 import { useDocumentVisible } from '../../hooks/useDocumentVisible';
 import { prefersReducedMotion } from '../../lib/motion';
 import { HEAD_TOP, SILHOUETTE } from './botGeometry';
-import { BotEyesArt, BotMouth, type EyePose } from './BotEyes';
+import { BotBrows, BotEyesArt, BotMouth, type EyePose } from './BotEyes';
 import { BotFaceExtraArt, BotHeadBack, BotHeadFront } from './BotExtras';
 import { useBotReactions } from './botReactions';
 import { MOOD_LABEL } from './moodLabels';
@@ -46,6 +46,8 @@ export interface BotAvatarProps {
   talking?: boolean | (() => number);
   /** The surface behind the avatar, so a badge reads as cut out of it. */
   cutout?: string;
+  /** The clock or hourglass while it waits; off where a MoodMark already says it. */
+  badge?: boolean;
   /** Squishes when pressed, on its own or inside a button or link. */
   interactive?: boolean;
   /** Eyes follow the pointer when it comes near. */
@@ -60,6 +62,7 @@ export function BotAvatar({
   label,
   talking = false,
   cutout = 'var(--bg)',
+  badge = true,
   interactive = false,
   followPointer = true,
 }: BotAvatarProps) {
@@ -123,6 +126,7 @@ export function BotAvatar({
                       <g ref={blinkRef} className="bot-blink">
                         <BotEyesArt eyes={look.eyes} pose={pose} />
                       </g>
+                      {mood === 'stuck' && <BotBrows eyes={look.eyes} />}
                       <BotMouth />
                       <BotFaceExtraArt face={look.face} eyes={look.eyes} />
                     </g>
@@ -148,7 +152,7 @@ export function BotAvatar({
           </g>
         </g>
       </svg>
-      {detailed && (mood === 'needs_you' || mood === 'waiting') && (
+      {badge && detailed && (mood === 'needs_you' || mood === 'waiting') && (
         <WaitBadge size={size} cutout={cutout} onUser={mood === 'needs_you'} />
       )}
     </span>

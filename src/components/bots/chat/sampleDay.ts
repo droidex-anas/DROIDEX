@@ -3,7 +3,6 @@
 // on your go-ahead to publish.
 
 import type { BotChatState } from './chatStore';
-import type { MeetingFacts } from './botScript';
 import type { ActivityEntry, BotFile, ChatItem } from './types';
 
 const MINUTE = 60_000;
@@ -11,8 +10,8 @@ const HOUR = 60 * MINUTE;
 
 export type SampleDay = Pick<
   BotChatState,
-  'items' | 'activity' | 'files' | 'connected' | 'chips' | 'readAt'
-> & { facts: MeetingFacts };
+  'met' | 'items' | 'activity' | 'files' | 'connected' | 'chips' | 'readAt'
+>;
 
 export function sampleDay(now: number): SampleDay {
   const morning = now - 3 * HOUR;
@@ -39,10 +38,12 @@ export function sampleDay(now: number): SampleDay {
       id: 'sample-checklist',
       at: at(morning, 0.3),
       kind: 'checklist',
+      title: '1.7.17 from main',
       lines: [
-        { label: 'Changelog', detail: 'drafted from 9 merged PRs', state: 'done' },
-        { label: 'macOS build', detail: 'signed and notarized', state: 'done' },
-        { label: 'Windows build', detail: 'waiting on the signing cert', state: 'waiting' },
+        { label: 'Changelog', note: 'Drafted', status: 'done' },
+        { label: 'macOS build', note: 'Signed', status: 'done' },
+        { label: 'Windows build', note: 'Waiting on the cert', status: 'waiting' },
+        { label: 'Release notes', status: 'todo' },
       ],
     },
     {
@@ -123,7 +124,7 @@ export function sampleDay(now: number): SampleDay {
       at: later,
       title: 'Release notes for 1.7.17',
       detail: 'Waiting on your go-ahead to publish',
-      state: 'needs_you',
+      state: 'needs-you',
       app: 'github',
       itemId: 'sample-publish',
     },
@@ -146,7 +147,7 @@ export function sampleDay(now: number): SampleDay {
   ];
 
   return {
-    facts: { stage: 'ready', step: null, nameMode: false },
+    met: true,
     items,
     activity,
     files,

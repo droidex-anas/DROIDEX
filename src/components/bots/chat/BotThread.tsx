@@ -9,10 +9,11 @@ import { BotAvatar } from '../BotAvatar';
 import { BubbleRow, Receipt, TextBubble, type Sender } from './BotBubble';
 import { BOT_ID, excerpt, type BotChatState } from './chatStore';
 import { ChoiceBlock } from './ChoiceBlock';
-import { ChecklistBlock, ConnectionBlock, FileCard } from './MessageBlocks';
+import { FileCard } from './MessageBlocks';
 import { dayName, formatTime } from './chatTime';
 import { revealItem } from './revealItem';
 import { TypingBubble } from './TypingBubble';
+import { WorkCard, isWork } from './WorkCard';
 import type { ChatItem } from './types';
 
 /** A gap this long between two messages gets a time header, as in Messages. */
@@ -94,6 +95,8 @@ export function BotThread({ chat }: { chat: BotChatState }) {
       if (pinned.current) scroller.scrollTop = scroller.scrollHeight;
     });
     observer.observe(scroller);
+    // A card opening or growing at the end of the chat stays in view too.
+    if (scroller.firstElementChild) observer.observe(scroller.firstElementChild);
     return () => {
       observer.disconnect();
     };
@@ -128,7 +131,7 @@ export function BotThread({ chat }: { chat: BotChatState }) {
           layout="position"
           layoutDependency={chat.panel.open}
           transition={SPRING.panel}
-          className="mx-auto flex w-full max-w-page-reading flex-col gap-4 px-8 pb-6 pt-28"
+          className="bot-measure flex flex-col gap-4 pb-6 pt-28"
         >
           {runs.map((run, index) => (
             <RunView
@@ -199,8 +202,9 @@ function RunView({
     return (
       <Fragment key={item.id}>
         {original && <ReplyQuote original={original} />}
-        <BubbleRow item={item} from={run.from}>
+        <BubbleRow item={item} from={run.from} wide={isWork(item)}>
           <ItemBubble
+            chat={chat}
             item={item}
             from={run.from}
             first={first}
@@ -216,7 +220,7 @@ function RunView({
   return (
     <section>
       {run.header && (
-        <p className="mb-3 select-none text-center text-caption text-muted">{run.header}</p>
+        <p className="mb-4 select-none text-center text-caption text-muted">{run.header}</p>
       )}
       {run.from === 'you' ? (
         <div className="flex flex-col items-end gap-0.5">
@@ -224,12 +228,13 @@ function RunView({
           {receipt}
         </div>
       ) : (
-        <div className="flex items-end gap-2">
-          <span className="mb-px flex w-6 shrink-0 justify-center">
+        <div className="flex items-end gap-2.5">
+          <span className="mb-px flex w-7 shrink-0 justify-center">
             <BotAvatar
               look={chat.look}
               mood={latest ? chat.mood : 'idle'}
-              size={24}
+              size={28}
+              badge={false}
               botId={latest ? BOT_ID : undefined}
               talking={latest && chat.typing}
               followPointer={latest}
@@ -258,10 +263,12 @@ function ReplyQuote({ original }: { original: ChatItem }) {
 }
 
 function ItemBubble({
+  chat,
   item,
   answering,
   ...shell
 }: {
+  chat: BotChatState;
   item: ChatItem;
   from: Sender;
   first: boolean;
@@ -275,11 +282,9 @@ function ItemBubble({
       return <TextBubble {...shell} text={item.text} />;
     case 'choice':
       return <ChoiceBlock item={item} answering={answering} {...placement} />;
-    case 'checklist':
-      return <ChecklistBlock item={item} {...placement} />;
     case 'file':
       return <FileCard item={item} {...placement} />;
-    case 'connection':
-      return <ConnectionBlock item={item} {...placement} />;
+    default:
+      return <WorkCard item={item} chat={chat} arriving={shell.arriving} />;
   }
 }

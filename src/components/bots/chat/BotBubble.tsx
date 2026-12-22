@@ -80,10 +80,13 @@ export function BubbleShell({
 export function BubbleRow({
   item,
   from,
+  wide,
   children,
 }: {
   item: ChatItem;
   from: Sender;
+  /** A card, which keeps its own width instead of a bubble's share. */
+  wide: boolean;
   children: ReactNode;
 }) {
   const bubbleRef = useRef<HTMLDivElement>(null);
@@ -103,12 +106,18 @@ export function BubbleRow({
         'group flex w-full items-center gap-1',
         from === 'you' && 'flex-row-reverse',
         reacted && 'pt-3',
+        // A card gets air on both sides, but stays level with the face at the end of a run.
+        wide && 'my-1.5 last:mb-0',
       )}
     >
       <div
         ref={bubbleRef}
         onDoubleClick={onDoubleClick}
-        className={cn('relative flex min-w-0 max-w-bubble', from === 'you' && 'justify-end')}
+        className={cn(
+          'relative flex min-w-0',
+          wide ? 'bot-work' : 'bot-bubble',
+          from === 'you' && 'justify-end',
+        )}
       >
         {children}
         <TapbackBadges item={item} from={from} />
@@ -122,7 +131,7 @@ export function BubbleRow({
       />
       <time
         dateTime={new Date(item.at).toISOString()}
-        className="shrink-0 select-none px-1 text-caption tabular-nums text-muted opacity-0 transition-opacity duration-quick ease-out group-hover:opacity-100"
+        className="bot-time shrink-0 select-none px-1 text-caption tabular-nums text-muted opacity-0 transition-opacity duration-quick ease-out group-hover:opacity-100"
       >
         {formatTime(item.at)}
       </time>
