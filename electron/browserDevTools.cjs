@@ -30,13 +30,13 @@ function createBrowserDevTools({
       const [what] = String(exceptionDetails.exception?.description ?? exceptionDetails.text).split(
         '\n',
       );
-      throw new Error(redactSecrets(`The script failed: ${what}`, secrets).slice(0, 1000));
+      throw new Error(`The script failed: ${redactText(what, secrets)}`.slice(0, 1000));
     }
     // The page hands over the start of the JSON and how long the whole was. It
     // is the page's own word, so neither is trusted to be what it should be.
     const [start, length] = Array.isArray(result.value) ? result.value : [];
     if (typeof start !== 'string') return 'undefined';
-    const json = redactSecrets(start.slice(0, MAX_RESULT_CHARS), secrets);
+    const json = redactJsonResult(start.slice(0, MAX_RESULT_CHARS), secrets);
     return Number(length) > MAX_RESULT_CHARS
       ? `${json}… (${String(Number(length))} characters; return less)`
       : json;
@@ -90,13 +90,61 @@ function guarded(origin, script) {
 })(${JSON.stringify(origin)}, ${String(SCRIPT_MS)}, ${String(MAX_RESULT_CHARS)}, ${JSON.stringify(script)})`;
 }
 
-// Redact saved login values (both raw and JSON-escaped forms) before script
-// output or error text leaves main.
-function redactSecrets(text, secrets) {
-  if (!text || !Array.isArray(secrets) || secrets.length === 0) return text;
-  const needles = new Set();
-  for (const raw of secrets) {
+// Substring redaction requires at least this many characters so short saved
+// usernames (like "id", "dev", or "admin") do not corrupt unrelated text.
+const MIN_SUBSTRING_SECRET_LEN = 6;
+
+function secretSets(secrets) {
+  const exact = new Set();
+  const substrings = new Set();
+  for (const raw of Array.isArray(secrets) ? secrets : []) {
     if (typeof raw !== 'string' || !raw) continue;
+    exact.add(raw);
+    if (raw.length >= MIN_SUBSTRING_SECRET_LEN) substrings.add(raw);
+  }
+  return { exact, substrings: [...substrings].sort((a, b) => b.length - a.length) };
+}
+
+// Redact saved login values from JSON output without touching object keys.
+// Falls back to raw + JSON-escaped substring redaction when output was cut at
+// MAX_RESULT_CHARS and is no longer valid JSON.
+function redactJsonResult(json, secrets) {
+  const { exact, substrings } = secretSets(secrets);
+  if (exact.size === 0) return json;
+  try {
+    const parsed = JSON.parse(json);
+    const walk = (value) => {
+      if (typeof value === 'string') {
+        if (exact.has(value)) return '[redacted]';
+        let out = value;
+        for (const needle of substrings) out = out.replaceAll(needle, '[redacted]');
+        return out;
+      }
+      if (Array.isArray(value)) return value.map(walk);
+      if (value && typeof value === 'object') {
+        const copy = Object.create(null);
+        for (const [k, v] of Object.entries(value)) copy[k] = walk(v);
+        return copy;
+      }
+      return value;
+    };
+    return JSON.stringify(walk(parsed));
+  } catch {
+    return redactRawWithJsonEscapes(json, substrings);
+  }
+}
+
+function redactText(text, secrets) {
+  const { exact, substrings } = secretSets(secrets);
+  if (!text || exact.size === 0) return text;
+  if (exact.has(text)) return '[redacted]';
+  return redactRawWithJsonEscapes(text, substrings);
+}
+
+function redactRawWithJsonEscapes(text, substrings) {
+  if (!text || substrings.length === 0) return text;
+  const needles = new Set();
+  for (const raw of substrings) {
     needles.add(raw);
     const escaped = JSON.stringify(raw).slice(1, -1);
     if (escaped) needles.add(escaped);

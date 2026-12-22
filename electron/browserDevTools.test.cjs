@@ -155,12 +155,20 @@ test('evaluate formats undefined, truncated output, closed pages, and script err
   );
 });
 
-test('evaluate redacts saved login secrets in raw and JSON-escaped forms from results and errors', async () => {
+test('evaluate redacts saved login secrets without corrupting JSON keys or short substrings', async () => {
   const secret = 'p@ss"w\\ord$1';
-  const payload = JSON.stringify({ user: 'alice@example.com', password: secret });
+  const payload = JSON.stringify({
+    id: 42,
+    valid: true,
+    role: 'administrator',
+    shortUser: 'id',
+    user: 'alice@example.com',
+    password: secret,
+    embedded: `pw=${secret}`,
+  });
   const ok = setup({
     url: 'https://login.example.com/signin',
-    savedSecretsFor: () => ['alice@example.com', secret, ''],
+    savedSecretsFor: () => ['id', 'admin', 'alice@example.com', secret, ''],
     outcome: { result: { value: [payload, payload.length] } },
   });
 
@@ -170,11 +178,28 @@ test('evaluate redacts saved login secrets in raw and JSON-escaped forms from re
     () => {},
     () => {},
   );
-  assert.equal(value, '{"user":"[redacted]","password":"[redacted]"}');
+  assert.equal(
+    value,
+    '{"id":42,"valid":true,"role":"administrator","shortUser":"[redacted]","user":"[redacted]","password":"[redacted]","embedded":"pw=[redacted]"}',
+  );
+
+  const truncatedPayload = `{"id":1,"password":"${JSON.stringify(secret).slice(1, -1)}","pad":"${'x'.repeat(4_000)}`;
+  const cut = setup({
+    url: 'https://login.example.com/signin',
+    savedSecretsFor: () => ['id', secret],
+    outcome: { result: { value: [truncatedPayload.slice(0, 4_000), truncatedPayload.length] } },
+  });
+  const cutValue = await cut.devTools.evaluate(
+    cut.contents,
+    'return {}',
+    () => {},
+    () => {},
+  );
+  assert.ok(cutValue.startsWith('{"id":1,"password":"[redacted]","pad":"'));
 
   const thrown = setup({
     url: 'https://login.example.com/signin',
-    savedSecretsFor: () => ['alice@example.com', secret],
+    savedSecretsFor: () => ['id', secret],
     outcome: {
       exceptionDetails: { exception: { description: `Error: leaked ${secret}\n    at eval` } },
     },
