@@ -51,6 +51,19 @@ test('a wake carrying several reports renders one card each, paragraphs intact',
   assert.equal(chatNotices('An ordinary user message'), null);
 });
 
+test('the prompt that wakes a chat for Auto-fix reads as one line, not as the user', () => {
+  const prompt = [
+    'Auto-fix PR https://github.com/o/r/pull/12 (head abc).',
+    'From DROIDEX, not the user.',
+    'Decide what this needs.',
+    'Checks failed: lint · 2 review comments',
+    '{"failures":[]}',
+  ].join('\n');
+  assert.deepEqual(chatNotices(prompt, projectTranscript.notices), [
+    { lead: 'Auto-fix on PR #12', body: '', preview: 'Checks failed: lint · 2 review comments' },
+  ]);
+});
+
 test('a message from another chat renders as a notice naming that chat, not a user bubble', () => {
   // Written exactly as SidebarSessions' messagePrompt writes it.
   const message = [

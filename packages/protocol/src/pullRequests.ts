@@ -17,6 +17,10 @@ export type PrAutoFixEvent =
   | { type: 'pr_autofix.snapshot'; prAutoFixWatches: PrAutoFixWatch[] }
   | { type: 'pr_autofix.updated'; appSessionId: string; watch: PrAutoFixWatch | null };
 
+/** How a prompt from Auto-fix reads: its PR first and, on the fourth line, what is new on it. */
+export const autoFixPrompt =
+  /^Auto-fix PR (https:\/\/github\.com\/\S+\/pull\/(\d+)) \(head \S+\)\.\n(?:.*\n){2}(.*)/;
+
 export const githubPrUrl =
   /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/([1-9]\d*)\/?(?:[?#]\S*)?$/i;
 export function canonicalPrUrl(url: string) {
