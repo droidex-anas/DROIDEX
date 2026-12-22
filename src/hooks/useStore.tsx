@@ -1,9 +1,4 @@
-import type {
-  PrAutoFixWatch,
-  PrAutoFixEvent,
-  ServerEvent,
-  TimedPullRequestUpdate,
-} from '@droidex/protocol';
+import type { PrWatchEvent, ServerEvent, TimedPullRequestUpdate } from '@droidex/protocol';
 import { withPullRequestUpdates } from '../lib/pullRequestNews';
 import type { ReactNode } from 'react';
 import {
@@ -136,12 +131,14 @@ import {
   isChatHidden,
   loadChatMetadata,
   linkChatsPullRequest,
+  refreshPullRequestLinks,
   markDesignChat,
   type ChatPullRequest,
   type ChatMetadataMap,
   chatOrganization,
   withChatOrganization,
 } from '../lib/chatMetadata';
+import type { PrWatches } from '../lib/prWatches';
 import { createSnapshotScheduler, loadSessionSnapshot } from '../lib/sessionSnapshot';
 import { createComposerSeed, type ComposerSeed } from '../lib/composerReset';
 import { toast } from '../lib/toast';
@@ -238,7 +235,8 @@ export interface UnreadMark {
 }
 
 export interface AppState {
-  prAutoFixWatches: Partial<Record<string, PrAutoFixWatch>>;
+  /** Every watched pull request, by its canonical URL. */
+  prWatches: PrWatches;
   // What chats started by other chats wait on the user for, as the sidecar
   // lists it; each starter shows its own in a Needs You list.
   needsYou: NeedsYouItem[];
@@ -533,7 +531,7 @@ interface PendingFork {
 }
 
 export type Action =
-  | PrAutoFixEvent
+  | PrWatchEvent
   | { type: 'BATCH'; actions: Action[] }
   // Connection
   | {
@@ -747,7 +745,7 @@ function createAutomationEditorRequest(automationId: string): AutomationEditorRe
 }
 
 export const initialState: AppState = {
-  prAutoFixWatches: {},
+  prWatches: {},
   needsYou: [],
   pullRequestUpdates: {},
   connection: 'idle',
@@ -1081,8 +1079,8 @@ type InlineReducerAction = ActionOf<
   | 'SET_DRAFT_PRODUCT'
   | 'OPEN_PROJECT'
   | 'PROJECT_FEED_SHOWN'
-  | 'pr_autofix.snapshot'
-  | 'pr_autofix.updated'
+  | 'pr_watch.snapshot'
+  | 'pr_watch.updated'
   | 'needsYou.items'
   | 'OPEN_AUTOMATIONS'
   | 'CLOSE_AUTOMATIONS'
@@ -1199,7 +1197,6 @@ function reduceChatOrg(state: AppState, action: Action): AppState | undefined {
         ids,
         action.pr,
         state.activeAppSessionId,
-        state.prAutoFixWatches,
       );
       return chatMetadata ? { ...state, chatMetadata } : state;
     }
@@ -1466,18 +1463,22 @@ function reduceCanvasChatSettled(
 
 function reduceSessionData(state: AppState, action: Action): AppState | undefined {
   switch (action.type) {
-    case 'pr_autofix.snapshot':
+    case 'pr_watch.snapshot':
       return {
         ...state,
-        prAutoFixWatches: Object.fromEntries(
-          action.prAutoFixWatches.map((w) => [w.appSessionId, w]),
-        ),
+        prWatches: Object.fromEntries(action.prWatches.map((watch) => [watch.prUrl, watch])),
+        chatMetadata: refreshPullRequestLinks(state.chatMetadata, action.prWatches),
       };
-    case 'pr_autofix.updated': {
-      const prAutoFixWatches = { ...state.prAutoFixWatches };
-      if (action.watch) prAutoFixWatches[action.appSessionId] = action.watch;
-      else Reflect.deleteProperty(prAutoFixWatches, action.appSessionId);
-      return { ...state, prAutoFixWatches };
+    case 'pr_watch.updated': {
+      const prWatches = { ...state.prWatches };
+      if (action.watch) prWatches[action.prUrl] = action.watch;
+      else Reflect.deleteProperty(prWatches, action.prUrl);
+      const read = action.watch ? [action.watch] : [];
+      return {
+        ...state,
+        prWatches,
+        chatMetadata: refreshPullRequestLinks(state.chatMetadata, read),
+      };
     }
     case 'needsYou.items':
       return { ...state, needsYou: action.items };

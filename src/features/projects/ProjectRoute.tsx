@@ -12,6 +12,7 @@ import { Bell, GitPullRequest, PanelRight, Project } from '@droidex/icons';
 import type { ArtifactRecord, ProjectView, ProjectWorkerView } from '@droidex/protocol';
 import { useStoreSelector } from '../../hooks/useStore';
 import { getLocalStorage } from '../../lib/localStorage';
+import { autoFixedPrs, type PrWatches } from '../../lib/prWatches';
 import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
 import { Chip } from '../../components/ui/Chip';
@@ -113,7 +114,7 @@ function ProjectWorkspace({ project, leadPx }: { project: ProjectView; leadPx: n
   const entries = useWaitingEntries(project);
   const waiting = entries.length;
   const answers = useWaitingAnswers(project, reduceMotion ?? false);
-  const autoFixed = useStoreSelector((state) => watchedWorker(project, state.prAutoFixWatches));
+  const autoFixed = useStoreSelector((state) => autoFixedWorker(project, state.prWatches));
 
   const showPanel = () => {
     if (!panelOpen) focusNext.current = 'panel';
@@ -255,13 +256,11 @@ function ProjectWorkspace({ project, leadPx }: { project: ProjectView; leadPx: n
 }
 
 /** The worker whose pull request Auto-fix watches, the first when several are. */
-function watchedWorker(
-  project: ProjectView,
-  watches: Readonly<Record<string, { enabled: boolean } | undefined>>,
-): ProjectWorkerView | undefined {
+function autoFixedWorker(project: ProjectView, watches: PrWatches): ProjectWorkerView | undefined {
   for (const task of project.tasks)
     for (const worker of task.workers)
-      if (worker.appSessionId && watches[worker.appSessionId]?.enabled) return worker;
+      if (worker.appSessionId && autoFixedPrs(watches, worker.appSessionId).length > 0)
+        return worker;
   return undefined;
 }
 

@@ -8,6 +8,7 @@ import {
   type ChatMetadataMap,
 } from './chatMetadata';
 import { sessionAttention, type SessionAttentionKind } from './sessionAttention';
+import { prNewsAt } from './prWatches';
 import { sessionIsLive, sessionIsUnread } from './sessions';
 
 // Reply and ship read the chat's transcript and worktree, which only this
@@ -58,6 +59,7 @@ export function chatActivitySignals(
     | 'activeAppSessionId'
     | 'sessionLastSeen'
     | 'chatMetadata'
+    | 'prWatches'
   >,
   preferences: Pick<SidebarActivityPreferences, 'settled' | 'reopened'>,
 ): ActivitySignals {
@@ -72,7 +74,12 @@ export function chatActivitySignals(
       state.pendingSecrets,
     ),
     planReview: permissionKind === 'spec' || permissionKind === 'mission_plan',
-    unread: sessionIsUnread(session, state.activeAppSessionId, state.sessionLastSeen[id]),
+    unread: sessionIsUnread(
+      session,
+      state.activeAppSessionId,
+      state.sessionLastSeen[id],
+      prNewsAt(state.prWatches, id),
+    ),
     settledAt: preferences.settled[id],
     prDone: linkedPrsDone(metadata[id]),
     reopened: preferences.reopened.includes(id),

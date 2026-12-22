@@ -1,4 +1,4 @@
-import type { PrAutoFixService } from './pullRequests/PrAutoFixService.js';
+import type { PrWatchService } from './pullRequests/PrWatchService.js';
 import { TemporaryWorktreeCleanup } from './TemporaryWorktreeCleanup.js';
 import {
   clearRemovalIntent,
@@ -295,7 +295,7 @@ export interface SessionManagerOptions {
   secretsChannel?: SecretsChannel;
   /** Finds a session's Project role; without it every session opens as an ordinary chat. */
   projectTools?: ProjectSessionTools;
-  prAutoFix?: PrAutoFixService;
+  prWatch?: PrWatchService;
   /** Whether a window is connected, so a chat can be on screen; without it one always is. */
   windowOpen?: () => boolean;
 }
@@ -542,7 +542,7 @@ export class SessionManager {
   private readonly canvasWorkspace: () => Promise<CanvasWorkspace>;
   private readonly canvasCapture: CanvasCapture;
   private readonly importProjectImage: ImportProjectImage;
-  private readonly prAutoFix?: PrAutoFixService;
+  private readonly prWatch?: PrWatchService;
   private readonly projectTools: ProjectSessionTools | undefined;
   private readonly kitPreviews: Pick<KitPreviews, 'check'>;
   private readonly browsers: SessionBrowsers;
@@ -657,15 +657,9 @@ export class SessionManager {
     this.chatOrganization = new ChatOrganizationStore((event) => {
       this.emit(event);
       this.sidebarSessions.needsYou.organizationChanged();
-      // A hidden chat stops its Auto-fix PR watch, with or without a window.
-      for (const [appSessionId, chat] of Object.entries(event.chats)) {
-        if (!isHidden(chat) || !this.prAutoFix?.status(appSessionId)?.enabled) continue;
-        this.prAutoFix
-          .set({ type: 'pr_autofix.set', appSessionId, enabled: false })
-          .catch((error: unknown) => {
-            console.error(`Could not stop Auto-fix PR for a hidden chat: ${errMsg(error)}`);
-          });
-      }
+      // A hidden chat stops following its PRs, with or without a window.
+      for (const [appSessionId, chat] of Object.entries(event.chats))
+        if (isHidden(chat)) this.prWatch?.remove(appSessionId);
     });
     this.emit = (event) => {
       publish(event);
@@ -718,7 +712,7 @@ export class SessionManager {
     this.library = options.library;
     this.projectForSession = options.projectForSession;
     this.projectTools = options.projectTools;
-    this.prAutoFix = options.prAutoFix;
+    this.prWatch = options.prWatch;
     const canvasHost = resolveCanvasHost(options);
     this.canvasTurns = canvasHost.canvasTurns;
     this.canvasWorkspace = canvasHost.canvasWorkspace;
@@ -1681,10 +1675,8 @@ export class SessionManager {
       },
       'session.resume': (cmd) => this.lifecycle.resume(cmd.appSessionId),
       'session.close': async (cmd) => {
-        await Promise.all([
-          this.prAutoFix?.remove(cmd.appSessionId),
-          this.retireSession(cmd.appSessionId),
-        ]);
+        this.prWatch?.remove(cmd.appSessionId);
+        await this.retireSession(cmd.appSessionId);
       },
       'session.processes.stop': async (cmd) => {
         await this.agentProcesses.stop(cmd.appSessionId, cmd.pid, cmd.managedId);
@@ -1747,18 +1739,18 @@ export class SessionManager {
         this.worktreeCleanup.cancel(cmd.requestId);
       },
       'sessions.reanchorCwd': (cmd) => this.handleReanchorCwd(cmd),
-      'pr_autofix.set': async (cmd) => {
+      'pr_watch.set': async (cmd) => {
         try {
-          await this.prAutoFix?.set(cmd);
+          await this.prWatch?.set(cmd);
         } catch (error) {
           this.emitError({
-            code: 'pr_autofix.set_failed',
-            message: `Could not turn Auto-fix ${cmd.enabled ? 'on' : 'off'}. ${errMsg(error)}`,
+            code: 'pr_watch.set_failed',
+            message: `Could not change the PR watch. ${errMsg(error)}`,
             recoverable: true,
           });
         }
       },
-      'pr_autofix.check': (cmd) => this.prAutoFix?.check(cmd.appSessionId),
+      'pr_watch.check': () => this.prWatch?.check(),
       'sessions.list': async (cmd) => {
         if (cmd.workspaceCwds) this.chatOrganization.rememberWorkspaces(cmd.workspaceCwds);
         await this.sessionFiles.list(cmd);
@@ -1861,6 +1853,7 @@ export class SessionManager {
     const previouslyInteractive = this.context.backgroundTier() === 'interactive';
     this.context.setBackgroundWork(cmd.tier, cmd.focusedAppSessionId, cmd.visibleAppSessionIds);
     this.runtimeRetirement.noteOnScreen(previouslyOnScreen);
+    if (cmd.tier === 'interactive' && !previouslyInteractive) this.prWatch?.resume();
     if (cmd.tier !== 'interactive') {
       this.runtimeWarmUp.selected(null);
     } else if (cmd.focusedAppSessionId !== previouslyFocused || !previouslyInteractive) {
@@ -2004,6 +1997,16 @@ export class SessionManager {
     }
     const cap = chatCap(clientId);
     return cap === 'pending' ? undefined : this.sidebarSessions.canRunWatch(id, clientId, cap);
+  }
+
+  /** Whether Auto-fix, not the user, started the turn the chat is running. */
+  isAutoFixTurn(appSessionId: string): boolean {
+    return !!this.registry.getLive(appSessionId)?.turn.typedTurn?.autoFix;
+  }
+
+  /** Whether the user archived or deleted the chat. */
+  isChatHidden(appSessionId: string): boolean {
+    return isHidden(this.chatOrganization.get(appSessionId));
   }
 
   /** Whether this conversation is open right now, rather than merely known. */
@@ -2272,7 +2275,7 @@ export class SessionManager {
       this.sidebarSessions,
       this.spawnedChats,
       this.harnessLimits,
-      this.prAutoFix,
+      this.prWatch,
     );
   }
 
@@ -2342,7 +2345,7 @@ export class SessionManager {
         this.spawnedChats,
         this.harnessLimits,
         this.secretTools,
-        this.prAutoFix,
+        this.prWatch,
       );
     if (kind === 'codex') {
       const inAppServers = [

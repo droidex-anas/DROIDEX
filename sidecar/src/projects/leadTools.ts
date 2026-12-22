@@ -82,7 +82,7 @@ type Answer = { option: string } | { text: string };
 
 /** Bound to the launching Project and lead generation, never to a model-supplied session. */
 export interface LeadToolPort {
-  prAutoFix?: PrWatchPort;
+  prWatch?: PrWatchPort;
   library?: Pick<LibraryService, 'searchArtifacts'> & {
     memory: Pick<LibraryService['memory'], 'search'>;
   };
@@ -358,7 +358,7 @@ export function leadTools(
           `Restart ${previous.id} in its own worktree as ${previous.label} on ${names[previous.harness]}. Omit role, harness and review_of.`,
         );
       // A restart opens a new chat, and the PR watch the user turned on lives in the old one.
-      if (previous.appSessionId && port.prAutoFix?.status(previous.appSessionId)?.enabled)
+      if (previous.appSessionId && port.prWatch?.autoFixes(previous.appSessionId))
         throw new Error(
           `Auto-fix is on for ${previous.id}'s pull request and fixes it in ${previous.id}'s chat. Leave the fixes to it, or ask the user to turn Auto-fix off before restarting ${previous.id}.`,
         );
@@ -583,7 +583,7 @@ export function leadTools(
         return id;
       },
       undefined,
-      port.prAutoFix,
+      port.prWatch,
     ),
     define(
       'library_search',

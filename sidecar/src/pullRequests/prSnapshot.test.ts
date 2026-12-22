@@ -3,7 +3,7 @@ import test from 'node:test';
 import { attachFailureLogs, pollError, readPrSnapshot, type FailedCheck } from './prSnapshot.js';
 
 const url = 'https://github.com/o/r/pull/1';
-test('combines status contexts and runs, omitting outdated, resolved and author-only feedback', async () => {
+test('combines status contexts and runs, omitting outdated, resolved, author-only and status comments', async () => {
   const comment = { id: 'c', author: { login: 'bot' }, updatedAt: 'now', body: 'fix' };
   const thread = {
     id: 't',
@@ -14,7 +14,16 @@ test('combines status contexts and runs, omitting outdated, resolved and author-
     comments: { nodes: [comment, { ...comment, id: 'own', author: { login: 'USER' } }] },
   };
   const pullRequest = {
-    comments: { nodes: [] },
+    comments: {
+      nodes: [
+        { ...comment, id: 'said' },
+        {
+          ...comment,
+          id: 'board',
+          body: '<!-- This is an auto-generated comment: summarize by coderabbit.ai -->\nReview limit reached',
+        },
+      ],
+    },
     reviews: { nodes: [] },
     reviewThreads: {
       nodes: [thread, { ...thread, isResolved: true }, { ...thread, isOutdated: true }],
@@ -73,12 +82,16 @@ test('combines status contexts and runs, omitting outdated, resolved and author-
           reviewThreads: { nodes: [], pageInfo: { hasPreviousPage: true, startCursor: 'older' } },
         };
     return JSON.stringify({ data: { repository: { pullRequest: page } } });
-  }, '/repo');
+  }, url);
   assert.equal(pr.url, url);
   assert.deepEqual(pr.counts, { passed: 3, pending: 1, failed: 1, failing: ['ci'] });
   assert.deepEqual(pr.failures, [
     { name: 'ci', conclusion: 'ERROR', detailsUrl: 'https://ci.example' },
   ]);
+  assert.deepEqual(
+    pr.comments.map(({ id }) => id),
+    ['said'],
+  );
   assert.deepEqual(pr.threads, [
     {
       threadId: 't',

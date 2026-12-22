@@ -1,14 +1,14 @@
 import type {
-  PrAutoFixWatch,
   ProjectView,
   ProjectWorkerState,
   ProjectWorkerView,
   SessionSummary,
 } from '@droidex/protocol';
+import { autoFixedPrs, type PrWatches } from '../../lib/prWatches';
 import { sessionIsLive } from '../../lib/sessions';
 
 // A worker here takes no turn of its own, even while its last one winds down.
-// A paused worker's chat can still take a turn or have Auto-fix PR watching.
+// A paused worker's chat can still take a turn or have Auto-fix on.
 const RESTING: ReadonlySet<ProjectWorkerState> = new Set(['done', 'stopped']);
 
 function chatIds(project: ProjectView, keep: (state: ProjectWorkerState) => boolean): string[] {
@@ -73,15 +73,11 @@ export function workerIsRunning(
 }
 
 /**
- * Whether Auto-fix PR watches a pull request for the lead or a worker. A done
- * worker's open PR keeps its watch; stopping a worker drops it.
+ * Whether Auto-fix is at work on a pull request of the lead or a worker. A done
+ * worker's open PR keeps it on; stopping a worker turns it off.
  */
-export function projectIsWatching(
-  project: ProjectView,
-  watches: Partial<Record<string, PrAutoFixWatch>>,
-): boolean {
-  return chatIds(project, (state) => state !== 'stopped').some((id) => {
-    const watch = watches[id];
-    return watch?.enabled === true && (watch.status === 'watching' || watch.status === 'fixing');
-  });
+export function projectIsWatching(project: ProjectView, watches: PrWatches): boolean {
+  return chatIds(project, (state) => state !== 'stopped').some((id) =>
+    autoFixedPrs(watches, id).some(({ autoFix }) => autoFix?.status !== 'paused'),
+  );
 }

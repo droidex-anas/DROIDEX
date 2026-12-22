@@ -149,22 +149,22 @@ test('a retry must name the same target and come after the failure answered', ()
 });
 
 test('a different input is a different call, never a retry of a failure', () => {
-  const watch = (enabled: boolean, failed: boolean) =>
+  const watch = (mode: string, failed: boolean) =>
     pair(
       'mcp__droidex-sessions__pr_watch_set',
-      { enabled, pr: 9 },
-      failed ? 'Not allowed' : '{"watch":null}',
+      { mode, pr: 9 },
+      failed ? 'Not allowed' : '{"watches":[]}',
       failed,
     );
   // Turning the watch off does not hide that turning it on failed.
   assert.match(
-    html([...watch(true, true), ...watch(false, false)]),
+    html([...watch('fix', true), ...watch('off', false)]),
     /Didn&#x27;t turn on Auto-fix/,
   );
   // The same request again, keys in another order, is a retry.
   const reordered = [
-    ...pair('mcp__droidex-sessions__pr_watch_set', { enabled: true, pr: 9 }, 'busy', true),
-    ...pair('mcp__droidex-sessions__pr_watch_set', { pr: 9, enabled: true }, '{"watch":{}}'),
+    ...pair('mcp__droidex-sessions__pr_watch_set', { mode: 'fix', pr: 9 }, 'busy', true),
+    ...pair('mcp__droidex-sessions__pr_watch_set', { pr: 9, mode: 'fix' }, '{"watches":[]}'),
   ];
   assert.doesNotMatch(html(reordered), /Didn/);
 });

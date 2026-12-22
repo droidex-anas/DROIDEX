@@ -1,23 +1,17 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Sleep } from '@droidex/icons';
 import { ActivityStatusGlyph } from '../../components/ActivityStatusGlyph';
-import { PullRequestCard } from '../../components/PullRequestCard';
+import ChatPullRequestCard from '../../components/ChatPullRequestCard';
 import { Button } from '../../components/ui/Button';
 import { shallowEqual, useStoreDispatch, useStoreSelector } from '../../hooks/useStore';
 import { isWorkingAgent } from '../../lib/childSessions';
 import { openBrowser, stopAgentProcess } from '../../lib/commands';
 import { sessionIsLive } from '../../lib/sessions';
-import { shownPullRequest } from '../../lib/shownPullRequest';
 import { formatRelativeTime } from '../../lib/time';
 import { formatDuration } from '../../lib/tools';
+import { canonicalPrUrl, type AgentProcess, type TranscriptEvent } from '@droidex/protocol';
 import {
-  canonicalPrUrl,
-  type AgentProcess,
-  type PullRequestUpdate,
-  type TranscriptEvent,
-} from '@droidex/protocol';
-import {
-  backgroundWatch,
+  backgroundWatches,
   droidWatches,
   finishedCommands,
   type FinishedCommand,
@@ -27,9 +21,8 @@ import { ProcessCard } from './ProcessCard';
 /* The Background tab of the utility panel: what a chat left running after its
    turn, and the commands it has already finished. While the chat sleeps on
    agents it started, a card says so, so a quiet chat never reads as a stopped
-   one. While Auto-fix watches the chat's pull request, the PR's card moves here
-   from the chat, and goes back when the switch is turned off. Droid's own
-   watch moves its PRs' cards the same way, until each merges or closes. */
+   one. The pull requests Auto-fix or Droid's own watch is on for show their
+   cards here as well as in the chat. */
 
 const EARLIER_FOLD = 8;
 const STOP_SETTLE_MS = 10_000;
@@ -54,24 +47,17 @@ export function BackgroundWorkspace({ appSessionId }: { appSessionId: string }) 
         session !== undefined && !sessionIsLive(session)
           ? children.filter((child) => isWorkingAgent(child, false)).length
           : 0,
-      watch: backgroundWatch(current, appSessionId),
-      droid: droidWatches(current, appSessionId),
-      metadata: current.chatMetadata[appSessionId],
+      // A string, so an unchanged list re-renders nothing.
+      watched: [
+        ...backgroundWatches(current, appSessionId).map(({ prUrl }) => prUrl),
+        ...droidWatches(current, appSessionId)
+          .map(({ url }) => canonicalPrUrl(url))
+          .reverse(),
+      ].join(' '),
     };
   }, shallowEqual);
-  const { processes, transcript, sleepingOnAgents, watch, droid, metadata } = state;
-  const autoFixCard = watch && shownPullRequest(watch.prUrl, metadata, watch);
-  const autoFixUrl = watch?.prUrl && canonicalPrUrl(watch.prUrl);
-  // Where both watch one PR, Droid's news sits on the Auto-fix card, under its switch.
-  const droidOnAutoFix = droid.find((update) => canonicalPrUrl(update.url) === autoFixUrl);
-  const droidCards = droid
-    .filter((update) => update !== droidOnAutoFix)
-    .reverse()
-    .flatMap((update) => {
-      const shown = shownPullRequest(update.url, metadata, undefined);
-      return shown ? [{ update, pr: shown.pr }] : [];
-    });
-  const watched = !!autoFixCard || droidCards.length > 0;
+  const { processes, transcript, sleepingOnAgents, watched } = state;
+  const prUrls = watched ? [...new Set(watched.split(' '))] : [];
   const now = useSecondClock(processes.length > 0);
   const earlier = useMemo(() => finishedCommands(transcript, processes), [transcript, processes]);
   // When each process was asked to stop. The bridge reports no outcome, so a
@@ -101,21 +87,10 @@ export function BackgroundWorkspace({ appSessionId }: { appSessionId: string }) 
           }}
         />
       )}
-      {watched && (
+      {prUrls.length > 0 && (
         <div className="space-y-2 px-3 pt-3">
-          {autoFixCard && (
-            <PullRequestCard
-              pr={autoFixCard.pr}
-              watch={watch}
-              autoFixFor={autoFixCard.watchable ? appSessionId : undefined}
-            >
-              {droidOnAutoFix && <DroidWatchRow update={droidOnAutoFix} />}
-            </PullRequestCard>
-          )}
-          {droidCards.map(({ update, pr }) => (
-            <PullRequestCard key={pr.url} pr={pr} watch={undefined}>
-              <DroidWatchRow update={update} />
-            </PullRequestCard>
+          {prUrls.map((url) => (
+            <ChatPullRequestCard key={url} appSessionId={appSessionId} url={url} />
           ))}
         </div>
       )}
@@ -169,18 +144,6 @@ function processKey(process: AgentProcess): string {
   return process.managedId
     ? `${String(process.pid)}:${String(process.startedAt)}:${process.managedId}`
     : `${String(process.pid)}:${String(process.startedAt)}`;
-}
-
-// Droid's switch lives in the Factory app, so its row says only who watches and
-// the latest news.
-function DroidWatchRow({ update }: { update: PullRequestUpdate }) {
-  const news =
-    update.change === 'comment' ? ` · New comment${update.from ? ` from ${update.from}` : ''}` : '';
-  return (
-    <p role="status" className="truncate px-3 pb-3 text-caption text-muted">
-      Droid is watching{news}
-    </p>
-  );
 }
 
 function SleepingCard({ agents, onOpenAgents }: { agents: number; onOpenAgents: () => void }) {

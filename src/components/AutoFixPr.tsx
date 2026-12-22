@@ -1,143 +1,63 @@
-import { lazy, Suspense, useRef, useState } from 'react';
-import { canonicalPrUrl, githubPrUrl, type PrAutoFixWatch } from '@droidex/protocol';
-import { GitPullRequest } from '@droidex/icons';
+import { githubPrUrl, type PrWatch, type PrWatchMode } from '@droidex/protocol';
 import { useStoreSelector } from '../hooks/useStore';
 import { bridge } from '../lib/bridge';
-import type { ChatPullRequest } from '../lib/chatMetadata';
-import { prKind } from '../lib/github';
-import { PrStateIcon } from './environment/GithubIcons';
+import { prWatchOn } from '../lib/prWatches';
 import { Switch } from './Switch';
 import { Button } from './ui/Button';
 
-const AutoFixPopover = lazy(() => import('./AutoFixPopover'));
-
-function watchLabel(watch: PrAutoFixWatch | undefined) {
-  if (!watch?.enabled) return watch?.lastError ?? 'Off';
-  if (watch.status === 'paused')
-    return `Paused (${String(watch.wakesUsed)}/${String(watch.maxWakes)})`;
-  if (watch.lastError) return watch.lastError;
-  if (watch.status === 'fixing') return 'Fixing…';
-  return watch.lastCheckedAt ? 'Watching checks and review comments' : 'Checking…';
+/** What Auto-fix is doing on a pull request, as one chat sees it. */
+function autoFixWords(autoFix: PrWatch['autoFix'], appSessionId: string): string {
+  if (!autoFix) return 'Off';
+  if (autoFix.appSessionId !== appSessionId) return 'On in another chat';
+  if (autoFix.status === 'paused') return autoFix.pausedReason ?? 'Paused';
+  if (autoFix.error) return autoFix.error;
+  if (autoFix.status === 'fixing') return 'Working on it…';
+  if (autoFix.once) return 'Reports when checks finish';
+  if (autoFix.status === 'settling') return 'Waiting for checks and reviewers to finish';
+  return 'Watching checks and review comments';
 }
 
-// A card says what Auto-fix does while it is off, and what it is doing once on.
-function cardWords(label: string) {
-  return {
-    name: 'Auto-fix',
-    line: label === 'Off' ? 'Fixes failing checks and review comments' : label,
-  };
-}
+const PADDING = { panel: 'px-3 py-2', card: 'px-3', toolbar: undefined };
 
-type Link = Pick<ChatPullRequest, 'url' | 'number' | 'isDraft' | 'checks'> & {
-  state: string | undefined;
-};
-
+/** The one switch that has a chat fix a pull request's failing checks and review comments. */
 export function AutoFixPr({
   appSessionId,
   pr,
   surface,
 }: {
   appSessionId: string;
-  pr?: Link;
-  surface: 'header' | 'panel' | 'toolbar' | 'card';
+  pr: { url: string; number: number; state: string | undefined };
+  surface: 'panel' | 'toolbar' | 'card';
 }) {
-  const active = useStoreSelector((state) => state.prAutoFixWatches[appSessionId]);
-  // A watch stores its URL lowercased; a chat's link keeps the owner's casing.
-  const watches = (url: string | undefined) =>
-    !!active?.prUrl && !!url && canonicalPrUrl(active.prUrl) === canonicalPrUrl(url);
-  const anchor = useRef<HTMLButtonElement>(null);
-  const [open, setOpen] = useState(false);
-  const target =
-    surface === 'header' &&
-    active?.enabled &&
-    active.prState === 'OPEN' &&
-    active.prUrl &&
-    active.prNumber &&
-    !watches(pr?.url)
-      ? { url: active.prUrl, number: active.prNumber, state: 'OPEN', isDraft: false, checks: null }
-      : pr;
-  if (
-    !target ||
-    (target.state !== undefined && target.state.toUpperCase() !== 'OPEN') ||
-    !githubPrUrl.test(target.url)
-  )
+  const autoFix = useStoreSelector((state) => prWatchOn(state.prWatches, pr.url)?.autoFix);
+  if ((pr.state !== undefined && pr.state.toUpperCase() !== 'OPEN') || !githubPrUrl.test(pr.url))
     return null;
-  const { url, number, state } = target;
-  const watch = watches(url) ? active : undefined;
-  const paused = watch?.status === 'paused';
-  const label = watchLabel(watch);
-  const words = surface === 'card' ? cardWords(label) : { name: 'Auto-fix PR', line: label };
-  const set = (enabled: boolean, resetCap = false) =>
-    bridge.send({
-      type: 'pr_autofix.set',
-      appSessionId,
-      enabled,
-      prUrl: url,
-      prNumber: number,
-      resetCap,
-    });
-  const row = (
-    <div className="no-drag flex min-h-control-sm items-center gap-2">
-      <div className="min-w-0 flex-1">
-        <div className="whitespace-nowrap text-label text-secondary">{words.name}</div>
-        {surface !== 'toolbar' && (
-          <div className="text-caption tabular-nums text-muted" role="status">
-            {words.line}
-          </div>
-        )}
-      </div>
-      {paused && (
-        <Button variant="ghost" size="sm" onClick={() => set(true, true)}>
-          Resume
-        </Button>
-      )}
-      <Switch
-        label={`Auto-fix PR #${String(number)}: ${label}`}
-        checked={!!watch?.enabled}
-        onChange={(enabled) => set(enabled)}
-      />
-    </div>
-  );
-  if (surface === 'panel') return <div className="px-3 py-2">{row}</div>;
-  if (surface === 'card') return <div className="px-3 pb-3">{row}</div>;
-  if (surface === 'toolbar') return row;
+  const own = autoFix?.appSessionId === appSessionId ? autoFix : undefined;
+  const words = autoFixWords(autoFix, appSessionId);
+  const set = (mode: PrWatchMode, resetCap?: boolean) =>
+    bridge.send({ type: 'pr_watch.set', appSessionId, mode, prUrl: pr.url, resetCap });
   return (
-    <>
-      <Button
-        ref={anchor}
-        variant="ghost"
-        size="sm"
-        className="no-drag shrink-0 tabular-nums"
-        aria-expanded={open}
-        aria-label={`PR #${String(number)}, Auto-fix PR: ${label}`}
-        icon={
-          state ? (
-            <PrStateIcon kind={prKind({ ...target, state })} size={14} checks={target.checks} />
-          ) : (
-            GitPullRequest
-          )
-        }
-        onClick={() => {
-          setOpen(!open);
-        }}
-      >
-        #{number}
-      </Button>
-      {open && (
-        <Suspense fallback={null}>
-          <AutoFixPopover
-            key={appSessionId + url}
-            anchorRef={anchor}
-            onClose={() => {
-              setOpen(false);
-            }}
-            watch={watch}
-            prUrl={url}
-          >
-            {row}
-          </AutoFixPopover>
-        </Suspense>
-      )}
-    </>
+    <div className={PADDING[surface]}>
+      <div className="no-drag flex min-h-control-sm items-center gap-2">
+        <div className="min-w-0 flex-1">
+          <div className="whitespace-nowrap text-label text-secondary">Auto-fix</div>
+          {surface !== 'toolbar' && (
+            <div className="text-caption tabular-nums text-muted" role="status">
+              {autoFix ? words : 'Fixes failing checks and review comments'}
+            </div>
+          )}
+        </div>
+        {own?.status === 'paused' && (
+          <Button variant="ghost" size="sm" onClick={() => set('fix', true)}>
+            Resume
+          </Button>
+        )}
+        <Switch
+          label={`Auto-fix PR #${String(pr.number)}: ${words}`}
+          checked={!!own && !own.once}
+          onChange={(on) => set(on ? 'fix' : 'notify')}
+        />
+      </div>
+    </div>
   );
 }

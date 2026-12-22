@@ -91,37 +91,23 @@ test('a task with several workers lists each under it and opens the one picked',
   await expect(detail.getByRole('switch', { name: 'Auto-fix PR #7: Off' })).toBeVisible();
 
   await expect(page.getByTestId('sidebar-project-watching')).toHaveCount(0);
+  const prUrl = 'https://github.com/o/r/pull/7';
+  const watch = { prUrl, prNumber: 7, chats: ['worker-3'], prState: 'OPEN', lastCheckedAt: 1 };
   bridge.emit({
-    type: 'pr_autofix.updated',
-    appSessionId: 'worker-3',
+    type: 'pr_watch.updated',
+    prUrl,
     watch: {
-      appSessionId: 'worker-3',
-      repoCwd: '/repo',
-      prUrl: 'https://github.com/o/r/pull/7',
-      prNumber: 7,
-      enabled: true,
-      status: 'watching',
-      maxWakes: 10,
-      wakesUsed: 0,
+      ...watch,
+      autoFix: { appSessionId: 'worker-3', status: 'watching', maxWakes: 5, wakesUsed: 0 },
     },
   });
   await expect(page.getByTestId('sidebar-project-watching')).toBeVisible();
 
   // Once the watch reads the PR merged, the card only links out.
   bridge.emit({
-    type: 'pr_autofix.updated',
-    appSessionId: 'worker-3',
-    watch: {
-      appSessionId: 'worker-3',
-      repoCwd: '/repo',
-      prUrl: 'https://github.com/o/r/pull/7',
-      prNumber: 7,
-      prState: 'MERGED',
-      enabled: false,
-      status: 'stopped',
-      maxWakes: 10,
-      wakesUsed: 0,
-    },
+    type: 'pr_watch.updated',
+    prUrl,
+    watch: { ...watch, prState: 'MERGED', lastCheckedAt: 2 },
   });
   await expect(detail.getByRole('button', { name: 'Open pull request #7' })).toBeVisible();
   await expect(detail.getByRole('switch', { name: /Auto-fix PR/ })).toHaveCount(0);
@@ -151,21 +137,12 @@ test('a task whose workers finished says what it waits for while the lead sleeps
   const bridge = await openProject(page, { project, lead: { session: LEAD, transcript: [] } });
   const row = page.getByTestId('project-task').filter({ hasText: 'Parser step 2' });
   const readPullRequest = (worker: number, prState: 'MERGED' | 'CLOSED') => {
-    const appSessionId = `worker-${String(worker)}`;
+    const prUrl = pullRequest(worker + 5);
+    const chats = [`worker-${String(worker)}`];
     bridge.emit({
-      type: 'pr_autofix.updated',
-      appSessionId,
-      watch: {
-        appSessionId,
-        repoCwd: '/repo',
-        prUrl: pullRequest(worker + 5),
-        prNumber: worker + 5,
-        prState,
-        enabled: false,
-        status: 'stopped',
-        maxWakes: 10,
-        wakesUsed: 0,
-      },
+      type: 'pr_watch.updated',
+      prUrl,
+      watch: { prUrl, prNumber: worker + 5, chats, prState, lastCheckedAt: 1 },
     });
   };
   // The row keeps to the pull request still open, whichever worker's merged first.

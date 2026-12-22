@@ -132,8 +132,8 @@ export type GroupedFeedOptions = BuildFeedOptions & {
   // agent's steps verbatim (the agent pane) pass false; the grouping-only
   // options above then have no effect.
   foldTurns?: boolean;
-  // The turn the chat's pull request card follows.
-  pullRequestTurn?: PullRequestTurn;
+  // The turns the chat's pull request cards follow.
+  pullRequestTurns?: readonly PullRequestTurn[];
 };
 
 export function buildGroupedFeed(
@@ -144,13 +144,13 @@ export function buildGroupedFeed(
     changes = false,
     foldLiveTurn = false,
     foldTurns = true,
-    pullRequestTurn,
+    pullRequestTurns,
     ...feedOptions
   }: GroupedFeedOptions = {},
 ): FeedItem[] {
   const items = buildFeed(events, feedOptions);
   if (!foldTurns) return items;
-  return groupTurns(items, pending, specContent, changes, { foldLiveTurn, pullRequestTurn });
+  return groupTurns(items, pending, specContent, changes, { foldLiveTurn, pullRequestTurns });
 }
 
 // Best-effort end timestamp of a feed item, used to time the live working cue.
@@ -617,7 +617,7 @@ function turnChangesSummary(run: FeedItem[]): FeedItem[] {
   ];
 }
 
-// The chat's pull request card, under the turn that last worked on the PR.
+// A pull request's card, under the turn that last worked on the PR.
 function pullRequestCard(
   run: FeedItem[],
   opener: TranscriptEvent,
@@ -625,9 +625,10 @@ function pullRequestCard(
 ): FeedItem {
   return {
     type: 'pullRequest',
-    key: `pull-request-${run[0].key}`,
+    key: `pull-request-${turn.url}`,
     tailEventId: feedItemTailId(run[run.length - 1]),
     appSessionId: opener.appSessionId,
+    url: turn.url,
     action: turn.action,
   };
 }
@@ -635,8 +636,8 @@ function pullRequestCard(
 // Fold completed assistant turns into "Worked for …" groups. The in-flight turn
 // (while pending) is left expanded so live thinking/tools/status keep streaming,
 // unless `foldLiveTurn` asks for one running fold above its latest note.
-// `changes` adds each completed turn's changes summary, and `pullRequestTurn`
-// names the completed turn the pull request card follows.
+// `changes` adds each completed turn's changes summary, and `pullRequestTurns`
+// names the completed turn each pull request's card follows.
 export function groupTurns(
   items: FeedItem[],
   pending: boolean,
@@ -645,8 +646,12 @@ export function groupTurns(
   {
     foldLiveTurn = false,
     project,
-    pullRequestTurn,
-  }: { foldLiveTurn?: boolean; project?: ProjectSteps; pullRequestTurn?: PullRequestTurn } = {},
+    pullRequestTurns = [],
+  }: {
+    foldLiveTurn?: boolean;
+    project?: ProjectSteps;
+    pullRequestTurns?: readonly PullRequestTurn[];
+  } = {},
 ): FeedItem[] {
   const out: FeedItem[] = [];
   const liveFrom = pending ? liveTurnStart(items) : items.length;
@@ -669,8 +674,8 @@ export function groupTurns(
     if (runStart < liveFrom) {
       out.push(...collapseRun(run, specContent, false, project));
       if (changes) out.push(...turnChangesSummary(run));
-      if (opener && opener.id === pullRequestTurn?.turnId)
-        out.push(pullRequestCard(run, opener, pullRequestTurn));
+      for (const turn of pullRequestTurns)
+        if (opener?.id === turn.turnId) out.push(pullRequestCard(run, opener, turn));
     } else if (foldLiveTurn) {
       out.push(...foldLiveRun(run, specContent, project));
     } else {

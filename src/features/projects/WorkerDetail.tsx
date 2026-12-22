@@ -43,7 +43,7 @@ export function WorkerDetail({
   onOpenFile: (path: string) => void;
 }) {
   const { appSessionId } = worker;
-  // An archived Project drops its Auto-fix PR watches.
+  // An archived Project drops its PR watches.
   const archived = project.archivedAt !== undefined;
   const session = useStoreSelector((state): SessionSummary | undefined => {
     const sessions: Partial<AppState['sessions']> = state.sessions;
@@ -55,7 +55,7 @@ export function WorkerDetail({
   // cap, a finished one's checkout is the lead's to verify, and an archived
   // Project's chats no longer carry its tools.
   const running = !archived && (worker.state === 'working' || worker.state === 'waiting on you');
-  // Auto-fix PR follows the sidecar's own targets: a running or done worker's PR.
+  // Auto-fix follows the sidecar's own targets: a running or done worker's PR.
   const watchable = running || (!archived && worker.state === 'done');
   const parts = useMemo(() => (appSessionId ? [{ appSessionId }] : []), [appSessionId]);
   const harness = session?.provider ?? worker.harness;

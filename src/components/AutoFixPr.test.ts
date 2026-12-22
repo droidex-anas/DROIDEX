@@ -2,98 +2,45 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import type { PrAutoFixWatch } from '@droidex/protocol';
-import { initialState, reducer, StaticStoreProvider } from '../hooks/useStore';
-import { adaptEvent } from '../hooks/storeEvents';
-import { isServerEvent } from '@droidex/protocol/wire';
+import type { PrWatch } from '@droidex/protocol';
+import { initialState, StaticStoreProvider } from '../hooks/useStore';
 import { AutoFixPr } from './AutoFixPr';
 
-const pr = {
-  number: 12,
-  url: 'https://github.com/o/r/pull/12',
-  title: 'Test',
-  state: 'OPEN',
-  isDraft: false,
-  headRefName: 'branch',
-};
-const watch: PrAutoFixWatch = {
-  appSessionId: 'chat',
-  prNumber: 12,
-  prUrl: pr.url,
-  enabled: true,
-  repoCwd: '/repo',
-  status: 'watching',
-  maxWakes: 5,
-  wakesUsed: 1,
-  lastCheckedAt: 1000,
-};
-test('watch snapshot, update and removal are routed only to the owning chat', () => {
-  const apply = (state: typeof initialState, event: unknown) => {
-    assert.ok(isServerEvent(event));
-    const action = adaptEvent(event);
-    assert.ok(action);
-    return reducer(state, action);
+// GitHub's link keeps the owner's casing; a watch's URL is canonical.
+const url = 'https://github.com/Org/Repo/pull/12';
+const prUrl = url.toLowerCase();
+
+function render(autoFix?: Partial<NonNullable<PrWatch['autoFix']>>, state = 'OPEN') {
+  const fix = { appSessionId: 'chat', status: 'watching', maxWakes: 5, wakesUsed: 1 } as const;
+  const watch: PrWatch = {
+    prUrl,
+    prNumber: 12,
+    chats: ['chat'],
+    autoFix: autoFix && { ...fix, ...autoFix },
   };
-  const state = apply(initialState, { type: 'pr_autofix.snapshot', prAutoFixWatches: [watch] });
-  assert.equal(state.prAutoFixWatches.chat?.wakesUsed, 1);
-  const update = {
-    type: 'pr_autofix.updated',
-    appSessionId: 'chat',
-    watch: { ...watch, wakesUsed: 2 },
-  };
-  assert.ok(!isServerEvent({ ...update, appSessionId: 'another' }));
-  assert.ok(!isServerEvent({ ...update, watch: { ...watch, maxWakes: 11 } }));
-  const next = apply(state, update);
-  assert.equal(next.prAutoFixWatches.chat?.wakesUsed, 2);
-  assert.deepEqual(apply(next, { ...update, watch: null }).prAutoFixWatches, {});
-});
-test('the switch reflects live state, pause, reset affordance and closure', () => {
-  function render(w?: PrAutoFixWatch, state = 'OPEN') {
-    const props = { appSessionId: 'chat', pr: { ...pr, state } };
-    return renderToStaticMarkup(
-      createElement(StaticStoreProvider, {
-        state: { ...initialState, prAutoFixWatches: { chat: w } },
-        dispatch: () => {},
-        children: createElement(AutoFixPr, { ...props, surface: 'panel' }),
+  return renderToStaticMarkup(
+    createElement(StaticStoreProvider, {
+      state: { ...initialState, prWatches: { [prUrl]: watch } },
+      dispatch: () => {},
+      children: createElement(AutoFixPr, {
+        appSessionId: 'chat',
+        pr: { url, number: 12, state },
+        surface: 'card',
       }),
-    );
-  }
-  assert.match(render(), /Auto-fix PR #12: Off/);
-  assert.match(render(watch), /aria-checked="true"/);
-  assert.match(render({ ...watch, status: 'fixing' }), /Fixing/);
-  const paused = render({ ...watch, status: 'paused', wakesUsed: 5 });
-  assert.match(paused, /Paused \(5\/5\)/);
+    }),
+  );
+}
+
+test('the one Auto-fix switch says what it is doing, and never fails silently', () => {
+  assert.match(render(), /aria-checked="false"/);
+  assert.match(render({}), /Watching checks and review comments[^]*aria-checked="true"/);
+  assert.match(render({ status: 'settling' }), /Waiting for checks and reviewers to finish/);
+  assert.match(render({ error: 'Open the chat to continue.' }), /Open the chat to continue\./);
+  const paused = render({ status: 'paused', pausedReason: 'Paused after 5 tries' });
+  assert.match(paused, /Paused after 5 tries/);
   assert.match(paused, /Resume/);
-  assert.doesNotMatch(
-    render({ ...watch, prState: 'MERGED', enabled: false, status: 'stopped' }, 'MERGED'),
-    /Auto-fix PR/,
-  );
-  assert.match(
-    render({ ...watch, prState: 'CLOSED', enabled: false, status: 'stopped' }),
-    /Auto-fix PR #12: Off/,
-  );
-  assert.doesNotMatch(render(watch, 'CLOSED'), /Auto-fix PR/);
-});
-test('a header follows its watch to another PR', () => {
-  const pr8 = { ...pr, number: 8, url: 'https://github.com/o/r/pull/8' };
-  const header = renderToStaticMarkup(
-    createElement(StaticStoreProvider, {
-      state: { ...initialState, prAutoFixWatches: { chat: { ...watch, prState: 'OPEN' } } },
-      dispatch: () => {},
-      children: createElement(AutoFixPr, { appSessionId: 'chat', pr: pr8, surface: 'header' }),
-    }),
-  );
-  assert.match(header, /PR #12, Auto-fix PR: Watching/);
-});
-test("a chat link's owner casing still finds its lowercase watch", () => {
-  const props = { appSessionId: 'chat', pr: { ...pr, url: 'https://github.com/O/R/pull/12' } };
-  const markup = renderToStaticMarkup(
-    createElement(StaticStoreProvider, {
-      state: { ...initialState, prAutoFixWatches: { chat: watch } },
-      dispatch: () => {},
-      children: createElement(AutoFixPr, { ...props, surface: 'panel' }),
-    }),
-  );
-  assert.match(markup, /aria-checked="true"/);
-  assert.match(markup, /Watching checks and review comments/);
+  // One chat fixes a PR at a time, and a one-time report is not Auto-fix.
+  assert.match(render({ appSessionId: 'other' }), /On in another chat[^]*aria-checked="false"/);
+  assert.match(render({ once: true }), /Reports when checks finish[^]*aria-checked="false"/);
+  assert.equal(render({}, 'MERGED'), '');
 });

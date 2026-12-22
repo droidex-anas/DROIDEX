@@ -165,12 +165,15 @@ test('Devin permissions without a tool update fall back to the permission rule',
   }
 });
 
-test('Devin shows direct and wrapped PR watch changes without disabled settings', async () => {
+test('Devin shows what a direct or wrapped PR watch change does', async () => {
   const h = createInteractionsHarness();
   h.addLiveSession('thread').summary.autonomy = 'off';
   const interactions = h.interactions.interactionsFor({ id: 'thread' });
-  for (const enabled of [true, false]) {
-    const args = { sessionId: 'thread', enabled, pr: 42, max_wakes: 3, reset_cap: true };
+  for (const [mode, title] of [
+    ['fix', 'Turn on Auto-fix for a PR'],
+    ['off', 'Stop watching a PR'],
+  ]) {
+    const args = { sessionId: 'thread', mode, pr: 42 };
     for (const tool of [
       { name: 'mcp__droidex_sessions__pr_watch_set', rawInput: args },
       {
@@ -186,11 +189,8 @@ test('Devin shows direct and wrapped PR watch changes without disabled settings'
         { ownedServerNames: ['droidex-sessions'] },
       );
       const approval = latestApprovalRequest(h.emitted);
-      assert.equal(approval.title, enabled ? 'Enable Auto-fix PR' : 'Disable Auto-fix PR');
-      assert.equal(
-        approval.detail,
-        enabled ? 'thread\nPR: #42\nMax wakes: 3\nReset cap: yes' : 'thread',
-      );
+      assert.equal(approval.title, title);
+      assert.equal(approval.detail, 'thread\nPR: #42');
       await h.interactions.respondToApproval('thread', approval.requestId, 'cancel');
       await pending;
     }

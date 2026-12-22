@@ -15,7 +15,7 @@ import {
   projectsSnapshotSchema,
 } from './projects.js';
 import {
-  prAutoFixWatchSchema,
+  prWatchSchema,
   pullRequestUpdateSchema,
   timedPullRequestUpdateSchema,
 } from './pullRequests.js';
@@ -186,7 +186,7 @@ const runtimeSnapshotSchema = z.object({
   runtime: runtimeStatusSchema,
   sessions: z.array(sessionSummarySchema),
   children: z.array(childSessionSummarySchema),
-  prAutoFixWatches: z.array(prAutoFixWatchSchema).optional(),
+  prWatches: z.array(prWatchSchema).optional(),
   processes: processSnapshotSchema,
   persistence: persistenceRecoverySchema,
   interrupted: z.array(interruptedRecordSchema),
@@ -582,13 +582,10 @@ const serverEventTable: Record<ServerEvent['type'], z.ZodTypeAny> = {
   'project.files.result': projectFilesResultSchema,
   'project.plan.result': projectPlanResultSchema,
   'project.file.result': projectFileResultSchema,
-  'pr_autofix.snapshot': z.object({ prAutoFixWatches: z.array(prAutoFixWatchSchema) }),
-  'pr_autofix.updated': z
-    .object({
-      appSessionId: nonEmptyStr,
-      watch: prAutoFixWatchSchema.nullable(),
-    })
-    .refine((event) => event.watch === null || event.watch.appSessionId === event.appSessionId),
+  'pr_watch.snapshot': z.object({ prWatches: z.array(prWatchSchema) }),
+  'pr_watch.updated': z
+    .object({ prUrl: nonEmptyStr, watch: prWatchSchema.nullable() })
+    .refine((event) => event.watch === null || event.watch.prUrl === event.prUrl),
   'canvas.summaries': canvasEventSchema,
   'canvas.snapshot': canvasEventSchema,
   'canvas.change': canvasEventSchema,

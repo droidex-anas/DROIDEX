@@ -40,7 +40,7 @@ import { UserBubble } from './transcript/UserBubble';
 import { PendingSteers } from './transcript/PendingSteers';
 import { JumpToLatest } from './transcript/JumpToLatest';
 import TurnSteps from './transcript/TurnSteps';
-import { usePullRequestTurn } from './pullRequestTurn';
+import { usePullRequestTurns } from './pullRequestTurn';
 import {
   interruptChild,
   loadChildHistory,
@@ -48,6 +48,7 @@ import {
   organizeChat,
 } from '../lib/commands';
 import { chatDisplayTitle, linkedPr } from '../lib/chatMetadata';
+import { chatPrUrls } from '../lib/shownPullRequest';
 import {
   childSessionActivityForTarget,
   childSessionLabel,
@@ -444,15 +445,21 @@ export default function ChatView({
     !isFullOutlineLoaded(turnHistory.outline.length, turnHistory.loadedRanges),
   );
   // Normal chats only: a Project's lead and workers keep their own card.
-  const pullRequest =
+  const prChatId =
     activeSession && !activeSession.projectTools && !viewingChildSession
-      ? linkedPr(state.chatMetadata[activeSession.appSessionId])
+      ? activeSession.appSessionId
       : undefined;
-  const pullRequestTurn = usePullRequestTurn(
+  const prLinks = prChatId ? state.chatMetadata[prChatId] : undefined;
+  // As text, so a check that finds nothing new does not render the chat again.
+  const prUrls = useStoreSelector((current) =>
+    prChatId ? chatPrUrls(prLinks, current.prWatches, prChatId).join(' ') : '',
+  );
+  const pullRequestTurns = usePullRequestTurns(
     visibleConversationKey,
     allTranscript,
     live,
-    pullRequest,
+    prUrls,
+    linkedPr(prLinks)?.url,
   );
   const feedOptions = {
     childSessionCards: true,
@@ -460,7 +467,7 @@ export default function ChatView({
     changes: true,
     groupChildSessions: !viewingChildSession,
     foldLiveTurn: toolActivity.density === 'compact',
-    pullRequestTurn,
+    pullRequestTurns,
   };
 
   const tailSplitterRef = useRef<ReturnType<typeof createOutlinedTailSplitter> | null>(null);

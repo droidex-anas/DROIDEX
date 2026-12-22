@@ -24,7 +24,7 @@ import { isApprovalOutcome } from '../permissionOutcomes.js';
 import { git } from '../gitWorktrees.js';
 import type { LibraryService } from '../library/LibraryService.js';
 import type { PrWatchPort } from '../pullRequests/prWatchTools.js';
-import type { PrAutoFixService } from '../pullRequests/PrAutoFixService.js';
+import type { PrWatchService } from '../pullRequests/PrWatchService.js';
 import { sessionFilePath } from '../history.js';
 import { hasDroidLogin } from '../providers/droid/droidLogin.js';
 import type { ProviderApprovalRequest } from '../providers/interactions.js';
@@ -180,14 +180,14 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
     private readonly failed: (projectId: string, message: string) => void,
     private readonly portRanges = new PortRanges(),
     private readonly library?: LibraryService,
-    private readonly prAutoFix?: PrWatchPort & Pick<PrAutoFixService, 'watching'>,
+    private readonly prWatch?: PrWatchPort & Pick<PrWatchService, 'watching'>,
   ) {
     this.queue = new ProjectWakeQueue(
       projects,
       this,
       pullRequests,
       failed,
-      (url) => this.prAutoFix?.watching(url) ?? false,
+      (url) => this.prWatch?.watching(url) ?? false,
     );
     manager.projectInteractions.consumeProjectGrant = this.consumeGrant;
     manager.projectInteractions.projectGate = this.projectGate;
@@ -1121,7 +1121,7 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
     let attempt = opening ? undefined : readAttempt();
     return {
       library: this.library,
-      prAutoFix: this.prAutoFix,
+      prWatch: this.prWatch,
       hasActiveAutoFix: () => {
         const run = this.doneAutoFixes.get(workspaceKey(projectId, workerId));
         return run?.session === session && run.appSessionId === session.id && session.isCurrent();
@@ -1517,7 +1517,7 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
     return {
       isCurrent,
       library: this.library,
-      prAutoFix: this.prAutoFix,
+      prWatch: this.prWatch,
       userMessages: () => this.wakes.get(projectId)?.messages ?? [],
       limits: (provider) => this.manager.harnessLimits.read(provider),
       availability: () => this.availability(),

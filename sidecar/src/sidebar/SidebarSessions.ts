@@ -359,7 +359,7 @@ export class SidebarSessions {
     if (!current()) throw new Error(NOT_IN_SIDEBAR);
     const starter = chat.summary.startedBy;
     if (starter?.by !== 'outside' || starter.clientId !== caller.clientId)
-      throw new Error('Auto-fix PR tools can only control chats you started.');
+      throw new Error('PR watch tools can only control chats you started.');
     this.requireWithinAutonomy(caller, target, chat.row.title);
   }
   private capture(caller: SessionCaller, target: string) {

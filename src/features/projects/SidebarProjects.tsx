@@ -63,7 +63,7 @@ function selectSidebarState(state: AppState) {
   return {
     sessions: state.sessions,
     pendingPermissions: state.pendingPermissions,
-    prAutoFixWatches: state.prAutoFixWatches,
+    prWatches: state.prWatches,
     sessionLastSeen: state.sessionLastSeen,
     projectFeeds: state.projectFeeds,
     collapsed: state.sidebarProjectsCollapsed,
@@ -183,7 +183,7 @@ export function SidebarProjects() {
       waiting,
       unread,
       busy: projectIsBusy(projectSessionIds(project), state.sessions),
-      watching: projectIsWatching(project, state.prAutoFixWatches),
+      watching: projectIsWatching(project, state.prWatches),
     };
   };
 
@@ -225,7 +225,7 @@ export function SidebarProjects() {
               {unread && <span className="sr-only">Unread: </span>}
               {project.name}
               {waiting > 0 && <span className="sr-only">, {waiting} waiting on you</span>}
-              {watching && <span className="sr-only">, Auto-fix PR watching</span>}
+              {watching && <span className="sr-only">, Auto-fix on</span>}
             </>
           }
           labelClassName={unread ? 'font-semibold' : undefined}

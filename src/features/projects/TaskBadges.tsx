@@ -7,7 +7,7 @@ import {
   type ProviderKind,
 } from '@droidex/protocol';
 import { shallowEqual, useStoreSelector } from '../../hooks/useStore';
-import type { ChatMetadataMap } from '../../lib/chatMetadata';
+import type { ChatMetadata, ChatMetadataMap } from '../../lib/chatMetadata';
 import { prKind, prKindLabel } from '../../lib/github';
 import { describeLink } from '../../lib/linkPresentation';
 import { openExternal } from '../../lib/onboarding';
@@ -18,7 +18,8 @@ import { Chip } from '../../components/ui/Chip';
 import { Tooltip } from '../../components/ui/Tooltip';
 import type { PrChecksRollup } from '../../types/vcs';
 import { PROVIDER_LABELS, providerModelCatalog } from '../providers/providerIdentity';
-import { shownPullRequest } from '../../lib/shownPullRequest';
+import type { PrWatches } from '../../lib/prWatches';
+import { chatPrUrls, shownPullRequest, type ShownPullRequest } from '../../lib/shownPullRequest';
 import type { StatusWords } from './statusWords';
 
 /** A task's or worker's status sentence, warm while it waits on the user and shimmering while it runs. */
@@ -79,26 +80,33 @@ export function PullRequestChip({
   );
 }
 
-/** A worker's pull request as its chat and its Auto-fix watch last read it. */
+/** A worker's pull request as DROIDEX last read it. */
 export function useWorkerPullRequest(worker: ProjectWorkerView | undefined) {
   const id = worker?.appSessionId;
   const metadata = useStoreSelector((state) =>
     id && id in state.chatMetadata ? state.chatMetadata[id] : undefined,
   );
-  const watch = useStoreSelector((state) =>
-    id && id in state.prAutoFixWatches ? state.prAutoFixWatches[id] : undefined,
-  );
-  return worker ? shownPullRequest(worker.pullRequestUrl, metadata, watch)?.pr : undefined;
+  const watches = useStoreSelector((state) => state.prWatches);
+  return worker && workerPullRequest(worker, metadata, watches);
+}
+
+// The one it reported, or else its chat's.
+function workerPullRequest(
+  { pullRequestUrl, appSessionId }: ProjectWorkerView,
+  metadata: ChatMetadata | undefined,
+  watches: PrWatches,
+) {
+  const url = pullRequestUrl ?? (appSessionId && chatPrUrls(metadata, watches, appSessionId)[0]);
+  return url ? shownPullRequest(url, metadata, watches) : undefined;
 }
 
 /** A task's pull requests, and the one its row shows while it is under way: the latest still open, else the latest of any. */
 export function useTaskPullRequest(reporters: readonly ProjectWorkerView[]) {
   const metadata: Partial<ChatMetadataMap> = useStoreSelector((state) => state.chatMetadata);
-  const watches = useStoreSelector((state) => state.prAutoFixWatches);
-  const byUrl = new Map<string, NonNullable<ReturnType<typeof shownPullRequest>>['pr']>();
-  for (const { pullRequestUrl, appSessionId = '' } of reporters) {
-    const chat = metadata[appSessionId];
-    const read = shownPullRequest(pullRequestUrl, chat, watches[appSessionId])?.pr;
+  const watches = useStoreSelector((state) => state.prWatches);
+  const byUrl = new Map<string, ShownPullRequest>();
+  for (const worker of reporters) {
+    const read = workerPullRequest(worker, metadata[worker.appSessionId ?? ''], watches);
     if (!read) continue;
     // Of workers that report the same one, the last that knows its state speaks for it.
     const key = canonicalPrUrl(read.url);

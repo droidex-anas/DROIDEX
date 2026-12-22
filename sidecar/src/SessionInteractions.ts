@@ -328,7 +328,7 @@ export class SessionInteractions {
       this.dependencies.emitError({
         appSessionId: liveSession.summary.appSessionId,
         message:
-          'Auto-fix PR cannot expand sandbox access, merge PRs, force-push, or run destructive resets.',
+          'Auto-fix cannot expand sandbox access, merge PRs, force-push, run destructive resets, or start its own CI watch.',
       });
       return 'refuse';
     }
