@@ -93,7 +93,10 @@ export function fakeHost(
   const live = new Set<string>();
   const host: BotHomeHost = {
     whenSessionsKnown: () => Promise.resolve(),
-    loginStatus: () => Promise.resolve(undefined),
+    loginStatus: async ({ provider, droidProfile }) =>
+      droidProfile
+        ? undefined
+        : (await host.catalog()).find((status) => status.provider === provider),
     updateSettings: () => Promise.resolve(true),
     catalog: () =>
       Promise.resolve([

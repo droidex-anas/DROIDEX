@@ -4,10 +4,11 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
-import type { ProviderStatus } from '@droidex/protocol';
+import type { ProviderKind, ProviderStatus } from '@droidex/protocol';
 import type { AutomationDeliveryReceipt } from '../automations/types.js';
 import { HistoryIndex } from '../history.js';
 import type { HarnessLimitRow } from '../providers/harnessLimits.js';
+import type { ProviderProbe } from '../providers/providerProbes.js';
 import type { ProviderResumeInput } from '../providers/session.js';
 import type { DeliveryReconciliation } from '../sessionAutomationDelivery.js';
 import type { AutomaticSessionLaunch, SessionCreateCommand } from '../SessionLifecycle.js';
@@ -16,6 +17,7 @@ import { persistTestSummaries } from '../testing/historyPersistenceFixture.js';
 import { createHarness, summary } from '../testing/sessionLifecycleHarness.js';
 import {
   createSessionManagerTestContext,
+  deferred,
   historicalSummary,
 } from '../testing/sessionManagerTestContext.js';
 import { botToolSet, startBotSessionMcp } from './botMcpServer.js';
@@ -120,7 +122,8 @@ function fakeHost(
   };
   const host: BotHomeHost = {
     whenSessionsKnown: () => Promise.resolve(),
-    loginStatus: () => Promise.resolve(undefined),
+    loginStatus: ({ provider }) =>
+      Promise.resolve(providers.find((status) => status.provider === provider)),
     updateSettings: () => Promise.resolve(true),
     catalog: () => Promise.resolve(providers),
     canRunHome: () => Promise.resolve(true),
@@ -631,4 +634,136 @@ test('only the active Home segment opens, and it opens with what the user set in
   assert.equal(opened[0]?.botTools, botToolSet('home'));
   assert.match(opened[0]?.systemPromptAppend ?? '', /Your name is Scout\./);
   assert.match(opened[0]?.systemPromptAppend ?? '', /Keep pull requests small\./);
+});
+
+test('a Home moved to another harness opens idle and takes the next message as its first turn', async (t) => {
+  const { service } = await openService(t);
+  const h = createHarness([], undefined, {
+    startLocalMcpServers: (ref, kind) =>
+      startBotSessionMcp(
+        ref,
+        kind,
+        () => Promise.resolve({ servers: [], configs: [] }),
+        (id, role) => runtime.serve(id, role),
+      ),
+  });
+  const real = sessionManagerHomeHost({
+    whenSessionsKnown: () => Promise.resolve(),
+    whenHarnessChecked: () => Promise.resolve(),
+    chatProviderCatalog: () =>
+      Promise.resolve(catalog.map((status) => ({ ...status, readiness: 'ready' }))),
+    reserveBotSession: () => () => undefined,
+    sessionSummary: (id: string) => h.registry.resolveSummary(id),
+    setChatModel: () => Promise.resolve(true),
+    registry: h.registry,
+    lifecycle: h.lifecycle,
+  } as unknown as SessionManager);
+  const receipts: AutomationDeliveryReceipt[] = [];
+  const runtime = new BotRuntime(service, {
+    ...real,
+    canRunHome: () => Promise.resolve(true),
+    homeFolder: () => Promise.resolve('/tmp'),
+    deliver: async (...delivery) => {
+      const receipt = await real.deliver(...delivery);
+      receipts.push(receipt);
+      progressed();
+      return receipt;
+    },
+  });
+  t.after(async () => {
+    runtime.stop();
+    await h.lifecycle.closeAll();
+  });
+
+  await runtime.open();
+  await runtime.updateHomeSettings({
+    requestId: 'move',
+    expectedGeneration: 0,
+    expectedRevision: 0,
+    changes: { login: { provider: 'claude' } },
+  });
+  await until(() => service.readRecord().home.request?.fields.login?.state === 'applied');
+  const opened = h.events.find((event) => event.type === 'session.created');
+  assert.ok(opened);
+  assert.equal(opened.session.appSessionId, service.readRecord().home.activeAppSessionId);
+  assert.equal(opened.session.sessionPurpose, 'bot');
+  assert.equal(opened.session.streaming, false);
+
+  await runtime.send('Carry on');
+  await until(() => receipts.length === 1);
+  assert.equal(receipts[0]?.status, 'accepted');
+  await until(() => service.readRecord().heard.length === 1 && !service.readRecord().home.busy);
+  assert.equal(
+    h.events.some((event) => event.type === 'error'),
+    false,
+  );
+});
+
+for (const claude of ['ready', 'unauthenticated'] as const) {
+  test(`bot.open right after launch waits for the sign-in checks and passes over a signed-out Droid (Claude Code ${claude})`, async (t) => {
+    const answered = deferred();
+    const probe = (provider: 'claude' | 'codex', readiness: ProviderStatus['readiness']) =>
+      [
+        provider,
+        async () => {
+          await answered.promise;
+          return { ...catalog.find((item) => item.provider === provider), provider, readiness };
+        },
+      ] as [ProviderKind, ProviderProbe];
+    const h = createSessionManagerTestContext({
+      providerProbes: new Map([probe('claude', claude), probe('codex', 'unauthenticated')]),
+    });
+    t.after(() => h.dispose());
+    // A Droid sign-out leaves its key file behind.
+    mkdirSync(join(h.home, '.factory'), { recursive: true });
+    writeFileSync(join(h.home, '.factory', 'auth.v2.key'), 'key');
+    await h.handle({ type: 'connect' });
+
+    const { service } = await openService(t);
+    const host = { ...sessionManagerHomeHost(h.manager), canRunHome: () => Promise.resolve(true) };
+    const runtime = new BotRuntime(service, host);
+    t.after(() => {
+      runtime.stop();
+    });
+    const opened = runtime.open();
+    setImmediate(answered.resolve);
+    const { home } = await opened;
+    assert.equal(home.settings?.login.provider, claude === 'ready' ? 'claude' : undefined);
+  });
+}
+
+test('a tracked first prompt withdrawn before its turn leaves the chat ready for the next delivery', async (t) => {
+  const h = createSessionManagerTestContext();
+  t.after(() => h.dispose());
+  const command: SessionCreateCommand = {
+    type: 'session.create',
+    clientRef: 'first',
+    title: 'First',
+    goal: '',
+    cwd: h.home,
+    sessionPurpose: 'chat',
+    interactionMode: 'auto',
+    autonomy: 'low',
+  };
+  const first: { receipt?: Promise<AutomationDeliveryReceipt> } = {};
+  await h.manager.lifecycle.createAutomatic(command, 'withdrawn', {
+    firstTurn: {
+      prompt: () => 'Never sent',
+      isCurrent: () => false,
+      deliveryId: 'withdrawn-1',
+      dispatched: (receipt) => {
+        first.receipt = receipt;
+      },
+    },
+  });
+  assert.equal((await first.receipt)?.status, 'cancelled');
+  await h.waitForIdle();
+  const next = await h.deliverScheduledMessage('withdrawn', 'Start here', () => true);
+  assert.equal(next.status, 'accepted');
+  if (next.status === 'accepted') await next.settled;
+
+  // A chat the user opened with nothing to say still waits for the user.
+  await h.manager.lifecycle.create({ ...command, clientRef: 'unspoken' }, undefined, 'unspoken');
+  const unasked = await h.deliverScheduledMessage('unspoken', 'Check CI', () => true);
+  assert.deepEqual(unasked, { status: 'busy', retryOn: 'target' });
 });

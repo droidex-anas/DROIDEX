@@ -96,7 +96,7 @@ export interface BotHomeHost {
     launch: AutomaticSessionLaunch,
   ) => Promise<boolean>;
   resume: (appSessionId: string) => Promise<void>;
-  /** This account's models and readiness; undefined when DROIDEX does not know the harness. */
+  /** This account's models and readiness, once its sign-in was checked; undefined when DROIDEX does not know the harness. */
   loginStatus: (login: BotLogin) => Promise<HomeLoginStatus | undefined>;
   /** Moves an open chat to another model or effort; false when it closed before that applied. */
   updateSettings: (
@@ -165,12 +165,15 @@ async function loginStatus(
   manager: SessionManager,
   { provider, droidProfile }: BotLogin,
 ): Promise<HomeLoginStatus | undefined> {
+  await manager.whenHarnessChecked(provider);
   const status = (await manager.chatProviderCatalog()).find((item) => item.provider === provider);
   if (!status || !droidProfile) return status;
   if (!enabledDroidProfiles().includes(droidProfile)) return undefined;
   const alt = manager.altCatalog(droidProfile);
-  // Main's sign-in says nothing about this account's, which being enabled already proves.
-  const readiness = status.readiness === 'unauthenticated' ? 'ready' : status.readiness;
+  let { readiness } = status;
+  // Main's sign-in says nothing about this account's.
+  if (readiness === 'ready' || readiness === 'unauthenticated')
+    readiness = alt.renewableLogin ? 'ready' : 'unauthenticated';
   // Empty until a chat is open on this account. Main's models say nothing about what it offers.
   const { models, defaultModelId } = alt;
   return { readiness, models, ...(defaultModelId && { defaultModelId }) };
@@ -224,9 +227,8 @@ async function reconcileSegment(
 
 /** Home's first settings: the first harness Bot is signed in to, on its default model and effort. */
 async function defaultHomeSettings(host: BotHomeHost): Promise<BotHomeSettings | undefined> {
-  const catalog = await host.catalog();
   for (const provider of HOME_HARNESSES) {
-    const status = catalog.find((item) => item.provider === provider);
+    const status = await host.loginStatus({ provider });
     if (status?.readiness !== 'ready') continue;
     const model =
       status.models.find((item) => item.id === status.defaultModelId) ?? status.models.at(0);

@@ -62,6 +62,8 @@ export class ProviderProbes {
     void this.requestRound(true);
   });
   private inFlight?: Promise<void>;
+  /** Each provider's own answer in the newest round, which can come long before its siblings'. */
+  private readonly checks = new Map<ProviderKind, Promise<void>>();
   private queued?: Promise<void>;
   // The live round's controller, kept past its answers: a probe's catalog can
   // still be streaming from its process, and shutdown has to reach it.
@@ -79,6 +81,16 @@ export class ProviderProbes {
   // which the picker reads as "still checking".
   status(provider: ProviderKind): ProviderStatus | undefined {
     return this.latest.get(provider);
+  }
+
+  /**
+   * Resolves once this provider's first check has ended, asking now if none
+   * runs. One that failed leaves no status, and is asked again next time.
+   */
+  async whenChecked(provider: ProviderKind): Promise<void> {
+    if (this.latest.has(provider)) return;
+    if (!this.inFlight) void this.requestRound(true);
+    await this.checks.get(provider);
   }
 
   // Startup discovery must not race the first chat. When it fires it runs
@@ -122,41 +134,46 @@ export class ProviderProbes {
     const abort = new AbortController();
     this.abort = abort;
     const generation = ++this.generation;
-    // Settled, not all: a provider whose probe rejects must not end the round
-    // for its siblings or clear `inFlight` while they are still running.
-    const round = Promise.allSettled(
-      probes.map(async ([provider, probe]) => {
-        let status: ProviderStatus | undefined;
-        let items: SkillInfo[] | undefined;
-        let models: ModelInfo[] | undefined;
-        const publishItems = (rows: SkillInfo[]): void => {
-          if (generation !== this.generation) return;
-          items = rows;
-          // Rows that beat the status ride on it when it lands.
-          if (!status) return;
-          status = { ...status, items: rows };
-          this.latest.set(provider, status);
-          this.onStatus(provider);
-        };
-        const publishModels = (rows: ModelInfo[]): void => {
-          if (generation !== this.generation) return;
-          models = rows;
-          if (!status) return;
-          status = { ...status, models: rows };
-          this.latest.set(provider, status);
-          this.onStatus(provider);
-        };
-        const answered = await probe(abort.signal, publishItems, publishModels);
+    const checks = probes.map(async ([provider, probe]) => {
+      let status: ProviderStatus | undefined;
+      let items: SkillInfo[] | undefined;
+      let models: ModelInfo[] | undefined;
+      const publishItems = (rows: SkillInfo[]): void => {
         if (generation !== this.generation) return;
-        status = {
-          ...answered,
-          ...(items ? { items } : {}),
-          ...(models ? { models } : {}),
-        };
+        items = rows;
+        // Rows that beat the status ride on it when it lands.
+        if (!status) return;
+        status = { ...status, items: rows };
         this.latest.set(provider, status);
         this.onStatus(provider);
-      }),
-    )
+      };
+      const publishModels = (rows: ModelInfo[]): void => {
+        if (generation !== this.generation) return;
+        models = rows;
+        if (!status) return;
+        status = { ...status, models: rows };
+        this.latest.set(provider, status);
+        this.onStatus(provider);
+      };
+      const answered = await probe(abort.signal, publishItems, publishModels);
+      if (generation !== this.generation) return;
+      status = {
+        ...answered,
+        ...(items ? { items } : {}),
+        ...(models ? { models } : {}),
+      };
+      this.latest.set(provider, status);
+      this.onStatus(provider);
+    });
+    probes.forEach(([provider], index) => {
+      this.checks.set(
+        provider,
+        checks[index].catch(() => undefined),
+      );
+    });
+    // Settled, not all: a provider whose probe rejects must not end the round
+    // for its siblings or clear `inFlight` while they are still running.
+    const round = Promise.allSettled(checks)
       .then(() => undefined)
       .finally(() => {
         if (this.inFlight === round) this.inFlight = undefined;
