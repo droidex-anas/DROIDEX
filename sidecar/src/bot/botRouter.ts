@@ -178,13 +178,18 @@ const BLOCK_PRIORITY: readonly BotRouteBlockReason[] = [
 export interface BotLoginCatalog {
   readonly models: readonly ModelInfo[];
   readonly defaultModelId?: string;
-  /** The Core model Droid falls back to, as the login's daemon reports it (DroidRuntime `readCoreModelId`). */
+  /** The Core model Droid falls back to, as the login's daemon reports it (DroidRuntime `readLoginModels`). */
   readonly defaultCoreModelId?: string;
 }
 
-export interface BotProviderAvailability extends BotLoginCatalog {
+export interface BotLoginAvailability extends BotLoginCatalog {
   readonly readiness: ProviderReadiness | undefined;
-  readonly profileCatalogs?: Readonly<Partial<Record<DroidProfile, BotLoginCatalog>>>;
+  /** Why it is not ready, when its harness said. */
+  readonly message?: string;
+}
+
+export interface BotProviderAvailability extends BotLoginAvailability {
+  readonly profileCatalogs?: Readonly<Partial<Record<DroidProfile, BotLoginAvailability>>>;
 }
 
 export type BotDelegationPolicy = Pick<
@@ -640,9 +645,11 @@ export function isLoginEnabled(
 
 // An Alt login routes only on its own catalog: Main's would offer models and a
 // Core default the Alt account may not have.
-function catalogForLogin(login: BotLogin, provider: BotProviderAvailability): BotLoginCatalog {
-  if (login.provider !== 'droid' || !login.droidProfile) return provider;
-  return provider.profileCatalogs?.[login.droidProfile] ?? { models: [] };
+function availabilityForLogin(
+  { droidProfile }: BotLogin,
+  provider: BotProviderAvailability | undefined,
+): BotLoginAvailability | undefined {
+  return droidProfile ? provider?.profileCatalogs?.[droidProfile] : provider;
 }
 
 export function defaultModelOf(catalog: BotLoginCatalog): ModelInfo | undefined {
@@ -854,7 +861,7 @@ function checkLoginEligibility(params: {
   readonly row: HarnessLimitRow | undefined;
   readonly ctx: RouteContext;
 }):
-  | { readonly ok: true; readonly provider: BotProviderAvailability }
+  | { readonly ok: true; readonly catalog: BotLoginCatalog }
   | { readonly ok: false; readonly skipped: BotRouteSkipped } {
   const { login, label, row, ctx } = params;
   const { input, role, pin, multipleDroidLogins } = ctx;
@@ -886,27 +893,27 @@ function checkLoginEligibility(params: {
       skipped: skipEntry(login, label, 'login-disabled', `${label} is disabled in Delegation.`),
     };
   }
-  const provider = input.availability[login.provider];
-  if (!provider?.readiness) {
+  const status = availabilityForLogin(login, input.availability[login.provider]);
+  if (!status?.readiness) {
     return {
       ok: false,
       skipped: skipEntry(login, label, 'provider-unavailable', `${label} status is still loading.`),
     };
   }
-  if (provider.readiness === 'unauthenticated' || (row && !row.signed_in)) {
+  if (status.readiness === 'unauthenticated' || (row && !row.signed_in)) {
     return {
       ok: false,
       skipped: skipEntry(login, label, 'not-signed-in', `${label} is not signed in.`),
     };
   }
-  if (provider.readiness !== 'ready') {
+  if (status.readiness !== 'ready') {
     const reason =
-      provider.readiness === 'missing'
+      status.readiness === 'missing'
         ? `${label} CLI is not installed.`
-        : `${label} is unavailable (${provider.readiness}).`;
+        : `${label} is unavailable: ${status.message ?? `${status.readiness}.`}`;
     return { ok: false, skipped: skipEntry(login, label, 'provider-unavailable', reason) };
   }
-  return { ok: true, provider };
+  return { ok: true, catalog: status };
 }
 
 function resolveLoginModel(
@@ -1308,7 +1315,7 @@ function evaluateLoginForRoute(
   const row = ctx.rowsByKey.get(key);
   const eligible = checkLoginEligibility({ login, label, row, ctx });
   if (!eligible.ok) return eligible;
-  const catalog = catalogForLogin(login, eligible.provider);
+  const { catalog } = eligible;
   const selected = resolveLoginModel(login, label, catalog, ctx);
   if (!selected.ok) return selected;
   const resolved = resolveLoginQuota({
@@ -1419,7 +1426,8 @@ function defaultHomeForProvider(
       input.limits.some((row) => sameLogin(loginFromRow(row), login) && !row.signed_in);
     if (explicitlySignedOut) continue;
 
-    const model = defaultModelOf(catalogForLogin(login, avail));
+    const catalog = availabilityForLogin(login, avail);
+    const model = catalog && defaultModelOf(catalog);
     if (!model) continue;
     const effort =
       model.defaultReasoningEffort && supportsEffort(model, model.defaultReasoningEffort)

@@ -480,6 +480,12 @@ export class SessionManager {
     };
   }
 
+  /** The same from the account's own daemon, which needs no open chat but is started when none is running. */
+  async readAltCatalog(profile: DroidProfile) {
+    const { models, ...defaults } = await this.runtime.readLoginModels(profile);
+    return { ...defaults, models: mergeModelCatalog([...models]) };
+  }
+
   altModels(profile: DroidProfile): ModelInfo[] {
     const live = this.registry
       .liveSessionsSnapshot()

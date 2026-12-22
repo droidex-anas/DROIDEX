@@ -658,6 +658,7 @@ test('boot recovery settles messages and children from the store, and Home hears
     catalog: () => Promise.resolve([]),
     canRunHome: () => Promise.resolve(false),
     homeFolder: () => Promise.resolve(directory),
+    readAltLogin: () => Promise.resolve(undefined),
     reserve: () => () => undefined,
     exists: () => true,
     isLive: (id) => id === stopped && !closed.includes(id),

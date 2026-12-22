@@ -3,9 +3,11 @@ import { mkdtemp, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
+import type { BotLogin } from '@droidex/protocol';
+import { STANDARD_POOL } from '../providers/droid/factoryUsage.js';
 import type { HarnessLimitRow } from '../providers/harnessLimits.js';
 import { initWorktreeRepo } from '../testing/projectRuntimeFixture.js';
-import { BotService } from './BotService.js';
+import { BotService, DROID_CORE_POOL, loginKey } from './BotService.js';
 import { BotChildLauncher, type ChildStartInput } from './childLaunch.js';
 import { fakeHost } from './watchesTestSupport.js';
 
@@ -32,9 +34,29 @@ async function fixture(t: TestContext) {
     extra: null,
     note: null,
   });
+  // Every Droid login has spent Standard, and Main has spent Droid Core too.
+  const droidQuota = (profile: HarnessLimitRow['profile']): HarnessLimitRow => ({
+    ...quota('droid'),
+    profile,
+    unavailable: undefined,
+    afterStandard: 'droid_core',
+    observedAt: Date.now(),
+    windows: [
+      { pool: STANDARD_POOL, window: 'five_hour', used_pct: 98, resets_at: null },
+      {
+        pool: DROID_CORE_POOL,
+        window: 'five_hour',
+        used_pct: profile === 'main' ? 98 : 10,
+        resets_at: null,
+      },
+    ],
+  });
   const open = () =>
     BotService.open(join(workspace, 'history'), () => undefined, {
-      read: (provider) => Promise.resolve({ harnesses: provider ? [quota(provider)] : [] }),
+      read: (provider, { profile } = {}) =>
+        Promise.resolve({
+          harnesses: provider ? [profile ? droidQuota(profile) : quota(provider)] : [],
+        }),
     });
   const service = await open();
   await service.updateDelegation(0, {
@@ -82,10 +104,20 @@ async function fixture(t: TestContext) {
           { id: 'opus', displayName: 'Opus', isCustom: false },
         ],
       },
+      { provider: 'droid', readiness: 'unauthenticated', models: [] },
     ]);
+  const enable = async (...logins: BotLogin[]) => {
+    const { revision, ...delegation } = service.readRecord().delegation;
+    await service.updateDelegation(revision, {
+      ...delegation,
+      logins: logins.map((login) => ({ login, enabled: true })),
+    });
+  };
   return {
     input,
     claude,
+    enable,
+    host,
     service,
     delivered,
     open,
@@ -157,4 +189,63 @@ test('chat_start refuses an explicit model that conflicts with Customize for tha
   );
   assert.equal(launch.model, 'opus');
   assert.equal(launch.delivery, 'delivered');
+});
+
+test('a Droid Alt login runs read-only children on its own models and quota, and never a writer', async (t) => {
+  const f = await fixture(t);
+  const login = { provider: 'droid', droidProfile: 'alt' } as const;
+  await f.enable(login);
+  f.host.readAltLogin = () =>
+    Promise.resolve({
+      readiness: 'ready',
+      defaultModelId: 'standard',
+      defaultCoreModelId: 'core',
+      models: ['core-other', 'core', 'standard'].map((id) => ({
+        id,
+        displayName: id,
+        isCustom: false,
+        provider: id === 'standard' ? 'anthropic' : 'factory',
+      })),
+    });
+  const commands: Parameters<typeof f.host.create>[0][] = [];
+  const { create } = f.host;
+  f.host.create = (command, id, launch) => {
+    commands.push(command);
+    return create(command, id, launch);
+  };
+  const requireCurrent = () => undefined;
+  const launcher = f.launcher();
+  await assert.rejects(
+    launcher.start(
+      { ...f.input, kind: 'implement', route: { login, modelId: 'core' } },
+      requireCurrent,
+    ),
+    /Droid has no sandbox that keeps a writer inside its worktree/,
+  );
+  await launcher.start(f.input, requireCurrent);
+  assert.deepEqual(
+    commands.map(({ provider, droidProfile, modelId, autonomy }) => [
+      provider,
+      droidProfile,
+      modelId,
+      autonomy,
+    ]),
+    [['droid', 'alt', 'core', 'off']],
+  );
+  assert.deepEqual(Object.keys(f.service.readRecord().admission.lastAdmittedAt), [loginKey(login)]);
+});
+
+test('an Alt login Droid cannot open is skipped with its reason and leaves the others routable', async (t) => {
+  const f = await fixture(t);
+  await f.enable(f.claude, { provider: 'droid', droidProfile: 'alt' });
+  f.host.readAltLogin = () => Promise.reject(new Error('Its login could not be read.'));
+  const { candidates, skipped } = await f.launcher().route(f.input, () => undefined);
+  assert.deepEqual(
+    candidates.map(({ login }) => login),
+    [f.claude],
+  );
+  assert.equal(
+    skipped.find(({ login }) => login.droidProfile === 'alt')?.reason,
+    'Droid Alt is unavailable: Its login could not be read.',
+  );
 });

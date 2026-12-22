@@ -118,6 +118,15 @@ export interface RuntimeStatus {
   apiKeyConfigured: boolean;
 }
 
+/** What a login can run, as its daemon lists it. */
+export interface LoginModels {
+  models: readonly Record<string, unknown>[];
+  /** The model a new chat starts on. */
+  defaultModelId?: string;
+  /** The Droid Core model work moves to once Standard runs out. */
+  defaultCoreModelId?: string;
+}
+
 export interface FactoryRuntime {
   connect(apiKey?: string): void;
   status(): RuntimeStatus;
@@ -126,7 +135,7 @@ export interface FactoryRuntime {
   createSession(options: CreateRuntimeSessionOptions): Promise<FactorySession>;
   loadSession(providerSessionId: string, handlers?: RuntimeHandlers): Promise<FactorySession>;
   readContextBreakdown(session: FactorySession): Promise<unknown>;
-  readCoreModelId(droidProfile?: DroidProfile): Promise<string | undefined>;
+  readLoginModels(droidProfile?: DroidProfile): Promise<LoginModels>;
   processIdOf(session: FactorySession): number | undefined;
   isProcessAlive(session: FactorySession): boolean;
   // Hears the daemon end outside close(), after which every request fails.
@@ -721,13 +730,17 @@ export class DroidRuntime implements FactoryRuntime {
     }
   }
 
-  // The Droid Core model a login falls back to when Standard runs out: its own
-  // choice, else Factory's default. Only the daemon knows the latter; the model
-  // catalog carries no tier.
-  async readCoreModelId(droidProfile?: DroidProfile): Promise<string | undefined> {
+  // Asked of the daemon rather than of a scratch session, which would leave a
+  // transcript in the login's history. Only the daemon knows Factory's default
+  // Core model and which models the login's organization turned off.
+  async readLoginModels(droidProfile?: DroidProfile): Promise<LoginModels> {
     const host = await this.getDaemon(droidProfile);
     const settings = await host.controller.getDefaultSettings();
-    return settings.droidCoreModel ?? settings.droidCoreModelFallback;
+    return {
+      models: (settings.availableModels ?? []).filter((model) => !model.disabled),
+      defaultModelId: settings.newSessionModelId ?? settings.modelId,
+      defaultCoreModelId: settings.droidCoreModel ?? settings.droidCoreModelFallback,
+    };
   }
 
   // Sessions multiplex on a shared daemon process; returning undefined prevents
@@ -1046,7 +1059,7 @@ export class DroidRuntime implements FactoryRuntime {
   ): Promise<DaemonHost> {
     const home = droidProfile ? droidHome(droidProfile) : homedir();
     const apiKey = droidProfile ? undefined : this.explicitApiKey || undefined;
-    if (extraEnv?.FACTORY_REQUIRE_FOLDER_TRUST) await requireFolderTrustDroid();
+    if (extraEnv?.FACTORY_REQUIRE_FOLDER_TRUST) await requireDroidRunsBot();
     const { execPath, execArgs } = buildDroidInvocation([]);
 
     const daemon = await spawnDroidDaemon({
@@ -1059,9 +1072,14 @@ export class DroidRuntime implements FactoryRuntime {
       throw new Error('Droid runtime has shut down.');
     }
 
+    // Kept because the SDK calls a login it was not given an unexpected connection error.
+    let loginError: unknown;
     const getCredential = async (): Promise<DaemonAuthenticationCredential> => {
       if (apiKey) return { apiKey };
-      const login = await readDroidLogin(home);
+      const login = await readDroidLogin(home).catch((error: unknown) => {
+        loginError = error;
+        throw error;
+      });
       return {
         token: login.accessToken,
         activeOrganizationId: login.organizationId,
@@ -1098,7 +1116,7 @@ export class DroidRuntime implements FactoryRuntime {
       controller.destroy();
       sessionStateManager.clear();
       await daemon.close().catch(ignoreError);
-      throw error;
+      throw loginError ?? error;
     }
     if (this.isDisposed()) {
       controller.destroy();
@@ -1366,7 +1384,7 @@ export async function droidRunsBot(): Promise<boolean> {
   return order > 0 || (order === 0 && !prerelease);
 }
 
-async function requireFolderTrustDroid(): Promise<void> {
+export async function requireDroidRunsBot(): Promise<void> {
   if (!(await droidRunsBot()))
     throw new Error(
       `A Bot chat on Droid needs Droid ${FOLDER_TRUST_DROID} or later. Update Droid and retry.`,

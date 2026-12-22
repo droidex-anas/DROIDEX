@@ -2,8 +2,17 @@ import { createHash, randomUUID } from 'node:crypto';
 import { realpath } from 'node:fs/promises';
 import { isAbsolute } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
-import type { BotChildKind, BotDepth, BotHomeSettings, ProviderKind } from '@droidex/protocol';
+import {
+  DROID_PROFILES,
+  type BotChildKind,
+  type BotDepth,
+  type BotHomeSettings,
+  type BotLogin,
+  type DroidProfile,
+  type ProviderKind,
+} from '@droidex/protocol';
 import type { AutomationDeliveryReceipt } from '../automations/types.js';
+import { errMsg } from '../errors.js';
 import { repositoryRoot, resolveCommit } from '../gitWorktrees.js';
 import {
   hasThreadWorkspace,
@@ -17,6 +26,7 @@ import {
   explainAdmissionRefusal,
   labelForLogin,
   routeWork,
+  type BotLoginAvailability,
   type BotRouteInput,
 } from './botRouter.js';
 import { loginKey, UserStopError, type BotService } from './BotService.js';
@@ -24,10 +34,10 @@ import { isActiveChildIntent, type BotChildLaunch, type BotIntent } from './botS
 import { childBrief } from './botGuidance.js';
 import {
   childRole,
-  launchesChild,
   mayLaunch,
   requireChildDispatch,
   requireChildScope,
+  runsChildRole,
 } from './childScope.js';
 import { unreleasedUserStop } from './commitments.js';
 
@@ -140,20 +150,31 @@ export class BotChildLauncher {
       {};
     const pinned =
       input.requested?.login ?? delegation.pins.find(({ kind }) => kind === input.kind)?.login;
+    const permitted = (login: BotLogin) =>
+      (!pinned || isDeepStrictEqual(pinned, login)) && mayLaunch(delegation, role, login);
     const limits = await Promise.all(
       catalog.map(async (status) => {
         const { provider } = status;
-        const login = { provider };
-        const ready =
-          status.readiness === 'ready' &&
-          (!pinned || isDeepStrictEqual(pinned, login)) &&
-          mayLaunch(delegation, role, login);
-        const signedIn = !ready || (await this.host.canRunHome(provider));
-        availability[provider] = signedIn ? status : { ...status, readiness: 'unauthenticated' };
+        const ready = status.readiness === 'ready' && permitted({ provider });
+        const [signedIn, profileCatalogs] = await Promise.all([
+          !ready || this.host.canRunHome(provider),
+          provider === 'droid' ? this.readAltLogins(permitted) : undefined,
+        ]);
+        availability[provider] = {
+          ...status,
+          ...(!signedIn && { readiness: 'unauthenticated' }),
+          profileCatalogs,
+        };
         requireCurrent();
-        return ready && signedIn
-          ? await this.service.readQuota(login, provider === 'droid' ? 'both' : undefined)
-          : undefined;
+        const logins: BotLogin[] = DROID_PROFILES.filter(
+          (droidProfile) => profileCatalogs?.[droidProfile]?.readiness === 'ready',
+        ).map((droidProfile) => ({ provider, droidProfile }));
+        if (ready && signedIn) logins.push({ provider });
+        return Promise.all(
+          logins.map((login) =>
+            this.service.readQuota(login, provider === 'droid' ? 'both' : undefined),
+          ),
+        );
       }),
     );
     this.requireRunning();
@@ -176,7 +197,7 @@ export class BotChildLauncher {
     return routeWork({
       ...input,
       availability,
-      limits: limits.filter((row) => row !== undefined),
+      limits: limits.flat().filter((row) => row !== undefined),
       delegation,
       paused: current.paused,
       lastAdmittedAt: current.admission.lastAdmittedAt,
@@ -188,7 +209,7 @@ export class BotChildLauncher {
           : undefined,
       launchBlock: (login, role) => {
         const label = labelForLogin(login, true);
-        if (!launchesChild(login, role))
+        if (!runsChildRole(login.provider, role))
           return {
             blockReason: 'adapter-unproven',
             reason: `${label} cannot run a Bot ${role} yet.`,
@@ -200,6 +221,25 @@ export class BotChildLauncher {
           };
       },
     });
+  }
+
+  /** The Alt logins this work may use. One that cannot be read says why and leaves the others routable. */
+  private async readAltLogins(permitted: (login: BotLogin) => boolean) {
+    const logins: Partial<Record<DroidProfile, BotLoginAvailability>> = {};
+    await Promise.all(
+      DROID_PROFILES.map(async (droidProfile) => {
+        if (!permitted({ provider: 'droid', droidProfile })) return;
+        try {
+          logins[droidProfile] = (await this.host.readAltLogin(droidProfile)) ?? {
+            readiness: 'unauthenticated',
+            models: [],
+          };
+        } catch (error) {
+          logins[droidProfile] = { readiness: 'error', models: [], message: errMsg(error) };
+        }
+      }),
+    );
+    return logins;
   }
 
   start(input: ChildStartInput, requireHome: () => void) {
@@ -529,6 +569,7 @@ export class BotChildLauncher {
         title: child.title,
         goal: '',
         provider: settings.login.provider,
+        ...(settings.login.droidProfile && { droidProfile: settings.login.droidProfile }),
         modelId: settings.modelId,
         reasoningEffort: settings.reasoningEffort,
         cwd: workspace.cwd,

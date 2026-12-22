@@ -147,6 +147,7 @@ async function home(
           : undefined,
       ),
     homeFolder: () => Promise.resolve('/bot-home'),
+    readAltLogin: () => Promise.resolve(undefined),
     reserve: () => () => undefined,
     exists: (id) => sessions.has(id),
     isLive: (id) => live.has(id),

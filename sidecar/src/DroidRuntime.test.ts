@@ -241,6 +241,14 @@ process.on('message', (raw) => {
   const result = launch ? {
     sessionId: request.params.sessionId ?? 'profile-' + process.pid,
     session: { messages: [] }, settings: { modelId: 'test-model', reasoningEffort: 'medium' },
+  } : request.method === 'daemon.get_default_settings' ? {
+    newSessionModelId: 'offered',
+    droidCoreModelFallback: 'offered',
+    availableModels: ['offered', 'turned-off'].map((id) => ({
+      id, displayName: process.env.HOME, shortDisplayName: id, modelProvider: 'factory',
+      supportedReasoningEfforts: ['medium'], defaultReasoningEffort: 'medium',
+      ...(id === 'turned-off' && { disabled: true, disabledReason: 'Organization policy' }),
+    })),
   } : request.method === 'daemon.list_terminals' ? { terminals: [] } : { accepted: true };
   process.send(JSON.stringify({ jsonrpc: request.jsonrpc,
     factoryApiVersion: request.factoryApiVersion, type: 'response', id: request.id, result }));
@@ -251,10 +259,14 @@ process.on('message', (raw) => {
   const previous = {
     DROID_PATH: process.env.DROID_PATH,
     DROIDEX_ALT_HOME: process.env.DROIDEX_ALT_HOME,
+    DROIDEX_ALT2_HOME: process.env.DROIDEX_ALT2_HOME,
     FACTORY_API_KEY: process.env.FACTORY_API_KEY,
   };
   process.env.DROID_PATH = daemon;
   process.env.DROIDEX_ALT_HOME = altHome;
+  process.env.DROIDEX_ALT2_HOME = join(dir, 'alt2');
+  const expired = Buffer.from(JSON.stringify({ exp: 1 })).toString('base64url');
+  writeTestDroidLogin(join(dir, 'alt2'), `header.${expired}.signature`, 'alt2-org');
   process.env.FACTORY_API_KEY = 'test-inherited-key';
   const mainHome = process.env.HOME;
   const runtime = new DroidRuntime('test-main-key');
@@ -269,6 +281,14 @@ process.on('message', (raw) => {
     assert.equal(runtime.factoryApiKey(main), 'test-main-key');
     assert.equal(runtime.factoryApiKey(alt), undefined);
     sessions.push(await runtime.loadSession(alt.sessionId, { cwd: dir, droidProfile: 'alt' }));
+    // Read from the account's own daemon, which logs no session for it below.
+    const { models, ...defaults } = await runtime.readLoginModels('alt');
+    assert.deepEqual(
+      models.map(({ id, displayName }) => [id, displayName]),
+      [['offered', altHome]],
+    );
+    assert.deepEqual(defaults, { defaultModelId: 'offered', defaultCoreModelId: 'offered' });
+    await assert.rejects(runtime.readLoginModels('alt2'), /login token has expired/);
     const launches = readFileSync(logPath, 'utf8')
       .trim()
       .split('\n')

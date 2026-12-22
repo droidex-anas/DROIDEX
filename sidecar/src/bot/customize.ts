@@ -29,7 +29,7 @@ import {
   type BotHarnessView,
   type BotService,
 } from './BotService.js';
-import { childRole, launchesChild, mayLaunch, runsChildRole } from './childScope.js';
+import { childRole, mayLaunch, runsChildRole } from './childScope.js';
 
 // Customize (docs/internal/bot-architecture.md 5.5): what each harness offers
 // Bot, read from its owners each time, and the check a delegation passes before
@@ -241,7 +241,7 @@ export async function checkDelegation(
     ...added(depthModels, current.depthModels).map((row) => ({ ...row, role: 'reader' as const })),
   ];
   for (const { login, role } of choices) {
-    if (login && !launchesChild(login, role))
+    if (login && !runsChildRole(login.provider, role))
       throw invalid(cannotRun(labelForLogin(login, false), role));
   }
   for (const { login, role } of newPins) {

@@ -16,6 +16,7 @@ import { BotService, DROID_CORE_POOL } from './BotService.js';
 import { BotStore } from './botStore.js';
 import { BotChildLauncher, type ChildStartInput } from './childLaunch.js';
 import { requireChildScope } from './childScope.js';
+import { fakeHost } from './watchesTestSupport.js';
 
 async function fixture(t: TestContext) {
   const dir = await realpath(await mkdtemp(join(tmpdir(), 'droidex-bot-child-')));
@@ -99,6 +100,7 @@ async function fixture(t: TestContext) {
   const accepted = new Map<string, string>();
   const stopped: string[] = [];
   const host: BotHomeHost = {
+    ...fakeHost(() => undefined).host,
     catalog: () =>
       Promise.resolve([
         {
@@ -108,15 +110,9 @@ async function fixture(t: TestContext) {
           models: [{ id: 'gpt-x', displayName: 'GPT X', isCustom: false }],
         },
       ]),
-    whenSessionsKnown: () => Promise.resolve(),
-    loginStatus: () => Promise.resolve(undefined),
-    updateSettings: () => Promise.resolve(true),
     homeFolder: () => Promise.resolve(dir),
-    canRunHome: () => Promise.resolve(true),
-    reserve: () => () => undefined,
     exists: (id) => accepted.has(id),
     isLive: (id) => accepted.has(id),
-    resume: () => Promise.resolve(),
     stop: (id) => {
       stopped.push(id);
       return Promise.resolve();
@@ -132,7 +128,6 @@ async function fixture(t: TestContext) {
       first.dispatched(Promise.resolve({ status: 'accepted', settled: Promise.resolve() }));
       return Promise.resolve(true);
     },
-    interrupt: () => Promise.resolve(),
     deliver: () => assert.fail('The first prompt has already been accepted'),
     reconcile: (_id, deliveryId) =>
       Promise.resolve(accepted.has(deliveryId) ? 'delivered' : 'unknown'),

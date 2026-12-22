@@ -13,6 +13,7 @@ import type { DeliveryReconciliation } from '../sessionAutomationDelivery.js';
 import type { AutomaticSessionLaunch, SessionCreateCommand } from '../SessionLifecycle.js';
 import type { SessionManager } from '../SessionManager.js';
 import { persistTestSummaries } from '../testing/historyPersistenceFixture.js';
+import { enableAlt } from '../testing/leadToolFixture.js';
 import { createHarness, summary } from '../testing/sessionLifecycleHarness.js';
 import {
   createSessionManagerTestContext,
@@ -125,6 +126,7 @@ function fakeHost(
     catalog: () => Promise.resolve(providers),
     canRunHome: () => Promise.resolve(true),
     homeFolder: () => Promise.resolve('/bot-home'),
+    readAltLogin: () => Promise.resolve(undefined),
     reserve: () => () => undefined,
     exists: (id) => sessions.has(id),
     isLive: (id) => sessions.has(id),
@@ -265,6 +267,46 @@ test('Home passes over a Droid older than 1.38.0, which cannot hold a Bot chat t
     runtime.stop();
     assert.equal(home.settings?.login.provider === 'droid', opensHome, versionScript);
   }
+});
+
+test('an Alt login lists its own models with no chat open on it, while Main is signed out', async (t) => {
+  const folder = await mkdtemp(join(tmpdir(), 'droidex-alt-login-'));
+  const previous = process.env.DROID_PATH;
+  const droid = join(folder, 'droid');
+  writeFileSync(droid, '#!/bin/sh\necho 1.39.0\n', { mode: 0o755 });
+  process.env.DROID_PATH = droid;
+  t.after(async () => {
+    if (previous === undefined) delete process.env.DROID_PATH;
+    else process.env.DROID_PATH = previous;
+    await rm(folder, { recursive: true, force: true });
+  });
+  const manager = {
+    chatProviderCatalog: () =>
+      Promise.resolve([
+        { provider: 'droid', readiness: 'unauthenticated', models: [{ id: 'main-only' }] },
+      ]),
+    altCatalog: () => ({ models: [], renewableLogin: true }),
+    readAltCatalog: () =>
+      Promise.resolve({
+        models: [
+          { id: 'glm', isCustom: false },
+          { id: 'custom:own', isCustom: true },
+        ],
+        defaultModelId: 'glm',
+        defaultCoreModelId: 'glm',
+      }),
+  } as unknown as SessionManager;
+  const { readAltLogin } = sessionManagerHomeHost(manager);
+  assert.equal(await readAltLogin('alt'), undefined);
+
+  await enableAlt(t, folder);
+  assert.deepEqual(await readAltLogin('alt'), {
+    readiness: 'ready',
+    // Bot chats load none of the login's custom models.
+    models: [{ id: 'glm', isCustom: false }],
+    defaultModelId: 'glm',
+    defaultCoreModelId: 'glm',
+  });
 });
 
 test("the user's messages go before background updates, each in a turn of its own", async (t) => {
