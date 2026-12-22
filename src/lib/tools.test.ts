@@ -190,7 +190,7 @@ test('describeToolCall categorises a namespaced tool by its bare name and keeps 
   const open = describeToolCall('droidex-browser___browser_open', { url: 'https://a.dev' });
   assert.equal(open.verb, 'Opened');
   assert.equal(open.object, 'https://a.dev');
-  assert.equal(open.source, 'droidex browser');
+  assert.equal(open.source, 'Browser');
   const click = describeToolCall('mcp__droidex-browser__browser_click', { ref: 'e3' });
   assert.equal(click.liveVerb, 'Clicking');
   assert.equal(click.object, '');
