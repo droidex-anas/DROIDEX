@@ -442,9 +442,9 @@ judged by the model from the task.
    default effort, `deep` the highest advertised effort below `max`, `light`
    the lowest advertised effort. A user can set a model per depth in
    Delegation; nothing else changes the model.
-4. **Order.** `prefer` (review on a different harness from the author);
-   continuity; headroom on the binding window; earliest reset; spread across
-   logins.
+4. **Order.** For reviews, a harness other than the author's ranks first,
+   ahead of `prefer`. Then rank by `prefer`, continuity, headroom on the
+   binding window, earliest reset, and spread across logins.
 5. **Droid pools.** See 4.10.
 
 The result lists up to five candidates with a reason each and the skipped
