@@ -18,7 +18,9 @@ const APPS = [
 ];
 
 // Stands in for agent-desktop: it logs its arguments and answers as it would.
-function setup(t: TestContext, answer: PermissionOutcome = 'refuse') {
+type Answer = PermissionOutcome | ((signal: AbortSignal | undefined) => Promise<PermissionOutcome>);
+
+function setup(t: TestContext, answer: Answer = 'refuse') {
   const folder = mkdtempSync(join(tmpdir(), 'droidex-computer-use-'));
   const log = join(folder, 'calls');
   const binary = join(folder, 'agent-desktop');
@@ -45,9 +47,9 @@ console.log(JSON.stringify({ ok: true, data: answers[args[0]] ?? {} }));
   chmodSync(binary, 0o755);
   const cards: string[] = [];
   const interactions: Pick<ProviderInteractions, 'requestApproval'> = {
-    requestApproval: ({ request }) => {
+    requestApproval: ({ request, signal }) => {
       cards.push(request.detail);
-      return Promise.resolve(answer);
+      return typeof answer === 'function' ? answer(signal) : Promise.resolve(answer);
     },
   };
   const computerUse = new ComputerUse(
@@ -133,33 +135,34 @@ test('a read names the other windows and stays with the one the agent chose', as
   await assert.rejects(read('com.apple.Notes'), /no window com\.apple\.Notes/);
 });
 
-test('access the user allows is kept for every chat, and a refusal changes nothing', async (t) => {
-  const access = { app: 'Notes', level: 'click', reason: 'Tidy the notes' } as const;
-  const no = setup(t);
-  await no.computerUse.requestAccess(CHAT, access);
-  assert.deepEqual((await no.computerUse.apps()).proposed, []);
-  await no.computerUse.run(CHAT, { action: 'read', app: 'Notes' });
-  assert.equal(no.cards.length, 2);
+const ACCESS = { app: 'Notes', level: 'click', reason: 'Tidy the notes' } as const;
 
-  const yes = setup(t, 'proceed_always');
-  await yes.computerUse.requestAccess(CHAT, access);
-  await yes.computerUse.run('chat-2', { action: 'read', app: 'Notes' });
-  await yes.computerUse.run('chat-2', { action: 'click', app: 'Notes', ref: 'e1' });
-  assert.deepEqual(yes.cards, ['Let agents read and click in Notes\nTidy the notes']);
+test('access is kept for every chat only once the user allows it for good', async (t) => {
+  for (const answer of ['refuse', 'proceed_once'] as const) {
+    const { computerUse, cards } = setup(t, answer);
+    await computerUse.requestAccess(CHAT, ACCESS);
+    await computerUse.run(CHAT, { action: 'read', app: 'Notes' });
+    assert.equal(cards.length, 2, answer);
+  }
+  const { computerUse, cards } = setup(t, 'proceed_always');
+  await computerUse.requestAccess(CHAT, ACCESS);
+  await computerUse.run('chat-2', { action: 'read', app: 'Notes' });
+  await computerUse.run('chat-2', { action: 'click', app: 'Notes', ref: 'e1' });
+  assert.deepEqual(cards, ['Let agents read and click in Notes in every chat\nTidy the notes']);
+  assert.deepEqual((await computerUse.apps()).proposed, []);
 });
 
-test('access asked for in a stopped turn waits in Settings', async (t) => {
-  const { computerUse } = setup(t, 'cancel');
-  await computerUse.requestAccess(CHAT, { app: 'Notes', level: 'click', reason: 'Tidy the notes' });
-  const [proposal] = (await computerUse.apps()).proposed;
-  // Settings sends an accepted app back as it came, and nothing more is saved.
-  assert.deepEqual(proposal, {
-    bundleId: 'com.apple.Notes',
-    name: 'Notes',
-    level: 'click',
-    reason: 'Tidy the notes',
-    agent: 'Claude Code',
-  });
-  await computerUse.setLevel({ bundleId: 'com.apple.Notes', name: 'Notes', level: 'click' });
+test('access answered in Settings closes the card in the chat', async (t) => {
+  const { computerUse } = setup(
+    t,
+    (signal) =>
+      new Promise((resolve) => signal?.addEventListener('abort', () => resolve('cancel'))),
+  );
+  const asked = computerUse.requestAccess(CHAT, ACCESS);
+  let [proposal] = (await computerUse.apps()).proposed;
+  while (!proposal) [proposal] = (await computerUse.apps()).proposed;
+  assert.equal(proposal.agent, 'Claude Code');
+  await computerUse.setLevel({ bundleId: proposal.bundleId, name: 'Notes', level: 'click' });
+  assert.equal(await asked, 'Notes now allows this, in every chat.');
   assert.deepEqual((await computerUse.apps()).proposed, []);
 });

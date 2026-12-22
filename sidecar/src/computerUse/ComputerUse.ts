@@ -98,8 +98,11 @@ const GRANTS: Record<ComputerUseLevel, string> = {
 };
 
 /** What a card asks, and what its answer changes before the agent hears it. */
-interface Question extends Pick<PermissionRequest, 'title' | 'detail' | 'app' | 'isLasting'> {
+interface Question extends Pick<PermissionRequest, 'detail' | 'access'> {
+  app: { bundleId: string; name: string };
   input: unknown;
+  /** Closes the card when it was answered elsewhere. */
+  signal?: AbortSignal;
   answered: (outcome: PermissionOutcome) => Promise<void>;
 }
 
@@ -132,8 +135,11 @@ export class ComputerUse {
   private readonly lastSteps = new Map<string, Pick<Step, 'app' | 'ref'>>();
   /** The user's answers to steps above an app's level, asked for and not used yet. */
   private readonly cards = new Map<string, Promise<PermissionOutcome>>();
-  /** The latest level asked for in each app, by bundle ID, until the user answers. */
-  private readonly proposals = new Map<string, ComputerUseProposal>();
+  /** What agents asked for and the user has not answered, by bundle ID. */
+  private readonly requests = new Map<
+    string,
+    { proposal: ComputerUseProposal; settled: AbortController }
+  >();
 
   constructor(
     binary: string,
@@ -150,22 +156,28 @@ export class ComputerUse {
     const running = (await this.openApps()).filter(
       ({ bundleId }) => !known.has(bundleId.toLowerCase()),
     );
-    return { type: 'computerUse.apps', apps, proposed: [...this.proposals.values()], running };
+    return {
+      type: 'computerUse.apps',
+      apps,
+      proposed: [...this.requests.values()].map(({ proposal }) => proposal),
+      running,
+    };
   }
 
   async setLevel(app: ComputerUseApp): Promise<void> {
     if (isUserOnlyApp(app.bundleId)) throw new Error(`Agents can never use ${app.name}.`);
-    this.proposals.delete(app.bundleId);
     await this.levels.set(app);
-    this.host.changed();
+    this.dismiss(app.bundleId);
   }
 
+  /** Settles what was asked for in an app, in Settings and in the chat that asked. */
   dismiss(bundleId: string): void {
-    this.proposals.delete(bundleId);
+    this.requests.get(bundleId)?.settled.abort();
+    this.requests.delete(bundleId);
     this.host.changed();
   }
 
-  /** Asks the user for a level in an app, kept for every chat. Until they answer it also waits in Settings. */
+  /** Asks the user for a level in an app, kept for every chat. It waits in Settings too. */
   async requestAccess(
     chat: string,
     { app: asked, level, reason }: { app: string; level: ComputerUseLevel; reason: string },
@@ -173,27 +185,34 @@ export class ComputerUse {
     const app = await this.resolve(asked, { installed: true });
     const isAllowed = () => levelAllows(this.levels.of(app.bundleId), level);
     if (isAllowed()) return `${app.name} already allows this.`;
-    this.proposals.set(app.bundleId, { ...app, level, reason, agent: this.host.agentName(chat) });
-    this.host.changed();
     const key = JSON.stringify([chat, app.bundleId, level]);
-    const card =
-      this.cards.get(key) ??
-      this.openCard(chat, key, {
+    let card = this.cards.get(key);
+    if (!card) {
+      this.dismiss(app.bundleId);
+      const settled = new AbortController();
+      const proposal = { ...app, level, reason, agent: this.host.agentName(chat) };
+      this.requests.set(app.bundleId, { proposal, settled });
+      this.host.changed();
+      card = this.openCard(chat, key, {
         app,
-        isLasting: true,
-        title: 'For every chat, until you change it in Settings > Computer use',
-        detail: [`Let agents ${GRANTS[level]} ${app.name}`, reason].filter(Boolean).join('\n'),
+        access: { level, reason },
+        detail: [`Let agents ${GRANTS[level]} ${app.name} in every chat`, reason]
+          .filter(Boolean)
+          .join('\n'),
         input: { action: 'request_access', app: app.name, level },
+        signal: settled.signal,
         answered: async (answer) => {
           if (answer === 'refuse') this.dismiss(app.bundleId);
-          if (answer.startsWith('proceed') && !isAllowed()) await this.setLevel({ ...app, level });
+          // An Allow once, such as a Project's own, says nothing about later chats.
+          if (answer === 'proceed_always' && !isAllowed()) await this.setLevel({ ...app, level });
         },
       });
+    }
     const outcome = await within(APPROVAL_WAIT_MS, card);
     if (isAllowed()) return `${app.name} now allows this, in every chat.`;
-    return outcome === undefined
-      ? 'The user has not answered yet. Go on: they are asked for each step until they do.'
-      : `The user did not allow this. They are asked for each step ${app.name} does not allow.`;
+    return outcome === 'refuse'
+      ? `The user did not allow this. They are asked for each step ${app.name} does not allow.`
+      : `${app.name} does not allow this yet. Go on: the user is asked for each step until they allow it.`;
   }
 
   async listForAgent(): Promise<string> {
@@ -288,7 +307,6 @@ export class ComputerUse {
       this.cards.get(key) ??
       this.openCard(chat, key, {
         app,
-        title: `Always allow applies to ${app.name} in every chat`,
         detail: this.describe(chat, step),
         input: request,
         answered: async (answer) => {
@@ -313,7 +331,7 @@ export class ComputerUse {
   private openCard(
     chat: string,
     key: string,
-    { input, answered, ...shown }: Question,
+    { input, signal, answered, ...shown }: Question,
   ): Promise<PermissionOutcome> {
     const requestId = nextInteractionRequestId();
     const card = this.host
@@ -323,11 +341,13 @@ export class ComputerUse {
           appSessionId: chat,
           requestId,
           kind: 'mcp',
+          title: `Use ${shown.app.name}`,
           canAlwaysAllow: true,
           raw: { toolName: COMPUTER_USE_TOOL, input },
           ...shown,
         },
         confirmationType: COMPUTER_USE_CONFIRMATION,
+        signal,
         // The level keeps a lasting answer, so a chat's own grant must never match again.
         signature: requestId,
       })

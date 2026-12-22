@@ -400,7 +400,7 @@ const permissionRequestSchema = z
     detail: z.string(),
     canAlwaysAllow: z.boolean(),
     app: z.object({ bundleId: z.string(), name: z.string() }).optional(),
-    isLasting: z.boolean().optional(),
+    access: z.object({ level: z.enum(COMPUTER_USE_LEVELS), reason: z.string() }).optional(),
     diff: z.string().optional(),
     raw: z.unknown(),
   })
