@@ -167,7 +167,7 @@ test('news during a fix waits for its turn to end', async (t) => {
   h.setDeliverSettle(() => turn.promise);
   h.github.checks(check('ci', 'FAILURE'));
   await h.opened();
-  await h.waitFor(() => h.watch()?.fix !== undefined && h.fixes().length === 1);
+  await h.waitFor(() => h.fixes().length === 1);
   h.github.push('bbbb2222', check('ci', 'FAILURE', 2));
   await h.prWatch.check();
   await h.waitFor(() => h.watch()?.lastHead === 'bbbb2222');

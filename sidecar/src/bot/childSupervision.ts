@@ -127,7 +127,7 @@ function waitsOn(
       (watch) =>
         isOwn(watch) &&
         watch.state === 'active' &&
-        // Once Home has the word on a PR only a fix held for quota goes on by itself, and one with no checks has none to come.
+        // Once Home has the word on a PR, only a fix held for quota goes on by itself. A PR with no checks has no word to come.
         (watch.kind === 'time' ||
           (watch.lastCheckStatus !== 'empty' && watch.told.every((kind) => kind === 'held'))),
     ) ||

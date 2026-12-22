@@ -194,8 +194,7 @@ function forkPoint(root: string, commit: string, other: string): Promise<string 
 
 /** Origin's default branch. A repository that was not cloned knows it only by asking. */
 async function defaultBranch(root: string): Promise<string> {
-  const known = await resolveCommit(root, ORIGIN_HEAD);
-  if (known) return ORIGIN_HEAD;
+  if (await resolveCommit(root, ORIGIN_HEAD)) return ORIGIN_HEAD;
   const answer = await git(root, ['ls-remote', '--symref', 'origin', 'HEAD'], FETCH_MS).catch(
     () => '',
   );

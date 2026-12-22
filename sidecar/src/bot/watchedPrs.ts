@@ -203,11 +203,12 @@ export class WatchedPrs {
   private async fix(
     id: string,
     live: Live,
-    { watch, child }: Bound,
+    bound: Bound,
     pr: PrSnapshot,
     due: PrNews[],
     isCurrent: () => boolean,
   ): Promise<void> {
+    const { watch, child } = bound;
     const { chat } = watch;
     const mayGo = () => {
       try {
@@ -259,7 +260,7 @@ export class WatchedPrs {
     const started = handoversOf(this.service);
     started.add(fixActionId(fix));
     try {
-      await this.handOver(id, live, { watch, child }, pr, due, fix, mayGo);
+      await this.handOver(id, live, bound, fix, newsPrompt(pr, due, PR_FIX_TASK), mayGo);
     } finally {
       started.delete(fixActionId(fix));
     }
@@ -269,13 +270,11 @@ export class WatchedPrs {
     id: string,
     live: Live,
     { watch, child }: Bound,
-    pr: PrSnapshot,
-    due: PrNews[],
     fix: BotPrFix,
+    prompt: string,
     mayGo: () => boolean,
   ): Promise<void> {
     const { chat } = watch;
-    const prompt = newsPrompt(pr, due, PR_FIX_TASK);
     const receipt = await deliver(this.host, chat, prompt, mayGo, fix.deliveryId);
     const state = await receiptState(this.host, child, fix.deliveryId, receipt);
     if (receipt.status === 'accepted') {
@@ -291,7 +290,7 @@ export class WatchedPrs {
     else if (receipt.status === 'unavailable')
       notice = {
         kind: 'fix-failed',
-        text: `${chat} could not take a fix for PR #${String(pr.number)}: ${receipt.error}`,
+        text: `${chat} could not take a fix for PR #${String(watch.prNumber)}: ${receipt.error}`,
       };
     await this.settle(id, fix, state === 'cancelled' ? 'not-delivered' : state, false, notice);
   }
