@@ -3,9 +3,7 @@ import { copyFileSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSyn
 import { homedir, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
-// Usage: node tools/generate-sparkle-appcast.mjs [release directory] [architecture]
 const releaseDirectory = resolve(process.argv[2] || 'release');
-const architectures = process.argv[3] ? [process.argv[3]] : ['arm64', 'x64'];
 // Each subdirectory (named by release tag) holds that release's droidex-<arch>.zip.
 // Sparkle builds a binary delta from every previous archive it finds here.
 const previousReleasesDirectory = process.env.SPARKLE_PREVIOUS_RELEASES_DIR
@@ -61,7 +59,7 @@ for (const entry of readdirSync(releaseDirectory)) {
   if (entry.endsWith('.delta')) rmSync(join(releaseDirectory, entry), { force: true });
 }
 
-for (const architecture of architectures) {
+for (const architecture of ['arm64', 'x64']) {
   const stagingDirectory = mkdtempSync(join(tmpdir(), `droidex-sparkle-${architecture}-`));
   const appcastPath = join(stagingDirectory, `appcast-${architecture}.xml`);
   try {

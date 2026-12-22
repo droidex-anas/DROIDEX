@@ -22,8 +22,6 @@ const requireSignedArtifacts = process.argv.includes('--signed');
 const selfSignedIdentity = process.env.DROIDEX_SELF_SIGNED_IDENTITY;
 const signingCertificateSha256 = process.env.DROIDEX_SIGNING_CERT_SHA256;
 const writeChecksums = process.argv.includes('--write-checksums');
-// `--arch=arm64` checks one package, for a runner that built only that one.
-const onlyArchitecture = process.argv.find((arg) => arg.startsWith('--arch='))?.slice(7);
 const packageJson = JSON.parse(readFileSync(resolve('package.json'), 'utf8'));
 const appName = 'DROIDEX.app';
 const sparklePublicKey = 'czgsBI/YO7amJbwhZidZSO0j7LU5A4NsU0No9fDemWU=';
@@ -47,8 +45,14 @@ const architectures = [
     appPath: join(releaseDirectory, 'mac-arm64', appName),
     executableArch: 'arm64',
   },
-].filter(({ name }) => !onlyArchitecture || name === onlyArchitecture);
-if (architectures.length === 0) fail(`unknown architecture ${onlyArchitecture}`);
+];
+
+const applicationAssetNames = [
+  'droidex-x64.dmg',
+  'droidex-x64.zip',
+  'droidex-arm64.dmg',
+  'droidex-arm64.zip',
+];
 const releaseAssetNames = requireSignedArtifacts
   ? [
       'droidex-x64.dmg',
@@ -62,11 +66,9 @@ const releaseAssetNames = requireSignedArtifacts
       'latest-mac.yml',
     ]
   : [
-      ...architectures.flatMap(({ name }) => [
-        `droidex-${name}.dmg`,
-        `droidex-${name}.zip`,
-        `appcast-${name}.xml`,
-      ]),
+      ...applicationAssetNames,
+      'appcast-x64.xml',
+      'appcast-arm64.xml',
       ...readdirSync(releaseDirectory).filter((name) => name.endsWith('.delta')),
     ];
 const updateAssetNames = releaseAssetNames.filter((name) => /\.(?:dmg|zip)$/.test(name));

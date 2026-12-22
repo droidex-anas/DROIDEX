@@ -6,7 +6,7 @@ const sourceRepository = 'droidex-anas/droid-maxxing';
 const releaseRepository = 'droidex-anas/droidex-releases';
 const releaseDirectory = 'release';
 // The release workflow asks this before it spends time building, and verifies
-// each package on the runner that built it.
+// the packages in the job that built them.
 const beforeBuild = process.argv.includes('--before-build');
 const packageVersion = JSON.parse(readFileSync('package.json', 'utf8')).version;
 const releaseTag = `v${packageVersion}`;

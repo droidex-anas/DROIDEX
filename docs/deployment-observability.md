@@ -104,10 +104,9 @@ Keep the private key only in the macOS Keychain and the protected
 
 `.github/workflows/release-macos.yml` is the only production publisher. A tag
 whose name exactly matches the source package version and is already
-contained in `main` runs all release gates beside one build job per
-architecture. Each build job signs its Sparkle appcast, verifies its artifacts,
-and writes their checksums; the publishing job rechecks those and joins them
-into `SHA256SUMS`.
+contained in `main` runs all release gates, builds the Intel and
+Apple silicon packages, signs both Sparkle appcasts, verifies the artifacts,
+and generates `SHA256SUMS`.
 
 The workflow publishes these files to the public
 `droidex-anas/droidex-releases` repository in one `gh release create`
