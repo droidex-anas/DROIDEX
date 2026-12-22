@@ -1,10 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import type {
-  ComputerUseApp,
-  ComputerUseAppsEvent,
-  ComputerUseLevel,
-  ComputerUseProposal,
-} from '@droidex/protocol';
+import type { ComputerUseApp, ComputerUseAppsEvent, ComputerUseProposal } from '@droidex/protocol';
 import { Plus } from '@droidex/icons';
 import { bridge } from '../../lib/bridge';
 import {
@@ -12,29 +7,16 @@ import {
   listComputerUseApps,
   setComputerUseLevel,
 } from '../../lib/commands';
+import { LEVELS, levelLabel, MEANING } from '../../lib/computerUseLevels';
 import { MacAppIcon } from '../MacAppIcon';
 import { SettingRow } from '../settingsKit';
 import { Button } from '../ui/Button';
 import { Card } from '../ui/Card';
 import { Menu } from '../ui/Menu';
 import { SectionHeader } from '../ui/SectionHeader';
-import { SegmentedControl, type Segment } from '../ui/SegmentedControl';
+import { Select } from '../ui/Select';
 
 type OpenApp = ComputerUseAppsEvent['running'][number];
-
-const LEVELS: readonly Segment<ComputerUseLevel>[] = [
-  { value: 'ask', label: 'Ask first' },
-  { value: 'read', label: 'Read only' },
-  { value: 'click', label: 'Click' },
-  { value: 'full', label: 'Full' },
-];
-
-const MEANING: Record<ComputerUseLevel, string> = {
-  ask: 'Agents ask you before each step',
-  read: 'Agents can read it and take screenshots',
-  click: 'Agents can read, click and scroll',
-  full: 'Agents can read, click and type',
-};
 
 /** What agents may do in each app without asking. The sidecar keeps and enforces it. */
 export function AppLevels() {
@@ -57,7 +39,7 @@ export function AppLevels() {
     <div className="animate-fade">
       {listing.proposed.length > 0 && (
         <section className="mt-8">
-          <SectionHeader title="Suggested by agents" />
+          <SectionHeader title="Waiting for your answer" />
           <Card>
             {listing.proposed.map((proposal) => (
               <ProposalRow key={proposal.bundleId} proposal={proposal} />
@@ -90,12 +72,11 @@ export function AppLevels() {
 
 function ProposalRow({ proposal }: { proposal: ComputerUseProposal }) {
   const { agent, reason, ...app } = proposal;
-  const level = LEVELS.find(({ value }) => value === app.level)?.label ?? app.level;
   return (
     <SettingRow
       icon={<MacAppIcon app={app} size={32} />}
       label={app.name}
-      description={`${agent} suggests ${level}${reason ? `: ${reason}` : ''}`}
+      description={`${agent} asked for ${levelLabel(app.level)}${reason ? `: ${reason}` : ''}`}
     >
       <div className="flex shrink-0 gap-2">
         <Button
@@ -127,10 +108,9 @@ function AppRow({ app }: { app: ComputerUseApp }) {
       label={app.name}
       description={MEANING[app.level]}
     >
-      <SegmentedControl
+      <Select
         label={`What agents may do in ${app.name}`}
-        size="md"
-        className="shrink-0"
+        className="w-36"
         options={LEVELS}
         value={app.level}
         onChange={(level) => {

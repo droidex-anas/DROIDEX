@@ -258,8 +258,10 @@ focused window stay the user's. Electron passes the program's path as
 - DROIDEX's own windows, macOS's password and permission prompts, Keychain Access
   and Passwords are refused with no card. Only the user can answer the card: not
   a Project lead, and not an Auto-fix turn at high autonomy.
-- An agent can `propose` a level for an app. It waits in Settings > Computer use,
-  and only the user's Allow there changes anything.
+- An agent can `request_access` to an app: a level kept for every chat. The user
+  answers on a card in the chat or in Settings > Computer use, and either one
+  settles both. Only a lasting Allow changes the level, so an Allow once given
+  elsewhere, such as by a Project, never does.
 - The levels bound this tool, not a shell. A command an agent may run has the
   macOS permissions DROIDEX has.
 
@@ -275,8 +277,9 @@ idle minutes or with the chat.
 
 A turn that works in the browser or in a Mac app gets one card for each
 (`src/components/agent-screen/`). The card names the page or app, says what the
-agent is doing there, and holds a small live screen, open while the agent works
-and folded after. A folded screen streams and asks for nothing.
+agent is doing there, and holds one live screen: a thumbnail while the agent
+works, the card's width once the reader opens it, and put away when the agent is
+done. A screen that is put away streams and asks for nothing.
 
 - The browser's screen is a bounded stream of the page (`electron/browserPreview.cjs`)
   that leaves the native page and its viewport alone. It is not shown while the

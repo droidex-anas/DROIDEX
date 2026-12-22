@@ -11,6 +11,7 @@ import type {
   ComputerUsePictureEvent,
   ComputerUseProposal,
   PermissionOutcome,
+  PermissionRequest,
 } from '@droidex/protocol';
 import { droidexUserDataDir } from '../droidexPaths.js';
 import type { ToolHandlerResult } from '../mcpToolUtils.js';
@@ -88,6 +89,23 @@ interface Target {
   bundleId: string;
 }
 
+/** What a level lets agents do, as the card that asks for it says. */
+const GRANTS: Record<ComputerUseLevel, string> = {
+  ask: 'ask first in',
+  read: 'read',
+  click: 'read and click in',
+  full: 'read, click and type in',
+};
+
+/** What a card asks, and what its answer changes before the agent hears it. */
+interface Question extends Pick<PermissionRequest, 'detail' | 'access'> {
+  app: { bundleId: string; name: string };
+  input: unknown;
+  /** Closes the card when it was answered elsewhere. */
+  signal?: AbortSignal;
+  answered: (outcome: PermissionOutcome) => Promise<void>;
+}
+
 /** One call, tied to the element it named when it was made, whatever is read later. */
 interface Step {
   app: Target;
@@ -117,8 +135,11 @@ export class ComputerUse {
   private readonly lastSteps = new Map<string, Pick<Step, 'app' | 'ref'>>();
   /** The user's answers to steps above an app's level, asked for and not used yet. */
   private readonly cards = new Map<string, Promise<PermissionOutcome>>();
-  /** The latest level asked for in each app, by bundle ID, until the user answers. */
-  private readonly proposals = new Map<string, ComputerUseProposal>();
+  /** What each chat asked for and the user has not answered, by its card. */
+  private readonly requests = new Map<
+    string,
+    { proposal: ComputerUseProposal; settled: AbortController }
+  >();
 
   constructor(
     binary: string,
@@ -135,31 +156,76 @@ export class ComputerUse {
     const running = (await this.openApps()).filter(
       ({ bundleId }) => !known.has(bundleId.toLowerCase()),
     );
-    return { type: 'computerUse.apps', apps, proposed: [...this.proposals.values()], running };
+    return {
+      type: 'computerUse.apps',
+      apps,
+      proposed: [
+        // An app has one row, for what was asked last.
+        ...new Map(
+          [...this.requests.values()].map(({ proposal }) => [proposal.bundleId, proposal]),
+        ).values(),
+      ],
+      running,
+    };
   }
 
   async setLevel(app: ComputerUseApp): Promise<void> {
     if (isUserOnlyApp(app.bundleId)) throw new Error(`Agents can never use ${app.name}.`);
-    this.proposals.delete(app.bundleId);
     await this.levels.set(app);
-    this.host.changed();
+    this.settle(
+      ({ bundleId, level }) => bundleId === app.bundleId && levelAllows(app.level, level),
+    );
   }
 
   dismiss(bundleId: string): void {
-    this.proposals.delete(bundleId);
+    this.settle((proposal) => proposal.bundleId === bundleId);
+  }
+
+  /** Takes what the user answered out of Settings, and closes the cards that ask it. */
+  private settle(isAnswered: (proposal: ComputerUseProposal) => boolean): void {
+    for (const [key, { proposal, settled }] of this.requests) {
+      if (!isAnswered(proposal)) continue;
+      this.requests.delete(key);
+      settled.abort();
+    }
     this.host.changed();
   }
 
-  /** Puts a level the agent would like in Settings, where only the user can give it. */
-  async propose(
+  /** Asks the user for a level in an app, kept for every chat. It waits in Settings too. */
+  async requestAccess(
     chat: string,
     { app: asked, level, reason }: { app: string; level: ComputerUseLevel; reason: string },
   ): Promise<string> {
     const app = await this.resolve(asked, { installed: true });
-    if (levelAllows(this.levels.of(app.bundleId), level)) return `${app.name} already allows this.`;
-    this.proposals.set(app.bundleId, { ...app, level, reason, agent: this.host.agentName(chat) });
-    this.host.changed();
-    return `Suggested in DROIDEX Settings > Computer use. Until the user accepts, they are asked in the chat for each step ${app.name} does not allow yet.`;
+    const isAllowed = () => levelAllows(this.levels.of(app.bundleId), level);
+    if (isAllowed()) return `${app.name} already allows this.`;
+    const key = JSON.stringify([chat, app.bundleId, level]);
+    let card = this.cards.get(key);
+    if (!card) {
+      const settled = new AbortController();
+      const proposal = { ...app, level, reason, agent: this.host.agentName(chat) };
+      this.requests.set(key, { proposal, settled });
+      this.host.changed();
+      card = this.openCard(chat, key, {
+        app,
+        access: { level, reason },
+        detail: [`Let agents ${GRANTS[level]} ${app.name} in every chat`, reason]
+          .filter(Boolean)
+          .join('\n'),
+        input: { action: 'request_access', app: app.name, level },
+        signal: settled.signal,
+        answered: async (answer) => {
+          if (answer === 'refuse') this.settle((asked) => asked === proposal);
+          // An Allow once, such as a Project's own, says nothing about later chats.
+          if (answer === 'proceed_always' && !isAllowed()) await this.setLevel({ ...app, level });
+        },
+      });
+    }
+    const outcome = await within(APPROVAL_WAIT_MS, card);
+    if (isAllowed()) return `${app.name} now allows this, in every chat.`;
+    return outcome === 'refuse'
+      ? `The user did not allow this. They are asked for each step ${app.name} does not allow.`
+      : `${app.name} does not allow this yet. Go on: the user is asked for each step until they allow it.`;
   }
 
   async listForAgent(): Promise<string> {
@@ -250,7 +316,17 @@ export class ComputerUse {
     const isAllowed = () => levelAllows(this.levels.of(app.bundleId), needed);
     if (isAllowed()) return undefined;
     const key = JSON.stringify([chat, step]);
-    const card = this.cards.get(key) ?? this.openCard(chat, step, key);
+    const card =
+      this.cards.get(key) ??
+      this.openCard(chat, key, {
+        app,
+        detail: this.describe(chat, step),
+        input: request,
+        answered: async (answer) => {
+          if (answer === 'proceed_always' && !isAllowed())
+            await this.setLevel({ ...app, level: needed });
+        },
+      });
     const outcome = await within(APPROVAL_WAIT_MS, card);
     if (outcome === undefined)
       return 'Still waiting for the user to allow this. Call again with the same arguments to keep waiting.';
@@ -264,9 +340,12 @@ export class ComputerUse {
       : 'The user allowed this once, for another call. Call again to ask them again.';
   }
 
-  /** Asks the user. The answer is kept a while for the call that repeats this step. */
-  private openCard(chat: string, step: Step, key: string): Promise<PermissionOutcome> {
-    const { app, request } = step;
+  /** Asks the user. The answer is kept a while for the call that asks the same again. */
+  private openCard(
+    chat: string,
+    key: string,
+    { input, signal, answered, ...shown }: Question,
+  ): Promise<PermissionOutcome> {
     const requestId = nextInteractionRequestId();
     const card = this.host
       .interactionsFor(chat)
@@ -275,21 +354,21 @@ export class ComputerUse {
           appSessionId: chat,
           requestId,
           kind: 'mcp',
-          title: `Always allow applies to ${app.name} in every chat`,
-          detail: this.describe(chat, step),
+          title: `Use ${shown.app.name}`,
           canAlwaysAllow: true,
-          raw: { toolName: COMPUTER_USE_TOOL, input: request },
+          raw: { toolName: COMPUTER_USE_TOOL, input },
+          ...shown,
         },
         confirmationType: COMPUTER_USE_CONFIRMATION,
-        // The level keeps an Always allow, so a chat's own grant must never match again.
+        signal,
+        // The level keeps a lasting answer, so a chat's own grant must never match again.
         signature: requestId,
       })
       .then(async (outcome) => {
-        const { level } = ACTIONS[request.action];
-        // An app may have been given more while the card was open.
-        if (outcome === 'proceed_always' && !levelAllows(this.levels.of(app.bundleId), level))
-          await this.setLevel({ ...app, level });
-        return outcome;
+        // Answered in Settings: a no, unless the level now allows it.
+        const answer = signal?.aborted ? 'refuse' : outcome;
+        await answered(answer);
+        return answer;
       });
     this.cards.set(key, card);
     const forget = () => {

@@ -46,7 +46,7 @@ export function AgentCursor({
         />
       </svg>
       <span
-        className="absolute left-3 top-3.5 max-w-48 truncate rounded-xs px-1.5 py-px text-label text-on-presence"
+        className="agent-cursor-name absolute left-3 top-3.5 max-w-48 truncate rounded-xs px-1.5 py-px text-label text-on-presence"
         style={{ background: agent.color ?? ARTWORK.fill }}
       >
         {agent.name}

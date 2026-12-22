@@ -1,11 +1,14 @@
 import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
 import { shallowEqual, useStoreDispatch, useStoreSelector, type AppState } from '../hooks/useStore';
 import { respondPermission } from '../lib/commands';
-import type { PermissionKind, PermissionOutcome } from '@droidex/protocol';
+import type { PermissionKind, PermissionOutcome, PermissionRequest } from '@droidex/protocol';
 import { PROVIDER_LABELS } from '../features/providers/providerIdentity';
 import { inlineCardMotion } from './inlineCardMotion';
+import { levelLabel, MEANING } from '../lib/computerUseLevels';
 import { DiffPreview } from './DiffView';
+import { MacAppIcon } from './MacAppIcon';
 import { permissionDiff } from './permissionDiff';
+import { Badge } from './ui/Badge';
 import { Button } from './ui/Button';
 
 // A plain-language explanation of what the agent is asking to do, so the
@@ -59,6 +62,51 @@ function Subject({ kind, detail }: { kind: PermissionKind; detail: string }) {
   );
 }
 
+/** An ask to use a Mac app: who wants it and why, then the app with what an Allow gives. */
+function AppRequest({
+  request: { access, canAlwaysAllow },
+  app,
+  step,
+  provider,
+}: {
+  request: PermissionRequest;
+  app: NonNullable<PermissionRequest['app']>;
+  /** The step it wants to take, when it asks for that step alone. */
+  step: string;
+  provider: string;
+}) {
+  let caption = canAlwaysAllow && `Always allow applies to ${app.name} in every chat`;
+  if (access) {
+    const risk =
+      access.level === 'click' || access.level === 'full'
+        ? ', which can change or delete things'
+        : '';
+    caption = `${MEANING[access.level]} in every chat${risk}. You can change this in Settings.`;
+  }
+  return (
+    <div className="px-4 pb-3 pt-3.5">
+      <div className="text-body-strong text-primary">
+        {provider} wants to use {app.name}
+      </div>
+      {access?.reason && (
+        <div className="mt-0.5 max-h-32 overflow-y-auto text-pretty break-words text-body text-muted">
+          {access.reason}
+        </div>
+      )}
+      <div className="mt-3 flex items-start gap-3 rounded-lg bg-bg/50 p-3">
+        <MacAppIcon app={app} size={32} />
+        <div className="min-w-0 flex-1">
+          <div className="max-h-32 overflow-y-auto whitespace-pre-wrap break-words text-body text-primary">
+            {access ? app.name : step}
+          </div>
+          {caption && <div className="mt-0.5 text-pretty text-caption text-muted">{caption}</div>}
+        </div>
+        {access && <Badge>{levelLabel(access.level)}</Badge>}
+      </div>
+    </div>
+  );
+}
+
 export default function PermissionInline({ appSessionId }: { appSessionId: string }) {
   const dispatch = useStoreDispatch();
   const reduceMotion = useReducedMotion();
@@ -78,7 +126,8 @@ export default function PermissionInline({ appSessionId }: { appSessionId: strin
 
   const detail = cleanDetail(req.detail);
   const title = req.title && !GENERIC_TITLES.has(req.title) ? req.title : '';
-  const reason = `${PROVIDER_LABELS[state.provider ?? 'droid']} ${KIND_PROMPT[req.kind]}`;
+  const provider = PROVIDER_LABELS[state.provider ?? 'droid'];
+  const reason = `${provider} ${KIND_PROMPT[req.kind]}`;
   const explanation = title ? `${reason} · ${title}` : reason;
   // Whatever is asked about has to be readable in full before it is allowed:
   // a command past its first line, every file of a change, every input of a
@@ -103,27 +152,33 @@ export default function PermissionInline({ appSessionId }: { appSessionId: strin
         {...inlineCardMotion(reduceMotion)}
         className="mb-2.5 overflow-hidden rounded-xl bg-raised shadow-lg"
       >
-        <div className="flex items-start gap-2 px-4 pt-3.5 pb-3">
-          {/* Permission asks are an attention signal: a warning dot marks the ask. */}
-          <span className="mt-1.5 size-1.5 shrink-0 rounded-full bg-warning" aria-hidden />
-          <div className="min-w-0 flex-1">
-            <div className="text-body-strong">
-              {detail ? <Subject kind={req.kind} detail={detail} /> : reason}
+        {req.app ? (
+          <AppRequest request={req} app={req.app} step={detail} provider={provider} />
+        ) : (
+          <>
+            <div className="flex items-start gap-2 px-4 pt-3.5 pb-3">
+              {/* Permission asks are an attention signal: a warning dot marks the ask. */}
+              <span className="mt-1.5 size-1.5 shrink-0 rounded-full bg-warning" aria-hidden />
+              <div className="min-w-0 flex-1">
+                <div className="text-body-strong">
+                  {detail ? <Subject kind={req.kind} detail={detail} /> : reason}
+                </div>
+                {detail && (
+                  <div className="mt-0.5 text-body text-pretty break-words text-muted">
+                    {explanation}
+                  </div>
+                )}
+              </div>
             </div>
-            {detail && (
-              <div className="mt-0.5 text-body text-pretty break-words text-muted">
-                {explanation}
+
+            {fullDetail && (
+              <div className="px-4 pb-3">
+                <div className="max-h-32 overflow-y-auto rounded-lg bg-bg/50 px-3.5 py-2.5 text-body">
+                  <span className="whitespace-pre-wrap break-words text-primary">{fullDetail}</span>
+                </div>
               </div>
             )}
-          </div>
-        </div>
-
-        {fullDetail && (
-          <div className="px-4 pb-3">
-            <div className="max-h-32 overflow-y-auto rounded-lg bg-bg/50 px-3.5 py-2.5 text-body">
-              <span className="whitespace-pre-wrap break-words text-primary">{fullDetail}</span>
-            </div>
-          </div>
+          </>
         )}
 
         {change && (
@@ -149,7 +204,7 @@ export default function PermissionInline({ appSessionId }: { appSessionId: strin
             Deny
           </Button>
           {/* Only offered when the harness will let a grant be remembered. */}
-          {req.canAlwaysAllow && (
+          {req.canAlwaysAllow && !req.access && (
             <Button
               onClick={() => {
                 respond('proceed_always');
@@ -158,14 +213,26 @@ export default function PermissionInline({ appSessionId }: { appSessionId: strin
               Always allow
             </Button>
           )}
-          <Button
-            variant="primary"
-            onClick={() => {
-              respond('proceed_once');
-            }}
-          >
-            Allow once
-          </Button>
+          {req.access && !req.canAlwaysAllow ? (
+            // A Project worker's chat cannot give anything lasting, but Settings can.
+            <Button
+              variant="primary"
+              onClick={() => {
+                dispatch({ type: 'OPEN_SETTINGS', request: { tab: 'Computer use' } });
+              }}
+            >
+              Open Settings
+            </Button>
+          ) : (
+            <Button
+              variant="primary"
+              onClick={() => {
+                respond(req.access ? 'proceed_always' : 'proceed_once');
+              }}
+            >
+              {req.access ? 'Allow' : 'Allow once'}
+            </Button>
+          )}
         </div>
       </motion.div>
     </AnimatePresence>

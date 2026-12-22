@@ -7,6 +7,8 @@ import { imageSrc } from '../../lib/localImage';
 import { AgentCursor } from '../AgentCursor';
 import design from '../browser/browserAgentCursorDesign.json';
 import { ImageLightbox } from '../media/ImageLightbox';
+import { useStoreDispatch } from '../../hooks/useStore';
+import { Button } from '../ui/Button';
 import { ScreenNotice } from './ScreenCard';
 
 const FILL = { width: '100%', height: '100%' };
@@ -33,6 +35,7 @@ export function ComputerScreen({
   app?: string;
   working: boolean;
 }) {
+  const dispatch = useStoreDispatch();
   const appSessionId = events[0].appSessionId;
   const [latest, setLatest] = useState<ComputerUsePictureEvent | null>(null);
   const [enlarged, setEnlarged] = useState<string | null>(null);
@@ -58,16 +61,30 @@ export function ComputerScreen({
   const answer = latest?.app === app ? latest : null;
   const picture = answer?.picture;
   const image = app ? picture?.image : sent;
-  const isDue = !answer?.isRefused && (working || (app !== undefined && !answer));
+  const isDue = working || (app !== undefined && !answer);
   const src = image ? imageSrc(image) : null;
+  if (answer?.isRefused)
+    return (
+      <ScreenNotice
+        icon={<ComputerUse className="size-icon-lg" aria-hidden="true" />}
+        action={
+          <Button
+            size="sm"
+            onClick={() => {
+              dispatch({ type: 'OPEN_SETTINGS', request: { tab: 'Computer use' } });
+            }}
+          >
+            Open Settings
+          </Button>
+        }
+      >
+        Allow Screen Recording to watch the app here.
+      </ScreenNotice>
+    );
   if (!src)
     return (
       <ScreenNotice icon={<ComputerUse className="size-icon-lg" aria-hidden="true" />}>
-        {isDue
-          ? 'Waiting for the app…'
-          : answer?.isRefused
-            ? 'Allow Screen Recording in Settings > Computer use to watch.'
-            : 'No picture of this app right now.'}
+        {isDue ? 'Waiting for the app…' : 'No picture of this app right now.'}
       </ScreenNotice>
     );
   return (

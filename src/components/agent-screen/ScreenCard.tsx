@@ -1,17 +1,19 @@
-import { useState, type ReactNode } from 'react';
-import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
-import { TRANSITION } from '../../lib/motion';
+import { useRef, useState, type ReactNode } from 'react';
+import { Ellipsis } from '@droidex/icons';
 import { Button } from '../ui/Button';
 import { Card } from '../ui/Card';
+import { Menu } from '../ui/Menu';
 import { RowCaret } from '../ui/Row';
 
 /**
  * What an agent worked in outside its files, as one card in the transcript:
- * its name, what the agent is doing there, and a small live screen. The screen
- * is open while the agent works and folds once it is done; the reader's own
- * choice stands from then on. A folded screen is not drawn or streamed.
+ * its icon and name, what the agent is doing there, and one live screen. The
+ * screen is a thumbnail while the agent works, grows to the card's width when
+ * the reader opens it, and is put away once the agent is done. A screen that
+ * is put away is not drawn or streamed.
  */
 export function ScreenCard({
+  mark,
   title,
   detail,
   doing,
@@ -19,9 +21,11 @@ export function ScreenCard({
   actions,
   screen,
 }: {
+  /** The app's or site's own icon, as large as the two lines beside it. */
+  mark: ReactNode;
   title: string;
   /** The second line, when the agent is between steps. */
-  detail: ReactNode;
+  detail: string;
   /** The step in flight, which takes the second line. */
   doing: string | null;
   working: boolean;
@@ -29,60 +33,120 @@ export function ScreenCard({
   /** Absent where there is nothing live to show. */
   screen?: ReactNode;
 }) {
-  const [choice, setChoice] = useState<boolean | null>(null);
-  const reducedMotion = useReducedMotion();
-  const open = choice ?? working;
+  const [open, setOpen] = useState(false);
+  const closed = working ? 'small' : 'none';
+  const size = screen ? (open ? 'full' : closed) : 'none';
+  const heading = (
+    <>
+      {mark}
+      <span className="min-w-0">
+        <span className="flex items-center gap-1.5">
+          <span className="truncate text-body-strong text-primary">{title}</span>
+          {screen && <RowCaret open={open} />}
+        </span>
+        <span className="mt-0.5 block truncate text-label text-muted">
+          {doing ? <span className="shimmer-text">{doing}</span> : detail}
+        </span>
+      </span>
+    </>
+  );
+  const row = 'screen-card-heading flex min-w-0 flex-1 items-center gap-3 self-stretch text-left';
   return (
-    <Card elevation="flat" className="my-1.5 w-chat-card max-w-full">
-      <div className="flex items-center gap-1 py-2.5 pl-3.5 pr-2">
-        <div className="min-w-0 flex-1">
-          <div className="truncate text-body-strong text-primary">{title}</div>
-          <div className="mt-0.5 flex items-center text-label text-muted">
-            {doing ? <span className="shimmer-text truncate">{doing}</span> : detail}
-          </div>
-        </div>
-        {actions}
-        {screen && (
-          <Button
-            variant="ghost"
-            size="sm"
-            shape="round"
-            icon={<RowCaret open={open} />}
-            aria-label={open ? 'Hide screen' : 'Show screen'}
+    <Card
+      elevation="flat"
+      className="screen-card group/screen my-1.5 w-chat-card max-w-full"
+      data-size={size}
+    >
+      <div className="screen-card-header flex items-center">
+        {screen ? (
+          <button
+            type="button"
             aria-expanded={open}
+            className={`${row} hover:[&_svg]:text-primary focus-visible:-outline-offset-2`}
             onClick={() => {
-              setChoice(!open);
+              setOpen(!open);
             }}
-          />
-        )}
-      </div>
-      <AnimatePresence initial={false}>
-        {screen && open && (
-          <motion.div
-            initial={{ height: 0, opacity: 0 }}
-            animate={{ height: 'auto', opacity: 1 }}
-            exit={{ height: 0, opacity: 0 }}
-            transition={reducedMotion ? { duration: 0 } : TRANSITION.move}
-            className="overflow-hidden"
           >
-            <div className="px-2 pb-2">
-              <div className="relative aspect-browser overflow-hidden rounded-lg bg-elevated">
-                {screen}
-              </div>
-            </div>
-          </motion.div>
+            {heading}
+          </button>
+        ) : (
+          <div className={row}>{heading}</div>
         )}
-      </AnimatePresence>
+        <div className="flex shrink-0 items-center gap-1 px-2">{actions}</div>
+      </div>
+      {/* A thumbnail lies over the heading and takes no click of its own, so
+          clicking it opens the card like the rest of the heading. */}
+      <div
+        className="screen-card-screen relative aspect-browser overflow-hidden rounded-lg bg-elevated"
+        inert={size !== 'full'}
+      >
+        {size !== 'none' && screen}
+      </div>
     </Card>
   );
 }
 
-/** What a screen says while it has no picture. */
-export function ScreenNotice({ icon, children }: { icon: ReactNode; children: string }) {
+/**
+ * Stands behind an icon that brings no shape of its own, such as a site's. A
+ * thumbnail of the site itself takes its place.
+ */
+export function ScreenMark({ children }: { children: ReactNode }) {
+  return (
+    <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-elevated text-muted group-data-[size=small]/screen:hidden">
+      {children}
+    </span>
+  );
+}
+
+/** What a screen says while it has no picture; a thumbnail has room for the icon only. */
+export function ScreenNotice({
+  icon,
+  children,
+  action,
+}: {
+  icon: ReactNode;
+  children: string;
+  action?: ReactNode;
+}) {
   return (
     <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 text-muted">
       {icon}
-      <span className="text-caption">{children}</span>
+      <span className="text-caption group-data-[size=small]/screen:hidden">{children}</span>
+      {action && <span className="group-data-[size=small]/screen:hidden">{action}</span>}
     </div>
+  );
+}
+
+/** What else can be done with a card's page or app. */
+export function ScreenMenu({ label, children }: { label: string; children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  return (
+    <>
+      <Button
+        ref={buttonRef}
+        variant="ghost"
+        size="sm"
+        shape="round"
+        icon={Ellipsis}
+        aria-label={label}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        onClick={() => {
+          setOpen((value) => !value);
+        }}
+      />
+      <Menu
+        open={open}
+        onClose={() => {
+          setOpen(false);
+        }}
+        anchorRef={buttonRef}
+        placement="bottom-end"
+        label={label}
+      >
+        {children}
+      </Menu>
+    </>
   );
 }

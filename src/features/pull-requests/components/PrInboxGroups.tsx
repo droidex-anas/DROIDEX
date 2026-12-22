@@ -12,7 +12,7 @@ import {
   type InboxRepoGroup,
 } from '../lib/prInbox';
 import type { InboxRepoError } from '../lib/prListState';
-import { FoldChevron, PrCollapse } from './PrCollapse';
+import { FoldChevron, Collapse } from '../../../components/ui/Collapse';
 import { PrInboxRow } from './PrInboxRow';
 
 function rowIsSelected(
@@ -115,7 +115,7 @@ function StatusGroupSection({
           <FoldChevron open={!collapsed} />
         </span>
       </button>
-      <PrCollapse open={!collapsed}>{rows}</PrCollapse>
+      <Collapse open={!collapsed}>{rows}</Collapse>
     </div>
   );
 }
@@ -301,14 +301,14 @@ export function PrInboxGroups({
                 </CountBadge>
               ) : null}
             </button>
-            <PrCollapse open={expanded}>
+            <Collapse open={expanded}>
               <div className="mt-1">
                 {repoError ? (
                   <p className="px-3 pb-2 text-caption text-muted">{repoError.message}</p>
                 ) : null}
                 {list}
               </div>
-            </PrCollapse>
+            </Collapse>
           </section>
         );
       })}

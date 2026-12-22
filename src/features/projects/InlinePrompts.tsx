@@ -106,23 +106,30 @@ interface Asked {
 const UNREADABLE = "The worker didn't say what this would do, so it can't be approved here.";
 const UNSEEN = "This window doesn't have the worker's request, so it can't be approved here.";
 
+// A Project's answers cover one request, and this one asks for every chat.
+const LASTING = 'Allow this in Settings > Computer use.';
+
+function requestNote(request: PermissionRequest) {
+  if (request.access) return LASTING;
+  return unreadable(request) ? UNREADABLE : undefined;
+}
+
 // A gate on a worker's own request is approved only with that request in hand.
 function gateNote(requestId: string | undefined, request: PermissionRequest | undefined) {
   if (requestId && !request) return UNSEEN;
-  if (request && unreadable(request)) return UNREADABLE;
-  return undefined;
+  return request && requestNote(request);
 }
 
 function asked(entry: WaitingEntry): Asked {
   if (entry.kind === 'permission') {
     const { request } = entry;
-    const blind = unreadable(request);
+    const note = requestNote(request);
     return {
       text: request.title || 'A worker asks for permission',
       approval: true,
       request,
       choices: [ALLOW, 'Deny'],
-      ...(blind && { note: UNREADABLE }),
+      ...(note && { note }),
     };
   }
   const { item, permission } = entry;

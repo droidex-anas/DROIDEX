@@ -1,5 +1,6 @@
 import type { z } from 'zod/v3';
 import type { pullRequestUpdateSchema, timedPullRequestUpdateSchema } from './wire/pullRequests.js';
+import type { ComputerUseLevel } from './computerUse.js';
 import type { ModelSwitch, SessionRole } from './sessions.js';
 
 export interface AgentProcess {
@@ -121,6 +122,10 @@ export interface PermissionRequest {
   title: string;
   detail: string; // Concrete command, file path, or tool input.
   canAlwaysAllow: boolean;
+  /** The Mac app it is about. */
+  app?: { bundleId: string; name: string };
+  /** It asks for a level in that app, which an Allow gives for good. */
+  access?: { level: ComputerUseLevel; reason: string };
   diff?: string;
   plan?: string; // full plan/spec body (exit_spec_mode)
   options?: string[]; // custom option names offered by the tool

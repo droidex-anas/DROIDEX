@@ -1,5 +1,4 @@
-import { useRef, useState } from 'react';
-import { Ellipsis } from '@droidex/icons';
+import { Browser } from '@droidex/icons';
 import { useStoreDispatch, useStoreSelector } from '../../hooks/useStore';
 import { useBrowserHost } from '../../lib/browserHost';
 import { browserPageOf, browserStepLabel, isWholeUrl } from '../../lib/browserTools';
@@ -11,7 +10,7 @@ import { Button } from '../ui/Button';
 import { Menu } from '../ui/Menu';
 import { LinkBadge } from '../transcript/LinkBadge';
 import { BrowserScreen } from './BrowserScreen';
-import { ScreenCard } from './ScreenCard';
+import { ScreenCard, ScreenMark, ScreenMenu } from './ScreenCard';
 
 /**
  * The page a turn worked on in the chat's browser, as one card in the
@@ -49,13 +48,17 @@ export function BrowserCard({
 
   return (
     <ScreenCard
-      title={title}
-      detail={
-        <>
-          {link && <LinkBadge key={link.host} link={link} />}
-          <span className="truncate">{site}</span>
-        </>
+      mark={
+        <ScreenMark>
+          {link ? (
+            <LinkBadge key={link.host} link={link} className="size-icon-md" />
+          ) : (
+            <Browser aria-hidden className="size-icon-md" />
+          )}
+        </ScreenMark>
       }
+      title={title}
+      detail={site}
       doing={doing}
       working={working}
       actions={
@@ -99,52 +102,26 @@ function cardText(events: TranscriptEvent[], working: boolean) {
 }
 
 function PageMenu({ url }: { url: string }) {
-  const [open, setOpen] = useState(false);
-  const buttonRef = useRef<HTMLButtonElement>(null);
-  const close = () => {
-    setOpen(false);
-  };
   return (
-    <>
-      <Button
-        ref={buttonRef}
-        variant="ghost"
-        size="sm"
-        shape="round"
-        icon={Ellipsis}
-        aria-label="Page options"
-        aria-haspopup="menu"
-        aria-expanded={open}
-        onClick={() => {
-          setOpen((value) => !value);
+    <ScreenMenu label="Page options">
+      <Menu.Item
+        onSelect={() => {
+          void openExternal(url);
         }}
-      />
-      <Menu
-        open={open}
-        onClose={close}
-        anchorRef={buttonRef}
-        placement="bottom-end"
-        label="Page options"
       >
-        <Menu.Item
-          onSelect={() => {
-            void openExternal(url);
-          }}
-        >
-          Open in default browser
-        </Menu.Item>
-        <Menu.Divider />
-        <Menu.Item
-          onSelect={() => {
-            void navigator.clipboard
-              .writeText(url)
-              .then(() => toast.success('Link copied'))
-              .catch(() => toast.error('Could not copy to the clipboard.'));
-          }}
-        >
-          Copy link
-        </Menu.Item>
-      </Menu>
-    </>
+        Open in default browser
+      </Menu.Item>
+      <Menu.Divider />
+      <Menu.Item
+        onSelect={() => {
+          void navigator.clipboard
+            .writeText(url)
+            .then(() => toast.success('Link copied'))
+            .catch(() => toast.error('Could not copy to the clipboard.'));
+        }}
+      >
+        Copy link
+      </Menu.Item>
+    </ScreenMenu>
   );
 }
