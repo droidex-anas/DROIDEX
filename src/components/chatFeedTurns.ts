@@ -492,8 +492,8 @@ function collapseRun(
   // One fold per turn: every foldable item joins the same Worked group even
   // when work continues past the last assistant text, so a turn never shatters
   // into several folds. The group renders before the turn's top-level
-  // survivors (below the latest steer while the turn runs), with browser
-  // references following the final answer.
+  // survivors (below the latest steer while the turn runs, and below a steer
+  // that opens the run), with browser references following the final answer.
   // Foldables carry their run index so compaction markers land at their
   // transcript position inside the fold.
   const foldables: { index: number; item: FeedItem }[] = [];
@@ -542,9 +542,11 @@ function collapseRun(
   const fold = workedFold(foldKey, [...foldables, ...markers], running, step);
   // Markers moved into the fold; drop their provisional top-level copies.
   const rest = survivors.filter((it) => !isCompactionMarker(it));
+  // Loaded history can open at a steer, which stays above the work it asked for.
+  let foldAt = isSteer(run[0]) ? 1 : 0;
   // While the turn runs, its fold sits below the user's latest steer, right
   // above whatever the agent says next.
-  const foldAt = running ? rest.findLastIndex(isSteer) + 1 : 0;
+  if (running) foldAt = rest.findLastIndex(isSteer) + 1;
   rest.splice(foldAt, 0, fold);
   return rest;
 }

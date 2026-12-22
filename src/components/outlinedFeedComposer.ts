@@ -202,21 +202,13 @@ export function createOutlinedTailSplitter(): (
       };
     }
 
-    // O(1) fast path during live streaming when cachedTailStartIndex is still exact.
-    let tailStartIndex: number;
-    const cachedCandidate = allTranscript.at(cachedTailStartIndex);
-    const beforeCandidate =
-      cachedTailStartIndex > 0 ? allTranscript.at(cachedTailStartIndex - 1) : undefined;
-    if (
-      cachedCandidate &&
-      (cachedCandidate.seq === undefined || cachedCandidate.seq >= tailStartSeq) &&
-      (!beforeCandidate ||
-        (beforeCandidate.seq !== undefined && beforeCandidate.seq < tailStartSeq))
-    ) {
-      tailStartIndex = cachedTailStartIndex;
-    } else {
-      tailStartIndex = lowerBoundBySeq(allTranscript, tailStartSeq);
-    }
+    // While the tail streams, its prompt stays where it was, so skip the search.
+    // Only the prompt itself proves that: once an older slice shifts the rows,
+    // the same position can hold a live event of an earlier turn.
+    const tailStartIndex =
+      allTranscript.at(cachedTailStartIndex)?.seq === tailStartSeq
+        ? cachedTailStartIndex
+        : lowerBoundBySeq(allTranscript, tailStartSeq);
 
     const nextLength = allTranscript.length - tailStartIndex;
     const nextFirst = allTranscript[tailStartIndex];

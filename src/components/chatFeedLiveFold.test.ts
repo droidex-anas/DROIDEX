@@ -71,6 +71,16 @@ test('a steer stays inside the running turn: one fold keeps counting from its st
   assert.equal(folds(compactFeed(events, false)).length, 1);
 });
 
+test('history that opens at a steer shows the steer above the work it asked for', () => {
+  const steer = ev({ kind: 'text', author: 'user', text: 'also check tests', steered: true });
+  assert.deepEqual(
+    compactFeed([steer, grep(), asst('ok')], false).map((it) =>
+      it.type === 'message' ? it.event.text : it.type,
+    ),
+    ['also check tests', 'worked', 'ok'],
+  );
+});
+
 test('compact shows a running turn as one Working fold and no second cue', () => {
   const events = [userMsg('go'), asst('Looking into it.'), grep()];
   const render = (density: 'compact' | 'balanced', pending: boolean) =>
