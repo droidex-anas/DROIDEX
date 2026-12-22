@@ -21,6 +21,7 @@ test('browser MCP server exposes agent-facing names and typed inputs', () => {
       'browser_screenshot',
       'browser_click',
       'browser_hover',
+      'browser_drag',
       'browser_fill',
       'browser_type',
       'browser_press',

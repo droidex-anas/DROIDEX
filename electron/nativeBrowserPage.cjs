@@ -2,6 +2,7 @@ const { createBrowserReading } = require('./browserReading.cjs');
 const { createBrowserScreenshot } = require('./browserScreenshot.cjs');
 const { redactBrowserPageUrl } = require('./browserDiagnostics.cjs');
 const { createBrowserActions } = require('./browserActions.cjs');
+const { createBrowserChanges } = require('./browserChanges.cjs');
 const { createBrowserFiles } = require('./browserFiles.cjs');
 const { createBrowserWait } = require('./browserWait.cjs');
 const { observeNavigation, NAVIGATION_GRACE_MS } = require('./browserNavigation.cjs');
@@ -24,6 +25,7 @@ function createNativeBrowserPage({
   sendToRenderer,
   isWatched,
   findEntryForContents,
+  isFetching,
   nativeImage,
 }) {
   const operationsOn = new WeakMap(); // guest contents -> { count, generation }
@@ -58,6 +60,7 @@ function createNativeBrowserPage({
       sendToRenderer('native-browser-agent-press', { browserSessionId, pressedAt, done }),
   });
   const waits = createBrowserWait({ reading });
+  const changes = createBrowserChanges({ reading, isFetching });
 
   // Design mode as the app shows it: on or off, drawing or not, the scale the
   // pane draws the page at (so the overlay keeps its size on screen), the
@@ -123,6 +126,10 @@ function createNativeBrowserPage({
       });
       return { requestId: request.requestId, ok: true, text: withNews(entry, text) };
     }
+    if (request.action === 'changes') {
+      const text = await unthrottled(contents, () => changes.since(contents, entry));
+      return { requestId: request.requestId, ok: true, text: withNews(entry, text) };
+    }
     if (request.action === 'screenshot') {
       // Capturing needs the page to keep producing frames.
       const shot = await unthrottled(contents, () => screenshots.take(contents, entry, request));
@@ -184,11 +191,14 @@ function createNativeBrowserPage({
       await unthrottled(contents, () => waits.wait(contents, entry, request));
       return actions.act(contents, entry, { ...request, action: 'snapshot' });
     }
+    // A step goes ahead even on a page that cannot be read.
+    if (request.action !== 'snapshot' && request.action !== 'inspect')
+      await changes.look(contents, entry).catch(() => undefined);
     return actions.act(contents, entry, request);
   }
 
   function withNews(entry, text) {
-    return [...interruptions.toldLate(entry), text].join('\n');
+    return [...interruptions.toldLate(entry), text].filter(Boolean).join('\n');
   }
 
   // Reading the logs or recording the viewport or scheme never needs the page
