@@ -373,13 +373,18 @@ async function verifyDistributedApp(appPath, architecture, label) {
   else verifyFreeReleaseApp(appPath, label);
   await verifyLockedRuntime(appPath, label);
   assert(
-    run('/usr/bin/file', [executablePath]).includes(architecture.executableArch),
+    isBuiltFor(architecture.executableArch, executablePath),
     `${label} has the wrong executable architecture`,
   );
   assert(
     hashFile(asarPath, 'sha256', 'hex') === hashFile(stagedAsarPath, 'sha256', 'hex'),
     `${label} does not contain the verified staged application`,
   );
+}
+
+// Without -b, file also prints the path, and that can name an architecture itself.
+function isBuiltFor(architecture, path) {
+  return statSync(path).isFile() && run('/usr/bin/file', ['-b', path]).includes(architecture);
 }
 
 async function smokePackagedRuntime(architecture) {
@@ -586,10 +591,8 @@ for (const architecture of architectures) {
   );
   assert(statSync(sidecarPath).isFile(), `${name} sidecar bundle is missing`);
   assert(
-    run('/usr/bin/file', [join(resourcesPath, 'agent-desktop', 'agent-desktop')]).includes(
-      executableArch,
-    ),
-    `${name} computer use binary is missing or has the wrong architecture`,
+    isBuiltFor(executableArch, join(resourcesPath, 'agent-desktop', 'agent-desktop')),
+    `${name} computer use binary has the wrong architecture`,
   );
   verifyCanvasRuntime(join(resourcesPath, 'sidecar', 'canvas-runtime'), name);
   assert(statSync(sparkleFrameworkPath).isDirectory(), `${name} Sparkle framework is missing`);
@@ -622,13 +625,12 @@ for (const architecture of architectures) {
     );
   }
 
-  const executableDescription = run('/usr/bin/file', [executablePath]);
   assert(
-    executableDescription.includes(executableArch),
+    isBuiltFor(executableArch, executablePath),
     `${name} app has the wrong executable architecture`,
   );
   assert(
-    run('/usr/bin/file', [sparkleAddonPath]).includes(executableArch),
+    isBuiltFor(executableArch, sparkleAddonPath),
     `${name} Sparkle bridge has the wrong architecture`,
   );
 
