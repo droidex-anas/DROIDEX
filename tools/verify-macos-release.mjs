@@ -585,6 +585,12 @@ for (const architecture of architectures) {
     `${name} updater cache identity is stale`,
   );
   assert(statSync(sidecarPath).isFile(), `${name} sidecar bundle is missing`);
+  assert(
+    run('/usr/bin/file', [join(resourcesPath, 'agent-desktop', 'agent-desktop')]).includes(
+      executableArch,
+    ),
+    `${name} computer use binary is missing or has the wrong architecture`,
+  );
   verifyCanvasRuntime(join(resourcesPath, 'sidecar', 'canvas-runtime'), name);
   assert(statSync(sparkleFrameworkPath).isDirectory(), `${name} Sparkle framework is missing`);
   assert(statSync(sparkleAddonPath).isFile(), `${name} Sparkle native bridge is missing`);
