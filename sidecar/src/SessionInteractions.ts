@@ -9,6 +9,7 @@ import {
 } from './projects/gateApproval.js';
 import type { PrimaryTurnState } from './PrimaryTurnState.js';
 import { shouldAutoApproveAutomationTool } from './automations/permissionPolicy.js';
+import { shouldAutoApproveBrowserTool } from './browser/browserMcpName.js';
 import { shouldAutoApproveCanvasTool } from './canvas/canvasMcpNames.js';
 import {
   COMPUTER_USE_CONFIRMATION,
@@ -365,6 +366,8 @@ export class SessionInteractions {
               sessionId,
             ) ||
             shouldAutoApproveCanvasTool(tool.serverName, tool.toolName) ||
+            (liveSession.summary.interactionMode !== 'spec' &&
+              shouldAutoApproveBrowserTool(tool.serverName, autonomy)) ||
             shouldAutoApproveComputerUse(tool.serverName, tool.toolName) ||
             shouldAutoApproveLoadTools(tool.serverName, tool.toolName) ||
             (projectRole
