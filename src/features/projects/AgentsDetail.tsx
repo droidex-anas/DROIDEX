@@ -24,7 +24,8 @@ export function AgentsDetail({ project, result }: { project: ProjectView; result
         <li key={task.id} className="flex min-w-0 items-center gap-2.5">
           <span className="min-w-0 flex-1 truncate text-primary">{task.title}</span>
           <span className="shrink-0 text-caption text-muted">
-            {taskStatus(task, undefined, runner).text}
+            {/* The lead was mid-turn when it looked. */}
+            {taskStatus(task, undefined, { runner, leadRunning: true }).text}
           </span>
           {task.workers.length > 0 && (
             <ProjectAgentStack

@@ -449,6 +449,11 @@ function eventsFromSnapshot(message: BridgeSnapshotMessage): ServerEvent[] {
       runtimeGeneration: 0,
     });
   }
+  // The window drops its cards on a snapshot, so these are all the ones still waiting.
+  for (const request of message.snapshot.approvals)
+    events.push({ type: 'approval.requested', request });
+  for (const question of message.snapshot.questions)
+    events.push({ type: 'question.requested', question });
   for (const interrupted of message.snapshot.interrupted) {
     events.push({
       type: 'error',

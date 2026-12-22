@@ -36,7 +36,10 @@ export const projectWaitingSchema = z
     workerId: workerId.optional(),
     text: z.string(),
     options: z.array(z.string()),
-    requestId: nonEmptyStr.optional(),
+    /** The worker's own request a gate holds, so whoever sees the gate can read it. */
+    request: z
+      .object({ requestId: nonEmptyStr, detail: z.string(), diff: z.string().optional() })
+      .optional(),
     command: nonEmptyStr.optional(),
     createdAt: finiteNum,
   })

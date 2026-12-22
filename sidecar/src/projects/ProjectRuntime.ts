@@ -37,9 +37,10 @@ import {
   checkedOutBranch,
   classifyApproval,
   singleShellCommand,
+  withoutOwnFolder,
   type ApprovalGate,
 } from './gateApproval.js';
-import { pullRequestMergeTarget } from './gateNet.js';
+import { defaultBranches, pullRequestMergeTarget } from './gateNet.js';
 import { classifyHarnessFailure, type HarnessFailure } from './harnessFailures.js';
 import { launchWorker, staleReason, workerModel, type LeadToolPort } from './leadTools.js';
 import { parsePortRange, portRangeEnv, PortRanges, type PortRange } from './portRanges.js';
@@ -80,6 +81,7 @@ import type {
   ProjectRescue,
   ProjectWaiting,
   ProjectWorker,
+  QueuedWorkerLaunch,
   WorkerFailure,
 } from './types.js';
 import type { WorkerToolPort } from './workerTools.js';
@@ -188,7 +190,7 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
       (url) => this.prAutoFix?.watching(url) ?? false,
     );
     manager.projectInteractions.consumeProjectGrant = this.consumeGrant;
-    manager.projectInteractions.isProjectGate = this.isGate;
+    manager.projectInteractions.projectGate = this.projectGate;
     manager.projectInteractions.onPermissionAnswered = this.permissionAnswered;
     this.sessions.onWorkerStop = this.stopWorkerGates;
     for (const { id, lead } of projects.list()) this.leads.set(id, { lead, generation: 0 });
@@ -264,8 +266,8 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
     this.workerTurns.clear();
     if (this.manager.projectInteractions.consumeProjectGrant === this.consumeGrant)
       delete this.manager.projectInteractions.consumeProjectGrant;
-    if (this.manager.projectInteractions.isProjectGate === this.isGate)
-      delete this.manager.projectInteractions.isProjectGate;
+    if (this.manager.projectInteractions.projectGate === this.projectGate)
+      delete this.manager.projectInteractions.projectGate;
     if (this.manager.projectInteractions.onPermissionAnswered === this.permissionAnswered)
       delete this.manager.projectInteractions.onPermissionAnswered;
     if (this.sessions.onWorkerStop === this.stopWorkerGates) delete this.sessions.onWorkerStop;
@@ -664,7 +666,7 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
     const command = singleShellCommand(approval, { worktree: worker.worktree, provider });
     const grant = worker.worker.commandGrants.find(
       (entry) =>
-        command === entry.command &&
+        command === withoutOwnFolder(entry.command, worker.worktree) &&
         entry.expiresAt > Date.now() &&
         resolve(worker.worktree) === resolve(entry.worktree),
     );
@@ -675,21 +677,22 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
   };
 
   // The same reading that routes a request to a gate.
-  private readonly isGate = (appSessionId: string, approval: ProviderApprovalRequest) => {
+  private readonly projectGate = (appSessionId: string, approval: ProviderApprovalRequest) => {
     const worker = this.findWorker(appSessionId);
-    return worker !== undefined && this.gateOf(worker, approval) !== 'none';
+    return worker && this.gateOf(worker, approval);
   };
 
-  private gateOf(
-    { worktree, branch, cwd }: NonNullable<ReturnType<ProjectRuntime['findWorker']>>,
-    approval: ProviderApprovalRequest,
-  ) {
-    return classifyApproval(approval, {
+  private gateOf(worker: FoundWorker, approval: ProviderApprovalRequest) {
+    return classifyApproval(approval, this.gateContext(worker));
+  }
+
+  private gateContext({ worktree, branch, cwd }: FoundWorker) {
+    return {
       worktree,
       currentBranch: branch,
       branchForDir: checkedOutBranch,
       defaultBranch: this.defaultBranches.get(cwd),
-    });
+    };
   }
 
   private readonly permissionAnswered = (
@@ -707,10 +710,8 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
           'requestId' in item.step &&
           item.step.requestId === request.requestId,
       );
-    const allowed = isApprovalOutcome(outcome);
-    let answer = allowed ? 'Allow once' : 'Deny';
-    if (gate) answer = allowed ? 'Approve' : 'Deny';
-    else if (outcome === 'proceed_always') answer = 'Always allow';
+    const allow = gate ? 'Approve' : 'Allow once';
+    const answer = isApprovalOutcome(outcome) ? allow : 'Deny';
     this.recordAnswer(worker.projectId, recordedPermissionPrompt(request, gate?.text), answer);
   };
 
@@ -740,32 +741,24 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
     const approvals = this.manager.projectInteractions.pendingApprovals(appSessionId);
     return approvals.map((approval) => {
       const { requestId, title, detail } = approval.request;
+      const gate = this.gateOf(worker, approval);
       return {
         kind: 'permission' as const,
         requestId,
         summary: detail.trim() ? `${title}: ${detail.trim()}` : title,
-        gate: this.gateOf(worker, approval),
+        // A gate held this step when it asked. The worktree may be on another branch by now.
+        gate: gate === 'none' ? ('unreadable' as const) : gate,
       };
     });
   }
 
   private routePermission(appSessionId: string, requested?: string): void {
     // A worker has one strip item. When it closes, surface the next live gate, not another lead wake.
-    const permission = this.permissions(appSessionId).find((item) =>
-      requested === undefined ? item.gate !== 'none' : item.requestId === requested,
+    const permission = this.permissions(appSessionId).find(
+      (item) => requested === undefined || item.requestId === requested,
     );
     if (!permission) return;
     const { gate, summary, requestId } = permission;
-    // No gate holds this step. The gate check was its review, so it runs once
-    // without waking the lead.
-    if (gate === 'none') {
-      void this.manager.projectInteractions
-        .respondToApproval(appSessionId, requestId, 'proceed_once')
-        .catch((error: unknown) => {
-          console.error(`Could not allow ${appSessionId}'s request ${requestId}:`, error);
-        });
-      return;
-    }
     const worker = this.findWorker(appSessionId);
     if (!worker) return;
     const { projectId, taskId } = worker;
@@ -798,7 +791,14 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
     }
     for (let attempt = 0; pending(); attempt++) {
       try {
-        await this.projects.openPromptGate(projectId, taskId, task, requestId, gate, summary);
+        await this.projects.openPromptGate(
+          projectId,
+          taskId,
+          task,
+          approval.request,
+          gate,
+          summary,
+        );
         return;
       } catch (error) {
         if (!pending()) return;
@@ -813,10 +813,10 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
   }
 
   /**
-   * Whether a lone `gh pr merge` targets a branch other than `main`, `master` or
-   * the repository's default, such as the Project's integration branch, so it
-   * needs no user. Undefined when there is nothing to look up, so every other
-   * gate opens at once.
+   * Whether a `gh pr merge`, alone or before steps no gate holds, targets a
+   * branch other than `main`, `master` or the repository's default, such as the
+   * Project's integration branch, so it needs no user. Undefined when there is
+   * nothing to look up, so every other gate opens at once.
    */
   private mergesIntoOtherBranch(approval: ProviderApprovalRequest): Promise<boolean> | undefined {
     const { appSessionId } = approval.request;
@@ -824,13 +824,13 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
     const provider = this.sessions.get(appSessionId)?.provider;
     if (!worker || !provider) return;
     const command = singleShellCommand(approval, { worktree: worker.worktree, provider });
-    const target = command && pullRequestMergeTarget(command);
-    const defaultBranch = this.defaultBranches.get(worker.cwd);
-    if (!target || !defaultBranch) return;
+    const context = this.gateContext(worker);
+    const target = command && pullRequestMergeTarget(command, context);
+    if (!target || !context.defaultBranch) return;
     return this.pullRequests.view(target, worker.worktree).then(
       (pr) => {
         const base = pr.status === 'ok' && 'baseRefName' in pr ? pr.baseRefName : undefined;
-        return !!base && ![defaultBranch, 'main', 'master'].includes(base);
+        return !!base && !defaultBranches(context).includes(base);
       },
       // A failed lookup leaves the merge with the user.
       () => false,
@@ -1324,6 +1324,12 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
     return `${worker.id} has finished. Ask the lead to start a new worker.`;
   }
 
+  /** What a stopped worker ran on, to start it again the same way. */
+  private sameLaunch({ harness }: ProjectWorker, appSessionId: string, model: string) {
+    const session = this.sessions.get(appSessionId);
+    return { harness, model, profile: session?.droidProfile, effort: session?.reasoningEffort };
+  }
+
   /** A failure's reset came: the worker it stopped carries on, on the same harness. A held lead was released with the wake. */
   resume(projectId: string, appSessionId: string): void {
     const found = this.findWorker(appSessionId);
@@ -1333,11 +1339,12 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
     const paused = worker.state === 'paused';
     let resumed: Promise<unknown>;
     if (paused && modelId)
-      resumed = this.relaunchWorker(projectId, taskId, worker, {
-        harness: worker.harness,
-        model: modelId,
-        profile: this.sessions.get(appSessionId)?.droidProfile,
-      });
+      resumed = this.relaunchWorker(
+        projectId,
+        taskId,
+        worker,
+        this.sameLaunch(worker, appSessionId, modelId),
+      );
     else if (assignmentId && this.currentAssignment(appSessionId, assignmentId))
       resumed = this.messageWorker(
         appSessionId,
@@ -1957,11 +1964,12 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
     if (retry && modelId) {
       this.retried.add(key);
       try {
-        const restarted = await this.relaunchWorker(projectId, taskId, worker, {
-          harness: worker.harness,
-          model: modelId,
-          profile: this.sessions.get(appSessionId)?.droidProfile,
-        });
+        const restarted = await this.relaunchWorker(
+          projectId,
+          taskId,
+          worker,
+          this.sameLaunch(worker, appSessionId, modelId),
+        );
         if (restarted) return;
       } catch (error) {
         // The task still pauses for the user, who sees why it stopped.
@@ -2044,7 +2052,7 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
     projectId: string,
     taskId: string,
     run: Pick<ProjectWorker, 'id' | 'appSessionId'>,
-    launch: { harness: ProviderKind; model: string; profile?: DroidProfile; moved?: true },
+    launch: Omit<QueuedWorkerLaunch, 'restart'>,
   ): Promise<string | undefined> {
     const workerId = run.id;
     const isCurrent = () => this.isActive(projectId);

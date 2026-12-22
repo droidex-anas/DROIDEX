@@ -80,16 +80,17 @@ export function LeadChat({
     dispatch({ type: 'SEED_COMPOSER', appSessionId: leadChat, text: wakeDraft, focus: true });
     setWakeDraft('');
   }, [leadChat, wakeDraft, dispatch]);
-  // So do messages queued for the lead it replaced: only the composer on screen sends its queue.
-  const previous = project.earlierLeads?.at(-1);
-  const previousChat = previous?.appSessionId;
+  // So do messages queued for a lead it replaced: only the composer on screen sends its queue.
+  // Each goes ahead of what waits already, so the latest lead's move first.
+  const { earlierLeads } = project;
   useEffect(() => {
-    if (!leadChat || !previousChat) return;
-    dispatch({ type: 'MOVE_QUEUE', fromAppSessionId: previousChat, toAppSessionId: leadChat });
-  }, [leadChat, previousChat, dispatch]);
+    if (!leadChat) return;
+    for (const { appSessionId } of earlierLeads?.toReversed() ?? [])
+      dispatch({ type: 'MOVE_QUEUE', fromAppSessionId: appSessionId, toAppSessionId: leadChat });
+  }, [leadChat, earlierLeads, dispatch]);
   const leads = useMemo(
-    () => [...(project.earlierLeads ?? []), project.lead],
-    [project.earlierLeads, project.lead],
+    () => [...(earlierLeads ?? []), project.lead],
+    [earlierLeads, project.lead],
   );
   // The lead chats there were when the Project was shown; any later one opened in view.
   const [shownLeads] = useState(() => new Set(leads.map((entry) => entry.appSessionId)));
@@ -212,7 +213,7 @@ export function LeadChat({
                 tail={
                   <>
                     {newLeadSilent(project, shownLeads, transcripts) && (
-                      <LeadSwitch lead={project.lead} previous={previous} />
+                      <LeadSwitch lead={project.lead} previous={earlierLeads?.at(-1)} />
                     )}
                     {prompts}
                   </>

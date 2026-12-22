@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react';
 import { useStoreApi, useStoreDispatch, useStoreSelector, type AppState } from './useStore';
 import { isChatHidden } from '../lib/chatMetadata';
 import { ChatPullRequestDiscovery } from '../lib/chatPullRequests';
+import { readProjects } from '../features/projects/client';
+import { projectChatIds } from '../features/projects/projectActivity';
 
 // Stable selector: token updates keep the same key and do not re-render the app.
 // Cache the input references to avoid rescanning on unrelated store changes.
@@ -45,8 +47,16 @@ export function useChatPullRequests() {
     let running = false;
     const getTargets = () => {
       const state = store.getState();
+      // A Project chat stays listed for good, so it is followed only while its Project is live.
+      const followed = new Set(
+        readProjects()
+          .projects.filter(({ archivedAt }) => archivedAt === undefined)
+          .flatMap(projectChatIds),
+      );
       return Object.values(state.sessions).filter(
-        (session) => !isChatHidden(state.chatMetadata[session.appSessionId]),
+        ({ appSessionId, projectTools }) =>
+          !isChatHidden(state.chatMetadata[appSessionId]) &&
+          (!projectTools || followed.has(appSessionId)),
       );
     };
     const refresh = async () => {

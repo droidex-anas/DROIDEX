@@ -89,6 +89,7 @@ async function twoHarnessProject(t: TestContext) {
     task: 'T1',
     task_text: 'Add the entry under Unreleased.',
     may_touch: ['CHANGELOG.md'],
+    effort: 'xhigh',
   });
   await projects.readFile(id, 'TEAM.md');
   await call('start_agent', {
@@ -370,6 +371,7 @@ test('a worker that crashes twice is rescued, moved by one tap, and the Project 
   assert.equal(retried.worktree, t1.worktree);
   assert.ok(retried.appSessionId && retried.appSessionId !== t1.appSessionId);
   assert.equal(h.manager.isSessionLive(t1.appSessionId), false);
+  assert.equal(h.manager.sessionSummary(retried.appSessionId)?.reasoningEffort, 'xhigh');
   // The restarted worker changes its worktree after the handoff, then crashes again.
   const changelog = join(t1.worktree, 'CHANGELOG.md');
   await writeFile(changelog, '## Unreleased\n\n- Added the export button.\n');

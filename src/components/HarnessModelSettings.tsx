@@ -129,10 +129,7 @@ function HarnessModelRow({
   };
 
   const selectEffort = (value: string) => {
-    onChange({
-      modelId: modelId ?? saved.modelId,
-      reasoning: isReasoningEffort(value) ? value : undefined,
-    });
+    onChange({ modelId: saved.modelId, reasoning: isReasoningEffort(value) ? value : undefined });
   };
 
   return (

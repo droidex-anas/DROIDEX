@@ -373,7 +373,7 @@ test('manual compaction completion rearms delivery', async () => {
   }
 });
 
-test('only the last pending question response rearms delivery, without protocol noise', async () => {
+test('only the last pending question response rearms delivery, and each answer closes its card', async () => {
   const available: string[] = [];
   const h = await readyForScheduled((id) => {
     available.push(id);
@@ -386,7 +386,6 @@ test('only the last pending question response rearms delivery, without protocol 
       ask({ sessionId: 'provider-1', toolCallId: 'last', questions: [] }),
     ];
     const questions = h.events.filter((event) => event.type === 'question.requested');
-    assert.equal(questions.length, 2);
     assert.deepEqual(await h.deliverScheduledMessage('provider-1', 'Later', () => true), busy);
     const eventCount = h.events.length;
     for (const [index, event] of questions.entries()) {
@@ -401,7 +400,8 @@ test('only the last pending question response rearms delivery, without protocol 
     }
     await Promise.all(answers);
     assert.deepEqual(available, ['provider-1']);
-    assert.equal(h.events.length, eventCount);
+    const closed = h.events.slice(eventCount).map((event) => event.type);
+    assert.deepEqual(closed, ['interaction.cancelled', 'interaction.cancelled']);
   } finally {
     await h.dispose();
   }

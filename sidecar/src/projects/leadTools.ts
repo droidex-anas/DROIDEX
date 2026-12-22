@@ -5,7 +5,9 @@ import {
   type DroidProfile,
   type ModelInfo,
   type ProviderKind,
+  type ReasoningEffort,
 } from '@droidex/protocol';
+import { reasoningEffortSchema } from '@droidex/protocol/wire';
 import { z } from 'zod';
 
 import { droidProfileLabel, enabledDroidProfiles } from '../droidProfiles.js';
@@ -19,6 +21,7 @@ import type { ApprovalGate } from './gateApproval.js';
 import type { PullRequestPort } from './pullRequests.js';
 import { failureOffer, moveChoices } from './failureOffers.js';
 import { routeTask } from './routing.js';
+import { effortFor } from './sessions.js';
 import {
   checkTaskOrder,
   checkReview,
@@ -47,7 +50,7 @@ import type {
 } from './types.js';
 
 type Pending = { requestId: string; summary: string } & (
-  | { kind: 'permission'; gate: ApprovalGate }
+  | { kind: 'permission'; gate: Exclude<ApprovalGate, 'none'> }
   | { kind: 'question'; options: string[] }
 );
 
@@ -153,7 +156,11 @@ const startInput = z.object({
     'Review a worker on this task in a fresh checkout from its branch head.',
   ),
   model: bounded(80).optional(),
-  effort: z.enum(['low', 'medium', 'high']).optional(),
+  effort: reasoningEffortSchema
+    .optional()
+    .describe(
+      'The reasoning level. When the user named one for this model or this kind of work, pass exactly that, for small steps such as opening or merging a pull request too. Leave it out for high. check_limits with a harness lists each model’s levels.',
+    ),
   profile: profileInput,
   // A model can't count characters, so each field takes more than it advises.
   task_text: text(1_000).describe('Keep it under 600 characters.'),
@@ -319,7 +326,7 @@ export function leadTools(
   }
 
   async function start(input: z.infer<typeof startInput>, initial: RecordSnapshot) {
-    const { task: id, effort } = input;
+    const { task: id } = input;
     const known = initial.tasks.find((t) => t.id === id);
     for (const worker of known?.workers ?? []) {
       if (
@@ -381,6 +388,7 @@ export function leadTools(
     const info = await port.harness(provider, profile);
     current();
     const model = workerModel(provider, info, input.model);
+    const effort = workerEffort(info, model, input.effort);
     const path = `${workerFolder(id, workerId)}/BRIEF.md`;
     const baseVersion = await projects.briefVersion(projectId, id, workerId);
     const queue =
@@ -429,6 +437,7 @@ export function leadTools(
       state: queuePosition === undefined ? 'working' : 'queued',
       harness: provider,
       model,
+      effort,
       worktree: result.worktree,
       branch: result.branch,
       ports: result.ports,
@@ -437,6 +446,16 @@ export function leadTools(
         ? { app_session_id: result.appSessionId }
         : { queue_position: queuePosition }),
     };
+  }
+
+  async function modelLevels(provider: ProviderKind, profile: DroidProfile | 'main' | null) {
+    const info = await port.harness(provider, launchProfile(provider, profile ?? undefined));
+    if (!info.available) return [];
+    return info.models.map(({ id, supportedReasoningEfforts, defaultReasoningEffort }) => ({
+      id,
+      levels: supportedReasoningEfforts,
+      default: defaultReasoningEffort,
+    }));
   }
 
   async function answer(input: z.infer<typeof answerInput>, record: RecordSnapshot) {
@@ -649,12 +668,20 @@ export function leadTools(
     ),
     define(
       'check_limits',
-      'Check sign-in, usage windows and reset times for one or all harnesses, including each enabled Droid login.',
+      'Check sign-in, usage windows and reset times for one or all harnesses, including each enabled Droid login. With a harness, also list its models and their reasoning levels.',
       z.object({ harness: harness.optional() }),
       async ({ harness }) => {
         const result = await port.limits(harness);
         current();
-        return result;
+        if (!harness) return result;
+        const harnesses = await Promise.all(
+          result.harnesses.map(async (row) => ({
+            ...row,
+            models: await modelLevels(harness, row.profile),
+          })),
+        );
+        current();
+        return { harnesses };
       },
     ),
     define(
@@ -874,7 +901,7 @@ export function leadTools(
                         request.kind === 'question'
                           ? request.summary
                           : Array.from(request.summary).slice(0, 200).join(''),
-                      gated: request.kind === 'permission' && request.gate !== 'none',
+                      gated: request.kind === 'permission',
                     })),
                   last_report: worker.lastReport ?? null,
                   handoff_updated_at: isoTime(updatedAt),
@@ -1176,6 +1203,23 @@ export function workerModel(
   return model.id;
 }
 
+/** The level a worker runs at. One its model does not list is refused, never swapped. */
+function workerEffort(
+  info: Awaited<ReturnType<LeadToolPort['harness']>>,
+  model: string,
+  asked: ReasoningEffort | undefined,
+) {
+  const row = info.available ? catalogModel(info.models, model) : undefined;
+  const levels = row?.supportedReasoningEfforts;
+  if (asked && levels && !levels.includes(asked))
+    throw new Error(
+      `${model} has no reasoning level ${asked}. ${
+        levels.length ? `Its levels: ${levels.join(', ')}.` : 'It takes none, so leave effort out.'
+      } If the user asked for ${asked}, tell them what you use instead.`,
+    );
+  return effortFor(row, asked);
+}
+
 function workerAnswer(input: z.infer<typeof answerInput>, request: Pending): Answer {
   if (request.kind === 'question') return questionAnswer(input, request.options);
   const { gate } = request;
@@ -1183,8 +1227,6 @@ function workerAnswer(input: z.infer<typeof answerInput>, request: Pending): Ans
     throw new Error(
       `DROIDEX can't read what ${input.task}'s harness is asking, so it waits for the user.`,
     );
-  if (gate === 'none')
-    throw new Error('DROIDEX is already allowing this step; there is nothing to answer.');
   throw new Error(
     `This is a gated step (${gate.kind}: \`${gate.detail}\`). It waits for the user in Waiting on you.`,
   );

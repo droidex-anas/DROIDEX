@@ -264,7 +264,7 @@ export class ProjectSessions implements ProjectPort {
  * a level its model offers. Left unset, the harness would apply its own
  * default, which the user set for some other model.
  */
-function effortFor(
+export function effortFor(
   model: ModelInfo | undefined,
   asked: ReasoningEffort | undefined,
 ): ReasoningEffort | undefined {

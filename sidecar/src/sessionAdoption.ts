@@ -209,7 +209,8 @@ export class SessionAdoption {
         await this.markSessionInterrupted(identity, historical, wasStreaming, SESSION_UNAVAILABLE);
         return;
       }
-      if (!wasStreaming) return;
+      // Its Project may have been archived or deleted while it opened.
+      if (!wasStreaming || !(await this.dependencies.mayContinue(historical))) return;
       if (this.dependencies.registry.getLive(identity.appSessionId) !== resumed) return;
       // The composer already shows the turn running, so it leaves no row.
       this.dependencies.lifecycle.continueTurn(identity.appSessionId, RESTART_CONTINUE_PROMPT);

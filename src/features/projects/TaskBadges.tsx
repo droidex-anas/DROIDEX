@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { FileDiff, GitPullRequest } from '@droidex/icons';
 import { catalogModel, type ProjectWorkerView, type ProviderKind } from '@droidex/protocol';
 import { shallowEqual, useStoreSelector } from '../../hooks/useStore';
+import type { ChatMetadataMap } from '../../lib/chatMetadata';
 import { prKind, prKindLabel } from '../../lib/github';
 import { describeLink } from '../../lib/linkPresentation';
 import { openExternal } from '../../lib/onboarding';
@@ -83,6 +84,19 @@ export function useWorkerPullRequest(worker: ProjectWorkerView | undefined) {
     id && id in state.prAutoFixWatches ? state.prAutoFixWatches[id] : undefined,
   );
   return worker ? shownPullRequest(worker.pullRequestUrl, metadata, watch)?.pr : undefined;
+}
+
+/** The pull request a task's row shows: the latest still open, else the latest of any. */
+export function useTaskPullRequest(reporters: readonly ProjectWorkerView[]) {
+  const metadata: Partial<ChatMetadataMap> = useStoreSelector((state) => state.chatMetadata);
+  const watches = useStoreSelector((state) => state.prAutoFixWatches);
+  const pullRequests = reporters.flatMap(
+    ({ pullRequestUrl, appSessionId = '' }) =>
+      shownPullRequest(pullRequestUrl, metadata[appSessionId], watches[appSessionId])?.pr ?? [],
+  );
+  // One whose state has not been read yet counts as open.
+  const open = pullRequests.findLast(({ state = 'OPEN' }) => state.toUpperCase() === 'OPEN');
+  return { pullRequest: open ?? pullRequests.at(-1), pullRequestOpen: open !== undefined };
 }
 
 /** How many files a worker's checkout changed, when it last reported; opens the worker. */

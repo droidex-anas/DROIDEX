@@ -288,7 +288,7 @@ export function gateWaiting(bridge: Awaited<ReturnType<typeof openProject>>) {
             workerId: 'W2',
             text: 'deploy: vercel --prod',
             options: ['Approve', 'Deny'],
-            requestId: 'deploy-1',
+            request: { requestId: 'deploy-1', detail: 'vercel --prod' },
             createdAt: 2,
           },
         ],

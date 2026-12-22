@@ -712,6 +712,27 @@ test('a Project worker with an unsettled start is reopened but never continued o
   assert.match(persisted[0]?.interruptReason ?? '', /has it wait for you or its lead/);
 });
 
+test('a Project chat whose Project is archived while it opens takes no turn', async (t) => {
+  const { journal } = scratchJournal(t);
+  journal.write({ sessions: [runningIdentity('lead')], children: [], processes: [] });
+  const continued: string[] = [];
+  let live: unknown;
+  const adoption = createAdoption(journal, {
+    registry: {
+      liveSessionsSnapshot: () => [],
+      getCanonicalSummary: (id) => ({ ...summary(id), projectTools: 'lead-6' }),
+      getLive: () => live as never,
+    },
+    lifecycle: {
+      resume: async () => (live = {}) as never,
+      continueTurn: (id) => continued.push(id),
+    },
+    mayContinue: async () => live === undefined,
+  });
+  await adoption.adopt();
+  assert.deepEqual(continued, []);
+});
+
 test('LiveRuntimeJournal strips command lines and writes with 0600 permissions', (t) => {
   const { dir, journal } = scratchJournal(t);
   const path = liveRuntimeJournalPath(dir);

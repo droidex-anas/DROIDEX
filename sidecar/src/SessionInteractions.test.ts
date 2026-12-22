@@ -282,6 +282,7 @@ test('ask-user normalizes omitted values and preserves identities and answers', 
 
   assert.equal(request.appSessionId, 'app-1');
   assert.match(request.requestId, /^req-/);
+  assert.deepEqual(harness.interactions.waiting().questions, [request]);
   assert.deepEqual(request.questions, [
     { index: 7, question: 'What should change?', header: 'input', options: [] },
   ]);

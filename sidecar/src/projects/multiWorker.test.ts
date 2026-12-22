@@ -509,7 +509,14 @@ test('concurrent workers keep questions, gates and grants isolated across reload
   assert.equal(await restored.consumeCommandGrant(id, 'W1', builderGrant), true);
   assert.equal(await restored.consumeCommandGrant(id, 'W1', builderGrant), false);
   assert.equal(await restored.consumeCommandGrant(id, 'W2', reviewerGrant), true);
-  await restored.openPromptGate(id, 'T1', review, 'native', 'unreadable', 'Unrecognized action');
+  await restored.openPromptGate(
+    id,
+    'T1',
+    review,
+    { requestId: 'native', detail: '' },
+    'unreadable',
+    'Unrecognized action',
+  );
   assert.match(
     restored.leadRecord(id).waiting[0]?.text ?? '',
     /^Build T1 \(T1\/W2\) needs your approval/,

@@ -179,7 +179,7 @@ export default function useModelPicker({
         updateSession(scopedAppSessionId, { reasoningEffort: reasoning });
         return;
       }
-      saveDefault({ modelId: resolvedModelId ?? cfg.modelId, reasoning });
+      saveDefault({ modelId: cfg.modelId, reasoning });
       updateAgentSettings({
         appSessionId: state.activeSessionAppSessionId,
         agent,
@@ -190,7 +190,6 @@ export default function useModelPicker({
       agent,
       cfg.modelId,
       childTarget,
-      resolvedModelId,
       saveDefault,
       scopedAppSessionId,
       state.activeSessionAppSessionId,

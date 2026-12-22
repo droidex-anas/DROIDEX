@@ -52,18 +52,27 @@ const working = (text: string): StatusWords => ({
 /** A task whose answer from the user is on its way, as its card in the lead's chat says too. */
 export const SENDING = working('Sending…');
 /** A failure the user has answered, which stays open until the lead settles it. */
-export const SENT = working('Sent to the lead');
+export const SENT = quiet('Sent to the lead', 'interrupted');
+
+/** What goes on around a task now, which its state alone does not tell. */
+interface TaskActivity {
+  /** Its worker with a turn in flight. */
+  runner: ProjectWorkerView | undefined;
+  /** What that worker does now, in the sidebar's words ("Running npm test"). */
+  activity?: string;
+  /** The lead has a turn in flight. */
+  leadRunning: boolean;
+  pullRequestOpen?: boolean;
+}
 
 /**
- * A task's sentence: what waits on the user first, then what its workers do.
- * `runner` is its worker with a turn in flight, and `activity` what that worker
- * does now, in the sidebar's words ("Running npm test").
+ * A task's sentence: what waits on the user first, then what its workers do,
+ * then what a task whose workers finished waits for.
  */
 export function taskStatus(
   task: ProjectTaskView,
   waited: Waited | undefined,
-  runner: ProjectWorkerView | undefined,
-  activity?: string,
+  { runner, activity, leadRunning, pullRequestOpen }: TaskActivity,
 ): StatusWords {
   if (waited) return waiting(WAITED[waited], WAITED_GLYPH[waited]);
   const state = shownTaskState(task);
@@ -80,7 +89,11 @@ export function taskStatus(
     case 'queued':
       return quiet(QUEUED, 'queued');
     case 'checking':
-      return quiet('The lead is checking the result', 'working');
+      if (leadRunning) return working('The lead is checking the result');
+      return quiet(
+        pullRequestOpen ? 'Waiting on its pull request' : 'Waiting for the lead',
+        'interrupted',
+      );
     case 'planned':
       return quiet('Not started yet', 'ready');
     case 'waiting on you':
