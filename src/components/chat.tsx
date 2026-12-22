@@ -41,6 +41,7 @@ import { ChatNotices } from './transcript/ChatNotices';
 import { LazyBoundary } from './ui/LazyBoundary';
 import { ChildSessionLine } from './transcript/ChildSessionLine';
 import { SpawnCard } from './transcript/SpawnCard';
+import { ReportClamp } from './transcript/ReportClamp';
 import { BrowserCard } from './browser/BrowserCard';
 
 const GeneratedImageCard = lazy(async () => {
@@ -247,6 +248,7 @@ const AssistantMessage = memo(function AssistantMessage({
   spoken,
   isLatestReply,
   projectReplyId,
+  reportId,
 }: {
   text: string;
   ts: number;
@@ -266,6 +268,8 @@ const AssistantMessage = memo(function AssistantMessage({
   isLatestReply?: boolean;
   /** In a Project chat, the event this reply shows on, under which its Library outputs sit. */
   projectReplyId?: string;
+  /** Set on a report kept out of its turn's fold, which shows as a short preview that opens in place. */
+  reportId?: string;
 }) {
   const ReplyOutputs = useContext(ProjectTranscript)?.ReplyOutputs;
   const appOwnsLiveStatus = live && hasAppBlock(text);
@@ -282,6 +286,7 @@ const AssistantMessage = memo(function AssistantMessage({
     </Suspense>
   ) : null;
   const hasActions = !live && isFinalResponse && text.trim() !== '';
+  const body = <MessageBody text={text} live={textStreaming} />;
   return (
     // min-w-0 so a wide table or a long unbroken URL scrolls inside the message
     // rather than widening the row past the transcript.
@@ -291,7 +296,7 @@ const AssistantMessage = memo(function AssistantMessage({
           <SpokenMark />
         </div>
       )}
-      <MessageBody text={text} live={textStreaming} />
+      {reportId !== undefined && !live ? <ReportClamp id={reportId}>{body}</ReportClamp> : body}
       {ReplyOutputs && projectReplyId !== undefined && <ReplyOutputs id={projectReplyId} />}
       {hasActions ? (
         <ResponseActions
@@ -446,6 +451,7 @@ export const FeedItemView = memo(function FeedItemView({
           {...(forking !== undefined ? { forking } : {})}
           specContent={specContent}
           spoken={item.event.spoken}
+          {...(item.clamped ? { reportId: item.event.id } : {})}
           {...(inProject ? { projectReplyId: item.event.id } : {})}
         />
       );
