@@ -774,10 +774,12 @@ export class BotWatches {
     const deliveryId = this.stableDeliveryId(bot, reg.watchId, feedback);
 
     // Hold PR fix deliveries while Bot or the commitment is paused; re-poll on resume.
-    if (isPaused(bot, reg.commitmentId)) {
+    const paused = () => isPaused(this.service.readRecord(), reg.commitmentId);
+    const hold = async (): Promise<BotPrFixReceipt> => {
       await this.persistDeliveryIntent(reg.watchId, deliveryId, 'paused', feedback);
       return { status: 'busy', retryOn: 'target' };
-    }
+    };
+    if (paused()) return hold();
 
     try {
       await checkChildWorkspace(child);
@@ -785,6 +787,8 @@ export class BotWatches {
         requireChildDispatch(latest, child);
       });
     } catch (error) {
+      // A pause during the check is a hold, not a failed fix.
+      if (paused()) return hold();
       return {
         status: 'unavailable',
         error: error instanceof Error ? error.message : 'Child workspace is not ready.',
@@ -794,15 +798,11 @@ export class BotWatches {
     const admission = await this.service.admit(child.settings.login);
     if (!current() || !(await this.verifyBinding(reg))) return { status: 'cancelled' };
 
-    const latestBeforeSend = this.service.readRecord();
-    if (admission === 'paused' || isPaused(latestBeforeSend, reg.commitmentId)) {
-      await this.persistDeliveryIntent(reg.watchId, deliveryId, 'paused', feedback);
-      return { status: 'busy', retryOn: 'target' };
-    }
+    if (admission === 'paused' || paused()) return hold();
     if (admission !== 'admitted') {
       return { status: 'busy', retryOn: 'capacity' };
     }
-    if (!this.syncDispatchAllowed(latestBeforeSend, reg)) return { status: 'cancelled' };
+    if (!this.syncDispatchAllowed(this.service.readRecord(), reg)) return { status: 'cancelled' };
 
     // Persist the delivery intent + consumed poller state BEFORE handover so a crash reconciles by deliveryId.
     await this.persistDeliveryIntent(reg.watchId, deliveryId, 'queued', feedback);
@@ -829,11 +829,8 @@ export class BotWatches {
       return receipt;
     }
     try {
-      if (isPaused(this.service.readRecord(), reg.commitmentId)) {
-        await this.persistDeliveryIntent(reg.watchId, deliveryId, 'paused', feedback);
-      } else {
-        await this.service.saveWatchPendingDelivery(reg.watchId, undefined);
-      }
+      if (paused()) await hold();
+      else await this.service.saveWatchPendingDelivery(reg.watchId, undefined);
     } catch (error) {
       console.error('Bot could not update PR watch pending delivery state', error);
     }
