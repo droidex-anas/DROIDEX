@@ -23,6 +23,7 @@ import type {
 import type { CompactType } from './compaction.js';
 import { errMsg } from './errors.js';
 import { StreamingDeltaCoalescer, streamingEventOwner } from './streamingDeltaCoalescer.js';
+import { answeredByOf } from './bot/answeredBy.js';
 import { userPromptDisplay } from './sessionTranscriptParser.js';
 import { hotPathMetrics } from './telemetry/hotPathMetrics.js';
 
@@ -634,7 +635,7 @@ export class SessionTimeline {
         ...userPromptDisplay(prompt),
         ...(steered ? { steered: true } : {}),
         ...(steerId ? { steerId } : {}),
-        ...(deliveryId ? { deliveryId } : {}),
+        ...(deliveryId ? { deliveryId, ...answeredByOf(deliveryId) } : {}),
       });
     };
     if (deliveryId) {
@@ -646,6 +647,26 @@ export class SessionTimeline {
     }
     emitPrompt();
     return this.recordPrompt(appSessionId, prompt, steered, deliveryId);
+  }
+
+  // Bot's answer to a question the chat is waiting on, which the waiting tool
+  // call takes in, so it is never a turn of its own. Only an answer `land`
+  // handed over is shown and stored, as Bot's, with its delivery accepted; one
+  // that missed leaves no row, so a fallback under the same id is the only one.
+  async recordAnswer(
+    appSessionId: string,
+    answer: string,
+    deliveryId: string,
+    land: () => boolean,
+  ): Promise<boolean> {
+    if (!land()) return false;
+    try {
+      await this.announcePrompt(appSessionId, answer, true, undefined, deliveryId);
+      await this.recordDeliveryAccepted(appSessionId, deliveryId);
+    } catch {
+      // It was handed over; a restart reads the answer as unknown and never sends it again.
+    }
+    return true;
   }
 
   // A status row that is only true right now — a CLI booting, a turn stopping

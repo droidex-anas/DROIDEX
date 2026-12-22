@@ -16,6 +16,7 @@ import { canvasPinsFromPrompt } from './canvas/canvasPinsPrompt.js';
 import { sideChatRepliesFromPrompt } from './sideChatReplies.js';
 import { parseSkillActivation } from './skillSignals.js';
 import type { SessionRole, TranscriptEvent, CanvasActivity } from '@droidex/protocol';
+import { answeredByOf } from './bot/answeredBy.js';
 import { droidPrAutofixNotice, parseStoredNotice } from './sessionNotices.js';
 import { CanvasToolPresentation, canvasToolProvenance } from './canvas/canvasToolPresentation.js';
 import { readCanvasToolBindings } from './canvas/canvasToolBindings.js';
@@ -382,7 +383,7 @@ export function parseSessionLineEvents(
       if (parsed.author === 'user' && line.id?.startsWith(STEER_MESSAGE_PREFIX))
         parsed.steered = true;
       if (parsed.author === 'user' && typeof line.deliveryId === 'string' && line.deliveryId)
-        parsed.deliveryId = line.deliveryId;
+        Object.assign(parsed, { deliveryId: line.deliveryId }, answeredByOf(line.deliveryId));
       events.push(parsed);
     }
   });

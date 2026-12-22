@@ -5,7 +5,8 @@ import type { BotArtifactDestination, LibraryService } from '../library/LibraryS
 import { objectValue } from '../values.js';
 import type { BotToolHandler } from './botMcpServer.js';
 import type { BotService } from './BotService.js';
-import type { BotChildLaunch, BotInboxItem, BotRecord } from './botStore.js';
+import type { BotChildLaunch, BotInboxItem, BotIntent, BotRecord } from './botStore.js';
+import { askQuestionId, lastDelivery } from './childMessages.js';
 
 interface ChildToolContext {
   service: BotService;
@@ -81,20 +82,26 @@ export function childToolHandlers(context: ChildToolContext): Record<string, Bot
       ]
         .filter(Boolean)
         .join(' ');
-      const key = scopeEffect(child, 'report', [status, summary, next, head, artifacts]);
-      const reportId = await queue(
-        context,
-        text,
-        key,
-        requireCurrent,
-        status === 'working' ? `progress:${child.appSessionId}` : undefined,
-      );
+      // The same words after a new message are a new report; a repeated call is not.
+      const answering = lastDelivery(service, child.appSessionId);
+      const key = scopeEffect(child, 'report', [
+        status,
+        summary,
+        next,
+        head,
+        artifacts,
+        answering?.actionId,
+      ]);
+      const reportId = await queue(context, text, key, requireCurrent, {
+        ...(status === 'working' && { key: `progress:${child.appSessionId}` }),
+        ...(answering && { destination: { answers: answering.actionId } }),
+      });
       return { reportId };
     }),
     ask: checked(async (input, requireCurrent) => {
       const { question, options } = input as unknown as AskInput;
       const key = scopeEffect(child, 'ask', [question, options]);
-      const questionId = `q_${hash(key.actionId).slice(0, 32)}`;
+      const questionId = askQuestionId(key.actionId);
       const text = `Child ${child.appSessionId} asked (${questionId}): ${question}${options ? ` Options: ${options.join(' / ')}.` : ''}`;
       await queue(context, text, key, requireCurrent);
       return { questionId, state: 'queued' };
@@ -107,11 +114,14 @@ export function childToolHandlers(context: ChildToolContext): Record<string, Bot
         command?: string;
         reason: string;
       };
-      const key = scopeEffect(child, 'gate', [action, command, reason]);
+      // A policy edit withdraws an open gate, so asking again under the new policy is a new gate.
+      const policyRevision = service.peek((bot) => bot.policyRevision);
+      const key = scopeEffect(child, 'gate', [action, command, reason, policyRevision]);
       const decisionId = `d_${hash(key.actionId).slice(0, 32)}`;
       const decision = await service.openDecision(
         {
           id: decisionId,
+          policyRevision,
           commitmentId: child.commitmentId,
           bindingEpoch: child.epoch,
           subject: {
@@ -159,7 +169,7 @@ async function queue(
   text: string,
   effectKey: ReturnType<typeof scopeEffect>,
   requireCurrent: () => void,
-  key?: string,
+  { key, destination }: { key?: string; destination?: BotIntent['destination'] } = {},
 ): Promise<string> {
   const id = await service.queueInboxItem(
     {
@@ -169,7 +179,7 @@ async function queue(
       ...(key && { key }),
     },
     Date.now() + 500,
-    { key: effectKey, requireCurrent },
+    { key: effectKey, requireCurrent, destination },
   );
   wake();
   return id;

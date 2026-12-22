@@ -29,6 +29,8 @@ const decisionSchema = botDecisionViewSchema
     bindingEpoch: counter.optional(),
     // Recovery uses the grant path when the native callback is gone, even after deferral.
     callbackGone: z.literal(true).optional(),
+    /** The exact shell command a native request asked to run, which an approval of it may grant once. */
+    command: z.string().min(1).optional(),
     settlement: botDecisionViewSchema.shape.settlement
       .unwrap()
       .extend({ eventId: z.string().min(1) })
@@ -168,6 +170,41 @@ const intentSchema = z
 
 export type BotIntent = z.infer<typeof intentSchema>;
 
+export function isActiveChildIntent(intent: BotIntent): boolean {
+  return (
+    intent.child !== undefined &&
+    (intent.state === 'queued' || intent.state === 'delivered' || intent.state === 'unknown')
+  );
+}
+
+/** The binding a Bot child acts under while it may still act. */
+export function activeChild(
+  bot: Pick<BotRecord, 'intents'>,
+  chat: string,
+): BotChildLaunch | undefined {
+  const intent = bot.intents.find(({ child }) => child?.appSessionId === chat);
+  return intent && isActiveChildIntent(intent) ? intent.child : undefined;
+}
+
+/**
+ * One approved step a child may take once: this exact command, in its own
+ * worktree, while its binding epoch and the policy revision still match.
+ * A Stop bumps the epoch and expires it with every other grant of that chat.
+ */
+const grantSchema = z
+  .object({
+    decisionId: z.string().min(1),
+    chat: z.string().min(1),
+    epoch: counter,
+    policyRevision: counter,
+    command: z.string().min(1),
+    expiresAt: counter,
+    state: z.enum(['issued', 'used', 'expired']),
+  })
+  .strict();
+
+export type BotGrant = z.infer<typeof grantSchema>;
+
 /** One Home conversation. Only the active segment ever opens; the others are history. */
 const segmentSchema = z
   .object({
@@ -225,6 +262,8 @@ const recordSchema = botSnapshotSchema
     commitments: z.array(commitmentSchema),
     decisions: z.array(decisionSchema),
     intents: z.array(intentSchema),
+    // Stores written before grants existed load with none.
+    grants: z.array(grantSchema).default([]),
     admission: z.object({ lastAdmittedAt: z.record(counter) }).strict(),
     segments: z.array(segmentSchema),
     inbox: z.array(inboxItemSchema),
@@ -271,6 +310,7 @@ export function newBotRecord(): BotRecord {
     commitments: [],
     decisions: [],
     intents: [],
+    grants: [],
     admission: { lastAdmittedAt: {} },
     segments: [],
     inbox: [],

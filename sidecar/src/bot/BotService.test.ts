@@ -134,6 +134,20 @@ test('reopening ignores interrupted temp writes and preserves unsupported or mal
   }
 });
 
+test('a store saved before grants existed reopens with its Home and commitments', async (t) => {
+  const directory = await history(t);
+  const { path } = new BotStore(directory);
+  const saved = await BotService.open(directory, () => {});
+  await saved.saveCommitment(undefined, commitment);
+  const document = JSON.parse(await readFile(path, 'utf8')) as { bot: Record<string, unknown> };
+  delete document.bot.grants;
+  await writeFile(path, JSON.stringify(document), 'utf8');
+
+  const restored = await BotService.open(directory, () => {});
+  assert.deepEqual(restored.readRecord().grants, []);
+  assert.equal(restored.snapshot().activity[0]?.commitmentId, commitment.commitmentId);
+});
+
 test('delegation, standing rules and commitments reject stale revisions independently', async (t) => {
   const bot = await BotService.open(await history(t), () => {});
   const { revision, ...delegation } = bot.snapshot().delegation;
@@ -225,22 +239,17 @@ test('decisions persist intent before a callback and publish only their public v
     { decision, started: false },
   );
   await assert.rejects(
-    restored.finishDecisionSettlement(
-      open.id,
-      decision.revision,
-      'wrong-event',
-      'callback-settled',
-    ),
+    restored.finishDecisionSettlement(open.id, decision.revision, 'wrong-event', 'settled'),
     { code: 'stale' },
   );
   const finished = await restored.finishDecisionSettlement(
     open.id,
     decision.revision,
     authority.eventId,
-    'callback-gone',
+    'settled',
   );
   assert.equal(finished.state, 'approved');
-  assert.equal(finished.result, 'callback-gone');
+  assert.equal(finished.result, 'callback-settled');
   assert.equal(decisions.length, 2);
   for (const view of decisions) {
     const serialized = JSON.stringify(view);
@@ -316,66 +325,6 @@ test('delegation and rules publish stale permissions in the policy update batch'
       { code: 'stale' },
     );
   }
-});
-
-test('a stale native decision deferred across restart can settle by grant', async (t) => {
-  const directory = await history(t);
-  const bot = await BotService.open(directory, () => {});
-  await bot.saveCommitment(undefined, commitment);
-  const open = await bot.openDecision({
-    id: 'd_native',
-    commitmentId: commitment.commitmentId,
-    subject: {
-      kind: 'native-permission',
-      chat: 'child',
-      requestId: 'native-request',
-      runtime: 1,
-      target: 'draft',
-    },
-    bindingEpoch: 1,
-  });
-  // Seed the state written by recovery after the issuing runtime disappears.
-  const record = bot.readRecord();
-  const stale = { ...open, state: 'stale' as const, revision: open.revision + 1 };
-  record.decisions = [stale];
-  await new BotStore(directory).save(record);
-
-  const recovered = await BotService.open(directory, () => {});
-  const { decision: deferred } = await recovered.beginDecisionSettlement(
-    stale.id,
-    stale.revision,
-    { by: 'user', eventId: 'defer' },
-    { kind: 'later' },
-  );
-  assert.equal(deferred.state, 'deferred');
-  const restored = await BotService.open(directory, () => {});
-  const authority = { by: 'user', eventId: 'approve' } as const;
-  const { decision } = await restored.beginDecisionSettlement(
-    deferred.id,
-    deferred.revision,
-    authority,
-    {
-      kind: 'approve',
-    },
-  );
-  assert.equal(decision.callbackGone, true);
-  await assert.rejects(
-    restored.finishDecisionSettlement(
-      decision.id,
-      decision.revision,
-      authority.eventId,
-      'callback-settled',
-    ),
-    { code: 'refused' },
-  );
-  const approved = await restored.finishDecisionSettlement(
-    decision.id,
-    decision.revision,
-    authority.eventId,
-    'grant-issued',
-  );
-  assert.equal(approved.state, 'approved');
-  assert.equal(approved.result, 'grant-issued');
 });
 
 test('concurrent admissions consume one sample per login across restart', async (t) => {

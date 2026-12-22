@@ -126,6 +126,11 @@ export class SessionInteractions {
     appSessionId: string,
     approval: ProviderApprovalRequest,
   ) => Promise<boolean> | undefined;
+  /** A Bot child's one-shot grant for this exact step, which the user approved. */
+  consumeBotGrant?: (
+    appSessionId: string,
+    approval: ProviderApprovalRequest,
+  ) => Promise<boolean> | undefined;
   /** A Project gate is the user's to decide every time it comes up, so no grant answers it. */
   isProjectGate?: (appSessionId: string, approval: ProviderApprovalRequest) => boolean;
   /** The user's answer to a request, from a window, as it settles. */
@@ -343,6 +348,7 @@ export class SessionInteractions {
     )
       return liveSession.closePromise || approval.signal?.aborted ? 'cancel' : 'proceed_once';
     const tools = approval.mcpTools ?? [];
+    const botRole = botToolRole(liveSession.summary.botTools);
     const isCurrent = () =>
       !approval.signal?.aborted &&
       this.dependencies.getLiveSession(sessionId) === liveSession &&
@@ -351,7 +357,6 @@ export class SessionInteractions {
       if (!isCurrent() || liveSession.closePromise) return false;
       const autonomy = liveSession.session.autonomy;
       const projectRole = projectToolRole(liveSession.summary);
-      const botRole = botToolRole(liveSession.summary.botTools);
       // A Bot session runs its own role's tools without a card, nothing else.
       const allowed = (tool: (typeof tools)[number]) =>
         botRole
@@ -382,6 +387,8 @@ export class SessionInteractions {
       return 'proceed_once';
     }
     if (!isCurrent()) return 'cancel';
+    // Bot Home and its readers have nothing to ask for; only a writer's step can become a decision.
+    if (botRole && botRole !== 'writer') return 'refuse';
     const { appSessionId } = liveSession.summary;
     const scope = this.scope(appSessionId);
     const generation = scope.generation;
@@ -392,7 +399,8 @@ export class SessionInteractions {
       scope.generation === generation &&
       this.scopes.get(appSessionId) === scope;
     if (grantCurrent()) {
-      const consuming = this.consumeProjectGrant?.(appSessionId, approval);
+      const consume = botRole ? this.consumeBotGrant : this.consumeProjectGrant;
+      const consuming = consume?.(appSessionId, approval);
       if (consuming) {
         let spent: boolean;
         try {
@@ -790,6 +798,18 @@ export class SessionInteractions {
     });
   }
 }
+
+/** What a Project or the Bot reads and settles of the requests its agents raise. */
+export type OwnerInteractions = Pick<
+  SessionInteractions,
+  | 'pendingApprovals'
+  | 'respondToApproval'
+  | 'isQuestionPending'
+  | 'consumeProjectGrant'
+  | 'consumeBotGrant'
+  | 'isProjectGate'
+  | 'onPermissionAnswered'
+>;
 
 /**
  * A Project worker or a Bot session: an agent that runs for an owner, not the

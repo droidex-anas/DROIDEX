@@ -1,0 +1,681 @@
+import assert from 'node:assert/strict';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test, type TestContext } from 'node:test';
+import type { AutomationDeliveryReceipt } from '../automations/types.js';
+import type { ProviderApprovalRequest } from '../providers/interactions.js';
+import { parseSessionLineEvents } from '../sessionTranscriptParser.js';
+import { answeredByOf } from './answeredBy.js';
+import { botToolSet } from './botMcpServer.js';
+import { BotRuntime, type BotHomeHost } from './BotRuntime.js';
+import { BotService } from './BotService.js';
+import { BotStore, type BotChildLaunch, type BotIntent } from './botStore.js';
+import { homeToolHandlers } from './botTools.js';
+import { awaitedDelivery, messageChild } from './childMessages.js';
+import { childToolHandlers } from './childTools.js';
+import { BotDecisions, type BotInteractionPort } from './decisions.js';
+
+const chat = '11111111-1111-4111-8111-111111111111';
+const child: BotChildLaunch = {
+  appSessionId: chat,
+  commitmentId: 'c_ship',
+  kind: 'implement',
+  depth: 'standard',
+  route: 'auto',
+  brief: 'Merge the release PR once it is green.',
+  doneWhen: 'PR 7 is merged.',
+  settings: { login: { provider: 'codex' }, modelId: 'gpt-x' },
+  manifest: botToolSet('writer'),
+  workspaceGrant: '/repo',
+  policyRevision: 0,
+  epoch: 0,
+  workspace: { root: '/repo', cwd: '/repo/.bot/ship', branch: 'bot/ship', baseCommit: 'abc123' },
+  title: 'Ship',
+  prompt: 'Ship it',
+};
+
+/** A Bot with one commitment and one running writer child, as a launch leaves it. */
+async function seeded(t: TestContext, extra: (intents: BotIntent[]) => void = () => undefined) {
+  const directory = await mkdtemp(join(tmpdir(), 'droidex-bot-decisions-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const service = await BotService.open(directory, () => undefined);
+  await service.saveCommitment(undefined, {
+    commitmentId: child.commitmentId,
+    title: 'Ship the release',
+    goal: 'Release v2',
+    scope: 'Merge PR 7',
+    status: 'running',
+    preview: 'Working',
+    criteria: [],
+    outputs: [],
+    sourceMessageId: 'user-1',
+    criteriaFrozenAt: 0,
+    createdAt: 1,
+    changedAt: 1,
+  });
+  const record = service.readRecord();
+  record.delegation.workspaces = ['/repo'];
+  record.delegation.logins = [{ login: { provider: 'codex' }, enabled: true }];
+  record.intents.push({ actionId: 'launch', fingerprint: 'f', state: 'delivered', child });
+  extra(record.intents);
+  await new BotStore(directory).save(record);
+  return { directory, service: await BotService.open(directory, () => undefined) };
+}
+
+const shell = (requestId: string, command: string, cwd = child.workspace.cwd) =>
+  ({
+    request: {
+      appSessionId: chat,
+      requestId,
+      kind: 'exec',
+      title: 'Run',
+      detail: command,
+      raw: { command, cwd },
+      canAlwaysAllow: false,
+    },
+    confirmationType: 'exec',
+  }) satisfies ProviderApprovalRequest;
+
+/** The child's live requests, as SessionInteractions holds them for one run. */
+function interactions() {
+  const approvals = new Map<string, ProviderApprovalRequest>();
+  const questions = new Set<string>();
+  const responses: string[] = [];
+  const answeredWith: string[] = [];
+  let failing = false;
+  const port: BotInteractionPort = {
+    pendingApprovals: () => [...approvals.values()],
+    respondToApproval: (_chat, requestId, outcome) => {
+      responses.push(`${requestId}:${outcome}`);
+      if (failing) return Promise.reject(new Error('The provider dropped the connection.'));
+      return Promise.resolve(approvals.delete(requestId));
+    },
+    isQuestionPending: (_chat, requestId) => questions.has(requestId),
+    answerQuestion: (_chat, requestId, _answers, deliveryId, isCurrent) => {
+      responses.push(`${requestId}:answered`);
+      answeredWith.push(deliveryId);
+      return Promise.resolve(isCurrent() && questions.delete(requestId));
+    },
+  };
+  const fail = () => {
+    failing = true;
+  };
+  return { approvals, questions, responses, answeredWith, port, fail };
+}
+
+const merge = 'gh pr merge 7 --squash';
+
+test('an approval whose request died with its run lets the exact command run once, and a Stop expires the next grant', async (t) => {
+  const { directory, service } = await seeded(t);
+  const live = interactions();
+  live.approvals.set('r1', shell('r1', merge));
+  await new BotDecisions(service, live.port, 1).approvalRequested(chat, 'r1');
+  const [asked] = service.snapshot().decisions;
+  assert.equal(asked.subject.kind === 'native-permission' && asked.subject.target, merge);
+  assert.equal(service.snapshot().activity[0].status, 'needs-user');
+  assert.equal(service.snapshot().activity[0].blocker?.decisionId, asked.id);
+
+  const restored = await BotService.open(directory, () => undefined);
+  await restored.recoverDecisions(2);
+  const [stale] = restored.snapshot().decisions;
+  assert.equal(stale.state, 'stale');
+  const next = interactions();
+  const decisions = new BotDecisions(restored, next.port, 2);
+  const approved = await decisions.settle(stale.id, stale.revision, { kind: 'approve' }, 'e1');
+  assert.equal(approved.result, 'grant-issued');
+  assert.deepEqual(
+    await decisions.settle(stale.id, stale.revision, { kind: 'approve' }, 'e1'),
+    approved,
+  );
+  assert.deepEqual(next.responses, []);
+  assert.equal(restored.snapshot().activity[0].status, 'running');
+  assert.match(
+    restored
+      .readRecord()
+      .inbox.map(({ text }) => text)
+      .join('\n'),
+    /may run `gh pr merge 7 --squash` once/,
+  );
+
+  assert.equal(decisions.consumeGrant(chat, shell('r2', `${merge} --admin`)), undefined);
+  assert.equal(decisions.consumeGrant(chat, shell('r3', merge, '/elsewhere')), undefined);
+  assert.equal(await decisions.consumeGrant(chat, shell('r4', merge)), true);
+  assert.equal(decisions.consumeGrant(chat, shell('r5', merge)), undefined);
+  assert.equal(restored.readRecord().decisions[0].result, 'grant-used');
+
+  next.approvals.set('r6', shell('r6', 'git push origin bot/ship'));
+  await decisions.approvalRequested(chat, 'r6');
+  next.approvals.delete('r6');
+  await decisions.requestClosed(chat, 'r6');
+  const gone = restored.snapshot().decisions[0];
+  assert.equal(
+    (await decisions.settle(gone.id, gone.revision, { kind: 'approve' }, 'e2')).result,
+    'grant-issued',
+  );
+  await restored.cancelChild(chat);
+  const { grants, decisions: settled } = restored.readRecord();
+  assert.deepEqual(
+    grants.map(({ state }) => state),
+    ['used', 'expired'],
+  );
+  assert.equal(settled[1].result, 'grant-expired');
+  assert.equal(decisions.consumeGrant(chat, shell('r7', 'git push origin bot/ship')), undefined);
+});
+
+test('a choice that may have reached its callback is never granted again; one that surely did not becomes a grant', async (t) => {
+  const { directory, service } = await seeded(t);
+  const live = interactions();
+  for (const [id, command] of [
+    ['r1', merge],
+    ['r2', 'npm publish'],
+    ['r3', 'git push origin bot/ship'],
+  ])
+    live.approvals.set(id, shell(id, command));
+  const decisions = new BotDecisions(service, live.port, 1);
+  for (const id of ['r1', 'r2', 'r3']) await decisions.approvalRequested(chat, id);
+  live.approvals.delete('r2');
+  await decisions.requestClosed(chat, 'r2');
+  const [handedOver, unsent, failed] = service.snapshot().decisions;
+  const approve = (id: string, revision: number) =>
+    service.beginDecisionSettlement(id, revision, { by: 'user', eventId: id }, { kind: 'approve' });
+  await approve(handedOver.id, handedOver.revision);
+  await approve(unsent.id, unsent.revision);
+  live.fail();
+  assert.equal(
+    (await decisions.settle(failed.id, failed.revision, { kind: 'approve' }, 'e3')).result,
+    'callback-gone',
+  );
+
+  const restored = await BotService.open(directory, () => undefined);
+  await restored.recoverDecisions(2);
+  const after = restored.readRecord();
+  assert.deepEqual(
+    after.decisions.map(({ state, result }) => [state, result]),
+    [
+      ['approved', 'callback-gone'],
+      ['approved', 'grant-issued'],
+      ['approved', 'callback-gone'],
+    ],
+  );
+  assert.deepEqual(
+    after.grants.map(({ command }) => command),
+    ['npm publish'],
+  );
+  const again = await BotService.open(directory, () => undefined);
+  await again.recoverDecisions(3);
+  assert.equal(again.readRecord().seq, after.seq);
+});
+
+test("Bot leaves ordinary chats' requests alone and cancels a child's once the user revokes its workspace", async (t) => {
+  const { service } = await seeded(t);
+  const live = interactions();
+  const ordinary = '33333333-3333-4333-8333-333333333333';
+  live.approvals.set('o1', {
+    ...shell('o1', merge),
+    request: { ...shell('o1', merge).request, appSessionId: ordinary },
+  });
+  const decisions = new BotDecisions(service, live.port, 1);
+  const before = service.readRecord().seq;
+  await decisions.approvalRequested(ordinary, 'o1');
+  await decisions.requestClosed(ordinary, 'o1');
+  assert.deepEqual(live.responses, []);
+  assert.equal(service.readRecord().seq, before);
+
+  const { revision, ...delegation } = service.snapshot().delegation;
+  await service.updateDelegation(revision, { ...delegation, workspaces: [] });
+  live.approvals.set('r1', shell('r1', merge));
+  await decisions.approvalRequested(chat, 'r1');
+  assert.deepEqual(live.responses, ['r1:cancel']);
+  assert.deepEqual(service.snapshot().decisions, []);
+});
+
+test("Bot answers its child's question once, never a permission, and its answer row reads as Bot's", async (t) => {
+  const { directory, service } = await seeded(t);
+  const live = interactions();
+  live.approvals.set('r1', shell('r1', merge));
+  const decisions = new BotDecisions(service, live.port, 1);
+  await decisions.approvalRequested(chat, 'r1');
+  const [permission] = service.snapshot().decisions;
+  for (const id of ['r1', permission.id])
+    assert.throws(() => decisions.isNativeQuestion(chat, id), /only the user/);
+  assert.deepEqual(live.responses, []);
+  assert.equal(service.snapshot().decisions[0].state, 'open');
+
+  for (const requestId of ['q1', 'q2']) {
+    live.questions.add(requestId);
+    await decisions.questionAsked({
+      appSessionId: chat,
+      requestId,
+      questions: [{ index: 0, question: 'Squash or merge?', options: [] }],
+    });
+  }
+  live.questions.delete('q2');
+
+  const delivered: { prompt: string; deliveryId: string }[] = [];
+  const host = {
+    deliver: (_id: string, prompt: string, _current: () => boolean, deliveryId: string) => {
+      delivered.push({ prompt, deliveryId });
+      return Promise.resolve<AutomationDeliveryReceipt>({
+        status: 'accepted',
+        settled: Promise.resolve(),
+      });
+    },
+    reconcile: () => Promise.resolve('unknown' as const),
+    interrupt: () => Promise.resolve(),
+  };
+  const context = { service, host, decisions, requireCurrent: () => undefined };
+  const answer = (questionId: string, turn = 'turn-1', text = 'Squash.') =>
+    messageChild(context, turn, { chat, text, questionId });
+  assert.equal((await answer('q1')).question, 'answered');
+  assert.equal((await answer('q1')).state, 'delivered');
+  await assert.rejects(answer('q1', 'turn-2', 'Merge.'), /already has an answer/);
+  assert.deepEqual(live.responses, ['q1:answered']);
+  assert.deepEqual(answeredByOf(live.answeredWith[0]), {
+    answeredBy: { kind: 'bot', homeGeneration: 0 },
+  });
+  await assert.rejects(answer('q9'), /not a question/);
+  const sent = await answer('q2');
+  assert.deepEqual([sent.state, sent.question], ['delivered', 'stale']);
+  assert.equal(delivered.length, 1);
+  assert.match(delivered[0].prompt, /^<droidex>\nBot answers your question q2:\nSquash\./);
+  const [row] = parseSessionLineEvents(
+    chat,
+    chat,
+    'primary',
+    {
+      type: 'message',
+      id: 'm1',
+      timestamp: new Date(1).toISOString(),
+      message: { role: 'user', content: [{ type: 'text', text: delivered[0].prompt }] },
+      deliveryId: delivered[0].deliveryId,
+    },
+    { canvas: null },
+  );
+  assert.deepEqual(row.answeredBy, { kind: 'bot', homeGeneration: 0 });
+  assert.deepEqual(answeredByOf('ordinary-delivery'), {});
+
+  // After a restart the question's callback is gone, but who asked it is not.
+  live.questions.add('q3');
+  await decisions.questionAsked({
+    appSessionId: chat,
+    requestId: 'q3',
+    questions: [{ index: 0, question: 'Tag it?', options: [] }],
+  });
+  const restored = await BotService.open(directory, () => undefined);
+  const late = await messageChild(
+    {
+      ...context,
+      service: restored,
+      decisions: new BotDecisions(restored, interactions().port, 2),
+    },
+    'turn-3',
+    { chat, text: 'Yes.', questionId: 'q3' },
+  );
+  assert.deepEqual([late.state, late.question], ['delivered', 'stale']);
+});
+
+test('a message to a child is refused once the user revokes its workspace or pauses its work', async (t) => {
+  const { service } = await seeded(t);
+  const delivered: string[] = [];
+  const host = {
+    deliver: (_id: string, prompt: string) => {
+      delivered.push(prompt);
+      return Promise.resolve<AutomationDeliveryReceipt>({
+        status: 'accepted',
+        settled: Promise.resolve(),
+      });
+    },
+    reconcile: () => Promise.resolve('unknown' as const),
+    interrupt: () => Promise.resolve(),
+  };
+  const send = (turn: string) =>
+    messageChild({ service, host, requireCurrent: () => undefined }, turn, {
+      chat,
+      text: 'Rebase first.',
+    });
+  const commitment = service.readRecord().commitments[0];
+  await service.saveCommitment(commitment.revision, { ...commitment, status: 'paused' });
+  await assert.rejects(send('turn-1'), /Resume the commitment/);
+  await service.saveCommitment(commitment.revision + 1, commitment);
+  const { revision, ...delegation } = service.snapshot().delegation;
+  await service.updateDelegation(revision, { ...delegation, workspaces: [] });
+  await assert.rejects(send('turn-2'), /no longer has an active assignment/);
+  assert.deepEqual(delivered, []);
+});
+
+test("a policy edit withdraws a child's live request and cancels it, so the child is not left blocked", async (t) => {
+  const { service } = await seeded(t);
+  const live = interactions();
+  live.approvals.set('r1', shell('r1', merge));
+  const decisions = new BotDecisions(service, live.port, 1);
+  await decisions.approvalRequested(chat, 'r1');
+  await service.updateRules(0, []);
+  await decisions.releaseStale();
+  assert.deepEqual(live.responses, ['r1:cancel']);
+  assert.deepEqual(service.snapshot().decisions, []);
+  assert.equal(service.readRecord().decisions[0].callbackGone, true);
+  assert.equal(service.snapshot().activity[0].status, 'running');
+  assert.match(service.readRecord().inbox.at(-1)?.text ?? '', /policy changed/);
+  await decisions.releaseStale();
+  assert.deepEqual(live.responses, ['r1:cancel']);
+});
+
+function childTools(service: BotService) {
+  const handlers = childToolHandlers({
+    service,
+    child,
+    requireCurrent: () => undefined,
+    checkWorkspace: () => Promise.resolve(),
+    wake: () => undefined,
+  });
+  return (name: string, input: Record<string, unknown>) =>
+    handlers[name](input) as Promise<Record<string, string>>;
+}
+
+test('a gate withdrawn by a policy edit can be asked again as a new decision', async (t) => {
+  const { service } = await seeded(t);
+  const call = childTools(service);
+  const gate = { action: 'Merge PR 7', command: merge, reason: 'CI is green.' };
+  const first = await call('request_gate', gate);
+  assert.equal((await call('request_gate', gate)).decisionId, first.decisionId);
+  await service.updateRules(0, []);
+  assert.deepEqual(service.snapshot().decisions, []);
+
+  const again = await call('request_gate', gate);
+  assert.notEqual(again.decisionId, first.decisionId);
+  assert.equal(again.state, 'open');
+  assert.deepEqual(
+    service.snapshot().decisions.map(({ id }) => id),
+    [again.decisionId],
+  );
+});
+
+test('the same report after a new message is a new report, and a repeated call is not', async (t) => {
+  const { directory, service } = await seeded(t, (intents) => {
+    intents.push({ actionId: 'launch-ship', fingerprint: 'f', state: 'delivered', child });
+  });
+  const report = { status: 'done', summary: 'The build passed.', next: 'Nothing.' };
+  const first = await childTools(service)('report', report);
+  assert.equal((await childTools(service)('report', report)).reportId, first.reportId);
+
+  const record = service.readRecord();
+  record.intents.push({
+    actionId: 'chat_message:turn-2:abc',
+    fingerprint: 'abc',
+    state: 'delivered',
+    destination: { chat, commitmentId: child.commitmentId, deliveryId: 'm2' },
+  });
+  await new BotStore(directory).save(record);
+  const restored = await BotService.open(directory, () => undefined);
+  assert.equal(
+    awaitedDelivery(restored.readRecord().intents, chat)?.actionId,
+    'chat_message:turn-2:abc',
+  );
+
+  const call = childTools(restored);
+  const second = await call('report', report);
+  assert.notEqual(second.reportId, first.reportId);
+  assert.equal((await call('report', report)).reportId, second.reportId);
+  assert.equal(awaitedDelivery(restored.readRecord().intents, chat), undefined);
+});
+
+test('a gate asked while a Rules save is queued opens once, under the policy that holds it', async (t) => {
+  const { service } = await seeded(t);
+  const call = childTools(service);
+  const gate = { action: 'Merge PR 7', command: merge, reason: 'CI is green.' };
+  const saving = service.updateRules(0, []);
+  await assert.rejects(call('request_gate', gate), /policy changed/);
+  await saving;
+
+  const opened = await call('request_gate', gate);
+  assert.equal((await call('request_gate', gate)).decisionId, opened.decisionId);
+  assert.deepEqual(
+    service.snapshot().decisions.map(({ id }) => id),
+    [opened.decisionId],
+  );
+});
+
+test('a report sent while its message is still being handed over answers that message', async (t) => {
+  const { service } = await seeded(t);
+  const report = { status: 'done', summary: 'The build passed.', next: 'Nothing.' };
+  const call = childTools(service);
+  const first = await call('report', report);
+
+  let during: Record<string, string> | undefined;
+  const host = {
+    // The child's turn starts, and reports, before the receipt is saved.
+    deliver: async () => {
+      during = await call('report', report);
+      return { status: 'accepted' as const, settled: Promise.resolve() };
+    },
+    reconcile: () => Promise.resolve('unknown' as const),
+    interrupt: () => Promise.resolve(),
+  };
+  const context = { service, host, requireCurrent: () => undefined };
+  await messageChild(context, 'turn-2', { chat, text: 'Run the build again.' });
+
+  assert.ok(during);
+  assert.notEqual(during.reportId, first.reportId);
+  assert.equal((await call('report', report)).reportId, during.reportId);
+  assert.equal(awaitedDelivery(service.readRecord().intents, chat), undefined);
+});
+
+test('a report the interrupted turn sends on its way out does not answer the message waiting to go', async (t) => {
+  const { service } = await seeded(t);
+  const report = { status: 'done', summary: 'The build passed.', next: 'Nothing.' };
+  const call = childTools(service);
+
+  let running = true;
+  let old: Record<string, string> | undefined;
+  let fresh: Record<string, string> | undefined;
+  const host = {
+    deliver: async () => {
+      if (running) return { status: 'busy' as const, retryOn: 'target' as const };
+      fresh = await call('report', report);
+      return { status: 'accepted' as const, settled: Promise.resolve() };
+    },
+    reconcile: () => Promise.resolve('unknown' as const),
+    interrupt: async () => {
+      old = await call('report', report);
+      running = false;
+    },
+  };
+  const context = { service, host, requireCurrent: () => undefined };
+  await messageChild(context, 'turn-2', { chat, text: 'Rebase first.', now: true });
+
+  assert.ok(old && fresh);
+  assert.notEqual(fresh.reportId, old.reportId);
+  assert.equal(awaitedDelivery(service.readRecord().intents, chat), undefined);
+});
+
+test('a report the interrupted turn sends does not stand in for its replacement after a restart', async (t) => {
+  const { service } = await seeded(t);
+  const call = childTools(service);
+  let running = true;
+  const host = {
+    deliver: () =>
+      Promise.resolve(
+        running
+          ? { status: 'busy' as const, retryOn: 'target' as const }
+          : { status: 'accepted' as const, settled: Promise.resolve() },
+      ),
+    reconcile: () => Promise.resolve('unknown' as const),
+    interrupt: async () => {
+      await call('report', { status: 'done', summary: 'Stopped.', next: 'Nothing.' });
+      running = false;
+    },
+  };
+  const context = { service, host, requireCurrent: () => undefined };
+  await messageChild(context, 'turn-2', { chat, text: 'Rebase first.', now: true });
+
+  // The replacement turn never reported, so a restart still owes Home a notice for it.
+  assert.match(
+    awaitedDelivery(service.readRecord().intents, chat)?.actionId ?? '',
+    /^chat_message:/,
+  );
+});
+
+test('a report sent while a refused message is settled answers the earlier brief', async (t) => {
+  const { service } = await seeded(t);
+  const call = childTools(service);
+  const recordEffect = service.recordEffect.bind(service);
+  let during: Record<string, string> | undefined;
+  service.recordEffect = async (...args: Parameters<BotService['recordEffect']>) => {
+    if (args[2] === 'not-delivered')
+      during = await call('report', { status: 'done', summary: 'Done.', next: 'Nothing.' });
+    return recordEffect(...args);
+  };
+  const host = {
+    deliver: () => Promise.resolve({ status: 'busy' as const, retryOn: 'target' as const }),
+    reconcile: () => Promise.resolve('unknown' as const),
+    interrupt: () => Promise.resolve(),
+  };
+  const context = { service, host, requireCurrent: () => undefined };
+  await messageChild(context, 'turn-2', { chat, text: 'Rebase first.' });
+
+  assert.ok(during);
+  const reported = service.readRecord().intents.find(({ result }) => result === during?.reportId);
+  assert.deepEqual(reported?.destination, { answers: 'launch' });
+  assert.equal(awaitedDelivery(service.readRecord().intents, chat), undefined);
+});
+
+test("ask_user's answer reaches Home as an update and releases the commitment", async (t) => {
+  const { service } = await seeded(t);
+  const tools = homeToolHandlers({
+    service,
+    requireCurrent: () => undefined,
+    turn: () => ({ deliveryId: 'turn-1' }),
+  });
+  const ask = {
+    items: [
+      {
+        commitmentId: child.commitmentId,
+        question: 'Ship v2 today or wait for QA?',
+        options: ['Today', 'Wait'],
+        recommendation: 'Wait',
+      },
+    ],
+  };
+  const { decisionIds } = (await tools.ask_user(ask)) as { decisionIds: string[] };
+  assert.deepEqual(
+    ((await tools.ask_user(ask)) as { decisionIds: string[] }).decisionIds,
+    decisionIds,
+  );
+  assert.equal(service.snapshot().activity[0].status, 'needs-user');
+  const [open] = service.snapshot().decisions;
+  const decisions = new BotDecisions(service, interactions().port, 1);
+  const answered = await decisions.settle(
+    open.id,
+    open.revision,
+    { kind: 'option', option: 'Wait' },
+    'e1',
+  );
+  assert.equal(answered.state, 'approved');
+  assert.equal(service.snapshot().activity[0].status, 'running');
+  const [update] = service.readRecord().inbox;
+  assert.equal(update.source, 'decision');
+  assert.match(update.text, /answered .* "Ship v2 today or wait for QA\?": Wait/);
+});
+
+test('boot recovery settles messages and children from the store, and Home hears each once', async (t) => {
+  const stopped = '22222222-2222-4222-8222-222222222222';
+  const reported = '44444444-4444-4444-8444-444444444444';
+  const asker = '66666666-6666-4666-8666-666666666666';
+  const { directory } = await seeded(t, (intents) => {
+    intents.push(
+      {
+        actionId: 'launch-stopped',
+        fingerprint: 'f',
+        state: 'cancelled',
+        child: { ...child, appSessionId: stopped, kind: 'review', epoch: 1 },
+      },
+      {
+        actionId: 'chat_message:turn-1:abc',
+        fingerprint: 'abc',
+        state: 'queued',
+        destination: { chat, commitmentId: child.commitmentId, deliveryId: 'm1' },
+      },
+      {
+        actionId: 'launch-reported',
+        fingerprint: 'f',
+        state: 'delivered',
+        child: { ...child, appSessionId: reported, kind: 'review', manifest: botToolSet('reader') },
+      },
+      {
+        actionId: `child:${reported}:0:report:r`,
+        fingerprint: 'r',
+        state: 'delivered',
+        destination: { answers: 'launch-reported' },
+      },
+      {
+        actionId: 'chat_message:turn-1:def',
+        fingerprint: 'def',
+        state: 'queued',
+        destination: {
+          chat,
+          commitmentId: child.commitmentId,
+          deliveryId: 'm2',
+          questionId: 'q1',
+          native: true,
+        },
+      },
+      {
+        actionId: 'launch-asker',
+        fingerprint: 'f',
+        state: 'delivered',
+        child: { ...child, appSessionId: asker, kind: 'review', manifest: botToolSet('reader') },
+      },
+      { actionId: `child:${asker}:0:ask:a`, fingerprint: 'a', state: 'delivered' },
+    );
+  });
+
+  const closed: string[] = [];
+  const host: BotHomeHost = {
+    whenSessionsKnown: () => Promise.resolve(),
+    catalog: () => Promise.resolve([]),
+    canRunHome: () => Promise.resolve(false),
+    homeFolder: () => Promise.resolve(directory),
+    reserve: () => () => undefined,
+    exists: () => true,
+    isLive: (id) => id === stopped && !closed.includes(id),
+    create: () => assert.fail('Recovery never creates a chat'),
+    resume: () => Promise.resolve(),
+    stop: (id) => {
+      closed.push(id);
+      return Promise.resolve();
+    },
+    interrupt: () => Promise.resolve(),
+    deliver: () => assert.fail('Recovery never resends'),
+    reconcile: () => Promise.resolve('not-delivered'),
+  };
+  const boot = async () => {
+    const restored = await BotService.open(directory, () => undefined);
+    const runtime = new BotRuntime(restored, host, undefined, interactions().port);
+    t.after(() => runtime.stop());
+    await runtime.start();
+    return restored.readRecord();
+  };
+
+  const first = await boot();
+  assert.deepEqual(
+    first.intents
+      .filter(({ actionId }) => actionId.startsWith('chat_message'))
+      .map(({ state }) => state),
+    ['not-delivered', 'unknown'],
+  );
+  assert.deepEqual(closed, [stopped]);
+  assert.deepEqual(
+    first.inbox.map(({ key }) => key),
+    ['message:m1', 'message:m2', `restart:${chat}`, `restart:${asker}`],
+  );
+  assert.match(first.inbox[1].text, /may not have arrived/);
+  const second = await boot();
+  assert.equal(second.seq, first.seq);
+  assert.deepEqual(closed, [stopped]);
+
+  // Home heard the notices; a later boot does not raise them again.
+  await new BotStore(directory).save({ ...second, inbox: [] });
+  const third = await boot();
+  assert.deepEqual(third.inbox, []);
+});

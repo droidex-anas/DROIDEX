@@ -4,6 +4,8 @@ import type { BotToolHandler } from './botMcpServer.js';
 import type { BotService } from './BotService.js';
 import type { BotCommitment } from './botStore.js';
 import type { BotChildLauncher, ChildStartInput } from './childLaunch.js';
+import { messageChild, type ChildMessageContext, type ChildMessageInput } from './childMessages.js';
+import type { BotDecisions } from './decisions.js';
 
 // Home's tool handlers. Inputs arrive already checked against the declarations
 // in botMcpServer.ts; a handler checks authority and state, then acts through
@@ -12,6 +14,9 @@ import type { BotChildLauncher, ChildStartInput } from './childLaunch.js';
 export interface HomeToolContext {
   service: BotService;
   children?: BotChildLauncher;
+  /** Where chat_message delivers, and the decisions an answer must never settle. */
+  host?: ChildMessageContext['host'];
+  decisions?: BotDecisions;
   /** Throws when the calling segment is no longer Home's active one. */
   requireCurrent: () => void;
   /**
@@ -35,6 +40,10 @@ interface ItemSaveInput {
   expectedRevision?: number;
 }
 
+interface AskUserInput {
+  items: { commitmentId: string; question: string; options: string[]; recommendation: string }[];
+}
+
 interface ItemListInput {
   status?: string;
   since?: string;
@@ -51,7 +60,58 @@ export function homeToolHandlers(context: HomeToolContext): Record<string, BotTo
     chat_start: (input) => startChild(context, input as unknown as ChildStartInput),
     chat_list: (input) => Promise.resolve(listChildren(context, input.commitmentId)),
     chat_read: (input) => Promise.resolve(readChild(context, input.chat)),
+    chat_message: (input) => sendToChild(context, input as unknown as ChildMessageInput),
     chat_stop: (input) => stopChild(context, input.chat),
+    ask_user: (input) => askUser(context, input as unknown as AskUserInput),
+  };
+}
+
+async function sendToChild(context: HomeToolContext, input: ChildMessageInput) {
+  const { service, host, decisions, requireCurrent } = context;
+  requireCurrent();
+  const turn = context.turn();
+  if (!host || !turn) throw new Error('Message a child from an active Home turn.');
+  const requireTurn = () => {
+    requireCurrent();
+    if (context.turn()?.deliveryId !== turn.deliveryId)
+      throw new Error('The Home turn ended before the message was sent; nothing was sent.');
+  };
+  return messageChild(
+    { service, host, decisions, requireCurrent: requireTurn },
+    turn.deliveryId,
+    input,
+  );
+}
+
+/** Opens one decision per question; the user's answers come back to Home as inbox items. */
+async function askUser(context: HomeToolContext, input: AskUserInput) {
+  const { service, requireCurrent } = context;
+  requireCurrent();
+  const turn = context.turn();
+  if (!turn) throw new Error('Ask the user from an active Home turn.');
+  const decisionIds: string[] = [];
+  for (const { commitmentId, question, options, recommendation } of input.items) {
+    const commitment = service.peek(({ commitments }) =>
+      commitments.find((item) => item.commitmentId === commitmentId),
+    );
+    if (!commitment || CLOSED.has(commitment.status))
+      throw new Error(`Ask about an open commitment from item_list; ${commitmentId} is not one.`);
+    const digest = createHash('sha256')
+      .update(JSON.stringify([turn.deliveryId, commitmentId, question]))
+      .digest('hex');
+    const decision = await service.openDecision(
+      {
+        id: `d_${digest.slice(0, 32)}`,
+        commitmentId,
+        subject: { kind: 'user-choice', question, options, recommendation },
+      },
+      requireCurrent,
+    );
+    decisionIds.push(decision.id);
+  }
+  return {
+    decisionIds,
+    next: 'The answers arrive as updates; carry on with other work meanwhile.',
   };
 }
 

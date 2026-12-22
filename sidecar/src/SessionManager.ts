@@ -133,7 +133,7 @@ import {
 import { canOpenSessionInBackground, SessionRegistry } from './SessionRegistry.js';
 import { mergeModelCatalog } from './modelCatalog.js';
 import { SessionEventFlow, type NormalizedSideEffects } from './SessionEventFlow.js';
-import { SessionInteractions } from './SessionInteractions.js';
+import { SessionInteractions, type OwnerInteractions } from './SessionInteractions.js';
 import { SessionTimeline } from './SessionTimeline.js';
 import { SessionContext, type LiveOperationTarget } from './SessionContext.js';
 import {
@@ -2080,14 +2080,7 @@ export class SessionManager {
     return this.lifecycle.interrupt(appSessionId);
   }
 
-  get projectInteractions(): Pick<
-    SessionInteractions,
-    | 'pendingApprovals'
-    | 'respondToApproval'
-    | 'consumeProjectGrant'
-    | 'isProjectGate'
-    | 'onPermissionAnswered'
-  > {
+  get projectInteractions(): OwnerInteractions {
     return this.interactions;
   }
 
