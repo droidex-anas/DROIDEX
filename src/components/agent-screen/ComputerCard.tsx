@@ -1,6 +1,7 @@
 import type { TranscriptEvent } from '@droidex/protocol';
 import { callInFlight } from '../../lib/callInFlight';
 import { describeComputerUse } from '../../lib/computerUseTool';
+import { MacAppIcon } from '../MacAppIcon';
 import { ComputerScreen } from './ComputerScreen';
 import { ScreenCard } from './ScreenCard';
 
@@ -18,13 +19,23 @@ export function ComputerCard({
   ended: boolean;
 }) {
   const steps = events.flatMap((event) => stepOf(event) ?? []);
+  const app = steps.findLast((step) => step.app)?.app;
   const inFlight = working ? callInFlight(events) : undefined;
   const step = inFlight && stepOf(inFlight);
   const doing = step ? `${step.verbs[1]} ${step.app}`.trim() : 'Using an app on your Mac';
   return (
     <ScreenCard
-      title={steps.findLast(({ app }) => app)?.app ?? 'An app on your Mac'}
-      detail="Computer use"
+      title={app ?? 'An app on your Mac'}
+      detail={
+        <>
+          {app && (
+            <span className="mr-1.5">
+              <MacAppIcon app={{ name: app }} />
+            </span>
+          )}
+          Computer use
+        </>
+      }
       doing={inFlight ? doing : null}
       working={working}
       screen={ended ? undefined : <ComputerScreen events={events} working={working} />}

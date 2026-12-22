@@ -1,19 +1,18 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type {
   ComputerUseApp,
   ComputerUseAppsEvent,
   ComputerUseLevel,
   ComputerUseProposal,
 } from '@droidex/protocol';
-import { AppWindow, Plus } from '@droidex/icons';
+import { Plus } from '@droidex/icons';
 import { bridge } from '../../lib/bridge';
 import {
   dismissComputerUseProposal,
   listComputerUseApps,
   setComputerUseLevel,
 } from '../../lib/commands';
-import { macAppIcon } from '../../lib/desktop';
-import { AppIcon } from '../AppIcon';
+import { MacAppIcon } from '../MacAppIcon';
 import { SettingRow } from '../settingsKit';
 import { Button } from '../ui/Button';
 import { Card } from '../ui/Card';
@@ -185,9 +184,4 @@ function AddApp({ apps, onAdd }: { apps: OpenApp[]; onAdd: (app: OpenApp) => voi
       </Menu>
     </>
   );
-}
-
-function MacAppIcon({ app: { bundleId, name }, size }: { app: OpenApp; size?: number }) {
-  const read = useCallback(() => macAppIcon({ bundleId, name }), [bundleId, name]);
-  return <AppIcon id={bundleId} read={read} fallback={AppWindow} size={size} />;
 }
