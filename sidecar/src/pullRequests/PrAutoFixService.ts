@@ -81,13 +81,16 @@ export interface BotPrFeedbackBatch {
   consumed: BotPrWatchPollerState;
 }
 
+/** `stale-head`: GitHub no longer confirms the batch's head, so nothing was sent and the poll is stale. */
+export type BotPrFixReceipt = AutomationDeliveryReceipt | { status: 'stale-head' };
+
 export interface BotPrHost {
   verifyBinding: (watch: BotPrWatchRegistration, snapshot?: PrSnapshot) => Promise<boolean>;
   deliverFix: (
     watch: BotPrWatchRegistration,
     feedback: BotPrFeedbackBatch,
     current: () => boolean,
-  ) => Promise<AutomationDeliveryReceipt>;
+  ) => Promise<BotPrFixReceipt>;
   saveWatchState?: (watchId: string, state: BotPrWatchPollerState) => Promise<void> | void;
   clearPendingDelivery?: (watchId: string, head: string) => Promise<void> | void;
   onSignal: (signal: BotPrSignal, pollerState?: BotPrWatchPollerState) => Promise<void> | void;
@@ -1003,8 +1006,13 @@ export class PrAutoFixService {
         if (!this.botCurrent(state, signal)) return;
       }
 
-      await this.wakeBotChild(state, pr, requiredChecks, unresolved, signal);
+      const wake = await this.wakeBotChild(state, pr, requiredChecks, unresolved, signal);
       if (!this.botCurrent(state, signal)) return;
+      if (wake === 'stale-head') {
+        // This snapshot's head is superseded: signal nothing more from it and poll again now.
+        this.botPollRequested.add(reg.chat);
+        return;
+      }
 
       // Strict green checks: never green on empty rollup, missing/pending required checks, or failed reads.
       if (requiredChecks.status === 'passed') {
@@ -1097,7 +1105,7 @@ export class PrAutoFixService {
     requiredChecks: RequiredChecksEvaluation,
     unresolved: number,
     signal: AbortSignal,
-  ): Promise<void> {
+  ): Promise<'stale-head' | undefined> {
     const host = this.botHost;
     if (!host) return;
     if (state.deferredFeedback) {
@@ -1157,7 +1165,7 @@ export class PrAutoFixService {
       ...(state.lastGreenHead !== undefined && { lastGreenHead: state.lastGreenHead }),
     };
 
-    let receipt: AutomationDeliveryReceipt;
+    let receipt: BotPrFixReceipt;
     this.activeWakes.add(pr.url);
     try {
       receipt = await host.deliverFix(
@@ -1177,6 +1185,10 @@ export class PrAutoFixService {
         status: 'unavailable',
         error: error instanceof Error ? error.message : 'Could not deliver the PR fix prompt.',
       };
+    }
+    if (receipt.status === 'stale-head') {
+      this.activeWakes.delete(pr.url);
+      return 'stale-head';
     }
     if (receipt.status === 'busy' || receipt.status === 'cancelled') {
       this.activeWakes.delete(pr.url);

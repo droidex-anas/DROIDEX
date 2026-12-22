@@ -11,6 +11,7 @@ import { PrAutoFixStore } from '../pullRequests/prAutoFixStore.js';
 import { botToolSet } from './botMcpServer.js';
 import { BotRuntime, type BotHomeHost } from './BotRuntime.js';
 import { BotService } from './BotService.js';
+import { readControlledWorktreeRepo } from './childAllowList.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -285,7 +286,14 @@ export async function setupWatchHarness(t: TestContext, branch = 'bot/ship') {
   const f = fakeHost(progressed, {
     deliverSettle: () => deliverSettleFn?.() ?? Promise.resolve(),
   });
-  const runtime = new BotRuntime(service, f.host, undefined, undefined, prAutoFix);
+  let onReadRepo: (() => Promise<void> | void) | undefined;
+  const runtime = new BotRuntime(service, f.host, undefined, undefined, prAutoFix, {
+    readRepo: async (cwd, root) => {
+      const read = await readControlledWorktreeRepo(cwd, root);
+      await onReadRepo?.();
+      return read;
+    },
+  });
   holder.runtime = runtime;
   t.after(async () => {
     runtime.stop();
@@ -364,6 +372,9 @@ export async function setupWatchHarness(t: TestContext, branch = 'bot/ship') {
     },
     setOnViewPr: (fn: (() => Promise<void> | void) | undefined) => {
       onViewPr = fn;
+    },
+    setOnReadRepo: (fn: (() => Promise<void> | void) | undefined) => {
+      onReadRepo = fn;
     },
     setOnLimitsRead: (fn: (() => Promise<void> | void) | undefined) => {
       onLimitsRead = fn;

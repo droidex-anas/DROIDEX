@@ -3,6 +3,7 @@ import { canonicalPrUrl } from '@droidex/protocol';
 import type { AutomationDeliveryReceipt } from '../automations/types.js';
 import type {
   BotPrFeedbackBatch,
+  BotPrFixReceipt,
   BotPrHost,
   BotPrSignal,
   BotPrWatchPollerState,
@@ -22,6 +23,12 @@ import { checkChildWorkspace, requireChildDispatch } from './childLaunch.js';
 
 const COALESCE_MS = 500;
 const CLOSED_COMMITMENTS = new Set(['verified', 'failed', 'cancelled']);
+
+function findPrWatch(bot: BotRecord, watchId: string): BotPrWatch | undefined {
+  return bot.watches.find(
+    (item): item is BotPrWatch => item.kind === 'pr' && item.watchId === watchId,
+  );
+}
 
 /** Narrow interface satisfied directly by `PrAutoFixService` (single PR poller). */
 export interface BotPrWatchService {
@@ -586,20 +593,23 @@ export class BotWatches {
   ): Promise<boolean> {
     const bot = this.service.readRecord();
     const child = this.syncBindingValid(bot, reg);
-    if (!child) return false;
-    const watch = bot.watches.find(
-      (item): item is BotPrWatch => item.kind === 'pr' && item.watchId === reg.watchId,
-    );
-    if (!watch) return false;
+    const watch = findPrWatch(bot, reg.watchId);
+    if (!child || !watch) return false;
     const worktreeRepo = await this.readRepo(child.workspace.cwd, child.workspace.root);
     if (!worktreeRepo || worktreeRepo !== watch.repo) return false;
-    if (snapshot) {
-      const snapRepo = canonicalPrRepo(snapshot.url);
-      if (snapshot.number !== reg.prNumber || snapRepo !== watch.repo) return false;
-      if (snapshot.isCrossRepository === true || snapshot.headRepo !== watch.repo) return false;
-      if (snapshot.headRefName !== reg.branch) return false;
-    }
-    return true;
+    return !snapshot || this.snapshotMatches(reg, snapshot);
+  }
+
+  private snapshotMatches(reg: BotPrWatchRegistration, snapshot: PrSnapshot): boolean {
+    const watch = findPrWatch(this.service.readRecord(), reg.watchId);
+    return (
+      watch !== undefined &&
+      snapshot.number === reg.prNumber &&
+      canonicalPrRepo(snapshot.url) === watch.repo &&
+      snapshot.isCrossRepository !== true &&
+      snapshot.headRepo === watch.repo &&
+      snapshot.headRefName === reg.branch
+    );
   }
 
   private stableDeliveryId(bot: BotRecord, watchId: string, feedback: BotPrFeedbackBatch): string {
@@ -636,31 +646,34 @@ export class BotWatches {
     });
   }
 
-  /** True when the PR is still OPEN at `feedback.head` and the watch may still dispatch. */
-  private async headStillCurrent(
+  /**
+   * The last check before handover. Local checks run first, so GitHub's word that the
+   * PR is still OPEN at `feedback.head` is the final wait; nothing after it awaits.
+   */
+  private async headCheck(
     reg: BotPrWatchRegistration,
     feedback: BotPrFeedbackBatch,
     current: () => boolean,
-  ): Promise<boolean> {
-    if (!this.prAutoFix) return current();
-    const confirmed = await this.prAutoFix.confirmPrHead(reg.repoCwd, {
-      url: reg.prUrl,
-      number: reg.prNumber,
-      headRefOid: feedback.head,
-    });
-    return (
-      confirmed !== undefined &&
-      current() &&
-      (await this.verifyBinding(reg, confirmed)) &&
-      this.syncDispatchAllowed(this.service.readRecord(), reg) !== undefined
-    );
+  ): Promise<'current' | 'stale-head' | 'cancelled'> {
+    if (!current() || !(await this.verifyBinding(reg))) return 'cancelled';
+    if (this.prAutoFix) {
+      const confirmed = await this.prAutoFix.confirmPrHead(reg.repoCwd, {
+        url: reg.prUrl,
+        number: reg.prNumber,
+        headRefOid: feedback.head,
+      });
+      if (!confirmed) return 'stale-head';
+      if (!this.snapshotMatches(reg, confirmed)) return 'cancelled';
+    }
+    const allowed = current() && this.syncDispatchAllowed(this.service.readRecord(), reg);
+    return allowed ? 'current' : 'cancelled';
   }
 
   private async deliverFix(
     reg: BotPrWatchRegistration,
     feedback: BotPrFeedbackBatch,
     current: () => boolean,
-  ): Promise<AutomationDeliveryReceipt> {
+  ): Promise<BotPrFixReceipt> {
     if (!current() || !(await this.verifyBinding(reg))) return { status: 'cancelled' };
     let bot = this.service.readRecord();
     const existingWatch = bot.watches.find(
@@ -733,14 +746,17 @@ export class BotWatches {
     await this.persistDeliveryIntent(reg.watchId, deliveryId, 'queued', feedback);
 
     // Confirm the head after the intent write so a push during it cannot hand over stale work.
-    const receipt: AutomationDeliveryReceipt = (await this.headStillCurrent(reg, feedback, current))
-      ? await this.host.deliver(
-          reg.chat,
-          feedback.prompt,
-          () => current() && this.syncDispatchAllowed(this.service.readRecord(), reg) !== undefined,
-          deliveryId,
-        )
-      : { status: 'cancelled' };
+    const head = await this.headCheck(reg, feedback, current);
+    const receipt: AutomationDeliveryReceipt =
+      head === 'current'
+        ? await this.host.deliver(
+            reg.chat,
+            feedback.prompt,
+            () =>
+              current() && this.syncDispatchAllowed(this.service.readRecord(), reg) !== undefined,
+            deliveryId,
+          )
+        : { status: 'cancelled' };
     if (receipt.status === 'accepted' || receipt.status === 'unknown') {
       // Never convert a post-handover store write failure into unavailable: keep queued intent for reconciliation.
       try {
@@ -759,7 +775,7 @@ export class BotWatches {
     } catch (error) {
       console.error('Bot could not update PR watch pending delivery state', error);
     }
-    return receipt;
+    return head === 'stale-head' ? { status: 'stale-head' } : receipt;
   }
 
   private hasResumablePausedDelivery(bot: BotRecord): boolean {
