@@ -454,6 +454,12 @@ export class SessionManager {
     };
   }
 
+  /** The same as Droid lists it for the account now, which needs no open chat but may take seconds. */
+  async readAltCatalog(profile: DroidProfile) {
+    const { models, ...defaults } = await this.runtime.readLoginModels(profile);
+    return { ...defaults, models: mergeModelCatalog([...models]) };
+  }
+
   altModels(profile: DroidProfile): ModelInfo[] {
     const live = this.registry
       .liveSessionsSnapshot()

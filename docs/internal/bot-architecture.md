@@ -242,9 +242,10 @@ summary selects the scope in `claudeOptions`, `codexAutonomy` and
 `codexSession`, so a resumed review child is still read-only and a user cap
 still applies.
 
-Droid runs Home and read-only children; a Droid writer is refused, because
-Droid has no sandbox that keeps one inside its worktree
-(`providers/droid/droidBotContainment.ts`). Checked live on Droid 1.38.0:
+Droid runs Home and read-only children on Main and the Alt logins; a Droid
+writer is refused on every login, because Droid has no sandbox that keeps one
+inside its worktree (`providers/droid/droidBotContainment.ts`). Checked live on
+Droid 1.38.0:
 
 - **Startup config.** The Bot daemon runs with `FACTORY_REQUIRE_FOLDER_TRUST`
   and trusts no folder, so Droid itself skips the hooks, MCP servers, skills
@@ -263,15 +264,25 @@ Droid has no sandbox that keeps one inside its worktree
   Transcripts stay in the login's home (`FACTORY_SESSIONS_HOME`), where history
   reads them.
 - **Tools.** `restrictToolIds` names Read, Grep, Glob, LS and `mcp:droidex-bot`
-  on create and on every load. The daemon keeps the list with the session and
-  reports it back after a load. The list is by name because Droid's `read`
-  category also holds connector tools that write.
+  on create and on every load. Droid still includes its built-in `ToolSearch`
+  to discover deferred tools from that list. The daemon keeps the list with the
+  session and reports it back after a load. The list is by name because Droid's
+  `read` category also holds connector tools that write.
 - **Approval.** Autonomy is off, so every other step asks and
   `SessionInteractions` decides.
 
-The Droid Core model a login falls back to comes from its daemon
-(`DroidRuntime.readCoreModelId`), because the catalog carries no tier. An Alt
-login routes only on its own catalog, never on Main's.
+Checked again on Droid 1.39.0, on create and after a cold resume: a reader and
+a reviewer were offered no shell, edit or foreign MCP tool, while an
+uncontained writer at Medium wrote outside its worktree without asking.
+
+An Alt login routes only on its own models, default, Droid Core fallback and
+quota, never on Main's. Routing, and Customize for a newly chosen Alt model, ask
+a short-lived daemon on that login (`DroidRuntime.readLoginModels`); that opens
+no session and runs no turn. The answer is kept only while the stored login and
+its settings are unchanged. Models its organization turned off are left out, and
+so are the login's custom models, which a Bot home does not load; a Bot chat on
+Droid therefore compacts on its own model, not on the login's saved one. A login
+that cannot be read is skipped with the reason, and the others stay routable.
 
 OpenCode and Devin stay "not available to Bot" in Customize until the adapter
 slice proves each role's entry paths on the real adapter: built-in tools,

@@ -109,6 +109,7 @@ export function fakeHost(
       ]),
     canRunHome: () => Promise.resolve(true),
     homeFolder: () => Promise.resolve(tmpdir()),
+    readAltLogin: () => Promise.resolve({ readiness: 'unauthenticated', models: [] }),
     reserve: () => () => undefined,
     exists: (id) => exists.has(id),
     isResumable: (id) => exists.has(id),

@@ -10,6 +10,7 @@ import {
   type BotLogin,
   type BotSnapshot,
   type BotToolRole,
+  type DroidProfile,
   type ProviderKind,
   type ProviderStatus,
   type ServerEvent,
@@ -49,6 +50,7 @@ import {
   type BotInboxItem,
   type BotRecord,
 } from './botStore.js';
+import type { BotLoginAvailability } from './botRouter.js';
 import { BotTimer, nextBotDeadline } from './botTimers.js';
 import { homeToolHandlers } from './botTools.js';
 import { BotChildLauncher, checkChildWorkspace } from './childLaunch.js';
@@ -102,6 +104,8 @@ export interface BotHomeHost {
   resume: (appSessionId: string) => Promise<void>;
   /** This account's models and readiness, once its sign-in was checked; undefined when DROIDEX does not know the harness. */
   loginStatus: (login: BotLogin) => Promise<HomeLoginStatus | undefined>;
+  /** What a child could run on this Alt account, asked of Droid itself, or why it cannot be read. */
+  readAltLogin: (profile: DroidProfile) => Promise<BotLoginAvailability>;
   /** Moves an open chat to another model or effort; false when it closed before that applied. */
   updateSettings: (
     appSessionId: string,
@@ -156,6 +160,7 @@ export function sessionManagerHomeHost(manager: SessionManager): BotHomeHost {
       await manager.lifecycle.resume(id, true);
     },
     loginStatus: (login) => loginStatus(manager, login),
+    readAltLogin: (profile) => readAltLogin(manager, profile),
     updateSettings: (id, settings) => manager.setChatModel(id, settings),
     stop: async (id) => {
       try {
@@ -217,6 +222,25 @@ async function loginStatus(
   // Empty until a chat is open on this account. Main's models say nothing about what it offers.
   const { models, defaultModelId } = alt;
   return { readiness, models, ...(defaultModelId && { defaultModelId }) };
+}
+
+async function readAltLogin(
+  manager: SessionManager,
+  droidProfile: DroidProfile,
+): Promise<BotLoginAvailability> {
+  if (!enabledDroidProfiles().includes(droidProfile))
+    return { readiness: 'unauthenticated', models: [] };
+  try {
+    const { models, ...defaults } = await manager.readAltCatalog(droidProfile);
+    // A Bot chat opens on its own Factory home, which holds none of the login's custom models.
+    return {
+      readiness: 'ready',
+      ...defaults,
+      models: models.filter(({ isCustom }) => !isCustom),
+    };
+  } catch (error) {
+    return { readiness: 'error', models: [], message: errMsg(error) };
+  }
 }
 
 /** Bot's side of SessionInteractions: its children's open requests, answered on the user's or Bot's word. */

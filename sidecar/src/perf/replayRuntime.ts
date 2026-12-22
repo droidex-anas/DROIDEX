@@ -15,6 +15,7 @@ import type {
   CreateRuntimeSessionOptions,
   FactoryRuntime,
   FactorySession,
+  LoginModels,
   RuntimeHandlers,
   RuntimeStatus,
 } from '../DroidRuntime.js';
@@ -217,8 +218,8 @@ export class ReplayFactoryRuntime implements FactoryRuntime {
     return Promise.resolve(undefined);
   }
 
-  readCoreModelId(): Promise<string | undefined> {
-    return Promise.resolve(undefined);
+  readLoginModels(): Promise<LoginModels> {
+    return Promise.resolve({ models: [] });
   }
 
   processIdOf(): number | undefined {

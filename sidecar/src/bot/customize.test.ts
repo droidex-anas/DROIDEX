@@ -58,13 +58,17 @@ test('a pin is refused when no account that offers its model could launch that c
       { provider: 'claude', readiness: 'ready', models: [model('opus')] },
       { provider: 'droid', readiness: 'ready', models: [model('glm-5')] },
     ]);
-  host.host.loginStatus = () => Promise.resolve({ readiness: 'ready', models: [model('glm-5')] });
+  // No chat is open on Alt, so only the list routing reads says what it offers.
+  host.host.loginStatus = () => Promise.resolve({ readiness: 'ready', models: [] });
+  host.host.readAltLogin = () => Promise.resolve({ readiness: 'ready', models: [model('glm-5')] });
   const { revision, ...delegation } = service.snapshot().delegation;
   const alt = { provider: 'droid', droidProfile: 'alt' } as const;
+  const logins = [...delegation.logins, { login: alt, enabled: true }];
   const refused: Partial<BotDelegationUpdate>[] = [
     { pins: [{ kind: 'implement', modelId: 'opus' }] },
     { pins: [{ kind: 'review', login: alt, modelId: 'glm-5' }] },
-    { depthModels: [{ login: alt, depth: 'deep', modelId: 'glm-5' }] },
+    { logins, pins: [{ kind: 'implement', login: alt, modelId: 'glm-5' }] },
+    { logins, depthModels: [{ login: alt, depth: 'deep', modelId: 'opus' }] },
   ];
   for (const change of refused) {
     await assert.rejects(runtime.updateDelegation(revision, { ...delegation, ...change }), {
@@ -73,12 +77,23 @@ test('a pin is refused when no account that offers its model could launch that c
   }
   await runtime.updateDelegation(revision, {
     ...delegation,
-    logins: [...delegation.logins, { login: { provider: 'claude' }, enabled: true }],
+    logins: [...logins, { login: { provider: 'claude' }, enabled: true }],
     pins: [
       { kind: 'review', modelId: 'opus' },
+      { kind: 'investigate', login: alt, modelId: 'glm-5' },
       { kind: 'implement', modelId: 'gpt-5' },
     ],
+    depthModels: [{ login: alt, depth: 'deep', modelId: 'glm-5' }],
   });
+
+  // Once Alt cannot be read, only a new choice on it is refused, with the reason.
+  const message = 'The login has expired.';
+  host.host.readAltLogin = () => Promise.resolve({ readiness: 'error', models: [], message });
+  const { revision: next, ...saved } = service.snapshot().delegation;
+  const depthModels = [{ login: alt, depth: 'standard', modelId: 'glm-5' } as const];
+  await assert.rejects(runtime.updateDelegation(next, { ...saved, depthModels }), /has expired/);
+  await runtime.updateDelegation(next, { ...saved, quotaShare: 40 });
+  await runtime.updateDelegation(next + 1, { ...saved, logins: delegation.logins });
 });
 
 test('a new pin needs an account the same delegation lets Bot use, and a saved one never blocks turning it off', async (t) => {

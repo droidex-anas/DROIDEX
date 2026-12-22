@@ -37,6 +37,7 @@ import type {
   CreateRuntimeSessionOptions,
   FactoryRuntime,
   FactorySession,
+  LoginModels,
   RuntimeHandlers,
   RuntimeStatus,
 } from '../DroidRuntime.js';
@@ -535,8 +536,8 @@ export class FakeFactoryRuntime implements FactoryRuntime {
     return Promise.resolve(this.contextBreakdowns.get(session.sessionId));
   }
 
-  readCoreModelId(): Promise<string | undefined> {
-    return Promise.resolve(undefined);
+  readLoginModels(): Promise<LoginModels> {
+    return Promise.resolve({ models: [] });
   }
 
   processIdOf(session: FactorySession): number | undefined {
