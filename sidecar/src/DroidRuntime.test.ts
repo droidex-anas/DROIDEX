@@ -210,6 +210,7 @@ test('isolates concurrent Alt launches and resumes without charging the Main API
     daemon,
     `#!${process.execPath}\n
 const fs = require('node:fs');
+if (process.argv.includes('--version')) { console.log('1.39.0'); process.exit(0); }
 process.send({ type: 'factory.daemon.ready' });
 process.on('message', (raw) => {
   if (typeof raw !== 'string') return;
@@ -241,6 +242,14 @@ process.on('message', (raw) => {
   const result = launch ? {
     sessionId: request.params.sessionId ?? 'profile-' + process.pid,
     session: { messages: [] }, settings: { modelId: 'test-model', reasoningEffort: 'medium' },
+  } : request.method === 'daemon.get_default_settings' ? {
+    newSessionModelId: 'offered',
+    droidCoreModelFallback: 'offered',
+    availableModels: ['offered', 'turned-off'].map((id) => ({
+      id, displayName: process.env.HOME, shortDisplayName: String(process.pid), modelProvider: 'factory',
+      supportedReasoningEfforts: ['medium'], defaultReasoningEffort: 'medium',
+      ...(id === 'turned-off' && { disabled: true, disabledReason: 'Organization policy' }),
+    })),
   } : request.method === 'daemon.list_terminals' ? { terminals: [] } : { accepted: true };
   process.send(JSON.stringify({ jsonrpc: request.jsonrpc,
     factoryApiVersion: request.factoryApiVersion, type: 'response', id: request.id, result }));
@@ -251,10 +260,15 @@ process.on('message', (raw) => {
   const previous = {
     DROID_PATH: process.env.DROID_PATH,
     DROIDEX_ALT_HOME: process.env.DROIDEX_ALT_HOME,
+    DROIDEX_ALT2_HOME: process.env.DROIDEX_ALT2_HOME,
     FACTORY_API_KEY: process.env.FACTORY_API_KEY,
   };
   process.env.DROID_PATH = daemon;
   process.env.DROIDEX_ALT_HOME = altHome;
+  process.env.DROIDEX_ALT2_HOME = join(dir, 'alt2');
+  const expired = Buffer.from(JSON.stringify({ exp: 1 })).toString('base64url');
+  const expiredToken = `header.${expired}.signature`;
+  writeTestDroidLogin(join(dir, 'alt2'), expiredToken, 'alt2-org');
   process.env.FACTORY_API_KEY = 'test-inherited-key';
   const mainHome = process.env.HOME;
   const runtime = new DroidRuntime('test-main-key');
@@ -269,6 +283,10 @@ process.on('message', (raw) => {
     assert.equal(runtime.factoryApiKey(main), 'test-main-key');
     assert.equal(runtime.factoryApiKey(alt), undefined);
     sessions.push(await runtime.loadSession(alt.sessionId, { cwd: dir, droidProfile: 'alt' }));
+    await assert.rejects(
+      runtime.createSession({ cwd: dir, interactionMode: 'auto', droidProfile: 'alt2' }),
+      /login token has expired/,
+    );
     const launches = readFileSync(logPath, 'utf8')
       .trim()
       .split('\n')
@@ -312,6 +330,31 @@ process.on('message', (raw) => {
     assert.equal(mainLaunches[0]?.pid, mainLaunches[1]?.pid, 'Main sessions must share one daemon');
     assert.notEqual(mainLaunches[0]?.pid, altLaunches[0]?.pid, 'Main and Alt must stay isolated');
     assert.equal(mainLaunches[0]?.hasMainKey, true);
+
+    // Models come from a daemon of their own, kept until the stored login changes.
+    const { models, ...defaults } = await runtime.readLoginModels('alt');
+    assert.deepEqual(
+      models.map(({ id, displayName }) => [id, displayName]),
+      [['offered', altHome]],
+    );
+    assert.deepEqual(defaults, { defaultModelId: 'offered', defaultCoreModelId: 'offered' });
+    const listedBy = async () =>
+      Number((await runtime.readLoginModels('alt')).models[0]?.shortDisplayName);
+    const first = await listedBy();
+    assert.equal(first, Number(models[0]?.shortDisplayName));
+    assert.notEqual(first, altLaunches[0]?.pid);
+    writeTestDroidLogin(altHome, 'alt-cli-token', 'another-org');
+    const second = await listedBy();
+    assert.notEqual(second, first);
+    writeTestDroidLogin(altHome, expiredToken, 'another-org');
+    await assert.rejects(listedBy(), /login token has expired/);
+    await t.waitFor(
+      () => {
+        for (const pid of [first, second]) assert.throws(() => process.kill(pid, 0));
+      },
+      { timeout: 10_000 },
+    );
+    assert.ok(runtime.isProcessAlive(alt), 'The chat daemon must stay open');
     assert.equal(process.env.HOME, mainHome);
     assert.equal(process.env.FACTORY_API_KEY, 'test-inherited-key');
   } finally {

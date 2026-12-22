@@ -478,6 +478,8 @@ test('Bot Home and Bot child summaries pass the session codecs', () => {
       processes: {},
       persistence: { durable: true, hadUnflushedWork: false },
       interrupted: [],
+      approvals: [],
+      questions: [],
     },
   };
   assert.notEqual(serverWireMessage(snapshotMessage), null);

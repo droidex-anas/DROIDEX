@@ -146,8 +146,10 @@ async function home(
           : undefined,
       ),
     homeFolder: () => Promise.resolve('/bot-home'),
+    readAltLogin: () => Promise.resolve({ readiness: 'unauthenticated', models: [] }),
     reserve: () => () => undefined,
     exists: (id) => sessions.has(id),
+    isResumable: (id) => sessions.has(id),
     isLive: (id) => live.has(id),
     create: (_command, id, launch) => {
       runtime.serve(id, 'home');

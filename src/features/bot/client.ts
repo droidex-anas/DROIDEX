@@ -18,7 +18,8 @@ import type {
 } from '@droidex/protocol';
 import { botCommandSchema, botReplyTable } from '@droidex/protocol/wire';
 
-const DEFAULT_REQUEST_TIMEOUT_MS = 15_000;
+/** Opening Bot can wait for every sign-in check, and a new Alt model for Droid to start. */
+const DEFAULT_REQUEST_TIMEOUT_MS = 30_000;
 const MAX_STALLED_GAP_REFETCHES = 2;
 
 type BotBatch = Extract<BotServerEvent, { type: 'bot.batch' }>;

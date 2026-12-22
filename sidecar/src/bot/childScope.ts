@@ -12,21 +12,13 @@ export function runsChildRole(provider: ProviderKind, role: Exclude<BotToolRole,
   return provider === 'codex' || (role === 'reader' && ['claude', 'droid'].includes(provider));
 }
 
-/** Whether the launcher can start this role on this account. It opens each harness's default account only. */
-export function launchesChild(
-  { provider, droidProfile }: BotHomeSettings['login'],
-  role: Exclude<BotToolRole, 'home'>,
-): boolean {
-  return droidProfile === undefined && runsChildRole(provider, role);
-}
-
 /** Whether the launcher can start this role on this account and the delegation lets it. */
 export function mayLaunch(
   { logins }: Pick<BotRecord['delegation'], 'logins'>,
   role: Exclude<BotToolRole, 'home'>,
   login: BotHomeSettings['login'],
 ): boolean {
-  if (!launchesChild(login, role)) return false;
+  if (!runsChildRole(login.provider, role)) return false;
   return logins.some((grant) => grant.enabled && isDeepStrictEqual(grant.login, login));
 }
 

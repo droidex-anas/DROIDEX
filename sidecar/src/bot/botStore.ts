@@ -10,6 +10,7 @@ import {
   BOT_REMINDER_REPEATS,
   BOT_TIMELINE_KINDS,
   type BotDecisionView,
+  type ProviderKind,
 } from '@droidex/protocol';
 import {
   botActivityRowSchema,
@@ -189,6 +190,16 @@ export function activeChild(
 ): BotChildLaunch | undefined {
   const intent = bot.intents.find(({ child }) => child?.appSessionId === chat);
   return intent && isActiveChildIntent(intent) ? intent.child : undefined;
+}
+
+/** The harness a Home segment or a child was opened on, known even when its session or binding is gone. */
+export function chatProvider(
+  { segments, intents }: Pick<BotRecord, 'segments' | 'intents'>,
+  chat: string,
+): ProviderKind | undefined {
+  const segment = segments.find(({ appSessionId }) => appSessionId === chat);
+  const child = intents.find((intent) => intent.child?.appSessionId === chat)?.child;
+  return (segment?.login ?? child?.settings.login)?.provider;
 }
 
 /**

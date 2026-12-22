@@ -236,8 +236,14 @@ export async function runPrimaryTurn(
         },
       )) {
         // Only provider-backed events prove the runtime accepted the prompt;
-        // local adapter status notices before native output must not.
-        if (isProviderAck(normalized)) await acceptDelivery();
+        // local adapter status notices before native output must not. Droid can
+        // also hand a prompt back with an error and a result, so a receipted
+        // one waits for Droid to say it took the prompt.
+        const accepted =
+          deliveryId && providerSession.provider === 'droid'
+            ? normalized.promptTaken
+            : isProviderAck(normalized);
+        if (accepted) await acceptDelivery();
         if (!isCurrent()) {
           streamExit.early = true;
           break;

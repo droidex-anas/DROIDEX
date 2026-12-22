@@ -75,9 +75,7 @@ async function setup(t: TestContext) {
       run: h.ghRun,
     });
     holder.runtime = runtime;
-    t.after(() => {
-      runtime.stop();
-    });
+    h.runs.push({ runtime, service });
     await runtime.start();
     return {
       service,
@@ -129,6 +127,29 @@ test('Home hears once that a PR is ready, and that it merged, never while a requ
   assert.equal(h.watch()?.endedReason, 'merged');
 });
 
+test('a busy Home never hears that a PR is ready once that is no longer so', async (t) => {
+  const h = await setup(t);
+  h.github.checks();
+  await h.opened();
+  const turn = deferred<void>();
+  h.setDeliverSettle(() => turn.promise);
+  await h.runtime.send('What is next?');
+  await h.waitFor(() => h.host.delivered.some(({ prompt }) => prompt.includes('What is next?')));
+  h.github.checks(check('ci', 'SUCCESS'));
+  await h.prWatch.check();
+  await h.waitFor(() => h.events().length === 1);
+  h.github.push('bbbb2222');
+  await h.prWatch.check();
+  await h.waitFor(() => h.watch()?.lastHead === 'bbbb2222');
+  h.view.state = 'MERGED';
+  await h.prWatch.check();
+  await h.waitFor(() => h.watch()?.state === 'ended');
+  h.setDeliverSettle(undefined);
+  turn.resolve();
+  await h.waitFor(() => h.host.delivered.some(({ prompt }) => prompt.includes('was merged')));
+  assert.ok(!h.host.delivered.some(({ prompt }) => prompt.includes('ready to merge')));
+});
+
 test('a paused Bot holds a fix until the user resumes it', async (t) => {
   const h = await setup(t);
   await h.service.setPaused(true);
@@ -160,12 +181,9 @@ test('a push while the fix is on its way keeps the old head from the writer', as
   const h = await setup(t);
   await h.opened();
   h.github.checks(check('ci', 'FAILURE'));
-  let pushed = false;
-  h.setOnLimitsRead(async () => {
-    if (pushed) return;
-    pushed = true;
+  h.setOnLimitsRead(() => {
+    h.setOnLimitsRead(undefined);
     h.github.push('bbbb2222', check('ci', 'SUCCESS'));
-    await h.prWatch.check();
   });
   await h.prWatch.check();
   await h.waitFor(() => h.watch()?.lastHead === 'bbbb2222');

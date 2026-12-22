@@ -6,8 +6,10 @@ import {
   type BotHarnessOption,
   type BotLogin,
   type BotQuotaLine,
+  type DroidProfile,
   type ModelInfo,
   type ProviderKind,
+  type ProviderStatus,
   type ReasoningEffort,
 } from '@droidex/protocol';
 import { repositoryRoot } from '../gitWorktrees.js';
@@ -29,7 +31,7 @@ import {
   type BotHarnessView,
   type BotService,
 } from './BotService.js';
-import { childRole, launchesChild, mayLaunch, runsChildRole } from './childScope.js';
+import { childRole, mayLaunch, runsChildRole } from './childScope.js';
 
 // Customize (docs/internal/bot-architecture.md 5.5): what each harness offers
 // Bot, read from its owners each time, and the check a delegation passes before
@@ -37,6 +39,8 @@ import { childRole, launchesChild, mayLaunch, runsChildRole } from './childScope
 
 /** How long a login's usage may hold up Customize. One that takes longer shows as stale. */
 const QUOTA_READ_MS = 4_000;
+/** How long an Alt login may take to list its models before a save is refused, within the app's wait for an answer. */
+const ALT_READ_MS = 10_000;
 
 interface Account {
   login: BotLogin;
@@ -52,9 +56,9 @@ interface Harness {
 }
 
 async function readHarnesses(
-  host: Pick<BotHomeHost, 'catalog' | 'loginStatus' | 'canRunHome'>,
+  host: Pick<BotHomeHost, 'loginStatus' | 'canRunHome'>,
+  catalog: readonly ProviderStatus[],
 ): Promise<Harness[]> {
-  const catalog = await host.catalog();
   return Promise.all(
     catalog.map(async (status) => {
       const { provider, models } = status;
@@ -92,8 +96,9 @@ export interface HarnessReading {
 export async function readHarnessState(
   host: Parameters<typeof readHarnesses>[0],
   service: Pick<BotService, 'readQuota'>,
+  catalog: readonly ProviderStatus[],
 ): Promise<HarnessReading> {
-  const harnesses = await readHarnesses(host);
+  const harnesses = await readHarnesses(host, catalog);
   const connected = harnesses.flatMap(({ accounts }) => accounts.filter((item) => item.connected));
   const usage = await Promise.all(
     connected.map(async ({ login }) => ({
@@ -216,7 +221,7 @@ function invalid(message: string): BotMutationError {
 export async function checkDelegation(
   input: BotDelegationUpdate,
   current: Readonly<BotDelegation>,
-  host: Parameters<typeof readHarnesses>[0],
+  host: Pick<BotHomeHost, 'catalog' | 'loginStatus' | 'canRunHome' | 'readAltLogin'>,
 ): Promise<BotDelegationUpdate> {
   const { logins, pins, depthModels } = input;
   requireDistinct(
@@ -241,7 +246,7 @@ export async function checkDelegation(
     ...added(depthModels, current.depthModels).map((row) => ({ ...row, role: 'reader' as const })),
   ];
   for (const { login, role } of choices) {
-    if (login && !launchesChild(login, role))
+    if (login && !runsChildRole(login.provider, role))
       throw invalid(cannotRun(labelForLogin(login, false), role));
   }
   for (const { login, role } of newPins) {
@@ -249,8 +254,9 @@ export async function checkDelegation(
       throw invalid(`Let Bot use ${labelForLogin(login, false)} before pinning work to it.`);
   }
   if (choices.some(({ modelId }) => modelId !== undefined)) {
-    const accounts = (await readHarnesses(host)).flatMap((harness) => harness.accounts);
-    for (const choice of choices) requireOffered(accounts, choice, input);
+    const harnesses = await readHarnesses(host, await host.catalog());
+    const accounts = harnesses.flatMap((harness) => harness.accounts);
+    await Promise.all(choices.map((choice) => requireOffered(accounts, choice, input, host)));
   }
   const workspaces = await Promise.all(
     input.workspaces.map(async (path) =>
@@ -275,24 +281,49 @@ interface ModelChoice {
   role: ReturnType<typeof childRole>;
 }
 
-/** Refuses a model unless an account this delegation may use offers it. An account that lists none yet proves nothing. */
-function requireOffered(
+/**
+ * Refuses a model unless an account this delegation may use offers it. An Alt
+ * account answers with the list routing reads, and only when no other settles
+ * it. Any other account that lists none yet proves nothing.
+ */
+async function requireOffered(
   accounts: readonly Account[],
   { login, modelId, reasoningEffort: effort, role }: ModelChoice,
   delegation: BotDelegationUpdate,
-): void {
+  host: Pick<BotHomeHost, 'readAltLogin'>,
+): Promise<void> {
   if (!modelId) return;
   const matching = accounts.filter((item) =>
     login
       ? sameLogin(item.login, login)
       : item.connected && mayLaunch(delegation, role, item.login),
   );
-  if (matching.some(({ models }) => models.length === 0)) return;
-  const offered = matching.flatMap(({ models }) => models).filter(({ id }) => id === modelId);
-  if (offered.length === 0)
-    throw invalid(`${modelId} is not offered by an account Bot may use for a ${role}.`);
-  if (effort && !offered.some((model) => supportsEffort(model, effort)))
-    throw invalid(`${modelId} does not offer ${effort} reasoning.`);
+  const others = matching.filter((item) => !item.login.droidProfile);
+  if (others.some(({ models }) => models.length === 0)) return;
+  const offered = others.flatMap(({ models }) => models).filter(({ id }) => id === modelId);
+  const fits = () => offered.some((model) => !effort || supportsEffort(model, effort));
+  if (fits()) return;
+  const alts = await Promise.all(
+    matching.flatMap(({ login: alt }) =>
+      alt.droidProfile ? [readAlt(host, alt.droidProfile)] : [],
+    ),
+  );
+  offered.push(...alts.flatMap(({ models }) => models).filter(({ id }) => id === modelId));
+  if (fits()) return;
+  if (effort && offered.length > 0) throw invalid(`${modelId} does not offer ${effort} reasoning.`);
+  throw invalid(
+    alts.find(({ unread }) => unread)?.unread ??
+      `${modelId} is not offered by an account Bot may use for a ${role}.`,
+  );
+}
+
+async function readAlt(host: Pick<BotHomeHost, 'readAltLogin'>, droidProfile: DroidProfile) {
+  const { models, message } = (await within(host.readAltLogin(droidProfile), ALT_READ_MS)) ?? {
+    models: [],
+    message: 'Droid is still starting on it. Try again in a moment.',
+  };
+  const label = labelForLogin({ provider: 'droid', droidProfile }, true);
+  return { models, unread: message && `${label} is unavailable: ${message}` };
 }
 
 /** Children start from a granted checkout by its exact path, so it is saved as Git names it. */
