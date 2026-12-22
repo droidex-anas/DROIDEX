@@ -46,7 +46,7 @@ export function createBrowserMcpServer(
     if (!id) throw new Error('Browser tools are not attached to a live DROIDEX session yet.');
     return id;
   };
-  const { act, batch } = browserActs(manager, projectFolder);
+  const { step, batch } = browserActs(manager, projectFolder);
 
   // What browser_viewport says once a size is in place.
   async function useSize(size: BrowserViewportMode): Promise<string> {
@@ -112,7 +112,7 @@ export function createBrowserMcpServer(
         [
           'Read the page as a compact accessibility tree, one element per line, such as - button "Sign in" [ref=e3].',
           'Use the refs with browser_click, browser_hover, browser_fill, browser_type, browser_scroll and browser_inspect.',
-          'A ref stays valid while its element is on the page; after a navigation, read the page again.',
+          'A ref stays valid while its element is on the page. The answer to an action already tells what it changed there, with refs, so read again only after a navigation or for more.',
           'Ends with [Title · url]. Sensitive field values are masked.',
         ].join(' '),
         {
@@ -207,13 +207,13 @@ export function createBrowserMcpServer(
           'A click by ref is refused, naming the element in the way, when something covers it.',
         ].join(' '),
         clickShape,
-        safeTool(async (input) => said(await act.click(appSessionId(), input))),
+        safeTool(async (input) => step(appSessionId(), { action: 'click', ...input })),
       ),
       tool(
         'browser_hover',
         'Move the pointer over an element by ref or viewport x and y, to open menus or tooltips.',
         pointShape,
-        safeTool(async (input) => said(await act.hover(appSessionId(), input))),
+        safeTool(async (input) => step(appSessionId(), { action: 'hover', ...input })),
       ),
       tool(
         'browser_fill',
@@ -222,19 +222,19 @@ export function createBrowserMcpServer(
           'Frameworks see the change as typed input. To type into the focused element use browser_type; for keys, browser_press.',
         ].join(' '),
         fillShape,
-        safeTool(async (input) => said(await act.fill(appSessionId(), input))),
+        safeTool(async (input) => step(appSessionId(), { action: 'fill', ...input })),
       ),
       tool(
         'browser_type',
         'Type text into a field by ref, or into whatever has focus, and optionally press Enter after. The page gets it as text input, not a key event per character; for keys use browser_press.',
         typeShape,
-        safeTool(async (input) => said(await act.type(appSessionId(), input))),
+        safeTool(async (input) => step(appSessionId(), { action: 'type', ...input })),
       ),
       tool(
         'browser_press',
         'Press a key or chord on whatever has focus, such as Enter, Escape, Tab, ArrowDown, Shift+Tab or Meta+a.',
         pressShape,
-        safeTool(async (input) => said(await act.press(appSessionId(), input))),
+        safeTool(async (input) => step(appSessionId(), { action: 'press', ...input })),
       ),
       tool(
         'browser_viewport',
@@ -268,9 +268,9 @@ export function createBrowserMcpServer(
       ),
       tool(
         'browser_scroll',
-        'Scroll the page, or inside the element a ref names; a ref with no direction is only brought into view. Then read the page again to see what came into view.',
+        'Scroll the page, or inside the element a ref names; a ref with no direction is only brought into view. The answer tells what the page loaded.',
         scrollShape,
-        safeTool(async (input) => said(await act.scroll(appSessionId(), input))),
+        safeTool(async (input) => step(appSessionId(), { action: 'scroll', ...input })),
       ),
       tool(
         'browser_wait',
@@ -279,13 +279,13 @@ export function createBrowserMcpServer(
           'Checked again as the page changes, so it returns as soon as everything holds.',
         ].join(' '),
         waitShape,
-        safeTool(async (input) => said(await act.wait(appSessionId(), input))),
+        safeTool(async (input) => step(appSessionId(), { action: 'wait', ...input })),
       ),
       tool(
         'browser_batch',
         [
           `Run up to ${String(MAX_BATCH_STEPS)} actions in order in one call, such as filling a form, submitting it and waiting for the result.`,
-          'Each step is { action, ...the fields of browser_<action> }. It stops at the first step that fails and answers one line per step, then [Title · url].',
+          'Each step is { action, ...the fields of browser_<action> }. It stops at the first step that fails and answers one line per step, then what they changed on the page and [Title · url].',
         ].join(' '),
         {
           steps: z.array(stepSchema).min(1).max(MAX_BATCH_STEPS).describe('The actions, in order.'),

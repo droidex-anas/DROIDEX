@@ -60,6 +60,7 @@ export interface BrowserRuntime {
   readPage(options?: BrowserReadOptions): Promise<string>;
   readText(range?: BrowserTextRange): Promise<string>;
   find(query: string): Promise<{ text: string; matches: number }>;
+  changes(): Promise<string>;
   click(target: BrowserTarget, options?: BrowserClickOptions): Promise<BrowserActionResult>;
   hover(target: BrowserTarget): Promise<BrowserActionResult>;
   fill(ref: string, value: string, options?: BrowserFillOptions): Promise<BrowserActionResult>;
@@ -289,6 +290,12 @@ export class BrowserSessionManager {
 
   async find(appSessionId: string, query: string): Promise<string> {
     return (await this.requireSession(appSessionId).runtime.find(query)).text;
+  }
+
+  // What the page's text and controls show that they did not when the agent
+  // last looked.
+  async changes(appSessionId: string): Promise<string> {
+    return this.requireSession(appSessionId).runtime.changes();
   }
 
   // Checked in the desktop app, where the page is, until it holds or the

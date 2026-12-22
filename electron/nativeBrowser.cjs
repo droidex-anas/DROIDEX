@@ -95,6 +95,7 @@ function createNativeBrowserManager(options) {
     sendToRenderer: options.sendToRenderer,
     isWatched: (browserSessionId) => preview.isWatched(browserSessionId),
     findEntryForContents: findNativeBrowserEntryForWebContents,
+    isFetching: views.isFetching,
     nativeImage: options.nativeImage,
   });
 

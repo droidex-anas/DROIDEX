@@ -13,6 +13,7 @@ const ACTIONS = new Set([
   'readPage',
   'readText',
   'find',
+  'changes',
   'click',
   'hover',
   'fill',

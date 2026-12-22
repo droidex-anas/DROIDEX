@@ -99,6 +99,10 @@ export class NativeBrowserRuntime implements BrowserRuntime {
     return { text: result.text ?? '', matches: result.matches ?? 0 };
   }
 
+  async changes(): Promise<string> {
+    return this.textFrom(await this.send({ action: 'changes' }));
+  }
+
   async click(
     target: BrowserTarget,
     options: BrowserClickOptions = {},

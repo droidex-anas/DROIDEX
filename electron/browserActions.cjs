@@ -414,8 +414,8 @@ function createBrowserActions({
     });
   }
 
-  // The page after an action, with what the agent reads about it: what
-  // changed besides the action itself, then the [Title · url] footer.
+  // Where the page is after an action, with what the agent reads about it: what
+  // came up besides the action itself, then the [Title · url] footer.
   async function result(request, contents, entry, since, urlBefore = contents.getURL()) {
     const snapshot = await pageSnapshot(contents);
     const notes = [];

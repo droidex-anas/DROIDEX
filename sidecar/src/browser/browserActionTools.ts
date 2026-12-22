@@ -160,7 +160,7 @@ export function browserActs(
     },
   };
 
-  function runStep(id: string, step: Step): Promise<Did> {
+  function run(id: string, step: Step): Promise<Did> {
     switch (step.action) {
       case 'click':
         return act.click(id, step);
@@ -179,8 +179,20 @@ export function browserActs(
     }
   }
 
-  // Steps in order, until one fails; one line each, then the footer of the
-  // page the last one left.
+  // The answer to steps on the page: what they did, what that changed, and the
+  // footer. They happened even when the page can no longer be read.
+  async function withChanges(id: string, lines: string[], footer: string): Promise<string> {
+    const changes = await manager.changes(id).catch(() => '');
+    return [...lines, changes, footer].filter(Boolean).join('\n');
+  }
+
+  async function step(id: string, input: Step): Promise<string> {
+    const { done, outcome } = await run(id, input);
+    const { notes, footer } = partsOf(outcome);
+    return withChanges(id, [done, ...notes], footer);
+  }
+
+  // Steps in order, until one fails, with one line each.
   async function batch(id: string, steps: Step[]): Promise<string> {
     const lines: string[] = [];
     let footer = '';
@@ -190,11 +202,10 @@ export function browserActs(
       try {
         if (manager.state(id)?.browserSessionId !== browserSessionId)
           throw new Error('The browser was closed during the batch.');
-        const { done, outcome } = await runStep(id, step);
-        // An outcome's last line is its [Title · url] footer.
-        const notes = outcome.text.split('\n');
-        footer = notes.pop() ?? '';
-        lines.push(`${String(index + 1)}. ${[done, ...notes].join(' ')}`);
+        const { done, outcome } = await run(id, step);
+        const parts = partsOf(outcome);
+        footer = parts.footer;
+        lines.push(`${String(index + 1)}. ${[done, ...parts.notes].join(' ')}`);
       } catch (error) {
         const skipped = steps.length - index - 1;
         lines.push(`${String(index + 1)}. Failed: ${errorText(error)}`);
@@ -202,13 +213,19 @@ export function browserActs(
         break;
       }
     }
-    return [...lines, footer].filter(Boolean).join('\n');
+    return withChanges(id, lines, footer);
   }
 
-  return { act, batch };
+  return { step, batch };
 }
 
-// One line of what the action did, then what changed and the page footer.
+// An outcome's last line is its [Title · url] footer.
+function partsOf(outcome: BrowserOutcome): { notes: string[]; footer: string } {
+  const notes = outcome.text.split('\n');
+  return { footer: notes.pop() ?? '', notes };
+}
+
+// One line of what was done, then what came up and the page footer.
 export function said({ done, outcome }: Did): string {
   return `${done}\n${outcome.text}`;
 }
