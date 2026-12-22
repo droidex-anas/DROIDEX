@@ -602,6 +602,35 @@ test('a turn starting or settling reaches the journal the next run adopts from',
   }
 });
 
+test('a quit while startup still reopens chats keeps the ones it had not reached', async (t) => {
+  const { journal } = scratchJournal(t);
+  journal.write({
+    sessions: [runningIdentity('first'), runningIdentity('second')],
+    children: [],
+    processes: [],
+  });
+  let quitting = false;
+  const adoption: SessionAdoption = createAdoption(journal, {
+    isShutdownStarted: () => quitting,
+    lifecycle: {
+      resume: async () => {
+        quitting = true;
+        adoption.persistForQuit();
+        return undefined;
+      },
+      continueTurn: () => undefined,
+    },
+  });
+  await adoption.adopt();
+  assert.deepEqual(
+    journal.read().sessions.map(({ appSessionId, streaming }) => [appSessionId, streaming]),
+    [
+      ['first', true],
+      ['second', true],
+    ],
+  );
+});
+
 test('a journal another running sidecar owns is not reaped, adopted or overwritten', async (t) => {
   const { journal } = scratchJournal(t);
   const owned = {
@@ -680,7 +709,7 @@ test('a Project worker with an unsettled start is reopened but never continued o
   await adoption.adopt();
   assert.deepEqual(continued, []);
   assert.deepEqual(resumed, []);
-  assert.match(persisted[0]?.interruptReason ?? '', /never confirmed this worker started/);
+  assert.match(persisted[0]?.interruptReason ?? '', /has it wait for you or its lead/);
 });
 
 test('LiveRuntimeJournal strips command lines and writes with 0600 permissions', (t) => {

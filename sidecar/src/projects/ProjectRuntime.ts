@@ -91,6 +91,7 @@ type Manager = Pick<
   | 'chatGeneration'
   | 'answerQuestion'
   | 'whenSessionsKnown'
+  | 'turnsContinuedAtStart'
   | 'harnessLimits'
   | 'altCatalog'
   | 'projectInteractions'
@@ -106,6 +107,7 @@ type Worker = NonNullable<ReturnType<LeadToolPort['worker']>>;
 type Pending = Worker['pending'][number];
 type StartInput = Parameters<LeadToolPort['startWorker']>[0];
 type Bind = Parameters<LeadToolPort['startWorker']>[1];
+type FoundWorker = NonNullable<ReturnType<ProjectRuntime['findWorker']>>;
 type Answer = Parameters<LeadToolPort['answerWorker']>[2];
 
 /** What one lead turn was woken with, and what it posted. */
@@ -133,6 +135,8 @@ const SNIPPET_LIMIT = 300;
 export class ProjectRuntime implements LeadPort, ProjectSessionTools {
   private readonly queue: ProjectWakeQueue;
   private readonly defaultBranches = new Map<string, string | undefined>();
+  /** The workers' chats the last run left working, each until it takes a turn. */
+  private readonly leftWorking = new Set<string>();
   private readonly startingWorkers = new Set<string>();
   private readonly doneAutoFixes = new Map<
     string,
@@ -209,6 +213,7 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
       for (const task of this.projects.find(id)?.tasks ?? [])
         if (task.rescue && !this.sessions.isLive(task.rescue.appSessionId))
           await this.rescueEnded(id, task.id, task.rescue.appSessionId);
+      this.noteLeftWorking(id);
     }
     this.unsubscribeProjects = this.projects.onChange((projectId) => {
       this.releaseUnusedPorts(projectId);
@@ -216,6 +221,41 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
     });
     this.queue.start();
     for (const { id } of this.projects.list()) this.promoteQueuedWorkers(id);
+  }
+
+  /**
+   * Tells the lead about each worker the last run left working that has had no
+   * turn since. Boot adoption asks this runtime what may continue, so it runs
+   * once start() has settled.
+   */
+  async reportStoppedWorkers(): Promise<void> {
+    const continued = await this.manager.turnsContinuedAtStart();
+    await Promise.all(
+      [...this.leftWorking].map(async (appSessionId) => {
+        // One that could not start its turn settles too.
+        await continued.get(appSessionId);
+        const found = this.findWorker(appSessionId);
+        const isStopped = () => !this.closed && this.leftWorking.has(appSessionId);
+        if (found && isStopped())
+          await this.tellLeadOfSilence(
+            found,
+            'has had no turn running since DROIDEX restarted.',
+            isStopped,
+          );
+      }),
+    );
+  }
+
+  private noteLeftWorking(projectId: string): void {
+    const record = this.projects.find(projectId);
+    if (!record || record.archivedAt !== undefined) return;
+    for (const { appSessionId, state, pendingStart } of workersOf(record.tasks)) {
+      if (!appSessionId || state !== 'working' || pendingStart) continue;
+      // Its limit reset continues it.
+      if (record.wakes.some((wake) => wake.kind === 'time' && wake.resumes === appSessionId))
+        continue;
+      if (!this.sessions.get(appSessionId)?.streaming) this.leftWorking.add(appSessionId);
+    }
   }
 
   close(): void {
@@ -417,6 +457,7 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
   }
 
   private workerTurnStarted(appSessionId: string): void {
+    this.leftWorking.delete(appSessionId);
     const generation = this.manager.chatGeneration(appSessionId);
     if (!generation) return;
     const previous = this.workerTurns.get(appSessionId);
@@ -491,36 +532,43 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
       this.workerTurns.delete(appSessionId);
       return;
     }
-    const { projectId, taskId, worker } = found;
     const chars = Array.from(turn.lastText.replace(/\s+/g, ' ').trim());
     const snippet =
       chars.length > SNIPPET_LIMIT ? `…${chars.slice(1 - SNIPPET_LIMIT).join('')}` : chars.join('');
+    void this.tellLeadOfSilence(
+      found,
+      `ended its turn without calling report.${snippet ? ` Its last message: ${snippet}` : ''}`,
+      () =>
+        this.workerTurns.get(appSessionId) === turn &&
+        !turn.reportedOrInterrupted &&
+        this.manager.chatGeneration(appSessionId) === turn.generation &&
+        !this.hasPendingPrompt(appSessionId),
+    ).finally(() => {
+      if (this.workerTurns.get(appSessionId) === turn) this.workerTurns.delete(appSessionId);
+    });
+  }
+
+  private async tellLeadOfSilence(
+    { projectId, taskId, worker }: FoundWorker,
+    what: string,
+    isCurrent: () => boolean,
+  ): Promise<void> {
     const text = [
-      `${taskId} (${worker.id}, ${worker.label}, ${names[worker.harness]}) ended its turn without calling report.${snippet ? ` Its last message: ${snippet}` : ''}`,
+      `${taskId} (${worker.id}, ${worker.label}, ${names[worker.harness]}) ${what}`,
       'Check read_handoff or list_agents, or follow up with message_agent.',
     ].join('\n');
     const stale = new Error('The worker is no longer idle.');
-    const checkCurrent = () => {
-      if (
-        this.workerTurns.get(appSessionId) !== turn ||
-        turn.reportedOrInterrupted ||
-        this.manager.chatGeneration(appSessionId) !== turn.generation ||
-        this.hasPendingPrompt(appSessionId)
-      )
-        throw stale;
-    };
-    this.projects
-      .wakeForSilentWorker(projectId, taskId, worker, text, checkCurrent)
-      .catch((error: unknown) => {
-        if (error !== stale)
-          this.failed(
-            projectId,
-            `Could not tell the lead ${worker.id} went quiet: ${errorMessage(error)}`,
-          );
-      })
-      .finally(() => {
-        if (this.workerTurns.get(appSessionId) === turn) this.workerTurns.delete(appSessionId);
+    try {
+      await this.projects.wakeForSilentWorker(projectId, taskId, worker, text, () => {
+        if (!isCurrent()) throw stale;
       });
+    } catch (error) {
+      if (error !== stale)
+        this.failed(
+          projectId,
+          `Could not tell the lead ${worker.id} went quiet: ${errorMessage(error)}`,
+        );
+    }
   }
 
   private findWorker(appSessionId: string) {
@@ -1207,14 +1255,19 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
       .find(({ id }) => this.projects.find(id)?.lead.appSessionId === appSessionId)?.id;
   }
 
-  /** A worker whose start was never settled, or whose run ended, waits for the user, not for its turn to resume. */
+  /**
+   * Whether a turn the last run cut off may carry on. A worker that asked a
+   * question, whose start was never settled or whose run ended waits instead,
+   * and a rescue does not outlive the app.
+   */
   mayContinue(appSessionId: string, projectTools?: ProjectToolSet): Promise<boolean> {
     const worker = this.findWorker(appSessionId)?.worker;
-    return Promise.resolve(
-      worker
-        ? worker.state === 'working' && worker.pendingStart === undefined
-        : projectToolRole({ projectTools }) !== 'worker',
-    );
+    if (worker)
+      return Promise.resolve(
+        worker.state === 'working' && !worker.pendingStart && !worker.pendingQuestion,
+      );
+    const led = this.ledBy(appSessionId);
+    return Promise.resolve(led ? this.isActive(led) : !projectToolRole({ projectTools }));
   }
 
   refusedTurn(appSessionId: string, projectTools: ProjectToolSet): string | undefined {

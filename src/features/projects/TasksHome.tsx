@@ -18,6 +18,7 @@ import { Tooltip } from '../../components/ui/Tooltip';
 import { PROVIDER_LABELS } from '../providers/providerIdentity';
 import { OutputsShelf } from './OutputsShelf';
 import { ProjectAgentAvatar, ProjectAgentStack } from './ProjectAgentAvatar';
+import { workerIsRunning } from './projectActivity';
 import { workerAgent } from './projectNames';
 import { SENDING, SENT, taskStatus } from './statusWords';
 import {
@@ -97,7 +98,7 @@ export function TasksHome({
       <Group ref={needsYouRef} title="Needs you" testId="project-needs-you">
         {rows(groups.needsYou)}
       </Group>
-      <Group title="Running">{rows(groups.running)}</Group>
+      <Group title="In progress">{rows(groups.inProgress)}</Group>
       <Group title="Up next">{rows(groups.upNext)}</Group>
       {groups.done.length > 0 && (
         <section aria-label="Done" className="flex flex-col">
@@ -277,7 +278,9 @@ function useRowAction(
   onOpenWorker: (workerId: string) => void,
 ) {
   const answers = useAnswers();
-  const runner = task.workers.findLast((worker) => worker.state === 'working');
+  const runner = useStoreSelector((state) =>
+    task.workers.findLast((worker) => workerIsRunning(worker, state.sessions)),
+  );
   const activity = useStoreSelector((state) => {
     const id = runner?.appSessionId;
     return id && id in state.transcripts
@@ -286,7 +289,7 @@ function useRowAction(
   });
   if (need) {
     const { busy, sent } = answers.answering(need.key);
-    let status = taskStatus(task, need.waited);
+    let status = taskStatus(task, need.waited, runner);
     if (busy) status = SENDING;
     else if (sent) status = SENT;
     return {
@@ -298,7 +301,7 @@ function useRowAction(
     };
   }
   return {
-    status: taskStatus(task, undefined, activity),
+    status: taskStatus(task, undefined, runner, activity),
     open: current
       ? () => {
           onOpenWorker(current.id);

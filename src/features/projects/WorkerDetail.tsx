@@ -14,6 +14,7 @@ import {
   parseHandoff,
 } from './handoffFile';
 import { PanelSection, PanelText } from './PanelSection';
+import { workerIsRunning } from './projectActivity';
 import { readProjectFile } from './projectCommands';
 import { SessionFeed } from './SessionFeed';
 import { workerStatus } from './statusWords';
@@ -48,6 +49,7 @@ export function WorkerDetail({
     const sessions: Partial<AppState['sessions']> = state.sessions;
     return appSessionId ? sessions[appSessionId] : undefined;
   });
+  const takingTurn = useStoreSelector((state) => workerIsRunning(worker, state.sessions));
   // Only a running worker takes turns, a gated one included so its requests can
   // be answered here: a paused or queued one waits for a slot under the worker
   // cap, a finished one's checkout is the lead's to verify, and an archived
@@ -82,7 +84,7 @@ export function WorkerDetail({
     <div data-testid="project-worker-detail" className="flex min-h-0 flex-1 flex-col">
       <div className="flex min-w-0 shrink-0 flex-wrap items-center gap-x-2 gap-y-1 px-5 pb-1 text-caption text-muted">
         <StatusWithHarness
-          status={workerStatus(worker)}
+          status={workerStatus(worker, takingTurn)}
           provider={harness}
           modelId={session?.modelId ?? worker.modelId}
         />

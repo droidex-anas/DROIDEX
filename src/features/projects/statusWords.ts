@@ -56,12 +56,13 @@ export const SENT = working('Sent to the lead');
 
 /**
  * A task's sentence: what waits on the user first, then what its workers do.
- * `activity` is what its running worker is doing now, in the sidebar's words
- * ("Running npm test"), when its chat shows a step in flight.
+ * `runner` is its worker with a turn in flight, and `activity` what that worker
+ * does now, in the sidebar's words ("Running npm test").
  */
 export function taskStatus(
   task: ProjectTaskView,
   waited: Waited | undefined,
+  runner: ProjectWorkerView | undefined,
   activity?: string,
 ): StatusWords {
   if (waited) return waiting(WAITED[waited], WAITED_GLYPH[waited]);
@@ -70,9 +71,11 @@ export function taskStatus(
     case 'done':
       return quiet(task.resolvedSummary ?? 'Done', 'settled');
     case 'working': {
-      const runner = task.workers.findLast((worker) => worker.state === 'working');
-      const harness = runner ? ` on ${PROVIDER_LABELS[runner.harness]}` : '';
-      return working(`${activity ?? 'Working'}${harness}`);
+      const worker = runner ?? task.workers.findLast(({ state }) => state === 'working');
+      const harness = worker ? ` on ${PROVIDER_LABELS[worker.harness]}` : '';
+      return runner
+        ? working(`${activity ?? 'Working'}${harness}`)
+        : quiet(`Idle${harness}`, 'interrupted');
     }
     case 'queued':
       return quiet(QUEUED, 'queued');
@@ -88,10 +91,10 @@ export function taskStatus(
 }
 
 // The worker view names the harness beside it, so a working worker's words need not.
-export function workerStatus(worker: ProjectWorkerView): StatusWords {
+export function workerStatus(worker: ProjectWorkerView, running: boolean): StatusWords {
   switch (worker.state) {
     case 'working':
-      return working('Working');
+      return running ? working('Working') : quiet('Idle', 'interrupted');
     case 'waiting on you':
       return waiting('Waiting for you');
     case 'queued':

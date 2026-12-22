@@ -1753,13 +1753,13 @@ export class SessionLifecycle {
     if (liveSession.compacting || liveSession.autoCompacting) return false;
     if (liveSession.summary.sessionPurpose === 'mission-control') return true;
     if (liveSession.turn.streaming || liveSession.turn.pendingSends.length > 0) return true;
-    this.continueTurn(liveSession.summary.appSessionId, prompt, notice);
+    void this.continueTurn(liveSession.summary.appSessionId, prompt, notice);
     return true;
   }
 
   // A turn nobody typed: the chat never shows its prompt, only the notice if one is given.
-  continueTurn(appSessionId: string, prompt: string, notice?: string): void {
-    void this.driveInBackground(appSessionId, {
+  continueTurn(appSessionId: string, prompt: string, notice?: string): Promise<void> {
+    return this.driveInBackground(appSessionId, {
       ...sessionPrompt(prompt),
       appStarted: notice ? { notice } : {},
     });
