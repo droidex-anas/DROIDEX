@@ -1,0 +1,39 @@
+name: Set up Node
+description: Installs Node and the locked dependencies, reusing the last install of the same lockfiles.
+
+inputs:
+  root:
+    description: Install the root package.
+    default: 'true'
+  sidecar:
+    description: Install the sidecar package.
+    default: 'false'
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+      id: node
+      with:
+        node-version: '22'
+    - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+      id: root
+      if: inputs.root == 'true'
+      with:
+        path: node_modules
+        key: root-${{ runner.os }}-${{ runner.arch }}-${{ steps.node.outputs.node-version }}-${{ hashFiles('package-lock.json') }}
+    - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+      id: sidecar
+      if: inputs.sidecar == 'true'
+      with:
+        path: sidecar/node_modules
+        key: sidecar-${{ runner.os }}-${{ runner.arch }}-${{ steps.node.outputs.node-version }}-${{ hashFiles('sidecar/package-lock.json') }}
+    - if: inputs.root == 'true' && steps.root.outputs.cache-hit != 'true'
+      shell: bash
+      run: npm ci
+      env:
+        # No check here launches Electron, and its binary doubles the cache.
+        ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+    - if: inputs.sidecar == 'true' && steps.sidecar.outputs.cache-hit != 'true'
+      shell: bash
+      run: npm ci --prefix sidecar
