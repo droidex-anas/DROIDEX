@@ -1,4 +1,5 @@
 import './utilityParent.js';
+import { openedPullRequests } from './pullRequests/openedPullRequests.js';
 import { PrWatchService } from './pullRequests/PrWatchService.js';
 import { PrWatchStore } from './pullRequests/prWatchStore.js';
 import { existsSync } from 'node:fs';
@@ -239,11 +240,19 @@ const prWatch = new PrWatchService(new PrWatchStore(droidexUserDataDir()), {
     );
   },
 });
+const followOpened = openedPullRequests((appSessionId, prUrl) => {
+  // A Project shows its workers' PRs itself.
+  if (manager.sessionSummary(appSessionId)?.projectTools) return;
+  prWatch.set({ appSessionId, mode: 'notify', prUrl }).catch((error: unknown) => {
+    console.error(`Could not follow the PR a chat opened: ${errMsg(error)}`);
+  });
+});
 const secretsChannel = createSecretsChannel();
 manager = new SessionManager(
   (event) => {
     if (event.type === 'session.created') void usageSessions.queue([event.session.appSessionId]);
     manager.chatLaunches.observe(event);
+    if (event.type === 'event.appended') followOpened(event.event);
     if (event.type === 'session.updated' && !event.session.streaming)
       prWatch.available(event.session.appSessionId);
     whenProjectsOpen((runtime) => {
