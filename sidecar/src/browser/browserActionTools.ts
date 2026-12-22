@@ -40,9 +40,9 @@ export const clickShape = {
 };
 export const dragShape = {
   ...pointShape,
-  toRef: z.string().optional().describe('Ref of the element to drop on.'),
-  toX: z.number().optional().describe('Viewport x to drop at, when there is no toRef.'),
-  toY: z.number().optional().describe('Viewport y to drop at, when there is no toRef.'),
+  toRef: z.string().optional().describe('Ref of the element to drop on, when dragging a ref.'),
+  toX: z.number().optional().describe('Viewport x to drop at, when dragging from x and y.'),
+  toY: z.number().optional().describe('Viewport y to drop at, when dragging from x and y.'),
   ...confirmShape,
 };
 export const fillShape = {

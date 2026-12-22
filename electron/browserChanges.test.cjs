@@ -28,7 +28,7 @@ test('a step tells what is new, what came back and what went, and nothing it tol
       'New or changed on the page:',
       '- dialog "Edit item" [ref=e5]',
       '  - textbox "Title" [ref=e6]',
-      'Gone or hidden: main',
+      'Gone or hidden: main with button "Edit"',
     ].join('\n'),
   );
 

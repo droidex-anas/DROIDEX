@@ -64,22 +64,32 @@ function compare(seen, lines) {
     // Text has no ref of its own, so it goes by the element it is in.
     if (!line.ref) return Boolean(parent) && !seen.elements.get(parent)?.texts.has(line.text);
     const element = seen.elements.get(line.ref);
-    return element?.parent !== parent || !element.texts.has(line.text);
+    return !element || element.parent !== parent || !element.texts.has(line.text);
   };
   const fresh = lines.filter(isNew);
   const before = refsOf(seen.lines);
   const now = refsOf(lines);
-  const texts = new Set(lines.map(({ text }) => withoutRef(text)));
-  const back = outermost(lines, (line) => line.ref && !before.has(line.ref) && !isNew(line));
-  // One drawn again, with a new ref, has not gone.
-  const gone = outermost(
-    seen.lines,
-    (line) => line.ref && !now.has(line.ref) && !texts.has(withoutRef(line.text)),
+  const back = outermost(
+    parentOf,
+    lines,
+    (line) => line.ref && !before.has(line.ref) && !isNew(line),
   );
+  const texts = new Set(lines.map(({ text }) => text));
+  // One drawn again, with a new ref, has not gone.
+  const redrawn = new Set(
+    lines.filter(({ ref }) => ref && !before.has(ref)).map(({ text }) => withoutRef(text)),
+  );
+  // Text that gave way to other text shows as the new text.
+  const rewritten = new Set(fresh.map((line) => parentOf.get(line)?.ref));
+  const parentBefore = parentsOf(seen.lines);
+  const gone = outermost(parentBefore, seen.lines, (line) => {
+    if (line.ref) return !now.has(line.ref) && !redrawn.has(withoutRef(line.text));
+    return !texts.has(line.text) && !rewritten.has(parentBefore.get(line)?.ref);
+  });
   const parts = [
     fresh.length && ['New or changed on the page:', ...cut(shown(fresh, parentOf))].join('\n'),
     back.length && `Back on the page: ${named(back, ({ text }) => text)}`,
-    gone.length && `Gone or hidden: ${named(gone, ({ text }) => withoutRef(text))}`,
+    gone.length && `Gone or hidden: ${named(gone, (line) => nameOf(seen.lines, line))}`,
   ];
   return parts.filter(Boolean).join('\n') || NONE;
 }
@@ -114,8 +124,7 @@ function parentsOf(lines) {
 }
 
 // The lines that `matches`, without those inside another one that does.
-function outermost(lines, matches) {
-  const parentOf = parentsOf(lines);
+function outermost(parentOf, lines, matches) {
   const matching = new Set(lines.filter(matches));
   return [...matching].filter((line) => !matching.has(parentOf.get(line)));
 }
@@ -128,8 +137,16 @@ function withoutRef(text) {
   return text.replace(/ \[ref=e\d+\]/, '');
 }
 
-function named(lines, nameOf) {
-  const names = lines.slice(0, MAX_NAMED).map((line) => short(nameOf(line)).replace(/^- /, ''));
+// An element with no name of its own goes by the first thing inside it.
+function nameOf(lines, line) {
+  const name = withoutRef(line.text);
+  const inside = lines[lines.indexOf(line) + 1];
+  if (name.includes('"') || !(inside?.depth > line.depth)) return name;
+  return `${name} with ${withoutRef(inside.text).replace(/^- /, '')}`;
+}
+
+function named(lines, textOf) {
+  const names = lines.slice(0, MAX_NAMED).map((line) => short(textOf(line)).replace(/^- /, ''));
   const more = lines.length - names.length;
   return names.join(', ') + (more ? `, and ${more} more` : '');
 }
