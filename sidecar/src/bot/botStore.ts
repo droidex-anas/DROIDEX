@@ -13,6 +13,7 @@ import {
   type ProviderKind,
 } from '@droidex/protocol';
 import {
+  autonomySchema,
   botActivityRowSchema,
   botDecisionViewSchema,
   botFileRefSchema,
@@ -144,7 +145,17 @@ const childLaunchSchema = z
     route: z.union([z.literal('auto'), botHomeSettingsSchema]),
     brief: z.string(),
     doneWhen: z.string(),
+    /** What the chat last reported it runs on. */
     settings: botHomeSettingsSchema,
+    autonomy: autonomySchema,
+    /** Moves when Bot asks for a change and when the chat's settings change without it. */
+    settingsRevision: counter,
+    /** What Bot asked for and the chat does not run on yet. */
+    pending: z
+      .object({ settings: botHomeSettingsSchema, autonomy: autonomySchema })
+      .strict()
+      .optional(),
+    /** The pool its launch was admitted on. */
     pool: z.enum(['standard', 'core']).optional(),
     manifest: z.string(),
     workspaceGrant: z.string(),

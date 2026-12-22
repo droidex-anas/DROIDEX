@@ -43,6 +43,8 @@ const child = (
     brief: '',
     doneWhen: '',
     settings: { login: { provider: 'claude' }, modelId: 'opus' },
+    autonomy: 'off',
+    settingsRevision: 0,
     manifest: '',
     workspaceGrant,
     policyRevision: 0,

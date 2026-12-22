@@ -103,6 +103,8 @@ export function fakeHost(
         ? undefined
         : (await host.catalog()).find((status) => status.provider === provider),
     updateSettings: () => Promise.resolve(true),
+    setAutonomy: () => Promise.resolve(true),
+    summary: () => undefined,
     catalog: () =>
       Promise.resolve([
         {
@@ -146,14 +148,13 @@ export function fakeHost(
       return Promise.resolve();
     },
     interrupt: () => Promise.resolve(),
-    deliver: (id, prompt, isCurrent, deliveryId) => {
-      if (!isCurrent()) return Promise.resolve({ status: 'cancelled' });
+    deliver: async (id, prompt, isCurrent, deliveryId, prepare) => {
+      if (!isCurrent()) return { status: 'cancelled' };
+      const error = await prepare?.();
+      if (error) return { status: 'unavailable', error };
       delivered.push({ id, prompt: withoutClock(prompt), deliveryId });
       progressed();
-      return Promise.resolve({
-        status: 'accepted',
-        settled: options.deliverSettle?.() ?? Promise.resolve(),
-      });
+      return { status: 'accepted', settled: options.deliverSettle?.() ?? Promise.resolve() };
     },
     reconcile: options.reconcile ?? (() => Promise.resolve('not-delivered')),
   };
@@ -405,6 +406,8 @@ export async function setupWatchHarness(
         },
         base: { name: 'main', since: headSha.trim() },
         epoch: 1,
+        autonomy: 'off',
+        settingsRevision: 0,
         prompt: 'Work',
       },
       () => undefined,

@@ -8,6 +8,7 @@ import { UserStopError, type BotService } from './BotService.js';
 import type { BotChildLaunch, BotCommitment } from './botStore.js';
 import type { BotChildLauncher, ChildStartInput } from './childLaunch.js';
 import { messageChild, type ChildMessageContext, type ChildMessageInput } from './childMessages.js';
+import { updateChildSettings, type ChildSettingsInput } from './childSettings.js';
 import { listChildren, readChild, type ChildStatusHost } from './childStatus.js';
 import { ALLOW_REPLACEMENT } from './commitments.js';
 import type { BotDecisions } from './decisions.js';
@@ -98,6 +99,8 @@ export function homeToolHandlers(context: HomeToolContext): Record<string, BotTo
       return readChild(service, host, input.chat);
     },
     chat_message: (input) => sendToChild(context, input as unknown as ChildMessageInput),
+    chat_update_settings: (input, requireRuntime) =>
+      changeChildSettings(context, input as unknown as ChildSettingsInput, requireRuntime),
     chat_stop: (input) => stopChild(context, input.chat),
     route: (input, requireRuntime) =>
       routeChildWork(
@@ -311,6 +314,17 @@ async function askToReplace(
         ? 'The user stopped this child and did not allow a replacement. Start none.'
         : 'The user stopped this child, so no replacement started. Call chat_start again once they allow it.',
   };
+}
+
+async function changeChildSettings(
+  context: HomeToolContext,
+  input: ChildSettingsInput,
+  requireRuntime?: () => void,
+) {
+  const { service, children, host } = context;
+  if (!children || !host) throw new Error('Child controls are unavailable.');
+  const requireCurrent = itemTurn(context, requireRuntime);
+  return updateChildSettings({ service, children, host, requireCurrent }, input);
 }
 
 async function stopChild(context: HomeToolContext, chat: unknown) {

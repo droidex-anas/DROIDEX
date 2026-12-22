@@ -3,6 +3,7 @@ import type { BotHomeHost } from './BotRuntime.js';
 import type { BotChildLaunch, BotIntent, BotRecord } from './botStore.js';
 import { readCheckoutGit } from './childAllowList.js';
 import { openQuestion } from './childMessages.js';
+import { childSettingsView } from './childSettings.js';
 import { asked, decisionsOf } from './decisions.js';
 import { childState } from './views.js';
 import { reservedWorktree } from './workspaceFiles.js';
@@ -53,7 +54,7 @@ export async function readChild(service: BotService, host: ChildStatusHost, chat
 }
 
 function summary(bot: BotRecord, intent: BotIntent, child: BotChildLaunch, host: ChildStatusHost) {
-  const { appSessionId: chat, commitmentId, kind, settings, title, workspaceGrant } = child;
+  const { appSessionId: chat, commitmentId, kind, title, workspaceGrant } = child;
   return {
     chat,
     title,
@@ -62,7 +63,7 @@ function summary(bot: BotRecord, intent: BotIntent, child: BotChildLaunch, host:
     state: childState(bot, intent, chat, host.isWorking),
     delivery: intent.state,
     workspace: workspaceGrant,
-    settings,
+    ...childSettingsView(child),
     branch: child.workspace.branch,
   };
 }

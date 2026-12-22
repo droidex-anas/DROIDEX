@@ -463,6 +463,16 @@ The result lists up to five candidates with a reason each and the skipped
 logins with theirs. `chat_start` rechecks the candidate at admission. A
 running child never moves harness or login.
 
+`chat_update_settings` changes a child's model, effort or autonomy. Model and
+effort are one choice, checked by the same routing for the child's own login.
+A child that is open and idle takes the change at once. One that is mid-turn or
+closed keeps it, recorded, and takes it before its next message, on every
+harness: Claude Code changes a model only once the turn ends, Codex and Droid
+only for the next turn, and Codex stops a running turn to lower its autonomy.
+What the chat itself reports settles a change after a restart, and a model or
+effort the user or the harness chose there replaces the one Bot asked for. A
+Delegation edit withdraws a model or effort still waiting.
+
 ### 4.10 A quota stop line, with one admission path
 
 The beta promises a stop line, not a budget:
@@ -629,6 +639,7 @@ sidecar/src/bot/childLaunch.ts          launch intent, exact worktree, create, a
 sidecar/src/bot/childBase.ts            what a child starts from, and what the work it was given changed
 sidecar/src/bot/childStatus.ts          what Home reads of its children
 sidecar/src/bot/childSupervision.ts     a child that stopped without a word, a commitment that stands still
+sidecar/src/bot/childSettings.ts        a child's model, effort and autonomy after launch
 sidecar/src/bot/decisions.ts            typed decisions, settlement, grants, question routing
 sidecar/src/bot/homeSwitch.ts           in-place settings and cross-harness replacement
 sidecar/src/bot/botTools.ts             Home tool handlers
@@ -806,9 +817,9 @@ content hash differs from the one recorded.
 | `item_finish` | `{ id, revision, claims: [{ criterionId, evidenceId }], summary }` | `{ status: 'verified' }` or `{ status: 'unverified', missing, stale, notVerifiable }` |
 | `chat_start` | `{ commitmentId, brief, doneWhen, workspace, from?, kind, depth, route: candidate or 'auto' }` | `{ chat, harness, login, model, effort, role, branch?, startsAt, delivery }` or a refusal with the fresh ranking |
 | `chat_list` | `{ commitmentId? }` | owned chats with status |
-| `chat_read` | `{ chat }` | state, open question, decisions that wait for the user, last report, reply tail, settings, PR, and what Git says of its checkout now: head, commits, uncommitted files |
+| `chat_read` | `{ chat }` | state, open question, decisions that wait for the user, last report, reply tail, settings with `settingsRevision`, PR, and what Git says of its checkout now: head, commits, uncommitted files |
 | `chat_message` | `{ chat, text, questionId?, now? }` | `{ deliveryId, state }`; with `questionId`, `answered` or `stale` |
-| `chat_update_settings` | `{ chat, expectedRevision, model?, effort?, autonomy? }` | per field `applied`, `pending` or `rejected`; autonomy only lowers |
+| `chat_update_settings` | `{ chat, expectedRevision, model?, effort?, autonomy? }` | the settings, the new `settingsRevision`, and per field `applied`, `pending` (before its next message) or `rejected` with a reason; autonomy only lowers |
 | `chat_stop` | `{ chat }` | `{ stopped: true, epoch }` |
 | `route` | `{ commitmentId, kind, depth, prefer? }` | candidates and skipped logins (4.9) |
 | `pr_status` | `{ pr }` | head, required checks at that head, review decision, unresolved threads, mergeable, owner chat |

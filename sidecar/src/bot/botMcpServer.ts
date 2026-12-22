@@ -16,7 +16,7 @@ import {
   type PermissionKind,
   type ProviderKind,
 } from '@droidex/protocol';
-import { botLoginSchema, reasoningEffortSchema } from '@droidex/protocol/wire';
+import { autonomySchema, botLoginSchema, reasoningEffortSchema } from '@droidex/protocol/wire';
 
 import { normalizeMcpServerName, splitNamespacedTool } from '../automations/permissionPolicy.js';
 import { RawArgsMcpServer, toolInputFailure } from '../mcpToolUtils.js';
@@ -134,6 +134,17 @@ const HOME_TOOLS = [
       text: text(BOT_MESSAGE_LIMIT),
       questionId: text(128).optional(),
       now: z.boolean().optional().describe('Interrupt the running turn instead of queueing.'),
+    },
+  ),
+  declare(
+    'chat_update_settings',
+    "Change a running child's model, reasoning effort or autonomy on its own harness and login. Autonomy only lowers.",
+    {
+      chat,
+      expectedRevision: revision.describe('The settingsRevision from chat_read or chat_list.'),
+      model: text(200).optional().describe('A model ID its login offers.'),
+      effort: reasoningEffortSchema.optional(),
+      autonomy: autonomySchema.optional(),
     },
   ),
   declare('chat_stop', 'Stop a child chat. Its pending approvals expire.', { chat }),

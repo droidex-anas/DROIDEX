@@ -1,6 +1,10 @@
 import { readFile } from 'node:fs/promises';
 import type { AutomationDeliveryReceipt } from './automations/types.js';
-import type { LiveSession, SessionLifecycleDependencies } from './SessionLifecycle.js';
+import type {
+  LiveSession,
+  ScheduledTurnOptions,
+  SessionLifecycleDependencies,
+} from './SessionLifecycle.js';
 import { objectValue } from './values.js';
 
 export type DeliveryReconciliation = 'delivered' | 'not-delivered' | 'unknown';
@@ -11,6 +15,7 @@ interface DeliveryContext {
   /** Releases an idle runtime that is safe to release; false when none is. */
   makeRoom: (appSessionId: string) => Promise<boolean>;
   resume: (appSessionId: string) => Promise<LiveSession | undefined>;
+  prepare?: ScheduledTurnOptions['prepare'];
   stopCount?: (appSessionId: string) => number;
   start: (
     appSessionId: string,
@@ -138,6 +143,9 @@ export async function deliverScheduledMessage(
     return deliveryId ? { status: 'cancelled' } : { status: 'busy', retryOn: 'target' };
   if (!settingsApplied)
     return { status: 'unavailable', error: 'Could not apply the target session settings.' };
+  const unprepared = await context.prepare?.();
+  if (!current()) return refusal();
+  if (unprepared) return { status: 'unavailable', error: unprepared };
   if (isBusy(live, d)) return { status: 'busy', retryOn: 'target' };
   const wasStopped = () => stopped() || captured.turn.interrupting;
   return await dispatchTurn(

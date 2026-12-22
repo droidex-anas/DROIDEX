@@ -4,6 +4,7 @@ import test from 'node:test';
 import { BOT_TOOL_ROLES, botSessionMetadataValid } from '@droidex/protocol';
 import type { SdkMcpServer } from '@factory/droid-sdk/node';
 import { botToolSet, createBotMcpServer, startBotSessionMcp } from './botMcpServer.js';
+import { homeToolHandlers, type HomeToolContext } from './botTools.js';
 
 test('every Bot role launches with its own hashed tool set the session contract accepts', () => {
   const sets = BOT_TOOL_ROLES.map(botToolSet);
@@ -36,8 +37,10 @@ test('a Bot tool refuses extra fields, and one without a handler yet refuses wit
   assert.equal(await call('reader', 'chat_stop', { chat: 'child-1' }), undefined);
 });
 
-test('Home does not advertise child settings updates before it can apply them', () => {
-  assert.ok(!createBotMcpServer('home').tools.some(({ name }) => name === 'chat_update_settings'));
+test('Home is offered exactly the tools Bot can run for it', () => {
+  const offered = createBotMcpServer('home').tools.map(({ name }) => name);
+  const handled = Object.keys(homeToolHandlers({} as HomeToolContext));
+  assert.deepEqual(offered.sort(), handled.sort());
 });
 
 test('a Bot chat on Droid opens with the live Bot serving its role, never on an unproven harness', async () => {

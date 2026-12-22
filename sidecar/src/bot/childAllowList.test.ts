@@ -296,6 +296,8 @@ async function seededBot(
       route: 'auto',
       manifest: botToolSet(kind === 'implement' ? 'writer' : 'reader'),
       settings: { login: { provider: 'codex' }, modelId: 'gpt-5', reasoningEffort: 'medium' },
+      autonomy: 'medium',
+      settingsRevision: 0,
       workspace: {
         root: workspace.repo,
         cwd: workspace.worktree,

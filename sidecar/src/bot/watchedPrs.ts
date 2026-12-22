@@ -28,6 +28,7 @@ import {
 } from './botStore.js';
 import { checkChildWorkspace } from './childLaunch.js';
 import { deliver, handoversOf, receiptState, requireBinding } from './childMessages.js';
+import type { ChildSettingsHost } from './childSettings.js';
 import {
   activePrWatch,
   closePrWatch,
@@ -69,7 +70,7 @@ export class WatchedPrs {
 
   constructor(
     private readonly service: BotService,
-    private readonly host: Pick<BotHomeHost, 'deliver' | 'reconcile'>,
+    private readonly host: ChildSettingsHost & Pick<BotHomeHost, 'deliver' | 'reconcile'>,
     private readonly polls: Pick<PrWatchService, 'observe' | 'check'>,
     private readonly run: GhRunner,
     private readonly readRepo: ReadWorktreeRepo,
@@ -275,7 +276,7 @@ export class WatchedPrs {
     mayGo: () => boolean,
   ): Promise<void> {
     const { chat } = watch;
-    const receipt = await deliver(this.host, chat, prompt, mayGo, fix.deliveryId);
+    const receipt = await deliver(this.service, this.host, chat, prompt, mayGo, fix.deliveryId);
     const state = await receiptState(this.host, child, fix.deliveryId, receipt);
     if (receipt.status === 'accepted') {
       live.isFixing = true;

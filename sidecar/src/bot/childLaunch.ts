@@ -24,9 +24,11 @@ import type { BotHomeHost } from './BotRuntime.js';
 import { botToolSet } from './botMcpServer.js';
 import {
   admitRouteCandidate,
+  checkCandidatePolicy,
   explainAdmissionRefusal,
   labelForLogin,
   routeWork,
+  sameLogin,
   type BotLoginAvailability,
   type BotRouteInput,
 } from './botRouter.js';
@@ -229,6 +231,27 @@ export class BotChildLauncher {
     });
   }
 
+  /** The model and effort as routing would start this child on them now, or why it would not. */
+  async checkSettings(
+    { commitmentId, kind, depth }: BotChildLaunch,
+    requested: BotHomeSettings,
+    requireCurrent: () => void,
+  ): Promise<BotHomeSettings | string> {
+    const { login } = requested;
+    const { candidates, skipped } = await this.route(
+      { commitmentId, kind, depth, requested },
+      requireCurrent,
+    );
+    const candidate = candidates.at(0);
+    if (!candidate) {
+      const refused = skipped.find((entry) => sameLogin(entry.login, login));
+      return refused?.reason ?? 'Its login is unavailable.';
+    }
+    const { modelId, reasoningEffort } = candidate;
+    const refusal = this.service.peek((bot) => checkCandidatePolicy(kind, candidate, bot));
+    return refusal?.reason ?? { login, modelId, reasoningEffort };
+  }
+
   /** The Alt logins this work may use. Main's sign-in says nothing about theirs. */
   private async readAltLogins(
     droid: ProviderReadiness,
@@ -346,6 +369,8 @@ export class BotChildLauncher {
         doneWhen: input.doneWhen,
         ...(from !== undefined && { from }),
         base,
+        autonomy: input.kind === 'implement' ? 'medium' : 'off',
+        settingsRevision: 0,
         workspace,
         manifest: botToolSet(childRole(input.kind)),
         policyRevision: bot.delegation.revision,
@@ -595,7 +620,7 @@ export class BotChildLauncher {
         modelId: settings.modelId,
         reasoningEffort: settings.reasoningEffort,
         cwd: workspace.cwd,
-        autonomy: child.kind === 'implement' ? 'medium' : 'off',
+        autonomy: child.autonomy,
         interactionMode: 'auto',
         sessionPurpose: 'chat',
       },

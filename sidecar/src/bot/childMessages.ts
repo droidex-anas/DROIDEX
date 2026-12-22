@@ -8,6 +8,7 @@ import type { BotHomeHost } from './BotRuntime.js';
 import type { BotService } from './BotService.js';
 import { activeChild, chatProvider, type BotChildLaunch, type BotIntent } from './botStore.js';
 import { requireChildDispatch, requireChildScope } from './childScope.js';
+import { applyPendingSettings, type ChildSettingsHost } from './childSettings.js';
 import type { BotDecisions } from './decisions.js';
 
 // chat_message: Home's message to its child, recorded before the runtime gets
@@ -39,7 +40,7 @@ export interface ChildMessageInput {
 
 export interface ChildMessageContext {
   service: BotService;
-  host: Pick<BotHomeHost, 'deliver' | 'reconcile' | 'interrupt'>;
+  host: ChildSettingsHost & Pick<BotHomeHost, 'deliver' | 'reconcile' | 'interrupt'>;
   decisions?: BotDecisions;
   requireCurrent: () => void;
 }
@@ -200,13 +201,13 @@ export async function messageChild(
     const question = kind && ({ native: 'stale', ask: 'answered' } as const)[kind];
 
     const prompt = childMessage(text, questionId);
-    let receipt = await deliver(host, chat, prompt, isCurrent, deliveryId);
+    let receipt = await deliver(service, host, chat, prompt, isCurrent, deliveryId);
     if (receipt.status === 'busy' && input.now === true && isCurrent()) {
       // The turn being interrupted may report on its way out; that report answers the earlier message.
       started.delete(key.actionId);
       await host.interrupt(chat);
       started.add(key.actionId);
-      receipt = await deliver(host, chat, prompt, isCurrent, deliveryId);
+      receipt = await deliver(service, host, chat, prompt, isCurrent, deliveryId);
     }
     const state = await receiptState(host, child, deliveryId, receipt);
     // A message that surely did not arrive answers no report, even one sent while its receipt is saved.
@@ -218,6 +219,7 @@ export async function messageChild(
         question,
         `${chat} is mid-turn. Wait for its report, or send again with now: true.`,
       );
+    if (receipt.status === 'unavailable') return reply(state, question, receipt.error);
     return reply(state, question);
   } finally {
     started.delete(key.actionId);
@@ -237,15 +239,23 @@ async function answeredInPlace(
   );
 }
 
+/** Hands `chat` a prompt, once it runs on the settings Bot last asked for. */
 export async function deliver(
-  host: Pick<BotHomeHost, 'deliver'>,
+  service: BotService,
+  host: ChildSettingsHost & Pick<BotHomeHost, 'deliver'>,
   chat: string,
   prompt: string,
   isCurrent: () => boolean,
   deliveryId: string,
 ): Promise<AutomationDeliveryReceipt> {
   try {
-    return await host.deliver(chat, prompt, isCurrent, deliveryId);
+    return await host.deliver(chat, prompt, isCurrent, deliveryId, async () => {
+      const refusal = await applyPendingSettings(service, host, chat, isCurrent);
+      return (
+        refusal &&
+        `${chat} did not take the settings you asked for (${refusal}). It stays on what it runs on, so send again to go on with that.`
+      );
+    });
   } catch (error) {
     // A hand-over that throws may have reached the runtime, so its transcript decides.
     return { status: 'unknown', error: error instanceof Error ? error.message : String(error) };
