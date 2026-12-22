@@ -7,6 +7,8 @@ import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
 import type { ProjectEvent, ProjectView, ServerEvent } from '@droidex/protocol';
 
+import { git } from '../gitWorktrees.js';
+import { initWorktreeRepo } from '../testing/projectRuntimeFixture.js';
 import { createProjectCommandHandler } from './bridge.js';
 import { ProjectService } from './ProjectService.js';
 import { ProjectStore } from './projectStore.js';
@@ -113,6 +115,41 @@ test('a new Project gets a folder with TEAM.md and LEAD.md and is published', as
     ['LEAD.md', 'TEAM.md'],
   );
   assert.match((await p.read(project.id, 'LEAD.md')).content, /^# LEAD: Release\nstatus: planning/);
+});
+
+test('a Project in a Git repository runs on its own integration branch; another folder is used as it is', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'droidex-projects-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const repo = join(root, 'repo');
+  const plain = join(root, 'plain');
+  await mkdir(repo);
+  await mkdir(plain);
+  await initWorktreeRepo(repo);
+  const service = await ProjectService.open(join(root, 'projects'), () => undefined);
+  const create = (cwd: string) =>
+    service.create({ name: 'Release 2.4', goal: 'Ship it', cwd, lead: { provider: 'droid' } });
+
+  const first = await create(repo);
+  const second = await create(repo);
+  for (const [project, branch] of [
+    [first, 'integration/release-2.4'],
+    [second, 'integration/release-2.4-2'],
+  ] as const) {
+    assert.equal(service.find(project.id)?.integrationBranch, branch);
+    assert.notEqual(project.cwd, repo);
+    assert.equal(await git(project.cwd, ['branch', '--show-current']), branch);
+    assert.equal(
+      await git(project.cwd, ['rev-parse', 'HEAD']),
+      await git(repo, ['rev-parse', 'HEAD']),
+    );
+  }
+
+  const fromWorktree = await create(first.cwd);
+  assert.ok(!fromWorktree.cwd.startsWith(first.cwd), 'a worktree never sits inside another');
+
+  const outside = await create(plain);
+  assert.equal(outside.cwd, plain);
+  assert.equal(service.find(outside.id)?.integrationBranch, undefined);
 });
 
 test('the window reads the plan, messages the lead and answers what waits on the user', async (t) => {

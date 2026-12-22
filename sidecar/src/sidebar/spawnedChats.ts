@@ -254,7 +254,7 @@ async function cutWorktree(cwd: string, title: string, branch: string) {
         throw new Error(`worktree needs folder to be inside a Git repository; ${cwd} is not.`);
       case 'The project repository does not have a commit to branch from.':
         throw new Error(`The repository at ${cwd} has no commit to branch from.`);
-      case 'Too many branches already use this thread name.':
+      case 'Too many branches already use this name.':
         throw new Error('Too many branches already use this name. Pick another worktree name.');
       default:
         throw error;

@@ -120,6 +120,7 @@ const recordSchema = z
     name: text,
     goal: text,
     cwd: text,
+    integrationBranch: text.optional(),
     lead: z
       .object({
         provider: z.enum(PROVIDER_KINDS),

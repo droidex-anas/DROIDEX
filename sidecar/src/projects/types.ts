@@ -172,6 +172,8 @@ export interface ProjectRecord {
   /** The user's words, verbatim. */
   goal: string;
   cwd: string;
+  /** The branch `cwd` has checked out, which the Project's pull requests merge into. */
+  integrationBranch?: string;
   lead: ProjectLead;
   /** Replaced leads that had a chat, oldest first. */
   earlierLeads?: StartedLead[];
