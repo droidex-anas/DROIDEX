@@ -7,7 +7,9 @@ import { promisify } from 'node:util';
 import type { ServerEvent } from '@droidex/protocol';
 import { DroidErrorType } from '@factory/droid-sdk';
 
+import { droidexUserDataDir } from '../droidexPaths.js';
 import { git } from '../gitWorktrees.js';
+import { LiveRuntimeJournal, liveRuntimeJournalPath } from '../liveRuntimeJournal.js';
 import { deferred } from '../testing/deferred.js';
 import {
   assistantTextDelta,
@@ -19,7 +21,9 @@ import {
   initWorktreeRepo,
   projectRuntime,
   queuedWorker,
+  runningWorker,
 } from '../testing/projectRuntimeFixture.js';
+import { chatCommand } from '../testing/sessionManagerTestContext.js';
 import { createProjectCommandHandler } from './bridge.js';
 import { parsePlan } from './formats.js';
 import { createProjectMcpServer } from './projectMcpServer.js';
@@ -654,4 +658,59 @@ test('a failed lead leaves its workers running, queues their reports, and one ta
   assert.deepEqual(record().waiting, []);
   assert.deepEqual(record().inbox, []);
   assert.equal(worker('T1').state, 'working');
+});
+
+test('a normal quit keeps a worker’s unfinished turn for the next run, and no ordinary chat’s', async (t) => {
+  const { h, worker, appSessionId } = await runningWorker(t);
+  const journal = new LiveRuntimeJournal(liveRuntimeJournalPath(droidexUserDataDir()));
+  await h.create(chatCommand('ordinary', { cwd: h.home, goal: 'Say hello' }));
+  await h.waitForIdle();
+  const ordinary = h.manager.appSessionIds().find((id) => /provider/.test(id));
+  assert.ok(ordinary);
+  const ordinaryTurn = h.provider.deferNextStream(ordinary);
+  const workerTurn = worker.deferNextStream();
+  t.after(() => {
+    ordinaryTurn.resolve();
+    workerTurn.resolve();
+  });
+  for (const id of [appSessionId, ordinary])
+    void h.handle({ type: 'session.send', appSessionId: id, text: 'Keep working' });
+  await worker.waitForPrompts(2);
+  await h.provider.waitForPrompts(ordinary, 2);
+  await h.shutdown();
+  assert.deepEqual(
+    journal.read().sessions.map((session) => [session.appSessionId, session.streaming]),
+    [[appSessionId, true]],
+  );
+});
+
+test('after a restart the lead hears of a working worker with no turn, unless its limit reset continues it', async (t) => {
+  const worker = (id: string, appSessionId: string) => ({
+    id,
+    label: 'builder',
+    harness: 'droid' as const,
+    state: 'working' as const,
+    appSessionId,
+  });
+  const { h, runtime, projects, id, historyLoaded } = await projectRuntime([
+    { id: 'T1', title: 'Add the entry', state: 'working', workers: [worker('W1', 'cut-off')] },
+    { id: 'T2', title: 'Test the entry', state: 'working', workers: [worker('W2', 'limited')] },
+  ]);
+  t.after(async () => {
+    runtime.close();
+    await h.dispose();
+  });
+  await projects.setWake(id, {
+    kind: 'time',
+    at: Date.now() + 3_600_000,
+    note: 'The limit resets.',
+    resumes: 'limited',
+  });
+  historyLoaded.resolve();
+  await runtime.start();
+  await runtime.reportStoppedWorkers();
+  assert.deepEqual(
+    projects.leadRecord(id).inbox.map(({ text }) => text.split('\n')[0]),
+    ['T1 (W1, builder, Droid) has had no turn running since DROIDEX restarted.'],
+  );
 });
