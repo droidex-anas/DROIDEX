@@ -266,38 +266,27 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
 
   /** An archived Project's agents stop. Their chats stay. */
   async archive(projectId: string, archived: boolean): Promise<ProjectView> {
-    const agents = this.agentChats(projectId);
     const view = await this.projects.archive(projectId, archived);
-    if (archived) this.stopAgents(projectId, agents);
+    if (archived) this.stopAgents(projectId);
     return view;
   }
 
-  /** A deleted Project's agents stop. Their chats stay. */
+  /** Archived first, so its agents stop and no other can join it meanwhile. Their chats stay. */
   async delete(projectId: string): Promise<void> {
-    const agents = this.agentChats(projectId);
-    try {
-      await this.projects.delete(projectId);
-    } finally {
-      // The Project is gone even when its folder could not be removed.
-      if (!this.projects.find(projectId)) this.stopAgents(projectId, agents);
-    }
+    await this.archive(projectId, true);
+    await this.projects.delete(projectId);
   }
 
-  private agentChats(projectId: string): string[] {
+  private stopAgents(projectId: string): void {
     const record = this.projects.find(projectId);
-    if (!record) return [];
-    return [
-      record.lead.appSessionId,
-      ...record.tasks.flatMap(({ workers, rescue }) => [
-        ...workers.map((worker) => worker.appSessionId),
-        rescue?.appSessionId,
-      ]),
-    ].filter((appSessionId) => appSessionId !== undefined);
-  }
-
-  private stopAgents(projectId: string, appSessionIds: string[]): void {
-    for (const appSessionId of appSessionIds)
-      if (this.sessions.isLive(appSessionId)) this.stopAgent(projectId, appSessionId);
+    if (!record) return;
+    const chats = [
+      record.lead,
+      ...record.tasks.flatMap(({ workers, rescue }) => (rescue ? [...workers, rescue] : workers)),
+    ];
+    for (const { appSessionId } of chats)
+      if (appSessionId && this.sessions.isLive(appSessionId))
+        this.stopAgent(projectId, appSessionId);
   }
 
   private stopAgent(projectId: string, appSessionId: string): void {
