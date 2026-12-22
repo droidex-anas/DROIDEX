@@ -124,7 +124,10 @@ export function childToolHandlers(context: ChildToolContext): Record<string, Bot
         artifacts,
         answering?.actionId,
       ]);
-      const files = (artifacts ?? []).flatMap((artifact) => worktreeFile(child, artifact));
+      const files =
+        artifacts?.length && reservedWorktree(child) === 'available'
+          ? artifacts.flatMap((artifact) => worktreeFile(child, artifact))
+          : [];
       const reportId = await queue(context, text, key, requireCurrent, {
         record: (draft, at) => {
           const event = { commitmentId, at, chat, kind: 'report' as const, text: summary };
@@ -240,7 +243,6 @@ async function queue(
 /** A reported artifact that is a file in the child's worktree. Anything else stays a claim in the report. */
 function worktreeFile(child: BotChildLaunch, artifact: string): WorkspaceFile[] {
   const { cwd } = child.workspace;
-  if (reservedWorktree(child) !== 'available') return [];
   try {
     return [readWorkspaceFile(resolve(cwd, artifact), cwd)];
   } catch {

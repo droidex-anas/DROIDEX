@@ -83,7 +83,7 @@ function hasUnsafeGitGhEnv(env: Readonly<Record<string, unknown>> = process.env)
 }
 
 /** Clean process env for verifying git worktree/remote identity without ambient GIT_* overrides. */
-function controlledGitEnv(): NodeJS.ProcessEnv {
+export function controlledGitEnv(): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = {};
   for (const [key, value] of Object.entries(process.env)) {
     if (value !== undefined && !STRIPPED_GIT_ENV_VARS.has(key)) env[key] = value;

@@ -203,7 +203,14 @@ test('only the user’s own answer lets another child take the role of one they 
   const allowed = await start();
   assert.notEqual(allowed, kept);
   await assert.rejects(replace(), /has not allowed a replacement/);
+
+  // Until the user answers, further messages lead to that same question, so one answer unblocks the work.
+  sourceMessageId = 'm_latest';
+  assert.deepEqual(await Promise.all([start(), start()]), [allowed, allowed]);
+  assert.equal(commitment(service).status, 'needs-user');
   await answer(allowed, 'Allow a replacement');
+  assert.equal(commitment(service).blocker, undefined);
+  assert.notEqual(commitment(service).status, 'needs-user');
   await replace();
 
   // That answer was about the first stop only.

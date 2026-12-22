@@ -1063,7 +1063,14 @@ export class BotService {
       if (policyRevision !== undefined && policyRevision !== draft.policyRevision) {
         throw new BotMutationError('stale', 'Bot policy changed. Request the permission again.');
       }
-      const existing = draft.decisions.find((item) => item.id === id);
+      const existing = draft.decisions.find(
+        (item) =>
+          item.id === id ||
+          // One unanswered question about a stopped child is enough, whichever message led to it.
+          (replaces !== undefined &&
+            item.replaces === replaces &&
+            awaitsUser(item, draft.policyRevision)),
+      );
       if (existing) {
         if (
           requireCurrent &&

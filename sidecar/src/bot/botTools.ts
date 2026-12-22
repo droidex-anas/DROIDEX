@@ -190,7 +190,11 @@ async function startChild(context: HomeToolContext, input: ChildStartInput) {
   }
 }
 
-/** Asks the user, at most once per message of theirs, whether another child may take the place of one they stopped. */
+/**
+ * Asks the user whether another child may take the place of one they stopped.
+ * A question they have not answered is reused. An answered one stands for the
+ * message that opened it, so a later message can lead to another.
+ */
 async function askToReplace(
   { service }: HomeToolContext,
   { appSessionId: chat, commitmentId, title }: BotChildLaunch,

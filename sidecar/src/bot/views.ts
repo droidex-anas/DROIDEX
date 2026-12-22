@@ -17,6 +17,7 @@ import {
   decisionView,
   isActiveChildIntent,
   isOpenCommitment,
+  type BotChildLaunch,
   type BotCommitment,
   type BotIntent,
   type BotOutput,
@@ -223,6 +224,13 @@ function pullRequests(bot: Bot, commitmentId: string): PullRequest[] {
 
 /** Everything Bot recorded, the newest first, and whether each can still be opened. */
 export function fileRows(bot: Bot, library: FileLibrary | undefined): BotFileRow[] {
+  // A child's outputs share its worktree, and checking that may run Git, so it is checked once.
+  const checked = new Map<BotChildLaunch, BotFileRow['availability']>();
+  const worktreeState = (child: BotChildLaunch) => {
+    const state = checked.get(child) ?? reservedWorktree(child);
+    checked.set(child, state);
+    return state;
+  };
   return bot.outputs
     .map((output) => ({
       ref: output.ref,
@@ -230,7 +238,7 @@ export function fileRows(bot: Bot, library: FileLibrary | undefined): BotFileRow
       commitmentId: output.commitmentId,
       ...(output.chat && { chat: output.chat }),
       createdAt: output.createdAt,
-      availability: locate(bot, output, library).availability,
+      availability: locate(bot, output, library, worktreeState).availability,
     }))
     .sort((left, right) => right.createdAt - left.createdAt);
 }
@@ -261,6 +269,7 @@ function locate(
   bot: Bot,
   { ref, chat }: BotOutput,
   library: FileLibrary | undefined,
+  worktreeState: (child: BotChildLaunch) => BotFileRow['availability'] = reservedWorktree,
 ): { availability: BotFileRow['availability']; file?: { path: string; cwd: string } } {
   if (ref.kind === 'library') {
     return { availability: inLibrary(library, ref) ? 'available' : 'missing' };
@@ -268,7 +277,7 @@ function locate(
   const child = bot.intents.find((intent) => intent.child?.appSessionId === chat)?.child;
   if (!child || !bot.delegation.workspaces.includes(child.workspaceGrant))
     return { availability: 'revoked' };
-  const worktree = reservedWorktree(child);
+  const worktree = worktreeState(child);
   if (worktree !== 'available') return { availability: worktree };
   try {
     const { cwd } = child.workspace;

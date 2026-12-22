@@ -1,11 +1,18 @@
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
+import type { BotFileRow } from '@droidex/protocol';
 import { resolveAndReadAllowedArtifactPath } from '../library/librarySourcePath.js';
 import type { BotChildLaunch } from './botStore.js';
+import { controlledGitEnv } from './childAllowList.js';
 
 // The files a child leaves in its worktree. They are listed inside a store
-// commit, so everything here is synchronous and starts no Git process.
+// commit, so everything here is synchronous, and only a reftable repository
+// needs a Git process.
+
+/** What HEAD holds in a reftable repository, whose real HEAD only Git can read. */
+const REFTABLE_HEAD = 'ref: refs/heads/.invalid';
 
 /**
  * Whether the child's worktree is still the one reserved for it: the granted
@@ -16,7 +23,7 @@ import type { BotChildLaunch } from './botStore.js';
 export function reservedWorktree({
   workspaceGrant,
   workspace: { root, cwd, branch },
-}: Pick<BotChildLaunch, 'workspaceGrant' | 'workspace'>): 'available' | 'missing' | 'revoked' {
+}: Pick<BotChildLaunch, 'workspaceGrant' | 'workspace'>): BotFileRow['availability'] {
   if (!existsSync(cwd)) return 'missing';
   try {
     const inPlace =
@@ -34,8 +41,21 @@ function isRegisteredWorktree(root: string, cwd: string, branch: string): boolea
   return (
     registered === join(cwd, '.git') &&
     dirname(entry) === join(commonDirectory(root), 'worktrees') &&
-    readFileSync(join(entry, 'HEAD'), 'utf8').trim() === `ref: refs/heads/${branch}`
+    checkedOutRef(entry) === `refs/heads/${branch}`
   );
+}
+
+/** The branch ref a worktree's entry has checked out. A detached HEAD names none, and throws or gives a commit. */
+function checkedOutRef(entry: string): string {
+  const head = readFileSync(join(entry, 'HEAD'), 'utf8').trim();
+  if (head !== REFTABLE_HEAD) return head.replace(/^ref: /, '');
+  return execFileSync('git', ['--git-dir', entry, 'symbolic-ref', '--quiet', 'HEAD'], {
+    encoding: 'utf8',
+    env: controlledGitEnv(),
+    stdio: 'pipe',
+    timeout: 5_000,
+    windowsHide: true,
+  }).trim();
 }
 
 function gitDirectory(checkout: string): string {
