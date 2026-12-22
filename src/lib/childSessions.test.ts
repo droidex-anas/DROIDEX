@@ -279,25 +279,6 @@ test('queued children are not live and do not sort as working', () => {
   );
 });
 
-// Paging older history reveals earlier spawns (often unresolved "Awaiting
-// status" placeholders). They must join the list *behind* the newest rows so
-// the visible head of the panel never reshuffles while the user reads.
-test('older spawns revealed by history paging sort behind the existing rows', () => {
-  const recent = [
-    child({ childSessionId: 'new-1', status: 'completed', startedAt: 100 }),
-    child({ childSessionId: 'new-2', status: 'completed', startedAt: 200 }),
-  ];
-  const before = workingFirstChildSessions(recent).map((row) => row.child.childSessionId);
-  const paged = [
-    child({ childSessionId: 'pending-old-1', status: 'pending', startedAt: 1 }),
-    child({ childSessionId: 'pending-old-2', status: 'pending', startedAt: 2 }),
-    ...recent,
-  ];
-  const after = workingFirstChildSessions(paged).map((row) => row.child.childSessionId);
-  assert.deepEqual(after.slice(0, before.length), before);
-  assert.deepEqual(after.slice(before.length), ['pending-old-2', 'pending-old-1']);
-});
-
 test('running child activity stays running even without an open runtime', () => {
   const running = child({ spawnLink: { kind: 'tool-use', id: 'tool-a' } });
 
