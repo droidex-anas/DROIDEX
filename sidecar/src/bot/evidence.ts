@@ -126,6 +126,9 @@ function watchedPr(bot: BotRecord, item: BotCommitment) {
     )
   )
     return undefined;
+  const writers = bot.intents.flatMap(({ child }) =>
+    child?.commitmentId === item.commitmentId && child.kind === 'implement' ? [child] : [],
+  );
   const watches = bot.watches.flatMap((watch) => {
     if (
       watch.kind !== 'pr' ||
@@ -133,6 +136,12 @@ function watchedPr(bot: BotRecord, item: BotCommitment) {
       watch.state === 'cancelled' ||
       watch.endedReason === 'binding-invalid' ||
       watch.endedReason === 'registration-failed'
+    )
+      return [];
+    const writer = writers.find((child) => child.appSessionId === watch.chat);
+    if (
+      !writer ||
+      writers.findLast((child) => child.workspaceGrant === writer.workspaceGrant) !== writer
     )
       return [];
     return [{ pr: watch.pr, state: watch.state }];

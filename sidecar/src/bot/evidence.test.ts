@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
@@ -344,6 +345,37 @@ test('green CI and PR state still verify against a stopped writer’s worktree',
   assert.deepEqual((await finish()).evidence, []);
   h.view.headRefName = writerBranch;
   assert.equal((await finish(stopped.evidence)).status, 'verified');
+});
+
+test('a replacement writer invalidates the stopped writer’s implicit CI and PR targets', async (t) => {
+  const h = await setup(t);
+  const finish = h.finish();
+  await h.setCriteria(criterion('ci', 'ci'), criterion('pr', 'pr', { prState: 'open' }));
+  await h.reserveChild(WRITER_CHAT, 'implement', h.view.headRefName);
+  h.view.headRefOid = await h.head();
+  await h.tools().watch_set({
+    commitmentId: id,
+    kind: 'pr',
+    pr: h.prUrl,
+    chat: WRITER_CHAT,
+    until: new Date(Date.now() + 60_000).toISOString(),
+    reason: 'Track the fix PR',
+  });
+  const stop = h.served.handlers.chat_stop;
+  assert.ok(stop);
+  await stop({ chat: WRITER_CHAT });
+  const stopped = await finish();
+  assert.equal(stopped.evidence.length, 2);
+
+  await h.reserveChild(randomUUID(), 'implement', 'bot/replacement');
+  const result = await finish(stopped.evidence);
+  assert.equal(result.status, 'unverified');
+  assert.deepEqual(result.evidence, []);
+  assert.deepEqual(
+    result.stale.map(({ criterionId }) => criterionId),
+    ['ci', 'pr'],
+  );
+  assert.deepEqual((await finish()).evidence, []);
 });
 
 test('an exact approved replacement repairs a frozen PR criterion without supplying answer evidence', async (t) => {
