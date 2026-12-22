@@ -92,7 +92,7 @@ async function run({ runtime, service }: OpenBot, command: BotCommand): Promise<
         messageId: await runtime.send(command.text, requestId),
       };
     case 'bot.home.stop':
-      return committed(runtime.stopHome());
+      return committed(runtime.stopHome(requestId));
     case 'bot.home.updateSettings':
       return { type: 'bot.home.settings', ...(await runtime.updateHomeSettings(command)) };
     case 'bot.activity.list':

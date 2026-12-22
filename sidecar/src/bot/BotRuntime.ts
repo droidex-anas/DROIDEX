@@ -375,9 +375,10 @@ export class BotRuntime {
 
   /**
    * `bot.home.stop`: ends the Home turn running now, or with none running the
-   * one about to take the messages already sent. Any later turn is left alone.
+   * one about to take the messages already sent. Any later turn is left alone,
+   * also when the request is repeated.
    */
-  async stopHome(): Promise<number> {
+  async stopHome(requestId: string = randomUUID()): Promise<number> {
     const running = this.turn;
     const waiting = this.service.peek(({ home }) =>
       home.busy ? [] : home.queued.map(({ messageId }) => messageId),
@@ -385,8 +386,14 @@ export class BotRuntime {
     // A turn still being handed over has nothing to interrupt yet, and may be over once it has.
     await this.draining;
     const { turn } = this;
-    if (turn && (turn === running || turn.messageIds.some((id) => waiting.includes(id))))
-      await this.host.interrupt(turn.segment);
+    const isTarget =
+      turn && (turn === running || turn.messageIds.some((id) => waiting.includes(id)));
+    const target = await this.service.recordHomeStop(
+      requestId,
+      isTarget ? turn.deliveryId : undefined,
+    );
+    // It may have ended while that was saved.
+    if (this.turn && this.turn.deliveryId === target) await this.host.interrupt(this.turn.segment);
     return this.service.peek(({ seq }) => seq);
   }
 

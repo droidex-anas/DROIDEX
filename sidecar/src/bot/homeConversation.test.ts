@@ -6,6 +6,7 @@ import { test, type TestContext } from 'node:test';
 import type { BotEvent, BotHomeMessage, TranscriptEvent } from '@droidex/protocol';
 import type { AutomationDeliveryReceipt } from '../automations/types.js';
 import { botToolSet } from './botMcpServer.js';
+import { createBotCommandHandler } from './bridge.js';
 import { BotRuntime } from './BotRuntime.js';
 import { BotService } from './BotService.js';
 import { summary } from '../testing/sessionLifecycleHarness.js';
@@ -167,6 +168,52 @@ test('Stop leaves alone a turn that began after it, though both share one drain'
   assert.match(h.delivered.at(-1)?.prompt ?? '', /Second/);
   assert.equal(h.service.snapshot().home.busy, true);
   assert.deepEqual(interrupted, []);
+});
+
+test('Stop sent again after its reply was forgotten or Bot restarted leaves later turns alone', async (t) => {
+  const h = await talking(t);
+  const interrupted: string[] = [];
+  h.host.interrupt = () => {
+    interrupted.push(h.delivered.at(-1)?.prompt ?? '');
+    h.endTurn();
+    return Promise.resolve();
+  };
+  const stop = { type: 'bot.home.stop', requestId: 'stop' } as const;
+  const handlerFor = (runtime: BotRuntime, service: BotService) =>
+    createBotCommandHandler(
+      () => Promise.resolve({ runtime, service }),
+      () => false,
+    ).handle;
+  const handle = handlerFor(h.runtime, h.service);
+
+  await h.runtime.send('First');
+  await h.waitFor(() => h.delivered.length === 2);
+  await h.runtime.send('Second');
+  await handle(stop);
+  await h.waitFor(() => h.delivered.length === 3);
+  for (let read = 0; read < 128; read += 1)
+    await handle({ type: 'bot.home.read', requestId: `read-${String(read)}` });
+  const repeated = await handle(stop);
+  assert.ok(repeated.type === 'bot.result' && repeated.ok);
+  assert.deepEqual(interrupted, ['First']);
+
+  h.endTurn();
+  await h.waitFor(() => !h.service.snapshot().home.busy);
+  h.runtime.stop();
+  await h.service.idle();
+  const reopened = await h.open();
+  const restarted = new BotRuntime(reopened, h.host);
+  t.after(() => {
+    restarted.stop();
+  });
+  await restarted.start();
+  await restarted.send('Third');
+  await h.waitFor(() => h.delivered.length === 4);
+  await handlerFor(restarted, reopened)(stop);
+  assert.deepEqual(interrupted, ['First']);
+  h.endTurn();
+  await h.waitFor(() => !reopened.snapshot().home.busy);
+  await reopened.idle();
 });
 
 test('what Home was saying when its session closed is saved, and stays out of its next reply', async (t) => {

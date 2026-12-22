@@ -17,7 +17,7 @@ import { WebSocket } from 'ws';
 import { assertValidBridgeCommand } from '../bridgeCommandValidation.js';
 import { startBridgeServer } from '../bridgeServer.js';
 import { createBotCommandHandler } from './bridge.js';
-import { BotRuntime } from './BotRuntime.js';
+import { BotRuntime, type BotHomeHost } from './BotRuntime.js';
 import { BotService } from './BotService.js';
 import { createWaiter, setupWatchHarness, WRITER_CHAT } from './watchesTestSupport.js';
 
@@ -115,6 +115,16 @@ async function bridgedBot(t: TestContext) {
     await service.idle();
   };
   return { ...h, service, runtime, connect, quiet };
+}
+
+/** Answers commands on a stopped runtime, which delivers nothing, so every queued message stays countable. */
+function handlerWithoutDelivery(service: BotService, host: BotHomeHost) {
+  const runtime = new BotRuntime(service, host);
+  runtime.stop();
+  return createBotCommandHandler(
+    () => Promise.resolve({ runtime, service }),
+    () => false,
+  ).handle;
 }
 
 test('every bot.* command is answered over the bridge, and the commits behind them arrive as consecutive batches', async (t) => {
@@ -244,7 +254,6 @@ test('a repeated request gets its first reply without running again, and a reuse
 
 test('a message sent again after its reply was forgotten or Bot restarted is not queued twice', async (t) => {
   const h = await bridgedBot(t);
-  // Stopped runtimes deliver nothing, so every queued message stays countable.
   h.runtime.stop();
   const { revision } = h.runtime.commitment('c_1').detail;
   const send = { type: 'bot.home.send', requestId: 'send', text: 'Ship it' } as const;
@@ -255,12 +264,7 @@ test('a message sent again after its reply was forgotten or Bot restarted is not
     revision,
     text: 'Keep the API as it is.',
   } as const;
-  const handlerFor = (service: BotService) => {
-    const runtime = new BotRuntime(service, h.host.host);
-    runtime.stop();
-    const open = () => Promise.resolve({ runtime, service });
-    return createBotCommandHandler(open, () => false).handle;
-  };
+  const handlerFor = (service: BotService) => handlerWithoutDelivery(service, h.host.host);
   const userMessages = (service: BotService) =>
     service.readRecord().conversation.filter(({ kind }) => kind === 'user').length;
 
@@ -284,6 +288,38 @@ test('a message sent again after its reply was forgotten or Bot restarted is not
   const changed = await handlerFor(reopened)({ ...send, text: 'Do not ship it' });
   assert.equal(changed.type === 'bot.result' && !changed.ok && changed.code, 'refused');
   assert.equal(userMessages(reopened), 2);
+});
+
+test('a steer sent again after a restart succeeds though its commitment changed, and cannot steer another', async (t) => {
+  const h = await bridgedBot(t);
+  h.runtime.stop();
+  // A fresh handler remembers no request, so only the saved receipt can answer a repeat.
+  const handlerFor = (service: BotService) => handlerWithoutDelivery(service, h.host.host);
+  const steer = {
+    type: 'bot.commitment.steer',
+    requestId: 'steer',
+    commitmentId: 'c_1',
+    revision: h.runtime.commitment('c_1').detail.revision,
+    text: 'Keep the API as it is.',
+  } as const;
+  const [first] = h.service.readRecord().commitments;
+  assert.ok(first);
+  await h.service.createCommitment(
+    { actionId: 'second', fingerprint: 'second' },
+    { ...first, commitmentId: 'c_2' },
+  );
+  const sent = await handlerFor(h.service)(steer);
+  assert.ok(sent.type === 'bot.result' && sent.ok);
+  await h.runtime.cancelCommitment('c_1', h.runtime.commitment('c_1').detail.revision);
+
+  const reopened = await BotService.open(h.dir, () => undefined);
+  const { seq } = reopened.snapshot();
+  const repeated = await handlerFor(reopened)(steer);
+  assert.deepEqual(repeated, { type: 'bot.result', requestId: 'steer', ok: true, seq });
+
+  const other = await handlerFor(reopened)({ ...steer, commitmentId: 'c_2', revision: 0 });
+  assert.equal(other.type === 'bot.result' && !other.ok && other.code, 'refused');
+  assert.equal(reopened.readRecord().home.queued.length, 1);
 });
 
 test('once shutdown starts new commands are refused, and the admitted ones finish first', async (t) => {

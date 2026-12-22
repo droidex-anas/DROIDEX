@@ -409,6 +409,15 @@ function findCommitment(bot: BotRecord, id: string): BotCommitment {
   return item;
 }
 
+/** The commitment a user's control acts on, still open and as they last saw it. */
+function findControllable(bot: BotRecord, id: string, revision: number): BotCommitment {
+  const item = findCommitment(bot, id);
+  checkRevision(revision, { revision: item.revision });
+  if (!isOpenCommitment(item))
+    throw new BotMutationError('refused', `That commitment is already ${item.status}.`);
+  return item;
+}
+
 function findDecision(bot: BotRecord, id: string): BotDecision {
   const decision = bot.decisions.find((item) => item.id === id);
   if (!decision) throw new BotMutationError('not-found', 'That Bot decision does not exist.');
@@ -460,11 +469,14 @@ function settlementState(
   return choice.kind === 'later' ? 'deferred' : 'settling';
 }
 
-/** Names the message one request sends, so the ledger keeps a repeat from sending it again. */
-function messageKey(requestId: string, text: string): EffectKey {
+/** Names what one request does, so the ledger keeps a repeat from doing it again or to something else. */
+function requestKey(
+  requestId: string,
+  ...input: ['send', string] | ['steer', string, string] | ['stop']
+): EffectKey {
   return {
-    actionId: `home_message:${requestId}`,
-    fingerprint: createHash('sha256').update(text).digest('hex'),
+    actionId: `home_request:${requestId}`,
+    fingerprint: createHash('sha256').update(JSON.stringify(input)).digest('hex'),
   };
 }
 
@@ -875,19 +887,25 @@ export class BotService {
     return this.controlCommitment(id, revision, cancelCommitment);
   }
 
-  /** The user's words about one commitment, which reach Home as a message of theirs. */
-  steerCommitment(
+  /**
+   * The user's words about one commitment, which reach Home as a message of
+   * theirs. A repeat succeeds however the commitment has changed since.
+   */
+  async steerCommitment(
     id: string,
     revision: number,
     text: string,
     requestId: string = randomUUID(),
   ): Promise<number> {
-    const key = messageKey(requestId, text);
-    return this.controlCommitment(id, revision, (draft, item, at) => {
+    const key = requestKey(requestId, 'steer', id, text);
+    const { seq } = await this.mutate((draft) => {
       if (findIntent(draft, key)) return;
-      queueUserMessage(draft, key, `About "${item.title}" (${id}): ${text}`, at);
+      const { title } = findControllable(draft, id, revision);
+      const at = Date.now();
+      queueUserMessage(draft, key, `About "${title}" (${id}): ${text}`, at);
       showEvent(draft, { commitmentId: id, at, kind: 'message', text }, 'You sent a message.');
-    }).then(({ seq }) => seq);
+    });
+    return seq;
   }
 
   private controlCommitment<T>(
@@ -895,13 +913,7 @@ export class BotService {
     revision: number,
     apply: (draft: BotRecord, item: BotCommitment, now: number) => T,
   ): Promise<{ value: T; seq: number }> {
-    return this.mutate((draft) => {
-      const item = findCommitment(draft, id);
-      checkRevision(revision, { revision: item.revision });
-      if (!isOpenCommitment(item))
-        throw new BotMutationError('refused', `That commitment is already ${item.status}.`);
-      return apply(draft, item, Date.now());
-    });
+    return this.mutate((draft) => apply(draft, findControllable(draft, id, revision), Date.now()));
   }
 
   /** Pauses or resumes all of Bot's own work. The user's messages still reach Home. */
@@ -1365,7 +1377,7 @@ export class BotService {
 
   /** Returns the message's id, the first one when `requestId` already sent it. */
   async queueHomeMessage(text: string, requestId: string = randomUUID()): Promise<string> {
-    const key = messageKey(requestId, text);
+    const key = requestKey(requestId, 'send', text);
     const { value } = await this.mutate((draft) => {
       const sent = findIntent(draft, key)?.result;
       return typeof sent === 'string' ? sent : queueUserMessage(draft, key, text, Date.now());
@@ -1443,6 +1455,18 @@ export class BotService {
       return true;
     });
     return value;
+  }
+
+  /** Binds a Stop to the turn it ends, if any. A repeat gets the first one's turn back. */
+  async recordHomeStop(requestId: string, turn?: string): Promise<string | undefined> {
+    const key = requestKey(requestId, 'stop');
+    const { value } = await this.mutate((draft) => {
+      const stopped = findIntent(draft, key);
+      if (stopped) return stopped.result;
+      draft.intents.push({ ...key, state: 'delivered', ...(turn && { result: turn }) });
+      return turn;
+    });
+    return typeof value === 'string' ? value : undefined;
   }
 
   /**

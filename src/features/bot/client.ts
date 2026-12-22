@@ -239,12 +239,21 @@ function applyOpenDecision(
   return decisions.filter((entry) => entry.id !== decision.id);
 }
 
-function upsertHomeMessage(
+/**
+ * Updates a loaded message in place or adds a new one at the end. One that
+ * belongs to an older page is left for that page's read, which places it.
+ */
+function applyHomeMessage(
   messages: readonly BotHomeMessage[],
+  nextCursor: string | undefined,
   message: BotHomeMessage,
-): BotHomeMessage[] {
+): readonly BotHomeMessage[] {
   const index = messages.findIndex((entry) => entry.id === message.id);
-  if (index === -1) return [...messages, message];
+  if (index === -1) {
+    const oldest = messages.at(0);
+    const isOnOlderPage = nextCursor !== undefined && oldest && message.at <= oldest.at;
+    return isOnOlderPage ? messages : [...messages, message];
+  }
   return [...messages.slice(0, index), message, ...messages.slice(index + 1)];
 }
 
@@ -273,8 +282,8 @@ function mergeLatestHomePage(
   replyMessages: readonly BotHomeMessage[],
   replyNextCursor: string | undefined,
   liveDuring: LiveHomeDuringRead,
-): { homeMessages: BotHomeMessage[]; homeNextCursor: string | undefined } {
-  let merged = [...replyMessages];
+): { homeMessages: readonly BotHomeMessage[]; homeNextCursor: string | undefined } {
+  let merged = replyMessages;
   let homeNextCursor = replyNextCursor;
   const cached = state.homeMessages.filter((msg) => !liveDuring.addedIds.has(msg.id));
   const oldestId = replyMessages.at(0)?.id;
@@ -285,7 +294,7 @@ function mergeLatestHomePage(
     merged = [...preservedOlder, ...replyMessages];
     if (preservedOlder.length > 0) homeNextCursor = state.homeNextCursor;
   }
-  for (const msg of liveDuring.messages) merged = upsertHomeMessage(merged, msg);
+  for (const msg of liveDuring.messages) merged = applyHomeMessage(merged, homeNextCursor, msg);
   return { homeMessages: merged, homeNextCursor };
 }
 
@@ -408,7 +417,7 @@ function applyBatch(
         break;
       case 'homeMessage': {
         const existed = homeMessages.some((entry) => entry.id === event.message.id);
-        homeMessages = upsertHomeMessage(homeMessages, event.message);
+        homeMessages = applyHomeMessage(homeMessages, state.homeNextCursor, event.message);
         homeMessagesReceived.push({ message: event.message, existed });
         break;
       }
