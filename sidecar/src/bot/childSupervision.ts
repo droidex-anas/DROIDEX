@@ -4,6 +4,7 @@ import {
   COALESCE_MS,
   isOpenCommitment,
   type BotCommitment,
+  type BotPrWatch,
   type BotRecord,
 } from './botStore.js';
 import { awaitedDelivery, isAnswered, openQuestion } from './childDeliveries.js';
@@ -15,9 +16,10 @@ import { showEvent } from './timeline.js';
 // ends its turn and says nothing, nor a commitment that nobody works on any more.
 
 const LAST_WORDS_CHARS = 600;
-/** How long an open commitment may wait before Home looks at it: on Home alone, and on a child at work. */
+/** How long an open commitment may wait before Home looks at it: on Home alone, on a child at work, and on a pull request. */
 const STANDSTILL_MS = 15 * 60_000;
 const SILENCE_MS = 60 * 60_000;
+const QUIET_PR_MS = 3 * 60 * 60_000;
 
 type Standstill = NonNullable<BotCommitment['standstill']>;
 
@@ -87,8 +89,8 @@ function describe(chat: string, ending: ChildEnding) {
 }
 
 /**
- * Notes since when each open commitment waits on Home alone, or on a child that
- * says nothing. Any news of it starts the wait again. What Home starts in a
+ * Notes since when each open commitment waits on Home alone, or on a child or a
+ * pull request that says nothing. Any news of it starts the wait again. What Home starts in a
  * running turn counts when the turn ends.
  */
 export function noteStandstills(draft: BotRecord, now: number): void {
@@ -97,7 +99,11 @@ export function noteStandstills(draft: BotRecord, now: number): void {
     const wait = waitsOn(draft, item);
     const { standstill } = item;
     if (!wait) delete item.standstill;
-    else if (standstill?.delivery !== wait.delivery || item.changedAt > (standstill?.since ?? 0))
+    else if (
+      standstill?.delivery !== wait.delivery ||
+      standstill?.checks !== wait.checks ||
+      item.changedAt > (standstill?.since ?? 0)
+    )
       item.standstill = { ...wait, since: now };
   }
 }
@@ -118,35 +124,48 @@ export function tellStandstills(draft: BotRecord, now: number): void {
     const { standstill } = item;
     if (!standstill || standstill.told || deadline(standstill) > now) continue;
     item.standstill = { ...standstill, since: now, told: true };
-    const text = standstill.delivery
-      ? 'A child has worked on this for an hour without a word. Read it with chat_read: leave it if it is moving, and message or stop it if it is stuck.'
-      : 'Nothing is under way for this, and it is still open. Take its next step, set a time to come back to it with watch_set, ask the user with ask_user, or finish it with item_finish.';
-    const shown = standstill.delivery ? 'No word for an hour.' : 'Nothing is under way.';
+    const { text, shown } = describeWait(standstill);
     tell(draft, item, { key: standstillKey(item), text, shown, preview: shown }, now);
   }
 }
 
-function deadline({ delivery, since }: Standstill): number {
-  return since + (delivery ? SILENCE_MS : STANDSTILL_MS);
+function describeWait({ delivery, checks }: Standstill): { text: string; shown: string } {
+  if (delivery)
+    return {
+      text: 'A child has worked on this for an hour without a word. Read it with chat_read: leave it if it is moving, and message or stop it if it is stuck.',
+      shown: 'No word for an hour.',
+    };
+  if (checks)
+    return {
+      text: 'Nothing has changed on the pull request of this for three hours. Read it with pr_status: leave it if its checks still run, and have its writer look into it if they are stuck.',
+      shown: 'Its pull request has not moved for three hours.',
+    };
+  return {
+    text: 'Nothing is under way for this, and it is still open. Take its next step, set a time to come back to it with watch_set, ask the user with ask_user, or finish it with item_finish.',
+    shown: 'Nothing is under way.',
+  };
 }
 
-/** The delivery a commitment waits to hear on, or none when nobody but Home can move it. Undefined while something will wake Home for it. */
+function deadline({ delivery, checks, since }: Standstill): number {
+  if (delivery) return since + SILENCE_MS;
+  return since + (checks ? QUIET_PR_MS : STANDSTILL_MS);
+}
+
+/**
+ * The delivery or the pull request a commitment waits to hear on, or neither
+ * when nobody but Home can move it. Undefined while something will wake Home for it.
+ */
 function waitsOn(
   bot: Readonly<BotRecord>,
   item: BotCommitment,
-): Pick<Standstill, 'delivery'> | undefined {
+): Pick<Standstill, 'delivery' | 'checks'> | undefined {
   const { commitmentId, status } = item;
   if (bot.paused || (status !== 'ready' && status !== 'running')) return undefined;
   const isOwn = (other: { commitmentId?: string }) => other.commitmentId === commitmentId;
+  const watches = bot.watches.filter((watch) => isOwn(watch) && watch.state === 'active');
   if (
-    bot.watches.some(
-      (watch) =>
-        isOwn(watch) &&
-        watch.state === 'active' &&
-        // Once Home has the word on a PR, only a fix held for quota goes on by itself. A PR with no checks has no word to come.
-        (watch.kind === 'time' ||
-          (watch.lastCheckStatus !== 'empty' && watch.told.every((kind) => kind === 'held'))),
-    ) ||
+    // A fix held for quota goes on by itself, and Home knows of it.
+    watches.some((watch) => watch.kind === 'time' || isHeld(watch)) ||
     bot.inbox.some((update) => isOwn(update) && update.key !== standstillKey(item)) ||
     bot.decisions.some((decision) => isOwn(decision) && awaitsUser(decision, bot.policyRevision))
   )
@@ -158,7 +177,18 @@ function waitsOn(
         : [],
     )
     .findLast(({ actionId }) => !isRecorded(bot, stoppedKey(actionId)))?.actionId;
-  return delivery === undefined ? {} : { delivery };
+  if (delivery !== undefined) return { delivery };
+  const quiet = watches.flatMap((watch) =>
+    // Home has the word on one it was told of, and one with no checks has no word to come.
+    watch.kind === 'pr' && watch.told.length === 0 && watch.lastCheckStatus !== 'empty'
+      ? [`${watch.pr} ${watch.lastHead ?? ''} ${watch.lastCheckStatus ?? ''}`]
+      : [],
+  );
+  return quiet.length > 0 ? { checks: quiet.join() } : {};
+}
+
+function isHeld({ told }: BotPrWatch): boolean {
+  return told.length > 0 && told.every((kind) => kind === 'held');
 }
 
 function stoppedKey(deliveryActionId: string): string {

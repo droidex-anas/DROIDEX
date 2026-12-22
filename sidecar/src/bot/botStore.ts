@@ -103,11 +103,12 @@ const commitmentSchema = botActivityRowSchema
     finish: finishReceiptSchema.optional(),
     /** The user message `sourceMessageId` names, kept because Home's own queue moves on. */
     source: z.object({ text: z.string(), at: counter }).strict().optional(),
-    /** Since when it waits, on a child's delivery or on Home alone, and whether Home was told. */
+    /** Since when it waits, on a child's delivery, on pull requests as they were read, or on Home alone, and whether Home was told. */
     standstill: z
       .object({
         since: counter,
         delivery: z.string().optional(),
+        checks: z.string().optional(),
         told: z.literal(true).optional(),
       })
       .strict()
@@ -420,14 +421,11 @@ const recordSchema = botSnapshotSchema
     decisions: z.array(decisionSchema),
     intents: z.array(intentSchema),
     /** `userRevision` counts the user's own edits, which a running Home has not seen. */
-    memory: botSnapshotSchema.shape.memory
-      .extend({ userRevision: counter })
-      .default({ items: [], revision: 0, userRevision: 0 }),
-    // Stores written before memory or one of these four existed load with none.
-    grants: z.array(grantSchema).default([]),
-    watches: z.array(watchSchema).default([]),
-    timeline: z.array(timelineEventSchema).default([]),
-    outputs: z.array(outputSchema).default([]),
+    memory: botSnapshotSchema.shape.memory.extend({ userRevision: counter }),
+    grants: z.array(grantSchema),
+    watches: z.array(watchSchema),
+    timeline: z.array(timelineEventSchema),
+    outputs: z.array(outputSchema),
     /** When turns were admitted on each login, for as long as a reading may miss them. */
     admission: z.object({ admittedAt: z.record(z.array(counter)) }).strict(),
     segments: z.array(segmentSchema),

@@ -31,29 +31,6 @@ export function recordOutput(draft: BotRecord, output: BotOutput): void {
   draft.outputs.push(output);
 }
 
-/**
- * Lists in Files each output a commitment links but the record does not index:
- * a record saved before `outputs` existed. Remove once no such store is left.
- */
-export function indexOutputs(
-  draft: BotRecord,
-  describe: (ref: BotOutput['ref']) => Pick<BotOutput, 'title' | 'createdAt'> | undefined,
-): void {
-  for (const { commitmentId, title, changedAt, outputs } of draft.commitments) {
-    for (const ref of outputs) {
-      if (draft.outputs.some((output) => isDeepStrictEqual(output.ref, ref))) continue;
-      const saved = draft.intents.find(({ result }) => isDeepStrictEqual(result, ref));
-      const chat = /^child:([^:]+):/.exec(saved?.actionId ?? '')?.[1];
-      draft.outputs.push({
-        ref,
-        commitmentId,
-        ...(chat && { chat }),
-        ...(describe(ref) ?? { title, createdAt: changedAt }),
-      });
-    }
-  }
-}
-
 /** Queues a background item for Home, replacing an unclaimed one with the same key. */
 export function queueForHome(draft: BotRecord, item: BotInboxItem, coalesceUntil: number): void {
   const claimed = new Set(draft.delivery?.itemIds);
@@ -187,9 +164,8 @@ export function pauseCommitment(draft: BotRecord, item: BotCommitment, now: numb
 }
 
 export function resumeCommitment(draft: BotRecord, item: BotCommitment, now: number): void {
-  // refreshBlockers restores a wait on a decision; any other blocker still needs the user.
-  if (item.blocker && item.blocker.kind !== 'decision') item.status = 'needs-user';
-  else item.status = item.criteriaFrozenAt === undefined ? 'ready' : 'running';
+  // refreshBlockers restores a wait on a decision.
+  item.status = item.criteriaFrozenAt === undefined ? 'ready' : 'running';
   item.preview = 'Resumed by you.';
   item.revision += 1;
   item.changedAt = now;

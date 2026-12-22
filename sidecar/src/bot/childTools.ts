@@ -25,6 +25,7 @@ import {
 import { askQuestionId, lastDelivery } from './childDeliveries.js';
 import { recordOutput } from './commitments.js';
 import { captureArtifactOrigin } from './evidence.js';
+import { readOutput, readVersion, type OutputInput } from './outputs.js';
 import { showEvent } from './timeline.js';
 import type { BotWatches } from './watches.js';
 import { readWorkspaceFile, reservedWorktree, type WorkspaceFile } from './workspaceFiles.js';
@@ -70,11 +71,6 @@ interface SaveInput {
   artifactId?: string;
   expectedVersion?: number;
   review?: { pr: string; head: string };
-}
-
-interface ReadInput {
-  artifactId: string;
-  version: number;
 }
 
 function hash(value: unknown): string {
@@ -257,21 +253,9 @@ export function childToolHandlers(context: ChildToolContext): Record<string, Bot
     artifact_save: checked((input, requireCurrent) =>
       saveArtifact(context, input as unknown as SaveInput, requireCurrent),
     ),
-    artifact_read: checked((input) => {
-      const { artifactId, version } = input as unknown as ReadInput;
-      if (!service.peek((bot) => ownsArtifact(bot, child, artifactId, version)))
-        throw new Error('Only exact Library versions recorded on this commitment can be read.');
-      const value = readVersion(libraryFor(context), artifactId, version);
-      const { title, kind } = value.artifact;
-      return Promise.resolve({
-        artifactId,
-        version,
-        title,
-        kind,
-        content: value.content,
-        truncated: value.truncated,
-      });
-    }),
+    artifact_read: checked((input) =>
+      Promise.resolve(readOutput(service, context.library, input as unknown as OutputInput)),
+    ),
   };
 }
 
@@ -336,13 +320,6 @@ function recordWorkspaceOutput(
 function libraryFor({ library }: ChildToolContext) {
   if (!library) throw new Error('Library is unavailable for this child.');
   return library;
-}
-
-function readVersion(library: ReturnType<typeof libraryFor>, artifactId: string, version: number) {
-  const result = library.readArtifact(artifactId, version);
-  if (result.artifact.id !== artifactId || result.artifact.archived || result.version !== version)
-    throw new Error('That exact Library output is unavailable.');
-  return result;
 }
 
 function ownsArtifact(

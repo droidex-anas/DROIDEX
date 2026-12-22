@@ -506,7 +506,7 @@ test('owned child tools deduplicate progress and scope exact Library versions to
   });
   await assert.rejects(
     handlers.artifact_read({ artifactId: foreign.id, version: 1 }),
-    /this commitment/,
+    /saved no version 1/,
   );
   await assert.rejects(
     handlers.artifact_save({
@@ -541,8 +541,17 @@ test('owned child tools deduplicate progress and scope exact Library versions to
     expectedVersion: 1,
   });
   assert.deepEqual(f.service.readRecord().commitments[0]?.outputs, [ref, { ...ref, version: 2 }]);
-  assert.equal(library.readArtifact(ref.artifactId, 1).content, 'Initial notes.');
-  assert.equal(library.readArtifact(ref.artifactId, 2).content, 'Revised notes.');
+  const home = homeToolHandlers({
+    service: f.service,
+    library,
+    requireCurrent: () => undefined,
+    turn: () => undefined,
+  });
+  const read = async (artifactId: string, version: number) =>
+    ((await home.artifact_read?.({ artifactId, version })) as { content: string }).content;
+  assert.equal(await read(ref.artifactId, 1), 'Initial notes.');
+  assert.equal(await read(ref.artifactId, 2), 'Revised notes.');
+  await assert.rejects(read(foreign.id, 1), /saved no version 1/);
 
   const { delegation } = f.service.readRecord();
   const { revision, ...policy } = delegation;

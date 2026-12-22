@@ -11,6 +11,7 @@ import { pushBranch } from './childBase.js';
 import { checkChildWorkspace } from './childLaunch.js';
 import { awaitsUser } from './decisions.js';
 import type { ArtifactOrigin } from './evidenceSchema.js';
+import { readVersion } from './outputs.js';
 import type { BotWatches } from './watches.js';
 import { readWorktreeEvidence } from './worktreeEvidence.js';
 
@@ -111,14 +112,13 @@ function prMatches(
 interface Candidates {
   facts: Fact[];
   reason: string;
-  state?: 'stale' | 'not-verifiable';
+  isStale?: boolean;
 }
 
 function watchedPr(bot: BotRecord, item: BotCommitment) {
   if (
     !item.criteria.some(
-      ({ evidence, target }) =>
-        !target?.pr && !target?.localCheck && ['ci', 'pr', 'review'].includes(evidence),
+      ({ evidence, target }) => !target?.pr && ['ci', 'pr', 'review'].includes(evidence),
     )
   )
     return undefined;
@@ -236,7 +236,7 @@ function collector(
     if (writers.length && !writer)
       return {
         facts: [],
-        state: 'stale',
+        isStale: true,
         reason: 'The writer worktree is unbound, has edits or is not at the current PR head.',
       };
     const isGreen =
@@ -353,20 +353,12 @@ function collector(
     }
     return {
       facts,
-      ...(stale && { state: 'stale' as const }),
-      reason: stale
-        ? 'The exact Library output, reviewed head or worktree changed.'
-        : 'Save an output for this commitment and select its exact Library version.',
+      ...(stale && { isStale: true }),
+      reason: artifactReason(isReview, stale),
     };
   }
 
   return (criterion: Criterion): Promise<Candidates> | Candidates => {
-    if (criterion.target?.localCheck)
-      return {
-        facts: [],
-        state: 'not-verifiable',
-        reason: 'Local test claims cannot be verified in this beta.',
-      };
     switch (criterion.evidence) {
       case 'ci':
       case 'pr':
@@ -409,18 +401,25 @@ function collector(
   };
 }
 
+function artifactReason(isReview: boolean, isStale: boolean): string {
+  if (isReview)
+    return isStale
+      ? 'The pull request, the review or its worktree changed since the review was saved. Have the pull request reviewed again as it is now.'
+      : 'No review of this pull request is saved. Have a review child read it and save its findings with artifact_save, naming the pull request and head in review.';
+  return isStale
+    ? 'The saved output or the worktree it came from changed. Have the child save it again.'
+    : 'No output is saved for this commitment. Have a child save one with artifact_save.';
+}
+
 function readLibraryVersion(
   library: NonNullable<EvidenceSources['library']>,
   ref: LibraryRef,
   chat: string,
 ) {
   try {
-    const read = library.readArtifact(ref.artifactId, ref.version);
+    const read = readVersion(library, ref.artifactId, ref.version);
     const version = read.versions.find((entry) => entry.version === ref.version);
     if (
-      read.artifact.id !== ref.artifactId ||
-      read.artifact.archived ||
-      read.version !== ref.version ||
       !read.objectPath ||
       version?.appSessionId !== chat ||
       version.authorKind !== 'agent' ||
@@ -525,8 +524,7 @@ export async function finishItem(
       return criterion;
     }
     let state: Diagnosis['state'] = 'missing';
-    if (candidates.state === 'not-verifiable') state = 'not-verifiable';
-    else if (claim || previous || candidates.state === 'stale') state = 'stale';
+    if (claim || previous || candidates.isStale) state = 'stale';
     diagnostics.push({ criterionId: criterion.id, state, reason: candidates.reason });
     const { fact: old, ...rest } = criterion;
     return { ...rest, state, ...(state === 'stale' && old && { fact: old }) };
@@ -576,19 +574,6 @@ export async function finishItem(
         current.revision += 1;
         current.changedAt = Date.now();
       }
-      if (
-        !blockers.length &&
-        diagnostics.some(({ state }) => state === 'not-verifiable') &&
-        current.blocker?.kind !== 'not-verifiable'
-      ) {
-        current.status = 'needs-user';
-        current.blocker = {
-          kind: 'not-verifiable',
-          text: 'A local check has no verifiable result in this beta.',
-        };
-        if (current.revision === input.revision) current.revision += 1;
-        current.changedAt = Date.now();
-      }
     }
     return {
       status: 'unverified' as const,
@@ -597,7 +582,6 @@ export async function finishItem(
       blockers,
       missing: diagnostics.filter(({ state }) => state === 'missing'),
       stale: diagnostics.filter(({ state }) => state === 'stale'),
-      notVerifiable: diagnostics.filter(({ state }) => state === 'not-verifiable'),
       evidence: read.flatMap(({ criterion, candidates }) =>
         candidates.facts.map((entry) => ({ criterionId: criterion.id, ...entry })),
       ),

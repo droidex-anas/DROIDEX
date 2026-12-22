@@ -140,7 +140,7 @@ export type BotCommitmentStatus = (typeof BOT_COMMITMENT_STATUSES)[number];
 export const BOT_EVIDENCE_KINDS = ['ci', 'pr', 'review', 'artifact', 'answer'] as const;
 export type BotEvidenceKind = (typeof BOT_EVIDENCE_KINDS)[number];
 
-export const BOT_EVIDENCE_STATES = ['verified', 'stale', 'missing', 'not-verifiable'] as const;
+export const BOT_EVIDENCE_STATES = ['verified', 'stale', 'missing'] as const;
 export type BotEvidenceState = (typeof BOT_EVIDENCE_STATES)[number];
 
 /** One receipt vocabulary for every effect: tools, the ledger and events. */
@@ -174,14 +174,6 @@ export const BOT_DECISION_RESULTS = [
   'grant-used',
   'grant-expired',
   'refused',
-] as const;
-
-export const BOT_BLOCKER_KINDS = [
-  'decision',
-  'quota',
-  'failure',
-  'ambiguous',
-  'not-verifiable',
 ] as const;
 
 export const BOT_CHILD_STATES = [

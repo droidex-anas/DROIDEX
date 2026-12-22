@@ -1,6 +1,5 @@
 import { z } from 'zod/v3';
 import {
-  BOT_BLOCKER_KINDS,
   BOT_COMMITMENT_ID,
   BOT_DECISION_ID,
   BOT_ID,
@@ -336,13 +335,9 @@ export const botActivityRowSchema = z.object({
   /** Written by the sidecar from events, never by the model. */
   preview: z.string(),
   criteria: z.array(botCriterionSchema),
+  /** The user's decision it waits on. */
   blocker: z
-    .object({
-      kind: z.enum(BOT_BLOCKER_KINDS),
-      text: z.string(),
-      decisionId: decisionIdSchema.optional(),
-      chat: chat.optional(),
-    })
+    .object({ text: z.string(), decisionId: decisionIdSchema, chat: chat.optional() })
     .optional(),
   changedAt: at,
   actions: z.array(botActionSchema),

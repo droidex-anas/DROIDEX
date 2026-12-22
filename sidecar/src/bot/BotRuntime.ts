@@ -832,15 +832,6 @@ export class BotRuntime {
     };
   }
 
-  /** An older output's title and time as Library keeps them; undefined when it no longer does. */
-  private describeOutput(ref: BotFileRef) {
-    if (ref.kind !== 'library' || !this.library?.hasExactVersion(ref.artifactId, ref.version))
-      return undefined;
-    const { artifact, versions } = this.library.readArtifact(ref.artifactId, ref.version);
-    const saved = versions.find(({ version }) => version === ref.version);
-    return { title: artifact.title, createdAt: saved?.createdAt ?? artifact.createdAt };
-  }
-
   private activeSegment(): string | undefined {
     return this.service.peek((bot) => bot.home.activeAppSessionId);
   }
@@ -920,12 +911,6 @@ export class BotRuntime {
    */
   private async recover(): Promise<void> {
     await this.host.whenSessionsKnown();
-    await this.service
-      .indexOutputs((ref) => this.describeOutput(ref))
-      .catch((error: unknown) => {
-        // An unreadable Library must not keep Bot from starting. The next boot tries again.
-        console.error('Bot could not list its older outputs in Files', error);
-      });
     const { delivery } = this.service.readRecord();
     if (delivery) {
       const found = await this.reconcileHome(delivery.segment, delivery.deliveryId);

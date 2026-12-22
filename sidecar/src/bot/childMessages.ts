@@ -14,7 +14,7 @@ import {
   type BotChildLaunch,
   type BotIntent,
 } from './botStore.js';
-import { askQuestionId, handoversOf, MESSAGE_ACTION } from './childDeliveries.js';
+import { askQuestionId, handoversOf, lastDelivery, MESSAGE_ACTION } from './childDeliveries.js';
 import { requireChildDispatch, requireChildScope } from './childScope.js';
 import { applyPendingSettings, type ChildSettingsHost } from './childSettings.js';
 import type { BotDecisions } from './decisions.js';
@@ -179,40 +179,51 @@ export async function messageChild(
     return reply('cancelled');
   }
   const sent = { commitmentId, chat, kind: kind ? 'answer' : 'message', text } as const;
-  // From here the child's turn may report before the receipt is saved, and that report answers this message.
   const started = handoversOf(service);
-  started.add(key.actionId);
   try {
-    if (kind === 'native' && (await answeredInPlace(context, input, deliveryId, isCurrent))) {
-      await service.recordEffect(key, 'queued', 'delivered', 'answered-in-place', sent);
-      return reply('delivered', 'answered');
+    if (kind === 'native') {
+      // The turn goes on with the answer, and may report on it before the receipt is saved.
+      started.add(key.actionId);
+      if (await answeredInPlace(context, input, deliveryId, isCurrent)) {
+        await service.recordEffect(key, 'queued', 'delivered', 'answered-in-place', sent);
+        return reply('delivered', 'answered');
+      }
+      started.delete(key.actionId);
     }
     // A native question nothing waits on any more gets its answer as a framed message.
     const question = kind && ({ native: 'stale', ask: 'answered' } as const)[kind];
 
-    const prompt = childMessage(text, questionId);
-    // One turn is admitted once, and before a running one is cut short for it.
-    let isAdmitted = false;
+    // One turn is admitted once for the model that runs it, and before a running one is cut short for it.
+    let admittedModel: string | undefined;
     const admit = async () => {
-      const refusal = isAdmitted ? undefined : await refuseTurn(service, host, chat);
-      isAdmitted = refusal === undefined;
-      return refusal && `${refusal} ${NO_ROOM}`;
+      const modelId = service.peek((bot) => nextSettings(activeChild(bot, chat))?.modelId);
+      if (admittedModel !== undefined && modelId === admittedModel) return undefined;
+      const refusal = await refuseTurn(service, host, chat);
+      if (refusal !== undefined) return `${refusal} ${NO_ROOM}`;
+      admittedModel = modelId;
+      return undefined;
     };
-    let receipt = await deliver(service, host, chat, prompt, isCurrent, deliveryId, admit);
+    const send = () =>
+      deliver(service, host, {
+        chat,
+        prompt: childMessage(text, questionId),
+        actionId: key.actionId,
+        deliveryId,
+        isCurrent,
+        admit,
+      });
+    let receipt = await send();
     if (receipt.status === 'busy' && input.now === true && isCurrent()) {
+      const running = lastDelivery(service, chat)?.actionId;
       const refusal = await admit();
       if (refusal !== undefined) receipt = { status: 'unavailable', error: refusal };
       else if (isCurrent()) {
-        // The turn being interrupted may report on its way out; that report answers the earlier message.
-        started.delete(key.actionId);
-        await host.interrupt(chat);
-        started.add(key.actionId);
-        receipt = await deliver(service, host, chat, prompt, isCurrent, deliveryId, admit);
+        // Its turn may have ended meanwhile and a fix begun, which this message does not cut short.
+        if (lastDelivery(service, chat)?.actionId === running) await host.interrupt(chat);
+        receipt = await send();
       }
     }
     const state = await receiptState(host, child, deliveryId, receipt);
-    // A message that surely did not arrive answers no report, even one sent while its receipt is saved.
-    if (state === 'not-delivered' || state === 'cancelled') started.delete(key.actionId);
     await service.recordEffect(key, 'queued', state, undefined, sent);
     if (state === 'not-delivered' && receipt.status === 'busy')
       return reply(
@@ -243,6 +254,11 @@ async function answeredInPlace(
 const NO_ROOM =
   'Nothing was sent. Come back to it with watch_set, or stop this child and start the work on another account.';
 
+/** What a child's next turn runs on: what Bot asked for last, once the chat takes it. */
+function nextSettings(child: BotChildLaunch | undefined) {
+  return (child?.pending ?? child)?.settings;
+}
+
 /** Why the account `chat` runs on takes no further turn now, or undefined once it has admitted one. */
 export async function refuseTurn(
   service: BotService,
@@ -250,32 +266,49 @@ export async function refuseTurn(
   chat: string,
 ): Promise<string | undefined> {
   const child = service.peek((bot) => activeChild(bot, chat));
-  if (!child) return `${chat} was stopped.`;
-  const { login, modelId } = child.settings;
+  const settings = nextSettings(child);
+  if (!child || !settings) return `${chat} was stopped.`;
+  const { login, modelId } = settings;
   // A child moved to another model may draw on another pool than its launch did.
-  const pool = (await homeModelPool(host, child.settings)) ?? child.pool;
+  const pool = (await homeModelPool(host, settings)) ?? child.pool;
   const outcome = await service.admit(login, { pool });
   if (outcome === 'admitted') return undefined;
   return refusalText(await explainAdmissionRefusal(service, { login, modelId, pool }, outcome));
 }
 
-/** Hands `chat` a prompt, once it runs on the settings Bot last asked for and `admit` has nothing against it. */
+interface ChildDelivery {
+  chat: string;
+  prompt: string;
+  /** Its recorded intent, which the child's next report answers. */
+  actionId: string;
+  deliveryId: string;
+  isCurrent: () => boolean;
+  admit?: () => Promise<string | undefined>;
+}
+
+/**
+ * Hands `chat` a prompt, once it runs on the settings Bot last asked for and
+ * `admit` has nothing against it. The caller lets go of the handover it starts
+ * once the receipt is saved.
+ */
 export async function deliver(
   service: BotService,
   host: ChildSettingsHost & Pick<BotHomeHost, 'deliver'>,
-  chat: string,
-  prompt: string,
-  isCurrent: () => boolean,
-  deliveryId: string,
-  admit?: () => Promise<string | undefined>,
+  { chat, prompt, actionId, deliveryId, isCurrent, admit }: ChildDelivery,
 ): Promise<AutomationDeliveryReceipt> {
+  const started = handoversOf(service);
   try {
-    return await host.deliver(chat, prompt, isCurrent, deliveryId, async () => {
+    const receipt = await host.deliver(chat, prompt, isCurrent, deliveryId, async () => {
       const refusal = await applyPendingSettings(service, host, chat, isCurrent);
       if (refusal !== undefined)
         return `${chat} did not take the settings you asked for (${refusal}). It stays on what it runs on, so send again to go on with that.`;
-      return admit?.();
+      const full = await admit?.();
+      // The turn that takes it may report before the receipt is saved. Until now a report was an earlier turn's.
+      if (full === undefined) started.add(actionId);
+      return full;
     });
+    if (receipt.status !== 'accepted' && receipt.status !== 'unknown') started.delete(actionId);
+    return receipt;
   } catch (error) {
     // A hand-over that throws may have reached the runtime, so its transcript decides.
     return { status: 'unknown', error: error instanceof Error ? error.message : String(error) };

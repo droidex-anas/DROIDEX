@@ -131,6 +131,9 @@ export function recordPrReading(
   watch.lastHead = head;
   watch.lastCheckStatus = checks;
   watch.handled = watch.handled.filter((key) => news.includes(key));
+  // Nothing is left for the writer, so nothing waits for its account to have room.
+  if (news.every((key) => watch.handled.includes(key)))
+    watch.told = watch.told.filter((kind) => kind !== 'held');
   if (checks === 'passed') watch.attempted = {};
   // What Home has not heard yet goes when it is no longer so.
   if (withdrawStatus(draft, watch, notice?.text))

@@ -84,7 +84,7 @@ test('work in a workspace no longer granted is named in a checkpoint without its
       goal: `Fix ${secret}`,
       scope: secret,
       preview: `Edited ${secret}`,
-      blocker: { kind: 'decision', text: `Run ${secret}?` },
+      blocker: { text: `Run ${secret}?`, decisionId: 'd_1' },
       criteria: [{ ...criterion, text: `${secret} passes` }],
     },
     commitment(2),

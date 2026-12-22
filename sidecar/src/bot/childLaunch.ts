@@ -629,7 +629,7 @@ export class BotChildLauncher {
     requireCurrent();
     if (!admission.admitted)
       throw new Error(
-        `Child launch ${child.appSessionId} awaits quota admission: ${admission.reason} Retry with the exact inputs from chat_read after capacity returns, or cancel it with chat_stop.`,
+        `Child launch ${child.appSessionId} awaits quota admission: ${refusalText(admission)} Retry with the exact inputs from chat_read after capacity returns, or cancel it with chat_stop.`,
       );
   }
 

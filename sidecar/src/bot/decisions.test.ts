@@ -49,6 +49,15 @@ const unchanged = {
   loginStatus: () => Promise.resolve(undefined),
 };
 
+/** Takes a prompt as an idle runtime does: prepared first, then `run` is the turn it starts. */
+function takes(run: () => Promise<void>): BotHomeHost['deliver'] {
+  return async (_chat, _prompt, _isCurrent, _deliveryId, prepare) => {
+    assert.equal(await prepare?.(), undefined);
+    await run();
+    return { status: 'accepted', settled: Promise.resolve() };
+  };
+}
+
 /** A Bot with one commitment and one running writer child, as a launch leaves it. */
 async function seeded(t: TestContext, extra: (intents: BotIntent[]) => void = () => undefined) {
   const directory = await mkdtemp(join(tmpdir(), 'droidex-bot-decisions-'));
@@ -510,10 +519,9 @@ test('a report sent while its message is still being handed over answers that me
   const host = {
     ...unchanged,
     // The child's turn starts, and reports, before the receipt is saved.
-    deliver: async () => {
+    deliver: takes(async () => {
       during = await call('report', report);
-      return { status: 'accepted' as const, settled: Promise.resolve() };
-    },
+    }),
     reconcile: () => Promise.resolve('unknown' as const),
     interrupt: () => Promise.resolve(),
   };
@@ -536,11 +544,12 @@ test('a report the interrupted turn sends on its way out does not answer the mes
   let fresh: Record<string, string> | undefined;
   const host = {
     ...unchanged,
-    deliver: async () => {
-      if (running) return { status: 'busy' as const, retryOn: 'target' as const };
-      fresh = await call('report', report);
-      return { status: 'accepted' as const, settled: Promise.resolve() };
-    },
+    deliver: (...delivery: Parameters<BotHomeHost['deliver']>) =>
+      running
+        ? Promise.resolve({ status: 'busy' as const, retryOn: 'target' as const })
+        : takes(async () => {
+            fresh = await call('report', report);
+          })(...delivery),
     reconcile: () => Promise.resolve('unknown' as const),
     interrupt: async () => {
       old = await call('report', report);
@@ -553,6 +562,32 @@ test('a report the interrupted turn sends on its way out does not answer the mes
   assert.ok(old && fresh);
   assert.notEqual(fresh.reportId, old.reportId);
   assert.equal(awaitedDelivery(service.readRecord().intents, chat), undefined);
+});
+
+test('a message sent now leaves a fix alone that began while its account was checked', async (t) => {
+  const { service } = await seeded(t);
+  const admit = service.admit.bind(service);
+  service.admit = async (...args) => {
+    const fix = { actionId: 'pr_fix:fix-1', fingerprint: 'fix-1' };
+    await service.reserveEffect(fix, { chat, commitmentId: child.commitmentId }, () => undefined);
+    await service.recordEffect(fix, 'queued', 'delivered');
+    return admit(...args);
+  };
+  let interrupts = 0;
+  const host = {
+    ...unchanged,
+    deliver: () => Promise.resolve({ status: 'busy' as const, retryOn: 'target' as const }),
+    reconcile: () => Promise.resolve('unknown' as const),
+    interrupt: () => {
+      interrupts += 1;
+      return Promise.resolve();
+    },
+  };
+  const context = { service, host, requireCurrent: () => undefined };
+  const sent = await messageChild(context, 'turn-2', { chat, text: 'Rebase first.', now: true });
+
+  assert.equal(sent.state, 'not-delivered');
+  assert.equal(interrupts, 0);
 });
 
 test('a report the interrupted turn sends does not stand in for its replacement after a restart', async (t) => {

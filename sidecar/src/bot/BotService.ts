@@ -19,7 +19,6 @@ import { objectValue } from '../values.js';
 import {
   cancelCommitment,
   endCommitmentWatches,
-  indexOutputs,
   pauseCommitment,
   queueForHome,
   recordOutput,
@@ -95,7 +94,7 @@ import { hasCurrentTools } from './childScope.js';
 export const DROID_CORE_POOL = 'Droid Core';
 export const SAMPLE_MAX_AGE_MS = 60_000;
 /** What an admitted turn is taken to cost until a reading shows it. */
-export const UNREAD_TURN_PERCENT = 2;
+const UNREAD_TURN_PERCENT = 2;
 
 export type BotDroidPool = 'standard' | 'core';
 export type BotQuotaReader = Pick<HarnessLimits, 'read'>;
@@ -251,10 +250,20 @@ export function checkAdmission(
     if (!sample.extraUsageWindows) return 'stale';
   }
   const bounding = sample.requiresExtraUsage ? (sample.extraUsageWindows ?? []) : sample.windows;
+  const unread = unreadUsage(sample, admittedAt);
+  // A paid balance has no percentage to add to, so each turn waits for a reading of its own.
+  if (bounding.length === 0) return unread > 0 ? 'stale' : 'admitted';
   const used = Math.max(...bounding.map(({ usedPercent }) => usedPercent));
   if (used >= policy.quotaShare) return 'at-line';
-  const unread = turnsSince(sample.observedAt, admittedAt).length * UNREAD_TURN_PERCENT;
   return used + unread >= policy.quotaShare ? 'stale' : 'admitted';
+}
+
+/** What the turns admitted since this reading are taken to have used. */
+export function unreadUsage(
+  { observedAt }: Pick<MeteredSample, 'observedAt'>,
+  admittedAt: readonly number[] | undefined,
+): number {
+  return turnsSince(observedAt, admittedAt).length * UNREAD_TURN_PERCENT;
 }
 
 function turnsSince(time: number, admittedAt: readonly number[] = []): number[] {
@@ -1762,13 +1771,6 @@ export class BotService {
       return { commitmentId: saved.commitmentId, created: true };
     });
     return value;
-  }
-
-  /** At boot: lists in Files the outputs an older record only links from its commitments. */
-  async indexOutputs(describe: Parameters<typeof indexOutputs>[1]): Promise<void> {
-    await this.mutate((draft) => {
-      indexOutputs(draft, describe);
-    });
   }
 
   async addTimeWatch(

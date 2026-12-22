@@ -27,6 +27,7 @@ import {
   type BotAdmissionSample,
   type BotDroidPool,
   type BotService,
+  unreadUsage,
 } from './BotService.js';
 import type { BotRecord } from './botStore.js';
 import { childRole } from './childScope.js';
@@ -232,7 +233,6 @@ interface BotRouteCandidate {
   readonly usedPercent?: number;
   readonly headroomPercent?: number;
   readonly resetsAt?: number;
-  readonly observedAt?: number;
   readonly usesExtraUsage?: boolean;
   readonly reason: string;
 }
@@ -245,7 +245,6 @@ interface BotRouteSkipped {
   readonly reason: string;
   readonly usedPercent?: number;
   readonly resetsAt?: number;
-  readonly observedAt?: number;
 }
 
 export interface BotRouteResult {
@@ -520,9 +519,14 @@ function classifyMeteredFailure(
   };
 }
 
-function buildAdmittedMetered(sample: MeteredSample, now: number): QuotaAdmitted {
+function buildAdmittedMetered(
+  sample: MeteredSample,
+  admittedAt: readonly number[] | undefined,
+  now: number,
+): QuotaAdmitted {
   const bounding = sample.requiresExtraUsage ? (sample.extraUsageWindows ?? []) : sample.windows;
-  const usedPercent = bindingWindowOf(bounding)?.usedPercent ?? 0;
+  const usedPercent =
+    (bindingWindowOf(bounding)?.usedPercent ?? 0) + unreadUsage(sample, admittedAt);
   const resetsAt = earliestFutureReset(bounding, now);
   return {
     eligible: true,
@@ -588,7 +592,7 @@ export function evaluateLoginQuota(input: {
   }
 
   const outcome = checkAdmission(delegation, sample, admittedAt, now);
-  if (outcome === 'admitted') return buildAdmittedMetered(sample, now);
+  if (outcome === 'admitted') return buildAdmittedMetered(sample, admittedAt, now);
   return classifyMeteredFailure(
     outcome === 'unmetered' ? 'stale' : outcome,
     sample,
@@ -817,7 +821,7 @@ function skipEntry(
   label: string,
   blockReason: BotRouteBlockReason,
   reason: string,
-  extra?: Pick<BotRouteSkipped, 'pool' | 'usedPercent' | 'resetsAt' | 'observedAt'>,
+  extra?: Pick<BotRouteSkipped, 'pool' | 'usedPercent' | 'resetsAt'>,
 ): BotRouteSkipped {
   return { login, label, blockReason, reason, ...extra };
 }
@@ -945,14 +949,13 @@ function resolveLoginModel(
 }
 
 function quotaSkipMeta(
-  quota: Pick<QuotaBlocked, 'usedPercent' | 'resetsAt' | 'observedAt'>,
+  quota: Pick<QuotaBlocked, 'usedPercent' | 'resetsAt'>,
   pool?: BotDroidPool,
-): Pick<BotRouteSkipped, 'pool' | 'usedPercent' | 'resetsAt' | 'observedAt'> {
+): Pick<BotRouteSkipped, 'pool' | 'usedPercent' | 'resetsAt'> {
   return {
     ...(pool !== undefined ? { pool } : {}),
     ...(quota.usedPercent !== undefined ? { usedPercent: quota.usedPercent } : {}),
     ...(quota.resetsAt !== undefined ? { resetsAt: quota.resetsAt } : {}),
-    ...(quota.observedAt !== undefined ? { observedAt: quota.observedAt } : {}),
   };
 }
 
@@ -995,9 +998,6 @@ function tryDroidCoreFallback(params: {
         quotaSkipMeta(
           {
             ...(standardQuota.resetsAt !== undefined ? { resetsAt: standardQuota.resetsAt } : {}),
-            ...(standardQuota.observedAt !== undefined
-              ? { observedAt: standardQuota.observedAt }
-              : {}),
           },
           'core',
         ),
@@ -1147,16 +1147,12 @@ export function resolveLoginQuota(params: {
 
 function meteredCandidateFields(
   quota: QuotaAdmitted,
-): Pick<
-  BotRouteCandidate,
-  'usedPercent' | 'headroomPercent' | 'resetsAt' | 'observedAt' | 'usesExtraUsage'
-> {
+): Pick<BotRouteCandidate, 'usedPercent' | 'headroomPercent' | 'resetsAt' | 'usesExtraUsage'> {
   if (quota.usage !== 'metered') return {};
   return {
     usedPercent: quota.usedPercent,
     headroomPercent: quota.headroomPercent,
     ...(quota.resetsAt !== undefined ? { resetsAt: quota.resetsAt } : {}),
-    observedAt: quota.observedAt,
     ...(quota.usesExtraUsage ? { usesExtraUsage: true } : {}),
   };
 }

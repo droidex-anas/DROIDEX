@@ -50,6 +50,15 @@ function declare(name: string, description: string, shape: z.ZodRawShape): BotTo
   return { name, description, input: z.object(shape).strict() };
 }
 
+const ARTIFACT_READ = declare(
+  'artifact_read',
+  'Read an output that Bot’s work saved in the Library, by its artifactId and version.',
+  {
+    artifactId: text(200),
+    version: z.number().int().positive(),
+  },
+);
+
 const HOME_TOOLS = [
   declare(
     'item_save',
@@ -69,7 +78,6 @@ const HOME_TOOLS = [
                 .object({
                   pr: text(500).optional(),
                   prState: z.enum(prStates).optional().describe('Required for every PR criterion.'),
-                  localCheck: z.literal(true).optional(),
                 })
                 .strict()
                 .optional(),
@@ -95,6 +103,7 @@ const HOME_TOOLS = [
       summary: text(4_000),
     },
   ),
+  ARTIFACT_READ,
   declare('chat_start', 'Start a child chat that works on one commitment.', {
     commitmentId,
     brief: text(BOT_MESSAGE_LIMIT),
@@ -311,15 +320,6 @@ const CHILD_ARTIFACT_SAVE = declare(
       ),
   },
 );
-const CHILD_ARTIFACT_READ = declare(
-  'artifact_read',
-  'Read an exact Library output version belonging to your commitment.',
-  {
-    artifactId: text(200),
-    version: z.number().int().positive(),
-  },
-);
-
 const CHANGES_READ = declare(
   'changes_read',
   'Read what the work you were given changed: the files, or the patch of one.',
@@ -330,7 +330,7 @@ const CHANGES_READ = declare(
 // harness gives it Git, so it reads changes here.
 const MANIFESTS: Record<BotToolRole, readonly BotToolDeclaration[]> = {
   home: HOME_TOOLS,
-  reader: [REPORT, ASK, CHANGES_READ, CHILD_ARTIFACT_SAVE, CHILD_ARTIFACT_READ],
+  reader: [REPORT, ASK, CHANGES_READ, CHILD_ARTIFACT_SAVE, ARTIFACT_READ],
   writer: [
     REPORT,
     ASK,
@@ -342,7 +342,7 @@ const MANIFESTS: Record<BotToolRole, readonly BotToolDeclaration[]> = {
     PR_REPLY,
     REQUEST_GATE,
     CHILD_ARTIFACT_SAVE,
-    CHILD_ARTIFACT_READ,
+    ARTIFACT_READ,
   ],
 };
 

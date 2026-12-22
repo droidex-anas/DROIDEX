@@ -9,7 +9,6 @@ import { botActivityDetailSchema, botFileRowSchema } from '@droidex/protocol/wir
 import { LibraryService } from '../library/LibraryService.js';
 import { BotRuntime } from './BotRuntime.js';
 import { BotService } from './BotService.js';
-import { BotStore } from './botStore.js';
 import { recordPrReading } from './prWatchRecord.js';
 import { setupWatchHarness, WRITER_CHAT } from './watchesTestSupport.js';
 
@@ -225,25 +224,6 @@ test('Files follows the reserved worktree, never whatever else stands at its pat
   await git('worktree', 'add', '-b', 'bot/other', h.worktree);
   await writeFile(join(h.worktree, 'notes.md'), 'draft');
   revoked();
-});
-
-test('an output saved before Files kept its own list is listed after a restart, with its Library title', async (t) => {
-  const h = await writing(t);
-  await h.call('artifact_save', { title: 'Release notes', kind: 'doc', content: '# One' });
-  const [saved] = h.runtime.files().rows;
-  assert.ok(saved);
-  h.runtime.stop();
-  await new BotStore(h.dir).save({ ...h.service.readRecord(), outputs: [] });
-
-  const service = await BotService.open(h.dir, () => undefined);
-  const runtime = new BotRuntime(service, h.host.host, h.library);
-  t.after(() => {
-    runtime.stop();
-  });
-  await runtime.start();
-  const [row] = runtime.files().rows;
-  assert.deepEqual({ ...row, createdAt: 0 }, { ...saved, createdAt: 0 });
-  assert.equal(runtime.openFile(saved.ref).availability, 'available');
 });
 
 test('a Library output opens at its exact version until the user deletes it', async (t) => {

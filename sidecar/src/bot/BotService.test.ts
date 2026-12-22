@@ -134,22 +134,6 @@ test('reopening ignores interrupted temp writes and preserves unsupported or mal
   }
 });
 
-test('a store saved before grants and outputs existed reopens with its Home and commitments', async (t) => {
-  const directory = await history(t);
-  const { path } = new BotStore(directory);
-  const saved = await BotService.open(directory, () => {});
-  await saved.saveCommitment(undefined, commitment);
-  const document = JSON.parse(await readFile(path, 'utf8')) as { bot: Record<string, unknown> };
-  delete document.bot.grants;
-  delete document.bot.timeline;
-  delete document.bot.outputs;
-  await writeFile(path, JSON.stringify(document), 'utf8');
-
-  const restored = await BotService.open(directory, () => {});
-  assert.deepEqual(restored.readRecord().grants, []);
-  assert.equal(restored.snapshot().activity[0]?.commitmentId, commitment.commitmentId);
-});
-
 test('delegation, standing rules and commitments reject stale revisions independently', async (t) => {
   const bot = await BotService.open(await history(t), () => {});
   const { revision, ...delegation } = bot.snapshot().delegation;

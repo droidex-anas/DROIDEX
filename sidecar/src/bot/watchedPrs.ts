@@ -214,10 +214,13 @@ export class WatchedPrs {
   ): Promise<void> {
     const { watch, child } = bound;
     const { chat } = watch;
+    const policy = () => this.service.peek(({ delegation }) => delegation.revision);
+    const checked = policy();
     const mayGo = () => {
       try {
         requireBinding(this.service, chat, child.epoch);
-        return isCurrent() && Date.now() < watch.until;
+        // Under a new policy the next look at the PR asks for room again.
+        return isCurrent() && Date.now() < watch.until && policy() === checked;
       } catch {
         return false;
       }
@@ -260,13 +263,10 @@ export class WatchedPrs {
       reservePrFix(draft, saved, fix);
       return false;
     });
-    // Its turn may report, or fail, before the receipt is saved.
-    const started = handoversOf(this.service);
-    started.add(fixActionId(fix));
     try {
       await this.handOver(id, live, bound, fix, newsPrompt(pr, due, PR_FIX_TASK), mayGo);
     } finally {
-      started.delete(fixActionId(fix));
+      handoversOf(this.service).delete(fixActionId(fix));
     }
   }
 
@@ -279,7 +279,13 @@ export class WatchedPrs {
     mayGo: () => boolean,
   ): Promise<void> {
     const { chat } = watch;
-    const receipt = await deliver(this.service, this.host, chat, prompt, mayGo, fix.deliveryId);
+    const receipt = await deliver(this.service, this.host, {
+      chat,
+      prompt,
+      actionId: fixActionId(fix),
+      deliveryId: fix.deliveryId,
+      isCurrent: mayGo,
+    });
     const state = await receiptState(this.host, child, fix.deliveryId, receipt);
     if (receipt.status === 'accepted') {
       live.isFixing = true;

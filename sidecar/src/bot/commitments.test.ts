@@ -117,19 +117,6 @@ test('a pause voids an approval still being applied, and none is taken until the
   }
 });
 
-test('resuming keeps a commitment waiting on the user when its blocker is not a decision', async (t) => {
-  const { service, runtime } = await setupWatchHarness(t);
-  const { revision } = commitment(service);
-  const blocker = { kind: 'not-verifiable', text: 'A local check has no result.' } as const;
-  await service.applyFinish('c_1', revision, (_draft, item) => {
-    Object.assign(item, { status: 'needs-user', blocker, revision: revision + 1 });
-  });
-  await runtime.pauseCommitment('c_1', commitment(service).revision);
-  await runtime.resumeCommitment('c_1', commitment(service).revision);
-  assert.equal(commitment(service).status, 'needs-user');
-  assert.deepEqual(commitment(service).blocker, blocker);
-});
-
 test('cancelling a commitment ends its children and decisions in one commit, then closes the chats', async (t) => {
   const { service, runtime, reserveChild, host } = await setupWatchHarness(t);
   await reserveChild(WRITER_CHAT, 'implement', 'bot/ship');

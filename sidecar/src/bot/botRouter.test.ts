@@ -613,6 +613,25 @@ test('Droid Core detection uses catalog metadata (never regex) and Standard-to-C
   }
 });
 
+test('a paid balance takes one turn per reading, since it shows no percentage to fill', () => {
+  const evalPaid = (admittedAt: number[]) =>
+    evaluateLoginQuota({
+      row: limitRow({
+        harness: 'droid',
+        observedAt: FRESH_AT,
+        afterStandard: 'extra_usage',
+        extra: { kind: 'extra_balance', cents: 500 },
+        windows: [win(100, RESET_2H, 'five_hour', STANDARD_POOL)],
+      }),
+      pool: 'standard',
+      delegation: delegation({ extraUsage: true }),
+      admittedAt,
+      now: NOW,
+    });
+  assert.equal(evalPaid([FRESH_AT - 1]).eligible, true);
+  assert.equal(evalPaid([FRESH_AT]).eligible, false);
+});
+
 test('refuses stale quota samples, readings their turns have filled, pause, and unmetered without grant, returning earliest resetsAt', () => {
   const evalCodex = (row: HarnessLimitRow, admittedAt?: number[]) =>
     evaluateLoginQuota({
