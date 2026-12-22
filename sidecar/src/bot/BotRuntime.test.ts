@@ -24,6 +24,7 @@ import {
 import { botToolSet, startBotSessionMcp } from './botMcpServer.js';
 import { BotRuntime, sessionManagerHomeHost, type BotHomeHost } from './BotRuntime.js';
 import { BotService } from './BotService.js';
+import { fakeHost as quietHost } from './watchesTestSupport.js';
 
 const catalog: ProviderStatus[] = [
   {
@@ -122,15 +123,11 @@ function fakeHost(
     return Promise.resolve<AutomationDeliveryReceipt>({ status: 'accepted', settled });
   };
   const host: BotHomeHost = {
-    whenSessionsKnown: () => Promise.resolve(),
+    ...quietHost(progressed).host,
     loginStatus: ({ provider }) =>
       Promise.resolve(providers.find((status) => status.provider === provider)),
-    updateSettings: () => Promise.resolve(true),
     catalog: () => Promise.resolve(providers),
-    canRunHome: () => Promise.resolve(true),
     homeFolder: () => Promise.resolve('/bot-home'),
-    readAltLogin: () => Promise.resolve({ readiness: 'unauthenticated', models: [] }),
-    reserve: () => () => undefined,
     exists: (id) => sessions.has(id),
     isResumable: (id) => sessions.has(id),
     isLive: (id) => sessions.has(id),
@@ -148,7 +145,6 @@ function fakeHost(
       return Promise.resolve();
     },
     stop: () => Promise.resolve(),
-    interrupt: () => Promise.resolve(),
     deliver: (id, prompt, _isCurrent, deliveryId) => accept(id, prompt, deliveryId),
     reconcile: () => Promise.resolve(reconciliation),
   };

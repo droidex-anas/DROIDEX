@@ -5,7 +5,13 @@ import type { BotArtifactDestination, LibraryService } from '../library/LibraryS
 import { objectValue } from '../values.js';
 import type { BotToolHandler } from './botMcpServer.js';
 import type { BotService } from './BotService.js';
-import type { BotChildLaunch, BotInboxItem, BotIntent, BotRecord } from './botStore.js';
+import {
+  activeChild,
+  type BotChildLaunch,
+  type BotInboxItem,
+  type BotIntent,
+  type BotRecord,
+} from './botStore.js';
 import { askQuestionId, lastDelivery } from './childMessages.js';
 import { recordOutput } from './commitments.js';
 import { captureArtifactOrigin, type EvidenceSources } from './evidence.js';
@@ -406,7 +412,7 @@ async function saveArtifact(
       authorKind: 'agent',
       appSessionId: child.appSessionId,
       provider: child.settings.login.provider,
-      modelId: child.settings.modelId,
+      modelId: service.peek((bot) => activeChild(bot, child.appSessionId))?.settings.modelId,
       threadTitle: child.title,
     }).currentVersion;
   return record(intent, destination, version);

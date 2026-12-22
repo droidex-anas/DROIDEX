@@ -8,6 +8,11 @@ import { UserStopError, type BotService } from './BotService.js';
 import type { BotChildLaunch, BotCommitment } from './botStore.js';
 import type { BotChildLauncher, ChildStartInput } from './childLaunch.js';
 import { messageChild, type ChildMessageContext, type ChildMessageInput } from './childMessages.js';
+import {
+  childSettingsView,
+  updateChildSettings,
+  type ChildSettingsInput,
+} from './childSettings.js';
 import { ALLOW_REPLACEMENT } from './commitments.js';
 import type { BotDecisions } from './decisions.js';
 import { finishItem, type EvidenceSources, type FinishInput } from './evidence.js';
@@ -83,6 +88,8 @@ export function homeToolHandlers(context: HomeToolContext): Record<string, BotTo
     chat_list: (input) => Promise.resolve(listChildren(context, input.commitmentId)),
     chat_read: (input) => Promise.resolve(readChild(context, input.chat)),
     chat_message: (input) => sendToChild(context, input as unknown as ChildMessageInput),
+    chat_update_settings: (input, requireRuntime) =>
+      changeChildSettings(context, input as unknown as ChildSettingsInput, requireRuntime),
     chat_stop: (input) => stopChild(context, input.chat),
     route: (input, requireRuntime) =>
       routeChildWork(
@@ -251,6 +258,17 @@ async function askToReplace(
   };
 }
 
+async function changeChildSettings(
+  context: HomeToolContext,
+  input: ChildSettingsInput,
+  requireRuntime?: () => void,
+) {
+  const { service, children, host } = context;
+  if (!children || !host) throw new Error('Child controls are unavailable.');
+  const requireCurrent = itemTurn(context, requireRuntime);
+  return updateChildSettings({ service, children, host, requireCurrent }, input);
+}
+
 async function stopChild(context: HomeToolContext, chat: unknown) {
   const { requireCurrent, children } = context;
   requireCurrent();
@@ -271,7 +289,7 @@ function listChildren({ service, requireCurrent }: HomeToolContext, commitmentId
               commitmentId: child.commitmentId,
               kind: child.kind,
               workspace: child.workspaceGrant,
-              settings: child.settings,
+              ...childSettingsView(child),
               branch: child.workspace.branch,
               delivery: state,
             },
@@ -298,7 +316,7 @@ function readChild({ service, requireCurrent }: HomeToolContext, chat: unknown) 
     brief: child.brief,
     doneWhen: child.doneWhen,
     route: child.route,
-    settings: child.settings,
+    ...childSettingsView(child),
     branch: child.workspace.branch,
     delivery: intent.state,
   };

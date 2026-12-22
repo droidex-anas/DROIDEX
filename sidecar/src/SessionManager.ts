@@ -3032,11 +3032,7 @@ export class SessionManager {
     });
   }
 
-  private setAutonomy(
-    appSessionId: string,
-    autonomy: Autonomy,
-    requestId?: string,
-  ): Promise<boolean> {
+  setAutonomy(appSessionId: string, autonomy: Autonomy, requestId?: string): Promise<boolean> {
     const tail = this.autonomyMutationTails.get(appSessionId);
     const applied = this.applyAutonomy(appSessionId, autonomy, requestId);
     const next = tail ? Promise.all([tail, applied]).then(([, result]) => result) : applied;

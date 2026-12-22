@@ -184,6 +184,8 @@ export interface ScheduledTurnOptions {
   wakingProjectLead?: boolean;
   autoFix?: boolean;
   deliveryId?: string;
+  /** Runs once the chat is open and idle, before the prompt. Resolves to why nothing may be sent. */
+  prepare?: () => Promise<string | undefined>;
 }
 
 export interface SessionPrompt {
@@ -1439,7 +1441,7 @@ export class SessionLifecycle {
     appSessionId: string,
     prompt: string,
     isCurrent: () => boolean,
-    { wakingProjectLead, autoFix, deliveryId }: ScheduledTurnOptions = {},
+    { wakingProjectLead, autoFix, deliveryId, prepare }: ScheduledTurnOptions = {},
   ): Promise<AutomationDeliveryReceipt> {
     // Lead wakes bypass the soft cap so workers waiting on the lead cannot deadlock.
     const automatic = !wakingProjectLead;
@@ -1449,6 +1451,7 @@ export class SessionLifecycle {
         canResume: () => !automatic || this.canStartAutomaticRuntime(),
         makeRoom: (id) => this.dependencies.releaseRuntimeForCapacity(id),
         resume: (id) => this.resume(id, automatic),
+        prepare,
         stopCount: (id) => this.stopCount(id),
         start: (id, text, delivery, idForDelivery) =>
           this.driveInBackground(

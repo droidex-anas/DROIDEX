@@ -169,6 +169,8 @@ async function home(
       settings.push(change);
       return Promise.resolve(true);
     },
+    setAutonomy: () => Promise.resolve(true),
+    summary: () => undefined,
     stop: (id) => {
       calls.stopped.push(id);
       live.delete(id);

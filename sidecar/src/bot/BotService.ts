@@ -47,6 +47,7 @@ import { activityDetail, activityRow, activityRows } from './views.js';
 import type { ArtifactOrigin } from './evidenceSchema.js';
 import {
   BotStore,
+  activeChild,
   decisionView,
   homeChanging,
   isActiveChildIntent,
@@ -449,6 +450,16 @@ function findDecision(bot: BotRecord, id: string): BotDecision {
   return decision;
 }
 
+/** A model a child has not taken yet was checked against the old rules, so Bot has to ask again. */
+function withdrawPendingModels(bot: BotRecord): void {
+  for (const { child } of bot.intents) {
+    if (!child?.pending) continue;
+    child.settingsRevision += 1;
+    if (child.pending.autonomy === child.autonomy) delete child.pending;
+    else child.pending.settings = child.settings;
+  }
+}
+
 function advancePolicyRevision(bot: BotRecord): void {
   bot.policyRevision += 1;
   stalePolicyDecisions(bot, Date.now());
@@ -698,6 +709,7 @@ export class BotService {
       draft.delegation = { ...input, revision: expectedRevision + 1 };
       // A quota hold was about the old line and grants.
       delete draft.inboxAt;
+      withdrawPendingModels(draft);
       advancePolicyRevision(draft);
     });
     return seq;
@@ -871,6 +883,14 @@ export class BotService {
       return intent;
     }, requireCurrent);
     return value;
+  }
+
+  /** Changes what Bot keeps of a child's settings. A stopped child keeps what it had. */
+  async updateChildSettings(chat: string, change: (child: BotChildLaunch) => void): Promise<void> {
+    await this.mutate((draft) => {
+      const child = activeChild(draft, chat);
+      if (child) change(child);
+    });
   }
 
   async cancelChild(

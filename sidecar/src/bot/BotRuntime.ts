@@ -3,6 +3,7 @@ import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
   BOT_DEFAULT_NAME,
+  type Autonomy,
   type BotCommitmentStatus,
   type BotDecisionChoice,
   type BotFileRef,
@@ -14,6 +15,7 @@ import {
   type ProviderKind,
   type ProviderStatus,
   type ServerEvent,
+  type SessionSummary,
 } from '@droidex/protocol';
 import type { AutomationDeliveryReceipt } from '../automations/types.js';
 import { enabledDroidProfiles } from '../droidProfiles.js';
@@ -27,7 +29,11 @@ import type { ProviderApprovalRequest } from '../providers/interactions.js';
 import { droidRunsBot } from '../DroidRuntime.js';
 import { isSignedIn } from '../providers/providerProbes.js';
 import { reconcileDelivery, type DeliveryReconciliation } from '../sessionAutomationDelivery.js';
-import type { AutomaticSessionLaunch, SessionCreateCommand } from '../SessionLifecycle.js';
+import type {
+  AutomaticSessionLaunch,
+  ScheduledTurnOptions,
+  SessionCreateCommand,
+} from '../SessionLifecycle.js';
 import type { SessionManager } from '../SessionManager.js';
 import { botToolSet, type BotSessionServe } from './botMcpServer.js';
 import {
@@ -56,6 +62,7 @@ import { homeToolHandlers } from './botTools.js';
 import { BotChildLauncher, checkChildWorkspace } from './childLaunch.js';
 import { childInScope, childRole, requireChildDispatch, requireChildScope } from './childScope.js';
 import { awaitedDelivery, recoverChildMessages } from './childMessages.js';
+import { followChildSettings } from './childSettings.js';
 import { childToolHandlers } from './childTools.js';
 import { isControlNotice } from './commitments.js';
 import {
@@ -111,6 +118,12 @@ export interface BotHomeHost {
     appSessionId: string,
     settings: { modelId: string; reasoningEffort: BotHomeSettings['reasoningEffort'] | null },
   ) => Promise<boolean>;
+  /** Lowers an open chat's autonomy; false when its harness did not take it. */
+  setAutonomy: (appSessionId: string, autonomy: Autonomy) => Promise<boolean>;
+  /** What the chat runs on, open or closed. */
+  summary: (
+    appSessionId: string,
+  ) => Pick<SessionSummary, 'modelId' | 'reasoningEffort' | 'autonomy' | 'streaming'> | undefined;
   stop: (appSessionId: string) => Promise<void>;
   /** Ends a running turn so a message can go now. */
   interrupt: (appSessionId: string) => Promise<void>;
@@ -119,6 +132,7 @@ export interface BotHomeHost {
     prompt: string,
     isCurrent: () => boolean,
     deliveryId: string,
+    prepare?: ScheduledTurnOptions['prepare'],
   ) => Promise<AutomationDeliveryReceipt>;
   /** Settles a delivery from what the chat's own harness, `provider`, keeps of it. */
   reconcile: (
@@ -162,6 +176,8 @@ export function sessionManagerHomeHost(manager: SessionManager): BotHomeHost {
     loginStatus: (login) => loginStatus(manager, login),
     readAltLogin: (profile) => readAltLogin(manager, profile),
     updateSettings: (id, settings) => manager.setChatModel(id, settings),
+    setAutonomy: (id, autonomy) => manager.setAutonomy(id, autonomy),
+    summary: (id) => manager.sessionSummary(id),
     stop: async (id) => {
       try {
         await manager.lifecycle.interrupt(id);
@@ -170,8 +186,8 @@ export function sessionManagerHomeHost(manager: SessionManager): BotHomeHost {
       }
     },
     interrupt: (id) => manager.lifecycle.interrupt(id),
-    deliver: (id, prompt, isCurrent, deliveryId) =>
-      manager.lifecycle.deliverScheduled(id, prompt, isCurrent, { deliveryId }),
+    deliver: (id, prompt, isCurrent, deliveryId, prepare) =>
+      manager.lifecycle.deliverScheduled(id, prompt, isCurrent, { deliveryId, prepare }),
     // Droid's own transcript does not show whether a prompt arrived, so DROIDEX keeps a record of its own.
     reconcile: (id, deliveryId, provider) =>
       provider === 'droid'
@@ -614,6 +630,7 @@ export class BotRuntime {
         decisions.requestClosed(event.appSessionId, event.requestId).catch(failed);
         return;
       case 'session.updated':
+        followChildSettings(this.service, this.host, event.session.appSessionId).catch(failed);
         if (!event.session.streaming) this.watches.childIdle(event.session.appSessionId);
         return;
       default:
@@ -885,6 +902,7 @@ export class BotRuntime {
           if (this.host.isLive(chat)) await this.host.stop(chat);
           continue;
         }
+        await followChildSettings(this.service, this.host, chat);
         if (intent.state !== 'delivered' || !open.has(child.commitmentId)) continue;
         const awaited = awaitedDelivery(intents, chat);
         if (!awaited || !this.host.exists(chat)) continue;

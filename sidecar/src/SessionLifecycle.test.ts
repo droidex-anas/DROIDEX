@@ -1816,6 +1816,28 @@ test('scheduled delivery resumes the exact historical provider and waits for a r
   await harness.lifecycle.closeAll();
 });
 
+test('a scheduled delivery reopens a closed chat, prepares it, and sends nothing when that is refused', async () => {
+  const harness = createHarness([summary('prepared-app', 'prepared-provider')]);
+  const provider = queueLoad(harness, 'prepared-provider');
+  const deliver = (refusal?: string) =>
+    harness.lifecycle.deliverScheduled('prepared-app', 'after the change', () => true, {
+      prepare: () => {
+        assert.equal(requireLive(harness, 'prepared-app').session.isClosed, false);
+        assert.deepEqual(provider.prompts, []);
+        return Promise.resolve(refusal);
+      },
+    });
+  assert.deepEqual(await deliver('Not on its new settings.'), {
+    status: 'unavailable',
+    error: 'Not on its new settings.',
+  });
+  const receipt = await deliver();
+  assert.equal(receipt.status, 'accepted');
+  if (receipt.status === 'accepted') await receipt.settled;
+  assert.deepEqual(provider.prompts, ['after the change']);
+  await harness.lifecycle.closeAll();
+});
+
 test('deliverScheduled forwards deliveryId into the primary turn request and scheduled delivery handle', async () => {
   const seen: { requestId?: string; handleId?: string }[] = [];
   const harness = createHarness([summary('scheduled-del', 'scheduled-del')], undefined, {
