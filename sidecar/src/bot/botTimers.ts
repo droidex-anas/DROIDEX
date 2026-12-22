@@ -6,12 +6,20 @@ import type { BotRecord } from './botStore.js';
  * A deadline with nothing behind it is no reason to wake.
  */
 export function nextBotDeadline(
-  bot: Pick<BotRecord, 'retryAt' | 'inboxAt' | 'inbox' | 'home'>,
+  bot: Pick<BotRecord, 'retryAt' | 'inboxAt' | 'inbox' | 'home'> & {
+    watches?: BotRecord['watches'];
+  },
 ): number | undefined {
+  const deadlines: number[] = [];
   const retryAt = bot.retryAt ?? 0;
-  if (bot.home.queued.length > 0) return retryAt;
-  if (bot.inbox.length > 0) return Math.max(retryAt, bot.inboxAt ?? 0);
-  return undefined;
+  if (bot.home.queued.length > 0) deadlines.push(retryAt);
+  else if (bot.inbox.length > 0) deadlines.push(Math.max(retryAt, bot.inboxAt ?? 0));
+  for (const watch of bot.watches ?? []) {
+    if (watch.state !== 'active') continue;
+    if (watch.kind === 'time') deadlines.push(Math.min(watch.at, watch.until));
+    else deadlines.push(watch.until);
+  }
+  return deadlines.length > 0 ? Math.min(...deadlines) : undefined;
 }
 
 /**
@@ -25,7 +33,7 @@ export class BotTimer {
 
   constructor(
     private readonly fire: () => void,
-    private readonly now: () => number = Date.now,
+    private readonly now: () => number = () => Date.now(),
   ) {}
 
   schedule(deadline: number | undefined): void {

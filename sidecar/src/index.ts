@@ -669,9 +669,11 @@ async function startBot(): Promise<void> {
     sessionManagerHomeHost(manager),
     library,
     sessionManagerInteractions(manager),
+    prAutoFix,
   );
   botRuntime = runtime;
   manager.serveBot = (appSessionId, role) => runtime.serve(appSessionId, role);
+  manager.projectInteractions.allowBotStep = (chat, approval) => runtime.allowStep(chat, approval);
   manager.projectInteractions.consumeBotGrant = (chat, approval) =>
     runtime.consumeGrant(chat, approval);
   await runtime.start();

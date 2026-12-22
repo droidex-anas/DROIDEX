@@ -6,6 +6,7 @@ import type { BotCommitment } from './botStore.js';
 import type { BotChildLauncher, ChildStartInput } from './childLaunch.js';
 import { messageChild, type ChildMessageContext, type ChildMessageInput } from './childMessages.js';
 import type { BotDecisions } from './decisions.js';
+import type { BotWatches, PrStatusInput, WatchCancelInput, WatchSetInput } from './watches.js';
 
 // Home's tool handlers. Inputs arrive already checked against the declarations
 // in botMcpServer.ts; a handler checks authority and state, then acts through
@@ -17,6 +18,7 @@ export interface HomeToolContext {
   /** Where chat_message delivers, and the decisions an answer must never settle. */
   host?: ChildMessageContext['host'];
   decisions?: BotDecisions;
+  watches?: BotWatches;
   /** Throws when the calling segment is no longer Home's active one. */
   requireCurrent: () => void;
   /**
@@ -62,8 +64,35 @@ export function homeToolHandlers(context: HomeToolContext): Record<string, BotTo
     chat_read: (input) => Promise.resolve(readChild(context, input.chat)),
     chat_message: (input) => sendToChild(context, input as unknown as ChildMessageInput),
     chat_stop: (input) => stopChild(context, input.chat),
+    pr_status: (input) => readPrStatusTool(context, input as unknown as PrStatusInput),
+    watch_set: (input) => setWatchTool(context, input as unknown as WatchSetInput),
+    watch_cancel: (input) => cancelWatchTool(context, input as unknown as WatchCancelInput),
     ask_user: (input) => askUser(context, input as unknown as AskUserInput),
   };
+}
+
+async function readPrStatusTool(context: HomeToolContext, input: PrStatusInput) {
+  context.requireCurrent();
+  if (!context.watches) throw new Error('Pull request status is unavailable.');
+  return context.watches.prStatus(input, context.requireCurrent);
+}
+
+async function setWatchTool(context: HomeToolContext, input: WatchSetInput) {
+  context.requireCurrent();
+  const turn = context.turn();
+  if (!context.watches || !turn) throw new Error('Set a watch from an active Home turn.');
+  return context.watches.setWatch(input, () => {
+    context.requireCurrent();
+    if (context.turn()?.deliveryId !== turn.deliveryId) {
+      throw new Error('The Home turn ended before the watch was saved.');
+    }
+  });
+}
+
+async function cancelWatchTool(context: HomeToolContext, input: WatchCancelInput) {
+  context.requireCurrent();
+  if (!context.watches) throw new Error('Watch controls are unavailable.');
+  return context.watches.cancelWatch(input, context.requireCurrent);
 }
 
 async function sendToChild(context: HomeToolContext, input: ChildMessageInput) {

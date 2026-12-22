@@ -44,6 +44,7 @@ import {
 import { awaitedDelivery, recoverChildMessages } from './childMessages.js';
 import { childToolHandlers } from './childTools.js';
 import { BotDecisions, type BotInteractionPort } from './decisions.js';
+import { BotWatches, type BotPrWatchService, type BotWatchOptions } from './watches.js';
 
 /** Home runs on the first of these that is signed in, in this order. */
 const HOME_HARNESSES = ['codex', 'claude', 'droid'] as const;
@@ -245,6 +246,7 @@ export class BotRuntime {
   private stopped = false;
   private readonly children: BotChildLauncher;
   private readonly decisions?: BotDecisions;
+  private readonly watches: BotWatches;
   /** This sidecar run, which holds the native callbacks of the decisions it opens. */
   private readonly runId = Date.now();
 
@@ -253,11 +255,23 @@ export class BotRuntime {
     private readonly host: BotHomeHost,
     private readonly library?: LibraryService,
     interactions?: BotInteractionPort,
+    prAutoFix?: BotPrWatchService,
+    watchOptions?: BotWatchOptions,
   ) {
     this.children = new BotChildLauncher(service, host, () => {
       if (this.stopped) throw new Error('Bot is shutting down.');
     });
     if (interactions) this.decisions = new BotDecisions(service, interactions, this.runId);
+    this.watches = new BotWatches(
+      service,
+      host,
+      prAutoFix,
+      () => {
+        this.wake();
+      },
+      () => this.stopped,
+      watchOptions,
+    );
   }
 
   /**
@@ -304,6 +318,11 @@ export class BotRuntime {
     return this.decisions.settle(decisionId, revision, choice, eventId);
   }
 
+  /** Section 4.3 writer child allow-list: safe single commands allowed once with no wake or decision. */
+  allowStep(chat: string, approval: ProviderApprovalRequest): Promise<boolean> {
+    return this.decisions ? this.decisions.allowStep(chat, approval) : Promise.resolve(false);
+  }
+
   /** Before a writer child's step waits on the user, a grant the user issued may let it run once. */
   consumeGrant(chat: string, approval: ProviderApprovalRequest): Promise<boolean> | undefined {
     return this.decisions?.consumeGrant(chat, approval);
@@ -342,6 +361,7 @@ export class BotRuntime {
   /** Called after every store commit: the next deadline may have moved. */
   committed(): void {
     this.timer.schedule(this.service.peek(nextBotDeadline));
+    this.watches.syncFromStore();
     this.decisions?.releaseStale().catch((error: unknown) => {
       console.error('Bot could not release a withdrawn request', error);
     });
@@ -351,6 +371,7 @@ export class BotRuntime {
   stop(): void {
     this.stopped = true;
     this.timer.stop();
+    this.watches.detach();
   }
 
   /** What a Bot session opens with. Only Home's active segment opens, on create or resume. */
@@ -368,6 +389,7 @@ export class BotRuntime {
         children: this.children,
         host: this.host,
         decisions: this.decisions,
+        watches: this.watches,
         requireCurrent: () => {
           if (this.stopped || this.activeSegment() !== appSessionId) {
             throw new Error('This Home segment is no longer active; nothing was changed.');
@@ -464,6 +486,7 @@ export class BotRuntime {
     await this.service.recoverDecisions(this.runId);
     await recoverChildMessages(this.service, this.host);
     await this.recoverChildren();
+    await this.watches.attach();
     this.recovered = true;
     this.committed();
     if (this.stopped) return;
@@ -559,6 +582,7 @@ export class BotRuntime {
 
   private async deliverNext(): Promise<void> {
     if (!this.recovered || this.turn) return;
+    await this.watches.fireDue();
     const bot = this.service.readRecord();
     const { activeAppSessionId: segment, settings } = bot.home;
     if (!segment || !settings || bot.delivery) return;
