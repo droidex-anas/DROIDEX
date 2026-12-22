@@ -216,6 +216,15 @@ Extra expansion is bounded by the transcript reader's 5 MB window budget;
 an oversized span reports a history error instead of cutting the reply.
 Selected native messages retain their complete text within that budget.
 
+### The agent's browser
+
+Every harness gets the same tools, the `droidex-browser` server
+(`sidecar/src/browser/`), over loopback MCP or, on Codex, as dynamic tools.
+They drive the chat's own Browser page through main's private IPC, never a
+debugging port. The page tree, secret masking, saved sign-ins, address checks,
+developer tools consent and the agent's cursor all live on that path, so a
+driver attached to the page from outside would skip them.
+
 ### Computer use
 
 Every harness gets the same tool, `computer_use` in the `droidex-computer`

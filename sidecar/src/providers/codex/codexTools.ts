@@ -11,6 +11,7 @@ import { nextInteractionRequestId, type ProviderInteractions } from '../interact
 import { SESSIONS_MCP_SERVER_NAME, sessionsToolDisplay } from '../../sessionsMcpPolicy.js';
 import { objectValue } from '../../values.js';
 import { canvasToolFailure } from '../../canvas/canvasMcpValidation.js';
+import { BROWSER_MCP_SERVER_NAME } from '../../browser/browserMcpName.js';
 import { CANVAS_MCP_SERVER_NAME } from '../../canvas/canvasMcpNames.js';
 import { PROJECT_MCP_SERVER_NAME } from '../../projects/projectMcpPolicy.js';
 import { COMPUTER_USE_MCP_SERVER_NAME } from '../../computerUse/computerUsePolicy.js';
@@ -65,6 +66,10 @@ const NAMESPACE_DESCRIPTIONS = new Map([
   [
     PROJECT_MCP_SERVER_NAME,
     'DROIDEX Project: plan the goal, start and steer workers, check pull requests, set wakes, and ask or tell the user.',
+  ],
+  [
+    BROWSER_MCP_SERVER_NAME,
+    'DROIDEX browser: open, read, click, fill in and check web pages in the browser the user sees, and read what they picked in Design Mode.',
   ],
   [
     COMPUTER_USE_MCP_SERVER_NAME,
@@ -129,7 +134,7 @@ export class CodexToolBridge {
     });
     this.instructions = this.declarations.length
       ? [
-          "This chat runs inside DROIDEX, the user's desktop app for coding agents, and DROIDEX has given it these tools. They are available now; only their full definitions load when you look them up. Use them whenever the user asks about DROIDEX, its Library (memory & artifacts), chats, threads, projects, sidebar or automations:",
+          "This chat runs inside DROIDEX, the user's desktop app for coding agents, and DROIDEX has given it these tools. They are available now; only their full definitions load when you look them up. Use them whenever the user asks about DROIDEX, its Library (memory & artifacts), chats, threads, projects, sidebar or automations, or wants a web page or an app on their Mac used:",
           ...this.declarations.map(({ name, description }) => `- ${name}: ${description}`),
         ].join('\n')
       : undefined;

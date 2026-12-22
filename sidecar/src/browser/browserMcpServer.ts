@@ -3,6 +3,7 @@ import { z } from 'zod';
 import type { BrowserSessionManager } from './BrowserSessionManager.js';
 import type { BrowserViewportMode } from '@droidex/protocol';
 import type { BrowserState, StoredDesignReference } from './types.js';
+import { BROWSER_MCP_SERVER_NAME } from './browserMcpName.js';
 import { redactBrowserUrl } from './browserUrl.js';
 import { jsonResult, safeTool } from '../mcpToolUtils.js';
 import {
@@ -47,7 +48,7 @@ export function createBrowserMcpServer(
   }
 
   return createSdkMcpServer({
-    name: 'droidex-browser',
+    name: BROWSER_MCP_SERVER_NAME,
     version: '0.1.0',
     tools: [
       tool(

@@ -500,6 +500,38 @@ test('Canvas tools proceed without a card at autonomy off under either harness n
 // prove the facade routes provider callbacks to the right app session and
 // applies a Spec exit to the real provider.
 
+test('Full access covers the browser, but a lower level or Spec asks', async () => {
+  const h = createInteractionsHarness();
+  const live = h.addLiveSession('chat');
+  const open = (requestId: string) =>
+    h.interactions.interactionsFor({ id: 'chat' }).requestApproval({
+      request: {
+        appSessionId: 'chat',
+        requestId,
+        kind: 'mcp',
+        canAlwaysAllow: true,
+        title: 'browser_open',
+        detail: '{}',
+        raw: {},
+      },
+      confirmationType: 'mcp_tool',
+      mcpTools: [{ serverName: 'droidex_browser', toolName: 'browser_open' }],
+    });
+  live.summary.autonomy = 'high';
+  assert.equal(await open('full'), 'proceed_once');
+  assert.equal(approvalRequests(h.emitted).length, 0);
+  live.summary.interactionMode = 'spec';
+  void open('spec');
+  live.summary.interactionMode = 'auto';
+  live.summary.autonomy = 'medium';
+  void open('medium');
+  await Promise.resolve();
+  assert.deepEqual(
+    approvalRequests(h.emitted).map(({ request }) => request.requestId),
+    ['spec', 'medium'],
+  );
+});
+
 test('a resumed historical session asks once under its stable app identity', async () => {
   const h = createSessionManagerTestContext();
   try {

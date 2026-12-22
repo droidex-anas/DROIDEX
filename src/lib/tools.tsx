@@ -162,16 +162,16 @@ export interface LoadedTool {
 
 // `mcp__server__tool`, `server___tool`, or Droid's `server__tool`.
 export function loadedTool(entry: string): LoadedTool {
-  const { server: source, tool } = splitToolName(entry);
-  let server = source;
-  // DROIDEX's own servers go by the names the app gives them ("Library"); its
-  // chats and Projects server is the app itself.
-  const own = server && /^droidex[_-](.+)$/.exec(server)?.[1];
-  if (own) server = own === 'sessions' ? 'DROIDEX' : humanizeToolName(own);
-  return {
-    name: humanizeToolName(tool),
-    ...(server && { server: server.replace(/[_-]+/g, ' ') }),
-  };
+  const { server, tool } = splitToolName(entry);
+  return { name: humanizeToolName(tool), ...(server && { server: serverLabel(server) }) };
+}
+
+// DROIDEX's own servers go by the names the app gives them ("Library"); its
+// chats and Projects server is the app itself.
+function serverLabel(server: string): string {
+  const own = /^droidex[_-](.+)$/.exec(server)?.[1];
+  if (own) return own === 'sessions' ? 'DROIDEX' : humanizeToolName(own);
+  return server.replace(/[_-]+/g, ' ');
 }
 
 /** The tools a tool search that names them (`select:server__a,server__b`) loaded. */
@@ -367,7 +367,7 @@ function labelToolCall(
   const objectKind = toolObjectKind(detail, a);
   // Every namespaced tool names its server, categorised or not, so a GitHub
   // server's create call can wear the octocat like its uncategorised siblings.
-  const source = server ? server.replace(/[_-]+/g, ' ') : undefined;
+  const source = server ? serverLabel(server) : undefined;
   // The app's own browser tools say what the agent did on the page.
   const browserTool = browserToolOf(name);
   const step = browserTool ? describeBrowserCall(browserTool, a) : null;
