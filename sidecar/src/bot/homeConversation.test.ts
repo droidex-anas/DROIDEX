@@ -1,0 +1,152 @@
+import assert from 'node:assert/strict';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test, type TestContext } from 'node:test';
+import type { BotEvent, BotHomeMessage, TranscriptEvent } from '@droidex/protocol';
+import { botToolSet } from './botMcpServer.js';
+import { BotRuntime } from './BotRuntime.js';
+import { BotService } from './BotService.js';
+import { summary } from '../testing/sessionLifecycleHarness.js';
+import { createWaiter, fakeHost } from './watchesTestSupport.js';
+
+/** Bot on a host whose Home turns run until the test ends them. */
+async function talking(t: TestContext) {
+  const directory = await mkdtemp(join(tmpdir(), 'droidex-bot-talk-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const { progressed, waitFor } = createWaiter();
+  const events: BotEvent[] = [];
+  const open = () =>
+    BotService.open(directory, (batch) => {
+      events.push(...batch.events);
+      progressed();
+    });
+  const service = await open();
+  const ends: (() => void)[] = [];
+  const { host, delivered } = fakeHost(progressed, {
+    deliverSettle: () => new Promise<void>((end) => ends.push(end)),
+  });
+  const runtime = new BotRuntime(service, host);
+  t.after(() => {
+    runtime.stop();
+  });
+  const { home } = await runtime.open();
+  const segment = home.activeAppSessionId;
+  assert.ok(segment);
+  // Its first turn opens the session and ends at once, so later ones are held open.
+  await runtime.send('Hello');
+  await waitFor(() => delivered.length === 1 && !service.snapshot().home.busy);
+
+  const endTurn = () => {
+    const bot = { sessionPurpose: 'bot' as const, botTools: botToolSet('home') };
+    runtime.observe({
+      type: 'session.updated',
+      session: summary(segment, segment, { ...bot, streaming: false }),
+    });
+    ends.shift()?.();
+  };
+  let rows = 0;
+  const say = (row: Partial<TranscriptEvent>, appSessionId = segment) => {
+    runtime.observe({
+      type: 'event.appended',
+      event: {
+        id: `e${String((rows += 1))}`,
+        appSessionId,
+        sourceSessionId: appSessionId,
+        role: 'primary',
+        ts: rows,
+        kind: 'text',
+        ...row,
+      },
+    });
+  };
+  return { service, runtime, host, delivered, events, open, segment, say, endTurn, waitFor };
+}
+
+function spoken(messages: readonly BotHomeMessage[]) {
+  return messages.map((message) =>
+    message.kind === 'divider' ? ['divider', message.segment] : [message.kind, message.text],
+  );
+}
+
+test('Home streams become whole messages in the conversation, which survives a restart', async (t) => {
+  const h = await talking(t);
+  await h.runtime.send('Fix the auth test');
+  await h.waitFor(() => h.delivered.length === 2);
+  const update = (messageId: string, text: string, kind: 'delta' | 'snapshot' = 'delta') => ({
+    text,
+    textUpdate: { messageId, kind },
+  });
+  h.say({ author: 'user', text: 'Fix the auth test' });
+  h.say(update('m1', 'On '));
+  h.say(update('m1', 'it.'));
+  h.say({ kind: 'tool_call', toolName: 'item_save' });
+  h.say(update('m2', 'Do'));
+  h.say(update('m2', 'Done.', 'snapshot'));
+  h.say({ text: 'A child talking.' }, 'some-child');
+  h.endTurn();
+  await h.waitFor(() => !h.service.snapshot().home.busy);
+  await h.service.idle();
+
+  const { messages } = h.runtime.homeMessages();
+  assert.deepEqual(spoken(messages), [
+    ['divider', h.segment],
+    ['user', 'Hello'],
+    ['user', 'Fix the auth test'],
+    ['bot', 'On it.'],
+    ['bot', 'Done.'],
+  ]);
+  const deliveries = h.events.flatMap((event) =>
+    event.kind === 'homeMessage' &&
+    event.message.kind === 'user' &&
+    event.message.text === 'Fix the auth test'
+      ? [event.message.delivery]
+      : [],
+  );
+  assert.deepEqual(deliveries, ['queued', 'delivered']);
+
+  const reopened = await h.open();
+  assert.deepEqual(new BotRuntime(reopened, h.host).homeMessages().messages, messages);
+});
+
+test('older pages join the newest without a gap or a repeat, and an unknown cursor is refused', async (t) => {
+  const h = await talking(t);
+  for (let index = 0; index < 60; index += 1)
+    await h.service.recordHomeReply(h.segment, `Reply ${String(index)}`);
+  const newest = h.runtime.homeMessages();
+  assert.ok(newest.nextCursor);
+  const older = h.runtime.homeMessages(newest.nextCursor);
+  assert.equal(older.nextCursor, undefined);
+  assert.deepEqual([...older.messages, ...newest.messages], h.service.readRecord().conversation);
+  assert.throws(() => h.runtime.homeMessages('gone'), { code: 'not-found' });
+});
+
+test('Stop ends only a running Home turn', async (t) => {
+  const h = await talking(t);
+  const interrupted: string[] = [];
+  h.host.interrupt = (id) => {
+    interrupted.push(id);
+    h.endTurn();
+    return Promise.resolve();
+  };
+  await h.runtime.stopHome();
+  assert.deepEqual(interrupted, []);
+
+  await h.runtime.send('Rewrite everything');
+  await h.runtime.stopHome();
+  assert.deepEqual(interrupted, [h.segment]);
+  await h.waitFor(() => !h.service.snapshot().home.busy);
+});
+
+test('a recovery that failed runs again at the next start', async (t) => {
+  const h = await talking(t);
+  const known = t.mock.fn(() => Promise.resolve());
+  known.mock.mockImplementationOnce(() => Promise.reject(new Error('History is unavailable.')));
+  const runtime = new BotRuntime(await h.open(), { ...h.host, whenSessionsKnown: known });
+  t.after(() => {
+    runtime.stop();
+  });
+  await assert.rejects(runtime.start(), /History is unavailable/);
+  await runtime.start();
+  assert.equal(known.mock.callCount(), 2);
+});

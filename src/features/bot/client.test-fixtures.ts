@@ -318,3 +318,11 @@ export async function openClient(
   await openPromise;
   return { transport, client };
 }
+
+export function flush(): Promise<void> {
+  return new Promise((resolve) => setImmediate(resolve));
+}
+
+export function sentCount(transport: FakeBotTransport, type: string): number {
+  return transport.sent.filter((command) => command.type === type).length;
+}

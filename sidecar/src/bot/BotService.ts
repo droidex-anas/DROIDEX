@@ -40,6 +40,7 @@ import {
   type CallbackOutcome,
 } from './decisions.js';
 import { recentMessages } from './homeCheckpoint.js';
+import { addDivider, addHomeMessage, markDelivery } from './homeConversation.js';
 import { addEvent, recordStatusChanges, showEvent } from './timeline.js';
 import { activityDetail, activityRow, activityRows } from './views.js';
 import type { BotPrSignal } from '../pullRequests/PrAutoFixService.js';
@@ -379,6 +380,12 @@ function commitEvents(
       events.push({ kind: 'activityChanged', row: activityRow(after, item) });
     }
   }
+  const previousMessages = new Map(before?.conversation.map((message) => [message.id, message]));
+  for (const message of after.conversation) {
+    if (!isDeepStrictEqual(previousMessages.get(message.id), message)) {
+      events.push({ kind: 'homeMessage', message });
+    }
+  }
   const previousDecisions = new Map(before?.decisions.map((decision) => [decision.id, decision]));
   for (const decision of after.decisions) {
     if (!isDeepStrictEqual(previousDecisions.get(decision.id), decision)) {
@@ -457,6 +464,7 @@ function settlementState(
 function queueUserMessage(draft: BotRecord, text: string, at: number): string {
   const messageId = randomUUID();
   draft.home.queued.push({ messageId, text, at });
+  addHomeMessage(draft, { kind: 'user', id: messageId, at, text, delivery: 'queued' });
   delete draft.retryAt;
   return messageId;
 }
@@ -468,6 +476,7 @@ function activateHomeSegment(draft: BotRecord, segment: BotHomeSegment): void {
   draft.handoffTo = segment.appSessionId;
   home.activeAppSessionId = segment.appSessionId;
   home.generation += 1;
+  addDivider(draft, segment.appSessionId);
 }
 
 /** Puts a fresh segment in place of one that can never take another turn. */
@@ -537,6 +546,15 @@ export class BotService {
   /** Reads the committed record without copying it, for checks that run often. */
   peek<T>(read: (bot: Readonly<BotRecord>) => T): T {
     return read(this.bot);
+  }
+
+  /** Resolves once every accepted mutation is on disk, so a shutdown cuts none short. */
+  async idle(): Promise<void> {
+    let tail: Promise<void>;
+    do {
+      tail = this.tail;
+      await tail;
+    } while (tail !== this.tail);
   }
 
   /** `requireSaved` rechecks, once the draft is on disk, what may have changed while it was written. */
@@ -1227,6 +1245,7 @@ export class BotService {
       draft.segments.push(input.segment);
       draft.home.activeAppSessionId = input.segment.appSessionId;
       draft.home.settings = input.settings;
+      addDivider(draft, input.segment.appSessionId);
     });
   }
 
@@ -1333,6 +1352,13 @@ export class BotService {
     return value;
   }
 
+  /** One finished message Home wrote to the user. */
+  async recordHomeReply(segment: string, text: string): Promise<void> {
+    await this.mutate((draft) => {
+      addHomeMessage(draft, { kind: 'bot', id: randomUUID(), at: Date.now(), text, segment });
+    });
+  }
+
   /** Stores a background update, replacing an unclaimed one with the same key, and opens a short coalescing window. */
   async queueInboxItem(
     item: Omit<BotInboxItem, 'id' | 'at'>,
@@ -1425,6 +1451,7 @@ export class BotService {
       const sentItems = draft.inbox.filter(({ id }) => items.has(id));
       draft.home.queued = draft.home.queued.filter(({ messageId }) => !messages.has(messageId));
       draft.inbox = draft.inbox.filter(({ id }) => !items.has(id));
+      markDelivery(draft, messages, outcome);
       if (outcome === 'unknown') {
         draft.unconfirmed.push(...sent);
         draft.unconfirmedItems.push(...sentItems);

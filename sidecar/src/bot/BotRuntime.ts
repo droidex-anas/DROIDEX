@@ -62,6 +62,7 @@ import {
 } from './customize.js';
 import { BotDecisions, type BotInteractionPort } from './decisions.js';
 import { homeCheckpoint } from './homeCheckpoint.js';
+import { HomeReply, homePage } from './homeConversation.js';
 import {
   BotHomeSwitch,
   homeCommand,
@@ -290,6 +291,7 @@ export class BotRuntime {
   private readonly watches: BotWatches;
   private readonly homeSwitch: BotHomeSwitch;
   private harnesses?: HarnessReading;
+  private readonly reply = new HomeReply();
   /** This sidecar run, which holds the native callbacks of the decisions it opens. */
   private readonly runId = Date.now();
 
@@ -338,7 +340,11 @@ export class BotRuntime {
    * queue. Child recovery can run while Home accepts and delivers messages.
    */
   async start(): Promise<void> {
-    this.recovery ??= this.recover();
+    this.recovery ??= this.recover().catch((error: unknown) => {
+      // Every step reads the store, so the next start can run them again.
+      this.recovery = undefined;
+      throw error;
+    });
     await this.recovery;
     this.wake();
   }
@@ -356,6 +362,22 @@ export class BotRuntime {
     const messageId = await this.service.queueHomeMessage(text);
     this.wake();
     return messageId;
+  }
+
+  /** `bot.home.read`: the conversation across segments, one page at a time from the newest. */
+  homeMessages(before?: string) {
+    const page = this.service.peek((bot) => homePage(bot, before));
+    if (!page) throw new BotMutationError('not-found', 'Bot no longer keeps that Home message.');
+    return structuredClone(page);
+  }
+
+  /** `bot.home.stop`: ends the running Home turn, if any. Messages still queued go next. */
+  async stopHome(): Promise<number> {
+    // A turn still being handed over has nothing to interrupt yet.
+    await this.draining;
+    const { turn } = this;
+    if (turn) await this.host.interrupt(turn.segment);
+    return this.service.peek(({ seq }) => seq);
   }
 
   /** A background update for Home, coalesced with the ones that arrive close to it. */
@@ -475,8 +497,9 @@ export class BotRuntime {
     return this.decisions?.consumeGrant(chat, approval);
   }
 
-  /** Session events: a child's native request becomes a decision; its question reaches Home. */
+  /** Session events: Home's words join the conversation, a child's native request becomes a decision and its question reaches Home. */
   observe(event: ServerEvent): void {
+    this.observeHome(event);
     const decisions = this.decisions;
     if (!decisions || this.stopped) return;
     const failed = (error: unknown) => {
@@ -503,6 +526,24 @@ export class BotRuntime {
       default:
         return;
     }
+  }
+
+  private observeHome(event: ServerEvent): void {
+    if (event.type === 'event.appended') {
+      const row = event.event;
+      if (row.role === 'primary' && row.appSessionId === this.activeSegment())
+        this.saveReply(row.appSessionId, this.reply.add(row));
+    } else if (event.type === 'session.updated' && !event.session.streaming) {
+      const { appSessionId } = event.session;
+      if (appSessionId === this.activeSegment()) this.saveReply(appSessionId, this.reply.finish());
+    }
+  }
+
+  private saveReply(segment: string, text: string | undefined): void {
+    if (text === undefined) return;
+    this.service.recordHomeReply(segment, text).catch((error: unknown) => {
+      console.error('Bot could not save a Home reply', error);
+    });
   }
 
   /** Called after every store commit: the next deadline may have moved. */

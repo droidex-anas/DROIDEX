@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { DROID_PROFILES, NATIVE_IMPORT_PROVIDERS, githubPrUrl } from '@droidex/protocol';
+import { botCommandSchema } from '@droidex/protocol/wire';
 import { assertValidInteractionResponse } from './interactionResponses.js';
 import { assertValidResponseFormat } from './appPrompt.js';
 import { assertValidMentions } from './providers/catalog.js';
@@ -38,6 +39,7 @@ export async function assertValidBridgeCommand(command: unknown): Promise<void> 
   if ('type' in command && (command.type === 'chats.organize' || command.type === 'chats.import'))
     chatsCommandSchema.parse(command);
   if ('type' in command && command.type === 'needsYou.settle') needsYouSettleSchema.parse(command);
+  assertValidBotCommand(command);
   // Only the Bot opens its Home segments.
   if (
     'type' in command &&
@@ -60,6 +62,17 @@ export async function assertValidBridgeCommand(command: unknown): Promise<void> 
   assertValidWorktreeCleanup(command);
   assertValidProcessStop(command);
   assertValidNativeImportCommand(command);
+}
+
+function assertValidBotCommand(command: object): void {
+  if (!('type' in command) || typeof command.type !== 'string') return;
+  if (!command.type.startsWith('bot.')) return;
+  const { error } = botCommandSchema.safeParse(command);
+  if (!error) return;
+  const fields = error.issues.map(({ path }) => path.join('.')).filter(Boolean);
+  throw new Error(
+    `Invalid ${command.type} command${fields.length > 0 ? `: check ${fields.join(', ')}` : ''}.`,
+  );
 }
 
 // Optional on a send; queue actions name the steer they are for.

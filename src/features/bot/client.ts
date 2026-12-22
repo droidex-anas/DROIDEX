@@ -455,6 +455,8 @@ export class BotClient {
   private readonly detailFetchOrder = new Map<string, number>();
   private readonly detailInFlight = new Map<string, number>();
   private readonly detailResyncPending = new Set<string>();
+  /** Details a batch changed since their last read began. */
+  private readonly detailChanged = new Set<string>();
   private readonly unsubscribers: (() => void)[] = [];
 
   private state: BotClientState = INITIAL_STATE;
@@ -516,8 +518,9 @@ export class BotClient {
   }
 
   /**
-   * Marks an Activity detail as open so it is automatically refreshed on seq
-   * gap recovery and sidecar reconnect. Returns a release function.
+   * Marks an Activity detail as open, so it is read again when its commitment
+   * changes, on seq gap recovery and on sidecar reconnect. Returns a release
+   * function.
    */
   trackActivityDetail(commitmentId: string): () => void {
     const count = this.trackedDetails.get(commitmentId) ?? 0;
@@ -551,6 +554,7 @@ export class BotClient {
     this.activityRowSeq.clear();
     this.detailInFlight.clear();
     this.detailResyncPending.clear();
+    this.detailChanged.clear();
     this.trackedDetails.clear();
     this.listeners.clear();
   }
@@ -688,6 +692,7 @@ export class BotClient {
     const generation = this.syncGeneration;
     const fetchOrder = (this.detailFetchOrder.get(commitmentId) ?? 0) + 1;
     this.detailFetchOrder.set(commitmentId, fetchOrder);
+    this.detailChanged.delete(commitmentId);
     this.detailInFlight.set(commitmentId, (this.detailInFlight.get(commitmentId) ?? 0) + 1);
     try {
       const reply = await this.sendCommand(
@@ -720,6 +725,7 @@ export class BotClient {
       const count = this.detailInFlight.get(commitmentId) ?? 0;
       if (count <= 1) this.detailInFlight.delete(commitmentId);
       else this.detailInFlight.set(commitmentId, count - 1);
+      this.rereadChangedDetails();
     }
   }
 
@@ -1017,6 +1023,7 @@ export class BotClient {
     this.publish({ ...applied.state, error });
     this.settleSnapshotWaiters({ ok: true, snapshot: applied.snapshot });
     if (resync) this.refreshLoadedViews();
+    else this.rereadChangedDetails();
   }
 
   private isCurrentDetailRead(
@@ -1135,13 +1142,32 @@ export class BotClient {
       if (applied.filesUpdated) this.filesSeq = Math.max(this.filesSeq, batch.seq);
       for (const commitmentId of applied.activityChangedIds) {
         this.activityRowSeq.set(commitmentId, batch.seq);
+        this.detailChanged.add(commitmentId);
       }
       for (const commitmentId of applied.activityRemovedIds) {
         this.activityRowSeq.delete(commitmentId);
+        this.detailChanged.delete(commitmentId);
       }
       this.recordLiveHomeMessages(applied.homeMessagesReceived);
     }
     return { state: next, snapshot: current, remaining: [] };
+  }
+
+  /**
+   * Reads each open detail a batch changed, since the batch carries only its
+   * row. A read already in flight is left to finish and followed by one more
+   * if it missed the change, so frequent batches never keep superseding reads.
+   */
+  private rereadChangedDetails(): void {
+    if (this.snapshotInFlight?.resync) return;
+    for (const commitmentId of [...this.detailChanged]) {
+      if (this.detailInFlight.has(commitmentId)) continue;
+      this.detailChanged.delete(commitmentId);
+      const changedAt = this.activityRowSeq.get(commitmentId) ?? -1;
+      const readAt = this.detailReadSeq.get(commitmentId) ?? -1;
+      if (!this.trackedDetails.has(commitmentId) || changedAt <= readAt) continue;
+      void this.readActivity(commitmentId).catch(() => undefined);
+    }
   }
 
   /** Refetches every loaded or invalidated in-flight view whose events may have been missed. */
@@ -1262,6 +1288,7 @@ export class BotClient {
     const applied = this.applyBatches(this.state, current, [batch]);
     if (applied.state !== this.state) this.publish(applied.state);
     if (applied.remaining.length > 0) this.triggerResync(applied.remaining);
+    else this.rereadChangedDetails();
   }
 
   private handleBotReply(reply: BotReply): void {
