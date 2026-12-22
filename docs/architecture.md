@@ -228,7 +228,8 @@ driver attached to the page from outside would skip them.
 ### Loading the agent tools on demand
 
 A chat carries no definitions for the browser or computer use until the agent
-wants them. Claude Code, Droid, Codex and Devin each look tools up themselves.
+wants them, only a line on what each server is for (`MCP_SERVER_DESCRIPTIONS`).
+Claude Code, Droid, Codex and Devin each look tools up themselves.
 OpenCode cannot, unless it is given its script tool, whose approvals do not say
 which tool a script calls. So there each server lists one small `load_tools`
 (`sidecar/src/onDemandMcpServer.ts`); calling it swaps in the real tools, under

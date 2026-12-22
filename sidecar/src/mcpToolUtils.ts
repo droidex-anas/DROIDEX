@@ -97,9 +97,12 @@ export function rawArgsServer(
   info: { name: string; version: string },
   listTools: () => readonly DroidTool[],
   refuseUnknown: (toolName: string) => string,
-  nextAnswer?: () => Promise<unknown>,
+  { instructions, nextAnswer }: { instructions?: string; nextAnswer?: () => Promise<unknown> } = {},
 ): McpServer {
-  const server = new McpServer(info, { capabilities: { tools: { listChanged: true } } });
+  const server = new McpServer(info, {
+    capabilities: { tools: { listChanged: true } },
+    instructions,
+  });
   server.server.setRequestHandler(ListToolsRequestSchema, () => ({
     tools: listTools().map(({ name, description, inputSchema }) => ({
       name,
@@ -143,15 +146,20 @@ export class RawArgsMcpServer extends SdkMcpServer {
   private readonly path = `/mcp/${randomBytes(16).toString('hex')}`;
   private readonly authorization = `Bearer ${randomBytes(32).toString('hex')}`;
   private readonly refuseUnknown: (toolName: string) => string;
+  private readonly instructions?: string;
   private readonly requests = new EventEmitter();
   private listener?: ReturnType<typeof createServer>;
   private endpoint: SdkMcpServer['config'] = null;
 
   constructor(
-    options: { name: string; version?: string; tools: DroidTool[] },
+    {
+      instructions,
+      ...options
+    }: { name: string; version?: string; tools: DroidTool[]; instructions?: string },
     refuseUnknown: (toolName: string) => string,
   ) {
     super(options);
+    this.instructions = instructions;
     this.refuseUnknown = refuseUnknown;
   }
 
@@ -213,10 +221,13 @@ export class RawArgsMcpServer extends SdkMcpServer {
       { name: this.name, version: this.version },
       () => this.listTools(),
       this.refuseUnknown,
-      () =>
-        once(this.requests, 'answered', {
-          signal: AbortSignal.timeout(LIST_READ_TIMEOUT_MS),
-        }).catch(() => undefined),
+      {
+        instructions: this.instructions,
+        nextAnswer: () =>
+          once(this.requests, 'answered', {
+            signal: AbortSignal.timeout(LIST_READ_TIMEOUT_MS),
+          }).catch(() => undefined),
+      },
     );
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
     response.once('close', () => {

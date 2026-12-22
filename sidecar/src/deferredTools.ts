@@ -26,7 +26,7 @@ export const MCP_SERVER_DESCRIPTIONS = new Map([
   ],
   [
     COMPUTER_USE_MCP_SERVER_NAME,
-    "DROIDEX computer use: read, click and type in the user's Mac apps in the background.",
+    "DROIDEX computer use: read, click and type in the user's Mac apps in the background, in place of osascript.",
   ],
   [
     LIBRARY_MCP_SERVER_NAME,
