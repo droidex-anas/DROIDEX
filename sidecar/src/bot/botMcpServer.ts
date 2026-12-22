@@ -248,7 +248,9 @@ const COMMIT = declare('commit', 'Commit the changes in your worktree on your br
     .min(1)
     .max(200)
     .optional()
-    .describe('Only these files or folders. Everything that changed without it.'),
+    .describe(
+      'Only these files or folders. Everything that changed without it. A merge is always committed whole.',
+    ),
 });
 const BRANCH_UPDATE = declare(
   'branch_update',

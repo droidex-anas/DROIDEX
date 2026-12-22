@@ -82,7 +82,8 @@ async function until(condition: () => boolean): Promise<void> {
 
 async function openService(t: TestContext, directory?: string) {
   const path = directory ?? (await mkdtemp(join(tmpdir(), 'droidex-bot-runtime-')));
-  if (!directory) t.after(() => rm(path, { recursive: true, force: true }));
+  // Bot may still be saving how its last delivery ended, so a folder that fills again is retried.
+  if (!directory) t.after(() => rm(path, { recursive: true, force: true, maxRetries: 5 }));
   // As at boot, a runtime given here hears every commit and keeps its timer on the next deadline.
   const wired: { runtime?: BotRuntime } = {};
   const service = await BotService.open(

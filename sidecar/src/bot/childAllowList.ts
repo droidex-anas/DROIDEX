@@ -11,6 +11,7 @@ import {
   worktreeGateContext,
 } from '../projects/gateApproval.js';
 import type { ProviderApprovalRequest } from '../providers/interactions.js';
+import { git } from '../gitWorktrees.js';
 import { canonicalPrRepo, canonicalRemoteRepo } from '../pullRequests/prRepo.js';
 import { objectValue } from '../values.js';
 
@@ -137,8 +138,33 @@ export interface BotChildAllowBinding {
   isUntouched: () => Promise<boolean>;
 }
 
+/** Programs Git starts for a file as it reads, adds or merges it. */
+const FILE_PROGRAMS = String.raw`^(filter\..*\.(clean|smudge|process)|merge\..*\.driver)$`;
+/** One the repository sets up for itself. Git LFS is installed, and `true` does nothing. */
+const OWN_PROGRAM = /^(?:local|worktree)\t(\S+) (?!git-lfs |true$)/m;
+
+/** Refuses a repository whose Git config runs a program of its own, which the child could have changed. */
+export async function requireNoOwnPrograms(cwd: string): Promise<void> {
+  const args = ['config', '--show-scope', '--get-regexp', FILE_PROGRAMS];
+  const set = await git(cwd, args).catch((error: unknown) => {
+    // What Git answers when none is set.
+    if (objectValue(error)?.code === 1) return '';
+    throw error;
+  });
+  const own = OWN_PROGRAM.exec(set)?.[1];
+  if (own !== undefined)
+    throw new Error(
+      `This repository has Git run a program of its own for files (${own}), which DROIDEX does not do for you. Report it, so the user can take this step.`,
+    );
+}
+
 /** Whether a worktree holds nothing but `commit`, ignored files included, so what an install runs from it is not its child's. */
 export async function isUntouched(worktree: string, commit: string): Promise<boolean> {
+  const isReadable = await requireNoOwnPrograms(worktree).then(
+    () => true,
+    () => false,
+  );
+  if (!isReadable) return false;
   const [head, changes] = await Promise.all([
     readCheckoutGit(worktree, ['rev-parse', 'HEAD']),
     readCheckoutGit(worktree, ['status', '--porcelain', '--ignored', '--untracked-files=normal']),
