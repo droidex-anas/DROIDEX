@@ -9,15 +9,15 @@ in `AGENTS.md`; read that first.
 ## The model team
 
 DROIDEX is built by a team of models, not one. The session model (normally
-Claude Opus 5.5) is the orchestrator: it owns the plan, writes or delegates the
+Claude Opus) is the orchestrator: it owns the plan, writes or delegates the
 code, checks every result, and merges. The other models are specialists it
 calls. Use them: the user pays for these subscriptions and wants the Codex plan
 doing real review work instead of Claude usage doing everything.
 
 | Model | Reach it through | Best at | Default reasoning |
 | --- | --- | --- | --- |
-| Claude Opus 5.5 | the session itself, `Agent` with `model: "opus"` | frontend, renderer, design-sensitive UI, most implementation, orchestration | as set on the session |
-| Claude Fable 5.1 | `Agent` with `model: "fable"` (consult only) | unsticking a hard problem, design judgement, subtle concurrency, "is this the right shape" | default |
+| Claude Opus | the session itself, `Agent` with `model: "opus"` | frontend, renderer, design-sensitive UI, most implementation, orchestration | as set on the session |
+| Claude Fable | `Agent` with `model: "fable"` (only when the user asks for it by name) | unsticking a hard problem, design judgement, subtle concurrency, "is this the right shape" | default |
 | GPT-6.2 Sol | Codex `task --model gpt-6.2-sol` | **every review and bug hunt**, adversarial review, root-cause hunts, planning risky changes; also parallel implementation of backend, sidecar, test and tooling slices | `xhigh` for reviews and bug hunts; `high` for implementation |
 | GPT-6 Astra | Codex `task --model gpt-6-astra` | a second opinion only | `xhigh` |
 
@@ -107,18 +107,17 @@ DROIDEX and ChatGPT apps, run their own.
 
 ### When to call Fable
 
-Fable is the advisor on the sidelines. Call it when:
+Only when the user asks for Fable by name: it is expensive and shares the Claude
+window with Opus. Then spawn `Agent` with `model: "fable"` and a short brief (the
+symptom, what was tried, the two or three candidate answers), and ask for a
+verdict and the reasoning, not for a rewrite. Keep at most one consult running
+and never use Fable for implementation.
 
-- two honest attempts at a bug or a failing test have not landed;
-- a design has two plausible shapes and picking wrong would be costly to undo;
-- a race, a compaction or a lifecycle edge does not have a clear owner;
-- a review finding from 6.2 Sol conflicts with the orchestrator's read.
-
-Spawn `Agent` with `model: "fable"`, a short brief (the symptom, what was tried,
-the two or three candidate answers), and ask for a verdict and the reasoning,
-not for a rewrite. Fable and Opus share the Claude window, so keep at most one
-Fable consult running and never use Fable for routine implementation. If Fable
-is out of quota, 6.2 Sol at `xhigh` is the fallback advisor.
+When a design has two plausible shapes, or a race, a compaction or a lifecycle
+edge has no clear owner, ask 6.2 Sol at `xhigh` for a read-only verdict instead.
+A fix that has failed twice goes to Sol to write, as above. If a 6.2 Sol finding
+conflicts with your own read, settle it against the code; Astra is the third view
+if it is still worth one.
 
 ### How to brief a specialist
 
@@ -150,4 +149,6 @@ slop, and only then merge or open the PR.
   companion script instead, and do not retry a gateway alias that fails with
   `model_not_found`.
 - If the user says a model's quota is gone, stop that model's workers and fall
-  back to one Opus agent at a time, with the orchestrator doing its own reviews.
+  back to one Opus agent at a time. The orchestrator does its own reviews only
+  when Sol's quota is the one that is gone, and says so in the PR; otherwise
+  every PR still gets its Sol review.
