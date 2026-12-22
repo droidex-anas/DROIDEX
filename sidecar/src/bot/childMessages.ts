@@ -250,7 +250,7 @@ export async function deliver(
       const refusal = await applyPendingSettings(service, host, chat, isCurrent);
       return (
         refusal &&
-        `${chat} did not take its pending settings, so change them with chat_update_settings: ${refusal}`
+        `${chat} did not take the settings you asked for (${refusal}). It stays on what it runs on, so send again to go on with that.`
       );
     });
   } catch (error) {

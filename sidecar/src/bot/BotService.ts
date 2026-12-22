@@ -792,8 +792,10 @@ export class BotService {
     const { value } = await this.mutate((draft) => {
       requireCurrent?.();
       const existing = findIntent(draft, intent);
-      if (existing) return { intent: existing, created: false };
-      draft.intents.push(intent);
+      if (existing && existing.state !== 'not-delivered')
+        return { intent: existing, created: false };
+      // One that surely did not arrive may be tried again, as the latest there is.
+      draft.intents = [...draft.intents.filter((item) => item !== existing), intent];
       return { intent, created: true };
     });
     return value;
@@ -886,11 +888,15 @@ export class BotService {
   }
 
   /** Changes what Bot keeps of a child's settings. A stopped child keeps what it had. */
-  async updateChildSettings(chat: string, change: (child: BotChildLaunch) => void): Promise<void> {
+  async updateChildSettings(
+    chat: string,
+    change: (child: BotChildLaunch) => void,
+    requireSaved?: () => void,
+  ): Promise<void> {
     await this.mutate((draft) => {
       const child = activeChild(draft, chat);
       if (child) change(child);
-    });
+    }, requireSaved);
   }
 
   async cancelChild(

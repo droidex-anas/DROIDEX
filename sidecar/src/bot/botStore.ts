@@ -137,9 +137,9 @@ const childLaunchSchema = z
     doneWhen: z.string(),
     /** What the chat last reported it runs on. */
     settings: botHomeSettingsSchema,
-    autonomy: autonomySchema.default('off'),
+    autonomy: autonomySchema,
     /** Moves when Bot asks for a change and when the chat's settings change without it. */
-    settingsRevision: counter.default(0),
+    settingsRevision: counter,
     /** What Bot asked for and the chat does not run on yet. */
     pending: z
       .object({ settings: botHomeSettingsSchema, autonomy: autonomySchema })

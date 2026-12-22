@@ -5,7 +5,7 @@ import type { BotHomeHost } from './BotRuntime.js';
 import type { BotService } from './BotService.js';
 import { isActiveChildIntent, type BotChildLaunch, type BotRecord } from './botStore.js';
 import type { BotChildLauncher } from './childLaunch.js';
-import { requireChildScope } from './childScope.js';
+import { requireChildDispatch, requireChildScope } from './childScope.js';
 
 // chat_update_settings. The chat itself says what it runs on; Bot keeps a copy
 // of that and, until the chat has taken a change, what it asked for. A child
@@ -69,10 +69,22 @@ export function childSettingsView(child: BotChildLaunch) {
   return { settings, autonomy, settingsRevision, ...(pending && { pendingSettings: pending }) };
 }
 
+/** What the chat says it runs on. */
+function reported(
+  child: BotChildLaunch,
+  host: Pick<ChildSettingsHost, 'summary'>,
+): Target | undefined {
+  const summary = host.summary(child.appSessionId);
+  if (!summary?.modelId) return undefined;
+  const { modelId, reasoningEffort, autonomy } = summary;
+  return { settings: { login: child.settings.login, modelId, reasoningEffort }, autonomy };
+}
+
 /**
  * Brings Bot's copy in line with the chat: after a change, after a restart, and
- * when the user or the harness chose something else, which then stands over
- * what Bot asked for.
+ * when its harness chose another model, which then stands over what Bot asked
+ * for. Autonomy only lowers, so a chat that a crash brought back higher is
+ * asked to lower again before its next message.
  */
 export async function followChildSettings(
   service: BotService,
@@ -80,49 +92,62 @@ export async function followChildSettings(
   chat: string,
 ): Promise<void> {
   const child = service.peek((bot) => startedChild(bot, chat));
-  const summary = host.summary(chat);
-  if (!child || !summary?.modelId) return;
-  const { modelId, reasoningEffort, autonomy } = summary;
-  const now: Target = {
-    settings: { login: child.settings.login, modelId, reasoningEffort },
-    autonomy,
-  };
-  if (sameTarget(child, now)) return;
+  const seen = child && reported(child, host);
+  if (!seen || sameTarget(child, seen)) return;
   await service.updateChildSettings(chat, (saved) => {
-    const { pending } = saved;
-    const isAsked = pending && sameModel(pending.settings, now.settings);
+    // Read again, since the chat may have moved while this waited for the store.
+    const now = reported(saved, host);
+    if (!now) return;
+    const isAsked = saved.pending && sameModel(saved.pending.settings, now.settings);
     if (!isAsked && !sameModel(saved.settings, now.settings)) {
       saved.settingsRevision += 1;
-      if (pending) pending.settings = now.settings;
+      if (saved.pending) saved.pending.settings = now.settings;
     }
+    if (isAutonomyHigher(now.autonomy, saved.autonomy))
+      saved.pending ??= { settings: now.settings, autonomy: saved.autonomy };
     saved.settings = now.settings;
     saved.autonomy = now.autonomy;
-    if (pending && sameTarget(saved, pending)) delete saved.pending;
+    if (saved.pending && sameTarget(saved, saved.pending)) delete saved.pending;
   });
 }
 
-/** Moves an open, idle child to what Bot asked for. Resolves to why the chat did not take it. */
+/**
+ * Moves an open, idle child to what Bot asked for. Resolves to why the chat did
+ * not take it, which an open one is then not asked again.
+ */
 export async function applyPendingSettings(
   service: BotService,
   host: ChildSettingsHost,
   chat: string,
   isCurrent: () => boolean,
 ): Promise<string | undefined> {
+  await followChildSettings(service, host, chat);
   const child = service.peek((bot) => startedChild(bot, chat));
   if (!child?.pending || !isCurrent()) return undefined;
   const { settings, autonomy } = child.pending;
+  const { settingsRevision } = child;
+  // The user's new rules, or a newer request, can take the model back while the chat takes the rest.
+  const stillAsked = () =>
+    isCurrent() &&
+    service.peek((bot) => startedChild(bot, chat))?.settingsRevision === settingsRevision;
   let refusal: string | undefined;
   try {
     const { modelId, reasoningEffort = null } = settings;
     const isTaken =
       (autonomy === child.autonomy || (await host.setAutonomy(chat, autonomy))) &&
       (sameModel(settings, child.settings) ||
-        (isCurrent() && (await host.updateSettings(chat, { modelId, reasoningEffort }))));
+        !stillAsked() ||
+        (await host.updateSettings(chat, { modelId, reasoningEffort })));
     if (!isTaken) refusal = 'The chat closed or refused the change.';
   } catch (error) {
     refusal = errMsg(error);
   }
   await followChildSettings(service, host, chat);
+  // One that closed instead takes the change when it opens for its next message.
+  if (refusal && host.isLive(chat))
+    await service.updateChildSettings(chat, (saved) => {
+      if (saved.settingsRevision === settingsRevision) delete saved.pending;
+    });
   return refusal;
 }
 
@@ -152,6 +177,7 @@ export async function updateChildSettings(
       const child = startedChild(bot, chat);
       if (!child) throw new Error('Choose an unstopped child from chat_list that has its brief.');
       requireChildScope(bot, child);
+      requireChildDispatch(bot, child);
       return child;
     });
   };
@@ -209,24 +235,26 @@ export async function updateChildSettings(
     else target.autonomy = autonomy;
   }
   if (!sameTarget(target, from)) {
-    await service.updateChildSettings(chat, (saved) => {
-      if (current().settingsRevision !== expectedRevision || policy() !== checked)
-        throw new Error('The child or Delegation changed meanwhile. Read the child and ask again.');
-      saved.settingsRevision += 1;
-      if (sameTarget(target, saved)) delete saved.pending;
-      else saved.pending = target;
-    });
+    await service.updateChildSettings(
+      chat,
+      (saved) => {
+        if (current().settingsRevision !== expectedRevision || policy() !== checked)
+          throw new Error(
+            'The child or Delegation changed meanwhile. Read the child and ask again.',
+          );
+        saved.settingsRevision += 1;
+        if (sameTarget(target, saved)) delete saved.pending;
+        else saved.pending = target;
+      },
+      requireCurrent,
+    );
   }
   if (host.isLive(chat) && !host.summary(chat)?.streaming) {
     const refusal = await applyPendingSettings(service, host, chat, isCurrent);
-    // One that closed instead takes the change when it opens for its next message.
     if (refusal && host.isLive(chat)) {
-      const { pending, ...taken } = current();
+      const taken = current();
       for (const field of FIELDS)
-        if (pending && READ[field](pending) !== READ[field](taken)) refusals[field] = refusal;
-      await service.updateChildSettings(chat, (saved) => {
-        delete saved.pending;
-      });
+        if (READ[field](target) !== READ[field](taken)) refusals[field] ??= refusal;
     }
   }
   return report();

@@ -152,6 +152,7 @@ export function stopChild(draft: BotRecord, intent: BotIntent, now: number): voi
   // The epoch moves first: every approval and grant of this binding ends with it.
   intent.state = 'cancelled';
   intent.child.epoch += 1;
+  delete intent.child.pending;
   expireDecisions(draft, ({ subject }) => subject.kind !== 'user-choice' && subject.chat === chat);
   expireGrants(draft, now, chat);
   for (const watch of draft.watches) {
