@@ -39,15 +39,31 @@ async function pagedHome(count: number) {
       await readPage(before);
     }
   };
-  /** Reconnects, leaving the newest page to be answered. */
-  const reconnect = async () => {
+  const deliver = (seq: number, ats: number[]) => {
+    transport.emitBatch(
+      seq,
+      ats.map((at) => ({ kind: 'homeMessage', message: message(at) })),
+    );
+  };
+  /** Reconnects, leaving the newest page to be answered. `held` updates arrive before the snapshot. */
+  const reconnect = async (held: number[] = []) => {
     transport.triggerReconnect();
+    if (held.length > 0) deliver(10, held);
     transport.replySnapshot('bot.snapshot', { seq: 9 });
     await flush();
   };
   const positions = () => client.getState().homeMessages.map(({ at }) => at);
   await readPage();
-  return { transport, client, home, message, replyPage, readAllOlder, reconnect, positions };
+  return {
+    transport,
+    client,
+    home,
+    deliver,
+    replyPage,
+    readAllOlder,
+    reconnect,
+    positions,
+  };
 }
 
 const upTo = (last: number, first = 1) =>
@@ -77,24 +93,53 @@ test('Home pages back through everything it missed when a resync page does not r
 });
 
 test('a delivery update for a message on an unread older page keeps Home in order', async () => {
-  const { transport, client, home, message, replyPage, readAllOlder, reconnect, positions } =
+  const { client, home, deliver, replyPage, readAllOlder, reconnect, positions } =
     await pagedHome(50);
   home.count = 111;
   await reconnect();
   // During the read: 40 was cached, 55 never was, 111 is on the page and 112 is new.
-  transport.emitBatch(
-    10,
-    [40, 55, 111, 112].map((at) => ({ kind: 'homeMessage', message: message(at) })),
-  );
+  deliver(10, [40, 55, 111, 112]);
   replyPage();
   await flush();
   assert.deepEqual(positions(), upTo(112, 62));
 
   // While 12 to 61 are still unread.
-  transport.emitBatch(11, [{ kind: 'homeMessage', message: message(41) }]);
+  deliver(11, [41]);
   assert.deepEqual(positions(), upTo(112, 62));
 
   await readAllOlder();
   assert.deepEqual(positions(), upTo(112));
+  client.dispose();
+});
+
+for (const cached of [50, 0]) {
+  test(`an update held during a resync does not hide what was missed after ${String(cached)} cached messages`, async () => {
+    const { client, home, replyPage, readAllOlder, reconnect, positions } = await pagedHome(cached);
+    home.count = 111;
+    // 62 is the oldest message on the page that follows, and was never cached.
+    await reconnect([55, 62]);
+    replyPage();
+    await flush();
+    assert.deepEqual(positions(), upTo(111, 62));
+    await readAllOlder();
+    assert.deepEqual(positions(), upTo(111));
+    client.dispose();
+  });
+}
+
+test('a message shown during a resync read that then fails does not hide what was missed before it', async () => {
+  const { transport, client, home, replyPage, readAllOlder, reconnect, deliver, positions } =
+    await pagedHome(50);
+  await reconnect();
+  deliver(10, [62]);
+  // The connection drops again before the newest page is answered.
+  home.count = 111;
+  transport.triggerReconnect();
+  transport.replySnapshot('bot.snapshot', { seq: 10 });
+  await flush();
+  replyPage();
+  await flush();
+  await readAllOlder();
+  assert.deepEqual(positions(), upTo(111));
   client.dispose();
 });

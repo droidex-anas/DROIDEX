@@ -28,8 +28,9 @@ export interface BotCommandHandler {
 /**
  * Answers `bot.*` commands, already validated at the bridge. A request id sent
  * twice with the same command gets the first reply again instead of running
- * twice. Only the last requests are remembered; what must hold across a
- * restart is the store's to dedupe. Nothing new runs once shutdown starts.
+ * twice. Only the last requests are remembered; the store keeps one repeated
+ * later, or after a restart, from acting twice. Nothing new runs once shutdown
+ * starts.
  */
 export function createBotCommandHandler(
   ready: () => Promise<OpenBot>,
@@ -116,9 +117,9 @@ async function run({ runtime, service }: OpenBot, command: BotCommand): Promise<
     case 'bot.rules.update':
       return committed(service.updateRules(command.expectedRevision, command.rules));
     case 'bot.pause':
-      return committed(runtime.setPaused(true));
+      return committed(runtime.setPaused(true, requestId));
     case 'bot.resume':
-      return committed(runtime.setPaused(false));
+      return committed(runtime.setPaused(false, requestId));
     case 'bot.commitment.cancel':
       return committed(runtime.cancelCommitment(command.commitmentId, command.revision));
     case 'bot.commitment.pause':

@@ -28,6 +28,13 @@ type Input = BotCommand extends infer Command
     : never
   : never;
 
+const noNativeRequests = {
+  pendingApprovals: () => [],
+  respondToApproval: () => Promise.resolve(false),
+  isQuestionPending: () => false,
+  answerQuestion: () => Promise.resolve(false),
+};
+
 /** Bot behind the production bridge server, with one running writer on commitment c_1. */
 async function bridgedBot(t: TestContext) {
   const h = await setupWatchHarness(t, undefined, true);
@@ -41,12 +48,7 @@ async function bridgedBot(t: TestContext) {
     },
     h.limits as never,
   );
-  const runtime = new BotRuntime(service, h.host.host, undefined, {
-    pendingApprovals: () => [],
-    respondToApproval: () => Promise.resolve(false),
-    isQuestionPending: () => false,
-    answerQuestion: () => Promise.resolve(false),
-  });
+  const runtime = new BotRuntime(service, h.host.host, undefined, noNativeRequests);
   const { handle } = createBotCommandHandler(
     async () => {
       await runtime.start();
@@ -119,7 +121,7 @@ async function bridgedBot(t: TestContext) {
 
 /** Answers commands on a stopped runtime, which delivers nothing, so every queued message stays countable. */
 function handlerWithoutDelivery(service: BotService, host: BotHomeHost) {
-  const runtime = new BotRuntime(service, host);
+  const runtime = new BotRuntime(service, host, undefined, noNativeRequests);
   runtime.stop();
   return createBotCommandHandler(
     () => Promise.resolve({ runtime, service }),
@@ -320,6 +322,101 @@ test('a steer sent again after a restart succeeds though its commitment changed,
   const other = await handlerFor(reopened)({ ...steer, commitmentId: 'c_2', revision: 0 });
   assert.equal(other.type === 'bot.result' && !other.ok && other.code, 'refused');
   assert.equal(reopened.readRecord().home.queued.length, 1);
+});
+
+test('a Pause or Resume sent again after a restart does not undo the newer one', async (t) => {
+  const h = await bridgedBot(t);
+  h.runtime.stop();
+  // A fresh handler remembers no request, so only the saved receipt can answer a repeat.
+  const send = async (service: BotService, type: 'bot.pause' | 'bot.resume', requestId: string) => {
+    const reply = await handlerWithoutDelivery(service, h.host.host)({ type, requestId });
+    assert.ok(reply.type === 'bot.result' && reply.ok, JSON.stringify(reply));
+    return service.snapshot().paused;
+  };
+  assert.equal(await send(h.service, 'bot.pause', 'p1'), true);
+  // It found Bot already paused, and its repeat must still not pause Bot later.
+  assert.equal(await send(h.service, 'bot.pause', 'p2'), true);
+  assert.equal(await send(h.service, 'bot.resume', 'r1'), false);
+  assert.equal(await send(h.service, 'bot.pause', 'p2'), false);
+  assert.equal(await send(h.service, 'bot.pause', 'p3'), true);
+
+  const reopened = await BotService.open(h.dir, () => undefined);
+  assert.equal(await send(reopened, 'bot.resume', 'r1'), true);
+  assert.equal(await send(reopened, 'bot.resume', 'r2'), false);
+});
+
+test('no command sent again after a restart changes what Bot saved', async (t) => {
+  const h = await bridgedBot(t);
+  await h.runtime.open();
+  h.runtime.stop();
+  await h.service.openDecision({
+    id: 'd_base',
+    commitmentId: 'c_1',
+    subject: { kind: 'user-choice', question: 'Which base?', options: ['main', 'next'] },
+  });
+  const { home, delegation, profile, instructions, rules } = h.service.readRecord();
+  const { revision: expectedRevision, ...grants } = delegation;
+  const revision = () => h.runtime.commitment('c_1').detail.revision;
+  const commitment = () => ({ commitmentId: 'c_1', revision: revision() });
+  // Built one at a time, so each carries the revision that is current when it is sent.
+  const inputs: (() => Input)[] = [
+    () => ({ type: 'bot.open' }),
+    () => ({ type: 'bot.home.send', text: 'Ship it' }),
+    () => ({ type: 'bot.home.stop' }),
+    () => ({
+      type: 'bot.home.updateSettings',
+      expectedGeneration: home.generation,
+      expectedRevision: home.settingsRevision,
+      changes: { modelId: 'unlisted' },
+    }),
+    () => ({
+      type: 'bot.profile.update',
+      expectedRevision: profile.revision,
+      changes: { name: 'Scout' },
+    }),
+    () => ({
+      type: 'bot.instructions.update',
+      expectedRevision: instructions.revision,
+      text: 'Small PRs.',
+    }),
+    () => ({
+      type: 'bot.delegation.update',
+      expectedRevision,
+      delegation: { ...grants, quotaShare: 50 },
+    }),
+    () => ({
+      type: 'bot.rules.update',
+      expectedRevision: rules.revision,
+      rules: [{ gate: 'deploy', text: 'Staging only.' }],
+    }),
+    () => ({ type: 'bot.pause' }),
+    () => ({ type: 'bot.resume' }),
+    () => ({
+      type: 'bot.decision.settle',
+      decisionId: 'd_base',
+      revision: 0,
+      choice: { kind: 'option', option: 'main' },
+    }),
+    () => ({ type: 'bot.commitment.steer', ...commitment(), text: 'Keep the API as it is.' }),
+    () => ({ type: 'bot.commitment.pause', ...commitment() }),
+    () => ({ type: 'bot.commitment.resume', ...commitment() }),
+    () => ({ type: 'bot.chat.stop', chat: WRITER_CHAT, epoch: 1 }),
+    () => ({ type: 'bot.commitment.cancel', ...commitment() }),
+  ];
+  const sent: BotCommand[] = [];
+  for (const [index, input] of inputs.entries()) {
+    const command = { ...input(), requestId: `once-${String(index)}` } as BotCommand;
+    const reply = await handlerWithoutDelivery(h.service, h.host.host)(command);
+    assert.ok(reply.type !== 'bot.result' || reply.ok, `${command.type} ${JSON.stringify(reply)}`);
+    sent.push(command);
+  }
+
+  const reopened = await BotService.open(h.dir, () => undefined);
+  const saved = reopened.readRecord();
+  for (const command of sent) {
+    await handlerWithoutDelivery(reopened, h.host.host)(command);
+    assert.deepEqual(reopened.readRecord(), saved, command.type);
+  }
 });
 
 test('once shutdown starts new commands are refused, and the admitted ones finish first', async (t) => {

@@ -120,17 +120,25 @@ function checkRevision(expected: number, current: { revision: number; text?: str
   }
 }
 
-/** Whether this settings request may start. False when it is the one already recorded. */
+/**
+ * The receipt key of a settings request that may start. Nothing when it is the
+ * last one recorded. An earlier one is stale even at the same revision, as when
+ * every change since was rejected.
+ */
 export function admitHomeRequest(
-  home: BotRecord['home'],
+  bot: BotRecord,
   command: BotHomeSettingsCommand,
-): boolean {
-  if (home.request?.requestId === command.requestId) {
-    if (isDeepStrictEqual(home.request.changes, command.changes)) return false;
-    throw new BotMutationError('refused', 'That request already changed other Home settings.');
-  }
+): EffectKey | undefined {
+  const { home } = bot;
+  const key = requestKey(command.requestId, 'settings', command.changes);
+  const recorded = findIntent(bot, key) !== undefined;
+  if (recorded && home.request?.requestId === command.requestId) return undefined;
   const { generation, settingsRevision: revision } = home;
-  if (command.expectedGeneration !== generation || command.expectedRevision !== revision) {
+  if (
+    recorded ||
+    command.expectedGeneration !== generation ||
+    command.expectedRevision !== revision
+  ) {
     throw new BotMutationError('stale', 'Home has changed. Read it and retry.', {
       revision,
       generation,
@@ -139,7 +147,7 @@ export function admitHomeRequest(
   if (homeChanging(home)) {
     throw new BotMutationError('refused', 'Home is still applying the last settings change.');
   }
-  return true;
+  return key;
 }
 
 function settleHomeFields(
@@ -472,7 +480,11 @@ function settlementState(
 /** Names what one request does, so the ledger keeps a repeat from doing it again or to something else. */
 function requestKey(
   requestId: string,
-  ...input: ['send', string] | ['steer', string, string] | ['stop']
+  ...input:
+    | ['send', string]
+    | ['steer', string, string]
+    | ['settings', BotHomeSettingsCommand['changes']]
+    | ['stop' | 'pause' | 'resume']
 ): EffectKey {
   return {
     actionId: `home_request:${requestId}`,
@@ -916,9 +928,15 @@ export class BotService {
     return this.mutate((draft) => apply(draft, findControllable(draft, id, revision), Date.now()));
   }
 
-  /** Pauses or resumes all of Bot's own work. The user's messages still reach Home. */
-  async setPaused(paused: boolean): Promise<number> {
+  /**
+   * Pauses or resumes all of Bot's own work. The user's messages still reach
+   * Home. A repeat never undoes what the user chose since.
+   */
+  async setPaused(paused: boolean, requestId: string = randomUUID()): Promise<number> {
+    const key = requestKey(requestId, paused ? 'pause' : 'resume');
     const { seq } = await this.mutate((draft) => {
+      if (findIntent(draft, key)) return;
+      draft.intents.push({ ...key, state: 'delivered' });
       if (draft.paused === paused) return;
       const now = Date.now();
       draft.paused = paused;
@@ -1288,8 +1306,11 @@ export class BotService {
   ): Promise<boolean> {
     const { requestId, changes, interrupt = false } = command;
     const input = structuredClone({ requestId, changes, fields });
-    const { value } = await this.mutate(({ home }) => {
-      if (!admitHomeRequest(home, command)) return false;
+    const { value } = await this.mutate((draft) => {
+      const key = admitHomeRequest(draft, command);
+      if (!key) return false;
+      const { home } = draft;
+      draft.intents.push({ ...key, state: 'delivered' });
       home.request = input;
       if (switchTo) home.switching = { target: structuredClone(switchTo), interrupt };
       return true;

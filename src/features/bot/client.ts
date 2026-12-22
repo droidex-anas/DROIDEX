@@ -257,35 +257,23 @@ function applyHomeMessage(
   return [...messages.slice(0, index), message, ...messages.slice(index + 1)];
 }
 
-interface LiveHomeMessage {
-  message: BotHomeMessage;
-  existed: boolean;
-}
-
-interface LiveHomeDuringRead {
-  messages: BotHomeMessage[];
-  addedIds: Set<string>;
-}
-
-const EMPTY_LIVE_HOME: LiveHomeDuringRead = {
-  messages: [],
-  addedIds: new Set(),
-};
-
 /**
- * Joins the newest page onto the cached conversation. When the cache does not
- * hold the page's oldest message, unread ones may lie between them, so the
- * cache is dropped and paging goes on from the page's own cursor.
+ * Joins the newest page onto the cached conversation, which is known to have
+ * no gap up to the message `joinEdge`. When that part does not hold the page's
+ * oldest message, unread ones may lie between them, so the cache is dropped
+ * and paging goes on from the page's own cursor.
  */
 function mergeLatestHomePage(
   state: BotClientState,
+  joinEdge: string | null | undefined,
   replyMessages: readonly BotHomeMessage[],
   replyNextCursor: string | undefined,
-  liveDuring: LiveHomeDuringRead,
+  liveDuring: readonly BotHomeMessage[],
 ): { homeMessages: readonly BotHomeMessage[]; homeNextCursor: string | undefined } {
   let merged = replyMessages;
   let homeNextCursor = replyNextCursor;
-  const cached = state.homeMessages.filter((msg) => !liveDuring.addedIds.has(msg.id));
+  const edgeIndex = state.homeMessages.findIndex((msg) => msg.id === joinEdge);
+  const cached = state.homeMessages.slice(0, edgeIndex + 1);
   const oldestId = replyMessages.at(0)?.id;
   const joins = replyNextCursor === undefined || cached.some((msg) => msg.id === oldestId);
   if (state.homeLoaded && joins) {
@@ -294,7 +282,7 @@ function mergeLatestHomePage(
     merged = [...preservedOlder, ...replyMessages];
     if (preservedOlder.length > 0) homeNextCursor = state.homeNextCursor;
   }
-  for (const msg of liveDuring.messages) merged = applyHomeMessage(merged, homeNextCursor, msg);
+  for (const msg of liveDuring) merged = applyHomeMessage(merged, homeNextCursor, msg);
   return { homeMessages: merged, homeNextCursor };
 }
 
@@ -376,7 +364,6 @@ interface BatchApplyResult {
   filesUpdated: boolean;
   activityChangedIds: string[];
   activityRemovedIds: string[];
-  homeMessagesReceived: LiveHomeMessage[];
 }
 
 function applyBatch(
@@ -394,7 +381,6 @@ function applyBatch(
     (detailReadSeq.get(commitmentId) ?? -1) < batch.seq ? details.get(commitmentId) : undefined;
   const activityChangedIds: string[] = [];
   const activityRemovedIds: string[] = [];
-  const homeMessagesReceived: LiveHomeMessage[] = [];
 
   for (const event of batch.events) {
     switch (event.kind) {
@@ -415,12 +401,9 @@ function applyBatch(
         activityRemovedIds.push(event.commitmentId);
         details.delete(event.commitmentId);
         break;
-      case 'homeMessage': {
-        const existed = homeMessages.some((entry) => entry.id === event.message.id);
+      case 'homeMessage':
         homeMessages = applyHomeMessage(homeMessages, state.homeNextCursor, event.message);
-        homeMessagesReceived.push({ message: event.message, existed });
         break;
-      }
       case 'decisionChanged': {
         snapshot.decisions = applyOpenDecision(snapshot.decisions, event.decision);
         const detail = olderDetail(event.decision.commitmentId);
@@ -453,7 +436,6 @@ function applyBatch(
     filesUpdated,
     activityChangedIds,
     activityRemovedIds,
-    homeMessagesReceived,
   };
 }
 
@@ -495,7 +477,13 @@ export class BotClient {
   private filesResyncPending = false;
   private latestHomeReadOrder = 0;
   private homeResyncPending = false;
-  private readonly liveHomeDuringRead = new Map<number, LiveHomeDuringRead>();
+  private readonly liveHomeDuringRead = new Map<number, BotHomeMessage[]>();
+  /**
+   * The newest cached message when events may first have been missed or a
+   * newest-page read began, null for an empty cache. Later ones may follow a
+   * gap. Unset once a newest page has joined.
+   */
+  private homeJoinEdge: string | null | undefined;
   private olderHomeReadOrder = 0;
   private readonly olderHomeLatestOrder = new Map<string, number>();
   private readonly olderHomeInFlight = new Map<number, string>();
@@ -603,7 +591,8 @@ export class BotClient {
   private async readLatestHome(): Promise<BotCommandOutcome<BotHomePage>> {
     const generation = this.syncGeneration;
     const readOrder = ++this.latestHomeReadOrder;
-    this.liveHomeDuringRead.set(readOrder, { messages: [], addedIds: new Set() });
+    this.liveHomeDuringRead.set(readOrder, []);
+    this.markHomeJoinEdge();
     try {
       const reply = await this.sendCommand('bot.home.read', {}, 'bot.home.page');
       if (reply.type === 'bot.result') return toFailureOutcome(reply);
@@ -613,13 +602,14 @@ export class BotClient {
       if (this.snapshotInFlight?.resync) {
         this.homeResyncPending = true;
       } else if (generation === this.syncGeneration && readOrder === this.latestHomeReadOrder) {
-        const liveDuring = this.liveHomeDuringRead.get(readOrder) ?? EMPTY_LIVE_HOME;
         const { homeMessages, homeNextCursor } = mergeLatestHomePage(
           this.state,
+          this.homeJoinEdge,
           reply.messages,
           reply.nextCursor,
-          liveDuring,
+          this.liveHomeDuringRead.get(readOrder) ?? [],
         );
+        this.homeJoinEdge = undefined;
         this.homeResyncPending = false;
         if (this.olderHomeResyncPending !== homeNextCursor) this.olderHomeResyncPending = null;
         this.publish({
@@ -1123,9 +1113,15 @@ export class BotClient {
     if (this.olderHomeResyncPending === cursor) this.olderHomeResyncPending = null;
   }
 
+  private markHomeJoinEdge(): void {
+    if (this.homeJoinEdge !== undefined) return;
+    this.homeJoinEdge = this.state.homeMessages.at(-1)?.id ?? null;
+  }
+
   /** Invalidates in-flight view reads so pre-resync replies cannot populate the cache. */
   private beginResync(): void {
     this.syncGeneration += 1;
+    this.markHomeJoinEdge();
     if (this.liveHomeDuringRead.size > 0) this.homeResyncPending = true;
     const currentHomeCursor = this.state.homeNextCursor;
     const retryOlderHome =
@@ -1169,7 +1165,10 @@ export class BotClient {
         this.activityRowSeq.delete(commitmentId);
         this.detailChanged.delete(commitmentId);
       }
-      this.recordLiveHomeMessages(applied.homeMessagesReceived);
+      for (const event of batch.events) {
+        if (event.kind !== 'homeMessage') continue;
+        for (const liveDuring of this.liveHomeDuringRead.values()) liveDuring.push(event.message);
+      }
     }
     return { state: next, snapshot: current, remaining: [] };
   }
@@ -1219,16 +1218,6 @@ export class BotClient {
     for (const commitmentId of detailIds) {
       if (!activeIds.has(commitmentId)) continue;
       void this.readActivity(commitmentId).catch(() => undefined);
-    }
-  }
-
-  private recordLiveHomeMessages(messages: readonly LiveHomeMessage[]): void {
-    if (messages.length === 0 || this.liveHomeDuringRead.size === 0) return;
-    for (const bucket of this.liveHomeDuringRead.values()) {
-      for (const entry of messages) {
-        bucket.messages.push(entry.message);
-        if (!entry.existed) bucket.addedIds.add(entry.message.id);
-      }
     }
   }
 

@@ -465,8 +465,8 @@ export class BotRuntime {
   }
 
   /** `bot.pause` and `bot.resume` */
-  async setPaused(paused: boolean): Promise<number> {
-    const seq = await this.service.setPaused(paused);
+  async setPaused(paused: boolean, requestId?: string): Promise<number> {
+    const seq = await this.service.setPaused(paused, requestId);
     this.wake();
     return seq;
   }
