@@ -238,10 +238,10 @@ const TOOL_SETS = Object.fromEntries(
       })),
     }),
   ]),
-) as Record<BotToolRole, BotToolSet>;
+) as { [Role in BotToolRole]: `${Role}-${string}` };
 
 /** The tool set a Bot session of this role launches with now. */
-export function botToolSet(role: BotToolRole): BotToolSet {
+export function botToolSet<Role extends BotToolRole>(role: Role): `${Role}-${string}` {
   return TOOL_SETS[role];
 }
 

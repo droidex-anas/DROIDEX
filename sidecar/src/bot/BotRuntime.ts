@@ -47,7 +47,13 @@ import { awaitedDelivery, recoverChildMessages } from './childMessages.js';
 import { childToolHandlers } from './childTools.js';
 import { BotDecisions, type BotInteractionPort } from './decisions.js';
 import { homeCheckpoint } from './homeCheckpoint.js';
-import { BotHomeSwitch, homeCommand, newHomeSegment, type HomeLoginStatus } from './homeSwitch.js';
+import {
+  BotHomeSwitch,
+  homeCommand,
+  homeModelPool,
+  newHomeSegment,
+  type HomeLoginStatus,
+} from './homeSwitch.js';
 import { BotWatches, type BotPrWatchService, type BotWatchOptions } from './watches.js';
 
 /** Home runs on the first of these that is signed in, in this order. */
@@ -110,7 +116,11 @@ export function sessionManagerHomeHost(manager: SessionManager): BotHomeHost {
     // Its persisted row counts too, but not a launch's reservation, which is still creating it.
     exists: (id) =>
       manager.sessionSummary(id) !== undefined || manager.registry.hasPersistedSession(id),
-    isLive: (id) => manager.registry.getLive(id) !== undefined,
+    // A runtime that exited or is closing can stay registered until its cleanup ends.
+    isLive: (id) => {
+      const live = manager.registry.getLive(id);
+      return live !== undefined && !live.session.isClosed && !live.turn.closeMode;
+    },
     create: (command, id, launch) =>
       launch.startedBy?.by === 'bot'
         ? manager.chatLaunches.createBotChild(command, id, launch)
@@ -144,11 +154,8 @@ async function loginStatus(
   const alt = manager.altCatalog(droidProfile);
   // Main's sign-in says nothing about this account's, which being enabled already proves.
   const readiness = status.readiness === 'unauthenticated' ? 'ready' : status.readiness;
-  // Until this account has opened a chat only Main's models are known; opening the new Home checks the choice.
-  const models = alt.models.length > 0 ? alt.models : status.models;
-  const defaultModelId = models.some(({ id }) => id === alt.defaultModelId)
-    ? alt.defaultModelId
-    : status.defaultModelId;
+  // Empty until a chat is open on this account. Main's models say nothing about what it offers.
+  const { models, defaultModelId } = alt;
   return { readiness, models, ...(defaultModelId && { defaultModelId }) };
 }
 
@@ -286,6 +293,9 @@ export class BotRuntime {
       isStopped: () => this.stopped,
       resume: () => {
         this.wake();
+      },
+      closed: (segment) => {
+        this.launchedWith.delete(segment);
       },
     });
     this.watches = new BotWatches(
@@ -626,7 +636,7 @@ export class BotRuntime {
     const input = nextHomeInput(bot, now);
     if (!input) return;
     // Background wakes pass admission; the user's own messages always go.
-    if (input.messageIds.length === 0 && !(await this.admitBackground(bot, settings.login))) {
+    if (input.messageIds.length === 0 && !(await this.admitBackground(bot, segment, settings))) {
       return;
     }
     const key = settingsKey(bot);
@@ -675,9 +685,22 @@ export class BotRuntime {
     }
   }
 
-  private async admitBackground(bot: BotRecord, login: BotHomeSettings['login']): Promise<boolean> {
+  private async admitBackground(
+    bot: BotRecord,
+    segment: string,
+    settings: BotHomeSettings,
+  ): Promise<boolean> {
     if (bot.paused) return false;
-    if ((await this.service.admit(login)) === 'admitted') return true;
+    let pool = await homeModelPool(this.host, settings);
+    if (!pool && this.host.exists(segment) && !this.host.isLive(segment)) {
+      // Opening Home lists its account's models, and spends nothing.
+      await this.host.resume(segment).catch((error: unknown) => {
+        console.error('Bot could not open Home to read its models', error);
+      });
+      pool = await homeModelPool(this.host, settings);
+    }
+    // A model whose pool is unknown is held, never charged to another pool's line.
+    if (pool && (await this.service.admit(settings.login, { pool })) === 'admitted') return true;
     await this.service.holdInbox(Date.now() + QUOTA_RETRY_MS);
     return false;
   }

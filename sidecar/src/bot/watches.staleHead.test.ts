@@ -84,7 +84,7 @@ function pushAfterQueuedIntent(h: Harness) {
   };
 }
 
-const writerPrompts = (h: Harness) =>
+const writerPrompts = (h: Pick<Harness, 'host'>) =>
   h.host.delivered.filter((d) => d.id === WRITER_CHAT).map((d) => d.prompt);
 
 test('a push during the local Git check before handover never reaches the writer with the old head', async (t) => {
@@ -284,6 +284,6 @@ test('restart reconciling a delivered fix keeps the plateau already on record', 
   await runtime.start();
   await prAutoFix.checkBotWatch(WRITER_CHAT);
 
-  assert.equal(host.delivered.length, 0);
+  assert.deepEqual(writerPrompts({ host }), []);
   assert.equal(plateauTexts({ service } as Harness).length, 1);
 });

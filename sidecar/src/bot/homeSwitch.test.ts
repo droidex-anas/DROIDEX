@@ -5,12 +5,19 @@ import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import type { BotHomeSettings, BotSnapshot, ModelInfo } from '@droidex/protocol';
 import type { AutomationDeliveryReceipt } from '../automations/types.js';
+import { STANDARD_POOL } from '../providers/droid/factoryUsage.js';
 import type { HarnessLimitRow } from '../providers/harnessLimits.js';
+import type { SessionManager } from '../SessionManager.js';
 import { createHarness } from '../testing/sessionLifecycleHarness.js';
 import { botToolSet, startBotSessionMcp } from './botMcpServer.js';
-import { BotRuntime, type BotHomeHost } from './BotRuntime.js';
-import { BotService, type BotHomeSettingsCommand } from './BotService.js';
-import { BotStore } from './botStore.js';
+import { BotRuntime, sessionManagerHomeHost, type BotHomeHost } from './BotRuntime.js';
+import {
+  BotService,
+  DROID_CORE_POOL,
+  type BotHomeSettingsCommand,
+  type BotQuotaReader,
+} from './BotService.js';
+import { BotStore, type BotRecord } from './botStore.js';
 import { homeCommand } from './homeSwitch.js';
 
 const model = (id: string, efforts: ModelInfo['supportedReasoningEfforts']): ModelInfo => ({
@@ -51,11 +58,45 @@ function limits(usedPercent: number) {
   return { read: () => Promise.resolve({ harnesses: [row('claude'), row('codex')] }) };
 }
 
-/** Home on Claude Code, with the sessions a host holds and the calls a test steers. */
+/** Runs `react` inside each store write, after the record is on disk and before Bot hears it is. */
+function duringSave(t: TestContext, react: (bot: BotRecord) => void): void {
+  const save = BotStore.prototype.save;
+  t.mock.method(BotStore.prototype, 'save', async function (this: BotStore, bot: BotRecord) {
+    const saved = await save.call(this, bot);
+    react(bot);
+    return saved;
+  });
+}
+
+/** Moves mocked time on, once the step that just made progress has set its timer. */
+async function pass(t: TestContext, ms: number): Promise<void> {
+  await new Promise((resolve) => setImmediate(resolve));
+  t.mock.timers.tick(ms);
+}
+
+/** Fails the first store write that `matches`. */
+function failSave(t: TestContext, matches: (bot: BotRecord) => boolean): void {
+  const save = BotStore.prototype.save;
+  let failed = false;
+  t.mock.method(BotStore.prototype, 'save', function (this: BotStore, bot: BotRecord) {
+    if (failed || !matches(bot)) return save.call(this, bot);
+    failed = true;
+    return Promise.reject(new Error('disk full'));
+  });
+}
+
+/** Home on Claude Code unless `settings` say otherwise, with the sessions a host holds and the calls a test steers. */
 async function home(
   t: TestContext,
-  options: { directory?: string; usedPercent?: number; unopened?: true } = {},
+  options: {
+    directory?: string;
+    usedPercent?: number;
+    unopened?: true;
+    settings?: BotHomeSettings;
+    limits?: BotQuotaReader;
+  } = {},
 ) {
+  const initial = options.settings ?? start;
   const directory = options.directory ?? (await mkdtemp(join(tmpdir(), 'droidex-home-switch-')));
   const wired: { runtime?: BotRuntime } = {};
   const commits: BotSnapshot['home'][] = [];
@@ -68,17 +109,17 @@ async function home(
       wired.runtime?.committed();
       progressed();
     },
-    limits(options.usedPercent ?? 5),
+    options.limits ?? limits(options.usedPercent ?? 5),
   );
   if (!options.directory && !options.unopened) {
     await service.startHomeSegment(
       {
         appSessionId: OLD_HOME,
-        login: start.login,
+        login: initial.login,
         botTools: botToolSet('home'),
         startedAt: 1,
       },
-      start,
+      initial,
     );
   }
   const sessions = new Set([OLD_HOME]);
@@ -130,6 +171,7 @@ async function home(
     stop: (id) => {
       calls.stopped.push(id);
       live.delete(id);
+      progressed();
       return Promise.resolve();
     },
     interrupt: (id) => {
@@ -218,14 +260,64 @@ test('a message sent during an in-place change waits for it, and a refused chang
   // The queued message has had its chance to be claimed by the time a second commit lands.
   await service.updateProfile(0, { name: 'Scout' });
   assert.equal(turns.length, 0);
+  // Its settings may have reached the harness before it closed, so the confirmed ones go back.
+  change.mock.mockImplementation(() => Promise.resolve(true));
   answer(false);
   await settled();
+  assert.deepEqual(change.mock.calls.at(-1)?.arguments, [
+    OLD_HOME,
+    { modelId: 'opus', reasoningEffort: 'high' },
+  ]);
   const { home: after } = service.readRecord();
   assert.equal(after.request?.fields.modelId?.state, 'rejected');
   assert.deepEqual(after.settings, start);
   assert.equal(after.settingsRevision, 0);
   await until(() => turns.length === 1);
   assert.equal(turns[0]?.segment, OLD_HOME);
+});
+
+test('a change the store cannot save is taken back from the running harness before it reads as rejected', async (t) => {
+  t.mock.method(console, 'error', () => undefined);
+  const { service, runtime, host, turns, update } = await home(t);
+  let running = 'opus';
+  t.mock.method(host, 'updateSettings', (_id: string, { modelId }: { modelId: string }) => {
+    running = modelId;
+    return Promise.resolve(true);
+  });
+  failSave(t, ({ home }) => home.settings?.modelId === 'haiku');
+  let whenRejected: string | undefined;
+  duringSave(t, ({ home }) => {
+    if (home.request?.fields.modelId?.state === 'rejected') whenRejected ??= running;
+  });
+  await update({ modelId: 'haiku' });
+  await runtime.send('Status?');
+  await until(() => turns.length === 1);
+  assert.equal(whenRejected, 'opus');
+  assert.equal(running, 'opus');
+  assert.deepEqual(service.readRecord().home.settings, start);
+  assert.equal(turns[0]?.segment, OLD_HOME);
+});
+
+test('a Home that cannot be put back on its confirmed settings is replaced by a fresh one on them', async (t) => {
+  t.mock.method(console, 'error', () => undefined);
+  const { service, runtime, host, turns, calls, update } = await home(t);
+  await runtime.send('Remember the release date');
+  await until(() => turns.length === 1 && service.readRecord().heard.length === 1);
+  turns[0]?.end();
+  await until(() => !service.readRecord().home.busy);
+  // As Claude Code does when the model lands and the effort after it fails, and then nothing else does.
+  t.mock.method(host, 'updateSettings', () => Promise.reject(new Error('effort not applied')));
+  const create = t.mock.method(host, 'create', host.create);
+  await update({ modelId: 'haiku' });
+  await runtime.send('When is it?');
+  await until(() => turns.length === 2);
+  const { home: after } = service.readRecord();
+  assert.equal(after.request?.fields.modelId?.state, 'rejected');
+  assert.deepEqual(after.settings, start);
+  assert.notEqual(after.activeAppSessionId, OLD_HOME);
+  assert.equal(create.mock.calls[0]?.arguments[0].modelId, 'opus');
+  assert.match(turns[1]?.prompt ?? '', /Remember the release date[\s\S]*When is it\?$/);
+  assert.deepEqual(calls.stopped, [OLD_HOME]);
 });
 
 test('a stale, repeated or overlapping request changes nothing', async (t) => {
@@ -353,6 +445,14 @@ test('a switch that fails leaves the old Home, its turn and queued messages as t
     'the candidate does not open': ({ host }) => {
       t.mock.method(host, 'create', () => Promise.resolve(true));
     },
+    'the candidate registers but never finishes starting': ({ host }) => {
+      const { updateSettings } = host;
+      t.mock.method(host, 'updateSettings', (...args: Parameters<BotHomeHost['updateSettings']>) =>
+        args[0] === OLD_HOME
+          ? updateSettings(...args)
+          : Promise.reject(new Error('initialization failed')),
+      );
+    },
     'the user turns the account off meanwhile': ({ host, service }) => {
       const create = host.create;
       t.mock.method(host, 'create', async (...args: Parameters<BotHomeHost['create']>) => {
@@ -407,6 +507,160 @@ test('a switch that fails leaves the old Home, its turn and queued messages as t
       assert.ok(created.every((id) => calls.stopped.includes(id)));
     });
   }
+});
+
+test('a requested interrupt spares the old Home when the candidate already cannot take over', async (t) => {
+  const { service, runtime, host, turns, calls, update, settled } = await home(t);
+  await runtime.send('Review PR 904');
+  await until(() => turns.length === 1 && service.readRecord().heard.length === 1);
+  const { create } = host;
+  t.mock.method(host, 'create', async (...args: Parameters<BotHomeHost['create']>) => {
+    const { revision, ...delegation } = service.readRecord().delegation;
+    await service.updateDelegation(revision, {
+      ...delegation,
+      logins: [{ ...toCodex, enabled: false }],
+    });
+    return create(...args);
+  });
+  await update(toCodex, true);
+  await settled();
+  assert.deepEqual(calls.interrupted, []);
+  assert.equal(service.readRecord().home.activeAppSessionId, OLD_HOME);
+});
+
+test('a candidate lost while its switch is being saved hands Home back to the old one', async (t) => {
+  const { service, runtime, turns, created, calls, live, update } = await home(t);
+  await runtime.send('Review PR 904');
+  await until(() => turns.length === 1 && service.readRecord().heard.length === 1);
+  duringSave(t, ({ home }) => {
+    if (home.activeAppSessionId === created[0]) live.delete(created[0] ?? '');
+  });
+  await update(toCodex, true);
+  await until(() => turns.length === 2);
+  const { home: after, segments, handoffTo } = service.readRecord();
+  assert.equal(after.activeAppSessionId, OLD_HOME);
+  assert.equal(after.request?.fields.login?.state, 'rejected');
+  assert.deepEqual(after.settings, start);
+  assert.deepEqual(
+    segments.map(({ appSessionId }) => appSessionId),
+    [OLD_HOME],
+  );
+  assert.equal(handoffTo, undefined);
+  assert.deepEqual(calls.stopped, created);
+  // Its turn was interrupted for nothing, so it is told to finish that work.
+  assert.equal(turns[1]?.segment, OLD_HOME);
+  assert.match(turns[1]?.prompt ?? '', /the move failed\. Carry on/);
+});
+
+test("a quota hold on the old account does not delay the new Home's background work", async (t) => {
+  const { service, turns, created, update } = await home(t);
+  await service.queueInboxItem({ source: 'child', text: 'The child reported.' }, 0);
+  await service.holdInbox(Date.now() + 60_000);
+  await update(toCodex);
+  await until(() => service.readRecord().home.activeAppSessionId === created[0]);
+  assert.equal(service.readRecord().inboxAt, undefined);
+  await until(() => turns.length === 1);
+  assert.equal(turns[0]?.segment, created[0]);
+});
+
+test("background work on a Droid Core model keeps to the user's line for the Core pool", async (t) => {
+  const observedAt = Date.now() - 1;
+  const row = {
+    harness: 'droid',
+    profile: 'main',
+    signed_in: true,
+    windows: [
+      { used_pct: 4, resets_at: null, pool: STANDARD_POOL, observedAt },
+      { used_pct: 95, resets_at: null, pool: DROID_CORE_POOL, observedAt },
+    ],
+  } as unknown as HarnessLimitRow;
+  const { service, runtime, host, turns } = await home(t, {
+    settings: { login: { provider: 'droid' }, modelId: 'glm', reasoningEffort: 'medium' },
+    limits: { read: () => Promise.resolve({ harnesses: [row] }) },
+  });
+  t.mock.method(host, 'loginStatus', () =>
+    Promise.resolve({
+      readiness: 'ready',
+      models: [{ ...model('glm', ['medium']), costTier: 'overage' }],
+    }),
+  );
+  await service.queueInboxItem({ source: 'child', text: 'The child reported.' }, 0);
+  await runtime.start();
+  await until(() => turns.length > 0 || (service.readRecord().inboxAt ?? 0) > Date.now());
+  assert.equal(turns.length, 0);
+  // The user's own message still goes.
+  await runtime.send('Status?');
+  await until(() => turns.length === 1);
+  assert.equal(turns[0]?.prompt, 'Status?');
+});
+
+test("an Alt account's model is checked against its own list, which opens with the new Home", async (t) => {
+  const alt = { login: { provider: 'droid', droidProfile: 'alt' } } as const;
+  const cases = [
+    { changes: alt, settings: { ...alt, modelId: 'alt-only', reasoningEffort: 'medium' } },
+    { changes: { ...alt, modelId: 'alt-only', reasoningEffort: 'xhigh' } as const },
+  ];
+  for (const { changes, settings } of cases) {
+    const { service, host, created, live, update, settled } = await home(t);
+    t.mock.method(host, 'loginStatus', () =>
+      Promise.resolve({
+        readiness: 'ready',
+        defaultModelId: 'alt-only',
+        models: live.has(created[0] ?? '') ? [model('alt-only', ['low', 'medium'])] : [],
+      }),
+    );
+    await update(changes);
+    await settled();
+    const { home: after } = service.readRecord();
+    if (settings) assert.deepEqual(after.settings, settings);
+    else {
+      assert.match(JSON.stringify(after.request?.fields), /does not offer xhigh/);
+      assert.deepEqual(after.settings, start);
+    }
+  }
+});
+
+test('a session whose runtime exited or is closing does not count as live', () => {
+  const liveness = (session: object, turn: object) =>
+    sessionManagerHomeHost({
+      registry: { getLive: () => ({ session, turn }) },
+    } as unknown as SessionManager).isLive('home');
+  assert.equal(liveness({ isClosed: false }, {}), true);
+  assert.equal(liveness({ isClosed: true }, {}), false);
+  assert.equal(liveness({ isClosed: false }, { closeMode: 'discard-pending' }), false);
+});
+
+test('a candidate that hangs while starting gives way to the old Home', async (t) => {
+  const { service, host, calls, created, update } = await home(t);
+  const starting = t.mock.method(host, 'updateSettings', () => {
+    progressed();
+    return new Promise<never>(() => undefined);
+  });
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  await update(toCodex);
+  await until(() => starting.mock.callCount() === 1);
+  await pass(t, 60_000);
+  await until(() => service.readRecord().home.request?.fields.login?.state === 'rejected');
+  assert.equal(service.readRecord().home.activeAppSessionId, OLD_HOME);
+  assert.deepEqual(calls.stopped, created);
+});
+
+test('a Home session that fails to close is closed again', async (t) => {
+  t.mock.method(console, 'error', () => undefined);
+  const { host, live, update } = await home(t);
+  const { stop } = host;
+  let attempts = 0;
+  t.mock.method(host, 'stop', (id: string) => {
+    attempts += 1;
+    progressed();
+    return attempts === 1 ? Promise.reject(new Error('still busy')) : stop(id);
+  });
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  await update(toCodex);
+  await until(() => attempts === 1);
+  await pass(t, 5_000);
+  await until(() => !live.has(OLD_HOME));
+  assert.equal(attempts, 2);
 });
 
 test('an account Home cannot run on is refused before anything opens', async (t) => {
@@ -496,13 +750,13 @@ test('a restart rejects a switch it cut short and applies an in-place change aga
 });
 
 test('a new Home closed before its first turn is replaced by one that still hears the checkpoint', async (t) => {
-  const { service, runtime, turns, live, created, update, settled } = await home(t);
+  const { service, runtime, turns, live, created, calls, update } = await home(t);
   await runtime.send('Remember the release date');
   await until(() => turns.length === 1 && service.readRecord().heard.length === 1);
   turns[0]?.end();
   await until(() => !service.readRecord().home.busy);
   await update(toCodex);
-  await settled();
+  await until(() => calls.stopped.includes(OLD_HOME));
   const unheard = created[0] ?? '';
   live.delete(unheard);
 

@@ -164,9 +164,15 @@ export type AutomaticSessionLaunch = (
     }
   | {
       firstTurn?: never;
-      /** Absent only for a Bot Home opened idle, before it replaces the current one. */
-      startedBy?: SessionSummary['startedBy'];
+      startedBy: NonNullable<SessionSummary['startedBy']>;
       checkStarter?: () => void;
+    }
+  | {
+      /** A Bot Home opened idle, before it replaces the current one. */
+      firstTurn?: never;
+      startedBy?: never;
+      checkStarter?: never;
+      botTools: `home-${string}`;
     }
 ) & {
   /** A Bot session's role and tool set, which decide its servers and harness scope. */

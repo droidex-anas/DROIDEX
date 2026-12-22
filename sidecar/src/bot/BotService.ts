@@ -399,6 +399,25 @@ function activateHomeSegment(draft: BotRecord, segment: BotHomeSegment): void {
   home.generation += 1;
 }
 
+/** The inbox item that tells a new Home it replaced another. */
+function homeMovedKey(segment: string): string {
+  return `home-moved:${segment}`;
+}
+
+/** Puts a fresh segment in place of one that can never take another turn. */
+function renewActiveSegment(draft: BotRecord, segment: BotHomeSegment): void {
+  const replaced = draft.home.activeAppSessionId;
+  // One that never took a turn holds no conversation, so it leaves no history.
+  if (draft.handoffTo === replaced) {
+    draft.segments = draft.segments.filter(({ appSessionId }) => appSessionId !== replaced);
+  }
+  activateHomeSegment(draft, segment);
+}
+
+/** What a switch replaced, for undoing it if the new Home is lost while the switch is saved. */
+type ReplacedHome = Pick<BotRecord['home'], 'activeAppSessionId' | 'settings'> &
+  Pick<BotRecord, 'handoffTo'>;
+
 /** Owns the committed record. Mutation callbacks run synchronously on an isolated draft. */
 export class BotService {
   private tail = Promise.resolve();
@@ -1039,17 +1058,29 @@ export class BotService {
 
   /** The active segment took the change in place. */
   async confirmHomeSettings(requestId: string, settings: BotHomeSettings): Promise<void> {
-    await this.mutate(({ home }) => {
+    await this.mutate((draft) => {
+      const { home } = draft;
       settleHomeFields(home, requestId, { state: 'applied' });
       home.settings = structuredClone(settings);
       home.settingsRevision += 1;
+      // A quota hold was about the old model's pool.
+      delete draft.inboxAt;
     });
   }
 
-  /** The change failed: Home keeps the segment and settings it had. */
-  async rejectHomeSettings(requestId: string, reason: string): Promise<void> {
-    await this.mutate(({ home }) => {
-      settleHomeFields(home, requestId, { state: 'rejected', reason });
+  /**
+   * The change failed: Home keeps its settings, and its segment too unless that
+   * could not be put back on them, when `replacement` takes its place.
+   */
+  async rejectHomeSettings(
+    requestId: string,
+    reason: string,
+    replacement?: BotHomeSegment,
+  ): Promise<void> {
+    const input = structuredClone(replacement);
+    await this.mutate((draft) => {
+      settleHomeFields(draft.home, requestId, { state: 'rejected', reason });
+      if (input) renewActiveSegment(draft, input);
     });
   }
 
@@ -1067,28 +1098,58 @@ export class BotService {
       interrupted: boolean;
     },
     requireCurrent: () => void,
-  ): Promise<void> {
+  ): Promise<ReplacedHome> {
     const { requestId, replaces, segment, settings, interrupted } = structuredClone(change);
-    await this.mutate((draft) => {
+    const { value } = await this.mutate((draft) => {
       requireCurrent();
       const { home } = draft;
       if (home.activeAppSessionId !== replaces || home.busy || draft.delivery) {
         throw new BotMutationError('stale', 'Home changed while the new one was opening.');
       }
+      const replaced: ReplacedHome = {
+        activeAppSessionId: replaces,
+        settings: home.settings,
+        handoffTo: draft.handoffTo,
+      };
       settleHomeFields(home, requestId, { state: 'applied' });
       home.settings = settings;
       home.settingsRevision += 1;
       activateHomeSegment(draft, segment);
-      // The old Home's retry hold was about its own runtime.
+      // The old Home's holds were about its own runtime and quota.
       delete draft.retryAt;
+      delete draft.inboxAt;
       const open = draft.commitments.some(isOpenCommitment);
-      if (replaces === undefined || !(interrupted || open)) return;
-      draft.inbox.push({
-        id: randomUUID(),
-        source: 'home',
-        text: 'The user moved you to another harness or account. Carry on from the checkpoint.',
-        at: Date.now(),
-      });
+      if (replaces !== undefined && (interrupted || open)) {
+        draft.inbox.push({
+          id: randomUUID(),
+          source: 'home',
+          key: homeMovedKey(segment.appSessionId),
+          text: 'The user moved you to another harness or account. Carry on from the checkpoint.',
+          at: Date.now(),
+        });
+      }
+      return replaced;
+    });
+    return value;
+  }
+
+  /** The new Home was lost before it took a turn, while the one it replaced is still open: Home goes back to it. */
+  async undoHomeSwitch(lost: string, replaced: ReplacedHome, reason: string): Promise<void> {
+    const { activeAppSessionId, settings, handoffTo } = structuredClone(replaced);
+    await this.mutate((draft) => {
+      const { home } = draft;
+      if (home.activeAppSessionId !== lost) return;
+      home.activeAppSessionId = activeAppSessionId;
+      home.settings = settings;
+      home.settingsRevision += 1;
+      home.generation += 1;
+      draft.handoffTo = handoffTo;
+      draft.segments = draft.segments.filter(({ appSessionId }) => appSessionId !== lost);
+      draft.inbox = draft.inbox.filter(({ key }) => key !== homeMovedKey(lost));
+      const fields = home.request?.fields ?? {};
+      for (const field of BOT_HOME_SETTING_FIELDS) {
+        if (fields[field]?.state === 'applied') fields[field] = { state: 'rejected', reason };
+      }
     });
   }
 
@@ -1097,11 +1158,7 @@ export class BotService {
     const input = structuredClone(segment);
     await this.mutate((draft) => {
       if (draft.home.activeAppSessionId !== replaces || draft.home.busy || draft.delivery) return;
-      // One that never took a turn holds no conversation, so it leaves no history.
-      if (draft.handoffTo === replaces) {
-        draft.segments = draft.segments.filter(({ appSessionId }) => appSessionId !== replaces);
-      }
-      activateHomeSegment(draft, input);
+      renewActiveSegment(draft, input);
     });
   }
 
