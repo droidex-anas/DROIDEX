@@ -8,7 +8,6 @@ import type {
   BotHomeSettings,
   BotToolRole,
   ProviderKind,
-  ProviderStatus,
 } from '@droidex/protocol';
 import type { AutomationDeliveryReceipt } from '../automations/types.js';
 import { repositoryRoot, resolveCommit } from '../gitWorktrees.js';
@@ -19,7 +18,15 @@ import {
 } from '../projects/threadWorkspace.js';
 import type { BotHomeHost } from './BotRuntime.js';
 import { botToolSet } from './botMcpServer.js';
-import type { BotService } from './BotService.js';
+import {
+  admitRouteCandidate,
+  botRoleForChildKind as childRole,
+  droidModelPool,
+  labelForLogin,
+  routeWork,
+  type BotRouteInput,
+} from './botRouter.js';
+import { loginKey, UserStopError, type BotService } from './BotService.js';
 import {
   isActiveChildIntent,
   type BotChildLaunch,
@@ -27,6 +34,7 @@ import {
   type BotRecord,
 } from './botStore.js';
 import { childBrief } from './botGuidance.js';
+import { unreleasedUserStop } from './commitments.js';
 
 export interface ChildStartInput {
   commitmentId: string;
@@ -40,9 +48,7 @@ export interface ChildStartInput {
 
 type LaunchKey = Pick<BotIntent, 'actionId' | 'fingerprint'>;
 
-export function childRole(kind: BotChildKind): Exclude<BotToolRole, 'home'> {
-  return kind === 'implement' ? 'writer' : 'reader';
-}
+export { childRole };
 
 /** Only the Codex adapter currently contains writer tools; Claude Code and Droid contain readers. */
 export function runsChildRole(provider: ProviderKind, role: Exclude<BotToolRole, 'home'>): boolean {
@@ -126,72 +132,12 @@ function result(child: BotChildLaunch, delivery: BotIntent['state']) {
   };
 }
 
-/** Uses the catalog until the Bot router owns candidate selection. Admission is always shared. */
-async function chooseSettings(
-  host: BotHomeHost,
-  bot: BotRecord,
-  input: ChildStartInput,
-): Promise<BotHomeSettings> {
-  const requested = requestedSettings(bot, input);
-  const catalog = await host.catalog();
-  for (const status of catalog) {
-    const login = { provider: status.provider };
-    if (requested?.login && !isDeepStrictEqual(login, requested.login)) continue;
-    if (status.readiness !== 'ready' || !mayLaunch(bot.delegation, childRole(input.kind), login))
-      continue;
-    const depthModel = bot.delegation.depthModels.find(
-      (row) => row.depth === input.depth && isDeepStrictEqual(row.login, login),
-    );
-    const model = selectModel(
-      status,
-      requested?.modelId ?? depthModel?.modelId,
-      requested?.reasoningEffort,
-    );
-    if (!model || !(await host.canRunHome(login.provider))) continue;
-    return { login, ...model };
-  }
-  throw new Error(
-    'No signed-in, enabled harness supports this child role and its requested settings.',
-  );
-}
-
-function requestedSettings(bot: BotRecord, input: ChildStartInput) {
-  const pin = bot.delegation.pins.find(({ kind }) => kind === input.kind);
-  if (input.route === 'auto') return pin;
-  const selection = {
-    ...input.route,
-    reasoningEffort: input.route.reasoningEffort ?? pin?.reasoningEffort,
-  };
-  if (!matchesPin(selection, pin))
-    throw new Error('This route conflicts with the user’s delegation pins.');
-  return selection;
-}
-
 function matchesPin(settings: BotHomeSettings, pin?: Partial<BotHomeSettings>): boolean {
   return (
     (!pin?.login || isDeepStrictEqual(pin.login, settings.login)) &&
     (!pin?.modelId || pin.modelId === settings.modelId) &&
     (!pin?.reasoningEffort || pin.reasoningEffort === settings.reasoningEffort)
   );
-}
-
-function selectModel(
-  status: ProviderStatus,
-  modelId: string | undefined,
-  effort: BotHomeSettings['reasoningEffort'],
-) {
-  const model =
-    status.models.find(({ id }) => id === (modelId ?? status.defaultModelId)) ??
-    (modelId === undefined ? status.models.at(0) : undefined);
-  if (!model) return undefined;
-  if (
-    effort &&
-    !model.supportedReasoningEfforts?.includes(effort) &&
-    effort !== model.defaultReasoningEffort
-  )
-    return undefined;
-  const reasoningEffort = effort ?? model.defaultReasoningEffort;
-  return { modelId: model.id, ...(reasoningEffort && { reasoningEffort }) };
 }
 
 function normalizeRoute(route: ChildStartInput['route']): ChildStartInput['route'] {
@@ -223,6 +169,76 @@ export class BotChildLauncher {
     private readonly requireRunning: () => void,
   ) {}
 
+  async route(
+    input: Pick<BotRouteInput, 'commitmentId' | 'kind' | 'depth' | 'prefer' | 'requested'>,
+    requireCurrent: () => void,
+  ) {
+    this.requireRunning();
+    requireCurrent();
+    const { delegation } = this.service.readRecord();
+    const catalog = await this.host.catalog();
+    requireCurrent();
+    const role = childRole(input.kind);
+    const availability: Partial<Record<ProviderKind, BotRouteInput['availability'][ProviderKind]>> =
+      {};
+    const pinned =
+      input.requested?.login ?? delegation.pins.find(({ kind }) => kind === input.kind)?.login;
+    const limits = await Promise.all(
+      catalog.map(async (status) => {
+        const { provider } = status;
+        const login = { provider };
+        const ready =
+          status.readiness === 'ready' &&
+          (!pinned || isDeepStrictEqual(pinned, login)) &&
+          mayLaunch(delegation, role, login);
+        const signedIn = !ready || (await this.host.canRunHome(provider));
+        availability[provider] = signedIn ? status : { ...status, readiness: 'unauthenticated' };
+        requireCurrent();
+        return ready && signedIn ? await this.service.readQuota(login) : undefined;
+      }),
+    );
+    this.requireRunning();
+    requireCurrent();
+    const current = this.service.readRecord();
+    if (current.delegation.revision !== delegation.revision)
+      throw new Error('Delegation changed while reading routes. Call route again.');
+    const activeCounts = new Map<string, number>();
+    const continuityLogins: BotHomeSettings['login'][] = [];
+    for (const { child, state } of current.intents) {
+      if (!child || state === 'cancelled') continue;
+      const { login } = child.settings;
+      if (state === 'queued' || this.host.isLive(child.appSessionId)) {
+        const key = loginKey(login);
+        activeCounts.set(key, (activeCounts.get(key) ?? 0) + 1);
+      }
+      if (child.commitmentId === input.commitmentId && state === 'delivered')
+        continuityLogins.push(login);
+    }
+    return routeWork({
+      ...input,
+      availability,
+      limits: limits.filter((row) => row !== undefined),
+      delegation,
+      paused: current.paused,
+      lastAdmittedAt: current.admission.lastAdmittedAt,
+      activeCounts,
+      continuityLogins,
+      launchBlock: (login, role) => {
+        const label = labelForLogin(login, true);
+        if (!launchesChild(login, role))
+          return {
+            blockReason: 'adapter-unproven',
+            reason: `${label} cannot run a Bot ${role} yet.`,
+          };
+        if (!mayLaunch(delegation, role, login))
+          return {
+            blockReason: 'login-disabled',
+            reason: `${label} is not enabled in Delegation.`,
+          };
+      },
+    });
+  }
+
   start(input: ChildStartInput, requireHome: () => void) {
     const route = normalizeRoute(input.route);
     const assignment = assignmentKey(input.commitmentId, input.workspace, input.kind);
@@ -236,6 +252,7 @@ export class BotChildLauncher {
       route,
     ]);
     return this.once(assignment, fingerprint, async () => {
+      this.requireRunning();
       requireHome();
       const bot = this.service.readRecord();
       const existing = bot.intents.find(
@@ -263,14 +280,45 @@ export class BotChildLauncher {
           'Grant this repository in Bot delegation settings before starting a child.',
         );
 
+      const requireAssignment = () => {
+        this.requireRunning();
+        requireHome();
+        this.service.peek((record) => {
+          const current = record.commitments.find(
+            ({ commitmentId }) => commitmentId === item.commitmentId,
+          );
+          if (
+            current?.goal !== item.goal ||
+            current.scope !== item.scope ||
+            !isDeepStrictEqual(current.criteria, item.criteria) ||
+            !['ready', 'running', 'needs-user'].includes(current.status) ||
+            record.delegation.revision !== bot.delegation.revision
+          )
+            throw new Error(
+              'The assignment or delegation changed. Re-read the commitment before starting a child.',
+            );
+          const previous = record.intents.find(
+            ({ child }) =>
+              child?.stoppedByUser &&
+              child.commitmentId === item.commitmentId &&
+              child.workspaceGrant === input.workspace &&
+              childRole(child.kind) === childRole(input.kind),
+          )?.child;
+          const stopped = previous && unreleasedUserStop(record, previous);
+          if (stopped) throw new UserStopError(stopped);
+        });
+      };
+      requireAssignment();
       const root = await realpath(input.workspace);
-      requireHome();
+      requireAssignment();
       if ((await repositoryRoot(root)) !== root)
         throw new Error('Choose a granted Git checkout root.');
+      requireAssignment();
       const base = await resolveCommit(root);
-      requireHome();
+      requireAssignment();
       if (!base) throw new Error('The granted checkout has no commit to start from.');
-      const settings = await chooseSettings(this.host, bot, input);
+      const settings = await this.chooseSettings({ ...input, route }, requireAssignment);
+      requireAssignment();
       const appSessionId = randomUUID();
       const workspace = threadWorkspaceTarget(root, appSessionId, base);
       const title = item.title;
@@ -294,23 +342,46 @@ export class BotChildLauncher {
       const reserved = await this.service.reserveChild(
         { actionId: `chat_start:${appSessionId}`, fingerprint },
         child,
-        () => {
-          requireHome();
-          const current = this.service.peek((record) =>
-            record.commitments.find(({ commitmentId }) => commitmentId === item.commitmentId),
-          );
-          if (
-            current?.goal !== item.goal ||
-            current.scope !== item.scope ||
-            !isDeepStrictEqual(current.criteria, item.criteria)
-          )
-            throw new Error(
-              'The assignment changed. Re-read the commitment before starting a child.',
-            );
-        },
+        requireAssignment,
       );
-      return this.launch(reserved);
+      return this.launch(reserved, appSessionId);
     });
+  }
+
+  private async chooseSettings(
+    { commitmentId, kind, depth, route }: ChildStartInput,
+    requireCurrent: () => void,
+  ): Promise<BotHomeSettings> {
+    const pin = this.service.peek(({ delegation }) =>
+      delegation.pins.find((pin) => pin.kind === kind),
+    );
+    const requested =
+      route === 'auto'
+        ? undefined
+        : { ...route, reasoningEffort: route.reasoningEffort ?? pin?.reasoningEffort };
+    if (requested && !matchesPin(requested, pin))
+      throw new Error('This route conflicts with the user’s delegation pins.');
+    const ranked = await this.route({ commitmentId, kind, depth, requested }, requireCurrent);
+    const refused: string[] = [];
+    for (const candidate of ranked.candidates) {
+      const admission = await admitRouteCandidate({
+        service: this.service,
+        kind,
+        candidate,
+        requireCurrent,
+      });
+      requireCurrent();
+      if (admission.admitted) {
+        const { login, modelId, reasoningEffort } = candidate;
+        return { login, modelId, reasoningEffort };
+      }
+      refused.push(`${candidate.label}: ${admission.reason}`);
+    }
+    const skipped = ranked.skipped
+      .filter(({ blockReason }) => blockReason !== 'not-pinned')
+      .map(({ label, reason }) => `${label}: ${reason}`);
+    const reasons = [...refused, ...skipped].join(' ');
+    throw new Error(`No child route is available. ${reasons || 'No eligible harness is ready.'}`);
   }
 
   async stop(chat: string, requireHome: () => void) {
@@ -384,7 +455,7 @@ export class BotChildLauncher {
     return outcome;
   }
 
-  private async launch(key: LaunchKey): Promise<ReturnType<typeof result>> {
+  private async launch(key: LaunchKey, admittedChat?: string): Promise<ReturnType<typeof result>> {
     this.requireRunning();
     const intent = this.service.peek(({ intents }) =>
       intents.find(({ actionId }) => actionId === key.actionId),
@@ -428,12 +499,8 @@ export class BotChildLauncher {
       if (receipt !== 'not-delivered') return settle(receipt);
     }
     requireCurrent();
-    const admission = await this.service.admit(child.settings.login, undefined, requireCurrent);
+    if (id !== admittedChat) await this.admitReserved(child, requireCurrent);
     requireCurrent();
-    if (admission !== 'admitted')
-      throw new Error(
-        `Child launch ${id} awaits quota admission (${admission}); retry with the exact inputs from chat_read after capacity returns, or cancel it with chat_stop.`,
-      );
     const receipt = await this.dispatch(child, exists, requireCurrent, isCurrent);
     if (receipt?.status === 'accepted') return settle('delivered');
     if (receipt?.status === 'cancelled') return settle('cancelled');
@@ -442,6 +509,31 @@ export class BotChildLauncher {
       if (found !== 'not-delivered') return settle(found);
     }
     return result(child, 'not-delivered');
+  }
+
+  private async admitReserved(child: BotChildLaunch, requireCurrent: () => void) {
+    const { login, modelId } = child.settings;
+    let pool;
+    if (login.provider === 'droid') {
+      const catalog = await this.host.catalog();
+      requireCurrent();
+      const model = catalog
+        .find(({ provider }) => provider === 'droid')
+        ?.models.find(({ id }) => id === modelId);
+      if (!model) throw new Error(`The reserved Droid model ${modelId} is no longer available.`);
+      pool = droidModelPool(model);
+    }
+    const admission = await admitRouteCandidate({
+      service: this.service,
+      kind: child.kind,
+      candidate: { ...child.settings, pool },
+      requireCurrent,
+    });
+    requireCurrent();
+    if (!admission.admitted)
+      throw new Error(
+        `Child launch ${child.appSessionId} awaits quota admission: ${admission.reason} Retry with the exact inputs from chat_read after capacity returns, or cancel it with chat_stop.`,
+      );
   }
 
   private async dispatch(

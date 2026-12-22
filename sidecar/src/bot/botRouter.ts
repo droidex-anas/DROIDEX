@@ -26,7 +26,6 @@ import {
   loginKey,
   type BotAdmissionSample,
   type BotDroidPool,
-  type BotQuotaReader,
   type BotService,
 } from './BotService.js';
 import type { BotRecord } from './botStore.js';
@@ -196,6 +195,11 @@ export interface BotRouteInput {
   readonly kind: BotChildKind;
   readonly depth: BotDepth;
   readonly prefer?: string;
+  readonly requested?: BotHomeSettings;
+  readonly launchBlock?: (
+    login: BotLogin,
+    role: Exclude<BotToolRole, 'home'>,
+  ) => Pick<BotRouteSkipped, 'blockReason' | 'reason'> | undefined;
   /** For review work, the harness that authored the change so another harness ranks first. */
   readonly authorHarness?: ProviderKind;
   readonly continuityLogins?: readonly BotLogin[];
@@ -290,9 +294,9 @@ export interface BotHomeSelectionInput {
 }
 
 export interface BotAdmitCandidateInput {
-  readonly service: Pick<BotService, 'admit' | 'readRecord'>;
-  readonly limits: BotQuotaReader;
+  readonly service: Pick<BotService, 'admit' | 'readRecord' | 'readQuota'>;
   readonly kind: BotChildKind;
+  readonly requireCurrent?: () => void;
   readonly candidate: Pick<
     BotRouteCandidate,
     'login' | 'modelId' | 'reasoningEffort' | 'pool' | 'observedAt'
@@ -797,6 +801,8 @@ function collectLogins(input: BotRouteInput): {
   }
   const pin = input.delegation.pins.find((entry) => entry.kind === input.kind);
   if (pin?.login) addLogin(pin.login);
+  if (input.requested) addLogin(input.requested.login);
+  for (const { login } of input.delegation.logins) addLogin(login);
   return { logins: [...loginsByKey.values()], rowsByKey };
 }
 
@@ -870,6 +876,10 @@ function checkLoginEligibility(params: {
   const roleCheck = isBotRoleEnabled(login.provider, role, input.delegation);
   if (!roleCheck.enabled) {
     return { ok: false, skipped: skipEntry(login, label, roleCheck.blockReason, roleCheck.reason) };
+  }
+  const launchBlock = input.launchBlock?.(login, role);
+  if (launchBlock) {
+    return { ok: false, skipped: { login, label, ...launchBlock } };
   }
   if (!isLoginEnabled(login, input.delegation)) {
     return {
@@ -1327,11 +1337,12 @@ function earliestSkippedReset(
 
 export function routeWork(input: BotRouteInput): BotRouteResult {
   const { logins, rowsByKey } = collectLogins(input);
+  const pin = input.delegation.pins.find((entry) => entry.kind === input.kind);
   const ctx: RouteContext = {
     input,
     role: botRoleForChildKind(input.kind),
     now: input.now ?? Date.now(),
-    pin: input.delegation.pins.find((entry) => entry.kind === input.kind),
+    pin: input.requested ? { kind: input.kind, ...pin, ...input.requested } : pin,
     parsedPrefer: parsePrefer(input.prefer),
     continuityKeys: new Set((input.continuityLogins ?? []).map(loginKey)),
     rowsByKey,
@@ -1487,14 +1498,12 @@ function checkCandidatePolicy(
   return undefined;
 }
 
-async function readCachedLimitRow(
-  limits: BotQuotaReader,
+async function readLimitRow(
+  service: Pick<BotService, 'readQuota'>,
   login: BotLogin,
 ): Promise<HarnessLimitRow | undefined> {
-  const profile = login.provider === 'droid' ? (login.droidProfile ?? 'main') : undefined;
   try {
-    const result = await limits.read(login.provider, profile ? { profile } : undefined);
-    return result.harnesses.find((entry) => sameLogin(loginFromRow(entry), login));
+    return await service.readQuota(login);
   } catch {
     return undefined;
   }
@@ -1509,14 +1518,14 @@ function blockingWindowsForOutcome(
 }
 
 async function recoveryResetFromLimits(params: {
-  readonly limits: BotQuotaReader;
+  readonly service: Pick<BotService, 'readQuota'>;
   readonly login: BotLogin;
   readonly pool: BotDroidPool;
   readonly outcome: 'at-line' | 'extra-usage';
   readonly quotaShare: number;
   readonly now: number;
 }): Promise<number | undefined> {
-  const row = await readCachedLimitRow(params.limits, params.login);
+  const row = await readLimitRow(params.service, params.login);
   const sample = admissionSampleFromLimitRow(row, params.pool);
   if (sample.kind !== 'metered') return undefined;
   return blockedWindowStats(
@@ -1527,7 +1536,7 @@ async function recoveryResetFromLimits(params: {
 }
 
 async function classifyStaleOrConsumedRefusal(params: {
-  readonly limits: BotQuotaReader;
+  readonly service: Pick<BotService, 'readQuota'>;
   readonly login: BotLogin;
   readonly pool: BotDroidPool;
   readonly observedAt: number | undefined;
@@ -1535,8 +1544,8 @@ async function classifyStaleOrConsumedRefusal(params: {
   readonly lastAdmittedAt: number | undefined;
   readonly now: number;
 }): Promise<Extract<BotAdmitCandidateResult, { admitted: false }>> {
-  const { limits, login, pool, observedAt, delegation, lastAdmittedAt, now } = params;
-  const row = await readCachedLimitRow(limits, login);
+  const { service, login, pool, observedAt, delegation, lastAdmittedAt, now } = params;
+  const row = await readLimitRow(service, login);
   const sample = admissionSampleFromLimitRow(row, pool);
   const consumed =
     lastAdmittedAt !== undefined &&
@@ -1566,14 +1575,17 @@ async function classifyStaleOrConsumedRefusal(params: {
 export async function admitRouteCandidate(
   input: BotAdmitCandidateInput,
 ): Promise<BotAdmitCandidateResult> {
-  const { service, limits, kind, candidate } = input;
+  const { service, kind, candidate, requireCurrent } = input;
+  requireCurrent?.();
   const preRefusal = checkCandidatePolicy(kind, candidate, service.readRecord());
   if (preRefusal) return preRefusal;
 
   const outcome = await service.admit(
     candidate.login,
     candidate.pool ? { pool: candidate.pool } : undefined,
+    requireCurrent,
   );
+  requireCurrent?.();
   if (outcome === 'admitted') {
     return checkCandidatePolicy(kind, candidate, service.readRecord()) ?? { admitted: true };
   }
@@ -1586,7 +1598,7 @@ export async function admitRouteCandidate(
   const pool: BotDroidPool = candidate.pool ?? 'standard';
   if (outcome === 'at-line' || outcome === 'extra-usage') {
     const resetsAt = await recoveryResetFromLimits({
-      limits,
+      service,
       login: candidate.login,
       pool,
       outcome,
@@ -1601,7 +1613,7 @@ export async function admitRouteCandidate(
   }
 
   return classifyStaleOrConsumedRefusal({
-    limits,
+    service,
     login: candidate.login,
     pool,
     observedAt: candidate.observedAt,

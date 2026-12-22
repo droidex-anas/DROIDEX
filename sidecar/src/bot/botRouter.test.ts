@@ -769,7 +769,7 @@ test('admitRouteCandidate integrates with BotService admission, rechecks policy,
   const admit = (
     kind: BotRouteInput['kind'],
     candidate: Parameters<typeof admitRouteCandidate>[0]['candidate'],
-  ) => admitRouteCandidate({ service, limits, kind, candidate });
+  ) => admitRouteCandidate({ service, kind, candidate });
 
   // Enable claudeShell so routeWork produces a Claude writer candidate, then revoke it before admission.
   await updateDelegation({ claudeShell: true });

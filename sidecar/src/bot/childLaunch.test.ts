@@ -5,13 +5,14 @@ import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { git } from '../gitWorktrees.js';
 import { LibraryService } from '../library/LibraryService.js';
+import { STANDARD_POOL } from '../providers/droid/factoryUsage.js';
 import type { HarnessLimitRow } from '../providers/harnessLimits.js';
 import type { DeliveryReconciliation } from '../sessionAutomationDelivery.js';
 import { deferred } from '../testing/deferred.js';
-import { botToolSet } from './botMcpServer.js';
+import { botToolSet, createBotMcpServer } from './botMcpServer.js';
 import { homeToolHandlers } from './botTools.js';
 import { BotRuntime, type BotHomeHost } from './BotRuntime.js';
-import { BotService } from './BotService.js';
+import { BotService, DROID_CORE_POOL } from './BotService.js';
 import { BotChildLauncher, requireChildScope, type ChildStartInput } from './childLaunch.js';
 
 async function fixture(t: TestContext) {
@@ -44,9 +45,14 @@ async function fixture(t: TestContext) {
     extra: null,
     note: null,
   };
+  const rows = [quota];
+  let readQuota: (provider?: HarnessLimitRow['harness']) => HarnessLimitRow[] = () => rows;
   const open = (publish: Parameters<typeof BotService.open>[1] = () => undefined) =>
     BotService.open(join(dir, 'history'), publish, {
-      read: () => Promise.resolve({ harnesses: [quota] }),
+      read: (provider) =>
+        Promise.resolve({
+          harnesses: readQuota(provider).filter((row) => row.harness === provider),
+        }),
     });
   const service = await open();
   const input: ChildStartInput = {
@@ -125,6 +131,15 @@ async function fixture(t: TestContext) {
       Promise.resolve(accepted.has(deliveryId) ? 'delivered' : 'unknown'),
   };
   const launcher = (bot: BotService = service) => new BotChildLauncher(bot, host, () => undefined);
+  const holdBeforeWorktree = () => {
+    const reserve = host.reserve;
+    host.reserve = () => {
+      throw new Error('interrupted before creating the worktree');
+    };
+    return () => {
+      host.reserve = reserve;
+    };
+  };
   const start = (bot?: BotService) => launcher(bot).start(input, () => undefined);
   const recover = async () => {
     const restored = await open();
@@ -146,16 +161,215 @@ async function fixture(t: TestContext) {
     service,
     dir,
     quota,
+    rows,
+    setQuotaReader: (read: typeof readQuota) => {
+      readQuota = read;
+    },
     input,
     accepted,
     stopped,
     launcher,
+    holdBeforeWorktree,
     start,
     open,
     recover,
     reserved,
   };
 }
+
+async function routingFixture(t: TestContext) {
+  const f = await fixture(t);
+  const codex = (await f.host.catalog())[0];
+  const claude = { provider: 'claude' } as const;
+  f.host.catalog = () =>
+    Promise.resolve([
+      codex,
+      {
+        ...claude,
+        readiness: 'ready',
+        defaultModelId: 'sonnet',
+        models: [
+          { id: 'sonnet', displayName: 'Sonnet', isCustom: false },
+          {
+            id: 'opus',
+            displayName: 'Opus',
+            isCustom: false,
+            defaultReasoningEffort: 'medium',
+            supportedReasoningEfforts: ['low', 'medium', 'high', 'max'],
+          },
+        ],
+      },
+    ]);
+  const delegation = async (
+    patch: Partial<Omit<ReturnType<typeof f.service.readRecord>['delegation'], 'revision'>>,
+  ) => {
+    const { revision, ...current } = f.service.readRecord().delegation;
+    await f.service.updateDelegation(revision, { ...current, ...patch });
+  };
+  await delegation({
+    logins: [...f.service.readRecord().delegation.logins, { login: claude, enabled: true }],
+    depthModels: [{ login: claude, depth: 'deep', modelId: 'opus' }],
+  });
+  const claudeQuota: HarnessLimitRow = {
+    ...f.quota,
+    harness: 'claude',
+    label: 'Claude Code',
+    unavailable: undefined,
+    observedAt: Date.now(),
+    windows: [
+      {
+        pool: null,
+        window: 'five_hour',
+        used_pct: 10,
+        resets_at: new Date(Date.now() + 60_000).toISOString(),
+      },
+    ],
+  };
+  f.rows.push(claudeQuota);
+  const input: ChildStartInput = { ...f.input, route: 'auto', depth: 'deep' };
+  return { ...f, claude, claudeQuota, delegation, input };
+}
+
+test('route previews the same configured model and deep effort sent by automatic chat_start', async (t) => {
+  const f = await routingFixture(t);
+  const create = f.host.create;
+  f.host.create = (command, ...rest) => {
+    assert.equal(command.provider, 'claude');
+    assert.equal(command.modelId, 'opus');
+    assert.equal(command.reasoningEffort, 'high');
+    return create(command, ...rest);
+  };
+  const server = createBotMcpServer(
+    'home',
+    homeToolHandlers({
+      service: f.service,
+      children: f.launcher(),
+      requireCurrent: () => undefined,
+      turn: () => ({ deliveryId: 'turn' }),
+    }),
+  );
+  const { commitmentId, kind, depth } = f.input;
+  const route = server.tools.find(({ name }) => name === 'route');
+  const start = server.tools.find(({ name }) => name === 'chat_start');
+  assert.ok(route && start);
+  const preview = await route.handler({ commitmentId, kind, depth });
+  assert.ok(typeof preview === 'object');
+  const content = preview.content[0];
+  assert.ok(content?.type === 'text');
+  assert.equal(preview.isError, undefined, content.text);
+  const { candidates } = JSON.parse(content.text);
+  assert.deepEqual(candidates[0].login, f.claude);
+  assert.equal(candidates[0].modelId, 'opus');
+  assert.equal(candidates[0].reasoningEffort, 'high');
+  assert.deepEqual(f.service.readRecord().admission.lastAdmittedAt, {});
+  const launched = await start.handler({ ...f.input });
+  assert.ok(typeof launched === 'object');
+  assert.equal(launched.isError, undefined, JSON.stringify(launched.content));
+  assert.ok(f.service.readRecord().admission.lastAdmittedAt.claude);
+});
+
+test('chat_start tries the next route when the leading login loses quota at admission', async (t) => {
+  const f = await routingFixture(t);
+  let claudeReads = 0;
+  const exhausted = {
+    ...f.claudeQuota,
+    windows: f.claudeQuota.windows.map((window) => ({ ...window, used_pct: 98 })),
+  };
+  f.setQuotaReader((provider) => [
+    f.quota,
+    provider === 'claude' && ++claudeReads > 1 ? exhausted : f.claudeQuota,
+  ]);
+  const launched = await f.launcher().start(f.input, () => undefined);
+  assert.equal(launched.harness, 'codex');
+  assert.ok(claudeReads >= 2, 'The leading candidate must reach admission');
+  assert.equal(f.service.readRecord().intents.length, 1);
+  assert.equal(f.accepted.size, 1);
+});
+
+test('chat_start honours user pins and explains quota refusal instead of changing login', async (t) => {
+  const f = await routingFixture(t);
+  await f.delegation({
+    pins: [{ kind: f.input.kind, login: f.claude, modelId: 'opus', reasoningEffort: 'low' }],
+  });
+  await assert.rejects(
+    f.launcher().start(
+      {
+        ...f.input,
+        route: { login: { provider: 'codex' }, modelId: 'gpt-x' },
+      },
+      () => undefined,
+    ),
+    /conflicts with the user’s delegation pins/,
+  );
+  f.claudeQuota.windows[0].used_pct = 98;
+  await assert.rejects(
+    f.launcher().start(f.input, () => undefined),
+    /Claude Code.*stop line/,
+  );
+  assert.equal(f.service.readRecord().intents.length, 0);
+  f.claudeQuota.windows[0].used_pct = 10;
+  const launched = await f.launcher().start(f.input, () => undefined);
+  assert.deepEqual(launched.login, f.claude);
+  assert.equal(launched.model, 'opus');
+  assert.equal(launched.effort, 'low');
+});
+
+test('a queued Droid Core launch recovers on Core without rerouting or charging Standard', async (t) => {
+  const f = await routingFixture(t);
+  t.mock.timers.enable({ apis: ['Date'] });
+  t.mock.timers.setTime(Date.now());
+  const droid = { provider: 'droid' } as const;
+  const catalog = await f.host.catalog();
+  f.host.catalog = () =>
+    Promise.resolve([
+      ...catalog,
+      {
+        ...droid,
+        readiness: 'ready',
+        defaultModelId: 'standard',
+        models: [
+          { id: 'standard', displayName: 'Standard', isCustom: false },
+          { id: 'core', displayName: 'Core', isCustom: false, provider: 'factory' },
+        ],
+      },
+    ]);
+  await f.delegation({
+    logins: [{ login: droid, enabled: true }],
+  });
+  const reset = new Date(Date.now() + 60_000).toISOString();
+  const quota: HarnessLimitRow = {
+    ...f.quota,
+    harness: 'droid',
+    profile: 'main',
+    unavailable: undefined,
+    afterStandard: 'droid_core',
+    observedAt: Date.now(),
+    windows: [
+      { pool: STANDARD_POOL, window: 'five_hour', used_pct: 98, resets_at: reset },
+      { pool: DROID_CORE_POOL, window: 'five_hour', used_pct: 10, resets_at: reset },
+    ],
+  };
+  f.rows.push(quota);
+  const resume = f.holdBeforeWorktree();
+  await assert.rejects(
+    f.launcher().start(f.input, () => undefined),
+    /interrupted before creating the worktree/,
+  );
+  resume();
+  const reserved = f.reserved();
+  assert.equal(reserved.settings.modelId, 'core');
+  assert.deepEqual(reserved.settings.login, droid);
+  t.mock.timers.tick(1_000);
+  quota.observedAt = Date.now();
+  const create = f.host.create;
+  f.host.create = (command, ...rest) => {
+    assert.equal(command.modelId, 'core');
+    return create(command, ...rest);
+  };
+  const recovered = await f.recover();
+  assert.deepEqual([...f.accepted.keys()], [reserved.appSessionId]);
+  assert.equal(recovered.readRecord().admission.lastAdmittedAt.droid, Date.now());
+});
 
 test('a Droid login keeps a reader child in scope but never a writer', async (t) => {
   const f = await fixture(t);
@@ -174,12 +388,12 @@ test('a Droid login keeps a reader child in scope but never a writer', async (t)
 
 test('a reserved launch survives restart before creating a checkout', async (t) => {
   const f = await fixture(t);
-  f.quota.signed_in = false;
-  await assert.rejects(f.start(), /awaits quota admission/);
+  const resume = f.holdBeforeWorktree();
+  await assert.rejects(f.start(), /interrupted before creating the worktree/);
   const child = f.reserved();
   assert.equal((await git(f.dir, ['branch', '--list'])).trim(), '* main');
 
-  f.quota.signed_in = true;
+  resume();
   const result = await f.start(await f.recover());
   assert.equal(result.chat, child.appSessionId);
   assert.equal(
@@ -201,6 +415,9 @@ test('retrying chat_start after a quota refusal in a new Home turn reuses the re
     requireCurrent: () => undefined,
     turn: () => turn,
   });
+  const resume = f.holdBeforeWorktree();
+  await assert.rejects(chat_start({ ...f.input }), /interrupted before creating the worktree/);
+  resume();
   f.quota.signed_in = false;
   await assert.rejects(chat_start({ ...f.input }), /awaits quota admission/);
   const child = f.reserved();
@@ -220,8 +437,9 @@ test('retrying chat_start after a quota refusal in a new Home turn reuses the re
 
 test('Home opens during child reconciliation and keeps a single notice for an uncertain brief', async (t) => {
   const f = await fixture(t);
-  f.quota.signed_in = false;
-  await assert.rejects(f.start(), /awaits quota admission/);
+  const resume = f.holdBeforeWorktree();
+  await assert.rejects(f.start(), /interrupted before creating the worktree/);
+  resume();
   const child = f.reserved();
   const reconciling = deferred();
   const receipt = deferred<DeliveryReconciliation>();
@@ -382,8 +600,12 @@ test('chat_read exposes reserved launch inputs, reworded retries do not duplicat
   const runtime = new BotRuntime(f.service, f.host);
   t.after(() => runtime.stop());
 
-  f.quota.signed_in = false;
-  await assert.rejects(handlers.chat_start({ ...f.input }), /awaits quota admission/);
+  const resume = f.holdBeforeWorktree();
+  await assert.rejects(
+    handlers.chat_start({ ...f.input }),
+    /interrupted before creating the worktree/,
+  );
+  resume();
   const child = f.reserved();
 
   const readQueued = (await handlers.chat_read({ chat: child.appSessionId })) as Record<
@@ -466,8 +688,8 @@ test('chat_read exposes reserved launch inputs, reworded retries do not duplicat
 
 test('recovery isolates a failing blocked-launch notice so subsequent queued launches still recover', async (t) => {
   const f = await fixture(t);
-  f.quota.signed_in = false;
-  await assert.rejects(f.start(), /awaits quota admission/);
+  const resume = f.holdBeforeWorktree();
+  await assert.rejects(f.start(), /interrupted before creating the worktree/);
   const firstChild = f.reserved();
   await assert.rejects(
     f
@@ -476,8 +698,9 @@ test('recovery isolates a failing blocked-launch notice so subsequent queued lau
         { ...f.input, kind: 'review', doneWhen: 'Review findings are reported.' },
         () => undefined,
       ),
-    /awaits quota admission/,
+    /interrupted before creating the worktree/,
   );
+  resume();
   const secondChild = f.service.readRecord().intents[1]?.child;
   assert.ok(secondChild);
 
