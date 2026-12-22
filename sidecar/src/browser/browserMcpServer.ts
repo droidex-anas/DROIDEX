@@ -10,6 +10,7 @@ import {
   browserActs,
   clickShape,
   confirmShape,
+  dragShape,
   fillShape,
   MAX_BATCH_STEPS,
   pointShape,
@@ -214,6 +215,12 @@ export function createBrowserMcpServer(
         'Move the pointer over an element by ref or viewport x and y, to open menus or tooltips.',
         pointShape,
         safeTool(async (input) => step(appSessionId(), { action: 'hover', ...input })),
+      ),
+      tool(
+        'browser_drag',
+        'Drag an element onto another, or to a viewport point, such as a card to a list or a slider to a value. Both ends have to be in view together.',
+        dragShape,
+        safeTool(async (input) => step(appSessionId(), { action: 'drag', ...input })),
       ),
       tool(
         'browser_fill',

@@ -62,6 +62,11 @@ export interface BrowserRuntime {
   find(query: string): Promise<{ text: string; matches: number }>;
   changes(): Promise<string>;
   click(target: BrowserTarget, options?: BrowserClickOptions): Promise<BrowserActionResult>;
+  drag(
+    from: BrowserTarget,
+    to: BrowserTarget,
+    options?: BrowserConfirm,
+  ): Promise<BrowserActionResult>;
   hover(target: BrowserTarget): Promise<BrowserActionResult>;
   fill(ref: string, value: string, options?: BrowserFillOptions): Promise<BrowserActionResult>;
   type(text: string, options?: BrowserTypeOptions): Promise<BrowserActionResult>;
@@ -248,7 +253,7 @@ export class BrowserSessionManager {
   }
 
   async click(
-    input: { appSessionId: string; ref?: string; x?: number; y?: number } & BrowserClickOptions,
+    input: { appSessionId: string } & BrowserPoint & BrowserClickOptions,
   ): Promise<BrowserOutcome> {
     const session = this.requireSession(input.appSessionId);
     const target = targetFrom(input);
@@ -259,12 +264,20 @@ export class BrowserSessionManager {
     );
   }
 
-  async hover(input: {
-    appSessionId: string;
-    ref?: string;
-    x?: number;
-    y?: number;
-  }): Promise<BrowserOutcome> {
+  async drag(
+    appSessionId: string,
+    from: BrowserPoint,
+    to: BrowserPoint,
+    options: BrowserConfirm = {},
+  ): Promise<BrowserOutcome> {
+    const session = this.requireSession(appSessionId);
+    return this.applied(
+      session,
+      await session.runtime.drag(targetFrom(from), targetFrom(to), options),
+    );
+  }
+
+  async hover(input: { appSessionId: string } & BrowserPoint): Promise<BrowserOutcome> {
     const session = this.requireSession(input.appSessionId);
     const target = targetFrom(input);
     return this.applied(session, await session.runtime.hover(target));
@@ -678,7 +691,13 @@ function nonEmpty(value: unknown): value is string {
   return typeof value === 'string' && value.length > 0;
 }
 
-function targetFrom(input: { ref?: string; x?: number; y?: number }): BrowserTarget {
+interface BrowserPoint {
+  ref?: string;
+  x?: number;
+  y?: number;
+}
+
+function targetFrom(input: BrowserPoint): BrowserTarget {
   if (input.ref) return { ref: input.ref };
   if (input.x === undefined || input.y === undefined)
     throw new Error('Browser interaction requires either a ref or x/y coordinates.');

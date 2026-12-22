@@ -38,6 +38,13 @@ export const clickShape = {
     .describe('Keys held during the click.'),
   ...confirmShape,
 };
+export const dragShape = {
+  ...pointShape,
+  toRef: z.string().optional().describe('Ref of the element to drop on.'),
+  toX: z.number().optional().describe('Viewport x to drop at, when there is no toRef.'),
+  toY: z.number().optional().describe('Viewport y to drop at, when there is no toRef.'),
+  ...confirmShape,
+};
 export const fillShape = {
   ref: z.string().describe('Field ref from browser_read_page.'),
   value: z
@@ -79,6 +86,7 @@ export const waitShape = {
 };
 export const stepSchema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('click'), ...clickShape }),
+  z.object({ action: z.literal('drag'), ...dragShape }),
   z.object({ action: z.literal('hover'), ...pointShape }),
   z.object({ action: z.literal('fill'), ...fillShape }),
   z.object({ action: z.literal('type'), ...typeShape }),
@@ -112,6 +120,11 @@ export function browserActs(
         : CLICK_VERBS[count];
       const times = other && count > 1 ? ` ${String(count)} times` : '';
       return { done: `${verb} ${pointed(input)}${times}.`, outcome };
+    },
+    drag: async (id: string, input: Input<typeof dragShape>): Promise<Did> => {
+      const to = { ref: input.toRef, x: input.toX, y: input.toY };
+      const outcome = await manager.drag(id, input, to, { confirm: input.confirm });
+      return { done: `Dragged ${pointed(input)} to ${pointed(to)}.`, outcome };
     },
     hover: async (id: string, input: Input<typeof pointShape>): Promise<Did> => ({
       done: `Hovered ${pointed(input)}.`,
@@ -164,6 +177,8 @@ export function browserActs(
     switch (step.action) {
       case 'click':
         return act.click(id, step);
+      case 'drag':
+        return act.drag(id, step);
       case 'hover':
         return act.hover(id, step);
       case 'fill':

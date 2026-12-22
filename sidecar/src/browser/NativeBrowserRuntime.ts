@@ -110,6 +110,14 @@ export class NativeBrowserRuntime implements BrowserRuntime {
     return this.act({ action: 'click', ...target, ...options });
   }
 
+  async drag(
+    from: BrowserTarget,
+    to: BrowserTarget,
+    options: BrowserConfirm = {},
+  ): Promise<BrowserActionResult> {
+    return this.act({ action: 'drag', ...from, to, ...options });
+  }
+
   async hover(target: BrowserTarget): Promise<BrowserActionResult> {
     return this.act({ action: 'hover', ...target });
   }

@@ -10,6 +10,7 @@ const { callPageScript } = require('./browserPageScript.cjs');
 const { keyOf, modifiersOf, pressOn, insertTextOn } = require('./browserKeys.cjs');
 const { observeNavigation, NAVIGATION_GRACE_MS } = require('./browserNavigation.cjs');
 const { createBrowserCover } = require('./browserCover.cjs');
+const { dragOn } = require('./browserDrag.cjs');
 
 const PAGE_CHANGED = 'The page changed before the action ran; call browser_read_page.';
 const LATE = 'The browser page did not finish in time.';
@@ -62,7 +63,7 @@ function createBrowserActions({
           if (failure && !navigation.started()) throw failure;
         };
         const activates =
-          ['click', 'press'].includes(request.action) ||
+          ['click', 'drag', 'press'].includes(request.action) ||
           (request.action === 'type' && request.submit);
         if (activates)
           await files.withoutChooser(contents, entry, async () => {
@@ -88,6 +89,8 @@ function createBrowserActions({
       case 'click':
       case 'hover':
         return pointer(contents, entry, request, step);
+      case 'drag':
+        return drag(contents, entry, request, step);
       case 'scroll':
         return scroll(contents, entry, request, step);
       case 'type':
@@ -152,6 +155,36 @@ function createBrowserActions({
       } finally {
         onPress(entry, { pressedAt, done: true });
       }
+    }
+  }
+
+  // Presses on the ref or point, and lets go on the one it is dragged to.
+  async function drag(contents, entry, request, step) {
+    const end = request.to;
+    const to = await targetOf(contents, entry, end, step);
+    const from = await pointAt(entry, request, () => targetOf(contents, entry, request, step));
+    // Bringing the first into view can scroll the second away.
+    if (end.ref)
+      await refuseCovered(contents, entry, end.ref, to).catch(() => {
+        throw new Error(
+          `${end.ref} is not in view with it; scroll so that both are, then try again.`,
+        );
+      });
+    onTouch(entry, { ...from, isPress: true });
+    const pressedAt = Date.now();
+    onPress(entry, { pressedAt, done: false });
+    void onPoint(entry, request.cursor, to);
+    try {
+      await runWithWebContentsDebugger(contents, (dbg, holding) =>
+        dragOn(dbg, {
+          from,
+          to,
+          ready: () => inputReady(dbg, step, holding, from.sessionId, from.document),
+          stillOn: onSamePage(dbg, holding, from.sessionId, from.document),
+        }),
+      );
+    } finally {
+      onPress(entry, { pressedAt, done: true });
     }
   }
 

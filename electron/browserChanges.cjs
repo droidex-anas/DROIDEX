@@ -43,21 +43,28 @@ function createBrowserChanges({ reading, isFetching }) {
 }
 
 // Keeps the page as the agent last saw it, and every element of this document
-// as it was when last seen: its own line and the text right inside it.
+// as it was when last seen: what it is in, its own line and the text right
+// inside it.
 function remember(entry, lines) {
   const isSameDocument = entry.seen?.document === entry.documents;
   const elements = isSameDocument ? entry.seen.elements : new Map();
   const parentOf = parentsOf(lines);
-  for (const line of lines) if (line.ref) elements.set(line.ref, new Set([line.text]));
-  for (const line of lines) if (!line.ref) elements.get(parentOf.get(line)?.ref)?.add(line.text);
+  for (const line of lines)
+    if (line.ref)
+      elements.set(line.ref, { parent: parentOf.get(line)?.ref, texts: new Set([line.text]) });
+  for (const line of lines)
+    if (!line.ref) elements.get(parentOf.get(line)?.ref)?.texts.add(line.text);
   entry.seen = { document: entry.documents, lines, elements };
 }
 
 function compare(seen, lines) {
   const parentOf = parentsOf(lines);
   const isNew = (line) => {
-    const element = line.ref ?? parentOf.get(line)?.ref;
-    return !seen.elements.get(element)?.has(line.text);
+    const parent = parentOf.get(line)?.ref;
+    // Text has no ref of its own, so it goes by the element it is in.
+    if (!line.ref) return Boolean(parent) && !seen.elements.get(parent)?.texts.has(line.text);
+    const element = seen.elements.get(line.ref);
+    return element?.parent !== parent || !element.texts.has(line.text);
   };
   const fresh = lines.filter(isNew);
   const before = refsOf(seen.lines);

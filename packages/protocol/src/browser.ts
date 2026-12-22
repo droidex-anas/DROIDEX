@@ -120,6 +120,11 @@ export type BrowserNativeActionPayload =
       modifiers?: string[];
     } & BrowserNativeTarget &
       BrowserNativeConfirm)
+  | ({
+      action: 'drag';
+      to: BrowserNativeTarget;
+    } & BrowserNativeTarget &
+      BrowserNativeConfirm)
   | ({ action: 'hover' } & BrowserNativeTarget)
   | ({
       action: 'fill';
