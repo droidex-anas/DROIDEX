@@ -181,8 +181,25 @@ export function sessionManagerHomeHost(manager: SessionManager): BotHomeHost {
   };
 }
 
-/** What Bot may start on its own: a chat can open on a harness that names no account, but Bot needs one signed in. */
+/**
+ * Checks every harness Bot runs on, all at once, so one the user has just
+ * signed in to counts. One that failed to answer last time is asked again
+ * without waiting, so a harness that hangs does not hold up Bot on every read.
+ */
 async function botCatalog(manager: SessionManager): Promise<ProviderStatus[]> {
+  const known = await harnessStatuses(manager);
+  await Promise.all(
+    HOME_HARNESSES.map((provider) => {
+      const checked = manager.whenHarnessChecked(provider);
+      const last = known.find((status) => status.provider === provider);
+      return last?.readiness === 'error' ? Promise.resolve() : checked;
+    }),
+  );
+  return harnessStatuses(manager);
+}
+
+/** What Bot may start on its own: a chat can open on a harness that names no account, but Bot needs one signed in. */
+async function harnessStatuses(manager: SessionManager): Promise<ProviderStatus[]> {
   return (await manager.chatProviderCatalog()).map((status) =>
     status.readiness === 'ready' && !isSignedIn(status)
       ? { ...status, readiness: 'unauthenticated' }
@@ -195,7 +212,7 @@ async function loginStatus(
   { provider, droidProfile }: BotLogin,
 ): Promise<HomeLoginStatus | undefined> {
   await manager.whenHarnessChecked(provider);
-  const status = (await botCatalog(manager)).find((item) => item.provider === provider);
+  const status = (await harnessStatuses(manager)).find((item) => item.provider === provider);
   if (!status || !droidProfile) return status;
   if (!enabledDroidProfiles().includes(droidProfile)) return undefined;
   const alt = manager.altCatalog(droidProfile);
@@ -255,9 +272,12 @@ async function reconcileSegment(
 }
 
 /** Home's first settings: the first harness Bot is signed in to, on its default model and effort. */
-async function defaultHomeSettings(host: BotHomeHost): Promise<BotHomeSettings | undefined> {
+async function defaultHomeSettings(
+  host: BotHomeHost,
+  catalog: readonly ProviderStatus[],
+): Promise<BotHomeSettings | undefined> {
   for (const provider of HOME_HARNESSES) {
-    const status = await host.loginStatus({ provider });
+    const status = catalog.find((item) => item.provider === provider);
     if (status?.readiness !== 'ready') continue;
     const model =
       status.models.find((item) => item.id === status.defaultModelId) ?? status.models.at(0);
@@ -454,8 +474,8 @@ export class BotRuntime {
   }
 
   /** `bot.snapshot`: the record, with the harnesses and quota as their owners report them now. */
-  async snapshot(): Promise<BotSnapshot> {
-    this.harnesses = await readHarnessState(this.host, this.service);
+  async snapshot(catalog = this.host.catalog()): Promise<BotSnapshot> {
+    this.harnesses = await readHarnessState(this.host, this.service, await catalog);
     return this.service.snapshot();
   }
 
@@ -715,13 +735,26 @@ export class BotRuntime {
 
   private async openOnce(): Promise<BotSnapshot> {
     await this.start();
+    // One reading serves Home and the reply, so no harness is waited for twice.
+    const catalog = this.host.catalog();
+    await Promise.all([catalog, this.openHome(catalog)]);
+    this.wake();
+    return this.snapshot(catalog);
+  }
+
+  private async openHome(catalog: ReturnType<BotHomeHost['catalog']>): Promise<void> {
+    const ready = await this.isLoginReady(this.service.peek(({ home }) => home.settings));
     await this.homeSwitch.prepareSegment();
-    const active = this.activeSegment() ?? (await this.startSegment());
-    if (active && this.host.exists(active) && !this.host.isLive(active)) {
+    const active = this.activeSegment() ?? (await this.startSegment(await catalog));
+    if (ready && active && this.host.exists(active) && !this.host.isLive(active)) {
       await this.host.resume(active);
     }
-    this.wake();
-    return this.snapshot();
+  }
+
+  /** A harness can open without an account, so Home's sign-in is checked before its runtime starts. */
+  private async isLoginReady(settings: BotHomeSettings | undefined): Promise<boolean> {
+    if (!settings) return false;
+    return (await this.host.loginStatus(settings.login))?.readiness === 'ready';
   }
 
   /** Closes chats whose binding a committed stop already ended. One that will not close can no longer act. */
@@ -845,9 +878,9 @@ export class BotRuntime {
     }
   }
 
-  private async startSegment(): Promise<string | undefined> {
+  private async startSegment(catalog: readonly ProviderStatus[]): Promise<string | undefined> {
     // With no signed-in harness Home has no segment yet; Customize says why.
-    const settings = await defaultHomeSettings(this.host);
+    const settings = await defaultHomeSettings(this.host, catalog);
     if (!settings) return undefined;
     const segment = newHomeSegment(settings.login);
     await this.service.startHomeSegment(segment, settings);
@@ -927,6 +960,8 @@ export class BotRuntime {
     isCurrent: () => boolean,
   ): Promise<AutomationDeliveryReceipt> {
     try {
+      if (!this.host.isLive(segment) && !(await this.isLoginReady(bot.home.settings)))
+        return { status: 'unavailable', error: 'Its account is not signed in.' };
       return this.host.exists(segment)
         ? await this.host.deliver(segment, prompt, isCurrent, deliveryId)
         : await this.createSegment(bot, segment, prompt, deliveryId, isCurrent);
@@ -943,7 +978,12 @@ export class BotRuntime {
   ): Promise<boolean> {
     if (bot.paused) return false;
     let pool = await homeModelPool(this.host, settings);
-    if (!pool && this.host.exists(segment) && !this.host.isLive(segment)) {
+    if (
+      !pool &&
+      this.host.exists(segment) &&
+      !this.host.isLive(segment) &&
+      (await this.isLoginReady(settings))
+    ) {
       // Opening Home lists its account's models, and spends nothing.
       await this.host.resume(segment).catch((error: unknown) => {
         console.error('Bot could not open Home to read its models', error);
