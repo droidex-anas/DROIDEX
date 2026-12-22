@@ -9,7 +9,7 @@ import { Menu } from '../ui/Menu';
 import { ScreenCard, ScreenMark, ScreenMenu } from './ScreenCard';
 
 /** The Mac app a turn worked in, as one card in the transcript. */
-export function ComputerCard({
+export default function ComputerCard({
   events,
   working,
   ended,

@@ -19,7 +19,7 @@ import { ScreenCard, ScreenMark, ScreenMenu } from './ScreenCard';
  * Completed turns keep this page reference just below their final response.
  * The live page is on the card's screen, unless the pane already shows it.
  */
-export function BrowserCard({
+export default function BrowserCard({
   events,
   working,
   ended,
